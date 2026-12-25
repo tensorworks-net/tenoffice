@@ -1,6 +1,7 @@
 // Motion paths: 'M 0 0 L 0.25 0 E', in fractions of the slide. Capital letters lead to a place, small ones away from the
 // last. Coordinates may be formulas in parentheses.
 import { flatten, type Point, type Polyline } from '../../core/drawing/geometry/path.ts';
+import { entryOf } from '../../core/entries.ts';
 import type { PathCommand } from '../../core/paint/scene.ts';
 import { parseFormula, type Names } from './formula.ts';
 
@@ -12,7 +13,7 @@ export function parseMotion(text: string, names: Names = () => 0): PathCommand[]
   let at: Point = [0, 0], start: Point = [0, 0], letter = '';
   for (let i = 0; i < tokens.length;) {
     if (/^[a-z]$/i.test(tokens[i]!)) letter = tokens[i++]!;
-    const kind = letter.toUpperCase(), count = POINTS[kind];
+    const kind = letter.toUpperCase(), count = entryOf(POINTS, kind);
     if (count === undefined) return [];
     if (kind === 'E') break;
     if (kind === 'Z') { path.push(['Z']); at = start; letter = ''; continue; }

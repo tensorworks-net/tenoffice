@@ -1,7 +1,7 @@
 // Pasting what has been copied here, or what a reader has made of HTML, RTF or whatever else is on the clipboard.
 import { chain, type Op, type Path } from '../../../core/document/op.ts';
 import {
-  caret, edited, omit, propsAt, rangeOf, textOf, type Insertion, type TextEdit, type TextSelection,
+  caret, edited, isCaret, omit, propsAt, rangeOf, textOf, type Insertion, type TextEdit, type TextSelection,
 } from '../../../core/text/edit/index.ts';
 import { toDelta } from '../../../core/text/delta.ts';
 import type { CharacterProps } from '../../../core/text/properties.ts';
@@ -33,18 +33,24 @@ export function paste(document: WordDocument, selection: TextSelection, fragment
       return chain(document, selection,
         () => ({ ops, selection }),
         (document, selection) => {
-          const { path } = selection.focus, fitting = allowedAt(path, mode === 'merge' ? likeThere(document, selection, body) : body);
+          const { path } = selection.focus, blank = isCaret(selection) && !paragraphAt(document, selection)?.paragraph.content.length, fitting = allowedAt(path, mode === 'merge' ? likeThere(document, selection, body) : body);
           const into = selectedCells(document, selection), cells = asCells(fitting);
-          return (into && cells && intoCells(document, selection, into, cells)) ?? insertFragment(document, selection, fitting);
+          return (into && cells && intoCells(document, selection, into, cells)) ?? chain(document, selection, (document, selection) => insertFragment(document, selection, fitting), (document, selection) => likeLast(document, selection, blank, fitting));
         });
     });
 }
 
 // A document that has been read from HTML, RTF or the like, as something to paste: if it is a single paragraph, it joins
-// the one that it goes into.
-export function asFragment(document: WordDocument): WordDocument {
-  const [only, ...others] = document.body.blocks;
-  return others.length || !isParagraph(only) || only.open || only.props.list ? document : { ...document, body: { blocks: [{ ...only, open: true }] } };
+// the one that it goes into. So does the last one of several if what has been copied did not go up to its end. Items of lists do not.
+export function asFragment(document: WordDocument, isEnded = true): WordDocument {
+  const { blocks } = document.body, last = blocks.at(-1);
+  return (blocks.length > 1 && isEnded) || !isParagraph(last) || last.open || last.props.list ? document : { ...document, body: { blocks: [...blocks.slice(0, -1), { ...last, open: true }] } };
+}
+
+// An empty paragraph into which one goes that has no end of its own becomes like it: a heading stays one.
+function likeLast(document: WordDocument, selection: TextSelection, isBlank: boolean, { blocks }: RichText): TextEdit {
+  const last = blocks.at(-1), at = isBlank && isParagraph(last) && last.open && !isEmpty(last.props) ? paragraphAt(document, selection) : undefined;
+  return { ops: at ? edited(selection.focus.path, [{ at: at.start, retain: at.end - at.start, paragraph: omit((last as Paragraph).props, 'section') }]) : [], selection };
 }
 
 // ---- text only ----

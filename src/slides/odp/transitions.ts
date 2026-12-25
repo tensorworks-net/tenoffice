@@ -2,6 +2,7 @@
 // transitions of PowerPoint, ↔ `Transition`. For what has no name there it is a fade, with what the file says in `extra`.
 // The page's style says whether it is slow, medium or fast; how long it takes is said by a second description among the
 // animations of the page, an <anim:transitionFilter>.
+import { entryOf } from '../../core/entries.ts';
 import type { OdfInput } from '../../core/odf/context.ts';
 import { child, serialize, xml, type XmlElement } from '../../core/package/xml.ts';
 import { duration, toDuration, type Attributes } from '../../core/odf/values.ts';
@@ -63,7 +64,7 @@ const PROPERTIES = 'style:drawing-page-properties';
 export function readTransition(style: Attributes, properties: XmlElement | undefined, filter: Attributes | undefined, input: OdfInput): Transition | undefined {
   const look = { ...(style['smil:type'] === undefined && Object.fromEntries(NAMES.flatMap((name) => (filter?.[name] === undefined ? [] : [[name, filter[name]]])))), ...style }, seconds = readTime(filter?.['smil:dur']);
   const [type, subtype, direction, color] = NAMES.map((name) => look[name]), old = look['presentation:transition-style'];
-  const name = [type, subtype, direction === 'reverse' && 'reverse'].filter(Boolean).join(' '), known = type ? BY_NAME.get(name) ?? BY_NAME.get(`${name} ${color ?? '#000000'}`) ?? ALIKE[name] : readOld(old);
+  const name = [type, subtype, direction === 'reverse' && 'reverse'].filter(Boolean).join(' '), known = type ? BY_NAME.get(name) ?? BY_NAME.get(`${name} ${color ?? '#000000'}`) ?? entryOf(ALIKE, name) : readOld(old);
   const kind: Kind = known ?? (type || (old && old !== 'none') ? { type: 'fade' } : { type: 'none' });
   const speed = SPEEDS.get(look['presentation:transition-speed'] ?? '');
   const after = look['presentation:transition-type'] === 'automatic' ? duration(look['presentation:duration']) ?? 0 : undefined;
@@ -84,9 +85,9 @@ const OPPOSITE: Readonly<Record<string, string>> = { l: 'r', r: 'l', u: 'd', d: 
 
 // The names of before SMIL: 'fade-from-left', 'move-from-top', 'open-vertical'…
 function readOld(name = 'none'): Kind | undefined {
-  const [, what, side] = /^(fade|move|uncover-to|uncover|roll|stretch)-(?:from-)?(.+)$/.exec(name) ?? [], dir = SIDES[side ?? ''];
-  if (dir) return what === 'move' || what === 'stretch' ? { type: 'cover', options: { dir } } : what?.startsWith('uncover') ? { type: 'pull', options: { dir: OPPOSITE[dir] ?? dir } } : dir.length > 1 ? { type: 'strips', options: { dir } } : { type: 'wipe', options: { dir: OPPOSITE[dir] ?? dir } };
-  return OLD[name];
+  const [, what, side] = /^(fade|move|uncover-to|uncover|roll|stretch)-(?:from-)?(.+)$/.exec(name) ?? [], dir = entryOf(SIDES, side ?? '');
+  if (dir) return what === 'move' || what === 'stretch' ? { type: 'cover', options: { dir } } : what?.startsWith('uncover') ? { type: 'pull', options: { dir: entryOf(OPPOSITE, dir) ?? dir } } : dir.length > 1 ? { type: 'strips', options: { dir } } : { type: 'wipe', options: { dir: entryOf(OPPOSITE, dir) ?? dir } };
+  return entryOf(OLD, name);
 }
 const OLD: Readonly<Record<string, Kind>> = {
   dissolve: { type: 'dissolve' }, random: { type: 'random' }, 'fade-from-center': { type: 'zoom', options: { dir: 'out' } }, 'fade-to-center': { type: 'zoom', options: { dir: 'in' } }, clockwise: { type: 'wheel', options: { spokes: '1' } },
@@ -106,7 +107,7 @@ export function readSound(element: XmlElement | undefined, input: OdfInput): Exc
 
 // The attributes of the name of a transition
 export function namesOf({ type, options }: Kind): Attributes {
-  const named = BY_KIND.get(keyOf({ type, options: { ...USUAL[type], ...options } })) ?? BY_KIND.get(keyOf({ type, options: USUAL[type] ?? {} })) ?? (type === 'none' || type === 'cut' ? undefined : BY_KIND.get('fade ')!);
+  const named = BY_KIND.get(keyOf({ type, options: { ...entryOf(USUAL, type), ...options } })) ?? BY_KIND.get(keyOf({ type, options: entryOf(USUAL, type) ?? {} })) ?? (type === 'none' || type === 'cut' ? undefined : BY_KIND.get('fade ')!);
   if (!named) return {};
   const [first = '', subtype, direction] = named.name.split(' ');
   return { 'smil:type': first, ...(subtype && { 'smil:subtype': subtype }), ...(direction && { 'smil:direction': direction }), ...(named.color && { 'smil:fadeColor': named.color }) };

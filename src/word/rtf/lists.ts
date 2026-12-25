@@ -1,5 +1,6 @@
 // Lists: the table of definitions, the table of lists that are made from them, and the way it was before Word 97, when each
 // paragraph said all there was to say about its number.
+import { entryOf, setEntry } from '../../core/entries.ts';
 import { equal } from '../../core/equal.ts';
 import type { List, ListDefinition, ListLevel } from '../model.ts';
 import { characterOf } from './character.ts';
@@ -182,8 +183,8 @@ export function oldNumber(reader: Reader, done: (number: OldNumber | null) => vo
         default: {
           const look = OLD_LOOK.exec(word)?.[1];
           if (look) return property(reader, look, value);
-          if (!OLD_FORMATS[word]) return false;
-          number.format = OLD_FORMATS[word]!;
+          if (!entryOf(OLD_FORMATS, word)) return false;
+          number.format = entryOf(OLD_FORMATS, word)!;
         }
       }
       return true;
@@ -244,8 +245,8 @@ export class OldLists {
 
   #add(levels: ListLevel[], type: ListDefinition['type']): string {
     const { listDefinitions, lists } = this.#reader, id = `pn${++this.#count}`;
-    listDefinitions[id] = { ...(type && { type }), levels };
-    lists[id] = { definition: id };
+    setEntry(listDefinitions, id, { ...(type && { type }), levels });
+    setEntry(lists, id, { definition: id });
     return id;
   }
 }
@@ -256,11 +257,11 @@ export function buildLists(reader: Reader): void {
   const { rawLists, overrides, lists, listDefinitions } = reader, ids = new Map([...rawLists.keys()].map((id, i) => [id, String(i)]));
   for (const [id, { definition, styled }] of rawLists) {
     const style = styled === undefined ? undefined : rawLists.get(styled)?.definition.styleLink;
-    listDefinitions[ids.get(id)!] = { ...definition, ...(style !== undefined && { numberingStyle: style }) };
+    setEntry(listDefinitions, ids.get(id)!, { ...definition, ...(style !== undefined && { numberingStyle: style }) });
   }
   for (const [number, { list, overrides: own }] of overrides) {
     const definition = ids.get(list);
-    if (definition !== undefined) lists[String(number)] = { definition, ...(Object.keys(own).length && { overrides: own }) } satisfies List;
+    if (definition !== undefined) setEntry(lists, String(number), { definition, ...(Object.keys(own).length && { overrides: own }) } satisfies List);
     else reader.listNumbers.delete(number); // of a definition that is not there
   }
 }

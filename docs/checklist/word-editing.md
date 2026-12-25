@@ -2,7 +2,8 @@
 
 What Word's own commands do, by its ribbon and its keyboard, as functions that give operations ("Editing" in architecture.md).
 `word/edit/word.fuzz.test.ts` tries all of them at random on small documents, alone, tracked, and by two people at once;
-`test/word-editing.corpus.ts` on the documents of the corpus.
+`test/word-editing.corpus.ts` on the documents of the corpus. `test/input.browser.ts` types, composes, copies and pastes in Chromium,
+Firefox and WebKit.
 
 ## Text (`core/text/edit`, all applications)
 
@@ -14,7 +15,9 @@ What Word's own commands do, by its ribbon and its keyboard, as functions that g
 - [x] Moving and selecting by letter, word, paragraph, text; word, paragraph and everything selected
 - [x] Formatting on and off with mixed selections, what is in force over a selection and what is mixed; clearing it; upper, lower, title, sentence and toggled case
 - [x] Find and replace: case, whole words, regular expressions with groups, by formatting, across runs, in all texts of a document or one of them
-- [x] Pieces of other texts put in, taken out
+- [x] Pieces of other texts put in, taken out, moved within a text
+- [x] Format painter: a look is copied from letters or a paragraph and given to others; text with the same look is found
+- [x] Words and letters counted, Chinese and Japanese by the character
 - [-] Moving up and down by lines, to the end of a line: a matter of the layout (`word/layout`, `positions`)
 
 ## Paragraphs, styles, lists
@@ -26,6 +29,8 @@ What Word's own commands do, by its ribbon and its keyboard, as functions that g
 - [-] Lists of checkboxes: Word has none; `insertControl` makes checkboxes
 - [x] Drop caps, in the text and in the margin
 - [x] Tabs: Tab and Shift+Tab indent items and paragraphs, go from cell to cell, add a row at the end
+- [x] Paragraphs and rows moved up and down past their neighbors
+- [x] The outline: headings with the chapters they begin, chapters moved whole, headings with all under them up or down a level
 - [x] Sorting paragraphs and rows, by several columns, as text, numbers or dates
 
 ## Tables
@@ -36,7 +41,9 @@ What Word's own commands do, by its ribbon and its keyboard, as functions that g
 - [x] Merge, split, take apart
 - [x] Widths by column and by edge, even columns and rows, fit to content, window or fixed
 - [x] Borders by side, shading, alignment, margins and all other properties of tables, rows and cells
-- [ ] Deleting or inserting single cells and shifting the others
+- [x] Single cells deleted or inserted, and the others shifted. Nothing happens where that would tear a merged cell apart. Not tracked, as in Word
+- [x] Two tables joined, copied rows put in as rows
+- [x] Formulas, `=SUM(ABOVE)` by itself where there are numbers above
 
 ## Sections and pages
 
@@ -45,7 +52,8 @@ What Word's own commands do, by its ribbon and its keyboard, as functions that g
 - [x] Headers and footers: made, linked to the section before, removed; first, odd and even pages. A section that goes leaves its headers to the one that takes its text
 - [x] Watermarks of text and pictures, in all headers
 - [x] Page color
-- [-] Cover pages and other building blocks: templates of Word's own; `paste` puts in any document
+- [x] A cover page put in, exchanged and removed: a simple one of ours with title, subject and author, or any other blocks
+- [-] Word's galleries of cover pages, headers and quick parts: templates of its own; `paste` puts in any document
 
 ## Objects
 
@@ -55,21 +63,42 @@ What Word's own commands do, by its ribbon and its keyboard, as functions that g
 - [x] Footnotes and endnotes: insert (in the text itself only), marks of their own, from the number to the note and back, next, convert, how they are numbered
 - [x] Comments: on a selection, a word, cells; answers, resolving, deleting with their markers, next
 - [x] Fields: insert, what they say worked out by `word/fields`, bring up to date, lock, make text of them; page numbers, captions, cross references, tables of contents
-- [ ] Indexes and tables of authorities: their fields can be inserted (`insertField`), marking entries has no command of its own
+- [x] Indexes, tables of figures and of authorities, and the entries for them: one, or each paragraph's first of the same words
+- [x] Merge fields, for `mailMerge` of `word/fields` to fill
 - [x] Content controls: insert around text or paragraphs, checkboxes, lists, dates, remove. The fields of old forms
-- [ ] Repeating sections: another one put in
 - [x] Equations inserted and replaced as OMML. Editing within them is `core/math/edit`, and what it tracks is accepted and rejected here
 - [x] Document properties, settings
+- [x] Statistics: words, letters with and without spaces, paragraphs, tables, objects, of all or of the selection, with or without notes and text boxes
 
 ## Tracked changes
 
 - [x] With tracking on, what is deleted stays and is marked, what is new is signed; one's own new text is just deleted
 - [x] Formatting of text, paragraphs, tables, rows, cells and sections remembers what it was
 - [x] Rows and columns that come, go and move; moved text as Word has it can be accepted and rejected
-- [~] Not recorded, as in Word: merging and splitting cells, text into a table and back, styles, lists, headers, comments, bookmarks. Not recorded though Word does: a section break put before a paragraph. A bookmark whose text is deleted is left with nothing in it when that is accepted, and so is a content control around paragraphs
+- [~] Not recorded, as in Word: merging and splitting cells, text into a table and back, styles, lists, headers, comments, bookmarks. Not recorded though Word does: a section break put before a paragraph
+- [x] A bookmark or a control around paragraphs goes when the deletion of all that is in it is accepted
 - [-] What one moves is not marked as moved, but as deleted and new: Word does so too when it is not dragged
 - [x] Accept and reject one, those selected, those of one author, all; next and previous
 - [x] Accepting or rejecting everything at once takes time by the length of the document only: a third of a second for 8,000 changes
+
+## Comparing (`word/edit/compare`)
+
+- [x] Two documents as one with tracked changes: rejecting all gives the first, accepting all the second. `compare.fuzz.test.ts` holds it to that, `test/word-compare.corpus.ts` with documents of the corpus
+- [x] Text by words, then by letters where a word differs only in part; paragraphs, tables by rows and cells, sections with their headers, notes, text boxes, pictures, fields
+- [x] Formatting of text, paragraphs, tables and sections, or without it (`formatting: false`)
+- [x] Documents of thousands of paragraphs in seconds, also where nothing is alike
+- [~] What cannot be tracked is as in the second document: styles, settings, theme, controls around paragraphs, the widths of columns
+- [~] Where a table goes and another comes right after it there is a paragraph between them, which goes either way
+- [-] Moved paragraphs are deleted in one place and new in the other, as Word can do as well
+
+## Input (`core/text/edit/input`, all applications)
+
+- [x] What a keyboard does to a hidden field with the letters around the caret is done to the document: it takes letters, corrections, whole words, and input methods without knowing any of them
+- [x] Composition (Japanese, dead keys) stays in the field until it is done, and is one step to undo
+- [x] Enter, deleting by word or line, bold and so on, undo, cut as what they are (`inputOf`, `doInput`)
+- [x] Drag and drop of the selection, moving or copying (`drop`)
+- [~] Keyboards of phones: tested as the events that Android's send, not on a phone
+- [-] The EditContext API: only Chromium has it, and the field does the same everywhere
 
 ## Clipboard
 
@@ -80,7 +109,6 @@ What Word's own commands do, by its ribbon and its keyboard, as functions that g
 - [~] HTML of Word, Google Docs and spreadsheets: tried with pages made like theirs, not yet with what they really put on a clipboard
 - [x] Out: our own, HTML, RTF, plain text, cells with tabs between them (`clipboardWriter`)
 - [ ] Pictures that HTML only links to, as Word's does to files of its own
-- [ ] Rows pasted as new rows between others
 
 ## Typing help (`input-rules.ts`, optional)
 
@@ -94,3 +122,91 @@ What Word's own commands do, by its ribbon and its keyboard, as functions that g
 - [x] What readers give as `list: null` (no list though the style has one) is `NO_LIST` once a document is repaired, for a change of null could not be undone
 - [x] Pairs of markers in two texts, such as a bookmark around several cells: one half goes with the other (`whole.ts`)
 - [~] Undo leaves the files that were put in, for others may use them by then
+
+## Word's ribbon and Writer's menus, command by command
+
+What a button would call. Where nothing is said of it, a function is in `word/edit`; T, O, F, P, D and C are its entry points `tables`, `objects`, `fields`,
+`pages`, `document` and `compare`. Left out are commands that show something and change nothing (zoom, rulers, gridlines, windows, reading aloud, macros).
+
+| Home | |
+|---|---|
+| Paste, paste special, keep the look, merge, text only | `fromClipboard`, `paste` with its mode |
+| Cut, copy, drag and drop | `cut`, `copy`, `clipboardWriter`, `drop` |
+| Format painter | `copyLook`, `applyLook` |
+| Font, size, color, highlight, spacing, all of the Font dialog | `formatText`, `resizeText` for larger and smaller |
+| Bold, italic, underline, strikethrough, super- and subscript, small and all capitals, hidden | `toggleText` |
+| Upper and lower case, clear formatting | `changeCase`, `clearFormatting` |
+| Bullets, numbers, multilevel lists, their formats, start again, continue, set value | `toggleList`, `modifyListLevel`, `restartList`, `continueList`, `setListLevel` |
+| Alignment, indents, line spacing, shading, borders, tabs, all of the Paragraph dialog | `formatParagraphs`, `indentParagraphs`, `indentList` |
+| Sort | `sort` (T) |
+| Styles: apply, new, change, update to match, delete; what is in force | `applyStyle`, `createStyle`, `modifyStyle`, `updateStyle`, `removeStyle`, `stylesOf`, `formattingOf` |
+| Find, go to, replace, select text with similar formatting | `find`, `findNext`, `replace`, `similarText` with `formatRanges` |
+| Move a paragraph up or down (Alt+Shift+arrows) | `moveParagraphs` (D) |
+
+| Insert | |
+|---|---|
+| Cover page, blank page, page break | `setCoverPage` with `coverPage` or any blocks (P), `insertPageBreak` (twice for a blank page) |
+| Table, text to table | `insertTable`, `textToTable` (T) |
+| Pictures, shapes, icons, text boxes, WordArt, charts, SmartArt | `insertPicture`, `insertShape`, `insertTextBox`, `insertDrawing` (O) |
+| Link, bookmark, cross-reference | `setLink`, `addBookmark`, `insertReference`, `insertReferenceTo` (F) |
+| Comment | `addComment` |
+| Header, footer, page number | `openHeader`, `linkHeader`, `removeHeader` (P), `insertPageNumber` (F) |
+| Field, date and time, document property, formula | `insertField`, `insertFormula` (F) |
+| Drop cap, equation, symbol | `setDropCap`, `insertEquation` (O), `typeText` |
+| Text from file, all of another document | `paste`, `joinDocuments` (D) |
+| Content controls, form fields (Developer) | `insertControl`, `setControl`, `toggleCheckbox`, `chooseItem`, `setControlDate`, `removeControl`, `setFormField` (O) |
+
+| Design, Layout | |
+|---|---|
+| Watermark, page color, page borders | `setWatermark` (P), `setPageColor` (D), `setSectionProps` (P) |
+| Margins, orientation, size, line numbers, vertical alignment | `setSectionProps`, `setOrientation` (P) |
+| Columns, for a selection as well; column break | `setColumns` (P), `insertColumnBreak` |
+| Section breaks | `insertSectionBreak`, `removeSectionBreak` (P) |
+| Hyphenation | `setSettings` (D) |
+| Position, wrapping, forward and backward, align, group, rotate | `setWrapping`, `setAnchor`, `moveDrawing`, `moveObject`, `reorder` (O), `core/drawing/edit` through `inText` |
+
+| References, Mailings | |
+|---|---|
+| Table of contents, of figures, of authorities, index; update | `insertContents`, `insertFigures`, `insertAuthorities`, `insertIndex`, `refreshFields` (F) |
+| Mark an entry, all entries, a citation | `markIndexEntry`, `markCitation` (F) |
+| Footnote, endnote, next, show, their numbers, convert | `insertNote`, `nextNote`, `followNote`, `setNoteProps`, `convertNotes` |
+| Caption | `insertCaption` (F) |
+| Citations and bibliography | `insertFragment` with `citation` and `bibliography` of `word`, then `refreshFields` |
+| Merge field, rules (IF, NEXT), finish and merge | `insertMergeField`, `insertField` (F), `mailMerge` of `word/fields` |
+
+| Review | |
+|---|---|
+| Word count | `statisticsOf` (D) |
+| Comments: new, reply, resolve, delete, next | `addComment`, `answerComment`, `resolveComment`, `deleteComments`, `nextComment` |
+| Track changes; accept and reject, next and previous | `tracked`, `acceptRevisions`, `rejectRevisions`, `nextRevision` |
+| Compare | `compareDocuments` (C) |
+| Restrict editing | `setSettings` (D), `canEdit` |
+| Language, no proofing | `formatText` with `language`, `noProof` |
+
+| Tables | |
+|---|---|
+| Select cell, row, column, table | `selectCell`, `selectRows`, `selectColumns`, `selectTable` |
+| Insert and delete rows, columns, cells, the table | `insertRows`, `insertColumns`, `insertCells`, `deleteRows`, `deleteColumns`, `deleteCells`, `deleteTable` (T) |
+| Merge and split cells, split the table, join tables | `mergeCells`, `splitCell`, `unmergeCells`, `splitTable`, `joinTables` (T) |
+| Paste rows as new rows | `pasteRows` (T) |
+| Style and its options, shading, borders, margins, alignment, direction | `applyStyle`, `setTableProps`, `setRowProps`, `setCellProps`, `setBorders` (T) |
+| Height, width, distribute, fit | `setColumnWidth`, `moveColumnEdge`, `distributeColumns`, `distributeRows`, `autoFit` (T) |
+| Repeat header rows, sort, convert to text, formula | `setRowProps`, `sort`, `tableToText` (T), `insertFormula` (F) |
+
+| Outline and navigation | |
+|---|---|
+| Headings to show, the chapter one is in | `outlineOf`, `chapterAt` (D) |
+| Move a chapter, promote, demote, with what is under it | `moveChapter`, `shiftHeadings` (D); to delete or copy one, select it |
+
+Not there:
+
+- [ ] Themes, and other sets of styles: `setProps` on `theme` and `modifyStyle` do it, there is no list of sets to choose from
+- [ ] Combining what several reviewers have done to copies of one document: `compareDocuments` with each in turn marks everything as one author's
+- [ ] Repeating sections: another item put in
+- [ ] Ranges that some people may edit in a protected document: kept and obeyed by `canEdit`, not made
+- [ ] Removing what tells of a person (names in properties, comments, changes)
+- [ ] The guide above East Asian text (ruby): shown and kept, not made by a command
+- [ ] Combined characters, two lines in one: by `formatText` with `eastAsianLayout`, without a command of its own
+- [-] Galleries of cover pages, headers, quick parts: Word's templates. What is in one is a document that can be pasted
+- [-] Envelopes and labels: documents like others, of a certain page size; `mailMerge` fills them
+- [-] Ink, dictation, proofing, translation, macros, master documents

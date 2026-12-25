@@ -17,6 +17,7 @@ export { type Row } from './fields/context.ts';
 export { mailMerge } from './fields/merge.ts';
 export { updateFields, type Updated, type UpdateOptions } from './fields/update.ts';
 export { joinDocuments } from './edit/join.ts';
+export { fillForm, formValues, type FormValue } from './form.ts';
 
 const FORMATS = {
   docx: async () => (await import('./docx/index.ts')).docx,

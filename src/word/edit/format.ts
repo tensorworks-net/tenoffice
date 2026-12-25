@@ -16,7 +16,7 @@ const TWINS = { bold: 'boldComplex', italic: 'italicComplex', size: 'sizeComplex
 
 export function withTwins(change: Patch<CharacterProps>): Patch<CharacterProps> {
   const result: Record<string, unknown> = { ...change };
-  for (const [key, twin] of Object.entries(TWINS)) if (key in change && !(twin in change)) result[twin] = change[key as keyof typeof TWINS];
+  for (const [key, twin] of Object.entries(TWINS)) if (Object.hasOwn(change, key) && !(twin in change)) result[twin] = change[key as keyof typeof TWINS];
   return result as Patch<CharacterProps>;
 }
 

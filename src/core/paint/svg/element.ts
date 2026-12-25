@@ -1,5 +1,6 @@
 // The markup of SVG: elements as data, and how they and their values are written.
 import type { Rgba } from '../../color.ts';
+import { entryOf } from '../../entries.ts';
 import type { Matrix, Rect } from '../scene.ts';
 
 export type Attributes = Readonly<Record<string, string | number | undefined>>;
@@ -26,7 +27,7 @@ function* write({ name, attributes, children }: Element, indent: string): Genera
 }
 
 const ENTITIES: Readonly<Record<string, string>> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' };
-const escaped = (text: string): string => text.replace(/[&<>"]/g, (character) => ENTITIES[character]!).replace(/[\0-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]/g, '');
+const escaped = (text: string): string => text.replace(/[&<>"]/g, (character) => entryOf(ENTITIES, character)!).replace(/[\0-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]/g, '');
 
 // To a thousandth, which is finer than any device.
 export const number = (value: number): string => String(Math.round(value * 1000) / 1000 || 0);

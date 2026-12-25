@@ -2,6 +2,7 @@
 import { Draft, scaleFrame, scaleListStyle, scaleLooks, wholeUnits } from '../../core/drawing/edit/index.ts';
 import type { Drawing, Frame } from '../../core/drawing/model.ts';
 import type { Edit } from '../../core/document/op.ts';
+import { entryOf } from '../../core/entries.ts';
 import type { Guide, Master, Presentation, Slide, SlideBase } from '../model.ts';
 
 export type Refit = 'fit' | 'fill' | 'keep';
@@ -14,8 +15,8 @@ export function setSlideSize<S>(document: Presentation, selection: S, { width, h
   const draft = new Draft(document), change = resized(document, { width, height }, refit);
   draft.set(['width'], width);
   draft.set(['height'], height);
-  for (const id of Object.keys(document.masters)) draft.turn(['masters', id], change.standing(document.masters[id]!));
-  for (const id of Object.keys(document.layouts)) draft.turn(['layouts', id], change.standing(document.layouts[id]!));
+  for (const id of Object.keys(document.masters)) draft.turn(['masters', id], change.standing(entryOf(document.masters, id)!));
+  for (const id of Object.keys(document.layouts)) draft.turn(['layouts', id], change.standing(entryOf(document.layouts, id)!));
   for (const [i, slide] of document.slides.entries()) draft.turn(['slides', i], change.slide(slide));
   if (document.defaultText) draft.turn(['defaultText'], scaleListStyle(document.defaultText, change.scale));
   if (document.guides) draft.turn(['guides'], change.guides(document.guides));

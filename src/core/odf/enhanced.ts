@@ -7,6 +7,7 @@ import { readOldShape, readOldWarp, writeOldWarp } from '../drawing/geometry/old
 import { parseDefinition, toCustom, type Presets } from '../drawing/geometry/presets.ts';
 import { PRESET_SHAPES } from '../drawing/geometry/preset-shapes.ts';
 import { resolveGeometry } from '../drawing/geometry/shape.ts';
+import { entryOf } from '../entries.ts';
 import { elements, xml, type XmlElement } from '../package/xml.ts';
 import { number, round } from './values.ts';
 
@@ -63,7 +64,7 @@ class Formulas {
 
   #operand(text: string): Scaled {
     if (text[0] === '$') return { value: `#${Number.parseInt(text.slice(1), 10) || 0}`, scale: 1 };
-    if (text[0] !== '?') return this.#constants[text] ?? ZERO;
+    if (text[0] !== '?') return entryOf(this.#constants, text) ?? ZERO;
     const name = text.slice(1), known = this.#results.get(name);
     if (known) return known;
     this.#results.set(name, ZERO); // for formulas that go round in a circle
@@ -171,7 +172,7 @@ const COMMANDS: Readonly<Record<string, OldCommand>> = {
 function readPath(text: string, formulas: Formulas): OldCommand[] {
   const commands: OldCommand[] = [];
   for (const [, letter = '', rest = ''] of text.matchAll(/([A-Z])([^A-Z]*)/g)) {
-    const command = COMMANDS[letter], operands = rest.match(/[^\s,]+/g) ?? [];
+    const command = entryOf(COMMANDS, letter), operands = rest.match(/[^\s,]+/g) ?? [];
     if (!command) continue;
     if (letter !== 'T' && letter !== 'U' && letter !== 'G') {
       commands.push([...command, ...operands.map((operand) => formulas.value(operand))] as unknown as OldCommand);
@@ -206,7 +207,7 @@ const HUNDREDTHS = 2540 / 72; // of a millimeter, to the point
 export function readEnhanced(element: XmlElement, size: { readonly width: number; readonly height: number }): Enhanced {
   const { attributes } = element, type = attributes['draw:type'] ?? '';
   let flipH = attributes['draw:mirror-horizontal'] === 'true', flipV = attributes['draw:mirror-vertical'] === 'true';
-  const modifiers = list(attributes['draw:modifiers']).map((text) => number(text)), code = TYPES[type] ?? number(/^mso-spt(\d+)$/.exec(type)?.[1]);
+  const modifiers = list(attributes['draw:modifiers']).map((text) => number(text)), code = entryOf(TYPES, type) ?? number(/^mso-spt(\d+)$/.exec(type)?.[1]);
   const flips = (): Pick<Enhanced, 'flipH' | 'flipV'> => ({ ...(flipH && { flipH }), ...(flipV && { flipV }) });
   if (attributes['draw:text-path'] === 'true' && code !== undefined) {
     const warp = readOldWarp(code, modifiers, size);
@@ -214,8 +215,8 @@ export function readEnhanced(element: XmlElement, size: { readonly width: number
   }
   const preset = /^ooxml-(\w+)$/.exec(type)?.[1];
   if (preset && Object.hasOwn(PRESET_SHAPES, preset)) {
-    const usual = parseDefinition(PRESET_SHAPES[preset]!).adjust ?? {}, names = Object.keys(usual);
-    const adjust = Object.fromEntries(names.flatMap((name, i) => (modifiers[i] === undefined || Math.abs(modifiers[i]! - usual[name]!) < 0.5 ? [] : [[name, round(modifiers[i]!, 3)]])));
+    const usual = parseDefinition(entryOf(PRESET_SHAPES, preset)!).adjust ?? {}, names = Object.keys(usual);
+    const adjust = Object.fromEntries(names.flatMap((name, i) => (modifiers[i] === undefined || Math.abs(modifiers[i]! - entryOf(usual, name)!) < 0.5 ? [] : [[name, round(modifiers[i]!, 3)]])));
     return { geometry: { preset, ...(Object.keys(adjust).length && { adjust }) }, ...flips() };
   }
   const old = code === undefined ? undefined : readOldShape(code, modifiers, size);
@@ -267,7 +268,7 @@ function translate(element: XmlElement, size: { readonly width: number; readonly
 
 // ---- writing ----
 
-export const shapePresets: Presets = { shape: (name) => (Object.hasOwn(PRESET_SHAPES, name) ? parseDefinition(PRESET_SHAPES[name]!) : undefined), warp: () => undefined };
+export const shapePresets: Presets = { shape: (name) => (Object.hasOwn(PRESET_SHAPES, name) ? parseDefinition(entryOf(PRESET_SHAPES, name)!) : undefined), warp: () => undefined };
 
 const NAMES: Readonly<Record<string, string>> = {
   l: '0', t: '0', r: 'W', b: 'H', w: 'W', h: 'H', hc: 'W/2', vc: 'H/2', ss: 'min(W,H)', ls: 'max(W,H)',
@@ -306,17 +307,17 @@ export function writeEnhanced(geometry: Geometry | undefined, size: { readonly w
     if (typeof of === 'number') return of < 0 ? `(${plain(of)})` : plain(of);
     const own = names.get(of);
     if (own !== undefined) return own;
-    const part = /^(w|h|ss)d(\d+)$/.exec(of), formula = sized(NAMES[of] ?? (part ? `${NAMES[part[1]!]}/${part[2]}` : '0'));
+    const part = /^(w|h|ss)d(\d+)$/.exec(of), formula = sized(entryOf(NAMES, of) ?? (part ? `${entryOf(NAMES, part[1]!)}/${part[2]}` : '0'));
     return /[(+\-*/]/.test(formula) ? store(formula) : formula;
   };
   for (const [name, text] of custom.guides ?? []) {
     const [operator = '', x = '0', y = '0', z = '0'] = text.trim().split(/\s+/), value = (word: string): string => operand(Number.isNaN(Number(word)) ? word : Number(word));
-    names.set(name, equation(WRITTEN[operator]?.(value(x), value(y), value(z)) ?? '0'));
+    names.set(name, equation(entryOf(WRITTEN, operator)?.(value(x), value(y), value(z)) ?? '0'));
   }
   const place = (of: Coordinate, box: number | undefined): string => {
     if (box) return typeof of === 'number' ? plain(of) : equation(operand(of));
     if (typeof of === 'number') return plain(round(of / 360, 3));
-    return of in NAMES || unit === 1 ? equation(sized(NAMES[of] ?? '').replaceAll('*360', '') || operand(of)) : store(`${operand(of)}/360`);
+    return Object.hasOwn(NAMES, of) || unit === 1 ? equation(sized(entryOf(NAMES, of) ?? '').replaceAll('*360', '') || operand(of)) : store(`${operand(of)}/360`);
   };
   const letters = { moveTo: 'M', lineTo: 'L', cubicTo: 'C', quadTo: 'Q' } as const;
   const path = custom.paths.map(({ commands, fill, stroke, width, height }) => [
@@ -363,7 +364,7 @@ function workedOut(geometry: Geometry | undefined, { width, height }: { readonly
 
 // WordArt: the shapes that LibreOffice knows by name, whose paths it need not be told.
 export function writeWarp({ preset, adjust }: NonNullable<TextBody['warp']>, size: { readonly width: number; readonly height: number }): XmlElement | undefined {
-  const old = writeOldWarp({ preset, ...(adjust && { adjust }) }, size), name = old && (Object.keys(TYPES).find((type) => TYPES[type] === old.type) ?? `mso-spt${old.type}`);
+  const old = writeOldWarp({ preset, ...(adjust && { adjust }) }, size), name = old && (Object.keys(TYPES).find((type) => entryOf(TYPES, type) === old.type) ?? `mso-spt${old.type}`);
   return name === undefined ? undefined : xml('draw:enhanced-geometry', {
     'svg:viewBox': '0 0 21600 21600', 'draw:type': name, 'draw:text-path': 'true', 'draw:text-path-mode': 'shape', 'draw:text-path-scale': 'path', 'draw:text-path-same-letter-heights': 'false',
     'draw:modifiers': old!.adjust.length ? old!.adjust.map(plain).join(' ') : undefined,

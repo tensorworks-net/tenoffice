@@ -9,13 +9,14 @@ import type { Stretches } from '../stretches.ts';
 import { type Axis, axisOf } from './axis.ts';
 import { looksOf } from './look.ts';
 import { memoize } from './memo.ts';
-import { type Digit, digitOfUnit, usualColumnPixels, widthToPoints } from './sizes.ts';
+import { type Digit, digitOfUnit, type Paper, PIXEL, usualColumnPixels, widthToPoints } from './sizes.ts';
 
 export interface SheetGeometry {
   readonly rows: Axis;
   readonly columns: Axis;                  // from the first column on, which in a sheet from right to left is the rightmost
   readonly rtl: boolean;
   readonly digit: Digit;                   // to convert widths: `widthToPoints`, `pointsToWidth`
+  readonly paper?: Paper;                  // what lengths in it are multiplied by, as those that hold drawings
 }
 
 // What a sheet's columns measure if it does not say.
@@ -60,6 +61,15 @@ const makeGeometry = memoize((sheet: Sheet, digit: Digit, known: ReturnType<type
   known.set(sheet.id, { base, rows });
   return { rows, columns: sheet.view?.formulas ? doubled(columns) : columns, rtl: sheet.view?.rtl === true, digit };
 });
+
+// What is on a printed page. What was measured on the screen counts there too.
+export function onPaper(geometry: SheetGeometry, { rows, columns }: Paper): SheetGeometry {
+  const { digit } = geometry;
+  return {
+    ...geometry, rows: geometry.rows.scaled(rows), columns: geometry.columns.scaled(columns), digit: { ...digit, points: digit.points * columns },
+    paper: { rows, columns: digit.exact ? columns : (digit.points * columns) / PIXEL },
+  };
+}
 
 // ---- places ----
 

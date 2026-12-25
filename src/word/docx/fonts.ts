@@ -1,6 +1,7 @@
 // The fonts of a document: w:fonts (§17.8), and those that are in the file. The latter are scrambled, with a key that is
 // written beside them, to keep people from taking them out: the first 32 bytes are combined with it (§17.8.1).
 import type { Media } from '../../core/document/document.ts';
+import { entryOf, setEntry } from '../../core/entries.ts';
 import { child, xml, type XmlElement } from '../../core/package/xml.ts';
 import type { FontInfo } from '../model.ts';
 import { ignored, property, readProps, value, words, writeChildren, type Codec, type Codecs } from './codec.ts';
@@ -30,9 +31,9 @@ export function readFonts(root: XmlElement | undefined, context: ReadContext): R
     const embedded: Record<string, string> = {};
     for (const [slot, name] of Object.entries(SLOTS)) {
       const found = child(element, name)?.attributes, id = found && readFont(found['r:id'], found['w:fontKey'], context);
-      if (id !== undefined) embedded[slot] = id;
+      if (id !== undefined) setEntry(embedded, slot, id);
     }
-    fonts[element.attributes['w:name'] ?? ''] = { ...readProps(element, FONT, context), ...(Object.keys(embedded).length && { embedded: embedded as Embedded }) };
+    setEntry(fonts, element.attributes['w:name'] ?? '', { ...readProps(element, FONT, context), ...(Object.keys(embedded).length && { embedded: embedded as Embedded }) });
   }
   return Object.keys(fonts).length ? fonts : undefined;
 }
@@ -40,9 +41,9 @@ export function readFonts(root: XmlElement | undefined, context: ReadContext): R
 function readFont(relationship: string | undefined, key: string | undefined, { package: file, source, media }: ReadContext): string | undefined {
   const part = file.relationship(source, relationship)?.target, id = part && media.add(part);
   if (!id) return undefined;
-  const { data, name } = media.media[id]!;
-  const plain = key && isFont(scramble(data, key)) ? scramble(data, key) : data;
-  media.media[id] = { type: startsWith(plain, 'OTTO') ? 'font/otf' : 'font/ttf', data: plain, ...(name && { name }) };
+  const { data, name } = entryOf(media.media, id)!, font = key ? scramble(data, key) : data, plain = isFont(font) ? font : data;
+  if (plain !== data && /^\{[\dA-F-]{36}\}$/.test(key!)) scrambled.set(plain, { key: key!, data });
+  setEntry(media.media, id, { type: startsWith(plain, 'OTTO') ? 'font/otf' : 'font/ttf', data: plain, ...(name && { name }) });
   return id;
 }
 
@@ -60,12 +61,12 @@ function scramble(data: Uint8Array, key: string): Uint8Array {
 export function writeFonts(fonts: Readonly<Record<string, FontInfo>>, media: Readonly<Record<string, Media>>, context: WriteContext): XmlElement {
   const written = new Map<string, readonly [relationship: string, key: string]>();
   const embed = (id: string): readonly [string, string] | undefined => {
-    const medium = media[id];
+    const medium = entryOf(media, id);
     if (!medium) return undefined;
     let known = written.get(id);
     if (!known) {
-      const part = `/word/fonts/font${written.size + 1}.odttf`, key = keyOf(medium.data);
-      context.package.set(part, 'application/vnd.openxmlformats-officedocument.obfuscatedFont', scramble(medium.data, key));
+      const part = `/word/fonts/font${written.size + 1}.odttf`, { key, data } = scrambledAs(medium.data);
+      context.package.set(part, 'application/vnd.openxmlformats-officedocument.obfuscatedFont', data);
       written.set(id, (known = [context.package.relate(context.source, 'font', part), key]));
     }
     return known;
@@ -74,6 +75,17 @@ export function writeFonts(fonts: Readonly<Record<string, FontInfo>>, media: Rea
     const id = font.embedded?.[slot as keyof Embedded], found = id === undefined ? undefined : embed(id);
     return found && xml(element, { 'r:id': found[0], 'w:fontKey': found[1] });
   })))));
+}
+
+// What a font is in the file. It is kept, for as long as it is the same it need not be compressed again.
+const scrambled = new WeakMap<Uint8Array, { readonly key: string; readonly data: Uint8Array }>();
+function scrambledAs(font: Uint8Array): { readonly key: string; readonly data: Uint8Array } {
+  let result = scrambled.get(font);
+  if (!result) {
+    const key = keyOf(font);
+    scrambled.set(font, (result = { key, data: scramble(font, key) }));
+  }
+  return result;
 }
 
 // A key that depends on the font alone, so that the same document gives the same file.

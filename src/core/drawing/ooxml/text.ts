@@ -1,4 +1,5 @@
 // Text in shapes, tables and charts: a body (p:txBody, xdr:txBody, c:rich…) holds a:bodyPr, a:lstStyle and paragraphs.
+import { entryOf } from '../../entries.ts';
 import { equal } from '../../equal.ts';
 import { mergeLevel } from '../list-style.ts';
 import type { ListStyle, TextBody, TextField, TextLevel, TextMath } from '../model.ts';
@@ -16,7 +17,7 @@ import { readAdjustments, writeAdjustments } from './geometry.ts';
 import { readLine, writeLine } from './line.ts';
 import { readLink, writeLink } from './link.ts';
 import { readScene, writeScene } from './look.ts';
-import { angle, bool, defined, fraction, hundredths, length, localName, number, toAngle, toFraction, toHundredths, toLength, words } from './values.ts';
+import { angle, bool, defined, fraction, hundredths, length, localName, number, toAngle, toFraction, toHundredths, toLength, unlessEmpty, words } from './values.ts';
 
 export interface ShapeText {
   readonly text: RichText;
@@ -213,7 +214,7 @@ export function readParagraphProps(element: XmlElement | undefined, context: Rea
     spaceAfter: readSpacing(child(element, 'a:spcAft')),
     lineSpacing: line === undefined ? undefined : typeof line === 'number' ? { exactly: line } : { multiple: line.lines },
     tabs: tabs && [...elements(tabs, 'a:tab')].map((tab) => defined<TabStop>({ at: length(attribute(tab, 'pos')) ?? 0, align: TAB.read(attribute(tab, 'algn')) })),
-    bullet: isEmpty(bullet) ? undefined : bullet,
+    bullet: unlessEmpty(bullet),
     rtl: bool(get('rtl')),
     verticalAlign: VERTICAL_ALIGN.read(get('fontAlgn')),
     wordWrap: latinBreak === undefined ? undefined : !latinBreak,
@@ -277,7 +278,7 @@ const BULLETS: Readonly<Record<string, (element: XmlElement, context: ReadContex
 };
 
 const readBullet = (element: XmlElement, context: ReadContext): Bullet =>
-  [...elements(element)].reduce<Bullet>((bullet, part) => ({ ...bullet, ...BULLETS[localName(part)]?.(part, context) }), NONE);
+  [...elements(element)].reduce<Bullet>((bullet, part) => ({ ...bullet, ...entryOf(BULLETS, localName(part))?.(part, context) }), NONE);
 
 function* writeBulletParts({ type, text, scheme, start, picture, font, fontLook, color, size }: Bullet, context: WriteContext): Generator<XmlElement> {
   if (color) yield color === 'text' ? xml('a:buClrTx') : xml('a:buClr', null, writeColor(color));
@@ -308,10 +309,10 @@ export function readCharacterProps(element: XmlElement | undefined, context: Rea
   const underline = readFill(child(element, 'a:uFill'), context) ?? readFill(child(element, 'a:uLn'), context);
   const looks = defined<FontLooks>(Object.fromEntries(FONTS.map(([name, role]) => [role, readFace(child(element, name), context)])));
   const font = defined<FontNames>({
-    ...Object.fromEntries(FONTS.map(([name, role]) => [role, attribute(child(element, name), 'typeface')])), looks: isEmpty(looks) ? undefined : looks,
+    ...Object.fromEntries(FONTS.map(([name, role]) => [role, attribute(child(element, name), 'typeface')])), looks: unlessEmpty(looks),
   });
   return defined<CharacterProps>({
-    font: isEmpty(font) ? undefined : font,
+    font: unlessEmpty(font),
     size: hundredths(get('sz')),
     bold: bool(get('b')),
     italic: bool(get('i')),

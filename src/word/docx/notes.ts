@@ -1,5 +1,6 @@
 // Footnotes and endnotes (§17.11), and comments (§17.13.4) with what Word has added to them since: who answers whom, what
 // is settled, when it was in Greenwich.
+import { entryOf } from '../../core/entries.ts';
 import { child, elements, xml, type XmlElement, type XmlNode } from '../../core/package/xml.ts';
 import { embedded, paragraph, type RichText } from '../../core/text/text.ts';
 import type { Comment, Note, NoteSeparator, NoteSeparators, Separator, WordDocument } from '../model.ts';
@@ -25,7 +26,7 @@ export class NoteReader {
     this.#reader = new TextReader(root, context, { ...shared, note: () => undefined }, `${type} `);
     const separators: { -readonly [K in keyof NoteSeparator]: NoteSeparator[K] } = this.separators;
     for (const element of elements(root, `w:${type}`)) {
-      const { 'w:id': id = '', 'w:type': kind = 'normal' } = element.attributes, separator = SEPARATORS[kind];
+      const { 'w:id': id = '', 'w:type': kind = 'normal' } = element.attributes, separator = entryOf(SEPARATORS, kind);
       if (separator) separators[separator] = this.#reader.text(element);
       else this.#notes.set(id, element);
     }
@@ -107,7 +108,7 @@ const MARK_STYLE = 'annotation reference';
 export function writeComments({ comments, styles }: WordDocument, numbers: ReadonlyMap<string, number>, writer: TextWriter): Readonly<Record<'comments' | 'commentsExtended' | 'commentsIds' | 'commentsExtensible', XmlElement>> | undefined {
   const all = Object.entries(comments);
   if (!all.length) return undefined;
-  const style = Object.keys(styles).find((id) => styles[id]!.name === MARK_STYLE);
+  const style = Object.keys(styles).find((id) => entryOf(styles, id)!.name === MARK_STYLE);
   const hex = (value: number): string => value.toString(16).toUpperCase().padStart(8, '0');
   const paragraphs = new Map(all.map(([id], index) => [id, hex(0x10000000 + index * 0x1000 + 1)])); // any number below 80000000 will do
   const durable = new Map(all.flatMap(([id, { durableId, utc }], index) => (durableId || utc ? [[id, durableId ?? hex(0x20000000 + index)] as const] : [])));

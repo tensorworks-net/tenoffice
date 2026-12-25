@@ -1,6 +1,7 @@
 // The tables of a file that is being written: fonts, colors, authors, and the numbers of styles and lists. An entry gets its
 // number when something first refers to it, so the tables are written last and put before the text.
 import { resolveColor, toHex, type Color, type ColorContext } from '../../core/color.ts';
+import { entryOf } from '../../core/entries.ts';
 import { writeEot } from '../../core/fonts/eot.ts';
 import { FontError } from '../../core/fonts/sfnt.ts';
 import { concat } from '../../core/ole/records.ts';
@@ -75,14 +76,14 @@ export class Numbers implements WriteContext {
     const number = this.#styles.get(id);
     if (number === undefined || this.styles.has(id)) return number;
     this.styles.add(id);
-    const { basedOn, next, linked } = this.document.styles[id]!;
+    const { basedOn, next, linked } = entryOf(this.document.styles, id)!;
     for (const other of [basedOn, next, linked]) if (other !== undefined) this.style(other);
     return number;
   }
 
   // The same number again if it can be one of RTF's.
   list(id: string): number | undefined {
-    if (!this.document.lists[id]) return undefined;
+    if (!entryOf(this.document.lists, id)) return undefined;
     let number = this.lists.get(id);
     if (number === undefined) {
       const taken = new Set(this.lists.values()), own = /^[1-9]\d{0,3}$/.test(id) ? Number(id) : 0;
@@ -102,7 +103,7 @@ export class Numbers implements WriteContext {
     out.add('{\\fonttbl');
     for (const [key, number] of this.#fonts) {
       const [role = '', slot = ''] = key.startsWith('+') ? key.split(' ') : [], isSymbol = key.startsWith(SYMBOL), name = role ? themeFont(role, this.document) ?? 'Times New Roman' : isSymbol ? key.slice(1) : key;
-      const info = this.document.fonts?.[name], { family, pitch, panose, alternative } = info ?? {};
+      const info = entryOf(this.document.fonts, name), { family, pitch, panose, alternative } = info ?? {};
       out.add(`{${role ? `\\${roleWord(role, slot as Slot)}` : ''}\\f${number}\\${FAMILY_WORDS[family ?? 'auto']}\\fcharset${isSymbol ? 2 : charsetOfFont(name, info)}${pitch ? `\\fprq${PITCH[pitch]}` : ''}`
         + `${panose ? `{\\*\\panose ${panose}}` : ''}`);
       const file = written.has(name) || !this.themed ? undefined : this.#facesOf(info);
@@ -118,7 +119,7 @@ export class Numbers implements WriteContext {
   }
   #facesOf({ embedded = {} }: FontInfo = {}): Uint8Array | undefined {
     const faces = (['regular', 'bold', 'italic', 'boldItalic'] as const).flatMap((face) => {
-      const data = this.document.media[embedded[face] ?? '']?.data, eot = data && toEot(data);
+      const data = entryOf(this.document.media, embedded[face] ?? '')?.data, eot = data && toEot(data);
       return eot ? [eot] : [];
     });
     return faces.length ? concat(faces) : undefined;

@@ -1,7 +1,7 @@
 // Ids of drawings. Files number them, for each part anew and often more than once in one; in a document they are text and
 // unique. The number stands at the end of the id, behind the scope ('256:4'), and goes back into the file if it is free.
-import { elements, type XmlElement } from '../../package/xml.ts';
-import { localName, number } from './values.ts';
+import { isElement, type XmlElement } from '../../package/xml.ts';
+import { number } from './values.ts';
 
 const LARGEST = 0x7fffffff;
 
@@ -14,7 +14,7 @@ export class ShapeIds {
   // those that go by another id than that of their properties.
   constructor(root: XmlElement, scope = '', names: ReadonlyMap<XmlElement, string> = new Map()) {
     this.#scope = scope;
-    const found = [...properties(root)];
+    const found = propertiesIn(root);
     const seen = new Set<number>();
     this.#free = found.reduce((most, element) => Math.max(most, numberOf(element) ?? 0), 0) % LARGEST;
     for (const element of found) {
@@ -46,12 +46,14 @@ function numberOf(element: XmlElement): number | undefined {
   return id !== undefined && Number.isInteger(id) && id > 0 && id <= 0xffffffff ? id : undefined;
 }
 
-function* properties(element: XmlElement): Generator<XmlElement> {
-  for (const inner of elements(element)) {
-    const name = localName(inner);
-    if (name === 'cNvPr' || name === 'docPr') yield inner;
-    else if (name !== 'txBody' && name !== 'spPr') yield* properties(inner);
+// Goes through every element of a part, so it is made for speed.
+function propertiesIn(element: XmlElement, found: XmlElement[] = []): XmlElement[] {
+  for (const inner of element.children) {
+    if (!isElement(inner)) continue;
+    if (/(?:^|:)(?:cNvPr|docPr)$/.test(inner.name)) found.push(inner);
+    else if (inner.children.length && !/(?:^|:)(?:txBody|spPr)$/.test(inner.name)) propertiesIn(inner, found);
   }
+  return found;
 }
 
 // Numbers for a part that is being written. All ids there are given first, so that the ones a file had stay.

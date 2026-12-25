@@ -95,7 +95,7 @@ export function categoryLabels(axis: Axis, scale: Scale, categories: Categories,
   const widest = Math.max(0, ...sampled(texts).map((line) => textWidth(line, font, environment)));
   const { angle, every, width } = vertical
     ? flatBeside(axis, spacing, height, Math.max(kit.width * LONGEST, 20))
-    : along(axis, texts, { spacing, height, high, widest, longest, words: () => longestWord(sampled(texts), font, environment) }, scale.timeUnit !== undefined);
+    : along(axis, texts, { spacing, height, high, widest, longest, words: () => longestWord(sampled(texts), font, environment), slants: !(inGroups && categories.data?.levels?.length) }, scale.timeUnit !== undefined);
 
   const placed: PlacedLabel[] = [], lines = Math.max(1, Math.min(MOST_LINES, Math.floor((across - (LEFT - 1) * height) / height)));
   for (let i = 0; i < texts.length; i += every) {
@@ -138,11 +138,12 @@ interface Sizes {
   readonly high: number;                   // how long labels may be before they rather slant than stand
   readonly widest: number;
   readonly longest: number;
+  readonly slants: boolean;                // names in groups do not: they stand
   words(): number;
 }
 
 // Flat if they fit, on several lines if that helps; then slanted, then upright, and only then some are left out.
-function along(axis: Axis, texts: readonly string[], { spacing, height, high, widest, longest, words }: Sizes, dates: boolean): Way {
+function along(axis: Axis, texts: readonly string[], { spacing, height, high, widest, longest, slants, words }: Sizes, dates: boolean): Way {
   const given = angleOf(axis), set = everyOf(axis);
   const flat = (every: number): Way => ({ angle: 0, every, width: Math.max(spacing * every, 1) + ROUNDING });
   const slanted = (angle: number, every: number): Way => ({ angle, every, width: longest / Math.max(Math.abs(Math.sin((angle * Math.PI) / 180)), 0.2) });
@@ -154,7 +155,7 @@ function along(axis: Axis, texts: readonly string[], { spacing, height, high, wi
   if (given === 0) return flat(skip(widest, spacing));
   const line = height * (dates ? DAYS_APART : 1), upright = skip(line, spacing), every = set ?? upright;
   if (every > 1 && set === undefined && skip(widest, spacing) <= upright * 1.5) return flat(skip(widest, spacing));
-  return slanted(needs(-45, widest > high ? height : line, widest) <= spacing * every ? -45 : -90, every);
+  return slanted(slants && needs(-45, widest > high ? height : line, widest) <= spacing * every ? -45 : -90, every);
 }
 
 // How far apart labels at an angle have to be for their lines not to touch.

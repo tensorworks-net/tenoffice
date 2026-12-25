@@ -1,4 +1,5 @@
 // Scripts and languages as OpenType names them, and how a text is cut into stretches of one script.
+import { entryOf } from '../entries.ts';
 
 type Joins = 'arabic' | 'indic' | 'khmer' | 'myanmar' | 'thai' | undefined; // which rules of its own a script needs
 
@@ -72,6 +73,6 @@ const LANGUAGES: Readonly<Record<string, string>> = {
 };
 export function languageTag(language: string | undefined): string | undefined {
   if (!language) return undefined;
-  const name = language.toLowerCase(), tag = LANGUAGES[name] ?? LANGUAGES[name.split('-')[0]!];
+  const name = language.toLowerCase(), tag = entryOf(LANGUAGES, name) ?? entryOf(LANGUAGES, name.split('-')[0]!);
   return tag?.padEnd(4);
 }

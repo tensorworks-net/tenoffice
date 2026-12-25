@@ -1,4 +1,5 @@
 // HTML as text, from the same elements that xml.ts builds.
+import { entryOf } from '../entries.ts';
 import { xml, type XmlNode } from '../package/xml.ts';
 import { VOID } from './parse.ts';
 
@@ -17,7 +18,7 @@ function write(node: XmlNode, out: string[]): void {
   if ('raw' in node) { out.push(node.raw); return; }
   let tag = `<${node.name}`;
   for (const name in node.attributes) {
-    const value = node.attributes[name]!;
+    const value = entryOf(node.attributes, name)!;
     tag += value === '' && name !== 'alt' && name !== 'value' ? ` ${name}` : ` ${name}="${escapeHtml(value).replaceAll('"', '&quot;')}"`;
   }
   out.push(`${tag}>`);

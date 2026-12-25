@@ -43,10 +43,7 @@ export const writeScene = (scene: string | undefined): XmlRaw | undefined => (sc
 
 export function readStyle(element: XmlElement | undefined): ShapeStyle | undefined {
   if (!element) return undefined;
-  const reference = (name: string): StyleReference | undefined => {
-    const found = [...elements(element)].find((inner) => localName(inner) === name);
-    return found && defined<StyleReference>({ index: number(attribute(found, 'idx')) ?? 0, color: readColor(found) });
-  };
+  const reference = (name: string): StyleReference | undefined => readReference([...elements(element)].find((inner) => localName(inner) === name));
   const font = child(element, 'a:fontRef'), role = attribute(font, 'idx');
   return defined<ShapeStyle>({
     line: reference('lnRef'),
@@ -56,10 +53,12 @@ export function readStyle(element: XmlElement | undefined): ShapeStyle | undefin
   });
 }
 
+export const readReference = (element: XmlElement | undefined): StyleReference | undefined =>
+  element && defined<StyleReference>({ index: number(attribute(element, 'idx')) ?? 0, color: readColor(element) });
+export const writeReference = (name: string, { index, color }: StyleReference = { index: 0 }): XmlElement => xml(name, { idx: index }, color && writeColor(color));
+
 // The schema wants all four.
 export function writeStyle(style: ShapeStyle, name: string): XmlElement {
-  const reference = (element: string, { index, color }: StyleReference = { index: 0 }): XmlElement =>
-    xml(element, { idx: index }, color && writeColor(color));
-  return xml(name, null, reference('a:lnRef', style.line), reference('a:fillRef', style.fill), reference('a:effectRef', style.effect),
+  return xml(name, null, writeReference('a:lnRef', style.line), writeReference('a:fillRef', style.fill), writeReference('a:effectRef', style.effect),
     xml('a:fontRef', { idx: style.font?.role ?? 'none' }, style.font?.color && writeColor(style.font.color)));
 }

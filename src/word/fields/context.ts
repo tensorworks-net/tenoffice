@@ -1,5 +1,6 @@
 // What a field may look at, and what several kinds of them ask.
 import type { Op, Path } from '../../core/document/op.ts';
+import { entryOf } from '../../core/entries.ts';
 import type { FieldStart, Note, WordDocument } from '../model.ts';
 import { parseInstruction, type Instruction } from './instruction.ts';
 import { asNumberFormat, type Locale } from './pictures.ts';
@@ -71,7 +72,7 @@ export function pageNumber({ formats }: Pick<Instruction, 'formats'>, page: Page
 
 export function styleNamed({ styles }: WordDocument, name: string): string | undefined {
   const wanted = name.trim().toLowerCase();
-  return Object.keys(styles).find((id) => [styles[id]!.name, ...(styles[id]!.aliases?.split(',') ?? [])].some((own) => own.trim().toLowerCase() === wanted))
+  return Object.keys(styles).find((id) => [entryOf(styles, id)!.name, ...(entryOf(styles, id)!.aliases?.split(',') ?? [])].some((own) => own.trim().toLowerCase() === wanted))
     ?? Object.keys(styles).find((id) => id.toLowerCase() === wanted.replaceAll(' ', ''));
 }
 

@@ -1,4 +1,5 @@
 // Drawings and notes → what stands in the cells of a sheet, and what stands on the sheet itself (table:shapes).
+import { entryOf } from '../../core/entries.ts';
 import type { OdfTarget } from '../../core/odf/context.ts';
 import type { Drawing } from '../../core/drawing/model.ts';
 import { quoteSheet } from '../../core/odf/addresses.ts';
@@ -62,7 +63,7 @@ const aboutPlace = ({ anchor, drawing, printed }: SheetDrawing, { name }: Sheet,
 const isOnSide = (rotation: number): boolean => { const turn = ((rotation % 180) + 180) % 180; return turn >= TURNED && turn < 180 - TURNED; };
 
 function writeComment(comment: CellComment, sheet: Sheet, { people = {} }: Workbook, places: Places, cells: CellWriter): XmlElement {
-  const { cell, author, date, visible, threaded } = comment, name = (id: string | undefined): string => (id === undefined ? '' : people[id] ?? id);
+  const { cell, author, date, visible, threaded } = comment, name = (id: string | undefined): string => (id === undefined ? '' : entryOf(people, id) ?? id);
   const at = parseCell(cell) ?? { row: 0, column: 0 };
   const box = comment.box ? places.box(comment.box) : { x: places.left(at.column + 1) + 9, y: Math.max(places.top(at.row) - 9, 0), width: 108, height: 59 };
   // Who answers what has no place in the file: the answers follow in the text

@@ -1,6 +1,7 @@
 // Writes Markdown, from the elements that the plain HTML of a document has. What Markdown has no signs for, such as cells
 // that span others, stays HTML, which may stand in it.
 import type { Media, WriteOptions } from '../../core/document/document.ts';
+import { entryOf } from '../../core/entries.ts';
 import { html, writeHtml } from '../../core/html/write.ts';
 import { isElement, textContent, type XmlElement, type XmlNode } from '../../core/package/xml.ts';
 import { plainNodes } from '../html/write.ts';
@@ -116,6 +117,8 @@ function table(element: XmlElement): string[] {
     ? children.map((child) => inline(isBlock(child) ? (child as XmlElement).children : [child], { isLine: true })).join('<br>') : inline(children, { isLine: true });
   const written = cells.map((row) => Array.from({ length: count }, (_, i) => (row[i] ? text(row[i]).replace(/\\?\|/g, '\\|') : ''))), line = (row: readonly string[]): string => `|${row.map((cell) => (cell ? ` ${cell} ` : ' ')).join('|')}|`;
   const rule = Array.from({ length: count }, (_, i) => { const align = cells[Math.min(1, cells.length - 1)]![i]?.attributes.align; return align === 'center' ? ' :-: ' : align === 'right' ? ' --: ' : ' --- '; });
+  // A table has a head here. The first row is taken for it, as people do, but not if there is nothing below it.
+  if (written.length === 1 && cells[0]!.every(({ name }) => name === 'td')) written.unshift(written[0]!.map(() => ''));
   return [line(written[0]!), `|${rule.join('|')}|`, ...written.slice(1).map(line)];
 }
 
@@ -152,7 +155,7 @@ function pieces(nodes: readonly XmlNode[], isLine: boolean, before: string, afte
 function piece(node: XmlNode, isLine: boolean, before: string, after: string, next: XmlNode | undefined): string {
   if (typeof node === 'string') return escapeText(node, before, after, isElement(next) && next.name === 'a');
   if (!isElement(node)) return '';
-  const { name, attributes, children } = node, mark = MARKS[name], inner = (from = before, to = after): string => pieces(children, isLine, from, to);
+  const { name, attributes, children } = node, mark = entryOf(MARKS, name), inner = (from = before, to = after): string => pieces(children, isLine, from, to);
   if (mark) {
     // Marks stand right beside the letters that they are for, with the spaces and breaks outside. Those of one element in another run
     // together, so for both it is the letters around the outer one that count.
@@ -196,14 +199,14 @@ function codeSpan(text: string): string {
 
 // Backslashes before what would be a sign, as few as possible: a text is to be read by people too.
 function escapeText(text: string, before: string, after: string, isBeforeLink: boolean): string {
-  const at = (i: number): string => (i < 0 ? before : text[i] ?? after);
+  const at = (i: number): string => (i < 0 ? before : text[i] ?? after), start = text.search(/\S/), end = text.trimEnd().length - 1, isEdge = (i: number): boolean => i === start || i === end; // where a mark may follow
   const escaped = text.replace(/\n/g, ' ').replace(/[\\`*_[\]<&~]/g, (sign, i: number) => {
     const [last, next] = [at(i - 1), at(i + 1)], rest = text.slice(i);
     switch (sign) {
-      case '\\': return next === '' || /[!-/:-@[-`{-~\n]/.test(next) ? '\\\\' : sign;
-      case '*': return isSpace(last) && isSpace(next) ? sign : '\\*';
+      case '\\': return i === end || /[!-/:-@[-`{-~\n]/.test(next) ? '\\\\' : sign;
+      case '*': return isSpace(last) && isSpace(next) && !isEdge(i) ? sign : '\\*';
       case '_': return /[\p{L}\p{N}]/u.test(last) && /[\p{L}\p{N}]/u.test(next) ? sign : isSpace(last) && isSpace(next) ? sign : '\\_';
-      case '~': return last === '~' || next === '~' || (!isSpace(last) !== !isSpace(next)) ? '\\~' : sign;
+      case '~': return isEdge(i) || last === '~' || next === '~' || (!isSpace(last) !== !isSpace(next)) ? '\\~' : sign;
       case '[': return /^\[(?:[^\]]*\][([:]|\^|[ xX]\]\s)/.test(rest) || !rest.includes(']') ? '\\[' : sign;
       case ']': return before === '[' || !text.slice(0, i).includes('[') ? '\\]' : sign;
       case '<': return /^<[a-zA-Z/!?]/.test(rest) || rest === '<' ? '\\<' : sign;

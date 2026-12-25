@@ -1,9 +1,9 @@
 // Lists that are made from the document: of contents, figures, the words of an index, the sources that a legal text cites. And
 // the entries for the last two, which are fields that show nothing. What the lists say is worked out by word/fields, which has
 // to know the pages for it (`facts.paginate`); until then they say what to do.
-import { chain, type Op } from '../../core/document/op.ts';
+import { chain, type Op, type Path } from '../../core/document/op.ts';
 import { sliceText } from '../../core/text/delta.ts';
-import { edited, insertion, mapSelection, rangeOf, Splices, textOf, type Insertion, type TextEdit, type TextSelection } from '../../core/text/edit/index.ts';
+import { edited, insertion, mapSelection, piecesIn, rangeOf, settle, Splices, textOf, type Insertion, type TextEdit, type TextSelection } from '../../core/text/edit/index.ts';
 import { embedded, locate, paragraph, plainText, run, type Block } from '../../core/text/text.ts';
 import { updateFields, type UpdateOptions } from '../fields/index.ts';
 import type { FieldEnd, FieldStart, WordDocument } from '../model.ts';
@@ -41,7 +41,7 @@ function insertList(document: WordDocument, selection: TextSelection, instructio
     (document, selection) => insertFragment(document, selection, { blocks }),
     (document, selection) => {
       const { ops } = updateFields(document, { ...facts, which: ({ field, within }) => field === start || within?.field === start });
-      return { ops, selection: mapSelection(selection, ops) };
+      return { ops, selection: mapSelection(selection, ops, document) };
     });
 }
 
@@ -61,18 +61,18 @@ export function markIndexEntry(document: WordDocument, selection: TextSelection,
   const words = selectedWords(document, selection), entry = text ?? words;
   if (!entry) return { ops: [], selection };
   const instruction = ['XE', quoted([under, entry].flatMap((part) => (part === undefined ? [] : [part.replaceAll(':', '\\:')])).join(':')), see !== undefined && `\\t ${quoted(see)}`, bold && '\\b', italic && '\\i'].filter(Boolean).join(' ');
-  const { path, to } = rangeOf(document, selection), places = everywhere && words ? firstOfEach(document, words) : [{ path, to }];
+  const places = everywhere && words ? firstOfEach(document, words) : [behindWords(document, selection)];
   const splices = new Splices();
   for (const { path, to } of places) splices.add(path, { at: to, insert: hidden(instruction) });
-  return { ops: splices.ops, selection: mapSelection(selection, splices.ops) };
+  return { ops: splices.ops, selection: mapSelection(selection, splices.ops, document) };
 }
 
 // Marks the selected words as those that cite a source. The first time it is said in full; `short` is what the others are found by.
 export function markCitation(document: WordDocument, selection: TextSelection, { long, short, category = 1 }: { readonly long?: string; readonly short?: string; readonly category?: number } = {}): TextEdit {
   const words = selectedWords(document, selection), name = short ?? words;
   if (!name) return { ops: [], selection };
-  const { path, to } = rangeOf(document, selection), ops = edited(path, [{ at: to, insert: hidden(`TA ${long === undefined ? '' : `\\l ${quoted(long)} `}\\s ${quoted(name)}${long === undefined ? '' : ` \\c ${category}`}`) }]);
-  return { ops, selection: mapSelection(selection, ops) };
+  const { path, to } = behindWords(document, selection), ops = edited(path, [{ at: to, insert: hidden(`TA ${long === undefined ? '' : `\\l ${quoted(long)} `}\\s ${quoted(name)}${long === undefined ? '' : ` \\c ${category}`}`) }]);
+  return { ops, selection: mapSelection(selection, ops, document) };
 }
 
 function hidden(instruction: string): Insertion[] {
@@ -86,7 +86,13 @@ function selectedWords(document: WordDocument, selection: TextSelection): string
   return plainText(sliceText(textOf(document, path), from, to), () => '').replace(/\s+/g, ' ').trim();
 }
 
-function firstOfEach(document: WordDocument, text: string): { readonly path: readonly (string | number)[]; readonly to: number }[] {
+// Right after the last letter that is selected, or where the selection ends if there is none.
+function behindWords(document: WordDocument, selection: TextSelection): { readonly path: Path; readonly to: number } {
+  const { path, from, to } = rangeOf(document, selection), text = textOf(document, path), last = [...piecesIn(text, from, to)].findLast((piece) => piece.text !== undefined);
+  return { path, to: last ? last.offset + last.length : settle(text, to) ?? to };
+}
+
+function firstOfEach(document: WordDocument, text: string): { readonly path: Path; readonly to: number }[] {
   const seen = new Set<string>();
   return find(document, { text, matchCase: true, wholeWords: true }, ['body']).filter(({ path, from }) => {
     const key = `${path.join('/')} ${locate(textOf(document, path), from).index}`;

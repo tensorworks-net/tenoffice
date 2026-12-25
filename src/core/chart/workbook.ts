@@ -4,8 +4,10 @@
 import { get, update, type Path } from '../document/op.ts';
 import { equal } from '../equal.ts';
 import type { Chart, ChartData, DataValue, Series } from './model.ts';
+import { countOf } from './filter.ts';
 import { mainsOf, nameOfSeries } from './table.ts';
-import { areaOf, formulaOf, WorkbookFile, type Area, type Sheet } from './workbook-cells.ts';
+import { areaOf, formulaOf, type Area } from './areas.ts';
+import { WorkbookFile, type Sheet } from './workbook-cells.ts';
 
 // Cells that belong together: names of categories with their groups, or the values of a series with its name above.
 interface Block {
@@ -53,6 +55,13 @@ function blocksOf(chart: Chart): Block[] {
   return blocks;
 }
 
+// With a filter all lists are of one length, for a file tells which categories are hidden from their cells.
+function evened(chart: Chart): Chart {
+  if (!chart.hiddenCategories) return chart;
+  const count = countOf(chart), even = (data: ChartData): ChartData => (data.values.length < count ? { ...data, values: [...data.values, ...Array.from({ length: count - data.values.length }, () => null)] } : data);
+  return { ...chart, series: chart.series.map((one): Series => ({ ...one, ...(one.values && { values: even(one.values) }), ...(one.categories && { categories: even(one.categories) }), ...(one.sizes && { sizes: even(one.sizes) }) })) };
+}
+
 // Sizes of bubbles that were typed in are to be cells too, but there are no names for what is only told by its place.
 function withSizes(chart: Chart): Chart {
   return { ...chart, series: chart.series.map((series) => (series.sizes && series.sizes.formula === undefined ? { ...series, sizes: { ...series.sizes, formula: '' } } : series)) };
@@ -65,7 +74,7 @@ export interface InStep {
 }
 
 export function updateWorkbook(given: Chart, workbook: Uint8Array | undefined): InStep {
-  const chart = withSizes(given), file = WorkbookFile.open(workbook), blocks = blocksOf(chart), known = blocks.flatMap(({ old }) => old ?? []);
+  const chart = evened(withSizes(given)), file = WorkbookFile.open(workbook), blocks = blocksOf(chart), known = blocks.flatMap(({ old }) => old ?? []);
   const wanted = known.map(({ sheet }) => file.sheet(sheet)).find((one) => one) ?? file.sheet(file.names[0]!)!, sheet = wanted;
   const turns = blocks.filter(({ old }) => old), turned = turns.length > 0 && turns.filter(({ old, lines }) => isTurned(old!, lines.length)).length * 2 > turns.length;
   const grid = new Grid(sheet, turned), dropped = (given.workbook?.dropped ?? []).flatMap((formula) => { const area = areaOf(formula); return area && isOn(area, sheet) ? [grid.spanOf(area)] : []; });

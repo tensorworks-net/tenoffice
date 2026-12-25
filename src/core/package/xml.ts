@@ -1,6 +1,7 @@
 // XML, as office files use it. Elements are plain objects, named with the prefixes of namespaces.ts whatever the
 // file calls them, so `w:p` is always a Word paragraph. `scanXml` calls back as it goes and builds nothing, for parts
 // that are too large for a tree (sheets); `parseXml` builds the tree; `writeXml` turns one back into text.
+import { entryOf, setEntry } from '../entries.ts';
 import { DamagedError, DocumentError } from '../error.ts';
 import { namespaces, prefixOf } from './namespaces.ts';
 
@@ -40,14 +41,26 @@ const isSpace = (code: number): boolean => code === SPACE || code === NEWLINE ||
 // Calls back for each tag and text of a document, until its root element ends. Large sheets are read with this, so it
 // looks at every character once, and takes names out of a table instead of the source. That end tags have the right name
 // is not checked.
-export function scanXml(source: string, handler: XmlHandler): void {
-  const { length } = source;
+//
+// The document may come in pieces that are cut anywhere (see `decodePieces`), which changes nothing in what is called back.
+// What is read is a text or tag that is known to be there as a whole: up to the last < there is so far. Should a tag turn
+// out to go on nevertheless, as one with a < in quotes may, it is begun anew with the next piece behind it.
+export function scanXml(document: string | Iterable<string>, handler: XmlHandler): void {
+  const pieces = new Pieces(typeof document === 'string' ? [document] : document);
   const open: Name[] = [], outer: Scope[] = []; // the elements around, and the scope around each of them
   let scope = new Scope(new Map([['xml', 'xml']]));
   let entities: Entities | undefined;
-  let at = 0;
+  let source = '', length = 0, whole = 0, at = 0;
 
-  while (at < length) {
+  for (;;) {
+    if (at >= whole) {
+      if (pieces.isEnd) break;
+      source = pieces.behind(source.slice(at));
+      ({ length } = source);
+      whole = pieces.isEnd ? length : source.lastIndexOf('<');
+      at = 0;
+      continue;
+    }
     const textStart = at;
     let coded = false, code = 0;
     for (; at < length && (code = source.charCodeAt(at)) !== LESS; at++) if (code === AMPERSAND || code === RETURN) coded = true;
@@ -55,30 +68,30 @@ export function scanXml(source: string, handler: XmlHandler): void {
       const text = source.slice(textStart, at);
       handler.text?.(coded ? decode(text, entities) : text);
     }
-    if (at >= length) break;
+    if (at >= whole) continue;
 
     const tag = at, next = source.charCodeAt(at + 1);
     if (next === SLASH) {
-      const name = open.pop();
-      if (name === undefined) throw new XmlError(`Unexpected end tag at ${tag}`);
+      const name = open.at(-1);
+      if (name === undefined) throw new XmlError(`Unexpected end tag at ${pieces.before + tag}`);
       at += 2 + name.raw.length; // it is the same name, or else whatever it is
       if (source.charCodeAt(at) !== GREATER) at = source.indexOf('>', tag);
+      if (at < 0 && !pieces.isEnd) { at = whole = tag; continue; }
       at = at < 0 ? length : at + 1; // some files lack the very last character
+      open.pop();
       handler.close(name.element);
       if (!open.length) return;
       scope = outer.pop()!;
       continue;
     }
-    if (next === QUESTION) { at = after(source, '?>', tag); continue; }
-    if (next === BANG) {
-      if (source.startsWith('<!--', tag)) at = after(source, '-->', tag + 4);
-      else if (source.startsWith('<![CDATA[', tag)) {
-        at = after(source, ']]>', tag);
+    if (next === QUESTION || next === BANG) {
+      at = afterMarkup(source, tag);
+      if (at < 0) {
+        if (pieces.isEnd) throw new XmlError(`Unfinished markup at ${pieces.before + tag}`);
+        at = whole = tag;
+      } else if (source.startsWith('<![CDATA[', tag)) {
         if (open.length) handler.text?.(source.slice(tag + 9, at - 3).replace(/\r\n?/g, '\n'));
-      } else {
-        at = afterDoctype(source, tag);
-        entities = readEntities(source.slice(tag, at));
-      }
+      } else if (next === BANG && !source.startsWith('<!--', tag)) entities = readEntities(source.slice(tag, at));
       continue;
     }
 
@@ -86,7 +99,7 @@ export function scanXml(source: string, handler: XmlHandler): void {
     let hash = 0;
     for (at++; at < length && !isSpace(code = source.charCodeAt(at)) && code !== GREATER && code !== SLASH; at++) hash = (Math.imul(hash, 31) + code) | 0;
     const nameEnd = at, nameHash = hash, around = scope;
-    let attributes = NOTHING, declared = false, empty = false;
+    let attributes = NOTHING, declared = false, empty = false, problem = '';
     for (;;) {
       while (isSpace(code = source.charCodeAt(at))) at++;
       if (code === GREATER) { at++; break; }
@@ -104,18 +117,24 @@ export function scanXml(source: string, handler: XmlHandler): void {
         continue;
       }
       while (isSpace(code)) code = source.charCodeAt(++at);
-      if (code !== EQUALS) throw new XmlError(at < length ? `Bad attribute at ${at}` : `Unfinished tag at ${tag}`);
+      if (code !== EQUALS) { problem = at < length ? 'Bad attribute' : 'Unfinished tag'; break; }
       do code = source.charCodeAt(++at); while (isSpace(code));
-      if (code !== QUOTE && code !== APOSTROPHE) throw new XmlError(`Bad attribute at ${at}`);
+      if (code !== QUOTE && code !== APOSTROPHE) { problem = 'Bad attribute'; break; }
       const quote = code, valueStart = ++at;
       for (coded = false; at < length && (code = source.charCodeAt(at)) !== quote; at++) if (code === AMPERSAND || code < SPACE) coded = true;
-      if (at >= length) throw new XmlError(`Unfinished attribute at ${valueStart}`);
+      if (at >= length) { problem = 'Unfinished attribute'; break; }
       if (!name.declares) {
         const text = source.slice(valueStart, at), value = coded ? decodeAttribute(text, entities) : text;
         if (attributes === NOTHING) attributes = {};
-        attributes[name.attribute] = name.lists ? scope.prefixesOf(value) : value;
+        setEntry(attributes, name.attribute, name.lists ? scope.prefixesOf(value) : value);
       }
       at++;
+    }
+    if (problem) {
+      if (at < length || pieces.isEnd) throw new XmlError(`${problem} at ${pieces.before + Math.min(at, length)}`);
+      at = whole = tag;
+      scope = around;
+      continue;
     }
 
     const name = scope.name(source, tag + 1, nameEnd, nameHash);
@@ -126,11 +145,39 @@ export function scanXml(source: string, handler: XmlHandler): void {
       scope = around;
       continue;
     }
-    if (open.push(name) > DEEPEST) throw new XmlError(`Elements are nested too deep at ${tag}`);
+    if (open.push(name) > DEEPEST) throw new XmlError(`Elements are nested too deep at ${pieces.before + tag}`);
     outer.push(around);
   }
   if (open.length) throw new XmlError(`<${open.at(-1)!.element}> is not closed`);
 }
+
+// The document as far as it is needed.
+class Pieces {
+  isEnd = false;
+  before = 0;                              // how much has gone by
+  readonly #pieces: Iterator<string>;
+  #length = 0;
+
+  constructor(pieces: Iterable<string>) {
+    this.#pieces = pieces[Symbol.iterator]();
+  }
+
+  // What is left, with more behind it: at least as much again, so that what is long is not gone through many times.
+  behind(left: string): string {
+    let source = left;
+    while (!this.isEnd && source.length <= 2 * left.length) {
+      const { value, done } = this.#pieces.next();
+      if (done) this.isEnd = true;
+      else source += value;
+    }
+    this.before += this.#length - left.length;
+    this.#length = source.length;
+    return source;
+  }
+}
+
+// A copy of a text, which else may hold on to all that it was cut out of.
+export const own = (text: string): string => (text.length > 12 ? ` ${text}`.slice(1) : text);
 
 const NOTHING: Record<string, string> = Object.freeze({}) as Record<string, string>;
 
@@ -157,7 +204,7 @@ class Scope {
   name(source: string, start: number, end: number, hash: number): Name {
     const slot = (hash ^ (hash >>> 8)) & 255, known = this.#names[slot];
     if (known && known.raw.length === end - start && isAt(source, known.raw, start)) return known;
-    const raw = source.slice(start, end);
+    const raw = own(source.slice(start, end));
     const element = this.#rename(raw, this.prefixes.get('') ?? ''), attribute = this.#rename(raw, '');
     const lists = attribute === 'Requires' || attribute === 'mc:Ignorable' || attribute === 'mc:MustUnderstand';
     return (this.#names[slot] = { raw, declares: raw === 'xmlns' || raw.startsWith('xmlns:'), element, attribute, lists });
@@ -194,31 +241,33 @@ function declareNamespaces(source: string, at: number, around: Scope, entities: 
     if (ours === undefined) {
       ours = Object.hasOwn(namespaces, theirs) ? `${theirs}_` : theirs; // never let an unknown namespace pass for one of ours
       // That there is no namespace has to be said where one that is unknown would be the default.
-      if (uri || (!theirs && around.prefixes.get('') === '')) unknown[ours ? `xmlns:${ours}` : 'xmlns'] = uri;
+      if (uri || (!theirs && around.prefixes.get('') === '')) setEntry(unknown, ours ? `xmlns:${ours}` : 'xmlns', uri);
     }
     prefixes.set(theirs, ours);
   }
   return new Scope(prefixes, Object.keys(unknown).length ? unknown : undefined);
 }
 
-function after(source: string, end: string, from: number): number {
-  const at = source.indexOf(end, from);
-  if (at < 0) throw new XmlError(`Unfinished markup at ${from}`);
-  return at + end.length;
-}
+const after = (source: string, end: string, from: number): number => { const at = source.indexOf(end, from); return at < 0 ? -1 : at + end.length; };
 
-// A document type may have declarations in brackets, with quotes and comments that hold anything.
-function afterDoctype(source: string, from: number): number {
+// Where a comment, an instruction or a declaration ends that begins at `tag`, or -1.
+function afterMarkup(source: string, tag: number): number {
+  if (source.startsWith('<?', tag)) return after(source, '?>', tag);
+  if (source.startsWith('<!--', tag)) return after(source, '-->', tag + 4);
+  if (source.startsWith('<![CDATA[', tag)) return after(source, ']]>', tag);
+  // A document type may have declarations in brackets, with quotes and comments that hold anything.
   const mark = /<!--|["'[\]>]/g;
-  mark.lastIndex = from;
+  mark.lastIndex = tag;
   let inside = false;
   for (let match; (match = mark.exec(source)); ) {
     const [found] = match;
-    if (found === '<!--') mark.lastIndex = after(source, '-->', mark.lastIndex);
-    else if (found === '"' || found === "'") mark.lastIndex = after(source, found, mark.lastIndex);
-    else if (found === '>') { if (!inside) return mark.lastIndex; } else inside = found === '[';
+    if (found === '>' && !inside) return mark.lastIndex;
+    if (found === '[' || found === ']') inside = found === '[';
+    if (found === '>' || found === '[' || found === ']') continue;
+    mark.lastIndex = after(source, found === '<!--' ? '-->' : found, mark.lastIndex);
+    if (mark.lastIndex < 0) return -1;
   }
-  throw new XmlError(`Unfinished markup at ${from}`);
+  return -1;
 }
 
 // ---- entities ----
@@ -263,7 +312,7 @@ function entity(name: string, entities: Entities | undefined): string | undefine
     const code = Number(name.slice(1).replace(/^x/i, '0x'));
     return code <= 0x10ffff ? String.fromCodePoint(code) : '\ufffd';
   }
-  if (Object.hasOwn(NAMED, name)) return NAMED[name];
+  if (Object.hasOwn(NAMED, name)) return entryOf(NAMED, name);
   const value = entities?.values.get(name);
   if (!entities || value === undefined) return undefined;
   entities.left -= value.length;
@@ -279,12 +328,12 @@ export interface XmlPieces {
 }
 
 // The root element. Text comes back whole, whitespace included: whether it means anything is for the reader to say.
-export function parseXml(source: string | Uint8Array, pieces?: XmlPieces): XmlElement {
+export function parseXml(source: string | Uint8Array | Iterable<string>, pieces?: XmlPieces): XmlElement {
   type Building = { name: string; attributes: Record<string, string>; children: XmlNode[] };
   let root: Building | undefined;
   let current: Building | undefined, piece: Building | undefined;
   const parents: Building[] = [];          // of the current one
-  scanXml(typeof source === 'string' ? source : decodeXml(source), {
+  scanXml(source instanceof Uint8Array ? decodeXml(source) : source, {
     open(name, attributes) {
       const element: Building = { name, attributes, children: [] };
       if (current) {
@@ -319,17 +368,26 @@ const LONGEST = 2 ** 29 - 24;
 // Bytes to text, by the byte order mark, else the encoding the declaration names, else UTF-8.
 export function decodeXml(data: Uint8Array): string {
   if (data.length >= LONGEST) throw new DocumentError('unsupported', `A part of ${Math.round(data.length / 1e6)} MB is too large`);
-  if (data[0] === 0xff && data[1] === 0xfe) return new TextDecoder('utf-16le').decode(data);
-  if (data[0] === 0xfe && data[1] === 0xff) return new TextDecoder('utf-16be').decode(data);
-  if (data[0] === 0x3c && data[1] === 0) return new TextDecoder('utf-16le').decode(data);
-  if (data[0] === 0 && data[1] === 0x3c) return new TextDecoder('utf-16be').decode(data);
+  return new TextDecoder(encodingOf(data)).decode(data);
+}
+
+// The same for what comes in pieces. The first says how it is encoded.
+export function* decodePieces(pieces: Iterable<Uint8Array>): Generator<string> {
+  let decoder: TextDecoder | undefined;
+  for (const piece of pieces) yield (decoder ??= new TextDecoder(encodingOf(piece))).decode(piece, { stream: true });
+  if (decoder) yield decoder.decode();
+}
+
+function encodingOf(data: Uint8Array): string {
+  if ((data[0] === 0xff && data[1] === 0xfe) || (data[0] === 0x3c && data[1] === 0)) return 'utf-16le';
+  if ((data[0] === 0xfe && data[1] === 0xff) || (data[0] === 0 && data[1] === 0x3c)) return 'utf-16be';
   const head = String.fromCharCode(...data.subarray(0, 100));
   const encoding = /^[^>]*?encoding\s*=\s*["']([\w.:-]+)["']/.exec(head)?.[1]?.toLowerCase() ?? 'utf-8';
-  if (encoding.startsWith('utf-16')) return new TextDecoder().decode(data); // a lie, or there would be zeros
+  if (encoding.startsWith('utf-16')) return 'utf-8'; // a lie, or there would be zeros
   try {
-    return new TextDecoder(encoding).decode(data);
+    return new TextDecoder(encoding).encoding;
   } catch {
-    return new TextDecoder().decode(data);
+    return 'utf-8';
   }
 }
 
@@ -337,9 +395,13 @@ export function decodeXml(data: Uint8Array): string {
 
 export const isElement = (node: XmlNode | undefined): node is XmlElement => typeof node === 'object' && 'name' in node;
 
-export function* elements(parent: XmlElement | undefined, name?: string): Generator<XmlElement> {
-  if (parent) for (const node of parent.children) if (isElement(node) && (name === undefined || node.name === name)) yield node;
+// The elements in one, or those of a name. Where there is nothing else in it these are its children themselves.
+export function elements(parent: XmlElement | undefined, name?: string): readonly XmlElement[] {
+  if (!parent) return NO_ELEMENTS;
+  const { children } = parent;
+  return name === undefined ? (children.every(isElement) ? children : children.filter(isElement)) : children.filter((node): node is XmlElement => isElement(node) && node.name === name);
 }
+const NO_ELEMENTS: readonly XmlElement[] = [];
 
 // The first child of that name; more names go deeper: child(r, 'w:rPr', 'w:b').
 export function child(parent: XmlElement | undefined, ...names: string[]): XmlElement | undefined {
@@ -350,7 +412,7 @@ export function child(parent: XmlElement | undefined, ...names: string[]): XmlEl
   return element;
 }
 
-export const attribute = (element: XmlElement | undefined, name: string): string | undefined => element?.attributes[name];
+export const attribute = (element: XmlElement | undefined, name: string): string | undefined => entryOf(element?.attributes, name);
 
 // All the text inside.
 export function textContent(node: XmlNode | undefined): string {
@@ -370,8 +432,8 @@ export function xml(name: string, attributes?: Attributes | null, ...children: C
   const kept: Record<string, string> = {};
   if (attributes) {
     for (const key in attributes) {
-      const value = attributes[key];
-      if (value !== undefined && value !== null) kept[key] = value === true ? '1' : value === false ? '0' : String(value);
+      const value = entryOf(attributes, key);
+      if (value !== undefined && value !== null) setEntry(kept, key, value === true ? '1' : value === false ? '0' : String(value));
     }
   }
   const nodes: XmlNode[] = [];
@@ -400,7 +462,7 @@ export function writeXml(root: XmlElement, options: WriteXmlOptions = {}): strin
   for (const prefix of used) {
     if (prefix === 'xml' || prefix.startsWith('xmlns')) continue;
     // XML that was kept may have lost what a prefix stood for, and has to stay well-formed.
-    const uri = Object.hasOwn(namespaces, prefix) ? namespaces[prefix] : used.has(`xmlns:${prefix}`) ? undefined : `urn:unknown:${prefix}`;
+    const uri = entryOf(namespaces, prefix) ?? (used.has(`xmlns:${prefix}`) ? undefined : `urn:unknown:${prefix}`);
     if (!uri) continue;
     if (prefix === bare) xmlns += ` xmlns="${uri}"`;
     if (prefix !== bare || attributesUse(root, prefix)) xmlns += ` xmlns:${prefix}="${uri}"`;
@@ -442,7 +504,7 @@ function write(node: XmlNode, out: string[], strip: string | undefined, used: Se
   for (const key in node.attributes) {
     const at = key.indexOf(':');
     if (at > 0) used.add(key.startsWith('xmlns') ? key : key.slice(0, at));
-    tag += ` ${key}="${escapeAttribute(node.attributes[key]!)}"`;
+    tag += ` ${key}="${escapeAttribute(entryOf(node.attributes, key)!)}"`;
   }
   if (!node.children.length) {
     out.push(`${tag}/>`);

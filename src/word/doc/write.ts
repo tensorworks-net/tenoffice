@@ -3,6 +3,7 @@
 import { resolveColor, type ColorContext } from '../../core/color.ts';
 import type { WriteOptions } from '../../core/document/document.ts';
 import { writeOleProperties } from '../../core/document/ole-properties.ts';
+import { entryOf } from '../../core/entries.ts';
 import { readCfb, writeCfb } from '../../core/package/cfb.ts';
 import { newRc4 } from '../../core/package/crypto/binary.ts';
 import { writeHiddenProperties } from '../../core/ole/encrypted-summary.ts';
@@ -72,7 +73,7 @@ export function write(document: WordDocument, isTemplate = false, { password, on
   const main = stories.main, sections = [...writer.sections, { end: main.length, props: section }].map(({ end, props }) => ({ end, props: withNotes(props, settings) }));
   const headerPlaces = writeHeaders(writer, sections.map(({ props }) => props), headers, document.noteSeparators);
   const commentStarts = [...writer.comments.keys()].map((id) => {
-    const start = stories.comments.length, comment = document.comments[id];
+    const start = stories.comments.length, comment = entryOf(document.comments, id);
     stories.comments.put('\x05', writer.look({ special: true } as never));
     writer.write('comments', comment?.content ?? NOTHING);
     return start;
@@ -237,7 +238,7 @@ function writeHeaders(writer: TextWriter, sections: readonly SectionProps[], hea
   for (const section of sections) {
     for (const [place, page] of HEADER_KINDS) {
       const id = section[place]?.[page];
-      put(id === undefined ? undefined : headers[id]);
+      put(id === undefined ? undefined : entryOf(headers, id));
     }
   }
   return places;

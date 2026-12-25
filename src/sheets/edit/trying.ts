@@ -1,6 +1,7 @@
 // For tests: all commands, on anything, and what must be so after each of them.
 import { applyAll, type Op } from '../../core/document/op.ts';
 import { shape, move as moveDrawings } from '../../core/drawing/edit/index.ts';
+import { entryOf } from '../../core/entries.ts';
 import { fixedFonts } from '../../core/fonts/fixed-fonts.ts';
 import { isEmpty } from '../../core/text/text.ts';
 import { Calculation } from '../formula/calculation.ts';
@@ -299,7 +300,7 @@ function plainly({ format, ...content }: Cell): Cell {
 function difference(a: unknown, b: unknown, path = ''): string {
   if (typeof a !== 'object' || typeof b !== 'object' || !a || !b) return `${path} ${JSON.stringify(a)} and ${JSON.stringify(b)}`;
   for (const key of new Set([...Object.keys(a), ...Object.keys(b)])) {
-    const [x, y] = [a, b].map((item) => (item as Record<string, unknown>)[key]);
+    const [x, y] = [a, b].map((item) => entryOf(item as Record<string, unknown>, key));
     if (JSON.stringify(x) !== JSON.stringify(y)) return difference(x, y, `${path}/${key}`);
   }
   return path;
@@ -324,7 +325,7 @@ export function anyCommand(book: Workbook, dice: Dice): Tried {
   calculation?.calculate();
   const label = `${name} on ${book.sheets[on.path[1] as number]!.name}!${on.ranges}`, start = performance.now();
   try {
-    const result = COMMANDS[name]!(book, on, dice, { fonts, now: new Date(0), ...(calculation && { calculation }) });
+    const result = entryOf(COMMANDS, name)!(book, on, dice, { fonts, now: new Date(0), ...(calculation && { calculation }) });
     return { label, result, time: performance.now() - start };
   } catch (error) {
     throw new Error(`${label}: ${String(error)}`, { cause: error });

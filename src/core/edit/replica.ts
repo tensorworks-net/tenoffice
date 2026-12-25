@@ -15,46 +15,31 @@
 // Sequences are ahead of the document: changes only touch the runs concerned, and `#update` then brings the document up
 // to date with all of them at once, however many there were.
 import { equal } from '../equal.ts';
-import { apply, get, type EditOp, type MoveOp, type Op, type Path } from '../document/op.ts';
-import { applyDelta, type Delta } from '../text/delta.ts';
+import { apply, get, type Op, type Path } from '../document/op.ts';
+import { applyDelta } from '../text/delta.ts';
 import { isRichText, richText, textLength, type RichText } from '../text/text.ts';
 import {
-  bornId, elementId, opLength, parseId, propertyId,
-  type Change, type ChangeOp, type Insertion, type ObjectId, type Version,
+  bornId, elementId, isPlainObject, opLength, parseId, propertyId,
+  type Change, type ChangeOp, type ObjectId, type Version,
 } from './change.ts';
+import { malformedOp, misfit, misfitOp, type Kind, type Past, type Refused } from './check.ts';
 import { LIST, TEXT, type Elements, type Piece, type Step } from './elements.ts';
+import type { Grids, Host, Location } from './grids.ts';
+import { History, type Applied } from './history.ts';
+import { Inbox } from './inbox.ts';
 import { BASE, type Id, type IdRange, type Sequence } from './sequence.ts';
 import {
-  addEntry, elementOf, formatting, inForce, later, sequenceOf, slotOf, START, valueIn, whereShown,
-  type Applied, type CellsOp, type DeleteOp, type Entry, type FormatOp, type Holder, type InsertOp, type ItemRun, type Mark,
+  addEntry, elementOf, formatting, inForce, sequenceOf, slotOf, START, valueIn, whereShown,
+  type CellsOp, type DeleteOp, type Entry, type FormatOp, type Holder, type InsertOp, type ItemRun, type Mark,
   type Order, type Register, type RunState, type SetOp, type SlotOp,
 } from './state.ts';
-
-interface Location {
-  readonly holder: Holder;
-  readonly path: Path;
-}
-
-// Values with edits of their own (`EditOp`) are up to the application, which gives this to a replica: see
-// sheets/edit/cells.ts. Rows and columns are sequences like any other, found under the id of their grid.
-export interface Grids {
-  axis(grid: ObjectId, key: string): Elements | undefined;             // undefined if it is no grid, or has no such axis
-  translate(grid: ObjectId, op: EditOp): Iterable<ChangeOp>;
-  write(by: Applied, stamp: Id, op: CellsOp): void;
-  settle(op: CellsOp): void;                                           // after something was undone or redone
-  update(): void;                                                      // the document, once rows and columns are up to date
-  pack(item: unknown): unknown;                                        // something for a list, as plain data to be sent
-  unpack(item: unknown): unknown;
-}
-export interface Host {
-  order(object: ObjectId): Order;
-  orderIfAny(object: ObjectId): Order | undefined;
-  locate(object: ObjectId): Location;
-  apply(location: Location, op: Op): void;
-}
+import { translate, type Source } from './translate.ts';
 
 export interface ReplicaOptions {
-  readonly client?: number;              // default: a random one
+  readonly client?: number;              // default: a random one. Never one that has been used, but for going on with its changes
+  // A number for the document that all start from. Changes that people make to another one, such as the same before its
+  // history was shortened, are refused then.
+  readonly epoch?: number;
   readonly grids?: (host: Host) => Grids;
 }
 
@@ -65,14 +50,25 @@ export class Replica<D> {
   readonly #origin: D;
   readonly #root: Holder;
   readonly #options: ReplicaOptions;
-  readonly #log: Applied[] = [];
-  readonly #clients = new Map<number, Applied[]>();
-  readonly #waiting = new Map<number, Map<number, Change>>();   // by client and seq
   readonly #orders = new Map<ObjectId, Order>();
   readonly #registers = new Map<ObjectId, Register>();
   readonly #behind = new Set<Order>();                          // the document does not show everything about these yet
+  readonly #inbox: Inbox;
+  readonly #past: Past = {
+    history: () => this.#history,
+    kindOf: (object) => this.#kindOf(object),
+    isInText: (object) => this.#isInText(object),
+    order: (object) => this.#order(object),
+    misfitCells: (op) => this.#grids!.misfit(op),
+  };
+  readonly #source: Source = {
+    document: () => this.document,
+    identify: (path) => this.#identify(path),
+    order: (object) => this.#order(object),
+    grids: () => this.#grids,
+  };
+  #history: History;
   #grids: Grids | undefined;
-  #clock = 0;
   #done: Op[] = [];            // what has been done to the document since someone last asked
 
   constructor(document: D, options: ReplicaOptions | number = {}) {
@@ -80,6 +76,8 @@ export class Replica<D> {
     this.client = this.#options.client ?? newClient();
     this.#origin = document;
     this.#root = { value: document };
+    this.#history = new History(this.#options.epoch);
+    this.#inbox = new Inbox(this.#options.epoch);
     this.#begin();
   }
 
@@ -97,16 +95,12 @@ export class Replica<D> {
   }
 
   get version(): Version {
-    return Object.fromEntries([...this.#clients].map(([client, changes]) => [client, changes.length]));
-  }
-
-  #known(client: number): number {
-    return this.#clients.get(client)?.length ?? 0;
+    return this.#history.version;
   }
 
   // The changes someone who has only those of `since` is missing, in an order that can be applied.
   changes(since: Version = {}): Change[] {
-    return this.#log.filter(({ change }) => change.seq > (since[change.client] ?? 0)).map(({ change }) => change);
+    return this.#history.since(since);
   }
 
   // ---- making changes ----
@@ -114,23 +108,17 @@ export class Replica<D> {
   // Applies operations, each to the document as the ones before leave it. If one does not fit, nothing happens. They are
   // asked for one by one, so that whoever gives them can look at the document (and take what was `done`) in between.
   commit(ops: Iterable<Op>): { readonly change: Change; readonly ops: readonly Op[] } {
-    const before = this.document, { length } = this.#log;
-    try {
-      return this.#record((perform) => {
-        for (const op of ops) {
-          for (const translated of this.#translate(op)) perform(translated);
-          this.#update();
-        }
-      });
-    } catch (error) {
-      this.#restart(length, before);
-      throw error;
-    }
+    return this.#whole(() => this.#record((perform) => {
+      for (const op of ops) {
+        for (const translated of translate(op, this.#source)) perform(translated);
+        this.#update();
+      }
+    }));
   }
 
   // Switches changes of this client off or back on.
   toggle(changes: readonly number[], off: boolean): { readonly change: Change; readonly ops: readonly Op[] } {
-    const known = changes.filter((seq) => seq <= this.#known(this.client));
+    const known = changes.filter((seq) => seq <= this.#history.known(this.client));
     return this.#record((perform) => {
       for (const seq of off ? known.toReversed() : known) perform({ undo: seq, off });
       this.#update();
@@ -139,91 +127,115 @@ export class Replica<D> {
 
   // A change in which nothing happened is not kept.
   #record(make: (perform: (op: ChangeOp) => void) => void): { change: Change; ops: Op[] } {
-    const { [this.client]: own = 0, ...after } = this.version;
-    const ops: ChangeOp[] = [], starts = [this.#clock + 1];
-    const change: Change = { client: this.client, seq: own + 1, start: this.#clock + 1, after, ops };
-    const applied: Applied = { change, starts, off: false };
+    const history = this.#history, ops: ChangeOp[] = [], seq = history.known(this.client) + 1, start = history.endOf(this.client, seq - 1) + 1;
+    const change: Change = { client: this.client, seq, start, time: history.time + 1, after: history.newsFor(this.client), ops };
+    let applied: Applied | undefined, counter = start;
     make((op) => {
-      if (!ops.length) this.#add(applied);
-      const stamp: Id = [this.client, this.#clock + 1];
-      this.#clock += opLength(op);
+      // Nobody else would take it, nor anything that is done after it.
+      if (malformedOp(op)) throw new TypeError(`This cannot be sent to others: ${Object.keys(op).join(', ')} of ${'object' in op ? op.object : 'a change'}`);
+      const reason = misfitOp(op, counter, change, this.#past);
+      if (reason) throw new TypeError(reason);
+      applied ??= history.add(change);
       ops.push(op);
-      starts.push(this.#clock + 1);
-      this.#perform(applied, stamp, op);
+      this.#perform(applied, [this.client, counter], op);
+      counter += opLength(op);
     });
     return { change, ops: this.done() };
   }
 
-  // The first so many changes from the beginning again, without what went wrong halfway.
-  #restart(length: number, document: D): void {
-    const changes = this.#log.slice(0, length).map(({ change }) => change);
-    for (const part of [this.#clients, this.#orders, this.#registers, this.#behind]) part.clear();
-    this.#log.length = this.#done.length = this.#clock = 0;
-    this.#root.value = this.#origin;
-    this.#begin();
-    this.#mergeAll(changes);
-    this.#root.value = document; // equal, and what was made from it can go on being used
-    this.#done.length = 0;
-  }
-
-  // Takes in the changes of others, which wait until those they build on have come. Returns what they did to the document.
-  // If one makes no sense, none of them is taken, nor any that was waiting.
-  merge(changes: Iterable<Change>): Op[] {
-    const before = this.document, { length } = this.#log;
+  // If something goes wrong halfway, everything is made from the beginning again without it.
+  #whole<T>(act: () => T): T {
+    const { document } = this, { length } = this.#history, done = [...this.#done];
     try {
-      this.#mergeAll(changes);
+      return act();
     } catch (error) {
-      this.#waiting.clear();
-      this.#restart(length, before);
+      if (this.#history.length > length) {
+        const changes = this.#history.first(length);
+        for (const part of [this.#orders, this.#registers, this.#behind]) part.clear();
+        this.#history = new History(this.#options.epoch);
+        this.#root.value = this.#origin;
+        this.#begin();
+        for (const change of changes) this.#take(change);
+        this.#update();
+        this.#root.value = document; // equal, and what was made from it can go on being used
+      }
+      this.#done = done;
       throw error;
     }
-    return this.done();
   }
 
-  #mergeAll(changes: Iterable<Change>): void {
-    for (const change of changes) {
-      if (change.seq <= this.#known(change.client)) continue;
-      let queue = this.#waiting.get(change.client);
-      if (!queue) this.#waiting.set(change.client, (queue = new Map()));
-      queue.set(change.seq, change);
-    }
-    for (let progress = true; progress; ) {
-      progress = false;
-      for (const [client, queue] of this.#waiting) {
-        for (let next: Change | undefined; (next = queue.get(this.#known(client) + 1)) && this.#isReady(next); progress = true) {
-          queue.delete(next.seq);
-          this.#take(next);
+  // Takes in the changes of others, which wait until those they build on have come. Returns what they did to the document,
+  // and those that make no sense, with nothing of them taken over. Everybody refuses the same ones.
+  merge(changes: Iterable<Change>): { readonly ops: readonly Op[]; readonly refused: readonly Refused[] } {
+    const { length } = this.#history, refused = this.#inbox.receive(changes, this.#history);
+    try {
+      this.#whole(() => {
+        try {
+          for (const change of this.#ready(refused)) this.#take(change);
+          this.#update();
+        } catch (error) {
+          this.#inbox.hold(this.#history.first(Infinity).slice(length));
+          throw error;
         }
-        if (!queue.size) this.#waiting.delete(client);
+      });
+    } catch {
+      // Something is wrong with one of them that shows only when it is done. Taken one by one, it shows with which.
+      for (const change of this.#ready(refused)) {
+        try {
+          this.#whole(() => {
+            this.#take(change);
+            this.#update();
+          });
+        } catch (error) {
+          refused.push({ change, reason: String(error) });
+        }
       }
     }
-    this.#update();
+    return { ops: this.done(), refused };
   }
 
-  #isReady({ after }: Change): boolean {
-    for (const client in after) if (this.#known(Number(client)) < after[client]!) return false;
-    return true;
+  *#ready(refused: Refused[]): Generator<Change> {
+    for (const change of this.#inbox.ready(() => this.#history)) {
+      const reason = misfit(change, this.#past);
+      if (reason) refused.push({ change, reason });
+      else yield change;
+    }
   }
+
 
   #take(change: Change): void {
-    const starts = [change.start];
-    for (const op of change.ops) starts.push(starts.at(-1)! + opLength(op));
-    const applied: Applied = { change, starts, off: false };
-    this.#add(applied);
-    for (const [i, op] of change.ops.entries()) this.#perform(applied, [change.client, starts[i]!], op);
-    this.#clock = Math.max(this.#clock, starts.at(-1)! - 1);
+    const applied = this.#history.add(change), starts = this.#history.startsOf(change);
+    for (const [i, op] of change.ops.entries()) {
+      const reason = i ? misfitOp(op, starts[i]!, change, this.#past) : undefined; // for what the ones before it have brought in
+      if (reason) throw new TypeError(reason);
+      this.#perform(applied, [change.client, starts[i]!], op);
+    }
+  }
+
+  #kindOf(object: ObjectId): Kind | undefined {
+    const order = this.#orders.get(object), parsed = parseId(object), location = this.#locateIfKnown(object);
+    if (order) return order.elements === TEXT ? 'text' : order.elements === LIST ? 'list' : 'rows';
+    if (!location) return undefined;
+    const value = get(location.holder.value, location.path);
+    if (isRichText(value)) return 'text';
+    if (Array.isArray(value)) return 'list';
+    if (isPlainObject(value)) return 'object';
+    if (value !== undefined && typeof value !== 'function') return typeof value === 'object' && !(value instanceof Uint8Array) && this.#grids ? 'grid' : 'value';
+    // What is not there may come: a list in a property that is absent, or the rows of a grid.
+    const around = parsed.type === 'property' ? this.#kindOf(parsed.object) : undefined;
+    if (around === 'grid' && parsed.type === 'property') return this.#grids!.axis(parsed.object, parsed.key) && 'rows';
+    return around === 'object' || around === 'text' ? 'nothing' : undefined;
+  }
+
+  #isInText(object: ObjectId): boolean {
+    const parsed = parseId(object);
+    if (parsed.type === 'element') return this.#kindOf(parsed.object) === 'text';
+    return parsed.type === 'born' && 'write' in this.#history.opOf(parsed.id);
   }
 
   // Whether changes have come that build on others that have not.
   get incomplete(): boolean {
-    return this.#waiting.size > 0;
-  }
-
-  #add(applied: Applied): void {
-    this.#log.push(applied);
-    const changes = this.#clients.get(applied.change.client);
-    if (changes) changes.push(applied);
-    else this.#clients.set(applied.change.client, [applied]);
+    return !this.#inbox.isEmpty;
   }
 
   // What has been done to the document since this was last asked, or since the last commit, toggle or merge returned it.
@@ -243,16 +255,17 @@ export class Replica<D> {
     return { object, element: this.#orders.get(object)?.sequence.idAt(index) ?? [BASE, index], side };
   }
 
-  // Where it is now; undefined if it is in something that has been deleted. Text deleted around it closes up.
+  // Where it is now. Undefined if it is in something that has been deleted, or has not come yet. Text deleted around it
+  // closes up.
   place({ object, element, side = -1 }: Anchor): PlaceIn | undefined {
-    const { holder, path } = this.#locate(object);
-    if (holder !== this.#root) return undefined;
-    if (element === undefined) return { path };
+    const path = this.find(object);
+    if (!path || element === undefined) return path && { path };
     const text = get(this.document, path);
     if (!isRichText(text)) return undefined;
     if (!element) return { path, offset: side < 0 ? 0 : textLength(text) };
-    const sequence = this.#orders.get(object)?.sequence;
-    if (!sequence) return { path, offset: element[1] + (side < 0 ? 1 : 0) };
+    const sequence = this.#orders.get(object)?.sequence, [client, counter] = element;
+    if (!sequence) return client === BASE && counter < textLength(text) ? { path, offset: counter + (side < 0 ? 1 : 0) } : undefined;
+    if (!sequence.has([client, counter, 1])) return undefined;
     const { run, offset } = sequence.find(element);
     return { path, offset: sequence.indexOf(run) + (run.visible ? offset + (side < 0 ? 1 : 0) : 0) };
   }
@@ -264,24 +277,24 @@ export class Replica<D> {
 
   // Undefined if it is not in the document now.
   find(object: ObjectId): Path | undefined {
-    const { holder, path } = this.#locate(object);
-    return holder === this.#root ? path : undefined;
+    const location = this.#locateIfKnown(object);
+    return location?.holder === this.#root ? location.path : undefined;
   }
 
   // Where an element of a list is, or would be if it were there: how many come before it.
   position(object: ObjectId): { readonly index: number; readonly shown: boolean } {
     const parsed = parseId(object);
     if (parsed.type !== 'element' && parsed.type !== 'born') throw new TypeError(`${object} is not in a list`);
-    const list = parsed.type === 'element' ? parsed.object : (this.#opOf(parsed.id) as InsertOp).object;
+    const list = parsed.type === 'element' ? parsed.object : (this.#history.opOf(parsed.id) as InsertOp).object;
     const id: Id = parsed.type === 'element' ? [BASE, parsed.index] : parsed.id, order = this.#orders.get(list);
     if (!order) return { index: id[1], shown: true };
     const { run, offset } = order.sequence.find(id), shown = whereShown(run), place = shown ?? slotOf(run);
     return { index: order.sequence.indexOf(place) + (shown ? offset : 0), shown: shown !== undefined };
   }
 
-  // The counter of the last operation. What is brought in next gets the one after it.
-  get clock(): number {
-    return this.#clock;
+  // The counter that the next thing that is brought in here will have.
+  get nextCounter(): number {
+    return this.#history.endOf(this.client, this.#history.known(this.client)) + 1;
   }
 
   // The order of the elements of a value, if anything has happened to it since the beginning.
@@ -299,7 +312,7 @@ export class Replica<D> {
       else {
         id = propertyId(id, String(key));
         const current = this.#registers.get(id)?.current;
-        if (current?.by) id = bornId(current.stamp);
+        if (current?.by) id = bornId(current.id);
       }
       value = get(value, [key]);
     }
@@ -311,76 +324,6 @@ export class Replica<D> {
     if (!order) return elementId(object, [BASE, index]);
     const { run, offset } = order.sequence.at(index), { client, counter } = elementOf(run);
     return elementId(object, [client, counter + offset]);
-  }
-
-  // What one operation comes to. The document stays as it is until all of it is done, so places in it are as they were.
-  *#translate(op: Op): Generator<ChangeOp> {
-    if ('set' in op) yield* this.#translateSet(op.path, op.set);
-    else if ('edit' in op) {
-      if (!this.#grids) throw new TypeError(`${op.path.join('/')} cannot be edited without what the application has for it`);
-      yield* this.#grids.translate(this.#identify(op.path), op);
-    } else {
-      const object = this.#identify(op.path), order = this.#order(object);
-      if ('delta' in op) yield* this.#translateDelta(object, order, op.delta);
-      else if ('move' in op) yield* this.#translateMove(object, order, op);
-      else {
-        if (op.at < 0 || op.at + op.remove > order.sequence.length) {
-          throw new RangeError(`${op.path.join('/')} has no ${op.at}–${op.at + op.remove}`);
-        }
-        if (op.remove) yield { object, delete: order.sequence.idsAt(op.at, op.remove, elementOf) };
-        if (op.insert.length) {
-          yield { object, ...order.sequence.gapAt(op.at + op.remove), insert: this.#grids ? op.insert.map(this.#grids.pack) : op.insert };
-        }
-      }
-    }
-  }
-
-  *#translateSet(path: Path, value: unknown): Generator<ChangeOp> {
-    if (!path.length) throw new TypeError('A document cannot be replaced as a whole');
-    const parent = path.slice(0, -1), key = path.at(-1)!, container = get(this.document, parent);
-    if (typeof container !== 'object' || container === null) throw new TypeError(`There is nothing at ${parent.join('/')}`);
-    if (equal((container as Record<string, unknown>)[key], value)) return;
-    if (typeof key === 'number' && Array.isArray(container)) yield* this.#translate({ path: parent, at: key, remove: 1, insert: [value] });
-    else if (typeof key === 'number' && isRichText(container)) {
-      yield* this.#translate({ path: parent, delta: [{ retain: key }, { delete: 1 }, { insert: value as never }] });
-    }
-    else yield { object: this.#identify(parent), key: String(key), ...(value !== undefined && { set: value }) };
-  }
-
-  *#translateDelta(object: ObjectId, { sequence }: Order, delta: Delta): Generator<ChangeOp> {
-    let at = 0, write: Insertion[] = [];
-    const written = function* (): Generator<ChangeOp> {
-      if (write.length) yield { object, ...sequence.gapAt(at), write };
-      write = [];
-    };
-    for (const item of delta) {
-      if ('insert' in item) {
-        if (item.insert !== '') write.push(item);
-        continue;
-      }
-      const count = 'delete' in item ? item.delete : item.retain;
-      if (!count) continue;
-      yield* written();
-      if ('delete' in item) yield { object, delete: sequence.idsAt(at, count) };
-      else if (item.props || item.paragraph) {
-        yield {
-          object, format: [sequence.idAt(at), sequence.idAt(at + count - 1)], ...(item.props && { props: item.props }),
-          ...(item.paragraph && { paragraph: item.paragraph }),
-        };
-      }
-      at += count;
-    }
-    if (at > sequence.length) throw new RangeError('The edit goes past the end of the text');
-    yield* written();
-  }
-
-  *#translateMove(object: ObjectId, { sequence }: Order, { path, move, count, to }: MoveOp): Generator<ChangeOp> {
-    if (move < 0 || count < 0 || to < 0 || Math.max(move, to) + count > sequence.length) {
-      throw new RangeError(`${path.join('/')} has no ${move}–${move + count} to move to ${to}`);
-    }
-    if (count && move !== to) {
-      yield { object, ...sequence.gapAt(to < move ? to : to + count), move: sequence.idsAt(move, count, elementOf) };
-    }
   }
 
   // ---- from identities to places ----
@@ -395,10 +338,10 @@ export class Replica<D> {
         : this.#inside(parsed.object, parsed.key);
     }
     if (parsed.type === 'element') return this.#locateElement(parsed.object, [BASE, parsed.index]);
-    const op = this.#opOf(parsed.id);
+    const op = this.#history.opOf(parsed.id);
     if ('key' in op) {
       const register = this.#registers.get(propertyId(op.object, op.key))!;
-      return this.#locateEntry(op.object, op.key, register, register.entries.find(({ stamp }) => !later(parsed.id, stamp))!);
+      return this.#locateEntry(op.object, op.key, register, register.entries.find(({ id: [client, counter] }) => client === parsed.id[0] && counter === parsed.id[1])!);
     }
     if ('insert' in op || 'write' in op) return this.#locateElement(op.object, parsed.id);
     throw new TypeError(`${id} is not a value`);
@@ -420,16 +363,13 @@ export class Replica<D> {
     return { holder, path: [...path, key] };
   }
 
-  #appliedOf([client, counter]: Id): Applied | undefined {
-    const changes = this.#clients.get(client);
-    return changes?.[lastWhere(changes.length, (i) => changes[i]!.change.start <= counter)];
-  }
-
-  #opOf(id: Id): ChangeOp {
-    const { change, starts } = this.#appliedOf(id) ?? { starts: [] };
-    const op = change?.ops[lastWhere(starts.length, (i) => starts[i]! <= id[1])];
-    if (!op) throw new RangeError(`There is no operation ${id.join('.')}`);
-    return op;
+  // What a stranger names may be nothing at all.
+  #locateIfKnown(object: ObjectId): Location | undefined {
+    try {
+      return this.#locate(object);
+    } catch {
+      return undefined;
+    }
   }
 
   // The elements of a list or text, or the rows or columns of a grid, from the first time something happens to them.
@@ -461,28 +401,28 @@ export class Replica<D> {
     if (holder === this.#root) this.#done.push(placed);
   }
 
-  #perform(by: Applied, stamp: Id, op: ChangeOp): void {
+  #perform(by: Applied, id: Id, op: ChangeOp): void {
     if ('undo' in op) this.#switch(by.change.client, op.undo, op.off);
-    else if ('key' in op) this.#set(by, stamp, op);
-    else if ('cells' in op) this.#grids!.write(by, stamp, op);
+    else if ('key' in op) this.#set(by, id, op);
+    else if ('cells' in op) this.#grids!.write(by, id, op);
     else {
       const order = this.#order(op.object);
       this.#behind.add(order);
       if ('delete' in op) this.#delete(by, order, op);
-      else if ('format' in op) this.#format(by, stamp, order, op);
-      else if ('move' in op) this.#move(by, stamp, order, op);
-      else this.#insert(by, stamp, order, op);
+      else if ('format' in op) this.#format(by, id, order, op);
+      else if ('move' in op) this.#move(by, id, order, op);
+      else this.#insert(by, id, order, op);
     }
   }
 
-  #set(by: Applied, stamp: Id, op: SetOp): void {
-    const id = propertyId(op.object, op.key);
-    let register = this.#registers.get(id);
+  #set(by: Applied, id: Id, op: SetOp): void {
+    const property = propertyId(op.object, op.key);
+    let register = this.#registers.get(property);
     if (!register) {
-      const beginning: Entry = { stamp: START, value: undefined };
-      this.#registers.set(id, (register = { entries: [beginning], current: beginning }));
+      const beginning: Entry = { id: START, value: undefined };
+      this.#registers.set(property, (register = { entries: [beginning], current: beginning }));
     }
-    addEntry(register.entries, { stamp, by, value: op.set });
+    addEntry(register.entries, { id, by, value: op.set });
     this.#settle(op.object, op.key, register);
   }
 
@@ -509,7 +449,7 @@ export class Replica<D> {
     let place: number | undefined;
     for (const [other, theirs] of marks) {
       if (other === client) continue;
-      const known = by.change.after[other] ?? 0;
+      const known = this.#history.knownBy(by.change, other);
       for (let i = theirs.length - 1; i >= 0 && theirs[i]!.by.change.seq > known; i--) {
         const mark = theirs[i]!, [from, to] = mark.op.format;
         place ??= sequence.orderOf([client, counter]);
@@ -544,8 +484,8 @@ export class Replica<D> {
         const [run] = sequence.covering([owner, i, 1]) as Iterable<ItemRun> as [ItemRun];
         const place = sequence.integrate(client, slot, 1, after, op.before);
         place.state = { element: run };
-        const slots = [...(run.state?.slots ?? [{ stamp: START, value: run }])];
-        addEntry(slots, { stamp: [client, slot], by, value: place });
+        const slots = [...(run.state?.slots ?? [{ id: START, value: run }])];
+        addEntry(slots, { id: [client, slot], by, value: place });
         run.state = { ...run.state, slots };
         this.#touch(sequence, moved, run);
         after = [client, slot];
@@ -553,14 +493,14 @@ export class Replica<D> {
     }
   }
 
-  #format(by: Applied, stamp: Id, order: Order, op: FormatOp): void {
-    const mark: Mark = { by, stamp, op }, marks = order.marks.get(by.change.client);
+  #format(by: Applied, id: Id, order: Order, op: FormatOp): void {
+    const mark: Mark = { by, id, op }, marks = order.marks.get(by.change.client);
     if (marks) marks.push(mark);
     else order.marks.set(by.change.client, [mark]);
     for (const run of order.sequence.between(...op.format)) this.#addFormat(order, run, mark);
   }
 
-  #addFormat(order: Order, run: ItemRun, { by, stamp, op: { props = {}, paragraph = {} } }: Mark): void {
+  #addFormat(order: Order, run: ItemRun, { by, id, op: { props = {}, paragraph = {} } }: Mark): void {
     const { sequence } = order, known = run.state?.formats;
     // What it looked like before anyone formatted it has to be remembered for each property, so a run is divided where
     // that differs, and where only a part of it is paragraph marks.
@@ -579,8 +519,8 @@ export class Replica<D> {
       if (!keys.length) continue;
       const formats = new Map(known);
       for (const key of keys) {
-        const entries = [...(formats.get(key) ?? [{ stamp: START, value: valueIn(piece, key) }])];
-        addEntry(entries, { stamp, by, value: valueIn({ props, paragraph }, key) });
+        const entries = [...(formats.get(key) ?? [{ id: START, value: valueIn(piece, key) }])];
+        addEntry(entries, { id, by, value: valueIn({ props, paragraph }, key) });
         formats.set(key, entries);
       }
       part.state = { ...part.state, formats, unshown: [...(part.state?.unshown ?? []), ...keys] };
@@ -597,7 +537,7 @@ export class Replica<D> {
 
   // Only one's own changes, whose undoing and redoing arrive everywhere in the order they were done.
   #switch(client: number, seq: number, off: boolean): void {
-    const target = this.#clients.get(client)?.[seq - 1];
+    const target = this.#history.of(client, seq);
     if (!target || target.off === off) return;
     target.off = off;
     for (const [i, op] of target.change.ops.entries()) {
@@ -622,7 +562,7 @@ export class Replica<D> {
         if (isInsertion) order.insertions += off ? -1 : 1;
         const ranges: readonly IdRange[] = 'delete' in op ? op.delete
           : 'move' in op ? op.move
-          : [[client, target.starts[i]!, opLength(op)]];
+          : [[client, this.#history.startsOf(target.change)[i]!, opLength(op)]];
         for (const range of ranges) for (const run of sequence.covering(range)) this.#touch(sequence, moved, run);
       }
     }
@@ -687,7 +627,7 @@ export class Replica<D> {
   // Whether a run should be in the document: someone brought it in, nobody deleted it, and it has not been moved elsewhere.
   #isThere(run: ItemRun): boolean {
     const element = elementOf(run);
-    return !this.#appliedOf([element.client, element.counter])?.off &&
+    return !this.#history.appliedOf([element.client, element.counter])?.off &&
       (element.state?.deletedBy ?? []).every(({ off }) => off) && slotOf(element) === run;
   }
 
@@ -728,15 +668,4 @@ export interface Anchor {
 export function newClient(): number {
   const [high, low] = crypto.getRandomValues(new Uint32Array(2));
   return (high! & 0xfffff) * 2 ** 32 + low! || 1;
-}
-
-// The last index for which something holds that holds up to some point; -1 if it never does.
-function lastWhere(length: number, holds: (index: number) => boolean): number {
-  let low = 0, high = length;
-  while (low < high) {
-    const middle = (low + high) >> 1;
-    if (holds(middle)) low = middle + 1;
-    else high = middle;
-  }
-  return low - 1;
 }

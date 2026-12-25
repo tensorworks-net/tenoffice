@@ -5,6 +5,7 @@ import type { Media } from '../../../core/document/document.ts';
 import type { Op } from '../../../core/document/op.ts';
 import { newId } from '../../../core/document/patch.ts';
 import { copies } from '../../../core/drawing/edit/ids.ts';
+import { entryOf } from '../../../core/entries.ts';
 import { equal } from '../../../core/equal.ts';
 import { NO_LIST, type FontNames, type ParagraphProps } from '../../../core/text/properties.ts';
 import type { RichText } from '../../../core/text/text.ts';
@@ -68,8 +69,8 @@ export function adapt(document: WordDocument, from: WordDocument, keepLook: bool
 }
 
 function replaced(value: Value, key: string, ids: Ids): Value {
-  const to = ids.get(value[key] as string);
-  return to === undefined || to === value[key] ? value : { ...value, [key]: to };
+  const to = ids.get(entryOf(value, key) as string);
+  return to === undefined || to === entryOf(value, key) ? value : { ...value, [key]: to };
 }
 const withStyle = (props: Value, style: string): Value => (props['style'] === undefined ? { ...props, style } : props);
 
@@ -99,7 +100,7 @@ function stylesBeside(document: WordDocument, source: WordDocument): Styles {
   const here = new Map(Object.entries(document.styles).map(([id, style]) => [nameOf(style), id])), defaults = defaultsOf(document);
   const sameDefaults = equal(document.defaults, source.defaults), ids = new Map<string, string>(), added: [string, Style][] = [];
   const isSame = (id: string, other: string, depth = 0): boolean => {
-    const [a, b] = [source.styles[id], document.styles[other]];
+    const [a, b] = [entryOf(source.styles, id), entryOf(document.styles, other)];
     if (!a || !b || depth > 20 || !equal(lookOf(a), lookOf(b))) return false;
     if (a.basedOn === undefined || b.basedOn === undefined) return a.basedOn === b.basedOn && (sameDefaults || a.type === 'character');
     return isSame(a.basedOn, b.basedOn, depth + 1);
@@ -129,7 +130,7 @@ const lookOf = ({ type, character, paragraph, table, row, cell, conditions }: St
 function free(id: string, { styles }: WordDocument, taken: Ids): string {
   const used = new Set(taken.values());
   let result = id;
-  for (let i = 1; result in styles || used.has(result); i++) result = `${id}${i}`;
+  for (let i = 1; Object.hasOwn(styles, result) || used.has(result); i++) result = `${id}${i}`;
   return result;
 }
 function freeName({ styles }: WordDocument, name: string): string {
@@ -155,14 +156,14 @@ function listsOf(document: WordDocument, source: WordDocument, anew?: ReadonlySe
   for (const [id, list] of Object.entries(source.lists)) {
     const definition = definitionOf(source, id), again = anew?.has(id);
     if (!definition) continue;
-    const isSame = (other: string): boolean => equal(definitionOf(document, other)?.levels, definition.levels) && equal(document.lists[other]?.overrides, list.overrides);
+    const isSame = (other: string): boolean => equal(definitionOf(document, other)?.levels, definition.levels) && equal(entryOf(document.lists, other)?.overrides, list.overrides);
     // The same list, or one with the same bullets, which are not counted.
     const known = again ? undefined : isSame(id) ? id : definition.levels[0]?.format === 'bullet' ? bullets.find(isSame) : undefined;
     if (known !== undefined) {
       ids.set(id, known);
       continue;
     }
-    let own = again && equal(document.listDefinitions[list.definition], definition) ? list.definition : made.get(list.definition);
+    let own = again && equal(entryOf(document.listDefinitions, list.definition), definition) ? list.definition : made.get(list.definition);
     if (own === undefined) {
       const { styleLink: _, numberingStyle: _style, code: _code, ...rest } = definition;
       made.set(list.definition, (own = newId('d', document.listDefinitions)));
@@ -182,8 +183,8 @@ function mediaOf(document: WordDocument, source: WordDocument): { readonly ids: 
   const ids = new Map<string, string>(), added: [string, Media][] = [], here = Object.entries(document.media);
   const isSame = (a: Media | undefined, b: Media): boolean => a !== undefined && a.type === b.type && a.data.length === b.data.length && equal(a.data, b.data);
   for (const [id, media] of Object.entries(source.media)) {
-    const known = isSame(document.media[id], media) ? id : here.find(([, other]) => isSame(other, media))?.[0];
-    const to = known ?? (id in document.media ? id.replace(/(?=\.\w+$|$)/, `-${newId('')}`) : id);
+    const known = isSame(entryOf(document.media, id), media) ? id : here.find(([, other]) => isSame(other, media))?.[0];
+    const to = known ?? (Object.hasOwn(document.media, id) ? id.replace(/(?=\.\w+$|$)/, `-${newId('')}`) : id);
     if (known === undefined) added.push([to, media]);
     if (to !== id) ids.set(id, to);
   }

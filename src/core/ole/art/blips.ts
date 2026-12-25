@@ -2,6 +2,7 @@
 // and shapes refer to them by their number in that list, counted from 1. The bytes themselves are in the list, or
 // somewhere else in the file, or behind a property of the one shape that shows them.
 import type { Media, Warning } from '../../document/document.ts';
+import { entryOf, setEntry } from '../../entries.ts';
 import { decodeGif } from '../../image/gif.ts';
 import { encodePng } from '../../image/png.ts';
 import { isBmp } from '../../image/dib-header.ts';
@@ -94,7 +95,7 @@ export class ArtPictures {
     if (this.#into) return this.#into.put(medium, name);
     const extension = EXTENSIONS.get(medium.type) ?? /^\w+\/(?:x-)?(\w{1,5})$/.exec(medium.type)?.[1] ?? 'bin';
     const id = `${name}${++this.#count}.${extension}`;
-    this.media[id] = medium;
+    setEntry(this.media, id, medium);
     return id;
   }
 }
@@ -216,7 +217,7 @@ export class ArtPictureStore {
       this.#entries[known - 1]!.uses++;
       return known;
     }
-    const medium = this.media[id];
+    const medium = entryOf(this.media, id);
     return medium && this.addMedium(medium, id);
   }
 
@@ -258,8 +259,8 @@ const SAME: Readonly<Record<string, string>> = { 'image/emf': 'image/x-emf', 'im
 function writeBlip({ type, data }: Media): { readonly blip: Uint8Array; readonly uid: Uint8Array; readonly number: number } | undefined {
   const found = sniff(data);
   if (found?.type === 'image/gif') return pngOfGif(data);
-  const actual = found && TYPES.has(SAME[found.type] ?? found.type) ? found.type : type;
-  const known = TYPES.get(SAME[actual] ?? actual);
+  const actual = found && TYPES.has(entryOf(SAME, found.type) ?? found.type) ? found.type : type;
+  const known = TYPES.get(entryOf(SAME, actual) ?? actual);
   if (!known) return undefined;
   const [record, kind] = known, content = kind.unwrap?.(data) ?? data, uid = md5(content);
   if (!kind.metafile) return { blip: writeRecord(record, [uid, bytes('u1', 0xff), content], { instance: kind.instance }), uid, number: kind.number };

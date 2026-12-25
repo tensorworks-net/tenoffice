@@ -1,6 +1,7 @@
 // Formats → cell styles: named styles as common ones, based on 'Default', and what cells have besides as automatic ones
 // that are based on these. Changes that conditions make are common styles too, for so LibreOffice finds them.
 import { resolveColor, toHex, WHITE, type Color } from '../../core/color.ts';
+import { entryOf } from '../../core/entries.ts';
 import { writeCharacter } from '../../core/odf/character.ts';
 import { writeDataStyle } from '../../core/odf/data-styles.ts';
 import { StyleBook, type OdfOutput } from '../../core/odf/output.ts';
@@ -38,7 +39,7 @@ export class FormatWriter {
     if (!format) return DEFAULT;
     let name = this.#cells.get(format);
     if (name === undefined) {
-      const { style, ...own } = format, parent = style === undefined || style === NORMAL || !(style in this.#workbook.styles) ? DEFAULT : encodeName(style);
+      const { style, ...own } = format, parent = style === undefined || style === NORMAL || !(Object.hasOwn(this.#workbook.styles, style)) ? DEFAULT : encodeName(style);
       this.#cells.set(format, (name = this.#out.content.style(FAMILY, this.#properties(own), { parent, 'style:data-style-name': this.#code(own.number, this.#out.content) }) ?? parent));
     }
     return name;
@@ -114,7 +115,7 @@ export class FormatWriter {
     const { pattern, color = { auto: true }, background } = fill;
     if (pattern === 'none') return undefined;
     if (pattern === 'solid') return fill.color ?? background;
-    const share = PATTERNS[pattern] ?? (pattern.startsWith('light') ? 0.25 : 0.5), { colors } = this.#out;
+    const share = entryOf(PATTERNS, pattern) ?? (pattern.startsWith('light') ? 0.25 : 0.5), { colors } = this.#out;
     const own = resolveColor(color, colors), behind = background ? resolveColor(background, colors) : WHITE, mix = (i: 0 | 1 | 2): number => behind[i] + (own[i] - behind[i]) * share;
     return { rgb: toHex([mix(0), mix(1), mix(2), 1]) };
   }
@@ -141,4 +142,4 @@ export class FormatWriter {
 }
 
 // Named styles do not take from each other in the model. One can be based on another here if it says all that the other does.
-const saysAllOf = (base: unknown, own: unknown): boolean => base === undefined || (own !== undefined && (typeof base !== 'object' || base === null || Object.keys(base).every((key) => saysAllOf((base as Record<string, unknown>)[key], (own as Record<string, unknown>)[key]))));
+const saysAllOf = (base: unknown, own: unknown): boolean => base === undefined || (own !== undefined && (typeof base !== 'object' || base === null || Object.keys(base).every((key) => saysAllOf(entryOf(base as Record<string, unknown>, key), entryOf(own as Record<string, unknown>, key)))));

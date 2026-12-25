@@ -1,6 +1,7 @@
 // Sections of two versions put together, with their headers and footers. A section without one of its own has that of the one
 // before: in the first version, in the second, and in what comes of the two.
 import { newId } from '../../../core/document/patch.ts';
+import { entryOf, setEntry } from '../../../core/entries.ts';
 import { equal } from '../../../core/equal.ts';
 import { omit } from '../../../core/text/edit/index.ts';
 import { isEmpty, richText, type RichText } from '../../../core/text/text.ts';
@@ -48,12 +49,12 @@ export class Sections {
   #variants(old: PageVariants | undefined, now: PageVariants, own: PageVariants = {}, last: PageVariants): PageVariants {
     const result: Partial<Record<keyof PageVariants, string>> = {}, { headers } = this, known = this.#a.headers;
     for (const variant of VARIANTS) {
-      const [name, id, inherited] = [old?.[variant] ?? '', now[variant] ?? '', last[variant] ?? ''], theirs = this.#b.headers[id] ?? richText();
-      const text = old ? this.#mergeTexts(known[name] ?? richText(), theirs) : theirs;
-      if (own[variant] === undefined && equal(text, headers[inherited] ?? known[inherited] ?? richText())) continue;
-      const isFree = (one: string): boolean => one !== '' && (headers[one] ? equal(headers[one], text) : one === name || !known[one]);
+      const [name, id, inherited] = [old?.[variant] ?? '', now[variant] ?? '', last[variant] ?? ''], theirs = entryOf(this.#b.headers, id) ?? richText();
+      const text = old ? this.#mergeTexts(entryOf(known, name) ?? richText(), theirs) : theirs;
+      if (own[variant] === undefined && equal(text, entryOf(headers, inherited) ?? entryOf(known, inherited) ?? richText())) continue;
+      const isFree = (one: string): boolean => one !== '' && (entryOf(headers, one) ? equal(entryOf(headers, one), text) : one === name || !entryOf(known, one));
       const as = [name, id].find(isFree) ?? newId('header', known, this.#b.headers, headers);
-      headers[as] = text;
+      setEntry(headers, as, text);
       result[variant] = as;
     }
     return result;

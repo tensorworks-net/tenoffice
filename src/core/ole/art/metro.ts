@@ -6,6 +6,7 @@ import { readAlternates, readDrawing, readGraphic } from '../../drawing/ooxml/dr
 import { readFrameDrawing } from '../../drawing/ooxml/frame.ts';
 import { localName } from '../../drawing/ooxml/values.ts';
 import type { Media } from '../../document/document.ts';
+import { entryOf } from '../../entries.ts';
 import { Package } from '../../package/opc.ts';
 import { child, elements, parseXml, type XmlElement } from '../../package/xml.ts';
 import type { RichText } from '../../text/text.ts';
@@ -74,7 +75,7 @@ class MetroMedia extends MediaReader {
     if (own === undefined) return undefined;
     let id = this.#moved.get(own);
     if (id === undefined) {
-      const { name: _, ...medium } = this.media[own] as Media;
+      const { name: _, ...medium } = entryOf(this.media, own) as Media;
       id = this.#pictures.put(medium);
       this.#moved.set(own, id);
     }

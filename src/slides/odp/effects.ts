@@ -1,5 +1,6 @@
 // The words of animations: SMIL's and LibreOffice's there, PowerPoint's in our model. Reveals ('wipe(left)'), attributes
 // ('ppt_x'), and formulas for them, which have 'x' and 'width' where ours have '#ppt_x' and '#ppt_w'.
+import { entryOf } from '../../core/entries.ts';
 
 // ---- reveals ----
 
@@ -22,7 +23,7 @@ const TO_EFFECT = new Map(EFFECTS), TO_NAME = new Map(EFFECTS.map(([name, effect
 
 export const effectOf = (type = '', subtype?: string, isReverse = false): string | undefined => {
   const name = [type, subtype, isReverse && 'reverse'].filter(Boolean).join(' ');
-  return TO_EFFECT.get(name) ?? ALIKE[name];
+  return TO_EFFECT.get(name) ?? entryOf(ALIKE, name);
 };
 // Of several with a ; between, the first one known. One without its option has the first there is.
 export function nameOfEffect(effect = ''): string {
@@ -51,5 +52,5 @@ export const nameOfAttribute = (ours: string): { readonly name: string; readonly
 // ---- formulas ----
 
 const VARIABLES: Readonly<Record<string, string>> = { x: '#ppt_x', y: '#ppt_y', width: '#ppt_w', height: '#ppt_h' }, BACK = Object.fromEntries(Object.entries(VARIABLES).map(([name, ours]) => [ours.slice(1), name]));
-export const toFormula = (text: string): string => text.replace(/\b(x|y|width|height)\b/g, (name) => VARIABLES[name]!);
-export const fromFormula = (text: string): string => text.replace(/#?(ppt_[xywh])\b/g, (_all, name: string) => BACK[name]!);
+export const toFormula = (text: string): string => text.replace(/\b(x|y|width|height)\b/g, (name) => entryOf(VARIABLES, name)!);
+export const fromFormula = (text: string): string => text.replace(/#?(ppt_[xywh])\b/g, (_all, name: string) => entryOf(BACK, name)!);

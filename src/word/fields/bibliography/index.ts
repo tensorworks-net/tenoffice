@@ -1,5 +1,6 @@
 // CITATION and BIBLIOGRAPHY (§17.16.5.7, .8): what they say of the document's sources, in the four styles that are asked for
 // most. In a document of another style they stay as they are.
+import { entryOf } from '../../../core/entries.ts';
 import { insertion, newMark, newParagraph, type Insertion } from '../../../core/text/edit/pieces.ts';
 import type { ParagraphProps } from '../../../core/text/properties.ts';
 import { paragraph, run, type RichText } from '../../../core/text/text.ts';
@@ -18,7 +19,7 @@ import type { Cited, CitationStyle } from './style.ts';
 const STYLES: Readonly<Record<string, CitationStyle>> = { APA: apa, MLA: mla, Chicago: chicago, IEEE: ieee };
 const styleOf = (bibliography: Bibliography | undefined): CitationStyle | undefined => {
   const name = typeof bibliography?.style === 'object' ? bibliography.style.name : bibliography?.style ?? '';
-  return Object.hasOwn(STYLES, name) ? STYLES[name] : undefined;
+  return entryOf(STYLES, name);
 };
 
 // ---- citations ----
@@ -44,7 +45,7 @@ function wantedBy({ arguments: [tag], inOrder }: Instruction): Wanted[] {
     else if (letter === 's') last.suffix = argument;
     else if (letter === 'p') last.pages = argument;
     else if (letter === 'v') last.volume = argument;
-    else if (WITHOUT[letter]) last.without.add(WITHOUT[letter]);
+    else if (entryOf(WITHOUT, letter)) last.without.add(entryOf(WITHOUT, letter)!);
   }
   return all;
 }

@@ -2,6 +2,7 @@
 // the way Excel reads it. What is hidden is left out.
 import { toBase64 } from '../../core/base64.ts';
 import { resolveColor, toHex, type Color, type ColorContext } from '../../core/color.ts';
+import { entryOf } from '../../core/entries.ts';
 import { html, writeHtml as serialize } from '../../core/html/write.ts';
 import type { XmlNode } from '../../core/package/xml.ts';
 import { isParagraph, isRichText, type RichText } from '../../core/text/text.ts';
@@ -96,7 +97,7 @@ function holds(value: Scalar | undefined, text: string): Record<string, string> 
 function picturesOf(workbook: Workbook, sheet: Sheet): Map<string, XmlNode[]> {
   const found = new Map<string, XmlNode[]>();
   for (const { anchor, drawing } of sheet.drawings ?? []) {
-    const media = drawing.type === 'picture' && drawing.image.media !== undefined ? workbook.media[drawing.image.media] : undefined, size = 'width' in anchor ? anchor : drawing.frame;
+    const media = drawing.type === 'picture' && drawing.image.media !== undefined ? entryOf(workbook.media, drawing.image.media) : undefined, size = 'width' in anchor ? anchor : drawing.frame;
     if (!media || !('from' in anchor) || !/^image\/(?:png|jpeg|gif|svg\+xml|webp|bmp)/.test(media.type) || !parseCell(anchor.from.cell)) continue;
     const style = `position:absolute;margin:${anchor.from.dy}pt 0 0 ${anchor.from.dx}pt${size ? `;width:${size.width}pt;height:${size.height}pt` : ''}`;
     const list = found.get(anchor.from.cell) ?? [];

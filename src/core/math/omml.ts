@@ -1,5 +1,6 @@
 // Reads and writes Office Math (OMML, ECMA-376 part 1, 22.1): the elements and their properties are tables, which serve both
 // ways. Runs that look the same are read as one, and what is not known is kept in its place.
+import { entryOf, setEntry } from '../entries.ts';
 import { child, elements, isElement, parseXml, serialize, textContent, xml, type XmlElement } from '../package/xml.ts';
 import { equal } from '../equal.ts';
 import { isTracked, propertiesIn } from './look.ts';
@@ -22,7 +23,7 @@ const count = valued<number>(toNumber, String);
 const place: Value<number> = { read: (attributes) => toNumber(attributes['m:alnAt']), write: (at) => ({ 'm:alnAt': at ? String(at) : undefined }) };
 // `otherwise`: what the element means without a value.
 const words = <const V extends string>(table: Readonly<Record<string, V>>, otherwise: V): Value<V> =>
-  valued((value) => (value === undefined ? otherwise : table[value]), (value) => Object.keys(table).find((key) => table[key] === value) ?? value);
+  valued((value) => (value === undefined ? otherwise : entryOf(table, value)), (value) => Object.keys(table).find((key) => entryOf(table, key) === value) ?? value);
 
 const PLACE = words({ top: 'top', center: 'center', bot: 'bottom', bottom: 'bottom' }, 'center');
 const EDGE = words({ top: 'top', bot: 'bottom' }, 'bottom');
@@ -39,13 +40,13 @@ function readProperties<T>(element: XmlElement | undefined, properties: readonly
   for (const inner of elements(element)) {
     const property = properties.find(([name]) => name === inner.name);
     const value = property && (property[2] as Value<unknown>).read(inner.attributes);
-    if (property && value !== undefined) result[property[1] as string] = value;
+    if (property && value !== undefined) setEntry(result, property[1] as string, value);
     else if (!own.includes(inner.name)) kept.push(inner);
   }
   return { ...result, ...(kept.length && { kept }) } as Partial<T> & { kept?: readonly XmlElement[] };
 }
 const writeProperties = <T>(from: T, properties: readonly Property<T>[]): (XmlElement | undefined)[] => properties.map(([name, key, value]) => {
-  const own = (from as Known)[key as string];
+  const own = entryOf(from as Known, key as string);
   return own === undefined ? undefined : xml(name, (value as Value<unknown>).write(own));
 });
 
@@ -178,7 +179,7 @@ function readRun(element: XmlElement): MathNode[] {
       }
     }
     if (/^(m|w|a):(t|delText)$/.test(inner.name)) said += textContent(inner).replace(/[\0-\x08\x0c-\x1f\x7f]/g, '').replace(/\n/g, ' ');
-    else if (inner.name in CHARACTERS) said += CHARACTERS[inner.name]!;
+    else if (Object.hasOwn(CHARACTERS, inner.name)) said += entryOf(CHARACTERS, inner.name)!;
     else {
       end();
       nodes.push({ type: 'kept', xml: xml(element.name, element.attributes, props, look, inner) });
@@ -191,7 +192,7 @@ function readRun(element: XmlElement): MathNode[] {
 function writeRun(run: MathRun): XmlElement {
   const { text, look, kept = [], inside = [] } = run, props = [...writeProperties(run, RUN), ...kept].filter((value) => value !== undefined);
   const letters = text.split(/([\v\t])/).filter(Boolean).map((piece) => (
-    piece in OF_CHARACTERS ? xml(OF_CHARACTERS[piece]!) : xml('m:t', /^\s|\s$/.test(piece) ? { 'xml:space': 'preserve' } : null, piece)));
+    Object.hasOwn(OF_CHARACTERS, piece) ? xml(entryOf(OF_CHARACTERS, piece)!) : xml('m:t', /^\s|\s$/.test(piece) ? { 'xml:space': 'preserve' } : null, piece)));
   const content = [...(props.length ? [xml('m:rPr', null, props)] : []), ...(look ? [look] : []), ...letters];
   return xml('m:r', null, inside.reduceRight<XmlElement[]>((children, shell) => [{ ...shell, children }], content));
 }

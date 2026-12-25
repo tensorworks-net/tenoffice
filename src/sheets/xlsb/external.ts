@@ -1,5 +1,6 @@
 // The part of another workbook that formulas refer to, or of a program that gives values (DDE, OLE): the names of sheets
 // and of places, and the values that were there.
+import { entryOf } from '../../core/entries.ts';
 import { child, elements, isElement, textContent, type XmlElement } from '../../core/package/xml.ts';
 import { cellName, parseArea, parseCell, prefixName, sameName } from '../refs.ts';
 import type { Reader, Writer } from '../../core/ole/biff/bytes.ts';
@@ -110,7 +111,7 @@ function readPlace(reader: Reader, sheets: readonly string[]): string | undefine
 
 export function writeExternalPart(records: RecordWriter, root: XmlElement): void {
   const book = child(root, 'x:externalBook'), dde = child(root, 'x:ddeLink'), ole = child(root, 'x:oleLink');
-  const get = (from: XmlElement | undefined, name: string): string => unescape(from?.attributes[name] ?? '');
+  const get = (from: XmlElement | undefined, name: string): string => unescape(entryOf(from?.attributes, name) ?? '');
   const sheets = [...elements(child(book, 'x:sheetNames'), 'x:sheetName')].map((sheet) => get(sheet, 'val'));
   records.record(RECORD.BeginSupBook, (out) => {
     if (dde) writeText(writeText(out.u16(DDE), get(dde, 'ddeService')), get(dde, 'ddeTopic'));
@@ -179,7 +180,7 @@ function writePlace(out: Writer, formula: string | undefined, sheets: readonly s
 }
 
 function writeItem(records: RecordWriter, item: XmlElement, kind: number): void {
-  const yes = (name: string): boolean => isYes(item.attributes[name]), values = child(item, 'x:values');
+  const yes = (name: string): boolean => isYes(entryOf(item.attributes, name)), values = child(item, 'x:values');
   records.record(RECORD.SupNameStart, (out) => writeText(out, unescape(item.attributes['name'] ?? '')));
   records.record(RECORD.SupNameBits, (out) => {
     const own = kind === DDE ? (yes('ole') ? IS_OLE : 0) : 0x10 | (yes('icon') ? AS_ICON : 0);

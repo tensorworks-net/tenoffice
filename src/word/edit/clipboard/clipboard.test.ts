@@ -7,6 +7,7 @@ import { addComment, commentsIn } from '../comments.ts';
 import { bulletLevels, numberLevels, toggleList } from '../lists.ts';
 import { at, document, done, shown, table, tableIn } from '../testing.ts';
 import { copy, readFragment, writeFragment } from './copy.ts';
+import { drop } from './drop.ts';
 import { asFragment, paste, type PasteMode } from './paste.ts';
 
 const png = { type: 'image/png', data: new Uint8Array([1, 2, 3]) };
@@ -133,4 +134,27 @@ test('through the clipboard as text', () => {
 test('one paragraph that has been read from elsewhere joins the one here', () => {
   expect(shown(pasted(document('xy'), 'x|y', asFragment(document('ab'))))).toBe('xaby');
   expect(shown(pasted(document('xy'), 'x|y', asFragment(document('ab\ncd'))))).toBe('xab\ncd\ny');
+});
+
+test('what is dragged goes where it is let go, or a copy of it, and is selected there', () => {
+  const start = document([paragraph([run('one '), run('two', { bold: true }), run(' three')]), paragraph('x')]), selection = at(start, '[two]'), place = at(start, 'x|').focus;
+  const moved = done(start, drop(start, selection, place));
+  expect([moved.text, moved.selection]).toEqual(['one  three\nxtwo', select(['body'], 12, 15)]);
+  expect(block(moved.document, 1).content[1]!.props.bold).toBe(true);
+  expect(done(start, drop(start, selection, at(start, '|one').focus, true)).text).toBe('twoone two three\nx');
+  expect(drop(start, selection, at(start, 't|wo').focus).ops).toEqual([]);
+});
+
+test('text is dragged into a cell, and out of one', () => {
+  const start = document([paragraph('ab'), table([['c', 'd']])]), into = done(start, drop(start, at(start, 'a[b]'), at(start, 'd|').focus));
+  expect(into.text).toBe('a\n[c|db]\n');
+  expect(done(into.document, drop(into.document, at(into.document, 'd[b]'), at(into.document, 'a|').focus)).text).toBe('ab\n[c|d]\n');
+});
+
+test('a paragraph without an end of its own makes an empty one like itself', () => {
+  const heading = asFragment(document([paragraph('Title', { align: 'center' })])), two = asFragment(document([paragraph('a'), paragraph('b', { align: 'center' })]), false);
+  expect(pasted(document(''), '|', heading).body.blocks).toEqual([paragraph('Title', { align: 'center' })]);
+  expect(pasted(document('xy'), 'x|y', heading).body.blocks).toEqual([paragraph('xTitley')]);
+  expect(pasted(document(''), '|', two).body.blocks).toEqual([paragraph('a'), paragraph('b', { align: 'center' })]);
+  expect(shown(pasted(document('xy'), 'x|y', two))).toBe('xa\nby');
 });

@@ -1,4 +1,5 @@
 // What the control words at the start of a file say about the document as a whole.
+import { entryOf } from '../../core/entries.ts';
 import { languageId, languageTag } from '../../core/text/languages.ts';
 import { isParagraph } from '../../core/text/text.ts';
 import type { SectionProps, Settings, WordDocument } from '../model.ts';
@@ -66,7 +67,7 @@ const CODECS: readonly Codec<RawDocument>[] = [
       allprot: (props) => { props.protection ??= { type: 'forms', enforced: true }; },
       enforceprot: (props, value) => { if (props.protection) props.protection = { type: props.protection.type, ...(value !== 0 && { enforced: true }) }; },
     },
-    write: ({ protection }) => (protection ? `\\${Object.keys(PROTECTIONS).find((word) => PROTECTIONS[word] === protection.type)}\\enforceprot${protection.enforced ? 1 : 0}` : ''),
+    write: ({ protection }) => (protection ? `\\${Object.keys(PROTECTIONS).find((word) => entryOf(PROTECTIONS, word) === protection.type)}\\enforceprot${protection.enforced ? 1 : 0}` : ''),
   },
   {
     words: { jcompress: (props) => { props.characterSpacing = 'punctuation'; }, jexpand: (props) => { props.characterSpacing = 'none'; } },

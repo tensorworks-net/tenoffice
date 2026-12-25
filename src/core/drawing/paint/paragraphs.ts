@@ -1,6 +1,7 @@
 // Text of shapes and tables made ready for layout: list styles laid over one another, the bullets and numbers, colors
 // and theme fonts looked up. For slides, sheets and charts; Word has styles of its own.
 import { resolveColor, type Color } from '../../color.ts';
+import { entryOf } from '../../entries.ts';
 import { mergeCharacter, mergeParagraph } from '../list-style.ts';
 import type { Line, ListStyle, TextField, TextMath } from '../model.ts';
 import { themeFace, type ThemeFont } from '../theme.ts';
@@ -117,7 +118,7 @@ const ROLES: Readonly<Record<string, readonly ['major' | 'minor', keyof Pick<The
 // Without the names that say nothing. A theme often leaves the font for other letters to the language of the text.
 export function themeFonts(names: FontNames, theme: DrawingEnvironment['theme'], language?: string): TextStyle['font'] {
   const named = (name: string | undefined): string | undefined => {
-    const [font, slot] = (name !== undefined && ROLES[name]) || [];
+    const [font, slot] = (name !== undefined && entryOf(ROLES, name)) || [];
     if (!font || !slot) return name || undefined;
     return (theme && (slot === 'latin' ? theme[font].latin : themeFace(theme[font], slot, language))) || undefined;
   };

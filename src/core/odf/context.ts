@@ -1,10 +1,10 @@
 // What the readers and writers of drawings, tables and charts need of the document around them.
 import type { ShapeText } from '../drawing/ooxml/text.ts';
-import type { DiagramFrame, Drawing, DrawingTableStyle, Shape, TableFrame, TextLevel } from '../drawing/model.ts';
+import type { DiagramFrame, Drawing, DrawingTableStyle, Shape, TableFrame } from '../drawing/model.ts';
 import type { Theme } from '../drawing/theme.ts';
 import type { DataValue } from '../chart/model.ts';
 import type { ReadOptions } from '../document/document.ts';
-import type { CharacterProps } from '../text/properties.ts';
+import type { CharacterProps, ParagraphProps } from '../text/properties.ts';
 import type { RichText } from '../text/text.ts';
 import type { XmlElement } from '../package/xml.ts';
 import type { OdfMediaReader } from './media.ts';
@@ -20,7 +20,7 @@ export interface OdfInput {
   readonly media: OdfMediaReader;
   readonly warn: NonNullable<ReadOptions['onWarning']>;
   readonly id: (element?: XmlElement) => string; // a new id for a drawing
-  readonly text: (element: XmlElement, style: OdfStyle | undefined, input: OdfInput, lines?: OdfStyle) => ShapeText; // the paragraphs in a shape or cell; `lines`: a style for all of them (draw:text-style-name)
+  readonly text: (element: XmlElement, style: OdfStyle | undefined, input: OdfInput) => ShapeText; // the paragraphs in a shape or cell
   readonly cells?: (formula: string) => readonly DataValue[] | undefined; // what cells of the workbook hold, for charts
   readonly usualStyle?: OdfStyle | undefined; // of drawings that name none
   readonly repeatsRoom?: boolean;            // paragraphs may say again the room that their list has for bullets
@@ -45,7 +45,7 @@ export interface OdfTarget {
   readonly drawing?: (id: string) => Drawing | undefined; // one that a connector is joined to
   readonly diagram?: ((diagram: DiagramFrame) => { readonly shapes: readonly Drawing[] } | undefined) | undefined; // one that was edited, as it is now
   readonly anchorOf?: (anchor: string) => string; // what a link to a place in the document says: slides go by their names
-  readonly textStyle?: (shape: Shape) => TextLevel | undefined; // what the style of a shape says of its text; else the base of its list style
+  readonly lineHeight?: (shape: Shape) => ParagraphProps['lineHeight']; // of its text, if its style has to say it; else what its list style says
   readonly inSheets?: boolean;             // charts find their data in the cells of the workbook
   readonly inText?: boolean;               // shapes stand in a text document
 }

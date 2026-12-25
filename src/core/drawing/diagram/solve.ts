@@ -148,6 +148,7 @@ class Sizer {
   readonly followsLetters: boolean;        // whether boxes are as large as their letters say
   short = new Set<Box>();                  // those with too little room for what is in them, which only smaller letters help
   readonly #words = new Map<Box, readonly Word[]>();
+  readonly #heights = new Map<Box, Map<string, number>>();
   readonly #job: Job;
 
   constructor(job: Job) {
@@ -199,11 +200,21 @@ class Sizer {
     if (!words) this.#words.set(box, words = longestWords(this.#shapeOf(box, { primary: 100, secondary: 100 }), text, environment));
     const room = roomOf(box, environment), { insetLeft = 0, insetRight = 0 } = shape.body ?? {};
     if (widthOf(words, box, text, sizes) > room.width - insetLeft - insetRight + 0.5) return false;
-    return heightOf(shape, room.width, environment) <= Math.min(room.height, box.most.h) + 0.5;
+    return this.#heightAt(box, sizes, shape, room.width) <= Math.min(room.height, box.most.h) + 0.5;
+  }
+
+  // How high the text of a box is, which every pass asks anew.
+  #heightAt(box: Box, { primary, secondary }: Sizes, shape: Shape, width: number): number {
+    const { insetLeft, insetRight, insetTop, insetBottom } = shape.body ?? {}, key = [primary, secondary, width, insetLeft, insetRight, insetTop, insetBottom].join(' ');
+    let heights = this.#heights.get(box);
+    if (!heights) this.#heights.set(box, heights = new Map());
+    let height = heights.get(key);
+    if (height === undefined) heights.set(key, height = heightOf(shape, width, this.#job.environment));
+    return height;
   }
 
   // The text of a box in a shape of its kind.
-  #shapeOf(box: Box, sizes = this.sizesOf(box)): Shape {
+  #shapeOf(box: Box, sizes: Sizes): Shape {
     return { type: 'shape', id: '', geometry: geometryOf(box), style: this.#job.styleOf(box), ...layOutText(box, this.#job.texts.get(box)!, sizes) };
   }
 
@@ -234,10 +245,10 @@ class Sizer {
 
   // How high a box has to be for its text. What the outline leaves to that, such as one with round corners, goes by the height.
   #heightFor(box: Box): number {
-    const { environment } = this.#job, shape: Shape = { ...this.#shapeOf(box), geometry: { preset: 'rect' } };
+    const { environment } = this.#job, sizes = this.sizesOf(box), shape: Shape = { ...this.#shapeOf(box, sizes), geometry: { preset: 'rect' } };
     let height = box.height;
     for (let round = 0; round < 8; round++) {
-      const room = roomOf({ ...box, height }, environment), next = heightOf(shape, room.width, environment) + height - room.height;
+      const room = roomOf({ ...box, height }, environment), next = this.#heightAt(box, sizes, shape, room.width) + height - room.height;
       if (Math.abs(next - height) < 0.1) return next;
       height = next;
     }

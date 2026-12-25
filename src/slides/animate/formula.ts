@@ -1,5 +1,7 @@
 // The formulas in animations: '#ppt_x+#ppt_w/2', 'sin(2*pi*$)*0.1'. Names stand for what the shape is like: with a #
 // as it lies on the slide, without as it is at the moment. $ is the value that the keyframes give.
+import { entryOf } from '../../core/entries.ts';
+
 export type Names = (name: string) => number;
 export type Formula = (names: Names) => number;
 
@@ -49,7 +51,7 @@ function parse(text: string): Formula | undefined {
     }
     if (/^[\d.]/.test(token)) { const value = Number(token); return () => value; }
     if (token === '$') return (names) => names('$');
-    const name = token.toLowerCase(), call = FUNCTIONS[name];
+    const name = token.toLowerCase(), call = entryOf(FUNCTIONS, name);
     if (call && tokens[next] === '(') {
       const values: Formula[] = [];
       do {
@@ -60,14 +62,14 @@ function parse(text: string): Formula | undefined {
       } while (tokens[next] === ',');
       return tokens[next++] === ')' ? (names) => call(...values.map((value) => value(names))) : undefined;
     }
-    if (name in CONSTANTS) return () => CONSTANTS[name]!;
+    if (Object.hasOwn(CONSTANTS, name)) return () => entryOf(CONSTANTS, name)!;
     return /^#?[a-z_]/i.test(token) ? (names) => names(token) : undefined;
   }
 
   function expression(weakest: number): Formula | undefined {
     depth++;
     let left = term();
-    for (let operator = OPERATORS[tokens[next] ?? '']; left && operator && operator[0] > weakest; operator = OPERATORS[tokens[next] ?? '']) {
+    for (let operator = entryOf(OPERATORS, tokens[next] ?? ''); left && operator && operator[0] > weakest; operator = entryOf(OPERATORS, tokens[next] ?? '')) {
       const [strength, apply] = operator, before: Formula = left;
       next++;
       const right = expression(strength);

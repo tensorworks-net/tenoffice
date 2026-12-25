@@ -5,10 +5,11 @@
 import { Draft, drawingAt, everyDrawing, letGo, settle as settleAround } from '../../core/drawing/edit/index.ts';
 import type { Drawing, Shape, TextBody } from '../../core/drawing/model.ts';
 import type { Edit, Path, TextOp } from '../../core/document/op.ts';
+import { entryOf } from '../../core/entries.ts';
 import { equal } from '../../core/equal.ts';
 import { mapOffset } from '../../core/text/delta.ts';
 import { blockStarts, isParagraph, locate, type RichText } from '../../core/text/text.ts';
-import type { Presentation, TimeNode, Timing } from '../model.ts';
+import type { Layout, Master, Presentation, TimeNode, Timing } from '../model.ts';
 import type { Fitting } from '../layout/index.ts';
 import { bodyOf } from '../resolve/index.ts';
 import { forgetShapes, idsIn, removeAnimations, animationsOf } from './animations.ts';
@@ -42,7 +43,8 @@ function* sheetsChanged(before: Presentation, after: Presentation): Generator<re
     for (const [i, slide] of after.slides.entries()) if (old.get(slide.id) !== slide) yield [['slides', i], old.get(slide.id)?.shapes ?? []];
   }
   for (const list of ['layouts', 'masters'] as const) {
-    if (before[list] !== after[list]) for (const id of Object.keys(after[list])) if (before[list][id] !== after[list][id]) yield [[list, id], before[list][id]?.shapes ?? []];
+    const old: Readonly<Record<string, Layout | Master>> = before[list];
+    if (old !== after[list]) for (const [id, sheet] of Object.entries(after[list])) if (entryOf(old, id) !== sheet) yield [[list, id], entryOf(old, id)?.shapes ?? []];
   }
 }
 

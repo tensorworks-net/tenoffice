@@ -1,5 +1,6 @@
 // Reads UnicodeMath (Unicode Technical Note 28), the way of writing formulas in a line that Word has: x^2/(a+b) becomes a
 // fraction with a script in it. What is no more than half written stays as it is, so that it can be read again later.
+import { entryOf } from '../../entries.ts';
 import { equal } from '../../equal.ts';
 import type { XmlElement } from '../../package/xml.ts';
 import { classOf } from '../characters.ts';
@@ -128,7 +129,7 @@ class Reader {
     }
     while (this.#at < this.#end && this.#isWord()) nodes.push(...(scripted ? this.#item() : this.#word()).nodes);
     if (nodes.length) return joined(nodes);
-    if (sign !== undefined && (/^[■█Ⓒ□▭¯▁√∛∜]$/u.test(sign) || sign in GROUPS || sign in PHANTOMS || sign in MATRICES || classOf(sign) === 'operator')) return this.#item().nodes;
+    if (sign !== undefined && (/^[■█Ⓒ□▭¯▁√∛∜]$/u.test(sign) || Object.hasOwn(GROUPS, sign) || Object.hasOwn(PHANTOMS, sign) || Object.hasOwn(MATRICES, sign) || classOf(sign) === 'operator')) return this.#item().nodes;
     if (token.plain && token.text !== ' ') return [run(this.#take())];
     if (sign === undefined || !STANDS_ALONE.test(sign)) return undefined;
     while (this.#sign !== undefined && STANDS_ALONE.test(this.#sign)) nodes.push(run(this.#take()));
@@ -246,29 +247,29 @@ class Reader {
     };
     const hasBrackets = (): boolean => this.#at < this.#end && this.#sign !== undefined && this.#tokens[this.#at]!.match !== undefined && !this.#tokens[this.#at]!.closes;
 
-    if (sign in ROOTS) {
+    if (Object.hasOwn(ROOTS, sign)) {
       if (hasBrackets()) {
         const [first = [], second] = this.#inside(() => this.#split('&'));
         if (second) return this.#structure({ type: 'radical', degree: first, base: second });
-        return this.#structure(root(ROOTS[sign]!, first));
+        return this.#structure(root(entryOf(ROOTS, sign)!, first));
       }
       const base = argument();
-      return base && this.#structure(root(ROOTS[sign]!, base));
+      return base && this.#structure(root(entryOf(ROOTS, sign)!, base));
     }
     if (sign === OVERBAR || sign === UNDERBAR) {
       const base = argument();
       return base && this.#structure({ type: 'bar', position: sign === OVERBAR ? 'top' : 'bottom', base });
     }
-    if (sign in GROUPS) {
+    if (Object.hasOwn(GROUPS, sign)) {
       const base = argument();
-      return base && this.#structure({ type: 'group', mark: sign, position: GROUPS[sign]!, ...(GROUPS[sign] === 'top' && { align: 'bottom' }), base });
+      return base && this.#structure({ type: 'group', mark: sign, position: entryOf(GROUPS, sign)!, ...(entryOf(GROUPS, sign) === 'top' && { align: 'bottom' }), base });
     }
-    if (sign in PHANTOMS) {
+    if (Object.hasOwn(PHANTOMS, sign)) {
       const base = argument();
-      return base && this.#structure({ type: 'phantom', ...PHANTOMS[sign], base });
+      return base && this.#structure({ type: 'phantom', ...entryOf(PHANTOMS, sign), base });
     }
     if (hasBrackets()) {
-      const fence = MATRICES[sign];
+      const fence = entryOf(MATRICES, sign);
       if (sign === MATRIX || fence) {
         const rows = this.#inside(() => this.#split('@', () => this.#split('&'))), columns = Math.max(...rows.map((row) => row.length));
         const matrix = this.#structure({ type: 'matrix', columns: [{ count: columns, align: 'center' }], rows: rows.map((row) => [...row, ...Array.from({ length: columns - row.length }, () => [])]) });

@@ -1,6 +1,7 @@
-// A form: places to fill in, and nothing else can be changed. `node examples/word/form.ts` writes form.docx here.
+// A form: places to fill in, and nothing else can be changed. `node examples/word/form.ts` writes form.docx here, and
+// form-filled.docx, as it might come back; from that it reads the answers.
 import { writeFile } from 'node:fs/promises';
-import { control, createDocument, paragraph, table, write } from '../../src/word/index.ts';
+import { control, createDocument, fillForm, formValues, paragraph, read, table, write } from '../../src/word/index.ts';
 
 const choices = (...texts: string[]) => texts.map((text) => ({ text, value: text }));
 
@@ -20,4 +21,11 @@ export const form = createDocument([
   properties: { title: 'Weaving course' },
 });
 
-if (import.meta.main) await writeFile('form.docx', await write(form));
+export const filled = fillForm(form, { name: 'Ada Byron', email: 'ada@example.com', day: '2026-05-19', experience: 'Some', vegetarian: true, remarks: 'I will be there\nfrom ten on.' });
+
+if (import.meta.main) {
+  await writeFile('form.docx', await write(form));
+  const file = await write(filled);
+  await writeFile('form-filled.docx', file);
+  console.log(formValues(await read(file)));
+}

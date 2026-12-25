@@ -266,7 +266,7 @@ export function writeCharacter(to: Bytes, props: RawCharacter, context: WriteCon
     // What it was, a wall, and what it is.
     writeProps(to, formatChange.before, CHARACTER, context);
     writePrl(to, WALL, [1]);
-    if (Object.keys(formatChange.before).some((key) => !(key in now))) writePrl(to, PLAIN, [0]);
+    if (Object.keys(formatChange.before).some((key) => !(Object.hasOwn(now, key)))) writePrl(to, PLAIN, [0]);
   }
   // Of two that share a property, the one that is not meant is switched off, for the style may have it, and this first: to
   // some programs they are one thing with one value.

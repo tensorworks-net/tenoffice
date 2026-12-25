@@ -1,4 +1,5 @@
 // The sources of citations (§22.6): a custom XML part of its own, `b:Sources`.
+import { entryOf, setEntry } from '../../core/entries.ts';
 import { child, decodeXml, elements, isElement, serialize, textContent, xml, type XmlElement } from '../../core/package/xml.ts';
 import type { Package } from '../../core/package/opc.ts';
 import type { Bibliography, Person, Role, Source, SourceText, SourceType } from '../model.ts';
@@ -23,7 +24,7 @@ const TEXTS: ReadonlySet<string> = new Set<SourceText>([
   'version', 'comments', 'albumTitle', 'recordingNumber', 'productionCompany', 'distributor', 'broadcaster', 'broadcastTitle', 'station', 'theater', 'court', 'reporter', 'caseNumber', 'abbreviatedCaseNumber',
   'patentNumber', 'kind', 'language', 'guid', 'refOrder',
 ]);
-const elementOf = (key: string): string => `b:${ELEMENTS[key] ?? key[0]!.toUpperCase() + key.slice(1)}`;
+const elementOf = (key: string): string => `b:${entryOf(ELEMENTS, key) ?? key[0]!.toUpperCase() + key.slice(1)}`;
 const keyOf = (element: string): string => { const name = element.slice(2); return KEYS.get(name) ?? name[0]!.toLowerCase() + name.slice(1); };
 
 export interface SourcesPart {
@@ -63,7 +64,7 @@ function readSource(element: XmlElement): Source {
     if (!isElement(node)) continue;
     const key = keyOf(node.name);
     if (node.name === 'b:Author') for (const role of elements(node)) people[keyOf(role.name) as Role] = readPeople(role);
-    else if ((key === 'type' || key === 'tag' || TEXTS.has(key)) && !(key in found)) found[key] = textContent(node);
+    else if ((key === 'type' || key === 'tag' || TEXTS.has(key)) && !(Object.hasOwn(found, key))) setEntry(found, key, textContent(node));
     else extra += serialize(node);
   }
   const { tag = '', type = 'Misc', ...texts } = found;

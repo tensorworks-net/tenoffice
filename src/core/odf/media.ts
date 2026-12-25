@@ -1,6 +1,7 @@
 // Pictures, sounds and other files in an OpenDocument package ↔ a document's media. A medium's id is its file's name.
 import type { Media } from '../document/document.ts';
 import { toBase64 } from '../base64.ts';
+import { entryOf, setEntry } from '../entries.ts';
 import { xml, type XmlElement } from '../package/xml.ts';
 import { binaryData, type OdfFile } from './package.ts';
 
@@ -29,7 +30,7 @@ export function typeOf(data: Uint8Array, name = '', said = ''): string {
   const found = SIGNATURES.find(([, at, bytes]) => data.length > at + bytes.length && [...bytes].every((byte, i) => data[at + i] === byte.charCodeAt(0)));
   if (found) return found[0];
   if (/^\s*(<\?xml|<!DOCTYPE svg|<svg|<!--)/i.test(String.fromCharCode(...data.subarray(0, 64))) && /<svg\b/.test(new TextDecoder().decode(data.subarray(0, 4096)))) return 'image/svg+xml';
-  return said && !said.startsWith('application/x-openoffice') ? said : TYPES[extensionOf(name)] ?? 'application/octet-stream';
+  return said && !said.startsWith('application/x-openoffice') ? said : entryOf(TYPES, extensionOf(name)) ?? 'application/octet-stream';
 }
 
 export class OdfMediaReader {
@@ -48,13 +49,13 @@ export class OdfMediaReader {
 
   #keep(key: string, data: Uint8Array | undefined, path?: string, said?: string): string | undefined {
     if (!data) return undefined;
-    const type = typeOf(data, path, said), extension = EXTENSIONS[type] ?? 'bin';
+    const type = typeOf(data, path, said), extension = entryOf(EXTENSIONS, type) ?? 'bin';
     const name = path?.slice(path.lastIndexOf('/') + 1) || `image${Object.keys(this.media).length + 1}.${extension}`;
     const dot = name.lastIndexOf('.');
     let id = name;
-    for (let i = 2; id in this.media; i++) id = dot < 0 ? `${name}-${i}` : `${name.slice(0, dot)}-${i}${name.slice(dot)}`;
+    for (let i = 2; Object.hasOwn(this.media, id); i++) id = dot < 0 ? `${name}-${i}` : `${name.slice(0, dot)}-${i}${name.slice(dot)}`;
     this.#ids.set(key, id);
-    this.media[id] = { type, data, ...(path && { name: path }) };
+    setEntry(this.media, id, { type, data, ...(path && { name: path }) });
     return id;
   }
 }
@@ -72,7 +73,7 @@ export class OdfMediaWriter {
   }
 
   get(id: string | undefined): Media | undefined {
-    return id === undefined ? undefined : this.all[id];
+    return id === undefined ? undefined : entryOf(this.all, id);
   }
 
   path(id: string | undefined, directory = 'Pictures'): string | undefined {
@@ -81,7 +82,7 @@ export class OdfMediaWriter {
     let path = this.#paths.get(id);
     if (path === undefined) {
       const folder = directory ? `${directory}/` : '', was = medium.name?.startsWith(folder) && medium.name.indexOf('/', folder.length) < 0 && !/\.xml$|^mimetype$/.test(medium.name) ? medium.name : undefined;
-      const extension = EXTENSIONS[medium.type] ?? (extensionOf(id) || 'bin');
+      const extension = entryOf(EXTENSIONS, medium.type) ?? (extensionOf(id) || 'bin');
       path = was && !this.files.has(was) ? was : `${folder}${/^[\w-][\w. -]*\.\w{1,5}$/.test(id) ? id : `image1.${extension}`}`;
       for (let i = 2; this.files.has(path); i++) path = `${folder}image${i}.${extension}`;
       this.#paths.set(id, path);

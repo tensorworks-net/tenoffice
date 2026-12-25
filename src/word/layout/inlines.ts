@@ -1,6 +1,7 @@
 // The content of a paragraph as the text engine takes it: runs with their styles resolved, objects with their sizes,
 // fields with what they say on this page, and nothing of what is hidden, or deleted when the final text is wanted.
 import type { Rgba } from '../../core/color.ts';
+import { entryOf } from '../../core/entries.ts';
 import type { EquationsSet } from '../../core/math/in-text.ts';
 import { equationLetters } from '../../core/math/letters.ts';
 import { solid } from '../../core/paint/scene.ts';
@@ -121,7 +122,7 @@ function fieldText(field: FieldStart, context: InlineContext, facts: PageFacts, 
   if (context.fieldCodes) return { text: `{ ${field.instruction.trim()} }`, replaces: true };
   if (field.form && field.form.type !== 'text') return { text: formText(field.form), replaces: true };
   if (number !== undefined) return { text: number, replaces: true };
-  const depends = PAGED[fieldName(field.instruction)];
+  const depends = entryOf(PAGED, fieldName(field.instruction));
   if (!depends || facts.endless || (depends === 'text' && !facts.styled)) return undefined;
   const text = pageField(field.instruction, facts);
   return { text: text ?? '', replaces: text !== undefined, depends };

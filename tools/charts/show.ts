@@ -29,7 +29,9 @@ const SCALE = 1.5, SOFFICE = 'soffice';
 const out = join(homedir(), 'tenoffice/tmp/charts');
 mkdirSync(out, { recursive: true });
 
-export async function chartEnvironment({ theme, media, transparent }: FoundChart): Promise<ChartEnvironment> {
+export type DrawnChart = Pick<FoundChart, 'chart' | 'width' | 'height' | 'theme' | 'media' | 'transparent'>;
+
+export async function chartEnvironment({ theme, media, transparent }: DrawnChart): Promise<ChartEnvironment> {
   const everything = await loadImages(media, Object.keys(media).filter((id) => media[id]!.type.startsWith('image/')), { decode: decodeImage, fonts });
   return {
     fonts, transparentCharts: transparent, ...(theme && { theme, colors: { theme: theme.colors } }),
@@ -38,7 +40,7 @@ export async function chartEnvironment({ theme, media, transparent }: FoundChart
   };
 }
 
-export async function drawChart(found: FoundChart, scale = SCALE) {
+export async function drawChart(found: DrawnChart, scale = SCALE) {
   const { chart, width, height, media } = found, { canvas: picture, context } = canvas(width * scale, height * scale);
   const scene = paintChart(chart, width, height, await chartEnvironment(found));
   context.scale(scale, scale);

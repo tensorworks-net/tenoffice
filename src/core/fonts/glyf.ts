@@ -1,5 +1,5 @@
 // The outlines of TrueType glyphs: quadratic curves, and glyphs composed of others.
-import type { PathCommand } from '../paint/scene.ts';
+import type { PathCommand, PathData } from '../paint/scene.ts';
 import { viewOf, type Sfnt } from './sfnt.ts';
 import { readBearings } from './tables.ts';
 
@@ -124,6 +124,36 @@ function toPath(points: Point[]): PathCommand[] {
   }
   path.push(['Z']);
   return path;
+}
+
+// The data of a glyph with this outline.
+export function writeGlyph(path: PathData): Uint8Array {
+  const points: Point[] = [], ends: number[] = [];
+  let start = 0;
+  const add = (x: number, y: number, on: boolean): void => { points.push({ x: Math.round(x), y: Math.round(y), on }); };
+  const close = (): void => {
+    const first = points[start], last = points.at(-1);
+    if (points.length > start + 1 && last?.on && last.x === first!.x && last.y === first!.y) points.pop(); // it goes back there by itself
+    if (points.length > start) ends.push(points.length - 1);
+    start = points.length;
+  };
+  for (const command of path) {
+    if (command[0] === 'M') close();
+    if (command[0] === 'Q') add(command[1], command[2], false);
+    if (command[0] !== 'Z') add(command.at(-2) as number, command.at(-1) as number, true);
+  }
+  close();
+  if (!points.length) return new Uint8Array();
+  const xs = points.map(({ x }) => x), ys = points.map(({ y }) => y), least = (values: number[], than = Math.min): number => values.reduce((a, b) => than(a, b));
+  const words = [ends.length, least(xs), least(ys), least(xs, Math.max), least(ys, Math.max), ...ends, 0]; // 0: no instructions
+  const data = new Uint8Array(2 * words.length + 5 * points.length), view = viewOf(data);
+  words.forEach((word, i) => view.setInt16(2 * i, word));
+  points.forEach(({ on }, i) => { data[2 * words.length + i] = on ? ON_CURVE : 0; });
+  for (const [axis, values] of [xs, ys].entries()) {
+    const at = 2 * words.length + points.length * (1 + 2 * axis);
+    values.forEach((value, i) => view.setInt16(at + 2 * i, value - (values[i - 1] ?? 0)));
+  }
+  return data;
 }
 
 // The glyphs that composed glyphs are made of, which a subset has to keep too.

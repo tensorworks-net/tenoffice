@@ -12,6 +12,7 @@ import {
   plainLinksOf, resolveNumber, resolveParagraph, resolveRun, resolveTable, shadingColor,
   type Label, type Place, type PlainLinks, type ResolvedParagraph, type StyleSheet, type TextLabels,
 } from '../resolve/index.ts';
+import { followsText } from './anchors.ts';
 import type { BlockFormat, CellFormat, PageFacts, ParagraphFormat, Story, TableFormat } from './format.ts';
 import { givenOf, gridInCells, inGrid, type Given, type Grid } from './given.ts';
 import { buildInlines, contentsOf, isChanged, isShown, markedStyle, type Dependence, type InlineContext, type Markup } from './inlines.ts';
@@ -150,7 +151,9 @@ export class Formatter {
     };
     const { floats, notes, clears } = contentsOf(group, (own) => !own.hidden && isShown(own, options.markup));
     const html = document.settings.compatibility.doNotUseHTMLParagraphAutoSpacing === true ? FIXED_HTML_SPACE : HTML_SPACE;
-    const shading = shadingColor(props.shading, sheet.colors), borders = bordersOf(props), frame = frameOf(props);
+    const shading = shadingColor(props.shading, sheet.colors), borders = bordersOf(props), own = frameOf(props);
+    // What is placed on the page has no place without pages: converted files have every line in such a frame.
+    const frame = pageless && own && !own.dropCap && !followsText(own.y) ? undefined : own;
     const marksChanges = options.markup === 'all' || options.markup === 'simple';
     return {
       kind: 'paragraph', props, text, dynamic: () => depends !== 'nothing', style: resolved.style ?? '', floats, notes, clears,

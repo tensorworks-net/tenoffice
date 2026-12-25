@@ -3,8 +3,9 @@
 import type { Edit, Path } from '../../document/op.ts';
 import { Draft } from '../../drawing/edit/draft.ts';
 import type { ChartFrame } from '../../drawing/model.ts';
+import { countOf as categoriesOf } from '../filter.ts';
 import type { Chart, Series } from '../model.ts';
-import type { ChartElement } from '../paint/elements.ts';
+import { isNewer, type ChartElement } from '../paint/elements.ts';
 import { pathOf } from './elements.ts';
 
 export type ChartPart = ChartElement | { readonly element: 'labels'; readonly series: number }; // all labels of a series, which nothing is drawn for
@@ -34,9 +35,17 @@ export const orNothing = (change: object): object => Object.fromEntries(Object.e
 // The chart's values come from the cells of the document it is in, not from a table of its own.
 export const isFromCells = ({ workbook, series }: Chart): boolean => !workbook && series.some(({ name, categories, values }) => [name, categories, values].some((data) => data?.formula !== undefined));
 
-// To be called when the chart's own data have changed: what is in the workbook beside it is older then.
+// To be called when the chart's own data have changed: what is in the workbook beside it is older then, and there may be fewer categories.
 export function touched(draft: Draft<unknown>, at: Path): void {
+  const { hiddenCategories } = draft.get<Chart>(at)!;
+  if (hiddenCategories) setHidden(draft, at, hiddenCategories);
   if (!isFromCells(draft.get<Chart>(at)!)) draft.set([...at, 'workbook', 'edited'], true);
+}
+
+// Which categories are hidden: of those that there are, and never all.
+export function setHidden(draft: Draft<unknown>, at: Path, which: readonly number[]): void {
+  const chart = draft.get<Chart>(at)!, count = categoriesOf(chart), kept = chart.plots.some(isNewer) ? [] : which.filter((index) => index < count).toSorted((a, b) => a - b);
+  draft.set([...at, 'hiddenCategories'], kept.length && kept.length < count ? kept : undefined);
 }
 
 // The series that a command is about: the selected one, or all.

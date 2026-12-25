@@ -1,6 +1,7 @@
 // The parts of a document's file: what they are called, their types, and how a reader gets at them.
 import type { Warning } from '../../core/document/document.ts';
 import { DocumentError } from '../../core/document/document.ts';
+import { entryOf, setEntry } from '../../core/entries.ts';
 import { namespaces } from '../../core/package/namespaces.ts';
 import { chooseAlternates, type Package } from '../../core/package/opc.ts';
 import { elements, isElement, parseXml, writeXml, XmlError, type XmlElement, type XmlNode } from '../../core/package/xml.ts';
@@ -99,7 +100,7 @@ function onlyRoot(root: XmlElement): XmlElement {
 // In strict files Word has its shapes in the namespace of the drawing around them, and their text in yet another one.
 const SHAPES: Readonly<Record<string, string>> = { 'wp:wsp': 'wps', 'wp:wgp': 'wpg', 'wp:grpSp': 'wpg', 'wp:wpc': 'wpc' };
 function shapesOfStrict(element: XmlElement, around = ''): XmlElement {
-  const inside = SHAPES[element.name] ?? around, text = element.name === 'wne:txbxContent';
+  const inside = entryOf(SHAPES, element.name) ?? around, text = element.name === 'wne:txbxContent';
   const name = text ? 'w:txbxContent' : inside && element.name.startsWith('wp:') ? inside + element.name.slice(2) : element.name;
   return { ...element, name, children: element.children.map((node) => (isElement(node) ? shapesOfStrict(node, text ? '' : inside) : node)) };
 }
@@ -117,27 +118,35 @@ function withoutTheme(element: XmlElement): XmlElement {
 function withoutForeign(root: XmlElement): XmlElement {
   const foreign = new Map(Object.entries(root.attributes).flatMap(([name, uri]) => (name.startsWith('xmlns:') ? [[name.slice(6), uri] as const] : [])));
   if (!foreign.size) return root;
-  const ignorable = new Set((root.attributes['mc:Ignorable'] ?? '').split(' '));
+  const ignorable = new Set((root.attributes['mc:Ignorable'] ?? '').split(' ')), prefixes = new Map<string, string | undefined>();
   const prefixOf = (name: string): string | undefined => {
-    const prefix = name.slice(0, Math.max(0, name.indexOf(':')));
-    return prefix && !(prefix in namespaces) && foreign.has(prefix) ? prefix : undefined;
+    let prefix = prefixes.get(name);
+    if (prefix === undefined && !prefixes.has(name)) {
+      const before = name.slice(0, Math.max(0, name.indexOf(':')));
+      prefixes.set(name, (prefix = before && !(Object.hasOwn(namespaces, before)) && foreign.has(before) ? before : undefined));
+    }
+    return prefix;
   };
+  // Most elements have nothing to do with it, and stay the same objects.
   const visit = (element: XmlElement, top: boolean): XmlElement => {
-    const attributes: Record<string, string> = {}, own = prefixOf(element.name), declared = new Set(own && [own]);
-    for (const name in element.attributes) {
+    const names = Object.keys(element.attributes), own = prefixOf(element.name);
+    let children: XmlNode[] | undefined; // if they are not what they were
+    for (const [i, node] of element.children.entries()) {
+      const prefix = isElement(node) ? prefixOf(node.name) : undefined, kept = prefix && ignorable.has(prefix) ? undefined : isElement(node) ? visit(node, false) : node;
+      if (kept !== node) children ??= element.children.slice(0, i);
+      if (kept !== undefined) children?.push(kept);
+    }
+    if (!top && !own && element.name !== 'mc:Choice' && !names.some(prefixOf)) return children ? { ...element, children } : element;
+    const attributes: Record<string, string> = {}, declared = new Set(own && [own]);
+    for (const name of names) {
       const prefix = prefixOf(name);
       if (prefix ? ignorable.has(prefix) : top && name.startsWith('xmlns:')) continue;
       if (prefix) declared.add(prefix);
-      attributes[name] = element.attributes[name]!;
+      setEntry(attributes, name, entryOf(element.attributes, name)!);
     }
     if (element.name === 'mc:Choice') for (const prefix of (element.attributes['Requires'] ?? '').split(' ')) if (foreign.has(prefix)) declared.add(prefix);
     for (const prefix of declared) attributes[`xmlns:${prefix}`] ??= foreign.get(prefix)!;
-    const children = element.children.flatMap((node): XmlNode[] => {
-      if (!isElement(node)) return [node];
-      const prefix = prefixOf(node.name);
-      return prefix && ignorable.has(prefix) ? [] : [visit(node, false)];
-    });
-    return { name: element.name, attributes, children };
+    return { name: element.name, attributes, children: children ?? element.children };
   };
   return visit(root, true);
 }

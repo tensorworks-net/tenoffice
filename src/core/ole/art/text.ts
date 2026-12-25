@@ -1,7 +1,7 @@
 // Text in shapes: where it goes (MS-ODRAW 2.3.21), and WordArt, whose text is among the properties (2.3.22).
 import { isOldWordArt, readOldWarp } from '../../drawing/geometry/old-shapes.ts';
 import type { Shape, TextBody } from '../../drawing/model.ts';
-import type { CharacterProps } from '../../text/properties.ts';
+import type { CharacterProps, ParagraphProps } from '../../text/properties.ts';
 import { paragraph, richText, run } from '../../text/text.ts';
 import { emu } from '../../units.ts';
 import { ADJUSTMENTS, type ArtProps } from './properties.ts';
@@ -40,7 +40,7 @@ export const isWordArt = (type: number, props: ArtProps): boolean => isOldWordAr
 export function toWordArt(shape: Shape, type: number, props: ArtProps, size?: { readonly width: number; readonly height: number }): Shape {
   const { fill, line, effects, scene3d, ...rest } = shape;
   const warp = readOldWarp(type, ADJUSTMENTS.map((name) => props[name]), size) ?? { preset: 'textPlain' };
-  const font = props.gtextFont, spacing = props.gtextSpacing ?? 1, sizeOfText = props.gtextSize ?? 36;
+  const font = props.gtextFont, spacing = props.gtextSpacing ?? 1, sizeOfText = props.gtextSize ?? 36, fullLines = !props.gtextFShrinkFit;
   const character: CharacterProps = {
     ...(font && { font: { latin: font.replace(/^@/, ''), eastAsian: font.replace(/^@/, '') } }), size: Math.round(sizeOfText * 2) / 2 || 36,
     ...(props.gtextFBold && { bold: true }), ...(props.gtextFItalic && { italic: true }), ...(props.gtextFUnderline && { underline: 'single' }),
@@ -49,12 +49,14 @@ export function toWordArt(shape: Shape, type: number, props: ArtProps, size?: { 
     ...(fill?.type === 'solid' ? { color: fill.color } : fill && { fill }), ...(line?.fill && line.fill.type !== 'none' && { outline: line }), ...(effects && { effects }),
   };
   const align = ALIGNMENTS[props.gtextAlign ?? 1] ?? 'center';
+  // Nothing of the paragraphs around it: a document's own line spacing is none of the letters' business.
+  const plain: ParagraphProps = { align, indentStart: 0, indentEnd: 0, indentFirst: 0, spaceBefore: 0, spaceAfter: 0, lineSpacing: { multiple: 1 }, ...(fullLines && { lineHeight: 'fonts' }) };
   const lines = (props.gtextUNICODE ?? '').replace(/[\r\n]+$/, '').split(/\r\n|[\r\n\v]/);
   return {
     ...rest, geometry: { preset: 'rect' }, fill: { type: 'none' }, line: { fill: { type: 'none' } },
-    text: rest.text ?? richText(lines.map((line) => paragraph([run(line, character)], { align }))),
+    text: rest.text ?? richText(lines.map((line) => paragraph([run(line, character)], plain))),
     body: {
-      insetLeft: 0, insetTop: 0, insetRight: 0, insetBottom: 0, ...rest.body, wrap: false, fit: { type: 'none' }, warp, fromWordArt: true,
+      insetLeft: 0, insetTop: 0, insetRight: 0, insetBottom: 0, ...rest.body, wrap: false, fit: { type: 'none' }, warp, fromWordArt: true, ...(fullLines && { fullLines }),
       ...(props.gtextFVertical && { direction: 'stacked' }), ...(scene3d && { scene3d }),
     },
   };

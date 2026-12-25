@@ -2,6 +2,7 @@
 // each has the name of the place it is at: 'LH', 'CF', 'RHFIRST'.
 import type { Media } from '../../core/document/document.ts';
 import type { Picture } from '../../core/drawing/model.ts';
+import { entryOf, setEntry } from '../../core/entries.ts';
 import {
   CLIENT_ANCHOR, ArtNumbers, ArtPictures, ArtPictureStore, readDrawings, readShapes, writeDrawings, writeGroupContainer,
 } from '../../core/ole/art/index.ts';
@@ -38,9 +39,9 @@ export class HeaderPictureReader {
         return anchor && { x: 0, y: 0, ...boxOf(anchor.data) };
       },
     })) {
-      const medium = drawing.type === 'picture' ? pictures.media[drawing.image.media ?? ''] : undefined;
+      const medium = drawing.type === 'picture' ? entryOf(pictures.media, drawing.image.media ?? '') : undefined;
       if (medium && drawing.name && drawing.frame) {
-        found[drawing.name] = { media: put(medium), width: drawing.frame.width, height: drawing.frame.height };
+        setEntry(found, drawing.name, { media: put(medium), width: drawing.frame.width, height: drawing.frame.height });
       }
     }
     return found;

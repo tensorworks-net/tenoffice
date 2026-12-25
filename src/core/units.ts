@@ -1,5 +1,6 @@
 // Every length in this library's models and layouts is in points (1/72 inch), a plain number. These convert the
 // units files use. Each `from` gives a whole number of its unit, so a length read from a file is written back exactly.
+import { entryOf } from './entries.ts';
 
 export const POINTS_PER_INCH = 72;
 
@@ -21,5 +22,5 @@ const UNIT: Readonly<Record<string, number>> = {
 // A length with its unit as text ("2.5cm"), as OpenDocument, VML and strict OOXML write them.
 export function parseLength(text: string | undefined, defaultUnit = 'pt'): number | undefined {
   const match = text === undefined ? null : LENGTH.exec(text);
-  return match ? Number(match[1]) * UNIT[(match[2] || defaultUnit).toLowerCase()]! : undefined;
+  return match ? Number(match[1]) * entryOf(UNIT, (match[2] || defaultUnit).toLowerCase())! : undefined;
 }

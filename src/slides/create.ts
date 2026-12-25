@@ -1,4 +1,5 @@
 // A new presentation: the master, the eleven layouts and the theme that PowerPoint starts with today, and a title slide.
+import { entryOf } from '../core/entries.ts';
 import type { Layout, Master, NotesMaster, Presentation } from './model.ts';
 import type { Color } from '../core/color.ts';
 import type { Frame, ListStyle, Placeholder, Shape, TextBody, TextField, TextLevel } from '../core/drawing/model.ts';
@@ -144,7 +145,7 @@ export function defaultNotesMaster(presentation: Pick<Presentation, 'notesWidth'
   const edge = (x: number, y: number): Frame => ({ x: x * width, y: y * height, width: width * 0.4333, height: height * 0.0502 });
   const tiny = (align: 'left' | 'right'): ListStyle => ({ levels: [{ paragraph: { align }, character: { size: 12 } }] });
   return {
-    theme: presentation.masters[presentation.masterOrder[0] ?? '']?.theme ?? Object.keys(presentation.themes)[0] ?? 'theme1',
+    theme: entryOf(presentation.masters, presentation.masterOrder[0] ?? '')?.theme ?? Object.keys(presentation.themes)[0] ?? 'theme1',
     colorMap: COLOR_MAP,
     background: { style: { index: 1001, color: { theme: 'bg1' } } },
     shapes: place(

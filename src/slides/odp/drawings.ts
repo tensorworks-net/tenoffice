@@ -1,6 +1,7 @@
 // The shapes of one page: a slide, a master or a notes page. Each gets a number for an id, and connectors, links and
 // animations that refer to it by the file's id are led there. A placeholder says of its look only what differs from the
 // placeholders that it stands for, as LibreOffice has given each all of it.
+import { entryOf } from '../../core/entries.ts';
 import { equal } from '../../core/equal.ts';
 import type { Drawing, Frame, ListStyle, Placeholder, Shape, ShapeLook, TextBody } from '../../core/drawing/model.ts';
 import type { OdfInput, ShapeText } from '../../core/odf/context.ts';
@@ -49,7 +50,7 @@ export class PageReader {
   constructor(book: Book, styles: OdfStyles, name = '') {
     const { file, media, warn, anchor, repeatsRoom } = book;
     this.#book = book;
-    this.input = { file, styles, media, warn, anchor, repeatsRoom, usualStyle: styles.find('graphic', 'standard'), id: (element) => this.#id(element), text: (element, style, input, lines) => this.#text(element, style, input, lines) };
+    this.input = { file, styles, media, warn, anchor, repeatsRoom, usualStyle: styles.find('graphic', 'standard'), id: (element) => this.#id(element), text: (element, style, input) => this.#text(element, style, input) };
     this.texts = new SlideTexts(this.input);
     this.#shown = { 'text:page-count': String(book.count), 'loext:page-name': name, 'text:page-name': name };
   }
@@ -100,10 +101,10 @@ export class PageReader {
     return id;
   }
 
-  #text(element: XmlElement, style: OdfStyle | undefined, input: OdfInput, lines: OdfStyle | undefined): ShapeText {
-    if (input !== this.input) return readShapeText(element, style, input, lines);
+  #text(element: XmlElement, style: OdfStyle | undefined, input: OdfInput): ShapeText {
+    if (input !== this.input) return readShapeText(element, style, input);
     const { defaultText } = this.#book, below = style?.family === 'table-cell' ? [defaultText] : this.#below ?? [defaultText], own = this.#fields;
-    return this.texts.read(element, style, below, { lines, ink: inkIn(style, input.styles) ?? this.ink, fields: (field) => own?.(field) ?? this.#shown[field.name] });
+    return this.texts.read(element, style, below, { ink: inkIn(style, input.styles) ?? this.ink, fields: (field) => own?.(field) ?? entryOf(this.#shown, field.name) });
   }
 }
 

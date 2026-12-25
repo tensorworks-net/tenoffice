@@ -2,7 +2,7 @@
 // grow for it.
 import type { Frame, Shape, TextBody } from '../model.ts';
 import { isNowhere, NOWHERE, transformRect, union } from '../../paint/bounds.ts';
-import { IDENTITY, invertMatrix, multiply, rectPath, rotation, transformPoint, translation, type GroupItem, type Matrix, type Rect, type Scene } from '../../paint/scene.ts';
+import { IDENTITY, invertMatrix, multiply, rectPath, rotation, transformPoint, translation, type GroupItem, type Item, type Matrix, type Rect, type Scene, type Tag } from '../../paint/scene.ts';
 import { layoutBlock, paintBlock, type BlockLayout, type BlockOptions, type BlockParagraph, type LayoutInline, type ObjectPiece, type TextStyle } from '../../text/layout.ts';
 import type { LineSpacing, Spacing } from '../../text/properties.ts';
 import type { RichText } from '../../text/text.ts';
@@ -120,9 +120,9 @@ const linesOf = ({ parts }: BlockLayout): Rect =>
 
 const isCut = (overflow: TextBody['verticalOverflow']): boolean => overflow === 'clip' || overflow === 'ellipsis';
 
-export function paintText(layout: TextLayout | undefined, body: TextBody = {}, environment: Pick<DrawingEnvironment, 'colors' | 'fonts'>): Scene {
+export function paintText(layout: TextLayout | undefined, body: TextBody = {}, environment: Pick<DrawingEnvironment, 'colors' | 'fonts'>, role: Tag['role'] = 'P'): Scene {
   if (!layout) return [];
-  const items = paintBlock(layout.block);
+  const items = paintBlock(layout.block, 0, 0, role);
   if (!items.length) return [];
   // "Vertical" is the way the lines go, which in vertical text is across.
   const { width, height } = layout.room, lines = isCut(body.verticalOverflow), letters = body.horizontalOverflow === 'clip';
@@ -138,10 +138,18 @@ export function standing(written: GroupItem, text: Rect, { scene3d }: TextBody, 
   const { transform: matrix = IDENTITY } = written, [x, y] = transformPoint(matrix, text.x + text.width / 2, text.y + text.height / 2), { width, height } = text;
   const space = spaceOf(scene3d, { x: x - width / 2, y: y - height / 2, width, height, rotation: (Math.atan2(matrix[1], matrix[0]) * 180) / Math.PI });
   if (!space) return [written];
-  const outlines = isSolid(space.depth) ? filledOutlines(written.items, environment.fonts) : [];
-  const face = { ...written, items: litFace(space, written.items, outlines, matrix) };
+  const items = isOld(space.depth) ? withoutLines(written.items) : written.items;
+  const outlines = isSolid(space.depth) ? filledOutlines(items, environment.fonts) : [];
+  const face = { ...written, items: litFace(space, items, outlines, matrix) };
   return inSpace(space, [face], outlines.map((path) => transformPath(path, matrix)), undefined, environment);
 }
+
+const withoutLines = (items: Scene): Item[] => items.map((item) => {
+  if (item.type === 'group') return { ...item, items: withoutLines(item.items) };
+  if (item.type === 'image' || !item.stroke || !item.fill) return item;
+  const { stroke: _, ...rest } = item;
+  return rest;
+});
 
 // ---- fitting text into a shape ----
 

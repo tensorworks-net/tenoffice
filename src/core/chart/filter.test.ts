@@ -68,6 +68,19 @@ describe('a file', () => {
     expect(text.slice(text.indexOf('<c15:ser>'))).not.toContain('<c:f>');
     expect(same.series[0]).toMatchObject({ hidden: true, values: { formula: 'Sheet1!$B$2:$B$5', values: [1, 2, 3, 4] } });
   });
+  // What Excel writes for four categories without the third, and a second series that is hidden.
+  test('of Excel has what is beside the cells before them', () => {
+    const uri = 'uri="{02D57815-91ED-43cb-92C2-25804820EDAC}"', points = (...values: number[]): string => `<c:numCache><c:formatCode>General</c:formatCode><c:ptCount val="${values.length}"/>${values.map((value, i) => `<c:pt idx="${i}"><c:v>${value}</c:v></c:pt>`).join('')}</c:numCache>`;
+    const shown = `<c:extLst><c:ext ${uri}><c15:fullRef><c15:sqref>Sheet1!$B$2:$B$5</c15:sqref></c15:fullRef></c:ext></c:extLst><c:f>(Sheet1!$B$2:$B$3,Sheet1!$B$5)</c:f>${points(4.3, 2.5, 4.5)}`;
+    const hidden = `<c:extLst><c:ext ${uri}><c15:fullRef><c15:sqref>Sheet1!$C$2:$C$5</c15:sqref></c15:fullRef><c15:formulaRef><c15:sqref>(Sheet1!$C$2:$C$3,Sheet1!$C$5)</c15:sqref></c15:formulaRef></c:ext></c:extLst>${points(2.4, 4.4, 2.8)}`;
+    const first = open(packed(`<c:chartSpace><c:chart><c:plotArea><c:barChart><c:ser><c:idx val="0"/><c:order val="0"/><c:val><c:numRef>${shown}</c:numRef></c:val></c:ser><c:extLst><c:ext ${uri}><c15:filteredBarSeries>`
+      + `<c15:ser><c:idx val="1"/><c:order val="1"/><c:val><c:numRef>${hidden}</c:numRef></c:val></c15:ser></c15:filteredBarSeries></c:ext></c:extLst></c:barChart></c:plotArea></c:chart></c:chartSpace>`));
+    expect(first.chart.hiddenCategories).toEqual([2]);
+    expect(first.chart.series).toMatchObject([{ values: { formula: 'Sheet1!$B$2:$B$5', values: [4.3, 2.5, null, 4.5] } }, { hidden: true, values: { formula: 'Sheet1!$C$2:$C$5', values: [2.4, 4.4, null, 2.8] } }]);
+    const { xml } = written(first);
+    expect(xml).toContain(shown);
+    expect(xml).toContain(hidden);
+  });
   test('whose references cannot be compared stays as it is', () => {
     const odd = '<c:val><c:numRef><c:f>Sheet1!Sales</c:f><c:numCache><c:ptCount val="1"/><c:pt idx="0"><c:v>5</c:v></c:pt></c:numCache><c:extLst><c:ext uri="{02D57815-91ED-43cb-92C2-25804820EDAC}">'
       + '<c15:fullRef><c15:sqref>Sheet1!All</c15:sqref></c15:fullRef></c:ext></c:extLst></c:numRef></c:val>';

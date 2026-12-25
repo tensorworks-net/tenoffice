@@ -1,4 +1,5 @@
 // Content controls: w:sdtPr (§17.5.2) with Microsoft's additions (w14, w15), and the properties of custom XML and smart tags.
+import { entryOf } from '../../core/entries.ts';
 import { child, elements, xml, type XmlElement } from '../../core/package/xml.ts';
 import type { ControlStart, ControlSymbol } from '../model.ts';
 import { fill, store } from './bindings.ts';
@@ -126,7 +127,7 @@ const CONTROL: Codecs<Control> = {
 // ---- whole controls ----
 
 const CONTAINERS: Readonly<Record<string, 'customXml' | 'smartTag'>> = { 'w:customXml': 'customXml', 'w:smartTag': 'smartTag' };
-export const isControl = (name: string): boolean => name === 'w:sdt' || name in CONTAINERS;
+export const isControl = (name: string): boolean => name === 'w:sdt' || Object.hasOwn(CONTAINERS, name);
 
 // w:sdt, w:customXml or w:smartTag, and its content, which is for the caller to read.
 export function readControl(element: XmlElement, context: ReadContext): { readonly control: Control; readonly content: XmlElement | undefined } {
@@ -137,7 +138,7 @@ export function readControl(element: XmlElement, context: ReadContext): { readon
 }
 
 function readProperties(element: XmlElement, context: ReadContext): Control {
-  const kind = CONTAINERS[element.name];
+  const kind = entryOf(CONTAINERS, element.name);
   if (kind) {
     const { 'w:element': name = '', 'w:uri': uri } = element.attributes;
     const extra = [...elements(child(element, `${element.name}Pr`))].map((inner) => keepRaw(inner, context)).join('');

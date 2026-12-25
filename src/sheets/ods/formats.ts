@@ -1,6 +1,7 @@
 // Cell styles (family 'table-cell') → formats. A cell names an automatic style, which is based on a common one, or a common
 // one itself; the common style 'Default' is Excel's Normal.
 import type { Color } from '../../core/color.ts';
+import { entryOf, setEntry } from '../../core/entries.ts';
 import { parseBorder, SIDES, type OdfBorder } from '../../core/odf/borders.ts';
 import { readCharacter } from '../../core/odf/character.ts';
 import { formatCode } from '../../core/odf/data-styles.ts';
@@ -43,9 +44,9 @@ export class FormatReader {
     for (const style of styles.common(FAMILY)) {
       if (style.name === DEFAULT || FOR_CONDITIONS.test(style.displayName)) continue;
       let name = style.displayName;
-      for (let i = 2; name in this.styles; i++) name = `${style.displayName} (${i})`;
+      for (let i = 2; Object.hasOwn(this.styles, name); i++) name = `${style.displayName} (${i})`;
       this.#names.set(style, name);
-      this.styles[name] = { format: whole(style) };
+      setEntry(this.styles, name, { format: whole(style) });
     }
   }
 
@@ -61,7 +62,7 @@ export class FormatReader {
     if (!style) return undefined;
     // The common style that it starts from
     const named = this.#styles.chain(style).findLast((one) => this.#names.has(one)), base = named && this.#names.get(named)!;
-    return internFormat({ ...(base !== undefined && { style: base }), ...(style.automatic && formatOver(this.styles[base ?? NORMAL]!.format, this.#full(style))) });
+    return internFormat({ ...(base !== undefined && { style: base }), ...(style.automatic && formatOver(entryOf(this.styles, base ?? NORMAL)!.format, this.#full(style))) });
   }
 
   // Whether cells of the style look different under conditions that the style itself has (style:map).

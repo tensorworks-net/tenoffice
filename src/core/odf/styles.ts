@@ -1,6 +1,7 @@
 // The styles of an OpenDocument file, to be looked up by name. A part of the file sees its own automatic styles, which
 // stand for formatting done by hand, and the common ones, which have names people know; each may be based on another.
 // Beside them are the things that styles name: list styles, data styles, gradients, markers, page layouts.
+import { entryOf, setEntry } from '../entries.ts';
 import { child, elements, type XmlElement } from '../package/xml.ts';
 import type { OdfFile } from './package.ts';
 import { decodeName, type Attributes } from './values.ts';
@@ -162,9 +163,9 @@ export function overlay(layers: readonly Attributes[]): Attributes {
   const all: Record<string, string> = {};
   for (const layer of layers) {
     for (const [name, value] of Object.entries(layer)) {
-      const others = RIVALS[name];
-      if (others) for (const other of others) if (!(other in layer)) delete all[other];
-      all[name] = value;
+      const others = entryOf(RIVALS, name);
+      if (others) for (const other of others) if (!(Object.hasOwn(layer, other))) delete all[other];
+      setEntry(all, name, value);
     }
   }
   return all;
@@ -183,7 +184,7 @@ export function mergeLayers(all: readonly (XmlElement | undefined)[]): XmlElemen
   const children = new Map<string, XmlElement>();
   for (const layer of layers) {
     // What a layer says by an attribute, the theme color below does not hold for any more.
-    for (const name of [...children.keys()]) if (name.endsWith('complex-color') && COLORED[name]?.some((attribute) => attribute in layer.attributes)) children.delete(name);
+    for (const name of [...children.keys()]) if (name.endsWith('complex-color') && entryOf(COLORED, name)?.some((attribute) => Object.hasOwn(layer.attributes, attribute))) children.delete(name);
     for (const inner of elements(layer)) children.set(inner.name, inner);
   }
   return { name: layers[0]!.name, attributes: overlay(layers.map(({ attributes }) => attributes)), children: [...children.values()] };

@@ -1,5 +1,6 @@
 // Rules of conditional formats that say what they mean ("the ten highest", "contains this text") as formulas, for the
 // programs that know comparisons and formulas only. They are written the way Excel does.
+import { entryOf } from '../../core/entries.ts';
 import type { ConditionalRule } from '../model.ts';
 import type { CellRange } from '../grid.ts';
 import { areaName, areaOf, cellName } from '../refs.ts';
@@ -36,7 +37,7 @@ export function ruleFormulas(rule: ConditionalRule, ranges: readonly CellRange[]
   const values = places.map((place) => `IF(ISERROR(${place}),"",IF(ISBLANK(${place}),"",${place}))`).join();
   switch (rule.type) {
     case 'text': return [TEXTS[rule.operator](cell, quoted(rule.text))];
-    case 'date': { const formula = DATES[rule.period]?.(cell); return formula === undefined ? undefined : [formula]; }
+    case 'date': { const formula = entryOf(DATES, rule.period)?.(cell); return formula === undefined ? undefined : [formula]; }
     case 'blanks': return [`LEN(TRIM(${cell}))=0`];
     case 'noBlanks': return [`LEN(TRIM(${cell}))>0`];
     case 'errors': return [`ISERROR(${cell})`];

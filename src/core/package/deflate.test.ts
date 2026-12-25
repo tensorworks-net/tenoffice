@@ -2,7 +2,7 @@ import { crc32 as nodeCrc32, constants, deflateRawSync, deflateSync, gzipSync, i
 import { expect, test } from 'vitest';
 import { adler32, crc32 } from './checksum.ts';
 import { codeLengths, deflate, zlib } from './deflate.ts';
-import { gunzip, inflate, InflateError, unzlib } from './inflate.ts';
+import { gunzip, inflate, Inflater, InflateError, unzlib } from './inflate.ts';
 
 // The same numbers on every run.
 let state = 1;
@@ -13,6 +13,8 @@ function next(): number {
 const make = (length: number, byte: (i: number) => number) => Uint8Array.from({ length }, (_, i) => byte(i));
 const bytes = (text: string) => new TextEncoder().encode(text);
 const same = (a: Uint8Array, b: Uint8Array) => expect(Buffer.compare(a, b)).toBe(0); // toEqual takes its time
+
+const together = (pieces: Iterable<Uint8Array>) => Buffer.concat(Array.from(pieces, (piece) => piece.slice()));
 
 const samples: Record<string, Uint8Array> = {
   nothing: new Uint8Array(),
@@ -39,7 +41,11 @@ for (const [name, data] of Object.entries(samples)) {
 
   test(`${name}: what others deflate inflates`, () => {
     for (const strategy of [constants.Z_DEFAULT_STRATEGY, constants.Z_FIXED, constants.Z_HUFFMAN_ONLY, constants.Z_RLE]) {
-      for (const level of [0, 1, 9]) same(inflate(deflateRawSync(data, { level, strategy })), data);
+      for (const level of [0, 1, 9]) {
+        const packed = deflateRawSync(data, { level, strategy });
+        same(inflate(packed), data);
+        same(together(new Inflater(packed, 0).pieces()), data);
+      }
     }
   });
 }
@@ -55,11 +61,10 @@ test('data that is cut short or damaged is an error or something else, but never
   for (let i = 0; i < packed.length * 8; i++) {
     const damaged = packed.slice();
     damaged[i >> 3]! ^= 1 << (i & 7);
-    try {
-      inflate(damaged);
-    } catch (error) {
-      expect(error).toBeInstanceOf(InflateError);
-    }
+    let whole: Uint8Array | undefined, inPieces: Uint8Array | undefined;
+    try { whole = inflate(damaged); } catch (error) { expect(error).toBeInstanceOf(InflateError); }
+    try { inPieces = together(new Inflater(damaged, 0).pieces()); } catch (error) { expect(error).toBeInstanceOf(InflateError); }
+    expect(inPieces && Buffer.compare(inPieces, whole!)).toBe(whole && 0);
   }
 });
 

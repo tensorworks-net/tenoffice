@@ -1,6 +1,7 @@
 // The tables of a page, and what is between them, in one sheet, as Excel and Calc read them. A table in a cell of another
 // spreads that cell over rows and columns of the sheet. What Excel, Calc and Google Sheets add to say what a cell really
 // holds is preferred to its text.
+import { entryOf, setEntry } from '../../core/entries.ts';
 import { naturalSize, sniff } from '../../core/image/sniff.ts';
 import type { Media, ReadOptions } from '../../core/document/document.ts';
 import type { CharacterProps, Hyperlink } from '../../core/text/properties.ts';
@@ -191,8 +192,8 @@ class SheetMaker {
     if (!src || width <= 1 || height <= 1 || (!resource && !/^https?:/i.test(src))) return; // also the dots that count readers
     let id: string | undefined;
     if (resource) {
-      id = Object.keys(this.#media).find((key) => this.#media[key]!.data === resource.data) ?? `image${Object.keys(this.#media).length + 1}`;
-      this.#media[id] = { type: info?.type ?? resource.type, data: resource.data };
+      id = Object.keys(this.#media).find((key) => entryOf(this.#media, key)!.data === resource.data) ?? `image${Object.keys(this.#media).length + 1}`;
+      setEntry(this.#media, id, { type: info?.type ?? resource.type, data: resource.data });
     }
     this.drawings.push({
       anchor: { from: { cell: cellName(row, column), dx: 0, dy: 0 }, width, height }, move: 'oneCell',

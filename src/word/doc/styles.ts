@@ -1,5 +1,6 @@
 // The style sheet ([MS-DOC] 2.9.271): every style's name and relations, and its formatting as lists of modifications like
 // those of the text itself.
+import { entryOf, setEntry } from '../../core/entries.ts';
 import { Reader } from '../../core/image/reader.ts';
 import { decodeText } from '../../core/package/codepage.ts';
 import type { CharacterProps } from '../../core/text/properties.ts';
@@ -128,7 +129,7 @@ export function readStyles({ heads, fonts }: StyleHeads, context: ReadContext, {
     const head = id === undefined ? undefined : byId.get(id), base = head && heads[head.base];
     if (!head || depth > 50) return {};
     let props = resolved.get(head.id);
-    if (!props) resolved.set(head.id, (props = { ...characterOf(base?.id, depth + 1), ...styles[head.id]?.character }));
+    if (!props) resolved.set(head.id, (props = { ...characterOf(base?.id, depth + 1), ...entryOf(styles, head.id)?.character }));
     return props;
   };
   const switches = (paragraph: string | undefined): StyleSwitch => (character, key, on) =>
@@ -136,12 +137,12 @@ export function readStyles({ heads, fonts }: StyleHeads, context: ReadContext, {
   const belowOf = (head: Head | undefined): Below => (head && belows.get(head)) ?? {};
 
   const read = (head: Head): void => {
-    if (styles[head.id]) return;
+    if (entryOf(styles, head.id)) return;
     const base = head.base === NO_STYLE ? undefined : heads[head.base], next = heads[head.next], linked = head.link ? heads[head.link] : undefined;
-    const own = styles[head.id] = {
+    const own = setEntry(styles, head.id, {
       ...head.style, ...(base && base !== head && { basedOn: base.id }), ...(next && next !== head && head.style.type !== 'character' && { next: next.id }),
       ...(linked && linked !== head && { linked: linked.id }),
-    } as Mutable<Style>;
+    } as Mutable<Style>);
     if (base) read(base);
     const { type } = head.style, isOn = switches(base?.id);
     const [table, paragraph, character] = type === 'paragraph' ? [undefined, ...head.formatting] : type === 'character' ? [undefined, undefined, ...head.formatting]

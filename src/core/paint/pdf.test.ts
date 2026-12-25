@@ -1,11 +1,14 @@
 import { createCanvas } from '@napi-rs/canvas';
 import { expect, test } from 'vitest';
+import { tinyFont } from '../../../test/tiny-font.ts';
 import type { Rgba } from '../color.ts';
 import { encodePng } from '../image/png.ts';
+import { fileFonts } from '../fonts/file-fonts.ts';
+import { readFonts } from '../fonts/font-file.ts';
 import { unzlib } from '../package/inflate.ts';
 import type { LoadedImage } from './images.ts';
 import { type PdfOptions, toPdf } from './pdf.ts';
-import { type GradientPaint, type Page, rectPath, type Scene, solid } from './scene.ts';
+import { type GradientPaint, type Item, type Page, rectPath, type Scene, solid, type Tag, type TextItem } from './scene.ts';
 
 const BLACK: Rgba = [0, 0, 0, 1], RED: Rgba = [255, 0, 0, 1];
 const page = (scene: Scene, more: Partial<Page> = {}): Page => ({ width: 100, height: 200, scene, ...more });
@@ -133,4 +136,57 @@ test('tagged groups make the structure tree, and what has no tag is passed over'
   expect(all.match(/\/S \/P\/P/g)).toHaveLength(1);      // it goes on, on the second page
   expect(all).toContain('/Alt (A box)');
   expect(drawn([text]).join()).not.toContain('Artifact');
+});
+
+// ---- for people who listen, search and copy ----
+
+const said = (text: string, more: Partial<TextItem> = {}): TextItem => ({ type: 'text', x: 5, y: 50, text, width: 5, font: { family: 'Arial', size: 10 }, fill: solid(BLACK), ...more });
+// The elements of the structure, without what they refer to: each after those that are in it.
+const elements = (all: string): string[] => [...all.matchAll(/<<\/Type \/StructElem\/S \/(\w+)\/P \d+ 0 R(.*)\/K/g)].map(([, role, more]) => role! + more!);
+
+test('the document is in the language of its first text, and what is in another says so', () => {
+  const scene = [said('One', { language: 'en-GB' }), said('two', { language: 'en-GB' }), said('drei', { language: 'de-DE' }), said('four', { language: 'en-GB' })];
+  expect(read([page(scene)])).toContain('/Lang (en-GB)');
+  expect(drawn(scene).filter((line) => line.endsWith('BDC'))).toEqual(['/P <</MCID 0>> BDC', '/P <</MCID 1/Lang (de-DE)>> BDC', '/P <</MCID 2>> BDC']);
+  expect(read([page(scene)], { properties: { language: 'fr' } })).toMatch(/\/Type \/Catalog.*\/Lang \(fr\)/);
+});
+
+test('text without a tag is a paragraph, also in what is transparent, but not what is to be passed over', () => {
+  expect(elements(read([page([said('a'), { type: 'group', items: [said('b')], opacity: 0.5 }, { type: 'group', tag: { role: 'Artifact' }, items: [{ type: 'group', items: [said('c')] }] }])]))).toEqual(['P', 'P', 'Document']);
+  expect(elements(read([page([{ type: 'path', path: box, fill: solid(RED) }])]))).toEqual([]);
+});
+
+test('heads of tables say of what, and cells how many they span', () => {
+  const cell = (tag: Tag): Item => ({ type: 'group', tag, items: [said('x')] });
+  const row: Item = { type: 'group', tag: { role: 'TR' }, items: [cell({ role: 'TH' }), cell({ role: 'TH', scope: 'Row' }), cell({ role: 'TD', columns: 2, rows: 3 }), cell({ role: 'TD', columns: 1 })] };
+  expect(elements(read([page([{ type: 'group', tag: { role: 'Table' }, items: [row] }])]))).toEqual([
+    'TH/A <</O /Table/Scope /Column>>', 'TH/A <</O /Table/Scope /Row>>', 'TD/A <</O /Table/ColSpan 2/RowSpan 3>>', 'TD', 'TR', 'Table', 'Document',
+  ]);
+});
+
+test('a link in several pieces is one element, which knows where to click', () => {
+  const link = { url: 'https://example.org/', bounds: { x: 0, y: 0, width: 5, height: 5 } };
+  const all = read([page([{ type: 'group', tag: { role: 'P' }, items: [{ type: 'group', link, items: [said('a')] }, { type: 'group', link, items: [said('b')] }, said('c')] }])]);
+  expect(elements(all)).toEqual(['Link', 'P', 'Document']);
+  expect(all.match(/\/Type \/OBJR/g)).toHaveLength(2);
+  expect(all.match(/\/Subtype \/Link[^\n]*\/StructParent \d/g)).toHaveLength(2);
+});
+
+test('headings are the bookmarks if there are no others, one level in the other', () => {
+  const heading = (level: 1 | 2 | 3, ...items: Item[]): Item => ({ type: 'group', tag: { role: `H${level}` }, items });
+  const pages = [page([heading(1, said('Repre'), said('-', { means: '\u00ad' }), said('sentative')), heading(3, said('Deep')), heading(2, said('Less  ')), heading(1, said(' '))]), page([heading(1, said('Last', { y: 70 }))])];
+  const titles = (options?: PdfOptions): string[] => [...read(pages, options).matchAll(/\/Title \((\w*)\)\/Parent (\d+) 0 R[^\n]*?(\/Count -?\d)?>>/g)].map(([, title, parent, count]) => `${title} in ${parent}${count ?? ''}`);
+  const [deep, less, first, last] = titles();
+  expect([first, last].map((title) => title?.split(' ')[0])).toEqual(['Representative', 'Last']);
+  expect(deep?.split(' in ')[1]).toBe(less?.split(' in ')[1]);
+  expect(titles({ outline: [] })).toEqual([]);
+  expect(read(pages)).toContain('/XYZ null 140 null');
+});
+
+test('an archive says what its colors are and has its fonts in it', () => {
+  expect(() => toPdf([page([])], { archive: 'b' })).toThrow('fonts');
+  const fonts = fileFonts(readFonts(tinyFont())), all = read([page([said('A', { font: { family: 'Tiny', size: 10 } }), said('?', { font: { family: 'Tiny', size: 10 } })])], { archive: 'u', fonts });
+  expect(all).toContain('/S /GTS_PDFA1');
+  expect(all).toMatch(/<pdfaid:part>2<\/pdfaid:part>\s*<pdfaid:conformance>U</);
+  expect(all).toMatch(/mntrRGB XYZ [^]{12}acsp/); // the profile of its colors
 });

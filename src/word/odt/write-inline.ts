@@ -1,4 +1,5 @@
 // What stands in a paragraph → text, spans and the elements among them.
+import { entryOf } from '../../core/entries.ts';
 import { writeFormula } from '../../core/odf/formulas.ts';
 import { lastCharacter, writeText } from '../../core/odf/inline.ts';
 import { parseKept } from '../../core/odf/kept.ts';
@@ -102,7 +103,7 @@ export class InlineWriter {
         return next;
       }
       case 'commentStart': case 'commentEnd': {
-        const { id } = embed as CommentStart, comment = shared.document.comments[id], begun = shared.begun.has(id);
+        const { id } = embed as CommentStart, comment = entryOf(shared.document.comments, id), begun = shared.begun.has(id);
         if (!comment) return next;
         if (!begun) nodes.push(this.#comment(id, comment, embed.type === 'commentStart'));
         else if (embed.type === 'commentEnd') nodes.push(xml('office:annotation-end', { 'office:name': id }));
@@ -196,7 +197,7 @@ export class InlineWriter {
 
   #ruby({ base, text, align }: Ruby): XmlElement {
     const { book, look } = this.#target, inlines = ({ blocks }: RichText): readonly Inline[] => blocks.flatMap((block) => (isParagraph(block) ? block.content : [])), above = inlines(text);
-    const style = book.style('ruby', [xml('style:ruby-properties', { 'style:ruby-align': align && (RUBY[align] ?? 'center'), 'style:ruby-position': 'above' })]);
+    const style = book.style('ruby', [xml('style:ruby-properties', { 'style:ruby-align': align && (entryOf(RUBY, align) ?? 'center'), 'style:ruby-position': 'above' })]);
     return xml('text:ruby', { 'text:style-name': style }, xml('text:ruby-base', null, this.write(inlines(base))), xml('text:ruby-text', { 'text:style-name': above[0] && look.character(above[0].props) }, shownText(above)));
   }
 }

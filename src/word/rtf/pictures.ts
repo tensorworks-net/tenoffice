@@ -1,4 +1,5 @@
 // Pictures, and embedded documents, which are shown by one.
+import { entryOf } from '../../core/entries.ts';
 import { isBmp } from '../../core/image/dib-header.ts';
 import { sniff, naturalSize } from '../../core/image/sniff.ts';
 import type { Drawing, ObjectFrame, Picture } from '../../core/drawing/model.ts';
@@ -58,8 +59,8 @@ export function picture(reader: Reader): Destination {
   return {
     data,
     word(name, value) {
-      if (KINDS[name]) info.kind = KINDS[name]!;
-      else if (NUMBERS[name]) info[NUMBERS[name]!] = value ?? 0;
+      if (entryOf(KINDS, name)) info.kind = entryOf(KINDS, name)!;
+      else if (entryOf(NUMBERS, name)) info[entryOf(NUMBERS, name)!] = value ?? 0;
       else if (name === 'picprop') reader.enter({
         word: (inner) => {
           if (inner === 'sp') reader.enter(shapeProperty(reader, props));
@@ -244,7 +245,7 @@ function mediumOf(data: Uint8Array<ArrayBuffer>, program = ''): { readonly type:
   if (isCfb(data)) {
     try {
       const file = readCfb(data), inner = hasStream(file, 'Package') ? readStream(file, 'Package') : undefined, kind = Object.keys(PACKAGES).find((name) => program.startsWith(name));
-      if (inner) return { type: `application/vnd.openxmlformats-officedocument.${kind ? PACKAGES[kind] : 'package'}`, data: inner };
+      if (inner) return { type: `application/vnd.openxmlformats-officedocument.${kind ? entryOf(PACKAGES, kind) : 'package'}`, data: inner };
     } catch { /* kept as it is */ }
   }
   return { type: OLE_OBJECT, data };

@@ -3,6 +3,7 @@
 // whose names are in a dictionary under the number 0.
 //
 // `extra` has the time spent editing, in the element OOXML has for it, so that it survives going from one to the other.
+import { setEntry } from '../entries.ts';
 import type { DocumentProperties } from './document.ts';
 import { readGuid, writeGuid } from '../package/cfb.ts';
 import { decodeText } from '../package/codepage.ts';
@@ -50,7 +51,7 @@ export function readOleProperties(summary: Uint8Array | undefined, documentSumma
   const named = more.get(CUSTOM_SET), custom: Record<string, Value> = {};
   for (const [id, name] of named?.names() ?? []) {
     const value = name.startsWith('_PID_') ? undefined : named!.value(id); // those are Office's own
-    if (value !== undefined) custom[name] = value;
+    if (value !== undefined) setEntry(custom, name, value);
   }
   return { ...result, ...(Object.keys(custom).length > 0 && { custom }) };
 }

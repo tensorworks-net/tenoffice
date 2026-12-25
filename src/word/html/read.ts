@@ -1,6 +1,7 @@
 // Reads a page: a file, what the clipboard has, or an MHT archive. walk.ts makes text of it that says everything about
 // itself; settle.ts leaves out what its styles say anyway.
 import type { DocumentProperties, ReadOptions } from '../../core/document/document.ts';
+import { entryOf } from '../../core/entries.ts';
 import { openPage } from '../../core/html/page.ts';
 import { child, elements, textContent, type XmlElement } from '../../core/package/xml.ts';
 import type { CharacterProps, ParagraphProps } from '../../core/text/properties.ts';
@@ -53,7 +54,7 @@ const PROPERTIES: Readonly<Record<string, keyof DocumentProperties>> = {
 function propertiesOf(root: XmlElement): DocumentProperties {
   const head = child(root, 'head'), title = textContent(child(head, 'title')).replace(/\s+/g, ' ').trim(), found: Record<string, string> = {};
   for (const { attributes: { name = '', content = '' } } of elements(head, 'meta')) {
-    const key = PROPERTIES[name.toLowerCase()], value = content.trim();
+    const key = entryOf(PROPERTIES, name.toLowerCase()), value = content.trim();
     if (key && value && !(/^(?:created|modified)$/.test(key) && !/^\d{4}-\d\d-\d\d/.test(value))) found[key] ??= value;
   }
   return { ...(title && { title }), ...found };

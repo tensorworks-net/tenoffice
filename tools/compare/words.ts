@@ -109,24 +109,26 @@ export interface Astray {
   readonly ours?: readonly [page: number, x: number, y: number]; // absent: not there at all
 }
 
-export function compareWords(ours: readonly Word[], theirs: readonly Word[]): TextResult {
+// `forgiven`: so many points up or down cost nothing if all is moved by them. `dy` still says so.
+export function compareWords(ours: readonly Word[], theirs: readonly Word[], forgiven = 0): TextResult {
   const pairs = matchWords(ours, theirs);
+  const dy = quantile(pairs.flatMap(([i, j]) => (ours[i]!.page === theirs[j]!.page ? [ours[i]!.y - theirs[j]!.y] : [])), 0.5);
+  const moved = Math.abs(dy ?? 0) <= forgiven ? dy ?? 0 : 0;
   const oursOf = new Map(pairs.map(([i, j]) => [j, ours[i]!]));
   const begins = lineStarts(theirs), beginsHere = lineStarts(ours);
-  const apart: number[] = [], across: number[] = [], down: number[] = [];
+  const apart: number[] = [], across: number[] = [];
   let page = 0, line = 0, close = 0, starts = 0, kept = 0;
   let first: Astray | undefined;
   for (const [j, their] of theirs.entries()) {
     const our = oursOf.get(j);
     const samePage = our?.page === their.page;
-    const sameLine = samePage && Math.abs(our.y - their.y) < their.size / 2;
+    const sameLine = samePage && Math.abs(our.y - moved - their.y) < their.size / 2;
     if (samePage) {
-      const away = distance(our, their);
+      const away = Math.hypot(our.x - their.x, our.y - moved - their.y);
       page++;
       if (away <= 1) close++;
       apart.push(away);
       across.push(our.x - their.x);
-      down.push(our.y - their.y);
     }
     if (sameLine) line++;
     else first ??= { text: their.text, page: their.page + 1, at: [their.x, their.y], ours: our && [our.page + 1, our.x, our.y] };
@@ -144,7 +146,7 @@ export function compareWords(ours: readonly Word[], theirs: readonly Word[]): Te
     line: share(line, theirs.length),
     close: share(close, theirs.length),
     breaks: share(kept, starts),
-    median: quantile(apart, 0.5), p95: quantile(apart, 0.95), dx: quantile(across, 0.5), dy: quantile(down, 0.5),
+    median: quantile(apart, 0.5), p95: quantile(apart, 0.95), dx: quantile(across, 0.5), dy,
     first,
   };
 }

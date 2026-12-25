@@ -1,6 +1,7 @@
 // The XML namespaces of office files, each with the one prefix this library knows it by. The parser renames whatever
 // prefix a file uses to these, and takes the "strict" OOXML namespaces for the usual ones, so readers match names
 // such as `w:p` and nothing else.
+import { entryOf } from '../entries.ts';
 
 const OOXML = 'http://schemas.openxmlformats.org/';
 const MS = 'http://schemas.microsoft.com/office/';
@@ -214,16 +215,15 @@ const drafts: Readonly<Record<string, string>> = {
   'http://schemas.microsoft.com/office/excel/2006/2': 'x',
   'http://schemas.openxmlformats.org/drawingml/2006/3/main': 'a',
 };
-const own = (table: Readonly<Record<string, string>>, key: string): string | undefined => (Object.hasOwn(table, key) ? table[key] : undefined);
 
 function draftPrefix(uri: string): string | undefined {
   const start = DRAFTS.find((address) => uri.startsWith(address));
-  return start === undefined ? own(drafts, uri) : prefixes.get(`${ODF}${uri.slice(start.length).replace(/:1\.0$/, '')}:1.0`);
+  return start === undefined ? entryOf(drafts, uri) : prefixes.get(`${ODF}${uri.slice(start.length).replace(/:1\.0$/, '')}:1.0`);
 }
 
 // This library's prefix for a namespace, or undefined for one it does not know.
 export function prefixOf(uri: string): string | undefined {
-  return prefixes.get(uri) ?? (uri.startsWith(STRICT) ? own(strict, uri.slice(STRICT.length)) : draftPrefix(uri));
+  return prefixes.get(uri) ?? (uri.startsWith(STRICT) ? entryOf(strict, uri.slice(STRICT.length)) : draftPrefix(uri));
 }
 
 export const isStrict = (uri: string): boolean => uri.startsWith(STRICT);
@@ -231,4 +231,4 @@ export const isStrict = (uri: string): boolean => uri.startsWith(STRICT);
 // Whether Office may meet an element of this name in its files. OpenDocument's, which a document read from such a file
 // keeps, make it refuse them. Those of namespaces unknown here come with their declaration, and may be anything.
 const OFFICE = /^(http:\/\/schemas\.(openxmlformats\.org|microsoft\.com)\/|urn:schemas-microsoft-com:)/;
-export const isOffice = (name: string): boolean => OFFICE.test(own(namespaces, name.slice(0, Math.max(0, name.indexOf(':')))) ?? OOXML);
+export const isOffice = (name: string): boolean => OFFICE.test(entryOf(namespaces, name.slice(0, Math.max(0, name.indexOf(':')))) ?? OOXML);

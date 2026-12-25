@@ -1,6 +1,7 @@
 // The headings of a document and what is under each: to show, to move as a whole, to put on another level. To delete or to copy
 // a chapter, select it: `select(['body'], from, to)`. And moving paragraphs up and down.
 import type { Op, Path, TextPosition } from '../../core/document/op.ts';
+import { entryOf } from '../../core/entries.ts';
 import { formatParagraphRanges, mapSelection, moveStretch, paragraphsIn, rangeOf, textOf, type TextEdit, type TextSelection } from '../../core/text/edit/index.ts';
 import { blockStarts, isParagraph, textLength, type Paragraph } from '../../core/text/text.ts';
 import { textBetween } from '../fields/survey.ts';
@@ -59,7 +60,7 @@ export function shiftHeadings(document: WordDocument, selection: TextSelection, 
   const made = new Map<string, Op>(), ops = those.flatMap(({ from, level }) => {
     const next = Math.min(9, Math.max(1, level + by));
     return next === level ? [] : formatParagraphRanges(document, [{ path: ['body'], from, to: from }], ({ paragraph: { props } }) => {
-      if (!/^heading [1-9]$/i.test(document.styles[props.style ?? '']?.name ?? '')) return { outlineLevel: next - 1 };
+      if (!/^heading [1-9]$/i.test(entryOf(document.styles, props.style ?? '')?.name ?? '')) return { outlineLevel: next - 1 };
       const style = builtInStyle(document, `Heading${next}`);
       for (const op of style.ops) made.set(op.path.join('/'), op);
       return { style: style.id, outlineLevel: null };

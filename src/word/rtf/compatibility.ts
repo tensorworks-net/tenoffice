@@ -1,6 +1,7 @@
 // What programs of old did differently: flags, which WordprocessingML has other names for. For most of them the word is there if
 // something is done as of old. For others it says that it is done as today, so that files that say nothing are of old: that is
 // what LibreOffice makes of them, and the files that Word writes have all of these words unless something is as of old.
+import { entryOf } from '../../core/entries.ts';
 import { type Codec, type ReadWord } from './codec.ts';
 
 type Flags = Readonly<Record<string, string | boolean>>;
@@ -36,8 +37,8 @@ export const compatibility: Codec<RawCompatibility> = {
     ...Object.entries(OLD).map(([word, name]): [string, ReadWord<RawCompatibility>] => [word, (props, value) => { if (value !== 0) props.compatibility = { ...props.compatibility, [name]: true }; }]),
     ...Object.keys(NEW).map((word): [string, ReadWord<RawCompatibility>] => [word, (props) => { props.modern = new Set(props.modern).add(word); }]),
   ]),
-  write: ({ compatibility: flags = {} }) => Object.entries(OLD).filter(([, name]) => flags[name] === true).map(([word]) => `\\${word}`).join('')
-    + Object.entries(NEW).filter(([, name]) => flags[name] !== true).map(([word]) => `\\${word}`).join(''),
+  write: ({ compatibility: flags = {} }) => Object.entries(OLD).filter(([, name]) => entryOf(flags, name) === true).map(([word]) => `\\${word}`).join('')
+    + Object.entries(NEW).filter(([, name]) => entryOf(flags, name) !== true).map(([word]) => `\\${word}`).join(''),
 };
 
 export function compatibilityOf({ compatibility = {}, modern = new Set() }: RawCompatibility): Flags {

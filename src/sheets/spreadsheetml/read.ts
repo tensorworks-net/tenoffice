@@ -1,5 +1,6 @@
 // From SpreadsheetML 2003, the XML that Excel 2002 and 2003 could save, and that many programs make because it is simple.
 import type { DocumentProperties, ReadOptions } from '../../core/document/document.ts';
+import { setEntry } from '../../core/entries.ts';
 import { DocumentError } from '../../core/error.ts';
 import { child, elements, parseXml, textContent, type XmlElement } from '../../core/package/xml.ts';
 import type { Hyperlink } from '../../core/text/properties.ts';
@@ -65,7 +66,7 @@ function readProperties(root: XmlElement): DocumentProperties {
   }
   for (const element of elements(child(root, 'o:CustomDocumentProperties'))) {
     const type = Object.entries(element.attributes).find(([key]) => key.endsWith(':dt') && !key.startsWith('xmlns:'))?.[1], text = textContent(element), name = element.name.slice(element.name.indexOf(':') + 1).replace(/_x([0-9A-Fa-f]{4})_/g, (_, code: string) => String.fromCharCode(Number.parseInt(code, 16)));
-    custom[name] = type === 'boolean' ? /^(?:1|true)$/i.test(text) : (type === 'float' || type === 'integer') && Number.isFinite(Number(text)) ? Number(text) : text;
+    setEntry(custom, name, type === 'boolean' ? /^(?:1|true)$/i.test(text) : (type === 'float' || type === 'integer') && Number.isFinite(Number(text)) ? Number(text) : text);
   }
   return { ...properties, ...(Object.keys(custom).length && { custom }) };
 }

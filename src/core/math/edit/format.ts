@@ -1,4 +1,5 @@
 // How letters in an equation look, and an equation in its two forms: built, or as the line of text it is typed as.
+import { setEntry } from '../../entries.ts';
 import { equal } from '../../equal.ts';
 import { elements, xml, type XmlElement } from '../../package/xml.ts';
 import { selectedRange } from '../caret.ts';
@@ -34,7 +35,7 @@ export const formatMath = (change: Change): MathChange => (state) => {
     const next: Record<string, unknown> = { ...node };
     for (const [key, value] of Object.entries({ style, script, normal })) {
       if (value === null || value === false) delete next[key];
-      else if (value !== undefined) next[key] = value;
+      else if (value !== undefined) setEntry(next, key, value);
     }
     if (normal) delete next.style, delete next.script;
     if (looks) {

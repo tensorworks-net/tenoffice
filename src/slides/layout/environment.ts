@@ -6,6 +6,7 @@ import type { Drawing, Fill, TextField } from '../../core/drawing/model.ts';
 import type { DrawingEnvironment } from '../../core/drawing/paint/environment.ts';
 import { paintingWith } from '../../core/drawing/paint/load.ts';
 import { shapeParagraphs } from '../../core/drawing/paint/paragraphs.ts';
+import { entryOf } from '../../core/entries.ts';
 import type { PageEnvironment } from '../../core/paint/pages.ts';
 import { embeds, type RichText } from '../../core/text/text.ts';
 import { Memory, remember } from '../resolve/remember.ts';
@@ -30,11 +31,11 @@ export function environmentFor(sheet: Sheet, environment: SlideEnvironment, numb
   return environments.get([notesMaster ?? layout ?? master ?? theme, ...keys], () => {
     const { fonts, now } = environment, fill = background && backgroundFill(background, theme);
     const own: DrawingEnvironment = {
-      fonts, theme, colors: { theme: theme.colors, map: colorMap }, images: environment.images ?? ((id) => sizeOf(media[id])),
+      fonts, theme, colors: { theme: theme.colors, map: colorMap }, images: environment.images ?? ((id) => sizeOf(entryOf(media, id))),
       ...paintingWith(environment, media, { transparentCharts: true }),
       ...(paragraphSpace && { paragraphSpace }),
       ...(fill && { background: { fill, box: { x: 0, y: 0, width, height } } }),
-      tableStyle: (id) => tableStyles[id],
+      tableStyle: (id) => entryOf(tableStyles, id),
       paragraphs: (text, { drawing, defaults, box, width, colors }) => shapeParagraphs(text, {
         styles: stylesOf(drawing, sheet, defaults), box, field: (field) => fieldText(field, number, now), ...(width !== undefined && { width }),
       }, colors ? { ...own, colors } : own),

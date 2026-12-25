@@ -4,6 +4,7 @@ import { boundsOf, copies, Draft, newNumber, type DrawingSelection } from '../..
 import type { Drawing, ListStyle, Placeholder } from '../../core/drawing/model.ts';
 import type { Edit, Path } from '../../core/document/op.ts';
 import { newId } from '../../core/document/patch.ts';
+import { entryOf } from '../../core/entries.ts';
 import { equal } from '../../core/equal.ts';
 import type { CommentAuthor, Layout, Master, Presentation, Slide, SlideComment } from '../model.ts';
 import { isEmptyPlaceholder, onLayout, sheetOf, sheetOfLayout, sheetOfMaster, type Sheet } from '../resolve/index.ts';
@@ -36,9 +37,9 @@ const resizing = (from: Presentation, to: Presentation): Resize => (from.width =
 function layoutsOn(draft: Draft<Presentation>, from: Presentation, master: string, carry: Carry, resize: Resize): (id: string) => string {
   const found = new Map<string, string>();
   return (id) => {
-    const there = found.get(id), { layouts, masters } = draft.document, own = from.layouts[id], all = masters[master]!.layouts.filter((other) => layouts[other]);
+    const there = found.get(id), { layouts, masters } = draft.document, own = entryOf(from.layouts, id), all = entryOf(masters, master)!.layouts.filter((other) => entryOf(layouts, other));
     if (there !== undefined) return there;
-    const named = own?.name === undefined ? undefined : all.find((other) => layouts[other]!.name === own.name), alike = own?.type === undefined || own.type === 'cust' ? undefined : all.find((other) => layouts[other]!.type === own.type);
+    const named = own?.name === undefined ? undefined : all.find((other) => entryOf(layouts, other)!.name === own.name), alike = own?.type === undefined || own.type === 'cust' ? undefined : all.find((other) => entryOf(layouts, other)!.type === own.type);
     const next = named ?? alike ?? (own ? addTo(draft, master, placed(carry(own), resize)) : all[0] ?? id);
     found.set(id, next);
     return next;
@@ -50,38 +51,38 @@ const placed = <T extends Layout | Presentation['masters'][string]>(sheet: T, re
 function addTo(draft: Draft<Presentation>, master: string, layout: Layout): string {
   const id = masterNumber();
   draft.set(['layouts', id], { ...layout, master });
-  draft.insert(['masters', master, 'layouts'], draft.document.masters[master]!.layouts.length, [id]);
+  draft.insert(['masters', master, 'layouts'], entryOf(draft.document.masters, master)!.layouts.length, [id]);
   return id;
 }
 
 // The master and the layout as they are elsewhere: the same if they have been brought before, or this is where they are from.
 function layoutsOf(draft: Draft<Presentation>, from: Presentation, carry: Carry, resize: Resize): (id: string) => string {
   const masters = new Map<string, string>(), layouts = new Map<string, string>(), bare = <T extends object>(sheet: T): T => ({ ...sheet, theme: '', layouts: [], master: '' });
-  const { defaultText } = draft.document, ownMaster = (id: string): Master => standingAlone(from.masters[id]!, sheetOfMaster(from, id), defaultText);
-  const ownLayout = (id: string): Layout => standingAlone(from.layouts[id]!, sheetOfLayout(from, id), defaultText);
+  const { defaultText } = draft.document, ownMaster = (id: string): Master => standingAlone(entryOf(from.masters, id)!, sheetOfMaster(from, id), defaultText);
+  const ownLayout = (id: string): Layout => standingAlone(entryOf(from.layouts, id)!, sheetOfLayout(from, id), defaultText);
   const masterFor = (id: string): string => {
     const known = masters.get(id), { document } = draft;
     if (known !== undefined) return known;
-    const theme = carry(from.themes[from.masters[id]!.theme]), own = placed(carry(ownMaster(id)), resize);
-    let now = Object.keys(document.masters).find((other) => equal(bare(document.masters[other]!), bare(own)) && equal(document.themes[document.masters[other]!.theme], theme));
+    const theme = carry(entryOf(from.themes, entryOf(from.masters, id)!.theme)), own = placed(carry(ownMaster(id)), resize);
+    let now = Object.keys(document.masters).find((other) => equal(bare(entryOf(document.masters, other)!), bare(own)) && equal(entryOf(document.themes, entryOf(document.masters, other)!.theme), theme));
     if (now === undefined) {
       now = masterNumber();
       const themeId = newId('theme', document.themes);
       draft.set(['themes', themeId], theme);
       draft.set(['masters', now], { ...own, theme: themeId, layouts: [] });
       draft.insert(['masterOrder'], document.masterOrder.length, [now]);
-      for (const layout of own.layouts) if (from.layouts[layout]) layouts.set(layout, addTo(draft, now, placed(carry(ownLayout(layout)), resize)));
+      for (const layout of own.layouts) if (entryOf(from.layouts, layout)) layouts.set(layout, addTo(draft, now, placed(carry(ownLayout(layout)), resize)));
     }
     masters.set(id, now);
     return now;
   };
   return (id) => {
-    const layout = from.layouts[id];
-    if (!layout || !from.masters[layout.master]) return Object.keys(draft.document.layouts)[0] ?? id;
+    const layout = entryOf(from.layouts, id);
+    if (!layout || !entryOf(from.masters, layout.master)) return Object.keys(draft.document.layouts)[0] ?? id;
     const master = masterFor(layout.master), known = layouts.get(id);
     if (known !== undefined) return known;
     const own = placed(carry(ownLayout(id)), resize), all = draft.document.layouts;
-    const now = draft.document.masters[master]!.layouts.find((other) => all[other] && equal(bare(all[other]), bare(own))) ?? addTo(draft, master, own);
+    const now = entryOf(draft.document.masters, master)!.layouts.find((other) => entryOf(all, other) && equal(bare(entryOf(all, other)!), bare(own))) ?? addTo(draft, master, own);
     layouts.set(id, now);
     return now;
   };
@@ -98,8 +99,9 @@ function suits({ shapes }: Slide, old: Layout | undefined, layout: Layout): bool
 
 // A slide put on another layout, before it is in the presentation. `old` is the one it stood on.
 function onOther(document: Presentation, slide: Slide, old: Layout | undefined, to: string): Slide {
-  if (!document.layouts[to] || suits(slide, old, document.layouts[to])) return { ...slide, layout: to };
-  const before = ' before', draft = new Draft<Presentation>({ ...document, layouts: { ...document.layouts, ...(old && { [before]: { ...old, master: document.layouts[to].master } }) }, slides: [{ ...slide, layout: before }] });
+  const wanted = entryOf(document.layouts, to);
+  if (!wanted || suits(slide, old, wanted)) return { ...slide, layout: to };
+  const before = ' before', draft = new Draft<Presentation>({ ...document, layouts: { ...document.layouts, ...(old && { [before]: { ...old, master: wanted.master } }) }, slides: [{ ...slide, layout: before }] });
   relayout(draft, ['slides', 0], to);
   return draft.document.slides[0]!;
 }
@@ -110,12 +112,12 @@ function onOther(document: Presentation, slide: Slide, old: Layout | undefined, 
 export function pasteSlides(document: Presentation, selection: SlideSelection, clip: Clip, { formatting = 'destination', into, at }: PasteOptions & { readonly at?: number } = {}): Edit<SlideSelection> {
   const { content } = clip, draft = new Draft(document), last = slidesIn(document, selection).at(-1)?.index ?? document.slides.length - 1, index = Math.max(0, Math.min(at ?? last + 1, document.slides.length));
   const ids = new Map(content.slides.map(({ id }) => [id, newNumber()])), carry = carrier(draft, content, { slides: ids, known: into !== undefined && into === clip.from }), resize = resizing(content, document);
-  const beside = document.slides[index - 1] ?? document.slides[index], master = document.layouts[beside?.layout ?? '']?.master ?? mastersOf(document, { slides: [] })[0];
-  const keeps = formatting === 'source' || master === undefined || !document.masters[master];
+  const beside = document.slides[index - 1] ?? document.slides[index], master = entryOf(document.layouts, beside?.layout ?? '')?.master ?? mastersOf(document, { slides: [] })[0];
+  const keeps = formatting === 'source' || master === undefined || !entryOf(document.masters, master);
   const layoutFor = keeps ? layoutsOf(draft, content, carry, resize) : layoutsOn(draft, content, master, carry, resize), authorFor = authorsOf(draft, content);
   const made = content.slides.map((slide): Slide => {
     const own = keeps ? standingAlone(slide, sheetOf(content, slide), document.defaultText) : slide;
-    const carried = carry(own), fitted = resize ? resize.slide(carried) : carried, to = layoutFor(slide.layout), old = content.layouts[slide.layout];
+    const carried = carry(own), fitted = resize ? resize.slide(carried) : carried, to = layoutFor(slide.layout), old = entryOf(content.layouts, slide.layout);
     const next = keeps ? { ...fitted, layout: to } : onOther(draft.document, fitted, old, to);
     return { ...next, id: ids.get(slide.id)!, ...(slide.comments && { comments: commentsFor(slide.comments, authorFor) }) };
   });
@@ -137,10 +139,10 @@ function standingAlone<T extends Slide | Layout | Master>(own: T, sheet: Sheet, 
 function authorsOf(draft: Draft<Presentation>, { commentAuthors: from = {} }: Presentation): (id: string) => string {
   const found = new Map<string, string>();
   return (id) => {
-    const known = found.get(id), own: CommentAuthor | undefined = from[id], there = draft.document.commentAuthors ?? {}, isNumbered = (name: string): boolean => /^\d+$/.test(name);
+    const known = found.get(id), own: CommentAuthor | undefined = entryOf(from, id), there = draft.document.commentAuthors ?? {}, isNumbered = (name: string): boolean => /^\d+$/.test(name);
     if (known !== undefined || !own) return known ?? id;
-    const same = there[id]?.name === own.name || (there[id] && !isNumbered(id)) ? id : isNumbered(id) ? Object.keys(there).find((other) => isNumbered(other) && there[other]!.name === own.name) : undefined;
-    const now = same ?? (there[id] ? newNumber(1) : id);
+    const same = entryOf(there, id)?.name === own.name || (entryOf(there, id) && !isNumbered(id)) ? id : isNumbered(id) ? Object.keys(there).find((other) => isNumbered(other) && entryOf(there, other)!.name === own.name) : undefined;
+    const now = same ?? (entryOf(there, id) ? newNumber(1) : id);
     if (same === undefined) draft.set(['commentAuthors', now], own);
     found.set(id, now);
     return now;
@@ -213,18 +215,18 @@ function shift(drawings: readonly Drawing[], there: readonly Drawing[], { width,
 // Gives the selected slides, or all if none is, the design of another presentation: its master, theme and layouts.
 // Masters that no slide stands on any more go.
 export function applyDesign(document: Presentation, selection: SlideSelection, design: Presentation, master = design.masterOrder[0]): Edit<SlideSelection> {
-  const own = master === undefined ? undefined : design.masters[master], chosen = slidesIn(document, selection.slides.length ? selection : selectSlides(...document.slides.keys()));
+  const own = master === undefined ? undefined : entryOf(design.masters, master), chosen = slidesIn(document, selection.slides.length ? selection : selectSlides(...document.slides.keys()));
   if (!own) return { ops: [], selection };
-  const draft = new Draft(document), carry = carrier(draft, design), find = layoutsOf(draft, design, carry, resizing(design, document)), first = own.layouts.find((id) => design.layouts[id]);
+  const draft = new Draft(document), carry = carrier(draft, design), find = layoutsOf(draft, design, carry, resizing(design, document)), first = own.layouts.find((id) => entryOf(design.layouts, id));
   if (first === undefined) return { ops: [], selection };
-  const base = find(first), now = draft.document.layouts[base]!.master, was = new Set(document.masterOrder), before = new Set(chosen.map(({ slide }) => document.layouts[slide.layout]?.master));
+  const base = find(first), now = entryOf(draft.document.layouts, base)!.master, was = new Set(document.masterOrder), before = new Set(chosen.map(({ slide }) => entryOf(document.layouts, slide.layout)?.master));
   const layoutFor = layoutsOn(draft, document, now, (value) => value, undefined);
   for (const { path, slide } of chosen) {
-    if (document.layouts[slide.layout]?.master === now) continue;
+    if (entryOf(document.layouts, slide.layout)?.master === now) continue;
     const to = layoutFor(slide.layout);
-    if (suits(slide, document.layouts[slide.layout], draft.document.layouts[to]!)) draft.set([...path, 'layout'], to);
+    if (suits(slide, entryOf(document.layouts, slide.layout), entryOf(draft.document.layouts, to)!)) draft.set([...path, 'layout'], to);
     else relayout(draft, path, to);
   }
-  for (const id of was) if (id !== now && draft.document.masters[id] && !usesOf(draft.document, { master: id }) && (before.has(id) || !document.slides.length)) dropMaster(draft, id);
+  for (const id of was) if (id !== now && entryOf(draft.document.masters, id) && !usesOf(draft.document, { master: id }) && (before.has(id) || !document.slides.length)) dropMaster(draft, id);
   return { ops: draft.ops, selection };
 }

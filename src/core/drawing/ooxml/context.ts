@@ -1,6 +1,7 @@
 // What reading and writing DrawingML needs beside the XML itself: the package it is in, the part whose relationships are
 // meant, and the document's media. One context serves one part; `forPart` makes that of another part of the same file.
 import type { FontInfo, Media, Warning } from '../../document/document.ts';
+import { entryOf, setEntry } from '../../entries.ts';
 import type { Package } from '../../package/opc.ts';
 import { keepReferences, restoreReferences } from '../../package/references.ts';
 import { serialize, type XmlElement } from '../../package/xml.ts';
@@ -62,16 +63,16 @@ export class MediaReader {
     if (!data) return undefined;
     const name = part.slice(part.lastIndexOf('/') + 1), dot = name.lastIndexOf('.');
     let id = name;
-    for (let i = 2; id in this.media; i++) id = dot < 0 ? `${name}-${i}` : `${name.slice(0, dot)}-${i}${name.slice(dot)}`;
+    for (let i = 2; Object.hasOwn(this.media, id); i++) id = dot < 0 ? `${name}-${i}` : `${name.slice(0, dot)}-${i}${name.slice(dot)}`;
     this.#ids.set(key, id);
-    const medium = this.media[id] = { type: this.#package.type(part), data, name: part };
+    const medium = setEntry(this.media, id, { type: this.#package.type(part), data, name: part });
     const relationships = this.#package.relationships(part).flatMap((relationship) => {
       const anchor = relationship.external ? undefined : this.#anchor(relationship.target);
       if (anchor !== undefined) return [{ ...relationship, target: anchor, anchor: true as const }];
       const target = relationship.external ? relationship.target : this.add(relationship.target);
       return target === undefined ? [] : [{ ...relationship, target }];
     });
-    if (relationships.length) this.media[id] = { ...medium, relationships };
+    if (relationships.length) setEntry(this.media, id, { ...medium, relationships });
     return id;
   }
 }
@@ -107,17 +108,17 @@ export class MediaWriter {
     this.#byName = new Map(Object.entries(media).flatMap(([id, { name }]) => (name?.startsWith('/') ? [[name.toLowerCase(), id]] : [])));
   }
 
-  get = (id: string): Media | undefined => this.#media[id];
+  get = (id: string): Media | undefined => entryOf(this.#media, id);
 
   // The part that holds a medium.
   add(id: string): string | undefined {
     const known = this.#parts.get(id);
     if (known !== undefined) return known;
-    const medium = this.#media[id];
+    const medium = entryOf(this.#media, id);
     if (!medium) return undefined;
     const { name: was = '' } = medium; // in a file of the same application it goes where it was
     const directory = was.startsWith(`${this.#root}/`) ? was.slice(0, was.lastIndexOf('/')) : `${this.#root}/${DIRECTORIES.find(([type]) => type.test(medium.type))?.[1] ?? 'media'}`;
-    const extension = EXTENSIONS[medium.type] ?? /\.(\w{1,5})$/.exec(id)?.[1] ?? /^\w+\/(?:x-)?(\w{1,5})$/.exec(medium.type)?.[1] ?? 'bin';
+    const extension = entryOf(EXTENSIONS, medium.type) ?? /\.(\w{1,5})$/.exec(id)?.[1] ?? /^\w+\/(?:x-)?(\w{1,5})$/.exec(medium.type)?.[1] ?? 'bin';
     const kind = /^(audio|video)\//.test(medium.type) ? 'media' : 'image';
     let name = /^[\w.() -]+\.\w{1,7}$/.test(id) ? id : `${kind}1.${extension}`;
     const [, stem = kind, ending = `.${extension}`] = /^(.*?)\d*(\.\w+)$/.exec(name) ?? [];

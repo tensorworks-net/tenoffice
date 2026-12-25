@@ -3,6 +3,7 @@
 // go in right below whatever names the list: above the paragraph's style if the paragraph does, but below what the style says
 // itself if the list comes from the style.
 import { luminance, type Rgba } from '../../core/color.ts';
+import { entryOf } from '../../core/entries.ts';
 import { NO_LIST, type CharacterProps, type ParagraphProps } from '../../core/text/properties.ts';
 import type { ListLevel, WordDocument } from '../model.ts';
 import { mergeCharacter, mergeParagraph, NONE, toggleCharacter } from './merge.ts';
@@ -42,7 +43,7 @@ const styled = new WeakMap<StyleSheet, WeakMap<Place, Map<string, Styled>>>();
 
 export function resolveParagraph(document: WordDocument, props: ParagraphProps, place: Place = NOWHERE): ResolvedParagraph {
   const sheet = styleSheet(document);
-  const style = props.style !== undefined && sheet.chain(props.style).length && document.styles[props.style]!.type === 'paragraph' ? props.style : sheet.paragraphStyle;
+  const style = props.style !== undefined && sheet.chain(props.style).length && entryOf(document.styles, props.style)!.type === 'paragraph' ? props.style : sheet.paragraphStyle;
   const below = styledBy(sheet, place, style, props.list === undefined);
   let result = below.known.get(props);
   if (!result) below.known.set(props, (result = resolve(sheet, place, style, below, props)));
@@ -54,7 +55,7 @@ export function listOf(document: WordDocument, props: ParagraphProps): Paragraph
   if (props.list === null || props.list?.id === NO_LIST.id) return null;
   if (props.list?.id) return props.list;
   const sheet = styleSheet(document);
-  const style = props.style !== undefined && document.styles[props.style]?.type === 'paragraph' ? props.style : sheet.paragraphStyle;
+  const style = props.style !== undefined && entryOf(document.styles, props.style)?.type === 'paragraph' ? props.style : sheet.paragraphStyle;
   const inherited = style === undefined ? undefined : styledBy(sheet, NOWHERE, style, true).paragraph.list;
   return props.list && inherited ? { id: inherited.id, level: props.list.level } : inherited;
 }
@@ -99,7 +100,7 @@ function applyStyles(sheet: StyleSheet, place: Place, style: string | undefined,
 function levelOfStyle(sheet: StyleSheet, list: string, styles: WordDocument['styles'], style: WordDocument['styles'][string]): number | undefined {
   for (let level = 0; level < 9; level++) {
     const linked = sheet.level({ id: list, level })?.style;
-    if (linked !== undefined && styles[linked] === style) return level;
+    if (linked !== undefined && entryOf(styles, linked) === style) return level;
   }
   return undefined;
 }
@@ -145,7 +146,7 @@ function resolve(sheet: StyleSheet, place: Place, style: string | undefined, bel
     const recent = Number(sheet.document.settings.compatibility.compatibilityMode ?? 12) >= 15;
     result = { ...result, keepLines: false, mirrorIndents: false, ...(!recent && { widowControl: false }) };
   }
-  const heading = /^heading ([1-9])$/i.exec((style !== undefined && sheet.document.styles[style]?.name) || '');
+  const heading = /^heading ([1-9])$/i.exec((style !== undefined && entryOf(sheet.document.styles, style)?.name) || '');
   if (heading) result = { ...result, outlineLevel: Number(heading[1]) - 1 };
 
   const background = shadingColor(result.shading, sheet.colors) ?? place.background;

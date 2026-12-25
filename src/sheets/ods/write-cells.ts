@@ -1,5 +1,6 @@
 // What a cell holds, as attributes and paragraphs. The paragraphs of numbers have them as they are shown, for programs that
 // do not know the formats.
+import { entryOf } from '../../core/entries.ts';
 import { serialize, xml, type XmlElement, type XmlNode } from '../../core/package/xml.ts';
 import { escapeAttribute, escapeText } from '../../core/package/xml.ts';
 import type { StyleBook } from '../../core/odf/output.ts';
@@ -29,7 +30,7 @@ function shownAs(code: string | undefined): Shown {
     const plain = code.replace(/"[^"]*"|\\.|\[\$[^\]]*\]|\[(?:Black|White|Red|Green|Blue|Yellow|Cyan|Magenta|Color\s*\d+)\]/gi, '');
     return { code, kind: /[dyge]/i.test(plain.replace(/General/gi, '')) || !/[hs]/i.test(plain) ? 'date' : 'time' };
   }
-  const [, symbol] = /\[\$([^\]-]+)(?:-[^\]]*)?\]/.exec(code) ?? [], currency = symbol && (CURRENCIES[symbol] ?? (/^[A-Z]{3}$/.test(symbol) ? symbol : undefined));
+  const [, symbol] = /\[\$([^\]-]+)(?:-[^\]]*)?\]/.exec(code) ?? [], currency = symbol && (entryOf(CURRENCIES, symbol) ?? (/^[A-Z]{3}$/.test(symbol) ? symbol : undefined));
   if (symbol) return { code, kind: 'currency', currency };
   return { code, kind: parseNumberCode(code).sections[0]?.parts.some((part) => part.type === 'percent') ? 'percentage' : 'float' };
 }

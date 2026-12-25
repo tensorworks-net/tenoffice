@@ -3,6 +3,7 @@
 import type { Drawing } from '../../core/drawing/model.ts';
 import type { ColorContext } from '../../core/color.ts';
 import { resolveColor, toHex } from '../../core/color.ts';
+import { entryOf } from '../../core/entries.ts';
 import { parseKept } from '../../core/odf/kept.ts';
 import type { OdfOutput } from '../../core/odf/output.ts';
 import { round, toPercent } from '../../core/odf/values.ts';
@@ -185,8 +186,8 @@ class TimingWriter {
       return { attributes: { ...(parseKept(node.extra ?? '')[0]?.attributes['smil:type'] === undefined && { 'smil:type': name, 'smil:subtype': subtype, 'smil:direction': reverse }), 'smil:mode': transition === 'out' ? 'out' : undefined } };
     }
     if (type === 'motion') return { attributes: { 'svg:path': (path ?? '').replace(/\s*E\s*$/i, '') } };
-    if (type === 'rotate') return { attributes: { 'svg:type': 'rotate', ...ends({ from, to, by }, (value) => (typeof value === 'number' ? String(value) : undefined)) } };
-    if (type === 'scale') return { attributes: { 'svg:type': 'scale', ...ends({ from, to, by }, (value, end) => (typeof value === 'object' && 'x' in value ? [value.x, value.y].map((share) => round(share - (end === 'by' ? 1 : 0), 6)).join(',') : undefined)) } };
+    if (type === 'rotate') return { attributes: { 'smil:attributeName': 'transform', 'svg:type': 'rotate', ...ends({ from, to, by }, (value) => (typeof value === 'number' ? String(value) : undefined)) } };
+    if (type === 'scale') return { attributes: { 'smil:attributeName': 'transform', 'svg:type': 'scale', ...ends({ from, to, by }, (value, end) => (typeof value === 'object' && 'x' in value ? [value.x, value.y].map((share) => round(share - (end === 'by' ? 1 : 0), 6)).join(',') : undefined)) } };
     const { name, kind } = nameOfAttribute(attribute[0] ?? ''), text = (value: TimeValue): string => this.#value(value, kind);
     if (type === 'color') return { attributes: { 'smil:attributeName': name, 'anim:color-interpolation': colorSpace, 'anim:color-interpolation-direction': direction && (direction === 'clockwise' ? 'clockwise' : 'counter-clockwise'), ...ends({ from, to, by }, text) } };
     if (type === 'set') return { attributes: { 'smil:attributeName': name, ...ends({ from, to, by }, text) } };
@@ -228,6 +229,6 @@ const CALLS: Readonly<Record<string, string>> = { togglepause: 'toggle-pause', p
 function writeCommand({ type, text }: NonNullable<TimeNode['command']>): { readonly attributes: Attributes; readonly children?: readonly XmlElement[] } | undefined {
   const param = (name: string, value: string): readonly XmlElement[] => [xml('anim:param', { 'anim:name': name, 'anim:value': value })];
   if (type === 'verb') return { attributes: { 'anim:command': 'verb' }, children: param('verb', text) };
-  const from = /^playFrom\(([\d.]+)\)$/.exec(text)?.[1], name = from === undefined ? CALLS[text.toLowerCase()] : 'play';
+  const from = /^playFrom\(([\d.]+)\)$/.exec(text)?.[1], name = from === undefined ? entryOf(CALLS, text.toLowerCase()) : 'play';
   return name === undefined ? undefined : { attributes: { 'anim:command': name }, ...(Number(from) > 0 && { children: param('media-time', from!) }) };
 }

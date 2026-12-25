@@ -2,6 +2,7 @@
 // element again, with only the attributes and children nobody read. That is kept as `extra`, and `merge` puts it back
 // into the element as it is written anew.
 import { keepXml, type ReadContext, type WriteContext } from '../../core/drawing/ooxml/context.ts';
+import { entryOf, setEntry } from '../../core/entries.ts';
 import { namespaces } from '../../core/package/namespaces.ts';
 import { restoreElement } from '../../core/package/references.ts';
 import { child, elements, isElement, parseXml, xml, type XmlElement, type XmlNode } from '../../core/package/xml.ts';
@@ -15,16 +16,16 @@ export interface Known {
 
 const prefix = (name: string): string => name.slice(0, Math.max(name.indexOf(':'), 0));
 // Attributes that say how to read the file, and those of namespaces that it told readers to ignore.
-const isNoise = (name: string): boolean => name.startsWith('xmlns') || name.startsWith('mc:') || (name.includes(':') && !(prefix(name) in namespaces));
+const isNoise = (name: string): boolean => name.startsWith('xmlns') || name.startsWith('mc:') || (name.includes(':') && !(Object.hasOwn(namespaces, prefix(name))));
 
 export function leftover(element: XmlElement, known: Known): XmlElement | undefined {
   const attributes: Record<string, string> = {};
-  for (const name in element.attributes) if (!known.attributes?.includes(name) && !isNoise(name)) attributes[name] = element.attributes[name]!;
+  for (const name in element.attributes) if (!known.attributes?.includes(name) && !isNoise(name)) setEntry(attributes, name, entryOf(element.attributes, name)!);
   const children: XmlNode[] = [];
   for (const node of elements(element)) {
-    if (!(prefix(node.name) in namespaces)) continue;
+    if (!(Object.hasOwn(namespaces, prefix(node.name)))) continue;
     if (known.extensions?.some((uri) => uri === node.attributes['uri']?.toUpperCase())) continue;
-    const inner = known.children?.[node.name];
+    const inner = entryOf(known.children, node.name);
     const left = inner === true ? undefined : inner ? leftover(node, inner) : node;
     if (left) children.push(left);
   }
@@ -76,7 +77,7 @@ const ORDER: Readonly<Record<string, string>> = {
 };
 
 function inOrder(name: string, children: readonly XmlNode[]): readonly XmlNode[] {
-  const order = ORDER[name]?.split(' ');
+  const order = entryOf(ORDER, name)?.split(' ');
   if (!order) return children;
   // A transition stands inside of mc:AlternateContent. What the table does not have goes first, as the monikers of comments do.
   const place = (node: XmlNode): number => {

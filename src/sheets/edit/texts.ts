@@ -1,6 +1,7 @@
 // Where in a workbook references are written, apart from its cells, and how each is to be read. What else happens to
 // these things when rows come and go (a merge of one cell is no merge) is for shift.ts.
 import { get, type Path } from '../../core/document/op.ts';
+import { entryOf } from '../../core/entries.ts';
 import type { SheetDrawing, Workbook } from '../model.ts';
 import type { Kind } from './canonical.ts';
 
@@ -106,6 +107,6 @@ function* visit(value: unknown, schema: Schema, path: Path): Generator<Text> {
     const item = schema['*'];
     if (item !== undefined) for (let i = 0; i < value.length; i++) yield* visit(value[i], item, [...path, i]);
   } else if (schema['*'] === undefined) {
-    for (const key in schema) if (own[key] !== undefined) yield* visit(own[key], schema[key]!, [...path, key]);
-  } else for (const key in own) yield* visit(own[key], step(schema, key)!, [...path, key]);
+    for (const key in schema) if (entryOf(own, key) !== undefined) yield* visit(entryOf(own, key), entryOf(schema, key)!, [...path, key]);
+  } else for (const key in own) yield* visit(entryOf(own, key), step(schema, key)!, [...path, key]);
 }

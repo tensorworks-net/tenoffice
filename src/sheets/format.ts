@@ -3,6 +3,7 @@
 //
 // A format says only what differs from its style, property by property: a cell can be bold and still follow the style's
 // font. Two groups go together: a font's name with what else identifies it, and an underline with its width.
+import { entryOf, setEntry } from '../core/entries.ts';
 import { equal } from '../core/equal.ts';
 import type { CellAlign, CellBorders, CellFont, CellFormat, NamedStyle, Sheet, Workbook } from './model.ts';
 
@@ -21,9 +22,9 @@ function intern<T>(value: T): T {
   const isList = Array.isArray(value), result: Record<string, unknown> = {};
   let key = isList ? '[' : '{';
   for (const name of Object.keys(value).sort()) {
-    const inner = intern((value as Record<string, unknown>)[name]);
+    const inner = intern(entryOf(value as Record<string, unknown>, name));
     if (inner === undefined) continue;
-    result[name] = inner;
+    setEntry(result, name, inner);
     key += `${name}:${typeof inner === 'object' && inner !== null ? `#${ids.get(inner)}` : JSON.stringify(inner)},`;
   }
   const found = known.get(key)?.deref();
@@ -114,7 +115,7 @@ const APPLIES = { number: ['number'], font: ['font'], fill: ['fill'], borders: [
 
 // The look a named style gives: the usual one, with what the style applies.
 export function styleFormat(styles: Workbook['styles'], name: string = NORMAL): CellFormat {
-  const normal = styles[NORMAL]?.format ?? {}, style: NamedStyle | undefined = styles[name];
+  const normal = styles[NORMAL]?.format ?? {}, style: NamedStyle | undefined = entryOf(styles, name);
   if (!style || name === NORMAL) return normal;
   if (!style.applies) return style.format;
   const result: Record<string, unknown> = { ...normal };

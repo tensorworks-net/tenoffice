@@ -3,6 +3,7 @@
 //
 // What cannot be tracked is as in the second: styles, settings, the theme, content controls around paragraphs, widths of
 // columns. Bookmarks and comments are those of both.
+import { entryOf } from '../../../core/entries.ts';
 import { equal } from '../../../core/equal.ts';
 import { applyAll } from '../../../core/document/op.ts';
 import { select, textsIn } from '../../../core/text/edit/index.ts';
@@ -33,7 +34,7 @@ export function compareDocuments(first: WordDocument, second: WordDocument, revi
   const merger: Merger = { tokenizer: new Tokenizer(by === 'letter'), revision, formatting, sections };
   const body = mergeAll(merger, a.body, b.body), section = sections.merge(a.section, b.section);
   const untracked = (['styles', 'defaults', 'theme', 'settings', 'background', 'backgroundFill', 'noteSeparators'] as const)
-    .filter((part) => (part === 'styles' ? Object.entries(b.styles).some(([id, style]) => a.styles[id] && !equal(a.styles[id], style)) : !equal(a[part], b[part])));
+    .filter((part) => (part === 'styles' ? Object.entries(b.styles).some(([id, style]) => entryOf(a.styles, id) && !equal(entryOf(a.styles, id), style)) : !equal(a[part], b[part])));
   const document: WordDocument = {
     ...b, body, section, headers: { ...a.headers, ...sections.headers }, styles: { ...a.styles, ...b.styles }, lists: { ...a.lists, ...b.lists }, listDefinitions: { ...a.listDefinitions, ...b.listDefinitions },
     media: { ...a.media, ...b.media }, comments: { ...a.comments, ...b.comments },

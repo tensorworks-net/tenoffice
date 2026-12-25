@@ -2,6 +2,7 @@
 // around it. Sides are flat pieces, each in the color that the light gives it. Those that face the viewer are painted, the
 // farthest first; the face, which hides them where it is in front, comes after them.
 import type { Rgba } from '../../../color.ts';
+import { entryOf } from '../../../entries.ts';
 import { pathBounds } from '../../../paint/bounds.ts';
 import { solid, type GradientPaint, type Item, type Matrix, type Paint, type PathData } from '../../../paint/scene.ts';
 import { areaOf, distance, flatten, isInside, offsetPolyline, type Point, type Polyline } from '../../geometry/path.ts';
@@ -113,7 +114,7 @@ export function bevelItems(
   if (!length || rims.reduce((sum, rim) => sum + rim.line.points.length, 0) > MANY) return [];
   // No wider than half of what there is: of a disc or a square that is its radius, of a stroke of a letter half its width.
   const area = Math.abs(rims.reduce((sum, rim) => sum + Math.abs(areaOf(rim.line.points)) * (areaOf(rim.line.points) >= 0 === rim.side > 0 ? 1 : -1), 0));
-  const all = Math.min(width, (area / length) * (1 + (4 * Math.PI * area) / length ** 2) + line / 2), wide = isLine ? line : all, profile = PROFILES[preset] ?? PROFILES['circle']!;
+  const all = Math.min(width, (area / length) * (1 + (4 * Math.PI * area) / length ** 2) + line / 2), wide = isLine ? line : all, profile = entryOf(PROFILES, preset) ?? PROFILES['circle']!;
   const leans = Array.from({ length: STEPS + 1 }, (_, i) => Math.atan((Math.tan((leanAt(profile, (i * wide) / STEPS / all) * Math.PI) / 180) * height) / width));
   const items = rims.flatMap(({ line: { points }, side }) => {
     const beside = (by: number): Point[] => (by ? offsetPolyline({ points, closed: true }, by * side).flatMap((command) => (command[0] === 'Z' ? [] : [command.slice(1) as unknown as Point])) : [...points]);

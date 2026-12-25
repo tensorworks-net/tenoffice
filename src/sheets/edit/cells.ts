@@ -7,9 +7,11 @@
 import { get, type EditOp, type Op } from '../../core/document/op.ts';
 import { propertyId, type CellChange, type ChangeOp, type ObjectId } from '../../core/edit/change.ts';
 import type { Elements, Piece, Step } from '../../core/edit/elements.ts';
-import type { Grids, Host } from '../../core/edit/replica.ts';
+import type { Grids, Host } from '../../core/edit/grids.ts';
+import type { Applied } from '../../core/edit/history.ts';
 import { BASE, type Id, type Run } from '../../core/edit/sequence.ts';
-import { addEntry, inForce, START, type Applied, type CellsOp, type Entry } from '../../core/edit/state.ts';
+import { addEntry, inForce, START, type CellsOp, type Entry } from '../../core/edit/state.ts';
+import { entryOf, setEntry } from '../../core/entries.ts';
 import { equal } from '../../core/equal.ts';
 import { patch } from '../../core/text/delta.ts';
 import { isEmpty } from '../../core/text/text.ts';
@@ -31,7 +33,7 @@ const idOf = (key: Key): Id => (typeof key === 'number' ? [BASE, key] : (key.spl
 interface CellRegister {
   readonly row: Id;
   readonly column: Id;
-  readonly parts: Map<string, Entry[]>;    // by stamp, as for properties
+  readonly parts: Map<string, Entry[]>;    // the latest at the end, as for properties
 }
 
 class Table<T> {                           // by row and column
@@ -213,7 +215,7 @@ export const grids = (moved: (grid: ObjectId) => void) => (host: Host): Grids =>
       else yield { object, format: [sequence.idAt(at), sequence.idAt(at + count - 1)], props: 'rows' in edit ? edit.rows : edit.columns };
     },
 
-    write(by: Applied, stamp: Id, op: CellsOp): void {
+    write(by: Applied, id: Id, op: CellsOp): void {
       const { registers, touched } = stateOf(op.object), value = gridAt(op.object) as Grid;
       for (const [row, column, changes] of op.cells) {
         let register = registers.get(row, column);
@@ -221,9 +223,9 @@ export const grids = (moved: (grid: ObjectId) => void) => (host: Host): Grids =>
         for (const [part, now] of Object.entries(changes)) {
           let entries = register.parts.get(part);
           if (!entries) {
-            register.parts.set(part, (entries = [{ stamp: START, value: partsOf(present(op.object, value, row, column))[part] }]));
+            register.parts.set(part, (entries = [{ id: START, value: entryOf(partsOf(present(op.object, value, row, column)), part) }]));
           }
-          addEntry(entries, { stamp, by, value: now ?? undefined });
+          addEntry(entries, { id, by, value: now ?? undefined });
         }
         touched.add(register);
       }
@@ -232,6 +234,16 @@ export const grids = (moved: (grid: ObjectId) => void) => (host: Host): Grids =>
     settle(op: CellsOp): void {
       const { registers, touched } = stateOf(op.object);
       for (const [row, column] of op.cells) touched.add(registers.get(row, column)!);
+    },
+
+    misfit({ object, cells }: CellsOp): string | undefined {
+      const isThere = (id: Id, what: What): boolean => {
+        const order = host.orderIfAny(propertyId(object, what));
+        return order ? order.sequence.has([...id, 1]) : id[0] === BASE && id[1] < LIMITS[what];
+      };
+      if (!cells.every(([row, column]) => isThere(row, 'rows') && isThere(column, 'columns'))) return 'It is about cells that are not there';
+      const isCell = ({ content = null }: Parts): boolean => typeof content === 'object' && !Array.isArray(content);
+      return cells.every(([, , parts]) => isCell(parts)) ? undefined : 'It puts something into a cell that is no content of one';
     },
 
     update(): void {
@@ -289,8 +301,8 @@ function changesOf(
     if (old === cell) continue;
     const before = partsOf(old), after = partsOf(cell);
     const changes: Record<string, unknown> = {};
-    for (const part in before) if (after[part] === undefined) changes[part] = null;
-    for (const part in after) if (!equal(before[part], after[part])) changes[part] = after[part] ?? null;
+    for (const part in before) if (entryOf(after, part) === undefined) setEntry(changes, part, null);
+    for (const part in after) if (!equal(entryOf(before, part), entryOf(after, part))) setEntry(changes, part, entryOf(after, part) ?? null);
     if (!isEmpty(changes)) result.push([id(rows, ids[0], row), id(columns, ids[1], column), changes]);
   }
   return result;

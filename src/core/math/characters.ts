@@ -1,5 +1,6 @@
 // The characters of mathematics: which letters Unicode has for bold, script, double-struck… (U+1D400 and on), and what
 // a character is to those next to it: an operator between two things, a relation, a bracket…
+import { entryOf } from '../entries.ts';
 import type { LetterScript, LetterStyle } from './model.ts';
 
 // ---- letters ----
@@ -35,7 +36,7 @@ function makeLetters(): Letters {
     plain.set(form, { letter, look: { script, style } });
   };
   const alphabets = (first: number, letters: string, keys: readonly string[]): void => keys.forEach((key, which) => {
-    const elsewhere = Array.from(ELSEWHERE[key] ?? '');
+    const elsewhere = Array.from(entryOf(ELSEWHERE, key) ?? '');
     Array.from(letters).forEach((letter, i) => {
       const at = elsewhere.indexOf(letter);
       add(key, letter, at >= 0 && at % 2 === 0 ? elsewhere[at + 1]! : String.fromCodePoint(first + which * Array.from(letters).length + i));
@@ -81,7 +82,7 @@ const MARKS: Readonly<Record<string, string>> = {
   '^': '\u0302', 'ˆ': '\u0302', '~': '\u0303', '˜': '\u0303', '¯': '\u0305', '‾': '\u0305', 'ˉ': '\u0305', '˙': '\u0307', '¨': '\u0308', 'ˇ': '\u030c', '´': '\u0301', '`': '\u0300', '˘': '\u0306', '˚': '\u030a',
   '→': '\u20d7', '←': '\u20d6', '↔': '\u20e1',
 };
-export const markOf = (accent: string): string => MARKS[accent] ?? accent;
+export const markOf = (accent: string): string => entryOf(MARKS, accent) ?? accent;
 
 // ---- what characters are to each other ----
 

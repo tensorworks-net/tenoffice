@@ -1,6 +1,7 @@
 // The values of CSS that a document can use: lengths, colors, fonts, and the short forms that set several properties.
 import { fromHsl, toHex, type Color, type Rgba } from '../color.ts';
 import { PRESET_COLORS, SYSTEM_COLORS } from '../color-names.ts';
+import { entryOf } from '../entries.ts';
 import { split, wordsOf } from './css.ts';
 
 // ---- lengths ----
@@ -19,7 +20,7 @@ export function cssLength(text: string | undefined, { em = 12, whole }: { readon
   if (unit === '%') return whole === undefined ? undefined : (value / 100) * whole;
   if (unit === 'em') return value * em;
   if (unit === 'ex' || unit === 'ch') return (value * em) / 2;
-  const factor = UNITS[unit || 'px'];
+  const factor = entryOf(UNITS, unit || 'px');
   return factor === undefined ? undefined : round(value * factor);
 }
 const round = (value: number): number => Math.round(value * 1e4) / 1e4;
@@ -38,7 +39,7 @@ export function cssFontSize(text: string, parent: number): number | undefined {
   const name = text.trim().toLowerCase();
   if (name === 'larger') return round(parent * 1.2);
   if (name === 'smaller') return round(parent / 1.2);
-  const size = SIZES[name] ?? cssLength(name, { em: parent, whole: parent });
+  const size = entryOf(SIZES, name) ?? cssLength(name, { em: parent, whole: parent });
   return size !== undefined && size >= 0 ? round(size) : undefined;
 }
 
@@ -66,7 +67,7 @@ export function cssColor(text: string | undefined): Color | undefined {
     if (![first, second, third].every(Number.isFinite)) return undefined;
     return withAlpha(toHex([first, second, third, 1] as Rgba), parts[3] === undefined ? 1 : share(parts[3], 1));
   }
-  const rgb = PRESET_COLORS[name] ?? SYSTEM_COLORS[name];
+  const rgb = entryOf(PRESET_COLORS, name) ?? entryOf(SYSTEM_COLORS, name);
   return rgb ? { rgb } : undefined;
 }
 
@@ -84,7 +85,7 @@ const GENERIC: Readonly<Record<string, string>> = {
 
 // The families in their order; those that are only a kind of font by a font of that kind.
 export const cssFonts = (text: string): string[] =>
-  split(text, ',').map((part) => unquote(part.trim())).filter(Boolean).map((name) => GENERIC[name.toLowerCase()] ?? name);
+  split(text, ',').map((part) => unquote(part.trim())).filter(Boolean).map((name) => entryOf(GENERIC, name.toLowerCase()) ?? name);
 
 export function unquote(text: string): string {
   const inner = /^(["'])([^]*)\1$/.exec(text)?.[2] ?? text;
@@ -173,7 +174,7 @@ const SHORT: Readonly<Record<string, (value: string) => [string, string][]>> = {
 };
 
 export function expand(name: string, value: string): readonly (readonly [string, string])[] {
-  const short = SHORT[name];
+  const short = entryOf(SHORT, name);
   if (!short) return [[name, value]];
   if (/^(?:inherit|initial|unset|revert)$/i.test(value)) return short(name === 'font' ? '1pt x' : 'none').map(([part]) => [part, value]);
   return short(value);

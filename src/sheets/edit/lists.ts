@@ -10,10 +10,10 @@ import { cellFrom } from './enter.ts';
 import { hasMerges } from './merges.ts';
 import { regionOf } from './region.ts';
 import {
-  cellWith, cutsWhole, heightOf, nothing, putCells, select, selected, usedPart, valuesOf, type CellChange, type EditContext,
+  cellWith, heightOf, nothing, putCells, select, selected, usedPart, valuesOf, type CellChange, type EditContext,
   type Place, type SheetCommand, type SheetSelection,
 } from './selection.ts';
-import { fitsTables, movedLines } from './sort.ts';
+import { fitsTables, hasArrays, movedLines } from './sort.ts';
 import { setTableRange, tablesOf, withTables } from './table-cells.ts';
 
 export type FieldKind = 'general' | 'text' | 'skip' | 'DMY' | 'MDY' | 'YMD' | 'YDM' | 'DYM' | 'MYD'; // the last six: dates in this order
@@ -123,7 +123,7 @@ export function removeDuplicates(
   const { columns = Array.from({ length: range.right - range.left + 1 }, (_, i) => range.left + i) } = options;
   const data = { ...range, top: first }, none = { ...nothing(selection), removed: 0 };
   if (
-    first > range.bottom || cutsWhole(sheet, [data]) || hasMerges(workbook, select(index, data)) || !fitsTables(sheet, data, false)
+    first > range.bottom || hasArrays(index, sheet, data, options) || hasMerges(workbook, select(index, data)) || !fitsTables(sheet, data, false)
   ) return none;
   const seen = new Set<string>(), kept: number[] = [];
   for (let row = first; row <= range.bottom; row++) {

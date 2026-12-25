@@ -1,5 +1,6 @@
 // Fields: the code of one, and what it last came to. Links become formatting of the text they are on, symbols and phonetic
 // guides, which have no other way of being written, become what they stand for.
+import { entryOf } from '../../core/entries.ts';
 import { escapeAttribute } from '../../core/package/xml.ts';
 import { toBase64 } from '../../core/base64.ts';
 import type { Hyperlink } from '../../core/text/properties.ts';
@@ -189,7 +190,7 @@ export function formField(reader: Reader): Destination {
         case 'ffl': reader.enter(capture((entry) => { entries.push(entry); })); break;
         case 'ffownhelp': case 'ffownstat': case 'ffhaslistbox': break;
         default: {
-          const element = FORM_EXTRA[name];
+          const element = entryOf(FORM_EXTRA, name);
           if (!element) return false;
           const isText = element.endsWith('Text');
           reader.enter(capture((content) => { if (content) extra.push(`<w:${element}${isText ? ' w:type="text"' : ''} w:val="${escapeAttribute(content)}"/>`); }));

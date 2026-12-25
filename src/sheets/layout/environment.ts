@@ -7,10 +7,12 @@ import type { Area, Matrix, Value } from '../formula/values.ts';
 import type { CellRange } from '../grid.ts';
 import type { CellValue, Scalar, Sheet, Workbook } from '../model.ts';
 import { memoize } from './memo.ts';
+import type { Paper } from './sizes.ts';
 
 export interface SheetEnvironment extends PageEnvironment, Pick<PaintEnvironment, 'images'> {
   readonly cells?: CellSource;             // a `Calculation`. Absent: what the file has, and no formulas in conditional formats
   readonly locale?: string;                // of numbers and dates: 'de-DE'. Default 'en-US'
+  readonly paper?: Paper;                  // what rows and columns measure in `pages`. Absent: what Excel makes of them
 }
 
 // Where values come from. `Calculation` is one.

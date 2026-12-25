@@ -2,6 +2,7 @@
 // each part of a date, and texts between them; what a code has as sections ('0;[Red]-0') are styles of their own there,
 // which the main one names with the condition for each.
 import { INDEXED_COLORS } from '../color-names.ts';
+import { entryOf } from '../entries.ts';
 import { elements, textContent, xml, type XmlElement } from '../package/xml.ts';
 import { languageId, languageTag } from '../text/languages.ts';
 import type { OdfStyles } from './styles.ts';
@@ -14,7 +15,7 @@ const COLORS: Readonly<Record<string, string>> = {
 };
 const colorCode = (text: string | undefined): string => {
   const hex = text?.replace('#', '').toUpperCase() ?? '', index = INDEXED_COLORS.indexOf(hex);
-  return COLORS[hex] ? `[${COLORS[hex]}]` : index > 7 ? `[Color${index - 7}]` : '';
+  return entryOf(COLORS, hex) ? `[${entryOf(COLORS, hex)}]` : index > 7 ? `[Color${index - 7}]` : '';
 };
 
 // The digits a style writes numbers with ('๑', '壹'), as codes ask for them.
@@ -114,7 +115,7 @@ function sectionCode(style: XmlElement): string {
   let out = '', color = '', elapsed = attributes['number:truncate-on-overflow'] === 'false', named = false;
   for (const element of elements(style)) {
     const { name } = element;
-    const part = DATE_PARTS[name];
+    const part = entryOf(DATE_PARTS, name);
     if (part) {
       let code = part(element);
       if (elapsed && /^(hh?|mm?|ss?)/.test(code) && name !== 'number:month') {
@@ -135,7 +136,7 @@ function sectionCode(style: XmlElement): string {
   if (style.name === 'number:percentage-style') out = out.replaceAll('"%"', '%').replace(/"([^"]*)%"/g, (_, text: string) => `${quote(text)}%`);
   // The language only matters for the names of months and days.
   const language = named && attributes['number:language'] ? languageId([attributes['number:language'], attributes['number:country']].filter(Boolean).join('-')) : undefined;
-  return color + (DIGITS[attributes['number:transliteration-format'] ?? ''] ?? '') + (language === undefined ? '' : `[$-${language.toString(16).toUpperCase()}]`) + out;
+  return color + (entryOf(DIGITS, attributes['number:transliteration-format'] ?? '') ?? '') + (language === undefined ? '' : `[$-${language.toString(16).toUpperCase()}]`) + out;
 }
 
 interface Condition { readonly operator: string; readonly value: number }
@@ -211,10 +212,10 @@ function parseSection(source: string): Parsed {
       if (/^(h+|m+|s+)$/.test(lower)) tokens.push({ kind: 'elapsed', text: lower });
       else if (index) color = INDEXED_COLORS[Number(index) + 7];
       else if (parseCondition(lower)) condition = parseCondition(lower);
-      else if (Object.entries(DIGITS).some(([, code]) => code.toLowerCase() === `[${lower}]`)) digits = Object.keys(DIGITS).find((key) => DIGITS[key]!.toLowerCase() === `[${lower}]`);
+      else if (Object.entries(DIGITS).some(([, code]) => code.toLowerCase() === `[${lower}]`)) digits = Object.keys(DIGITS).find((key) => entryOf(DIGITS, key)!.toLowerCase() === `[${lower}]`);
       else if (currency?.[1]) tokens.push({ kind: 'currency', text: currency[1], ...(id !== undefined && { language: id }) });
       else if (id !== undefined && id & 0xffff) language = id & 0xffff;
-      else color ??= Object.keys(COLORS).find((hex) => COLORS[hex]!.toLowerCase() === lower);
+      else color ??= Object.keys(COLORS).find((hex) => entryOf(COLORS, hex)!.toLowerCase() === lower);
     }
   }
   return { tokens, ...(condition && { condition }), ...(color && { color }), ...(language && { language }), ...(digits && { digits }) };

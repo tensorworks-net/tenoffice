@@ -1,5 +1,6 @@
 // Shapes: {\shp}, whose properties are those of the binary drawings under the same names, and {\do}, which is what there was
 // before Word 97. Both become the shapes that core/ole/art knows, and it makes drawings of them.
+import { entryOf, setEntry } from '../../core/entries.ts';
 import type { Hyperlink } from '../../core/text/properties.ts';
 import type { RichText } from '../../core/text/text.ts';
 import type { Drawing } from '../../core/drawing/model.ts';
@@ -50,7 +51,7 @@ export function shapeProperty(reader: Reader, props: ShapeProperties): Destinati
       return true;
     },
     close() {
-      if (name) props[name] = theme !== undefined && reader.theme ? THEMED + theme : special ?? value ?? '';
+      if (name) setEntry(props, name, theme !== undefined && reader.theme ? THEMED + theme : special ?? value ?? '');
     },
   };
 }
@@ -59,7 +60,7 @@ function shapeLink(reader: Reader, done: (link: Hyperlink) => void): Destination
   const link: Mutable<Hyperlink> = {}, parts = { hlsrc: 'url', hlloc: 'anchor', hlfr: undefined } as const;
   return {
     word(word) {
-      if (!(word in parts)) return false;
+      if (!(Object.hasOwn(parts, word))) return false;
       const key = parts[word as keyof typeof parts];
       reader.enter(capture((text) => { if (key && text) link[key] = text; }));
       return true;
@@ -91,17 +92,17 @@ function arrayOf(text: string): ArtProps['pVertices'] {
 export function propertiesOf(props: ShapeProperties): { readonly type: number; readonly flags: ArtShape['flags']; readonly art: ArtProps } {
   const art: Record<string, unknown> = {}, flags = new Set<ArtShape['flags'] extends ReadonlySet<infer F> ? F : never>();
   for (const [given, value] of Object.entries(props)) {
-    const name = ALIASES[given] ?? given, kind = kindOf(name), number = Number(value);
-    if (kind === 'bytes') art[name] = value instanceof Uint8Array ? value : undefined;
+    const name = entryOf(ALIASES, given) ?? given, kind = kindOf(name), number = Number(value);
+    if (kind === 'bytes') setEntry(art, name, value instanceof Uint8Array ? value : undefined);
     else if (typeof value === 'object' || kind === undefined) continue;
-    else if (kind === 'flag') art[name] = number !== 0;
-    else if (kind === 'text') art[name] = String(value);
-    else if (kind === 'array') art[name] = typeof value === 'string' ? arrayOf(value) : undefined;
-    else if (kind === 'blip') art[name] = typeof value === 'number' ? value : undefined;
-    else if (value !== '' && Number.isFinite(number)) art[name] = kind === 'fixed' ? number / FIXED : kind === 'uint' ? number >>> 0 : number;
-    if (art[name] === undefined) delete art[name];
+    else if (kind === 'flag') setEntry(art, name, number !== 0);
+    else if (kind === 'text') setEntry(art, name, String(value));
+    else if (kind === 'array') setEntry(art, name, typeof value === 'string' ? arrayOf(value) : undefined);
+    else if (kind === 'blip') setEntry(art, name, typeof value === 'number' ? value : undefined);
+    else if (value !== '' && Number.isFinite(number)) setEntry(art, name, kind === 'fixed' ? number / FIXED : kind === 'uint' ? number >>> 0 : number);
+    if (entryOf(art, name) === undefined) delete art[name];
   }
-  const isOn = (...names: string[]): boolean => names.some((name) => Number(props[name] ?? 0) !== 0);
+  const isOn = (...names: string[]): boolean => names.some((name) => Number(entryOf(props, name) ?? 0) !== 0);
   if (isOn('fFlipH', 'fRelFlipH')) flags.add('flipH');
   if (isOn('fFlipV', 'fRelFlipV')) flags.add('flipV');
   if (art['relRotation'] !== undefined) art['rotation'] ??= art['relRotation'];
@@ -144,9 +145,9 @@ export function shapeGroup(reader: Reader, isGroup: boolean): Destination {
   reader.shape = shape;
   return {
     word(name, value = 0) {
-      if (name in EDGES) shape.rect[EDGES[name as keyof typeof EDGES]] = value;
-      else if (name in HORIZONTAL) shape.across = HORIZONTAL[name as keyof typeof HORIZONTAL];
-      else if (name in VERTICAL) shape.down = VERTICAL[name as keyof typeof VERTICAL];
+      if (Object.hasOwn(EDGES, name)) shape.rect[EDGES[name as keyof typeof EDGES]] = value;
+      else if (Object.hasOwn(HORIZONTAL, name)) shape.across = HORIZONTAL[name as keyof typeof HORIZONTAL];
+      else if (Object.hasOwn(VERTICAL, name)) shape.down = VERTICAL[name as keyof typeof VERTICAL];
       else {
         switch (name) {
           case 'shpinst': break;
@@ -178,7 +179,7 @@ export function shapeGroup(reader: Reader, isGroup: boolean): Destination {
 }
 
 const rectOf = ({ props }: RawShape, kind: 'group' | 'rel'): ArtRect | undefined => {
-  const [left, top, right, bottom] = ['Left', 'Top', 'Right', 'Bottom'].map((side) => props[kind + side]);
+  const [left, top, right, bottom] = ['Left', 'Top', 'Right', 'Bottom'].map((side) => entryOf(props, kind + side));
   return right === undefined && bottom === undefined ? undefined : { left: Number(left ?? 0), top: Number(top ?? 0), right: Number(right ?? 0), bottom: Number(bottom ?? 0) };
 };
 
@@ -331,8 +332,8 @@ function primitive(now: Primitive, name: string, value: number, channel: Channel
     if (color[1] !== 'line') now.isFilled = true;
     return true;
   }
-  if (name in DASHES) now.props.lineDashing = DASHES[name]!;
-  else if (name in FLOWS) now.props.txflTextFlow = FLOWS[name]!;
+  if (Object.hasOwn(DASHES, name)) now.props.lineDashing = entryOf(DASHES, name)!;
+  else if (Object.hasOwn(FLOWS, name)) now.props.txflTextFlow = entryOf(FLOWS, name)!;
   else {
     switch (name) {
       case 'dpx': now.x = value; break;

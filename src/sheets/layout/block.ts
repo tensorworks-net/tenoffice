@@ -1,12 +1,10 @@
 // The text of a cell in lines, wrapped or rich. The shared text engine breaks the lines; how high they are is Excel's affair.
-import type { Fonts } from '../../core/fonts/fonts.ts';
 import type { Item, Paint, Scene } from '../../core/paint/scene.ts';
 import { layoutParagraph, paintLines, type LayoutInline, type LayoutParagraph, type Line } from '../../core/text/layout.ts';
 import type { Alignment } from '../../core/text/properties.ts';
 import { isParagraph, plainText, type RichText } from '../../core/text/text.ts';
 import { readsRightToLeft } from './line.ts';
 import type { Look, Looks } from './look.ts';
-import { lineSize } from './sizes.ts';
 
 export interface TextBlock {
   readonly width: number;                  // of the widest line
@@ -37,7 +35,7 @@ export function textBlock(text: string | RichText, look: Look, looks: Looks, opt
     const layout = layoutParagraph(paragraph, { fonts, width: room });
     widest = Math.max(widest, layout.width);
     for (const line of stretches && justifyLast ? layout.lines.slice(0, -1) : layout.lines) {
-      const placed = asInCells(line, top, look, fonts);
+      const placed = asInCells(line, top, look, looks);
       const middle = align === 'distributed' && line.width < room - 0.1 ? (room - line.width) / 2 - line.x : 0; // a single word has nothing to be spread
       lines.push({ top, height: placed.height, scene: paintLines({ lines: [placed] }, middle, 0) });
       top += placed.height;
@@ -52,11 +50,11 @@ function paragraphsOf(text: string | RichText, base: Look['text'], looks: Looks)
 }
 
 // A line with the height Excel gives it, by the largest font in it.
-function asInCells(line: Line, top: number, look: Look, fonts: Fonts): Line {
+function asInCells(line: Line, top: number, look: Look, looks: Looks): Line {
   let above = 0, below = 0;
   for (const { font, style, kind } of line.fragments) {
     if (kind !== 'text' || !font) continue;
-    const { ascent, height } = lineSize(fonts, { ...font, size: style.size });
+    const { ascent, height } = looks.line({ ...font, size: style.size });
     above = Math.max(above, ascent);
     below = Math.max(below, height - ascent);
   }

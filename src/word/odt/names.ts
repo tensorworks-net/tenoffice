@@ -1,5 +1,7 @@
 // The styles that both applications bring along have other names in LibreOffice than in Word, which finds what it needs by
 // them: the entries of a table of contents, the text of footnotes.
+import { entryOf } from '../../core/entries.ts';
+
 const levels = (theirs: string, ours: string): [string, string][] => [1, 2, 3, 4, 5, 6, 7, 8, 9].map((level) => [`${theirs} ${level}`, `${ours} ${level}`]);
 
 const PARAGRAPHS = new Map<string, string>([
@@ -16,5 +18,5 @@ const CHARACTERS = new Map<string, string>([
 const TABLES: Readonly<Record<string, ReadonlyMap<string, string>>> = { paragraph: PARAGRAPHS, text: CHARACTERS };
 const back = new Map([...Object.entries(TABLES)].map(([family, table]) => [family, new Map([...table].map(([theirs, ours]) => [ours.toLowerCase(), theirs]))]));
 
-export const toWordName = (family: string, name: string): string => TABLES[family]?.get(name) ?? name;
+export const toWordName = (family: string, name: string): string => entryOf(TABLES, family)?.get(name) ?? name;
 export const toOdfName = (family: string, name: string): string => back.get(family)?.get(name.toLowerCase()) ?? name;

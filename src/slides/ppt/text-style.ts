@@ -3,6 +3,7 @@
 import { resolveColor, type Color, type ColorContext } from '../../core/color.ts';
 import type { FontInfo, Media } from '../../core/document/document.ts';
 import type { TextLevel } from '../../core/drawing/model.ts';
+import { entryOf, setEntry } from '../../core/entries.ts';
 import { noteFont, readLook } from '../../core/fonts/look.ts';
 import { Reader } from '../../core/image/reader.ts';
 import { readUtf16, type OleRecord } from '../../core/ole/records.ts';
@@ -29,7 +30,7 @@ export function readFontInfos(collection: readonly OleRecord[], keep: (font: Med
   for (const { type, instance, data } of collection) {
     if (type === T.FontEntity && data.length >= 68) noteFont(fonts, name = readUtf16(data.subarray(0, 64)), readLook(data[67], data[64]));
     else if (type === T.FontData && Object.hasOwn(fonts, name) && FACES[instance]) {
-      fonts[name] = { ...fonts[name], embedded: { ...fonts[name]?.embedded, [FACES[instance]]: keep({ type: FONT_FILE, data: data.slice() }) } };
+      setEntry(fonts, name, { ...entryOf(fonts, name), embedded: { ...entryOf(fonts, name)?.embedded, [FACES[instance]]: keep({ type: FONT_FILE, data: data.slice() }) } });
     }
   }
   return fonts;

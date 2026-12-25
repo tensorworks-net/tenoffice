@@ -45,7 +45,7 @@ export interface TextItem extends Source {
   readonly scale?: number;     // horizontal, of the glyphs, not of the spacing
   readonly features?: readonly string[]; // OpenType: 'smcp', '-liga'…
   readonly language?: string;  // BCP 47: how it is read aloud, and which of the shapes that Chinese, Japanese and Korean give the same characters
-  readonly means?: string;     // what is copied and read instead: '\u00ad' for a hyphen that is only there because the line ends
+  readonly means?: string;     // what it is where the text goes on in the same line, as in a bookmark: '\u00ad' for a hyphen that is only there because the line ends
 }
 
 // ---- shapes ----

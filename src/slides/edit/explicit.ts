@@ -6,6 +6,7 @@ import type { Drawing, DrawingTableStyle, ShapeLook, StyleReference, TableFrame 
 import { cascadeCharacter } from '../../core/drawing/paint/paragraphs.ts';
 import { cellText } from '../../core/drawing/paint/table.ts';
 import type { Theme, ThemeSlot } from '../../core/drawing/theme.ts';
+import { entryOf, setEntry } from '../../core/entries.ts';
 import type { CharacterProps } from '../../core/text/properties.ts';
 import { isParagraph, type RichText } from '../../core/text/text.ts';
 import { resolveDrawing, stylesOf, type Sheet } from '../resolve/index.ts';
@@ -18,7 +19,7 @@ type Mutable<T> = { -readonly [K in keyof T]: T[K] };
 const STANDS_FOR: Readonly<Partial<Record<ThemeColorName, ThemeSlot>>> = { tx1: 'dk1', bg1: 'lt1', tx2: 'dk2', bg2: 'lt2' };
 const FONT = /^\+m([jn])-(lt|ea|cs)$/, SCRIPTS = { lt: 'latin', ea: 'eastAsian', cs: 'complex' } as const;
 
-const isThemed = (value: unknown, theme: Theme): value is Color & { readonly theme: ThemeColorName } => isPlain(value) && typeof value['theme'] === 'string' && (value['theme'] in theme.colors || value['theme'] in STANDS_FOR || value['theme'] === 'phClr');
+const isThemed = (value: unknown, theme: Theme): value is Color & { readonly theme: ThemeColorName } => isPlain(value) && typeof value['theme'] === 'string' && (Object.hasOwn(theme.colors, value['theme']) || Object.hasOwn(STANDS_FOR, value['theme']) || value['theme'] === 'phClr');
 
 // Colors and fonts by their own names instead of the theme's. `reference` is what 'phClr' stands for.
 export function named<T>(value: T, { theme, colorMap }: Sheet, reference?: Color): T {
@@ -71,7 +72,7 @@ export function explicit(drawing: Drawing, sheet: Sheet, below?: Styles): Drawin
 
 // The text of cells has no list style to say it, so each piece says its font, size and color.
 function tableTexts(drawing: TableFrame, sheet: Sheet, below: Styles = []): TableFrame {
-  const { table } = drawing, tableStyle = (id: string) => sheet.presentation.tableStyles[id];
+  const { table } = drawing, tableStyle = (id: string) => entryOf(sheet.presentation.tableStyles, id);
   const rows = table.rows.map((row, r) => ({ ...row, cells: row.cells.map((cell, c) => {
     const styles = stylesOf(drawing, sheet, cellText(table, r, c, { tableStyle }));
     const own = (props: CharacterProps, level: number): CharacterProps => {
@@ -97,7 +98,7 @@ export function explicitTableStyle(style: DrawingTableStyle, sheet: Sheet): Draw
     for (const [side, reference] of Object.entries(borderStyles) as [keyof typeof borders, StyleReference][]) { const line = borders[side] ?? named(theme.lines[reference.index - 1], sheet, reference.color); if (line) borders[side] = line; }
     const role = fontRole === 'major' || fontRole === 'minor' ? theme[fontRole] : undefined;
     const text = { ...own.text, ...(role && !own.text?.font && { font: { latin: role.latin, ...(role.eastAsian && { eastAsian: role.eastAsian }), ...(role.complex && { complex: role.complex }) } }) };
-    parts[name] = { ...own, ...(fill && { fill }), ...(Object.keys(borders).length && { borders }), ...(Object.keys(text).length && { text }) };
+    setEntry(parts, name, { ...own, ...(fill && { fill }), ...(Object.keys(borders).length && { borders }), ...(Object.keys(text).length && { text }) });
   }
   const { background } = style, behind = background && look(background, sheet);
   return named({ ...style, parts, ...(behind && { background: behind }) }, sheet);

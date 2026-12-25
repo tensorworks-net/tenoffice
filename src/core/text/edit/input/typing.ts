@@ -3,6 +3,7 @@
 // text around the caret. So they get a field with it, in which they may do what they like; what has changed there is what has
 // been typed, and is done to the document. No kind of keyboard has to be known by name.
 import { chain } from '../../../document/op.ts';
+import { entryOf } from '../../../entries.ts';
 import { blockStarts, isParagraph, locate, textLength, type Block, type RichText } from '../../text.ts';
 import { BLOCK, lettersOf, MARKER, OBJECT } from '../letters.ts';
 import { isMarker } from '../markers.ts';
@@ -27,7 +28,7 @@ export function fieldOf(document: unknown, selection: TextSelection, reach = REA
 
 const signsOf = (block: Block): string => (isParagraph(block) ? lettersOf(block) + (block.open ? '' : '\n') : isMarker(block) ? MARKER : BLOCK);
 const SHOWN: Readonly<Record<string, string>> = { [MARKER]: '', [BLOCK]: OBJECT, '\v': '\n', '\f': '\n', '\x0e': '\n' };
-const seen = (text: RichText, from: number, to: number): string => signs(text, from, to).replace(/[\u2060\ufdd0\v\f\x0e]/g, (sign) => SHOWN[sign]!);
+const seen = (text: RichText, from: number, to: number): string => signs(text, from, to).replace(/[\u2060\ufdd0\v\f\x0e]/g, (sign) => entryOf(SHOWN, sign)!);
 
 function signs(text: RichText, from: number, to: number): string {
   const starts = blockStarts(text);

@@ -4,6 +4,7 @@
 import type { ChartEnvironment } from '../../chart/paint/environment.ts';
 import type { Chart } from '../../chart/model.ts';
 import type { Media, OfficeDocument } from '../../document/document.ts';
+import { entryOf } from '../../entries.ts';
 import type { SetEquations } from '../../math/in-text.ts';
 import type { Scene } from '../../paint/scene.ts';
 import { loadPresets, type Presets } from '../geometry/presets.ts';
@@ -37,21 +38,27 @@ export async function loadPainters(document: OfficeDocument): Promise<Painters> 
 export const needsDiagrams = (document: OfficeDocument): boolean => (needsOf(document) & DIAGRAMS) !== 0;
 
 // For the environment that the drawings of a document are painted in. Charts that say nothing of their background have
-// none on slides and in Word documents, and a white one in sheets. A diagram is laid out once.
+// none on slides and in Word documents, and a white one in sheets. A diagram is laid out again when it says something else
+// or has another size, not when it was only moved.
 export function paintingWith(
   { presets, charts, diagrams, equations }: Painters, media: Readonly<Record<string, Media>>, { transparentCharts = false } = {},
 ): Pick<DrawingEnvironment, 'presets' | 'chart' | 'diagram' | 'equations'> {
-  const laidOut = new WeakMap<DiagramFrame, readonly Shape[]>();
+  const laidOut = new WeakMap<object, { readonly of: DiagramFrame; readonly shapes: readonly Shape[] }>();
   return {
     ...(presets && { presets }), ...(equations && { equations }),
     ...(charts && { chart: (chart, width, height, environment) => charts(chart, width, height, { ...environment, transparentCharts }) }),
     ...(diagrams && { diagram: (diagram, environment) => {
-      const shapes = laidOut.get(diagram) ?? diagrams(diagram, media, environment);
-      laidOut.set(diagram, shapes);
+      const key = diagram.content ?? diagram.parts, known = laidOut.get(key);
+      if (known && isAlike(known.of, diagram)) return known.shapes;
+      const shapes = diagrams(diagram, media, environment);
+      laidOut.set(key, { of: diagram, shapes });
       return shapes;
     } }),
   };
 }
+
+const isAlike = (one: DiagramFrame, other: DiagramFrame): boolean =>
+  one.id === other.id && one.parts === other.parts && one.frame?.width === other.frame?.width && one.frame?.height === other.frame?.height;
 
 // ---- what is in a document ----
 
@@ -69,7 +76,7 @@ function needsOf(value: unknown): number {
     needs = ownNeeds(value as Readonly<Record<string, unknown>>);
     for (const key in value) {
       if (needs === ALL) break;
-      if (!ELSEWHERE.has(key)) needs |= needsOf((value as Readonly<Record<string, unknown>>)[key]);
+      if (!ELSEWHERE.has(key)) needs |= needsOf(entryOf(value as Readonly<Record<string, unknown>>, key));
     }
     known.set(value, needs);
   }

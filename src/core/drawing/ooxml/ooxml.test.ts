@@ -160,6 +160,12 @@ test('a fill over the fill', () => {
   expect(`<x>${serialize(writeEffects(effects, write))}</x>`).toBe(xml);
 });
 
+test('one of the shadows of old versions is a shadow, and not kept beside it', () => {
+  const { read, write } = contexts(), effects = readEffects(element('<x><a:effectLst><a:prstShdw prst="shdw17" dist="12700" dir="2700000"><a:srgbClr val="997A3D"/></a:prstShdw></a:effectLst></x>'), read)!;
+  expect(effects).toEqual({ outerShadow: { color: { rgb: '997A3D' }, blur: 0, distance: 1, direction: 45 } });
+  expect(serialize(writeEffects(effects, write))).toBe('<a:effectLst><a:outerShdw dist="12700" dir="2700000"><a:srgbClr val="997A3D"/></a:outerShdw></a:effectLst>');
+});
+
 test('a table that names no style has a grid, and one without lines says so', () => { // PowerPoint's thumbnail of tdf151767
   const { read, write } = contexts();
   const table = readTable(element('<a:tbl><a:tblPr/><a:tblGrid/></a:tbl>'), read);

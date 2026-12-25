@@ -76,6 +76,13 @@ test('a table has lines and a head', () => {
   expect((table.rows[0]!.cells[0]!.content.blocks[0] as Paragraph).props).toEqual({});
 });
 
+test('the only row of a table is not its head', async () => {
+  const table = createDocument([{ type: 'table', block: true, props: {}, columns: [50, 50], rows: [{ props: {}, cells: ['a', 'b'].map((text) => ({ props: {}, content: { blocks: [{ type: 'paragraph', props: {}, content: [{ text, props: {} }] }] } })) }] } as unknown as Paragraph]);
+  const source = await written(table), [again] = read(source).body.blocks as unknown as Table[];
+  expect(source).toBe('| | |\n| --- | --- |\n| a | b |\n');
+  expect(again!.rows.map(({ props, cells }) => [props.header, cells.map(({ content }) => (content.blocks[0] as Paragraph).content)])).toEqual([[undefined, [[{ text: 'a', props: {} }], [{ text: 'b', props: {} }]]]]);
+});
+
 test('a note is a footnote', () => {
   const [text] = paragraphs(read('a[^x]\n\n[^x]: the *note*')), note = text!.content[1]!.embed as Note;
   expect(note.type).toBe('footnote');
@@ -116,6 +123,11 @@ test('marks go around words, not the spaces beside them', async () => {
 test('a table that Markdown cannot say is HTML', async () => {
   const source = '<table><tbody><tr><td colspan="2">a</td></tr><tr><td>b</td><td>c</td></tr></tbody></table>\n';
   expect(await again(source)).toBe(source);
+});
+
+test('a sign at the edge of a text is none beside a mark', async () => {
+  const bold = async (text: string): Promise<string> => { const [block] = read(await written(createDocument([{ type: 'paragraph', props: {}, content: [{ text, props: { bold: true, boldComplex: true } }] }]))).body.blocks as Paragraph[]; return textOf(block!); };
+  for (const text of ['* a', 'a *', '* 6 *', 'a \\1\\', '~ a ~', '\\', 'a\\ ', ' * a']) expect((await bold(text)).trim(), text).toBe(text.trim());
 });
 
 test('a break at the edge of bold text is outside of the marks', async () => {

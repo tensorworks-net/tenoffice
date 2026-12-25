@@ -2,6 +2,7 @@
 // formula and believes it, while of MathML it loses accents, brackets that have no other side, and lines over letters.
 //
 // Every operator there has something on both of its sides, or the formula shows a question mark: {} is nothing.
+import { entryOf } from '../../entries.ts';
 import { BRACKETS, classOf, isIntegral, markOf, plainLetter, styledLetter } from '../characters.ts';
 import { accentName } from '../linear/symbols.ts';
 import { isHiddenPart, isStructure, type Delimiter, type Equation, type EquationArray, type LetterStyle, type MathNode, type MathRun, type Nary, type Row, type Structure } from '../model.ts';
@@ -49,7 +50,7 @@ function run({ text, normal, style = 'italic', script = 'roman' }: MathRun): rea
 }
 
 function sign(character: string): Token {
-  const symbol = SYMBOLS[character], operator = OPERATORS[character];
+  const symbol = entryOf(SYMBOLS, character), operator = entryOf(OPERATORS, character);
   if (symbol !== undefined) return term(symbol);
   if (operator !== undefined) return { text: operator, takes: classOf(character) === 'relation' || !SIGNS.has(character) ? 'both' : 'right' };
   return classOf(character) === 'space' ? term('`') : quoted(character);
@@ -76,7 +77,7 @@ function structure(one: Structure): string {
     }
     case 'array': return array(one);
     case 'accent': {
-      const mark = markOf(one.mark ?? '\u0302'), name = accentName(mark), [narrow, wide = narrow] = MARKS[name ?? ''] ?? [];
+      const mark = markOf(one.mark ?? '\u0302'), name = accentName(mark), [narrow, wide = narrow] = entryOf(MARKS, name ?? '') ?? [];
       const isSingle = one.base.length === 1 && one.base[0]!.type === 'run' && Array.from(one.base[0]!.text).length === 1;
       return narrow ? `{${isSingle ? narrow : wide} ${group(one.base)}}` : `{${group(one.base)} csup ${quoted(mark.replace(/^\p{M}/u, '\u00a0$&')).text}}`;
     }
@@ -84,12 +85,12 @@ function structure(one: Structure): string {
     case 'borderBox': return one.strikeHorizontal || one.strikeUp || one.strikeDown ? `{overstrike ${group(one.base)}}` : group(one.base);
     case 'function': return `{${functionName(one.name)} ${group(one.base)}}`;
     case 'limit': {
-      const { base, limit, position } = one, [only] = base, brace = base.length === 1 && only?.type === 'group' ? BRACES[only.mark ?? '⏟'] : undefined;
+      const { base, limit, position } = one, [only] = base, brace = base.length === 1 && only?.type === 'group' ? entryOf(BRACES, only.mark ?? '⏟') : undefined;
       if (brace) return `{${group((only as typeof only & { base: Row }).base)} ${brace} ${group(limit)}}`;
       return `{${functionName(base)} ${position === 'below' ? 'csub' : 'csup'} ${group(limit)}}`;
     }
     case 'group': {
-      const { mark = '⏟', position = 'bottom', base } = one, brace = BRACES[mark];
+      const { mark = '⏟', position = 'bottom', base } = one, brace = entryOf(BRACES, mark);
       return brace ? `{${group(base)} ${brace} {}}` : `{${group(base)} ${position === 'top' ? 'csup' : 'csub'} ${quoted(mark).text}}`;
     }
     case 'phantom': return one.show === false ? `{phantom ${group(one.base)}}` : group(one.base);
@@ -99,7 +100,7 @@ function structure(one: Structure): string {
 const FRACTIONS = { bar: 'over', skewed: 'wideslash', linear: '/' } as const;
 const BRACES: Readonly<Record<string, string>> = { '⏟': 'underbrace', '⏞': 'overbrace' };
 const ALIGNS: Readonly<Record<string, string>> = { left: 'alignl ', right: 'alignr ' };
-const aligned = (align: string | undefined, text: string): string => (ALIGNS[align ?? ''] ?? '') + text;
+const aligned = (align: string | undefined, text: string): string => (entryOf(ALIGNS, align ?? '') ?? '') + text;
 
 // In upright letters, with the room of a function around it.
 function functionName(name: Row): string {
@@ -110,7 +111,7 @@ function functionName(name: Row): string {
 const LARGE: Readonly<Record<string, string>> = { '∑': 'sum', '∏': 'prod', '∐': 'coprod', '∫': 'int', '∬': 'iint', '∭': 'iiint', '∮': 'lint', '∯': 'llint', '∰': 'lllint' };
 
 function nary(one: Nary): string {
-  const { operator = '∫', limits = isIntegral(operator) ? 'beside' : 'stacked', base } = one, name = LARGE[operator];
+  const { operator = '∫', limits = isIntegral(operator) ? 'beside' : 'stacked', base } = one, name = entryOf(LARGE, operator);
   const [sub, sup] = [isHiddenPart(one, 0) ? undefined : one.sub, isHiddenPart(one, 1) ? undefined : one.sup];
   const [below, above] = name ? ['from', 'to'] : ['csub', 'csup'];
   const around = limits === 'beside' ? scripts(sub, sup) : (isShown(sub) ? ` ${below} ${group(sub)}` : '') + (isShown(sup) ? ` ${above} ${group(sup)}` : '');
@@ -119,9 +120,9 @@ function nary(one: Nary): string {
 
 function delimiter({ open = '(', close = ')', separator = '|', grow = true, parts }: Delimiter): string {
   const isFlat = parts.length === 1 && parts[0]!.every(({ type }) => type === 'run' || type === 'script');
-  if ((isFlat || !grow) && BRACKETS[open] === close && /[([]/.test(open)) return `${open}${row(parts[0] ?? [])}${close}`;
+  if ((isFlat || !grow) && entryOf(BRACKETS, open) === close && /[([]/.test(open)) return `${open}${row(parts[0] ?? [])}${close}`;
   const between = separator === '|' ? ' mline ' : ` ${sign(separator).text} `;
-  return `left ${BRACKET_NAMES[open] ?? 'none'} ${parts.map((part) => row(part) || '{}').join(between)} right ${BRACKET_NAMES[close] ?? 'none'}`;
+  return `left ${entryOf(BRACKET_NAMES, open) ?? 'none'} ${parts.map((part) => row(part) || '{}').join(between)} right ${entryOf(BRACKET_NAMES, close) ?? 'none'}`;
 }
 
 // An & lines the rows up: what is before it stands to the right, what is after it to the left.

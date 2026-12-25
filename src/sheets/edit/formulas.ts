@@ -1,5 +1,6 @@
 // Formulas as people type them: with brackets left open, in small letters, with the separators of their country, and the
 // number format that a cell gets from what its formula refers to.
+import { entryOf } from '../../core/entries.ts';
 import type { Node } from '../formula/ast.ts';
 import { parse, tryParse, type FormulaError } from '../formula/parse.ts';
 import { rewrite, tokenize, type Token } from '../formula/tokens.ts';
@@ -89,7 +90,7 @@ export function formatFor(
       case 'unary': return visit(node.operand);
       case 'call': {
         const name = node.name?.toUpperCase() ?? '';
-        if (GIVEN[name]) return GIVEN[name];
+        if (entryOf(GIVEN, name)) return entryOf(GIVEN, name);
         if (!SAME.has(name)) return undefined;
         for (const arg of node.args) {
           const found = visit(arg);

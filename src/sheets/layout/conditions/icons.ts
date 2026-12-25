@@ -1,5 +1,6 @@
 // The icons of conditional formats, as drawings of 16 by 16. In each set the first is for the lowest values.
 import type { Rgba } from '../../../core/color.ts';
+import { entryOf } from '../../../core/entries.ts';
 import { type PathData, rectPath, rotation, type Scene } from '../../../core/paint/scene.ts';
 import { circle, filled, outlined, polygon } from '../vector.ts';
 
@@ -79,7 +80,7 @@ const drawn = new Map<string, readonly Scene[]>();
 // An icon with its top left at a place.
 export function iconScene(set: string, icon: number, x: number, y: number, size: number): Scene {
   let scenes = drawn.get(set);
-  if (!scenes) drawn.set(set, (scenes = SETS[set]?.() ?? []));
+  if (!scenes) drawn.set(set, (scenes = entryOf(SETS, set)?.() ?? []));
   const items = scenes[icon];
   return items ? [{ type: 'group', items, transform: [size / 16, 0, 0, size / 16, x, y] }] : [];
 }

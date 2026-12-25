@@ -7,7 +7,8 @@ import { addSeries, moveSeries, removeSeries } from './edit/series.ts';
 import { edited } from './edit/testing.ts';
 import { data, written } from './testing.ts';
 import type { Chart } from './model.ts';
-import { areaOf, formulaOf, WorkbookFile } from './workbook-cells.ts';
+import { areaOf, formulaOf } from './areas.ts';
+import { WorkbookFile } from './workbook-cells.ts';
 import { updateWorkbook, withHidden } from './workbook.ts';
 
 const source = {

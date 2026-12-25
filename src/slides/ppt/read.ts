@@ -3,9 +3,11 @@ import type { ReadOptions, Warning } from '../../core/document/document.ts';
 import { readOleProperties } from '../../core/document/ole-properties.ts';
 import type { Drawing, ListStyle, Placeholder, Shape } from '../../core/drawing/model.ts';
 import type { Theme } from '../../core/drawing/theme.ts';
+import { entryOf, setEntry } from '../../core/entries.ts';
 import { ArtPictures } from '../../core/ole/art/index.ts';
 import { findRecord, records, recordAt, type OleRecord } from '../../core/ole/records.ts';
-import type { Layout, Notes, NotesMaster, Presentation, Slide } from '../model.ts';
+import type { Layout, Master, Notes, NotesMaster, Presentation, Slide } from '../model.ts';
+import { alikeIn } from './alike.ts';
 import { readAnimations } from './animation.ts';
 import { Authors, readComments } from './comments.ts';
 import { openFile, readProperties, type PptFile } from './file.ts';
@@ -21,7 +23,7 @@ import { colorsOf, DEFAULT_SCHEME, mapOf, readScheme, sameScheme, themeOf } from
 import { GUIDES_OF, readCustomShows, readGuides, readShow } from './settings.ts';
 import { readPageShapes, type Deck, type OutlineText, type Page, type PageShapes, type Placed } from './shapes.ts';
 import { readAtom, readSlideList, type Listed } from './slide-atom.ts';
-import { readDefaults as readTextDefaults, readStyles, wholeStyle } from './styles.ts';
+import { readDefaults as readTextDefaults, readStyles, wholeStyle, type Alike } from './styles.ts';
 import { added, stringAt } from './tags.ts';
 import { readFontInfos, readFontNames, type StyleContext } from './text-style.ts';
 import { readShowInfo } from './transition.ts';
@@ -58,12 +60,16 @@ export function read(data: Uint8Array, options: ReadOptions = {}): Presentation 
 
   const authors = new Authors(), notesParts = new Map(readSlideList(document, 'notes').map(({ id, part }) => [id, part]));
   function readSlide(list: readonly OleRecord[], { id, texts }: Found, number: number): Slide {
-    const own = readAtom(list), under = masters.layoutOf(list, own), layout = masters.layouts[under?.id ?? ''], master = masters.masters[layout?.master ?? ''];
+    const own = readAtom(list), under = masters.layoutOf(list, own), layout = entryOf(masters.layouts, under?.id ?? ''), master = entryOf(masters.masters, layout?.master ?? '');
     const scheme = (own.ownScheme && readScheme(list)) || under?.master.scheme || DEFAULT_SCHEME, slideFooters = readFooters(findRecord(list, T.HeadersFooters)) ?? footers;
     const used = new Set<Drawing>(), page: Page = {
       kind: 'slide', styles: under?.master.styles ?? new Map(), scheme, footers: slideFooters, number, outline: texts.map((of, i): OutlineText => ({ records: of, ...outline.get(`${id} ${i}`) })),
       place: (placed) => ({ ...(placed.known ?? placed.kind), ...placeOnLayout(placed, layout, used) }),
-      ...(master && !under?.master.fixed && { inherited: (placeholder) => combined(styleFor(placeholder, master), textShape(layout?.shapes, placeholder)?.listStyle) }),
+      ...(master && { inherited: (placeholder) => {
+        const there = textShape(layout?.shapes, placeholder), below = onMaster(there?.placeholder ?? placeholder, master.shapes);
+        return combined(combined(styleFor(placeholder, master), below?.type === 'shape' ? below.listStyle : undefined), there?.listStyle);
+      } }),
+      alike: master && under?.master.fixed ? alikeOn(entryOf(masters.themes, master.theme), master, layout) : undefined,
       master: (shape) => under?.master.props.get(shape),
       frame: (placeholder) => {
         const there = onLayout(placeholder, layout?.shapes ?? []);
@@ -91,7 +97,7 @@ export function read(data: Uint8Array, options: ReadOptions = {}): Presentation 
     const record = id ? file.part(id, type) : undefined, list = record && records(record);
     if (!list) return undefined;
     const scheme = readScheme(list) ?? DEFAULT_SCHEME, theme = `theme${Object.keys(themes).length + 1}`, { styles } = notesStyle;
-    themes[theme] = readRoundTripTheme(list, pictures) ?? themeOf(scheme, 'Office');
+    setEntry(themes, theme, readRoundTripTheme(list, pictures) ?? themeOf(scheme, 'Office'));
     const { shapes, background } = readPageShapes(list, { kind, styles, scheme, footers: notesFooters, place: ({ kind: of, known }) => known ?? of, inherited: (placeholder) => (isContent(placeholder) ? notesStyle.text : deck.defaultText) }, deck);
     const textStyle = readRoundTripStyles(list, pictures, T.RoundTripNotesTextStyles)?.bodyStyle ?? (kind === 'notesMaster' ? notesStyle.text : undefined);
     return { theme, colorMap: readRoundTripMap(list) ?? mapOf(scheme), ...(background && { background }), shapes, ...(textStyle && { textStyle }), ...readFooterDefaults(list) };
@@ -238,6 +244,11 @@ function placeOnLayout({ position, kind: { type }, id, known }: Placed, layout: 
   if (there) used.add(there);
   return { index: there ? there.placeholder!.index ?? 0 : NOWHERE };
 }
+
+const alikeOn = (theme: Theme | undefined, { colorMap }: Master, layout: Layout | undefined): Alike | undefined => {
+  const all = theme && { ...theme, ...layout?.theme };
+  return all && alikeIn({ theme: all, colors: { theme: all.colors, map: layout?.colorMap ?? colorMap } });
+};
 
 const textShape = (shapes: readonly Drawing[] | undefined, { index, type }: Placeholder): Shape | undefined => {
   const isTitle = type === 'title' || type === 'centeredTitle';

@@ -1,5 +1,6 @@
 // The values that several kinds of formatting have in common: borders, shading, dates, kinds of numbers.
 import type { Color } from '../../core/color.ts';
+import { entryOf } from '../../core/entries.ts';
 import type { BorderLine, Shading } from '../../core/text/properties.ts';
 import { NUMBER_FORMATS as FORMATS, PICTURES } from '../doc/values.ts';
 import { twipsOf, type Codec, type Mutable, type ReadWord } from './codec.ts';
@@ -116,7 +117,7 @@ export function shading<P>(key: keyof P & string, names: ShadingWords, dark = 'b
       const value = props[key] as Shading | undefined;
       if (!value) return '';
       const { pattern, fill, color } = value;
-      const stripe = Object.keys(STRIPES).find((word) => STRIPES[word] === pattern && (word !== 'bgdkhor' && word !== 'bgdkhoriz' || word === dark));
+      const stripe = Object.keys(STRIPES).find((word) => entryOf(STRIPES, word) === pattern && (word !== 'bgdkhor' && word !== 'bgdkhoriz' || word === dark));
       const percent = /^pct(\d+)$/.exec(pattern ?? '')?.[1];
       return (stripe ? `\\${names.prefix}${stripe}` : `\\${names.shade}${pattern === 'solid' ? 10000 : percent ? exact(Number(percent)) : 0}`)
         + `\\${names.color}${context.color(color)}\\${names.fill}${context.color(fill)}`;

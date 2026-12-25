@@ -5,6 +5,7 @@
 // comes what each part sets: `b` is bold, `box` its four sides, `grid` the lines inside. Colors are numbered as in the
 // files, 0 light 1, 1 dark 1, 4 to 9 the accents, and `+.4` is 40% lighter, `-.25` 25% darker.
 import type { Color, ThemeColorName } from '../../../core/color.ts';
+import { entryOf } from '../../../core/entries.ts';
 import type { CellBorders, CellFormat, TableStyle } from '../../model.ts';
 
 const PRESETS = `
@@ -531,7 +532,7 @@ function parseFormat(text: string, accent: number): CellFormat {
     if (name === 'b') font['bold'] = true;
     else if (name === 'color') font['color'] = color(value);
     else if (name === 'fill') fill = { type: 'pattern', pattern: 'solid', color: color(value) };
-    else for (const side of SIDES[name]!) borders[side] = { style: value.split(':')[0], color: color(value.split(':')[1]!) };
+    else for (const side of entryOf(SIDES, name)!) borders[side] = { style: value.split(':')[0], color: color(value.split(':')[1]!) };
   }
   return { ...(Object.keys(font).length && { font }), ...(fill && { fill }), ...(Object.keys(borders).length && { borders }) };
 }

@@ -47,7 +47,7 @@ export function refreshFields(document: WordDocument, selection: TextSelection, 
   const chosen = scope === 'selection' ? new Set(fieldsOf(document, selection).map(({ field }) => field)) : undefined;
   if (chosen && !chosen.size) return { ops: [], selection };
   const { ops } = updateFields(document, { ...facts, ...(chosen && { which: ({ field }) => chosen.has(field) && !field.locked }) });
-  return whole(document, { ops, selection: mapSelection(selection, ops) });
+  return whole(document, { ops, selection: mapSelection(selection, ops, document) });
 }
 
 // ---- putting them in ----
@@ -62,7 +62,7 @@ export function insertField(document: WordDocument, selection: TextSelection, in
     },
     (document, selection) => {
       const { ops } = updateFields(document, { ...facts, which: ({ field }) => field === start });
-      return { ops, selection: mapSelection(selection, ops) };
+      return { ops, selection: mapSelection(selection, ops, document) };
     });
 }
 
@@ -116,7 +116,7 @@ export function insertReferenceTo(document: WordDocument, selection: TextSelecti
   return chain(document, selection,
     (document, selection) => {
       const ops = known || !isBookmarkName(name) ? [] : addBookmark(document, all, name).ops;
-      return { ops, selection: mapSelection(selection, ops) };
+      return { ops, selection: mapSelection(selection, ops, document) };
     },
     (document, selection) => insertReference(document, selection, name, what, facts));
 }
@@ -147,5 +147,5 @@ export function unlinkFields(document: WordDocument, selection: TextSelection, s
   const splices = new Splices();
   for (const { path, from, to } of all) splices.add(path.slice(0, -1), { at: from - 1, delete: 1 }, { at: to, delete: 1 });
   const { ops } = splices;
-  return whole(document, { ops, selection: mapSelection(selection, ops) }); // half of a bookmark may be in the code of one
+  return whole(document, { ops, selection: mapSelection(selection, ops, document) }); // half of a bookmark may be in the code of one
 }

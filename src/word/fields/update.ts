@@ -2,6 +2,7 @@
 // stand for themselves, and count; then those that repeat text; then contents, which need the pages of all that; and page
 // numbers last, for contents take pages of their own.
 import { applyAll, type Op } from '../../core/document/op.ts';
+import { entryOf } from '../../core/entries.ts';
 import { equal } from '../../core/equal.ts';
 import { applyDelta, sliceText, toDelta } from '../../core/text/delta.ts';
 import { insertion, newText, Splices, type Insertion } from '../../core/text/edit/pieces.ts';
@@ -90,8 +91,8 @@ function updateRound(document: WordDocument, facts: FieldFacts, pagination: Pagi
     for (const [offset, embed] of markers) splices.add(at.path, { at: offset, insert: [insertion(embed, {})] });
   }
   for (const id of memory.styles) {
-    const style = BUILT_IN_STYLES[id];
-    if (style && !document.styles[id]) first.push({ path: ['styles', id], set: style });
+    const style = entryOf(BUILT_IN_STYLES, id);
+    if (style && !entryOf(document.styles, id)) first.push({ path: ['styles', id], set: style });
   }
   return [...first, ...memory.changes, ...splices.ops];
 }

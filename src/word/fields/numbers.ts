@@ -1,5 +1,6 @@
 // The number of a paragraph as a reference gives it (REF \n \r \w, STYLEREF): with as much of the paragraphs it is under as
 // is asked for. As Word 365 does it, which is not quite as it is documented.
+import { entryOf } from '../../core/entries.ts';
 import type { WordDocument } from '../model.ts';
 import { writeLabel, type Label } from '../resolve/index.ts';
 import type { ParagraphPlace, Survey } from './survey.ts';
@@ -46,7 +47,7 @@ const topOf = ({ level, numbers }: Label): number => Math.min(numbers.length, ..
 function nearest({ lists }: WordDocument, { paragraphs }: Survey, { list }: Label, from: ParagraphPlace): Label | undefined {
   for (let { order } = from; order >= 0; order--) {
     const { label } = paragraphs[order]!;
-    if (label && lists[label.list]?.definition === lists[list]?.definition) return label;
+    if (label && entryOf(lists, label.list)?.definition === entryOf(lists, list)?.definition) return label;
   }
   return undefined;
 }

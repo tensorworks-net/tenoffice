@@ -1,6 +1,7 @@
 // Headers, footers, dates and numbers for the file. A master page has the shapes, and a page says what is in them where all
 // that its own shape says is a text; else it is a box of its own.
 import type { Drawing, Shape, TextField } from '../../core/drawing/model.ts';
+import { setEntry } from '../../core/entries.ts';
 import { equal } from '../../core/equal.ts';
 import { writeDataStyle } from '../../core/odf/data-styles.ts';
 import { codeOfField } from '../../core/odf/date-fields.ts';
@@ -78,8 +79,8 @@ export class Footers {
       const said = isSamePlace(resolveDrawing(drawing, sheet), resolveDrawing(pattern, under)) ? saidIn(drawing.text, patternText(pattern.text, edge, fromOdf), edge) : undefined;
       if (!said) return true;
       done.add(edge);
-      look[SHOWN[edge]] = 'true';
-      if (USE[edge] && (said.text || said.field)) attributes[USE[edge]] = this.#declare(edge, said);
+      setEntry(look, SHOWN[edge], 'true');
+      if (USE[edge] && (said.text || said.field)) setEntry(attributes, USE[edge], this.#declare(edge, said));
       return false;
     });
     return { attributes, look, own };

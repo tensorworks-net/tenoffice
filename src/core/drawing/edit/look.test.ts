@@ -43,6 +43,11 @@ test('another shape keeps its text; connectors and locked shapes stay what they 
   expect(setGeometry(document, all, { preset: 'star5' }).ops).toEqual([{ path: ['shapes', 0, 'geometry'], set: { preset: 'star5' } }]);
 });
 
+test('a picture that is a rectangle again says nothing of its shape', () => {
+  const document = on({ type: 'picture', id: '1', image: { type: 'image' }, geometry: { preset: 'star5' } });
+  expect(setGeometry(document, { drawings: [{ path: ['shapes', 0] }] }, { preset: 'rect' }).ops).toEqual([{ path: ['shapes', 0, 'geometry'], set: undefined }]);
+});
+
 test('the box of the text comes into being with its first property', () => {
   expect(setBody(on(shape('1')), first, { anchor: 'center' }).ops).toEqual([{ path: ['shapes', 0, 'body'], set: { anchor: 'center' } }]);
   expect(setBody(on(shape('1', { body: { wrap: false } })), first, { anchor: 'center', wrap: null }).ops).toHaveLength(2);

@@ -2,6 +2,7 @@
 // another, with the same levels in it: the root, the sequence of clicks, what each click plays, and the effects there.
 // Here all of it is about elements of the page by their ids; ours are numbers for shapes and for paragraphs in them.
 import type { Drawing } from '../../core/drawing/model.ts';
+import { entryOf } from '../../core/entries.ts';
 import type { OdfInput } from '../../core/odf/context.ts';
 import { color, defined, number, round, words } from '../../core/odf/values.ts';
 import { child, elements, serialize, xml, type XmlElement } from '../../core/package/xml.ts';
@@ -39,7 +40,7 @@ export function readTiming(page: XmlElement, drawings: readonly Drawing[], reade
   if (!root) return {};
   const own = [page.attributes['draw:id'], page.attributes['xml:id']].filter((id) => id !== undefined), isOwn = ({ name, attributes }: XmlElement): boolean => name === 'anim:par' && /\.begin$/.test(attributes['smil:begin'] ?? '') && own.includes(attributes['smil:begin']!.slice(0, -6));
   const comesIn = [...elements(root)].find((element) => child(element, 'anim:transitionFilter') && (isOwn(element) || !child(element, 'anim:transitionFilter')!.attributes['smil:targetElement'])), transition = child(comesIn, 'anim:transitionFilter');
-  const sequences = [...elements(root)].filter((element) => element !== comesIn && element.name === 'anim:seq' && [...elements(element)].some(({ name }) => name in TYPES));
+  const sequences = [...elements(root)].filter((element) => element !== comesIn && element.name === 'anim:seq' && [...elements(element)].some(({ name }) => Object.hasOwn(TYPES, name)));
   if (!sequences.length) return { ...(transition && { transition }) };
   const read = new TimingReader(drawings, reader), node = read.root({ ...root, children: sequences }), builds = node ? buildsOf(node, new Map(allOf(drawings).map((drawing) => [drawing.id, drawing]))) : [];
   return { ...(node && { timing: { root: node, ...(builds.length && { builds }) } }), ...(transition && { transition }) };
@@ -87,7 +88,7 @@ class TimingReader {
   }
 
   #count(element: XmlElement): void {
-    if (!TYPES[element.name]) return;
+    if (!entryOf(TYPES, element.name)) return;
     const id = String(this.#numbers.size + 1), { 'xml:id': name = '', 'anim:id': old = '' } = element.attributes;
     this.#numbers.set(element, id);
     for (const one of [name, old]) if (one) this.#names.set(one, id);
@@ -96,7 +97,7 @@ class TimingReader {
 
   // `target`: of the iteration that it is in, which is that of all its parts.
   #read(element: XmlElement, target: TimeTarget | undefined): TimeNode | undefined {
-    const { name, attributes } = element, type = TYPES[name], get = (attribute: string): string | undefined => attributes[attribute];
+    const { name, attributes } = element, type = entryOf(TYPES, name), get = (attribute: string): string | undefined => entryOf(attributes, attribute);
     if (!type) return undefined;
     const own = this.#target(get('smil:targetElement'), get('anim:sub-item')) ?? target, isIterate = name === 'anim:iterate', nodeType = get(NODE_TYPE), preset = readPreset(get('presentation:preset-class'), get('presentation:preset-id'), get('presentation:preset-sub-type'));
     const start = this.#conditions(get('smil:begin')), end = this.#conditions(get('smil:end')), count = get('smil:repeatCount'), fraction = (attribute: string): number | undefined => number(get(attribute)) || undefined;
@@ -151,7 +152,7 @@ class TimingReader {
 
   // What a behavior does; undefined for one that we have nothing like.
   #what({ name, attributes, children }: XmlElement, type: TimeNode['type']): Partial<TimeNode> | undefined {
-    const get = (attribute: string): string | undefined => attributes[attribute];
+    const get = (attribute: string): string | undefined => entryOf(attributes, attribute);
     if (type === 'command') return readCommand(get('anim:command') ?? '', [...elements({ name, attributes, children }, 'anim:param')]);
     if (type === 'audio') return this.#audio(attributes['xlink:href'], number(get('anim:audio-level')));
     if (type === 'effect') return { transition: get('smil:mode') === 'out' ? 'out' : 'in', effect: effectOf(get('smil:type'), get('smil:subtype'), get('smil:direction') === 'reverse') ?? 'fade' };
@@ -226,5 +227,5 @@ function readCommand(name: string, params: readonly XmlElement[]): Partial<TimeN
   const param = (wanted: string): string | undefined => params.find(({ attributes }) => attributes['anim:name'] === wanted)?.attributes['anim:value'];
   if (name === 'play') return { command: { type: 'call', text: `playFrom(${(Number(param('media-time')) || 0).toFixed(1)})` } };
   if (name === 'verb') return { command: { type: 'verb', text: param('verb') ?? '0' } };
-  return COMMANDS[name] && { command: COMMANDS[name] };
+  return entryOf(COMMANDS, name) && { command: entryOf(COMMANDS, name) };
 }

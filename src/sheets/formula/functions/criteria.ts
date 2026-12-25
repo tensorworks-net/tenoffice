@@ -1,4 +1,5 @@
 // The conditions of COUNTIF, SUMIFS, DSUM and their like: 5, "apple*", ">=10", "<>".
+import { entryOf } from '../../../core/entries.ts';
 import { compare, round15, sameText } from '../coerce.ts';
 import { readNumber } from '../input.ts';
 import { isError, type Value } from '../values.ts';
@@ -32,7 +33,7 @@ export function criterion(wanted: Value, date1904 = false, begins = false): Crit
     if (operator === '<>') return { test: (value) => value !== null };
     if (operator === '') return { test: begins ? (value) => typeof value === 'string' : (value) => value === null || value === '' };
   }
-  const order = OPERATORS[operator];
+  const order = entryOf(OPERATORS, operator);
   if (order && operand === '') return { test: () => false };
   const target = constantOf(operand, date1904);
   if (order) return { test: (value) => typeof value === typeof target && !isError(value) && value !== null && order(compare(value, target)) };

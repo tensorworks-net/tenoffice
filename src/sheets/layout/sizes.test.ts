@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import { fixedFonts } from '../../core/fonts/fixed-fonts.ts';
 import type { Fonts } from '../../core/fonts/fonts.ts';
-import { columnPixels, columnWidth, digitOf, digitOfUnit, lineSize, pointsToWidth, usualColumnPixels, widthToPoints } from './sizes.ts';
+import { columnPixels, columnWidth, digitOf, digitOfUnit, lineSize, paperOf, paperOfLibreOffice, pointsToWidth, usualColumnPixels, widthToPoints } from './sizes.ts';
 
 // Calibri as it is, for the numbers everybody knows from Excel.
 const calibri: Fonts = {
@@ -30,6 +30,13 @@ test('on paper a digit takes whole dots of a printer, and columns are wider in p
   const digit = digitOf(calibri, { family: 'Calibri', size: 11 });
   expect(widthToPoints(9.140625, digit)).toBeCloseTo((64 / 7) * 47 * (72 / 600));
   expect(pointsToWidth(widthToPoints(9.140625, digit), digit)).toBe(9.140625);
+});
+
+test('on paper Excel makes rows lower, and LibreOffice columns narrower', () => {
+  const styles = { Normal: { format: { font: { font: { latin: 'Calibri' }, size: 11 } } } };
+  expect(15 * paperOf({ styles }, calibri).rows).toBeCloseTo(121 * (72 / 600));
+  expect(paperOf({ styles, columnUnit: 5 }, calibri)).toEqual({ rows: 1, columns: 1 });
+  expect(paperOfLibreOffice({ styles }, calibri)).toEqual({ rows: 1, columns: expect.closeTo((0.75 * 7) / (47 * (72 / 600))) as number });
 });
 
 test('the same baseline whether a font has its room as a gap or in its ascent', () => {

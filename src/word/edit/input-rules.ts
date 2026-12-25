@@ -2,6 +2,7 @@
 // curly ones, addresses into links. Whoever wants this calls `inputRule` after each letter that has been typed, and makes
 // what comes out an edit of its own, so that undo gives back what was typed.
 import { chain } from '../../core/document/op.ts';
+import { entryOf } from '../../core/entries.ts';
 import { caret, edited, isCaret, lettersOf, mapSelection, select, textOf, type TextEdit, type TextRange, type TextSelection } from '../../core/text/edit/index.ts';
 import { isParagraph, type Paragraph } from '../../core/text/text.ts';
 import type { ListLevel, WordDocument } from '../model.ts';
@@ -57,7 +58,7 @@ function listed({ document, selection, range: { path, from, to }, paragraph }: T
 function numbered(typed: Typed): TextEdit | undefined {
   const { match: [, open = '', number = '', close = ''], document, before } = typed, above = before && listAt(document, before.props);
   if (/\d/.test(number)) return above?.kind === 'number' ? listed(typed, 'number') : Number(number) === 1 ? listed(typed, 'number', numberLevels(undefined, `${open}%${close}`)) : undefined;
-  return listed(typed, 'number', numberLevels([FORMATS[number]!, 'decimal', 'lowerLetter'], `${open}%${close}`));
+  return listed(typed, 'number', numberLevels([entryOf(FORMATS, number)!, 'decimal', 'lowerLetter'], `${open}%${close}`));
 }
 
 // ---- letters ----
@@ -87,7 +88,7 @@ const languageOf = (document: WordDocument, selection: TextSelection): string =>
 
 function curly(typed: Typed): TextEdit {
   const { document, selection, match: [, before = '', quote] } = typed, opens = !before || /[\s([{<\u2013\u2014\u201c\u201e\u2018\u201a\u00ab-]/.test(before);
-  const [open, close, openSingle, closeSingle] = QUOTES[languageOf(document, selection).slice(0, 2).toLowerCase()] ?? QUOTES['en']!;
+  const [open, close, openSingle, closeSingle] = entryOf(QUOTES, languageOf(document, selection).slice(0, 2).toLowerCase()) ?? QUOTES['en']!;
   // Between two letters it is an apostrophe.
   const apostrophe = !opens && /\p{L}|\p{N}/u.test(before);
   return exchange(typed, before.length, 1, quote === '"' ? (opens ? open : close) : opens ? openSingle : apostrophe ? '\u2019' : closeSingle);
@@ -109,7 +110,7 @@ const LINES: Readonly<Record<string, { readonly style: string; readonly width: n
 
 function ruled({ document, selection, range: { path, from, to }, match: [letters] }: Typed): TextEdit {
   return chain(document, selection,
-    (document, selection) => ({ ops: formatParagraphs(document, caret(path, from), { borderBottom: { ...LINES[letters.charAt(0)]!, space: 1 } }).ops, selection }),
+    (document, selection) => ({ ops: formatParagraphs(document, caret(path, from), { borderBottom: { ...entryOf(LINES, letters.charAt(0))!, space: 1 } }).ops, selection }),
     (_, selection) => {
       const ops = edited(path, [{ at: from, delete: to - from - 1 }]);
       return { ops, selection: mapSelection(selection, ops) };
@@ -124,11 +125,11 @@ function raised({ document, selection, range: { path, to }, match: [, letters = 
 // ---- all of them ----
 
 export const INPUT_RULES: readonly InputRule[] = [
-  { name: 'bullets', typed: / /, match: /^([*\u2022>\u2013-]) $/, apply: (typed) => listed(typed, 'bullet', BULLETS[typed.match[1]!] ? bulletLevels([{ text: BULLETS[typed.match[1]!]! }]) : undefined) },
+  { name: 'bullets', typed: / /, match: /^([*\u2022>\u2013-]) $/, apply: (typed) => listed(typed, 'bullet', entryOf(BULLETS, typed.match[1]!) ? bulletLevels([{ text: entryOf(BULLETS, typed.match[1]!)! }]) : undefined) },
   { name: 'numbers', typed: / /, match: /^(\(?)(\d{1,3}|[aAiI])([.)]) $/, apply: numbered },
   { name: 'line', typed: /\n/, match: /^(?:-{3,}|_{3,}|={3,}|\*{3,}|~{3,}|#{3,})\n$/, apply: ruled },
-  { name: 'signs', typed: /[.)>]/, match: /(?:<?-?->|==>|<=>|<--|\.\.\.|\((?:c|r|tm)\))$/i, apply: becomes(([all]) => SIGNS[all.toLowerCase()]) },
-  { name: 'fractions', typed: /[\s,;)]/, match: /(?<![\d/.,])([13]\/[24])[\s,;)]$/, apply: becomes(([, all = '']) => SIGNS[all]) },
+  { name: 'signs', typed: /[.)>]/, match: /(?:<?-?->|==>|<=>|<--|\.\.\.|\((?:c|r|tm)\))$/i, apply: becomes(([all]) => entryOf(SIGNS, all.toLowerCase())) },
+  { name: 'fractions', typed: /[\s,;)]/, match: /(?<![\d/.,])([13]\/[24])[\s,;)]$/, apply: becomes(([, all = '']) => entryOf(SIGNS, all)) },
   { name: 'dash', typed: /[^\s-]/, match: /[^\s-](--)[^\s->]$/, apply: becomes(() => '\u2014') },
   { name: 'dash between words', typed: /[^\s-]/, match: /[^\s-] (--?) [^\s->]$/, apply: becomes(() => '\u2013') },
   { name: 'quotes', typed: /["']/, match: /([^]?)(["'])$/, apply: curly },

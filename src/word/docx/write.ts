@@ -3,6 +3,7 @@ import { writeKeptParts } from '../../core/document/kept.ts';
 import { writeProperties } from '../../core/document/ooxml-properties.ts';
 import { forPart } from '../../core/drawing/ooxml/context.ts';
 import { writeTheme } from '../../core/drawing/ooxml/theme.ts';
+import { entryOf } from '../../core/entries.ts';
 import { Package } from '../../core/package/opc.ts';
 import { xml } from '../../core/package/xml.ts';
 import type { RichText } from '../../core/text/text.ts';
@@ -53,7 +54,7 @@ export function writePackage(document: WordDocument, { type, macros, diagram }: 
     if (element) addPart(file, kind, element);
   };
   for (const [key, part] of context.stories) {
-    const [kind, id] = [key.slice(0, key.indexOf(':')) as 'header' | 'footer', key.slice(key.indexOf(':') + 1)], text = document.headers[id];
+    const [kind, id] = [key.slice(0, key.indexOf(':')) as 'header' | 'footer', key.slice(key.indexOf(':') + 1)], text = entryOf(document.headers, id);
     setPart(file, part, STORY_TYPES[kind], xml(kind === 'header' ? 'w:hdr' : 'w:ftr', null, text ? writerFor(part)([text]).text(text) : xml('w:p')));
   }
   const written = writeComments(document, comments, writerFor(PARTS.comments.name)(Object.values(document.comments).map((comment) => comment.content)));

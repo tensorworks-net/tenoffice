@@ -4,6 +4,7 @@
 import type { ReadContext } from '../../core/drawing/ooxml/context.ts';
 import type { Drawing, ImageFill, Shape } from '../../core/drawing/model.ts';
 import { type Color, type ColorContext, resolveColor, toHex } from '../../core/color.ts';
+import { entryOf, setEntry } from '../../core/entries.ts';
 import {
   attribute, child, elements, isElement, parseXml, serialize, textContent, xml, XmlError, type XmlElement, type XmlNode,
 } from '../../core/package/xml.ts';
@@ -54,28 +55,28 @@ function readSettings(kind: string, data: XmlElement): string {
     [element.name.slice(CLIENT.indexOf(':') + 1), textContent(element).trim()]));
   const settings: Record<string, string> = { objectType: kind };
   const flag = (name: string, element: string): void => {
-    if (found.has(element) && !isNo(found.get(element)!)) settings[name] = '1';
+    if (found.has(element) && !isNo(found.get(element)!)) setEntry(settings, name, '1');
   };
   for (const name of FLAGS) flag(name, capital(name));
   for (const [name, element] of Object.entries(FLAGS_OTHERWISE)) flag(name, element);
   for (const name of TEXTS) if (found.get(capital(name))) settings[name] = escape(found.get(capital(name))!);
   for (const [name, [element, values]] of Object.entries(CHOICES)) {
-    const value = values[found.get(element) ?? ''];
-    if (value && value !== Object.values(values)[0]) settings[name] = value;
+    const value = entryOf(values, found.get(element) ?? '');
+    if (value && value !== Object.values(values)[0]) setEntry(settings, name, value);
   }
   if (!isNo(found.get('LockText') ?? '')) settings['lockText'] = '1';
   return serialize(xml('x14:formControlPr', settings));
 }
 
 function writeSettings({ attributes }: XmlElement): XmlElement[] {
-  const isOn = (name: string): boolean => { const value = attributes[name]; return value !== undefined && !isNo(value); };
+  const isOn = (name: string): boolean => { const value = entryOf(attributes, name); return value !== undefined && !isNo(value); };
   const one = (name: string, value?: string): XmlElement => xml(`xvml:${name}`, null, value);
   return [
     ...(isOn('lockText') ? [] : [one('LockText', 'False')]), ...FLAGS.filter(isOn).map((name) => one(capital(name))),
     ...Object.entries(FLAGS_OTHERWISE).filter(([name]) => isOn(name)).map(([, element]) => one(element)),
     ...TEXTS.flatMap((name) => (attributes[name] ? [one(capital(name), attributes[name])] : [])),
     ...Object.entries(CHOICES).flatMap(([name, [element, values]]) => {
-      const value = Object.entries(values).find(([, ours]) => ours === attributes[name])?.[0];
+      const value = Object.entries(values).find(([, ours]) => ours === entryOf(attributes, name))?.[0];
       return value ? [one(element, value)] : [];
     }),
   ];
@@ -123,7 +124,7 @@ const numberOf = (id: string): string => /\d+$/.exec(id)![0];
 const isShown = (shape: XmlElement): boolean => isSeen(shape) && anchorIn(shape) !== undefined;
 const isSeen = (shape: XmlElement): boolean =>
   (shape.name === GROUP ? [...elements(shape)].some(isSeen)
-    : KINDS[attribute(child(shape, CLIENT), 'ObjectType') ?? ''] !== undefined || child(shape, 'v:imagedata') !== undefined)
+    : entryOf(KINDS, attribute(child(shape, CLIENT), 'ObjectType') ?? '') !== undefined || child(shape, 'v:imagedata') !== undefined)
   && !/visibility\s*:\s*hidden/i.test(attribute(shape, 'style') ?? '');
 
 // Of a group only the style says where it is.
@@ -140,7 +141,7 @@ function toDrawing(id: string, { drawing, element }: VmlDrawing, settings: strin
     const found = child(data, `xvml:${name}`);
     return found !== undefined && !isNo(textContent(found).trim());
   };
-  const kind = KINDS[attribute(data, 'ObjectType') ?? ''], control = settings ?? (kind && data && readSettings(kind, data));
+  const kind = entryOf(KINDS, attribute(data, 'ObjectType') ?? ''), control = settings ?? (kind && data && readSettings(kind, data));
   const macro = textContent(child(data, 'xvml:FmlaMacro')).trim();
   const { width = 0, height = 0 } = drawing.frame ?? {};
   const image: ImageFill | undefined = drawing.type === 'picture' ? drawing.image : undefined;
@@ -277,7 +278,7 @@ function withGroupPlace(group: XmlElement, anchor: SheetAnchor): XmlElement {
 function withContents(shape: XmlElement, { drawing, control }: SheetDrawing, colors: ColorContext): XmlElement {
   if (shape.name === GROUP) return shape;
   const box = child(shape, 'v:textbox'), text = drawing.type === 'shape' ? drawing.text : undefined, data = child(shape, CLIENT)!;
-  const kind = KINDS[attribute(data, 'ObjectType') ?? ''];
+  const kind = entryOf(KINDS, attribute(data, 'ObjectType') ?? '');
   const written = JSON.stringify(box && readHtml(box)) === JSON.stringify(text) ? shape
     : box ? replaced(shape, 'v:textbox', text ? [writeHtml(text, colors)] : [])
     : { ...shape, children: [writeHtml(text!, colors), ...shape.children] };

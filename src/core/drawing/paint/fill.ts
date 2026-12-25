@@ -1,5 +1,6 @@
 // Fills to paint. Everything is computed for a box, that of the shape before it is turned.
 import { mixLight, resolveColor, type Rgba } from '../../color.ts';
+import { entryOf } from '../../entries.ts';
 import { equal } from '../../equal.ts';
 import { ellipticalArc } from '../geometry/arc.ts';
 import { transformPath } from '../geometry/path.ts';
@@ -193,7 +194,7 @@ function imagePaint(fill: ImageFill, box: Rect, environment: PaintEnvironment): 
   const image = imageItem(fill, cell, environment, cell);
   if (!image) return undefined;
 
-  const [across, down] = ANCHORS[tile.align ?? 'tl'] ?? [0, 0];
+  const [across, down] = entryOf(ANCHORS, tile.align ?? 'tl') ?? [0, 0];
   const x = box.x + (box.width - width) * across + (tile.x ?? 0), y = box.y + (box.height - height) * down + (tile.y ?? 0);
   return repeated(image, cell, tile.flip, x, y);
 }

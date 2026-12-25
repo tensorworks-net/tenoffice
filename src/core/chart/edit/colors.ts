@@ -29,7 +29,7 @@ export function recolored<T>(look: T, from: Color, to: Color): T {
   const visit = (value: unknown): unknown => {
     if (Array.isArray(value)) return value.map(visit);
     if (!isObject(value)) return value;
-    if (NAMES.some((name) => name in value)) {
+    if (NAMES.some((name) => Object.hasOwn(value, name))) {
       const { changes = [], ...own } = value as Color & { readonly changes?: readonly ColorChange[] };
       if (!equal(own, base) || !equal(changes.slice(0, old.length), old)) return value;
       const all = [...(to.changes ?? []), ...changes.slice(old.length)], { changes: _, ...next } = to;

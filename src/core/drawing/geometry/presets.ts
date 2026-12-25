@@ -1,5 +1,6 @@
 // The shapes and text warps that DrawingML knows by name. Their definitions are large, so they are loaded only where
 // something is to be drawn; without them every preset is a rectangle, or a line if it is one.
+import { entryOf } from '../../entries.ts';
 import type { AdjustHandle, AdjustRange, Coordinate, CustomGeometry, Geometry, GeometryCommand, GeometryPath } from '../model.ts';
 
 export interface Presets {
@@ -18,7 +19,7 @@ const library = (definitions: Readonly<Record<string, string>>): ((name: string)
   const parsed = new Map<string, CustomGeometry>();
   return (name) => {
     let geometry = parsed.get(name);
-    if (!geometry && Object.hasOwn(definitions, name)) parsed.set(name, geometry = parseDefinition(definitions[name]!));
+    if (!geometry && Object.hasOwn(definitions, name)) parsed.set(name, geometry = parseDefinition(entryOf(definitions, name)!));
     return geometry;
   };
 };
@@ -80,7 +81,7 @@ function parsePath(text: string): GeometryPath {
   const [fill, stroke, width, height, ...words] = text.split(' ');
   const commands: GeometryCommand[] = [];
   for (let i = 0; i < words.length;) {
-    const [name, operands] = LETTERS[words[i++]!]!;
+    const [name, operands] = entryOf(LETTERS, words[i++]!)!;
     commands.push([name, ...words.slice(i, i += operands).map(coordinate)] as unknown as GeometryCommand);
   }
   return {

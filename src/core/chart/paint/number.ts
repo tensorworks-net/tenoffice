@@ -1,5 +1,6 @@
 // Numbers as text. The number formats of cells belong to sheets, whose formatter comes in through the environment. This
 // is what charts do without it: digits, thousands, percent, plain dates and the text around them.
+import { entryOf } from '../../entries.ts';
 import { calendarDay, isDay } from '../scale.ts';
 import type { ChartEnvironment } from './environment.ts';
 
@@ -74,6 +75,6 @@ function dateText(serial: number, section: string, date1904: boolean): string {
     if (!/^[ymdhsa]/.test(name)) return token;
     if (/^m{1,2}$/.test(name) && (time || /^[^a-z]*s/i.test(section.slice(at + token.length)))) { time = false; return name === 'm' ? String(minute) : two(minute); }
     time = name[0] === 'h';
-    return names[name] ?? (name[0] === 'y' ? String(year) : token);
+    return entryOf(names, name) ?? (name[0] === 'y' ? String(year) : token);
   }));
 }

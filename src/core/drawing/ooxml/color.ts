@@ -1,5 +1,6 @@
 // Colors in DrawingML: a:srgbClr, a:schemeClr and the others, with the changes that are made to them.
 import { fromHsl, fromLight, resolveColor, toHex, type Color, type ColorChange, type ThemeColorName } from '../../color.ts';
+import { entryOf } from '../../entries.ts';
 import { elements, xml, type XmlElement } from '../../package/xml.ts';
 import { angle, fraction, localName, toAngle, toFraction } from './values.ts';
 
@@ -29,7 +30,7 @@ export function readColor(parent: XmlElement | undefined): Color | undefined {
 
 export function readColors(parent: XmlElement | undefined): Color[] {
   return [...elements(parent)].flatMap((element) => {
-    const base = BASES[localName(element)]?.(element.attributes);
+    const base = entryOf(BASES, localName(element))?.(element.attributes);
     if (!base) return [];
     const changes = [...elements(element)].flatMap((change): ColorChange[] => {
       const name = localName(change), text = change.attributes['val'];

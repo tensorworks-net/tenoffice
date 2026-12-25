@@ -4,7 +4,7 @@ import { rectPath, translation, type Item, type Paint, type PathCommand, type Re
   type Stroke } from '../../paint/scene.ts';
 import type { Fragment, Line, ParagraphLayout, TextStyle } from '../layout.ts';
 import type { UnderlineStyle } from '../properties.ts';
-import { graphemes } from './characters.ts';
+import { familyFor, graphemes } from './characters.ts';
 
 // The scene of a paragraph whose top left is at (x, y), or of some of its lines.
 export function paintLines(layout: Pick<ParagraphLayout, 'lines'>, x: number, y: number,
@@ -16,14 +16,15 @@ type Same = (a: Fragment, b: Fragment) => boolean;
 
 function paintLine(line: Line, x: number, y: number): Item[] {
   const items: Item[] = [];
-  const { fragments } = line, visible = fragments.filter((one) => (one.width > 0 || isPiled(one)) && one.kind !== 'break' && one.kind !== 'mark');
+  const { fragments } = line, visible = fragments.filter(takesRoom);
   // From the back to the front: what is behind the text, the text with its lines, frames around it.
   for (const group of stretches(visible, ({ style }) => style.background, (a, b) => a.style.background === b.style.background
     && a.y === b.y && a.height === b.height)) {
     items.push({ type: 'path', path: rectPath(around(group, x, y)), fill: group[0]!.style.background! });
   }
   for (const group of stretches(visible, underlineOf, sameUnderline)) items.push(...underline(group, line, x, y));
-  for (const fragment of visible) {
+  const isEmpty = visible.every(isBlank);
+  for (const fragment of isEmpty ? [] : fragments.filter((one) => takesRoom(one) || one.kind === 'break')) {
     if (!fragment.style.fillAt || fragment.kind === 'label')
       items.push(...withEffects(fragment, content(fragment, line, x, y), x, y));
   }
@@ -50,6 +51,7 @@ const line = (x1: number, x2: number, y: number): PathCommand[] => [['M', x1, y]
 // The bit of room between scripts does not part them.
 // A letter that lies on the next one takes no room, but is drawn as wide as ever.
 const isPiled = ({ width, spacing = 0 }: Fragment): boolean => !width && spacing < 0;
+const takesRoom = (one: Fragment): boolean => (one.width > 0 || isPiled(one)) && one.kind !== 'break' && one.kind !== 'mark';
 const touches: Same = (a, b) => { const gap = b.x - a.x - a.width; return gap > -0.01 && gap < 0.35 * sizeOf(a); };
 
 // Neighbors that have something in common, so that it is drawn in one.
@@ -74,6 +76,12 @@ function around(group: readonly Fragment[], x: number, y: number): Rect {
 
 // ---- what is in the line ----
 
+// Spaces, tabs and the ends of lines are not seen, but whoever copies the text or has it read to them needs them.
+const isBlank = ({ kind, text = '', image, scene, leader }: Fragment): boolean =>
+  !/\S/.test(text) && kind !== 'object' && !image && !scene && !leader;
+const blank = ({ x: left, baseline, width, style, font = { family: familyFor(style, 'latin'), size: style.size } }: Fragment, x: number, y: number): Item =>
+  ({ type: 'text', x: x + left, y: y + baseline, text: ' ', font, width, ...(style.language && { language: style.language }) });
+
 function content(fragment: Fragment, line: Line, x: number, y: number, fill = fragment.style.fill): Item[] {
   const { kind, text, font, style, width, leader } = fragment, left = x + fragment.x, baseline = y + fragment.baseline;
   if (leader && font) return [{ type: 'text', x: left + width - leader.width, y: baseline, text: leader.text, font,
@@ -81,11 +89,14 @@ function content(fragment: Fragment, line: Line, x: number, y: number, fill = fr
   if (fragment.scene) return [{ type: 'group', items: fragment.scene, transform: translation(left, y + fragment.y) }];
   if (fragment.image !== undefined)
     return [{ type: 'image', image: fragment.image, bounds: { x: left, y: y + fragment.y, width, height: fragment.height } }];
-  if (!text || !font || (kind !== 'text' && kind !== 'label') || !/\S/.test(text)) return [];
+  if (isBlank(fragment)) return [blank(fragment, x, y)];
+  if (!text || !font || (kind !== 'text' && kind !== 'label')) return [];
   const common = {
     type: 'text', font, fill, ...(style.stroke && { stroke: style.stroke }),
     ...(fragment.features?.length && { features: fragment.features }),
     ...(style.scale !== undefined && style.scale !== 1 && { scale: style.scale }),
+    ...(style.language && { language: style.language }),
+    ...(kind === 'text' && fragment.start === fragment.end && { means: '\u00ad' }), // a hyphen because the line ends
   } as const;
   const items: Item[] = fragment.upright ? upright(fragment, common, left, y)
     : [{
@@ -114,9 +125,10 @@ function upright(fragment: Fragment, common: Pick<Extract<Item, { type: 'text' }
 
 // Effects are about what one sees: letters that do not go below their line are mirrored at the line, and do not leave room.
 const GOES_BELOW = /[^\p{Lu}\p{Nd}\p{Zs}a-fhik-or-xz.:!?'"%&+\-*=<>#~^]/u;
-function withEffects({ style, y: top, x: left, width, height, baseline, text = '' }: Fragment, items: Item[], x: number, y: number): Item[] {
+function withEffects(fragment: Fragment, items: Item[], x: number, y: number): Item[] {
+  const { style, y: top, x: left, width, height, baseline, text = '' } = fragment;
   const seen = GOES_BELOW.test(text) ? height : Math.min(height, baseline - top);
-  const effects = typeof style.effects === 'function' ? style.effects({ x: x + left, y: y + top, width, height: seen }) : style.effects;
+  const effects = isBlank(fragment) ? undefined : typeof style.effects === 'function' ? style.effects({ x: x + left, y: y + top, width, height: seen }) : style.effects;
   if (!items.length || (!effects?.length && !style.link)) return items;
   const link = style.link && { link: { ...style.link, bounds: { x: x + left, y: y + top, width, height } } };
   return [{ type: 'group', items, ...(effects?.length && { effects }), ...link }];

@@ -31,7 +31,7 @@ reading and writing (`character.ts`, `paragraph.ts`, `section.ts`, `row.ts`). `[
 - [x] Buttons (MACROBUTTON, GOTOBUTTON): what they show is in their code, and becomes their result
 - [x] Phonetic guides (ruby): the EQ field that Word makes of them
 - [x] Form fields: text, check boxes, lists (FFData), with macros and help
-- [x] Bookmarks, also of columns of a table; ranges that may be edited and by whom
+- [x] Bookmarks, also of columns of a table. Names of more than 40 characters, which other programs have, are cut off, also in the links and fields that refer to them; ranges that may be edited and by whom
 - [x] Smart tags with their properties
 - [~] Custom XML around text (Word 2003): the marks are left out, the text stays. What element it was is not read
 - [-] Content controls: the format has none, Word writes their text
@@ -77,11 +77,13 @@ reading and writing (`character.ts`, `paragraph.ts`, `section.ts`, `row.ts`). `[
 ## Sections (2.6.4)
 
 - [x] Page, margins, gutter, columns of any width, page and line numbers, borders of pages, vertical alignment, grid, direction, kind of break, paper source,
-  numbering of notes, and what was there before a tracked change; where a file says only that there was one, that is as it is now
+  numbering of notes
+- [~] Tracked changes of sections: what was there before is read. Written is only that there was a change, by whom and when, since LibreOffice takes what
+  was for what is. The writer warns
 
 ## Styles, fonts, settings (2.9.271, 2.9.90, 2.7)
 
-- [x] Paragraph, character, table and list styles with what they are based on, the next and the linked one; the names Word knows by number; how unused ones are listed
+- [x] Paragraph, character, table and list styles with what they are based on, the next and the linked one; the names Word knows by number, each once; how unused ones are listed
 - [x] What a document says about all text is written into the styles that are based on nothing; fonts of a theme by their names
 - [x] Fonts with their other name, family, pitch, character set and signature, by which a program without the font chooses another one. Embedded ones are not possible in this format
 - [x] Settings of all versions of the DOP that our model has, and the compatibility switches of w:compat; document variables
@@ -108,3 +110,4 @@ reading and writing (`character.ts`, `paragraph.ts`, `section.ts`, `row.ts`). `[
 
 - [x] What the format cannot say is told with a warning, once for each kind of thing: equations, content controls, notes outside the main text, charts, resolved comments…
 - [x] The same document gives the same file, except with a password. What was read, written and read again is the same: `test/doc-write.corpus.ts`
+- [~] What is written was opened in LibreOffice, and its structure checked by rules of the specification that Word's own files keep. No Word was there to open it

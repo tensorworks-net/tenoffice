@@ -2,6 +2,7 @@
 // styles, which every program understands that the page is pasted into. Pictures are in the page itself.
 import type { Media, WriteOptions } from '../../core/document/document.ts';
 import { resolveColor, toHex, type ColorContext } from '../../core/color.ts';
+import { entryOf } from '../../core/entries.ts';
 import type { Fonts } from '../../core/fonts/fonts.ts';
 import { html, writeHtml } from '../../core/html/write.ts';
 import type { XmlElement, XmlNode } from '../../core/package/xml.ts';
@@ -147,7 +148,7 @@ function withoutMark({ blocks }: RichText): RichText {
 
 function headingIn(document: WordDocument): string | undefined {
   for (const block of document.body.blocks) {
-    if (!isParagraph(block) || !/^(?:title|heading 1)$/i.test(document.styles[block.props.style ?? '']?.name ?? '')) continue;
+    if (!isParagraph(block) || !/^(?:title|heading 1)$/i.test(entryOf(document.styles, block.props.style ?? '')?.name ?? '')) continue;
     const text = block.content.map(({ text = '' }) => text).join('').replace(/\s+/g, ' ').trim();
     if (text) return text.slice(0, 200);
   }

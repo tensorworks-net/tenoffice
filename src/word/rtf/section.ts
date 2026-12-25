@@ -1,4 +1,5 @@
 // Section formatting, and what the document says for all of its sections.
+import { entryOf } from '../../core/entries.ts';
 import type { BorderLine } from '../../core/text/properties.ts';
 import type { NoteProps, PageVariants, SectionProps, TextDirection } from '../model.ts';
 import { flag, measure, oneOf, pair, reading, twipsOf, wordsOf, writeProps, type Codec, type Mutable, type ReadWord } from './codec.ts';
@@ -90,7 +91,7 @@ export function noteWords<P extends { readonly footnotes?: NoteProps; readonly e
   const write = (notes: NoteProps | undefined, letters: string, positionPrefix: string | undefined): string => {
     if (!notes) return '';
     const { position, format, start: first, restart } = notes;
-    const ending = Object.keys(NOTE_FORMATS).find((name) => NOTE_FORMATS[name] === format), place = Object.keys(positions).find((word) => positions[word] === position);
+    const ending = Object.keys(NOTE_FORMATS).find((name) => entryOf(NOTE_FORMATS, name) === format), place = Object.keys(positions).find((word) => entryOf(positions, word) === position);
     return `${place && positionPrefix !== undefined ? `\\${positionPrefix}${place}` : ''}${first === undefined ? '' : `\\${letters}${start}${first}`}`
       + `${restart ? `\\${letters}${{ page: 'rstpg', section: 'restart', continuous: 'rstcont' }[restart]}` : ''}${ending ? `\\${letters}n${ending}` : ''}`;
   };
@@ -145,7 +146,7 @@ const CODECS: readonly Codec<RawSection>[] = [
     write({ pageNumbers }) {
       if (!pageNumbers) return '';
       const { start, format, chapterStyle, chapterSeparator } = pageNumbers;
-      const ending = Object.keys(PAGE_FORMATS).find((name) => PAGE_FORMATS[name] === format), between = Object.entries(SEPARATORS).find(([, name]) => name === chapterSeparator)?.[0];
+      const ending = Object.keys(PAGE_FORMATS).find((name) => entryOf(PAGE_FORMATS, name) === format), between = Object.entries(SEPARATORS).find(([, name]) => name === chapterSeparator)?.[0];
       return `${start === undefined ? '' : `\\pgnstarts${start}\\pgnrestart`}${ending ? `\\pgn${ending}` : ''}${chapterStyle ? `\\pgnhn${chapterStyle}` : ''}${between ? `\\pgnhn${between}` : ''}`;
     },
   },

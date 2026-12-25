@@ -31,8 +31,23 @@ test('a copy as HTML comes back with its looks, lists and tables', async () => {
   const listed = done(from, toggleList(from, at(from, '[a b]'), 'number')).document, data = toClipboard(copy(listed, at(listed, '[Title', 'end]'))!);
   expect(data['text/html']).toMatch(/^<h1/);
   const after = await pasted({ 'text/html': data['text/html']! }, 'useStyles', '|c');
-  expect(shown(after)).toBe('ab\nTitle\na b\n[1|2]\nend\nc');
+  expect(shown(after)).toBe('ab\nTitle\na b\n[1|2]\nendc');
   expect([block(after, 1).props.style, block(after, 2).content.map(({ props }) => props.bold ?? false), block(after, 2).props.list?.level]).toEqual(['H1', [false, true], 0]);
+});
+
+test('whether the end of the last paragraph has been copied as well', async () => {
+  const two = document('one\ntwo\n'), html = (end: string): string => toClipboard(copy(two, at(two, '[one', end))!)['text/html']!;
+  expect(shown(await pasted({ 'text/html': html('two]') }))).toBe('aone\ntwob\nc');
+  expect(shown(await pasted({ 'text/html': html('two\n]') }))).toBe('aone\ntwo\nb\nc');
+  const word = (body: string): string => `<html><head><meta name=Generator content="Microsoft Word 15"></head><body><!--StartFragment--><p class=MsoNormal>one</p>${body}<!--EndFragment--></body></html>`;
+  expect(shown(await pasted({ 'text/html': word('<p class=MsoNormal>two</p>') }))).toBe('aone\ntwo\nb\nc');
+  expect(shown(await pasted({ 'text/html': word('<span>two</span>') }))).toBe('aone\ntwob\nc');
+});
+
+test('Word: its RTF has the pictures, and what others put there does not count', async () => {
+  const rtf = '{\\rtf1 {\\b x}y}', page = (head: string): string => `<html><head>${head}</head><body><p>html</p></body></html>`;
+  expect(shown(await pasted({ 'text/html': page('<meta name=ProgId content=Word.Document>'), 'text/rtf': rtf }))).toBe('axyb\nc');
+  expect(shown(await pasted({ 'text/html': page('<meta name=ProgId content=Excel.Sheet>'), 'text/rtf': rtf }))).toContain('html');
 });
 
 test('what is none of ours though it says so is not taken for it', async () => {
@@ -55,7 +70,7 @@ test('some words of a web page join the text', async () => {
 
 test('headings, lists and tables of a web page', async () => {
   const after = await pasted({ 'text/html': '<html><body><!--StartFragment--><h1>Title</h1><ol><li>one<ul><li>in it</li></ul></li></ol><table><tr><td>1</td><td>2</td></tr></table><p>end</p><!--EndFragment--></body></html>' }, 'useStyles', '|c');
-  expect(shown(after)).toBe('ab\nTitle\none\nin it\n[1|2]\nend\nc');
+  expect(shown(after)).toBe('ab\nTitle\none\nin it\n[1|2]\nendc');
   expect(block(after, 1).props.style).toBe('H1');
   const [one, inner] = [block(after, 2).props.list!, block(after, 3).props.list!];
   expect([one.level, inner.level]).toEqual([0, 1]);

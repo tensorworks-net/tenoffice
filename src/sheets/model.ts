@@ -418,24 +418,118 @@ export interface HeaderPicture {
   readonly extra?: string;                 // XML of what else its file said: a title, how it is cropped, how pale it is
 }
 
-// Pivot tables are shown as their cells were last written, and kept whole for writing back.
+// Pivot tables are shown as their cells were last written, until somebody refreshes them: see pivots/. What the model does
+// not know of them stays in `xml`.
 export interface PivotTable {
   readonly name: string;
-  readonly range: string;
+  readonly range: string;                  // without the filters above it
   readonly cache?: string;                 // key in `pivotCaches`
+  // Places in the list of the cache's fields. -2 stands for the names of the `dataFields`, if there are several; if it is
+  // in neither list, they are the last of the columns.
   readonly rowFields?: readonly number[];
   readonly columnFields?: readonly number[];
   readonly pageFields?: readonly number[];
-  readonly dataFields?: readonly { readonly name?: string; readonly field: number; readonly function?: string; readonly number?: string }[];
+  readonly dataFields?: readonly PivotDataField[];
+  readonly fields?: Readonly<Record<string, PivotField>>; // by their names in the cache. Those that are not here are as Excel makes them
+  readonly options?: PivotOptions;
+  readonly body?: PivotBody;               // absent: it has never been worked out
   readonly style?: { readonly name?: string; readonly rowHeaders?: boolean; readonly columnHeaders?: boolean; readonly rowStripes?: boolean; readonly columnStripes?: boolean };
   readonly xml?: string;
 }
+export type PivotValue = Scalar | null;    // null: blank
+export type PivotFunction = 'sum' | 'count' | 'average' | 'max' | 'min' | 'product' | 'countNums' | 'stdDev' | 'stdDevp' | 'var' | 'varp';
+export interface PivotDataField {
+  readonly name?: string;
+  readonly field: number;
+  readonly function?: string;              // a PivotFunction; default sum
+  readonly number?: string;                // format code
+  readonly showAs?: PivotShare;            // instead of the numbers themselves
+}
+export interface PivotShare {
+  readonly as: 'difference' | 'percent' | 'percentDiff' | 'runTotal' | 'percentOfRow' | 'percentOfCol' | 'percentOfTotal' | 'index'
+    | 'percentOfParentRow' | 'percentOfParentCol' | 'percentOfParent' | 'percentOfRunningTotal' | 'rankAscending' | 'rankDescending';
+  readonly field?: number;                 // that it goes along, for those that need one
+  readonly item?: PivotValue | { readonly step: 1 | -1 }; // that is compared with: a certain one, the next or the previous one
+}
+export interface PivotField {
+  readonly caption?: string;
+  readonly order?: readonly PivotValue[];  // of its items. Absent: ascending
+  readonly sort?: 'ascending' | 'descending'; // they are kept in this order. Absent: new ones come last
+  readonly sortBy?: number;                // the place in `dataFields` of the totals they are sorted by
+  readonly hidden?: readonly PivotValue[];
+  readonly hidesNew?: boolean;
+  readonly selected?: PivotValue;          // as a page field: the only item that is counted
+  readonly collapsed?: readonly PivotValue[];
+  readonly captions?: readonly (readonly [item: PivotValue, caption: string])[];
+  readonly layout?: 'outline' | 'tabular'; // absent: compact
+  readonly subtotals?: readonly PivotFunction[]; // absent: one, in the way of the data; empty: none
+  readonly subtotalCaption?: string;
+  readonly totalsBelow?: boolean;          // subtotals come after what they are of, also in the outline
+  readonly blankLine?: boolean;            // after each item
+  readonly showEmpty?: boolean;            // also items without data
+  readonly repeat?: boolean;               // items are written in each of their rows
+  readonly number?: string;                // format code of its items
+  readonly filters?: readonly PivotFilter[];
+}
+// `type` is as in SpreadsheetML: 'captionContains', 'valueGreaterThan', 'dateBetween', 'lastMonth'; and 'count', 'percent' and
+// 'sum' for the first so many.
+export interface PivotFilter {
+  readonly type: string;
+  readonly values?: readonly (string | number)[];
+  readonly data?: number;                  // the place in `dataFields` of the totals that are judged
+  readonly bottom?: boolean;               // the last ones instead of the first
+}
+export interface PivotOptions {
+  readonly totalRow?: false;
+  readonly totalColumn?: false;
+  readonly dataCaption?: string;           // 'Values'
+  readonly rowCaption?: string;            // 'Row Labels'
+  readonly columnCaption?: string;         // 'Column Labels'
+  readonly totalCaption?: string;          // 'Grand Total'
+  readonly empty?: string;                 // stands where there is no data
+  readonly error?: string;                 // instead of errors
+  readonly indent?: number;                // of each level in the compact layout. Default 1
+  readonly classic?: boolean;              // the grid of older versions, into which fields are dragged
+  readonly merged?: boolean;               // items are cells merged over all that they are for
+  readonly headers?: false;                // the captions of the fields
+  readonly dataLayout?: 'outline' | 'tabular'; // of the names of the data, where they stand like items of a field of rows
+  readonly pageWrap?: number;              // so many page fields under each other, then a new column begins
+  readonly pagesAcross?: boolean;          // or beside each other, then a new row
+  readonly hiddenCount?: boolean;          // totals are of the hidden items too
+  readonly listOrder?: false;              // months and weekdays are sorted as any text
+}
+// Where its numbers are, and what each of their rows and columns is of.
+export interface PivotBody {
+  readonly top: number;                    // rows above them
+  readonly left: number;                   // columns before them
+  readonly rows: readonly PivotLine[];
+  readonly columns: readonly PivotLine[];
+  readonly pages?: { readonly rows: number; readonly columns: number }; // of page fields
+}
+export interface PivotLine {
+  readonly items?: readonly PivotValue[];  // of the fields, from the outermost on; less for a heading or a total
+  readonly kind?: 'subtotal' | 'grand' | 'blank';
+  readonly data?: number;                  // the place in `dataFields`, if the line is of one of several
+  readonly function?: PivotFunction;       // of a subtotal that is not made as the data
+}
+
 export interface PivotCache {
   readonly source?: string;                // a range or a table's name
-  readonly fields: readonly { readonly name: string; readonly items?: readonly (Scalar | null)[] }[];
+  readonly fields: readonly PivotCacheField[];
   readonly xml?: string;
   readonly records?: string;               // XML
 }
+export interface PivotCacheField {
+  readonly name: string;
+  readonly items?: readonly PivotValue[];  // the different ones, if they are told apart; or the captions of groups
+  readonly dates?: boolean;                // numbers among them are dates
+  readonly number?: string;                // format code
+  readonly formula?: string;               // it is worked out from the sums of other fields
+  readonly group?: PivotGroup;
+}
+export type PivotGroup = { readonly of: number } & ( // a field, or itself
+  | { readonly by: 'seconds' | 'minutes' | 'hours' | 'days' | 'months' | 'quarters' | 'years' | 'numbers'; readonly start?: number; readonly end?: number; readonly step?: number }
+  | { readonly by: 'items'; readonly items: readonly number[] }); // for each item of the other field its place in `items`
 
 export interface ExternalBook {
   readonly target?: string;

@@ -1,6 +1,7 @@
 // The slides of a presentation: new ones, copies, their order, their layout.
 import { Draft, newGuid, newNumber } from '../../core/drawing/edit/index.ts';
 import type { Edit } from '../../core/document/op.ts';
+import { entryOf } from '../../core/entries.ts';
 import type { Presentation, Slide, SlideComment } from '../model.ts';
 import { selectSlides, slidesIn, type SlideSelection } from './context.ts';
 import { clear, relayout, shapesFor } from './placeholders.ts';
@@ -12,16 +13,16 @@ type Command<A extends readonly unknown[] = []> = (document: Presentation, selec
 
 // The layout that a slide after this one gets: the same, but after a title slide that for content.
 export function nextLayout({ slides, layouts, masters, masterOrder }: Presentation, after: number): string | undefined {
-  const last = slides[after]?.layout ?? '', own = layouts[last], master = masters[own?.master ?? masterOrder[0] ?? ''];
+  const last = slides[after]?.layout ?? '', own = entryOf(layouts, last), master = entryOf(masters, own?.master ?? masterOrder[0] ?? '');
   if (own && own.type !== 'title') return last;
-  return master?.layouts.find((id) => layouts[id]?.type === 'obj') ?? master?.layouts.find((id) => id !== last && layouts[id]) ?? (own ? last : Object.keys(layouts)[0]);
+  return master?.layouts.find((id) => entryOf(layouts, id)?.type === 'obj') ?? master?.layouts.find((id) => id !== last && entryOf(layouts, id)) ?? (own ? last : Object.keys(layouts)[0]);
 }
 
 // After the last that is selected, or at the end.
 export const addSlide: Command<[options?: { readonly layout?: string; readonly at?: number; readonly slide?: Partial<Slide> }]> = (document, selection, { layout, at, slide } = {}) => {
   const last = slidesIn(document, selection).at(-1)?.index ?? document.slides.length - 1, index = Math.min(at ?? last + 1, document.slides.length);
   const under = layout ?? nextLayout(document, index - 1);
-  if (under === undefined || !document.layouts[under]) return { ops: [], selection };
+  if (under === undefined || !entryOf(document.layouts, under)) return { ops: [], selection };
   return bring(new Draft(document), index, [{ id: newNumber(), layout: under, shapes: shapesFor(document, under), ...slide }]);
 };
 

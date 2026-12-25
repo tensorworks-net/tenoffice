@@ -1,4 +1,5 @@
 // What a document says about all of its equations: m:mathPr, which Word keeps in the settings of the document.
+import { entryOf } from '../entries.ts';
 import { child, elements, parseXml, type XmlElement } from '../package/xml.ts';
 import type { Justify } from './model.ts';
 import { JUSTIFY } from './omml.ts';
@@ -46,7 +47,7 @@ const READERS: Readonly<Record<string, Reader>> = {
 
 function fromElement(source: XmlElement): MathSettings {
   let settings = DEFAULT_SETTINGS;
-  for (const { name, attributes } of elements(source)) settings = { ...settings, ...READERS[name]?.(attributes['m:val']) };
+  for (const { name, attributes } of elements(source)) settings = { ...settings, ...entryOf(READERS, name)?.(attributes['m:val']) };
   if (settings.display) return settings;
   const { justify, leftMargin, rightMargin, wrapIndent, wrapRight } = DEFAULT_SETTINGS;
   return { ...settings, justify, leftMargin, rightMargin, wrapIndent, wrapRight };

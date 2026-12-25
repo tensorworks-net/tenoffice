@@ -1,4 +1,5 @@
 // How a slide comes in and when it goes (SlideShowSlideInfoAtom, MS-PPT 2.6.6).
+import { entryOf } from '../../core/entries.ts';
 import type { Transition } from '../model.ts';
 import { bytes, findRecord, writeRecord, type OleRecord } from '../../core/ole/records.ts';
 import { T } from './names.ts';
@@ -38,7 +39,7 @@ export function readShowInfo(list: readonly OleRecord[], objects: Objects): { re
 }
 
 function said(options: Options | undefined, usual: Options = {}): { options?: Options } {
-  const entries = Object.entries(options ?? {}).filter(([name, value]) => usual[name] !== value);
+  const entries = Object.entries(options ?? {}).filter(([name, value]) => entryOf(usual, name) !== value);
   return entries.length ? { options: Object.fromEntries(entries) } : {};
 }
 
@@ -50,7 +51,7 @@ function numbersOf({ type, options = {} }: Transition): readonly [kind: number, 
   if (type === 'cut' && !flag(options['thruBlk'])) return [SMOOTH_FADE, 0]; // there is none that is not also "no transition"
   for (const [kind, [name, directions, usual]] of Object.entries(KINDS)) {
     if (name !== type) continue;
-    const wanted = { ...usual, ...options }, found = directions.findIndex((direction) => direction && Object.entries(direction).every(([key, value]) => same(wanted[key], value)));
+    const wanted = { ...usual, ...options }, found = directions.findIndex((direction) => direction && Object.entries(direction).every(([key, value]) => same(entryOf(wanted, key), value)));
     if (found >= 0 && (Number(kind) !== SMOOTH_FADE || !flag(options['thruBlk']))) return [Number(kind), found];
   }
   return [SMOOTH_FADE, 0];                 // the many that came later: PowerPoint too shows a fade then

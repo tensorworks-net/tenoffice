@@ -4,6 +4,7 @@
 // The differences: places are in brackets, with a dot before the cell; arguments are separated by ;, the values of an
 // array by ; and its rows by |; both of two places is ~, what they share is !. Functions that are not in the standard have
 // the name of who made them in front.
+import { entryOf } from '../../core/entries.ts';
 import type { Workbook } from '../model.ts';
 import type { CellRange } from '../grid.ts';
 import { areaName, parseArea, parseRange, prefixName, rangeName, sameName, type SheetPrefix } from '../refs.ts';
@@ -41,7 +42,7 @@ const OF_MICROSOFT = new Set(('AGGREGATE ANCHORARRAY ARRAYTOTEXT BETA.DIST BETA.
   + 'UNIQUE VALUETOTEXT VAR.P VAR.S VSTACK WEBSERVICE WEIBULL.DIST WORKDAY.INTL WRAPCOLS WRAPROWS XLOOKUP XMATCH Z.TEST').split(' '));
 
 function functionName(name: string): string {
-  return NAMES[name.toUpperCase()] ?? name.replace(/^(?:COM\.MICROSOFT|ORG\.LIBREOFFICE|ORG\.OPENOFFICE|COM\.SUN\.STAR\.SHEET\.ADDIN\.ANALYSIS\.GET|COM\.SUN\.STAR\.SHEET\.ADDIN\.\w+\.GET)\.?/i, '')
+  return entryOf(NAMES, name.toUpperCase()) ?? name.replace(/^(?:COM\.MICROSOFT|ORG\.LIBREOFFICE|ORG\.OPENOFFICE|COM\.SUN\.STAR\.SHEET\.ADDIN\.ANALYSIS\.GET|COM\.SUN\.STAR\.SHEET\.ADDIN\.\w+\.GET)\.?/i, '')
     .replace(/^(?:_XLFN\.|_XLWS\.|_XLPM\.)+/i, '');
 }
 function openName(name: string): string {

@@ -3,6 +3,7 @@
 // loaded when somebody works on one.
 import type { Media } from '../../../document/document.ts';
 import type { Edit, Path } from '../../../document/op.ts';
+import { entryOf } from '../../../entries.ts';
 import { elements, parseXml, writeXml, xml } from '../../../package/xml.ts';
 import { isParagraph, paragraph, type Paragraph, type RichText } from '../../../text/text.ts';
 import type { DiagramFrame, DiagramPoint, Frame, Shape } from '../../model.ts';
@@ -44,7 +45,7 @@ const nameIn = (media: Media | undefined): string | undefined => {
 // The layout, colors and style of a diagram, by the ids of those above. One that is not among them has its own.
 export function looksOf(document: { readonly media: Readonly<Record<string, Media>> }, selection: DiagramSelection): { readonly [K in Part]?: string } {
   const parts = diagramIn(document, selection)?.parts ?? {};
-  return Object.fromEntries((['layout', 'colors', 'style'] as const).flatMap((part) => { const name = nameIn(document.media[parts[part] ?? '']); return name === undefined ? [] : [[part, name]]; }));
+  return Object.fromEntries((['layout', 'colors', 'style'] as const).flatMap((part) => { const name = nameIn(entryOf(document.media, parts[part] ?? '')); return name === undefined ? [] : [[part, name]]; }));
 }
 
 const partFor = (draft: Draft<unknown>, part: Part, id: string): string | undefined => {
@@ -118,7 +119,7 @@ const EMPTY_DATA = new TextEncoder().encode(writeXml(xml('dgm:dataModel', null,
   xml('dgm:ptLst', null, xml('dgm:pt', { modelId: '{00000000-0000-4000-A000-000000000001}', type: 'doc' }, xml('dgm:prSet'), xml('dgm:spPr'))), xml('dgm:cxnLst'), xml('dgm:bg'), xml('dgm:whole'))));
 
 function diagramOf(draft: Draft<unknown>, frame: Frame, { layout = 'default', colors = 'accent1_2', style = 'simple1' }: DiagramChoice, points?: readonly DiagramPoint[]): Omit<DiagramFrame, 'id'> {
-  const found = LAYOUTS.find(({ id }) => id === layout) ?? LAYOUTS[0]!, start = START[found.id] ?? START[found.category] ?? (() => [blank(0), blank(0), blank(0)]);
+  const found = LAYOUTS.find(({ id }) => id === layout) ?? LAYOUTS[0]!, start = entryOf(START, found.id) ?? entryOf(START, found.category) ?? (() => [blank(0), blank(0), blank(0)]);
   const parts = Object.fromEntries((Object.entries({ layout: found.id, colors, style }) as [Part, string][]).flatMap(([part, id]) => { const media = partFor(draft, part, id); return media === undefined ? [] : [[part, media]]; }));
   // It has not been drawn from anything yet.
   return {

@@ -1,6 +1,7 @@
 // OpenDocument says how things look in attributes of a few elements: style:text-properties, style:paragraph-properties
 // and so on. A list of codecs reads such an element into the model, and writes it from there; each looks after some of
 // the attributes. What none looks after goes, as XML, into `extra`, but for what says nothing of use here.
+import { entryOf, setEntry } from '../entries.ts';
 import { elements, parseXml, serialize, xml, type XmlElement, type XmlNode } from '../package/xml.ts';
 import { boolean, length, percent, toBoolean, toLength, toPercent, type Attributes, type Mutable, type Words } from './values.ts';
 
@@ -17,12 +18,12 @@ export const property = <P, K extends keyof P, R, W>(
 ): Codec<P, R, W> => ({
   names: [name],
   read(attributes, props, context) {
-    const text = attributes[name], value = text === undefined ? undefined : read(text, context, attributes);
+    const text = entryOf(attributes, name), value = text === undefined ? undefined : read(text, context, attributes);
     if (value !== undefined) props[key] = value;
   },
   write(props, out, context) {
     const value = props[key];
-    if (value !== undefined && value !== null) out[name] = write(value, context);
+    if (value !== undefined && value !== null) setEntry(out, name, write(value, context));
   },
 });
 
@@ -55,8 +56,8 @@ export function readProps<P extends { readonly extra?: string }, R, W>(element: 
   const known = namesOf(codecs);
   let rest: Record<string, string> | undefined;
   for (const name in attributes) {
-    if (known.has(name) || noise.names.has(name) || name.startsWith('xmlns') || noise.usual[name]?.includes(attributes[name]!)) continue;
-    (rest ??= {})[name] = attributes[name]!;
+    if (known.has(name) || noise.names.has(name) || name.startsWith('xmlns') || entryOf(noise.usual, name)?.includes(entryOf(attributes, name)!)) continue;
+    setEntry(rest ??= {}, name, entryOf(attributes, name)!);
   }
   const children = [...elements(element)].filter(({ name }) => !known.has(name) && !noise.names.has(name));
   if (rest || children.length) props.extra = serialize(xml(element.name, rest, children));

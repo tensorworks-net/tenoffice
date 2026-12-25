@@ -1,5 +1,6 @@
 // The 54 preset patterns: eight rows of eight pixels, the leftmost in the highest bit, as Windows has always drawn them.
 import type { Rgba } from '../../color.ts';
+import { entryOf } from '../../entries.ts';
 import { rectPath, solid, type PathCommand, type PatternPaint } from '../../paint/scene.ts';
 
 export const PATTERNS: Readonly<Record<string, string>> = {
@@ -24,7 +25,7 @@ const PIXEL = 0.75;
 export const PATTERN_SIZE = 8 * PIXEL;
 
 export function patternPaint(preset: string, foreground: Rgba, background: Rgba): PatternPaint {
-  const rows = (PATTERNS[preset] ?? PATTERNS['pct50']!).match(/../g)!.map((row) => parseInt(row, 16));
+  const rows = (entryOf(PATTERNS, preset) ?? PATTERNS['pct50']!).match(/../g)!.map((row) => parseInt(row, 16));
   const path: PathCommand[] = [];
   for (const [y, row] of rows.entries()) {
     for (let x = 0; x < 8; x++) {

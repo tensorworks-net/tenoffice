@@ -10,7 +10,7 @@ import { prefixName, sameName } from '../../refs.ts';
 import { escape } from '../../xlsx/fields.ts';
 import { writeFormula } from '../../xlsx/formula.ts';
 import { NONE, readNullable, readText } from '../fields.ts';
-import { nameAt } from '../pivot-names.ts';
+import { nameAt } from '../../biff/pivot-names.ts';
 import { RECORD, Records } from '../records.ts';
 
 const LOST = '#REF!', UNKNOWN = '#NAME?';

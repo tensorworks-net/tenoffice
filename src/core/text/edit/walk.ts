@@ -1,5 +1,6 @@
 // Every rich text there is in a document or a part of it, however deep: cells, headers, notes, the text of shapes.
 import type { Path } from '../../document/op.ts';
+import { entryOf } from '../../entries.ts';
 import { embeds, isRichText, type RichText } from '../text.ts';
 
 export interface TextAt {
@@ -14,5 +15,5 @@ export function* textsIn(value: unknown, path: Path = []): Generator<TextAt> {
     for (const { offset, embed } of embeds(value)) yield* textsIn(embed, [...path, offset]);
   } else if (Array.isArray(value)) {
     if (typeof value[0] === 'object') for (let i = 0; i < value.length; i++) yield* textsIn(value[i], [...path, i]);
-  } else for (const key in value) yield* textsIn((value as Record<string, unknown>)[key], [...path, key]);
+  } else for (const key in value) yield* textsIn(entryOf(value as Record<string, unknown>, key), [...path, key]);
 }

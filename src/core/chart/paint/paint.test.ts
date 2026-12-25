@@ -217,13 +217,17 @@ describe('names of categories', () => {
   };
   // How much the texts are turned, and how many there are.
   const turns = (items: readonly Item[]): number[] => [...new Set(items.flatMap((item) => (item.type === 'group' && item.transform ? [Math.round((Math.atan2(item.transform[1], item.transform[0]) * 180) / Math.PI)] : [])))];
-  const count = (items: readonly Item[]): number => items.filter((item) => item.type === 'text').length;
+  const count = (items: readonly Item[]): number => items.filter((item) => item.type === 'text' && item.fill).length;
 
   test('lie flat if they fit, break into lines, and are turned after that', () => {
     expect([turns(named('A', 5)), count(named('A', 5))]).toEqual([[], 5]);
     expect([turns(named('Somewhere far', 6)), count(named('Somewhere far', 6))]).toEqual([[], 12]);
     expect(turns(named('Somewhereveryfar', 12))).toEqual([-45]);
     expect(turns(named('Somewhereveryfar', 30))).toEqual([-90]);
+  });
+  test('stand where they are in groups', () => {
+    const names = { ...data(...Array.from({ length: 12 }, (_, i) => `Somewhereveryfar ${i}`)), levels: [['North', ...Array.from({ length: 11 }, (_, i) => (i === 5 ? 'South' : null))]] };
+    expect(turns([...everyItem(painted(chart({}, [series(0, 'Ann', names, data(...Array.from({ length: 12 }, () => 1)))])).scene)])).toEqual([-90]);
   });
   test('go by what the axis says', () => {
     expect(count(named('A', 10, { labelEvery: 3 }))).toBe(4);
@@ -345,6 +349,13 @@ describe('every type of plot', () => {
       const { x, y, width, height } = itemBounds(item);
       expect(x > -30 && y > -30 && x + width < 430 && y + height < 330, JSON.stringify(item).slice(0, 200)).toBe(true);
     }
+  });
+
+  test('the wall of the slice at the front of a pie in space hides the cut of its neighbor', () => { // 3D Pie-O12-PPT-Charts.pptx
+    const order = (...values: number[]): unknown[] => [...everyItem(painted(chart({ ...solid, type: 'pie' }, [series(0, 'Ann', NAMES, data(...values))], { axes: [] })).scene)]
+      .flatMap(({ source }) => (typeof source === 'object' && source && 'point' in source ? [source.point] : [])).slice(0, values.length);
+    expect(order(59, 23, 18)).toEqual([2, 1, 0]);
+    expect(order(18, 23, 59)).toEqual([0, 1, 2]);
   });
 
   test('the names of the series in a contour are where the categories end', () => {

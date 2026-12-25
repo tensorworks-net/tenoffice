@@ -1,5 +1,6 @@
 // What to use for a font that a document names and that is not here. First come fonts with the same widths, then ones
 // that look alike, then whatever there is of its kind.
+import { entryOf } from '../entries.ts';
 import type { DocumentFonts } from './document-fonts.ts';
 
 export type FontKind = 'sans' | 'serif' | 'mono' | 'script' | 'symbol';
@@ -167,7 +168,7 @@ export function kindByPanose(panose: readonly number[]): FontKind | undefined {
 // The usual name of a font that goes by several, in small letters.
 export const canonicalName = (family: string): string => {
   const name = plain(family);
-  return (Object.hasOwn(SAME, name) ? SAME[name]! : name).toLowerCase();
+  return (entryOf(SAME, name) ?? name).toLowerCase();
 };
 
 // Whether what `Fonts.resolve` gave for a family is the font itself: by its name, or as the one that came in the document,
@@ -202,7 +203,7 @@ function* writtenNames(family: string): Generator<string> {
 function alike(family: string, { substitutes }: SubstituteOptions): string[] {
   return [family.trim().replace(/^@/, ''), ...[family, ...writtenNames(family)].flatMap((each) => {
     const name = plain(each), usual = canonicalName(each);
-    return [...(substitutes?.[name] ?? []), each.trim().replace(/^@/, ''), ...(usual !== name ? [SAME[name]!] : []),
+    return [...(entryOf(substitutes, name) ?? []), each.trim().replace(/^@/, ''), ...(usual !== name ? [entryOf(SAME, name)!] : []),
       ...(BY_NAME.get(usual) ?? BY_NAME.get(name) ?? [])];
   })];
 }

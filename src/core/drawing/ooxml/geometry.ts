@@ -1,7 +1,8 @@
 // Outlines: a:prstGeom, a shape by its name, and a:custGeom, one drawn out. Also a:xfrm, the box that they fill.
+import { entryOf } from '../../entries.ts';
 import type { AdjustHandle, AdjustRange, Coordinate, CustomGeometry, Frame, Geometry, GeometryCommand, GeometryPath } from '../model.ts';
 import { attribute, child, elements, xml, type XmlElement } from '../../package/xml.ts';
-import { angle, bool, defined, length, localName, number, toAngle, toLength } from './values.ts';
+import { angle, bool, defined, length, localName, number, toAngle, toLength, unlessEmpty } from './values.ts';
 
 // ---- the box ----
 
@@ -68,7 +69,7 @@ function readCommand(element: XmlElement): GeometryCommand[] {
   const name = localName(element);
   if (name === 'close') return [['close']];
   if (name === 'arcTo') return [['arcTo', coordinate(element, 'wR'), coordinate(element, 'hR'), coordinate(element, 'stAng'), coordinate(element, 'swAng')]];
-  const kind = POINTS[name];
+  const kind = entryOf(POINTS, name);
   if (!kind) return [];
   const points = [...elements(element, 'a:pt')].flatMap((point) => [coordinate(point, 'x'), coordinate(point, 'y')]);
   return points.length === COUNT[kind] * 2 ? [[kind, ...points] as unknown as GeometryCommand] : [];
@@ -86,9 +87,9 @@ function readCustom(element: XmlElement): CustomGeometry {
   const rect = child(element, 'a:rect');
   return defined<CustomGeometry>({
     adjust: readAdjustments(child(element, 'a:avLst')),
-    guides: guides.length ? guides : undefined,
-    handles: handles.length ? handles : undefined,
-    sites: sites.length ? sites : undefined,
+    guides: unlessEmpty(guides),
+    handles: unlessEmpty(handles),
+    sites: unlessEmpty(sites),
     textRect: rect && { left: coordinate(rect, 'l'), top: coordinate(rect, 't'), right: coordinate(rect, 'r'), bottom: coordinate(rect, 'b') },
     paths: [...elements(child(element, 'a:pathLst'), 'a:path')].map((path) => {
       const fill = attribute(path, 'fill');

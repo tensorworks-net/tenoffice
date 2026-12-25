@@ -338,6 +338,7 @@ export interface TextBody {
   readonly verticalOverflow?: 'overflow' | 'clip' | 'ellipsis';
   readonly warp?: { readonly preset: string; readonly adjust?: Readonly<Record<string, number>> }; // WordArt
   readonly fromWordArt?: boolean;          // of the older kind: a line that it follows is filled from end to end
+  readonly fullLines?: boolean;            // of that kind: its form is filled by the lines with the room around their letters, and not by the letters
   readonly scene3d?: string;
   readonly flat?: boolean;                 // it is not turned by the camera that looks at the shape
   readonly extra?: string;

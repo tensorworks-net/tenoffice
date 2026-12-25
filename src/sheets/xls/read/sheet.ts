@@ -1,7 +1,8 @@
 // One sheet: the records of its cells, and those of everything else, each to the part of the reader that knows them.
+import { setEntry } from '../../../core/entries.ts';
 import { GridBuilder } from '../../grid.ts';
 import type { KeptPart } from '../../../core/document/document.ts';
-import type { CellFormat, CellValue, Sheet } from '../../model.ts';
+import type { CellFormat, CellValue, PivotCache, Sheet } from '../../model.ts';
 import { rangeName } from '../../refs.ts';
 import type { Reader } from '../../../core/ole/biff/bytes.ts';
 import { readBackground } from '../bitmap.ts';
@@ -22,7 +23,7 @@ import type { LinkReader } from './links.ts';
 import type { ReadFormula } from './objects.ts';
 import { drawingReader } from './old-objects.ts';
 import { pageHandlers } from './page.ts';
-import { readPivotTables } from './pivots.ts';
+import { readPivotTables } from '../pivots/index.ts';
 import type { StyleReader } from './styles.ts';
 import { toEdges, viewHandlers, type SheetDraft } from './view.ts';
 
@@ -40,6 +41,8 @@ export interface Shared {
   readonly headerPictures: HeaderPictureReader;
   readonly also: Handlers;                                     // records of the workbook that are in the sheets
   readonly kept: Record<string, KeptPart>;                     // goes in here
+  readonly pivotCaches: Readonly<Record<string, PivotCache>>;
+  readonly differential: (format: CellFormat) => number;       // its place among those of the workbook
 }
 
 type Mutable<T> = { -readonly [K in keyof T]: T[K] };
@@ -71,20 +74,21 @@ export function readSheet(
   const formula: ReadFormula = (reader, size) => linkReader.formula(reader, size, links);
   const chartNeeds: ChartNeeds = { ...shared.drawings, formula };
   const drawings = drawingReader(context, shared.drawings, formula, (records) => readChart(records, context, chartNeeds)?.chart);
-  const keeper = context.biff === 8 ? new RecordKeeper('sheet') : undefined;
+  const keeper = new RecordKeeper('sheet');
   let chart: SizedChart | undefined;
   if (kind === CHART) chart = readChart(records, context, chartNeeds, other);
   else while (records.move()) {
     if (records.type === RECORD.EOF) break;
-    if (cells.read(records) || drawings.read(records, name) || keeper?.take(records)) continue;
+    if (cells.read(records) || drawings.read(records, name) || (context.biff >= 5 && keeper.take(records))) continue;
     if (isBof(records.number)) records.leave();
     else other(records);
   }
   cells.end();
   for (const part of parts) part.end();
   const code = (number: number): string | undefined => styles.code(number);
-  const pivots = readPivotTables(keeper?.get('pivots'), code, context);
-  for (const [part, { type, data }] of keeper?.parts(id) ?? []) shared.kept[part] = { type, data: withFormats(data, code) };
+  const { pivotCaches, differential } = shared;
+  const pivots = readPivotTables(keeper.get('pivots'), { context, code, caches: pivotCaches, differential });
+  if (context.biff === 8) for (const [part, { type, data }] of keeper.parts(id)) setEntry(shared.kept, part, { type, data: withFormats(data, code) });
   const { view, page, isDialog, ...rest } = sheet, built = grid.build();
   const found = drawings.finish(sheetAxes(built, sheet.defaults, styles.font(0)));
   if (chart) {

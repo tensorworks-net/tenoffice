@@ -1,5 +1,6 @@
 // From text to tree. From tight to loose: `:`, a space (what two ranges share), `,` (both, only within parentheses), signs,
 // %, ^, * and /, + and -, &, comparisons. A sign binds tighter than ^, so -2^2 is 4. All of them go from left to right.
+import { entryOf } from '../../core/entries.ts';
 import type { ErrorCode } from '../model.ts';
 import { parseArea, scanPrefix, type SheetPrefix } from '../refs.ts';
 import type { BinaryOperator, CallNode, Constant, Node, TableNode, TablePart } from './ast.ts';
@@ -105,7 +106,7 @@ class Parser {
         left = { type: 'call', callee: left, ...this.#args() };
         continue;
       }
-      const power = token?.type === 'operator' ? POWERS[token.text] : token?.type === ',' && union ? UNION : undefined;
+      const power = token?.type === 'operator' ? entryOf(POWERS, token.text) : token?.type === ',' && union ? UNION : undefined;
       if (power === undefined || power < least) return left;
       this.#index++;
       left = { type: 'binary', operator: token!.text as BinaryOperator, left, right: this.#expression(power + 1, union) };
@@ -246,7 +247,7 @@ export function parseTable(text: string): TableNode {
   const inner = text.slice(open + 1, text.endsWith(']') ? -1 : undefined);
   const parts: TablePart[] = [], columns: string[] = [];
   const add = (item: string): void => {
-    const part = PARTS[item.toLowerCase()];
+    const part = entryOf(PARTS, item.toLowerCase());
     if (part) parts.push(part);
     else if (item !== '') columns.push(item.replace(/'(.)/gs, '$1'));
   };

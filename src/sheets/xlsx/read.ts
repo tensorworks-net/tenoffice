@@ -6,6 +6,7 @@ import { PROPERTY_RELATIONSHIPS, readProperties } from '../../core/document/ooxm
 import { OFFICE_THEME } from '../../core/drawing/office-theme.ts';
 import { forPart, MediaReader, type ReadContext } from '../../core/drawing/ooxml/context.ts';
 import { readTheme } from '../../core/drawing/ooxml/theme.ts';
+import { entryOf, setEntry } from '../../core/entries.ts';
 import { DamagedError } from '../../core/error.ts';
 import { Package } from '../../core/package/opc.ts';
 import { attribute, child, decodeXml, elements, scanXml, serialize, textContent, writeXml, xml, type XmlElement, type XmlNode } from '../../core/package/xml.ts';
@@ -39,7 +40,7 @@ export interface PartSource {
 export const XML_SOURCE: PartSource = {
   format: 'xlsx',
   xml: (file, part) => file.xml(part),
-  sheet: (file, part, cells) => { const data = file.data(part); return data?.length ? readCells(decodeXml(data), cells) : undefined; },
+  sheet: (file, part, cells) => readCells(file.text(part), cells),
 };
 
 export const CALCULATION: Fields<CalculationSettings> = {
@@ -116,14 +117,17 @@ export function readPackage(file: Package, options: ReadOptions = {}, source: Pa
       const element = source.xml(file, records);
       return element && writeXml(element, { prefix: 'x' });
     });
-    if (root) pivotCaches[cache.id] = readPivotCache(root, (element) => keeper.keep(keepCodes(element, styles.code), cache.part), recordsText || undefined);
+    if (root) setEntry(pivotCaches, cache.id, readPivotCache(root, (element) => keeper.keep(keepCodes(element, styles.code), cache.part), recordsText || undefined, styles.code, date1904));
   }
 
   const slicerCaches = readSlicerCaches(file, part, load, Object.values(pivotCaches));
   const context: SheetContext = {
     source, drawing, keeper, attempt, load, differentials: styles.differentials,
     sink: { strings, phonetics, formats: styles.formats, dynamic: metadata.dynamic, keepsMetadata: metadata.hasMore, ...richValues, date1904 },
-    code: styles.code, cacheOf: (name) => caches.find((one) => one.part.toLowerCase() === name.toLowerCase())?.id, tableId: claimer(), slicerCaches,
+    code: styles.code, cacheOf(name) {
+      const id = caches.find((one) => one.part.toLowerCase() === name.toLowerCase())?.id, found = id === undefined ? undefined : entryOf(pivotCaches, id);
+      return id === undefined ? undefined : { id, fields: found?.fields ?? [] };
+    }, tableId: claimer(), slicerCaches,
   };
   const activeSheet = Number(attribute(child(workbook, 'x:bookViews', 'x:workbookView'), 'activeTab') ?? 0);
   const read = sheets.map((one, i): Sheet => {
@@ -147,11 +151,11 @@ export function readPackage(file: Package, options: ReadOptions = {}, source: Pa
   const extra = [rest && keeper.keep(rest, part), styles.rest && keeper.keep(styles.rest, file.related(part, 'styles')!), peopleRoot && keepPeople(peopleRoot)].filter(Boolean).join('');
 
   for (const { id, type, target, external, uri } of file.relationships(part)) {
-    if (!external && !keeper.parts[target] && (!MODELED.has(type) || (type === 'sheetMetadata' && metadata.hasMore))) keeper.part(target, { source: WORKBOOK, id, type, ...(uri && { uri }) });
+    if (!external && !entryOf(keeper.parts, target) && (!MODELED.has(type) || (type === 'sheetMetadata' && metadata.hasMore))) keeper.part(target, { source: WORKBOOK, id, type, ...(uri && { uri }) });
   }
   // Written as the writer does, which may add to it
-  const keptMetadata = metadataPart === undefined ? undefined : keeper.parts[metadataPart];
-  if (keptMetadata && metadataRoot && source === XML_SOURCE) keeper.parts[metadataPart!] = { ...keptMetadata, data: new TextEncoder().encode(writeXml(metadataRoot, { prefix: 'x' })) };
+  const keptMetadata = metadataPart === undefined ? undefined : entryOf(keeper.parts, metadataPart);
+  if (keptMetadata && metadataRoot && source === XML_SOURCE) setEntry(keeper.parts, metadataPart!, { ...keptMetadata, data: new TextEncoder().encode(writeXml(metadataRoot, { prefix: 'x' })) });
   for (const { id, type, target, external, uri } of file.relationships('')) {
     if (!external && !MODELED_BY_FILE.has(type)) keeper.part(target, { source: '', id, type, ...(uri && { uri }) });
   }
@@ -237,7 +241,7 @@ function readStrings(file: Package, part: string, source: PartSource): { readonl
   type Building = { readonly name: string; readonly attributes: Record<string, string>; readonly children: XmlNode[] };
   let current: Building | undefined;
   const stack: Building[] = [];
-  scanXml(decodeXml(file.data(part) ?? new Uint8Array()), {
+  scanXml(file.text(part), {
     open(name, attributes) {
       const element = { name, attributes, children: [] };
       if (current) {

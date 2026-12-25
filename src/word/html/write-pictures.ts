@@ -3,6 +3,7 @@
 import { toBase64 } from '../../core/base64.ts';
 import type { Media } from '../../core/document/document.ts';
 import type { Drawing, ImageFill } from '../../core/drawing/model.ts';
+import { entryOf } from '../../core/entries.ts';
 import type { Fonts } from '../../core/fonts/fonts.ts';
 import { html } from '../../core/html/write.ts';
 import type { XmlNode } from '../../core/package/xml.ts';
@@ -37,7 +38,7 @@ export class PictureWriter {
     const { theme, media } = this.#document, drawings = new Set(texts.flatMap((text) => [...embedsIn(text)]).flatMap(({ embed }) => (embed.type === 'drawing' ? [(embed as InlineDrawing).drawing] : [])));
     if (!drawings.size) return;
     const [{ imagesIn, loadImages }, { toSvg }] = await Promise.all([import('../../core/paint/images.ts'), import('../../core/paint/svg.ts')]), loading = { fonts, decode: undecoded };
-    const strange = new Set([...drawings].flatMap((drawing) => [...drawingsIn(drawing)]).flatMap((drawing) => { const id = imageOf(drawing)?.media; return id !== undefined && media[id] && !SHOWN.has(media[id].type) && !this.#urls.has(id) ? [id] : []; }));
+    const strange = new Set([...drawings].flatMap((drawing) => [...drawingsIn(drawing)]).flatMap((drawing) => { const id = imageOf(drawing)?.media; return id !== undefined && entryOf(media, id) && !SHOWN.has(entryOf(media, id)!.type) && !this.#urls.has(id) ? [id] : []; }));
     const images = await loadImages(media, strange, loading);
     for (const id of strange) {
       const image = images.get(id);
@@ -50,7 +51,7 @@ export class PictureWriter {
     ]);
     const environment = {
       fonts, theme, colors: styleSheet(this.#document).colors, ...paintingWith(await loadPainters(this.#document), media, { transparentCharts: true }),
-      images: (id: string) => { const info = media[id] && sniff(media[id].data); return info?.width ? naturalSize(info) : undefined; },
+      images: (id: string) => { const info = entryOf(media, id) && sniff(entryOf(media, id)!.data); return info?.width ? naturalSize(info) : undefined; },
     };
     for (const drawing of others) {
       const { frame } = drawing;
@@ -67,7 +68,7 @@ export class PictureWriter {
   }
   #urlOf({ media, url }: ImageFill): string | undefined {
     if (media === undefined) return url;
-    if (!this.#urls.has(media)) { const source = this.#document.media[media]; this.#urls.set(media, source && (this.#address ? this.#address(media, source) : SHOWN.has(source.type) ? dataUrl(source) : undefined)); }
+    if (!this.#urls.has(media)) { const source = entryOf(this.#document.media, media); this.#urls.set(media, source && (this.#address ? this.#address(media, source) : SHOWN.has(source.type) ? dataUrl(source) : undefined)); }
     return this.#urls.get(media) ?? url;
   }
 
@@ -99,7 +100,7 @@ function floating(anchor: InlineDrawing['anchor'], margin: InlineDrawing['margin
 // What is a block of its own becomes one that may stand in a paragraph.
 const DISPLAY: Readonly<Record<string, string>> = { p: 'block', div: 'block', h1: 'block', h2: 'block', h3: 'block', h4: 'block', h5: 'block', h6: 'block' };
 function inLine(node: XmlNode): XmlNode {
-  if (typeof node === 'string' || !('name' in node) || !DISPLAY[node.name]) return node;
+  if (typeof node === 'string' || !('name' in node) || !entryOf(DISPLAY, node.name)) return node;
   const { style, ...attributes } = node.attributes, level = /^h(\d)$/.exec(node.name)?.[1];
   return html('span', { ...attributes, ...(level && { role: 'heading', 'aria-level': level }), style: `display:block${style ? `;${style}` : ''}` }, node.children);
 }

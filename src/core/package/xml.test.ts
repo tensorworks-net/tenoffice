@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { attribute, child, decodeXml, elements, parseXml, serialize, textContent, writeXml, xml, XmlError } from './xml.ts';
+import { attribute, child, decodePieces, decodeXml, elements, parseXml, scanXml, serialize, textContent, writeXml, xml, XmlError } from './xml.ts';
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 
@@ -80,6 +80,45 @@ test('encodings', () => {
   expect(decodeXml(utf16)).toBe('<a>é</a>');
   const latin = new Uint8Array([...'<?xml version="1.0" encoding="windows-1252"?><a>'].map((c) => c.charCodeAt(0)).concat(0x80, 0x3c, 0x2f, 0x61, 0x3e));
   expect(textContent(parseXml(latin))).toBe('€');
+});
+
+// All that is called back, or the error.
+function events(document: string | Iterable<string>): string[] {
+  const out: string[] = [];
+  try {
+    scanXml(document, { open: (name, attributes) => out.push(`<${name} ${JSON.stringify(attributes)}`), close: (name) => out.push(`>${name}`), text: (text) => out.push(text) });
+  } catch (error) {
+    if (!(error instanceof XmlError)) throw error;
+    out.push(error.message);
+  }
+  return out;
+}
+
+test('a document in pieces is the same, wherever it is cut', () => {
+  const documents = [
+    `<?xml version="1.0"?><!DOCTYPE a [<!ENTITY me "<Eve>">]><!-- <a> <b --><a b="&quot;<x>" c = '>'> x &lt; <!-- c<d --><![CDATA[<&amp;]]]>]]>&me;\r\n<b xmlns="${W}" xmlns:q="urn:q" q:d="1"><c/ ></b ></a>`,
+    `<a><q:b q:c="<1" xmlns:q="${W}" d='2'/><q:b/></x\n>`, '<abc><d></x >1</d\n><e></eeee></abc>junk<', '<a><b>1</b></a',
+    '', 'x', '<a', '<a b', '<a b=', '<a b=c/>', '<a b="<c', '</a>', '<a><b></a>', '<a><!-- <b> ', '<a><![CDATA[<', '<!DOCTYPE a [<!--', '<!', '<?xml', '<a>text',
+  ];
+  for (const document of documents) {
+    const whole = events(document);
+    for (let size = 1; size < 12; size++) expect(events(document.match(new RegExp(`[^]{1,${size}}`, 'g')) ?? []), `${document} by ${size}`).toEqual(whole);
+    for (let at = 0; at <= document.length; at++) expect(events([document.slice(0, at), '', document.slice(at)]), `${document} at ${at}`).toEqual(whole);
+  }
+});
+
+test('something long in many pieces is not gone through again with each', () => {
+  function* pieces() { yield '<a><![CDATA['; for (let i = 0; i < 20_000; i++) yield '<'.repeat(1000); yield ']]></a>'; }
+  const start = performance.now();
+  expect(textContent(parseXml(pieces()))).toHaveLength(20_000_000);
+  expect(performance.now() - start).toBeLessThan(10_000); // it takes a tenth of a second, or many minutes
+});
+
+test('encodings in pieces', () => {
+  const bytes = new TextEncoder().encode(`<?xml version="1.0" encoding="utf-8"?>${' '.repeat(100)}<a>é€😀\ufeff</a>`), wide = new Uint8Array(new Uint16Array([...'\ufeff<a>é€</a>'].map((c) => c.charCodeAt(0))).buffer);
+  for (let at = 100; at < bytes.length; at++) expect(textContent(parseXml(decodePieces([bytes.subarray(0, at), bytes.subarray(at)])))).toBe('é€😀\ufeff');
+  expect(textContent(parseXml(decodePieces([wide.subarray(0, 9), wide.subarray(9)])))).toBe('é€');
+  expect([...decodePieces([])]).toEqual([]);
 });
 
 test('building and writing', () => {

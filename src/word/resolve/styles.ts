@@ -1,5 +1,6 @@
 // A document's styles, ready to be looked up: each with all it is based on. Remembered for as long as the document's styles,
 // defaults and theme are the same objects, so an edit of the text costs nothing here.
+import { entryOf } from '../../core/entries.ts';
 import type { CharacterProps, ParagraphProps } from '../../core/text/properties.ts';
 import type { ColorContext } from '../../core/color.ts';
 import { isEmpty } from '../../core/text/text.ts';
@@ -38,7 +39,7 @@ export function styleSheet(document: WordDocument): StyleSheet {
 
 function makeSheet(document: WordDocument): StyleSheet {
   const { styles, theme, settings } = document;
-  const defaultOf = (type: Style['type']): string | undefined => Object.keys(styles).findLast((id) => styles[id]!.type === type && styles[id]!.default);
+  const defaultOf = (type: Style['type']): string | undefined => Object.keys(styles).findLast((id) => entryOf(styles, id)!.type === type && entryOf(styles, id)!.default);
   const chains = new Map<string, readonly Style[]>(), characters = new Map<string, CharacterProps>(), tables = new Map<string, TableStyle>();
   const levels = new Map<string, ListLevel | undefined>();
 
@@ -46,10 +47,10 @@ function makeSheet(document: WordDocument): StyleSheet {
     if (id === undefined) return [];
     let found = chains.get(id);
     if (!found) {
-      const list: Style[] = [], seen = new Set<string>(), type = styles[id]?.type;
-      for (let next: string | undefined = id; next !== undefined && !seen.has(next) && list.length < DEEPEST; next = styles[next]?.basedOn) {
+      const list: Style[] = [], seen = new Set<string>(), type = entryOf(styles, id)?.type;
+      for (let next: string | undefined = id; next !== undefined && !seen.has(next) && list.length < DEEPEST; next = entryOf(styles, next)?.basedOn) {
         seen.add(next);
-        const style = styles[next];
+        const style = entryOf(styles, next);
         if (!style || style.type !== type) break;
         list.unshift(style);
       }
@@ -114,24 +115,24 @@ function mergeTableStyle(below: TableStyle, style: Style): TableStyle {
 // The definition a list goes by. One may leave it to a list style, which has the list with the definition.
 export function definitionOf(document: WordDocument, id: string): ListDefinition | undefined {
   const { lists, listDefinitions, styles } = document;
-  if (!lists[id]) return STANDING_LISTS[id] ?? (isEmpty(lists) ? PLAIN_LIST : undefined);
+  if (!entryOf(lists, id)) return entryOf(STANDING_LISTS, id) ?? (isEmpty(lists) ? PLAIN_LIST : undefined);
   const seen = new Set<string>();
-  for (let list: List | undefined = lists[id]; list && !seen.has(list.definition); ) {
+  for (let list: List | undefined = entryOf(lists, id); list && !seen.has(list.definition); ) {
     seen.add(list.definition);
-    const definition: ListDefinition | undefined = listDefinitions[list.definition];
+    const definition: ListDefinition | undefined = entryOf(listDefinitions, list.definition);
     if (!definition?.numberingStyle || definition.levels.length) return definition;
-    const linked: string | undefined = styles[definition.numberingStyle]?.paragraph?.list?.id;
+    const linked: string | undefined = entryOf(styles, definition.numberingStyle)?.paragraph?.list?.id;
     const own = Object.values(listDefinitions).find((other) => other.styleLink === definition.numberingStyle);
     if (own?.levels.length) return own;
     if (linked === undefined) return definition;
-    list = lists[linked];
+    list = entryOf(lists, linked);
   }
   return undefined;
 }
 
 // Where the list starts anew when it is first met, if it does.
 export const ownStart = ({ lists }: WordDocument, id: string, level: number): number | undefined =>
-  (isEmpty(lists) && !STANDING_LISTS[id] ? 1 : lists[id]?.overrides?.[level]?.start);
+  (isEmpty(lists) && !entryOf(STANDING_LISTS, id) ? 1 : entryOf(lists, id)?.overrides?.[level]?.start);
 
 // In a document that defines no lists at all, all that it asks for are this one.
 const PLAIN_LIST: ListDefinition = {
@@ -143,7 +144,7 @@ const PLAIN_LIST: ListDefinition = {
 // A level as a list has it. An override replaces it whole, but for where to start and restart: Word keeps to the definition's
 // ([MS-OI29500] 2.1.282, 2.1.292).
 function findLevel(document: WordDocument, id: string, index: number): ListLevel | undefined {
-  const level = definitionOf(document, id)?.levels[index], own = document.lists[id]?.overrides?.[index]?.level;
+  const level = definitionOf(document, id)?.levels[index], own = entryOf(document.lists, id)?.overrides?.[index]?.level;
   if (!own) return level;
   const { start: _start, restart: _restart, ...rest } = own;
   return { ...rest, ...(level?.start !== undefined && { start: level.start }), ...(level?.restart !== undefined && { restart: level.restart }) };
@@ -152,7 +153,7 @@ function findLevel(document: WordDocument, id: string, index: number): ListLevel
 // The lists that fields count in without there being any in the document (§17.16.5.33), by their names.
 const FORMATS: Readonly<Record<string, string>> = { 1: 'decimal', a: 'lowerLetter', i: 'lowerRoman', A: 'upperLetter', I: 'upperRoman' };
 const standing = (labels: string): ListDefinition => ({
-  levels: labels.split(' ').map((label, level) => ({ start: 1, format: FORMATS[label.replace(/\W/g, '')]!, text: label.replace(/\w/, `%${level + 1}`) })),
+  levels: labels.split(' ').map((label, level) => ({ start: 1, format: entryOf(FORMATS, label.replace(/\W/g, ''))!, text: label.replace(/\w/, `%${level + 1}`) })),
 });
 export const STANDING_LISTS: Readonly<Partial<Record<string, ListDefinition>>> = {
   NumberDefault: standing('1) a) i) (1) (a) (i) 1. a. i.'),

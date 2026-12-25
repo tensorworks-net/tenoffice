@@ -1,5 +1,6 @@
 // The properties that say what a drawing of our model looks like: the opposite of what read.ts makes of them.
 import { resolveColor, type Color } from '../../color.ts';
+import { entryOf } from '../../entries.ts';
 import type { PathData } from '../../paint/scene.ts';
 import { PRESET_SHAPES } from '../../drawing/geometry/preset-shapes.ts';
 import { parseDefinition } from '../../drawing/geometry/presets.ts';
@@ -57,7 +58,7 @@ const LOCKS: Readonly<Record<string, keyof ArtProps>> = {
   group: 'fLockAgainstGrouping', aspect: 'fLockAspectRatio', move: 'fLockPosition', rotate: 'fLockRotation', select: 'fLockAgainstSelect', text: 'fLockText',
   points: 'fLockVertices', adjust: 'fLockAdjustHandles', shapeType: 'fLockShapeType', crop: 'fLockCropping', ungroup: 'fLockAgainstUngrouping',
 };
-const locksOf = (locks: readonly string[] = []): ArtProps => Object.fromEntries(locks.flatMap((lock) => (LOCKS[lock] ? [[LOCKS[lock], true]] : [])));
+const locksOf = (locks: readonly string[] = []): ArtProps => Object.fromEntries(locks.flatMap((lock) => (entryOf(LOCKS, lock) ? [[entryOf(LOCKS, lock), true]] : [])));
 
 // ---- outlines ----
 
@@ -77,8 +78,8 @@ const MOVE = 0x4000, CLOSE = 0x6001, END = 0x8000, CURVE = 0x2000, NO_FILL = 0xa
 
 // Anything can be written as points, as it is at this size.
 function freeform(geometry: Geometry, width: number, height: number): ArtProps {
-  const own: Geometry = 'preset' in geometry && PRESET_SHAPES[geometry.preset]
-    ? { custom: { ...parseDefinition(PRESET_SHAPES[geometry.preset]!), ...(geometry.adjust && { adjust: { ...parseDefinition(PRESET_SHAPES[geometry.preset]!).adjust, ...geometry.adjust } }) } } : geometry;
+  const own: Geometry = 'preset' in geometry && entryOf(PRESET_SHAPES, geometry.preset)
+    ? { custom: { ...parseDefinition(entryOf(PRESET_SHAPES, geometry.preset)!), ...(geometry.adjust && { adjust: { ...parseDefinition(entryOf(PRESET_SHAPES, geometry.preset)!).adjust, ...geometry.adjust } }) } } : geometry;
   const { paths, textRect, sites } = resolveGeometry(own, width, height);
   const points: Uint8Array[] = [], segments: number[] = [];
   const point = (x: number, y: number): void => { points.push(bytes('i4', fromEmu(x), fromEmu(y))); };
@@ -305,7 +306,7 @@ function wordArtOf(shape: Shape, host: Host): { readonly type: number; readonly 
     props: {
       ...Object.fromEntries(old.adjust.map((value, i) => [ADJUSTMENTS[i]!, value])),
       gtextUNICODE: paragraphs.map(({ content }) => content.map(({ text }) => text ?? '').join('')).join('\r\n'),
-      gtextFont: first.font?.latin && !first.font.latin.startsWith('+') ? first.font.latin : 'Arial', gtextSize: first.size ?? 36, fGtext: true,
+      gtextFont: first.font?.latin && !first.font.latin.startsWith('+') ? first.font.latin : 'Arial', gtextSize: first.size ?? 36, fGtext: true, gtextFShrinkFit: !shape.body?.fullLines,
       ...(first.bold && { gtextFBold: true }), ...(first.italic && { gtextFItalic: true }), ...(first.underline && first.underline !== 'none' && { gtextFUnderline: true }),
       gtextAlign: TEXT_ALIGN[paragraphs[0]!.props.align ?? 'center'] ?? 1, ...(shape.body?.direction === 'stacked' && { gtextFVertical: true }),
       ...lookOf({ ...(fill && { fill }), ...(line && { line }), ...((first.effects ?? shape.effects) && { effects: first.effects ?? shape.effects! }), ...(scene3d && { scene3d }) }, host, undefined, { fill: true, line: false }),

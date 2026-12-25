@@ -1,5 +1,6 @@
 // xl/metadata.xml says what is special about cells. Of that the model has formulas that spill; the rest (data types, pictures
 // in cells, sets of OLAP cubes) is kept as it is, and cells keep the numbers of what is theirs.
+import { entryOf } from '../../core/entries.ts';
 import { attribute, child, elements, textContent, xml, type XmlElement } from '../../core/package/xml.ts';
 import type { CellPicture, ErrorCode } from '../model.ts';
 import { isYes } from './fields.ts';
@@ -54,7 +55,7 @@ const pick = <T, R>(map: ReadonlyMap<number, T>, get: (value: T) => R | undefine
   new Map([...map].flatMap(([key, value]) => { const found = get(value); return found === undefined ? [] : [[key, found] as const]; }));
 
 export const readErrors = (parts: RichParts): ReadonlyMap<number, ErrorCode> =>
-  pick(richValues(parts), ({ type, part }) => (type === '_error' ? ERRORS[part('errorType') ?? ''] : undefined));
+  pick(richValues(parts), ({ type, part }) => (type === '_error' ? entryOf(ERRORS, part('errorType') ?? '') : undefined));
 
 // Pictures placed in cells, and those that IMAGE() found. Each is a number in a list of its own (MS-XLSX 2.3.6.1).
 export interface PictureLists {

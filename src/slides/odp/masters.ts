@@ -1,12 +1,13 @@
 // Master pages ↔ masters and the layouts on them. The formatting of titles and outlines is in common styles that go by the
 // master's name; files of other programs have none, and there it is that of the text in the master's own title and outline.
+import { entryOf, setEntry } from '../../core/entries.ts';
 import { equal } from '../../core/equal.ts';
 import type { Drawing, ListStyle, Placeholder, TextLevel } from '../../core/drawing/model.ts';
 import { cascadeCharacter } from '../../core/drawing/paint/paragraphs.ts';
 import { OFFICE_THEME } from '../../core/drawing/office-theme.ts';
 import type { ColorMap, Theme } from '../../core/drawing/theme.ts';
 import { fillOf, graphicOf } from '../../core/odf/look.ts';
-import { linesOf, styleOf, withInsets } from '../../core/odf/shapes.ts';
+import { styleOf, withInsets } from '../../core/odf/shapes.ts';
 import type { OdfStyle, OdfStyles } from '../../core/odf/styles.ts';
 import { bodyOf } from '../../core/odf/text.ts';
 import { readTheme } from '../../core/odf/theme.ts';
@@ -70,7 +71,7 @@ export class Masters {
     const key = signature(element), known = page.layouts.get(key);
     if (known) return known;
     const id = String(FIRST_ID + this.#count + Object.keys(this.layouts).length);
-    this.layouts[id] = { ...arrange(element, page.ground), extra: serialize(element) };
+    setEntry(this.layouts, id, { ...arrange(element, page.ground), extra: serialize(element) });
     page.layouts.set(key, id);
     page.master.layouts = [...page.master.layouts, id];
     return id;
@@ -82,7 +83,7 @@ export class Masters {
     const theme = readTheme(child(element, 'loext:theme') ?? this.#styles.default('loext:theme'), fallback), same = Object.entries(this.themes).find(([, one]) => equal(one, theme));
     if (same) return same[0];
     const id = `theme${Object.keys(this.themes).length + 1}`;
-    this.themes[id] = theme;
+    setEntry(this.themes, id, theme);
     return id;
   }
 
@@ -98,7 +99,7 @@ export class Masters {
     const shapes: Drawing[] = [], edges = new Map<Edge, { element: XmlElement; drawing: Drawing }>();
     let contents = 0;
     for (const one of elements) {
-      const kind = KINDS[one.attributes['presentation:class'] ?? ''], within = kind ? undefined : edgeIn(one), edge = kind && isEdge(kind.type) ? kind.type : within && !edges.has(within) ? within : undefined;
+      const kind = entryOf(KINDS, one.attributes['presentation:class'] ?? ''), within = kind ? undefined : edgeIn(one), edge = kind && isEdge(kind.type) ? kind.type : within && !edges.has(within) ? within : undefined;
       if (!kind && !edge) {
         const drawing = reader.read(one);
         if (drawing) shapes.push(drawing);
@@ -126,7 +127,7 @@ export class Masters {
   // Its own, or that of the common style for the backgrounds of a master.
   background(page: XmlElement, common: OdfStyle | undefined, styles: OdfStyles, { input }: PageReader): Background | undefined {
     const { style, look } = pageLook(page, styles);
-    const own = look['draw:fill'] !== undefined && look['draw:fill'] !== 'none' ? fillOf({ attributes: look, themed: (attribute, name) => styles.properties(style, 'style:drawing-page-properties').findLast((layer) => layer.attributes[attribute] !== undefined && child(layer, name)) }, input) : undefined;
+    const own = look['draw:fill'] !== undefined && look['draw:fill'] !== 'none' ? fillOf({ attributes: look, themed: (attribute, name) => styles.properties(style, 'style:drawing-page-properties').findLast((layer) => entryOf(layer.attributes, attribute) !== undefined && child(layer, name)) }, input) : undefined;
     const fill = own ?? (common && fillOf(graphicOf(common, input), input));
     return fill && fill.type !== 'none' ? { fill } : undefined;
   }
@@ -136,7 +137,7 @@ export class Masters {
     const reader = new PageReader(this.#book, this.#styles), { defaultText } = this.#book, { texts } = reader, style = this.#styles.find('presentation', `${page.element.attributes['style:name']}-notes`), edges = new Map<Edge, { element: XmlElement; drawing: Drawing }>();
     const textStyle = relative(texts.full(style ?? this.#styles.find('graphic', 'standard')), []), shapes: Drawing[] = [];
     for (const one of drawingsOf(element)) {
-      const kind = KINDS[one.attributes['presentation:class'] ?? (one.name === 'draw:page-thumbnail' && what === 'notes' ? 'page' : '')], edge = kind && isEdge(kind.type) ? kind.type : undefined;
+      const kind = entryOf(KINDS, one.attributes['presentation:class'] ?? (one.name === 'draw:page-thumbnail' && what === 'notes' ? 'page' : '')), edge = kind && isEdge(kind.type) ? kind.type : undefined;
       if (one.name === 'draw:page-thumbnail' && what === 'handout') continue;
       const drawing = kind ? reader.placeholder(one, { ...kind, index: shapes.length + 1 }, { drawings: [], styles: [edge ? defaultText : textStyle] }, inMaster) : reader.read(one);
       if (!drawing) continue;
@@ -153,7 +154,7 @@ export class Masters {
     return { shapes, text: (edge, fields) => {
       const { element, drawing } = shapes.get(edge)!, key = `${edge} ${JSON.stringify(['header', 'footer', 'date-time'].map((what) => fields({ name: `presentation:${what}`, attributes: {}, children: [] })))}`;
       let found = known.get(key);
-      if (!found) known.set(key, (found = texts.read(child(element, 'draw:text-box') ?? element, styleOf(element, input), [defaultText, drawing.type === 'shape' ? drawing.listStyle : undefined], { lines: linesOf(element, input), ink, fields }).text));
+      if (!found) known.set(key, (found = texts.read(child(element, 'draw:text-box') ?? element, styleOf(element, input), [defaultText, drawing.type === 'shape' ? drawing.listStyle : undefined], { ink, fields }).text));
       return found;
     } };
   }

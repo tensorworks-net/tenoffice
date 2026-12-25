@@ -5,6 +5,7 @@ import { writeKeptParts } from '../../core/document/kept.ts';
 import { writeProperties } from '../../core/document/ooxml-properties.ts';
 import { forPart, MediaWriter, type WriteContext } from '../../core/drawing/ooxml/context.ts';
 import { writeTheme } from '../../core/drawing/ooxml/theme.ts';
+import { entryOf } from '../../core/entries.ts';
 import { Package } from '../../core/package/opc.ts';
 import { restoreElement } from '../../core/package/references.ts';
 import { child, isElement, parseXml, serialize, writeXml, xml, type XmlElement, type XmlNode } from '../../core/package/xml.ts';
@@ -139,7 +140,7 @@ export function writePackage(workbook: Workbook, { type, macros, onWarning, diag
 
   const sheetIds = sheets.map((sheet) => { const { relationship, uri } = SHEETS[sheet.type ?? 'worksheet']; return file.relate(workbookPart, relationship, partOf(sheet), uri ? { uri } : {}); });
   const caches = cacheKeys.flatMap((key) => {
-    const cache = workbook.pivotCaches![key]!, number = cacheNumbers.get(key)!, part = cachePart(number, extension), records = `/xl/pivotCache/pivotCacheRecords${number}.${extension}`;
+    const cache = entryOf(workbook.pivotCaches!, key)!, number = cacheNumbers.get(key)!, part = cachePart(number, extension), records = `/xl/pivotCache/pivotCacheRecords${number}.${extension}`;
     const recordsId = cache.records === undefined ? undefined : file.relate(part, 'pivotCacheRecords', records), names = fieldNames(cache, workbook);
     const place = sourceElement(cache.source), element = writePivotCache(cache, recordsId, restore(cache.xml, part)) ?? (place && names.length ? newPivotCache(cache, names, place) : undefined);
     if (!element) return [];

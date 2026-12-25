@@ -1,6 +1,7 @@
 // Title, author and the like, which every OOXML file has in three parts of docProps: core.xml (Dublin Core), app.xml and
 // custom.xml. What the model has no property for goes in `extra`, but for what the application counted when it saved
 // (pages, words, the titles of parts): that is stale once anything changes, and it makes them anew.
+import { entryOf, setEntry } from '../entries.ts';
 import type { DocumentProperties, Warning } from './document.ts';
 import type { Package } from '../package/opc.ts';
 import { elements, parseXml, serialize, textContent, xml, type XmlElement } from '../package/xml.ts';
@@ -14,7 +15,7 @@ const CORE: Readonly<Record<string, TextKey>> = {
 };
 const APP: Readonly<Record<string, TextKey>> = { 'ep:Template': 'template', 'ep:Manager': 'manager', 'ep:Company': 'company', 'ep:Application': 'application' };
 // The property that an element of core.xml or app.xml holds.
-export const propertyOf = (element: string): TextKey | undefined => CORE[element] ?? APP[element];
+export const propertyOf = (element: string): TextKey | undefined => entryOf(CORE, element) ?? entryOf(APP, element);
 const COUNTED: ReadonlySet<string> = new Set([
   'Pages', 'Words', 'Characters', 'CharactersWithSpaces', 'Lines', 'Paragraphs', 'Slides', 'Notes', 'HiddenSlides', 'MMClips', 'PresentationFormat', 'HeadingPairs',
   'TitlesOfParts', 'HLinks', 'HyperlinksChanged', 'LinksUpToDate', 'ScaleCrop', 'SharedDoc', 'DocSecurity', 'DigSig', 'AppVersion',
@@ -45,7 +46,7 @@ export function readProperties(file: Package, warn?: (warning: Warning) => void)
   const left: Record<'cp:coreProperties' | 'ep:Properties' | 'op:Properties', XmlElement[]> = { 'cp:coreProperties': [], 'ep:Properties': [], 'op:Properties': [] };
   const read = (part: XmlElement | undefined, names: Readonly<Record<string, TextKey>>, rest: XmlElement[]): void => {
     for (const element of elements(part)) {
-      const key = names[element.name], text = textContent(element).trim();
+      const key = entryOf(names, element.name), text = textContent(element).trim();
       if (element.name === 'cp:revision' && /^\d+$/.test(text)) result.revision = Number(text);
       else if (key && text) result[key] = text;
       else if (!key && text && !COUNTED.has(element.name)) rest.push(element);
@@ -56,9 +57,9 @@ export function readProperties(file: Package, warn?: (warning: Warning) => void)
 
   const custom: Record<string, Variant> = {};
   for (const property of elements(load(PARTS.custom), 'op:property')) {
-    const variant = elements(property).next().value as XmlElement | undefined, value = readVariant(variant), name = property.attributes['name'];
+    const variant = elements(property)[0], value = readVariant(variant), name = property.attributes['name'];
     if (!name || !variant) continue;
-    if (value !== undefined) custom[name] = value;
+    if (value !== undefined) setEntry(custom, name, value);
     if (value === undefined || writeVariant(value).name !== variant.name || property.attributes['linkTarget']) {
       const { pid: _, fmtid, ...attributes } = property.attributes; // numbered anew when written
       left['op:Properties'].push({ ...property, attributes: fmtid && fmtid.toUpperCase() !== CUSTOM ? { fmtid, ...attributes } : attributes });
@@ -108,7 +109,7 @@ export function writeProperties(file: Package, properties: DocumentProperties): 
 
   // A property that is still what it was goes back in the type it had.
   const custom = Object.entries(properties.custom ?? {}), before = left('op:Properties');
-  const valueOf = (property: XmlElement): Variant | undefined => readVariant(elements(property).next().value as XmlElement | undefined);
+  const valueOf = (property: XmlElement): Variant | undefined => readVariant(elements(property)[0]);
   const same = (name: string, value: Variant) => before.find((property) => property.attributes['name'] === name && valueOf(property) === value);
   const all = [...custom.map(([name, value]) => same(name, value) ?? xml('op:property', { name }, writeVariant(value))), ...before.filter((property) => valueOf(property) === undefined)];
   add(PARTS.custom, xml('op:Properties', null, all.map(({ name, attributes, children }, i) =>

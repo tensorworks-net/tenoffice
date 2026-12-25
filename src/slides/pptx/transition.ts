@@ -1,5 +1,6 @@
 // p:transition: how a slide comes in. PowerPoint's versions each added kinds in a namespace of their own, which older
 // ones skip by mc:AlternateContent and show a fade instead.
+import { entryOf } from '../../core/entries.ts';
 import type { Transition } from '../model.ts';
 import { readTarget, relateMedia, type ReadContext, type WriteContext } from '../../core/drawing/ooxml/context.ts';
 import { child, elements, xml, type XmlElement } from '../../core/package/xml.ts';
@@ -47,8 +48,8 @@ export function readTransition(element: XmlElement, context: ReadContext): Trans
 
 export function writeTransition(transition: Transition, context: WriteContext): XmlElement {
   const { type, options, sound, duration } = transition;
-  const prefix = PREFIX[type] ?? 'p';
-  const known = KINDS[prefix]![type];
+  const prefix = entryOf(PREFIX, type) ?? 'p';
+  const known = entryOf(entryOf(KINDS, prefix)!, type);
   const allowed = Object.fromEntries(Object.entries(options ?? {}).filter(([name]) => known?.includes(name) || (prefix === 'p15' && name === 'invY')));
   const kind = known && (prefix === 'p15' ? xml('p15:prstTrans', { prst: type, ...allowed }) : xml(`${prefix}:${type}`, allowed));
   const sounds = sound && xml('p:sndAc', null, sound === 'stop'

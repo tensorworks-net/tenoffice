@@ -1,6 +1,7 @@
 // A document's theme: its colors, its heading and body fonts, and three grades (subtle, moderate, intense) of fills,
 // lines and effects that shape styles point into.
 import type { Color, ThemeColorName } from '../color.ts';
+import { entryOf } from '../entries.ts';
 import type { FontLooks } from '../text/properties.ts';
 import type { Effects, Fill, Line } from './model.ts';
 
@@ -23,13 +24,13 @@ const SCRIPTS: Readonly<Record<string, string>> = {
 function scriptOf(language: string | undefined): string | undefined {
   if (!language) return undefined;
   if (/^zh/i.test(language)) return /hant|tw|hk|mo/i.test(language) ? 'Hant' : 'Hans';
-  return SCRIPTS[language.split('-')[0]!.toLowerCase()];
+  return entryOf(SCRIPTS, language.split('-')[0]!.toLowerCase());
 }
 
 // The font for the letters of East Asia or for complex scripts: where the theme names none, that of the language's script.
 export function themeFace(font: ThemeFont, slot: 'eastAsian' | 'complex', language: string | undefined): string | undefined {
   const script = scriptOf(language), isEastAsian = script !== undefined && /^(?:Jpan|Hang|Han[st])$/.test(script);
-  return font[slot] || (script && isEastAsian === (slot === 'eastAsian') ? font.scripts?.[script] : undefined) || undefined;
+  return font[slot] || (script && isEastAsian === (slot === 'eastAsian') ? entryOf(font.scripts, script) : undefined) || undefined;
 }
 
 export interface Theme {

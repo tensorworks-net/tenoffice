@@ -1,5 +1,6 @@
 // Strokes from lines: width, dashes, caps and joins. What a plain stroke cannot do, arrowheads and lines made of
 // several, is in outline.ts.
+import { entryOf } from '../../entries.ts';
 import type { Line } from '../model.ts';
 import type { Rect, Stroke } from '../../paint/scene.ts';
 import type { PaintEnvironment } from './environment.ts';
@@ -32,7 +33,7 @@ export function lineStroke(line: Line | undefined, environment: PaintEnvironment
 
 // Caps are part of a dash here, while a stroke adds them to it.
 function lineDash(line: Line, width: number): readonly number[] | undefined {
-  const pattern = typeof line.dash === 'string' ? DASHES[line.dash] : line.dash;
+  const pattern = typeof line.dash === 'string' ? entryOf(DASHES, line.dash) : line.dash;
   if (!pattern?.length || pattern.every((length) => length === 0)) return undefined;
   const cap = line.cap && line.cap !== 'flat' ? 1 : 0;
   return pattern.map((length, i) => (i % 2 ? length + cap : Math.max(length - cap, cap ? 0.001 : 0)) * Math.max(width, 0.25));

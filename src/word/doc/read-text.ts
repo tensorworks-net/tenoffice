@@ -1,6 +1,7 @@
 // The text of a document: a stretch of characters as a rich text. Where a paragraph ends, a cell, a row, a field's code or
 // a page, is a character of its own; what else stands in the text has a character too, and is looked up by its position
 // ([MS-DOC] 2.4).
+import { entryOf } from '../../core/entries.ts';
 import { sliceText } from '../../core/text/delta.ts';
 import type { CharacterProps, ParagraphProps } from '../../core/text/properties.ts';
 import { isParagraph, type Embed, type Inline, type RichText } from '../../core/text/text.ts';
@@ -291,7 +292,7 @@ export class TextReader {
         case '\x08': return put(attached.shape(at));
       }
     }
-    const plain = CHARACTERS[character] ?? (character >= ' ' && !raw.special ? character : '');
+    const plain = entryOf(CHARACTERS, character) ?? (character >= ' ' && !raw.special ? character : '');
     if (plain) flow.text(plain, props);
     return next;
   }

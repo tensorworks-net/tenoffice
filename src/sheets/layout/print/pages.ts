@@ -1,4 +1,5 @@
 // A workbook on paper: `pages` gives one after the other, for PDF, the preview and the printer.
+import { entryOf } from '../../../core/entries.ts';
 import { type Item, type Page, type Rect, rectPath, type Scene } from '../../../core/paint/scene.ts';
 import type { CellRange } from '../../grid.ts';
 import type { PageSetup, Sheet, Workbook } from '../../model.ts';
@@ -7,11 +8,12 @@ import { chartPage, isChartSheet } from '../chart-sheet.ts';
 import { drawingsIn, drawingsRect, paintDrawings } from '../drawings.ts';
 import type { SheetEnvironment } from '../environment.ts';
 import { linksIn } from '../extras.ts';
-import { geometryOf, rangeRect, type SheetGeometry } from '../geometry.ts';
+import { geometryOf, onPaper, rangeRect, type SheetGeometry } from '../geometry.ts';
 import { type HeadingSizes, headingSizes, paintHeadings } from '../headings.ts';
 import { measureRows } from '../heights.ts';
 import { looksOf } from '../look.ts';
 import { paintNotes } from '../notes.ts';
+import { paperOf, SCREEN } from '../sizes.ts';
 import { type Area, fittingScale, type PageCells, pagesOfArea, type PageStretch, rangeOfPage, type Room } from './breaks.ts';
 import { commentPages } from './comments.ts';
 import { SheetContents } from './contents.ts';
@@ -29,6 +31,8 @@ interface Plan {
   readonly first: boolean;                 // of the sheet
 }
 
+type PrintEnvironment = SheetEnvironment & Required<Pick<SheetEnvironment, 'paper'>>;
+
 const isPrinted = ({ state = 'visible', type = 'worksheet' }: Sheet): boolean => state === 'visible' && (type === 'worksheet' || type === 'chartsheet');
 
 // If all sheets say that they are not to be printed, that is no choice among them, and all are.
@@ -38,7 +42,8 @@ function printedByItself({ sheets }: Workbook): readonly number[] {
 }
 
 // All sheets, or those with these numbers. What is asked for by number is printed even if its page says not to.
-export function* pages(workbook: Workbook, environment: SheetEnvironment, sheets: readonly number[] = printedByItself(workbook)): Generator<Page> {
+export function* pages(workbook: Workbook, given: SheetEnvironment, sheets: readonly number[] = printedByItself(workbook)): Generator<Page> {
+  const environment = { ...given, paper: given.paper ?? paperOf(workbook, given.fonts) };
   const printed = sheets.filter((i) => workbook.sheets[i] && isPrinted(workbook.sheets[i])), plans = new Map<number, readonly Plan[]>();
   const plansOf = (index: number): readonly Plan[] => {
     let known = plans.get(index);
@@ -70,7 +75,7 @@ function finish(plan: Plan, number: number, count: () => number, workbook: Workb
   const left = alignWithMargins ? margins.left : 50.4, right = alignWithMargins ? margins.right : 50.4;
   for (const [where, text] of [['Header', headerFooter[`${kind}Header`]], ['Footer', headerFooter[`${kind}Footer`]]] as const) {
     if (!text) continue;
-    const places = `${where[0]}${kind === 'odd' ? '' : kind.toUpperCase()}`, own = (part: string) => pictures?.[`${part}${places}`];
+    const places = `${where[0]}${kind === 'odd' ? '' : kind.toUpperCase()}`, own = (part: string) => entryOf(pictures, `${part}${places}`);
     const [l, c, r] = [own('L'), own('C'), own('R')];
     const facts: HeaderFacts = {
       page: number, pages: count, sheet: sheet.name, file: environment.fileName ?? '', now: environment.now ?? new Date(),
@@ -96,22 +101,24 @@ const partsOf = (text: string): HeaderParts => {
 
 // ---- one sheet ----
 
-function planSheet(workbook: Workbook, index: number, environment: SheetEnvironment): Plan[] {
+function planSheet(workbook: Workbook, index: number, environment: PrintEnvironment): Plan[] {
   const sheet = workbook.sheets[index]!, { page = {} } = sheet;
   if (isChartSheet(sheet)) return [planChart(workbook, index, environment)];
   const paper = pageSize(page, environment.locale), { width, height } = paper;
-  const geometry = geometryOf(workbook, sheet, environment.fonts);
+  const measured = geometryOf(workbook, sheet, environment.fonts);
   const chosen = printAreas(workbook, sheet);
   const { used } = sheet.grid;
   const [from, to] = chosen.length ? [Math.min(...chosen.map(({ top }) => top)), Math.max(...chosen.map(({ bottom }) => bottom))] : [0, used?.bottom ?? 0];
-  if (used) measureRows(workbook, index, geometry, from, to, environment);
+  if (used) measureRows(workbook, index, measured, from, to, { ...environment, paper: SCREEN });
+  const geometry = onPaper(measured, environment.paper);
   const contents = chosen.length && !chosen.some(isEndless) ? undefined : new SheetContents(workbook, index, geometry, environment);
   const ranges = chosen.length ? chosen.flatMap((area) => withEnd(area, contents?.range)) : contents?.range ? [contents.range] : [];
   const titles = printTitles(workbook, sheet), breaks = { rows: page.rowBreaks ?? [], columns: page.columnBreaks ?? [] };
   const areas = ranges.map((range): Area => ({ rows: geometry.rows, columns: geometry.columns, range, titles, breaks }));
 
   // Headings take a little of the room, in proportion.
-  const heads = page.headings ? headingSizes(workbook, environment.fonts, Math.max(0, ...ranges.map(({ bottom }) => bottom))) : { width: 0, height: 0 };
+  const { width: beside, height: above } = headingSizes(workbook, environment.fonts, Math.max(0, ...ranges.map(({ bottom }) => bottom)));
+  const heads = page.headings ? { width: beside, height: above * environment.paper.rows } : { width: 0, height: 0 };
   const isFitted = page.fitWidth !== undefined || page.fitHeight !== undefined, shrinks = isFitted && workbook.dialect === 'opendocument';
   const marginsAt = (scale: number): Margins => (shrinks ? withSmallerHeader(paper.margins, page, scale) : paper.margins);
   const innerAt = (scale: number): Room => {

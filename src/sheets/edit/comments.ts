@@ -2,6 +2,7 @@
 import type { Op } from '../../core/document/op.ts';
 import { setProps } from '../../core/document/patch.ts';
 import { newGuid } from '../../core/drawing/edit/ids.ts';
+import { entryOf } from '../../core/entries.ts';
 import { richText, type RichText } from '../../core/text/text.ts';
 import type { CellComment, Workbook } from '../model.ts';
 import { cellName } from '../refs.ts';
@@ -37,7 +38,7 @@ export function addComment(workbook: Workbook, selection: SheetSelection, commen
 
 // Who comments is a person of the workbook.
 function personOf(workbook: Workbook, name: string, wanted?: string): { readonly id: string; readonly ops: readonly Op[] } {
-  const { people = {} } = workbook, id = wanted ?? Object.keys(people).find((one) => people[one] === name) ?? newGuid();
+  const { people = {} } = workbook, id = wanted ?? Object.keys(people).find((one) => entryOf(people, one) === name) ?? newGuid();
   return { id, ops: setProps(workbook, ['people'], { [id]: name }) };
 }
 

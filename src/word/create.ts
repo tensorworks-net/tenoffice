@@ -1,6 +1,7 @@
 // New documents, as Word makes them today. What goes into them is in content.ts.
 import { OFFICE_THEME } from '../core/drawing/office-theme.ts';
 import type { Theme } from '../core/drawing/theme.ts';
+import { entryOf, setEntry } from '../core/entries.ts';
 import type { ParagraphProps } from '../core/text/properties.ts';
 import { isEmpty, type RichText } from '../core/text/text.ts';
 import { BUILT_IN_STYLES, bulletLevels, numberLevels, TEMPLATE_STYLES } from './built-in.ts';
@@ -88,16 +89,16 @@ function withMargins(document: WordDocument, texts: { readonly headers?: RichTex
 function withNamed(document: WordDocument): WordDocument {
   const styles = { ...document.styles }, lists = { ...document.lists }, listDefinitions = { ...document.listDefinitions };
   const addStyle = (id: string | undefined): void => {
-    const style = id === undefined || Object.hasOwn(styles, id) ? undefined : BUILT_IN_STYLES[id];
+    const style = id === undefined || Object.hasOwn(styles, id) ? undefined : entryOf(BUILT_IN_STYLES, id);
     if (!style) return;
-    styles[id!] = style;
+    setEntry(styles, id!, style);
     for (const other of [style.basedOn, style.next, style.linked]) addStyle(other);
   };
   const addList = ({ id }: NonNullable<ParagraphProps['list']>): void => {
     const levels = id === 'bullets' ? bulletLevels : id.startsWith('numbers-') ? numberLevels : undefined;
     if (!levels || Object.hasOwn(lists, id)) return;
-    lists[id] = { definition: id };
-    listDefinitions[id] = { type: 'hybrid', levels: levels() };
+    setEntry(lists, id, { definition: id });
+    setEntry(listDefinitions, id, { type: 'hybrid', levels: levels() });
   };
   const look = (value: unknown, key: string): void => {
     if (typeof value !== 'object' || value === null || ArrayBuffer.isView(value)) return;
@@ -118,9 +119,9 @@ function withNamed(document: WordDocument): WordDocument {
 export function wordStyles(changes: Readonly<Record<string, Partial<Style>>>): Record<string, Style> {
   const styles: Record<string, Style> = { ...TEMPLATE_STYLES };
   for (const [id, change] of Object.entries(changes)) {
-    const own = BUILT_IN_STYLES[id] ?? { type: 'paragraph', name: id, basedOn: 'Normal', custom: true, quick: true }, linked = own.linked === undefined ? undefined : BUILT_IN_STYLES[own.linked];
-    styles[id] = changed(own, change);
-    if (linked && change.character) styles[own.linked!] = changed(linked, { character: change.character });
+    const own = entryOf(BUILT_IN_STYLES, id) ?? { type: 'paragraph', name: id, basedOn: 'Normal', custom: true, quick: true }, linked = own.linked === undefined ? undefined : entryOf(BUILT_IN_STYLES, own.linked);
+    setEntry(styles, id, changed(own, change));
+    if (linked && change.character) setEntry(styles, own.linked!, changed(linked, { character: change.character }));
   }
   return styles;
 }

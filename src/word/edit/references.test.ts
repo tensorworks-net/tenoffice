@@ -29,6 +29,12 @@ test('words are marked for the index, everywhere or here, and it lists them', ()
   expect(validate(list.document)).toEqual([]);
 });
 
+test('an entry stands behind the words, not behind the end of their paragraph', () => {
+  const start = document([table([['tree']])]), after = done(start, markIndexEntry(start, { anchor: at(start, '|tree').anchor, focus: { ...at(start, 'tree|').focus, offset: 5 } })).document;
+  expect([fields(after), validate(after)]).toEqual([[], []]);
+  expect(shown(after)).toBe('[tree<fieldStart><fieldEnd>]\n');
+});
+
 test('citations and their table', () => {
   const start = document('See Roe v. Wade.\n\n'), marked = done(start, markCitation(start, at(start, '[Roe v. Wade]'), { long: 'Roe v. Wade, 410 U.S. 113' })).document;
   expect(fields(marked)).toEqual(['TA \\l "Roe v. Wade, 410 U.S. 113" \\s "Roe v. Wade" \\c 1']);

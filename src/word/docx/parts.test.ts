@@ -108,6 +108,20 @@ test('a color of the theme stays one if its change changes nothing', () => {
   expect(partOf(createDocument({ blocks: [paragraph([run('x', { color })])] }), '/word/document.xml')).toContain('w:themeColor="text1"');
 });
 
+test('what a file leaves out is not made up', () => {
+  const document = documentOf('<w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1271868263"/></w:numPr></w:pPr></w:p>', {
+    numbering: `<w:numbering><w:numPicBullet w:numPicBulletId="0"><w:pict><v:shape id="b" style="width:9pt;height:9pt"/></w:pict></w:numPicBullet><w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:numFmt w:val="bullet"/><w:lvlText w:val="*"/><w:lvlPicBulletId w:val="0"/></w:lvl></w:abstractNum>`
+      + '<w:num w:numId="1271868263"><w:abstractNumId w:val="0"/></w:num></w:numbering>',
+    settings: '<w:settings><w:noLineBreaksAfter w:val="("/></w:settings>',
+  });
+  expect(document.listDefinitions['0']!.levels[0]).not.toHaveProperty('pictureSize');
+  expect(partOf(document, '/word/numbering.xml')).toContain('w:numId="1271868263"');
+  expect(document.settings.lineBreakRules).toEqual({ notAtEnd: '(' });
+  expect(partOf(document, '/word/settings.xml')).toContain('<w:noLineBreaksAfter w:lang="" w:val="("/>');
+  const drawn = { ...document, backgroundFill: { type: 'pattern', preset: 'zigZag', foreground: { rgb: 'FF0000' }, background: { rgb: '0000FF' } } } as const;
+  expect(partOf(drawn, '/word/document.xml')).toContain('<w:background><v:background');
+});
+
 test('settings', () => {
   const settings: Settings = {
     zoom: 1.2, evenAndOddHeaders: true, mirrorMargins: true, trackChanges: true, defaultTabSize: 35.4, hyphenation: { auto: true, zone: 21.25, consecutive: 2, caps: false },

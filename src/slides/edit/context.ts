@@ -6,6 +6,7 @@ import type { Presets } from '../../core/drawing/geometry/presets.ts';
 import { cascadeCharacter, cascadeParagraph } from '../../core/drawing/paint/paragraphs.ts';
 import { cellText } from '../../core/drawing/paint/table.ts';
 import { get, samePath, type Path } from '../../core/document/op.ts';
+import { entryOf } from '../../core/entries.ts';
 import { rangeOf, type TextContext, type TextRange, type TextSelection } from '../../core/text/edit/index.ts';
 import type { CharacterProps, ParagraphProps } from '../../core/text/properties.ts';
 import { isRichText, textLength, type RichText } from '../../core/text/text.ts';
@@ -59,7 +60,7 @@ function levelAt(presentation: Presentation, path: Path, props: ParagraphProps):
     const { paragraph = props, character = {} } = paragraphOf(owner.drawing, props, sheet);
     return { paragraph, character };
   }
-  const { drawing, cell } = owner, tableStyle = (id: string) => presentation.tableStyles[id];
+  const { drawing, cell } = owner, tableStyle = (id: string) => entryOf(presentation.tableStyles, id);
   const defaults = drawing.type === 'table' && cell ? cellText(drawing.table, cell.row, cell.column, { tableStyle }) : {};
   const styles = stylesOf(drawing, sheet, defaults), level = props.level ?? 0;
   return { paragraph: cascadeParagraph(styles, level, props), character: cascadeCharacter(styles, level) };

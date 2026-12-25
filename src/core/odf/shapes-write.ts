@@ -1,20 +1,20 @@
 // `Drawing` → shapes, frames and groups (§10).
+import { entryOf } from '../entries.ts';
 import type { OdfOutput } from './output.ts';
 import { frameInParent, frameMatrix } from '../drawing/geometry/transform.ts';
 import { transformPath } from '../drawing/geometry/path.ts';
 import { resolveGeometry } from '../drawing/geometry/shape.ts';
 import { pictureOfInk } from '../drawing/ink.ts';
 import { drawnShapes } from '../drawing/diagram-shapes.ts';
-import type { CustomGeometry, Drawing, Fill, Frame, Group, ImageFill, Line, ObjectFrame, Picture, Shape, TextBody, TextLevel } from '../drawing/model.ts';
+import type { CustomGeometry, Drawing, Fill, Frame, Group, ImageFill, Line, ObjectFrame, Picture, Shape, TextBody } from '../drawing/model.ts';
 import { pathBounds } from '../paint/bounds.ts';
 import { transformPoint } from '../paint/scene.ts';
 import { readZip } from '../package/zip.ts';
 import { xml, type XmlElement } from '../package/xml.ts';
-import type { CharacterProps, Hyperlink } from '../text/properties.ts';
+import type { CharacterProps, Hyperlink, ParagraphProps } from '../text/properties.ts';
 import { isParagraph, type RichText } from '../text/text.ts';
 import { formatBorder, fromLine } from './borders.ts';
 import { writeChart } from './charts-write.ts';
-import { writeCharacter } from './character.ts';
 import type { OdfTarget } from './context.ts';
 import { shapePresets, writeEnhanced, writeWarp } from './enhanced.ts';
 import { pictureSize } from './fills.ts';
@@ -84,7 +84,7 @@ const EVENTS: Readonly<Record<string, string>> = { nextslide: 'next-page', previ
 
 function eventsOf(link: Hyperlink | undefined, { inText, inSheets, anchorOf }: OdfTarget): XmlElement | undefined {
   if (!link || inText || inSheets) return undefined;
-  const { url, anchor, action } = link, known = action && EVENTS[action], href = url ?? (anchor === undefined ? undefined : `#${anchorOf?.(anchor) ?? anchor}`);
+  const { url, anchor, action } = link, known = action && entryOf(EVENTS, action), href = url ?? (anchor === undefined ? undefined : `#${anchorOf?.(anchor) ?? anchor}`);
   if (!known && href === undefined) return undefined;
   return xml('office:event-listeners', null, xml('presentation:event-listener', {
     'script:event-name': 'dom:click', 'presentation:action': known || 'show', ...(!known && { 'xlink:href': href, 'xlink:type': 'simple', 'xlink:show': 'embed', 'xlink:actuate': 'onRequest' }),
@@ -99,19 +99,17 @@ function commonAttributes({ id, name, hidden }: Drawing, target: OdfTarget, plac
   return { ...place.attributes, 'draw:name': name, 'xml:id': own, 'draw:id': own, 'draw:display': hidden ? 'none' : undefined };
 }
 
-interface Styled { readonly look?: Omit<PlainLook, 'text'>; readonly body?: TextBody | undefined; readonly base?: TextLevel | undefined; readonly more?: Attributes }
+interface Styled { readonly look?: Omit<PlainLook, 'text'>; readonly body?: TextBody | undefined; readonly lineHeight?: ParagraphProps['lineHeight']; readonly more?: Attributes }
 
-function styleOf(drawing: Drawing, target: OdfTarget, place: Place, { look = {}, body, base, more }: Styled): Attributes {
+function styleOf(drawing: Drawing, target: OdfTarget, place: Place, { look = {}, body, lineHeight, more }: Styled): Attributes {
   const { out, book } = target, { family = 'graphic', parent } = place;
-  const words = drawing.locks?.flatMap((lock) => PROTECTED[lock] ?? []);
+  const words = drawing.locks?.flatMap((lock) => entryOf(PROTECTED, lock) ?? []);
   const { graphic, paragraph } = writeGraphicStyle({ ...look, ...(body && { body }) }, out, {
     ...more, ...place.style, 'style:protect': words?.length ? words.join(' ') : undefined, 'loext:decorative': drawing.decorative ? 'true' : undefined,
   });
-  // The defaults for its text, which its paragraphs take from the style of the shape.
-  const props = !target.inText && base?.paragraph ? writeParagraph(base.paragraph, { rgb: out.rgb.bind(out) }) : undefined;
-  const character = !target.inText && base?.character ? writeCharacter(base.character, { font: (name) => out.font(name), rgb: out.rgb.bind(out), map: out.colors.map }) : undefined;
-  const both = props && paragraph ? { ...props, attributes: { ...props.attributes, ...paragraph.attributes } } : props ?? paragraph;
-  return { [family === 'presentation' ? 'presentation:style-name' : 'draw:style-name']: book.style(family, [graphic, both, character], { parent }) };
+  // All else that there is to say of its text its paragraphs say themselves: see textLayers.
+  const lines = lineHeight && writeParagraph({ lineHeight }, { rgb: out.rgb.bind(out) }), both = lines ? { ...lines, attributes: { ...lines.attributes, ...paragraph?.attributes } } : paragraph;
+  return { [family === 'presentation' ? 'presentation:style-name' : 'draw:style-name']: book.style(family, [graphic, both], { parent }) };
 }
 
 // A frame, whose descriptions come last.
@@ -131,7 +129,7 @@ export function writeShape(shape: Shape, target: OdfTarget, place: Place): XmlEl
   if (placeholder?.type === 'slideImage') return xml('draw:page-thumbnail', { ...styleOf(shape, target, place, {}), ...commonAttributes(shape, target, place), ...writeFrame(frame) }, about(shape));
   // What says nothing has nothing: but in OpenDocument it would have the default's.
   const look = shape.placeholder && place.parent ? theme : { fill: NOTHING, line: { fill: NOTHING }, ...theme, ...(theme.line && !theme.line.fill && { line: { ...theme.line, fill: NOTHING } }) };
-  const body = bodyOf(shape), styled: Styled = { look, body, base: textOf(shape, target), more: shape.backgroundFill ? { 'loext:fill-use-slide-background': 'true', 'draw:fill': 'none' } : {} };
+  const body = bodyOf(shape), styled: Styled = { look, body, lineHeight: lineHeightOf(shape, target), more: shape.backgroundFill ? { 'loext:fill-use-slide-background': 'true', 'draw:fill': 'none' } : {} };
   const paragraphs = (inFrame = false): readonly XmlElement[] => (text ? target.text(text, target, { drawing: shape, defaults, ...(inFrame && { inFrame }) }) : []);
   const around = (name: string, more: Attributes, last?: XmlElement): XmlElement =>
     xml(name, { ...styleOf(shape, target, place, styled), ...commonAttributes(shape, target, place), ...more }, about(shape), eventsOf(shape.link, target), paragraphs(), last);
@@ -151,7 +149,8 @@ export function writeShape(shape: Shape, target: OdfTarget, place: Place): XmlEl
   return around('draw:custom-shape', writeFrame(frame), writeEnhanced(geometry ?? { preset: 'rect' }, frame, { ...(flipH && { flipH }), ...(flipV && { flipV }) }));
 }
 
-const textOf = (shape: Shape, { textStyle }: OdfTarget): TextLevel | undefined => (textStyle ? textStyle(shape) : shape.listStyle?.base);
+const lineHeightOf = (shape: Shape, { lineHeight, inText }: OdfTarget): ParagraphProps['lineHeight'] =>
+  (lineHeight ? lineHeight(shape) : inText || !shown(shape.text) ? undefined : shape.listStyle?.base?.paragraph?.lineHeight ?? 'size');
 const shown = (text: RichText | undefined): boolean => Boolean(text?.blocks.some((block) => !isParagraph(block) || block.content.length));
 
 // Absent room inside is DrawingML's, not the application's.
@@ -174,7 +173,7 @@ function wordArt(shape: Shape, geometry: XmlElement, target: OdfTarget, place: P
   const { warp: _, ...body } = shape.body ?? {}, { flipH, flipV } = frame;
   const mirrored = { ...geometry, attributes: { ...geometry.attributes, ...(flipH && { 'draw:mirror-horizontal': 'true' }), ...(flipV && { 'draw:mirror-vertical': 'true' }) } };
   return xml('draw:custom-shape', {
-    ...styleOf(shape, target, place, { look: { fill, line, ...(shape.effects && { effects: shape.effects }) }, body, base: textOf(shape, target) }), ...commonAttributes(shape, target, place), ...writeFrame(frame),
+    ...styleOf(shape, target, place, { look: { fill, line, ...(shape.effects && { effects: shape.effects }) }, body, lineHeight: lineHeightOf(shape, target) }), ...commonAttributes(shape, target, place), ...writeFrame(frame),
   }, about(shape), eventsOf(shape.link, target), target.text(shape.text!, target, { drawing: shape, defaults }), mirrored);
 }
 

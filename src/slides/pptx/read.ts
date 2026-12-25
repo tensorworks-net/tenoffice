@@ -1,5 +1,6 @@
 // Reads a PresentationML file: the presentation, its masters with their layouts and themes, its slides with their notes and
 // comments. What is on them is DrawingML, which core/drawing/ooxml reads.
+import { entryOf, setEntry } from '../../core/entries.ts';
 import type { Background, CommentAuthor, HeaderFooter, Layout, Master, Notes, NotesMaster, Presentation, Slide, SlideBase, SlideComment } from '../model.ts';
 import { DocumentError, type FontInfo, type ReadOptions } from '../../core/document/document.ts';
 import { Keeper } from '../../core/document/kept.ts';
@@ -80,7 +81,7 @@ export function read(data: Uint8Array, options: ReadOptions = {}): Presentation 
     const part = file.related(owner, 'theme'), root = load(part, 'theme');
     if (part === undefined || !root) return '';
     const name = part.slice(part.lastIndexOf('/') + 1).replace(/\.\w+$/, '');
-    themes[name] ??= readTheme(root, forPart(context, part));
+    setEntry(themes, name, entryOf(themes, name) ?? readTheme(root, forPart(context, part)));
     return name;
   };
   const override = (owner: string): { theme?: Partial<Theme> } => {
@@ -96,7 +97,7 @@ export function read(data: Uint8Array, options: ReadOptions = {}): Presentation 
     const root = load(part, 'layout');
     if (!root) return;
     layoutIds.set(part.toLowerCase(), id);
-    layouts[id] = { master, ...readLayoutElement(root, forPart(context, part)), ...override(part) };
+    setEntry(layouts, id, { master, ...readLayoutElement(root, forPart(context, part)), ...override(part) });
   };
   const masterIds = new Map<string, string>();
   for (const { id: wanted, part } of listed('p:sldMasterIdLst', 'p:sldMasterId')) {
@@ -110,10 +111,10 @@ export function read(data: Uint8Array, options: ReadOptions = {}): Presentation 
       if (!layout || layoutIds.has(layout.toLowerCase())) continue;
       const layoutId = claimMaster(attributes['id']);
       readLayout(layout, layoutId, id);
-      if (layouts[layoutId]) order.push(layoutId);
+      if (entryOf(layouts, layoutId)) order.push(layoutId);
     }
     const styles = child(root, 'p:txStyles');
-    masters[id] = {
+    setEntry(masters, id, {
       theme: addTheme(part),
       colorMap: colorMapOf(root),
       layouts: order,
@@ -121,7 +122,7 @@ export function read(data: Uint8Array, options: ReadOptions = {}): Presentation 
       ...readTextStyles(styles, TEXT_STYLES, own),
       ...readHeaderFooter(root),
       ...readGuides(child(extension(root, MASTER_GUIDES), 'p15:sldGuideLst')),
-    };
+    });
   }
 
   const readNotesMaster = (part: string | undefined): NotesMaster | undefined => {

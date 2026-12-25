@@ -1,5 +1,6 @@
 // The text of a cell: paragraphs, with spans where a part of it looks different. White space counts here, as it does for
 // LibreOffice, though by the standard it would collapse.
+import { entryOf } from '../../core/entries.ts';
 import { characterReader } from '../../core/odf/text.ts';
 import { readCharacter } from '../../core/odf/character.ts';
 import type { OdfStyles } from '../../core/odf/styles.ts';
@@ -72,7 +73,7 @@ export class TextReader {
     let own = this.#spans.get(name);
     if (!own) this.#spans.set(name, (own = cellFont(readCharacter(this.#styles.merged(this.#styles.find('text', name), 'style:text-properties'), characterReader({ styles: this.#styles }, undefined, false))) as CharacterProps | undefined ?? NONE));
     const all = around === NONE ? own : { ...around, ...own };
-    const entries = Object.entries(all).filter(([key, value]) => (key === 'font' ? all.font?.latin !== font.font?.latin : !equal(value, font[key as keyof CellFont] ?? USUAL[key])));
+    const entries = Object.entries(all).filter(([key, value]) => (key === 'font' ? all.font?.latin !== font.font?.latin : !equal(value, font[key as keyof CellFont] ?? entryOf(USUAL, key))));
     return entries.length === Object.keys(all).length ? all : entries.length ? Object.fromEntries(entries) : NONE;
   }
 }

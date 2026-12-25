@@ -10,7 +10,7 @@ import { SHEETS } from '../../xlsx/names.ts';
 import type { PartSource } from '../../xlsx/read.ts';
 import { readExternalPart } from '../external.ts';
 import { corner, readText, type Book, type Frame } from '../fields.ts';
-import { withNames } from '../pivot-names.ts';
+import { withNames } from '../../biff/pivot-names.ts';
 import { columnsOf, readRecords } from '../pivot-records.ts';
 import { RECORD, Records } from '../records.ts';
 import { shapesOf } from '../shapes/index.ts';

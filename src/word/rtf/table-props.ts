@@ -1,5 +1,6 @@
 // The formatting of tables, which RTF has row by row: \trowd, what holds for the row, and then for each cell what it is like
 // and with \cellx where it ends.
+import { entryOf } from '../../core/entries.ts';
 import type { Revision } from '../../core/text/properties.ts';
 import { writeDate } from '../doc/values.ts';
 import type { AnchorPosition, CellProps, RowProps, TableBorders, TableProps, TableWidth, TextDirection } from '../model.ts';
@@ -210,7 +211,7 @@ export function writeRowProps(row: RowProps, table: TableProps, context: WriteCo
 }
 
 function writeFloating({ x, y, margin, overlap }: Floating): string {
-  const word = (table: Readonly<Record<string, string>>, value: string | undefined): string => { const name = Object.keys(table).find((key) => table[key] === value); return name ? `\\${name}` : ''; };
+  const word = (table: Readonly<Record<string, string>>, value: string | undefined): string => { const name = Object.keys(table).find((key) => entryOf(table, key) === value); return name ? `\\${name}` : ''; };
   const at = (position: AnchorPosition | undefined, froms: Readonly<Record<string, string>>, ats: Readonly<Record<string, string>>, axis: string): string => (!position ? ''
     : word(froms, position.relativeTo) + (position.align ? word(ats, position.align) : position.offset === undefined ? '' : `\\tpos${position.offset < 0 ? 'neg' : ''}${axis}${twipsOf(position.offset)}`));
   return at(x, FROM_X, AT_X, 'x') + at(y, FROM_Y, AT_Y, 'y')

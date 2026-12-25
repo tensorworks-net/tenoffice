@@ -5,14 +5,14 @@ import type { Draft } from '../../drawing/edit/draft.ts';
 import type { ChartSource } from '../cells.ts';
 import { createChart, type ChartKind, type CreateOptions } from '../create.ts';
 import type { Chart, ChartData, DataValue, Series } from '../model.ts';
-import { isFromCells, onChart, renumbered, touched, type ChartSelection } from './context.ts';
+import { isFromCells, onChart, renumbered, setHidden, touched, type ChartSelection } from './context.ts';
 import { countOf as categoriesOf } from '../filter.ts';
 import { isNewer } from '../paint/newer.ts';
 import { simpleText } from '../paint/number.ts';
 import { mainsOf, sharedCategories, tableOf } from '../table.ts';
 import { followBranches, isTree, plotOf } from './points.ts';
 import { fill, followLegend, insertSeries } from './series.ts';
-import { areaOf, formulaOf, type Area } from '../workbook-cells.ts';
+import { areaOf, formulaOf, type Area } from '../areas.ts';
 
 // ---- new charts ----
 
@@ -157,11 +157,6 @@ export const hideCategories = (document: unknown, selection: ChartSelection, whi
   if (all.size < count || !hidden) setHidden(draft, at, [...all]);
   followLegend(draft, at, chart);
 });
-
-export function setHidden(draft: Draft<unknown>, at: Path, which: readonly number[]): void {
-  const chart = draft.get<Chart>(at)!, count = categoriesOf(chart), kept = chart.plots.some(isNewer) ? [] : which.filter((index) => index < count).toSorted((a, b) => a - b);
-  draft.set([...at, 'hiddenCategories'], kept.length && kept.length < count ? kept : undefined);
-}
 
 // Makes series of the categories, and categories of the series. Not where there are sizes, or categories for each series.
 // Of a chart of cells, these have to be one block; the application then brings the values in step, as after any edit of its cells.

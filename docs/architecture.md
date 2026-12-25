@@ -131,6 +131,16 @@ of one text alone, such as that of a spreadsheet's cell, the document is the tex
 - Objects whose type ends in `Start` or `End` are markers: they take up no room and come in pairs, by `id` if they have one, else
   nested. Deleting never leaves half of a pair.
 
+**What is typed** comes through `core/text/edit/input`, an entry point of its own. A `TextField` is a hidden editable element with the
+letters around the caret in it (`fieldOf`). The browser and its input methods change that as they like, and what came of it is told to the
+application as a `Typing`, which `typeOver(document, selection, typing, typeText)` does to the document. So corrections, Japanese and the
+keyboards of phones need no code of their own. What is more than letters, such as Enter, Ctrl+B or a paste, is kept from the field and
+comes as data (`Input`); in Word `doInput` does it. `test/input/page.ts` is a whole example, with the clipboard.
+
+**Word's commands** are in several entry points, for they come to more than anybody loads who only wants to write: `word/edit` has what
+is needed for that, and what is behind a menu is in `word/edit/tables`, `objects`, `fields`, `pages`, `document` and `compare`. Which command is
+where is listed by Word's ribbon in `docs/checklist/word-editing.md`.
+
 **Drawings** are edited alike on slides, on sheets and in texts, by `core/drawing/edit`, with `{ drawings: [{ path }] }` as the
 selection. What only the application knows it says in the options: `onSlides(presentation, presets)` for slides, for there the
 layout has a say in where a placeholder is and what it looks like; `editDrawings` for sheets, where drawings are at cells.
@@ -163,7 +173,9 @@ formatting what the letters look like.
 
 **Tracked changes** (Word) are not the commands' concern. `tracked(document, selection, edit, revision)` turns what any
 command came to into the same with deletions marked and insertions signed. A command that only says the same in another form,
-such as text into a table, has `untracked` in its edit, and is done as it is.
+such as text into a table, has `untracked` in its edit, and is done as it is. `compareDocuments(first, second, revision)` of
+`word/edit/compare` gives a document with the changes that lead from one to the other: rejecting all of them gives the first, accepting
+them the second.
 
 **What people's combined edits leave behind** can be odd: a row that lacks a cell, a field without its end. Layouts and writers
 take it as it is, and `repair(document)` gives operations that put it right. They depend on the document alone, so everyone would do the

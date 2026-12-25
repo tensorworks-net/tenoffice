@@ -1,4 +1,5 @@
 // What stands beside the text and is anchored in it: notes, comments, headers, and the ranges of bookmarks and the like.
+import { entryOf, setEntry } from '../../core/entries.ts';
 import { isParagraph, type Embed, type RichText } from '../../core/text/text.ts';
 import { readDate } from '../doc/values.ts';
 import type { BookmarkEnd, BookmarkStart, Comment, CommentEnd, CommentStart, MoveMarker, Note, NoteSeparator, PageVariants, PermissionEnd, PermissionStart } from '../model.ts';
@@ -45,9 +46,9 @@ const WHICH: Readonly<Record<string, keyof PageVariants>> = { '': 'default', r: 
 
 export function header(reader: Reader, name: string): Destination {
   const [, kind, side = ''] = /^(header|footer)([lrf]?)$/.exec(name) as unknown as [string, 'header' | 'footer', string];
-  const id = `${kind}${Object.keys(reader.stories).length + 1}`, which = WHICH[side]!;
+  const id = `${kind}${Object.keys(reader.stories).length + 1}`, which = entryOf(WHICH, side)!;
   return newStory(reader, (content) => {
-    reader.stories[id] = content;
+    setEntry(reader.stories, id, content);
     const key = kind === 'header' ? 'headers' : 'footers', now = reader[key];
     // One without a side is for all pages.
     reader[key] = { ...now, [which]: id, ...(side === '' && !now.even && reader.document.evenAndOddHeaders && { even: id }) };
@@ -95,7 +96,7 @@ export function comment(reader: Reader): Destination {
     const id = reference === undefined ? String(reader.commentCount++) : commentId(reader, reference);
     const made: Mutable<Comment> = { author, ...(initials && { initials }), ...(date && { date }), content };
     if (parent !== undefined) reader.parents.set(id, parent);
-    reader.comments[id] = made;
+    setEntry(reader.comments, id, made);
     reader.commentOrder.push(id);
     // Without a range it is at one point.
     if (!reader.endedComments.has(id)) story.marker({ type: 'commentEnd', id } as CommentEnd);
@@ -107,7 +108,7 @@ export function answers(reader: Reader): void {
   for (const [id, parent] of reader.parents) {
     const by = Number(parent), order = reader.commentOrder;
     const found = by < 0 ? order[order.indexOf(id) + by] : reader.commentIds.get(parent) ?? order[by];
-    if (found !== undefined && found !== id && reader.comments[found]) reader.comments[id] = { ...reader.comments[id]!, parent: found };
+    if (found !== undefined && found !== id && entryOf(reader.comments, found)) setEntry(reader.comments, id, { ...entryOf(reader.comments, id)!, parent: found });
   }
 }
 
@@ -157,14 +158,14 @@ export function moveMark(reader: Reader, name: string): Destination {
 
 // Eight bytes: who may, a one, and a number that start and end have in common.
 const GROUPS: Readonly<Record<string, string>> = { ffff: 'everyone', fffe: 'administrators', fffd: 'contributors', fffc: 'owners', fffb: 'editors' };
-export const groupCode = (group: string): string | undefined => Object.keys(GROUPS).find((code) => GROUPS[code] === group);
+export const groupCode = (group: string): string | undefined => Object.keys(GROUPS).find((code) => entryOf(GROUPS, code) === group);
 
 export function permissionStart(reader: Reader): Destination {
   const { story } = reader.group;
   return capture((text) => {
     const [, low, high, tag] = /^\s*([0-9a-f]{2})([0-9a-f]{2})[0-9a-f]{4}([0-9a-f]{8})/i.exec(text) ?? [];
     if (tag === undefined) return;
-    const user = `${high}${low}`.toLowerCase(), group = GROUPS[user], editor = reader.users[parseInt(user, 16) - 1], id = reader.nextMarker();
+    const user = `${high}${low}`.toLowerCase(), group = entryOf(GROUPS, user), editor = reader.users[parseInt(user, 16) - 1], id = reader.nextMarker();
     reader.openMarks.set(`permission ${tag.toLowerCase()}`, id);
     story.marker({ type: 'permissionStart', id, ...(group ? { group } : editor && { editor }) } as PermissionStart);
   });

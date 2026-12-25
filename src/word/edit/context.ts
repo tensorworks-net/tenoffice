@@ -1,5 +1,6 @@
 // What Word's styles make of text, for the commands that all applications share.
 import { get, type Op, type Path } from '../../core/document/op.ts';
+import { entryOf } from '../../core/entries.ts';
 import { equal } from '../../core/equal.ts';
 import type { TextContext } from '../../core/text/edit/index.ts';
 import { BUILT_IN_STYLES } from '../built-in.ts';
@@ -29,13 +30,13 @@ export const defaultStyle = (document: WordDocument): string | undefined => styl
 // A style that Word brings along, by its id there. A document may have it under another id, but the name is the same. If it
 // does not have it, `ops` puts it in, with those it is based on.
 export function builtInStyle(document: WordDocument, id: string): { readonly id: string; readonly ops: readonly Op[] } {
-  const wanted = BUILT_IN_STYLES[id];
+  const wanted = entryOf(BUILT_IN_STYLES, id);
   if (!wanted) return { id, ops: [] };
   const name = wanted.name.toLowerCase();
-  const known = Object.keys(document.styles).find((key) => document.styles[key]!.name.toLowerCase() === name && document.styles[key]!.type === wanted.type);
+  const known = Object.keys(document.styles).find((key) => entryOf(document.styles, key)!.name.toLowerCase() === name && entryOf(document.styles, key)!.type === wanted.type);
   if (known !== undefined) return { id: known, ops: [] };
   const ops: Op[] = [], style: { -readonly [K in keyof Style]: Style[K] } = { ...wanted };
-  const free = id in document.styles ? `${id}1` : id;
+  const free = Object.hasOwn(document.styles, id) ? `${id}1` : id;
   for (const key of ['basedOn', 'next'] as const) {
     if (style[key] === undefined || style[key] === id) continue;
     const other = builtInStyle(document, style[key]);
@@ -43,8 +44,8 @@ export function builtInStyle(document: WordDocument, id: string): { readonly id:
     for (const op of other.ops) if (!ops.some((known) => equal(known, op))) ops.push(op);
   }
   if (style.linked !== undefined) {
-    const linked = BUILT_IN_STYLES[style.linked];
-    if (linked && !(style.linked in document.styles)) ops.push({ path: ['styles', style.linked], set: { ...linked, linked: free } });
+    const linked = entryOf(BUILT_IN_STYLES, style.linked);
+    if (linked && !(Object.hasOwn(document.styles, style.linked))) ops.push({ path: ['styles', style.linked], set: { ...linked, linked: free } });
     else delete style.linked;
   }
   return { id: free, ops: [...ops, { path: ['styles', free], set: style }] };

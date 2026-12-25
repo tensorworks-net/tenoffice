@@ -1,5 +1,6 @@
 // A diagram's layout is a small program (ECMA-376 part 1, 21.4.2): nested boxes, repeated for each of some points of the
 // data and chosen by conditions. This runs it, and gives the boxes, not yet placed.
+import { entryOf, setEntry } from '../../entries.ts';
 import { child, elements, type XmlElement } from '../../package/xml.ts';
 import type { Connection } from './lines.ts';
 import { DEFAULTS, depthOf, isNode, select, type DiagramData, type Point } from './data.ts';
@@ -99,7 +100,7 @@ export function boxesOf(definition: XmlElement, data: DiagramData): Box | undefi
     for (const element of elements(content)) {
       const { attributes } = element;
       switch (element.name) {
-        case 'dgm:varLst': for (const one of elements(element)) box.defaults[one.name.slice(4)] = one.attributes['val'] ?? DEFAULTS[one.name.slice(4)] ?? ''; break;
+        case 'dgm:varLst': for (const one of elements(element)) setEntry(box.defaults, one.name.slice(4), one.attributes['val'] ?? entryOf(DEFAULTS, one.name.slice(4)) ?? ''); break;
         case 'dgm:alg':
           box.algorithm = attributes['type'] ?? '';
           box.parameters = Object.fromEntries([...elements(element, 'dgm:param')].map((one) => [one.attributes['type'] ?? '', one.attributes['val'] ?? '']));
@@ -165,17 +166,17 @@ function lastStart(point: Point, { axis = '', ptType = '' }: Readonly<Record<str
 // the point of the box that says it.
 export function variable(box: Box, name: string): string {
   for (let at: Box | undefined = box; at; at = at.parent) {
-    const value = at.written?.variables[name] ?? (name in at.defaults ? at.point.variables[name] : undefined) ?? at.defaults[name];
+    const value = entryOf(at.written?.variables, name) ?? (Object.hasOwn(at.defaults, name) ? entryOf(at.point.variables, name) : undefined) ?? entryOf(at.defaults, name);
     if (value !== undefined) return value;
   }
-  return DEFAULTS[name] ?? '';
+  return entryOf(DEFAULTS, name) ?? '';
 }
 
 const TRUTH: Readonly<Record<string, string>> = { true: '1', on: '1', false: '0', off: '0' };
 function compare(has: string | number, op: string, wanted: string): boolean {
   const a = Number(has), b = Number(wanted);
   if (op === 'equ' || op === 'neq') {
-    const isSame = Number.isNaN(a) || Number.isNaN(b) ? (TRUTH[has] ?? String(has)) === (TRUTH[wanted] ?? wanted) : a === b;
+    const isSame = Number.isNaN(a) || Number.isNaN(b) ? (TRUTH[has] ?? String(has)) === (entryOf(TRUTH, wanted) ?? wanted) : a === b;
     return isSame === (op === 'equ');
   }
   return op === 'gt' ? a > b : op === 'lt' ? a < b : op === 'gte' ? a >= b : a <= b;
@@ -183,7 +184,7 @@ function compare(has: string | number, op: string, wanted: string): boolean {
 
 // What somebody changed on a single box: numbers in thousandths of a percent.
 export function changed({ written }: Box, name: string): number | undefined {
-  const value = Number(written?.settings[name] ?? NaN) / 100000;
+  const value = Number(entryOf(written?.settings, name) ?? NaN) / 100000;
   return Number.isFinite(value) ? value : undefined;
 }
 

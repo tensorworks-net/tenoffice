@@ -39,6 +39,7 @@ process.on('SIGTERM', () => { report(); process.exit(1); }); // from `timeout`: 
 const comparable = ({ media, kept: _, ...document }: WordDocument): unknown => plain({
   ...document, media: Object.fromEntries(Object.entries(media).map(([id, { name: _name, relationships: _relationships, data, ...medium }]) => [id, { ...medium, data: medium.type.endsWith('xml') ? withoutIds(data) : data }])),
 });
+const LOOKS: ReadonlySet<unknown> = new Set(['character', 'paragraph']); // of styles, where none is as good as an empty one
 const withoutIds = (data: Uint8Array): string => new TextDecoder().decode(data).replace(/"rId\w+"/g, '""');
 function plain(value: unknown, key = ''): unknown {
   if (typeof value === 'string') {
@@ -50,7 +51,7 @@ function plain(value: unknown, key = ''): unknown {
   if (typeof value !== 'object' || value === null || ArrayBuffer.isView(value)) return value;
   if (Array.isArray(value)) return value.map((item) => plain(item, key));
   const { id, ...rest } = value as Record<string, unknown>, numbered = key === 'drawing' || key === 'children' || /^(?:bookmark|permission)/.test(String(rest['type']));
-  return Object.fromEntries(Object.entries(id === undefined || numbered ? rest : value).map(([name, inner]) => [name, plain(inner, name)]).filter(([, inner]) => inner !== undefined));
+  return Object.fromEntries(Object.entries(id === undefined || numbered ? rest : value).map(([name, inner]) => [name, plain(inner, name)]).filter(([name, inner]) => inner !== undefined && !(LOOKS.has(name) && equal(inner, {}))));
 }
 
 for (const { path, format, sha256 } of documents) {

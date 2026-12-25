@@ -2,6 +2,7 @@
 import { cropToFit, Draft, newNumber, sizeOf } from '../../core/drawing/edit/index.ts';
 import type { Drawing, Frame, Placeholder, Shape } from '../../core/drawing/model.ts';
 import type { Path } from '../../core/document/op.ts';
+import { entryOf } from '../../core/entries.ts';
 import { formatParagraphRanges, formatRanges, plainCharacter, plainParagraph } from '../../core/text/edit/index.ts';
 import { EMPTY_TEXT, textLength } from '../../core/text/text.ts';
 import type { HeaderFooter, Presentation, Slide } from '../model.ts';
@@ -36,7 +37,7 @@ export function holderLike(pattern: Holder, id: string, number: number): Shape {
 
 // The shapes that a new slide begins with.
 export function shapesFor(presentation: Presentation, layout: string): Shape[] {
-  const own = presentation.layouts[layout], shown = own?.headerFooter ?? presentation.masters[own?.master ?? '']?.headerFooter;
+  const own = entryOf(presentation.layouts, layout), shown = own?.headerFooter ?? entryOf(presentation.masters, own?.master ?? '')?.headerFooter;
   return (own?.shapes ?? []).filter(isHolder)
     .filter(({ placeholder: { type } }) => !isEdge(type) || (shown !== undefined && shown[EDGE[type]] !== false))
     .map((pattern, i) => holderLike(pattern, String(i + 2), i + 1));
@@ -65,7 +66,7 @@ interface Kept {
 // first to those of the same kind, then to those that can hold it, each time in order. What is full and finds no place
 // stays where it was, what is empty goes, and what the layout has beyond that comes in empty.
 export function relayout(draft: Draft<Presentation>, path: Path, to: string): void {
-  const slide = draft.get<Slide>(path), layout = draft.document.layouts[to];
+  const slide = draft.get<Slide>(path), layout = entryOf(draft.document.layouts, to);
   if (!slide || !layout) return;
   const old = sheetOf(draft.document, slide), from = old.layout?.shapes ?? [], patterns = layout.shapes.filter(isHolder), same = slide.layout === to;
   const own = slide.shapes.flatMap((drawing, i): Kept[] => {
@@ -116,7 +117,7 @@ export function fill(draft: Draft<Presentation>, path: Path, drawing: Drawing, r
   if (!room) return;
   const { x, y, width, height } = room;
   if (drawing.type === 'picture') {
-    const size = sizeOf(draft.document.media[drawing.image.media ?? '']) ?? drawing.frame ?? room;
+    const size = sizeOf(entryOf(draft.document.media, drawing.image.media ?? '')) ?? drawing.frame ?? room;
     if (type === 'picture') {
       draft.set([...path, 'frame'], room);
       return draft.set([...path, 'image', 'crop'], cropToFit(size, room, 'fill'));

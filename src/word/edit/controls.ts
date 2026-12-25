@@ -22,11 +22,15 @@ export interface ControlAt {
   readonly to: number;
 }
 
+// `holder`: the text that its content is in.
+export interface ControlPlace extends ControlAt { readonly holder: Path }
+
+export const placeOf = (holder: Path, { start, end, embed }: Pair): ControlPlace => ({ path: [...holder, start], control: embed as ControlStart, holder, from: start + 1, to: end });
+
 // The content controls a selection is in, the innermost last.
-export function controlsAt(document: WordDocument, selection: TextSelection): ControlAt[] {
+export function controlsAt(document: WordDocument, selection: TextSelection): ControlPlace[] {
   const { path, from, to } = rangeOf(document, selection);
-  return markersIn(textOf(document, path)).pairs.filter(({ start, end, embed }) => embed.type === 'controlStart' && start < from && end >= to)
-    .map(({ start, end, embed }) => ({ path: [...path, start], control: embed as ControlStart, from: start + 1, to: end }));
+  return markersIn(textOf(document, path)).pairs.filter(({ start, end, embed }) => embed.type === 'controlStart' && start < from && end >= to).map((pair) => placeOf(path, pair));
 }
 
 // Around the selection, or with a prompt in it that goes when something is written there. Whole paragraphs are surrounded as such.
@@ -70,46 +74,45 @@ function put(document: WordDocument, selection: TextSelection, start: ControlSta
 
 export const setControl = (document: WordDocument, path: Path, change: Patch<ControlStart>): Op[] => setProps<ControlStart>(document, path, change);
 
-function find(document: WordDocument, path: Path): { readonly control: ControlStart; readonly holder: Path; readonly pair: Pair; readonly text: RichText } | undefined {
-  const holder = path.slice(0, -1), start = path.at(-1) as number, text = textOf(document, holder), pair = markersIn(text).pairs.find((one) => one.start === start);
-  return pair?.embed.type === 'controlStart' ? { control: pair.embed as ControlStart, holder, pair, text } : undefined;
+function find(document: WordDocument, path: Path): ControlPlace | undefined {
+  const holder = path.slice(0, -1), start = path.at(-1) as number, pair = markersIn(textOf(document, holder)).pairs.find((one) => one.start === start);
+  return pair?.embed.type === 'controlStart' ? placeOf(holder, pair) : undefined;
 }
 
 // Puts text in a control instead of what is there, in the formatting that has.
-function fill(document: WordDocument, path: Path, text: string, change: Patch<ControlStart>, props?: CharacterProps): Op[] {
-  const found = find(document, path);
-  if (!found) return [];
-  const { holder, pair, control, text: around } = found, { start, end } = pair;
-  const first = [...piecesIn(around, start + 1, end)].find((piece) => piece.text !== undefined), at = settle(around, start + 1) ?? start + 1;
+export function fillControl(document: WordDocument, { path, control, holder, from, to }: ControlPlace, text: string, change: Patch<ControlStart> = {}, props?: CharacterProps): Op[] {
+  const around = textOf(document, holder), first = [...piecesIn(around, from, to)].find((piece) => piece.text !== undefined), at = settle(around, from) ?? from;
   const look = props ?? { ...(control.placeholder ? {} : first?.props), ...control.character };
-  return [...wholeOps(document, edited(holder, [...deletion(around, at, end, true), { at, insert: [insertion(text, look)] }])), ...setControl(document, path, { placeholder: null, ...change })];
+  return [...wholeOps(document, edited(holder, [...deletion(around, at, to, true), { at, insert: [insertion(text, look)] }])), ...setControl(document, path, { placeholder: null, ...change })];
 }
 
+export const tickControl = (document: WordDocument, place: ControlPlace, checked: boolean): Op[] => {
+  const { insert, props } = symbolText(place.control.symbols ?? { checked: CHECKED, unchecked: UNCHECKED }, checked);
+  return fillControl(document, place, insert, { checked }, props);
+};
 export function toggleCheckbox(document: WordDocument, path: Path): Op[] {
-  const control = find(document, path)?.control;
-  if (control?.kind !== 'checkbox') return [];
-  const { insert, props } = symbolText(control.symbols ?? { checked: CHECKED, unchecked: UNCHECKED }, !control.checked);
-  return fill(document, path, insert, { checked: !control.checked }, props);
+  const place = find(document, path);
+  return place?.control.kind === 'checkbox' ? tickControl(document, place, !place.control.checked) : [];
 }
 
 // Chooses an entry of a list by its value. A combo box takes any text besides.
 export function chooseItem(document: WordDocument, path: Path, value: string): Op[] {
-  const control = find(document, path)?.control, item = control?.items?.find((one) => one.value === value);
-  return item || control?.kind === 'comboBox' ? fill(document, path, item?.text ?? value, {}) : [];
+  const place = find(document, path), item = place?.control.items?.find((one) => one.value === value);
+  return place && (item || place.control.kind === 'comboBox') ? fillControl(document, place, item?.text ?? value) : [];
 }
 
 // `text` is the date as the control's format says it; `date` is ISO 8601.
 export function setControlDate(document: WordDocument, path: Path, date: string, text: string): Op[] {
-  const control = find(document, path)?.control;
-  return control?.kind === 'date' ? fill(document, path, text, { date: { ...control.date, value: date } }) : [];
+  const place = find(document, path);
+  return place?.control.kind === 'date' ? fillControl(document, place, text, { date: { ...place.control.date, value: date } }) : [];
 }
 
 // Takes a control away, with what is in it or without.
 export function removeControl(document: WordDocument, path: Path, content = false): Op[] {
   const found = find(document, path);
   if (!found) return [];
-  const { holder, pair: { start, end }, text } = found;
-  return wholeOps(document, edited(holder, content ? deletion(text, start, end + 1) : [{ at: start, delete: 1 }, { at: end, delete: 1 }]));
+  const { holder, from, to } = found;
+  return wholeOps(document, edited(holder, content ? deletion(textOf(document, holder), from - 1, to + 1) : [{ at: from - 1, delete: 1 }, { at: to, delete: 1 }]));
 }
 
 // Fills in a field of an old form: ticks it, chooses an entry, or writes a text.

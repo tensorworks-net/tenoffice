@@ -1,5 +1,6 @@
 // Finding and replacing: letters across runs and markers, whole words, regular expressions, formatting.
 import { get, type Op, type Path } from '../../document/op.ts';
+import { entryOf } from '../../entries.ts';
 import { equal } from '../../equal.ts';
 import { applyDelta, offsetsAfter, patch, type Patch } from '../delta.ts';
 import type { CharacterProps, ParagraphProps } from '../properties.ts';
@@ -42,7 +43,7 @@ const QUOTES: Readonly<Record<string, string>> = { "'": "['‘’‚‛]", '"': 
 
 function patternOf({ text, regex, matchCase, wholeWords }: Query): RegExp | undefined {
   if (!text) return undefined;
-  const source = regex ? text : text.replace(/[\\^$.*+?()[\]{}|/]/g, '\\$&').replace(/['"]/g, (quote) => QUOTES[quote]!);
+  const source = regex ? text : text.replace(/[\\^$.*+?()[\]{}|/]/g, '\\$&').replace(/['"]/g, (quote) => entryOf(QUOTES, quote)!);
   const letter = '[\\p{L}\\p{M}\\p{N}_]';
   return new RegExp(wholeWords ? `(?<!${letter})(?:${source})(?!${letter})` : source, matchCase ? 'gmu' : 'gimu');
 }
@@ -86,7 +87,7 @@ function* formattedIn<D>(document: D, text: RichText, path: Path, query: Query, 
 }
 
 const includes = (props: object, wanted: object | undefined): boolean =>
-  !wanted || Object.entries(wanted).every(([key, value]) => equal((props as Record<string, unknown>)[key], value));
+  !wanted || Object.entries(wanted).every(([key, value]) => equal(entryOf(props as Record<string, unknown>, key), value));
 
 function pieceFits<D>(document: D, path: Path, { paragraph, props }: { paragraph?: Parameters<TextContext<D>['paragraph']>[2]; props: CharacterProps }, query: Query, context: TextContext<D>): boolean {
   return paragraph !== undefined && includes(context.character(document, path, paragraph, props), query.character) && (!query.paragraph || includes(context.paragraph(document, path, paragraph), query.paragraph));
@@ -178,4 +179,4 @@ const splitsPair = (text: string, at: number): boolean => at > 0 && at < text.le
 const ESCAPES: Readonly<Record<string, string>> = { n: '\n', t: '\t', v: '\v', '\\': '\\' };
 const expand = (template: string, { groups, named }: Match): string =>
   template.replace(/\$(?:\$|&|(\d{1,2})|<([^>]*)>)|\\([ntv\\])/g, (whole, number?: string, name?: string, escape?: string) =>
-    escape ? ESCAPES[escape]! : whole === '$$' ? '$' : whole === '$&' ? groups[0]! : name !== undefined ? named?.[name] ?? '' : groups[Number(number)] ?? '');
+    escape ? entryOf(ESCAPES, escape)! : whole === '$$' ? '$' : whole === '$&' ? groups[0]! : name !== undefined ? entryOf(named, name) ?? '' : groups[Number(number)] ?? '');

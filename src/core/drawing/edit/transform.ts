@@ -1,7 +1,7 @@
 // The geometry that arranging drawings needs beyond ../geometry/transform.ts: frames kept in whole units, the way into a
 // group, and from a drawing on whatever level to the page.
 import type { Drawing, Frame, Group } from '../model.ts';
-import { frameInParent, isSideways, type GroupFrames } from '../geometry/transform.ts';
+import { frameInParent, isSideways, NO_FRAME, type GroupFrames } from '../geometry/transform.ts';
 import { get, type Path } from '../../document/op.ts';
 import { transformRect } from '../../paint/bounds.ts';
 import { rotation as turned, transformPoint, type Rect } from '../../paint/scene.ts';
@@ -28,7 +28,7 @@ export const turn = ([x, y]: Point, degrees: number): Point => transformPoint(tu
 export const boundsOf = (frame: Frame): Rect => (frame.rotation ? transformRect(turned(frame.rotation, ...middle(frame)), rectOf(frame)) : rectOf(frame));
 
 // The opposite of `frameInParent`: the frame in the group for something that is to look like `outer` where the group is.
-export function frameInGroup(outer: Frame, { frame = { x: 0, y: 0, width: 0, height: 0 }, inner }: GroupFrames): Frame {
+export function frameInGroup(outer: Frame, { frame = NO_FRAME, inner }: GroupFrames): Frame {
   const ratio = (to: number, from: number): number => (to && from ? to / from : 1);
   const scaleX = ratio(inner.width, frame.width), scaleY = ratio(inner.height, frame.height);
   const [centerX, centerY] = middle(frame), [x, y] = middle(outer);

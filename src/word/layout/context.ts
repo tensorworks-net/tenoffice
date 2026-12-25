@@ -4,6 +4,7 @@
 import { sizeOf } from '../../core/drawing/edit/media.ts';
 import type { DrawingEnvironment } from '../../core/drawing/paint/environment.ts';
 import { paintingWith } from '../../core/drawing/paint/load.ts';
+import { entryOf } from '../../core/entries.ts';
 import type { Fonts } from '../../core/fonts/fonts.ts';
 import {
   contentWidth, layoutParagraph, type ContentWidth, type LayoutOptions, type LayoutParagraph, type LineRegion,
@@ -40,7 +41,7 @@ const environments = new WeakMap<Formatter, Pick<WordDocument, 'theme' | 'media'
 function environmentOf({ document: { theme, media }, options, formatter }: Source): DrawingEnvironment {
   const known = environments.get(formatter);
   if (known && known.theme === theme && known.media === media) return known.environment;
-  const environment: DrawingEnvironment = { fonts: options.fonts, theme, colors: formatter.sheet.colors, images: (id) => sizeOf(media[id]),
+  const environment: DrawingEnvironment = { fonts: options.fonts, theme, colors: formatter.sheet.colors, images: (id) => sizeOf(entryOf(media, id)),
     ...paintingWith(options, media, { transparentCharts: true }) };
   environments.set(formatter, { theme, media, environment });
   return environment;

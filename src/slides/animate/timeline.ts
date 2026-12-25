@@ -1,6 +1,7 @@
 // When the parts of a slide's animations play. The tree of p:timing is one of SMIL: containers whose children play side by
 // side or one after the other, each with its own beginning, length, repetition and pace. What a person sees of it are steps:
 // what plays by itself, then one step for every click; and for some shapes steps of their own, when they are clicked.
+import { entryOf } from '../../core/entries.ts';
 import type { TimeNode, TimeTarget, Timing } from '../model.ts';
 
 // How far a show of the slide is: `seconds` after the click that began `step`. 0 is what plays before the first click.
@@ -156,7 +157,7 @@ export function sequencesOf(timing: Timing | undefined, pieces: Pieces = whole):
 export function* actsAt(timing: Timing | undefined, moment: Moment, pieces: Pieces = whole): Generator<Act> {
   const lengths = sequencesOf(timing, pieces);
   for (const [index, { trigger, steps }] of plansOf(timing).entries()) {
-    const now = trigger === undefined ? moment : moment.triggered?.[trigger];
+    const now = trigger === undefined ? moment : entryOf(moment.triggered, trigger);
     if (!now) continue;
     for (const [step, entries] of steps.entries()) {
       if (step > now.step) break;

@@ -1,4 +1,5 @@
 // What the style of a table gives to its cells. The cells' own formats go over it.
+import { entryOf } from '../../../core/entries.ts';
 import type { CellRange } from '../../grid.ts';
 import { MAX_ROWS } from '../../grid.ts';
 import type { CellFormat, Sheet, SheetTable, TableStyle, Workbook } from '../../model.ts';
@@ -11,7 +12,7 @@ import { presetStyle } from './presets.ts';
 
 // The style of a name, whether it is the workbook's or built in.
 export const tableStyle = ({ tableStyles }: Pick<Workbook, 'tableStyles'>, name: string | undefined): TableStyle | undefined =>
-  (name === undefined ? undefined : tableStyles?.[name] ?? presetStyle(name));
+  (name === undefined ? undefined : entryOf(tableStyles, name) ?? presetStyle(name));
 
 export type StyleSource = (row: number, column: number) => CellFormat | undefined;
 

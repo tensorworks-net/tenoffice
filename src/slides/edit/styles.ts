@@ -16,7 +16,7 @@ const PLAIN_PARAGRAPH: ParagraphProps = {
 
 // `own`, and whatever is not said in it though it is said `below`: that is as if nothing had been.
 function against<T extends CharacterProps | ParagraphProps>(own: T, plain: T, below: T): T {
-  const says = (key: string): boolean => key in below || (key === 'color' && 'fill' in below), has = (key: string): boolean => key in own || (key === 'color' && 'fill' in own);
+  const says = (key: string): boolean => Object.hasOwn(below, key) || (key === 'color' && 'fill' in below), has = (key: string): boolean => Object.hasOwn(own, key) || (key === 'color' && 'fill' in own);
   const missing = Object.fromEntries(Object.entries(plain).filter(([key]) => says(key) && !has(key)));
   const font = (own as CharacterProps).font, under = (below as CharacterProps).font;
   return { ...missing, ...own, ...(font && under && { font: { ...PLAIN_CHARACTER.font, ...font } }) };

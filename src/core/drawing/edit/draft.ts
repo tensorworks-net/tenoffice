@@ -1,5 +1,6 @@
 // What longer commands are written with: collects their operations, each made on the document as the ones before leave it.
 // It leaves out those that would change nothing, for whatever is said again overrules what others say at the same time.
+import { entryOf } from '../../entries.ts';
 import { equal } from '../../equal.ts';
 import { apply, get, mapPath, type Op, type Path } from '../../document/op.ts';
 import { difference, edited, type Splice } from '../../text/edit/index.ts';
@@ -62,7 +63,7 @@ export class Draft<D> {
     if (isRichText(old) && isRichText(next)) return this.add(...reformat(path, old, next));
     if (Array.isArray(old) && Array.isArray(next)) return this.become(path, next);
     if (!isPlain(old) || !isPlain(next)) return this.set(path, next);
-    for (const key of new Set([...Object.keys(old), ...Object.keys(next)])) this.turn([...path, key], next[key]);
+    for (const key of new Set([...Object.keys(old), ...Object.keys(next)])) this.turn([...path, key], entryOf(next, key));
   }
 
   // Makes a list into another one, leaving alone what they have in common at both ends. If the same is in it in another

@@ -1,5 +1,6 @@
 // What a shape looks like in the end: its own fill, line and effects over those that its style takes from the theme.
 import { resolveColor, type Rgba } from '../../color.ts';
+import { entryOf } from '../../entries.ts';
 import type { Effects, Fill, Line, ShapeLook, StyleReference } from '../model.ts';
 import type { CharacterProps } from '../../text/properties.ts';
 import { withPlaceholder, type DrawingEnvironment, type PaintEnvironment } from './environment.ts';
@@ -44,7 +45,7 @@ export const fontOf = (role: 'major' | 'minor' | 'none' | undefined): CharacterP
 const SHADES: Readonly<Record<string, readonly [toward: number, share: number]>> = { lighten: [255, 0.4], lightenLess: [255, 0.2], darken: [0, 0.4], darkenLess: [0, 0.2] };
 
 export function shadeColor([red, green, blue, alpha]: Rgba, mode: string): Rgba {
-  const [toward, share] = SHADES[mode] ?? [0, 0];
+  const [toward, share] = entryOf(SHADES, mode) ?? [0, 0];
   const mix = (value: number): number => value + (toward - value) * share;
   return [mix(red), mix(green), mix(blue), alpha];
 }

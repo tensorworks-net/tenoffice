@@ -1,6 +1,7 @@
 // Database ranges (§9.4.15): the filter of a sheet, tables, and ranges that have a name for other uses. Their filters and
 // the order they were sorted in.
 import type { Color } from '../../core/color.ts';
+import { entryOf } from '../../core/entries.ts';
 import { parseAddress } from '../../core/odf/addresses.ts';
 import { color, integer } from '../../core/odf/values.ts';
 import { child, elements, isElement, serialize, xml, type XmlElement } from '../../core/package/xml.ts';
@@ -41,7 +42,7 @@ function conditionsIn(element: XmlElement | undefined, and = true): Found[] {
 }
 
 function columnOf(found: readonly Found[]): FilterColumn {
-  const [first] = found, top = TOPS[first!.operator];
+  const [first] = found, top = entryOf(TOPS, first!.operator);
   if (top) return { type: 'top', count: Number(first!.value) || 10, ...top };
   if (first!.kind === 'background-color' || first!.kind === 'text-color') {
     const shown = color(first!.items[0] ?? first!.value), isText = first!.kind === 'text-color';
@@ -52,7 +53,7 @@ function columnOf(found: readonly Found[]): FilterColumn {
     return { type: 'values', values: values.filter(Boolean), ...(values.includes('') && { blanks: true }) };
   }
   const conditions = found.map(({ operator, value }) => {
-    const [before = '', after = '', comparison] = PARTS[operator] ?? [];
+    const [before = '', after = '', comparison] = entryOf(PARTS, operator) ?? [];
     return { operator: operator === '!empty' ? 'notEqual' as const : operator === 'empty' ? 'equal' as const : comparison ?? COMPARISONS.read(operator) ?? 'equal', value: /empty$/.test(operator) ? '' : operator.endsWith('match') ? asWildcards(value) : before + value + after };
   });
   return { type: 'custom', ...(conditions.length > 1 && first!.and && { and: true }), conditions };

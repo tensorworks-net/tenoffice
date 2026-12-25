@@ -1,8 +1,10 @@
 // Formulas as files have them. Functions that came after Excel 2007 have a prefix there, and some of what people type is
 // written as a function: the model has XLOOKUP(…), A1#, @A1:A9 and x, a file _xlfn.XLOOKUP(…), _xlfn.ANCHORARRAY(A1),
 // _xlfn.SINGLE(A1:A9) and _xlpm.x. MS-XLSX 2.2.2 has the grammar.
+import { entryOf } from '../../core/entries.ts';
 import { isKnownFunction } from '../formula/functions/index.ts';
 import { tokenize, type Token } from '../formula/tokens.ts';
+import { fullReference } from '../tables.ts';
 
 const FUTURE = new Set((
   'ACOT ACOTH AGGREGATE ARABIC BASE BETA.DIST BETA.INV BINOM.DIST BINOM.DIST.RANGE BINOM.INV BITAND BITLSHIFT BITOR BITRSHIFT BITXOR BYCOL BYROW CEILING.MATH '
@@ -22,12 +24,14 @@ FUTURE.delete('ISO.CEILING');              // known since 2007, though its sibli
 const isLate = (name: string): boolean => FUTURE.has(name) || WORKSHEET_ONLY.has(name);
 
 const PREFIX = /^(?:_xlfn\.)?(?:_xlws\.|_xlpm\.|_xleta\.)?/i;
+const OPTIONAL = /^\[([^[\]@#]+)\]$/;    // a parameter that can be left out: _xlop.y in files is seen as [y]
 // A1:.A9, a range without what is empty at one of its ends or both, has these names, and TRIMRANGE for the same.
 const TRIMS: Readonly<Record<string, string>> = { '_XLFN._TRO_LEADING': ',1,1)', '_XLFN._TRO_TRAILING': ',2,2)', '_XLFN._TRO_ALL': ',3,3)' };
 
 // A function that nobody here knows keeps its prefix, or it would be gone from the file for good.
 function withoutPrefix({ type, text }: Token): string {
   if (type !== 'function' && type !== 'name') return text;
+  if (type === 'name' && /^_xlop\./i.test(text)) return `[${text.slice(6)}]`;
   const name = text.replace(PREFIX, '');
   return /^_xlfn\.(?!_xl)/i.test(text) && !(type === 'function' && (isLate(name.toUpperCase()) || isKnownFunction(name))) ? text : name;
 }
@@ -39,12 +43,12 @@ export function readFormula(source: string): string {
   const tokens = tokenize(formula), out = tokens.map(withoutPrefix);
   tokens.forEach(({ type, text }, i) => {
     const name = type === 'function' ? text.toUpperCase() : '';
-    if (name !== '_XLFN.ANCHORARRAY' && name !== '_XLFN.SINGLE' && !(name in TRIMS)) return;
+    if (name !== '_XLFN.ANCHORARRAY' && name !== '_XLFN.SINGLE' && !(Object.hasOwn(TRIMS, name))) return;
     const end = closing(tokens, i + 1);
     if (end < 0) return;
-    if (name in TRIMS) {
+    if (Object.hasOwn(TRIMS, name)) {
       out[i] = 'TRIMRANGE';
-      out[end] = TRIMS[name]!;
+      out[end] = entryOf(TRIMS, name)!;
       return;
     }
     // What was the argument gets the operator, and brackets if it is more than one thing.
@@ -67,7 +71,9 @@ export function writeFormula(formula: string, table?: string): string {
       return parameters.has(name) ? `_xlpm.${text}` : FUTURE.has(name) ? `_xlfn.${name}` : WORKSHEET_ONLY.has(name) ? `_xlfn._xlws.${name}` : text;
     }
     if (type === 'name') return parameters.has(text.toUpperCase()) ? `_xlpm.${text}` : passed.has(i) ? `_xleta.${text.toUpperCase()}` : text;
-    return type === 'table' ? writeTableReference(text, table) : text;
+    if (type !== 'table') return text;
+    const optional = OPTIONAL.exec(text)?.[1];
+    return optional !== undefined && parameters.has(optional.toUpperCase()) ? `_xlop.${optional}` : fullReference(text, table);
   });
   tokens.forEach(({ text, type }, i) => {
     if (type !== 'operator') return;
@@ -130,7 +136,9 @@ function* namesIn(tokens: readonly Token[]): Generator<{ readonly at: number; re
     if (type === '(' || type === '{') call = { name: tokens[at - 1]?.type === 'function' ? tokens[at - 1]!.text.toUpperCase() : '', from: call, place: call?.argument ?? 0, argument: 0 };
     else if (type === ')' || type === '}') call = call?.from;
     else if (type === ',' && call) call.argument++;
-    else if (type === 'name') yield { at, name: text.toUpperCase(), call, next: tokens.slice(at + 1).find((token) => token.type !== 'space')?.type };
+    else if (type === 'name' || (type === 'table' && call?.name === 'LAMBDA' && OPTIONAL.test(text))) {
+      yield { at, name: text.replace(OPTIONAL, '$1').toUpperCase(), call, next: tokens.slice(at + 1).find((token) => token.type !== 'space')?.type };
+    }
   }
 }
 
@@ -151,17 +159,8 @@ function passedFunctions(tokens: readonly Token[]): ReadonlySet<number> {
   const found = new Set<number>();
   for (const { at, name, call, next } of namesIn(tokens)) {
     if (!call || !isKnownFunction(name)) continue;
-    const isStacked = call.from !== undefined && /^[HV]STACK$/.test(call.name) && TAKE_AT[call.from.name] === call.place;
-    if (isStacked || TAKE_AT[call.name] === call.argument || (TAKE_LAST.has(call.name) && call.argument > 0 && next === ')')) found.add(at);
+    const isStacked = call.from !== undefined && /^[HV]STACK$/.test(call.name) && entryOf(TAKE_AT, call.from.name) === call.place;
+    if (isStacked || entryOf(TAKE_AT, call.name) === call.argument || (TAKE_LAST.has(call.name) && call.argument > 0 && next === ')')) found.add(at);
   }
   return found;
-}
-
-// '[@Price]' and 'Sales[@Price]' are how people see Sales[[#This Row],[Price]].
-function writeTableReference(text: string, table: string | undefined): string {
-  const open = text.indexOf('['), name = text.slice(0, open) || table || '', inner = text.slice(open + 1, -1);
-  if (!inner.startsWith('@')) return text;
-  const column = inner.slice(1).trim();
-  if (!column) return `${name}[#This Row]`;
-  return `${name}[[#This Row],${column[0] === '[' ? column : `[${column}]`}]`;
 }

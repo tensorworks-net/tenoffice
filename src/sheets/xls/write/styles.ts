@@ -1,6 +1,7 @@
 // How cells look, as records: fonts, number formats, and the XFs that put them together. Cells and other records get the
 // numbers of these while they are written; the records themselves come when all are known.
 import type { FontInfo } from '../../../core/document/document.ts';
+import { entryOf } from '../../../core/entries.ts';
 import { equal } from '../../../core/equal.ts';
 import { NORMAL, resolveFormat, styleFormat } from '../../format.ts';
 import type { CellBorder, CellFont, CellFormat, NamedStyle, TableStyle, Workbook } from '../../model.ts';
@@ -78,7 +79,7 @@ export class StyleTable {
     const { fontOf, fonts } = this.#known;
     let number = fontOf.get(font);
     if (number !== undefined) return number;
-    const record = this.#fontRecord(font, isOfCell ? undefined : this.#workbook.fonts?.[font.font?.latin ?? '']);
+    const record = this.#fontRecord(font, isOfCell ? undefined : entryOf(this.#workbook.fonts, font.font?.latin ?? ''));
     const key = String(record);
     number = fonts.get(key);
     if (number === undefined) {
@@ -121,7 +122,7 @@ export class StyleTable {
 
   // Those that cells use come first, for there may not be room for all.
   #style(name: string): number | undefined {
-    const style = this.#workbook.styles[name];
+    const style = entryOf(this.#workbook.styles, name);
     if (!this.#styles.has(name) && style && this.#xfs.length < MOST_XFS) {
       this.#styles.set(name, this.#xfs.push(this.#styleXf(name, style)) - 1);
     }

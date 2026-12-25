@@ -1,4 +1,5 @@
 // The styles of the stylesheet as our model has them: each with what is different from the one that it is based on.
+import { entryOf, setEntry } from '../../core/entries.ts';
 import type { CharacterProps, ParagraphProps } from '../../core/text/properties.ts';
 import type { ListDefinition, ListLevel, Style, StyleCondition, TableCondition, TableProps } from '../model.ts';
 import { characterDifference, complete, completeParagraph, paragraphDifference } from './absolute.ts';
@@ -41,7 +42,7 @@ export function buildStyles(reader: Reader, { character: plain, paragraph: pard 
       ...(isDefault && { default: true }), ...flags, ...(aliases && { aliases }), ...(Object.keys(character).length && { character }), ...(Object.keys(paragraph).length && { paragraph }),
     };
     if (type === 'table') Object.assign(style, tableParts(raw, reader), partsOf(conditions.get(key) ?? [], result.full, reader, plain, pard));
-    styles[id] = style;
+    setEntry(styles, id, style);
     return result.full;
   };
   for (const key of byKey.keys()) build(key);
@@ -50,7 +51,7 @@ export function buildStyles(reader: Reader, { character: plain, paragraph: pard 
     return { [id]: { type: 'paragraph', name: 'Normal', default: true, quick: true }, ...styles };
   }
   // In the order of the file.
-  return Object.fromEntries([...byKey.keys()].map((key) => reader.styleIds.get(key)!).filter((id) => styles[id]).map((id) => [id, styles[id]!]));
+  return Object.fromEntries([...byKey.keys()].map((key) => reader.styleIds.get(key)!).filter((id) => entryOf(styles, id)).map((id) => [id, entryOf(styles, id)!]));
 }
 const canonical = (name: string, id: string): string => name || id;
 
@@ -72,7 +73,8 @@ function paragraphStyle(said: Full, below: Full, reader: Reader, plain: Characte
 const pick = ({ align, indentStart, indentEnd, indentFirst }: ParagraphProps): ParagraphProps =>
   ({ ...(align && { align }), ...(indentStart !== undefined && { indentStart }), ...(indentEnd !== undefined && { indentEnd }), ...(indentFirst !== undefined && { indentFirst }) });
 function levelOf({ lists, listDefinitions }: { readonly lists: Reader['lists']; readonly listDefinitions: Readonly<Record<string, ListDefinition>> }, { id, level }: { readonly id: string; readonly level: number }): ListLevel | undefined {
-  return lists[id] && listDefinitions[lists[id].definition]?.levels[level];
+  const list = entryOf(lists, id);
+  return list && entryOf(listDefinitions, list.definition)?.levels[level];
 }
 
 const without = ({ style: _, ...props }: CharacterProps): CharacterProps => props;
@@ -81,7 +83,7 @@ const without = ({ style: _, ...props }: CharacterProps): CharacterProps => prop
 function characterStyle(said: Full, below: Full): Built {
   const { style: _, rtl, complex, ...props } = said.character, character: Record<string, unknown> = {};
   for (const [key, value] of Object.entries({ ...props, ...(rtl && { rtl }), ...(complex && { complex }) })) {
-    if (JSON.stringify(value) !== JSON.stringify(below.character[key as keyof CharacterProps])) character[key] = value;
+    if (JSON.stringify(value) !== JSON.stringify(below.character[key as keyof CharacterProps])) setEntry(character, key, value);
   }
   return { full: { character: { ...(below.character), ...props }, paragraph: {} }, character: character as CharacterProps, paragraph: {} };
 }
@@ -91,7 +93,7 @@ function tableStyle(said: Full, below: Full, plain: CharacterProps, pard: Paragr
   const character = stated(without(said.character), characterDifference(complete(without(said.character), plain), below.character)), paragraph = stated(said.paragraph, paragraphDifference(completeParagraph(said.paragraph, pard), below.paragraph));
   return { full: { character: { ...below.character, ...said.character }, paragraph: { ...below.paragraph, ...said.paragraph } }, character, paragraph };
 }
-const stated = <P extends object>(said: P, different: P): P => Object.fromEntries(Object.entries(different).filter(([key]) => (said as Record<string, unknown>)[key] !== undefined)) as P;
+const stated = <P extends object>(said: P, different: P): P => Object.fromEntries(Object.entries(different).filter(([key]) => entryOf(said as Record<string, unknown>, key) !== undefined)) as P;
 
 function tableParts(raw: RawStyle, reader: Reader): Pick<Style, 'table' | 'row' | 'cell'> {
   const { cellMargins, layout: _, indent: _1, ...rest } = tableProps(raw.row, 0), { row } = raw.row, { width: _2, borders, ...cell } = cellProps(raw.cell, 0, 1, reader), { padding, gap } = raw.row;

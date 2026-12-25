@@ -1,4 +1,5 @@
 // List levels (§16.33 to §16.35) for text in shapes ↔ `Bullet`. In Word documents lists are definitions: word/odt/lists.ts.
+import { entryOf } from '../entries.ts';
 import type { Bullet, ParagraphProps } from '../text/properties.ts';
 import { child, elements, xml, type XmlElement } from '../package/xml.ts';
 import type { OdfTarget, OdfInput } from './context.ts';
@@ -42,9 +43,9 @@ export function readBullet(level: XmlElement | undefined, input: Pick<OdfInput, 
     }
   } else if (attributes['style:num-format']) {
     const format = attributes['style:num-format'], before = attributes['style:num-prefix'] ?? '', after = attributes['style:num-suffix'] ?? '';
-    const frame = Object.keys(FRAMES).find((name) => FRAMES[name]![0] === before && FRAMES[name]![1] === after) ?? (after ? 'Period' : 'Plain');
-    const start = integer(attributes['text:start-value']), other = Object.keys(EAST_ASIAN).find((name) => EAST_ASIAN[name] === format);
-    bullet = defined<Bullet>({ type: 'number', scheme: other ?? (NUMBERS[format] ?? 'arabic') + frame, start: start !== undefined && start !== 1 ? start : undefined, ...common });
+    const frame = Object.keys(FRAMES).find((name) => entryOf(FRAMES, name)![0] === before && entryOf(FRAMES, name)![1] === after) ?? (after ? 'Period' : 'Plain');
+    const start = integer(attributes['text:start-value']), other = Object.keys(EAST_ASIAN).find((name) => entryOf(EAST_ASIAN, name) === format);
+    bullet = defined<Bullet>({ type: 'number', scheme: other ?? (entryOf(NUMBERS, format) ?? 'arabic') + frame, start: start !== undefined && start !== 1 ? start : undefined, ...common });
   }
   return { bullet, space, width };
 }
@@ -76,7 +77,7 @@ function writeBullet({ bullet = { type: 'none' }, space, width }: LevelLook, lev
       xml('style:list-level-properties', { ...place.attributes, 'style:vertical-pos': 'middle', 'style:vertical-rel': 'line', 'fo:width': toLength(points * PICTURE), 'fo:height': toLength(points * PICTURE) }));
   }
   if (bullet.type === 'number') {
-    const scheme = bullet.scheme ?? 'arabicPeriod', format = Object.keys(NUMBERS).find((key) => scheme.startsWith(NUMBERS[key]!)) ?? EAST_ASIAN[scheme] ?? '1';
+    const scheme = bullet.scheme ?? 'arabicPeriod', format = Object.keys(NUMBERS).find((key) => scheme.startsWith(entryOf(NUMBERS, key)!)) ?? entryOf(EAST_ASIAN, scheme) ?? '1';
     const [before, after] = Object.entries(FRAMES).find(([name]) => scheme.endsWith(name))?.[1] ?? ['', '.'];
     return xml('text:list-level-style-number', {
       ...common, 'style:num-prefix': before || undefined, 'style:num-suffix': after || undefined, 'style:num-format': format, 'text:start-value': bullet.start,
@@ -88,9 +89,10 @@ function writeBullet({ bullet = { type: 'none' }, space, width }: LevelLook, lev
 
 const isAbout = (value: number | undefined, other: number): boolean => value !== undefined && Math.abs(value - other) < 1.5;
 
-// Where the lines of a paragraph are when its list has room for the bullet. What OpenOffice 2 wrote says it twice.
-export function withRoom(props: ParagraphProps, { space, width }: { readonly space: number; readonly width: number }, { repeatsRoom = false }: Pick<OdfInput, 'repeatsRoom'> = {}): ParagraphProps {
+// Where the lines of a paragraph are when its list has room for the bullet, into which only one that shows its bullet hangs.
+// What OpenOffice 2 wrote says it twice.
+export function withRoom(props: ParagraphProps, { space, width }: { readonly space: number; readonly width: number }, { repeatsRoom = false, hangs = true }: Pick<OdfInput, 'repeatsRoom'> & { readonly hangs?: boolean } = {}): ParagraphProps {
   if (repeatsRoom && width && isAbout(props.indentStart, space + width) && isAbout(props.indentFirst, -width)) return props;
-  const start = round((props.indentStart ?? 0) + space + width), first = round((props.indentFirst ?? 0) - width);
+  const start = round((props.indentStart ?? 0) + space + width), first = round((props.indentFirst ?? 0) - (hangs ? width : 0));
   return { ...props, ...((start || props.indentStart !== undefined) && { indentStart: start }), ...((first || props.indentFirst !== undefined) && { indentFirst: first }) };
 }

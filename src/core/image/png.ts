@@ -1,5 +1,6 @@
 // PNG: writing pixels as one, taking one apart (the PDF writer embeds the compressed data as it is where it can), and
 // decoding it.
+import { entryOf, setEntry } from '../entries.ts';
 import { concat } from '../package/bytes.ts';
 import { crc32 } from '../package/checksum.ts';
 import { zlib } from '../package/deflate.ts';
@@ -128,7 +129,7 @@ export function readPng(data: Uint8Array): Png {
     const body = reader.bytes(Math.min(length, reader.left)); // the last one may be cut short
     if (type === 'IEND') break;
     if (type === 'IDAT') parts.push(body);
-    else chunks[type] ??= body;
+    else setEntry(chunks, type, entryOf(chunks, type) ?? body);
     if (reader.left >= 4) reader.skip(4);
   }
   const header = new Reader(chunks.IHDR ?? new Uint8Array(0), 0, 13, false);

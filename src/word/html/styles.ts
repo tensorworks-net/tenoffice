@@ -1,5 +1,6 @@
 // The styles that a page's paragraphs get: Word's names for what the elements of HTML mean, looking the way browsers show
 // them, and in pages from Word its own styles, whose looks are in their style sheet.
+import { entryOf, setEntry } from '../../core/entries.ts';
 import type { Style as Css, Styled, Styles } from '../../core/html/style.ts';
 import type { XmlElement } from '../../core/package/xml.ts';
 import type { CharacterProps, ParagraphProps } from '../../core/text/properties.ts';
@@ -44,7 +45,7 @@ function nameOfClass(names: string | undefined): string | undefined {
   if (!name) return undefined;
   const numbered = /^Mso(Heading|Toc|Index)(\d)$/.exec(name);
   if (numbered) return `${numbered[1]!.toLowerCase()} ${numbered[2]}`;
-  return CLASSES[name] ?? name.replace(/CxSp(?:First|Middle|Last)$/, '').slice(3).replace(/(?<=[a-z])(?=[A-Z\d])/g, ' ');
+  return entryOf(CLASSES, name) ?? name.replace(/CxSp(?:First|Middle|Last)$/, '').slice(3).replace(/(?<=[a-z])(?=[A-Z\d])/g, ' ');
 }
 
 export class NamedStyles {
@@ -64,9 +65,8 @@ export class NamedStyles {
 
   // One of those that the elements of HTML stand for, or that Word has.
   use(id: string): string {
-    this.styles[id] ??= HTML_STYLES[id] ?? BUILT_IN_STYLES[id]!;
-    const { linked } = this.styles[id];
-    if (linked !== undefined && !this.styles[linked] && BUILT_IN_STYLES[linked]) this.styles[linked] = BUILT_IN_STYLES[linked];
+    const { linked } = setEntry(this.styles, id, entryOf(this.styles, id) ?? entryOf(HTML_STYLES, id) ?? entryOf(BUILT_IN_STYLES, id)!), other = entryOf(BUILT_IN_STYLES, linked ?? '');
+    if (linked !== undefined && other && !entryOf(this.styles, linked)) setEntry(this.styles, linked, other);
     return id;
   }
 
@@ -84,17 +84,17 @@ export class NamedStyles {
 
   #read(bare: XmlElement): string | undefined {
     const { own, size } = this.#css.of(bare), title = /^h([1-6])$/.exec(bare.name)?.[1];
-    const name = nameOf(own['mso-style-name']?.split(',')[0]) ?? nameOfClass(bare.attributes.class) ?? (title && this.#isWords ? `heading ${title}` : undefined);
+    const name = nameOf(own['mso-style-name'])?.split(',')[0] ?? nameOfClass(bare.attributes.class) ?? (title && this.#isWords ? `heading ${title}` : undefined);
     if (name === undefined) return undefined;
-    const known = Object.keys(BUILT_IN_STYLES).find((id) => BUILT_IN_STYLES[id]!.name.toLowerCase() === name.toLowerCase()), id = known ?? idOf(name), before = this.styles[id];
-    const type = bare.name === 'table' ? 'table' : /^(?:span|a|em|strong|b|i|code)$/.test(bare.name) ? 'character' : 'paragraph', parent = nameOf(own['mso-style-parent']?.split(',')[0]);
+    const known = Object.keys(BUILT_IN_STYLES).find((id) => entryOf(BUILT_IN_STYLES, id)!.name.toLowerCase() === name.toLowerCase()), id = known ?? idOf(name), before = entryOf(this.styles, id);
+    const type = bare.name === 'table' ? 'table' : /^(?:span|a|em|strong|b|i|code)$/.test(bare.name) ? 'character' : 'paragraph', parent = nameOf(own['mso-style-parent'])?.split(',')[0];
     if (type === 'table') return known === undefined ? undefined : this.use(id);
     if (before && id !== 'Normal' && !this.#isWords) return id;
     const isSaid = Object.keys(own).some((key) => !key.startsWith('mso-style')), look = type === 'paragraph' ? { paragraph: wordParagraph(own), character: characterOf(own, size, {}) } : { character: characterOf(own, size, {}) };
     if (!isSaid && known !== undefined) return this.use(id);
-    const { basedOn = id === 'Normal' ? undefined : type === 'character' ? 'DefaultParagraphFont' : parent === undefined || this.styles[idOf(parent)] === undefined ? 'Normal' : idOf(parent), ...rest }: Partial<Style> = BUILT_IN_STYLES[id] ?? {};
+    const { basedOn = id === 'Normal' ? undefined : type === 'character' ? 'DefaultParagraphFont' : parent === undefined || entryOf(this.styles, idOf(parent)) === undefined ? 'Normal' : idOf(parent), ...rest }: Partial<Style> = entryOf(BUILT_IN_STYLES, id) ?? {};
     const { character: _, paragraph: _1, linked: _2, ...own_ } = rest;
-    this.styles[id] = { ...own_, type, name: known ? BUILT_IN_STYLES[known]!.name : name, ...(basedOn !== undefined && { basedOn }), ...look };
+    setEntry(this.styles, id, { ...own_, type, name: known ? entryOf(BUILT_IN_STYLES, known)!.name : name, ...(basedOn !== undefined && { basedOn }), ...look });
     return id;
   }
 }

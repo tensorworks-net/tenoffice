@@ -3,7 +3,7 @@
 // hidden is in a list by their cells (c15:categoryFilterExceptions).
 import { only, shownCategories, withCategories } from '../filter.ts';
 import type { Chart, ChartData, DataLabel, DataPoint, Series } from '../model.ts';
-import { areaOf, formulaOf, type Area } from '../workbook-cells.ts';
+import { areaOf, formulaOf, type Area } from '../areas.ts';
 
 export const FILTER = '{02D57815-91ED-43cb-92C2-25804820EDAC}';
 

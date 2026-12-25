@@ -1,4 +1,5 @@
 // What an object on a sheet is for Excel (Obj): the other direction of read/objects.ts. Its parts come in a fixed order.
+import { entryOf } from '../../../core/entries.ts';
 import type { XmlElement } from '../../../core/package/xml.ts';
 import { bytesOf, type Writer } from '../../../core/ole/biff/bytes.ts';
 import { isLatin } from '../../../core/ole/biff/text.ts';
@@ -42,12 +43,12 @@ export function writeObject(
   records: RecordWriter, { kind, id, printed = true, macro, picture, control, filterButton }: ObjectParts,
 ): void {
   const { settings = {}, link, range, items = 0 } = control ?? {};
-  const isOn = (name: string): number => (/^(?:1|true|t)$/i.test(settings[name] ?? '') ? 1 : 0);
+  const isOn = (name: string): number => (/^(?:1|true|t)$/i.test(entryOf(settings, name) ?? '') ? 1 : 0);
   const number = (name: string, usual = 0): number => {
-    const value = Number(settings[name] ?? usual);
+    const value = Number(entryOf(settings, name) ?? usual);
     return Number.isFinite(value) ? Math.max(-0x8000, Math.min(0x7fff, Math.round(value))) & 0xffff : usual;
   };
-  const index = (list: readonly (string | undefined)[], name: string): number => Math.max(0, list.indexOf(settings[name]));
+  const index = (list: readonly (string | undefined)[], name: string): number => Math.max(0, list.indexOf(entryOf(settings, name)));
   records.record(RECORD.Obj, (out) => {
     const part = (type: number, write?: (part: Writer) => void): void => {
       const content = bytesOf((inner) => write?.(inner));

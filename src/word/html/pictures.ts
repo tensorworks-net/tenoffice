@@ -1,5 +1,6 @@
 // The pictures of a page: from what came with it, or only their address if they are elsewhere.
 import type { Media } from '../../core/document/document.ts';
+import { entryOf, setEntry } from '../../core/entries.ts';
 import { equal } from '../../core/equal.ts';
 import type { HtmlPage, Resource } from '../../core/html/page.ts';
 import type { Styled } from '../../core/html/style.ts';
@@ -31,10 +32,10 @@ export class Pictures {
   #add({ type, data }: Resource): string | undefined {
     const found = sniff(data), kind = found?.type ?? (/^image\//.test(type) ? type : undefined);
     if (!kind) return undefined;
-    const known = Object.keys(this.media).find((id) => equal(this.media[id]!.data, data));
+    const known = Object.keys(this.media).find((id) => equal(entryOf(this.media, id)!.data, data));
     if (known) return known;
     const id = `image${Object.keys(this.media).length + 1}`;
-    this.media[id] = { type: kind, data: data as Uint8Array<ArrayBuffer> };
+    setEntry(this.media, id, { type: kind, data: data as Uint8Array<ArrayBuffer> });
     return id;
   }
 
@@ -52,7 +53,7 @@ export class Pictures {
     if (!address) return undefined;
     const media = this.#find(address), isData = /^(?:data|cid|file|blob):/i.test(address);
     if (media === undefined && isData && !attributes.alt) return undefined;
-    const info = media === undefined ? undefined : sniff(this.media[media]!.data);
+    const info = media === undefined ? undefined : sniff(entryOf(this.media, media)!.data);
     return this.#drawing(styled, { ...(media === undefined ? { url: isData ? undefined : this.url(address) } : { media }) }, info?.width ? naturalSize(info) : undefined, width);
   }
 
@@ -66,7 +67,7 @@ export class Pictures {
   }
 
   #drawing({ element: { attributes }, own, size }: Styled, { media, url }: { readonly media?: string; readonly url?: string | undefined }, natural: { readonly width: number; readonly height: number } | undefined, column: number): InlineDrawing {
-    const side = (name: string, whole?: number): number | undefined => cssLength(own[name] === 'auto' ? undefined : own[name], { em: size, ...(whole && { whole }) });
+    const side = (name: string, whole?: number): number | undefined => cssLength(entryOf(own, name) === 'auto' ? undefined : entryOf(own, name), { em: size, ...(whole && { whole }) });
     let width = side('width', column), height = side('height');
     const shape = natural && natural.width > 0 && natural.height > 0 ? natural.height / natural.width : 1, most = side('max-width', column);
     if (width === undefined) width = height === undefined ? natural?.width ?? UNKNOWN : height / shape;

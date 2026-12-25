@@ -1,5 +1,6 @@
 // Writes texts. What RTF says of a paragraph or a run is complete, whatever its style is; to keep files small a run only
 // says how it differs from what its paragraph's style makes of it, which is said once at the paragraph's start.
+import { entryOf } from '../../core/entries.ts';
 import { equal } from '../../core/equal.ts';
 import type { CharacterProps, Hyperlink, ParagraphProps, Revision } from '../../core/text/properties.ts';
 import { isParagraph, type Block, type Embed, type Inline, type Paragraph, type RichText } from '../../core/text/text.ts';
@@ -85,7 +86,7 @@ export class TextWriter {
     this.out.add(`${writeSection(props, this.numbers)}\n`);
     const { headers, footers } = props, hasEven = this.document.settings.evenAndOddHeaders || headers?.even !== undefined || footers?.even !== undefined;
     const write = (word: string, id: string | undefined): void => {
-      const text = id === undefined ? undefined : this.document.headers[id];
+      const text = id === undefined ? undefined : entryOf(this.document.headers, id);
       if (!text) return;
       this.out.add(`{\\${word} `);
       this.text(text);
@@ -108,7 +109,7 @@ export class TextWriter {
   }
   #words(props: ParagraphProps, place: Place): { readonly words: string; readonly resolved: ResolvedParagraph } {
     const { resolved, paragraph } = wholeParagraph(this.document, props, place), { style } = resolved, { style: _, list: _1, ...rest } = paragraphToSay(paragraph, PLAIN_PARAGRAPH, this.#styled(style));
-    const { list } = resolved.props, number = list ? this.numbers.list(list.id) : undefined, isNamed = style !== undefined && !this.document.styles[style]?.default;
+    const { list } = resolved.props, number = list ? this.numbers.list(list.id) : undefined, isNamed = style !== undefined && !entryOf(this.document.styles, style)?.default;
     return { resolved, words: `${writeParagraph({ ...rest, ...(isNamed && { style }) }, this.numbers)}${number === undefined ? '' : `\\ls${number}\\ilvl${list!.level}`}` };
   }
 
@@ -158,7 +159,7 @@ export class TextWriter {
   #difference(props: CharacterProps, { resolved, base }: Here): string {
     const { style, link: _, formatChange, inserted, deleted, movedFrom, movedTo } = props, wanted = completeRun(resolveRun(this.document, props, resolved).props);
     const { style: _1, formatChange: _2, inserted: _3, deleted: _4, movedFrom: _5, movedTo: _6, link: _7, ...different } = characterChange(wanted, base);
-    const isOwn = style !== undefined && this.document.styles[style]?.type === 'character' && !this.document.styles[style].default;
+    const known = entryOf(this.document.styles, style ?? ''), isOwn = known?.type === 'character' && !known.default;
     const change = formatChange && `{\\*\\oldcprops\\plain ${this.look(characterChange(completeRun(resolveRun(this.document, formatChange.before, resolved).props), this.#plain))}}`;
     return `${this.look({ ...different, ...(isOwn && { style }), ...(formatChange && { formatChange }), ...(inserted && { inserted }), ...(deleted && { deleted }), ...(movedFrom && { movedFrom }), ...(movedTo && { movedTo }) })}${change ?? ''}`;
   }
@@ -196,7 +197,7 @@ export class TextWriter {
       }
       case 'positionedTab': {
         const { align, relativeTo, leader } = embed as PositionedTab;
-        out.add(`{${look()}\\${TAB_LEADERS[leader ?? ''] ?? 'ptablnone'}\\p${relativeTo === 'margin' ? 'mar' : 'ind'}tabq${align[0]}}`);
+        out.add(`{${look()}\\${entryOf(TAB_LEADERS, leader ?? '') ?? 'ptablnone'}\\p${relativeTo === 'margin' ? 'mar' : 'ind'}tabq${align[0]}}`);
         break;
       }
       case 'clearingBreak': out.add(`{${look()}\\lbr${{ left: 1, right: 2, all: 3 }[(embed as ClearingBreak).side]}}`); break;
@@ -289,7 +290,7 @@ export class TextWriter {
   #permission = (id: string): string => (Number(id) >>> 0).toString(16).padStart(8, '0');
 
   #comment(id: string): void {
-    const number = this.#comments.get(id), comment: Comment | undefined = this.document.comments[id];
+    const number = this.#comments.get(id), comment: Comment | undefined = entryOf(this.document.comments, id);
     if (!number || !comment) return;
     const { author, initials = '', date, parent, content } = comment, above = parent === undefined ? undefined : this.#comments.get(parent);
     this.out.add(`{\\*\\atrfend ${number}}{\\*\\atnid ${escapeRtf(initials)}}{\\*\\atnauthor ${escapeRtf(author)}}\\chatn{\\*\\annotation{\\*\\atnref ${number}}`

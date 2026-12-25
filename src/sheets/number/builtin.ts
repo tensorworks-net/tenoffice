@@ -1,5 +1,7 @@
 // The formats that files name by a number only: ECMA-376 part 1, 18.8.30. Those that depend on the country are given as in
 // the United States; `localCode` has them for other places.
+import { entryOf } from '../../core/entries.ts';
+
 const BUILTIN: Readonly<Record<number, string>> = {
   0: 'General', 1: '0', 2: '0.00', 3: '#,##0', 4: '#,##0.00',
   5: '"$"#,##0_);\\("$"#,##0\\)', 6: '"$"#,##0_);[Red]\\("$"#,##0\\)', 7: '"$"#,##0.00_);\\("$"#,##0.00\\)', 8: '"$"#,##0.00_);[Red]\\("$"#,##0.00\\)',
@@ -23,7 +25,7 @@ const LOCAL: Readonly<Record<string, Readonly<Record<number, string>>>> = {
 
 const localOf = (locale: string): Readonly<Record<number, string>> | undefined => {
   const { language, script, region } = new Intl.Locale(locale).maximize();
-  return LOCAL[language === 'zh' ? `zh-${script === 'Hant' || region === 'TW' || region === 'HK' ? 'Hant' : 'Hans'}` : language];
+  return entryOf(LOCAL, language === 'zh' ? `zh-${script === 'Hant' || region === 'TW' || region === 'HK' ? 'Hant' : 'Hans'}` : language);
 };
 
 // What the same numbers are elsewhere: the usual format that is nearest.

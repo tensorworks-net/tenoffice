@@ -1,11 +1,12 @@
 // What the names in SpreadsheetML 2003 mean, for reading and for writing.
+import { entryOf } from '../../core/entries.ts';
 import type { CellAlign, CellBorder, Comparison } from '../model.ts';
 
 export type Names<T> = Readonly<Record<string, T>>;
 
 export function turned<T extends string | number>(names: Names<T>): ReadonlyMap<string, string> {
   const result = new Map<string, string>();
-  for (const name in names) if (!result.has(String(names[name]))) result.set(String(names[name]), name);
+  for (const name in names) if (!result.has(String(entryOf(names, name)))) result.set(String(entryOf(names, name)), name);
   return result;
 }
 

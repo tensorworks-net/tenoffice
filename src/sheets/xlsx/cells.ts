@@ -1,6 +1,7 @@
 // The cells of a sheet (x:sheetData), which are most of a large file: read as the text goes by, into a grid, and written as
 // text. Everything else in the sheet comes back as elements.
-import { child, elements, escapeAttribute, escapeText, scanXml, type XmlElement, type XmlNode } from '../../core/package/xml.ts';
+import { entryOf } from '../../core/entries.ts';
+import { child, elements, escapeAttribute, escapeText, own, scanXml, type XmlElement, type XmlNode } from '../../core/package/xml.ts';
 import { isEmpty, isRichText, plainText, type RichText } from '../../core/text/text.ts';
 import { internFormat } from '../format.ts';
 import { toSerial } from '../formula/dates.ts';
@@ -49,11 +50,8 @@ type Mutable<T> = { -readonly [K in keyof T]: T[K] };
 type Attributes = Record<string, string>;
 interface Building { readonly name: string; readonly attributes: Attributes; readonly children: XmlNode[] }
 
-// A copy, so that it does not hold on to the text of the whole sheet, of which it is a slice.
-const own = (text: string): string => (text.length > 12 ? ` ${text}`.slice(1) : text);
-
 // Reads a sheet's text into the sink, and gives its root without x:sheetData.
-export function readSheet(source: string, sink: CellSink): XmlElement | undefined {
+export function readSheet(source: string | Iterable<string>, sink: CellSink): XmlElement | undefined {
   let root: Building | undefined, current: Building | undefined; // the element that is built, if this is not in the data
   const stack: Building[] = [], cells = new CellReader(sink);
   scanXml(source, {
@@ -147,7 +145,7 @@ class CellReader {
     this.#row = at >= 1 ? at - 1 : this.#row + 1;
     this.#column = -1;
     let key = '';
-    for (const name in attributes) if (!ROW_HINTS.has(name)) key += `${name}=${attributes[name]} `;
+    for (const name in attributes) if (!ROW_HINTS.has(name)) key += `${name}=${entryOf(attributes, name)} `;
     if (this.#run && (this.#run.key !== key || this.#run.at + this.#run.count !== this.#row)) this.#closeRun();
     if ((key || this.#hidesRows) && !this.#run) {
       const format = isYes(attributes['customFormat']) ? this.#sink.formats[Number(attributes['s'] ?? 0)] ?? PLAIN : undefined;

@@ -61,7 +61,7 @@ test(`${RUNS} random sessions of two people end the same`, () => {
       const who = dice(2), me = people[who]!;
       if (!dice(5)) me.merge(JSON.parse(JSON.stringify(people[1 - who]!.changes(me.version))));
       else if (!dice(6)) me.undo();
-      else {
+      else if (me.document.sheets.length) {  // each may have deleted one of the last two
         const { label, result } = anyCommand(me.document, dice);
         if (isLarge(applyAll(me.document, result.ops))) continue;
         done.push(`${who}: ${label}`);

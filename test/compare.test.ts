@@ -31,6 +31,13 @@ test('a displacement is measured, with its direction', () => {
   expect(compareWords(words(1000, 10, 3), words(1000))).toMatchObject({ line: 1, median: 3, p95: 3, dx: 3, dy: 0 });
 });
 
+test('what LibreOffice has higher as a whole can be forgiven', () => {
+  const lower = words(1000).map((word) => ({ ...word, y: word.y + 2 }));
+  expect(compareWords(lower, words(1000))).toMatchObject({ median: 2, close: 0, dy: 2 });
+  expect(compareWords(lower, words(1000), 3)).toMatchObject({ median: 0, close: 1, dy: 2 });
+  expect(compareWords(lower, words(1000), 1)).toMatchObject({ median: 2, close: 0, dy: 2 });
+});
+
 test('words are recognized when blocks of them come in another order', () => {
   const theirs = words(600);
   const ours = [...theirs.slice(400), ...theirs.slice(100, 400), ...theirs.slice(0, 100)];

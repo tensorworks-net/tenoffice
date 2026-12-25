@@ -28,7 +28,9 @@ const EMPTY: Frame = { x: 0, y: 0, width: 0, height: 0 };
 export function readFrame(attributes: Attributes, size: { readonly width?: number; readonly height?: number } = {}): Frame {
   const width = size.width ?? length(attributes['svg:width']) ?? 0, height = size.height ?? length(attributes['svg:height']) ?? 0;
   const x = length(attributes['svg:x']) ?? 0, y = length(attributes['svg:y']) ?? 0, transform = attributes['draw:transform'];
-  return transform ? transformed({ ...EMPTY, x, y, width, height }, parseTransform(transform)) : { x, y, width, height };
+  // A size below zero goes to the other side.
+  const frame = { x: Math.min(x, round(x + width)), y: Math.min(y, round(y + height)), width: Math.abs(width), height: Math.abs(height), ...(width < 0 && { flipH: true }), ...(height < 0 && { flipV: true }) };
+  return transform ? transformed(frame, parseTransform(transform)) : frame;
 }
 
 // A box after a transformation: where its middle goes, how far it is turned, and how its sides are stretched. That it

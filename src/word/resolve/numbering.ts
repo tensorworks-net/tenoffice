@@ -1,5 +1,6 @@
 // The numbers and bullets of a text's lists, in the order of the document. Every list definition has a counter for each of
 // its nine levels, which the lists made from it share; a list that says where to start does so when it is first met.
+import { entryOf } from '../../core/entries.ts';
 import { isParagraph, type Block, type Paragraph, type RichText } from '../../core/text/text.ts';
 import { sectionOf, type ListDefinition, type ListLevel, type Table, type WordDocument } from '../model.ts';
 import { formatNumber } from './number-format.ts';
@@ -132,7 +133,7 @@ class Numbering {
     let before: (Place & { readonly after: boolean }) | undefined;
     return new Map(inside.map((one) => {
       if (one.field.name !== 'LISTNUM') {
-        const [, heading] = /^heading ([1-9])$/i.exec(this.#document.styles[style ?? '']?.name ?? '') ?? [];
+        const [, heading] = /^heading ([1-9])$/i.exec(entryOf(this.#document.styles, style ?? '')?.name ?? '') ?? [];
         return [one.index, this.#auto.next(one.field, heading ? Number(heading) : undefined, this.#document.defaults.character.language)];
       }
       const place = placeOf(one, this.#document, own, before, this.#last), start = one.field.switches.get('s');

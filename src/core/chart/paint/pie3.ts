@@ -27,7 +27,7 @@ export function drawPie3(plot: PlotView, area: Rect, kit: Kit): Item[] {
   const source = ({ view, point }: Slice) => ({ element: 'series', series: view.index, point: point.index }) as const;
 
   // Walls hang below: those at the back first, and all of them before the tops, which cover them.
-  const walls = slices.toSorted((a, b) => frontness(a) - frontness(b)).flatMap((slice) => {
+  const walls = slices.toSorted((a, b) => offFront(b) - offFront(a)).flatMap((slice) => {
     const items: Item[] = [], look = shaded(looks.get(slice)!, LIGHT.side), whole = slice.to - slice.from > 359.99;
     if (!whole) {
       for (const [angle, facing] of [[slice.from, -1], [slice.to, 1]] as const) {
@@ -52,7 +52,12 @@ export function drawPie3(plot: PlotView, area: Rect, kit: Kit): Item[] {
   return [...walls, ...tops, ...sliceLabels(slices, kit)];
 }
 
-const frontness = ({ from, to }: Slice): number => -Math.cos((((from + to) / 2) * Math.PI) / 180);
+// How many degrees a slice ends before the front, at 180° clockwise from the top, or begins behind it. Whichever is nearer
+// hides what is seen of the cut between two slices.
+function offFront({ from, to }: Slice): number {
+  const front = 180 + 360 * Math.ceil((from - 180) / 360); // the first from where it begins
+  return front <= to ? 0 : Math.min(front - to, from - front + 360);
+}
 
 // The parts of an arc that face the front, from 90° to 270° clockwise from the top.
 function frontArcs(from: number, to: number): (readonly [number, number])[] {

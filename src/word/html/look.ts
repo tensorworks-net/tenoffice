@@ -1,6 +1,7 @@
 // What CSS says about how text looks, in the words of our model. Only what the page says itself is here; what goes without
 // saying is not. Properties that begin with `mso-` are Word's own, for what CSS has no words for.
 import { resolveColor, toHex, WHITE, type Color, type Rgba } from '../../core/color.ts';
+import { entryOf } from '../../core/entries.ts';
 import { split, wordsOf } from '../../core/html/css.ts';
 import type { Style } from '../../core/html/style.ts';
 import { cssColor, cssFonts, cssLength, cssPercent, isTransparent, unquote } from '../../core/html/values.ts';
@@ -52,7 +53,7 @@ const isSlanted = (style: string): boolean => /^(?:italic|oblique)/i.test(style)
 
 // What one element says about its text and all within it, over `around`, what those around it have said.
 export function characterOf(own: Style, size: number, around: CharacterProps): CharacterProps {
-  const props: Mutable<CharacterProps> = {}, has = (name: string): string | undefined => own[name];
+  const props: Mutable<CharacterProps> = {}, has = (name: string): string | undefined => entryOf(own, name);
 
   // Word also says which of its theme's fonts these are, but not what that theme is.
   const latin = fontOf(has('font-family')), eastAsian = fontOf(has('mso-fareast-font-family')), complex = fontOf(has('mso-bidi-font-family'));
@@ -75,7 +76,7 @@ export function characterOf(own: Style, size: number, around: CharacterProps): C
   if (color) props.color = color;
   underline(own, around, props);
 
-  const caps = CAPS[has('font-variant') ?? ''] ?? CAPS[has('font-variant-caps') ?? ''] ?? CAPS[has('text-transform') ?? ''];
+  const caps = entryOf(CAPS, has('font-variant') ?? '') ?? entryOf(CAPS, has('font-variant-caps') ?? '') ?? entryOf(CAPS, has('text-transform') ?? '');
   if (caps) props.caps = caps;
   else if ((has('font-variant') ?? has('font-variant-caps')) === 'normal' || has('text-transform') === 'none') props.caps = 'none';
 
@@ -109,13 +110,13 @@ export function characterOf(own: Style, size: number, around: CharacterProps): C
 }
 
 function underline(own: Style, around: CharacterProps, props: Mutable<CharacterProps>): void {
-  const lines = own['text-decoration-line'], style = own['text-decoration-style'], color = colorOf(own['text-decoration-color']), mso = MSO_LINES[own['text-underline'] ?? own['mso-text-underline'] ?? ''];
+  const lines = own['text-decoration-line'], style = own['text-decoration-style'], color = colorOf(own['text-decoration-color']), mso = entryOf(MSO_LINES, own['text-underline'] ?? own['mso-text-underline'] ?? '');
   if (lines !== undefined) {
-    if (lines.includes('underline')) props.underline = LINES[style ?? ''] ?? 'single';
+    if (lines.includes('underline')) props.underline = entryOf(LINES, style ?? '') ?? 'single';
     if (lines.includes('line-through')) props.strike = style === 'double' ? 'double' : 'single';
     // A line of an element around goes on below this one, but a link can do without its own.
     if (lines === 'none' && !around.underline) props.underline = 'none';
-  } else if (style !== undefined && around.underline && around.underline !== 'none') props.underline = LINES[style] ?? 'single';
+  } else if (style !== undefined && around.underline && around.underline !== 'none') props.underline = entryOf(LINES, style) ?? 'single';
   if (mso) props.underline = mso;
   if (color && !('auto' in color)) props.underlineColor = color;
 }
@@ -141,14 +142,14 @@ export function lineOf(own: Style, side: CssSide): BorderLine | undefined {
   const mso = own[`mso-border-${side}-alt`] ?? own['mso-border-alt'], style = own[`border-${side}-style`];
   if (mso !== undefined) return wordsLine(mso);
   if (style === undefined) return undefined;
-  const kind = LINE_STYLES[style.toLowerCase()] ?? 'single', text = own[`border-${side}-width`] ?? 'medium', width = WIDTHS[text] ?? cssLength(text) ?? 0.75, color = colorOf(own[`border-${side}-color`]);
+  const kind = entryOf(LINE_STYLES, style.toLowerCase()) ?? 'single', text = own[`border-${side}-width`] ?? 'medium', width = entryOf(WIDTHS, text) ?? cssLength(text) ?? 0.75, color = colorOf(own[`border-${side}-color`]);
   if (kind === 'none' || width <= 0) return { style: 'none', width: 0 };
   const space = cssLength(own[`padding-${side}`]);
   return { style: kind, width: Math.max(0.25, Math.round(width * 8) / 8), ...(color && !('auto' in color) && { color }), ...(space && { space: Math.min(31, Math.round(space)) }) };
 }
 function wordsLine(text: string): BorderLine {
-  const words = wordsOf(text), width = words.map((word) => WIDTHS[word] ?? cssLength(word)).find((points) => points !== undefined) ?? 0.5, color = words.map(colorOf).find((found) => found && !('auto' in found));
-  const style = words.map((word) => LINE_STYLES[word]).find((found) => found !== undefined) ?? 'single';
+  const words = wordsOf(text), width = words.map((word) => entryOf(WIDTHS, word) ?? cssLength(word)).find((points) => points !== undefined) ?? 0.5, color = words.map(colorOf).find((found) => found && !('auto' in found));
+  const style = words.map((word) => entryOf(LINE_STYLES, word)).find((found) => found !== undefined) ?? 'single';
   return style === 'none' ? { style, width: 0 } : { style, width, ...(color && { color }) };
 }
 
@@ -179,12 +180,12 @@ export function lineSpacingOf(own: Style): LineSpacing | undefined {
 
 function alignmentOf(text: string | undefined, isRtl: boolean): Alignment | undefined {
   const side = /^(?:-webkit-)?(left|right)$/i.exec(text ?? '')?.[1]?.toLowerCase();
-  return side ? ((side === 'right') !== isRtl ? 'end' : 'start') : ALIGNMENTS[text?.toLowerCase() ?? ''];
+  return side ? ((side === 'right') !== isRtl ? 'end' : 'start') : entryOf(ALIGNMENTS, text?.toLowerCase() ?? '');
 }
 
 // But for margins and borders, which depend on what is around.
 export function paragraphOf(own: Style, isRtl = false): ParagraphProps {
-  const props: Mutable<ParagraphProps> = {}, align = alignmentOf(own['text-align'], own.direction ? own.direction === 'rtl' : isRtl), first = cssLength(own['text-indent']), lineSpacing = lineSpacingOf(own);
+  const props: Mutable<ParagraphProps> = {}, align = alignmentOf(own['text-align'], own.direction ? own.direction === 'rtl' : isRtl), first = cssLength(own['mso-text-indent-alt'] ?? own['text-indent']), lineSpacing = lineSpacingOf(own);
   if (own.direction === 'rtl') props.rtl = true;
   else if (own.direction === 'ltr') props.rtl = false;
   if (align) props.align = align;
@@ -211,7 +212,7 @@ function tabsOf(text: string | undefined): readonly TabStop[] | undefined {
   for (const word of wordsOf(text)) {
     const at = cssLength(word);
     if (word === 'list') isList = true;
-    else if (at === undefined) [align, leader] = [TAB_ALIGN[word] ?? align, TAB_LEADERS[word] ?? leader];
+    else if (at === undefined) [align, leader] = [entryOf(TAB_ALIGN, word) ?? align, entryOf(TAB_LEADERS, word) ?? leader];
     else {
       if (!isList) tabs.push({ at, ...(align && { align }), ...(leader && { leader }) });
       [align, leader, isList] = [undefined, undefined, false];

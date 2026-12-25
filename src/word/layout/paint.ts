@@ -2,6 +2,7 @@
 // back to the front, is: the page's color, headers, what floats behind the text, the text, what floats before it.
 import { resolveColor, type ColorContext } from '../../core/color.ts';
 import { fillItem } from '../../core/drawing/paint/fill.ts';
+import { entryOf, setEntry } from '../../core/entries.ts';
 import { IDENTITY, multiply, rectPath, solid, transformPoint, translation, type GroupItem, type Item, type Page, type Rect,
   type Scene, type Tag } from '../../core/paint/scene.ts';
 import { paintLines } from '../../core/text/layout.ts';
@@ -93,19 +94,20 @@ class Painter implements DrawingPainter {
   // ---- paragraphs ----
 
   #paragraph(paragraph: ParagraphFragment, following: ParagraphFragment | undefined, storyX: number, storyY: number, body: boolean): Scene {
-    const { format, layout, first, last, textTop } = paragraph, lines = layout.lines.slice(first, last);
+    const { layout, first, last, textTop } = paragraph, lines = layout.lines.slice(first, last);
     const x = storyX + paragraph.x, y = storyY + paragraph.y, top = y + textTop - lines[0]!.top;
     const items: Item[] = [...paintLines(layout, x, top, lines)];
     for (const line of lines) {
       for (const { embed, kind, style, x: left, y: down, width, height } of line.fragments) {
         if (kind === 'object' && embed) items.push(...paintObject(this, embed as WordEmbed, style,
           { x: x + left, y: top + line.top + down, width, height }));
-        else if (body && embed?.type === 'bookmarkStart') this.#anchors[(embed as { readonly name?: string }).name
-          ?? ''] ??= transformPoint(this.#page.turn ?? IDENTITY, x + left, top + line.top);
+        else if (body && embed?.type === 'bookmarkStart') setEntry(this.#anchors, (embed as { readonly name?: string }).name
+          ?? '', entryOf(this.#anchors, (embed as { readonly name?: string }).name
+          ?? '') ?? transformPoint(this.#page.turn ?? IDENTITY, x + left, top + line.top));
       }
     }
     const box = this.#box(paragraph, paragraph.joinsBelow && following ? following.gapAbove ?? 0 : 0, x, y);
-    return [...box, ...(items.length ? [{ type: 'group', items, tag: tagOf(format) } as const] : [])];
+    return [...box, ...(items.length ? [{ type: 'group', items, tag: tagOf(paragraph) } as const] : [])];
   }
 
   // The shading and borders of a paragraph, down to the next one if they share a box.
@@ -134,20 +136,25 @@ class Painter implements DrawingPainter {
   #table(table: TableFragment, x: number, y: number): Scene {
     const artifact = (items: Scene): Scene => (items.length ? [{ type: 'group', items, tag: { role: 'Artifact' } }] : []);
     const rows = table.rows.map((row): GroupItem => ({
-      type: 'group', items: row.cells.flatMap((cell) => this.#cell(cell, table)), tag: { role: row.repeated ? 'Artifact' : 'TR' },
+      type: 'group', items: row.cells.flatMap((cell) => this.#cell(cell, table)),
+      tag: row.repeated ? { role: 'Artifact' } : { role: 'TR', id: `${idOf(table.format)} ${row.row}` },
     }));
     const items = [...artifact(paintShading(table)), ...rows, ...artifact(paintBorders(table, this.#colors))];
-    return [{ type: 'group', items, transform: translation(x + table.x, y + table.y), tag: { role: 'Table' } }];
+    return [{ type: 'group', items, transform: translation(x + table.x, y + table.y), tag: { role: 'Table', id: idOf(table.format) } }];
   }
 
-  #cell(cell: CellFragment, { format: { rows } }: TableFragment): Scene {
+  #cell(cell: CellFragment, { format, grid }: TableFragment): Scene {
     const items = this.story(cell.content), { x, y, width, height, content, turn } = cell, matrix = cellMatrix(cell);
     if (!items.length) return [];
     // Only what a row of fixed height has no room for is cut off.
+    const { rows } = format, { span: columns = 1, rows: down = 1 } = grid.cells[cell.row]?.[cell.cell] ?? {};
     const clipped = rows[cell.row]!.props.height?.rule === 'exactly' && content.y + content.height > (turn ? width : height) + 0.5;
     const text: GroupItem = {
       type: 'group', items, transform: matrix === IDENTITY ? translation(x, y) : multiply(translation(x, y), matrix),
-      tag: { role: rows[cell.row]!.props.header ? 'TH' : 'TD' },
+      tag: {
+        role: rows[cell.row]!.props.header ? 'TH' : 'TD', id: `${idOf(format)} ${cell.row} ${cell.cell}`,
+        ...(columns > 1 && { columns }), ...(down > 1 && { rows: down }),
+      },
     };
     return [clipped ? { type: 'group', items: [text], clip: rectPath({ x, y, width, height }) } : text];
   }
@@ -199,8 +206,18 @@ class Painter implements DrawingPainter {
 // What is no part of the text for those who have it read to them.
 const aside = (items: Scene): Scene => (items.length ? [{ type: 'group', items, tag: { role: 'Artifact' } }] : []);
 
-const tagOf = ({ props: { outlineLevel } }: ParagraphFormat): Tag =>
-  ({ role: outlineLevel !== undefined && outlineLevel < 6 ? (`H${outlineLevel + 1}` as Tag['role']) : 'P' });
+// What goes on on the next page is still one paragraph, one table, one cell.
+const tagOf = ({ format: { props: { outlineLevel } }, layout, first, last }: ParagraphFragment): Tag => ({
+  role: outlineLevel !== undefined && outlineLevel < 6 ? (`H${outlineLevel + 1}` as Tag['role']) : 'P',
+  ...((first > 0 || last < layout.lines.length) && { id: idOf(layout) }),
+});
+const ids = new WeakMap<object, string>();
+let identified = 0;
+function idOf(whole: object): string {
+  let id = ids.get(whole);
+  if (!id) ids.set(whole, (id = String(++identified)));
+  return id;
+}
 
 function columnLines(columns: readonly StoryFragment[], y: number): Scene {
   const height = Math.max(...columns.map((column) => column.height));

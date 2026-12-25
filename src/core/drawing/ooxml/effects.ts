@@ -1,6 +1,7 @@
 // Effects: the a:effectLst of a shape, a text or a theme. An a:effectDag, the general form that nothing but old files
 // has, is kept as it is.
 import { BLACK, toHex } from '../../color.ts';
+import { entryOf } from '../../entries.ts';
 import type { Effects, Reflection, Shadow } from '../model.ts';
 import { attribute, child, parseXml, xml, type XmlElement } from '../../package/xml.ts';
 import type { Blend } from '../../paint/scene.ts';
@@ -29,7 +30,7 @@ export function readEffects(parent: XmlElement | undefined, context: ReadContext
     softEdge: soft && { radius: length(attribute(soft, 'rad')) ?? 0 },
     blur: blur && defined({ radius: length(attribute(blur, 'rad')) ?? 0, grow: bool(attribute(blur, 'grow')) }),
     reflection: reflection && readReflection(reflection),
-    overlay: second && defined({ fill: second, blend: BLENDS[attribute(over, 'blend') ?? ''] }),
+    overlay: second && defined({ fill: second, blend: entryOf(BLENDS, attribute(over, 'blend') ?? '') }),
     extra: leftover(list, context),
   });
 }
@@ -68,7 +69,7 @@ export function writeEffects(effects: Effects, context: WriteContext): XmlElemen
   const { blur, glow, innerShadow, outerShadow, overlay, reflection, softEdge } = effects;
   return withExtra(xml('a:effectLst', null,
     blur && xml('a:blur', { rad: toLength(blur.radius), grow: blur.grow }),
-    overlay && xml('a:fillOverlay', { blend: Object.keys(BLENDS).find((name) => BLENDS[name] === overlay.blend) ?? 'over' }, writeFill(overlay.fill, context)),
+    overlay && xml('a:fillOverlay', { blend: Object.keys(BLENDS).find((name) => entryOf(BLENDS, name) === overlay.blend) ?? 'over' }, writeFill(overlay.fill, context)),
     glow && xml('a:glow', { rad: toLength(glow.radius) }, writeColor(glow.color)),
     innerShadow && xml('a:innerShdw', writeOffset(innerShadow), writeColor(innerShadow.color)),
     outerShadow && xml('a:outerShdw', { ...writeOffset(outerShadow), ...writePlacement(outerShadow) }, writeColor(outerShadow.color)),

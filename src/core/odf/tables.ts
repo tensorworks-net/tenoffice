@@ -3,6 +3,7 @@
 import type { CellBorders, DrawingTable, DrawingTableCell, DrawingTableRow, DrawingTableStyle, Frame, Line, TableFrame, TablePart } from '../drawing/model.ts';
 import { cellText } from '../drawing/paint/table.ts';
 import { builtInTableStyle } from '../drawing/paint/table-styles.ts';
+import { entryOf, setEntry } from '../entries.ts';
 import { child, elements, xml, type XmlElement } from '../package/xml.ts';
 import type { BorderLine, CharacterProps } from '../text/properties.ts';
 import { isParagraph, type RichText } from '../text/text.ts';
@@ -26,7 +27,7 @@ export function graphicOfCell(style: OdfStyle | undefined, styles: OdfStyles): G
   return {
     attributes: Object.assign({}, ...GRAPHICS.map((name) => styles.attributes(style, name, 'table-cell'))),
     themed: (attribute, element) => {
-      const layer = layers.findLast(({ attributes }) => attributes[attribute] !== undefined);
+      const layer = layers.findLast(({ attributes }) => entryOf(attributes, attribute) !== undefined);
       return child(layer, element) ? layer : undefined;
     },
   };
@@ -93,7 +94,7 @@ function readCell(cell: XmlElement, style: OdfStyle | undefined, covered: boolea
 function under(text: RichText, character: CharacterProps | undefined, props: object | undefined): RichText {
   const { borderTop: _, borderBottom: __, borderLeft: ___, borderRight: ____, ...paragraph } = (props ?? {}) as Record<string, unknown>;
   return { blocks: text.blocks.map((block) => (!isParagraph(block) ? block : {
-    ...block, props: { ...paragraph, ...block.props }, content: block.content.map((inline) => ({ ...inline, props: { ...character, ...inline.props } })), ...((block.mark || character) && { mark: { ...character, ...block.mark } }),
+    ...block, props: { ...paragraph, ...block.props }, content: block.content.map((inline) => ({ ...inline, props: { ...character, ...inline.props } })), ...((block.mark || (character && !block.content.length)) && { mark: { ...character, ...block.mark } }),
   })) };
 }
 
@@ -162,14 +163,16 @@ const PARTS: Readonly<Record<string, TablePart>> = {
   'table:even-columns': 'band2Vertical', 'table:odd-columns': 'band1Vertical',
 };
 
-export function readTableStyles(input: OdfInput): Record<string, DrawingTableStyle> {
+// Those of the styles with names that are used.
+export function readTableStyles(used: ReadonlySet<string>, input: OdfInput): Record<string, DrawingTableStyle> {
   const found: Record<string, DrawingTableStyle> = {};
+  if (!used.size) return found;
   for (const template of input.styles.all('table:table-template')) {
     const name = template.attributes['table:name'] ?? template.attributes['text:style-name'];
-    if (!name) continue;
+    if (!name || !used.has(name)) continue;
     const parts: Record<string, NonNullable<DrawingTableStyle['parts'][TablePart]>> = {};
     for (const element of elements(template)) {
-      const part = PARTS[element.name], style = input.styles.find('table-cell', element.attributes['table:style-name'] ?? element.attributes['text:style-name']);
+      const part = entryOf(PARTS, element.name), style = input.styles.find('table-cell', element.attributes['table:style-name'] ?? element.attributes['text:style-name']);
       if (!part || !style) continue;
       const borders = bordersOf(style, input), { bold, italic, color, font } = readTextStyle(style, input)?.base?.character ?? {}, text = defined<CharacterProps>({ bold, italic, color, font });
       parts[part] = defined<NonNullable<DrawingTableStyle['parts'][TablePart]>>({
@@ -178,7 +181,7 @@ export function readTableStyles(input: OdfInput): Record<string, DrawingTableSty
         fill: fillOf(graphicOfCell(style, input.styles), input), text: Object.keys(text).length ? text : undefined,
       });
     }
-    found[name] = { name: template.attributes['table:display-name'] ?? name, parts };
+    setEntry(found, name, { name: template.attributes['table:display-name'] ?? name, parts });
   }
   return found;
 }

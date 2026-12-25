@@ -1,7 +1,9 @@
 // What a replica remembers of what people did to properties and sequences: who did it, in what order it counts, and what
 // of it is in force.
-import type { Change, ChangeOp, ObjectId } from './change.ts';
+import { entryOf, setEntry } from '../entries.ts';
+import type { ChangeOp, ObjectId } from './change.ts';
 import type { Elements, Formatting } from './elements.ts';
+import type { Applied } from './history.ts';
 import { BASE, Sequence, type Id, type Run } from './sequence.ts';
 
 // Somewhere a value is: the document, or what is kept of a hidden or overruled part of it.
@@ -9,19 +11,13 @@ export interface Holder {
   value: unknown;
 }
 
-export interface Applied {
-  readonly change: Change;
-  readonly starts: readonly number[];  // the counter of each operation, and the one after the last
-  off: boolean;
-}
-
 // A value that competes with others for the same place.
 export interface Entry extends Holder {
-  readonly stamp: Id;
+  readonly id: Id;             // of the operation
   readonly by?: Applied;       // absent: how the document began
 }
 export interface Register {
-  readonly entries: Entry[];   // by stamp
+  readonly entries: Entry[];   // the latest at the end
   current: Entry;              // the one in force. Its value is in the document
 }
 
@@ -38,7 +34,7 @@ export type ItemRun = Run<RunState>;
 
 export interface Mark {
   readonly by: Applied;
-  readonly stamp: Id;
+  readonly id: Id;
   readonly op: FormatOp;
 }
 
@@ -63,11 +59,15 @@ export type CellsOp = Extract<ChangeOp, { cells: unknown }>;
 // ---- what counts ----
 
 export const START: Id = [BASE, 0];
-export const later = (a: Id, b: Id): boolean => a[1] > b[1] || (a[1] === b[1] && a[0] > b[0]);
+// The later one of two that did not know of each other is anyone's guess, as long as all guess the same.
+export function isLater(a: Entry, b: Entry): boolean {
+  const difference = (a.by?.change.time ?? 0) - (b.by?.change.time ?? 0) || a.id[0] - b.id[0] || a.id[1] - b.id[1];
+  return difference > 0;
+}
 
 export function addEntry(entries: Entry[], entry: Entry): void {
   let at = entries.length;
-  while (at > 0 && later(entries[at - 1]!.stamp, entry.stamp)) at--;
+  while (at > 0 && isLater(entries[at - 1]!, entry)) at--;
   entries.splice(at, 0, entry);
 }
 
@@ -102,11 +102,11 @@ export function formatting(run: ItemRun): Formatting | undefined {
   const props: Record<string, unknown> = {}, paragraph: Record<string, unknown> = {};
   for (const key of unshown) {
     const value = inForce(state.formats!.get(key)!).value ?? null;
-    if (key.startsWith('¶')) paragraph[key.slice(1)] = value;
-    else props[key] = value;
+    if (key.startsWith('¶')) setEntry(paragraph, key.slice(1), value);
+    else setEntry(props, key, value);
   }
   return { props, paragraph };
 }
 
 export const valueIn = ({ props, paragraph }: { readonly props: object; readonly paragraph?: object }, key: string): unknown =>
-  key.startsWith('¶') ? (paragraph as Record<string, unknown>)[key.slice(1)] : (props as Record<string, unknown>)[key];
+  key.startsWith('¶') ? entryOf(paragraph as Record<string, unknown>, key.slice(1)) : entryOf(props as Record<string, unknown>, key);

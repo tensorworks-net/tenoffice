@@ -1,6 +1,7 @@
 // The parts of an xlsx as those of an xlsb. They refer to each other by number: formulas to names and other workbooks,
 // texts to fonts. So all of them wait for the workbook, which comes last, and only cells are written as they come.
 import { resolveColor } from '../../../core/color.ts';
+import { entryOf } from '../../../core/entries.ts';
 import type { Package } from '../../../core/package/opc.ts';
 import type { Warning } from '../../../core/document/document.ts';
 import { child, elements, isElement, serialize, xml, type XmlElement, type XmlNode } from '../../../core/package/xml.ts';
@@ -13,7 +14,7 @@ import { writeText } from '../../xlsx/strings.ts';
 import type { PartTarget, SharedString } from '../../xlsx/write.ts';
 import { writeExternalPart } from '../external.ts';
 import { corner, formulaOf, NO_TOKENS, writeText as writeString, type Book } from '../fields.ts';
-import { withPlaces } from '../pivot-names.ts';
+import { withPlaces } from '../../biff/pivot-names.ts';
 import { columnsOf, writeRecords } from '../pivot-records.ts';
 import { USUAL_HEIGHT } from '../read/cells.ts';
 import { binarySource } from '../read/source.ts';
@@ -123,7 +124,7 @@ export function binaryTarget(workbook: Workbook, warn: (warning: Warning) => voi
     extension: 'bin',
     read: (file, part) => binarySource(warn).xml(file, part),
     put(file, part, type, element) {
-      const own = BINARY[type] ?? type, sheet = sheets;
+      const own = entryOf(BINARY, type) ?? type, sheet = sheets;
       if (element.name === 'x:workbook') return finish(file, part, own, element);
       if (type === TYPES.styles) {
         file.set(part, own, '');
@@ -151,10 +152,10 @@ export function binaryTarget(workbook: Workbook, warn: (warning: Warning) => voi
             where: workbook.sheets[sheet]?.name ?? part,
           }),
       }, source);
-      later(file, part, BINARY[type] ?? type, tree(element, bookOf(sheet, part), records.out.copy()));
+      later(file, part, entryOf(BINARY, type) ?? type, tree(element, bookOf(sheet, part), records.out.copy()));
     },
     strings(file, part, type, strings: readonly SharedString[], count) {
-      later(file, part, BINARY[type] ?? type, (records) => {
+      later(file, part, entryOf(BINARY, type) ?? type, (records) => {
         const book = bookOf(-1, part);
         records.record(RECORD.BeginSst, (out) => out.u32(count).u32(strings.length));
         for (const { value, phonetics } of strings) {

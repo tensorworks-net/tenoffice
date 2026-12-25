@@ -1,5 +1,6 @@
 // Writes rich text as characters: the counterpart of read-text.ts. What stands in the text gets a character of its own, and
 // is noted down with its position for the tables that the file has for such things.
+import { entryOf } from '../../core/entries.ts';
 import type { CharacterProps, Hyperlink, ParagraphProps } from '../../core/text/properties.ts';
 import { isParagraph, type Block, type Embed, type Inline, type RichText } from '../../core/text/text.ts';
 import type { Drawing } from '../../core/drawing/model.ts';
@@ -226,7 +227,7 @@ export class TextWriter {
   }
 
   #text(story: Story, text: string, props: CharacterProps): void {
-    const clean = text.replace(TO_REPLACE, (character) => REPLACED[character] ?? ''), symbol = props.font?.symbol;
+    const clean = text.replace(TO_REPLACE, (character) => entryOf(REPLACED, character) ?? ''), symbol = props.font?.symbol;
     if (symbol === undefined) {
       story.put(clean, this.look(props));
       return;

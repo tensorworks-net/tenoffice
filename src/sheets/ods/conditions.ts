@@ -1,5 +1,6 @@
 // Conditional formats: calcext:conditional-formats, as LibreOffice writes them, and before that style:map in the styles of
 // cells (§16.3). What is to be true is one text: 'between(1,[.A1])', 'formula-is([.B2]>5)'.
+import { entryOf } from '../../core/entries.ts';
 import { quoteSheet, splitAddresses, parseAddress } from '../../core/odf/addresses.ts';
 import { color, complexColor, defined, integer, words, writeComplexColor } from '../../core/odf/values.ts';
 import type { Color } from '../../core/color.ts';
@@ -64,7 +65,7 @@ export function splitArguments(text: string): string[] {
 export function readCondition(source: string, formula: (text: string) => string): ConditionalRule | undefined {
   // As maps in styles have it
   const text = source.trim().replace(/^cell-content\(\)\s*/, '').replace(/^cell-content-is-(?=(?:not-)?between)/, '').replace(/^is-true-formula(?=\()/, 'formula-is');
-  if (Object.hasOwn(AVERAGES, text)) return AVERAGES[text];
+  if (Object.hasOwn(AVERAGES, text)) return entryOf(AVERAGES, text);
   const plain = PLAIN.read(text);
   if (plain) return { type: plain } as ConditionalRule;
   const call = /^([a-z-]+)\s*\(([^]*)\)$/.exec(text);

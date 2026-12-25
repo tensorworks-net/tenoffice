@@ -2,6 +2,7 @@
 // Lists of one definition count on together, unless one has a start of its own.
 import type { Op, Path } from '../../core/document/op.ts';
 import { newId, setProps } from '../../core/document/patch.ts';
+import { entryOf } from '../../core/entries.ts';
 import { equal } from '../../core/equal.ts';
 import type { Patch } from '../../core/text/delta.ts';
 import { formatParagraphRanges, paragraphsIn, textOf, type ParagraphAt, type TextEdit, type TextRange, type TextSelection } from '../../core/text/edit/index.ts';
@@ -88,7 +89,7 @@ function besideList(document: WordDocument, paragraphs: readonly (ParagraphAt & 
 
 // A list that looks like this. Bullets are not counted, so any list with the same ones will do.
 function listFor(document: WordDocument, levels: readonly ListLevel[], kind: ListKind): { readonly id: string; readonly ops: readonly Op[] } {
-  const known = kind === 'bullet' && Object.keys(document.lists).find((id) => !document.lists[id]!.overrides && equal(definitionOf(document, id)?.levels, levels));
+  const known = kind === 'bullet' && Object.keys(document.lists).find((id) => !entryOf(document.lists, id)!.overrides && equal(definitionOf(document, id)?.levels, levels));
   if (known) return { id: known, ops: [] };
   const definition = newId('d', document.listDefinitions), id = newId('l', document.lists);
   return { id, ops: [{ path: ['listDefinitions', definition], set: { type: 'hybrid', levels } satisfies ListDefinition }, { path: ['lists', id], set: { definition } satisfies List }] };
@@ -112,7 +113,7 @@ function changeLevels(document: WordDocument, selection: TextSelection, to: (lev
     if (level === list.level) return {};
     // Headings and the like: the level goes with a style.
     const now = levelOf(list)?.style, style = levelOf({ id: list.id, level })?.style;
-    if (now !== undefined && now === props.style && style !== undefined && document.styles[style]) return { style, list: null };
+    if (now !== undefined && now === props.style && style !== undefined && entryOf(document.styles, style)) return { style, list: null };
     return { list: { id: props.list?.id ?? list.id, level }, indentStart: null, indentFirst: null };
   });
   return { ops, selection };
@@ -125,8 +126,8 @@ export function modifyListLevel(document: WordDocument, selection: TextSelection
 }
 
 function levelPath(document: WordDocument, { id, level }: InList): Path {
-  if (document.lists[id]?.overrides?.[level]?.level) return ['lists', id, 'overrides', level, 'level'];
-  const definition = definitionOf(document, id), key = Object.keys(document.listDefinitions).find((one) => document.listDefinitions[one] === definition);
+  if (entryOf(document.lists, id)?.overrides?.[level]?.level) return ['lists', id, 'overrides', level, 'level'];
+  const definition = definitionOf(document, id), key = Object.keys(document.listDefinitions).find((one) => entryOf(document.listDefinitions, one) === definition);
   return ['listDefinitions', key!, 'levels', level];
 }
 
@@ -134,7 +135,7 @@ function levelPath(document: WordDocument, { id, level }: InList): Path {
 
 // Items from this one on, as far as they are in the same list, become one that starts at a number of its own.
 export function restartList(document: WordDocument, selection: TextSelection, start = 1): TextEdit {
-  const at = selected(document, selection)[0], list = at && listOf(document, at.paragraph.props), old = list && document.lists[list.id];
+  const at = selected(document, selection)[0], list = at && listOf(document, at.paragraph.props), old = list && entryOf(document.lists, list.id);
   if (!old) return { ops: [], selection };
   const id = newId('l', document.lists);
   const set: List = { ...old, overrides: { ...old.overrides, [list.level]: { ...old.overrides?.[list.level], start } } };

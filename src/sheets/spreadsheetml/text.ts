@@ -1,4 +1,5 @@
 // Rich text in cells and comments: HTML as it was in 1998, with colors and fonts of its own.
+import { entryOf } from '../../core/entries.ts';
 import { cssColor } from '../../core/html/values.ts';
 import { child, elements, isElement, serialize, textContent, xml, type XmlElement, type XmlNode, type XmlRaw } from '../../core/package/xml.ts';
 import type { CharacterProps } from '../../core/text/properties.ts';
@@ -20,7 +21,7 @@ export function readRich(data: XmlElement): string | RichText {
   const walk = (element: XmlElement, props: CharacterProps): void => {
     for (const node of element.children) {
       if (typeof node === 'string') runs.push({ text: node, props });
-      else if (isElement(node)) walk(node, { ...props, ...TAGS[local(node.name)], ...(local(node.name) === 'Font' && fontOf(node)) });
+      else if (isElement(node)) walk(node, { ...props, ...entryOf(TAGS, local(node.name)), ...(local(node.name) === 'Font' && fontOf(node)) });
     }
   };
   walk(data, {});
@@ -29,7 +30,7 @@ export function readRich(data: XmlElement): string | RichText {
 
 function fontOf(element: XmlElement): CharacterProps {
   const own = new Map(Object.entries(element.attributes).map(([name, value]) => [local(name), value])), color = cssColor(own.get('Color')), size = Number(own.get('Size')), face = own.get('Face');
-  const family = FAMILIES[own.get('Family') ?? ''], font: CellFont = { ...(color && { color }), ...(size > 0 && { size }), ...(face && { font: { latin: face } }), ...(family && { family }) };
+  const family = entryOf(FAMILIES, own.get('Family') ?? ''), font: CellFont = { ...(color && { color }), ...(size > 0 && { size }), ...(face && { font: { latin: face } }), ...(family && { family }) };
   return font as CharacterProps;
 }
 

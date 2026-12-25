@@ -1,6 +1,7 @@
 // What a slide's animations have made of its shapes at a moment, as data: where each has been moved to, how much of it
 // can be seen, in which colors. scene.ts paints it.
 import type { Color } from '../../core/color.ts';
+import { entryOf, setEntry } from '../../core/entries.ts';
 import type { PathData } from '../../core/paint/scene.ts';
 import type { Presentation, Slide, TimeNode, TimeTarget, TimeValue } from '../model.ts';
 import { MASKS, wheel, without, type Mask } from './masks.ts';
@@ -92,7 +93,7 @@ export function stateAt(presentation: Presentation, slide: Slide, moment: Moment
     const { target, node, among } = act;
     if (target?.shape === undefined) continue;
     if (among && node.target) takeTurns(node.target, among);
-    if (node.type === 'command') { const { shape } = target; media[shape] = played(media[shape], node.command?.text ?? '', act.since); continue; }
+    if (node.type === 'command') { const { shape } = target; setEntry(media, shape, played(entryOf(media, shape), node.command?.text ?? '', act.since)); continue; }
     for (const one of eachOf(target)) {
       const box = boxOf(one) ?? { x: 0, y: 0, width: 0, height: 0 }, look = draftOf(one);
       // Shown or hidden as a whole again.
@@ -107,7 +108,7 @@ export function stateAt(presentation: Presentation, slide: Slide, moment: Moment
   const shapes: Record<string, ShapeState> = {};
   for (const { target, look: { path, center: _, ...look } } of drafts.values()) {
     const done: Look = path ? { ...look, x: look.x + path[0], y: look.y + path[1] } : look;
-    shapes[target.shape!] = placed(shapes[target.shape!] ?? AT_REST, target, done);
+    setEntry(shapes, target.shape!, placed(entryOf(shapes, target.shape!) ?? AT_REST, target, done));
   }
   return { shapes, media };
 }
@@ -201,7 +202,7 @@ const COLORED: Readonly<Record<string, readonly ('fill' | 'line' | 'text')[]>> =
   fillcolor: ['fill'], 'fill.color': ['fill'], 'stroke.color': ['line'], 'style.color': ['text'], ppt_c: ['text', 'fill', 'line'],
 };
 function shiftColor(attributes: readonly string[] | undefined, look: Draft, shift: ColorShift): void {
-  for (const attribute of attributes ?? []) for (const kind of COLORED[attribute.toLowerCase()] ?? []) look[kind] = shift;
+  for (const attribute of attributes ?? []) for (const kind of entryOf(COLORED, attribute.toLowerCase()) ?? []) look[kind] = shift;
 }
 
 // ---- values of attributes ----
@@ -220,7 +221,7 @@ const NUMBERS: Readonly<Record<string, { readonly get: (look: Draft, base: Base)
   'style.fontsize': { get: ({ scaleY }) => scaleY, set: (look, value) => { look.scaleX = look.scaleY = value; } }, // a share of its own
 };
 const ALIASES: Readonly<Record<string, string>> = { r: 'ppt_r', 'style.rotation': 'ppt_r' };
-const numberFor = (attribute: string) => NUMBERS[ALIASES[attribute.toLowerCase()] ?? attribute.toLowerCase()];
+const numberFor = (attribute: string) => entryOf(NUMBERS, entryOf(ALIASES, attribute.toLowerCase()) ?? attribute.toLowerCase());
 
 const WORDS: Readonly<Record<string, (look: Draft, value: string) => void>> = {
   'style.visibility': (look, value) => { look.visible = value !== 'hidden'; },
@@ -234,7 +235,7 @@ function setAll(node: TimeNode, value: TimeValue, look: Draft, box: Box, present
   const color = colorOf(value);
   if (color) return shiftColor(node.attribute, look, { to: color, share: 1 });
   for (const attribute of node.attribute ?? []) {
-    const word = WORDS[attribute.toLowerCase()], number = numberFor(attribute);
+    const word = entryOf(WORDS, attribute.toLowerCase()), number = numberFor(attribute);
     if (word) word(look, String(value));
     if (!number || typeof value === 'object') continue;
     const amount = typeof value === 'string' ? evaluate(value, look, box, presentation) : Number(value);
@@ -300,7 +301,7 @@ function filterBy({ effect = '', transition = 'in', settings }: TimeNode, share:
     const [, kind = name, option = ''] = /^(\w+)\s*\(\s*([^)]*?)\s*\)$/.exec(name) ?? [];
     if (kind === 'fade') { look.opacity *= there; return; }
     if (kind === 'image') { look.opacity *= Number(/opacity:\s*([\d.]+)/.exec(settings ?? '')?.[1] ?? 1) || 0; return; }
-    if (kind === 'slide') { const [x, y] = SLIDES[option] ?? [0, 1]; look.slide = [x * (1 - there), y * (1 - there)]; return; }
+    if (kind === 'slide') { const [x, y] = entryOf(SLIDES, option) ?? [0, 1]; look.slide = [x * (1 - there), y * (1 - there)]; return; }
     const mask = kind === 'wheel' ? wheel(Math.min(32, Math.max(1, Number(option) || 1))) : BY_NAME.get(name.replaceAll(' ', '')) ?? BY_NAME.get(kind);
     if (!mask) continue;
     look.masks = [...look.masks, transition === 'out' ? without(mask(share)) : mask(share)];

@@ -1,5 +1,6 @@
 // The text of a diagram's box: what its points say, at the sizes the layout found, with the spacing, bullets and
 // indents that PowerPoint gives it. The numbers are those in the drawings it wrote.
+import { entryOf } from '../../entries.ts';
 import type { Frame, Shape, TextBody } from '../model.ts';
 import type { DrawingEnvironment } from '../paint/environment.ts';
 import { textLayout } from '../paint/text.ts';
@@ -70,7 +71,7 @@ export function layOutText(box: Box, text: BoxText, sizes: Sizes): { readonly te
   const blocks = text.paragraphs.map(({ paragraph, level }): Paragraph => {
     const size = sizeAt(level, sizes), bullet = isBulleted(box, text, level), by = hang(size);
     const props: ParagraphProps = {
-      align: ALIGN[below ? shpTxLTRAlignCh : parTxLTRAlign] ?? 'start',
+      align: entryOf(ALIGN, below ? shpTxLTRAlignCh : parTxLTRAlign) ?? 'start',
       indentStart: bullet ? level * by : 0, indentFirst: bullet ? -by : 0, bullet: bullet ? { type: 'character', text: '•' } : { type: 'none' },
       lineSpacing: { multiple: (Number(level > 0 ? lnSpCh : lnSpPar) || 90) / 100 },
       spaceBefore: 0, spaceAfter: { lines: (Number(level > 0 ? lnSpAfChP : lnSpAfParP) || 0) / 100 },
@@ -81,7 +82,7 @@ export function layOutText(box: Box, text: BoxText, sizes: Sizes): { readonly te
   });
   const margin = (name: string): number => box.values.get(name) ?? sizes.primary * MARGIN, middle = (below ? txAnchorHorzCh : txAnchorHorz) === 'ctr';
   const [insetLeft, insetTop, insetRight, insetBottom] = [margin('lMarg'), margin('tMarg'), margin('rMarg'), margin('bMarg')];
-  const anchor = ANCHOR[below ? txAnchorVertCh : txAnchorVert] ?? 'center';
+  const anchor = entryOf(ANCHOR, below ? txAnchorVertCh : txAnchorVert) ?? 'center';
   return { text: { blocks }, body: { insetLeft, insetTop, insetRight, insetBottom, anchor, ...(middle && { anchorCenter: true }), ...text.body } };
 }
 

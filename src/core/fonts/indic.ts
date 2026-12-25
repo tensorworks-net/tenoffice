@@ -2,6 +2,7 @@
 // before, above and below its main consonant: the letters are put in the order they are seen in, the font makes the
 // forms, and then some move again. This follows the rules Microsoft has published for these scripts, which their fonts
 // are made for ("Developing OpenType Fonts for Devanagari Script" and its siblings).
+import { entryOf } from '../entries.ts';
 import type { ShapedGlyph } from './lookups.ts';
 
 // Applies features to a syllable, one after another. Of `MASKED` only letters that have them take part.
@@ -99,7 +100,7 @@ export function splitMatra(code: number): readonly number[] | undefined {
 interface Letter { readonly glyph: ShapedGlyph; kind: string; place: number; formed?: boolean } // `formed`: of several, by the font
 
 export function shapeIndic(glyphs: readonly ShapedGlyph[], shaper: SyllableShaper, tag: string): ShapedGlyph[] {
-  const rules = RULES[tag] ?? RULES.dev2!, kinds = glyphs.map(({ code }) => kindOf(code)).join(''), result: ShapedGlyph[] = [];
+  const rules = entryOf(RULES, tag) ?? RULES.dev2!, kinds = glyphs.map(({ code }) => kindOf(code)).join(''), result: ShapedGlyph[] = [];
   for (let start = 0; start < glyphs.length; ) {
     SYLLABLE.lastIndex = start;
     const length = Math.max(1, SYLLABLE.exec(kinds)?.[0].length ?? 1);

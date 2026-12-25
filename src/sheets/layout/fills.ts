@@ -2,6 +2,7 @@
 import { type ColorContext, resolveColor } from '../../core/color.ts';
 import { linearEnds } from '../../core/drawing/paint/fill.ts';
 import { patternPaint } from '../../core/drawing/paint/patterns.ts';
+import { entryOf } from '../../core/entries.ts';
 import { type Paint, type Rect, solid } from '../../core/paint/scene.ts';
 import type { CellFill } from '../model.ts';
 
@@ -21,7 +22,7 @@ export function fillPaintOf(fill: CellFill | undefined, colors: ColorContext): F
     if (fill.pattern === 'none') return undefined;
     const back = { ...colors, auto: [255, 255, 255, 1] as const };
     if (fill.pattern === 'solid') return solid(resolveColor(fill.color ?? { indexed: 64 }, colors));
-    return patternPaint(PATTERNS[fill.pattern] ?? 'pct50', resolveColor(fill.color ?? { indexed: 64 }, colors), resolveColor(fill.background ?? { indexed: 65 }, back));
+    return patternPaint(entryOf(PATTERNS, fill.pattern) ?? 'pct50', resolveColor(fill.color ?? { indexed: 64 }, colors), resolveColor(fill.background ?? { indexed: 65 }, back));
   }
   const stops = fill.stops.map(({ at, color }) => ({ at, color: resolveColor(color, colors) })).sort((a, b) => a.at - b.at);
   if (stops.length < 2) return stops[0] && solid(stops[0].color);

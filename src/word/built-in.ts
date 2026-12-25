@@ -38,9 +38,13 @@ const grid = (color: Color): TableProps => {
 
 const NO_LINE: BorderLine = { style: 'none', width: 0 }, ACCENT: Color = { theme: 'accent1' }, lightGray: Color = { theme: 'bg1', changes: [['themeShade', 0xbf / 255]] };
 
+const shaded = (fill: Color): StyleCondition => ({ cell: { shading: { fill, color: { auto: true } } } });
+const between = (...sides: ('top' | 'bottom' | 'start' | 'end')[]): StyleCondition => ({ cell: { borders: Object.fromEntries(sides.map((side) => [side, line(gray(0x80))])) } });
+const PALE = shaded({ theme: 'bg1', changes: [['themeShade', 0xf2 / 255]] }), TINTED = shaded({ theme: 'accent1', changes: [['themeTint', 0x33 / 255]] });
+
 // Their first and last columns are bold, too.
 const STRONG = { character: { bold: true, boldComplex: true } } as const;
-const tableStyle = (name: string, priority: number, table: TableProps, conditions: Partial<Record<'firstRow' | 'lastRow' | 'oddRows', StyleCondition>>): Style => ({
+const tableStyle = (name: string, priority: number, table: TableProps, conditions: Partial<Record<'firstRow' | 'lastRow' | 'oddRows' | 'oddColumns' | 'evenColumns', StyleCondition>>): Style => ({
   type: 'table', name, basedOn: 'TableNormal', priority, paragraph: single, table: { rowBandSize: 1, columnBandSize: 1, ...table }, conditions: { firstColumn: STRONG, lastColumn: STRONG, ...conditions },
 });
 
@@ -109,11 +113,10 @@ export const BUILT_IN_STYLES: Readonly<Record<string, Style>> = {
   TableGrid: { type: 'table', name: 'Table Grid', basedOn: 'TableNormal', priority: 39, paragraph: single, table: grid({ auto: true }) },
   TableGridLight: { type: 'table', name: 'Grid Table Light', basedOn: 'TableNormal', priority: 40, paragraph: single, table: grid(lightGray) },
   PlainTable1: tableStyle('Plain Table 1', 41, grid(lightGray), {
-    firstRow: STRONG, lastRow: { ...STRONG, cell: { borders: { top: { ...line(lightGray), style: 'double' } } } }, oddRows: { cell: { shading: { fill: { theme: 'bg1', changes: [['themeShade', 0xf2 / 255]] } } } },
+    firstRow: STRONG, lastRow: { ...STRONG, cell: { borders: { top: { ...line(lightGray), style: 'double' } } } }, oddRows: PALE, oddColumns: PALE,
   }),
   PlainTable2: tableStyle('Plain Table 2', 42, { borders: { top: line(gray(0x80)), bottom: line(gray(0x80)) } }, {
-    firstRow: { ...STRONG, cell: { borders: { bottom: line(gray(0x80)) } } }, lastRow: { ...STRONG, cell: { borders: { top: line(gray(0x80)) } } },
-    oddRows: { cell: { borders: { top: line(gray(0x80)), bottom: line(gray(0x80)) } } },
+    firstRow: { ...STRONG, ...between('bottom') }, lastRow: { ...STRONG, ...between('top') }, oddRows: between('top', 'bottom'), oddColumns: between('start', 'end'), evenColumns: between('start', 'end'),
   }),
   GridTable1Light: tableStyle('Grid Table 1 Light', 46, grid(gray(0x66)), {
     firstRow: { ...STRONG, cell: { borders: { bottom: line(gray(0x99), 1.5) } } }, lastRow: { ...STRONG, cell: { borders: { top: { ...line(gray(0x99), 0.25), style: 'double' } } } },
@@ -121,10 +124,10 @@ export const BUILT_IN_STYLES: Readonly<Record<string, Style>> = {
   'GridTable4-Accent1': tableStyle('Grid Table 4 Accent 1', 49, grid({ theme: 'accent1', changes: [['themeTint', 0x99 / 255]] }), {
     firstRow: {
       character: { ...STRONG.character, color: { theme: 'bg1' } },
-      cell: { borders: { top: line(ACCENT), start: line(ACCENT), bottom: line(ACCENT), end: line(ACCENT), insideHorizontal: NO_LINE, insideVertical: NO_LINE }, shading: { fill: ACCENT } },
+      cell: { borders: { top: line(ACCENT), start: line(ACCENT), bottom: line(ACCENT), end: line(ACCENT), insideHorizontal: NO_LINE, insideVertical: NO_LINE }, ...shaded(ACCENT).cell },
     },
     lastRow: { ...STRONG, cell: { borders: { top: { ...line(ACCENT), style: 'double' } } } },
-    oddRows: { cell: { shading: { fill: { theme: 'accent1', changes: [['themeTint', 0x33 / 255]] } } } },
+    oddRows: TINTED, oddColumns: TINTED,
   }),
 };
 

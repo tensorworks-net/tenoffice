@@ -1,4 +1,5 @@
 // Styles: w:styles (§17.7).
+import { setEntry } from '../../core/entries.ts';
 import { child, elements, xml, type XmlElement } from '../../core/package/xml.ts';
 import { WORD_DEFAULTS } from '../create.ts';
 import type { Settings, Style, StyleCondition, TableCondition, WordDocument } from '../model.ts';
@@ -55,12 +56,12 @@ export function readStyles(root: XmlElement | undefined, context: ReadContext): 
       const kind = CONDITIONS.read(condition.attributes['w:type']);
       if (kind) conditions[kind] = readProps<Style>(condition, LOOKS, context);
     }
-    styles[id ?? name.replaceAll(' ', '')] = {
+    setEntry(styles, id ?? name.replaceAll(' ', ''), {
       ...props, name,
       type: type === 'numbering' ? 'list' : type === 'character' || type === 'table' ? type : 'paragraph',
       ...(standard !== undefined && isOn(standard) && { default: true }), ...(custom !== undefined && isOn(custom) && { custom: true }),
       ...(Object.keys(conditions).length && { conditions }),
-    };
+    });
   }
   return {
     styles,

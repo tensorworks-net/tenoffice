@@ -43,7 +43,7 @@ function writeVml(fill: Fill, context: WriteContext): { readonly color?: string;
     return { color: hex(fill.foreground), fill: xml('v:fill', { 'r:id': context.package.relate(context.source, 'image', part), 'o:title': fill.preset, color2: hex(fill.background), type: 'pattern' }) };
   }
   if (fill.type !== 'gradient' || !fill.stops.length) return undefined;
-  const { stops, angle = 0, scaled, path, focus } = fill, turned = 90 - angle, last = stops.at(-1)!;
+  const { stops, angle = 0, scaled, path, focus } = fill, turned = (450 - angle) % 360, last = stops.at(-1)!;
   // The focus is where the last color is reached: at the end, for here the stops are written out as they are.
   const common = { color2: hex(last.color), focus: '100%', colors: stops.length > 2 ? stops.map(({ at, color }) => `${Math.round(at * 65_536)}f ${hex(color)}`).join(';') : undefined };
   const { left = 0, top = 0, right = 0, bottom = 0 } = focus ?? {};

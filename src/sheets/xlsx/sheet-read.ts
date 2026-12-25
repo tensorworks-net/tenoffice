@@ -2,10 +2,11 @@
 import type { Keeper } from '../../core/document/kept.ts';
 import { forPart, readTarget, type ReadContext } from '../../core/drawing/ooxml/context.ts';
 import { ShapeIds } from '../../core/drawing/ooxml/ids.ts';
+import { entryOf, setEntry } from '../../core/entries.ts';
 import type { Hyperlink } from '../../core/text/properties.ts';
 import { attribute, child, decodeXml, elements, type XmlElement } from '../../core/package/xml.ts';
 import { EMPTY_GRID, GridBuilder } from '../grid.ts';
-import type { CellComment, CellFormat, PivotTable, Sheet, SheetTable, SlicerItems } from '../model.ts';
+import type { CellComment, CellFormat, PivotCacheField, PivotTable, Sheet, SheetTable, SlicerItems } from '../model.ts';
 import type { CellSink } from './cells.ts';
 import { parseVml, readBoxes, readNotes, readThreads, withoutNotes, writeVml } from './comments.ts';
 import { CONDITIONS, readConditions } from './conditions.ts';
@@ -34,7 +35,7 @@ export interface SheetContext {
   readonly sink: Omit<CellSink, 'grid'>;
   readonly differentials: readonly CellFormat[];
   readonly code: (id: number) => string | undefined;           // of a number format
-  readonly cacheOf: (part: string) => string | undefined;      // the pivot cache that is in a part
+  readonly cacheOf: (part: string) => { readonly id: string; readonly fields: readonly PivotCacheField[] } | undefined; // the pivot cache that is in a part
   readonly tableId: (wanted: string | undefined) => string;    // gives each table a number of its own
   readonly slicerCaches: ReadonlyMap<string, SlicerItems>;
   // Reads something that may be damaged, which is then told and left out.
@@ -85,8 +86,8 @@ export function readSheet(basics: Basics, part: string, context: SheetContext): 
     return [readTable(table, id, differentials)];
   });
   const pivots = related('pivotTable').flatMap((name): PivotTable[] => {
-    const pivot = load('pivot table', name), cache = file.related(name, 'pivotCacheDefinition');
-    return pivot ? [readPivotTable(pivot, cache && context.cacheOf(cache), (element) => keeper.keep(keepCodes(element, context.code), name), context.code)] : [];
+    const pivot = load('pivot table', name), part = file.related(name, 'pivotCacheDefinition'), cache = part === undefined ? undefined : context.cacheOf(part);
+    return pivot ? [readPivotTable(pivot, cache?.id, (element) => keeper.keep(keepCodes(element, context.code), name), context.code, cache?.fields ?? [])] : [];
   });
 
   const vmlPart = ofReference(child(root, 'x:legacyDrawing')), vml = vmlPart === undefined ? undefined : attempt('boxes of the notes', vmlPart, () => { const data = file.data(vmlPart); return data && parseVml(decodeXml(data)); });
@@ -109,10 +110,10 @@ export function readSheet(basics: Basics, part: string, context: SheetContext): 
   const rest = leftover(firstViewOnly(root), {
     ...KNOWN, children: { ...KNOWN.children, ...knownOfPage(root), ...(protection && { 'x:sheetProtection': true }), ...(!keepsVml && { 'x:legacyDrawing': true }), ...(pictures && { 'x:legacyDrawingHF': true }) },
   });
-  const extra = rest && keeper.keep(keepCodes(rest, context.code), part), keptVml = vmlPart === undefined ? undefined : keeper.parts[vmlPart];
-  if (keptVml && otherVml) keeper.parts[vmlPart!] = { ...keptVml, data: new TextEncoder().encode(writeVml(otherVml)) };
+  const extra = rest && keeper.keep(keepCodes(rest, context.code), part), keptVml = vmlPart === undefined ? undefined : entryOf(keeper.parts, vmlPart);
+  if (keptVml && otherVml) setEntry(keeper.parts, vmlPart!, { ...keptVml, data: new TextEncoder().encode(writeVml(otherVml)) });
   for (const { id, type, target, external, uri } of file.relationships(part)) {
-    if (!external && !MODELED.has(type) && !keeper.parts[target]) keeper.part(target, { source: sheetPart(basics.type ?? 'worksheet', basics.id), id, type, ...(uri && { uri }) });
+    if (!external && !MODELED.has(type) && !entryOf(keeper.parts, target)) keeper.part(target, { source: sheetPart(basics.type ?? 'worksheet', basics.id), id, type, ...(uri && { uri }) });
   }
 
   return {

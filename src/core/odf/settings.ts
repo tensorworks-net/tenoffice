@@ -1,6 +1,7 @@
 // <office:settings> (§3.10): what the application wants to remember, among it a few switches that change the layout. And
 // the parts of a file that are kept as they are: macros, forms, toolbars.
 import type { KeptPart, OfficeDocument } from '../document/document.ts';
+import { entryOf, setEntry } from '../entries.ts';
 import { child, decodeXml, elements, parseXml, serialize, textContent, xml, type XmlElement } from '../package/xml.ts';
 import { mended } from './kept.ts';
 import type { OdfFile } from './package.ts';
@@ -55,17 +56,17 @@ export function keepParts(file: OdfFile, used: ReadonlySet<string>, more: Readon
   for (const name of file.isFlat ? [] : file.names) {
     if (DROPPED.test(name) || used.has(name)) continue;
     const data = file.data(name);
-    if (data) parts[name] = { type: file.type(name) || (name.endsWith('.xml') ? 'text/xml' : ''), data };
+    if (data) setEntry(parts, name, { type: file.type(name) || (name.endsWith('.xml') ? 'text/xml' : ''), data });
   }
   const set = [...elements(itemsOf(file, CONFIGURATION))].filter(({ attributes }) => !FORGOTTEN.test(attributes['config:name'] ?? '')), view = [...elements(itemsOf(file, VIEW))].filter((element) => KEPT_VIEW.has(element.attributes['config:name'] ?? '') && textContent(element) === 'false');
   const configuration = xml('config:config-item-set', { 'config:name': CONFIGURATION }, set, view);
   const scripts = file.section('content.xml', 'office:scripts');
-  for (const [name, element] of Object.entries({ 'office:settings': configuration, 'office:scripts': scripts, ...more })) if (element && [...elements(element)].length) parts[name] = encode(mended(element));
+  for (const [name, element] of Object.entries({ 'office:settings': configuration, 'office:scripts': scripts, ...more })) if (element && [...elements(element)].length) setEntry(parts, name, encode(mended(element)));
   return { format: 'odf', parts };
 }
 
 export function keptPart({ kept }: Pick<OfficeDocument, 'kept'>, name: string): XmlElement | undefined {
-  const part = kept?.format === 'odf' ? kept.parts[name] : undefined;
+  const part = kept?.format === 'odf' ? entryOf(kept.parts, name) : undefined;
   return part && parseXml(decodeXml(part.data));
 }
 export const keptParts = ({ kept }: Pick<OfficeDocument, 'kept'>): Readonly<Record<string, KeptPart>> => (kept?.format === 'odf' ? kept.parts : {});

@@ -58,7 +58,10 @@ const withoutNothing = (values: object): object => Object.fromEntries(Object.ent
 export function setGeometry<D>(document: D, selection: DrawingSelection, geometry: Geometry): Edit<DrawingSelection> {
   const draft = new Draft<unknown>(document);
   for (const { path, drawing } of lookingIn(selectedIn(document, selection))) {
-    if (!isLocked(drawing, 'shapeType') && !(drawing.type === 'shape' && drawing.connector)) draft.set([...path, 'geometry'], geometry);
+    if (isLocked(drawing, 'shapeType') || (drawing.type === 'shape' && drawing.connector)) continue;
+    // A picture is a rectangle if nothing is said, or, in a placeholder, like that.
+    const isPlain = drawing.type === 'picture' && !drawing.placeholder && 'preset' in geometry && geometry.preset === 'rect';
+    draft.set([...path, 'geometry'], isPlain ? undefined : geometry);
   }
   return { ops: draft.ops, selection };
 }

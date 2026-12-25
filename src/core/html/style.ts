@@ -1,5 +1,6 @@
 // Which style an element of a page has: what the style sheets, its attributes and its `style` say, in the order of CSS's
 // cascade, and what it takes over from around it. Nothing is made up: what nobody said is not there.
+import { entryOf, setEntry } from '../entries.ts';
 import { type XmlElement, elements, isElement, textContent } from '../package/xml.ts';
 import { parseDeclarations, parseSheet, type AtRule, type Declaration, type Rule, type Selector, type SelectorTest, type Sheet } from './css.ts';
 import { cssFontSize, expand } from './values.ts';
@@ -43,27 +44,28 @@ export class Styles {
   of(element: XmlElement, parent?: Styled): Styled {
     const own: Record<string, string> = {};
     const style: Record<string, string> = {};
-    if (parent) for (const name in parent.style) if (isInherited(name)) style[name] = parent.style[name]!;
+    if (parent) for (const name in parent.style) if (isInherited(name)) setEntry(style, name, entryOf(parent.style, name)!);
 
     const declarations = this.#declarations(element, parent);
-    for (const { name, value } of declarations) if (name.startsWith('--')) own[name] = style[name] = value;
+    for (const { name, value } of declarations) if (name.startsWith('--')) setEntry(own, name, setEntry(style, name, value));
     for (const { name, value } of declarations) {
       if (name.startsWith('--')) continue;
       const known = value.includes('var(') ? substitute(value, style) : value;
-      if (known !== undefined) for (const [part, said] of expand(name, known)) own[part] = said;
+      if (known !== undefined) for (const [part, said] of expand(name, known)) setEntry(own, part, said);
     }
 
     const around = parent?.size ?? 12;
     const size = (own['font-size'] === undefined ? undefined : cssFontSize(own['font-size'], around)) ?? around;
     for (const name in own) {
-      let value = own[name]!;
+      let value = entryOf(own, name)!;
       const keyword = value.toLowerCase();
       if (keyword === 'inherit' || (keyword === 'unset' && isInherited(name))) {
-        if (parent?.style[name] === undefined) { delete own[name]; continue; }
-        value = parent.style[name]!;
+        const inherited = entryOf(parent?.style, name);
+        if (inherited === undefined) { delete own[name]; continue; }
+        value = inherited;
       } else if (name === 'font-size') value = `${size}pt`;
       else if (value.includes('em') && !name.startsWith('--') && name !== 'font-family') value = absolute(value, size);
-      own[name] = style[name] = value;
+      setEntry(own, name, setEntry(style, name, value));
     }
     return { element, ...(parent && { parent }), own, style, size };
   }
@@ -113,7 +115,7 @@ const absolute = (value: string, size: number): string =>
 function substitute(value: string, style: Style, depth = 0): string | undefined {
   let known = true;
   const result = value.replace(/var\(\s*(--[\w-]+)\s*(?:,\s*((?:[^()]|\([^()]*\))*))?\)/g, (_, name: string, fallback: string | undefined) => {
-    const found = style[name] ?? fallback;
+    const found = entryOf(style, name) ?? fallback;
     if (found === undefined) known = false;
     return found ?? '';
   });
@@ -151,7 +153,7 @@ function matches(selector: Selector, element: XmlElement, parent: Styled | undef
 
 function passes(test: SelectorTest, element: XmlElement, parent: Styled | undefined): boolean {
   switch (test.type) {
-    case 'attribute': return attributePasses(element.attributes[test.name], test.operator, test.value ?? '');
+    case 'attribute': return attributePasses(entryOf(element.attributes, test.name), test.operator, test.value ?? '');
     case 'not': return !test.selectors.some((selector) => matches(selector, element, parent));
     case 'is': return test.selectors.some((selector) => matches(selector, element, parent));
     case 'link': return element.name === 'a' && element.attributes.href !== undefined;
@@ -207,7 +209,7 @@ const LIST_TYPES: Readonly<Record<string, string>> = { 1: 'decimal', a: 'lower-a
 type Hints = Readonly<Record<string, (value: string) => Declaration[]>>;
 const COMMON: Hints = { bgcolor: say('background-color'), dir: say('direction') };
 const CELL: Hints = { align: say('text-align'), valign: say('vertical-align'), width: size('width'), height: size('height'), nowrap: () => [{ name: 'white-space', value: 'nowrap' }] };
-const LIST: Hints = { type: (value) => [{ name: 'list-style-type', value: LIST_TYPES[value] ?? value.toLowerCase() }] };
+const LIST: Hints = { type: (value) => [{ name: 'list-style-type', value: entryOf(LIST_TYPES, value) ?? value.toLowerCase() }] };
 const ALIGNED: Hints = { align: say('text-align') };
 
 const HINTS: Readonly<Record<string, Hints>> = {
@@ -228,10 +230,10 @@ const HINTS: Readonly<Record<string, Hints>> = {
 };
 
 function hintsOf(element: XmlElement, parent: XmlElement | undefined): Declaration[] {
-  const { name, attributes } = element, own = HINTS[name], hints: Declaration[] = [];
+  const { name, attributes } = element, own = entryOf(HINTS, name), hints: Declaration[] = [];
   for (const attribute in attributes) {
-    const hint = own?.[attribute] ?? COMMON[attribute];
-    if (hint) hints.push(...hint(attributes[attribute]!));
+    const hint = entryOf(own, attribute) ?? entryOf(COMMON, attribute);
+    if (hint) hints.push(...hint(entryOf(attributes, attribute)!));
   }
   if (name === 'center') hints.push({ name: 'text-align', value: 'center' });
   if (parent && name === 'img' && /^(?:left|right)$/i.test(attributes.align ?? '')) hints.push({ name: 'float', value: attributes.align!.toLowerCase() });

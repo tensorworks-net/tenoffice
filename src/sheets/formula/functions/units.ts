@@ -1,4 +1,5 @@
 // The units of CONVERT: what they measure, and how much of the first of their kind one is.
+import { entryOf } from '../../../core/entries.ts';
 
 const FOOT = 0.3048, POUND = 453.59237, GRAVITY = 9.80665, GALLON = 3.785411784e-3, IMPERIAL_GALLON = 4.54609e-3;
 const YEAR = 365.25 * 86_400, LIGHT_YEAR = 299_792_458 * YEAR, PARSEC = 648_000 / Math.PI * 149_597_870_700, SURVEY_MILE = (5280 * 1200) / 3937;
@@ -60,12 +61,12 @@ const DECIMAL: Readonly<Record<string, number>> = {
 const BINARY: Readonly<Record<string, number>> = { Yi: 2 ** 80, Zi: 2 ** 70, Ei: 2 ** 60, Pi: 2 ** 50, Ti: 2 ** 40, Gi: 2 ** 30, Mi: 2 ** 20, ki: 2 ** 10 };
 
 export function findUnit(name: string): { readonly kind: Kind; readonly size: number; readonly zero: number } | undefined {
-  const exact = UNITS[name];
+  const exact = entryOf(UNITS, name);
   if (exact) return { kind: exact.kind, size: exact.size, zero: exact.zero ?? 0 };
   for (const length of [2, 1]) {
-    const unit = UNITS[name.slice(length)], prefix = name.slice(0, length);
+    const unit = entryOf(UNITS, name.slice(length)), prefix = name.slice(0, length);
     if (!unit?.prefixes) continue;
-    const factor = (unit.prefixes === 'binary' ? BINARY[prefix] : undefined) ?? DECIMAL[prefix];
+    const factor = (unit.prefixes === 'binary' ? entryOf(BINARY, prefix) : undefined) ?? entryOf(DECIMAL, prefix);
     if (factor !== undefined) return { kind: unit.kind, size: unit.size * factor ** (unit.power ?? 1), zero: 0 };
   }
   return undefined;

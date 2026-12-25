@@ -2,6 +2,7 @@
 // document. A section without a header has that of the one before.
 import { chain, type Op, type TextOp } from '../../core/document/op.ts';
 import { newId, setProps } from '../../core/document/patch.ts';
+import { entryOf } from '../../core/entries.ts';
 import { mapOffset, patch, type Patch } from '../../core/text/delta.ts';
 import { caret, difference, edited, omit, paragraphsIn, splitParagraph, type TextEdit, type TextSelection } from '../../core/text/edit/index.ts';
 import { isParagraph, paragraph, richText, textLength, type RichText } from '../../core/text/text.ts';
@@ -178,7 +179,7 @@ function newHeader(document: WordDocument, at: SectionAt, place: HeaderPlace, te
 export function linkHeader(document: WordDocument, place: HeaderPlace, linked: boolean): Op[] {
   const known = headerOf(document, place), at = sectionsOf(document)[place.section];
   if (!at || place.section === 0 || (known?.linked ?? true) === linked) return [];
-  return linked ? change(document, at, withHeader(at, place, null)) : newHeader(document, at, place, (known && document.headers[known.id]) ?? richText());
+  return linked ? change(document, at, withHeader(at, place, null)) : newHeader(document, at, place, (known && entryOf(document.headers, known.id)) ?? richText());
 }
 
 // Takes a header away. In a later section that means an empty one, or that of the section before would show.

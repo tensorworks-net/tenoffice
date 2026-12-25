@@ -2,6 +2,7 @@
 // lines made of two, style:border-line-width="0.25pt 0.25pt 0.25pt": the inner line, the gap, the outer line.
 import type { Color } from '../color.ts';
 import type { Line } from '../drawing/model.ts';
+import { entryOf, setEntry } from '../entries.ts';
 import type { BorderLine } from '../text/properties.ts';
 import type { XmlElement } from '../package/xml.ts';
 import { color, complexColor, length, round, toLength, words, writeComplexColor, type Attributes } from './values.ts';
@@ -36,7 +37,7 @@ export function parseBorder(text: string | undefined): OdfBorder | undefined {
     const line = STYLES.read(word);
     if (line) style = line;
     else if (word.startsWith('#')) found = color(word);
-    else width ??= WIDTHS[word] ?? length(word);
+    else width ??= entryOf(WIDTHS, word) ?? length(word);
   }
   if (style === undefined && width === undefined) return undefined;
   if (style === 'none' || width === 0) return NONE;
@@ -74,22 +75,22 @@ function splitLines(border: OdfBorder, widths: string | undefined): BorderLine {
 
 const DASHES: Readonly<Record<string, string>> = { dashDotStroked: 'dash-dot', wave: 'solid', doubleWave: 'double', thick: 'solid', triple: 'double', words: 'solid', dotDotDash: 'dash-dot-dot' };
 
-const nameOf = (style: string): string => STYLES.write(style) ?? DASHES[style] ?? (style in PARTS ? 'double' : 'solid');
+const nameOf = (style: string): string => STYLES.write(style) ?? entryOf(DASHES, style) ?? (Object.hasOwn(PARTS, style) ? 'double' : 'solid');
 
 export function formatBorder({ style, width, color }: BorderLine, rgb: (color: Color) => string): string {
   if (style === 'none') return 'none';
-  const total = (PARTS[style] ?? [1]).reduce((sum, part) => sum + part, 0) * width;
+  const total = (entryOf(PARTS, style) ?? [1]).reduce((sum, part) => sum + part, 0) * width;
   return `${toLength(Math.max(total, 0.05))} ${nameOf(style)} #${color ? rgb(color) : '000000'}`;
 }
 
-const formatWidths = ({ style, width }: BorderLine): string | undefined => PARTS[style]?.map((part) => toLength(part * width)).join(' ');
+const formatWidths = ({ style, width }: BorderLine): string | undefined => entryOf(PARTS, style)?.map((part) => toLength(part * width)).join(' ');
 
 // The attributes for borders and the room inside them; one for all sides if they are the same.
 export function writeBorders(
   borders: Partial<Record<Side, BorderLine>>, out: Record<string, string | undefined>, rgb: (color: Color) => string, children?: (element: XmlElement) => void, prefix = 'fo',
 ): void {
   const sided = (name: string, values: readonly (string | undefined)[], shared = true): void => {
-    if (shared && values[0] !== undefined && values.every((value) => value === values[0])) out[name] = values[0];
+    if (shared && values[0] !== undefined && values.every((value) => value === values[0])) setEntry(out, name, values[0]);
     else SIDES.forEach((side, i) => { if (values[i] !== undefined) out[`${name}-${side}`] = values[i]; });
   };
   const lines = SIDES.map((side) => borders[side]);
@@ -111,7 +112,7 @@ const DASHED: Readonly<Record<string, string>> = { dotted: 'sysDot', dashed: 'da
 export function toLine({ style, width, color: own }: BorderLine): Line {
   if (style === 'none') return { fill: { type: 'none' } };
   const compound = style === 'double' ? 'double' : style.startsWith('thinThick') ? 'thinThick' : style.startsWith('thickThin') ? 'thickThin' : undefined;
-  const total = (PARTS[style] ?? [1]).reduce((sum, part) => sum + part, 0) * width, dash = DASHED[style];
+  const total = (entryOf(PARTS, style) ?? [1]).reduce((sum, part) => sum + part, 0) * width, dash = entryOf(DASHED, style);
   return { fill: { type: 'solid', color: own ?? { rgb: '000000' } }, width: round(total), ...(dash && { dash }), ...(compound && { compound }) };
 }
 
@@ -119,9 +120,9 @@ export function fromLine({ fill, width = 0.75, dash, compound }: Line): BorderLi
   if (!fill) return undefined;
   if (fill.type === 'none' || width === 0) return { style: 'none', width: 0 };
   const shown = fill.type === 'solid' ? fill.color : fill.type === 'gradient' ? fill.stops[0]?.color : undefined;
-  const dashed = typeof dash === 'string' && dash !== 'solid' ? Object.keys(DASHED).find((name) => DASHED[name] === dash) ?? (/dot/i.test(dash) ? 'dotDash' : 'dashed') : undefined;
+  const dashed = typeof dash === 'string' && dash !== 'solid' ? Object.keys(DASHED).find((name) => entryOf(DASHED, name) === dash) ?? (/dot/i.test(dash) ? 'dotDash' : 'dashed') : undefined;
   const style = compound === 'thinThick' ? 'thinThickSmallGap' : compound === 'thickThin' ? 'thickThinSmallGap' : compound && compound !== 'single' ? 'double' : dashed ?? 'single';
-  const parts = PARTS[style] ?? [1];
+  const parts = entryOf(PARTS, style) ?? [1];
   return { style, width: round(width / parts.reduce((sum, part) => sum + part, 0)), ...(shown && { color: shown }) };
 }
 

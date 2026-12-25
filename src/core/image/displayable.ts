@@ -1,6 +1,7 @@
 // Turns the pictures that browsers cannot show into something else: pixels as a PNG, drawings as a scene. The code for
 // each kind is only loaded when there is one.
 import type { Media } from '../document/document.ts';
+import { entryOf } from '../entries.ts';
 import type { Fonts } from '../fonts/fonts.ts';
 import { isBmp } from './dib-header.ts';
 import type { Raster } from './raster.ts';
@@ -36,7 +37,7 @@ export async function toDisplayable(media: Media, fonts?: Fonts): Promise<Media 
   for (let i = 0; i < 4 && shown; i++) {
     if ('scene' in shown) return { ...shown, media: Object.fromEntries(await Promise.all(Object.entries(shown.media).map(async ([id, inside]) => [id, await compressed(inside)] as const))) };
     if ('width' in shown) return compressed(shown);
-    const current: Media = shown, type: string = sniff(current.data)?.type ?? current.type, convert = CONVERTERS[type];
+    const current: Media = shown, type: string = sniff(current.data)?.type ?? current.type, convert = entryOf(CONVERTERS, type);
     if (!convert) return type === current.type ? current : { ...current, type };
     try {
       shown = await convert(current.data, fonts);

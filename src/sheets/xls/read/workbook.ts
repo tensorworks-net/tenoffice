@@ -2,10 +2,12 @@
 import type { ReadOptions } from '../../../core/document/document.ts';
 import type { KeptPart } from '../../../core/document/document.ts';
 import { DOCUMENT_SUMMARY, readOleProperties, SUMMARY } from '../../../core/document/ole-properties.ts';
+import { setEntry } from '../../../core/entries.ts';
 import { DocumentError } from '../../../core/error.ts';
 import { isCfb, readCfb, readStream, type CfbStorage } from '../../../core/package/cfb.ts';
 import { openWorkbook, readEncryptedSummary, type Rc4Cipher } from '../../../core/package/crypto/binary.ts';
-import type { CalculationSettings, CellValue, Sheet, Workbook } from '../../model.ts';
+import { equal } from '../../../core/equal.ts';
+import type { CalculationSettings, CellFormat, CellValue, PivotCache, Sheet, Workbook } from '../../model.ts';
 import { cellFontsOf, noteCellFonts, withFonts } from '../../fonts.ts';
 import { HeaderPictureReader } from '../header-pictures.ts';
 import { FORMAT } from '../kept.ts';
@@ -20,7 +22,7 @@ import { handle, type Context, type Handlers } from './context.ts';
 import type { DrawingNeeds } from './drawings.ts';
 import { keptStreams, RecordKeeper } from './kept.ts';
 import { LinkReader } from './links.ts';
-import { readPivotCaches } from './pivots.ts';
+import { readPivotCaches } from '../pivots/index.ts';
 import { readSheet, type Shared } from './sheet.ts';
 import { cellText, drawnProps } from './strings.ts';
 import { StyleReader } from './styles.ts';
@@ -78,6 +80,8 @@ class WorkbookReader {
   #pictures = new ArtPictures();
   #theme: Workbook['theme'] | undefined;
   #active = 0;
+  #pivotCaches: Readonly<Record<string, PivotCache>> = {};
+  readonly #differentials: CellFormat[] = []; // those of pivot tables, which are known by number
   #protection: { structure?: boolean; windows?: boolean } = {};
 
   constructor(data: Uint8Array, storage: CfbStorage | undefined, { onWarning }: ReadOptions) {
@@ -182,7 +186,7 @@ class WorkbookReader {
         records.next = records.at - 4;
         return;
       }
-      if (this.#context.biff === 8 && this.#keeper.take(records)) continue;
+      if (this.#context.biff >= 5 && this.#keeper.take(records)) continue;
       for (const handlers of [this.#handlers, this.#styles.handlers, this.#links.handlers]) {
         handle(records, handlers, this.#context);
       }
@@ -190,12 +194,18 @@ class WorkbookReader {
   }
 
   #shared(): Shared {
-    const { formats } = this.#styles.finish();
+    const { formats } = this.#styles.finish(), links = this.#links.links(-1);
+    this.#pivotCaches = readPivotCaches(this.#keeper.get('caches'), this.#storage, this.#context, (reader, size) =>
+      this.#links.formula(reader, size, links), this.#calculation.date1904 === true);
     return {
       context: this.#context, links: this.#links, styles: this.#styles, formats, strings: this.#strings,
       phonetics: this.#phonetics, differentials: this.#styles.differentials,
       filterRange: (sheet) => this.#links.filterRange(sheet), also: this.#sheetCalculation, kept: this.#kept,
-      headerPictures: this.#headerPictures, drawings: this.#drawingNeeds(),
+      headerPictures: this.#headerPictures, drawings: this.#drawingNeeds(), pivotCaches: this.#pivotCaches,
+      differential: (format) => {
+        const at = this.#differentials.findIndex((one) => equal(one, format));
+        return at >= 0 ? at : this.#differentials.push(format) - 1;
+      },
     };
   }
 
@@ -247,10 +257,10 @@ class WorkbookReader {
   #finish(read: readonly Sheet[]): Omit<Workbook, 'properties'> {
     const active = Math.max(0, read.findIndex(({ id }) => id === String(this.#active + 1)));
     const sheets = read.map((sheet, i) => (i === active ? unselected(sheet) : sheet));
-    for (const [name, part] of [...this.#keeper.parts(), ...(this.#context.biff === 8 ? keptStreams(this.#storage) : [])]) {
-      this.#kept[name] = part;
+    if (this.#context.biff === 8) {
+      for (const [name, part] of [...this.#keeper.parts(), ...keptStreams(this.#storage)]) setEntry(this.#kept, name, part);
     }
-    const pivotCaches = readPivotCaches(this.#keeper.get('caches'), this.#storage, this.#context);
+    const pivotCaches = this.#pivotCaches, differentials = this.#differentials;
     const { styles: own, palette, tableStyles, defaultTableStyle } = this.#styles.finish();
     const styles = Object.assign({}, ...this.#others.map((one) => one.finish().styles), own) as Workbook['styles'];
     const names = this.#links.names(sheets), { externals } = this.#links;
@@ -261,6 +271,7 @@ class WorkbookReader {
       ...(palette && { palette }), ...(tableStyles && { tableStyles }), ...(defaultTableStyle && { defaultTableStyle }),
       ...(externals.length && { externals }),
       ...(active > 0 && { activeSheet: active }), ...(Object.keys(pivotCaches).length && { pivotCaches }),
+      ...(differentials.length && { differentials }),
       ...(Object.keys(this.#kept).length && { kept: { format: FORMAT, parts: this.#kept } }),
       ...(Object.keys(this.#protection).length && { protection: this.#protection }),
     };

@@ -2,6 +2,7 @@
 // (`o:p`). It follows the standard's rules for what is not nested as it should be (§13.2.6): which tags end which
 // others, formatting that overlaps, what does not belong in a table. So the tree is the one a browser makes, but for
 // frames, templates and forms, which are nothing to a document.
+import { entryOf, setEntry } from '../entries.ts';
 import type { XmlElement, XmlNode } from '../package/xml.ts';
 import { scanHtml, type HtmlHandler } from './tokens.ts';
 
@@ -103,7 +104,7 @@ class TreeBuilder implements HtmlHandler {
     }
     if (name === 'html' || name === 'body') {
       const element = name === 'html' ? this.html : this.#body;
-      for (const key in attributes) if (!(key in element.attributes)) element.attributes[key] = attributes[key]!;
+      for (const key in attributes) if (!(Object.hasOwn(element.attributes, key))) setEntry(element.attributes, key, entryOf(attributes, key)!);
       if (name === 'body') this.#enterBody();
       return undefined;
     }
@@ -419,5 +420,5 @@ const BUTTON = set('button'), TABLE = set('table'), SECTIONS_OR_TABLE = set('tbo
 
 const alike = (a: Building, b: Building): boolean => {
   const names = Object.keys(a.attributes);
-  return a.name === b.name && names.length === Object.keys(b.attributes).length && names.every((key) => a.attributes[key] === b.attributes[key]);
+  return a.name === b.name && names.length === Object.keys(b.attributes).length && names.every((key) => entryOf(a.attributes, key) === entryOf(b.attributes, key));
 };

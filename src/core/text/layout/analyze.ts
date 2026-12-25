@@ -1,6 +1,7 @@
 // A paragraph made ready for breaking into lines, which does not depend on how wide they will be. The text is cut into
 // items, stretches of one formatting, font and direction, and those into pieces: words, runs of spaces, tabs, objects.
 // A line is a row of pieces. This is remembered for each paragraph, so laying it out again in another place is cheap.
+import { entryOf } from '../../entries.ts';
 import type { Fonts, FontMetrics, TextOptions } from '../../fonts/fonts.ts';
 import { isItself } from '../../fonts/substitutes.ts';
 import { isSymbolFont, symbolFor } from '../../fonts/symbols.ts';
@@ -62,7 +63,7 @@ const OBJECT = '\ufffc', SPACE = 0x20, TAB = 9;
 const BREAKS: Readonly<Record<string, 'line' | 'page' | 'column'>> = {
   '\v': 'line', '\n': 'line', '\u2028': 'line', '\f': 'page', '\x0e': 'column',
 };
-export const breakKind = (char: string): 'line' | 'page' | 'column' | undefined => BREAKS[char];
+export const breakKind = (char: string): 'line' | 'page' | 'column' | undefined => entryOf(BREAKS, char);
 
 const lineClass = (name: (typeof LINE_BREAK.values)[number]): number => LINE_BREAK.values.indexOf(name);
 const MARK = lineClass('CM'), JOINER = lineClass('ZWJ'), IDEOGRAPH = lineClass('ID'), LETTER = lineClass('AL'),

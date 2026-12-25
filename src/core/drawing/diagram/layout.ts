@@ -1,7 +1,7 @@
 // Lays out a diagram (SmartArt) for which its file has no drawing, as files from before Office 2010 and those that other
 // programs wrote have none. ECMA-376 part 1, 21.4: the definition of a layout is a program that makes boxes of the
 // data, with constraints on their sizes and rules for what may give way when there is not enough room.
-import type { Shape } from '../model.ts';
+import type { Shape, ShapeStyle } from '../model.ts';
 import type { XmlElement } from '../../package/xml.ts';
 import type { ReadContext } from '../ooxml/context.ts';
 import type { DrawingEnvironment } from '../paint/environment.ts';
@@ -43,7 +43,11 @@ export function placeBoxes(source: DiagramSource, width: number, height: number,
     texts.set(box, text);
     for (const [type, size] of saidSizes(text)) box.said.set(type, size);
   }
-  const looks = readLooks(source.colors, source.style, environment.colors);
-  solve(root, texts, width, height, environment, ({ label }) => looks.of(label, 0, 1).style ?? {});
+  const looks = readLooks(source.colors, source.style, environment.colors), styles = new Map<string, ShapeStyle>();
+  solve(root, texts, width, height, environment, ({ label }) => {
+    let style = styles.get(label);
+    if (!style) styles.set(label, style = looks.of(label, 0, 1).style ?? {});
+    return style;
+  });
   return { root, texts };
 }

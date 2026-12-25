@@ -39,8 +39,9 @@ export type Insertion = Extract<DeltaItem, { insert: unknown }>;
 export interface Change {
   readonly client: number;
   readonly seq: number;                    // 1, 2, 3… for each client
-  readonly start: number;                  // the counter its first operation begins at
-  readonly after: Version;                 // the changes of others it was made with knowledge of
+  readonly start: number;                  // the counter its first operation begins at: each client counts for itself
+  readonly time: number;                   // one more than any change it was made with knowledge of
+  readonly after: Version;                 // the changes of others it was made with knowledge of, if there are more than for the one before it
   readonly ops: readonly ChangeOp[];
 }
 
@@ -69,6 +70,22 @@ export const propertyId = (object: ObjectId, key: string): ObjectId => `${object
 export const elementId = (object: ObjectId, [client, counter]: Id): ObjectId =>
   (client === 0 ? `${object}#${counter}` : `@${client}.${counter}`);
 export const bornId = ([client, counter]: Id): ObjectId => `@${client}.${counter}`;
+
+const NUMBER = '(?:0|[1-9][0-9]{0,15})', OBJECT = new RegExp(`^(?:@${NUMBER}[.]${NUMBER})?(?:/(?:[^/#~]|~[012])*|#${NUMBER})*$`);
+// Nothing has two names, or it could be two things.
+export const isObjectId = (value: unknown): value is ObjectId => typeof value === 'string' && OBJECT.test(value);
+
+export function isPlainObject(value: unknown): value is object {
+  if (typeof value !== 'object' || value === null) return false;
+  const prototype: unknown = Object.getPrototypeOf(value);
+  return prototype === Object.prototype || prototype === null;
+}
+
+// The operation that brought in what an id starts from. Nothing if that is the document.
+export function birthOf(object: ObjectId): Id | undefined {
+  const [, client, counter] = object.startsWith('@') ? /^@(\d+)\.(\d+)/.exec(object) ?? [] : [];
+  return client === undefined ? undefined : [Number(client), Number(counter)];
+}
 
 type ParsedId =
   | { readonly type: 'document' }

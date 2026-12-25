@@ -1,5 +1,6 @@
 // Headers and footers: text with codes in it. "&L&"Arial,Bold"&12Budget&RPage &P of &N" has a left and a right part.
 import type { Color } from '../../../core/color.ts';
+import { entryOf } from '../../../core/entries.ts';
 import type { Fonts } from '../../../core/fonts/fonts.ts';
 import type { Scene } from '../../../core/paint/scene.ts';
 import { layoutBlock, paintBlock, type BlockParagraph, type LayoutInline } from '../../../core/text/layout.ts';
@@ -44,9 +45,9 @@ export function parseHeader(source: string): HeaderParts {
     else if (counted !== undefined) parts[part].push({ field: FIELDS[counted.toUpperCase() as 'P'], add: Number(add), font });
     else {
       const letter = code!.toUpperCase();
-      if (letter in PARTS) [part, font] = [PARTS[letter as 'L'], {}];
-      else if (letter in FIELDS) parts[part].push({ field: FIELDS[letter as 'P'], font });
-      else if (letter in TOGGLES) font = TOGGLES[letter]!(font);
+      if (Object.hasOwn(PARTS, letter)) [part, font] = [PARTS[letter as 'L'], {}];
+      else if (Object.hasOwn(FIELDS, letter)) parts[part].push({ field: FIELDS[letter as 'P'], font });
+      else if (Object.hasOwn(TOGGLES, letter)) font = entryOf(TOGGLES, letter)!(font);
       else if (letter === '&') write('&');
     }
   }

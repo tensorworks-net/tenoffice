@@ -1,5 +1,6 @@
 // Elements that are not modeled, kept as XML with the automatic styles they name, and written back with names of the file
 // they go to then.
+import { entryOf, setEntry } from '../entries.ts';
 import { elements, isElement, parseXml, serialize, type XmlElement, type XmlNode } from '../package/xml.ts';
 import type { StyleBook } from './output.ts';
 import type { OdfStyles } from './styles.ts';
@@ -11,7 +12,7 @@ const SECTIONS = /^text:(section|table-of-content|bibliography|index-title|[a-z]
 const PARAGRAPHS = /^text:(p|h|[a-z-]+-template|index-source-style)$/;
 const familyOf = (element: XmlElement, attribute: string): string =>
   (attribute === 'text:style-name' && PARAGRAPHS.test(element.name) ? 'paragraph' : attribute === 'text:style-name' && SECTIONS.test(element.name) ? 'section'
-    : attribute === 'table:style-name' && element.name !== 'table:table-cell' && element.name !== 'table:covered-table-cell' ? element.name.slice(6) : FAMILIES[attribute]!);
+    : attribute === 'table:style-name' && element.name !== 'table:table-cell' && element.name !== 'table:covered-table-cell' ? element.name.slice(6) : entryOf(FAMILIES, attribute)!);
 
 // The element, and after it the styles. They get names of their own, for those in the file change each time it is saved.
 // `without`: names of elements in styles that are modeled after all.
@@ -19,7 +20,7 @@ export function keepElement(element: XmlElement, styles: OdfStyles, without: Rea
   const found = new Map<string, XmlElement>(), names = new Map<string, string>();
   const look = (of: XmlElement): void => {
     for (const attribute in FAMILIES) {
-      const name = of.attributes[attribute], style = name ? styles.find(familyOf(of, attribute), name) : undefined, key = `${style?.family} ${style?.name}`;
+      const name = entryOf(of.attributes, attribute), style = name ? styles.find(familyOf(of, attribute), name) : undefined, key = `${style?.family} ${style?.name}`;
       if (!style?.automatic || found.has(key)) continue;
       const { 'style:name': _, 'style:list-style-name': __, 'style:master-page-name': ___, ...attributes } = style.element.attributes, own = `s${found.size + 1}`;
       found.set(key, { ...style.element, attributes: { 'style:name': own, ...attributes } });
@@ -40,8 +41,8 @@ const trimmed = (element: XmlElement, without: ReadonlySet<string>): XmlElement 
 function renamed(element: XmlElement, names: ReadonlyMap<string, string>): XmlElement {
   const attributes: Record<string, string> = { ...element.attributes };
   for (const attribute in FAMILIES) {
-    const name = attributes[attribute], known = name === undefined ? undefined : names.get(`${familyOf(element, attribute)} ${name}`);
-    if (known) attributes[attribute] = known;
+    const name = entryOf(attributes, attribute), known = name === undefined ? undefined : names.get(`${familyOf(element, attribute)} ${name}`);
+    if (known) setEntry(attributes, attribute, known);
     else if (known === '') delete attributes[attribute];
   }
   return { ...element, attributes, children: element.children.map((node): XmlNode => (isElement(node) ? renamed(node, names) : node)) };

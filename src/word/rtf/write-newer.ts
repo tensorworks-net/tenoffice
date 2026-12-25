@@ -6,6 +6,7 @@ import { sizeOf } from '../../core/drawing/edit/media.ts';
 import { writeOldWarp } from '../../core/drawing/geometry/old-shapes.ts';
 import type { Drawing, Frame, Shape } from '../../core/drawing/model.ts';
 import type { DrawingEnvironment } from '../../core/drawing/paint/environment.ts';
+import { entryOf } from '../../core/entries.ts';
 import { isEnough, withoutStyle, writtenFonts, type ArtProps } from '../../core/ole/art/index.ts';
 import type { RichText } from '../../core/text/text.ts';
 import { asOlder, besideShape, withStyleColor } from '../doc/write-newer.ts';
@@ -26,7 +27,7 @@ export class Newer {
   constructor({ document, colors }: Numbers) {
     const { theme, media } = document;
     this.#document = document;
-    this.#environment = { fonts: writtenFonts, theme, colors, images: (id) => sizeOf(media[id]), chart: paintChart };
+    this.#environment = { fonts: writtenFonts, theme, colors, images: (id) => sizeOf(entryOf(media, id)), chart: paintChart };
   }
 
   // Charts and diagrams as their picture, or else drawn as shapes.

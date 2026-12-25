@@ -1,5 +1,6 @@
 // Writes what is about a stretch of the text: bookmarks, comments and who may edit it. Each is a list of what they are, one
 // of where they begin and one of where they end: the counterpart of anchored.ts ([MS-DOC] 2.8.10, 2.8.12).
+import { entryOf } from '../../core/entries.ts';
 import { crc32 } from '../../core/package/checksum.ts';
 import type { BookmarkStart, Comment, PermissionStart, WordDocument } from '../model.ts';
 import { GROUPS } from './anchored.ts';
@@ -77,7 +78,7 @@ export function writePermissions(target: Target): void {
 
 // `starts`: where the text of each begins, in the order of `writer.comments`.
 export function writeComments(target: Target, comments: WordDocument['comments'], starts: readonly number[]): void {
-  const { writer, put, positionOf } = target, all = [...writer.comments].map(([id, place]) => ({ id, ...place, ...(comments[id] ?? MISSING) }));
+  const { writer, put, positionOf } = target, all = [...writer.comments].map(([id, place]) => ({ id, ...place, ...(entryOf(comments, id) ?? MISSING) }));
   if (!all.length) return;
   const names = [...new Set(all.map(({ author }) => author))], owners = new Bytes(), extras = new Bytes(), order = new Map(all.map(({ id }, i) => [id, i]));
   put('commentMarks', writePlc([...all.map(({ at }) => at), writer.stories.main.length], all.map(({ initials = '', author, start }, i) => {

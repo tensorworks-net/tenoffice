@@ -1,5 +1,6 @@
 // Collects what a metafile draws as a scene. Pictures inside it become media of the scene's own, under ids made from
 // their contents, so that scenes can be put together without mixing them up.
+import { entryOf, setEntry } from '../entries.ts';
 import { crc32 } from '../package/checksum.ts';
 import type { Rgba } from '../color.ts';
 import type { Media } from '../document/document.ts';
@@ -167,9 +168,9 @@ export class Recorder {
     let id = this.#ids.get(image);
     if (id) return id;
     id = 'type' in image ? `${crc32(image.data).toString(36)}-${image.data.length.toString(36)}` : `${contentOf(image)}-${image.width}x${image.height}`;
-    if (!this.#media[id]) {
+    if (!entryOf(this.#media, id)) {
       const isTooMuch = 'width' in image && (this.#held += image.data.length / 4) > MOST_HELD;
-      this.#media[id] = isTooMuch ? { type: 'image/png', data: encodePng(image) } : image;
+      setEntry(this.#media, id, isTooMuch ? { type: 'image/png', data: encodePng(image) } : image);
     }
     this.#ids.set(image, id);
     return id;

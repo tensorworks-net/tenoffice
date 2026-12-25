@@ -1,4 +1,5 @@
 // What CSS says of a cell, as a cell's format. Office has properties of its own for what CSS cannot say (`mso-…`).
+import { entryOf } from '../../core/entries.ts';
 import { cssColor, cssFonts, cssLength, isTransparent, unquote } from '../../core/html/values.ts';
 import { Styles, type Style, type Styled } from '../../core/html/style.ts';
 import { namedCode } from '../number/index.ts';
@@ -63,10 +64,10 @@ export function formatOfCell(styled: Styled, hasBreaks: boolean): CellFormat {
 function fillOf(styled: Styled): CellFill | undefined {
   for (let at: Styled | undefined = styled; at && at.element.name !== 'body'; at = at.parent) {
     const background = cssColor(at.own['background-color']);
-    const words = (at.own['mso-pattern'] ?? '').split(/\s+/), name = words.find((word) => PATTERNS[word]);
+    const words = (at.own['mso-pattern'] ?? '').split(/\s+/), name = words.find((word) => entryOf(PATTERNS, word));
     if (name) {
       const color = cssColor(words.find((word) => word !== name && cssColor(word)));
-      return { type: 'pattern', pattern: PATTERNS[name]!, ...(color && { color }), ...(background && { background }) };
+      return { type: 'pattern', pattern: entryOf(PATTERNS, name)!, ...(color && { color }), ...(background && { background }) };
     }
     if (background && !('auto' in background)) return { type: 'pattern', pattern: 'solid', color: background };
     if (at.own['background-color'] && !isTransparent(at.own['background-color'])) return undefined;
@@ -82,10 +83,10 @@ const LINES: Readonly<Record<string, readonly [CellBorder['style'], CellBorder['
 const NAMED_WIDTHS: Readonly<Record<string, number>> = { thin: 0, medium: 2, thick: 2 };
 
 // Office has half a point for thin, one for medium and one and a half for thick lines; everyone else counts pixels.
-const weightOf = (width: string): number => NAMED_WIDTHS[width] ?? (/pt$/.test(width) ? (Number.parseFloat(width) < 1 ? 0 : Number.parseFloat(width) < 1.5 ? 1 : 2) : Math.min(2, Math.max(0, Math.round((cssLength(width) ?? 0.75) / 0.75) - 1)));
+const weightOf = (width: string): number => entryOf(NAMED_WIDTHS, width) ?? (/pt$/.test(width) ? (Number.parseFloat(width) < 1 ? 0 : Number.parseFloat(width) < 1.5 ? 1 : 2) : Math.min(2, Math.max(0, Math.round((cssLength(width) ?? 0.75) / 0.75) - 1)));
 
 function borderOf(width = 'medium', style = 'none', color?: string): CellBorder | undefined {
-  const kinds = LINES[style.toLowerCase()];
+  const kinds = entryOf(LINES, style.toLowerCase());
   if (!kinds || Number.parseFloat(width) === 0) return undefined;
   return { style: kinds[weightOf(width)]!, color: cssColor(color) ?? { auto: true } };
 }
@@ -105,7 +106,7 @@ function bordersOf(own: Style): CellBorders | undefined {
 
 function alignOf(style: Style, own: Style, hasBreaks: boolean): CellAlign | undefined {
   const align: Mutable<CellAlign> = {}, rotation = Number.parseFloat(own['mso-rotate'] ?? ''), indent = Number.parseFloat(own['mso-char-indent-count'] ?? '');
-  const horizontal = HORIZONTAL[style['text-align']?.toLowerCase() ?? ''], vertical = VERTICAL[own['vertical-align']?.toLowerCase() ?? ''];
+  const horizontal = entryOf(HORIZONTAL, style['text-align']?.toLowerCase() ?? ''), vertical = entryOf(VERTICAL, own['vertical-align']?.toLowerCase() ?? '');
   if (horizontal) align.horizontal = horizontal;
   if (vertical && vertical !== 'bottom') align.vertical = vertical;
   if (hasBreaks || own['white-space'] === 'normal') align.wrap = true;

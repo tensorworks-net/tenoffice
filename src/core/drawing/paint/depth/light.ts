@@ -4,7 +4,8 @@
 // materials and three lights have been taken apart into ambient light, lights far away and a shine (Blinn and Phong's, on
 // the values of sRGB as they are). They give what is in these pictures to within some 4 of 255.
 import type { Rgba } from '../../../color.ts';
-import { axes, dot, within, type Vector, type View } from './camera.ts';
+import { entryOf } from '../../../entries.ts';
+import { axes, dot, within, type Axes, type Vector, type View } from './camera.ts';
 import type { Depth, Turn } from './scene.ts';
 
 export interface Lit {
@@ -51,18 +52,26 @@ const FROM: Readonly<Record<string, number>> = { t: 0, tr: 45, r: 90, br: 135, b
 export type Lighting = (normal: Vector, toward: Vector) => Lit;
 
 export function lightingOf({ light, lightFrom, lightTurn, material }: Depth, view: View): Lighting {
-  const { ambient, lights } = RIGS[light.replace(/\d$/, '')] ?? RIGS['threePt']!, own = MATERIALS[material] ?? WARM;
+  const { ambient, lights } = entryOf(RIGS, light.replace(/\d$/, '')) ?? RIGS['threePt']!, own = entryOf(MATERIALS, material) ?? WARM;
   if (material === 'flat') return () => ({ share: 1, shine: 0 });
-  const from = axes([0, 0, FROM[lightFrom] ?? 0]), turned = axes(lightTurn ?? STRAIGHT);
-  const placed = (vector: Vector): Vector => within(from, within(turned, view.toLight(vector)));
+  const from = axes([0, 0, entryOf(FROM, lightFrom) ?? 0]), turned = axes(lightTurn ?? STRAIGHT);
+  const [right, down, near] = ([[1, 0, 0], [0, 1, 0], [0, 0, 1]] as const).map((one) => within(from, within(turned, view.toLight(one)))) as [Vector, Vector, Vector];
+  const places: Axes = [[right[0], down[0], near[0]], [right[1], down[1], near[1]], [right[2], down[2], near[2]]]; // all of these at once
+  // Where a light shines most is halfway between it and the viewer, who is in the same place for thousands of sides.
+  let viewer: Vector | undefined, halves: readonly Vector[] = [];
+  const watch = (toward: Vector): void => {
+    const [x, y, z] = within(places, unit(toward));
+    [viewer, halves] = [toward, lights.map(([[dx, dy, dz]]) => unit([dx + x, dy + y, dz + z]))];
+  };
   return (normal, toward) => {
-    const facing = placed(normal), seen = placed(unit(toward));
+    if (toward !== viewer) watch(toward);
+    const facing = within(places, normal);
     let share = own.ambient * ambient, shine = 0;
-    for (const [direction, strength, gloss = 1] of lights) {
+    for (const [i, [direction, strength, gloss = 1]] of lights.entries()) {
       const falls = dot(facing, direction);
       if (falls <= 0) continue;
       share += own.diffuse * strength * falls;
-      shine += own.shine * strength * gloss * Math.max(0, dot(facing, unit([direction[0] + seen[0], direction[1] + seen[1], direction[2] + seen[2]]))) ** own.power;
+      if (own.shine) shine += own.shine * strength * gloss * Math.max(0, dot(facing, halves[i]!)) ** own.power;
     }
     return { share, shine: Math.min(1, shine) };
   };
@@ -80,9 +89,8 @@ export function colorIn({ share, shine }: Lit, [red, green, blue, alpha]: Rgba):
 }
 
 // What laid over any color near this one makes it look so lit.
-export function veil({ share, shine }: Lit, near: Rgba): Rgba {
-  const [red, green, blue] = share < 1 ? [0, 0, 0] : near.map((value) => Math.min(255, 2 * value)) as unknown as Rgba; // twice as bright: laid over by a half, 1.5 times
-  const own = Math.min(1, Math.abs(1 - share)), alpha = 1 - (1 - own) * (1 - shine);
-  const mixed = (value: number): number => (alpha ? (value * own * (1 - shine) + 255 * shine) / alpha : 0);
+export function veil({ share, shine }: Lit, [red, green, blue]: Rgba): Rgba {
+  const own = Math.min(1, Math.abs(1 - share)), alpha = 1 - (1 - own) * (1 - shine), brighter = share < 1 ? 0 : 2; // twice as bright: laid over by a half, 1.5 times
+  const mixed = (value: number): number => (alpha ? (Math.min(255, brighter * value) * own * (1 - shine) + 255 * shine) / alpha : 0);
   return [mixed(red), mixed(green), mixed(blue), alpha];
 }

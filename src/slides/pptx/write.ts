@@ -1,5 +1,6 @@
 // Writes a PresentationML file. Parts are named and numbered as PowerPoint does; numbers that shapes, slides and layouts had
 // in the file they came from stay where they can.
+import { entryOf } from '../../core/entries.ts';
 import type { Background, Layout, Master, Notes, NotesMaster, Presentation, SlideBase, SlideComment } from '../model.ts';
 import type { Warning } from '../../core/document/document.ts';
 import { writeKeptParts } from '../../core/document/kept.ts';
@@ -48,12 +49,12 @@ export function write(presentation: Presentation, { type, macros, onWarning, dia
   // The names of all parts, for links may lead anywhere
   file.set(PRESENTATION_PART, type, '');
   const slideParts = new Map(slides.map(({ id }, i) => [id, `/ppt/slides/slide${i + 1}.xml`]));
-  const masterParts = new Map(presentation.masterOrder.filter((id) => masters[id]).map((id, i) => [id, `/ppt/slideMasters/slideMaster${i + 1}.xml`]));
-  const layoutParts = new Map([...masterParts.keys()].flatMap((id) => masters[id]!.layouts).filter((id) => layouts[id]).map((id, i) => [id, `/ppt/slideLayouts/slideLayout${i + 1}.xml`]));
+  const masterParts = new Map(presentation.masterOrder.filter((id) => entryOf(masters, id)).map((id, i) => [id, `/ppt/slideMasters/slideMaster${i + 1}.xml`]));
+  const layoutParts = new Map([...masterParts.keys()].flatMap((id) => entryOf(masters, id)!.layouts).filter((id) => entryOf(layouts, id)).map((id, i) => [id, `/ppt/slideLayouts/slideLayout${i + 1}.xml`]));
   const slideNumbers = numbers(slideParts.keys(), 256, 2 ** 31), masterNumbers = numbers([...masterParts.keys(), ...layoutParts.keys()], 2 ** 31, 2 ** 32);
 
   const kept = Object.fromEntries(Object.entries(presentation.kept?.parts ?? {}).filter(([, part]) => macros || part.type !== MACROS));
-  const place = (part: string): string | undefined => (part in kept || part === PRESENTATION_PART ? part : undefined);
+  const place = (part: string): string | undefined => (Object.hasOwn(kept, part) || part === PRESENTATION_PART ? part : undefined);
   const part = (anchor: string): string | undefined => slideParts.get(anchor);
   const context: WriteContext = { package: file, source: PRESENTATION_PART, ...(presentation.fonts && { fonts: presentation.fonts }), media: new MediaWriter(file, presentation.media, '/ppt', part), place, part };
   writeKeptParts(kept, file, place); // first, so that their relationships keep their ids
@@ -65,7 +66,7 @@ export function write(presentation: Presentation, { type, macros, onWarning, dia
     let name = /^theme\d+$/.test(id) ? id : 'theme1';
     for (let i = 1; written.has(name); i++) name = `theme${i}`; // two masters may not share one
     written.add(name);
-    const part = `/ppt/theme/${name}.xml`, theme = themes[id] ?? Object.values(themes)[0];
+    const part = `/ppt/theme/${name}.xml`, theme = entryOf(themes, id) ?? Object.values(themes)[0];
     if (!theme) return;
     file.set(part, `${TYPE}theme+xml`, writeTheme(theme, forPart(context, part)));
     file.relate(owner, 'theme', part);
@@ -86,7 +87,7 @@ export function write(presentation: Presentation, { type, macros, onWarning, dia
   // ---- masters, layouts ----
 
   for (const [id, part] of masterParts) {
-    const master = masters[id]!, own = numbered(part, master);
+    const master = entryOf(masters, id)!, own = numbered(part, master);
     const list = master.layouts.filter((layout) => layoutParts.has(layout)).map((layout) => {
       const target = layoutParts.get(layout)!;
       return xml('p:sldLayoutId', { id: masterNumbers.get(layout), 'r:id': file.relate(part, 'slideLayout', target) });
@@ -102,7 +103,7 @@ export function write(presentation: Presentation, { type, macros, onWarning, dia
       writeExtensions({ [MASTER_GUIDES]: writeGuides(master.guides, 'p15:sldGuideLst', true) })), master.extra, own));
   }
   for (const [id, part] of layoutParts) {
-    const layout = layouts[id]!, own = numbered(part, layout);
+    const layout = entryOf(layouts, id)!, own = numbered(part, layout);
     file.relate(part, 'slideMaster', masterParts.get(layout.master) ?? [...masterParts.values()][0]!);
     relateOverride(part, layout.theme);
     file.set(part, typeOf('slideLayout'), writeLayoutElement(layout, own));

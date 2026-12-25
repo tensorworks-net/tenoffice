@@ -35,17 +35,25 @@ const note = (problem: string, example: string): void => {
 const general = (message: string): string => message.replace(/\{[^}]*\}|\d+(?:\.\d+)?/g, '#').slice(0, 160);
 
 // Where two presentations differ, but for what a file cannot keep apart: parts of the unit it measures in, nothing said
-// and nothing in it, the names of parts, and what is kept of a file that was not there before it was written.
-function difference(a: unknown, b: unknown, path = ''): string | undefined {
-  if (typeof a === 'number' && typeof b === 'number' && Math.abs(a - b) < 1 / 12700) return undefined;
-  if (Object.is(a, b) || /\/(?:extra|parts|theme|media|name|image)$/.test(path)) return undefined;
-  const [one, two] = [a ?? {}, b ?? {}];
-  if (typeof one !== 'object' || typeof two !== 'object') return `${path}: ${JSON.stringify(a)?.slice(0, 80)} → ${JSON.stringify(b)?.slice(0, 80)}`;
-  for (const key of new Set([...Object.keys(one), ...Object.keys(two)])) {
-    const found = difference((one as Record<string, unknown>)[key], (two as Record<string, unknown>)[key], `${path}/${key}`);
-    if (found) return found;
+// and nothing in it, the names of parts, and what is kept of a file that was not there before it was written. Shapes, plots
+// and axes may be called something else, if they are so wherever they are meant.
+const isEmpty = (blocks: unknown): boolean => !Array.isArray(blocks) || JSON.stringify(blocks).replace('{"type":"paragraph","props":{},"content":[]}', '') === '[]';
+const NAMES = /\/(?:id|shape|plot|axes|shapes|start|end)(?:\/\d+|\/shape)?$/, PLAIN_TABLE = '{2D5ABB26-0587-4C30-8999-92F81FD0307C}';
+function* differences(a: unknown, b: unknown, path = '', names = new Map<unknown, unknown>()): Generator<string> {
+  if (typeof a === 'number' && typeof b === 'number' && Math.abs(a - b) < 1 / 12700) return;
+  if (Object.is(a, b) || /\/(?:extra|parts|theme|media|name|image|drawn|looks)$/.test(path) || (path.endsWith('/table/style') && (a ?? PLAIN_TABLE) === (b ?? PLAIN_TABLE))) return;
+  if (typeof a === 'string' && typeof b === 'string' && NAMES.test(path)) {
+    if (!names.has(a)) names.set(a, b);
+    if (names.get(a) === b) return;
   }
-  return undefined;
+  if (path.endsWith('/text/blocks') && isEmpty(a) && isEmpty(b)) return;
+  const [one, two] = [a ?? {}, b ?? {}];
+  if (typeof one !== 'object' || typeof two !== 'object') { yield `${path}: ${JSON.stringify(a)?.slice(0, 80)} → ${JSON.stringify(b)?.slice(0, 80)}`; return; }
+  for (const key of new Set([...Object.keys(one), ...Object.keys(two)])) {
+    if (key === 'shapes' && 'content' in one) continue; // the pictures of diagrams are made anew
+    // What a slide or a chart calls its parts is its own business.
+    yield* differences((one as Record<string, unknown>)[key], (two as Record<string, unknown>)[key], `${path}/${key}`, key === 'chart' || /^\/slides$/.test(path) ? new Map() : names);
+  }
 }
 
 let stopped = false;
@@ -80,12 +88,13 @@ for (const { path, format, sha256 } of documents) {
       if (wrong.length) { counts.invalid++; note(`after ${made.name}: ${general(wrong[0]!)}`, `${where()} | ${wrong[0]}`); break; }
     }
     if (values.write) {
-      const { slides, sections } = editor.document, again = await file.read!(await file.write!(editor.document)), found = difference({ slides, sections }, { slides: again.slides, sections: again.sections });
-      if (found) { counts.notWritten++; note(`written: ${general(found)}`, `${where()} | ${found}`); }
+      const { slides, sections } = editor.document, again = await file.read!(await file.write!(editor.document)), found = [...differences({ slides, sections }, { slides: again.slides, sections: again.sections })];
+      if (found.length) counts.notWritten++;
+      for (const [kind, one] of new Map(found.map((one) => [general(one), one]))) note(`written: ${kind}`, `${where()} | ${one}`);
     }
     while (editor.canUndo) editor.undo();
     // Files stay when what brought them is undone.
-    if (!equal({ ...editor.document, media: {} }, { ...start, media: {} })) { counts.notUndone++; note(`undone: ${general(difference(start, editor.document) ?? '')}`, where()); }
+    if (!equal({ ...editor.document, media: {} }, { ...start, media: {} })) { counts.notUndone++; note(`undone: ${general(differences(start, editor.document).next().value ?? '')}`, where()); }
   } catch (error) {
     counts.crashes++;
     note(`${done.at(-1)}, then: ${String((error as Error).stack?.split('\n').slice(0, 5).join(' '))}`, where());

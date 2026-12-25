@@ -1,4 +1,5 @@
 // The document's settings ([MS-DOC] 2.7): one long record that grew with every version of Word, where most are single bits.
+import { entryOf } from '../../core/entries.ts';
 import type { NoteProps, Settings } from '../model.ts';
 import { VERSION_2000 } from './fib.ts';
 import { NOTE_RESTARTS } from './section.ts';
@@ -121,7 +122,7 @@ export function writeSettings({ settings, dates }: { readonly settings: Settings
   const word = (at: number, value: number): void => view.setUint16(at, value, true);
   const set = (at: number, isOn: boolean | undefined): void => { if (isOn) data[at >> 3]! |= 1 << (at & 7); };
   const setAll = (list: Bits, isOn: (name: string) => boolean): void => { for (const [at, name, isOpposite] of list) set(at, isOn(name) !== (isOpposite ?? false)); };
-  setAll(COMPATIBILITY, (name) => settings.compatibility[name] === true);
+  setAll(COMPATIBILITY, (name) => entryOf(settings.compatibility, name) === true);
   setAll(OTHERS, (name) => settings.extra?.includes(`<w:${name}/>`) ?? false);
   view.setUint32(84, word16(view, 8) | (word16(view, 86) << 16), true);
   view.setUint32(508, view.getUint32(84, true), true);

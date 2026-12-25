@@ -1,5 +1,6 @@
 // Two documents may call different things the same, and the same thing differently. Before they are compared, what the second
 // has gets the names that the first has for it.
+import { entryOf } from '../../../core/entries.ts';
 import { embeds, type Embed } from '../../../core/text/text.ts';
 import { newId } from '../../../core/document/patch.ts';
 import { equal } from '../../../core/equal.ts';
@@ -35,16 +36,16 @@ export function fitted(second: WordDocument, first: WordDocument): WordDocument 
 
 // New ids for what has the id of something else.
 function freeIds<T>(second: Readonly<Record<string, T>>, first: Readonly<Record<string, T>>, isSame: (a: T, b: T) => boolean = equal): Map<string, string> {
-  return new Map(Object.entries(second).flatMap(([id, value]) => (first[id] === undefined || isSame(first[id], value) ? [] : [[id, `${newId('', first, second)}-${id}`]])));
+  return new Map(Object.entries(second).flatMap(([id, value]) => (!Object.hasOwn(first, id) || isSame(entryOf(first, id)!, value) ? [] : [[id, `${newId('', first, second)}-${id}`]])));
 }
 
 // Lists that count the same way are the same, one for one: programs number them anew when they write.
 function listIds(second: WordDocument, first: WordDocument): Map<string, string> {
   const ids = new Map<string, string>(), taken = new Set<string>();
-  const isSame = (id: string, other: string): boolean => equal(definitionOf(second, id)?.levels, definitionOf(first, other)?.levels) && equal(second.lists[id]!.overrides, first.lists[other]!.overrides);
-  const all = Object.keys(second.lists), rest = all.filter((id) => !(first.lists[id] && isSame(id, id) && taken.add(id)));
+  const isSame = (id: string, other: string): boolean => equal(definitionOf(second, id)?.levels, definitionOf(first, other)?.levels) && equal(entryOf(second.lists, id)!.overrides, entryOf(first.lists, other)!.overrides);
+  const all = Object.keys(second.lists), rest = all.filter((id) => !(entryOf(first.lists, id) && isSame(id, id) && taken.add(id)));
   for (const id of rest) {
-    const known = Object.keys(first.lists).find((other) => !taken.has(other) && isSame(id, other)) ?? (first.lists[id] ? newId('l', first.lists, second.lists) : id);
+    const known = Object.keys(first.lists).find((other) => !taken.has(other) && isSame(id, other)) ?? (entryOf(first.lists, id) ? newId('l', first.lists, second.lists) : id);
     taken.add(known);
     if (known !== id) ids.set(id, known);
   }

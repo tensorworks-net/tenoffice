@@ -4,6 +4,7 @@ import { CONNECTORS } from '../../drawing/geometry/old-shapes.ts';
 import { isSideways } from '../../drawing/geometry/transform.ts';
 import type { Drawing, Frame, Group, ObjectFrame, Picture, Shape, ShapeLook, TextBody } from '../../drawing/model.ts';
 import { readTarget, type ReadContext } from '../../drawing/ooxml/context.ts';
+import { entryOf } from '../../entries.ts';
 import { attribute, child, elements, type XmlElement } from '../../package/xml.ts';
 import type { Hyperlink } from '../../text/properties.ts';
 import type { RichText } from '../../text/text.ts';
@@ -110,7 +111,7 @@ export class VmlReader {
   #lookOf(source: Source, type: number, props: ArtProps, frame: Frame): ShapeLook & { readonly upsideDown?: true } {
     const { element } = source, way = partOf(source, 'v:path'), open = UNFILLED.has(type) || element.name === 'v:curve';
     const filled = (props.fFilled ?? !open) && truth(way('fillok')) !== false, lined = (props.fLine ?? type !== PICTURE) && truth(way('strokeok')) !== false;
-    const mode = BLACK_WHITE[attributesOf(source)('o:bwmode')?.toLowerCase() ?? ''];
+    const mode = entryOf(BLACK_WHITE, attributesOf(source)('o:bwmode')?.toLowerCase() ?? '');
     const points = element.name === 'v:polyline' || element.name === 'v:curve' ? pointsOf(element) : undefined;
     return {
       ...(points ? { geometry: throughPoints(points, element.name === 'v:curve') } : readGeometry(source, frame)),

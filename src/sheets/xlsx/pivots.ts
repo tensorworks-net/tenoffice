@@ -1,88 +1,223 @@
-// Pivot tables and the data they are of. Both are kept as XML, for they are shown as their cells were last written; what the
-// model knows of them (where they are, what they are of) is put into that XML again when it is written.
-import { equal } from '../../core/equal.ts';
-import { attribute, child, elements, xml, type XmlElement } from '../../core/package/xml.ts';
-import type { ErrorCode, PivotCache, PivotTable, Scalar } from '../model.ts';
-import { prefixName, scanPrefix } from '../refs.ts';
-import { attributesOf, escapeInline, flag, isYes, readFields, text, unescape, writeFields, type Fields } from './fields.ts';
+// Reads pivot tables and the data they are of. In the file items are numbers, which say their place in a list of the field,
+// and that has the places of the values in the list of the cache; in the model they are the values themselves.
+import { attribute, child, elements, type XmlElement } from '../../core/package/xml.ts';
+import type {
+  ErrorCode, PivotBody, PivotCache, PivotCacheField, PivotDataField, PivotField, PivotFilter, PivotGroup, PivotLine, PivotOptions, PivotShare,
+  PivotTable, PivotValue,
+} from '../model.ts';
+import { compareItems, VALUES } from '../pivots/values.ts';
+import { prefixName } from '../refs.ts';
+import { flag, flagOn, isYes, number, readFields, text, unescape, unless, type Fields } from './fields.ts';
+import { FUNCTION_OF, serialOf, SUBTOTALS } from './pivot-names.ts';
 
-const STYLE: Fields<NonNullable<PivotTable['style']>> = {
-  name: ['name', text], rowHeaders: ['showRowHeaders', flag], columnHeaders: ['showColHeaders', flag], rowStripes: ['showRowStripes', flag], columnStripes: ['showColStripes', flag],
+export const STYLE: Fields<NonNullable<PivotTable['style']>> = {
+  name: ['name', text], rowHeaders: ['showRowHeaders', flag], columnHeaders: ['showColHeaders', flag], rowStripes: ['showRowStripes', flag],
+  columnStripes: ['showColStripes', flag],
 };
+export const OPTIONS: Fields<PivotOptions> = {
+  totalRow: ['colGrandTotals', flagOn as never], totalColumn: ['rowGrandTotals', flagOn as never], dataCaption: ['dataCaption', unless(text, 'Values')],
+  rowCaption: ['rowHeaderCaption', text], columnCaption: ['colHeaderCaption', text], totalCaption: ['grandTotalCaption', text],
+  empty: ['missingCaption', text], error: ['errorCaption', text], classic: ['gridDropZones', flag], merged: ['mergeItem', flag],
+  headers: ['showHeaders', flagOn as never], pageWrap: ['pageWrap', unless(number, 0)], pagesAcross: ['pageOverThenDown', flag],
+  hiddenCount: ['subtotalHiddenItems', flag], listOrder: ['customListSort', flagOn as never],
+};
+export const FIELD: Fields<PivotField> = {
+  caption: ['name', text], sort: ['sortType', { read: (value) => (value === 'ascending' || value === 'descending' ? value : undefined), write: (value) => value }],
+  hidesNew: ['hideNewItems', flag], subtotalCaption: ['subtotalCaption', text], blankLine: ['insertBlankRow', flag],
+};
+export const ONE_PAGE_ITEM = 'item', NEXT = 1_048_829, PREVIOUS = 1_048_828;
 
-// `keep` turns the element into text, with what it refers to; `code` is that of a number format.
-export function readPivotTable(root: XmlElement, cache: string | undefined, keep: (element: XmlElement) => string, code: (id: number) => string | undefined): PivotTable {
-  const fields = (list: string, name: string, key: string): number[] => [...elements(child(root, list), name)].map((field) => Number(attribute(field, key) ?? 0));
-  const rowFields = fields('x:rowFields', 'x:field', 'x'), columnFields = fields('x:colFields', 'x:field', 'x'), pageFields = fields('x:pageFields', 'x:pageField', 'fld');
-  const dataFields = [...elements(child(root, 'x:dataFields'), 'x:dataField')].map(({ attributes: { name, fld = '0', subtotal, numFmtId } }) => {
-    const number = numFmtId === undefined ? undefined : code(Number(numFmtId));
-    return { ...(name !== undefined && { name: unescape(name) }), field: Number(fld), ...(subtotal && subtotal !== 'sum' && { function: subtotal }), ...(number && { number }) };
+// ---- tables ----
+
+// `keep` turns the element into text, with what it refers to; `code` is that of a number format; `fields` are the cache's.
+export function readPivotTable(
+  root: XmlElement, cache: string | undefined, keep: (element: XmlElement) => string, code: (id: number) => string | undefined, fields: readonly PivotCacheField[],
+): PivotTable {
+  const known = [...elements(child(root, 'x:pivotFields'), 'x:pivotField')].map((element, i) => new FieldReader(element, fields[i], code));
+  const places = (list: string, name: string, key: string): number[] => [...elements(child(root, list), name)].map((field) => Number(attribute(field, key) ?? 0));
+  const rowFields = places('x:rowFields', 'x:field', 'x'), columnFields = places('x:colFields', 'x:field', 'x'), pageFields = places('x:pageFields', 'x:pageField', 'fld');
+  const dataFields = [...elements(child(root, 'x:dataFields'), 'x:dataField')].map((field) => readDataField(field, known, code));
+  const filters = [...elements(child(root, 'x:filters'), 'x:filter')], style = child(root, 'x:pivotTableStyleInfo');
+  for (const page of elements(child(root, 'x:pageFields'), 'x:pageField')) known[Number(attribute(page, 'fld'))]?.select(attribute(page, ONE_PAGE_ITEM));
+  for (const filter of filters) known[Number(attribute(filter, 'fld'))]?.filter(filter);
+
+  const shown: Record<string, PivotField> = {};
+  known.forEach((reader, i) => {
+    const name = fields[i]?.name, field = reader.read();
+    if (name !== undefined && Object.keys(field).length) Object.defineProperty(shown, name, { value: field, enumerable: true, configurable: true, writable: true });
   });
-  const style = child(root, 'x:pivotTableStyleInfo');
+  const options = readOptions(root), body = readBody(root, known, rowFields, columnFields, dataFields.length > 1);
   return {
     name: unescape(attribute(root, 'name') ?? ''), range: attribute(child(root, 'x:location'), 'ref') ?? 'A1', ...(cache !== undefined && { cache }),
     ...(rowFields.length && { rowFields }), ...(columnFields.length && { columnFields }), ...(pageFields.length && { pageFields }), ...(dataFields.length && { dataFields }),
+    ...(Object.keys(shown).length && { fields: shown }), ...(Object.keys(options).length && { options }), ...(body && { body }),
     ...(style && { style: readFields(style, STYLE) }), xml: keep(root),
   };
 }
 
-// `kept` holds the XML it was read from. Without, there is nothing to write: the model does not say enough to make one.
-export function writePivotTable({ name, range, style }: PivotTable, cacheId: number, kept: XmlElement | undefined): XmlElement | undefined {
-  const root = child(kept, 'x:pivotTableDefinition');
-  return root && {
-    ...root, attributes: { ...root.attributes, name: escapeInline(name), cacheId: String(cacheId) },
-    children: root.children.map((node) => {
-      if (typeof node !== 'object' || !('name' in node)) return node;
-      if (node.name === 'x:location') return { ...node, attributes: { ...node.attributes, ref: range } };
-      return node.name === 'x:pivotTableStyleInfo' && style && !equal(style, readFields(node, STYLE)) ? xml(node.name, { ...without(node.attributes, attributesOf(STYLE)), ...writeFields(style, STYLE) }) : node;
-    }),
+function readOptions(root: XmlElement): PivotOptions {
+  const { outlineData, compactData = '1', indent, showMissing = '1' } = root.attributes, { empty, ...options } = readFields(root, OPTIONS) as PivotOptions;
+  const dataLayout = !isYes(outlineData) ? 'tabular' : isYes(compactData) ? undefined : 'outline', step = Number(indent ?? 1);
+  return {
+    ...options, ...(empty !== undefined && isYes(showMissing) && { empty }), ...(dataLayout && { dataLayout }),
+    ...(Number.isInteger(step) && step > 1 && { indent: step }), // 0 is what Excel writes for the usual one
   };
 }
+
+// What is in a file as numbers: `items` are those of the field in the order they are shown.
+class FieldReader {
+  readonly #element: XmlElement;
+  readonly #cache: PivotCacheField | undefined;
+  readonly #code: (id: number) => string | undefined;
+  readonly #items: readonly (PivotValue | undefined)[];
+  #selected: PivotValue | undefined;
+  readonly #filters: PivotFilter[] = [];
+
+  constructor(element: XmlElement, cache: PivotCacheField | undefined, code: (id: number) => string | undefined) {
+    this.#element = element;
+    this.#cache = cache;
+    this.#code = code;
+    this.#items = [...elements(child(element, 'x:items'), 'x:item')].map(({ attributes: { x } }) => (x === undefined ? undefined : cache?.items?.[Number(x)]));
+  }
+
+  item(place: string | number | undefined): PivotValue | undefined { return this.#items[Number(place ?? 0)]; }
+  select(place: string | undefined): void { if (place !== undefined) this.#selected = this.item(place); }
+  filter(element: XmlElement): void { this.#filters.push(readFilter(element)); }
+
+  read(): PivotField {
+    const element = this.#element, { attributes } = element, { outline = '1', compact = '1', subtotalTop = '1', showAll = '1', numFmtId } = attributes;
+    const layout = !isYes(outline) ? 'tabular' : isYes(compact) ? undefined : 'outline', code = numFmtId === undefined ? undefined : this.#code(Number(numFmtId));
+    const own = SUBTOTALS.filter(({ attribute: name }) => isYes(attributes[name])).map(({ summary }) => summary), hasUsual = isYes(attributes['defaultSubtotal'] ?? '1');
+    const sortBy = attribute(child(element, 'x:autoSortScope', 'x:pivotArea', 'x:references', 'x:reference', 'x:x'), 'v'), filters = [...this.#filters, ...firstOnes(attributes)];
+    const extension = [...elements(child(element, 'x:extLst'), 'x:ext')].map((one) => child(one, 'x14:pivotField')).find(Boolean);
+    return {
+      ...readFields(element, FIELD), ...this.#readItems(), ...(sortBy !== undefined && { sortBy: Number(sortBy) }), ...(this.#selected !== undefined && { selected: this.#selected }),
+      ...(layout && { layout }), ...(own.length ? { subtotals: own } : !hasUsual && { subtotals: [] }), ...(!isYes(subtotalTop) && { totalsBelow: true }),
+      ...(isYes(showAll) && { showEmpty: true }), ...(isYes(attribute(extension, 'fillDownLabels')) && { repeat: true }), ...(code && { number: code }), ...(filters.length && { filters }),
+    };
+  }
+
+  #readItems(): Partial<PivotField> {
+    const order: PivotValue[] = [], hidden: PivotValue[] = [], collapsed: PivotValue[] = [], captions: [PivotValue, string][] = [];
+    [...elements(child(this.#element, 'x:items'), 'x:item')].forEach(({ attributes: { h, sd = '1', n } }, i) => {
+      const value = this.#items[i];
+      if (value === undefined) return;
+      order.push(value);
+      if (isYes(h)) hidden.push(value);
+      if (!isYes(sd)) collapsed.push(value);
+      if (n !== undefined) captions.push([value, unescape(n)]);
+    });
+    const { group, items = [] } = this.#cache ?? {}, places = new Map(items.map((value, i) => [value, i]));
+    const compare = group && group.by !== 'items' ? (a: PivotValue, b: PivotValue) => places.get(a)! - places.get(b)! : compareItems;
+    const isUsual = order.every((value, i) => i === 0 || compare(order[i - 1]!, value) <= 0);
+    return { ...(!isUsual && { order }), ...(hidden.length && { hidden }), ...(collapsed.length && { collapsed }), ...(captions.length && { captions }) };
+  }
+}
+
+// The first so many, as Excel had it before 2007.
+const firstOnes = ({ autoShow, topAutoShow = '1', itemPageCount = '10', rankBy }: Readonly<Record<string, string>>): PivotFilter[] =>
+  (isYes(autoShow) ? [{ type: 'count', values: [Number(itemPageCount)], ...(rankBy !== undefined && { data: Number(rankBy) }), ...(!isYes(topAutoShow) && { bottom: true }) }] : []);
+
+function readFilter(element: XmlElement): PivotFilter {
+  const { type = 'unknown', stringValue1, stringValue2, iMeasureFld } = element.attributes, column = child(element, 'x:autoFilter', 'x:filterColumn');
+  const first = child(column, 'x:top10'), tests = [...elements(child(column, 'x:customFilters'), 'x:customFilter')].map((test) => attribute(test, 'val') ?? '');
+  const values = first ? [Number(attribute(first, 'val') ?? 0)] : stringValue1 !== undefined ? [stringValue1, ...(stringValue2 === undefined ? [] : [stringValue2])].map(unescape)
+    : tests.map((value) => (type.startsWith('caption') ? unescape(value) : Number(value)));
+  return {
+    type, ...(values.length && { values: type.startsWith('value') ? values.map(Number) : values }), ...(iMeasureFld !== undefined && { data: Number(iMeasureFld) }),
+    ...(first && !isYes(attribute(first, 'top') ?? '1') && { bottom: true }),
+  };
+}
+
+function readDataField({ name: _, attributes, children }: XmlElement, fields: readonly FieldReader[], code: (id: number) => string | undefined): PivotDataField {
+  const { name, fld = '0', subtotal, numFmtId, showDataAs, baseField, baseItem } = attributes, format = numFmtId === undefined ? undefined : code(Number(numFmtId));
+  const later = children.flatMap((node) => (typeof node === 'object' && 'name' in node ? [...elements(node, 'x:ext')].map((one) => attribute(child(one, 'x14:dataField'), 'pivotShowAs')) : [])).find(Boolean);
+  const as = later ?? showDataAs, field = Number(baseField), item = Number(baseItem);
+  const share = as === undefined || as === 'normal' ? undefined : {
+    as: as as PivotShare['as'], ...(NEEDS_FIELD.has(as) && field >= 0 && { field }),
+    ...(NEEDS_ITEM.has(as) && { item: item === NEXT ? { step: 1 as const } : item === PREVIOUS ? { step: -1 as const } : fields[field]?.item(item) ?? null }),
+  };
+  return {
+    ...(name !== undefined && { name: unescape(name) }), field: Number(fld), ...(subtotal && subtotal !== 'sum' && { function: subtotal }), ...(format && { number: format }),
+    ...(share && { showAs: share }),
+  };
+}
+export const NEEDS_ITEM: ReadonlySet<string> = new Set(['difference', 'percent', 'percentDiff']);
+export const NEEDS_FIELD: ReadonlySet<string> = new Set([...NEEDS_ITEM, 'runTotal', 'percentOfParent', 'percentOfRunningTotal', 'rankAscending', 'rankDescending']);
+
+// ---- lines ----
+
+function readBody(root: XmlElement, fields: readonly FieldReader[], rows: readonly number[], columns: readonly number[], hasSeveral: boolean): PivotBody | undefined {
+  const place = child(root, 'x:location'), down = child(root, 'x:rowItems'), across = child(root, 'x:colItems');
+  if (!place || (!down && !across)) return undefined;
+  const { firstDataRow = '1', firstDataCol = '1', rowPageCount = '0', colPageCount = '0' } = place.attributes, pages = { rows: Number(rowPageCount), columns: Number(colPageCount) };
+  return {
+    top: Number(firstDataRow), left: Number(firstDataCol), rows: readLines(down, fields, rows, hasSeveral), columns: readLines(across, fields, columns, hasSeveral),
+    ...(pages.rows > 0 && { pages }),
+  };
+}
+
+// Each line says how many of its items are those of the line before.
+function readLines(list: XmlElement | undefined, readers: readonly FieldReader[], fields: readonly number[], hasSeveral: boolean): PivotLine[] {
+  const names = hasSeveral ? fields.indexOf(VALUES) : -1;
+  let path: number[] = [];
+  return [...elements(list, 'x:i')].map((line): PivotLine => {
+    const { t = 'data', r = '0', i = '0' } = line.attributes, data = names >= 0 && { data: Number(i) };
+    if (t === 'grand' || t === 'blank') return { kind: t, ...(t === 'grand' && data) };
+    path = [...path.slice(0, Number(r)), ...[...elements(line, 'x:x')].map((item) => Number(attribute(item, 'v') ?? 0))];
+    const items = path.slice(0, fields.length).flatMap((place, level) => (fields[level] === VALUES ? [] : [readers[fields[level]!]?.item(place) ?? null]));
+    const summary = t === 'data' ? undefined : FUNCTION_OF.get(t);
+    return { ...(fields.length && items.length && { items }), ...(t !== 'data' && { kind: 'subtotal' }), ...((names < path.length || t !== 'data') && data), ...(summary && { function: summary }) };
+  });
+}
+
+// ---- caches ----
 
 const without = (attributes: Readonly<Record<string, string>>, names: readonly string[]): Record<string, string> =>
   Object.fromEntries(Object.entries(attributes).filter(([name]) => !names.includes(name)));
 
-// ---- caches ----
-
 // Without the reference to its records, which the model has beside it.
 export const withoutRecords = (root: XmlElement): XmlElement => ({ ...root, attributes: without(root.attributes, ['r:id']) });
 
-export function readPivotCache(root: XmlElement, keep: (element: XmlElement) => string, records: string | undefined): PivotCache {
+export function readPivotCache(
+  root: XmlElement, keep: (element: XmlElement) => string, records: string | undefined, code: (id: number) => string | undefined, date1904 = false,
+): PivotCache {
   const source = child(root, 'x:cacheSource', 'x:worksheetSource'), { name, ref, sheet, 'r:id': book } = source?.attributes ?? {};
-  const place = book !== undefined ? undefined : name === undefined && ref === undefined ? undefined : (sheet === undefined ? '' : prefixName({ sheet: unescape(sheet) })) + (ref ?? unescape(name!));
-  const fields = [...elements(child(root, 'x:cacheFields'), 'x:cacheField')].map((field) => {
-    const items = [...elements(child(field, 'x:sharedItems'))].flatMap(readItem);
-    return { name: unescape(attribute(field, 'name') ?? ''), ...(items.length && { items }) };
-  });
+  const place = book !== undefined || (name === undefined && ref === undefined) ? undefined
+    : (sheet === undefined ? '' : prefixName({ sheet: unescape(sheet) })) + (ref ?? unescape(name!));
+  const fields = [...elements(child(root, 'x:cacheFields'), 'x:cacheField')].map((field, i) => readCacheField(field, i, code, date1904));
   return { ...(place !== undefined && { source: place }), fields, xml: keep(withoutRecords(root)), ...(records !== undefined && { records }) };
 }
 
-function readItem({ name, attributes: { v = '' } }: XmlElement): (Scalar | null)[] {
-  if (name === 'x:m') return [null];
-  if (name === 'x:n') return [Number(v)];
-  if (name === 'x:b') return [isYes(v)];
-  if (name === 'x:e') return [{ error: v as ErrorCode }];
-  return name === 'x:s' || name === 'x:d' ? [unescape(v)] : [];
-}
-
-// Where the data is: a range, a table, or a name.
-export function sourceElement(source: string | undefined): XmlElement | undefined {
-  if (source === undefined) return undefined;
-  const prefix = scanPrefix(source, 0), what = source.slice(prefix?.end ?? 0);
-  if (prefix?.sheet.book !== undefined || !what) return undefined;
-  return xml('x:worksheetSource', {
-    ...(/^\$?[A-Z]{1,3}\$?\d+(?::\$?[A-Z]{1,3}\$?\d+)?$/i.test(what) ? { ref: what } : { name: escapeInline(what) }), ...(prefix && { sheet: escapeInline(prefix.sheet.sheet ?? '') }),
-  });
-}
-
-export function writePivotCache({ source }: PivotCache, records: string | undefined, kept: XmlElement | undefined): XmlElement | undefined {
-  const root = child(kept, 'x:pivotCacheDefinition');
-  if (!root) return undefined;
-  const place = sourceElement(source)?.attributes;
+function readCacheField(element: XmlElement, index: number, code: (id: number) => string | undefined, date1904: boolean): PivotCacheField {
+  const { name = '', numFmtId, formula } = element.attributes, groups = child(element, 'x:fieldGroup'), group = groups && readGroup(groups, index, date1904);
+  const list = (group && child(groups, 'x:groupItems')) || child(element, 'x:sharedItems'), items = [...elements(list)].flatMap((item) => readItem(item, date1904));
+  const format = numFmtId === undefined ? undefined : code(Number(numFmtId));
   return {
-    ...root, attributes: { ...root.attributes, ...(records !== undefined && { 'r:id': records }) },
-    children: root.children.map((node) => (typeof node !== 'object' || !('name' in node) || node.name !== 'x:cacheSource' || !place ? node
-      : { ...node, children: node.children.map((inner) => (typeof inner === 'object' && 'name' in inner && inner.name === 'x:worksheetSource' && !inner.attributes['r:id'] && !equal(inner.attributes, place) ? xml(inner.name, place) : inner)) })),
+    name: unescape(name), ...(items.length && { items }), ...(items.length > 0 && child(list, 'x:d') && { dates: true }), ...(format && { number: format }),
+    ...(formula !== undefined && { formula: unescape(formula) }), ...(group && { group }),
   };
 }
 
+function readGroup(element: XmlElement, index: number, date1904: boolean): PivotGroup | undefined {
+  const of = Number(attribute(element, 'base') ?? index), range = child(element, 'x:rangePr'), items = child(element, 'x:discretePr');
+  if (!range) return items && { of, by: 'items', items: [...elements(items, 'x:x')].map((item) => Number(attribute(item, 'v') ?? 0)) };
+  const { groupBy = 'range', autoStart = '1', autoEnd = '1', startNum, endNum, startDate, endDate, groupInterval = '1' } = range.attributes;
+  const start = startNum === undefined ? serialOf(startDate, date1904) : Number(startNum), end = endNum === undefined ? serialOf(endDate, date1904) : Number(endNum);
+  return {
+    of, by: groupBy === 'range' ? 'numbers' : groupBy as Exclude<PivotGroup['by'], 'items'>, ...(!isYes(autoStart) && start !== undefined && { start }),
+    ...(!isYes(autoEnd) && end !== undefined && { end }), ...(Number(groupInterval) !== 1 && { step: Number(groupInterval) }),
+  };
+}
+
+export function readItem({ name, attributes: { v = '' } }: XmlElement, date1904: boolean): PivotValue[] {
+  switch (name) {
+    case 'x:m': return [null];
+    case 'x:n': return [Number(v)];
+    case 'x:b': return [isYes(v)];
+    case 'x:e': return [{ error: v as ErrorCode }];
+    case 'x:s': return [unescape(v)];
+    case 'x:d': return [serialOf(v, date1904) ?? v];
+    default: return [];
+  }
+}

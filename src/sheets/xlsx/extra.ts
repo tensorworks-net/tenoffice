@@ -1,5 +1,6 @@
 // What a file says beyond the model. `leftover` gives an element with only the attributes and children that nobody read,
 // which is kept as `extra`; `merge` puts it back into the element as it is written anew.
+import { entryOf, setEntry } from '../../core/entries.ts';
 import { namespaces } from '../../core/package/namespaces.ts';
 import { child, elements, isElement, parseXml, serialize, xml, type XmlElement, type XmlNode } from '../../core/package/xml.ts';
 
@@ -12,16 +13,16 @@ export interface Known {
 
 // Marks of revisions and of how text lies on Excel's screen: they mean nothing once the file is written anew.
 const USELESS = /^(?:xr\d*|x14ac|x16r2|mc|xmlns|xml)(?::|$)/;
-export const isUnknown = (name: string): boolean => name.includes(':') && !(name.slice(0, name.indexOf(':')) in namespaces);
+export const isUnknown = (name: string): boolean => name.includes(':') && !(Object.hasOwn(namespaces, name.slice(0, name.indexOf(':'))));
 
 export function leftover(element: XmlElement | undefined, known: Known): XmlElement | undefined {
   if (!element) return undefined;
   const attributes: Record<string, string> = {}, children: XmlNode[] = [];
   for (const [name, value] of Object.entries(element.attributes)) {
-    if (!known.attributes?.includes(name) && !USELESS.test(name) && !isUnknown(name)) attributes[name] = value;
+    if (!known.attributes?.includes(name) && !USELESS.test(name) && !isUnknown(name)) setEntry(attributes, name, value);
   }
   for (const node of elements(element)) {
-    const inner = known.children?.[node.name];
+    const inner = entryOf(known.children, node.name);
     const left = inner === true || isUnknown(node.name) || (USELESS.test(node.name) && node.name !== 'mc:AlternateContent') ? undefined
       : node.name === 'x:extLst' ? withoutExtensions(node, known.extensions ?? [])
         : inner ? leftover(node, inner) : tidy(node);
@@ -60,7 +61,7 @@ function merge(element: XmlElement, kept: XmlElement): XmlElement {
     if (at < 0) children.push(node);
     else children[at] = merge(children[at] as XmlElement, node as XmlElement);
   }
-  const order = ORDER[element.name];
+  const order = entryOf(ORDER, element.name);
   return { name: element.name, attributes: { ...kept.attributes, ...element.attributes }, children: order ? inOrder(children, order) : children };
 }
 
@@ -99,7 +100,7 @@ export const ORDER: Readonly<Record<string, readonly string[]>> = {
   + 'customSheetViews phoneticPr conditionalFormatting printOptions pageMargins pageSetup headerFooter rowBreaks colBreaks customProperties drawing legacyDrawing legacyDrawingHF '
   + 'drawingHF picture oleObjects extLst');
 
-export const sorted = (element: XmlElement): XmlElement => ({ ...element, children: inOrder(element.children, ORDER[element.name] ?? []) });
+export const sorted = (element: XmlElement): XmlElement => ({ ...element, children: inOrder(element.children, entryOf(ORDER, element.name) ?? []) });
 
 // ---- extensions ----
 

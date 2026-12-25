@@ -5,7 +5,7 @@ import { scanArea, scanPrefix, scanR1C1 } from '../refs.ts';
 
 export type TokenType =
   | 'number' | 'text' | 'logical'
-  | 'error'                                // '#N/A', and places that are lost: 'Sheet1!#REF!', '#REF!A1'
+  | 'error'                                // '#N/A', and places that are lost: 'Sheet1!#REF!', '#REF!A1', '#REF!Total'
   | 'area'                                 // 'A1', '$A$1:B2', 'A:A', '1:3', with a sheet in front or not: parseArea reads it
   | 'name'                                 // of something defined, also "Sheet1!Total" and "[1]!Total"
   | 'function'                             // a name before a '('
@@ -44,6 +44,9 @@ export function tokenize(source: string, { r1c1 = false }: TokenizeOptions = {})
   };
   const areaEnd = (from: number): number => (r1c1 ? scanR1C1(source, from, ORIGIN) : scanArea(source, from))?.end ?? from;
 
+  // Behind '#REF!' there may be what was looked for in a sheet that is gone: '#REF!A1', '#REF!Total'.
+  const lostEnd = (from: number): number => Math.max(areaEnd(from), match(NAME, from));
+
   // What can stand behind a sheet's name, or without one. Gives the type and where it ends.
   const operand = (from: number): readonly [TokenType, number] | undefined => {
     let end = areaEnd(from);
@@ -63,7 +66,7 @@ export function tokenize(source: string, { r1c1 = false }: TokenizeOptions = {})
     end = match(BRACKET, at);
     if (end > at) return [first as TokenType, end];
     if (first === '"') return (end = match(TEXT, at)) > at ? ['text', end] : ['unknown', source.length];
-    if (first === '#' && (end = match(ERROR, at)) > at) return ['error', source.slice(at, end).toUpperCase() === '#REF!' ? areaEnd(end) : end];
+    if (first === '#' && (end = match(ERROR, at)) > at) return ['error', source.slice(at, end).toUpperCase() === '#REF!' ? lostEnd(end) : end];
     const prefix = mayHavePrefix ? scanPrefix(source, at) : undefined;
     if (prefix) {
       const after = prefix.end;

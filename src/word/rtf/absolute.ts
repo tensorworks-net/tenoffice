@@ -1,5 +1,6 @@
 // What RTF says is complete: a property that a paragraph or a run does not give has its default, whatever its style says.
 // Our model has only what is different from what is below. Here are the defaults, and how to get from one to the other.
+import { entryOf, setEntry } from '../../core/entries.ts';
 import { equal } from '../../core/equal.ts';
 import type { CharacterProps, FontNames, ParagraphProps, TabStop } from '../../core/text/properties.ts';
 import type { WordDocument } from '../model.ts';
@@ -55,8 +56,8 @@ export function wholeParagraph(document: WordDocument, props: ParagraphProps, pl
   return { resolved, paragraph };
 }
 function fromStyle(document: WordDocument, style: string | undefined, key: 'indentStartChars' | 'indentEndChars' | 'indentFirstChars'): number {
-  for (let id = style, depth = 0; id !== undefined && depth < 100; id = document.styles[id]?.basedOn, depth++) {
-    const value = document.styles[id]?.paragraph?.[key];
+  for (let id = style, depth = 0; id !== undefined && depth < 100; id = entryOf(document.styles, id)?.basedOn, depth++) {
+    const value = entryOf(document.styles, id)?.paragraph?.[key];
     if (value !== undefined) return value;
   }
   return 0;
@@ -82,9 +83,9 @@ export function characterDifference(wanted: CharacterProps, below: CharacterProp
     if (value === undefined || value === under) continue;
     if (key === 'font') {
       const font: Record<string, unknown> = {};
-      for (const slot in value as FontNames) if ((value as Record<string, unknown>)[slot] !== (under as Record<string, unknown> | undefined)?.[slot]) font[slot] = (value as Record<string, unknown>)[slot];
+      for (const slot in value as FontNames) if (entryOf(value as Record<string, unknown>, slot) !== entryOf(under as Record<string, unknown> | undefined, slot)) setEntry(font, slot, entryOf(value as Record<string, unknown>, slot));
       if (Object.keys(font).length) result[key] = font;
-    } else if (!same(key, value, under)) result[key] = value;
+    } else if (!same(key, value, under)) setEntry(result, key, value);
   }
   return result as CharacterProps;
 }
@@ -114,7 +115,7 @@ export function paragraphDifference(wanted: ParagraphProps, below: ParagraphProp
     if (key === 'tabs') {
       const tabs = tabDifference(value as readonly TabStop[], under as readonly TabStop[] | undefined);
       if (tabs.length) result[key] = tabs;
-    } else if (!same(key, value, under)) result[key] = value;
+    } else if (!same(key, value, under)) setEntry(result, key, value);
   }
   return result as ParagraphProps;
 }

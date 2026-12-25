@@ -2,6 +2,7 @@
 // macros. The opposite of objects.ts and macros.ts.
 import type { Media, OfficeDocument, Warning } from '../../core/document/document.ts';
 import type { MediaPlayback, ObjectFrame } from '../../core/drawing/model.ts';
+import { entryOf } from '../../core/entries.ts';
 import { bytes, concat, utf16, writeContainer, writeRecord } from '../../core/ole/records.ts';
 import { isCfb, writeCfb } from '../../core/package/cfb.ts';
 import { zlib } from '../../core/package/deflate.ts';
@@ -85,7 +86,7 @@ export class ObjectWriter {
 
   // The number of a sound, or 0 for one that cannot be in the file: only WAV and AIFF can.
   sound(media: string, name?: string): number {
-    const known = this.#known.get(media), medium = this.#context.media[media];
+    const known = this.#known.get(media), medium = entryOf(this.#context.media, media);
     if (known !== undefined) return known;
     const extension = medium && SOUNDS.find(([type]) => type.test(medium.type))?.[1];
     if (!medium?.data?.length || !extension) {
@@ -113,7 +114,7 @@ export class ObjectWriter {
   // ---- embedded documents and macros ----
 
   object({ program = '', data, icon }: Pick<ObjectFrame, 'program' | 'data' | 'icon'>): number | undefined {
-    const medium = data === undefined ? undefined : this.#context.media[data];
+    const medium = data === undefined ? undefined : entryOf(this.#context.media, data);
     if (!medium?.data?.length) return undefined;
     const known = PROGRAMS.find(([name]) => name.test(program)), storage = isCfb(medium.data) ? medium.data : writeCfb({ clsid: known?.[3], entries: [['Package', medium.data]] });
     const id = ++this.#last, part = this.#context.parts.add(compressed(storage));

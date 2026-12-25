@@ -5,6 +5,7 @@ import type { Drawing, Frame, ListStyle, Placeholder, Shape } from '../../core/d
 import { OFFICE_THEME } from '../../core/drawing/office-theme.ts';
 import type { FindDiagram } from '../../core/drawing/ooxml/diagrams.ts';
 import type { Theme } from '../../core/drawing/theme.ts';
+import { entryOf } from '../../core/entries.ts';
 import { equal } from '../../core/equal.ts';
 import { parseKept } from '../../core/odf/kept.ts';
 import { writeGraphicStyle, type LookOf } from '../../core/odf/look.ts';
@@ -66,15 +67,15 @@ export class MasterWriter {
     this.#shared = shared;
     this.#options = options;
     for (const id of masterOrder) {
-      const master = masters[id];
+      const master = entryOf(masters, id);
       if (!master) continue;
-      const own = used.filter((layout) => layouts[layout]?.master === id), arranged = own.filter((layout) => isArranged(layouts[layout]!, groundOf(id, master.shapes)));
+      const own = used.filter((layout) => entryOf(layouts, layout)?.master === id), ground = groundOf(id, master.shapes), arranged = own.filter((layout) => isArranged(entryOf(layouts, layout)!, ground));
       if (arranged.length || !own.length) {
-        const subtitled = [...arranged, ...master.layouts].find((layout) => layouts[layout] && saysSubtitle(layouts[layout]) && isArranged(layouts[layout], groundOf(id, master.shapes))), page = this.#page(sheetOfMaster(presentation, id), master.name, subtitled);
-        for (const layout of arranged) this.#byLayout.set(layout, { page, arrangement: this.#arrangement(parseKept(layouts[layout]!.extra!)[0]!) });
+        const subtitled = [...arranged, ...master.layouts].find((id) => { const layout = entryOf(layouts, id); return layout && saysSubtitle(layout) && isArranged(layout, ground); }), page = this.#page(sheetOfMaster(presentation, id), master.name, subtitled);
+        for (const layout of arranged) this.#byLayout.set(layout, { page, arrangement: this.#arrangement(parseKept(entryOf(layouts, layout)!.extra!)[0]!) });
       }
       for (const layout of own) {
-        if (!arranged.includes(layout)) this.#byLayout.set(layout, { page: this.#page(sheetOfLayout(presentation, layout), layouts[layout]!.name, layout), arrangement: this.#arrangement(usualFor(layouts[layout]!)) });
+        if (!arranged.includes(layout)) this.#byLayout.set(layout, { page: this.#page(sheetOfLayout(presentation, layout), entryOf(layouts, layout)!.name, layout), arrangement: this.#arrangement(usualFor(entryOf(layouts, layout)!)) });
       }
     }
     if (!this.pages.length) this.#page(sheetOfMaster(presentation, ''), 'Default', undefined);

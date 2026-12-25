@@ -1,6 +1,7 @@
 // Lists. OpenDocument nests lists around their paragraphs, each with a list style that says how its levels look
 // (§5.3, §16.30); Word has the paragraphs side by side, each saying its list and level. A list style is a definition here,
 // and each list that does not go on with one before it is a `List` of it that starts anew.
+import { entryOf, setEntry } from '../../core/entries.ts';
 import type { CharacterProps, ParagraphProps, TabStop } from '../../core/text/properties.ts';
 import { child, elements, serialize, xml, type XmlElement } from '../../core/package/xml.ts';
 import { characterReader } from '../../core/odf/text.ts';
@@ -88,7 +89,7 @@ export class ListBook {
     if (id !== undefined) return id;
     const outline = style.name === 'text:outline-style', name = outline ? OUTLINE : style.attributes['style:name'] ?? 'List';
     id = name;
-    for (let i = 2; id in this.definitions; i++) id = `${name}_${i}`;
+    for (let i = 2; Object.hasOwn(this.definitions, id); i++) id = `${name}_${i}`;
     this.#ids.set(style, id);
     if (isCommon) this.#needed.add(id);
     const levels: ListLevel[] = [];
@@ -100,13 +101,13 @@ export class ListBook {
       if (added) this.#added.add(id);
     }
     const shown = style.attributes['style:display-name'];
-    this.definitions[id] = { type: 'multi', levels: Array.from(levels, (level) => level ?? { format: 'none', text: '', start: 1 }), ...(shown && shown !== name && { name: shown }) };
-    this.lists[id] = { definition: id };
+    setEntry(this.definitions, id, { type: 'multi', levels: Array.from(levels, (level) => level ?? { format: 'none', text: '', start: 1 }), ...(shown && shown !== name && { name: shown }) });
+    setEntry(this.lists, id, { definition: id });
     return id;
   }
 
-  isAdded = (list: string): boolean => this.#added.has(this.lists[list]?.definition ?? '');
-  level = (list: string, level: number): ListLevel | undefined => this.definitions[this.lists[list]?.definition ?? '']?.levels[level];
+  isAdded = (list: string): boolean => this.#added.has(entryOf(this.lists, list)?.definition ?? '');
+  level = (list: string, level: number): ListLevel | undefined => entryOf(this.definitions, entryOf(this.lists, list)?.definition ?? '')?.levels[level];
 
   // The list that an element begins or goes on with.
   open(definition: string, { attributes }: XmlElement): ListRun {
@@ -132,19 +133,19 @@ export class ListBook {
       return definition;
     }
     let i = this.#counts.get(definition) ?? 2;
-    while (`${definition}-${i}` in this.lists) i++;
+    while (Object.hasOwn(this.lists, `${definition}-${i}`)) i++;
     this.#counts.set(definition, i + 1);
     const id = `${definition}-${i}`;
-    this.lists[id] = { definition, overrides: {} };
+    setEntry(this.lists, id, { definition, overrides: {} });
     return id;
   }
 
   // A paragraph is in the list at this level: if the list starts anew, so does the level. Returns the id of the list.
   use(run: ListRun, level: number): string {
-    const list = (run.list ??= this.fresh(run.definition)), { overrides, definition } = this.lists[list]!;
+    const list = (run.list ??= this.fresh(run.definition)), { overrides, definition } = entryOf(this.lists, list)!;
     this.#needed.add(definition);
     if (!overrides || level in overrides || Object.keys(overrides).some((one) => Number(one) < level)) return list;
-    const { format, start } = this.definitions[definition]?.levels[level] ?? {};
+    const { format, start } = entryOf(this.definitions, definition)?.levels[level] ?? {};
     if (format && format !== 'bullet') overrides[level] = { start: start ?? 1 };
     return list;
   }
@@ -153,7 +154,7 @@ export class ListBook {
   startAt(run: ListRun, level: number, start: number): string {
     this.#used.add(run.definition);
     run.list = this.fresh(run.definition);
-    this.lists[run.list]!.overrides = { [level]: { start } };
+    entryOf(this.lists, run.list)!.overrides = { [level]: { start } };
     return run.list;
   }
 

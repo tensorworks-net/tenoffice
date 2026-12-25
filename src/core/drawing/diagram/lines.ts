@@ -1,5 +1,6 @@
 // What stands between the boxes of a diagram: arrows in the space between two of them, and lines from one to the other.
 // Placed last, in the coordinates of the diagram.
+import { entryOf } from '../../entries.ts';
 import type { CustomGeometry, Frame, GeometryCommand, Line } from '../model.ts';
 import type { Box } from './boxes.ts';
 import { constrain, valueOf, within } from './constraints.ts';
@@ -108,9 +109,9 @@ const PLACES: Readonly<Record<string, readonly [x: number, y: number]>> = {
 function pointsOf(box: Box, other: Box, places: string, sides: boolean): readonly End[] {
   const { x, y, width, height } = box;
   return places.trim().split(/\s+/).flatMap((place): readonly End[] => {
-    const known = PLACES[place];
+    const known = entryOf(PLACES, place);
     if (known) return [endAt(box, known)];
-    if (place === 'auto' && sides) return ['tCtr', 'bCtr', 'midL', 'midR'].map((name) => endAt(box, PLACES[name]!));
+    if (place === 'auto' && sides) return ['tCtr', 'bCtr', 'midL', 'midR'].map((name) => endAt(box, entryOf(PLACES, name)!));
     // On the outline, on the way to the middle of the other.
     const dx = other.x + other.width / 2 - x - width / 2, dy = other.y + other.height / 2 - y - height / 2, long = Math.hypot(dx, dy) || 1;
     const round = box.shape?.attributes['type'] === 'ellipse' || [...within(box)].some((one) => one.shape?.attributes['type'] === 'ellipse' && one.width === width);

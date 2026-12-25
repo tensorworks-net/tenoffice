@@ -1,13 +1,14 @@
 // What drawings are called and are allowed (*:cNvPr, *:cNvSpPr, p:nvPr and the like), wherever they stand. The elements
 // have the same local names in slides, sheets and charts, under other prefixes; Word leaves out the one around them.
+import { entryOf } from '../../entries.ts';
 import type { Drawing, MediaPlayback, Placeholder } from '../model.ts';
 import { attribute, child, elements, parseXml, xml, type XmlElement } from '../../package/xml.ts';
 import { keepXml, readTarget, relateMedia, relateUrl, restoreXml, type ReadContext, type WriteContext } from './context.ts';
 import { extension, writeExtension } from './extra.ts';
 import { readLink, writeLink } from './link.ts';
-import { bool, defined, localName, number, words } from './values.ts';
+import { bool, defined, localName, number, unlessEmpty, words } from './values.ts';
 
-type Properties = Omit<Pick<Drawing, 'id' | 'name' | 'title' | 'description' | 'hidden' | 'decorative' | 'link' | 'hoverLink' | 'locks' | 'placeholder'>, never>;
+type Properties = Pick<Drawing, 'id' | 'name' | 'title' | 'description' | 'hidden' | 'decorative' | 'link' | 'hoverLink' | 'locks' | 'placeholder'>;
 
 export const inner = (element: XmlElement | undefined, name: string): XmlElement | undefined => {
   for (const node of elements(element)) if (localName(node) === name) return node;
@@ -69,7 +70,7 @@ const ALLOWED: Readonly<Record<string, readonly string[]>> = {
   'a:graphicFrameLocks': [...EVERY, 'drilldown'],
 };
 export function writeLocks(name: string, locks: readonly string[] | undefined): XmlElement | undefined {
-  const allowed = locks?.filter((lock) => ALLOWED[name]!.includes(lock)) ?? [];
+  const allowed = locks?.filter((lock) => entryOf(ALLOWED, name)!.includes(lock)) ?? [];
   return allowed.length ? xml(name, Object.fromEntries(allowed.map((lock) => [LOCKS.write(lock as 'group')!, 1]))) : undefined;
 }
 
@@ -106,7 +107,7 @@ const milliseconds = (value: number | undefined): number | undefined => (value =
 
 export function readPlayback(element: XmlElement, context: ReadContext): MediaPlayback | undefined {
   const { application } = propertiesOf(element);
-  const file = [...elements(application)].find((node) => localName(node) in KINDS);
+  const file = [...elements(application)].find((node) => Object.hasOwn(KINDS, localName(node)));
   if (!file) return undefined;
   const media = child(extension(application, PLAYED), 'p14:media');
   const trim = child(media, 'p14:trim'), fade = child(media, 'p14:fade'), more = child(media, 'p14:extLst');
@@ -114,14 +115,14 @@ export function readPlayback(element: XmlElement, context: ReadContext): MediaPl
   const embedded = readTarget(attribute(media, 'r:embed') ?? attribute(media, 'r:link'), context);
   const bookmarks = [...elements(child(media, 'p14:bmkLst'))].map((mark) => ({ name: attribute(mark, 'name') ?? '', at: seconds(mark, 'time') ?? 0 }));
   return defined<MediaPlayback>({
-    kind: KINDS[localName(file)]!,
+    kind: entryOf(KINDS, localName(file))!,
     media: embedded.media ?? own.media,
     url: own.url ?? embedded.url,
     start: seconds(trim, 'st'),
     end: seconds(trim, 'end'),
     fadeIn: seconds(fade, 'in'),
     fadeOut: seconds(fade, 'out'),
-    bookmarks: bookmarks.length ? bookmarks : undefined,
+    bookmarks: unlessEmpty(bookmarks),
     extra: more && keepXml(more, context),
   });
 }

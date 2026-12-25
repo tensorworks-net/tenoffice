@@ -1,6 +1,7 @@
 // The text styles of the document and of its masters: for each kind of text (title, body, notes…) and level of the
 // outline what it looks like. A master says what differs from the document's, and a level what differs from the one above.
 import type { ListStyle, TextLevel } from '../../core/drawing/model.ts';
+import { entryOf } from '../../core/entries.ts';
 import { findRecord, type OleRecord } from '../../core/ole/records.ts';
 import { Reader } from '../../core/image/reader.ts';
 import { T, TEXT } from './names.ts';
@@ -93,16 +94,17 @@ export const asListStyle = (levels: readonly PptLevel[], scheme: Scheme): ListSt
 export const wholeStyle = (kind: number, own: Styles, all: Styles, defaults: PptLevel, scheme: Scheme): ListStyle => asListStyle(levelsOf(kind, own, all, defaults), scheme);
 
 // What one style says otherwise than another, level by level; undefined if nothing.
-export function difference(style: ListStyle, from: ListStyle): ListStyle | undefined {
+export function difference(style: ListStyle, from: ListStyle, alike: Alike = same): ListStyle | undefined {
   const levels = style.levels.map((level, i): TextLevel | undefined => {
-    const paragraph = changed(level?.paragraph, from.levels[i]?.paragraph), character = changed(level?.character, from.levels[i]?.character);
+    const paragraph = changed(level?.paragraph, from.levels[i]?.paragraph, alike), character = changed(level?.character, from.levels[i]?.character, alike);
     return paragraph || character ? { ...(paragraph && { paragraph }), ...(character && { character }) } : undefined;
   });
   return levels.some(Boolean) ? { levels } : undefined;
 }
 
-function changed<P extends object>(props: P | undefined, from: P | undefined): P | undefined {
-  const entries = Object.entries(props ?? {}).filter(([name, value]) => !same(value, (from as Readonly<Record<string, unknown>> | undefined)?.[name]));
+function changed<P extends object>(props: P | undefined, from: P | undefined, alike: Alike): P | undefined {
+  const entries = Object.entries(props ?? {}).filter(([name, value]) => !alike(value, entryOf(from as Readonly<Record<string, unknown>> | undefined, name), name));
   return entries.length ? Object.fromEntries(entries) as P : undefined;
 }
-const same = (a: unknown, b: unknown): boolean => a === b || JSON.stringify(a) === JSON.stringify(b);
+export type Alike = (a: unknown, b: unknown, name: string) => boolean;
+const same: Alike = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b);

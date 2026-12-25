@@ -1,5 +1,6 @@
 // What is filled in: content controls (loext:content-control), lists to choose from (text:drop-down), and the form fields
 // of old Word files, which LibreOffice has as marks with parameters (field:fieldmark).
+import { entryOf } from '../../core/entries.ts';
 import { boolean, defined, integer, words, type Mutable } from '../../core/odf/values.ts';
 import { elements, serialize, xml, type XmlElement } from '../../core/package/xml.ts';
 import type { ControlStart, FieldStart, FormField } from '../model.ts';
@@ -13,7 +14,7 @@ const APPEARANCE = words<NonNullable<ControlStart['appearance']>>({ boundingBox:
 
 export function readControl(element: XmlElement): ControlStart {
   const { attributes } = element, get = (name: string): string | undefined => attributes[`loext:${name}`] || undefined;
-  const kind = KINDS.find(([name]) => attributes[name] === 'true')?.[1] ?? 'richText';
+  const kind = KINDS.find(([name]) => entryOf(attributes, name) === 'true')?.[1] ?? 'richText';
   const items = [...elements(element, 'loext:list-item')].map(({ attributes: item }) => ({ text: item['loext:display-text'] ?? item['loext:value'] ?? '', value: item['loext:value'] ?? '' }));
   const [on, off] = [get('checked-state'), get('unchecked-state')];
   return defined<ControlStart>({
@@ -71,7 +72,7 @@ export function readFieldMark(element: XmlElement): FieldStart | ControlStart {
       type: 'controlStart', kind: 'date', alias: undefined, tag: name, date: defined({ value: get('DateField_CurrentDate'), format: get('DateField_DateFormat'), language: get('DateField_DateFormat_Language') }), extra,
     });
   }
-  const kind = type === undefined ? undefined : NAMES[type];
+  const kind = type === undefined ? undefined : entryOf(NAMES, type);
   if (!kind) return { type: 'fieldStart', instruction: ` ${(type === undefined ? own : get(`${TYPE}code`) ?? '').trim()} `, extra };
   const form: Mutable<FormField> = defined<FormField>({
     type: kind, name: get('Name') ?? get('Checkbox_Name') ?? name, input: INPUTS.read(get('Type')), maxLength: integer(get('MaxLength')), format: get('Format'), default: kind === 'text' ? get('Content') : undefined,
@@ -88,7 +89,7 @@ export function writeFieldMark(field: FieldStart, name: string, mark: string): X
   if (form?.type === 'checkbox') params.push(['Checkbox_Name', form.name], ['Checkbox_Checked', (form.checked ?? form.default) === true ? 'true' : undefined]);
   if (form?.type === 'dropdown') params.push(['Name', form.name], ...(form.entries ?? []).map((entry) => ['Dropdown_ListEntry', entry] as const), ['Dropdown_Selected', form.selected === undefined ? undefined : String(form.selected)]);
   if (!form) params.push([`${TYPE}code`, instruction.trim()]);
-  const type = form ? Object.keys(NAMES).find((key) => NAMES[key] === form.type)! : 'UNHANDLED';
+  const type = form ? Object.keys(NAMES).find((key) => entryOf(NAMES, key) === form.type)! : 'UNHANDLED';
   return xml(name, { 'text:name': mark, 'field:type': `${TYPE}${type}` }, params.flatMap(([own, value]) => (value === undefined ? [] : [xml('field:param', { 'field:name': own, 'field:value': value })])));
 }
 

@@ -7,8 +7,9 @@
 // column or sheet has come, gone or got another name, both forms are the same and there is nothing to do.
 import { apply, get, mapPath, type Op, type Path } from '../../core/document/op.ts';
 import { elementId, propertyId, type Change, type ChangeOp, type ObjectId, type Version } from '../../core/edit/change.ts';
+import type { Refused } from '../../core/edit/check.ts';
 import type { SharedDocument } from '../../core/edit/editor.ts';
-import { Replica, type Anchor, type PlaceIn } from '../../core/edit/replica.ts';
+import { Replica, type Anchor, type PlaceIn, type ReplicaOptions } from '../../core/edit/replica.ts';
 import { sheetName } from '../create.ts';
 import { Grid, type GridEdit } from '../grid.ts';
 import type { Cell, Sheet, Workbook } from '../model.ts';
@@ -31,9 +32,9 @@ export class SharedWorkbook implements SharedDocument<Workbook> {
   #order = 0;                              // the revision of the order of the sheets that `#structure` was made from
   #shown: Workbook;
 
-  constructor(workbook: Workbook, client?: number) {
+  constructor(workbook: Workbook, options: Omit<ReplicaOptions, 'grids'> | number = {}) {
     this.#replica = new Replica(workbook, {
-      ...(client !== undefined && { client }),
+      ...(typeof options === 'number' ? { client: options } : options),
       grids: grids((grid) => this.#moved.add(grid.slice(0, -'/grid'.length))),
     });
     this.#original = originalsOf(workbook);
@@ -82,13 +83,13 @@ export class SharedWorkbook implements SharedDocument<Workbook> {
     return { change, ops: this.#follow(ops) };
   }
 
-  merge(changes: Iterable<Change>): Op[] {
-    const all = [...changes];
+  merge(changes: Iterable<Change>): { readonly ops: readonly Op[]; readonly refused: readonly Refused[] } {
+    const { version } = this;
     // Something may have come and gone again in one go, and what was written in between counts on it.
     return this.#whole(() => {
-      const ops = this.#replica.merge(all);
-      this.#isRearranged ||= all.some((change) => change.ops.some(rearranges));
-      return this.#follow(ops);
+      const { ops, refused } = this.#replica.merge(changes);
+      this.#isRearranged ||= this.#replica.changes(version).some((change) => change.ops.some(rearranges));
+      return { ops: this.#follow(ops), refused };
     });
   }
 
@@ -209,8 +210,8 @@ export class SharedWorkbook implements SharedDocument<Workbook> {
   }
 
   #translateSheets(op: Extract<Op, { at: number }>): Op {
-    const structure = this.#structure!, { client, clock } = this.#replica;
-    const ids = op.insert.map((_, i) => elementId(propertyId('', 'sheets'), [client, clock + 1 + i]));
+    const structure = this.#structure!, { client, nextCounter } = this.#replica;
+    const ids = op.insert.map((_, i) => elementId(propertyId('', 'sheets'), [client, nextCounter + i]));
     const names = new Map((op.insert as Sheet[]).map(({ name }, i) => [name.toLowerCase(), ids[i]!]));
     const withThese: Structure = { ...structure, sheetNamed: (name) => structure.sheetNamed(name) ?? names.get(name.toLowerCase()) };
     return { ...op, insert: (op.insert as Sheet[]).map((sheet, i) =>

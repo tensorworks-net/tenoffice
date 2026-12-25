@@ -3,6 +3,7 @@
 // may look different without having been edited, for the numbers in it are counted from the start of the document; its
 // `stamp` is what they come to, and tells whether what is remembered is still good.
 import type { Shape } from '../../core/drawing/model.ts';
+import { entryOf } from '../../core/entries.ts';
 import type { TextStyle } from '../../core/text/layout.ts';
 import { isParagraph, type Block, type RichText } from '../../core/text/text.ts';
 import type { Note, SectionProps, WordDocument } from '../model.ts';
@@ -99,8 +100,8 @@ export class Source {
     let found = this.#styled.get(name);
     if (!found) {
       const { styles, body } = this.document, wanted = (/^[1-9]$/.test(name) ? `heading ${name}` : name).toLowerCase();
-      const ids = new Set(Object.keys(styles).filter((id) => styles[id]!.type === 'paragraph'
-        && (id.toLowerCase() === wanted || styles[id]!.name.toLowerCase() === wanted)));
+      const ids = new Set(Object.keys(styles).filter((id) => entryOf(styles, id)!.type === 'paragraph'
+        && (id.toLowerCase() === wanted || entryOf(styles, id)!.name.toLowerCase() === wanted)));
       found = body.blocks.flatMap((block, i) => (isParagraph(block) && ids.has(block.props.style ?? '')
         && block.content.some(({ text }) => text?.trim()) ? [i] : []));
       this.#styled.set(name, found);
@@ -123,7 +124,7 @@ export class Source {
   // Of the page that begins with this block.
   pageNumber(value: number, { pageNumbers: { format, chapterStyle, chapterSeparator } = {} }: SectionProps, block: number): PageNumber {
     const text = format ? formatNumber(value, format) : String(value), chapter = chapterStyle ? this.#chapter(chapterStyle, block) : '';
-    return { value, text: chapter ? `${chapter}${CHAPTER_SEPARATORS[chapterSeparator ?? 'hyphen'] ?? '-'}${text}` : text };
+    return { value, text: chapter ? `${chapter}${entryOf(CHAPTER_SEPARATORS, chapterSeparator ?? 'hyphen') ?? '-'}${text}` : text };
   }
 
   // The number of the heading the block is, or comes after: '2.1' of 'Section 2.1:'.

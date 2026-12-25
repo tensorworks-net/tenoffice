@@ -1,4 +1,5 @@
 // The instruction of a field (§17.16.1): its name, its arguments and its switches. DATE \@ "d MMMM" \* Upper
+import { entryOf } from '../../core/entries.ts';
 import type { Hyperlink } from '../../core/text/properties.ts';
 
 export interface Instruction {
@@ -51,7 +52,7 @@ function sort(name: string, all: readonly Token[]): Pick<Instruction, 'arguments
       own.push(text);
       continue;
     }
-    const takes = '*#@'.includes(letter) || TAKING[name]?.includes(letter), next = all[i + 1];
+    const takes = '*#@'.includes(letter) || entryOf(TAKING, name)?.includes(letter), next = all[i + 1];
     const argument = takes && next && !next.switch ? all[++i]!.text : '';
     if (letter === '*') formats.push(argument);
     else {
@@ -85,12 +86,12 @@ function tokens(text: string, nested: Nested, comparing: boolean): Token[] {
 // An operator that nothing is between it and the word before: in 5=5 it is a part of the word, in x="5" it is not.
 const isApart = (text: string, at: number): boolean => {
   const operator = OPERATOR.exec(text.slice(at, at + 2))?.[1], next = operator && text[at + operator.length];
-  return !!operator && (text[at - 1] === '\x15' || next === '\x13' || (next !== undefined && next in QUOTES));
+  return !!operator && (text[at - 1] === '\x15' || next === '\x13' || (next !== undefined && Object.hasOwn(QUOTES, next)));
 };
 
 // A word, or what is in quotes. A field in either is part of it, whatever its result has in it.
 function readWord(text: string, at: number, nested: Nested, comparing: boolean): { readonly token: Token; readonly end: number } {
-  const close = QUOTES[text[at]!], quoted = close !== undefined;
+  const close = entryOf(QUOTES, text[at]!), quoted = close !== undefined;
   let value = '', i = quoted ? at + 1 : at, field = false;
   while (i < text.length) {
     const character = text[i]!;

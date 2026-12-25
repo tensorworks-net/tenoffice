@@ -2,6 +2,7 @@
 // (tags, controls, embedded objects, printer settings), and parts that only a relationship leads to (macros, custom
 // XML). Kept XML goes through `keep` when read and `restore` when written, because ids of relationships mean something
 // only in the part they were read from: core/package/references.ts.
+import { entryOf, setEntry } from '../entries.ts';
 import type { KeptPart, Warning } from './document.ts';
 import { DamagedError } from '../error.ts';
 import type { Package } from '../package/opc.ts';
@@ -37,12 +38,12 @@ export class Keeper {
 
   // A part, and those it leads to in turn. Its bytes stay as they are, so its relationships keep their ids.
   part(name: string, from?: KeptPart['from']): void {
-    if (this.parts[name] || this.#modeled(name)) return;
+    if (entryOf(this.parts, name) || this.#modeled(name)) return;
     const data = this.#data(name);
     if (!data) return;
     const own = this.#from.relationships(name);
     const relationships = own.map((one) => ({ ...one, target: one.external ? one.target : this.#name(one.target) ?? one.target }));
-    this.parts[name] = { type: this.#from.type(name), data, ...(relationships.length && { relationships }), ...(from && { from }) };
+    setEntry(this.parts, name, { type: this.#from.type(name), data, ...(relationships.length && { relationships }), ...(from && { from }) });
     for (const { target, external } of own) if (!external) this.part(target);
   }
 

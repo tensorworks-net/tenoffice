@@ -1,6 +1,7 @@
 // Which point of a diagram each of its shapes stands for: animations go by points. The diagram's data has them twice, as
 // what somebody wrote and as what the layout made of it, and the shapes name the latter.
 import type { DiagramFrame, Drawing } from '../../core/drawing/model.ts';
+import { entryOf } from '../../core/entries.ts';
 import { child, elements, parseXml, type XmlElement } from '../../core/package/xml.ts';
 import type { Presentation } from '../model.ts';
 
@@ -12,7 +13,7 @@ export function diagramPoints(diagram: DiagramFrame, shapes: readonly Drawing[],
   let points = known.get(diagram);
   if (!points) {
     try {
-      const read = (id: string | undefined): XmlElement | undefined => { const data = id === undefined ? undefined : media[id]?.data; return data && parseXml(data); };
+      const read = (id: string | undefined): XmlElement | undefined => { const data = id === undefined ? undefined : entryOf(media, id)?.data; return data && parseXml(data); };
       const written = new Map([...elements(child(read(diagram.parts.data), 'dgm:ptLst'), 'dgm:pt')].map((point) => [point.attributes['modelId'], child(point, 'dgm:prSet')?.attributes['presAssocID']]));
       points = shapes.map(({ id }) => id.slice(id.lastIndexOf('/') + 1)).map((id) => written.get(id) ?? id);
     } catch {

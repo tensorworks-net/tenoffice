@@ -1,5 +1,6 @@
 // An equation in words, for those who listen to it: "x squared over the end of a plus b". The words are a table, so that an
 // application can bring those of another language.
+import { entryOf } from '../../entries.ts';
 import { classOf, markOf, plainLetter } from '../characters.ts';
 import { nameOf } from '../linear/symbols.ts';
 import { isHiddenPart, isStructure, nodesIn, type Equation, type MathNode, type MathRun, type Row, type Structure } from '../model.ts';
@@ -82,10 +83,10 @@ export function toSpeech({ lines }: Equation, words: MathWords = ENGLISH): strin
   const run = ({ text, normal, style, script = 'roman' }: MathRun): string => {
     if (normal) return text.trim();
     const isName = style === 'plain' && /^[A-Za-z]{2,}$/.test(text);
-    if (isName) return words.functions[text] ?? text;
+    if (isName) return entryOf(words.functions, text) ?? text;
     return (text.match(/\p{Nd}+(?:[.,]\p{Nd}+)*|[^\s\u200b\u2061-\u2064]/gu) ?? []).map((each) => {
       const known = plainLetter(each), letter = known?.letter ?? each, own = known?.look ?? { style: style ?? 'italic', script };
-      const spoken = words.characters[letter] ?? spelled(letter);
+      const spoken = entryOf(words.characters, letter) ?? spelled(letter);
       if (!/\p{L}/u.test(letter)) return spoken;
       const kind = own.script === 'roman' || own.script === 'sansSerif' || own.script === 'monospace' ? undefined : words.scripts[own.script];
       return [/^bold/.test(own.style) && words.scripts.bold, kind, spoken].filter(Boolean).join(' ');
@@ -114,20 +115,20 @@ export function toSpeech({ lines }: Equation, words: MathWords = ENGLISH): strin
       case 'script': return [all(node.base), node.sub && words.sub(all(node.sub)), node.sup && raised(node.sup)].filter(Boolean).join(' ');
       case 'preScript': return `${words.preScripts(node.sub.length ? all(node.sub) : '', node.sup.length ? all(node.sup) : '')} ${all(node.base)}`;
       case 'nary': {
-        const sign = words.characters[node.operator ?? '∫'] ?? spelled(node.operator ?? '∫'), limit = (i: 0 | 1, row: Row): string | undefined => (isHiddenPart(node, i) || !row.length ? undefined : all(row));
+        const sign = entryOf(words.characters, node.operator ?? '∫') ?? spelled(node.operator ?? '∫'), limit = (i: 0 | 1, row: Row): string | undefined => (isHiddenPart(node, i) || !row.length ? undefined : all(row));
         return `${words.large(sign, limit(0, node.sub), limit(1, node.sup))} ${words.of} ${all(node.base)}`;
       }
       case 'delimiter': {
         const { open = '(', close = ')', separator = '|', parts } = node, [first] = parts, [only] = first ?? [], isAlone = parts.length === 1 && first!.length === 1;
         if (isAlone && only!.type === 'array' && !close) return words.cases(only!.rows.map((row) => all(row)));
         if (isAlone && (only!.type === 'matrix' || (only!.type === 'fraction' && only!.kind === 'noBar'))) return one(only!);
-        const inner = parts.map(all).join(` ${words.characters[separator] ?? separator} `);
+        const inner = parts.map(all).join(` ${entryOf(words.characters, separator) ?? separator} `);
         if (open === '|' && close === '|') return words.absolute(inner);
-        return [open && (words.characters[open] ?? open), inner, close && (words.characters[close] ?? close)].filter(Boolean).join(' ');
+        return [open && (entryOf(words.characters, open) ?? open), inner, close && (entryOf(words.characters, close) ?? close)].filter(Boolean).join(' ');
       }
       case 'matrix': return words.matrix(node.rows.map((row) => row.map(all)));
       case 'array': return node.rows.length === 1 ? all(node.rows[0]!) : words.equations(node.rows.map((row) => all(row)));
-      case 'accent': return `${all(node.base)} ${words.accents[markOf(node.mark ?? '\u0302')] ?? node.mark}`;
+      case 'accent': return `${all(node.base)} ${entryOf(words.accents, markOf(node.mark ?? '\u0302')) ?? node.mark}`;
       case 'bar': return words.bar(all(node.base), node.position === 'top');
       case 'borderBox': return node.strikeHorizontal || node.strikeVertical || node.strikeUp || node.strikeDown ? `${all(node.base)} ${words.crossed}` : all(node.base);
       case 'function': return `${all(node.name)} ${words.of} ${all(node.base)}`;

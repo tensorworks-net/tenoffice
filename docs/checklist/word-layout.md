@@ -62,7 +62,7 @@ ECMA-376 part 1 §17, as Word does it according to [MS-OI29500], and where those
 - [x] Text around: square, tight and through (by the polygon), above and below, none; on both sides, one, or the larger
 - [x] Behind and before the text, by z-order; in headers (the body goes around them), in cells, in notes
 - [x] Objects that must not overlap move down
-- [x] Gaps beside objects that are too narrow for text: under 54 points here. Word's own limit is between 48 and 58; empty paragraphs go into narrower ones
+- [x] Gaps beside objects that are too narrow for text: under 54 points here. Word's own limit is between 48 and 58; empty paragraphs go into narrower ones. A word or picture wider than the gap goes below the object
 - [x] A cell reaches as far down as what floats in it, if text goes around that; the row goes to the next page if it does not fit
 - [x] Horizontal rules (`o:hr`): width in percent of the column, alignment
 - [x] Something found late moves text above it on the page; an anchor that is pushed to the next page takes its object along
@@ -98,6 +98,7 @@ ECMA-376 part 1 §17, as Word does it according to [MS-OI29500], and where those
 - [x] Without pages, as Word's web layout (`pageless`): one column as wide as the window, no headers; notes, footnotes first, at the end. Pictures, shapes, frames and tables are no wider than the room, indents take a third of it at most, and exact row heights are only the least. It comes in stretches of about 1000 points, to be put below each other, that end between blocks or rows, and where a page would begin: what floats at the foot of a page stays above the text of the next. Carets, selections and hits are the same functions
 - [x] In it text goes around what floats before it, too, for the text there is another than on the page; one that would cover the line it is anchored in goes below that. Not so what is behind the text, an outline without filling, and paragraphs with nothing in them
 - [x] What one paragraph places on its page, as on a cover, keeps its distances there; a single thing goes where its paragraph is
+- [x] Frames placed on the page follow each other in it as text: files converted from PDF have every paragraph in one
 - [~] In it things that float can lie over each other when the window is narrower than their page: only text goes out of their way
 - [~] In it a word or an equation that is wider than a cell can be still reaches over it (6 of 1188 files), and a page further up or down (`movePage`) is a stretch, not a window: how high that is only the application knows
 

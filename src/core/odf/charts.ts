@@ -31,10 +31,14 @@ export const isChart = (kind: string): boolean => (MIME + kind).startsWith(`${MI
 // ---- cells ----
 
 // The values that the chart was last drawn with, and which cells of the document each column of them is from.
-interface Cells { readonly rows: readonly (readonly DataValue[])[]; readonly from: ReadonlyMap<string, { readonly row: number; readonly column: number }> }
+interface Cells {
+  readonly rows: readonly (readonly DataValue[])[];
+  readonly from: ReadonlyMap<string, { readonly row: number; readonly column: number }>;
+  readonly groups: ReadonlyMap<number, readonly DataValue[]>; // by rows: a category in groups, with the names of those, the outermost first
+}
 
 function readTable(table: XmlElement | undefined): Cells {
-  const rows: DataValue[][] = [], from = new Map<string, { row: number; column: number }>();
+  const rows: DataValue[][] = [], from = new Map<string, { row: number; column: number }>(), groups = new Map<number, DataValue[]>();
   const read = (parent: XmlElement): void => {
     for (const element of elements(parent)) {
       if (element.name === 'table:table-header-rows' || element.name === 'table:table-rows') read(element);
@@ -42,6 +46,8 @@ function readTable(table: XmlElement | undefined): Cells {
         const row: DataValue[] = [];
         for (const cell of elements(element)) {
           const { attributes } = cell, type = attributes['office:value-type'], text = textContent(child(cell, 'text:p')), described = toFormula(textContent(child(cell, 'draw:g', 'svg:desc')));
+          const names = row.length ? undefined : child(cell, 'text:list');
+          if (names) groups.set(rows.length, [...elements(names, 'text:list-item')].map((item) => textContent(child(item, 'text:p')) || null));
           if (described) from.set(described, { row: rows.length, column: row.length });
           const value = type === undefined || type === 'string' ? text || null : number(attributes['office:value']) ?? null;
           for (let i = Math.min(integer(attributes['table:number-columns-repeated']) ?? 1, 1000); i > 0; i--) row.push(typeof value === 'number' && Number.isNaN(value) ? null : value);
@@ -51,7 +57,7 @@ function readTable(table: XmlElement | undefined): Cells {
     }
   };
   if (table) read(table);
-  return { rows, from };
+  return { rows, from, groups };
 }
 
 class ChartReader {
@@ -277,11 +283,17 @@ class ChartReader {
     }
     return this.#data(this.#sources?.categories);
   }
-  // Categories in groups: the outer ones are in the columns before.
+  // Categories in groups: the outer ones are in the columns before, or all of them are in a list in the cell.
   #leveled(address: string): ChartData | undefined {
-    const match = /^local-table\.\$?([A-Z]+)\$?(\d+):\.?\$?([A-Z]+)\$?(\d+)$/i.exec(address), [from, to] = match ? [columnOf(match[1]!), columnOf(match[3]!)] : [0, 0];
-    if (!match || to <= from || to - from > 20) return undefined;
-    const rows = this.#cells.rows.slice(Number(match[2]) - 1, Number(match[4])), column = (at: number): DataValue[] => rows.map((row) => row[at] ?? null);
+    const match = /^local-table\.\$?([A-Z]+)\$?(\d+):\.?\$?([A-Z]+)\$?(\d+)$/i.exec(address), [from, to] = match ? [columnOf(match[1]!), columnOf(match[3]!)] : [0, 0], { groups } = this.#cells;
+    if (!match || to - from > 20) return undefined;
+    const top = Number(match[2]) - 1, rows = this.#cells.rows.slice(top, Number(match[4])), depth = Math.max(0, ...rows.map((_, i) => groups.get(top + i)?.length ?? 0));
+    if (from === 0 && to === 0 && depth > 1) {
+      const level = (at: number): DataValue[] => rows.map((_, i) => groups.get(top + i)?.[at] ?? null);
+      return { values: level(depth - 1), levels: Array.from({ length: depth - 1 }, (_, i) => level(depth - 2 - i)) };
+    }
+    if (to <= from) return undefined;
+    const column = (at: number): DataValue[] => rows.map((row) => row[at] ?? null);
     return { values: column(to), levels: Array.from({ length: to - from }, (_, i) => column(to - 1 - i)) };
   }
 

@@ -38,7 +38,7 @@ class ChartWriter {
   readonly #out: OdfOutput;                // of the document of the chart
   readonly #book = new StyleBook();
   readonly #auto: Automatic;
-  readonly #columns: (readonly DataValue[])[] = [];     // of the chart's own table
+  readonly #columns: ChartData[] = [];                  // of the chart's own table
   readonly #headers: (string | undefined)[] = [];
   readonly #known = new Map<string, string>();          // where data went, by what it is
 
@@ -79,16 +79,11 @@ class ChartWriter {
     if (!data.values.length) return undefined;
     const key = JSON.stringify([data.values, data.levels]), known = this.#known.get(key);
     if (known && header === undefined) return known;
-    const first = this.#columns.length;
-    for (const level of [...(data.levels ?? [])].reverse()) this.#add(level);
-    this.#add(data.values, header);
-    const address = `local-table.${cellName(first, 1)}:.${cellName(this.#columns.length - 1, data.values.length)}`;
+    const column = this.#columns.length, address = `local-table.${cellName(column, 1)}:.${cellName(column, data.values.length)}`;
+    this.#columns.push(data);
+    this.#headers.push(header);
     this.#known.set(key, address);
     return address;
-  }
-  #add(values: readonly DataValue[], header?: string): void {
-    this.#columns.push(values);
-    this.#headers.push(header);
   }
 
   #table(): XmlElement | undefined {
@@ -98,12 +93,15 @@ class ChartWriter {
       if (value === null || value === undefined) return xml('table:table-cell', { 'office:value-type': 'float', 'office:value': 'NaN' }, xml('text:p', null, 'NaN'));
       return xml('table:table-cell', { 'office:value-type': 'string' }, xml('text:p', null, value));
     };
-    const rows = Math.max(...this.#columns.map((values) => values.length)), count = this.#columns.length;
-    const words = this.#columns.map((values) => values.some((value) => typeof value === 'string'));
+    const rows = Math.max(...this.#columns.map(({ values }) => values.length)), count = this.#columns.length;
+    const columns = this.#columns.map(({ values, levels }) => {
+      const words = values.some((value) => typeof value === 'string');
+      return levels?.length ? inGroups(values, levels) : (row: number): XmlElement => (words && (values[row] ?? null) === null ? xml('table:table-cell', { 'office:value-type': 'string' }, xml('text:p')) : cell(values[row]));
+    });
     return xml('table:table', { 'table:name': 'local-table' },
       xml('table:table-header-columns', null, xml('table:table-column')), count > 1 ? xml('table:table-columns', null, xml('table:table-column', { 'table:number-columns-repeated': count - 1 || undefined })) : undefined,
       xml('table:table-header-rows', null, xml('table:table-row', null, this.#headers.map((header) => (header === undefined ? xml('table:table-cell', null, xml('text:p')) : cell(header))))),
-      xml('table:table-rows', null, Array.from({ length: rows }, (_, row) => xml('table:table-row', null, this.#columns.map((values, i) => (words[i] && (values[row] ?? null) === null ? xml('table:table-cell', { 'office:value-type': 'string' }, xml('text:p')) : cell(values[row])))))));
+      xml('table:table-rows', null, Array.from({ length: rows }, (_, row) => xml('table:table-row', null, columns.map((column) => column(row))))));
   }
 
   // ---- all of it ----
@@ -292,3 +290,13 @@ class ChartWriter {
   }
 }
 const text = (value: number | undefined): string | undefined => (value === undefined ? undefined : String(value));
+
+// Categories in groups are in one cell: as a list of the names of the groups that begin with it and its own, and together.
+function inGroups(values: readonly DataValue[], levels: readonly (readonly DataValue[])[]): (row: number) => XmlElement {
+  const all = [...levels.toReversed(), values], now: string[] = [], word = (value: DataValue | undefined): string => String(value ?? '');
+  return (row) => {
+    const names = all.map((level) => word(level[row]));
+    names.forEach((name, i) => { if (name || i === all.length - 1) now[i] = name; });
+    return xml('table:table-cell', { 'office:value-type': 'string' }, xml('text:p', null, now.filter(Boolean).join(' ')), xml('text:list', null, names.map((name) => xml('text:list-item', null, xml('text:p', null, name)))));
+  };
+}

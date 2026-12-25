@@ -1,6 +1,7 @@
 // The colors and styles there are to choose from for a diagram, as the parts of a file that hold them. Each box has a label
 // that says what it is ('node1', 'sibTrans2D1'); the colors have a list for each label, and the style says how much of the
 // theme's lines, fills and effects it gets. They go by the names that Office has for its own of the same look.
+import { entryOf, setEntry } from '../../../entries.ts';
 import { xml, writeXml, type XmlElement } from '../../../package/xml.ts';
 
 // Labels that nearly always look alike.
@@ -25,7 +26,7 @@ const GROUPS: Readonly<Record<string, string>> = {
   front: 'fgShp',
   words: 'revTx',
 };
-const labelsOf = (name: string): readonly string[] => (GROUPS[name] ?? name).split(' ');
+const labelsOf = (name: string): readonly string[] => (entryOf(GROUPS, name) ?? name).split(' ');
 
 type Look = Readonly<Record<string, string>>; // by group or label; what comes later counts more
 const byLabel = (...looks: readonly Look[]): ReadonlyMap<string, string> => new Map(looks.flatMap((look) => Object.entries(look).flatMap(([name, value]) => labelsOf(name).map((label) => [label, value] as const))));
@@ -91,8 +92,8 @@ const CHANGES = { t: 'a:tint', s: 'a:shade', a: 'a:alpha' } as const;
 const METHODS: Readonly<Record<string, string>> = { '>': 'span', '~': 'cycle', ',': 'repeat' };
 
 function colorList(name: string, said: string, named: Readonly<Record<string, string>>): XmlElement {
-  const [first = '', sign = ',', ...rest] = said.split(' '), all = [first, ...rest.filter((word) => !(word in METHODS))].filter(Boolean);
-  return xml(`dgm:${name}`, { meth: METHODS[sign] }, all.map((word) => xml('a:schemeClr', { val: named[word[0]!] },
+  const [first = '', sign = ',', ...rest] = said.split(' '), all = [first, ...rest.filter((word) => !(Object.hasOwn(METHODS, word)))].filter(Boolean);
+  return xml(`dgm:${name}`, { meth: entryOf(METHODS, sign) }, all.map((word) => xml('a:schemeClr', { val: entryOf(named, word[0]!) },
     [...word.slice(1).matchAll(/([tsa])(\d+)/g)].map(([, change, percent]) => xml(CHANGES[change as keyof typeof CHANGES], { val: Number(percent) * 1000 })))));
 }
 
@@ -203,7 +204,7 @@ function depthOf(said: string, z: number): XmlElement {
   for (const word of said.split(', ')) {
     const [name = '', ...values] = word.split(' '), form = values.find((value) => /^\D/.test(value)), [w, h] = values.filter((value) => value !== form);
     if (name.startsWith('bevel')) edges.push(xml(`a:${name}`, { w, h, prst: form }));
-    else if (values[0]) attributes[name] = values[0];
+    else if (values[0]) setEntry(attributes, name, values[0]);
     else attributes['prstMaterial'] = name;
   }
   return xml('dgm:sp3d', attributes, edges);
@@ -215,6 +216,6 @@ export function writeStyle(style: Style): Uint8Array {
   return written(xml('dgm:styleDef', { uniqueId: `${urn}quickstyle/${id}` }, heading(style, style.category), scene ? xml('dgm:scene3d', null, { raw: scene }) : sceneOf(['threePt', 't'], true), [...says].map(([label, word]) => {
     const isLine = /1D\d|callout|revTx/.test(label), z = !solid ? 0 : /^(fg|conFg|solidFg)/.test(label) ? solid.apart : /^(bg|dkBg|trBg|solidBg)/.test(label) ? -solid.apart : 0;
     return xml('dgm:styleLbl', { name: label }, sceneOf(solid?.light ?? ['threePt', 't'], !solid || isLine), solid && !isLine ? depthOf(THICK.has(label) ? solid.thick : solid.thin, z) : xml('dgm:sp3d'), xml('dgm:txPr'),
-      xml('dgm:style', null, REFERENCES.map((name, i) => xml(name, { idx: word[i] }, NO_COLOR)), xml('a:fontRef', { idx: 'minor' }, LETTERS[word[3]!] && xml('a:schemeClr', { val: LETTERS[word[3]!] }))));
+      xml('dgm:style', null, REFERENCES.map((name, i) => xml(name, { idx: word[i] }, NO_COLOR)), xml('a:fontRef', { idx: 'minor' }, entryOf(LETTERS, word[3]!) && xml('a:schemeClr', { val: entryOf(LETTERS, word[3]!) }))));
   })));
 }

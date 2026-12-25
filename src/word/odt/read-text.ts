@@ -1,4 +1,5 @@
 // The text of an OpenDocument file: paragraphs, headings, lists around them, tables, sections and indexes (§5).
+import { entryOf } from '../../core/entries.ts';
 import { framePadding, DRAWINGS } from '../../core/odf/shapes.ts';
 import type { OdfInput, ShapeText } from '../../core/odf/context.ts';
 import { InlineReader } from '../../core/odf/inline.ts';
@@ -88,7 +89,7 @@ export class TextReader {
     else if (name === 'text:list') this.#list(element, list);
     else if (name === 'table:table') this.#table(element);
     else if (name === 'text:section') this.#section(element, list);
-    else if (name in INDEXES) this.#index(element);
+    else if (Object.hasOwn(INDEXES, name)) this.#index(element);
     else if (name === 'text:index-title') this.#blocks(element, list);
     else if (name === 'text:numbered-paragraph') this.#numbered(element);
     else if (name === 'text:change') this.blocks.push(...this.#changes.between(attributes['text:change-id'] ?? ''));
@@ -250,7 +251,7 @@ export class TextReader {
   #index(element: XmlElement): void {
     const source = [...elements(element)].find(({ name }) => name.endsWith('-source')), body = child(element, 'text:index-body');
     this.blocks.push({ type: 'controlStart', block: true, kind: 'gallery', ...(element.attributes['text:name'] && { alias: element.attributes['text:name'] }) } as ControlStart & { readonly block: true });
-    const start: FieldStart = { type: 'fieldStart', instruction: ` ${INDEXES[element.name]!(source)} `, extra: keepElement({ ...element, children: source ? [source] : [] }, this.input.styles) };
+    const start: FieldStart = { type: 'fieldStart', instruction: ` ${entryOf(INDEXES, element.name)!(source)} `, extra: keepElement({ ...element, children: source ? [source] : [] }, this.input.styles) };
     let begun = false;
     for (const inner of elements(body)) {
       if (!begun && inner.name !== 'text:index-title') {

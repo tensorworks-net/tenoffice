@@ -1,6 +1,7 @@
 // Fields that number what is within the text: LISTNUM (§17.16.5.33) goes on with the lists of the document or one of its own,
 // and the older AUTONUM, AUTONUMLGL and AUTONUMOUT (part 4 §14.10.4) count paragraphs by the levels of their headings. Word
 // saves no result for any of them.
+import { entryOf } from '../../core/entries.ts';
 import type { Paragraph } from '../../core/text/text.ts';
 import { asNumberFormat } from '../fields/pictures.ts';
 import { parseInstruction, type Instruction } from '../fields/instruction.ts';
@@ -49,7 +50,7 @@ export function placeOf({ field: { arguments: [name = ''], switches }, after }: 
 }
 
 function named({ lists, listDefinitions }: WordDocument, name: string): string | undefined {
-  return name ? Object.keys(lists).find((id) => listDefinitions[lists[id]!.definition]?.name?.toLowerCase() === name.toLowerCase()) : undefined;
+  return name ? Object.keys(lists).find((id) => entryOf(listDefinitions, entryOf(lists, id)!.definition)?.name?.toLowerCase() === name.toLowerCase()) : undefined;
 }
 
 // Paragraphs under headings count for themselves, from one on after each heading that has a number.

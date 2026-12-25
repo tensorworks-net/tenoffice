@@ -1,4 +1,5 @@
 // All functions by name, loaded by category: a workbook that only adds and looks up needs no Bessel functions.
+import { entryOf } from '../../../core/entries.ts';
 import type { Definition, Functions } from '../signature.ts';
 
 // The names each module has. `functions.test.ts` checks that they are all there.
@@ -62,7 +63,7 @@ export { categoryOf };
 // The function, if its category has been loaded.
 export function findFunction(name: string): Definition | undefined {
   const category = categoryOf(name);
-  return category && loaded.get(category)?.[name.toUpperCase()];
+  return category && entryOf(loaded.get(category), name.toUpperCase());
 }
 
 export async function loadFunctions(names: Iterable<string> = functionNames()): Promise<void> {

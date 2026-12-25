@@ -2,6 +2,7 @@
 // example. It is a head of ten numbers, two of which are places in memory that once were, then the hash and its salt. In our
 // model it stands as Word's XML has it.
 import { fromBase64, toBase64 } from '../../core/base64.ts';
+import { entryOf } from '../../core/entries.ts';
 import { bytes, concat } from '../../core/ole/records.ts';
 
 const HEAD = 40, HASHES = 0x8000;
@@ -19,7 +20,7 @@ export function readHash(data: Uint8Array): string | undefined {
 
 export function writeHash(xml: string): Uint8Array | undefined {
   const said = (...names: string[]): string | undefined => names.map((name) => new RegExp(` w:${name}="([^"]*)"`).exec(xml)?.[1]).find((value) => value !== undefined);
-  const hash = fromBase64(said('hash', 'hashValue') ?? ''), salt = fromBase64(said('salt', 'saltValue') ?? ''), algorithm = Number(said('cryptAlgorithmSid') ?? NAMES[said('algorithmName') ?? 'SHA-1']);
+  const hash = fromBase64(said('hash', 'hashValue') ?? ''), salt = fromBase64(said('salt', 'saltValue') ?? ''), algorithm = Number(said('cryptAlgorithmSid') ?? entryOf(NAMES, said('algorithmName') ?? 'SHA-1'));
   if (!hash.length || !algorithm) return undefined;
   const size = HEAD + hash.length + salt.length, provider = algorithm > SHA1 ? RSA_AES : RSA_FULL;
   return concat([bytes('u4', 1, size, provider, HASHES | algorithm, Number(said('cryptSpinCount', 'spinCount') ?? 0), hash.length, salt.length, 0, 0, 0), hash, salt]);

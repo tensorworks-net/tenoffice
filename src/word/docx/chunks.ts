@@ -2,6 +2,7 @@
 // where their text belongs. Word brings that text in when it opens the file, and writes it like any other from then on. What
 // it makes of each kind was seen in files that Word 365 saved.
 import { DocumentError, type ReadOptions } from '../../core/document/document.ts';
+import { entryOf } from '../../core/entries.ts';
 import { parseReference } from '../../core/package/references.ts';
 import { sniff } from '../../core/package/sniff.ts';
 import { child, parseXml } from '../../core/package/xml.ts';
@@ -14,7 +15,7 @@ import { allowedAt } from '../edit/clipboard/paste.ts';
 import type { RawEmbed, Style, WordDocument } from '../model.ts';
 import { resolveParagraph, resolveRun, styleSheet } from '../resolve/index.ts';
 import { characterDifference, completeResolved, completeRun, paragraphDifference } from '../rtf/absolute.ts';
-import { entry, isOn } from './codec.ts';
+import { isOn } from './codec.ts';
 import { NONE } from './flow.ts';
 
 // How deep a file lies within files, and how many more may be brought in: a file can hold itself.
@@ -28,7 +29,7 @@ export async function withChunks(document: WordDocument, options: ReadOptions, w
   for (const { path, text } of textsIn(texts)) {
     for (const block of text.blocks) {
       if (!isChunk(block)) continue;
-      const { name, keepLook } = anchorOf(block), part = Object.hasOwn(parts, name) ? parts[name] : undefined;
+      const { name, keepLook } = anchorOf(block), part = entryOf(parts, name);
       if (part && !sources.has(name)) sources.set(name, await readSource(part, name, options, within));
       const source = sources.get(name);
       if (!source || within.left.count <= 0) {
@@ -74,8 +75,8 @@ const BY_CONTENT: Readonly<Record<string, Kind>> = { docx: WORD, docm: WORD, dot
 
 // Text may look like anything, so there the type counts that the file gives. That a file is a Word document is certain.
 function kindOf(type: string, data: Uint8Array): Kind | undefined {
-  const byContent = entry(BY_CONTENT, sniff(data)?.format ?? '');
-  return byContent === WORD ? WORD : entry(BY_TYPE, type.toLowerCase().split(';')[0]!.trim()) ?? byContent;
+  const byContent = entryOf(BY_CONTENT, sniff(data)?.format ?? '');
+  return byContent === WORD ? WORD : entryOf(BY_TYPE, type.toLowerCase().split(';')[0]!.trim()) ?? byContent;
 }
 
 async function readSource({ type, data }: { readonly type: string; readonly data: Uint8Array }, where: string, { onWarning }: ReadOptions, { depth, left }: Within): Promise<Source | undefined> {
@@ -99,7 +100,7 @@ function withLook({ document: source, look }: Source, document: WordDocument): W
   if (!look) return source;
   const { character, paragraph } = look === 'plain' ? differenceOf(source, document) : { character: { font: TYPEWRITER }, paragraph: NONE };
   const { chain } = styleSheet(source), known = new WeakMap<CharacterProps, CharacterProps>();
-  const isUsual = (style: string | undefined): boolean => style === undefined || source.styles[style]?.default === true;
+  const isUsual = (style: string | undefined): boolean => style === undefined || entryOf(source.styles, style)?.default === true;
   const over = (own: CharacterProps = NONE, styled: readonly Style[] = []): CharacterProps => {
     const below = omit(character, ...styled.flatMap(({ character = NONE }) => Object.keys(character) as (keyof CharacterProps)[])), font = { ...below.font, ...own.font };
     return { ...below, ...own, ...(Object.keys(font).length && { font }) };

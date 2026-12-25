@@ -20,7 +20,7 @@ test('an edit leaves the old grid as it was, and what it did not touch the same'
   expect(before.cell(3, 3)).toEqual(cell(63));
   expect(after.cell(3, 3)).toEqual(cell(-1));
   expect(after.cell(4, 4)).toBeUndefined();
-  expect(after.cell(9, 9)).toBe(before.cell(9, 9));
+  expect(after.cell(9, 9)).toEqual(before.cell(9, 9));
 });
 
 test('a range is read in order and only as far as it goes', () => {
@@ -67,20 +67,28 @@ test('a grid survives being plain data', () => {
   expect(gridOf(JSON.parse(JSON.stringify(grid))).equals(grid)).toBe(true);
 });
 
+// Cells of every kind: those of a value, a formula and a format are kept in pieces, others as they are.
+const BOLD = { font: { bold: true } }, RED = { number: '0.00' };
+const KINDS: readonly ((value: number) => Cell)[] = [
+  cell, cell, (value) => ({ value, format: BOLD }), (value) => ({ value: `${value}`, format: value % 2 ? BOLD : RED }), () => ({ format: RED }), () => ({ format: {} }), () => ({ value: '' }),
+  (value) => ({ value: value % 2 > 0 }), (value) => ({ formula: `A${value}` }), (value) => ({ value, formula: `A${value}`, format: BOLD }), () => ({ value: { error: '#N/A' }, format: RED }),
+  (value) => ({ value, formula: 'A1:A3', array: 'B1:B3', dynamic: true }), (value) => ({ value, table: { range: 'B2:B3', rowInput: 'A1' } }), (value) => ({ value, phonetic: true }),
+];
+
 // Random edits, against the plainest thing that does the same.
-test('any sequence of edits does what it does to a map of cells', () => {
+for (const [name, width, height] of [['as in a table', 40, 1500], ['scattered', 3000, 9000]] as const) test(`any sequence of edits does what it does to a map of cells: ${name}`, () => {
   let seed = 7;
   const random = (below: number) => (seed = (seed * 48271) % 2147483647) % below;
-  let grid = EMPTY_GRID, plain = new Map<string, number>();
+  let grid = EMPTY_GRID, plain = new Map<string, Cell>();
   for (let step = 0; step < 600; step++) {
     const at = random(900), count = 1 + random(random(4) ? 5 : 700), what = random(2) ? 'rows' as const : 'columns' as const;
     const edit: GridEdit = [
-      { cells: Array.from({ length: 1 + random(30) }, () => [random(1500), random(40), random(4) ? cell(random(1e6)) : null] as const) },
+      { cells: Array.from({ length: 1 + random(30) }, () => [random(height), random(width), random(4) ? KINDS[random(KINDS.length)]!(random(1e6)) : null] as const) },
       { insert: what, at, count }, { delete: what, at, count },
     ][Math.max(0, random(6) - 3)]!;
     grid = grid.edited(edit);
     if ('cells' in edit) {
-      for (const [row, column, c] of edit.cells) c ? plain.set(`${row},${column}`, c.value as number) : plain.delete(`${row},${column}`);
+      for (const [row, column, c] of edit.cells) c ? plain.set(`${row},${column}`, c) : plain.delete(`${row},${column}`);
     } else {
       plain = new Map([...plain].flatMap(([key, value]) => {
         const place = key.split(',').map(Number), axis = what === 'rows' ? 0 : 1, old = place[axis]!;
@@ -89,10 +97,23 @@ test('any sequence of edits does what it does to a map of cells', () => {
         return [[place.join(), value] as const];
       }));
     }
+    if (step % 100 !== 99) continue;
+    const sorted = [...plain].map(([key, value]) => [...key.split(',').map(Number), value] as [number, number, Cell]).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    expect(sorted.length).toBeGreaterThan(50);
+    expect([...grid.cells()]).toEqual(sorted);
+    expect([...gridOf(grid.toJSON()).cells()]).toEqual(sorted);
+    for (const [row, column, value] of sorted) expect(grid.cell(row, column)).toEqual(value);
+    const formulas: unknown[] = [];
+    grid.eachFormula((row, column, value) => formulas.push([row, column, value]));
+    expect(formulas).toEqual(sorted.filter(([, , { formula, array, table }]) => formula !== undefined || array !== undefined || table));
+    const { used } = grid, rows = sorted.map(([row]) => row), columns = sorted.map(([, column]) => column);
+    expect(used).toEqual({ top: Math.min(...rows), left: Math.min(...columns), bottom: Math.max(...rows), right: Math.max(...columns) });
+    for (const [row, column] of sorted) {
+      const inRow = sorted.filter(([other]) => other === row).map(([, other]) => other);
+      expect(grid.nearest(row, column, 1)).toBe(inRow[inRow.indexOf(column) + 1]);
+      expect(grid.nearest(row, column + 1, -1)).toBe(column);
+    }
   }
-  const sorted = [...plain].map(([key, value]) => [...key.split(',').map(Number), value]).sort((a, b) => a[0]! - b[0]! || a[1]! - b[1]!);
-  expect(sorted.length).toBeGreaterThan(50);
-  expect(values(grid)).toEqual(sorted);
 });
 
 test('filling a sheet from the bottom up does not leave a chunk for every row', () => {

@@ -1,5 +1,6 @@
 // The tracked changes in an equation: which there are, and accepting or rejecting them. In its markup, for that is how a
 // document has it, and whoever only settles changes need not load all that equations can be.
+import { entryOf } from '../entries.ts';
 import { elements, isElement, parseXml, serialize, type XmlElement, type XmlNode } from '../package/xml.ts';
 import type { Revision } from '../text/properties.ts';
 
@@ -13,7 +14,7 @@ const KINDS: Readonly<Record<string, MathRevisionKind>> = { 'w:ins': 'inserted',
 const mayHaveSome = (omml: string): boolean => /<w:(ins|del|move(From|To))[\s/>]/.test(omml);
 
 function revisionOf({ name, attributes }: XmlElement): MathRevision | undefined {
-  const kind = KINDS[name], { 'w:author': author, 'w:date': date } = attributes;
+  const kind = entryOf(KINDS, name), { 'w:author': author, 'w:date': date } = attributes;
   return kind && { kind, revision: { ...(author !== undefined && { author }), ...(date !== undefined && { date }) } };
 }
 const isSame = (a: MathRevision, b: MathRevision): boolean => a.kind === b.kind && a.revision.author === b.revision.author && a.revision.date === b.revision.date;
@@ -60,7 +61,7 @@ const hasContent = (node: XmlNode): boolean => isElement(node) && !/^(m|w):\w+Pr
 function changesOfStructure({ name, children }: XmlElement): readonly XmlElement[] {
   const props = name.startsWith('m:') ? children.find((node): node is XmlElement => isElement(node) && node.name === `${name}Pr`) : undefined, found: XmlElement[] = [];
   for (let next = props && [...elements(props, 'm:ctrlPr')][0]; next; ) {
-    next = [...elements(next)].find((inner) => inner.name in KINDS);
+    next = [...elements(next)].find((inner) => Object.hasOwn(KINDS, inner.name));
     if (next) found.push(next);
   }
   return found;

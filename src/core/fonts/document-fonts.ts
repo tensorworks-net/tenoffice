@@ -8,6 +8,7 @@
 //     document.fonts.add(await new FontFace(family, data, { weight, style }).load());  // fails for a damaged one
 //   }
 import type { FontInfo, OfficeDocument } from '../document/document.ts';
+import { entryOf } from '../entries.ts';
 import { crc32 } from '../package/checksum.ts';
 import type { Fonts } from './fonts.ts';
 import { FontError, unwrapFont } from './sfnt.ts';
@@ -85,7 +86,7 @@ const SLOTS = [['regular', 'normal', 'normal'], ['bold', 'bold', 'normal'], ['it
 
 function facesOf(name: string, { embedded = {} }: FontInfo, media: Source['media']): EmbeddedFace[] {
   const files = SLOTS.flatMap(([slot, weight, style]) => {
-    const file = media[embedded[slot] ?? '']?.data;
+    const file = entryOf(media, embedded[slot] ?? '')?.data;
     return file ? [{ weight, style, file }] : [];
   });
   const mark = files.reduce((sum, { file }) => (sum ^ crc32(file)) >>> 0, 0).toString(16).padStart(8, '0');

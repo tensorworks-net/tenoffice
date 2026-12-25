@@ -3,7 +3,7 @@
 import type { ListStyle, TextBody, TextField } from '../drawing/model.ts';
 import { equal } from '../equal.ts';
 import { child, elements, textContent, xml, type XmlElement } from '../package/xml.ts';
-import type { Bullet, CharacterProps, ParagraphProps } from '../text/properties.ts';
+import type { CharacterProps, ParagraphProps } from '../text/properties.ts';
 import { isEmpty, paragraph, type Paragraph, type RichText } from '../text/text.ts';
 import { eastAsianProps } from './asian.ts';
 import { levelOf, readBullet, withRoom } from './bullets.ts';
@@ -14,6 +14,7 @@ import { fieldOfCode } from './date-fields.ts';
 import { InlineReader } from './inline.ts';
 import { linkTo } from './links.ts';
 import { graphicOf, readBody } from './look.ts';
+import { NumbersRead } from './numbering.ts';
 import { readParagraph } from './paragraph.ts';
 import { mergeLayers, type OdfStyle } from './styles.ts';
 import { integer } from './values.ts';
@@ -31,14 +32,23 @@ const PARAGRAPH = 'style:paragraph-properties', TEXT = 'style:text-properties';
 // What is left in `extra` of properties is of no use to shapes: there is no XML there to put it back into.
 const plain = <T extends { readonly extra?: string }>({ extra: _, ...props }: T): Omit<T, 'extra'> => props;
 
+// The styles that the text of a shape has its formatting from. What the shape's automatic one says of text counts for nothing
+// in LibreOffice, and neither does draw:text-style-name: paragraphs and runs say all of that themselves. Cells are different.
+export const textLayers = (style: OdfStyle | undefined, { styles }: Pick<OdfInput, 'styles'>): readonly OdfStyle[] =>
+  styles.chain(style).filter(({ automatic, family }) => !automatic || family === 'table-cell');
+
+// How high lines are is up to the shape, and not to its paragraphs.
+export const lineHeightOf = (style: OdfStyle | undefined, { styles }: Pick<OdfInput, 'styles'>): 'fonts' | 'size' =>
+  (styles.attributes(style, PARAGRAPH)['style:font-independent-line-spacing'] === 'true' ? 'size' : 'fonts');
+
 // Formatting that the style of a shape gives its text, for all its levels.
-export function readTextStyle(style: OdfStyle | undefined, input: OdfInput, lines?: OdfStyle): ListStyle {
-  const defaults = input.styles.default('graphic'), layers = style?.family === 'presentation' || style?.family === 'graphic' ? defaults : undefined;
+export function readTextStyle(style: OdfStyle | undefined, input: OdfInput): ListStyle {
+  const defaults = style?.family === 'presentation' || style?.family === 'graphic' ? input.styles.default('graphic') : undefined, layers = textLayers(style, input);
   const merged = (name: string): XmlElement | undefined => {
-    const base = layers && [...elements(layers, name)][0], own = input.styles.merged(style, name);
-    return mergeLayers([base && { ...base, children: [] }, own, lines && child(lines.element, name)]);
+    const base = child(defaults, name);
+    return mergeLayers([base && { ...base, children: [] }, ...layers.map(({ element }) => child(element, name))]);
   };
-  const character = plain(readCharacter(merged(TEXT), characterReader(input))), props = { lineHeight: 'fonts' as const, ...plain(readParagraph(merged(PARAGRAPH))) };
+  const character = plain(readCharacter(merged(TEXT), characterReader(input))), props = { ...plain(readParagraph(merged(PARAGRAPH))), lineHeight: lineHeightOf(style, input) };
   return { base: { paragraph: props, ...(!isEmpty(character) && { character }) }, levels: [] };
 }
 
@@ -53,6 +63,8 @@ export interface ShapeTextOptions {
 // The bullets that LibreOffice gives lists whose style is not known.
 const USUAL_LIST = xml('text:list-style', null, Array.from({ length: 10 }, (_item, i) => xml('text:list-level-style-bullet', { 'text:level': i + 1, 'text:bullet-char': '●' },
   xml('style:list-level-properties', { 'text:space-before': `${0.6 * i}cm`, 'text:min-label-width': '0.6cm' }), xml('style:text-properties', { 'fo:font-family': 'OpenSymbol', 'style:use-window-font-color': 'true', 'fo:font-size': '45%' }))));
+
+interface ListItem { readonly style: XmlElement | undefined; readonly level: number; readonly bullet: boolean; readonly start: number | undefined }
 
 export class ShapeTextReader {
   readonly #input: OdfInput;
@@ -70,43 +82,49 @@ export class ShapeTextReader {
     });
   }
   readonly #eastAsian = new WeakMap<CharacterProps, CharacterProps>();
+  #numbers = new NumbersRead();
 
   read(parent: XmlElement): RichText {
     const blocks: Paragraph[] = [];
+    this.#numbers = new NumbersRead();
     this.#blocks(parent, blocks, undefined, 0);
     return { blocks: blocks.length ? blocks : [paragraph()] };
   }
 
-  #blocks(parent: XmlElement, blocks: Paragraph[], list: { readonly style: XmlElement | undefined; readonly level: number; readonly bullet: boolean; readonly start?: number } | undefined, depth: number): void {
+  #blocks(parent: XmlElement, blocks: Paragraph[], item: ListItem | undefined, depth: number): void {
+    let list = item;
     for (const element of elements(parent)) {
       const { name, attributes } = element;
       if (name === 'text:p' || name === 'text:h') blocks.push(this.#paragraph(element, list));
       else if (name === 'text:list' && depth < 20) {
         const own = this.#input.styles.named('text:list-style', attributes['text:style-name']) ?? list?.style ?? this.#options.list ?? USUAL_LIST, level = list ? list.level + 1 : 0;
-        for (const item of elements(element)) {
-          if (item.name !== 'text:list-item' && item.name !== 'text:list-header') continue;
-          const first = blocks.length, start = integer(item.attributes['text:start-value']);
-          this.#blocks(item, blocks, { style: own, level, bullet: item.name === 'text:list-item', ...(start !== undefined && { start }) }, depth + 1);
-          // Only the first paragraph of an item has the bullet.
-          for (let i = first + 1; i < blocks.length; i++) if (blocks[i]!.props.level === undefined || blocks[i]!.props.level === level) blocks[i] = withoutBullet(blocks[i]!);
+        for (const inner of elements(element)) {
+          if (inner.name === 'text:list-item' || inner.name === 'text:list-header') this.#blocks(inner, blocks, { style: own, level, bullet: inner.name === 'text:list-item', start: integer(inner.attributes['text:start-value']) }, depth + 1);
         }
       } else if (name === 'text:section' || name === 'text:numbered-paragraph') this.#blocks(element, blocks, list, depth + 1);
+      else continue;
+      // Only what comes first in an item has the bullet.
+      if (list) list = { ...list, bullet: false };
     }
   }
 
-  #paragraph(element: XmlElement, list: { readonly style: XmlElement | undefined; readonly level: number; readonly bullet: boolean; readonly start?: number } | undefined): Paragraph {
+  #paragraph(element: XmlElement, list: ListItem | undefined): Paragraph {
     const { styles } = this.#input, style = styles.find('paragraph', element.attributes['text:style-name']);
-    let props: ParagraphProps = plain(readParagraph(styles.merged(style, PARAGRAPH)));
+    const { extra: _, lineHeight: __, ...lines } = readParagraph(styles.merged(style, PARAGRAPH));
+    let props: ParagraphProps = lines;
     const character = this.#look(style);
     if (list) {
       const found = readBullet(levelOf(list.style, list.level), this.#input);
       if (found) {
         const { indentStart, indentFirst } = this.#options.indents?.(list.level) ?? {};
-        props = withRoom({ ...(indentStart !== undefined && { indentStart }), ...(indentFirst !== undefined && { indentFirst }), ...props }, found, this.#input);
+        props = withRoom({ ...(indentStart !== undefined && { indentStart }), ...(indentFirst !== undefined && { indentFirst }), ...props }, found, { ...this.#input, hangs: list.bullet && found.bullet.type !== 'none' });
       }
-      const bullet: Bullet | undefined = !list.bullet ? { type: 'none' } : list.start !== undefined && found?.bullet.type === 'number' ? { ...found.bullet, start: list.start } : found?.bullet;
-      props = { ...props, ...(bullet && { bullet }), ...(list.level && { level: Math.min(list.level, 8) }) };
-    } else if (this.#options.plain) props = { ...this.#options.plain, ...props };
+      const level = Math.min(list.level, 8), bullet = this.#numbers.next(level, list.bullet ? found?.bullet : { type: 'none' }, list.start);
+      props = { ...props, ...(bullet && { bullet }), ...(level && { level }) };
+    } else {
+      if (this.#options.plain) props = { ...this.#options.plain, ...props };
+      this.#numbers.next(0, undefined);
+    }
     this.#inline.read(element, character);
     const content = this.#inline.take();
     // A paragraph that is empty has its size from the span in it, if there is one.
@@ -149,13 +167,8 @@ export class ShapeTextReader {
   }
 }
 
-const withoutBullet = (block: Paragraph): Paragraph => {
-  const { bullet: _, ...props } = block.props;
-  return { ...block, props: { ...props, bullet: { type: 'none' } } };
-};
-
-export function readShapeText(element: XmlElement, style: OdfStyle | undefined, input: OdfInput, lines?: OdfStyle): ShapeText {
-  const listStyle = readTextStyle(style, input, lines);
+export function readShapeText(element: XmlElement, style: OdfStyle | undefined, input: OdfInput): ShapeText {
+  const listStyle = readTextStyle(style, input);
   const { character, paragraph: about = {} } = listStyle.base ?? {}, reader = new ShapeTextReader(input, { size: character?.size, indents: () => about });
   return { text: reader.read(element), body: bodyOf(style, input), ...(listStyle && { listStyle }) };
 }

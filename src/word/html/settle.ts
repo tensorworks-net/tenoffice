@@ -1,5 +1,6 @@
 // What a page says of its text is often what goes without saying: every piece copied from a browser has all of its
 // formatting with it. So what a paragraph and a run have from their styles is left out, and what says nothing.
+import { entryOf, setEntry } from '../../core/entries.ts';
 import { equal } from '../../core/equal.ts';
 import type { CharacterProps, ParagraphProps } from '../../core/text/properties.ts';
 import { isParagraph, type Block, type Embed, type Inline, type Paragraph, type RichText } from '../../core/text/text.ts';
@@ -16,16 +17,16 @@ const NOTHING: Readonly<Record<string, unknown>> = {
 function different<P extends object>(props: P, below: object): P {
   const result: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(props)) {
-    const under = (below as Record<string, unknown>)[key] ?? NOTHING[key];
+    const under = entryOf(below as Record<string, unknown>, key) ?? entryOf(NOTHING, key);
     if (value === undefined || equal(value, under) || (isNone(value) && (under === undefined || isNone(under)))) continue;
-    result[key] = key === 'font' ? fontsOf(value as object, (under ?? {}) as object) : value;
-    if (result[key] === undefined) delete result[key];
+    setEntry(result, key, key === 'font' ? fontsOf(value as object, (under ?? {}) as object) : value);
+    if (entryOf(result, key) === undefined) delete result[key];
   }
   return result as P;
 }
 const isNone = (value: unknown): boolean => typeof value === 'object' && value !== null && (value as { readonly style?: string }).style === 'none';
 function fontsOf(own: object, below: object): object | undefined {
-  const left = Object.entries(own).filter(([slot, name]) => name !== (below as Record<string, unknown>)[slot]);
+  const left = Object.entries(own).filter(([slot, name]) => name !== entryOf(below as Record<string, unknown>, slot));
   return left.length ? Object.fromEntries(left) : undefined;
 }
 

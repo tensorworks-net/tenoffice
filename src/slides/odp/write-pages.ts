@@ -1,6 +1,8 @@
 // The drawings of one page, whichever it is: a slide, the notes for it, or a master page. A placeholder is written with all
 // that it takes from the layout and the master, but for what the common style says that it is based on.
-import type { DiagramFrame, Drawing, Shape, TextBody } from '../../core/drawing/model.ts';
+import type { DiagramFrame, Drawing, ListStyle, Shape, TextBody } from '../../core/drawing/model.ts';
+import { cascadeParagraph } from '../../core/drawing/paint/paragraphs.ts';
+import { entryOf } from '../../core/entries.ts';
 import { equal } from '../../core/equal.ts';
 import type { OdfTarget, TextOwner } from '../../core/odf/context.ts';
 import type { LookOf } from '../../core/odf/look.ts';
@@ -10,12 +12,13 @@ import { writeDrawing, type Place } from '../../core/odf/shapes-write.ts';
 import { writeShapeText } from '../../core/odf/text-write.ts';
 import { themeFonts } from '../../core/odf/theme.ts';
 import type { XmlElement } from '../../core/package/xml.ts';
+import type { CharacterProps, ParagraphProps } from '../../core/text/properties.ts';
 import type { RichText } from '../../core/text/text.ts';
 import type { Presentation } from '../model.ts';
 import { resolveDrawing, stylesOf, type Sheet } from '../resolve/index.ts';
 import { isEdge } from './arrangements.ts';
 import { isBlank } from './texts.ts';
-import { sharedLook, type NamedStyle, type TextWriter } from './write-texts.ts';
+import type { NamedStyle, TextWriter } from './write-texts.ts';
 
 // What all pages share.
 export interface Shared {
@@ -63,7 +66,6 @@ export class PageWriter {
   readonly #shared: Shared;
   readonly #sheet: Sheet;
   readonly #options: PageOptions;
-  readonly #looks = new Map<string, ReturnType<typeof sharedLook>>();
   readonly #parents = new Map<string, NamedStyle>();
   readonly #drawings: ReadonlyMap<string, Drawing>;
 
@@ -75,8 +77,8 @@ export class PageWriter {
     this.#drawings = new Map(allOf(drawings).map((drawing) => [drawing.id, drawing]));
     useColors(out, sheet);
     this.target = {
-      out, book, theme, idOf: (id) => ids?.get(id), drawing: (id) => this.#drawings.get(id), anchorOf: nameOf, tableStyle: (id) => presentation.tableStyles[id], text: (text, _target, owner) => this.#text(text, owner),
-      textStyle: (shape) => this.#look(shape).level, ...(diagram && { diagram }),
+      out, book, theme, idOf: (id) => ids?.get(id), drawing: (id) => this.#drawings.get(id), anchorOf: nameOf, tableStyle: (id) => entryOf(presentation.tableStyles, id), text: (text, _target, owner) => this.#text(text, owner),
+      lineHeight: (shape) => this.#lineHeight(shape), ...(diagram && { diagram }),
     };
   }
 
@@ -93,7 +95,7 @@ export class PageWriter {
     const resolved = resolveDrawing(drawing, sheet), parent = isPlain ? this.#shared.standard : this.#styleFor(drawing), isEmpty = isEmptyShape(drawing);
     this.#parents.set(drawing.id, parent);
     const { fill, line, effects, body } = wholeLook(resolved, sheet), there = parent.look, own = <T>(here: T, behind: T | undefined): T | undefined => (behind !== undefined && equal(here, behind) ? undefined : here);
-    const room = Object.fromEntries(Object.entries(body).filter(([key, value]) => !equal(value, (there.body as Record<string, unknown> | undefined)?.[key]))) as TextBody;
+    const room = Object.fromEntries(Object.entries(body).filter(([key, value]) => !equal(value, entryOf(there.body as Record<string, unknown> | undefined, key)))) as TextBody;
     const { style, fill: _, line: __, effects: ___, body: ____, ...rest } = resolved, [fillHere, lineHere] = [own(fill, there.fill), own(line, there.line)];
     const shape: Shape = { ...rest, ...(style?.font && { style: { font: style.font } }), ...(fillHere && { fill: fillHere }), ...(lineHere && { line: lineHere }), ...(effects && !equal(effects, there.effects) && { effects }), body: room };
     const className = CLASSES[type] ?? 'outline', shown = isEmpty || isEdge(type) || /title$/.test(className) ? className : 'outline';
@@ -112,17 +114,24 @@ export class PageWriter {
 
   // ---- text ----
 
-  #look(drawing: Shape): ReturnType<typeof sharedLook> {
-    let look = this.#looks.get(drawing.id);
-    if (!look) this.#looks.set(drawing.id, (look = sharedLook(drawing, this.#sheet, plainLook(drawing, this.#sheet.theme).text, this.#parents.get(drawing.id) ?? this.#shared.standard, this.#shared.texts)));
-    return look;
+  // The common style that the style of a shape is based on.
+  #parent(drawing: Shape): NamedStyle {
+    return this.#parents.get(drawing.id) ?? this.#shared.standard;
+  }
+  // How high lines are, if that style does not say it.
+  #lineHeight(shape: Shape): ParagraphProps['lineHeight'] {
+    const { lineHeight } = cascadeParagraph(this.#stylesOf(shape, {}), 0, {});
+    return lineHeight === this.#parent(shape).said(0).paragraph.lineHeight ? undefined : lineHeight;
+  }
+  #stylesOf(drawing: TextOwner['drawing'], defaults: CharacterProps): readonly (ListStyle | undefined)[] {
+    return [this.#shared.texts.base, ...stylesOf(drawing, this.#sheet, defaults)];
   }
 
   #text(text: RichText, { drawing, defaults }: TextOwner): readonly XmlElement[] {
     const { texts } = this.#shared, { ids } = this.#options;
-    if (drawing.type === 'table') return writeShapeText(text, this.target, { styles: [texts.base, ...stylesOf(drawing, this.#sheet, defaults)], finish: texts.finish });
-    const { styles, said } = this.#look(drawing);
-    return writeShapeText(text, this.target, { styles, given: said, finish: texts.finish, ...(ids?.size && { ids: (paragraph) => ids.get(`${drawing.id}/${paragraph}`) }) });
+    const styles = this.#stylesOf(drawing, defaults);
+    if (drawing.type !== 'shape') return writeShapeText(text, this.target, { styles, finish: texts.finish });
+    return writeShapeText(text, this.target, { styles, given: this.#parent(drawing).said, finish: texts.finish, ...(ids?.size && { ids: (paragraph) => ids.get(`${drawing.id}/${paragraph}`) }) });
   }
 }
 

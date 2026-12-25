@@ -4,7 +4,9 @@
 // operands, and a path of commands. Only the notation differs, so there is one form for both here, with VML's words. What
 // can be worked out is; what depends on adjustments a person can drag becomes guides. Angles are 65536ths of a degree
 // there and 60000ths in DrawingML, and those in commands count counterclockwise.
+import { entryOf } from '../../entries.ts';
 import type { AdjustHandle, AdjustRange, Coordinate, CustomGeometry, GeometryCommand, GeometryPath } from '../model.ts';
+import { OPERATIONS, type Operation } from './guides.ts';
 
 // A number, '@3' for the result of a formula, '#0' for an adjustment, or a name: 'width', 'height', 'xcenter', 'ycenter',
 // 'xlimo', 'ylimo', 'lineDrawn', 'pixelLineWidth', 'pixelWidth', 'pixelHeight', 'emuWidth', 'emuHeight', 'emuWidth2', 'emuHeight2'.
@@ -41,36 +43,12 @@ export interface OldOutline {
 // ---- formulas ----
 
 const DEGREE = 60_000, TURN = 360 * DEGREE, OLD_DEGREE = 65_536;
-const radians = (angle: number): number => (angle / DEGREE) * (Math.PI / 180);
-const degrees = (y: number, x: number): number => (Math.atan2(y, x) * 180 * DEGREE) / Math.PI;
-
-// DrawingML's operations that are needed here, for when all operands are known.
-const OPERATIONS = {
-  '+-': (a, b, c) => a + b - c,
-  '*/': (a, b, c) => (c ? (a * b) / c : 0),
-  '+/': (a, b, c) => (a + b) / c,
-  '?:': (a, b, c) => (a > 0 ? b : c),
-  abs: (a) => Math.abs(a),
-  min: (a, b) => Math.min(a, b),
-  max: (a, b) => Math.max(a, b),
-  mod: (a, b, c) => Math.hypot(a, b, c),
-  sqrt: (a) => Math.sqrt(Math.max(0, a)),
-  at2: (a, b) => degrees(b, a),
-  sin: (a, b) => a * Math.sin(radians(b)),
-  cos: (a, b) => a * Math.cos(radians(b)),
-  tan: (a, b) => a * Math.tan(radians(b)),
-  cat2: (a, b, c) => a * Math.cos(Math.atan2(c, b)),
-  sat2: (a, b, c) => a * Math.sin(Math.atan2(c, b)),
-} satisfies Readonly<Record<string, (a: number, b: number, c: number) => number>>;
-type Operation = keyof typeof OPERATIONS;
-
-const ADDING: ReadonlySet<Operation> = new Set(['+-', '*/', '+/', '?:', 'mod', 'cat2', 'sat2']);
-const operands = (operation: Operation): number => (ADDING.has(operation) ? 3 : operation === 'abs' || operation === 'sqrt' ? 1 : 2);
+const operands = (operation: Operation): number => (['abs', 'sqrt'].includes(operation) ? 1 : ['min', 'max', 'at2', 'sin', 'cos', 'tan'].includes(operation) ? 2 : 3);
 const whole = (value: Coordinate): Coordinate => (typeof value === 'number' ? Math.round(value) || 0 : value);
 
 // Works out what it can and makes guides of the rest, one for each different formula.
-class Guides {
-  readonly list: [name: string, formula: string][] = [];
+class Calculator {
+  readonly guides: [name: string, formula: string][] = [];
   readonly #names = new Map<string, string>();
 
   calculate(operation: Operation, a: Coordinate, b: Coordinate = 0, c: Coordinate = 0): Coordinate {
@@ -80,15 +58,15 @@ class Guides {
     const formula = [operation, ...[a, b, c].slice(0, operands(operation)).map(whole)].join(' ');
     let name = this.#names.get(formula);
     if (name === undefined) {
-      name = `g${this.list.length}`;
+      name = `g${this.guides.length}`;
       this.#names.set(formula, name);
-      this.list.push([name, formula]);
+      this.guides.push([name, formula]);
     }
     return name;
   }
 }
 
-type Calculate = Guides['calculate'];
+type Calculate = Calculator['calculate'];
 
 const toAngle = (calculate: Calculate, old: Coordinate): Coordinate => calculate('*/', old, DEGREE, OLD_DEGREE);
 
@@ -127,8 +105,8 @@ export function customGeometry(outline: OldOutline): CustomGeometry {
   // Coordinates are whole numbers in DrawingML. In a small box that would be too coarse for what is computed.
   const zoom = 10 ** Math.max(0, Math.ceil(Math.log10(10_000 / Math.max(Math.abs(width), Math.abs(height)))));
 
-  const guides = new Guides();
-  const calculate: Calculate = (...formula) => guides.calculate(...formula);
+  const calculator = new Calculator();
+  const calculate: Calculate = (...formula) => calculator.calculate(...formula);
   const usable = handles.filter(({ x, y }) => isAdjustment(x) || isAdjustment(y));
 
   const names: Readonly<Record<string, () => Coordinate>> = {
@@ -152,16 +130,16 @@ export function customGeometry(outline: OldOutline): CustomGeometry {
     if (typeof of === 'number') return of;
     const index = Number(of.slice(1));
     if (of[0] === '#') return usable.length ? `adj${index + 1}` : adjust[index] ?? 0;
-    if (of[0] !== '@') return names[of.toLowerCase()]?.() ?? 0;
+    if (of[0] !== '@') return entryOf(names, of.toLowerCase())?.() ?? 0;
     const known = results[index];
     if (known !== undefined || !formulas[index]) return known ?? 0;
     results[index] = 0; // for formulas that go round in a circle
     const [operation, a, b, c] = formulas[index];
-    return (results[index] = FORMULAS[operation.toLowerCase()]?.(calculate, value(a), value(b), value(c)) ?? 0);
+    return (results[index] = entryOf(FORMULAS, operation.toLowerCase())?.(calculate, value(a), value(b), value(c)) ?? 0);
   };
 
   const beyond = (axis: 'x' | 'y', of: OldValue): OldValue => {
-    if (typeof of === 'string') return of in EDGES ? box[axis] + (axis === 'x' ? width : height) * EDGES[of]! : of;
+    if (typeof of === 'string') return Object.hasOwn(EDGES, of) ? box[axis] + (axis === 'x' ? width : height) * entryOf(EDGES, of)! : of;
     return stretch[axis] && of > outline.limo![axis === 'x' ? 0 : 1] ? of + stretch[axis] : of;
   };
   const xOf = (of: OldValue): Coordinate => calculate('+-', value(beyond('x', of)), 0, box.x);
@@ -188,7 +166,7 @@ export function customGeometry(outline: OldOutline): CustomGeometry {
   const dragged = usable.map((handle) => toHandle(handle, handleAt(handle), value, box));
   return {
     ...(usable.length && adjust.length && { adjust: Object.fromEntries(adjust.map((of, i) => [`adj${i + 1}`, of ?? 0])) }),
-    ...(guides.list.length && { guides: guides.list }),
+    ...(calculator.guides.length && { guides: calculator.guides }),
     ...(dragged.length && { handles: dragged }),
     ...(sites?.length && { sites }),
     ...(corners && { textRect: { left: corners[0].x, top: corners[0].y, right: corners[1].x, bottom: corners[1].y } }),
@@ -334,7 +312,7 @@ function readPaths(path: readonly OldCommand[], { calculate, value, x: xOf, y: y
     ns: [0, () => { stroke = false; }],
   };
   for (const [name, ...operands] of path) {
-    const command = COMMANDS[name];
+    const command = entryOf(COMMANDS, name);
     if (!command) continue;
     const [count, draw] = command;
     if (!count) draw([], 0);

@@ -72,7 +72,7 @@ export function readFragment(text: string): WordDocument | undefined {
   }
   if (typeof value !== 'object' || value === null || value.tenoffice !== 1 || value.kind !== 'word' || !isRichText(value.body)) return undefined;
   const { tenoffice: _, kind: _kind, body, media = {}, ...rest } = value, base = createDocument('');
-  const parts = Object.fromEntries(Object.entries(rest).filter(([key, part]) => key in base && typeof part === typeof base[key as keyof WordDocument] && part !== null));
+  const parts = Object.fromEntries(Object.entries(rest).filter(([key, part]) => Object.hasOwn(base, key) && typeof part === typeof base[key as keyof WordDocument] && part !== null));
   try {
     const document = createDocument(body, { ...parts, media: Object.fromEntries(Object.entries(media).map(([id, { data, ...file }]) => [id, { ...file, data: fromBase64(String(data)) }])) });
     repair(document); // it goes through all of it, and fails if it is not what it says

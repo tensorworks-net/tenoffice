@@ -3,6 +3,7 @@
 import { Draft, newNumber } from '../../core/drawing/edit/index.ts';
 import type { Shape } from '../../core/drawing/model.ts';
 import type { Edit, Path, TextPosition } from '../../core/document/op.ts';
+import { entryOf } from '../../core/entries.ts';
 import { sliceText, toDelta, type DeltaItem } from '../../core/text/delta.ts';
 import { caret, deltaOf, difference, type TextSelection } from '../../core/text/edit/index.ts';
 import { blockStarts, isParagraph, locate, textLength, type Paragraph, type RichText } from '../../core/text/text.ts';
@@ -137,7 +138,7 @@ export function splitSlide(document: Presentation, { path, offset }: TextPositio
   if (!body) return { ops: [], selection };
   const { text } = body, { index } = locate(text, offset), starts = blockStarts(text), start = starts[index]!, end = starts[index + 1]!, length = textLength(text), draft = new Draft(document);
   if (!isParagraph(text.blocks[index])) return { ops: [], selection };
-  const slides = document.slides, at = path[1] as number, layout = slides[at]!.layout, wanted = document.layouts[layout]?.type === 'title' ? nextLayout(document, at)! : layout;
+  const slides = document.slides, at = path[1] as number, layout = slides[at]!.layout, wanted = entryOf(document.layouts, layout)?.type === 'title' ? nextLayout(document, at)! : layout;
   let below = true;
   const rest = end < length ? relevel(toDelta(sliceText(text, end, length)), (level) => { below &&= level > 0; return below ? level - 1 : level; }) : [];
   // What is left ends with the paragraph before; if there is none, with an empty one.

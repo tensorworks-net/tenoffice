@@ -1,6 +1,7 @@
 // The bullets of symbol fonts that are plain shapes: discs, squares, diamonds, triangles. Fonts that stand in for those
 // have such characters in sizes of their own, up to three times too large. So where the font is missing these are drawn,
 // as large and in the place as they are in it.
+import { entryOf } from '../entries.ts';
 import type { PathCommand, PathData } from '../paint/scene.ts';
 
 export interface SymbolShape {
@@ -64,7 +65,7 @@ const drawn = new Map<string, SymbolShape>();
 // What the font has for this letter, if it is one of these shapes.
 export function symbolShape(family: string, letter: string): SymbolShape | undefined {
   const code = letter.length === 1 ? letter.charCodeAt(0) : 0;
-  const text = FONTS[family.toLowerCase()]?.[code >= 0xf000 && code <= 0xf0ff ? code - 0xf000 : code];
+  const text = entryOf(FONTS, family.toLowerCase())?.[code >= 0xf000 && code <= 0xf0ff ? code - 0xf000 : code];
   if (!text) return undefined;
   let shape = drawn.get(text);
   if (!shape) drawn.set(text, (shape = draw(text)));
@@ -75,7 +76,7 @@ function draw(text: string): SymbolShape {
   const [width, ...words] = text.split(' '), path: PathCommand[] = [];
   for (let i = 0; i < words.length; i += 5) {
     const [left, bottom, right, top] = words.slice(i + 1, i + 5).map((value) => Number(value) / 1000) as [number, number, number, number];
-    path.push(...PARTS[words[i]!]!.map((command): PathCommand => {
+    path.push(...entryOf(PARTS, words[i]!)!.map((command): PathCommand => {
       const x = (value: number): number => left + value * (right - left), y = (value: number): number => value * (top - bottom) - top;
       switch (command[0]) {
         case 'M': case 'L': return [command[0], x(command[1]), y(command[2])];

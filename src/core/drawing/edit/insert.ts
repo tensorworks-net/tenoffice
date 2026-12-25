@@ -3,6 +3,7 @@ import type { Chart } from '../../chart/model.ts';
 import type { Color } from '../../color.ts';
 import type { Media } from '../../document/document.ts';
 import type { Edit, Op, Path } from '../../document/op.ts';
+import { entryOf } from '../../entries.ts';
 import { paragraph, richText, type RichText } from '../../text/text.ts';
 import type { ChartFrame, DiagramFrame, Drawing, DrawingTable, Frame, Geometry, LineEnd, Picture, Shape, ShapeStyle, TableFrame } from '../model.ts';
 import { refit, settle } from './arrange.ts';
@@ -32,7 +33,7 @@ const NAMES: Readonly<Record<string, string>> = {
 export const nameOf = (geometry: Geometry | undefined): string => {
   if (!geometry || !('preset' in geometry)) return geometry ? 'Freeform' : 'Rectangle';
   const words = geometry.preset.replace(/([a-z])([A-Z0-9])/g, '$1 $2');
-  return NAMES[geometry.preset] ?? words[0]!.toUpperCase() + words.slice(1);
+  return entryOf(NAMES, geometry.preset) ?? words[0]!.toUpperCase() + words.slice(1);
 };
 
 export const shape = (geometry: string | Geometry, frame: Frame, more: Partial<New<Shape>> = {}): New<Shape> => ({

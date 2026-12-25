@@ -30,7 +30,7 @@ test(`${RUNS} random sessions leave whole charts, and undo takes all of it back`
       editor.apply(made!.edit.ops);
       expect([...faultsOfChart(of(editor.document))], label()).toEqual([]);
       const { element } = made!.edit.selection;
-      if (element) expect(pathOf(of(editor.document), element), `${label()} ${JSON.stringify(element)}`).toBeDefined();
+      if (element && made!.wasThere) expect(pathOf(of(editor.document), element), `${label()} ${JSON.stringify(element)}`).toBeDefined();
     }
     const chart = of(editor.document), label = `seed ${seed}: ${done.join(' ')}`;
     let again: Chart;

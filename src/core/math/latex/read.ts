@@ -1,4 +1,5 @@
 // Reads formulas in LaTeX, as people write them with amsmath. Commands that are not known stay as they are, as text.
+import { entryOf } from '../../entries.ts';
 import { classOf, isIntegral, plainLetter, TYPED } from '../characters.ts';
 import type { Delimiter, Equation, MathNode, MathRun, Matrix, Row, Structure } from '../model.ts';
 import { ACCENTS, characterNamed } from '../linear/symbols.ts';
@@ -200,7 +201,7 @@ class Reader {
     if (token.length === 1) return /[\p{L}\p{N}{.]/u.test(token) || classOf(token) === 'ordinary';
     const name = token.replace(/^\\|\*$/g, ''), character = characterNamed(name);
     if (character) return /^(ordinary|operator)$/.test(classOf(character));
-    return /^(d|t|c)?frac$/.test(name) || name in LETTERS || name in ACCENTS || name in OVER_AND_UNDER || SPACE_BY_NAME.has(name) || /^(sqrt|binom|overline|underline|text|operatorname|overset|underset|boxed|phantom|displaystyle|textstyle|partial)$/.test(name);
+    return /^(d|t|c)?frac$/.test(name) || Object.hasOwn(LETTERS, name) || Object.hasOwn(ACCENTS, name) || Object.hasOwn(OVER_AND_UNDER, name) || SPACE_BY_NAME.has(name) || /^(sqrt|binom|overline|underline|text|operatorname|overset|underset|boxed|phantom|displaystyle|textstyle|partial)$/.test(name);
   }
   #nary(nary: Extract<Structure, { type: 'nary' }>, sub: Row | undefined, sup: Row | undefined, limits: 'stacked' | 'beside' | undefined): Structure {
     const usual = isIntegral(nary.operator ?? '∫') ? 'beside' : 'stacked';
@@ -238,7 +239,7 @@ class Reader {
   }
   #letter(text: string): MathRun {
     const known = plainLetter(text);
-    if (!known) return run(TYPED[text] ?? text, /[\p{L}\p{N}]/u.test(text) ? this.#look : {});
+    if (!known) return run(entryOf(TYPED, text) ?? text, /[\p{L}\p{N}]/u.test(text) ? this.#look : {});
     const { style, script } = known.look;
     return run(known.letter, { ...(style !== 'italic' && { style }), ...(script !== 'roman' && { script }) });
   }
@@ -271,20 +272,20 @@ class Reader {
   #command(name: string): Row | undefined {
     const space = SPACE_BY_NAME.get(name);
     if (space !== undefined) return space ? [run(space)] : undefined;
-    if (name in LETTERS) return this.#styled(LETTERS[name]!);
-    if (FUNCTION_COMMANDS.has(name)) return [{ type: 'function', name: [run(FUNCTION_NAMES[name] ?? name, { style: 'plain' })], base: [] }];
-    const command = this.#commands[name];
+    if (Object.hasOwn(LETTERS, name)) return this.#styled(entryOf(LETTERS, name)!);
+    if (FUNCTION_COMMANDS.has(name)) return [{ type: 'function', name: [run(entryOf(FUNCTION_NAMES, name) ?? name, { style: 'plain' })], base: [] }];
+    const command = entryOf(this.#commands, name);
     if (command) return command(name);
-    if (name in OVER_AND_UNDER) {
-      const { mark, position } = OVER_AND_UNDER[name]!;
+    if (Object.hasOwn(OVER_AND_UNDER, name)) {
+      const { mark, position } = entryOf(OVER_AND_UNDER, name)!;
       return [{ type: 'group', mark, position, ...(position === 'top' && { align: 'bottom' }), base: this.#argument() }];
     }
-    if (name in ARROWS) {
-      const below = this.#bracketed(), above = this.#argument(), mark = ARROWS[name]!;
+    if (Object.hasOwn(ARROWS, name)) {
+      const below = this.#bracketed(), above = this.#argument(), mark = entryOf(ARROWS, name)!;
       const arrow: Structure = below && !above.length ? { type: 'group', mark, position: 'top', align: 'top', base: below } : { type: 'group', mark, position: 'bottom', align: 'bottom', base: above };
       return [below && above.length ? { type: 'limit', position: 'below', base: [arrow], limit: below } : arrow];
     }
-    if (name in ACCENTS) return [{ type: 'accent', mark: ACCENTS[name]!, base: this.#argument() }];
+    if (Object.hasOwn(ACCENTS, name)) return [{ type: 'accent', mark: entryOf(ACCENTS, name)!, base: this.#argument() }];
     const character = characterNamed(name) ?? (/^[^A-Za-z]$/.test(name) ? (name === '|' ? '‖' : name) : undefined);
     if (character === undefined) return [run(`\\${name}`, { normal: true })];
     if (classOf(character) === 'operator') return [{ type: 'nary', operator: character, sub: [], sup: [], base: [] }];
@@ -349,7 +350,7 @@ class Reader {
     mathclose: () => this.#argument(), mathinner: () => this.#argument(), mathpunct: () => this.#argument(), ensuremath: () => this.#argument(),
     not: () => {
       const [node] = this.#argument();
-      return node?.type === 'run' ? [run(NEGATED[node.text] ?? `${node.text}\u0338`)] : node ? [node] : [];
+      return node?.type === 'run' ? [run(entryOf(NEGATED, node.text) ?? `${node.text}\u0338`)] : node ? [node] : [];
     },
     bmod: () => [run('mod', { style: 'plain' })],
     pmod: () => [{ type: 'delimiter', parts: [[run('mod', { style: 'plain' }), run('\u2009'), ...this.#argument()]] }],
@@ -430,7 +431,7 @@ class Reader {
       finish();
       return [{ type: 'array', rows }];
     }
-    const environment = ENVIRONMENTS[plain];
+    const environment = entryOf(ENVIRONMENTS, plain);
     if (!environment) {                    // equation, and what is not known: just what is in it
       const { nodes } = this.row(['\\end']);
       finish();

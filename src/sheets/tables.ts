@@ -37,3 +37,12 @@ export const totalIn = ({ name: table }: Pick<SheetTable, 'name'>, column: Omit<
 
 // A column's name as formulas have it in brackets.
 export const escaped = (name: string): string => name.replace(/[[\]#'@]/g, "'$&");
+
+// '[@Price]' and 'Sales[@Price]' are how people see Sales[[#This Row],[Price]]. `table` is the one the formula is in.
+export function fullReference(text: string, table: string | undefined): string {
+  const open = text.indexOf('['), name = text.slice(0, open) || table || '', inner = text.slice(open + 1, -1);
+  if (!inner.startsWith('@')) return text;
+  const column = inner.slice(1).trim();
+  if (!column) return `${name}[#This Row]`;
+  return `${name}[[#This Row],${column[0] === '[' ? column : `[${column}]`}]`;
+}

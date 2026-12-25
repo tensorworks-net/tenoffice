@@ -1,16 +1,17 @@
 import { expect, test } from 'vitest';
 import { internFormat } from '../../format.ts';
 import { axisOf } from '../axis.ts';
-import { environment, type SheetInput, textsIn, wordsIn, workbookOf } from '../testing.ts';
+import { environment, fillsIn, type SheetInput, textsIn, wordsIn, workbookOf } from '../testing.ts';
 import { breakAxis } from './breaks.ts';
 import { parseHeader } from './header-footer.ts';
 import { pages } from './pages.ts';
+import { type Paper, SCREEN } from '../sizes.ts';
 import type { Workbook } from '../../model.ts';
 
 const MARGINS = { left: 10, right: 10, top: 10, bottom: 10, header: 0, footer: 0 };
 const PAPER = { width: 220, height: 120, margins: MARGINS };
-const print = (sheet: SheetInput, rest: Partial<Omit<Workbook, 'sheets'>> = {}) =>
-  [...pages(workbookOf({ ...sheet, page: { ...PAPER, ...sheet.page } }, rest), { ...environment, now: new Date(2026, 0, 2) })];
+const print = (sheet: SheetInput, rest: Partial<Omit<Workbook, 'sheets'>> = {}, paper: Paper | undefined = SCREEN) =>
+  [...pages(workbookOf({ ...sheet, page: { ...PAPER, ...sheet.page } }, rest), { ...environment, ...(paper && { paper }), now: new Date(2026, 0, 2) })];
 const rowsOf = (count: number) => Object.fromEntries(Array.from({ length: count }, (_, i) => [`A${i + 1}`, i + 1]));
 
 test('lines are filled into pages', () => {
@@ -31,6 +32,15 @@ test('rows go on to the next page', () => {
   const [first, second] = print({ cells: rowsOf(10) }).map(({ scene }) => wordsIn(scene)); // 100 points high, rows of 12.75
   expect(first).toEqual(['1', '2', '3', '4', '5', '6', '7']);
   expect(second).toEqual(['8', '9', '10']);
+});
+
+test('what is printed is stretched with the paper: cells, lines of text, drawings', () => {
+  const shape = { type: 'shape', id: '1', name: 'one', geometry: { preset: 'rect' }, fill: { type: 'solid', color: { rgb: 'FF0000' } }, line: { fill: { type: 'none' } } } as const;
+  const sheet: SheetInput = { cells: { A1: 'a', A2: { value: 'b\nc', format: { align: { wrap: true } } } }, rows: { 1: { height: 20 }, 2: { height: 30 } }, drawings: [{ anchor: { x: 4, y: 10, width: 10, height: 20 }, drawing: shape }] };
+  const [one, two] = [SCREEN, { rows: 0.5, columns: 2 }].map((paper) => print(sheet, {}, paper)[0]!.scene);
+  const heights = (scene: typeof one) => textsIn(scene!).map(({ y }) => y - MARGINS.top);
+  expect(heights(two)).toEqual(heights(one).map((y) => expect.closeTo(y / 2, 1)));
+  expect(fillsIn(two!)[0]!.box).toMatchObject({ width: expect.closeTo(20 * (5.52 / 7 / 0.75)), height: 10 });
 });
 
 test('all columns on one page', () => {
@@ -75,7 +85,7 @@ test('codes in headers', () => {
 test('pages are numbered through all sheets', () => {
   const sheet: SheetInput = { cells: { A1: 'x' }, page: { width: 220, height: 120, margins: { ...MARGINS, top: 30 }, headerFooter: { oddHeader: '&P/&N &A' } } };
   const all = [...pages(workbookOf([sheet, { ...sheet, state: 'hidden' }, sheet]), environment)];
-  expect(all.map(({ scene }) => wordsIn(scene).join(''))).toEqual(['1/2Sheet1x', '2/2Sheet3x']);
+  expect(all.map(({ scene }) => wordsIn(scene).join(''))).toEqual(['1/2 Sheet1x', '2/2 Sheet3x']);
 });
 
 test('a sheet that is not to be printed is left out, unless it is asked for or there is no other', () => {

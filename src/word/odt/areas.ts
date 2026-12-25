@@ -1,5 +1,6 @@
 // The room for headers and footers. In OpenDocument they stand between the page's margin and the text and take what they
 // need, but Word has to be told where the text begins: so it is worked out here how high they are, about.
+import { entryOf } from '../../core/entries.ts';
 import { length, round, type Attributes } from '../../core/odf/values.ts';
 import type { ParagraphProps } from '../../core/text/properties.ts';
 import { isParagraph, type Paragraph, type RichText } from '../../core/text/text.ts';
@@ -40,7 +41,7 @@ function heightOf({ blocks }: RichText, document: WordDocument): number {
 
 // How much there is between the margin of the page and its text, by what style:header-footer-properties says.
 export function roomFor(kind: Kind, attributes: Attributes | undefined, stories: readonly RichText[], document: WordDocument): number {
-  const own = (name: string): number | undefined => length(attributes?.[name] ?? attributes?.[name.replace('fo:', 'fo_:')]), fixed = own('svg:height'), least = own('fo:min-height') ?? 0;
+  const own = (name: string): number | undefined => length(entryOf(attributes, name) ?? entryOf(attributes, name.replace('fo:', 'fo_:'))), fixed = own('svg:height'), least = own('fo:min-height') ?? 0;
   // The room between it and the text is part of the least height, and of what grows in it if it may.
   const dynamic = attributes?.['style:dynamic-spacing'] === 'true', gap = dynamic ? 0 : own(kind === 'header' ? 'fo:margin-bottom' : 'fo:margin-top') ?? 0;
   if (fixed !== undefined) return fixed + gap;

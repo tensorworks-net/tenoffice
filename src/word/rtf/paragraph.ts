@@ -1,4 +1,5 @@
 // Paragraph formatting.
+import { entryOf } from '../../core/entries.ts';
 import type { Alignment, LineSpacing, ParagraphProps, Shading, Spacing, TabStop } from '../../core/text/properties.ts';
 import type { AnchorPosition, FrameProps } from '../model.ts';
 import { flag, oneOf, pair, reading, twipsOf, wordsOf, writeProps, type Codec, type Mutable, type ReadWord } from './codec.ts';
@@ -129,7 +130,7 @@ const frame: Codec<RawParagraph> = {
     if (!now) return '';
     const { width, height, x, y, marginX, marginY, wrap, dropCap, lines, locked } = now;
     const find = <T>(table: Readonly<Record<string, T>>, value: T | undefined): string => {
-      const word = Object.keys(table).find((name) => table[name] === value);
+      const word = Object.keys(table).find((name) => entryOf(table, name) === value);
       return word ? `\\${word}` : '';
     };
     const at = (position: AnchorPosition | undefined, words: Readonly<Record<string, string>>, axis: 'x' | 'y'): string =>

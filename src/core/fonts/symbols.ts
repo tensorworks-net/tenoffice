@@ -2,6 +2,7 @@
 // this says which Unicode character is meant, for another font to show. Files write the letters as they are or moved to
 // the private use area (U+F020 to U+F0FF). Arrows and bullets that everybody uses go to characters that many fonts have, and
 // so do the shafts of long arrows, which have to be as high as the heads: of another font they are not.
+import { entryOf } from '../entries.ts';
 
 // The characters for the codes from 0x21 on; '_' where there is none.
 const SYMBOL = '!∀#∃%&∋()∗+,−./0123456789:;<=>?≅ΑΒΧΔΕΦΓΗΙϑΚΛΜΝΟΠΘΡΣΤΥςΩΞΨΖ[∴]⊥_‾αβχδεφγηιϕκλμνοπθρστυϖωξψζ{|}∼_________________________________€ϒ′≤⁄∞ƒ♣♦♥♠↔←↑→↓°±″≥×∝∂•÷≠≡≈…|—↵ℵℑℜ℘⊗⊕∅∩∪⊃⊇⊄⊂⊆∈∉∠∇®©™∏√⋅¬∧∨⇔⇐⇑⇒⇓◊〈®©™∑⎛⎜⎝⎡⎢⎣⎧⎨⎩⎪_〉∫⌠⎮⌡⎞⎟⎠⎤⎥⎦⎫⎬⎭';
@@ -38,7 +39,7 @@ const WINDOWS = '€\x81‚ƒ„…†‡ˆ‰Š‹Œ\x8dŽ\x8f\x90‘’“”�
 
 const unpacked = new Map<string, readonly string[]>();
 function tableOf(family: string): readonly string[] | undefined {
-  const name = family.toLowerCase(), text = TABLES[name];
+  const name = family.toLowerCase(), text = entryOf(TABLES, name);
   if (!text) return undefined;
   let table = unpacked.get(name);
   if (!table) unpacked.set(name, (table = [...text]));
@@ -47,7 +48,7 @@ function tableOf(family: string): readonly string[] | undefined {
 
 export const isSymbolFont = (family: string): boolean => {
   const name = family.toLowerCase();
-  return name in TABLES || name in FEW;
+  return Object.hasOwn(TABLES, name) || Object.hasOwn(FEW, name);
 };
 
 // The character that a symbol font shows for one, or the same one if that is not known.
@@ -60,8 +61,8 @@ export function symbolFor(family: string, char: string): string {
     code = 0x80 + place;
   }
   if (code <= 0x20) return ' ';
-  const few = FEW[family.toLowerCase()];
-  if (few) return few[String.fromCharCode(code)] ?? char;
+  const few = entryOf(FEW, family.toLowerCase());
+  if (few) return entryOf(few, String.fromCharCode(code)) ?? char;
   const symbol = tableOf(family)?.[code - 0x21];
   return symbol && (symbol !== '_' || code === 0x5f) ? symbol : char;
 }

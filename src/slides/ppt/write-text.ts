@@ -2,6 +2,7 @@
 // indents and tabs, which paragraphs cannot have for themselves, are said for each level by the ruler.
 import type { ListStyle, TextField } from '../../core/drawing/model.ts';
 import { asListStyle, cascadeCharacter, cascadeParagraph } from '../../core/drawing/paint/paragraphs.ts';
+import { entryOf } from '../../core/entries.ts';
 import { bytes, concat, utf16, writeRecord } from '../../core/ole/records.ts';
 import { languageId } from '../../core/text/languages.ts';
 import type { CharacterProps, Hyperlink } from '../../core/text/properties.ts';
@@ -124,7 +125,7 @@ function writeLanguage({ language, languageEastAsian }: CharacterProps): Uint8Ar
 const TAB_SIZE = 1, TABS = 4, MARGIN = 8, INDENT = 0x100;
 
 export function writeRuler(levels: readonly (Fields | undefined)[]): Uint8Array | undefined {
-  const first = (name: string) => levels.find((level) => level?.[name] !== undefined)?.[name], size = first('defaultTabSize'), tabs = first('tabStops'), parts: Uint8Array[] = [];
+  const first = (name: string) => entryOf(levels.find((level) => entryOf(level, name) !== undefined), name), size = first('defaultTabSize'), tabs = first('tabStops'), parts: Uint8Array[] = [];
   let mask = 0;
   const add = (bit: number, value: number | readonly number[] | undefined): void => {
     if (value === undefined) return;

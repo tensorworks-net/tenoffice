@@ -1,5 +1,6 @@
 // Names of characters, as one types them after a \ in LaTeX and in Word: \alpha, \int, \rightarrow. Where a character has
 // several, the first is the one LaTeX is written with.
+import { entryOf } from '../../entries.ts';
 
 const NAMES = `
 alpha α beta β gamma γ delta δ epsilon ϵ varepsilon ε zeta ζ eta η theta θ vartheta ϑ iota ι kappa κ varkappa ϰ lambda λ mu μ nu ν xi ξ omicron ο pi π varpi ϖ
@@ -51,4 +52,4 @@ export const ACCENTS: Readonly<Record<string, string>> = {
   hat: '\u0302', widehat: '\u0302', tilde: '\u0303', widetilde: '\u0303', bar: '\u0305', dot: '\u0307', ddot: '\u0308', dddot: '\u20db', ddddot: '\u20dc', check: '\u030c', acute: '\u0301',
   grave: '\u0300', breve: '\u0306', vec: '\u20d7', overrightarrow: '\u20d7', overleftarrow: '\u20d6', overleftrightarrow: '\u20e1', mathring: '\u030a', underbar: '\u0332',
 };
-export const accentName = (mark: string): string | undefined => Object.keys(ACCENTS).find((name) => ACCENTS[name] === mark);
+export const accentName = (mark: string): string | undefined => Object.keys(ACCENTS).find((name) => entryOf(ACCENTS, name) === mark);

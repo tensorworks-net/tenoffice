@@ -1,5 +1,6 @@
 // Formulas. RTF has the elements of OMML as words with an m before their names: {\mf{\mnum{\mr a}}{\mden{\mr b}}}. Properties
 // have their value as text, or as a number behind the word.
+import { entryOf } from '../../core/entries.ts';
 import { serialize, xml, type XmlElement } from '../../core/package/xml.ts';
 import type { MathEmbed } from '../model.ts';
 import type { RawCharacter } from './character.ts';
@@ -101,7 +102,7 @@ export function mathParagraph(reader: Reader): Destination {
       if (word !== 'mjc') return false;
       const say = (display: MathEmbed['display']): void => { if (display) reader.formulasAt = display; };
       if (value !== undefined) say(BY_NUMBER[value]);
-      else reader.enter(capture((text) => say(JUSTIFY[text.trim()])));
+      else reader.enter(capture((text) => say(entryOf(JUSTIFY, text.trim()))));
       return true;
     },
     close: () => { reader.formulasAt = undefined; },
@@ -127,7 +128,7 @@ export function mathSettings(reader: Reader): Destination {
   const found: XmlElement[] = [];
   return {
     word(word, value = 0) {
-      const setting = SETTINGS[word], text = setting?.[1](value, reader);
+      const setting = entryOf(SETTINGS, word), text = setting?.[1](value, reader);
       if (setting && text !== undefined) found.push(xml(`m:${setting[0]}`, { 'm:val': text }));
       return setting !== undefined;
     },

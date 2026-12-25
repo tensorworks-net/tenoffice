@@ -2,6 +2,7 @@
 import type { Color } from '../../core/color.ts';
 import type { Media } from '../../core/document/document.ts';
 import type { Drawing, Fill, Frame, ImageFill, ObjectFrame } from '../../core/drawing/model.ts';
+import { entryOf } from '../../core/entries.ts';
 import { isBmp } from '../../core/image/dib-header.ts';
 import { naturalSize, sniff } from '../../core/image/sniff.ts';
 import { ArtPictureStore, fillOf, kindOf, propertiesOf, type ArtArray, type ArtProps } from '../../core/ole/art/index.ts';
@@ -24,7 +25,7 @@ class Pictures extends ArtPictureStore {
   readonly #media: Media[] = [];
 
   override add(id: string | undefined): number | undefined {
-    const medium = id === undefined ? undefined : this.media[id];
+    const medium = id === undefined ? undefined : entryOf(this.media, id);
     return medium && this.addMedium(medium);
   }
   override addMedium(medium: Media): number { return this.#media.push(medium); }
@@ -66,7 +67,7 @@ export class DrawingWriter {
 
   #inline(given: Drawing, image: ImageFill, out: Output, beside?: Uint8Array): void {
     const drawing = this.#newer.own(given);
-    const medium = image.media === undefined ? undefined : this.#numbers.document.media[image.media], { frame = { x: 0, y: 0, width: 0, height: 0 } } = drawing;
+    const medium = image.media === undefined ? undefined : entryOf(this.#numbers.document.media, image.media), { frame = { x: 0, y: 0, width: 0, height: 0 } } = drawing;
     if (!medium) return;
     const { pib: _, cropFromBottom: _1, cropFromLeft: _2, cropFromRight: _3, cropFromTop: _4, fFilled, fLine, ...props } = this.#properties(drawing, frame).props;
     const own = { ...props, ...(fFilled && { fFilled }), ...(fLine && { fLine }) };
@@ -107,7 +108,7 @@ export class DrawingWriter {
   // ---- embedded documents ----
 
   #object(object: ObjectFrame, out: Output): void {
-    const { document } = this.#numbers, { program = 'Package', url, image, frame } = object, medium = object.data === undefined ? undefined : document.media[object.data];
+    const { document } = this.#numbers, { program = 'Package', url, image, frame } = object, medium = object.data === undefined ? undefined : entryOf(document.media, object.data);
     out.add(`{\\object${url === undefined ? '\\objemb' : '\\objlink'}${frame ? `\\objw${twips(frame.width)}\\objh${twips(frame.height)}` : ''}{\\*\\objclass ${escapeRtf(program)}}`);
     if (medium || url !== undefined) {
       out.add('{\\*\\objdata ');
@@ -214,7 +215,7 @@ export class DrawingWriter {
   listPictures(ids: readonly string[], out: Output): void {
     out.add('{\\*\\listpicture');
     for (const id of ids) {
-      const medium = this.#numbers.document.media[id];
+      const medium = entryOf(this.#numbers.document.media, id);
       out.add('{\\*\\shppict');
       if (medium) this.#picture(medium, out);
       out.add('}');
@@ -252,7 +253,7 @@ const PLACEABLE = 0x9ac6cdd7, PLACEABLE_HEADER = 22, BITMAP_HEADER = 14;
 // The word for a kind of picture, and the picture without the header that it only has as a file. For those there is no word
 // for, programs look at the data, as ours does.
 function blip({ type, data }: Media): { readonly word: string; readonly content: Uint8Array } {
-  const word = WORDS[type] ?? 'pngblip';
+  const word = entryOf(WORDS, type) ?? 'pngblip';
   if (type === 'image/bmp') return { word: 'dibitmap0', content: isBmp(data) ? data.subarray(BITMAP_HEADER) : data };
   const isPlaceable = word === 'wmetafile8' && data.length > PLACEABLE_HEADER && new DataView(data.buffer, data.byteOffset).getUint32(0, true) === PLACEABLE;
   return { word, content: isPlaceable ? data.subarray(PLACEABLE_HEADER) : data };

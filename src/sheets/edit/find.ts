@@ -1,5 +1,6 @@
 // Finding cells by what they say or how they look, and replacing in them.
 import { chain } from '../../core/document/op.ts';
+import { entryOf } from '../../core/entries.ts';
 import { equal } from '../../core/equal.ts';
 import { applyDelta } from '../../core/text/delta.ts';
 import type { CharacterProps } from '../../core/text/properties.ts';
@@ -77,7 +78,7 @@ export function findCells(workbook: Workbook, selection: SheetSelection, query: 
 
 function hasFormat(format: object, wanted: object): boolean {
   return Object.entries(wanted).every(([key, value]) => {
-    const own = (format as Record<string, unknown>)[key];
+    const own = entryOf(format as Record<string, unknown>, key);
     return typeof value === 'object' && value !== null && typeof own === 'object' && own !== null && !('type' in value) && key !== 'color'
       ? hasFormat(own, value)
       : equal(own, value);

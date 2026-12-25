@@ -3,6 +3,7 @@
 //
 // A camera far away turns, presses together and slants: a matrix can say what becomes of the page's plane. For one that is
 // near, what is nearer is larger too, and only `at` can.
+import { entryOf } from '../../../entries.ts';
 import type { Point } from '../../geometry/path.ts';
 import type { Frame } from '../../model.ts';
 import { rotation, type Matrix } from '../../../paint/scene.ts';
@@ -45,7 +46,7 @@ const OLD_FAR = 9_000_000 / 12_700;        // points, for shapes of any size
 // The lights stand about the shape and turn with it, but new ones with an old camera about the viewer. Turning in the
 // plane takes these along as well.
 export function viewOf(depth: Depth, box: Frame): View {
-  const { camera, light, height, extrusion, turn = TURNS[camera] ?? STRAIGHT, fieldOfView = camera.includes('HeroicExtreme') ? WIDE_FIELD : FIELD } = depth;
+  const { camera, light, height, extrusion, turn = entryOf(TURNS, camera) ?? STRAIGHT, fieldOfView = camera.includes('HeroicExtreme') ? WIDE_FIELD : FIELD } = depth;
   const isTurned = turn.some((angle) => angle % 360 !== 0), isOblique = /^(legacyO|o)blique/.test(camera);
   const across = !isOblique ? 0 : camera.endsWith('Left') ? -1 : camera.endsWith('Right') ? 1 : 0, down = !isOblique ? 0 : camera.includes('Top') ? -1 : camera.includes('Bottom') ? 1 : 0;
   const slant = SLANT / (Math.hypot(across, down) || 1), half = (Math.min(170, Math.max(1, fieldOfView)) * Math.PI) / 360;
@@ -87,7 +88,7 @@ function view(turn: Turn, box: Frame, { isStraight, slant: [slantX, slantY], dis
   };
 }
 
-type Axes = readonly [Vector, Vector, Vector];
+export type Axes = readonly [Vector, Vector, Vector];
 
 // Where the directions to the viewer's right, down and toward him lie in the shape's space. It is turned about the
 // upright axis, then tilted, and at last turned in the plane, counterclockwise.

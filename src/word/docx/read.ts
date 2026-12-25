@@ -4,6 +4,7 @@ import { DocumentError, type ReadOptions } from '../../core/document/document.ts
 import { PROPERTY_RELATIONSHIPS, readProperties } from '../../core/document/ooxml-properties.ts';
 import { forPart } from '../../core/drawing/ooxml/context.ts';
 import { readTheme } from '../../core/drawing/ooxml/theme.ts';
+import { setEntry } from '../../core/entries.ts';
 import { Package } from '../../core/package/opc.ts';
 import { child, elements, type XmlElement } from '../../core/package/xml.ts';
 import type { RichText } from '../../core/text/text.ts';
@@ -79,7 +80,7 @@ function readParts(file: Package, options: ReadOptions): { readonly document: Wo
   const headers: Record<string, RichText> = {};
   for (const [part, id] of context.stories) {
     const story = loader.load(part);
-    headers[id] = new TextReader(story ?? NOTHING, forPart(context, part), shared, `${id} `).text(story);
+    setEntry(headers, id, new TextReader(story ?? NOTHING, forPart(context, part), shared, `${id} `).text(story));
   }
   const allComments = readComments({
     comments, extended: loader.load(parts.get('commentsExtended')), ids: loader.load(parts.get('commentsIds')), extensible: loader.load(parts.get('commentsExtensible')),

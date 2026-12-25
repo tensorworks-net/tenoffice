@@ -1,6 +1,7 @@
 // Pictures made ready to draw. Painting cannot wait, so they are loaded beforehand: `loadImages(document.media,
 // imagesIn(scene), { fonts })`.
 import type { Media } from '../document/document.ts';
+import { entryOf } from '../entries.ts';
 import type { Fonts } from '../fonts/fonts.ts';
 import { memory, numberOf } from './memory.ts';
 import type { Scene } from './scene.ts';
@@ -32,7 +33,7 @@ const known = memory<Promise<Loaded | undefined>>(1 << 26); // 256 MB
 export async function loadImages(media: Readonly<Record<string, Media>>, ids: Iterable<string>, options: LoadOptions = {}): Promise<Images> {
   const images = new Map<string, LoadedImage>();
   await Promise.all(Array.from(ids, async (id) => {
-    const loaded = media[id] && await loadedOf(media[id], options);
+    const one = entryOf(media, id), loaded = one && await loadedOf(one, options);
     if (!loaded) return;
     images.set(id, loaded);
     for (const [id, image] of loaded.inside ?? []) images.set(id, image);

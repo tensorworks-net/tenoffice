@@ -1,7 +1,8 @@
 // Formatting of text on slides, for the file: a list style of ours becomes a style for each level of an outline, or one
 // for all of a shape's text. What cannot be said there, paragraphs say themselves.
-import type { Drawing, ListStyle, Shape, TextLevel } from '../../core/drawing/model.ts';
+import type { ListStyle, TextLevel } from '../../core/drawing/model.ts';
 import { cascadeCharacter, cascadeParagraph } from '../../core/drawing/paint/paragraphs.ts';
+import { entryOf, setEntry } from '../../core/entries.ts';
 import { equal } from '../../core/equal.ts';
 import { roomOf, writeLevels, type LevelLook } from '../../core/odf/bullets.ts';
 import { writeCharacter } from '../../core/odf/character.ts';
@@ -10,11 +11,10 @@ import type { LookOf } from '../../core/odf/look.ts';
 import { writeGraphicStyle } from '../../core/odf/look.ts';
 import type { OdfOutput } from '../../core/odf/output.ts';
 import { writeParagraph } from '../../core/odf/paragraph.ts';
-import { beyond, PLAIN, PLAIN_PARAGRAPH, takenBack } from '../../core/odf/plain.ts';
+import { beyond, PLAIN, PLAIN_PARAGRAPH } from '../../core/odf/plain.ts';
 import { round } from '../../core/odf/values.ts';
 import { xml, type XmlElement } from '../../core/package/xml.ts';
 import type { CharacterProps, FontNames, ParagraphProps } from '../../core/text/properties.ts';
-import { stylesOf, type Sheet } from '../resolve/index.ts';
 import { LEVELS } from './texts.ts';
 
 export type Look = Required<TextLevel>;
@@ -59,8 +59,8 @@ const writersOf = (out: OdfOutput) => ({ font: (family: string): string => out.f
 
 // What is worth saying of a look: all but what holds anyway. The size is always said, for LibreOffice has another one.
 const saidOf = ({ character, paragraph }: Look, said: (key: string) => boolean): Look => ({
-  character: Object.fromEntries(Object.entries(character).filter(([key, value]) => key === 'size' || said(key) || !equal(value, (PLAIN as Record<string, unknown>)[key]))),
-  paragraph: Object.fromEntries(Object.entries(paragraph).filter(([key, value]) => key !== 'bullet' && (key === 'lineHeight' || said(key) || !equal(value, (PLAIN_PARAGRAPH as Record<string, unknown>)[key])))),
+  character: Object.fromEntries(Object.entries(character).filter(([key, value]) => key === 'size' || said(key) || !equal(value, entryOf(PLAIN as Record<string, unknown>, key)))),
+  paragraph: Object.fromEntries(Object.entries(paragraph).filter(([key, value]) => key !== 'bullet' && (key === 'lineHeight' || said(key) || !equal(value, entryOf(PLAIN_PARAGRAPH as Record<string, unknown>, key))))),
 });
 const keysOf = (styles: readonly (ListStyle | undefined)[], level: number): ((key: string) => boolean) => {
   const character = cascadeCharacter(styles, level), paragraph = cascadeParagraph(styles, level, {});
@@ -107,28 +107,3 @@ const over = <T extends object>(all: T, before: T, said: T): T => {
   const differs = beyond(all, before);
   return Object.fromEntries(Object.entries(differs).filter(([key]) => key !== 'bullet').concat(Object.entries(said).filter(([key]) => key === 'size'))) as T;
 };
-
-// ---- shapes ----
-
-// What the style of a shape says of its text beyond the common style that it is based on: what is so at all levels.
-export function sharedLook(drawing: Drawing, sheet: Sheet, defaults: CharacterProps, parent: NamedStyle, texts: TextWriter): { readonly level: TextLevel; readonly said: (level: number) => Look; readonly styles: readonly (ListStyle | undefined)[] } {
-  const styles = [texts.base, ...stylesOf(drawing, sheet, defaults)], looks = Array.from({ length: LEVELS }, (_item, level) => texts.look(styles, level));
-  const shared = (part: 'character' | 'paragraph'): Record<string, unknown> => {
-    const [first, ...others] = looks.map((look) => look[part] as Record<string, unknown>), found: Record<string, unknown> = {}, taken = parent.said(0)[part] as Record<string, unknown>, usual: Record<string, unknown> = { ...(part === 'character' ? PLAIN : PLAIN_LINES) };
-    // Indents of an outline are the room for its bullets.
-    for (const key of new Set([...Object.keys(first!), ...Object.keys(takenBack(taken, usual))])) {
-      if (key === 'bullet' || (part === 'paragraph' && key.startsWith('indent') && looks.some(({ paragraph }) => paragraph.bullet?.type !== 'none'))) continue;
-      const value = first![key] ?? usual[key];
-      if (value === undefined || !others.every((look) => equal(look[key], first![key]))) continue;
-      if (looks.some((_look, level) => !equal((parent.said(level)[part] as Record<string, unknown>)[key], value))) found[key] = value;
-    }
-    return found;
-  };
-  const character = shared('character') as CharacterProps, paragraph = shared('paragraph') as ParagraphProps;
-  return {
-    level: { character, paragraph }, styles,
-    said: (level) => { const below = parent.said(level); return { character: { ...below.character, ...character }, paragraph: { ...below.paragraph, ...paragraph } }; },
-  };
-}
-
-export const isShape = (drawing: Drawing): drawing is Shape => drawing.type === 'shape';

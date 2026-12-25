@@ -10,8 +10,8 @@ import { colorsIn, colorsOf, hexOf, type CellColors } from './colors.ts';
 import { hasMerges } from './merges.ts';
 import { regionOf } from './region.ts';
 import {
-  wholesIn, cellWith, contentOf, isIn, nothing, putCells, select, selected, usedPart, valuesOf, type CellChange, type EditContext,
-  type SheetCommand, type SheetSelection,
+  wholesIn, cellWith, contentOf, isIn, isOneCell, nothing, putCells, select, selected, usedPart, valuesOf, type CellChange,
+  type EditContext, type SheetCommand, type SheetSelection,
 } from './selection.ts';
 import { tablesOf } from './table-cells.ts';
 
@@ -30,7 +30,8 @@ export interface SortOptions extends EditContext {
   readonly caseSensitive?: boolean;
 }
 
-// The first selected range. What is hidden stays where it is. Nothing happens if there are merged cells or array formulas.
+// The first selected range. What is hidden stays where it is. Nothing happens if there are merged cells or array formulas
+// for several cells.
 export function sortCells(
   workbook: Workbook, selection: SheetSelection, keys: readonly SortKey[], options: SortOptions = {},
 ): SheetCommand {
@@ -39,7 +40,7 @@ export function sortCells(
   if (!area || !keys.length) return nothing(selection);
   const range = !header ? area : byColumn ? { ...area, left: area.left + 1 } : { ...area, top: area.top + 1 }, own = select(index, range);
   if (
-    range.top > range.bottom || range.left > range.right || wholesIn(sheet).some((one) => intersection(one, range)) ||
+    range.top > range.bottom || range.left > range.right || hasArrays(index, sheet, range, options) ||
     hasMerges(workbook, own) || !fitsTables(sheet, range, byColumn)
   ) return nothing(selection);
 
@@ -60,6 +61,16 @@ export function sortCells(
     () => ({ ops: movedLines(index, sheet, range, lines, sorted, byColumn), selection }),
     (book) => ({ ops: remember(book, index, range, keys, { byColumn, caseSensitive }), selection }));
   return { ops, selection };
+}
+
+// Pivot tables, and array formulas that fill several cells, whether they spill or not: these cannot go different ways.
+export function hasArrays(index: number, sheet: Sheet, range: CellRange, { calculation }: EditContext): boolean {
+  const areas = wholesIn(sheet);
+  sheet.grid.eachFormula((row, column, { array, dynamic }) => {
+    const area = dynamic && (calculation?.spill(index, row, column) ?? (array === undefined ? undefined : parseRange(array)));
+    if (area) areas.push(area);
+  });
+  return areas.some((area) => !isOneCell(area) && intersection(area, range));
 }
 
 // Of a table only the data can be sorted, and only its rows.
@@ -141,7 +152,8 @@ export function movedLines(
       if (cell?.formula !== undefined) {
         let write = copiers.get(cell.formula);
         if (!write) copiers.set(cell.formula, (write = copier(cell.formula)));
-        content = { ...content, formula: write(row - source.row, column - source.column) };
+        const formula = write(row - source.row, column - source.column);
+        content = { ...content, formula, ...(cell.array !== undefined && { array: cellName(row, column) }) };
       }
       cells.push([row, column, cellWith(sheet, row, column, content, formatOf(sheet, source.row, source.column))]);
     }

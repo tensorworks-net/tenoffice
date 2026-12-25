@@ -27,6 +27,8 @@ export interface Result {
   readonly warnings?: readonly string[];
 }
 
+// LibreOffice begins these up to 2.5 points above the top margin. Excel does not.
+const HIGHER = ['xls', 'xlt'];
 const FORGIVING = 5;                       // steps, some seven points in all
 
 // Milliseconds of computing so far. The clock would say more about what else the machine is doing.
@@ -41,7 +43,7 @@ export async function measure({ file, path, format, pictures }: Task & { type: '
     const times = [computed()];
     const opened = await readDocument(file);
     times.push(computed());
-    const pages = await layOut(opened, MOST_PAGES, { now: new Date(meta.rendered) });
+    const pages = await layOut(opened, MOST_PAGES, { now: new Date(meta.rendered), likeLibreOffice: true });
     times.push(computed());
     const images = await picturesOf(opened, pages), compared = pages.slice(0, Math.min(pictures, expected.length)), start = computed();
     for (const page of compared) painted(page, images, 96);
@@ -65,7 +67,7 @@ export async function measure({ file, path, format, pictures }: Task & { type: '
       pages: pages.length,
       expectedPages,
       size: expected.every(({ width, height }, i) => !pages[i] || (Math.abs(pages[i].width - width) < 1 && Math.abs(pages[i].height - height) < 1)),
-      text: rounded(compareWords(found, words)),
+      text: rounded(compareWords(found, words, HIGHER.includes(format) ? 3 : 0)),
       looks,
       strange,
       amiss,

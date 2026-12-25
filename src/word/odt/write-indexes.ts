@@ -1,5 +1,6 @@
 // Tables of contents and other indexes (§8). In Word they are fields that go over whole paragraphs; there each is an
 // element that says what goes into it, with a title and the paragraphs.
+import { entryOf } from '../../core/entries.ts';
 import { restoreElement } from '../../core/odf/kept.ts';
 import { integer } from '../../core/odf/values.ts';
 import { xml, type XmlElement } from '../../core/package/xml.ts';
@@ -67,7 +68,7 @@ export function writeIndex(field: FieldStart, { book, shared }: OdtTarget, alias
 
 // What goes into it, as the switches of the field say.
 function sourceOf({ name, switches }: Instruction, { document, names }: OdtTarget['shared']): readonly [name: string, usual: string, source: XmlElement] {
-  const styleFor = (word: string, odf: string): string => names.of('paragraph', Object.keys(document.styles).find((id) => document.styles[id]!.name.toLowerCase() === word)) ?? odf;
+  const styleFor = (word: string, odf: string): string => names.of('paragraph', Object.keys(document.styles).find((id) => entryOf(document.styles, id)!.name.toLowerCase() === word)) ?? odf;
   const heading = (word: string, usual: string): XmlElement => xml('text:index-title-template', { 'text:style-name': styleFor(word, usual) });
   const tab = xml('text:index-entry-tab-stop', { 'style:type': 'right', 'style:leader-char': '.' }), page = xml('text:index-entry-page-number'), text = xml('text:index-entry-text');
   const linked = (children: readonly XmlElement[]): readonly XmlElement[] => (switches.has('h') ? [xml('text:index-entry-link-start'), ...children, xml('text:index-entry-link-end')] : children);

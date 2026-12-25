@@ -1,8 +1,10 @@
 // Values as DrawingML writes them in attributes, and back. What is absent or makes no sense is undefined, so that it
 // falls to the default. Lengths are EMU in the file, or a number with its unit ("1.5in", in strict files); fractions are
 // thousandths of a percent, or "50%"; angles are 60,000ths of a degree.
+import { entryOf } from '../../entries.ts';
 import { emu, fromEmu, parseLength } from '../../units.ts';
 import type { XmlElement } from '../../package/xml.ts';
+import { isEmpty } from '../../text/text.ts';
 
 type Text = string | undefined;
 
@@ -57,7 +59,7 @@ export function words<const T extends Readonly<Record<string, string>>>(table: T
   type Word = T[keyof T];
   const back = new Map(Object.entries(table).map(([theirs, ours]) => [ours, theirs]).reverse() as [Word, string][]);
   return {
-    read: (word) => (word !== undefined && Object.hasOwn(table, word) ? (table[word] as Word) : undefined),
+    read: (word) => (word === undefined ? undefined : entryOf(table, word) as Word | undefined),
     write: (word) => (word === undefined ? undefined : back.get(word)),
   };
 }
@@ -70,6 +72,9 @@ export function defined<T extends object>(object: { [K in keyof T]: T[K] | undef
   for (const key in object) if (object[key] !== undefined) result[key] = object[key];
   return result as T;
 }
+
+// Objects and lists that have something in them.
+export const unlessEmpty = <T extends object>(value: T | undefined): T | undefined => (value && !isEmpty(value) ? value : undefined);
 
 // The declarations of namespaces this library does not know, which stay on the element they were on.
 export const attributesOfNamespaces = (element: XmlElement): Record<string, string> =>

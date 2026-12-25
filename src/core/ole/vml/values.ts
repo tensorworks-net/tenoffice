@@ -1,5 +1,6 @@
 // Values as VML writes them in attributes and in `style`, which is CSS. What makes no sense is undefined.
 import { PRESET_COLORS, SYSTEM_COLORS } from '../../color-names.ts';
+import { entryOf } from '../../entries.ts';
 import { emu, parseLength } from '../../units.ts';
 
 export type Style = ReadonlyMap<string, string>;
@@ -54,9 +55,9 @@ const OTHER = 0x10000000;
 // darken(118)'. In the form that ../art/color.ts reads.
 export function readColor(text: string | undefined): number | undefined {
   const [, name = '', change = '', amount] = /^\s*(#?\w+)(?:\s+(\w+)\((\d+)\))?/.exec(text?.toLowerCase() ?? '') ?? [];
-  const other = OF_SHAPE[name];
-  if (other !== undefined) return (OTHER | (Number(amount ?? 0) << 16) | ((CHANGES[change] ?? 0) << 8) | other) >>> 0;
-  const hex = name.startsWith('#') ? name.slice(1) : PRESET_COLORS[name] ?? SYSTEM_COLORS[name];
+  const other = entryOf(OF_SHAPE, name);
+  if (other !== undefined) return (OTHER | (Number(amount ?? 0) << 16) | ((entryOf(CHANGES, change) ?? 0) << 8) | other) >>> 0;
+  const hex = name.startsWith('#') ? name.slice(1) : entryOf(PRESET_COLORS, name) ?? entryOf(SYSTEM_COLORS, name);
   const full = hex?.length === 3 ? hex.replace(/./g, '$&$&') : hex;
   if (!full || !/^[\da-f]{6}$/i.test(full)) return undefined;
   const value = parseInt(full, 16);

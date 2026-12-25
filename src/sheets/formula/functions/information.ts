@@ -1,5 +1,6 @@
 // What a cell or a value is. Also the functions that would have to ask somebody else: what stands in for the outside
 // world is a value that says so, never a request.
+import { entryOf } from '../../../core/entries.ts';
 import { toNumber } from '../coerce.ts';
 import { formatAt } from '../../format.ts';
 import type { CellFormat } from '../../model.ts';
@@ -135,8 +136,8 @@ export const functions: Functions = {
     return index === undefined ? NA : index + 1;
   }, { position: true }),
   SHEETS: fnAt([optional(reference)], (at, what) => (what ? new Set(what.areas.map((area) => area.sheet)).size : at.book.workbook.sheets.length), { position: true }),
-  CELL: fnAt([text, optional(reference)], (at, what, where) => CELL_INFO[what.toLowerCase()]?.(at, first(where, at)) ?? VALUE, { volatile: true, position: true }),
-  INFO: fnAt([text], (at, what) => INFO[what.toLowerCase()]?.(at) ?? VALUE, { volatile: true }),
+  CELL: fnAt([text, optional(reference)], (at, what, where) => entryOf(CELL_INFO, what.toLowerCase())?.(at, first(where, at)) ?? VALUE, { volatile: true, position: true }),
+  INFO: fnAt([text], (at, what) => entryOf(INFO, what.toLowerCase())?.(at) ?? VALUE, { volatile: true }),
   FORMULA: fnAt([reference], (at, { areas: [area] }) => {
     const formula = area && at.book.formulaAt(area.sheet, area.top, area.left);
     return formula === undefined ? NA : `=${formula}`;
@@ -172,7 +173,7 @@ const EURO: Readonly<Record<string, readonly [rate: number, decimals: number]>> 
   SKK: [30.126, 2], EEK: [15.6466, 2], LVL: [0.702804, 2], LTL: [3.4528, 2], HRK: [7.5345, 2], BGN: [1.95583, 2],
 };
 function euroConvert(amount: number, from: string, to: string, full: Value = false, precision?: number): Value {
-  const source = EURO[from.toUpperCase()], target = EURO[to.toUpperCase()];
+  const source = entryOf(EURO, from.toUpperCase()), target = entryOf(EURO, to.toUpperCase());
   if (!source || !target || (precision !== undefined && precision < 3)) return VALUE;
   if (source === target) return amount;
   let euros = amount / source[0];

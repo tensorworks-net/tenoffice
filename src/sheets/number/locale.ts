@@ -1,4 +1,5 @@
 // What languages have to say about numbers and dates: names of months and days from Intl, and shapes of digits.
+import { entryOf } from '../../core/entries.ts';
 
 // Windows' numbers for a language (the low ten bits) and those for a language and country that differ from its usual ones.
 const LANGUAGES: Readonly<Record<number, string>> = Object.fromEntries((
@@ -116,7 +117,7 @@ const SCRIPTS: Readonly<Record<string, number>> = {
 // LibreOffice's [NatNum1] to [NatNum8]: digits one by one, small, large and wide, the same as they are said, and shorter.
 export function withNativeDigits(text: string, style: number, locale: string): string {
   if (/^(?:zh|ja|ko)/.test(locale)) return withChineseDigits(text, (((style - 1) % 3) + 1) as 1 | 2 | 3, locale, style > 3);
-  return style === 1 ? withDigits(text, SCRIPTS[locale.split('-')[0]!] ?? 0) : text;
+  return style === 1 ? withDigits(text, entryOf(SCRIPTS, locale.split('-')[0]!) ?? 0) : text;
 }
 
 // Chinese and Japanese numerals: their digits, then ten, hundred, thousand, and ten thousand and its powers.
@@ -131,7 +132,7 @@ const NUMERALS: Readonly<Record<string, readonly [digits: string, units: string,
 export function withChineseDigits(text: string, style: 1 | 2 | 3, locale: string, spoken: boolean): string {
   if (style === 3) return text.replace(/\d/g, (digit) => String.fromCharCode(0xff10 + Number(digit)));
   const script = locale.startsWith('zh-Hant') ? 'hant' : ['ja', 'ko'].find((tag) => locale.startsWith(tag)) ?? 'zh';
-  const [digits, units, powers] = NUMERALS[script + style]!;
+  const [digits, units, powers] = entryOf(NUMERALS, script + style)!;
   const one = (digit: string): string => digits[Number(digit)]!;
   if (!spoken) return text.replace(/\d/g, one);
   const omitsOne = script === 'ja' && style === 1, saysZero = script === 'zh' || script === 'hant';

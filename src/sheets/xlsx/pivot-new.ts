@@ -1,5 +1,6 @@
 // Pivot tables that come from other formats, or that were made here: they have no XML to write again. The file then says what
 // they are of and which fields are where, and that whoever opens it is to work them out.
+import { entryOf } from '../../core/entries.ts';
 import { xml, type XmlElement } from '../../core/package/xml.ts';
 import { isRichText, plainText } from '../../core/text/text.ts';
 import type { PivotCache, PivotTable, Scalar, Workbook } from '../model.ts';
@@ -70,7 +71,7 @@ export function newPivotTable(pivot: PivotTable, cache: PivotCache, names: reado
   const columns = [...columnFields.filter(isField), ...(data.length > 1 && !rows.includes(VALUES) && !columnFields.includes(VALUES) ? [VALUES] : [])];
   const taken = new Set(names.map((name) => name.toLowerCase()));
   const dataName = ({ name, field, function: summary = 'sum' }: (typeof data)[number]): string => {
-    let own = name || `${FUNCTIONS[summary] ?? 'Sum'} of ${names[field]}`;
+    let own = name || `${entryOf(FUNCTIONS, summary) ?? 'Sum'} of ${names[field]}`;
     while (taken.has(own.toLowerCase())) own += ' '; // Excel does the same, for a field of the data has that name
     taken.add(own.toLowerCase());
     return own;

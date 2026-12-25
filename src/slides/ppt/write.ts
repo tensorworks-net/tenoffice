@@ -3,6 +3,7 @@
 import type { WriteOptions } from '../../core/document/document.ts';
 import { loadPainters } from '../../core/drawing/paint/load.ts';
 import { cascadeCharacter } from '../../core/drawing/paint/paragraphs.ts';
+import { entryOf } from '../../core/entries.ts';
 import { ArtNumbers, ArtPictureStore, writeGroupContainer, writtenFonts } from '../../core/ole/art/index.ts';
 import { bytes, concat, recordAt, utf16, writeContainer, writeRecord } from '../../core/ole/records.ts';
 import { languageId } from '../../core/text/languages.ts';
@@ -115,7 +116,7 @@ export async function write(presentation: Presentation, { password, onWarning: w
 
   function writeNotesMaster(master: NotesMaster, kind: 'notesMaster' | 'handoutMaster'): number {
     const { headerFooter, textStyle } = master;
-    const sheet: Sheet = { presentation, path: [kind], notesMaster: master, theme: presentation.themes[master.theme] ?? first.theme, colorMap: master.colorMap };
+    const sheet: Sheet = { presentation, path: [kind], notesMaster: master, theme: entryOf(presentation.themes, master.theme) ?? first.theme, colorMap: master.colorMap };
     const page = writePageShapes(master.shapes, { kind, sheet, base: notesText.base }, deck, master.background satisfies Background | undefined);
     return parts.add(writeContainer(kind === 'notesMaster' ? T.Notes : T.Handout, [
       ...(kind === 'notesMaster' ? [writeRecord(T.NotesAtom, bytes('u4 u2 u2', 0, 0, 0), { version: 1 })] : []), page.drawing, writeScheme(sheet),

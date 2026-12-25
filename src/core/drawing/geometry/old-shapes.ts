@@ -3,6 +3,7 @@
 // Most have one of the same look, but count its adjustments differently: the old ones in 21600ths of the width or the
 // height, from the top left; the new ones in 100000ths, usually of the shorter side, from wherever is handy. All are
 // linear for a given size, so the table has them as expressions, and going back is solving the equations.
+import { entryOf } from '../../entries.ts';
 import type { Geometry } from '../model.ts';
 import { customGeometry, parseOldFormula, parseOldPath } from './old-geometry.ts';
 import { PRESET_SHAPES } from './preset-shapes.ts';
@@ -115,7 +116,7 @@ export function readOldShape(type: number, adjust: Adjustments = [], size?: Size
   if (OUTLINES[type]) return { geometry: { custom: oldOutline(OUTLINES[type], adjust) } };
   const row = SHAPES[type];
   if (row === undefined) return undefined;
-  const { preset, upsideDown } = parseRow(row), converted = convert(row, adjust, size, adjustmentsOf(PRESET_SHAPES[preset]));
+  const { preset, upsideDown } = parseRow(row), converted = convert(row, adjust, size, adjustmentsOf(entryOf(PRESET_SHAPES, preset)));
   return { geometry: { preset, ...(converted && { adjust: converted }) }, ...(upsideDown && { upsideDown }) };
 }
 
@@ -159,7 +160,7 @@ export function writeOldShape(geometry: Extract<Geometry, { preset: string }>, s
   const type = (shapeTypes ??= typesOf(SHAPES)).get(geometry.preset);
   if (type === undefined) return undefined;
   const { upsideDown } = parseRow(SHAPES[type]!);
-  const adjust = convertBack(SHAPES[type]!, { ...adjustmentsOf(PRESET_SHAPES[geometry.preset]), ...geometry.adjust }, size);
+  const adjust = convertBack(SHAPES[type]!, { ...adjustmentsOf(entryOf(PRESET_SHAPES, geometry.preset)), ...geometry.adjust }, size);
   return { type, adjust, ...(upsideDown && { upsideDown }) };
 }
 
@@ -202,7 +203,7 @@ const turned = (angle: number): number => ((angle % TURN) + TURN) % TURN;
 function scale(unit: string, { width, height }: Size = { width: 1, height: 1 }): number {
   if (unit === 'angle') return 60_000 / 65_536;
   const w = Math.abs(width), h = Math.abs(height), lengths: Readonly<Record<string, number>> = { w, h, s: Math.min(w, h) };
-  const ratio = lengths[unit[0]!]! / lengths[unit[2]!]!;
+  const ratio = entryOf(lengths, unit[0]!)! / entryOf(lengths, unit[2]!)!;
   return (100_000 / 21_600) * (Number.isFinite(ratio) && ratio > 0 ? ratio : 1);
 }
 
@@ -223,7 +224,7 @@ function convert(row: string, adjust: Adjustments, size: Size | undefined, usual
   const result = Object.fromEntries(parsed.terms.map(({ constant, factors, unit }, i) => {
     const step = scale(unit, size), value = old.reduce((sum, each, k) => sum + each * factors[k]!, constant) * step;
     const name = nameOf(i, parsed, usual), whole = Math.round(unit === 'angle' ? turned(value) : value);
-    changed ||= !(Math.abs(whole - (usual[name] ?? NaN)) <= Math.max(2, step)); // the old ones are whole numbers too, and coarser
+    changed ||= !(Math.abs(whole - (entryOf(usual, name) ?? NaN)) <= Math.max(2, step)); // the old ones are whole numbers too, and coarser
     return [name, whole];
   }));
   return changed ? result : undefined;
@@ -233,7 +234,7 @@ function convert(row: string, adjust: Adjustments, size: Size | undefined, usual
 function convertBack(row: string, adjust: Readonly<Record<string, number>>, size: Size | undefined): number[] {
   const parsed = parseRow(row), count = parsed.defaults.length, result = [...parsed.defaults];
   const equations = parsed.terms.flatMap(({ constant, factors, unit }, i) => {
-    const value = adjust[nameOf(i, parsed, adjust)];
+    const value = entryOf(adjust, nameOf(i, parsed, adjust));
     return value === undefined || !factors.some(Boolean) ? [] : [[...factors.slice(0, count), value / scale(unit, size) - constant]];
   });
   const solved: number[][] = [];

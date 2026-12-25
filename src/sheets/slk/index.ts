@@ -3,6 +3,7 @@
 import type { Format, ReadOptions } from '../../core/document/document.ts';
 import { parseRgb, resolveColor, type Rgba } from '../../core/color.ts';
 import { INDEXED_COLORS } from '../../core/color-names.ts';
+import { entryOf } from '../../core/entries.ts';
 import { equal } from '../../core/equal.ts';
 import { decodeFile } from '../../core/package/encoding.ts';
 import { isRichText, plainText } from '../../core/text/text.ts';
@@ -30,8 +31,8 @@ function fieldsOf(line: string): [name: string, value: string][] {
 const ACCENTS: Readonly<Record<string, string>> = { A: '\u0300', B: '\u0301', C: '\u0302', D: '\u0303', H: '\u0308', J: '\u030a', K: '\u0327' };
 const LETTERS: Readonly<Record<string, string>> = { a: 'Æ', c: 'ª', i: 'Ø', k: 'º', q: 'æ', s: 'ð', y: 'ø', '{': 'ß', l: 'Þ', '|': 'þ', '!': '¡', '#': '£', '%': '¥', "'": '§', '+': '«', '0': '°', '1': '±', '2': '²', '3': '³', '5': 'µ', '6': '¶', '7': '·', ';': '»', '<': '¼', '=': '½', '>': '¾', '?': '¿' };
 const decodeText = (text: string): string => (!text.includes('\x1b') ? text : text
-  .replace(/\x1bN([ABCDHJK])(.)/g, (_, accent: string, letter: string) => (letter + ACCENTS[accent]!).normalize('NFC'))
-  .replace(/\x1bN(.)/g, (_, letter: string) => LETTERS[letter] ?? letter)
+  .replace(/\x1bN([ABCDHJK])(.)/g, (_, accent: string, letter: string) => (letter + entryOf(ACCENTS, accent)!).normalize('NFC'))
+  .replace(/\x1bN(.)/g, (_, letter: string) => entryOf(LETTERS, letter) ?? letter)
   .replace(/\x1b([ -/])([0-?])/g, (_, high: string, low: string) => String.fromCharCode(((high.charCodeAt(0) & 15) << 4) | (low.charCodeAt(0) & 15))));
 
 const KINDS: Readonly<Record<string, (digits: number) => string | undefined>> = {
@@ -84,7 +85,7 @@ export function readSlk(data: Uint8Array | string, options: ReadOptions = {}): W
       if (place(name, value)) isPlaced = true;
       else if (name === 'P') number = codes[Number(value)];
       else if (name === 'F' || name === 'D') {
-        const [, kind = '', digits = '0', align = '', width] = /^(.?)(\d*)(.?)(\d*)/.exec(value) ?? [], code = KINDS[kind]?.(Number(digits)), horizontal = ALIGN[align];
+        const [, kind = '', digits = '0', align = '', width] = /^(.?)(\d*)(.?)(\d*)/.exec(value) ?? [], code = entryOf(KINDS, kind)?.(Number(digits)), horizontal = entryOf(ALIGN, align);
         if (horizontal) format = { ...format, align: { horizontal } };
         if (name === 'F') number ??= code;
         else {
@@ -210,7 +211,7 @@ export function writeSlk(workbook: Workbook, index = workbook.activeSheet ?? 0):
   const fonts = [describe(usual)];
   const isOwn = (font: CellFont): boolean => describe({ ...font, bold: false, italic: false }) !== describe({ ...usual, bold: false, italic: false });
   const look = memoized(({ number = 'General', font = {}, align, borders = {}, fill }: CellFormat): string => {
-    const horizontal = Object.keys(ALIGN).find((letter) => ALIGN[letter] === align?.horizontal) ?? 'G', own = isOwn(font) && describe(font), { top, bottom, left, right } = borders;
+    const horizontal = Object.keys(ALIGN).find((letter) => entryOf(ALIGN, letter) === align?.horizontal) ?? 'G', own = isOwn(font) && describe(font), { top, bottom, left, right } = borders;
     const letters = [font.bold && 'D', font.italic && 'I', top && 'T', bottom && 'B', left && 'L', right && 'R', fill && fill.type === 'pattern' && fill.pattern === 'gray125' && 'S', own && `M${numberIn(fonts, own) + 1}`].filter(Boolean).join('');
     return `;P${numberIn(codes, number)};FG0${horizontal}${letters && `;S${letters}`}`;
   });

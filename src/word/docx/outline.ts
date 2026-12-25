@@ -19,16 +19,16 @@ export function outlineOf(root: XmlElement): Outline {
   let hasFields = false;
   const visit = (element: XmlElement, open: XmlElement[][]): void => {
     for (const inner of elements(element)) {
-      const { name, attributes } = inner, id = attributes['w:id'], range = name.replace(/Start$|End$/, '');
+      const { name, attributes } = inner, id = attributes['w:id'];
       if (name === 'w:fldChar') {
         hasFields = true;
         const type = attributes['w:fldCharType'], parts = open.at(-1);
         if (type === 'begin') open.push([inner]);
         else if (type === 'separate' && parts?.length === 1) parts.push(inner);
         else if (type === 'end' && parts) for (const part of [...open.pop()!, inner]) fields.add(part);
-      } else if (id !== undefined && RANGES.has(range)) {
-        if (name.endsWith('Start')) starts.add(`${range} ${id}`);
-        else if (starts.has(`${range} ${id}`)) ends.add(`${name} ${id}`);
+      } else if (id !== undefined && RANGES.has(name.replace(/Start$|End$/, ''))) {
+        if (name.endsWith('Start')) starts.add(`${name.slice(0, -5)}End ${id}`);
+        else if (starts.has(`${name} ${id}`)) ends.add(`${name} ${id}`);
       } else if (id !== undefined && name === 'w:commentReference') references.set(id, element);
       else if (name === 'v:shapetype' && attributes['id']) shapeTypes.set(attributes['id'], inner);
       visit(inner, TEXTS.has(name) ? [] : open);

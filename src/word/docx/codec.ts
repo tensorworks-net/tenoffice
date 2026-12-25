@@ -1,8 +1,10 @@
 // WordprocessingML says what things look like in elements such as w:rPr, w:pPr or w:tblPr, which are lists of small
 // elements of one property each. A `Codecs` table lists those in the order the schema wants, each with how to read it
 // into the model and write it from there. Whatever a table does not list, or lists as `null`, is kept in `extra`.
+import { entryOf } from '../../core/entries.ts';
 import { elements, isElement, xml, type XmlElement, type XmlNode } from '../../core/package/xml.ts';
 import { keepRaw, restoreRaw, type ReadContext, type WriteContext } from './context.ts';
+import { NONE } from './flow.ts';
 
 export type Mutable<T> = { -readonly [K in keyof T]: T[K] };
 
@@ -12,9 +14,6 @@ export interface Codec<P> {
 }
 // By the name of the element. The entry '*' is where elements go that the table does not know.
 export type Codecs<P> = Readonly<Record<string, Codec<P> | null>>;
-
-// What a table has for a name out of a file, which may be 'constructor'.
-export const entry = <T>(table: Readonly<Record<string, T>>, name: string): T | undefined => (Object.hasOwn(table, name) ? table[name] : undefined);
 
 type KeysOf<P, V> = { [K in keyof P]-?: NonNullable<P[K]> extends V ? K : never }[keyof P];
 
@@ -68,9 +67,9 @@ export interface Words<T extends string> {
 }
 export function words<T extends string>(table: Readonly<Record<string, T>>): Words<T> {
   const back = new Map<T, string>();
-  for (const word in table) if (!back.has(table[word]!)) back.set(table[word]!, word);
+  for (const word in table) if (!back.has(entryOf(table, word)!)) back.set(entryOf(table, word)!, word);
   return {
-    read: (word) => (word === undefined ? undefined : entry(table, word)),
+    read: (word) => (word === undefined ? undefined : entryOf(table, word)),
     write: (meaning) => (meaning === undefined ? undefined : back.get(meaning)),
     entries: Object.entries(table),
   };
@@ -88,7 +87,7 @@ export const STANDARD = /^(w|wp|wps|wpg|wpc|a|pic|c|dgm|v|o|m|r|mc):(?!Alternate
 export function readProps<P extends { readonly extra?: string }>(element: XmlElement | undefined, codecs: Codecs<P>, context: ReadContext): P {
   const props = {} as Mutable<P>, kept: { readonly place: number; readonly xml: string }[] = [], place = placeIn(codecs as Codecs<never>);
   for (const child of once(element, codecs)) {
-    const codec = entry(codecs, child.name);
+    const codec = entryOf(codecs, child.name);
     if (codec) codec.read(child, props, context);
     // The tables have all there is of the standard's own: anything else of that makes Word refuse the file.
     else if (codec === null || !STANDARD.test(child.name)) kept.push({ place: place(child), xml: keepRaw(child, context) });
@@ -97,6 +96,11 @@ export function readProps<P extends { readonly extra?: string }>(element: XmlEle
   if (extra) (props as { extra?: string }).extra = (props.extra ?? '') + extra;
   return props;
 }
+
+// The same for text, of which most looks the same in a file: what an element says is read once, and is one object for all
+// that say it. `kind` tells the tables apart.
+export const sharedProps = <P extends { readonly extra?: string }>(kind: string, codecs: Codecs<P>) => (element: XmlElement | undefined, context: ReadContext): P =>
+  (element ? context.known(element, `${kind} ${context.source}`, () => readProps(element, codecs, context)) : NONE as P);
 
 // ---- elements that are there twice ----
 
@@ -110,7 +114,7 @@ const LISTED: ReadonlySet<string> = new Set([
 function once(element: XmlElement | undefined, codecs: Codecs<never>): readonly XmlElement[] {
   const found: XmlElement[] = [];
   for (const child of elements(element)) {
-    const twin = entry(codecs, child.name) === undefined || LISTED.has(child.name) ? -1 : found.findIndex(({ name }) => name === child.name);
+    const twin = entryOf(codecs, child.name) === undefined || LISTED.has(child.name) ? -1 : found.findIndex(({ name }) => name === child.name);
     if (twin < 0) found.push(child);
     else found[twin] = merged(found[twin]!, child);
   }
@@ -152,7 +156,7 @@ export function writeChildren<P extends { readonly extra?: string }>(
 ): XmlNode[] {
   const nodes: XmlNode[] = [];
   for (const name in codecs) {
-    const node = codecs[name]?.write(props, name, context);
+    const node = entryOf(codecs, name)?.write(props, name, context);
     if (node !== undefined) nodes.push(node);
   }
   const others = [...more.filter((node) => node !== undefined), ...(props.extra ? restoreRaw(props.extra, context) : [])];

@@ -1,5 +1,6 @@
 // Tables on slides (a:tbl), and the styles they refer to (a:tblStyleLst).
-import type { CellBorders, DrawingTable, DrawingTableCell, DrawingTableRow, DrawingTableStyle, TablePart, TextBody } from '../model.ts';
+import { entryOf } from '../../entries.ts';
+import type { CellBorders, DrawingTable, DrawingTableCell, DrawingTableRow, DrawingTableStyle, StyleReference, TablePart, TextBody } from '../model.ts';
 import { attribute, child, elements, textContent, xml, type XmlElement } from '../../package/xml.ts';
 import { EMPTY_TEXT } from '../../text/text.ts';
 import type { FontNames } from '../../text/properties.ts';
@@ -9,8 +10,9 @@ import { readEffects, writeEffects } from './effects.ts';
 import { leftover, withExtra } from './extra.ts';
 import { readFill, writeFill } from './fill.ts';
 import { readLine, writeLine } from './line.ts';
+import { readReference, writeReference } from './look.ts';
 import { readBody, readText, writeBody, writeText } from './text.ts';
-import { bool, defined, length, localName, number, toLength } from './values.ts';
+import { bool, defined, length, localName, number, toLength, unlessEmpty } from './values.ts';
 
 const FLAGS = { firstRow: 'firstRow', firstCol: 'firstColumn', lastRow: 'lastRow', lastCol: 'lastColumn', bandRow: 'bandedRows', bandCol: 'bandedColumns' } as const;
 
@@ -24,7 +26,7 @@ export function readTable(element: XmlElement, context: ReadContext): DrawingTab
   return defined<DrawingTable>({
     style: textContent(child(properties, 'a:tableStyleId')).trim() || (own ? undefined : GRID),
     ownStyle: own && { id: attribute(own, 'styleId') ?? '', ...readTableStyle(own, context) },
-    parts: Object.keys(parts).length ? parts : undefined,
+    parts: unlessEmpty(parts),
     rtl: bool(attribute(properties, 'rtl')) || undefined,
     fill: readFill(properties, context),
     effects: readEffects(properties, context),
@@ -75,13 +77,13 @@ function readCell(element: XmlElement, context: ReadContext): DrawingTableCell {
   }));
   const body: TextBody = readBody(properties && {
     name: 'a:bodyPr', children: [],
-    attributes: Object.fromEntries(Object.entries(CELL_BODY).flatMap(([name, as]) => (properties.attributes[name] === undefined ? [] : [[as, properties.attributes[name]!]]))),
+    attributes: Object.fromEntries(Object.entries(CELL_BODY).flatMap(([name, as]) => (entryOf(properties.attributes, name) === undefined ? [] : [[as, entryOf(properties.attributes, name)!]]))),
   }, context);
   return defined<DrawingTableCell>({
     text: text ? readText(text, context).text : EMPTY_TEXT,
-    body: Object.keys(body).length ? body : undefined,
+    body: unlessEmpty(body),
     fill: readFill(properties, context),
-    borders: Object.keys(borders).length ? borders : undefined,
+    borders: unlessEmpty(borders),
     rowSpan: spans('rowSpan'),
     columnSpan: spans('gridSpan'),
     merged: across && down ? 'both' : across ? 'across' : down ? 'down' : undefined,
@@ -125,11 +127,6 @@ const STYLE_BORDERS: Readonly<Record<string, keyof CellBorders>> = {
   left: 'left', right: 'right', top: 'top', bottom: 'bottom', insideH: 'insideHorizontal', insideV: 'insideVertical', tl2br: 'diagonalDown', tr2bl: 'diagonalUp',
 };
 type Part = NonNullable<DrawingTableStyle['parts'][TablePart]>;
-type Reference = NonNullable<Part['fillStyle']>;
-
-const reference = (element: XmlElement | undefined): Reference | undefined =>
-  element && defined<Reference>({ index: number(attribute(element, 'idx')) ?? 0, color: readColor(element) });
-const writeReference = (name: string, { index, color }: Reference): XmlElement => xml(name, { idx: index }, color && writeColor(color));
 
 // The styles by id, and the id of the one that new tables get.
 export function readTableStyles(element: XmlElement | undefined, context: ReadContext): { readonly styles: Record<string, DrawingTableStyle>; readonly default?: string } {
@@ -140,7 +137,7 @@ export function readTableStyles(element: XmlElement | undefined, context: ReadCo
 
 function readTableStyle(element: XmlElement, context: ReadContext): DrawingTableStyle {
   const table = child(element, 'a:tblBg');
-  const fill = reference(child(table, 'a:fillRef')), effect = reference(child(table, 'a:effectRef'));
+  const fill = readReference(child(table, 'a:fillRef')), effect = readReference(child(table, 'a:effectRef'));
   const background = table && defined<NonNullable<DrawingTableStyle['background']>>({
     fill: readFill(child(table, 'a:fill'), context),
     effects: readEffects(child(table, 'a:effect'), context),
@@ -148,9 +145,9 @@ function readTableStyle(element: XmlElement, context: ReadContext): DrawingTable
   });
   return defined<DrawingTableStyle>({
     name: attribute(element, 'styleName') ?? '',
-    background: background && Object.keys(background).length ? background : undefined,
+    background: unlessEmpty(background),
     parts: Object.fromEntries([...elements(element)].flatMap((part) => {
-      const name = PARTS[localName(part)];
+      const name = entryOf(PARTS, localName(part));
       return name ? [[name, readPart(part, context)]] : [];
     })),
   });
@@ -158,7 +155,7 @@ function readTableStyle(element: XmlElement, context: ReadContext): DrawingTable
 
 function readPart(element: XmlElement, context: ReadContext): Part {
   const text = child(element, 'a:tcTxStyle'), cell = child(element, 'a:tcStyle');
-  const flag = (name: string): boolean | undefined => ({ on: true, off: false } as Record<string, boolean>)[attribute(text, name) ?? ''];
+  const flag = (name: string): boolean | undefined => entryOf({ on: true, off: false } as Record<string, boolean>, attribute(text, name) ?? '');
   const role = attribute(child(text, 'a:fontRef'), 'idx'), font = child(text, 'a:font');
   const names = font && defined<FontNames>({
     latin: attribute(child(font, 'a:latin'), 'typeface') || undefined,
@@ -166,19 +163,19 @@ function readPart(element: XmlElement, context: ReadContext): Part {
     complex: attribute(child(font, 'a:cs'), 'typeface') || undefined,
   });
   const character = defined<NonNullable<Part['text']>>({ bold: flag('b'), italic: flag('i'), color: readColor(text), font: names });
-  const lines: Partial<Record<keyof CellBorders, NonNullable<CellBorders['left']>>> = {}, styles: Partial<Record<keyof CellBorders, Reference>> = {};
+  const lines: Partial<Record<keyof CellBorders, NonNullable<CellBorders['left']>>> = {}, styles: Partial<Record<keyof CellBorders, StyleReference>> = {};
   for (const side of elements(child(cell, 'a:tcBdr'))) {
-    const key = STYLE_BORDERS[localName(side)], line = child(side, 'a:ln'), style = reference(child(side, 'a:lnRef'));
+    const key = entryOf(STYLE_BORDERS, localName(side)), line = child(side, 'a:ln'), style = readReference(child(side, 'a:lnRef'));
     if (key && line) lines[key] = readLine(line, context);
     if (key && style) styles[key] = style;
   }
   return defined<Part>({
-    text: Object.keys(character).length ? character : undefined,
+    text: unlessEmpty(character),
     fontRole: role === 'major' || role === 'minor' || role === 'none' ? role : undefined,
     fill: readFill(child(cell, 'a:fill'), context),
-    fillStyle: reference(child(cell, 'a:fillRef')),
-    borders: Object.keys(lines).length ? lines : undefined,
-    borderStyles: Object.keys(styles).length ? styles : undefined,
+    fillStyle: readReference(child(cell, 'a:fillRef')),
+    borders: unlessEmpty(lines),
+    borderStyles: unlessEmpty(styles),
   });
 }
 

@@ -3,6 +3,7 @@
 // placeholders where the master has its title and its outline, whatever places the file says; of these only how the
 // contents share the room is true. Other programs name them otherwise, and mean the places they give.
 import type { Frame, ListStyle, Placeholder, Shape, TextBody } from '../../core/drawing/model.ts';
+import { entryOf } from '../../core/entries.ts';
 import { length, percent, round } from '../../core/odf/values.ts';
 import { elements, xml, type XmlElement } from '../../core/package/xml.ts';
 import type { Layout } from '../model.ts';
@@ -60,7 +61,7 @@ const CONTENTS = (kind: Placeholder | undefined): boolean => kind !== undefined 
 
 // The layout for a page that names none: the usual one with such placeholders, or that for a title and content.
 export function closest(classes: readonly string[]): XmlElement {
-  const wanted = classes.filter((name) => name === 'title' || CONTENTS(KINDS[name])).map((name) => (name === 'title' || name === 'subtitle' ? name : 'outline')).join(' ');
+  const wanted = classes.filter((name) => name === 'title' || CONTENTS(entryOf(KINDS, name))).map((name) => (name === 'title' || name === 'subtitle' ? name : 'outline')).join(' ');
   return STANDARD.find((element) => objectsOf(element).map(({ attributes }) => attributes['presentation:object']).join(' ') === wanted) ?? STANDARD[wanted.startsWith('title') ? 1 : 4]!;
 }
 
@@ -91,14 +92,14 @@ export function signature(element: XmlElement): string {
 // Placeholders with their places: shares of what they all take up, but for those of other programs.
 function places(element: XmlElement, isOwn: boolean): { readonly object: string; readonly place: readonly [number, number, number, number] | undefined }[] {
   const found = objectsOf(element).map(({ attributes }) => {
-    const all = ['svg:x', 'svg:y', 'svg:width', 'svg:height'].map((name) => (isOwn ? length(attributes[name]) : length(attributes[name]) ?? percent(attributes[name])));
+    const all = ['svg:x', 'svg:y', 'svg:width', 'svg:height'].map((name) => (isOwn ? length(entryOf(attributes, name)) : length(entryOf(attributes, name)) ?? percent(entryOf(attributes, name))));
     return { object: attributes['presentation:object'] ?? '', place: all.every((value) => value !== undefined) ? all as unknown as readonly [number, number, number, number] : undefined };
   });
   if (isOwn) return found;
-  const contents = found.filter(({ object, place }) => place && CONTENTS(KINDS[object])).map(({ place }) => place!);
+  const contents = found.filter(({ object, place }) => place && CONTENTS(entryOf(KINDS, object))).map(({ place }) => place!);
   const [left, top, right, bottom] = [Math.min(...contents.map(([x]) => x)), Math.min(...contents.map(([, y]) => y)), Math.max(...contents.map(([x, , width]) => x + width)), Math.max(...contents.map(([, y, , height]) => y + height))];
   return found.map(({ object, place }) => {
-    if (!place || !CONTENTS(KINDS[object])) return { object, place: undefined };
+    if (!place || !CONTENTS(entryOf(KINDS, object))) return { object, place: undefined };
     const [x, y, width, height] = place, [across, down] = [right - left || 1, bottom - top || 1];
     return { object, place: [(x - left) / across, (y - top) / down, width / across || 1, height / down || 1] };
   });
@@ -106,14 +107,14 @@ function places(element: XmlElement, isOwn: boolean): { readonly object: string;
 
 // The layout that an element makes on a master. It is known by it when the file is written.
 export function arrange(element: XmlElement, ground: Ground): Layout {
-  const { attributes } = element, isOwn = !NUMBERED.test(attributes['style:name'] ?? ''), all = places(element, isOwn), shapes: Shape[] = [], count = all.filter(({ object }) => CONTENTS(KINDS[object])).length;
+  const { attributes } = element, isOwn = !NUMBERED.test(attributes['style:name'] ?? ''), all = places(element, isOwn), shapes: Shape[] = [], count = all.filter(({ object }) => CONTENTS(entryOf(KINDS, object))).length;
   let index = 0;
   const add = (placeholder: Placeholder, frame?: Frame): void => {
     const look = ground.looks[placeholder.type];
     shapes.push({ type: 'shape', id: String(shapes.length + 2), name: `${NAMES[placeholder.type] ?? 'Placeholder'} ${shapes.length + 1}`, placeholder, ...(frame && { frame }), body: { ...look?.body }, ...(look?.listStyle && { listStyle: look.listStyle }) });
   };
   for (const { object, place } of all) {
-    const kind = KINDS[object];
+    const kind = entryOf(KINDS, object);
     if (!kind || kind.type === 'slideImage' || isEdge(kind.type)) continue;
     const isTitle = kind.type === 'title', own = isOwn && place ? { x: place[0], y: place[1], width: place[2], height: place[3] } : undefined;
     const behind = isTitle ? ground.title : ground.contents;
@@ -129,7 +130,7 @@ const NAMES: Readonly<Partial<Record<Placeholder['type'], string>>> = {
   date: 'Date Placeholder', footer: 'Footer Placeholder', slideNumber: 'Slide Number Placeholder',
 };
 const typeOf = (objects: readonly string[]): string => {
-  const contents = objects.filter((object) => CONTENTS(KINDS[object])), hasTitle = objects.some((object) => KINDS[object]?.type === 'title');
+  const contents = objects.filter((object) => CONTENTS(entryOf(KINDS, object))), hasTitle = objects.some((object) => entryOf(KINDS, object)?.type === 'title');
   if (!contents.length) return hasTitle ? 'titleOnly' : 'blank';
   if (contents.length === 1) return contents[0] === 'subtitle' && hasTitle ? 'title' : hasTitle ? 'obj' : 'objOnly';
   return contents.length === 2 && hasTitle ? 'twoObj' : 'cust';

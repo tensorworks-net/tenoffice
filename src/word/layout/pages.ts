@@ -1,6 +1,7 @@
 // Makes one page: its headers, then the sections on it one below the other, each in its columns, and the notes. What a
 // page comes to depends on nothing but its `PageStart` (and what is in the document from there on), so pages can be made
 // one at a time, and an edit costs no more than the pages it changes.
+import { entryOf } from '../../core/entries.ts';
 import { invertMatrix, type Rect } from '../../core/paint/scene.ts';
 import { TOLERANCE } from './breaks.ts';
 import type { Context, Vertical } from './context.ts';
@@ -71,7 +72,7 @@ export function layPage(context: Context, sections: Sections, start: PageStart, 
 function layHeader(
   context: Context, facts: PageFacts, id: string | undefined, margins: Rect, page: Rect, mirrored: boolean, top: (height: number) => number,
 ): HeaderFragment & { readonly around: readonly Obstacle[] } | undefined {
-  const text = id === undefined ? undefined : context.document.headers[id];
+  const text = id === undefined ? undefined : entryOf(context.document.headers, id);
   if (!text) return undefined;
   const lay = (y: number) => layStory({
     context, facts, x: margins.x, y, width: margins.width, height: Infinity, spaceAbove: true,

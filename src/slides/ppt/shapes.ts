@@ -1,5 +1,5 @@
 // The shapes of a slide, a master or a page of notes, with their text, their links and what they show.
-import type { ArtHost, ArtProps, ArtShape, SchemeColor } from '../../core/ole/art/index.ts';
+import type { ArtHost, ArtProps, ArtShape } from '../../core/ole/art/index.ts';
 import type { Warning } from '../../core/document/document.ts';
 import { ArtPictures, openMetro, readDrawings, readLook, readShapes, type ArtDrawing } from '../../core/ole/art/index.ts';
 import { fitChart, readChartObject } from '../../core/ole/chart/object.ts';
@@ -7,7 +7,7 @@ import { findRecord, records, type OleRecord } from '../../core/ole/records.ts';
 import type { Chart } from '../../core/chart/model.ts';
 import type { Drawing, Frame, Group, ListStyle, ObjectFrame, Picture, Placeholder, Shape, TextLevel } from '../../core/drawing/model.ts';
 import type { CharacterProps, Hyperlink } from '../../core/text/properties.ts';
-import { isParagraph, paragraph, richText } from '../../core/text/text.ts';
+import { isParagraph, paragraph, richText, type RichText } from '../../core/text/text.ts';
 import type { Background } from '../model.ts';
 import { readBackground } from '../pptx/read.ts';
 import { readClient, readAnchor, type Client } from './client.ts';
@@ -17,7 +17,7 @@ import { T } from './names.ts';
 import { readAction, type EmbeddedObject, type Objects, type Places } from './objects.ts';
 import { recolor, recolorChart } from './recolor.ts';
 import type { Scheme } from './scheme.ts';
-import { asListStyle, difference, levelsOf, type Styles } from './styles.ts';
+import { asListStyle, difference, levelsOf, type Alike, type Styles } from './styles.ts';
 import { mergeTable, readTable } from './tables.ts';
 import { readBody, type Body, type Ruler } from './text.ts';
 import { NO_LEVEL, overLevel, overPpt, schemeColor, settle, type PptLevel, type StyleContext } from './text-style.ts';
@@ -39,7 +39,6 @@ export interface Page {
   readonly kind: 'slide' | 'layout' | 'master' | 'notes' | 'notesMaster' | 'handoutMaster';
   readonly styles: Styles;                 // of the master
   readonly scheme: Scheme;
-  readonly color?: SchemeColor;            // when the colors of the scheme are not those of the theme
   readonly footers?: Footers | undefined;
   readonly number?: number;
   // The outline: for each text that a shape takes from there its records, and the formatting that later versions add.
@@ -47,6 +46,7 @@ export interface Page {
   // Which placeholder this is on the layout; what its text looks like there, which undefined leaves open.
   place?(placeholder: Placed): Placeholder;
   inherited?(placeholder: Placeholder): ListStyle | undefined;
+  readonly alike?: Alike | undefined;      // what counts as the same there; if absent only what is
   frame?(placeholder: Placeholder): Frame | undefined;         // where it is if the slide does not say so
   master?(id: number): ArtProps | undefined;
   id?(shape: ArtShape): string;            // what to call a shape, if not by its number
@@ -79,7 +79,7 @@ export function readPageShapes(list: readonly OleRecord[], page: Page, deck: Dec
     return client;
   };
   const host: ArtHost = {
-    pictures: deck.pictures, scheme: page.color ?? schemeColor, box: readAnchor, ...(page.id && { id: page.id }),
+    pictures: deck.pictures, scheme: schemeColor, box: readAnchor, ...(page.id && { id: page.id }),
     master: ({ props: { hspMaster } }) => (hspMaster ? page.master?.(hspMaster) : undefined),
     inherits: (shape) => page.kind !== 'master' && page.kind !== 'notesMaster' && page.kind !== 'handoutMaster' && clientOf(shape).placeholder !== undefined,
     finish: (drawn, shape, known) => {
@@ -161,7 +161,7 @@ function tableOf(drawn: Drawing, shape: ArtShape, page: Page, deck: Deck): Drawi
 function cellsOf(shape: ArtShape, page: Page, deck: Deck): Group | undefined {
   const { metroBlob: _, ...props } = shape.props, texts = new Map<string, Body>();
   const [group] = readDrawings({ shapes: [{ ...shape, props }], connections: [] }, {
-    pictures: deck.pictures, scheme: page.color ?? schemeColor, box: readAnchor, ...(page.id && { id: page.id }),
+    pictures: deck.pictures, scheme: schemeColor, box: readAnchor, ...(page.id && { id: page.id }),
     finish: (cell, { host, props: { tableProperties } }) => (cell.type === 'shape' && !tableProperties ? readText(cell, readClient({ ...shape, host }), undefined, page, deck, texts) : cell),
   });
   return group?.type === 'group' ? group : undefined;
@@ -186,7 +186,8 @@ function readText(drawn: Shape, client: Client, placeholder: Placeholder | undef
   texts.set(drawn.id, body);
   const merged = drawn.text && mergeText(drawn.text, body.text);
   if (merged) return { ...drawn, text: merged };
-  const listStyle = drawn.listStyle ?? styleOf(stylesOf(body.kind), page.scheme, body.ruler, placeholder ? page.inherited?.(placeholder) : deck.defaultText);
+  const alike = placeholder && page.alike, style = drawn.listStyle ?? styleOf(stylesOf(body.kind), page.scheme, body.ruler, placeholder ? page.inherited?.(placeholder) : deck.defaultText, alike);
+  const listStyle = alike && !drawn.listStyle ? style && leftOpen(style, body.text) : style;
   const read: Shape = { ...drawn, text: body.text, ...(listStyle && { listStyle }) };
   return placeholder && isPattern(placeholder, page) && !drawn.listStyle ? asPattern(read) : read;
 }
@@ -217,9 +218,24 @@ function asPattern(shape: Shape): Shape {
 }
 
 // What the text looks like by its kind, with the indents of its ruler, where it would not look so by itself.
-function styleOf(levels: readonly PptLevel[], scheme: Scheme, ruler: Ruler | undefined, inherited: ListStyle | undefined): ListStyle | undefined {
-  if (inherited) return difference(asListStyle(ruler ? levels.map((level, i) => ({ ...level, paragraph: overPpt(level.paragraph, ruler[i] ?? { props: {} }) })) : levels, scheme), inherited);
+function styleOf(levels: readonly PptLevel[], scheme: Scheme, ruler: Ruler | undefined, inherited: ListStyle | undefined, alike?: Alike): ListStyle | undefined {
+  if (inherited) return difference(asListStyle(ruler ? levels.map((level, i) => ({ ...level, paragraph: overPpt(level.paragraph, ruler[i] ?? { props: {} }) })) : levels, scheme), inherited, alike);
   return ruler && { levels: ruler.map((paragraph, i) => ({ paragraph: settle(paragraph, levels[i]?.paragraph) })) };
+}
+
+// Only what the text does not say itself, so that the rest of it goes by the layout.
+function leftOpen({ levels }: ListStyle, { blocks }: RichText): ListStyle | undefined {
+  const paragraphs = blocks.filter(isParagraph), open = <P extends object>(style: P | undefined, own: readonly object[]): P | undefined => {
+    const entries = Object.entries(style ?? {}).filter(([name]) => own.some((props) => !(Object.hasOwn(props, name))));
+    return entries.length ? Object.fromEntries(entries) as P : undefined;
+  };
+  const kept = levels.map((level, i): TextLevel | undefined => {
+    const own = paragraphs.filter(({ props }) => (props.level ?? 0) === i);
+    const props = open(level?.paragraph, own.map((one) => one.props)), character = open(level?.character, own.flatMap(({ content, mark }) => (content.length ? content.map((run) => run.props) : [mark ?? {}])));
+    return props || character ? { ...(props && { paragraph: props }), ...(character && { character }) } : undefined;
+  });
+  while (kept.length && !kept.at(-1)) kept.pop();
+  return kept.length ? { levels: kept } : undefined;
 }
 
 // ---- objects and media ----

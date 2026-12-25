@@ -3,6 +3,7 @@
 import { addMedia, newGuid, newNumber, type Draft } from '../../core/drawing/edit/index.ts';
 import { builtInTableStyle } from '../../core/drawing/paint/table-styles.ts';
 import type { DrawingTableStyle } from '../../core/drawing/model.ts';
+import { entryOf, setEntry } from '../../core/entries.ts';
 import { equal } from '../../core/equal.ts';
 import { parseReference } from '../../core/package/references.ts';
 import { isElement, parseXml, serialize, type XmlElement, type XmlNode } from '../../core/package/xml.ts';
@@ -26,11 +27,11 @@ export function mapDeep<T>(value: T, change: Change): T {
   if (!isPlain(value)) return value;
   let next: Record<string, unknown> | undefined;
   for (const key in value) {
-    const old = value[key], own = change(key, old, value), now = own === old ? mapDeep(old, change) : own;
+    const old = entryOf(value, key), own = change(key, old, value), now = own === old ? mapDeep(old, change) : own;
     if (now === old) continue;
     next ??= { ...value };
     if (now === undefined) delete next[key];
-    else next[key] = now;
+    else setEntry(next, key, now);
   }
   return (next as T | undefined) ?? value;
 }
@@ -70,9 +71,9 @@ const mapNames = (names: Readonly<Record<string, string>>, change: (name: string
 export function mediaOf(value: unknown, { media }: Presentation): Set<string> {
   const found = new Set<string>(), byName = new Map(Object.entries(media).map(([id, { name = '' }]) => [name.toLowerCase(), id]));
   const add = (id: string): string => {
-    if (!found.has(id) && media[id]) {
+    if (!found.has(id) && entryOf(media, id)) {
       found.add(id);
-      for (const { target, external } of media[id].relationships ?? []) if (!external) add(target);
+      for (const { target, external } of entryOf(media, id)?.relationships ?? []) if (!external) add(target);
     }
     return id;
   };
@@ -118,9 +119,9 @@ export function carrier(draft: Draft<Presentation>, from: Presentation, { slides
   const names = new Set(Object.values(draft.document.media).map(({ name = '' }) => name.toLowerCase()));
 
   const bring = (id: string): string => {
-    const there = media.get(id), medium = from.media[id];
+    const there = media.get(id), medium = entryOf(from.media, id);
     if (there !== undefined || !medium) return there ?? id;
-    if (draft.document.media[id] === medium) return id;
+    if (entryOf(draft.document.media, id) === medium) return id;
     media.set(id, id);                     // should it lead to itself
     const { name, relationships, ...rest } = medium, clashes = name?.startsWith('/') && names.has(name.toLowerCase());
     const next = clashes ? `${name!.slice(0, name!.lastIndexOf('/') + 1)}${newNumber()}${/\.\w+$/.exec(name!)?.[0] ?? ''}` : name;
@@ -133,14 +134,14 @@ export function carrier(draft: Draft<Presentation>, from: Presentation, { slides
   };
   const place = (part: string): string | undefined => {
     const id = partIds.get(part.toLowerCase());
-    if (id !== undefined) return draft.document.media[bring(id)]?.name;
-    const kept = from.kept?.parts[part];
-    return kept && equal(draft.document.kept?.parts[part], kept) ? part : undefined;
+    if (id !== undefined) return entryOf(draft.document.media, bring(id))?.name;
+    const kept = entryOf(from.kept?.parts, part);
+    return kept && equal(entryOf(draft.document.kept?.parts, part), kept) ? part : undefined;
   };
   const tableStyle = (id: string): string => {
-    const old = from.tableStyles[id] ?? builtInTableStyle(id), there = tables.get(id);
+    const old = entryOf(from.tableStyles, id) ?? builtInTableStyle(id), there = tables.get(id);
     if (there !== undefined || !old) return there ?? id;
-    const own = styles ? styles(old, id) : old, known = draft.document.tableStyles[id] ?? builtInTableStyle(id);
+    const own = styles ? styles(old, id) : old, known = entryOf(draft.document.tableStyles, id) ?? builtInTableStyle(id);
     const now = !known || (styles && !equal(known, own)) ? (known ? newGuid() : id) : id;
     if (!known || now !== id) draft.set(['tableStyles', now], mapUses(own, { media: bring }));
     tables.set(id, now);

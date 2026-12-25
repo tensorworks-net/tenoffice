@@ -1,5 +1,6 @@
 // styles.xml. The file has lists of fonts, fills and borders, lists of cell formats that number them, and cells that number
 // the formats. A cell's format there says all of its look, and which style it came from; the model has only what differs.
+import { entryOf, setEntry } from '../../core/entries.ts';
 import { attribute, child, elements, xml, type XmlElement } from '../../core/package/xml.ts';
 import { INDEXED_COLORS } from '../../core/color-names.ts';
 import { formatOver, internFormat, NORMAL, resolveFormat, styleFormat } from '../format.ts';
@@ -69,7 +70,7 @@ export function readStyles(root: XmlElement | undefined, hasBox: (kind: 'format'
   for (const element of all('x:cellStyles', 'x:cellStyle')) {
     const id = Number(attribute(element, 'xfId') ?? 0), look = looks[id];
     const about = readFields(element, STYLE), name = about.builtin === 0 && !styles[NORMAL] ? NORMAL : unescape(attribute(element, 'name') ?? `Style ${id + 1}`);
-    if (look && !Object.hasOwn(styles, name)) styles[name] = { format: internFormat(clean(name === NORMAL ? readFormat(look) : applied(look))), ...about, ...appliesOf(look, name) };
+    if (look && !Object.hasOwn(styles, name)) setEntry(styles, name, { format: internFormat(clean(name === NORMAL ? readFormat(look) : applied(look))), ...about, ...appliesOf(look, name) });
     if (Object.hasOwn(styles, name)) names[id] ??= name;
   }
   function applied(look: XmlElement): CellFormat {
@@ -180,7 +181,7 @@ export class StyleWriter {
     this.#names = [NORMAL, ...Object.keys(workbook.styles).filter((name) => name !== NORMAL)];
     for (const pattern of ['none', 'gray125']) this.#fills.of(internFormat({ fill: { type: 'pattern', pattern } }).fill!);
     this.#styles = this.#names.map((name) => {
-      const { format = NOTHING, applies } = workbook.styles[name] ?? {};
+      const { format = NOTHING, applies } = entryOf(workbook.styles, name) ?? {};
       return this.#xf(internFormat(applies ? styleFormat(workbook.styles, name) : format), null, applies && Object.fromEntries(PARTS.filter(([, part]) => !applies.includes(part)).map(([key]) => [key, false])));
     });
     this.format(undefined);                // cells that say nothing have the first
@@ -235,7 +236,7 @@ export class StyleWriter {
       xml('x:tableStyle', { name: escapeInline(name), ...(table === false && { table: false }), ...(pivot === false && { pivot: false }), count: Object.keys(parts).length },
         Object.entries(parts).map(([type, { format, size }]) => xml('x:tableStyleElement', { type, size, dxfId: format && this.differential(format) }))));
     const named = this.#names.map((name, xfId) => {
-      const style = styles[name];
+      const style = entryOf(styles, name);
       return xml('x:cellStyle', { name: escapeInline(name), xfId, ...(style ? writeFields(style, STYLE) : { builtinId: 0 }) });
     });
     const differentials = this.#differentials.list.map((format) => { // before the codes are listed

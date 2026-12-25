@@ -1,6 +1,7 @@
 // The charts of a file with the size they are shown at and the theme they are drawn with, for trying out painting
 // without the applications around it.
 import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { readChart } from '../../src/core/chart/chartml/part.ts';
 import type { Chart } from '../../src/core/chart/model.ts';
 import type { Media } from '../../src/core/document/document.ts';
@@ -8,8 +9,10 @@ import { MediaReader } from '../../src/core/drawing/ooxml/context.ts';
 import { readTheme } from '../../src/core/drawing/ooxml/theme.ts';
 import type { Theme } from '../../src/core/drawing/theme.ts';
 import { Package } from '../../src/core/package/opc.ts';
+import { readZip } from '../../src/core/package/zip.ts';
 import { attribute, child, elements, textContent, type XmlElement } from '../../src/core/package/xml.ts';
 import { emu } from '../../src/core/units.ts';
+import { LAB } from '../corpus/source.ts';
 
 export interface FoundChart {
   readonly part: string;
@@ -84,4 +87,15 @@ function sizeOf(element: XmlElement): readonly [number, number] | undefined {
     (at(to, 'col') - at(from, 'col')) * 48 + emu(at(to, 'colOff') - at(from, 'colOff')),
     (at(to, 'row') - at(from, 'row')) * 15 + emu(at(to, 'rowOff') - at(from, 'rowOff')),
   ];
+}
+
+// What tells without reading a file with an application whether it is worth it: names in a ZIP file, the beginnings of
+// streams and the names of programs are not compressed.
+const OBJECT = /\x09\x08\x10\0\0\x06\x20\0|M\0S\0G\0r\0a\0p\0h\0\.\0C|E\0x\0c\0e\0l\0\.\0C\0h\0a\0r\0t/;
+export function mayHaveCharts(path: string): boolean {
+  const file = readFileSync(join(LAB, 'corpus', path)), text = file.toString('latin1');
+  if (text.startsWith('\xd0\xcf')) return OBJECT.test(text);
+  if (!text.startsWith('PK')) return /office:chart|drawingml\/2006\/chart/.test(text);
+  if (!text.includes('META-INF/manifest.xml')) return /\/chart(Ex)?\d+\.xml/.test(text);
+  return Buffer.from(readZip(file).get('META-INF/manifest.xml')?.read() ?? []).includes('opendocument.chart');
 }

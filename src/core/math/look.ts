@@ -2,6 +2,7 @@
 // hold there, for the letters of mathematics have their own (m:sty), but they do for normal text in an equation.
 import type { Color, ThemeColorName } from '../color.ts';
 import { readColor } from '../drawing/ooxml/color.ts';
+import { entryOf } from '../entries.ts';
 import { child, elements, type XmlElement } from '../package/xml.ts';
 import type { CharacterProps, FontNames, UnderlineStyle } from '../text/properties.ts';
 import type { MathNode } from './model.ts';
@@ -19,7 +20,7 @@ const THEME: Readonly<Record<string, ThemeColorName>> = { text1: 'tx1', backgrou
 
 function wordColor(value: string | undefined, theme: string | undefined, tint?: string, shade?: string): Color | undefined {
   const changes = [...(tint ? [['themeTint', share(tint)] as const] : []), ...(shade ? [['themeShade', share(shade)] as const] : [])];
-  if (theme) return { theme: THEME[theme] ?? (theme as ThemeColorName), ...(changes.length && { changes }) };
+  if (theme) return { theme: entryOf(THEME, theme) ?? (theme as ThemeColorName), ...(changes.length && { changes }) };
   if (value === 'auto') return { auto: true };
   return value && /^[0-9a-f]{6}$/i.test(value) ? { rgb: value.toUpperCase() } : undefined;
 }
@@ -45,7 +46,7 @@ const WORD: Readonly<Record<string, Reader>> = {
     return color ? { color } : {};
   },
   'w:highlight': (at) => {
-    const rgb = HIGHLIGHTS[at['w:val'] ?? ''];
+    const rgb = entryOf(HIGHLIGHTS, at['w:val'] ?? '');
     return rgb ? { highlight: { rgb } } : {};
   },
   'w:shd': (at) => {
@@ -86,7 +87,7 @@ export function readLook(element: XmlElement | undefined): CharacterProps | unde
   let look = known.get(element);
   if (!look) {
     look = element.name === 'a:rPr' ? drawingLook(element)
-      : Object.assign({}, ...Array.from(elements(element), (inner) => WORD[inner.name]?.(inner.attributes, inner) ?? {})) as CharacterProps;
+      : Object.assign({}, ...Array.from(elements(element), (inner) => entryOf(WORD, inner.name)?.(inner.attributes, inner) ?? {})) as CharacterProps;
     known.set(element, look);
   }
   return look;
@@ -96,12 +97,12 @@ export function readLook(element: XmlElement | undefined): CharacterProps | unde
 
 const TRACKED: Readonly<Record<string, 'inserted' | 'deleted'>> = { 'w:ins': 'inserted', 'w:del': 'deleted', 'w:moveTo': 'inserted', 'w:moveFrom': 'deleted' };
 
-export const isTracked = ({ name }: XmlElement): boolean => name in TRACKED;
+export const isTracked = ({ name }: XmlElement): boolean => Object.hasOwn(TRACKED, name);
 
 function readTracked(around: Iterable<XmlElement>): CharacterProps | undefined {
   let look: CharacterProps | undefined;
   for (const { name, attributes } of around) {
-    const kind = TRACKED[name], author = attributes['w:author'], date = attributes['w:date'];
+    const kind = entryOf(TRACKED, name), author = attributes['w:author'], date = attributes['w:date'];
     if (kind) look = { ...look, [kind]: { ...(author && { author }), ...(date && { date }) } };
   }
   return look;

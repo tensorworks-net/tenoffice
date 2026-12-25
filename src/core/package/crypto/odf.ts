@@ -5,6 +5,7 @@
 //   since 1.2         AES-256 in chains, PBKDF2 of the SHA-256 of the password
 //   LibreOffice 24.8  the whole package once more in a package, with AES-256-GCM and Argon2id
 import { fromBase64, toBase64 } from '../../base64.ts';
+import { entryOf } from '../../entries.ts';
 import { DocumentError } from '../../error.ts';
 import { deflate } from '../deflate.ts';
 import { inflate } from '../inflate.ts';
@@ -116,8 +117,8 @@ function keyMaker(password: string, first: typeof sha1): (entry: Encrypted) => P
 async function deriveKey(attributes: XmlElement['attributes'], start: Uint8Array<ArrayBuffer>): Promise<Uint8Array<ArrayBuffer>> {
   const name = attributes['manifest:key-derivation-name'] ?? '', salt = fromBase64(attributes['manifest:salt'] ?? '');
   const number = (key: string, most: number, usual?: number): number => { // the limits are far beyond what is in use
-    const value = Number(attributes[key] ?? usual);
-    if (!(Number.isInteger(value) && value >= 1 && value <= most)) throw unknownWay(`${key} ${attributes[key]}`);
+    const value = Number(entryOf(attributes, key) ?? usual);
+    if (!(Number.isInteger(value) && value >= 1 && value <= most)) throw unknownWay(`${key} ${entryOf(attributes, key)}`);
     return value;
   };
   const length = number('manifest:key-size', 32, 16);

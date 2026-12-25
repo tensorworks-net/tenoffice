@@ -10,8 +10,8 @@ import { contains } from '../refs.ts';
 import { copy, isFiltered } from './clip.ts';
 import { attach, FILL, paste } from './paste.ts';
 import {
-  cellWith, contentOf, cutsWhole, heightOf, isCovered, nothing, putCells, select, selected, usedPart, valuesOf, widthOf, type CellChange,
-  type EditContext, type Place, type SheetCommand, type SheetSelection,
+  cellWith, contentOf, cutsWhole, filledPart, heightOf, isCovered, nothing, putCells, select, selected, usedPart, valuesOf,
+  widthOf, type CellChange, type EditContext, type Place, type SheetCommand, type SheetSelection,
 } from './selection.ts';
 import { continued, later, type DateUnit, type SeriesCell, type SeriesOptions } from './series.ts';
 import { withTables } from './table-cells.ts';
@@ -21,7 +21,7 @@ export type Side = 'down' | 'right' | 'up' | 'left';
 // Copies the first row of each range into the others (Ctrl+D), or the last one upwards, or columns. A range that is only
 // one row high gets the row before it.
 export function fill(workbook: Workbook, selection: SheetSelection, side: Side = 'down'): SheetCommand {
-  const { index, ranges } = selected(workbook, selection);
+  const { index, sheet, ranges } = selected(workbook, selection);
   const steps = ranges.flatMap((range) => {
     const { top, left, bottom, right } = range, isDown = side === 'down' || side === 'up';
     const isForward = side === 'down' || side === 'right', isThin = isDown ? top === bottom : left === right;
@@ -30,8 +30,9 @@ export function fill(workbook: Workbook, selection: SheetSelection, side: Side =
     if (from < 0 || from >= (isDown ? MAX_ROWS : MAX_COLUMNS)) return [];
     const [start, end] = isThin ? [first, last] : isForward ? [first + 1, last] : [first, last - 1];
     const source = select(index, isDown ? { ...range, top: from, bottom: from } : { ...range, left: from, right: from });
-    const target = select(index, isDown ? { ...range, top: start, bottom: end } : { ...range, left: start, right: end });
-    return [(book: Workbook) => ({ ops: paste(book, target, copy(book, source)!, { what: 'fill' }).ops, selection })];
+    const target = filledPart(sheet, isDown ? { ...range, top: start, bottom: end } : { ...range, left: start, right: end });
+    if (!target) return [];
+    return [(book: Workbook) => ({ ops: paste(book, select(index, target), copy(book, source)!, { what: 'fill' }).ops, selection })];
   });
   return chain(workbook, selection, ...steps);
 }
@@ -149,14 +150,16 @@ export interface SeriesRule {
   readonly byRow?: boolean;                // default: along the longer side
 }
 
-// Goes on from the first cell of each selected column, or row, by a rule.
+// Goes on from the first cell of each selected column, or row, by a rule. Whole columns need a `stop` to go on after the last
+// used row.
 export function fillSeries(
   workbook: Workbook, selection: SheetSelection, { type, step = type === 'growth' ? 2 : 1, stop, byRow }: SeriesRule,
 ): SheetCommand {
   const { index, sheet, ranges } = selected(workbook, selection), { date1904 = false } = workbook.calculation, cells: CellChange[] = [];
   if (cutsWhole(sheet, ranges)) return nothing(selection);
-  for (const range of ranges) {
-    const isRow = byRow ?? widthOf(range) > heightOf(range), count = isRow ? widthOf(range) : heightOf(range);
+  for (const whole of ranges) {
+    const { bottom, right } = (stop === undefined ? filledPart(sheet, whole) : whole) ?? whole, range = { ...whole, bottom, right };
+    const isRow = byRow ?? widthOf(whole) > heightOf(whole), count = isRow ? widthOf(range) : heightOf(range);
     const lines = isRow ? heightOf(range) : widthOf(range);
     for (let line = 0; line < lines; line++) {
       const place = (i: number): Place =>

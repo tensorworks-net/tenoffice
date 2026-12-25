@@ -1,6 +1,7 @@
 // How a font looks in one byte, and which characters it is for in another, as Windows has it (LOGFONT) and with it all
 // formats of Office: the lowest two bits are the pitch, the upper four the family.
 import type { FontInfo } from '../document/document.ts';
+import { entryOf, setEntry } from '../entries.ts';
 
 const PITCHES = ['default', 'fixed', 'variable'] as const;
 const FAMILIES = ['auto', 'roman', 'swiss', 'modern', 'script', 'decorative'] as const;
@@ -24,5 +25,5 @@ export function writeLook({ family = 'auto', pitch = 'default', charset = '' }: 
 // times over, and with less care the later it comes.
 export function noteFont(fonts: Record<string, FontInfo>, name: string, info: FontInfo): void {
   if (!name || name.startsWith('+') || name === '__proto__' || !Object.keys(info).length) return;
-  fonts[name] = Object.hasOwn(fonts, name) ? { ...info, ...fonts[name] } : info;
+  setEntry(fonts, name, Object.hasOwn(fonts, name) ? { ...info, ...entryOf(fonts, name) } : info);
 }

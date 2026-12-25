@@ -1,5 +1,6 @@
 // What a browser says that somebody wants to do to a text (InputEvent.inputType, W3C Input Events), as data for an application
 // to act on. What is not here is typing, and shows in the field.
+import { entryOf } from '../../../entries.ts';
 import type { Alignment } from '../../properties.ts';
 
 export type Toggled = 'bold' | 'italic' | 'underline' | 'strike' | 'superscript' | 'subscript';
@@ -56,7 +57,7 @@ const VALUED = { insertLink: 'link', formatFontColor: 'color', formatBackColor: 
 // Undefined: it is typing, or something that there is no name for, such as a format of the browser's own.
 export function inputOf({ inputType, data }: Pick<InputEvent, 'inputType' | 'data'>): Input | undefined {
   const valued = Object.hasOwn(VALUED, inputType) ? VALUED[inputType as keyof typeof VALUED] : undefined;
-  return valued ? { does: valued, value: data ?? '' } : Object.hasOwn(KINDS, inputType) ? KINDS[inputType] : undefined;
+  return valued ? { does: valued, value: data ?? '' } : entryOf(KINDS, inputType);
 }
 
 // Whether the browser may do this to its field: then it is typing. Formats and the like must never get there.

@@ -3,6 +3,7 @@
 // pointing at what they pointed at, as Excel does: ranges grow and shrink with what is in them, and what is gone is #REF!.
 import type { Op, Path } from '../core/document/op.ts';
 import type { Drawing } from '../core/drawing/model.ts';
+import { entryOf } from '../core/entries.ts';
 import { equal } from '../core/equal.ts';
 import { MAX_COLUMNS, MAX_ROWS, type CellRange, type GridEdit } from './grid.ts';
 import { withReferences, type Reference } from './formula/references.ts';
@@ -482,9 +483,9 @@ function visit(value: unknown, steps: readonly string[], path: Path, shifter: An
     if (result !== undefined) difference(value, result, path, ops);
     else if (typeof path.at(-1) === 'number') ops.push({ path: path.slice(0, -1), at: path.at(-1) as number, remove: 1, insert: [] });
     else ops.push({ path, set: undefined });
-  } else if (step !== '*') visit((value as Record<string, unknown>)[step], rest, [...path, step], shifter, shift, ops);
+  } else if (step !== '*') visit(entryOf(value as Record<string, unknown>, step), rest, [...path, step], shifter, shift, ops);
   else if (Array.isArray(value)) for (let i = value.length - 1; i >= 0; i--) visit(value[i], rest, [...path, i], shifter, shift, ops); // from the end, for some are taken out
-  else for (const key in value as object) visit((value as Record<string, unknown>)[key], rest, [...path, key], shifter, shift, ops);
+  else for (const key in value as object) visit(entryOf(value as Record<string, unknown>, key), rest, [...path, key], shifter, shift, ops);
 }
 
 // The smallest properties that changed, for they are what merges with other people's changes.
@@ -492,7 +493,7 @@ function difference(before: unknown, after: unknown, path: Path, ops: Op[]): voi
   if (equal(before, after)) return;
   const isPlain = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
   if (isPlain(before) && isPlain(after)) {
-    for (const key of new Set([...Object.keys(before), ...Object.keys(after)])) difference(before[key], after[key], [...path, key], ops);
+    for (const key of new Set([...Object.keys(before), ...Object.keys(after)])) difference(entryOf(before, key), entryOf(after, key), [...path, key], ops);
   } else if (Array.isArray(before) && Array.isArray(after) && before.length === after.length) before.forEach((value, i) => difference(value, after[i], [...path, i], ops));
   else ops.push({ path, set: after });
 }

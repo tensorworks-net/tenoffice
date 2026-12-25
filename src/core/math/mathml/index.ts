@@ -1,6 +1,7 @@
 // Equations in the two languages files have them in: MathML, as OpenDocument and web pages do, and OMML, as Word has it
 // and the documents here keep it. Both are trees of the same few things (fractions, roots, scripts, tables), but OMML
 // says of a sum or a pair of brackets what it is about, which MathML leaves to the order of things.
+import { entryOf } from '../../entries.ts';
 import { child, elements, textContent, xml, type XmlElement } from '../../package/xml.ts';
 import { SPACES } from '../characters.ts';
 
@@ -35,10 +36,10 @@ const VARIANTS: Readonly<Record<string, readonly [style: string | undefined, scr
 // A space about as wide as said, in ems or the units of formulas.
 const WORD_SPACE = 0.25, NAMED_SPACES: Readonly<Record<string, number>> = { veryverythinmathspace: 1, verythinmathspace: 2, thinmathspace: 3, mediummathspace: 4, thickmathspace: 5, verythickmathspace: 6, veryverythickmathspace: 7 };
 function spaceOf(width: string): string {
-  const named = NAMED_SPACES[width], ems = named === undefined ? Number.parseFloat(width) / (/ex$/.test(width) ? 2 : /(pt|px)$/.test(width) ? 12 : 1) : named / 18;
+  const named = entryOf(NAMED_SPACES, width), ems = named === undefined ? Number.parseFloat(width) / (/ex$/.test(width) ? 2 : /(pt|px)$/.test(width) ? 12 : 1) : named / 18;
   if (!(ems > 0.02)) return '';
   if (Math.abs(ems - WORD_SPACE) < 0.01) return ' ';
-  const nearest = SPACE_SIZES.reduce((best, space) => (Math.abs(SPACES[space]! - ems) < Math.abs(SPACES[best]! - ems) ? space : best));
+  const nearest = SPACE_SIZES.reduce((best, space) => (Math.abs(entryOf(SPACES, space)! - ems) < Math.abs(entryOf(SPACES, best)! - ems) ? space : best));
   return nearest.repeat(nearest === '\u2003' ? Math.max(1, Math.min(20, Math.round(ems))) : 1);
 }
 const SPACE_SIZES = ['\u2003', '\u2002', '\u2004', '\u2005', '\u205f', '\u2009', '\u2006', '\u200a'];
@@ -57,7 +58,7 @@ export function fromMathML(math: XmlElement): XmlElement {
 
 function run(text: string, variant?: string, plain = false): XmlElement[] {
   if (!text) return [];
-  const [style, script] = VARIANTS[variant ?? ''] ?? [];
+  const [style, script] = entryOf(VARIANTS, variant ?? '') ?? [];
   const props = plain ? xml('m:rPr', null, xml('m:nor', ON)) : properties('m:rPr', { scr: script, sty: style });
   return [xml('m:r', null, props, xml('m:t', /^\s|\s$/.test(text) ? { 'xml:space': 'preserve' } : null, text))];
 }
@@ -111,7 +112,7 @@ function row(children: Nodes, depth: number): XmlElement[] {
       continue;
     }
     // Brackets that grow with what they enclose
-    const text = nameOf(element) === 'mo' ? textOf(element) : '', fenced = text in OPENING && element.attributes['stretchy'] !== 'false' && element.attributes['form'] !== 'postfix';
+    const text = nameOf(element) === 'mo' ? textOf(element) : '', fenced = Object.hasOwn(OPENING, text) && element.attributes['stretchy'] !== 'false' && element.attributes['form'] !== 'postfix';
     if (fenced) {
       const end = matching(children, i);
       if (end > 0) {
@@ -138,7 +139,7 @@ function matching(children: Nodes, from: number): number {
     const element = children[i]!;
     if (nameOf(element) !== 'mo' || element.attributes['stretchy'] === 'false') continue;
     const text = textOf(element), form = element.attributes['form'];
-    if (text in OPENING && form !== 'postfix' && !(CLOSING.has(text) && i > from && form !== 'prefix')) depth++;
+    if (Object.hasOwn(OPENING, text) && form !== 'postfix' && !(CLOSING.has(text) && i > from && form !== 'prefix')) depth++;
     else if ((CLOSING.has(text) || form === 'postfix') && --depth === 0) return i;
   }
   return -1;
@@ -188,7 +189,7 @@ function over(base: XmlElement | undefined, mark: XmlElement | undefined, above:
   const operator = core(mark), chr = operator && nameOf(operator) === 'mo' ? textOf(operator) : '', e = part('m:e', base, depth);
   if (LINES.has(chr)) return xml('m:bar', null, properties('m:barPr', { pos: above ? 'top' : 'bot' }), e);
   if (BRACES.has(chr)) return xml('m:groupChr', null, properties('m:groupChrPr', { chr, pos: above ? 'top' : 'bot', vertJc: above ? 'bot' : 'top' }), e);
-  if (above && ACCENTS[chr]) return xml('m:acc', null, properties('m:accPr', { chr: ACCENTS[chr] }), e);
+  if (above && entryOf(ACCENTS, chr)) return xml('m:acc', null, properties('m:accPr', { chr: entryOf(ACCENTS, chr) }), e);
   return xml(above ? 'm:limUpp' : 'm:limLow', null, e, part('m:lim', mark, depth));
 }
 
@@ -277,7 +278,7 @@ function back(element: XmlElement, depth: number): XmlElement[] {
     case 'm:func': return [math('mrow', null, at('fName'), e())];
     case 'm:acc': {
       const chr = value(props, 'chr') || '\u0302';
-      return [math('mover', { accent: 'true' }, e(), operator(BACK_ACCENTS[chr] ?? chr))];
+      return [math('mover', { accent: 'true' }, e(), operator(entryOf(BACK_ACCENTS, chr) ?? chr))];
     }
     case 'm:bar': return value(props, 'pos') === 'top' ? [math('mover', { accent: 'true' }, e(), math('mo', { stretchy: 'true' }, '\u00af'))] : [math('munder', null, e(), math('mo', { stretchy: 'true' }, '\u0332'))];
     case 'm:groupChr': {
@@ -333,11 +334,11 @@ function tokens(text: string, props: XmlElement | undefined): XmlElement[] {
   if (!text) return [];
   if (isOn(props, 'nor')) return [math('mtext', null, text)];
   const style = value(props, 'sty'), script = value(props, 'scr');
-  const variant = Object.keys(VARIANTS).find((name) => VARIANTS[name]![0] === (style ?? (script && script !== 'roman' ? 'p' : 'i')) && VARIANTS[name]![1] === (script === 'roman' ? undefined : script));
+  const variant = Object.keys(VARIANTS).find((name) => entryOf(VARIANTS, name)![0] === (style ?? (script && script !== 'roman' ? 'p' : 'i')) && entryOf(VARIANTS, name)![1] === (script === 'roman' ? undefined : script));
   const own = variant === 'italic' && style === undefined ? undefined : variant; // letters are italic, but some say it
   const pattern = style === 'p' ? /\p{N}+(?:[.,]\p{N}+)*|\p{L}\p{M}*(?:\p{L}\p{M}*)*|\s+|[^\s]/gu : /\p{N}+(?:[.,]\p{N}+)*|\p{L}\p{M}*|\s+|[^\s]/gu;
   return (text.match(pattern) ?? []).flatMap((token) => {
-    if (/^\s/.test(token)) return Array.from(token, (space) => math('mspace', { width: `${Math.round((SPACES[space] ?? WORD_SPACE) * 1000) / 1000}em` }));
+    if (/^\s/.test(token)) return Array.from(token, (space) => math('mspace', { width: `${Math.round((entryOf(SPACES, space) ?? WORD_SPACE) * 1000) / 1000}em` }));
     if (/^\p{N}/u.test(token)) return [math('mn', { mathvariant: own === 'normal' ? undefined : own }, token)];
     if (/^\p{L}/u.test(token)) return [math('mi', { mathvariant: own === 'normal' && [...token].length > 1 ? undefined : own }, token)];
     return [math('mo', { stretchy: /[()[\]{}|⟨⟩‖]/.test(token) ? 'false' : undefined, mathvariant: own === 'normal' || script ? undefined : own }, token)];

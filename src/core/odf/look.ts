@@ -1,5 +1,6 @@
 // The graphic properties of a shape in all: fill, outline, effects, and how its text sits in it ↔ `ShapeLook` and `TextBody`.
 import type { Effects, Fill, Line, Shadow, TextBody } from '../drawing/model.ts';
+import { entryOf } from '../entries.ts';
 import { child, xml, type XmlElement } from '../package/xml.ts';
 import type { OdfInput } from './context.ts';
 import { readFill, writeFill } from './fills.ts';
@@ -22,7 +23,7 @@ export function graphicOf(style: OdfStyle | undefined, input: Pick<OdfInput, 'st
     // The default style of shapes on slides is that of graphics.
     attributes: family === 'presentation' ? { ...styles.attributes(undefined, GRAPHIC, 'graphic'), ...styles.attributes(style, GRAPHIC, family) } : styles.attributes(style, GRAPHIC, family),
     themed: (attribute, element) => {
-      const layer = layers.findLast(({ attributes }) => attributes[attribute] !== undefined);
+      const layer = layers.findLast(({ attributes }) => entryOf(attributes, attribute) !== undefined);
       return child(layer, element) ? layer : undefined;
     },
   };
@@ -116,7 +117,7 @@ export function writeBody(body: TextBody | undefined, out: Record<string, string
   if (body.fit) {
     out['draw:auto-grow-height'] = body.fit.type === 'shape' ? 'true' : 'false';
     if (body.fit.type === 'shape' && body.wrap === false) out['draw:auto-grow-width'] = 'true';
-    out['draw:fit-to-size'] = body.fit.type === 'text' ? 'shrink-to-fit' : 'false';
+    out['draw:fit-to-size'] = 'false';
     out['style:shrink-to-fit'] = body.fit.type === 'text' ? 'true' : 'false';
   }
   if (body.columns && body.columns > 1) {

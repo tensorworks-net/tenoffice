@@ -1,4 +1,5 @@
 // The text itself: what the control words in it do that is not formatting, and where a word is looked up.
+import { entryOf } from '../../core/entries.ts';
 import type { Embed, RichText } from '../../core/text/text.ts';
 import type { ClearingBreak, PositionedTab, Separator } from '../model.ts';
 import { CHARACTER_WORDS } from './character.ts';
@@ -165,7 +166,7 @@ export const body = (reader: Reader): Destination => ({
     if (shown) story.text(shown, reader.look);
   },
   word(name, value) {
-    const action = Object.hasOwn(ACTIONS, name) ? ACTIONS[name] : undefined;
+    const action = entryOf(ACTIONS, name);
     if (action) {
       action(reader, value);
       return true;
@@ -173,7 +174,7 @@ export const body = (reader: Reader): Destination => ({
     if (property(reader, name, value)) return true;
     const leader = /^ptabl(\w+)$/.exec(name)?.[1];
     if (leader) {
-      reader.leader = TAB_LEADERS[leader];
+      reader.leader = entryOf(TAB_LEADERS, leader);
       return true;
     }
     return positionedTab(reader, name);

@@ -12,12 +12,13 @@ import type { Hyperlink } from '../core/text/properties.ts';
 import { isRichText, richText, type RichText } from '../core/text/text.ts';
 import { toSerial } from './formula/dates.ts';
 import { copier } from './formula/rewrite.ts';
+import { rewrite } from './formula/tokens.ts';
 import { internFormat, mergeFormat } from './format.ts';
 import { GridBuilder, MAX_COLUMNS, MAX_ROWS } from './grid.ts';
 import type { Cell, CellComment, CellFormat, CellValue, ColumnInfo, RowInfo, Sheet, SheetTable } from './model.ts';
 import { nameProblem } from './names.ts';
 import { cellName, rangeName } from './refs.ts';
-import { totalIn, type TotalFunction } from './tables.ts';
+import { fullReference, totalIn, type TotalFunction } from './tables.ts';
 
 // A `Date` is taken for the day and time that its `toString` says. null leaves a gap, as nothing at all does.
 export type CellContent = CellValue | Date | NewCell | null | undefined;
@@ -144,7 +145,8 @@ export class SheetComposer {
     const list = given.map((column): NewTableColumn => (typeof column === 'string' ? { name: column } : column));
     const names = new Set(list.map((column) => column.name.toLowerCase()));
     if (!list.length || names.size < list.length || names.has('')) throw new RangeError(`The columns of table '${name}' need names, and each its own`);
-    const formats = list.map(({ format }) => format && internFormat(format)), formulas = list.map(({ formula }) => (formula === undefined ? undefined : plainFormula(formula)));
+    const formats = list.map(({ format }) => format && internFormat(format)), formulas = list.map(({ formula }) => (formula === undefined ? undefined
+      : rewrite(plainFormula(formula), ({ type, text }) => (type === 'table' ? fullReference(text, name) : text))));
     const copies = formulas.map((formula) => (formula === undefined ? undefined : copier(formula)));
     let row = top;
     list.forEach(({ name: column, format, headerFormat }, i) =>

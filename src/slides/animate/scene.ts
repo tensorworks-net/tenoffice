@@ -5,6 +5,7 @@ import type { Drawing, Shape } from '../../core/drawing/model.ts';
 import { transformPath } from '../../core/drawing/geometry/path.ts';
 import { shapesIn } from '../../core/drawing/paint/drawing.ts';
 import { paintText, type TextLayout } from '../../core/drawing/paint/text.ts';
+import { entryOf } from '../../core/entries.ts';
 import { inflate, isNowhere, NOWHERE, sceneBounds, transformRect, union } from '../../core/paint/bounds.ts';
 import { multiply, rectPath, rotation, translation, type GroupItem, type Item, type Matrix, type Paint, type Rect, type Scene } from '../../core/paint/scene.ts';
 import { blockSelectionRects } from '../../core/text/layout.ts';
@@ -39,7 +40,7 @@ export function paintState(presentation: Presentation, slide: Slide, { shapes }:
   return [
     ...paintBackground(sheet, environment),
     ...behind(sheet).flatMap(({ of, shapes: standing }) => standing.flatMap((shape) => paintOn(sheet, of, shape, environment))),
-    ...ownShapes(sheet).flatMap((shape) => { const state = shapes[shape.id]; return state ? paintMoving(sheet, shape, state, environment) : paintOn(sheet, 'slide', shape, environment); }),
+    ...ownShapes(sheet).flatMap((shape) => { const state = entryOf(shapes, shape.id); return state ? paintMoving(sheet, shape, state, environment) : paintOn(sheet, 'slide', shape, environment); }),
   ];
 }
 
@@ -75,8 +76,8 @@ const piecesOf = (slide: Slide): Pieces => {
     const shape = slide.shapes.find(({ id }) => id === target.shape), text = shape?.type === 'shape' ? shape.text : undefined;
     if (!text || by === 'element') return [target];
     const known = pieceMemory.get(text) ?? {}, key = `${by} ${target.shape} ${target.paragraphs}`;
-    if (!known[key]) pieceMemory.set(text, { ...known, [key]: slice(text, target, by) });
-    return pieceMemory.get(text)![key]!;
+    if (!entryOf(known, key)) pieceMemory.set(text, { ...known, [key]: slice(text, target, by) });
+    return entryOf(pieceMemory.get(text)!, key)!;
   });
   return pieces;
 };
@@ -147,7 +148,7 @@ function paintParts(sheet: Sheet, drawing: Drawing, parts: Readonly<Record<strin
     return [
       ...(drawing.background ? shown(paintOn(sheet, 'slide', { ...bare, background: drawing.background, shapes: [] }, environment), back, frame) : []),
       ...shapes.flatMap((shape, index) => {
-        const look = parts[points[index] ?? ''] ?? AT_REST, inner = shape.frame ?? frame;
+        const look = entryOf(parts, points[index] ?? '') ?? AT_REST, inner = shape.frame ?? frame;
         return shown(paintOn(sheet, 'slide', { ...bare, shapes: [shape] }, environment), look, { ...inner, x: frame.x + inner.x, y: frame.y + inner.y });
       }),
     ];

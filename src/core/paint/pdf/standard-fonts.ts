@@ -1,5 +1,6 @@
 // The fonts that every PDF reader has, for text in fonts whose files are not at hand. They have the characters of
 // Windows-1252 and no others.
+import { entryOf } from '../../entries.ts';
 import type { Font } from '../scene.ts';
 
 // The advance widths, in thousandths of the size, of the characters 32 to 255. Slanted sans serifs are as wide as
@@ -88,7 +89,7 @@ export function standardFont({ family, bold = false, italic = false }: Font): St
 const tables = new Map<string, readonly number[]>();
 function widthsOf(font: string): readonly number[] {
   let table = tables.get(font);
-  if (!table) tables.set(font, table = WIDTHS[font]!.trim().split(/\s+/).map(Number));
+  if (!table) tables.set(font, table = entryOf(WIDTHS, font)!.trim().split(/\s+/).map(Number));
   return table;
 }
 
@@ -99,6 +100,6 @@ const SIMPLER: Readonly<Record<string, string>> = { '\u2010': '-', '\u2011': '-'
 function codeOf(character: string): number {
   const special = SPECIAL.indexOf(character);
   if (special >= 0) return 128 + special;
-  const code = (SIMPLER[character] ?? character).charCodeAt(0);
+  const code = (entryOf(SIMPLER, character) ?? character).charCodeAt(0);
   return (code >= 32 && code < 127) || (code >= 160 && code < 256) ? code : 63; // a question mark
 }

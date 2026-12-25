@@ -40,11 +40,12 @@ const note = (problem: string, example: string): void => {
 };
 // Without the places and names, and which sheet it is in.
 const PLACES = /\$?[A-Z]{1,3}\$?\d+(:\$?[A-Z]{1,3}\$?\d+)?|\d+|"[^"]*"/g;
-const general = (problem: string): string => problem.replace(PLACES, '#').replace(/^.*?: /, '').slice(0, 100);
+const general = (problem: string): string => problem.replace(PLACES, '#').replace(/#( #)+/g, '#').replace(/^.*?: /, '').slice(0, 100);
 
 // Values and formulas that a file did not keep.
 function* lost(before: Workbook, after: Workbook): Generator<string> {
-  for (const [i, { name, grid }] of before.sheets.entries()) {
+  for (const [i, { name, grid, type }] of before.sheets.entries()) {
+    if (type === 'chartsheet') continue;   // it has no cells in a file
     const now = after.sheets[i]?.grid;
     if (!now) yield `${name}: there is no such sheet`;
     else for (const [row, column, { value, formula }] of grid.cells()) {

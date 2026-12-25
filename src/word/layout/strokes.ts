@@ -1,5 +1,6 @@
 // How the styles of borders look: as one or several strokes side by side, some of them dashed. Shared by the borders of
 // paragraphs, cells, tables and pages.
+import { entryOf } from '../../core/entries.ts';
 import { solid, type Item, type Paint, type PathData } from '../../core/paint/scene.ts';
 import type { Rgba } from '../../core/color.ts';
 import type { BorderLine } from '../../core/text/properties.ts';
@@ -29,7 +30,7 @@ const DASHES: Readonly<Record<string, readonly number[]>> = {
   dotted: [1, 1], dashed: [4, 4], dashSmallGap: [4, 1], dotDash: [4, 2, 1, 2], dotDotDash: [4, 2, 1, 2, 1, 2], dashDotStroked: [4, 2, 1, 2],
 };
 
-const partsOf = ({ style, width }: BorderLine): readonly number[] => STYLES[style]?.(width) ?? [width];
+const partsOf = ({ style, width }: BorderLine): readonly number[] => entryOf(STYLES, style)?.(width) ?? [width];
 
 export const isVisible = (line: BorderLine | undefined): line is BorderLine => line !== undefined && line.style !== 'none'
   && line.style !== 'nil' && line.width > 0;
@@ -42,7 +43,7 @@ export const thicknessOf = (line: BorderLine | undefined): number =>
 export function strokeSide(line: BorderLine, color: Rgba, x: number, y: number, length: number, inward: 'down' | 'up' | 'right'
   | 'left'): Item[] {
   const items: Item[] = [], upright = inward === 'left' || inward === 'right', sign = inward === 'down' || inward === 'right' ? 1 : -1;
-  const dash = DASHES[line.style], waves = line.style === 'wave' || line.style === 'doubleWave';
+  const dash = entryOf(DASHES, line.style), waves = line.style === 'wave' || line.style === 'doubleWave';
   let across = 0;
   for (const [i, part] of partsOf(line).entries()) {
     if (i % 2 === 0) {
@@ -86,5 +87,5 @@ function shade(style: string, color: Rgba, inward: 'down' | 'up' | 'right' | 'le
 }
 
 // Page borders may also be made of little pictures (apples, hearts…), which the file only names.
-export const drawnStyle = (style: string): boolean => style in STYLES || style in DASHES || PLAIN.has(style);
+export const drawnStyle = (style: string): boolean => Object.hasOwn(STYLES, style) || Object.hasOwn(DASHES, style) || PLAIN.has(style);
 const PLAIN: ReadonlySet<string> = new Set(['single', 'thick', 'wave', 'inset', 'outset']);

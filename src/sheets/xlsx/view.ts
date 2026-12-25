@@ -1,4 +1,5 @@
 // What a sheet says before and beside its cells: how it is shown, its columns, what is protected, which errors are fine.
+import { entryOf } from '../../core/entries.ts';
 import { attribute, child, elements, xml, type XmlElement } from '../../core/package/xml.ts';
 import type { Grid, GridBuilder } from '../grid.ts';
 import { MAX_COLUMNS } from '../grid.ts';
@@ -98,8 +99,8 @@ const ACTIONS: Readonly<Record<string, boolean>> = {
 export function readProtection(sheet: XmlElement): Sheet['protection'] {
   const element = child(sheet, 'x:sheetProtection');
   if (!element || !isYes(attribute(element, 'sheet'))) return undefined;
-  const allowed = Object.keys(ACTIONS).filter((action) => { const value = attribute(element, action); return !(value === undefined ? ACTIONS[action] : isYes(value)); });
-  const rest = Object.entries(element.attributes).filter(([name]) => name !== 'sheet' && !(name in ACTIONS));
+  const allowed = Object.keys(ACTIONS).filter((action) => { const value = attribute(element, action); return !(value === undefined ? entryOf(ACTIONS, action) : isYes(value)); });
+  const rest = Object.entries(element.attributes).filter(([name]) => name !== 'sheet' && !(Object.hasOwn(ACTIONS, name)));
   return { allowed, ...(rest.length && keepText({ name: element.name, attributes: Object.fromEntries(rest), children: [] })) };
 }
 
@@ -124,7 +125,7 @@ export const writeProtectedRanges = (list: Sheet['protectedRanges']): XmlElement
 
 export function readIgnoredErrors(sheet: XmlElement): Sheet['ignoredErrors'] {
   const errors = [...elements(child(sheet, 'x:ignoredErrors'), 'x:ignoredError')].map(({ attributes: { sqref = '', ...kinds } }) =>
-    ({ ranges: sqref, kinds: Object.keys(kinds).filter((kind) => isYes(kinds[kind]) && !isUnknown(kind)) }));
+    ({ ranges: sqref, kinds: Object.keys(kinds).filter((kind) => isYes(entryOf(kinds, kind)) && !isUnknown(kind)) }));
   return errors.length ? errors : undefined;
 }
 

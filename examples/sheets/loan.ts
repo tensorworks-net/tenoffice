@@ -1,5 +1,5 @@
-// A loan and how it is paid back: names in formulas, input cells that take only what makes sense, and a chart.
-// `node examples/sheets/loan.ts` writes loan.xlsx here. Change a yellow cell in Excel, and all of it follows.
+// A loan and how it is paid back: names in formulas, and input cells that take only what makes sense. `node
+// examples/sheets/loan.ts` writes loan.xlsx here. Change one of the orange cells in Excel, and all the rest follows.
 import { writeFile } from 'node:fs/promises';
 import { calculate } from '../../src/sheets/formula/index.ts';
 import { createWorkbook, write, type NewCell } from '../../src/sheets/index.ts';
@@ -47,7 +47,6 @@ export const loan = await calculate(createWorkbook({
       { ranges: 'C5', type: 'whole', operator: 'between', formulas: ['1', String(LONGEST)], prompt: { title: 'Years', message: `From 1 to ${LONGEST}.` } },
       { ranges: 'C6', type: 'date', operator: 'greaterThanOrEqual', formulas: ['DATE(2020,1,1)'] },
     ],
-    charts: [{ kind: 'area', title: 'What is left to pay', data: `B12:B${last},F12:F${last}`, at: 'H3:P19' }],
     view: { frozenRows: 12 },
     page: { fitWidth: 1, fitHeight: 0, footer: '&RPage &P of &N' },
     printArea: `A1:F${last}`, printTitles: '12:12',

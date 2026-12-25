@@ -1,5 +1,6 @@
 // Puts back what was kept of the file: see ../kept.ts.
 import type { KeptPart } from '../../../core/document/document.ts';
+import { entryOf } from '../../../core/entries.ts';
 import { readCfb, type CfbSource } from '../../../core/package/cfb.ts';
 import type { Workbook } from '../../model.ts';
 import { FORMAT, partName, renumberFormats, STORAGES, type Group } from '../kept.ts';
@@ -21,7 +22,7 @@ export class Kept {
   }
 
   write({ out }: RecordWriter, group: Group, sheet?: string): void {
-    const part = this.#parts[partName(group, sheet)];
+    const part = entryOf(this.#parts, partName(group, sheet));
     if (part) out.bytes(renumberFormats(part.data, this.#formatNumber));
   }
 

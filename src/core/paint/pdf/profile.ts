@@ -1,5 +1,6 @@
 // The color profile that is in a picture: what its numbers mean (ICC.1). Office and browsers go by it, and most phones make
 // photos whose colors look dull without it, so a PDF needs it as well.
+import { entryOf } from '../../entries.ts';
 import { ascii, isJpeg, segments } from '../../image/jpeg.ts';
 import { isPng, readPng } from '../../image/png.ts';
 import { concat } from '../../package/bytes.ts';
@@ -31,4 +32,4 @@ const CHANNELS: Readonly<Record<string, number>> = { 'GRAY': 1, 'RGB ': 3, 'CMYK
 const DEVICES = ['mntr', 'scnr', 'prtr', 'spac'];
 
 const channelsOf = (profile: Uint8Array): number | undefined =>
-  (profile.length > 128 && ascii(profile, 36, 4) === 'acsp' && DEVICES.includes(ascii(profile, 12, 4)) ? CHANNELS[ascii(profile, 16, 4)] : undefined);
+  (profile.length > 128 && ascii(profile, 36, 4) === 'acsp' && DEVICES.includes(ascii(profile, 12, 4)) ? entryOf(CHANNELS, ascii(profile, 16, 4)) : undefined);

@@ -123,22 +123,20 @@ function numberLayout(section: Section): NumberLayout {
   if (layout) return layout;
   const { parts } = section, places = { whole: [] as number[], fraction: [] as number[], exponent: [] as number[] };
   let where: keyof typeof places = 'whole', power = 0, groups = false, commas = 0;
+  const point = parts.findIndex(({ type }) => type === 'point');
   parts.forEach(({ type }, i) => {
-    if (type === 'digit') {
-      if (commas && where === 'whole') groups = true;
-      commas = 0;
-      places[where].push(i);
-    } else if (type === 'point' && where === 'whole') where = 'fraction';
+    if (type === 'digit') places[where].push(i);
+    else if (type === 'point' && where === 'whole') where = 'fraction';
     else if (type === 'exponent') where = 'exponent';
     else if (type === 'percent') power += 2;
-    else if (type === 'comma' && parts[i - 1]?.type !== 'literal') commas++;
-    // Commas behind the last digit before the point divide by a thousand each, as those behind the last one of all.
-    if (commas && (type === 'point' || i === parts.length - 1 || !['digit', 'comma'].includes(parts[i + 1]!.type)) && places.whole.length + places.fraction.length) {
-      if (type !== 'comma' || !['digit', 'comma'].includes(parts[i + 1]?.type ?? '')) {
-        power -= 3 * commas;
-        commas = 0;
-      }
-    }
+    if (type !== 'comma') return;
+    commas++;
+    const next = parts[i + 1]?.type;
+    if (next === 'comma') return;
+    // Between two digits they ask for groups; behind the last one before the point, or of all, they divide by a thousand each.
+    if (next === 'digit') groups ||= where === 'whole';
+    else if (!parts.slice(i + 1, where === 'whole' && point >= 0 ? point : undefined).some((part) => part.type === 'digit') && places.whole.length + places.fraction.length) power -= 3 * commas;
+    commas = 0;
   });
   layouts.set(section, (layout = { parts, ...places, power, groups }));
   return layout;
@@ -177,18 +175,20 @@ function digitTexts(decimal: Decimal, { parts, whole, fraction, groups }: Number
   return { texts, isZero: decimal.whole === '' && !/[1-9]/.test(decimal.fraction) };
 }
 
-// The exponent is a multiple of how many digits there are before the point.
+// The exponent is a multiple of how many digits there are before the point. Percent signs and commas are only shown, a zero
+// fills all places before the point and that of the exponent, and the exponent's sign stands before its first digit.
 function scientificTexts(value: number, layout: NumberLayout, separators: Separators): { texts: Map<number, string>; isZero: boolean } {
-  const { parts, whole, fraction, exponent, power } = layout, step = Math.max(1, whole.length);
-  let shift = whole.length ? Math.floor((magnitude(value) + power) / step) * step : magnitude(value) + power + 1;
-  if (value === 0) shift = 0;
-  let decimal = toDecimal(value, power - shift, fraction.length);
-  if (decimal.whole.length > whole.length) decimal = toDecimal(value, power - (shift += step), fraction.length); // 9.99 became 10.0
-  const result = digitTexts(decimal, layout, separators), { texts } = result;
-  putWhole(texts, shift === 0 ? '' : String(Math.abs(shift)), parts, exponent);
-  const sign = parts.findIndex(({ type }) => type === 'exponent');
-  texts.set(sign, shift < 0 ? 'E-' : parts[sign]!.text === 'E+' ? 'E+' : 'E');
-  return result;
+  const { parts, whole, fraction, exponent } = layout, step = Math.max(1, whole.length);
+  let shift = value === 0 ? 0 : whole.length ? Math.floor(magnitude(value) / step) * step : magnitude(value) + 1;
+  let decimal = toDecimal(value, -shift, fraction.length);
+  if (decimal.whole.length > whole.length) decimal = toDecimal(value, -(shift += step), fraction.length); // 9.99 became 10.0
+  const result = digitTexts(value === 0 ? { ...decimal, whole: '0'.repeat(whole.length) } : decimal, layout, separators), { texts } = result;
+  putWhole(texts, String(Math.abs(shift)), parts, exponent);
+  const mark = parts.findIndex(({ type }) => type === 'exponent'), { text } = parts[mark]!, first = exponent[0];
+  const sign = shift < 0 ? '-' : text.endsWith('+') ? '+' : '';
+  texts.set(mark, first === undefined ? text[0]! + sign : text[0]!);
+  if (first !== undefined) texts.set(first, sign + texts.get(first)!);
+  return { ...result, isZero: value === 0 || result.isZero };
 }
 
 // ---- fractions ----

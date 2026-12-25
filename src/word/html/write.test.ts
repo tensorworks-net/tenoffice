@@ -112,6 +112,43 @@ test('items that are further in than others take their signs with them, and what
   expect(starts).toEqual([36, 18, 54, 18]);
 });
 
+test('a paragraph has the look of most of its text', () => {
+  const small = { size: 8, sizeComplex: 8 }, red = { ...small, color: { rgb: 'FF0000' } };
+  expect(writeFragment(documentOf(paragraph([run('most of it', small), run('a'), run('b', red)])))).toMatch(/^<p style="[^"]*font-size:8pt[^"]*">most of it<span style="font-size:\d+pt">a<\/span><span style="color:#ff0000">b<\/span><\/p>$/);
+  // An empty one is as high as its mark.
+  expect(writeFragment(documentOf({ ...paragraph([]), mark: small }))).toMatch(/^<p style="[^"]*font-size:8pt[^"]*"><br><\/p>$/);
+});
+
+test('the number of an item has the look of its text, whatever else is in the item', () => {
+  const small = { size: 8, sizeComplex: 8 }, item = (text: string, level = 0): Paragraph => paragraph([run(text, small)], { list: { id: '1', level }, indentStart: 36 * (level + 1), indentFirst: -18 });
+  const levels = [0, 1].map(() => ({ start: 1, format: 'decimal', text: '%1.' })), lists = { listDefinitions: { a: { type: 'hybrid', levels } }, lists: { 1: { definition: 'a' } } } as const;
+  const text = writeFragment({ ...documentOf(item('a'), paragraph([run('more', small)], { indentStart: 36 }), paragraph([run('large')], { indentStart: 36 })), ...lists });
+  expect(text).toMatch(/<li style="[^"]*font-size:8pt[^"]*"><p style="margin:0 0 8pt">a<\/p><p style="margin:0 0 8pt">more<\/p><p style="font-size:\d+pt;margin:0 0 8pt">large<\/p><\/li>/);
+});
+
+test('what hangs out of a paragraph with borders is within them', () => {
+  const line = { style: 'single', width: 1 } as const, box = { borderTop: line, borderBottom: line, borderStart: line, borderEnd: line };
+  expect(writeFragment(documentOf(paragraph('a', { ...box, indentStart: 36, indentFirst: -18 })))).toMatch(/^<div style="margin-right:-1pt;margin-left:17pt;border:1pt solid #000000"><p style="[^"]*text-indent:-18pt;margin:0 0 8pt 18pt">a<\/p><\/div>$/);
+});
+
+test('borders do not move the text beside them', () => {
+  const line = { style: 'single', width: 1.5, space: 7 } as const, document = documentOf(paragraph('a', { borderStart: line, borderEnd: line })), text = writeFragment(document), { props } = read(text).body.blocks.find(isParagraph)!;
+  expect(text).toMatch(/margin:0 -8.5pt 8pt/);
+  expect([props.indentStart ?? 0, props.indentEnd ?? 0]).toEqual([0, 0]);
+});
+
+test('code that is aligned otherwise is another piece', () => {
+  const source = '<pre style="text-align:center">a</pre><pre>b</pre><pre>c</pre>';
+  expect(writeFragment(read(source)).match(/<pre.*?<\/pre>/gs)!.map((each) => each.replace(/<[^>]*>/g, ''))).toEqual(['a', 'b\nc']);
+});
+
+test('code has its own font and size, whatever browsers have for it', () => {
+  const page = read('<body style="font-size:10pt"><p>a <code style="font-size:10pt">b</code></p><pre style="font-size:10pt"><code style="font:inherit">c</code></pre>'), text = writeFragment(page);
+  expect(text).toMatch(/<code style="font-family:Courier New,monospace;font-size:10pt">b<\/code>/);
+  expect(text).toMatch(/<pre style="font-family:Courier New,monospace;font-size:10pt[^"]*"><code style="font:inherit">c<\/code><\/pre>/);
+  expect(writeFragment(read(text))).toBe(text);
+});
+
 test('an item that shows no sign is a paragraph in its place', () => {
   const levels = [{ start: 1, format: 'none', text: '' }], document: WordDocument = { ...documentOf(paragraph('a', { list: { id: '1', level: 0 }, indentStart: 36, indentFirst: -18 })), listDefinitions: { a: { type: 'hybrid', levels } }, lists: { 1: { definition: 'a' } } };
   expect(writeFragment(document)).toMatch(/^<p style="[^"]*margin:0 0 8pt 36pt[^>]*>a<\/p>$/);

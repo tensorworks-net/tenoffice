@@ -1,6 +1,7 @@
 // What a document says about all text has no place in this format but in the styles that are based on nothing. There it wins
 // over the style of a table, which it does not where it stands by itself. Text in tables that would look different for it
 // says itself what it looked like.
+import { entryOf } from '../../core/entries.ts';
 import { equal } from '../../core/equal.ts';
 import type { CharacterProps } from '../../core/text/properties.ts';
 import type { Inline, Paragraph } from '../../core/text/text.ts';
@@ -18,7 +19,7 @@ export function asWritten(document: WordDocument): WordDocument {
   return {
     ...document, defaults: { character: font ? { font } : {}, paragraph: {} }, settings: { ...settings, compatibility },
     styles: Object.fromEntries(Object.entries(styles).map(([id, style]) =>
-      [id, style.type === 'paragraph' && styles[style.basedOn ?? ''] === undefined ? onDefaults(style, { character, paragraph }) : style])),
+      [id, style.type === 'paragraph' && entryOf(styles, style.basedOn ?? '') === undefined ? onDefaults(style, { character, paragraph }) : style])),
   };
 }
 

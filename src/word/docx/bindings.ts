@@ -3,10 +3,12 @@
 // otherwise Word would undo the change.
 import type { DocumentProperties } from '../../core/document/document.ts';
 import { propertyOf } from '../../core/document/ooxml-properties.ts';
+import { entryOf } from '../../core/entries.ts';
 import { namespaces, prefixOf } from '../../core/package/namespaces.ts';
 import type { Package } from '../../core/package/opc.ts';
 import { child, isElement, textContent, xml, type XmlElement, type XmlNode } from '../../core/package/xml.ts';
-import { formatDate } from '../fields/pictures.ts';
+import { CHECKED, UNCHECKED } from '../content.ts';
+import { formatDate, isoDate } from '../fields/pictures.ts';
 import type { ControlStart } from '../model.ts';
 import { isOn } from './codec.ts';
 import { fullDate } from './values.ts';
@@ -57,7 +59,7 @@ const scopeIn = ({ attributes }: XmlElement, around: Scope): Scope => {
 };
 function isNamed(name: string, { name: wanted, uri }: Step, scope: Scope): boolean {
   const colon = name.indexOf(':'), prefix = name.slice(0, Math.max(colon, 0));
-  return name.slice(colon + 1) === wanted && (uri === undefined || uri === (scope[prefix] ?? namespaces[prefix] ?? ''));
+  return name.slice(colon + 1) === wanted && (uri === undefined || uri === (entryOf(scope, prefix) ?? entryOf(namespaces, prefix) ?? ''));
 }
 
 // The first there is in `parent`, going by `steps`.
@@ -66,7 +68,7 @@ function find(parent: XmlElement, steps: readonly Step[], anywhere: boolean, sco
   if (!step) return parent.children.some(isElement) ? undefined : { value: textContent(parent), trail };
   if (step.attribute) {
     const attribute = Object.keys(parent.attributes).find((name) => isNamed(name, step, name.includes(':') ? scope : NO_SCOPE));
-    return attribute === undefined || rest.length ? undefined : { value: parent.attributes[attribute]!, trail, attribute };
+    return attribute === undefined || rest.length ? undefined : { value: entryOf(parent.attributes, attribute)!, trail, attribute };
   }
   let count = 0;
   for (const [index, node] of parent.children.entries()) {
@@ -155,13 +157,8 @@ export class Stores {
 
 // ---- values and what is shown for them ----
 
-// The first ten or nineteen letters count: dates of controls are of no time zone, whatever they say.
-const dateOf = (text: string): Date | undefined => {
-  const [, day, time = 'T00:00:00'] = /^(\d{4}-\d\d-\d\d)(T\d\d:\d\d:\d\d)?/.exec(text) ?? [], date = new Date(`${day}${time}`);
-  return day === undefined || Number.isNaN(date.getTime()) ? undefined : date;
-};
 const showDate = ({ value = '', format, language }: NonNullable<ControlStart['date']>): string | undefined => {
-  const date = dateOf(value);
+  const date = isoDate(value);
   return date && formatDate(date, format || 'M/d/yyyy', language ?? 'en-US');
 };
 
@@ -186,16 +183,16 @@ const KINDS: Partial<Record<ControlStart['kind'], Kind>> = {
     store: (text, { items }) => items?.find((item) => item.text === text)?.value ?? text,
   },
   checkbox: {
-    show: (value, { symbols }) => {
+    show(value, { symbols = { checked: CHECKED, unchecked: UNCHECKED } }) {
       const checked = isOn(value.trim().toLowerCase());
-      return { text: (checked ? symbols?.checked.text : symbols?.unchecked.text) ?? (checked ? '\u2612' : '\u2610'), props: { checked } };
+      return { text: (checked ? symbols.checked : symbols.unchecked).text, props: { checked } };
     },
     store: (_, { checked = false }, before) => (/^[01]$/.test(before) ? String(Number(checked)) : String(checked)),
   },
   date: {
     show: (value, { date }) => {
       const now = { ...date, value: fullDate(value.trim()) }, text = date?.stored === 'text' ? value : showDate(now);
-      return text === undefined ? undefined : { text, ...(dateOf(now.value) && { props: { date: now } }) };
+      return text === undefined ? undefined : { text, ...(isoDate(now.value) && { props: { date: now } }) };
     },
     store: (text, { date }) => (!date?.value || date.stored === 'text' || showDate(date) !== text ? text : date.stored === 'date' ? date.value.slice(0, 10) : fullDate(date.value).slice(0, 19)),
   },
@@ -213,7 +210,7 @@ function textOf(nodes: readonly XmlNode[]): string {
   for (const node of nodes) {
     if (!isElement(node) || GONE.has(node.name) || PROPS.test(node.name)) continue;
     if (node.name === 'w:p' && paragraphs++) text += '\n';
-    text += node.name === 'w:t' ? textContent(node) : CHARACTERS[node.name] ?? textOf(node.children);
+    text += node.name === 'w:t' ? textContent(node) : entryOf(CHARACTERS, node.name) ?? textOf(node.children);
   }
   return text;
 }

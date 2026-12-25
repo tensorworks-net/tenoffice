@@ -1,5 +1,6 @@
 // The lists of a page. HTML has lists within lists, each with a kind of its own; Word has a list with nine levels. So a list
 // that stands in no other makes one of Word's, and those within it are its levels, for as long as they fit.
+import { entryOf, setEntry } from '../../core/entries.ts';
 import type { XmlElement } from '../../core/package/xml.ts';
 import type { AtRule } from '../../core/html/css.ts';
 import type { Style } from '../../core/html/style.ts';
@@ -29,13 +30,13 @@ const FORMATS: Readonly<Record<string, string>> = {
 const SHAPES: Readonly<Record<string, { readonly text: string; readonly font?: string }>> = { disc: BULLETS[0], circle: BULLETS[1], square: BULLETS[2] };
 
 // By what CSS calls it.
-export function levelOf(type: string | undefined, level: number, isOrdered: boolean): ListLevel {
+export function levelOf(type: string | undefined, level: number, isOrdered: boolean, value?: number): ListLevel {
   if (type === undefined) return isOrdered ? number(level, 'decimal') : bullet(level);
   if (type === 'none') return { start: 1, format: 'none', text: '', ...indent(level) };
-  const shape = SHAPES[type], own = /^["']/.test(type) ? unquote(type).trim() : undefined;
-  if (own !== undefined) return isOrdered ? guess(own, undefined, level) : bullet(level, { text: own });
+  const shape = entryOf(SHAPES, type), own = /^["']/.test(type) ? unquote(type).trim() : undefined;
+  if (own !== undefined) return isOrdered ? guess(own, undefined, level, value) : bullet(level, { text: own });
   if (shape) return bullet(level, shape);
-  return FORMATS[type] ? number(level, FORMATS[type]) : isOrdered ? number(level, 'decimal') : bullet(level);
+  return entryOf(FORMATS, type) ? number(level, entryOf(FORMATS, type)) : isOrdered ? number(level, 'decimal') : bullet(level);
 }
 
 export interface OpenList {
@@ -58,8 +59,8 @@ export class Lists {
 
   #add(levels: readonly ListLevel[], type: ListDefinition['type'] = 'hybrid'): string {
     const id = String(Object.keys(this.lists).length + 1);
-    this.definitions[id] = { type, levels };
-    this.lists[id] = { definition: id };
+    setEntry(this.definitions, id, { type, levels });
+    setEntry(this.lists, id, { definition: id });
     this.#claimed.set(id, new Set());
     return id;
   }
@@ -71,7 +72,7 @@ export class Lists {
     if (kix) return this.#again(`${kix[1]} ${isOrdered}`, Math.min(LEVELS - 1, Number(kix[2])), own, isOrdered, /\bstart\b/.test(attributes.class!) && kix[2] === '0');
     // A second list in the same item would go on counting.
     if (around && !isSecond && this.#claim(around.id, depth, own)) return { id: around.id, level: depth, isOrdered };
-    const base = around && this.definitions[this.lists[around.id]!.definition]?.levels;
+    const base = around && entryOf(this.definitions, entryOf(this.lists, around.id)!.definition)?.levels;
     const id = this.#add(base ? base.map((other, i) => (i === depth ? own : other)) : Array.from({ length: LEVELS }, (_, i) => (i === depth ? own : isOrdered ? number(i) : bullet(i))));
     this.#claimed.set(id, new Set([depth]));
     return { id, level: depth, isOrdered };
@@ -89,7 +90,7 @@ export class Lists {
 
   // Whether the level is free or looks like that anyway.
   #claim(id: string, level: number, look: ListLevel): boolean {
-    const claimed = this.#claimed.get(id), definition = this.definitions[this.lists[id]!.definition];
+    const claimed = this.#claimed.get(id), definition = entryOf(this.definitions, entryOf(this.lists, id)!.definition);
     if (!claimed || !definition) return false;
     if (claimed.has(level)) return equal(definition.levels[level], look);
     definition.levels = definition.levels.map((other, i) => (i === level ? look : other));
@@ -100,14 +101,14 @@ export class Lists {
   // From this item on, counting goes on from a number that it says itself.
   restart({ id, level, isOrdered }: OpenList, start: number): OpenList {
     const next = String(Object.keys(this.lists).length + 1);
-    this.lists[next] = { definition: this.lists[id]!.definition, overrides: { [level]: { start } } };
+    setEntry(this.lists, next, { definition: entryOf(this.lists, id)!.definition, overrides: { [level]: { start } } });
     this.#claimed.set(next, this.#claimed.get(id) ?? new Set());
     return { id: next, level, isOrdered };
   }
 
   // How far in the text of a level is.
   indentOf({ id, level }: { readonly id: string; readonly level: number }): number {
-    return this.definitions[this.lists[id]?.definition ?? '']?.levels[level]?.paragraph?.indentStart ?? STEP * (level + 1);
+    return entryOf(this.definitions, entryOf(this.lists, id)?.definition ?? '')?.levels[level]?.paragraph?.indentStart ?? STEP * (level + 1);
   }
 
   // ---- Word's ----
@@ -142,7 +143,7 @@ const WORD_FORMATS: Readonly<Record<string, string>> = {
   ordinal: 'ordinal', 'text': 'cardinalText', 'ordinal-text': 'ordinalText', 'hebrew': 'hebrew1',
 };
 function wordLevel(own: Style, level: number): ListLevel {
-  const format = WORD_FORMATS[own['mso-level-number-format'] ?? ''] ?? 'decimal', text = own['mso-level-text'], start = cssLength(own['margin-left']), first = cssLength(own['text-indent']), font = fontOf(own['font-family']);
+  const format = entryOf(WORD_FORMATS, own['mso-level-number-format'] ?? '') ?? 'decimal', text = own['mso-level-text'], start = cssLength(own['margin-left']), first = cssLength(own['text-indent']), font = fontOf(own['font-family']);
   const suffix = own['mso-level-suffix'], align = own['mso-level-number-position'], size = cssLength(own['font-size']) ?? 12, { size: _, sizeComplex: _1, ...character } = characterOf(own, size, {});
   const written = text === undefined ? (format === 'bullet' ? '\uf0b7' : `%${level + 1}.`) : unquote(text).replace(/\\(.)/g, '$1');
   return {
@@ -160,32 +161,33 @@ const SIGNS = ['decimal', 'lowerRoman', 'upperRoman', 'lowerLetter', 'upperLette
 const PIECES = /\d+(?:st|nd|rd|th)(?!\p{L})|\p{Nd}+|第|[一二三四五六七八九十百]+|[\p{L}\p{M}]+|\p{No}/gu, MOST = 50;
 let formats: Map<string, string> | undefined;
 
+const plainNumber = (value: number, format: string): string => formatNumber(value, format).replace(/\u200c/g, '');
+
 // The format of a number as it is written, that in which it is the smallest: 'v' is five and 'c' is three.
 function formatOf(piece: string): string | undefined {
-  if (/^\d+$/.test(piece)) return 'decimal';
+  if (/^\d+$/.test(piece)) return /^0\d$/.test(piece) ? 'decimalZero' : 'decimal';
   if (!formats) {
     formats = new Map();
     for (let value = 1; value <= MOST; value++) for (const format of SIGNS) {
-      const text = formatNumber(value, format).replace(/\u200c/g, '');
+      const text = plainNumber(value, format);
       if (!formats.has(text)) formats.set(text, format);
     }
   }
   return formats.get(piece);
 }
 
-// The level that has this sign: '1.', '(b)', 'Article 2', '第三章'.
-function guess(sign: string, font: string | undefined, level: number): ListLevel {
-  const text = sign.replace(/[\s\u00a0]+/g, ' ').trim(), isSymbol = font !== undefined && isSymbolFont(font), pieces = text.match(PIECES) ?? [];
-  if (isSymbol) return bullet(level, { text: toSymbols(text), font });
+// The level that has this sign: '1.', '(b)', 'Article 2', '第三章'. `value` is the number that is in it, if that is known.
+function guess(sign: string, font: string | undefined, level: number, value?: number): ListLevel {
+  const text = sign.replace(/[\s\u00a0]+/g, ' ').trim(), pieces = text.match(PIECES) ?? [];
+  if (font !== undefined && isSymbolFont(font)) return bullet(level, { text: toSymbols(text), font });
   if (text === 'o' || !text) return bullet(level, BULLETS[text ? 1 : 0]);
   if (!pieces.length) return bullet(level, { text });
-  const numbers = pieces.filter(formatOf), format = numbers.length ? formatOf(numbers.at(-1)!)! : 'none';
+  const formats = pieces.map(formatOf), last = formats.findLastIndex(Boolean), said = value === undefined ? -1 : formats.findLastIndex((format, i) => format && plainNumber(value, format) === pieces[i]), own = said < 0 ? last : said;
   // '2.1.' has the number of the level above, if there is one.
-  let left = numbers.length, own = level - left + 1;
-  const hasAbove = own >= 0;
-  return { ...number(level, format), text: text.replace(PIECES, (piece) => {
-    if (!formatOf(piece)) return piece;
-    left--; own++;
-    return left && !hasAbove ? piece : `%${own}`;
+  const above = [...formats.keys()].filter((i) => i < own && formats[i]), first = level - above.length + 1;
+  let i = -1;
+  return { ...number(level, formats[own] ?? 'none'), text: text.replace(PIECES, (piece) => {
+    i++;
+    return i === own ? `%${level + 1}` : first > 0 && above.includes(i) ? `%${first + above.indexOf(i)}` : piece;
   }) };
 }

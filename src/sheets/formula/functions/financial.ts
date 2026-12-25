@@ -1,4 +1,5 @@
 // Money over time: loans, savings, rates of return, depreciation. What is paid is negative, what is received positive.
+import { entryOf } from '../../../core/entries.ts';
 import type { CellError } from '../../model.ts';
 import { toNumber } from '../coerce.ts';
 import { solveFor } from '../numeric/quantile.ts';
@@ -161,7 +162,7 @@ const slope = (value: (x: number) => number, x: number, scale = x): number => {
 const GREEK_NAMES: Readonly<Record<string, string>> = { '': 'value', v: 'value', d: 'delta', g: 'gamma', t: 'theta', e: 'vega', o: 'volga', r: 'rho' };
 const greek = (name = '', price: Pricing, market: Market): Answer => {
   const lower = name.toLowerCase();
-  const found = GREEKS[lower] ?? GREEKS[GREEK_NAMES[lower] ?? ''];
+  const found = entryOf(GREEKS, lower) ?? entryOf(GREEKS, entryOf(GREEK_NAMES, lower) ?? '');
   return found && market.spot > 0 && market.volatility > 0 && market.time > 0 ? found(price, market) : VALUE;
 };
 

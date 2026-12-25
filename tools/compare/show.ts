@@ -19,7 +19,7 @@ export async function show({ file, page, output, height }: Task & { type: 'show'
   let ours: Pixels | undefined, trouble = '';
   try {
     const opened = await readDocument(file);
-    const pages = await layOut(opened, page + 1, { now: rendered ? new Date(rendered) : undefined });
+    const pages = await layOut(opened, page + 1, { now: rendered ? new Date(rendered) : undefined, likeLibreOffice: known });
     if (pages[page]) [ours] = await rasterized(pdfOf([pages[page]], await picturesOf(opened, [pages[page]])), dpi);
     else trouble = `we have only ${pages.length} pages`;
   } catch (error) {

@@ -1,5 +1,6 @@
 // The control words that say what a group is for. What is not here and has \* before it is passed over with all that is in
 // it, as the specification wants it.
+import { entryOf } from '../../core/entries.ts';
 import { capture, captureData, type Destination } from './destination.ts';
 import { contentsEntry, fieldCode, fieldData, fieldGroup, fieldResult, formField, indexEntry } from './fields.ts';
 import { authorTable, colorTable, fontTable, info, userProperties, variable } from './header.ts';
@@ -28,7 +29,7 @@ const through = (reader: Reader): Destination => {
 
 // Formatting as it was before a change that is tracked: what is now, but for what is said here.
 const oldProperties = (reader: Reader, kind: 'character' | 'paragraph'): Destination => ({
-  word: (name, value) => (Object.hasOwn(ACTIONS, name) ? (ACTIONS[name]!(reader, value), true) : property(reader, name, value)),
+  word: (name, value) => (Object.hasOwn(ACTIONS, name) ? (entryOf(ACTIONS, name)!(reader, value), true) : property(reader, name, value)),
   close(group) {
     if (kind === 'character') {
       const { before: _, changedBy: _1, changedAt: _2, ...before } = group.character;
@@ -135,7 +136,7 @@ function rowApart(reader: Reader, done: (row: RawRow) => void): Destination {
 }
 
 export function enter(reader: Reader, name: string, value: number | undefined): Destination | null | undefined {
-  const found = Object.hasOwn(DESTINATIONS, name) ? DESTINATIONS[name] : undefined;
+  const found = entryOf(DESTINATIONS, name);
   // Words of one table that mean something else in another: a table of fonts has names for fonts that are not there.
   if (!found || (name === 'falt' && reader.group.destination.codepage)) return undefined;
   return found(reader, value, name);

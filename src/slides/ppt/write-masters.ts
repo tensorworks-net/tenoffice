@@ -5,6 +5,7 @@ import type { Media } from '../../core/document/document.ts';
 import type { Drawing, ListStyle, Placeholder } from '../../core/drawing/model.ts';
 import { cascadeCharacter, cascadeParagraph } from '../../core/drawing/paint/paragraphs.ts';
 import { resolveColor } from '../../core/color.ts';
+import { entryOf } from '../../core/entries.ts';
 import { bytes, concat, utf16, writeContainer, writeRecord } from '../../core/ole/records.ts';
 import type { Layout, Master, Presentation } from '../model.ts';
 import { backgroundOf, onLayout, sheetOfLayout, sheetOfMaster, type Sheet } from '../resolve/index.ts';
@@ -130,7 +131,7 @@ export function writeMasters(context: MasterContext): WrittenMasters {
       };
     };
     const own = shared(sheet, master.shapes ?? []), within = (master.layouts ?? []).flatMap((id, at) => {
-      const layout = presentation.layouts[id];
+      const layout = entryOf(presentation.layouts, id);
       return layout ? [{ id, layout, number: at + 1, ...writeRoundTripLayout(layout, at + 1, media) }] : [];
     });
     const timing = master.timing && writeRoundTripTiming(master.timing, media, { write: (shape) => own.page.shapes.get(shape) ?? 0 });

@@ -7,13 +7,15 @@
 // It follows Svelte's store contract, with the document as its value.
 import { get, type Op } from '../document/op.ts';
 import type { Change, Version } from './change.ts';
-import { Replica, type Anchor, type PlaceIn } from './replica.ts';
+import type { Refused } from './check.ts';
+import { Replica, type Anchor, type PlaceIn, type ReplicaOptions } from './replica.ts';
 
 export interface EditorOptions<D = unknown> {
-  readonly client?: number;              // default: a random one
+  readonly client?: number;              // default: a random one, which is best
+  readonly epoch?: number;               // a number for the document that everyone starts from: see docs/collaboration.md
   readonly changes?: readonly Change[];  // made to the document so far
   readonly joinWithin?: number;          // milliseconds between edits that become one step. Default 1000
-  readonly shared?: (document: D, client?: number) => SharedDocument<D>; // default: a Replica
+  readonly shared?: (document: D, options: ReplicaOptions) => SharedDocument<D>; // default: a Replica
 }
 
 // What an editor needs of a replica. An application whose documents say things that others' edits make read differently,
@@ -53,7 +55,8 @@ export class Editor<D, S = unknown> {
   #selection: S | undefined;
 
   constructor(document: D, options: EditorOptions<D> = {}) {
-    this.#replica = options.shared?.(document, options.client) ?? new Replica(document, options.client);
+    const { client, epoch, shared = (document, replica) => new Replica(document, replica) } = options;
+    this.#replica = shared(document, { ...(client !== undefined && { client }), ...(epoch !== undefined && { epoch }) });
     this.#joinWithin = options.joinWithin ?? 1000;
     if (options.changes) this.#replica.merge(options.changes);
   }
@@ -138,14 +141,22 @@ export class Editor<D, S = unknown> {
     return this.#replica.changes(since);
   }
 
-  // Takes in changes, in any order, known ones included.
-  merge(changes: readonly Change[]): void {
+  // Takes in changes, in any order, known ones included. Returns those that are damaged, or make no sense where they are
+  // about: nothing of them is taken over, and nobody else will take them either.
+  merge(changes: Iterable<Change>): readonly Refused[] {
     const kept = keep(this.#selection, this.#replica);
     const before = this.document;
-    const ops = this.#replica.merge(changes);
-    if (!ops.length) return;
-    this.#selection = restore(kept, this.#replica) as S | undefined;
-    this.#tell(before, ops, 'remote');
+    const { ops, refused } = this.#replica.merge(changes);
+    if (ops.length) {
+      this.#selection = restore(kept, this.#replica) as S | undefined;
+      this.#tell(before, ops, 'remote');
+    }
+    return refused;
+  }
+
+  // Whether changes have come that build on others that have not. Whoever has them all can be asked for `changes(version)`.
+  get incomplete(): boolean {
+    return this.#replica.incomplete;
   }
 
   // For showing someone's selection to the others: `keep` it here, `restore` it there.

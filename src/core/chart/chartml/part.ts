@@ -1,6 +1,7 @@
 // A chart as a part of a package, with the parts that belong to it: its workbook, its styles, the shapes drawn on it.
 import { forPart, readTarget, relateMedia, relateUrl, type ReadContext, type WriteContext } from '../../drawing/ooxml/context.ts';
 import { readSchemes, writeThemeOverride } from '../../drawing/ooxml/theme.ts';
+import { entryOf } from '../../entries.ts';
 import { attribute, child, xml, type XmlElement } from '../../package/xml.ts';
 import type { Chart } from '../model.ts';
 import { isNewer } from '../paint/elements.ts';
@@ -53,7 +54,7 @@ export function readChart(part: string, from: ReadContext): Chart | undefined {
   const drawn = context.package.relationship(part, attribute(child(root, 'c:userShapes'), 'r:id'))?.target;
   const shapes = drawn === undefined ? [] : readShapes(drawn, context);
   return {
-    ...withHidden(chart, workbook?.media === undefined ? undefined : context.media.media[workbook.media]?.data),
+    ...withHidden(chart, workbook?.media === undefined ? undefined : entryOf(context.media.media, workbook.media)?.data),
     ...(Object.keys(parts).length && { parts }),
     ...(styleSheet && { styleSheet }),
     ...(theme && { theme }),

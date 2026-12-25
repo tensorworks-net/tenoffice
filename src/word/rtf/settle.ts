@@ -1,5 +1,6 @@
 // The second half of reading. When the whole file has been gone through, its styles and lists are known, and what each
 // paragraph and run said of itself can be compared with what they have from these.
+import { entryOf } from '../../core/entries.ts';
 import type { CharacterProps, ParagraphProps } from '../../core/text/properties.ts';
 import { isParagraph, type Block, type Embed, type Inline, type Paragraph, type RichText } from '../../core/text/text.ts';
 import type { Drawing } from '../../core/drawing/model.ts';
@@ -37,7 +38,7 @@ export class Settler {
   // `document` has everything but the texts.
   constructor(document: WordDocument, reader: Reader, plain: CharacterProps, pard: ParagraphProps, flows: ReadonlyMap<string, { readonly id: string; readonly part: number }>) {
     [this.#document, this.#reader, this.#plain, this.#pard, this.#flows] = [document, reader, plain, pard, flows];
-    this.#defaultStyle = Object.keys(document.styles).find((id) => document.styles[id]!.type === 'paragraph' && document.styles[id]!.default);
+    this.#defaultStyle = Object.keys(document.styles).find((id) => entryOf(document.styles, id)!.type === 'paragraph' && entryOf(document.styles, id)!.default);
   }
 
   text(text: RichText, place = NOWHERE): RichText {
@@ -84,7 +85,7 @@ export class Settler {
     const { style, section, formatChange, ...rest } = said, key = JSON.stringify(rest);
     let settled = below.settled.get(key);
     if (!settled) {
-      const wanted = completeParagraph(rest, this.#pard), styled = this.#document.styles[style ?? '']?.paragraph?.list;
+      const wanted = completeParagraph(rest, this.#pard), styled = entryOf(this.#document.styles, style ?? '')?.paragraph?.list;
       const different = paragraphDifference(rest.outlineLevel === undefined && below.paragraph.outlineLevel !== undefined && below.paragraph.outlineLevel < 9 ? { ...wanted, outlineLevel: below.paragraph.outlineLevel } : wanted, below.paragraph);
       const known = this.#below(NOWHERE, style, undefined).paragraph.list ?? null, { list: said = null } = rest;
       const list = !(styled && equal(styled, said)) && !equal(known, said) && { list: said };
@@ -139,7 +140,7 @@ export class Settler {
   }
   get #defaultCharacter(): string | undefined {
     const { styles } = this.#document;
-    return Object.keys(styles).find((id) => styles[id]!.type === 'character' && styles[id]!.default);
+    return Object.keys(styles).find((id) => entryOf(styles, id)!.type === 'character' && entryOf(styles, id)!.default);
   }
 
   #content(content: readonly Inline[], below: Known, place: Place): readonly Inline[] {
@@ -176,7 +177,7 @@ export class Settler {
       case 'ruby': return { ...embed, base: this.#piece((embed as Ruby).base, place), text: this.#piece((embed as Ruby).text, place) } as Ruby;
       case 'fieldStart': return (embed as FieldStart).code ? { ...embed, code: this.#piece((embed as FieldStart).code!, place) } as FieldStart : embed;
       // Of a comment that is not there.
-      case 'commentStart': case 'commentEnd': return this.#reader.comments[(embed as { readonly id?: string }).id ?? ''] ? embed : undefined;
+      case 'commentStart': case 'commentEnd': return entryOf(this.#reader.comments, (embed as { readonly id?: string }).id ?? '') ? embed : undefined;
       default: return embed;
     }
   }
@@ -196,7 +197,7 @@ export class Settler {
 
   #table(table: Table, place: Place): Table {
     const { styles } = this.#document, { style, look, ...rest } = table.props;
-    const isDefault = style === undefined || !styles[style] || styles[style].default, own: TableProps = !isDefault ? table.props : { ...rest, ...(look && !equal(look, USUAL_LOOK) && { look }) };
+    const isDefault = style === undefined || (entryOf(styles, style)?.default ?? !entryOf(styles, style)), own: TableProps = !isDefault ? table.props : { ...rest, ...(look && !equal(look, USUAL_LOOK) && { look }) };
     // First as it would be if it said nothing of itself, then with nothing said of its cells.
     const bare: Table = { ...table, props: { ...(own.style !== undefined && { style: own.style }), ...(own.look && { look: own.look }) }, rows: [] };
     const props = withoutKnown(own, resolveTable(this.#document, bare, place).props, ['borders', 'cellMargins', 'cellSpacing', 'rowBandSize', 'columnBandSize', 'indent', 'align']);
@@ -231,7 +232,7 @@ function withoutKnown(props: TableProps, known: TableProps, keys: readonly (keyo
 const isNone = (line: unknown): boolean => typeof line === 'object' && line !== null && (line as { readonly style?: string }).style === 'none';
 function sides(own: object, known: object = {}): object | undefined {
   const left = Object.entries(own).filter(([side, value]) => {
-    const under = (known as Record<string, unknown>)[side];
+    const under = entryOf(known as Record<string, unknown>, side);
     return !equal(value, under) && !(isNone(value) && (under === undefined || isNone(under)));
   });
   return left.length ? Object.fromEntries(left) : undefined;

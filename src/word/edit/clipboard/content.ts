@@ -1,5 +1,6 @@
 // What a text consists of, however deep: changing something everywhere in it, and finding out what it needs of the document
 // around it.
+import { entryOf, setEntry } from '../../../core/entries.ts';
 import type { WordDocument } from '../../model.ts';
 
 type Any = Readonly<Record<string, unknown>>;
@@ -21,7 +22,7 @@ export function rewrite(value: unknown, change: (value: Any, key: string) => unk
     if (next === undefined && name === 'embed') return undefined;
     copy ??= { ...value };
     if (next === undefined) delete copy[name];
-    else copy[name] = next;
+    else setEntry(copy, name, next);
   }
   return change(copy ?? (value as Any), key);
 }
@@ -47,13 +48,13 @@ export function needsOf(document: WordDocument, content: unknown): Needs {
   const add = (into: Set<string>, id: unknown, from: Readonly<Record<string, unknown>>): void => {
     if (typeof id !== 'string' || into.has(id) || !Object.hasOwn(from, id)) return;
     into.add(id);
-    look(from[id]);
+    look(entryOf(from, id));
   };
   const look = (value: unknown): void => void rewrite(value, (value, key) => {
     if (hasStyle(value, key)) add(needs.styles, value.style, styles);
     if (isList(value, key)) add(needs.lists, value.id, lists);
     if (key === 'headers' || key === 'footers') for (const id of Object.values(value)) add(needs.headers, id, headers);
-    for (const name of ['basedOn', 'linked', 'next', 'styleLink', 'numberingStyle']) add(needs.styles, value[name], styles);
+    for (const name of ['basedOn', 'linked', 'next', 'styleLink', 'numberingStyle']) add(needs.styles, entryOf(value, name), styles);
     add(needs.definitions, value['definition'], listDefinitions);
     if (value['type'] === 'commentStart' || value['type'] === 'commentEnd') add(needs.comments, value['id'], comments);
     // Files have different names in different kinds of drawings.

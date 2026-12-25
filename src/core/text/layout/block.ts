@@ -1,7 +1,7 @@
 // Paragraphs one below the other in a box: the text of a shape, a cell, a text frame. With columns, vertical alignment
 // and text that runs up or down. Word lays out its pages itself, for much more goes on there.
 import type { Fonts } from '../../fonts/fonts.ts';
-import { IDENTITY, invertMatrix, transformPoint, type Matrix, type Rect, type Scene } from '../../paint/scene.ts';
+import { IDENTITY, invertMatrix, transformPoint, type Matrix, type Rect, type Scene, type Tag } from '../../paint/scene.ts';
 import type { LayoutParagraph, Line, ParagraphLayout } from '../layout.ts';
 import type { Spacing } from '../properties.ts';
 import { settingOf } from './analyze.ts';
@@ -117,9 +117,12 @@ const reverseLines = (parts: readonly BlockPart[], across: number): BlockPart[] 
 const turn = (direction: BlockOptions['direction'], width: number, height: number): Matrix =>
   direction === 'up' ? [0, -1, 1, 0, 0, height] : [0, 1, -1, 0, width, 0];
 
-export function paintBlock({ parts, transform }: BlockLayout, x = 0, y = 0): Scene {
-  const scene = parts.flatMap((part) =>
-    paintLines(part.layout, part.x + (transform ? 0 : x), part.y + (transform ? 0 : y), part.lines));
+// `role` is what each paragraph is for those who have it read to them.
+export function paintBlock({ parts, transform }: BlockLayout, x = 0, y = 0, role?: Tag['role']): Scene {
+  const scene = parts.flatMap((part): Scene => {
+    const items = paintLines(part.layout, part.x + (transform ? 0 : x), part.y + (transform ? 0 : y), part.lines);
+    return role && items.length ? [{ type: 'group', items, tag: { role } }] : items;
+  });
   if (!transform || !scene.length) return scene;
   const [a, b, c, d, e, f] = transform;
   return [{ type: 'group', items: scene, transform: [a, b, c, d, e + x, f + y] }];

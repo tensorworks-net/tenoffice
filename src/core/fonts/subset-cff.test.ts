@@ -43,6 +43,15 @@ test('the charset says which numbers the glyphs had', () => {
   expect(part.isCid).toBe(true);
 });
 
+test('new glyphs are drawn without calls', () => {
+  const cff = readCff(whole()), path = [['M', 10, -20], ['C', 10, 0, 20.5, 30, 1000, 40], ['L', 0, 0], ['Z'], ['M', 5, 5], ['L', 6, 6], ['Z']] as const;
+  const part = readCff(subsetCff(cff, new Set([0, 5]), new Map([[9, { advance: 512, path, like: 5 }]])));
+  expect(part.outline(1)).toEqual(cff.outline(5));
+  expect(part.outline(2)).toEqual(path);
+  expect([...part.charStrings[2]!.subarray(0, 3)]).toEqual([28, ...u16(512)]); // its width comes first
+  expect(part.top.get(1234)).toEqual([10]);
+});
+
 test('without calls there are no subroutines at all', () => {
   const part = readCff(subsetCff(readCff(whole()), new Set([0])));
   expect(part.globals.items).toEqual([]);

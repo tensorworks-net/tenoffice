@@ -1,6 +1,7 @@
 // The sixteen elements of kinds of charts (c:barChart, c:pie3DChart…). What they are made of is the same, so each is a
 // kind and the list of its children in the order of the schema.
 import type { ReadContext, WriteContext } from '../../drawing/ooxml/context.ts';
+import { entryOf } from '../../entries.ts';
 import { attribute, child, elements, isElement, xml, type XmlElement, type XmlNode } from '../../package/xml.ts';
 import type { ChartLook, Plot, PlotType, Series, UpDownBars } from '../model.ts';
 import {
@@ -97,17 +98,18 @@ const filteredName = (type: PlotType): string => `c15:filtered${type[0]!.toUpper
 
 // There the cells are not in c:f but, so that no program takes the series for one that is shown, in an extension as well.
 function withoutFormulas(element: XmlElement): XmlElement {
-  const children = element.children.map((node) => (isElement(node) ? withoutFormulas(node) : node)), formula = children.find((node): node is XmlElement => isElement(node) && node.name === 'c:f');
+  const children = element.children.map((node) => (isElement(node) ? withoutFormulas(node) : node)), formula = children.find((node) => isElement(node) && node.name === 'c:f') as XmlElement | undefined;
   if (!formula) return { ...element, children };
-  const cells = xml('c:ext', { uri: FILTER }, xml('c15:formulaRef', null, xml('c15:sqref', null, formula.children)));
-  const others = children.filter((node) => node !== formula), list = others.find((node): node is XmlElement => isElement(node) && node.name === 'c:extLst');
-  return { ...element, children: [...others.filter((node) => node !== list), xml('c:extLst', null, list?.children, cells)] };
+  const cells = xml('c15:formulaRef', null, xml('c15:sqref', null, formula.children)), list = child({ ...element, children }, 'c:extLst');
+  const own = [...elements(list)], filter = own.find((found) => attribute(found, 'uri') === FILTER);
+  const all = xml('c:extLst', null, own.filter((found) => found !== filter), xml('c:ext', { uri: FILTER }, filter?.children, cells));
+  return { ...element, children: [all, ...children.filter((node) => node !== formula && node !== list)] };
 }
 
 type Ordered = Series & { readonly order: number };
 
 export function readPlot(element: XmlElement, id: string, context: ReadContext): { readonly plot: Plot; readonly series: readonly Ordered[] } {
-  const { type, threeD, children } = KINDS[element.name]!;
+  const { type, threeD, children } = entryOf(KINDS, element.name)!;
   const fields = [...children.split(' '), 'extLst'].flatMap((name) => FIELD.get(`c:${name}`) ?? []);
   const axes = [...elements(element, 'c:axId')].map((axis) => string.read(axis, context) ?? '');
   const standard = type !== 'bar' && children.startsWith('grouping'); // what lines and areas are where nothing is said

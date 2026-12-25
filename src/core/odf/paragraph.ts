@@ -2,6 +2,7 @@
 // them: counted from the paragraph's indent, and all of them, not only those that are new. What a page break or a drop cap
 // is in the model is up to the application.
 import type { Color } from '../color.ts';
+import { entryOf } from '../entries.ts';
 import type { Alignment, ParagraphProps, Spacing, TabStop } from '../text/properties.ts';
 import { child, elements, xml, type XmlElement } from '../package/xml.ts';
 import { BORDER_NAMES, readBorders, writeBorders } from './borders.ts';
@@ -27,7 +28,7 @@ const characters = (text: string | undefined): number | undefined => {
 const indent = (name: string, key: 'indentStart' | 'indentEnd' | 'indentFirst', chars: 'indentStartChars' | 'indentEndChars' | 'indentFirstChars', shared?: string): ParagraphCodec => ({
   names: [`fo:${name}`, `loext:${name}`],
   read(attributes, props) {
-    const points = length(attributes[`fo:${name}`] ?? (shared && attributes[shared])), count = characters(attributes[`loext:${name}`]);
+    const points = length(attributes[`fo:${name}`] ?? (shared && entryOf(attributes, shared))), count = characters(attributes[`loext:${name}`]);
     if (points !== undefined) props[key] = points;
     if (count !== undefined) props[chars] = count;
   },

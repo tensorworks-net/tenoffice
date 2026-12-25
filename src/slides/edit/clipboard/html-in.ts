@@ -4,6 +4,7 @@
 import type { Media } from '../../../core/document/document.ts';
 import { newNumber, pictureFrom } from '../../../core/drawing/edit/index.ts';
 import type { DrawingTable, DrawingTableCell } from '../../../core/drawing/model.ts';
+import { entryOf } from '../../../core/entries.ts';
 import { openPage, type Resource } from '../../../core/html/page.ts';
 import { Styles, type Styled } from '../../../core/html/style.ts';
 import { cssColor, cssFonts, cssLength } from '../../../core/html/values.ts';
@@ -245,10 +246,10 @@ function* rowsOf(element: XmlElement, styled: Styled, styles: Styles): Generator
 }
 
 function bulletOf({ style, element, parent }: Styled): Bullet {
-  const type = style['list-style-type'] ?? 'disc', scheme = NUMBERS[type];
+  const type = style['list-style-type'] ?? 'disc', scheme = entryOf(NUMBERS, type);
   if (type === 'none') return { type: 'none' };
   const start = Number.parseInt(parent?.element.attributes.start ?? '', 10), value = Number.parseInt(element.attributes.value ?? '', 10), from = Number.isNaN(value) ? start : value;
-  return scheme ? { type: 'number', scheme, ...(from > 1 && { start: from }) } : { type: 'character', text: SIGNS[type] ?? '•', font: 'Arial' };
+  return scheme ? { type: 'number', scheme, ...(from > 1 && { start: from }) } : { type: 'character', text: entryOf(SIGNS, type) ?? '•', font: 'Arial' };
 }
 
 // The sign that Office writes in front of a paragraph says what kind of list it is.

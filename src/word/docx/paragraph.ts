@@ -1,11 +1,12 @@
 // Paragraph properties, w:pPr (§17.3.1.26).
+import { entryOf } from '../../core/entries.ts';
 import type { Alignment, CharacterProps, LineSpacing, ParagraphProps, Spacing, TabStop } from '../../core/text/properties.ts';
 import { fromTwips } from '../../core/units.ts';
 import { child, elements, xml, type XmlElement } from '../../core/package/xml.ts';
 import type { AnchorPosition, FrameProps } from '../model.ts';
 import { readMark, writeMark } from './character.ts';
 import {
-  flag, ignored, isOn, optionalOn, property, readProps, single, text, value, word, words, writeProps, type Codec, type Codecs, type Mutable, type Words,
+  flag, ignored, isOn, optionalOn, property, sharedProps, single, text, value, word, words, writeProps, type Codec, type Codecs, type Mutable, type Words,
 } from './codec.ts';
 import type { ReadContext, WriteContext } from './context.ts';
 import { readSection, writeSection } from './section.ts';
@@ -248,14 +249,13 @@ const CONDITIONS = [
 ];
 // Which conditions of the table style hold, a digit to each: '100000000000' is the first row.
 export function readConditional({ attributes }: XmlElement): string {
-  return attributes['w:val'] ?? CONDITIONS.map((name) => (attributes[name] !== undefined && isOn(attributes[name]) ? '1' : '0')).join('');
+  return attributes['w:val'] ?? CONDITIONS.map((name) => (entryOf(attributes, name) !== undefined && isOn(entryOf(attributes, name)) ? '1' : '0')).join('');
 }
 export function writeConditional(conditional: string, name: string): XmlElement {
   return xml(name, { 'w:val': conditional, ...Object.fromEntries(CONDITIONS.map((condition, i) => [condition, conditional[i] === '1' ? 1 : 0])) });
 }
 
-export const readParagraphProps = (element: XmlElement | undefined, context: ReadContext): ParagraphProps =>
-  context.shared(readProps(element, PARAGRAPH, context));
+export const readParagraphProps = sharedProps('paragraph', PARAGRAPH);
 
 export function readMarkOf(element: XmlElement | undefined, context: ReadContext): CharacterProps | undefined {
   const mark = readMark(single(element, 'w:rPr'), context);

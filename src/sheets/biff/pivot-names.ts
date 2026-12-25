@@ -2,7 +2,9 @@
 // read or written, such a name is a word that says the place; here it becomes the name, and the other way around.
 import { child, elements, isElement, type XmlElement } from '../../core/package/xml.ts';
 import { escape, isYes, unescape } from '../xlsx/fields.ts';
-import { NAMES } from './shapes/pivots.ts';
+
+// Where these are in the element of the formula. SpreadsheetML has none for them, so these are without its prefix.
+export const NAMES = 'pivotNames';
 
 export const nameAt = (index: number): string => `_PivotName_${index}_`;
 const PLACE = /_PivotName_(\d+)_/g;

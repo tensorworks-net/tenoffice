@@ -5,7 +5,7 @@ import type { CharacterProps, EastAsianLayout, FontNames, UnderlineStyle } from 
 import { fromTwips } from '../../core/units.ts';
 import { child, xml, type XmlElement } from '../../core/package/xml.ts';
 import {
-  flag, ignored, isOn, property, readProps, single, text, value, word, words, writeFlag, writeProps, type Codec, type Codecs, type Mutable,
+  flag, ignored, isOn, property, sharedProps, single, text, value, word, words, writeFlag, writeProps, type Codec, type Codecs, type Mutable,
 } from './codec.ts';
 import type { ReadContext, WriteContext } from './context.ts';
 import { NO_OUTLINE, TEXT_EFFECTS } from './text-effects.ts';
@@ -187,8 +187,8 @@ const MARK: Codecs<CharacterProps> = {
     name, property<CharacterProps, RevisionKind>(kind, readRevision, (revision, name, context) => xml(name, revisionAttributes(revision, context)))])),
 };
 
-export const readCharacter = (element: XmlElement | undefined, context: ReadContext): CharacterProps => context.shared(readProps(element, RUN, context));
-export const readMark = (element: XmlElement | undefined, context: ReadContext): CharacterProps => context.shared(readProps(element, MARK, context));
+export const readCharacter = sharedProps('run', RUN);
+export const readMark = sharedProps('mark', MARK);
 export const writeCharacter = (props: CharacterProps | undefined, context: WriteContext): XmlElement | undefined =>
   props && writeProps('w:rPr', props, RUN, context);
 export const writeMark = (props: CharacterProps | undefined, context: WriteContext): XmlElement | undefined =>

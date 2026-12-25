@@ -264,7 +264,8 @@ test(`${RUNS} random sessions converge`, () => {
         mine.set(seq, off);
       } else {
         const other = people[dice(people.length)]!;
-        const done = me.merge(JSON.parse(JSON.stringify(other.changes(dice(4) ? me.version : {}))));
+        const { ops: done, refused } = me.merge(JSON.parse(JSON.stringify(other.changes(dice(4) ? me.version : {}))));
+        expect(refused, label).toEqual([]);
         expect(plain(applyAll(before, done)), `${label}: merged`).toEqual(plain(me.document));
       }
     }

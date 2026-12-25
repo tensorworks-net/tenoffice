@@ -44,6 +44,8 @@ export class TextWriter {
   readonly #ranges = new Map<string, { start: boolean; end: boolean; number: number }>(); // of this part. `start`, `end`: still to be written
 
   #objects = 0;                            // written so far
+  readonly #looks = new Map<CharacterProps, XmlElement | undefined>(); // w:rPr of properties that many runs share
+  readonly #layouts = new Map<ParagraphProps, Map<CharacterProps | undefined, XmlElement | undefined>>(); // and w:pPr, by the mark
 
   // For all the texts of one part.
   constructor(texts: readonly RichText[], context: WriteContext, shared: SharedNumbers) {
@@ -113,7 +115,7 @@ export class TextWriter {
     const result: XmlElement[] = [];
     let line: Item[] = [];
     const end = (own: ParagraphProps, ownMark: CharacterProps | undefined): void => {
-      result.push(xml('w:p', null, writeParagraphProps(own, ownMark, this.context), this.#inlines(line)));
+      result.push(xml('w:p', null, this.#layout(own, ownMark), this.#inlines(line)));
       line = [];
     };
     for (const item of this.#expand(content, fields)) {
@@ -153,6 +155,23 @@ export class TextWriter {
       : [{ embed: block, props: NONE }]));
   }
 
+  // ---- properties ----
+
+  #look(props: CharacterProps): XmlElement | undefined {
+    if (isUnique(props)) return writeCharacter(props, this.context);
+    let look = this.#looks.get(props);
+    if (!look && !this.#looks.has(props)) this.#looks.set(props, (look = writeCharacter(props, this.context)));
+    return look;
+  }
+
+  #layout(props: ParagraphProps, mark: CharacterProps | undefined): XmlElement | undefined {
+    if (isUnique(props) || (mark && isUnique(mark))) return writeParagraphProps(props, mark, this.context);
+    let marks = this.#layouts.get(props);
+    if (!marks) this.#layouts.set(props, (marks = new Map()));
+    if (!marks.has(mark)) marks.set(mark, writeParagraphProps(props, mark, this.context));
+    return marks.get(mark);
+  }
+
   // ---- in a paragraph ----
 
   #inlines(items: readonly Item[]): XmlNode[] {
@@ -184,7 +203,7 @@ export class TextWriter {
         } else {
           const { bare, content } = this.#content(item);
           if (bare) runs.add(content as readonly XmlElement[], embed?.type === 'commentEnd' ? props : NONE);
-          else if (content.length) runs.add([xml('w:r', null, writeCharacter(props, this.context), content)], props);
+          else if (content.length) runs.add([xml('w:r', null, this.#look(props), content)], props);
         }
       }
       return runs.finish();
@@ -242,7 +261,7 @@ export class TextWriter {
       case 'commentEnd': {
         const id = this.#shared.comments.get(word.id), marker = this.#marker(word);
         if (id === undefined) return { content: [] };
-        return { bare: true, content: [...(marker ? [marker] : []), xml('w:r', null, writeCharacter(props, this.context), xml('w:commentReference', { 'w:id': id }))] };
+        return { bare: true, content: [...(marker ? [marker] : []), xml('w:r', null, this.#look(props), xml('w:commentReference', { 'w:id': id }))] };
       }
       default: {
         const marker = this.#marker(word as WordEmbed);
@@ -292,9 +311,12 @@ export class TextWriter {
   }
 }
 
+// What has numbers of its own, or may lead to other parts, is written anew each time.
+const isUnique = (props: CharacterProps & ParagraphProps): boolean => ['formatChange', 'inserted', 'deleted', 'movedFrom', 'movedTo', 'section', 'extra'].some((key) => Object.hasOwn(props, key));
+
 const IN_RUNS: ReadonlySet<string> = new Set(['w:pict', 'w:object', 'w:contentPart', 'w:drawing', 'mc:AlternateContent']);
 
-const isMarker = ({ embed }: Item): boolean => embed !== undefined && (embed.type in RANGES || isControlMarker(embed)) && embed.type !== 'commentEnd';
+const isMarker = ({ embed }: Item): boolean => embed !== undefined && (Object.hasOwn(RANGES, embed.type) || isControlMarker(embed)) && embed.type !== 'commentEnd';
 const isControlMarker = ({ type }: Embed): boolean => type === 'controlStart' || type === 'controlEnd';
 const linkOf = ({ props: { link } }: Item): Hyperlink | undefined => (link && (link.url !== undefined || link.anchor !== undefined) ? link : undefined);
 

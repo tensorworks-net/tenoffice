@@ -4,6 +4,7 @@
 import type { Color, ColorChange, ThemeColorName } from '../../color.ts';
 import type { ShapeLook, StyleReference } from '../../drawing/model.ts';
 import type { Theme } from '../../drawing/theme.ts';
+import { entryOf } from '../../entries.ts';
 import type { CharacterProps } from '../../text/properties.ts';
 import { isEmpty } from '../../text/text.ts';
 import type { StyleSheet } from '../model.ts';
@@ -140,10 +141,10 @@ function styled(auto: Automatic, { looks, colors, variations, method }: StyleShe
     return variations.length ? changed(base, variations[round % variations.length]!) : base;
   };
   const look = (name: string, usual: ShapeLook): ShapeLook => {
-    const { font: _, body: __, paragraph: ___, extra: ____, ...found } = looks[name] ?? {};
+    const { font: _, body: __, paragraph: ___, extra: ____, ...found } = entryOf(looks, name) ?? {};
     return isEmpty(found) ? usual : { ...(!found.style?.fill && { fill: NONE }), ...(!found.style?.line && { line: NO_LINE }), ...found };
   };
-  const font = (name: string, usual?: CharacterProps): CharacterProps => ({ ...usual, ...looks[name]?.font });
+  const font = (name: string, usual?: CharacterProps): CharacterProps => ({ ...usual, ...entryOf(looks, name)?.font });
   const colored = (name: string, usual: Automatic['filled']): Automatic['filled'] => (index, count) => {
     const found = look(name, NOTHING);
     return found === NOTHING ? usual(index, count) : withColor(found, color(index, count));

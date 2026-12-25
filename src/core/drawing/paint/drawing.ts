@@ -1,12 +1,14 @@
 // Drawings as items to paint. `paintDrawing` gives a drawing where its frame says, in the coordinates of what it is in.
 import type { DiagramFrame, Effects, Fill, Frame, Drawing, GradientFill, Group, ImageFill, Line, Shape, ShapeLook } from '../model.ts';
 import { resolveColor, type Rgba } from '../../color.ts';
+import { equal } from '../../equal.ts';
 import { sceneBounds, transformRect } from '../../paint/bounds.ts';
 import { invertMatrix, multiply, rectPath, solid, translation, type Effect, type GroupItem, type Item, type Paint, type PathData, type PathItem, type Rect, type Scene } from '../../paint/scene.ts';
+import { plainText } from '../../text/text.ts';
 import { drawnShapes } from '../diagram-shapes.ts';
 import { transformPath } from '../geometry/path.ts';
 import { resolveGeometry, type ResolvedGeometry } from '../geometry/shape.ts';
-import { frameInParent, frameMatrix } from '../geometry/transform.ts';
+import { frameInParent, frameMatrix, NO_FRAME } from '../geometry/transform.ts';
 import { isOld } from './depth/scene.ts';
 import { inSpace, litFace, litLine, spaceOf } from './depth/space.ts';
 import { innerEffects, outerEffects } from './effects.ts';
@@ -29,7 +31,7 @@ export const shapesIn = (diagram: DiagramFrame, environment: DrawingEnvironment)
 
 // The same as a group, for whoever looks for what is in it.
 export function asGroup(diagram: DiagramFrame, environment: DrawingEnvironment): Group {
-  const { id, frame = { x: 0, y: 0, width: 0, height: 0 } } = diagram, { x, y, width, height } = frame;
+  const { id, frame = NO_FRAME } = diagram, { x, y, width, height } = frame;
   return { type: 'group', id, frame: { x, y, width, height }, inner: { x: 0, y: 0, width, height }, children: shapesIn(diagram, withOwnText(environment)) };
 }
 
@@ -44,9 +46,12 @@ export function paintDrawing(drawing: Drawing, environment: DrawingEnvironment, 
   return [{
     type: 'group', items, source: drawing,
     ...((link?.url ?? link?.anchor) !== undefined && { link: { ...(link!.url && { url: link!.url }), ...(link!.anchor && { anchor: link!.anchor }), bounds } }),
-    ...(decorative ? { tag: { role: 'Artifact' } } : figure && { tag: { role: 'Figure', ...(description && { alt: description }) } }),
+    ...(decorative || (drawing.type === 'shape' && BESIDE.has(drawing.placeholder?.type)) ? { tag: { role: 'Artifact' } } : figure && { tag: { role: 'Figure', ...(description && { alt: description }) } }),
   } satisfies GroupItem];
 }
+
+// What is the same on every slide.
+const BESIDE = new Set<string | undefined>(['date', 'footer', 'header', 'slideNumber']);
 
 function contentOf(drawing: Drawing, environment: DrawingEnvironment, frame: Frame): Scene {
   const { width, height } = frame;
@@ -89,12 +94,30 @@ const USUAL_TEXT = asListStyle({ font: { latin: '+mn-lt', eastAsian: '+mn-ea', c
 
 // Children are painted where they would be without the group: a mirrored group must not mirror their text.
 function paintGroup(group: Group, frame: Frame, environment: DrawingEnvironment): Scene {
-  const { fill, effects, inner, children } = group;
-  const own: DrawingEnvironment = fill?.type === 'group' ? environment : { ...environment, group: { fill: fill ?? { type: 'none' }, box: frame, rotation: frame.rotation ?? 0 } };
-  const items = children.flatMap((child) => paintDrawing(child, own, child.frame && frameInParent(child.frame, { frame, inner })));
+  const { effects, inner, children } = group, own = inGroup(group, frame, environment);
+  const items = children.flatMap((child) => (child.frame ? paintChild(child, own, frameInParent(child.frame, { frame, inner })) : []));
   const outer = effects && items.length ? [...innerEffects(effects, frame, environment), ...outerEffects(effects, frame, environment)] : [];
   return outer.length ? [{ type: 'group', items, effects: outer }] : items;
 }
+
+// What the children of a group are painted with, the same for all without a fill to share.
+function inGroup({ fill = NO_FILL }: Group, frame: Frame, environment: DrawingEnvironment): DrawingEnvironment {
+  if (fill.type === 'group' || (fill.type === 'none' && environment.group?.fill.type === 'none')) return environment;
+  const make = (): DrawingEnvironment => ({ ...environment, group: { fill, box: frame, rotation: frame.rotation ?? 0 } });
+  return fill.type === 'none' ? unfilled.get(environment) ?? unfilled.set(environment, make()).get(environment)! : make();
+}
+const NO_FILL: Fill = { type: 'none' };
+const unfilled = new WeakMap<DrawingEnvironment, DrawingEnvironment>();
+
+// Groups may have thousands of children, of which an edit changes one.
+function paintChild(child: Drawing, environment: DrawingEnvironment, frame: Frame): Scene {
+  const known = painted.get(child);
+  if (known?.environment === environment && equal(known.frame, frame)) return known.scene;
+  const scene = paintDrawing(child, environment, frame);
+  painted.set(child, { environment, frame, scene });
+  return scene;
+}
+const painted = new WeakMap<Drawing, { readonly environment: DrawingEnvironment; readonly frame: Frame; readonly scene: Scene }>();
 
 // ---- shapes ----
 
@@ -102,12 +125,14 @@ function paintShape(shape: Shape, frame: Frame, environment: DrawingEnvironment)
   const look: ShapeLook = shape.backgroundFill && environment.background ? { ...shape, fill: BACKGROUND } : shape;
   const text = (): Scene => {
     const warped = shape.body?.warp && paintWarped(shape, frame, environment);
-    if (warped) return warped;
+    if (warped) return [{ type: 'group', items: warped, tag: { role: 'Figure', alt: plainText(shape.text!) } }]; // its letters are paths
     if (environment.shapeText && (shape.text || shape.textFlow)) return shapeText(shape, frame, environment, environment.shapeText);
-    return paintText(textLayout(shape, environment, frame), shape.body, environment);
+    return paintText(textLayout(shape, environment, frame), shape.body, environment, isTitle(shape) ? 'H1' : 'P');
   };
   return shape.body?.flat ? [...paintLook(look, frame, environment), ...text()] : paintLook(look, frame, environment, undefined, text);
 }
+
+const isTitle = ({ placeholder }: Shape): boolean => placeholder?.type === 'title' || placeholder?.type === 'centeredTitle';
 
 function shapeText(shape: Shape, frame: Frame, environment: DrawingEnvironment, paint: NonNullable<DrawingEnvironment['shapeText']>): Scene {
   const { width, height, matrix } = textBox(shape, frame, environment), items = paint(shape, width, height);

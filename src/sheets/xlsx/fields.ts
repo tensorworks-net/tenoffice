@@ -6,6 +6,7 @@
 //
 // What a table does not name is left over: extra.ts keeps that.
 import type { Color, ColorBase, ThemeColorName } from '../../core/color.ts';
+import { entryOf, setEntry } from '../../core/entries.ts';
 import { xml, type XmlElement } from '../../core/package/xml.ts';
 
 // Undefined, either way, is what need not be said: a default, or something that cannot be read.
@@ -42,7 +43,7 @@ export function readFields<T>(element: XmlElement | undefined, fields: Fields<T>
   const result: Partial<Record<keyof T, unknown>> = {};
   if (element) {
     for (const key in fields) {
-      const [name, codec] = fields[key]!, value = element.attributes[name];
+      const [name, codec] = fields[key]!, value = entryOf(element.attributes, name);
       const read = value === undefined ? undefined : codec.read(value);
       if (read !== undefined) result[key] = read;
     }
@@ -54,7 +55,7 @@ export function writeFields<T>(value: Partial<T>, fields: Fields<T>): Record<str
   const result: Record<string, string | undefined> = {};
   for (const key in fields) {
     const [name, codec] = fields[key]!, own = value[key];
-    if (own !== undefined && own !== null) result[name] = codec.write(own as never);
+    if (own !== undefined && own !== null) setEntry(result, name, codec.write(own as never));
   }
   return result;
 }

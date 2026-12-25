@@ -2,6 +2,7 @@
 // only settles what the content leaves open: whether text is CSV or Markdown, whether a presentation is a show.
 //
 // As little as possible is read: the directory of a container and a small part of it, or the first few kilobytes.
+import { entryOf } from '../entries.ts';
 import { DocumentError } from '../error.ts';
 import { isCfb, isEncryptedOoxml, readCfb, readStream, type CfbStorage } from './cfb.ts';
 import { byMark, decode, withoutMark } from './encoding.ts';
@@ -28,9 +29,6 @@ export interface Sniffed {
   readonly app?: App;
   readonly encrypted?: boolean; // it takes a password
 }
-
-// Keys come out of files: 'constructor' is in no table.
-const lookUp = (table: Readonly<Record<string, FileFormat>>, key: string): FileFormat | undefined => (Object.hasOwn(table, key) ? table[key] : undefined);
 
 const found = (format: FileFormat, more: Partial<Sniffed> = {}): Sniffed => {
   const app = APPS[format];
@@ -81,13 +79,13 @@ const FLAT: Partial<Record<FileFormat, FileFormat>> = { odt: 'fodt', ott: 'fodt'
 
 function mainType(text: string): FileFormat | undefined {
   for (const [, type] of text.matchAll(/["']application\/vnd\.([\w.-]+)\+?(?:xml)?["']/g)) {
-    const format = lookUp(MAIN_TYPES, type!.toLowerCase());
+    const format = entryOf(MAIN_TYPES, type!.toLowerCase());
     if (format) return format;
   }
   return undefined;
 }
 
-const odfType = (text: string): FileFormat | undefined => lookUp(ODF_TYPES, /application\/(?:vnd|x-vnd)\.oasis\.opendocument\.([a-z-]+)/.exec(text)?.[1] ?? '');
+const odfType = (text: string): FileFormat | undefined => entryOf(ODF_TYPES, /application\/(?:vnd|x-vnd)\.oasis\.opendocument\.([a-z-]+)/.exec(text)?.[1] ?? '');
 
 function sniffZip(data: Uint8Array): Sniffed | undefined {
   const entries = readZip(data);
@@ -106,7 +104,7 @@ function sniffZip(data: Uint8Array): Sniffed | undefined {
   const odf = odfType(text(part('mimetype'))) ?? odfType(described);
   if (odf) return found(odf, described.includes('encryption-data') ? { encrypted: true } : {});
   const main = Object.keys(MAIN_PARTS).find((name) => names.has(name)) ?? '';
-  const format = mainType(text(part('[content_types].xml'))) ?? MAIN_PARTS[main];
+  const format = mainType(text(part('[content_types].xml'))) ?? entryOf(MAIN_PARTS, main);
   return format && found(format);
 }
 
@@ -192,7 +190,7 @@ const TEXTS: readonly (readonly [test: RegExp, format: FileFormat])[] = [
 ];
 
 function sniffText(data: Uint8Array, extension: string): Sniffed | undefined {
-  const text = decodeStart(data), named = lookUp(TEXT_NAMES, extension);
+  const text = decodeStart(data), named = entryOf(TEXT_NAMES, extension);
   const content = skipProlog(text), xml = sniffXml(content);
   if (xml) return xml;
   const format = TEXTS.find(([test]) => test.test(content))?.[1];
@@ -212,7 +210,7 @@ function sniffXml(text: string): Sniffed | undefined {
   const [, name, attributes = ''] = root;
   if (name === 'document' && attributes.includes('urn:oasis:names:tc:opendocument:xmlns:office:1.0')) {
     const body = /<office:(text|spreadsheet|presentation)\b/.exec(text)?.[1] ?? '';
-    const format = odfType(attributes) ?? ODF_TYPES[body];
+    const format = odfType(attributes) ?? entryOf(ODF_TYPES, body);
     return format && found(FLAT[format] ?? format);
   }
   if (name === 'Workbook' && attributes.includes('urn:schemas-microsoft-com:office:spreadsheet')) return found('xml-excel2003');

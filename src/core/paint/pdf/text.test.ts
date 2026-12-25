@@ -50,35 +50,28 @@ function said(text: string, glyphs: readonly Glyph[], item: Partial<TextItem> = 
   const codes = [...content.data.matchAll(/<(\w+)>/g)].flatMap(([, codes]) => codes!.match(/.{4}/g)!);
   return codes.map((code) => texts.get(code)!);
 }
-const NOTHING = '\u200b';
 
 test('a glyph that stands for something else than before has another code', () => {
   expect(shown('ab', [glyph(1, 0), glyph(1, 1)])).toEqual(['<0001000a> Tj']);
   expect(said('ab', [glyph(1, 0), glyph(1, 1)])).toEqual(['a', 'b']);
 });
 
-test('glyphs in another order than their letters still say them in theirs', () => {
-  expect(said('abc', [glyph(1, 0), glyph(3, 2), glyph(2, 1)])).toEqual(['a', 'b', 'c']);
+test('glyphs in another order than their letters are one character with them', () => {
+  expect(said('abc', [glyph(1, 0), glyph(3, 2), glyph(2, 1)])).toEqual(['a', 'bc']);
   expect(said('abc', [glyph(3, 2), glyph(2, 1), glyph(1, 0)], { rtl: true })).toEqual(['c', 'b', 'a']);
-  expect(said('abc', [glyph(3, 1), glyph(2, 2), glyph(1, 0)], { rtl: true })).toEqual(['c', 'b', 'a']);
+  expect(said('abc', [glyph(3, 1), glyph(2, 2), glyph(1, 0)], { rtl: true })).toEqual(['cb', 'a']); // as they are seen: that is what programs turn around
 });
 
-test('a ligature says all its letters, and a letter those of its accents', () => {
+test('a ligature says all its letters, and a letter is one character with its accents and dots', () => {
   expect(said('fib', [glyph(1, 0), glyph(2, 2)])).toEqual(['fi', 'b']);
-  expect(said('be\u0301', [glyph(1, 0), glyph(2, 1), glyph(3, 1, { advance: 0 })])).toEqual(['b', 'e\u0301', NOTHING]);
-  expect(said('بت', [glyph(3, 1, { advance: 0 }), glyph(1, 1), glyph(4, 0, { advance: 0 }), glyph(1, 0)], { rtl: true })).toEqual([NOTHING, 'ت', NOTHING, 'ب']);
-});
-
-test('a glyph that takes room but has no letter left is not taken for a space', () => {
-  expect(shown('a', [glyph(1, 0), glyph(2, 0)])).toEqual(['/Span <</ActualText (a)>> BDC <00010002> Tj EMC']);
-});
-
-test('a hyphen at the end of a line can say that it is none of the word', () => {
-  expect(said('-', [glyph(1, 0)], { means: '\u00ad' })).toEqual(['\u00ad']);
+  expect(said('be\u0301', [glyph(1, 0), glyph(2, 1), glyph(3, 1, { advance: 0 })])).toEqual(['b', 'e\u0301']);
+  expect(said('be\u0301', [glyph(1, 0), glyph(2, 1), glyph(3, 2, { advance: 0 })])).toEqual(['b', 'e\u0301']);
+  expect(said('بت', [glyph(3, 1, { advance: 0 }), glyph(1, 1), glyph(4, 0, { advance: 0 }), glyph(1, 0)], { rtl: true })).toEqual(['ت', 'ب']);
+  expect(shown('a', [glyph(1, 0), glyph(2, 0)])).toEqual(['<000a> Tj']);
 });
 
 test('space goes after letters, not between them and their accents', () => {
-  expect(shown('e\u0301a', [glyph(1, 0), glyph(2, 1, { advance: 0 }), glyph(3, 2)], { spacing: 1, width: 12 })).toEqual(['[<00010002>400<0003>] TJ']);
+  expect(shown('e\u0301a', [glyph(1, 0), glyph(2, 1, { advance: 0 }), glyph(3, 2)], { spacing: 1, width: 12 })).toEqual(['[<000a>-100<0003>] TJ']);
 });
 
 test('the letters of a font that may not be embedded are drawn as paths, over text to find', () => {

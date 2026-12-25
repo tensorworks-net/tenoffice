@@ -1,6 +1,7 @@
 // What each kind of field says (§17.16.5). A field that is not in the table below says nothing new: those that are only
 // marks (XE, TC), that show something from elsewhere (INCLUDEPICTURE, LINK) or that somebody clicks on (HYPERLINK).
 import type { Path } from '../../core/document/op.ts';
+import { entryOf } from '../../core/entries.ts';
 import { insertion, newMark, newParagraph, type Insertion } from '../../core/text/edit/pieces.ts';
 import { blockStarts, isParagraph } from '../../core/text/text.ts';
 import type { Note, Table } from '../model.ts';
@@ -28,7 +29,7 @@ export function evaluate(instruction: string, here: Here): Result | undefined {
   if (here.depth > DEEPEST) return undefined;
   const field = parseInstruction(instruction, (inner, result) => textOf(evaluate(inner, { ...here, depth: here.depth + 1 })) ?? result);
   // The name of a bookmark alone stands for a reference to it.
-  const handler = Object.hasOwn(HANDLERS, field.name) ? HANDLERS[field.name]!
+  const handler = Object.hasOwn(HANDLERS, field.name) ? entryOf(HANDLERS, field.name)!
     : !OTHERS.has(field.name) && isMarked(field.name, here) ? (own: Instruction) => HANDLERS['REF']!({ ...own, arguments: [field.name] }, here) : undefined;
   const answer = handler?.(field, here);
   if (answer === undefined || isRich(answer)) return answer;
@@ -57,7 +58,7 @@ const HANDLERS: Readonly<Record<string, Handler>> = {
 
   // The document
   AUTHOR: ({ arguments: [given] }, { document }) => given ?? document.properties.author,
-  ...Object.fromEntries(['TITLE', 'SUBJECT', 'KEYWORDS', 'COMMENTS'].map((name): [string, Handler] => [name, ({ arguments: [given] }, here) => given ?? PROPERTIES[name]!(here) ?? ''])),
+  ...Object.fromEntries(['TITLE', 'SUBJECT', 'KEYWORDS', 'COMMENTS'].map((name): [string, Handler] => [name, ({ arguments: [given] }, here) => given ?? entryOf(PROPERTIES, name)!(here) ?? ''])),
   LASTSAVEDBY: (_, { document }) => document.properties.lastAuthor,
   REVNUM: (_, { document }) => document.properties.revision,
   TEMPLATE: ({ switches }, { document }) => (switches.has('p') ? undefined : document.properties.template), // where it is, nobody knows
@@ -168,7 +169,7 @@ function linesOf(text: string, { place: { at, props } }: Here): string | readonl
 
 const valueIn = <T>(record: Readonly<Record<string, T>> | undefined, name: string): T | undefined => {
   if (!record) return undefined;
-  return Object.hasOwn(record, name) ? record[name] : Object.entries(record).find(([key]) => key.toLowerCase() === name.toLowerCase())?.[1];
+  return entryOf(record, name) ?? Object.entries(record).find(([key]) => key.toLowerCase() === name.toLowerCase())?.[1];
 };
 
 const PROPERTIES: Readonly<Record<string, (here: Here) => Value | undefined>> = {
@@ -183,7 +184,7 @@ const PROPERTIES: Readonly<Record<string, (here: Here) => Value | undefined>> = 
 const dateOf = (text: string | undefined): Date | undefined => (text ? new Date(text) : undefined);
 
 function property(name: string, here: Here): Value | undefined {
-  const { properties } = here.document, own = PROPERTIES[name.toUpperCase()];
+  const { properties } = here.document, own = entryOf(PROPERTIES, name.toUpperCase());
   if (own) return own(here);
   const custom = valueIn(properties.custom, name);
   if (custom === undefined) return 'Error! Unknown document property name.';
@@ -241,7 +242,7 @@ function reference({ arguments: [name = ''], switches, formats }: Instruction, h
   if (!mark) return 'Error! Reference source not found.';
   const context = Object.keys(CONTEXTS).find((letter) => switches.has(letter)), where = switches.has('p') ? direction(mark, here) : undefined;
   if (context) {
-    const number = paragraphNumber(here.document, here.survey, mark.at, CONTEXTS[context]!, { from: here.place.at, separator: switches.get('d'), digitsOnly: switches.has('t') });
+    const number = paragraphNumber(here.document, here.survey, mark.at, entryOf(CONTEXTS, context)!, { from: here.place.at, separator: switches.get('d'), digitsOnly: switches.has('t') });
     return where ? `${number} ${where}` : number;
   }
   if (where) return where;
@@ -258,14 +259,14 @@ function styleReference({ arguments: [name = ''], switches }: Instruction, here:
   const texts = survey.paragraphs.filter(({ part }) => part === 'body'), at = (paragraph: ParagraphPlace): string | undefined => {
     if (id === undefined) return undefined;
     const { props, content } = paragraph.paragraph;
-    if (document.styles[id]!.type === 'paragraph') return resolveParagraph(document, props).style === id ? textBetween(paragraph.text, paragraph.start, paragraph.end).trim() : undefined;
+    if (entryOf(document.styles, id)!.type === 'paragraph') return resolveParagraph(document, props).style === id ? textBetween(paragraph.text, paragraph.start, paragraph.end).trim() : undefined;
     return content.filter(({ text, props: own }) => text !== undefined && own.style === id).map(({ text }) => text).join('') || undefined;
   };
   const found = texts.findLast((paragraph) => paragraph.order < from.order && at(paragraph)) ?? texts.find((paragraph) => paragraph.order > from.order && at(paragraph));
   if (!found) return 'Error! No text of specified style in document.';
   const context = Object.keys(CONTEXTS).find((letter) => switches.has(letter)), where = found.order < from.order ? 'above' : 'below';
   if (!context) return switches.has('p') ? where : at(found);
-  const number = paragraphNumber(document, survey, found, CONTEXTS[context]!, { from: place.at, digitsOnly: switches.has('t') });
+  const number = paragraphNumber(document, survey, found, entryOf(CONTEXTS, context)!, { from: place.at, digitsOnly: switches.has('t') });
   return switches.has('p') ? `${number} ${where}` : number;
 }
 
@@ -323,10 +324,10 @@ const NO_OPERATOR = 'Error! Unknown op code for conditional.';
 // Of numbers if none of the two is in quotes: "10" comes before "9".
 function compare({ left, operator, right }: Comparison, here: Here): boolean {
   const text = left.quoted || right.quoted, [a, b] = [left, right].map((operand) => operandValue(operand, text, here)) as [string | number, string | number];
-  if (typeof a === 'number' && typeof b === 'number') return ORDERS[operator]!(a - b);
+  if (typeof a === 'number' && typeof b === 'number') return entryOf(ORDERS, operator)!(a - b);
   const [x, y] = [String(a), String(b)];
   if ((operator === '=' || operator === '<>') && /[?*]/.test(y)) return matches(x, y) === (operator === '=');
-  return ORDERS[operator]!(x < y ? -1 : x > y ? 1 : 0);
+  return entryOf(ORDERS, operator)!(x < y ? -1 : x > y ? 1 : 0);
 }
 const ORDERS: Readonly<Record<string, (difference: number) => boolean>> = {
   '=': (d) => d === 0, '<>': (d) => d !== 0, '<': (d) => d < 0, '<=': (d) => d <= 0, '>': (d) => d > 0, '>=': (d) => d >= 0,

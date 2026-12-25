@@ -14,8 +14,8 @@ import type { DrawingEnvironment } from './environment.ts';
 import { asListStyle, shapeParagraphs } from './paragraphs.ts';
 
 // Every letter is a square, half as wide as the text is high, that stands on the baseline.
-const face = { measures: { unitsPerEm: 1000 }, outline: () => [['M', 0, 0], ['L', 500, 0], ['L', 500, 500], ['L', 0, 500], ['Z']] } as unknown as FontFace;
-const fonts: Fonts = { ...fixedFonts(), shape: (text) => [{ face, glyphs: [...text].map((letter, i) => ({ glyph: 1, advance: 500, x: 0, y: 0, cluster: i, code: letter.codePointAt(0)! })) }] as never };
+const face = { measures: { unitsPerEm: 1000 }, outline: (glyph: number) => (glyph === 0 ? [] : [['M', 0, 0], ['L', 500, 0], ['L', 500, 500], ['L', 0, 500], ['Z']]) } as unknown as FontFace;
+const fonts: Fonts = { ...fixedFonts(), shape: (text) => [{ face, glyphs: [...text].map((letter, i) => ({ glyph: letter === ' ' ? 0 : 1, advance: 500, x: 0, y: 0, cluster: i, code: letter.codePointAt(0)! })) }] as never };
 const environment: DrawingEnvironment = {
   fonts, theme: OFFICE_THEME, colors: { theme: OFFICE_THEME.colors }, presets: await loadPresets(),
   paragraphs: (text, { defaults, box }) => shapeParagraphs(text, { styles: [asListStyle({ size: 10 }), asListStyle(defaults)], box }, environment),
@@ -46,6 +46,16 @@ test('a bent text is seen through its own camera too', () => {
 test('of two lines with a form each, the shorter stays shorter', () => { // as PowerPoint draws "Happy Birthday" in tdf139618
   const lines = boxes(wordArt(['ab', 'abcd'], { warp: { preset: 'textDeflateInflate' } }, { align: 'center' }));
   expect(lines.map(({ x, width }) => [Math.round(x), Math.round(width)])).toEqual([[49, 101], [0, 200]]);
+});
+
+test('an old text that is not trimmed keeps the room above and below its letters', () => { // Word's watermark in 0093-docx.docx
+  const box = boxes(wordArt(['ab'], { warp: { preset: 'textPlain' }, fromWordArt: true, fullLines: true })).reduce(union, NOWHERE);
+  expect([box.x, box.y, box.width, box.height].map(Math.round)).toEqual([0, 38, 200, 42]); // the baseline is at 0.8 of a line of 1.2
+});
+
+test('spaces before a text push it aside', () => { // 002438.ppt
+  const { x, width } = boxes(wordArt(['  ab'], { warp: { preset: 'textPlain' }, wrap: false }))[0]!;
+  expect([x, x + width].map(Math.round)).toEqual([100, 200]);
 });
 
 test('text along a line starts where its paragraph is aligned to', () => {

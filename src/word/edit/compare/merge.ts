@@ -1,6 +1,7 @@
 // Two versions of something put together into one: what only the first has is marked as deleted, what only the second has as
 // inserted, and what both have is as in the second and knows what it was. So rejecting all of it gives the first, and
 // accepting all of it the second.
+import { entryOf } from '../../../core/entries.ts';
 import { applyDelta } from '../../../core/text/delta.ts';
 import { isMarker, omit, type Insertion } from '../../../core/text/edit/index.ts';
 import type { CharacterProps, ParagraphProps, Revision } from '../../../core/text/properties.ts';
@@ -79,7 +80,7 @@ function mergeWithin(merger: Merger, a: unknown, b: unknown): unknown {
   if (isRichText(a) && isRichText(b)) return mergeTexts(merger, a, b);
   if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null || equal(a, b)) return b;
   if (Array.isArray(b)) return b.map((item, i) => mergeWithin(merger, (a as unknown[])[i], item));
-  return Object.fromEntries(Object.entries(b).map(([key, value]) => [key, mergeWithin(merger, (a as Record<string, unknown>)[key], value)]));
+  return Object.fromEntries(Object.entries(b).map(([key, value]) => [key, mergeWithin(merger, entryOf(a as Record<string, unknown>, key), value)]));
 }
 
 // The text as it is put together, for whoever accepts and for whoever rejects what is in it: neither may find a table in the

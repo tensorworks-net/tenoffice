@@ -1,5 +1,6 @@
 // Text in metafiles. It comes with the place of every character, measured in a font we may not have, so the text is kept
 // in pieces as long as possible, and cut where our font would get out of step with the original.
+import { entryOf } from '../entries.ts';
 import type { Font, Item, Matrix, Paint, Stroke, TextItem } from '../paint/scene.ts';
 import type { Fonts } from '../fonts/fonts.ts';
 import { isItself } from '../fonts/substitutes.ts';
@@ -48,7 +49,7 @@ export function shownText(fonts: Fonts, line: TextLine): TextLine {
     ...line,
     text: shown.join(''),
     font: { ...font, family: LIKE.find(([name]) => name.test(family))?.[1] ?? family, size: font.size * bracketSize(family, text) },
-    down: LOWER[family.toLowerCase()]?.[shown.join('')],
+    down: entryOf(entryOf(LOWER, family.toLowerCase()), shown.join('')),
     // Some of them take two UTF-16 units, where the font's own took one.
     advances: advances && shown.flatMap((character, i) => (character.length > 1 ? [advances[i] ?? 0, 0] : [advances[i] ?? 0])),
   };

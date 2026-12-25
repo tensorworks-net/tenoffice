@@ -1,6 +1,7 @@
 // Outlines and lines: draw:stroke and its company among the graphic properties, with the dashes and arrowheads (markers)
 // that they name (§16.40.8, §16.40.9) ↔ `Line`.
 import type { Line, LineEnd } from '../drawing/model.ts';
+import { entryOf } from '../entries.ts';
 import { xml, type XmlElement } from '../package/xml.ts';
 import type { OdfInput } from './context.ts';
 import { usualColors } from './fills.ts';
@@ -46,7 +47,7 @@ const DASHES: Readonly<Record<string, readonly number[]>> = {
 };
 
 function writeDash(dash: NonNullable<Line['dash']>, cap: Line['cap'], output: OdfOutput): string | undefined {
-  const parts = typeof dash === 'string' ? DASHES[dash] : dash;
+  const parts = typeof dash === 'string' ? entryOf(DASHES, dash) : dash;
   if (!parts?.length) return undefined;
   const marks = parts.filter((_, i) => i % 2 === 0), gap = parts[1] ?? parts[0]!;
   const first = marks[0]!, change = marks.findIndex((mark) => mark !== first), second = change < 0 ? undefined : marks[change]!;

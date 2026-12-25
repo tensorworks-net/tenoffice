@@ -1,6 +1,7 @@
 // What mail merges fill in from the columns of a row: a field of it, or the address and the greeting of a letter
 // (§17.16.5.1 and §17.16.5.24, as [MS-OI29500] 2.1.460 and 2.1.476 correct them). What Word does with formats, and with what
 // is missing, was seen in letters that it merged.
+import { entryOf } from '../../core/entries.ts';
 import { child, elements, parseXml } from '../../core/package/xml.ts';
 import type { WordDocument } from '../model.ts';
 import type { Here, Row } from './context.ts';
@@ -17,7 +18,7 @@ export function rowOf({ facts: { merge }, memory, place }: Here): Row | undefine
 const keyOf = (name: string): string => name.trim().toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '_');
 
 export function valueOf(row: Row, name: string): Value | undefined {
-  const key = Object.hasOwn(row, name) ? name : Object.keys(row).find((own) => keyOf(own) === keyOf(name)), value = key === undefined ? undefined : row[key];
+  const key = Object.hasOwn(row, name) ? name : Object.keys(row).find((own) => keyOf(own) === keyOf(name)), value = key === undefined ? undefined : entryOf(row, key);
   return value === undefined || value === null || value === '' ? undefined
     : typeof value === 'number' || value instanceof Date ? value : String(value).replace(/\r\n?|\n/g, '\v'); // lines, not paragraphs
 }
@@ -37,7 +38,7 @@ const PARTS: Readonly<Record<string, readonly [code: string, name: string, ...ot
 const BY_CODE: Readonly<Record<string, string>> = Object.fromEntries(Object.entries(PARTS).map(([part, [code]]) => [code, part]));
 
 function partOf(part: string, row: Row, { settings }: WordDocument): string {
-  const [, name, ...others] = PARTS[part] ?? ['', ''], column = columnsOf(settings.extra)?.get(name);
+  const [, name, ...others] = entryOf(PARTS, part) ?? ['', ''], column = columnsOf(settings.extra)?.get(name);
   const value = column !== undefined ? valueOf(row, column) : [name, ...others].map((own) => valueOf(row, own)).find((found) => found !== undefined);
   return value === undefined || value instanceof Date ? '' : String(value);
 }
@@ -61,7 +62,7 @@ function columnsOf(extra: string | undefined): ReadonlyMap<string, string> | und
 
 // Groups like '<<, _STATE_>>', which are there if the part in them is.
 const GROUP = /<<([^<>]*)>>/g, PART = /_([A-Z]+[012]?)_|\/([a-z][01]?)/;
-const partIn = (group: string): string | undefined => { const [, name, code] = PART.exec(group) ?? []; return name ?? (code && BY_CODE[code]); };
+const partIn = (group: string): string | undefined => { const [, name, code] = PART.exec(group) ?? []; return name ?? (code && entryOf(BY_CODE, code)); };
 const fillGroup = (group: string, text: string): string => (text ? group.replace(PART, () => text) : '');
 
 const USUAL = '<<_COMPANY_\n>><<_FIRST0_>><< _LAST0_>>\n<<_STREET1_\n>><<_STREET2_\n>><<_CITY_>><< _STATE_>><< _POSTAL_>><<\n_COUNTRY_>>';
@@ -85,7 +86,7 @@ const GREETINGS: ReadonlySet<string> = new Set([
 export function greetingOf({ switches }: Instruction, row: Row, document: WordDocument): string {
   const groups = [...formatOf(switches.get('f') ?? '').matchAll(GROUP)].map(([, group = '']) => group.replaceAll('\n', ''));
   const around = (pattern: RegExp): string => groups.map((group) => pattern.exec(group)?.[1]).find((text) => text !== undefined) ?? '';
-  const names = groups.flatMap((group) => { const part = partIn(group); return part && part in PARTS ? [{ group, part, text: partOf(part, row, document) }] : []; });
+  const names = groups.flatMap((group) => { const part = partIn(group); return part && Object.hasOwn(PARTS, part) ? [{ group, part, text: partOf(part, row, document) }] : []; });
   if (!groups.length) return '';
   const [first, last] = [partOf('FIRST0', row, document), partOf('LAST0', row, document)];
   // Without a title, or whatever else is wanted, somebody is called by the names that there are.

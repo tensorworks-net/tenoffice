@@ -2,6 +2,7 @@
 // one into what is painted.
 import type { ColorMap, ThemeSlot } from './drawing/theme.ts';
 import { INDEXED_COLORS, PRESET_COLORS, SYSTEM_COLORS } from './color-names.ts';
+import { entryOf } from './entries.ts';
 
 export type Rgba = readonly [red: number, green: number, blue: number, alpha: number]; // 0–255, alpha 0–1
 
@@ -50,10 +51,10 @@ export function resolveColor(color: Color, context: ColorContext = {}): Rgba {
 
 function resolveBase(color: ColorBase, context: ColorContext): Rgba {
   if ('rgb' in color) return parseRgb(color.rgb);
-  if ('preset' in color) return parseRgb(PRESET_COLORS[color.preset.toLowerCase()] ?? '000000');
+  if ('preset' in color) return parseRgb(entryOf(PRESET_COLORS, color.preset.toLowerCase()) ?? '000000');
   if ('indexed' in color) return parseRgb(context.palette?.[color.indexed] ?? INDEXED_COLORS[color.indexed] ?? (color.indexed === 65 ? 'FFFFFF' : '000000'));
   if ('auto' in color) return context.auto ?? BLACK;
-  if ('system' in color) return parseRgb(SYSTEM_COLORS[(color as { system: string }).system.toLowerCase()] ?? '000000');
+  if ('system' in color) return parseRgb(entryOf(SYSTEM_COLORS, (color as { system: string }).system.toLowerCase()) ?? '000000');
   if (color.theme === 'phClr') return context.placeholder ?? BLACK;
   const slot = context.map?.[color.theme] ?? DEFAULT_MAP[color.theme] ?? (color.theme as ThemeSlot);
   const themed = context.theme?.[slot];
@@ -130,8 +131,8 @@ function changeColor([red, green, blue, opacity]: Rgba, changes: readonly ColorC
   let rgb: Triple = [red / 255, green / 255, blue / 255];
   let alpha = opacity;
   for (const [name, value] of changes) {
-    if (name in ALPHA) alpha = unit(ALPHA[name]!(alpha, value));
-    else rgb = CHANGES[name]?.(rgb, value) ?? rgb;
+    if (Object.hasOwn(ALPHA, name)) alpha = unit(entryOf(ALPHA, name)!(alpha, value));
+    else rgb = entryOf(CHANGES, name)?.(rgb, value) ?? rgb;
   }
   return [byte(rgb[0] * 255), byte(rgb[1] * 255), byte(rgb[2] * 255), alpha];
 }

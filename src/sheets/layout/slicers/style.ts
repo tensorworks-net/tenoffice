@@ -1,5 +1,6 @@
 // The styles of slicers and timelines. A workbook has its own among those for tables, with parts of other names.
 import { type Color, resolveColor, type Rgba, type ThemeColorName } from '../../../core/color.ts';
+import { entryOf } from '../../../core/entries.ts';
 import { type Paint, solid } from '../../../core/paint/scene.ts';
 import type { CellFormat, TableStyle } from '../../model.ts';
 import type { Looks } from '../look.ts';
@@ -33,7 +34,7 @@ export interface SlicerStyle {
 }
 
 export function slicerStyle(name: string, tableStyles: Readonly<Record<string, TableStyle>> | undefined, { colors }: Looks): SlicerStyle {
-  const parts: Parts = { ...presetParts(name), ...tableStyles?.[name]?.parts }, formatOfPart = (part: string): CellFormat => parts[part]?.format ?? {};
+  const parts: Parts = { ...presetParts(name), ...entryOf(tableStyles, name)?.parts }, formatOfPart = (part: string): CellFormat => entryOf(parts, part)?.format ?? {};
   return {
     fill(part) {
       const { fill } = formatOfPart(part);

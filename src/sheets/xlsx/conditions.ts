@@ -1,6 +1,7 @@
 // Conditional formats. Excel 2010 brought more (x14, in the extensions of the sheet): rules of its own, and for a data bar
 // of 2007 the rest of its looks, tied to it by an id. In the model a rule is one thing.
 import type { Color } from '../../core/color.ts';
+import { entryOf } from '../../core/entries.ts';
 import { attribute, child, elements, textContent, xml, type XmlElement } from '../../core/package/xml.ts';
 import type { CellFormat, Comparison, ConditionalFormat, ConditionalRule, DataBar, Threshold } from '../model.ts';
 import { escape, escapeInline, flag, flagOn, integer, isYes, readColor, readFields, textElement, unescape, words, writeColor, writeFields, type Fields } from './fields.ts';
@@ -65,8 +66,8 @@ function readRule(element: XmlElement): ConditionalRule | undefined {
   const { type = '', operator = '', text = '', timePeriod = 'today' } = element.attributes, prefix = element.name.slice(0, element.name.indexOf(':'));
   const formulas = [...elements(element, prefix === 'x' ? 'x:formula' : 'xm:f')].map((formula) => readFormula(unescape(textContent(formula))));
   const own = formulas.length ? { formulas } : {}, inner = (name: string): XmlElement | undefined => child(element, `${prefix}:${name}`);
-  if (type in PLAIN) return { type: PLAIN[type], ...(PLAIN[type] !== 'duplicates' && PLAIN[type] !== 'unique' && own) } as ConditionalRule;
-  if (type in TEXTS) return { type: 'text', operator: TEXTS[type]!, text: unescape(text), ...own };
+  if (Object.hasOwn(PLAIN, type)) return { type: entryOf(PLAIN, type), ...(entryOf(PLAIN, type) !== 'duplicates' && entryOf(PLAIN, type) !== 'unique' && own) } as ConditionalRule;
+  if (Object.hasOwn(TEXTS, type)) return { type: 'text', operator: entryOf(TEXTS, type)!, text: unescape(text), ...own };
   if (type === 'cellIs') return { type: 'cell', operator: COMPARISONS.read(operator) ?? 'equal', formulas };
   if (type === 'timePeriod') return { type: 'date', period: timePeriod, ...own };
   if (type === 'top10') return { type: 'top', rank: 10, ...readFields(element, TOP) };

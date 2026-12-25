@@ -1,6 +1,7 @@
 // Fields (§7.3–7.9), each an element of its own around what it shows ↔ Word's instructions. What a field has that the
 // instruction cannot say is kept as the element itself, which is what gets written again. One that Word has nothing
 // like is QUOTE there: it shows what it showed.
+import { entryOf } from '../../core/entries.ts';
 import { serialize, xml, textContent, type XmlElement } from '../../core/package/xml.ts';
 import { integer, type Attributes } from '../../core/odf/values.ts';
 import { toPicture } from './dates.ts';
@@ -30,7 +31,7 @@ const SWITCHES: Readonly<Record<string, string>> = {
 };
 export const formatSwitch = (format: string | undefined): string => {
   const name = readNumberFormat(format);
-  return name === undefined ? '' : ` \\* ${SWITCHES[name] ?? 'Arabic'}`;
+  return name === undefined ? '' : ` \\* ${entryOf(SWITCHES, name) ?? 'Arabic'}`;
 };
 const exactFormat = (format: string | undefined): boolean => format === undefined || ['1', 'i', 'I', 'a', 'A', '1st', 'First', 'One'].includes(format);
 
@@ -46,7 +47,7 @@ const numeric = (attributes: Attributes, { format }: FieldSource): string => {
 const plain = (code: string): Reader => () => ({ code, exact: true });
 const moment = (code: string, value?: string): Reader => (attributes, _, source) => {
   const locked = attributes['text:fixed'] === 'true';
-  return { code: `${code}${picture(attributes, source)}`, exact: !locked && !attributes['text:date-adjust'] && !attributes['text:time-adjust'] && !(value && attributes[value] && locked), locked };
+  return { code: `${code}${picture(attributes, source)}`, exact: !locked && !attributes['text:date-adjust'] && !attributes['text:time-adjust'] && !(value && entryOf(attributes, value) && locked), locked };
 };
 const quoted: Reader = (_, element) => ({ code: `QUOTE ${argument(textContent(element))}` });
 const counting = (code: string): Reader => (attributes) => ({ code: `${code}${attributes['style:num-format'] === '1' ? '' : formatSwitch(attributes['style:num-format'])}`, exact: exactFormat(attributes['style:num-format']) });
@@ -58,14 +59,14 @@ const REFERENCES: Readonly<Record<string, readonly [code: string, more: string, 
   chapter: ['REF', ' \\r'], 'category-and-value': ['REF', ''], caption: ['REF', ''], value: ['REF', ''],
 };
 const reference = (kind: string): Reader => (attributes) => {
-  const name = attributes['text:ref-name'] ?? '', format = attributes['text:reference-format'] ?? 'text', [code, more, exact] = REFERENCES[format] ?? REFERENCES['text']!;
+  const name = attributes['text:ref-name'] ?? '', format = attributes['text:reference-format'] ?? 'text', [code, more, exact] = entryOf(REFERENCES, format) ?? REFERENCES['text']!;
   const own = kind === 'sequence' ? sequenceMark(name, format) : name, note = kind === 'note';
   return { code: `${note && code === 'REF' && !more ? 'NOTEREF' : code} ${word(own)}${more} \\h`, exact: Boolean(exact) && kind === 'bookmark' && !attributes['loext:reference-language'] };
 };
 
 // The bookmarks for what may be referred to of a caption: 'Figure 1', the number alone, what follows it, or all.
 const PARTS: Readonly<Record<string, string>> = { 'category-and-value': '_label', caption: '_caption', text: '_text', chapter: '_text', direction: '', page: '', value: '' };
-export const sequenceMark = (name: string, format: string): string => `${name}${PARTS[format] ?? ''}`;
+export const sequenceMark = (name: string, format: string): string => `${name}${entryOf(PARTS, format) ?? ''}`;
 
 // ---- conditions ----
 
@@ -76,7 +77,7 @@ function condition(text: string | undefined, { isUserField }: FieldSource): stri
   const [, left, operator, right] = CONDITION.exec(text ?? '') ?? [];
   if (!left || !operator || right === undefined || /[()|&]/.test(right)) return undefined;
   const name = left.replace(/^\[|\]$/g, '').trim(), value = right.replace(/^"|"$/g, '');
-  return `\x13 ${isUserField(name) ? 'DOCVARIABLE' : 'REF'} ${word(name)} \x14\x15 ${OPERATORS[operator.toUpperCase()] ?? operator} ${argument(value)}`;
+  return `\x13 ${isUserField(name) ? 'DOCVARIABLE' : 'REF'} ${word(name)} \x14\x15 ${entryOf(OPERATORS, operator.toUpperCase()) ?? operator} ${argument(value)}`;
 }
 
 const conditional: Reader = (attributes, element, source) => {
@@ -89,7 +90,7 @@ const conditional: Reader = (attributes, element, source) => {
 const CHAPTERS: Readonly<Record<string, readonly [string, exact: boolean]>> = { name: ['', true], number: [' \\n', true], 'plain-number': [' \\n \\t', true], 'number-and-name': ['', false], 'plain-number-and-name': ['', false] };
 const LEVELS = ['text:key1', 'text:key2'];
 const indexed: Reader = (attributes, element) => {
-  const text = attributes['text:string-value'] ?? textContent(element), parts = [...LEVELS.map((key) => attributes[key]), text].filter(Boolean).map((part) => part!.replaceAll(':', '\\:'));
+  const text = attributes['text:string-value'] ?? textContent(element), parts = [...LEVELS.map((key) => entryOf(attributes, key)), text].filter(Boolean).map((part) => part!.replaceAll(':', '\\:'));
   return { code: `XE ${argument(parts.join(':')).replaceAll('\\\\:', '\\:')}${attributes['text:main-entry'] === 'true' ? ' \\b' : ''}`, shown: false };
 };
 const listed = (kind: string): Reader => (attributes) =>
@@ -113,7 +114,7 @@ const READERS: Readonly<Record<string, Reader>> = {
     return { code: display === 'full' || display === 'path' ? 'FILENAME \\p' : 'FILENAME', exact: !locked && (display === 'full' || display === 'name-and-extension'), locked };
   },
   'text:chapter': (attributes) => {
-    const [more, exact] = CHAPTERS[attributes['text:display'] ?? 'name'] ?? ['', false];
+    const [more, exact] = entryOf(CHAPTERS, attributes['text:display'] ?? 'name') ?? ['', false];
     return { code: `STYLEREF ${integer(attributes['text:outline-level']) ?? 1}${more}`, exact };
   },
   'loext:style-ref': (attributes) => ({ code: `STYLEREF ${argument(attributes['loext:style-name'] ?? '')}` }),
@@ -148,7 +149,7 @@ const READERS: Readonly<Record<string, Reader>> = {
 for (const name of ['printed-by', 'table-count', 'image-count', 'object-count', 'database-name', 'measure', 'page-variable-get', 'dde-connection', 'sheet-name', 'table-formula', 'page-continuation', 'page-continuation-string', 'meta-field']) (READERS as Record<string, Reader>)[`text:${name}`] = quoted;
 
 export function readField(element: XmlElement, source: FieldSource): ReadField | undefined {
-  const { name, attributes } = element, reader = READERS[name] ?? (/^(text|loext):sender-/.test(name) ? quoted : undefined);
+  const { name, attributes } = element, reader = entryOf(READERS, name) ?? (/^(text|loext):sender-/.test(name) ? quoted : undefined);
   if (!reader) return undefined;
   const { code, exact, locked, shown } = reader(attributes, element, source), { 'style:data-style-name': _, ...own } = attributes; // how it looks, the instruction says
   return { instruction: ` ${code} `, ...(!exact && { extra: serialize(xml(name, own)) }), ...(locked && { locked }), ...(shown === false && { shown }) };

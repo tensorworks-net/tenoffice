@@ -96,6 +96,13 @@ test('what one paragraph places on its page keeps its distances', () => {
   expect(placesOf(at({ relativeTo: 'page', offset: 150 }), at({ relativeTo: 'paragraph', offset: 3 }))).toEqual([10, 13]);
 });
 
+test('frames placed on the page follow each other as text, those placed by the text stay frames', () => {
+  const framed = (text: string, y: object) => paragraph(text, { frame: { width: 40, x: { relativeTo: 'page', offset: 30 }, y } });
+  const body = [framed('a', { relativeTo: 'page', offset: 50 }), framed('b', { relativeTo: 'page', offset: 20 }),
+    framed('c', { relativeTo: 'paragraph', offset: 0 }), paragraph('d')];
+  expect(linesIn(layWide(body))).toEqual(['0,0 a', '0,10 b', '0,30 d', '30,20 c']);
+});
+
 test('a table gives up room where its words do not need it', () => {
   const [page] = layWide([table([100, 100], [['a b c d e f g h', 'unbroken']])]).pages, block = page!.bands[0]!.columns[0]!.blocks[0]!;
   expect(block.type === 'table' && block.grid.edges[1]).toBeLessThan(60);

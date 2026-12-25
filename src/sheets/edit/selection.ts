@@ -81,13 +81,15 @@ export function apart(ranges: readonly CellRange[]): CellRange[] {
 export const usedPart = ({ grid }: Pick<Sheet, 'grid'>, range: CellRange): CellRange | undefined =>
   grid.used && intersection(range, grid.used);
 
-// All cells of some ranges that can have something of their own: of merged cells the first one, and of whole columns and
-// rows as far as the sheet is used.
+// What of a range is worth filling cell by cell: whole columns and rows only as far as the sheet is used.
+export const filledPart = (sheet: Pick<Sheet, 'grid'>, range: CellRange): CellRange | undefined =>
+  (heightOf(range) * widthOf(range) > MOST ? usedPart(sheet, range) : range);
+
+// All cells of some ranges that can have something of their own: of merged cells the first one.
 export function placesIn(sheet: Sheet, ranges: readonly CellRange[]): (readonly [number, number])[] {
   const result: (readonly [number, number])[] = [], seen = new Set<string>();
   for (const range of ranges) {
-    const isHuge = (range.bottom - range.top + 1) * (range.right - range.left + 1) > MOST;
-    const { top, left, bottom, right } = (isHuge ? usedPart(sheet, range) : range) ?? cellRange({ row: range.top, column: range.left });
+    const { top, left, bottom, right } = filledPart(sheet, range) ?? cellRange({ row: range.top, column: range.left });
     for (let row = top; row <= bottom; row++) {
       for (let column = left; column <= right; column++) {
         const key = `${row}:${column}`;

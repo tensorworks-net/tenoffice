@@ -1,4 +1,5 @@
 // What stands in a paragraph besides text and spans: links, notes, fields, marks, drawings (§6.1–6.4, §7).
+import { entryOf, setEntry } from '../../core/entries.ts';
 import { readFormula } from '../../core/odf/formulas.ts';
 import { linkTo } from '../../core/odf/links.ts';
 import { DRAWINGS, readDrawing, styleOf } from '../../core/odf/shapes.ts';
@@ -24,7 +25,7 @@ const start = (id: string, name: string): BookmarkStart => ({ type: 'bookmarkSta
 
 // True if the element is seen to; what is in others is read as if they were not there.
 export function readInline(element: XmlElement, props: CharacterProps, reader: InlineReader, text: TextReader): boolean {
-  const { name } = element, handler = HANDLERS[name];
+  const { name } = element, handler = entryOf(HANDLERS, name);
   if (handler) {
     handler(element, props, reader, text);
     return true;
@@ -74,7 +75,7 @@ const HANDLERS: Readonly<Record<string, Handler>> = {
   'office:annotation': readAnnotation,
   'office:annotation-end': ({ attributes }, _, reader, { input }) => {
     const id = attributes['office:name'] ?? '';
-    if (input.shared.comments[id]) reader.mark({ type: 'commentEnd', id } as CommentEnd, NO_PROPS);
+    if (entryOf(input.shared.comments, id)) reader.mark({ type: 'commentEnd', id } as CommentEnd, NO_PROPS);
   },
   'text:bookmark': ({ attributes: { 'text:name': name = '' } }, _, reader) => {
     reader.mark(start(name, name), NO_PROPS);
@@ -94,7 +95,7 @@ const HANDLERS: Readonly<Record<string, Handler>> = {
     const { attributes } = element, style = text.input.styles.attributes(text.input.styles.find('ruby', attributes['text:style-name']), 'style:ruby-properties'), above = child(element, 'text:ruby-text');
     const inline = (of: XmlElement | undefined, own: CharacterProps): RichText => ({ blocks: [paragraph(of ? textOf(of, own, text) : [])] });
     reader.embed({
-      type: 'ruby', base: inline(child(element, 'text:ruby-base'), props), text: inline(above, text.input.look.span(above?.attributes['text:style-name'], props, {})), ...(style['style:ruby-align'] && { align: RUBY[style['style:ruby-align']] ?? 'center' }),
+      type: 'ruby', base: inline(child(element, 'text:ruby-base'), props), text: inline(above, text.input.look.span(above?.attributes['text:style-name'], props, {})), ...(style['style:ruby-align'] && { align: entryOf(RUBY, style['style:ruby-align']) ?? 'center' }),
     } as Ruby, props);
   },
   'loext:content-control': (element, props, reader) => {
@@ -146,11 +147,11 @@ function readNote(element: XmlElement, props: CharacterProps, reader: InlineRead
 
 function readAnnotation(element: XmlElement, props: CharacterProps, reader: InlineReader, text: TextReader): void {
   const { comments, count } = text.input.shared, { attributes } = element, name = attributes['office:name'], get = (of: string): string | undefined => textContent(child(element, of)) || undefined;
-  const date = get('dc:date') ?? attributes['office:create-date'], id = name !== undefined && !(name in comments) ? name : `comment${count('comment')}`;
-  comments[id] = defined<Comment>({
+  const date = get('dc:date') ?? attributes['office:create-date'], id = name !== undefined && !(Object.hasOwn(comments, name)) ? name : `comment${count('comment')}`;
+  setEntry(comments, id, defined<Comment>({
     author: get('dc:creator') ?? attributes['office:author'] ?? '', initials: get('meta:creator-initials') ?? get('loext:sender-initials'), date: date && toWordDate(date), parent: attributes['loext:parent-name'] || undefined,
     resolved: boolean(attributes['loext:resolved']) || undefined, content: text.nested().read({ ...element, children: element.children.filter((node) => isElement(node) && /^text:(p|h|list)$/.test(node.name)) }),
-  });
+  }));
   // One with a name goes up to an end of its own, if there is one.
   reader.mark({ type: name === undefined ? 'commentEnd' : 'commentStart', id } as CommentStart | CommentEnd, NO_PROPS);
 }
@@ -199,7 +200,7 @@ export function placeEquations(content: Inline[], align: string | undefined): In
   return content.map((inline) => {
     if (inline.embed?.type !== 'math') return inline;
     const { display, ...math } = inline.embed as MathEmbed;
-    return { ...inline, embed: display && isAlone ? { ...math, display: SIDES[align ?? ''] ?? 'left' } as MathEmbed : math };
+    return { ...inline, embed: display && isAlone ? { ...math, display: entryOf(SIDES, align ?? '') ?? 'left' } as MathEmbed : math };
   });
 }
 const SIDES: Readonly<Record<string, NonNullable<MathEmbed['display']>>> = { center: 'center', end: 'right', right: 'right' };

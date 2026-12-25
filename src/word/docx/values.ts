@@ -1,6 +1,7 @@
 // The kinds of value WordprocessingML's attributes hold: measures in twips and other fractions, colors, borders, shading.
 import type { Color, ColorChange, ThemeColorName } from '../../core/color.ts';
 import { HTML_COLORS } from '../../core/color-names.ts';
+import { entryOf } from '../../core/entries.ts';
 import type { BorderLine, Revision, Shading } from '../../core/text/properties.ts';
 import { fromTwips, parseLength, twips } from '../../core/units.ts';
 import { isElement, xml, type XmlElement } from '../../core/package/xml.ts';
@@ -85,7 +86,7 @@ function hexColor(text: string | undefined): Color | undefined {
   const color = text?.trim().toLowerCase().replace(/^#/, '');
   if (!color) return undefined;
   if (/^[0-9a-f]{6}$/.test(color)) return { rgb: color.toUpperCase() };
-  return Object.hasOwn(HTML_COLORS, color) ? { rgb: HTML_COLORS[color]! } : undefined;
+  return Object.hasOwn(HTML_COLORS, color) ? { rgb: entryOf(HTML_COLORS, color)! } : undefined;
 }
 
 // The attributes that give a color go by different names in different places: w:color w:val, w:shd w:fill, w:u w:color.
@@ -96,15 +97,15 @@ const LINE_COLOR: ColorNames = { ...OWN_COLOR, value: 'w:color' };
 const FILL_COLOR = names('fill', 'themeFill');
 
 function readColorAs(names: ColorNames, attributes: Attributes): Color | undefined {
-  const theme = THEME_COLORS.read(attributes[names.theme]);
-  if (!theme) return hexColor(attributes[names.value]);
-  const changes = themeChanges(attributes[names.tint], attributes[names.shade]);
+  const theme = THEME_COLORS.read(entryOf(attributes, names.theme));
+  if (!theme) return hexColor(entryOf(attributes, names.value));
+  const changes = themeChanges(entryOf(attributes, names.tint), entryOf(attributes, names.shade));
   return changes ? { theme, changes } : { theme };
 }
 
 // Of shading and borders, where one that makes no sense is no color rather than nothing said.
 const readPartColor = (names: ColorNames, attributes: Attributes): Color | undefined =>
-  readColorAs(names, attributes) ?? (attributes[names.value] === undefined ? undefined : { auto: true });
+  readColorAs(names, attributes) ?? (entryOf(attributes, names.value) === undefined ? undefined : { auto: true });
 
 function writeColorAs(names: ColorNames, color: Color | undefined, context: Pick<WriteContext, 'rgb'>): Record<string, string | undefined> {
   if (!color) return {};

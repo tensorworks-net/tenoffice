@@ -28,6 +28,9 @@ export const CODE_LENGTH_ORDER = [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3
 const BEST_RATIO = 1032;
 const MOST = 2 ** 30;
 
+// Matches reach back so far. What is given out in pieces keeps that much of what went before.
+const WINDOW = 2 ** 15, PIECE = 2 ** 16, LONGEST_MATCH = 258;
+
 // Raw deflate data. `size` is what the result is expected to have; a wrong one costs time, not the result.
 export const inflate = (source: Uint8Array, size?: number): Uint8Array<ArrayBuffer> => new Inflater(source, 0, size).run();
 
@@ -35,40 +38,75 @@ export class Inflater {
   at: number; // when it has run: where the compressed data ends
   readonly #source: Uint8Array;
   readonly #size: number | undefined;
-  #out: Uint8Array<ArrayBuffer>;
-  #written = 0;
+  #out = new Uint8Array();
+  #written = 0;          // of it
+  #given = 0;            // what has been in it before
+  #inBlock = false;      // whose codes are in the tables
+  #isLast = 0;
   #hold = 0;
   #bits = 0;
   readonly #literals = new Int32Array(tableSize(LITERAL_BITS, 288));
   readonly #distances = new Int32Array(tableSize(DISTANCE_BITS, 32));
 
   constructor(source: Uint8Array, at: number, size?: number) {
-    const rest = Math.max(0, source.length - at);
     this.#source = source;
     this.#size = size;
     this.at = at;
-    this.#out = new Uint8Array(Math.min(size ?? rest * 4, rest * BEST_RATIO, MOST / 4));
+  }
+
+  // Whether it has said itself that this is the end, and not only stopped.
+  get isEnded(): boolean {
+    return this.#isLast === 1;
   }
 
   run(): Uint8Array<ArrayBuffer> {
-    for (let last = 0; !last && !this.#isAll(); ) {
-      last = this.#take(1);
-      const type = this.#take(2);
-      if (type === 0) this.#copyStored();
-      else if (type === 1) this.#useFixedCodes();
-      else if (type === 2) this.#readCodes();
-      else throw new InflateError('Not deflated data');
-      if (type) this.#decode();
-    }
-    this.at -= this.#bits >> 3;
-    if (this.at > this.#source.length) throw new InflateError('The compressed data ends too early');
+    const rest = Math.max(0, this.#source.length - this.at);
+    this.#out = new Uint8Array(Math.min(this.#size ?? rest * 4, rest * BEST_RATIO, MOST / 4));
+    while (!this.#advance(Infinity));
     return this.#written === this.#out.length ? this.#out : this.#out.slice(0, this.#written);
+  }
+
+  // The same one after the other, so that a large part never is in memory as a whole. A piece is gone when the next is
+  // asked for: they are all in one place.
+  *pieces(): Generator<Uint8Array> {
+    this.#out = new Uint8Array(WINDOW + PIECE + LONGEST_MATCH);
+    for (let isEnd = false, from = 0; !isEnd; ) {
+      isEnd = this.#advance(WINDOW + PIECE);
+      const written = this.#written, kept = Math.min(written, WINDOW);
+      if (written > from) yield this.#out.subarray(from, written);
+      this.#out.copyWithin(0, written - kept, written);
+      this.#given += written - kept;
+      if (this.#given > MOST) throw new InflateError('More than a gigabyte');
+      this.#written = from = kept;
+    }
+  }
+
+  // Goes on until there are so many bytes, or to the end, which it tells.
+  #advance(until: number): boolean {
+    while (this.#written < until) {
+      if (!this.#inBlock) {
+        if (this.#isLast || this.#isAll()) {
+          this.at -= this.#bits >> 3;
+          if (this.at > this.#source.length) throw new InflateError('The compressed data ends too early');
+          return true;
+        }
+        this.#isLast = this.#take(1);
+        const type = this.#take(2);
+        if (type === 0) this.#copyStored();
+        else if (type === 1) this.#useFixedCodes();
+        else if (type === 2) this.#readCodes();
+        else throw new InflateError('Not deflated data');
+        this.#inBlock = type > 0;
+      }
+      if (this.#inBlock) this.#inBlock = !this.#decode(until);
+    }
+    return false;
   }
 
   // A writer that only flushes leaves out the last block, as PowerPoint does. That is no damage if the data ends there and
   // everything that was announced has come.
   #isAll(): boolean {
-    return this.#written === this.#size && this.at - (this.#bits >> 3) >= this.#source.length;
+    return this.#given + this.#written === this.#size && this.at - (this.#bits >> 3) >= this.#source.length;
   }
 
   #take(count: number): number {
@@ -141,11 +179,12 @@ export class Inflater {
     buildTable(this.#distances, DISTANCE_BITS, lengths.subarray(literalCount), DISTANCES);
   }
 
-  // The bytes and matches of a block. Everything is in local variables, which makes it several times as fast.
-  #decode(): void {
+  // The bytes and matches of a block, until there are so many bytes or the block ends, which it tells. Everything is in local
+  // variables, which makes it several times as fast.
+  #decode(until: number): boolean {
     const source = this.#source, literals = this.#literals, distances = this.#distances;
-    let out = this.#out, written = this.#written, at = this.at, hold = this.#hold, bits = this.#bits;
-    for (;;) {
+    let out = this.#out, written = this.#written, at = this.at, hold = this.#hold, bits = this.#bits, isEnd = false;
+    while (written < until) {
       if (bits < 16) { hold |= next16(source, at) << bits; at += 2; bits += 16; }
       let entry = literals[hold & ((1 << LITERAL_BITS) - 1)]!;
       if (entry < 0) entry = literals[((entry >>> 8) & 0x7fffff) + ((hold >>> LITERAL_BITS) & ((1 << (entry & 15)) - 1))]!;
@@ -157,7 +196,10 @@ export class Inflater {
         out[written++] = value;
         continue;
       }
-      if (value === END) break;
+      if (value === END) {
+        isEnd = true;
+        break;
+      }
       if (value < SHORTEST) throw new InflateError('Not deflated data');
 
       if (bits < 16) { hold |= next16(source, at) << bits; at += 2; bits += 16; }
@@ -191,6 +233,7 @@ export class Inflater {
     this.at = at;
     this.#hold = hold;
     this.#bits = bits;
+    return isEnd;
   }
 }
 

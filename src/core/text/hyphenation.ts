@@ -5,6 +5,7 @@
 //
 //   const hyphenate = hyphenation({ en: { patterns: await (await fetch('hyph-en-us.pat.txt')).text() } });
 //   layoutParagraph({ ...paragraph, hyphenate }, options);
+import { entryOf } from '../entries.ts';
 
 export interface HyphenationPatterns {
   readonly patterns: string;               // as in the files, with white space between: '.ach4 a5bal 1ba'
@@ -27,7 +28,7 @@ export function hyphenation(dictionaries: Readonly<Record<string, HyphenationPat
     if (name === undefined) return NONE;
     let divide = ready.get(name);
     if (!divide) {
-      const dictionary = dictionaries[name]!;
+      const dictionary = entryOf(dictionaries, name)!;
       ready.set(name, (divide = hyphenator(typeof dictionary === 'function' ? dictionary() : dictionary)));
     }
     return divide(word);

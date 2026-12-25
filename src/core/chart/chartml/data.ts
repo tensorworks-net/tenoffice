@@ -70,7 +70,8 @@ export function writeData(data: ChartData, context: WriteContext, numeric = isNu
     : [numeric && data.format !== undefined && xml('c:formatCode', null, data.format), count, points(data.values, data.formats)];
   if (data.formula === undefined && !data.levels) return xml(`c:${kind}Lit`, null, cache);
   const empty = !data.values.length && data.format === undefined;
-  return xml(`c:${kind}Ref`, null, xml('c:f', null, data.formula ?? ''), !empty && xml(`c:${kind}Cache`, null, cache), EXTRA.write(data, context) as XmlNode[]);
+  // The schema has extensions last. Excel puts them first, and Excel is who has to read them.
+  return xml(`c:${kind}Ref`, null, EXTRA.write(data, context) as XmlNode[], xml('c:f', null, data.formula ?? ''), !empty && xml(`c:${kind}Cache`, null, cache));
 }
 
 // An element with one of them inside: c:cat, c:val, c:plus…

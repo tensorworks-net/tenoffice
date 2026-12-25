@@ -3,6 +3,7 @@
 // that is written for the object, so everything ends up in its place again:
 //
 //   <a:rPr b="1" kumimoji="1"><a:solidFill/><a:extLst>…</a:extLst></a:rPr>  leaves  <a:rPr kumimoji="1"><a:extLst>…</a:extLst></a:rPr>
+import { entryOf } from '../../entries.ts';
 import { attribute, elements, isElement, parseXml, xml, type XmlElement, type XmlNode } from '../../package/xml.ts';
 import { keepXml, restoreXml, type ReadContext, type WriteContext } from './context.ts';
 import { localName } from './values.ts';
@@ -12,6 +13,10 @@ const EFFECTS = 'effectLst effectDag';
 const LINK = '@r:id @action @tooltip @invalidUrl @history @tgtFrame >extLst';
 const LOCKS = '@noGrp @noSelect @noRot @noChangeAspect @noMove @noResize @noEditPoints @noAdjustHandles @noChangeArrowheads @noChangeShapeType '
   + '@noTextEdit @noCrop @noUngrp @noDrilldown';
+const PARAGRAPH = '@marL @marR @lvl @indent @algn @defTabSz @rtl @eaLnBrk @fontAlgn @latinLnBrk @hangingPunct lnSpc spcBef spcAft '
+  + 'buClrTx buClr buSzTx buSzPct buSzPts buFontTx buFont buNone buAutoNum buChar buBlip tabLst';
+const CHARACTERS = `@lang @altLang @sz @b @i @u @strike @kern @cap @spc @baseline @noProof @dirty @err @smtClean @smtId @bmk ln ${FILLS} ${EFFECTS} highlight `
+  + 'uLnTx uLn uFillTx uFill latin ea cs sym >hlinkClick';
 
 // What the model has of each element: '@name' an attribute, 'name' a child with all that is in it, '>name' a child that
 // is looked into. An element that is not here is not understood at all.
@@ -44,7 +49,7 @@ const UNDERSTOOD: Readonly<Record<string, string>> = {
   cNvGrpSpPr: '>grpSpLocks',
   cNvGraphicFramePr: '>graphicFrameLocks',
   spLocks: LOCKS, cxnSpLocks: LOCKS, picLocks: LOCKS, grpSpLocks: LOCKS, graphicFrameLocks: LOCKS,
-  nvPr: 'ph audioFile videoFile wavAudioFile >extLst',
+  nvPr: 'ph audioFile videoFile wavAudioFile quickTimeFile >extLst',
   hlinkClick: LINK, hlinkHover: LINK,
   spPr: `@bwMode xfrm custGeom prstGeom ${FILLS} ln ${EFFECTS} scene3d sp3d`,
   grpSpPr: `@bwMode xfrm ${FILLS} ${EFFECTS}`,
@@ -54,24 +59,19 @@ const UNDERSTOOD: Readonly<Record<string, string>> = {
   // looks
   blip: '@r:embed @r:link alphaModFix lum grayscl biLevel duotone clrChange >extLst',
   ln: `@w @cap @cmpd @algn ${FILLS} prstDash custDash round bevel miter headEnd tailEnd`,
-  effectLst: 'blur fillOverlay glow innerShdw outerShdw reflection softEdge',
+  effectLst: 'blur fillOverlay glow innerShdw outerShdw prstShdw reflection softEdge',
 
   // text
   bodyPr: '@rot @spcFirstLastPara @vertOverflow @horzOverflow @vert @wrap @lIns @tIns @rIns @bIns @numCol @spcCol @rtlCol @anchor @anchorCtr @upright @fromWordArt '
     + 'prstTxWarp noAutofit normAutofit spAutoFit scene3d sp3d >flatTx',
   flatTx: '',
-  pPr: '@marL @marR @lvl @indent @algn @defTabSz @rtl @eaLnBrk @fontAlgn @latinLnBrk @hangingPunct lnSpc spcBef spcAft '
-    + 'buClrTx buClr buSzTx buSzPct buSzPts buFontTx buFont buNone buAutoNum buChar buBlip tabLst',
-  rPr: `@lang @altLang @sz @b @i @u @strike @kern @cap @spc @baseline @noProof @dirty @err @smtClean @smtId @bmk ln ${FILLS} ${EFFECTS} highlight `
-    + 'uLnTx uLn uFillTx uFill latin ea cs sym >hlinkClick',
+  pPr: PARAGRAPH, defPPr: `${PARAGRAPH} defRPr`,
+  rPr: CHARACTERS, defRPr: CHARACTERS, endParaRPr: CHARACTERS,
 
   // tables
   tblPr: `@rtl @firstRow @firstCol @lastRow @lastCol @bandRow @bandCol ${FILLS} ${EFFECTS} tableStyle tableStyleId`,
   tcPr: `@marL @marR @marT @marB @vert @anchor @anchorCtr @horzOverflow lnL lnR lnT lnB lnTlToBr lnBlToTr ${FILLS}`,
 };
-for (const [name, like] of [['defRPr', 'rPr'], ['endParaRPr', 'rPr'], ['defPPr', 'pPr']] as const) {
-  (UNDERSTOOD as Record<string, string>)[name] = UNDERSTOOD[like]! + (like === 'pPr' ? ' defRPr' : '');
-}
 
 // Extensions that are in the model, by their uri.
 const EXTENSIONS: ReadonlySet<string> = new Set([
@@ -97,7 +97,7 @@ const known = new Map<string, Known>();
 
 function understood(name: string): Known | undefined {
   let result = known.get(name);
-  const text = UNDERSTOOD[name];
+  const text = entryOf(UNDERSTOOD, name);
   if (!result && text !== undefined) {
     const starting = (mark: string): Set<string> => new Set(text.split(' ').filter((word) => word.startsWith(mark)).map((word) => word.slice(1)));
     result = { attributes: starting('@'), inside: starting('>'), whole: new Set(text.split(' ')) };
@@ -134,6 +134,9 @@ function tidy(element: XmlElement): XmlElement {
   return { ...element, children: element.children.filter((node) => typeof node !== 'string' || node.trim()).map((node) => (isElement(node) ? tidy(node) : node)) };
 }
 
+const IN_PARAGRAPH = 'lnSpc spcBef spcAft buClrTx buClr buSzTx buSzPct buSzPts buFontTx buFont buNone buAutoNum buChar buBlip tabLst defRPr';
+const IN_CHARACTERS = `ln ${FILLS} ${EFFECTS} highlight uLnTx uLn uFillTx uFill latin ea cs sym hlinkClick hlinkMouseOver rtl`;
+
 // The order the schema wants the children in, where something may be left over between those that are written.
 const ORDER: Readonly<Record<string, string>> = {
   spPr: `xfrm custGeom prstGeom ${FILLS} ln ${EFFECTS} scene3d sp3d`,
@@ -142,8 +145,8 @@ const ORDER: Readonly<Record<string, string>> = {
   ln: `${FILLS} prstDash custDash round bevel miter headEnd tailEnd`,
   effectLst: 'blur fillOverlay glow innerShdw outerShdw prstShdw reflection softEdge',
   bodyPr: 'prstTxWarp noAutofit normAutofit spAutoFit scene3d sp3d flatTx',
-  pPr: 'lnSpc spcBef spcAft buClrTx buClr buSzTx buSzPct buSzPts buFontTx buFont buNone buAutoNum buChar buBlip tabLst defRPr',
-  rPr: `ln ${FILLS} ${EFFECTS} highlight uLnTx uLn uFillTx uFill latin ea cs sym hlinkClick hlinkMouseOver rtl`,
+  pPr: IN_PARAGRAPH, defPPr: IN_PARAGRAPH,
+  rPr: IN_CHARACTERS, defRPr: IN_CHARACTERS, endParaRPr: IN_CHARACTERS,
   tblPr: `${FILLS} ${EFFECTS} tableStyle tableStyleId`,
   tcPr: `lnL lnR lnT lnB lnTlToBr lnBlToTr cell3D ${FILLS} headers`,
   theme: 'themeElements objectDefaults extraClrSchemeLst custClrLst',
@@ -170,8 +173,7 @@ function merge(written: XmlElement, kept: XmlElement): XmlElement {
     if (same < 0) children.push(node);
     else children[same] = merge(children[same] as XmlElement, node);
   }
-  const name = localName(written);
-  const order = (ORDER[name] ?? ORDER[({ defRPr: 'rPr', endParaRPr: 'rPr', defPPr: 'pPr' } as Record<string, string>)[name] ?? ''] ?? '').split(' ');
+  const order = (entryOf(ORDER, localName(written)) ?? '').split(' ');
   const place = (node: XmlNode): number => {
     if (!isElement(node)) return 0;
     const at = order.indexOf(localName(node));

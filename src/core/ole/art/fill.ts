@@ -1,5 +1,6 @@
 // How shapes are filled, and the pictures in them (MS-ODRAW 2.3.7 and 2.3.23).
 import type { Fill, ImageChange, ImageFill, Insets } from '../../drawing/model.ts';
+import { entryOf } from '../../entries.ts';
 import { sniff } from '../../image/sniff.ts';
 import { patternBits, type ArtPictures } from './blips.ts';
 import { colorOf, readColor, withOpacity, type SchemeColor } from './color.ts';
@@ -39,13 +40,13 @@ export function readFill(props: ArtProps, context: LookContext): Fill {
 type Color = ReturnType<typeof colorOf>;
 
 export function patternFill(media: string, foreground: Color, background: Color, { pictures }: LookContext): Fill {
-  const preset = presetOfPattern(patternBits(pictures.media[media]) ?? '');
+  const preset = presetOfPattern(patternBits(entryOf(pictures.media, media)) ?? '');
   return preset ? { type: 'pattern', preset, foreground, background } : { type: 'image', media, tile: {} };
 }
 
 function readTile(props: ArtProps, media: string, { pictures }: LookContext): NonNullable<ImageFill['tile']> {
   const { fillWidth, fillHeight, fillDztype = 0, fillOriginX = 0, fillOriginY = 0 } = props;
-  const info = pictures.media[media] && sniff(pictures.media[media].data), unit = fillDztype === EMU ? 12700 : fillDztype === PIXELS ? 1 / 0.75 : 0;
+  const info = entryOf(pictures.media, media) && sniff(entryOf(pictures.media, media)!.data), unit = fillDztype === EMU ? 12700 : fillDztype === PIXELS ? 1 / 0.75 : 0;
   const scale = (given: number | undefined, pixels: number, dpi = 96): number | undefined => {
     const natural = (pixels / dpi) * 72, ratio = unit && given && natural ? given / unit / natural : 1;
     return Math.abs(ratio - 1) < 0.005 ? undefined : Math.round(ratio * 1000) / 1000;

@@ -1,5 +1,6 @@
 // Tables. Which columns and rows a cell covers follows the standard's way of placing them; Word wants the cells that go
 // down to be there again in every row, going on from the one above.
+import { entryOf } from '../../core/entries.ts';
 import type { Style, Styled, Styles } from '../../core/html/style.ts';
 import { equal } from '../../core/equal.ts';
 import { cssLength, cssPercent } from '../../core/html/values.ts';
@@ -139,7 +140,7 @@ function filled(cells: readonly { readonly from: number; readonly span: number; 
   return result.length ? result : [{ props: {}, content: EMPTY }];
 }
 
-const count = ({ attributes }: XmlElement, name: string, otherwise = 1): number => { const value = Number.parseInt(attributes[name] ?? '', 10); return Number.isNaN(value) || value < 0 ? otherwise : value; };
+const count = ({ attributes }: XmlElement, name: string, otherwise = 1): number => { const value = Number.parseInt(entryOf(attributes, name) ?? '', 10); return Number.isNaN(value) || value < 0 ? otherwise : value; };
 const widthOf = (own: Style): Exclude<TableWidth, 'auto'> | undefined => {
   const percent = cssPercent(own.width), points = cssLength(own.width);
   return percent ? { percent } : points ? Math.round(points * 20) / 20 : undefined;
@@ -187,7 +188,7 @@ function cellProps({ own, size }: Styled, row: Styled, width: number, isSaid: bo
     if (line) borders[key] = plainLine(line);
     if (space !== undefined) margins[key] = Math.round(space * 20) / 20;
   }
-  const vertical = VERTICAL[own['vertical-align'] ?? row.own['vertical-align'] ?? row.parent?.own['vertical-align'] ?? 'middle'], direction = own['mso-rotate'] === '90' ? 'up' : DIRECTIONS[own['writing-mode'] ?? own['layout-flow'] ?? ''];
+  const vertical = entryOf(VERTICAL, own['vertical-align'] ?? row.own['vertical-align'] ?? row.parent?.own['vertical-align'] ?? 'middle'), direction = own['mso-rotate'] === '90' ? 'up' : entryOf(DIRECTIONS, own['writing-mode'] ?? own['layout-flow'] ?? '');
   if (isSaid) props.width = Math.round(width * 20) / 20;
   if (Object.keys(borders).length) props.borders = borders;
   if (shading) props.shading = shading;

@@ -47,7 +47,8 @@ async function loadFonts(): Promise<boolean> {
     loaded.add(family);
     return (index.families[family]?.faces ?? []).filter(({ index }) => !index).map(async ({ file, weight, style }) => {
       const face = new FontFace(family, `url(/fonts/${file})`, { weight: String(weight), style: style === 'normal' ? style : 'italic' });
-      document.fonts.add(await face.load());
+      // Firefox is stricter about what is in a font than others.
+      await face.load().then(() => document.fonts.add(face), () => { console.warn(`${file} is refused`); });
     });
   }));
   if (wanted.length) fonts = measuring();

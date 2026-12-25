@@ -1,5 +1,6 @@
 // The presets behind the pattern fills, which these files have as bitmaps of 8 × 8 pixels.
 import { PATTERNS } from '../../drawing/paint/patterns.ts';
+import { entryOf } from '../../entries.ts';
 import { bytes, concat } from '../records.ts';
 
 let byBits: ReadonlyMap<string, string> | undefined;
@@ -8,7 +9,7 @@ let byBits: ReadonlyMap<string, string> | undefined;
 export const presetOfPattern = (bits: string): string | undefined =>
   (byBits ??= new Map(Object.entries(PATTERNS).map(([name, rows]) => [rows, name] as const).reverse())).get(bits);
 
-export const bitsOfPattern = (preset: string): string => PATTERNS[preset] ?? PATTERNS['pct50']!;
+export const bitsOfPattern = (preset: string): string => entryOf(PATTERNS, preset) ?? PATTERNS['pct50']!;
 
 // The bitmap for a pattern, as a file: two colors, the white one for the foreground.
 export function patternBitmap(preset: string): Uint8Array<ArrayBuffer> {

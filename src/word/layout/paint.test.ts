@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import type { Item, Scene } from '../../core/paint/scene.ts';
+import type { Item, Scene, Tag } from '../../core/paint/scene.ts';
 import { embedded, paragraph, richText, run, type Block } from '../../core/text/text.ts';
 import { paintPage } from './paint.ts';
 import { lay, wordDocument, type Parts } from './testing.ts';
@@ -51,6 +51,19 @@ test('headers are passed over by those who have the page read to them, headings 
   const [scene] = scenes([paragraph('title', { outlineLevel: 1 }), paragraph('text')],
     { headers: { h: richText('head') }, section: { headers: { default: 'h' } } });
   expect(scene!.map((item) => item.type === 'group' && item.tag?.role)).toEqual(['Artifact', 'H2', 'P']);
+});
+
+test('what goes on on the next page is the same piece there, and cells say what they span', () => {
+  const tags = (scene: Scene): Tag[] => scene.flatMap((item) => (item.type === 'group' ? [...(item.tag ? [item.tag] : []), ...tags(item.items)] : []));
+  const [first, second] = scenes([paragraph('one two '.repeat(40)), paragraph('end')]).map(tags);
+  expect([first!.at(-1), second![0]]).toEqual([{ role: 'P', id: expect.any(String) as string }, first!.at(-1)]);
+  expect(second!.at(-1)).toEqual({ role: 'P' });
+  const cell = { props: {}, content: richText('x') }, table = { type: 'table', block: true, columns: [40, 60], props: {}, rows: [
+    { props: { header: true }, cells: [{ ...cell, props: { span: 2 } }] },
+    { props: {}, cells: [{ ...cell, props: { merge: 'start' } }, cell] }, { props: {}, cells: [{ ...cell, props: { merge: 'continue' } }, cell] },
+  ] } as unknown as Block;
+  expect(tags(scenes([table, paragraph('')])[0]!).filter(({ role }) => /^T[HD]$/.test(role)).map(({ role, columns, rows }) => [role, columns, rows]))
+    .toEqual([['TH', 2, undefined], ['TD', undefined, 2], ['TD', undefined, undefined], ['TD', undefined, undefined]]);
 });
 
 test('tracked changes as marked, as accepted and as they were', () => {

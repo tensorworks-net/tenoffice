@@ -1,5 +1,6 @@
 // Records as a tree of SpreadsheetML elements, and back. A `Shape` says which record is which element; some elements begin
 // with one record and end with another, and have others inside. What no shape names is left out.
+import { entryOf } from '../../core/entries.ts';
 import { elements, type XmlElement, type XmlNode } from '../../core/package/xml.ts';
 import type { Reader } from '../../core/ole/biff/bytes.ts';
 import { add, childOf, type Book, type Building, type Field, type Frame, type Source } from './fields.ts';
@@ -94,7 +95,7 @@ export function readTree(
     }
     const element = top ? (shape.isMore ? top.frame.element : place(top.frame, shape, records.reader()))
       : { name: rootName ?? shape.name, attributes: {}, children: [] };
-    const frame: Frame = shape.isMore && top ? top.frame : { element, parent: top?.frame, marks: new Set() };
+    const frame: Frame = shape.isMore && top ? top.frame : { element, parent: top?.frame, marks: new Map() };
     const reader = records.reader();
     root ??= element;
     try {
@@ -139,7 +140,7 @@ export function writeTree(records: RecordWriter, root: XmlElement, shapes: Shape
       return;
     }
     for (const { record, end, front, fields, extra, when } of found) {
-      if ((extra !== undefined && attributes[extra] === undefined) || when?.(source) === false) continue;
+      if ((extra !== undefined && entryOf(attributes, extra) === undefined) || when?.(source) === false) continue;
       if (front !== undefined) records.record(front);
       records.record(record, (out) => { for (const field of fields) field.write(out, source, book); });
       if (end === undefined) continue;

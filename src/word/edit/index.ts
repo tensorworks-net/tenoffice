@@ -23,11 +23,13 @@ export { select, selectAll, selectParagraphs, selectWord, isCaret, mapSelection,
 export * from './cells.ts';
 export * from './check.ts';
 export * from './clipboard/copy.ts';
+export { drop } from './clipboard/drop.ts';
 export * from './clipboard/exchange.ts';
 export { asFragment, paste, type PasteMode } from './clipboard/paste.ts';
 export * from './comments.ts';
 export * from './format.ts';
 export * from './input-rules.ts';
+export { doInput } from './input.ts';
 export * from './keys.ts';
 export * from './lists.ts';
 export * from './marks.ts';

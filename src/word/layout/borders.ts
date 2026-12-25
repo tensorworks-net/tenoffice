@@ -2,6 +2,7 @@
 // is (ECMA-376 part 1, 17.4.66, as corrected in [MS-OI29500] 2.1.169): the one with more weight, then the one whose style
 // comes first in a list, then the darker one.
 import { resolveColor, type ColorContext } from '../../core/color.ts';
+import { entryOf } from '../../core/entries.ts';
 import type { BorderLine } from '../../core/text/properties.ts';
 import type { TableBorders } from '../model.ts';
 import type { TableFormat } from './format.ts';
@@ -23,7 +24,7 @@ const PRECEDENCE = [
 const NUMBERS: Readonly<Record<string, number>> = Object.fromEntries(PRECEDENCE.map((style, i) => [style, i < 3 ? i + 1 : i + 3]));
 
 const weight = ({ style, width }: BorderLine): number => (style === 'dotted' || style === 'dashed' ? 1
-  : Math.round(width * 8) * (NUMBERS[style] ?? 1));
+  : Math.round(width * 8) * (entryOf(NUMBERS, style) ?? 1));
 
 function brightness(line: BorderLine, colors: ColorContext): readonly number[] {
   const [red, green, blue] = resolveColor(line.color ?? { auto: true }, colors);

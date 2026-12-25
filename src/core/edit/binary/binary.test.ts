@@ -28,7 +28,7 @@ test('every kind of change comes back as it was', () => {
 });
 
 test('rows and cells', () => {
-  const object = '/sheets#0/grid', change: Change = { client: 5, seq: 1, start: 1, after: {}, ops: [
+  const object = '/sheets#0/grid', change: Change = { client: 5, seq: 1, start: 1, time: 1, after: {}, ops: [
     { object: `${object}/rows`, after: [0, 3], before: [0, 4], add: 2 },
     { object, cells: [[[5, 1], [0, 3], { content: { value: 1 } }], [[5, 2], [0, 3], { content: null, format: { bold: true } }]] },
     { object: `${object}/rows`, delete: [[0, 1, 3], [5, 1, 1]] },
@@ -49,6 +49,18 @@ test('typing takes about a byte for each letter, also when two people type at on
   expect(bytes.length).toBeLessThan(2 * text.length + 120);
 });
 
+test('and not many more when two hear of each other’s letters as they type', () => {
+  const [ann, bob] = [new Replica(START, 4_000_000_001), new Replica(START, 4_000_000_002)], text = 'The quick brown \u{1f98a} jumps';
+  for (const [i, letter] of [...text].entries()) {
+    const at = [...text].slice(0, i).join('').length;
+    bob.merge([ann.commit([{ path: ['text'], delta: [{ retain: at }, { insert: letter }] }]).change]);
+    ann.merge([bob.commit([{ path: ['text'], delta: [{ retain: 2 * at + letter.length + 5 }, { insert: letter }] }]).change]);
+  }
+  const changes = ann.changes(), bytes = encodeChanges(changes);
+  expect(decodeChanges(bytes)).toEqual(changes);
+  expect(bytes.length / changes.length).toBeLessThan(9);
+});
+
 test('letters after a pause in which others wrote are not taken for the same run', () => {
   const [ann, bob] = [new Replica(START, 1), new Replica(START, 2)];
   const type = (at: number): void => void ann.commit([{ path: ['text'], delta: [{ retain: at }, { insert: 'x' }] }]);
@@ -67,7 +79,7 @@ test('letters after a pause in which others wrote are not taken for the same run
 test('pictures are carried as they are, and half a character too', () => {
   const picture = Uint8Array.from({ length: 300 }, (_, i) => i % 256);
   const change = (set: unknown): Change =>
-    ({ client: 1, seq: 1, start: 1, after: { 3: 4 }, ops: [{ object: '/media', key: 'a.png', set }] });
+    ({ client: 1, seq: 1, start: 1, time: 1, after: { 3: 4 }, ops: [{ object: '/media', key: 'a.png', set }] });
   const bytes = encodeChanges([change(picture)]);
   expect(decodeChanges(bytes)).toEqual([change(picture)]);
   expect(bytes.length).toBeLessThan(340);

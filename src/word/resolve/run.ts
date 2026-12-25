@@ -3,6 +3,7 @@
 import { BLACK, resolveColor, WHITE, type Color, type ColorContext, type Rgba } from '../../core/color.ts';
 import { themeFace, type Theme, type ThemeFont } from '../../core/drawing/theme.ts';
 import type { Fill } from '../../core/drawing/model.ts';
+import { entryOf } from '../../core/entries.ts';
 import { solid, type Paint } from '../../core/paint/scene.ts';
 import type { TextStyle } from '../../core/text/layout.ts';
 import type { CharacterProps, FontNames } from '../../core/text/properties.ts';
@@ -120,9 +121,9 @@ const NUMBERS: Readonly<Record<string, string>> = { lining: 'lnum', oldStyle: 'o
 
 function featuresOf({ ligatures = '', numberForm = '', numberSpacing = '', stylisticSets = [], contextualAlternates }: CharacterProps): string[] {
   const chosen = ligatures === 'all' ? Object.values(LIGATURES).flat()
-    : Object.keys(LIGATURES).filter((name) => ligatures.toLowerCase().includes(name)).flatMap((name) => LIGATURES[name]!);
+    : Object.keys(LIGATURES).filter((name) => ligatures.toLowerCase().includes(name)).flatMap((name) => entryOf(LIGATURES, name)!);
   return [
-    ...chosen, ...[NUMBERS[numberForm], NUMBERS[numberSpacing]].filter((feature) => feature !== undefined),
+    ...chosen, ...[entryOf(NUMBERS, numberForm), entryOf(NUMBERS, numberSpacing)].filter((feature) => feature !== undefined),
     ...stylisticSets.map((set) => `ss${String(set).padStart(2, '0')}`), ...(contextualAlternates ? ['calt'] : []),
   ];
 }

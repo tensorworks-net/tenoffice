@@ -85,6 +85,14 @@ describe('drawings come back as they were', () => {
     expect(picture).toMatchObject({ type: 'picture', media: { kind: 'video', start: 1.5 } });
   });
 
+  test('an old film is a video and nothing beside it, for only one is allowed', () => {
+    const root = element('<x><p:pic><p:nvPicPr><p:cNvPr id="7" name="Film"/><p:cNvPicPr/><p:nvPr><a:quickTimeFile r:link="rId1"/></p:nvPr></p:nvPicPr><p:blipFill/><p:spPr/></p:pic></x>');
+    const { read, write } = open((pack) => { pack.set('/ppt/media/film.mov', 'video/quicktime', new Uint8Array([4])); pack.relate(PART, 'video', '/ppt/media/film.mov'); });
+    const drawings = readDrawings(root, read(root));
+    expect(drawings[0]).toMatchObject({ media: { kind: 'video' } });
+    expect(serialize(writeDrawing(drawings[0]!, 'p', write(drawings))).match(/<a:\w+File/g)).toEqual(['<a:videoFile']);
+  });
+
   test('ink, whose picture is larger by the width of the pen', () => {
     const ink = same('<mc:AlternateContent><mc:Choice Requires="p14"><p:contentPart r:id="rId1"><p14:nvContentPartPr><p14:cNvPr id="2" name="Ink"/><p14:cNvContentPartPr/><p14:nvPr/></p14:nvContentPartPr>'
       + '<p14:xfrm><a:off x="127000" y="127000"/><a:ext cx="1270000" cy="127000"/></p14:xfrm></p:contentPart></mc:Choice><mc:Fallback>'

@@ -2,6 +2,7 @@
 import { Draft, newNumber } from '../../core/drawing/edit/index.ts';
 import type { Drawing } from '../../core/drawing/model.ts';
 import type { Edit, Path } from '../../core/document/op.ts';
+import { entryOf } from '../../core/entries.ts';
 import { richText, type RichText } from '../../core/text/text.ts';
 import type { HeaderFooter, Presentation } from '../model.ts';
 import { onLayout, onMaster } from '../resolve/index.ts';
@@ -32,7 +33,7 @@ export function setFooters(document: Presentation, selection: SlideSelection, ch
   const draft = new Draft(document), chosen = all ? document.slides.map((slide, index) => ({ index, path: ['slides', index] as Path, slide })) : slidesIn(document, selection);
   if (notOnTitle !== undefined) draft.set(['hideTitleFooters'], notOnTitle || undefined);
   for (const { path, slide } of chosen) {
-    const layout = document.layouts[slide.layout], none = notOnTitle && layout?.type === 'title';
+    const layout = entryOf(document.layouts, slide.layout), none = notOnTitle && layout?.type === 'title';
     apply(draft, path, layout?.shapes ?? [], onLayout, none ? { date: null, footer: null, slideNumber: false } : change);
   }
   if (all) for (const list of ['masters', 'layouts'] as const) for (const id of Object.keys(document[list])) standing(draft, [list, id], change);

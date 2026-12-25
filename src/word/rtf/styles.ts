@@ -1,4 +1,5 @@
 // The stylesheet. An entry says all that the style looks like, whatever it is based on.
+import { entryOf } from '../../core/entries.ts';
 import type { Style, TableCondition } from '../model.ts';
 import type { RawCharacter } from './character.ts';
 import type { RawParagraph } from './paragraph.ts';
@@ -26,7 +27,7 @@ const CONDITIONS: Readonly<Record<string, TableCondition>> = {
   tscfirstrow: 'firstRow', tsclastrow: 'lastRow', tscfirstcol: 'firstColumn', tsclastcol: 'lastColumn', tscbandhorzodd: 'oddRows', tscbandhorzeven: 'evenRows',
   tscbandvertodd: 'oddColumns', tscbandverteven: 'evenColumns', tscnwcell: 'northWest', tscnecell: 'northEast', tscswcell: 'southWest', tscsecell: 'southEast',
 };
-export const conditionWord = (condition: TableCondition): string | undefined => Object.keys(CONDITIONS).find((word) => CONDITIONS[word] === condition);
+export const conditionWord = (condition: TableCondition): string | undefined => Object.keys(CONDITIONS).find((word) => entryOf(CONDITIONS, word) === condition);
 const NOT_BASED = 222;
 const FLAGS = { shidden: 'hidden', ssemihidden: 'hidden', sunhideused: 'unhideWhenUsed', sqformat: 'quick', slocked: 'locked' } as const;
 
@@ -62,7 +63,7 @@ function styleEntry(reader: Reader, done: (style: RawStyle) => void, property: L
   };
   return {
     word(word, value) {
-      const own = Object.hasOwn(words, word) ? words[word] : undefined, inCell = type === 'table' ? STYLE_CELL_WORDS.get(word) : undefined;
+      const own = entryOf(words, word), inCell = type === 'table' ? STYLE_CELL_WORDS.get(word) : undefined;
       if (own) own(value);
       else if (inCell) inCell(reader.cell, value, reader);
       else return word === 'keycode' ? false : property(reader, word, value);

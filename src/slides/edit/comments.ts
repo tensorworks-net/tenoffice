@@ -60,7 +60,8 @@ export function replyToComment(document: Presentation, selection: CommentSelecti
   const found = commentAt(document, selection);
   if (!found) return { ops: [], selection };
   const draft = new Draft(document), parent = threadOf(found.all, found.comment), last = found.all.findLastIndex((other) => threadOf(found.all, other) === parent);
-  return { selection: put(draft, found.slide, comment, { parent }, last + 1), ops: draft.ops };
+  const { x, y } = found.all.find(({ id }) => id === parent)!; // it is where the first of them is
+  return { selection: put(draft, found.slide, comment, { parent, ...(x !== undefined && { x }), ...(y !== undefined && { y }) }, last + 1), ops: draft.ops };
 }
 
 // Settles a thread, or opens it again.

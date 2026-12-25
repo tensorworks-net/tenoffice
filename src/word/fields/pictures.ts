@@ -1,4 +1,5 @@
 // How the results of fields are written: numbers by \# and dates by \@ pictures, and either or text by \* (§17.16.4).
+import { entryOf } from '../../core/entries.ts';
 import { formatNumber } from '../resolve/number-format.ts';
 import type { Instruction } from './instruction.ts';
 
@@ -71,9 +72,9 @@ const BY_LANGUAGE: Readonly<Record<string, Readonly<Record<string, string>>>> = 
 };
 
 function numberFormat(name: string, language = ''): string | undefined {
-  const key = name.toLowerCase(), byLanguage = BY_LANGUAGE[key];
-  if (byLanguage) return byLanguage[language] ?? byLanguage[language.slice(0, 2)] ?? Object.values(byLanguage)[0];
-  const format = Object.hasOwn(FORMATS, key) ? FORMATS[key] : key === 'dollartext' ? 'dollarText' : undefined;
+  const key = name.toLowerCase(), byLanguage = entryOf(BY_LANGUAGE, key);
+  if (byLanguage) return entryOf(byLanguage, language) ?? entryOf(byLanguage, language.slice(0, 2)) ?? Object.values(byLanguage)[0];
+  const format = entryOf(FORMATS, key) ?? (key === 'dollartext' ? 'dollarText' : undefined);
   return (key === 'roman' || key === 'alphabetic') && name[0] !== key[0] ? format!.replace('lower', 'upper') : format;
 }
 
@@ -96,7 +97,7 @@ const CASES: Readonly<Record<string, (text: string) => string>> = {
   firstcap: (text) => text.replace(/\p{L}/u, (letter) => letter.toUpperCase()),
   caps: (text) => text.replace(/(?<![\p{L}\p{N}'\u2019])\p{L}/gu, (letter) => letter.toUpperCase()),
 };
-export const changeCase = (text: string, formats: readonly string[]): string => formats.reduce((result, name) => CASES[name.toLowerCase()]?.(result) ?? result, text);
+export const changeCase = (text: string, formats: readonly string[]): string => formats.reduce((result, name) => entryOf(CASES, name.toLowerCase())?.(result) ?? result, text);
 
 // ---- \# ----
 
@@ -180,7 +181,7 @@ function fill(value: number, picture: string, { decimal, group }: Locale): strin
 
 type Calendar = 'gregory' | 'islamic-civil' | 'islamic-umalqura' | 'indian' | 'buddhist' | 'hebrew';
 const CALENDARS: Readonly<Record<string, Calendar>> = { h: 'islamic-civil', s: 'indian', u: 'islamic-umalqura' };
-const calendarOf = (switches: ReadonlyMap<string, string>): Calendar => CALENDARS[Object.keys(CALENDARS).find((letter) => switches.has(letter)) ?? ''] ?? 'gregory';
+const calendarOf = (switches: ReadonlyMap<string, string>): Calendar => entryOf(CALENDARS, Object.keys(CALENDARS).find((letter) => switches.has(letter)) ?? '') ?? 'gregory';
 
 const two = (value: number | string): string => String(value).padStart(2, '0');
 
@@ -205,7 +206,7 @@ export function formatDate(date: Date, picture: string, language: string, calend
     if (text !== undefined) return text;
     if (/^am\/pm$/i.test(item)) return hour < 12 ? 'AM' : 'PM'; // whichever way it is written
     const key = item.replace(/^[yY]+$/, (years) => (years.length > 2 ? 'yyyy' : 'yy')).replace(/^[DS]+$/, (letters) => letters.toLowerCase());
-    return items[key]!();
+    return entryOf(items, key)!();
   });
 }
 
@@ -231,9 +232,15 @@ const DAYS: Readonly<Record<string, string>> = {
 };
 
 // The short forms of a language, for fields that do not say how: '12/31/2026', '3:04 PM' and '12/31/2026 3:04:00 PM'.
+// A day or a moment in ISO 8601, wherever that is: the dates of content controls are of no time zone, whatever they say.
+export function isoDate(text: string): Date | undefined {
+  const [, day, time = 'T00:00:00'] = /^(\d{4}-\d\d-\d\d)(T\d\d:\d\d:\d\d)?/.exec(text) ?? [], date = new Date(`${day}${time}`);
+  return day === undefined || Number.isNaN(date.getTime()) ? undefined : date;
+}
+
 export type Moment = 'day' | 'time' | 'both';
 export function shortDate(date: Date, { language }: Pick<Locale, 'language'>, which: Moment): string {
-  const picture = DAYS[language] ?? DAYS[language.slice(0, 2)];
+  const picture = entryOf(DAYS, language) ?? entryOf(DAYS, language.slice(0, 2));
   const day = (): string => (picture ? formatDate(date, picture, language) : formatter(language, 'gregory', { year: 'numeric', month: 'numeric', day: 'numeric' }).format(date));
   const time = (): string => formatter(language, 'gregory', { hour: 'numeric', minute: '2-digit', ...(which === 'both' && { second: '2-digit' }) }).formatToParts(date)
     .map(({ type, value }) => (type === 'dayPeriod' ? value.toUpperCase() : value)).join('').replaceAll('\u202f', ' ');

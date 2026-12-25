@@ -3,6 +3,7 @@
 import type { ColorContext } from '../../core/color.ts';
 import type { FontInfo, Media, Warning } from '../../core/document/document.ts';
 import type { Theme } from '../../core/drawing/theme.ts';
+import { entryOf } from '../../core/entries.ts';
 import { packedFont } from '../../core/fonts/eot.ts';
 import { writeLook } from '../../core/fonts/look.ts';
 import { bytes, concat, utf16, writeContainer, writeRecord } from '../../core/ole/records.ts';
@@ -38,9 +39,9 @@ export class Fonts {
       const face = new Uint8Array(LENGTH * 2);
       face.set(utf16(name.slice(0, LENGTH - 1)));
       const symbols = /^(symbol|webdings|wingdings.*|zapf ?dingbats|mt extra)$/i.test(name);
-      const known = Object.hasOwn(this.#known, name) ? this.#known[name] : undefined, { charset, pitchFamily } = writeLook(known ?? (symbols ? SYMBOLS : SWISS));
+      const known = entryOf(this.#known, name), { charset, pitchFamily } = writeLook(known ?? (symbols ? SYMBOLS : SWISS));
       const faces = FACES.flatMap((slot, instance) => {
-        const file = this.#media[known?.embedded?.[slot] ?? ''], data = file && packedFont(file);
+        const file = entryOf(this.#media, known?.embedded?.[slot] ?? ''), data = file && packedFont(file);
         if (file && !data) this.#warn({ message: `The font ${name} could not be put into the file` });
         return data ? [writeRecord(T.FontData, data, { instance })] : [];
       });
@@ -83,13 +84,13 @@ function write(fields: Fields, order: readonly (Field | Flags)[]): Uint8Array {
   let mask = 0;
   for (const entry of order) {
     if ('flags' in entry) {
-      const said = entry.flags.filter(([name]) => fields[name] !== undefined);
+      const said = entry.flags.filter(([name]) => entryOf(fields, name) !== undefined);
       if (!said.length) continue;
       for (const [, bits] of said) mask |= bits;
-      parts.push(bytes('u2', said.reduce((word, [name, , shift]) => word | (Number(fields[name]) << shift), 0)));
+      parts.push(bytes('u2', said.reduce((word, [name, , shift]) => word | (Number(entryOf(fields, name)) << shift), 0)));
       continue;
     }
-    const value = fields[entry.name];
+    const value = entryOf(fields, entry.name);
     if (value === undefined) continue;
     mask |= entry.bit;
     parts.push(typeof value === 'number' ? bytes(entry.size, value) : bytes('i2', ...value));
@@ -102,7 +103,7 @@ export const writeNineFields = (fields: Fields): Uint8Array => write(fields, NIN
 export const writeCharacterFields = (fields: Fields): Uint8Array => write(fields, CHARACTER);
 
 // What one says otherwise than the other.
-export const differing = (fields: Fields, from: Fields): Fields => Object.fromEntries(Object.entries(fields).filter(([name, value]) => String(value) !== String(from[name])));
+export const differing = (fields: Fields, from: Fields): Fields => Object.fromEntries(Object.entries(fields).filter(([name, value]) => String(value) !== String(entryOf(from, name))));
 
 // The fields in which properties are that the text says itself: they are written though its master says the same.
 const SAID_BY: Readonly<Record<string, readonly string[]>> = {
@@ -116,13 +117,13 @@ const SAID_BY_BULLET: Readonly<Record<string, readonly string[]>> = {
   type: ['hasBullet'], text: ['bulletChar'], font: ['bulletHasFont', 'bulletFont'], color: ['bulletHasColor', 'bulletColor'], size: ['bulletHasSize', 'bulletSize'],
 };
 const said = (props: object | undefined, by: Readonly<Record<string, readonly string[]>>): readonly string[] =>
-  Object.entries(props ?? {}).flatMap(([name, value]) => (value === undefined ? [] : by[name] ?? []));
+  Object.entries(props ?? {}).flatMap(([name, value]) => (value === undefined ? [] : entryOf(by, name) ?? []));
 
 export const ownFields = (props: CharacterProps & ParagraphProps): ReadonlySet<string> => new Set([...said(props, SAID_BY), ...said(props.font, SAID_BY), ...said(props.bullet, SAID_BY_BULLET)]);
 
 // Those that differ, and those that are said anyway.
 export const needed = (fields: Fields, from: Fields, own: ReadonlySet<string>): Fields =>
-  Object.fromEntries(Object.entries(fields).filter(([name, value]) => own.has(name) || String(value) !== String(from[name])));
+  Object.fromEntries(Object.entries(fields).filter(([name, value]) => own.has(name) || String(value) !== String(entryOf(from, name))));
 
 // ---- from our properties ----
 

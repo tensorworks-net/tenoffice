@@ -40,7 +40,7 @@ export async function write(workbook: Workbook, { kind, flat }: OdsKind, { passw
   describeFonts(workbook.fonts, out);
   const text = (content: RichText, target: OdfTarget, { drawing, defaults }: TextOwner): XmlElement[] => {
     const own = 'listStyle' in drawing ? drawing.listStyle : undefined;
-    return writeShapeText(content, target, { styles: [{ base: { character: { ...SHAPE_TEXT, ...defaults } }, levels: [] }, own], given: () => own?.base ?? {} });
+    return writeShapeText(content, target, { styles: [{ base: { character: { ...SHAPE_TEXT, ...defaults } }, levels: [] }, own] });
   };
   const drawing: OdfTarget = { out, book: out.content, text, theme, inSheets: true, diagram: await findDiagrams(workbook), idOf: joinedIds(sheets.flatMap(({ drawings = [] }) => drawings.map((one) => one.drawing))) };
 

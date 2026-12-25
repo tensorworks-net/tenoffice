@@ -1,10 +1,11 @@
 // Dates that are always today's, in shapes: thirteen ways to say them, by number with us, any data style in OpenDocument.
+import { entryOf } from '../entries.ts';
 
 const CODES: Readonly<Record<string, string>> = {
   datetime1: 'm/d/yyyy', datetime2: 'dddd, mmmm d, yyyy', datetime3: 'd mmmm yyyy', datetime4: 'mmmm d, yyyy', datetime5: 'dd-mmm-yy', datetime6: 'mmmm yy', datetime7: 'mmm-yy', datetime8: 'm/d/yyyy h:mm AM/PM',
   datetime9: 'm/d/yyyy h:mm:ss AM/PM', datetime10: 'hh:mm', datetime11: 'hh:mm:ss', datetime12: 'h:mm AM/PM', datetime13: 'h:mm:ss AM/PM',
 };
-export const codeOfField = (field: string): string => CODES[field] ?? CODES['datetime1']!;
+export const codeOfField = (field: string): string => entryOf(CODES, field) ?? CODES['datetime1']!;
 export const isTimeField = (field: string): boolean => /^datetime1[0-3]$/.test(field);
 
 // What a code shows, each with what it weighs if another does not show it too.

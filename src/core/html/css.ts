@@ -1,5 +1,6 @@
 // Style sheets as text cut into rules and declarations. Values stay text, for values.ts to read. What the syntax does not
 // allow is skipped the way browsers do it: a declaration at a time.
+import { entryOf } from '../entries.ts';
 
 export interface Declaration {
   readonly name: string;                   // in small letters, but for --custom ones
@@ -184,7 +185,7 @@ export function parseSelector(source: string): Selector | undefined {
 }
 
 function pseudoClass(name: string, argument: string | undefined): SelectorTest | undefined {
-  if (argument === undefined) return EDGE[name];
+  if (argument === undefined) return entryOf(EDGE, name);
   if (name === 'not' || name === 'is' || name === 'where') {
     const selectors = split(argument, ',').map(parseSelector).filter((selector) => selector !== undefined);
     return selectors.length ? { type: name === 'not' ? 'not' : 'is', selectors } : undefined;

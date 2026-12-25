@@ -1,4 +1,5 @@
 // The table of fonts ([MS-DOC] 2.9.82, 2.9.286), which formatting refers to by number.
+import { entryOf } from '../../core/entries.ts';
 import { Reader } from '../../core/image/reader.ts';
 import { decodeBytes } from '../../core/image/charsets.ts';
 import { decodeText } from '../../core/package/codepage.ts';
@@ -67,9 +68,9 @@ export function writeFonts(names: readonly string[], fonts: Readonly<Record<stri
   const to = new Bytes();
   to.u16(names.length, 0);
   for (const name of names) {
-    const { alternative = '', panose, charset, family = 'auto', pitch = 'default', extra = '' } = fonts[name] ?? {};
+    const { alternative = '', panose, charset, family = 'auto', pitch = 'default', extra = '' } = entryOf(fonts, name) ?? {};
     const entry = new Bytes(), numbers = panose?.match(/[0-9a-f]{2}/gi)?.map((digits) => Number.parseInt(digits, 16)) ?? [];
-    const set = charset ? Number.parseInt(charset, 16) || 0 : /^(symbol|wingdings|webdings|marlett)/i.test(name) ? SYMBOL_CHARSET : fonts[name] ? DEFAULT_CHARSET : 0;
+    const set = charset ? Number.parseInt(charset, 16) || 0 : /^(symbol|wingdings|webdings|marlett)/i.test(name) ? SYMBOL_CHARSET : entryOf(fonts, name) ? DEFAULT_CHARSET : 0;
     entry.u8(Math.max(0, PITCHES.indexOf(pitch)) | (extra.includes(NOT_TRUE_TYPE) ? 0 : TRUE_TYPE) | (Math.max(0, FAMILIES.indexOf(family)) << 4));
     entry.u16(400);
     entry.u8(set);

@@ -1,4 +1,5 @@
 // Comments, which PowerPoint 2002 added (Comment10Container, MS-PPT 2.5.18): who, what, when and where.
+import { entryOf, setEntry } from '../../core/entries.ts';
 import { bytes, findRecord, records, utf16, writeContainer, writeRecord, type OleRecord } from '../../core/ole/records.ts';
 import { plainText, richText } from '../../core/text/text.ts';
 import type { CommentAuthor, SlideComment } from '../model.ts';
@@ -14,7 +15,7 @@ export class Authors {
     let id = this.#ids.get(name);
     if (id === undefined) {
       this.#ids.set(name, id = String(this.#ids.size));
-      this.list[id] = { name, ...(initials && { initials }), color: Number(id) };
+      setEntry(this.list, id, { name, ...(initials && { initials }), color: Number(id) });
     }
     return id;
   }
@@ -45,7 +46,7 @@ function readTime(view: DataView, at: number): string | undefined {
 export function writeComments(comments: readonly SlideComment[], authors: Readonly<Record<string, CommentAuthor>>): Uint8Array[] {
   const last = new Map<string, number>();
   return comments.map((comment) => {
-    const { author, id, date = '', x = 0, y = 0 } = comment, { name = '', initials = '' } = authors[author] ?? {};
+    const { author, id, date = '', x = 0, y = 0 } = comment, { name = '', initials = '' } = entryOf(authors, author) ?? {};
     const said = Number(/\.(\d+)$/.exec(id)?.[1] ?? Number.NaN), index = Number.isFinite(said) ? said : (last.get(author) ?? 0) + 1;
     last.set(author, Math.max(index, last.get(author) ?? 0));
     const [year = 1601, month = 1, day = 1, hour = 0, minute = 0, second = 0, thousandths = 0] = date.split(/\D+/).filter(Boolean).map(Number);

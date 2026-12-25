@@ -1,6 +1,7 @@
 // Number format codes, '#,##0.00_);[Red]\(#,##0.00\)', taken apart: ECMA-376 part 1, 18.8.30 and 18.8.31. A code has up to four
 // sections, for positive numbers, negative ones, zero and text, or for what their conditions say.
 import type { Color } from '../../core/color.ts';
+import { entryOf } from '../../core/entries.ts';
 import { languageId } from './locale.ts';
 
 export type Part =
@@ -10,7 +11,7 @@ export type Part =
   | { readonly type: 'digit'; readonly text: '0' | '#' | '?' }
   | { readonly type: 'point' | 'comma' | 'percent' | 'slash' | 'text' | 'general'; readonly text: string } // `text` is '@'
   | { readonly type: 'denominator'; readonly text: string }  // the 8 of '# ?/8'
-  | { readonly type: 'exponent'; readonly text: string }     // 'E+' or 'E-'
+  | { readonly type: 'exponent'; readonly text: string }     // 'E+', 'e-'…
   | { readonly type: 'date'; readonly text: string }         // a run of one letter: y, m, d, h, s, n (minutes), e, g, b, a
   | { readonly type: 'elapsed'; readonly text: string }      // [h], [mm], [ss]
   | { readonly type: 'half'; readonly text: string }         // 'AM/PM', 'A/P'
@@ -29,6 +30,7 @@ export interface Section {
   readonly chinese?: 1 | 2 | 3;            // as [DBNum1] says: 一二三, 壹貳參, １２３, or
   readonly native?: number;                // as LibreOffice's [NatNum1] says
   readonly firstYear?: boolean;            // the first year of an era is 元年
+  readonly refused?: boolean;              // Excel does not take it: an n or t means nothing without quotes. Files have such codes all the same
 }
 
 export interface NumberCode {
@@ -80,13 +82,16 @@ function parseSection(source: string): Section {
   for (const { groups = {} } of source.matchAll(TOKEN)) {
     const { quoted, escaped, pad, fill, bracket, half, calendar, exponent, date, digit, denominator, sign, other } = groups;
     if (quoted !== undefined) parts.push({ type: 'literal', text: quoted.replace(/^"|"$/g, '') });
-    else if (escaped !== undefined || other !== undefined) parts.push({ type: 'literal', text: (escaped ?? other)! });
+    else if (escaped !== undefined || other !== undefined) {
+      parts.push({ type: 'literal', text: (escaped ?? other)! });
+      if (other && /[nt]/i.test(other)) section.refused = true;
+    }
     else if (pad !== undefined) parts.push({ type: 'pad', text: pad });
     else if (fill !== undefined) parts.push({ type: 'fill', text: fill });
     else if (bracket !== undefined) readBracket(bracket, section, parts);
     else if (half !== undefined) parts.push({ type: 'half', text: half });
     else if (calendar !== undefined) section.calendar = calendar[1] === '2' ? 6 : 1;
-    else if (exponent !== undefined) parts.push({ type: 'exponent', text: exponent.toUpperCase() });
+    else if (exponent !== undefined) parts.push({ type: 'exponent', text: exponent });
     else if (date !== undefined) parts.push({ type: 'date', text: date.toLowerCase() });
     else if (digit !== undefined) parts.push({ type: 'digit', text: digit as '0' });
     else if (denominator !== undefined) parts.push({ type: 'slash', text: '/' }, { type: 'denominator', text: denominator });
@@ -102,7 +107,7 @@ function readBracket(text: string, section: Partial<Mutable<Section>>, parts: Pa
   const condition = /^(<=|>=|<>|<|>|=)\s*([-+]?[\d.]+(?:e[-+]?\d+)?)$/.exec(lower);
   if (condition) section.condition = { operator: condition[1] as Operator, value: Number(condition[2]) };
   else if (/^(h+|m+|s+)$/.test(lower)) parts.push({ type: 'elapsed', text: lower });
-  else if (COLORS[lower]) section.color = { rgb: COLORS[lower] };
+  else if (entryOf(COLORS, lower)) section.color = { rgb: entryOf(COLORS, lower)! };
   else if (/^colou?r\s*\d+$/.test(lower)) section.color = { indexed: Number(lower.replace(/\D+/, '')) + 7 };
   else if (/^dbnum[123]$/.test(lower)) section.chinese = Number(lower[5]) as 1;
   else if (/^natnum[1-8]$/.test(lower)) section.native = Number(lower[6]);
@@ -140,11 +145,16 @@ function kindOf(parts: readonly Part[]): Section['kind'] {
   return types.has('slash') && parts.findIndex(({ type }) => type === 'digit') < parts.findIndex(({ type }) => type === 'slash') && types.has('digit') ? 'fraction' : 'number';
 }
 
-// In a number, what has no meaning there is shown as it is.
+// In a number, what has no meaning there is shown as it is. So are commas that do not follow a digit, though only one of several.
 function numberParts(parts: readonly Part[], kind: Section['kind']): Part[] {
-  const first = parts.findIndex(({ type }) => type === 'digit' || type === 'point');
-  const isPlain = ({ type }: Part, i: number): boolean => (type === 'exponent' && kind !== 'scientific') || ((type === 'slash' || type === 'denominator') && kind !== 'fraction') || (type === 'comma' && i < first);
-  return parts.map((part, i) => (isPlain(part, i) ? { type: 'literal', text: part.text } : part));
+  const isPlain = ({ type }: Part): boolean => (type === 'exponent' && kind !== 'scientific') || ((type === 'slash' || type === 'denominator') && kind !== 'fraction');
+  const out: Part[] = [];
+  parts.forEach((part, i) => {
+    const before = out.at(-1), isLoose = part.type === 'comma' && (before === undefined || before.type === 'literal');
+    if (isLoose && parts[i - 1]?.type === 'comma') return;
+    out.push(isLoose || isPlain(part) ? { type: 'literal', text: part.text } : part);
+  });
+  return out;
 }
 
 // In a date, zeros behind a point are parts of a second, and m is minutes (written n from here on) next to hours and seconds.

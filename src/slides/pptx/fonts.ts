@@ -2,6 +2,7 @@
 import type { FontInfo } from '../../core/document/document.ts';
 import { readTarget, relateMedia, type ReadContext, type WriteContext } from '../../core/drawing/ooxml/context.ts';
 import { lookFrom, readFace, writeFace } from '../../core/drawing/ooxml/fonts.ts';
+import { entryOf, setEntry } from '../../core/entries.ts';
 import { EOT_FILE, packedFont } from '../../core/fonts/eot.ts';
 import { child, elements, xml, type XmlElement } from '../../core/package/xml.ts';
 
@@ -16,7 +17,7 @@ export function readEmbeddedFonts(presentation: XmlElement, fonts: Record<string
       if (media !== undefined) embedded[face] = media;
     }
     readFace(font, context);
-    if (name && name !== '__proto__' && Object.keys(embedded).length) fonts[name] = { ...fonts[name], embedded };
+    if (name && name !== '__proto__' && Object.keys(embedded).length) setEntry(fonts, name, { ...entryOf(fonts, name), embedded });
   }
 }
 

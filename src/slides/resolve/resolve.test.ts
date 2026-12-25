@@ -27,12 +27,13 @@ test('a placeholder that says nothing about itself takes after the title', () =>
   expect(frameOf(shape, sheet)).toEqual(frameOf(holder({ type: 'title' }), sheet));
 });
 
-test('a title is in the middle of its box if there is none on the master', () => { // bnc584721_1_2.pptx
-  const title = holder({ type: 'title' }), [id] = blank.masterOrder, master = blank.masters[id!]!, anchorOn = (shapes: readonly Drawing[]) => {
+test('the title of a title slide is in the middle of its box if there is none on the master', () => { // bnc584721_1_2.pptx; tdf160591.pptx
+  const [id] = blank.masterOrder, master = blank.masters[id!]!, anchorOn = (shapes: readonly Drawing[], title = holder({ type: 'centeredTitle' })) => {
     const presentation: Presentation = { ...blank, masters: { [id!]: { ...master, shapes } } };
     return bodyOf(title, sheetOf(presentation, slideOn('Title and Content', title))).anchor;
   };
   expect(anchorOn([])).toBe('center');
+  expect(anchorOn([], holder({ type: 'title' }))).toBeUndefined();
   expect(anchorOn(master.shapes.map((shape) => ({ ...shape, body: {} }) as Shape))).toBeUndefined();
 });
 

@@ -116,6 +116,19 @@ test('the numbers of a list are known by how they are written', () => {
   const sign = (text: string): string | undefined => signs(`<ol><li style="list-style-type:'${text} '">a<li>b</ol>`)[1];
   expect(['(1)', 'c.', 'v.', 'IV.', 'Article 1.', 'Step 1:', '第１章', '第一章', '①', '1st', 'First', 'б)', '3.1', 'Note'].map(sign)).toEqual(
     ['(2)', 'b.', 'ii.', 'II.', 'Article 2.', 'Step 2:', '第２章', '第二章', '②', '2nd', 'Second', 'б)', '3.2', 'Note']);
+  // Which of them counts is what the list says.
+  expect(signs('<ol start="23"><li style="list-style-type:\'23C \'">a<li>b</ol>')).toEqual(['23C', '24C']);
+  expect(signs('<ol start="6"><li style="list-style-type:\'52-06 \'">a<li>b</ol>')).toEqual(['52-06', '52-07']);
+});
+
+test('a block can be out of its place, though not out of sight', () => {
+  const start = (source: string): number | undefined => paragraphs(read(source).body)[0]!.props.indentStart;
+  expect(['<p style="margin-left:-20pt">a', '<div style="padding-left:15px"><p style="margin-left:-15px">a', '<p style="margin-left:-9999px">a'].map((source) => start(source) || 0)).toEqual([-20, 0, 0]);
+});
+
+test('a quotation is as far in as it says, also not at all', () => {
+  const start = (source: string): number | undefined => { const page = read(source); return resolveParagraph(page, paragraphs(page.body)[0]!.props).props.indentStart; };
+  expect(['<blockquote><p>a', '<blockquote style="margin:0"><p>a', '<blockquote style="margin:0 10pt"><p>a'].map(start)).toEqual([30, 0, 10]);
 });
 
 test('a list without signs is only text', () => {
@@ -190,6 +203,7 @@ test('Word: styles, tabs and spaces', () => {
   const document = read(word('<p class=MsoNormal>a<span style="mso-tab-count:2">      </span>b<span style="mso-spacerun:yes">&nbsp;  </span>c<o:p></o:p></p><p class=Own>d</p><p class=MsoNormal><o:p>&nbsp;</o:p></p>')), [one, two, three] = paragraphs(document.body);
   expect(textOf(one!)).toBe('a\t\tb   c');
   expect([one!.props, two!.props, three!.props]).toEqual([{}, { style: 'MyOwn' }, {}]);
+  expect(read(word('<p class=MsoListParagraph>a</p>', 'p.MsoListParagraph { mso-style-name:"List Paragraph\\,Bullet point\\,Tiret"; }')).styles['ListParagraph']!.name).toBe('List Paragraph');
   expect(document.styles['MyOwn']).toMatchObject({ name: 'My Own', character: { size: 14, color: { rgb: 'FF0000' } } });
   expect(resolveRun(document, {}, resolveParagraph(document, {})).props).toMatchObject({ size: 11, font: { latin: 'Calibri' } });
   expect(three!.content).toEqual([]);
@@ -203,6 +217,14 @@ test('Word: lists, whose signs are text for others', () => {
   expect(signs(source)).toEqual(['\uf0b7', '1)', '2)']);
   // Without the definitions, the signs say what kind of list it is.
   expect(signs(word(item('l0 level1 lfo1', 'b.', 'a')))).toEqual(['a.']);
+});
+
+test('Word: items of lists at the margin, and signs that are set to the right, of which it says twice where the first line begins', () => {
+  const style = 'p.MsoListParagraph { mso-style-name:"List Paragraph"; margin-left:36.0pt; } @list l0:level1 { mso-level-number-format:roman-lower; mso-level-number-position:right; margin-left:36.0pt; text-indent:-9.0pt; }';
+  const item = (look: string): string => `<p class=MsoListParagraph style='${look};mso-list:l0 level1 lfo1'><![if !supportLists]><span style='mso-list:Ignore'>i.</span><![endif]>a</p>`;
+  const document = read(word(item('margin-left:0cm;text-indent:-18.0pt') + item('margin-left:108.0pt;text-indent:-108.0pt;mso-text-indent-alt:-9.0pt'), style));
+  const places = paragraphs(document.body).map((paragraph) => { const { props } = resolveParagraph(document, paragraph.props); return [props.indentStart ?? 0, props.indentFirst]; });
+  expect(places).toEqual([[0, -18], [108, -9]]);
 });
 
 test('Word: fields, tracked changes and notes', () => {
@@ -227,9 +249,13 @@ test('Word: sections, with headers from the page', () => {
 });
 
 test('Google Docs: a bold element around everything that is not bold', () => {
-  const [one, , three, four] = paragraphs(read('<meta charset="utf-8"><b style="font-weight:normal" id="docs-internal-guid-1"><p style="margin-top:0pt;margin-bottom:0pt"><span style="font-weight:400;white-space:pre-wrap">a  b </span></p><br><ul style="margin-top:0;margin-bottom:0"><li style="list-style-type:disc"><p style="margin-top:0pt;margin-bottom:0pt">c</p></li><ul><li style="list-style-type:circle"><p style="margin-top:0pt;margin-bottom:0pt">d</p></li></ul></ul></b><br class="Apple-interchange-newline">').body);
+  const [one, , three, four] = paragraphs(read('<meta charset="utf-8"><b style="font-weight:normal" id="docs-internal-guid-1"><p style="margin-top:0pt;margin-bottom:0pt"><span style="font-weight:400;white-space:pre-wrap">a  b </span></p><br><ul style="margin-top:0;margin-bottom:0"><li style="list-style-type:disc"><p style="margin-top:0pt;margin-bottom:0pt">c</p></li><ul><li style="list-style-type:circle;margin-left: 36pt"><p style="margin-top:0pt;margin-bottom:0pt">d</p></li></ul></ul></b><br class="Apple-interchange-newline">').body);
   expect(one!.content).toEqual([{ text: 'a  b ', props: {} }]);
   expect([three!.props, four!.props]).toEqual([{ list: { id: '1', level: 0 } }, { list: { id: '1', level: 1 } }]);
+});
+
+test('an item with nothing in it but the end of a line is empty', () => {
+  expect(paragraphs(read('<ul><li>a</li><li><br></li></ul>').body).map(textOf)).toEqual(['a', '']);
 });
 
 test('LibreOffice: notes', () => {

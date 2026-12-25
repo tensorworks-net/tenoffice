@@ -2,6 +2,7 @@
 // on it names; those among them with columns of their own are sections of the text. What sections do not say in Word they
 // have from the one before.
 import type { Color } from '../../core/color.ts';
+import { entryOf } from '../../core/entries.ts';
 import { equal } from '../../core/equal.ts';
 import { SIDES, writeBorders, type Side } from '../../core/odf/borders.ts';
 import { writeFill } from '../../core/odf/fills.ts';
@@ -176,7 +177,7 @@ class MasterWriter {
     return KINDS.flatMap((kind) => {
       const own = stories[kind];
       if (!Object.keys(own).length) return [];
-      return TAGS.flatMap(([variant, tag]) => (variant in own || variant === 'default' ? [xml(`style:${kind}${tag}`, null, writeStory(this.#document.headers[own[variant] ?? ''] ?? NOTHING, { ...this.#target, room }))] : []));
+      return TAGS.flatMap(([variant, tag]) => (variant in own || variant === 'default' ? [xml(`style:${kind}${tag}`, null, writeStory(entryOf(this.#document.headers, own[variant] ?? '') ?? NOTHING, { ...this.#target, room }))] : []));
     });
   }
 
@@ -227,7 +228,7 @@ class MasterWriter {
       const look = child(kept.find((element) => element.name === `style:${kind}-style`), AREA), room = round(Math.abs(margin) - distance), toText = kind === 'header' ? 'fo:margin-bottom' : 'fo:margin-top';
       // As it was in the file that this is from, if that still comes to the same.
       const isSame = look !== undefined && [usual, stories].some((of) => {
-        const texts = Object.values(of[kind]).flatMap((id) => (id === undefined ? [] : [this.#document.headers[id]!]));
+        const texts = Object.values(of[kind]).flatMap((id) => (id === undefined ? [] : [entryOf(this.#document.headers, id)!]));
         return texts.length > 0 && sameRoom(roomFor(kind, look.attributes, texts, this.#document), room);
       });
       if (isSame && Object.keys(stories[kind]).length) return xml(`style:${kind}-style`, null, look);

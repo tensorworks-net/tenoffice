@@ -47,7 +47,7 @@ const lineOptions = ({ calculation, dialect }: Workbook, { locale }: SheetEnviro
 
 export function viewOf(workbook: Workbook, index: number, area: CellRange, environment: SheetEnvironment): AreaView {
   const sheet = workbook.sheets[index]!, { grid, view = {} } = sheet, cells = cellsOf(workbook, environment);
-  const looks = looksOf(workbook, environment.fonts);
+  const looks = looksOf(workbook, environment.fonts, environment.paper);
   const inTables = tableFormats(workbook, sheet), inPivots = pivotFormats(workbook, sheet);
   const conditions = conditionsIn(workbook, index, area, environment);
   const merges = mergesOf(sheet.merges ?? NO_MERGES).in(area).map(({ value }) => value);

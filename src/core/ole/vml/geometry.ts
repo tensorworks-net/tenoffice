@@ -1,4 +1,5 @@
 // The outline of a VML shape: that of its type, by number, or a path in a small language of its own.
+import { entryOf } from '../../entries.ts';
 import type { XmlElement } from '../../package/xml.ts';
 import { attribute, child, elements } from '../../package/xml.ts';
 import { customGeometry, parseOldFormula, parseOldPath, type OldHandle, type OldOutline, type OldValue } from '../../drawing/geometry/old-geometry.ts';
@@ -14,7 +15,7 @@ const ANY = 100; // some programs give all shapes with a path this number
 
 export function typeOf({ element, type }: Source): number {
   const said = attribute(element, 'o:spt') ?? attribute(type, 'o:spt') ?? /^#?_x0000_t(\d+)$/.exec(attribute(element, 'type') ?? '')?.[1];
-  return TYPES[element.name] ?? Math.trunc(Number(said ?? 0) || 0);
+  return entryOf(TYPES, element.name) ?? Math.trunc(Number(said ?? 0) || 0);
 }
 
 export function readGeometry(source: Source, size?: Size): OldShape {

@@ -1,5 +1,6 @@
 // What a diagram (SmartArt) is about: points in a tree, with the transitions between them, and what is set for how they
 // are presented. ECMA-376 part 1, 21.4.3.
+import { entryOf, setEntry } from '../../entries.ts';
 import { chooseAlternates } from '../../package/opc.ts';
 import { child, elements, type XmlElement } from '../../package/xml.ts';
 
@@ -30,7 +31,7 @@ export function readData(file: XmlElement): DiagramData | undefined {
   for (const pt of elements(child(element, 'dgm:ptLst'), 'dgm:pt')) {
     const { modelId: id = '', type = 'node' } = pt.attributes, set = child(pt, 'dgm:prSet'), settings = set?.attributes ?? {};
     const variables: Record<string, string> = {};
-    for (const { name, attributes } of elements(child(set, 'dgm:presLayoutVars'))) variables[name.slice(4)] = attributes['val'] ?? DEFAULTS[name.slice(4)] ?? '';
+    for (const { name, attributes } of elements(child(set, 'dgm:presLayoutVars'))) setEntry(variables, name.slice(4), attributes['val'] ?? entryOf(DEFAULTS, name.slice(4)) ?? '');
     const point: Growing = { id, type, element: pt, settings, variables, children: [] };
     points.set(id, point);
     if (type === 'doc') root ??= point;
@@ -73,7 +74,7 @@ const TYPES: Readonly<Record<string, (point: Point) => boolean>> = {
   doc: ({ type }) => type === 'doc', parTrans: ({ type }) => type === 'parTrans', sibTrans: ({ type }) => type === 'sibTrans', pres: ({ type }) => type === 'pres',
 };
 
-export const isType = (point: Point, wanted: string): boolean => (TYPES[wanted] ?? TYPES['all']!)(point);
+export const isType = (point: Point, wanted: string): boolean => (entryOf(TYPES, wanted) ?? TYPES['all']!)(point);
 
 function* below({ children }: Point): Generator<Point> {
   for (const point of children) { yield point; yield* below(point); }
@@ -99,7 +100,7 @@ export function select(from: Point, attributes: Readonly<Record<string, string>>
     const start = Number(starts[i] ?? 1), count = Number(counts[i] ?? 0) || Infinity, by = Number(steps[i] ?? 1) || 1;
     return points.flatMap((point) => {
       const isHidden = (one: Point): boolean => hidesLast && name !== 'self' && one.type === 'sibTrans' && siblings(one).at(-1) === one;
-      const found = (AXES[name]?.(point) ?? []).filter((one) => isType(one, wanted) && !isHidden(one)), result: Point[] = [];
+      const found = (entryOf(AXES, name)?.(point) ?? []).filter((one) => isType(one, wanted) && !isHidden(one)), result: Point[] = [];
       for (let at = start < 0 ? found.length + start : start - 1; at >= 0 && at < found.length && result.length < count; at += by) result.push(found[at]!);
       return result;
     });

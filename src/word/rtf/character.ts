@@ -1,6 +1,7 @@
 // Character formatting. RTF gives a run its properties up to twice, for text from left to right and for complex scripts,
 // and its font up to four times: \rtlch, \ltrch, \fcs, \loch, \hich and \dbch say which of them the words after it are
 // about, and in what script the text itself is.
+import { entryOf } from '../../core/entries.ts';
 import { languageId, languageTag } from '../../core/text/languages.ts';
 import type { BorderLine, CharacterProps, EastAsianLayout, FontNames, Revision, UnderlineStyle } from '../../core/text/properties.ts';
 import { readDate, revision, writeDate } from '../doc/values.ts';
@@ -141,7 +142,7 @@ const underline: Codec<RawCharacter> = {
     })),
     ulnone: (props) => { props.underline = 'none'; },
   },
-  write: ({ underline: style }) => (style === undefined ? '' : `\\${Object.keys(UNDERLINES).find((word) => UNDERLINES[word] === style) ?? 'ulnone'}`),
+  write: ({ underline: style }) => (style === undefined ? '' : `\\${Object.keys(UNDERLINES).find((word) => entryOf(UNDERLINES, word) === style) ?? 'ulnone'}`),
 };
 
 const choice = <K extends 'strike' | 'caps'>(key: K, words: Readonly<Record<string, NonNullable<CharacterProps[K]>>>): Codec<RawCharacter> => ({
@@ -150,7 +151,7 @@ const choice = <K extends 'strike' | 'caps'>(key: K, words: Readonly<Record<stri
     else if (props[key] === undefined || props[key] === on) props[key] = 'none' as Raw[K];
   }])),
   write: (props) => {
-    const now = props[key], word = Object.keys(words).find((name) => words[name] === now);
+    const now = props[key], word = Object.keys(words).find((name) => entryOf(words, name) === now);
     return now === undefined ? '' : word ? `\\${word}${word === 'striked' ? '1' : ''}` : Object.keys(words).map((name) => `\\${name}0`).join('');
   },
 });

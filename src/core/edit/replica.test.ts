@@ -126,7 +126,7 @@ describe('several people', () => {
     ann!.commit([{ path: ['slides'], at: 0, remove: 0, insert: [{ name: 'new' }] }]);
     ann!.commit([{ path: ['slides', 0, 'name'], set: 'renamed' }]);
     const [first, second] = ann!.changes();
-    expect(bob!.merge([second!])).toEqual([]);
+    expect(bob!.merge([second!])).toEqual({ ops: [], refused: [] });
     expect(bob!.incomplete).toBe(true);
     bob!.merge([first!, first!]);
     expect(bob!.incomplete).toBe(false);
@@ -138,7 +138,7 @@ describe('several people', () => {
     bob!.commit([{ path: ['slides'], at: 0, remove: 1, insert: [] }, body({ insert: 'x' })]);
     const before = bob!.document;
     ann!.commit([{ path: ['slides', 1, 'name'], set: 'B' }, body({ retain: 4 }, { delete: 3 })]);
-    const ops = bob!.merge(ann!.changes());
+    const { ops } = bob!.merge(ann!.changes());
     expect(ops).toEqual([{ path: ['slides', 0, 'name'], set: 'B' }, body({ retain: 5 }, { delete: 3 })]);
     expect(applyAll(before, ops)).toEqual(bob!.document);
   });
@@ -173,7 +173,7 @@ describe('moving', () => {
     const [ann, bob] = people();
     ann!.commit([move(0, 2)]);
     bob!.commit([{ path: ['slides', 0, 'name'], set: 'A' }]);
-    expect(bob!.merge(ann!.changes())).toEqual([move(0, 2)]);
+    expect(bob!.merge(ann!.changes()).ops).toEqual([move(0, 2)]);
     expect(names(sync(ann!, bob!))).toBe('bcA');
   });
 
@@ -225,14 +225,13 @@ test('anchors stay with their character', () => {
   expect(bob!.place(anchor)).toEqual({ path: ['body'], offset: 7 });
 });
 
-test('a change that makes no sense leaves everything as it was', () => {
+test('a change that makes no sense is refused, and what came with it is taken', () => {
   const [ann, bob] = people();
   ann!.commit([{ path: ['title'], set: 'mine' }]);
   bob!.commit([body({ insert: 'xyz' })]);
-  const before = ann!.document, good = bob!.changes();
-  const bad: Change = { client: 9, seq: 1, start: 1, after: {}, ops: [{ object: '/body', delete: [[7, 1, 5]] }] };
-  expect(() => ann!.merge([...good, bad])).toThrow(RangeError);
-  expect([ann!.document, ann!.version, ann!.incomplete]).toEqual([before, { 1: 1 }, false]);
-  ann!.merge(good);
+  const good = bob!.changes();
+  const bad: Change = { client: 9, seq: 1, start: 1, time: 1, after: {}, ops: [{ object: '/body', delete: [[7, 1, 5]] }] };
+  expect(ann!.merge([bad, ...good]).refused).toEqual([{ change: bad, reason: expect.any(String) }]);
+  expect([ann!.version, ann!.incomplete]).toEqual([{ 1: 1, 2: 1 }, false]);
   expect(sync(ann!, bob!).title).toBe('mine');
 });

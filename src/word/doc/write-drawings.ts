@@ -2,6 +2,7 @@
 // and one for the headers, with their places beside them ([MS-DOC] 2.9.190 PICF, 2.9.253 Spa, 2.9.104 FTXBXS).
 import { paintChart } from '../../core/chart/paint/paint.ts';
 import type { ColorContext } from '../../core/color.ts';
+import { entryOf } from '../../core/entries.ts';
 import { equal } from '../../core/equal.ts';
 import { Reader } from '../../core/image/reader.ts';
 import type { Media } from '../../core/document/document.ts';
@@ -67,7 +68,7 @@ export class DrawingWriter implements DrawingsWriter {
     this.#isLocked = isLocked;
     this.#document = document;
     this.#colors = colors;
-    this.#environment = { fonts: writtenFonts, theme, colors, images: (id) => sizeOf(media[id]), chart: paintChart };
+    this.#environment = { fonts: writtenFonts, theme, colors, images: (id) => sizeOf(entryOf(media, id)), chart: paintChart };
     this.#pictures = this.#store();
   }
 
@@ -102,7 +103,7 @@ export class DrawingWriter implements DrawingsWriter {
 
   object(drawing: Drawing): { readonly number: number; readonly program: string } | undefined {
     if (drawing.type !== 'object' || !drawing.data || !drawing.frame) return undefined;
-    const storage = storageOf(this.#document.media[drawing.data]), { program = 'Package', icon } = drawing;
+    const storage = storageOf(entryOf(this.#document.media, drawing.data)), { program = 'Package', icon } = drawing;
     if (!storage) return undefined;
     const number = FIRST_OBJECT + this.objects.size, entries = new Map(storage.entries), object = { ...storage, entries };
     if (!entries.has(OBJECT_INFO)) entries.set(OBJECT_INFO, new Bytes().u16(icon ? ICON : 0, METAFILE, 0).take());

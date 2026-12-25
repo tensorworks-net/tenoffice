@@ -1,32 +1,37 @@
 // Changes as bytes, for sending and storing. A change is plain data, but for the bytes of pictures; JSON would do for the
 // rest, at some hundred bytes for a keystroke. Here a keystroke takes one or two: what a change shares with the one before
 // by the same person is left out, names are written once, and numbers as the difference from the last of their kind.
+import { entryOf, setEntry } from '../../entries.ts';
 import { equal } from '../../equal.ts';
+import { isEmpty } from '../../text/text.ts';
 import { opLength, type Change, type ChangeOp, type Version } from '../change.ts';
 import type { Id, IdRange } from '../sequence.ts';
 
-const FORMAT = 1;
+const FORMAT = 2;
 
-export function encodeChanges(changes: readonly Change[]): Uint8Array {
-  const out = new Writer();
+export function encodeChanges(changes: Iterable<Change>): Uint8Array {
+  const out = new Writer(), all = [...changes];
   out.byte(FORMAT);
-  for (let i = 0; i < changes.length; ) {
-    const change = changes[i]!, person = out.person(change.client);
-    let text = '';
-    while (i < changes.length) {
-      const letter = typedAfter(person.last, changes[i]!);
-      if (letter === undefined) break;
-      text += letter;
-      person.last = changes[i++]!;
-    }
+  for (let i = 0; i < all.length; ) {
+    const change = all[i]!, person = out.person(change.client);
+    let text = typedAfter(person.last, change) ?? '';
     out.client(change.client, text ? 1 : 0);
-    if (text) {
-      out.text(text);
-      continue;
-    }
-    out.change(change, person.last);
+    if (!text) out.place(change, person);
+    out.beginning(change, person);
     person.last = change;
     i++;
+    if (!text) {
+      out.ops(change.ops);
+      continue;
+    }
+    // Whatever goes on from there without a pause is no more than its letters.
+    for (; i < all.length; i++) {
+      const letter = typedAfter(person.last, all[i]!);
+      if (letter === undefined || !isEmpty(all[i]!.after) || all[i]!.time !== person.last.time + 1) break;
+      text += letter;
+      person.last = all[i]!;
+    }
+    out.letters(text);
   }
   return out.done();
 }
@@ -35,34 +40,44 @@ export function decodeChanges(bytes: Uint8Array): Change[] {
   const from = new Reader(bytes), changes: Change[] = [];
   if (from.byte() !== FORMAT) throw new TypeError('These are not changes in a form that is known here');
   while (!from.isAtEnd) {
-    const [client, isTyped] = from.client() ?? fail(), person = from.person(client);
-    if (isTyped) for (const letter of from.text().split('')) changes.push((person.last = nextTyped(person.last, letter)));
-    else changes.push((person.last = from.change(client, person.last)));
+    const [client, isTyped] = from.client() ?? fail(), person = from.person(client), place = isTyped ? nextPlace(person.last) : from.place(person);
+    const beginning = { client, ...place, ...from.beginning(person) };
+    if (!isTyped) changes.push((person.last = { ...beginning, ops: from.ops() }));
+    else {
+      let next = beginning;
+      for (const letter of from.letters()) {
+        const typed = nextTyped(person.last, letter, next);
+        changes.push((person.last = typed));
+        next = { client, ...nextPlace(typed), time: typed.time + 1, after: NOTHING_NEW };
+      }
+    }
   }
   return changes;
 }
 
+type Beginning = Omit<Change, 'ops'>;
+// The change after another one, or the first.
+const nextPlace = (last: Change | undefined): Pick<Change, 'seq' | 'start'> => ({ seq: last ? last.seq + 1 : 1, start: last ? endOf(last) : 1 });
+const NOTHING_NEW: Version = Object.freeze({});
+
 // ---- typing ----
 
-// A change that brings in one more letter behind the ones of the change before is only that letter.
+// A change that brings in one more letter behind the one of the change before is only that letter, and what of others has
+// come in between, if anything has. Half a letter is none: it would be taken for a part of the next.
 function typedAfter(last: Change | undefined, change: Change): string | undefined {
   const op = change.ops[0], letter = op && 'write' in op ? op.write[0]?.insert : undefined;
-  return last && typeof letter === 'string' && letter.length === 1 && canBeTypedAfter(last) && equal(change, nextTyped(last, letter))
-    ? letter
-    : undefined;
+  if (!last || typeof letter !== 'string' || !isOneLetter(letter) || !canBeTypedAfter(last) || last.seq + 1 !== change.seq || endOf(last) !== change.start) return undefined;
+  return equal(change.ops, nextTyped(last, letter, change).ops) ? letter : undefined;
 }
+const isOneLetter = (text: string): boolean => /^\P{Surrogate}$/u.test(text);
 
 const canBeTypedAfter = ({ ops }: Change): boolean =>
   ops.length === 1 && 'write' in ops[0]! && ops[0].write.length === 1 && typeof ops[0].write[0]!.insert === 'string';
 
-function nextTyped(last: Change | undefined, letter: string): Change {
+function nextTyped(last: Change | undefined, letter: string, { client, seq, start, time, after }: Beginning): Change {
   const op = last?.ops[0];
   if (!last || !op || !canBeTypedAfter(last) || !('write' in op)) throw new TypeError('There is nothing that this was typed after');
-  const start = last.start + opLength(op);
-  return {
-    ...last, seq: last.seq + 1, start,
-    ops: [{ ...op, after: [last.client, start - 1], write: [{ ...op.write[0]!, insert: letter }] }],
-  };
+  return { client, seq, start, time, after, ops: [{ ...op, after: [client, endOf(last) - 1], write: [{ ...op.write[0]!, insert: letter }] }] };
 }
 
 // ---- operations ----
@@ -127,10 +142,12 @@ const fail = (): never => {
 
 // ---- bytes ----
 
-// What both sides know of a person.
+// What both sides know of a person: their last change, and how many of whose they knew of then.
 interface Person {
   last?: Change;
+  readonly known: Map<number, number>;
 }
+const newPerson = (): Person => ({ known: new Map() });
 
 // Things that are written once and then called by number.
 class Table<T> {
@@ -203,6 +220,13 @@ class Writer {
     for (let i = 0; i < value.length; i++) this.uint(value.charCodeAt(i));
   }
 
+  // Whole ones.
+  letters(value: string): void {
+    const letters = [...value];
+    this.uint(letters.length);
+    for (const letter of letters) this.uint(letter.codePointAt(0)!);
+  }
+
   name(value: string): void {
     const isNew = !this.#names.has(value);
     this.uint(this.#names.number(value));
@@ -218,7 +242,7 @@ class Writer {
 
   person(client: number): Person {
     let person = this.#people.get(client);
-    if (!person) this.#people.set(client, (person = {}));
+    if (!person) this.#people.set(client, (person = newPerson()));
     return person;
   }
 
@@ -231,23 +255,33 @@ class Writer {
     this.#counters.set(client, counter + length);
   }
 
-  change({ seq, start, after, ops }: Change, last: Change | undefined): void {
-    this.int(seq - (last ? last.seq + 1 : 1));
-    this.int(start - (last ? endOf(last) : 1));
-    const news = Object.entries(after).filter(([other, known]) => last?.after[Number(other)] !== known);
+  place({ seq, start }: Beginning, { last }: Person): void {
+    const next = nextPlace(last);
+    this.int(seq - next.seq);
+    this.int(start - next.start);
+  }
+
+  beginning({ time, after }: Beginning, { last, known }: Person): void {
+    this.int(time - (last ? last.time + 1 : 1));
+    const news = Object.entries(after);
     this.uint(news.length);
-    for (const [other, known] of news) {
-      this.uint(Number(other));
-      this.uint(known);
+    for (const [other, count] of news) {
+      const client = Number(other);
+      this.client(client, 0);
+      this.int(count - (known.get(client) ?? 0));
+      known.set(client, count);
     }
+  }
+
+  ops(ops: readonly ChangeOp[]): void {
     this.uint(ops.length);
     for (const op of ops) this.op(op);
   }
 
   op(op: ChangeOp): void {
-    const fields = op as Readonly<Record<string, unknown>>, kind = KINDS.findIndex(([own]) => own in fields);
+    const fields = op as Readonly<Record<string, unknown>>, kind = KINDS.findIndex(([own]) => Object.hasOwn(fields, own));
     this.byte(kind);
-    for (const [key, type] of Object.entries(KINDS[kind]![1])) (FIELDS[type] as Field<unknown>).write(this, fields[key]);
+    for (const [key, type] of Object.entries(KINDS[kind]![1])) (FIELDS[type] as Field<unknown>).write(this, entryOf(fields, key));
   }
 
   value(value: unknown): void {
@@ -293,7 +327,7 @@ class Writer {
       this.uint(keys.length);
       for (const key of keys) this.name(key);
     }
-    for (const key of keys) this.value(value[key]);
+    for (const key of keys) this.value(entryOf(value, key));
   }
 }
 
@@ -355,6 +389,13 @@ class Reader {
       : this.#decoder.decode(this.#raw());
   }
 
+  letters(): string[] {
+    return Array.from({ length: this.count() }, () => {
+      const code = this.uint(), letter = code <= 0x10ffff ? String.fromCodePoint(code) : '';
+      return isOneLetter(letter) ? letter : fail();
+    });
+  }
+
   name(): string {
     const number = this.uint();
     if (number === this.#names.length) this.#names.push(this.text());
@@ -370,7 +411,7 @@ class Reader {
 
   person(client: number): Person {
     let person = this.#people.get(client);
-    if (!person) this.#people.set(client, (person = {}));
+    if (!person) this.#people.set(client, (person = newPerson()));
     return person;
   }
 
@@ -387,18 +428,32 @@ class Reader {
     this.#counters.set(client, this.#counters.get(client)! + length - 1);
   }
 
-  change(client: number, last: Change | undefined): Change {
-    const seq = (last ? last.seq + 1 : 1) + this.int(), start = (last ? endOf(last) : 1) + this.int();
-    const news = Array.from({ length: this.count() }, () => [this.uint(), this.uint()] as const);
-    const after: Version = last && !news.length ? last.after : { ...last?.after, ...Object.fromEntries(news) };
-    return { client, seq, start, after, ops: Array.from({ length: this.count() }, () => this.op()) };
+  place({ last }: Person): Pick<Change, 'seq' | 'start'> {
+    const next = nextPlace(last);
+    return { seq: next.seq + this.int(), start: next.start + this.int() };
+  }
+
+  beginning({ last, known }: Person): Pick<Change, 'time' | 'after'> {
+    const time = (last ? last.time + 1 : 1) + this.int(), count = this.count();
+    if (!count) return { time, after: NOTHING_NEW };
+    const after: Record<number, number> = {};
+    for (let i = 0; i < count; i++) {
+      const [other] = this.client() ?? fail(), its = (known.get(other) ?? 0) + this.int();
+      known.set(other, its);
+      after[other] = its;
+    }
+    return { time, after };
+  }
+
+  ops(): ChangeOp[] {
+    return Array.from({ length: this.count() }, () => this.op());
   }
 
   op(): ChangeOp {
     const [, fields] = KINDS[this.byte()] ?? fail(), op: Record<string, unknown> = {};
     for (const [key, type] of Object.entries(fields)) {
       const value = FIELDS[type].read(this);
-      if (value !== undefined) op[key] = value;
+      if (value !== undefined) setEntry(op, key, value);
     }
     return op as ChangeOp;
   }

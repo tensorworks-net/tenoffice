@@ -1,5 +1,6 @@
 // What stands in a graphic frame (*:graphicFrame, or the a:graphic of a Word document): a table, a chart, a diagram, an
 // embedded object, or something that is only kept.
+import { entryOf } from '../../entries.ts';
 import type { ChartFrame, DiagramFrame, Drawing, Frame, ObjectFrame, TableFrame } from '../model.ts';
 import { isExtended, readChart, writeChart } from '../../chart/chartml/part.ts';
 import { attribute, child, elements, isElement, parseXml, xml, type XmlElement } from '../../package/xml.ts';
@@ -7,6 +8,7 @@ import { parseLength } from '../../units.ts';
 import { forPart, readTarget, relateMedia, relateUrl, type ReadContext, type WriteContext } from './context.ts';
 import { isControl } from './controls.ts';
 import { drawnFrom, isEdited } from '../diagram-shapes.ts';
+import { NO_FRAME } from '../geometry/transform.ts';
 import type { DrawnDiagram } from '../diagram/write.ts';
 import { dataOf, openDiagram, readContent } from './diagram-data.ts';
 import { withTextColors } from './diagram-text.ts';
@@ -18,13 +20,12 @@ import { ShapeIds } from './ids.ts';
 import { readLook, writeLook } from './look.ts';
 import { inner, readProperties } from './properties.ts';
 import { readTable, writeTable } from './table.ts';
-import { bool, defined, localName, toLength } from './values.ts';
+import { bool, defined, localName, toLength, unlessEmpty } from './values.ts';
 
 export type FrameDrawing = TableFrame | ChartFrame | DiagramFrame | ObjectFrame;
 type Common = ReturnType<typeof readProperties> & { readonly frame?: Frame; readonly extra?: string };
 
 const MS = 'http://schemas.microsoft.com/office/', DRAWINGML = 'http://schemas.openxmlformats.org/drawingml/2006/';
-const NO_FRAME: Frame = { x: 0, y: 0, width: 0, height: 0 };
 
 export function readFrameDrawing(element: XmlElement, context: ReadContext, outer?: XmlElement): FrameDrawing | Drawing | undefined {
   const graphic = child(element, 'a:graphic');
@@ -108,7 +109,7 @@ const REQUIRED: Readonly<Record<string, string>> = { cx: 'cx1', sle: 'a14' }; //
 export function requiredBy(element: XmlElement): string | undefined {
   const content = localName(element) === 'graphicFrame' ? child(element, 'a:graphic', 'a:graphicData')?.children.find(isElement) : undefined;
   const prefix = content?.name.slice(0, content.name.indexOf(':'));
-  return prefix === undefined || ['a', 'c', 'p', 'dgm', 'lc', 'pic', 'mc', 'com'].includes(prefix) ? undefined : REQUIRED[prefix] ?? prefix;
+  return prefix === undefined || ['a', 'c', 'p', 'dgm', 'lc', 'pic', 'mc', 'com'].includes(prefix) ? undefined : entryOf(REQUIRED, prefix) ?? prefix;
 }
 
 // ---- diagrams (SmartArt) ----
@@ -137,7 +138,7 @@ function readDiagram(element: XmlElement, id: string, context: ReadContext): Pic
   const inData = source === undefined ? context : forPart(context, source);
   const fill = readFill(child(data, 'dgm:bg'), inData), whole = readLook(child(data, 'dgm:whole'), inData);
   const background = defined<NonNullable<DiagramFrame['background']>>({ fill, line: whole.line, effects: whole.effects });
-  return defined({ parts: defined<DiagramFrame['parts']>(parts), shapes, content: data && readContent(data, inData), background: Object.keys(background).length ? background : undefined });
+  return defined({ parts: defined<DiagramFrame['parts']>(parts), shapes, content: data && readContent(data, inData), background: unlessEmpty(background) });
 }
 
 const lastNumber = (name: string): string => /(\d*)\.\w+$/.exec(name)?.[1] ?? '';
@@ -198,7 +199,7 @@ function readObject(element: XmlElement, context: ReadContext): Omit<ObjectFrame
     url: target.url,
     icon: bool(attribute(element, 'showAsIcon')) || undefined,
     image: fill ? readImageFill(fill, context) : legacyPicture(attribute(element, 'spid'), context).image,
-    look: Object.keys(rest).length ? rest : undefined,
+    look: unlessEmpty(rest),
   });
 }
 

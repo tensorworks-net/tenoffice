@@ -1,4 +1,5 @@
 // Lists: w:numbering (§17.9), with the definitions, the lists made from them, and pictures as bullets.
+import { entryOf, setEntry } from '../../core/entries.ts';
 import { parseLength } from '../../core/units.ts';
 import { relateMedia, readTarget } from '../../core/drawing/ooxml/context.ts';
 import { length } from '../../core/drawing/ooxml/values.ts';
@@ -67,9 +68,9 @@ export function readNumbering(root: XmlElement | undefined, context: ReadContext
       if (index >= 0 && index < 9) levels[index] = readLevel(level);
     }
     for (let i = 0; i < levels.length; i++) levels[i] ??= { format: 'none', text: '' };
-    listDefinitions[id] = {
+    setEntry(listDefinitions, id, {
       ...readProps<Partial<ListDefinition>>(element, DEFINITION as Codecs<Partial<ListDefinition>>, context), levels, ...(restart !== undefined && isOn(restart) && { restartAfterBreak: true }),
-    };
+    });
   }
   for (const element of elements(root, 'w:num')) {
     const id = element.attributes['w:numId'], definition = child(element, 'w:abstractNumId')?.attributes['w:val'];
@@ -78,7 +79,7 @@ export function readNumbering(root: XmlElement | undefined, context: ReadContext
       const start = integer(child(override, 'w:startOverride')?.attributes['w:val']), level = child(override, 'w:lvl');
       return [integer(override.attributes['w:ilvl']) ?? 0, { ...(start !== undefined && { start }), ...(level && { level: readLevel(level) }) }] as const;
     });
-    lists[id] = { definition, ...(overrides.length && { overrides: Object.fromEntries(overrides) }) };
+    setEntry(lists, id, { definition, ...(overrides.length && { overrides: Object.fromEntries(overrides) }) });
   }
   return { listDefinitions, lists };
 }
@@ -120,10 +121,10 @@ export function writeNumbering({ listDefinitions, lists }: Numbering, context: W
     const picture = pictureOf(level);
     return xml('w:lvl', { 'w:ilvl': index, 'w:tentative': level.tentative }, writeChildren(level, LEVEL, context, [picture === undefined ? undefined : xml('w:lvlPicBulletId', { 'w:val': picture })]));
   };
-  const definitions = Object.entries(listDefinitions).map(([id, definition]) => xml('w:abstractNum', { 'w:abstractNumId': numbers[id], 'w15:restartNumberingAfterBreak': definition.restartAfterBreak },
+  const definitions = Object.entries(listDefinitions).map(([id, definition]) => xml('w:abstractNum', { 'w:abstractNumId': entryOf(numbers, id), 'w15:restartNumberingAfterBreak': definition.restartAfterBreak },
     writeChildren(definition, DEFINITION, context), definition.levels.slice(0, 9).map(writeLevel)));
-  const all = Object.entries(lists).flatMap(([id, { definition, overrides = {} }]) => (numbers[definition] === undefined ? [] : [xml('w:num', { 'w:numId': context.listNumber(id) },
-    xml('w:abstractNumId', { 'w:val': numbers[definition] }),
+  const all = Object.entries(lists).flatMap(([id, { definition, overrides = {} }]) => (entryOf(numbers, definition) === undefined ? [] : [xml('w:num', { 'w:numId': context.listNumber(id) },
+    xml('w:abstractNumId', { 'w:val': entryOf(numbers, definition) }),
     Object.entries(overrides).map(([index, { start, level }]) => xml('w:lvlOverride', { 'w:ilvl': index }, start !== undefined && xml('w:startOverride', { 'w:val': start }), level && writeLevel(level, Number(index)))))]));
   return xml('w:numbering', null, [...pictures.values()].map(([, element]) => element), definitions, all);
 }

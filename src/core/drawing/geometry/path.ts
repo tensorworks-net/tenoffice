@@ -176,7 +176,7 @@ export function offsetPolyline({ points, closed }: Polyline, by: number): PathDa
 
 // ---- where a point is ----
 
-// Whether a point is inside, by the nonzero rule. Open subpaths count as closed.
+// Whether a point is inside, by the nonzero rule unless another is asked for. Open subpaths count as closed.
 export function isInside(lines: readonly Polyline[], [x, y]: Point, rule: 'nonzero' | 'evenodd' = 'nonzero'): boolean {
   let winding = 0, crossings = 0;
   for (const { points } of lines) {

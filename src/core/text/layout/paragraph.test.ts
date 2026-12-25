@@ -130,6 +130,12 @@ describe('where lines stand', () => {
     const region = (top: number) => (top < 20 ? { spans: [{ x: 0, width: 10 }], next: 20 } : { spans: [{ x: 0, width: 100 }] });
     expect(layoutParagraph(para('one'), { fonts, width: 100, region }).lines[0]!.top).toBe(20);
   });
+  test('an anchor alone is no line above a picture that has to go below', () => {
+    const region = (top: number) => ({ spans: [{ x: top < 20 ? 40 : 0, width: top < 20 ? 60 : 100 }], ...(top < 20 && { next: 20 }) });
+    const style = { font: { latin: 'Test' }, size: 10 } as never, anchor = { embed: { type: 'drawing' }, style };
+    const { lines } = layoutParagraph(para([anchor, { ...anchor, width: 80, ascent: 30, descent: 0 }]), { fonts, width: 100, region });
+    expect(lines.map(({ top, start, end }) => [top, start, end])).toEqual([[20, 0, 2]]);
+  });
 });
 
 describe('tabs', () => {

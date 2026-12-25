@@ -117,23 +117,23 @@ export class Content {
 
   // ---- structure ----
 
-  // What follows is of this element, or of none.
-  #mark(element: Element | undefined, text?: TextItem, { matrix } = { matrix: IDENTITY }): void {
+  // What follows is of this element, or of none. `texts` is what it says.
+  #mark(element: Element | undefined, texts: readonly TextItem[] = [], { matrix } = { matrix: IDENTITY }): void {
     if (!this.#page) return;
-    const { ref, number, height } = this.#page, language = text?.language === this.#shared.language ? undefined : text?.language;
-    if (!this.#marked || this.#marked.element !== element || (text && this.#marked.language !== language)) {
+    const { ref, number, height } = this.#page, [first] = texts, language = first?.language === this.#shared.language ? undefined : first?.language;
+    if (!this.#marked || this.#marked.element !== element || (first && this.#marked.language !== language)) {
       this.#unmark();
       if (!element) {
         this.#marked = {};
         return this.add('/Artifact BMC');
       }
-      const place = text && { page: number, y: height - transformPoint(matrix, text.x, text.y - text.font.size)[1] };
+      const place = first && { page: number, y: height - transformPoint(matrix, first.x, first.y - first.font.size)[1] };
       const mark: Mark = { page: ref, mark: this.marks.push(element) - 1, place, text: '' };
       element.children.push(mark);
       this.#marked = { element, language, mark };
       this.add(`/${element.role} ${write({ MCID: mark.mark, Lang: language })} BDC`);
     }
-    if (text && this.#marked?.mark) this.#marked.mark.text += text.means ?? text.text;
+    if (this.#marked?.mark) for (const { text, means = text } of texts) this.#marked.mark.text += means;
   }
 
   #unmark(): void {
@@ -171,8 +171,8 @@ export class Content {
   #item(item: Item, state: State): void {
     if (item.type === 'group') return this.#group(item, state);
     if (state.unseen && item.type !== 'text') return;
-    if (item.type === 'text' && !state.aside) this.#shared.language ??= item.language;
-    this.#mark(state.element, item.type === 'text' ? item : undefined, state);
+    if (!state.aside && item.type === 'text') this.#shared.language ??= item.language;
+    this.#mark(state.element, item.type === 'text' ? [item] : [], state);
     if (item.type === 'text') this.#text(item, state);
     else if (item.type === 'path') this.#path(item, state);
     else this.#image(item, state);
@@ -273,7 +273,8 @@ export class Content {
       const asOne = (opacity < 1 && !isOne) || (blend && !isOne) || (blendsInside(items) && !state.alone);
       if (asOne && !isPicture && !state.unseen) {
         if (isNowhere(bounds)) return;
-        this.#mark(element);
+        const texts = [...textsIn(items)], isBare = this.#page && texts.length && !element && !aside;
+        this.#mark(isBare ? this.#shared.structure.element({ role: 'P' }) : element, texts, inner);
         this.#opacity(inner.opacity);
         this.add(`${this.resource('X', this.#form([{ ...whole, link: undefined, tag: undefined }], inflate(bounds, 1), matrix))} Do`);
         return;
@@ -389,6 +390,13 @@ export class Content {
 function alphaOf(paint: Paint): number {
   const simple = simplified(paint);
   return simple.type === 'solid' ? simple.color[3] : simple.type === 'pattern' || isOpaque(simple) ? 1 : NaN;
+}
+
+function* textsIn(scene: Scene): Generator<TextItem> {
+  for (const item of scene) {
+    if (item.type === 'text') yield item;
+    if (item.type === 'group' && item.tag?.role !== 'Artifact') yield* textsIn(item.items);
+  }
 }
 
 // How wide the line around letters is that makes up for a missing bold, as a part of their size. Canvases do the same.

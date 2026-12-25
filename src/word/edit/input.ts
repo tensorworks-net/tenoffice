@@ -1,15 +1,14 @@
 // What a browser says that somebody wants (core/text/edit/input), as commands on a Word document.
 import type { TextEdit, TextSelection } from '../../core/text/edit/index.ts';
 import type { Input } from '../../core/text/edit/input/index.ts';
-import { parseHex } from '../../core/color.ts';
 import type { WordDocument } from '../model.ts';
 import { clearFormatting, formatParagraphs, formatText, toggleText } from './format.ts';
 import { indentList, toggleList } from './lists.ts';
 import { setLink } from './marks.ts';
 import { backspace, deleteForward, deleteSelection, enter, insertLineBreak } from './text.ts';
 
-// Undefined for what is not a matter of the text: undo and redo are the editor's, what is pasted comes from the event. The end of a line is
-// known to the layout; without it, deleting up to there goes to the end of the paragraph.
+// Undefined for what is not up to this: undo and redo are the editor's, what is pasted comes from the event, colors are of the
+// browser's own notation. Where a line ends is known to the layout; without it, deleting up to there takes all of the paragraph.
 export function doInput(document: WordDocument, selection: TextSelection, input: Input): TextEdit | undefined {
   switch (input.does) {
     case 'enter': return enter(document, selection);

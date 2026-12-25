@@ -1,6 +1,7 @@
 // Styles: giving them to text, and making, changing and removing them.
 import type { Op } from '../../core/document/op.ts';
 import { newId, setProps } from '../../core/document/patch.ts';
+import { entryOf } from '../../core/entries.ts';
 import type { Patch } from '../../core/text/delta.ts';
 import {
   difference, formatParagraphRanges, formatRanges, isCaret, paragraphsIn, piecesIn, plainCharacter, plainParagraph, removeAll, selectWord, textOf, textsIn,
@@ -18,8 +19,8 @@ import { formattingOf, formatText } from './format.ts';
 // Gives the selection a style, by its id in the document or in Word (`BUILT_IN_STYLES`). A style for paragraphs goes to the text alone
 // if only a part of a paragraph is selected and there is a character style linked to it.
 export function applyStyle(document: WordDocument, selection: TextSelection, wanted: string): TextEdit {
-  const { id, ops: made } = document.styles[wanted] ? { id: wanted, ops: [] } : builtInStyle(document, wanted);
-  const style = document.styles[id] ?? (made.findLast(({ path }) => path[1] === id) as { set: Style } | undefined)?.set;
+  const { id, ops: made } = entryOf(document.styles, wanted) ? { id: wanted, ops: [] } : builtInStyle(document, wanted);
+  const style = entryOf(document.styles, id) ?? (made.findLast(({ path }) => path[1] === id) as { set: Style } | undefined)?.set;
   if (!style) return { ops: [], selection };
   const { ops, selection: after } = give(document, selection, id, style);
   return { ops: ops.length || after !== selection ? [...made, ...ops] : [], selection: after };
@@ -37,7 +38,7 @@ function give(document: WordDocument, selection: TextSelection, id: string, styl
       return list ? { ops: formatParagraphRanges(document, rangesOf(document, selection), ({ paragraph }) => ({ list: { id: list.id, level: paragraph.props.list?.level ?? 0 } })), selection } : { ops: [], selection };
     }
     case 'paragraph': {
-      const linked = style.linked !== undefined && document.styles[style.linked]?.type === 'character' ? style.linked : undefined;
+      const linked = style.linked !== undefined && entryOf(document.styles, style.linked)?.type === 'character' ? style.linked : undefined;
       if (linked !== undefined && isPartOfParagraph(document, selection)) return giveCharacters(document, selection, linked);
       return { ops: giveParagraphs(document, rangesOf(document, selection), style.default ? null : id), selection };
     }
@@ -101,7 +102,7 @@ export type StyleChange = Patch<Omit<Style, 'character' | 'paragraph' | 'type'>>
 
 const idFrom = (document: WordDocument, name: string): string => {
   const id = name.replace(/[^\p{L}\p{N}]/gu, '') || 'Style';
-  return id in document.styles ? newId(id, document.styles) : id;
+  return Object.hasOwn(document.styles, id) ? newId(id, document.styles) : id;
 };
 
 // A new style from what the selection looks like, which then has it: `name` is all that has to be said.
@@ -137,16 +138,16 @@ function ownFormatting(document: WordDocument, selection: TextSelection): { read
   const character = drop((shared ?? at?.paragraph.mark ?? {}) as CharacterProps, plainCharacter), paragraph = drop(at?.paragraph.props ?? {}, plainParagraph);
   return { character, paragraph: without(without(paragraph, 'frame'), 'conditional') };
 }
-const pickOne = (props: object, key: string): Record<string, unknown> => ({ [key]: (props as Record<string, unknown>)[key] });
+const pickOne = (props: object, key: string): Record<string, unknown> => ({ [key]: entryOf(props as Record<string, unknown>, key) });
 // What is formatting: the keys that would be taken away to make it plain.
 const drop = <P extends object>(props: P, plain: (props: P) => object): P => {
   const keys = plain(props);
-  return Object.fromEntries(Object.entries(props).filter(([key]) => key in keys)) as P;
+  return Object.fromEntries(Object.entries(props).filter(([key]) => Object.hasOwn(keys, key))) as P;
 };
 
 // Changes a style. What of its formatting is null goes.
 export function modifyStyle(document: WordDocument, id: string, { character, paragraph, ...rest }: StyleChange): Op[] {
-  if (!document.styles[id]) return [];
+  if (!entryOf(document.styles, id)) return [];
   return [
     ...setProps<Style>(document, ['styles', id], rest),
     ...(character ? setProps<CharacterProps>(document, ['styles', id, 'character'], character) : []),
@@ -156,7 +157,7 @@ export function modifyStyle(document: WordDocument, id: string, { character, par
 
 // Makes a style what the selection looks like, and takes away there what the style now says.
 export function updateStyle(document: WordDocument, selection: TextSelection, id: string): TextEdit {
-  const style = document.styles[id];
+  const style = entryOf(document.styles, id);
   if (!style || (style.type !== 'paragraph' && style.type !== 'character')) return { ops: [], selection };
   const own = ownFormatting(document, selection);
   const ops = modifyStyle(document, id, { character: without(own.character, 'style'), ...(style.type === 'paragraph' && { paragraph: without(own.paragraph, 'style') }) });
@@ -175,9 +176,9 @@ export function updateStyle(document: WordDocument, selection: TextSelection, id
 
 // Removes a style. What has it gets the one it is based on, and so do the styles based on it. The default one stays.
 export function removeStyle(document: WordDocument, id: string): Op[] {
-  const style = document.styles[id];
+  const style = entryOf(document.styles, id);
   if (!style || style.default) return [];
-  const parent = style.basedOn !== undefined && document.styles[style.basedOn] ? style.basedOn : null, isDefault = parent !== null && document.styles[parent]!.default;
+  const parent = style.basedOn !== undefined && entryOf(document.styles, style.basedOn) ? style.basedOn : null, isDefault = parent !== null && entryOf(document.styles, parent)!.default;
   const instead = isDefault ? null : parent;
   const ops: Op[] = [];
   for (const { path, text } of textsIn({ ...document, styles: {} })) {

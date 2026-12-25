@@ -1,6 +1,6 @@
 // Open Packaging Conventions: the zip of parts, content types and relationships that every OOXML file is.
 import { isFlat, readFlat, writeFlat, type FlatPart } from './flat.ts';
-import { child, elements, parseXml, writeXml, xml, XmlError, type XmlElement } from './xml.ts';
+import { child, decodePieces, elements, parseXml, writeXml, xml, XmlError, type XmlElement } from './xml.ts';
 import { isZip, readZip, writeZip, type ZipEntry } from './zip.ts';
 
 export interface Relationship {
@@ -63,6 +63,12 @@ export class Package {
   data(name: string): Uint8Array | undefined {
     const part = this.#parts.get(name.toLowerCase());
     return part && ('data' in part ? part.data : part.source.read());
+  }
+
+  // The text of an XML part in pieces, which is all of it that is in memory at a time. None if there is no such part.
+  text(name: string): Iterable<string> {
+    const part = this.#parts.get(name.toLowerCase());
+    return decodePieces(!part ? [] : 'data' in part ? [part.data] : part.source.pieces?.() ?? [part.source.read()]);
   }
 
   xml(name: string): XmlElement | undefined {

@@ -1,10 +1,11 @@
 // Fills: a:solidFill, a:gradFill, a:blipFill and the others, one of which stands in whatever is filled.
+import { entryOf } from '../../entries.ts';
 import type { Fill, GradientFill, ImageChange, ImageFill, Insets } from '../model.ts';
 import { attribute, child, elements, xml, type XmlElement } from '../../package/xml.ts';
 import { readColor, readColors, writeColor } from './color.ts';
 import { readTarget, relateMedia, relateUrl, type ReadContext, type WriteContext } from './context.ts';
 import { extension, leftover, withExtra, writeExtension } from './extra.ts';
-import { angle, bool, defined, fraction, length, localName, number, toAngle, toFraction, toLength } from './values.ts';
+import { angle, bool, defined, fraction, length, localName, number, toAngle, toFraction, toLength, unlessEmpty } from './values.ts';
 
 const READERS: Readonly<Record<string, (element: XmlElement, context: ReadContext) => Fill | undefined>> = {
   noFill: () => ({ type: 'none' }),
@@ -26,7 +27,7 @@ const READERS: Readonly<Record<string, (element: XmlElement, context: ReadContex
 // The fill that is the parent's child, or undefined if it has none.
 export function readFill(parent: XmlElement | undefined, context: ReadContext): Fill | undefined {
   for (const element of elements(parent)) {
-    const read = READERS[localName(element)];
+    const read = entryOf(READERS, localName(element));
     if (read) return read(element, context);
   }
   return undefined;
@@ -110,7 +111,7 @@ const CHANGES: Readonly<Record<string, (element: XmlElement) => ImageChange | un
 export function readImageFill(element: XmlElement, context: ReadContext): ImageFill {
   const blip = child(element, 'a:blip'), tile = child(element, 'a:tile');
   const embedded = readTarget(attribute(blip, 'r:embed'), context), linked = readTarget(attribute(blip, 'r:link'), context);
-  const changes = [...elements(blip)].flatMap((change) => CHANGES[localName(change)]?.(change) ?? []);
+  const changes = [...elements(blip)].flatMap((change) => entryOf(CHANGES, localName(change))?.(change) ?? []);
   return defined<ImageFill>({
     type: 'image',
     media: embedded.media ?? linked.media,
@@ -128,7 +129,7 @@ export function readImageFill(element: XmlElement, context: ReadContext): ImageF
     }),
     rotateWithShape: bool(attribute(element, 'rotWithShape')),
     opacity: fraction(attribute(child(blip, 'a:alphaModFix'), 'amt')),
-    changes: changes.length ? changes : undefined,
+    changes: unlessEmpty(changes),
     dpi: number(attribute(element, 'dpi')) || undefined,
     extra: leftover(blip, context),
   });

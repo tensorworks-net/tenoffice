@@ -1,5 +1,6 @@
 // Shadows, glows, reflections and soft edges, from DrawingML's terms to those of scenes.
 import { resolveColor, type Rgba } from '../../color.ts';
+import { entryOf } from '../../entries.ts';
 import type { Effects, Reflection, Shadow } from '../model.ts';
 import { multiply, translation, type Effect, type Matrix, type Rect } from '../../paint/scene.ts';
 import type { PaintEnvironment } from './environment.ts';
@@ -36,7 +37,7 @@ export function innerEffects({ innerShadow, glow, softEdge, blur }: Effects, box
 // How far a shadow is off, and how it is stretched and slanted about the corner or side it is tied to.
 function placed({ distance, direction, scaleX = 1, scaleY = 1, skewX = 0, skewY = 0, align = 'b' }: Omit<Shadow, 'color' | 'blur'>, box: Rect):
 { readonly dx: number; readonly dy: number; readonly transform?: Matrix } {
-  const [across, down] = ANCHORS[align] ?? [0.5, 1], x = box.x + box.width * across, y = box.y + box.height * down;
+  const [across, down] = entryOf(ANCHORS, align) ?? [0.5, 1], x = box.x + box.width * across, y = box.y + box.height * down;
   const dx = distance * Math.cos(direction * RADIANS), dy = distance * Math.sin(direction * RADIANS);
   if (scaleX === 1 && scaleY === 1 && !skewX && !skewY) return { dx, dy };
   const stretch: Matrix = [scaleX, Math.tan(skewY * RADIANS), Math.tan(skewX * RADIANS), scaleY, 0, 0];

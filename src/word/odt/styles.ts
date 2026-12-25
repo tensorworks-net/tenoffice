@@ -2,6 +2,7 @@
 // it goes to the paragraphs and runs that name it. The two applications differ in how things add up, which is evened out
 // here: tab stops replace those of the style below, and count from the indent; East Asian text has a look of its own;
 // and in Word, bold by a character style within a bold paragraph turns it off.
+import { entryOf, setEntry } from '../../core/entries.ts';
 import { eastAsianProps } from '../../core/odf/asian.ts';
 import { readCharacter } from '../../core/odf/character.ts';
 import type { OdfFile } from '../../core/odf/package.ts';
@@ -224,10 +225,10 @@ export class StyleReader {
       if (definition) props.list = { id: definition, level: Math.max(0, (integer(attributes['style:list-level']) ?? level ?? 1) - 1) };
       else if (list === '') props.list = null;
       else if (level && outline && level <= 10 && this.lists.level(outline, level - 1)) props.list = { id: outline, level: level - 1 };
-      result[style.name] = this.#style(style, 'paragraph', props);
+      setEntry(result, style.name, this.#style(style, 'paragraph', props));
     }
     result[STANDARD] = { ...(result[STANDARD] ?? { type: 'paragraph', name: 'Normal' }), default: true };
-    for (const style of styles.common('text')) result[characterId('text', style.name, styles)] = this.#style(style, 'text');
+    for (const style of styles.common('text')) setEntry(result, characterId('text', style.name, styles), this.#style(style, 'text'));
     for (const list of styles.commonLists) this.lists.define(list, true);
     const { pageBreakBefore: _, defaultTabSize: __, ...paragraph } = { ...base, ...(hyphens && { suppressHyphens: true }) };
     this.#known = result;
@@ -237,7 +238,7 @@ export class StyleReader {
 
   // The list that a style puts its paragraphs in, if any.
   listOf(id: string | undefined): NonNullable<ParagraphProps['list']> | undefined {
-    for (let style = this.#known[id ?? STANDARD], depth = 0; style && depth < 100; style = this.#known[style.basedOn ?? ''], depth++) {
+    for (let style = entryOf(this.#known, id ?? STANDARD), depth = 0; style && depth < 100; style = entryOf(this.#known, style.basedOn ?? ''), depth++) {
       const list = style.paragraph?.list;
       if (list !== undefined) return list ?? undefined;
     }

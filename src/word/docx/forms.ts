@@ -1,4 +1,5 @@
 // Old form fields: w:ffData in the w:fldChar that begins FORMTEXT, FORMCHECKBOX and FORMDROPDOWN.
+import { entryOf } from '../../core/entries.ts';
 import { child, elements, xml, type XmlElement } from '../../core/package/xml.ts';
 import type { FormField } from '../model.ts';
 import { flag, isOn, property, readProps, text, value, words, writeChildren, writeFlag, type Codecs, type Mutable } from './codec.ts';
@@ -39,7 +40,7 @@ export function readForm(data: XmlElement | undefined, context: ReadContext): Fo
   const { extra, ...common } = readProps<FormField>({ ...data, children: data.children.filter((node) => typeof node !== 'object' || !('name' in node) || node.name !== name) }, COMMON, context);
   const form: Mutable<FormField> = { ...common, type };
   const own = child(data, name);
-  for (const element of elements(own)) codecs[element.name]?.read(element, form, context);
+  for (const element of elements(own)) entryOf(codecs, element.name)?.read(element, form, context);
   const entries = [...elements(own, 'w:listEntry')].map((entry) => entry.attributes['w:val'] ?? '');
   if (entries.length) form.entries = entries;
   if (extra) form.extra = extra;

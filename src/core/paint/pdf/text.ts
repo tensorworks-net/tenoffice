@@ -5,7 +5,7 @@ import { transformPath } from '../../drawing/geometry/path.ts';
 import type { TextItem } from '../scene.ts';
 import type { Content } from './content.ts';
 import { EmbeddedFont, hex } from './embedded-font.ts';
-import { name, number, numbers, type PdfFile, type Ref, textString } from './file.ts';
+import { name, number, numbers, type PdfFile, type Ref } from './file.ts';
 import { pathOperators } from './paint.ts';
 import { standardFont } from './standard-fonts.ts';
 
@@ -95,6 +95,8 @@ function showOutlines(content: Content, { x, y, font: { size }, width }: TextIte
   }
 }
 
+const MARKS = /\p{M}/u;
+
 interface PlacedRun { readonly run: GlyphRun; readonly font: EmbeddedFont }
 
 const stretchTo = (width: number, natural: number): number => (natural > 0 && width > 0 ? width / natural : 1);
@@ -106,17 +108,18 @@ function setText(content: Content, font: Ref, size: number, mode: TextMode, spac
   content.set('word spacing', `${number(wordSpacing)} Tw`);
 }
 
-function showRuns(content: Content, { x, y, text, means, font: { size }, width, rtl = false, scale = 1, spacing = 0, wordSpacing = 0 }: TextItem, mode: TextMode, placed: readonly PlacedRun[]): void {
-  // Accents stay with their letters when these are spaced.
-  const letterStarts = spacing ? new Set(Array.from(graphemes.segment(text), ({ index }) => index)) : undefined;
+function showRuns(content: Content, { x, y, text, font: { size }, width, rtl = false, scale = 1, spacing = 0, wordSpacing = 0 }: TextItem, mode: TextMode, placed: readonly PlacedRun[]): void {
+  // Accents stay with their letters: when these are spaced, and for programs that would put them on a line of their own.
+  const letterStarts = spacing || MARKS.test(text) ? new Set(Array.from(graphemes.segment(text), ({ index }) => index)) : undefined;
   const runs = placed.map((place) => ({ ...place, groups: groupsOf(place.run, rtl, letterStarts) }));
   const starts = runs.flatMap(({ groups }) => groups.map(({ start }) => start)).sort((a, b) => a - b);
   const ends = new Map(starts.map((start, i) => [start, starts[i + 1] ?? text.length]));
   // Everything here is in thousandths of the size.
   const extra = (letters: string) => ((spacing + (letters === ' ' || letters === '\u00a0' ? wordSpacing : 0)) / scale / size) * 1000;
-  const lines = runs.map(({ run, font, groups }) => new Line(run, font, size, rtl, groups.map(({ start, glyphs }) => {
+  const lines = runs.map(({ run, font, groups }) => new Line(run, font, size, groups.map(({ start, glyphs }) => {
     const letters = text.slice(start, ends.get(start));
-    return { letters: means ?? letters, glyphs, extra: extra(letters) };
+    // Programs turn text that goes to the left around letter by letter, also those of one character.
+    return { letters: rtl ? Array.from(letters).reverse().join('') : letters, glyphs, extra: extra(letters) };
   })));
   const stretch = stretchTo(width, (lines.reduce((sum, { width }) => sum + width, 0) * size) / 1000);
   let pen = x;
@@ -129,8 +132,8 @@ function showRuns(content: Content, { x, y, text, means, font: { size }, width, 
   }
 }
 
-// Glyphs that together stand for some characters: mostly one for one, but a letter may be drawn with its accent, and a
-// syllable of an Indian script may have its parts in another order than its letters.
+// Glyphs that together stand for some characters: mostly one for one, but a letter may have its accent beside it, and a
+// syllable of an Indian script its parts in another order than its letters.
 interface Group { readonly start: number; readonly glyphs: GlyphRun['glyphs'] }
 
 function groupsOf({ glyphs }: GlyphRun, rtl: boolean, starts?: ReadonlySet<number>): Group[] {
@@ -150,16 +153,6 @@ function groupsOf({ glyphs }: GlyphRun, rtl: boolean, starts?: ReadonlySet<numbe
   return rtl ? groups.reverse() : groups;
 }
 
-// What to call each glyph of a group so that together they say its letters, for that is all that can be copied: it does not
-// matter that a vowel sign that comes first is called by the consonant. Accents and dots, which take no room, say nothing.
-function sayings(glyphs: GlyphRun['glyphs'], letters: string, rtl: boolean): string[] {
-  const said = glyphs.map(() => ''), left = [...letters];
-  const speaking = [...glyphs.keys()].filter((i) => glyphs[i]!.advance > 0), order = speaking.length ? speaking : [0];
-  if (rtl) order.reverse();
-  for (const i of order) said[i] = i === order.at(-1) ? left.join('') : left.shift() ?? '';
-  return said;
-}
-
 interface LineGroup { readonly letters: string; readonly glyphs: GlyphRun['glyphs']; readonly extra: number } // `extra`: space after it
 
 // One run as operators. What the font itself would do is left to it: only where a glyph is not where the one before
@@ -175,32 +168,28 @@ class Line {
   #rise = 0;
   readonly #size: number;
 
-  constructor({ face, slanted = false }: GlyphRun, font: EmbeddedFont, size: number, rtl: boolean, groups: readonly LineGroup[]) {
+  constructor({ face, slanted = false }: GlyphRun, font: EmbeddedFont, size: number, groups: readonly LineGroup[]) {
     this.font = font;
     this.slanted = slanted;
     this.#size = size;
     const scale = 1000 / face.measures.unitsPerEm;
     let width = 0;
     for (const { letters, glyphs, extra } of groups) {
-      const said = sayings(glyphs, letters, rtl);
-      const spelled = said.some((text, i) => !text && glyphs[i]!.advance > 0); // it would be taken for a space
-      if (spelled) {
-        this.#flush();
-        this.#parts.push(`/Span <</ActualText ${textString(letters)}>> BDC`);
-      }
-      for (const [i, { glyph, advance, x, y }] of glyphs.entries()) {
-        this.#moveUp(y * scale);
-        this.#move += x * scale;
-        this.#show(font.code(glyph, said[i]!));
-        this.#move += (advance - x) * scale - font.width(glyph);
-        width += advance * scale;
-      }
-      if (spelled) {
-        this.#flush();
-        this.#parts.push('EMC');
-      }
-      this.#move += extra;
-      width += extra;
+      const [first] = glyphs, isOne = glyphs.length === 1, at = isOne ? first! : { x: 0, y: 0 };
+      let advance = 0;
+      const parts = glyphs.map((part) => {
+        const place = isOne ? { x: 0, y: 0 } : { x: advance + part.x, y: part.y };
+        advance += part.advance;
+        return { glyph: part.glyph, ...place };
+      });
+      // The glyph of a single character is as wide as the font says, and what kerning does to it is a move.
+      const own = isOne ? face.advance(first!.glyph) : advance;
+      this.#moveUp(at.y * scale);
+      this.#move += at.x * scale;
+      const code = font.code({ text: letters, parts, advance: own });
+      this.#show(code);
+      this.#move += (advance - at.x) * scale - font.widthOf(code) + extra;
+      width += advance * scale + extra;
     }
     this.#moveUp(0);
     this.#flush();

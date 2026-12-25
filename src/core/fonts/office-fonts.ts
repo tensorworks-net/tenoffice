@@ -1,5 +1,6 @@
 // The measures of fonts that Office documents name and that we may not have, so that lines are as high and words as
 // wide as they would be with them. Whatever stands in for them is stretched to fit when it is drawn.
+import { entryOf } from '../entries.ts';
 import type { Font } from '../paint/scene.ts';
 import { OFFICE_DATA } from './office-data.ts';
 
@@ -44,11 +45,11 @@ export function officeFont({ family, bold = false, italic = false }: OfficeStyle
 
 function read(name: string, style: number): OfficeFont | undefined {
   if (Object.hasOwn(SAME_SQUARE, name)) {
-    const like = read(SAME_SQUARE[name]!, 0);
+    const like = read(entryOf(SAME_SQUARE, name)!, 0);
     return like && OWN_WIDTHS.has(name) ? { ...like, width: () => undefined, average: undefined } : like;
   }
   if (!Object.hasOwn(OFFICE_DATA, name)) return undefined;
-  const styles = OFFICE_DATA[name]!.split('/');
+  const styles = entryOf(OFFICE_DATA, name)!.split('/');
   // A style the font does not have is made of the nearest one, without changing its widths.
   const part = [style, style & 1, style & 2, 0].map((i) => styles[i]).find(Boolean)!;
   const [heights, widths = ''] = part.split('|'), codes = new Map<string, number>();

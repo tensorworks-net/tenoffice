@@ -2,6 +2,7 @@
 // color scheme, of a system color, or of another color of the same shape; the last two can be changed by a parameter.
 import type { Color, ColorChange } from '../../color.ts';
 import { SYSTEM_COLORS } from '../../color-names.ts';
+import { entryOf } from '../../entries.ts';
 import type { ArtProps } from './properties.ts';
 
 export type SchemeColor = (index: number) => Color | undefined;
@@ -49,7 +50,7 @@ export function readColor(value: number, scheme: SchemeColor, props: ArtProps = 
     base = name && depth < 4 ? colorOf(name, props, scheme, depth + 1) : { rgb: '000000' };
   } else {
     const system = SYSTEM_NAMES[red] ?? 'windowText';
-    base = { system, rgb: SYSTEM_COLORS[system.toLowerCase()] ?? '000000' };
+    base = { system, rgb: entryOf(SYSTEM_COLORS, system.toLowerCase()) ?? '000000' };
   }
   const how = value & 0xff00;
   const changes = [

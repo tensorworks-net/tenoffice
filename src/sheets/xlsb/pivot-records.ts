@@ -13,7 +13,7 @@ export function columnsOf(definition: XmlElement): Column[] {
   return [...elements(child(definition, 'x:cacheFields'), 'x:cacheField')].filter(({ attributes }) =>
     attributes['databaseField'] !== '0').map((field) => {
     const items = child(field, 'x:sharedItems'), { containsNumber, containsDate, containsString } = items?.attributes ?? {};
-    if (items && elements(items).next().value) return 'x:x';
+    if (elements(items).length) return 'x:x';
     if (isYes(containsNumber) && !isYes(containsDate)) return 'x:n';
     return isYes(containsDate) && containsString === '0' ? 'x:d' : 'x:s';
   });

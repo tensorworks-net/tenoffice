@@ -1,4 +1,6 @@
 // Whether two values made of plain data are the same. A property that is undefined counts as absent.
+import { entryOf } from './entries.ts';
+
 export function equal(a: unknown, b: unknown): boolean {
   if (Object.is(a, b)) return true;
   if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false;
@@ -10,7 +12,7 @@ export function equal(a: unknown, b: unknown): boolean {
     return a instanceof Uint8Array && b instanceof Uint8Array && a.length === b.length && a.every((value, i) => value === b[i]);
   }
   const left = a as Record<string, unknown>, right = b as Record<string, unknown>;
-  for (const key in left) if (!equal(left[key], right[key])) return false;
-  for (const key in right) if (right[key] !== undefined && left[key] === undefined) return false;
+  for (const key in left) if (!equal(entryOf(left, key), entryOf(right, key))) return false;
+  for (const key in right) if (entryOf(right, key) !== undefined && entryOf(left, key) === undefined) return false;
   return true;
 }

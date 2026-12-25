@@ -1,6 +1,7 @@
 // What cells hold (§19.383 office:value-type): numbers, dates, durations, booleans and errors ↔ ours, where dates are days
 // since the end of 1899. Days are counted as LibreOffice does, without Excel's 29 February 1900, for formulas go by the
 // numbers.
+import { entryOf } from '../../core/entries.ts';
 import { duration, number, round, toDuration, type Attributes } from '../../core/odf/values.ts';
 import type { ErrorCode, Scalar } from '../model.ts';
 
@@ -42,7 +43,7 @@ const ERROR = /^(?:#(?:NULL!|DIV\/0!|VALUE!|REF!|NAME\?|NUM!|N\/A|GETTING_DATA|S
 
 export function errorOf(text: string): { readonly error: ErrorCode } | undefined {
   const match = ERROR.exec(text.trim());
-  return match ? { error: match[1] === undefined ? match[0] as ErrorCode : NUMBERS[match[1]] ?? '#VALUE!' } : undefined;
+  return match ? { error: match[1] === undefined ? match[0] as ErrorCode : entryOf(NUMBERS, match[1]) ?? '#VALUE!' } : undefined;
 }
 
 // ---- cells ----

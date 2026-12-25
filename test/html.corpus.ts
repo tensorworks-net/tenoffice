@@ -99,7 +99,7 @@ function* pairs(one: readonly Seen[], other: readonly Seen[]): Generator<readonl
     if (one[i]!.text === other[j]!.text) { yield [one[i++], other[j++]]; continue; }
     let step = 1;
     const isAt = (a: number, b: number): boolean => one[i + a] !== undefined && one[i + a]!.text === other[j + b]?.text;
-    for (; step < 60; step++) if (isAt(step, 0) || isAt(0, step) || isAt(step, step)) break;
+    for (; step < 400; step++) if (isAt(step, 0) || isAt(0, step) || isAt(step, step)) break;
     const [a, b] = isAt(step, 0) ? [step, 0] : isAt(0, step) ? [0, step] : [Math.min(step, one.length - i), Math.min(step, other.length - j)];
     for (let k = 0; k < a; k++) yield [one[i++], undefined];
     for (let k = 0; k < b; k++) yield [undefined, other[j++]];

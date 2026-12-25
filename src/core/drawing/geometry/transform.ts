@@ -29,6 +29,8 @@ export function scaleInGroup(child: Frame, { frame, inner }: GroupFrames): Frame
   return { ...child, x: centerX - ownWidth / 2, y: centerY - ownHeight / 2, width: ownWidth, height: ownHeight };
 }
 
+export const NO_FRAME: Frame = { x: 0, y: 0, width: 0, height: 0 };
+
 // The frame a child would have beside its group and look the same: what ungrouping gives it.
 export function frameInParent(child: Frame, group: GroupFrames): Frame {
   const outer = group.frame ?? group.inner;

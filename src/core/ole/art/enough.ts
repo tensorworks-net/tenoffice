@@ -4,6 +4,7 @@ import type { Color } from '../../color.ts';
 import { PRESET_SHAPES } from '../../drawing/geometry/preset-shapes.ts';
 import { parseDefinition } from '../../drawing/geometry/presets.ts';
 import type { Drawing, Geometry, Picture, Shape } from '../../drawing/model.ts';
+import { entryOf } from '../../entries.ts';
 import { ArtPictures } from './blips.ts';
 import type { ArtProps } from './properties.ts';
 import { readSingle, type Box } from './read.ts';
@@ -48,7 +49,7 @@ function wholePicture({ image: { media: _, ...image }, ...rest }: Picture): obje
 
 function outline(geometry: Geometry): object {
   if (!('preset' in geometry)) return geometry;
-  const definition = PRESET_SHAPES[geometry.preset];
+  const definition = entryOf(PRESET_SHAPES, geometry.preset);
   return { preset: geometry.preset, adjust: { ...(definition && parseDefinition(definition).adjust), ...geometry.adjust } };
 }
 

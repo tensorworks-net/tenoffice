@@ -1,5 +1,6 @@
 // What fields show: the slide's number, and dates in PowerPoint's thirteen ways.
 import type { TextField } from '../../core/drawing/model.ts';
+import { entryOf } from '../../core/entries.ts';
 
 const ENGLISH = 'en-US';
 const say = (options: Intl.DateTimeFormatOptions) => (date: Date): string => new Intl.DateTimeFormat(ENGLISH, options).format(date).replace(/\u202f/g, ' ');
@@ -27,5 +28,5 @@ const DATES: Readonly<Record<string, (date: Date) => string>> = {
 
 export function fieldText({ field, text }: TextField, number: number | undefined, now: Date | undefined): string {
   if (field === 'slidenum') return number === undefined ? text : String(number);
-  return now ? (DATES[field] ?? (field === 'datetime' ? DATES['datetime1'] : undefined))?.(now) ?? text : text;
+  return now ? (entryOf(DATES, field) ?? (field === 'datetime' ? DATES['datetime1'] : undefined))?.(now) ?? text : text;
 }

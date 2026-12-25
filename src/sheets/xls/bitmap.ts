@@ -1,5 +1,6 @@
 // The picture behind a sheet (BkHim). It is a Windows bitmap without the header that a file of one has.
 import type { Media } from '../../core/document/document.ts';
+import { entryOf } from '../../core/entries.ts';
 import { readBmp, readDib } from '../../core/image/dib.ts';
 import { decodeGif } from '../../core/image/gif.ts';
 import { decodePng } from '../../core/image/png.ts';
@@ -22,7 +23,7 @@ const DECODERS: Readonly<Record<string, (data: Uint8Array) => Raster | Uint8Arra
 
 // False if the picture is of a kind that would have to be decoded, and there is no decoder: a JPEG.
 export function writeBackground(out: Writer, { type, data }: Media): boolean {
-  const pixels = DECODERS[type]?.(data);
+  const pixels = entryOf(DECODERS, type)?.(data);
   if (!pixels || pixels instanceof Uint8Array || pixels.width > 0xffff || pixels.height > 0xffff) return false;
   const { width, height, data: rgba } = pixels, stride = (width * 3 + 3) & ~3;
   out.u16(BITMAP).u16(1).u32(CORE_HEADER + stride * height).u32(CORE_HEADER).u16(width).u16(height).u16(1).u16(24);

@@ -1,4 +1,5 @@
 // The text that Excel and PowerPoint put into VML shapes: a little HTML, of divs and fonts.
+import { entryOf } from '../../entries.ts';
 import { isElement, type XmlElement, type XmlNode } from '../../package/xml.ts';
 import type { CharacterProps, ParagraphProps } from '../../text/properties.ts';
 import { paragraph, richText, run, type RichText } from '../../text/text.ts';
@@ -34,9 +35,9 @@ export function readHtml(box: XmlElement): RichText | undefined {
           open = false;
           const own = { ...props, ...alignOf(node) };
           current(own);
-          read(node.children, { ...character, ...FORMATS[name] }, own);
+          read(node.children, { ...character, ...entryOf(FORMATS, name) }, own);
           open = false;
-        } else read(node.children, { ...character, ...FORMATS[name], ...(name === 'font' && readFont(node)) }, props);
+        } else read(node.children, { ...character, ...entryOf(FORMATS, name), ...(name === 'font' && readFont(node)) }, props);
       }
     }
   };

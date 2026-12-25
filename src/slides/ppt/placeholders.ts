@@ -1,6 +1,7 @@
 // The kinds of placeholders (PlaceholderEnum, MS-PPT 2.13.21), and the arrangements of them that slides had before
 // layouts could be made freely (SlideLayoutType, 2.13.25), with the names these have in a .pptx.
 import type { Placeholder } from '../../core/drawing/model.ts';
+import { entryOf } from '../../core/entries.ts';
 import { TEXT } from './names.ts';
 
 type Kind = Pick<Placeholder, 'type' | 'vertical'>;
@@ -56,7 +57,7 @@ const ARRANGEMENTS: Readonly<Record<number, Arrangement>> = {
   17: { name: 'Title and Vertical Text', type: 'vertTx', places: [undefined, undefined], text: [title, body] },
   18: { name: 'Vertical Title and Text', type: 'vertTitleAndTx', places: [part(0.75, 0, 0.25, 1, 'all'), part(0, 0, 0.73, 1, 'all')], text: [title, body] },
 };
-export const BLANK = 16, TITLE_SLIDE = 0, TITLE_MASTER = 2, TITLE_AND_BODY = 1, TITLE_ONLY = 7;
+export const BLANK = 16, TITLE_SLIDE = 0, TITLE_MASTER = 2, TITLE_AND_BODY = 1, TITLE_ONLY = 7, TWO_CONTENTS = 8, CONTENT = 15;
 export const arrangementOf = (geometry: number): Arrangement => ARRANGEMENTS[geometry] ?? ARRANGEMENTS[BLANK]!;
 
 // What of these a .pptx has a name of its own for, by the kinds of what stands under the title.
@@ -67,4 +68,4 @@ const NAMES: Readonly<Record<string, string>> = {
   '10 object object object': 'objAndTwoObj', '11 object object body': 'twoObjAndTx', '11 object object object': 'twoObjAndObj', '13 object object body': 'twoObjOverTx',
   '18 title body': 'vertTitleAndTx',
 };
-export const layoutType = (geometry: number, kinds: readonly Placeholder['type'][]): string => NAMES[[geometry, ...kinds.slice(1)].join(' ')] ?? arrangementOf(geometry).type;
+export const layoutType = (geometry: number, kinds: readonly Placeholder['type'][]): string => entryOf(NAMES, [geometry, ...kinds.slice(1)].join(' ')) ?? arrangementOf(geometry).type;

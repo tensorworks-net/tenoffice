@@ -7,6 +7,7 @@ import { shiftReferences, type SheetEdit } from '../shift.ts';
 import {
   wholesIn, heightOf, nothing, putCells, select, selected, widthOf, type CellChange, type SheetCommand, type SheetSelection,
 } from './selection.ts';
+import { meets, unmerge } from './attached.ts';
 import { limitOf, linesIn, linesOf, wholeLines, type Axis, type Lines } from './lines.ts';
 import { calculatedCells, headerCells, setTableRange, tablesOf } from './table-cells.ts';
 
@@ -39,6 +40,13 @@ export function insertLines(workbook: Workbook, selection: SheetSelection, axis:
 function insertAt(workbook: Workbook, index: number, axis: Axis, at: number, count: number): Op[] {
   const edit = { insert: axis, at, count } as const, sheet = workbook.sheets[index]!, ops = structural(workbook, index, edit);
   if (at > 0) ops.push(...likeBefore(index, applyAll(workbook, ops).sheets[index]!, axis, at, count));
+  // What is merged from the first to the last row or column stays so, but its content has moved: now it begins there.
+  else sheet.merges?.forEach((merge, i) => {
+    const range = parseRange(merge)!, [first, last] = linesOf(axis, range), end = limitOf(axis) - 1;
+    if (first > 0 || last < end) return;
+    const now = axis === 'rows' ? { ...range, top: count } : { ...range, left: count };
+    ops.push({ path: ['sheets', index, 'merges', i], set: rangeName(now) });
+  });
   const rows = axis === 'rows' ? { top: at, bottom: at + count - 1 } : NO_ROWS;
   return [...ops, ...inTables(applyAll(workbook, ops), index, sheet, rows)];
 }
@@ -112,8 +120,9 @@ function withRows(workbook: Workbook, index: number): Op[] {
     if (data.bottom >= data.top || data.top >= MAX_ROWS) continue;
     const row = { ...range, top: data.top, bottom: data.top }, sheet = book.sheets[index]!;
     const isFree = !table.totals && sheet.grid.cells(row).next().done === true &&
+      !(sheet.merges ?? []).some((merge) => meets(merge, row)) &&
       !tablesOf(sheet).some((other) => other.item !== item && intersection(other.range, row));
-    const room = isFree ? [] : insertedCells(book, index, row, 'rows') ?? [];
+    const room = isFree ? [] : insertedCells(book, index, row, 'rows') ?? unmerge(index, sheet, [row]);
     const next = [...room, ...setTableRange(index, here, { ...range, bottom: range.bottom + 1 })];
     ops.push(...next);
     book = applyAll(book, next);

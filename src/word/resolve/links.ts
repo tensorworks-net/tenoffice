@@ -1,6 +1,7 @@
 // Where Word leaves out the look of a link. It does not apply the character styles Hyperlink and FollowedHyperlink to what
 // a REF or PAGEREF field says, nor to the links in a table of contents, which is why those are not blue. Styles based on
 // the two and formatting of the run itself do count there.
+import { entryOf } from '../../core/entries.ts';
 import type { CharacterProps } from '../../core/text/properties.ts';
 import { isParagraph, type RichText } from '../../core/text/text.ts';
 import { parseInstruction } from '../fields/instruction.ts';
@@ -28,7 +29,7 @@ const linkStyles = new WeakMap<WordDocument['styles'], ReadonlySet<string>>();
 function linkStylesOf(styles: WordDocument['styles']): ReadonlySet<string> {
   let ids = linkStyles.get(styles);
   if (!ids) {
-    ids = new Set(Object.keys(styles).filter((id) => styles[id]!.type === 'character' && LINK_STYLES.has(styles[id]!.name.toLowerCase())));
+    ids = new Set(Object.keys(styles).filter((id) => entryOf(styles, id)!.type === 'character' && LINK_STYLES.has(entryOf(styles, id)!.name.toLowerCase())));
     linkStyles.set(styles, ids);
   }
   return ids;

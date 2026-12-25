@@ -1,4 +1,5 @@
 // The records of formats, and of texts in which some characters look unlike the others.
+import { entryOf } from '../../../core/entries.ts';
 import { child, elements, isElement, serialize, textContent, type XmlElement, type XmlNode } from '../../../core/package/xml.ts';
 import { BUILTIN_STYLES, HORIZONTAL, LINES, PATTERNS, TABLE_PARTS } from '../../biff/look.ts';
 import { phoneticsOf, phoneticXml, type Phonetics } from '../../biff/phonetics.ts';
@@ -71,7 +72,7 @@ const FILL: Field = custom(
   },
   (out, { element }, book) => {
     const fill = child(element, 'x:patternFill'), gradient = child(element, 'x:gradientFill');
-    const number = (name: string): number => Number(gradient?.attributes[name] ?? 0) || 0;
+    const number = (name: string): number => Number(entryOf(gradient?.attributes, name) ?? 0) || 0;
     const stops = [...elements(gradient, 'x:stop')];
     const pattern = (PATTERNS as readonly string[]).indexOf(fill?.attributes['patternType'] ?? 'none');
     out.u32(gradient ? GRADIENT : Math.max(0, pattern));

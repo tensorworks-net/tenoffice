@@ -1,6 +1,7 @@
 // The areas of headers and footers. In OpenDocument they stand between the margin of the page and the cells, as high as they
 // have to be and at least as high as they say, with the text in the middle of them. A sheet of ours says how far from the edge
 // of the paper the text begins, and how far the cells.
+import { entryOf } from '../../core/entries.ts';
 import { length, round, toLength, type Attributes } from '../../core/odf/values.ts';
 import { parseHeader, type HeaderRun } from '../layout/print/header-footer.ts';
 import type { PageSetup } from '../model.ts';
@@ -36,7 +37,7 @@ const gapName = (kind: Kind): string => (kind === 'header' ? 'fo:margin-bottom' 
 
 // How high the area is, and how far down in it the text begins.
 function measure(kind: Kind, attributes: Attributes | undefined, text: number): readonly [height: number, inset: number] {
-  const least = length(attributes?.['fo:min-height'] ?? attributes?.['svg:height']) ?? LEAST, gap = length(attributes?.[gapName(kind)]) ?? (attributes ? 0 : GAP);
+  const least = length(attributes?.['fo:min-height'] ?? attributes?.['svg:height']) ?? LEAST, gap = length(entryOf(attributes, gapName(kind))) ?? (attributes ? 0 : GAP);
   const line = length(attributes?.['fo:border']?.split(' ')[0]) ?? 0, inset = line + (length(attributes?.['fo:padding']) ?? 0);
   const grows = attributes?.['svg:height'] === undefined, height = Math.max(least + 2 * line, grows ? text + 2 * inset + gap : 0);
   return [height, inset + Math.max(0, (height - gap - 2 * inset - text) / 2)];
@@ -61,4 +62,4 @@ export function areaFor(kind: Kind, place: Place, text: number, scale: number): 
   return { margin: place.text - spare * scale, attributes };
 }
 
-export const isSameArea = (a: Attributes, b: Attributes): boolean => Object.keys({ ...a, ...b }).every((name) => a[name] === b[name]);
+export const isSameArea = (a: Attributes, b: Attributes): boolean => Object.keys({ ...a, ...b }).every((name) => entryOf(a, name) === entryOf(b, name));

@@ -1,6 +1,7 @@
 // Form controls on a sheet: check boxes, buttons, lists, scroll bars. A file has their kind and state as XML, and what is
 // written on them in the shape that stands for them. A cell that a control is linked with knows its state better.
 import type { Drawing } from '../../core/drawing/model.ts';
+import { entryOf } from '../../core/entries.ts';
 import { parseXml, XmlError } from '../../core/package/xml.ts';
 import type { Rgba } from '../../core/color.ts';
 import { type Item, type Rect, rectPath, type Scene, translation } from '../../core/paint/scene.ts';
@@ -206,7 +207,7 @@ const KINDS: Readonly<Record<string, (kit: Kit) => Item[]>> = {
 
 // What is over the shape's own fill and lines, or nothing if the kind is not known.
 export function paintControl(drawing: Drawing, state: ControlState, box: Rect, looks: Looks): Scene | undefined {
-  const paint = KINDS[state.settings['objectType'] ?? ''];
+  const paint = entryOf(KINDS, state.settings['objectType'] ?? '');
   if (!paint) return undefined;
   const text = drawing.type === 'shape' ? drawing.text : undefined;
   const around = { x: box.x - PIXEL, y: box.y - PIXEL, width: box.width + 2 * PIXEL, height: box.height + 2 * PIXEL }; // half of its lines

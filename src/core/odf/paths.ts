@@ -1,6 +1,7 @@
 // Outlines in svg:d and draw:points, in the box that svg:viewBox gives them (§19.531, §19.572), as SVG has them.
 import { ellipticalArc } from '../drawing/geometry/arc.ts';
 import type { CustomGeometry, GeometryCommand } from '../drawing/model.ts';
+import { entryOf } from '../entries.ts';
 import { isNowhere, pathBounds } from '../paint/bounds.ts';
 import type { PathCommand, PathData } from '../paint/scene.ts';
 import { round } from './values.ts';
@@ -12,7 +13,7 @@ export function parsePath(text: string | undefined): PathData {
   const path: PathCommand[] = [];
   let at: Point = [0, 0], start: Point = at, control: Point | undefined, curve = '';
   for (const [, letter = '', rest = ''] of (text ?? '').matchAll(/([a-df-z])([^a-df-z]*)/gi)) {
-    const name = letter.toUpperCase(), relative = letter !== name, size = OPERANDS[name];
+    const name = letter.toUpperCase(), relative = letter !== name, size = entryOf(OPERANDS, name);
     if (size === undefined) continue;
     // The flags of an arc may stand without a space between them.
     const numbers = (name === 'A' ? separateFlags(rest) : rest).match(/[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?/gi)?.map(Number) ?? [];

@@ -2,6 +2,7 @@
 // and the gradients, hatches and pictures that they name (§16.40) ↔ `Fill`.
 import { parseRgb, resolveColor, toHex, type Color, type Rgba } from '../color.ts';
 import type { Fill, GradientFill, ImageFill } from '../drawing/model.ts';
+import { entryOf } from '../entries.ts';
 import { naturalSize, sniff } from '../image/sniff.ts';
 import { child, elements, textContent, xml, type XmlElement } from '../package/xml.ts';
 import type { OdfInput } from './context.ts';
@@ -208,14 +209,14 @@ function readBitmap(attributes: Attributes, opacity: number | undefined, input: 
   const more = { ...(opacity !== undefined && opacity < 1 && { opacity }) };
   if (attributes['style:repeat'] === 'stretch') return { type: 'image', media, ...more };
   // An own size of 0 is the picture's.
-  const natural = pictureSize(input.media.media[media]!.data);
+  const natural = pictureSize(entryOf(input.media.media, media)!.data);
   const scale = (name: 'width' | 'height'): number | undefined => {
     const wanted = length(attributes[`draw:fill-image-${name}`]) ?? length(image.attributes[`svg:${name}`]);
     const share = wanted && natural?.[name] ? round(wanted / natural[name], 3) : 1;
     return share === 1 ? undefined : share;
   };
   const tile = defined<NonNullable<ImageFill['tile']>>({
-    align: ALIGN[attributes['draw:fill-image-ref-point'] ?? 'center'] ?? 'ctr', scaleX: scale('width'), scaleY: scale('height'),
+    align: entryOf(ALIGN, attributes['draw:fill-image-ref-point'] ?? 'center') ?? 'ctr', scaleX: scale('width'), scaleY: scale('height'),
   });
   return { type: 'image', media, tile, ...more };
 }
@@ -232,7 +233,7 @@ function writeBitmap(fill: ImageFill, out: Out, output: OdfOutput): boolean {
   out['draw:fill-image-name'] = output.define('Bitmap', (name, shown) => xml('draw:fill-image', { 'draw:name': name, 'draw:display-name': shown, ...link.attributes }, link.children));
   out['style:repeat'] = tile ? 'repeat' : 'stretch';
   if (tile) {
-    out['draw:fill-image-ref-point'] = Object.keys(ALIGN).find((key) => ALIGN[key] === (tile.align ?? 'tl'));
+    out['draw:fill-image-ref-point'] = Object.keys(ALIGN).find((key) => entryOf(ALIGN, key) === (tile.align ?? 'tl'));
     const natural = medium && pictureSize(medium.data);
     if (natural) {
       out['draw:fill-image-width'] = toLength(natural.width * (tile.scaleX ?? 1));

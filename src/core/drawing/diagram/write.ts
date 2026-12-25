@@ -2,6 +2,7 @@
 // which is what older versions and other programs show. Made anew whenever the diagram was edited.
 import type { Color } from '../../color.ts';
 import type { Media } from '../../document/document.ts';
+import { entryOf } from '../../entries.ts';
 import { child, elements, xml, type XmlElement } from '../../package/xml.ts';
 import { resolveGeometry } from '../geometry/shape.ts';
 import type { DiagramFrame, Frame, Shape } from '../model.ts';
@@ -58,7 +59,7 @@ function withBoxes(data: XmlElement, drawing: string, root: Box, ids: ReadonlyMa
   const connection = (type: string, from: string, box: Box, srcOrd: number, destOrd = 0): XmlElement =>
     xml('dgm:cxn', { modelId: idFor(`${type} ${from} ${ids.get(box)!}`), type, srcId: from, destId: ids.get(box)!, srcOrd, destOrd, presId });
   const points = boxes.map((box) => {
-    const { name, point, written, defaults } = box, variables: Record<string, string | undefined> = Object.fromEntries(Object.entries(defaults).map(([key, value]) => [key, point.variables[key] ?? (value === DEFAULTS[key] ? '' : value)]));
+    const { name, point, written, defaults } = box, variables: Record<string, string | undefined> = Object.fromEntries(Object.entries(defaults).map(([key, value]) => [key, entryOf(point.variables, key) ?? (value === entryOf(DEFAULTS, key) ? '' : value)]));
     if ('dir' in defaults) variables['dir'] = isReversed ? 'rev' : '';
     // Of each label those that are seen are counted, and another one goes with the last before it.
     const looks = isShape(box) ? labelOf(box) : undefined, index = !looks ? undefined : isSeen(box) ? next(used, looks) : Math.max(0, (used.get(looks) ?? 0) - 1);

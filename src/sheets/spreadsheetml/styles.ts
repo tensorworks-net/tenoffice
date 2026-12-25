@@ -1,5 +1,6 @@
 // The styles of SpreadsheetML 2003: named ones, and those that cells have.
 import { resolveColor, toHex, type Color, type ColorContext } from '../../core/color.ts';
+import { entryOf, setEntry } from '../../core/entries.ts';
 import { cssColor } from '../../core/html/values.ts';
 import { child, elements, xml, type XmlElement } from '../../core/package/xml.ts';
 import { formatOver, internFormat, mergeFormat, NORMAL, resolveFormat, styleFormat } from '../format.ts';
@@ -10,7 +11,7 @@ import { FAMILIES, HORIZONTAL, LINE_OF, LINES, PATTERNS, turned, VERTICAL } from
 type Mutable<T> = { -readonly [K in keyof T]: T[K] };
 
 // Some leave the prefix out, which Excel does not mind.
-export const said = (element: XmlElement | undefined, name: string): string | undefined => element?.attributes[`ss:${name}`] ?? element?.attributes[name];
+export const said = (element: XmlElement | undefined, name: string): string | undefined => element?.attributes[`ss:${name}`] ?? entryOf(element?.attributes, name);
 export const isTrue = (value: string | undefined): boolean | undefined => (value === undefined ? undefined : /^(?:1|true)$/i.test(value.trim()));
 const numberOf = (value: string | undefined): number | undefined => { const number = value === undefined || value.trim() === '' ? NaN : Number(value); return Number.isFinite(number) ? number : undefined; };
 
@@ -25,7 +26,7 @@ export function readStyles(root: XmlElement): { readonly styles: Workbook['style
   }
   const normal = own.get('Default')?.[1] ?? {};
   styles[NORMAL] = { format: internFormat({ ...normal, font: { font: { latin: 'Arial' }, size: 10, ...normal.font } }), builtin: 0 };
-  for (const [id, name] of names) if (name !== NORMAL) styles[name] = { format: internFormat(mergeFormat(styles[NORMAL].format, own.get(id)![1])), custom: true };
+  for (const [id, name] of names) if (name !== NORMAL) setEntry(styles, name, { format: internFormat(mergeFormat(styles[NORMAL].format, own.get(id)![1])), custom: true });
   const formats = new Map([...own].map(([id, [element, format]]): [string, CellFormat] => {
     const name = names.get(id) ?? names.get(said(element, 'Parent') ?? 'Default') ?? NORMAL;
     return [id, internFormat({ ...(name !== NORMAL && { style: name }), ...(names.has(id) ? {} : formatOver(styleFormat(styles, name), mergeFormat(styleFormat(styles, name), format))) })];
@@ -44,7 +45,7 @@ function readFormat(element: XmlElement): CellFormat {
 
 export function readFont(element: XmlElement): CellFont {
   const font: Mutable<CellFont> = {}, name = said(element, 'FontName'), size = numberOf(said(element, 'Size')), color = colorOf(said(element, 'Color')), underline = said(element, 'Underline'), script = said(element, 'VerticalAlign');
-  const family = FAMILIES[element.attributes['xvml:Family'] ?? ''], charset = numberOf(element.attributes['xvml:CharSet']);
+  const family = entryOf(FAMILIES, element.attributes['xvml:Family'] ?? ''), charset = numberOf(element.attributes['xvml:CharSet']);
   if (name) font.font = { latin: name };
   if (size !== undefined) font.size = size;
   for (const [key, attribute] of [['bold', 'Bold'], ['italic', 'Italic'], ['shadow', 'Shadow'], ['outline', 'Outline']] as const) if (isTrue(said(element, attribute))) font[key] = true;
@@ -59,7 +60,7 @@ export function readFont(element: XmlElement): CellFont {
 }
 
 function readAlign(element: XmlElement | undefined): CellAlign | undefined {
-  const align: Mutable<CellAlign> = {}, horizontal = HORIZONTAL[said(element, 'Horizontal') ?? ''], vertical = VERTICAL[said(element, 'Vertical') ?? ''], rotation = numberOf(said(element, 'Rotate')), indent = numberOf(said(element, 'Indent'));
+  const align: Mutable<CellAlign> = {}, horizontal = entryOf(HORIZONTAL, said(element, 'Horizontal') ?? ''), vertical = entryOf(VERTICAL, said(element, 'Vertical') ?? ''), rotation = numberOf(said(element, 'Rotate')), indent = numberOf(said(element, 'Indent'));
   const order = said(element, 'ReadingOrder');
   if (horizontal && horizontal !== 'general') align.horizontal = horizontal;
   if (vertical && vertical !== 'bottom') align.vertical = vertical;
@@ -77,10 +78,10 @@ const SIDES = { Left: 'left', Right: 'right', Top: 'top', Bottom: 'bottom' } as 
 function readBorders(element: XmlElement | undefined): CellBorders | undefined {
   const borders: Mutable<CellBorders> = {};
   for (const line of elements(element, 'ss:Border')) {
-    const position = said(line, 'Position') ?? '', style = LINES[said(line, 'LineStyle') ?? 'None']?.[Math.max(0, Math.min(3, numberOf(said(line, 'Weight')) ?? 0))];
+    const position = said(line, 'Position') ?? '', style = entryOf(LINES, said(line, 'LineStyle') ?? 'None')?.[Math.max(0, Math.min(3, numberOf(said(line, 'Weight')) ?? 0))];
     if (!style || style === 'none') continue;
     const border: CellBorder = { style, color: colorOf(said(line, 'Color')) ?? { auto: true } };
-    if (position in SIDES) borders[SIDES[position as keyof typeof SIDES]] = border;
+    if (Object.hasOwn(SIDES, position)) borders[SIDES[position as keyof typeof SIDES]] = border;
     else if (position === 'DiagonalLeft') { borders.diagonal = border; borders.diagonalDown = true; }
     else if (position === 'DiagonalRight') { borders.diagonal = border; borders.diagonalUp = true; }
   }
@@ -88,7 +89,7 @@ function readBorders(element: XmlElement | undefined): CellBorders | undefined {
 }
 
 function readFill(element: XmlElement | undefined): CellFill | undefined {
-  const pattern = PATTERNS[said(element, 'Pattern') ?? ''], color = colorOf(said(element, 'Color')), other = colorOf(said(element, 'PatternColor'));
+  const pattern = entryOf(PATTERNS, said(element, 'Pattern') ?? ''), color = colorOf(said(element, 'Color')), other = colorOf(said(element, 'PatternColor'));
   if (!pattern || pattern === 'none') return undefined;
   if (pattern === 'solid') return { type: 'pattern', pattern, ...(color && { color }) };
   return { type: 'pattern', pattern, ...(other && { color: other }), ...(color && { background: color }) };

@@ -7,6 +7,7 @@
 // is both the reader and the writer of a marker, and what one understands the other writes.
 import { keepXml, restoreXml, type ReadContext, type WriteContext } from '../../drawing/ooxml/context.ts';
 import { words } from '../../drawing/ooxml/values.ts';
+import { entryOf } from '../../entries.ts';
 import type { Package } from '../../package/opc.ts';
 import { attribute, child, elements, textContent, xml, type XmlElement, type XmlNode } from '../../package/xml.ts';
 import type { Extra } from '../model.ts';
@@ -182,7 +183,7 @@ export const byIndex = <T extends object>() =>
 type WithExtra = { readonly extra?: Extra };
 
 function addExtra<T extends WithExtra>(into: Mutable<T>, key: string, raw: string): void {
-  if (raw) into.extra = { ...into.extra, [key]: (into.extra?.[key] ?? '') + raw } as T['extra'];
+  if (raw) into.extra = { ...into.extra, [key]: (entryOf(into.extra, key) ?? '') + raw } as T['extra'];
 }
 
 // A child that is kept as it is.
@@ -191,7 +192,10 @@ export const kept = <T extends WithExtra>(name: string): Field<T> => ({
   read(parent, into, context) {
     for (const element of elements(parent, name)) addExtra(into, name, keepXml(element, context));
   },
-  write: (from, context) => (from.extra?.[name] ? [{ raw: restoreXml(from.extra[name], context) }] : []),
+  write(from, context) {
+    const kept = entryOf(from.extra, name);
+    return kept ? [{ raw: restoreXml(kept, context) }] : [];
+  },
 });
 
 // The list of extensions. Some hold things of the model, by the extension's uri; the rest is kept by its uri, after a
@@ -203,7 +207,7 @@ export function extensions<T extends WithExtra>(known: Readonly<Record<string, r
     read(parent, into, context) {
       for (const extension of elements(child(parent, name), item)) {
         const uri = attribute(extension, 'uri') ?? '';
-        const fields = known[uri] ?? [];
+        const fields = entryOf(known, uri) ?? [];
         for (const field of fields) field.read(extension, into, context);
         const names = new Set(fields.flatMap(({ name: own, also = own }) => [own, also]));
         for (const element of elements(extension)) if (!names.has(element.name)) addExtra(into, prefix + uri, keepXml(element, context));
@@ -212,8 +216,8 @@ export function extensions<T extends WithExtra>(known: Readonly<Record<string, r
     write(from, context) {
       const others = Object.keys(from.extra ?? {}).filter((key) => key.startsWith(`${prefix}{`)).map((key) => key.slice(prefix.length));
       const items = [...new Set([...Object.keys(known), ...others])].map((uri) => {
-        const raw = from.extra?.[prefix + uri];
-        const children = [...writeFields(known[uri] ?? [], from, context), raw === undefined ? undefined : { raw: restoreXml(raw, context) }].filter((node) => node !== undefined);
+        const raw = entryOf(from.extra, prefix + uri);
+        const children = [...writeFields(entryOf(known, uri) ?? [], from, context), raw === undefined ? undefined : { raw: restoreXml(raw, context) }].filter((node) => node !== undefined);
         return children.length ? xml(item, { uri }, children) : undefined;
       }).filter((node) => node !== undefined);
       return items.length ? [xml(name, null, items)] : [];

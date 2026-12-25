@@ -1,5 +1,6 @@
 // Where a drawing stands in the text and how the text goes around it. OpenDocument has that in the style of the drawing
 // (style:horizontal-pos, style:wrap…, §20.297) and in its attributes, Word in an anchor.
+import { entryOf } from '../../core/entries.ts';
 import { defined, integer, length, percent, round, toLength, toPercent, words, type Attributes } from '../../core/odf/values.ts';
 import type { Anchor, AnchorPosition, InlineDrawing } from '../model.ts';
 
@@ -36,7 +37,7 @@ export function readAnchor(attributes: Attributes, style: Attributes, { x, y }: 
     ...(SIDES.includes(across) ? { align: across as NonNullable<AnchorPosition['align']> } : { offset: x }),
   };
   const align = HEIGHTS.read(down), vertical: AnchorPosition = { relativeTo: onPage ? onPageOnly(DOWN.read(style['style:vertical-rel'])) : DOWN.read(style['style:vertical-rel']) ?? 'paragraph', ...(align ? { align } : { offset: y }) };
-  const { wrap, wrapSide } = WRAPS[style['style:wrap'] ?? (isShape ? 'run-through' : 'parallel')] ?? WRAPS['parallel']!, close = wrap === 'square' && style['style:wrap-contour'] === 'true';
+  const { wrap, wrapSide } = entryOf(WRAPS, style['style:wrap'] ?? (isShape ? 'run-through' : 'parallel')) ?? WRAPS['parallel']!, close = wrap === 'square' && style['style:wrap-contour'] === 'true';
   const wide = percent(attributes['style:rel-width']), high = percent(attributes['style:rel-height']);
   return {
     ...kept,

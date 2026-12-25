@@ -1,5 +1,6 @@
 // The text of a paragraph as HTML. Pieces that share a link, a tracked change or a formatting that HTML has an element for
 // stand in one element together, the one that goes on for longest outside.
+import { entryOf } from '../../core/entries.ts';
 import { html } from '../../core/html/write.ts';
 import { symbolText } from '../../core/fonts/symbols.ts';
 import { toMathML } from '../../core/math/mathml/index.ts';
@@ -10,7 +11,7 @@ import { linkOf } from '../fields/instruction.ts';
 import type { BookmarkStart, FieldStart, InlineDrawing, MathEmbed, Note, Ruby, WordEmbed } from '../model.ts';
 import { resolveRun, type ResolvedParagraph, type ResolvedRun } from '../resolve/index.ts';
 import type { Page } from './write.ts';
-import { behindCss, characterCss, different, underlineCss, USUAL_TEXT, written, type Css } from './write-look.ts';
+import { behindCss, characterCss, different, fontOfCode, underlineCss, USUAL_TEXT, written, type Css } from './write-look.ts';
 
 interface Wrapper {
   readonly tag: string;
@@ -24,7 +25,7 @@ interface Piece {
 
 const wrapper = (tag: string, attributes: Readonly<Record<string, string>> = {}): Wrapper => ({ tag, attributes, key: `${tag} ${JSON.stringify(attributes)}` });
 const styled = (css: Css): Readonly<Record<string, string>> => (Object.keys(css).length ? { style: written(css) } : {});
-const CODE = /^(?:html ?(?:code|keyboard|sample|typewriter)|(?:inline|source|verbatim)[ _-]?(?:code|char)?|code(?:[ _-]?char)?)$/i;
+export const CODE_RUN = /^(?:html ?(?:code|keyboard|sample|typewriter)|(?:inline|source|verbatim)[ _-]?(?:code|char)?|code(?:[ _-]?char)?)$/i;
 
 export interface InlineOptions {
   readonly around: Css;                    // what the text takes over from its paragraph
@@ -71,7 +72,7 @@ export class InlineWriter {
     const { document, colors, isPlain } = this.#page, result: Wrapper[] = [], link = own.link ?? props.link ?? this.#links.findLast(Boolean), isDrawing = text === undefined;
     const css: Css = characterCss({ props, style }, colors, text), { color, ...rest } = css, isUnderlined = style.underline !== undefined, isStruck = style.strike !== undefined;
     const isBold = css['font-weight'] === 'bold', isItalic = css['font-style'] === 'italic', isBoldAround = around['font-weight'] === 'bold', isItalicAround = around['font-style'] === 'italic';
-    const name = props.style === undefined ? undefined : document.styles[props.style]?.name, code = !isCode && name !== undefined && CODE.test(name);
+    const name = props.style === undefined ? undefined : entryOf(document.styles, props.style)?.name, code = !isCode && name !== undefined && CODE_RUN.test(name);
 
     if (link) {
       const href = link.url === undefined ? `#${link.anchor ?? ''}` : link.url + (link.anchor ? `#${link.anchor}` : '');
@@ -88,9 +89,8 @@ export class InlineWriter {
       ...(link && around['color'] !== undefined && { color: around['color'] }),
     }, around, USUAL_TEXT);
     const lines: Css = isPlain ? {} : underlineCss(props, colors), behind: Css = isPlain ? {} : behindCss(props, colors), language: Css = props.language !== undefined && own.language !== undefined && own.language !== this.#page.language ? { lang: own.language } : {};
-    const all = { ...language, ...(style.rtl && around['direction'] !== 'rtl' && { dir: 'rtl' }), ...styled({ ...look, ...behind }) };
-    if (Object.keys(all).length) result.push(wrapper('span', all));
-    if (code) result.push(wrapper('code'));
+    const all = { ...language, ...(style.rtl && around['direction'] !== 'rtl' && { dir: 'rtl' }), ...styled({ ...look, ...(code && !isPlain && fontOfCode(css)), ...behind }) };
+    if (code || Object.keys(all).length) result.push(wrapper(code ? 'code' : 'span', all));
     if (isBold && !isBoldAround) result.push(wrapper('strong'));
     if (isItalic && !isItalicAround) result.push(wrapper('em'));
     if (isUnderlined && !link) result.push(wrapper('u', styled(lines)));

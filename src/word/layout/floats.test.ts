@@ -25,6 +25,12 @@ test('text does not go into a gap that is too narrow for it', () => {
   expect(places(paragraph([embedded(drawing(47, 15, {}))]), paragraph(''))).toEqual([['57,10', '57,20']]);
 });
 
+test('a word or picture that is wider than the gap beside something goes below it, and is not cut or in its way', () => {
+  expect(places(paragraph([embedded(drawing(40, 15, {})), run('fourteenletter a')]))).toEqual([['10,25 fourteenletter a']]);
+  expect(places(paragraph([embedded(drawing(40, 15, {})), run('a fourteenletter')]))).toEqual([['50,10 a', '10,25 fourteenletter']]);
+  expect(places(paragraph([embedded(drawing(40, 15, {})), embedded(drawing(80, 20))]))).toEqual([['10,25 #']]);
+});
+
 test("text goes into the hole of an outline with 'through', not with 'tight'", () => {
   const ring = [[0, 0], [1, 0], [1, 1], [0, 1], [0, 0], [0.2, 0.25], [0.2, 0.75], [0.8, 0.75], [0.8, 0.25], [0.2, 0.25]] as const;
   const around = (wrap: Anchor['wrap'], wrapSide: Anchor['wrapSide'] = 'both') =>

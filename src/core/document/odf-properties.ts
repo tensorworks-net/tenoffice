@@ -1,5 +1,6 @@
 // Title, author and the like of OpenDocument files: <office:meta>, which is in meta.xml or, in a flat file, in the
 // document itself. What the model has no property for goes in `extra`, but for what the application counted when it saved.
+import { entryOf, setEntry } from '../entries.ts';
 import type { DocumentProperties } from './document.ts';
 import { child, elements, isElement, parseXml, serialize, textContent, xml, type XmlElement } from '../package/xml.ts';
 
@@ -20,7 +21,7 @@ export function readOdfProperties(root: XmlElement | undefined): DocumentPropert
   const result: { -readonly [K in keyof DocumentProperties]: DocumentProperties[K] } = {};
   const keywords: string[] = [], extra: XmlElement[] = [], custom: Record<string, string | number | boolean> = {};
   for (const element of elements(meta)) {
-    const text = textContent(element).trim(), key = META[element.name];
+    const text = textContent(element).trim(), key = entryOf(META, element.name);
     if (key) {
       if (text && !NO_DATE.test(text)) result[key] = text;
     } else if (element.name === 'meta:keyword') {
@@ -28,10 +29,10 @@ export function readOdfProperties(root: XmlElement | undefined): DocumentPropert
     } else if (element.name === 'meta:editing-cycles') {
       if (/^\d+$/.test(text)) result.revision = Number(text);
     } else if (element.name === 'meta:user-defined') {
-      const name = element.attributes['meta:name'], known = name === undefined ? undefined : USER_DEFINED[name];
+      const name = element.attributes['meta:name'], known = name === undefined ? undefined : entryOf(USER_DEFINED, name);
       const value = readValue(element.attributes['meta:value-type'], textContent(element));
       if (known && typeof value === 'string' && value) result[known] = value;
-      else if (name) custom[name] = value;
+      else if (name) setEntry(custom, name, value);
     } else if (element.name === 'meta:template') {
       const title = element.attributes['xlink:title'];
       if (title) result.template = title;

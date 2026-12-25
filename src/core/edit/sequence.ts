@@ -76,6 +76,30 @@ export class Sequence<S> {
     return { run, offset: counter - run.counter };
   }
 
+  // Whether all of a range is here, in runs that are as they should be.
+  has([client, counter, length]: IdRange, isFit: (run: Run<S>) => boolean = () => true): boolean {
+    const runs = this.#clients.get(client) ?? [], end = counter + length;
+    for (let i = lastBefore(runs, counter); counter < end; i++) {
+      const run = runs[i];
+      if (!run || run.counter > counter || counter >= run.counter + run.length || !isFit(run)) return false;
+      counter = run.counter + run.length;
+    }
+    return true;
+  }
+
+  // Whether nothing is between two elements for someone who knows only of some. The first has to be here; null is an end.
+  areNeighbors(after: Id | null, before: Id | null, knows: (id: Id) => boolean): boolean {
+    let { run, offset }: { run: Run<S> | undefined; offset: number } = after ? this.find(after) : { run: undefined, offset: 0 };
+    if (run && offset + 1 < run.length) offset++;
+    else [run, offset] = [this.next(run), 0];
+    for (; run; [run, offset] = [this.next(run), 0]) {
+      const id: Id = [run.client, run.counter + offset];
+      if (sameId(id, before)) return true;
+      if (knows(id)) return false;
+    }
+    return before === null;
+  }
+
   // The visible element at an index.
   at(index: number): Place<S> {
     for (const chunk of this.#chunks) {

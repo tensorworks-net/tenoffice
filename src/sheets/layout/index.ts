@@ -8,7 +8,7 @@ export type { CellSource, SheetEnvironment } from './environment.ts';
 export { cellRect, columnAt, geometryOf, leftOf, rangeRect, type SheetGeometry } from './geometry.ts';
 export type { Axis } from './axis.ts';
 export { fittingHeight, fittingWidth, measureRows } from './heights.ts';
-export { columnPixels, columnWidth, digitOf, PIXEL, pointsToWidth, widthToPoints, type Digit } from './sizes.ts';
+export { columnPixels, columnWidth, digitOf, PIXEL, paperOf, paperOfLibreOffice, pointsToWidth, widthToPoints, type Digit, type Paper } from './sizes.ts';
 
 // ---- painting ----
 

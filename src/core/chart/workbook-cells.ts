@@ -1,36 +1,10 @@
 // As much of a workbook as a chart's data need: cells of its sheets are read and set, in files of any origin, and all else in
 // them stays as it is. (Workbooks proper are in src/sheets, which charts of slides and texts should not have to bring along.)
+import { entryOf } from '../entries.ts';
+import { areaOf, columnName, columnOf, nameOf, type Area } from './areas.ts';
 import type { DataValue } from './model.ts';
 import { Package } from '../package/opc.ts';
 import { attribute, child, elements, isElement, textContent, writeXml, xml, type XmlElement, type XmlNode } from '../package/xml.ts';
-
-// ---- places ----
-
-export interface Area {
-  readonly sheet: string;
-  readonly row: number;                             // from 0
-  readonly column: number;
-  readonly rows: number;
-  readonly columns: number;
-}
-
-export const columnName = (column: number): string => (column < 26 ? '' : columnName(Math.floor(column / 26) - 1)) + String.fromCharCode(65 + (column % 26));
-const columnOf = (letters: string): number => [...letters.toUpperCase()].reduce((all, letter) => all * 26 + letter.charCodeAt(0) - 64, 0) - 1;
-const nameOf = (row: number, column: number): string => `${columnName(column)}${row + 1}`;
-
-// 'Sheet1!$A$2:$B$9'. Undefined for anything that is not one area on a sheet of the same workbook.
-export function areaOf(formula: string | undefined): Area | undefined {
-  const found = /^=?(?:'((?:[^'[\]]|'')+)'|([^\s'!,()[\]]+))!\$?([A-Z]{1,3})\$?(\d{1,7})(?::\$?([A-Z]{1,3})\$?(\d{1,7}))?$/i.exec(formula?.trim() ?? '');
-  if (!found) return undefined;
-  const [, quoted, plain, left, top, right = left, bottom = top] = found, columns = [columnOf(left!), columnOf(right!)].sort((a, b) => a - b), rows = [Number(top) - 1, Number(bottom) - 1].sort((a, b) => a - b);
-  return { sheet: quoted?.replaceAll("''", "'") ?? plain!, row: rows[0]!, column: columns[0]!, rows: rows[1]! - rows[0]! + 1, columns: columns[1]! - columns[0]! + 1 };
-}
-
-export function formulaOf({ sheet, row, column, rows, columns }: Area): string {
-  const name = /^[\p{L}_][\p{L}\d_.]*$/u.test(sheet) && !/^([A-Z]{1,3}\d+|R\d*C\d*|R|C)$/i.test(sheet) ? sheet : `'${sheet.replaceAll("'", "''")}'`;
-  const from = `$${columnName(column)}$${row + 1}`, to = `$${columnName(column + columns - 1)}$${row + rows}`;
-  return `${name}!${from}${from === to ? '' : `:${to}`}`;
-}
 
 // ---- cells ----
 
@@ -245,7 +219,7 @@ export class WorkbookFile {
     const part = this.#package.related(this.#part, 'styles'), root = part ? this.#package.xml(part) : undefined, xfs = child(root, 'x:cellXfs');
     if (!part || !root || !xfs) return undefined;
     const own = child(root, 'x:numFmts'), formats = [...elements(own, 'x:numFmt')];
-    let id = BUILT_IN[code] ?? formats.find((one) => attribute(one, 'formatCode') === code)?.attributes['numFmtId'];
+    let id = entryOf(BUILT_IN, code) ?? formats.find((one) => attribute(one, 'formatCode') === code)?.attributes['numFmtId'];
     const isNew = id === undefined, all = [...elements(xfs, 'x:xf')];
     id ??= Math.max(163, ...formats.map((one) => Number(attribute(one, 'numFmtId')))) + 1;
     const known = all.findIndex(({ attributes: { numFmtId, fontId, fillId, borderId } }) => numFmtId === String(id) && fontId === '0' && fillId === '0' && borderId === '0');

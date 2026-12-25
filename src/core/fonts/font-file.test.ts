@@ -41,6 +41,20 @@ describe('a font file', () => {
     expect(font().subset([7]).length).toBeLessThan(file.length);
   });
 
+  test('a part of it can have glyphs put together of others', () => {
+    const own = font(), accented = { advance: 650, parts: [{ glyph: 3, x: 10, y: 0 }, { glyph: 2, x: 100, y: 700 }] };
+    const part = readFonts(own.subset([3], new Map([[12, accented], [9, { advance: 5, parts: [{ glyph: 1, x: 0, y: 0 }] }]])))[0]!;
+    expect(part.glyphCount).toBe(13);
+    expect(part.outline(12)).toEqual([['M', 10, 0], ['Q', 60, 100, 110, 0], ['Z'], ['M', 110, 700], ['L', 710, 700], ['L', 710, 1300], ['L', 110, 1300], ['Z']]);
+    expect([12, 9, 3].map(part.advance)).toEqual([650, 5, own.advance(3)]);
+    expect([part.outline(9), part.outline(3)]).toEqual([[], own.outline(3)]);
+  });
+  test('a new glyph may have the number of one that another is made of', () => { // fonts with all numbers taken
+    const own = font(), part = readFonts(own.subset([7], new Map([[2, { advance: 50, parts: [{ glyph: 3, x: 0, y: 0 }] }]])))[0]!;
+    expect(part.outline(7)).toEqual(own.outline(7));
+    expect(part.outline(2)).toEqual(own.outline(3));
+  });
+
   test('making a subset leaves the font as it is, also one in a Buffer', () => {
     const [shared] = readFonts(Buffer.from(file)), before = shared!.subset([3, 7]);
     shared!.subset([1]);

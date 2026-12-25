@@ -1,5 +1,6 @@
 // What formulas refer to beyond their own sheet, as records of the workbook: a list of places in this and other workbooks,
 // and the names. Functions that Excel 2007 did not have are among the names.
+import { entryOf } from '../../../core/entries.ts';
 import type { XmlElement } from '../../../core/package/xml.ts';
 import { textContent } from '../../../core/package/xml.ts';
 import { LinkRegistry, type LinkName } from '../../biff/links.ts';
@@ -8,7 +9,7 @@ import type { Workbook } from '../../model.ts';
 import { isYes, unescape } from '../../xlsx/fields.ts';
 import { numbered, writeNames } from '../../xlsx/write.ts';
 import { NONE, writeNullable, writeText } from '../fields.ts';
-import { placeOf } from '../pivot-names.ts';
+import { placeOf } from '../../biff/pivot-names.ts';
 import { RECORD, type RecordWriter } from '../records.ts';
 
 const HIDDEN = 1, FUNCTION = 2, VISUAL_BASIC = 4, PROCEDURE = 8, BUILTIN = 0x20, GROUP = 6, PUBLISHED = 0x8000;
@@ -59,7 +60,7 @@ export class LinkWriter {
     const {
       name = '', localSheetId, functionGroupId, shortcutKey, comment, customMenu, description, help, statusBar,
     } = attributes;
-    const yes = (key: string, flag: number): number => (isYes(attributes[key]) ? flag : 0), own = unescape(name);
+    const yes = (key: string, flag: number): number => (isYes(entryOf(attributes, key)) ? flag : 0), own = unescape(name);
     const text = unescape(textContent(element));
     const isMacro = isYes(attributes['function']) || isYes(attributes['vbProcedure']) || isYes(attributes['xlm']);
     const sheet = localSheetId === undefined ? undefined : Number(localSheetId);

@@ -1,6 +1,7 @@
 // The properties of shapes in the binary drawings (MS-ODRAW 2.3), under the names of the specification. A shape has up
 // to three tables of them, which only differ in how new the properties in them are; here they are one object, with what
 // the file says and nothing else. Values are numbers as they are, or what `KINDS` makes of them.
+import { entryOf, setEntry } from '../../entries.ts';
 import { bytes, concat, readUtf16, utf16, writeRecord, type OleRecord } from '../records.ts';
 
 type Kind = 'int' | 'uint' | 'fixed' | 'text' | 'bytes' | 'array' | 'blip';
@@ -162,9 +163,9 @@ export function readProperties(record: OleRecord): ArtProps {
       next += length;
     }
     const flags = FLAGS_BY_ID.get(id);
-    flags?.forEach((name, bit) => { if (name && value & (0x10000 << bit)) props[name] = (value & (1 << bit)) !== 0; });
+    flags?.forEach((name, bit) => { if (name && value & (0x10000 << bit)) setEntry(props, name, (value & (1 << bit)) !== 0); });
     const known = BY_ID.get(id);
-    if (known) props[known[0]] = VALUES[known[1]](value, own) ?? props[known[0]];
+    if (known) setEntry(props, known[0], VALUES[known[1]](value, own) ?? entryOf(props, known[0]));
   }
   return props;
 }
@@ -199,7 +200,7 @@ export const artArray = (size: number, items: readonly Uint8Array[]): ArtArray =
 export function writeProperties(props: ArtProps, type = PRIMARY): Uint8Array<ArrayBuffer> {
   const entries: { readonly id: number; readonly value: number; readonly own?: Uint8Array; readonly blip?: boolean }[] = [];
   for (const [name, value] of Object.entries(props)) {
-    const known = (PROPERTIES as Readonly<Record<string, readonly [number, Kind]>>)[name];
+    const known = entryOf(PROPERTIES as Readonly<Record<string, readonly [number, Kind]>>, name);
     if (!known || value === undefined) continue;
     const [id, kind] = known;
     if (typeof value === 'number') entries.push({ id, value: Math.round(kind === 'fixed' ? value * 65536 : value), blip: kind === 'blip' });
@@ -212,7 +213,7 @@ export function writeProperties(props: ArtProps, type = PRIMARY): Uint8Array<Arr
   for (const [id, names] of FLAG_IDS) {
     let value = 0;
     names.forEach((name, bit) => {
-      const set = name === undefined ? undefined : (props as Readonly<Record<string, unknown>>)[name];
+      const set = name === undefined ? undefined : entryOf(props as Readonly<Record<string, unknown>>, name);
       if (set !== undefined) value += 0x10000 * 2 ** bit + (set ? 2 ** bit : 0);
     });
     if (value) entries.push({ id, value });

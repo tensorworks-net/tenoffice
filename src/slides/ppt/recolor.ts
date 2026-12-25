@@ -1,6 +1,7 @@
 // Pictures whose colors follow the slide's scheme (RecolorInfoAtom, MS-PPT 2.7.9–2.7.13): a list says which color of a
 // metafile becomes which other one, or one of the scheme. DrawingML has nothing like it, so the colors are changed in
 // the metafile: a second picture with the colors that are seen.
+import { entryOf } from '../../core/entries.ts';
 import type { ArtPictures } from '../../core/ole/art/index.ts';
 import type { OleRecord } from '../../core/ole/records.ts';
 import { Reader } from '../../core/image/reader.ts';
@@ -31,7 +32,7 @@ function readMapping({ data }: OleRecord, scheme: Scheme): Mapping {
 }
 
 export function recolor(picture: Picture, record: OleRecord, scheme: Scheme, pictures: ArtPictures): Picture {
-  const { media } = picture.image, medium = media === undefined ? undefined : pictures.media[media];
+  const { media } = picture.image, medium = media === undefined ? undefined : entryOf(pictures.media, media);
   const change = medium && (medium.type.endsWith('wmf') ? changeWmf : medium.type.endsWith('emf') ? changeEmf : undefined);
   if (!medium || !change) return picture;
   const mapping = readMapping(record, scheme);

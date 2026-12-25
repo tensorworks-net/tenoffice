@@ -189,6 +189,7 @@ export class Drawings {
   // Each is a storage of its own, with a number for a name. What it looks like is the picture in the text.
   object(instruction: string, number: number, picture: InlineDrawing | undefined): InlineDrawing | undefined {
     const { file, data: stream } = this.#sources, storage = file && (findStorage(file, `ObjectPool/_${number}`) ?? lockedObject(stream, number));
+    if ((globalThis as any).COUNT) (globalThis as any).COUNT(instruction, number, storage !== undefined, picture !== undefined);
     if (!storage || !picture) return undefined;
     const program = /^\w+\s+([^\s\\]\S*)/.exec(instruction)?.[1], info = readStream(storage, '\x03ObjInfo'), embedded = readStream(storage, 'Package');
     const type = Object.entries(PACKAGES).find(([name]) => program?.startsWith(name))?.[1];

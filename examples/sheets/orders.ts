@@ -29,7 +29,7 @@ const created = createWorkbook({
         columns: [
           { name: 'Number', total: { label: 'Total' } }, { name: 'Date', format: { number: 'mmm d', align: { horizontal: 'left' } } }, 'Customer', 'Goods',
           { name: 'Amount', format: { number: '$#,##0', align: { horizontal: 'right' } }, total: 'sum' },
-          { name: 'State', format: { align: { indent: 1 } } }, { name: 'Done', format: { number: '0%' }, total: 'average' },
+          { name: 'State', format: { align: { horizontal: 'left', indent: 1 } } }, { name: 'Done', format: { number: '0%' }, total: 'average' },
         ],
         rows: orders.map(([number, date, ...rest]) => [number, { date }, ...rest]),
         style: 'TableStyleMedium6',

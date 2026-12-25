@@ -1,5 +1,6 @@
 // Goes through a page from beginning to end and makes paragraphs, tables and pictures of its elements. What an element looks
 // like is in core/html/style.ts and look.ts, what a paragraph is made of in flow.ts.
+import { entryOf, setEntry } from '../../core/entries.ts';
 import type { HtmlPage } from '../../core/html/page.ts';
 import { Styles, type Styled } from '../../core/html/style.ts';
 import { cssLength } from '../../core/html/values.ts';
@@ -47,6 +48,7 @@ export class PageWalker {
   readonly headers: Record<string, RichText> = {};
   readonly comments: Record<string, Comment> = {};
   readonly isWords: boolean;
+  #isDocs = false;                         // copied from Google Docs, whose items have the margin of their list once more
   flow = new Flow(around({}, 0).around);
   readonly #fields = new Fields();
   readonly #called = new Set<string>();    // the names on the page that links lead to
@@ -67,7 +69,8 @@ export class PageWalker {
     this.sections = new Sections(this.styles.at, root, resource);
     const collect = (element: XmlElement): void => {
       for (const inner of elements(element)) {
-        const { href } = inner.attributes;
+        const { href, id } = inner.attributes;
+        if (id?.startsWith('docs-internal-guid')) this.#isDocs = true;
         if (href?.startsWith('#')) this.#called.add(nameOfLink(href));
         collect(inner);
       }
@@ -124,7 +127,7 @@ export class PageWalker {
     if (mso?.startsWith('field-')) { this.#fields.mark(mso, this.flow); return; }
     if (mso === 'header' || mso === 'footer' || mso === 'comment-list' || mso === 'comment') return;
 
-    const special = ELEMENTS[node.name];
+    const special = entryOf(ELEMENTS, node.name);
     if (special) special(this, styled, state);
     else if (own.display ? BLOCK_DISPLAY.test(own.display) || (BLOCKS.has(node.name) && !INLINE_DISPLAY.test(own.display)) : BLOCKS.has(node.name)) this.block(styled, state);
     else this.inline(styled, state);
@@ -134,7 +137,7 @@ export class PageWalker {
     if (this.#fields.take(text)) return;
     this.flow.around = around;
     const { style } = styled ?? {}, said = style?.['white-space'];
-    this.flow.text(text, character, said === undefined ? around.space : SPACES[said] ?? 'collapse');
+    this.flow.text(text, character, said === undefined ? around.space : entryOf(SPACES, said) ?? 'collapse');
   }
 
   #character(styled: Styled, character: CharacterProps): CharacterProps {
@@ -147,7 +150,7 @@ export class PageWalker {
     const { 'mso-tab-count': tabs, 'mso-spacerun': spaces, 'mso-special-character': special } = own;
     let character = this.#character(styled, state.character);
     const style = CODE.has(name) && !state.around.splits ? this.named.use('HTMLCode') : this.named.word(styled);
-    if (style !== undefined && this.named.styles[style]?.type === 'character') character = { ...character, style };
+    if (style !== undefined && entryOf(this.named.styles, style)?.type === 'character') character = { ...character, style };
     if ((name === 'ins' || name === 'del') && (attributes.datetime || /^mailto:/i.test(attributes.cite ?? ''))) character = { ...state.character, [name === 'ins' ? 'inserted' : 'deleted']: revisionOf(attributes) };
     const inner = { ...state, styled, character }, isSeen = !this.#fields.isTaking;
     if (tabs && isSeen) { flow.around = state.around; flow.characters('\t'.repeat(Math.min(20, Number.parseInt(tabs, 10) || 1)), character); return; }
@@ -208,7 +211,7 @@ export class PageWalker {
   // The style that its paragraphs have: '' for the usual one, undefined if this element has no say in it.
   #styleOf(styled: Styled, { isQuote }: State): string | undefined {
     const { element: { name }, own } = styled, word = this.named.word(styled);
-    if (word !== undefined && this.named.styles[word]?.type === 'paragraph') return word === 'Normal' ? '' : word;
+    if (word !== undefined && entryOf(this.named.styles, word)?.type === 'paragraph') return word === 'Normal' ? '' : word;
     if (/^h[1-6]$/.test(name)) return this.named.use(`Heading${name[1]}`);
     if (PREFORMATTED.has(name)) return this.named.use('HTMLPreformatted');
     if (name === 'blockquote') return this.named.use('BlockText');
@@ -220,22 +223,23 @@ export class PageWalker {
 
   // What a block adds to its paragraphs. In a document only they can be indented and have borders, so what is around
   // several of them each of them has, which looks the same.
-  #inside(styled: Styled, { around, width }: State): ParagraphProps {
-    const { own, size, element: { name } } = styled, { pageBreakBefore: _, ...before } = around.props, { pageBreakBefore: _1, keepWithNext, ...said } = paragraphOf(own, before.rtl ?? false);
+  #inside(styled: Styled, state: State): ParagraphProps {
+    const { around, width } = state, { own, size, element: { name } } = styled, { pageBreakBefore: _, ...before } = around.props, { pageBreakBefore: _1, keepWithNext, ...said } = paragraphOf(own, before.rtl ?? false);
     const props: Mutable<ParagraphProps> = { ...before, ...START, ...said }, isRtl = props.rtl ?? false, isItem = LISTS.has(name), [near, far] = isRtl ? ['right', 'left'] as const : ['left', 'right'] as const;
     const inset = (side: 'left' | 'right'): number => {
       if (isItem && side === near) return 0; // see `list`
       const length = (what: string): number => cssLength(own[`${what}-${side}`], { em: size, whole: width }) ?? 0, line = lineOf(own, side), all = length('margin') + length('padding') + (line?.width ?? 0);
-      return Math.round((this.isWords || name === 'li' ? all : Math.max(0, all)) * 20) / 20;
+      return this.isWords || name === 'li' || all > -FARTHEST ? Math.round(all * 20) / 20 : 0;
     };
-    const quote = name === 'blockquote' ? QUOTE : 0, isKix = /\blst-kix/.test(styled.parent?.element.attributes.class ?? '');
+    const quote = name === 'blockquote' ? QUOTE : 0, isKix = (name === 'li' && this.#isDocs) || /\blst-kix/.test(styled.parent?.element.attributes.class ?? '');
     const isSaid = (side: 'left' | 'right'): boolean => own[`margin-${side}`] !== undefined;
     const start = (before.indentStart ?? 0) + (isKix ? 0 : inset(near) + (isSaid(near) ? 0 : quote)), end = (before.indentEnd ?? 0) + inset(far) + (isSaid(far) ? 0 : quote);
     // Pages made of columns are not what paragraphs are indented for. Those that Word has written are, and those whose first line hangs.
     const hang = Math.min(0, props.indentFirst ?? 0);
-    if (this.isWords || start + hang + end <= width * 0.7) {
-      if (start || before.indentStart) props.indentStart = start;
-      if (end || before.indentEnd) props.indentEnd = end;
+    if (this.isWords || start + hang + end <= width * (/^(?:p|h[1-6])$/.test(name) ? 0.8 : 0.7)) {
+      // The style of quotations has its own, and Word's items of lists that begin at the margin say so against theirs.
+      if (start || before.indentStart || state.isQuote || quote || (this.isWords && isSaid(near) && own['mso-list'] !== undefined)) props.indentStart = start;
+      if (end || before.indentEnd || state.isQuote || quote) props.indentEnd = end;
     } else if (hang) delete props.indentFirst;
     for (const [side, key] of [['top', 'borderTop'], ['bottom', 'borderBottom'], [near, 'borderStart'], [far, 'borderEnd']] as const) {
       const line = lineOf(own, side);
@@ -268,8 +272,8 @@ export class PageWalker {
     flow.end(state.around.item?.used === false);
     const from = flow.blocks.length, props = this.#inside(styled, state), { pageBreakBefore: _, style: _1, ...plain } = props, numbers = element.attributes;
     // Its text is as far in as the page says, with room for the number before it.
-    const side = props.rtl ? 'right' : 'left', [margin, padding] = [`margin-${side}`, `padding-${side}`].map((name) => cssLength(own[name], { em: styled.size, whole: state.width })), outer = state.list ? this.lists.indentOf(state.list) : 0;
-    const look = levelOf(/^["']/.test(type ?? '') ? type : type?.toLowerCase(), Math.min(LEVELS - 1, level), isOrdered), said = (margin ?? 0) + (padding ?? 0), step = said < HANG / 2 ? HANG : said;
+    const side = props.rtl ? 'right' : 'left', [margin, padding] = [`margin-${side}`, `padding-${side}`].map((name) => cssLength(entryOf(own, name), { em: styled.size, whole: state.width })), outer = state.list ? this.lists.indentOf(state.list) : 0;
+    const look = levelOf(/^["']/.test(type ?? '') ? type : type?.toLowerCase(), Math.min(LEVELS - 1, level), isOrdered, Number.parseInt(items[0]?.attributes.value ?? element.attributes.start ?? '1', 10)), said = (margin ?? 0) + (padding ?? 0), step = said < HANG / 2 ? HANG : said;
     const placed = margin === undefined && padding === undefined ? look : { ...look, paragraph: { indentStart: Math.round((outer + step) * 20) / 20, indentFirst: -Math.min(HANG, step) } };
     let list = this.lists.open(element, placed, isOrdered, state.list, state.around.item?.lists === true);
     if (state.around.item) state.around.item.lists = true;
@@ -302,7 +306,7 @@ export class PageWalker {
     const from = flow.blocks.length, width = Math.max(STEP, state.width - start - (props.indentEnd ?? 0)), isCentered = /^(?:center|div)$/.test(styled.parent?.element.name ?? '') && (styled.parent!.element.name === 'center' || styled.parent!.element.attributes.align !== undefined);
     const table = readTable(styled, {
       styles: this.styles, width, isRtl: props.rtl ?? false,
-      styleOf: (table) => { const id = this.named.word(table); return id !== undefined && this.named.styles[id]?.type === 'table' ? id : undefined; },
+      styleOf: (table) => { const id = this.named.word(table); return id !== undefined && entryOf(this.named.styles, id)?.type === 'table' ? id : undefined; },
       content: (cell, width, row) => this.#cell(cell, row, state, width, isCentered),
     });
     if (table) {
@@ -374,7 +378,7 @@ export class PageWalker {
 
   #comment(id: string, style = ''): void {
     const { element, ...known } = this.notes.comments.get(id)!, [, year, month, day, hour, minute] = /mso-comment-date:\s*(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)/.exec(style) ?? [];
-    this.comments[id] ??= { ...known, ...(year && { date: `${year}-${month}-${day}T${hour}:${minute}:00Z` }), content: this.#story(element, undefined, 300) };
+    setEntry(this.comments, id, entryOf(this.comments, id) ?? { ...known, ...(year && { date: `${year}-${month}-${day}T${hour}:${minute}:00Z` }), content: this.#story(element, undefined, 300) });
     this.flow.marker({ type: 'commentEnd', id } as CommentEnd);
   }
 
@@ -405,7 +409,7 @@ export class PageWalker {
   section(page: string): SectionProps {
     return this.sections.section(page, (element, width) => {
       const { id = '' } = element.attributes;
-      this.headers[id] ??= this.#story(element, undefined, width);
+      setEntry(this.headers, id, entryOf(this.headers, id) ?? this.#story(element, undefined, width));
       return id;
     });
   }
@@ -493,7 +497,7 @@ const ELEMENTS: Readonly<Record<string, Reader>> = {
   q: (walker, styled, state) => { walker.write('\u201c', state); walker.inline(styled, state); walker.write('\u201d', state); },
 };
 
-const QUOTE = 30, SPACE_SAID = /margin/i;
+const QUOTE = 30, FARTHEST = 72, SPACE_SAID = /margin/i; // what is further out of its place is out of sight
 const SPACES: Readonly<Record<string, Around['space']>> = { pre: 'keep', 'pre-wrap': 'keep', 'break-spaces': 'keep', 'pre-line': 'lines' };
 const withoutBox = (own: Styled['own']): Styled['own'] => Object.fromEntries(Object.entries(own).filter(([name]) => !BOX.test(name)));
 const nameOfLink = (href: string): string => { const name = href.slice(1); try { return decodeURIComponent(name); } catch { return name; } };

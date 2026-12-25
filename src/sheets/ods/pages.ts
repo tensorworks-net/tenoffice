@@ -1,6 +1,7 @@
 // Page styles of sheets: a table's style names a master page (§16.9), which has headers and footers and names a page layout
 // (§16.5) with the paper, the margins and what is printed ↔ a sheet's page setup. Headers are texts with codes in them for us.
 import type { Color } from '../../core/color.ts';
+import { entryOf } from '../../core/entries.ts';
 import { readCharacter } from '../../core/odf/character.ts';
 import { parseKept } from '../../core/odf/kept.ts';
 import type { StyleBook } from '../../core/odf/output.ts';
@@ -144,8 +145,8 @@ export class PageReader {
           if (name === 'text:s') write(' '.repeat(Math.min(integer(attributes['text:c']) ?? 1, 100)), font);
           else if (name === 'text:tab') write(' ', font);
           else if (name === 'text:line-break') write('\n', font);
-          else if (name === 'text:file-name') write(({ full: '&Z&F', path: '&Z' } as Record<string, string>)[attributes['text:display'] ?? ''] ?? '&F', font);
-          else if (name in FIELDS) write(FIELDS[name]!, font);
+          else if (name === 'text:file-name') write(entryOf({ full: '&Z&F', path: '&Z' } as Record<string, string>, attributes['text:display'] ?? '') ?? '&F', font);
+          else if (Object.hasOwn(FIELDS, name)) write(entryOf(FIELDS, name)!, font);
           else if (name === 'text:span') visit(inner, { ...font, ...this.#font(attributes['text:style-name']) });
           else visit(inner, font);
         }

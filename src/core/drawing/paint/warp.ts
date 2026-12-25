@@ -15,7 +15,7 @@ const FOLLOWING: ReadonlySet<string> = new Set(['textArchUp', 'textArchDown', 't
 
 // Undefined if the text cannot be bent, because the form or the outlines of the letters are missing.
 export function paintWarped(shape: Shape, frame: Frame, environment: DrawingEnvironment): Scene | undefined {
-  const { warp, fromWordArt = false } = shape.body ?? {}, form = warp && environment.presets?.warp(warp.preset);
+  const { warp, fromWordArt = false, fullLines = false } = shape.body ?? {}, form = warp && environment.presets?.warp(warp.preset);
   if (!form || !environment.fonts.shape) return undefined;
   const layout = textLayout({ ...shape, body: { ...shape.body, wrap: false, anchor: 'top' } }, environment, frame);
   if (!layout) return undefined;
@@ -29,11 +29,12 @@ export function paintWarped(shape: Shape, frame: Frame, environment: DrawingEnvi
   if (!lines) return undefined;
 
   const items: Item[] = [], following = FOLLOWING.has(warp.preset), bands = following ? tracks.length : Math.max(1, Math.floor(tracks.length / 2));
-  const whole = boundsOf(lines);
+  const all = boundsOf(lines, fullLines), left = Math.min(all.x, ...lines.filter(({ isIndented }) => isIndented).map(({ x }) => x));
+  const whole = { ...all, x: left, width: all.x + all.width - left };
   // With fewer places than lines, the last ones share a place, one below the other.
   for (let band = 0; band < bands; band++) {
     const here = bands > 1 ? (band === bands - 1 ? lines.slice(band) : lines.slice(band, band + 1)) : lines;
-    const own = boundsOf(here), bounds = { ...own, x: whole.x, width: whole.width }; // the longest line fills the width, others keep to it
+    const own = boundsOf(here, fullLines), bounds = { ...own, x: whole.x, width: whole.width }; // the longest line fills the width, others keep to it
     if (isNowhere(own) || !(bounds.width > 0)) continue;
     const step = Math.max(bounds.width / 60, bounds.height / 12);
     const bends = following ? along(tracks[band]!, here, fromWordArt) : between(tracks[band * 2]!, tracks[band * 2 + 1] ?? tracks[band * 2]!, bounds);
@@ -53,17 +54,16 @@ interface Letters {
   readonly effects?: TextStyle['effects'];
 }
 
-interface WrittenLine {
+interface WrittenLine extends Rect {       // with the room around its letters
   readonly letters: readonly Letters[];
-  readonly x: number;
-  readonly width: number;
+  readonly isIndented: boolean;            // by spaces, which take their part of the form
   readonly baseline: number;
   readonly size: number;                   // of its largest letters
   readonly share: number;                  // of the room it leaves, how much is before it: 0 at the left, 0.5 in the middle, 1 at the right
 }
 
-const boundsOf = (lines: readonly WrittenLine[]): Rect =>
-  lines.flatMap(({ letters }) => letters).reduce((all, { path }) => union(all, pathBounds(path)), NOWHERE);
+const boundsOf = (lines: readonly WrittenLine[], full: boolean): Rect =>
+  (full ? lines : lines.flatMap(({ letters }) => letters.map(({ path }) => pathBounds(path)))).reduce<Rect>(union, NOWHERE);
 
 function linesOf(block: BlockLayout, room: number, environment: DrawingEnvironment): WrittenLine[] | undefined {
   const written: WrittenLine[] = [];
@@ -76,7 +76,8 @@ function linesOf(block: BlockLayout, room: number, environment: DrawingEnvironme
         letters.push(...own);
       }
       const share = Math.abs(left) < 0.5 ? 0.5 : Math.min(1, Math.max(0, Math.round((2 * (part.x + line.x)) / left) / 2));
-      written.push({ letters, x: part.x + line.x, width: line.width, baseline: part.y + line.top + line.baseline, size: Math.max(0, ...line.fragments.map(({ style }) => style.size)), share });
+      const x = part.x + line.x, y = part.y + line.top, size = Math.max(0, ...line.fragments.map(({ style }) => style.size));
+      written.push({ letters, x, y, width: line.width, height: line.height, isIndented: /^\s/.test(line.fragments[0]?.text ?? ''), baseline: y + line.baseline, size, share });
     }
   }
   return written;

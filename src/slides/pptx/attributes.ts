@@ -1,6 +1,7 @@
 // Attributes as tables: which property an attribute is, and how its text and the property's value turn into each other.
 // One table serves for reading and for writing.
 import { angle, bool, fraction, length as readLength, number, toAngle, toFraction, toLength } from '../../core/drawing/ooxml/values.ts';
+import { entryOf, setEntry } from '../../core/entries.ts';
 
 export interface Codec<T> {
   read(text: string): T | undefined;       // undefined: not a value of this kind, as if it were not there
@@ -15,7 +16,7 @@ export function readAttributes<T>(attributes: Readonly<Record<string, string>> |
   const result: Partial<Mutable<T>> = {};
   for (const key in table) {
     const [name, codec] = table[key]!;
-    const text = attributes?.[name], value = text === undefined ? undefined : codec.read(text);
+    const text = entryOf(attributes, name), value = text === undefined ? undefined : codec.read(text);
     if (value !== undefined) result[key] = value;
   }
   return result;
@@ -25,7 +26,7 @@ export function writeAttributes<T>(value: T, table: AttributeTable<T>): Record<s
   const result: Record<string, string> = {};
   for (const key in table) {
     const [name, codec] = table[key]!, property = value[key];
-    if (property !== undefined && property !== null) result[name] = codec.write(property);
+    if (property !== undefined && property !== null) setEntry(result, name, codec.write(property));
   }
   return result;
 }
@@ -38,8 +39,8 @@ export const text: Codec<string> = { read: (value) => value, write: (value) => v
 export const word = <T extends string>(...allowed: readonly T[]): Codec<T> => ({ read: (value) => allowed.find((one) => one === value), write: (value) => value });
 // Words that mean something else in the model than in the file.
 export const renamed = <T extends string>(names: Readonly<Record<string, T>>): Codec<T> => ({
-  read: (value) => names[value],
-  write: (value) => Object.keys(names).find((name) => names[name] === value) ?? value,
+  read: (value) => entryOf(names, value),
+  write: (value) => Object.keys(names).find((name) => entryOf(names, name) === value) ?? value,
 });
 export const flag: Codec<boolean> = { read: bool, write: (value) => (value ? '1' : '0') };
 export const integer: Codec<number> = { read: number, write: (value) => String(Math.round(value)) };

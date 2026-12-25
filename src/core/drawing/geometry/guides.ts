@@ -1,11 +1,12 @@
 // Guides, the formulas by which a shape's outline follows its size and adjustments (§20.1.9.11): '*/ w adj 100000'. They
 // count in EMU and in 60,000ths of a degree.
+import { entryOf } from '../../entries.ts';
 import type { Coordinate, CustomGeometry } from '../model.ts';
 import { emu } from '../../units.ts';
 
 const ANGLE = Math.PI / 10_800_000;
 
-const FORMULAS: Readonly<Record<string, (x: number, y: number, z: number) => number>> = {
+export const OPERATIONS = {
   val: (x) => x,
   '*/': (x, y, z) => (z ? (x * y) / z : 0),
   '+-': (x, y, z) => x + y - z,
@@ -23,7 +24,8 @@ const FORMULAS: Readonly<Record<string, (x: number, y: number, z: number) => num
   at2: (x, y) => Math.atan2(y, x) / ANGLE,
   cat2: (x, y, z) => x * Math.cos(Math.atan2(z, y)),
   sat2: (x, y, z) => x * Math.sin(Math.atan2(z, y)),
-};
+} satisfies Readonly<Record<string, Guide['formula']>>;
+export type Operation = keyof typeof OPERATIONS;
 
 interface Guide {
   readonly name: string;
@@ -38,7 +40,7 @@ function compile(guides: NonNullable<CustomGeometry['guides']>): readonly Guide[
   if (!result) {
     result = guides.map(([name, text]) => {
       const [operator = '', ...operands] = text.trim().split(/\s+/);
-      return { name, formula: FORMULAS[operator] ?? (() => 0), operands: operands.map((operand) => (Number.isNaN(Number(operand)) ? operand : Number(operand))) };
+      return { name, formula: entryOf<Guide['formula']>(OPERATIONS, operator) ?? (() => 0), operands: operands.map((operand) => (Number.isNaN(Number(operand)) ? operand : Number(operand))) };
     });
     compiled.set(guides, result);
   }

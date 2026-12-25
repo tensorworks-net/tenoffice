@@ -1,5 +1,6 @@
 // Shading as it is painted: a color, or a pattern of two mixed to the one that it looks like from afar.
 import { BLACK, resolveColor, WHITE, type ColorContext, type Rgba } from '../../core/color.ts';
+import { entryOf } from '../../core/entries.ts';
 import type { Shading } from '../../core/text/properties.ts';
 
 // How much of a pattern is in the foreground's color (§17.18.78). Those of percent have it in their name.
@@ -12,7 +13,7 @@ const PATTERNS: Readonly<Record<string, number>> = {
 export function shadingColor(shading: Shading | undefined, colors: ColorContext): Rgba | undefined {
   if (!shading || shading.pattern === 'nil') return undefined;
   const fill = shading.fill && !('auto' in shading.fill) ? resolveColor(shading.fill, colors) : undefined;
-  const amount = shading.pattern === undefined ? 0 : PATTERNS[shading.pattern] ?? (Number(/^pct(\d+)$/.exec(shading.pattern)?.[1] ?? 0) / 100);
+  const amount = shading.pattern === undefined ? 0 : entryOf(PATTERNS, shading.pattern) ?? (Number(/^pct(\d+)$/.exec(shading.pattern)?.[1] ?? 0) / 100);
   if (!amount) return fill;
   const color = shading.color && !('auto' in shading.color) ? resolveColor(shading.color, colors) : BLACK;
   if (amount === 1) return color;

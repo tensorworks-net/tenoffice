@@ -1,4 +1,5 @@
 // Lists: definitions with up to nine levels, and the lists that use them ([MS-DOC] 2.9.131–2.9.133, 2.9.147–2.9.150).
+import { setEntry } from '../../core/entries.ts';
 import { Reader } from '../../core/image/reader.ts';
 import type { List, ListDefinition, ListLevel, WordDocument } from '../model.ts';
 import { characterProps, readCharacter } from './character.ts';
@@ -57,10 +58,10 @@ export function readLists(data: Uint8Array | undefined, overrides: Uint8Array | 
         levels.at = data.length;
       }
       definitions.set(lsid, id);
-      listDefinitions[id] = {
+      setEntry(listDefinitions, id, {
         type: bits & 1 ? 'single' : bits & 0x10 ? 'hybrid' : 'multi', levels: own, ...(names[i] && { name: names[i] }),
         code: lsid.toString(16).toUpperCase().padStart(8, '0'),
-      };
+      });
     }
   }
   if (overrides && overrides.length > 4) {
@@ -79,7 +80,7 @@ export function readLists(data: Uint8Array | undefined, overrides: Uint8Array | 
         rest.at = overrides.length;
       }
       const definition = definitions.get(lsid);
-      if (definition !== undefined) lists[String(i + 1)] = { definition, ...(Object.keys(levels).length && { overrides: levels }) };
+      if (definition !== undefined) setEntry(lists, String(i + 1), { definition, ...(Object.keys(levels).length && { overrides: levels }) });
     }
   }
   return { listDefinitions, lists, pictures };

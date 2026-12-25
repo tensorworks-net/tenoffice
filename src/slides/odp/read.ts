@@ -3,6 +3,7 @@
 import { DocumentError, type ReadOptions } from '../../core/document/document.ts';
 import { readOdfProperties } from '../../core/document/odf-properties.ts';
 import type { Drawing, ListStyle, Placeholder } from '../../core/drawing/model.ts';
+import { entryOf } from '../../core/entries.ts';
 import type { OdfInput } from '../../core/odf/context.ts';
 import { readFonts } from '../../core/odf/fonts.ts';
 import { keepElement } from '../../core/odf/kept.ts';
@@ -10,6 +11,7 @@ import { OdfMediaReader } from '../../core/odf/media.ts';
 import { OdfFile } from '../../core/odf/package.ts';
 import { keepParts, readConfiguration } from '../../core/odf/settings.ts';
 import { OdfStyles } from '../../core/odf/styles.ts';
+import { readTableStyles } from '../../core/odf/tables.ts';
 import { length, type Mutable } from '../../core/odf/values.ts';
 import { child, elements, serialize, textContent, xml, type XmlElement } from '../../core/package/xml.ts';
 import type { Layout, Notes, NotesMaster, Presentation, Slide } from '../model.ts';
@@ -34,6 +36,7 @@ const USUAL_STYLES = xml('office:styles', null, xml('style:style', { 'style:name
     'fo:padding-top': '0.125cm', 'fo:padding-bottom': '0.125cm', 'fo:padding-left': '0.25cm', 'fo:padding-right': '0.25cm', 'fo:wrap-option': 'wrap',
   }),
   xml('style:text-properties', { 'style:use-window-font-color': 'true', 'fo:font-family': 'Liberation Sans', 'fo:font-size': '18pt' })));
+const templatesOf = (drawings: readonly Drawing[]): string[] => drawings.flatMap((drawing) => (drawing.type === 'group' ? templatesOf(drawing.children) : (drawing.type === 'table' && drawing.table.style) || []));
 const FIRST_SLIDE = 256, PAGE = 'style:drawing-page-properties';
 const [WIDTH, HEIGHT] = [793.7008, 446.4567]; // 28 by 15.75 cm, LibreOffice's own
 
@@ -56,6 +59,7 @@ class PresentationReader {
   readonly #ids: ReadonlyMap<string, string>;  // of slides, by their names
   readonly #declarations: Declarations;
   readonly #comments = new CommentReader();
+  readonly #input: OdfInput;                    // the styles with names
 
   constructor(file: OdfFile, body: XmlElement, warn: Book['warn']) {
     const { content, master } = OdfStyles.read(file, USUAL_STYLES), pages = [...elements(body, 'draw:page')], media = new OdfMediaReader();
@@ -64,7 +68,7 @@ class PresentationReader {
     this.#styles = content;
     this.#master = master;
     this.#ids = new Map(pages.map(({ attributes }, i) => [attributes['draw:name'] || `page${i + 1}`, String(FIRST_SLIDE + i)]).reverse() as [string, string][]);
-    const input: OdfInput = { file, styles: master, media, warn, id: () => '', text: () => ({ text: { blocks: [] }, body: {} }) };
+    const input = this.#input = { file, styles: master, media, warn, id: () => '', text: () => ({ text: { blocks: [] }, body: {} }) } satisfies OdfInput;
     const defaultText: ListStyle = relative(new SlideTexts(input).full(master.find('graphic', 'standard')), []) ?? { levels: [] };
     this.#book = { file, media, warn, anchor: (name) => this.#ids.get(name) ?? name, count: pages.length, defaultText, repeatsRoom: !ADDING.test(textContent(child(file.section('meta.xml', 'office:meta'), 'meta:generator'))) };
     this.#masters = new Masters([...elements(file.section('styles.xml', 'office:master-styles'), 'style:master-page')], this.#book, master);
@@ -81,7 +85,7 @@ class PresentationReader {
     return {
       kind: 'slides', width: size?.width ?? WIDTH, height: size?.height ?? HEIGHT, ...(notesSize && { notesWidth: notesSize.width, notesHeight: notesSize.height }),
       slides, layouts: masters.layouts, masters: Object.fromEntries(masters.pages.map(({ id, master }) => [id, master])), masterOrder: masters.pages.map(({ id }) => id),
-      ...(notes && { notesMaster: notes.master }), ...(handout && { handoutMaster: handout }), themes: masters.themes, defaultText: this.#book.defaultText, tableStyles: {}, ...(readConfiguration(file).get('ParagraphSummation') !== true && { paragraphSpace: 'larger' }),
+      ...(notes && { notesMaster: notes.master }), ...(handout && { handoutMaster: handout }), themes: masters.themes, defaultText: this.#book.defaultText, tableStyles: readTableStyles(new Set([...slides, ...masters.pages.map(({ master }) => master)].flatMap(({ shapes }) => templatesOf(shapes))), this.#input), ...(readConfiguration(file).get('ParagraphSummation') !== true && { paragraphSpace: 'larger' }),
       ...(Object.keys(authors).length && { commentAuthors: authors }), ...shows, ...(fonts && { fonts }), media: media.media, properties: readOdfProperties(file.section('meta.xml', 'office:meta')),
       ...(size?.margins && { extra: serialize(size.margins) }), ...(kept && { kept }),
     };
@@ -109,7 +113,7 @@ class PresentationReader {
     const reader = new PageReader(this.#book, this.#styles, isNamed ? name : `Slide ${number}`), all = drawingsOf(page);
     if (look['presentation:background-visible'] !== 'false') reader.ink = inkOn(look, this.#styles) ?? master.ink;
     const classes = all.map((element) => element.attributes['presentation:class'] ?? '').filter(Boolean), layout = this.#masters.layoutOf(master, attributes['presentation:presentation-page-layout-name'], classes);
-    const own = readShapes(all, reader, new Places(this.#masters.layouts[layout]!, master)), hidesMaster = look['presentation:background-objects-visible'] === 'false';
+    const own = readShapes(all, reader, new Places(entryOf(this.#masters.layouts, layout)!, master)), hidesMaster = look['presentation:background-objects-visible'] === 'false';
     const shapes = reader.joined([...(hidesMaster ? [] : readFooters(page, look, this.#declarations, master.patterns, () => reader.newId())), ...own]);
     const { timing, transition: filter } = readTiming(page, shapes, reader), transition = readTransition(look, this.#styles.merged(style, PAGE), filter?.attributes, reader.input);
     const background = this.#masters.background(page, undefined, this.#styles, reader) ?? (look['presentation:background-visible'] === 'false' ? { fill: { type: 'solid', color: { rgb: 'FFFFFF' } } } as const : undefined);
@@ -143,7 +147,7 @@ interface Placed { readonly placeholder: Placeholder; readonly behind: Behind }
 
 function readShapes(all: readonly XmlElement[], reader: PageReader, places: { readonly next: (kind: Placeholder) => Placed }): readonly Drawing[] {
   return all.flatMap((element) => {
-    const kind = KINDS[element.attributes['presentation:class'] ?? (element.name === 'draw:page-thumbnail' ? 'page' : '')];
+    const kind = entryOf(KINDS, element.attributes['presentation:class'] ?? (element.name === 'draw:page-thumbnail' ? 'page' : ''));
     if (!kind) return reader.read(element) ?? [];
     const { placeholder, behind } = places.next(kind);
     return reader.placeholder(element, placeholder, behind) ?? [];

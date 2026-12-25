@@ -1,5 +1,6 @@
 // What a sheet has beside its cells: Excel's own elements (the namespace x:, here called xvml:), all of them about rows and
 // columns in R1C1 notation and most of them with their value as text.
+import { entryOf } from '../../core/entries.ts';
 import { child, elements, textContent, xml, type XmlElement } from '../../core/package/xml.ts';
 import { POINTS_PER_INCH } from '../../core/units.ts';
 import { fromR1C1, toR1C1 } from '../formula/rewrite.ts';
@@ -30,7 +31,7 @@ const textOf = (parent: XmlElement | undefined, ...path: string[]): string | und
 const numberOf = (parent: XmlElement | undefined, ...path: string[]): number | undefined => { const text = textOf(parent, ...path), number = Number(text); return text && Number.isFinite(number) ? number : undefined; };
 // An element with nothing in it says yes.
 const has = (parent: XmlElement | undefined, ...path: string[]): boolean => { const text = textOf(parent, ...path); return text !== undefined && (text === '' || isTrue(text) === true); };
-const own = (element: XmlElement | undefined, name: string): string | undefined => element?.attributes[`xvml:${name}`] ?? element?.attributes[name];
+const own = (element: XmlElement | undefined, name: string): string | undefined => element?.attributes[`xvml:${name}`] ?? entryOf(element?.attributes, name);
 const element = (name: string, content?: string | number): XmlElement => (content === undefined ? xml(`xvml:${name}`) : xml(`xvml:${name}`, null, String(content)));
 const isSet = (is: unknown, name: string): XmlElement | false => (is ? element(name) : false);
 
@@ -127,8 +128,8 @@ export function readPage(sheet: XmlElement, options: XmlElement | undefined): Pa
   if (has(print, 'LeftToRight')) page.order = 'overThenDown';
   if (has(print, 'BlackAndWhite')) page.blackAndWhite = true;
   if (has(print, 'DraftQuality')) page.draft = true;
-  if (comments && comments in COMMENTS) page.comments = COMMENTS[comments as keyof typeof COMMENTS];
-  if (errors && errors in ERRORS) page.errors = ERRORS[errors as keyof typeof ERRORS];
+  if (comments && Object.hasOwn(COMMENTS, comments)) page.comments = COMMENTS[comments as keyof typeof COMMENTS];
+  if (errors && Object.hasOwn(ERRORS, errors)) page.errors = ERRORS[errors as keyof typeof ERRORS];
   if (first) page.firstPage = first;
   if (dpi && dpi > 0) page.dpi = dpi;
   if (copies && copies > 1) page.copies = copies;
@@ -171,7 +172,7 @@ export function readConditions(sheet: XmlElement): ConditionalFormat[] {
   for (const group of elements(sheet, 'xvml:ConditionalFormatting')) {
     const ranges = rangesOfR1C1(textOf(group, 'Range') ?? '');
     for (const condition of elements(group, 'xvml:Condition')) {
-      const operator = COMPARISONS[textOf(condition, 'Qualifier') ?? ''], formulas = ['Value1', 'Value2'].flatMap((name) => { const text = textOf(condition, name); return text ? [formulaIn(text, ranges)] : []; });
+      const operator = entryOf(COMPARISONS, textOf(condition, 'Qualifier') ?? ''), formulas = ['Value1', 'Value2'].flatMap((name) => { const text = textOf(condition, name); return text ? [formulaIn(text, ranges)] : []; });
       const format = formatOfCss(own(child(condition, 'xvml:Format'), 'Style') ?? '');
       if (ranges) result.push({ ranges, priority: result.length + 1, stop: true, ...(Object.keys(format).length && { format: internFormat(format) }), rule: operator ? { type: 'cell', operator, formulas } : { type: 'formula', formulas } });
     }
@@ -197,7 +198,7 @@ export function writeConditions({ conditions = [] }: Sheet, css: (format: CellFo
 
 export function readValidations(sheet: XmlElement): Validation[] {
   return [...elements(sheet, 'xvml:DataValidation')].flatMap((rule): Validation[] => {
-    const ranges = rangesOfR1C1(textOf(rule, 'Range') ?? ''), type = VALIDATIONS[(textOf(rule, 'Type') ?? 'Any') as keyof typeof VALIDATIONS] ?? 'any', operator = COMPARISONS[textOf(rule, 'Qualifier') ?? ''];
+    const ranges = rangesOfR1C1(textOf(rule, 'Range') ?? ''), type = VALIDATIONS[(textOf(rule, 'Type') ?? 'Any') as keyof typeof VALIDATIONS] ?? 'any', operator = entryOf(COMPARISONS, textOf(rule, 'Qualifier') ?? '');
     const formulas = ['Value', 'Min', 'Max'].flatMap((name) => { const text = textOf(rule, name); return text ? [formulaIn(text, ranges)] : []; }), style = ERROR_STYLES[textOf(rule, 'ErrorStyle') as keyof typeof ERROR_STYLES];
     const message = textOf(rule, 'ErrorMessage'), title = textOf(rule, 'ErrorTitle'), prompt = textOf(rule, 'InputMessage'), heading = textOf(rule, 'InputTitle'), hidesError = has(rule, 'ErrorHide'), hidesPrompt = has(rule, 'InputHide');
     if (!ranges) return [];
@@ -238,7 +239,7 @@ function readColumn(column: XmlElement): FilterColumn | undefined {
   if (type === 'NonBlanks') return { type: 'custom', conditions: [{ operator: 'notEqual', value: ' ' }] };
   if (/^(?:Top|Bottom)/.test(type)) return { type: 'top', count, ...(type.startsWith('Bottom') && { bottom: true }), ...(type.endsWith('Percent') && { percent: true }) };
   const and = child(column, 'xvml:AutoFilterAnd'), group = and ?? child(column, 'xvml:AutoFilterOr') ?? column;
-  const conditions = [...elements(group, 'xvml:AutoFilterCondition')].flatMap((condition) => { const operator = FILTERS[own(condition, 'Operator') ?? 'Equals']; return operator ? [{ operator, value: own(condition, 'Value') ?? '' }] : []; });
+  const conditions = [...elements(group, 'xvml:AutoFilterCondition')].flatMap((condition) => { const operator = entryOf(FILTERS, own(condition, 'Operator') ?? 'Equals'); return operator ? [{ operator, value: own(condition, 'Value') ?? '' }] : []; });
   return type === 'Custom' && conditions.length ? { type: 'custom', ...(and && { and: true }), conditions } : undefined;
 }
 

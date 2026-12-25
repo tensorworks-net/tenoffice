@@ -3,6 +3,7 @@
 // package, or one flat XML file.
 import { resolveColor, toHex, type Color, type ColorContext } from '../color.ts';
 import type { KeptPart, Media, WriteOptions } from '../document/document.ts';
+import { entryOf } from '../entries.ts';
 import { serialize, writeXml, xml, type XmlElement, type XmlNode } from '../package/xml.ts';
 import { lockOdf } from '../package/unlock.ts';
 import { writeZip, type ZipFile } from '../package/zip.ts';
@@ -36,7 +37,7 @@ export class StyleBook {
   style(family: string, content: Content, { parent, ...attributes }: StyleAttributes = {}): string | undefined {
     const children = content.filter((element): element is XmlElement => Boolean(element)), more = Object.entries(attributes).filter(([, value]) => value !== undefined);
     if (!children.length && !more.length) return parent;
-    return this.add(PREFIXES[family] ?? 'S', (name) =>
+    return this.add(entryOf(PREFIXES, family) ?? 'S', (name) =>
       xml('style:style', { 'style:name': name, 'style:family': family, 'style:parent-style-name': parent, ...Object.fromEntries(more) }, children));
   }
 
@@ -111,7 +112,7 @@ export class OdfOutput {
 
   // The name of a font face for a family; '' for a role that the theme has no font for.
   font(family: string): string {
-    const name = this.themeFonts[family] ?? (family.startsWith('+') ? '' : family);
+    const name = entryOf(this.themeFonts, family) ?? (family.startsWith('+') ? '' : family);
     if (name && !this.#fonts.has(name)) this.#fonts.set(name, { name, attributes: {}, children: [] });
     return name;
   }

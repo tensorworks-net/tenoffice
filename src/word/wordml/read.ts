@@ -1,6 +1,7 @@
 // Turns the one file into the parts that the same document has since Word 2007, for the reader of those to read.
 import { fromBase64 } from '../../core/base64.ts';
 import { DocumentError, type ReadOptions } from '../../core/document/document.ts';
+import { entryOf } from '../../core/entries.ts';
 import { Package } from '../../core/package/opc.ts';
 import { child, elements, isElement, parseXml, textContent, xml, type XmlElement, type XmlNode } from '../../core/package/xml.ts';
 import { readPackage } from '../docx/read.ts';
@@ -62,7 +63,7 @@ class Conversion {
     const settings = child(root, 'w03:docPr');
     for (const type of ['footnote', 'endnote']) {
       const separators = [...elements(child(settings, `w03:${type}Pr`), `w03:${type}`)];
-      this.#within(`/word/${type}s.xml`, () => separators.forEach((note, index) => this.#notes[type]!.push(this.#element(note, { 'w:id': String(index - 1) }))));
+      this.#within(`/word/${type}s.xml`, () => separators.forEach((note, index) => entryOf(this.#notes, type)!.push(this.#element(note, { 'w:id': String(index - 1) }))));
     }
     part('settings', 'w:settings', this.#all([...elements(settings)]).map((node) => (isElement(node) && /^w:(foot|end)notePr$/.test(node.name)
       ? { ...node, children: node.children.filter((inner) => !isElement(inner) || !/note$/.test(inner.name)) } : node)));
@@ -72,7 +73,7 @@ class Conversion {
 
     // What the text has brought to light.
     part('comments', 'w:comments', this.#comments);
-    for (const type of ['footnote', 'endnote']) part(`${type}s`, `w:${type}s`, this.#notes[type]!);
+    for (const type of ['footnote', 'endnote']) part(`${type}s`, `w:${type}s`, entryOf(this.#notes, type)!);
     this.#properties();
   }
 
@@ -99,7 +100,7 @@ class Conversion {
         this.#collect(inner);
         continue;
       }
-      const extension = /\.(\w+)$/.exec(name)?.[1]?.toLowerCase() ?? '', type = PICTURES[extension];
+      const extension = /\.(\w+)$/.exec(name)?.[1]?.toLowerCase() ?? '', type = entryOf(PICTURES, extension);
       if (!type || this.#pictures.has(name)) continue;
       const part = `/word/media/image${this.#pictures.size + 1}.${extension}`;
       this.file.set(part, type, fromBase64(textContent(inner)));
@@ -144,8 +145,8 @@ class Conversion {
   #annotation(element: XmlElement): XmlNode[] {
     const { 'aml:id': id = '0', 'aml:author': author, 'aml:createdate': date, 'w03:type': type = '', 'w03:name': name, 'w03:initials': initials } = element.attributes;
     const content = child(element, 'aml:content')?.children ?? [], who = { 'w:id': id, 'w:author': author, 'w:date': date };
-    if (CHANGES[type]) return [xml(CHANGES[type], who, this.#all(content))];
-    if (RANGES[type]) return [xml(RANGES[type], { 'w:id': id, 'w:name': name, 'w:colFirst': element.attributes['w03:col-first'], 'w:colLast': element.attributes['w03:col-last'] })];
+    if (entryOf(CHANGES, type)) return [xml(entryOf(CHANGES, type)!, who, this.#all(content))];
+    if (entryOf(RANGES, type)) return [xml(entryOf(RANGES, type)!, { 'w:id': id, 'w:name': name, 'w:colFirst': element.attributes['w03:col-first'], 'w:colLast': element.attributes['w03:col-last'] })];
     if (type === 'Word.Comment') {
       this.#within('/word/comments.xml', () => this.#comments.push(xml('w:comment', { ...who, 'w:initials': initials }, this.#all(content))));
       return [xml('w:commentReference', { 'w:id': id })];
@@ -166,7 +167,7 @@ class Conversion {
   }
 
   #note(element: XmlElement): XmlNode[] {
-    const type = element.name.slice(4), notes = this.#notes[type]!, id = String(notes.length + 1);
+    const type = element.name.slice(4), notes = entryOf(this.#notes, type)!, id = String(notes.length + 1);
     notes.push(this.#within(`/word/${type}s.xml`, () => this.#element(element, { 'w:id': id })));
     return [xml(`w:${type}Reference`, { 'w:id': id, 'w:customMarkFollows': element.attributes['w03:suppressRef'] })];
   }
@@ -197,7 +198,7 @@ class Conversion {
     add('/docProps/custom.xml', 'application/vnd.openxmlformats-officedocument.custom-properties+xml', 'custom-properties', xml('op:Properties', null,
       [...elements(child(this.#root, 'o:CustomDocumentProperties'))].map((element, index) => {
         const type = Object.entries(element.attributes).find(([key]) => key.endsWith(':dt'))?.[1] ?? '';
-        return xml('op:property', { fmtid: '{D5CDD505-2E9C-101B-9397-08002B2CF9AE}', pid: index + 2, name: unescaped(element.name.slice(element.name.indexOf(':') + 1)) }, xml(CUSTOM[type] ?? 'vt:lpwstr', null, textContent(element)));
+        return xml('op:property', { fmtid: '{D5CDD505-2E9C-101B-9397-08002B2CF9AE}', pid: index + 2, name: unescaped(element.name.slice(element.name.indexOf(':') + 1)) }, xml(entryOf(CUSTOM, type) ?? 'vt:lpwstr', null, textContent(element)));
       })));
   }
 }

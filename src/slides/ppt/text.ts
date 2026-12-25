@@ -2,6 +2,7 @@
 // and links. The records for these follow each other, in the shape itself or, for the outline of a slide, in a list
 // of the document that the shape refers to.
 import type { TextField } from '../../core/drawing/model.ts';
+import { entryOf } from '../../core/entries.ts';
 import { Reader } from '../../core/image/reader.ts';
 import { readUtf16, type OleRecord } from '../../core/ole/records.ts';
 import type { CharacterProps, Hyperlink, ParagraphProps } from '../../core/text/properties.ts';
@@ -99,7 +100,7 @@ export function readBody(list: readonly OleRecord[], context: TextContext): Body
     const props = { ...propsAt(at), ...(link && { link }) }, shown = mark && context.mark(mark);
     if (typeof shown === 'object') content.push(embedded(shown, props));
     else {
-      const plain = shown ?? text.replace(/[\x00-\x1f]/g, (character) => BREAKS[character] ?? '');
+      const plain = shown ?? text.replace(/[\x00-\x1f]/g, (character) => entryOf(BREAKS, character) ?? '');
       const last = content.at(-1);
       if (!plain) continue;
       if (last?.text !== undefined && JSON.stringify(last.props) === JSON.stringify(props)) content[content.length - 1] = run(last.text + plain, props);

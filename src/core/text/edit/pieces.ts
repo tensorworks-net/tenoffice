@@ -72,7 +72,7 @@ export type Splice = { readonly at: number } & (
 
 // What belongs to the one place it is at does not go along to text that is put beside it.
 export const omit = <T extends object>(props: T, ...keys: readonly string[]): T =>
-  keys.some((key) => key in props) ? (Object.fromEntries(Object.entries(props).filter(([key]) => !keys.includes(key))) as T) : props;
+  keys.some((key) => Object.hasOwn(props, key)) ? (Object.fromEntries(Object.entries(props).filter(([key]) => !keys.includes(key))) as T) : props;
 export const newText = (props: CharacterProps): CharacterProps => omit(props, 'inserted', 'deleted', 'movedFrom', 'movedTo', 'formatChange', 'fitText');
 export const newParagraph = (props: ParagraphProps): ParagraphProps => omit(props, 'section', 'formatChange');
 

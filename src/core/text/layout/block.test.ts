@@ -84,7 +84,7 @@ describe('a block', () => {
 describe('painting', () => {
   const paint = (inlines: readonly LayoutInline[], width = 200): Scene =>
     paintLines(layoutParagraph({ inlines, mark: style }, { fonts, width }), 10, 20);
-  const of = (scene: Scene, type: Item['type']) => scene.filter((item) => item.type === type);
+  const of = <T extends Item['type']>(scene: Scene, type: T) => scene.filter((item): item is Extract<Item, { type: T }> => item.type === type);
   const t = (text: string, more: Partial<TextStyle> = {}): LayoutInline => ({ text, style: { ...style, ...more } });
   const ends = (item: Item | undefined) => (item?.type === 'path' ? [item.path[0], item.path.at(-1)] : undefined);
 
@@ -126,6 +126,18 @@ describe('painting', () => {
     const bottoms: number[] = [], shown = { ...style, effects: ({ y, height }: { y: number; height: number }) => { bottoms.push(y + height); return []; } };
     for (const text of ['TEXT', 'type']) paintBlock(block([{ paragraph: { inlines: [{ text, style: shown }], mark: style } }]));
     expect(bottoms).toEqual([8, 10]);
+  });
+  test('what parts words is there for those who copy it, but not seen', () => {
+    const said = (scene: Scene): string[] => of(scene, 'text').map(({ text, means = text, fill }) => (fill ? means : means === ' ' ? '_' : '?'));
+    expect(said(paint([t('one '), t('two\tthree\nfour')], 1000))).toEqual(['one ', 'two', '_', 'three', '_', 'four']);
+    expect(said(paint([t('aaaa bbbb')], 25))).toEqual(['aaaa', '_', 'bbbb']);
+    expect(paint([t(' \t ')], 1000)).toEqual([]);
+  });
+  test('says its language, and what a hyphen is there for', () => {
+    const layout = layoutParagraph({ inlines: [t('wonderfully', { language: 'en-GB' })], mark: style, hyphenate: (word) => (word.length > 6 ? [5] : []) }, { fonts, width: 35 });
+    expect(of(paintLines(layout, 0, 0), 'text').map(({ text, means, language }) => [text, means, language]))
+      .toEqual([['wonde', undefined, 'en-GB'], ['-', '\u00ad', 'en-GB'], ['rfully', undefined, 'en-GB']]);
+    expect(of(paint([t('a-')]), 'text')[0]).not.toHaveProperty('means');
   });
   test('links and effects take the text into a group', () => {
     expect(paint([t('one', { link: { url: 'https://example.com' } })])).toMatchObject([{ type: 'group',

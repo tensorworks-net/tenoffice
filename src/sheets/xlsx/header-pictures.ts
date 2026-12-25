@@ -1,5 +1,6 @@
 // The pictures in headers and footers, which &G stands for there. They are shapes in a VML part of their own, and each has the
 // name of its place: 'LH', 'CF', 'RHFIRST'.
+import { setEntry } from '../../core/entries.ts';
 import { attribute, child, elements, serialize, xml, type XmlElement } from '../../core/package/xml.ts';
 import { parseLength } from '../../core/units.ts';
 import type { HeaderPicture } from '../model.ts';
@@ -21,7 +22,7 @@ export function readHeaderPictures(vml: XmlElement | undefined, media: (relation
     const medium = PLACE.test(place) ? media(attribute(image, 'o:relid') ?? attribute(image, 'r:id') ?? '') : undefined;
     if (medium === undefined || !size.width || !size.height) return undefined;
     const extra = restOf(shape);
-    found[place] = { media: medium, width: size.width, height: size.height, ...(extra && { extra: serialize(extra) }) };
+    setEntry(found, place, { media: medium, width: size.width, height: size.height, ...(extra && { extra: serialize(extra) }) });
   }
   return shapes.length ? found : undefined;
 }

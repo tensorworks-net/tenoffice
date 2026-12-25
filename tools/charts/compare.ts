@@ -1,13 +1,12 @@
 // The charts of real documents beside LibreOffice's, cut out of the pages and the most different ones first:
 // `./dev long node tools/charts/compare.ts slides --sample 60 --format pptx` or `… compare.ts 069fef140890`.
 // Where a chart is on the page does not count, for that is not up to the chart.
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import type { Chart } from '../../src/core/chart/model.ts';
 import type { Drawing } from '../../src/core/drawing/model.ts';
 import { intersection, pathBounds, sceneBounds, transformRect } from '../../src/core/paint/bounds.ts';
-import { readZip } from '../../src/core/package/zip.ts';
 import { IDENTITY, multiply, type Matrix, type Page, type Rect, type Scene } from '../../src/core/paint/scene.ts';
 import { layOut, pdfOf, picturesOf, rasterized } from '../compare/ours.ts';
 import { overlay, strangeness, type Pixels } from '../compare/pictures.ts';
@@ -19,6 +18,7 @@ import { LAB } from '../corpus/source.ts';
 import { renderAll } from '../reference/render.ts';
 import { type App, APPS, corpus, readDocument } from '../documents.ts';
 import { canvas, newCanvas } from '../environment.ts';
+import { mayHaveCharts } from './find.ts';
 
 const PAGES = 6, MOST_CHARTS = 3, STEP = 8, MISSING = 0.9;
 const fileOf = ({ sha256, path, password }: CorpusDocument) => ({ sha256, password, path: join(LAB, 'corpus', path) });
@@ -30,17 +30,6 @@ interface Compared {
   readonly strange: number;                // see tools/compare/pictures.ts
   readonly theirs: Pixels;
   readonly ours: Pixels;
-}
-
-// What tells without reading a file with an application whether it is worth it: names in a ZIP file, the beginnings of
-// streams and the names of programs are not compressed.
-const OBJECT = /\x09\x08\x10\0\0\x06\x20\0|M\0S\0G\0r\0a\0p\0h\0\.\0C|E\0x\0c\0e\0l\0\.\0C\0h\0a\0r\0t/;
-function mayHaveCharts({ path }: CorpusDocument): boolean {
-  const file = readFileSync(join(LAB, 'corpus', path)), text = file.toString('latin1');
-  if (text.startsWith('\xd0\xcf')) return OBJECT.test(text);
-  if (!text.startsWith('PK')) return /office:chart|drawingml\/2006\/chart/.test(text);
-  if (!text.includes('META-INF/manifest.xml')) return /\/chart(Ex)?\d+\.xml/.test(text);
-  return Buffer.from(readZip(file).get('META-INF/manifest.xml')?.read() ?? []).includes('opendocument.chart');
 }
 
 // Has LibreOffice render those that it has not rendered yet.
@@ -194,7 +183,7 @@ if (wanted.length <= 5 && !app || !await ranInQueue()) {
     documents = [];
     for (const document of varied(all.filter((one) => one.app === (app as App) && one.flags.length === 0 && (!values.format || values.format.includes(one.format))))) {
       if (documents.length >= size) break;
-      try { if (mayHaveCharts(document)) documents.push(document); } catch { /* a damaged file */ }
+      try { if (mayHaveCharts(document.path)) documents.push(document); } catch { /* a damaged file */ }
     }
   }
   documents = await rendered(documents);

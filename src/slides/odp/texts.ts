@@ -1,6 +1,7 @@
 // The text of shapes on slides. In OpenDocument a shape's style gives its text all its formatting, and for the outline of a
 // slide there is one for each level, 'Default-outline1' to 'Default-outline9'. Ours take it from the master, by what they
 // are placeholders for: so the master has what its styles say, and shapes and paragraphs only what differs from there.
+import { entryOf } from '../../core/entries.ts';
 import { equal } from '../../core/equal.ts';
 import type { ListStyle, TextLevel } from '../../core/drawing/model.ts';
 import { cascadeCharacter, cascadeParagraph } from '../../core/drawing/paint/paragraphs.ts';
@@ -10,7 +11,7 @@ import type { OdfInput, ShapeText } from '../../core/odf/context.ts';
 import { readParagraph } from '../../core/odf/paragraph.ts';
 import { beyond, PLAIN, PLAIN_PARAGRAPH, takenBack } from '../../core/odf/plain.ts';
 import { mergeLayers, type OdfStyle } from '../../core/odf/styles.ts';
-import { bodyOf, characterReader, ShapeTextReader, type ShapeTextOptions } from '../../core/odf/text.ts';
+import { bodyOf, characterReader, lineHeightOf, ShapeTextReader, textLayers, type ShapeTextOptions } from '../../core/odf/text.ts';
 import { child, elements, type XmlElement } from '../../core/package/xml.ts';
 import type { CharacterProps, ParagraphProps } from '../../core/text/properties.ts';
 import { isEmpty, isParagraph, type RichText } from '../../core/text/text.ts';
@@ -31,37 +32,34 @@ const inked = (props: CharacterProps, ink: Ink): CharacterProps => (props.color 
 const NO_EXTRA = <T extends { readonly extra?: string }>({ extra: _____, ...props }: T): Omit<T, 'extra'> => props;
 
 export interface TextOptions {
-  readonly lines?: OdfStyle | undefined;            // the element's style for all its paragraphs
   readonly ink?: Ink | undefined;                   // the color for automatic color
   readonly fields?: ShapeTextOptions['fields'];
 }
 
 export class SlideTexts {
   readonly #input: OdfInput;
-  readonly #known = { tx1: new Map<OdfStyle | undefined, Map<OdfStyle | undefined, FullStyle>>(), bg1: new Map<OdfStyle | undefined, Map<OdfStyle | undefined, FullStyle>>() };
+  readonly #known = { tx1: new Map<OdfStyle | undefined, FullStyle>(), bg1: new Map<OdfStyle | undefined, FullStyle>() };
 
   constructor(input: OdfInput) {
     this.#input = input;
   }
 
   // All that a style says, with all it is based on and the defaults.
-  full(style: OdfStyle | undefined, { lines, ink = 'tx1' }: TextOptions = {}): FullStyle {
-    let known = this.#known[ink].get(style);
-    if (!known) this.#known[ink].set(style, (known = new Map()));
-    let full = known.get(lines);
-    if (!full) known.set(lines, (full = this.#read(style, lines, ink)));
+  full(style: OdfStyle | undefined, { ink = 'tx1' }: TextOptions = {}): FullStyle {
+    let full = this.#known[ink].get(style);
+    if (!full) this.#known[ink].set(style, (full = this.#read(style, ink)));
     return full;
   }
 
-  #read(style: OdfStyle | undefined, lines: OdfStyle | undefined, ink: Ink): FullStyle {
-    const { styles } = this.#input, chain = styles.chain(style), own = [...chain.filter(({ automatic }) => automatic), ...(lines ? [lines] : [])], named = chain.findLast(({ automatic }) => !automatic);
+  #read(style: OdfStyle | undefined, ink: Ink): FullStyle {
+    const { styles } = this.#input, named = textLayers(style, this.#input).at(-1), lineHeight = lineHeightOf(style, this.#input);
     const isOutline = named?.family === 'presentation' && OUTLINE.test(named.name), count = isOutline ? LEVELS : 1;
     const defaults = styles.default('graphic'), list = [...styles.properties(style, 'style:graphic-properties')].flatMap((layer) => child(layer, 'text:list-style') ?? []).at(-1);
     const plain: ParagraphProps[] = [], levels = Array.from({ length: count }, (_item, i): Required<TextLevel> => {
       const common = isOutline ? styles.find('presentation', named.name.replace(/\d$/, String(i + 1))) ?? named : named;
-      const layers = [defaults, ...styles.chain(common).map(({ element }) => element), ...own.map(({ element }) => element)];
+      const layers = [defaults, ...textLayers(common, this.#input).map(({ element }) => element)];
       const merged = (properties: string): XmlElement | undefined => mergeLayers(layers.map((layer) => child(layer, properties)));
-      const character = inked({ color: { auto: true }, ...NO_EXTRA(readCharacter(merged('style:text-properties'), characterReader(this.#input))) }, ink), paragraph = { lineHeight: 'fonts' as const, ...NO_EXTRA(readParagraph(merged('style:paragraph-properties'))) };
+      const character = inked({ color: { auto: true }, ...NO_EXTRA(readCharacter(merged('style:text-properties'), characterReader(this.#input))) }, ink), paragraph = { ...NO_EXTRA(readParagraph(merged('style:paragraph-properties'))), lineHeight };
       plain.push(paragraph);
       const found = isOutline ? readBullet(levelOf(list, i), this.#input) : undefined;
       return { character, paragraph: { ...(found ? withRoom(paragraph, found, this.#input) : paragraph), bullet: found?.bullet ?? { type: 'none' } } };
@@ -94,7 +92,7 @@ export function relative({ levels: full }: Pick<FullStyle, 'levels'>, below: rea
   if (!levels.some(Boolean)) return undefined;
   return levels.every((level) => equal(level, levels[0])) ? { base: levels[0]!, levels: [] } : { levels: levels.slice(0, levels.findLastIndex(Boolean) + 1) };
 }
-const without = <T extends object>(props: T, others: object): T => Object.fromEntries(Object.entries(props).filter(([key]) => (others as Record<string, unknown>)[key] === undefined)) as T;
+const without = <T extends object>(props: T, others: object): T => Object.fromEntries(Object.entries(props).filter(([key]) => entryOf(others as Record<string, unknown>, key) === undefined)) as T;
 
 // The text without what holds anyway.
 export function lighter(text: RichText, styles: readonly (ListStyle | undefined)[], ink: Ink = 'tx1'): RichText {

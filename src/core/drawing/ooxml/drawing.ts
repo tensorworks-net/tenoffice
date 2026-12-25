@@ -1,5 +1,7 @@
 // Drawings in slides (p:sp), sheets (xdr:sp), charts (cdr:sp), diagrams (dsp:sp) and Word documents (wps:wsp). They are read
 // by the local names of their elements, which are the same everywhere; for writing one says whose words to use.
+import { entryOf } from '../../entries.ts';
+import { NO_FRAME } from '../geometry/transform.ts';
 import { pictureOfInk, reaching } from '../ink.ts';
 import type { Connector, Drawing, Geometry, Group, InkDrawing, ObjectFrame, Picture, Shape } from '../model.ts';
 import { chooseAlternates } from '../../package/opc.ts';
@@ -13,7 +15,7 @@ import { readFrame, readInnerFrame, writeFrame } from './geometry.ts';
 import { readLook, readStyle, writeLook, writeStyle } from './look.ts';
 import { inner, propertiesOf, readPlayback, readProperties, writeApplication, writeCommon, writeLocks } from './properties.ts';
 import { readBody, readText, writeBody, writeText } from './text.ts';
-import { attributesOfNamespaces, bool, defined, localName, number } from './values.ts';
+import { attributesOfNamespaces, bool, defined, localName, number, unlessEmpty } from './values.ts';
 
 // Whose words: 'wps' is Word, where groups and pictures have prefixes of their own.
 export type Vocabulary = 'p' | 'xdr' | 'cdr' | 'wps';
@@ -37,7 +39,7 @@ const READERS: Readonly<Record<string, Reader>> = {
 const PREFIXES: ReadonlySet<string> = new Set(['p', 'xdr', 'cdr', 'dsp', 'a', 'lc', 'pic', 'wps', 'wpg', 'wpc', 'w14']);
 
 export const readDrawing: Reader = (element, context, outer) =>
-  (PREFIXES.has(element.name.slice(0, element.name.indexOf(':'))) ? READERS[localName(element)]?.(element, context, outer) : undefined);
+  (PREFIXES.has(element.name.slice(0, element.name.indexOf(':'))) ? entryOf(READERS, localName(element))?.(element, context, outer) : undefined);
 
 // All drawings that are children of an element, from the back to the front.
 export function readDrawings(parent: XmlElement | undefined, context: ReadContext): Drawing[] {
@@ -95,7 +97,7 @@ function readShape(element: XmlElement, context: ReadContext, outer?: XmlElement
     ...(body && readText(body, context)),
     ...(word && {
       text: contents ? context.textBox?.(contents) ?? plain(contents) : linked && EMPTY_TEXT,
-      body: wordBody && Object.keys(wordBody).length ? wordBody : undefined,
+      body: unlessEmpty(wordBody),
       textFlow: flow === undefined ? undefined : { id: flow, part: number(attribute(linked, 'seq')) ?? 0 },
     }),
     textFrame: readFrame(child(element, 'dsp:txXfrm')),
@@ -171,7 +173,7 @@ export function readGraphic(
   graphic: XmlElement, context: ReadContext, around: { readonly properties?: XmlElement; readonly frameProperties?: XmlElement; readonly width: number; readonly height: number },
 ): Drawing | undefined {
   const data = child(graphic, 'a:graphicData');
-  const content = [...elements(data)].find((element) => localName(element) in READERS);
+  const content = [...elements(data)].find((element) => Object.hasOwn(READERS, localName(element)));
   const drawing = content
     ? readDrawing(content, context, around.properties)
     : data && readGraphicData(graphic, readProperties(around.frameProperties ?? data, context, around.properties, around.frameProperties), context);
@@ -251,8 +253,6 @@ function write(drawing: Drawing, words: Vocabulary, context: WriteContext): XmlE
     default: return writeFrameDrawing(drawing, words, context);
   }
 }
-
-const NO_FRAME = { x: 0, y: 0, width: 0, height: 0 };
 
 function writeShape(shape: Shape, words: 'p' | 'xdr' | 'cdr', context: WriteContext): XmlElement {
   const { connector } = shape;

@@ -6,6 +6,7 @@ import { fontOf } from '../../core/drawing/paint/look.ts';
 import { OFFICE_THEME } from '../../core/drawing/office-theme.ts';
 import type { ColorMap, Theme } from '../../core/drawing/theme.ts';
 import type { Path } from '../../core/document/op.ts';
+import { entryOf } from '../../core/entries.ts';
 import type { CharacterProps, ParagraphProps } from '../../core/text/properties.ts';
 import { textLength } from '../../core/text/text.ts';
 import { defaultNotesMaster } from '../create.ts';
@@ -27,7 +28,7 @@ export interface Sheet {
 }
 
 const withOverride = remember((theme: Theme, override: Partial<Theme> | undefined): Theme => (override ? { ...theme, ...override } : theme));
-const themeOf = ({ themes }: Presentation, id: string | undefined): Theme => themes[id ?? ''] ?? Object.values(themes)[0] ?? OFFICE_THEME;
+const themeOf = ({ themes }: Presentation, id: string | undefined): Theme => entryOf(themes, id ?? '') ?? Object.values(themes)[0] ?? OFFICE_THEME;
 
 // The slide, layout, master or notes page that a path leads into.
 export function sheetAt(presentation: Presentation, [list, key, part]: Path): Sheet | undefined {
@@ -35,8 +36,8 @@ export function sheetAt(presentation: Presentation, [list, key, part]: Path): Sh
     const slide = presentation.slides[key as number];
     return slide && (part === 'notes' ? sheetOfNotes(presentation, slide) : sheetOf(presentation, slide));
   }
-  if (list === 'layouts') return presentation.layouts[key as string] && sheetOfLayout(presentation, key as string);
-  if (list === 'masters') return presentation.masters[key as string] && sheetOfMaster(presentation, key as string);
+  if (list === 'layouts') return entryOf(presentation.layouts, key as string) && sheetOfLayout(presentation, key as string);
+  if (list === 'masters') return entryOf(presentation.masters, key as string) && sheetOfMaster(presentation, key as string);
   const notesMaster = list === 'notesMaster' || list === 'handoutMaster' ? presentation[list] : undefined;
   return notesMaster && { presentation, path: [list!], notesMaster, theme: themeOf(presentation, notesMaster.theme), colorMap: notesMaster.colorMap };
 }
@@ -49,18 +50,18 @@ const pathOf = ({ slides }: Presentation, slide: Slide): Path => {
 
 export const sheetOf = (presentation: Presentation, slide: Slide): Sheet => sheets(slide, presentation);
 const sheets = remember((slide: Slide, presentation: Presentation): Sheet => {
-  const below = presentation.layouts[slide.layout] ? sheetOfLayout(presentation, slide.layout) : sheetOfMaster(presentation, presentation.masterOrder[0] ?? '');
+  const below = entryOf(presentation.layouts, slide.layout) ? sheetOfLayout(presentation, slide.layout) : sheetOfMaster(presentation, presentation.masterOrder[0] ?? '');
   return { ...below, path: pathOf(presentation, slide), slide, theme: withOverride(below.theme, slide.theme), colorMap: slide.colorMap ?? below.colorMap };
 });
 
 // A layout's own colors hold for the slides that stand on it too.
 export function sheetOfLayout(presentation: Presentation, id: string): Sheet {
-  const layout = presentation.layouts[id], below = sheetOfMaster(presentation, layout?.master ?? '');
+  const layout = entryOf(presentation.layouts, id), below = sheetOfMaster(presentation, layout?.master ?? '');
   return layout ? { ...below, path: ['layouts', id], layout, theme: withOverride(below.theme, layout.theme), colorMap: layout.colorMap ?? below.colorMap } : below;
 }
 
 export function sheetOfMaster(presentation: Presentation, id: string): Sheet {
-  const master = presentation.masters[id];
+  const master = entryOf(presentation.masters, id);
   return { presentation, path: ['masters', id], ...(master && { master }), theme: themeOf(presentation, master?.theme), colorMap: master?.colorMap ?? {} };
 }
 
@@ -120,10 +121,10 @@ const merged = <T extends object>(own: T | undefined, inherited: readonly (T | u
 };
 const shapesIn = (drawings: readonly Drawing[]): Shape[] => drawings.filter((drawing) => drawing.type === 'shape');
 
-// Titles whose master has none stand in the middle of their boxes, as those of new masters do.
+// The titles of title slides stand in the middle of their boxes if their master has none, other titles do not.
 export function bodyOf(shape: Shape, sheet: Sheet): TextBody {
   const body = merged(shape.body, shapesIn(ancestorsOf(shape, sheet)).map(({ body }) => body)) ?? {}, { placeholder } = shape;
-  const isAlone = placeholder && kindOf(placeholder) === 'title' && !sheet.notesMaster && sheet.master && !onMaster(placeholder, sheet.master.shapes);
+  const isAlone = placeholder?.type === 'centeredTitle' && !sheet.notesMaster && sheet.master && !onMaster(placeholder, sheet.master.shapes);
   return isAlone && !body.anchor ? { ...body, anchor: 'center' } : body;
 }
 

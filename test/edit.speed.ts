@@ -57,7 +57,7 @@ function crowd(): Change[] {
   for (let client = 1; client <= 10; client++) {
     for (let i = 0; i < 10_000; i++) {
       const at = client * 100_000;
-      changes.push({ client, seq: i + 1, start: i + 1, after: {}, ops: [{ object: '/body', after: i ? [client, i] : [0, at - 1], before: [0, at], write: [{ insert: 'x' }] }] });
+      changes.push({ client, seq: i + 1, start: i + 1, time: i + 1, after: {}, ops: [{ object: '/body', after: i ? [client, i] : [0, at - 1], before: [0, at], write: [{ insert: 'x' }] }] });
     }
   }
   return changes;

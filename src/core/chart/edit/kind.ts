@@ -1,6 +1,7 @@
 // What kind of chart it is: for all of it, or for some series, which makes a combination. The data stay, and with them all
 // that has a meaning in the new kind too: titles, the scale of the axes, colors, labels, trendlines.
 import type { Edit, Path } from '../../document/op.ts';
+import { entryOf } from '../../entries.ts';
 import { equal } from '../../equal.ts';
 import type { Draft } from '../../drawing/edit/draft.ts';
 import { CHART_KINDS, createChart, seriesColor, type ChartKind } from '../create.ts';
@@ -36,7 +37,7 @@ export function kindOf(chart: Chart, series: readonly number[] = [...chart.serie
   if (!plot || !first) return undefined;
   if (chart.series.some(({ owner }) => owner !== undefined)) return 'pareto';
   if (plots.length > 1) return combinationOf(plots);
-  if (plot.type === 'line' && !plot.threeD) return LINES[groupingOf(plot)]?.[Number(own.some((one) => hasMarkers(one, plot.markers === true)))];
+  if (plot.type === 'line' && !plot.threeD) return entryOf(LINES, groupingOf(plot))?.[Number(own.some((one) => hasMarkers(one, plot.markers === true)))];
   if (plot.type === 'radar' && plot.radarStyle !== 'filled') return own.some((one) => hasMarkers(one, plot.radarStyle === 'marker')) ? 'radarMarkers' : 'radar';
   if (plot.type === 'bubble') return first.bubble3D ?? plot.bubble3D ? 'bubble3D' : 'bubble';
   if (plot.type === 'stock') return plot.upDownBars ? 'stockOpenHighLowClose' : 'stockHighLowClose';

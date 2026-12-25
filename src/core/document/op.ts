@@ -34,10 +34,14 @@ const isEditable = (value: unknown): value is Editable => typeof (value as Edita
 export function get(value: unknown, path: Path): unknown {
   for (const key of path) {
     if (typeof value !== 'object' || value === null) return undefined;
-    value = isRichText(value) && typeof key === 'number' ? embedAt(value, key) : (value as Record<string | number, unknown>)[key];
+    value = isRichText(value) && typeof key === 'number' ? embedAt(value, key) : inside(value, key);
   }
   return value;
 }
+
+// Something may be called 'constructor', which every object has. What a class has beyond that is there to be read.
+const inside = (value: object, key: string | number): unknown =>
+  (key in Object.prototype && !Object.hasOwn(value, key) ? undefined : (value as Record<string | number, unknown>)[key]);
 
 // The value with what is at the path replaced by what `change` makes of it.
 export const update = (value: unknown, path: Path, change: (value: unknown) => unknown, depth = 0): unknown =>
@@ -55,7 +59,7 @@ function updateChild(value: unknown, path: Path, depth: number, change: (child: 
     const changed = change(value[key]);
     return changed === value[key] ? value : value.with(key, changed);
   }
-  const old = (value as Record<string, unknown>)[key], changed = change(old);
+  const old = inside(value, key), changed = change(old);
   if (changed === old) return value;
   if (changed !== undefined) return { ...value, [key]: changed };
   const { [key]: _, ...rest } = value as Record<string, unknown>;

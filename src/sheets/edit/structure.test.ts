@@ -40,6 +40,11 @@ describe('rows and columns', () => {
     expect(cellsOf(result)).toEqual({ A1: 'a', B1: 'b', A3: 'below' });
     expect(result.tables![0]!.range).toBe('A1:B2');
   });
+  test('nor does it get one over merged cells', () => {
+    const list = workbook([sheet('S', { A1: 'a', B1: 'b', A2: 1, A3: 2 }, { tables: [table], merges: ['B4:D6'] })]);
+    const { tables, merges } = first(list, deleteLines(list, at('A2:A5'), 'rows'));
+    expect([tables![0]!.range, merges]).toEqual(['A1:B2', []]);
+  });
   test('nothing is pushed over the end, or into an array formula', () => {
     const full = workbook([sheet('S', { A1048576: 1 })]), array = workbook([sheet('S', { A1: { formula: 'B1:B3', array: 'A1:A3' } })]);
     expect(insertLines(full, at('A1'), 'rows').ops).toEqual([]);

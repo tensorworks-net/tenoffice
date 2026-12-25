@@ -7,6 +7,7 @@ import { paintDrawing } from '../../core/drawing/paint/drawing.ts';
 import type { DrawingEnvironment } from '../../core/drawing/paint/environment.ts';
 import { paintingWith } from '../../core/drawing/paint/load.ts';
 import { asListStyle, shapeParagraphs } from '../../core/drawing/paint/paragraphs.ts';
+import { entryOf } from '../../core/entries.ts';
 import type { CharacterProps } from '../../core/text/properties.ts';
 import { type Rect, type Scene } from '../../core/paint/scene.ts';
 import type { Sheet, SheetAnchor, SheetDrawing, Workbook } from '../model.ts';
@@ -18,6 +19,7 @@ import { controlState, paintControl } from './controls.ts';
 import { cellsOf, type SheetEnvironment } from './environment.ts';
 import { geometryOf, type SheetGeometry } from './geometry.ts';
 import { looksOf } from './look.ts';
+import { SCREEN } from './sizes.ts';
 import { buttonsOf } from './slicers/buttons.ts';
 import { paintSlicer } from './slicers/paint.ts';
 import { memoize } from './memo.ts';
@@ -27,15 +29,16 @@ export interface PlacedDrawing {
   readonly frame: Frame;                   // on the sheet
 }
 
-// Where an anchor is on the sheet. A place in a cell is never beyond the cell's end.
+// Where an anchor is on the sheet. A place in a cell is never beyond the cell's end. On paper Excel stretches drawings with
+// the cells, whatever holds them.
 export function anchorRect(anchor: SheetAnchor, geometry: SheetGeometry): Rect {
-  const { rows, columns, rtl } = geometry;
+  const { rows, columns, rtl, paper: { rows: down, columns: across } = SCREEN } = geometry;
   const pointOf = ({ cell, dx, dy }: { readonly cell: string; readonly dx: number; readonly dy: number }): readonly [number, number] => {
     const { row, column } = parseCell(cell) ?? { row: 0, column: 0 };
-    return [columns.start(column) + Math.min(dx, columns.size(column)), rows.start(row) + Math.min(dy, rows.size(row))];
+    return [columns.start(column) + Math.min(dx * across, columns.size(column)), rows.start(row) + Math.min(dy * down, rows.size(row))];
   };
-  const [x, y] = 'from' in anchor ? pointOf(anchor.from) : [anchor.x, anchor.y];
-  const [right, bottom] = 'to' in anchor ? pointOf(anchor.to) : [x + anchor.width, y + anchor.height];
+  const [x, y] = 'from' in anchor ? pointOf(anchor.from) : [anchor.x * across, anchor.y * down];
+  const [right, bottom] = 'to' in anchor ? pointOf(anchor.to) : [x + anchor.width * across, y + anchor.height * down];
   const width = Math.max(0, right - x), height = Math.max(0, bottom - y);
   return { x: rtl ? -x - width : x, y, width, height };
 }
@@ -76,7 +79,7 @@ export const drawingEnvironment = (workbook: Workbook, environment: SheetEnviron
   makeEnvironment(workbook.theme, workbook.media, looksOf(workbook, environment.fonts).colors, environment);
 
 const makeEnvironment = memoize((theme: Workbook['theme'], media: Workbook['media'], colors: ColorContext, environment: SheetEnvironment): DrawingEnvironment => {
-  const { fonts, images = (id: string) => sizeOf(media[id]) } = environment;
+  const { fonts, images = (id: string) => sizeOf(entryOf(media, id)) } = environment;
   const own: DrawingEnvironment = {
     fonts, theme, colors, images, ...paintingWith(environment, media),
     paragraphs: (text, { defaults, box, width, colors }) => shapeParagraphs(text,

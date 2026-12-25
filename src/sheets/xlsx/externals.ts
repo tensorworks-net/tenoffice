@@ -1,4 +1,5 @@
 // Other workbooks that formulas refer to ([1]Sheet1!A1), with the values those cells had when they were last seen.
+import { setEntry } from '../../core/entries.ts';
 import { attribute, child, elements, textContent, xml, type XmlElement } from '../../core/package/xml.ts';
 import type { ErrorCode, ExternalBook, Scalar } from '../model.ts';
 import { parseCell } from '../refs.ts';
@@ -34,7 +35,7 @@ function readCells(sheet: XmlElement | undefined): Record<string, Scalar> {
       const { r = '', t } = cell.attributes, value = child(cell, 'x:v');
       if (!value) continue;
       const text = textContent(value);
-      cells[r] = t === 'str' ? unescape(text) : t === 'b' ? isYes(text) : t === 'e' ? { error: text as ErrorCode } : Number(text);
+      setEntry(cells, r, t === 'str' ? unescape(text) : t === 'b' ? isYes(text) : t === 'e' ? { error: text as ErrorCode } : Number(text));
     }
   }
   return cells;

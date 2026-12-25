@@ -1,5 +1,6 @@
 // Other workbooks that formulas look into. OpenDocument has their addresses in the formulas, 'file:///x.ods'#$Sheet1.A1, and
 // what their cells last held in tables with such names; in the model they are a list, and formulas say [1]Sheet1!A1.
+import { setEntry } from '../../core/entries.ts';
 import type { ExternalBook, Scalar } from '../model.ts';
 import type { Grid } from '../grid.ts';
 import { cellName, prefixName } from '../refs.ts';
@@ -34,7 +35,7 @@ export class Books {
   remember(tableName: string, grid: Grid): void {
     const [, target = '', name = ''] = EXTERNAL.exec(tableName) ?? [], cells: Record<string, Scalar> = {};
     let count = 0;
-    for (const [row, column, { value }] of grid.cells()) if (value !== undefined && count++ < 1_000_000) cells[cellName(row, column)] = plainValue(value);
+    for (const [row, column, { value }] of grid.cells()) if (value !== undefined && count++ < 1_000_000) setEntry(cells, cellName(row, column), plainValue(value));
     this.#of(target.replaceAll("''", "'")).sheets.push({ name, cells });
   }
 

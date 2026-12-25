@@ -1,6 +1,7 @@
 // Word's styles and formatting → the styles of OpenDocument. All formatting done by hand is an automatic style there. The
 // two cascades differ in what tables and lists have to say, and in what character styles switch; where they come to
 // something else, that is said outright.
+import { entryOf, setEntry } from '../../core/entries.ts';
 import { equal } from '../../core/equal.ts';
 import { writeCharacter, type CharacterWriter } from '../../core/odf/character.ts';
 import { keptElement } from '../../core/odf/codec.ts';
@@ -131,10 +132,10 @@ export class StyleWriter {
   #split(props: CharacterProps, { common, resolved, inShape }: WrittenParagraph): { readonly named: string | undefined; readonly own: CharacterProps } {
     const { document, names } = this.#shared, named = names.of('character', props.style), style = named === undefined ? {} : styleSheet(document).character(props.style!);
     const own: Record<string, unknown> = {};
-    for (const key in props) if (!APART.has(key) && (key in style || !equal(common[key as keyof CharacterProps], props[key as keyof CharacterProps]))) own[key] = props[key as keyof CharacterProps];
+    for (const key in props) if (!APART.has(key) && (Object.hasOwn(style, key) || !equal(common[key as keyof CharacterProps], props[key as keyof CharacterProps]))) setEntry(own, key, props[key as keyof CharacterProps]);
     if (named !== undefined) {
       const { props: all } = resolveRun(document, props, resolved);
-      if (inShape) for (const key in style) if (!APART.has(key)) own[key] = all[key as keyof CharacterProps];
+      if (inShape) for (const key in style) if (!APART.has(key)) setEntry(own, key, all[key as keyof CharacterProps]);
       for (const key of TOGGLES) if (style[key] !== undefined && props[key] === undefined && (all[key] ?? false) !== style[key]) own[key] = all[key] ?? false;
     }
     return { named, own };
@@ -190,7 +191,7 @@ function sharedBy(all: readonly CharacterProps[]): CharacterProps {
   const [first = {}, ...others] = all, result: Record<string, unknown> = {};
   for (const key in first) {
     const value = first[key as keyof CharacterProps];
-    if (!APART.has(key) && others.every((props) => props === first || equal(props[key as keyof CharacterProps], value))) result[key] = value;
+    if (!APART.has(key) && others.every((props) => props === first || equal(props[key as keyof CharacterProps], value))) setEntry(result, key, value);
   }
   return result;
 }
@@ -200,4 +201,4 @@ function mergeTabs(below: readonly TabStop[], above: readonly TabStop[]): readon
   return [...below.filter(({ at }) => !places.has(at)), ...above].filter(({ align }) => align !== 'clear').sort((a, b) => a.at - b.at);
 }
 
-export const isDefault = (document: WordDocument, id: string | undefined): boolean => id === undefined || document.styles[id]?.default === true;
+export const isDefault = (document: WordDocument, id: string | undefined): boolean => id === undefined || entryOf(document.styles, id)?.default === true;

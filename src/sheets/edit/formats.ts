@@ -1,6 +1,7 @@
 // How cells look: fonts, fills, number formats, styles. Whole rows and columns keep their format themselves, so that a
 // million cells do not each have to have one.
 import { chain, type Op } from '../../core/document/op.ts';
+import { entryOf, setEntry } from '../../core/entries.ts';
 import { equal } from '../../core/equal.ts';
 import { isRichText, type RichText } from '../../core/text/text.ts';
 import { BUILT_IN_STYLES } from '../built-in.ts';
@@ -39,12 +40,12 @@ const KEYS = {
 
 // A named style: one that the workbook has, or one of Excel's, which it then gets. What it does not apply stays as it looks.
 export function applyStyle(workbook: Workbook, selection: SheetSelection, name: string): SheetCommand {
-  const made = Object.hasOwn(workbook.styles, name) || !Object.hasOwn(BUILT_IN_STYLES, name) ? undefined : BUILT_IN_STYLES[name];
+  const made = Object.hasOwn(workbook.styles, name) || !Object.hasOwn(BUILT_IN_STYLES, name) ? undefined : entryOf(BUILT_IN_STYLES, name);
   if (made) {
     return chain(workbook, selection,
       () => ({ ops: [{ path: ['styles', name], set: made }], selection }), (book) => applyStyle(book, selection, name));
   }
-  const { index, sheet, ranges } = selected(workbook, selection), { styles } = workbook, applies = styles[name]?.applies;
+  const { index, sheet, ranges } = selected(workbook, selection), { styles } = workbook, applies = entryOf(styles, name)?.applies;
   const base = styleFormat(styles, name);
   return { ops: restyle(index, sheet, ranges, (format) => {
     if (!applies) return { style: name };
@@ -140,8 +141,8 @@ function formatsIn(sheet: Sheet, ranges: readonly CellRange[]): Set<CellFormat |
 function shared<T extends object>(a: T, b: T): T {
   const result: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(a)) {
-    const other = (b as Record<string, unknown>)[key];
-    if (equal(value, other)) result[key] = value;
+    const other = entryOf(b as Record<string, unknown>, key);
+    if (equal(value, other)) setEntry(result, key, value);
     else if ((key === 'font' || key === 'borders' || key === 'align') && value && other) {
       result[key] = shared(value as object, other as object);
     }

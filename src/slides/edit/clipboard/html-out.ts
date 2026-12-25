@@ -3,6 +3,7 @@
 import { toBase64 } from '../../../core/base64.ts';
 import { resolveColor, toHex, type Color } from '../../../core/color.ts';
 import type { Drawing, DrawingTableCell, Fill, TableFrame } from '../../../core/drawing/model.ts';
+import { entryOf } from '../../../core/entries.ts';
 import { html, writeHtml } from '../../../core/html/write.ts';
 import { encodePng } from '../../../core/image/png.ts';
 import type { XmlElement, XmlNode } from '../../../core/package/xml.ts';
@@ -35,7 +36,7 @@ function shapesPage(presentation: Presentation, slide: Slide, shapes: readonly D
 export const clipSvg = (clip: Clip, environment: SlideEnvironment, options: SvgOptions = {}): string[] =>
   clipPages(clip, environment).map((page, i) => toSvg(page, { href: hrefOf(clip.content), fonts: environment.fonts, idPrefix: `p${i}-`, ...options }));
 
-const hrefOf = ({ media }: Presentation) => (id: string): string => { const found = media[id]; return found ? `data:${found.type};base64,${toBase64(found.data)}` : id; };
+const hrefOf = ({ media }: Presentation) => (id: string): string => { const found = entryOf(media, id); return found ? `data:${found.type};base64,${toBase64(found.data)}` : id; };
 
 // A page as PNG, transparent where there is nothing. Load the pictures on it before, with `loadImages(content.media, imagesIn(scene))`.
 export function pagePng({ width, height, scene }: Page, { scale = 2, createCanvas = (wide, high) => new OffscreenCanvas(wide, high), ...options }: PaintOptions & { readonly scale?: number } = {}): Uint8Array<ArrayBuffer> {
@@ -74,7 +75,7 @@ function drawingNodes(drawing: Drawing, path: readonly (string | number)[], plac
   if (drawing.type === 'table') return [tableNode(drawing, path, sheet)];
   if (drawing.type === 'group' && drawing.children.some(saysSomething)) return drawing.children.flatMap((child, i) => drawingNodes(child, [...path, 'children', i], place));
   const frame = resolveDrawing(drawing, sheet).frame, size = frame && { width: Math.round(frame.width / 0.75), height: Math.round(frame.height / 0.75) }, alt = drawing.description ?? '';
-  const medium = drawing.type === 'picture' && !drawing.image.crop && drawing.image.media !== undefined ? presentation.media[drawing.image.media] : undefined;
+  const medium = drawing.type === 'picture' && !drawing.image.crop && drawing.image.media !== undefined ? entryOf(presentation.media, drawing.image.media) : undefined;
   if (medium && /^image\/(?:png|jpeg|gif|webp|svg\+xml)$/.test(medium.type)) return [html('p', null, html('img', { src: hrefOf(presentation)(drawing.type === 'picture' ? drawing.image.media! : ''), alt, ...size }))];
   if (!environment || path.length > 4) return [];
   const page = shapesPage(presentation, slide, [drawing], environment), svg = toSvg(page, { href: hrefOf(presentation), fonts: environment.fonts });

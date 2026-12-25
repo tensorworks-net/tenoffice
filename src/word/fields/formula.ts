@@ -1,5 +1,6 @@
 // The formulas of = fields (§17.16.3): numbers, bookmarks, functions, and the cells of the table a field is in or of one
 // with a bookmark. What goes wrong is said as Word says it.
+import { entryOf } from '../../core/entries.ts';
 import type { RichText } from '../../core/text/text.ts';
 import type { Table } from '../model.ts';
 import { parseNumber, type Locale } from './pictures.ts';
@@ -116,7 +117,7 @@ class Parser {
     if (level === OPERATORS.length) return this.#operand();
     if (++this.#depth > DEEPEST * OPERATORS.length) return fail('!Syntax Error');
     let left = this.#expression(level + 1);
-    for (let operator; (operator = this.#takes(...OPERATORS[level]!)); ) left = OPERATIONS[operator]!(left, this.#expression(level + 1));
+    for (let operator; (operator = this.#takes(...OPERATORS[level]!)); ) left = entryOf(OPERATIONS, operator)!(left, this.#expression(level + 1));
     this.#depth--;
     return left;
   }
@@ -162,9 +163,9 @@ class Parser {
     const key = name.toUpperCase();
     if (key === 'TRUE') return 1;
     if (key === 'FALSE') return 0;
-    if ((FUNCTIONS[key] ?? key === 'DEFINED') && this.#takes('(')) {
+    if ((entryOf(FUNCTIONS, key) ?? key === 'DEFINED') && this.#takes('(')) {
       this.#inFunction++;
-      const value = key === 'DEFINED' ? this.#defined() : FUNCTIONS[key]!(this.#list());
+      const value = key === 'DEFINED' ? this.#defined() : entryOf(FUNCTIONS, key)!(this.#list());
       this.#inFunction--;
       return value;
     }

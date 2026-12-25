@@ -2,6 +2,7 @@
 // Office Art. It is cut wherever a shape has records of BIFF, which are put into the gaps.
 import type { Chart, ChartShape } from '../../../core/chart/model.ts';
 import type { Drawing, Frame, Shape } from '../../../core/drawing/model.ts';
+import { entryOf } from '../../../core/entries.ts';
 import {
   allShapes, CLIENT_ANCHOR, CLIENT_DATA, CLIENT_TEXT, readShapes, writeDrawings as writeArt, writtenFonts, type ArtNumbers,
   type ArtPictureStore, type ArtProps,
@@ -228,7 +229,7 @@ function partsOf(target: DrawingTarget, drawing: Drawing, placed: Placed | undef
   const ofControl = settings && Object.keys(CONTROLS).map(Number).find((kind) => CONTROLS[kind] === settings['objectType']);
   const preset = drawing.type === 'shape' && drawing.geometry && 'preset' in drawing.geometry ? drawing.geometry.preset : '';
   const kind = placed?.kind ?? ofControl ?? KINDS[drawing.type]
-    ?? (drawing.type === 'shape' && drawing.textBox ? KIND.text : PLAIN[preset] ?? KIND.art);
+    ?? (drawing.type === 'shape' && drawing.textBox ? KIND.text : entryOf(PLAIN, preset) ?? KIND.art);
   const tokens = (text: string | undefined): Uint8Array | undefined =>
     (text ? links.formula(text, sheet, { as: 'R' })?.tokens : undefined), action = tokens(macro);
   const common = {
@@ -250,8 +251,8 @@ function controlOf(
 
 function pictureOf(drawing: Drawing, target: DrawingTarget, media: Workbook['media']): PictureParts {
   const image = drawing.type === 'picture' || drawing.type === 'object' ? drawing.image : undefined;
-  const metafile = /emf|wmf|pict/.test(media[image?.media ?? '']?.type ?? '');
-  const data = drawing.type === 'object' && drawing.data !== undefined ? media[drawing.data]?.data : undefined;
+  const metafile = /emf|wmf|pict/.test(entryOf(media, image?.media ?? '')?.type ?? '');
+  const data = drawing.type === 'object' && drawing.data !== undefined ? entryOf(media, drawing.data)?.data : undefined;
   if (drawing.type !== 'object' || !data) return { ...(metafile && { metafile }) };
   const { program = '', icon } = drawing;
   return { metafile, embedded: { program, storage: target.embed(data, program), ...(icon && { icon }) } };

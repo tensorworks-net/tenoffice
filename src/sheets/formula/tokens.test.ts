@@ -32,6 +32,7 @@ test('sheets go with what they are in front of', () => {
 });
 
 test('errors, and places that were lost', () => {
+  expect(show('#REF!Total*2')).toEqual(['error #REF!Total', 'operator *', 'number 2']);
   expect(show('#N/A+Sheet1!#REF!+#REF!A1+#DIV/0!')).toEqual(['error #N/A', 'operator +', 'error Sheet1!#REF!', 'operator +', 'error #REF!A1', 'operator +', 'error #DIV/0!']);
 });
 

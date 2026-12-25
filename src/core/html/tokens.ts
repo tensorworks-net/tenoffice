@@ -1,4 +1,5 @@
 // HTML's text cut into tags, text and comments, the way browsers do it (§13.2.5 of the standard): nothing is an error.
+import { setEntry } from '../entries.ts';
 import { entity, oldEntity } from './entities.ts';
 
 export interface HtmlHandler {
@@ -49,7 +50,7 @@ export function scanHtml(source: string, handler: HtmlHandler): void {
       if (!match) break;
       at = ATTRIBUTE.lastIndex;
       const [, key, double, single, bare] = match, attribute = caseMatters ? key! : key!.toLowerCase();
-      if (!(attribute in attributes)) attributes[attribute] = decodeEntities(double ?? single ?? bare ?? '', true);
+      if (!(Object.hasOwn(attributes, attribute))) setEntry(attributes, attribute, decodeEntities(double ?? single ?? bare ?? '', true));
       const after = source[at];
       if ((after === '"' || after === "'") && source.slice(match.index, at).trimEnd().endsWith('=')) return; // a quote that never closes: what follows is lost, as in browsers
     }

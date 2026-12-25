@@ -2,6 +2,7 @@
 // plays them; those that need depth or many small pieces are shown by a flat one that moves the same way.
 import type { Rgba } from '../../core/color.ts';
 import { transformPath } from '../../core/drawing/geometry/path.ts';
+import { entryOf } from '../../core/entries.ts';
 import { multiply, rectPath, rotation, solid, translation, type GroupItem, type Matrix, type PathData, type Scene } from '../../core/paint/scene.ts';
 import type { Transition } from '../model.ts';
 import { MASKS, wheel, type Mask } from './masks.ts';
@@ -17,7 +18,7 @@ export const transitionSeconds = ({ type, duration, speed = 'fast' }: Transition
 export function paintTransition({ type, options = {} }: Transition, share: number, before: Scene, after: Scene, size: Size): Scene {
   if (share <= 0) return before;
   if (share >= 1) return after;
-  return (KINDS[type] ?? KINDS['fade']!)(options)(share, before, after, size);
+  return (entryOf(KINDS, type) ?? KINDS['fade']!)(options)(share, before, after, size);
 }
 
 // ---- pieces to make them of ----
@@ -101,12 +102,12 @@ const drop: Passage = (share, before, after, size) => { // the old one falls out
 // ---- the kinds ----
 
 const WAYS: Readonly<Record<string, Way>> = { l: [-1, 0], r: [1, 0], u: [0, -1], d: [0, 1], lu: [-1, -1], ru: [1, -1], ld: [-1, 1], rd: [1, 1] };
-const wayOf = ({ dir = 'l' }: Options): Way => WAYS[dir] ?? WAYS['l']!;
+const wayOf = ({ dir = 'l' }: Options): Way => entryOf(WAYS, dir) ?? WAYS['l']!;
 const WIPES: Readonly<Record<string, Mask>> = { l: MASKS.fromRight, r: MASKS.fromLeft, u: MASKS.fromBottom, d: MASKS.fromTop }; // named for the way they go
 const STRIPS: Readonly<Record<string, Mask>> = { lu: MASKS.stripsLeftUp, ru: MASKS.stripsRightUp, ld: MASKS.stripsLeftDown, rd: MASKS.stripsRightDown };
 const isUpright = ({ dir }: Options): boolean => dir === 'vert';
 const plain = (passage: Passage) => (): Passage => passage;
-const wipe = ({ dir = 'l' }: Options): Passage => through(WIPES[dir] ?? MASKS.fromRight);
+const wipe = ({ dir = 'l' }: Options): Passage => through(entryOf(WIPES, dir) ?? MASKS.fromRight);
 const pushed = (options: Options): Passage => push(wayOf(options));
 const cubed = (options: Options): Passage => cube(wayOf(options));
 const parted = plain(through(MASKS.barnOutVertical));
@@ -123,13 +124,13 @@ const KINDS: Readonly<Record<string, (options: Options) => Passage>> = {
   comb: (options) => comb(!isUpright(options)),
   circle: plain(through(MASKS.circleOut)), diamond: plain(through(MASKS.diamondOut)), plus: plain(through(MASKS.plusOut)), wedge: plain(through(MASKS.wedge)),
   dissolve: plain(through(MASKS.dissolve)), random: plain(fade), newsflash: plain(newsflash),
-  strips: ({ dir = 'lu' }) => through(STRIPS[dir] ?? MASKS.stripsLeftUp), wheel: ({ spokes }) => through(wheel(Number(spokes) || 4)), wheelReverse: ({ spokes }) => through(wheel(Number(spokes) || 1, true)),
+  strips: ({ dir = 'lu' }) => through(entryOf(STRIPS, dir) ?? MASKS.stripsLeftUp), wheel: ({ spokes }) => through(wheel(Number(spokes) || 4)), wheelReverse: ({ spokes }) => through(wheel(Number(spokes) || 1, true)),
   zoom: ({ dir = 'out' }) => through(dir === 'in' ? MASKS.boxIn : MASKS.boxOut),
 
   // 2010
   flash: plain((share, before, after, size) => [...(share < 0.2 ? before : after), cover(WHITE, size, share < 0.2 ? share * 5 : (1 - share) / 0.8)]),
   reveal: ({ dir = 'l', thruBlk }) => (thruBlk === '1' || thruBlk === 'true' ? by(BLACK) : (share, before, after, size) => {
-    const way = times(WAYS[dir] ?? WAYS['l']!, 0.05);
+    const way = times(entryOf(WAYS, dir) ?? WAYS['l']!, 0.05);
     return halves((at, old, _, room) => [cover(WHITE, room), group([moved(old, times(way, at), room)], { opacity: 1 - at })], (at, _, fresh, room) => [cover(WHITE, room), group([moved(fresh, times(way, at - 1), room)], { opacity: at })])(share, before, after, size);
   }),
   pan: pushed, conveyor: pushed, gallery: pushed, ferris: pushed, prism: cubed, flip: ({ dir }) => flip(dir !== 'u' && dir !== 'd'), switch: plain(flip(true)),

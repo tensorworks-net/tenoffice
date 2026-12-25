@@ -1,5 +1,6 @@
 // A row of a formula: letters, signs and structures next to each other, with room between them by what they are to each
 // other, as TeX has it, which Word follows.
+import { entryOf } from '../../entries.ts';
 import { rectPath, type Paint, type PathCommand } from '../../paint/scene.ts';
 import type { TextStyle } from '../../text/layout.ts';
 import { classOf, hasLetterForms, SPACES, styledLetter, TYPED, type CharacterClass } from '../characters.ts';
@@ -93,7 +94,7 @@ const stopsOf = (characters: readonly string[], edges: readonly number[], start:
 function signAtoms(run: MathRun, looked: Looked, face: Face, start: number, beside: Beside): Atom[] {
   const { look, setting } = looked, size = sizeOf(setting), { env } = setting;
   const atoms: Atom[] = [], characters = Array.from(run.text), bold = run.style === 'bold' || run.style === 'boldItalic';
-  const shown = characters.map((character) => styledLetter(TYPED[character] ?? character, run.style, run.script));
+  const shown = characters.map((character) => styledLetter(entryOf(TYPED, character) ?? character, run.style, run.script));
   // Signs have no bold form of their own, so those of a bold font are taken, or are made.
   const signFace = bold ? faceOf(env.fonts, face.family, { bold: true }) : face;
 
@@ -119,7 +120,7 @@ function signAtoms(run: MathRun, looked: Looked, face: Face, start: number, besi
     finish();
     if (character === '\v') atoms.push({ box: EMPTY, start: offset, end, newLine: true });
     else {
-      const width = SPACES[character], { box } = width === undefined ? letterBox(signFace, [shown[i]!], size, setting.level, look) : { box: { ...EMPTY, width: width * size } };
+      const width = entryOf(SPACES, character), { box } = width === undefined ? letterBox(signFace, [shown[i]!], size, setting.level, look) : { box: { ...EMPTY, width: width * size } };
       const wrap = !run.literal && (kind === 'binary' || kind === 'relation');
       atoms.push({ box, left: kind, right: kind, start: offset, end, sign: shown[i]!, ...(kind === 'ordinary' && { plain: true }), ...(wrap && { wrap: 'operator' }) });
     }

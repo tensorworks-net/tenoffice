@@ -3,6 +3,7 @@
 import { Draft, everyDrawing, placedIn, type DrawingSelection } from '../../core/drawing/edit/index.ts';
 import type { Drawing } from '../../core/drawing/model.ts';
 import type { Path } from '../../core/document/op.ts';
+import { entryOf } from '../../core/entries.ts';
 import type { CommentAuthor, Layout, Master, Presentation, Slide, SlideBase } from '../model.ts';
 import { forgetShapes, sheetOfDrawing } from './animations.ts';
 import { mapUses, mediaOf } from './carry.ts';
@@ -15,14 +16,14 @@ export interface Clip {
   readonly from?: string;                  // which document it is from, as the application names it: pasted there, links go on leading to its slides
 }
 
-const only = <T>(all: Readonly<Record<string, T>>, ids: Iterable<string>): Record<string, T> => Object.fromEntries([...new Set(ids)].flatMap((id) => { const item = all[id]; return item === undefined ? [] : [[id, item]]; }));
+const only = <T>(all: Readonly<Record<string, T>>, ids: Iterable<string>): Record<string, T> => Object.fromEntries([...new Set(ids)].flatMap((id) => { const item = entryOf(all, id); return item === undefined ? [] : [[id, item]]; }));
 
 // A presentation of some slides, with nothing in it that they do not need. For saving a selection as a file, too.
 export function presentationOf(document: Presentation, slides: readonly Slide[]): Presentation {
   const { layouts, masters, themes, tableStyles, defaultTableStyle, commentAuthors, notesMaster: notes } = document;
   const { width, height, notesWidth, notesHeight, defaultText, hideTitleFooters, rtl, masterOrder } = document;
-  const first = masterOrder.find((id) => masters[id]) ?? Object.keys(masters)[0];
-  const standing = new Set(slides.map(({ layout }) => layouts[layout]?.master ?? first).filter((id) => id !== undefined)), under: Record<string, Master> = only(masters, standing);
+  const first = masterOrder.find((id) => entryOf(masters, id)) ?? Object.keys(masters)[0];
+  const standing = new Set(slides.map(({ layout }) => entryOf(layouts, layout)?.master ?? first).filter((id) => id !== undefined)), under: Record<string, Master> = only(masters, standing);
   const own: Record<string, Layout> = only(layouts, [...slides.map(({ layout }) => layout), ...Object.values(under).flatMap((master) => master.layouts)]);
   const notesMaster = slides.some((slide) => slide.notes) ? notes : undefined;
   const authors: Record<string, CommentAuthor> = only(commentAuthors ?? {}, slides.flatMap(({ comments = [] }) => comments.map(({ author }) => author)));
@@ -57,4 +58,4 @@ export function copyDrawings(document: Presentation, selection: DrawingSelection
   return { kind: 'drawings', content: presentationOf(document, draft.document.slides), ...labeled(from) };
 }
 
-const layoutAt = ({ layouts, masters }: Presentation, [list, id]: Path): string => (list === 'layouts' ? String(id) : masters[String(id)]?.layouts[0] ?? Object.keys(layouts)[0] ?? '');
+const layoutAt = ({ layouts, masters }: Presentation, [list, id]: Path): string => (list === 'layouts' ? String(id) : entryOf(masters, String(id))?.layouts[0] ?? Object.keys(layouts)[0] ?? '');

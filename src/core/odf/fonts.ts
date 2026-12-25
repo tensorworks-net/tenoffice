@@ -1,5 +1,6 @@
 // The fonts of a document: <office:font-face-decls> (§3.14), and those that are in the file, as they are.
 import type { FontInfo } from '../document/document.ts';
+import { entryOf, setEntry } from '../entries.ts';
 import { child, elements, xml, type XmlElement } from '../package/xml.ts';
 import { familyOf } from './character.ts';
 import type { OdfMediaReader } from './media.ts';
@@ -34,7 +35,7 @@ export function readFonts(faces: Iterable<XmlElement>, file: OdfFile, media: Odf
       family: FAMILIES.read(attributes['style:font-family-generic']), pitch: PITCHES.read(attributes['style:font-pitch']), panose: attributes['svg:panose-1']?.split(/\s+/).map((digit) => Number(digit).toString(16).padStart(2, '0')).join('').toUpperCase(),
       charset: attributes['style:font-charset'] === 'x-symbol' ? '02' : undefined, embedded: Object.keys(embedded).length ? embedded : undefined,
     });
-    if (Object.keys(info).length && (!fonts[name] || info.embedded)) fonts[name] = { ...fonts[name], ...info };
+    if (Object.keys(info).length && (!entryOf(fonts, name) || info.embedded)) setEntry(fonts, name, { ...entryOf(fonts, name), ...info });
   }
   return Object.keys(fonts).length ? fonts : undefined;
 }
@@ -42,7 +43,7 @@ export function readFonts(faces: Iterable<XmlElement>, file: OdfFile, media: Odf
 export function describeFonts(fonts: Readonly<Record<string, FontInfo>> = {}, out: OdfOutput): void {
   for (const [name, { alternative, family, pitch, panose, charset, embedded }] of Object.entries(fonts)) {
     const sources = (Object.entries(embedded ?? {}) as [Slot, string][]).flatMap(([slot, id]) => {
-      const link = out.media.all[id]?.type === POWERPOINT_FONT ? undefined : out.media.link(id, undefined, 'Fonts');
+      const link = entryOf(out.media.all, id)?.type === POWERPOINT_FONT ? undefined : out.media.link(id, undefined, 'Fonts');
       const { 'xlink:href': href, 'xlink:type': type } = link?.attributes ?? {};
       return link ? [xml('svg:font-face-uri', { 'xlink:href': href, 'xlink:type': type, 'loext:font-style': /italic/i.test(slot) ? 'italic' : 'normal', 'loext:font-weight': /bold/i.test(slot) ? 'bold' : 'normal' }, link.children, xml('svg:font-face-format', { 'svg:string': 'truetype' }))] : [];
     });

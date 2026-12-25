@@ -2,6 +2,7 @@
 // same place, that names the first one of its thread.
 import type { Edit, Op, Path } from '../../core/document/op.ts';
 import { newId, setProps } from '../../core/document/patch.ts';
+import { entryOf } from '../../core/entries.ts';
 import { edited, isCaret, mapSelection, select, selectWord, textsIn, type TextRange, type TextSelection } from '../../core/text/edit/index.ts';
 import { embeds, richText, type RichText } from '../../core/text/text.ts';
 import type { Comment, CommentEnd, CommentStart, WordDocument } from '../model.ts';
@@ -19,16 +20,16 @@ export interface CommentAt extends TextRange {
 export function commentsIn(document: WordDocument): CommentAt[] {
   const places = placesOf(document), answers = new Map<string, { id: string; comment: Comment }[]>();
   for (const id of places.keys()) {
-    const comment = document.comments[id]!, root = rootOf(document, id);
+    const comment = entryOf(document.comments, id)!, root = rootOf(document, id);
     if (root !== id) answers.set(root, [...(answers.get(root) ?? []), { id, comment }]);
   }
   const byDate = (a: { comment: Comment }, b: { comment: Comment }): number => (a.comment.date ?? '').localeCompare(b.comment.date ?? '');
-  return [...places].flatMap(([id, range]) => (rootOf(document, id) === id ? [{ ...range, id, comment: document.comments[id]!, answers: (answers.get(id) ?? []).sort(byDate) }] : []));
+  return [...places].flatMap(([id, range]) => (rootOf(document, id) === id ? [{ ...range, id, comment: entryOf(document.comments, id)!, answers: (answers.get(id) ?? []).sort(byDate) }] : []));
 }
 
 function rootOf(document: WordDocument, id: string): string {
   const seen = new Set<string>();
-  for (let parent = document.comments[id]?.parent; parent !== undefined && document.comments[parent] && !seen.has(parent); parent = document.comments[id]?.parent) {
+  for (let parent = entryOf(document.comments, id)?.parent; parent !== undefined && entryOf(document.comments, parent) && !seen.has(parent); parent = entryOf(document.comments, id)?.parent) {
     seen.add(parent);
     id = parent;
   }
@@ -41,7 +42,7 @@ function placesOf(document: WordDocument): Map<string, TextRange> {
   for (const { path, text } of textsIn({ body: document.body, headers: document.headers })) {
     for (const { offset, embed } of embeds(text)) {
       const { type, id } = embed as CommentStart | CommentEnd;
-      if ((type !== 'commentStart' && type !== 'commentEnd') || !document.comments[id]) continue;
+      if ((type !== 'commentStart' && type !== 'commentEnd') || !entryOf(document.comments, id)) continue;
       const start = starts.get(id);
       if (type === 'commentStart') starts.set(id, { path, offset });
       else found.set(id, start?.path === path ? { path, from: start.offset + 1, to: offset } : { path, from: offset, to: offset });
@@ -100,7 +101,7 @@ export function addComment(document: WordDocument, selection: TextSelection, who
 // Answers a comment, or another answer to it.
 export function answerComment(document: WordDocument, to: string, who: Who, text: string | RichText): Omit<CommentEdit, 'selection'> {
   const parent = rootOf(document, to), place = placesOf(document).get(parent), id = newId('c', document.comments);
-  if (!document.comments[parent] || !place) return { id: parent, ops: [] };
+  if (!entryOf(document.comments, parent) || !place) return { id: parent, ops: [] };
   const { content, ops } = contentOf(document, text), { path, from, to: end } = place;
   // The end of the first one is at `end`, that of the answer goes behind it.
   const markers = edited(path, [{ at: from, insert: [{ insert: startOf(id) }] }, { at: end + 1, insert: [{ insert: endOf(id) }] }]);
@@ -108,7 +109,7 @@ export function answerComment(document: WordDocument, to: string, who: Who, text
 }
 
 export const resolveComment = (document: WordDocument, id: string, resolved = true): Op[] =>
-  (document.comments[rootOf(document, id)] ? setProps<Comment>(document, ['comments', rootOf(document, id)], { resolved: resolved || null }) : []);
+  (entryOf(document.comments, rootOf(document, id)) ? setProps<Comment>(document, ['comments', rootOf(document, id)], { resolved: resolved || null }) : []);
 
 // Deletes a comment with its answers, or an answer. All of them if none is named.
 export function deleteComments(document: WordDocument, ...which: readonly string[]): Op[] {

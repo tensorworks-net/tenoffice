@@ -1,5 +1,6 @@
 // An equation in LaTeX, with what amsmath and amssymb add to it. All of the structure is there; how wide things are, and the
 // colors, are not.
+import { entryOf } from '../../entries.ts';
 import { BRACKETS, classOf, markOf, plainLetter } from '../characters.ts';
 import { isHiddenPart, isStructure, type Equation, type LetterScript, type LetterStyle, type MathNode, type MathRun, type Matrix, type Row, type Structure } from '../model.ts';
 import { accentName, nameOf } from '../linear/symbols.ts';
@@ -30,7 +31,7 @@ const ESCAPED: Readonly<Record<string, string>> = { '#': '\\#', $: '\\$', '%': '
 const SPACES = new Map([...SPACE_COMMANDS].reverse().filter(([, character]) => character).map(([command, character]) => [character, `\\${command}`]));
 
 function character(text: string): string {
-  const escaped = ESCAPED[text] ?? SPACES.get(text);
+  const escaped = entryOf(ESCAPED, text) ?? SPACES.get(text);
   if (escaped !== undefined) return escaped;
   const name = text.codePointAt(0)! > 126 ? nameOf(text) : undefined;
   return name ? `\\${name}` : text;
@@ -39,9 +40,9 @@ const textMode = (text: string): string => text.replace(/[#$%&_{}]/g, '\\$&').re
 
 const commandFor = (style: LetterStyle, script: LetterScript): string | undefined => {
   if (script === 'roman' && style === 'italic') return undefined;
-  const same = (command: string): boolean => (LETTERS[command]!.script ?? 'roman') === script && LETTERS[command]!.style === style;
+  const same = (command: string): boolean => (entryOf(LETTERS, command)!.script ?? 'roman') === script && entryOf(LETTERS, command)!.style === style;
   const commands = Object.keys(LETTERS);
-  return commands.find(same) ?? commands.find((command) => (LETTERS[command]!.script ?? 'roman') === script);
+  return commands.find(same) ?? commands.find((command) => (entryOf(LETTERS, command)!.script ?? 'roman') === script);
 };
 
 function run({ text, normal, style = 'italic', script = 'roman' }: MathRun): string {
@@ -84,7 +85,7 @@ const isSingle = (nodes: Row): boolean => nodes.length === 1 && ((nodes[0]!.type
 const base = (nodes: Row): string => (isSingle(nodes) ? row(nodes) : braced(nodes));
 
 const BRACKET_NAMES: Readonly<Record<string, string>> = { '': '.', '{': '\\{', '}': '\\}', '|': '|', '‖': '\\|', '/': '/', '\\': '\\backslash' };
-const bracket = (text: string): string => BRACKET_NAMES[text] ?? (nameOf(text) && !/[()[\]]/.test(text) ? `\\${nameOf(text)}` : text);
+const bracket = (text: string): string => entryOf(BRACKET_NAMES, text) ?? (nameOf(text) && !/[()[\]]/.test(text) ? `\\${nameOf(text)}` : text);
 
 const FRACTIONS = { bar: 'frac', noBar: 'genfrac', skewed: 'sfrac', linear: '' } as const;
 
@@ -98,12 +99,12 @@ function matrixText(matrix: Matrix, name: string): string {
 function delimiterText({ open = '(', close = ')', separator = '|', parts }: Extract<Structure, { type: 'delimiter' }>): string {
   const [first] = parts, inner = first?.length === 1 && parts.length === 1 ? first[0] : undefined;
   if (inner?.type === 'matrix') {
-    const name = Object.keys(ENVIRONMENTS).find((each) => ENVIRONMENTS[each]!.open === open && ENVIRONMENTS[each]!.close === close && each !== 'cases' && /matrix$/.test(each));
+    const name = Object.keys(ENVIRONMENTS).find((each) => entryOf(ENVIRONMENTS, each)!.open === open && entryOf(ENVIRONMENTS, each)!.close === close && each !== 'cases' && /matrix$/.test(each));
     if (name) return matrixText(inner, name);
   }
   if (inner?.type === 'array' && open === '{' && !close) return `\\begin{cases}${inner.rows.map((each) => row(each).replace('&', ' & ')).join(' \\\\ ')}\\end{cases}`;
   if (inner?.type === 'fraction' && inner.kind === 'noBar' && open === '(' && close === ')') return `\\binom${braced(inner.numerator)}${braced(inner.denominator)}`;
-  const isPlain = BRACKETS[open] === close && parts.every((part) => part.every((each) => each.type === 'run' || (each.type === 'script' && !each.base.some(isStructure))));
+  const isPlain = entryOf(BRACKETS, open) === close && parts.every((part) => part.every((each) => each.type === 'run' || (each.type === 'script' && !each.base.some(isStructure))));
   const between = isPlain ? (separator === '|' ? '\\mid' : character(separator)) : `\\middle${bracket(separator)}`;
   return together([`${isPlain ? '' : '\\left'}${bracket(open)}`, ...parts.flatMap((part, i) => [...(i ? [between] : []), row(part)]), `${isPlain ? '' : '\\right'}${bracket(close)}`]);
 }
@@ -146,9 +147,9 @@ function structure(one: Structure): string {
       return `\\${one.position === 'below' ? 'underset' : 'overset'}${braced(one.limit)}${braced(one.base)}`;
     }
     case 'group': {
-      const { mark = '⏟', position = 'bottom' } = one, name = Object.keys(OVER_AND_UNDER).find((each) => OVER_AND_UNDER[each]!.mark === mark);
+      const { mark = '⏟', position = 'bottom' } = one, name = Object.keys(OVER_AND_UNDER).find((each) => entryOf(OVER_AND_UNDER, each)!.mark === mark);
       if (name) return `\\${name}${braced(one.base)}`;
-      const arrow = Object.keys(ARROWS).find((each) => ARROWS[each] === mark);
+      const arrow = Object.keys(ARROWS).find((each) => entryOf(ARROWS, each) === mark);
       if (arrow) return `\\${arrow}${position === 'top' ? `[${row(one.base)}]{}` : braced(one.base)}`;
       return `\\${position === 'top' ? 'overset' : 'underset'}{${character(mark)}}${braced(one.base)}`;
     }

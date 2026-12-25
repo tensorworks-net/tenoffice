@@ -1,5 +1,6 @@
 // UnicodeMath in tokens. They come from text, or from a row in which someone has typed: what is built there already, and
 // words, are tokens too. Brackets are matched here, so that the reader never has to go back.
+import { entryOf } from '../../entries.ts';
 import { BRACKETS, classOf, hasLetterForms, plainLetter } from '../characters.ts';
 import type { MathNode, MathRun, Row } from '../model.ts';
 import { ABOVE, BEGIN, BELOW, END, LEFT, OF, OVER, RIGHT, SEPARATOR, SIGN_NAMES } from './signs.ts';
@@ -41,7 +42,7 @@ function read(text: string, look: Look, isExact: boolean, tokens: Token[]): void
     if (character === '\\') {
       const name = /^[A-Za-z]+/.exec(characters.slice(i + 1, i + 40).join(''))?.[0], next = characters[i + 1];
       if (name) {
-        const known = SIGN_NAMES[name] ?? ACCENTS[name] ?? characterNamed(name);
+        const known = entryOf(SIGN_NAMES, name) ?? entryOf(ACCENTS, name) ?? characterNamed(name);
         if (known) {
           i += name.length + (characters[i + name.length + 1] === ' ' ? 1 : 0);
           tokens.push(signToken(known, look));
@@ -76,7 +77,7 @@ function read(text: string, look: Look, isExact: boolean, tokens: Token[]): void
   }
 }
 
-const isPipe = (character: string): boolean => BRACKETS[character] === character;
+const isPipe = (character: string): boolean => entryOf(BRACKETS, character) === character;
 
 function signToken(text: string, look: Look): Token {
   if (text === LEFT || text === RIGHT) return { text, look, bracket: '', ...(text === RIGHT && { closes: true }) };

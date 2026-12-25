@@ -1,6 +1,7 @@
 // Typing in a Word document: the common commands, and what Word does differently in lists, cells, fields and content controls.
 import { chain, type Path } from '../../core/document/op.ts';
 import { setProps } from '../../core/document/patch.ts';
+import { entryOf } from '../../core/entries.ts';
 import {
   caret, deleteBackward as backward, deleteForward as forward, deleteSelection as deleteText, deletion, edited, isCaret, markersIn, pairAround, paragraphsIn,
   rangeOf, select, splitParagraph, stepFrom, textOf, typeText as type, type Pair, type ParagraphAt, type TextEdit, type TextSelection, type Unit,
@@ -80,8 +81,8 @@ export function enter(document: WordDocument, selection: TextSelection): TextEdi
     const around = table.slice(0, -1);
     return { ops: edited(around, [{ at: 0, insert: [{ insert: '\n' }] }]), selection: caret(around, 0) };
   }
-  const style = props.style ?? defaultStyle(document), next = style === undefined ? undefined : document.styles[style]?.next;
-  if (next === undefined || next === style || !document.styles[next]) return splitParagraph(document, selection);
+  const style = props.style ?? defaultStyle(document), next = style === undefined ? undefined : entryOf(document.styles, style)?.next;
+  if (next === undefined || next === style || !entryOf(document.styles, next)) return splitParagraph(document, selection);
   return splitParagraph(document, selection, { props: next === defaultStyle(document) ? {} : { style: next } });
 }
 
@@ -91,7 +92,7 @@ const reformat = (path: Path, { start, end }: ParagraphAt, paragraph: Patch<Para
 // What takes a paragraph out of its list, also when that comes from its style. The style for list items goes with the list.
 export function unlisted(document: WordDocument, props: ParagraphProps): Patch<ParagraphProps> {
   const { list: _, ...rest } = props;
-  const isItem = props.style !== undefined && document.styles[props.style]?.name.toLowerCase() === 'list paragraph';
+  const isItem = props.style !== undefined && entryOf(document.styles, props.style)?.name.toLowerCase() === 'list paragraph';
   return { ...(isItem && { style: null }), list: listOf(document, rest) ? NO_LIST : null };
 }
 

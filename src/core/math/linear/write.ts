@@ -1,5 +1,6 @@
 // An equation as a line of text, in UnicodeMath: x^2/(a+b), √x, ∑_(k=0)^n▒x_k. It is what one types in Word, and what
 // people read who see only the text.
+import { entryOf } from '../../entries.ts';
 import { BRACKETS, classOf, markOf, plainLetter, styledLetter } from '../characters.ts';
 import { isHiddenPart, isStructure, type Equation, type MathNode, type MathRun, type Phantom, type Row, type Structure } from '../model.ts';
 import { ABOVE, APPLY, ARRAY, ATOP, BEGIN, BELOW, BORDER, BORDER_FLAGS, BOX, END, FUNCTIONS, GROUPS, LEFT, LINEAR, MATRIX, OF, OVER, OVERBAR, PHANTOMS, RIGHT, SEPARATOR, SKEWED,
@@ -102,7 +103,7 @@ export function toLinear(source: Equation | Row, { exact = false }: LinearOption
       }
       case 'limit': {
         const below = node.position === 'below', [brace] = node.base; // braces have their labels as scripts
-        const isLabel = node.base.length === 1 && brace?.type === 'group' && (brace.mark ?? '⏟') in GROUPS && (brace.position === 'top') !== below;
+        const isLabel = node.base.length === 1 && brace?.type === 'group' && Object.hasOwn(GROUPS, (brace.mark ?? '⏟')) && (brace.position === 'top') !== below;
         return isLabel ? `${one(brace)}${below ? '_' : '^'}${argument(node.limit)}` : `${base(node.base)}${below ? BELOW : ABOVE}${argument(node.limit)}`;
       }
       case 'group': {
@@ -120,7 +121,7 @@ export function toLinear(source: Equation | Row, { exact = false }: LinearOption
 const isName = (row: Row): boolean => row.length === 1 && row[0]!.type === 'run' && (row[0]!.style === 'plain' || row[0]!.normal === true);
 
 function delimited(open: string, text: string, close: string): string {
-  const isPair = BRACKETS[open] === close && open !== close, isBar = open === close && BRACKETS[open] === close && !text.includes(open);
+  const isPair = entryOf(BRACKETS, open) === close && open !== close, isBar = open === close && entryOf(BRACKETS, open) === close && !text.includes(open);
   if (isPair || isBar) return `${open}${text}${close}`;
   const left = !open ? LEFT : classOf(open) === 'open' ? open : `${LEFT}${open}`, right = !close ? RIGHT : classOf(close) === 'close' ? close : `${RIGHT}${close}`;
   return `${left}${text}${right}`;

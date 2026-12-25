@@ -1,4 +1,6 @@
 // The effects that people choose from: PowerPoint's numbers for them and LibreOffice's names.
+import { entryOf } from '../../core/entries.ts';
+
 type Class = 'entr' | 'exit' | 'emph' | 'path' | 'mediacall' | 'verb';
 
 // By number, from 1 on
@@ -41,7 +43,7 @@ export interface Preset { readonly class: string; readonly id: number; readonly 
 const plain = (name: string): string => name.trim().toLowerCase().replace(/[\s_]+/g, '-');
 
 export function readPreset(kind: string | undefined, name = '', subtype?: string): Preset | undefined {
-  const own = CLASSES[kind ?? ''];
+  const own = entryOf(CLASSES, kind ?? '');
   if (!own) return undefined;
   const id = (NAMES[own[0]]?.indexOf(plain(name).replace(/^ooo-[a-z]+-/, '')) ?? -1) + 1, said = plain(subtype ?? '');
   const number = /^\d+$/.test(said) ? Number(said) : numberOf(OWN[id], said) ?? numberOf(DIRECTIONS, said);
@@ -49,7 +51,7 @@ export function readPreset(kind: string | undefined, name = '', subtype?: string
 }
 
 export function writePreset({ class: kind, id, subtype }: Preset): Readonly<Record<string, string | undefined>> {
-  const own = CLASS_NAMES[kind], name = own && NAMES[kind as Class]?.[id - 1];
+  const own = entryOf(CLASS_NAMES, kind), name = own && NAMES[kind as Class]?.[id - 1];
   if (!own) return {};
   return {
     'presentation:preset-class': own.name, 'presentation:preset-id': name && name !== '-' ? `ooo-${own.prefix}-${name}` : undefined,

@@ -53,7 +53,7 @@ test('children of a group are where the group puts them, in its fill, and are re
   const items = paint(group), [fill] = paths(items), holder = items.find((item): item is GroupItem => item.type === 'group' && item.items.includes(fill!))!;
   expect(colorOf(fill)).toEqual([255, 0, 0, 1]);
   expect(holder.transform).toEqual([-1, 0, 0, 1, 280, 20]);
-  const text = items.find((item): item is GroupItem => item.type === 'group' && item.items.some(({ type }) => type === 'text'))!;
+  const text = items.find((item): item is GroupItem => item.type === 'group' && item.items.some((inner) => inner.type === 'group' && inner.tag?.role === 'P'))!;
   expect(text.transform!.slice(0, 4)).toEqual([1, 0, 0, 1]);
 });
 
@@ -248,6 +248,16 @@ test('a shape without a fill is hit on its line and its text only', () => {
   expect(at(shape({ geometry: { preset: 'ellipse' }, fill: red }), 2, 2)).toBeUndefined();
   expect(at(shape({ fill: red }, { rotation: 90 }), 50, 70)).toBe('fill');
   expect(at(shape({ fill: red }, { rotation: 90 }), 5, 25)).toBeUndefined();
+});
+
+test('when one child of a group changes, the others are not painted again, unless they share a fill or have moved', () => {
+  const children = ['1', '2', '3'].map((id, i) => shape({ id, fill: red }, { x: 10 * i, y: 0, width: 10, height: 10 })), [first, , last] = children;
+  const group: Group = { type: 'group', id: '9', frame: { x: 5, y: 5, width: 30, height: 10 }, inner: { x: 0, y: 0, width: 30, height: 10 }, children };
+  const scenes = (one: Group): readonly Item[] => (paintDrawing(one, environment)[0] as GroupItem).items, before = scenes(group);
+  const after = scenes({ ...group, children: [first!, shape({ id: '2', fill: red }), last!] });
+  expect(after.map((item) => before.includes(item))).toEqual([true, false, true]);
+  expect(scenes({ ...group, frame: { ...group.frame!, x: 6 } }).some((item) => before.includes(item))).toBe(false);
+  expect(scenes({ ...group, fill: red }).some((item) => before.includes(item))).toBe(false);
 });
 
 test('what is on top is found first, with the groups it is in', () => {
@@ -453,4 +463,14 @@ describe('equations in the text of a shape', () => {
     const [text] = paint(shape({ text: richText([paragraph([equation('a+b')])]) })).filter((item) => item.type === 'text');
     expect(text).toMatchObject({ text: 'a+b' });
   });
+});
+
+test('those who have it read to them hear paragraphs, titles, rows and cells, and not what is on every slide', () => {
+  const heard = (drawing: Drawing): unknown[] => paint(drawing).flatMap((item) => (item.type === 'group' && item.tag ? [Object.values(item.tag).join(' ')] : []));
+  const text = { blocks: [paragraph('one'), paragraph('two')] };
+  expect(heard(shape({ text }))).toEqual(['P', 'P']);
+  expect(heard(shape({ text: richText('Title'), placeholder: { type: 'centeredTitle' } }))).toEqual(['H1']);
+  expect(heard(shape({ text: richText('7'), placeholder: { type: 'slideNumber' } }))).toEqual(['Artifact', 'P']);
+  expect(heard(table({ parts: { firstRow: true, firstColumn: true } }, [['a', 'b'], ['c', 'd']])))
+    .toEqual(['Table', 'TR', 'TH', 'P', 'TH', 'P', 'TR', 'TH Row', 'P', 'TD', 'P']);
 });

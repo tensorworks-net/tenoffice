@@ -6,7 +6,7 @@ import { type Result, type Verdict, verdictOf } from './measure.ts';
 import { quantile } from './words.ts';
 
 // How the words are measured. A run that did it in another way is not compared with, for the same pages have other scores.
-const MEASURED = 'by the lines they stand on';
+const MEASURED = 'by the lines they stand on, and sheets with the rows and columns that LibreOffice prints';
 
 export interface Run {
   readonly name: string;                   // when it was

@@ -5,7 +5,11 @@ const bytes = (text: string) => new TextEncoder().encode(text);
 const text = (data: Uint8Array) => new TextDecoder().decode(data);
 const XML = '<x/>'.repeat(500);
 const archive = () => writeZip([{ name: 'mimetype', data: bytes('a/b'), store: true }, { name: 'dir/ü.xml', data: bytes(XML) }]);
-const contents = (data: Uint8Array) => Object.fromEntries([...readZip(data)].map(([name, entry]) => [name, text(entry.read())]));
+const contents = (data: Uint8Array) => Object.fromEntries([...readZip(data)].map(([name, entry]) => {
+  const whole = text(entry.read());
+  expect(Array.from(entry.pieces!(), text).join('')).toBe(whole);
+  return [name, whole];
+}));
 const WHOLE = { mimetype: 'a/b', 'dir/ü.xml': XML };
 
 // Where a header with this signature is.
@@ -57,6 +61,11 @@ test('wrong checksums and sizes', () => {
   for (const field of [20, 24]) for (const value of [[0, 0, 0, 0], [5, 0, 0, 0], [0, 0, 0, 0x70]]) expect(contents(patched(data, second + field, ...value))).toEqual(WHOLE);
 });
 
+test('a size that is wrong is noticed after much has been read', () => {
+  const large = Array.from({ length: 50_000 }, (_, i) => `<c>${(i * 7919) % 100_003}</c>`).join(''), data = writeZip([{ name: 'a', data: bytes(large) }]);
+  expect(contents(patched(data, find(data, 'PK\x01\x02') + 20, 0, 0, 2, 0))).toEqual({ a: large });
+});
+
 test('sizes that follow the data', () => {
   // As a writer that streams has it: no sizes in the local header, and the directory cut off.
   const [first, second] = [bytes('one'), bytes('two')].map((data, i) => {
@@ -92,6 +101,17 @@ test('anything else is refused', () => {
   for (const data of [bytes('hello, this is not a zip archive at all'), new Uint8Array(), bytes('PK\x03\x04'), bytes('PK\x05\x06')]) {
     expect(() => readZip(data)).toThrow(ZipError);
   }
+});
+
+test('what was read is written in the compressed form it had, unless it was changed', () => {
+  const data = bytes(Array.from({ length: 900 }, (_, i) => `one${i * i} two `).join('')), quick = writeZip([{ name: 'a', data }], 'fast'), usual = writeZip([{ name: 'a', data }]);
+  const read = readZip(quick).get('a')!.read();
+  expect(quick).not.toEqual(usual);
+  expect(writeZip([{ name: 'a', data: read }])).toEqual(quick);
+  read[0] = 0x4f;
+  expect(contents(writeZip([{ name: 'a', data: read }])).a).toMatch(/^One two/);
+  const wrong = patched(quick, find(quick, 'PK\x01\x02') + 16, 1, 2, 3, 4);
+  expect(contents(writeZip([{ name: 'a', data: readZip(wrong).get('a')!.read() }])).a).toMatch(/^one two/);
 });
 
 test('an archive with nothing in it is one', () => {

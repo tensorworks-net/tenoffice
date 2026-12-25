@@ -1,5 +1,6 @@
 // What text is like where nothing is said. It is needed where something holds for us that does not hold in OpenDocument: the
 // styles of a text document for its shapes, or those of a master's outline for a subtitle.
+import { entryOf } from '../entries.ts';
 import { equal } from '../equal.ts';
 import type { CharacterProps, ParagraphProps } from '../text/properties.ts';
 
@@ -17,12 +18,12 @@ type Values = Readonly<Record<string, unknown>>;
 const pick = <T extends object>(props: T, keep: (key: string, value: unknown) => boolean): T => Object.fromEntries(Object.entries(props).filter(([key, value]) => keep(key, value))) as T;
 
 // What takes back the things that are said below, where they are not the default anyway.
-export const takenBack = <T extends object>(below: T, defaults: T): T => pick(defaults, (key, value) => value !== undefined && (below as Values)[key] !== undefined && !equal((below as Values)[key], value));
+export const takenBack = <T extends object>(below: T, defaults: T): T => pick(defaults, (key, value) => value !== undefined && entryOf(below as Values, key) !== undefined && !equal(entryOf(below as Values, key), value));
 
 // What is not so already. Of fonts, those for the scripts that have another one.
 export function beyond<T extends object>(props: T, below: T): T {
-  const found = pick(props, (key, value) => key === 'style' || !equal(value, (below as Values)[key])), { font } = found as Values, there = (below as Values)['font'];
+  const found = pick(props, (key, value) => key === 'style' || !equal(value, entryOf(below as Values, key))), { font } = found as Values, there = (below as Values)['font'];
   if (!font || !there) return found;
-  const faces = pick(font, (script, face) => face !== (there as Values)[script]);
+  const faces = pick(font, (script, face) => face !== entryOf(there as Values, script));
   return Object.keys(faces).length ? { ...found, font: faces } : pick(found, (key) => key !== 'font');
 }

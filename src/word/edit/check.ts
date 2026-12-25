@@ -9,6 +9,7 @@
 // takes a property away, so what readers have as null has to be NO_LIST. A repair takes away rather than adds, and sets things to what they would be for everybody: when
 // two people repair the same document at the same time, it comes to the same as if one had.
 import { applyAll, type Op, type Path } from '../../core/document/op.ts';
+import { entryOf } from '../../core/entries.ts';
 import { isMarker, Splices, textProblems, textsIn, type Splice } from '../../core/text/edit/index.ts';
 import { NO_LIST } from '../../core/text/properties.ts';
 import { blockStarts, embedAt, embeds, isParagraph, type Embed } from '../../core/text/text.ts';
@@ -61,13 +62,13 @@ function* problemsIn(document: WordDocument): Generator<Problem> {
     for (const { offset, embed } of embeds(text)) {
       if (embed.type === 'table') yield* inTable([...path, offset], offset, path, embed as Table);
       const { id } = embed as Embed & { readonly id?: string };
-      if (embed.type.startsWith('comment') && !document.comments[id!]) yield { message: `${embed.type} of a comment that is not there`, path, fix: { splices: [{ at: offset, delete: 1 }] } };
+      if (embed.type.startsWith('comment') && !entryOf(document.comments, id!)) yield { message: `${embed.type} of a comment that is not there`, path, fix: { splices: [{ at: offset, delete: 1 }] } };
     }
   }
   yield* inSections(document);
   yield* inStyles(document);
   for (const [id, { parent }] of Object.entries(document.comments)) {
-    if (parent !== undefined && !document.comments[parent]) yield { message: 'An answer to a comment that is not there', path: ['comments', id], fix: { ops: [unset(['comments', id, 'parent'])] } };
+    if (parent !== undefined && !entryOf(document.comments, parent)) yield { message: 'An answer to a comment that is not there', path: ['comments', id], fix: { ops: [unset(['comments', id, 'parent'])] } };
   }
 }
 
@@ -117,9 +118,9 @@ function* inStyles({ styles }: WordDocument): Generator<Problem> {
   for (const id of Object.keys(styles).sort()) {
     const seen = new Set<string>();
     let at: string | undefined = id;
-    while (at !== undefined && styles[at] && !fine.has(at) && !seen.has(at)) {
+    while (at !== undefined && entryOf(styles, at) && !fine.has(at) && !seen.has(at)) {
       seen.add(at);
-      at = styles[at]!.basedOn;
+      at = entryOf(styles, at)!.basedOn;
     }
     if (at !== undefined && seen.has(at)) yield { message: 'A style based on itself', path: ['styles', at], fix: { ops: [unset(['styles', at, 'basedOn'])] } };
     seen.forEach((one) => fine.add(one));

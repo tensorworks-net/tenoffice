@@ -4,6 +4,7 @@ import { expect, test } from 'vitest';
 import type { Drawing, Shape, TableFrame } from '../../core/drawing/model.ts';
 import { bytes, concat, findRecord, isContainer, records, writeContainer, writeRecord, type OleRecord } from '../../core/ole/records.ts';
 import { readCfb, readStream, writeCfb } from '../../core/package/cfb.ts';
+import type { CharacterProps } from '../../core/text/properties.ts';
 import { isParagraph, paragraph, richText, run } from '../../core/text/text.ts';
 import { createPresentation } from '../create.ts';
 import type { Presentation, TimeNode } from '../model.ts';
@@ -168,17 +169,31 @@ test('a mark for the date is that of today although the slides show none', () =>
   expect(markText({ type: 'date' }, footers(4), 1)).toBe('12');
 });
 
-// What PowerPoint 2007 made of a title slide with another background: a master of its own with other colors, while the
-// layout beside it says nothing of this.
-test('a layout has the background that its master shows by other colors', async () => {
-  const [id = ''] = Object.keys(blank.layouts), layout = blank.layouts[id]!, line: Drawing = { type: 'shape', id: '90', frame: { x: 0, y: 0, width: 100, height: 10 }, geometry: { preset: 'rect' } };
-  const masters = { [layout.master]: { ...blank.masters[layout.master]!, background: { fill: { type: 'solid', color: { theme: 'bg1' } } } as const } };
-  const file = await write({ ...blank, masters, layouts: { ...blank.layouts, [id]: { ...layout, shapes: [...layout.shapes, line] } } });
-  const storage = readCfb(file), main = readStream(storage, MAIN)!;
-  for (const { type, data } of records(main)) {
-    const scheme = type === T.MainMaster && findRecord(records(data), T.RoundTripCompositeMasterId) && records(data).find((record) => record.type === T.ColorScheme && record.instance === 1);
-    if (scheme) main.set([0, 0x37, 0x68], scheme.data.byteOffset - main.byteOffset);
-  }
-  const found = read(writeCfb({ entries: [...storage.entries].map(([name, content]) => [name, name === MAIN ? main : content] as const) }));
-  expect(Object.values(found.layouts).flatMap(({ background }) => background ?? [])).toMatchObject([{ fill: { type: 'solid', color: { rgb: '003768' } } }]);
+// Every layout that adds something to its master has a master of its own in the old records.
+const line: Drawing = { type: 'shape', id: '90', frame: { x: 0, y: 0, width: 100, height: 10 }, geometry: { preset: 'rect' } };
+
+test('a layout with colors of its own keeps them, for its slides too', async () => {
+  const [id = ''] = Object.keys(blank.layouts), layout = blank.layouts[id]!, theme = Object.values(blank.themes)[0]!, dark = { rgb: '003768' };
+  const found = read(await write({ ...blank, layouts: { ...blank.layouts, [id]: { ...layout, shapes: [...layout.shapes, line], theme: { colors: { ...theme.colors, lt1: dark } } } } }));
+  expect(Object.values(found.layouts).flatMap((one) => one.theme?.colors?.lt1 ?? [])).toEqual([dark]);
+});
+
+test('where the old style and the layout beside it differ to the eye, text that leaves it open has the old one', async () => {
+  const [id = ''] = Object.keys(blank.layouts), layout = blank.layouts[id]!, title = { type: 'centeredTitle' } as const, usual = 44; // the size of titles on the master
+  const styled = async (character: CharacterProps, old = usual) => {
+    const there: Drawing = { type: 'shape', id: '91', frame: { x: 0, y: 20, width: 100, height: 10 }, placeholder: title, listStyle: { levels: [{ character }] }, text: richText('Title') };
+    const slide = { id: '1', layout: id, shapes: [{ type: 'shape', id: '2', placeholder: title, text: richText('One') } as const] };
+    const storage = readCfb(await write({ ...blank, slides: [slide], layouts: { ...blank.layouts, [id]: { ...layout, shapes: [line, there] } } })), main = readStream(storage, MAIN)!;
+    for (const { type, data } of records(main)) {
+      // Without the DrawingML of the shape, which says what is meant
+      if (type === T.Slide) data.forEach((byte, i) => { if (byte === 0x50 && data[i + 1] === 0x4b) data[i] = 0; });
+      const list = type === T.MainMaster ? records(data) : [], style = findRecord(list, T.RoundTripCompositeMasterId) && findRecord(list, T.TextMasterStyle)?.data;
+      if (style) style[style.indexOf(usual)] = old;
+    }
+    const [shape] = read(writeCfb({ entries: [...storage.entries].map(([name, content]) => [name, name === MAIN ? main : content] as const) })).slides[0]!.shapes;
+    return shape?.type === 'shape' ? { style: shape.listStyle?.levels[0]?.character, text: shape.text?.blocks.filter(isParagraph)[0]?.content[0]?.props.size } : undefined;
+  };
+  expect(await styled({}, 20)).toEqual({ style: { size: 20 }, text: undefined });
+  expect(await styled({ size: usual + 0.5, language: 'de-DE' })).toMatchObject({ style: undefined });
+  expect(await styled({ size: 60 })).toEqual({ style: undefined, text: 60 });
 });

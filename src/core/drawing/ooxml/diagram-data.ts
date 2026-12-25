@@ -2,6 +2,7 @@
 // each with its text. ECMA-376 part 1, 21.4.3. What the outline does not have stays as it was in the file: the transitions
 // from point to point with their texts, and what somebody changed on single boxes.
 import type { Media } from '../../document/document.ts';
+import { entryOf } from '../../entries.ts';
 import { Package } from '../../package/opc.ts';
 import { child, elements, parseXml, xml, type XmlElement } from '../../package/xml.ts';
 import { isParagraph } from '../../text/text.ts';
@@ -31,7 +32,7 @@ export interface OpenDiagram {
 export function openDiagram({ parts }: Pick<DiagramFrame, 'parts'>, media: Readonly<Record<string, Media>>): OpenDiagram {
   const found: { [K in DiagramPart]?: XmlElement } = {}, references = new Package(), common = { package: references, source: DATA };
   for (const key of ['data', 'layout', 'style', 'colors'] as const) {
-    const data = media[parts[key] ?? '']?.data;
+    const data = entryOf(media, parts[key] ?? '')?.data;
     try {
       const root = data && (parsed.get(data) ?? parseXml(data));
       if (!root) continue;
@@ -40,7 +41,7 @@ export function openDiagram({ parts }: Pick<DiagramFrame, 'parts'>, media: Reado
     } catch { /* as if it were not there */ }
   }
   const anchors = new Set<string>();       // slides that links lead to
-  for (const { type, target, anchor, ...options } of media[parts.data ?? '']?.relationships ?? []) {
+  for (const { type, target, anchor, ...options } of entryOf(media, parts.data ?? '')?.relationships ?? []) {
     references.relate(DATA, type, target, options);
     if (anchor) anchors.add(target);
   }
@@ -107,7 +108,7 @@ export function readContent(data: XmlElement | undefined, context: ReadContext):
       if (!point || seen.has(to) || (type !== 'node' && type !== 'asst')) continue; // damaged, or a loop
       seen.add(to);
       const text = child(point, 'dgm:t'), look = [point, ...shown(to)].reduce((sum: ShapeLook, one) => ({ ...sum, ...lookIn(one, context) }), {});
-      const branch = (boxes.get(to) ?? []).map((box) => variableOf(box, 'dgm:hierBranch')).find((value) => value !== undefined && value in BRANCHES);
+      const branch = (boxes.get(to) ?? []).map((box) => variableOf(box, 'dgm:hierBranch')).find((value) => value !== undefined && Object.hasOwn(BRANCHES, value));
       points.push({
         id: to, level, text: text ? readText(text, context).text : { blocks: [{ type: 'paragraph', props: {}, content: [] }] }, ...(type === 'asst' && { assistant: true }),
         ...(branch && { branch: BRANCHES[branch as keyof typeof BRANCHES] }), ...(Object.keys(look).length && { look }),
@@ -132,8 +133,8 @@ function withParts(point: XmlElement, ...parts: readonly XmlElement[]): XmlEleme
 
 export function withSettings(point: XmlElement, settings: Readonly<Record<string, string | undefined>>, variables?: Readonly<Record<string, string | undefined>>): XmlElement {
   const old = child(point, 'dgm:prSet'), attributes = Object.fromEntries(Object.entries({ ...old?.attributes, ...settings }).filter((entry): entry is [string, string] => entry[1] !== undefined));
-  const list = child(old, 'dgm:presLayoutVars'), left = [...elements(list)].filter(({ name }) => !(variables && name.slice(4) in variables));
-  const own = VARIABLES.flatMap((name) => { const value = variables?.[name]; return value === undefined ? left.filter((one) => one.name === `dgm:${name}`) : [xml(`dgm:${name}`, { val: value || undefined })]; });
+  const list = child(old, 'dgm:presLayoutVars'), left = [...elements(list)].filter(({ name }) => !(variables && Object.hasOwn(variables, name.slice(4))));
+  const own = VARIABLES.flatMap((name) => { const value = entryOf(variables, name); return value === undefined ? left.filter((one) => one.name === `dgm:${name}`) : [xml(`dgm:${name}`, { val: value || undefined })]; });
   const others = [...elements(old)].filter(({ name }) => name !== 'dgm:presLayoutVars');
   return withParts(point, xml('dgm:prSet', attributes, own.length > 0 && xml('dgm:presLayoutVars', null, own), others));
 }

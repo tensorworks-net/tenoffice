@@ -1,4 +1,5 @@
 // c:catAx, c:dateAx, c:valAx and c:serAx.
+import { entryOf } from '../../entries.ts';
 import { child, xml, type XmlElement } from '../../package/xml.ts';
 import type { ReadContext, WriteContext } from '../../drawing/ooxml/context.ts';
 import type { Axis, BuiltInUnit, DisplayUnits } from '../model.ts';
@@ -91,7 +92,7 @@ const KINDS: Readonly<Record<string, { readonly type: Axis['type']; readonly fie
 };
 
 export function readAxis(element: XmlElement, context: ReadContext): Axis | undefined {
-  const kind = KINDS[element.name];
+  const kind = entryOf(KINDS, element.name);
   const axis = kind && readFields(kind.fields, element, context);
   if (!axis || axis.id === undefined) return undefined;
   return { ...axis, type: kind.type, id: axis.id };

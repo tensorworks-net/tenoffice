@@ -2,6 +2,7 @@
 // plots and series. A change names only what is new; null makes it automatic again. What is added looks as in new charts.
 import type { Edit, Path } from '../../document/op.ts';
 import type { Draft } from '../../drawing/edit/draft.ts';
+import { entryOf } from '../../entries.ts';
 import { isParagraph, paragraph, plainText, type RichText } from '../../text/text.ts';
 import { FAINT, gray, SMALL, solid, TITLE, WHITE } from '../create.ts';
 import type {
@@ -29,7 +30,7 @@ const between = (value: number, [least, most]: readonly [number, number]): numbe
 export function setTitle(document: unknown, selection: ChartSelection, text: string | RichText | undefined, more: Change<Pick<ChartTitle, 'overlay' | 'source'>> = {}): Edit<ChartSelection> {
   const { element } = selection, axis = element && 'axis' in element && element.element !== 'axisUnits' ? element.axis : undefined, isUnits = element?.element === 'axisUnits';
   const part = isUnits ? element : axis === undefined ? { element: 'title' } as const : { element: 'axisTitle', axis } as const;
-  if (text === undefined) { const { ops } = removePart(document, { ...selection, element: part }); return { ops, selection }; }
+  if (text === undefined) return onChart(document, selection, (draft) => draft.add(...removePart(document, { ...selection, element: part }).ops));
   return onChart(document, selection, (draft, at, chart) => {
     const path = pathOf(chart, part);
     if (!path || (isUnits && !draft.get([...at, ...path.slice(0, -1)]))) return;
@@ -128,7 +129,7 @@ const SHOWS = ['showValue', 'showCategory', 'showSeries', 'showPercent', 'showSi
 export function setLabels(document: unknown, selection: ChartSelection, change: LabelChange | null): Edit<ChartSelection> {
   const { element } = selection, point = element?.element === 'label' || element?.element === 'series' ? element.point : undefined;
   if (change === null) {
-    if (point !== undefined && element && 'series' in element) return { ops: removePart(document, { path: selection.path, element: { element: 'label', series: element.series, point } }).ops, selection };
+    if (point !== undefined && element && 'series' in element) return onChart(document, selection, (draft) => draft.add(...removePart(document, { path: selection.path, element: { element: 'label', series: element.series, point } }).ops));
     return onChart(document, selection, (draft, at, chart) => dropLabels(draft, at, chart, chosen(chart, element)));
   }
   return onChart(document, selection, (draft, at, chart) => {
@@ -239,7 +240,7 @@ const LIMITS: Readonly<Record<string, readonly [number, number]>> = {
   gapWidth: [0, 500], overlap: [-100, 100], gapDepth: [0, 500], firstAngle: [0, 360], holeSize: [1, 90], secondSize: [5, 200], bubbleScale: [0, 300], explosion: [0, 400],
   rotationX: [-90, 90], rotationY: [0, 360], perspective: [0, 240], height: [5, 500], depth: [20, 2000],
 };
-const inside = (change: object): object => Object.fromEntries(Object.entries(change).map(([key, value]) => [key, typeof value === 'number' && LIMITS[key] ? between(value, LIMITS[key]) : value ?? undefined]));
+const inside = (change: object): object => Object.fromEntries(Object.entries(change).map(([key, value]) => [key, typeof value === 'number' && entryOf(LIMITS, key) ? between(value, entryOf(LIMITS, key)!) : value ?? undefined]));
 
 const LINES_OF = ['dropLines', 'highLowLines', 'seriesLines'] as const;
 const UP_DOWN: UpDownBars = { gapWidth: 150, up: { fill: WHITE, ...LINES }, down: { fill: solid(gray(0.65)), ...LINES } };
@@ -285,7 +286,7 @@ const OPTIONS: Readonly<Record<string, readonly PlotType[]>> = {
   firstAngle: ['pie', 'doughnut'], holeSize: ['doughnut'], second: ['ofPie'], secondSize: ['ofPie'], splitBy: ['ofPie'], splitAt: ['ofPie'], splitPoints: ['ofPie'],
   bubbleScale: ['bubble'], bubble3D: ['bubble'], negativeBubbles: ['bubble'], sizeRepresents: ['bubble'], wireframe: ['surface'],
 };
-const fits = ({ type }: Plot, change: object): boolean => Object.keys(change).every((key) => OPTIONS[key]?.includes(type) ?? true);
+const fits = ({ type }: Plot, change: object): boolean => Object.keys(change).every((key) => entryOf(OPTIONS, key)?.includes(type) ?? true);
 
 export type SeriesChange = Change<Omit<Series, 'plot' | 'index' | 'name' | 'categories' | 'values' | 'sizes' | 'hidden' | 'points' | 'labels' | 'trendlines' | 'errorBars' | 'id' | 'owner' | 'axes' | 'extra' | 'marker' | Looks>>;
 

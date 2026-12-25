@@ -1,9 +1,11 @@
 // What formulas refer to beyond their own sheet: other sheets, other workbooks with the values they had, names, and
 // functions of add-ins. Since Excel 97 there is one list of these for the workbook; before, each sheet had its own, with
 // a record for every sheet that is referred to.
+import { setEntry } from '../../../core/entries.ts';
 import type { DefinedName, ExternalBook, Scalar, Sheet } from '../../model.ts';
 import { cellName, parseCell, prefixName, sameName } from '../../refs.ts';
 import { Reader } from '../../../core/ole/biff/bytes.ts';
+import { nameAt } from '../../biff/pivot-names.ts';
 import { OWN_BOOK, plainName, readFormula, type Cell, type Links } from '../../biff/formula/read.ts';
 import { cellError } from '../../../core/ole/biff/values.ts';
 import { BUILTIN_NAMES } from '../names.ts';
@@ -114,7 +116,7 @@ export class LinkReader {
       const cells = (this.#context.biff < 8 ? this.#targets.at(-1)?.book : this.#books.at(-1))?.sheets[this.#current]?.cells;
       for (let column = first; column <= last && cells; column++) {
         const value = this.#readValue(reader);
-        if (value !== undefined) cells[cellName(row, column)] = value;
+        if (value !== undefined) setEntry(cells, cellName(row, column), value);
       }
     },
     [RECORD.Lbl]: (reader) => this.#names.push(this.#readName(reader)),
@@ -149,6 +151,7 @@ export class LinkReader {
         if (prefix === undefined) texts.set(to, (prefix = this.#prefix(to)));
         return prefix;
       },
+      field: nameAt,
       name: (tokens) => {
         const name = this.#names[this.#before + tokens.u16() - 1];
         tokens.skip(NAME_REST[biff]);

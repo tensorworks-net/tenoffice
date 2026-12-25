@@ -1,4 +1,5 @@
 // What the writers of a text share: of the whole file, and of the part of it they write to.
+import { entryOf } from '../../core/entries.ts';
 import type { OdfTarget } from '../../core/odf/context.ts';
 import { encodeName, isName } from '../../core/odf/values.ts';
 import type { Note, Style, WordDocument } from '../model.ts';
@@ -45,11 +46,11 @@ export class StyleNames {
   constructor(document: WordDocument, fromOdf: boolean) {
     this.#document = document;
     const { styles } = document, used = new Map<string, Set<string>>();
-    this.defaultParagraph = Object.keys(styles).findLast((id) => styles[id]!.type === 'paragraph' && styles[id]!.default);
+    this.defaultParagraph = Object.keys(styles).findLast((id) => entryOf(styles, id)!.type === 'paragraph' && entryOf(styles, id)!.default);
     if (this.defaultParagraph !== undefined) this.#take(this.defaultParagraph, 'paragraph', 'Standard', used);
     for (const [id, style] of Object.entries(styles)) {
       if (this.#names.has(id) || (style.type !== 'paragraph' && style.type !== 'character')) continue;
-      const own = fromOdf && isName(id) ? (style.type === 'character' && styles[id.replace(/-text$/, '')]?.type === 'paragraph' ? id.replace(/-text$/, '') : id) : encodeName(displayName(style));
+      const own = fromOdf && isName(id) ? (style.type === 'character' && entryOf(styles, id.replace(/-text$/, ''))?.type === 'paragraph' ? id.replace(/-text$/, '') : id) : encodeName(displayName(style));
       this.#take(id, style.type, own, used);
     }
   }
@@ -64,7 +65,7 @@ export class StyleNames {
 
   // Undefined if there is no such style of this type.
   of(type: 'paragraph' | 'character', id: string | undefined): string | undefined {
-    return id !== undefined && this.#document.styles[id]?.type === type ? this.#names.get(id) : undefined;
+    return id !== undefined && entryOf(this.#document.styles, id)?.type === type ? this.#names.get(id) : undefined;
   }
 }
 

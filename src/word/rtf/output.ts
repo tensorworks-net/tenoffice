@@ -1,4 +1,5 @@
 // What a file is made of while it is written: text in ASCII, and data as hexadecimal digits.
+import { entryOf } from '../../core/entries.ts';
 import { concat } from '../../core/ole/records.ts';
 
 const DIGITS = new TextEncoder().encode('0123456789abcdef'), PER_LINE = 128;
@@ -60,7 +61,7 @@ function latinByte(code: number): number | undefined {
 // Text as it stands in a file, whose \uc is 1: after each character by its number there is one that stands in for it.
 export function escapeRtf(text: string): string {
   return text.replace(/[^ -[\]-z|~]/g, (letter) => {
-    const word = WORDS[letter];
+    const word = entryOf(WORDS, letter);
     if (word !== undefined) return word;
     const code = letter.charCodeAt(0);
     if (code < 0x20 || code === 0x7f) return '';

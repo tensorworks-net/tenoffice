@@ -1,6 +1,7 @@
 // Pages. In OpenDocument a paragraph's style may name a master page (§16.9), which begins a new page that looks like it:
 // its size and margins (style:page-layout) with a header and a footer, and says which one the page after has. Word has
 // sections of the text, each with its page layout and headers.
+import { entryOf, setEntry } from '../../core/entries.ts';
 import { equal } from '../../core/equal.ts';
 import { readBorders, SIDES, type Side } from '../../core/odf/borders.ts';
 import type { OdfFile } from '../../core/odf/package.ts';
@@ -67,7 +68,7 @@ function readLayout(element: XmlElement | undefined): Layout {
     return round((length(attributes[`fo:margin-${side}`] ?? attributes['fo:margin']) ?? USUAL_MARGIN) + all + (length(attributes[`fo:padding-${side}`] ?? attributes['fo:padding']) ?? 0));
   };
   const lines = Object.fromEntries(SIDES.flatMap((side) => (borders[side] && borders[side].style !== 'none' ? [[side, borders[side]]] : [])));
-  const grid = GRIDS[attributes['style:layout-grid-mode'] ?? ''], pitch = length(attributes['style:layout-grid-base-height']), ruby = length(attributes['style:layout-grid-ruby-height']) ?? 0;
+  const grid = entryOf(GRIDS, attributes['style:layout-grid-mode'] ?? ''), pitch = length(attributes['style:layout-grid-base-height']), ruby = length(attributes['style:layout-grid-ruby-height']) ?? 0;
   const writing = attributes['style:writing-mode'], gutter = length(attributes['loext:margin-gutter']), format = attributes['style:num-format'];
   const area = (kind: Kind): Attributes | undefined => child(child(element, `style:${kind}-style`), AREA)?.attributes;
   const kept = Object.fromEntries(Object.entries(attributes).filter(([name]) => !READ.test(name))), children = [...elements(properties)].filter(({ name }) => name !== 'style:columns');
@@ -140,7 +141,7 @@ export class PageBook {
         const own = child(element, tag);
         if (!own || own.attributes['style:display'] === 'false') continue;
         const id = `${name || 'page'}-${kind}${variant === 'default' ? '' : `-${variant}`}`, story = this.#story(own);
-        if (variant === 'default' || !isBlank(story)) this.headers[id] = story;
+        if (variant === 'default' || !isBlank(story)) setEntry(this.headers, id, story);
         stories[kind][variant] = variant === 'default' || !isBlank(story) ? id : this.empty();
       }
     }
@@ -157,7 +158,7 @@ export class PageBook {
 
   sameLayout(a: MasterPage, b: MasterPage): boolean {
     const [one, other] = [this.#frame(a, a), this.#frame(b, b)];
-    return Object.entries(one).every(([key, value]) => Math.abs(value - other[key]!) < (key.endsWith('Distance') || key === 'marginTop' || key === 'marginBottom' ? 60 : 1));
+    return Object.entries(one).every(([key, value]) => Math.abs(value - entryOf(other, key)!) < (key.endsWith('Distance') || key === 'marginTop' || key === 'marginBottom' ? 60 : 1));
   }
 
   // The size of a page and where the text begins on it: below the header, which stands at the margin.
@@ -168,7 +169,7 @@ export class PageBook {
       // Where the first page has none, its text begins at the margin. A header makes room for itself, but for what is below it.
       const said = roomFor(kind, attributes, [], this.#looks);
       if (first && said < CLOSE && !Object.keys(first.stories[kind]).length) return [round(margin + said, 2), margin];
-      return [round(margin + roomFor(kind, attributes, ids.map((id) => this.headers[id]!), this.#looks), 2), margin];
+      return [round(margin + roomFor(kind, attributes, ids.map((id) => entryOf(this.headers, id)!), this.#looks), 2), margin];
     };
     const [marginTop, headerDistance] = area('header', page.marginTop), [marginBottom, footerDistance] = area('footer', page.marginBottom);
     return { width: page.width, height: page.height, marginTop, marginBottom, marginLeft: page.marginLeft, marginRight: page.marginRight, headerDistance, footerDistance };
@@ -197,7 +198,7 @@ export class PageBook {
       pageNumbers: format ? { format } : undefined, extra: serialize(name) + extra.filter((element) => !(element.name === 'style:header-style' && !headers) && !(element.name === 'style:footer-style' && !footers)).map((element) => serialize(element)).join(''),
     });
   }
-  #content = (variants: PageVariants): readonly (RichText | undefined)[] => [variants.default, variants.first, variants.even].map((id) => (id === undefined ? undefined : this.headers[id]));
+  #content = (variants: PageVariants): readonly (RichText | undefined)[] => [variants.default, variants.first, variants.even].map((id) => (id === undefined ? undefined : entryOf(this.headers, id)));
   #hasFirst = (stories: MasterPage['stories']): boolean => Boolean(stories.header.first ?? stories.footer.first);
 
   isMirrored = (): boolean => [...this.#masters.values()].some(({ layout }) => layout.usage === 'mirrored');

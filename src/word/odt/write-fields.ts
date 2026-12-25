@@ -1,5 +1,6 @@
 // Word's fields → elements that show the same (§7.3–7.9). One that was read from OpenDocument has its element still;
 // what there is nothing like is written as a mark with the instruction, which LibreOffice keeps.
+import { entryOf } from '../../core/entries.ts';
 import { writeDataStyle } from '../../core/odf/data-styles.ts';
 import { parseKept } from '../../core/odf/kept.ts';
 import { integer } from '../../core/odf/values.ts';
@@ -18,7 +19,7 @@ type Writer = (instruction: Instruction, target: OdtTarget, field: FieldStart) =
 const FORMATS: Readonly<Record<string, string>> = { arabic: '1', roman: 'i', ROMAN: 'I', alphabetic: 'a', ALPHABETIC: 'A', ordinal: '1st', cardtext: 'One', ordtext: 'First' };
 const numberFormat = ({ formats }: Instruction): string | undefined => {
   for (const format of formats) {
-    const own = FORMATS[format] ?? (/^(roman|alphabetic)$/i.test(format) ? FORMATS[/^[A-Z]/.test(format) ? format.toUpperCase() : format.toLowerCase()] : FORMATS[format.toLowerCase()]);
+    const own = entryOf(FORMATS, format) ?? (/^(roman|alphabetic)$/i.test(format) ? entryOf(FORMATS, /^[A-Z]/.test(format) ? format.toUpperCase() : format.toLowerCase()) : entryOf(FORMATS, format.toLowerCase()));
     if (own) return own;
   }
   return undefined;
@@ -52,12 +53,12 @@ const WRITERS: Readonly<Record<string, Writer>> = {
   STYLEREF: ({ arguments: [style = ''], switches }, { shared: { names, document } }) => {
     const level = integer(style) ?? integer(/^heading (\d)$/i.exec(style)?.[1]), number = switches.has('n') || switches.has('r') || switches.has('w');
     if (level !== undefined && level > 0 && level < 10 && !switches.has('p')) return ['text:chapter', { 'text:display': number ? (switches.has('t') ? 'plain-number' : 'number') : 'name', 'text:outline-level': level }];
-    const id = Object.keys(document.styles).find((one) => document.styles[one]!.name.toLowerCase() === style.toLowerCase()), name = names.of('paragraph', id) ?? names.of('character', id);
-    return name === undefined || number ? undefined : ['loext:style-ref', { 'loext:style-name': document.styles[id!]!.name }];
+    const id = Object.keys(document.styles).find((one) => entryOf(document.styles, one)!.name.toLowerCase() === style.toLowerCase()), name = names.of('paragraph', id) ?? names.of('character', id);
+    return name === undefined || number ? undefined : ['loext:style-ref', { 'loext:style-name': entryOf(document.styles, id!)!.name }];
   },
-  DOCPROPERTY: ({ arguments: [name = ''] }) => (PROPERTIES[name.toLowerCase()] ? [PROPERTIES[name.toLowerCase()]!] : name ? ['text:user-defined', { 'text:name': name }] : undefined),
+  DOCPROPERTY: ({ arguments: [name = ''] }) => (entryOf(PROPERTIES, name.toLowerCase()) ? [entryOf(PROPERTIES, name.toLowerCase())!] : name ? ['text:user-defined', { 'text:name': name }] : undefined),
   DOCVARIABLE: ({ arguments: [name = ''] }, { shared }) => {
-    if (!name || !(name in (shared.document.settings.variables ?? {}))) return undefined;
+    if (!name || !(Object.hasOwn((shared.document.settings.variables ?? {}), name))) return undefined;
     shared.variables.set(name, 'user');
     return ['text:user-field-get', { 'text:name': name }];
   },
@@ -93,7 +94,7 @@ export function writeField(field: FieldStart, shown: string, target: OdtTarget):
     return xml(kept.name, { ...attributes, 'style:data-style-name': dataStyle(instruction, target) }, EMPTY.test(kept.name) ? undefined : shown);
   }
   if (kept || field.form || field.code) return undefined;
-  const written = WRITERS[instruction.name]?.(instruction, target, field);
+  const written = entryOf(WRITERS, instruction.name)?.(instruction, target, field);
   return written && xml(written[0], written[1], written[2] ? undefined : shown);
 }
 const EMPTY = /(?<!bibliography-)mark(-start|-end)?$|^text:database-(next|row-select)$/;

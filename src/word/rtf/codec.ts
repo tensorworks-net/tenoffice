@@ -1,5 +1,6 @@
 // Formatting properties and the control words that give them, as tables: a line to a property, by which it is read and
 // written. What RTF says is absolute, so a word that switches something off is only written where it is needed.
+import { setEntry } from '../../core/entries.ts';
 import { equal } from '../../core/equal.ts';
 import { fromTwips } from '../../core/units.ts';
 import type { ReadContext, WriteContext } from './context.ts';
@@ -15,15 +16,15 @@ type KeysOf<P, V> = { [K in keyof P]-?: V extends NonNullable<P[K]> ? K : NonNul
 
 // \b, \b0
 export const flag = <P>(key: KeysOf<P, boolean>, word: string): Codec<P> => ({
-  words: { [word]: (props, value) => { (props as Record<PropertyKey, unknown>)[key as string] = value !== 0; } },
+  words: { [word]: (props, value) => { setEntry(props as Record<PropertyKey, unknown>, key as string, value !== 0); } },
   write: (props) => (props[key] === undefined ? '' : `\\${word}${props[key] ? '' : '0'}`),
 });
 
 // One word for yes and another for no, either of which may not exist.
 export const pair = <P>(key: KeysOf<P, boolean>, yes: string | undefined, no?: string): Codec<P> => ({
   words: {
-    ...(yes && { [yes]: (props: Mutable<P>, value: number | undefined) => { (props as Record<PropertyKey, unknown>)[key as string] = value !== 0; } }),
-    ...(no && { [no]: (props: Mutable<P>) => { (props as Record<PropertyKey, unknown>)[key as string] = false; } }),
+    ...(yes && { [yes]: (props: Mutable<P>, value: number | undefined) => { setEntry(props as Record<PropertyKey, unknown>, key as string, value !== 0); } }),
+    ...(no && { [no]: (props: Mutable<P>) => { setEntry(props as Record<PropertyKey, unknown>, key as string, false); } }),
   },
   write: (props) => {
     const word = props[key] === undefined ? undefined : props[key] ? yes : no;
@@ -33,7 +34,7 @@ export const pair = <P>(key: KeysOf<P, boolean>, yes: string | undefined, no?: s
 
 // A number of twips, or of other parts of a point.
 export const measure = <P>(key: KeysOf<P, number>, word: string, parts = 20): Codec<P> => ({
-  words: { [word]: (props, value = 0) => { (props as Record<PropertyKey, unknown>)[key as string] = value / parts; } },
+  words: { [word]: (props, value = 0) => { setEntry(props as Record<PropertyKey, unknown>, key as string, value / parts); } },
   write: (props) => (typeof props[key] === 'number' ? `\\${word}${Math.round((props[key] as number) * parts)}` : ''),
 });
 

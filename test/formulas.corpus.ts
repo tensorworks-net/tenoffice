@@ -1,9 +1,10 @@
 // Recalculates the spreadsheets of the corpus and compares with the results that Excel or LibreOffice left in them.
-//   ./dev node test/formulas.corpus.ts [part of a path] [--function NAME] [--examples n] [--part 0/4] [--json file] [--list 1] [--largest MB]
+//   ./dev node test/formulas.corpus.ts [part of a path] [--function NAME] [--examples n] [--part 0/4] [--json file] [--wrong file] [--list 1] [--largest MB]
+// `--wrong` writes every difference into a file, a line of JSON each, to be sorted by cause.
 // `--list` names each file before it is read, to see which one takes long or is too much. `--largest` leaves out what is larger.
 // A formula is wrong here when what it uses was right and its result is not; the functions in it are counted then. What
 // depends on the time or on chance is left out. Results are compared to 10 digits.
-import { readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { appendFileSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { Calculation } from '../src/sheets/formula/calculation.ts';
@@ -20,7 +21,7 @@ const option = (name: string): string | undefined => {
   const at = args.indexOf(`--${name}`);
   return at < 0 ? undefined : args.splice(at, 2)[1];
 };
-const only = option('function')?.toUpperCase(), examples = Number(option('examples') ?? 1), json = option('json'), named = option('list'), largest = Number(option('largest') ?? 60) * 1e6;
+const only = option('function')?.toUpperCase(), examples = Number(option('examples') ?? 1), json = option('json'), differences = option('wrong'), named = option('list'), largest = Number(option('largest') ?? 60) * 1e6;
 const [part, parts] = (option('part') ?? '0/1').split('/').map(Number) as [number, number];
 const wanted = args[0] ?? '';
 const root = join(homedir(), 'tenoffice/corpus');
@@ -145,14 +146,22 @@ function compareAll(file: string, book: Workbook, calculation: Calculation): voi
       }
     }
     totals[isWrong ? 'wrong' : 'right']++;
+    const example = (): { formula: string; ours: string; theirs: string; at: string } => {
+      const cell = book.sheets[sheet]!.grid.cell(row, column)!, area = cell.formula === undefined ? calculation.filled(sheet, row, column) : undefined;
+      const formula = area ? `(part of an array) ${book.sheets[sheet]!.grid.cell(area.top, area.left)?.formula ?? ''}` : cell.formula ?? '';
+      return { formula, ours: show(calculation.value(sheet, row, column)), theirs: show(plain(cell.value)), at: `${book.sheets[sheet]!.name}!${cellName(row, column)}` };
+    };
+    if (isWrong && differences) {
+      const one = example(), { application, modified } = book.properties;
+      appendFileSync(differences, `${JSON.stringify({ file, application, modified, ...one, values: filledIn(book, sheet, one.formula).slice(0, 400), names })}\n`);
+    }
     for (const name of names.length ? names : ['operators only']) {
       let tally = tallies.get(name);
       if (!tally) tallies.set(name, (tally = { right: 0, wrong: 0, examples: [] }));
       tally[isWrong ? 'wrong' : 'right']++;
       if (isWrong && (tally.examples.length < examples || (only === name && tally.examples.length < 40))) {
-        const cell = book.sheets[sheet]!.grid.cell(row, column)!;
-        const formula = cell.formula === undefined ? `(part of an array) ${filledIn(book, sheet, book.sheets[sheet]!.grid.cell(calculation.filled(sheet, row, column)!.top, calculation.filled(sheet, row, column)!.left)?.formula ?? '')}` : filledIn(book, sheet, cell.formula);
-        tally.examples.push(`=${formula.slice(0, 300)}  gives ${show(calculation.value(sheet, row, column))}, not ${show(plain(cell.value))}  [${file} ${book.sheets[sheet]!.name}!${cellName(row, column)}]`);
+        const { formula, ours, theirs, at } = example();
+        tally.examples.push(`=${filledIn(book, sheet, formula).slice(0, 300)}  gives ${ours}, not ${theirs}  [${file} ${at}]`);
       }
     }
   }

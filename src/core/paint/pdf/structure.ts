@@ -67,7 +67,7 @@ export class Structure {
   // In the order of the text, for the outline.
   *headings({ role, children }: Element = this.#root): Generator<Heading> {
     const level = /^H(\d)$/.exec(role)?.[1], marks = level ? [...marksOf(children)] : [], place = marks.find((mark) => mark.place)?.place;
-    const title = marks.map(({ text }) => text).join('').replace(/\s+/g, ' ').trim();
+    const title = marks.map(({ text }) => text).join('').replace(/\u00ad/g, '').replace(/\s+/g, ' ').trim();
     if (place && title) yield { level: Number(level), title, ...place };
     else for (const child of children) if ('role' in child) yield* this.headings(child);
   }

@@ -95,7 +95,7 @@ export class Flow {
     if (this.#hasText || isLine) {
       this.#trim();
       const last = this.#content.at(-1);
-      if (last?.text?.endsWith('\v') && !isLine) {
+      if (last?.text?.endsWith('\v') && (!isLine || (last.text === '\v' && this.#content.length === 1))) {
         last.text = last.text.slice(0, -1);
         if (!last.text) this.#content.pop();
       }

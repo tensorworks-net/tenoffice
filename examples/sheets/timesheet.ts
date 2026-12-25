@@ -14,7 +14,7 @@ const worked = (day: Date) => {
   return [{ time: weekday === 5 ? '07:30' : '08:15' }, { time: weekday === 5 ? '14:00' : '17:30' }, { time: '00:45' }];
 };
 
-const TIME = { number: 'h:mm', align: { horizontal: 'center' } } as const, HOURS = { number: '[h]:mm' };
+const TIME = { number: 'h:mm', align: { horizontal: 'center' } } as const, HOURS = { number: '[h]:mm', align: { horizontal: 'center' } } as const;
 const thin = { style: 'thin', color: { theme: 'lt1', changes: [['tintShade', -0.25]] } } as const;
 const boxed = { borders: { left: thin, right: thin, top: thin, bottom: thin } };
 const head = 5, first = head + 1, last = head + days.length;
@@ -50,7 +50,7 @@ export const timesheet = await calculate(createWorkbook({
         formula: (row: number) => `SUMIF(G${first}:G${last},C${row},F${first}:F${last})`,
       }]),
       [],
-      { cells: ['Signed'], height: 36, format: { align: { vertical: 'bottom' } } },
+      { cells: ['Signed'], height: 36 },
     ],
     conditions: [{
       ranges: `A${first}:H${last}`, rule: (row) => ({ type: 'formula', formulas: [`WEEKDAY($A${row},2)>5`] }), format: { fill: solidFill('E7E6E6') },

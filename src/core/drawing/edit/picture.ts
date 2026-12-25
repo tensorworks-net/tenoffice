@@ -1,5 +1,6 @@
 // Pictures in their frames. What is cut off a picture is given as shares of it, so cutting changes the frame and the
 // shares together, and the picture stays where it is.
+import { entryOf } from '../../entries.ts';
 import type { Drawing, Frame, ImageFill, Insets, Picture } from '../model.ts';
 import type { Media } from '../../document/document.ts';
 import type { Edit, Path } from '../../document/op.ts';
@@ -85,7 +86,7 @@ export function fitPicture<D>(document: D, selection: DrawingSelection, how: 'fi
 }
 
 const mediaOf = (document: unknown, { media }: ImageFill): Media | undefined =>
-  (media === undefined ? undefined : (document as { readonly media?: Readonly<Record<string, Media>> }).media?.[media]);
+  (media === undefined ? undefined : entryOf((document as { readonly media?: Readonly<Record<string, Media>> }).media, media));
 
 // Another picture in the place of this one: as large as fits where the old one was, with its effects, link and name.
 export function replacePicture<D>(document: D, selection: DrawingSelection, media: Media, options: DrawingOptions = {}): Edit<DrawingSelection> {

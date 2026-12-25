@@ -1,5 +1,6 @@
 // Numbers as lists, pages, notes and fields show them: every value of ST_NumberFormat (§17.18.59), the way Word writes it
 // where that differs from the standard ([MS-OI29500] 2.1.548).
+import { entryOf } from '../../core/entries.ts';
 
 const characters = (ranges: string): string[] => [...ranges.matchAll(/([0-9A-F]+)(?:-([0-9A-F]+))?/g)].flatMap(([, from, to]) => {
   const start = Number.parseInt(from!, 16), end = to ? Number.parseInt(to, 16) : start;
@@ -105,7 +106,7 @@ export function cardinalText(value: number): string {
 }
 
 export const ordinalText = (value: number): string => cardinalText(value).replace(/[a-z]+$/, (last) =>
-  IRREGULAR[last] ?? (last.endsWith('y') ? `${last.slice(0, -1)}ieth` : `${last}th`));
+  entryOf(IRREGULAR, last) ?? (last.endsWith('y') ? `${last.slice(0, -1)}ieth` : `${last}th`));
 
 export function ordinal(value: number, language = 'en'): string {
   const tens = value % 100, ones = value % 10;
@@ -266,7 +267,7 @@ export function formatNumber(value: number, format = 'decimal', options: { reado
     const greek = first === 'α' ? characters('3B1-3C1 3C3-3C9') : first === 'Α' ? characters('391-3A1 3A3-3A9') : undefined;
     return greek ? repeated(greek)(value) : decimal(value);
   }
-  return (FORMATS[format] ?? decimal)(value, options.language);
+  return (entryOf(FORMATS, format) ?? decimal)(value, options.language);
 }
 
 export const NUMBER_FORMATS: readonly string[] = Object.keys(FORMATS);

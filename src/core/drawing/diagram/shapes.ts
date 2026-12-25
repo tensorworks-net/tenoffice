@@ -91,7 +91,7 @@ function outlineOf(box: Box, { presets }: DrawingEnvironment): Shape['geometry']
   const { geometry: custom, arrow } = box.connection ?? {}, geometry = arrow ?? geometryOf(box), known = presets?.shape(geometry.preset)?.adjust;
   if (custom) return { custom };
   // Only by the names that the preset has for them.
-  return known && geometry.adjust ? { ...geometry, adjust: Object.fromEntries(Object.entries(geometry.adjust).filter(([name]) => name in known)) } : geometry;
+  return known && geometry.adjust ? { ...geometry, adjust: Object.fromEntries(Object.entries(geometry.adjust).filter(([name]) => Object.hasOwn(known, name))) } : geometry;
 }
 
 // The box as it is before it is turned.

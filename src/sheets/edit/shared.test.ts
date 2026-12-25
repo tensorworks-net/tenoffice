@@ -273,10 +273,10 @@ test('whole columns stay whole, and what only ends at the edge does not become w
 test('rows that come and go are told as that, without those at the end that make room for them', () => {
   const [ann, bob] = people(workbook([sheet('S')])), insert = edit({ insert: 'rows', at: 2, count: 2 });
   expect(ann!.commit([insert]).ops).toEqual([insert]);
-  expect(bob!.merge(ann!.changes())).toEqual([insert]);
+  expect(bob!.merge(ann!.changes()).ops).toEqual([insert]);
   const gone = edit({ delete: 'rows', at: 2, count: 2 });
   expect(ann!.toggle([1], true).ops).toEqual([gone]);
-  expect(bob!.merge(ann!.changes(bob!.version))).toEqual([gone]);
+  expect(bob!.merge(ann!.changes(bob!.version)).ops).toEqual([gone]);
 });
 
 test('of a complete command, only what does not follow by itself is sent', () => {

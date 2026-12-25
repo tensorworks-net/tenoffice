@@ -1,6 +1,7 @@
 // The kinds of value OpenDocument's attributes hold: lengths with their unit, percentages, booleans, colors.
 import type { Color, ColorChange, ThemeColorName } from '../color.ts';
 import type { ColorMap } from '../drawing/theme.ts';
+import { entryOf } from '../entries.ts';
 import { child, elements, xml, type XmlElement } from '../package/xml.ts';
 import { parseLength } from '../units.ts';
 
@@ -73,7 +74,7 @@ export function words<T extends string | number>(table: Readonly<Record<string, 
   const back = new Map<T, string>();
   for (const [theirs, ours] of Object.entries(table)) if (!back.has(ours)) back.set(ours, theirs);
   return {
-    read: (text) => (text !== undefined && Object.hasOwn(table, text) ? table[text] : undefined),
+    read: (text) => (text === undefined ? undefined : entryOf(table, text)),
     write: (value) => (value === undefined ? undefined : back.get(value)),
   };
 }

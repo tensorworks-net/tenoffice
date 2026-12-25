@@ -1,5 +1,6 @@
 // Where the boxes in a box go: one function for each algorithm of ECMA-376 part 1, 21.4.7.1. Each finds how far its
 // boxes have to be made smaller to have room, does that, and places them in the coordinates of the box around them.
+import { entryOf } from '../../entries.ts';
 import { asLaidOut, type Box } from './boxes.ts';
 import { lengthOf, scaleValues, valueOf, within } from './constraints.ts';
 
@@ -7,7 +8,7 @@ import { lengthOf, scaleValues, valueOf, within } from './constraints.ts';
 export type Overflow = number;
 
 export function place(box: Box): Overflow {
-  return (ALGORITHMS[box.algorithm] ?? composite)(box);
+  return (entryOf(ALGORITHMS, box.algorithm) ?? composite)(box);
 }
 
 const ALGORITHMS: Readonly<Record<string, (box: Box) => Overflow>> = {
@@ -32,7 +33,7 @@ export function shrink(box: Box, by: number): void {
 
 // 0 at the start, 0.5 in the middle, 1 at the end of the room that is left.
 const SHARE: Readonly<Record<string, number>> = { l: 0, t: 0, ctr: 0.5, mid: 0.5, none: 0.5, r: 1, b: 1 };
-const share = (name: string | undefined): number => SHARE[name ?? 'ctr'] ?? 0.5;
+const share = (name: string | undefined): number => entryOf(SHARE, name ?? 'ctr') ?? 0.5;
 
 // Moves all boxes together to where they are wanted.
 function align({ width, height, parameters: { horzAlign, vertAlign } }: Box, boxes: readonly Box[], edges: readonly Edges[] = boxes): void {

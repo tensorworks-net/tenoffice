@@ -1,5 +1,6 @@
 // Before Word 97 there were no lists: each paragraph said itself how it is numbered (ANLD, [MS-DOC] 2.9.6 has the later
 // form), and neighbors counted on. Out of these come lists, one for each row of numbered paragraphs.
+import { setEntry } from '../../core/entries.ts';
 import type { CharacterProps } from '../../core/text/properties.ts';
 import { decodeBytes } from '../../core/image/charsets.ts';
 import type { List, ListDefinition, ListLevel } from '../model.ts';
@@ -67,7 +68,7 @@ export class AutoNumbers {
         const number = `${includesAbove ? numbers[index - 1] ?? '' : ''}${before}%${index + 1}`;
         return { number, level: { ...level, text: level.format === 'bullet' ? after : number + after } };
       };
-      listDefinitions[definition] = {
+      setEntry(listDefinitions, definition, {
         type: levels.length > 1 ? 'multi' : 'single',
         levels: Array.from(levels, (description, index): ListLevel => {
           if (!description) return { format: 'none', text: '' };
@@ -75,9 +76,9 @@ export class AutoNumbers {
           numbers[index] = number;
           return level;
         }),
-      };
-      lists[id] = { definition };
-      for (const other of others.values()) lists[other.id] = { definition, overrides: { [other.level]: { level: levelOf(other.description, other.level).level } } };
+      });
+      setEntry(lists, id, { definition });
+      for (const other of others.values()) setEntry(lists, other.id, { definition, overrides: { [other.level]: { level: levelOf(other.description, other.level).level } } });
     });
     return { listDefinitions, lists };
   }

@@ -50,7 +50,7 @@ function place(context: Context, { text, font, width, rtl, spacing = 0, wordSpac
   context.textAlign = 'left';
   context.textBaseline = 'alphabetic';
   context.direction = rtl ? 'rtl' : 'ltr';
-  if ('lang' in context) context.lang = language ?? 'inherit';
+  if ('lang' in context && context.lang !== (language ?? 'inherit')) context.lang = language ?? 'inherit';
   const spaced = 'letterSpacing' in context;
   if (spaced) {
     context.letterSpacing = `${spacing / scale || (features.includes('-liga') ? NO_LIGATURES : 0)}px`;

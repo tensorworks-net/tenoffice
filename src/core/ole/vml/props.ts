@@ -1,5 +1,6 @@
 // The attributes and elements of a VML shape as properties of the binary drawings (../art), of which VML is the XML form:
 // what fills, lines, shadows and WordArt are in our model is worked out there for both.
+import { entryOf } from '../../entries.ts';
 import { type XmlElement, attribute, child } from '../../package/xml.ts';
 import { fromEmu } from '../../units.ts';
 import type { ArtArray, ArtProps } from '../art/properties.ts';
@@ -50,7 +51,7 @@ function fillProps(source: Source, picture: PictureNumber): Loose {
   const [x, y] = pair(fill('focusposition'), fraction), [width, height] = pair(fill('focussize'), fraction), focus = fraction(fill('focus'));
   return {
     fFilled: truth(fill('on')) ?? truth(shape('filled')),
-    fillType: FILL_TYPE[(newer('type') ?? fill('type'))?.toLowerCase() ?? ''],
+    fillType: entryOf(FILL_TYPE, (newer('type') ?? fill('type'))?.toLowerCase() ?? ''),
     fillColor: readColor(fill('color')) ?? readColor(shape('fillcolor')),
     fillOpacity: fraction(fill('opacity')) ?? fraction(shape('opacity')),
     fillBackColor: readColor(fill('color2')),
@@ -155,7 +156,7 @@ function wordArtProps(source: Source): Loose {
   if (text === undefined) return {};
   const style = readStyle(path('style')), decoration = style.get('text-decoration') ?? '', yes = (name: string): boolean | undefined => truth(style.get(name));
   return {
-    fGtext: truth(path('on')), gtextUNICODE: text,
+    fGtext: truth(path('on')), gtextFShrinkFit: truth(path('trim')), gtextUNICODE: text,
     gtextFont: style.get('font-family')?.replace(/^["']|["']$/g, ''), gtextSize: length(style.get('font-size')),
     gtextAlign: TEXT_ALIGN(style.get('v-text-align')), gtextSpacing: fraction(style.get('v-text-spacing')),
     gtextFBold: style.has('font-weight') ? /bold|[6-9]00/.test(style.get('font-weight')!) : undefined,

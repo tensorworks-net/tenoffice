@@ -9,6 +9,7 @@
 //   r:id=""                                                   it led nowhere
 //
 // The part itself is the reader's to keep, in the document's `media` or `kept`, and the writer's to put back.
+import { entryOf, setEntry } from '../entries.ts';
 import type { Package, Relationship } from './opc.ts';
 import { isElement, parseXml, serialize, type XmlElement } from './xml.ts';
 
@@ -60,8 +61,8 @@ function mapReferences(element: XmlElement, change: (value: string) => string): 
   let attributes: Record<string, string> | undefined;
   for (const name in element.attributes) {
     if (!isReference(name)) continue;
-    const old = element.attributes[name]!, value = change(old);
-    if (value !== old) (attributes ??= { ...element.attributes })[name] = value;
+    const old = entryOf(element.attributes, name)!, value = change(old);
+    if (value !== old) setEntry(attributes ??= { ...element.attributes }, name, value);
   }
   let changed = attributes !== undefined;
   const children = element.children.map((node) => {

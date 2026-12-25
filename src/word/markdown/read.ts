@@ -1,6 +1,7 @@
 // Reads Markdown as the page that it stands for, and gives that the looks of a new document: what a text in Markdown says
 // is what things are, not how they look.
 import type { DocumentProperties, ReadOptions } from '../../core/document/document.ts';
+import { entryOf } from '../../core/entries.ts';
 import { decodeFile } from '../../core/package/encoding.ts';
 import type { ParagraphProps } from '../../core/text/properties.ts';
 import { isParagraph, type Block, type Embed, type Inline, type RichText } from '../../core/text/text.ts';
@@ -23,7 +24,7 @@ const QUOTED = STYLES['BlockText']!.paragraph!;
 export function read(source: Uint8Array | string, { github = true }: ReadOptions & MarkdownOptions = {}): WordDocument {
   const text = typeof source === 'string' ? source : decodeFile(source).text, { properties, rest } = frontMatter(text);
   const { body, media, lists, listDefinitions, styles: used } = readHtml(LOOK + markdownToHtml(rest, { github }));
-  const names = Object.keys(used).filter((id) => !(id in TEMPLATE_STYLES) && id !== 'NormalWeb'), styles = Object.fromEntries(names.map((id) => [id, STYLES[id] ?? BUILT_IN_STYLES[id] ?? used[id]!]));
+  const names = Object.keys(used).filter((id) => !(Object.hasOwn(TEMPLATE_STYLES, id)) && id !== 'NormalWeb'), styles = Object.fromEntries(names.map((id) => [id, entryOf(STYLES, id) ?? entryOf(BUILT_IN_STYLES, id) ?? entryOf(used, id)!]));
   return createDocument(restyled(body), { styles: { ...TEMPLATE_STYLES, ...styles }, media, lists, listDefinitions, properties });
 }
 
@@ -42,7 +43,9 @@ function propsOf({ spaceBefore: _, spaceAfter: _1, style, ...props }: ParagraphP
 const inline = ({ embed, ...rest }: Inline): Inline => (embed ? { ...rest, embed: isNote(embed) ? { ...embed, content: restyled(embed.content) } as Note : embed } : rest);
 const isNote = (embed: Embed): embed is Note => embed.type === 'footnote' || embed.type === 'endnote';
 
-function table({ props: { style }, rows, ...rest }: Table): Table {
+function table({ props: { style }, rows: all, ...rest }: Table): Table {
+  // There is no table without a head: one with a single row has an empty one, see `write`.
+  const isEmpty = all.length === 2 && all[0]!.cells.every(({ content: { blocks } }) => blocks.every((block) => isParagraph(block) && !block.content.length)), rows = isEmpty ? all.slice(1) : all;
   return {
     ...rest, props: { ...(style !== undefined && { style }), look: { firstRow: true, bandedRows: true } },
     rows: rows.map(({ props: { header }, cells }) => ({ props: header ? { header } : {}, cells: cells.map(({ props: { span, merge }, content }) => ({ props: { ...(span && { span }), ...(merge && { merge }) }, content: restyled(content) })) })),
@@ -55,7 +58,7 @@ function frontMatter(text: string): { readonly properties: DocumentProperties; r
   const found = /^\ufeff?---[ \t]*\r?\n((?:[\w-]+[ \t]*:.*\r?\n|[ \t]+.*\r?\n|- .*\r?\n|#.*\r?\n|\r?\n)*)(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/.exec(text), properties: Record<string, string> = {};
   if (!found || !/^[\w-]+[ \t]*:/m.test(found[1]!)) return { properties, rest: text };
   for (const line of found[1]!.split(/\r?\n/)) {
-    const [, key, said = ''] = /^([\w-]+)[ \t]*:[ \t]*(.*?)[ \t]*$/.exec(line) ?? [], name = PROPERTIES[key?.toLowerCase() ?? ''], value = said.replace(/^(["'])(.*)\1$/, '$2').replace(/^\[(.*)\]$/, '$1');
+    const [, key, said = ''] = /^([\w-]+)[ \t]*:[ \t]*(.*?)[ \t]*$/.exec(line) ?? [], name = entryOf(PROPERTIES, key?.toLowerCase() ?? ''), value = said.replace(/^(["'])(.*)\1$/, '$2').replace(/^\[(.*)\]$/, '$1');
     if (name && value && (name !== 'created' || /^\d{4}-\d\d-\d\d/.test(value))) properties[name] = name === 'created' && value.length === 10 ? `${value}T00:00:00Z` : value;
   }
   return { properties, rest: text.slice(found[0].length) };

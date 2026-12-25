@@ -15,6 +15,7 @@
 import { createChart, type ChartKind } from '../core/chart/create.ts';
 import type { Chart } from '../core/chart/model.ts';
 import { OFFICE_THEME } from '../core/drawing/office-theme.ts';
+import { entryOf } from '../core/entries.ts';
 import { isRichText, plainText } from '../core/text/text.ts';
 import { BUILT_IN_STYLES, NORMAL_STYLE } from './built-in.ts';
 import { chartSource } from './chart-source.ts';
@@ -72,7 +73,7 @@ export interface NewChart {
 const PAPERS = { Letter: 1, Tabloid: 3, Legal: 5, A3: 8, A4: 9, A5: 11 } as const;
 
 export interface NewPage extends Omit<PageSetup, 'paper' | 'margins'> {
-  readonly paper?: keyof typeof PAPERS | number;
+  readonly paper?: keyof typeof PAPERS | number; // default Letter, as in a file that does not say
   readonly margins?: Partial<NonNullable<PageSetup['margins']>>; // points
   readonly header?: string;                // on all pages, with Excel's codes: '&LOrders&RPage &P of &N'
   readonly footer?: string;
@@ -84,7 +85,7 @@ export function createWorkbook({ sheets: given = [{ name: 'Sheet1' }], names = {
   given.forEach(({ name }, i) => {
     if (sheetName(name, given.slice(0, i).map((other) => other.name)) !== name) throw new RangeError(`A sheet cannot be called '${name}': see sheetName`);
   });
-  const all = { [NORMAL]: NORMAL_STYLE, ...Object.fromEntries([...used].flatMap((name) => (BUILT_IN_STYLES[name] ? [[name, BUILT_IN_STYLES[name]]] : []))), ...styles };
+  const all = { [NORMAL]: NORMAL_STYLE, ...Object.fromEntries([...used].flatMap((name) => (entryOf(BUILT_IN_STYLES, name) ? [[name, entryOf(BUILT_IN_STYLES, name)]] : []))), ...styles };
   for (const name of used) if (!Object.hasOwn(all, name)) throw new RangeError(`There is no style '${name}'`);
   let tables = 0;
   const workbook: Workbook = {
@@ -205,11 +206,11 @@ export const listOf = (items: readonly string[]): string => `"${items.map((item)
 
 const LONGEST_LIST = 255;
 
-function validationOf(workbook: Workbook, sheet: number, { ranges, type, formulas, list, error, prompt, allowBlank = true, ...rest }: NewValidation): Validation {
+function validationOf(workbook: Workbook, sheet: number, { ranges, type, operator = 'between', formulas, list, error, prompt, allowBlank = true, ...rest }: NewValidation): Validation {
   const written = list === undefined ? undefined : typeof list === 'string' ? fixed(workbook, placesOf(workbook, list, sheet)) : listOf(list);
   if (typeof list === 'object' && written!.length > LONGEST_LIST + 2) throw new RangeError('This list is too long to be written out: put it into cells, and say where');
   return {
-    ...rest, ranges: rangesName(ownRanges(workbook, sheet, ranges)), type: type ?? (written === undefined ? 'any' : 'list'),
+    ...rest, ranges: rangesName(ownRanges(workbook, sheet, ranges)), type: type ?? (written === undefined ? 'any' : 'list'), ...(operator !== 'between' && { operator }),
     formulas: formulas ?? (written === undefined ? [] : [written]), ...(allowBlank && { allowBlank }), error: { show: true, ...error },
     ...(prompt && { prompt: { show: true, ...prompt } }),
   };
@@ -237,8 +238,8 @@ function drawingOf(workbook: Workbook, sheet: number, { kind, data, at, title, b
 
 const MARGINS = { left: 50.4, right: 50.4, top: 54, bottom: 54, header: 21.6, footer: 21.6 }; // of Excel's new sheets since 2007
 
-const pageOf = ({ paper, margins, header, footer, headerFooter, ...page }: NewPage): PageSetup => ({
-  ...page, ...(paper !== undefined && { paper: typeof paper === 'number' ? paper : PAPERS[paper] }), margins: { ...MARGINS, ...margins },
+const pageOf = ({ paper = 'Letter', margins, header, footer, headerFooter, ...page }: NewPage): PageSetup => ({
+  ...page, paper: typeof paper === 'number' ? paper : PAPERS[paper], margins: { ...MARGINS, ...margins },
   ...((header !== undefined || footer !== undefined || headerFooter) && {
     headerFooter: { ...(header !== undefined && { oddHeader: header }), ...(footer !== undefined && { oddFooter: footer }), ...headerFooter },
   }),

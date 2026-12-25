@@ -1,13 +1,14 @@
 // The text of a document: what is in w:body, a cell, a header, a note, a comment or a text box, as a rich text. A table of
 // readers by the names of elements for each of the places they are in: between paragraphs, in a paragraph, in a run.
 import { ShapeIds } from '../../core/drawing/ooxml/ids.ts';
+import { entryOf } from '../../core/entries.ts';
 import type { CharacterProps, FontNames, Hyperlink, ParagraphProps } from '../../core/text/properties.ts';
 import { isParagraph, type Inline, type RichText } from '../../core/text/text.ts';
 import { attribute, child, elements, isElement, textContent, type XmlElement } from '../../core/package/xml.ts';
 import type { FieldStart, InlineDrawing, MathEmbed, Note, PositionedTab, Ruby, WordEmbed } from '../model.ts';
 import { chooseContent, innermost } from './alternates.ts';
 import { childProps, REVISION_KINDS } from './character.ts';
-import { entry, isOn, single, STANDARD } from './codec.ts';
+import { isOn, single, STANDARD } from './codec.ts';
 import { keepRaw, type ReadContext } from './context.ts';
 import { isControl, readControl } from './controls.ts';
 import { readAlternative, readWordDrawing } from './drawings.ts';
@@ -107,7 +108,7 @@ export class TextReader {
   // Word does not mind where an element stands: a break between two runs is one, a paragraph in a paragraph ends the outer
   // one. It passes over elements that it does not know, but not over what is in them.
   #handle(handlers: Handlers, element: XmlElement, props: CharacterProps): void {
-    const { name } = element, handler = entry(handlers, name) ?? entry(ANYWHERE, name);
+    const { name } = element, handler = entryOf(handlers, name) ?? entryOf(ANYWHERE, name);
     if (handler) handler(this, element, props);
     else if (!STANDARD.test(name) && handlers !== CONTENTS) keep(this, element, NONE);
     else if (!IGNORED.has(name)) {
@@ -118,7 +119,7 @@ export class TextReader {
 
   // One that stands where there is no text, between the rows or cells of a table.
   marker(element: XmlElement): boolean {
-    const handler = entry(MARKERS, element.name);
+    const handler = entryOf(MARKERS, element.name);
     handler?.(this, element, NONE);
     return handler !== undefined;
   }
@@ -142,7 +143,7 @@ export class TextReader {
   written(element: XmlElement, props: CharacterProps): void {
     const space = element.attributes['xml:space'], trimmed = space === undefined ? !this.#preserve : space !== 'preserve';
     for (const node of element.children) {
-      if (isElement(node)) { if (IN_TEXT.has(node.name)) CONTENTS[node.name]!(this, node, props); } else if (typeof node === 'string') this.characters((trimmed ? node.replace(/^[ \n\t]+|[ \n\t]+$/g, '') : node).replace(/[\n\v\f\x0e\r]/g, ' '), props);
+      if (isElement(node)) { if (IN_TEXT.has(node.name)) entryOf(CONTENTS, node.name)!(this, node, props); } else if (typeof node === 'string') this.characters((trimmed ? node.replace(/^[ \n\t]+|[ \n\t]+$/g, '') : node).replace(/[\n\v\f\x0e\r]/g, ' '), props);
     }
   }
 
@@ -150,7 +151,7 @@ export class TextReader {
   code(element: XmlElement, props: CharacterProps): void {
     if (this.outline.hasFields && !this.inCode) return;
     for (const node of element.children) {
-      if (isElement(node)) { if (IN_TEXT.has(node.name)) CONTENTS[node.name]!(this, node, props); } else if (typeof node === 'string') this.flow.text(node.replace(/[\n\r]/g, ' '), props);
+      if (isElement(node)) { if (IN_TEXT.has(node.name)) entryOf(CONTENTS, node.name)!(this, node, props); } else if (typeof node === 'string') this.flow.text(node.replace(/[\n\r]/g, ' '), props);
     }
   }
 
@@ -324,7 +325,7 @@ function blockControl(reader: TextReader, element: XmlElement): void {
   const { control, content } = readControl(element, reader.context);
   reader.flow.block(control);
   // There is always a paragraph to write in.
-  if (elements(content).next().done) reader.flow.end(NONE);
+  if (!elements(content).length) reader.flow.end(NONE);
   else reader.blocks(content);
   reader.flow.block({ type: 'controlEnd' } as WordEmbed);
 }
@@ -351,7 +352,7 @@ const INLINES: Handlers = {
     const display = (['left', 'right', 'center'] as const).find((word) => word === align) ?? 'centerGroup';
     for (const inner of elements(element)) {
       if (inner.name === 'm:oMath') reader.embed({ type: 'math', omml: keepRaw(inner, reader.context), display } as MathEmbed, props);
-      else if (inner.name !== 'm:oMathParaPr') INLINES[inner.name]?.(reader, inner, props); // tracked changes, line breaks
+      else if (inner.name !== 'm:oMathParaPr') entryOf(INLINES, inner.name)?.(reader, inner, props); // tracked changes, line breaks
     }
   },
   'mc:AlternateContent': (reader, element) => reader.inlines(chooseContent(element).content),
@@ -517,7 +518,7 @@ export function documentOf(root: XmlElement): XmlElement {
   const visit = (element: XmlElement): void => {
     if (element.name === 'mc:AlternateContent') for (const inner of elements(chooseContent(element).content)) visit(inner);
     else if (element.name === 'w:background') background = element;
-    else if (element.name in BLOCKS || element.name in MARKERS || element.name === 'w:sectPr') content.push(element);
+    else if (Object.hasOwn(BLOCKS, element.name) || Object.hasOwn(MARKERS, element.name) || element.name === 'w:sectPr') content.push(element);
     else if (element.name.startsWith('w:') && !OTHER_ROOTS.has(element.name)) for (const inner of elements(element)) visit(inner);
   };
   visit(root);

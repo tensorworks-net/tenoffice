@@ -1,5 +1,6 @@
 // p:timing: a slide's animations. Every node of the tree is an element for what it does (p:anim, p:set, p:par…) around a
 // p:cTn that says when: for behaviors one level down in p:cBhvr, for media in p:cMediaNode. In the model they are one.
+import { entryOf } from '../../core/entries.ts';
 import type { Build, TimeCondition, TimeNode, TimeTarget, TimeValue, Timing } from '../model.ts';
 import { readColor, writeColor } from '../../core/drawing/ooxml/color.ts';
 import { readTarget, relateMedia, type ReadContext, type WriteContext } from '../../core/drawing/ooxml/context.ts';
@@ -65,7 +66,7 @@ const CONDITIONS = { start: 'p:stCondLst', end: 'p:endCondLst' } as const;
 const TURNS = { next: 'p:nextCondLst', previous: 'p:prevCondLst' } as const;
 
 export function readTiming(element: XmlElement, context: ReadContext): Timing {
-  const first = elements(child(element, 'p:tnLst')).next().value as XmlElement | undefined;
+  const first = elements(child(element, 'p:tnLst'))[0];
   const root = first && readNode(first, context);
   const builds = [...elements(child(element, 'p:bldLst'))].flatMap((build) => readBuild(build, context) ?? []);
   const extra = keepLeftover(element, { children: { 'p:tnLst': true, 'p:bldLst': true } }, context);
@@ -73,7 +74,7 @@ export function readTiming(element: XmlElement, context: ReadContext): Timing {
 }
 
 function readNode(element: XmlElement, context: ReadContext): TimeNode | undefined {
-  const type = TYPE[element.name];
+  const type = entryOf(TYPE, element.name);
   if (!type) return undefined;
   const behavior = child(element, 'p:cBhvr') ?? child(element, 'p:cMediaNode');
   const time = child(behavior ?? element, 'p:cTn');
@@ -157,13 +158,13 @@ function readTimeTarget(element: XmlElement | undefined, context: ReadContext): 
       return { sound: { ...found, ...(name && { name }) } };
     }
     const shape = target.attributes['spid'];
-    if (shape !== undefined) return { shape: shapeId(shape, context), ...readTargetPart(elements(target).next().value as XmlElement | undefined, context) };
+    if (shape !== undefined) return { shape: shapeId(shape, context), ...readTargetPart(elements(target)[0], context) };
   }
   return undefined;
 }
 
 function readTargetPart(element: XmlElement | undefined, context: ReadContext): TimeTarget {
-  const inner = elements(element).next().value as XmlElement | undefined;
+  const inner = elements(element)[0];
   const range = [integer.read(inner?.attributes['st'] ?? '') ?? 0, integer.read(inner?.attributes['end'] ?? '') ?? 0] as const;
   switch (element?.name) {
     case 'p:bg': return { background: true };
@@ -199,8 +200,8 @@ function readEnds(element: XmlElement, type: NodeType, context: ReadContext): Pa
 function readValue(element: XmlElement | undefined, type: NodeType, context: ReadContext): TimeValue | undefined {
   if (!element) return undefined;
   if (type === 'motion' || type === 'scale') return readPoint(element);
-  const value = elements(element).next().value as XmlElement | undefined;
-  const at = (name: string, codec = share) => codec.read(value?.attributes[name] ?? '') ?? 0;
+  const value = elements(element)[0];
+  const at = (name: string, codec = share) => codec.read(entryOf(value?.attributes, name) ?? '') ?? 0;
   switch (value?.name) {
     case 'p:strVal': return value.attributes['val'] ?? '';
     case 'p:fltVal': case 'p:intVal': return parseFloat(value.attributes['val'] ?? '') || 0;
@@ -339,10 +340,10 @@ const TEXT_BUILD: AttributeTable<Build> = {
 const BUILD_ELEMENTS: Readonly<Record<string, Build['type']>> = { 'p:bldP': 'text', 'p:bldDgm': 'diagram', 'p:bldOleChart': 'chart', 'p:bldGraphic': 'graphic' };
 
 function readBuild(element: XmlElement, context: ReadContext): Build | undefined {
-  const type = BUILD_ELEMENTS[element.name], shape = element.attributes['spid'];
+  const type = entryOf(BUILD_ELEMENTS, element.name), shape = element.attributes['spid'];
   if (!type || shape === undefined) return undefined;
   const own: AttributeTable<Build> = type === 'text' ? TEXT_BUILD : type === 'graphic' ? {} : { by: ['bld', text], background: ['animBg', flag] };
-  const inner = elements(child(element, 'p:bldSub')).next().value as XmlElement | undefined; // graphic: a:bldDgm or a:bldChart
+  const inner = elements(child(element, 'p:bldSub'))[0]; // graphic: a:bldDgm or a:bldChart
   const by = inner?.attributes['bld'], background = inner?.attributes['animBg'];
   const extra = keepLeftover(element, {
     attributes: ['spid', ...attributeNames(BUILD), ...attributeNames(own)],

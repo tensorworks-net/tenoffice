@@ -100,10 +100,10 @@ const COMMANDS: Readonly<Record<string, (chart: Chart, roll: Dice) => Command>> 
 
 export const randomChart = (roll: Dice): Chart => charts.newChart(pick(roll, KINDS));
 
-// A command on the chart at a path.
-export function randomChartEdit(document: unknown, path: ChartSelection['path'], roll: Dice): { readonly name: string; readonly edit: Edit<ChartSelection> } | undefined {
+// A command on the chart at a path. `wasThere`: the part that it was for.
+export function randomChartEdit(document: unknown, path: ChartSelection['path'], roll: Dice): { readonly name: string; readonly edit: Edit<ChartSelection>; readonly wasThere: boolean } | undefined {
   const chart = charts.chartIn(document, { path });
   if (!chart) return undefined;
   const name = pick(roll, Object.keys(COMMANDS)), element = randomPart(chart, roll);
-  return { name, edit: COMMANDS[name]!(chart, roll)(document, { path, ...(element && { element }) }) };
+  return { name, wasThere: !element || charts.pathOf(chart, element) !== undefined, edit: COMMANDS[name]!(chart, roll)(document, { path, ...(element && { element }) }) };
 }

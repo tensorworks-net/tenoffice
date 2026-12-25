@@ -1,4 +1,5 @@
 // Regular expressions as spreadsheets write them (PCRE in Excel, ICU in LibreOffice), made into JavaScript's.
+import { entryOf } from '../../../core/entries.ts';
 import type { CellError } from '../../model.ts';
 import { VALUE } from '../values.ts';
 
@@ -14,7 +15,7 @@ export function regex(pattern: string, { ignoreCase = false, all = false }: { re
       return '';
     })
     .replace(/\(\?P?<([A-Za-z_]\w*)>/g, '(?<$1>')
-    .replace(/\[:(\w+):\]/g, (whole, name: string) => CLASSES[name] ?? whole)
+    .replace(/\[:(\w+):\]/g, (whole, name: string) => entryOf(CLASSES, name) ?? whole)
     .replace(/\\([AzZhR])/g, (_, letter: string) => ({ A: '^', z: '$', Z: '$', h: '[ \\t]', R: '(?:\\r\\n|\\n|\\r)' })[letter]!);
   for (const [text, options] of [[source, flags], [source, flags.replace('u', '')]] as const) {
     try {

@@ -31,9 +31,9 @@ test('comments make threads, with their authors entered once', () => {
 });
 
 test('an answer to a comment of the older kind is of that kind', () => {
-  const document: Presentation = { ...blank, commentAuthors: { 0: ann }, slides: [{ ...blank.slides[0]!, comments: [{ id: '0.1', author: '0', text: richText('x') }] }] };
+  const document: Presentation = { ...blank, commentAuthors: { 0: ann }, slides: [{ ...blank.slides[0]!, comments: [{ id: '0.1', author: '0', text: richText('x'), x: 7, y: 8 }] }] };
   const [, mine] = after(document, replyToComment(document, at(0), { author: ann, text: 'y' })).slides[0]!.comments!;
-  expect(mine).toMatchObject({ author: '0', parent: '0.1', id: expect.stringMatching(/^0\.\d+$/) as string });
+  expect(mine).toMatchObject({ author: '0', parent: '0.1', x: 7, y: 8, id: expect.stringMatching(/^0\.\d+$/) as string });
   const other = after(document, replyToComment(document, at(0), { author: bob, text: 'y' }));
   expect(other.slides[0]!.comments![1]!.author).toMatch(/^\d+$/);
   expect(Object.keys(other.commentAuthors!)).toHaveLength(2);

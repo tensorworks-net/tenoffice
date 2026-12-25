@@ -6,7 +6,7 @@ import type { Workbook } from '../model.ts';
 import { SharedWorkbook } from './shared.ts';
 
 export const editWorkbook = <S = unknown>(workbook: Workbook, options: Omit<EditorOptions<Workbook>, 'shared'> = {}): Editor<Workbook, S> =>
-  new Editor<Workbook, S>(workbook, { ...options, shared: (document, client) => new SharedWorkbook(document, client) });
+  new Editor<Workbook, S>(workbook, { ...options, shared: (document, replica) => new SharedWorkbook(document, replica) });
 
 export { SharedWorkbook };
 

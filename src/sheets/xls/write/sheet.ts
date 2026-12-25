@@ -1,4 +1,5 @@
 // A sheet as a stream of records.
+import { entryOf } from '../../../core/entries.ts';
 import { parseRange, parseRanges } from '../../refs.ts';
 import type { Media } from '../../../core/document/document.ts';
 import { Writer } from '../../../core/ole/biff/bytes.ts';
@@ -62,7 +63,7 @@ export function writeSheet(target: SheetTarget, sheet: Sheet, index: number): vo
       | (outline.summaryRight === false ? 0 : 0x80)
       | (page.fitWidth !== undefined || page.fitHeight !== undefined ? 0x100 : 0));
   writePage(records, page);
-  const background = sheet.background === undefined ? undefined : workbook.media[sheet.background];
+  const background = sheet.background === undefined ? undefined : entryOf(workbook.media, sheet.background);
   if (background && !writeBitmap(records, background)) losses.add('background');
   writeProtection(records, sheet);
   const columnsAt = out.length;

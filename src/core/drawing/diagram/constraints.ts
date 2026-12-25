@@ -1,4 +1,5 @@
 // What a box and those in it are to be: widths, places, distances, font sizes, each a number or a part of another.
+import { entryOf } from '../../entries.ts';
 import { asLaidOut, type Box, type Constraint, type Which } from './boxes.ts';
 import { isType } from './data.ts';
 
@@ -10,7 +11,17 @@ export function* within(box: Box): Generator<Box> {
   for (const one of box.children) { yield one; yield* within(one); }
 }
 
-export const chosen = (box: Box, { who, name, points }: Which): Box[] => (who === 'self' ? [box] : who === 'ch' ? box.children : [...within(box)])
+// The boxes that a constraint is about. They are asked for hundreds of times, and stay the same once all are made.
+export function chosen(box: Box, which: Which): readonly Box[] {
+  let known = choices.get(box);
+  if (!known) choices.set(box, known = new Map());
+  let boxes = known.get(which);
+  if (!boxes) known.set(which, boxes = choose(box, which));
+  return boxes;
+}
+const choices = new WeakMap<Box, Map<Which, readonly Box[]>>();
+
+const choose = (box: Box, { who, name, points }: Which): Box[] => (who === 'self' ? [box] : who === 'ch' ? box.children : [...within(box)])
   .filter((one) => (name === undefined || one.name === name) && (points === undefined || isOf(one, points)));
 
 // By the point that a box presents: one that only holds others is none's.
@@ -43,7 +54,7 @@ export function lengthOf({ values, least }: Box, way: 'w' | 'h'): number | undef
 // A length that nobody has said is what the box has by now, but for what somebody made it larger or smaller by hand.
 export function valueOf(box: Box, type: string): number | undefined {
   if (box.fitted && (type === 'w' || type === 'h')) return box.fitted[type];
-  const { values } = box, { width, height } = asLaidOut(box), side = SIDES[type], known = type === 'w' || type === 'h' ? lengthOf(box, type) : values.get(type);
+  const { values } = box, { width, height } = asLaidOut(box), side = entryOf(SIDES, type), known = type === 'w' || type === 'h' ? lengthOf(box, type) : values.get(type);
   if (known !== undefined) return known;
   if (!side) return type === 'w' ? width || undefined : type === 'h' ? height || undefined : undefined;
   const [part, start, end, middle, length] = side, last = values.get(end), half = values.get(middle);
@@ -119,6 +130,7 @@ function apply(box: Box, { type, of, from, relation, value, factor }: Constraint
     const result = full * inRow * (from && from.who !== 'self' && of.who !== 'self' && source && isApart(source, target) ? source.shrunk : 1);
     const has = target.values.get(type), said = target.said.get(type), length = type === 'w' || type === 'h' ? type : undefined;
     if (said !== undefined) { target.values.set(type, said); continue; }
+    if (result === Infinity && !target.parent) continue; // the whole has the size of its frame
     // One without a value says that there is one, and leaves it to others to say more.
     if (!from && !value) { if (has === undefined) target.values.set(type, 0); continue; }
     if (relation === 'lte') {

@@ -29,8 +29,12 @@ export const normalFont = (workbook: Pick<Workbook, 'styles'>): Font => fontOf(w
 
 // ---- columns ----
 
-// Fonts whose digits Excel draws from bitmaps, wider than their outlines say.
-const DIGITS: Readonly<Record<string, number>> = { '宋体 11': 8, 'SimSun 11': 8, 'ＭＳ Ｐゴシック 11': 8, 'MS PGothic 11': 8 };
+// Digits that have another width on Excel's screen than their outlines say: fitted to pixels by hand, or from bitmaps. The
+// widths that Excel has saved in files with these default fonts are whole pixels only with digits of so many.
+const DIGITS: Readonly<Record<string, number>> = {
+  'Calibri 11': 7, 'Times New Roman 10': 6, 'Georgia 10': 9, 'Arial Narrow 7': 5, 'MS Sans Serif 11': 7,
+  '宋体 11': 8, 'SimSun 11': 8, '宋体 12': 8, 'SimSun 12': 8, '新細明體 12': 8, 'PMingLiU 12': 8, 'ＭＳ Ｐゴシック 11': 8, 'MS PGothic 11': 8,
+};
 
 export interface Digit {
   readonly pixels: number;                 // of the widest digit, as Excel counts: whole ones
@@ -39,11 +43,12 @@ export interface Digit {
 }
 
 const DOT = 72 / 600;
+const dotsOf = (length: number): number => Math.round(length / DOT);
 
 export function digitOf(fonts: Fonts, font: Font): Digit {
-  const width = Math.max(...Array.from('0123456789', (digit) => fonts.width(digit, font))), height = Math.round(font.size / DOT);
-  const whole = DIGITS[`${font.family} ${font.size}`] ?? Math.max(1, Math.round(fromPixels(width)));
-  return { pixels: whole, points: (Math.round((width / font.size) * height) * DOT) / whole || PIXEL };
+  const width = Math.max(...Array.from('0123456789', (digit) => fonts.width(digit, font))) / font.size;
+  const whole = DIGITS[`${font.family} ${font.size}`] ?? Math.max(1, Math.round(width * Math.round(fromPixels(font.size))));
+  return { pixels: whole, points: (Math.round(width * dotsOf(font.size)) * DOT) / whole || PIXEL };
 }
 
 // ECMA-376 part 1, 18.3.1.13: from what files say to pixels and back.
@@ -76,19 +81,60 @@ export interface LineSize {
   readonly height: number;
 }
 
+// Lines whose height in Excel is not what the font's measures come to: the common old fonts have a table of heights fitted
+// to pixels by hand (VDMX). By the font's size in pixels: how many a row with one line has, for regular and for bold text.
+// From the heights of rows that Excel measured itself in thousands of files.
+const LINES: Readonly<Record<string, Readonly<Record<number, readonly [number, number]>>>> = {
+  Arial: {
+    11: [15, 15], 15: [19, 20], 16: [20, 21], 17: [22, 22], 19: [24, 24], 20: [26, 26], 21: [27, 27], 24: [31, 31], 27: [34, 35],
+    29: [36, 37], 32: [40, 40], 37: [46, 47], 48: [59, 60],
+  },
+  'Times New Roman': { 13: [17, 18], 15: [19, 19], 16: [21, 21], 19: [25, 26], 21: [27, 27], 24: [31, 31], 27: [36, 35], 32: [40, 40] },
+  'Arial Narrow': { 15: [22, 22], 16: [21, 21], 19: [24, 24], 21: [27, 27] },
+  'Comic Sans MS': { 13: [20, 22], 15: [23, 24], 19: [28, 30], 27: [42, 42], 32: [50, 50] },
+  Tahoma: { 13: [17, 17], 15: [19, 19], 19: [24, 24], 21: [26, 26], 24: [30, 30] },
+  Verdana: { 16: [20, 20], 32: [39, 39] },
+};
+
 // A line of text in a cell, with the room Excel leaves above and below it. As many of these as there are lines make the
 // automatic height of a row.
 export function lineSize(fonts: Fonts, font: Font): LineSize {
   const sizes = sizesOf(fonts), key = `${font.family}|${font.size}|${font.bold}|${font.italic}`;
   let size = sizes.get(key);
   if (!size) {
-    const em = Math.round(fromPixels(font.size)), { ascent, descent, lineGap } = fonts.metrics({ ...font, size: pixels(em) });
-    // The gap goes above the letters, as everywhere in Office.
-    const above = Math.round(fromPixels(ascent)) + Math.round(fromPixels(lineGap)) + 1;
-    const below = Math.round(fromPixels(descent)) + (em > 29 ? 2 : 1);
-    sizes.set(key, (size = { ascent: pixels(above), height: pixels(above + below) }));
+    const em = Math.round(fromPixels(font.size)), { ascent, descent, lineGap } = fonts.metrics({ ...font, size: em });
+    // Windows' older measures, which Excel goes by, have no gap: fonts that name a large one have it in their ascent there.
+    const gap = lineGap > 0.1 * em ? lineGap : 0;
+    const below = Math.round(descent + 0.085 * gap) + 1, usual = Math.round(ascent + 0.915 * gap) + below + (em > 30 ? 2 : 1);
+    const height = LINES[font.family]?.[em]?.[font.bold ? 1 : 0] ?? usual;
+    sizes.set(key, (size = { ascent: pixels(height - below), height: pixels(height) }));
   }
   return size;
 }
 
 const sizesOf = memoize((_fonts: Fonts) => new Map<string, LineSize>());
+
+// ---- on paper ----
+
+// How much larger than on the screen (as we show it) rows and columns are where a sheet is printed.
+export interface Paper {
+  readonly rows: number;
+  readonly columns: number;
+}
+export const SCREEN: Paper = { rows: 1, columns: 1 };
+
+// As the default font has other widths on a printer than on Excel's screen it has other heights, and all rows follow: with
+// Calibri 11 one of 15 points takes 14.52. This too is in the scales of files that are fitted to a page's height, and in
+// the sizes of sheets that Excel has painted for Word. Columns have the printer's width already.
+// Files that state lengths mean them.
+export const paperOf = ({ styles, columnUnit }: Pick<Workbook, 'styles' | 'columnUnit'>, fonts: Fonts): Paper => (columnUnit ? SCREEN : paperOfExcel(styles, fonts));
+
+const paperOfExcel = memoize((styles: Workbook['styles'], fonts: Fonts): Paper => {
+  const font = normalFont({ styles }), size = dotsOf(font.size) * DOT, { ascent, descent, lineGap } = fonts.metrics({ ...font, size });
+  const line = dotsOf(ascent) + dotsOf(descent) + Math.floor(lineGap / DOT) + dotsOf(1);
+  return { rows: (line * DOT) / lineSize(fonts, font).height, columns: 1 };
+});
+
+// LibreOffice prints rows and columns as they are on the screen, where a pixel is a pixel.
+export const paperOfLibreOffice = ({ styles, columnUnit }: Pick<Workbook, 'styles' | 'columnUnit'>, fonts: Fonts): Paper =>
+  ({ rows: 1, columns: columnUnit ? 1 : PIXEL / digitOf(fonts, normalFont({ styles })).points });

@@ -6,6 +6,7 @@ import { Draft } from '../../core/drawing/edit/draft.ts';
 import { newNumber } from '../../core/drawing/edit/ids.ts';
 import { addMedia, sizeOf } from '../../core/drawing/edit/media.ts';
 import type { Drawing, ImageFill } from '../../core/drawing/model.ts';
+import { entryOf } from '../../core/entries.ts';
 import { edited, insertion, mapSelection, newMark, newParagraph, omit, paragraphsIn, stepFrom, textOf, type TextEdit, type TextSelection } from '../../core/text/edit/index.ts';
 import type { CharacterProps } from '../../core/text/properties.ts';
 import { embeds, isParagraph, paragraph, run, type Paragraph } from '../../core/text/text.ts';
@@ -82,7 +83,7 @@ const isWatermark = ({ name }: Drawing): boolean => name?.startsWith(NAME) ?? fa
 export function setWatermark(document: WordDocument, mark: Watermark | null): readonly Op[] {
   const draft = new Draft<WordDocument>(document);
   for (const id in document.headers) {
-    const text = document.headers[id]!, gone = [...embeds(text)].filter(({ embed }) => embed.type === 'drawing' && isWatermark((embed as InlineDrawing).drawing));
+    const text = entryOf(document.headers, id)!, gone = [...embeds(text)].filter(({ embed }) => embed.type === 'drawing' && isWatermark((embed as InlineDrawing).drawing));
     draft.add(...edited(['headers', id], gone.map(({ offset }) => ({ at: offset, delete: 1 }))));
   }
   if (!mark) return draft.ops;
@@ -110,7 +111,7 @@ export function setWatermark(document: WordDocument, mark: Watermark | null): re
   return draft.ops;
 }
 
-const startOf = (document: WordDocument, header: string): number => [...paragraphsIn(document.headers[header]!, 0, Infinity)][0]?.start ?? 0;
+const startOf = (document: WordDocument, header: string): number => [...paragraphsIn(entryOf(document.headers, header)!, 0, Infinity)][0]?.start ?? 0;
 
 function watermarkFor(mark: Watermark, media: string | undefined, { width, height, marginLeft, marginRight, marginTop, marginBottom }: SectionProps): InlineDrawing {
   const room = width - marginLeft - marginRight, id = newNumber(), name = `${NAME}${id}`, anchor = { x: { relativeTo: 'margin', align: 'center' }, y: { relativeTo: 'margin', align: 'center' }, wrap: 'none', behind: true, z: 0 } as const;
@@ -136,7 +137,7 @@ function watermarkFor(mark: Watermark, media: string | undefined, { width, heigh
 // What there is now: its text, or the id of its picture.
 export function watermarkOf(document: WordDocument): { readonly text?: string; readonly media?: string } | undefined {
   for (const id in document.headers) {
-    for (const { embed } of embeds(document.headers[id]!)) {
+    for (const { embed } of embeds(entryOf(document.headers, id)!)) {
       const drawing = embed.type === 'drawing' ? (embed as InlineDrawing).drawing : undefined;
       if (!drawing || !isWatermark(drawing)) continue;
       if (drawing.type === 'picture') return drawing.image.media === undefined ? {} : { media: drawing.image.media };

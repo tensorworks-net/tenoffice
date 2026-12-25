@@ -1,6 +1,7 @@
 // Paragraphs that say which list they are in → the lists around them that OpenDocument has. A definition is a list style;
 // the headings' is text:outline-style, whose numbers need no list. In Word all lists of a definition count together,
 // and one that is to start anew says so for each of its levels.
+import { entryOf } from '../../core/entries.ts';
 import { xml, type XmlElement, type XmlNode } from '../../core/package/xml.ts';
 import type { OdfOutput, StyleBook } from '../../core/odf/output.ts';
 import { encodeName, isName } from '../../core/odf/values.ts';
@@ -38,7 +39,7 @@ export class ListWriter {
   #findOutline(): string | undefined {
     const { styles } = this.#document, sheet = styleSheet(this.#document);
     for (let level = 0; level < 9; level++) {
-      const id = Object.keys(styles).find((one) => styles[one]!.type === 'paragraph' && styles[one]!.name.toLowerCase() === `heading ${level + 1}`), list = id === undefined ? undefined : sheet.chain(id).findLast(({ paragraph }) => paragraph?.list !== undefined)?.paragraph?.list;
+      const id = Object.keys(styles).find((one) => entryOf(styles, one)!.type === 'paragraph' && entryOf(styles, one)!.name.toLowerCase() === `heading ${level + 1}`), list = id === undefined ? undefined : sheet.chain(id).findLast(({ paragraph }) => paragraph?.list !== undefined)?.paragraph?.list;
       const definition = list?.id ? definitionOf(this.#document, list.id) : undefined;
       if (definition && list!.level === level) return this.#ids.get(definition);
     }
@@ -55,7 +56,7 @@ export class ListWriter {
   look(list: string | undefined): Look | undefined {
     if (!list || list === NO_LIST.id && !(list in this.#document.lists)) return undefined;
     const definition = definitionOf(this.#document, list), id = definition && this.#ids.get(definition), look = id === undefined ? undefined : this.#looks.get(id);
-    const { overrides = {} } = this.#document.lists[list] ?? {};
+    const { overrides = {} } = entryOf(this.#document.lists, list) ?? {};
     if (!look || !Object.values(overrides).some(({ level }) => level)) return look;
     const key = `${id} ${list}`;
     let own = this.#looks.get(key);
@@ -71,7 +72,7 @@ export class ListWriter {
   use(look: Look, inText: boolean): void {
     (inText ? this.#inText : this.#common).add(look);
   }
-  startOf = (list: string, level: number): number | undefined => this.#document.lists[list]?.overrides?.[level]?.start;
+  startOf = (list: string, level: number): number | undefined => entryOf(this.#document.lists, list)?.overrides?.[level]?.start;
 
   // Whether headings of this level have numbers by themselves.
   numbersHeadings = (level: number): boolean => Boolean(this.#outline !== undefined && this.#looks.get(this.#outline)?.definition.levels[level]?.text);

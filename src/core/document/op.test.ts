@@ -16,6 +16,12 @@ test('paths go through properties, lists and the objects in text', () => {
   expect(get(document, ['nothing', 'here'])).toBeUndefined();
 });
 
+test('something may have the name of what every object has', () => {
+  expect(get({ styles: {} }, ['styles', 'constructor'])).toBeUndefined();
+  const named = apply({ styles: {} }, { path: ['styles', 'constructor'], set: { bold: true } });
+  expect(get(named, ['styles', 'constructor', 'bold'])).toBe(true);
+});
+
 test('properties, lists and text change; the rest stays the same object', () => {
   const after = applyAll(document, [
     { path: ['title'], set: undefined },

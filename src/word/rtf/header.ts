@@ -1,6 +1,7 @@
 // The tables of fonts, colors and authors, and what is known about the document.
 import type { Color, ThemeColorName } from '../../core/color.ts';
 import type { DocumentProperties } from '../../core/document/document.ts';
+import { entryOf, setEntry } from '../../core/entries.ts';
 import { readEots } from '../../core/fonts/eot.ts';
 import { FontError } from '../../core/fonts/sfnt.ts';
 import type { FontInfo } from '../model.ts';
@@ -23,7 +24,7 @@ const ROLES: Readonly<Record<string, string>> = {
 // The words for writing them. A role is written by what it is used for: \hich has names of its own.
 export const FAMILY_WORDS: Readonly<Record<NonNullable<FontInfo['family']>, string>> = { auto: 'fnil', roman: 'froman', swiss: 'fswiss', modern: 'fmodern', script: 'fscript', decorative: 'fdecor' };
 export const roleWord = (role: string, slot: Slot): string =>
-  Object.keys(ROLES).find((word) => ROLES[word] === role && (slot !== 'other' || word.startsWith('fhi'))) ?? Object.keys(ROLES).find((word) => ROLES[word] === role) ?? 'flominor';
+  Object.keys(ROLES).find((word) => entryOf(ROLES, word) === role && (slot !== 'other' || word.startsWith('fhi'))) ?? Object.keys(ROLES).find((word) => entryOf(ROLES, word) === role) ?? 'flominor';
 
 // Each font is a group, but in small files they may stand one after the other without.
 export function fontTable(reader: Reader): Destination {
@@ -34,7 +35,7 @@ export function fontTable(reader: Reader): Destination {
     if (number !== undefined && (clean || charset !== undefined)) {
       const page = codepage ?? codepageOf(charset, clean, reader.codepage);
       reader.fonts.set(number, { name: clean || 'Times New Roman', codepage: page, ...(role && reader.theme && { role }) });
-      if (clean && (!role || file) && Object.keys(info).length && !(clean in reader.fontInfo)) reader.fontInfo[clean] = { ...info, ...(file && facesIn(file, clean, reader)) };
+      if (clean && (!role || file) && Object.keys(info).length && !(Object.hasOwn(reader.fontInfo, clean))) setEntry(reader.fontInfo, clean, { ...info, ...(file && facesIn(file, clean, reader)) });
     }
     [number, name, charset, codepage, role, info, file] = [undefined, '', undefined, undefined, undefined, {}, undefined];
   };
@@ -62,8 +63,8 @@ export function fontTable(reader: Reader): Destination {
         case 'fontemb': reader.enter({ ...captureData((data) => { if (data.length) file = data; }), word: (inner) => inner === 'ftruetype' || inner === 'ftnil' }); break;
         case 'fname': return false;
         default:
-          if (word in ROLES) role = ROLES[word];
-          else if (word in FAMILIES) { if (FAMILIES[word]) info.family = FAMILIES[word]!; }
+          if (Object.hasOwn(ROLES, word)) role = entryOf(ROLES, word);
+          else if (Object.hasOwn(FAMILIES, word)) { if (entryOf(FAMILIES, word)) info.family = entryOf(FAMILIES, word)!; }
           else return false;
       }
       return true;
@@ -91,7 +92,7 @@ const THEME_COLORS: Readonly<Record<string, ThemeColorName>> = {
   caccentfour: 'accent4', caccentfive: 'accent5', caccentsix: 'accent6', chyperlink: 'hlink', cfollowedhyperlink: 'folHlink', cbackgroundone: 'bg1', ctextone: 'tx1',
   cbackgroundtwo: 'bg2', ctexttwo: 'tx2',
 };
-export const themeWord = (name: string): string | undefined => Object.keys(THEME_COLORS).find((word) => THEME_COLORS[word] === name);
+export const themeWord = (name: string): string | undefined => Object.keys(THEME_COLORS).find((word) => entryOf(THEME_COLORS, word) === name);
 
 export function colorTable(reader: Reader, add = (color: Color): void => { reader.colors.push(color); }): Destination {
   let rgb: number | undefined, theme: ThemeColorName | undefined, tint = 255, shade = 255;
@@ -116,8 +117,8 @@ export function colorTable(reader: Reader, add = (color: Color): void => { reade
         case 'ctint': tint = value ?? 255; break;
         case 'cshade': shade = value ?? 255; break;
         default:
-          if (!(word in THEME_COLORS)) return false;
-          theme = THEME_COLORS[word];
+          if (!(Object.hasOwn(THEME_COLORS, word))) return false;
+          theme = entryOf(THEME_COLORS, word);
       }
       return true;
     },
@@ -140,7 +141,7 @@ export const INFO_WORDS = { TEXTS, TIMES };
 export function info(reader: Reader, properties: Mutable<DocumentProperties>): Destination {
   return {
     word(word, value) {
-      const text = TEXTS[word], time = TIMES[word as keyof typeof TIMES];
+      const text = entryOf(TEXTS, word), time = TIMES[word as keyof typeof TIMES];
       if (text) reader.enter(capture((content) => { if (content) properties[text] = content; }));
       else if (time) reader.enter(timeOf((date) => { if (date) properties[time] = date; }));
       else if (word === 'version') { if (value) properties.revision = value; } else return false;
@@ -155,7 +156,7 @@ export function timeOf(done: (date: string | undefined) => void): Destination {
   return {
     word(word, value) {
       if (!['yr', 'mo', 'dy', 'hr', 'min', 'sec'].includes(word)) return false;
-      parts[word] = value ?? 0;
+      setEntry(parts, word, value ?? 0);
       return true;
     },
     close() {
@@ -173,7 +174,7 @@ export function userProperties(reader: Reader, custom: Record<string, string | n
     word(word, value) {
       if (word === 'propname') reader.enter(capture((text) => { name = text; }));
       else if (word === 'proptype') type = value ?? type;
-      else if (word === 'staticval') reader.enter(capture((text) => { if (name) custom[name] = valueOf(text, type); }));
+      else if (word === 'staticval') reader.enter(capture((text) => { if (name) setEntry(custom, name, valueOf(text, type)); }));
       else return false;
       return true;
     },
@@ -190,5 +191,5 @@ function valueOf(text: string, type: number): string | number | boolean {
 // {\*\docvar {name}{value}}
 export function variable(reader: Reader, variables: Record<string, string>): Destination {
   const parts: string[] = [];
-  return { word: () => false, open: () => capture((text) => { parts.push(text); }), close: () => { if (parts[0]) variables[parts[0]] = parts[1] ?? ''; } };
+  return { word: () => false, open: () => capture((text) => { parts.push(text); }), close: () => { if (parts[0]) setEntry(variables, parts[0], parts[1] ?? ''); } };
 }

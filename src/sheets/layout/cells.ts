@@ -3,6 +3,7 @@
 // cells, merged cells, slanted ones. A scene may draw a little outside of its area; whoever shows it cuts that off.
 import { resolveColor } from '../../core/color.ts';
 import { sizeOf } from '../../core/drawing/edit/media.ts';
+import { entryOf } from '../../core/entries.ts';
 import { type Item, type Paint, type Rect, type Scene, solid } from '../../core/paint/scene.ts';
 import { formatOf } from '../format.ts';
 import type { CellRange } from '../grid.ts';
@@ -54,7 +55,7 @@ export function paintCells(
   if (!rows.length || !columns.length) return [];
   const texts = new CellTexts(cells, sheet.grid);
   const geometryAt = (sheet: number): SheetGeometry => geometryOf(workbook, workbook.sheets[sheet]!, environment.fonts);
-  const images = environment.images ?? ((id: string) => sizeOf(workbook.media[id]));
+  const images = environment.images ?? ((id: string) => sizeOf(entryOf(workbook.media, id)));
   const source = cellsOf(workbook, environment), behind: Item[] = [], above: Item[] = [], lines = new Lines();
 
   const draw = (r: number, cell: CellView, own: Rect, merge?: CellRange): void => {

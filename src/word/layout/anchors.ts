@@ -86,7 +86,7 @@ export function pageAround(floats: readonly { readonly y: AnchorPosition; readon
   return page(at.paragraph.y - Math.min(...tops));
 }
 
-const followsText = (y: AnchorPosition | undefined): boolean =>
+export const followsText = (y: AnchorPosition | undefined): boolean =>
   y === undefined || y.relativeTo === 'paragraph' || y.relativeTo === 'line' || y.relativeTo === 'character';
 export const needsLine = ({ x, y }: Positions): boolean => x?.relativeTo === 'character' || y?.relativeTo === 'line'
   || y?.relativeTo === 'character';

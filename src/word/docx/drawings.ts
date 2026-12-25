@@ -5,6 +5,7 @@ import { requiredBy } from '../../core/drawing/ooxml/frame.ts';
 import { bool, defined, fraction, length, toFraction, toLength } from '../../core/drawing/ooxml/values.ts';
 import { reachingAround } from '../../core/drawing/ink.ts';
 import type { Drawing } from '../../core/drawing/model.ts';
+import { entryOf } from '../../core/entries.ts';
 import { attribute, child, elements, isElement, textContent, xml, type XmlElement } from '../../core/package/xml.ts';
 import type { Anchor, AnchorPosition, InlineDrawing } from '../model.ts';
 import { keepRaw, restoreRaw, type ReadContext, type WriteContext } from './context.ts';
@@ -13,7 +14,7 @@ import { digest, isUnchanged } from './unchanged.ts';
 type Sides = { readonly top: number; readonly right: number; readonly bottom: number; readonly left: number };
 
 const readSides = ({ attributes }: XmlElement, top: string, right: string, bottom: string, left: string): Sides | undefined => {
-  const sides = { top: length(attributes[top]) ?? 0, right: length(attributes[right]) ?? 0, bottom: length(attributes[bottom]) ?? 0, left: length(attributes[left]) ?? 0 };
+  const sides = { top: length(entryOf(attributes, top)) ?? 0, right: length(entryOf(attributes, right)) ?? 0, bottom: length(entryOf(attributes, bottom)) ?? 0, left: length(entryOf(attributes, left)) ?? 0 };
   return Object.values(sides).some(Boolean) ? sides : undefined;
 };
 
@@ -70,8 +71,8 @@ function readAnchor(element: XmlElement): Anchor {
   return defined<Anchor>({
     x: at('wp:positionH', 'x'),
     y: at('wp:positionV', 'y'),
-    wrap: wrap === undefined ? 'none' : WRAPS[wrap]!,
-    wrapSide: SIDES[attribute(around, 'wrapText') ?? ''],
+    wrap: wrap === undefined ? 'none' : entryOf(WRAPS, wrap)!,
+    wrapSide: entryOf(SIDES, attribute(around, 'wrapText') ?? ''),
     wrapPolygon: readPolygon(child(around, 'wp:wrapPolygon')),
     behind: bool(attribute(element, 'behindDoc')) || undefined,
     z: Number(attribute(element, 'relativeHeight')) || 0,
@@ -166,8 +167,8 @@ function writePosition({ relativeTo, align, offset, percent }: AnchorPosition, n
 
 const BOX = [[0, 0], [0, 1], [1, 1], [1, 0], [0, 0]] as const;
 function writeWrap({ wrap, wrapSide = 'both', wrapPolygon }: Anchor): XmlElement {
-  const name = Object.keys(WRAPS).find((element) => WRAPS[element] === wrap)!;
-  const wrapText = Object.keys(SIDES).find((word) => SIDES[word] === wrapSide);
+  const name = Object.keys(WRAPS).find((element) => entryOf(WRAPS, element) === wrap)!;
+  const wrapText = Object.keys(SIDES).find((word) => entryOf(SIDES, word) === wrapSide);
   if (wrap === 'none' || wrap === 'topAndBottom') return xml(name);
   if (wrap === 'square') return xml(name, { wrapText });
   const points = (wrapPolygon ?? BOX).map(([x, y]) => ({ x: Math.round(x * POLYGON), y: Math.round(y * POLYGON) }));

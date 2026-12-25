@@ -1,5 +1,6 @@
 // What is called otherwise in Word 2003's XML than in the standard. Most of it differs only in how words are joined:
 // `line-rule="at-least"` is lineRule="atLeast".
+import { entryOf } from '../../core/entries.ts';
 import { NUMBER_FORMATS } from '../doc/values.ts';
 
 const camel = (name: string): string => name.replace(/-(\w)/g, (_, letter: string) => letter.toUpperCase());
@@ -30,9 +31,9 @@ const SPECIAL: Readonly<Record<string, (value: string) => string | undefined>> =
   pitch: (value) => value.toLowerCase(),
 };
 
-export const elementName = (name: string): string => ELEMENTS[name] ?? camel(name);
-export const attributeName = (name: string): string => ATTRIBUTES[name] ?? camel(name);
+export const elementName = (name: string): string => entryOf(ELEMENTS, name) ?? camel(name);
+export const attributeName = (name: string): string => entryOf(ATTRIBUTES, name) ?? camel(name);
 export const attributeValue = (element: string, name: string, value: string): string => {
   if (!CHOICES.has(name) || (name === 'val' && FREE.has(element)) || !value) return value;
-  return SPECIAL[element]?.(value) ?? VALUES[value] ?? (/^[a-z]+(-[a-z0-9]+)+$/.test(value) ? camel(value) : value);
+  return entryOf(SPECIAL, element)?.(value) ?? entryOf(VALUES, value) ?? (/^[a-z]+(-[a-z0-9]+)+$/.test(value) ? camel(value) : value);
 };

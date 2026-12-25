@@ -1,6 +1,7 @@
 // The looks of cells: fonts, number formats, and the XF records that put them together and that cells refer to by number.
 // An XF is of a cell or of a named style. Each version of Excel packed them in another way.
 import { INDEXED_COLORS } from '../../../core/color-names.ts';
+import { setEntry } from '../../../core/entries.ts';
 import { formatOver, internFormat, NORMAL, styleFormat } from '../../format.ts';
 import type { CellAlign, CellBorder, CellBorders, CellFont, CellFormat, NamedStyle, TableStyle } from '../../model.ts';
 import { builtinCode } from '../../number/builtin.ts';
@@ -121,7 +122,7 @@ export class StyleReader {
     },
     [RECORD.TableStyle]: (reader) => {
       const flags = reader.skip(12).u16(), name = reader.skip(4).utf16(reader.u16());
-      this.#tableStyles[name] = { ...(!(flags & 4) && { table: false }), ...(!(flags & 2) && { pivot: false }), parts: {} };
+      setEntry(this.#tableStyles, name, { ...(!(flags & 4) && { table: false }), ...(!(flags & 2) && { pivot: false }), parts: {} });
     },
     [RECORD.TableStyleElement]: (reader) => {
       const style = Object.values(this.#tableStyles).at(-1), part = TABLE_PARTS[reader.skip(12).u32()], size = reader.u32();
@@ -170,9 +171,9 @@ export class StyleReader {
       if (xf && !Object.hasOwn(styles, name)) {
         const applies = PARTS.filter((_, bit) => !(xf.own & (1 << bit))), full = finish(this.#complete(xf));
         const isAll = name === NORMAL || applies.length === PARTS.length;
-        styles[name] = {
+        setEntry(styles, name, {
           format: internFormat(formatOver({}, isAll ? full : only(full, applies))), ...style, ...(!isAll && { applies }),
-        };
+        });
       }
       if (!names.has(index) && Object.hasOwn(styles, name)) names.set(index, name);
     }

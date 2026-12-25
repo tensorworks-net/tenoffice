@@ -1,6 +1,7 @@
 // The yellow handles of shapes: dragging one changes an adjustment of the shape's geometry. Where a handle is follows
 // from the adjustments by formulas that cannot be turned round, so the value that brings it nearest to the pointer is
 // searched for.
+import { setEntry } from '../../entries.ts';
 import type { AdjustRange, Drawing, Frame, Geometry } from '../model.ts';
 import { resolveHandles, type ResolvedHandle } from '../geometry/shape.ts';
 import { frameMatrix } from '../geometry/transform.ts';
@@ -39,7 +40,7 @@ export function adjusted(geometry: Geometry, width: number, height: number, hand
   const search = (range: AdjustRange | undefined, find: typeof crossing, distance: (at: ResolvedHandle) => number): void => {
     if (!range) return;
     const low = Math.ceil(Number(range.min ?? 0)), high = Math.floor(Number(range.max ?? 0));
-    values[range.adjust] = high > low ? find(low, high, (value) => distance(resolve({ [range.adjust]: value })!)) : Math.round(low);
+    setEntry(values, range.adjust, high > low ? find(low, high, (value) => distance(resolve({ [range.adjust]: value })!)) : Math.round(low));
   };
   const radius = (px: number, py: number): number => Math.hypot(px - width / 2, py - height / 2);
   const angle = (px: number, py: number): number => Math.atan2(py - height / 2, px - width / 2);

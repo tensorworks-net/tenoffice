@@ -1,6 +1,7 @@
 // Header, footer, date and number. The master has the shapes, with elements in them that stand for what each page says;
 // here a page has shapes of its own for those it shows. What it says is in declarations that pages name.
 import type { Drawing, Shape, TextField } from '../../core/drawing/model.ts';
+import { entryOf } from '../../core/entries.ts';
 import { formatCode } from '../../core/odf/data-styles.ts';
 import { fieldOfCode } from '../../core/odf/date-fields.ts';
 import type { OdfStyle, OdfStyles } from '../../core/odf/styles.ts';
@@ -23,7 +24,7 @@ const SHOWN: Readonly<Record<Edge, readonly [string, boolean]>> = {
 export function readDeclarations(body: XmlElement, styles: OdfStyles): Declarations {
   const found = new Map<string, string | TextField>();
   for (const element of elements(body)) {
-    const kind = DECLARED[element.name], { attributes } = element, text = textContent(element);
+    const kind = entryOf(DECLARED, element.name), { attributes } = element, text = textContent(element);
     if (!kind) continue;
     const isToday = kind === 'date' && attributes['presentation:source'] === 'current-date';
     found.set(`${kind} ${attributes['presentation:name'] ?? ''}`, isToday ? { type: 'field', field: fieldOfCode(formatCode(attributes['style:data-style-name'], styles)), text } : text);
@@ -34,14 +35,14 @@ export function readDeclarations(body: XmlElement, styles: OdfStyles): Declarati
 // The kind of footer that a shape without a class is by what is in it.
 export function edgeIn(element: XmlElement): Edge | undefined {
   for (const inner of elements(element)) {
-    const found = STANDS[inner.name] ?? edgeIn(inner);
+    const found = entryOf(STANDS, inner.name) ?? edgeIn(inner);
     if (found) return found;
   }
   return undefined;
 }
 
 // In a master they stand for nothing yet.
-export const inMaster = ({ name }: XmlElement): string | TextField | undefined => (name === 'presentation:date-time' ? { type: 'field', field: 'datetime1', text: '' } : STANDS[name] ? '' : undefined);
+export const inMaster = ({ name }: XmlElement): string | TextField | undefined => (name === 'presentation:date-time' ? { type: 'field', field: 'datetime1', text: '' } : entryOf(STANDS, name) ? '' : undefined);
 
 // The shapes of a master for them, and how their text is read.
 export interface Patterns {
@@ -52,18 +53,18 @@ export interface Patterns {
 // The shapes for a page that shows them, with the text of the master's and what the page says in it.
 export function* readFooters(page: XmlElement, look: Attributes, declarations: Declarations, { shapes, text }: Patterns, newId: () => string, indexed = true): Generator<Shape> {
   for (const [edge, { element, drawing }] of shapes) {
-    const [attribute, usual] = SHOWN[edge], isShown = look[attribute] === undefined ? usual : look[attribute] === 'true';
-    const said = USE[edge] && page.attributes[USE[edge]] !== undefined ? declarations.get(`${edge} ${page.attributes[USE[edge]]}`) : undefined;
+    const [attribute, usual] = SHOWN[edge], isShown = entryOf(look, attribute) === undefined ? usual : entryOf(look, attribute) === 'true';
+    const said = USE[edge] && entryOf(page.attributes, USE[edge]) !== undefined ? declarations.get(`${edge} ${entryOf(page.attributes, USE[edge])}`) : undefined;
     // A master may say all of it itself, and leave nothing to the pages.
     if (!isShown || (edge !== 'slideNumber' && !said && !ownText(element).trim())) continue;
     yield {
       type: 'shape', id: newId(), ...(drawing.name && { name: drawing.name }), placeholder: { type: edge, ...(indexed && { index: EDGES[edge] }) },
-      text: text(edge, ({ name }) => (STANDS[name] === edge ? said ?? '' : STANDS[name] ? '' : undefined)), body: {},
+      text: text(edge, ({ name }) => (entryOf(STANDS, name) === edge ? said ?? '' : entryOf(STANDS, name) ? '' : undefined)), body: {},
     };
   }
 }
 
-const ownText = (element: XmlElement): string => element.children.map((node) => (typeof node === 'string' ? node : !isElement(node) || STANDS[node.name] ? '' : ownText(node))).join('');
+const ownText = (element: XmlElement): string => element.children.map((node) => (typeof node === 'string' ? node : !isElement(node) || entryOf(STANDS, node.name) ? '' : ownText(node))).join('');
 
 // How a page looks, and what of its master it shows.
 export const pageLook = (element: XmlElement, styles: OdfStyles): { readonly style: OdfStyle | undefined; readonly look: Attributes } => {

@@ -1,6 +1,7 @@
 // How text looks in the words of CSS: the way back from look.ts. What is written of an element is only what is different
 // from what it takes over from around it.
 import { resolveColor, toHex, type Color, type ColorContext } from '../../core/color.ts';
+import { entryOf, setEntry } from '../../core/entries.ts';
 import type { TextStyle } from '../../core/text/layout.ts';
 import type { BorderLine, CharacterProps, LineSpacing, ParagraphProps, Spacing, UnderlineStyle } from '../../core/text/properties.ts';
 import type { TableBorders } from '../model.ts';
@@ -21,10 +22,13 @@ export const USUAL_TEXT: Css = { 'font-weight': 'normal', 'font-style': 'normal'
 const USUAL: Css = { ...USUAL_TEXT, 'text-align': 'start', 'text-indent': '0', 'line-height': 'normal', direction: 'ltr', 'white-space': 'normal' };
 export function different(css: Css, around: Css, usual = USUAL): Css {
   const result: Record<string, string> = {};
-  for (const name in css) if (css[name] !== (around[name] ?? USUAL[name])) result[name] = css[name]!;
-  for (const name in around) if (css[name] === undefined && usual[name] !== undefined && around[name] !== usual[name]) result[name] = usual[name]!;
+  for (const name in css) if (entryOf(css, name) !== (entryOf(around, name) ?? entryOf(USUAL, name))) setEntry(result, name, entryOf(css, name)!);
+  for (const name in around) if (entryOf(css, name) === undefined && entryOf(usual, name) !== undefined && entryOf(around, name) !== entryOf(usual, name)) setEntry(result, name, entryOf(usual, name)!);
   return result;
 }
+
+// Browsers have a font and size of their own for code, so what it has is always said.
+export const fontOfCode = (css: Css): Css => Object.fromEntries(['font-family', 'font-size'].flatMap((name) => (entryOf(css, name) === undefined ? [] : [[name, entryOf(css, name)!]])));
 
 // ---- characters ----
 
@@ -72,7 +76,7 @@ const LINE_STYLES: Readonly<Record<string, string>> = {
   outset: 'outset',
 };
 export function lineText({ style, width, color }: BorderLine, colors: ColorContext): string {
-  const kind = LINE_STYLES[style] ?? (/gap$/i.test(style) || style === 'doubleWave' ? 'double' : 'solid');
+  const kind = entryOf(LINE_STYLES, style) ?? (/gap$/i.test(style) || style === 'doubleWave' ? 'double' : 'solid');
   // Lines thinner than a pixel are not drawn by every program, and double ones need room for two.
   return kind === 'none' ? 'none' : `${points(Math.max(kind === 'double' ? 2.25 : 0.5, width))} ${kind} ${known(color) ? colorText(color, colors) : '#000000'}`;
 }

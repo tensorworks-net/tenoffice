@@ -105,6 +105,11 @@ test('a box that grows with its text has room for that inside its outline, so th
   expect(shapes[0]!.frame!.height).toBeGreaterThan(40);
 });
 
+test('a layout that says of itself that it may be of any size gets that of its frame', () => {
+  const row = (...own: string[]): string => box('row', algorithm('lin'), constraints(...own, 'type="w" for="ch" forName="one" refType="w"', 'type="h" for="ch" forName="one" refType="h"'), each('ch', 'node', text('one')));
+  expect(frames(layOut(row('type="w" val="INF"', 'type="h" val="INF"'), 'A B'))).toEqual(frames(layOut(row(), 'A B')));
+});
+
 test('boxes of a fixed proportion take no more of a row than that', () => {
   const definition = box('row', algorithm('lin'), constraints('type="w" for="ch" forName="one" refType="w" fact="0.5"', 'type="h" for="ch" forName="one" refType="h"'), each('ch', 'node', box('one', algorithm('composite', { ar: 1 }), text('inner'))));
   expect(frames(layOut(definition, 'A', 400, 100))).toEqual([[150, 0, 100, 100]]);

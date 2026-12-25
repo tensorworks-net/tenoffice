@@ -146,6 +146,7 @@ export const COMMANDS: Readonly<Record<string, Command>> = {
     const part = edit.copy(document, anywhere(document, selection, roll).selection);
     return part ? edit.paste(document, selection, part) : still(selection);
   },
+  drop: (document, selection, roll) => edit.drop(document, selection, anywhere(document, selection, roll).selection.focus, roll(2) === 0),
   drag: (document, selection) => {
     if (isCaret(selection)) return still(selection);
     const { fragment, edit: gone } = edit.cut(document, selection);

@@ -17,6 +17,8 @@ import { integer } from './values.ts';
 export interface ReadContext extends DrawingReader {
   // The same object for equal properties, so that what is worked out for them is worked out once.
   readonly shared: <P extends object>(props: P) => P;
+  // What an element of properties says, read once however many say the same: in most files these are few.
+  readonly known: <P extends object>(element: XmlElement, kind: string, read: () => P) => P;
   readonly stories: Map<string, string>;   // parts of headers and footers, and the ids they get
   readonly keeper: Keeper;                 // of the parts that the model has no place for
   readonly stores: Stores;
@@ -35,7 +37,12 @@ export interface WriteContext extends DrawingWriter {
 
 // `read` holds the parts, in small letters, that the model has a place for.
 export function readContext(file: Package, source: string, read: ReadonlySet<string>, properties: DocumentProperties, options: ReadOptions): ReadContext {
-  const known = new Map<string, object>([['{}', NONE]]);
+  const byProps = new Map<string, object>([['{}', NONE]]), byElement = new Map<string, Map<string, object>>();
+  const shared = <P extends object>(props: P): P => {
+    const key = JSON.stringify(props), same = byProps.get(key);
+    if (!same) byProps.set(key, props);
+    return (same ?? props) as P;
+  };
   const media = new MediaReader(file), keeper = new Keeper(file, (part) => read.has(part.toLowerCase()) || Object.values(media.media).some(({ name }) => name === part));
   return {
     package: file,
@@ -48,10 +55,15 @@ export function readContext(file: Package, source: string, read: ReadonlySet<str
       else keeper.part(part);
     },
     keeper,
-    shared: (props) => {
-      const key = JSON.stringify(props), same = known.get(key);
-      if (!same) known.set(key, props);
-      return (same ?? props) as typeof props;
+    shared,
+    known(element, kind, read) {
+      let all = byElement.get(kind);
+      if (!all) byElement.set(kind, (all = new Map()));
+      const key = JSON.stringify(element), same = all.get(key);
+      if (same) return same as ReturnType<typeof read>;
+      const props = shared(read());
+      all.set(key, props);
+      return props;
     },
     stories: new Map(),
     stores: new Stores(file, source, properties),

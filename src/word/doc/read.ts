@@ -2,6 +2,7 @@
 // texts, one after the other.
 import type { ReadOptions } from '../../core/document/document.ts';
 import { OFFICE_THEME } from '../../core/drawing/office-theme.ts';
+import { setEntry } from '../../core/entries.ts';
 import { Reader } from '../../core/image/reader.ts';
 import { findStorage, writeCfb } from '../../core/package/cfb.ts';
 import { codepageOfLanguage } from '../../core/text/languages.ts';
@@ -82,7 +83,7 @@ export function read(data: Uint8Array, options: ReadOptions = {}): WordDocument 
   const body = reader.text(0, lengths.main), comments: Record<string, Comment> = {}, extras = readPlc18(part('commentExtras'));
   commented.comments.forEach(({ id, start, end, author, initials }, i) => {
     const { date, parent } = extras[i] ?? {}, written = date ? readDate(date) : undefined;
-    comments[id] = { author, ...(initials && { initials }), ...(written && { date: written }), content: reader.text(start, end), ...(parent !== undefined && commented.comments[parent] && { parent: String(parent) }) };
+    setEntry(comments, id, { author, ...(initials && { initials }), ...(written && { date: written }), content: reader.text(start, end), ...(parent !== undefined && commented.comments[parent] && { parent: String(parent) }) });
   });
   const bullets = bookmarks.pictureBullets;
   if (bullets) for (const { position, level } of known.pictures) if (bullets.start + position < bullets.end) pictureBullet(level, reader.picture(bullets.start + position));
@@ -137,7 +138,7 @@ function readHeaders(there: number | undefined, positions: readonly number[], fr
       const found = story(6 + i * 6 + k);
       if (!found) return;
       const id = `${place === 'headers' ? 'header' : 'footer'}${Object.keys(headers).length + 1}`;
-      headers[id] = found;
+      setEntry(headers, id, found);
       section.props = { ...section.props, [place]: { ...section.props[place], [page]: id } };
     });
   });
@@ -174,7 +175,7 @@ function readVariables(data: Uint8Array): Record<string, string> {
   const { texts, end } = readStrings(data), reader = new Reader(data).skip(end), values: Record<string, string> = {};
   for (const name of texts) {
     if (reader.left < 2) break;
-    values[name] = String.fromCharCode(...reader.list(Math.min(reader.u16(), reader.left >> 1), 2, (inner) => inner.u16()));
+    setEntry(values, name, String.fromCharCode(...reader.list(Math.min(reader.u16(), reader.left >> 1), 2, (inner) => inner.u16())));
   }
   return values;
 }

@@ -226,9 +226,10 @@ export class Filler {
       return { placed: [...placed, { piece: hyphenated, index, x, width, hyphen: true }], end: x + width,
         next: { index, rest: this.part(piece, hyphenated.end, piece.end) } };
     }
-    if (piece.breakBefore && placed.length && !this.softHyphenPasses(placed, placed.length, limit))
+    const least = placed.findIndex(({ width }) => width > 0) + 1 || Infinity; // anchors alone are no line
+    if (piece.breakBefore && placed.length >= least && !this.softHyphenPasses(placed, placed.length, limit))
       return this.endWithHyphen(done(placed.length, { index }));
-    for (let i = placed.length - 1; i > 0; i--) {
+    for (let i = placed.length - 1; i >= least; i--) {
       if (placed[i]!.piece.breakBefore && !this.softHyphenPasses(placed, i, limit))
         return this.endWithHyphen(done(i, { index: placed[i]!.index }));
     }

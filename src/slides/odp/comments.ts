@@ -1,4 +1,5 @@
 // Comments: an <officeooo:annotation> at a place of the slide ↔ `SlideComment`. Who wrote one is said by name.
+import { entryOf, setEntry } from '../../core/entries.ts';
 import { writeText } from '../../core/odf/inline.ts';
 import { length, toLength } from '../../core/odf/values.ts';
 import { child, elements, textContent, xml, type XmlElement } from '../../core/package/xml.ts';
@@ -31,7 +32,7 @@ export class CommentReader {
     if (id === undefined) {
       id = String(this.#ids.size);
       this.#ids.set(name, id);
-      this.authors[id] = { name, ...(initials && { initials }), color: this.#ids.size - 1 };
+      setEntry(this.authors, id, { name, ...(initials && { initials }), color: this.#ids.size - 1 });
     }
     return id;
   }
@@ -42,7 +43,7 @@ const [WIDTH, HEIGHT] = ['0.826cm', '0.496cm']; // of its mark, in LibreOffice
 export function writeComments(comments: readonly SlideComment[] = [], authors: Presentation['commentAuthors']): XmlElement[] {
   const answered = new Set(comments.flatMap(({ parent }) => parent ?? [])), nameOf = (id: string): string => `comment_${id.replace(/[^\w.-]/g, '')}`, places = new Map(comments.map(({ id, x = 0, y = 0 }) => [id, [x, y]] as const));
   return comments.map(({ id, author, date, x, y, text, parent, resolved }) => {
-    const { name = '', initials } = authors?.[author] ?? {}, [left, top] = [x, y].map((at, i) => at ?? places.get(parent ?? '')?.[i] ?? 0);
+    const { name = '', initials } = entryOf(authors, author) ?? {}, [left, top] = [x, y].map((at, i) => at ?? places.get(parent ?? '')?.[i] ?? 0);
     return xml('officeooo:annotation', {
       'office:name': answered.has(id) ? nameOf(id) : undefined, 'loext:parent-name': parent === undefined ? undefined : nameOf(parent), 'loext:resolved': resolved ? 'true' : undefined,
       'svg:x': toLength(left!), 'svg:y': toLength(top!), 'svg:width': WIDTH, 'svg:height': HEIGHT,
