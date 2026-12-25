@@ -10,7 +10,7 @@ import { parseVml, writeBoxes, writeNotes, writeThreads, writeVml } from './comm
 import { CONDITIONS, writeConditions } from './conditions.ts';
 import { writeSheetDrawings } from './drawings.ts';
 import { mergeExtra, ORDER, sorted, writeExtensions } from './extra.ts';
-import { escape, writeColor } from './fields.ts';
+import { escape, escapeInline, writeColor } from './fields.ts';
 import { writeFilter, writeSort } from './filters.ts';
 import { SHEETS, sheetPart, tablePart, THREADS_URI, TYPES } from './names.ts';
 import { fitsPage, writePage } from './page.ts';
@@ -40,6 +40,12 @@ export function writeSheet(sheet: Sheet, context: SheetWriteContext): void {
   const part = sheetPart(type, number, target.extension), drawing = forPart(context.drawing, part), differential = (format: Parameters<StyleWriter['differential']>[0]): number => styles.differential(format);
   const { grid, filter, defaults, page, comments = [], drawings = [], tables = [] } = sheet, kept = restore(sheet.extra, part);
 
+  // Names go by the number of the sheet, unless a chart's own drawing or a part that is kept has that name.
+  const free = (name: string, extension: string): string => {
+    let at = index;
+    while (file.has(`/xl/${name}${at}.${extension}`)) at++;
+    return `/xl/${name}${at}.${extension}`;
+  };
   const relate = (name: string, kind: string, contentType: string, element: XmlElement, uri?: string): string => {
     target.put(file, name, contentType, element);
     return file.relate(part, kind, name, uri ? { uri } : {});
@@ -51,10 +57,10 @@ export function writeSheet(sheet: Sheet, context: SheetWriteContext): void {
     sheet.outline && xml('x:outlinePr', outline), fitsPage(page) && xml('x:pageSetUpPr', { fitToPage: true }));
 
   const drawingId = drawings.length ? writeDrawings() : undefined, vmlId = writeVmlPart();
-  if (comments.length) relate(`/xl/comments${index}.${target.extension}`, 'comments', TYPES.comments, writeNotes(comments));
+  if (comments.length) relate(free('comments', target.extension), 'comments', TYPES.comments, writeNotes(comments));
   const threads = comments.filter(({ threaded }) => threaded);
   if (threads.length) {
-    const name = `/xl/threadedComments/threadedComment${index}.xml`;
+    const name = free('threadedComments/threadedComment', 'xml');
     file.set(name, TYPES.threads, writeXml(writeThreads(threads), { prefix: 'xltc' }));
     file.relate(part, 'threadedComment', name, { uri: THREADS_URI });
   }
@@ -69,7 +75,7 @@ export function writeSheet(sheet: Sheet, context: SheetWriteContext): void {
     file.relate(place.part, 'pivotCacheDefinition', place.cachePart);
   }
   const links = (sheet.links ?? []).map(({ range, link: { url, anchor, tooltip }, text }) => xml('x:hyperlink', {
-    ref: range, 'r:id': url === undefined ? undefined : file.relate(part, 'hyperlink', url, { external: true }), location: anchor && escape(anchor), tooltip: tooltip && escape(tooltip), display: text && escape(text),
+    ref: range, 'r:id': url === undefined ? undefined : file.relate(part, 'hyperlink', url, { external: true }), location: anchor && escapeInline(anchor), tooltip: tooltip && escapeInline(tooltip), display: text && escapeInline(text),
   }));
   const picture = relateMedia(sheet.background, drawing), used = grid.used;
 
@@ -87,7 +93,7 @@ export function writeSheet(sheet: Sheet, context: SheetWriteContext): void {
   target.sheet(file, part, TYPES[type], sorted(whole), { ...context.cells, grid, tableAt: tableFinder(tables) });
 
   function writeDrawings(): string {
-    const name = `/xl/drawings/drawing${index}.xml`, ids = new ShapeNumbers(allIds(drawings.map((one) => one.drawing)));
+    const name = free('drawings/drawing', 'xml'), ids = new ShapeNumbers(allIds(drawings.map((one) => one.drawing)));
     file.set(name, TYPES.drawing, ''); // takes the name: the charts are written first
     file.set(name, TYPES.drawing, writeXml(writeSheetDrawings(drawings, { ...forPart(drawing, name), ids })));
     return file.relate(part, 'drawing', name);
@@ -99,7 +105,7 @@ export function writeSheet(sheet: Sheet, context: SheetWriteContext): void {
     if (!comments.length && before === undefined) return undefined;
     const data = before === undefined ? undefined : file.data(before), old = data && parseVml(decodeXml(data));
     if (before !== undefined && (!old || !comments.length)) return file.relate(part, 'vmlDrawing', before);
-    const name = before ?? `/xl/drawings/vmlDrawing${index}.vml`;
+    const name = before ?? free('drawings/vmlDrawing', 'vml');
     file.set(name, TYPES.vml, writeVml(writeBoxes(comments, old, number)));
     return file.relate(part, 'vmlDrawing', name);
   }

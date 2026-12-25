@@ -101,6 +101,7 @@ export class Reader implements ReadContext {
   readonly separators: Record<string, Record<string, RichText>> = {};
   background: { readonly color?: Color; readonly fill?: Fill } | undefined;
   hasEndnotes = false;
+  last: Group | undefined;                 // the one that the whole file is in, when it has ended
   #drawings = 0;
   #markers = 0;
 
@@ -151,6 +152,7 @@ export class Reader implements ReadContext {
     if (!outer) return false;              // a brace too many ends the file
     this.group = outer;
     if (closed.own) closed.destination.close?.(closed);
+    if (!this.#groups.length) this.last = closed;
     this.#syncBytes();
     return true;
   }

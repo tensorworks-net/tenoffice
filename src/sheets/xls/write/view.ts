@@ -5,7 +5,7 @@ import { ALLOWED, IGNORED } from '../read/view.ts';
 import { RECORD, type RecordWriter } from '../records.ts';
 import { writeLong } from '../text.ts';
 import { writeLongColor } from '../look.ts';
-import { LAST_COLUMN, LAST_ROW } from './cells.ts';
+import { LAST_COLUMN, LAST_ROW } from './ranges.ts';
 import type { Palette } from './palette.ts';
 import { writeRanges } from './ranges.ts';
 import { future } from './styles.ts';

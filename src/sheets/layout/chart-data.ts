@@ -60,8 +60,8 @@ function dataOf(data: ChartData, context: ChartCells, visibleOnly: boolean, cate
   const code = first?.rows.length && first.columns.length
     ? formatAt(workbook, workbook.sheets[first.sheet]!, first.rows[0]!, first.columns[0]!).number : undefined;
   let values: DataValue[], levels: DataValue[][] | undefined;
-  if (categories && parts.length === 1 && first!.rows.length > 1 && first!.columns.length > 1 && data.levels) {
-    // Several columns, or rows, of names: the innermost is the last one.
+  if (categories && parts.length === 1 && first!.rows.length > 1 && first!.columns.length > 1 && (data.levels || !data.values.length)) {
+    // Several columns, or rows, of names: the innermost is the last one. The newer kinds of charts are saved without any.
     const lines = data.byRow || first!.columns.length > first!.rows.length ? first!.values : first!.columns.map((_, i) => first!.values.map((row) => row[i]));
     const all = lines.map((line) => line.map((value) => (value === undefined || value === '' ? null : typeof value === 'number' ? value : String(valueOf(value)))));
     [values, levels] = [all.at(-1)!, all.slice(0, -1).toReversed()];
@@ -71,8 +71,8 @@ function dataOf(data: ChartData, context: ChartCells, visibleOnly: boolean, cate
     values = values.map((value) => (typeof value === 'number' ? formatValue(value, code, written).text : value));
   }
   const before = read.get(data) ?? data;
-  if (same(before.values, values) && (before.format ?? 'General') === (code ?? 'General')) return before;
-  const { formats: _, ...rest } = data, now = { ...rest, values, ...(levels && { levels }), format: code ?? 'General' };
+  if (same(before.values, values) && same(before.levels?.flat() ?? [], levels?.flat() ?? []) && (before.format ?? 'General') === (code ?? 'General')) return before;
+  const { formats: _, levels: __, ...rest } = data, now = { ...rest, values, ...(levels && { levels }), format: code ?? 'General' };
   read.set(data, now);
   return now;
 }

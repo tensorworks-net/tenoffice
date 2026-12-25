@@ -97,7 +97,8 @@ export interface LaidPage {
   readonly height: number;
   readonly blank?: boolean;                // left empty so that a section starts on an odd or even page
   readonly body: Rect;                     // the room between header and footer
-  readonly turn?: Matrix;                  // where text runs down the page: from the coordinates of the body, its bands, notes and line numbers to the page's
+  // where text runs down the page: from the coordinates of the body, its bands, notes and line numbers to the page's
+  readonly turn?: Matrix;
   readonly bands: readonly Band[];         // from top to bottom
   readonly header?: HeaderFragment;
   readonly footer?: HeaderFragment;

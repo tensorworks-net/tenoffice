@@ -257,7 +257,7 @@ function metafile(content: Uint8Array, width: number, height: number): OleRecord
 export const ACROSS = ['margin', 'page', 'column'] as const, DOWN = ['margin', 'page', 'paragraph'] as const;
 export const TO_X = [undefined, 'margin', 'page', 'column', 'character'] as const, TO_Y = [undefined, 'margin', 'page', 'paragraph', 'line'] as const;
 export const AT_X = [undefined, 'left', 'center', 'right', 'inside', 'outside'] as const, AT_Y = [undefined, 'top', 'center', 'bottom', 'inside', 'outside'] as const;
-const SIZES_X = ['margin', 'page', 'leftMargin', 'rightMargin', 'insideMargin', 'outsideMargin'], SIZES_Y = ['margin', 'page', 'topMargin', 'bottomMargin', 'insideMargin', 'outsideMargin'];
+export const SIZES_X = ['margin', 'page', 'leftMargin', 'rightMargin', 'insideMargin', 'outsideMargin'], SIZES_Y = ['margin', 'page', 'topMargin', 'bottomMargin', 'insideMargin', 'outsideMargin'];
 export const WRAPS = ['square', 'topAndBottom', 'square', 'none', 'tight', 'through'] as const, SIDES = ['both', 'left', 'right', 'largest'] as const;
 const NOT_IN_PERCENT = -10001, POLYGON = 21600;
 

@@ -4,8 +4,9 @@ import { resolveColor, toHex, type Color } from '../../core/color.ts';
 import { keepXml, MediaReader, MediaWriter, type ReadContext as DrawingReader, type WriteContext as DrawingWriter } from '../../core/drawing/ooxml/context.ts';
 import type { DocumentProperties, ReadOptions } from '../../core/document/document.ts';
 import { Keeper, restore } from '../../core/document/kept.ts';
+import { isOffice } from '../../core/package/namespaces.ts';
 import type { Package } from '../../core/package/opc.ts';
-import { parseXml, type XmlElement, type XmlNode } from '../../core/package/xml.ts';
+import { isElement, parseXml, type XmlElement, type XmlNode } from '../../core/package/xml.ts';
 import type { WordDocument } from '../model.ts';
 import { Stores } from './bindings.ts';
 import { NONE } from './flow.ts';
@@ -86,10 +87,10 @@ export function numbersFor(ids: readonly string[], first: number): Record<string
 
 export const keepRaw = (element: XmlElement, context: ReadContext): string => keepXml(element, context);
 
-// The elements again, or none if a part they need is gone.
+// The elements again, or none if a part they need is gone. What a document has kept from a file of another kind stays out.
 export function restoreRaw(kept: string, context: WriteContext): readonly XmlNode[] {
   const restored = restore(kept, context.package, context.source, context.place);
-  return restored ? parseXml(`<kept>${restored}</kept>`).children : [];
+  return restored ? parseXml(`<kept>${restored}</kept>`).children.filter((node) => !isElement(node) || isOffice(node.name)) : [];
 }
 
 // ---- headers and footers ----

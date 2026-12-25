@@ -51,6 +51,16 @@ test('lists, with a picture for a bullet and levels of their own', () => {
   expect(document.lists).toEqual(lists);
 });
 
+test('what is kept of an OpenDocument file does not get into one of Word', () => {
+  const { section, styles } = again({ section: { ...LETTER, extra: '<style:master-page style:name="A"/>' }, styles: { A: { type: 'paragraph', name: 'A', extra: '<style:style style:name="A"/><w:hidden/>' } } });
+  expect([section.extra, styles['A']!.extra]).toEqual([undefined, '<w:hidden/>']);
+});
+
+test('a hairline is as thin as Word has lines', () => {
+  const { section } = again({ section: { ...LETTER, borders: { top: { style: 'single', width: 0.05 }, bottom: { style: 'single', width: 0.125 }, left: { style: 'single', width: 0 } } } });
+  expect([section.borders!.top!.width, section.borders!.bottom!.width, section.borders!.left!.width]).toEqual([0.25, 0.125, 0]);
+});
+
 test('sections with all there is to them, and their headers', () => {
   const section: SectionProps = {
     ...LETTER, start: 'oddPage', landscape: true, gutter: 9, columns: { count: 2, gap: 36, separator: true, widths: [{ width: 100, gap: 20 }, { width: 200, gap: 0 }] },

@@ -1,6 +1,6 @@
 // Draws the scenes of test/scenes.ts with each backend, for looking at: canvas, SVG in Chromium; PDF in Poppler, in MuPDF.
 //
-//   ./dev node tools/gallery.ts [scene…]     → ~/tenoffice/tmp/paint/gallery-<scene>.png
+//   ./dev long node tools/gallery.ts [scene…]     → ~/tenoffice/tmp/paint/gallery-<scene>.png
 import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';

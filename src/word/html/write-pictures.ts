@@ -6,6 +6,7 @@ import type { Drawing, ImageFill } from '../../core/drawing/model.ts';
 import type { Fonts } from '../../core/fonts/fonts.ts';
 import { html } from '../../core/html/write.ts';
 import type { XmlNode } from '../../core/package/xml.ts';
+import type { DecodeImage } from '../../core/paint/images.ts';
 import type { RichText } from '../../core/text/text.ts';
 import type { InlineDrawing, WordDocument } from '../model.ts';
 import { drawingsIn, embedsIn } from '../walk.ts';
@@ -35,12 +36,12 @@ export class PictureWriter {
   async prepare(texts: readonly RichText[], fonts: Fonts): Promise<void> {
     const { theme, media } = this.#document, drawings = new Set(texts.flatMap((text) => [...embedsIn(text)]).flatMap(({ embed }) => (embed.type === 'drawing' ? [(embed as InlineDrawing).drawing] : [])));
     if (!drawings.size) return;
-    const [{ toDisplayable }, { toSvg }] = await Promise.all([import('../../core/image/displayable.ts'), import('../../core/paint/svg.ts')]);
-    for (const drawing of drawings) for (const each of drawingsIn(drawing)) {
-      const id = imageOf(each)?.media, source = id === undefined ? undefined : media[id];
-      if (id === undefined || !source || SHOWN.has(source.type) || this.#urls.has(id)) continue;
-      const shown = await toDisplayable(source, fonts);
-      this.#urls.set(id, !shown ? undefined : 'scene' in shown ? svgUrl(toSvg(shown, { fonts, images: imagesOf(shown.media ?? {}) })) : SHOWN.has(shown.type) ? dataUrl(shown) : undefined);
+    const [{ imagesIn, loadImages }, { toSvg }] = await Promise.all([import('../../core/paint/images.ts'), import('../../core/paint/svg.ts')]), loading = { fonts, decode: undecoded };
+    const strange = new Set([...drawings].flatMap((drawing) => [...drawingsIn(drawing)]).flatMap((drawing) => { const id = imageOf(drawing)?.media; return id !== undefined && media[id] && !SHOWN.has(media[id].type) && !this.#urls.has(id) ? [id] : []; }));
+    const images = await loadImages(media, strange, loading);
+    for (const id of strange) {
+      const image = images.get(id);
+      this.#urls.set(id, !image ? undefined : image.scene ? svgUrl(toSvg({ width: image.width, height: image.height, scene: image.scene }, { fonts, images })) : SHOWN.has(image.media.type) ? dataUrl(image.media) : undefined);
     }
     const others = [...drawings].filter((drawing) => !this.#isPicture(drawing));
     if (!others.length) return;
@@ -54,8 +55,8 @@ export class PictureWriter {
     for (const drawing of others) {
       const { frame } = drawing;
       if (!frame || !(frame.width > 0 && frame.height > 0)) continue;
-      const scene = paintDrawing(drawing, environment, { ...frame, x: 0, y: 0 });
-      this.#painted.set(drawing, scene.length ? svgUrl(toSvg({ width: frame.width, height: frame.height, scene }, { fonts, images: imagesOf(media) })) : undefined);
+      const { width, height } = frame, scene = paintDrawing(drawing, environment, { ...frame, x: 0, y: 0 });
+      this.#painted.set(drawing, scene.length ? svgUrl(toSvg({ width, height, scene }, { fonts, images: await loadImages(media, imagesIn(scene), loading) })) : undefined);
     }
   }
 
@@ -86,7 +87,8 @@ export class PictureWriter {
   }
 }
 
-const imagesOf = (media: Readonly<Record<string, Media>>): (id: string) => Media | undefined => (id) => media[id];
+// Whoever shows the page decodes its pictures.
+const undecoded: DecodeImage = async () => ({ width: 1, height: 1 }) as Awaited<ReturnType<DecodeImage>>;
 
 function floating(anchor: InlineDrawing['anchor'], margin: InlineDrawing['margin']): Css {
   if (!anchor || !/^(?:square|tight|through)$/.test(anchor.wrap)) return {};

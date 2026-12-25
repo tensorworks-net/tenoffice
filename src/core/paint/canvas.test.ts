@@ -30,6 +30,14 @@ test('a group is made transparent as a whole', () => {
   expect(at(15, 5).slice(0, 2)).toEqual([0, 128]);   // no red shows through
 });
 
+test('what is blended does not mix with what is behind the group', () => {
+  const YELLOW: Rgba = [255, 255, 0, 1], CYAN: Rgba = [0, 255, 255, 1], blended: Item = { type: 'group', blend: 'multiply', items: [box(0, 0, 20, 20, solid(CYAN))] };
+  const at = painted([box(0, 0, 40, 40), { type: 'group', items: [box(0, 0, 10, 20, solid(YELLOW)), blended] }]);
+  expect(at(5, 5)).toEqual([0, 255, 0, 255]);
+  expect(at(15, 5)).toEqual([0, 255, 255, 255]);
+  expect(at(5, 30)).toEqual([255, 0, 0, 255]);
+});
+
 test('clips are in the coordinates of the group and end with it', () => {
   const at = painted([
     { type: 'group', transform: translation(10, 0), clip: rectPath({ x: 0, y: 0, width: 5, height: 40 }), items: [box(-10, 0, 40, 10)] },

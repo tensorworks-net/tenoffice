@@ -53,11 +53,14 @@ const variables = property<Settings, 'variables'>('variables',
   (element) => Object.fromEntries([...elements(element, 'w:docVar')].map(({ attributes }) => [unescapeCharacters(attributes['w:name'] ?? ''), unescapeCharacters(attributes['w:val'] ?? '')])),
   (all, name) => xml(name, null, Object.entries(all).map(([key, text]) => xml('w:docVar', { 'w:name': escapeCharacters(key), 'w:val': escapeCharacters(text) }))));
 
+const MATH = ('m:mathFont m:brkBin m:brkBinSub m:smallFrac m:dispDef m:lMargin m:rMargin m:defJc m:preSp m:postSp m:interSp m:intraSp m:wrapIndent m:wrapRight '
+  + 'm:intLim m:naryLim').split(' ');
+
 // The settings of today have a name and a value, the flags of old are elements.
 const WORD_SETTINGS = 'http://schemas.microsoft.com/office/word';
-const compatibility = property<Settings, 'compatibility'>('compatibility', (element) => Object.fromEntries([...elements(element)].map(({ name, attributes }) => (name === 'w:compatSetting'
-  ? [attributes['w:name'] ?? '', attributes['w:val'] ?? '']
-  : [name.slice(2), isOn(attributes['w:val'])]))), (all, name) => {
+const compatibility = property<Settings, 'compatibility'>('compatibility', (element) => Object.fromEntries([...elements(element)].flatMap(({ name, attributes }): (readonly [string, string | boolean])[] => (name === 'w:compatSetting'
+  ? [[attributes['w:name'] ?? '', attributes['w:val'] ?? '']]
+  : FLAGS.includes(name.slice(2)) ? [[name.slice(2), isOn(attributes['w:val'])]] : []))), (all, name) => {
   const flags = Object.entries(all).filter(([, on]) => typeof on === 'boolean').sort(([a], [b]) => FLAGS.indexOf(a) - FLAGS.indexOf(b));
   const settings = Object.entries(all).filter(([, text]) => typeof text === 'string');
   return xml(name, null,
@@ -126,7 +129,10 @@ const SETTINGS: Codecs<Settings> = {
   'w:compat': compatibility,
   'w:docVars': variables,
   'w:rsids': nothing,
-  'm:mathPr': property('math', (element, context) => keepRaw(element, context), (math, _, context) => restoreRaw(math, context)[0]),
+  'm:mathPr': property('math', (element, context) => keepRaw(element, context), (math, _, context) => {
+    const [props] = restoreRaw(math, context).filter(isElement);
+    return props && { ...props, children: [...elements(props)].sort((a, b) => MATH.indexOf(a.name) - MATH.indexOf(b.name)) };
+  }),
   'w:uiCompat97To2003': null,              // was taken out of the standard, but Word goes on writing it
   ...later('attachedSchema'),
   'w:themeFontLang': property('themeLanguages', ({ attributes: { 'w:val': latin, 'w:eastAsia': eastAsian, 'w:bidi': complex } }) =>

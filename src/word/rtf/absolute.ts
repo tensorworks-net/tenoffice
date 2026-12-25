@@ -47,8 +47,11 @@ export function wholeParagraph(document: WordDocument, props: ParagraphProps, pl
     const { keepLines, widowControl, mirrorIndents } = completeResolved(resolveParagraph(document, props).props);
     Object.assign(paragraph, { keepLines, widowControl, mirrorIndents });
   }
-  // Indents in characters have been turned into points.
-  for (const chars of ['indentStartChars', 'indentEndChars', 'indentFirstChars'] as const) paragraph[chars] = props[chars] ?? fromStyle(document, resolved.style, chars);
+  // Indents in characters have been turned into points, which stand beside them for programs that do not know of characters.
+  for (const [chars, points] of [['indentStartChars', 'indentStart'], ['indentEndChars', 'indentEnd'], ['indentFirstChars', 'indentFirst']] as const) {
+    paragraph[chars] = props[chars] ?? fromStyle(document, resolved.style, chars);
+    if (props[chars] && props[points] !== undefined) paragraph[points] = props[points];
+  }
   return { resolved, paragraph };
 }
 function fromStyle(document: WordDocument, style: string | undefined, key: 'indentStartChars' | 'indentEndChars' | 'indentFirstChars'): number {

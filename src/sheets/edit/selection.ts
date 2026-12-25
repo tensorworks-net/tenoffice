@@ -92,8 +92,7 @@ export function placesIn(sheet: Sheet, ranges: readonly CellRange[]): (readonly 
   }
   return result;
 }
-const MOST = 1_000_000;                    // cells of a selection that are filled one by one
-
+export const MOST = 1_000_000;             // cells of a selection that are filled one by one
 
 // ---- changing cells ----
 

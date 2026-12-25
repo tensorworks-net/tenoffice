@@ -15,7 +15,7 @@ import { renameInFormula } from '../shift.ts';
 import { cutConditions, cutLinks, cutOut, joined, rebased, removeComments, setRanges, unmerge } from './attached.ts';
 import { countOf, keyOf, piecesOf, translated, wholeOf, type CellClip, type Piece } from './clip.ts';
 import { changedFormat, restyle } from './formats.ts';
-import { cellWith, contentOf, cutsArray, heightOf, isIn, nothing, placesIn, putCells, select, selected, widthOf, type CellChange, type Place, type SheetCommand, type SheetSelection } from './selection.ts';
+import { cellWith, contentOf, cutsArray, heightOf, isIn, MOST, nothing, placesIn, putCells, select, selected, usedPart, widthOf, type CellChange, type Place, type SheetCommand, type SheetSelection } from './selection.ts';
 import { followPaste, freeTableName, tablesOf } from './table-cells.ts';
 
 export interface Parts {
@@ -66,7 +66,7 @@ export function paste(workbook: Workbook, selection: SheetSelection, clip: CellC
   const { index, sheet, ranges, active } = selected(workbook, selection), { transpose = false } = options, whole = wholeOf(clip);
   const size = transpose ? [countOf(clip.columns), countOf(clip.rows)] as const : [countOf(clip.rows), countOf(clip.columns)] as const;
   if (transpose && whole) return nothing(selection);
-  const areas = ranges.map((range) => targetOf(range, size));
+  const areas = ranges.map((range) => targetOf(sheet, range, size));
   if (areas.some((range) => range.bottom >= MAX_ROWS || range.right >= MAX_COLUMNS || (whole === 'columns' && range.top > 0) || (whole === 'rows' && range.left > 0))) return nothing(selection);
   const parts: Parts = WHAT[options.what ?? 'all'];
   if (parts.content && cutsArray(sheet, areas)) return nothing(selection);
@@ -86,11 +86,14 @@ export function paste(workbook: Workbook, selection: SheetSelection, clip: CellC
   return { ops: result.ops, selection: select(index, areas, areas.some((area) => isIn(area, active.row, active.column)) ? active : undefined) };
 }
 
-function targetOf(range: CellRange, [height, width]: readonly [number, number]): CellRange {
-  const { top, left } = range, down = repeats(heightOf(range), height), across = repeats(widthOf(range), width), fits = down && across;
-  return { top, left, bottom: top + (fits ? down * height : height) - 1, right: left + (fits ? across * width : width) - 1 };
+function targetOf(sheet: Sheet, range: CellRange, [height, width]: readonly [number, number]): CellRange {
+  const { top, left } = range, tall = heightOf(range), wide = widthOf(range);
+  if (tall % height || wide % width) return { top, left, bottom: top + height - 1, right: left + width - 1 };
+  if (tall * wide <= MOST || (height === 1 && width === 1) || height === tall) return range;
+  // Whole columns and rows are filled as far as the sheet is used.
+  const { bottom, right } = usedPart(sheet, range) ?? { bottom: top, right: left }, upTo = (last: number, first: number, size: number): number => first + Math.ceil((last - first + 1) / size) * size - 1;
+  return { top, left, bottom: Math.min(range.bottom, upTo(bottom, top, height)), right: Math.min(range.right, upTo(right, left, width)) };
 }
-const repeats = (room: number, size: number): number => (room % size ? 0 : room / size);
 
 function placesFor({ top, left, bottom, right }: CellRange, [height, width]: readonly [number, number]): Place[] {
   const places: Place[] = [];
@@ -242,7 +245,8 @@ export function attach(workbook: Workbook, index: number, clip: CellClip, places
     add('merges', () => (source.merges ?? []).flatMap((merge) => {
       const range = parseRange(merge);
       if (!range || !inside.some((piece) => contains(piece, range))) return [];
-      return all(range).filter((copy) => heightOf(copy) * widthOf(copy) === heightOf(range) * widthOf(range)).map(rangeName);
+      const lists = tablesOf(workbook.sheets[index]!);
+      return all(range).filter((copy) => heightOf(copy) * widthOf(copy) === heightOf(range) * widthOf(range) && !lists.some((list) => intersection(list.range, copy))).map(rangeName);
     }));
   }
   for (const key of ['conditions', 'validations'] as const) {

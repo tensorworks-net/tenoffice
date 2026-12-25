@@ -10,7 +10,7 @@ import { areaName, parseArea, parseRange, prefixName, rangeName, sameName, type 
 import type { Node, TableNode } from './ast.ts';
 import { tableArea } from './compile.ts';
 import { parseTokens, tryParse } from './parse.ts';
-import { constantText, print } from './print.ts';
+import { constantText, print, printChain } from './print.ts';
 import type { Token, TokenType } from './tokens.ts';
 
 const PARTS = /(?<space>\s+)|(?<text>"(?:[^"]|"")*")|\[(?<place>(?:'(?:[^']|'')*'|[^\]'])*)\]|(?<number>(?:\d+\.?\d*|\.\d+)(?:[Ee][+-]?\d+)?)|(?<error>#(?:NULL!|DIV\/0!|VALUE!|REF!|NAME\?|NUM!|N\/A)|Err:\d+)|\$\$(?<quoted>'(?:[^']|'')*'|[\p{L}_][\p{L}\p{N}_.]*)|(?<function>[\p{L}_\\][\p{L}\p{M}\p{N}_.\\]*)\s*(?=\()|(?<name>[\p{L}_\\][\p{L}\p{M}\p{N}_.\\?]*)|(?<operator><=|>=|<>|[-+*/^&=<>%:])|(?<bracket>[(){}])|(?<separator>[;|~!])|(?<other>.)/gsu;
@@ -65,21 +65,23 @@ export function fromOpenFormula(source: string): string {
 function withOperators(tokens: readonly Token[]): readonly Token[] {
   const from = tokens.findLastIndex(({ type, text }) => type === 'function' && (text === 'SINGLE' || text === 'ANCHORARRAY'));
   if (from < 0) return tokens;
-  let end = from + 1, depth = 0;
-  for (; end < tokens.length; end++) {
-    const { type } = tokens[end]!;
-    if (type === '(') depth++;
-    else if (type === ')' && --depth === 0) break;
-  }
-  if (end >= tokens.length) return tokens;
+  const end = closing(tokens, from + 1);
+  if (end < 0) return tokens;
   const inner = tokens.slice(from + 2, end), { at } = tokens[from]!;
-  const isOne = inner.length === 1 || ((inner[0]?.type === 'function' || inner[0]?.type === '(') && inner.findIndex(({ type }, i) => type === ')' && depthAt(inner, i) === 0) === inner.length - 1);
+  const isOne = inner.length === 1 || (inner[0]?.type === '(' && closing(inner, 0) === inner.length - 1) || (inner[0]?.type === 'function' && closing(inner, 1) === inner.length - 1);
   const operand: readonly Token[] = isOne ? inner : tokens.slice(from + 1, end + 1);
   const isSingle = tokens[from]!.text === 'SINGLE', operator: Token = { type: 'operator', text: isSingle ? '@' : '#', at };
   return withOperators([...tokens.slice(0, from), ...(isSingle ? [operator, ...operand] : [...operand, operator]), ...tokens.slice(end + 1)]);
 }
-const depthAt = (tokens: readonly Token[], end: number): number =>
-  tokens.slice(0, end + 1).reduce((depth, { type }) => depth + (type === '(' ? 1 : type === ')' ? -1 : 0), 0);
+// Where the parenthesis that opens at `from` is closed, or -1.
+function closing(tokens: readonly Token[], from: number): number {
+  for (let i = from, depth = 0; i < tokens.length; i++) {
+    const { type } = tokens[i]!;
+    if (type === '(') depth++;
+    else if (type === ')' && --depth === 0) return i;
+  }
+  return -1;
+}
 
 function tokenizeOpenFormula(source: string): Token[] {
   const start = source.match(/^\s*(?:(?:of|oooc|calc)\s*:)?\s*=?=?/i)![0].length;
@@ -196,7 +198,7 @@ function open(node: Node, place: FormulaPlace | undefined): string {
       case 'array': return `{${node.rows.map((row) => row.map(constantText).join(';')).join('|')}}`;
       case 'unary': return node.operator === '@' ? `COM.MICROSOFT.SINGLE(${inner(node.operand)})` : node.operator + inner(node.operand);
       case 'postfix': return node.operator === '#' ? `COM.MICROSOFT.ANCHORARRAY(${inner(node.operand)})` : `${inner(node.operand)}%`;
-      case 'binary': return inner(node.left) + (node.operator === ',' ? '~' : node.operator === ' ' ? '!' : node.operator) + inner(node.right);
+      case 'binary': return printChain(node, inner, (operator) => (operator === ',' ? '~' : operator === ' ' ? '!' : operator));
       case 'parentheses': return `(${inner(node.inner)})`;
       case 'call': return `${node.callee ? inner(node.callee) : openName(node.name!)}(${node.inside ?? node.args.map(inner).join(';')})`;
       default: return print({ ...node, before: '', after: '' });

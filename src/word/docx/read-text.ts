@@ -6,7 +6,7 @@ import { isParagraph, type Inline, type RichText } from '../../core/text/text.ts
 import { attribute, child, elements, textContent, type XmlElement } from '../../core/package/xml.ts';
 import type { FieldStart, InlineDrawing, MathEmbed, Note, PositionedTab, Ruby, WordEmbed } from '../model.ts';
 import { childProps, revisionKind } from './character.ts';
-import { isOn } from './codec.ts';
+import { isOn, STANDARD } from './codec.ts';
 import { keepRaw, type ReadContext } from './context.ts';
 import { isControl, readControl } from './controls.ts';
 import { readAlternative, readWordDrawing } from './drawings.ts';
@@ -101,7 +101,7 @@ export class TextReader {
   #handle(handlers: Handlers, element: XmlElement, props: CharacterProps): void {
     const { name } = element, handler = handlers[name] ?? MARKERS[name];
     if (handler) handler(this, element, props);
-    else if (!name.startsWith('w:') && handlers !== CONTENTS) keep(this, element, NONE);
+    else if (!STANDARD.test(name) && handlers !== CONTENTS) keep(this, element, NONE);
     else if (!IGNORED.has(name)) this.context.warn?.({ message: `<${name}> is not known here`, where: this.context.source });
   }
 
@@ -206,14 +206,9 @@ export class TextReader {
     const { attributes } = element;
     switch (attributes['w:fldCharType']) {
       case 'begin': {
-        const form = readForm(child(element, 'w:ffData'), this.context), data = textContent(child(element, 'w:fldData')).replace(/\s+/g, '');
+        const form = readForm(child(element, 'w:ffData'), this.context);
         this.#fields.push({
-          start: {
-            type: 'fieldStart', instruction: '',
-            ...(attributes['w:fldLock'] !== undefined && isOn(attributes['w:fldLock']) && { locked: true }),
-            ...(attributes['w:dirty'] !== undefined && isOn(attributes['w:dirty']) && { dirty: true }),
-            ...(form && { form }), ...(data && { data }),
-          },
+          start: { type: 'fieldStart', instruction: '', ...fieldState(element), ...(form && { form }) },
           props, outer: this.flow, code: (this.flow = new Flow()),
         });
         break;
@@ -236,15 +231,20 @@ export class TextReader {
     this.#fields[this.#fields.length - 1] = { ...field, code: undefined };
   }
 
-  field(instruction: string, props: CharacterProps, attributes: XmlElement['attributes'] = {}, result?: () => void): void {
-    const on = (name: string): boolean => attributes[name] !== undefined && isOn(attributes[name]);
-    this.flow.embed({ type: 'fieldStart', instruction: instruction.trim(), ...(on('w:fldLock') && { locked: true }), ...(on('w:dirty') && { dirty: true }) } as FieldStart, props);
+  // `element` says more about the field: a `w:fldSimple`, or the `w:fldChar` that begins one.
+  field(instruction: string, props: CharacterProps, element?: XmlElement, result?: () => void): void {
+    this.flow.embed({ type: 'fieldStart', instruction: instruction.trim(), ...(element && fieldState(element)) } as FieldStart, props);
     result?.();
     this.flow.embed({ type: 'fieldEnd' } as WordEmbed, props);
   }
 
   // In the code of a field, or in the result of one that is in the code of another.
   get inCode(): boolean { return this.#fields.some(({ code }) => code !== undefined); }
+}
+
+function fieldState(element: XmlElement): Pick<FieldStart, 'locked' | 'dirty' | 'data'> {
+  const { 'w:fldLock': locked, 'w:dirty': dirty } = element.attributes, data = textContent(child(element, 'w:fldData')).replace(/\s+/g, '');
+  return { ...(locked !== undefined && isOn(locked) && { locked: true }), ...(dirty !== undefined && isOn(dirty) && { dirty: true }), ...(data && { data }) };
 }
 
 // The code of a field as text, and as it stood there if there is more to it than that.
@@ -315,11 +315,7 @@ const INLINES: Handlers = {
     const link = readHyperlink(element, reader.context);
     reader.inside(link ? { link } : NONE, () => reader.inlines(element));
   },
-  'w:fldSimple': (reader, element, props) => {
-    const data = textContent(child(element, 'w:fldData')).replace(/\s+/g, '');
-    if (data) reader.context.warn?.({ message: 'The data of a simple field is left out', where: reader.context.source });
-    reader.field(element.attributes['w:instr'] ?? '', props, element.attributes, () => reader.inlines(element));
-  },
+  'w:fldSimple': (reader, element, props) => reader.field(element.attributes['w:instr'] ?? '', props, element, () => reader.inlines(element)),
   'w:sdt': inlineControl,
   'w:customXml': inlineControl,
   'w:smartTag': inlineControl,

@@ -31,13 +31,16 @@ const DASHES: Readonly<Record<string, readonly number[]>> = {
 
 const partsOf = ({ style, width }: BorderLine): readonly number[] => STYLES[style]?.(width) ?? [width];
 
-export const isVisible = (line: BorderLine | undefined): line is BorderLine => line !== undefined && line.style !== 'none' && line.style !== 'nil' && line.width > 0;
+export const isVisible = (line: BorderLine | undefined): line is BorderLine => line !== undefined && line.style !== 'none'
+  && line.style !== 'nil' && line.width > 0;
 
 // How much room a line takes across.
-export const thicknessOf = (line: BorderLine | undefined): number => (isVisible(line) ? partsOf(line).reduce((sum, part) => sum + part, 0) : 0);
+export const thicknessOf = (line: BorderLine | undefined): number =>
+  (isVisible(line) ? partsOf(line).reduce((sum, part) => sum + part, 0) : 0);
 
 // A line along one side of a box. (x, y) is where its outer edge begins, `inward` which way the box is from it.
-export function strokeSide(line: BorderLine, color: Rgba, x: number, y: number, length: number, inward: 'down' | 'up' | 'right' | 'left'): Item[] {
+export function strokeSide(line: BorderLine, color: Rgba, x: number, y: number, length: number, inward: 'down' | 'up' | 'right'
+  | 'left'): Item[] {
   const items: Item[] = [], upright = inward === 'left' || inward === 'right', sign = inward === 'down' || inward === 'right' ? 1 : -1;
   const dash = DASHES[line.style], waves = line.style === 'wave' || line.style === 'doubleWave';
   let across = 0;
@@ -46,11 +49,13 @@ export function strokeSide(line: BorderLine, color: Rgba, x: number, y: number, 
       const near = sign * across, paint = solid(shade(line.style, color, inward, i));
       if (waves) items.push(wave(x, y, length, near + (sign * part) / 2, upright, part, paint));
       else if (dash) {
-        const at = near + (sign * part) / 2, path: PathData = upright ? [['M', x + at, y], ['L', x + at, y + length]] : [['M', x, y + at], ['L', x + length, y + at]];
+        const at = near + (sign * part) / 2, path: PathData = upright ? [['M', x + at, y], ['L', x + at, y + length]]
+          : [['M', x, y + at], ['L', x + length, y + at]];
         items.push({ type: 'path', path, stroke: { paint, width: part, dash: dash.map((step) => step * part) } });
       } else {
         const from = Math.min(near, near + sign * part);
-        items.push({ type: 'path', path: rect(upright ? x + from : x, upright ? y : y + from, upright ? part : length, upright ? length : part), fill: paint });
+        items.push({ type: 'path', path: rect(upright ? x + from : x, upright ? y : y + from, upright ? part : length, upright
+          ? length : part), fill: paint });
       }
     }
     across += part;
@@ -58,13 +63,16 @@ export function strokeSide(line: BorderLine, color: Rgba, x: number, y: number, 
   return items;
 }
 
-const rect = (x: number, y: number, width: number, height: number): PathData => [['M', x, y], ['L', x + width, y], ['L', x + width, y + height], ['L', x, y + height], ['Z']];
+const rect = (x: number, y: number, width: number, height: number): PathData =>
+  [['M', x, y], ['L', x + width, y], ['L', x + width, y + height], ['L', x, y + height], ['Z']];
 
 function wave(x: number, y: number, length: number, at: number, upright: boolean, width: number, paint: Paint): Item {
   const step = 3, height = 1.5, path: (readonly [string, ...number[]])[] = [];
   const point = (along: number, across: number): [number, number] => (upright ? [x + across, y + along] : [x + along, y + across]);
   path.push(['M', ...point(0, at)]);
-  for (let along = 0, up = 1; along < length; along += step, up = -up) path.push(['Q', ...point(Math.min(along + step / 2, length), at + up * height), ...point(Math.min(along + step, length), at)]);
+  for (let along = 0, up = 1; along < length; along += step,
+    up = -up) path.push(['Q', ...point(Math.min(along + step / 2, length), at + up * height),
+    ...point(Math.min(along + step, length), at)]);
   return { type: 'path', path: path as unknown as PathData, stroke: { paint, width } };
 }
 
@@ -73,7 +81,8 @@ function shade(style: string, color: Rgba, inward: 'down' | 'up' | 'right' | 'le
   const raised = style === 'outset' || style === 'threeDEmboss';
   if (!raised && style !== 'inset' && style !== 'threeDEngrave') return color;
   const topLeft = inward === 'down' || inward === 'right', light = topLeft === raised === (part === 0);
-  return light ? [Math.round((color[0] + 255 * 2) / 3), Math.round((color[1] + 255 * 2) / 3), Math.round((color[2] + 255 * 2) / 3), color[3]] : color;
+  return light ? [Math.round((color[0] + 255 * 2) / 3), Math.round((color[1] + 255 * 2) / 3),
+    Math.round((color[2] + 255 * 2) / 3), color[3]] : color;
 }
 
 // Page borders may also be made of little pictures (apples, hearts…), which the file only names.

@@ -21,16 +21,20 @@ export interface ShapeText {
 
 const SIDE = 7.2, ABOVE = 3.6;             // the margins of a text box that names none: a tenth of an inch, half of that
 type Turn = 'across' | 'down' | 'up';
-const TURNS: Readonly<Record<string, Turn>> = { rotated90: 'down', eastAsian: 'down', mongolian: 'down', stacked: 'down', stackedRtl: 'down', rotated270: 'up' };
+const TURNS: Readonly<Record<string, Turn>> = { rotated90: 'down', eastAsian: 'down', mongolian: 'down', stacked: 'down',
+  stackedRtl: 'down', rotated270: 'up' };
 
-const VERTICALS: Readonly<Record<string, Vertical>> = { eastAsian: 'eastAsian', mongolian: 'eastAsian', stacked: 'stacked', stackedRtl: 'stacked' };
+const VERTICALS: Readonly<Record<string, Vertical>> = { eastAsian: 'eastAsian', mongolian: 'eastAsian', stacked: 'stacked',
+  stackedRtl: 'stacked' };
 
-const insets = ({ insetLeft = SIDE, insetTop = ABOVE, insetRight = SIDE, insetBottom = ABOVE }: TextBody) => ({ left: insetLeft, top: insetTop, right: insetRight, bottom: insetBottom });
+const insets = ({ insetLeft = SIDE, insetTop = ABOVE, insetRight = SIDE, insetBottom = ABOVE }: TextBody) =>
+  ({ left: insetLeft, top: insetTop, right: insetRight, bottom: insetBottom });
 const turnOf = ({ direction }: TextBody): Turn => TURNS[direction ?? ''] ?? 'across';
 
 export function shapeSize(context: Context, drawing: Drawing, facts: PageFacts): Size {
   const { width = 0, height = 0 } = drawing.frame ?? {};
-  if (drawing.type !== 'shape' || !drawing.text || drawing.textFlow || drawing.body?.fit?.type !== 'shape' || turnOf(drawing.body) !== 'across') return { width, height };
+  if (drawing.type !== 'shape' || !drawing.text || drawing.textFlow || drawing.body?.fit?.type !== 'shape'
+    || turnOf(drawing.body) !== 'across') return { width, height };
   const { top, right, bottom, left } = insets(drawing.body), room = textBox(drawing, { x: 0, y: 0, width, height }, context.environment);
   const { fragment } = context.cell(context.source.story(drawing.text), Math.max(room.width - left - right, 1), facts);
   return { width, height: fragment.height + top + bottom + (height - room.height) };
@@ -51,7 +55,8 @@ export function shapeText(context: Context, shape: Shape, { width, height }: Siz
   if (!flowed) return undefined;
   const { fragment } = flowed, free = across - fragment.height;
   const share = body.anchor === 'center' ? 0.5 : body.anchor === 'bottom' ? 1 : 0;
-  const shift = share && (free > 0 || share === 0.5) ? free * share : 0; // text too high for its box starts at its top, unless it is in the middle
+  // text too high for its box starts at its top, unless it is in the middle
+  const shift = share && (free > 0 || share === 0.5) ? free * share : 0;
   const [x, y] = turn === 'across' ? [left, top + shift] : turn === 'down' ? [top, right + shift] : [bottom, left + shift];
   const matrix: Matrix = turn === 'across' ? IDENTITY : turn === 'down' ? [0, 1, -1, 0, width, 0] : [0, -1, 1, 0, 0, height];
   return { content: { ...fragment, x, y }, matrix };
@@ -71,8 +76,10 @@ function linkedPart(context: Context, { id, part }: NonNullable<Shape['textFlow'
     for (const box of boxes) {
       if (!from) break;
       const { left, top, right, bottom } = insets(box.body ?? {}), last = box === boxes.at(-1);
-      const { width, height } = textBox(box, { x: 0, y: 0, width: box.frame?.width ?? 0, height: box.frame?.height ?? 0 }, context.environment);
-      const flowed = layStory({ context, facts, x: 0, y: 0, width: Math.max(width - left - right, 1), height: last ? Infinity : Math.max(height - top - bottom, 1), spaceAbove: found.length === 0 }, story, from);
+      const { width, height } = textBox(box, { x: 0, y: 0, width: box.frame?.width ?? 0, height: box.frame?.height ?? 0 },
+        context.environment);
+      const flowed = layStory({ context, facts, x: 0, y: 0, width: Math.max(width - left - right, 1), height: last ? Infinity
+        : Math.max(height - top - bottom, 1), spaceAbove: found.length === 0 }, story, from);
       found.push(flowed);
       from = flowed.next;
     }

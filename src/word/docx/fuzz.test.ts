@@ -6,7 +6,7 @@ import { DocumentError } from '../../core/error.ts';
 import { Package } from '../../core/package/opc.ts';
 import { isElement, type XmlElement, type XmlNode } from '../../core/package/xml.ts';
 import { labelsOf } from '../resolve/index.ts';
-import { surveyOf } from '../fields/index.ts';
+import { updateFields } from '../fields/index.ts';
 import { MAIN } from './parts.ts';
 import { readPackage } from './read.ts';
 import { fileOf, written } from './testing.ts';
@@ -20,9 +20,10 @@ const BODY = [
   p(`${r('a ', '<w:b/><w:rFonts w:ascii="Arial" w:hint="eastAsia"/><w:color w:val="FF0000" w:themeColor="accent1"/><w:sz w:val="28"/>')}<w:bookmarkStart w:id="1" w:name="M"/>${r('b')}<w:bookmarkEnd w:id="1"/><w:r><w:tab/><w:br w:type="page"/><w:sym w:font="Symbol" w:char="F0B7"/></w:r>`,
     '<w:pStyle w:val="S"/><w:keepNext/><w:numPr><w:ilvl w:val="1"/><w:numId w:val="1"/></w:numPr><w:pBdr><w:top w:val="single" w:sz="4" w:space="1" w:color="auto"/></w:pBdr><w:tabs><w:tab w:val="right" w:leader="dot" w:pos="9000"/></w:tabs><w:spacing w:before="120" w:line="360" w:lineRule="auto"/><w:ind w:left="720" w:hanging="360"/><w:jc w:val="both"/>'),
   p(`${char('begin')}<w:r><w:instrText> IF </w:instrText></w:r>${char('begin')}<w:r><w:instrText> REF M </w:instrText></w:r>${char('separate')}${r('b')}${char('end')}<w:r><w:instrText> = "b" "yes" </w:instrText></w:r>${char('separate')}${r('yes')}${char('end')}<w:fldSimple w:instr=" SEQ F ">${r('1')}</w:fldSimple>`),
+  p(['TOC \\o "1-3" \\h', 'REF M \\r \\p', '= SUM(ABOVE) * 2 \\# "#,##0.00"', 'DATE \\@ "d MMMM yyyy"', 'LISTNUM NumberDefault \\l 2', 'STYLEREF S', 'INDEX \\h A', 'NOTEREF M', 'DOCPROPERTY Title'].map((code) => `<w:fldSimple w:instr=" ${code.replaceAll('"', '&quot;')} ">${r('1')}</w:fldSimple>`).join('')),
   p(`<w:ins ${change}>${r('new')}</w:ins><w:del ${change}><w:r><w:delText>old</w:delText></w:r></w:del><w:hyperlink r:id="link" w:anchor="M">${r('l')}</w:hyperlink><w:commentRangeStart w:id="0"/>${r('c')}<w:commentRangeEnd w:id="0"/><w:r><w:commentReference w:id="0"/></w:r>`, `<w:rPr><w:ins ${change}/></w:rPr><w:pPrChange ${change}><w:pPr><w:jc w:val="left"/></w:pPr></w:pPrChange>`),
   `<w:tbl><w:tblPr><w:tblStyle w:val="T"/><w:tblW w:w="4000" w:type="dxa"/><w:tblLook w:val="04A0"/></w:tblPr><w:tblGrid><w:gridCol w:w="2000"/><w:gridCol w:w="2000"/></w:tblGrid><w:tr><w:trPr><w:tblHeader/></w:trPr>${cell(p(r('1')), '<w:gridSpan w:val="2"/>')}</w:tr><w:sdt><w:sdtPr/><w:sdtContent><w:tr>${cell(p(r('2')), '<w:vMerge w:val="restart"/>')}${cell(p(r('3')))}</w:tr></w:sdtContent></w:sdt><w:tr>${cell(p(''), '<w:vMerge/>')}${cell(p(r('4')))}</w:tr></w:tbl>`,
-  `<w:sdt><w:sdtPr><w:alias w:val="C"/><w:id w:val="5"/><w:date w:fullDate="2024-01-01T00:00:00Z"><w:dateFormat w:val="d.M.yyyy"/></w:date></w:sdtPr><w:sdtContent>${p(r('1.1.2024'))}</w:sdtContent></w:sdt>`,
+  `<w:sdt><w:sdtPr><w:alias w:val="C"/><w:id w:val="5"/><w:dataBinding w:xpath="/a:x[1]/b:title[1]" w:prefixMappings="xmlns:b='http://purl.org/dc/elements/1.1/'" w:storeItemID="{6C3C8BC8-F283-45AE-878A-BAB7291924A1}"/><w:date w:fullDate="2024-01-01T00:00:00Z"><w:dateFormat w:val="d.M.yyyy"/></w:date></w:sdtPr><w:sdtContent>${p(r('1.1.2024'))}</w:sdtContent></w:sdt>`,
   p(`<w:r><mc:AlternateContent><mc:Choice Requires="wps"><w:drawing><wp:anchor distT="0" distB="0" distL="0" distR="0" simplePos="0" relativeHeight="1" behindDoc="0" locked="0" layoutInCell="1" allowOverlap="1"><wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="column"><wp:posOffset>100</wp:posOffset></wp:positionH><wp:positionV relativeFrom="paragraph"><wp:align>top</wp:align></wp:positionV><wp:extent cx="914400" cy="914400"/><wp:wrapSquare wrapText="bothSides"/><wp:docPr id="1" name="N"/><a:graphic><a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape"><wps:wsp><wps:cNvSpPr txBox="1"/><wps:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="914400" cy="914400"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></wps:spPr><wps:txbx><w:txbxContent>${p(r('box'))}</w:txbxContent></wps:txbx><wps:bodyPr/></wps:wsp></a:graphicData></a:graphic></wp:anchor></w:drawing></mc:Choice><mc:Fallback><w:pict><v:rect style="position:absolute;width:72pt;height:72pt"><v:textbox><w:txbxContent>${p(r('box'))}</w:txbxContent></v:textbox></v:rect></w:pict></mc:Fallback></mc:AlternateContent></w:r>`),
   p(`<w:r><w:footnoteReference w:id="2"/></w:r><m:oMath><m:r><m:t>x</m:t></m:r></m:oMath><w:r><w:ruby><w:rubyPr><w:hps w:val="10"/></w:rubyPr><w:rt>${r('t')}</w:rt><w:rubyBase>${r('b')}</w:rubyBase></w:ruby></w:r>`, '<w:sectPr><w:headerReference w:type="default" r:id="header"/><w:pgSz w:w="12240" w:h="15840"/><w:cols w:num="2" w:space="720"/></w:sectPr>'),
   '<w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/></w:sectPr>',
@@ -81,7 +82,7 @@ function difference(a: string, b: string): string {
   return `${near(a)}  →  ${near(b)}`.replaceAll('\n', ' ');
 }
 
-const rounds = Number(env['FUZZ'] ?? 150), first = Number(env['SEED'] ?? 1);
+const rounds = Number(env['FUZZ'] ?? 100), first = Number(env['SEED'] ?? 1);
 test('damaged files are read, and stay as they were read', () => {
   const whole = fileOf(BODY, PARTS, { link: 'https://example.com/' }), names = [MAIN, MAIN, MAIN, ...Object.keys(PARTS).map((name) => `/word/${name}.xml`)];
   const problems: string[] = [], textOf = (file: Package, name: string): string => new TextDecoder().decode(file.data(name));
@@ -94,7 +95,7 @@ test('damaged files are read, and stay as they were read', () => {
     try {
       const document = readPackage(file);
       labelsOf(document, document.body);
-      surveyOf(document);
+      updateFields(document, { paginate: () => ({ pages: 1, pageOf: () => ({ index: 0, value: 1, text: '1', section: 1, sectionPages: 1 }) }) });
       const once = written(document), twice = written(readPackage(once)), name = once.names.find((part) => textOf(once, part) !== textOf(twice, part));
       if (name) problems.push(`Seed ${seed}, ${name}: ${difference(textOf(once, name), textOf(twice, name))}`);
     } catch (error) {

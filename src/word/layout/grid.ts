@@ -45,7 +45,8 @@ function findCells(table: Table): TableGrid['cells'] {
 }
 
 const columnCount = (table: Table, cells: TableGrid['cells']): number =>
-  Math.max(1, cells.reduce((most, row, i) => Math.max(most, row.reduce((sum, cell) => Math.max(sum, cell.column + cell.span), 0) + (table.rows[i]!.props.columnsAfter ?? 0)), 0));
+  Math.max(1, cells.reduce((most, row, i) => Math.max(most, row.reduce((sum, cell) => Math.max(sum, cell.column + cell.span), 0)
+    + (table.rows[i]!.props.columnsAfter ?? 0)), 0));
 
 const points = (width: TableWidth | undefined, whole: number): number | undefined =>
   width === undefined || width === 'auto' ? undefined : typeof width === 'number' ? width || undefined : width.percent * whole || undefined;
@@ -53,7 +54,8 @@ const points = (width: TableWidth | undefined, whole: number): number | undefine
 export const tableWidth = (format: TableFormat, available: number): number | undefined => points(format.props.width, available);
 
 // The columns' edges. `content`, if the table has to be fitted to it, gives what a cell needs, its margins included.
-export function columnEdges(format: TableFormat, available: number, content?: (row: number, cell: number) => ContentWidth): readonly number[] {
+export function columnEdges(format: TableFormat, available: number, content?: (row: number, cell: number) =>
+  ContentWidth): readonly number[] {
   const { table } = format, cells = gridCells(table);
   const count = columnCount(table, cells), whole = tableWidth(format, available);
   const asked = askedWidths(format, cells, count, whole ?? available);
@@ -122,7 +124,8 @@ function fitted(
   for (const need of wide.sort((a, b) => a.span - b.span)) {
     for (const [widths, wanted] of [[min, need.min], [max, need.max]] as const) {
       const covered = widths.slice(need.column, need.column + need.span), missing = wanted - sum(covered);
-      if (missing > 0) for (let i = 0; i < need.span; i++) widths[need.column + i]! += missing * (sum(covered) ? covered[i]! / sum(covered) : 1 / need.span);
+      if (missing > 0) for (let i = 0; i < need.span; i++) widths[need.column + i]! += missing * (sum(covered)
+        ? covered[i]! / sum(covered) : 1 / need.span);
     }
   }
   const wanted = max.map((width, i) => Math.max(asked[i] ?? width, min[i]!));
@@ -131,7 +134,8 @@ function fitted(
 }
 
 // Brings columns to a total width: makes them wider in proportion, or takes from what each has beyond its minimum.
-function shareOut(wanted: readonly number[], min: readonly number[], asked: readonly (number | undefined)[], limit: number): readonly number[] {
+function shareOut(wanted: readonly number[], min: readonly number[], asked: readonly (number | undefined)[],
+  limit: number): readonly number[] {
   const total = sum(wanted), least = sum(min);
   if (total <= limit) {
     // Columns that asked for a width keep it as long as there are others to grow.

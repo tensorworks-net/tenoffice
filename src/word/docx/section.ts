@@ -6,7 +6,7 @@ import {
   flag, isOn, optionalOn, property, readProps, word, words, writeFlag, writeProps, type Codec, type Codecs, type Mutable,
 } from './codec.ts';
 import { relateStory, storyOf, type ReadContext, type WriteContext } from './context.ts';
-import { integer, measure, readBorder, readChange, revisionAttributes, writeBorder } from './values.ts';
+import { integer, measure, numberFormat, readBorder, readChange, revisionAttributes, writeBorder } from './values.ts';
 
 // The section a document without one has in Word: a letter page with margins of an inch.
 export const DEFAULT_SECTION: SectionProps = {
@@ -15,8 +15,9 @@ export const DEFAULT_SECTION: SectionProps = {
 
 const pageSize: Codec<SectionProps> = {
   read({ attributes: a }, props) {
-    props.width = measure(a['w:w']) || DEFAULT_SECTION.width;
-    props.height = measure(a['w:h']) || DEFAULT_SECTION.height;
+    const [width = 0, height = 0] = [measure(a['w:w']), measure(a['w:h'])];
+    props.width = width > 0 ? width : DEFAULT_SECTION.width;
+    props.height = height > 0 ? height : DEFAULT_SECTION.height;
     if (a['w:orient'] === 'landscape') props.landscape = true;
     const paper = integer(a['w:code']);
     if (paper) props.paper = paper;
@@ -89,11 +90,12 @@ const NOTE_POSITIONS = words<NonNullable<NoteProps['position']>>({ pageBottom: '
 const NOTE_RESTARTS = words<NonNullable<NoteProps['restart']>>({ continuous: 'continuous', eachSect: 'section', eachPage: 'page' });
 export function readNoteProps(element: XmlElement): NoteProps {
   const get = (name: string): string | undefined => child(element, name)?.attributes['w:val'];
-  const position = NOTE_POSITIONS.read(get('w:pos')), format = get('w:numFmt'), start = integer(get('w:numStart')), restart = NOTE_RESTARTS.read(get('w:numRestart'));
+  const position = NOTE_POSITIONS.read(get('w:pos')), format = numberFormat(get('w:numFmt')), start = integer(get('w:numStart')), restart = NOTE_RESTARTS.read(get('w:numRestart'));
   return { ...(position && { position }), ...(format && { format }), ...(start !== undefined && { start }), ...(restart && { restart }) };
 }
+const ON_PAGE: ReadonlySet<string> = new Set(['pageBottom', 'beneathText']); // for footnotes alone
 export const writeNoteProps = ({ position, format, start, restart }: NoteProps, name: string, ...more: XmlElement[]): XmlElement => xml(name, null,
-  position && xml('w:pos', { 'w:val': NOTE_POSITIONS.write(position) }),
+  position && !(name === 'w:endnotePr' && ON_PAGE.has(position)) && xml('w:pos', { 'w:val': NOTE_POSITIONS.write(position) }),
   format && xml('w:numFmt', { 'w:val': format }),
   start !== undefined && xml('w:numStart', { 'w:val': start }),
   restart && xml('w:numRestart', { 'w:val': NOTE_RESTARTS.write(restart) }),
@@ -108,8 +110,10 @@ const lineNumbers = property<SectionProps, 'lineNumbers'>('lineNumbers', ({ attr
   'w:countBy': every, 'w:start': start, 'w:distance': distance === undefined ? undefined : fromTwips(distance), 'w:restart': LINE_RESTARTS.write(restart),
 }));
 
+const CHAPTER_SEPARATORS: ReadonlySet<string> = new Set(['hyphen', 'period', 'colon', 'emDash', 'enDash']);
 const pageNumbers = property<SectionProps, 'pageNumbers'>('pageNumbers', ({ attributes: a }) => {
-  const start = integer(a['w:start']), format = a['w:fmt'], chapterStyle = integer(a['w:chapStyle']), chapterSeparator = a['w:chapSep'];
+  const start = integer(a['w:start']), format = numberFormat(a['w:fmt']), chapterStyle = integer(a['w:chapStyle']);
+  const chapterSeparator = CHAPTER_SEPARATORS.has(a['w:chapSep'] ?? '') ? a['w:chapSep'] : undefined;
   return {
     ...(start !== undefined && { start }), ...(format && { format }),
     ...(chapterStyle !== undefined && { chapterStyle }), ...(chapterSeparator && { chapterSeparator }),

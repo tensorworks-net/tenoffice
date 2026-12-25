@@ -18,9 +18,10 @@ export interface Branch {
   readonly children: readonly Branch[];    // the largest first
 }
 
-// Groups are named at their first member, or at each. A row whose inner names are missing ends further out.
+// Groups are named at their first member, or at each. A row whose inner names are missing ends further out. Where there are
+// no names at all, the rows are numbered.
 export function branchesOf({ series: { categories, values } }: SeriesView): Branch[] {
-  const levels: readonly (readonly DataValue[])[] = [...(categories?.levels ?? []).toReversed(), categories?.values ?? []];
+  const levels: readonly (readonly DataValue[])[] = categories ? [...(categories.levels ?? []).toReversed(), categories.values ?? []] : [(values?.values ?? []).map((_, row) => row + 1)];
   const rows = (values?.values ?? []).map((value, index) => ({ index, size: typeof value === 'number' && value > 0 ? value : 0 }));
   let count = 0;
   const inside = (members: typeof rows, level: number): Branch[] => {
@@ -130,7 +131,7 @@ export function drawTreemap(plot: PlotView, area: Rect, kit: Kit): Item[] {
 
 const TIGHT = 0.95;                        // so much of a label's height has to have room where its ring is narrowest
 
-const depthOf = (branches: readonly Branch[]): number => Math.max(0, ...branches.map(({ children }) => 1 + depthOf(children)));
+const depthOf = (branches: readonly Branch[]): number => branches.reduce((depth, { children }) => Math.max(depth, 1 + depthOf(children)), 0);
 
 export function drawSunburst(plot: PlotView, area: Rect, kit: Kit): Item[] {
   const [view] = plot.series;

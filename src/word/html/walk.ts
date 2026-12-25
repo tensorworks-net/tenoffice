@@ -10,7 +10,7 @@ import { isParagraph, type Block, type RichText } from '../../core/text/text.ts'
 import type { BookmarkEnd, BookmarkStart, ClearingBreak, Comment, CommentEnd, CommentStart, MathEmbed, Note, Ruby, SectionProps, Table } from '../model.ts';
 import { Fields } from './fields.ts';
 import { collapse, Flow, spaced, type Around } from './flow.ts';
-import { levelOf, Lists, STEP, type OpenList } from './lists.ts';
+import { HANG, LEVELS, levelOf, Lists, STEP, type OpenList } from './lists.ts';
 import { characterOf, isForced, languageOf, lineOf, marginOf, paragraphOf, shadingOf, type Mutable } from './look.ts';
 import { PageNotes } from './notes.ts';
 import { Pictures } from './pictures.ts';
@@ -35,7 +35,7 @@ export interface State {
 }
 
 const START: ParagraphProps = { spaceBefore: 0, spaceAfter: 0 };
-export const around = (character: CharacterProps, width: number): State => ({ character, around: { props: START, space: 'collapse' }, width });
+export const around = (character: CharacterProps, width: number, paragraph: ParagraphProps = {}): State => ({ character, around: { props: { ...START, ...paragraph }, space: 'collapse' }, width });
 
 export class PageWalker {
   readonly styles: Styles;
@@ -53,7 +53,7 @@ export class PageWalker {
   #bookmarks = 0;
   #note: XmlElement | undefined;           // whose text is being read
   #hasFloats = false;
-  #text: CharacterProps = {};              // of the page: what notes and headers begin with
+  #usual = around({}, 0);                  // of the page: what notes and headers begin with
   #page: string | undefined;               // Word: the section that the text is in
 
   constructor({ root, resource }: HtmlPage, isWords: boolean) {
@@ -78,7 +78,7 @@ export class PageWalker {
   // ---- texts ----
 
   body(body: Styled, state: State): RichText {
-    this.#text = state.character;
+    this.#usual = state;
     this.flow = new Flow(state.around);
     this.#children(body.element, { ...state, styled: body });
     this.#fields.finish(this.flow);
@@ -101,7 +101,7 @@ export class PageWalker {
     return text;
   }
   #story(element: XmlElement, styled: Styled | undefined, width: number): RichText {
-    const state = { ...around(this.#text, width), ...(styled && { styled }) };
+    const state = { ...this.#usual, width, ...(styled && { styled }) };
     return this.#within(state, () => this.#children(element, state));
   }
 
@@ -221,14 +221,15 @@ export class PageWalker {
   // several of them each of them has, which looks the same.
   #inside(styled: Styled, { around, width }: State): ParagraphProps {
     const { own, size, element: { name } } = styled, { pageBreakBefore: _, ...before } = around.props, { pageBreakBefore: _1, keepWithNext, ...said } = paragraphOf(own, before.rtl ?? false);
-    const props: Mutable<ParagraphProps> = { ...before, ...START, ...said }, isRtl = props.rtl ?? false, isItem = LISTS.has(name);
+    const props: Mutable<ParagraphProps> = { ...before, ...START, ...said }, isRtl = props.rtl ?? false, isItem = LISTS.has(name), [near, far] = isRtl ? ['right', 'left'] as const : ['left', 'right'] as const;
     const inset = (side: 'left' | 'right'): number => {
-      const length = (what: string): number => cssLength(own[`${what}-${side}`], { em: size, whole: width }) ?? 0, line = lineOf(own, side), all = length('margin') + (isItem ? 0 : length('padding')) + (line?.width ?? 0);
+      if (isItem && side === near) return 0; // see `list`
+      const length = (what: string): number => cssLength(own[`${what}-${side}`], { em: size, whole: width }) ?? 0, line = lineOf(own, side), all = length('margin') + length('padding') + (line?.width ?? 0);
       return Math.round((this.isWords ? all : Math.max(0, all)) * 20) / 20;
     };
     const quote = name === 'blockquote' ? QUOTE : 0, isKix = /\blst-kix/.test(styled.parent?.element.attributes.class ?? '');
-    const said_ = (side: 'left' | 'right'): boolean => own[`margin-${side}`] !== undefined, [near, far] = isRtl ? ['right', 'left'] as const : ['left', 'right'] as const;
-    const start = (before.indentStart ?? 0) + (isKix ? 0 : inset(near) + (said_(near) ? 0 : quote)), end = (before.indentEnd ?? 0) + inset(far) + (said_(far) ? 0 : quote);
+    const isSaid = (side: 'left' | 'right'): boolean => own[`margin-${side}`] !== undefined;
+    const start = (before.indentStart ?? 0) + (isKix ? 0 : inset(near) + (isSaid(near) ? 0 : quote)), end = (before.indentEnd ?? 0) + inset(far) + (isSaid(far) ? 0 : quote);
     // Pages made of columns are not what paragraphs are indented for.
     if (start + end <= width * 0.7) {
       if (start || before.indentStart) props.indentStart = start;
@@ -259,12 +260,16 @@ export class PageWalker {
 
   list(styled: Styled, state: State): void {
     const { element, own } = styled, { flow } = this, isOrdered = element.name === 'ol', level = state.list ? state.list.level + 1 : 0;
-    const items = [...elements(element, 'li')], first = items[0] && this.styles.of(items[0], styled), type = own['list-style-type'] ?? first?.own['list-style-type'];
+    const items = [...elements(element, 'li')], first = items[0] && this.styles.of(items[0], styled), type = first?.own['list-style-type'] ?? own['list-style-type'];
     // Without signs, it is only text one below the other.
     if (type === 'none' && !items.some(({ attributes }) => /mso-list/.test(attributes.style ?? '')) && !/\blst-kix/.test(element.attributes.class ?? '')) { this.block(styled, state); return; }
     flow.end(state.around.item?.used === false);
     const from = flow.blocks.length, props = this.#inside(styled, state), { pageBreakBefore: _, style: _1, ...plain } = props, numbers = element.attributes;
-    let list = this.lists.open(element, levelOf(type?.toLowerCase().startsWith('"') ? type : type?.toLowerCase(), Math.min(8, level), isOrdered), isOrdered, state.list, state.around.item?.lists === true);
+    // Its text is as far in as the page says, with room for the number before it.
+    const side = props.rtl ? 'right' : 'left', [margin, padding] = [`margin-${side}`, `padding-${side}`].map((name) => cssLength(own[name], { em: styled.size, whole: state.width })), outer = state.list ? this.lists.indentOf(state.list) : 0;
+    const look = levelOf(/^["']/.test(type ?? '') ? type : type?.toLowerCase(), Math.min(LEVELS - 1, level), isOrdered);
+    const placed = margin === undefined && padding === undefined ? look : { ...look, paragraph: { indentStart: Math.round((outer + Math.max(HANG, (margin ?? 0) + (padding ?? 0))) * 20) / 20, indentFirst: -HANG } };
+    let list = this.lists.open(element, placed, isOrdered, state.list, state.around.item?.lists === true);
     if (state.around.item) state.around.item.lists = true;
     const character = this.#character({ ...styled, own: withoutBox(own) }, state.character);
     let countdown = 'reversed' in numbers ? Number.parseInt(numbers.start ?? '', 10) || items.length : undefined;
@@ -498,7 +503,7 @@ const OMML = 'http://schemas.openxmlformats.org/officeDocument/2006/math';
 const withNamespace = (math: XmlElement): XmlElement => ({ ...math, attributes: { 'xmlns:m': OMML, ...math.attributes } });
 
 const revisionOf = ({ cite = '', datetime }: XmlElement['attributes']): { readonly author?: string; readonly date?: string } => {
-  const author = decodeURIComponent_(cite.replace(/^mailto:/i, '')), date = datetime && /^\d{4}-\d\d-\d\dT\d\d:\d\d/.test(datetime) ? datetime.replace(/^(.{16})(?!:)/, '$1:00') : undefined;
+  const author = decodeURIComponent_(cite.replace(/^mailto:/i, '')), date = datetime && /^\d{4}-\d\d-\d\dT\d\d:\d\d/.test(datetime) ? datetime.replace(/^(.{16})(?!:)/, '$1:00').replace(/(?<!Z)$/, 'Z') : undefined;
   return { ...(author && /^mailto:/i.test(cite) && { author }), ...(date && { date }) };
 };
 const decodeURIComponent_ = (text: string): string => { try { return decodeURIComponent(text); } catch { return text; } };

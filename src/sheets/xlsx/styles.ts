@@ -6,7 +6,7 @@ import { formatOver, internFormat, NORMAL, resolveFormat, styleFormat } from '..
 import type { CellFormat, NamedStyle, TableStyle, Workbook } from '../model.ts';
 import { builtinCode, builtinId } from '../number/builtin.ts';
 import { leftover, mergeExtra, sorted, type Known } from './extra.ts';
-import { escape, flag, integer, number, readFields, unescape, writeFields, type Fields } from './fields.ts';
+import { escapeInline, flag, integer, number, readFields, unescape, writeFields, type Fields } from './fields.ts';
 import { readFont, writeFont } from './font.ts';
 import { PROTECTION, PROTECTION_IN_DIFFERENTIAL, readAlign, readBorders, readFill, writeAlign, writeBorders, writeFill } from './look.ts';
 
@@ -131,7 +131,7 @@ export function readDifferential(dxf: XmlElement): CellFormat {
 export function writeDifferential(format: CellFormat, name = 'x:dxf', idOf: (code: string) => number = (code) => builtinId(code) ?? 164): XmlElement {
   const { font, number: code, fill, align, borders } = format, protection = writeFields(format, PROTECTION_IN_DIFFERENTIAL);
   return xml(name, null,
-    font && writeFont(font), code !== undefined && xml('x:numFmt', { numFmtId: idOf(code), formatCode: escape(code) }), fill && writeFill(fill, true),
+    font && writeFont(font), code !== undefined && xml('x:numFmt', { numFmtId: idOf(code), formatCode: escapeInline(code) }), fill && writeFill(fill, true),
     align && writeAlign(align, true), borders && writeBorders(borders, true), Object.keys(protection).length > 0 && xml('x:protection', protection));
 }
 
@@ -225,15 +225,15 @@ export class StyleWriter {
     const { styles, tableStyles, defaultTableStyle, palette } = this.#workbook;
     const list = (name: string, items: readonly XmlElement[]): XmlElement | undefined => (items.length ? xml(name, { count: items.length }, items) : undefined);
     const custom = Object.entries(tableStyles ?? {}).map(([name, { table, pivot, parts }]) =>
-      xml('x:tableStyle', { name: escape(name), ...(table === false && { table: false }), ...(pivot === false && { pivot: false }), count: Object.keys(parts).length },
+      xml('x:tableStyle', { name: escapeInline(name), ...(table === false && { table: false }), ...(pivot === false && { pivot: false }), count: Object.keys(parts).length },
         Object.entries(parts).map(([type, { format, size }]) => xml('x:tableStyleElement', { type, size, dxfId: format && this.differential(format) }))));
     const named = this.#names.map((name, xfId) => {
       const style = styles[name];
-      return xml('x:cellStyle', { name: escape(name), xfId, ...(style ? writeFields(style, STYLE) : { builtinId: 0 }) });
+      return xml('x:cellStyle', { name: escapeInline(name), xfId, ...(style ? writeFields(style, STYLE) : { builtinId: 0 }) });
     });
     const differentials = this.#differentials.list.map((format) => writeDifferential(format, 'x:dxf', (code) => this.#code(code))); // before the codes are listed
     return mergeExtra(sorted(xml('x:styleSheet', null,
-      list('x:numFmts', [...this.#codes].map(([code, numFmtId]) => xml('x:numFmt', { numFmtId, formatCode: escape(code) }))),
+      list('x:numFmts', [...this.#codes].map(([code, numFmtId]) => xml('x:numFmt', { numFmtId, formatCode: escapeInline(code) }))),
       list('x:fonts', this.#fonts.list.map((font) => writeFont(font))),
       list('x:fills', this.#fills.list.map((fill) => writeFill(fill as NonNullable<CellFormat['fill']>))),
       list('x:borders', this.#borders.list.map((borders) => writeBorders(borders))),

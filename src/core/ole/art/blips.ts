@@ -149,6 +149,13 @@ function withPlaceable(data: Uint8Array, head: DataView): Uint8Array {
   return concat([header, bytes('u2', checksum), data]);
 }
 
+function placeableOf(data: Uint8Array): { readonly bounds: readonly number[]; readonly size: readonly number[] } | undefined {
+  if (withoutPlaceable(data) === data) return undefined;
+  const view = new DataView(data.buffer, data.byteOffset), bounds = [6, 8, 10, 12].map((at) => view.getInt16(at, true)), [left, top, right, bottom] = bounds as [number, number, number, number];
+  const perInch = view.getUint16(14, true) || 1440;
+  return left === right || top === bottom ? undefined : { bounds, size: [right - left, bottom - top].map((length) => Math.round((Math.abs(length) / perInch) * 914400)) };
+}
+
 function withoutPlaceable(data: Uint8Array): Uint8Array {
   return data.length > 22 && new DataView(data.buffer, data.byteOffset).getUint32(0, true) === PLACEABLE ? data.subarray(22) : data;
 }
@@ -242,8 +249,9 @@ function writeBlip({ type, data }: Media): { readonly blip: Uint8Array; readonly
   if (!known) return undefined;
   const [record, kind] = known, content = kind.unwrap?.(data) ?? data, uid = md5(content);
   if (!kind.metafile) return { blip: writeRecord(record, [uid, bytes('u1', 0xff), content], { instance: kind.instance }), uid, number: kind.number };
-  // Its size, in EMU, and the same as its bounds
+  // Its bounds, those that the header taken from it had or else its size, and its size in EMU.
   const width = Math.round(((found?.width || 96) / 96) * 72), height = Math.round(((found?.height || 96) / 96) * 72), packed = zlib(content);
-  const head = bytes('u4 i4 i4 i4 i4 i4 i4 u4 u1 u1', content.length, 0, 0, width, height, fromEmu(width), fromEmu(height), packed.length, 0, 0xfe);
+  const { bounds, size } = placeableOf(data) ?? { bounds: [0, 0, width, height], size: [fromEmu(width), fromEmu(height)] };
+  const head = concat([bytes('u4', content.length), bytes('i4', ...bounds, ...size), bytes('u4 u1 u1', packed.length, 0, 0xfe)]);
   return { blip: writeRecord(record, [uid, head, packed], { instance: kind.instance }), uid, number: kind.number };
 }

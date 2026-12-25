@@ -1,12 +1,12 @@
 // SYLK, the format of Multiplan that every spreadsheet since has read: lines of records, each a letter with fields behind
 // semicolons ('C;Y2;X1;K"text"'). Formulas are in R1C1. It holds values, formulas, number formats and a little of looks.
 import type { Format, ReadOptions } from '../../core/document/document.ts';
+import { equal } from '../../core/equal.ts';
 import { DocumentError } from '../../core/error.ts';
 import { decodeFile } from '../../core/package/encoding.ts';
 import { isRichText, plainText } from '../../core/text/text.ts';
 import { createWorkbook } from '../create.ts';
 import { formatAt, internFormat, mergeFormat, NORMAL, resolveFormat } from '../format.ts';
-import { equal } from '../../core/equal.ts';
 import { fromR1C1, toR1C1 } from '../formula/rewrite.ts';
 import { GridBuilder, MAX_COLUMNS, MAX_ROWS } from '../grid.ts';
 import type { Cell, CellFont, CellFormat, CellValue, DefinedName, ColumnInfo, ErrorCode, Workbook } from '../model.ts';

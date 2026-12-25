@@ -266,7 +266,7 @@ class FormulaWriter {
     const place = sheet && this.#sheet(sheet);
     if (sheet && place === undefined) return void out.u8(REF_ERROR + (to ? AREA : 0) + CLASS[kind]).zeros((wide ? 6 : 4) * (to ? 2 : 1));
     const start = (token: number): Writer => (place === undefined ? out.u8(token + CLASS[kind]) : out.u8(token + CLASS[kind]).u16(place));
-    if (from.row >= rows || from.column >= columns) return void start(place === undefined ? REF_ERROR : REF_ERROR_3D).zeros(wide ? 6 : 4);
+    if (from.row >= rows || from.column >= columns) throw new CannotWrite('A cell that this format has no place for');
     const base = place === undefined ? this.#options.relativeTo : undefined;
     const row = (at: number, fixed: boolean | undefined): number => (base && !fixed ? (at - base.row) & (rows - 1) : Math.min(at, rows - 1));
     const column = (at: number, fixed: boolean | undefined): number => (base && !fixed ? (at - base.column) & (columns - 1) : Math.min(at, columns - 1));

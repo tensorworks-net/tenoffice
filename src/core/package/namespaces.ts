@@ -208,6 +208,7 @@ const drafts: Readonly<Record<string, string>> = {
   'urn:openoffice:names:experimental:ooxml-odf-interop:xmlns:field:1.0': 'field',
   'http://schemas.openxmlformats.org/spreadsheetml/2006/5/main': 'x', // betas of Office 2007
   'http://schemas.microsoft.com/office/excel/2006/2': 'x',
+  'http://schemas.openxmlformats.org/drawingml/2006/3/main': 'a',
 };
 const own = (table: Readonly<Record<string, string>>, key: string): string | undefined => (Object.hasOwn(table, key) ? table[key] : undefined);
 
@@ -222,3 +223,8 @@ export function prefixOf(uri: string): string | undefined {
 }
 
 export const isStrict = (uri: string): boolean => uri.startsWith(STRICT);
+
+// Whether Office may meet an element of this name in its files. OpenDocument's, which a document read from such a file
+// keeps, make it refuse them. Those of namespaces unknown here come with their declaration, and may be anything.
+const OFFICE = /^(http:\/\/schemas\.(openxmlformats\.org|microsoft\.com)\/|urn:schemas-microsoft-com:)/;
+export const isOffice = (name: string): boolean => OFFICE.test(own(namespaces, name.slice(0, Math.max(0, name.indexOf(':')))) ?? OOXML);

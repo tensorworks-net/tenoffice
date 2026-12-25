@@ -7,7 +7,7 @@ export interface Plc {
   readonly positions: readonly number[];   // one more than there are entries
   readonly entries: readonly Uint8Array[];
 }
-export const EMPTY_PLC: Plc = { positions: [], entries: [] };
+const EMPTY_PLC: Plc = { positions: [], entries: [] };
 
 // Damaged ones have positions that go back: those are cut off there.
 export function readPlc(data: Uint8Array | undefined, size: number): Plc {

@@ -49,17 +49,17 @@ class Line {
   at = 0;
   column = 0;
   #tabLeft = 0;                            // columns of a tab that `at` is behind
+  #next: { readonly at: number; readonly column: number } | undefined;
 
   constructor(text: string) {
     this.text = text;
   }
-  #next: { readonly from: number; readonly at: number; readonly column: number } | undefined;
   get next(): { readonly at: number; readonly column: number } { // the first that is not a space
-    if (this.#next?.from === this.at) return this.#next;
+    if (this.#next) return this.#next;
     let { at, column } = this;
     column += this.#tabLeft;
     for (; at < this.text.length; at++) { if (this.text[at] === ' ') column++; else if (this.text[at] === '\t') column += 4 - (column % 4); else break; }
-    return this.#next = { from: this.at, at, column };
+    return this.#next = { at, column };
   }
   get indent(): number { return this.next.column - this.column; }
   get isBlank(): boolean { return this.next.at >= this.text.length; }
@@ -287,9 +287,9 @@ const quoteMark = (line: Line): void => { line.letters(1); if (line.indent) line
 
 // Cells between bars, of which those with a backslash are text, even in code.
 function split(row: string): string[] {
-  const cells = row.trim().replace(/^\|/, '').match(/(?:\\[^]|[^\\|])*(?:\||$)/g) ?? [], last = cells.at(-1);
-  if (last === '' && cells.length > 1) cells.pop();
-  return cells.map((cell) => cell.replace(/\|$/, '').trim().replaceAll('\\|', '|'));
+  const cells = Array.from(row.trim().replace(/^\|/, '').matchAll(/((?:\\[^]|[^\\|]|\\$)*)(?:\||$)/g), ([, cell]) => cell!);
+  if (cells.length > 1 && cells.at(-1) === '') cells.pop();
+  return cells.map((cell) => cell.trim().replaceAll('\\|', '|'));
 }
 
 function codeOf({ info }: Node, lines: readonly string[]): string {

@@ -3,10 +3,10 @@
 // in it.
 import { contentBounds, inflate, intersection, isNowhere, itemBounds, pathBounds, transformRect } from '../bounds.ts';
 import type { NewCanvas } from '../canvas/layer.ts';
-import { fadesAsOne } from '../fading.ts';
+import { blendsInside, fadesAsOne } from '../fading.ts';
 import { isOpaque, simplified } from '../gradient.ts';
 import type { Images } from '../images.ts';
-import { type GradientPaint, type GroupItem, IDENTITY, type ImageItem, invertMatrix, type Item, type Matrix, multiply, type Page, type Paint, type PathData, type PathItem, type PatternPaint, type Rect, rectPath, type Scene, type Stroke, type TextItem } from '../scene.ts';
+import { type Blend, type GradientPaint, type GroupItem, IDENTITY, type ImageItem, invertMatrix, type Item, type Matrix, multiply, type Page, type Paint, type PathData, type PathItem, type PatternPaint, type Rect, rectPath, type Scene, type Stroke, type TextItem } from '../scene.ts';
 import { name, number, numbers, type PdfDictionary, type PdfFile, type Ref } from './file.ts';
 import { addImage } from './images.ts';
 import { boxProgram, inAlpha, inColor, rectangle, shading } from './paint.ts';
@@ -37,6 +37,7 @@ interface State {
   readonly visible?: Rect;                 // of the page; unknown in what is used in several places
   readonly element?: Element;              // of the structure tree: what this is part of
   readonly unseen?: boolean;               // only text to select, over a picture of it
+  readonly alone?: boolean;                // in a form of its own, where groups may blend their items
 }
 
 const CATEGORIES = { F: 'Font', X: 'XObject', G: 'ExtGState', P: 'Pattern', S: 'Shading' } as const;
@@ -217,19 +218,20 @@ export class Content {
   // ---- groups ----
 
   #group(group: GroupItem, state: State): void {
-    const { items, transform = IDENTITY, clip, clipRule, opacity = 1, effects = [], link, tag } = group;
+    const { items, transform = IDENTITY, clip, clipRule, opacity = 1, effects = [], blend, link, tag } = group;
     if (opacity <= 0) return;
     const { structure, createCanvas } = this.#shared;
     this.#unmark();
     const matrix = multiply(state.matrix, transform);
     const element = this.#tagged && tag ? (tag.role === 'Artifact' ? undefined : structure.element(tag, state.element)) : state.element;
     const visible = state.visible && transformRect(invertMatrix(transform), state.visible);
-    const inner: State = { ...state, matrix, element, visible, opacity: state.opacity * opacity };
+    const inner: State = { ...state, matrix, element, visible, opacity: state.opacity * opacity, alone: false };
     if (link) this.links.push({ ...link, bounds: transformRect(matrix, link.bounds) });
 
     this.#within(() => {
       if (transform !== IDENTITY) this.add(`${numbers(...transform)} cm`);
-      const behind = effects.filter(isBehind), whole = { ...group, transform: undefined, opacity: undefined };
+      if (blend) this.#blend(blend);
+      const behind = effects.filter(isBehind), whole = { ...group, transform: undefined, opacity: undefined, blend: undefined };
       const isPicture = createCanvas && !state.unseen && behind.length < effects.length;
       if (createCanvas && effects.length && !state.unseen) {
         this.#mark(isPicture ? element : undefined);
@@ -237,7 +239,8 @@ export class Content {
       }
       if (isPicture) return this.draw(items, { ...inner, unseen: true });
       const bounds = contentBounds(group);
-      if (opacity < 1 && !fadesAsOne(items) && !state.unseen) {
+      const asOne = (opacity < 1 && !fadesAsOne(items)) || (blend && items.length > 1) || (blendsInside(items) && !state.alone);
+      if (asOne && !state.unseen) {
         if (isNowhere(bounds)) return;
         this.#mark(element);
         this.#opacity(inner.opacity);
@@ -254,7 +257,7 @@ export class Content {
   // whole it has to be a group, for which the matrix says where on the page it is.
   #form(scene: Scene, bounds: Rect, group?: Matrix): Ref {
     const content = new Content(this.#shared);
-    content.draw(scene, { matrix: IDENTITY, opacity: 1 });
+    content.draw(scene, { matrix: IDENTITY, opacity: 1, alone: group !== undefined });
     if (group) this.links.push(...content.links.map((link) => ({ ...link, bounds: transformRect(group, link.bounds) })));
     return this.#shared.file.stream({
       Type: name('XObject'), Subtype: name('Form'), BBox: rectangle(bounds), Resources: content.resources,
@@ -274,6 +277,11 @@ export class Content {
     if (opacity >= 1 && !this.#set.has('opacity')) return;
     const ref = this.#once(`opacity ${number(opacity)}`, () => this.#shared.file.add({ Type: name('ExtGState'), ca: opacity, CA: opacity }))!;
     this.set('opacity', `${this.resource('G', ref)} gs`);
+  }
+
+  #blend(mode: Blend): void {
+    const ref = this.#once(`blend ${mode}`, () => this.#shared.file.add({ Type: name('ExtGState'), BM: name(`${mode[0]!.toUpperCase()}${mode.slice(1)}`) }))!;
+    this.set('blend', `${this.resource('G', ref)} gs`);
   }
 
   // Draws with the paint. `area` is what will be painted, or more.

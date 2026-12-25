@@ -3,7 +3,7 @@
 // the canvas is drawn, so a caller that scrolls can paint the whole page each time.
 import { contentBounds, effectSource, intersection, intersects, isNowhere, itemBounds, transformRect, union } from './bounds.ts';
 import { type GroupItem, type ImageItem, invertMatrix, type Item, type PathItem, type Rect, type Scene } from './scene.ts';
-import { fadesAsOne } from './fading.ts';
+import { blendsInside, fadesAsOne } from './fading.ts';
 import { crisp } from './canvas/crisp.ts';
 import { applyEffects } from './canvas/effects.ts';
 import { filteredImage } from './canvas/filters.ts';
@@ -108,7 +108,7 @@ function drawImage(painter: Painter, item: ImageItem): void {
 
 function drawGroup(painter: Painter, group: GroupItem, onlyBehind = false): void {
   const { context } = painter;
-  const { items, transform, clip, clipRule, opacity = 1, effects = [] } = group;
+  const { items, transform, clip, clipRule, opacity = 1, effects = [], blend } = group;
   if (opacity <= 0) return;
   context.save();
   let { visible } = painter;
@@ -116,7 +116,7 @@ function drawGroup(painter: Painter, group: GroupItem, onlyBehind = false): void
     context.transform(...transform);
     visible = transformRect(invertMatrix(transform), visible);
   }
-  if (effects.length || (opacity < 1 && !fadesAsOne(items))) {
+  if (effects.length || blend || blendsInside(items) || (opacity < 1 && !fadesAsOne(items))) {
     const content = contentBounds(group);
     // What is out of sight may still cast its shadow, or blur, into view.
     const seen = intersection(content, effects.reduce((all, effect) => union(all, effectSource(effect, visible)), visible));
@@ -125,6 +125,7 @@ function drawGroup(painter: Painter, group: GroupItem, onlyBehind = false): void
       if (clip) { trace(layer.context, clip); layer.context.clip(clipRule); }
       paint({ ...painter, context: layer.context, visible: seen }, items);
       context.globalAlpha *= opacity;
+      if (blend) context.globalCompositeOperation = blend;
       const finished = applyEffects(painter, layer, content, effects);
       if (!onlyBehind) composite(context, finished);
     }

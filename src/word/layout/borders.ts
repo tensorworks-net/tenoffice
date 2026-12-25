@@ -14,13 +14,16 @@ export interface TableLines {
 }
 
 const PRECEDENCE = [
-  'single', 'thick', 'double', 'dotted', 'dashed', 'dotDash', 'dotDotDash', 'triple', 'thinThickSmallGap', 'thickThinSmallGap', 'thinThickThinSmallGap',
-  'thinThickMediumGap', 'thickThinMediumGap', 'thinThickThinMediumGap', 'thinThickLargeGap', 'thickThinLargeGap', 'thinThickThinLargeGap', 'wave',
+  'single', 'thick', 'double', 'dotted', 'dashed', 'dotDash', 'dotDotDash', 'triple', 'thinThickSmallGap', 'thickThinSmallGap',
+  'thinThickThinSmallGap',
+  'thinThickMediumGap', 'thickThinMediumGap', 'thinThickThinMediumGap', 'thinThickLargeGap', 'thickThinLargeGap',
+  'thinThickThinLargeGap', 'wave',
   'doubleWave', 'dashSmallGap', 'dashDotStroked', 'threeDEmboss', 'threeDEngrave', 'outset', 'inset',
 ];
 const NUMBERS: Readonly<Record<string, number>> = Object.fromEntries(PRECEDENCE.map((style, i) => [style, i < 3 ? i + 1 : i + 3]));
 
-const weight = ({ style, width }: BorderLine): number => (style === 'dotted' || style === 'dashed' ? 1 : Math.round(width * 8) * (NUMBERS[style] ?? 1));
+const weight = ({ style, width }: BorderLine): number => (style === 'dotted' || style === 'dashed' ? 1
+  : Math.round(width * 8) * (NUMBERS[style] ?? 1));
 
 function brightness(line: BorderLine, colors: ColorContext): readonly number[] {
   const [red, green, blue] = resolveColor(line.color ?? { auto: true }, colors);

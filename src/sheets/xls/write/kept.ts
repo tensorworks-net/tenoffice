@@ -5,7 +5,8 @@ import type { Workbook } from '../../model.ts';
 import { FORMAT, partName, renumberFormats, STORAGES, type Group } from '../kept.ts';
 import type { RecordWriter } from '../records.ts';
 
-const PROJECT = '_VBA_PROJECT_CUR', MACROS = STORAGES[PROJECT];
+const PROJECT = '_VBA_PROJECT_CUR';
+export const MACROS = STORAGES[PROJECT];
 
 export class Kept {
   readonly #parts: Readonly<Record<string, KeptPart>>;

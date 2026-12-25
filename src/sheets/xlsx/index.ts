@@ -1,14 +1,14 @@
 // Excel's files since 2007: workbooks and templates, each with or without macros. They differ only in the type of the main
 // part.
-import { type Format } from '../../core/document/document.ts';
-import { lockOoxml } from '../../core/package/unlock.ts';
+import type { Format } from '../../core/document/document.ts';
+import { lockOoxml, unlockOoxml } from '../../core/package/unlock.ts';
 import type { Workbook } from '../model.ts';
 
 const kind = (id: string, type: string, main: string, macros: boolean): Format<Workbook> => ({
   id,
   extensions: [id],
   type,
-  read: async (data, options) => (await import('./open.ts')).read(data, options),
+  read: async (data, options) => (await import('./open.ts')).read(await unlockOoxml(data, options?.password), options),
   write: async (workbook, options) => lockOoxml((await import('./write.ts')).write(workbook, { type: main, macros }), options?.password),
   encrypts: true,
 });

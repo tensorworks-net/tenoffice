@@ -1,6 +1,7 @@
 # Number formats
 
-ECMA-376 part 1, 18.8.30 and 18.8.31, and what Excel does beyond them. `sheets/number/`.
+ECMA-376 part 1, 18.8.30 and 18.8.31, and what Excel does beyond them. `sheets/number/`. Checked with `test/numbers.corpus.ts` against the tables of
+what Excel shows that Apache POI and SheetJS have collected.
 
 ## Codes (`code.ts`)
 
@@ -19,7 +20,7 @@ ECMA-376 part 1, 18.8.30 and 18.8.31, and what Excel does beyond them. `sheets/n
 - [x] Scientific, also with several digits before the point (`##0.0E+0`), `E-`
 - [x] Fractions: up to so many digits, or with a given denominator, with and without whole numbers
 - [x] `General`: 11 characters in a cell of the usual width, or what `width` says there is room for; exponents where Excel has them
-- [x] Text with `@`, several times or not at all. Logical values and errors do not mind the format
+- [x] Text with `@`, several times or not at all; logical values go the same way, as TRUE and FALSE. Errors do not mind the format
 - [x] Negative dates and dates after 9999: `overflow`, for the cell is filled with `#`
 
 ## Dates and times (`date.ts`)

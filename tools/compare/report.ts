@@ -15,10 +15,15 @@ export async function keep(directory: string, name: string, results: readonly Re
   await writeFile(join(directory, `${name}.json`), JSON.stringify({ name, results } satisfies Run));
 }
 
-// The run before this one, or the one whose name begins with `wanted`.
-export async function previous(directory: string, wanted = ''): Promise<Run | undefined> {
-  const names = (await readdir(directory).catch(() => [])).filter((name) => name.endsWith('.json') && name.startsWith(wanted)).sort();
-  return names.length ? JSON.parse(await readFile(join(directory, names.at(-1)!), 'utf8')) : undefined;
+// The last run with at least half of these documents in it, for others run it too, and with other formats; or the one
+// whose name begins with `wanted`.
+export async function previous(directory: string, documents: readonly { readonly sha256: string }[], wanted = ''): Promise<Run | undefined> {
+  const names = (await readdir(directory).catch(() => [])).filter((name) => name.endsWith('.json') && name.startsWith(wanted)).sort().reverse();
+  for (const name of names) {
+    const run: Run = JSON.parse(await readFile(join(directory, name), 'utf8')), there = new Set(run.results.map(({ sha256 }) => sha256));
+    if (wanted || documents.filter(({ sha256 }) => there.has(sha256)).length * 2 >= documents.length) return run;
+  }
+  return undefined;
 }
 
 export const worstPage = ({ looks = [] }: Result): number => Math.max(0, looks.indexOf(Math.min(...looks)));

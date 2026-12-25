@@ -226,7 +226,7 @@ export interface TimeTarget {
   readonly part?: { readonly diagram: string; readonly step?: string }  // a shape in a diagram, by the id of its point
     | { readonly series?: number; readonly category?: number; readonly step?: string } // a part of a chart
     | { readonly shape: string };
-  readonly sound?: { readonly media: string; readonly name?: string };
+  readonly sound?: { readonly media?: string; readonly url?: string; readonly name?: string }; // in the file, or somewhere else
 }
 
 // How a shape's text, chart or diagram was taken apart to be animated: for the application that edits it.

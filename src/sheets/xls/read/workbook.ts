@@ -4,10 +4,11 @@ import type { KeptPart } from '../../../core/document/document.ts';
 import { DOCUMENT_SUMMARY, readOleProperties, SUMMARY } from '../../../core/document/ole-properties.ts';
 import { DocumentError } from '../../../core/error.ts';
 import { isCfb, readCfb, readStream, type CfbStorage } from '../../../core/package/cfb.ts';
-import { openWorkbook } from '../../../core/package/crypto/binary.ts';
+import { openWorkbook, readEncryptedSummary, type Rc4Cipher } from '../../../core/package/crypto/binary.ts';
 import type { CalculationSettings, CellValue, Sheet, Workbook } from '../../model.ts';
 import { HeaderPictureReader } from '../header-pictures.ts';
 import { FORMAT } from '../kept.ts';
+import { HIDDEN_PROPERTIES } from '../names.ts';
 import { GLOBALS, isBof, RECORD, Records, WORKSHEET, WORKSPACE } from '../records.ts';
 import { phoneticXml } from '../../biff/phonetics.ts';
 import { inCodePage, readRichString, UNICODE } from '../text.ts';
@@ -28,8 +29,14 @@ const STREAMS = ['Workbook', 'Book', 'WORKBOOK', 'BOOK'];
 export function readWorkbook(data: Uint8Array, options: ReadOptions = {}): Workbook {
   const storage = isCfb(data) ? readCfb(data) : undefined, stream = storage ? mainStream(storage) : data;
   if (!stream || !isBof(new Records(stream).following)) throw new DocumentError('unsupported', 'This is not an Excel workbook');
-  const decrypt = openWorkbook(stream, options.password), properties = storage && !decrypt ? readOleProperties(readStream(storage, SUMMARY), readStream(storage, DOCUMENT_SUMMARY)) : {};
-  return { ...new WorkbookReader(decrypt ? decrypt(stream) : stream, storage, options).read(), properties };
+  const decrypt = openWorkbook(stream, options.password);
+  return { ...new WorkbookReader(decrypt ? decrypt(stream) : stream, storage, options).read(), properties: storage ? propertiesOf(storage, decrypt?.cipher) : {} };
+}
+
+// Those of a file with a password are in a stream of their own, unless they were not to be hidden.
+function propertiesOf(storage: CfbStorage, cipher: Rc4Cipher | undefined): Workbook['properties'] {
+  const hidden = cipher && readStream(storage, HIDDEN_PROPERTIES), found = hidden && cipher ? readEncryptedSummary(hidden, cipher) : undefined;
+  return readOleProperties(...([SUMMARY, DOCUMENT_SUMMARY] as const).map((name) => found?.get(name) ?? readStream(storage, name)) as [Uint8Array | undefined, Uint8Array | undefined]);
 }
 
 function mainStream(storage: CfbStorage): Uint8Array | undefined {

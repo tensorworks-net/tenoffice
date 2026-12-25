@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'vitest';
-import { paragraph, plainText, richText } from '../text/text.ts';
-import { decodeChanges, encodeChanges } from './binary.ts';
-import type { Change } from './change.ts';
-import { Replica } from './replica.ts';
+import { paragraph, plainText, richText } from '../../text/text.ts';
+import { decodeChanges, encodeChanges } from './index.ts';
+import type { Change } from '../change.ts';
+import { Replica } from '../replica.ts';
 
 const both = (changes: readonly Change[]): Change[] => decodeChanges(encodeChanges(changes));
 const START = { text: richText([paragraph('Hello')]), list: ['a', 'b', 'c'], more: { x: 1 } as Record<string, unknown> };

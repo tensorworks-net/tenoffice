@@ -1,13 +1,16 @@
 // The viewer in Chromium. The scenes of scenes.ts have to look as they do on the canvas we have in Node; documents of the
 // corpus have to open without anything thrown, and to show something.
 //
-//   ./dev node test/viewer.browser.ts                  the scenes, and a few documents of each application
-//   ./dev node test/viewer.browser.ts <file or name>…
+//   ./dev long node test/viewer.browser.ts             the scenes, and a few documents of each application
+//   ./dev node test/viewer.browser.ts scenes           only those
+//   ./dev node test/viewer.browser.ts <file or name>…  only these documents
+import { join } from 'node:path';
 import type { Page as Tab } from 'playwright';
 import { paintScene } from '../src/core/paint/canvas.ts';
 import { openBrowser } from '../tools/browser.ts';
 import { likeness, type Pixels } from '../tools/compare/pictures.ts';
 import { sample } from '../tools/compare/sample.ts';
+import { LAB } from '../tools/corpus/source.ts';
 import { APPS, findDocuments } from '../tools/documents.ts';
 import { canvas, decodeImage, paintOptions } from '../tools/environment.ts';
 import { serve } from '../tools/viewer/server.ts';
@@ -43,11 +46,11 @@ async function pixelsOf(tab: Tab): Promise<Pixels> {
   return { width, height, data: new Uint8ClampedArray(Uint32Array.from(data).buffer) };
 }
 
-const chosen = process.argv.slice(2);
-if (!chosen.length) {
+const chosen = process.argv.slice(2), onlyScenes = chosen[0] === 'scenes';
+if (!chosen.length || onlyScenes) {
   const images = await sceneImages({ decode: decodeImage });
   for (const [i, [name, page]] of Object.entries(SCENES).entries()) {
-    await look(`scenes&page=${i + 1}`, `scene ${name}`, async (tab) => {
+    const asInNode = async (tab: Tab) => {
       const theirs = await pixelsOf(tab);
       const { context } = canvas(theirs.width, theirs.height, 'transparent');
       context.scale(96 / 72, 96 / 72);
@@ -55,12 +58,17 @@ if (!chosen.length) {
       const alike = likeness(theirs, context.getImageData(0, 0, theirs.width, theirs.height));
       console.log(`        ${alike.toFixed(3)} alike`);
       return alike < ALIKE ? 'It does not look like that in Node' : undefined;
-    });
+    };
+    await look(`scenes&page=${i + 1}`, `scene ${name}`, asInNode);
+    // The fonts of the page are not there in a worker.
+    if (!['text', 'effects', 'groups'].includes(name)) await look(`scenes&worker&page=${i + 1}`, `scene ${name}, in a worker`, asInNode);
   }
 }
 
 const FORMATS = { word: ['docx'], sheets: ['xlsx'], slides: ['pptx'] };
-const files = chosen.length ? (await Promise.all(chosen.map((wanted) => findDocuments(wanted)))).flatMap(([file]) => file ?? []) : (await Promise.all(APPS.map((app) => sample(app, 5, FORMATS[app])))).flat();
+const files = onlyScenes ? []
+  : chosen.length ? (await Promise.all(chosen.map((wanted) => findDocuments(wanted)))).flatMap(([file]) => file ?? [])
+  : (await Promise.all(APPS.map((app) => sample(app, 5, FORMATS[app])))).flat().map(({ path, sha256 }) => ({ path: join(LAB, 'corpus', path), sha256 }));
 for (const { path, sha256 } of files) {
   await look(`file=${encodeURIComponent(sha256 ?? path)}`, path.split('/').at(-1)!, async (tab) => {
     const { data } = await pixelsOf(tab);

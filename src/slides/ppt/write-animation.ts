@@ -112,12 +112,18 @@ function writeCondition({ event, delay, target, node, children }: TimeCondition,
   return [writeRecord(TM.Condition, bytes('i4', of, happens, id, time(delay))), ...(target ? [writeTarget(target, context)] : [])];
 }
 
+// Animations outlive the shapes that they were for: then they lead to none here as well.
+function numberOfShape(id: string, { shapes }: Context): number {
+  const known = shapes.get(id), own = Number(/\d{1,9}$/.exec(id)?.[0] ?? 0);
+  return known ?? ([...shapes.values()].includes(own) ? 0 : own);
+}
+
 // `whole` is what a target is that has no parts: a shape, or one that is played.
 function writeTarget(target: TimeTarget, context: Context, whole: number = TARGET.shape): Uint8Array {
   const { shape, background, paragraphs, characters, part, sound } = target, ends = context.texts.get(shape ?? '') ?? [];
   const visual = (type: number, of: number, id: number, first = -1, last = -1) => writeContainer(TM.Target, [writeRecord(T.VisualShape, bytes('i4', type, of, id, first, last))]);
-  if (sound) return visual(TARGET.audio, OF_SOUND, context.sound(sound.media, sound.name));
-  const id = context.shapes.get(shape ?? '');
+  if (sound?.media !== undefined) return visual(TARGET.audio, OF_SOUND, context.sound(sound.media, sound.name));
+  const id = shape === undefined ? undefined : numberOfShape(shape, context);
   if (id === undefined) return writeContainer(TM.Target, [writeRecord(T.VisualPage, bytes('u4', 1))]);
   if (background) return visual(TARGET.background, OF_SHAPE, id);
   if (characters) return visual(TARGET.text, OF_SHAPE, id, ...characters);
@@ -217,8 +223,8 @@ function variant(instance: number, value: string | number | boolean, float = fal
 
 const BUILD = { text: 1, chart: 2, diagram: 3 } as const;
 
-function writeBuild({ type, shape, group, by, level, background, backwards, after, expanded }: Build, { shapes }: Context): Uint8Array | undefined {
-  const id = shapes.get(shape);
+function writeBuild({ type, shape, group, by, level, background, backwards, after, expanded }: Build, context: Context): Uint8Array | undefined {
+  const id = numberOfShape(shape, context);
   if (id === undefined || type === 'graphic') return undefined;
   const common = writeRecord(T.Build, bytes('u4 u4 u4 u1 u1 u2', BUILD[type], group, id, expanded ? 1 : 0, 0, 0));
   if (type === 'text') {

@@ -4,7 +4,7 @@ import type { Grid, GridBuilder } from '../grid.ts';
 import { MAX_COLUMNS } from '../grid.ts';
 import type { CellFormat, ColumnInfo, Sheet, SheetView } from '../model.ts';
 import { isUnknown, keepText, mergeExtra, type Known } from './extra.ts';
-import { attributesOf, escape, flag, flagOn, integer, isYes, number, percent, plain, readFields, unescape, unless, words, writeFields, type Fields } from './fields.ts';
+import { attributesOf, escapeInline, flag, flagOn, integer, isYes, number, percent, plain, readFields, unescape, unless, words, writeFields, type Fields } from './fields.ts';
 
 const some = <T extends object>(object: T): T | undefined => (Object.keys(object).length ? object : undefined);
 
@@ -120,7 +120,7 @@ export function readProtectedRanges(sheet: XmlElement): Sheet['protectedRanges']
 }
 
 export const writeProtectedRanges = (list: Sheet['protectedRanges']): XmlElement | undefined =>
-  (list?.length ? xml('x:protectedRanges', null, list.map(({ name, ranges, extra }) => mergeExtra(xml('x:protectedRange', { sqref: ranges, name: escape(name) }), extra))) : undefined);
+  (list?.length ? xml('x:protectedRanges', null, list.map(({ name, ranges, extra }) => mergeExtra(xml('x:protectedRange', { sqref: ranges, name: escapeInline(name) }), extra))) : undefined);
 
 // ---- errors that are fine ----
 

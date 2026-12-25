@@ -1,5 +1,6 @@
 // The document's settings ([MS-DOC] 2.7): one long record that grew with every version of Word, where most are single bits.
 import type { NoteProps, Settings } from '../model.ts';
+import { VERSION_2000 } from './fib.ts';
 import { NOTE_RESTARTS } from './section.ts';
 import type { Mutable } from './sprm.ts';
 import { NUMBER_FORMATS } from './values.ts';
@@ -38,8 +39,6 @@ const EVEN_AND_ODD = 0, AUTO_HYPHENATION = 4 * 8 + 12, HYPHENATE_CAPS = 4 * 8 + 
 const SHOW_CHANGES = 4 * 8 + 27, PRINT_CHANGES = 4 * 8 + 28, WITHOUT_CHANGES = '<w:revisionView w:markup="0"/>', IS_WITHOUT_CHANGES = /<w:revisionView\b[^>]*\bw:markup="(?:0|false|off)"/;
 const LOCK_TRACKING = 4 * 8 + 30, GUTTER_AT_TOP = 82 * 8 + 15, BOOK_FOLD = 548 * 8 + 6, COMMENTS_ARE_READ_ONLY = 594 * 8, ENFORCED = 598 * 8 + 3, BACKGROUND = 598 * 8 + 7;
 const TYPOGRAPHY = 90, NOTE_FORMATS = 492, SIZE_2003 = 616, SIZE_2000 = 544, SIZE_97 = 500;
-// Notes, up to Word 97, are the same in all sections.
-const VERSION_WITH_OWN_NOTES = 0xd9;
 
 const POSITIONS = ['sectionEnd', 'pageBottom', 'beneathText'] as const, SPACINGS = ['none', 'punctuation', 'punctuationAndKana'] as const;
 const LANGUAGES = [undefined, 'ja-JP', 'zh-CN', 'ko-KR', 'zh-TW'] as const, PROTECTIONS = ['trackedChanges', 'comments', 'forms', 'readOnly'] as const;
@@ -93,7 +92,8 @@ export function readSettings(source: Uint8Array | undefined, version: number, la
     footnotes: { ...note(footnote, NOTE_FORMATS, 'decimal'), ...(position && position !== 'pageBottom' && { position }) },
     endnotes: { ...note(endnote, NOTE_FORMATS + 2, 'lowerRoman'), ...((word(54) & 3) === 0 && size && { position: 'sectionEnd' as const }) },
   };
-  if (version > VERSION_WITH_OWN_NOTES) {
+  // Up to Word 2000 notes are the same in all sections.
+  if (version > VERSION_2000) {
     // Newer files say these with each section, but where endnotes stand is still said here.
     if (notes.endnotes.position) settings.endnotes = { position: notes.endnotes.position };
   } else for (const key of ['footnotes', 'endnotes'] as const) if (Object.keys(notes[key]).length) settings[key] = notes[key];

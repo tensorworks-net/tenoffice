@@ -1,6 +1,6 @@
 // From tree to text, in Excel's grammar. What was parsed comes out as it was typed.
 import { areaName, prefixName } from '../refs.ts';
-import type { Constant, Node, TableNode } from './ast.ts';
+import { type BinaryOperator, chain, type Constant, type Node, type TableNode } from './ast.ts';
 
 export function print(node: Node): string {
   return (node.before ?? '') + bare(node) + (node.after ?? '');
@@ -18,10 +18,19 @@ function bare(node: Node): string {
     case 'name': return (node.sheet ? prefixName(node.sheet) : '') + (node.prefix ?? '') + node.name;
     case 'unary': return node.operator + print(node.operand);
     case 'postfix': return print(node.operand) + node.operator;
-    case 'binary': return print(node.left) + node.operator + print(node.right);
+    case 'binary': return printChain(node, print, (operator) => operator);
     case 'parentheses': return `(${print(node.inner)})`;
     case 'call': return `${node.callee ? print(node.callee) : (node.prefix ?? '') + node.name!}(${node.inside ?? node.args.map(print).join(',')})`;
   }
+}
+
+// The white space around the whole is not included.
+export function printChain(node: Node & { readonly type: 'binary' }, print: (node: Node) => string, sign: (operator: BinaryOperator) => string): string {
+  const { first, operations } = chain(node);
+  return operations.reduce((text, one) => {
+    const joined = text + sign(one.operator) + print(one.right);
+    return one === node ? joined : (one.before ?? '') + joined + (one.after ?? '');
+  }, print(first));
 }
 
 export function constantText(value: Constant): string {

@@ -1,0 +1,249 @@
+// Page styles of sheets: a table's style names a master page (§16.9), which has headers and footers and names a page layout
+// (§16.5) with the paper, the margins and what is printed ↔ a sheet's page setup. Headers are texts with codes in them for us.
+import type { Color } from '../../core/color.ts';
+import { readCharacter } from '../../core/odf/character.ts';
+import type { StyleBook } from '../../core/odf/output.ts';
+import type { OdfStyles } from '../../core/odf/styles.ts';
+import { characterReader } from '../../core/odf/text.ts';
+import { encodeName, integer, length, percent, round, toLength, toPercent, type Mutable } from '../../core/odf/values.ts';
+import { child, elements, isElement, xml, type XmlElement, type XmlNode } from '../../core/package/xml.ts';
+import { PAPERS } from '../layout/print/setup.ts';
+import { parseHeader, type HeaderRun, type Part } from '../layout/print/header-footer.ts';
+import type { CellFont, PageSetup } from '../model.ts';
+import { cellFont } from './formats.ts';
+
+type HeaderFooter = NonNullable<PageSetup['headerFooter']>;
+type Margins = NonNullable<PageSetup['margins']>;
+type Font = (font: CellFont) => XmlElement | undefined; // the properties of a span that looks so
+
+const LAYOUT = 'style:page-layout-properties', AREA = 'style:header-footer-properties';
+const USUAL_MARGIN = 56.69;                // 2 cm, where a layout says nothing
+const USUAL_EDGE = 21.6;                  // 0.3 inches from the edge to where a header would be, as Excel has it
+const USUAL_HEADER = 21.26;                // 0.75 cm, with the room below it
+const GAP = 7.09;                          // of it, 0.25 cm
+const PARTS = [['left', 'style:region-left', '&L'], ['center', 'style:region-center', '&C'], ['right', 'style:region-right', '&R']] as const;
+const VARIANTS = [['odd', ''], ['even', '-left'], ['first', '-first']] as const;
+
+// ---- paper ----
+
+const NEAR = 1.5;                          // points: sizes are rounded in many ways
+const COMMON = [9, 1, 5, 8, 11, 7, 3, 13, 12, 66]; // sizes that others are nearly the same as
+
+function paperOf(width: number, height: number): number | undefined {
+  const isLike = (number: number): boolean => { const [w, h] = PAPERS[number]!; return Math.abs(w - width) < NEAR && Math.abs(h - height) < NEAR; };
+  return COMMON.find(isLike) ?? Object.keys(PAPERS).map(Number).find(isLike);
+}
+
+// ---- reading ----
+
+export class PageReader {
+  readonly #masters = new Map<string, XmlElement>();
+  readonly #styles: OdfStyles;
+  readonly #known = new Map<XmlElement, PageSetup>();
+
+  readonly #usual: CellFont;
+
+  // `usual`: the font of cells without one, which headers have as well.
+  constructor(master: XmlElement | undefined, styles: OdfStyles, usual: CellFont = {}) {
+    this.#styles = styles;
+    this.#usual = usual;
+    for (const element of elements(master, 'style:master-page')) this.#masters.set(element.attributes['style:name'] ?? '', element);
+  }
+
+  // By the name of the master page; without one it is the first.
+  read(name: string | undefined): PageSetup | undefined {
+    const master = this.#masters.get(name ?? '') ?? this.#masters.get('Default') ?? [...this.#masters.values()][0];
+    if (!master) return undefined;
+    let page = this.#known.get(master);
+    if (!page) this.#known.set(master, (page = this.#page(master)));
+    return page;
+  }
+
+  #page(master: XmlElement): PageSetup {
+    const layout = this.#styles.named('style:page-layout', master.attributes['style:page-layout-name']), attributes = child(layout, LAYOUT)?.attributes ?? {}, page: Mutable<PageSetup> = {};
+    const across = length(attributes['fo:page-width']), down = length(attributes['fo:page-height']), landscape = attributes['style:print-orientation'] === 'landscape' || (across !== undefined && down !== undefined && across > down);
+    if (across && down) {
+      const [width, height] = landscape ? [down, across] : [across, down], paper = paperOf(width, height);
+      if (paper === undefined) Object.assign(page, { width, height });
+      else page.paper = paper;
+    }
+    if (landscape) page.landscape = true;
+    const margin = (side: string): number => length(attributes[`fo:margin-${side}`] ?? attributes['fo:margin']) ?? USUAL_MARGIN;
+    const [header, footer] = (['header', 'footer'] as const).map((kind): readonly [edge: number, text: number] => {
+      const edge = margin(kind === 'header' ? 'top' : 'bottom');
+      if (!isShown(child(master, `style:${kind}`))) return [Math.min(edge, USUAL_EDGE), edge];
+      const area = child(layout, `style:${kind}-style`, AREA)?.attributes ?? {};
+      return [edge, round(edge + (length(area['fo:min-height'] ?? area['svg:height']) ?? USUAL_HEADER))];
+    }) as [readonly [number, number], readonly [number, number]];
+    page.margins = { left: margin('left'), right: margin('right'), top: header[1], bottom: footer[1], header: header[0], footer: footer[0] };
+
+    const scale = percent(attributes['style:scale-to']), pages = integer(attributes['style:scale-to-pages']), wide = integer(attributes['style:scale-to-X']), high = integer(attributes['style:scale-to-Y']);
+    if (scale !== undefined && scale > 0 && scale !== 1) page.scale = scale;
+    if (pages) Object.assign(page, { fitWidth: 1, fitHeight: pages });
+    if (wide || high) Object.assign(page, { fitWidth: wide ?? 0, fitHeight: high ?? 0 });
+    const printed = new Set((attributes['style:print'] ?? '').split(/\s+/)), centered = attributes['style:table-centering'] ?? '';
+    if (printed.has('grid')) page.gridLines = true;
+    if (printed.has('headers')) page.headings = true;
+    if (printed.has('annotations')) page.comments = 'atEnd';
+    if (/horizontal|both/.test(centered)) page.centerHorizontally = true;
+    if (/vertical|both/.test(centered)) page.centerVertically = true;
+    if (attributes['style:print-page-order'] === 'ltr') page.order = 'overThenDown';
+    const first = integer(attributes['style:first-page-number']);
+    if (first) page.firstPage = first;
+    const texts = this.#texts(master);
+    if (texts) page.headerFooter = texts;
+    return page;
+  }
+
+  #texts(master: XmlElement): HeaderFooter | undefined {
+    const result: Mutable<HeaderFooter> = {};
+    for (const [variant, suffix] of VARIANTS) {
+      for (const kind of ['Header', 'Footer'] as const) {
+        const element = child(master, `style:${kind.toLowerCase()}${suffix}`);
+        // One of its own only counts where there is one at all
+        if (!isShown(element) || !isShown(child(master, `style:${kind.toLowerCase()}`))) continue;
+        const text = this.#text(element!);
+        if (variant === 'even') result.differentOddEven = true;
+        if (variant === 'first') result.differentFirst = true;
+        if (text) result[`${variant}${kind}`] = text;
+      }
+    }
+    return Object.keys(result).length ? result : undefined;
+  }
+
+  #text(element: XmlElement): string {
+    const regions = PARTS.flatMap(([, name, code]) => { const region = child(element, name), text = region && this.#paragraphs(region); return text ? [code + text] : []; });
+    const loose = this.#paragraphs(element);
+    return (loose ? `&C${loose}` : '') + regions.join('');
+  }
+
+  #paragraphs(parent: XmlElement): string {
+    const lines = [...elements(parent, 'text:p')];
+    let last: CellFont = {}, out = '';
+    const write = (text: string, font: CellFont): void => {
+      if (!text) return;
+      out += fontCodes(last, font, this.#usual, /^\d/.test(text)) + text;
+      last = font;
+    };
+    const visit = (node: XmlElement, font: CellFont): void => {
+      for (const inner of node.children) {
+        if (typeof inner === 'string') write(inner.replace(/\s+/g, ' ').replaceAll('&', '&&'), font);
+        else if (isElement(inner)) {
+          const { name, attributes } = inner;
+          if (name === 'text:s') write(' '.repeat(Math.min(integer(attributes['text:c']) ?? 1, 100)), font);
+          else if (name === 'text:tab') write(' ', font);
+          else if (name === 'text:line-break') write('\n', font);
+          else if (name === 'text:file-name') write(attributes['text:display'] === 'full' ? '&Z&F' : '&F', font);
+          else if (name in FIELDS) write(FIELDS[name]!, font);
+          else if (name === 'text:span') visit(inner, { ...font, ...this.#font(attributes['text:style-name']) });
+          else visit(inner, font);
+        }
+      }
+    };
+    lines.forEach((line, i) => {
+      if (i) out += '\n';
+      visit(line, {});
+    });
+    return out;
+  }
+
+  // Only what differs from the usual text can be told apart in the codes.
+  #font(name: string | undefined): CellFont {
+    const { font, size, bold, italic, underline, strike, color, script } = cellFont(readCharacter(this.#styles.merged(this.#styles.find('text', name), 'style:text-properties'), characterReader({ styles: this.#styles }, undefined, false))) ?? {};
+    return {
+      ...(font?.latin && font.latin !== this.#usual.font?.latin && { font: { latin: font.latin } }), ...(size && size !== this.#usual.size && { size }), ...(bold && { bold }), ...(italic && { italic }), ...(underline && underline !== 'none' && { underline: underline === 'double' ? 'double' : 'single' }),
+      ...(strike && strike !== 'none' && { strike: 'single' }), ...(color && 'rgb' in color && color.rgb !== '000000' && { color }), ...(script && script !== 'normal' && { script }),
+    };
+  }
+}
+
+const isShown = (element: XmlElement | undefined): boolean => element !== undefined && element.attributes['style:display'] !== 'false';
+const FIELDS: Readonly<Record<string, string>> = { 'text:sheet-name': '&A', 'text:page-number': '&P', 'text:page-count': '&N', 'text:date': '&D', 'text:time': '&T' };
+
+// The codes that lead from one look to another. The size comes first, for digits after it would be read as part of it.
+function fontCodes(from: CellFont, to: CellFont, usual: CellFont, isBeforeDigit: boolean): string {
+  let codes = '';
+  const toggle = (code: string, before: unknown, after: unknown): void => { if (Boolean(before) !== Boolean(after)) codes += code; };
+  if (to.size !== from.size) codes += `&${Math.round(to.size ?? usual.size ?? 10)}`;
+  if (to.color && 'rgb' in to.color && (!from.color || !('rgb' in from.color) || from.color.rgb !== to.color.rgb)) codes += `&K${to.color.rgb}`;
+  else if (from.color && !to.color) codes += '&K000000';
+  if (to.font?.latin !== from.font?.latin) codes += `&"${to.font?.latin ?? usual.font?.latin ?? '-'},${to.bold && to.italic ? 'Bold Italic' : to.bold ? 'Bold' : to.italic ? 'Italic' : 'Regular'}"`;
+  else {
+    toggle('&B', from.bold, to.bold);
+    toggle('&I', from.italic, to.italic);
+  }
+  toggle('&U', from.underline === 'single', to.underline === 'single');
+  toggle('&E', from.underline === 'double', to.underline === 'double');
+  toggle('&S', from.strike, to.strike);
+  toggle('&X', from.script === 'super', to.script === 'super');
+  toggle('&Y', from.script === 'sub', to.script === 'sub');
+  // A size is not to run into digits that follow
+  return isBeforeDigit && /&\d+$/.test(codes) ? `${codes}&"-,${to.bold && to.italic ? 'Bold Italic' : to.bold ? 'Bold' : to.italic ? 'Italic' : 'Regular'}"` : codes;
+}
+
+// ---- writing ----
+
+const CODES: Readonly<Record<string, () => XmlElement>> = {
+  page: () => xml('text:page-number', null, '1'), pages: () => xml('text:page-count', null, '99'), date: () => xml('text:date', null, ''), time: () => xml('text:time', null, ''),
+  sheet: () => xml('text:sheet-name', null, '???'), file: () => xml('text:file-name', { 'text:display': 'name-and-extension' }, '???'),
+};
+
+export interface PageTarget {
+  readonly book: StyleBook;                // of styles.xml
+  readonly font: Font;
+  readonly rgb: (color: Color) => string;
+}
+
+// A master page and its layout for a sheet.
+export function writePage(page: PageSetup = {}, name: string, { book, font }: PageTarget): XmlElement {
+  const { margins = { left: 50.4, right: 50.4, top: 54, bottom: 54, header: 21.6, footer: 21.6 }, headerFooter = {} } = page;
+  const [width, height] = page.width && page.height ? [page.width, page.height] : PAPERS[page.paper ?? 0] ?? [], size = page.landscape ? [height, width] : [width, height];
+  const has = { header: Boolean(headerFooter.oddHeader || headerFooter.evenHeader || headerFooter.firstHeader), footer: Boolean(headerFooter.oddFooter || headerFooter.evenFooter || headerFooter.firstFooter) };
+  const area = (kind: 'header' | 'footer'): XmlElement => {
+    const side = kind === 'header' ? 'top' : 'bottom', room = Math.max(margins[side] - margins[kind], 0);
+    return xml(`style:${kind}-style`, null, has[kind] && xml(AREA, {
+      'fo:min-height': toLength(room), 'fo:margin-left': '0pt', 'fo:margin-right': '0pt', [kind === 'header' ? 'fo:margin-bottom' : 'fo:margin-top']: toLength(Math.min(room / 2, GAP)),
+    }));
+  };
+  const edge = (kind: 'header' | 'footer', side: keyof Margins): string => toLength(has[kind] ? Math.min(margins[kind], margins[side]) : margins[side]);
+  const { fitWidth, fitHeight, scale } = page, isFitted = fitWidth !== undefined || fitHeight !== undefined;
+  const centering = page.centerHorizontally && page.centerVertically ? 'both' : page.centerHorizontally ? 'horizontal' : page.centerVertically ? 'vertical' : undefined;
+  const print = [page.comments && page.comments !== 'none' && 'annotations', 'charts drawings', page.gridLines && 'grid', page.headings && 'headers', 'objects zero-values'].filter(Boolean).join(' ');
+  const layout = book.add('pm', (style) => xml('style:page-layout', { 'style:name': style }, xml(LAYOUT, {
+    'fo:page-width': size[0] && toLength(size[0]), 'fo:page-height': size[1] && toLength(size[1]), 'style:num-format': '1', 'style:print-orientation': page.landscape ? 'landscape' : 'portrait',
+    'fo:margin-top': edge('header', 'top'), 'fo:margin-bottom': edge('footer', 'bottom'), 'fo:margin-left': toLength(margins.left), 'fo:margin-right': toLength(margins.right),
+    'style:print-page-order': page.order === 'overThenDown' ? 'ltr' : 'ttb', 'style:first-page-number': page.firstPage ?? 'continue',
+    'style:scale-to': isFitted ? undefined : toPercent(scale ?? 1), 'style:scale-to-X': isFitted && (fitWidth ?? 1) > 0 ? fitWidth ?? 1 : undefined, 'style:scale-to-Y': isFitted && (fitHeight ?? 1) > 0 ? fitHeight ?? 1 : undefined,
+    'style:table-centering': centering, 'style:print': print, 'style:writing-mode': 'lr-tb',
+  }), area('header'), area('footer')));
+
+  const texts = (kind: 'Header' | 'Footer'): XmlElement[] => VARIANTS.map(([variant, suffix]) => {
+    const isOwn = variant === 'odd' ? has[kind === 'Header' ? 'header' : 'footer'] : variant === 'even' ? headerFooter.differentOddEven : headerFooter.differentFirst;
+    const tag = `style:${kind.toLowerCase()}${suffix}`;
+    return isOwn && has[kind === 'Header' ? 'header' : 'footer'] ? xml(tag, null, writeHeader(headerFooter[`${variant}${kind}`] ?? '', book, font)) : xml(tag, { 'style:display': 'false' });
+  });
+  const encoded = encodeName(name);
+  return xml('style:master-page', { 'style:name': encoded, 'style:display-name': encoded === name ? undefined : name, 'style:page-layout-name': layout }, texts('Header'), texts('Footer'));
+}
+
+function writeHeader(source: string, book: StyleBook, font: Font): XmlElement[] {
+  const parts = parseHeader(source);
+  return PARTS.flatMap(([part, name]) => (parts[part as Part].length ? [xml(name, null, writeRuns(parts[part as Part], book, font))] : []));
+}
+
+function writeRuns(runs: readonly HeaderRun[], book: StyleBook, font: Font): XmlElement[] {
+  const lines: XmlNode[][] = [[]];
+  const add = (nodes: readonly XmlNode[], own: CellFont): void => {
+    const style = Object.keys(own).length ? book.style('text', [font(own)]) : undefined;
+    lines.at(-1)!.push(...(style && nodes.length ? [xml('text:span', { 'text:style-name': style }, nodes)] : nodes));
+  };
+  for (const run of runs) {
+    if ('text' in run) {
+      run.text.split(/\r\n|\r|\n/).forEach((text, i) => {
+        if (i) lines.push([]);
+        add([...text.matchAll(/ {2,}|^ | $|(?:[^ ]| (?! |$))+/g)].map(([piece]) => (piece.trim() ? piece : xml('text:s', { 'text:c': piece.length > 1 ? piece.length : undefined }))), run.font);
+      });
+    } else if (run.field in CODES) add([CODES[run.field]!()], run.font);
+  }
+  return lines.map((nodes) => xml('text:p', null, nodes));
+}

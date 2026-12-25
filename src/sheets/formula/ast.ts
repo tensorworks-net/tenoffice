@@ -62,17 +62,18 @@ export interface CallNode {
   readonly inside?: string;                // white space between the parentheses when there are no arguments
 }
 
-export const children = (node: Node): readonly Node[] => {
-  switch (node.type) {
-    case 'unary': case 'postfix': return [node.operand];
-    case 'binary': return [node.left, node.right];
-    case 'parentheses': return [node.inner];
-    case 'call': return node.callee ? [node.callee, ...node.args] : node.args;
-    default: return [];
-  }
-};
+type Binary = Node & { readonly type: 'binary' };
 
-export function* walk(node: Node): Generator<Node> {
-  yield node;
-  for (const child of children(node)) yield* walk(child);
+// 1+2+3 is a tree that leans to the left: what it begins with, and its operations in the order in which they are done.
+// Formulas may have thousands of them, too many for functions that call themselves for each.
+export function chain(node: Binary, goesOn: (inner: Binary) => boolean = () => true): { readonly first: Node; readonly operations: readonly Binary[] } {
+  const operations = [node];
+  let first = node.left;
+  while (first.type === 'binary' && goesOn(first)) {
+    operations.push(first);
+    first = first.left;
+  }
+  return { first, operations: operations.reverse() };
 }
+
+export const joinsPlaces = (operator: BinaryOperator): operator is ':' | ' ' | ',' => operator === ':' || operator === ' ' || operator === ',';

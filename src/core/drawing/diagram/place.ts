@@ -1,6 +1,6 @@
 // Where the boxes in a box go: one function for each algorithm of ECMA-376 part 1, 21.4.7.1. Each finds how far its
 // boxes have to be made smaller to have room, does that, and places them in the coordinates of the box around them.
-import type { Box } from './boxes.ts';
+import { asLaidOut, type Box } from './boxes.ts';
 import { scaleValues, valueOf, within } from './constraints.ts';
 
 // How far the boxes went over what there is, if they did: 0.5 for twice too large.
@@ -50,13 +50,19 @@ export function bounds(boxes: readonly Box[]): { readonly left: number; readonly
 
 function composite(box: Box): Overflow {
   for (const one of box.children) {
-    one.x = (valueOf(one, 'l') ?? 0) + get(one, 'lOff') + get(one, 'ctrXOff') - get(one, 'rOff');
-    one.y = (valueOf(one, 't') ?? 0) + get(one, 'tOff') + get(one, 'ctrYOff') - get(one, 'bOff');
-    one.width += get(one, 'wOff');
-    one.height += get(one, 'hOff');
+    [one.x, one.width] = along(one, 'l', 'r', 'ctrX', 'w', one.width, asLaidOut(one).width);
+    [one.y, one.height] = along(one, 't', 'b', 'ctrY', 'h', one.height, asLaidOut(one).height);
   }
   align(box);
   return 1;
+}
+
+// Along one way: where a box is and how long. An offset moves the side it is for. The other side stays where a constraint
+// has put it, and goes along if none has. One that somebody made larger or smaller has its middle where it was.
+function along(box: Box, start: string, end: string, middle: string, length: string, long: number, before: number): [at: number, long: number] {
+  const { values } = box, at = (valueOf(box, start) ?? 0) + get(box, `${middle}Off`), [from, to] = [get(box, `${start}Off`), get(box, `${end}Off`)];
+  const moves = values.has(start) !== values.has(end);
+  return [at + (before - long) / 2 + (moves && values.has(end) ? to : from), long + get(box, `${length}Off`) + (moves ? 0 : to - from)];
 }
 
 // ---- in a row ----

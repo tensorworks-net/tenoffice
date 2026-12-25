@@ -3,7 +3,9 @@
 import type { ChartFrame, DiagramFrame, Drawing, Frame, ObjectFrame, TableFrame } from '../model.ts';
 import { isExtended, readChart, writeChart } from '../../chart/chartml/part.ts';
 import { attribute, child, elements, isElement, parseXml, xml, type XmlElement } from '../../package/xml.ts';
+import { parseLength } from '../../units.ts';
 import { forPart, readTarget, relateMedia, relateUrl, type ReadContext, type WriteContext } from './context.ts';
+import { isControl } from './controls.ts';
 import { withTextColors } from './diagram-text.ts';
 import { readDrawings, writeDrawing, writeProperties, type Vocabulary } from './drawing.ts';
 import { leftover } from './extra.ts';
@@ -59,14 +61,15 @@ function alternative(element: XmlElement): XmlElement | undefined {
 }
 
 export function writeFrameDrawing(drawing: FrameDrawing, words: Vocabulary, context: WriteContext): XmlElement {
-  // A diagram without its data is no more than its shapes, an object without data no more than its picture.
+  // A diagram without its data is no more than its shapes; an object without data, or a control anywhere but on a slide
+  // (see `writeControls`), no more than its picture.
   if (drawing.type === 'diagram' && !drawing.parts.data) {
     const { shapes: children = [], parts: _, background, ...rest } = drawing;
     const box = { ...(rest.frame ?? NO_FRAME), x: 0, y: 0 };
     return writeDrawing({ ...rest, type: 'group', inner: box, children, ...(background?.fill && { fill: background.fill }) }, words, context);
   }
-  if (drawing.type === 'object' && !(drawing.data ?? drawing.url ?? drawing.program ?? drawing.extra)) {
-    const { image = { type: 'image' }, icon: _, ...rest } = drawing;
+  if (drawing.type === 'object' && (isControl(drawing) || !(drawing.data ?? drawing.url ?? drawing.program ?? drawing.extra))) {
+    const { image = { type: 'image' }, icon: _, extra: __, ...rest } = drawing;
     return writeDrawing({ ...rest, type: 'picture', image }, words, context);
   }
   const prefix = words === 'wps' ? 'wpg' : words;
@@ -165,19 +168,22 @@ function readObject(element: XmlElement, context: ReadContext): Omit<ObjectFrame
     data: target.media,
     url: target.url,
     icon: bool(attribute(element, 'showAsIcon')) || undefined,
-    image: fill ? readImageFill(fill, context) : legacyImage(attribute(element, 'spid'), context),
+    image: fill ? readImageFill(fill, context) : legacyPicture(attribute(element, 'spid'), context).image,
     look: Object.keys(rest).length ? rest : undefined,
   });
 }
 
 // Before Office 2010 the picture of an object was only in the VML drawing beside the slide.
-function legacyImage(id: string | undefined, context: ReadContext): ObjectFrame['image'] {
+export function legacyPicture(id: string | undefined, context: ReadContext): Pick<ObjectFrame, 'image' | 'frame'> {
   const part = context.package.related(context.source, 'vmlDrawing');
   const drawing = id && part !== undefined ? tryXml(part, context) : undefined;
-  const shape = [...elements(drawing)].find((element) => attribute(element, 'id') === id || attribute(element, 'o:spid') === id);
+  const named = (name: string | undefined): boolean => name === id || name === `_x0000_s${id}`;
+  const shape = [...elements(drawing)].find((element) => named(attribute(element, 'id')) || named(attribute(element, 'o:spid')));
   const image = child(shape, 'v:imagedata');
   const media = image && readTarget(attribute(image, 'o:relid') ?? attribute(image, 'r:id'), forPart(context, part!)).media;
-  return media === undefined ? undefined : { type: 'image', media };
+  const style = Object.fromEntries((attribute(shape, 'style') ?? '').split(';').map((rule) => rule.split(':').map((word) => word.trim())));
+  const [x, y, width, height] = ['left', 'top', 'width', 'height'].map((name) => parseLength(style[name]) ?? 0) as [number, number, number, number];
+  return { ...(media !== undefined && { image: { type: 'image', media } }), ...(width > 0 && height > 0 && { frame: { x, y, width, height } }) };
 }
 
 function writeObject(object: ObjectFrame, context: WriteContext): XmlElement {

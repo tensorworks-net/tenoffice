@@ -22,12 +22,19 @@ const SIDES: Readonly<Record<string, readonly [part: 'start' | 'end' | 'middle',
   t: ['start', 't', 'b', 'ctrY', 'h'], b: ['end', 't', 'b', 'ctrY', 'h'], ctrY: ['middle', 't', 'b', 'ctrY', 'h'],
 };
 
+// What was said of a length, unless the text in it takes more.
+export function lengthOf({ values, least }: Box, way: 'w' | 'h'): number | undefined {
+  const said = values.get(way);
+  return said === undefined ? undefined : least[way] ? Math.max(said, least[way]) : said;
+}
+
 // A length that nobody has said is what the box has by now.
-export function valueOf({ values, width, height, least }: Box, type: string): number | undefined {
-  const said = values.get(type), side = SIDES[type], known = (type === 'w' || type === 'h') && said !== undefined ? Math.max(said, least[type]) : said;
+export function valueOf(box: Box, type: string): number | undefined {
+  const { values, width, height } = box, side = SIDES[type], known = type === 'w' || type === 'h' ? lengthOf(box, type) : values.get(type);
   if (known !== undefined) return known;
   if (!side) return type === 'w' ? width || undefined : type === 'h' ? height || undefined : undefined;
-  const [part, start, end, middle, length] = side, long = values.has(length) ? Math.max(values.get(length)!, least[length]) : (length === 'w' ? width : height) || undefined, last = values.get(end), half = values.get(middle);
+  const [part, start, end, middle, length] = side, last = values.get(end), half = values.get(middle);
+  const long = lengthOf(box, length) ?? ((length === 'w' ? width : height) || undefined);
   if (long === undefined) return part === 'start' ? 0 : undefined;
   const from = values.get(start) ?? (last !== undefined ? last - long : half !== undefined ? half - long / 2 : 0);
   return part === 'start' ? from : part === 'end' ? from + long : from + long / 2;
@@ -36,7 +43,8 @@ export function valueOf({ values, width, height, least }: Box, type: string): nu
 // Boxes that are to be alike, and nothing on how large. Lengths as the longest is, letters as the smallest are.
 export const isEquality = ({ from, relation, value }: Constraint): boolean => relation === 'equ' && !from && !value;
 
-function equalize(boxes: readonly Box[], type: string): void {
+function equalize(among: readonly Box[], type: string): void {
+  const boxes = among.filter(({ said }) => !said.has(type));
   let first: Box | undefined;
   for (const one of boxes) {
     const has = one.values.get(type), best = first?.values.get(type);
@@ -71,7 +79,8 @@ export function constrain(box: Box, only: (constraint: Constraint) => boolean = 
       const targets = chosen(box, of);
       if (!targets.length && of.name) box.absent.set(`${of.name} ${type}`, result);
       for (const target of targets) {
-        const has = target.values.get(type);
+        const has = target.values.get(type), said = target.said.get(type);
+        if (said !== undefined) { target.values.set(type, said); continue; }
         // One without a value says that there is one, and leaves it to others to say more.
         if (!from && !value) { if (has === undefined) target.values.set(type, 0); continue; }
         // What a box further out says wins, unless this only sets a limit to it.

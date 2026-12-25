@@ -221,7 +221,7 @@ for (const { path, sha256, password } of documents) {
   const data = new Uint8Array(readFileSync(join(LAB, 'corpus', path)));
   try {
     const start = cpu();
-    const book = await format.read!(data, { ...(password !== undefined && { password }), onWarning: ({ message, where = '' }) => note(`warning: ${message.replace(/\b\d+\b/g, '#')}`, path, where) });
+    const book = await format.read!(data, { ...(password !== undefined && { password }), onWarning: ({ message, where = '' }) => note(`warning: ${message.replace(/\b\d+\b/g, "#").replace(/(name|sheet) \S+/i, "$1 …")}`, path, where) });
     times.push([cpu() - start, path]);
     count('read');
     count('MB', data.length / 1e6);
@@ -229,7 +229,7 @@ for (const { path, sha256, password } of documents) {
     if (options.write) {
       const written = await format.write!(book);
       writeFileSync(join(options.write, `${id}.${name}`), written);
-      compareAll(book, await format.read!(written, { onWarning: ({ message, where = '' }) => note(`written: ${message.replace(/\b\d+\b/g, '#')}`, path, where) }), path);
+      compareAll(book, await format.read!(written, { onWarning: ({ message, where = '' }) => note(`written: ${message.replace(/\b\d+\b/g, "#").replace(/(name|sheet) \S+/i, "$1 …")}`, path, where) }), path);
     }
     if (options.compare) {
       count('compared');

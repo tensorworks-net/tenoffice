@@ -152,11 +152,12 @@ class Tracker {
     // Markers that go because the other half is in what has been deleted stay as long as that does.
     const waits = onlyMarkers && this.#gaps.size > 0;
     let at = 0, now = 0, joined = false; // `now`: where it is once this is done
+    let from = 0; // where in the document what stays before this ends: from there on there are only gaps
     let table: number | undefined, isLine = false; // where the last table put in here went, and whether a mark has been put in since
     for (const item of delta) {
       if ('insert' in item) {
         const end = this.past(said, at), isTable = typeof item.insert === 'object' && item.insert.block === true;
-        if (isTable && !isLine) table = this.#aside(said, at, table ?? end - locate(textOf(this.#document, path), end).offset, end, now + 1);
+        if (isTable && !isLine) table = this.#aside(said, at, table ?? this.#lineStart(path, from, end), end, now + 1);
         else table = isTable ? end : undefined;
         isLine = item.insert === '\n';
         splices.push({ at: table ?? end, insert: onlyMarkers ? [item] : signed([item], revision) });
@@ -180,9 +181,15 @@ class Tracker {
       }
       if ('retain' in item && !(item.retain === 1 && item.paragraph)) joined = false;
       at += length;
-      if ('retain' in item) now += length;
+      if ('retain' in item) [now, from] = [now + length, this.past(said, at, false)];
     }
     this.#do(...edited(path, splices));
+  }
+
+  // Where the paragraph begins of which there is nothing but gaps, if there is one.
+  #lineStart(path: Path, from: number, end: number): number {
+    const start = end - locate(textOf(this.#document, path), end).offset;
+    return start < from ? end : start;
   }
 
   // A table is between paragraphs. If all of the one before it is only deleted, it goes before that, and the gaps are behind it.

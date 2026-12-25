@@ -9,7 +9,7 @@ import { localName } from './values.ts';
 
 const FILLS = 'noFill solidFill gradFill blipFill pattFill grpFill';
 const EFFECTS = 'effectLst effectDag';
-const LINK = '@r:id @action @tooltip @invalidUrl @history @tgtFrame';
+const LINK = '@r:id @action @tooltip @invalidUrl @history @tgtFrame >extLst';
 const LOCKS = '@noGrp @noSelect @noRot @noChangeAspect @noMove @noResize @noEditPoints @noAdjustHandles @noChangeArrowheads @noChangeShapeType '
   + '@noTextEdit @noCrop @noUngrp @noDrilldown';
 
@@ -26,6 +26,7 @@ const UNDERSTOOD: Readonly<Record<string, string>> = {
   wpc: 'sp wsp pic wgp grpSp cxnSp graphicFrame contentPart AlternateContent',
   graphicFrame: '>nvGraphicFramePr >cNvPr >cNvFrPr xfrm graphic',
   contentPart: '@r:id @bwMode >nvContentPartPr xfrm',
+  control: '@spid >pic',
   nvContentPartPr: '>cNvPr >cNvContentPartPr nvPr',
   cNvContentPartPr: 'cpLocks',
   nvSpPr: '>cNvPr >cNvSpPr >nvPr',
@@ -52,11 +53,12 @@ const UNDERSTOOD: Readonly<Record<string, string>> = {
   // looks
   blip: '@r:embed @r:link alphaModFix lum grayscl biLevel duotone clrChange >extLst',
   ln: `@w @cap @cmpd @algn ${FILLS} prstDash custDash round bevel miter headEnd tailEnd`,
-  effectLst: 'blur glow innerShdw outerShdw reflection softEdge',
+  effectLst: 'blur fillOverlay glow innerShdw outerShdw reflection softEdge',
 
   // text
   bodyPr: '@rot @spcFirstLastPara @vertOverflow @horzOverflow @vert @wrap @lIns @tIns @rIns @bIns @numCol @spcCol @rtlCol @anchor @anchorCtr @upright @fromWordArt '
-    + 'prstTxWarp noAutofit normAutofit spAutoFit scene3d sp3d',
+    + 'prstTxWarp noAutofit normAutofit spAutoFit scene3d sp3d >flatTx',
+  flatTx: '',
   pPr: '@marL @marR @lvl @indent @algn @defTabSz @rtl @eaLnBrk @fontAlgn @latinLnBrk @hangingPunct lnSpc spcBef spcAft '
     + 'buClrTx buClr buSzTx buSzPct buSzPts buFontTx buFont buNone buAutoNum buChar buBlip tabLst',
   rPr: `@lang @altLang @sz @b @i @u @strike @kern @cap @spc @baseline @noProof @dirty @err @smtClean @smtId @bmk ln ${FILLS} ${EFFECTS} highlight `
@@ -157,7 +159,8 @@ export function withExtra(written: XmlElement, extra: string | undefined, contex
 }
 
 function merge(written: XmlElement, kept: XmlElement): XmlElement {
-  const children = [...written.children], inside = understood(localName(written))?.inside;
+  // XML that is written as it was kept is taken apart, for what comes to stand between its elements.
+  const children = written.children.flatMap((node) => (typeof node === 'object' && 'raw' in node ? parseXml(`<kept>${node.raw}</kept>`).children : [node])), inside = understood(localName(written))?.inside;
   for (const node of kept.children) {
     if (!isElement(node)) continue;
     // Only what `leftover` looked into was taken apart; anything else is whole.

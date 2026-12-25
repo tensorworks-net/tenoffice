@@ -12,9 +12,12 @@ Where LibreOffice and Excel differ, Excel is followed. The differences that show
 
 - What a file leaves out: Office 2007 means "off" by a missing boolean, later versions "on"; its axes have ticks outside, and gaps for
   missing values. Lines without `c:smooth` are straight, and there are no minor ticks unless a file asks for them
-- Scales: Excel's rules for the ends of an axis (zero is left out if values are closer than 5/6), 5% of room, units of 1, 2 or 5
+- Scales: Excel's rules for the ends of an axis (zero is left out if the range of the values is less than a sixth of the largest one,
+  and then half that range is left below them), 5% of room, units of 1, 2 or 5
+- In areas that are not stacked later series cover earlier ones; LibreOffice has it the other way round
 - Bars that cross the axis stand on it, wherever it crosses; bars in a reversed group are reversed too
-- The colors of the 48 styles, and their shades beyond the sixth series; the order of legends of stacked and lying bars
+- The colors of the 48 styles, and their shades beyond the sixth series; the order of legends of stacked and lying bars, each
+  plot for itself
 - Fonts of 10 points (18 for titles) in plain charts, and distances measured from Excel's pictures
 
 ## Model
@@ -61,7 +64,8 @@ Where LibreOffice and Excel differ, Excel is followed. The differences that show
 - [x] Stock charts, also with volume
 - [x] Surfaces: contour, wireframe, 3-D, with a legend of the bands
 - [x] Combinations, with second axes
-- [x] Waterfall, histogram, Pareto, box and whisker, funnel, sunburst: as Office's pictures
+- [x] Waterfall, histogram, Pareto, box and whisker, funnel, sunburst: as Office's pictures. In sunbursts and treemaps, looks and labels
+  of single points are counted over branches and leaves, as in the file
 - [~] Treemaps: Office sometimes puts the leaves of a branch in other rows than here; sizes, colors and labels are the same
 - [~] Maps: drawn from the shapes in the file, in all projections. Without these, which only Bing has, the places are tiles with their names
 - [x] Three dimensions: box, cylinder, cone, pyramid, also cut off; lines, areas, pies, surfaces; turned, in perspective or oblique; walls,
@@ -74,19 +78,20 @@ Where LibreOffice and Excel differ, Excel is followed. The differences that show
 - [x] Dates: base unit found from the data, units of days, months and years, points in the order of time
 - [x] Labels: near, low, high; number formats through the environment, those of the cells where linked; every so many, or as many as fit
 - [x] Long labels are broken over lines, else turned by 45°, else by 90°, else left out here and there, as Excel does it
-- [x] Categories in levels, with lines between groups; the outer ones not shown if so asked
-- [x] Major and minor gridlines and ticks, display units with their label, titles turned or upright
+- [x] Categories in levels, with lines between groups; `[~]` as plain text in front of the names if so asked (`c:noMultiLvlLbl`), by the
+  words of the specification and from memory, for there was no picture to compare. Legends and labels always have them like that
+- [x] Major and minor gridlines and ticks, for categories halfway between; display units with their label, titles turned or upright
 - [x] Automatic titles of axes and of the chart, moved ones, and those that lie over the plot
 
 ## Drawing: the rest
 
 - [x] Data labels: value, x, y, category, series, share, size, cells, key, own text with fields; all positions; moved, with lines leading to them
-- [x] Labels around pies move apart. `[~]` Others may overlap, as they do in Excel
+- [x] Labels that go where they fit best around a pie move along its rim until none lies on another. `[~]` Others may overlap, as in Excel
 - [x] Trendlines: linear, exponential, logarithmic, polynomial, power, moving average; carried on, through a point, with equation and R²
 - [x] Error bars: fixed, percentage, standard deviation, standard error, custom; x and y; with or without caps
 - [x] Legend at all sides, moved and sized; columns as many as fit; hidden entries; trendlines; the points of varied plots
 - [~] A legend at the top right begins below the title. LibreOffice puts it beside; Excel's rule is not known
-- [x] Data table, with keys and borders
+- [x] Data table, with keys and borders, also below 3-D charts
 - [x] Fills, lines, shadows and glows, rounded corners, text with several formats: by the shared drawing and text layers
 - [x] Styles 1–48 by the tables of §21.2.2.227, over the document's theme; the plainer look where no style applies
 - [x] Shapes on the chart, by the shared `paintDrawing`

@@ -32,7 +32,8 @@ export function levelOf(type: string | undefined, level: number, isOrdered: bool
   if (type === undefined) return isOrdered ? number(level, 'decimal') : bullet(level);
   if (type === 'none') return { start: 1, format: 'none', text: '', ...indent(level) };
   const shape = SHAPES[type], own = /^["']/.test(type) ? unquote(type).trim() : undefined;
-  if (shape || own !== undefined) return bullet(level, shape ?? { text: own! });
+  if (own !== undefined) return isOrdered ? guess(own, undefined, level) : bullet(level, { text: own });
+  if (shape) return bullet(level, shape);
   return FORMATS[type] ? number(level, FORMATS[type]) : isOrdered ? number(level, 'decimal') : bullet(level);
 }
 
@@ -154,9 +155,12 @@ const toSymbols = (text: string): string => text.replace(/[\x21-\xff]/g, (letter
 
 const ROMAN = /^[ivxlc]+$/;
 function guess(sign: string, font: string | undefined, level: number): ListLevel {
-  const text = sign.replace(/[\s\u00a0]+/g, ''), [, before = '', value = '', after = ''] = /^(\W*)([\p{L}\p{N}]+)(\W*)$/u.exec(text) ?? [];
+  const text = sign.replace(/[\s\u00a0]+/g, ''), [, before = '', above = '', value = '', after = ''] = /^([^\p{L}\p{N}]*)((?:[\p{L}\p{N}]+[^\p{L}\p{N}]+)*)([\p{L}\p{N}]+)([^\p{L}\p{N}]*)$/u.exec(text) ?? [];
   if (!value || (font && isSymbolFont(font)) || text === 'o') return bullet(level, font && isSymbolFont(font) ? { text: toSymbols(text), font } : text === 'o' ? BULLETS[1] : text ? { text } : BULLETS[0]);
   const lower = value.toLowerCase(), isUpper = value !== lower, isRoman = ROMAN.test(lower) && (lower.length > 1 || lower === 'i');
   const format = /^\d+$/.test(value) ? 'decimal' : isRoman ? (isUpper ? 'upperRoman' : 'lowerRoman') : isUpper ? 'upperLetter' : 'lowerLetter';
-  return { ...number(level, format), text: `${before}%${level + 1}${after}` };
+  // '2.1.' has the number of the level above, if there is one.
+  const numbers = above.match(/[\p{L}\p{N}]+/gu)?.length ?? 0;
+  let next = level - numbers;
+  return { ...number(level, format), text: `${before}${numbers <= level ? above.replace(/[\p{L}\p{N}]+/gu, () => `%${++next}`) : above}%${level + 1}${after}` };
 }

@@ -11,9 +11,19 @@ test('looking up', () => check({
   'LOOKUP(2,1/(B2:B6>39),A2:A6)': 'Pear', 'MATCH(39,B2:B6,1)': 2, 'MATCH(41,B2:B6,0)': 4, 'MATCH(40,B2:B6,-1)': '#N/A', 'MATCH("?ear",A2:A6,0)': 5, 'MATCH(2.5,{3,2,1},-1)': 1,
 }, FRUIT));
 
-test('looking up what is in an empty cell', () => check({
-  'VLOOKUP(Z1,A1:B4,2,FALSE)': 'none', 'VLOOKUP(Z1,A1:B2,2,FALSE)': '#N/A', 'MATCH(Z1,A1:A3,0)': 3, 'MATCH(Z1,A1:A9,0)': 3, 'MATCH(Z1,{1,0,2},0)': 2, 'MATCH(0,A1:A9,0)': '#N/A', 'VLOOKUP(Z1,A1:B9,2)': '#N/A',
+test('looking up what is in an empty cell looks for 0', () => check({
+  'VLOOKUP(Z1,A1:B4,2,FALSE)': '#N/A', 'MATCH(Z1,A1:A9,0)': '#N/A', 'MATCH(Z1,{1,0,2},0)': 2, 'XMATCH(Z1,A1:A9)': 3,
 }, { A1: 7, B1: 'seven', A2: 8, B2: 'eight', B3: 'none', B4: 'four' }));
+
+test('looking up in what is not sorted', () => check({
+  'LOOKUP(33,{33,33,33,33,33,33,5,33,100,33},{0,1,2,3,4,5,6,7,8,9})': 5, 'LOOKUP(33,{33,33,33,33,10,33,33,33,5,33,100},{0,1,2,3,4,5,6,7,8,9,10})': 7, 'MATCH(5,{0,1,2,5,9,-9,-5,-2,-1})': 4,
+  'MATCH(1,SEQUENCE(3000)^0)': 3000,
+}));
+
+test('the column and the kind of a lookup', () => check({
+  'VLOOKUP("Apple",A2:C6,#N/A,FALSE)': '#REF!', 'VLOOKUP("Apple",A2:C6,"x",FALSE)': '#REF!', 'VLOOKUP("Apple",A2:C6,"2",FALSE)': 25, 'VLOOKUP("Apple",A2:C6,2.9,FALSE)': 25, 'VLOOKUP("Apple",A2:C6,3.9,FALSE)': 0.69,
+  'VLOOKUP("Apple",A2:C6,2,"1")': '#VALUE!', 'VLOOKUP("Apple",A2:C6,2,"false")': 25, 'VLOOKUP(#NULL!,A2:C6,#N/A,"x")': '#NULL!', 'VLOOKUP("Fig",A2:C6,0,FALSE)': '#N/A', 'INDEX(A2:C6,2)': '#REF!', 'INDEX(A2:C6,2,)': [['Banana', 38, 0.34]], 'INDEX({1,2;3,4},2)': [[3, 4]],
+}, FRUIT));
 
 test('looking up in the ways of 365', () => check({
   'XLOOKUP("Cherry",A2:A6,B2:B6)': 40, 'XLOOKUP("Cherry",A2:A6,B2:C6)': [[40, 0.55]], 'XLOOKUP("Fig",A2:A6,B2:B6,"none")': 'none', 'XLOOKUP("Fig",A2:A6,B2:B6)': '#N/A', 'XLOOKUP(39,B2:B6,A2:A6,,-1)': 'Banana', 'XLOOKUP(39,B2:B6,A2:A6,,1)': 'Cherry',
@@ -43,6 +53,14 @@ test('databases', () => check({
   'DCOUNT(A5:E11,"Age",A1:F2)': 1, 'DCOUNTA(A5:E11,"Profit",A1:F2)': 1, 'DMAX(A5:E11,"Profit",A1:F3)': 96, 'DMIN(A5:E11,"Profit",A1:B2)': 75, 'DSUM(A5:E11,"Profit",A1:A2)': 225, 'DSUM(A5:E11,"Profit",A1:F2)': 75, 'DPRODUCT(A5:E11,"Yield",A1:F3)': 800,
   'DAVERAGE(A5:E11,"Yield",A1:B2)': 12, 'DAVERAGE(A5:E11,3,A5:E11)': 13, 'DSTDEV(A5:E11,"Yield",A1:A3)': 2.96647939483827, 'DSTDEVP(A5:E11,"Yield",A1:A3)': 2.65329983228432, 'DVAR(A5:E11,"Yield",A1:A3)': 8.8, 'DVARP(A5:E11,"Yield",A1:A3)': 7.04, 'DGET(A5:E11,"Yield",A1:A3)': '#NUM!',
 }, TREES));
+
+test('formulas as conditions of databases', () => check({
+  'DCOUNT(A5:E11,"Age",H1:H2)': 2, 'DCOUNT(A5:E11,"Age",I1:I2)': 2, 'DGET(A5:E11,"Tree",J1:J2)': 'Cherry', 'DSUM(A5:E11,"Age",H4:H5)': 0,
+}, { ...TREES, H2: '=C6>14', I1: 'Old', I2: '=Age>14', J2: '=AND(age=14,Tree<>"Pear")', H5: '=Nothing>14' }));
+
+test('empty cells and empty text in databases', () => check({
+  'DGET(A1:B5,"Two",D1:D2)': 'found', 'DGET(A1:B5,"Two",E1:E2)': '#VALUE!', 'DCOUNTA(A1:B5,"One",F1:F2)': 1,
+}, { A1: 'One', B1: 'Two', A2: 'a', A3: 'a', B3: 'found', A4: 'a', A5: 'b', D1: 'One', D2: 'a', E1: 'One', E2: 'b', F1: 'Two', F2: '=""' }));
 
 const PIVOT = {
   A1: 'Sum of Sales', B1: 'Quarter', A2: 'Region', B2: 'Q1', C2: 'Q2', D2: 'Grand Total', A3: 'North', B3: 1, C3: 2, D3: 3, A4: 'New York', B4: 4, C4: 5, D4: 9, A5: 'Grand Total', B5: 5, C5: 7, D5: 12, E5: '=GETPIVOTDATA("Sales",A1)',

@@ -25,7 +25,7 @@ export function read(source: string | Uint8Array, _options: ReadHtmlOptions = {}
   named.setNormal(character, paragraph);
   if (walker.isWords) named.word(styles.of(NORMAL, body));
 
-  const start = around(character, sections.width), content = walker.body(body, { ...start, around: { ...start.around, props: { ...start.around.props, ...paragraph } } });
+  const content = walker.body(body, around(character, sections.width, paragraph));
   const last = walker.lastPage ?? (sections.has('') ? '' : undefined), section = last === undefined ? LETTER : { ...walker.section(last), ...(walker.start === 'continuous' && { start: walker.start }) };
   const background = shadingOf(body.own)?.fill ?? shadingOf(html.own)?.fill, { definitions: listDefinitions, lists } = walker.lists, { headers, comments, pictures } = walker;
   const bare = createDocument('', {

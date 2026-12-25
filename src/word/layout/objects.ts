@@ -53,7 +53,8 @@ export function layRuby(context: Context, ruby: Ruby, style: TextStyle): RubyLay
   if (known?.style === style) return known.layout;
   const line = (text: RichText, size: number): ParagraphLayout => {
     const own: TextStyle = { ...style, size }, first = text.blocks.find(isParagraph);
-    const paragraph: LayoutParagraph = { inlines: first ? [{ text: plainText({ blocks: [first] }), style: own }] : [], mark: own, wrap: false };
+    const paragraph: LayoutParagraph = { inlines: first ? [{ text: plainText({ blocks: [first] }), style: own }] : [], mark: own,
+      wrap: false };
     return layoutParagraph(paragraph, { fonts: context.fonts, width: 0 });
   };
   const base = line(ruby.base, style.size), above = line(ruby.text, ruby.size ?? style.size / 2);

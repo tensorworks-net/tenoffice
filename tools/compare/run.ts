@@ -4,10 +4,11 @@
 //   ./dev node tools/compare/run.ts word --sample 500 --format docx
 //   ./dev node tools/compare/run.ts slides --all              all that have been rendered by LibreOffice so far
 //   ./dev node tools/compare/run.ts word --only tdf12345      those whose path has this in it, or whose hash begins so
-//   ./dev node tools/compare/run.ts --show tdf12345 --page 2 --height 1000   one page: reference, ours and both, in one PNG to pull
+//   ./dev node tools/compare/run.ts --show tdf12345 --page 2  one page: reference, ours and both, in one PNG to pull (--height 1000)
 //
 // More than a few documents wait for one of the places for long jobs on the server by themselves. What LibreOffice has not
-// rendered yet of a sample is rendered first. Runs of a sample are kept in ~/tenoffice/compare/<app>/, with a contact sheet of the worst, and compared with the one before.
+// rendered yet of a sample is rendered first. Runs of a sample are kept in ~/tenoffice/compare/<app>/, with a contact
+// sheet of the worst, and compared with the one before.
 import { basename, join } from 'node:path';
 import { parseArgs } from 'node:util';
 import type { CorpusDocument } from '../corpus/index.ts';
@@ -92,7 +93,7 @@ async function main(): Promise<void> {
   if (documents.length < chosen.length) console.log(`${chosen.length - documents.length} of ${chosen.length} have no reference to compare with`);
   const results = await measureAll(documents, options);
   const directory = join(LAB, 'compare', app), date = new Date().toISOString().slice(0, 19).replaceAll(':', '');
-  const before = await previous(directory, values.against);
+  const before = await previous(directory, documents, values.against);
   await keep(directory, date, results);
   console.log(summary(results, before));
 

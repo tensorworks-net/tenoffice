@@ -7,6 +7,7 @@ import { PROPERTY_RELATIONSHIPS, readProperties } from '../../core/document/ooxm
 import type { DrawingTableStyle } from '../../core/drawing/model.ts';
 import { readColor } from '../../core/drawing/ooxml/color.ts';
 import { forPart, MediaReader, type ReadContext } from '../../core/drawing/ooxml/context.ts';
+import { readControls } from '../../core/drawing/ooxml/controls.ts';
 import { readDrawings } from '../../core/drawing/ooxml/drawing.ts';
 import { readEffects } from '../../core/drawing/ooxml/effects.ts';
 import { readFill } from '../../core/drawing/ooxml/fill.ts';
@@ -265,13 +266,15 @@ export const readLayoutElement = (root: XmlElement, context: ReadContext): Omit<
 function readBase(root: XmlElement, context: ReadContext, own: Own): SlideBase {
   const content = child(root, 'p:cSld'), ids = context.ids ?? new ShapeIds(root), inside = { ...context, ids };
   const rest = chooseAlternates({ ...root, children: root.children.filter((node) => node !== content) }, UNDERSTOOD);
-  const plain = content && chooseAlternates({ ...content, children: content.children.filter((node) => typeof node !== 'object' || !('name' in node) || node.name !== 'p:spTree') }, UNDERSTOOD);
+  const { controls, rest: unseen } = readControls(child(content, 'p:controls'), inside);
+  const others = content?.children.filter((node) => typeof node !== 'object' || !('name' in node) || (node.name !== 'p:spTree' && node.name !== 'p:controls'));
+  const plain = content && chooseAlternates({ ...content, children: [...others!, ...(unseen ? [unseen] : [])] }, UNDERSTOOD);
   const background = readBackground(child(content, 'p:bg'), inside), name = content?.attributes['name'];
   const transition = child(rest, 'p:transition'), timing = child(rest, 'p:timing');
   return {
     ...(name && { name }),
     ...(background && { background }),
-    shapes: readDrawings(child(content, 'p:spTree'), inside),
+    shapes: [...readDrawings(child(content, 'p:spTree'), inside), ...controls],
     ...(transition && { transition: readTransition(transition, inside) }),
     ...(timing && { timing: readTiming(timing, inside) }),
     ...keepLeftover(plain ? { ...rest, children: [plain, ...rest.children] } : rest, {

@@ -3,10 +3,14 @@
 import { BLACK, toHex } from '../../color.ts';
 import type { Effects, Reflection, Shadow } from '../model.ts';
 import { attribute, child, parseXml, xml, type XmlElement } from '../../package/xml.ts';
+import type { Blend } from '../../paint/scene.ts';
 import { readColor, writeColor } from './color.ts';
 import { keepXml, restoreXml, type ReadContext, type WriteContext } from './context.ts';
 import { leftover, withExtra } from './extra.ts';
+import { readFill, writeFill } from './fill.ts';
 import { angle, bool, defined, fraction, length, toAngle, toFraction, toLength } from './values.ts';
+
+const BLENDS: Readonly<Record<string, Blend | undefined>> = { mult: 'multiply', screen: 'screen', darken: 'darken', lighten: 'lighten' }; // or 'over'
 
 // The effects that are the parent's child, or undefined if it says nothing of them. An empty list means none.
 export function readEffects(parent: XmlElement | undefined, context: ReadContext): Effects | undefined {
@@ -17,6 +21,7 @@ export function readEffects(parent: XmlElement | undefined, context: ReadContext
   }
   const outer = child(list, 'a:outerShdw') ?? child(list, 'a:prstShdw'), inner = child(list, 'a:innerShdw');
   const glow = child(list, 'a:glow'), soft = child(list, 'a:softEdge'), blur = child(list, 'a:blur'), reflection = child(list, 'a:reflection');
+  const over = child(list, 'a:fillOverlay'), second = over && readFill(over, context);
   return defined<Effects>({
     outerShadow: outer && readShadow(outer),
     innerShadow: inner && readShadow(inner),
@@ -24,6 +29,7 @@ export function readEffects(parent: XmlElement | undefined, context: ReadContext
     softEdge: soft && { radius: length(attribute(soft, 'rad')) ?? 0 },
     blur: blur && defined({ radius: length(attribute(blur, 'rad')) ?? 0, grow: bool(attribute(blur, 'grow')) }),
     reflection: reflection && readReflection(reflection),
+    overlay: second && defined({ fill: second, blend: BLENDS[attribute(over, 'blend') ?? ''] }),
     extra: leftover(list, context),
   });
 }
@@ -59,9 +65,10 @@ const readReflection = (element: XmlElement): Reflection => defined<Reflection>(
 
 export function writeEffects(effects: Effects, context: WriteContext): XmlElement {
   if (effects.extra?.startsWith('<a:effectDag')) return parseXml(restoreXml(effects.extra, context));
-  const { blur, glow, innerShadow, outerShadow, reflection, softEdge } = effects;
+  const { blur, glow, innerShadow, outerShadow, overlay, reflection, softEdge } = effects;
   return withExtra(xml('a:effectLst', null,
     blur && xml('a:blur', { rad: toLength(blur.radius), grow: blur.grow }),
+    overlay && xml('a:fillOverlay', { blend: Object.keys(BLENDS).find((name) => BLENDS[name] === overlay.blend) ?? 'over' }, writeFill(overlay.fill, context)),
     glow && xml('a:glow', { rad: toLength(glow.radius) }, writeColor(glow.color)),
     innerShadow && xml('a:innerShdw', writeOffset(innerShadow), writeColor(innerShadow.color)),
     outerShadow && xml('a:outerShdw', { ...writeOffset(outerShadow), ...writePlacement(outerShadow) }, writeColor(outerShadow.color)),

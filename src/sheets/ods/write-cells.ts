@@ -1,0 +1,151 @@
+// What a cell holds, as attributes and paragraphs. The paragraphs of numbers have them as they are shown, for programs that
+// do not know the formats.
+import { serialize, xml, type XmlElement, type XmlNode } from '../../core/package/xml.ts';
+import { escapeAttribute, escapeText } from '../../core/package/xml.ts';
+import type { StyleBook } from '../../core/odf/output.ts';
+import { writeText } from '../../core/odf/inline.ts';
+import type { CharacterProps, Hyperlink } from '../../core/text/properties.ts';
+import type { RichText } from '../../core/text/text.ts';
+import { NORMAL } from '../format.ts';
+import type { Cell, CellFormat, DataTable, Scalar, Workbook } from '../model.ts';
+import { formatValue, isDateCode, parseNumberCode } from '../number/index.ts';
+import { cellName, parseCell, parseRange } from '../refs.ts';
+import { styleFormat } from '../format.ts';
+import { runsOf } from '../xlsx/strings.ts';
+import { toOpenFormula, type FormulaPlace } from './formulas.ts';
+import { hrefOf } from './links.ts';
+import { DEFAULT } from './formats.ts';
+import { dateNumber, dateText, timeNumber, timeText } from './values.ts';
+import type { FormatWriter } from './write-formats.ts';
+
+type Kind = 'float' | 'date' | 'time' | 'percentage' | 'currency';
+interface Shown { readonly code: string | undefined; readonly kind: Kind; readonly currency?: string | undefined }
+
+const CURRENCIES: Readonly<Record<string, string>> = { $: 'USD', '€': 'EUR', '£': 'GBP', '¥': 'JPY', '₹': 'INR', '₽': 'RUB', '₩': 'KRW', '₺': 'TRY', '₴': 'UAH', '₪': 'ILS' };
+
+function shownAs(code: string | undefined): Shown {
+  if (!code || code === 'General') return { code, kind: 'float' };
+  if (isDateCode(code)) {
+    const plain = code.replace(/"[^"]*"|\\.|\[\$[^\]]*\]|\[(?:Black|White|Red|Green|Blue|Yellow|Cyan|Magenta|Color\s*\d+)\]/gi, '');
+    return { code, kind: /[dyge]/i.test(plain.replace(/General/gi, '')) || !/[hs]/i.test(plain) ? 'date' : 'time' };
+  }
+  const [, symbol] = /\[\$([^\]-]+)(?:-[^\]]*)?\]/.exec(code) ?? [], currency = symbol && (CURRENCIES[symbol] ?? (/^[A-Z]{3}$/.test(symbol) ? symbol : undefined));
+  if (symbol) return { code, kind: 'currency', currency };
+  return { code, kind: parseNumberCode(code).sections[0]?.parts.some((part) => part.type === 'percent') ? 'percentage' : 'float' };
+}
+
+export interface CellTarget {
+  readonly workbook: Workbook;
+  readonly sheet: number;
+  readonly book: StyleBook;
+  readonly formats: FormatWriter;
+  readonly links: ReadonlyMap<string, Hyperlink>; // by the cell
+}
+
+export class CellWriter {
+  readonly #target: CellTarget;
+  readonly #shown = new Map<string, Shown>();
+  readonly #codes = new Map<CellFormat | undefined, string | undefined>();
+  readonly #date1904: boolean;
+  readonly #place: Pick<FormulaPlace, 'workbook' | 'sheet'>;
+  readonly #tables: { readonly table: DataTable; readonly row: number; readonly column: number }[] = [];
+
+  constructor(target: CellTarget) {
+    this.#target = target;
+    this.#date1904 = target.workbook.calculation.date1904 === true;
+    this.#place = { workbook: target.workbook, sheet: target.sheet };
+  }
+
+  // The name of a cell's style, or nothing if it need not be said: `isSaid`, if without one it would have that of its column.
+  style(format: CellFormat | undefined, isSaid = true): string | undefined {
+    const name = this.#target.formats.cell(format);
+    return name === DEFAULT && !isSaid ? undefined : name;
+  }
+
+  cell(cell: Cell, row: number, column: number): { readonly attributes: string; readonly content: string } {
+    const { value, formula, array } = cell, link = this.#target.links.size ? this.#target.links.get(cellName(row, column)) : undefined, table = this.#dataTable(cell, row, column);
+    let attributes = '', content = '';
+    if (formula !== undefined || table) attributes += ` table:formula="${escapeAttribute(table ?? toOpenFormula(formula!, { ...this.#place, row, column }))}"`;
+    const range = array === undefined ? undefined : parseRange(array);
+    if (range) attributes += ` table:number-matrix-columns-spanned="${range.right - range.left + 1}" table:number-matrix-rows-spanned="${range.bottom - range.top + 1}"`;
+    if (value === undefined) return link ? { attributes, content: this.#paragraphs(link.url ?? link.anchor ?? '', undefined, link) } : { attributes, content };
+    if (typeof value === 'string') {
+      attributes += ` office:value-type="string"${value === '' && formula !== undefined ? ' office:string-value=""' : ''}`;
+      if (value !== '') content = this.#paragraphs(value, undefined, link);
+    } else if (typeof value === 'object') {
+      if ('error' in value) {
+        if (formula === undefined) attributes += ` table:formula="of:=${escapeAttribute(value.error)}"`;
+        attributes += ' office:value-type="string" office:string-value="" calcext:value-type="error"';
+        content = `<text:p>${escapeText(value.error)}</text:p>`;
+      } else {
+        attributes += ' office:value-type="string"';
+        content = this.#paragraphs('', value, link);
+      }
+    } else {
+      const shown = this.#shownAs(cell.format);
+      attributes += this.#number(value, shown);
+      content = this.#paragraphs(this.#textOf(value, shown.code), undefined, link);
+    }
+    return { attributes, content };
+  }
+
+  #textOf(value: Scalar, code: string | undefined): string {
+    const { text } = formatValue(value, code, { date1904: this.#date1904 });
+    return typeof value === 'number' && !text ? '' : text;
+  }
+
+  // Dates and durations are said as such if they come back as the same number.
+  #number(value: number | boolean, { kind, currency }: Shown): string {
+    if (typeof value === 'boolean') return ` office:value-type="boolean" office:boolean-value="${value}"`;
+    if (kind === 'date') {
+      const date = dateText(value, this.#date1904);
+      if (date !== undefined && dateNumber(date, this.#date1904) === value) return ` office:value-type="date" office:date-value="${date}"`;
+    } else if (kind === 'time') {
+      const time = timeText(value);
+      if (timeNumber(time) === value) return ` office:value-type="time" office:time-value="${time}"`;
+    }
+    const type = kind === 'percentage' || kind === 'currency' ? kind : 'float';
+    return ` office:value-type="${type}"${type === 'currency' && currency ? ` office:currency="${currency}"` : ''} office:value="${value}"`;
+  }
+
+  #shownAs(format: CellFormat | undefined): Shown {
+    if (!this.#codes.has(format)) this.#codes.set(format, format?.number ?? styleFormat(this.#target.workbook.styles, format?.style ?? NORMAL).number);
+    const code = this.#codes.get(format), key = code ?? '';
+    let shown = this.#shown.get(key);
+    if (!shown) this.#shown.set(key, (shown = shownAs(code)));
+    return shown;
+  }
+
+  #paragraphs(text: string, rich: RichText | undefined, link: Hyperlink | undefined): string {
+    // Nearly all of them are one plain line
+    if (!rich && !link && !/[\n\r\t\v\f\x0e]| {2}|^ | $/.test(text)) return text ? `<text:p>${escapeText(text)}</text:p>` : '';
+    return this.paragraphs(rich ?? text, link).map(serialize).join('');
+  }
+
+  // A text with its lines as paragraphs.
+  paragraphs(text: string | RichText, link?: Hyperlink): XmlElement[] {
+    const lines: XmlNode[][] = [[]];
+    for (const { text: run, props } of typeof text === 'string' ? [{ text, props: {} as CharacterProps }] : runsOf(text)) {
+      const style = Object.keys(props).length ? this.#target.book.style('text', [this.#target.formats.text(props)]) : undefined;
+      run.split(/\r\n|\r|\n/).forEach((line, i) => {
+        if (i) lines.push([]);
+        const nodes = writeText(line);
+        if (nodes.length) lines.at(-1)!.push(...(style ? [xml('text:span', { 'text:style-name': style }, nodes)] : nodes));
+      });
+    }
+    const href = link && hrefOf(link);
+    return lines.map((nodes) => xml('text:p', null, href ? xml('text:a', { 'xlink:href': href, 'xlink:type': 'simple', 'office:title': link.tooltip }, nodes) : nodes));
+  }
+
+  // The cells of a what-if table have no formula of their own. LibreOffice says in each which cell is computed with what in
+  // the place of what.
+  #dataTable({ table }: Cell, row: number, column: number): string | undefined {
+    if (table) this.#tables.push({ table, row, column });
+    const found = this.#tables.find(({ table: { range } }) => { const at = parseRange(range); return at && row >= at.top && row <= at.bottom && column >= at.left && column <= at.right; });
+    if (!found) return undefined;
+    const { rowInput, columnInput, range } = found.table, { top, left } = parseRange(range)!, place = (at: number, across: number): string => `[.$${cellName(at, across).replace(/\d+/, '$$$&')}]`;
+    const input = (cell: string): string => { const at = parseCell(cell); return at ? place(at.row, at.column) : '[.#REF!]'; };
+    if (rowInput && columnInput) return `of:=MULTIPLE.OPERATIONS(${place(top - 1, left - 1)};${input(columnInput)};${place(row, left - 1)};${input(rowInput)};${place(top - 1, column)})`;
+    return columnInput ? `of:=MULTIPLE.OPERATIONS(${place(top - 1, column)};${input(columnInput)};${place(row, left - 1)})` : rowInput ? `of:=MULTIPLE.OPERATIONS(${place(row, left - 1)};${input(rowInput)};${place(top - 1, column)})` : undefined;
+  }
+}

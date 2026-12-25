@@ -1,19 +1,14 @@
 // A table as versions before 2007 know it: a group of rectangles, its cells, and of lines, their borders. The opposite of
 // tables.ts.
 import { toHex, type Color, type ColorContext } from '../../core/color.ts';
-import type { DrawingTableStyle, Fill, Frame, Group, Line, Shape, TableFrame } from '../../core/drawing/model.ts';
-import { cellLook, cellText, type CellLook } from '../../core/drawing/paint/table.ts';
-import type { Theme } from '../../core/drawing/theme.ts';
+import type { Fill, Frame, Group, Line, Shape, TableFrame } from '../../core/drawing/model.ts';
+import type { DrawingEnvironment } from '../../core/drawing/paint/environment.ts';
+import { builtInTableStyle } from '../../core/drawing/paint/table-styles.ts';
+import { cellLook, cellText, layoutTable, type CellLook } from '../../core/drawing/paint/table.ts';
 import { artArray, withColor, type ArtProps } from '../../core/ole/art/index.ts';
 import { bytes } from '../../core/ole/records.ts';
 import type { CharacterProps } from '../../core/text/properties.ts';
 import { units } from './names.ts';
-
-export interface TableEnvironment {
-  readonly theme: Theme;
-  readonly colors: ColorContext;
-  tableStyle(id: string): DrawingTableStyle | undefined;
-}
 
 const TABLE = 1, RIGHT_TO_LEFT = 4;
 export const tableProps = ({ table }: TableFrame): ArtProps =>
@@ -27,14 +22,14 @@ const plain = <T extends Fill | Line>({ value, environment }: { readonly value: 
   return withColor(value, color);
 };
 
-const edges = (sizes: readonly number[], from: number): number[] => sizes.reduce<number[]>((found, size) => [...found, found.at(-1)! + size], [from]);
-
 // `texts` is told what the style of the table says about the text of each cell.
-export function tableGroup(frame: TableFrame, environment: TableEnvironment, texts: Map<Shape, CharacterProps>): Group {
-  const { table, type: _, table: __, ...common } = frame, { x = 0, y = 0 } = frame.frame ?? {}, { rows, columns } = table;
-  const across = edges(columns.map(({ width }) => width), x), down = edges(rows.map(({ height }) => height), y), right = across.at(-1)!, bottom = down.at(-1)!;
-  const box: Frame = { ...frame.frame, x, y, width: right - x, height: bottom - y }, atColumn = (column: number): number => (table.rtl ? x + right - across[column]! : across[column]!);
-  const style = table.style === undefined ? table.ownStyle : environment.tableStyle(table.style), behind = table.fill ?? style?.background?.fill;
+export function tableGroup(frame: TableFrame, environment: DrawingEnvironment, texts: Map<Shape, CharacterProps>): Group {
+  const { table, type: _, table: __, ...common } = frame, { x = 0, y = 0, height: given = 0 } = frame.frame ?? {}, { rows, columns } = table, layout = layoutTable(frame, environment);
+  const across = layout.columns.map((at) => x + at), down = layout.rows.map((at) => y + at), right = across.at(-1)!, bottom = down.at(-1)!;
+  const inner = { x, y, width: right - x, height: bottom - y };
+  // Rows grow with their text. How far is said by the frame, if that is higher than the rows at the least: ours is a guess.
+  const grown = given > rows.reduce((sum, { height }) => sum + height, 0) + 1, box: Frame = { ...frame.frame, ...inner, height: grown ? given : inner.height }, atColumn = (column: number): number => (table.rtl ? x + right - across[column]! : across[column]!);
+  const style = table.style === undefined ? table.ownStyle : environment.tableStyle?.(table.style) ?? builtInTableStyle(table.style), behind = table.fill ?? style?.background?.fill;
   const cells: Shape[] = [], lines: Shape[] = [], horizontal = new Map<string, Border>(), vertical = new Map<string, Border>();
   const put = (borders: Map<string, Border>, key: string, border: Border | undefined): void => {
     if (border && border.rank >= (borders.get(key)?.rank ?? -1)) borders.set(key, border);
@@ -70,5 +65,5 @@ export function tableGroup(frame: TableFrame, environment: TableEnvironment, tex
   };
   for (let row = 0; row <= rows.length; row++) run(horizontal, row, columns.length, (first, last, border) => line(atColumn(first), down[row]!, atColumn(last), down[row]!, border));
   for (let column = 0; column <= columns.length; column++) run(vertical, column, rows.length, (first, last, border) => line(atColumn(column), down[first]!, atColumn(column), down[last]!, border));
-  return { ...common, type: 'group', frame: box, inner: { x, y, width: box.width, height: box.height }, children: [...cells, ...lines] };
+  return { ...common, type: 'group', frame: box, inner, children: [...cells, ...lines] };
 }

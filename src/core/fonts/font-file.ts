@@ -5,12 +5,12 @@ import { componentsOf, readGlyphs, type GlyphData } from './glyf.ts';
 import { Positioning } from './gpos.ts';
 import { Substitution } from './gsub.ts';
 import { LookupTable, readGlyphClasses, type GlyphClasses } from './lookups.ts';
-import { openFonts, type Sfnt } from './sfnt.ts';
+import { FontError, openFonts, type Sfnt } from './sfnt.ts';
 import { shape, type Glyph, type Shapeable, type ShapeOptions } from './shape.ts';
 import { subsetCff } from './subset-cff.ts';
 import { subsetTrueType } from './subset.ts';
-import { allFamilyNames, glyphCountOf, readAdvances, readCharacterMap, readKerning, readMeasures, readNames, type CharacterMap,
-  type Measures, type Names } from './tables.ts';
+import { allFamilyNames, glyphCountOf, NO_CHARACTERS, readAdvances, readCharacterMap, readKerning, readMeasures, readNames,
+  type CharacterMap, type Measures, type Names } from './tables.ts';
 
 export type { Glyph } from './shape.ts';
 export { FontError } from './sfnt.ts';
@@ -22,6 +22,16 @@ const once = <T>(make: () => T): (() => T) => {
   let made: { readonly value: T } | undefined;
   return () => (made ??= { value: make() }).value;
 };
+
+// Reading past the end of the data is what a damaged table leads to, wherever the damage is.
+function unlessDamaged<T, E>(read: () => T, otherwise: E): T | E {
+  try {
+    return read();
+  } catch (error) {
+    if (error instanceof RangeError || error instanceof FontError) return otherwise;
+    throw error;
+  }
+}
 
 interface Lookups<A> { readonly table: LookupTable; readonly applier: A }
 
@@ -47,22 +57,26 @@ export class FontFile implements Shapeable {
 
   // ---- characters ----
 
-  private readonly map = once<CharacterMap>(() => readCharacterMap(this.sfnt));
+  private readonly map = once<CharacterMap>(() => unlessDamaged(() => readCharacterMap(this.sfnt), NO_CHARACTERS));
   private readonly glyphs = new Map<number, number>();
 
   // The glyph of a character, 0 if there is none.
   glyph(code: number): number {
     let glyph = this.glyphs.get(code);
     if (glyph === undefined) {
-      glyph = this.map().glyph(code)
-        || (code === 0xa0 ? this.map().glyph(0x20) : code === 0x2011 ? this.map().glyph(0x2010) || this.map().glyph(0x2d) : 0);
+      const of = (char: number): number => unlessDamaged(() => this.map().glyph(char), 0);
+      glyph = of(code) || (code === 0xa0 ? of(0x20) : code === 0x2011 ? of(0x2010) || of(0x2d) : 0);
       if (glyph >= this.glyphCount) glyph = 0;
       this.glyphs.set(code, glyph);
     }
     return glyph;
   }
-  variation(code: number, selector: number): number | undefined { return this.map().variation(code, selector); }
-  characters(): Iterable<readonly [codePoint: number, glyph: number]> { return this.map().characters(); }
+  variation(code: number, selector: number): number | undefined {
+    return unlessDamaged(() => this.map().variation(code, selector), undefined);
+  }
+  characters(): Iterable<readonly [codePoint: number, glyph: number]> {
+    return unlessDamaged(() => [...this.map().characters()], []);
+  }
 
   // ---- shaping ----
 
@@ -100,8 +114,10 @@ export class FontFile implements Shapeable {
   // ---- outlines ----
 
   private readonly trueType = once<GlyphData>(() => readGlyphs(this.sfnt, this.glyphCount));
-  private readonly cff = once<CffTable | undefined>(() => { const table = this.sfnt.table('CFF '); return table && readCff(table);
-    });
+  private readonly cff = once<CffTable | undefined>(() => {
+    const table = this.sfnt.table('CFF ');
+    return table && unlessDamaged(() => readCff(table), undefined);
+  });
 
   // In the units of the font, y upwards. Empty for a space, and for pictures in color.
   outline(glyph: number): PathData {
@@ -109,11 +125,18 @@ export class FontFile implements Shapeable {
   }
 
   // A smaller font file with only these glyphs (and what they are made of), under the same numbers. For a font of kind
-  // 'truetype' a TrueType file, for 'cff' a bare CFF table: what PDF embeds.
+  // 'truetype' a TrueType file, for 'cff' a bare CFF table: what PDF embeds. A FontError if the file is too damaged.
   subset(glyphs: Iterable<number>): Uint8Array<ArrayBuffer> {
-    const keep = new Set([0, ...glyphs]);
-    const cff = this.kind === 'cff' ? this.cff() : undefined;
-    if (cff) return subsetCff(cff, keep);
+    const part = unlessDamaged(() => this.part(new Set([0, ...glyphs])), undefined);
+    if (!part) throw new FontError('Damaged font');
+    return part;
+  }
+
+  private part(keep: Set<number>): Uint8Array<ArrayBuffer> | undefined {
+    if (this.kind === 'cff') {
+      const cff = this.cff();
+      return cff && subsetCff(cff, keep);
+    }
     const { data } = this.trueType();
     for (const glyph of keep) for (const part of componentsOf(data(glyph))) keep.add(part);
     return subsetTrueType(this.sfnt, this.glyphCount, keep, data);

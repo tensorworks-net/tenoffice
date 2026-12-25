@@ -131,9 +131,13 @@ export interface GroupItem extends Source {
   readonly clipRule?: 'nonzero' | 'evenodd';
   readonly opacity?: number;   // of the group as a whole
   readonly effects?: readonly Effect[];
+  readonly blend?: Blend;      // with the items before it in the group around it, which is then drawn by itself first
   readonly link?: { readonly url?: string; readonly anchor?: string; readonly bounds: Rect }; // PDF and SVG make it clickable
   readonly tag?: Tag;
 }
+
+// As CSS and PDF have them.
+export type Blend = 'multiply' | 'screen' | 'darken' | 'lighten';
 
 // What a group is to someone who has it read aloud. PDF makes its structure tree of these.
 export interface Tag {

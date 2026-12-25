@@ -5,6 +5,7 @@ import type { Fonts } from '../fonts/fonts.ts';
 import { toDisplayable } from '../image/displayable.ts';
 import { ascii, isJpeg, segments } from '../image/jpeg.ts';
 import { join } from '../image/png.ts';
+import { withSvgSize } from '../image/sniff.ts';
 import type { Paint, Scene } from './scene.ts';
 
 export type Images = ReadonlyMap<string, LoadedImage>;
@@ -59,7 +60,7 @@ async function loadImage(original: Media, options: LoadOptions): Promise<Loaded 
     const { width, height, scene, media } = shown;
     return { width, height, scene, media: original, inside: await loadImages(media, Object.keys(media), options) };
   }
-  const data = withoutOrientation(shown.data), source = await (options.decode ?? decodeInBrowser)(data, shown.type);
+  const data = shown.type === 'image/svg+xml' ? withSvgSize(shown.data) : withoutOrientation(shown.data), source = await (options.decode ?? decodeInBrowser)(data, shown.type);
   return source && { width: source.width, height: source.height, source, media: { ...shown, data } };
 }
 

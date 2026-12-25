@@ -6,7 +6,7 @@ import { readCharacter } from '../../core/odf/character.ts';
 import { formatCode } from '../../core/odf/data-styles.ts';
 import type { OdfStyle, OdfStyles } from '../../core/odf/styles.ts';
 import { characterReader } from '../../core/odf/text.ts';
-import { angle, color, complexColor, length, words, type Attributes, type Mutable } from '../../core/odf/values.ts';
+import { angle, color, complexColor, encodeName, length, words, type Attributes, type Mutable } from '../../core/odf/values.ts';
 import { child, type XmlElement } from '../../core/package/xml.ts';
 import type { CharacterProps } from '../../core/text/properties.ts';
 import { formatOver, internFormat, NORMAL } from '../format.ts';
@@ -14,7 +14,13 @@ import type { CellAlign, CellBorder, CellBorders, CellFill, CellFont, CellFormat
 
 export const DEFAULT = 'Default';
 const FAMILY = 'table-cell', CELL = 'style:table-cell-properties', TEXT = 'style:text-properties', PARAGRAPH = 'style:paragraph-properties';
-export const INDENT = 10;                  // points that a step of the indentation is
+
+// The points that a step of the indentation is: 10 for LibreOffice. In files that were Excel's it has made them three
+// spaces of the usual font.
+export function indentStep({ font, size = 10 }: CellFont = {}, points?: number): number {
+  const isExcels = /^(Calibri|Carlito|Aptos)/.test(font?.latin ?? '');
+  return isExcels ? (7.5 * size) / 11 : points !== undefined && Math.abs(points / 10 - Math.round(points / 10)) > 0.02 ? 0.834 * size : 10;
+}
 
 // Styles made for conditions, by their names in LibreOffice's files and in ours.
 export const FOR_CONDITIONS = /^(Ext)?ConditionalStyle_\d+$/;
@@ -27,11 +33,13 @@ export class FormatReader {
   readonly #styles: OdfStyles;
   readonly #names = new Map<OdfStyle, string>();
   readonly #known = new Map<string, CellFormat | undefined>();
+  readonly #normal: CellFont | undefined;
 
   constructor(styles: OdfStyles) {
     this.#styles = styles;
-    const normal = this.#full(styles.find(FAMILY, DEFAULT));
-    this.styles[NORMAL] = { format: internFormat({ ...normal, font: { ...USUAL_FONT, ...normal.font } }), builtin: 0 };
+    const { font } = this.#full(styles.find(FAMILY, DEFAULT));
+    this.#normal = { ...USUAL_FONT, ...font };
+    this.styles[NORMAL] = { format: internFormat({ ...this.#full(styles.find(FAMILY, DEFAULT)), font: this.#normal }), builtin: 0 };
     for (const style of styles.common(FAMILY)) {
       if (style.name === DEFAULT || FOR_CONDITIONS.test(style.displayName)) continue;
       let name = style.displayName;
@@ -56,21 +64,36 @@ export class FormatReader {
     return internFormat({ ...(base !== undefined && { style: base }), ...(style.automatic && formatOver(this.styles[base ?? NORMAL]!.format, this.#full(style))) });
   }
 
+  // Whether cells of the style look different under conditions that the style itself has (style:map).
+  hasConditions(name: string): boolean {
+    let has = this.#conditional.get(name);
+    if (has === undefined) this.#conditional.set(name, (has = this.maps(name) !== undefined));
+    return has;
+  }
+  readonly #conditional = new Map<string, boolean>();
+
+  // The style that has them: the cell's own or one it is based on.
+  maps(name: string): XmlElement | undefined {
+    return this.#styles.chain(this.#styles.find(FAMILY, name)).findLast(({ element }) => child(element, 'style:map'))?.element;
+  }
+
   // What a style changes in cells that a condition holds for.
+  // The name is that which people see, or as in all other places that in the file.
   change(name: string | undefined): CellFormat | undefined {
-    const style = this.#styles.find(FAMILY, name), change = style && formatOver(this.styles[NORMAL]!.format, this.#full(style));
+    const style = name ? this.#styles.find(FAMILY, name) ?? this.#styles.find(FAMILY, encodeName(name)) ?? [...this.#styles.common(FAMILY)].find(({ displayName }) => displayName === name) : undefined, change = style && formatOver(this.styles[NORMAL]!.format, this.#full(style));
     return change && Object.keys(change).length ? internFormat(change) : undefined;
   }
 
   // All that a style says, with those it is based on.
   #full(style: OdfStyle | undefined): CellFormat {
+    // LibreOffice takes only the font from the default of the family, and says there of cells what is not so.
     const merged = (properties: string): XmlElement | undefined => {
-      const usual = child(this.#styles.default(FAMILY), properties), own = this.#styles.merged(style, properties);
+      const usual = properties === TEXT ? child(this.#styles.default(FAMILY), properties) : undefined, own = this.#styles.merged(style, properties);
       return usual && own ? { ...own, attributes: { ...usual.attributes, ...own.attributes } } : own ?? usual;
     };
     const cell = merged(CELL), paragraph = merged(PARAGRAPH)?.attributes ?? {}, attributes = cell?.attributes ?? {};
     const code = formatCode(this.#styles.chain(style).findLast(({ element }) => element.attributes['style:data-style-name'])?.element.attributes['style:data-style-name'], this.#styles);
-    const font = cellFont(readCharacter(merged(TEXT), characterReader({ styles: this.#styles }, undefined, false))), fill = readFill(attributes, cell), borders = readBorders(attributes, cell), align = readAlign(attributes, paragraph);
+    const font = cellFont(readCharacter(merged(TEXT), characterReader({ styles: this.#styles }, undefined, false))), fill = readFill(attributes, cell), borders = readBorders(attributes, cell), align = readAlign(attributes, paragraph, this.#normal);
     const protect = attributes['style:cell-protect'];
     return {
       ...(code !== undefined && code !== 'General' && { number: code }), ...(font && { font }), ...(fill && { fill }), ...(borders && { borders }), ...(align && { align }),
@@ -166,7 +189,7 @@ export const HORIZONTAL = words<NonNullable<CellAlign['horizontal']>>({ start: '
 export const VERTICAL = words<NonNullable<CellAlign['vertical']>>({ bottom: 'bottom', automatic: 'bottom', top: 'top', middle: 'center', justify: 'justify' });
 export const READING = words<NonNullable<CellAlign['readingOrder']>>({ page: 'context', 'lr-tb': 'ltr', 'rl-tb': 'rtl', lr: 'ltr', rl: 'rtl' });
 
-function readAlign(cell: Attributes, paragraph: Attributes): CellAlign | undefined {
+function readAlign(cell: Attributes, paragraph: Attributes, normal: CellFont | undefined): CellAlign | undefined {
   const result: Mutable<CellAlign> = {};
   // Numbers go to the right and texts to the left, unless the alignment is said to be meant
   const source = cell['style:text-align-source'], side = HORIZONTAL.read(paragraph['fo:text-align']);
@@ -181,7 +204,7 @@ function readAlign(cell: Attributes, paragraph: Attributes): CellAlign | undefin
   if (cell['style:direction'] === 'ttb') result.rotation = 'stacked';
   else if (turned !== undefined) result.rotation = toRotation(turned);
   const indent = length(paragraph['fo:margin-left']);
-  if (indent !== undefined) result.indent = Math.round(indent / INDENT);
+  if (indent !== undefined) result.indent = Math.round(indent / indentStep(normal, indent));
   const reading = READING.read(paragraph['style:writing-mode']);
   if (reading) result.readingOrder = reading;
   for (const _ in result) return result;

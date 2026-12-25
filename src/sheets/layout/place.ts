@@ -39,6 +39,12 @@ export function sideOf({ value, look }: Pick<CellView, 'value' | 'look'>): Side 
   return typeof value === 'number' ? 'right' : 'center';
 }
 
+type Spread = 'justify' | 'distributed';
+const isSpread = (align: string): align is Spread => align === 'justify' || align === 'distributed';
+
+// How the lines of level text are aligned.
+const acrossText = (look: Look, side: Side): Side | Spread => (isSpread(look.horizontal) ? look.horizontal : side);
+
 const richOf = ({ source }: CellView): RichText | undefined => (isRichText(source) ? source : undefined);
 const joined = memoRich((text) => ({ blocks: [{ type: 'paragraph', props: {}, content: text.blocks.flatMap((block) => ('content' in block ? block.content : [])) }] }));
 
@@ -68,16 +74,15 @@ function blockOf(text: string | RichText, look: Look, looks: Looks, options: Blo
 }
 
 // What the cell shows, as wide as it is, or broken into lines of a width. `room` is what a number has to fit into.
-function contentOf(cell: CellView, look: Look, looks: Looks, side: Side, width: number, room: number, options: LineOptions): Content | undefined {
+function contentOf(cell: CellView, look: Look, looks: Looks, align: Side | Spread, width: number, room: number, options: LineOptions): Content | undefined {
   const { value } = cell, rich = richOf(cell);
   if (value === undefined || value === '') return undefined;
   if (isWord(value) && (look.wrap || rich)) {
-    const { horizontal } = look, align = horizontal === 'justify' || horizontal === 'distributed' ? horizontal : side;
     const shown = rich ? undefined : lineOf(value, look, looks, options), text = rich ?? shown!.shown.text;
     if (look.wrap && (rich || shown!.width > width || /[\r\n]/.test(text as string) || align === 'distributed')) {
-      const justifyLast = horizontal === 'distributed' || (horizontal === 'justify' && look.format.align?.justifyLastLine === true);
+      const justifyLast = align === 'distributed' || (align === 'justify' && look.format.align?.justifyLastLine === true);
       const block = blockOf(text, look, looks, { width: Math.max(width, 1), align, ...(justifyLast && { justifyLast }), ...(shown?.paint && { paint: shown.paint }) });
-      return { block, look, width: look.rotation === 0 ? width : block.width, height: block.height };
+      return { block, look, width: look.rotation === 0 || align !== 'left' ? width : block.width, height: block.height };
     }
     if (rich) {
       const block = blockOf(joined(rich), look, looks, {});
@@ -114,11 +119,11 @@ export function placeText(cell: CellView, box: Rect, looks: Looks, options: Line
   if (rotation !== 0) return placeTurned(cell, rotation, box, looks, side, options);
 
   const room = Math.max(0, box.width - left - right);
-  let content = contentOf(cell, look, looks, side, room, Math.max(0, box.width - 2 * PIXEL - (side === 'center' ? 0 : look.indent)), options);
+  let content = contentOf(cell, look, looks, acrossText(look, side), room, Math.max(0, box.width - 2 * PIXEL - (side === 'center' ? 0 : look.indent)), options);
   if (!content) return undefined;
   if (look.shrink && content.width > room && room > 0) {
     look = smaller(look, looks, room / content.width);
-    content = contentOf(cell, look, looks, side, room, room, options)!;
+    content = contentOf(cell, look, looks, acrossText(look, side), room, room, options)!;
   }
   if (look.horizontal === 'fill' && 'line' in content && content.width > 0) return placeRepeated(content, look, looks, box, left, room);
 
@@ -127,9 +132,11 @@ export function placeText(cell: CellView, box: Rect, looks: Looks, options: Line
   const over = Math.max(0, width - room);
   const x = box.x + (side === 'left' ? left : side === 'right' ? box.width - right - width : left + (room - width) / 2);
   const isText = isWord(value), y = box.y + topOf(look, box.height, height);
-  const spread = 'block' in content && (look.vertical === 'justify' || look.vertical === 'distributed') && content.block.lines.length > 1 && box.height > height;
-  const scene = spread ? spreadLines(content, box.height - height, x, box.y) : draw(content, looks, x, y, room);
-  return { x, y: spread ? box.y : y, width, height: spread ? box.height : height, scene, overflows: over > 0 && isText && !look.wrap && !look.shrink };
+  const spread = isSpread(look.vertical) ? spreadLines(content, box.height, x, box.y) : undefined;
+  return {
+    x, y: spread ? box.y : y, width, height: spread ? box.height : height, scene: spread ?? draw(content, looks, x, y, room),
+    overflows: over > 0 && isText && !look.wrap && !look.shrink,
+  };
 }
 
 // How far down in a box something of a height begins. What is higher than its cell shows its beginning.
@@ -140,11 +147,12 @@ function topOf({ vertical }: Look, room: number, height: number): number {
   return 0;
 }
 
-const spreadLines = (content: Content, spare: number, x: number, y: number): Scene => {
-  if (!('block' in content)) return [];
-  const { lines } = content.block, each = spare / (lines.length - 1);
+// Several lines with room between them, so that they fill a height.
+function spreadLines(content: Content, height: number, x: number, y: number): Scene | undefined {
+  if (!('block' in content) || content.block.lines.length < 2 || height <= content.height) return undefined;
+  const { lines } = content.block, each = (height - content.height) / (lines.length - 1);
   return lines.flatMap(({ scene }, i): Item[] => (scene.length ? [{ type: 'group', items: scene, transform: translation(x, y + i * each) }] : []));
-};
+}
 
 // As many times as it fits.
 function placeRepeated(content: Content & { readonly line: TextLine }, look: Look, looks: Looks, box: Rect, left: number, room: number): PlacedText {
@@ -168,20 +176,27 @@ function placeStacked(cell: CellView, box: Rect, looks: Looks, side: Side, left:
 
 const RADIANS = Math.PI / 180;
 
+// Lines of turned text are aligned with each other by what says how high it is in the cell, and spread over its width by what
+// says at which side it is, if it stands upright.
+const alongText = ({ vertical }: Look, up: boolean): Side | Spread =>
+  (vertical === 'center' || isSpread(vertical) ? vertical : vertical === (up ? 'top' : 'bottom') ? 'right' : 'left');
+
 // The text runs along the slanted sides of the cell, which stand on its lower edge: turned up it begins there, turned down
 // it ends there. The strip that it takes up between the sides is `height / sin` wide.
 function placeTurned(cell: CellView, degrees: number, box: Rect, looks: Looks, side: Side, options: LineOptions): PlacedText | undefined {
   const { look } = cell, up = degrees > 0, sin = Math.sin(Math.abs(degrees) * RADIANS);
   const cos = Math.abs(degrees) === 90 ? 0 : Math.cos(degrees * RADIANS);
   const margin = PIXEL;
-  const inner = look.wrap && look.horizontal !== 'general' ? side : 'left';
-  const content = contentOf(cell, look, looks, inner, Math.max(1, box.height - 2 * margin) / sin, Infinity, options);
+  const content = contentOf(cell, look, looks, alongText(look, up), Math.max(1, box.height - 2 * margin) / sin, Infinity, options);
   if (!content) return undefined;
-  const { width, height } = content, strip = height / sin, edge = PIXEL + (cos ? 0 : look.indent);
+  const edge = PIXEL + (cos ? 0 : look.indent), across = box.width - 2 * edge;
+  const spread = !cos && isSpread(look.horizontal) ? spreadLines(content, across, 0, 0) : undefined;
+  const { width } = content, height = spread ? across : content.height, strip = height / sin;
   const start = box.x + (side === 'left' ? edge : side === 'right' ? box.width - edge - strip : (box.width - strip) / 2);
   // Along the text from the lower edge, if there is room left above it.
   const spare = box.height - 2 * margin - width * sin - height * cos;
-  const along = look.vertical === 'center' ? spare / 2 / sin : look.vertical === 'top' ? spare / sin : 0;
+  const { vertical } = look, atTop = vertical === 'top' || (vertical === 'justify' && !up);
+  const along = vertical === 'center' || vertical === 'distributed' ? spare / 2 / sin : atTop ? spare / sin : 0;
   const bottom = box.y + box.height - margin - height * cos - along * sin;
   const x = up ? start + (height * cos * cos) / sin + along * cos : start + strip - (height * cos * cos) / sin - (width + along) * cos;
   const y = up ? bottom : bottom - width * sin, s = up ? -sin : sin;
@@ -190,7 +205,7 @@ function placeTurned(cell: CellView, degrees: number, box: Rect, looks: Looks, s
   const xs = corners.map(([x]) => x), ys = corners.map(([, y]) => y), left = Math.min(...xs), top = Math.min(...ys);
   return {
     x: left, y: top, width: Math.max(...xs) - left, height: Math.max(...ys) - top, transform, overflows: cos > 0,
-    scene: [{ type: 'group', items: draw(content, looks, 0, 0, width), transform }],
+    scene: [{ type: 'group', items: spread ?? draw(content, looks, 0, 0, width), transform }],
   };
 }
 
@@ -212,7 +227,7 @@ export function neededHeight(cell: CellView, width: number, looks: Looks, option
     const most = mostLines(value, look, looks, room) * look.line.height;
     if (most <= Math.max(known, look.line.height)) return most;
   }
-  const content = contentOf(cell, look, looks, side, rotation === 0 ? room : Infinity, Infinity, options);
+  const content = rotation === 0 ? contentOf(cell, look, looks, acrossText(look, side), room, Infinity, options) : contentOf(cell, look, looks, 'left', Infinity, Infinity, options);
   if (!content) return look.line.height;
   if (rotation === 0) return content.height;
   const sin = Math.sin(Math.abs(rotation) * RADIANS);

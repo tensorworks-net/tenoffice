@@ -25,56 +25,70 @@ test('columns of different widths, and from the right', () => {
 });
 
 test('headers for the first page, for even ones, and from the section before', () => {
-  const headers = { a: richText('first'), b: richText('even'), c: richText('all') }, own = { headers: { first: 'a', even: 'b', default: 'c' }, marginTop: 20 };
-  const document = wordDocument([paragraph('1'), paragraph('2', broken), paragraph('3', { ...broken, section: { ...SECTION, ...own, firstPageDiffers: true } }), paragraph('4'), paragraph('5', broken)], {
+  const headers = { a: richText('first'), b: richText('even'), c: richText('all') },
+    own = { headers: { first: 'a', even: 'b', default: 'c' }, marginTop: 20 };
+  const document = wordDocument([paragraph('1'), paragraph('2', broken),
+    paragraph('3', { ...broken, section: { ...SECTION, ...own, firstPageDiffers: true } }), paragraph('4'), paragraph('5', broken)], {
     headers, section: { marginTop: 20 }, settings: { evenAndOddHeaders: true },
   });
-  expect(lay(document).pages.map(({ header }) => header && linesOf(header.content)[0]!.split(' ')[1])).toEqual(['first', 'even', 'all', 'even', 'all']);
+  expect(lay(document).pages.map(({ header }) => header && linesOf(header.content)[0]!.split(' ')[1])).toEqual(['first', 'even',
+    'all', 'even', 'all']);
 });
 
 test('page numbers go on through sections, or start again, in the format of the section', () => {
-  const document = wordDocument([paragraph('a', { section: { ...SECTION, pageNumbers: { format: 'lowerRoman' } } }), paragraph('b', { section: SECTION }), paragraph('c')], { section: { pageNumbers: { start: 7 } } });
+  const document = wordDocument([paragraph('a', { section: { ...SECTION, pageNumbers: { format: 'lowerRoman' } } }),
+    paragraph('b', { section: SECTION }), paragraph('c')], { section: { pageNumbers: { start: 7 } } });
   expect(lay(document).pages.map(({ number }) => number.text)).toEqual(['i', '2', '7']);
 });
 
 test('text at the middle, the bottom or spread over the height of the page', () => {
-  const at = (verticalAlign: SectionProps['verticalAlign']) => bodiesOf(lay(wordDocument([paragraph('a'), paragraph('b')], { section: { verticalAlign } })))[0];
+  const at = (verticalAlign: SectionProps['verticalAlign']) =>
+    bodiesOf(lay(wordDocument([paragraph('a'), paragraph('b')], { section: { verticalAlign } })))[0];
   expect([at('center'), at('bottom'), at('justify')]).toEqual([['10,50 a', '10,60 b'], ['10,90 a', '10,100 b'], ['10,10 a', '10,100 b']]);
 });
 
 test('numbers beside every second line, but not where they are suppressed', () => {
-  const document = wordDocument([paragraph(lines(3)), paragraph('x', { suppressLineNumbers: true }), paragraph(lines(8), { widowControl: false })], { section: { lineNumbers: { every: 2, distance: 5 } } });
-  expect(lay(document).pages.map(({ lineNumbers }) => lineNumbers.map(({ text, y }) => `${text}@${y}`))).toEqual([['2@28', '4@58', '6@78', '8@98'], ['2@28']].map((page) => page.filter((_, i) => i < 4)));
+  const document = wordDocument([paragraph(lines(3)), paragraph('x', { suppressLineNumbers: true }),
+    paragraph(lines(8), { widowControl: false })], { section: { lineNumbers: { every: 2, distance: 5 } } });
+  expect(lay(document).pages.map(({ lineNumbers }) => lineNumbers.map(({ text, y }) => `${text}@${y}`))).toEqual([['2@28', '4@58',
+    '6@78', '8@98'], ['2@28']].map((page) => page.filter((_, i) => i < 4)));
 });
 
 test('line numbers that go on from page to page', () => {
-  const document = wordDocument([paragraph(lines(12), { widowControl: false })], { section: { lineNumbers: { every: 5, restart: 'continuous' } } });
+  const document = wordDocument([paragraph(lines(12), { widowControl: false })],
+    { section: { lineNumbers: { every: 5, restart: 'continuous' } } });
   expect(lay(document).pages.map(({ lineNumbers }) => lineNumbers.map(({ text }) => text))).toEqual([['5', '10'], []]);
 });
 
 test('lines keep to the grid of the document, unless the paragraph does not want to', () => {
   const section = { grid: { type: 'lines', linePitch: 14 } } as const;
-  expect(bodiesOf(lay(wordDocument([paragraph('a\vb'), paragraph('c', { snapToGrid: false }), paragraph('d')], { section })))[0]!.map((line) => Number(line.split(/[, ]/)[1]))).toEqual([10, 24, 38, 48]);
+  expect(bodiesOf(lay(wordDocument([paragraph('a\vb'), paragraph('c', { snapToGrid: false }), paragraph('d')],
+    { section })))[0]!.map((line) => Number(line.split(/[, ]/)[1]))).toEqual([10, 24, 38, 48]);
 });
 
 test('sections side by side with columns of their own, one of them starting in the next column', () => {
   const two = { ...SECTION, columns: { count: 2, gap: 20 } };
-  const document = wordDocument([paragraph('a', { section: two }), paragraph('b')], { section: { columns: { count: 2, gap: 20 }, start: 'continuous' } });
+  const document = wordDocument([paragraph('a', { section: two }), paragraph('b')],
+    { section: { columns: { count: 2, gap: 20 }, start: 'continuous' } });
   expect(bodiesOf(lay(document))).toEqual([['10,10 a', '10,20 b']]);
 });
 
 test('boxes that share a text: what does not fit into the first is in the second', () => {
   const box = (part: number, y: number) => embedded({
     type: 'drawing', anchor: { x: { relativeTo: 'column', offset: 0 }, y: { relativeTo: 'page', offset: y }, wrap: 'none' },
-    drawing: { type: 'shape', id: `${part}`, frame: { x: 0, y: 0, width: 50, height: 20 }, body: { insetLeft: 0, insetTop: 0, insetRight: 0, insetBottom: 0 }, textFlow: { id: 'f', part }, ...(part === 0 && { text: richText(lines(3)) }) },
+    drawing: { type: 'shape', id: `${part}`, frame: { x: 0, y: 0, width: 50, height: 20 },
+      body: { insetLeft: 0, insetTop: 0, insetRight: 0, insetBottom: 0 }, textFlow: { id: 'f', part },
+      ...(part === 0 && { text: richText(lines(3)) }) },
   } as never);
   const layout = lay(wordDocument([paragraph([box(0, 30), box(1, 60), run('x')])]));
-  const shown = [...areasOf(layout.context, layout.pages[0]!)].filter(({ kind }) => kind === 'shape').map(({ fragment, matrix }) => linesOf({ ...fragment, x: matrix[4], y: matrix[5] }));
+  const shown = [...areasOf(layout.context, layout.pages[0]!)].filter(({ kind }) =>
+    kind === 'shape').map(({ fragment, matrix }) => linesOf({ ...fragment, x: matrix[4], y: matrix[5] }));
   expect(shown).toEqual([['10,30 l0', '10,40 l1'], ['10,60 l2']]);
 });
 
 test('a paragraph whose mark is hidden goes on in the next', () => {
-  expect(textsOf(lay(wordDocument([paragraph('one ', {}, { hidden: true }), paragraph('two'), paragraph('three')])))).toEqual([['one two', 'three']]);
+  expect(textsOf(lay(wordDocument([paragraph('one ', {}, { hidden: true }), paragraph('two'),
+    paragraph('three')])))).toEqual([['one two', 'three']]);
 });
 
 test('deleted paragraph marks join paragraphs only where changes are not shown', () => {
@@ -84,27 +98,33 @@ test('deleted paragraph marks join paragraphs only where changes are not shown',
 });
 
 test('the space above the text after a break is less by the space below the text before it', () => {
-  const next = (props: object, last: object = {}) => bodiesOf(lay(wordDocument([paragraph('a', { spaceAfter: 12, section: SECTION, ...last }), paragraph('b', { spaceBefore: 30, ...props })])));
+  const next = (props: object, last: object = {}) =>
+    bodiesOf(lay(wordDocument([paragraph('a', { spaceAfter: 12, section: SECTION, ...last }),
+    paragraph('b', { spaceBefore: 30, ...props })])));
   expect(next({})).toEqual([['10,10 a'], ['10,28 b']]);
   expect(next({ contextualSpacing: true })).toEqual([['10,10 a'], ['10,10 b']]);
   expect(next({}, { contextualSpacing: true })).toEqual([['10,10 a'], ['10,40 b']]);
 });
 
 test('the mark of a section break after a page break has no page of its own', () => {
-  const texts = (start?: SectionProps['start']) => bodiesOf(lay(wordDocument([paragraph(`a${PAGE_BREAK}`), paragraph('', { section: SECTION, spaceAfter: 20 }), paragraph('b', { spaceBefore: 30 })], { section: { ...(start && { start }) } })));
+  const texts = (start?: SectionProps['start']) =>
+    bodiesOf(lay(wordDocument([paragraph(`a${PAGE_BREAK}`), paragraph('', { section: SECTION, spaceAfter: 20 }),
+    paragraph('b', { spaceBefore: 30 })], { section: { ...(start && { start }) } })));
   expect(texts()).toEqual([['10,10 a', '10,20'], ['10,20 b']]);
   expect(texts('continuous')).toEqual(texts());
 });
 
 test('the mark of a section break after a table that fills the page takes no page of its own', () => {
-  const table = { type: 'table', block: true, columns: [50], props: { layout: 'fixed' }, rows: [{ props: { height: { points: 95, rule: 'atLeast' } }, cells: [{ props: {}, content: richText('t') }] }] } as never;
+  const table = { type: 'table', block: true, columns: [50], props: { layout: 'fixed' },
+    rows: [{ props: { height: { points: 95, rule: 'atLeast' } }, cells: [{ props: {}, content: richText('t') }] }] } as never;
   const texts = (last: string) => textsOf(lay(wordDocument([table, paragraph(last, { section: SECTION }), paragraph('b')])));
   expect(texts('')).toEqual([['t', ''], ['b']]);
   expect(texts('x')).toEqual([['t'], ['x'], ['b']]);
 });
 
 test('a section whose text runs down the page: lines from right to left, headers as ever', () => {
-  const parts: Parts = { headers: { h: richText('head') }, section: { headers: { default: 'h' }, headerDistance: 0, direction: 'down', marginRight: 20 } };
+  const parts: Parts = { headers: { h: richText('head') }, section: { headers: { default: 'h' }, headerDistance: 0,
+    direction: 'down', marginRight: 20 } };
   const layout = lay(wordDocument(['one two three four five six', 'b'].map((text) => paragraph(text)), parts)), [page] = layout.pages;
   expect(linesOf(page!.header!.content)).toEqual(['10,0 head']);
   expect(page!.body).toEqual({ x: 10, y: 20, width: 100, height: 90 });
@@ -119,5 +139,6 @@ test('a section whose text runs down the page: lines from right to left, headers
 
 test('a section that runs another way begins a page', () => {
   const section = { ...SECTION, direction: 'down' } as const;
-  expect(lay(wordDocument([paragraph('a'), paragraph('b', { section }), paragraph('c')], { section: { start: 'continuous' } })).pages.map(({ turn }) => turn !== undefined)).toEqual([true, false]);
+  expect(lay(wordDocument([paragraph('a'), paragraph('b', { section }), paragraph('c')],
+    { section: { start: 'continuous' } })).pages.map(({ turn }) => turn !== undefined)).toEqual([true, false]);
 });

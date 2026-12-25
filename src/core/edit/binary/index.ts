@@ -1,9 +1,9 @@
 // Changes as bytes, for sending and storing. A change is plain data, but for the bytes of pictures; JSON would do for the
 // rest, at some hundred bytes for a keystroke. Here a keystroke takes one or two: what a change shares with the one before
 // by the same person is left out, names are written once, and numbers as the difference from the last of their kind.
-import { equal } from '../equal.ts';
-import { opLength, type Change, type ChangeOp, type Version } from './change.ts';
-import type { Id, IdRange } from './sequence.ts';
+import { equal } from '../../equal.ts';
+import { opLength, type Change, type ChangeOp, type Version } from '../change.ts';
+import type { Id, IdRange } from '../sequence.ts';
 
 const FORMAT = 1;
 

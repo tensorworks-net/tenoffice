@@ -30,7 +30,7 @@ export function criterion(wanted: Value, date1904 = false, begins = false): Crit
   if (operand === '') {
     if (operator === '=') return { test: (value) => value === null };
     if (operator === '<>') return { test: (value) => value !== null };
-    if (operator === '') return { test: (value) => value === null || value === '' };
+    if (operator === '') return { test: begins ? (value) => typeof value === 'string' : (value) => value === null || value === '' };
   }
   const order = OPERATORS[operator];
   if (order && operand === '') return { test: () => false };

@@ -73,7 +73,7 @@ function digitsCode(attributes: Attributes, element?: XmlElement): string {
   const grouping = attributes['number:grouping'] === 'true', texts = [...elements(element, 'number:embedded-text')];
   const factor = number(attributes['number:display-factor']) ?? 1;
   if (element && places === undefined && !grouping && whole <= 1 && !blank && !texts.length && factor === 1) return 'General';
-  const digits = ['0'.repeat(Math.min(whole, 40)), '?'.repeat(Math.max(0, Math.min(blank, 40) - whole))].join('');
+  const digits = ['0'.repeat(Math.max(0, Math.min(whole, 40) - blank)), '?'.repeat(Math.min(blank, 40))].join(''); // backwards
   const length = Math.max(digits.length, grouping ? 4 : 1, ...texts.map((text) => Math.min(integer(text.attributes['number:position']) ?? 0, 40)));
   let out = '';
   for (let place = length; place > 0; place--) { // counted from the point
@@ -161,7 +161,7 @@ export function formatCode(name: string | undefined, styles: OdfStyles): string 
   if (!sections.length) return base;
   const [first, second, third] = sections, isText = style.name === 'number:text-style';
   const usual = isText
-    ? (is(first?.condition, '>') || is(first?.condition, '>=')) && (!second || is(second.condition, '<')) && (!third || is(third.condition, '='))
+    ? (!second && first!.condition.operator === '<=' && first!.condition.value > 1e300) || (is(first?.condition, '>') || is(first?.condition, '>=')) && (!second || is(second.condition, '<')) && (!third || is(third.condition, '='))
     : second ? is(first?.condition, '>') && is(second.condition, '<') && !third : is(first?.condition, '>=');
   const codes = sections.map(({ condition, code }) => (usual ? code : `[${condition.operator}${condition.value}]${code}`));
   return [...codes, base].join(';');
@@ -311,8 +311,8 @@ function digitAttributes(tokens: readonly Token[]): Record<string, string | numb
   return {
     'number:decimal-places': after.length,
     'number:min-decimal-places': least === after.length ? undefined : least,
-    'loext:max-blank-integer-digits': blank ? blank + count(whole, '0') : undefined,
-    'number:min-integer-digits': count(whole, '0'),
+    'loext:max-blank-integer-digits': blank || undefined,
+    'number:min-integer-digits': count(whole, '0') + blank, // the blank ones are among them
     'number:grouping': whole.some(({ kind }, i) => kind === 'comma' && whole.slice(i).some((token) => token.kind === 'digit')) ? 'true' : undefined,
   };
 }
@@ -393,6 +393,6 @@ export function writeDataStyle(code: string, name: string): XmlElement[] {
   const map = ({ operator, value }: Condition, i: number): XmlElement =>
     xml('style:map', { 'style:condition': `value()${operator === '<>' ? '!=' : operator}${value}`, 'style:apply-style-name': `${name}P${i}` });
   const usual = USUAL[others.length] ?? [], maps = others.map((section, i) => map(section.condition ?? usual[i]!, i));
-  if (isText && others.length === 1 && !others[0]!.condition) maps.push(map({ operator: '<', value: 0 }, 0));
+  if (isText && others.length === 1 && !others[0]!.condition) maps[0] = map({ operator: '<=', value: Number.MAX_VALUE }, 0); // for every number
   return [...parts, writeSection(main, name, {}, maps, isText)];
 }

@@ -35,10 +35,31 @@ def value(one):
 
 LOOKS = {}
 def look(cell):
+    cell.font  # makes a style for a cell that has none
     key = (id(cell.parent.parent), cell._style.fontId, cell._style.fillId, cell._style.borderId, cell._style.alignmentId, cell._style.numFmtId, cell._style.protectionId)
     if key not in LOOKS:
-        LOOKS[key] = {'number format': cell.number_format, 'font': font(cell.font), 'fill': fill(cell.fill), 'border': border(cell.border), 'alignment': alignment(cell.alignment), 'protection': (cell.protection.locked, cell.protection.hidden)}
+        LOOKS[key] = {'number format': 'General' if cell.number_format.upper() == 'GENERAL' else cell.number_format, 'font': font(cell.font), 'fill': fill(cell.fill), 'border': border(cell.border), 'alignment': alignment(cell.alignment), 'protection': (cell.protection.locked, cell.protection.hidden)}
     return LOOKS[key]
+
+# Of a cell that says nothing of itself.
+def PLAIN(book):
+    if ('plain', id(book)) not in LOOKS: LOOKS['plain', id(book)] = look(openpyxl.cell.cell.Cell(book.worksheets[0], row=1, column=1))
+    return LOOKS['plain', id(book)]
+
+# Columns of the same width stand together or by themselves.
+def widths(sheet):
+    result = {}
+    for column in sheet.column_dimensions.values():
+        column.reindex()
+        if column.customWidth or column.hidden or column.outlineLevel:
+            for at in range(column.min or 0, min(column.max or 0, 400) + 1): result[at] = (round(column.width, 6), bool(column.hidden), column.outlineLevel)
+    return result
+
+def rules(sheet):
+    result = {}
+    for group in sheet.conditional_formatting:
+        for rule in group.rules: result.setdefault(str(group.sqref), set()).add((rule.type, rule.priority, tuple(rule.formula), rule.operator or '', rule.dxf is None))
+    return result
 
 def compare(a, b):
     if a.sheetnames != b.sheetnames: yield 'sheet names', f'{a.sheetnames} {b.sheetnames}'
@@ -51,28 +72,26 @@ def compare(a, b):
             left, right = cells[0].get(key), cells[1].get(key)
             if left is None or right is None:
                 cell = left or right
-                if cell.value is None and not cell.has_style: continue
+                if cell.value is None and look(cell) == PLAIN(cell.parent.parent): continue
                 yield 'cell is not in ' + ('both: original' if left is None else 'both: ours'), f'{where}!{cell.coordinate} {cell.value!r}'
                 continue
             if value(left.value) != value(right.value): yield 'value', f'{where}!{left.coordinate} {value(left.value)!r:.100} {value(right.value)!r:.100}'
             if left.data_type != right.data_type and {left.data_type, right.data_type} != {'s', 'inlineStr'}: yield 'type', f'{where}!{left.coordinate} {left.data_type} {right.data_type}'
-            if left._style != right._style or True:
-                x, y = look(left), look(right)
-                if x is not y and x != y:
-                    for name in x:
-                        if x[name] != y[name]: yield name, f'{where}!{left.coordinate} {x[name]} {y[name]}'
+            x, y = look(left), look(right)
+            for name in x:
+                if x[name] != y[name]: yield name, f'{where}!{left.coordinate} {x[name]} {y[name]}'
         simple = {
             'merged cells': lambda sheet: sorted(map(str, sheet.merged_cells.ranges)),
             'filter': lambda sheet: (sheet.auto_filter.ref, len(sheet.auto_filter.filterColumn)),
             'frozen': lambda sheet: sheet.freeze_panes, 'visible': lambda sheet: sheet.sheet_state, 'tab color': lambda sheet: color(sheet.sheet_properties.tabColor),
             'validations': lambda sheet: sorted((str(rule.sqref), rule.type or '', rule.operator or 'between', rule.formula1 or '', rule.formula2 or '', bool(rule.allowBlank)) for rule in sheet.data_validations.dataValidation),
-            'conditional formats': lambda sheet: sorted((str(group.sqref), rule.type, rule.priority, tuple(rule.formula), rule.operator or '', rule.dxf is None) for group in sheet.conditional_formatting for rule in group.rules),
+            'conditional formats': rules,
             'tables': lambda sheet: sorted((table.name or '', table.displayName, table.ref, tuple(column.name for column in table.tableColumns)) for table in sheet.tables.values()),
             'links': lambda sheet: sorted((link.ref, link.target or '', link.location or '') for link in sheet._hyperlinks),
             'notes': lambda sheet: sorted((cell.coordinate, cell.comment.text.replace('\r\n', '\n').strip()) for cell in sheet._cells.values() if getattr(cell, 'comment', None)),
             'row heights': lambda sheet: {at: (row.height, bool(row.hidden), row.outlineLevel) for at, row in sheet.row_dimensions.items() if row.height is not None or row.hidden or row.outlineLevel},
-            'column widths': lambda sheet: {at: (round(column.width, 6), bool(column.hidden), column.outlineLevel) for at, column in sheet.column_dimensions.items() if column.customWidth or column.hidden or column.outlineLevel},
-            'page': lambda sheet: (sheet.page_setup.orientation or 'portrait', sheet.page_setup.scale or 100, sheet.page_margins.left, sheet.page_margins.top, sheet.oddHeader.center.text, sheet.oddFooter.center.text, sheet.print_area, sheet.print_title_rows),
+            'column widths': widths,
+            'page': lambda sheet: ('landscape' if sheet.page_setup.orientation == 'landscape' else 'portrait', sheet.page_setup.scale or 100, sheet.page_margins.left, sheet.page_margins.top, sheet.oddHeader.center.text, sheet.oddFooter.center.text, sheet.print_area, sheet.print_title_rows),
             'pictures and charts': lambda sheet: (len(sheet._images), len(sheet._charts)),
         }
         for name, take in simple.items():

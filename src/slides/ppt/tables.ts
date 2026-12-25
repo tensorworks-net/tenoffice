@@ -1,6 +1,6 @@
 // Tables: until 2007 a table was a group of rectangles, its cells, and lines, their borders, with a note that it is one
 // (tableProperties, MS-ODRAW 2.3.4.36). The columns and rows are where the edges of the rectangles are.
-import type { CellBorders, DrawingTable, DrawingTableCell, Frame, Group, Line, ListStyle, Shape } from '../../core/drawing/model.ts';
+import type { CellBorders, DrawingTable, DrawingTableCell, Frame, Group, Line, ListStyle, Shape, TextBody } from '../../core/drawing/model.ts';
 import { isParagraph, richText, type RichText } from '../../core/text/text.ts';
 import { mergeText } from './merge.ts';
 import { overCharacter, overParagraph } from './text-style.ts';
@@ -14,6 +14,11 @@ function edges(values: readonly number[]): number[] {
   return result;
 }
 const nearest = (list: readonly number[], value: number): number => list.reduce((best, edge, i) => (Math.abs(edge - value) < Math.abs(list[best]! - value) ? i : best), 0);
+
+const NO_STYLE = '{2D5ABB26-0587-4C30-8999-92F81FD0307C}'; // 'No Style, No Grid'
+
+// Text in cells always wraps, and rows grow with it.
+const inCell = ({ wrap: _, fit: __, ...body }: TextBody = {}): { readonly body?: TextBody } => (Object.keys(body).length ? { body } : {});
 
 const isLine = ({ geometry }: Shape): boolean => geometry !== undefined && 'preset' in geometry && geometry.preset === 'line';
 
@@ -30,7 +35,7 @@ export function readTable(group: Group, rtl: boolean): DrawingTable | undefined 
       for (let column = left; column < right; column++) {
         const [across, down] = [column > left, row > top];
         grid[row]![column] = across || down ? { text: richText(), merged: across && down ? 'both' : across ? 'across' : 'down' } : {
-          text: text ? withStyle(text, listStyle) : richText(), ...(body && Object.keys(body).length && { body }), ...(fill && { fill }),
+          text: text ? withStyle(text, listStyle) : richText(), ...inCell(body), ...(fill && { fill }),
           ...(right - left > 1 && { columnSpan: right - left }), ...(bottom - top > 1 && { rowSpan: bottom - top }),
         };
       }
@@ -47,7 +52,7 @@ export function readTable(group: Group, rtl: boolean): DrawingTable | undefined 
     else border(top, left, frame.flipH !== frame.flipV ? 'diagonalUp' : 'diagonalDown', line);
   }
   return {
-    ...(rtl && { rtl }), columns: xs.slice(1).map((x, i) => ({ id: String(i + 1), width: round(x - xs[i]!) })),
+    style: NO_STYLE, ...(rtl && { rtl }), columns: xs.slice(1).map((x, i) => ({ id: String(i + 1), width: round(x - xs[i]!) })),
     rows: grid.map((row, i) => ({ id: String(i + 1), height: round(ys[i + 1]! - ys[i]!), cells: row })),
   };
 }

@@ -36,15 +36,16 @@ for (const [file, github] of [['commonmark.txt', false], ['gfm.txt', true]] as c
   console.log(`${file}: ${count - failed.length} of ${count} as they should be${failed.length ? `\n${failed.slice(0, 40).join('\n')}` : ''}`);
 }
 
-// What makes careless parsers slow.
-const many = 50_000;
-for (const [name, text] of Object.entries({
-  brackets: '['.repeat(many), links: '[a](b)'.repeat(many / 5), nested: `${'['.repeat(many)}a${']'.repeat(many)}`, marks: '*a_ '.repeat(many), both: 'a**b'.repeat(many), ticks: Array.from({ length: 1500 }, (_, i) => `e${'`'.repeat(i)}`).join(''), quotes: '> '.repeat(many) + 'a',
-  lists: Array.from({ length: 800 }, (_, i) => `${'  '.repeat(i)}* a\n`).join(''), comments: '<!-- '.repeat(many), tags: '<a '.repeat(many), parens: `[a](${'('.repeat(many)}`, entities: '&'.repeat(many), rows: `|a|\n|-|\n${'|b|\n'.repeat(many / 5)}`, images: `${'!['.repeat(many / 10)}a${'](b)'.repeat(many / 10)}`,
-  references: Array.from({ length: many / 10 }, (_, i) => `[${i}]: /u\n`).join('\n'), names: '[a] '.repeat(many), addresses: 'www.a.b '.repeat(many / 5), mails: 'a@'.repeat(many),
-})) {
-  const start = performance.now();
-  markdownToHtml(text);
-  const ms = performance.now() - start;
-  if (ms > 500) console.log(`slow: ${name}, ${ms.toFixed(0)} ms`);
+// What makes careless parsers slow: four times as much of it may take no more than about four times as long.
+const nested = (n: number): string => Array.from({ length: Math.sqrt(n) * 4 }, (_, i) => `${'  '.repeat(i)}* a\n`).join('');
+const SLOW: Readonly<Record<string, (n: number) => string>> = {
+  brackets: (n) => '['.repeat(n), links: (n) => '[a](b)'.repeat(n / 5), nested: (n) => `${'['.repeat(n)}a${']'.repeat(n)}`, marks: (n) => '*a_ '.repeat(n), both: (n) => 'a**b'.repeat(n), quotes: (n) => `${'> '.repeat(n)}a`, lists: nested,
+  ticks: (n) => Array.from({ length: Math.sqrt(n) * 6 }, (_, i) => `e${'`'.repeat(i)}`).join(''), comments: (n) => '<!-- '.repeat(n), tags: (n) => '<a '.repeat(n), parens: (n) => `[a](${'('.repeat(n)}`, entities: (n) => '&'.repeat(n), rows: (n) => `|a|\n|-|\n${'|b|\n'.repeat(n / 5)}`,
+  images: (n) => `${'!['.repeat(n / 10)}a${'](b)'.repeat(n / 10)}`, references: (n) => Array.from({ length: n / 10 }, (_, i) => `[${i}]: /u\n`).join('\n'), names: (n) => '[a] '.repeat(n), addresses: (n) => 'www.a.b '.repeat(n / 5), mails: (n) => 'a@'.repeat(n), notes: (n) => `${'[^a]'.repeat(n / 10)}\n\n[^a]: b`,
+  lines: (n) => 'a  \n'.repeat(n / 5), titles: (n) => '[a](b "'.repeat(n / 5), angles: (n) => '[a](<b'.repeat(n / 5), escapes: (n) => '\\['.repeat(n),
+};
+const time = (text: string): number => { const start = performance.now(); markdownToHtml(text); return performance.now() - start; };
+for (const [name, make] of Object.entries(SLOW)) {
+  const [small, large] = [time(make(20_000)), time(make(80_000))];
+  if (large > 300 && large > small * 8) console.log(`slow: ${name}, ${small.toFixed(0)} ms for 20,000 and ${large.toFixed(0)} ms for 80,000`);
 }

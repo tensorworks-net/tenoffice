@@ -1,5 +1,5 @@
 // Drawings as items to paint. `paintDrawing` gives a drawing where its frame says, in the coordinates of what it is in.
-import type { DiagramFrame, Fill, Frame, Drawing, GradientFill, Group, ImageFill, Line, Shape, ShapeLook } from '../model.ts';
+import type { DiagramFrame, Effects, Fill, Frame, Drawing, GradientFill, Group, ImageFill, Line, Shape, ShapeLook } from '../model.ts';
 import { transformRect } from '../../paint/bounds.ts';
 import { invertMatrix, multiply, rectPath, solid, translation, type GroupItem, type Item, type Paint, type PathData, type Rect, type Scene } from '../../paint/scene.ts';
 import { resolveGeometry, type ResolvedGeometry } from '../geometry/shape.ts';
@@ -19,7 +19,8 @@ const present = (items: readonly (Item | undefined)[]): Item[] => items.filter((
 export const paintDrawings = (drawings: readonly Drawing[], environment: DrawingEnvironment): Scene => drawings.flatMap((drawing) => paintDrawing(drawing, environment));
 
 // Of a diagram, in its own coordinates.
-export const shapesIn = (diagram: DiagramFrame, environment: DrawingEnvironment): readonly Drawing[] => diagram.shapes ?? environment.diagram?.(diagram, environment) ?? [];
+export const shapesIn = (diagram: DiagramFrame, environment: DrawingEnvironment): readonly Drawing[] =>
+  (diagram.shapes?.length ? diagram.shapes : environment.diagram?.(diagram, environment) ?? []);
 
 // `frame` is given where it is not the drawing's own: in text, on a sheet, in a group.
 export function paintDrawing(drawing: Drawing, environment: DrawingEnvironment, frame = drawing.frame): Scene {
@@ -46,7 +47,10 @@ function contentOf(drawing: Drawing, environment: DrawingEnvironment, frame: Fra
     case 'chart': return at(environment.chart?.(drawing.chart, width, height, environment) ?? []);
     case 'table': return paintTable(drawing, environment, frame);
     case 'object': return pictured(drawing.image, drawing.look);
-    case 'ink': return pictured(drawing.image);
+    case 'ink': {
+      const item = drawing.image && imageItem(drawing.image, { x: 0, y: 0, width, height }, environment);
+      return at(item ? [item] : []);
+    }
     case 'diagram': {
       const { fill, line, effects } = drawing.background ?? {};
       const behind = drawing.background ? paintLook({ ...(fill && { fill }), ...(line && { line }), ...(effects && { effects }) }, frame, environment) : [];
@@ -71,12 +75,13 @@ function paintGroup(group: Group, frame: Frame, environment: DrawingEnvironment)
 
 function paintShape(shape: Shape, frame: Frame, environment: DrawingEnvironment): Scene {
   const look: ShapeLook = shape.backgroundFill && environment.background ? { ...shape, fill: BACKGROUND } : shape;
-  return paintLook(look, frame, environment, undefined, () => {
+  const text = (): Scene => {
     const warped = shape.body?.warp && paintWarped(shape, frame, environment);
     if (warped) return warped;
     if (environment.shapeText && (shape.text || shape.textFlow)) return shapeText(shape, frame, environment, environment.shapeText);
     return paintText(textLayout(shape, environment, frame), shape.body);
-  });
+  };
+  return shape.body?.flat ? [...paintLook(look, frame, environment), ...text()] : paintLook(look, frame, environment, undefined, text);
 }
 
 function shapeText(shape: Shape, frame: Frame, environment: DrawingEnvironment, paint: NonNullable<DrawingEnvironment['shapeText']>): Scene {
@@ -92,6 +97,7 @@ function paintLook(look: ShapeLook, frame: Frame, environment: DrawingEnvironmen
   const geometry = resolveGeometry(look.geometry, frame.width, frame.height, environment.presets), resolved = resolveLook(look, environment);
   const { effects, scene3d } = resolved, written = text?.() ?? [];
   let items = present([...fillItems(look, geometry, resolved, frame, box, environment), ...(image ? [pictureItem(image, look, geometry, box, environment)] : [])]);
+  if (effects?.value.overlay && items.length) items = [{ type: 'group', items: [...items, ...overlaid(effects.value.overlay, geometry, frame, box, effects.environment)] }];
   const bevel = items.length ? bevelEffects(scene3d, frame) : [];
   if (bevel.length) items = [{ type: 'group', items, effects: bevel }];
   items.push(...outlines(resolved.line, geometry, box, frame));
@@ -107,6 +113,12 @@ function paintLook(look: ShapeLook, frame: Frame, environment: DrawingEnvironmen
   const upright = effects ? outerEffects(effects.value, transformRect(camera ? multiply(camera, matrix) : matrix, box), effects.environment, false) : [];
   return upright.length ? [{ type: 'group', items: all, effects: upright }] : all;
 }
+
+const overlaid = ({ fill, blend }: NonNullable<Effects['overlay']>, { paths }: ResolvedGeometry, frame: Frame, box: Rect, environment: DrawingEnvironment): GroupItem[] =>
+  paths.filter((path) => path.fill !== 'none').flatMap(({ path }) => {
+    const item = unturned(path, fill, frame, box, environment);
+    return item ? [{ type: 'group', items: [item], ...(blend && { blend }) } as const] : [];
+  });
 
 function fillItems(look: ShapeLook, { paths }: ResolvedGeometry, { fill }: ResolvedLook, frame: Frame, box: Rect, environment: DrawingEnvironment): (Item | undefined)[] {
   if (!fill || fill.value.type === 'none') return [];

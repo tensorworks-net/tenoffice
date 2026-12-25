@@ -22,10 +22,11 @@ export class Story {
   #content: Inline[] = [];
   #hasText = false;                        // more than markers
   numbered = false;                        // the note that comes next has a number, not a mark of its own
+  readonly depth: number;                  // how many texts it is within
   rowOpen = false;                         // a row was begun, so that what follows is in it though it may not say so
 
-  constructor(context: ReadContext) {
-    this.#context = context;
+  constructor(context: ReadContext, depth = 0) {
+    [this.#context, this.depth] = [context, depth];
   }
 
   get isEmpty(): boolean { return !this.#hasText; }
@@ -101,14 +102,16 @@ export class Story {
     below.blocks.push(...level.blocks);
   }
 
-  // The text ends with a paragraph, whether or not the file ended it.
-  finish(props: RawParagraph = {}, mark?: RawCharacter): RichText {
+  // The text ends with a paragraph, whether or not the file ended it. One that it did not is `open` in a fragment.
+  finish(props: RawParagraph = {}, mark?: RawCharacter, isFragment = false): RichText {
+    const isOpen = isFragment && this.#hasText;
     if (this.#hasText) this.endParagraph(props, mark);
     while (this.#levels.length > 1) this.#close();
     const { blocks } = this.#levels[0]!, last = blocks.at(-1);
     if (!isParagraph(last)) {
       blocks.push(paragraph(this.#content, (props.inTable ? {} : props) as ParagraphProps, mark));
     } else if (this.#content.length) blocks[blocks.length - 1] = { ...last, content: [...last.content, ...this.#content] } as Paragraph;
+    if (isOpen) blocks[blocks.length - 1] = { ...blocks.at(-1)!, open: true } as Paragraph;
     return { blocks };
   }
 

@@ -6,6 +6,7 @@ import { writeProperties } from '../../core/document/ooxml-properties.ts';
 import type { Drawing } from '../../core/drawing/model.ts';
 import { writeColor } from '../../core/drawing/ooxml/color.ts';
 import { forPart, MediaWriter, type WriteContext } from '../../core/drawing/ooxml/context.ts';
+import { isControl, writeControls } from '../../core/drawing/ooxml/controls.ts';
 import { writeDrawings } from '../../core/drawing/ooxml/drawing.ts';
 import { writeEffects } from '../../core/drawing/ooxml/effects.ts';
 import { writeFill } from '../../core/drawing/ooxml/fill.ts';
@@ -229,13 +230,14 @@ export const writeLayoutElement = (layout: Layout, context: WriteContext): XmlEl
 // ---- what slides, layouts and masters have in common ----
 
 function writeContent(base: SlideBase, context: WriteContext): XmlElement {
-  const nothing = { x: 0, y: 0 }, none = { cx: 0, cy: 0 };
+  const nothing = { x: 0, y: 0 }, none = { cx: 0, cy: 0 }, controls = base.shapes.filter(isControl);
   return xml('p:cSld', { name: base.name },
     base.background && writeBackground(base.background, context),
     xml('p:spTree', null,
       xml('p:nvGrpSpPr', null, xml('p:cNvPr', { id: context.ids?.write('tree') ?? 1, name: '' }), xml('p:cNvGrpSpPr'), xml('p:nvPr')),
       xml('p:grpSpPr', null, xml('a:xfrm', null, xml('a:off', nothing), xml('a:ext', none), xml('a:chOff', nothing), xml('a:chExt', none))),
-      writeDrawings(base.shapes, 'p', context)));
+      writeDrawings(base.shapes.filter((drawing) => !isControl(drawing)), 'p', context)),
+    controls.length > 0 && writeControls(controls, context));
 }
 
 export function writeBackground(background: Background, context: WriteContext): XmlElement {

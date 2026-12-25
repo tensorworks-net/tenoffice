@@ -83,9 +83,9 @@ test('a code with paragraphs in it is kept as it stood', () => {
 });
 
 test('simple fields, and fields that do not end', () => {
-  const document = documentOf(p(`<w:fldSimple w:instr=" AUTHOR " w:dirty="1">${r('me')}</w:fldSimple>${char('begin')}${code('PAGE')}${r('x')}`));
+  const document = documentOf(p(`<w:fldSimple w:instr=" AUTHOR " w:dirty="1"><w:fldData>QUJD</w:fldData>${r('me')}</w:fldSimple>${char('begin')}${code('PAGE')}${r('x')}`));
   expect(outline(document)).toBe('[fieldStart]me[fieldEnd]x');
-  expect(embedOf(document, 'fieldStart')).toEqual({ type: 'fieldStart', instruction: 'AUTHOR', dirty: true });
+  expect(embedOf(document, 'fieldStart')).toEqual({ type: 'fieldStart', instruction: 'AUTHOR', dirty: true, data: 'QUJD' });
 });
 
 test('form fields', () => {

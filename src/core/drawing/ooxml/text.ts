@@ -73,6 +73,7 @@ export function readBody(element: XmlElement | undefined, context: ReadContext):
     verticalOverflow: VERTICAL_OVERFLOW.read(get('vertOverflow')),
     warp: warp && defined<NonNullable<TextBody['warp']>>({ preset: attribute(warp, 'prst') ?? 'textNoShape', adjust: readAdjustments(child(warp, 'a:avLst')) }),
     scene3d: readScene(element),
+    flat: child(element, 'a:flatTx') !== undefined || undefined,
     extra: leftover(element, context),
   });
 }
@@ -106,7 +107,8 @@ export function writeBody(body: TextBody, name: string, context: WriteContext): 
     fit?.type === 'none' && xml('a:noAutofit'),
     fit?.type === 'shape' && xml('a:spAutoFit'),
     fit?.type === 'text' && xml('a:normAutofit', { fontScale: toFraction(fit.scale), lnSpcReduction: fit.spacing === undefined ? undefined : toFraction(1 - fit.spacing) }),
-    writeScene(body.scene3d)), body.extra, context);
+    writeScene(body.scene3d),
+    body.flat && xml('a:flatTx')), body.extra, context);
 }
 
 // ---- list styles ----
@@ -160,7 +162,7 @@ export function readParagraph(element: XmlElement, context: ReadContext): Paragr
 }
 
 // Neither the end of a paragraph nor any other control character can be in a run: PowerPoint shows line ends as spaces.
-const cleanText = (text: string): string => text.replace(/[\n\r]/g, ' ').replace(/_x000B_|\v/g, LINE_BREAK).replace(/[\0-\x08\x0c-\x1f]/g, '');
+const cleanText = (text: string): string => text.replace(/\r\n?|\n|_x000B_/g, LINE_BREAK).replace(/[\0-\x08\x0c-\x1f]/g, '');
 
 export function writeParagraph(block: Paragraph, context: WriteContext): XmlElement {
   const properties = writeParagraphProps(block.props, 'a:pPr', context);
@@ -269,7 +271,7 @@ const readBullet = (element: XmlElement, context: ReadContext): Bullet =>
 
 function* writeBulletParts({ type, text, scheme, start, picture, font, color, size }: Bullet, context: WriteContext): Generator<XmlElement> {
   if (color) yield color === 'text' ? xml('a:buClrTx') : xml('a:buClr', null, writeColor(color));
-  if (size) yield 'points' in size ? xml('a:buSzPts', { val: toHundredths(size.points) }) : xml('a:buSzPct', { val: toFraction(size.relative) });
+  if (size) yield 'points' in size ? xml('a:buSzPts', { val: toHundredths(size.points) }) : size.relative === 1 ? xml('a:buSzTx') : xml('a:buSzPct', { val: toFraction(size.relative) });
   if (font !== undefined) yield font ? writeFont('a:buFont', font) : xml('a:buFontTx');
   if (type === 'none') yield xml('a:buNone');
   if (type === 'number') yield xml('a:buAutoNum', { type: scheme ?? 'arabicPeriod', startAt: start });

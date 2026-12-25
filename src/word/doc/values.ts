@@ -88,7 +88,7 @@ export function readBorder80(value: Reader): BorderLine {
   return border(type, width, paletteColor(ico), flags);
 }
 
-export const borderType = (line: BorderLine): number => {
+const borderType = (line: BorderLine): number => {
   const at = LINES.indexOf(line.style);
   return at >= 0 ? at : PICTURES.includes(line.style) ? ART + PICTURES.indexOf(line.style) : 1;
 };

@@ -2,7 +2,7 @@
 import { attribute, child, elements, textContent, xml, type XmlElement } from '../../core/package/xml.ts';
 import type { CellFormat, SheetTable } from '../model.ts';
 import { keepText, leftover, mergeExtra, sorted } from './extra.ts';
-import { attributesOf, escape, flag, isYes, plain, readFields, text, unescape, unless, writeFields, type Codec, type Fields } from './fields.ts';
+import { attributesOf, escape, escapeInline, flag, isYes, plain, readFields, text, unescape, unless, writeFields, type Codec, type Fields } from './fields.ts';
 import { readFilter, readSort, writeFilter, writeSort, type Differentials } from './filters.ts';
 import { readFormula, writeFormula } from './formula.ts';
 
@@ -50,7 +50,7 @@ function leftoverOf(root: XmlElement, columns: readonly XmlElement[]): XmlElemen
     const left = leftover(column, { attributes: [...attributesOf(COLUMN), ...Object.values(FORMATS), 'id'], children: { 'x:calculatedColumnFormula': true, 'x:totalsRowFormula': true } });
     if (!left && isCounted) return [];
     const { id = '', name = '' } = column.attributes; // a query refers to its columns by their ids
-    return [{ name: column.name, attributes: { name: escape(unescape(name)), ...(!isCounted && { id }), ...left?.attributes }, children: left?.children ?? [] }];
+    return [{ name: column.name, attributes: { name: escapeInline(unescape(name)), ...(!isCounted && { id }), ...left?.attributes }, children: left?.children ?? [] }];
   });
   if (!ofColumns.length) return rest;
   return { name: root.name, attributes: rest?.attributes ?? {}, children: [...(rest?.children ?? []), xml('x:tableColumns', null, ofColumns)] };
@@ -70,7 +70,7 @@ export function writeTable(table: SheetTable, id: number, differential: (format:
       totalsFormula !== undefined && xml('x:totalsRowFormula', null, escape(writeFormula(totalsFormula, table.name))));
     return rest ? mergeExtra(element, { name: 'extra', attributes: {}, children: [rest] }) : element;
   });
-  const element = sorted(xml('x:table', { id, name: escape(table.name), displayName: escape(table.name), ...writeFields(table, TABLE) },
+  const element = sorted(xml('x:table', { id, name: escapeInline(table.name), displayName: escapeInline(table.name), ...writeFields(table, TABLE) },
     writeFilter(table.filter, differential), writeSort(table.sort, differential), xml('x:tableColumns', { count: columns.length }, columns), table.style && xml('x:tableStyleInfo', writeFields(table.style, STYLE_OUT))));
   if (!kept) return element;
   const { name = element.attributes['name']! } = kept.attributes; // a name that differs from what is shown

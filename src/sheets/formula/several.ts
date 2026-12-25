@@ -1,7 +1,7 @@
 // Whether a formula that someone types has to be one that spills (`dynamic` in a cell). Excel makes it one if any part of
 // it may have several values where older versions took one of them, and leaves the others alone: SUM(A1:A9) and A1+1 are
 // saved as they have always been, SUM(A1:A9*2) and SORT(A1:A9) are not.
-import type { Node } from './ast.ts';
+import { chain, joinsPlaces, type Node } from './ast.ts';
 import { sameText } from './coerce.ts';
 import type { Context } from './compile.ts';
 import { tryParse } from './parse.ts';
@@ -41,10 +41,13 @@ function looksAtSeveral(node: Node, sheet: number, context: Context): boolean {
         if (part.operator === '-') return one(part.operand);
         several(part.operand, locals);
         return false;
-      case 'binary':
-        if (part.operator === ':' || part.operator === ',' || part.operator === ' ') return true;
-        one(part.left);
-        return one(part.right);
+      case 'binary': {
+        if (joinsPlaces(part.operator)) return true;
+        const { first, operations } = chain(part, ({ operator }) => !joinsPlaces(operator));
+        one(first);
+        for (const { right } of operations) one(right);
+        return false;
+      }
       case 'name': {
         const local = locals.get(part.name.toLowerCase());
         if (local !== undefined && !part.sheet) return local;

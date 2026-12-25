@@ -30,7 +30,8 @@ export const isExtended = (chart: Chart): boolean => chart.plots.some(({ type })
 
 // The chart in a part of the package, or undefined if there is none in it.
 export function readChart(part: string, from: ReadContext): Chart | undefined {
-  const context = forPart(from, part);
+  if (from.within?.includes(part)) return undefined;
+  const context: ReadContext = { ...forPart(from, part), within: [...(from.within ?? []), part] };
   const root = context.package.xml(part);
   const chart = root?.name === 'c:chartSpace' ? readChartSpace(root, context) : root?.name === 'cx:chartSpace' ? readExtendedChart(root, context) : undefined;
   if (!root || !chart) return undefined;
@@ -77,7 +78,10 @@ export function writeChart(chart: Chart, directory: string, from: WriteContext):
   if (kind === EXTENDED) from.package.set(part, kind.content, writeExtendedChart(chart, context, workbook));
   else {
     const shapes = chart.shapes?.length ? free('drawing', beside('drawings')) : undefined;
-    if (shapes) from.package.set(shapes, SHAPES, writeShapes(chart.shapes!, forPart(context, shapes)));
+    if (shapes) {
+      from.package.set(shapes, SHAPES, ''); // there may be a chart among them that has shapes too
+      from.package.set(shapes, SHAPES, writeShapes(chart.shapes!, forPart(context, shapes)));
+    }
     const drawn = shapes && xml('c:userShapes', { 'r:id': from.package.relate(part, 'chartUserShapes', shapes) });
     from.package.set(part, kind.content, writeChartSpace(chart, context, { ...(workbook && { workbook }), ...(drawn && { shapes: drawn }) }));
   }

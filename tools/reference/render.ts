@@ -204,6 +204,8 @@ class Worker {
       lenient: true,
       env: environment,
     });
+    // A program that cannot be started says nothing about the document, and must not be kept as its result.
+    if (result.code === 126 || result.code === 127) throw new Error(`${command} does not start: ${result.stderr.trim()}`);
     // Equal limits kill at once. After a warning (SIGXCPU) LibreOffice would abort, which looks like a crash of its own. Its
     // launcher turns the signal into an exit code. Running the job out of memory ends the same way.
     const overran = result.signal === 'SIGKILL' || result.code === 128 + constants.signals.SIGKILL;
@@ -394,10 +396,6 @@ export async function renderAll(
     const meta = done.has(document.sha256) ? await readMeta(settings.output, document.sha256) : undefined;
     if (!meta || options.retry?.includes(meta.status)) missing.push(document);
   }
-  const version = / (\d[\d.]*)/.exec((await run(settings.soffice, ['--version'])).stdout)?.[1] ?? 'unknown';
-  settings.log(
-    `${documents.length} documents, ${missing.length} to render with LibreOffice ${version}, ${settings.jobs} at a time`,
-  );
 
   const counts: Record<string, number> = {};
   const started = Date.now();
@@ -406,6 +404,13 @@ export async function renderAll(
     Array.from({ length: settings.jobs }, async () => new Worker(await mkdtemp(join(settings.temporary, 'render-')), settings)),
   );
   try {
+    // Asked in the same way as for a rendering, so that what is wrong with the installation shows before the first document.
+    const answer = missing.length ? await workers[0]!.limited(settings.soffice, ['--version']) : undefined;
+    const version = /LibreOffice\D* (\d[\d.]*)/.exec(answer?.stdout ?? '')?.[1] ?? 'unknown';
+    if (answer && version === 'unknown') throw new Error(`LibreOffice does not say its version: ${describe(answer)}`);
+    settings.log(
+      `${documents.length} documents, ${missing.length} to render with LibreOffice ${version}, ${settings.jobs} at a time`,
+    );
     await pool(missing, settings.jobs, async (document, index) => {
       let status: string;
       try {

@@ -159,9 +159,14 @@ const FILE_PASS = 0x2f, BOUND_SHEET = 0x85;
 // BOF of each version, FilePass, UsrExcl, FileLock, InterfaceHdr, RRDInfo, RRDHead.
 const NEVER_ENCRYPTED: ReadonlySet<number> = new Set([0x09, 0x209, 0x409, 0x809, FILE_PASS, 0x194, 0x195, 0xe1, 0x196, 0x138]);
 
+export interface OpenWorkbook {
+  (stream: Uint8Array): Uint8Array<ArrayBuffer>;
+  readonly cipher?: Rc4Cipher;             // for the stream with the properties of the document, unless it is XOR
+}
+
 // What decrypts the streams of records in a workbook, given the main one, or undefined if it has no password. The
 // other streams with records (pivot caches, revisions) are encrypted the same way.
-export function openWorkbook(workbook: Uint8Array, password?: string): ((stream: Uint8Array) => Uint8Array<ArrayBuffer>) | undefined {
+export function openWorkbook(workbook: Uint8Array, password?: string): OpenWorkbook | undefined {
   const pass = findPass(workbook);
   if (!pass) return undefined;
   const info = workbook.subarray(pass.at, pass.at + pass.length);
@@ -169,7 +174,7 @@ export function openWorkbook(workbook: Uint8Array, password?: string): ((stream:
   const view = new DataView(info.buffer, info.byteOffset, info.length);
   if (info.length > 6 && view.getUint16(0, true) === 1) {
     const cipher = openRc4(info.subarray(2), password);
-    return (stream) => overRecords(stream, cipher.stream(stream, 1024));
+    return Object.assign((stream: Uint8Array) => sealWorkbook(stream, cipher), { cipher });
   }
   // Before Excel 97 there was no choice, so the record does not say.
   const at = info.length >= 6 ? 2 : 0, array = openXor(view.getUint16(at, true), view.getUint16(at + 2, true), password);
@@ -184,6 +189,9 @@ export function openWorkbook(workbook: Uint8Array, password?: string): ((stream:
     return overRecords(stream, opened);
   };
 }
+
+// Encrypts such a stream, or decrypts it: with RC4 that is the same. The main one has its FilePass record already.
+export const sealWorkbook = (stream: Uint8Array, cipher: Rc4Cipher): Uint8Array<ArrayBuffer> => overRecords(stream, cipher.stream(stream, 1024));
 
 interface RecordAt {
   readonly type: number;

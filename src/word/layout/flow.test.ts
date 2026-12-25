@@ -5,12 +5,14 @@ import type { WordLayoutOptions } from './layout.ts';
 import { bodiesOf, lay, textsOf, wordDocument, type Parts } from './testing.ts';
 
 const lines = (count: number, name = 'l'): string => Array.from({ length: count }, (_, i) => `${name}${i + 1}`).join('\v');
-const texts = (blocks: Parameters<typeof wordDocument>[0], parts?: Parts, options?: Partial<WordLayoutOptions>): string[][] => textsOf(lay(wordDocument(blocks, parts), options));
+const texts = (blocks: Parameters<typeof wordDocument>[0], parts?: Parts, options?: Partial<WordLayoutOptions>): string[][] =>
+  textsOf(lay(wordDocument(blocks, parts), options));
 const places = (blocks: Parameters<typeof wordDocument>[0], parts?: Parts): string[][] => bodiesOf(lay(wordDocument(blocks, parts)));
 const free: ParagraphProps = { widowControl: false };
 
 test('lines go down the page and on to the next', () => {
-  expect(places([paragraph('one two three four five six'), paragraph('end')])).toEqual([['10,10 one two three four', '10,20 five six', '10,30 end']]);
+  expect(places([paragraph('one two three four five six'), paragraph('end')])).toEqual([['10,10 one two three four',
+    '10,20 five six', '10,30 end']]);
   expect(texts([paragraph(lines(12), free)])).toEqual([Array.from({ length: 10 }, (_, i) => `l${i + 1}`), ['l11', 'l12']]);
 });
 
@@ -31,7 +33,8 @@ test('lines kept together move to the next page, unless they are more than a pag
 
 test('a heading goes with the text after it, and so do headings before it', () => {
   const heading = (text: string) => paragraph(text, { keepWithNext: true });
-  expect(texts([paragraph(lines(8, 'a')), heading('h1'), heading('h2'), paragraph(lines(3, 'b'))])[1]).toEqual(['h1', 'h2', 'b1', 'b2', 'b3']);
+  expect(texts([paragraph(lines(8, 'a')), heading('h1'), heading('h2'), paragraph(lines(3, 'b'))])[1]).toEqual(['h1', 'h2', 'b1',
+    'b2', 'b3']);
 });
 
 test('a chain longer than a page breaks where it has to', () => {
@@ -40,7 +43,8 @@ test('a chain longer than a page breaks where it has to', () => {
 });
 
 test('between paragraphs the larger of the two spaces counts', () => {
-  expect(places([paragraph('a', { spaceAfter: 6 }), paragraph('b', { spaceBefore: 4 }), paragraph('c', { spaceBefore: 9 })])[0]).toEqual(['10,10 a', '10,26 b', '10,45 c']);
+  expect(places([paragraph('a', { spaceAfter: 6 }), paragraph('b', { spaceBefore: 4 }),
+    paragraph('c', { spaceBefore: 9 })])[0]).toEqual(['10,10 a', '10,26 b', '10,45 c']);
 });
 
 test('without HTML spacing both spaces count', () => {
@@ -51,7 +55,8 @@ test('without HTML spacing both spaces count', () => {
 test('paragraphs of one style can leave out the space between them', () => {
   const styles = { A: { type: 'paragraph', name: 'A' }, B: { type: 'paragraph', name: 'B' } } as const;
   const own = (style: string) => ({ style, spaceBefore: 5, spaceAfter: 5, contextualSpacing: true });
-  expect(places([paragraph('a', own('A')), paragraph('b', own('A')), paragraph('c', own('B'))], { styles })[0]).toEqual(['10,15 a', '10,25 b', '10,40 c']);
+  expect(places([paragraph('a', own('A')), paragraph('b', own('A')), paragraph('c', own('B'))],
+    { styles })[0]).toEqual(['10,15 a', '10,25 b', '10,40 c']);
 });
 
 test('space above is dropped at the top of a page the text runs on to, not after a break', () => {
@@ -68,7 +73,8 @@ test('a page break ends the page in the middle of a paragraph', () => {
 test('nothing but the mark after a page break: it stays on the page, or goes along if the document says so', () => {
   const blocks = [paragraph(`one${PAGE_BREAK}`), paragraph('two')];
   expect(texts(blocks)).toEqual([['one'], ['two']]);
-  expect(texts(blocks, { settings: { compatibility: { compatibilityMode: '15', splitPgBreakAndParaMark: true } } })).toEqual([['one'], ['', 'two']]);
+  expect(texts(blocks, { settings: { compatibility: { compatibilityMode: '15',
+    splitPgBreakAndParaMark: true } } })).toEqual([['one'], ['', 'two']]);
 });
 
 test('columns are filled one after the other', () => {
@@ -80,7 +86,8 @@ test('columns are filled one after the other', () => {
 test('columns are made equally long before a section that follows on the same page', () => {
   const two = { ...wordDocument('').section, columns: { count: 2, gap: 20 } };
   const blocks = [paragraph(lines(5, 'a'), free), paragraph('a6', { section: two }), paragraph('below')];
-  expect(places(blocks, { section: { start: 'continuous' } })).toEqual([['10,10 a1', '10,20 a2', '10,30 a3', '70,10 a4', '70,20 a5', '70,30 a6', '10,40 below']]);
+  expect(places(blocks, { section: { start: 'continuous' } })).toEqual([['10,10 a1', '10,20 a2', '10,30 a3', '70,10 a4',
+    '70,20 a5', '70,30 a6', '10,40 below']]);
 });
 
 test('a section starts on a new page, on an odd one if it says so', () => {
@@ -99,16 +106,19 @@ test('a tall header pushes the text down, unless the margin is exact', () => {
 
 test('automatic space is not put between the items of a list', () => {
   const item = (id: string): ParagraphProps => ({ spaceBefore: 'auto', spaceAfter: 'auto', list: { id, level: 0 } });
-  const tops = (...ids: string[]) => places(ids.map((id) => paragraph('x', item(id))))[0]!.map((line) => Number(/,([\d.]+)/.exec(line)![1]));
+  const tops = (...ids: string[]) => places(ids.map((id) => paragraph('x', item(id))))[0]!.map((line) =>
+    Number(/,([\d.]+)/.exec(line)![1]));
   expect(tops('1', '1', '2')).toEqual([10, 20, 44]);
 });
 
 test('a page break for which there is no room does not make a page', () => {
-  expect(textsOf(lay(wordDocument([paragraph(lines(10)), paragraph('\fa', { spaceBefore: 5 })]))).map((page) => page.at(-1))).toEqual(['', 'a']);
+  expect(textsOf(lay(wordDocument([paragraph(lines(10)), paragraph('\fa', { spaceBefore: 5 })]))).map((page) =>
+    page.at(-1))).toEqual(['', 'a']);
 });
 
 test('words are divided if the document wants it and it is known where', () => {
-  const divided = (hyphenation: object, props?: ParagraphProps) => texts([paragraph('one two three abcdefgh ABCDEFGH', props)], { settings: { hyphenation } }, { hyphenate: () => [4] })[0];
+  const divided = (hyphenation: object, props?: ParagraphProps) => texts([paragraph('one two three abcdefgh ABCDEFGH', props)],
+    { settings: { hyphenation } }, { hyphenate: () => [4] })[0];
   expect(divided({ auto: true })).toEqual(['one two three abcd-', 'efgh ABCDEFGH']);
   expect(divided({})).toEqual(['one two three', 'abcdefgh ABCDEFGH']);
   expect(divided({ auto: true }, { suppressHyphens: true })).toEqual(divided({}));

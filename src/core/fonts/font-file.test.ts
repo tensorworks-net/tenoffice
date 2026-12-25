@@ -80,9 +80,11 @@ describe('a font file', () => {
   test('in a WOFF', () => {
     const all = [...tables()], packed = all.map(([, data]) => zlib(data));
     let at = 44 + 20 * all.length;
-    const directory = all.flatMap(([key, data],
-      i) => { const entry = [...tag(key), ...u32(at, Math.min(packed[i]!.length, data.length), data.length, 0)];
-      at += Math.min(packed[i]!.length, data.length); return entry; });
+    const directory = all.flatMap(([key, data], i) => {
+      const length = Math.min(packed[i]!.length, data.length), entry = [...tag(key), ...u32(at, length, data.length, 0)];
+      at += length;
+      return entry;
+    });
     const woff = Uint8Array.from([...tag('wOFF'), ...u32(0x00010000, 0), ...u16(all.length, 0), ...new Array<number>(28).fill(0),
       ...directory, ...all.flatMap(([, data], i) => [...(packed[i]!.length < data.length ? packed[i]! : data)])]);
     expect(seen(readFonts(woff)[0]!.shape('AVfi'))).toEqual(seen(font().shape('AVfi')));
@@ -92,9 +94,13 @@ describe('a font file', () => {
     expect(() => readFonts(Uint8Array.from([...tag('wOF2'), ...new Array<number>(20).fill(0)]))).toThrow(/WOFF2/);
     for (let length = 12; length < file.length; length += 7) {
       try {
-        for (const cut of readFonts(file.slice(0, length))) { cut.shape('AVfi A\u0301'); cut.outline(7); cut.outline(3); }
+        for (const cut of readFonts(file.slice(0, length))) {
+          cut.shape('AVfi A\u0301');
+          cut.outline(7);
+          cut.subset([3, 7]);
+        }
       } catch (error) {
-        expect([length, error instanceof FontError || error instanceof RangeError]).toEqual([length, true]);
+        expect([length, error]).toEqual([length, expect.any(FontError)]);
       }
     }
   });

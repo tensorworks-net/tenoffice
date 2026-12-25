@@ -227,6 +227,11 @@ export function writeRich(out: Writer, element: XmlElement, book: Pick<Book, 'fo
 
 const RICH_TEXT: Field = custom((reader, { element }, book) => readRich(reader, element, book), (out, { element }, book) => writeRich(out, element, book));
 
+export const STRING_SHAPES: readonly Shape[] = [
+  many(159, 160, 'x:sst'),
+  one(19, 'x:si', [RICH_TEXT]),
+];
+
 export const COMMENT_SHAPES: readonly Shape[] = [
   many(628, 629, 'x:comments'),
   many(630, 631, 'x:authors'),

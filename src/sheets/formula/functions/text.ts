@@ -1,6 +1,6 @@
 // Text functions. Characters are counted as Excel does, in UTF-16.
 import type { CellError } from '../../model.ts';
-import { formatValue } from '../../number/index.ts';
+import { formatValue, isDateCode } from '../../number/index.ts';
 import { constantText } from '../print.ts';
 import { toNumber, toText } from '../coerce.ts';
 import { readNumber } from '../input.ts';
@@ -259,7 +259,8 @@ export const functions: Functions = {
     const number = typeof value === 'string' ? readNumber(value, date1904)?.value ?? value : value ?? 0;
     if (format === '') return '';
     const shown = formatValue(number, format, { date1904 });
-    return shown.overflow ? VALUE : shown.text;
+    if (!shown.overflow) return shown.text;
+    return isDateCode(format) ? VALUE : formatValue(number).text; // it has only sections for other numbers: [<10]
   }),
   FIXED: fn([number, omittable(integer), optional(logical)], (value, digits = 2, plain = false) => (digits > 127 ? VALUE : fixed(value, digits, plain))),
   DOLLAR: dollar,

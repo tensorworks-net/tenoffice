@@ -82,7 +82,9 @@ export function levelsOf(kind: number, own: Styles, all: Styles, defaults: PptLe
   return Array.from({ length: LEVELS }, (_, level) => chain.reduce((under, style) => overPptLevel(under, style?.[level]), defaults));
 }
 
-export const asListStyle = (levels: readonly PptLevel[]): ListStyle => ({ levels: levels.map(({ paragraph, character }) => ({ paragraph: settle(paragraph), character })) });
+export const asListStyle = (levels: readonly PptLevel[]): ListStyle => ({
+  levels: levels.map(({ paragraph, character: { emboss, ...character } }) => ({ paragraph: settle(paragraph), character: { ...character, ...(emboss && { emboss }) } })),
+});
 
 export const wholeStyle = (kind: number, own: Styles, all: Styles, defaults: PptLevel): ListStyle => asListStyle(levelsOf(kind, own, all, defaults));
 

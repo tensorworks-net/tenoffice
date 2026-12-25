@@ -14,6 +14,7 @@ import { writeConditions, writeValidations } from './conditions.ts';
 import { writeFilter, writeTables } from './filters.ts';
 import { writeSheetDrawings, type DrawingTarget } from './drawings.ts';
 import type { Kept } from './kept.ts';
+import type { Losses } from './losses.ts';
 import { fits, writeRange, writeRanges } from './ranges.ts';
 import type { StringTable } from './strings.ts';
 import { writeFeatures, writeHeaderFooter, writePage, writeProtection, writeTab, writeView } from './view.ts';
@@ -21,6 +22,7 @@ import { writeFeatures, writeHeaderFooter, writePage, writeProtection, writeTab,
 // What the sheets of a workbook share.
 export interface SheetTarget extends DrawingTarget {
   readonly strings: StringTable;
+  readonly losses: Losses;
   readonly places: (readonly [at: number, position: number])[]; // numbers that are positions, to be moved by what comes in front
   readonly tableNumber: (table: SheetTable) => number;
   readonly kept: Kept;
@@ -33,11 +35,11 @@ const MOST_MERGES = 1027;
 export const usualHeight = ({ size = 10 }: CellFont): number => (size === 10 ? 12.75 : size === 11 ? 15 : Math.round(size * 1.3 * 4) / 4);
 
 export function writeSheet(target: SheetTarget, sheet: Sheet, index: number): void {
-  const { records, workbook, palette, places, styles, links, tableNumber, kept, headerPictures } = target, { out } = records;
+  const { records, workbook, palette, places, styles, links, losses, tableNumber, kept, headerPictures } = target, { out } = records;
   const { page = {}, view = {}, defaults = {}, outline = {}, merges = [], links: hyperlinks = [], code, type, id } = sheet;
   if (type === 'chartsheet') return writeChartSheet(target, sheet, index, index === (workbook.activeSheet ?? 0));
   const table = new RecordWriter(), cells = new CellWriter({ ...target, records: table }, sheet, index), blocks = cells.writeRows(), { used } = cells;
-  const own = new CellWriter(target, sheet, index), rules = { records, links, styles };
+  const own = new CellWriter(target, sheet, index), rules = { records, links, styles, losses };
   writeBof(records, type === 'macro' ? MACRO_SHEET : WORKSHEET);
   const start = out.length + 4;
   records.record(RECORD.Index, (out) => out.u32(0).u32(used?.top ?? 0).u32(used ? used.bottom + 1 : 0).zeros(4 + blocks.length * 4));
@@ -54,7 +56,7 @@ export function writeSheet(target: SheetTarget, sheet: Sheet, index: number): vo
     | (page.fitWidth !== undefined || page.fitHeight !== undefined ? 0x100 : 0));
   writePage(records, page);
   const background = sheet.background === undefined ? undefined : workbook.media[sheet.background];
-  if (background) writeBitmap(records, background);
+  if (background && !writeBitmap(records, background)) losses.add('background');
   writeProtection(records, sheet);
   const columnsAt = out.length;
   records.value(RECORD.DefColWidth, defaults.baseColumnWidth ?? 8);
@@ -92,9 +94,10 @@ export function writeSheet(target: SheetTarget, sheet: Sheet, index: number): vo
   records.record(RECORD.EOF);
 }
 
-function writeBitmap(records: RecordWriter, media: Media): void {
-  const out = new Writer();
-  if (writeBackground(out, media)) records.pieces(RECORD.BkHim, out.done);
+function writeBitmap(records: RecordWriter, media: Media): boolean {
+  const out = new Writer(), isWritten = writeBackground(out, media);
+  if (isWritten) records.pieces(RECORD.BkHim, out.done);
+  return isWritten;
 }
 
 // What the model has once for the workbook, every sheet says.

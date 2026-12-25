@@ -44,8 +44,9 @@ ECMA-376 part 1 §17, as Word does it according to [MS-OI29500], and where those
 - [x] Header rows on every page, together at least where they begin; rows that break across pages, and that may not. Widow control in cells from Word 2013 on
 - [x] Tables in cells, alignment, indents, right-to-left tables
 - [x] Tables that float, in headers too, with their footnotes, and across pages: the next part is at the top of the page, unless `doNotBreakWrappedTables`
+- [x] Header rows of tables that float are repeated only if the table leaves no room for text beside it. Two files by Word show the one, users' reports about Word the other; that the width decides is our reading of both
 - [ ] Text beside the first part of such a table (`allowTextAfterFloatingTableBreak`): it goes with the last part
-- [x] Text that runs down and up in cells; letters of East Asia stay upright in `tbRl`
+- [x] Text that runs down and up in cells; letters of East Asia stay upright in `tbRl`, and in the cells of a section that runs down
 - [-] Pages of a table side by side: Word has none
 
 ## What floats (§20.4)
@@ -55,6 +56,7 @@ ECMA-376 part 1 §17, as Word does it according to [MS-OI29500], and where those
 - [x] Behind and before the text, by z-order; in headers (the body goes around them), in cells, in notes
 - [x] Objects that must not overlap move down
 - [x] Gaps beside objects that are too narrow for text: under 54 points here. Word's own limit is between 48 and 58; empty paragraphs go into narrower ones
+- [x] A cell reaches as far down as what floats in it, if text goes around that; the row goes to the next page if it does not fit
 - [x] Horizontal rules (`o:hr`): width in percent of the column, alignment
 - [x] Something found late moves text above it on the page; an anchor that is pushed to the next page takes its object along
 - [~] `through`: text does not go into holes of the polygon, as with `tight`

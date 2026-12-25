@@ -145,7 +145,7 @@ function lookOf({ fill, line, effects, blackWhite }: Look, host: Host, groupFill
   };
 }
 
-type ColorName = 'fillColor' | 'fillBackColor' | 'lineColor' | 'shadowColor';
+type ColorName = 'fillColor' | 'fillBackColor' | 'lineColor' | 'shadowColor' | 'pictureTransparent' | 'pictureRecolor';
 
 // A color, and the one of the scheme that it was made from if there is a word for the change.
 function colorOf(name: ColorName, color: Color, host: Host): ArtProps {
@@ -245,8 +245,10 @@ function shadowOf(shadow: NonNullable<Effects['outerShadow']>, host: Host): ArtP
 
 export function imageOf(image: ImageFill, host: Host): ArtProps {
   const { crop, changes = [] } = image, media = host.pictures.add(image.media);
-  const light = changes.find((change) => change.type === 'luminance');
+  const light = changes.find((change) => change.type === 'luminance'), duotone = changes.find((change) => change.type === 'duotone');
+  const seeThrough = changes.find((change) => change.type === 'recolor' && change.to.changes?.some(([kind, value]) => kind === 'alpha' && value === 0));
   return {
+    ...(seeThrough?.type === 'recolor' && colorOf('pictureTransparent', seeThrough.from, host)), ...(duotone?.type === 'duotone' && colorOf('pictureRecolor', duotone.colors[1], host)),
     ...(media !== undefined && { pib: media }), ...(image.url && { pibName: image.url, pibFlags: 0x0a }),
     ...(crop && { cropFromLeft: crop.left, cropFromTop: crop.top, cropFromRight: crop.right, cropFromBottom: crop.bottom }),
     ...(changes.some(({ type }) => type === 'grayscale') && { fPictureGray: true }), ...(changes.some(({ type }) => type === 'threshold') && { fPictureBiLevel: true }),

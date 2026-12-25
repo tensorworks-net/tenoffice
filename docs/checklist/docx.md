@@ -54,7 +54,6 @@ ECMA-376 part 1 §17 with Microsoft's additions ([MS-DOCX]), as Word does it acc
 - [-] Rich text bound by `w15:dataBinding`, a whole document within the custom XML: kept as it is
 - [x] Old form fields: text, checkbox, list, with all of their properties
 - [x] Fields, simple and complex, nested, with paragraphs in their code, locked, dirty, with data
-- [~] The data of a simple field (`w:fldSimple/w:fldData`) is left out, with a warning. No program is known to write any
 
 ## Sections and settings (§17.6, §17.15)
 
@@ -92,7 +91,7 @@ ECMA-376 part 1 §17 with Microsoft's additions ([MS-DOCX]), as Word does it acc
 
 ## Numbers of lists
 
-- [x] All 60 values of ST_NumberFormat, and custom formats
+- [x] All values of ST_NumberFormat, and custom formats
 - [x] Levels, restarts, starts and overrides, legal numbering, lists by style, lists that share a definition
 - [x] Lists that begin again in each section (`w15:restartNumberingAfterBreak`)
 - [x] Paragraphs whose mark is deleted do not count; the numbers go through tables and content controls

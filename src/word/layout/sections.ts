@@ -64,7 +64,8 @@ export function marginBox(props: SectionProps, number: number, settings: Setting
   else if (props.rtl && !mirrored || props.gutterSide === 'right') right += gutter;
   else left += gutter;
   if (mirrored && number % 2 === 0) [left, right] = [right, left];
-  return { x: left, y: top, width: Math.max(props.width - left - right, 1), height: Math.max(props.height - top - Math.abs(props.marginBottom), 1) };
+  return { x: left, y: top, width: Math.max(props.width - left - right, 1),
+    height: Math.max(props.height - top - Math.abs(props.marginBottom), 1) };
 }
 
 export interface ColumnBox {

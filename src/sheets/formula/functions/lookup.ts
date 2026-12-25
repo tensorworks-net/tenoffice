@@ -2,38 +2,48 @@
 import { MAX_COLUMNS, MAX_ROWS } from '../../grid.ts';
 import { areaName, columnName, prefixName, scanR1C1 } from '../../refs.ts';
 import type { CellError } from '../../model.ts';
+import { toLogical, toNumber } from '../coerce.ts';
 import {
   any, type At, type Functions, fn, fnAt, integer, logical, matrix, omittable, optional, type Param, raw, rawArray, reference, text, toMatrix, variadicAt,
 } from '../signature.ts';
 import { type Area, isError, Matrix, NA, Reference, REF, type Result, VALUE, type Value } from '../values.ts';
-import { compareAll, findDescending, findExact, findNearest, findNothing, findSorted, type Line, lineOf, scan, type Table, tableOf } from './finding.ts';
+import { compareAll, findDescending, findExact, findNearest, findSorted, type Line, lineOf, scan, type Table, tableOf } from './finding.ts';
 import { regex } from './regex.ts';
 
 const look: Param<Table> = { takes: 'range', convert: tableOf };
 // One value is no table.
 const wide: Param<Table> = { ...look, convert: (result, at) => (result instanceof Reference || result instanceof Matrix || isError(result) ? tableOf(result, at) : VALUE) };
 
-function inTable(at: At, value: Value, table: Table, index: number, sorted: Value, down: boolean): Value {
+function inTable(at: At, value: Value, table: Table, wanted: Value, isSorted: Value, down: boolean): Value {
   if (isError(value)) return value;
+  const sorted = toLogical(isSorted), index = toNumber(wanted, at.book.date1904);
   if (isError(sorted)) return sorted;
-  if (index < 1) return VALUE;
-  if (index > (down ? table.columns : table.rows)) return REF;
   const line = lineOf(table, down);
-  const place = sorted === false || sorted === 0 || sorted === null ? findExact(line, value, at) : findSorted(line, value);
-  return place < 0 ? NA : down ? table.at(place, index - 1) : table.at(index - 1, place);
+  const place = sorted ? findSorted(line, value) : findExact(line, value, at);
+  if (place < 0) return NA;
+  if (isError(index)) return REF;          // whatever is wrong with it
+  if (index < 1) return VALUE;
+  if (index >= (down ? table.columns : table.rows) + 1) return REF;
+  return down ? table.at(place, Math.trunc(index) - 1) : table.at(Math.trunc(index) - 1, place);
 }
 
 // The row or column that a table with only one of them is; undefined for others.
 const onlyLine = (table: Table): Line | undefined => (table.columns === 1 ? lineOf(table, true) : table.rows === 1 ? lineOf(table, false) : undefined);
 
 // For XLOOKUP and XMATCH an empty cell is a value like others, and the greatest of all.
+function placeOfNothing(line: Line, last: boolean): number {
+  if (last && line.filled < line.length) return line.length - 1;
+  const place = scan(line, (other) => other === null, last);
+  return place < 0 && line.filled < line.length ? line.filled : place;
+}
+
 function placeOf(at: At, value: Value, line: Line, match = 0, search = 1): number | CellError {
   if (isError(value)) return value;
   if (![-1, 0, 1, 2, 3].includes(match) || ![-2, -1, 1, 2].includes(search)) return VALUE;
   const last = search === -1;
   const halving = Math.abs(search) === 2;
   if (match >= 2 && halving) return VALUE;
-  const empty = value === null ? findNothing(line, last) : -1;
+  const empty = value === null ? placeOfNothing(line, last) : -1;
   if (empty >= 0) return empty;
   if (match === 2) return value === null ? -1 : findExact(line, value, at, { last });
   if (match === 3) {
@@ -67,16 +77,19 @@ function part(at: At, source: Result, row: number, column: number, rows: number,
   return rows === 1 && columns === 1 ? values.at(row, column) : Matrix.build(rows, columns, (r, c) => values.at(row + r, column + c));
 }
 
-function index(at: At, source: Result, row = 0, column?: number, area = 1): Result {
+function index(at: At, source: Result, place?: number, column?: number, area = 1): Result {
   if (isError(source)) return source;
+  let row = place ?? 0;
   const areas = source instanceof Reference ? source.areas : [];
   if (area < 1 || area > Math.max(1, areas.length)) return REF;
   const from = source instanceof Reference ? new Reference([areas[area - 1]!]) : source;
   const table = tableOf(from, at);
   if (isError(table)) return table;
   if (column === undefined && table.rows === 1 && table.columns > 1) [row, column] = [1, row]; // in a single row the number is that of the column
+  const isUnclear = column === undefined && place !== undefined && source instanceof Reference && table.rows > 1 && table.columns > 1;
   column ??= table.columns === 1 ? 1 : 0;
   if (row < 0 || column < 0) return VALUE;
+  if (isUnclear) return REF;
   if (row > table.rows || column > table.columns) return REF;
   return part(at, from, Math.max(0, row - 1), Math.max(0, column - 1), row ? 1 : table.rows, column ? 1 : table.columns);
 }
@@ -101,8 +114,8 @@ function indirect(at: At, source: string, a1 = true): Result {
 }
 
 export const functions: Functions = {
-  VLOOKUP: fnAt([any, wide, integer, optional(any)], (at, value, table, column, sorted = true) => inTable(at, value, table, column, sorted, true)),
-  HLOOKUP: fnAt([any, wide, integer, optional(any)], (at, value, table, row, sorted = true) => inTable(at, value, table, row, sorted, false)),
+  VLOOKUP: fnAt([any, wide, any, optional(any)], (at, value, table, column, sorted = true) => inTable(at, value, table, column, sorted, true)),
+  HLOOKUP: fnAt([any, wide, any, optional(any)], (at, value, table, row, sorted = true) => inTable(at, value, table, row, sorted, false)),
   MATCH: fnAt([any, look, optional(integer)], (at, value, table, type = 1) => {
     if (isError(value)) return value;
     const line = onlyLine(table);

@@ -1,6 +1,6 @@
 // Comments, which PowerPoint 2002 added (Comment10Container, MS-PPT 2.5.18): who, what, when and where.
 import { bytes, findRecord, records, utf16, writeContainer, writeRecord, type OleRecord } from '../../core/ole/records.ts';
-import { richText } from '../../core/text/text.ts';
+import { plainText, richText } from '../../core/text/text.ts';
 import type { CommentAuthor, SlideComment } from '../model.ts';
 import { points, T, units } from './names.ts';
 import { stringAt } from './tags.ts';
@@ -41,7 +41,8 @@ function readTime(view: DataView, at: number): string | undefined {
   return `${two(year, 4)}-${two(month)}-${two(day)}T${two(hour)}:${two(minute)}:${two(second)}.${two(thousandths, 3)}`;
 }
 
-export function writeComments(comments: readonly SlideComment[], authors: Readonly<Record<string, CommentAuthor>>, text: (comment: SlideComment) => string): Uint8Array[] {
+// Answers are comments like others here.
+export function writeComments(comments: readonly SlideComment[], authors: Readonly<Record<string, CommentAuthor>>): Uint8Array[] {
   const last = new Map<string, number>();
   return comments.map((comment) => {
     const { author, id, date = '', x = 0, y = 0 } = comment, { name = '', initials = '' } = authors[author] ?? {};
@@ -50,7 +51,7 @@ export function writeComments(comments: readonly SlideComment[], authors: Readon
     const [year = 1601, month = 1, day = 1, hour = 0, minute = 0, second = 0, thousandths = 0] = date.split(/\D+/).filter(Boolean).map(Number);
     const weekday = new Date(Date.UTC(year, month - 1, day)).getUTCDay() || 0;
     return writeContainer(T.Comment, [
-      writeRecord(T.String, utf16(name)), writeRecord(T.String, utf16(text(comment)), { instance: 1 }), writeRecord(T.String, utf16(initials), { instance: 2 }),
+      writeRecord(T.String, utf16(name)), writeRecord(T.String, utf16(plainText(comment.text).replaceAll('\n', '\r')), { instance: 1 }), writeRecord(T.String, utf16(initials), { instance: 2 }),
       writeRecord(T.CommentAtom, bytes('i4 u2 u2 u2 u2 u2 u2 u2 u2 i4 i4', index, year, month, weekday, day, hour, minute, second, thousandths, units(x), units(y))),
     ]);
   });

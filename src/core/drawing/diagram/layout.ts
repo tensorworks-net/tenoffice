@@ -7,13 +7,13 @@ import { resolveGeometry } from '../geometry/shape.ts';
 import type { ReadContext } from '../ooxml/context.ts';
 import { readLook, readStyle } from '../ooxml/look.ts';
 import type { DrawingEnvironment } from '../paint/environment.ts';
-import { boxesOf, type Box } from './boxes.ts';
-import { chosen, constrain, isEquality, valueOf, within } from './constraints.ts';
+import { asLaidOut, boxesOf, changed, type Box } from './boxes.ts';
+import { chosen, constrain, isEquality, lengthOf, valueOf, within } from './constraints.ts';
 import { readData } from './data.ts';
 import { connect, type Connection } from './lines.ts';
 import { readLooks } from './looks.ts';
 import { place, rowSize } from './place.ts';
-import { heightOf, layOutText, readBoxText, sizesOf, widestWord, type BoxText, type Sizes } from './text.ts';
+import { heightOf, layOutText, longestWords, readBoxText, saidSizes, sizesOf, widthOf, type BoxText, type Sizes, type Word } from './text.ts';
 import { isTree, placeTree } from './tree.ts';
 
 export interface DiagramSource {
@@ -37,7 +37,9 @@ export function placeBoxes(source: DiagramSource, width: number, height: number,
   const all = [root, ...within(root)], texts = new Map<Box, BoxText>();
   for (const box of all) {
     const text = box.shape && box.algorithm === 'tx' ? readBoxText(box, source.context) : undefined;
-    if (text) texts.set(box, text);
+    if (!text) continue;
+    texts.set(box, text);
+    for (const [type, size] of saidSizes(text)) box.said.set(type, size);
   }
   const looks = readLooks(source.colors, source.style, environment.colors);
   solve(root, texts, width, height, environment, ({ label }) => looks.of(label, 0, 1).style ?? {});
@@ -53,6 +55,7 @@ const PASSES = 5;                          // each makes rows smaller that did n
 class Growth {
   readonly #ways = { w: new Set<Box>(), h: new Set<Box>() };
   add(box: Box, way: 'w' | 'h'): void { this.#ways[way].add(box); }
+  get any(): boolean { return this.#ways.w.size + this.#ways.h.size > 0; }
   // A row in a row gives what it is too wide on to that, and is as long as what is in it if nothing is said.
   has(box: Box, way: 'w' | 'h'): boolean {
     return this.#ways[way].has(box) || (box.algorithm === 'lin' && box.parent?.algorithm === 'lin' && (!box.values.has(way) || (way === 'h') !== /^from[TB]$/.test(box.parameters['linDir'] ?? '')));
@@ -66,27 +69,30 @@ function solve(root: Box, texts: ReadonlyMap<Box, BoxText>, width: number, heigh
     const targets = chosen(box, { who, ...(forName && { name: forName }), ...(ptType && ptType !== 'all' && { points: ptType }) });
     if ((type === 'h' || type === 'w') && val === 'INF') for (const one of targets) grows.add(one, type);
     if (FONT.test(type)) {
-      for (const one of targets) if (texts.has(one)) fonts.add(one);
+      for (const one of targets) if (texts.has(one) && !one.said.has('primFontSz')) fonts.add(one);
       if (who !== 'self') containers.push({ box, targets });
     }
   }
 
+  // Whether boxes are as large as their letters say.
+  const follows = grows.any || all.some(({ constraints }) => constraints.some(({ type, from }) => !FONT.test(type) && !type.endsWith('Marg') && from && FONT.test(from.type)));
+
   // The text of a box as it is now, in a shape of its kind.
   const shapeFor = (box: Box, sizes = sizesOf(box, texts.get(box)!)): Shape => ({ type: 'shape', id: '', geometry: geometryOf(box), style: styleOf(box), ...layOutText(box, texts.get(box)!, sizes) });
-  const words = new Map<Box, number>();    // the widest word, at a size of 100
+  const words = new Map<Box, readonly Word[]>();
   const fits = (box: Box, sizes: Sizes): boolean => {
     // The margins go by the letters.
     if (box.values.has('primFontSz')) box.values.set('primFontSz', sizes.primary); else box.values.set('secFontSz', sizes.primary);
     constrain(box, ({ type, of, from }) => type.endsWith('Marg') && of.who === 'self' && from !== undefined && FONT.test(from.type));
-    const shape = shapeFor(box, sizes), room = roomOf(box, environment), { insetLeft = 0, insetRight = 0 } = shape.body ?? {}, { primary, secondary } = sizes;
-    let widest = words.get(box);
-    if (widest === undefined) words.set(box, widest = widestWord(shapeFor(box, { primary: 100, secondary: (100 * secondary) / primary }), environment));
-    return (widest * primary) / 100 <= room.width - insetLeft - insetRight + 0.5 && heightOf({ ...shape, geometry: { preset: 'rect' } }, room.width, environment) <= room.height + 0.5;
+    const text = texts.get(box)!, shape = shapeFor(box, sizes), room = roomOf(box, environment), { insetLeft = 0, insetRight = 0 } = shape.body ?? {};
+    let longest = words.get(box);
+    if (!longest) words.set(box, longest = longestWords(shapeFor(box, { primary: 100, secondary: 100 }), text, environment));
+    return widthOf(longest, box, text, sizes) <= room.width - insetLeft - insetRight + 0.5 && heightOf({ ...shape, geometry: { preset: 'rect' } }, room.width, environment) <= room.height + 0.5;
   };
 
   let short = new Set<Box>();              // those with too little room for what is in them, which only smaller letters help
   const run = (): void => {
-    for (const box of all) { box.scaleX = 1; box.scaleY = 1; box.least.h = 0; }
+    for (const box of all) { box.scaleX = 1; box.scaleY = 1; box.least.h = 0; box.limits.delete('w'); box.limits.delete('h'); }
     const size = (): void => {
       for (const box of all) { box.values.clear(); box.owners.clear(); box.sayers.clear(); box.absent.clear(); box.width = 0; box.height = 0; }
       root.values.set('w', width);
@@ -114,12 +120,14 @@ function solve(root: Box, texts: ReadonlyMap<Box, BoxText>, width: number, heigh
           smaller.set(owner, way === 'w' ? { ...least, x: Math.min(least.x, by) } : { ...least, y: Math.min(least.y, by) });
         }
       }
-      if (!smaller.size) break;
+      let limited = false;
+      for (const box of all) if (box.algorithm === 'composite' && limitTied(box)) limited = true;
+      if (!smaller.size && !limited) break;
       for (const [box, { x, y }] of smaller) { box.scaleX *= x; box.scaleY *= y; }
     }
     position(root);
     toWhole(root, 0, 0);
-    for (const box of all) if (box.algorithm === 'conn') join(box);
+    for (const box of all) if (box.algorithm === 'conn') join(box, environment);
   };
 
   run();
@@ -127,34 +135,40 @@ function solve(root: Box, texts: ReadonlyMap<Box, BoxText>, width: number, heigh
     let changed = false;
     for (const { box, targets } of containers) {
       if (!short.has(box) || !targets.length) continue;
-      let low = LEAST, high = Math.max(...targets.map((one) => one.values.get('primFontSz') ?? one.values.get('secFontSz') ?? 65));
+      const low = LEAST, high = Math.max(...targets.map((one) => one.values.get('primFontSz') ?? one.values.get('secFontSz') ?? 65));
       if (high <= low) continue;
       // The largest size at which there is room. If there is none at all, sizes have nothing to do with it.
       const limit = (size: number): void => { for (const one of targets) for (const type of ['primFontSz', 'secFontSz']) one.limits.set(type, size); run(); };
       const before = targets.map((one) => new Map(one.limits));
       limit(low);
       if (short.has(box)) { targets.forEach((one, i) => { one.limits.clear(); for (const [type, size] of before[i]!) one.limits.set(type, size); }); run(); continue; }
-      while (high - low > 1) { const middle = Math.floor((low + high) / 2); limit(middle); if (short.has(box)) high = middle; else low = middle; }
-      limit(low);
+      limit(largest(low, high, (size) => { limit(size); return !short.has(box); }));
       changed = true;
     }
     for (const group of together(fonts)) {
-      let size = Math.min(...group.map((box) => sizesOf(box, texts.get(box)!).primary));
-      const start = size;
-      for (const box of group) {
-        const { primary, secondary } = sizesOf(box, texts.get(box)!), sized = (at: number): Sizes => ({ primary: at, secondary: Math.max(1, Math.round((at * secondary) / primary)) });
-        if (size <= LEAST || fits(box, sized(size))) continue;
-        let low = LEAST, high = size;
-        while (high - low > 1) { const middle = Math.floor((low + high) / 2); if (fits(box, sized(middle))) low = middle; else high = middle; }
-        size = low;
-      }
-      if (size === start) continue;
-      for (const { limits, values } of group) { limits.set('primFontSz', size); if (values.has('secFontSz') && !values.has('primFontSz')) limits.set('secFontSz', size); }
+      const start = Math.min(...group.map((box) => sizesOf(box, texts.get(box)!).primary));
+      const holds = (size: number): boolean => group.every((box) => {
+        const { primary, secondary } = sizesOf(box, texts.get(box)!);
+        return fits(box, { primary: size, secondary: Math.max(1, Math.round((size * secondary) / primary)) });
+      });
+      const limit = (size: number): void => { for (const { limits, values } of group) { limits.set('primFontSz', size); if (values.has('secFontSz') && !values.has('primFontSz')) limits.set('secFontSz', size); } };
+      if (start <= LEAST || holds(start)) continue;
+      const size = largest(LEAST, start, (at) => {
+        if (follows) { limit(at); run(); }
+        return holds(at);
+      });
+      limit(size);
       changed = true;
     }
     if (!changed) break;
     run();
   }
+}
+
+// The largest whole number from `low`, which is taken to do, to below `high`, which does not.
+function largest(low: number, high: number, does: (size: number) => boolean): number {
+  while (high - low > 1) { const middle = Math.floor((low + high) / 2); if (does(middle)) low = middle; else high = middle; }
+  return low;
 }
 
 // Sizes from the outside in: what no constraint says is as large as the box around it.
@@ -164,7 +178,7 @@ function resolve(box: Box): void {
   // Both sides say the length as well.
   const between = (start: string, end: string): number | undefined => { const [from, to] = [values.get(start), values.get(end)]; return from !== undefined && to !== undefined ? to - from : undefined; };
   const { width: outerWidth, height: outerHeight } = parent?.inner ?? parent ?? { width: 0, height: 0 };
-  let wide = finite(values.has('w') ? Math.max(values.get('w')!, box.least.w) : between('l', 'r')) ?? outerWidth, high = finite(values.has('h') ? Math.max(values.get('h')!, box.least.h) : between('t', 'b')) ?? outerHeight;
+  let wide = finite(lengthOf(box, 'w') ?? between('l', 'r')) ?? outerWidth, high = finite(lengthOf(box, 'h') ?? between('t', 'b')) ?? outerHeight;
   // A space that nobody has given a size takes none.
   if (box.algorithm === 'sp' && !box.shape?.attributes['type'] && parent?.algorithm !== 'composite') [wide, high] = [values.has('w') ? wide : 0, values.has('h') ? high : 0];
   const scaleX = changed(box, 'custScaleX') ?? 1, scaleY = changed(box, 'custScaleY') ?? 1, isFixed = ratio > 0 && wide > 0 && high > 0;
@@ -187,19 +201,29 @@ function resolve(box: Box): void {
   for (const one of box.children) resolve(one);
 }
 
-// What somebody changed on a single box: numbers in thousandths of a percent.
-const changed = ({ written }: Box, name: string): number | undefined => { const value = Number(written?.settings[name] ?? NaN) / 100000; return Number.isFinite(value) ? value : undefined; };
-
 // How far it was moved: by parts of its own size, and by parts of that of the box next to it.
 function movedBy(box: Box): { readonly x: number; readonly y: number } {
-  const { children = [] } = box.parent ?? {}, next = children[children.indexOf(box) + 1];
+  const { children = [] } = box.parent ?? {}, next = children[children.indexOf(box) + 1], own = asLaidOut(box), beside = next ? asLaidOut(next) : own;
   return {
-    x: (changed(box, 'custLinFactX') ?? 0) * box.width + (changed(box, 'custLinFactNeighborX') ?? 0) * (next?.width || box.width),
-    y: (changed(box, 'custLinFactY') ?? 0) * box.height + (changed(box, 'custLinFactNeighborY') ?? 0) * (next?.height || box.height),
+    x: (changed(box, 'custLinFactX') ?? 0) * box.width + (changed(box, 'custLinFactNeighborX') ?? 0) * (beside.width || own.width),
+    y: (changed(box, 'custLinFactY') ?? 0) * box.height + (changed(box, 'custLinFactNeighborY') ?? 0) * (beside.height || own.height),
   };
 }
 
 const finite = (value: number | undefined): number | undefined => (value === Infinity ? undefined : value);
+
+// Boxes that are as high as they are wide, or in another proportion, stay so where the room is lower than that.
+function limitTied(box: Box): boolean {
+  let limited = false;
+  for (const { type, of, from, relation } of box.constraints) {
+    if (type !== 'h' || from?.type !== 'w' || !of.name || from.name !== of.name || relation === 'gte' || relation === 'lte') continue;
+    for (const one of chosen(box, of)) if (one.height > box.height + 0.01 && box.height > 0) {
+      one.limits.set('w', (one.width * box.height) / one.height);
+      limited = true;
+    }
+  }
+  return limited;
+}
 
 // By whose size the boxes in one go, or those in them if they are only as large as these.
 function ownersIn(box: Box, way: 'w' | 'h'): ReadonlySet<Box> {
@@ -220,6 +244,8 @@ function level(all: readonly Box[]): void {
   }
 }
 
+const top = (box: Box): Box => (box.parent ? top(box.parent) : box);
+
 // From the inside out: rows that may grow are as large as what is in them, and others may be said to be as large as those.
 function measure(box: Box, grows: Growth): void {
   if (isTree(box) || (!box.children.length && box.algorithm !== 'lin')) return;
@@ -232,6 +258,8 @@ function measure(box: Box, grows: Growth): void {
   const within = box.algorithm === 'lin' ? rowSize(box) : box.algorithm === 'composite' && grows.has(box, 'h')
     ? { width: 0, height: Math.max(...box.children.map((one) => (valueOf(one, 't') ?? 0) + one.height)) } : undefined;
   if (!within) return;
+  // One that is as high as anything until its text says more.
+  if (box.algorithm === 'composite' && box.height > (top(box).height || Infinity)) box.height = 0;
   for (const [way, side] of [['w', 'width'], ['h', 'height']] as const) {
     if (box.values.get(way) !== Infinity && !(grows.has(box, way) && (!box.values.has(way) || within[side] > box[side]))) continue;
     box[side] = within[side];
@@ -292,8 +320,8 @@ function shapesOf(root: Box, texts: ReadonlyMap<Box, BoxText>, { colors, style, 
 
   // A text that stands apart from the shape it belongs to is that shape's text for PowerPoint.
   const captions = new Map<Box, Box>(), hidden = ordered.filter(({ box }) => texts.has(box) && isTrue(box.shape?.attributes['hideGeom']));
-  for (const { box } of ordered) if (box.algorithm === 'sp' && box.texts.length && box.shape?.attributes['type'] && !isTrue(box.shape.attributes['hideGeom'])) {
-    const label = hidden.find((one) => one.box.parent === box.parent && one.box.texts[0] === box.texts[0] && ![...captions.values()].includes(one.box));
+  for (const { box } of ordered) if ((box.algorithm === 'sp' && box.texts.length && box.shape?.attributes['type'] && !isTrue(box.shape.attributes['hideGeom'])) || box.connection) {
+    const label = hidden.find((one) => (box.connection ? one.box.parent === box : one.box.parent === box.parent && one.box.texts[0] === box.texts[0]) && ![...captions.values()].includes(one.box));
     if (label) captions.set(box, label.box);
   }
 
@@ -301,7 +329,7 @@ function shapesOf(root: Box, texts: ReadonlyMap<Box, BoxText>, { colors, style, 
     const { type = 'none', hideGeom } = shape?.attributes ?? {};
     return !isTrue(hideGeom) && (connection !== undefined || (algorithm !== 'conn' && type !== 'none' && type !== 'conn'));
   };
-  const labels = new Map<string, number>(), seen = ordered.filter(isSeen), labelOf = ({ box: { label } }: { readonly box: Box }): string => label || 'node1';
+  const labels = new Map<string, number>(), seen = ordered.filter(isSeen), labelOf = ({ box }: { readonly box: Box }): string => box.written?.settings['presStyleLbl'] || box.label || (box.algorithm === 'conn' ? (box.connection?.arrow ? 'sibTrans2D1' : 'parChTrans1D2') : 'node1');
   const counts = new Map([...Map.groupBy(seen, labelOf)].map(([label, list]) => [label, list.length]));
   const spoken = new Set(captions.values());
   const shapes = ordered.flatMap((one): { readonly shape: Shape; readonly order: number }[] => {
@@ -339,15 +367,18 @@ function toWhole(box: Box, x: number, y: number, whole = box): void {
   for (const one of box.children) toWhole(one, box.x, box.y, whole);
 }
 
-// An arrow or a line, and the text that stands on it.
-function join(box: Box): void {
+// An arrow or a line, and the text that stands on it: upright in the room that the arrow has for it.
+function join(box: Box, { presets }: DrawingEnvironment): void {
   const connection = connect(box);
   if (!connection) { delete box.connection; return; }
   box.connection = connection;
-  const { x, y, width, height, rotation = 0 } = connection.frame, sideways = isSideways(rotation);
+  const { frame: { x, y, width, height, rotation = 0 }, arrow } = connection, sideways = isSideways(rotation), angle = (rotation * Math.PI) / 180;
+  const room = arrow ? resolveGeometry(arrow, width, height, presets).textRect : { x: 0, y: 0, width, height };
+  const [right, down] = [room.x + room.width / 2 - width / 2, room.y + room.height / 2 - height / 2];
+  const middle = { x: x + width / 2 + right * Math.cos(angle) - down * Math.sin(angle), y: y + height / 2 + right * Math.sin(angle) + down * Math.cos(angle) };
   for (const one of box.children) {
-    [one.width, one.height] = sideways ? [height, width] : [width, height];
-    [one.x, one.y] = [x + (width - one.width) / 2, y + (height - one.height) / 2];
+    [one.width, one.height] = sideways ? [room.height, room.width] : [room.width, room.height];
+    [one.x, one.y] = [middle.x - one.width / 2, middle.y - one.height / 2];
   }
 }
 

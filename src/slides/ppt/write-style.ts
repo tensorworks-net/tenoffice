@@ -115,12 +115,9 @@ export function paragraphFields(props: ParagraphProps, look: StyleLook): Pick<Le
   const color = bullet.color !== undefined && bullet.color !== 'text' ? bullet.color : undefined, font = bullet.font ? fontName(bullet.font, look.theme) : undefined, { size } = bullet;
   return {
     paragraph: {
-      hasBullet: type === 'none' ? 0 : 1,
-      ...(type !== 'none' && {
-        bulletChar: (type === 'character' && bullet.text ? bullet.text.charCodeAt(0) : BULLET), bulletHasFont: font ? 1 : 0, bulletHasColor: color ? 1 : 0, bulletHasSize: size ? 1 : 0,
-        ...(font && { bulletFont: look.fonts.number(font) }), ...(color && { bulletColor: colorNumber(color, look) }),
-        ...(size && { bulletSize: 'points' in size ? -clamped(size.points, 1, LARGEST) : clamped(size.relative * 100, 25, 400) }),
-      }),
+      hasBullet: type === 'none' ? 0 : 1, ...(type !== 'none' && { bulletChar: (type === 'character' && bullet.text ? bullet.text.charCodeAt(0) : BULLET) }),
+      bulletHasFont: font ? 1 : 0, bulletHasColor: color ? 1 : 0, bulletHasSize: size ? 1 : 0, ...(font && { bulletFont: look.fonts.number(font) }), ...(color && { bulletColor: colorNumber(color, look) }),
+      ...(size && { bulletSize: 'points' in size ? -clamped(size.points, 1, LARGEST) : clamped(size.relative * 100, 25, 400) }),
       align: alignment(props),
       lineSpacing: !lineSpacing ? 100 : 'multiple' in lineSpacing ? clamped(lineSpacing.multiple * 100, 0, WIDEST) : -clamped(units('exactly' in lineSpacing ? lineSpacing.exactly : lineSpacing.atLeast), 1, WIDEST),
       spaceBefore: spacing(props.spaceBefore), spaceAfter: spacing(props.spaceAfter),

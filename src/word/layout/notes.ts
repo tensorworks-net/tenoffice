@@ -58,7 +58,8 @@ export class NoteArea {
   back(count: number): void {
     if (this.#pieces.length === count) return;
     this.#pieces.length = count;
-    this.#height = count ? this.#pieces.reduce((sum, { flowed }) => sum + flowed.fragment.height, this.#separator.height + (this.#goesOn ? this.#noticeHeight : 0)) : 0;
+    this.#height = count ? this.#pieces.reduce((sum, { flowed }) => sum + flowed.fragment.height, this.#separator.height
+      + (this.#goesOn ? this.#noticeHeight : 0)) : 0;
   }
 
   get #goesOn(): boolean { return this.#pieces.some(({ flowed }) => flowed.next); }
@@ -68,7 +69,8 @@ export class NoteArea {
 
   #add(reference: NoteReference, from: Cursor | undefined, height: number, forced: boolean): boolean {
     const story = this.#context.source.note(reference.note, this.#facts.noteNumber(reference.note));
-    const lay = (room: number): Flowed => layStory({ context: this.#context, facts: this.#facts, x: 0, y: 0, width: this.#width, height: room, spaceAbove: true, ...(!from && { occupied: true }), ...(this.#vertical && { vertical: this.#vertical }) }, story, from);
+    const lay = (room: number): Flowed => layStory({ context: this.#context, facts: this.#facts, x: 0, y: 0, width: this.#width,
+      height: room, spaceAbove: true, ...(!from && { occupied: true }), ...(this.#vertical && { vertical: this.#vertical }) }, story, from);
     let flowed = from ? lay(Infinity) : this.#context.cell(story, this.#width, this.#facts, this.#vertical);
     if (flowed.bottom > height + 0.05) {
       const first = firstLineHeight(flowed);
@@ -83,7 +85,8 @@ export class NoteArea {
   }
 
   // Everything where it is on the page, from the bottom of the column upwards, or right below the text.
-  settle(x: number, bottom: number): { readonly notes: readonly NoteFragment[]; readonly separators: readonly StoryFragment[]; readonly rests: readonly NoteRest[] } {
+  settle(x: number, bottom: number): { readonly notes: readonly NoteFragment[]; readonly separators: readonly StoryFragment[];
+    readonly rests: readonly NoteRest[] } {
     const notes: NoteFragment[] = [], rests: NoteRest[] = [];
     if (!this.#pieces.length) return { notes, rests, separators: [] };
     const separator = { ...this.#separator, x, y: bottom - this.#height };

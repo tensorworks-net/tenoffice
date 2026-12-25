@@ -88,6 +88,13 @@ test('animations with the shapes they move', async () => {
   expect(written).toContain('<p:bldP spid="7" grpId="0" build="p"/>');
 });
 
+test('a sound that plays may be somewhere else', async () => {
+  const sound = { url: 'https://example.com/a.wav', name: 'a.wav' }, playing: TimeNode = { type: 'audio', id: '2', media: { volume: 0.8 }, target: { sound } };
+  const presentation = withSlide({ timing: { root: { type: 'parallel', id: '1', duration: 'indefinite', children: [playing] } } });
+  expect(await back(presentation)).toEqual(presentation);
+  expect((await parts(presentation)).relationships('/ppt/slides/slide1.xml')).toContainEqual(expect.objectContaining({ type: 'audio', target: sound.url, external: true }));
+});
+
 test('comments, the older and the present kind', async () => {
   const presentation = withSlide({
     shapes: [box('7')],
@@ -125,6 +132,38 @@ test('a slide keeps what the model does not know, in its place', async () => {
   const again = await parts(read), restored = again.xml('/ppt/slides/slide1.xml')!;
   const target = child(restored, 'p:cSld', 'p:custDataLst', 'p:tags')!.attributes['r:id']!;
   expect(again.relationship('/ppt/slides/slide1.xml', target)?.target).toBe(tags);
+});
+
+test('a control is shown by its picture and stays a control', async () => {
+  const before = await parts(withSlide({ shapes: [box('1')] })), slide = '/ppt/slides/slide1.xml';
+  before.set('/ppt/media/seen.png', 'image/png', Uint8Array.of(1, 2, 3));
+  before.set('/ppt/activeX/activeX1.xml', 'application/vnd.ms-office.activeX+xml', '<ax:ocx xmlns:ax="http://schemas.microsoft.com/office/2006/activeX" ax:classid="{1}"/>');
+  const control = before.relate(slide, 'control', '/ppt/activeX/activeX1.xml'), image = before.relate(slide, 'image', '/ppt/media/seen.png');
+  const picture = `<p:pic><p:nvPicPr><p:cNvPr id="4" name="Play"/><p:cNvPicPr/><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed="${image}"/><a:stretch/></p:blipFill>`
+    + '<p:spPr><a:xfrm><a:off x="12700" y="25400"/><a:ext cx="127000" cy="254000"/></a:xfrm><a:prstGeom prst="rect"/></p:spPr></p:pic>';
+  const old = '<mc:Choice Requires="v"><p:control spid="7" name="Play"/></mc:Choice>', here = `<p:control name="Play" r:id="${control}" imgW="5">`;
+  const controls = `<p:controls><mc:AlternateContent>${old}<mc:Fallback>${here}${picture}</p:control></mc:Fallback></mc:AlternateContent></p:controls>`;
+  before.set(slide, before.type(slide), xmlOf(before, slide).replace('</p:spTree>', `</p:spTree>${controls}`)
+    .replace('<p:sld ', '<p:sld xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" '));
+
+  const read = await pptx.read!(await before.write()), [, drawing] = read.slides[0]!.shapes;
+  expect(drawing).toMatchObject({ type: 'object', id: expect.stringMatching(/4$/), name: 'Play', frame: { x: 1, y: 2, width: 10, height: 20 }, image: { type: 'image' } });
+  const after = await parts(read), written = xmlOf(after, slide);
+  expect(written).toMatch(/<\/p:spTree><p:controls><p:control name="Play" r:id="\w+" imgW="5"><p:pic>.*<\/p:pic><\/p:control><\/p:controls>/);
+  expect(after.related(slide, 'control')).toBeDefined();
+  expect((await back(read)).slides[0]!.shapes).toEqual(read.slides[0]!.shapes);
+});
+
+test('a control of 2007 has its picture and its place in the VML beside the slide', async () => {
+  const file = await parts(withSlide({ shapes: [box('1')] })), slide = '/ppt/slides/slide1.xml', vml = '/ppt/drawings/vmlDrawing1.vml';
+  file.set('/ppt/media/seen.png', 'image/png', Uint8Array.of(1, 2, 3));
+  file.set(vml, 'application/vnd.openxmlformats-officedocument.vmlDrawing', '<xml xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office"><v:shape id="Box" o:spid="_x0000_s1027" '
+    + `style='position:absolute;left:48pt;top:1in;width:186pt;height:36pt'><v:imagedata o:relid="${file.relate(vml, 'image', '/ppt/media/seen.png')}"/></v:shape></xml>`);
+  file.relate(slide, 'vmlDrawing', vml);
+  file.set(slide, file.type(slide), xmlOf(file, slide).replace('</p:spTree>', '</p:spTree><p:controls><p:control spid="1027" name="Box"/><p:control spid="1028" name="Lost"/></p:controls>'));
+  const [first, ...others] = (await pptx.read!(await file.write())).slides[0]!.shapes;
+  expect(others).toMatchObject([{ type: 'object', name: 'Box', frame: { x: 48, y: 72, width: 186, height: 36 }, image: { type: 'image' }, extra: '<p:control name="Box"/>' }]);
+  expect(others[0]!.id).not.toBe(first!.id);
 });
 
 test('a damaged file gives what can be read, and says what cannot', async () => {

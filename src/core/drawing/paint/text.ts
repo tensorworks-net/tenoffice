@@ -115,10 +115,12 @@ export function paintText(layout: TextLayout | undefined, body: TextBody = {}): 
   return [{ type: 'group', items, transform: seenText(layout, body), ...(clip && { clip }) }];
 }
 
+const seenText = ({ block, matrix }: TextLayout, { scene3d }: TextBody): Matrix =>
+  scene3d ? seenFrom(scene3d, matrix, transformRect(block.transform ?? IDENTITY, linesOf(block))) : matrix;
+
 // A text may have a camera of its own, which turns it about its middle.
-function seenText({ block, matrix }: TextLayout, { scene3d }: TextBody): Matrix {
-  if (!scene3d) return matrix;
-  const lines = linesOf(block), camera = isNowhere(lines) ? undefined : cameraMatrix(scene3d, transformRect(multiply(matrix, block.transform ?? IDENTITY), lines));
+export function seenFrom(scene3d: string | undefined, matrix: Matrix, text: Rect): Matrix {
+  const camera = isNowhere(text) ? undefined : cameraMatrix(scene3d, transformRect(matrix, text));
   return camera ? multiply(camera, matrix) : matrix;
 }
 

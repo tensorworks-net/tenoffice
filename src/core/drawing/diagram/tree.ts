@@ -1,7 +1,7 @@
 // Hierarchies: hierRoot puts a box and the groups of those below it together, hierChild the boxes of one group. Every
 // tree is laid out at the size its constraints say, around its own root, and the whole is made smaller to fit.
-import type { Box } from './boxes.ts';
-import { valueOf } from './constraints.ts';
+import { changed, type Box } from './boxes.ts';
+import { scaleValues, valueOf, within } from './constraints.ts';
 import { bounds, shrink, type Overflow } from './place.ts';
 
 export const isTree = ({ algorithm }: Box): boolean => algorithm === 'hierRoot' || algorithm === 'hierChild';
@@ -23,6 +23,7 @@ export function placeTree(box: Box): Overflow {
     [one.x, one.y] = [(one.x - left) * fits + x, (one.y - top) * fits + y];
     shrink(one, fits);
   }
+  for (const one of [box, ...within(box)]) if (isTree(one) || isLine(one)) scaleValues(one, fits);
   settle(box, 0, 0);
   return fits;
 }
@@ -37,7 +38,17 @@ function settle(box: Box, x: number, y: number): void {
   }
 }
 
-const lay = (box: Box): Tree => (box.algorithm === 'hierRoot' ? rooted(box) : box.algorithm === 'hierChild' ? grouped(box) : { boxes: [box], root: box });
+const lay = (box: Box): Tree => (box.algorithm === 'hierRoot' ? rooted(box) : box.algorithm === 'hierChild' ? grouped(box) : { boxes: [box], root: asChanged(box) });
+
+// A box in which somebody made something larger or smaller takes the room of that.
+function asChanged(box: Box): Box {
+  if (box.children.some((one) => changed(one, 'custScaleX') || changed(one, 'custScaleY'))) {
+    box.width = Math.max(...box.children.map(({ width }) => width));
+    box.height = Math.max(...box.children.map(({ height }) => height));
+  }
+  return box;
+}
+
 const move = (boxes: readonly Box[], x: number, y: number): void => { for (const one of boxes) { one.x += x; one.y += y; } };
 const distance = (box: Box, type: string): number => valueOf(box, type) ?? 0;
 
@@ -48,6 +59,7 @@ function rooted(box: Box): Tree {
   const root = box.children.find((one) => !isTree(one) && !isLine(one));
   const groups = box.children.filter(isTree).map(lay).filter(({ boxes }) => boxes.length);
   if (!root) return { boxes: groups.flatMap(({ boxes }) => boxes) };
+  asChanged(root);
   root.x = 0; root.y = 0;
   const gap = distance(box, 'sp'), placed: Box[] = [root];
   // The last group is next to the root: those are the assistants.
@@ -93,8 +105,14 @@ function grouped(box: Box): Tree {
   return { boxes: placed };
 }
 
-// How far a tree has to go to keep its distance from all that is beside it already.
+// How far a tree has to go to keep its distance from all that is beside it already: side by side they come as near to
+// each other as the boxes at each height allow, one below the other they do not reach into each other.
 function clearance(placed: readonly Box[], boxes: readonly Box[], apart: number, down: boolean, back: boolean): number {
+  if (!down) {
+    const distances = boxes.flatMap((one) => placed.filter(({ y, height }) => y < one.y + one.height && one.y < y + height)
+      .map((other) => (back ? other.x - apart - one.x - one.width : other.x + other.width + apart - one.x)));
+    if (distances.length) return back ? Math.min(...distances) : Math.max(...distances);
+  }
   const side = (one: Box): readonly [from: number, to: number] => (down ? [one.y, one.y + one.height] : [one.x, one.x + one.width]);
   const [ends, starts] = [placed.map(side), boxes.map(side)];
   return back ? Math.min(...ends.map(([from]) => from)) - apart - Math.max(...starts.map(([, to]) => to)) : Math.max(...ends.map(([, to]) => to)) + apart - Math.min(...starts.map(([from]) => from));

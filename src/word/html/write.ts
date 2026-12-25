@@ -75,7 +75,7 @@ export class Page {
 export async function write(document: WordDocument, { plain = false, fonts, picture, onWarning }: WriteHtmlOptions = {}): Promise<Uint8Array<ArrayBuffer>> {
   tellLosses(document, onWarning, [...(plain ? ['looks'] as const : []), ...(fonts ? [] : ['shapes'] as const), 'comments', 'headers', 'sections', 'formatChanges', 'controls', 'fields', 'objects', 'unknown', 'parts']);
   const { body, properties, background, defaults: { character: { language } } } = document, base = plain ? {} : baseCss(document), page = new Page(document, body, base, plain, picture), nodes = await nodesOf(page, body, { fonts, onWarning });
-  const title = properties.title || headingIn(document) || 'Document', color = background && !('auto' in background) ? { 'background-color': `#${toHex(resolveColor(background, page.colors)).toLowerCase()}` } : {};
+  const title = properties.title || headingIn(document) || 'Document', color: Css = background && !('auto' in background) ? { 'background-color': `#${toHex(resolveColor(background, page.colors)).toLowerCase()}` } : {};
   const named = (name: string, content: string | undefined): XmlNode[] => (content ? [html('meta', { name, content })] : []);
   const root = html('html', language && language !== 'x-none' ? { lang: language } : null, '\n',
     html('head', null, [

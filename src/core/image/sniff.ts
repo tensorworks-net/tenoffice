@@ -4,7 +4,7 @@ import { fromPixels, parseLength, POINTS_PER_INCH } from '../units.ts';
 import { isBmp, readBmp, readDib } from './dib.ts';
 import { isEmf, readEmfHeader } from './emf-header.ts';
 import { ascii, isJpeg, readExif, readJpeg } from './jpeg.ts';
-import { isPng } from './png.ts';
+import { isPng, join } from './png.ts';
 import { isPict, readPictHeader } from './pict-header.ts';
 import { Reader } from './reader.ts';
 import { readDirectory, resolutionOf } from './tiff-directory.ts';
@@ -172,6 +172,15 @@ function svg(data: Uint8Array): Partial<PictureInfo> {
   // A length that is missing follows from the other one, or both are the view box's.
   if (width || height) return drawing({ width: width || height! * (ratio ?? 2), height: height || width! / (ratio ?? 2) });
   return { width: ratio ? box[2]! : 300, height: ratio ? box[3]! : 150, vector: true };
+}
+
+// With a width and height where it has none of its own but only a view box: some canvases draw nothing of it otherwise.
+export function withSvgSize(data: Uint8Array): Uint8Array {
+  const start = data[0] === 0xef ? 3 : 0, text = new TextDecoder('latin1').decode(data.subarray(start, start + (1 << 16))); // a byte is a character
+  const [head, attributes = ''] = SVG.exec(text) ?? [], { width, height } = svg(data);
+  if (!head || /\s(?:width|height)\s*=/.test(attributes)) return data;
+  const at = start + head.length - attributes.length;
+  return join([data.subarray(0, at), new TextEncoder().encode(` width="${width}" height="${height}"`), data.subarray(at)]);
 }
 
 // ---- without a signature ----

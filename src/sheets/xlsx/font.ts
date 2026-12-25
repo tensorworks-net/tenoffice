@@ -3,7 +3,7 @@ import type { UnderlineStyle } from '../../core/text/properties.ts';
 import { attribute, child, elements, parseXml, serialize, xml, type XmlElement } from '../../core/package/xml.ts';
 import type { CellFont } from '../model.ts';
 import { inOrder } from './extra.ts';
-import { escape, number, readColor, unescape, words, writeColor } from './fields.ts';
+import { escapeInline, number, readColor, unescape, words, writeColor } from './fields.ts';
 
 const SCRIPT = words(['normal', 'super', 'sub'], { normal: 'baseline', super: 'superscript', sub: 'subscript' });
 // The order Excel writes. The schema allows any for fonts, and this one for runs.
@@ -46,7 +46,7 @@ export function writeFont(font: CellFont, name = 'x:font', nameElement = 'x:name
     flag('x:b', bold), flag('x:i', italic), flag('x:strike', strike === undefined ? undefined : strike !== 'none'), flag('x:outline', outline), flag('x:shadow', shadow),
     line && (line === 'single' && !accounting ? xml('x:u') : value('x:u', line === 'none' ? line : line + (accounting ? 'Accounting' : ''))),
     value('x:vertAlign', script && SCRIPT.write(script)), value('x:sz', size), writeColor(color),
-    value(nameElement, names?.latin === undefined ? undefined : escape(names.latin)), value('x:family', family), value('x:charset', charset), value('x:scheme', scheme),
+    value(nameElement, names?.latin === undefined ? undefined : escapeInline(names.latin)), value('x:family', family), value('x:charset', charset), value('x:scheme', scheme),
   ].filter((element): element is XmlElement => Boolean(element));
   return xml(name, null, inOrder([...own.filter((element) => !given.has(element.name)), ...more], ORDER));
 }

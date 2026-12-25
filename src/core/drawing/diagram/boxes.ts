@@ -21,6 +21,7 @@ export interface Box {
   readonly owners: Map<string, Box>;       // the boxes around it by whose size each value goes: when they give less, it is less
   readonly absent: Map<string, number>;    // the same for boxes in it that there could be, by name: others may refer to them
   readonly sayers: Map<string, Box>;       // whose constraint each value is from
+  readonly said: Map<string, number>;      // font sizes that the text itself has, which nothing changes
   readonly least: { w: number; h: number }; // as large as its text or its boxes need
   algorithm: string;
   parameters: Readonly<Record<string, string>>;
@@ -68,7 +69,7 @@ export function boxesOf(definition: XmlElement, data: DiagramData): Box | undefi
     const { name = '', styleLbl: label = '', chOrder } = element.attributes, key = `${name} ${point.id}`, turn = used.get(key) ?? 0;
     used.set(key, turn + 1);
     const box: Box = {
-      name, depth: (parent?.depth ?? -1) + 1, point, label, firstOnTop: chOrder === 't', children: [], constraints: [], rules: [], defaults: {}, values: new Map(), limits: new Map(), owners: new Map(), absent: new Map(), sayers: new Map(), least: { w: 0, h: 0 }, algorithm: '', parameters: {}, texts: [], scaleX: 1, scaleY: 1, x: 0, y: 0, width: 0, height: 0,
+      name, depth: (parent?.depth ?? -1) + 1, point, label, firstOnTop: chOrder === 't', children: [], constraints: [], rules: [], defaults: {}, values: new Map(), limits: new Map(), owners: new Map(), absent: new Map(), sayers: new Map(), said: new Map(), least: { w: 0, h: 0 }, algorithm: '', parameters: {}, texts: [], scaleX: 1, scaleY: 1, x: 0, y: 0, width: 0, height: 0,
       ...(parent && { parent }), ...(data.presented(name, point)[turn] && { written: data.presented(name, point)[turn]! }),
     };
     fill(box, element, point, depth);
@@ -123,9 +124,15 @@ function holds(box: Box, point: Point, attributes: Readonly<Record<string, strin
     case 'posEven': return compare(position % 2 === 0 ? 1 : 0, op, val);
     case 'posOdd': return compare(position % 2, op, val);
     case 'depth': return compare(depthOf(point), op, val);
-    case 'maxDepth': return compare(Math.max(0, ...found.filter(isNode).map(depthOf)) - depthOf(point), op, val);
+    case 'maxDepth': return compare(Math.max(0, ...found.filter(isNode).map(depthOf)) - depthOf(lastStart(point, attributes)), op, val);
     default: return compare(found.length, op, val);
   }
+}
+
+// Where the last step of an axis such as `root des` begins.
+function lastStart(point: Point, { axis = '', ptType = '' }: Readonly<Record<string, string>>): Point {
+  const before = axis.trim().split(/\s+/).slice(0, -1);
+  return (before.length ? select(point, { axis: before.join(' '), ptType })[0] : undefined) ?? point;
 }
 
 // As set in the file for the box or the nearest around it that has such a variable.
@@ -143,3 +150,10 @@ function compare(has: string | number, op: string, wanted: string): boolean {
   if (op === 'equ' || op === 'neq') return (Number.isNaN(a) || Number.isNaN(b) ? (TRUTH[has] ?? String(has)) === (TRUTH[wanted] ?? wanted) : a === b) === (op === 'equ');
   return op === 'gt' ? a > b : op === 'lt' ? a < b : op === 'gte' ? a >= b : a <= b;
 }
+
+// What somebody changed on a single box: numbers in thousandths of a percent.
+export const changed = ({ written }: Box, name: string): number | undefined => { const value = Number(written?.settings[name] ?? NaN) / 100000; return Number.isFinite(value) ? value : undefined; };
+
+// How large a box would be if nobody had made it larger or smaller by hand.
+export const asLaidOut = (box: Box): { readonly width: number; readonly height: number } =>
+  ({ width: box.width / (changed(box, 'custScaleX') || 1), height: box.height / (changed(box, 'custScaleY') || 1) });

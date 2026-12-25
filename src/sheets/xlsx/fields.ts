@@ -25,7 +25,7 @@ export const number: Codec<number> = {
 };
 export const integer: Codec<number> = { read: number.read, write: (value) => number.write(Math.round(value)) };
 export const percent: Codec<number> = { read: (text) => { const value = number.read(text); return value === undefined ? undefined : value / 100; }, write: (value) => integer.write(value * 100) };
-export const text: Codec<string> = { read: unescape, write: escape };
+export const text: Codec<string> = { read: unescape, write: escapeInline };
 export const plain: Codec<string> = { read: (value) => value || undefined, write: (value) => value };
 
 export const unless = <T>(codec: Codec<T>, usual: T): Codec<T> => ({
@@ -73,6 +73,11 @@ export function unescape(value: string): string {
 export function escape(value: string): string {
   // eslint-disable-next-line no-control-regex
   return value.replace(/_(?=x[\da-fA-F]{4}_)|[\0-\x08\x0b-\x1f\ufffe\uffff]|[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g, (char) => `_x${char.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0')}_`);
+}
+
+// In attributes, where parsers make spaces of them, Excel writes line breaks and tabs like that too.
+export function escapeInline(value: string): string {
+  return escape(value).replace(/[\t\n]/g, (char) => (char === '\n' ? '_x000a_' : '_x0009_'));
 }
 
 // ---- colors ----

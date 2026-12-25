@@ -222,17 +222,18 @@ export const functions: Functions = toolPak({
       if (!isBasis(basis) || !isFrequency(frequency) || issue < 0 || issue >= settlement || rate <= 0 || par <= 0) return NUM;
       const { date1904 } = at.book, months = 12 / frequency;
       // Excel counts from the coupon dates before the first payment. If interest is counted from the issue, it goes on with
-      // those after it; if not, all since `last` is one long period.
+      // those after it; if not, all since `last` is one long period. What is not a whole period is measured by the one
+      // before the first payment.
       const couponDate = (n: number): number => stepped(first, n * months, date1904);
       if (couponDate(-1) < 0) return NUM;
       let whole = 0, later = 0;
       while (couponDate(-whole - 1) >= issue) whole++;
-      if (fromIssue && whole) while (couponDate(later) <= settlement) later++;
-      const last = couponDate(later - 1), next = couponDate(later);
+      if (fromIssue && whole) while (couponDate(later) < settlement) later++;
+      const last = couponDate(later - 1), before = couponDate(-1);
       const share = (from: number, to: number, start: number, end: number): number => daysBetween(from, to, basis, date1904) / lengthOf(start, end, frequency, basis);
       const earliest = couponDate(-whole);
-      const periods = !whole ? share(issue, settlement, last, next)
-        : share(issue, earliest, couponDate(-whole - 1), earliest) + share(last, settlement, last, next) + (fromIssue ? whole - 1 + later : 0);
+      const periods = !whole ? share(issue, settlement, before, first)
+        : share(issue, earliest, couponDate(-whole - 1), earliest) + share(last, settlement, before, first) + (fromIssue ? whole - 1 + later : 0);
       return ((par * rate) / frequency) * periods;
     }),
 

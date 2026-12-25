@@ -29,7 +29,7 @@ export class TextReader {
   }
 
   // Of the paragraphs in an element; `font` is that of the cell.
-  read(element: XmlElement, font: CellFont = NONE): CellText | undefined {
+  read(element: XmlElement, font: CellFont = {}): CellText | undefined {
     const [first] = element.children;
     // Nearly all cells are this simple
     if (element.children.length === 1 && isElement(first) && first.name === 'text:p' && first.children.length === 1 && typeof first.children[0] === 'string') return { value: clean(first.children[0]) };

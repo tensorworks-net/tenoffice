@@ -6,7 +6,8 @@ import { sizeOf } from '../../core/drawing/edit/media.ts';
 import type { DrawingEnvironment } from '../../core/drawing/paint/environment.ts';
 import type { Fonts } from '../../core/fonts/fonts.ts';
 import {
-  contentWidth, layoutParagraph, type ContentWidth, type LayoutOptions, type LayoutParagraph, type LineRegion, type ParagraphLayout, type TextStyle,
+  contentWidth, layoutParagraph, type ContentWidth, type LayoutOptions, type LayoutParagraph, type LineRegion,
+  type ParagraphLayout, type TextStyle,
 } from '../../core/text/layout.ts';
 import { embedded, paragraph, plainText, richText, type RichText } from '../../core/text/text.ts';
 import type { InlineDrawing, Separator, WordDocument, WordEmbed } from '../model.ts';
@@ -19,7 +20,8 @@ import { measureTable, type MeasuredTable } from './tables.ts';
 import type { StoryFragment } from './types.ts';
 
 export interface Memory {
-  readonly lines: WeakMap<LayoutParagraph, { readonly width: number; readonly from: number; readonly vertical: Vertical; readonly layout: ParagraphLayout }[]>;
+  readonly lines: WeakMap<LayoutParagraph, { readonly width: number; readonly from: number; readonly vertical: Vertical;
+    readonly layout: ParagraphLayout }[]>;
   readonly widths: WeakMap<LayoutParagraph, ContentWidth>;
   readonly cells: WeakMap<Story, { readonly width: number; readonly vertical: Vertical; readonly flowed: Flowed }>;
   readonly tables: WeakMap<TableFormat, { readonly available: number; readonly measured: MeasuredTable }>;
@@ -54,14 +56,16 @@ export class Context {
     this.tableTextLinesUp = this.tablesFillMargin = Number(compatibility.compatibilityMode ?? 12) < 15;
     this.breaksFloatingTables = compatibility.doNotBreakWrappedTables !== true;
     const { document: { theme, media }, options: { presets }, formatter } = source;
-    this.environment = { fonts: this.fonts, theme, colors: formatter.sheet.colors, images: (id) => sizeOf(media[id]), chart: paintChart, ...(presets && { presets }) };
+    this.environment = { fonts: this.fonts, theme, colors: formatter.sheet.colors, images: (id) => sizeOf(media[id]),
+      chart: paintChart, ...(presets && { presets }) };
   }
 
   // The lines of a paragraph in a column of its own, from an offset where a line begins.
   lines(text: LayoutParagraph, width: number, from: number, vertical?: Vertical): ParagraphLayout {
     let known = this.memory.lines.get(text);
     if (!known) this.memory.lines.set(text, (known = []));
-    const found = known.find((entry) => entry.width === width && entry.vertical === vertical && (entry.from === from || (from > 0 && entry.from === 0 && entry.layout.lines.some((line) => line.start === from))));
+    const found = known.find((entry) => entry.width === width && entry.vertical === vertical
+      && (entry.from === from || (from > 0 && entry.from === 0 && entry.layout.lines.some((line) => line.start === from))));
     if (found) return found.layout;
     const layout = layoutParagraph(text, { fonts: this.fonts, width, ...(from && { from }), ...(vertical && { vertical }) });
     if (known.length >= REMEMBERED) known.shift();
@@ -84,7 +88,8 @@ export class Context {
   cell(story: Story, width: number, facts: PageFacts, vertical?: Vertical): Flowed {
     const known = this.memory.cells.get(story);
     if (known?.width === width && known.vertical === vertical && !story.dynamic()) return known.flowed;
-    const flowed = layStory({ context: this, facts, x: 0, y: 0, width, height: Infinity, spaceAbove: true, ...(vertical && { vertical }) }, story);
+    const flowed = layStory({ context: this, facts, x: 0, y: 0, width, height: Infinity, spaceAbove: true, holdsFloats: true,
+      ...(vertical && { vertical }) }, story);
     this.memory.cells.set(story, { width, vertical, flowed });
     return flowed;
   }
@@ -119,5 +124,7 @@ export class Context {
   }
 }
 
-const separator = (continued: boolean): RichText => richText([paragraph([embedded({ type: 'separator', ...(continued && { continued }) } as Separator)], { spaceBefore: 0, spaceAfter: 0, lineSpacing: { multiple: 1 } })]);
+const separator = (continued: boolean): RichText =>
+  richText([paragraph([embedded({ type: 'separator', ...(continued && { continued }) } as Separator)],
+  { spaceBefore: 0, spaceAfter: 0, lineSpacing: { multiple: 1 } })]);
 const SEPARATOR = separator(false), CONTINUED = separator(true);

@@ -32,6 +32,14 @@ export interface Sizes {
   readonly secondary: number;
 }
 
+// The sizes that the text says itself: what follows the letters goes by these.
+export function saidSizes({ paragraphs }: BoxText): readonly (readonly [type: string, size: number])[] {
+  return ([['primFontSz', false], ['secFontSz', true]] as const).flatMap(([type, isBelow]) => {
+    const size = paragraphs.find(({ level, paragraph }) => level > 0 === isBelow && paragraph.content.length)?.paragraph.content[0]?.props?.size;
+    return size ? [[type, size] as const] : [];
+  });
+}
+
 const SECONDARY = 0.78;                    // of the primary size, where the definition says nothing
 export function sizesOf({ values }: Box, { nested }: BoxText): Sizes {
   const primary = Math.round(values.get('primFontSz') ?? values.get('secFontSz') ?? 65), secondary = values.get('secFontSz');
@@ -41,15 +49,19 @@ export function sizesOf({ values }: Box, { nested }: BoxText): Sizes {
 // Bullets hang by 4.5 points for each of these sizes that the text has reached.
 const HANGS = [0, 12, 16, 20, 28];
 const hang = (size: number): number => 4.5 * HANGS.filter((from) => size >= from).length;
+const isBulleted = ({ parameters: { stBulletLvl } }: Box, { nested }: BoxText, level: number): boolean => level > 0 && level + (nested ? 1 : 0) >= (Number(stBulletLvl) || 2);
+const sizeAt = (level: number, { primary, secondary }: Sizes): number => (level > 0 ? secondary : primary);
+
+const MARGIN = 0.56;                       // of the primary size, where the definition says nothing
 
 const ALIGN: Readonly<Record<string, ParagraphProps['align']>> = { l: 'start', ctr: 'center', r: 'end' };
 const ANCHOR: Readonly<Record<string, TextBody['anchor']>> = { t: 'top', mid: 'center', b: 'bottom' };
 
 export function layOutText(box: Box, text: BoxText, sizes: Sizes): { readonly text: RichText; readonly body: TextBody } {
-  const { parameters: { stBulletLvl = '2', parTxLTRAlign = 'ctr', shpTxLTRAlignCh = 'l', txAnchorVert = 'mid', txAnchorVertCh = 't', txAnchorHorz, txAnchorHorzCh, lnSpPar = '90', lnSpCh = '90', lnSpAfParP = '35', lnSpAfChP = '15' }, values } = box;
-  const below = text.paragraphs.some(({ level }) => level > 0), bulleted = Number(stBulletLvl) || 2;
+  const { parameters: { parTxLTRAlign = 'ctr', shpTxLTRAlignCh = 'l', txAnchorVert = 'mid', txAnchorVertCh = 't', txAnchorHorz, txAnchorHorzCh, lnSpPar = '90', lnSpCh = '90', lnSpAfParP = '35', lnSpAfChP = '15' }, values } = box;
+  const below = text.paragraphs.some(({ level }) => level > 0);
   const blocks = text.paragraphs.map(({ paragraph, level }): Paragraph => {
-    const size = level > 0 ? sizes.secondary : sizes.primary, bullet = level > 0 && level + (text.nested ? 1 : 0) >= bulleted, by = hang(size);
+    const size = sizeAt(level, sizes), bullet = isBulleted(box, text, level), by = hang(size);
     const props: ParagraphProps = {
       align: ALIGN[below ? shpTxLTRAlignCh : parTxLTRAlign] ?? 'start',
       indentStart: bullet ? level * by : 0, indentFirst: bullet ? -by : 0, bullet: bullet ? { type: 'character', text: '•' } : { type: 'none' },
@@ -59,8 +71,8 @@ export function layOutText(box: Box, text: BoxText, sizes: Sizes): { readonly te
     const sized = <T extends { readonly size?: number } | undefined>(character: T) => (character?.size ? character : { ...character, size });
     return { ...paragraph, props, content: paragraph.content.map((inline) => ({ ...inline, props: sized(inline.props) })), mark: sized(paragraph.mark) };
   });
-  const margin = (name: string): number | undefined => values.get(name), middle = (below ? txAnchorHorzCh : txAnchorHorz) === 'ctr';
-  const [insetLeft = 0, insetTop = 0, insetRight = 0, insetBottom = 0] = ['lMarg', 'tMarg', 'rMarg', 'bMarg'].map(margin);
+  const margin = (name: string): number => values.get(name) ?? sizes.primary * MARGIN, middle = (below ? txAnchorHorzCh : txAnchorHorz) === 'ctr';
+  const [insetLeft, insetTop, insetRight, insetBottom] = [margin('lMarg'), margin('tMarg'), margin('rMarg'), margin('bMarg')];
   return { text: { blocks }, body: { insetLeft, insetTop, insetRight, insetBottom, anchor: ANCHOR[below ? txAnchorVertCh : txAnchorVert] ?? 'center', ...(middle && { anchorCenter: true }), ...text.body } };
 }
 
@@ -74,13 +86,32 @@ export function heightOf(shape: Shape, width: number, environment: DrawingEnviro
   return (textLayout({ ...shape, body: { ...shape.body, anchor: 'top' } }, environment, frame)?.block.height ?? 0) + insetTop + insetBottom;
 }
 
-// The width of the longest word, which is not to be broken.
-export function widestWord(shape: Shape, environment: DrawingEnvironment): number {
-  const words = (shape.text?.blocks ?? []).filter(isParagraph).flatMap((paragraph) => paragraph.content.flatMap((inline) => (inline.text ?? '').split(/[\s-]+/).filter(Boolean)
-    .map((text): Paragraph => ({ ...paragraph, props: { ...paragraph.props, indentFirst: 0 }, content: [{ ...inline, text }] }))));
-  if (!words.length) return 0;
-  const layout = textLayout({ ...shape, text: { blocks: words }, body: { ...shape.body, wrap: false } }, environment, { x: 0, y: 0, width: TALL, height: TALL });
-  let widest = 0;
-  for (const { lines } of layout?.block.parts ?? []) for (const line of lines) widest = Math.max(widest, line.width);
-  return widest;
+// The longest word of each paragraph: none is to be broken.
+export interface Word {
+  readonly level: number;
+  readonly width: number;                  // at 100 points, unless the text says its own size
+  readonly fixed: boolean;
+}
+
+// `shape` is the text's as `layOutText` makes it for letters of 100 points.
+export function longestWords(shape: Shape, { paragraphs }: BoxText, environment: DrawingEnvironment): readonly Word[] {
+  const words = paragraphs.flatMap(({ paragraph, level }, index) => paragraph.content.flatMap((inline, at) => (inline.text ?? '').split(/[\s-]+/).filter(Boolean)
+    .map((text) => ({ level, index, at, text, fixed: inline.props?.size !== undefined }))));
+  if (!words.length) return [];
+  const all = (shape.text?.blocks ?? []).filter(isParagraph), blocks = words.map(({ index, at, text }): Paragraph =>
+    ({ ...all[index]!, props: { ...all[index]!.props, indentFirst: 0, indentStart: 0, bullet: { type: 'none' } }, content: [{ ...all[index]!.content[at]!, text }] }));
+  const layout = textLayout({ ...shape, text: { blocks }, body: { ...shape.body, wrap: false } }, environment, { x: 0, y: 0, width: TALL, height: TALL }), longest = new Map<string, Word>();
+  for (const { index, lines } of layout?.block.parts ?? []) {
+    const { level, fixed } = words[index]!, width = Math.max(...lines.map((line) => line.width)), key = `${level} ${fixed}`;
+    if (width > (longest.get(key)?.width ?? 0)) longest.set(key, { level, width, fixed });
+  }
+  return [...longest.values()];
+}
+
+// How wide a box has to be for its longest word, without the margins.
+export function widthOf(words: readonly Word[], box: Box, text: BoxText, sizes: Sizes): number {
+  return Math.max(0, ...words.map(({ level, width, fixed }) => {
+    const size = sizeAt(level, sizes);
+    return (fixed ? width : (width * size) / 100) + (isBulleted(box, text, level) ? level * hang(size) : 0);
+  }));
 }

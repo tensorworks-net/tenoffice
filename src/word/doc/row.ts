@@ -30,6 +30,7 @@ export interface RawRow {
   nesting?: number;                        // of web pages: rows with different ones are different tables
 }
 
+export const USUAL_MARGIN = 5.4;             // between the edge of a cell and its text, if nothing else is said
 export const newRow = (): RawRow => ({ table: {}, row: {}, cell: {}, cells: [], edges: [0], left: 0, gap: 0 });
 
 // ---- parts of rows ----
@@ -42,7 +43,7 @@ const part = <K extends 'table' | 'row' | 'cell'>(key: K, codec: Codec<RawRow[K]
 
 // The width of something: a kind of unit, and how many.
 const NONE = 0, AUTO = 1, PERCENT = 2, TWIPS = 3;
-export function readWidth(value: Reader): TableWidth | undefined {
+function readWidth(value: Reader): TableWidth | undefined {
   const unit = value.u8(), width = value.i16();
   return unit === AUTO ? 'auto' : unit === PERCENT ? { percent: width / 5000 } : unit === TWIPS || unit === 0x13 ? width / 20 : undefined;
 }

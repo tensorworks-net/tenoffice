@@ -5,7 +5,8 @@ import { paintPage } from './paint.ts';
 import { lay, wordDocument, type Parts } from './testing.ts';
 
 const line = { style: 'single', width: 1 };
-const scenes = (blocks: readonly Block[], parts?: Parts): Scene[] => { const layout = lay(wordDocument(blocks, parts)); return layout.pages.map((page) => paintPage(layout.context, page).scene); };
+const scenes = (blocks: readonly Block[], parts?: Parts): Scene[] => { const layout = lay(wordDocument(blocks, parts));
+  return layout.pages.map((page) => paintPage(layout.context, page).scene); };
 // All that is drawn, where it is on the page. Enough for groups that are only moved.
 const flat = (scene: Scene, x = 0, y = 0): (Item & { at: [number, number] })[] => scene.flatMap((item) => (item.type === 'group'
   ? flat(item.items, x + (item.transform?.[4] ?? 0), y + (item.transform?.[5] ?? 0)) : [{ ...item, at: [x, y] as [number, number] }]));
@@ -29,34 +30,43 @@ test('shading fills the space between paragraphs that share it', () => {
 });
 
 test('the lines of a table are drawn once, over the full width', () => {
-  const borders = { top: line, bottom: line, start: line, end: line, insideHorizontal: line, insideVertical: line }, cell = { props: {}, content: richText('x') };
-  const table = { type: 'table', block: true, columns: [40, 60], props: { layout: 'fixed', borders, cellMargins: { start: 0, end: 0 } }, rows: [{ props: {}, cells: [cell, cell] }, { props: {}, cells: [cell, cell] }] } as unknown as Block;
+  const borders = { top: line, bottom: line, start: line, end: line, insideHorizontal: line, insideVertical: line },
+    cell = { props: {}, content: richText('x') };
+  const table = { type: 'table', block: true, columns: [40, 60],
+    props: { layout: 'fixed', borders, cellMargins: { start: 0, end: 0 } }, rows: [{ props: {}, cells: [cell, cell] },
+    { props: {}, cells: [cell, cell] }] } as unknown as Block;
   const lines = boxes(scenes([table, paragraph('')])[0]!);
   expect(lines.filter(([left, , right]) => right! - left! === 1).length).toBe(3);
-  expect(lines.filter(([, top, , bottom]) => bottom! - top! === 1)).toEqual([[9.5, 10, 110.5, 11], [9.5, 21, 110.5, 22], [9.5, 32, 110.5, 33]]);
+  expect(lines.filter(([, top, , bottom]) => bottom! - top! === 1)).toEqual([[9.5, 10, 110.5, 11], [9.5, 21, 110.5, 22],
+    [9.5, 32, 110.5, 33]]);
 });
 
 test('bookmarks are anchors for links to them', () => {
-  const layout = lay(wordDocument([paragraph('a'), paragraph([run('b '), embedded({ type: 'bookmarkStart', id: '1', name: 'here' } as never), run('c')])]));
+  const layout = lay(wordDocument([paragraph('a'),
+    paragraph([run('b '), embedded({ type: 'bookmarkStart', id: '1', name: 'here' } as never), run('c')])]));
   expect(paintPage(layout.context, layout.pages[0]!).anchors).toEqual({ here: [20, 20] });
 });
 
 test('headers are passed over by those who have the page read to them, headings are headings', () => {
-  const [scene] = scenes([paragraph('title', { outlineLevel: 1 }), paragraph('text')], { headers: { h: richText('head') }, section: { headers: { default: 'h' } } });
+  const [scene] = scenes([paragraph('title', { outlineLevel: 1 }), paragraph('text')],
+    { headers: { h: richText('head') }, section: { headers: { default: 'h' } } });
   expect(scene!.map((item) => item.type === 'group' && item.tag?.role)).toEqual(['Artifact', 'H2', 'P']);
 });
 
 test('tracked changes as marked, as accepted and as they were', () => {
   const blocks = [paragraph([run('a'), run('new', { inserted: { author: 'x' } }), run('old', { deleted: { author: 'x' } })])];
-  const seen = (markup: 'all' | 'final' | 'original') => { const layout = lay(wordDocument(blocks), { markup }); return flat(paintPage(layout.context, layout.pages[0]!).scene).flatMap((item) => (item.type === 'text' ? [item.text] : [])).join(''); };
+  const seen = (markup: 'all' | 'final' | 'original') => { const layout = lay(wordDocument(blocks), { markup });
+    return flat(paintPage(layout.context, layout.pages[0]!).scene).flatMap((item) => (item.type === 'text' ? [item.text] : [])).join(''); };
   expect([seen('all'), seen('final'), seen('original')]).toEqual(['anewold', 'anew', 'aold']);
 });
 
 test('page borders at a distance from the page or the text, on the pages they are meant for', () => {
-  const side = { ...line, space: 4 }, borders = { top: side, bottom: side, left: side, right: side }, blocks = [paragraph('a'), paragraph('b', { pageBreakBefore: true })];
+  const side = { ...line, space: 4 }, borders = { top: side, bottom: side, left: side, right: side },
+    blocks = [paragraph('a'), paragraph('b', { pageBreakBefore: true })];
   const outer = (own: object) => scenes(blocks, { section: { borders: { ...borders, ...own } } }).map((scene) => {
     const all = boxes(scene);
-    return all.length ? [Math.min(...all.map((box) => box[0]!)), Math.min(...all.map((box) => box[1]!)), Math.max(...all.map((box) => box[2]!)), Math.max(...all.map((box) => box[3]!))] : [];
+    return all.length ? [Math.min(...all.map((box) => box[0]!)), Math.min(...all.map((box) => box[1]!)),
+      Math.max(...all.map((box) => box[2]!)), Math.max(...all.map((box) => box[3]!))] : [];
   });
   expect(outer({ offsetFrom: 'page' })).toEqual([[4, 4, 116, 116], [4, 4, 116, 116]]);
   expect(outer({ offsetFrom: 'text', display: 'first' })).toEqual([[5, 5, 115, 115], []]);
@@ -65,20 +75,32 @@ test('page borders at a distance from the page or the text, on the pages they ar
 
 test('a row of fixed height cuts its text off, a hidden row is not there', () => {
   const row = (text: string, props: object) => ({ props, cells: [{ props: {}, content: richText(text) }] });
-  const table = { type: 'table', block: true, columns: [30], props: { layout: 'fixed', cellMargins: { start: 0, end: 0 } }, rows: [row('one two three', { height: { points: 12, rule: 'exactly' } }), row('hidden', { hidden: true }), row('last', {})] } as unknown as Block;
+  const table = { type: 'table', block: true, columns: [30], props: { layout: 'fixed', cellMargins: { start: 0, end: 0 } },
+    rows: [row('one two three', { height: { points: 12, rule: 'exactly' } }), row('hidden', { hidden: true }),
+    row('last', {})] } as unknown as Block;
   const layout = lay(wordDocument([table, paragraph('')])), clips: unknown[] = [], texts: string[] = [];
-  const look = (scene: Scene): void => { for (const item of scene) { if (item.type === 'group') { if (item.clip) clips.push(item.clip[2]); look(item.items); } else if (item.type === 'text') texts.push(item.text); } };
+  const look = (scene: Scene): void => {
+    for (const item of scene) {
+      if (item.type === 'text') texts.push(item.text);
+      if (item.type !== 'group') continue;
+      if (item.clip) clips.push(item.clip[2]);
+      look(item.items);
+    }
+  };
   look(paintPage(layout.context, layout.pages[0]!).scene);
   expect(clips).toEqual([['L', 30, 12]]);
   expect(texts.join(' ')).not.toContain('hidden');
   expect(texts.at(-1)).toBe('last');
 });
 
-const inLine = (drawing: object, more: object = {}) => embedded({ type: 'drawing', drawing: { id: '1', name: '', ...drawing }, ...more } as never);
+const inLine = (drawing: object, more: object = {}) =>
+  embedded({ type: 'drawing', drawing: { id: '1', name: '', ...drawing }, ...more } as never);
 const RED = { type: 'solid', color: { rgb: 'ff0000' } };
 
 test('a rule is as wide as the column between the indents, or a part of it at one side', () => {
-  const rule = (more: object, width = 0) => boxes(scenes([paragraph([inLine({ type: 'shape', frame: { x: 0, y: 0, width, height: 2 }, fill: RED }, { rule: { align: 'right', ...more } })], { indentStart: 20 })])[0]!)[0];
+  const rule = (more: object, width = 0) =>
+    boxes(scenes([paragraph([inLine({ type: 'shape', frame: { x: 0, y: 0, width, height: 2 }, fill: RED },
+    { rule: { align: 'right', ...more } })], { indentStart: 20 })])[0]!)[0];
   expect(rule({})).toEqual([30, 10, 110, 12]);
   expect(rule({ percent: 0.5 })).toEqual([70, 10, 110, 12]);
   expect(rule({ align: 'center' }, 20)).toEqual([60, 10, 80, 12]);
@@ -86,7 +108,8 @@ test('a rule is as wide as the column between the indents, or a part of it at on
 
 test('text in shapes is painted where the shape has it, also in the second of two linked boxes', () => {
   const box = (part: number) => inLine({
-    type: 'shape', frame: { x: 0, y: 0, width: 50, height: 10 }, body: { insetLeft: 0, insetTop: 0, insetRight: 0, insetBottom: 0 }, textFlow: { id: 'f', part },
+    type: 'shape', frame: { x: 0, y: 0, width: 50, height: 10 }, body: { insetLeft: 0, insetTop: 0, insetRight: 0,
+      insetBottom: 0 }, textFlow: { id: 'f', part },
     ...(part === 0 && { text: richText('one\ntwo') }),
   });
   const texts = flat(scenes([paragraph([box(0)]), paragraph([box(1)])])[0]!).filter((item) => item.type === 'text');

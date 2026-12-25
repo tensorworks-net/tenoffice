@@ -2,7 +2,7 @@
 // functions of add-ins. Since Excel 97 there is one list of these for the workbook; before, each sheet had its own, with
 // a record for every sheet that is referred to.
 import type { DefinedName, ExternalBook, Scalar, Sheet } from '../../model.ts';
-import { cellName, prefixName } from '../../refs.ts';
+import { cellName, parseCell, prefixName } from '../../refs.ts';
 import { Reader } from '../../biff/bytes.ts';
 import { plainName, readFormula, type Cell, type Links } from '../../biff/formula/read.ts';
 import { cellError } from '../../biff/values.ts';
@@ -151,7 +151,7 @@ export class LinkReader {
       if (!own) links.set(number, (own = this.links(number - 1)));
       const formula = attempt(this.#context, 'The formula of a name is damaged', name, () => record.formula(own)) ?? LOST;
       return [{
-        name, formula: formula || LOST, ...(sheet !== undefined && { sheet }), ...(flags & HIDDEN && { hidden: true }), ...(comment && { comment }),
+        name, formula: formula || (flags & BUILTIN ? LOST : '#NAME?'), ...(sheet !== undefined && { sheet }), ...(flags & HIDDEN && { hidden: true }), ...(comment && { comment }),
         ...(flags & (FUNCTION | PROCEDURE) && { macro: true }),
       }];
     });
@@ -266,7 +266,9 @@ export class LinkReader {
     const flags = biff === 2 ? (reader.sub(2).u8() & 2 ? PROCEDURE : 0) : reader.u16();
     const length = reader.skip(1).u8(), size = biff === 2 ? reader.u8() : reader.u16(), sheet = biff < 5 ? 0 : reader.skip(2).u16();
     if (biff >= 5) reader.skip(4);
-    const given = text.characters(reader, length), name = flags & BUILTIN && given.length === 1 ? builtinName(given) : given;
+    const given = text.characters(reader, length);
+    // In the wider sheets of today a name such as TAX2024 is a cell. Excel puts a line in front of it too.
+    const name = flags & BUILTIN && given.length === 1 ? builtinName(given) : !(flags & (FUNCTION | PROCEDURE)) && parseCell(given) ? `_${given}` : given;
     return { name, sheet, flags, formula: (links) => (size ? this.formula(new Reader(reader.data, reader.at, reader.end), size, links) : '') };
   }
 }

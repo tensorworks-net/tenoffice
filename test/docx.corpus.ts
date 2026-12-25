@@ -1,18 +1,21 @@
 // Reads every WordprocessingML file in the corpus, writes it and reads it again: `./dev node test/docx.corpus.ts [part of a
-// path] [--out <dir>] [--every <n>]`. Says how many came back the same and shows the first difference of the others. With
-// --out the written files are kept, for test/docx.validate.py and LibreOffice to look at.
+// path] [--out <dir>] [--every <n>] [--from <format>]`. Says how many came back the same and shows the first difference of
+// the others. With --out the written files are kept, for test/docx.validate.py and LibreOffice to look at. With --from doc,
+// rtf, odt… files of that format are read and written as docx, which shows what a docx cannot hold of them.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { DocumentError } from '../src/core/error.ts';
 import { equal } from '../src/core/equal.ts';
+import type { ReadOptions } from '../src/core/document/document.ts';
+import { read } from '../src/word/index.ts';
 import type { WordDocument } from '../src/word/model.ts';
 import * as formats from '../src/word/docx/index.ts';
 import { corpus } from '../tools/documents.ts';
 import { LAB } from '../tools/corpus/source.ts';
 
-const { values: { out, every = '1' }, positionals: [wanted = ''] } = parseArgs({ allowPositionals: true, options: { out: { type: 'string' }, every: { type: 'string' } } });
-const documents = (await corpus()).filter(({ format, path, copies = [] }) => format in formats && [path, ...copies].some((name) => name.includes(wanted)))
+const { values: { out, every = '1', from }, positionals: [wanted = ''] } = parseArgs({ allowPositionals: true, options: { out: { type: 'string' }, every: { type: 'string' }, from: { type: 'string' } } });
+const documents = (await corpus()).filter(({ format, path, copies = [] }) => (from ? format === from : format in formats) && [path, ...copies].some((name) => name.includes(wanted)))
   .filter((_, index) => index % Number(every) === 0);
 if (out) mkdirSync(out, { recursive: true });
 
@@ -42,15 +45,15 @@ function plain(value: unknown): unknown {
 
 for (const { path, format, sha256 } of documents) {
   counts.files++;
-  const file = formats[format as keyof typeof formats];
+  const file = from ? { ...formats.docx, read: (data: Uint8Array, options: ReadOptions) => read(data, { ...options, name: path }) } : formats[format as keyof typeof formats];
   const start = performance.now();
   try {
     const first = await file.read!(readFileSync(join(LAB, 'corpus', path)), {
       onWarning: ({ message, where }) => { counts.warnings++; note(`warning: ${message.replace(/\d+/g, '#')}`, `${path} ${where ?? ''}`); },
     });
     const written = await file.write!(first);
-    if (out) writeFileSync(join(out, `${sha256.slice(0, 8)}-${basename(path)}`), written);
-    const second = await file.read!(written, { onWarning: ({ message, where }) => note(`written: ${message.replace(/\d+/g, '#')}`, `${path} ${where ?? ''}`) });
+    if (out) writeFileSync(join(out, `${sha256.slice(0, 8)}-${basename(path)}${from ? '.docx' : ''}`), written);
+    const second = await (from ? formats.docx : file).read!(written, { onWarning: ({ message, where }) => note(`written: ${message.replace(/\d+/g, '#')}`, `${path} ${where ?? ''}`) });
     const [before, after] = [comparable(first), comparable(second)];
     if (equal(before, after)) counts.same++;
     else {

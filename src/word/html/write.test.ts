@@ -1,4 +1,5 @@
 import { expect, test } from 'vitest';
+import { fixedFonts } from '../../core/fonts/fixed-fonts.ts';
 import type { ParagraphProps } from '../../core/text/properties.ts';
 import { isParagraph, type Inline, type Paragraph } from '../../core/text/text.ts';
 import { createDocument } from '../create.ts';
@@ -44,6 +45,11 @@ test('code and quotations stand in the items that they belong to', () => {
   expect(again(source)).toBe(source);
 });
 
+test('a list in an item does not take over the looks of the item', () => {
+  const document = read('<ol><li><i>a</i><ol><li>b</ol></ol>'), result = read(writeFragment(document)), props = result.body.blocks.filter(isParagraph).map(({ content }) => content[0]!.props);
+  expect(props).toEqual([{ italic: true, italicComplex: true }, {}]);
+});
+
 test('text is escaped', () => {
   expect(plain(documentOf(paragraph('<b> & "c"')))).toBe('<p>&lt;b&gt; &amp; "c"</p>');
 });
@@ -75,6 +81,13 @@ test('tables keep their columns and lines', () => {
   const table = read(writeFragment(read(source))).body.blocks[0] as unknown as Table, [one] = table.rows[0]!.cells;
   expect(table.columns).toEqual([100, 200]);
   expect(one!.props).toMatchObject({ borders: { top: { style: 'single', width: 1, color: { rgb: 'FF0000' } } }, shading: { fill: { rgb: 'EEEEEE' } } });
+});
+
+test('shapes are painted if there are fonts for it, and their text is text', async () => {
+  const box = (text: string, id: string): Inline => ({ props: {}, embed: { type: 'drawing', drawing: { type: 'shape', id, frame: { x: 0, y: 0, width: 40, height: 20 }, geometry: { preset: 'ellipse' }, fill: { type: 'solid', color: { rgb: 'FF0000' } }, ...(text && { text: { blocks: [paragraph(text)] } }) } } as unknown as Inline['embed'] & object });
+  const document = documentOf(paragraph([box('', '1'), box('words', '2')])), text = new TextDecoder().decode(await write(document, { fonts: fixedFonts() }));
+  expect(text).toMatch(/<img src="data:image\/svg\+xml;base64,[^"]+" alt="" width="53" height="27">/);
+  expect(text).toContain('words');
 });
 
 test('what cannot be written is told', async () => {

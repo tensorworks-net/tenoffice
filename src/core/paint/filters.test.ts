@@ -28,6 +28,12 @@ test('no contrast is gray, full contrast black and white', () => {
   expect(filtered([10, 200, 90, 255], { type: 'luminance', brightness: 0, contrast: 1 }).slice(0, 3)).toEqual([0, 255, 0]);
 });
 
+test('a washed out picture is pale, but its black is not white', () => {
+  const pale = (level: number): number => filtered([level, level, level, 255], { type: 'luminance', brightness: 0.7, contrast: -0.7 })[0]!;
+  expect([pale(0), pale(255)]).toEqual([205, 228]);
+  expect(filtered([255, 100, 0, 255], { type: 'luminance', brightness: -1, contrast: 0 }).slice(0, 3)).toEqual([0, 0, 0]);
+});
+
 test('one color becomes another, and transparent if that is', () => {
   const recolor: ImageFilter = { type: 'recolor', from: [255, 255, 255, 1], to: [0, 0, 0, 0] };
   expect(filtered([252, 255, 250, 255], recolor)).toEqual([0, 0, 0, 0]);

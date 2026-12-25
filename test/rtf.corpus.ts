@@ -28,6 +28,9 @@ const ACCEPTED: readonly (readonly [RegExp, string])[] = [
   [/^styles\.[^.]+\.paragraph\.outlineLevel$/, 'the headings have their levels whatever their styles say'],
   [/^styles\.[^.]+\.character\.font\b/, 'an entry cannot say that it has no font of its own'],
   [/^fonts\.[^.]+\.charset$/, 'a font that symbols are in is written as a symbol font'],
+  [/\.drawing\.id$/, 'drawings are counted, and what is drawn in several ways is written in one'],
+  [/^(lists|listDefinitions)\.(pn)?\d+$/, 'lists of old become new ones, which are counted from 1'], [/\.props\.list\.id$/, 'and paragraphs name them'],
+  [/\.color\.system$/, 'the colors of the window are what they are today'],
 ];
 
 // ---- which files ----
@@ -43,12 +46,18 @@ const found = new Map<string, string[]>();
 const note = (what: string, example: string): void => { const list = found.get(what); if (!list) found.set(what, [example]); else if (list.at(-1) !== example) list.push(example); };
 const short = (value: unknown): string => (value instanceof Uint8Array ? `${value.length} bytes` : JSON.stringify(value)?.slice(0, 160) ?? 'nothing');
 
+// The header of a metafile has the size that it is shown in, which is made up of other words.
+const PLACEABLE = [0xd7, 0xcd, 0xc6, 0x9a], bare = (data: Uint8Array): Uint8Array => (PLACEABLE.every((byte, i) => data[i] === byte) ? data.subarray(22) : data);
+
+const symbolIn = (font: unknown): unknown => (font as { readonly symbol?: string } | undefined)?.symbol;
+
 type Difference = readonly [where: string, one: unknown, other: unknown];
 function differences(one: unknown, other: unknown, where = '', out: Difference[] = []): Difference[] {
   if (out.length > 40 || Object.is(one, other) || (typeof one === 'number' && typeof other === 'number' && Math.abs(one - other) < 0.03)) return out;
+  if (where.endsWith('.font') && symbolIn(one) !== undefined && symbolIn(one) === symbolIn(other)) return out; // what else it has is not seen
   const isObject = (value: unknown): value is Readonly<Record<string, unknown>> => typeof value === 'object' && value !== null;
   if (!isObject(one) || !isObject(other)) out.push([where, one, other]);
-  else if (one instanceof Uint8Array && other instanceof Uint8Array) { if (Buffer.compare(one, other)) out.push([where, one, other]); }
+  else if (one instanceof Uint8Array && other instanceof Uint8Array) { if (Buffer.compare(bare(one), bare(other))) out.push([where, one, other]); }
   else if (Array.isArray(one) && Array.isArray(other) && one.length !== other.length) {
     const at = one.findIndex((value, i) => JSON.stringify(value) !== JSON.stringify(other[i]));
     out.push([`${where}.length`, one[at], other[at]]);

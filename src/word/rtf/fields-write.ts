@@ -1,4 +1,5 @@
 // The codes of fields that stand for something else in our model: links, phonetic guides, forms.
+import { namespaces } from '../../core/package/namespaces.ts';
 import { elements, parseXml } from '../../core/package/xml.ts';
 import type { Hyperlink } from '../../core/text/properties.ts';
 import type { FormField, Ruby } from '../model.ts';
@@ -37,10 +38,11 @@ export function writeFormField({ type, name, enabled = true, checked, default: s
   const result = type === 'checkbox' ? (checked === undefined ? UNKNOWN : Number(checked)) : type === 'dropdown' ? selected ?? UNKNOWN : undefined;
   const first = type === 'checkbox' ? Number(start === true) : type === 'dropdown' ? Number(start ?? 0) : undefined;
   const text = (word: string, value: string | undefined): string => (value ? `{\\*\\${word} ${escapeRtf(value)}}` : '');
-  const more = extra ? [...elements(parseXml(`<w:x xmlns:w="w">${extra}</w:x>`))] : [];
+  const more = extra ? [...elements(parseXml(`<w:x xmlns:w="${namespaces.w}">${extra}</w:x>`))] : [];
   const recalculates = more.some((element) => element.name === 'w:calcOnExit' && !/^(0|false|off)$/.test(element.attributes['w:val'] ?? '1'));
+  const has = (element: string): boolean => more.some(({ name }) => name === `w:${element}`);
   return `{\\*\\formfield{\\fftype${FORM_TYPES.indexOf(type)}${result === undefined ? '' : `\\ffres${result}`}${enabled ? '' : '\\ffprot'}${input ? `\\fftypetxt${FORM_INPUTS.indexOf(input)}` : ''}`
-    + `${recalculates ? '\\ffrecalc' : ''}${maxLength ? `\\ffmaxlen${maxLength}` : ''}${size ? `\\ffsize1\\ffhps${Math.round(size * 2)}` : ''}${first === undefined ? '' : `\\ffdefres${first}`}${entries.length ? '\\ffhaslistbox' : ''}`
+    + `${recalculates ? '\\ffrecalc' : ''}${maxLength ? `\\ffmaxlen${maxLength}` : ''}${size ? `\\ffsize1\\ffhps${Math.round(size * 2)}` : ''}${first === undefined ? '' : `\\ffdefres${first}`}${entries.length ? '\\ffhaslistbox' : ''}${has('helpText') ? '\\ffownhelp' : ''}${has('statusText') ? '\\ffownstat' : ''}`
     + `${text('ffname', name)}${type === 'text' ? text('ffdeftext', start === undefined ? undefined : String(start)) : ''}${text('ffformat', format)}`
     + `${Object.entries(FORM_EXTRA).map(([word, element]) => text(word, more.find((found) => found.name === `w:${element}`)?.attributes['w:val'])).join('')}${entries.map((entry) => `{\\*\\ffl ${escapeRtf(entry)}}`).join('')}}}`;
 }

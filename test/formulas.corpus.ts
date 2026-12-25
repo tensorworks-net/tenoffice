@@ -1,5 +1,6 @@
 // Recalculates the spreadsheets of the corpus and compares with the results that Excel or LibreOffice left in them.
-//   ./dev node test/formulas.corpus.ts [part of a path] [--function NAME] [--examples n] [--part 0/4] [--json file]
+//   ./dev node test/formulas.corpus.ts [part of a path] [--function NAME] [--examples n] [--part 0/4] [--json file] [--list 1]
+// `--list` names each file before it is read, to see which one takes long or is too much.
 // A formula is wrong here when what it uses was right and its result is not; the functions in it are counted then. What
 // depends on the time or on chance is left out. Results are compared to 10 digits.
 import { readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
@@ -18,7 +19,7 @@ const option = (name: string): string | undefined => {
   const at = args.indexOf(`--${name}`);
   return at < 0 ? undefined : args.splice(at, 2)[1];
 };
-const only = option('function')?.toUpperCase(), examples = Number(option('examples') ?? 1), json = option('json');
+const only = option('function')?.toUpperCase(), examples = Number(option('examples') ?? 1), json = option('json'), named = option('list');
 const [part, parts] = (option('part') ?? '0/1').split('/').map(Number) as [number, number];
 const wanted = args[0] ?? '';
 const root = join(homedir(), 'tenoffice/corpus');
@@ -53,6 +54,7 @@ function same(a: Scalar | undefined, b: Scalar | undefined, digits = 10): boolea
 for (const file of files) {
   const path = join(root, file);
   if (statSync(path).size > 60e6) continue;
+  if (named) console.error(file);
   let book: Workbook | undefined;
   try {
     book = /\.xls$/i.test(file) ? (await import('../src/sheets/xls/read/workbook.ts')).readWorkbook(new Uint8Array(readFileSync(path))) : readAny(file, readFileSync(path));

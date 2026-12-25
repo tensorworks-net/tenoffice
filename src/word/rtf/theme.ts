@@ -7,13 +7,13 @@ import type { Media } from '../../core/document/document.ts';
 import { Package } from '../../core/package/opc.ts';
 import { parseXml, serialize } from '../../core/package/xml.ts';
 
-const BACKSLASH = 0x5c, CLOSE = 0x7d;
+const BACKSLASH = 0x5c, CLOSE = 0x7d, STAR = 0x2a;
 
-// The data of {\*\themedata 504b03…}, wherever it is.
+// The data of {\*\themedata 504b03…}, wherever it is. Stars are rare, so that this takes no time.
 export function dataAfter(file: Uint8Array, word: string): Uint8Array<ArrayBuffer> | undefined {
-  const codes = Array.from(word, (letter) => letter.charCodeAt(0)), [first, second] = codes as [number, number];
-  for (let i = 0; i < file.length; i++) {
-    if (file[i] !== BACKSLASH || file[i + 1] !== first || file[i + 2] !== second || file[i - 1] === BACKSLASH || !codes.every((code, k) => file[i + 1 + k] === code)) continue;
+  const codes = Array.from(`\\${word}`, (letter) => letter.charCodeAt(0));
+  for (let i = file.indexOf(STAR); i >= 0; i = file.indexOf(STAR, i + 1)) {
+    if (file[i - 1] !== BACKSLASH || !codes.every((code, k) => file[i + 1 + k] === code)) continue;
     const start = i + 1 + codes.length, end = file.indexOf(CLOSE, start), digits = new TextDecoder().decode(file.subarray(start, end < 0 ? file.length : end)).replace(/[^\da-f]+/gi, '');
     return Uint8Array.from({ length: digits.length >> 1 }, (_, at) => parseInt(digits.slice(at * 2, at * 2 + 2), 16));
   }

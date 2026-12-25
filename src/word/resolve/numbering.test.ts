@@ -122,7 +122,7 @@ test('LISTNUM: the examples of the standard', () => {
 test('LISTNUM goes on with the list of its paragraph, or one that has the name', () => {
   const lists = { listDefinitions: { ...DEFINITIONS, named: { levels: [level('(%1)')], name: 'Mine' } }, lists: { a: { definition: 'legal' }, b: { definition: 'named' } } };
   const numbered = (...content: Inline[]): Paragraph => paragraph(content, { list: { id: 'a', level: 0 } });
-  expect(fieldsOf([numbered(run('x '), ...field('LISTNUM'), run(' y '), ...field('LISTNUM')), numbered(...field('LISTNUM')), '{LISTNUM}', '{LISTNUM Mine}'], lists)).toEqual(['1.1 1.2', '2.1', '2.2', '(1)']);
+  expect(fieldsOf([numbered(run('x '), ...field('LISTNUM'), run(' y '), ...field('LISTNUM')), numbered(...field('LISTNUM Mine')), '{LISTNUM}', '{LISTNUM Mine}'], lists)).toEqual(['1.1 1.2', '2.1', '2.2', '(1)']);
 });
 
 test('AUTONUM and its kin count by headings', () => {

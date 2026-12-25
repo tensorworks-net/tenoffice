@@ -5,6 +5,7 @@ import type { Sheet, Workbook } from '../model.ts';
 import { cutConditions, cutLinks, isWithin, removeComments, removeWhere, unmerge } from './attached.ts';
 import { restyle } from './formats.ts';
 import { cellWith, cutsArray, nothing, putCells, selected, type SheetCommand, type SheetSelection } from './selection.ts';
+import { withHeaders } from './table-cells.ts';
 
 export type Clearing = 'contents' | 'formats' | 'comments' | 'links' | 'validations' | 'all';
 
@@ -22,7 +23,7 @@ export function clear(workbook: Workbook, selection: SheetSelection, what: Clear
   }
   if (all || what === 'comments') ops.push(...removeComments(index, sheet, ranges));
   if (all || what === 'validations') ops.push(...cutConditions(index, sheet, 'validations', ranges));
-  return { ops, selection };
+  return all || what === 'contents' ? withHeaders(workbook, index, { ops, selection }) : { ops, selection };
 }
 
 export const clearContents = (index: number, sheet: Sheet, ranges: readonly CellRange[]): Op[] => putCells(index, sheet, contentsCleared(sheet, ranges));

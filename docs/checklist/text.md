@@ -7,7 +7,7 @@ Checked by unit tests beside the code, and on the lab machine by
 - `test/fonts-agree.corpus.ts`, `test/canvas-fonts.browser.ts`: a canvas in Node and in Chromium against our own reader
 - `test/text.corpus.ts`: paragraphs that each show one thing (`test/text.cases.ts`) against LibreOffice, word by word
 - `test/text-against-word.corpus.ts`: where lines begin against Word's own marks in files it saved
-- `test/text.speed.ts`: paragraphs a second, and a keystroke
+- `test/text.speed.ts`: 1600 to 4900 paragraphs of some 90 words a second with fonts from files; a keystroke, with drawing and the caret, 0.3 to 0.5 ms (on the lab machine under load)
 - `src/core/text/layout/layout.fuzz.test.ts`: random paragraphs (`FUZZ=20000` for more): nothing is lost or on top of each other, the caret finds its way back
 
 ## Fonts
@@ -16,6 +16,7 @@ Checked by unit tests beside the code, and on the lab machine by
 - [~] Whether a browser has a font is found out with Latin letters. One without them has to say its script in its name, as `Noto Sans Thai` does
 - [-] Kerning that a browser refuses: it leaves out a damaged `kern` table (Open Sans 1.10), so text there is wider than in the PDF
 - [x] Reading files: TrueType, OpenType with CFF, collections, WOFF, EOT without compression
+- [x] Damaged files: a `FontError`, or the characters and outlines that can be read; never another error, never without end
 - [-] WOFF2: its packing needs a Brotli decoder. The browser reads those itself, PDF needs the TrueType file
 - [-] CFF2 and variable fonts at other than their default instance; bitmap and color glyphs (a browser draws them; PDF is without)
 - [x] Names in all languages, measures (Windows' and `hhea`), `cmap` formats 0, 4, 6, 12, 13, 14 and symbol fonts

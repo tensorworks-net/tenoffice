@@ -87,6 +87,13 @@ test('what is in a transparent group fades as one, also in a group in it, and ke
   expect(text).toContain('/Rect [10 170 40 180]');
 });
 
+test('what is blended does so in a form of its own', () => {
+  const red = { type: 'path', path: box, fill: solid(RED) } as const;
+  const text = read([page([{ type: 'group', items: [red, { type: 'group', blend: 'multiply', items: [red] }] }])]);
+  expect(text.match(/\/S \/Transparency/g)).toHaveLength(1);
+  expect(text).toContain('/BM /Multiply');
+});
+
 test('a drawing that is transparent fades as one', () => {
   const drawing = { width: 10, height: 10, media: { type: '', data: new Uint8Array() }, scene: [{ type: 'path', path: box, fill: solid(RED) }] } as const;
   const shown = (opacity: number) => read([page([{ type: 'image', image: 'a', bounds: { x: 0, y: 0, width: 10, height: 10 }, opacity }])], { images: new Map([['a', drawing]]) });

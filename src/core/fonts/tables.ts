@@ -159,10 +159,11 @@ export interface CharacterMap {
 
 type Entries = () => Generator<readonly [number, number]>;
 
+export const NO_CHARACTERS: CharacterMap = { glyph: () => 0, variation: () => undefined, *characters() { /* none */ } };
+
 export function readCharacterMap(sfnt: Sfnt): CharacterMap {
   const table = sfnt.table('cmap');
-  const none: CharacterMap = { glyph: () => 0, variation: () => undefined, *characters() { /* none */ } };
-  if (!table || table.length < 4) return none;
+  if (!table || table.length < 4) return NO_CHARACTERS;
   const view = viewOf(table);
   let best = 0, bestAt = 0, symbolic = false, variations = 0;
   for (let i = 0; i < view.getUint16(2); i++) {
@@ -173,7 +174,7 @@ export function readCharacterMap(sfnt: Sfnt): CharacterMap {
       ? (encoding >= 4 && encoding !== 5 ? 5.5 : 4) : platform === 1 && encoding === 0 ? 1 : 0;
     if (rank > best) { best = rank; bestAt = start; symbolic = platform === 3 && encoding === 0; }
   }
-  if (!best) return none;
+  if (!best) return NO_CHARACTERS;
   const [direct, characters] = readSubtable(view, bestAt);
   // Fonts of symbols have their glyphs in the private use area, and are asked for them there or by the plain code.
   const glyph = symbolic ? (code: number) => direct(code) || (code <= 0xff ? direct(0xf000 + code) : 0) : direct;

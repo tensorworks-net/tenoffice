@@ -4,6 +4,7 @@ import type { Color } from '../color.ts';
 import type { CharacterProps, Hyperlink, ParagraphProps } from '../text/properties.ts';
 import type { Embed, RichText } from '../text/text.ts';
 import type { Chart } from '../chart/model.ts';
+import type { Blend } from '../paint/scene.ts';
 
 // Where a drawing is: its box before rotation, in points. In a group these are the group's inner coordinates; on a
 // slide, the slide's. In text and on sheets, x and y are 0 and the anchor says where it goes.
@@ -119,7 +120,7 @@ export interface ObjectFrame extends DrawingBase {
 export interface InkDrawing extends DrawingBase {
   readonly type: 'ink';
   readonly data: string;                   // id of the media (InkML)
-  readonly image?: ImageFill;
+  readonly image?: ImageFill;              // `stretch` says how far it reaches beyond the frame, by the width of the pen
 }
 
 export interface Placeholder {
@@ -254,6 +255,7 @@ export interface Effects {                 // absent parts are not inherited one
   readonly softEdge?: { readonly radius: number };
   readonly blur?: { readonly radius: number; readonly grow?: boolean };
   readonly reflection?: Reflection;
+  readonly overlay?: { readonly fill: Fill; readonly blend?: Blend }; // a second fill, over the first
   readonly extra?: string;
 }
 export interface Shadow {
@@ -310,6 +312,7 @@ export interface TextBody {
   readonly warp?: { readonly preset: string; readonly adjust?: Readonly<Record<string, number>> }; // WordArt
   readonly fromWordArt?: boolean;          // of the older kind: a line that it follows is filled from end to end
   readonly scene3d?: string;
+  readonly flat?: boolean;                 // it is not turned by the camera that looks at the shape
   readonly extra?: string;
 }
 
@@ -339,7 +342,7 @@ export interface TextLevel {
 // ---- tables on slides ----
 
 export interface DrawingTable {
-  readonly style?: string;                 // id in the document's table styles
+  readonly style?: string;                 // id in the document's table styles; without one it has no lines and fills but its own
   readonly ownStyle?: DrawingTableStyle & { readonly id: string }; // where there is no `style`: one that only this table has
   readonly parts?: { readonly firstRow?: boolean; readonly lastRow?: boolean; readonly firstColumn?: boolean; readonly lastColumn?: boolean; readonly bandedRows?: boolean; readonly bandedColumns?: boolean };
   readonly rtl?: boolean;

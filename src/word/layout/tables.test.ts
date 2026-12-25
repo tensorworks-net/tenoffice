@@ -7,12 +7,15 @@ import type { TableFragment } from './types.ts';
 type CellSpec = string | readonly Block[] | { readonly text: string | readonly Block[]; readonly props: CellProps };
 const NO_MARGINS = { cellMargins: { start: 0, end: 0 } };
 
-function table(columns: readonly number[], rows: readonly (readonly CellSpec[] | { readonly cells: readonly CellSpec[]; readonly props: RowProps })[], props: TableProps = {}): Block {
+function table(columns: readonly number[],
+  rows: readonly (readonly CellSpec[] | { readonly cells: readonly CellSpec[]; readonly props: RowProps })[],
+  props: TableProps = {}): Block {
   const made: Table = {
     type: 'table', block: true, columns, props: { ...NO_MARGINS, layout: 'fixed', ...props },
     rows: rows.map((row) => {
       const { cells, props: own } = 'cells' in row ? row : { cells: row, props: {} };
-      return { props: own, cells: cells.map((cell) => (typeof cell === 'object' && 'props' in cell ? { props: cell.props, content: richText(cell.text) } : { props: {}, content: richText(cell) })) };
+      return { props: own, cells: cells.map((cell) => (typeof cell === 'object' && 'props' in cell
+        ? { props: cell.props, content: richText(cell.text) } : { props: {}, content: richText(cell) })) };
     }),
   };
   return made as unknown as Block;
@@ -20,24 +23,29 @@ function table(columns: readonly number[], rows: readonly (readonly CellSpec[] |
 const end = paragraph('end');
 const layBlocks = (blocks: readonly Block[], parts?: Parts) => lay(wordDocument(blocks, parts));
 const places = (blocks: readonly Block[], parts?: Parts): string[][] => bodiesOf(layBlocks(blocks, parts));
-const tableOf = (blocks: readonly Block[], page = 0): TableFragment => layBlocks(blocks).pages[page]!.bands[0]!.columns[0]!.blocks.find((block) => block.type === 'table')!;
+const tableOf = (blocks: readonly Block[], page = 0): TableFragment =>
+  layBlocks(blocks).pages[page]!.bands[0]!.columns[0]!.blocks.find((block) => block.type === 'table')!;
 const rowsOf = (count: number, from = 0): string[][] => Array.from({ length: count }, (_, i) => [`r${from + i}`]);
 
 test('cells stand side by side, rows are as high as their highest cell', () => {
-  expect(places([table([40, 60], [['a', 'one two three four'], ['b', 'c']]), end])).toEqual([['10,10 a', '50,10 one two', '50,20 three four', '10,30 b', '50,30 c', '10,40 end']]);
+  expect(places([table([40, 60], [['a', 'one two three four'], ['b', 'c']]), end])).toEqual([['10,10 a', '50,10 one two',
+    '50,20 three four', '10,30 b', '50,30 c', '10,40 end']]);
 });
 
 test('cell margins keep the text off the edge of the cell', () => {
-  expect(places([table([50, 50], [['a', 'b']], { cellMargins: { start: 6, end: 6, top: 2, bottom: 3 } }), end])).toEqual([['16,12 a', '66,12 b', '10,25 end']]);
+  expect(places([table([50, 50], [['a', 'b']], { cellMargins: { start: 6, end: 6, top: 2, bottom: 3 } }),
+    end])).toEqual([['16,12 a', '66,12 b', '10,25 end']]);
 });
 
 test('rows go on on the next page, header rows are repeated there', () => {
   const header = { cells: ['head'], props: { header: true } };
-  expect(textsOf(layBlocks([table([100], [header, ...rowsOf(12)]), end]))).toEqual([['head', ...rowsOf(9).flat()], ['head', ...rowsOf(3, 9).flat(), 'end']]);
+  expect(textsOf(layBlocks([table([100], [header, ...rowsOf(12)]), end]))).toEqual([['head', ...rowsOf(9).flat()],
+    ['head', ...rowsOf(3, 9).flat(), 'end']]);
 });
 
 test('header rows go to the next page together, also if there are no others', () => {
-  const headers = Array.from({ length: 4 }, (_, i) => ({ cells: [`h${i}`], props: { header: true } })), before = paragraph('1\v2\v3\v4\v5\v6\v7');
+  const headers = Array.from({ length: 4 }, (_, i) => ({ cells: [`h${i}`], props: { header: true } })),
+    before = paragraph('1\v2\v3\v4\v5\v6\v7');
   expect(textsOf(layBlocks([before, table([100], headers), end]))[1]).toEqual(['h0', 'h1', 'h2', 'h3', 'end']);
   expect(textsOf(layBlocks([before, table([100], [...headers, ['row']]), end]))[1]).toEqual(['h0', 'h1', 'h2', 'h3', 'row', 'end']);
 });
@@ -45,21 +53,25 @@ test('header rows go to the next page together, also if there are no others', ()
 test('a row breaks across pages, unless it is told not to', () => {
   const tall = 'one two three four five six seven eight', before = rowsOf(8);
   expect(textsOf(layBlocks([table([50], [...before, [tall]]), end]))[1]).toEqual(['five six', 'seven', 'eight', 'end']);
-  expect(textsOf(layBlocks([table([50], [...before, { cells: [tall], props: { cantSplit: true } }]), end]))[1]).toEqual(['one two', 'three four', 'five six', 'seven', 'eight', 'end']);
+  expect(textsOf(layBlocks([table([50], [...before, { cells: [tall], props: { cantSplit: true } }]),
+    end]))[1]).toEqual(['one two', 'three four', 'five six', 'seven', 'eight', 'end']);
 });
 
 test('row heights: at least, or exactly', () => {
-  const { rows } = tableOf([table([100], [{ cells: ['a'], props: { height: { points: 25, rule: 'atLeast' } } }, { cells: ['one two three four five six'], props: { height: { points: 12, rule: 'exactly' } } }]), end]);
+  const { rows } = tableOf([table([100], [{ cells: ['a'], props: { height: { points: 25, rule: 'atLeast' } } },
+    { cells: ['one two three four five six'], props: { height: { points: 12, rule: 'exactly' } } }]), end]);
   expect(rows.map(({ y, height }) => [y, height])).toEqual([[0, 25], [25, 12]]);
 });
 
 test('the border above a row comes on top of a height it has at least, not of an exact one', () => {
-  const borders = { top: { style: 'single', width: 4 } }, row = (rule: 'atLeast' | 'exactly') => ({ cells: [{ text: 'a', props: { borders } }], props: { height: { points: 25, rule } } });
+  const borders = { top: { style: 'single', width: 4 } }, row = (rule: 'atLeast' | 'exactly') =>
+    ({ cells: [{ text: 'a', props: { borders } }], props: { height: { points: 25, rule } } });
   expect(tableOf([table([100], [row('atLeast'), row('exactly')]), end]).rows.map(({ height }) => height)).toEqual([29, 25]);
 });
 
 test('a merged cell reaches over the rows below, which grow for it if need be', () => {
-  const { rows } = tableOf([table([50, 50], [[{ text: 'one two three four five six', props: { merge: 'start' } }, 'a'], [{ text: '', props: { merge: 'continue' } }, 'b']]), end]);
+  const { rows } = tableOf([table([50, 50], [[{ text: 'one two three four five six', props: { merge: 'start' } }, 'a'],
+    [{ text: '', props: { merge: 'continue' } }, 'b']]), end]);
   expect(rows.map(({ height, cells }) => [height, cells.length])).toEqual([[10, 2], [20, 1]]);
   expect(rows[0]!.cells[0]).toMatchObject({ y: 0, height: 30 });
 });
@@ -71,11 +83,13 @@ test('text at the middle or bottom of a cell', () => {
 });
 
 test('spans, and columns left out before the first cell', () => {
-  expect(places([table([20, 30, 50], [[{ text: 'ab', props: { span: 2 } }, 'c'], { cells: ['d'], props: { columnsBefore: 2 } }]), end])[0]).toEqual(['10,10 ab', '60,10 c', '60,20 d', '10,30 end']);
+  expect(places([table([20, 30, 50], [[{ text: 'ab', props: { span: 2 } }, 'c'], { cells: ['d'], props: { columnsBefore: 2 } }]),
+    end])[0]).toEqual(['10,10 ab', '60,10 c', '60,20 d', '10,30 end']);
 });
 
 test('widths by content, by percent and evenly', () => {
-  const widths = (props: TableProps, cells: readonly CellSpec[], columns = [10, 10]) => tableOf([table(columns, [cells], props), end]).rows[0]!.cells.map(({ width }) => Math.round(width));
+  const widths = (props: TableProps, cells: readonly CellSpec[], columns = [10, 10]) =>
+    tableOf([table(columns, [cells], props), end]).rows[0]!.cells.map(({ width }) => Math.round(width));
   expect(widths({ layout: 'auto' }, ['abcdefgh', 'ab'])).toEqual([40, 10]);
   expect(widths({ layout: 'auto', width: { percent: 1 } }, ['a', 'b'], [30, 30])).toEqual([50, 50]);
 });
@@ -87,11 +101,13 @@ test('alignment, indent, and columns from the right', () => {
 });
 
 test('a table in a cell', () => {
-  expect(places([table([20, 80], [['a', [table([30, 30], [['b', 'c']]), paragraph('d')]]]), end])).toEqual([['10,10 a', '30,10 b', '60,10 c', '30,20 d', '10,30 end']]);
+  expect(places([table([20, 80], [['a', [table([30, 30], [['b', 'c']]), paragraph('d')]]]), end])).toEqual([['10,10 a', '30,10 b',
+    '60,10 c', '30,20 d', '10,30 end']]);
 });
 
 test('text goes around a table that floats', () => {
-  const floating = table([40], [['T']], { floating: { x: { relativeTo: 'margin', align: 'right' }, y: { relativeTo: 'paragraph', offset: 0 } } });
+  const floating = table([40], [['T']],
+    { floating: { x: { relativeTo: 'margin', align: 'right' }, y: { relativeTo: 'paragraph', offset: 0 } } });
   expect(places([floating, paragraph('one two three four')])).toEqual([['10,10 one two', '10,20 three four', '70,10 T']]);
 });
 
@@ -110,7 +126,9 @@ test('turned text wraps to the height of its row, which only text that is not tu
 
 test('since Word 2013 a row breaks only where the paragraphs in it may', () => {
   const before = paragraph(Array.from({ length: 9 }, (_, i) => `l${i}`).join('\v'));
-  const pages = (text: string, mode: string) => textsOf(layBlocks([before, table([50, 50], [['x', text]]), end], { settings: { compatibility: { compatibilityMode: mode } } })).map((page) => page.length);
+  const pages = (text: string, mode: string) =>
+    textsOf(layBlocks([before, table([50, 50], [['x', text]]), end],
+    { settings: { compatibility: { compatibilityMode: mode } } })).map((page) => page.length);
   expect(pages('a\vb\vc', '15')).toEqual([9, 5]);
   expect(pages('a\vb\vc', '14')).toEqual([11, 3]);
   expect(pages('a\nb\nc', '15')).toEqual([11, 3]);
@@ -118,12 +136,15 @@ test('since Word 2013 a row breaks only where the paragraphs in it may', () => {
 
 test('a row does not break above the least height it has', () => {
   const before = paragraph(Array.from({ length: 7 }, (_, i) => `l${i}`).join('\v'));
-  const pages = (points: number) => textsOf(layBlocks([before, table([50], [{ cells: ['a\nb\nc\nd'], props: { height: { points, rule: 'atLeast' } } }]), end])).map((page) => page.length);
+  const pages = (points: number) =>
+    textsOf(layBlocks([before, table([50], [{ cells: ['a\nb\nc\nd'], props: { height: { points, rule: 'atLeast' } } }]),
+    end])).map((page) => page.length);
   expect(pages(25)).toEqual([10, 2]);
   expect(pages(35)).toEqual([7, 5]);
 });
 
-const IN_TEXT: TableProps['floating'] = { x: { relativeTo: 'margin', align: 'right' }, y: { relativeTo: 'paragraph', offset: 5 } }, ON_PAGE: TableProps['floating'] = { ...IN_TEXT, y: { relativeTo: 'page', offset: 85 } };
+const IN_TEXT: TableProps['floating'] = { x: { relativeTo: 'margin', align: 'right' },
+  y: { relativeTo: 'paragraph', offset: 5 } }, ON_PAGE: TableProps['floating'] = { ...IN_TEXT, y: { relativeTo: 'page', offset: 85 } };
 const lines = (count: number): string => Array.from({ length: count }, (_, i) => `l${i}`).join('\v');
 
 test('a floating table goes on at the top of the next page, and the text after it with the last of it', () => {
@@ -132,20 +153,26 @@ test('a floating table goes on at the top of the next page, and the text after i
   expect(second).toEqual(['10,10 one two', '10,20 three four', '70,10 r2', '70,20 r3']);
 });
 
-test('a table that floats does not repeat its header rows', () => {
-  const header = { cells: ['head'], props: { header: true } }, heads = (props: TableProps) => places([paragraph(lines(7)), table([40], [header, ...rowsOf(4)], props), end]).map((page) => page.some((line) => line.endsWith('head')));
-  expect(heads({ floating: IN_TEXT })).toEqual([true, false]);
-  expect(heads({})).toEqual([true, true]);
+test('header rows are not repeated if text goes around the table', () => {
+  const header = { cells: ['head'], props: { header: true } };
+  const heads = (width: number, props: TableProps) => places([paragraph(lines(7)), table([width], [header, ...rowsOf(4)], props), end])
+    .map((page) => page.some((line) => line.endsWith('head')));
+  expect(heads(40, { floating: IN_TEXT })).toEqual([true, false]);
+  expect(heads(80, { floating: IN_TEXT })).toEqual([true, true]);
+  expect(heads(40, {})).toEqual([true, true]);
 });
 
 test('a floating table of which not even a row fits goes to the next page whole, unless it has a place on the page', () => {
-  const pages = (floating: TableProps['floating']) => places([paragraph(lines(10)), table([40], rowsOf(2), { floating }), paragraph('one')]).map((page) => page.filter((line) => /[re]\d?$/.test(line)));
+  const pages = (floating: TableProps['floating']) =>
+    places([paragraph(lines(10)), table([40], rowsOf(2), { floating }), paragraph('one')]).map((page) =>
+    page.filter((line) => /[re]\d?$/.test(line)));
   expect(pages(IN_TEXT)).toEqual([[], ['10,10 one', '70,15 r0', '70,25 r1']]);
   expect(pages({ ...ON_PAGE, y: { relativeTo: 'page', offset: 105 } })).toEqual([['70,105 r0'], ['10,10 one', '70,10 r1']]);
 });
 
 test('in older documents a table placed on the page is broken at its edge, not at the margin', () => {
-  const rows = (compatibilityMode: string) => places([table([40], rowsOf(4), { floating: ON_PAGE }), paragraph('')], { settings: { compatibility: { compatibilityMode } } }).map((page) => page.filter((line) => line.includes('r')).length);
+  const rows = (compatibilityMode: string) => places([table([40], rowsOf(4), { floating: ON_PAGE }), paragraph('')],
+    { settings: { compatibility: { compatibilityMode } } }).map((page) => page.filter((line) => line.includes('r')).length);
   expect(rows('15')).toEqual([2, 2]);
   expect(rows('14')).toEqual([3, 1]);
 });
@@ -163,12 +190,24 @@ test('text goes around a floating table in the footer', () => {
 });
 
 test('rows that were inserted or deleted: colored, or left out of the view they do not belong to', () => {
-  const revision = { author: 'a' }, blocks = [table([100], [['a'], { cells: ['new'], props: { inserted: revision } }, { cells: ['old'], props: { deleted: revision } }]), end];
+  const revision = { author: 'a' },
+    blocks = [table([100], [['a'], { cells: ['new'], props: { inserted: revision } },
+    { cells: ['old'], props: { deleted: revision } }]), end];
   const seen = (markup: 'all' | 'final' | 'original') => {
     const layout = lay(wordDocument(blocks), { markup }), found = layout.pages[0]!.bands[0]!.columns[0]!.blocks[0]!;
-    return found.type === 'table' && found.rows.map(({ row, height }) => (height ? found.format.rows[row]!.cells[0]!.shading !== undefined : undefined));
+    return found.type === 'table' && found.rows.map(({ row, height }) =>
+      (height ? found.format.rows[row]!.cells[0]!.shading !== undefined : undefined));
   };
   expect(seen('all')).toEqual([false, true, true]);
   expect(seen('final')).toEqual([false, false, undefined]);
   expect(seen('original')).toEqual([false, undefined, false]);
+});
+
+test('letters of East Asia stand upright in cells that run down, and in all cells of a section that does', () => {
+  const upright = (direction?: 'down', section?: 'down') => {
+    const cell = { text: '\u7532', props: { ...(direction && { direction }) } }, format = layBlocks([table([50], [[cell]]), end],
+      { section: { ...(section && { direction: section }) } }).pages[0]!.bands[0]!.columns[0]!.blocks[0]!;
+    return format.type === 'table' && format.format.rows[0]!.cells[0]!.vertical;
+  };
+  expect([upright(), upright('down'), upright(undefined, 'down')]).toEqual([undefined, 'eastAsian', 'eastAsian']);
 });

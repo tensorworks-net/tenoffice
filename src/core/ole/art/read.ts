@@ -167,8 +167,11 @@ const LOCKS = {
   fLockVertices: 'points', fLockAdjustHandles: 'adjust', fLockShapeType: 'shapeType', fLockCropping: 'crop', fLockAgainstUngrouping: 'ungroup',
 } as const;
 
+const WITHOUT_TEXT = new Set([PICTURE, LINE]);
+
 function describe(shape: ArtShape, props: ArtProps, { id }: Reading): Pick<Drawing, 'id' | 'name' | 'description' | 'hidden' | 'locks'> {
-  const locks = Object.entries(LOCKS).flatMap(([name, lock]) => (props[name as keyof typeof LOCKS] ? [lock] : []));
+  const textless = shape.children !== undefined || WITHOUT_TEXT.has(shape.type) || CONNECTORS.has(shape.type);
+  const locks = Object.entries(LOCKS).flatMap(([name, lock]) => (props[name as keyof typeof LOCKS] && !(lock === 'text' && textless) ? [lock] : []));
   return {
     id: id(shape), ...(shape.props.wzName && { name: shape.props.wzName }), ...(shape.props.wzDescription && { description: shape.props.wzDescription }),
     ...(shape.props.fHidden && { hidden: true }), ...(locks.length && { locks }),

@@ -40,5 +40,5 @@ export function writePart({ part, type = 'application/xml', relationship, uri }:
 }
 
 const isPlain = (drawing: Extract<Drawing, { type: 'picture' }>): boolean =>
-  !drawing.style && !drawing.scene3d && !drawing.extra && !drawing.effects && !drawing.image.svg && drawing.image.opacity === undefined
+  !drawing.placeholder && !drawing.image.changes?.length && !drawing.style && !drawing.scene3d && !drawing.extra && !drawing.effects && !drawing.image.svg && drawing.image.opacity === undefined
   && !drawing.media?.media && (!drawing.geometry || ('preset' in drawing.geometry && drawing.geometry.preset === 'rect'));

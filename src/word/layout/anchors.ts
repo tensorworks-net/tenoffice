@@ -42,7 +42,8 @@ const VERTICAL: Readonly<Record<Relation, (at: Surroundings) => Stretch>> = {
 };
 
 // How much of the free room (0–1) is before the object.
-const SHARE: Readonly<Record<NonNullable<AnchorPosition['align']>, number>> = { left: 0, top: 0, inside: 0, center: 0.5, right: 1, bottom: 1, outside: 1 };
+const SHARE: Readonly<Record<NonNullable<AnchorPosition['align']>, number>> = { left: 0, top: 0, inside: 0, center: 0.5, right: 1,
+  bottom: 1, outside: 1 };
 
 function along(position: AnchorPosition | undefined, [start, length]: Stretch, size: number, mirrored = false): number {
   if (position?.align) {
@@ -67,10 +68,12 @@ export function placeAnchored({ x, y }: Positions, size: { readonly width: numbe
 
 export const followsText = (y: AnchorPosition | undefined): boolean =>
   y === undefined || y.relativeTo === 'paragraph' || y.relativeTo === 'line' || y.relativeTo === 'character';
-export const needsLine = ({ x, y }: Positions): boolean => x?.relativeTo === 'character' || y?.relativeTo === 'line' || y?.relativeTo === 'character';
+export const needsLine = ({ x, y }: Positions): boolean => x?.relativeTo === 'character' || y?.relativeTo === 'line'
+  || y?.relativeTo === 'character';
 
 // The size of a drawing whose anchor gives it in percent of the page or its margins.
-export function anchoredSize(anchor: Anchor, own: { readonly width: number; readonly height: number }, at: Surroundings): { readonly width: number; readonly height: number } {
+export function anchoredSize(anchor: Anchor, own: { readonly width: number; readonly height: number },
+  at: Surroundings): { readonly width: number; readonly height: number } {
   const part = (size: Anchor['width'], table: typeof HORIZONTAL, length: number) =>
     size?.percent ? table[size.relativeTo as Relation]?.(at)[1] * size.percent || length : length;
   return { width: part(anchor.width, HORIZONTAL, own.width), height: part(anchor.height, VERTICAL, own.height) };

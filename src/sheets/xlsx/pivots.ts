@@ -4,7 +4,7 @@ import { equal } from '../../core/equal.ts';
 import { attribute, child, elements, xml, type XmlElement } from '../../core/package/xml.ts';
 import type { ErrorCode, PivotCache, PivotTable, Scalar } from '../model.ts';
 import { prefixName, scanPrefix } from '../refs.ts';
-import { attributesOf, escape, flag, isYes, readFields, text, unescape, writeFields, type Fields } from './fields.ts';
+import { attributesOf, escapeInline, flag, isYes, readFields, text, unescape, writeFields, type Fields } from './fields.ts';
 
 const STYLE: Fields<NonNullable<PivotTable['style']>> = {
   name: ['name', text], rowHeaders: ['showRowHeaders', flag], columnHeaders: ['showColHeaders', flag], rowStripes: ['showRowStripes', flag], columnStripes: ['showColStripes', flag],
@@ -30,7 +30,7 @@ export function readPivotTable(root: XmlElement, cache: string | undefined, keep
 export function writePivotTable({ name, range, style }: PivotTable, cacheId: number, kept: XmlElement | undefined): XmlElement | undefined {
   const root = child(kept, 'x:pivotTableDefinition');
   return root && {
-    ...root, attributes: { ...root.attributes, name: escape(name), cacheId: String(cacheId) },
+    ...root, attributes: { ...root.attributes, name: escapeInline(name), cacheId: String(cacheId) },
     children: root.children.map((node) => {
       if (typeof node !== 'object' || !('name' in node)) return node;
       if (node.name === 'x:location') return { ...node, attributes: { ...node.attributes, ref: range } };
@@ -70,7 +70,7 @@ export function writePivotCache({ source }: PivotCache, records: string | undefi
   if (!root) return undefined;
   const prefix = source === undefined ? undefined : scanPrefix(source, 0), what = source?.slice(prefix?.end ?? 0) ?? '';
   const place = source === undefined ? undefined : {
-    ...(/^\$?[A-Z]{1,3}\$?\d+(?::\$?[A-Z]{1,3}\$?\d+)?$/i.test(what) ? { ref: what } : { name: escape(what) }), ...(prefix && { sheet: escape(prefix.sheet.sheet ?? '') }),
+    ...(/^\$?[A-Z]{1,3}\$?\d+(?::\$?[A-Z]{1,3}\$?\d+)?$/i.test(what) ? { ref: what } : { name: escapeInline(what) }), ...(prefix && { sheet: escapeInline(prefix.sheet.sheet ?? '') }),
   };
   return {
     ...root, attributes: { ...root.attributes, ...(records !== undefined && { 'r:id': records }) },

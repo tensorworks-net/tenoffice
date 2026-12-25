@@ -109,15 +109,16 @@ export function canvasFonts(context: Context, options: CanvasFontsOptions = {}):
     return (measured(face.css, text) * face.ratio) / SIZE;
   };
 
+  const fileOf = ({ family, bold = false, italic = false }: Font): FontFile | undefined => {
+    const listed = files.get(resolve(family).toLowerCase());
+    return listed?.find(({ measures }) => measures.bold === bold && measures.italic === italic) ?? listed?.[0];
+  };
+
   // What a canvas knows of a font: how high it is, not how far apart its lines are.
   const measuresOf = (font: Font, face: Face): Pick<OfficeFont, 'heights' | 'eastAsian'> => {
     if (face.office) return face.office;
-    const resolved = resolve(font.family), listed = files.get(resolved.toLowerCase());
-    if (listed) {
-      const { bold = false, italic = false } = font,
-        file = listed.find(({ measures }) => measures.bold === bold && measures.italic === italic) ?? listed[0]!;
-      return { heights: heightsOf(file), eastAsian: file.measures.eastAsian };
-    }
+    const resolved = resolve(font.family), file = fileOf(font);
+    if (file) return { heights: heightsOf(file), eastAsian: file.measures.eastAsian };
     const known = officeFont({ ...font, family: canonicalName(resolved) });
     if (known) return known;
     setMode([], false);
@@ -141,6 +142,7 @@ export function canvasFonts(context: Context, options: CanvasFontsOptions = {}):
 
   return {
     resolve,
+    file: fileOf,
     width(text: string, font: Font, options: TextOptions = NO_OPTIONS): number {
       if (!text) return 0;
       const words = last?.font === font && last.options === options ? last.words : wordsOf(font, options);

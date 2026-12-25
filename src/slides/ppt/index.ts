@@ -6,7 +6,8 @@ const TYPE = 'application/vnd.ms-powerpoint';
 const format = (id: string): Format<Presentation> => ({
   id, extensions: [id], type: TYPE,
   read: async (data, options) => (await import('./read.ts')).read(data, options),
-  write: async () => { throw new Error('not yet'); },
+  write: async (presentation, options) => (await import('./write.ts')).write(presentation, options),
+  encrypts: true,
 });
 
 export const ppt = format('ppt');

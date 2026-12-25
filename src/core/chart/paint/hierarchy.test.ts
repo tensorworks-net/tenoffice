@@ -19,6 +19,11 @@ test('levels of names become branches, the largest first', () => {
   expect(said(branchesOf(view!))).toEqual([['Music', 9], ['Books', 7, [['Poems', 5], ['Novels', 2]]], ['Games', 1, [['Chess', 1]]]]);
 });
 
+test('values without names are numbered', () => {
+  const [view] = plotViews({ plots: [{ id: '1', type: 'sunburst' }], axes: [], series: [series(0, 'All', undefined, data(2, 5, 0, 1))] })[0]!.series;
+  expect(branchesOf(view!).map(({ name, size }) => [name, size])).toEqual([['2', 5], ['1', 2], ['4', 1]]);
+});
+
 test('branches and leaves are counted as they come, for looks and labels of their own', () => {
   const names = { values: ['Novels', 'Poems', null, 'Chess'], levels: [['Books', null, 'Music', 'Games']] }, sizes = data(2, 5, 9, 1);
   const [view] = plotViews({ plots: [{ id: '1', type: 'sunburst' }], axes: [], series: [series(0, 'All', names, sizes)] })[0]!.series;

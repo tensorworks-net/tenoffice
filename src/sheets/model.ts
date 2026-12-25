@@ -41,7 +41,7 @@ export interface CalculationSettings {
 // ---- cells ----
 
 // The errors a cell can hold, as they are written.
-export type ErrorCode = '#NULL!' | '#DIV/0!' | '#VALUE!' | '#REF!' | '#NAME?' | '#NUM!' | '#N/A' | '#GETTING_DATA' | '#SPILL!' | '#CALC!' | '#FIELD!' | '#BLOCKED!' | '#CONNECT!' | '#BUSY!' | '#UNKNOWN!';
+export type ErrorCode = '#NULL!' | '#DIV/0!' | '#VALUE!' | '#REF!' | '#NAME?' | '#NUM!' | '#N/A' | '#GETTING_DATA' | '#SPILL!' | '#CALC!' | '#FIELD!' | '#BLOCKED!' | '#CONNECT!' | '#BUSY!' | '#UNKNOWN!' | '#TIMEOUT!' | '#PYTHON!';
 export interface CellError { readonly error: ErrorCode }
 
 export type Scalar = number | string | boolean | CellError;   // dates are numbers with a date format

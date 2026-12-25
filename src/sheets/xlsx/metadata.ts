@@ -23,7 +23,7 @@ export function readMetadata(root: XmlElement | undefined): Metadata {
 // The errors that came with newer functions are #VALUE! in cells, and something richer beside them (MS-XLSX 2.3.6.1.3). The
 // numbers go from a cell's `vm` to its metadata, to a value in the list of `values`, and to what `structures` calls its parts.
 const ERRORS: Readonly<Record<string, ErrorCode>> = {
-  4: '#NAME?', 8: '#SPILL!', 9: '#CONNECT!', 10: '#BLOCKED!', 11: '#UNKNOWN!', 12: '#FIELD!', 13: '#CALC!', 14: '#BUSY!', 17: '#BUSY!',
+  4: '#NAME?', 8: '#SPILL!', 9: '#CONNECT!', 10: '#BLOCKED!', 11: '#UNKNOWN!', 12: '#FIELD!', 13: '#CALC!', 14: '#BUSY!', 17: '#BUSY!', 18: '#PYTHON!', 19: '#TIMEOUT!',
 };
 
 export function readErrors(root: XmlElement | undefined, values: XmlElement | undefined, structures: XmlElement | undefined): ReadonlyMap<number, ErrorCode> {

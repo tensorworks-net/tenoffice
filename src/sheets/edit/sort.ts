@@ -35,7 +35,7 @@ export function sortCells(workbook: Workbook, selection: SheetSelection, keys: r
   if (!area || !keys.length) return nothing(selection);
   const range = !header ? area : byColumn ? { ...area, left: area.left + 1 } : { ...area, top: area.top + 1 }, own = select(index, range);
   const isBlocked = [...arraysIn(sheet), ...(sheet.pivots ?? []).flatMap((pivot) => parseRange(pivot.range) ?? [])].some((one) => intersection(one, range));
-  if (range.top > range.bottom || range.left > range.right || isBlocked || hasMerges(workbook, own)) return nothing(selection);
+  if (range.top > range.bottom || range.left > range.right || isBlocked || hasMerges(workbook, own) || !fitsTables(sheet, range, byColumn)) return nothing(selection);
 
   const isHidden = (line: number): boolean => (byColumn ? sheet.grid.column(line) : sheet.grid.row(line))?.hidden === true;
   const lines: number[] = [];
@@ -53,6 +53,9 @@ export function sortCells(workbook: Workbook, selection: SheetSelection, keys: r
     (book) => ({ ops: remember(book, index, range, keys, { byColumn, caseSensitive }), selection }));
   return { ops, selection };
 }
+
+// Of a table only the data can be sorted, and only its rows.
+const fitsTables = (sheet: Sheet, range: CellRange, byColumn: boolean): boolean => tablesOf(sheet).every((table) => !intersection(table.range, range) || (!byColumn && contains(table.data, range)));
 
 // Sorts what the active cell is in by its column: what the buttons A to Z and Z to A do.
 export function sortByColumn(workbook: Workbook, selection: SheetSelection, descending = false, context: EditContext = {}): SheetCommand {

@@ -12,10 +12,11 @@ import { errorCode, toRk } from '../../biff/values.ts';
 import { RECORD, type RecordWriter } from '../records.ts';
 import { writeLong, type RichString } from '../text.ts';
 import type { LinkTable } from './links.ts';
+import type { Losses } from './losses.ts';
+import { LAST_COLUMN, LAST_ROW } from './ranges.ts';
 import { richString, type StringTable } from './strings.ts';
 import type { StyleTable } from './styles.ts';
 
-export const LAST_ROW = 0xffff, LAST_COLUMN = 0xff;
 const ROOM: CellRange = { top: 0, left: 0, bottom: LAST_ROW, right: LAST_COLUMN };
 const BLOCK = 32, CELL_DEFAULT = 15;
 const CALCULATE = 1;                       // for a formula whose result is not known
@@ -27,6 +28,7 @@ export interface CellTarget {
   readonly styles: StyleTable;
   readonly strings: StringTable;
   readonly links: LinkTable;
+  readonly losses: Losses;
   readonly workbook: Pick<Workbook, 'styles'>;
 }
 
@@ -183,10 +185,11 @@ export class CellWriter {
 
   // False if this format cannot say the formula: then only its result is written.
   #writeFormula(row: number, column: number, { formula, array, table, dynamic, value }: Cell, xf: number, isIn: { readonly at: number; readonly token: number } | undefined): boolean {
-    const { links, records } = this.#target, here = { row, column };
+    const { links, losses, records } = this.#target, here = { row, column };
     const range = table ? parseRange(table.range) : array !== undefined || dynamic ? clipped(parseRange(array ?? '') ?? { top: row, bottom: row, left: column, right: column }) : undefined;
     const isArray = range !== undefined && !table;
     const tokens = formula === undefined ? NO_FORMULA : links.formula(formula, this.#sheet, { as: isArray ? 'A' : 'V', array: isArray, here });
+    if (!tokens) losses.add('formulas');
     if (!tokens || (range && !table && formula === undefined)) return false;
     let first = isIn?.at ?? 0, token = isIn?.token ?? 0;
     if (range) {

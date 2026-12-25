@@ -25,9 +25,6 @@ export interface Fib {
   readonly language: number;
   readonly isTemplate: boolean;
   readonly isComplex: boolean;             // Word 6: saved quickly, so that the text is in pieces
-  readonly isEncrypted: boolean;
-  readonly isObfuscated: boolean;
-  readonly key: number;
   readonly table: '0Table' | '1Table';
   readonly isWide: boolean;                // Word 95 in East Asia: characters of two bytes
   readonly textStart: number;              // Word 6: where the text is if it is in one piece
@@ -37,6 +34,7 @@ export interface Fib {
   readonly pages?: { readonly characters: number; readonly paragraphs: number; readonly characterCount: number; readonly paragraphCount: number }; // Word 6: the first pages of formatting, should the list of them be short
 }
 
+export const VERSION_2000 = 0xd9, NOBODY = 'Unknown'; // the first of all authors of changes
 const WORD_2 = 0xa5db, WORD_6 = [0xa5dc, 0xa697, 0xa698, 0xa699], WORD_97 = 0xa5ec, LAST_OF_WORD_2 = 37;
 
 export function readFib(stream: Uint8Array): Fib {
@@ -45,11 +43,11 @@ export function readFib(stream: Uint8Array): Fib {
   const id = file.u16(), nFib = file.u16();
   if (id !== WORD_97 && !WORD_6.includes(id) && id !== WORD_2) throw new DocumentError('unsupported', 'This is not a Word document');
   const isWord97 = nFib >= 0x6a && id === WORD_97;
-  const language = file.seek(6).u16(), flags = file.seek(10).u16(), key = file.seek(14).u32();
+  const language = file.seek(6).u16(), flags = file.seek(10).u16();
   const textStart = file.seek(24).u32(), textEnd = file.u32();
   const common = {
-    isWord97, isWord2: id === WORD_2, language, isTemplate: (flags & 1) !== 0, isComplex: (flags & 4) !== 0, isEncrypted: (flags & 0x100) !== 0, isObfuscated: (flags & 0x8000) !== 0,
-    key, table: flags & 0x200 ? '1Table' : '0Table', isWide: (flags & 0x1000) !== 0, textStart, textEnd,
+    isWord97, isWord2: id === WORD_2, language, isTemplate: (flags & 1) !== 0, isComplex: (flags & 4) !== 0,
+    table: flags & 0x200 ? '1Table' : '0Table', isWide: (flags & 0x1000) !== 0, textStart, textEnd,
   } as const;
   const parts = new Map<Part, readonly [number, number]>();
   const take = (offsetOf: (index: number) => number, end: number): void => {

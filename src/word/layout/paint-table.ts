@@ -7,7 +7,8 @@ import { isVisible, strokeSide, thicknessOf } from './strokes.ts';
 import type { TableFragment } from './types.ts';
 
 const colorOf = (line: BorderLine, colors: ColorContext) => resolveColor(line.color ?? { auto: true }, colors);
-const same = (a: BorderLine | undefined, b: BorderLine | undefined): boolean => a === b || (a !== undefined && b !== undefined && a.style === b.style && a.width === b.width && a.color === b.color);
+const same = (a: BorderLine | undefined, b: BorderLine | undefined): boolean => a === b
+  || (a !== undefined && b !== undefined && a.style === b.style && a.width === b.width && a.color === b.color);
 
 export function paintShading({ format, rows }: TableFragment): Scene {
   return rows.flatMap((row) => row.cells.flatMap(({ row: r, cell, x, y, width, height }): Item[] => {
@@ -50,7 +51,8 @@ function sharedBorders({ format, grid: { edges }, rows, width }: TableFragment, 
       const line = down[rows[i]!.row]?.[c], { y } = rows[i]!;
       let bottom = y;
       for (; i < rows.length && same(down[rows[i]!.row]?.[c], line); i++) bottom = rows[i]!.y + rows[i]!.height;
-      if (isVisible(line) && bottom > y) items.push(...strokeSide(line, colorOf(line, colors), x(c) - thicknessOf(line) / 2, y, bottom - y, 'right'));
+      if (isVisible(line) && bottom > y) items.push(...strokeSide(line, colorOf(line, colors), x(c) - thicknessOf(line) / 2, y,
+        bottom - y, 'right'));
     }
   }
   return items;
@@ -58,7 +60,9 @@ function sharedBorders({ format, grid: { edges }, rows, width }: TableFragment, 
 
 // With space between them, every cell has borders of its own, and the table one around it all.
 function separateBorders({ format, rows, width, height }: TableFragment, colors: ColorContext): Scene {
-  const box = (x: number, y: number, w: number, h: number, sides: { readonly top?: BorderLine | undefined; readonly bottom?: BorderLine | undefined; readonly left?: BorderLine | undefined; readonly right?: BorderLine | undefined }): Item[] => [
+  const box = (x: number, y: number, w: number, h: number, sides: { readonly top?: BorderLine | undefined;
+    readonly bottom?: BorderLine | undefined; readonly left?: BorderLine | undefined; readonly right?: BorderLine
+    | undefined }): Item[] => [
     ...(isVisible(sides.top) ? strokeSide(sides.top, colorOf(sides.top, colors), x, y, w, 'down') : []),
     ...(isVisible(sides.bottom) ? strokeSide(sides.bottom, colorOf(sides.bottom, colors), x, y + h, w, 'up') : []),
     ...(isVisible(sides.left) ? strokeSide(sides.left, colorOf(sides.left, colors), x, y, h, 'right') : []),

@@ -55,11 +55,18 @@ export function readRoundTripStyles(list: Records, pictures: ArtPictures, type: 
 
 export interface RoundTripLayout { readonly instance: number; readonly layout: Omit<Layout, 'master'> }
 
+function overrideOf(context: OpenedPart['context']): Partial<Theme> | undefined {
+  const part = context.package.related(context.source, 'themeOverride'), data = part === undefined ? undefined : context.package.data(part);
+  return data && readSchemes(parseXml(data), { ...context, source: part! });
+}
+
 // Slides refer to them by the instance of their record.
 export function readRoundTripLayouts(list: Records, pictures: ArtPictures): RoundTripLayout[] {
   return list.filter(({ type }) => type === T.RoundTripLayout).flatMap((record): RoundTripLayout[] => {
     const opened = openPart(record.data, pictures, (file) => file.names.find((name) => /\/slideLayout\d*\.xml$/i.test(name)));
-    return opened?.root.name === 'p:sldLayout' ? [{ instance: record.instance, layout: readLayoutElement(opened.root, { ...opened.context, ids: new ShapeIds(opened.root) }) }] : [];
+    if (opened?.root.name !== 'p:sldLayout') return [];
+    const { root, context } = opened, theme = overrideOf(context);
+    return [{ instance: record.instance, layout: { ...readLayoutElement(root, { ...context, ids: new ShapeIds(root) }), ...(theme && { theme }) } }];
   });
 }
 

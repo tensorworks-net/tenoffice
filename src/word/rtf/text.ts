@@ -82,6 +82,7 @@ function paragraphHere(reader: Reader): ReturnType<Reader['useParagraph']> {
   return list && !paragraph.listNumber ? { ...paragraph, list } : paragraph;
 }
 
+const say = (character: string): Action => (reader) => reader.group.story.text(character, reader.look);
 const endParagraph: Action = (reader) => reader.group.story.endParagraph(paragraphHere(reader), reader.useCharacter());
 const depthOf = (reader: Reader): number => Math.max(2, reader.group.paragraph.depth ?? 2);
 
@@ -102,7 +103,7 @@ const newRow: Action = (reader) => {
 };
 
 export const ACTIONS: Readonly<Record<string, Action>> = {
-  ...Object.fromEntries(Object.entries(CHARACTERS).map(([word, character]): [string, Action] => [word, (reader) => reader.characters(character)])),
+  ...Object.fromEntries(Object.entries(CHARACTERS).map(([word, character]): [string, Action] => [word, say(character)])),
   par: endParagraph,
   sect: endSection,
   plain: (reader) => reader.setCharacter({}),
@@ -129,7 +130,7 @@ export const ACTIONS: Readonly<Record<string, Action>> = {
   lbr: (reader, value = 0) => {
     const side = BREAK_SIDES[value];
     if (side) reader.group.story.embed(embed<ClearingBreak>({ type: 'clearingBreak', side }), reader.look);
-    else reader.characters('\v');
+    else say('\v')(reader, undefined);
   },
   // Numbers and marks.
   chpgn: field('PAGE'), chdate: field('DATE'), chdpl: field('DATE \\@ "dddd, MMMM d, yyyy"'), chdpa: field('DATE \\@ "ddd, MMM d, yyyy"'), chtime: field('TIME'), sectnum: field('SECTION'),
@@ -159,6 +160,7 @@ function positionedTab(reader: Reader, name: string): boolean {
 export const body = (reader: Reader): Destination => ({
   symbols: true,
   text: (text) => {
+    // The control characters that a file has as they are mean nothing. For breaks there are words.
     const { story } = reader.group, shown = text.replace(/[\0-\x08\x0a-\x1f]/g, '');
     if (shown) story.text(shown, reader.look);
   },
@@ -180,8 +182,10 @@ export const body = (reader: Reader): Destination => ({
 
 // A text of its own: of a note, a header, a shape. It begins as if nothing had been said, and what is said in it is
 // forgotten after it.
+const MOST_TEXTS = 50;                     // notes in notes in fields, beyond which a file is not meant to be read
 export function newStory(reader: Reader, done: (content: RichText) => void, options: { readonly note?: boolean; readonly piece?: boolean } = {}): Destination {
-  const { row, cell, inNote, number, nested, shape, takePicture, object, fieldIn, section, headers, footers, isBody } = reader, story = new Story(reader);
+  const { row, cell, inNote, number, nested, shape, takePicture, object, fieldIn, section, headers, footers, isBody } = reader, story = new Story(reader, reader.group.story.depth + 1);
+  if (story.depth > MOST_TEXTS) { reader.scanner.skipGroup(); return {}; }
   reader.group.story = story;
   reader.group.link = undefined;
   // But for a piece, which is within a line.

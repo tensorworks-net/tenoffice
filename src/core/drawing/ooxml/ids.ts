@@ -8,16 +8,17 @@ const LARGEST = 0x7fffffff;
 export class ShapeIds {
   readonly #scope: string;
   readonly #ids = new Map<XmlElement, string>();
+  #free: number;
 
   // All drawings under `root`. A number that was seen before, and 0, is replaced by one that nothing has.
   constructor(root: XmlElement, scope = '') {
     this.#scope = scope;
     const found = [...properties(root)];
     const seen = new Set<number>();
-    let free = found.reduce((most, element) => Math.max(most, numberOf(element) ?? 0), 0) % LARGEST;
+    this.#free = found.reduce((most, element) => Math.max(most, numberOf(element) ?? 0), 0) % LARGEST;
     for (const element of found) {
       let id = numberOf(element);
-      if (id === undefined || seen.has(id)) id = ++free;
+      if (id === undefined || seen.has(id)) id = ++this.#free;
       seen.add(id);
       this.#ids.set(element, scope + id);
     }
@@ -26,6 +27,11 @@ export class ShapeIds {
   // `properties` is the element that has the id: *:cNvPr or wp:docPr.
   of(properties: XmlElement): string {
     return this.#ids.get(properties) ?? this.refer(properties.attributes['id'] ?? '0');
+  }
+
+  // For a drawing that has none in the file.
+  another(): string {
+    return this.#scope + ++this.#free;
   }
 
   // The drawing that a number in the file means.

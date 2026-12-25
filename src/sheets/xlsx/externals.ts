@@ -3,7 +3,7 @@ import { attribute, child, elements, textContent, xml, type XmlElement } from '.
 import type { ErrorCode, ExternalBook, Scalar } from '../model.ts';
 import { parseCell } from '../refs.ts';
 import { keepText, leftover, mergeExtra } from './extra.ts';
-import { escape, isYes, unescape } from './fields.ts';
+import { escape, escapeInline, isYes, unescape } from './fields.ts';
 import { readFormula, writeFormula } from './formula.ts';
 
 // `reference` is what the relationship of the book leads to, and `keep` makes XML ready to be kept.
@@ -52,7 +52,7 @@ export function writeExternal({ target, sheets, names, extra, kind }: ExternalBo
     return xml('x:sheetData', { sheetId }, [...rows].sort(([a], [b]) => a - b).map(([row, list]) => xml('x:row', { r: row + 1 }, list)));
   });
   return mergeExtra(xml('x:externalLink', null, xml('x:externalBook', { 'r:id': id },
-    sheets.length > 0 && xml('x:sheetNames', null, sheets.map(({ name }) => xml('x:sheetName', { val: escape(name) }))),
-    names && xml('x:definedNames', null, names.map(({ name, formula }) => xml('x:definedName', { name: escape(name), refersTo: formula === undefined ? undefined : `=${escape(writeFormula(formula))}` }))),
+    sheets.length > 0 && xml('x:sheetNames', null, sheets.map(({ name }) => xml('x:sheetName', { val: escapeInline(name) }))),
+    names && xml('x:definedNames', null, names.map(({ name, formula }) => xml('x:definedName', { name: escapeInline(name), refersTo: formula === undefined ? undefined : `=${escapeInline(writeFormula(formula))}` }))),
     sets.length > 0 && xml('x:sheetDataSet', null, sets))), kept);
 }

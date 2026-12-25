@@ -14,6 +14,7 @@ import { BUILTIN_NAMES } from '../names.ts';
 import { writePath } from '../paths.ts';
 import { RECORD, type RecordWriter } from '../records.ts';
 import { writeCharacters, writeLong, writeShort } from '../text.ts';
+import type { Losses } from './losses.ts';
 import { future } from './styles.ts';
 
 const WORKBOOK = -2, GONE = -1;            // instead of the number of a sheet
@@ -39,7 +40,10 @@ export class LinkTable {
   readonly #tables = new Map<string, FoundTable & { readonly sheetIndex: number }>();
   readonly #parsed = new Map<string, Node | undefined>();
 
-  constructor({ names, externals = [] }: Pick<Workbook, 'names' | 'externals'>, sheets: readonly Sheet[]) {
+  readonly #losses: Losses;
+
+  constructor({ names, externals = [] }: Pick<Workbook, 'names' | 'externals'>, sheets: readonly Sheet[], losses: Losses) {
+    this.#losses = losses;
     this.#sheets = sheets;
     const ids = new Set(sheets.map(({ id }) => id));
     this.#names = names.filter(({ sheet }) => sheet === undefined || ids.has(sheet));
@@ -201,6 +205,7 @@ export class LinkTable {
   #nameRecord({ name, formula, sheet, hidden, comment, macro, isFuture }: Name): (records: RecordWriter) => void {
     const builtin = /^_xlnm\./i.test(name) ? BUILTIN_NAMES.findIndex((one) => sameName(one, name.slice(6))) : -1, home = this.#sheets.findIndex(({ id }) => id === sheet);
     const tokens = formula ? this.formula(formula, Math.max(home, 0), { as: 'R' }) : undefined, shown = builtin >= 0 ? String.fromCharCode(builtin) : name.slice(0, 255);
+    if (formula && !tokens) this.#losses.add('names');
     const flags = (hidden ? HIDDEN : 0) | (macro ? FUNCTION | PROCEDURE | (formula ? 0 : VISUAL_BASIC) : 0) | (builtin >= 0 ? BUILTIN : 0);
     const content = tokens?.tokens ?? (isFuture || formula ? NAME_ERROR : new Uint8Array(0));
     return (records) => {

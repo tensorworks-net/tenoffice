@@ -103,6 +103,13 @@ test('an item has its number once, and even if it is empty', () => {
   expect(two!.props.indentStart).toBe(36);
 });
 
+test('a list is as far in as the page says, with the numbers that it says', () => {
+  const document = read('<ol style="padding-left:20pt;list-style-type:\'1) \'"><li>a<ol style="padding-left:30pt"><li style="list-style-type:\'1.a. \'">b</ol></ol>'), labels = labelsOf(document, document.body).paragraphs;
+  expect([labels.get(0)!.text, labels.get(1)!.text]).toEqual(['1)', '1.a.']);
+  expect(paragraphs(document.body).map(({ props }) => resolveParagraph(document, props).props.indentStart)).toEqual([20, 50]);
+  expect(signs('<ol start="2"><li style="list-style-type:\'4.2 \'">a<li style="list-style-type:\'4.3 \'">b</ol>')).toEqual(['4.2', '4.3']);
+});
+
 test('a list without signs is only text', () => {
   expect(read('<ul style="list-style:none;padding:0"><li>a<li>b</ul>').lists).toEqual({});
 });
@@ -197,7 +204,7 @@ test('Word: fields, tracked changes and notes', () => {
   expect(rest).toEqual([]);
   expect(content.map(({ text, embed }) => text ?? embed!.type)).toEqual(['a', 'fieldStart', '3', 'fieldEnd', 'b', 'footnote']);
   expect(content[1]!.embed).toMatchObject({ instruction: 'PAGE' });
-  expect(content[4]!.props.inserted).toEqual({ author: 'Ann', date: '2020-02-03T10:11:00' });
+  expect(content[4]!.props.inserted).toEqual({ author: 'Ann', date: '2020-02-03T10:11:00Z' });
   expect(paragraphs((content[5]!.embed as Note).content).map(textOf)).toEqual(['<noteMark> note']);
 });
 

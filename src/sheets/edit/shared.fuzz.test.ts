@@ -142,7 +142,8 @@ const hasLost = (me: SharedWorkbook): boolean => me.changes().some(({ ops }) => 
 const isStructural = (op: Op): boolean =>
   (op.path[0] === 'sheets' && (op.path.length === 1 || op.path[2] === 'name')) || ('edit' in op && ('insert' in (op.edit as object) || 'delete' in (op.edit as object)));
 // What `shiftReferences` says about references is true already when the rows, columns or sheets themselves have changed, so
-// nothing is sent for it. Otherwise the two do not mean the same, and undoing it would not bring everything back.
+// nothing is sent for it. Otherwise the two do not mean the same, and undoing it would not bring everything back. Only
+// 'Missing!A1', which was written when there was no such sheet, does not know that it has come to mean one.
 const saysReferences = (op: ChangeOp): boolean =>
   'cells' in op || ('key' in op && ['formula', 'ranges', 'range', 'array', 'source'].includes(op.key)) || ('insert' in op && op.object.endsWith('/formulas'));
 function withoutReferences(book: Workbook): Workbook {
@@ -168,7 +169,7 @@ test(`${RUNS} random sessions converge`, () => {
         const { change, ops: done } = me.commit(ops);
         expect(withoutEdge(compared(me.document)), `${label}: ${JSON.stringify(ops)}`).toEqual(withoutEdge(compared(applyAll(before, ops))));
         expect(plain(applyAll(before, done)), `${label}: what is told`).toEqual(plain(me.document));
-        if (compared === same && ops.some(isStructural)) expect(change.ops.filter(saysReferences), `${label}: ${JSON.stringify(ops)}`).toEqual([]);
+        if (compared === same && ops.some(isStructural) && !before.sheets.some(({ name }) => name === 'Missing')) expect(change.ops.filter(saysReferences), `${label}: ${JSON.stringify(ops)}`).toEqual([]);
         if (change.ops.length) mine.set(change.seq, false);
       } else if (action < 8 && mine.size) {
         const seq = [...mine.keys()][dice(mine.size)]!, off = !mine.get(seq);

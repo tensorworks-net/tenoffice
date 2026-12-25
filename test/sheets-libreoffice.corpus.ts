@@ -17,7 +17,7 @@ const { values, positionals: [directory] } = parseArgs({
   allowPositionals: true, options: { every: { type: 'string', default: '1' }, shard: { type: 'string', default: '1/1' }, formulas: { type: 'boolean', default: false } },
 });
 if (!directory) throw new Error('Which directory?');
-const SOFFICE = '/opt/libreoffice26.8/program/soffice', AT_ONCE = 12;
+const AT_ONCE = 12;                        // files for each start of LibreOffice
 const [shard = 1, shards = 1] = values.shard.split('/').map(Number);
 const originals = new Map((await corpus()).map(({ sha256, path }) => [sha256.slice(0, 8), join(LAB, 'corpus', path)]));
 const written = readdirSync(directory).sort().filter((_, i) => i % (shards * Number(values.every)) === shard - 1);
@@ -29,7 +29,7 @@ function convert(from: string, to: string, files: readonly string[]): void {
   mkdirSync(to, { recursive: true });
   const env = { ...process.env, TMPDIR: base, HOME: base, SAL_USE_VCLPLUGIN: 'svp', LC_ALL: 'C.UTF-8' };
   try {
-    execFileSync(SOFFICE, [`-env:UserInstallation=file://${profile}`, '--headless', '--norestore', '--convert-to',
+    execFileSync('soffice', [`-env:UserInstallation=file://${profile}`, '--headless', '--norestore', '--convert-to',
       `csv:Text - txt - csv (StarCalc):44,34,76,1,,0,false,${!values.formulas},${!values.formulas},${values.formulas},false,-1`, '--outdir', to, ...files.map((name) => join(from, name))], { env, timeout: 300_000, stdio: 'pipe' });
   } catch { /* what is missing afterwards is told */ }
 }

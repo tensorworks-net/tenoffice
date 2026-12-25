@@ -2,6 +2,7 @@
 import { describe, expect, test } from 'vitest';
 import type { Package } from '../../package/opc.ts';
 import { plainText } from '../../text/text.ts';
+import type { Chart } from '../model.ts';
 import { chartOf, open, packed, written } from '../testing.ts';
 
 const numbers = (formula: string, ...values: number[]): string =>
@@ -97,6 +98,11 @@ describe('written the same', () => {
     expect(xml.indexOf('<c:errBars>')).toBeLessThan(xml.indexOf('<c:cat>'));
   });
 
+  test('lines say how they are grouped, which the schema wants', () => {
+    const line = `<c:plotArea><c:lineChart><c:varyColors val="0"/>${SERIES.replace('<c:invertIfNegative val="0"/>', '')}<c:axId val="10"/><c:axId val="20"/></c:lineChart>${AXES}</c:plotArea>`;
+    expect(written(open(packed(`<c:chartSpace><c:chart>${line}</c:chart></c:chartSpace>`))).chart.plots).toMatchObject([{ type: 'line', grouping: 'standard' }]);
+  });
+
   test('extensions that are not known', () => {
     const { xml } = both(`<c:chartSpace><c:chart>${bars('', SERIES.replace('</c:ser>', '<c:extLst><c:ext uri="{X}"><c16:uniqueId val="{1}"/></c:ext></c:extLst></c:ser>'))}</c:chart></c:chartSpace>`);
     expect(xml).toContain('uri="{X}"');
@@ -106,6 +112,21 @@ describe('written the same', () => {
     const hidden = `<c:extLst><c:ext uri="{02D57815-91ED-43cb-92C2-25804820EDAC}"><c15:filteredBarSeries><c15:ser>${SERIES.slice(7, -8).replace('<c:idx val="3"/><c:order val="0"/>', '<c:idx val="4"/><c:order val="1"/>')}</c15:ser></c15:filteredBarSeries></c:ext></c:extLst>`;
     const { chart } = both(`<c:chartSpace><c:chart>${bars().replace('</c:barChart>', `${hidden}</c:barChart>`)}</c:chart></c:chartSpace>`);
     expect(chart.series.map(({ index, hidden: out }) => [index, out ?? false])).toEqual([[3, false], [4, true]]);
+  });
+
+  test('a chart on a chart, each with shapes, and one that is drawn on itself', () => {
+    const plain = { ...open(packed(`<c:chartSpace><c:chart>${bars()}</c:chart></c:chartSpace>`)).chart }, place = { from: [0, 0], to: [1, 1] } as const;
+    const box = { ...place, drawing: { id: '2', type: 'shape', name: 'Box' } } as const;
+    const inner: Chart = { ...plain, shapes: [box] }, outer: Chart = { ...plain, shapes: [box, { ...place, drawing: { id: '3', type: 'chart', name: 'Inner', chart: inner } }] };
+    const [, frame] = written({ chart: outer, media: {} }).chart.shapes!;
+    expect(frame).toMatchObject({ drawing: { name: 'Inner', chart: { shapes: [{ drawing: { name: 'Box' } }] } } });
+
+    const round = open(packed(`<c:chartSpace><c:chart>${bars()}</c:chart><c:userShapes r:id="rId7"/></c:chartSpace>`, (target, part) => {
+      target.set('/xl/drawings/drawing1.xml', 'application/vnd.openxmlformats-officedocument.drawingml.chartshapes+xml', `<c:userShapes xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:cdr="http://schemas.openxmlformats.org/drawingml/2006/chartDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><cdr:relSizeAnchor><cdr:from><cdr:x>0</cdr:x><cdr:y>0</cdr:y></cdr:from><cdr:to><cdr:x>1</cdr:x><cdr:y>1</cdr:y></cdr:to><cdr:graphicFrame macro=""><cdr:nvGraphicFramePr><cdr:cNvPr id="2" name="Itself"/><cdr:cNvGraphicFramePr/></cdr:nvGraphicFramePr><cdr:xfrm/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/chart"><c:chart r:id="rId1"/></a:graphicData></a:graphic></cdr:graphicFrame></cdr:relSizeAnchor></c:userShapes>`);
+      target.relate(part, 'chartUserShapes', '/xl/drawings/drawing1.xml', { id: 'rId7' });
+      target.relate('/xl/drawings/drawing1.xml', 'chart', part, { id: 'rId1' });
+    }));
+    expect(round.chart.plots).toHaveLength(1);
   });
 
   test('shapes on the chart, its styles and its workbook', () => {

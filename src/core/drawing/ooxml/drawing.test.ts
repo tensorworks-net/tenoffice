@@ -82,6 +82,34 @@ describe('drawings come back as they were', () => {
     expect(picture).toMatchObject({ type: 'picture', media: { kind: 'video', start: 1.5 } });
   });
 
+  test('ink, whose picture is larger by the width of the pen', () => {
+    const ink = same('<mc:AlternateContent><mc:Choice Requires="p14"><p:contentPart r:id="rId1"><p14:nvContentPartPr><p14:cNvPr id="2" name="Ink"/><p14:cNvContentPartPr/><p14:nvPr/></p14:nvContentPartPr>'
+      + '<p14:xfrm><a:off x="127000" y="127000"/><a:ext cx="1270000" cy="127000"/></p14:xfrm></p:contentPart></mc:Choice><mc:Fallback>'
+      + '<p:pic><p:nvPicPr><p:cNvPr id="2" name="Ink"/><p:cNvPicPr/><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed="rId2"/><a:stretch><a:fillRect/></a:stretch></p:blipFill>'
+      + '<p:spPr><a:xfrm><a:off x="0" y="63500"/><a:ext cx="1524000" cy="254000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic></mc:Fallback></mc:AlternateContent>', 'p', (pack) => {
+      pack.set('/ppt/ink/ink1.xml', 'application/inkml+xml', '<ink/>');
+      pack.relate(PART, 'customXml', '/ppt/ink/ink1.xml');
+      image(pack);
+    });
+    expect(ink).toMatchObject({ type: 'ink', frame: { x: 10, width: 100 }, image: { stretch: { left: -0.1, top: -0.5, right: expect.closeTo(-0.1), bottom: -0.5 } } });
+  });
+
+  test('a shape with depth and an extension, in their order', () => {
+    same(`<p:sp><p:nvSpPr><p:cNvPr id="3" name="Deep"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr>${LOOK}<a:scene3d><a:camera prst="orthographicFront"/><a:lightRig rig="threePt" dir="t"/></a:scene3d>`
+      + '<a:sp3d prstMaterial="plastic"/><a:extLst><a:ext uri="{909E8E84-426E-40DD-AFC4-6F175D3DCCD1}"><a14:hiddenFill><a:noFill/></a14:hiddenFill></a:ext></a:extLst></p:spPr></p:sp>', 'p');
+  });
+
+  test('math in a table, too, has one without it for older versions', () => {
+    const frame = (text: string): string => '<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="4" name="T"/><p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr><p:xfrm><a:off x="0" y="0"/><a:ext cx="12700" cy="12700"/></p:xfrm>'
+      + '<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/table"><a:tbl><a:tblPr/><a:tblGrid><a:gridCol w="12700"/></a:tblGrid>'
+      + `<a:tr h="12700"><a:tc><a:txBody><a:bodyPr/><a:lstStyle/>${text}</a:txBody><a:tcPr/></a:tc></a:tr></a:tbl></a:graphicData></a:graphic></p:graphicFrame>`;
+    const root = element(`<x>${frame('<a:p><a14:m><m:oMath><m:r><m:t>x</m:t></m:r></m:oMath></a14:m></a:p>')}</x>`), { read, write } = open(), [table] = readDrawings(root, read(root));
+    const alternate = writeDrawing(table!, 'p', write([table!]));
+    expect(alternate.name).toBe('mc:AlternateContent');
+    expect(serialize(child(alternate, 'mc:Choice')!)).toContain('<a14:m>');
+    expect(serialize(child(alternate, 'mc:Fallback')!)).toMatch(/<a:tbl>(?!.*a14:m)/);
+  });
+
   test('math has a shape without it for older versions', () => {
     const shape = (text: string): string => '<p:sp><p:nvSpPr><p:cNvPr id="8" name="M"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr/>'
       + `<p:txBody><a:bodyPr/><a:lstStyle/>${text}</p:txBody></p:sp>`;
@@ -97,6 +125,14 @@ test('of alternates the first that is understood is read, else the fallback', ()
     return readDrawings(root, open().read(root)).map(({ id }) => id);
   };
   expect([read('p14'), read('p14 unknown')]).toEqual([['1'], ['2']]);
+});
+
+test('a picture that has its file in two versions is the one that everybody can show', () => {
+  const fill = (id: string): string => `<p:blipFill><a:blip r:embed="${id}"/></p:blipFill>`;
+  const root = element(`<x><p:pic><p:nvPicPr><p:cNvPr id="7" name="A PDF"/><p:cNvPicPr/><p:nvPr/></p:nvPicPr><mc:AlternateContent><mc:Choice Requires="ma">${fill('rId9')}</mc:Choice><mc:Fallback>${fill('rId1')}</mc:Fallback></mc:AlternateContent><p:spPr>${LOOK}</p:spPr></p:pic></x>`);
+  const { read } = open(image), [picture] = readDrawings(root, read(root));
+  expect(picture).toMatchObject({ type: 'picture', image: { media: expect.any(String) } });
+  expect(picture).not.toHaveProperty('extra');
 });
 
 test('an object of an unknown kind is kept', () => {

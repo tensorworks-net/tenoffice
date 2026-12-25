@@ -123,7 +123,7 @@ export function readComments(part: PartOf, from: number, length: number, codepag
 }
 
 // Strings one after the other, each with its length.
-export function readNames(data: Uint8Array | undefined): string[] {
+function readNames(data: Uint8Array | undefined): string[] {
   const names: string[] = [], reader = new Reader(data ?? new Uint8Array());
   while (reader.left >= 2) names.push(String.fromCharCode(...reader.list(Math.min(reader.u16(), reader.left >> 1), 2, (inner) => inner.u16())));
   return names;

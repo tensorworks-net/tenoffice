@@ -5,7 +5,7 @@ import { ArtPictures, openMetro, readDrawings, readLook, readShapes, type ArtDra
 import { findRecord, records, type OleRecord } from '../../core/ole/records.ts';
 import type { Drawing, Group, ListStyle, ObjectFrame, Picture, Placeholder, Shape, TextLevel } from '../../core/drawing/model.ts';
 import type { CharacterProps, Hyperlink } from '../../core/text/properties.ts';
-import { isParagraph, paragraph } from '../../core/text/text.ts';
+import { isParagraph, paragraph, richText } from '../../core/text/text.ts';
 import type { Background } from '../model.ts';
 import { readBackground } from '../pptx/read.ts';
 import { readClient, readAnchor, type Client } from './client.ts';
@@ -140,7 +140,8 @@ function tableOf(drawn: Drawing, shape: ArtShape, page: Page, deck: Deck): Drawi
   const table = group && readTable(group, rtl);
   if (drawn.type === 'table') return { ...drawn, table: mergeTable(drawn.table, table) };
   if (!table) return undefined;
-  return { ...omit(group!, 'type', 'inner', 'children', 'fill', 'effects'), type: 'table', table };
+  const { locks = [], ...frame } = omit(group!, 'type', 'inner', 'children', 'fill', 'effects'), kept = locks.filter((lock) => lock !== 'rotate' && lock !== 'ungroup');
+  return { ...frame, ...(kept.length && { locks: kept }), type: 'table', table };
 }
 
 function cellsOf(shape: ArtShape, page: Page, deck: Deck): Group | undefined {
@@ -167,12 +168,19 @@ function readText(drawn: Shape, client: Client, placeholder: Placeholder | undef
     ...deck.style, nine, ten, level: (kind, level) => stylesOf(kind)[level] ?? NO_LEVEL,
     link: (record) => readAction(record, deck.objects, deck.places), mark: (mark) => markText(mark, page.footers, page.number),
   });
-  if (!body) return drawn.text && !client.text.length && !placeholder ? drawn : { ...drawn, ...(drawn.text && { text: { blocks: [] } }) };
+  if (!body) return withoutText(drawn, client, placeholder);
   texts.set(drawn.id, body);
   const merged = drawn.text && mergeText(drawn.text, body.text);
   if (merged) return { ...drawn, text: merged };
   const listStyle = drawn.listStyle ?? styleOf(stylesOf(body.kind), body.ruler, placeholder ? page.inherited?.(placeholder) : deck.defaultText);
   return { ...drawn, text: body.text, ...(listStyle && { listStyle }) };
+}
+
+// A shape without text still says how text in it would be laid out, which DrawingML has no place for but with text.
+function withoutText({ body, ...drawn }: Shape, client: Client, placeholder: Placeholder | undefined): Shape {
+  const never = drawn.connector || placeholder?.type === 'slideImage' || (drawn.geometry && 'preset' in drawn.geometry && drawn.geometry.preset === 'line');
+  if (drawn.text && (client.text.length || placeholder)) return { ...drawn, ...(body && { body }), text: { blocks: [] } };
+  return !body || never ? drawn : { ...drawn, body, text: drawn.text ?? richText() };
 }
 
 // On masters the formatting of dates, footers and numbers is in their text, and slides have it from there. So it is with

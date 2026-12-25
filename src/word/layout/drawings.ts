@@ -46,5 +46,6 @@ export function paintObject({ context, facts, environment }: DrawingPainter, emb
 
 function paintRuby(context: Context, ruby: Ruby, style: TextStyle, { x, y, width, height }: Rect): Scene {
   const { base, above } = layRuby(context, ruby, style), [line] = base.lines;
-  return [...paintLines(above, x + (width - above.width) / 2, y), ...paintLines(base, x + (width - base.width) / 2, y + height - line!.height)];
+  return [...paintLines(above, x + (width - above.width) / 2, y), ...paintLines(base, x + (width - base.width) / 2,
+    y + height - line!.height)];
 }

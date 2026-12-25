@@ -51,20 +51,24 @@ function* inside(context: Context, page: LaidPage, area: TextArea): Generator<Te
 
 // Those that are in no other.
 export function* rootsOf(context: Context, page: LaidPage): Generator<TextArea> {
-  const { header, footer, body, bands, notes, turn = IDENTITY } = page, own = ({ width, height }: Size): Rect => ({ x: 0, y: 0, width, height });
+  const { header, footer, body, bands, notes, turn = IDENTITY } = page, own = ({ width, height }: Size): Rect =>
+    ({ x: 0, y: 0, width, height });
   for (const [kind, part] of [['header', header], ['footer', footer]] as const) {
-    if (part) yield { kind, path: ['headers', part.id], fragment: part.content, matrix: translation(part.content.x, part.content.y), box: own(part.content) };
+    if (part) yield { kind, path: ['headers', part.id], fragment: part.content,
+      matrix: translation(part.content.x, part.content.y), box: own(part.content) };
   }
   for (const [i, { columns }] of bands.entries()) {
     const last = i === bands.length - 1;
     for (const column of columns) {
       const height = last ? Math.max(body.y + body.height - column.y, column.height) : column.height;
-      yield { kind: 'body', path: ['body'], fragment: column, matrix: multiply(turn, translation(column.x, column.y)), box: { x: 0, y: 0, width: column.width, height } };
+      yield { kind: 'body', path: ['body'], fragment: column, matrix: multiply(turn, translation(column.x, column.y)),
+        box: { x: 0, y: 0, width: column.width, height } };
     }
   }
   const starts = notes.length ? blockStarts(context.document.body) : undefined;
   for (const { place: { block, path }, content } of notes) {
-    yield { kind: 'note', path: ['body', starts![block]! + (path[0] as number), ...path.slice(1), 'content'], fragment: content, matrix: multiply(turn, translation(content.x, content.y)), box: own(content) };
+    yield { kind: 'note', path: ['body', starts![block]! + (path[0] as number), ...path.slice(1), 'content'], fragment: content,
+      matrix: multiply(turn, translation(content.x, content.y)), box: own(content) };
   }
 }
 
@@ -74,7 +78,8 @@ export function* childrenOf(context: Context, page: LaidPage, area: TextArea): G
   for (const float of area.fragment.floats) {
     if (!float.content) continue;
     const { content, x, y, width, height } = float;
-    yield { kind: 'frame', path: area.path, fragment: content, matrix: multiply(area.matrix, translation(x + content.x, y + content.y)), box: { x: 0, y: 0, width, height }, parent: area };
+    yield { kind: 'frame', path: area.path, fragment: content,
+      matrix: multiply(area.matrix, translation(x + content.x, y + content.y)), box: { x: 0, y: 0, width, height }, parent: area };
   }
   for (const { drawing, path, frame } of drawingsOf(context, page, area)) {
     if (drawing.type !== 'shape') continue;
@@ -91,7 +96,8 @@ export function* childrenOf(context: Context, page: LaidPage, area: TextArea): G
 export function* tablesOf({ fragment, path, matrix }: TextArea): Generator<TableArea> {
   const starts = blockStarts(fragment.text);
   for (const [i, block] of fragment.blocks.entries()) {
-    if (block.type === 'table') yield { path: [...path, starts[fragment.from.block + i]!], table: block, matrix: multiply(matrix, translation(block.x, block.y)) };
+    if (block.type === 'table') yield { path: [...path, starts[fragment.from.block + i]!], table: block,
+      matrix: multiply(matrix, translation(block.x, block.y)) };
   }
 }
 
@@ -139,6 +145,7 @@ function* nested(place: Omit<DrawingArea, 'matrix'>): Generator<DrawingArea> {
   yield { ...place, matrix: multiply(area.matrix, frameMatrix(frame)) };
   if (drawing.type !== 'group') return;
   for (const [i, child] of drawing.children.entries()) {
-    if (child.frame) yield* nested({ ...place, path: [...path, 'children', i], drawing: child, frame: frameInParent(child.frame, { frame, inner: drawing.inner }) });
+    if (child.frame) yield* nested({ ...place, path: [...path, 'children', i], drawing: child,
+      frame: frameInParent(child.frame, { frame, inner: drawing.inner }) });
   }
 }

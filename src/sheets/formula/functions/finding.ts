@@ -56,20 +56,8 @@ const keyOf = (value: Value): string | number | boolean | undefined =>
 const sameKind = (a: Value, b: Value): boolean => typeof a === typeof b && a !== null && b !== null && !isError(a);
 
 // The first place of a value, or -1. Asked again, a range has an index of its values.
-export function findExact(line: Line, wanted: Value, at: At, options: { readonly wild?: boolean; readonly last?: boolean } = {}): number {
-  if (wanted !== null) return findValue(line, wanted, at, options);
-  const zero = findValue(line, 0, at, options); // an empty cell is found as 0, or else as another empty cell
-  return zero >= 0 ? zero : findNothing(line, options.last);
-}
-
-// The first empty cell, or the last.
-export function findNothing(line: Line, last = false): number {
-  if (last && line.filled < line.length) return line.length - 1;
-  const place = scan(line, (other) => other === null, last);
-  return place < 0 && line.filled < line.length ? line.filled : place;
-}
-
-function findValue(line: Line, value: Value, at: At, { wild = true, last = false }: { readonly wild?: boolean; readonly last?: boolean }): number {
+export function findExact(line: Line, wanted: Value, at: At, { wild = true, last = false }: { readonly wild?: boolean; readonly last?: boolean } = {}): number {
+  const value = wanted ?? 0;
   if (isError(value)) return -1;
   if (wild && typeof value === 'string' && hasWildcards(value)) {
     const pattern = wildcards(value);
@@ -102,11 +90,15 @@ export function scan(line: Line, test: (value: Value) => boolean, last = false):
 const rank = (value: Value): number => (value === null ? 2 : isError(value) ? 1 : 0);
 export const compareAll = (a: Value, b: Value): number => rank(a) - rank(b) || (rank(a) ? 0 : compare(a, b));
 
+const MANY = 500;                          // of the same: then halving is quicker than going through them
+
 // In a sorted line, the last place of what is not greater than the value (or with `descending`, not less), by halving.
-// With an `order` of their own, all values count; without, only those of the kind that is looked for.
+// With an `order` of their own, all values count; without, only those of the kind that is looked for. Once the value is
+// found, the last of those that follow each other is taken: this shows when the line is not sorted after all.
 export function findSorted(line: Line, wanted: Value, descending = false, order?: (a: Value, b: Value) => number): number {
   const value = order ? wanted : wanted ?? 0;
   if (isError(value)) return -1;
+  const isSame = (other: Value): boolean => (order ? order(other, value) === 0 : sameKind(other, value) && compare(other, value) === 0);
   let low = 0, high = line.filled - 1, found = -1;
   while (low <= high) {
     const middle = (low + high) >> 1;
@@ -116,9 +108,15 @@ export function findSorted(line: Line, wanted: Value, descending = false, order?
       high = middle - 1;
       continue;
     }
-    if ((order ?? compare)(line.at(probe), value) * (descending ? -1 : 1) <= 0) {
+    const side = (order ?? compare)(line.at(probe), value) * (descending ? -1 : 1);
+    if (side <= 0) {
       found = probe;
-      low = probe + 1;
+      if (side === 0) {
+        const end = Math.min(high, probe + MANY);
+        while (found < end && isSame(line.at(found + 1))) found++;
+        if (found < end || end === high) return found;
+      }
+      low = found + 1;
     } else high = middle - 1;
   }
   return found;

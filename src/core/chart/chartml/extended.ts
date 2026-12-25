@@ -83,8 +83,10 @@ const writeName = (name: ChartData): XmlElement => xml('cx:tx', null, xml('cx:tx
 
 // ---- titles and labels ----
 
+// Some versions of Excel leave the words of a title only in the text that says how it looks.
 function readTitle(element: XmlElement, context: ReadContext): ChartTitle {
-  const tx = child(element, 'cx:tx'), rich = child(tx, 'cx:rich');
+  const tx = child(element, 'cx:tx'), look = child(element, 'cx:txPr');
+  const rich = tx ? child(tx, 'cx:rich') : look && textContent(look).trim() ? look : undefined;
   return defined<ChartTitle>({
     ...(rich ? readRich(rich, context) : { ...defined<ChartTitle>({ source: readName(tx) }), ...readAll<ChartTitle>(element, context, TEXT) }),
     side: SIDES.read(attribute(element, 'pos')),

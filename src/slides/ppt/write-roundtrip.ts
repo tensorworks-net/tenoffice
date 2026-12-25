@@ -1,7 +1,7 @@
 // What a .ppt has for PowerPoint 2007 and later, in DrawingML and in small packages of their own: see roundtrip.ts.
 import type { Media } from '../../core/document/document.ts';
 import type { ListStyle } from '../../core/drawing/model.ts';
-import { MediaWriter } from '../../core/drawing/ooxml/context.ts';
+import { MediaWriter, type WriteContext } from '../../core/drawing/ooxml/context.ts';
 import { ShapeNumbers } from '../../core/drawing/ooxml/ids.ts';
 import { writeTableStyles } from '../../core/drawing/ooxml/table.ts';
 import { writeListStyle } from '../../core/drawing/ooxml/text.ts';
@@ -51,15 +51,26 @@ export const writeRoundTripStyles = (styles: TextStyles, media: Files, type: num
 
 const allIds = (drawings: readonly Drawing[]): string[] => drawings.flatMap((drawing) => [drawing.id, ...(drawing.type === 'group' ? allIds(drawing.children) : [])]);
 
+function addOverride(context: WriteContext, theme: Partial<Theme>): void {
+  const { package: file, source } = context, part = '/drs/theme/themeOverride1.xml';
+  file.set(part, `${TYPE}themeOverride+xml`, writeXml(writeThemeOverride(theme, { ...context, source: part })));
+  file.relate(source, 'themeOverride', part);
+}
+
 // Slides refer to a layout by its number here, and their shapes to those on it by the numbers that `ids` gives.
 export function writeRoundTripLayout(layout: Layout, number: number, media: Files): { readonly record: Uint8Array; readonly ids: ShapeNumbers } {
   const ids = new ShapeNumbers(['tree', ...allIds(layout.shapes)], []);
   const part = { part: `/drs/slideLayouts/slideLayout${number}.xml`, type: slides('slideLayout'), relationship: 'slideLayout' };
-  return { record: writeRecord(T.RoundTripLayout, writePart(part, media, (context) => writeLayoutElement(layout, { ...context, ids })), { instance: number }), ids };
+  return { record: writeRecord(T.RoundTripLayout, writePart(part, media, (context) => {
+    if (layout.theme) addOverride(context, layout.theme);
+    return writeLayoutElement(layout, { ...context, ids });
+  }), { instance: number }), ids };
 }
 
-export const writeRoundTripTiming = (timing: Timing, media: Files, ids: ShapeNumbers): Uint8Array =>
-  writeRecord(T.RoundTripAnimation, writePart({ part: '/drs/timingInfo.xml', type: slides('timingInfo'), relationship: 'timingInfo' }, media, (context) => writeTiming(timing, { ...context, ids })!));
+export function writeRoundTripTiming(timing: Timing, media: Files, ids: NonNullable<WriteContext['ids']>): Uint8Array {
+  const part = { part: '/drs/timingInfo.xml', type: slides('timingInfo'), relationship: 'timingInfo' };
+  return writeRecord(T.RoundTripAnimation, writePart(part, media, (context) => writeTiming(timing, { ...context, ids }) ?? xml('p:timing')));
+}
 
 export const writeRoundTripTableStyles = ({ tableStyles, defaultTableStyle, media }: Presentation): Uint8Array =>
   writeRecord(T.RoundTripTableStyles, writePart({ part: '/tableStyles.xml', type: slides('tableStyles'), relationship: 'tableStyles' }, media, (context) => writeTableStyles(tableStyles, defaultTableStyle, context)));

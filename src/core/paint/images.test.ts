@@ -39,3 +39,13 @@ test('a photo is shown as it is stored, whichever way the camera was held', asyn
   const images = await loadImages({ a: { type: 'image/jpeg', data: Uint8Array.of(...start, ...exif, ...end) } }, ['a'], { decode: async ({ length }) => ({ width: length, height: 1 }) as ImageBitmap });
   expect(images.get('a')?.media.data).toEqual(Uint8Array.of(...start, ...end));
 });
+
+test('an SVG without a size gets that of its view box', async () => {
+  const load = async (attributes: string): Promise<string> => {
+    const data = new TextEncoder().encode(`<?xml version="1.0"?><svg id="é"${attributes}><path/></svg>`);
+    const images = await loadImages({ a: { type: 'image/svg+xml', data } }, ['a'], { decode: async () => ({ width: 1, height: 1 }) as ImageBitmap });
+    return new TextDecoder().decode(images.get('a')?.media.data);
+  };
+  expect(await load(' viewBox="0 0 96 48"')).toBe('<?xml version="1.0"?><svg width="96" height="48" id="é" viewBox="0 0 96 48"><path/></svg>');
+  expect(await load(' width="5" height="6"')).toBe('<?xml version="1.0"?><svg id="é" width="5" height="6"><path/></svg>');
+});

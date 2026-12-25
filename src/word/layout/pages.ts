@@ -33,7 +33,8 @@ export function layPage(context: Context, sections: Sections, start: PageStart, 
   const facts = new Facts(context, section, number, totals, start);
   if ((parity === 'evenPage' && start.number % 2 !== 0) || (parity === 'oddPage' && start.number % 2 === 0)) {
     return {
-      index, number, section, facts, width, height, blank: true, body: margins, bands: [], notes: [], separators: [], lineNumbers: [], start, reach: start.at.block,
+      index, number, section, facts, width, height, blank: true, body: margins, bands: [], notes: [], separators: [],
+      lineNumbers: [], start, reach: start.at.block,
       next: { ...start, number: start.number + 1 },
     };
   }
@@ -43,26 +44,32 @@ export function layPage(context: Context, sections: Sections, start: PageStart, 
   const lay = (id: string | undefined, top: (height: number) => number) => layHeader(context, facts, id, margins, page, mirrored, top);
   const layBoth = () => {
     facts.styled = facts.quote;
-    const both = [lay(section.headers[variant], () => props.headerDistance), lay(section.footers[variant], (own) => height - props.footerDistance - own)] as const;
+    const both = [lay(section.headers[variant], () => props.headerDistance),
+      lay(section.footers[variant], (own) => height - props.footerDistance - own)] as const;
     facts.styled = undefined;
     return both;
   };
   const [header, footer] = layBoth();
   const top = header && props.marginTop >= 0 ? Math.max(margins.y, header.content.y + header.content.height) : margins.y;
   const lowest = footer && props.marginBottom >= 0 ? Math.min(margins.y + margins.height, footer.content.y) : margins.y + margins.height;
-  const turn = turnOf(props.direction) && turnMatrix(turnOf(props.direction), width, height), asText = (rect: Rect): Rect => (turn ? turnedRect(invertMatrix(turn), rect) : rect);
+  const turn = turnOf(props.direction) && turnMatrix(turnOf(props.direction), width, height), asText = (rect: Rect): Rect =>
+    (turn ? turnedRect(invertMatrix(turn), rect) : rect);
   const body = asText({ x: margins.x, y: top, width: margins.width, height: Math.max(lowest - top, 1) });
 
   const around = [header, footer].flatMap((laid) => laid?.around ?? []);
   const obstacles = new Obstacles(turn ? around.map(({ owner, box }) => ({ owner, box: asText(box), wrap: 'square' })) : around);
   let filled: Filled | undefined;
-  while (!(filled = new PageFiller(context, sections, facts, start, body, asText, mirrored, obstacles).fill()) || obstacles.dismiss()) obstacles.again();
+  while (!(filled = new PageFiller(context, sections, facts, start, body, asText, mirrored, obstacles).fill())
+    || obstacles.dismiss()) obstacles.again();
   // Headers that repeat something of the text could not know it before.
   facts.reached = filled.next ?? { ...start, at: { block: Infinity } };
   const [upper, lower] = facts.quoted.length ? layBoth() : [header, footer];
   return {
-    index, number, section, facts, width, height, body, start, ...(turn && { turn }), ...(upper && { header: { id: upper.id, content: upper.content } }), ...(lower && { footer: { id: lower.id, content: lower.content } }), ...filled,
-    ...(facts.quoted.length && { quoted: facts.quoted.map((quote) => ({ ...quote, text: quoteOf(context, quote, start.at.block, facts.reached!) })) }),
+    index, number, section, facts, width, height, body, start, ...(turn && { turn }),
+    ...(upper && { header: { id: upper.id, content: upper.content } }),
+      ...(lower && { footer: { id: lower.id, content: lower.content } }), ...filled,
+    ...(facts.quoted.length && { quoted: facts.quoted.map((quote) =>
+      ({ ...quote, text: quoteOf(context, quote, start.at.block, facts.reached!) })) }),
     ...(facts.usesTotals && { usesTotals: true }), ...numberLines(context, filled.bands, start.lineNumber, filled.next),
   };
 }
@@ -111,8 +118,10 @@ class Facts implements PageFacts {
 }
 
 // What a page's headers repeat of its text.
-export function quoteOf({ source }: Context, { style, last, number }: Omit<Quoted, 'text'>, from: number, to: PageStart): string | undefined {
-  const all = source.styled(style), end = to.at.block + (to.at.offset || to.at.row ? 1 : 0), before = all.findLastIndex((block) => block < end);
+export function quoteOf({ source }: Context, { style, last, number }: Omit<Quoted, 'text'>, from: number, to: PageStart): string
+  | undefined {
+  const all = source.styled(style), end = to.at.block + (to.at.offset || to.at.row ? 1 : 0),
+    before = all.findLastIndex((block) => block < end);
   const first = all.findIndex((block) => block >= from), block = all[last || first < 0 || all[first]! >= end ? before : first];
   if (block === undefined) return undefined;
   return number ? source.labelOf(block) : plainText({ blocks: [source.document.body.blocks[block]!] }).replace(/[\v\f\x0e]/g, ' ').trim();
@@ -161,7 +170,8 @@ class PageFiller {
   #bottom: number;                         // of the room that is left: notes of earlier sections are below it
   #reach = 0;
 
-  constructor(context: Context, sections: Sections, facts: PageFacts, start: PageStart, body: Rect, asText: (rect: Rect) => Rect, mirrored: boolean, obstacles: Obstacles) {
+  constructor(context: Context, sections: Sections, facts: PageFacts, start: PageStart, body: Rect, asText: (rect: Rect) => Rect,
+    mirrored: boolean, obstacles: Obstacles) {
     this.#context = context;
     this.#sections = sections;
     this.#facts = facts;
@@ -191,21 +201,26 @@ class PageFiller {
         before = laid.flows.at(-1)!.above;
         broken = laid.next !== undefined && laid.next.block >= to && following !== undefined;
         if (laid.next && !broken) {
-          return this.#done({ section: index, at: laid.next, ...(laid.stop !== 'full' && { hard: true, ...this.#taken(before, laid.next.block) }), number: this.#numberAfter(index), lineNumber: 0, notes: this.#rests });
+          return this.#done({ section: index, at: laid.next,
+            ...(laid.stop !== 'full' && { hard: true, ...this.#taken(before, laid.next.block) }),
+            number: this.#numberAfter(index), lineNumber: 0, notes: this.#rests });
         }
         above = boxes.length === 1 ? laid.flows.at(-1)!.above : undefined;
         if (above) this.#y -= above.after;
       }
       const rest = this.#endnotes(index, boxes, last, endnotes);
-      if (rest) return this.#done({ section: index, at: { block: to }, endnotes: rest, number: this.#numberAfter(index), lineNumber: 0, notes: this.#rests });
+      if (rest) return this.#done({ section: index, at: { block: to }, endnotes: rest, number: this.#numberAfter(index),
+        lineNumber: 0, notes: this.#rests });
       endnotes = undefined;
       at = { block: to };
       if (!following) {
         // Footnotes that are still not done get pages of their own.
-        return this.#done(this.#rests.length ? { section: index, at, number: this.#numberAfter(index), lineNumber: 0, notes: this.#rests, endnotes: { index: Infinity, from: { block: 0 } } } : undefined);
+        return this.#done(this.#rests.length ? { section: index, at, number: this.#numberAfter(index), lineNumber: 0,
+          notes: this.#rests, endnotes: { index: Infinity, from: { block: 0 } } } : undefined);
       }
       if (!goesOn || broken || following.props.start === 'nextColumn') {
-        return this.#done({ section: index + 1, at, fresh: true, hard: true, ...(before && this.#taken(before, to)), number: following.props.pageNumbers?.start ?? this.#numberAfter(index), lineNumber: 0, notes: this.#rests });
+        return this.#done({ section: index + 1, at, fresh: true, hard: true, ...(before && this.#taken(before, to)),
+          number: following.props.pageNumbers?.start ?? this.#numberAfter(index), lineNumber: 0, notes: this.#rests });
       }
     }
   }
@@ -215,7 +230,8 @@ class PageFiller {
   #taken({ after, paragraph }: Above, next: number): Pick<PageStart, 'spaceTaken'> | undefined {
     const format = next < this.#context.document.body.blocks.length ? this.#context.source.body.format(next) : undefined;
     if (format?.kind !== 'paragraph' || !format.before) return undefined;
-    const alike = paragraph?.style === format.style, taken = alike && format.props.contextualSpacing ? format.before : alike && paragraph.props.contextualSpacing ? 0 : after;
+    const alike = paragraph?.style === format.style, taken = alike && format.props.contextualSpacing ? format.before : alike
+      && paragraph.props.contextualSpacing ? 0 : after;
     return taken ? { spaceTaken: Math.min(taken, format.before) } : undefined;
   }
 
@@ -231,12 +247,14 @@ class PageFiller {
 
   // Sections on one page may have margins of their own at the sides, not above and below.
   #across(section: Section): Pick<Rect, 'x' | 'width'> {
-    return section.index === this.#start.section ? this.#body : this.#asText(marginBox(section.props, this.#start.number, this.#context.document.settings));
+    return section.index === this.#start.section ? this.#body
+      : this.#asText(marginBox(section.props, this.#start.number, this.#context.document.settings));
   }
 
   // ---- columns ----
 
-  #columns(section: Section, boxes: readonly ColumnBox[], at: Cursor, to: number, above: Above | undefined, goesOn: boolean): Columns | undefined {
+  #columns(section: Section, boxes: readonly ColumnBox[], at: Cursor, to: number, above: Above | undefined,
+    goesOn: boolean): Columns | undefined {
     const height = Math.max(this.#bottom - this.#y, 0);
     const laid = this.#fillColumns(section, boxes, at, to, above, height);
     if (!laid || !goesOn || boxes.length === 1 || laid.next) return laid;
@@ -258,7 +276,8 @@ class PageFiller {
     return best;
   }
 
-  #fillColumns(section: Section, boxes: readonly ColumnBox[], at: Cursor, to: number, above: Above | undefined, height: number): Columns | undefined {
+  #fillColumns(section: Section, boxes: readonly ColumnBox[], at: Cursor, to: number, above: Above | undefined,
+    height: number): Columns | undefined {
     const flows: Flowed[] = [], areas: NoteArea[] = [], story = this.#context.source.body;
     const occupied = this.#y > this.#body.y + 0.05;
     let from: Cursor | undefined = at, stop: Stop | undefined;
@@ -266,7 +285,8 @@ class PageFiller {
       const notes = new NoteArea(this.#context, this.#facts, width, height, i ? [] : this.#rests, this.#vertical);
       const flowed: Flowed | undefined = flow({
         context: this.#context, facts: this.#facts, x, y: this.#y, width, height, breaks: true, notes, obstacles: this.#obstacles,
-        surroundings: { page: this.#asText({ x: 0, y: 0, width: section.props.width, height: section.props.height }), margin: this.#body, column: { x, y: this.#body.y, width, height: this.#body.height }, mirrored: this.#mirrored },
+        surroundings: { page: this.#asText({ x: 0, y: 0, width: section.props.width, height: section.props.height }),
+          margin: this.#body, column: { x, y: this.#body.y, width, height: this.#body.height }, mirrored: this.#mirrored },
         ...(this.#vertical && { vertical: this.#vertical }), ...(occupied && !i && { occupied }), ...(above && !i && { above }),
         ...((stop ? stop === 'column' : !i && this.#start.hard && !this.#bands.length || occupied) && { spaceAbove: true }),
         ...(!i && !this.#bands.length && this.#start.spaceTaken && { spaceTaken: this.#start.spaceTaken }),
@@ -287,7 +307,8 @@ class PageFiller {
   #settle(section: Section, boxes: readonly ColumnBox[], { flows, areas, next }: Columns, goesOn: boolean): { column: number; y: number } {
     const beneath = (section.props.footnotes ?? this.#context.document.settings.footnotes)?.position === 'beneathText';
     const bottom = this.#bottom, height = Math.max(...flows.map(({ fragment }) => fragment.height));
-    this.#bands.push({ section, columns: flows.map((flowed) => flowed.fragment), x: boxes[0]!.x, y: this.#y, width: boxes.at(-1)!.x + boxes.at(-1)!.width - boxes[0]!.x, height });
+    this.#bands.push({ section, columns: flows.map((flowed) => flowed.fragment), x: boxes[0]!.x, y: this.#y,
+      width: boxes.at(-1)!.x + boxes.at(-1)!.width - boxes[0]!.x, height });
     const rests: NoteRest[] = [];
     for (const [i, area] of areas.entries()) {
       const end = beneath ? this.#y + flows[i]!.fragment.height + area.height : bottom, settled = area.settle(boxes[i]!.x, end);
@@ -305,7 +326,8 @@ class PageFiller {
   // ---- endnotes ----
 
   // Puts notes where the section, or the document, ends. Gives where to go on if they do not all fit.
-  #endnotes(index: number, boxes: readonly ColumnBox[], from: { column: number; y: number }, begun: PageStart['endnotes']): PageStart['endnotes'] {
+  #endnotes(index: number, boxes: readonly ColumnBox[], from: { column: number; y: number },
+    begun: PageStart['endnotes']): PageStart['endnotes'] {
     const list = this.#context.source.endnotes(index);
     let { column, y } = from, at = begun ?? { index: 0, from: { block: 0 } }, occupied = y > this.#body.y + 0.05;
     if (at.index >= list.length) return undefined;
@@ -315,9 +337,11 @@ class PageFiller {
     while (at.index < list.length) {
       const { note, place } = list[at.index]!, { x, width } = boxes[column]!;
       const lay = (height: number) => layStory({
-        context: this.#context, facts: this.#facts, x, y, width, height, spaceAbove: true, ...(occupied && { occupied }), ...(this.#vertical && { vertical: this.#vertical }),
+        context: this.#context, facts: this.#facts, x, y, width, height, spaceAbove: true, ...(occupied && { occupied }),
+        ...(this.#vertical && { vertical: this.#vertical }),
       }, this.#context.source.note(note), at.from);
-      const height = this.#bottom - y, whole = lay(height), notice = whole.next && column === boxes.length - 1 ? this.#context.notice('endnote', width, this.#facts) : undefined;
+      const height = this.#bottom - y, whole = lay(height), notice = whole.next && column === boxes.length - 1
+        ? this.#context.notice('endnote', width, this.#facts) : undefined;
       const flowed = notice ? lay(Math.max(height - notice.height, 0)) : whole;
       if (flowed.fragment.blocks.length) {
         this.#notes.push({ note, place, content: flowed.fragment });
@@ -347,11 +371,13 @@ class PageFiller {
   }
 }
 
-const moved = (band: Band, by: number): Band => ({ ...band, y: band.y + by, columns: band.columns.map((column) => ({ ...column, y: column.y + by })) });
+const moved = (band: Band, by: number): Band =>
+  ({ ...band, y: band.y + by, columns: band.columns.map((column) => ({ ...column, y: column.y + by })) });
 
 // Paragraphs moved apart until they fill the page.
 function spread(column: StoryFragment, free: number): StoryFragment {
   const gaps = column.blocks.length - 1;
   if (gaps < 1 || free <= 0) return column;
-  return { ...column, height: column.height + free, blocks: column.blocks.map((block, i) => ({ ...block, y: block.y + (free * i) / gaps })) };
+  return { ...column, height: column.height + free,
+    blocks: column.blocks.map((block, i) => ({ ...block, y: block.y + (free * i) / gaps })) };
 }

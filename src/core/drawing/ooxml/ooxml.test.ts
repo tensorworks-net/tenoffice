@@ -8,7 +8,8 @@ import { readLine, writeLine } from './line.ts';
 import { readLook, writeLook } from './look.ts';
 import { readFrame } from './geometry.ts';
 import { readTable, writeTable } from './table.ts';
-import { readCharacterProps, readText, writeCharacterProps, writeText } from './text.ts';
+import { readEffects, writeEffects } from './effects.ts';
+import { readCharacterProps, readParagraph, readText, writeCharacterProps, writeText } from './text.ts';
 
 const PART = '/ppt/slides/slide1.xml';
 const declared = ['a', 'a14', 'asvg', 'p', 'r', 'm'].map((prefix) => `xmlns:${prefix}="${namespaces[prefix]}"`).join(' ');
@@ -123,6 +124,30 @@ describe('text', () => {
     expect(back).toBe('<a:rPr><a:hlinkClick r:id="rId1" action="ppaction://hlinksldjump"/></a:rPr>');
     expect(written.relationship(PART, 'rId1')?.target).toBe('/ppt/slides/slide9.xml');
   });
+});
+
+test('the end of a line within the text is a line break', () => { // as PowerPoint shows n828390_2
+  expect(readParagraph(element('<a:p><a:r><a:t>Linux \r\n</a:t></a:r><a:r><a:t>Platform</a:t></a:r></a:p>'), contexts().read).content).toMatchObject([{ text: 'Linux \vPlatform' }]);
+});
+
+test('text that stays flat', () => {
+  const xml = '<p:txBody><a:bodyPr><a:flatTx z="5"/></a:bodyPr><a:lstStyle/><a:p/></p:txBody>', { read, write } = contexts(), text = readText(element(xml), read);
+  expect(text.body?.flat).toBe(true);
+  expect(serialize(writeText(text, 'p:txBody', write))).toBe(xml);
+});
+
+test('a fill over the fill', () => {
+  const xml = '<x><a:effectLst><a:fillOverlay blend="mult"><a:solidFill><a:srgbClr val="FF0000"/></a:solidFill></a:fillOverlay></a:effectLst></x>', { read, write } = contexts();
+  const effects = readEffects(element(xml), read)!;
+  expect(effects).toEqual({ overlay: { fill: { type: 'solid', color: { rgb: 'FF0000' } }, blend: 'multiply' } });
+  expect(`<x>${serialize(writeEffects(effects, write))}</x>`).toBe(xml);
+});
+
+test('a table that names no style has a grid, and one without lines says so', () => { // PowerPoint's thumbnail of tdf151767
+  const { read, write } = contexts();
+  const table = readTable(element('<a:tbl><a:tblPr/><a:tblGrid/></a:tbl>'), read);
+  expect(table.style).toBe('{5940675A-B579-460E-94D1-54222C63F5DA}');
+  expect(serialize(writeTable({ columns: [], rows: [] }, write))).toContain('<a:tableStyleId>{2D5ABB26-0587-4C30-8999-92F81FD0307C}</a:tableStyleId>');
 });
 
 test('a table with a style of its own, in a frame without a size', () => {

@@ -18,7 +18,8 @@ export interface InlineContext {
   readonly fieldCodes: boolean;
   style(props: CharacterProps): { readonly style: TextStyle; readonly hidden: boolean };
   readonly ownNumber?: string;             // of the note this text is in
-  readonly numbers?: (paragraph: number) => ReadonlyMap<number, string> | undefined; // what fields that number say, by where they start in its content
+  // what fields that number say, by where they start in its content
+  readonly numbers?: (paragraph: number) => ReadonlyMap<number, string> | undefined;
   readonly indents: number;                // what they take off the width of the column
 }
 
@@ -34,7 +35,8 @@ export interface BuiltInlines {
 type Changes = Pick<CharacterProps, 'inserted' | 'deleted' | 'movedFrom' | 'movedTo'>;
 export const isShown = ({ inserted, deleted, movedFrom, movedTo }: Changes, markup: Markup): boolean =>
   markup === 'all' || (markup === 'original' ? !(inserted ?? movedTo) : !(deleted ?? movedFrom));
-export const isChanged = ({ inserted, deleted, movedFrom, movedTo, formatChange }: CharacterProps): boolean => (inserted ?? deleted ?? movedFrom ?? movedTo ?? formatChange) !== undefined;
+export const isChanged = ({ inserted, deleted, movedFrom, movedTo, formatChange }: CharacterProps): boolean =>
+  (inserted ?? deleted ?? movedFrom ?? movedTo ?? formatChange) !== undefined;
 
 export function buildInlines(paragraphs: readonly Paragraph[], context: InlineContext, facts: PageFacts, width: number): BuiltInlines {
   const inlines: LayoutInline[] = [];
@@ -70,7 +72,8 @@ export function buildInlines(paragraphs: readonly Paragraph[], context: InlineCo
       }
       if (hidden) { inlines.push({ embed, style }); continue; }
       const made = object(embed, style, context, facts, width);
-      if (depends === 'nothing' && (embed.type === 'positionedTab' || (embed.type === 'drawing' && embed.rule !== undefined) || (embed.type === 'footnote' && facts.notesByPage))) depends = 'page';
+      if (depends === 'nothing' && (embed.type === 'positionedTab' || (embed.type === 'drawing' && embed.rule !== undefined)
+        || (embed.type === 'footnote' && facts.notesByPage))) depends = 'page';
       inlines.push(made);
     }
     // The hidden mark between two paragraphs shown as one keeps its place in the count.
@@ -83,7 +86,8 @@ function object(embed: WordEmbed, style: TextStyle, context: InlineContext, fact
   switch (embed.type) {
     case 'footnote': case 'endnote': return { embed, style, shows: facts.noteNumber(embed) };
     case 'noteMark': return context.ownNumber ? { embed, style, shows: context.ownNumber } : { embed, style };
-    case 'positionedTab': return { embed, style, tab: { at: embed.align === 'left' ? 0 : embed.align === 'center' ? width / 2 : width, align: ALIGN[embed.align], ...(embed.leader && { leader: embed.leader as NonNullable<TabStop['leader']> }) } };
+    case 'positionedTab': return { embed, style, tab: { at: embed.align === 'left' ? 0 : embed.align === 'center' ? width / 2
+      : width, align: ALIGN[embed.align], ...(embed.leader && { leader: embed.leader as NonNullable<TabStop['leader']> }) } };
     case 'math': return { embed, style, shows: mathText(embed.omml) };
     case 'clearingBreak': return { text: '\v', style };
     default: {
@@ -95,7 +99,8 @@ function object(embed: WordEmbed, style: TextStyle, context: InlineContext, fact
 const ALIGN = { left: 'start', center: 'center', right: 'end' } as const;
 
 // An equation in a line of plain letters, for as long as nothing sets it properly.
-const mathText = (omml: string): string => [...omml.matchAll(/<m:t(?:\s[^>]*)?>([^<]*)<\/m:t>/g)].map(([, text]) => text!.replace(/&(lt|gt|amp|quot|apos);/g, (_, name: string) => ENTITIES[name]!)).join('') || '\u25a1';
+const mathText = (omml: string): string => [...omml.matchAll(/<m:t(?:\s[^>]*)?>([^<]*)<\/m:t>/g)].map(([, text]) =>
+  text!.replace(/&(lt|gt|amp|quot|apos);/g, (_, name: string) => ENTITIES[name]!)).join('') || '\u25a1';
 const ENTITIES: Readonly<Record<string, string>> = { lt: '<', gt: '>', amp: '&', quot: '"', apos: "'" };
 
 // ---- fields ----
@@ -115,7 +120,8 @@ function fieldText(field: FieldStart, context: InlineContext, facts: PageFacts, 
   const text = pageField(field.instruction, facts);
   return { text: text ?? '', replaces: text !== undefined, depends };
 }
-const PAGED: Readonly<Record<string, Dependence>> = { PAGE: 'page', SECTION: 'page', NUMPAGES: 'totals', SECTIONPAGES: 'totals', STYLEREF: 'text' };
+const PAGED: Readonly<Record<string, Dependence>> = { PAGE: 'page', SECTION: 'page', NUMPAGES: 'totals', SECTIONPAGES: 'totals',
+  STYLEREF: 'text' };
 const RANK: Readonly<Record<Dependence, number>> = { nothing: 0, page: 1, totals: 2, text: 3 };
 
 function formText({ type, checked, default: initial, entries = [] }: FormField): string {
@@ -126,7 +132,8 @@ function formText({ type, checked, default: initial, entries = [] }: FormField):
 // ---- tracked changes ----
 
 // One color for each person, in the order in which their names happen to fall.
-const AUTHOR_COLORS: readonly Rgba[] = [[209, 52, 56, 1], [0, 90, 158, 1], [16, 124, 16, 1], [135, 100, 184, 1], [202, 80, 16, 1], [3, 131, 135, 1], [194, 57, 179, 1], [122, 117, 116, 1]];
+const AUTHOR_COLORS: readonly Rgba[] = [[209, 52, 56, 1], [0, 90, 158, 1], [16, 124, 16, 1], [135, 100, 184, 1], [202, 80, 16, 1],
+  [3, 131, 135, 1], [194, 57, 179, 1], [122, 117, 116, 1]];
 
 export function authorColor(author = ''): Rgba {
   let hash = 0;
@@ -144,8 +151,10 @@ function markedStyle(style: TextStyle, { inserted, deleted, movedFrom, movedTo }
   if (!styles) marked.set(style, (styles = new Map()));
   let result = styles.get(key);
   if (!result) {
-    const fill = solid(movedFrom || movedTo ? MOVED : authorColor(revision.author)), double = movedFrom !== undefined || movedTo !== undefined;
-    styles.set(key, (result = { ...style, fill, ...(gone ? { strike: double ? 'double' as const : 'single' as const } : { underline: { style: double ? 'double' as const : 'single' as const } }) }));
+    const fill = solid(movedFrom || movedTo ? MOVED : authorColor(revision.author)), double = movedFrom !== undefined
+      || movedTo !== undefined;
+    styles.set(key, (result = { ...style, fill, ...(gone ? { strike: double ? 'double' as const : 'single' as const }
+      : { underline: { style: double ? 'double' as const : 'single' as const } }) }));
   }
   return result;
 }
@@ -161,7 +170,8 @@ export interface Contents {
 
 // What stands in paragraphs that layout has to place elsewhere on the page.
 export function contentsOf(paragraphs: readonly Paragraph[], shown: (props: CharacterProps) => boolean): Contents {
-  const floats: { offset: number; drawing: InlineDrawing }[] = [], notes: { offset: number; note: Note }[] = [], clears: { offset: number; side: ClearingBreak['side'] }[] = [];
+  const floats: { offset: number; drawing: InlineDrawing }[] = [], notes: { offset: number; note: Note }[] = [],
+    clears: { offset: number; side: ClearingBreak['side'] }[] = [];
   let offset = 0;
   for (const { content } of paragraphs) {
     for (const inline of content) {

@@ -10,7 +10,7 @@ const inches = (width: number, height: number): readonly [number, number] => [wi
 const millimeters = (width: number, height: number): readonly [number, number] => [width * MM, height * MM];
 
 // By the numbers that Windows gives them, upright.
-const PAPERS: Readonly<Record<number, readonly [width: number, height: number]>> = {
+export const PAPERS: Readonly<Record<number, readonly [width: number, height: number]>> = {
   1: inches(8.5, 11), 2: inches(8.5, 11), 3: inches(11, 17), 4: inches(17, 11), 5: inches(8.5, 14), 6: inches(5.5, 8.5), 7: inches(7.25, 10.5),
   8: millimeters(297, 420), 9: millimeters(210, 297), 10: millimeters(210, 297), 11: millimeters(148, 210), 12: millimeters(257, 364), 13: millimeters(182, 257),
   14: inches(8.5, 13), 15: millimeters(215, 275), 16: inches(10, 14), 17: inches(11, 17), 18: inches(8.5, 11), 19: inches(3.875, 8.875), 20: inches(4.125, 9.5),

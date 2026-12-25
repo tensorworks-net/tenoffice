@@ -176,6 +176,15 @@ it('writes settings, variables and properties', () => {
 it('has the streams of a Word document', () => {
   expect([...readCfb(write(createDocument('a'))).entries.keys()].sort()).toEqual(['\x05DocumentSummaryInformation', '\x05SummaryInformation', '1Table', 'WordDocument'].sort());
 });
+it('writes shapes on their side, of a size that depends on the page, and letters one can see through', () => {
+  const anchor = { x: { relativeTo: 'column', offset: 50 }, y: { relativeTo: 'paragraph', offset: 90 }, wrap: 'none', width: { relativeTo: 'margin', percent: 0.5 }, height: { relativeTo: 'page', percent: 0.25 } };
+  const color = { rgb: 'C0C0C0', changes: [['alpha', 0.5]] }, shape = {
+    type: 'shape', id: '1', frame: { x: 0, y: 0, width: 100, height: 30, rotation: 90 }, geometry: { preset: 'rect' }, body: { warp: { preset: 'textPlain' } },
+    text: text(paragraph([run('DRAFT', { color: color as never })])),
+  };
+  const [made] = inlines(trip([paragraph([embed({ type: 'drawing', drawing: shape, anchor })])])), content = [{ text: 'DRAFT', props: { color } }];
+  expect(made!.embed).toMatchObject({ drawing: { frame: shape.frame, text: { blocks: [{ content }] } }, anchor });
+});
 it('writes shapes that share a text', () => {
   const box = (id: string, part: number): Inline => embed({ type: 'drawing', drawing: { type: 'shape', id, frame: { x: 0, y: 0, width: 100, height: 50 }, geometry: { preset: 'rect' }, textFlow: { id: 'f', part }, ...(part === 0 && { text: text('shared') }) }, anchor: { x: { relativeTo: 'column' }, y: { relativeTo: 'paragraph' }, wrap: 'none' } });
   const made = inlines(trip([paragraph([box('2', 1), box('1', 0)])])).map((own) => (own.embed as unknown as { drawing: { textFlow: { id: string; part: number }; text?: RichText } }).drawing);
@@ -238,7 +247,7 @@ it('writes the fonts of the theme by the names they have there', () => {
 });
 it('writes smart tags, in each other too', () => {
   const start = (name: string, extra?: string): Inline => embed({ type: 'controlStart', kind: 'smartTag', element: { name, uri: 'urn:x' }, ...(extra && { extra }) }), end = embed({ type: 'controlEnd' });
-  const content = [start('address'), start('Street', '<w:attr w:name="ProductID" w:val="1 &amp; 2"/>'), run('Main St'), end, run(', '), start('City'), run('Rome'), end, end, run('.')];
+  const content = [start('address'), start('Street', '<w:attr w:name="ProductID" w:val="1 &amp; 2"/>'), run('Main St'), end, run(', '), start('place'), start('City'), run('Rome'), end, end, end, run('.')];
   expect(inlines(trip([paragraph(content)]))).toMatchObject(content);
 });
 
@@ -275,6 +284,22 @@ it('says that tracked changes are shown, unless they are not', () => {
   const extra = '<w:revisionView w:markup="0"/>';
   expect(trip(['a']).settings.extra).toBeUndefined();
   expect(trip(['a'], { settings: { ...createDocument().settings, extra } }).settings.extra).toBe(extra);
+});
+it('reads the label of a button from its code, where it is formatted', () => {
+  const label = run('o', { size: 16 }), code: RichText = { blocks: [paragraph([run('MACROBUTTON Tick '), label])] };
+  const [start, result, end] = inlines(trip([paragraph([embed({ type: 'fieldStart', instruction: 'MACROBUTTON Tick o', code }), embed({ type: 'fieldEnd' })])]));
+  expect(start!.embed).toMatchObject({ instruction: 'MACROBUTTON Tick o', code: { blocks: [{ content: [{ text: 'MACROBUTTON Tick ' }, label] }] } });
+  expect([result, end]).toMatchObject([label, { embed: { type: 'fieldEnd' } }]);
+});
+it('writes rows with margins of their own where the others are', () => {
+  const cells = [cell('a'), cell('b'), cell('c')], exceptions = { cellMargins: { start: 3.5, end: 3.5 } };
+  const { columns, rows } = trip([table([cells, cells], { rows: [{ props: {}, cells }, { props: { exceptions }, cells }] })]).body.blocks[0] as unknown as Table;
+  expect([columns, rows[1]!.props.exceptions]).toEqual([[100, 50, 200], exceptions]);
+});
+it('writes a row without lines below one that has them', () => {
+  const none = { style: 'none', width: 0 } as const, borders = { top: none, bottom: none, start: none, end: none, insideHorizontal: none, insideVertical: none };
+  const cells = [cell('a')], { rows } = trip([table([cells, cells], { props: { borders: { bottom: RED } }, rows: [{ props: {}, cells }, { props: { exceptions: { borders } }, cells }] })]).body.blocks[0] as unknown as Table;
+  expect(rows.map(({ props }) => props.exceptions)).toEqual([undefined, { borders }]);
 });
 it('writes cells without a line in a table with lines', () => {
   const none = { style: 'none', width: 0 } as const, cell = (borders: object): TableCell => ({ props: { borders }, content: text('a') });

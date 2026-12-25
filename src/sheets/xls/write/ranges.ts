@@ -2,7 +2,7 @@
 import type { CellRange } from '../../grid.ts';
 import type { Writer } from '../../biff/bytes.ts';
 
-const LAST_ROW = 0xffff, LAST_COLUMN = 0xff;
+export const LAST_ROW = 0xffff, LAST_COLUMN = 0xff;
 
 export const fits = ({ top, left }: CellRange): boolean => top <= LAST_ROW && left <= LAST_COLUMN;
 

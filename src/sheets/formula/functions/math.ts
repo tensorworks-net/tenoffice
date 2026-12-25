@@ -172,7 +172,7 @@ function productSum(matrices: readonly Matrix[]): number | CellError {
 const pairs = (add: (x: number, y: number) => number) => fn([matrix, matrix], (xs, ys) => {
   if (xs.size !== ys.size) return NA;
   const both = pairsOf(xs, ys);
-  return isError(both) ? both : both.x.reduce((total, x, i) => total + add(x, both.y[i]!), 0);
+  return isError(both) ? both : both.x.length ? both.x.reduce((total, x, i) => total + add(x, both.y[i]!), 0) : DIV0;
 });
 
 // The functions that SUBTOTAL and AGGREGATE know by number.

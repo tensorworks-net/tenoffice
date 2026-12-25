@@ -24,7 +24,17 @@ const own = ({ series }: SeriesView, point: number | undefined): readonly (Shape
 
 const BETWEEN_BINS: Line = { width: 0.75, fill: { type: 'solid', color: { theme: 'bg1' } } };
 
+// Most points look like their series: those share one look.
 export function fillLook(view: SeriesView, point: number | undefined, kit: Kit, negative = false): ShapeLook {
+  const { points, invertIfNegative } = view.series;
+  if (point === undefined || points?.[point] || (negative && invertIfNegative) || isVaried(view.plot) || view.plot.plot.type === 'waterfall') return ownFill(view, point, kit, negative);
+  let look = shared.get(view);
+  if (!look) shared.set(view, look = ownFill(view, undefined, kit, false));
+  return look;
+}
+const shared = new WeakMap<SeriesView, ShapeLook>(); // views are made for one painting
+
+function ownFill(view: SeriesView, point: number | undefined, kit: Kit, negative: boolean): ShapeLook {
   const automatic = kit.auto.filled(...colorPlace(view, point, kit), view.plot.plot.threeD);
   const look = own(view, point).reduce(combine, view.plot.plot.type === 'histogram' ? { ...automatic, line: BETWEEN_BINS } : automatic);
   const { series } = view, single = point === undefined ? undefined : series.points?.[point];

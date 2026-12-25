@@ -32,8 +32,8 @@ export function readFonts(data: Uint8Array | undefined, codepage?: number): Font
     if (codepage === undefined) {
       if (entry.left > 34) panose = hex(entry.bytes(10));
       const names = entry.skip(Math.min(24, entry.left)).bytes(entry.left);
-      name = readUtf16(names);
-      if (other) alternative = readUtf16(names.subarray(other * 2));
+      name = wholeName(readUtf16(names), charset);
+      if (other) alternative = wholeName(readUtf16(names.subarray(other * 2)), charset);
     } else {
       const names = entry.bytes(entry.left), text = (from: number): string => {
         const end = names.indexOf(0, from);
@@ -75,6 +75,10 @@ export function writeFonts(names: readonly string[], fonts: Readonly<Record<stri
 }
 
 const EAST_ASIAN: ReadonlySet<number> = new Set([128, 129, 130, 134, 136]), FIRST_LEAD = 0x80ff;
+
+// Names from older files are not always Unicode yet: each byte is a character of its own.
+const wholeName = (name: string, charset: number): string =>
+  (EAST_ASIAN.has(charset) && /^[\0-\xff]*[\x81-\xfe][\0-\xff]+$/.test(name) ? decodeBytes(Uint8Array.from(name, (character) => character.charCodeAt(0)), charset).text : name);
 
 // Text of Word 6 and 95 as Unicode. Each character is a byte, in the character set of its font. With `isWide` it is a
 // number of two bytes: the code of an East Asian character, or, if the higher byte cannot begin one, a Western one in the lower.

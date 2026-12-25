@@ -79,13 +79,16 @@ export const ignored: Codec<unknown> = { read() {}, write: () => undefined };
 
 // ---- whole properties elements ----
 
+// The vocabularies of the standard, and of Word's shapes, that have their places in a file and are an error anywhere else.
+export const STANDARD = /^(w|wp|wps|wpg|wpc|a|pic|c|dgm|v|o|m|r|mc):(?!AlternateContent$)/;
+
 export function readProps<P extends { readonly extra?: string }>(element: XmlElement | undefined, codecs: Codecs<P>, context: ReadContext): P {
   const props = {} as Mutable<P>, kept: { readonly place: number; readonly xml: string }[] = [], place = placeIn(codecs as Codecs<never>);
   for (const child of elements(element)) {
     const codec = codecs[child.name];
     if (codec) codec.read(child, props, context);
-    // The tables have all there is in Word's namespace: anything else there makes Word refuse the file.
-    else if (codec === null || !child.name.startsWith('w:')) kept.push({ place: place(child), xml: keepRaw(child, context) });
+    // The tables have all there is of the standard's own: anything else of that makes Word refuse the file.
+    else if (codec === null || !STANDARD.test(child.name)) kept.push({ place: place(child), xml: keepRaw(child, context) });
   }
   const extra = kept.sort((a, b) => a.place - b.place).map(({ xml: text }) => text).join('');
   if (extra) (props as { extra?: string }).extra = (props.extra ?? '') + extra;

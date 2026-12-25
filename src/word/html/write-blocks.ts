@@ -140,8 +140,8 @@ export class BlockWriter {
     const elements = items.map(({ label: own, nodes, first }, i): XmlElement => {
       const number = own.numbers.at(-1) ?? 1, before = i ? items[i - 1]!.label.numbers.at(-1) ?? 1 : first === undefined ? 0 : number - 1, value = isOrdered && number !== before + 1 ? { value: String(number) } : {};
       const isUsual = !isOrdered || isPlain || (type !== undefined && own.text === `${own.text.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '')}.` && !/[.)\s]\S/.test(own.text));
-      // An item with one paragraph is that paragraph.
-      const only = first && isTight(nodes, first) && !(isPlain && isLoose), { style: said = '', ...rest } = only ? first.attributes : {}, style = [isUsual ? '' : `list-style-type:'${own.text.replace(/['\\]/g, '\\$&')} '`, only && said !== '' ? said : ''].filter(Boolean).join(';');
+      // An item with one paragraph is that paragraph, unless the lists in it would take over its looks.
+      const only = first && isTight(nodes, first) && !(isPlain && isLoose) && !(nodes.length > 1 && INHERITED.test(first.attributes.style ?? '')), { style: said = '', ...rest } = only ? first.attributes : {}, style = [isUsual ? '' : `list-style-type:'${own.text.replace(/['\\]/g, '\\$&')} '`, only && said !== '' ? said : ''].filter(Boolean).join(';');
       return html('li', { ...value, ...rest, ...(style && { style }) }, only ? [...first.children, ...nodes.slice(1)] : nodes);
     });
     return html(isOrdered ? 'ol' : 'ul', { ...(isOrdered && first !== 1 && { start: String(first) }), ...(type && type !== '1' && { type }), ...attributesOf(css) }, elements);
@@ -215,9 +215,9 @@ interface OpenList {
 function isSame({ label: { list, level }, items }: OpenList, label: Label): boolean {
   return list === label.list || (equal(level, label.level) && (level.format === 'bullet' || label.numbers.at(-1) === (items.at(-1)?.label.numbers.at(-1) ?? 0) + 1));
 }
-const TYPES: Readonly<Record<string, string>> = { decimal: '1', lowerLetter: 'a', upperLetter: 'A', lowerRoman: 'i', upperRoman: 'I' };
 
-const SHAPES: Readonly<Record<string, string>> = { '•': 'disc', '●': 'disc', '\u00b7': 'disc', '': 'none', '▪': 'square', '■': 'square', '\u25aa': 'square', o: 'circle', '○': 'circle', '◦': 'circle' };
+const TYPES: Readonly<Record<string, string>> = { decimal: '1', lowerLetter: 'a', upperLetter: 'A', lowerRoman: 'i', upperRoman: 'I' };
+const SHAPES: Readonly<Record<string, string>> = { '•': 'disc', '●': 'disc', '\u00b7': 'disc', '': 'none', '▪': 'square', '■': 'square', o: 'circle', '○': 'circle', '◦': 'circle' };
 function signOf({ text, level: { character }, picture }: Label): string | undefined {
   const sign = symbolText(character?.font?.symbol ?? character?.font?.latin ?? '', text);
   return picture === undefined ? SHAPES[sign] ?? `'${sign.replace(/['\\]/g, '\\$&')} '` : 'disc';
@@ -228,6 +228,7 @@ const isTight = (nodes: readonly XmlNode[], first: XmlElement): boolean => first
 
 // ---- looks ----
 
+const INHERITED = /(?:^|;)(?:font|color|letter-spacing|text|line-height|direction|white-space)/;
 const SPACES = /\t| {2}|^ | $|\v | \v/;
 const attributesOf = (css: Css): Readonly<Record<string, string>> => (Object.keys(css).length ? { style: written(css) } : {});
 const isBreak = (node: XmlNode | undefined): boolean => typeof node === 'object' && 'name' in node && node.name === 'br';

@@ -4,6 +4,7 @@ import type { BorderLine, Revision, Shading } from '../../core/text/properties.t
 import { fromTwips, parseLength, twips } from '../../core/units.ts';
 import { isElement, xml, type XmlElement } from '../../core/package/xml.ts';
 import type { TableWidth } from '../model.ts';
+import { NUMBER_FORMATS } from '../resolve/number-format.ts';
 import { isOn, words } from './codec.ts';
 import type { ReadContext, WriteContext } from './context.ts';
 
@@ -13,6 +14,10 @@ export function integer(text: string | undefined): number | undefined {
   const number = text === undefined ? NaN : Number.parseFloat(text);
   return Number.isFinite(number) ? Math.round(number) : undefined;
 }
+
+// ST_NumberFormat, whose names are also those of the model. Undefined if there is none of that name.
+const FORMATS: ReadonlySet<string> = new Set([...NUMBER_FORMATS, 'custom']);
+export const numberFormat = (name: string | undefined): string | undefined => (name !== undefined && FORMATS.has(name) ? name : undefined);
 
 // Twips, or a length with its unit as strict files have it. Always comes to whole twips, so that it is written as it was read.
 export function measure(text: string | undefined): number | undefined {
@@ -162,12 +167,14 @@ export function readBorder(element: XmlElement): BorderLine {
 }
 const NO_BORDER: BorderLine = { style: 'none', width: 0 };
 
+const THINNEST = 2; // eighths of a point. Other programs have hairlines, which would have no width at all here
 export function writeBorder(line: BorderLine | undefined, name: string, context: WriteContext, none = 'none'): XmlElement | undefined {
   if (!line) return undefined;
   if (line.style === 'none') return xml(name, { 'w:val': none });
+  const size = toFraction(partsOf(line.style))(line.width);
   return xml(name, {
     'w:val': line.style,
-    'w:sz': toFraction(partsOf(line.style))(line.width),
+    'w:sz': size || line.width <= 0 ? size : THINNEST,
     'w:space': Math.round(line.space ?? 0),
     ...lineColor(line.color, context),
     'w:shadow': line.shadow,

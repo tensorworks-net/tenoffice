@@ -5,13 +5,14 @@ import { copyFormula } from '../formula/rewrite.ts';
 import type { CellRange } from '../grid.ts';
 import type { Sheet } from '../model.ts';
 import { bounds, contains, intersection, parseRange, parseRanges, rangeName, rangesName, without } from '../refs.ts';
+import { apart } from './selection.ts';
 import { textsIn } from './texts.ts';
 
 export const cutOut = (ranges: readonly CellRange[], holes: readonly CellRange[]): CellRange[] => holes.reduce<CellRange[]>((parts, hole) => parts.flatMap((part) => without(part, hole)), [...ranges]);
 
-// The same cells in fewer ranges: A1 and A2:A3 are A1:A3.
+// The same cells in fewer ranges, none of them twice: A1 and A2:A3 are A1:A3.
 export function joined(ranges: readonly CellRange[]): CellRange[] {
-  const down = joinedAlong([...ranges].sort((a, b) => a.left - b.left || a.right - b.right || a.top - b.top), (a, b) => (a.left === b.left && a.right === b.right && b.top <= a.bottom + 1 ? { ...a, bottom: Math.max(a.bottom, b.bottom) } : undefined));
+  const down = joinedAlong(apart(ranges).sort((a, b) => a.left - b.left || a.right - b.right || a.top - b.top), (a, b) => (a.left === b.left && a.right === b.right && b.top <= a.bottom + 1 ? { ...a, bottom: Math.max(a.bottom, b.bottom) } : undefined));
   return joinedAlong(down.sort((a, b) => a.top - b.top || a.bottom - b.bottom || a.left - b.left), (a, b) => (a.top === b.top && a.bottom === b.bottom && b.left <= a.right + 1 ? { ...a, right: Math.max(a.right, b.right) } : undefined));
 }
 function joinedAlong(sorted: readonly CellRange[], join: (a: CellRange, b: CellRange) => CellRange | undefined): CellRange[] {

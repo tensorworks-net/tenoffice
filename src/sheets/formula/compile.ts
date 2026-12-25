@@ -7,11 +7,11 @@
 import { MAX_COLUMNS, MAX_ROWS } from '../grid.ts';
 import type { DefinedName, SheetTable } from '../model.ts';
 import type { Place, SheetPrefix } from '../refs.ts';
-import type { AreaNode, BinaryOperator, CallNode, Node, TableNode } from './ast.ts';
+import { type AreaNode, type BinaryOperator, type CallNode, chain, joinsPlaces, type Node, type TableNode } from './ast.ts';
 import { compare, orNothing, sameText, toNumber, toText } from './coerce.ts';
 import { type At, type Definition, dereference, fewestArguments, mostArguments, type Param, paramAt, type Scope, settle } from './signature.ts';
 import {
-  type Area, CALC, DIV0, intersect, isCell, isError, Lambda, Matrix, NAME, NULL, NUM, REF, Reference, type Result, span, VALUE, type Value, zip,
+  type Area, CALC, DIV0, intersect, isCell, isError, isTooMuch, Lambda, Matrix, NAME, NULL, NUM, REF, Reference, type Result, span, VALUE, type Value, zip,
 } from './values.ts';
 
 export type Run = (at: At) => Result;
@@ -52,8 +52,14 @@ class References extends Matrix {
 
 export function compile(node: Node, base: { readonly row: number; readonly column: number }, sheet: number | undefined, array: boolean, context: Context): Program {
   const compiler = new Compiler(base, sheet, context);
-  const inner = node.type === 'binary' && (node.operator === '+' || node.operator === '-') ? compiler.sum(node, array) : compiler.compile(node, array);
-  return { run: inner, precedents: compiler.precedents, volatile: compiler.volatile, position: compiler.position, functions: compiler.functions };
+  let run: Run;
+  try {
+    run = node.type === 'binary' && (node.operator === '+' || node.operator === '-') ? compiler.sum(node, array) : compiler.compile(node, array);
+  } catch (problem) {
+    if (!isTooMuch(problem)) throw problem;
+    run = constant(NUM);
+  }
+  return { run, precedents: compiler.precedents, volatile: compiler.volatile, position: compiler.position, functions: compiler.functions };
 }
 
 class Compiler {
@@ -86,7 +92,7 @@ class Compiler {
       case 'parentheses': return this.compile(node.inner, array);
       case 'unary': return this.#unary(node.operator, node.operand, array);
       case 'postfix': return this.#postfix(node.operator, node.operand, array);
-      case 'binary': return this.#binary(node.operator, node.left, node.right, array);
+      case 'binary': return joinsPlaces(node.operator) ? this.#references(node.operator, node.left, node.right, array) : this.#binary(node, array);
       case 'call': return this.#call(node, array);
     }
   }
@@ -256,19 +262,30 @@ class Compiler {
     });
   }
 
-  #binary(operator: BinaryOperator, leftNode: Node, rightNode: Node, array: boolean): Run {
-    if (operator === ':' || operator === ' ' || operator === ',') return this.#references(operator, leftNode, rightNode, array);
-    const left = this.value(leftNode, array), right = this.value(rightNode, array);
+  #binary(node: Node & { type: 'binary' }, array: boolean): Run {
+    const { first, operations } = chain(node, ({ operator }) => !joinsPlaces(operator));
+    const start = this.value(first, array);
+    const steps = operations.map(({ operator, right }) => this.#operation(operator, this.value(right, array)));
+    const [only] = steps;
+    if (steps.length === 1) return (at) => only!(start(at), at);
+    return (at) => {
+      let result = start(at);
+      for (const step of steps) result = step(result, at);
+      return result;
+    };
+  }
+
+  #operation(operator: BinaryOperator, right: Run): (left: Result, at: At) => Result {
     const calculate = ARITHMETIC[operator];
-    if (calculate) return (at) => arithmetic(left(at), right(at), calculate, at);
+    if (calculate) return (left, at) => arithmetic(left, right(at), calculate, at);
     if (operator === '&') {
-      return (at) => combine(left(at), right(at), (a, b) => {
+      return (left, at) => combine(left, right(at), (a, b) => {
         const first = toText(a), second = toText(b);
         return typeof first !== 'string' ? first : typeof second !== 'string' ? second : first + second;
       });
     }
     const test = COMPARISONS[operator]!;
-    return (at) => combine(left(at), right(at), (a, b) => (isError(a) ? a : isError(b) ? b : test(compare(a, b))));
+    return (left, at) => combine(left, right(at), (a, b) => (isError(a) ? a : isError(b) ? b : test(compare(a, b))));
   }
 
   #references(operator: ':' | ' ' | ',', leftNode: Node, rightNode: Node, array: boolean): Run {

@@ -2,6 +2,8 @@ import { expect, test } from 'vitest';
 import { apply, type Op } from '../../core/document/op.ts';
 import type { Workbook } from '../model.ts';
 import { parseCell } from '../refs.ts';
+import { parse } from './parse.ts';
+import { print } from './print.ts';
 import { Bench, sheetOf, spillOf } from './testing.ts';
 
 test('formulas are calculated after what they use', async () => {
@@ -95,6 +97,13 @@ test('@ takes the value beside a range, and the first of an array', async () => 
 test('there is a formula only in the cell from which it spills', async () => {
   const bench = await Bench.of({ Sheet1: { A1: '#=SEQUENCE(2)', B1: { formula: 'A1:A2*2', array: 'B1:B2' }, C1: '=ISFORMULA(A1)', C2: '=ISFORMULA(A2)', D2: '=ISFORMULA(B2)' } });
   expect(bench.range('C1', 'D2')).toEqual([[true, undefined], [false, true]]);
+});
+
+test('long formulas, and some that are nested too deep', async () => {
+  const long = Array.from({ length: 4000 }, () => 'A1').join('+'), deep = (depth: number) => `=${'IF(A1,'.repeat(depth)}7${')'.repeat(depth)}`;
+  const bench = await Bench.of({ Sheet1: { A1: 1, B1: `=${long}`, C1: deep(64), D1: deep(100_000) } });
+  expect(bench.range('B1', 'D1')).toEqual([[4000, 7, '#NAME?']]);
+  expect(print(parse(long))).toBe(long);
 });
 
 test('names, also of one sheet, and with places relative to the cell', async () => {

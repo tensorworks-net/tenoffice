@@ -6,13 +6,13 @@ import type { CellRange, GridEdit } from '../grid.ts';
 import type { AutoFilter, CellFormat, FilterColumn, Scalar, Sheet, Workbook } from '../model.ts';
 import { isDateCode } from '../number/code.ts';
 import { formatValue } from '../number/format.ts';
-import { contains, parseRange, rangeName } from '../refs.ts';
+import { contains, intersection, parseRange, rangeName } from '../refs.ts';
 import { colorsIn, hexOf, type CellColors } from './colors.ts';
 import { dynamicLimits, isBlank, limitOf, testOf, type FilterCell, type FilterTest, type Judged } from './filter-tests.ts';
 import { regionOf } from './region.ts';
 import { cellRange, nothing, selected, usedPart, valuesOf, type EditContext, type SheetCommand, type SheetSelection } from './selection.ts';
 import { compareValues } from './sort.ts';
-import { tableAt } from './table-cells.ts';
+import { tableAt, tablesOf } from './table-cells.ts';
 
 export interface FilterHere {
   readonly path: Path;
@@ -35,7 +35,7 @@ export function toggleFilter(workbook: Workbook, selection: SheetSelection, cont
     return { ops: [{ path: ['sheets', index, 'tables', table.item, 'filter'], set: { range: rangeName({ ...table.range, bottom: table.data.bottom }) } satisfies AutoFilter }], selection };
   }
   const { range } = regionOf(workbook, selection, context), { grid } = sheet;
-  if (!grid.used || (range.top === range.bottom && !valuesOf(workbook, context).value(index, range.top, range.left))) return nothing(selection);
+  if (!grid.used || tablesOf(sheet).some((other) => intersection(other.range, range)) || (range.top === range.bottom && !valuesOf(workbook, context).value(index, range.top, range.left))) return nothing(selection);
   return { ops: [{ path: ['sheets', index, 'filter'], set: { range: rangeName(range) } satisfies AutoFilter }], selection };
 }
 

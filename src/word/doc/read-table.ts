@@ -8,7 +8,7 @@ import type { CellProps, RowProps, Table, TableCell, TableProps, TableRow } from
 import type { ReadContext } from './context.ts';
 import { framePosition } from './paragraph.ts';
 import type { Line, TextReader } from './read-text.ts';
-import { readRow, type RawRow } from './row.ts';
+import { readRow, USUAL_MARGIN, type RawRow } from './row.ts';
 import type { Mutable, Prl } from './sprm.ts';
 
 export interface RowParts {
@@ -52,7 +52,7 @@ export function* readTables(reader: TextReader, flow: Flow, lines: readonly Line
     }
     if (cell.length) cells.push(cell);
     if (cells.length) {
-      const parts = reader.row(line), raw = rawRow(parts), row: Row = { raw, props: tableProps(raw), parts, cells }, before = collected.at(-1);
+      const parts = reader.row(line), raw = rawRow(parts), row: Row = { raw, props: tableProps(raw, parts.context), parts, cells }, before = collected.at(-1);
       if (before && !isSameTable(before, row)) yield* finish();
       collected.push(row);
     }
@@ -67,14 +67,14 @@ export function* readTables(reader: TextReader, flow: Flow, lines: readonly Line
 const isSameTable = (a: Row, b: Row): boolean => a.raw.nesting === b.raw.nesting && a.props.style === b.props.style && (a.props.rtl ?? false) === (b.props.rtl ?? false)
   && equal(a.props.floating, b.props.floating);
 
-export function tableProps({ table, anchors, x, y, edges, left, gap, isLogical }: RawRow): TableProps {
+export function tableProps({ table, anchors, x, y, edges, left, gap, isLogical }: RawRow, { isBefore2000 }: Pick<ReadContext, 'isBefore2000'>): TableProps {
   const props: Mutable<TableProps> = { ...table }, { floating, align } = props;
   props.layout ??= 'fixed';
-  props.cellMargins = { start: gap / 20, end: gap / 20, ...props.cellMargins };
+  if (isBefore2000) props.cellMargins = { start: gap / 20, end: gap / 20, ...props.cellMargins };
   if (align && !isLogical && props.rtl && align !== 'center') props.align = align === 'start' ? 'end' : 'start';
   if (align === 'start') delete props.align;
   if (props.indent === undefined && !props.align) {
-    const indent = (left ?? edges[0]! + gap) / 20;
+    const indent = Math.round(firstEdge({ edges, left, gap }) + (props.cellMargins?.start ?? (props.style ? gap / 20 : USUAL_MARGIN)) * 20) / 20;
     if (indent) props.indent = indent;
   }
   if (props.width === undefined || props.width === 0) delete props.width;
@@ -117,9 +117,12 @@ function makeTable(reader: TextReader, flow: Flow, list: readonly Row[], depth: 
   return { type: 'table', block: true, props: first, columns: grid.slice(1).map((edge, i) => (edge - grid[i]!) / 20), rows: rowsOfTable };
 }
 
+// Rows say where their first cell begins, tables where the text in it does.
+const firstEdge = ({ edges, left, gap }: Pick<RawRow, 'edges' | 'left' | 'gap'>): number => (left === undefined ? edges[0]! : left - gap);
+
 // Where the cells of a row begin and end. There may be more cells, or fewer, than the row says.
-function edgesOf({ edges, left, gap }: RawRow, count: number): number[] {
-  const shift = left === undefined ? 0 : left - gap - edges[0]!, own = [edges[0]! + shift];
+function edgesOf(raw: RawRow, count: number): number[] {
+  const { edges } = raw, own = [firstEdge(raw)], shift = own[0]! - edges[0]!;
   for (let i = 1; i <= count; i++) {
     const edge = edges[i], before = own[i - 1]!;
     own.push(edge === undefined ? before + (i > 1 ? before - own[i - 2]! : 1440) : Math.max(before, edge + shift));
@@ -130,8 +133,12 @@ function edgesOf({ edges, left, gap }: RawRow, count: number): number[] {
 // The table's properties are those of its first row. What others have different is said with them.
 const OF_ROWS = ['borders', 'cellMargins', 'shading', 'layout', 'look', 'width'] as const;
 
+const NO_LINE = { style: 'none', width: 0 } as const;
+const NO_BORDERS: TableProps['borders'] = { top: NO_LINE, bottom: NO_LINE, start: NO_LINE, end: NO_LINE, insideHorizontal: NO_LINE, insideVertical: NO_LINE };
+
 function rowProps(raw: RawRow, { inserted, deleted }: RowParts, props: TableProps, table: TableProps, index: number, { left, right, grid }: { readonly left: number; readonly right: number; readonly grid: readonly number[] }): RowProps {
-  const exceptions = index === 0 ? [] : OF_ROWS.filter((key) => props[key] !== undefined && !equal(props[key], table[key]));
+  const own = table.borders && !props.style ? { ...props, borders: props.borders ?? NO_BORDERS } : props;
+  const exceptions = index === 0 ? [] : OF_ROWS.filter((key) => own[key] !== undefined && !equal(own[key], table[key]));
   const { widthBefore: _0, widthAfter: _1, ...row } = raw.row;
   return {
     ...row,
@@ -139,7 +146,7 @@ function rowProps(raw: RawRow, { inserted, deleted }: RowParts, props: TableProp
     ...(right && { columnsAfter: right, widthAfter: (grid.at(-1)! - grid[grid.length - 1 - right]!) / 20 }),
     ...(index && props.align !== table.align && { align: props.align ?? 'start' }),
     ...(index && props.cellSpacing !== table.cellSpacing && { cellSpacing: props.cellSpacing ?? 0 }),
-    ...(exceptions.length && { exceptions: Object.fromEntries(exceptions.map((key) => [key, props[key]])) }),
+    ...(exceptions.length && { exceptions: Object.fromEntries(exceptions.map((key) => [key, own[key]])) }),
     ...(inserted && { inserted }), ...(deleted && { deleted }),
   };
 }

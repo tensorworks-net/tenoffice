@@ -247,7 +247,7 @@ const metadataMark = (cm: string | undefined, vm: string | undefined): string =>
 // Errors that came later than the format are written as Excel does: for a formula the one that older programs show, else as
 // they are. Those that Excel does not know at all would make it refuse the file.
 const CLASSIC: ReadonlySet<ErrorCode> = new Set(['#NULL!', '#DIV/0!', '#VALUE!', '#REF!', '#NAME?', '#NUM!', '#N/A', '#GETTING_DATA']);
-const NEWER: ReadonlySet<ErrorCode> = new Set(['#SPILL!', '#CALC!', '#FIELD!', '#BLOCKED!', '#CONNECT!', '#BUSY!', '#UNKNOWN!']);
+const NEWER: ReadonlySet<ErrorCode> = new Set(['#SPILL!', '#CALC!', '#FIELD!', '#BLOCKED!', '#CONNECT!', '#BUSY!', '#UNKNOWN!', '#TIMEOUT!', '#PYTHON!']);
 
 // The rows, as they stand in x:sheetData.
 export function writeRows(source: CellSource): string {

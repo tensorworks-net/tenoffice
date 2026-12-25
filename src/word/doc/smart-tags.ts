@@ -45,7 +45,8 @@ export function readSmartTags(part: PartOf, text: string): readonly Range[] {
 }
 
 export function writeSmartTags({ writer, total, positionOf, put }: Target): void {
-  const tags = writer.tags.flatMap(({ what, start, end }) => (end ? [{ what, from: positionOf(start), to: positionOf(end) }] : [])).filter(({ from, to }) => to > from).sort((a, b) => a.from - b.from || b.to - a.to);
+  // They are collected as they end, those within first.
+  const tags = writer.tags.toReversed().flatMap(({ what, start, end }) => (end ? [{ what, from: positionOf(start), to: positionOf(end) }] : [])).filter(({ from, to }) => to > from).sort((a, b) => a.from - b.from || b.to - a.to);
   if (!tags.length) return;
   const byEnd = [...tags.keys()].sort((a, b) => tags[a]!.to - tags[b]!.to || b - a), placeOf = new Map(byEnd.map((index, place) => [index, place]));
   const around = (at: number): number => lastBefore(tags.length, at, (i) => tags[i]!.from) - lastBefore(tags.length, at, (i) => tags[byEnd[i]!]!.to);

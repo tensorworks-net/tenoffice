@@ -12,6 +12,7 @@ import { parseCell } from '../refs.ts';
 import { cellFrom, textOfCell } from './enter.ts';
 import { changedFormat, restyle, type FormatChange } from './formats.ts';
 import { cellRange, cutsArray, isIn, isOneCell, putCells, selected, valuesOf, type CellChange, type EditContext, type Place, type SheetCommand, type SheetSelection } from './selection.ts';
+import { withHeaders } from './table-cells.ts';
 
 export interface CellQuery {
   readonly text?: string;                  // with * and ?, and ~ before one that is meant itself. Absent: any cell with the format
@@ -87,7 +88,7 @@ export function replaceInCells(workbook: Workbook, selection: SheetSelection, pl
         const old = textOfCell(book, cell, locale), now = old.replace(pattern, insert);
         return now === old ? [] : [[row, column, keepSpill(cell, cellFrom(book, sheet, row, column, now, locale))]];
       });
-      return { ops: putCells(index, sheet, changes), selection };
+      return withHeaders(book, index, { ops: putCells(index, sheet, changes), selection });
     },
     (book: Workbook) => ({ ops: format ? restyle(index, book.sheets[index]!, cells.map(cellRange), (own) => changedFormat(own, format)) : [], selection }),
   ]));

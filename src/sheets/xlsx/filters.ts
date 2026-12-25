@@ -2,7 +2,7 @@
 import { attribute, child, elements, xml, type XmlElement } from '../../core/package/xml.ts';
 import type { AutoFilter, CellFormat, FilterColumn, SortState } from '../model.ts';
 import { COMPARISONS } from './conditions.ts';
-import { escape, flag, flagOn, integer, isYes, number, plain, readFields, text, unescape, unless, words, writeFields, type Fields } from './fields.ts';
+import { escape, escapeInline, flag, flagOn, integer, isYes, number, plain, readFields, text, unescape, unless, words, writeFields, type Fields } from './fields.ts';
 
 type Of<T extends FilterColumn['type']> = Extract<FilterColumn, { readonly type: T }>;
 type FilterDate = NonNullable<Of<'values'>['dates']>[number];
@@ -77,8 +77,8 @@ export function writeFilter(filter: AutoFilter | undefined, differential: Differ
 function writeFilterColumn(column: FilterColumn, differential: DifferentialOf): XmlElement | undefined {
   switch (column.type) {
     case 'none': return undefined;
-    case 'values': return xml('x:filters', { blank: column.blanks }, column.values.map((val) => xml('x:filter', { val: escape(val) })), column.dates?.map((date) => xml('x:dateGroupItem', writeFields(date, DATE))));
-    case 'custom': return xml('x:customFilters', { and: column.and }, column.conditions.map(({ operator, value }) => xml('x:customFilter', { operator: operator === 'equal' ? undefined : operator, val: escape(value) })));
+    case 'values': return xml('x:filters', { blank: column.blanks }, column.values.map((val) => xml('x:filter', { val: escapeInline(val) })), column.dates?.map((date) => xml('x:dateGroupItem', writeFields(date, DATE))));
+    case 'custom': return xml('x:customFilters', { and: column.and }, column.conditions.map(({ operator, value }) => xml('x:customFilter', { operator: operator === 'equal' ? undefined : operator, val: escapeInline(value) })));
     case 'top': return xml('x:top10', writeFields(column, TOP));
     case 'dynamic': return xml('x:dynamicFilter', writeFields(column, DYNAMIC));
     case 'color': return xml('x:colorFilter', { dxfId: column.format && differential(column.format), cellColor: column.cellColor === false ? false : undefined });

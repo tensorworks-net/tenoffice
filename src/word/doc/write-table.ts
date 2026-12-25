@@ -4,7 +4,7 @@ import type { CellMargins, CellProps, RowProps, Table, TableBorders, TableProps,
 import { Bytes } from './bytes.ts';
 import type { Story as StoryName } from './fib.ts';
 import { frameNumbers } from './paragraph.ts';
-import { newRow, ROW, TABLE_CHANGE, TABLE_WALL, writeWidth, type RawRow } from './row.ts';
+import { newRow, ROW, TABLE_CHANGE, TABLE_WALL, USUAL_MARGIN, writeWidth, type RawRow } from './row.ts';
 import { TEXT_FLOWS } from './section.ts';
 import { writePrl, writeProps } from './sprm.ts';
 import { writeBorder, writeBorder80, writeChange, writeShading } from './values.ts';
@@ -12,7 +12,7 @@ import type { TextWriter } from './write-text.ts';
 
 // In a cell zeros say nothing, so this is how there is no line.
 const NO_LINE = Array<number>(8).fill(255);
-const MOST_CELLS = 63, USUAL_MARGIN = 5.4, TWIPS = 20;
+const MOST_CELLS = 63, TWIPS = 20;
 const SIDES = [['top', 1], ['start', 2], ['bottom', 4], ['end', 8], ['diagonalDown', 16], ['diagonalUp', 32]] as const;
 const MERGES = { continue: 1, start: 3 } as const, ALIGNS = { top: 0, center: 1, bottom: 2, justify: 0 } as const;
 const FIT_TEXT = 0x1000, NO_WRAP = 0x2000, HIDE_MARK = 0x4000;
@@ -37,10 +37,10 @@ function rowPrls({ context }: TextWriter, table: Table, { props, cells }: TableR
     ...now, ...props.exceptions, ...(props.align && { align: props.align }), ...(props.cellSpacing !== undefined && { cellSpacing: props.cellSpacing }),
   };
   if (formatChange) {
-    writeProps(to, rawRow(formatChange.before, {}), ROW, context);
+    writeProps(to, rawRow(formatChange.before, {}, formatChange.before.cellMargins), ROW, context);
     writePrl(to, TABLE_WALL, [1]);
   }
-  const raw = rawRow(own, props), edges = edgesOf(table, props, cells.map((cell) => cell.props), raw);
+  const raw = rawRow(own, props, table.props.cellMargins), edges = edgesOf(table, props, cells.map((cell) => cell.props), raw);
   writeProps(to, raw, ROW, context);
   writeMargins(to, 0xd634, 0, own.cellMargins);
 
@@ -69,11 +69,12 @@ function rowPrls({ context }: TextWriter, table: Table, { props, cells }: TableR
   return to.take();
 }
 
-function rawRow(table: TableProps, row: RowProps): RawRow {
+// `margins`: those of the whole table, which its indent is reckoned with. A row can have others.
+function rawRow(table: TableProps, row: RowProps, margins: CellMargins | undefined): RawRow {
   const { cellMargins, floating } = table, gap = Math.round((((cellMargins?.start ?? USUAL_MARGIN) + (cellMargins?.end ?? USUAL_MARGIN)) / 2) * TWIPS);
   const place = floating && frameNumbers(floating.x, floating.y);
   return {
-    ...newRow(), table, row, gap, left: Math.round((table.indent ?? 0) * TWIPS),
+    ...newRow(), table, row, gap, left: Math.round(((table.indent ?? 0) - (margins?.start ?? USUAL_MARGIN)) * TWIPS) + gap,
     ...(place && { anchors: place.anchors, x: place.x, y: place.y }),
   };
 }

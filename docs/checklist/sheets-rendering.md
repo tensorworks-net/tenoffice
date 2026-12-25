@@ -38,6 +38,10 @@ A comparison with LibreOffice's pages finds these again and again. They are mean
 - [x] Wrapping, line breaks, shrink to fit, rich text, reading order, text from right to left
 - [x] Text over empty neighbors on both sides, also from cells that are out of sight (up to 64 columns away)
 - [x] Turned text with slanted fills and borders, also from cells beside what is painted; upright letters below each other
+- [x] Lines of turned text: aligned, justified and distributed along the text by the vertical alignment, spread over the width of the cell by
+  the horizontal one
+- [~] Upright letters in several columns (line breaks, wrapping) go from left to right. Japanese is written from right to left, and it is
+  not known which of the two Excel does
 - [~] Text turned by other angles than 90° that is wrapped: in as many lines as fit the row's height, which can differ from Excel's breaks
 - [x] Fonts: bold, italic, underlines incl. those of accounting, strike, super- and subscript, theme and indexed colors, palettes
 - [-] Outline and shadow of letters: Excel shows them only on the Mac
@@ -104,3 +108,13 @@ A comparison with LibreOffice's pages finds these again and again. They are mean
   without anything are left out, without painting them: one cell at the end of the sheet costs nothing
 - [~] Every row of a sheet is measured before its first page is there, to know how many pages there are. That is quick unless tens of
   thousands of wrapped cells come without the heights of their rows: 67,000 took 18 s, nearly all of it for long web addresses
+  (`divide` in `core/text/layout/fill.ts` measures half of what is left of a word for each line). A million rows of plain numbers take 84 s
+
+## Speed
+
+Processor time on the build server, for a window of 1920 × 1080 with 54 rows by 28 columns, of which 10 are filled with seven formats.
+
+- [x] Opening a sheet of 500,000 rows: 0.2 s, 10,586 of its 5 million cells looked at; as many at the jump to its end
+- [x] Scrolling in tiles: 2.4 ms a frame
+- [~] Painting the whole window anew: 5.8 ms if its text was seen before, 7 ms with new numbers and text, 13 ms if some of it is wrapped too.
+  The aim was 5 ms

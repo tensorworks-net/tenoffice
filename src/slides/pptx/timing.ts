@@ -153,8 +153,8 @@ function readTimeTarget(element: XmlElement | undefined, context: ReadContext): 
   for (const target of elements(element)) {
     if (target.name === 'p:sldTgt') return { slide: true };
     if (target.name === 'p:sndTgt') {
-      const { media } = readTarget(target.attributes['r:embed'], context), name = target.attributes['name'];
-      return media === undefined ? undefined : { sound: { media, ...(name && { name }) } };
+      const found = readTarget(target.attributes['r:embed'], context), name = target.attributes['name'];
+      return { sound: { ...found, ...(name && { name }) } };
     }
     const shape = target.attributes['spid'];
     if (shape !== undefined) return { shape: shapeId(shape, context), ...readTargetPart(elements(target).next().value as XmlElement | undefined) };
@@ -312,7 +312,10 @@ const writeCondition = (name: string, condition: TimeCondition, context: WriteCo
 
 function writeTarget(target: TimeTarget | undefined, context: WriteContext): XmlElement | undefined {
   if (!target) return undefined;
-  if (target.sound) return xml('p:tgtEl', null, xml('p:sndTgt', { 'r:embed': relateMedia(target.sound.media, context, 'audio'), name: target.sound.name }));
+  if (target.sound) {
+    const { media, url, name } = target.sound, id = url === undefined ? relateMedia(media, context, 'audio') : context.package.relate(context.source, 'audio', url, { external: true });
+    return xml('p:tgtEl', null, xml('p:sndTgt', { 'r:embed': id ?? '', name }));
+  }
   if (target.shape === undefined) return xml('p:tgtEl', null, xml('p:sldTgt'));
   return xml('p:tgtEl', null, xml('p:spTgt', { spid: shapeNumber(target.shape, context) }, writeTargetPart(target, context)));
 }

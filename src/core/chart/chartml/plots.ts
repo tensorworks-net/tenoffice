@@ -115,13 +115,14 @@ export function readPlot(element: XmlElement, id: string, context: ReadContext):
 export function writePlot(plot: Plot, series: readonly Series[], axis: (id: string) => string, context: WriteContext): XmlElement {
   const [name, { children }] = Object.entries(KINDS).find(([, kind]) => kind.type === plot.type && !kind.threeD === !plot.threeD)
     ?? Object.entries(KINDS).find(([, kind]) => kind.type === plot.type)!;
+  const complete: Plot = plot.grouping || plot.type === 'bar' ? plot : { ...plot, grouping: 'standard' }; // which has to be said, but of bars
   const own = [...series.entries()].filter(([, { plot: of }]) => of === plot.id);
   const hidden = own.filter(([, { hidden: is }]) => is);
   const labelled = isPie(plot.type) ? f('c:dLbls', 'labels', labels(true)) : FIELD.get('c:dLbls')!;
   const written = children.split(' ').flatMap((part): readonly (XmlNode | undefined)[] => {
     if (part === 'ser') return own.filter((item) => !hidden.includes(item)).map(([order, one]) => writeSeries(one, order, plot.type, 'c:ser', context));
     if (part === 'axId') return (plot.axes ?? []).map((id) => xml('c:axId', { val: axis(id) }));
-    return (part === 'dLbls' ? labelled : FIELD.get(`c:${part}`)!).write(plot, context);
+    return (part === 'dLbls' ? labelled : FIELD.get(`c:${part}`)!).write(complete, context);
   });
   const filtered = hidden.length > 0 && xml('c:ext', { uri: FILTERED },
     hidden.map(([order, one]) => xml(filteredName(plot.type), null, writeSeries(one, order, plot.type, 'c15:ser', context))));

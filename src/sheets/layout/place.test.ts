@@ -1,4 +1,5 @@
 import { expect, test } from 'vitest';
+import { transformPoint } from '../../core/paint/scene.ts';
 import type { CellAlign, CellFormat, CellValue } from '../model.ts';
 import { paintCells } from './cells.ts';
 import { environment, leaves, round, type SheetInput, textsIn, wordsIn, workbookOf } from './testing.ts';
@@ -71,4 +72,41 @@ test('rich text keeps its parts, wrapped or not', () => {
   const words = [{ text: 'one two ', props: {} }, { text: 'three', props: { bold: true } }];
   const wrapped = textsIn(paint({ blocks: [{ ...rich.blocks[0]!, content: words }] }, { align: { wrap: true } }, { rows: { 1: { height: 40 } } }));
   expect(new Set(wrapped.map(({ y }) => y)).size).toBe(2);
+});
+
+test('lines of turned text are aligned along it by the vertical alignment, whatever the horizontal one', () => {
+  const startsOf = (rotation: number, vertical: 'top' | 'center' | 'bottom', horizontal: 'left' | 'center' | 'right') =>
+    textsIn(paint('aaaa\nbb', { align: { wrap: true, rotation, vertical, horizontal } }, { rows: { 1: { height: 99 } } })).map(({ y }) => y); // 22 and 11 long
+  for (const horizontal of ['left', 'center', 'right'] as const) {
+    const cases = [
+      [90, 'bottom', [98.25, 98.25]], [90, 'center', [60.5, 55]], [90, 'top', [22.75, 11.75]],
+      [-90, 'top', [0.75, 0.75]], [-90, 'center', [38.5, 44]], [-90, 'bottom', [76.25, 87.25]],
+    ] as const;
+    for (const [rotation, vertical, starts] of cases) startsOf(rotation, vertical, horizontal).forEach((y, i) => expect(y).toBeCloseTo(starts[i]!, 1));
+  }
+});
+
+test('turned text stays in a row that has room for it, however it is aligned', () => {
+  const all = { top: 0, left: 0, bottom: 0, right: 7 }, heights = { rows: { 1: { height: 99 } } };
+  for (const rotation of [30, 45, 60, 90, -30, -45, -60, -90])
+    for (const vertical of ['top', 'center', 'bottom', 'justify', 'distributed'] as const)
+      for (const horizontal of ['general', 'left', 'center', 'right', 'justify', 'distributed'] as const)
+        for (const wrap of [true, false]) {
+          const format = { align: { wrap, rotation, vertical, horizontal } };
+          const scene = paintCells(workbookOf({ ...heights, cells: { D1: { value: 'aaaa\nbb', format } } }), 0, all, environment, { gridLines: false });
+          const ends = leaves(scene).flatMap((item) => (item.type !== 'text' ? [] : [0, item.width].map((along) => transformPoint(item.matrix, item.x + along, item.y)[1])));
+          expect(ends.length).toBeGreaterThan(0);
+          for (const y of ends) expect(y >= -0.01 && y <= 99.01, `${rotation} ${vertical} ${horizontal} ${wrap}: ${y}`).toBe(true);
+        }
+});
+
+test('upright text is spread along itself by its vertical alignment, and over the width by its horizontal one', () => {
+  const input = { rows: { 1: { height: 99 } } };
+  const endsOf = (align: CellAlign) => leaves(paint('aa bb\ncc dd', { align: { rotation: 90, ...align } }, input)).flatMap((item) =>
+    (item.type === 'text' && item.text.trim() ? [0, item.width].map((along) => transformPoint(item.matrix, item.x + along, item.y)) : []));
+  const along = endsOf({ vertical: 'distributed' }).map(([, y]) => y), across = endsOf({ wrap: true, horizontal: 'justify' }).map(([x]) => x);
+  expect(Math.max(...along)).toBeCloseTo(98.25, 0);
+  expect(Math.min(...along)).toBeCloseTo(0.75, 0);
+  expect(Math.max(...across) - Math.min(...across)).toBeGreaterThan(30);
+  expect(Math.max(...across)).toBeLessThan(COLUMN);
 });

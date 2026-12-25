@@ -1,6 +1,6 @@
 # Drawing scenes
 
-What `core/paint/scene.ts` can say, and what each backend makes of it. How we know: `./dev node tools/gallery.ts` draws scenes that have
+What `core/paint/scene.ts` can say, and what each backend makes of it. How we know: `./dev long node tools/gallery.ts` draws scenes that have
 all of it (`test/scenes.ts`) on the canvas, as SVG in Chromium and as PDF in Poppler and MuPDF, checks the PDF with `qpdf`, and measures how
 alike they are; `test/viewer.browser.ts` does the canvas in Chromium; `test/pdf.corpus.ts` the PDFs of real documents.
 

@@ -28,7 +28,7 @@ export function fontTable(reader: Reader): Destination {
   let number: number | undefined, name = '', charset: number | undefined, codepage: number | undefined, role: string | undefined, info: Mutable<FontInfo> = {};
   const done = (): void => {
     // Word adds the script to fonts of which there were several: 'Arial CYR', 'Times New Roman (Hebrew)'.
-    const clean = name.trim().replace(/\s+(\((Hebrew|Arabic|Baltic|Vietnamese|Thai)\)|(CE|Cyr|CYR|Greek|Tur|TUR|Baltic))$/, '');
+    const clean = name.replace(/[\0-\x1f]+/g, ' ').trim().replace(/\s+(\((Hebrew|Arabic|Baltic|Vietnamese|Thai)\)|(CE|Cyr|CYR|Greek|Tur|TUR|Baltic))$/, '');
     if (number !== undefined && (clean || charset !== undefined)) {
       const page = codepage ?? codepageOf(charset, clean, reader.codepage);
       reader.fonts.set(number, { name: clean || 'Times New Roman', codepage: page, ...(role && reader.theme && { role }) });

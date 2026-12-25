@@ -9,6 +9,9 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
+import { resolveColor, toHex, type Color } from '../src/core/color.ts';
+import type { Hyperlink } from '../src/core/text/properties.ts';
+import { linkOf } from '../src/word/fields/instruction.ts';
 import { symbolText } from '../src/core/fonts/symbols.ts';
 import { isParagraph, type RichText } from '../src/core/text/text.ts';
 import { read as readHtml } from '../src/word/html/read.ts';
@@ -16,8 +19,8 @@ import { write as writeHtml } from '../src/word/html/write.ts';
 import { read as readWord } from '../src/word/index.ts';
 import { read as readMarkdown } from '../src/word/markdown/read.ts';
 import { write as writeMarkdown } from '../src/word/markdown/write.ts';
-import type { Note, Table, WordDocument } from '../src/word/model.ts';
-import { labelsOf, resolveParagraph, resolveRun, type Place, type TextLabels } from '../src/word/resolve/index.ts';
+import type { FieldStart, Note, Table, WordDocument } from '../src/word/model.ts';
+import { labelsOf, resolveParagraph, resolveRun, styleSheet, type Place, type TextLabels } from '../src/word/resolve/index.ts';
 import { LAB } from '../tools/corpus/source.ts';
 import { corpus } from '../tools/documents.ts';
 import { dice } from './dice.ts';
@@ -40,6 +43,8 @@ interface Seen {
 
 const PARAGRAPH = values.markdown ? ['heading', 'label'] : ['heading', 'label', 'align', 'indentStart', 'indentFirst', 'spacing', 'shading', 'borders'], CHARACTER = values.markdown ? ['bold', 'italic', 'strike', 'link'] : ['bold', 'italic', 'strike', 'link', 'font', 'size', 'color', 'underline', 'highlight', 'caps', 'script'];
 const round = (value: number | undefined): number => Math.round((value ?? 0) * 2) / 2;
+// Black is what text is without a color.
+const hexOf = (document: WordDocument, color: Color): string | undefined => { const hex = toHex(resolveColor(color, styleSheet(document).colors)); return hex === '000000' ? undefined : hex; };
 
 function* seenIn(document: WordDocument, text: RichText, labels: TextLabels | undefined = labelsOf(document, text), place: Place = {}): Generator<Seen> {
   for (const [i, block] of text.blocks.entries()) {
@@ -48,23 +53,25 @@ function* seenIn(document: WordDocument, text: RichText, labels: TextLabels | un
       continue;
     }
     if (!isParagraph(block)) continue;
-    const paragraph = resolveParagraph(document, block.props, place), { props, style } = paragraph, name = document.styles[style ?? '']?.name ?? '', label = labels?.paragraphs.get(i), letters: { text: string; looks: Record<string, unknown> }[] = [], notes: Note[] = [];
+    const paragraph = resolveParagraph(document, block.props, place), { props, style } = paragraph, name = document.styles[style ?? '']?.name ?? '', label = labels?.paragraphs.get(i), letters: { text: string; looks: Record<string, unknown> }[] = [], notes: Note[] = [], links: (Hyperlink | undefined)[] = [];
     for (const { text: own, embed, props: said } of block.content) {
       if (embed?.type === 'footnote' || embed?.type === 'endnote') notes.push(embed as Note);
+      if (embed?.type === 'fieldStart') links.push(linkOf((embed as FieldStart).instruction));
+      else if (embed?.type === 'fieldEnd') links.pop();
       const { props: run, style: look } = resolveRun(document, said, paragraph);
       if (own === undefined || run.hidden) continue;
       const shown = (run.font?.symbol ? symbolText(run.font.symbol, own) : own).replace(/[\s\u00ad\u200b]+/g, ''), { color, highlight, shading } = run;
       if (!shown) continue;
       letters.push({ text: shown, looks: {
-        bold: look.bold ?? false, italic: look.italic ?? false, strike: look.strike !== undefined, link: said.link?.url, font: run.font?.symbol ? undefined : look.font.latin, size: round(look.size), underline: look.underline !== undefined,
-        color: color && 'auto' in color ? undefined : JSON.stringify(color), highlight: highlight ? true : shading !== undefined || undefined, caps: look.caps ?? 'none', script: run.script === 'normal' ? undefined : run.script,
+        bold: look.bold ?? false, italic: look.italic ?? false, strike: look.strike !== undefined, link: said.link?.url ?? links.findLast((link) => link !== undefined)?.url, font: run.font?.symbol ? undefined : look.font.latin, size: round(look.size), underline: look.underline !== undefined,
+        color: !color || 'auto' in color ? undefined : hexOf(document, color), highlight: highlight ? true : shading !== undefined || undefined, caps: look.caps ?? 'none', script: run.script === 'normal' ? undefined : run.script,
       } });
     }
     const written = letters.map(({ text }) => text).join(''), line = (side: typeof props.borderTop): boolean => side !== undefined && side.style !== 'none';
     if (written) {
       yield { text: written, letters, looks: {
-        heading: /^heading ([1-6])$/i.exec(name)?.[1], label: label && (label.level.format === 'bullet' ? '•' : label.text.replace(/\s/g, '')) || undefined, align: props.align ?? 'start', indentStart: round(props.indentStart), indentFirst: label ? 0 : round(props.indentFirst),
-        spacing: JSON.stringify(props.lineSpacing ?? { multiple: 1 }), shading: props.shading !== undefined, borders: [props.borderTop, props.borderBottom, props.borderStart, props.borderEnd].map(line).join(),
+        heading: /^heading ([1-6])$/i.exec(name)?.[1] ?? ((props.outlineLevel ?? 9) < 6 && !/^(?:title|toc)/i.test(name) ? String(props.outlineLevel! + 1) : undefined), label: label && (label.level.format === 'bullet' ? '•' : label.text.replace(/\s/g, '')) || undefined, align: props.align ?? 'start', indentStart: round(props.indentStart), indentFirst: label ? 0 : round(props.indentFirst),
+        spacing: JSON.stringify(props.lineSpacing ?? { multiple: 1 }, (_, value: unknown) => (typeof value === 'number' ? Math.round(value * 100) / 100 : value)), shading: props.shading !== undefined, borders: [props.borderTop, props.borderBottom, props.borderStart, props.borderEnd].map(line).join(),
       } };
     }
     for (const { content } of notes) yield* seenIn(document, content);

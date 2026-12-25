@@ -1,5 +1,5 @@
 // The page that server.ts serves: opens a document and shows a page of it at a time. `?file=` names one of the corpus,
-// `?page=` the page to begin with; `?scenes` shows those of test/scenes.ts. What became of it is in
+// `?page=` the page to begin with; `?scenes` shows those of test/scenes.ts, with `&worker` painted in one. What became of it is in
 // `document.body.dataset`, for test/viewer.browser.ts.
 import type { Format, OfficeDocument } from '../../src/core/document/document.ts';
 import { canvasFonts } from '../../src/core/fonts/canvas-fonts.ts';
@@ -105,7 +105,21 @@ async function openScenes(): Promise<void> {
   pages = Object.values(SCENES);
   for (const { scene } of pages) for (const family of familiesIn(scene)) fonts.resolve(family);
   await loadFonts();
-  await show(Number(query.get('page') ?? 1) - 1);
+  const number = Number(query.get('page') ?? 1) - 1;
+  await (query.has('worker') ? showFromWorker(number) : show(number));
+}
+
+async function showFromWorker(number: number): Promise<void> {
+  const worker = new Worker('/app/worker.js', { type: 'module' });
+  const picture = await new Promise<ImageBitmap>((resolve, reject) => {
+    worker.onmessage = ({ data }) => resolve(data);
+    worker.onerror = ({ message }) => reject(new Error(message));
+    worker.postMessage({ number, scale: (96 / 72) * devicePixelRatio });
+  });
+  [canvas.width, canvas.height] = [picture.width, picture.height];
+  canvas.getContext('2d')!.drawImage(picture, 0, 0);
+  say('Painted in a worker');
+  state.status = 'ready';
 }
 const familiesIn = (scene: Scene): string[] => scene.flatMap((item) => (item.type === 'text' ? item.font.family : item.type === 'group' ? familiesIn(item.items) : []));
 

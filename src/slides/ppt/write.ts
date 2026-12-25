@@ -1,0 +1,155 @@
+// Writes a .ppt (MS-PPT) the way PowerPoint 2007 and later do: for older versions everything is there as they know it, and
+// beside it, in DrawingML, what only newer ones can say.
+import type { WriteOptions } from '../../core/document/document.ts';
+import { ArtNumbers, ArtPictureStore, writeGroupContainer } from '../../core/ole/art/index.ts';
+import { bytes, concat, recordAt, utf16, writeContainer, writeRecord } from '../../core/ole/records.ts';
+import type { Background, NotesMaster, Presentation, Slide } from '../model.ts';
+import { backgroundOf, sheetOf, sheetOfMaster, sheetOfNotes, type Sheet } from '../resolve/index.ts';
+import { writeAnimations } from './write-animation.ts';
+import { writeFile, Parts } from './write-file.ts';
+import { baseOf, lookOn, writeMasterStyle, writeMasters, writeMasterText, writeScheme } from './write-masters.ts';
+import { ObjectWriter } from './write-objects.ts';
+import { writeFooterDefaults, writeRoundTripMap, writeRoundTripOverride, writeRoundTripOwnMap, writeRoundTripStyles, writeRoundTripTableStyles, writeRoundTripTheme } from './write-roundtrip.ts';
+import { colorsOn, writePageShapes, writeTag, type WriteDeck } from './write-shapes.ts';
+import { Fonts } from './write-style.ts';
+import { writeComments } from './comments.ts';
+import { T, TEXT, units } from './names.ts';
+import { writeCustomShows, writeShow } from './settings.ts';
+import { writeShowInfo } from './transition.ts';
+
+const FIRST_SLIDE = 256, LAST_SLIDE = 0x7fffffff;
+
+// Slides are numbered from 256 on: they keep the numbers that they have.
+function numberSlides(slides: readonly Slide[]): Map<string, number> {
+  const numbers = new Map<string, number>(), used = new Set<number>();
+  for (const { id } of slides) {
+    const wanted = /^\d{3,10}$/.test(id) ? Number(id) : 0;
+    if (wanted < FIRST_SLIDE || wanted >= LAST_SLIDE || used.has(wanted)) continue;
+    numbers.set(id, wanted);
+    used.add(wanted);
+  }
+  let next = FIRST_SLIDE;
+  for (const { id } of slides) {
+    if (numbers.has(id)) continue;
+    while (used.has(next)) next++;
+    numbers.set(id, next);
+    used.add(next);
+  }
+  return numbers;
+}
+
+// The pictures of bullets have a store of their own, as the entries of the other one without their heads.
+class Bullets {
+  readonly #store: ArtPictureStore;
+  readonly #numbers = new Map<string, number>();
+
+  constructor(media: Presentation['media']) { this.#store = new ArtPictureStore(media); }
+
+  number(media: string): number | undefined {
+    const known = this.#numbers.get(media), number = known ?? this.#store.add(media);
+    if (known === undefined && number !== undefined) this.#numbers.set(media, number);
+    return number === undefined ? undefined : number - 1;
+  }
+  records(): Uint8Array[] {
+    const HEAD = 36, entities = this.#store.entries().map((entry, instance) => {
+      const { data } = recordAt(entry, 0)!;
+      return writeRecord(T.BlipEntity, [bytes('u1', data[0]!, 0), data.subarray(HEAD)], { instance });
+    });
+    return entities.length ? [writeContainer(T.BlipCollection, entities)] : [];
+  }
+}
+
+export function write(presentation: Presentation, { password, onWarning: warn = () => {} }: WriteOptions = {}): Uint8Array<ArrayBuffer> {
+  const { media, slides, customShows = [] } = presentation, parts = new Parts(), numbers = numberSlides(slides), positions = new Map(slides.map(({ id }, i) => [id, i + 1]));
+  const target = (id: string) => (numbers.has(id) ? { number: numbers.get(id)!, position: positions.get(id)! } : undefined);
+  const objects = new ObjectWriter({ parts, media, shows: customShows, slide: target, warn }), bullets = new Bullets(media);
+  const deck: WriteDeck = { objects, pictures: new ArtPictureStore(media), numbers: new ArtNumbers(), fonts: new Fonts(), bullet: (id) => bullets.number(id), warn };
+
+  const first = sheetOfMaster(presentation, presentation.masterOrder[0] ?? ''), general = baseOf([first.master?.otherStyle, presentation.defaultText], lookOn(first, deck));
+  const masters = writeMasters({ presentation, media, parts, objects, deck, general });
+  const notesText = writeMasterText(first.master ?? {}, sheetOfNotes(presentation, { id: '', layout: '', shapes: [] }).notesMaster?.textStyle, lookOn(first, deck), general);
+
+  // ---- slides and notes ----
+
+  const notes: { readonly part: number; readonly id: number }[] = [];
+  const written = slides.map((slide, i) => {
+    const number = numbers.get(slide.id)!, notesId = slide.notes ? FIRST_SLIDE + i : 0;
+    if (slide.notes) notes.push({ part: parts.add(writeNotes(slide, number)), id: notesId });
+    return { part: parts.add(writeSlide(slide, notesId)), id: number };
+  });
+
+  function writeSlide(slide: Slide, notesId: number): Uint8Array {
+    const sheet = sheetOf(presentation, slide), under = masters.layouts.get(slide.layout), { comments = [], theme, colorMap, transition, hidden, name } = slide;
+    const page = writePageShapes(slide.shapes, {
+      kind: 'slide', sheet, base: (under?.text ?? notesText).base, ...(under && { layoutNumber: (placeholder) => under.number(placeholder) }),
+    }, deck, backgroundOf(sheet));
+    const added = [
+      ...writeAnimations(slide.timing, { shapes: page.shapes, texts: page.texts, colors: colorsOn(sheet), sound: (sound, named) => objects.sound(sound, named), warn }),
+      ...writeComments(comments, presentation.commentAuthors ?? {}),
+    ];
+    const flags = (slide.showMasterShapes === false ? 0 : OF_MASTER.shapes) | (theme || colorMap ? 0 : OF_MASTER.scheme) | (slide.background ? 0 : OF_MASTER.background);
+    return writeContainer(T.Slide, [
+      writeRecord(T.SlideAtom, bytes('u4 u4 u4 u4 u4 u2 u2', ANY_LAYOUT, 0, 0, under?.master ?? masters.listed[0]!.id, notesId, flags, 0), { version: 2 }),
+      writeShowInfo(transition, hidden, (sound, named) => objects.sound(sound, named)), page.drawing, writeScheme(sheet), ...(name ? [writeRecord(T.String, utf16(name), { instance: SLIDE_NAME })] : []),
+      ...(added.length ? [writeTag(10, added)] : []), ...(theme ? [writeRoundTripOverride(theme, media)] : []), ...(colorMap ? [writeRoundTripOwnMap(colorMap)] : []), under?.reference,
+    ]);
+  }
+
+  function writeNotes(slide: Slide, number: number): Uint8Array {
+    const sheet = sheetOfNotes(presentation, slide), { shapes = [], background, showMasterShapes, colorMap } = slide.notes ?? {};
+    const page = writePageShapes(shapes, { kind: 'notes', sheet, base: notesText.base }, deck, backgroundOf(sheet));
+    const flags = (showMasterShapes === false ? 0 : OF_MASTER.shapes) | (colorMap ? 0 : OF_MASTER.scheme) | (background ? 0 : OF_MASTER.background);
+    return writeContainer(T.Notes, [writeRecord(T.NotesAtom, bytes('u4 u2 u2', number, flags, 0), { version: 1 }), page.drawing, writeScheme(sheet), ...(colorMap ? [writeRoundTripOwnMap(colorMap)] : [])]);
+  }
+
+  function writeNotesMaster(master: NotesMaster, kind: 'notesMaster' | 'handoutMaster'): number {
+    const { headerFooter, textStyle } = master;
+    const sheet: Sheet = { presentation, notesMaster: master, theme: presentation.themes[master.theme] ?? first.theme, colorMap: master.colorMap };
+    const page = writePageShapes(master.shapes, { kind, sheet, base: notesText.base }, deck, master.background satisfies Background | undefined);
+    return parts.add(writeContainer(kind === 'notesMaster' ? T.Notes : T.Handout, [
+      ...(kind === 'notesMaster' ? [writeRecord(T.NotesAtom, bytes('u4 u2 u2', 0, 0, 0), { version: 1 })] : []), page.drawing, writeScheme(sheet),
+      writeRoundTripTheme(sheet.theme, media), writeRoundTripMap(sheet.colorMap), ...(headerFooter ? [writeFooterDefaults(headerFooter)] : []),
+      ...(kind === 'notesMaster' && textStyle ? [writeRoundTripStyles({ bodyStyle: textStyle }, media, T.RoundTripNotesTextStyles)] : []),
+    ]));
+  }
+
+  // ---- the document, when all is known that its lists have to say ----
+
+  const { notesMaster, handoutMaster } = presentation;
+  const notesPart = notesMaster ? writeNotesMaster(notesMaster, 'notesMaster') : 0, handoutPart = handoutMaster ? writeNotesMaster(handoutMaster, 'handoutMaster') : 0;
+  const macros = objects.macros(presentation.kept), nine = [...bullets.records(), ...objects.tips()];
+  const { container, pictures } = writeGroupContainer(deck, { picturesAt: 0 });
+  const document = writeContainer(T.Document, [
+    writeDocumentAtom(presentation, notesPart, handoutPart), objects.list(), writeEnvironment(deck.fonts, writeMasterStyle(TEXT.other, general)), objects.sounds(),
+    writeContainer(T.DrawingGroup, [container]), writeList(LISTS.masters, masters.listed),
+    writeContainer(T.List, [macros, ...(nine.length ? [writeTag(9, nine)] : []), writeTag(12, [writeRecord(T.RoundTripDocFlags, bytes('u1', 0))])]),
+    writeFooters(3), writeFooters(4), writeList(LISTS.slides, written), ...(notes.length ? [writeList(LISTS.notes, notes)] : []),
+    ...(presentation.show ? [writeShow(presentation.show, customShows, colorsOn(first))] : []), ...(customShows.length ? [writeCustomShows(customShows, (id) => numbers.get(id))] : []),
+    ...(Object.keys(presentation.tableStyles).length || presentation.defaultTableStyle ? [writeRoundTripTableStyles(presentation)] : []), writeRecord(T.EndDocument, new Uint8Array()),
+  ]);
+  return writeFile({ parts, document, lastSlide: written[0]?.id ?? 0, pictures, properties: presentation.properties, password });
+}
+
+const OF_MASTER = { shapes: 1, scheme: 2, background: 4 } as const, ANY_LAYOUT = 16, SLIDE_NAME = 3, LISTS = { slides: 0, masters: 1, notes: 2 } as const;
+
+const writeList = (instance: number, entries: readonly { readonly part: number; readonly id: number }[]): Uint8Array =>
+  writeContainer(T.SlideListWithText, entries.map(({ part, id }) => writeRecord(T.SlidePersistAtom, bytes('u4', part, NOT_IN_OUTLINE, 0, id, 0))), instance);
+const NOT_IN_OUTLINE = 4;                  // its text is all with its shapes
+
+// Which footers new slides get: none, for each slide has its own as shapes.
+const writeFooters = (instance: number): Uint8Array => writeContainer(T.HeadersFooters, [writeRecord(T.HeadersFootersAtom, bytes('u2 u2', 13, 2))], instance);
+
+function writeDocumentAtom({ width, height, notesWidth = 540, notesHeight = 720, firstSlideNumber = 1, hideTitleFooters, rtl }: Presentation, notesMaster: number, handoutMaster: number): Uint8Array {
+  const ON_SCREEN = 0, CUSTOM = 6, isScreen = width === 720 && height === 540;
+  return writeRecord(T.DocumentAtom, bytes(
+    'u4 u4 u4 u4 u4 u4 u4 u4 u2 u2 u1 u1 u1 u1', units(width), units(height), units(notesWidth), units(notesHeight), 1, 2, notesMaster, handoutMaster,
+    firstSlideNumber, isScreen ? ON_SCREEN : CUSTOM, 0, hideTitleFooters ? 1 : 0, rtl ? 1 : 0, 1,
+  ), { version: 1 });
+}
+
+// What holds for all text, as every file of PowerPoint has it, with the fonts that are used.
+const writeEnvironment = (fonts: Fonts, style: Uint8Array): Uint8Array => writeContainer(T.Environment, [
+  writeContainer(T.Kinsoku, [writeRecord(T.KinsokuAtom, bytes('u4', 0), { instance: 3 })], 2), fonts.record(),
+  writeRecord(T.TextCharDefaults, bytes('u4 u4', 0x400080, 0)), writeRecord(T.TextParagraphDefaults, concat([bytes('u2 u4', 0, 0x2e0800), bytes('u2 u4', 0, 2).subarray(0, 6)])),
+  writeRecord(T.TextSpecialInfoDefaults, bytes('u4 u2 u2 u2', 7, 2, 0x0809, 0)), style,
+]);

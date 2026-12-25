@@ -14,12 +14,15 @@ import { bool, defined, length, localName, number, toLength } from './values.ts'
 
 const FLAGS = { firstRow: 'firstRow', firstCol: 'firstColumn', lastRow: 'lastRow', lastCol: 'lastColumn', bandRow: 'bandedRows', bandCol: 'bandedColumns' } as const;
 
+// A table that names no style, as after 'Clear Table', has a grid in PowerPoint; one that is to have none must name this.
+const GRID = '{5940675A-B579-460E-94D1-54222C63F5DA}', NO_GRID = '{2D5ABB26-0587-4C30-8999-92F81FD0307C}';
+
 export function readTable(element: XmlElement, context: ReadContext): DrawingTable {
   const properties = child(element, 'a:tblPr'), own = child(properties, 'a:tableStyle');
   const parts = Object.fromEntries(Object.entries(FLAGS).flatMap(([name, key]) => (bool(attribute(properties, name)) ? [[key, true]] : [])));
   const columnId = identifier('{9D8B030D-6E8A-4147-A177-3AD203B41FA5}'), rowId = identifier('{0D108BD9-81ED-4DB2-BD59-A6C34878D82A}');
   return defined<DrawingTable>({
-    style: textContent(child(properties, 'a:tableStyleId')).trim() || undefined,
+    style: textContent(child(properties, 'a:tableStyleId')).trim() || (own ? undefined : GRID),
     ownStyle: own && { id: attribute(own, 'styleId') ?? '', ...readTableStyle(own, context) },
     parts: Object.keys(parts).length ? parts : undefined,
     rtl: bool(attribute(properties, 'rtl')) || undefined,
@@ -92,7 +95,7 @@ export function writeTable(table: DrawingTable, context: WriteContext): XmlEleme
     withExtra(xml('a:tblPr', { rtl: table.rtl, ...Object.fromEntries(Object.entries(FLAGS).map(([name, key]) => [name, parts?.[key]])) },
       table.fill && writeFill(table.fill, context),
       table.effects && writeEffects(table.effects, context),
-      table.style ? xml('a:tableStyleId', null, table.style) : table.ownStyle && writeTableStyle('a:tableStyle', table.ownStyle.id, table.ownStyle, context)),
+      table.ownStyle && !table.style ? writeTableStyle('a:tableStyle', table.ownStyle.id, table.ownStyle, context) : xml('a:tableStyleId', null, table.style ?? NO_GRID)),
       table.extra, context),
     xml('a:tblGrid', null, table.columns.map(({ id, width }) =>
       xml('a:gridCol', { w: toLength(width) }, writeIdentifier('{9D8B030D-6E8A-4147-A177-3AD203B41FA5}', 'a16:colId', id)))),

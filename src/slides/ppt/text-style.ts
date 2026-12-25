@@ -125,9 +125,10 @@ export const NO_LEVEL: PptLevel = { paragraph: { props: {} }, character: {} };
 export function settle(own: PptParagraph, under: PptParagraph = NO_LEVEL.paragraph): ParagraphProps {
   const { props, margin, first, marked, picture, numbered, scheme, start } = own, all = { ...under, ...own };
   const type = !all.marked ? 'none' : all.numbered ? 'number' : all.picture ? 'picture' : 'character';
-  const typed = [marked, picture, numbered, scheme, start].some((value) => value !== undefined) && (all.marked !== undefined || picture !== undefined || numbered !== undefined);
+  const { text, ...look } = props.bullet ?? {}, says = [marked, picture, numbered, scheme, start].some((value) => value !== undefined) || (text !== undefined && all.marked === true);
+  const typed = says && (all.marked !== undefined || picture !== undefined || numbered !== undefined), character = typed && type === 'character' ? text ?? under.props.bullet?.text : undefined;
   const bullet: Bullet = {
-    ...props.bullet, ...(typed && { type }), ...(typed && type === 'picture' && { picture: all.picture! }),
+    ...look, ...(character !== undefined && { text: character }), ...(typed && { type }), ...(typed && type === 'picture' && { picture: all.picture! }),
     ...(typed && type === 'number' && { scheme: all.scheme ?? 'arabicPeriod', ...((all.start ?? 1) !== 1 && { start: all.start! }) }),
   };
   return {
@@ -215,7 +216,9 @@ export function overCharacter(under: CharacterProps, over: CharacterProps): Char
   return { ...under, ...over, ...(under.font && over.font && { font: { ...under.font, ...over.font } }) };
 }
 export function overParagraph(under: ParagraphProps, over: ParagraphProps): ParagraphProps {
-  return { ...under, ...over, ...(under.bullet && over.bullet && { bullet: { ...under.bullet, ...over.bullet } }) };
+  // Another kind of bullet has nothing of what the old one showed.
+  const { text: _, picture: __, scheme: ___, start: ____, ...look } = under.bullet ?? {}, below = over.bullet?.type !== undefined && over.bullet.type !== under.bullet?.type ? look : under.bullet;
+  return { ...under, ...over, ...(below && over.bullet && { bullet: { ...below, ...over.bullet } }) };
 }
 export function overLevel(under: TextLevel | undefined, over: TextLevel | undefined): TextLevel {
   const paragraph = overParagraph(under?.paragraph ?? {}, over?.paragraph ?? {}), character = overCharacter(under?.character ?? {}, over?.character ?? {});

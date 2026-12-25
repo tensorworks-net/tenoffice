@@ -5,7 +5,7 @@ import type { Workbook } from '../model.ts';
 import { parseRange, rangeName } from '../refs.ts';
 import { cutLinks } from './attached.ts';
 import { formatCells } from './formats.ts';
-import { isIn, selected, type SheetCommand, type SheetSelection } from './selection.ts';
+import { apart, isIn, selected, type SheetCommand, type SheetSelection } from './selection.ts';
 
 const LOOK = { font: { color: { theme: 'hlink' }, underline: 'single' } } as const;
 
@@ -15,7 +15,7 @@ export function setLink(workbook: Workbook, selection: SheetSelection, link: Hyp
   const count = sheet.links?.length ?? 0, cut = cutLinks(index, sheet, ranges);
   const left = cut.reduce((sum, op) => sum + ('insert' in op ? op.insert.length - op.remove : 0), count);
   return chain(workbook, selection,
-    () => ({ ops: [...cut, { path: ['sheets', index, 'links'], at: left, remove: 0, insert: ranges.map((range) => ({ range: rangeName(range), link })) }], selection }),
+    () => ({ ops: [...cut, { path: ['sheets', index, 'links'], at: left, remove: 0, insert: apart(ranges).map((range) => ({ range: rangeName(range), link })) }], selection }),
     (book) => formatCells(book, selection, workbook.styles[name] ? { style: name } : LOOK));
 }
 

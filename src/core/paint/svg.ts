@@ -4,6 +4,7 @@ import { toBase64 } from '../base64.ts';
 import { equal } from '../equal.ts';
 import type { Fonts } from '../fonts/fonts.ts';
 import { contentBounds } from './bounds.ts';
+import { blendsInside } from './fading.ts';
 import { simplified } from './gradient.ts';
 import type { Images } from './images.ts';
 import { type Effect, type GradientPaint, type GroupItem, IDENTITY, type ImageItem, type Item, multiply, type Page, type Paint, type PathData, type Rect, rectPath, type Scene, type Stroke, type TextItem, translation } from './scene.ts';
@@ -206,11 +207,12 @@ class Writer {
   }
 
   private group(group: GroupItem): Element[] {
-    const { items, transform, clip, clipRule, opacity = 1, effects = [], link, tag } = group;
+    const { items, transform, clip, clipRule, opacity = 1, effects = [], blend, link, tag } = group;
     let content = this.scene(items);
     const own: Attributes = {
       transform: transform && !equal(transform, IDENTITY) ? matrix(transform) : undefined,
       opacity: opacity < 1 ? opacity : undefined,
+      style: blend ? `mix-blend-mode:${blend}` : blendsInside(items) ? 'isolation:isolate' : undefined,
       role: tag?.alt ? 'img' : undefined,
       'aria-label': tag?.alt,
     };

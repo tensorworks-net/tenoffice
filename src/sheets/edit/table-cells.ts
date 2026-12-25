@@ -10,7 +10,7 @@ import { plainValue } from '../layout/environment.ts';
 import type { Sheet, SheetTable, Workbook } from '../model.ts';
 import { formatValue } from '../number/format.ts';
 import { intersection, parseRange, rangeName, sameName } from '../refs.ts';
-import { cellWith, isIn, putCells, type CellChange, type Place } from './selection.ts';
+import { cellWith, isIn, putCells, type CellChange, type Place, type SheetCommand } from './selection.ts';
 import { textsIn } from './texts.ts';
 
 export interface TableHere {
@@ -101,20 +101,32 @@ export function followEntry(workbook: Workbook, index: number, { row, column }: 
   return [];
 }
 
-// The same after pasting into an area.
+// After anything else that may have written over headers: the columns are called what is there now.
+export function followHeaders(workbook: Workbook, index: number): Op[] {
+  const ops: Op[] = [];
+  let book = workbook;
+  for (const { item, table, range } of tablesOf(workbook.sheets[index]!)) {
+    if (table.header === false) continue;
+    for (const [i, { name }] of table.columns.entries()) {
+      const now = book.sheets[index]!, cell = now.grid.cell(range.top, range.left + i);
+      if (cell?.value === name && cell.formula === undefined) continue;
+      const next = renameColumn(book, index, tablesOf(now).find((here) => here.item === item)!, i, textAt(now, range.top, range.left + i));
+      ops.push(...next);
+      book = applyAll(book, next);
+    }
+  }
+  return ops;
+}
+
+// What a command has done, with what follows from it for tables.
+export const withHeaders = (workbook: Workbook, index: number, { ops, selection }: SheetCommand): SheetCommand =>
+  ({ ops: ops.length && workbook.sheets[index]!.tables?.length ? [...ops, ...followHeaders(applyAll(workbook, ops), index)] : ops, selection });
+
+// The same after pasting into an area, beside which a table may be.
 export function followPaste(workbook: Workbook, index: number, area: CellRange): Op[] {
   const sheet = workbook.sheets[index]!, above = area.top > 0 ? tablesOf(sheet).find(({ range }) => range.bottom === area.top - 1 && area.left >= range.left && area.right <= range.right) : undefined;
   if (above && !above.table.totals && isFree(sheet, { ...above.range, top: area.top, bottom: area.bottom }, area)) return growDown(index, sheet, above, area.bottom);
-  let book = workbook;
-  return tablesOf(sheet).filter(({ table, range }) => table.header !== false && range.top >= area.top && range.top <= area.bottom).flatMap(({ range }) => {
-    const ops: Op[] = [];
-    for (let column = Math.max(range.left, area.left); column <= Math.min(range.right, area.right); column++) {
-      const next = followEntry(book, index, { row: range.top, column });
-      book = applyAll(book, next);
-      ops.push(...next);
-    }
-    return ops;
-  });
+  return followHeaders(workbook, index);
 }
 
 const isFree = (sheet: Sheet, range: CellRange, except: CellRange): boolean => {

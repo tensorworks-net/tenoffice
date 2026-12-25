@@ -1,13 +1,12 @@
-// Excel's files up to 2003: .xls and .xlt.
+// Excel's files up to 2003: .xls and .xlt. The reader and the writer are loaded when they are needed.
 import type { Format } from '../../core/document/document.ts';
 import type { Workbook } from '../model.ts';
-import { readWorkbook } from './read/workbook.ts';
-import { writeWorkbook } from './write/workbook.ts';
 
 export const xls: Format<Workbook> = {
   id: 'xls',
   extensions: ['xls', 'xlt'],
   type: 'application/vnd.ms-excel',
-  read: readWorkbook,
-  write: writeWorkbook,
+  read: async (data, options) => (await import('./read/workbook.ts')).readWorkbook(data, options),
+  encrypts: true,
+  write: async (workbook, options) => (await import('./write/workbook.ts')).writeWorkbook(workbook, options),
 };

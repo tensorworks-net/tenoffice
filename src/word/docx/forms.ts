@@ -9,7 +9,7 @@ type Input = NonNullable<FormField['input']>;
 const INPUTS = words<Input>({ number: 'number', date: 'date', currentTime: 'currentTime', currentDate: 'currentDate', calculated: 'calculated' });
 
 const COMMON: Codecs<FormField> = {
-  'w:name': text('name'),
+  'w:name': value('name', String, (name) => String(name).slice(0, 65)), // Word takes no longer ones
   'w:label': null,
   'w:tabIndex': null,
   'w:enabled': flag('enabled'),

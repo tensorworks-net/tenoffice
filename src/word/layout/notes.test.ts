@@ -3,11 +3,13 @@ import { embedded, paragraph, richText, run, type Block } from '../../core/text/
 import type { Note } from '../model.ts';
 import { bodiesOf, lay, linesOf, SECTION, wordDocument, type Parts } from './testing.ts';
 
-const note = (content: string, type: Note['type'] = 'footnote'): Note => ({ type, content: richText([paragraph([embedded({ type: 'noteMark' } as never), run(` ${content}`)])]) }) as Note;
+const note = (content: string, type: Note['type'] = 'footnote'): Note =>
+  ({ type, content: richText([paragraph([embedded({ type: 'noteMark' } as never), run(` ${content}`)])]) }) as Note;
 const withNote = (text: string, ...notes: Note[]): Block => paragraph([run(text), ...notes.map((one) => embedded(one))]);
 const pages = (blocks: readonly Block[], parts?: Parts) => {
   const layout = lay(wordDocument(blocks, parts));
-  return bodiesOf(layout).map((body, i) => ({ body: body.map((line) => line.replace(/^\S+ /, '')), notes: layout.pages[i]!.notes.flatMap(({ content }) => linesOf(content)) }));
+  return bodiesOf(layout).map((body, i) =>
+    ({ body: body.map((line) => line.replace(/^\S+ /, '')), notes: layout.pages[i]!.notes.flatMap(({ content }) => linesOf(content)) }));
 };
 const lines = (count: number): string => Array.from({ length: count }, (_, i) => `l${i}`).join('\v');
 
@@ -32,7 +34,8 @@ test('a long footnote goes on on the next page', () => {
 });
 
 test('notes counted anew on every page', () => {
-  const result = pages([withNote('a', note('x')), withNote('b', note('y')), paragraph('', { pageBreakBefore: true }), withNote('c', note('z'))], { section: { footnotes: { restart: 'page' } } });
+  const result = pages([withNote('a', note('x')), withNote('b', note('y')), paragraph('', { pageBreakBefore: true }),
+    withNote('c', note('z'))], { section: { footnotes: { restart: 'page' } } });
   expect(result.map(({ body }) => body.filter(Boolean))).toEqual([['a1', 'b2'], ['c1']].map((page) => expect.arrayContaining(page)));
 });
 
@@ -48,27 +51,35 @@ test('more notes than pages can hold come to an end', () => {
   expect(result.flatMap(({ notes }) => notes).length).toBe(30);
 });
 
-const tableWith = (...cells: Block[][]): Block => ({ type: 'table', block: true, columns: [50, 50], props: { layout: 'fixed', cellMargins: { start: 0, end: 0 } }, rows: [{ props: {}, cells: cells.map((blocks) => ({ props: {}, content: richText(blocks) })) }] }) as unknown as Block;
+const tableWith = (...cells: Block[][]): Block =>
+  ({ type: 'table', block: true, columns: [50, 50], props: { layout: 'fixed', cellMargins: { start: 0, end: 0 } },
+  rows: [{ props: {}, cells: cells.map((blocks) => ({ props: {}, content: richText(blocks) })) }] }) as unknown as Block;
 
 test('a footnote in a table, where a path leads to it', () => {
-  const layout = lay(wordDocument([paragraph('a'), tableWith([paragraph('b')], [paragraph('c'), withNote('d', note('n'))]), paragraph('')])), [placed] = layout.pages[0]!.notes;
+  const layout = lay(wordDocument([paragraph('a'), tableWith([paragraph('b')], [paragraph('c'), withNote('d', note('n'))]),
+    paragraph('')])), [placed] = layout.pages[0]!.notes;
   expect(linesOf(placed!.content)).toEqual(['10,100 1 n']);
   expect(placed!.place).toEqual({ block: 1, path: [0, 'rows', 0, 'cells', 1, 'content', 3] });
 });
 
 test('footnotes stand below their column', () => {
-  const layout = lay(wordDocument([withNote('a', note('left')), paragraph('\x0eb'), withNote('c', note('right'))], { section: { columns: { count: 2, gap: 20 } } }));
+  const layout = lay(wordDocument([withNote('a', note('left')), paragraph('\x0eb'), withNote('c', note('right'))],
+    { section: { columns: { count: 2, gap: 20 } } }));
   expect(layout.pages[0]!.notes.flatMap(({ content }) => linesOf(content))).toEqual(['10,100 1 left', '70,100 2 right']);
 });
 
 test('endnotes after each section, numbered anew', () => {
-  const section = { ...SECTION, endnotes: { restart: 'section' } } as const, own = { endnotes: { position: 'sectionEnd', format: 'decimal' } } as const;
-  const layout = lay(wordDocument([withNote('a', note('x', 'endnote')), paragraph('', { section }), withNote('b', note('y', 'endnote'))], { settings: own, section: { endnotes: { restart: 'section' } } }));
-  expect(layout.pages.map(({ notes }) => notes.flatMap(({ content }) => linesOf(content).map((line) => line.replace(/^\S+ /, ''))))).toEqual([['1 x'], ['1 y']]);
+  const section = { ...SECTION, endnotes: { restart: 'section' } } as const,
+    own = { endnotes: { position: 'sectionEnd', format: 'decimal' } } as const;
+  const layout = lay(wordDocument([withNote('a', note('x', 'endnote')), paragraph('', { section }),
+    withNote('b', note('y', 'endnote'))], { settings: own, section: { endnotes: { restart: 'section' } } }));
+  expect(layout.pages.map(({ notes }) =>
+    notes.flatMap(({ content }) => linesOf(content).map((line) => line.replace(/^\S+ /, ''))))).toEqual([['1 x'], ['1 y']]);
 });
 
 test('a document may have text of its own between text and notes', () => {
-  const layout = lay(wordDocument([withNote('a', note('x'))], { noteSeparators: { footnote: { first: richText([paragraph('Notes'), paragraph('below')]) } } }));
+  const layout = lay(wordDocument([withNote('a', note('x'))],
+    { noteSeparators: { footnote: { first: richText([paragraph('Notes'), paragraph('below')]) } } }));
   expect(layout.pages[0]!.separators.flatMap((story) => linesOf(story))).toEqual(['10,80 Notes', '10,90 below']);
 });
 
@@ -79,13 +90,15 @@ test('a mark of its own, which is not counted', () => {
 
 test('a note of two lines is not parted: it goes to the next page whole, its reference stays', () => {
   const result = pages([paragraph(lines(7), { widowControl: false }), withNote('ref', note('one\vtwo')), paragraph('next')]);
-  expect(result).toMatchObject([{ body: [...Array(7).fill(expect.anything()), 'ref1'], notes: [] }, { body: ['next'], notes: ['10,90 1 one', '10,100 two'] }]);
+  expect(result).toMatchObject([{ body: [...Array(7).fill(expect.anything()), 'ref1'], notes: [] },
+    { body: ['next'], notes: ['10,90 1 one', '10,100 two'] }]);
 });
 
 test('below notes that go on there may be a notice', () => {
   const long = Array.from({ length: 12 }, (_, i) => `w${i}`).join('\v');
   const layout = lay(wordDocument([withNote('ref', note(long))], { noteSeparators: { footnote: { notice: richText('turn over') } } }));
-  const [first, second] = layout.pages.map(({ separators, notes }) => ({ above: separators.flatMap((story) => linesOf(story)), notes: notes.flatMap(({ content }) => linesOf(content)) }));
+  const [first, second] = layout.pages.map(({ separators, notes }) =>
+    ({ above: separators.flatMap((story) => linesOf(story)), notes: notes.flatMap(({ content }) => linesOf(content)) }));
   expect(first!.above.at(-1)).toBe('10,100 turn over');
   expect(first!.notes.at(-1)).toMatch(/^10,90 /);
   expect(second!.above.join()).not.toContain('turn over');
@@ -94,7 +107,9 @@ test('below notes that go on there may be a notice', () => {
 
 test('and below endnotes', () => {
   const long = Array.from({ length: 12 }, (_, i) => `w${i}`).join('\v'), notice = { endnote: { notice: richText('turn over') } };
-  const pagesOf = (content: string) => lay(wordDocument([withNote('ref', note(content, 'endnote'))], { noteSeparators: notice })).pages.map(({ separators }) => separators.flatMap((story) => linesOf(story)).at(-1));
+  const pagesOf = (content: string) =>
+    lay(wordDocument([withNote('ref', note(content, 'endnote'))], { noteSeparators: notice })).pages.map(({ separators }) =>
+    separators.flatMap((story) => linesOf(story)).at(-1));
   expect(pagesOf(long)).toEqual(['10,100 turn over', expect.not.stringContaining('turn')]);
   expect(pagesOf('short')).toEqual([expect.not.stringContaining('turn')]);
 });

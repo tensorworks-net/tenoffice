@@ -20,6 +20,7 @@ import { buildInlines, contentsOf, isChanged, isShown, type Dependence, type Inl
 import type { NoteReference } from './notes.ts';
 import { sectionsOf, type Sections } from './sections.ts';
 import { linkedBoxes } from './shapes.ts';
+import { verticalOf } from './turn.ts';
 
 export interface SourceOptions {
   readonly fonts: Fonts;
@@ -45,30 +46,34 @@ export class Source {
     this.document = document;
     this.options = options;
     const sheet = styleSheet(document);
-    this.formatter = previous?.formatter.sheet === sheet && previous.options === options ? previous.formatter : new Formatter(sheet, options);
+    this.formatter = previous?.formatter.sheet === sheet && previous.options === options ? previous.formatter
+      : new Formatter(sheet, options);
     this.sections = sectionsOf(document);
     // Typing changes no numbers, so they are not counted again after every key.
-    const alike = previous && this.formatter === previous.formatter && previous.document.settings === document.settings && previous.document.section === document.section
+    const alike = previous && this.formatter === previous.formatter && previous.document.settings === document.settings
+      && previous.document.section === document.section
       && countsAlike(previous.document.body.blocks, document.body.blocks);
     this.#notes = alike ? previous.#notes : new NoteNumbers(document, this.sections);
     this.#labels = alike ? previous.#labels : labelsOf(document, document.body);
-    this.body = new TextStory(this.formatter, document.body, { labels: this.#labels, pitch: this.#pitchAt() });
+    this.body = new TextStory(this.formatter, document.body, { labels: this.#labels, given: this.#givenAt() });
   }
 
-  #pitchAt(): (index: number) => number | undefined {
-    const { list, starts } = this.sections;
-    if (!list.some(({ props }) => gridPitch(props))) return noPitch;
+  #givenAt(): Around['given'] {
+    const { list, starts } = this.sections,
+      all = list.map(({ props }): Given => ({ pitch: gridPitch(props), upright: verticalOf(props.direction) !== undefined }));
+    if (!all.some(({ pitch, upright }) => pitch || upright)) return givesNothing;
     let section = 0;
     return (index) => {
       while (index >= starts[section + 1]! && section < list.length - 1) section++;
       while (index < starts[section]!) section--;
-      return gridPitch(list[section]!.props);
+      return all[section]!;
     };
   }
 
   // A text of its own: a header, or what a text box holds.
   story(text: RichText, ownNumber?: string): Story {
-    return this.formatter.story(text, { labels: labelsOf(this.document, text), pitch: noPitch, ...(ownNumber !== undefined && { ownNumber }) });
+    return this.formatter.story(text, { labels: labelsOf(this.document, text), given: givesNothing,
+      ...(ownNumber !== undefined && { ownNumber }) });
   }
   note(note: Note, number = this.numberOf(note)): Story { return this.story(note.content, number); }
 
@@ -89,8 +94,10 @@ export class Source {
     let found = this.#styled.get(name);
     if (!found) {
       const { styles, body } = this.document, wanted = (/^[1-9]$/.test(name) ? `heading ${name}` : name).toLowerCase();
-      const ids = new Set(Object.keys(styles).filter((id) => styles[id]!.type === 'paragraph' && (id.toLowerCase() === wanted || styles[id]!.name.toLowerCase() === wanted)));
-      found = body.blocks.flatMap((block, i) => (isParagraph(block) && ids.has(block.props.style ?? '') && block.content.some(({ text }) => text?.trim()) ? [i] : []));
+      const ids = new Set(Object.keys(styles).filter((id) => styles[id]!.type === 'paragraph'
+        && (id.toLowerCase() === wanted || styles[id]!.name.toLowerCase() === wanted)));
+      found = body.blocks.flatMap((block, i) => (isParagraph(block) && ids.has(block.props.style ?? '')
+        && block.content.some(({ text }) => text?.trim()) ? [i] : []));
       this.#styled.set(name, found);
     }
     return found;
@@ -123,27 +130,35 @@ export class Source {
 
 const CHAPTER_SEPARATORS: Readonly<Record<string, string>> = { hyphen: '-', period: '.', colon: ':', emDash: '\u2014', enDash: '\u2013' };
 
-const noPitch = (): undefined => undefined;
-
 // Whether two versions of a text differ in nothing that numbers of lists and notes go by.
-const countsAlike = (before: readonly Block[], after: readonly Block[]): boolean => before.length === after.length && before.every((block, i) => {
+const countsAlike = (before: readonly Block[], after: readonly Block[]): boolean => before.length === after.length
+  && before.every((block, i) => {
   const now = after[i]!;
-  return block === now || (isParagraph(block) && isParagraph(now) && block.props === now.props && !notesIn(block).length && !notesIn(now).length);
+  return block === now || (isParagraph(block) && isParagraph(now) && block.props === now.props && !notesIn(block).length
+    && !notesIn(now).length);
 });
 
 // ---- formats ----
+
+// What a section says of its text.
+interface Given {
+  readonly pitch?: number | undefined;     // of the document grid
+  readonly upright?: boolean;              // the text runs down, but letters of East Asia do not lie on their side
+}
+const NOTHING_GIVEN: Given = {}, UPRIGHT: Given = { upright: true };
+const givesNothing = (): Given => NOTHING_GIVEN;
 
 // Where a text is, as far as it matters to its formats.
 interface Around {
   readonly labels: TextLabels | undefined;
   readonly place?: Place | undefined;      // the cell it is in
-  readonly pitch: (index: number) => number | undefined; // of the document grid of the section
+  readonly given: (index: number) => Given;
   readonly ownNumber?: string;             // of the note it is
 }
 
 interface Remembered {
   readonly place: Place | undefined;
-  readonly pitch: number | undefined;
+  readonly given: Given;
   readonly stamp: string;
   readonly group: readonly Block[];
   readonly format: BlockFormat;
@@ -166,7 +181,8 @@ class Formatter {
   }
 
   story(text: RichText, around: Around): Story {
-    const stamp = `${around.ownNumber ?? ''}\n${text.blocks.map((block, i) => stampOf(block, i, around.labels)).join('\n')}`;
+    const stamps = text.blocks.map((block, i) => stampOf(block, i, around.labels));
+    const stamp = [around.ownNumber, around.given(0).upright, ...stamps].join('\n');
     const known = this.#stories.get(text);
     if (known && known.place === around.place && known.stamp === stamp) return known.story;
     const story = new TextStory(this, text, around);
@@ -183,30 +199,34 @@ class Formatter {
       for (let last = index; this.#runsOn(blocks, last); last++) group.push(blocks[last + 1]!);
       if (group.length === 1 && blocks.length > 1 && !this.#markShown(block) && !this.#hasVisible(block)) return EMPTY;
     }
-    const pitch = around.pitch(index), { place, labels } = around;
+    const given = around.given(index), { place, labels } = around;
     const stamp = `${around.ownNumber ?? ''}\n${group.map((one, i) => stampOf(one, index + i, labels)).join('\n')}`;
     let known = this.#formats.get(block);
     if (!known) this.#formats.set(block, (known = []));
-    const found = known.find((entry) => entry.place === place && entry.pitch === pitch && entry.stamp === stamp && entry.group.length === group.length && entry.group.every((one, i) => one === group[i]));
+    const found = known.find((entry) => entry.place === place && entry.given.pitch === given.pitch
+      && entry.given.upright === given.upright && entry.stamp === stamp && entry.group.length === group.length
+      && entry.group.every((one, i) => one === group[i]));
     if (found) return found.format;
     const format = isParagraph(block)
-      ? this.#paragraph(group as Paragraph[], index, around, pitch)
-      : this.#table(block as Table, labels?.tables.get(index), place);
+      ? this.#paragraph(group as Paragraph[], index, around, given.pitch)
+      : this.#table(block as Table, labels?.tables.get(index), place, given.upright === true);
     if (known.length >= REMEMBERED) known.shift();
-    known.push({ place, pitch, stamp, group, format });
+    known.push({ place, given, stamp, group, format });
     return format;
   }
 
   // Whether the text of a paragraph goes on in the next one, for its mark is hidden or deleted.
   #runsOn(blocks: readonly Block[], index: number): boolean {
     const block = blocks[index];
-    return isParagraph(block) && block.mark !== undefined && isParagraph(blocks[index + 1]) && !this.#markShown(block) && this.#hasVisible(block);
+    return isParagraph(block) && block.mark !== undefined && isParagraph(blocks[index + 1]) && !this.#markShown(block)
+      && this.#hasVisible(block);
   }
   #markShown({ mark, props }: Paragraph): boolean {
     return !mark || props.section !== undefined || (!mark.hidden && isShown(mark, this.options.markup));
   }
   #hasVisible({ content }: Paragraph): boolean {
-    return content.some(({ text, embed, props }) => !props.hidden && isShown(props, this.options.markup) && (embed ? TAKES_ROOM.has(embed.type) : !!text));
+    return content.some(({ text, embed, props }) => !props.hidden && isShown(props, this.options.markup)
+      && (embed ? TAKES_ROOM.has(embed.type) : !!text));
   }
 
   #paragraph(group: readonly Paragraph[], index: number, { place, ownNumber, labels }: Around, pitch: number | undefined): ParagraphFormat {
@@ -214,11 +234,13 @@ class Formatter {
     const resolved = resolveParagraph(document, last.props, place), { props } = resolved;
     const context: InlineContext = {
       markup: options.markup, fieldCodes: options.fieldCodes, ...(ownNumber !== undefined && { ownNumber }),
-      ...(labels?.fields.size && { numbers: (paragraph: number) => labels.fields.get(index + paragraph) }), indents: (props.indentStart ?? 0) + (props.indentEnd ?? 0),
+      ...(labels?.fields.size && { numbers: (paragraph: number) => labels.fields.get(index + paragraph) }),
+        indents: (props.indentStart ?? 0) + (props.indentEnd ?? 0),
       style: (own) => { const run = resolveRun(document, own, resolved); return { style: run.style, hidden: run.props.hidden === true }; },
     };
     const mark = resolveRun(document, last.mark ?? NONE, resolved).style;
-    const base = baseOf(props, document, mark, label && this.#label(last, label, resolved), props.snapToGrid === false ? undefined : pitch, options.hyphenate);
+    const base = baseOf(props, document, mark, label && this.#label(last, label, resolved), props.snapToGrid === false ? undefined
+      : pitch, options.hyphenate);
     let depends: Dependence = 'nothing';
     const made: { key: string; text: LayoutParagraph }[] = [];
     const text = (facts: PageFacts, width: number): LayoutParagraph => {
@@ -244,25 +266,32 @@ class Formatter {
   }
 
   #label(paragraph: Paragraph, { text, picture, level }: Label, resolved: ResolvedParagraph): LayoutLabel {
-    const { style } = resolveNumber(this.sheet.document, paragraph.mark, resolved), { width = style.size, height = style.size } = level.pictureSize ?? {};
+    const { style } = resolveNumber(this.sheet.document, paragraph.mark, resolved),
+      { width = style.size, height = style.size } = level.pictureSize ?? {};
     return {
       ...(picture === undefined ? { text } : { image: picture, width, height }), style,
       ...(level.align && { align: level.align }), ...(level.follow && { follow: level.follow }),
     };
   }
 
-  #table(table: Table, labels: readonly (readonly (TextLabels | undefined)[])[] | undefined, around: Place | undefined): TableFormat {
+  #table(table: Table, labels: readonly (readonly (TextLabels | undefined)[])[] | undefined, around: Place | undefined,
+    uprightAround: boolean): TableFormat {
     const resolved = resolveTable(this.sheet.document, table, around), rtl = resolved.props.rtl === true, { markup } = this.options;
     return {
       kind: 'table', table, props: resolved.props,
       rows: resolved.rows.map((row, r) => ({
         props: isShown(row.props, markup) ? row.props : { ...row.props, hidden: true },
         cells: row.cells.map((cell, c): CellFormat => {
-          const { margins = {} } = cell.props, gone = row.props.deleted ?? cell.props.deleted, changed = markup === 'all' ? gone ?? row.props.inserted ?? cell.props.inserted : undefined;
+          const { margins = {} } = cell.props, gone = row.props.deleted ?? cell.props.deleted, changed = markup === 'all' ? gone
+            ?? row.props.inserted ?? cell.props.inserted : undefined;
           const shading = changed ? (gone ? DELETED_CELL : INSERTED_CELL) : shadingColor(cell.props.shading, this.sheet.colors);
+          const { direction } = cell.props, vertical = direction ? verticalOf(direction) : uprightAround ? 'eastAsian' : undefined;
           return {
-            props: cell.props, story: this.story(table.rows[r]!.cells[c]!.content, { place: cell.place, labels: labels?.[r]?.[c], pitch: noPitch }), ...(shading && { shading: solid(shading) }),
-            margins: { top: margins.top ?? 0, bottom: margins.bottom ?? 0, left: (rtl ? margins.end : margins.start) ?? 0, right: (rtl ? margins.start : margins.end) ?? 0 },
+            props: cell.props, ...(vertical && { vertical }), story: this.story(table.rows[r]!.cells[c]!.content,
+              { place: cell.place, labels: labels?.[r]?.[c], given: vertical ? () => UPRIGHT : givesNothing }),
+              ...(shading && { shading: solid(shading) }),
+            margins: { top: margins.top ?? 0, bottom: margins.bottom ?? 0, left: (rtl ? margins.end : margins.start) ?? 0,
+              right: (rtl ? margins.start : margins.end) ?? 0 },
           };
         }),
       })),
@@ -272,14 +301,17 @@ class Formatter {
 
 const NONE = Object.freeze({});
 const INSERTED_CELL: Rgba = [204, 232, 245, 1], DELETED_CELL: Rgba = [250, 215, 222, 1]; // as Word colors them unless told otherwise
-const TAKES_ROOM: ReadonlySet<string> = new Set(['drawing', 'math', 'ruby', 'footnote', 'endnote', 'noteMark', 'positionedTab', 'clearingBreak', 'separator']);
+const TAKES_ROOM: ReadonlySet<string> = new Set(['drawing', 'math', 'ruby', 'footnote', 'endnote', 'noteMark', 'positionedTab',
+  'clearingBreak', 'separator']);
 
 const stampOf = (block: Block, index: number, labels: TextLabels | undefined): string => {
   if (!labels) return '';
   const own = labels.paragraphs.get(index)?.text ?? '', fields = labels.fields.get(index);
   if (own || fields) return fields ? `${own}\t${[...fields.values()].join('\t')}` : own;
   const cells = labels.tables.get(index);
-  return cells ? (block as unknown as Table).rows.map((row, r) => row.cells.map((cell, c) => cell.content.blocks.map((inner, i) => stampOf(inner, i, cells[r]?.[c])).join('\v')).join('\t')).join('\n') : '';
+  return cells ? (block as unknown as Table).rows.map((row, r) =>
+    row.cells.map((cell, c) => cell.content.blocks.map((inner, i) =>
+    stampOf(inner, i, cells[r]?.[c])).join('\v')).join('\t')).join('\n') : '';
 };
 
 const keyOf = (depends: Dependence, facts: PageFacts, width: number): string => {
@@ -289,7 +321,8 @@ const keyOf = (depends: Dependence, facts: PageFacts, width: number): string => 
   return depends === 'page' ? page : `${page} ${facts.pages} ${facts.sectionPages}`;
 };
 
-const hasChanges = ({ content, mark, props }: Paragraph): boolean => props.formatChange !== undefined || (mark !== undefined && isChanged(mark)) || content.some((inline) => isChanged(inline.props));
+const hasChanges = ({ content, mark, props }: Paragraph): boolean => props.formatChange !== undefined
+  || (mark !== undefined && isChanged(mark)) || content.some((inline) => isChanged(inline.props));
 
 class TextStory implements Story {
   readonly text: RichText;
@@ -308,22 +341,27 @@ class TextStory implements Story {
 }
 
 const isDynamic = (format: BlockFormat): boolean =>
-  format.kind === 'paragraph' ? format.dynamic() : format.kind === 'table' && format.rows.some((row) => row.cells.some((cell) => cell.story.dynamic()));
+  format.kind === 'paragraph' ? format.dynamic() : format.kind === 'table'
+    && format.rows.some((row) => row.cells.some((cell) => cell.story.dynamic()));
 
 // ---- a paragraph's own properties ----
 
 function baseOf(
-  props: ParagraphProps, { settings }: WordDocument, mark: TextStyle, label: LayoutLabel | undefined, pitch: number | undefined, hyphenate: LayoutParagraph['hyphenate'],
+  props: ParagraphProps, { settings }: WordDocument, mark: TextStyle, label: LayoutLabel | undefined, pitch: number | undefined,
+  hyphenate: LayoutParagraph['hyphenate'],
 ): Omit<LayoutParagraph, 'inlines'> {
   const { compatibility } = settings, modern = Number(compatibility.compatibilityMode ?? 12) >= 15;
   return {
     mark,
     defaultTabSize: settings.defaultTabSize,
-    ...pick(props, ['align', 'rtl', 'indentStart', 'indentEnd', 'indentFirst', 'lineSpacing', 'tabs', 'wordWrap', 'eastAsianLineBreak', 'hangingPunctuation', 'autoSpaceLatin', 'autoSpaceNumbers', 'verticalAlign']),
+    ...pick(props, ['align', 'rtl', 'indentStart', 'indentEnd', 'indentFirst', 'lineSpacing', 'tabs', 'wordWrap',
+      'eastAsianLineBreak', 'hangingPunctuation', 'autoSpaceLatin', 'autoSpaceNumbers', 'verticalAlign']),
     ...(label && { label }),
     ...(pitch !== undefined && { grid: { pitch } }),
-    ...(hyphenate && settings.hyphenation?.auto && !props.suppressHyphens && { hyphenate: settings.hyphenation.caps === false ? butCapitals(hyphenate) : hyphenate }),
-    compatibility: { lineHeight: 'word', shrinkSpaces: modern, expandBrokenLines: compatibility.doNotExpandShiftReturn !== true, tabsPastMargin: !modern },
+    ...(hyphenate && settings.hyphenation?.auto && !props.suppressHyphens && { hyphenate: settings.hyphenation.caps === false
+      ? butCapitals(hyphenate) : hyphenate }),
+    compatibility: { lineHeight: 'word', shrinkSpaces: modern, expandBrokenLines: compatibility.doNotExpandShiftReturn !== true,
+      tabsPastMargin: !modern },
   };
 }
 
@@ -333,7 +371,8 @@ function pick<T extends object, K extends keyof T>(object: T, keys: readonly K[]
   return result as Pick<T, K>;
 }
 
-const butCapitals = (hyphenate: NonNullable<LayoutParagraph['hyphenate']>): typeof hyphenate => (word, language) => (word === word.toUpperCase() ? [] : hyphenate(word, language));
+const butCapitals = (hyphenate: NonNullable<LayoutParagraph['hyphenate']>): typeof hyphenate => (word, language) =>
+  (word === word.toUpperCase() ? [] : hyphenate(word, language));
 
 const gridPitch = ({ grid }: SectionProps): number | undefined => (grid?.type && grid.linePitch ? grid.linePitch : undefined);
 
@@ -343,7 +382,8 @@ const spaceOf = (space: Spacing | undefined, html: number, pitch: number | undef
 function bordersOf(props: ParagraphProps): ParagraphBorders | undefined {
   const { borderTop: top, borderBottom: bottom, borderStart, borderEnd, borderBetween: between, borderBar: bar, rtl } = props;
   const left = rtl ? borderEnd : borderStart, right = rtl ? borderStart : borderEnd;
-  const all = { ...(top && { top }), ...(bottom && { bottom }), ...(left && { left }), ...(right && { right }), ...(between && { between }), ...(bar && { bar }) };
+  const all = { ...(top && { top }), ...(bottom && { bottom }), ...(left && { left }), ...(right && { right }),
+    ...(between && { between }), ...(bar && { bar }) };
   return Object.values(all).some((line) => line.style !== 'none' && line.style !== 'nil') ? all : undefined;
 }
 
@@ -369,7 +409,8 @@ function* findNotes(block: Block): Generator<{ readonly note: Note; readonly pat
       for (const [c, { content }] of row.cells.entries()) {
         let start = 0;
         for (const inner of content.blocks) {
-          for (const { note, path } of notesIn(inner)) yield { note, path: [0, 'rows', r, 'cells', c, 'content', start + (path[0] as number), ...path.slice(1)] };
+          for (const { note, path } of notesIn(inner)) yield { note, path: [0, 'rows', r, 'cells', c, 'content',
+            start + (path[0] as number), ...path.slice(1)] };
           start += blockLength(inner);
         }
       }
@@ -386,8 +427,10 @@ class NoteNumbers {
     const counts = { footnote: 0, endnote: 0 };
     this.#endnotes = list.map(() => []);
     for (const [s, { props }] of list.entries()) {
-      const rules = { footnote: { ...settings.footnotes, ...props.footnotes }, endnote: { format: 'lowerRoman', ...settings.endnotes, ...props.endnotes } };
-      for (const type of ['footnote', 'endnote'] as const) if (s === 0 || rules[type].restart === 'section') counts[type] = (rules[type].start ?? 1) - 1;
+      const rules = { footnote: { ...settings.footnotes, ...props.footnotes },
+        endnote: { format: 'lowerRoman', ...settings.endnotes, ...props.endnotes } };
+      for (const type of ['footnote', 'endnote'] as const) if (s === 0
+        || rules[type].restart === 'section') counts[type] = (rules[type].start ?? 1) - 1;
       const at = settings.endnotes?.position === 'sectionEnd' ? s : list.length - 1;
       for (let block = starts[s]!; block < starts[s + 1]!; block++) {
         for (const { note, path } of notesIn(body.blocks[block]!)) {

@@ -35,6 +35,13 @@ test('a histogram with the line of a pareto chart, which names its owner', () =>
   expect(chart.series[1]!.owner).toBe(0);
 });
 
+test('the words of a title may be only in the text that says how it looks', () => {
+  const titled = (inside: string): string => space('<cx:series layoutId="funnel" uniqueId="{1}"><cx:dataId val="0"/></cx:series>', AXES).replace('<cx:title pos="t" align="ctr" overlay="0"/>', `<cx:title pos="t">${inside}</cx:title>`);
+  const look = (run: string): string => `<cx:txPr><a:bodyPr/><a:p><a:pPr><a:defRPr b="1"/></a:pPr>${run}</a:p></cx:txPr>`;
+  expect(JSON.stringify(same(titled(look('<a:r><a:t>Treemap</a:t></a:r>'))).chart.title!.text)).toContain('Treemap');
+  expect(same(titled(look('<a:endParaRPr/>'))).chart.title!.text).toBeUndefined();
+});
+
 test('boxes, treemaps and maps have settings of their own', () => {
   expect(same(space('<cx:series layoutId="boxWhisker" uniqueId="{1}"><cx:dataId val="0"/><cx:layoutPr><cx:visibility meanLine="1" meanMarker="0" nonoutliers="1" outliers="0"/><cx:statistics quartileMethod="inclusive"/></cx:layoutPr></cx:series>', AXES)).chart.series[0])
     .toMatchObject({ meanLine: true, meanMarker: false, innerPoints: true, outliers: false, quartiles: 'inclusive' });

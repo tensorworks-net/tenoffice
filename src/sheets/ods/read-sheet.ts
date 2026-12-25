@@ -13,8 +13,9 @@ import { cellName, rangeName } from '../refs.ts';
 import { append, type Stretch } from '../stretches.ts';
 import { widthOfPoints } from '../widths.ts';
 import type { FormatReader } from './formats.ts';
-import { readFormula } from './formulas.ts';
+import type { Books } from './books.ts';
 import { linkOf } from './links.ts';
+import { USUAL_HEIGHT, USUAL_WIDTH } from './places.ts';
 import { RangeCollector } from './ranges.ts';
 import { plainOf, type TextReader } from './texts.ts';
 import { readValue, type ValueKind } from './values.ts';
@@ -23,6 +24,7 @@ export interface SheetsInput {
   readonly styles: OdfStyles;
   readonly formats: FormatReader;
   readonly texts: TextReader;
+  readonly books: Books;
   readonly date1904: boolean;
   readonly warn: NonNullable<ReadOptions['onWarning']>;
   readonly budget: { cells: number };      // how many cells repetition may still make, in all sheets
@@ -32,12 +34,10 @@ export const MOST_REPEATED = 4_000_000;
 const MOST_BLANKS = 100_000;               // cells that are only formatted, from one row of the file
 const EDGE = 256;                          // as many columns or rows at least, and it is the rest of the sheet that is meant
 
-// LibreOffice's own, for sheets that do not say
-const USUAL_HEIGHT = 12.8, USUAL_WIDTH = 64;
-
 const EMPTY: CellFormat = internFormat({});
 const sameLook = (a: CellFormat | undefined, b: CellFormat | undefined): boolean => (a ?? EMPTY) === (b ?? EMPTY);
 
+interface RowStyle { readonly height?: number; readonly isOptimal: boolean; readonly breaks: boolean }
 interface Run<T> { readonly from: number; readonly to: number; readonly what: T } // columns, `to` inclusive
 
 // Formats for dates and so on in cells without one
@@ -51,6 +51,8 @@ export class SheetReader {
   readonly merges: string[] = [];
   readonly links: { readonly range: string; readonly link: Hyperlink }[] = [];
   readonly held: { readonly element: XmlElement; readonly row: number; readonly column: number }[] = []; // notes and drawings in cells
+  readonly rowBreaks: number[] = [];
+  readonly columnBreaks: number[] = [];
   headerRows: [number, number] | undefined;
   headerColumns: [number, number] | undefined;
   readonly #input: SheetsInput;
@@ -87,6 +89,7 @@ export class SheetReader {
           ...((isHidden || visibility === 'collapse' || visibility === 'filter') && { hidden: true }), ...(level > 0 && { level }), ...(format && format !== EMPTY && { format }),
         };
         append(this.#columns, { at, count, info });
+        if (style['fo:break-before'] === 'page') this.columnBreaks.push(...breaks(at, count));
         this.#edge += count;
         if (isHeader) this.headerColumns = [this.headerColumns?.[0] ?? at, at + count - 1];
       } else if (name === 'table:table-column-group') this.#readColumns(element, level + 1, isHidden || attributes['table:display'] === 'false', isHeader);
@@ -130,20 +133,21 @@ export class SheetReader {
     const isAfterFolded = this.#folded.length > 0 && this.#folded.some((group) => !folded?.includes(group));
     this.#folded = folded ?? NO_GROUPS;
 
-    const { height, isOptimal } = this.#rowStyle(attributes['table:style-name']), format = this.#readCells(element, at, count);
+    const { height, isOptimal, breaks: isBreak } = this.#rowStyle(attributes['table:style-name']), format = this.#readCells(element, at, count);
     const info: RowInfo = {
       ...(height !== undefined && { height, ...(!isOptimal && { custom: true }) }), ...(isHidden && { hidden: true }), ...(level > 0 && { level }), ...(format && { format }),
     };
+    if (isBreak) this.rowBreaks.push(...breaks(at, count));
     if (isAfterFolded) append(this.#rows, { at, count: 1, info: { ...info, collapsed: true } });
     if (count > (isAfterFolded ? 1 : 0)) append(this.#rows, isAfterFolded ? { at: at + 1, count: count - 1, info } : { at, count, info });
   }
 
-  readonly #rowStyles = new Map<string | undefined, { readonly height?: number; readonly isOptimal: boolean }>();
-  #rowStyle(name: string | undefined): { readonly height?: number; readonly isOptimal: boolean } {
+  readonly #rowStyles = new Map<string | undefined, RowStyle>();
+  #rowStyle(name: string | undefined): RowStyle {
     let found = this.#rowStyles.get(name);
     if (!found) {
       const style = this.#input.styles.attributes(this.#input.styles.find('table-row', name), 'style:table-row-properties', 'table-row'), height = length(style['style:row-height']);
-      this.#rowStyles.set(name, (found = { ...(height !== undefined && { height }), isOptimal: style['style:use-optimal-row-height'] === 'true' }));
+      this.#rowStyles.set(name, (found = { ...(height !== undefined && { height }), isOptimal: style['style:use-optimal-row-height'] === 'true', breaks: style['fo:break-before'] === 'page' }));
     }
     return found;
   }
@@ -267,18 +271,19 @@ export class SheetReader {
       if (stated.kind && typeof stated.value === 'number' && resolveFormat(this.#styles, format).number === undefined) format = this.#withCode(format, KIND_CODES[stated.kind](stated.value));
     }
     if (hasText) {
-      const found = texts.read(element, resolveFormat(this.#styles, format).font), link = found?.link;
-      if (!stated && found && (found.value !== '' || attributes['office:value-type'] !== undefined)) result.value = found.value;
+      const found = texts.read(element, resolveFormat(this.#styles, format).font), link = found?.link, said = attributes['office:string-value'];
+      // What stands in the cell is the text in its number format; without one the value is not said again
+      if (!stated && found && (found.value !== '' || attributes['office:value-type'] !== undefined)) result.value = said ?? found.value;
       if (link) this.links.push({ range: cellName(row, column), link: linkOf(link.href, link.title) });
     }
     if (!stated && result.value === undefined && attributes['office:value-type'] === 'string') result.value = attributes['office:string-value'] ?? '';
     if (formula !== undefined) {
-      result.formula = readFormula(formula);
-      if (attributes['office:string-value'] !== undefined && attributes['office:value-type'] === 'string') result.value = attributes['office:string-value'];
+      const own = this.#input.books.formula(formula);
+      // An error that was typed in: LibreOffice has them only as formulas
+      if (!(typeof result.value === 'object' && 'error' in result.value && result.value.error === own)) result.formula = own;
       const across = integer(attributes['table:number-matrix-columns-spanned']), down = integer(attributes['table:number-matrix-rows-spanned']);
       if (across !== undefined || down !== undefined) {
         result.array = rangeName({ top: row, left: column, bottom: Math.min(row + Math.max(down ?? 1, 1), MAX_ROWS) - 1, right: Math.min(column + Math.max(across ?? 1, 1), MAX_COLUMNS) - 1 });
-        if (attributes['loext:spill'] === 'true') result.dynamic = true;
       }
     }
     if (result.value === undefined && result.formula === undefined) return undefined;
@@ -344,3 +349,5 @@ export class SheetReader {
 }
 
 const NO_GROUPS: readonly XmlElement[] = [];
+// Pages begin before these, but not before the first. More than Excel can have are not meant.
+const breaks = (at: number, count: number): number[] => Array.from({ length: Math.min(count, 1024) }, (_, i) => at + i).filter(Boolean);

@@ -41,7 +41,8 @@ export interface Place {
 // Where a LISTNUM counts. `own`: the paragraph's own number, `before`: the last one in the paragraph, `last`: in the text.
 export function placeOf({ field: { arguments: [name = ''], switches }, after }: NumberField, document: WordDocument, own: Place | undefined, before: (Place & { readonly after: boolean }) | undefined, last: Place | undefined): Place {
   const standing = Object.keys(STANDING_LISTS).find((id) => id.toLowerCase() === name.toLowerCase());
-  const list = named(document, name) ?? standing ?? own?.list ?? last?.list ?? 'NumberDefault', given = Number(switches.get('l'));
+  // A document may have a list of its own by a standing name. Any other name only counts where the paragraph has no number.
+  const mine = named(document, name), list = (standing && (mine ?? standing)) ?? own?.list ?? mine ?? last?.list ?? 'NumberDefault', given = Number(switches.get('l'));
   // The first fields of a paragraph each go a level deeper, and so does the first after some text, whose level stays.
   const level = before?.list === list ? before.level + (before.after ? 0 : 1) : own?.list === list ? own.level + 1 : standing || last?.list !== list ? 0 : last.level;
   return { list, level: Math.min(given >= 1 ? given - 1 : level, 8) };

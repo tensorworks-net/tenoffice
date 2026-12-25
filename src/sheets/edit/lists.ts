@@ -11,7 +11,7 @@ import { hasMerges } from './merges.ts';
 import { regionOf } from './region.ts';
 import { cellWith, cutsArray, heightOf, nothing, putCells, select, selected, usedPart, valuesOf, type CellChange, type EditContext, type Place, type SheetCommand, type SheetSelection } from './selection.ts';
 import { movedLines } from './sort.ts';
-import { setTableRange, tablesOf } from './table-cells.ts';
+import { setTableRange, tablesOf, withHeaders } from './table-cells.ts';
 
 export type FieldKind = 'general' | 'text' | 'skip' | 'DMY' | 'MDY' | 'YMD' | 'YDM' | 'DYM' | 'MYD'; // the last six: dates in this order
 
@@ -68,7 +68,7 @@ export function textToColumns(workbook: Workbook, selection: SheetSelection, opt
   }
   const area: CellRange = { top: to.row, left: to.column, bottom: to.row + heightOf(part) - 1, right: to.column + widest - 1 };
   if (area.right >= MAX_COLUMNS || cutsArray(sheet, [area])) return nothing(selection);
-  return { ops: putCells(index, sheet, cells), selection: select(index, area) };
+  return withHeaders(workbook, index, { ops: putCells(index, sheet, cells), selection: select(index, area) });
 }
 
 function fieldCell(workbook: Workbook, index: number, row: number, column: number, field: string, kind: Exclude<FieldKind, 'skip'>, locale = 'en-US'): Cell | null {

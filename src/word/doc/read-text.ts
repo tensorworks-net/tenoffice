@@ -1,6 +1,7 @@
 // The text of a document: a stretch of characters as a rich text. Where a paragraph ends, a cell, a row, a field's code or
 // a page, is a character of its own; what else stands in the text has a character too, and is looked up by its position
 // ([MS-DOC] 2.4).
+import { sliceText } from '../../core/text/delta.ts';
 import type { CharacterProps, ParagraphProps } from '../../core/text/properties.ts';
 import { isParagraph, type Embed, type Inline, type RichText } from '../../core/text/text.ts';
 import { Flow } from '../docx/flow.ts';
@@ -358,6 +359,7 @@ export class TextReader {
       type: 'fieldStart', instruction, ...(more && { code: more }), ...(flags & LOCKED && { locked: true }), ...(flags & DIRTY && { dirty: true }), ...(form && { form }),
     }), props);
     this.#marksBetween(flow, at + 1, codeEnd);
+    if (field.separator === undefined) for (const { text, embed: inner, props: own } of labelOf(whole)) if (inner) flow.embed(inner, own); else flow.text(text!, own);
     return codeEnd;
   }
 
@@ -399,7 +401,17 @@ function instructionOf(code: RichText): Pick<FieldStart, 'instruction' | 'code'>
       else more = true;
     }
   }
+  more ||= labelOf(code).some(({ props }) => Object.keys(props).length);
   return { instruction: instruction.trim(), ...(more && { code }) };
+}
+
+// Buttons have no result: they show what their code says after the name of a macro or place, as it is formatted there.
+function labelOf(code: RichText): readonly Inline[] {
+  const [block] = code.blocks;
+  if (!block || !isParagraph(block)) return [];
+  const text = block.content.map(({ text: own }) => own ?? '\ufffc').join(''), name = /^\s*(?:MACRO|GOTO)BUTTON\s+[^\s\ufffc]+\s/i.exec(text)?.[0];
+  const label = name && name.length < text.length ? sliceText({ blocks: [block] }, name.length, text.length).blocks[0] : undefined;
+  return label && isParagraph(label) ? label.content : [];
 }
 
 // Which characters begin, divide and end fields, in a stretch of text that they do not cross.

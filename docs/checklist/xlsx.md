@@ -2,11 +2,13 @@
 
 `sheets/xlsx/`, after ECMA-376 part 1 §18 and MS-XLSX. In the list, "kept" means that the model does not have it, but that it is written again as it was
 (`extra` where it stood, or `workbook.kept` for whole parts). Checked with `test/sheets.corpus.ts` (reading, writing, reading again), `test/xlsx.validate.py`
-(schemas and references) and `test/sheets-values.corpus.ts` (LibreOffice's values and texts).
+(schemas and references), `test/xlsx.openpyxl.py` and `test/sheets-libreoffice.corpus.ts` (what those two find in the original and in the file written here),
+and `test/sheets-values.corpus.ts` (LibreOffice's values and texts).
 
 ## Files
 
-- [x] xlsx, xlsm, xltx, xltm. Transitional and Strict, any prefixes and any case of names, missing and damaged parts
+- [x] xlsx, xlsm, xltx, xltm. Transitional and Strict, any prefixes and any case of names; files of the betas of Office 2007
+- [x] Damaged files: a part, or a list of links, that cannot be read is lost with a warning, and the rest opens; without a workbook it is refused
 - [x] Passwords: reading, with standard and agile encryption, and writing with agile (`core/package/crypto`)
 - [x] Macros (`vbaProject.bin`) kept in xlsm and xltm, left out of xlsx and xltx
 - [x] Properties, theme, custom XML, ribbon changes, printer settings, connections, query tables, slicers, timelines, the data model: kept
@@ -28,6 +30,8 @@
 - [x] Rich text with all of its properties, phonetic text (kept with the cell)
 - [x] Formulas: normal, shared (each cell gets its own), array, dynamic array (`metadata.xml`), what-if tables
 - [x] Prefixes of newer functions (`_xlfn.`, `_xlws.`, `_xlpm.`), `#` and `@` for spilled and single values, `[@Column]`
+- [x] Errors of newer functions (`#SPILL!`, `#CALC!`, `#FIELD!`, …), which stand beside the cell as rich values. Written as `#VALUE!` with that mark, or as themselves in cells without a formula
+- [-] Errors that no version of Excel knows become `#VALUE!`
 - [x] Rich values (linked data types, pictures in cells): the number that refers to them is kept as long as the cell is
 - [x] Rows and columns: height, width, hidden, outline levels, collapsed, format
 - [-] `thickTop`, `thickBot`, `spans`, `dyDescent`: hints for drawing that Excel makes anew
@@ -71,7 +75,7 @@
 ## Text and other formats
 
 - [x] CSV and TSV: encoding, delimiter, quotes as Excel understands them, `sep=`, types as if typed or as text, numbers of other countries; writing as shown or in full
-- [x] SYLK: values, formulas, number formats, alignment, bold, italic, borders, widths and heights, names. Fonts are read, but not written
+- [x] SYLK: values, formulas, number formats, alignment, bold, italic, borders, fonts, widths and heights, formats of rows and columns, names
 - [x] DIF: values and their types
 - [x] dBASE III to 7, FoxPro (reading): all types of fields but memos, which are in another file; code pages; deleted records are left out
 - [x] HTML: tables with spans, tables in tables, text around them, styles, links, pictures, what Excel, Calc and Google Sheets add for each other; MHT archives of several sheets

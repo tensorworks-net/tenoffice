@@ -12,6 +12,7 @@ export const NORMAL = 'Normal';            // the style of cells that name none
 
 const ids = new WeakMap<object, number>();
 const known = new Map<string, WeakRef<object>>();
+const forget = new FinalizationRegistry<string>((key) => { if (!known.get(key)?.deref()) known.delete(key); });
 let lastId = 0;
 
 // The one object that stands for all with the same content. Its parts (font, borders…) are shared in the same way.
@@ -30,6 +31,7 @@ function intern<T>(value: T): T {
   const made = Object.freeze(isList ? Object.values(result) : result);
   ids.set(made, ++lastId);
   known.set(key, new WeakRef(made));
+  forget.register(made, key);
   return made as T;
 }
 

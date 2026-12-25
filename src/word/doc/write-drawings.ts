@@ -3,13 +3,15 @@
 import type { ColorContext } from '../../core/color.ts';
 import type { Media } from '../../core/document/document.ts';
 import { isCfb, readCfb, writeCfb, type CfbSource } from '../../core/package/cfb.ts';
+import { writeOldWarp } from '../../core/drawing/geometry/old-shapes.ts';
+import { isSideways } from '../../core/drawing/geometry/transform.ts';
 import type { Drawing, Fill, Shape } from '../../core/drawing/model.ts';
 import { ArtNumbers, ArtPictureStore, CLIENT_ANCHOR, CLIENT_DATA, CLIENT_TEXT, fillOf, writeDrawings, writeGroupContainer, writeSingle, type ArtProps, type ArtWriteHost, type WrittenDrawing } from '../../core/ole/art/index.ts';
 import { bytes, writeRecord } from '../../core/ole/records.ts';
 import type { RichText } from '../../core/text/text.ts';
 import type { InlineDrawing, WordDocument } from '../model.ts';
 import { Bytes } from './bytes.ts';
-import { ACROSS, AT_X, AT_Y, DOWN, polygonOf, SIDES, TO_X, TO_Y, WRAPS } from './drawings.ts';
+import { ACROSS, AT_X, AT_Y, DOWN, polygonOf, SIDES, SIZES_X, SIZES_Y, TO_X, TO_Y, WRAPS } from './drawings.ts';
 import { writePlc } from './plc.ts';
 import type { DrawingsWriter, Place, TextWriter } from './write-text.ts';
 
@@ -97,7 +99,7 @@ export class DrawingWriter implements DrawingsWriter {
     if (drawing.type !== 'shape') return;
     const { textFlow: flow } = drawing;
     if (flow) this.#flows.set(flow.id, Object.assign(this.#flows.get(flow.id) ?? [], { [flow.part]: drawing }));
-    if (drawing.text && !flow?.part) this.#text(part, drawing, drawing.text as RichText);
+    if (drawing.text && !flow?.part && !isWordArt(drawing)) this.#text(part, drawing, drawing.text as RichText);
   }
   #text(part: Part, of: Drawing, text: RichText): void {
     part.texts.push({ start: this.writer!.stories[part.boxes].length, of });
@@ -196,16 +198,21 @@ function asPicture(drawing: Drawing): Drawing | undefined {
   return image && { type: 'picture', id: drawing.id, ...(drawing.name !== undefined && { name: drawing.name }), ...(drawing.frame && { frame: drawing.frame }), image };
 }
 
+// Its text is a property of the shape.
+const isWordArt = ({ body, frame }: Shape): boolean => body?.warp !== undefined && writeOldWarp(body.warp, frame) !== undefined;
+
 // ---- where they are ----
 
 const numberOf = (list: readonly (string | undefined)[], word: string | undefined): number => Math.max(0, list.indexOf(word));
 
 function spa({ drawing, anchor }: InlineDrawing, id: number, isHeader: boolean): Uint8Array {
-  const { width = 0, height = 0 } = drawing.frame ?? {}, left = anchor?.x.offset ?? 0, top = anchor?.y.offset ?? 0;
+  const { width = 0, height = 0, rotation } = drawing.frame ?? {}, left = anchor?.x.offset ?? 0, top = anchor?.y.offset ?? 0;
+  // The box of a shape that lies on its side is that of the shape before it was turned, laid on its side as well.
+  const over = isSideways(rotation) ? (width - height) / 2 : 0, box = [left + over, top - over, left + width - over, top + height + over];
   const across = ACROSS.indexOf(anchor?.x.relativeTo as never), down = DOWN.indexOf(anchor?.y.relativeTo as never);
   const bits = (isHeader ? 1 : 0) | ((across < 0 ? 2 : across) << 1) | ((down < 0 ? 2 : down) << 3) | ((anchor ? WRAPS.lastIndexOf(anchor.wrap) : 3) << 5)
     | (numberOf(SIDES, anchor?.wrapSide ?? 'both') << 9) | (anchor?.behind ? 0x4000 : 0) | (anchor?.locked ? 0x8000 : 0);
-  return new Bytes().u32(id, ...[left, top, left + width, top + height].map((length) => Math.round(length * TWIPS))).u16(bits).u32(0).take();
+  return new Bytes().u32(id, ...box.map((length) => Math.round(length * TWIPS))).u16(bits).u32(0).take();
 }
 
 // FOBJH (2.9.94): storages are never encrypted, so in a file with a password an object is a file in the Data stream.
@@ -222,7 +229,8 @@ function anchorProps({ anchor, margin }: InlineDrawing): ArtProps {
   return {
     posh: numberOf(AT_X, x.align), posrelh: numberOf(TO_X, x.relativeTo), posv: numberOf(AT_Y, y.align), posrelv: numberOf(TO_Y, y.relativeTo),
     ...(x.percent !== undefined && { pctHorizPos: Math.round(x.percent * WHOLE) }), ...(y.percent !== undefined && { pctVertPos: Math.round(y.percent * WHOLE) }),
-    ...(width && { pctHoriz: Math.round(width.percent * WHOLE) }), ...(height && { pctVert: Math.round(height.percent * WHOLE) }),
+    ...(width && { pctHoriz: Math.round(width.percent * WHOLE), sizerelh: numberOf(SIZES_X, width.relativeTo) }),
+    ...(height && { pctVert: Math.round(height.percent * WHOLE), sizerelv: numberOf(SIZES_Y, height.relativeTo) }),
     ...(sides && Object.fromEntries(Object.entries(sides).map(([name, length]) => [name, Math.round(length * EMU)]))),
     ...(wrapPolygon && { pWrapPolygonVertices: polygonOf(wrapPolygon) }), fBehindDocument: behind ?? false, fAllowOverlap: overlap ?? true, fLayoutInCell: inCell ?? true,
   };

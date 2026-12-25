@@ -14,7 +14,7 @@ const PITCHES = words<NonNullable<FontInfo['pitch']>>({ fixed: 'fixed', variable
 const FONT: Codecs<FontInfo> = {
   'w:altName': value('alternative', String, String),
   'w:panose1': value('panose', String, String),
-  'w:charset': property('charset', ({ attributes }) => attributes['w:val'], (charset, name) => xml(name, { 'w:val': charset })),
+  'w:charset': property('charset', ({ attributes }) => attributes['w:val'], (charset, name) => (/^[\da-f]{2}$/i.test(charset) ? xml(name, { 'w:val': charset }) : undefined)), // RTF has larger ones
   'w:family': value('family', FAMILIES.read, FAMILIES.write),
   'w:notTrueType': null,
   'w:pitch': value('pitch', PITCHES.read, PITCHES.write),

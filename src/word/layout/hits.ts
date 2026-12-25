@@ -45,7 +45,8 @@ function edgeIn({ table, path, matrix }: TableArea, x: number, y: number, near: 
   const row = rows.find((candidate) => top >= candidate.y && top <= candidate.y + candidate.height);
   const across = format.props.rtl ? width - left : left, column = edges.findIndex((edge) => Math.abs(edge - across) <= near);
   // Not where a cell reaches over the edge.
-  if (row && column >= 0 && !cells[row.row]!.some((cell) => cell.column < column && cell.column + cell.span > column)) return { path, column, matrix };
+  if (row && column >= 0 && !cells[row.row]!.some((cell) => cell.column < column
+    && cell.column + cell.span > column)) return { path, column, matrix };
   const above = rows.find((candidate) => Math.abs(candidate.y + candidate.height - top) <= near);
   return above && { path, row: above.row, matrix };
 }
@@ -75,9 +76,11 @@ function* findComments(text: RichText, path: Path): Generator<CommentAnchor> {
     if (embed.type === 'commentStart') open.set(embed.id, offset);
     else if (embed.type === 'commentEnd') yield { id: embed.id, path, from: open.get(embed.id) ?? offset, to: offset };
     else if (embed.type === 'table') {
-      for (const [r, { cells }] of (embed as Table).rows.entries()) for (const [c, { content }] of cells.entries()) yield* findComments(content, [...path, offset, 'rows', r, 'cells', c, 'content']);
+      for (const [r, { cells }] of (embed as Table).rows.entries()) for (const [c,
+        { content }] of cells.entries()) yield* findComments(content, [...path, offset, 'rows', r, 'cells', c, 'content']);
     }
   }
 }
 
-export const commentRects = (layout: WordLayout, { path, from, to }: CommentAnchor): PlacedRects[] => selectionRects(layout, path, from, Math.max(to, from + 1));
+export const commentRects = (layout: WordLayout, { path, from, to }: CommentAnchor): PlacedRects[] =>
+  selectionRects(layout, path, from, Math.max(to, from + 1));

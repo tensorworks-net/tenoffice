@@ -29,7 +29,7 @@ import { tryParse } from './parse.ts';
 import { Schedule } from './schedule.ts';
 import { roundAsShown } from './shown.ts';
 import type { At, Book, Definition } from './signature.ts';
-import { type Area, areaSize, CALC, contains, isCell, Lambda, Matrix, NUM, Reference, type Result, SPILL, VALUE, type Value } from './values.ts';
+import { type Area, areaSize, CALC, contains, isCell, isTooMuch, Lambda, Matrix, NUM, Reference, type Result, SPILL, VALUE, type Value } from './values.ts';
 import { supposing, tableProgram, type WhatIfHost } from './whatif.ts';
 
 export type { CellAddress } from './moves.ts';
@@ -479,7 +479,7 @@ export class Calculation implements Book, Context, WhatIfHost {
       return kind === 'cell' && result instanceof Reference ? crossing(result, at) : result instanceof Reference ? this.#matrixOf(result) : result;
     } catch (problem) {
       if (problem instanceof NotYet) return problem;
-      if (problem instanceof RangeError) return NUM; // too deep a recursion, or too large an array
+      if (isTooMuch(problem)) return NUM;
       throw problem;
     }
   }

@@ -31,7 +31,8 @@ sync() {
 remote() {
   local command
   printf -v command '%q ' "$@"
-  ssh "${ssh_options[@]}" "$host" "cd ~/tenoffice/$tree && export PATH=\$PWD/node_modules/.bin:\$HOME/tenoffice/opt/bin:\$HOME/tenoffice/opt/node/bin:\$HOME/.bun/bin:/usr/local/bin:\$PATH && $command"
+  # Everything runs in one slice, which has a limit on each server (~/.config/systemd/user/tenoffice.slice).
+  ssh "${ssh_options[@]}" "$host" "cd ~/tenoffice/$tree && export PATH=\$PWD/node_modules/.bin:\$HOME/tenoffice/opt/bin:\$HOME/tenoffice/opt/node/bin:\$HOME/.bun/bin:/usr/local/bin:\$PATH && systemd-run --user --scope --quiet --slice=tenoffice $command"
 }
 reach() { # for commands that may simply be run again if the server could not be reached, which ssh reports as 255
   local attempt code

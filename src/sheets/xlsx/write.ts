@@ -15,7 +15,7 @@ import { writeRows, type CellSource } from './cells.ts';
 import { writePeople } from './comments.ts';
 import { mergeExtra, parseExtra, sorted } from './extra.ts';
 import { writeExternal } from './externals.ts';
-import { escape, writeFields } from './fields.ts';
+import { escape, escapeInline, writeFields } from './fields.ts';
 import { writeFormula } from './formula.ts';
 import { withDynamic } from './metadata.ts';
 import { cachePart, PEOPLE_URI, SHEETS, sheetPart, TYPES, WORKBOOK } from './names.ts';
@@ -154,7 +154,7 @@ export function writePackage(workbook: Workbook, { type, macros }: WriteOptions,
     xml('x:workbookPr', { date1904: calculation.date1904 }),
     protection && mergeExtra(xml('x:workbookProtection', writeFields(protection, PROTECTION)), protection.extra),
     xml('x:bookViews', null, xml('x:workbookView', { activeTab: activeSheet || undefined })),
-    xml('x:sheets', null, sheets.map(({ name, id, state }, i) => xml('x:sheet', { name: escape(name), sheetId: numbers.get(id), state: state === 'visible' ? undefined : state, 'r:id': sheetIds[i] }))),
+    xml('x:sheets', null, sheets.map(({ name, id, state }, i) => xml('x:sheet', { name: escapeInline(name), sheetId: numbers.get(id), state: state === 'visible' ? undefined : state, 'r:id': sheetIds[i] }))),
     externals.length > 0 && xml('x:externalReferences', null, externals), definedNames.length > 0 && xml('x:definedNames', null, definedNames),
     xml('x:calcPr', calculating), caches.length > 0 && xml('x:pivotCaches', null, caches.map(({ number, id }) => xml('x:pivotCache', { cacheId: number, 'r:id': id }))))), extra));
   file.relate('', 'officeDocument', workbookPart);

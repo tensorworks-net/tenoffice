@@ -96,14 +96,16 @@ function goalOf({ kind, width = 0, height = 0, goalWidth, goalHeight }: PictureI
   return { width: goalWidth ? goalWidth / 20 : points(width, own?.width), height: goalHeight ? goalHeight / 20 : points(height, own?.height) };
 }
 function sizeOf(info: PictureInfo, content: Uint8Array): Size {
-  const goal = goalOf(info, content), side = (length: number, cut: number, scale: number): number => Math.min(MOST, Math.max(0, length - cut / 20) * (scale > 0 ? scale : 100) / 100);
+  // More may be cut off than there is, where the scale is less than nothing as well.
+  const goal = goalOf(info, content), side = (length: number, cut: number, scale: number): number => Math.min(MOST, Math.abs((length - cut / 20) * (scale || 100)) / 100);
   return { width: side(goal.width, info.left + info.right, info.scaleX), height: side(goal.height, info.top + info.bottom, info.scaleY) };
 }
 
 function drawingOf(media: string | undefined, { width, height }: Size, info: PictureInfo, props: ShapeProperties, isShape: boolean, reader: Reader): Drawing | undefined {
   const { left, top, right, bottom, goalWidth = 0, goalHeight = 0 } = info, id = reader.nextDrawing(), frame = { x: 0, y: 0, width, height };
   const crop = { left: left / goalWidth || 0, top: top / goalHeight || 0, right: right / goalWidth || 0, bottom: bottom / goalHeight || 0 };
-  const cropped = Object.values(crop).some(Boolean) && { crop };
+  // Nothing is left of a picture that is cut by more than it has, so that cannot have been meant.
+  const cropped = Object.values(crop).some(Boolean) && crop.left + crop.right < 1 && crop.top + crop.bottom < 1 && { crop };
   if (!Object.keys(props).length || !(media || isShape)) return { type: 'picture', id, frame, image: { type: 'image', ...(media !== undefined && { media }), ...cropped } };
   const { type, flags, art } = propertiesOf(props);
   const shape: ArtShape = { id: 0, type: isShape ? type : 75, flags, props: isShape || media === undefined ? art : { ...art, pib: reader.pictures.number(media) }, host: [], at: 0 };

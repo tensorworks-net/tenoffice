@@ -25,7 +25,7 @@ export function listIds(overrides: Uint8Array | undefined): (string | undefined)
 
 export function readLists(data: Uint8Array | undefined, overrides: Uint8Array | undefined, names: readonly string[], context: ReadContext): ReadLists {
   const pictures: { position: number; level: Mutable<ListLevel> }[] = [], listDefinitions: Record<string, ListDefinition> = {}, lists: Record<string, List> = {};
-  const readLevel = (reader: Reader, style?: string): ListLevel => {
+  const readLevel = (reader: Reader, index: number, style?: string): ListLevel => {
     const start = reader.i32(), format = NUMBER_FORMATS.read(reader.u8()) ?? 'decimal', bits = reader.u8(), places = reader.bytes(9);
     const follow = reader.u8(), characterSize = reader.skip(8).u8(), paragraphSize = reader.u8(), restart = reader.u8();
     reader.skip(1);
@@ -35,7 +35,7 @@ export function readLists(data: Uint8Array | undefined, overrides: Uint8Array | 
     const level: Mutable<ListLevel> = {
       start, format, text: [...text].map((char, i) => (places.includes(i + 1) && char.charCodeAt(0) < 9 ? `%${char.charCodeAt(0) + 1}` : char)).join(''),
       align: ALIGNS[bits & 3] ?? 'start', ...(FOLLOWS[follow] && follow && { follow: FOLLOWS[follow] }), ...(bits & 4 && { legal: true }),
-      ...(bits & 8 && { restart }), ...(bits & 0x80 && { tentative: true }), ...(style !== undefined && { style }),
+      ...(bits & 8 && restart !== index && { restart }), ...(bits & 0x80 && { tentative: true }), ...(style !== undefined && { style }),
       ...(Object.keys(props).length && { paragraph: props }), ...(Object.keys(character).length && { character }),
     };
     if (raw.bullet !== undefined && (raw.bulletFlags ?? 1) & 1) pictures.push({ position: raw.bullet, level });
@@ -50,7 +50,7 @@ export function readLists(data: Uint8Array | undefined, overrides: Uint8Array | 
       heads.skip(1);
       const own: ListLevel[] = [];
       try {
-        for (let level = 0; level < (bits & 1 ? 1 : 9); level++) own.push(readLevel(levels, styles[level] === NO_STYLE ? undefined : context.styles[styles[level]!]));
+        for (let level = 0; level < (bits & 1 ? 1 : 9); level++) own.push(readLevel(levels, level, styles[level] === NO_STYLE ? undefined : context.styles[styles[level]!]));
       } catch (error) {
         if (!(error instanceof RangeError)) throw error;
         context.warn('A list is damaged');
@@ -71,7 +71,7 @@ export function readLists(data: Uint8Array | undefined, overrides: Uint8Array | 
       try {
         rest.skip(4);
         for (let k = 0; k < changed; k++) {
-          const start = rest.i32(), bits = rest.u32(), level = bits & 32 ? readLevel(rest) : undefined;
+          const start = rest.i32(), bits = rest.u32(), level = bits & 32 ? readLevel(rest, bits & 15) : undefined;
           levels[bits & 15] = { ...(bits & 16 && { start: level?.start ?? start }), ...(level && { level }) };
         }
       } catch (error) {

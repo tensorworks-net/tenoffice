@@ -4,6 +4,7 @@ import type { ErrorCode } from '../model.ts';
 import { parseArea, scanPrefix, type SheetPrefix } from '../refs.ts';
 import type { BinaryOperator, CallNode, Constant, Node, TableNode, TablePart } from './ast.ts';
 import { tokenize, type Token, type TokenizeOptions } from './tokens.ts';
+import { isTooMuch } from './values.ts';
 
 export class FormulaError extends Error {
   override name = 'FormulaError';
@@ -24,7 +25,13 @@ const PREFIX = /^(?:_xl(?:fn|ws|udf|dudf|pm|op|eta)\.)+/i;
 export function parse(formula: string, options?: TokenizeOptions): Node {
   return parseTokens(tokenize(formula.startsWith('=') ? formula.slice(1) : formula, options));
 }
-export const parseTokens = (tokens: readonly Token[]): Node => new Parser(tokens).all();
+export function parseTokens(tokens: readonly Token[]): Node {
+  try {
+    return new Parser(tokens).all();
+  } catch (problem) {
+    throw isTooMuch(problem) ? new FormulaError('It is nested too deep', 0) : problem;
+  }
+}
 
 export function tryParse(formula: string, options?: TokenizeOptions): Node | undefined {
   try {

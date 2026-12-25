@@ -1,7 +1,7 @@
 // Statistics on lists of numbers: averages, ranks, how lists go together, regressions. Distributions are elsewhere.
 import type { CellError } from '../../model.ts';
 import {
-  arrayNumbers, type At, eachValue, firstOf, type Functions, fn, integer, logical, matrix, number, numbers, numbersA, omittable, optional, raw, sortedNumbers, totals, variadic, variadicAt,
+  arrayNumbers, type At, eachValue, firstOf, type Functions, fn, integer, logical, matrix, number, numbers, numbersA, omittable, optional, type Param, raw, sortedNumbers, totals, variadic, variadicAt,
 } from '../signature.ts';
 import { toNumber } from '../coerce.ts';
 import { DIV0, eachPair, isError, Matrix, NA, NUM, REF, type Result, type Value } from '../values.ts';
@@ -11,6 +11,9 @@ import * as series from './series.ts';
 
 const of = (summary: (list: readonly number[]) => Result) => variadic([], numbers, (...lists) => summary(lists.length === 1 ? lists[0]! : lists.flat()));
 const ofArrays = (summary: (list: readonly number[]) => Result) => variadic([], arrayNumbers, (...lists) => summary(lists.flat()));
+// Of these not even a number in quotes counts.
+const list: Param<number[]> = { ...arrayNumbers, convert: (result, at) => (typeof result === 'string' ? [] : arrayNumbers.convert(result, at)) };
+const ofLists = (summary: (list: readonly number[]) => Result) => variadic([], list, (...lists) => summary(lists.flat()));
 const ofA = (summary: (list: readonly number[]) => Result) => variadic([], numbersA, (...lists) => summary(lists.flat()));
 const deviation = (sample: boolean) => (list: readonly number[]) => series.deviation(list, sample);
 const variance = (sample: boolean) => (list: readonly number[]) => series.variance(list, sample);
@@ -178,9 +181,9 @@ export const functions: Functions = {
   MAXA: ofA(series.largest),
   MINA: ofA(series.smallest),
   MEDIAN: of(series.median),
-  MODE: ofArrays(series.mode),
-  'MODE.SNGL': ofArrays(series.mode),
-  'MODE.MULT': ofArrays((list) => {
+  MODE: ofLists(series.mode),
+  'MODE.SNGL': ofLists(series.mode),
+  'MODE.MULT': ofLists((list) => {
     const found = series.modes(list);
     return found.length ? Matrix.column(found) : NA;
   }),

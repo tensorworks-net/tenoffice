@@ -1,8 +1,12 @@
 // The measures that tell how right a rendering is have to be right themselves.
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { expect, test } from 'vitest';
 import { likeness, type Pixels } from '../tools/compare/pictures.ts';
 import type { CorpusDocument } from '../tools/corpus/index.ts';
 import { scoreOf } from '../tools/compare/measure.ts';
+import { keep, previous } from '../tools/compare/report.ts';
 import { varied } from '../tools/compare/sample.ts';
 import { wordsOf } from '../tools/compare/scene-words.ts';
 import { compareWords, matchWords, type Word } from '../tools/compare/words.ts';
@@ -115,7 +119,21 @@ test('a perfect document scores 100, and one with nothing of it 0', () => {
   expect(scoreOf({ pages: 0, expectedPages: 20, looks: [0, 0], text: compareWords([], words(1000)) })).toBe(0);
 });
 
-// ---- samples ----
+// ---- samples and runs ----
+
+test('a run is compared with the last one of the same documents', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'compare-')), run = (...names: string[]) => names.map((sha256) => ({ sha256, path: sha256, format: 'docx', status: 'ok', score: 50 }) as const);
+  try {
+    await keep(directory, '2026-01-01', run('a', 'b', 'c'));
+    await keep(directory, '2026-01-02', run('c', 'd', 'e'));
+    expect((await previous(directory, run('a', 'b', 'c')))?.name).toBe('2026-01-01');
+    expect((await previous(directory, run('c', 'd')))?.name).toBe('2026-01-02');
+    expect(await previous(directory, run('x', 'y'))).toBeUndefined();
+    expect((await previous(directory, run('a'), '2026-01-02'))?.name).toBe('2026-01-02');
+  } finally {
+    await rm(directory, { recursive: true });
+  }
+});
 
 test('a sample is the same each time, and has rare formats and small sources in it', () => {
   const document = (format: string, source: string, i: number): CorpusDocument => ({ path: `${source}/${i}.${format}`, sha256: ((i * 7919) % 100_003).toString(16).padStart(8, '0') + source + format, size: 1, format, app: 'word', source, license: '', flags: [] });

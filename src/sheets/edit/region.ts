@@ -3,7 +3,7 @@ import type { CellRange } from '../grid.ts';
 import { formatOf, resolveFormat } from '../format.ts';
 import { currentRegion } from '../layout/navigate.ts';
 import type { SheetSelection } from './selection.ts';
-import { isOneCell, selected, usedPart, valuesOf, type EditContext } from './selection.ts';
+import { cellRange, isOneCell, selected, usedPart, valuesOf, type EditContext } from './selection.ts';
 import { parseRange } from '../refs.ts';
 import type { Workbook } from '../model.ts';
 import { tableAt } from './table-cells.ts';
@@ -17,7 +17,7 @@ export function regionOf(workbook: Workbook, selection: SheetSelection, context:
   const { index, sheet, ranges, active } = selected(workbook, selection), range = ranges[0]!, here = tableAt(sheet, active), values = valuesOf(workbook, context);
   if (here) return { range: { ...here.range, bottom: here.data.bottom }, header: here.table.header !== false };
   if (!isOneCell(range)) {
-    const part = usedPart(sheet, range) ?? range;
+    const part = usedPart(sheet, range) ?? cellRange({ row: range.top, column: range.left });
     return { range: part, header: hasHeader(workbook, index, part, context) };
   }
   const filter = sheet.filter && parseRange(sheet.filter.range);

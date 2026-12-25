@@ -147,6 +147,8 @@ class FontFiles implements FileFonts {
     return heightsOf(file, this.options.lineMeasures === 'hhea' ? file.measures.across : file.measures);
   }
 
+  file(font: Font): FontFile | undefined { return this.choose(font)?.file; }
+
   shape(text: string, font: Font, options: TextOptions = {}): GlyphRun[] {
     const chosen = this.choose(font);
     if (!chosen) return [];

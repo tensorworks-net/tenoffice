@@ -40,7 +40,7 @@ export function readMetro(blob: Uint8Array, pictures: ArtPictures, textBox?: (co
 }
 
 function read(root: XmlElement, context: ReadContext, depth = 0): Drawing | undefined {
-  if (localName(root) === 'E2oFrame') return readFrameDrawing(root, context);
+  if (localName(root) === 'E2oFrame') return readFrameDrawing({ ...root, name: 'p:graphicFrame' }, context); // the same under another name
   const found = readDrawing(root, context);
   if (found) return found;
   if (/^(anchor|object|\w+Anchor)$/.test(localName(root)) && depth < 3) { // Excel has the shape in its anchor

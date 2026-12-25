@@ -3,6 +3,7 @@
 //   ./dev node tools/viewer/server.ts [--port 5300]     then, from here: ssh -L 5300:localhost:5300 server1
 //
 // Whatever `./dev` brings over is bundled again by itself; reload the page to see it.
+import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { createServer, type Server } from 'node:http';
 import { homedir } from 'node:os';
@@ -28,10 +29,19 @@ const applications: Plugin = {
   },
 };
 
+// A file that someone has not written yet costs only what needs it, when that is loaded.
+const unwritten: Plugin = {
+  name: 'unwritten',
+  setup(build) {
+    build.onResolve({ filter: /^\..*\.ts$/ }, ({ path, resolveDir }) => (existsSync(join(resolveDir, path)) ? undefined : { path: join(resolveDir, path), namespace: 'unwritten' }));
+    build.onLoad({ filter: /.*/, namespace: 'unwritten' }, ({ path }) => ({ contents: `module.exports = {}; throw new Error(${JSON.stringify(`${path} is not written yet`)});` }));
+  },
+};
+
 export async function serve({ port = 0, watch = false } = {}): Promise<{ readonly server: Server; readonly url: string; close(): Promise<void> }> {
   const output = join(LAB, 'tmp/viewer');
   const bundler = await context({
-    entryPoints: [join(import.meta.dirname, 'page.ts')], outdir: output, bundle: true, splitting: true, format: 'esm', target: 'es2024', sourcemap: true, plugins: [applications], logLevel: 'warning',
+    entryPoints: ['page.ts', 'worker.ts'].map((name) => join(import.meta.dirname, name)), outdir: output, bundle: true, splitting: true, format: 'esm', target: 'es2024', sourcemap: true, plugins: [applications, unwritten], logLevel: 'warning',
   });
   await bundler.rebuild();
   if (watch) await bundler.watch();

@@ -55,6 +55,17 @@ test('charts have the values that are in the cells now, and are the same while t
   expect(live({ cells: { ...input.cells, A3: 7 } }).series[0]!.values!.values).toEqual([1, 7, 3]);
 });
 
+test('names in several columns are groups in groups, also where the file has no values at all', () => {
+  const tree: Chart = { ...chart, series: [{ plot: 'p', index: 0, categories: { formula: '_xlchart.v1.0', values: [] }, values: { formula: '_xlchart.v1.1', values: [] } }] };
+  const names = [{ name: '_xlchart.v1.0', formula: 'Sheet1!$A$1:$B$3' }, { name: '_xlchart.v1.1', formula: 'Sheet1!$C$1:$C$3' }];
+  const live = (B1: string, A3: string): Chart => {
+    const workbook = workbookOf({ cells: { A1: 'Fruit', B1, C1: 1, B2: 'Pear', C2: 2, A3, B3: 'Leek', C3: 3 } }, { names });
+    return withCells(tree, { workbook, sheet: 0, cells: cellsOf(workbook, environment) });
+  };
+  expect(live('Fig', 'Greens').series[0]).toMatchObject({ categories: { values: ['Fig', 'Pear', 'Leek'], levels: [['Fruit', null, 'Greens']] }, values: { values: [1, 2, 3] } });
+  expect(live('Fig', 'Roots').series[0]!.categories!.levels).toEqual([['Fruit', null, 'Roots']]);
+});
+
 test('what is not in this workbook stays as the file has it', () => {
   const other: Chart = { ...chart, series: [{ ...chart.series[0]!, values: { formula: '[1]Sheet1!$A$2:$A$4', values: [9, 8, 7] } }] };
   const workbook = workbookOf({});

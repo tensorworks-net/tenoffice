@@ -31,6 +31,7 @@ test('angles', () => check({
 }));
 
 test('sums', () => check({
+  'SUMX2MY2({"a"},{1})': '#DIV/0!',
   'SUM(A1:A5)': 6, 'SUM("3",TRUE,2)': 6, 'SUM(A4)': 0, 'SUM("x")': '#VALUE!', 'SUM(0.1,0.2,-0.3)': 0, 'SUM(0.1,0.2,-0.3,0)': 5.551115123125783e-17, '0.1+0.2-0.3': 0, 'SUMSQ(3,4)': 25, 'PRODUCT(A1:A5)': 6, 'PRODUCT(B1:B3)': 0,
   'SUMPRODUCT({1,2;3,4},{5,6;7,8})': 70, 'SUMPRODUCT({1,2},{1;2})': '#VALUE!', 'SUMPRODUCT(A1:A5,A1:A5)': 14, 'SUMX2MY2({2,3},{6,5})': -48, 'SUMX2PY2({2,3},{6,5})': 74, 'SUMXMY2({2,3},{6,5})': 20,
   'SERIESSUM(2,0,1,{1,1,1})': 7, 'SUBTOTAL(9,A1:A5)': 6, 'SUBTOTAL(102,A1:A5)': 3, 'SUBTOTAL(12,A1:A5)': '#VALUE!', 'AGGREGATE(14,6,A1:A6,1)': 3, 'AGGREGATE(9,6,A1:A6)': 6, 'AGGREGATE(9,4,A1:A6)': '#DIV/0!',

@@ -18,6 +18,9 @@ export interface Fonts {
   // Which glyphs show a text, for PDF: only fonts that come from files can tell. From left to right, a run for each font
   // it takes.
   shape?(text: string, font: Font, options?: TextOptions): readonly GlyphRun[];
+  // The file of the font that is used for a family, where there is one: for what only that can tell, such as how the font
+  // wants formulas to be set (math.ts).
+  file?(font: Font): FontFile | undefined;
 }
 
 export interface GlyphRun {

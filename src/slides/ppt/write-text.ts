@@ -17,6 +17,7 @@ export interface TextLook extends StyleLook {
   readonly styles: readonly (ListStyle | undefined)[];         // what the text takes its formatting from, the weakest first
   base(level: number): LevelFields;        // what it has from the master by itself
   link(link: Hyperlink): Uint8Array | undefined;               // the record for what happens on a click
+  readonly pattern?: boolean;              // on a master: it shows what the levels look like, and has no formatting itself
 }
 
 export interface WrittenText {
@@ -42,7 +43,7 @@ const TURNS = 16;                          // how many numbers there are for the
 const NOTHING = bytes('u4', 0);
 
 export function writeText(text: RichText, look: TextLook): WrittenText {
-  const { kind, styles } = look, paragraphs = new Spans(), runs = new Spans(), languages = new Spans(), ends: number[] = [];
+  const { kind, styles, pattern } = look, paragraphs = new Spans(), runs = new Spans(), languages = new Spans(), levels = new Spans(), ends: number[] = [];
   const marks: Uint8Array[] = [], links: Uint8Array[] = [], ruler: (Fields | undefined)[] = [], nines: { readonly key: string; readonly data: Uint8Array }[] = [];
   let characters = '';
   for (const [i, block] of (text.blocks.some(isParagraph) ? text.blocks : [paragraph()]).entries()) {
@@ -69,6 +70,7 @@ export function writeText(text: RichText, look: TextLook): WrittenText {
     }
     ends.push(characters.length);
     add(1, block.mark ?? block.content.at(-1)?.props ?? {}); // the paragraph's mark, which the last one has too
+    levels.add(characters.length + 1 - from, bytes('u2', level));
     paragraphs.add(characters.length + 1 - from, concat([bytes('u2', level), writeParagraphFields(Object.fromEntries(changed.filter(([name]) => !RULED.has(name))))]));
   }
   const narrow = /^[\x00-\x7f\xa0-\xff]*$/.test(characters), indents = writeRuler(ruler);
@@ -76,7 +78,7 @@ export function writeText(text: RichText, look: TextLook): WrittenText {
     records: [
       writeRecord(T.TextHeader, bytes('u4', kind)),
       ...(characters ? [narrow ? writeRecord(T.TextBytes, Uint8Array.from(characters, (character) => character.charCodeAt(0))) : writeRecord(T.TextChars, utf16(characters))] : []),
-      writeRecord(T.StyleTextProp, [paragraphs.write(), runs.write()]), ...marks, writeRecord(T.TextSpecialInfo, languages.write()), ...links, ...(indents ? [indents] : []),
+      pattern ? writeRecord(T.MasterTextProp, levels.write()) : writeRecord(T.StyleTextProp, [paragraphs.write(), runs.write()]), ...marks, writeRecord(T.TextSpecialInfo, languages.write()), ...links, ...(indents ? [indents] : []),
     ],
     ...(nines.some(({ data }) => data.length > NOTHING.length) && { nine: writeRecord(T.StyleTextProp9, nines.flatMap(({ data }) => [data, NOTHING, NOTHING])) }),
     ends,

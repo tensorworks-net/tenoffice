@@ -66,7 +66,8 @@ interface Source {
   readonly showHeads: boolean;
 }
 
-function sourceOf(fields: Matrix, values: Matrix, headers: number | undefined, filter: Matrix | undefined): Source | CellError {
+// `levels`: there are groups within groups. Unless told otherwise, headings are shown only for these.
+function sourceOf(fields: Matrix, values: Matrix, headers: number | undefined, filter: Matrix | undefined, levels: boolean): Source | CellError {
   if (fields.rows !== values.rows || (filter && filter.size !== fields.rows)) return VALUE;
   const heads = headers === undefined ? typeof values.at(0, 0) === 'string' && typeof values.at(1, 0) === 'number' : headers === 1 || headers === 3;
   const rows: number[] = [];
@@ -74,7 +75,7 @@ function sourceOf(fields: Matrix, values: Matrix, headers: number | undefined, f
     if (filter && toLogical(filter.columns === 1 ? filter.at(row, 0) : filter.at(0, row)) !== true) continue;
     rows.push(row);
   }
-  return { rows, heads, showHeads: headers === undefined ? heads : headers >= 2 };
+  return { rows, heads, showHeads: headers === undefined ? heads && levels : headers >= 2 };
 }
 
 interface Summary {
@@ -101,7 +102,7 @@ const orderList = (orders: Matrix | undefined): number[] => (orders ? orders.val
 export const functions: Functions = {
   GROUPBY: fnAt([matrix, matrix, raw, omittable(integer), omittable(integer), omittable(matrix), omittable(matrix), omittable(integer)],
     (at, fields, values, run, headers, depth = 1, orders, filter) => {
-      const source = sourceOf(fields, values, headers, filter);
+      const source = sourceOf(fields, values, headers, filter, fields.columns > 1);
       if (isError(source)) return source;
       if (!source.rows.length) return { error: '#CALC!' };
       const summary = summarizer(at, values, run, source.rows);
@@ -118,7 +119,7 @@ export const functions: Functions = {
 
   PIVOTBY: fnAt([matrix, matrix, matrix, raw, omittable(integer), omittable(integer), omittable(matrix), omittable(integer), omittable(matrix), omittable(matrix), omittable(integer)],
     (at, rowFields, columnFields, values, run, headers, rowDepth = 1, rowOrders, columnDepth = 1, columnOrders, filter, relative = 0) => {
-      const source = sourceOf(rowFields, values, headers, filter);
+      const source = sourceOf(rowFields, values, headers, filter, rowFields.columns > 1 || columnFields.columns > 1);
       if (isError(source)) return source;
       if (columnFields.rows !== rowFields.rows) return VALUE;
       if (!source.rows.length) return { error: '#CALC!' };

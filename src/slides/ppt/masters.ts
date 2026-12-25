@@ -161,7 +161,7 @@ export function readMasters(document: readonly OleRecord[], file: PptFile, deck:
     const { shapes, background } = readPageShapes(list, page, deck), { transition } = readShowInfo(list, deck.objects);
     const layout = addLayout(master, `title ${id}`, {
       name: arrangementOf(TITLE_MASTER).name, type: 'title', ...(atom.masterShapes || atom.geometry === TITLE_MASTER ? { showMasterShapes: false } : {}), ...(background && !atom.masterBackground && { background }), shapes,
-      ...(transition && { transition }), ...(atom.ownScheme && { theme: { colors: themeOf(scheme, '').colors }, colorMap: mapOf(scheme) }),
+      ...(transition && { transition }), ...(atom.ownScheme && { theme: { colors: themeOf(scheme, '').colors, colorsName: 'Office' }, colorMap: mapOf(scheme) }),
     });
     titles.set(id, { master, layout });
   }

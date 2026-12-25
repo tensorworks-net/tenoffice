@@ -83,12 +83,12 @@ export class InlineWriter {
     if (isDrawing) return result;
 
     // Bold and slanted have elements, but that something is not bold where all else is has none.
-    const look = isPlain ? {} : different({
+    const look: Css = isPlain ? {} : different({
       ...(link ? rest : css), 'font-weight': isBoldAround && !isBold ? 'normal' : around['font-weight'] ?? 'normal', 'font-style': isItalicAround && !isItalic ? 'normal' : around['font-style'] ?? 'normal',
       ...(link && around['color'] !== undefined && { color: around['color'] }),
     }, around, USUAL_TEXT);
-    const lines = isPlain ? {} : underlineCss(props, colors), behind = isPlain ? {} : behindCss(props, colors), language = props.language !== undefined && own.language !== undefined && own.language !== this.#page.language ? { lang: own.language } : {};
-    const direction = style.rtl && !paragraphIsRtl(around) ? { dir: 'rtl' } : {}, all = { ...language, ...direction, ...styled({ ...look, ...behind }) };
+    const lines: Css = isPlain ? {} : underlineCss(props, colors), behind: Css = isPlain ? {} : behindCss(props, colors), language: Css = props.language !== undefined && own.language !== undefined && own.language !== this.#page.language ? { lang: own.language } : {};
+    const all = { ...language, ...(style.rtl && around['direction'] !== 'rtl' && { dir: 'rtl' }), ...styled({ ...look, ...behind }) };
     if (Object.keys(all).length) result.push(wrapper('span', all));
     if (code) result.push(wrapper('code'));
     if (isBold && !isBoldAround) result.push(wrapper('strong'));
@@ -119,7 +119,6 @@ export class InlineWriter {
     }
   }
 }
-const paragraphIsRtl = (around: Css): boolean => around['direction'] === 'rtl';
 // How large the letters above others are is up to the browser.
 const unsized = ({ size: _, sizeComplex: _1, ...props }: CharacterProps): CharacterProps => props;
 

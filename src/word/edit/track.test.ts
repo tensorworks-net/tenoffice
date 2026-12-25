@@ -1,9 +1,10 @@
 import { expect, test } from 'vitest';
 import { applyAll, get } from '../../core/document/op.ts';
-import type { TextEdit, TextSelection } from '../../core/text/edit/index.ts';
+import { select, type TextEdit, type TextSelection } from '../../core/text/edit/index.ts';
 import { embedded, paragraph, run, type Paragraph } from '../../core/text/text.ts';
 import { sectionOf, type Table, type WordDocument } from '../model.ts';
 import { validate } from './check.ts';
+import { insertControl } from './controls.ts';
 import { formatParagraphs, formatText } from './format.ts';
 import { acceptRevisions, nextRevision, rejectRevisions, revisionsAt, revisionsIn } from './revisions.ts';
 import { insertSectionBreak, setOrientation } from './sections.ts';
@@ -93,6 +94,19 @@ test('a merged cell begins in the first row that is left when its beginning goes
   ])]);
   const after = applyAll(start, rejectRevisions(start, at(start, '|b')).ops);
   expect([shown(after), validate(after)]).toEqual(['[|c / ^|d]\n', []]);
+});
+
+test('a merged cell that is no longer below its beginning begins there', () => {
+  const start = document([table([
+    [{ text: 'a', props: { deleted: ann } }, { text: 'b', props: { merge: 'start' } }], ['c', { props: { merge: 'continue' } }],
+  ])]);
+  const after = applyAll(start, acceptRevisions(start, at(start, '|b')).ops);
+  expect([shown(after), validate(after)]).toEqual(['[b / c|]\n', []]);
+});
+
+test('markers between paragraphs go where they are meant, beside what stays', () => {
+  const start = document('a\nb'), selection = select(['body'], 0, 4), edit = insertControl(start, selection, { kind: 'richText' }), { document: after } = track(start, selection, edit);
+  expect(shown(after)).toBe(shown(applyAll(start, edit.ops)));
 });
 
 test('cells that are merged are not recorded', () => {

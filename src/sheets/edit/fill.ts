@@ -11,6 +11,7 @@ import { copy, isFiltered } from './clip.ts';
 import { attach, FILL, paste } from './paste.ts';
 import { cellWith, contentOf, cutsArray, heightOf, nothing, putCells, select, selected, usedPart, valuesOf, widthOf, type CellChange, type EditContext, type Place, type SheetCommand, type SheetSelection } from './selection.ts';
 import { continued, later, type DateUnit, type SeriesCell, type SeriesOptions } from './series.ts';
+import { withHeaders } from './table-cells.ts';
 
 export type Side = 'down' | 'right' | 'up' | 'left';
 
@@ -81,14 +82,14 @@ export function fillTo(workbook: Workbook, selection: SheetSelection, to: CellRa
   const { ops } = chain(workbook, selection,
     () => ({ ops: [...infos, ...putCells(index, target, cells)], selection }),
     (book) => ({ ops: options.only === 'contents' ? [] : attach(book, index, clip, places, [area], FILL), selection }));
-  return { ops, selection: { ...now, active: selection.active } };
+  return { ...withHeaders(workbook, index, { ops, selection }), selection: { ...now, active: selection.active } };
 }
 
 function fillBack(workbook: Workbook, selection: SheetSelection, source: CellRange, to: CellRange): SheetCommand {
   const { index, sheet } = selected(workbook, selection), gone = to.bottom < source.bottom ? { ...source, top: to.bottom + 1 } : { ...source, left: to.right + 1 };
   if ((to.bottom === source.bottom && to.right === source.right) || cutsArray(sheet, [gone])) return nothing(selection);
   const cells = Array.from(sheet.grid.cells(gone), ([row, column, { format }]): CellChange => [row, column, cellWith(sheet, row, column, {}, format)]);
-  return { ops: putCells(index, sheet, cells), selection: { ...select(index, to), active: selection.active } };
+  return { ...withHeaders(workbook, index, { ops: putCells(index, sheet, cells), selection }), selection: { ...select(index, to), active: selection.active } };
 }
 
 // How far a double click on the handle fills: down to where the column beside the selection ends.
@@ -129,5 +130,5 @@ export function fillSeries(workbook: Workbook, selection: SheetSelection, { type
       }
     }
   }
-  return { ops: putCells(index, sheet, cells), selection };
+  return withHeaders(workbook, index, { ops: putCells(index, sheet, cells), selection });
 }

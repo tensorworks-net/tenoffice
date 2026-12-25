@@ -23,7 +23,12 @@ import { enter } from './words.ts';
 
 const START = /^[\s\0\ufeff]*\{\s*\\rtf/;
 
-export function read(data: Uint8Array, options: ReadOptions = {}): WordDocument {
+export const read = (data: Uint8Array, options: ReadOptions = {}): WordDocument => readFile(data, options, false);
+
+// What another program has put on the clipboard. If it ends within a paragraph, its last one is `open`.
+export const readFragment = (data: Uint8Array, options: ReadOptions = {}): WordDocument => readFile(data, options, true);
+
+function readFile(data: Uint8Array, options: ReadOptions, isFragment: boolean): WordDocument {
   const begin = new TextDecoder('latin1').decode(data.subarray(0, 1024)).replace(/^ï»¿/, '');
   if (!START.test(begin)) throw new DocumentError('damaged', 'This is no Rich Text Format');
 
@@ -31,8 +36,8 @@ export function read(data: Uint8Array, options: ReadOptions = {}): WordDocument 
   reader.group.story = story;
   readTheme(reader, data);
   reader.run();
-  const { document } = reader, end = reader.group;
-  const content = story.finish(end.paragraph, end.character), section = takeSection(reader);
+  const { document } = reader, end = reader.last ?? reader.group;
+  const content = story.finish(end.paragraph, end.character, isFragment), section = takeSection(reader);
   answers(reader);
   buildLists(reader);
 

@@ -19,7 +19,8 @@ export function pageField(instruction: string, facts: PageFacts): string | undef
   }
 }
 
-function formatted(instruction: string, value: number | undefined, plain = value === undefined ? undefined : String(value)): string | undefined {
+function formatted(instruction: string, value: number | undefined, plain = value === undefined ? undefined
+  : String(value)): string | undefined {
   if (value === undefined) return undefined;
   for (const [, name] of instruction.matchAll(/\\\*\s*"?(\w+)/g)) {
     const text = asNumberFormat(value, name!, { language: '' });

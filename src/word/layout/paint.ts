@@ -3,7 +3,8 @@
 import { resolveColor, type ColorContext } from '../../core/color.ts';
 import { paintDrawing } from '../../core/drawing/paint/drawing.ts';
 import { fillItem } from '../../core/drawing/paint/fill.ts';
-import { IDENTITY, multiply, rectPath, solid, transformPoint, translation, type GroupItem, type Item, type Page, type Rect, type Scene, type Tag } from '../../core/paint/scene.ts';
+import { IDENTITY, multiply, rectPath, solid, transformPoint, translation, type GroupItem, type Item, type Page, type Rect,
+  type Scene, type Tag } from '../../core/paint/scene.ts';
 import { paintLines } from '../../core/text/layout.ts';
 import type { BorderLine } from '../../core/text/properties.ts';
 import type { SectionProps, WordEmbed } from '../model.ts';
@@ -47,7 +48,8 @@ class Painter implements DrawingPainter {
     const { width, height, section, header, footer, blank, turn } = this.#page;
     const behind = section.props.borders?.behind === true, borders = blank ? [] : this.#pageBorders(section.props), text = this.#body();
     const scene = [
-      ...this.#background(), ...(behind ? borders : []), ...[header, footer].flatMap((part) => (part ? aside(this.story(part.content)) : [])),
+      ...this.#background(), ...(behind ? borders : []),
+      ...[header, footer].flatMap((part) => (part ? aside(this.story(part.content)) : [])),
       ...(turn && text.length ? [{ type: 'group', items: text, transform: turn } as const] : text), ...(behind ? [] : borders),
     ];
     return { width, height, scene, ...(Object.keys(this.#anchors).length && { anchors: this.#anchors }) };
@@ -73,11 +75,13 @@ class Painter implements DrawingPainter {
   }
 
   #floats(story: StoryFragment, behind: boolean): Scene {
-    return story.floats.filter((float) => (float.behind === true) === behind).toSorted((a, b) => a.z - b.z).flatMap((float) => this.#float(float, story));
+    return story.floats.filter((float) => (float.behind === true) === behind).toSorted((a, b) => a.z - b.z).flatMap((float) =>
+      this.#float(float, story));
   }
 
   #float({ drawing, content, x, y, width, height }: FloatFragment, story: StoryFragment): Scene {
-    if (drawing) return paintDrawing(drawing.drawing, this.environment, framed(drawing.drawing, { x: story.x + x, y: story.y + y, width, height }));
+    if (drawing) return paintDrawing(drawing.drawing, this.environment,
+      framed(drawing.drawing, { x: story.x + x, y: story.y + y, width, height }));
     const items = this.story(content!);
     return items.length ? [{ type: 'group', items, transform: translation(story.x + x, story.y + y) }] : [];
   }
@@ -98,8 +102,10 @@ class Painter implements DrawingPainter {
     const items: Item[] = [...paintLines(layout, x, top, lines)];
     for (const line of lines) {
       for (const { embed, kind, style, x: left, y: down, width, height } of line.fragments) {
-        if (kind === 'object' && embed) items.push(...paintObject(this, embed as WordEmbed, style, { x: x + left, y: top + line.top + down, width, height }));
-        else if (body && embed?.type === 'bookmarkStart') this.#anchors[(embed as { readonly name?: string }).name ?? ''] ??= transformPoint(this.#page.turn ?? IDENTITY, x + left, top + line.top);
+        if (kind === 'object' && embed) items.push(...paintObject(this, embed as WordEmbed, style,
+          { x: x + left, y: top + line.top + down, width, height }));
+        else if (body && embed?.type === 'bookmarkStart') this.#anchors[(embed as { readonly name?: string }).name
+          ?? ''] ??= transformPoint(this.#page.turn ?? IDENTITY, x + left, top + line.top);
       }
     }
     const box = this.#box(paragraph, paragraph.joinsBelow && following ? following.gapAbove ?? 0 : 0, x, y);
@@ -107,11 +113,13 @@ class Painter implements DrawingPainter {
   }
 
   // The shading and borders of a paragraph, down to the next one if they share a box.
-  #box({ format: { borders, shading, props }, height, width, first, joinsAbove, joinsBelow, layout, last }: ParagraphFragment, gap: number, x: number, y: number): Scene {
+  #box({ format: { borders, shading, props }, height, width, first, joinsAbove, joinsBelow, layout, last }: ParagraphFragment,
+    gap: number, x: number, y: number): Scene {
     if (!borders && !shading) return [];
     const { indentStart = 0, indentEnd = 0, indentFirst = 0, rtl } = props, before = indentStart + Math.min(indentFirst, 0);
     const reach = (line: BorderLine | undefined): number => (isVisible(line) ? thicknessOf(line) + (line.space ?? 0) : 0);
-    const left = x + (rtl ? indentEnd : before) - reach(borders?.left), right = x + width - (rtl ? before : indentEnd) + reach(borders?.right);
+    const left = x + (rtl ? indentEnd : before) - reach(borders?.left), right = x + width - (rtl ? before : indentEnd)
+      + reach(borders?.right);
     const area: Rect = { x: left, y, width: Math.max(right - left, 0), height: height + gap }, bottom = y + area.height;
     const items: Item[] = shading ? [{ type: 'path', path: rectPath(area), fill: shading }] : [];
     const side = (line: BorderLine | undefined, ...place: [number, number, number, 'down' | 'up' | 'left' | 'right']): void => {
@@ -152,24 +160,28 @@ class Painter implements DrawingPainter {
 
   #background(): Scene {
     const { background, backgroundFill } = this.context.document, { width, height } = this.#page, box = { x: 0, y: 0, width, height };
-    const color = background ? { type: 'path', path: rectPath(box), fill: solid(resolveColor(background, this.#colors)) } as const : undefined;
+    const color = background ? { type: 'path', path: rectPath(box), fill: solid(resolveColor(background, this.#colors)) } as const
+      : undefined;
     const item = (backgroundFill && fillItem(rectPath(box), backgroundFill, box, this.environment)) ?? color;
     return item ? [{ type: 'group', items: [item], tag: { role: 'Artifact' } }] : [];
   }
 
   #pageBorders({ borders, headerDistance, footerDistance }: SectionProps): Scene {
-    const { width, height, turn, start, header, footer } = this.#page, first = start.fresh === true, body = turn ? turnedRect(turn, this.#page.body) : this.#page.body;
+    const { width, height, turn, start, header, footer } = this.#page, first = start.fresh === true, body = turn
+      ? turnedRect(turn, this.#page.body) : this.#page.body;
     if (!borders || (borders.display === 'first' && !first) || (borders.display === 'notFirst' && first)) return [];
     const { top, bottom, left, right, offsetFrom = 'text' } = borders;
     // Measured from the page's edge inwards, or from the text (headers and footers included) outwards.
     const out = (line: BorderLine | undefined): number => (line ? (line.space ?? 0) + thicknessOf(line) : 0);
-    const upper = header ? Math.min(headerDistance, body.y) : body.y, lower = footer ? Math.max(height - footerDistance, body.y + body.height) : body.y + body.height;
+    const upper = header ? Math.min(headerDistance, body.y) : body.y, lower = footer
+      ? Math.max(height - footerDistance, body.y + body.height) : body.y + body.height;
     const [x1, y1, x2, y2] = offsetFrom === 'page'
       ? [left?.space ?? 0, top?.space ?? 0, width - (right?.space ?? 0), height - (bottom?.space ?? 0)]
       : [body.x - out(left), upper - out(top), body.x + body.width + out(right), lower + out(bottom)];
     const items: Item[] = [];
     const side = (line: BorderLine | undefined, ...place: [number, number, number, 'down' | 'up' | 'left' | 'right']): void => {
-      if (isVisible(line) && drawnStyle(line.style)) items.push(...strokeSide(line, resolveColor(line.color ?? { auto: true }, this.#colors), ...place));
+      if (isVisible(line) && drawnStyle(line.style)) items.push(...strokeSide(line, resolveColor(line.color ?? { auto: true },
+        this.#colors), ...place));
     };
     side(top, x1, y1, x2 - x1, 'down');
     side(bottom, x1, y2, x2 - x1, 'up');
@@ -191,7 +203,8 @@ class Painter implements DrawingPainter {
 // What is no part of the text for those who have it read to them.
 const aside = (items: Scene): Scene => (items.length ? [{ type: 'group', items, tag: { role: 'Artifact' } }] : []);
 
-const tagOf = ({ props: { outlineLevel } }: ParagraphFormat): Tag => ({ role: outlineLevel !== undefined && outlineLevel < 6 ? (`H${outlineLevel + 1}` as Tag['role']) : 'P' });
+const tagOf = ({ props: { outlineLevel } }: ParagraphFormat): Tag =>
+  ({ role: outlineLevel !== undefined && outlineLevel < 6 ? (`H${outlineLevel + 1}` as Tag['role']) : 'P' });
 
 function columnLines(columns: readonly StoryFragment[], y: number): Scene {
   const height = Math.max(...columns.map((column) => column.height));
@@ -203,5 +216,6 @@ function columnLines(columns: readonly StoryFragment[], y: number): Scene {
 
 function changeBars(column: StoryFragment): Scene {
   return column.blocks.flatMap((block): Item[] => (block.type === 'paragraph' && block.format.changed
-    ? [{ type: 'path', path: rectPath({ x: column.x - BAR.away, y: column.y + block.y, width: BAR.width, height: block.height }), fill: solid(BAR.color) }] : []));
+    ? [{ type: 'path', path: rectPath({ x: column.x - BAR.away, y: column.y + block.y, width: BAR.width, height: block.height }),
+      fill: solid(BAR.color) }] : []));
 }

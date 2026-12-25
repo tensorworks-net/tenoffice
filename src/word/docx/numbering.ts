@@ -8,7 +8,7 @@ import { readCharacter, writeCharacter } from './character.ts';
 import { flag, ignored, isOn, property, readProps, text, value, word, words, writeChildren, type Codec, type Codecs } from './codec.ts';
 import { numbersFor, type ReadContext, type WriteContext } from './context.ts';
 import { readParagraphProps, writeParagraphProps } from './paragraph.ts';
-import { integer } from './values.ts';
+import { integer, numberFormat } from './values.ts';
 
 type Picture = Pick<ListLevel, 'picture' | 'pictureSize'>;
 type Numbering = Pick<WordDocument, 'listDefinitions' | 'lists'>;
@@ -18,7 +18,7 @@ const LEVEL: Codecs<ListLevel> = {
   'w:start': value('start', integer, String),
   'w:numFmt': {
     read({ attributes }, props) {
-      props.format = attributes['w:val'] ?? 'decimal';
+      props.format = numberFormat(attributes['w:val']) ?? 'decimal';
       if (props.format === 'custom' && attributes['w:format']) props.customFormat = attributes['w:format'];
     },
     // Formats of one's own came with Word 2010.

@@ -2,7 +2,7 @@
 import type { ShapeLook } from '../../drawing/model.ts';
 import { outerEffects } from '../../drawing/paint/effects.ts';
 import { fillItem } from '../../drawing/paint/fill.ts';
-import { resolveLook } from '../../drawing/paint/look.ts';
+import { resolveLook, type ResolvedLook } from '../../drawing/paint/look.ts';
 import { lineItems } from '../../drawing/paint/outline.ts';
 import type { CharacterProps } from '../../text/properties.ts';
 import type { GroupItem, Item, PathData, Rect } from '../../paint/scene.ts';
@@ -37,12 +37,22 @@ export interface DrawOptions {
 
 export function draw(kit: Kit, path: PathData, look: ShapeLook, { source, box = { x: 0, y: 0, width: kit.width, height: kit.height }, fill = true }: DrawOptions = {}): Item[] {
   if (!path.length) return [];
-  const found = resolveLook(look, kit.environment), items: Item[] = [];
+  const found = resolved(look, kit), items: Item[] = [];
   const filled = fill && found.fill && fillItem(path, found.fill.value, box, found.fill.environment);
   if (filled) items.push(filled);
   if (found.line) items.push(...lineItems([path], found.line.value, found.line.environment, box));
   const effects = found.effects && outerEffects(found.effects.value, box, found.effects.environment);
   return effects?.length ? [together(items, source, { effects })] : tagged(items, source);
+}
+
+const known = new WeakMap<Kit, WeakMap<ShapeLook, ResolvedLook>>(); // thousands of points may share a look
+
+function resolved(look: ShapeLook, kit: Kit): ResolvedLook {
+  let looks = known.get(kit);
+  if (!looks) known.set(kit, looks = new WeakMap());
+  let found = looks.get(look);
+  if (!found) looks.set(look, found = resolveLook(look, kit.environment));
+  return found;
 }
 
 // Says what items were drawn for.

@@ -1,7 +1,7 @@
 // How long editing takes in large documents: ./dev node test/edit.speed.ts [name…]
 // The time is that of the processor, and the best of several, for the server has other things to do as well.
 import { applyAll, type Op } from '../src/core/document/op.ts';
-import { decodeChanges, encodeChanges } from '../src/core/edit/binary.ts';
+import { decodeChanges, encodeChanges } from '../src/core/edit/binary/index.ts';
 import type { Change } from '../src/core/edit/change.ts';
 import { Replica } from '../src/core/edit/replica.ts';
 import { paragraph, plainText, richText } from '../src/core/text/text.ts';

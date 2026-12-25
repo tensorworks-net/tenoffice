@@ -12,13 +12,13 @@ import { formatValue } from '../number/format.ts';
 import { parseInput, type CellInput } from '../number/input.ts';
 import { localCode } from '../number/builtin.ts';
 import { separatorsOf } from '../number/locale.ts';
-import { rangeName, sameName } from '../refs.ts';
+import { intersection, rangeName, sameName } from '../refs.ts';
 import { formatFor, readFormula, toLocal } from './formulas.ts';
 import { setLink } from './links.ts';
 import {
   cellRange, cellWith, contentOf, cutsArray, nothing, placesIn, putCells, selected, type CellChange, type EditContext, type Place, type SheetCommand, type SheetSelection,
 } from './selection.ts';
-import { followEntry } from './table-cells.ts';
+import { followEntry, followHeaders, tablesOf, withHeaders } from './table-cells.ts';
 
 export interface EnterOptions extends EditContext {
   readonly all?: boolean;                  // into all cells that are selected: Ctrl+Enter
@@ -47,7 +47,7 @@ export function enterText(workbook: Workbook, selection: SheetSelection, text: s
   }
   const { formula } = input;
   if (array) {
-    if (formula === undefined) return nothing(selection);
+    if (formula === undefined || tablesOf(sheet).some(({ range }) => intersection(range, target[0]!))) return nothing(selection);
     const { top, left } = target[0]!;
     // The cells it fills say nothing of their own.
     const cells = placesIn(sheet, target).map(([row, column]): CellChange =>
@@ -62,7 +62,7 @@ export function enterText(workbook: Workbook, selection: SheetSelection, text: s
   });
   return chain(workbook, selection,
     () => ({ ops: putCells(index, sheet, cells), selection }),
-    (book) => (tables && !all ? { ops: followEntry(book, index, active), selection } : nothing(selection)),
+    (book) => ({ ops: tables && !all ? followEntry(book, index, active) : followHeaders(book, index), selection }),
     (book) => (options.links && typeof input.value === 'string' && ADDRESS.test(input.value) ? setLink(book, selection, linkFor(input.value)) : nothing(selection)));
 }
 
@@ -75,7 +75,7 @@ export function enterValue(workbook: Workbook, selection: SheetSelection, value:
   if (cutsArray(sheet, [cellRange({ row, column })])) return nothing(selection);
   const plain = isRichText(value) && isPlain(value) ? plainText(value) : value;
   const format = formatFrom(workbook, formatOf(sheet, row, column), { ...(!isRichText(plain) && { value: plain }) }, number);
-  return { ops: putCells(index, sheet, [[row, column, cellWith(sheet, row, column, { value: plain }, format)]]), selection };
+  return withHeaders(workbook, index, { ops: putCells(index, sheet, [[row, column, cellWith(sheet, row, column, { value: plain }, format)]]), selection });
 }
 
 const isPlain = ({ blocks }: RichText): boolean =>

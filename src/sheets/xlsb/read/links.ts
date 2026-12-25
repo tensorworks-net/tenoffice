@@ -25,7 +25,7 @@ interface Name {
   readonly tokens: Reader;
   readonly extra: Reader;
 }
-type Book = { readonly kind: 'own' | 'same' } | { readonly kind: 'functions'; readonly names: string[] } | { readonly kind: 'outer'; readonly number: number; readonly part: string | undefined };
+type Book = { readonly kind: 'own' } | { readonly kind: 'same' } | { readonly kind: 'functions'; readonly names: string[] } | { readonly kind: 'outer'; readonly number: number; readonly part: string | undefined };
 interface Target { readonly book: Book | undefined; readonly first: number; readonly last: number }
 interface OuterBook { readonly sheets: readonly string[]; readonly names: readonly { readonly name: string; readonly sheet: number }[] }
 interface Table { readonly name: string; readonly columns: readonly string[] }
@@ -103,9 +103,9 @@ export class LinkReader {
   // For the workbook as SpreadsheetML has it. A name whose formula makes no sense is one of a place that is gone.
   elements(damaged: (name: string) => void): XmlElement[] {
     const names = this.#names.filter(({ name, flags }) => name && !(flags & FUTURE)).map(({ name, sheet, flags, shortcut, comment, texts: [customMenu, description, help, statusBar], tokens, extra }) => {
-      let formula = LOST;
+      let formula = tokens.left ? LOST : UNKNOWN;                   // a macro has none
       try {
-        formula = writeFormula(readFormula(tokens, extra, this.links(sheet ?? -1))) || LOST;
+        if (tokens.left) formula = writeFormula(readFormula(tokens, extra, this.links(sheet ?? -1))) || LOST;
       } catch (error) {
         if (!(error instanceof RangeError)) throw error;
         damaged(name);

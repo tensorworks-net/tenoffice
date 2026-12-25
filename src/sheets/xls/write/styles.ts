@@ -13,6 +13,7 @@ import { checksum } from '../checksum.ts';
 import { writeAdditions } from '../look.ts';
 import { RECORD, type RecordWriter } from '../records.ts';
 import { writeLong, writeShort } from '../text.ts';
+import type { Losses } from './losses.ts';
 import type { Palette } from './palette.ts';
 
 const FIRST_CODE = 164;                    // the number of the first format that is not one of Excel's
@@ -37,7 +38,10 @@ export class StyleTable {
   readonly #differentials: CellFormat[] = [];
   readonly normal: CellFont;
 
-  constructor(workbook: Pick<Workbook, 'styles' | 'tableStyles' | 'defaultTableStyle'>, palette: Palette) {
+  readonly #losses: Losses;
+
+  constructor(workbook: Pick<Workbook, 'styles' | 'tableStyles' | 'defaultTableStyle'>, palette: Palette, losses: Losses) {
+    this.#losses = losses;
     this.#workbook = workbook;
     this.#palette = palette;
     const normal = styleFormat(workbook.styles);
@@ -95,8 +99,10 @@ export class StyleTable {
     const made = this.#cellXf(full, styleFormat(workbook.styles, name), parent, true), key = `${made.data} ${made.additions}`;
     number = xfs.get(key);
     if (number === undefined) {
-      number = this.#xfs.length < MOST_XFS ? this.#xfs.push(made) - 1 : CELL_DEFAULT;
-      xfs.set(key, number);
+      const isRoom = this.#xfs.length < MOST_XFS;
+      number = isRoom ? this.#xfs.push(made) - 1 : CELL_DEFAULT;
+      if (isRoom) xfs.set(key, number);
+      else this.#losses.add('formats');
     }
     xfOf.set(format, number);
     return number;

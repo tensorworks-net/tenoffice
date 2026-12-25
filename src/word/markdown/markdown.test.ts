@@ -36,6 +36,10 @@ test('addresses in the text are links, without what ends the sentence', () => {
   expect(markdownToHtml('www.a.org', { github: false })).toBe('<p>www.a.org</p>\n');
 });
 
+test('a bar with a backslash is text, also at the end', () => {
+  expect(markdownToHtml('|a|b|\n|-|-|\n|1 \\||`x\\|y`|\n|2|')).toContain('<td>1 |</td>\n<td><code>x|y</code></td>');
+});
+
 test('elements that would swallow the rest of the text are text', () => {
   expect(markdownToHtml('a <title> b')).toBe('<p>a &lt;title> b</p>\n');
 });

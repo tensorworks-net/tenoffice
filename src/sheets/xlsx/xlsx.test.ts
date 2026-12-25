@@ -4,9 +4,10 @@ import { Package } from '../../core/package/opc.ts';
 import { decodeXml } from '../../core/package/xml.ts';
 import { readZip, writeZip } from '../../core/package/zip.ts';
 import { richText } from '../../core/text/text.ts';
-import { createWorkbook } from '../create.ts';
+import type { Chart } from '../../core/chart/model.ts';
+import { createSheet, createWorkbook } from '../create.ts';
 import { GridBuilder } from '../grid.ts';
-import type { Cell, RowInfo, Sheet, Workbook } from '../model.ts';
+import type { Cell, RowInfo, Sheet, SheetDrawing, Workbook } from '../model.ts';
 import { xlsm, xlsx } from './index.ts';
 
 const MAIN = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"';
@@ -214,5 +215,23 @@ test('what a table says of a column beyond the model stays with it, however its 
   });
   expect(book.sheets[0]!.tables?.[0]?.columns.map(({ name }) => name)).toEqual(['a', 'b\nc']);
   expect(await again(book)).toEqual(book);
-  expect(await partOf(book, '/xl/tables/table1.xml')).toContain('name="b_x000A_c" dataCellStyle="Date"');
+  expect(await partOf(book, '/xl/tables/table1.xml')).toMatch(/name="b_x000a_c"[^>]* dataCellStyle="Date"/);
+});
+
+test('the shapes on a chart stay when the next sheet has a drawing, and controls when one before has notes', async () => {
+  const chart: Chart = { plots: [{ id: 'p', type: 'pie' }], axes: [], series: [], shapes: [{ from: [0.25, 0.5], to: [0.75, 1], drawing: { id: '2', type: 'shape', name: 'Box' } }] };
+  const drawing = (id: string): SheetDrawing => ({ anchor: { from: { cell: 'A1', dx: 0, dy: 0 }, width: 100, height: 100 }, drawing: { id, type: 'chart', name: 'Chart', chart } });
+  const sheet = (name: string): Sheet => createSheet(name, name, undefined, { drawings: [drawing('2')] });
+  const found = await again(createWorkbook({ sheets: [sheet('One'), sheet('Two'), sheet('Three')] }));
+  for (const { drawings } of found.sheets) expect(drawings).toMatchObject([{ drawing: { chart: { shapes: [{ from: [0.25, 0.5], drawing: { name: 'Box' } }] } } }]);
+
+  const vml = '<xml xmlns:v="urn:schemas-microsoft-com:vml"><v:shape id="button"/></xml>', kept = '/xl/drawings/vmlDrawing1.vml';
+  const file = await read({ sheet: '<sheetData/><legacyDrawing r:id="rId9"/>', more: (target) => {
+    target.set(kept, 'application/vnd.openxmlformats-officedocument.vmlDrawing', vml);
+    target.relate('/xl/worksheets/sheet1.xml', 'vmlDrawing', kept, { id: 'rId9' });
+  } });
+  const noted: Sheet = createSheet('Notes', 'notes', undefined, { comments: [{ id: 'a', cell: 'A1', text: richText('a note') }] });
+  const written = Package.read(await xlsx.write!({ ...file, sheets: [noted, ...file.sheets] }));
+  const boxes = written.names.filter((name) => name.endsWith('.vml')).map((name) => decodeXml(written.data(name)!));
+  expect(boxes.map((text) => [text.includes('button'), text.includes('Note')])).toEqual(expect.arrayContaining([[true, false], [false, true]]));
 });

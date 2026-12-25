@@ -10,7 +10,7 @@ import { columnName, intersection } from '../refs.ts';
 import { changedFormat } from './formats.ts';
 import { changeLines, infoAt, limitOf, linesIn, type Axis, type Lines } from './lines.ts';
 import { formatOf, internFormat } from '../format.ts';
-import { cellWith, nothing, putCells, select, selected, valuesOf, type CellChange, type EditContext, type SheetCommand, type SheetSelection } from './selection.ts';
+import { cellWith, nothing, putCells, select, selected, usedPart, valuesOf, type CellChange, type EditContext, type SheetCommand, type SheetSelection } from './selection.ts';
 import { deleteLines, insertLines } from './structure.ts';
 import { tablesOf } from './table-cells.ts';
 
@@ -93,9 +93,9 @@ export interface SubtotalOptions extends EditContext {
 // Puts a row with subtotals behind each group of the selected list, and one for all at its end. Not in tables.
 export function addSubtotals(workbook: Workbook, selection: SheetSelection, options: SubtotalOptions): SheetCommand {
   const { by, columns, function: what = 'sum', header = true, replace = true, pages = false, label = (group) => `${group} Total`, total = 'Grand Total' } = options;
-  const { index, sheet, ranges: [whole] } = selected(workbook, selection);
-  if (tablesOf(sheet).some(({ range }) => intersection(range, whole!)) || !columns.length) return nothing(selection);
-  const start = replace ? removeSubtotals(workbook, selection) : nothing(selection), base = applyAll(workbook, start.ops), range = selected(base, start.selection).ranges[0]!, first = range.top + (header ? 1 : 0);
+  const { index, sheet, ranges } = selected(workbook, selection), whole = usedPart(sheet, ranges[0]!);
+  if (!whole || tablesOf(sheet).some(({ range }) => intersection(range, whole)) || !columns.length) return nothing(selection);
+  const list = select(index, whole), start = replace ? removeSubtotals(workbook, list) : nothing(list), base = applyAll(workbook, start.ops), range = selected(base, start.selection).ranges[0]!, first = range.top + (header ? 1 : 0);
   const own = base.sheets[index]!, isTotal = totalRow(own, range), values = valuesOf(base, start.ops.length ? { } : options);
   const valueAt = (row: number): Scalar | undefined => values.value(index, row, by) ?? plainValue(own.grid.cell(row, by)?.value);
   const groups: { from: number; to: number; name: string }[] = [];

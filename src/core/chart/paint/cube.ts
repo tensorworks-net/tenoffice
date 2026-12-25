@@ -2,7 +2,7 @@
 // labels take.
 import type { Point } from '../../drawing/geometry/path.ts';
 import type { ShapeLook } from '../../drawing/model.ts';
-import { union } from '../../paint/bounds.ts';
+import { intersects, union } from '../../paint/bounds.ts';
 import type { Item, Rect } from '../../paint/scene.ts';
 import type { CharacterProps } from '../../text/properties.ts';
 import type { Axis, ChartTitle, TickMark } from '../model.ts';
@@ -206,7 +206,7 @@ const isWithin = (part: number): boolean => part > -1e-6 && part < 1 + 1e-6;
 
 // ---- axes ----
 
-const GAP = 6, TICKS = { major: 3, minor: 2 } as const, TITLE_GAP = 3, SHORTEST = 4;
+const GAP = 6, FARTHEST_GAP = 60, TICKS = { major: 3, minor: 2 } as const, TITLE_GAP = 3, SHORTEST = 4;
 
 export interface Placed {
   readonly items: readonly Item[];
@@ -215,6 +215,7 @@ export interface Placed {
 
 export function drawCubeAxes(cube: Cube, kit: Kit): Placed[] {
   const { projection: { at, size } } = cube, middle = at([size[0] / 2, size[1] / 2, size[2] / 2]);
+  const taken: Rect[] = []; // by the labels of the axes before
   return cube.axes.flatMap(({ axis, scale, labels, along, from, to }) => {
     if (axis.hidden) return [];
     const [a, b] = [at(from), at(to)], source: ChartElement = { element: 'axis', axis: axis.id }, look = combine(kit.auto.axis, axis);
@@ -233,10 +234,17 @@ export function drawCubeAxes(cube: Cube, kit: Kit): Placed[] {
     ticks(axis.minorTicks ?? 'none', TICKS.minor, true);
     ticks(axis.majorTicks ?? 'cross', TICKS.major, false);
 
-    const written = labels.placed.filter(({ at: part }) => isWithin(part)).map(({ at: part, label }) => beside(label, labels.angle, place(part), out, GAP));
+    // Where two axes meet, the names of the series give way.
+    const clear = (label: Label, at: Point): Placed => {
+      let gap = GAP, found = beside(label, labels.angle, at, out, gap);
+      while (along === 2 && gap < FARTHEST_GAP && taken.some((box) => intersects(box, found.box))) found = beside(label, labels.angle, at, out, gap += 2);
+      return found;
+    };
+    const written = labels.placed.filter(({ at: part }) => isWithin(part)).map(({ at: part, label }) => clear(label, place(part)));
     for (const { offset, room, spans } of labels.groups?.levels ?? []) {
       for (const { from: start, to: end, label } of spans) written.push(beside(label, 0, place((start + end) / 2), out, GAP + offset + (room - label.height) / 2));
     }
+    taken.push(...written.map(({ box }) => box));
     // Titles go on the far side of the labels.
     const line: Rect = { x: Math.min(a[0], b[0]), y: Math.min(a[1], b[1]), width: Math.abs(a[0] - b[0]), height: Math.abs(a[1] - b[1]) };
     const reach = written.reduce((bounds, { box }) => union(bounds, box), cube.table && along === 0 ? union(line, cube.table.box) : line);

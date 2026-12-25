@@ -115,9 +115,6 @@ export function property<P, K extends keyof P>(
   };
 }
 
-// The same for codes that are only read, because a newer one that says it better is written.
-export const old = <P>(codec: Codec<P>): Codec<P> => ({ read: codec.read });
-
 export const flag = <P>(key: KeysOf<P, boolean>): Codec<P> =>
   property<P, KeysOf<P, boolean>>(key, (value) => (value.u8() !== 0) as P[KeysOf<P, boolean>], (value) => [value ? 1 : 0]);
 

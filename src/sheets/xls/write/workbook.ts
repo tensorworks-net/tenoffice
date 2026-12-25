@@ -1,15 +1,20 @@
 // A workbook as an Excel 97 file: a compound file with the stream of records. The sheets are written first, because what
 // stands in front of them (texts, formats, names) is known only then.
+import type { WriteOptions } from '../../../core/document/document.ts';
 import { writeOleProperties } from '../../../core/document/ole-properties.ts';
+import { writeHiddenProperties } from '../../../core/ole/encrypted-summary.ts';
 import { writeCfb, type CfbSource } from '../../../core/package/cfb.ts';
+import { newRc4, sealWorkbook } from '../../../core/package/crypto/binary.ts';
 import { ArtNumbers, ArtPictureStore, writeGroupContainer } from '../../../core/ole/art/index.ts';
 import type { SheetTable, Workbook } from '../../model.ts';
 import { writeEmbedded } from '../embedded.ts';
 import { HeaderPictureWriter } from '../header-pictures.ts';
+import { HIDDEN_PROPERTIES } from '../names.ts';
 import { GLOBALS, RECORD, RecordWriter, writeBof } from '../records.ts';
 import { writeLong, writeShort } from '../text.ts';
-import { Kept } from './kept.ts';
+import { Kept, MACROS } from './kept.ts';
 import { LinkTable } from './links.ts';
+import { countLosses, Losses } from './losses.ts';
 import { Palette } from './palette.ts';
 import { writeChartStream } from './charts.ts';
 import { writeSheet, type SheetTarget } from './sheet.ts';
@@ -25,31 +30,39 @@ const STATES = ['visible', 'hidden', 'veryHidden'];
 // What macros call the workbook.
 const codeName = ({ extra = '' }: Workbook): string => /codeName="([^"]+)"/.exec(extra)?.[1] ?? 'ThisWorkbook';
 
-export function writeWorkbook(workbook: Workbook): Uint8Array<ArrayBuffer> {
+export function writeWorkbook(workbook: Workbook, { password, onWarning }: WriteOptions = {}): Uint8Array<ArrayBuffer> {
+  const lock = password ? newRc4(password) : undefined, losses = new Losses();
   const embedded: [name: string, content: CfbSource][] = [];
-  const { stream, storages } = writeStream(workbook, (data, program) => {
+  const { stream, storages } = writeStream(workbook, losses, lock?.header, (data, program) => {
     embedded.push([`MBD${(embedded.length + 1).toString(16).toUpperCase().padStart(8, '0')}`, writeEmbedded(data, program)]);
     return embedded.length;
   });
-  return writeCfb({ clsid: EXCEL, entries: [['Workbook', stream], ...embedded, ...storages, ...writeOleProperties(workbook.properties)] });
+  if (lock && Object.values(workbook.kept?.parts ?? {}).some(({ type }) => type === MACROS)) losses.add('macros');
+  if (onWarning) losses.tell(onWarning);
+  const properties = lock ? writeHiddenProperties(workbook.properties, HIDDEN_PROPERTIES, lock.cipher) : writeOleProperties(workbook.properties);
+  return writeCfb({ clsid: EXCEL, entries: [['Workbook', lock ? sealWorkbook(stream, lock.cipher) : stream], ...embedded, ...storages, ...properties] });
 }
 
-function writeStream(workbook: Workbook, embed: SheetTarget['embed']): { readonly stream: Uint8Array; readonly storages: CfbSource['entries'] } {
+// `encryption` says how the stream is going to be encrypted.
+function writeStream(workbook: Workbook, losses: Losses, encryption: Uint8Array | undefined, embed: SheetTarget['embed']): { readonly stream: Uint8Array; readonly storages: CfbSource['entries'] } {
   const { sheets, activeSheet = 0, calculation, protection } = workbook;
-  const palette = new Palette(workbook), styles = new StyleTable(workbook, palette), strings = new StringTable(), links = new LinkTable(workbook, sheets);
+  const palette = new Palette(workbook), styles = new StyleTable(workbook, palette, losses), strings = new StringTable(), links = new LinkTable(workbook, sheets, losses);
   const tables = new Map<SheetTable, number>();
   for (const table of sheets.flatMap(({ tables = [] }) => tables)) tables.set(table, tables.size + 1);
   const body = new RecordWriter(), places: SheetTarget['places'] = [], starts: number[] = [];
   const pictures = new ArtPictureStore(workbook.media), numbers = new ArtNumbers();
   const kept = new Kept(workbook, (code) => styles.code(code)), headerPictures = new HeaderPictureWriter(workbook.media);
   const target: SheetTarget = {
-    records: body, styles, strings, links, palette, workbook, places, tableNumber: (table) => tables.get(table) ?? 0,
+    records: body, styles, strings, links, losses, palette, workbook, places, tableNumber: (table) => tables.get(table) ?? 0,
     art: { pictures, numbers }, kept, headerPictures, embed, chart: (chart, frame, sheet) => writeChartStream(target, chart, frame, sheet),
   };
   sheets.forEach((sheet, i) => {
     starts.push(body.out.length);
+    losses.where = sheet.name;
+    countLosses(losses, sheet, workbook.kept?.format);
     writeSheet(target, sheet, i);
   });
+  losses.where = undefined;
 
   // The names may still ask for fonts, colors and other sheets, so their records are made before the lists of those
   const names = new RecordWriter();
@@ -57,6 +70,7 @@ function writeStream(workbook: Workbook, embed: SheetTarget['embed']): { readonl
 
   const records = new RecordWriter(), { out } = records;
   writeBof(records, GLOBALS);
+  if (encryption) records.record(RECORD.FilePass, (out) => out.u16(1).bytes(encryption));
   records.value(RECORD.InterfaceHdr, UNICODE);
   records.value(RECORD.Mms, 0);
   records.record(RECORD.InterfaceEnd);

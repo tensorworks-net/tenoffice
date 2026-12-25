@@ -12,7 +12,7 @@ import { themeFont } from '../resolve/run.ts';
 import { PICTURE_BULLETS } from './anchored.ts';
 import { Bytes } from './bytes.ts';
 import type { WriteContext } from './context.ts';
-import { ASSOCIATED, ASSOCIATED_STRINGS, MACROS, PARTS, STORIES, VBA, type Part, type Story as StoryName } from './fib.ts';
+import { ASSOCIATED, ASSOCIATED_STRINGS, MACROS, NOBODY, PARTS, STORIES, VBA, type Part, type Story as StoryName } from './fib.ts';
 import { writeFonts } from './fonts.ts';
 import { writePages, type Formatted } from './pages.ts';
 import { writePlc, writeStrings } from './plc.ts';
@@ -44,7 +44,7 @@ export function write(document: WordDocument, isTemplate = false, { password, on
   const colors: ColorContext = { theme: document.theme.colors, ...(settings.colorMap && { map: settings.colorMap }) };
 
   // ---- what formatting refers to ----
-  const fonts = new Map<string, number>(), authors = new Map([['Unknown', 0]]), places = placeStyles(document.styles), styleNumbers = new Map(places.flatMap((place, i) => (place?.id === undefined ? [] : [[place.id, i]])));
+  const fonts = new Map<string, number>(), authors = new Map([[NOBODY, 0]]), places = placeStyles(document.styles), styleNumbers = new Map(places.flatMap((place, i) => (place?.id === undefined ? [] : [[place.id, i]])));
   const listNumbers = new Map(Object.keys(document.lists).map((id, i) => [id, i + 1]));
   const numberIn = (all: Map<string, number>, name: string): number => {
     if (!all.has(name)) all.set(name, all.size);

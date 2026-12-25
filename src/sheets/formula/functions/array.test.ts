@@ -22,5 +22,6 @@ test('sorting and filtering', () => check({
 const SALES = { A1: 'Year', B1: 'Kind', C1: 'Sales', A2: 2023, B2: 'x', C2: 1, A3: 2024, B3: 'y', C3: 2, A4: 2023, B4: 'y', C4: 4, A5: 2024, B5: 'x', C5: 8 };
 test('grouping', () => check({
   'GROUPBY(A2:A5,C2:C5,SUM)': [[2023, 5], [2024, 10], ['Total', 15]], 'GROUPBY(B2:B5,C2:C5,LAMBDA(v,MAX(v)),,0,-2)': [['x', 8], ['y', 4]], 'GROUPBY(A1:A5,C1:C5,SUM,3,0)': [['Year', 'Sales'], [2023, 5], [2024, 10]],
+  'GROUPBY(A1:A5,C1:C5,SUM,,0)': [[2023, 5], [2024, 10]], 'TAKE(GROUPBY(A1:B5,C1:C5,SUM),2)': [['Year', 'Kind', 'Sales'], [2023, 'x', 1]],
   'PIVOTBY(A2:A5,B2:B5,C2:C5,SUM,,0,,0)': [['', 'x', 'y'], [2023, 1, 4], [2024, 8, 2]], 'PIVOTBY(A2:A5,B2:B5,C2:C5,SUM)': [['', 'x', 'y', 'Total'], [2023, 1, 4, 5], [2024, 8, 2, 10], ['Total', 9, 6, 15]],
 }, SALES));

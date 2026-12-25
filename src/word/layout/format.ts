@@ -1,7 +1,7 @@
 // What the flow has to know about each block of a text, with all styles applied: made by `source.ts`, used everywhere
 // else in the layout.
 import type { Paint } from '../../core/paint/scene.ts';
-import type { LayoutParagraph, TextStyle } from '../../core/text/layout.ts';
+import type { LayoutOptions, LayoutParagraph, TextStyle } from '../../core/text/layout.ts';
 import type { BorderLine, ParagraphProps } from '../../core/text/properties.ts';
 import type { RichText } from '../../core/text/text.ts';
 import type { ClearingBreak, CellProps, FrameProps, InlineDrawing, Note, RowProps, Table, TableProps, WordEmbed } from '../model.ts';
@@ -32,7 +32,8 @@ export interface ParagraphFormat {
   readonly shading?: Paint;
   readonly frame?: FrameProps;
   readonly floats: readonly { readonly offset: number; readonly drawing: InlineDrawing }[];
-  readonly clears: readonly { readonly offset: number; readonly side: ClearingBreak['side'] }[]; // line breaks after which the text goes on below what floats
+  // line breaks after which the text goes on below what floats
+  readonly clears: readonly { readonly offset: number; readonly side: ClearingBreak['side'] }[];
   readonly notes: readonly { readonly offset: number; readonly note: Note }[];
   readonly changed?: boolean;              // has tracked changes: there is a bar beside its lines
 }
@@ -60,6 +61,7 @@ export interface CellFormat {
   readonly props: CellProps;               // the borders are those of the cell's own four sides
   readonly margins: Edges;
   readonly shading?: Paint;
+  readonly vertical?: NonNullable<LayoutOptions['vertical']>; // it will be turned to run down, by itself or with the page
   readonly story: Story;
 }
 
@@ -76,7 +78,8 @@ export interface PageFacts {
   readonly pages: number | undefined;      // unknown until all have been laid out
   readonly section: number;
   readonly sectionPages: number | undefined;
-  readonly styled?: ((style: string, last: boolean, number: boolean) => string | undefined) | undefined; // in headers: the text on this page, or before it, in a style (or its number)
+  // in headers: the text on this page, or before it, in a style (or its number)
+  readonly styled?: ((style: string, last: boolean, number: boolean) => string | undefined) | undefined;
   noteNumber(note: Note): string;
   readonly notesByPage: boolean;           // which depends on the page, for they are counted anew on each
   sizeOf(object: WordEmbed, style: TextStyle, width: number): Extents | undefined; // of one that takes room in the line

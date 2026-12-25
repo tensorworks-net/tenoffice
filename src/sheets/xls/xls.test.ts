@@ -50,6 +50,11 @@ test('formulas', async () => {
   expect(formulas.map((_, i) => grid.cell(i, 5)?.formula)).toEqual(formulas);
 });
 
+test('names that have become cells since, and names that nobody defined', async () => {
+  const { names } = await again(book(() => {}, {}, { names: [{ name: 'TAX2024', formula: 'One!$A$1' }, { name: 'nothing', formula: '' }] }));
+  expect(names).toMatchObject([{ name: '_TAX2024', formula: 'One!$A$1' }, { name: 'nothing', formula: '#NAME?' }]);
+});
+
 test('array formulas and data tables', async () => {
   const { grid } = await sheetAgain((grid) => {
     for (let i = 0; i < 3; i++) grid.cell(i, 0, { value: i, ...(i === 0 && { formula: 'B1:B3*2', array: 'A1:A3' }) });
@@ -169,4 +174,30 @@ test('any damage is a refusal or a warning', async () => {
       expect(error).toBeInstanceOf(DocumentError);
     }
   }
+});
+
+test('a password, which hides the properties too', async () => {
+  const workbook = { ...book((grid) => { for (let i = 0; i < 3000; i++) grid.cell(i, 0, { value: `text ${i}` }); }), properties: { title: 'Secret plans' } };
+  const file = await xls.write!(workbook, { password: 'pâss' }), storage = readCfb(file);
+  await expect(xls.read!(file)).rejects.toThrow(DocumentError);
+  await expect(xls.read!(file, { password: 'other' })).rejects.toThrow(DocumentError);
+  expect([...storage.entries.values()].some((entry) => 'read' in entry && new TextDecoder('latin1').decode(entry.read()).includes('Secret'))).toBe(false);
+  const { sheets, properties } = await xls.read!(file, { password: 'pâss' });
+  expect([sheets[0]!.grid.cell(2999, 0)?.value, sheets[1]!.name, properties.title]).toEqual(['text 2999', 'Two', 'Secret plans']);
+});
+
+test('what does not fit is told', async () => {
+  const warnings: string[] = [], workbook = book((grid) => {
+    grid.cell(0, 0, { value: 3, formula: `LEN("${'x'.repeat(300)}")` });
+    grid.cell(1, 0, { value: 4, formula: 'A70001+3' });
+    grid.cell(0, 300, { value: 1 });
+    grid.cell(70_000, 0, { value: 1 });
+    grid.cell(70_001, 0, { value: 1 });
+  }, { merges: ['A1:B1', 'A70000:B70000'] });
+  await xls.write!(workbook, { onWarning: ({ message, where }) => warnings.push(`${where}: ${message}`) });
+  expect(warnings).toEqual([
+    'One: Cells beyond row 65,536 or column IV, where this format ends: 3',
+    'One: Merges, links, notes, rules, tables and drawings beyond row 65,536 or column IV, where this format ends: 1',
+    'One: Formulas that cannot be written in this format, only their results: 2',
+  ]);
 });

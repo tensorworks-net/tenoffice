@@ -1,0 +1,223 @@
+import { expect, test } from 'vitest';
+import { isParagraph, type Embed, type Paragraph, type RichText } from '../../core/text/text.ts';
+import type { FieldStart, InlineDrawing, MathEmbed, Note, Ruby, SectionProps, Table, WordDocument } from '../model.ts';
+import { labelsOf, resolveParagraph, resolveRun } from '../resolve/index.ts';
+import { read as readFile, readFragment } from './read.ts';
+
+const FONTS = '{\\fonttbl{\\f0\\fswiss Arial;}{\\f1\\froman\\fcharset204 Times{\\*\\falt Tinos};}{\\f2\\fnil\\fcharset128 MS Mincho;}{\\f3\\ftech\\fcharset2 Symbol;}{\\f4\\fcharset177 David;}}';
+const bytes = (source: string): Uint8Array => Uint8Array.from(source, (letter) => letter.charCodeAt(0));
+const read = (body: string, header = ''): WordDocument => readFile(bytes(`{\\rtf1\\ansi\\ansicpg1252\\deff0${FONTS}{\\colortbl;\\red255\\green0\\blue0;\\red0\\green0\\blue255;}${header}${body}}`));
+
+const paragraphs = ({ blocks }: RichText): Paragraph[] => blocks.filter(isParagraph);
+const textOf = ({ content }: Paragraph): string => content.map(({ text, embed }) => text ?? `<${embed!.type}>`).join('');
+const texts = (text: RichText): string[] => paragraphs(text).map(textOf);
+const first = (body: string, header?: string): Paragraph => paragraphs(read(body, header).body)[0]!;
+const props = (body: string): unknown => first(`\\pard\\plain ${body}`).content[0]!.props;
+const embedIn = <T extends Embed>(body: string, type: string): T => first(body).content.find(({ embed }) => embed?.type === type)!.embed as T;
+
+// ---- characters ----
+
+test('text in the code pages of its fonts', () => {
+  expect(first("caf\\'e9 {\\f1\\'cf\\'f0}{\\f2\\'82\\'a0\\'83\\\\}{\\f4\\'f9}").content.map(({ text }) => text).join('')).toBe('café Прあソש');
+});
+
+test('Unicode with what stands in for it', () => {
+  expect(texts(read("\\u1055?\\u8364\\'80{\\uc0\\u65 b}{\\uc2\\u-10179 xx\\u-8704 xxc}\\uc1{\\upr{no}{\\*\\ud{yes}}}").body)).toEqual(['П€Ab😀cyes']);
+});
+
+test('signs and breaks', () => {
+  expect(texts(read("a\\tab b\\line c\\~d\\_e\\-f\\emdash\\ldblquote\\page\\column\\{\\}\\\\").body)).toEqual(['a\tb\vc\u00a0d\u2011e\u00adf—“\f\x0e{}\\']);
+});
+
+test('symbols are in the private place of their font', () => {
+  expect(first("{\\f3\\'b7}").content[0]).toMatchObject({ text: '\uf0b7', props: { font: { symbol: 'Symbol' } } });
+});
+
+test('formatting ends with its group', () => {
+  expect(first('a{\\b b{\\i c}\\b0 d}e').content.map(({ text, props: { bold, italic } }) => [text, bold, italic])).toEqual([['a', undefined, undefined], ['b', true, undefined], ['c', true, true], ['de', undefined, undefined]]);
+});
+
+test('sizes, colors, lines and places', () => {
+  expect(props('\\fs30\\cf1\\ulwave\\ulc2\\expndtw20\\super\\charscalex150\\kerning20\\strikel\\scaps a')).toMatchObject({ size: 15, color: { rgb: 'FF0000' }, underline: 'wave', underlineColor: { rgb: '0000FF' }, spacing: 1, script: 'super', scale: 1.5, caps: 'small' });
+  expect(props('\\highlight1\\up6\\lang1031 a')).toMatchObject({ highlight: { rgb: 'FF0000' }, raise: 3, language: 'de-DE' });
+});
+
+test('the color of a theme that the file does not have is the one that stands beside it', () => {
+  const { content } = readFile(bytes(`{\\rtf1${FONTS}{\\colortbl;\\caccentone\\ctint255\\cshade191\\red47\\green84\\blue150;}\\cf1 a}`)).body.blocks[0] as Paragraph;
+  expect(content[0]!.props.color).toEqual({ rgb: '2F5496' });
+});
+
+test('tracked changes have their authors', () => {
+  const { content } = first('{\\revised\\revauth1\\revdttm-1540159386 a}{\\deleted\\revauthdel1 b}', '{\\*\\revtbl{Unknown;}{Ann;}}');
+  expect(content[0]!.props.inserted).toMatchObject({ author: 'Ann' });
+  expect(content[1]!.props.deleted).toMatchObject({ author: 'Ann' });
+});
+
+// ---- styles and paragraphs ----
+
+test('what a style says is not said again', () => {
+  const document = read('\\pard\\plain\\s1\\sb240\\b\\fs32 a\\par\\pard\\plain\\s1\\sb120\\b0\\fs32 b\\par', '{\\stylesheet{\\snext0 Normal;}{\\s1\\sbasedon0\\snext0\\sb240\\b\\fs32 heading 1;}{\\*\\cs2\\additive\\i Emphasis;}}'), [one, two] = paragraphs(document.body);
+  expect(document.styles).toMatchObject({ Normal: { name: 'Normal' }, Heading1: { name: 'heading 1', basedOn: 'Normal', next: 'Normal', paragraph: { spaceBefore: 12 }, character: { bold: true, size: 16 } } });
+  expect([one!.props, one!.content[0]!.props]).toEqual([{ style: 'Heading1' }, {}]);
+  expect([two!.props, two!.content[0]!.props]).toEqual([{ style: 'Heading1', spaceBefore: 6 }, { bold: false, boldComplex: false }]);
+});
+
+test('paragraphs: indents, spacing, tabs, borders', () => {
+  expect(first('\\pard\\li720\\fi-360\\ri100\\sa120\\sl360\\slmult1\\qj\\keepn\\tqr\\tldot\\tx1440\\brdrb\\brdrdb\\brdrw15\\brsp20\\brdrcf1\\cbpat2 a').props).toMatchObject({
+    indentStart: 36, indentFirst: -18, indentEnd: 5, spaceAfter: 6, lineSpacing: { multiple: 1.5 }, align: 'justify', keepWithNext: true, tabs: [{ at: 72, align: 'end', leader: 'dot' }],
+    borderBottom: { style: 'double', width: 0.75, space: 1, color: { rgb: 'FF0000' } }, shading: { fill: { rgb: '0000FF' } },
+  });
+  expect(first('\\pard\\sl-240 a').props.lineSpacing).toEqual({ exactly: 12 });
+});
+
+test('\\pard and \\plain go back to what is usual', () => {
+  const [one, two] = paragraphs(read('\\qc\\b a\\par\\pard\\plain b\\par').body);
+  expect(one!.props.align).toBe('center');
+  expect([two!.props, two!.content[0]!.props.bold]).toEqual([{}, undefined]);
+});
+
+// ---- lists ----
+
+const LISTS = "{\\*\\listtable{\\list\\listtemplateid1{\\listlevel\\levelnfc0\\levelstartat1{\\leveltext\\'02\\'00.;}{\\levelnumbers\\'01;}\\fi-360\\li720}{\\listlevel\\levelnfc4\\levelstartat1{\\leveltext\\'04\\'00.\\'01);}{\\levelnumbers\\'01\\'03;}\\fi-360\\li1440}\\listid7}}{\\*\\listoverridetable{\\listoverride\\listid7\\listoverridecount0\\ls1}{\\listoverride\\listid7\\listoverridecount1{\\lfolevel\\listoverridestartat\\levelstartat5}\\ls2}}";
+const labels = (document: WordDocument): (string | undefined)[] => document.body.blocks.map((_, i) => labelsOf(document, document.body).paragraphs.get(i)?.text);
+
+test('lists with levels, and one that starts elsewhere', () => {
+  const document = read('{\\pard\\ls1{\\listtext 1.\\tab}a\\par}{\\pard\\ls1\\ilvl1\\li1440\\fi-360{\\listtext x}b\\par}{\\pard\\ls1 c\\par}{\\pard\\ls2 d\\par}', LISTS);
+  expect(texts(document.body)).toEqual(['a', 'b', 'c', 'd']);
+  expect(labels(document)).toEqual(['1.', '1.a)', '2.', '5.']);
+  // What the list says already is not said again, and what a paragraph does not say is zero.
+  expect(paragraphs(document.body).map(({ props }) => props)).toEqual([{ list: { id: '1', level: 0 }, indentStart: 0, indentFirst: 0 }, { list: { id: '1', level: 1 } }, { list: { id: '1', level: 0 }, indentStart: 0, indentFirst: 0 }, { list: { id: '2', level: 0 }, indentStart: 0, indentFirst: 0 }]);
+});
+
+test('lists as Word 6 had them', () => {
+  const pn = "{\\*\\pn\\pnlvlbody\\pndec\\pnstart3\\pnindent360{\\pntxta )}}", document = read(`{\\pard${pn}\\li360\\fi-360{\\pntext 3)\\tab}a\\par}{\\pard${pn}\\li360\\fi-360{\\pntext 4)\\tab}b\\par}{\\pard{\\*\\pn\\pnlvlblt\\pnf3\\pnindent360{\\pntxtb\\'b7}}{\\pntext x}c\\par}`);
+  expect(labels(document)).toEqual(['3)', '4)', '\uf0b7']);
+});
+
+// ---- tables ----
+
+const tableIn = (body: string): Table => read(body).body.blocks.find(({ type }) => type === 'table') as unknown as Table;
+const cellsOf = (table: Table): string[][] => table.rows.map(({ cells }) => cells.map(({ content }) => texts(content).join('/')));
+
+test('a table: columns, borders, joined cells', () => {
+  const table = tableIn('\\trowd\\trgaph100\\trleft0\\trhdr\\clvmgf\\clbrdrt\\brdrs\\brdrw10\\cellx1000\\clcbpat1\\clvertalc\\cellx3000\\pard\\intbl a\\cell b\\par c\\cell\\row\\trowd\\trgaph100\\trleft0\\clvmrg\\cellx1000\\cellx2000\\cellx3000\\pard\\intbl\\cell d\\cell e\\cell\\row\\pard x');
+  expect(cellsOf(table)).toEqual([['a', 'b/c'], ['', 'd', 'e']]);
+  expect(table.columns).toEqual([50, 50, 50]);
+  expect(table.rows[0]!.props.header).toBe(true);
+  expect(table.rows[0]!.cells.map(({ props }) => props)).toMatchObject([{ merge: 'start', borders: { top: { style: 'single', width: 0.5 } } }, { span: 2, shading: { fill: { rgb: 'FF0000' } }, verticalAlign: 'center' }]);
+  expect(table.rows[1]!.cells[0]!.props.merge).toBe('continue');
+});
+
+test('a table in a cell', () => {
+  const table = tableIn('\\pard\\intbl a\\par\\pard\\intbl\\itap2 b\\nestcell c\\nestcell{\\*\\nesttableprops\\trowd\\cellx500\\cellx1000\\nestrow}{\\nonesttables\\par}\\pard\\intbl d\\cell\\trowd\\cellx3000\\row'), inner = table.rows[0]!.cells[0]!.content.blocks;
+  expect(inner.map(({ type }) => type)).toEqual(['paragraph', 'table', 'paragraph']);
+  expect(cellsOf(inner[1] as unknown as Table)).toEqual([['b', 'c']]);
+});
+
+test('a table whose last row is not ended', () => {
+  expect(cellsOf(tableIn('\\trowd\\cellx1000\\cellx2000\\intbl a\\cell b\\cell'))).toEqual([['a', 'b']]);
+});
+
+// ---- sections ----
+
+test('sections with their pages, columns and headers', () => {
+  const document = read('\\paperw12240\\margl1440\\sectd\\sbknone\\cols2\\colsx400{\\header top\\par}{\\footerf last\\par}a\\sect\\sectd\\lndscpsxn\\pgwsxn15840\\pghsxn12240 b'), [one, two] = paragraphs(document.body), section = one!.props.section as SectionProps;
+  expect(section).toMatchObject({ width: 612, columns: { count: 2, gap: 20 } });
+  expect(texts(document.headers[section.headers!.default!]!)).toEqual(['top']);
+  expect(texts(document.headers[section.footers!.first!]!)).toEqual(['last']);
+  expect(document.section).toMatchObject({ width: 792, height: 612, landscape: true });
+  expect(two!.props.section).toBeUndefined();
+});
+
+// ---- what is in the text ----
+
+test('fields, links and bookmarks', () => {
+  expect(first('{\\field{\\*\\fldinst{PAGE }}{\\fldrslt 3}}').content.map(({ text, embed }) => text ?? embed!.type)).toEqual(['fieldStart', '3', 'fieldEnd']);
+  expect(embedIn<FieldStart>('{\\field{\\*\\fldinst{PAGE }}{\\fldrslt 3}}', 'fieldStart').instruction.trim()).toBe('PAGE');
+  expect(first('{\\field{\\*\\fldinst HYPERLINK "https://a.org/" \\\\l "x" \\\\o "tip"}{\\fldrslt b}}').content).toMatchObject([{ text: 'b', props: { link: { url: 'https://a.org/', anchor: 'x', tooltip: 'tip' } } }]);
+  expect(first('{\\*\\bkmkstart n}a{\\*\\bkmkend n}').content.map(({ embed }) => embed?.type)).toEqual(['bookmarkStart', undefined, 'bookmarkEnd']);
+});
+
+test('a form field', () => {
+  expect(embedIn<FieldStart>('{\\field{\\*\\fldinst{FORMCHECKBOX}{\\*\\formfield{\\fftype1\\ffres1\\ffhps20{\\*\\ffname Check}{\\*\\ffhelptext "Help"}\\ffdefres0}}}{\\fldrslt}}', 'fieldStart').form).toMatchObject({ type: 'checkbox', name: 'Check', checked: true, default: false, extra: '<w:helpText w:type="text" w:val="&quot;Help&quot;"/>' });
+});
+
+test('notes and comments', () => {
+  const document = read('a{\\super\\chftn}{\\footnote\\pard\\plain{\\super\\chftn} note}{\\super *}{\\footnote\\ftnalt\\pard\\plain * end}{\\*\\atrfstart 1}b{\\*\\atrfend 1}{\\*\\atnid AB}{\\*\\atnauthor Ann}\\chatn{\\*\\annotation{\\*\\atnref 1}\\pard\\plain why}'), notes = paragraphs(document.body)[0]!.content.flatMap(({ embed }) => (embed && /note$/.test(embed.type) ? [embed as Note] : []));
+  expect(notes.map(({ type, mark, content }) => [type, mark, texts(content)])).toEqual([['footnote', undefined, ['<noteMark> note']], ['endnote', '*', ['* end']]]);
+  expect(Object.values(document.comments)).toMatchObject([{ author: 'Ann', initials: 'AB' }]);
+  expect(texts(Object.values(document.comments)[0]!.content)).toEqual(['why']);
+});
+
+const PNG = '89504e470d0a1a0a0000000d4948445200000001000000010804000000b51c0c020000000b4944415478da6364600000000600023081d02f0000000049454e44ae426082';
+test('a picture, cut and scaled, once though it comes in two forms', () => {
+  const document = read(`{\\*\\shppict{\\pict\\picscalex50\\picscaley100\\piccropl100\\picwgoal1000\\pichgoal500\\pngblip ${PNG}}}{\\nonshppict{\\pict\\wmetafile8 0102}}`), { drawing } = paragraphs(document.body)[0]!.content[0]!.embed as InlineDrawing;
+  expect(paragraphs(document.body)[0]!.content.length).toBe(1);
+  expect(drawing).toMatchObject({ type: 'picture', frame: { width: 22.5, height: 25 }, image: { crop: { left: 0.1 } } });
+  expect(Object.values(document.media).map(({ type }) => type)).toEqual(['image/png']);
+});
+
+test('a picture that is cut by more than it has', () => {
+  const [{ embed } = {}] = first(`{\\pict\\picscalex-10\\picscaley-10\\piccropl1500\\piccropr1500\\picwgoal2000\\pichgoal400\\pngblip ${PNG}}`).content, { drawing } = embed as InlineDrawing;
+  expect(drawing).toEqual({ type: 'picture', id: '1', frame: { x: 0, y: 0, width: 5, height: 2 }, image: { type: 'image', media: 'image1.png' } });
+});
+
+test('a shape with text and a place', () => {
+  const { drawing, anchor } = embedIn<InlineDrawing>('{\\shp{\\*\\shpinst\\shpleft200\\shptop400\\shpright2200\\shpbottom1400\\shpbxcolumn\\shpbypara\\shpwr2\\shpwrk1{\\sp{\\sn shapeType}{\\sv 2}}{\\sp{\\sn fillColor}{\\sv 255}}{\\shptxt\\pard in\\par}}{\\shprslt{\\*\\do\\dobxcolumn}}}a', 'drawing');
+  expect(drawing).toMatchObject({ type: 'shape', geometry: { preset: 'roundRect' }, frame: { width: 100, height: 50 }, fill: { type: 'solid', color: { rgb: 'FF0000' } } });
+  expect(texts((drawing as { text?: RichText }).text!)).toEqual(['in']);
+  expect(anchor).toMatchObject({ x: { offset: 10 }, y: { offset: 20 }, wrap: 'square', wrapSide: 'left' });
+});
+
+test('a drawing of Word 6', () => {
+  expect(embedIn<InlineDrawing>('{\\*\\do\\dobxcolumn\\dobypara\\dprect\\dpx100\\dpy100\\dpxsize1000\\dpysize500\\dpfillfgcr255\\dpfillfgcg0\\dpfillfgcb0\\dpfillpat1\\dplinew15}a', 'drawing').drawing).toMatchObject({ type: 'shape', frame: { width: 50, height: 25 } });
+});
+
+test('a formula', () => {
+  expect(embedIn<MathEmbed>('{\\mmath{\\*\\moMath{\\mf{\\mnum{\\mr a}}{\\mden{\\mr b}}}}}', 'math').omml).toMatch(/<m:f>.*<m:num>.*a.*<m:den>.*b/s);
+});
+
+test('a phonetic guide', () => {
+  const { base, text } = embedIn<Ruby>("{\\field{\\*\\fldinst EQ \\\\* jc2 \\\\* hps10 \\\\o\\\\ad(\\\\s\\\\up 9(ka),X)}{\\fldrslt}}", 'ruby');
+  expect([texts(base), texts(text)]).toEqual([['X'], ['ka']]);
+});
+
+test('who wrote it, and the settings', () => {
+  const document = read('a', '{\\info{\\title T}{\\author Ann}{\\creatim\\yr2020\\mo2\\dy3\\hr4\\min5}{\\*\\category c}}{\\*\\userprops{\\propname k}\\proptype30{\\staticval v}}\\deftab567\\facingp ');
+  expect(document.properties).toMatchObject({ title: 'T', author: 'Ann', created: '2020-02-03T04:05:00Z', category: 'c', custom: { k: 'v' } });
+  expect(document.settings).toMatchObject({ defaultTabSize: 28.35, evenAndOddHeaders: true });
+});
+
+test('text without a size is 12 points large', () => {
+  const document = read('a');
+  expect(resolveRun(document, {}, resolveParagraph(document, {})).props).toMatchObject({ size: 12, font: { latin: 'Arial' } });
+});
+
+// ---- damage and pieces ----
+
+test('groups that are not known are passed over, if they say so', () => {
+  expect(texts(read('a{\\*\\unheardof b{c}}{\\unheardof d}\\unheardof5 e').body)).toEqual(['ade']);
+});
+
+test('what is cut off or closed too often is read as far as it goes', () => {
+  expect(texts(readFile(bytes('{\\rtf1 a\\par{\\b b')).body)).toEqual(['a', 'b']);
+  expect(texts(readFile(bytes('{\\rtf1 a}}}} b')).body)).toEqual(['a']);
+  expect(() => readFile(bytes('no rtf'))).toThrow('no Rich Text Format');
+});
+
+test('a piece for the clipboard is open if its last paragraph has no end', () => {
+  const isOpen = (body: string): (boolean | undefined)[] => paragraphs(readFragment(bytes(`{\\rtf1 ${body}}`)).body).map(({ open }) => open);
+  expect(isOpen('a\\par b')).toEqual([undefined, true]);
+  expect(isOpen('a\\par b\\par')).toEqual([undefined, undefined]);
+});
+
+test('the last paragraph looks as the file says, though nothing ends it', () => {
+  expect(first('\\pard\\qc a').props).toEqual({ align: 'center' });
+  expect(paragraphs(readFile(bytes('{\\rtf1\\pard\\qc a')).body)[0]!.props).toEqual({ align: 'center' });
+});
+
+test('groups in groups without end take no stack and little time', () => {
+  const start = performance.now();
+  for (const source of ['{'.repeat(300_000), '{\\b '.repeat(100_000), '\\trowd\\cellx9\\intbl a\\cell\\row'.repeat(3000), 'a{\\footnote '.repeat(2000), '{\\field{\\*\\fldinst '.repeat(3000), '{\\shp{\\*\\shpinst{\\shptxt '.repeat(1000), "\\u9999?".repeat(50_000)]) read(`${source}a`);
+  expect(performance.now() - start).toBeLessThan(10_000);
+});

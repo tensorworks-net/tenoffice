@@ -209,6 +209,27 @@ test('insets wider than the shape leave the place midway between them', () => {
   expect(matrix.slice(4)).toEqual([-10, 3]);
 });
 
+test('text that is flat is not turned with its shape', () => {
+  const scene3d = '<a:scene3d><a:camera prst="orthographicFront"><a:rot lat="0" lon="3600000" rev="0"/></a:camera></a:scene3d>';
+  const turned = (body: TextBody): boolean => paint(shape({ fill: red, text: richText('a'), body, scene3d }))
+    .some((item) => item.type === 'group' && Math.abs(item.transform?.[0] ?? 1) < 0.9 && flat(item.items).some(({ type }) => type === 'text'));
+  expect([turned({}), turned({ flat: true })]).toEqual([true, false]);
+});
+
+test('the picture of ink reaches beyond its frame, uncut', () => {
+  const items = paint({ type: 'ink', id: '1', frame: { x: 0, y: 0, width: 100, height: 10 }, data: 'a', image: { type: 'image', media: 'b', stretch: { left: -0.25, top: -1, right: -0.25, bottom: -1 } } });
+  expect(items.find((item) => item.type === 'image')).toMatchObject({ bounds: { x: -25, y: -10, width: 150, height: 30 } });
+  expect(items.some((item) => item.type === 'group' && item.clip)).toBe(false);
+});
+
+test('an overlay covers the fill in the form of the shape', () => {
+  const group = paint(shape({ fill: red, effects: { overlay: { fill: { type: 'solid', color: { rgb: '00FF00' } }, blend: 'multiply' } } }))
+    .find((item): item is GroupItem => item.type === 'group' && item.items.some((inner) => inner.type === 'group' && inner.blend));
+  const [first, over] = group!.items as [PathItem, GroupItem];
+  expect([colorOf(first), over.blend, colorOf(over.items[0] as PathItem)]).toEqual([[255, 0, 0, 1], 'multiply', [0, 255, 0, 1]]);
+  expect((over.items[0] as PathItem).path).toEqual(first.path);
+});
+
 test('links have their own color, or that of the text', () => {
   const link = (color?: 'text') => shapeParagraphs(richText([paragraph([run('x', { color: { rgb: 'FF0000' }, link: { url: 'https://example.com', ...(color && { color }) } })])]), { styles: [] }, environment)[0]!.paragraph.inlines[0]!;
   expect([link(), link('text')].map((inline) => 'style' in inline && inline.style.fill)).toEqual([solid(resolveColor({ theme: 'hlink' }, environment.colors)), solid([255, 0, 0, 1])]);

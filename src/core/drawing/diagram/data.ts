@@ -63,7 +63,7 @@ export const isEmpty = ({ element }: Point): boolean => element.children.length 
 // ---- walking the tree ----
 
 const TYPES: Readonly<Record<string, (point: Point) => boolean>> = {
-  all: () => true, node: isNode, norm: ({ type }) => type === 'node', nonNorm: ({ type }) => type !== 'node', asst: ({ type }) => type === 'asst', nonAsst: ({ type }) => type !== 'asst',
+  all: () => true, node: isNode, norm: ({ type }) => type === 'node', nonNorm: ({ type }) => type !== 'node', asst: ({ type }) => type === 'asst', nonAsst: ({ type }) => type === 'node',
   doc: ({ type }) => type === 'doc', parTrans: ({ type }) => type === 'parTrans', sibTrans: ({ type }) => type === 'sibTrans', pres: ({ type }) => type === 'pres',
 };
 

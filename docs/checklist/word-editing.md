@@ -66,7 +66,7 @@ What Word's own commands do, by its ribbon and its keyboard, as functions that g
 - [x] With tracking on, what is deleted stays and is marked, what is new is signed; one's own new text is just deleted
 - [x] Formatting of text, paragraphs, tables, rows, cells and sections remembers what it was
 - [x] Rows and columns that come, go and move; moved text as Word has it can be accepted and rejected
-- [~] Not recorded, as in Word: merging and splitting cells, text into a table and back, styles, lists, headers, comments, bookmarks. Not recorded though Word does: a section break put before a paragraph
+- [~] Not recorded, as in Word: merging and splitting cells, text into a table and back, styles, lists, headers, comments, bookmarks. Not recorded though Word does: a section break put before a paragraph. A bookmark whose text is deleted is left with nothing in it when that is accepted
 - [-] What one moves is not marked as moved, but as deleted and new: Word does so too when it is not dragged
 - [x] Accept and reject one, those selected, those of one author, all; next and previous
 
@@ -75,7 +75,8 @@ What Word's own commands do, by its ribbon and its keyboard, as functions that g
 - [x] A copy is a small document with the styles, lists, pictures and comments that it needs, as JSON of our own
 - [x] Paste: keep the look, use the styles here, merge, text only; ids, bookmarks' names, lists and styles remapped
 - [x] Cells into cells, with rows and columns added
-- [x] In: our own, HTML of Word, Google Docs, spreadsheets and web pages (`word/html`), RTF, plain text (`fromClipboard`, then `paste`)
+- [x] In: our own, HTML (`word/html`), RTF, plain text (`fromClipboard`, then `paste`)
+- [~] HTML of Word, Google Docs and spreadsheets: tried with pages made like theirs, not yet with what they really put on a clipboard
 - [x] Out: our own, HTML, plain text, cells with tabs between them (`clipboardWriter`)
 - [ ] Pictures that HTML only links to, as Word's does to files of its own
 - [ ] Rows pasted as new rows between others

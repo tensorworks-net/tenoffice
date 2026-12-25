@@ -112,6 +112,9 @@ const GROUPS: Scene = [
     filled(rectPath(box(40, 140)), solid(GOLD)),
     { type: 'group', transform: [0.5, 0, 0, 0.5, 40, 90], opacity: 0.6, items: [filled(rectPath(box(40, 140)), solid(BLUE)), label(50, 170, 'inside', 34)] },
   ] },
+  // What fades is another group, and a drawing that reaches out of its bounds.
+  { type: 'group', opacity: 0.5, items: [{ type: 'group', items: [filled(rectPath(box(20, 190, 60, 40)), solid(RED)), filled(rectPath(box(50, 205, 60, 40)), solid(BLUE))] }] },
+  { type: 'image', image: 'drawing', bounds: box(150, 185), opacity: 0.5 },
   { type: 'group', link: { url: 'https://example.org/', bounds: box(200, 140, 90, 20) }, items: [label(200, 154, 'A link to a page', 86, { fill: solid(BLUE) })] },
 ];
 

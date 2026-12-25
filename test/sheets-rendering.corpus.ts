@@ -18,6 +18,7 @@ const placeOf = (value: unknown, path = ''): string | undefined => {
   if (typeof value === 'number') return Number.isFinite(value) && Math.abs(value) < 1e9 ? undefined : `${path} is ${value}`;
   if (typeof value !== 'object' || value === null || ArrayBuffer.isView(value)) return undefined;
   for (const [key, inner] of Object.entries(value)) {
+    if (key === 'source') continue; // what an item was painted from, with the values of charts
     const found = placeOf(inner, /^\d+$/.test(key) ? path : `${path}.${key}`);
     if (found) return found;
   }
@@ -68,7 +69,7 @@ function show(workbook: Workbook, path: string, environment: SheetEnvironment): 
 const all = name ? await findDocuments(name) : (await corpus()).flatMap(({ path, app }) => (app === 'sheets' ? [path] : []));
 const step = name ? 1 : Math.max(1, all.length / sample);
 const chosen = Array.from({ length: Math.min(all.length, name ? all.length : sample) }, (_, i) => all[Math.floor(i * step)]!).filter((_, i) => i % parts === part - 1);
-let opened = 0, printed = 0;
+let opened = 0, printed = 0, unreadable = 0;
 for (const item of chosen) {
   const file = typeof item === 'string' ? (await findDocuments(item))[0]! : item, path = file.path.split('/corpus/').at(-1)!;
   if (process.argv.includes('--names')) console.error(path); // to see which one does not come to an end
@@ -78,7 +79,8 @@ for (const item of chosen) {
     if (read.app !== 'sheets') continue;
     document = read.document as Workbook;
   } catch (error) {
-    if (!(error instanceof NotThere)) problem('cannot be read', path);
+    if (error instanceof NotThere) unreadable++;
+    else problem('cannot be read', path);
     continue;
   }
   opened++;
@@ -101,7 +103,7 @@ for (const item of chosen) {
   }
 }
 
-console.log(`${opened} of ${chosen.length} documents opened, ${printed} pages printed`);
+console.log(`${opened} of ${chosen.length} documents opened (${unreadable} of formats without a reader), ${printed} pages printed`);
 for (const what of new Set(times.map(({ what }) => what))) {
   const own = times.filter((time) => time.what === what).sort((a, b) => a.ms - b.ms);
   const at = (part: number): string => (own[Math.floor((own.length - 1) * part)]?.ms ?? 0).toFixed(1);

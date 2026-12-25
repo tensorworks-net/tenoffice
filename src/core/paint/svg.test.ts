@@ -47,6 +47,12 @@ test('a group that changes nothing leaves no trace', () => {
     .toBe('<rect x="10" y="10" width="20" height="5" fill="#ff0000"/>');
 });
 
+test('what is blended does so within its group', () => {
+  const red = { type: 'path', path: box, fill: solid(RED) } as const;
+  expect(svg([{ type: 'group', items: [red, { type: 'group', blend: 'multiply', items: [red] }] }]).replace(/\s*<rect[^>]*>\s*/g, '.').replace(/\n\s*/g, ''))
+    .toBe('<g style="isolation:isolate">.<g style="mix-blend-mode:multiply">.</g></g>');
+});
+
 test('a picture is cut by a clip, and its data goes in where it is known', () => {
   const scene: Scene = [{ type: 'image', image: 'a.png', bounds: { x: 0, y: 0, width: 10, height: 10 }, crop: { x: 0.5, y: 0, width: 0.5, height: 1 } }];
   expect(svg(scene)).toContain('<image x="-10" y="0" width="20" height="10" preserveAspectRatio="none" href="a.png"/>');

@@ -68,7 +68,8 @@ export class WordLayout {
   #next(): boolean {
     const last = this.#pages.at(-1), start = last ? last.next : firstPage(this.context.source.sections);
     if (!start) return false;
-    if (!this.#takeOver(start)) this.#pages.push(ended(layPage(this.context, this.context.source.sections, start, this.#pages.length, this.#totals)));
+    if (!this.#takeOver(start)) this.#pages.push(ended(layPage(this.context, this.context.source.sections, start,
+      this.#pages.length, this.#totals)));
     if (this.complete) this.#count();
     return true;
   }
@@ -76,22 +77,26 @@ export class WordLayout {
   #takeOver(start: PageStart): boolean {
     const { pages, from, shift } = this.#earlier ?? NOTHING;
     if (!pages.length || start.at.block - shift < from) return false;
-    const at = pages.findIndex((page) => page.start.at.block === start.at.block - shift && sameStart(shiftedStart(page.start, shift), start));
+    const at = pages.findIndex((page) => page.start.at.block === start.at.block - shift
+      && sameStart(shiftedStart(page.start, shift), start));
     if (at < 0) return false;
     for (const page of pages.slice(at)) {
       const index = this.#pages.length, taken = shiftedPage(page, shift, index);
-      this.#pages.push(this.#quotesRight(taken) && this.#numberRight(taken) ? taken : layPage(this.context, this.context.source.sections, taken.start, index, this.#totals));
+      this.#pages.push(this.#quotesRight(taken) && this.#numberRight(taken) ? taken
+        : layPage(this.context, this.context.source.sections, taken.start, index, this.#totals));
     }
     return true;
   }
 
   // Whether what the headers of a page repeat of the text still says the same.
   #quotesRight({ quoted, start, next }: LaidPage): boolean {
-    return !quoted || quoted.every((quote) => quote.text === quoteOf(this.context, quote, start.at.block, next ?? { ...start, at: { block: Infinity } }));
+    return !quoted || quoted.every((quote) => quote.text === quoteOf(this.context, quote, start.at.block, next
+      ?? { ...start, at: { block: Infinity } }));
   }
 
   // The number of a page may hold that of a chapter, which has changed.
-  #numberRight({ number, section, start }: LaidPage): boolean { return number.text === this.context.source.pageNumber(start.number, section.props, start.at.block).text; }
+  #numberRight({ number, section,
+    start }: LaidPage): boolean { return number.text === this.context.source.pageNumber(start.number, section.props, start.at.block).text; }
 
   // Now that the number of pages is known, those that say it are made again if they said something else.
   #count(): void {
@@ -115,9 +120,12 @@ export class WordLayout {
     if (document === old.document) return this;
     const source = new Source(document, old.options, old), context = new Context(source, memory);
     const from = old.document.body.blocks, to = document.body.blocks;
-    if (source.formatter !== old.formatter || !SHARED.every((part) => document[part] === old.document[part])) return new WordLayout(context, [], { ...NOTHING, totals: this.#totals });
+    if (source.formatter !== old.formatter
+      || !SHARED.every((part) => document[part] === old.document[part])) return new WordLayout(context, [],
+      { ...NOTHING, totals: this.#totals });
 
-    const numbered = !source.countsAs(old), same = (i: number, j: number): boolean => from[i] === to[j] && (!numbered || old.stamp(i) === source.stamp(j));
+    const numbered = !source.countsAs(old), same = (i: number, j: number): boolean => from[i] === to[j]
+      && (!numbered || old.stamp(i) === source.stamp(j));
     const least = Math.min(from.length, to.length);
     let head = 0, tail = 0;
     while (head < least && same(head, head)) head++;
@@ -130,7 +138,8 @@ export class WordLayout {
 
   // The same document seen in another way.
   withOptions(options: Partial<SourceOptions>): WordLayout {
-    return new WordLayout(new Context(new Source(this.document, { ...this.context.source.options, ...options }), options.fonts ? emptyMemory() : this.context.memory as Memory));
+    return new WordLayout(new Context(new Source(this.document, { ...this.context.source.options, ...options }), options.fonts
+      ? emptyMemory() : this.context.memory as Memory));
   }
 }
 
@@ -143,13 +152,16 @@ const shiftedCursor = (cursor: Cursor, by: number): Cursor => ({ ...cursor, bloc
 const shiftedPlace = (place: NotePlace, by: number): NotePlace => ({ ...place, block: place.block + by });
 
 const shiftedStart = (start: PageStart, by: number): PageStart =>
-  by ? { ...start, at: shiftedCursor(start.at, by), notes: start.notes.map((rest) => ({ ...rest, place: shiftedPlace(rest.place, by) })) } : start;
+  by ? { ...start, at: shiftedCursor(start.at, by),
+    notes: start.notes.map((rest) => ({ ...rest, place: shiftedPlace(rest.place, by) })) } : start;
 
 function shiftedPage(page: LaidPage, by: number, index: number): LaidPage {
   if (!by && page.index === index) return page;
-  const bands = by ? page.bands.map((band): Band => ({ ...band, columns: band.columns.map((column) => ({ ...column, from: shiftedCursor(column.from, by) })) })) : page.bands;
+  const bands = by ? page.bands.map((band): Band =>
+    ({ ...band, columns: band.columns.map((column) => ({ ...column, from: shiftedCursor(column.from, by) })) })) : page.bands;
   return {
-    ...page, index, bands, start: shiftedStart(page.start, by), reach: page.reach + by, ...(page.next && { next: shiftedStart(page.next, by) }),
+    ...page, index, bands, start: shiftedStart(page.start, by), reach: page.reach + by,
+    ...(page.next && { next: shiftedStart(page.next, by) }),
     notes: by ? page.notes.map((note) => ({ ...note, place: shiftedPlace(note.place, by) })) : page.notes,
   };
 }

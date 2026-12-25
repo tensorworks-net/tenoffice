@@ -8,7 +8,7 @@ import { flatten, offsetPolyline, pathOf, splitSegment, subpaths, transformPath,
 import { resolveGeometry } from '../geometry/shape.ts';
 import type { DrawingEnvironment } from './environment.ts';
 import { textOutline } from './glyphs.ts';
-import { textLayout } from './text.ts';
+import { seenFrom, textLayout } from './text.ts';
 
 // In these the letters keep their form and size: 'Follow Path' in PowerPoint's menu.
 const FOLLOWING: ReadonlySet<string> = new Set(['textArchUp', 'textArchDown', 'textCircle', 'textButton']);
@@ -42,7 +42,7 @@ export function paintWarped(shape: Shape, frame: Frame, environment: DrawingEnvi
       items.push(...withEffects(letters.map((letter) => ({ ...letter, path: bent(letter.path, bend, step) }))));
     });
   }
-  return items.length ? [{ type: 'group', items, transform: matrix }] : undefined;
+  return items.length ? [{ type: 'group', items, transform: seenFrom(shape.body?.scene3d, matrix, { x: 0, y: 0, width, height }) }] : undefined;
 }
 
 // ---- the text before it is bent ----

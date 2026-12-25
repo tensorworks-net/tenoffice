@@ -14,10 +14,11 @@ import { writeLongColor } from '../look.ts';
 import { RECORD, type RecordWriter } from '../records.ts';
 import { writeLong } from '../text.ts';
 import type { LinkTable } from './links.ts';
+import type { Losses } from './losses.ts';
 import { fits, writeRange, writeRanges } from './ranges.ts';
 import type { StyleTable } from './styles.ts';
 
-export interface RuleTarget { readonly records: RecordWriter; readonly links: LinkTable; readonly styles: StyleTable }
+export interface RuleTarget { readonly records: RecordWriter; readonly links: LinkTable; readonly styles: StyleTable; readonly losses: Losses }
 
 const COMPARE = 1, FORMULA = 2, SCALE = 3, BAR = 4, ICONS = 6; // kinds of rules
 const ANY = 0xff, OLD_ROOM = 3, MOST_RANGES = 513;
@@ -47,7 +48,7 @@ function templateOf(rule: ConditionalRule): readonly [number: number, ...paramet
   }
 }
 
-export function writeConditions({ records, links, styles }: RuleTarget, sheet: Pick<Sheet, 'conditions'>, index: number): void {
+export function writeConditions({ records, links, styles, losses }: RuleTarget, sheet: Pick<Sheet, 'conditions'>, index: number): void {
   let id = 0;
   const groups = new Map<string, ConditionalFormat[]>();
   for (const condition of [...sheet.conditions ?? []].sort((a, b) => a.priority - b.priority)) {
@@ -65,6 +66,7 @@ export function writeConditions({ records, links, styles }: RuleTarget, sheet: P
       const tokens = ruleFormulas(condition.rule, ranges)?.map(encode), isOwn = condition.rule.type === 'scale' || condition.rule.type === 'bar' || condition.rule.type === 'icons';
       return tokens?.every((one) => one !== undefined) ? [{ condition, tokens }] : isOwn ? [{ condition }] : [];
     });
+    losses.add('rules', conditions.length - rules.length);
     const old = rules.filter(({ tokens }) => tokens).slice(0, OLD_ROOM), others = rules.filter((rule) => !old.includes(rule)), header = (out: Writer, count: number): void => {
       writeRanges(writeRange(out.u16(count).u16(++id << 1), box), ranges);
     };
@@ -167,7 +169,7 @@ function writeIcons(out: Writer, { set, thresholds, reverse, showValue = true }:
 
 const LONGEST = { title: 32, message: 255 } as const;
 
-export function writeValidations({ records, links }: RuleTarget, { validations = [] }: Pick<Sheet, 'validations'>, index: number): void {
+export function writeValidations({ records, links, losses }: RuleTarget, { validations = [] }: Pick<Sheet, 'validations'>, index: number): void {
   const known = validations.flatMap((validation) => {
     const ranges = parseRanges(validation.ranges).filter(fits), box = bounds(ranges);
     return box ? [{ validation, ranges, here: { row: box.top, column: box.left } }] : [];
@@ -179,7 +181,9 @@ export function writeValidations({ records, links }: RuleTarget, { validations =
     const isList = type === 'list', typed = isList && /^"[^"]*"$/.test(formulas[0] ?? '');
     const encoded = formulas.slice(0, 2).map((formula, i) => {
       const text = typed && !i ? formula.replaceAll(',', '\0') : formula;
-      return links.formula(text, index, { as: isList ? 'R' : 'V', relativeTo: here, here }) ?? EMPTY;
+      const tokens = links.formula(text, index, { as: isList ? 'R' : 'V', relativeTo: here, here });
+      if (!tokens) losses.add('rules');
+      return tokens ?? EMPTY;
     });
     records.record(RECORD.Dv, (out) => {
       out.u32((VALIDATION_TYPES.indexOf(type) | (Math.max(0, VALIDATION_ERRORS.indexOf(error.style ?? 'stop')) << 4) | (typed ? 0x80 : 0) | (allowBlank ? 0x100 : 0) | (dropdown ? 0 : 0x200)
