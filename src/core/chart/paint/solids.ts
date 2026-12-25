@@ -10,7 +10,8 @@ import { hull, turning, type Point3, type Projection } from './projection.ts';
 // How much light falls on the sides of a body.
 export const LIGHT = { top: 0.88, front: 1, side: 0.72, below: 0.6 } as const;
 
-const darker = (color: Color, by: number): Color => ({ ...color, changes: [...(color.changes ?? []), ['lumMod', by]] });
+const GAMMA = 2.2;                         // light is counted before it, colors are after it
+const darker = (color: Color, by: number): Color => ({ ...color, changes: [...(color.changes ?? []), ['shade', by ** GAMMA]] });
 
 // In steps of a hundredth, so that faces can share their looks.
 export function shaded(look: ShapeLook, by: number): ShapeLook {

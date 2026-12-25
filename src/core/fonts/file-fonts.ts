@@ -3,7 +3,7 @@
 import type { Font } from '../paint/scene.ts';
 import { graphemes, PLAIN } from '../text/layout/characters.ts';
 import { fallbackFamilies } from './fallbacks.ts';
-import type { DocumentFonts } from './document-fonts.ts';
+import type { DocumentFonts, EmbeddedFace } from './document-fonts.ts';
 import { FontError, type FontFile, readFonts } from './font-file.ts';
 import type { FontMetrics, Fonts, GlyphRun, TextOptions } from './fonts.ts';
 import type { LineMeasure } from './tables.ts';
@@ -68,7 +68,7 @@ interface Chosen {
 }
 
 class FontFiles implements FileFonts {
-  private readonly families: ReadonlyMap<string, readonly FaceSource[]>;
+  private readonly families: Pick<ReadonlyMap<string, readonly FaceSource[]>, 'get' | 'values'>;
   private readonly options: FileFontsOptions;
   private readonly names: Substitutes;
   private readonly shared: FontFiles | undefined;
@@ -77,8 +77,9 @@ class FontFiles implements FileFonts {
   private readonly standIns = new Map<string, FontFile | undefined>();
   private readonly files = new WeakMap<FaceSource, FontFile>();
 
-  // `shared`: the fonts for every document, where these are for one. `families` are then those that it brings.
-  constructor(families: ReadonlyMap<string, readonly FaceSource[]>, options: FileFontsOptions, shared?: FontFiles,
+  // `shared`: the fonts for every document, where these are for one. `families` are then those that it brings, as far as
+  // they have been asked for.
+  constructor(families: FontFiles['families'], options: FileFontsOptions, shared?: FontFiles,
     own?: DocumentFonts) {
     this.families = families;
     this.options = options;
@@ -89,7 +90,7 @@ class FontFiles implements FileFonts {
   with(own: DocumentFonts): FontFiles {
     if (this.shared) return this.shared.with(own);
     let fonts = this.ofDocuments.get(own);
-    if (!fonts) this.ofDocuments.set(own, (fonts = new FontFiles(embeddedFaces(own), this.options, this, own)));
+    if (!fonts) this.ofDocuments.set(own, (fonts = new FontFiles(new Embedded(own), this.options, this, own)));
     return fonts;
   }
 
@@ -262,19 +263,28 @@ function readBorrowed(data: Uint8Array): FontFile | undefined {
   }
 }
 
-// Those in a document's file, as far as they can be read.
-function embeddedFaces({ embedded }: DocumentFonts): Map<string, FaceSource[]> {
-  const families = new Map<string, FaceSource[]>();
-  for (const faces of embedded.values()) {
-    const sources = faces.flatMap(({ family, weight, style, data }): FaceSource[] => {
-      const file = readBorrowed(data);
-      return file
-        ? [{ families: [family], weight: weight === 'bold' ? 700 : 400, italic: style === 'italic', load: () => file }]
-        : [];
-    });
-    if (sources.length) families.set(faces[0]!.family.toLowerCase(), sources);
+// Those in a document's file, as far as they can be read, by the names we give them. Each is read when it is needed.
+class Embedded {
+  private readonly faces: ReadonlyMap<string, readonly EmbeddedFace[]>;
+  private readonly known = new Map<string, readonly FaceSource[]>();
+
+  constructor({ embedded }: DocumentFonts) {
+    this.faces = new Map([...embedded.values()].map((faces) => [faces[0]!.family.toLowerCase(), faces]));
   }
-  return families;
+
+  get(family: string): readonly FaceSource[] | undefined {
+    let found = this.known.get(family);
+    if (!found) {
+      found = (this.faces.get(family) ?? []).flatMap(({ weight, style, data }): FaceSource[] => {
+        const file = readBorrowed(data);
+        return file ? [{ families: [family], weight: weight === 'bold' ? 700 : 400, italic: style === 'italic', load: () => file }] : [];
+      });
+      this.known.set(family, found);
+    }
+    return found.length ? found : undefined;
+  }
+
+  values(): MapIterator<readonly FaceSource[]> { return this.known.values(); }
 }
 
 const wantsPicture = (char: string): boolean => char.includes('\ufe0f') && char.length > 1 && !/^[\d#*]/.test(char);

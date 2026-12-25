@@ -326,6 +326,15 @@ test('references that make no sense are #REF!', () => {
   expect(() => ann!.commit([put({ C1: '=B2' })])).not.toThrow();
 });
 
+test('a condition that does not say where it is looks the same to all', () => {
+  const rule = { type: 'formula', formulas: ['B5'] } as const;
+  const [ann, bob] = people(workbook([sheet('S', {}, { conditions: [{ ranges: 'B4', priority: 1, rule }, { priority: 2, rule } as never] })]));
+  ann!.commit([edit({ insert: 'rows', at: 0, count: 1 })]);
+  ann!.commit([{ path: ['sheets', 0, 'conditions', 1, 'priority'], set: 3 }]);
+  const { conditions } = sync(ann!, bob!).sheets[0]!;
+  expect(conditions!.map((one) => ('formulas' in one.rule ? one.rule.formulas : []))).toEqual([['B6'], ['#REF!']]);
+});
+
 test('names that mean something in JavaScript mean nothing here', () => {
   const anchor = { from: { cell: 'A2', dx: 0, dy: 0 }, to: { cell: 'C5', dx: 0, dy: 0 } };
   const [ann, bob] = people(workbook([sheet('S', {}, { drawings: [{ anchor, drawing: { type: 'shape' } as never }] })]));

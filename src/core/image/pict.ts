@@ -16,7 +16,7 @@ import { box, color, readBits, readPixelPattern, type Box, type Pattern } from '
 import { quickTime } from './pict-quicktime.ts';
 import { createRaster, type Raster } from './raster.ts';
 import { Reader } from './reader.ts';
-import { Recorder, type Picture } from './recorder.ts';
+import { Recorder, type RawPicture } from './recorder.ts';
 
 const MAC_ROMAN = 10000;
 const FAMILIES: Readonly<Record<number, string>> = {
@@ -57,7 +57,9 @@ interface Player {
   movie: boolean;                          // a QuickTime picture has been shown. What follows says that one needs QuickTime
 }
 
-export function playPict(data: Uint8Array, fonts: Fonts): Picture {
+export const playPict = (data: Uint8Array, fonts: Fonts): RawPicture => atOnce(pictSteps(data, fonts));
+
+export function* pictSteps(data: Uint8Array, fonts: Fonts): Steps<RawPicture> {
   const { left, top, right, bottom, width, height, version, start } = readPictHeader(data);
   if (!(width > 0 && height > 0)) throw new RangeError('A PICT without a size');
   const across = width / (right - left), down = height / (bottom - top);
@@ -76,6 +78,7 @@ export function playPict(data: Uint8Array, fonts: Fonts): Picture {
       const play = OPERATIONS[code];
       if (play) play(player, reader);
       else reader.skip(lengthOf(code, reader));
+      yield;
     }
   } catch (error) {
     if (!(error instanceof RangeError)) throw error; // without lengths there is no way to go on after damage

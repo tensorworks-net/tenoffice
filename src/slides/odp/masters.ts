@@ -1,7 +1,7 @@
 // Master pages ↔ masters and the layouts on them. The formatting of titles and outlines is in common styles that go by the
 // master's name; files of other programs have none, and there it is that of the text in the master's own title and outline.
 import { equal } from '../../core/equal.ts';
-import type { Drawing, ListStyle, Placeholder, Shape, TextBody, TextLevel } from '../../core/drawing/model.ts';
+import type { Drawing, ListStyle, Placeholder, TextLevel } from '../../core/drawing/model.ts';
 import { cascadeCharacter } from '../../core/drawing/paint/paragraphs.ts';
 import { OFFICE_THEME } from '../../core/drawing/office-theme.ts';
 import type { ColorMap, Theme } from '../../core/drawing/theme.ts';
@@ -32,19 +32,27 @@ export interface MasterPage {
 }
 
 export class Masters {
-  readonly pages: readonly MasterPage[];
+  readonly pages: MasterPage[] = [];
   readonly layouts: Record<string, Layout> = {};
   readonly themes: Record<string, Theme> = {};
   readonly #book: Book;
   readonly #styles: OdfStyles;
-  readonly #byName: ReadonlyMap<string, MasterPage>;
+  readonly #count: number;                 // of masters: the numbers of layouts come after theirs
+  readonly #byName = new Map<string, MasterPage>();
 
   constructor(elements: readonly XmlElement[], book: Book, styles: OdfStyles) {
     this.#book = book;
     this.#styles = styles;
-    this.pages = elements.map((element, i) => this.#read(element, String(FIRST_ID + i)));
-    this.#byName = new Map(this.pages.map((page) => [page.element.attributes['style:name'] ?? '', page]));
-    for (const page of this.pages) for (const standard of STANDARD) this.#layout(page, standard);
+    this.#count = Math.max(1, elements.length);
+    for (const element of elements) this.add(element);
+  }
+
+  add(element: XmlElement): MasterPage {
+    const page = this.#read(element, String(FIRST_ID + this.pages.length));
+    this.pages.push(page);
+    this.#byName.set(element.attributes['style:name'] ?? '', page);
+    for (const standard of STANDARD) this.#layout(page, standard);
+    return page;
   }
 
   of(name: string | undefined): MasterPage | undefined {
@@ -59,7 +67,7 @@ export class Masters {
   #layout(page: MasterPage, element: XmlElement): string {
     const key = signature(element), known = page.layouts.get(key);
     if (known) return known;
-    const id = String(FIRST_ID + this.pages.length + Object.keys(this.layouts).length);
+    const id = String(FIRST_ID + this.#count + Object.keys(this.layouts).length);
     this.layouts[id] = { ...arrange(element, page.ground), extra: serialize(element) };
     page.layouts.set(key, id);
     page.master.layouts = [...page.master.layouts, id];
@@ -105,17 +113,11 @@ export class Masters {
       id, title: title?.frame, contents: body?.frame, edges: [...edges.keys()],
       looks: subtitle ? { subtitle: { ...(listStyle && { listStyle }), body: relativeBody(bodyOf(subtitle, reader.input), (body?.type === 'shape' && body.body) || {}) } } : {},
     };
-    const known = new Map<string, RichText>(), text: Patterns['text'] = (edge, fields) => {
-      const { element: holder, drawing } = edges.get(edge)!, key = `${edge} ${JSON.stringify(['header', 'footer', 'date-time'].map((what) => fields({ name: `presentation:${what}`, attributes: {}, children: [] })))}`;
-      let found = known.get(key);
-      if (!found) known.set(key, (found = texts.read(child(holder, 'draw:text-box') ?? holder, styleOf(holder, reader.input), [defaultText, drawing.type === 'shape' ? drawing.listStyle : undefined], fields).text));
-      return found;
-    };
     const background = this.background(element, named('background'), styles, reader);
     const master: Mutable<Master> = {
       name: attributes['style:display-name'] ?? decodeName(name), theme: this.#theme(element, titleStyle, bodyStyle), colorMap: COLOR_MAP, layouts: [], ...(background && { background }), shapes: reader.joined(shapes), titleStyle, bodyStyle,
     };
-    return { id, element, master, ground, patterns: { shapes: edges, text }, layouts: new Map() };
+    return { id, element, master, ground, patterns: this.#patterns(edges, reader), layouts: new Map() };
   }
 
   // Its own, or that of the common style for the backgrounds of a master.
@@ -139,11 +141,18 @@ export class Masters {
       if (edge && !edges.has(edge)) edges.set(edge, { element: one, drawing });
     }
     const background = this.background(element, undefined, this.#styles, reader);
-    const text: Patterns['text'] = (edge, fields) => {
-      const { element: holder, drawing } = edges.get(edge)!;
-      return texts.read(child(holder, 'draw:text-box') ?? holder, styleOf(holder, reader.input), [defaultText, drawing.type === 'shape' ? drawing.listStyle : undefined], fields).text;
-    };
-    return { theme: page.master.theme, colorMap: COLOR_MAP, ...(background && { background }), shapes: reader.joined(shapes), ...(textStyle && { textStyle }), patterns: { shapes: edges, text } };
+    return { theme: page.master.theme, colorMap: COLOR_MAP, ...(background && { background }), shapes: reader.joined(shapes), ...(textStyle && { textStyle }), patterns: this.#patterns(edges, reader) };
+  }
+
+  // Many pages say the same.
+  #patterns(shapes: Patterns['shapes'], { texts, input }: PageReader): Patterns {
+    const known = new Map<string, RichText>(), { defaultText } = this.#book;
+    return { shapes, text: (edge, fields) => {
+      const { element, drawing } = shapes.get(edge)!, key = `${edge} ${JSON.stringify(['header', 'footer', 'date-time'].map((what) => fields({ name: `presentation:${what}`, attributes: {}, children: [] })))}`;
+      let found = known.get(key);
+      if (!found) known.set(key, (found = texts.read(child(element, 'draw:text-box') ?? element, styleOf(element, input), [defaultText, drawing.type === 'shape' ? drawing.listStyle : undefined], fields).text));
+      return found;
+    } };
   }
 }
 

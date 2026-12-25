@@ -20,10 +20,13 @@ export interface Result {
   readonly text?: TextResult;
   readonly looks?: readonly number[];      // of the first pages: `likeness`
   readonly strange?: readonly number[];    // and `strangeness`
+  readonly amiss?: readonly number[];      // the same, but forgiving what is some points elsewhere
   readonly reference?: string;             // when it was made. Results against different ones are not to be compared
   readonly time?: { readonly open: number; readonly layout: number; readonly paint: number }; // milliseconds of computing
   readonly warnings?: readonly string[];
 }
+
+const FORGIVING = 5;                       // steps, some seven points in all
 
 // Milliseconds of computing so far. The clock would say more about what else the machine is doing.
 const computed = (): number => { const { user, system } = process.cpuUsage(); return (user + system) / 1000; };
@@ -45,13 +48,14 @@ export async function measure({ file, path, format, pictures }: Task & { type: '
     // Shadows and the like take long to put in a PDF and have no words, so that of all pages goes without.
     const found = pages.length ? await wordsOfPdf(pdfOf(pages, images, { createCanvas: undefined })) : [];
     const ours = compared.length ? await rasterized(pdfOf(compared, images), meta.dpi ?? 96) : [];
-    const looks: number[] = [], strange: number[] = [];
+    const looks: number[] = [], strange: number[] = [], amiss: number[] = [];
     for (let i = 0; i < Math.min(pictures, expected.length); i++) {
       const theirs = await referencePicture(sha256, i);
       if (!theirs) break;
       const our = ours[i];
       looks.push(our ? round(likeness(our, theirs), 3) : 0);
       strange.push(our ? round(strangeness(our, theirs), 4) : 1);
+      amiss.push(our ? round(strangeness(our, theirs, FORGIVING), 4) : 1);
     }
     const expectedPages = Math.min(meta.pages ?? expected.length, MOST_PAGES);
     const result = {
@@ -63,6 +67,7 @@ export async function measure({ file, path, format, pictures }: Task & { type: '
       text: rounded(compareWords(found, words)),
       looks,
       strange,
+      amiss,
       time: { open: Math.round(times[1]! - times[0]!), layout: Math.round(times[2]! - times[1]!), paint: Math.round(painting) },
       warnings: opened.warnings.length ? [...new Set(opened.warnings.map(({ message }) => message))].slice(0, 20) : undefined,
     };
@@ -85,11 +90,11 @@ export function scoreOf({ pages = 0, expectedPages = 0, text, looks = [] }: Pick
 // breaks elsewhere, or a picture that is a little off.
 export type Verdict = 'same' | 'near' | 'wrong';
 
-export function verdictOf({ status, pages = 0, expectedPages = 0, size, text, strange = [] }: Result): Verdict {
+export function verdictOf({ status, pages = 0, expectedPages = 0, size, text, strange = [], amiss = [] }: Result): Verdict {
   if (status !== 'ok' || !pages) return 'wrong';
-  const words = text?.words ? text : undefined, worst = Math.max(0, ...strange);
-  if (pages === expectedPages && size && worst <= 0.02 && (!text || !text.extra) && (!words || words.close === 1)) return 'same';
-  return worst > 0.4 || (words && (words.missing > 0.1 || words.extra > 0.1 || words.line < 0.5)) ? 'wrong' : 'near';
+  const words = text?.words ? text : undefined;
+  if (pages === expectedPages && size && Math.max(0, ...strange) <= 0.02 && (!text || !text.extra) && (!words || words.close === 1)) return 'same';
+  return Math.max(0, ...amiss) > 0.3 || (words && (words.missing > 0.1 || words.extra > 0.1 || words.line < 0.5)) ? 'wrong' : 'near';
 }
 
 const round = (value: number, digits: number): number => Math.round(value * 10 ** digits) / 10 ** digits;

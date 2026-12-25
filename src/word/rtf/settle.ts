@@ -13,6 +13,7 @@ import { paragraphOf, type RawParagraph } from './paragraph.ts';
 import type { Reader } from './reader.ts';
 import { isAuto } from './values.ts';
 
+interface Said { readonly said: CharacterProps; readonly key: string }
 interface Known {
   readonly resolved: ResolvedParagraph;
   readonly paragraph: ParagraphProps;      // complete
@@ -28,7 +29,8 @@ export class Settler {
   readonly #pard: ParagraphProps;
   readonly #flows: ReadonlyMap<string, { readonly id: string; readonly part: number }>;
   readonly #known = new WeakMap<Place, Map<string, Known>>();
-  readonly #raw = new WeakMap<RawCharacter, { readonly said: CharacterProps; readonly key: string }>();
+  readonly #raw = new WeakMap<RawCharacter, Said>();
+  readonly #same = new Map<string, Said>(); // Word says all of it again for each run
   readonly #defaultStyle: string | undefined;
   #fits = 0;
 
@@ -106,8 +108,13 @@ export class Settler {
   #run(raw: RawCharacter, below: Known): CharacterProps {
     let known = this.#raw.get(raw);
     if (!known) {
-      const said = characterOf(raw, this.#reader);
-      this.#raw.set(raw, (known = { said, key: JSON.stringify(said) }));
+      const words = JSON.stringify(raw);
+      known = this.#same.get(words);
+      if (!known) {
+        const said = characterOf(raw, this.#reader);
+        this.#same.set(words, (known = { said, key: JSON.stringify(said) }));
+      }
+      this.#raw.set(raw, known);
     }
     const { said, key } = known, style = said.style ?? '';
     let styled = below.runs.get(style);

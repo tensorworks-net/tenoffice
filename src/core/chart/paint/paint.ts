@@ -63,10 +63,15 @@ function looksTheSame({ shapes }: Chart, { environment, pictures }: Painted, now
 
 const isSame = <T extends object>(a: T, b: T): boolean => [...new Set([...Object.keys(a), ...Object.keys(b)])].every((key) => a[key as keyof T] === b[key as keyof T]);
 
+// What everything in a chart is drawn with.
+export function kitOf(chart: Chart, width: number, height: number, given: ChartEnvironment): Kit {
+  const environment = environmentOf(chart, given), auto = chart.plots.some(isNewer) ? modern(given.transparentCharts, chart.styleSheet) : automatic(chart.style, environment.theme, given.transparentCharts);
+  return { chart, environment, auto, width, height, font: fontOf({ ...auto.fonts.all, color: auto.text }, chart.font) };
+}
+
 export function layoutChart(chart: Chart, width: number, height: number, given: ChartEnvironment): ChartLayout {
   if (!(width > 0 && height > 0)) return { width, height, scene: [] };
-  const environment = environmentOf(chart, given), auto = chart.plots.some(isNewer) ? modern(given.transparentCharts, chart.styleSheet) : automatic(chart.style, environment.theme, given.transparentCharts);
-  const kit: Kit = { chart, environment, auto, width, height, font: fontOf({ ...auto.fonts.all, color: auto.text }, chart.font) };
+  const kit = kitOf(chart, width, height, given), { auto } = kit;
   const plots = plotViews(chart), arrangement = arrange(plots, kit), { title, legend } = arrangement;
   const area: Rect = { x: 0, y: 0, width, height };
   return {

@@ -86,16 +86,15 @@ export function layoutText(
   if (fit.scale !== 1 || fit.spacing !== 1) paragraphs = paragraphs.map((paragraph) => shrink(paragraph, fit));
   if (!wraps) paragraphs = paragraphs.map(({ paragraph, ...space }) => ({ ...space, paragraph: { ...paragraph, wrap: false } }));
 
-  const first = body.spaceFirstLast ? paragraphs[0]!.before : undefined, above = typeof first === 'number' ? first : 0;
   const lay = (align = ANCHORS[body.anchor ?? '']): BlockLayout => layoutBlock(paragraphs!, {
-    fonts: environment.fonts, width: Math.max(1, width), ...(height !== undefined && { height: Math.max(0, height - above) }), ...(align && { align }),
+    fonts: environment.fonts, width: Math.max(1, width), ...(height !== undefined && { height }), ...(align && { align }), ...(body.spaceFirstLast && { spaceAround: true }),
     ...(direction && { direction }), ...(columns > 1 && { columns: { count: columns, gap: columnGap } }),
   });
   let block = lay();
   // Of a text that is cut off one sees the beginning, wherever it is anchored.
   if (height !== undefined && isCut(body.verticalOverflow) && needed(body, { block }) > along(body, width, height)) block = lay('top');
   if (body.anchorCenter || isNarrow) block = centered(block, direction ? height ?? 0 : width);
-  return { block, matrix: multiply(box.matrix, translation(startX, startY + above)), room };
+  return { block, matrix: multiply(box.matrix, translation(startX, startY)), room };
 }
 
 // The text as a whole in the middle, though its lines may start at the left.

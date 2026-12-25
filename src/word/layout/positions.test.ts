@@ -3,8 +3,9 @@ import type { Path } from '../../core/document/op.ts';
 import { setEquations } from '../../core/math/in-text.ts';
 import { embedded, isParagraph, paragraph, richText, run, type Block, type RichText } from '../../core/text/text.ts';
 import type { MathEmbed, Table } from '../model.ts';
-import { caret, lineEdges, moveLine, movePage, positionAt, selectionRects } from './positions.ts';
+import { caret, enterShape, leaveShape, lineEdges, moveLine, movePage, positionAt, selectionRects } from './positions.ts';
 import { commentAnchors, commentRects, drawingAt, tableEdgeAt } from './hits.ts';
+import { paintPage } from './paint.ts';
 import { bodiesOf, lay, wordDocument } from './testing.ts';
 
 const table = (columns: number[], ...rows: (string | Block[])[][]): Block => ({
@@ -179,4 +180,43 @@ test('drawings in a group that is mirrored and turned are found where they are s
   // To the right by the mirror, then down by the turn.
   expect([[15, 15], [45, 15], [45, 45], [15, 45]].map(([x, y]) =>
     drawingAt(layout, 0, x!, y!)?.path.slice(2))).toEqual([undefined, undefined, ['drawing', 'children', 0], undefined]);
+});
+
+// Two boxes of two lines each on two pages, the second of them in a group. The text is one\ntwo\nthree\nfour.
+const linked = (text = 'one\ntwo\nthree\nfour') => {
+  const box = (part: number) => ({ type: 'shape', id: `${part}`, frame: { x: 0, y: 0, width: 50, height: 20 }, textFlow: { id: 'f', part },
+    ...(part === 0 && { text: richText(text) }), body: { insetLeft: 0, insetTop: 0, insetRight: 0, insetBottom: 0 } });
+  const group = { type: 'group', id: 'g', frame: { x: 0, y: 0, width: 50, height: 20 }, inner: { x: 0, y: 0, width: 50, height: 20 },
+    children: [box(1)] };
+  return [paragraph([run('ab'), embedded({ type: 'drawing', drawing: box(0) } as never)]),
+    paragraph([run('c'), embedded({ type: 'drawing', drawing: group } as never)], { pageBreakBefore: true })];
+};
+const FIRST = ['body', 2, 'drawing', 'text'], SECOND = ['body', 5, 'drawing', 'children', 0];
+
+test('the caret goes through boxes that are linked as through one text', () => {
+  const layout = lay(wordDocument(linked()));
+  const at = (offset: number) => { const place = caret(layout, { path: FIRST, offset }); return place && [place.page, place.x, place.y]; };
+  expect([at(0), at(4), at(8), at(14)]).toEqual([[0, 20, 10], [0, 20, 20], [1, 15, 10], [1, 15, 20]]);
+  expect(positionAt(layout, 1, 21, 12)).toEqual({ path: FIRST, offset: 9, side: 1 });
+  const down = moveLine(layout, { path: FIRST, offset: 5 }, 1)!;
+  expect([down.path, down.offset, down.page]).toEqual([FIRST, 9, 1]);
+  expect(moveLine(layout, { path: FIRST, offset: 9 }, -1)).toMatchObject({ path: FIRST, offset: 5, page: 0 });
+  expect(selectionRects(layout, FIRST, 5, 10).map(({ page, rects }) => [page, rects.length])).toEqual([[0, 1], [1, 1]]);
+});
+
+test('into a shape and out of it, also where its text is that of another', () => {
+  const layout = lay(wordDocument(linked()));
+  expect([enterShape(layout, ['body', 2, 'drawing']), enterShape(layout, SECOND)].map((place) => place?.offset)).toEqual([0, 8]);
+  expect(leaveShape(layout, { path: FIRST, offset: 1 }, 1)).toEqual({ path: ['body'], offset: 3, side: -1 });
+  expect(leaveShape(layout, { path: FIRST, offset: 9 }, -1)).toEqual({ path: ['body'], offset: 5, side: 1 });
+  expect(leaveShape(layout, { path: ['body'], offset: 1 }, 1)).toBeUndefined();
+});
+
+test('the page of a linked box is drawn again when the text in the first changes', () => {
+  const blocks = linked(), layout = lay(wordDocument(blocks)), document = layout.document, [first] = linked('one\ntwo\nTHREE');
+  for (const page of layout.pages) paintPage(layout.context, page);
+  const next = layout.update({ ...document, body: { blocks: [first!, blocks[1]!] } }).finish();
+  expect(next.pages.map((page, i) => page === layout.pages[i])).toEqual([false, false]);
+  const same = next.update({ ...document, body: { blocks: [first!, blocks[1]!, paragraph('end')] } });
+  expect(same.pages[0]).toBe(next.pages[0]);
 });

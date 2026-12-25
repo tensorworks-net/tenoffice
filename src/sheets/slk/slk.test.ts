@@ -51,3 +51,9 @@ test('the first font is that of cells that name none; defaults and colors come b
   expect(sheet!.grid.cell(0, 1)?.format).toEqual({ font: { size: 12, color: { indexed: 10 } } });
   expect(readSlk(writeSlk(first))).toEqual(first);
 });
+
+test('black text where the usual one is red', () => {
+  const first = readSlk(['ID;PWXL;N;E', 'P;PGeneral', 'P;FArial;M200;L11', 'P;EArial;M200;L9', 'F;SM2;Y1;X1', 'C;K1', 'C;X2;K2', 'E'].join('\r\n')), [sheet] = first.sheets;
+  expect([first.styles[NORMAL]?.format.font?.color, sheet!.grid.cell(0, 0)?.format, sheet!.grid.cell(0, 1)?.format]).toEqual([{ indexed: 10 }, { font: { color: { indexed: 8 } } }, undefined]);
+  expect(readSlk(writeSlk(first))).toEqual(first);
+});

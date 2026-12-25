@@ -72,6 +72,14 @@ const GOTO_SIZE = 4, CALL_SIZE = 4;
 const behind = (node: Node | undefined): string | undefined =>
   node?.after ?? (node?.type === 'binary' ? behind(node.right) : node?.type === 'unary' ? behind(node.operand) : undefined);
 
+// And that in front of one is in front of the first thing in it.
+function toFirst(node: Node): Node {
+  if (!node.before) return node;
+  const { before, ...rest } = node, front = (first: Node): Node => toFirst({ ...first, before: before + (first.before ?? '') });
+  if (rest.type === 'binary') return { ...rest, left: front(rest.left) };
+  return rest.type === 'postfix' && rest.operator !== '#' ? { ...rest, operand: front(rest.operand) } : node;
+}
+
 export function writeFormula(node: Node, targets: Targets, options: WriteFormulaOptions): Tokens {
   const writer = new FormulaWriter(targets, options);
   return writer.write(node);
@@ -108,7 +116,8 @@ class FormulaWriter {
   }
 
   // `wanted` is what is asked for here, and `array` whether a value means all values.
-  #node(node: Node, wanted: TokenClass, array: boolean): void {
+  #node(given: Node, wanted: TokenClass, array: boolean): void {
+    const node = toFirst(given);
     const out = this.#out, kind = wanted === 'V' && array ? 'A' : wanted;
     switch (node.type) {
       case 'number':
@@ -126,7 +135,7 @@ class FormulaWriter {
         out.u8(LOGICAL).u8(node.value ? 1 : 0);
         return;
       case 'error': this.#spaces(node.before); this.#error(node.value, node.text, kind); return;
-      case 'missing': out.u8(MISSING); return;
+      case 'missing': this.#spaces(node.before); out.u8(MISSING); return;
       case 'array': this.#spaces(node.before); this.#array(node.rows); return;
       case 'area': this.#spaces(node.before); this.#area(node, kind); return;
       case 'name': {
@@ -186,7 +195,8 @@ class FormulaWriter {
     out.setU16(at, out.length - at - 2);
   }
 
-  #joined(node: Node): void {
+  #joined(given: Node): void {
+    const node = toFirst(given);
     if (node.type !== 'binary') return this.#node(node, 'R', false);
     this.#joined(node.left);
     this.#joined(node.right);

@@ -17,10 +17,11 @@ import {
 } from '../resolve/index.ts';
 import type { BlockFormat, CellFormat, PageFacts, PageNumber, ParagraphBorders, ParagraphFormat, Story, TableFormat } from './format.ts';
 import { buildInlines, contentsOf, isChanged, isShown, markedStyle, type Dependence, type InlineContext, type Markup } from './inlines.ts';
+import { linkedBoxes, type LinkedBox, type LinkedBoxes } from './linked.ts';
 import type { NoteReference } from './notes.ts';
 import { sectionsOf, type Sections } from './sections.ts';
-import { linkedBoxes } from './shapes.ts';
 import { verticalOf } from './turn.ts';
+import { within, type Within } from './within.ts';
 
 export interface SourceOptions extends Painters {
   readonly fonts: Fonts;
@@ -39,7 +40,7 @@ export class Source {
   readonly #labels: TextLabels;
   readonly #styled = new Map<string, readonly number[]>();
   #lineNumberStyle: TextStyle | undefined;
-  #linked: ReadonlyMap<string, readonly Shape[]> | undefined;
+  #linked: LinkedBoxes | undefined;
 
   constructor(document: WordDocument, options: SourceOptions, previous?: Source) {
     this.document = document;
@@ -76,8 +77,18 @@ export class Source {
   }
   note(note: Note, number = this.numberOf(note)): Story { return this.story(note.content, number); }
 
-  // The boxes that share a text.
-  linked(id: string): readonly Shape[] { return (this.#linked ??= linkedBoxes(this.document.body)).get(id) ?? []; }
+  // The boxes that share the text of one, or none if it has its own.
+  linked({ textFlow }: Shape): readonly LinkedBox[] {
+    return (textFlow && (this.#linked ??= linkedBoxes(this.document)).get(textFlow)) ?? [];
+  }
+  // Those that show another text than in an earlier version. Nothing to look for if nobody has asked for any.
+  linkedAnew(previous: Source): readonly LinkedBox[] {
+    if (!previous.#linked?.size) return [];
+    this.#linked = linkedBoxes(this.document);
+    const before = [...new Set(previous.#linked.values())];
+    return [...new Set(this.#linked.values())].filter((boxes) => !before.some((old) => old.length === boxes.length
+      && old.every(({ shape }, i) => shape === boxes[i]!.shape))).flat();
+  }
 
   // Whether all numbers in the text are those of an earlier version.
   countsAs(previous: Source): boolean { return this.#labels === previous.#labels && this.#notes === previous.#notes; }
@@ -86,7 +97,7 @@ export class Source {
   stamp(index: number): string {
     const block = this.document.body.blocks[index]!, notes = notesIn(block);
     return stampOf(block, index, this.#labels) + linksStamp(plainLinksOf(this.document, this.document.body), index)
-      + (notes.length ? notes.map(({ note }) => this.numberOf(note)).join() : '');
+      + (notes.length ? notes.map(({ embed }) => this.numberOf(embed)).join() : '');
   }
 
   // The paragraphs of a style, by its name or, for headings, its level; by index.
@@ -434,34 +445,9 @@ function bordersOf(props: ParagraphProps): ParagraphBorders | undefined {
 
 // ---- notes ----
 
-const noteLists = new WeakMap<Block, readonly { readonly note: Note; readonly path: readonly (string | number)[] }[]>();
-
-// All notes in a block, in cells too, with the way to them from the block.
-function notesIn(block: Block): readonly { readonly note: Note; readonly path: readonly (string | number)[] }[] {
-  let list = noteLists.get(block);
-  if (!list) noteLists.set(block, (list = [...findNotes(block)]));
-  return list;
-}
-function* findNotes(block: Block): Generator<{ readonly note: Note; readonly path: readonly (string | number)[] }> {
-  if (isParagraph(block)) {
-    let offset = 0;
-    for (const { text, embed } of block.content) {
-      if (embed && (embed.type === 'footnote' || embed.type === 'endnote')) yield { note: embed as Note, path: [offset] };
-      offset += text === undefined ? 1 : text.length;
-    }
-  } else if (block.type === 'table') {
-    for (const [r, row] of (block as unknown as Table).rows.entries()) {
-      for (const [c, { content }] of row.cells.entries()) {
-        let start = 0;
-        for (const inner of content.blocks) {
-          for (const { note, path } of notesIn(inner)) yield { note, path: [0, 'rows', r, 'cells', c, 'content',
-            start + (path[0] as number), ...path.slice(1)] };
-          start += blockLength(inner);
-        }
-      }
-    }
-  }
-}
+type FoundNote = Within & { readonly embed: Note };
+const isNote = (found: Within): found is FoundNote => found.embed.type === 'footnote' || found.embed.type === 'endnote';
+const notesIn = (block: Block): readonly FoundNote[] => within(block).filter(isNote);
 
 // The numbers of a document's notes, counted through it or through each section.
 class NoteNumbers {
@@ -478,7 +464,7 @@ class NoteNumbers {
         || rules[type].restart === 'section') counts[type] = (rules[type].start ?? 1) - 1;
       const at = settings.endnotes?.position === 'sectionEnd' ? s : list.length - 1;
       for (let block = starts[s]!; block < starts[s + 1]!; block++) {
-        for (const { note, path } of notesIn(body.blocks[block]!)) {
+        for (const { embed: note, path } of notesIn(body.blocks[block]!)) {
           if (note.mark === undefined) this.#numbers.set(note, formatNumber(++counts[note.type], rules[note.type].format ?? 'decimal'));
           if (note.type === 'endnote') this.#endnotes[at]!.push({ note, place: { block, path } });
         }

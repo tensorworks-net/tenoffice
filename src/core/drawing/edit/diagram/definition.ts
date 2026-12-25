@@ -9,8 +9,8 @@ type Settings = Readonly<Record<string, string | number | undefined>>;
 // 'h ch:node = w ch:node * 0.6': the height of the boxes in it that are called so is that part of their width. `des` is for
 // those further in, @node for all that stand for a point of that type, and without either it is the box's own. 'equ' for =
 // makes it the same for all of them, 'lte' and 'gte' say how large or small at most, and 'primFontSz des:text equ 65' is a number.
-// 'connDist' alone asks for what it turns out to be.
-const SAYS = /^(\w+)(?: (self|ch|des)(?::([\w ]+?))?(?:@(\w+))?)?(?: (=|equ|gte|lte) (?:(-?[\d.]+)|(\w+)(?: (self|ch|des)(?::(\w+))?(?:@(\w+))?)?(?: \* (-?[\d.]+))?))?$/;
+// 'h des:text equ' makes them as high as the highest, and 'connDist' alone asks for what it turns out to be.
+const SAYS = /^(\w+)(?: (self|ch|des)(?::([\w ]+?))?(?:@(\w+))?)?(?: (=|equ|gte|lte)(?: (-?[\d.]+)| (\w+)(?: (self|ch|des)(?::(\w+))?(?:@(\w+))?)?(?: \* (-?[\d.]+))?)?)?$/;
 
 export function says(...all: readonly string[]): XmlElement {
   return xml('dgm:constrLst', null, all.map((one) => {

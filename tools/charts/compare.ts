@@ -7,6 +7,7 @@ import { parseArgs } from 'node:util';
 import type { Chart } from '../../src/core/chart/model.ts';
 import type { Drawing } from '../../src/core/drawing/model.ts';
 import { transformRect } from '../../src/core/paint/bounds.ts';
+import { readZip } from '../../src/core/package/zip.ts';
 import { IDENTITY, multiply, type Matrix, type Page, type Rect, type Scene } from '../../src/core/paint/scene.ts';
 import { layOut, pdfOf, picturesOf, rasterized } from '../compare/ours.ts';
 import { overlay, strangeness, type Pixels } from '../compare/pictures.ts';
@@ -15,6 +16,7 @@ import { hasReference, readReference, referencePicture } from '../compare/refere
 import { varied } from '../compare/sample.ts';
 import type { CorpusDocument } from '../corpus/index.ts';
 import { LAB } from '../corpus/source.ts';
+import { renderAll } from '../reference/render.ts';
 import { type App, APPS, corpus, readDocument } from '../documents.ts';
 import { canvas, newCanvas } from '../environment.ts';
 
@@ -30,15 +32,22 @@ interface Compared {
   readonly ours: Pixels;
 }
 
-// What tells without reading a file whether it is worth it: names in a ZIP file and the beginnings of streams are not
-// compressed. Of ppt the objects are.
-const MARKS: Readonly<Record<string, RegExp>> = {
-  zip: /charts\/chart|charts\/chartEx|Object \d+\/content\.xml|Obj\d+\/content\.xml/i, xml: /office:chart|drawingml\/2006\/chart/, cfb: /\x09\x08\x10\0\0\x06\x20\0/,
-};
-function mayHaveCharts({ path, format }: CorpusDocument): boolean {
-  if (/^(ppt|pps|pot)$/.test(format)) return true;
-  const text = readFileSync(join(LAB, 'corpus', path)).toString('latin1');
-  return MARKS[text.startsWith('PK') ? 'zip' : text.startsWith('\xd0\xcf') ? 'cfb' : 'xml']!.test(text);
+// What tells without reading a file with an application whether it is worth it: names in a ZIP file, the beginnings of
+// streams and the names of programs are not compressed.
+const OBJECT = /\x09\x08\x10\0\0\x06\x20\0|M\0S\0G\0r\0a\0p\0h\0\.\0C|E\0x\0c\0e\0l\0\.\0C\0h\0a\0r\0t/;
+function mayHaveCharts({ path }: CorpusDocument): boolean {
+  const file = readFileSync(join(LAB, 'corpus', path)), text = file.toString('latin1');
+  if (text.startsWith('\xd0\xcf')) return OBJECT.test(text);
+  if (!text.startsWith('PK')) return /office:chart|drawingml\/2006\/chart/.test(text);
+  if (!text.includes('META-INF/manifest.xml')) return /\/chart(Ex)?\d+\.xml/.test(text);
+  return Buffer.from(readZip(file).get('META-INF/manifest.xml')?.read() ?? []).includes('opendocument.chart');
+}
+
+// Has LibreOffice render those that it has not rendered yet.
+async function rendered(documents: readonly CorpusDocument[]): Promise<CorpusDocument[]> {
+  const missing = documents.filter(({ sha256 }) => !hasReference(sha256));
+  if (missing.length) await renderAll(missing, { corpus: join(LAB, 'corpus'), output: join(LAB, 'reference'), temporary: join(LAB, 'tmp'), jobs: 3, log: () => {} });
+  return documents.filter(({ sha256 }) => hasReference(sha256));
 }
 
 function* chartsOn(scene: Scene, outer: Matrix = IDENTITY): Generator<{ readonly chart: Chart; readonly place: Rect }> {
@@ -131,7 +140,7 @@ async function compared(document: CorpusDocument): Promise<Compared[]> {
       const flows = document.app === 'word';
       for (const other of flows ? [number, number - 1, number + 1] : [number]) {
         const theirs = other >= 0 ? await referencePicture(document.sha256, other) : undefined;
-        if (!theirs) continue;
+        if (!theirs || Math.abs(theirs.width / theirs.height - page.width / page.height) > 0.05) continue; // LibreOffice prints sheets that are charts upright
         const [left, top, off] = flows ? find(ours, theirs, x, y) : [x, y, 0];
         if (!best || off < best.off * 0.7) best = { left, top, off, page: theirs };
       }
@@ -166,22 +175,23 @@ function drawn(some: readonly Compared[], widest: number): Buffer {
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
-  options: { sample: { type: 'string', default: '60' }, skip: { type: 'string', default: '0' }, format: { type: 'string', multiple: true }, each: { type: 'string', default: '8' }, sheets: { type: 'string', default: '4' }, width: { type: 'string', default: '420' }, name: { type: 'string' } },
+  options: { sample: { type: 'string', default: '60' }, format: { type: 'string', multiple: true }, each: { type: 'string', default: '8' }, sheets: { type: 'string', default: '4' }, width: { type: 'string', default: '420' }, name: { type: 'string' } },
 });
 const app = APPS.find((one) => one === positionals[0]), wanted = positionals.filter((one) => one !== app);
 if (wanted.length <= 5 && !app || !await ranInQueue()) {
-  const all = await corpus(), found: Compared[] = [];
-  const candidates = wanted.length ? all.filter((document) => wanted.some((part) => document.sha256.startsWith(part) || document.path.includes(part)))
-    : varied(all.filter((document) => document.app === (app as App) && (!values.format || values.format.includes(document.format)) && hasReference(document.sha256)));
-  let documents = 0, skipped = 0;
-  for (const document of candidates) {
-    if (documents >= (wanted.length ? Infinity : Number(values.sample))) break;
+  const all = await corpus(), found: Compared[] = [], size = Number(values.sample);
+  let documents = all.filter((document) => wanted.some((part) => document.sha256.startsWith(part) || document.path.includes(part)));
+  if (!wanted.length) {
+    documents = [];
+    for (const document of varied(all.filter((one) => one.app === (app as App) && one.flags.length === 0 && (!values.format || values.format.includes(one.format))))) {
+      if (documents.length >= size) break;
+      try { if (mayHaveCharts(document)) documents.push(document); } catch { /* a damaged file */ }
+    }
+  }
+  documents = await rendered(documents);
+  for (const document of documents) {
     try {
-      if (!wanted.length && !mayHaveCharts(document)) continue;
-      if (skipped < Number(values.skip)) { skipped++; continue; }
-      const some = await compared(document);
-      if (some.length) documents++;
-      found.push(...some);
+      found.push(...await compared(document));
     } catch (error) {
       console.log(`${document.sha256.slice(0, 12)} ${document.path}: ${String(error).split('\n')[0]}`);
     }
@@ -194,5 +204,5 @@ if (wanted.length <= 5 && !app || !await ranInQueue()) {
     writeFileSync(join(directory, `${name}-${sheet + 1}.png`), drawn(found.slice(sheet * each, (sheet + 1) * each), Number(values.width)));
   }
   const mean = found.reduce((sum, { strange }) => sum + strange, 0) / found.length;
-  console.log(`${documents || new Set(found.map(({ document }) => document)).size} documents, ${found.length} charts, mean ${(mean * 100).toFixed(1)}; ${directory}/${name}-1.png`);
+  console.log(`${documents.length} documents, ${new Set(found.map(({ document }) => document)).size} with charts, ${found.length} charts, mean ${(mean * 100).toFixed(1)}; ${directory}/${name}-1.png`);
 }

@@ -81,8 +81,8 @@ test('a grid of lines and characters adds to every character, unless the text do
 
 test('in a grid that characters snap to those of East Asia have a unit each, and other text the middle of several', () => {
   const section = { grid: { type: 'snapToCharacters', characterSpace: 2 } } as const; // units of 12 points, eight in a line
-  expect(piecesOf('\u4e2d\u6587abc\u4e2d', section)).toEqual(['3.5 \u4e2d\u6587 +7', '28.5 abc +0', '51.5 \u4e2d +7']);
-  expect(piecesOf('\u4e2d'.repeat(10), section)).toEqual([`3.5 ${'\u4e2d'.repeat(8)} +7`, `3.5 ${'\u4e2d'.repeat(2)} +7`]);
+  expect(piecesOf('\u4e2d\u6587abc\u4e2d', section)).toEqual(['1 \u4e2d\u6587 +2', '28.5 abc +0', '49 \u4e2d +2']);
+  expect(piecesOf('\u4e2d'.repeat(10), section)).toEqual([`1 ${'\u4e2d'.repeat(8)} +2`, `1 ${'\u4e2d'.repeat(2)} +2`]);
 });
 
 test('sections side by side with columns of their own, one of them starting in the next column', () => {

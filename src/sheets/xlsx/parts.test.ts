@@ -75,3 +75,10 @@ test('a cell that is no error any more is not marked as one', async () => {
   const changed = { ...book, sheets: [{ ...sheet!, grid: gridOf({ cells: [[0, 0, { ...sheet!.grid.cell(0, 0), value: 7 }]] }) }] };
   expect(textOf(await fileOf(changed), '/xl/worksheets/sheet1.xml')).toContain('<c r="A1"><f>_xlfn.ANCHORARRAY(A2)</f><v>7</v></c>');
 });
+
+test('kept elements that lead nowhere are not written, nor what is empty without them', async () => {
+  const extra = '<x:worksheet><x:phoneticPr fontId="1"/><x:controls><x:control shapeId="1025" r:id="" name="A"/></x:controls></x:worksheet>';
+  const sheet = textOf(await fileOf(bookOf({ extra })), '/xl/worksheets/sheet1.xml');
+  expect(sheet).toContain('<phoneticPr fontId="1"/>');
+  expect(sheet).not.toContain('control');
+});

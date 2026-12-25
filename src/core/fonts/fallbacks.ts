@@ -14,6 +14,12 @@ const SYMBOLS = pair('Segoe UI Symbol, Noto Sans Symbols, Noto Sans Symbols2, No
 const EMOJI = pair('Noto Color Emoji, Segoe UI Emoji, Apple Color Emoji, Noto Emoji, Segoe UI Symbol, Noto Sans Symbols2');
 const GENERAL = pair('Arial, Liberation Sans, Noto Sans, Segoe UI, DejaVu Sans',
   'Times New Roman, Liberation Serif, Noto Serif, DejaVu Serif');
+// Arabic letters are the same in Arial as in Times New Roman, and small. Naskh is 14% wider than they are, Noto Sans Arabic
+// 27%; but that is as wide as the letters of Tahoma and Segoe UI (95%), and looks like them. Amiri is as wide as Arial, but
+// goes down twice as far.
+const ARABIC = pair('Arial, Times New Roman, Noto Naskh Arabic, Amiri, Noto Sans Arabic, DejaVu Sans');
+const ARABIC_SANS = pair('Segoe UI, Tahoma, Noto Sans Arabic, DejaVu Sans, Noto Naskh Arabic, Arial');
+const SANS_IN_ARABIC = /^(tahoma|segoe ui|dejavu sans|noto sans|dubai)/i;
 const LAST = ['Noto Sans Symbols', 'Noto Sans Symbols2', 'Noto Sans Math', 'DejaVu Sans', 'Noto Sans CJK SC', 'Noto Sans',
   'Arial Unicode MS'];
 
@@ -21,10 +27,9 @@ const noto = (script: string, others = '', serif = true) => pair(`Noto Sans ${sc
 
 const OF_SCRIPT: readonly (readonly [first: number, last: number, families: ReturnType<typeof pair>])[] = [
   [0x0530, 0x058f, noto('Armenian')], [0x0590, 0x05ff, noto('Hebrew', 'Arial, Liberation Sans, DejaVu Sans')],
-  [0x0600, 0x06ff, pair('Noto Sans Arabic, Noto Naskh Arabic, Arial, DejaVu Sans, Amiri',
-  'Noto Naskh Arabic, Amiri, Times New Roman')],
-  [0x0700, 0x074f, noto('Syriac', '', false)], [0x0750, 0x077f, pair('Noto Sans Arabic, Noto Naskh Arabic, Amiri')],
-  [0x0780, 0x07bf, noto('Thaana', '', false)], [0x08a0, 0x08ff, pair('Noto Sans Arabic, Noto Naskh Arabic, Amiri')],
+  [0x0600, 0x06ff, ARABIC],
+  [0x0700, 0x074f, noto('Syriac', '', false)], [0x0750, 0x077f, ARABIC],
+  [0x0780, 0x07bf, noto('Thaana', '', false)], [0x08a0, 0x08ff, ARABIC],
   [0x0900, 0x097f, noto('Devanagari', 'Nirmala UI, Mangal')], [0x0980, 0x09ff, noto('Bengali', 'Nirmala UI')],
   [0x0a00, 0x0a7f, noto('Gurmukhi', 'Nirmala UI')], [0x0a80, 0x0aff, noto('Gujarati', 'Nirmala UI')],
   [0x0b00, 0x0b7f, noto('Oriya', 'Nirmala UI', false)],
@@ -43,8 +48,8 @@ const OF_SCRIPT: readonly (readonly [first: number, last: number, families: Retu
   [0xa4d0, 0xa4ff, noto('Lisu', 'Segoe UI', false)], [0xa980, 0xa9df, noto('Javanese', 'Javanese Text', false)],
   [0xa960, 0xa97f, KOREAN], [0xac00, 0xd7ff, KOREAN], [0xe000, 0xf8ff, SYMBOLS], [0xf900, 0xfaff, CHINESE],
   [0xfb1d, 0xfb4f, noto('Hebrew', 'Arial, DejaVu Sans')],
-  [0xfb50, 0xfdff, pair('Noto Naskh Arabic, Amiri, Noto Sans Arabic, DejaVu Sans')], [0xfe30, 0xfe4f, CHINESE],
-  [0xfe70, 0xfefc, pair('Noto Naskh Arabic, Amiri, Noto Sans Arabic, DejaVu Sans')], [0xff00, 0xffef, JAPANESE],
+  [0xfb50, 0xfdff, ARABIC], [0xfe30, 0xfe4f, CHINESE],
+  [0xfe70, 0xfefc, ARABIC], [0xff00, 0xffef, JAPANESE],
   [0x1d400, 0x1d7ff, pair('Cambria Math, STIX Two Math, Noto Sans Math')],
   [0x1f000, 0x1f0ff, SYMBOLS], [0x1f100, 0x1faff, EMOJI], [0x20000, 0x3ffff, CHINESE],
 ];
@@ -60,6 +65,7 @@ export function fallbackFamilies(code: number, kind: FontKind = 'sans', family =
   const which = kind === 'serif' ? 1 : 0;
   let script = OF_SCRIPT.find(([first, last]) => code >= first && code <= last)?.[2];
   if (script && EAST_ASIAN.has(script)) script = OF_LANGUAGE.find(([names]) => names.test(family))?.[1] ?? script;
+  if (script === ARABIC && SANS_IN_ARABIC.test(family)) script = ARABIC_SANS;
   return [...(script?.[which] ?? []), ...GENERAL[which], ...LAST];
 }
 

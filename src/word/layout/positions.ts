@@ -3,14 +3,21 @@
 //
 // One position may be in two places, at the end of a line and at the start of the next. `side` tells them apart: -1 is
 // after the character before it, 1 before the character after it.
-import { samePath, type Path, type TextPosition } from '../../core/document/op.ts';
+import { get, samePath, type Path, type TextPosition } from '../../core/document/op.ts';
+import type { Drawing, Shape } from '../../core/drawing/model.ts';
 import { invertMatrix, transformPoint, type Matrix, type Rect } from '../../core/paint/scene.ts';
 import { caretAt, endOf, lineAt, offsetAt, selectionRects as rectsOf, type Line } from '../../core/text/layout.ts';
-import { blockStarts, embedAt, locate } from '../../core/text/text.ts';
+import { blockStarts, locate } from '../../core/text/text.ts';
 import type { Note } from '../model.ts';
 import { areasOf, cellsOf, rootsOf, tablesOf, type TextArea } from './areas.ts';
 import type { WordLayout } from './layout.ts';
-import type { LaidPage, ParagraphFragment } from './types.ts';
+import type { LinkedBox } from './linked.ts';
+import type { LaidPage, ParagraphFragment, StoryFragment } from './types.ts';
+
+interface AreaOnPage {
+  readonly area: TextArea;
+  readonly page: LaidPage;
+}
 
 export interface PlacedPosition extends TextPosition {
   readonly side: -1 | 1;
@@ -127,6 +134,12 @@ function paragraphAt({ fragment }: TextArea, offset: number, side: -1 | 1): Pick
 function* pagesWith(layout: WordLayout, path: Path, offset: number, preferred?: number): Generator<LaidPage> {
   const wanted = preferred === undefined ? undefined : layout.pageAt(preferred);
   if (wanted) yield wanted;
+  const boxes = boxesWith(layout, path);
+  if (boxes.length < 2) yield* pagesAt(layout, path, offset);
+  else yield* new Set(boxes.flatMap((box) => [...pagesAt(layout, box.path, 0)]));
+}
+
+function* pagesAt(layout: WordLayout, path: Path, offset: number): Generator<LaidPage> {
   const { body } = layout.document, inNote = path[0] === 'body' && path.length > 1 ? noteIn(layout, path) : undefined;
   if (path[0] !== 'body' || inNote) {
     for (let i = 0, page; (page = layout.pageAt(i)); i++) {
@@ -151,15 +164,17 @@ function* pagesWith(layout: WordLayout, path: Path, offset: number, preferred?: 
 
 // The note whose text a path leads into.
 function noteIn({ document }: WordLayout, path: Path): Note | undefined {
-  let value: unknown = document;
-  for (const [i, key] of path.entries()) {
-    value = typeof key === 'number' && Array.isArray((value as { blocks?: unknown }).blocks) ? embedAt(value as never, key)
-      : (value as Record<string | number, unknown> | undefined)?.[key];
-    if (!value) return undefined;
-    const { type } = value as { type?: string };
-    if (i > 0 && (type === 'footnote' || type === 'endnote')) return value as Note;
+  for (let end = path.indexOf('content'); end > 0; end = path.indexOf('content', end + 1)) {
+    const value = get(document, path.slice(0, end)) as { readonly type?: string } | undefined;
+    if (value?.type === 'footnote' || value?.type === 'endnote') return value as Note;
   }
   return undefined;
+}
+
+// The boxes that show a text, if they are linked.
+function boxesWith({ document, context }: WordLayout, path: Path): readonly LinkedBox[] {
+  const shape = path.at(-1) === 'text' ? get(document, path.slice(0, -1)) as Shape | undefined : undefined;
+  return shape?.textFlow ? context.source.linked(shape) : [];
 }
 
 // What a selection from one offset of a text to another covers. Tables within it are covered whole.
@@ -189,6 +204,7 @@ export function selectionRects(layout: WordLayout, path: Path, from: number, to:
 }
 
 function* pagesBetween(layout: WordLayout, path: Path, from: number, to: number): Generator<LaidPage> {
+  if (path.length > 1) return yield* pagesWith(layout, path, from);
   const first = pagesWith(layout, path, from).next().value as LaidPage | undefined;
   let last = first;
   for (const page of pagesWith(layout, path, to)) last = page;
@@ -218,7 +234,7 @@ export function moveLine(layout: WordLayout, position: TextPosition, direction: 
   while (area.parent && area.kind === 'cell') area = area.parent; // cells are left for the row below; shapes and frames are not
   const goal = toArea(area, x ?? from.x, from.y), [, top] = toArea(area, from.x, from.y), here = found;
   let y = direction > 0 ? top + from.height + 1 : top - 1;
-  for (let current: { area: TextArea; page: LaidPage } | undefined = { area, page: found.page }; current;) {
+  for (let current: AreaOnPage | undefined = { area, page: found.page }; current;) {
     const { height } = current.area.fragment;
     for (; y > -STEP && y < height + STEP; y += direction * STEP) {
       const next = positionIn(layout, current.area, goal[0], Math.min(Math.max(y, 0), height));
@@ -235,15 +251,16 @@ export function moveLine(layout: WordLayout, position: TextPosition, direction: 
 
 // A line further up or down on the page, or on another page or column.
 function isAhead(from: Found, to: Found, direction: -1 | 1): boolean {
-  if (from.page !== to.page || rootOf(from.area).fragment !== rootOf(to.area).fragment) return true;
+  if (from.page !== to.page || from.area.part !== to.area.part || rootOf(from.area).fragment !== rootOf(to.area).fragment) return true;
   const place = ({ area, paragraph, line }: Found): number =>
     transformPoint(area.matrix, 0, topOf(paragraph) + line.top + line.baseline)[1];
   return (place(to) - place(from)) * direction > 0.5 || from.area.matrix[0] === 0;
 }
 
-// The column of the body that text goes on in.
-function beyond(layout: WordLayout, { area, page }: { area: TextArea; page: LaidPage }, direction: -1 | 1): { area: TextArea;
-  page: LaidPage } | undefined {
+// The column of the body that text goes on in, or the box if it is in linked ones.
+function beyond(layout: WordLayout, { area, page }: AreaOnPage, direction: -1 | 1): AreaOnPage | undefined {
+  const { part } = area;
+  if (part !== undefined) return [...placesOf(layout, area.path)].find((place) => place.area.part === part + direction);
   if (area.kind !== 'body') return undefined;
   const columns = (laid: LaidPage): TextArea[] => [...rootsOf(layout.context, laid)].filter(({ kind }) => kind === 'body');
   const own = columns(page), next = own[own.findIndex(({ fragment }) => fragment === area.fragment) + direction];
@@ -253,6 +270,30 @@ function beyond(layout: WordLayout, { area, page }: { area: TextArea; page: Laid
     if (first) return { area: first, page: laid };
   }
   return undefined;
+}
+
+// Everywhere a text is.
+function* placesOf(layout: WordLayout, path: Path): Generator<AreaOnPage> {
+  for (const page of pagesWith(layout, path, 0)) {
+    for (const area of areasOf(layout.context, page)) if (samePath(area.path, path)) yield { area, page };
+  }
+}
+
+// Into a shape, to the start of the text that is in it.
+export function enterShape(layout: WordLayout, path: Path): PlacedPosition | undefined {
+  const shape = get(layout.document, path) as Drawing | undefined, boxes = shape?.type === 'shape' ? layout.context.source.linked(shape) : [];
+  const part = boxes.findIndex((box) => box.shape === shape), text = [...(boxes[0]?.path ?? path), 'text'];
+  const place = [...placesOf(layout, text)].find(({ area }) => part < 0 || area.part === part);
+  return place && { path: text, offset: startOf(place.area.fragment), side: 1 };
+}
+
+const startOf = ({ text, from }: StoryFragment): number => blockStarts(text)[from.block]! + (from.offset ?? 0);
+
+// Out of the shape a position is in, to before or after the place in the text that it is anchored at.
+export function leaveShape(layout: WordLayout, position: TextPosition, direction: -1 | 1, side: -1 | 1 = 1): PlacedPosition | undefined {
+  const { part } = find(layout, position, side)?.area ?? {}, boxes = boxesWith(layout, position.path);
+  const path = (part === undefined ? undefined : boxes[part]?.path) ?? position.path, at = path.lastIndexOf('drawing') - 1;
+  return at < 0 ? undefined : { path: path.slice(0, at), offset: (path[at] as number) + (direction > 0 ? 1 : 0), side: direction > 0 ? -1 : 1 };
 }
 
 // A page up or down, to the same place on it.

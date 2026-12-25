@@ -11,11 +11,13 @@ import { pair, readEmfHeader, rect, type Bounds } from './emf-header.ts';
 import { Gdi, ISOTROPIC, type Pair } from './gdi.ts';
 import { characterSteps } from './metafile-text.ts';
 import { Reader } from './reader.ts';
-import { Recorder, type Picture } from './recorder.ts';
+import { Recorder, type RawPicture } from './recorder.ts';
 
 const EOF = 14, COMMENT = 70, PLUS = 0x2b464d45, FIRST_STOCK = 0x80000000;
 
-export function playEmf(data: Uint8Array, fonts: Fonts, depth = 0): Picture {
+export const playEmf = (data: Uint8Array, fonts: Fonts, depth = 0): RawPicture => atOnce(emfSteps(data, fonts, depth));
+
+export function* emfSteps(data: Uint8Array, fonts: Fonts, depth = 0): Steps<RawPicture> {
   const header = readEmfHeader(data), { width, height } = header;
   const recorder = new Recorder(data.length);
   const player: Player = { gdi: new Gdi({ ...header, recorder, fonts, depth }), tools: new Map() };
@@ -30,6 +32,7 @@ export function playEmf(data: Uint8Array, fonts: Fonts, depth = 0): Picture {
     } catch (error) {
       if (!(error instanceof RangeError)) throw error; // a damaged record is one thing missing
     }
+    yield;
   }
   return recorder.finish(width, height);
 }

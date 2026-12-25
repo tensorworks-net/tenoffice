@@ -109,6 +109,10 @@ it('writes tables that have a style twice, for programs that know them and for o
   // The first form is all that the others see: the edges, and the shading that the style gives.
   expect([has(0x08, 0xd6, 48, 0, 2), has(0x12, 0xd6, 20, 0, 0, 0, 255, 0x12, 0x34, 0x56, 0), has(0x21, 0x76, 0, 2)]).toEqual([true, true, true]);
 });
+it('switches capitals off before it switches small ones on, which are one thing to some programs', () => {
+  const data = Buffer.from(write(createDocument(text(paragraph([run('a', { caps: 'small' }), run('b', { caps: 'all' }), run('c', { strike: 'single' })])))));
+  for (const bytes of [[0x3b, 0x08, 0, 0x3a, 0x08, 1], [0x3a, 0x08, 0, 0x3b, 0x08, 1], [0x53, 0x2a, 0, 0x37, 0x08, 1]]) expect(data.includes(Buffer.from(bytes))).toBe(true);
+});
 it('writes equations in one line', () => {
   const omml = '<m:oMath><m:f><m:num><m:r><m:t>x+y</m:t></m:r></m:num><m:den><m:sSup><m:e><m:r><m:t>z</m:t></m:r></m:e><m:sup><m:r><m:t>2</m:t></m:r></m:sup></m:sSup></m:den></m:f></m:oMath>';
   expect(words(trip([paragraph([run('a '), embed({ type: 'math', omml })])]).body)).toEqual(['a (x+y)/z^2']);

@@ -5,6 +5,7 @@ import { decodeText } from '../../core/package/codepage.ts';
 import { readUtf16 } from '../../core/ole/records.ts';
 import type { FontInfo } from '../model.ts';
 import { Bytes } from './bytes.ts';
+import { attributeOf } from './extra.ts';
 
 export interface Font {
   readonly name: string;
@@ -15,6 +16,12 @@ export interface Font {
 const FAMILIES = ['auto', 'roman', 'swiss', 'modern', 'script', 'decorative'] as const, PITCHES = ['default', 'fixed', 'variable'] as const;
 const DEFAULT_CHARSET = 1, SYMBOL_CHARSET = 2;
 const hex = (bytes: Iterable<number>): string => Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('').toUpperCase();
+
+// The model keeps these as .docx has them: that it is a font of pixels, and in 24 bytes which characters and languages it has.
+const TRUE_TYPE = 4, NOT_TRUE_TYPE = '<w:notTrueType/>';
+const SIGNATURE = ['usb0', 'usb1', 'usb2', 'usb3', 'csb0', 'csb1'] as const;
+const signatureOf = (numbers: readonly number[]): string =>
+  (numbers.some(Boolean) ? `<w:sig ${SIGNATURE.map((part, i) => `w:${part}="${numbers[i]!.toString(16).toUpperCase().padStart(8, '0')}"`).join(' ')}/>` : '');
 
 // `codepage`: that of the names in files from before Unicode, which also know less of a font.
 export function readFonts(data: Uint8Array | undefined, codepage?: number): Font[] {
@@ -28,10 +35,12 @@ export function readFonts(data: Uint8Array | undefined, codepage?: number): Font
       continue;
     }
     const id = entry.u8(), charset = entry.skip(2).u8(), other = entry.u8();
-    let name: string, alternative = '', panose = '';
+    let name: string, alternative = '', panose = '', extra = '';
     if (codepage === undefined) {
+      if (!(id & TRUE_TYPE)) extra = NOT_TRUE_TYPE;
       if (entry.left > 34) panose = hex(entry.bytes(10));
-      const names = entry.skip(Math.min(24, entry.left)).bytes(entry.left);
+      if (entry.left > 24) extra += signatureOf(entry.list(6, 4, (own) => own.u32()));
+      const names = entry.bytes(entry.left);
       name = wholeName(readUtf16(names), charset);
       if (other) alternative = wholeName(readUtf16(names.subarray(other * 2)), charset);
     } else {
@@ -47,7 +56,7 @@ export function readFonts(data: Uint8Array | undefined, codepage?: number): Font
       name, charset,
       info: {
         ...(alternative && { alternative }), ...(/[1-9A-F]/.test(panose) && { panose }), charset: hex([charset]),
-        family: FAMILIES[(id >> 4) & 7] ?? 'auto', pitch: PITCHES[id & 3] ?? 'default',
+        family: FAMILIES[(id >> 4) & 7] ?? 'auto', pitch: PITCHES[id & 3] ?? 'default', ...(extra && { extra }),
       },
     });
   }
@@ -58,16 +67,16 @@ export function writeFonts(names: readonly string[], fonts: Readonly<Record<stri
   const to = new Bytes();
   to.u16(names.length, 0);
   for (const name of names) {
-    const { alternative = '', panose, charset, family = 'auto', pitch = 'default' } = fonts[name] ?? {};
+    const { alternative = '', panose, charset, family = 'auto', pitch = 'default', extra = '' } = fonts[name] ?? {};
     const entry = new Bytes(), numbers = panose?.match(/[0-9a-f]{2}/gi)?.map((digits) => Number.parseInt(digits, 16)) ?? [];
     const set = charset ? Number.parseInt(charset, 16) || 0 : /^(symbol|wingdings|webdings|marlett)/i.test(name) ? SYMBOL_CHARSET : fonts[name] ? DEFAULT_CHARSET : 0;
-    entry.u8(Math.max(0, PITCHES.indexOf(pitch)) | 4 | (Math.max(0, FAMILIES.indexOf(family)) << 4));
+    entry.u8(Math.max(0, PITCHES.indexOf(pitch)) | (extra.includes(NOT_TRUE_TYPE) ? 0 : TRUE_TYPE) | (Math.max(0, FAMILIES.indexOf(family)) << 4));
     entry.u16(400);
     entry.u8(set);
     const short = name.slice(0, 64), other = alternative.slice(0, 32);
     entry.u8(other ? short.length + 1 : 0);
     for (let i = 0; i < 10; i++) entry.u8(numbers[i] ?? 0);
-    entry.zeros(24);
+    for (const part of SIGNATURE) entry.u32(Number.parseInt(attributeOf(extra, part), 16) || 0);
     entry.text(`${short}\0${other ? `${other}\0` : ''}`);
     to.u8(entry.length);
     to.bytes(entry.take());

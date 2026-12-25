@@ -2,7 +2,7 @@
 import type { Media } from '../document/document.ts';
 import { toDisplayable } from '../image/displayable.ts';
 import { ascii, isJpeg, readJpeg, segments } from '../image/jpeg.ts';
-import { isPng } from '../image/png.ts';
+import { isPng } from '../image/png-header.ts';
 import { withSvgSize } from '../image/sniff.ts';
 import { concat } from '../package/bytes.ts';
 import { type Loaded, type LoadedImage, loadImages, type LoadOptions } from './images.ts';

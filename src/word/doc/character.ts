@@ -1,4 +1,5 @@
 // Character properties ([MS-DOC] 2.6.1).
+import { equal } from '../../core/equal.ts';
 import { languageId, languageTag } from '../../core/text/languages.ts';
 import type { CharacterProps, EastAsianLayout, FontNames, UnderlineStyle } from '../../core/text/properties.ts';
 import type { Bytes } from './bytes.ts';
@@ -50,6 +51,9 @@ const SWITCHES: Readonly<Record<Toggle, { readonly key: keyof CharacterProps; re
   outline: { key: 'outline', on: true, off: { fill: { type: 'none' } } },
 };
 
+// By the code of a switch the other one of its pair.
+const PAIRED: readonly (readonly [code: number, other: Toggle])[] = [[0x0837, 'strong'], [0x083a, 'all'], [0x083b, 'small'], [0x2a53, 'strike']];
+
 function turn(props: Mutable<CharacterProps>, toggle: Toggle, isOn: boolean): void {
   const { key, on, off, strong } = SWITCHES[toggle], now = props[key];
   // Off takes away only what is the same switch's.
@@ -65,8 +69,8 @@ const toggle = (name: Toggle): Codec<RawCharacter> => ({
     else if (props[key] === on) delete props[key];
   },
   write(props) {
-    const { key, on } = SWITCHES[name], value = props[key];
-    return value === undefined ? undefined : [value === on ? 1 : 0]; // off also if it is the other one, which the style may have
+    const { key, on, off } = SWITCHES[name], value = props[key];
+    return value === on ? [1] : equal(value, off) ? [0] : undefined;
   },
 });
 
@@ -264,6 +268,9 @@ export function writeCharacter(to: Bytes, props: RawCharacter, context: WriteCon
     writePrl(to, WALL, [1]);
     if (Object.keys(formatChange.before).some((key) => !(key in now))) writePrl(to, PLAIN, [0]);
   }
+  // Of two that share a property, the one that is not meant is switched off, for the style may have it, and this first: to
+  // some programs they are one thing with one value.
+  for (const [code, other] of PAIRED) if (props[SWITCHES[other].key] === SWITCHES[other].on) writePrl(to, code, [0]);
   writeProps(to, {
     ...now,
     ...(inserted && { isInserted: true, insertedBy: context.author(inserted.author), insertedAt: writeDate(inserted.date) }),

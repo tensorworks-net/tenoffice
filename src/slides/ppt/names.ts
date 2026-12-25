@@ -2,7 +2,7 @@
 // others of its numbers that both directions need.
 export const T = {
   Document: 1000, DocumentAtom: 1001, EndDocument: 1002, Slide: 1006, SlideAtom: 1007, Notes: 1008, NotesAtom: 1009, Environment: 1010,
-  SlidePersistAtom: 1011, MainMaster: 1016, SlideShowSlideInfoAtom: 1017, SlideViewInfo: 1018, GuideAtom: 1019, VbaInfo: 1023, VbaInfoAtom: 1024,
+  SlidePersistAtom: 1011, MainMaster: 1016, SlideShowSlideInfoAtom: 1017, SlideViewInfo: 1018, GuideAtom: 1019, SlideViewInfoAtom: 1022, VbaInfo: 1023, VbaInfoAtom: 1024,
   SlideShowDocInfoAtom: 1025, ExObjList: 1033, ExObjListAtom: 1034, DrawingGroup: 1035, Drawing: 1036, GridSpacing: 1037,
   RoundTripTheme: 1038, RoundTripColorMapping: 1039, NamedShows: 1040, NamedShow: 1041, NamedShowSlides: 1042,
   RoundTripOriginalMasterId: 1052, RoundTripCompositeMasterId: 1053, RoundTripLayout: 1054, RoundTripShapeId: 1055, RoundTripFooterPlaceholder: 1056,

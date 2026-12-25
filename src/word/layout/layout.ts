@@ -7,6 +7,7 @@
 //   layout.finish();                       all of them
 //   const next = layout.update(edited);    the edited document; pages before and after the edit are taken over
 import type { Fonts } from '../../core/fonts/fonts.ts';
+import { locate } from '../../core/text/text.ts';
 import type { WordDocument } from '../model.ts';
 import { Context, emptyMemory, type Memory } from './context.ts';
 import type { Markup } from './inlines.ts';
@@ -147,7 +148,11 @@ export class WordLayout {
       if (unchanged(page)) ahead.push(page);
       else if (page.start.at.block >= rest) ahead.push(shiftedPage(page, shift));
     }
-    return new WordLayout(context, pages, ahead, this.#totals);
+    // A linked box may show something else without an edit on its page. That page has to be drawn again: it is another one.
+    const boxes = source.linkedAnew(old).flatMap(({ path }) => (path[0] === 'body' ? [locate(document.body, path[1] as number).index] : []));
+    const again = (page: LaidPage): LaidPage =>
+      (boxes.some((block) => block >= page.start.at.block && block <= (page.next?.at.block ?? Infinity)) ? { ...page } : page);
+    return new WordLayout(context, pages.map(again), ahead.map(again), this.#totals);
   }
 
   // The same document seen in another way.

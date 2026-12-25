@@ -11,6 +11,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { loadImage } from '@napi-rs/canvas';
 import { isExtended, writeChart } from '../../src/core/chart/chartml/part.ts';
+import type { ChartEnvironment } from '../../src/core/chart/paint/environment.ts';
 import { paintChart } from '../../src/core/chart/paint/paint.ts';
 import { OFFICE_THEME } from '../../src/core/drawing/office-theme.ts';
 import { MediaWriter } from '../../src/core/drawing/ooxml/context.ts';
@@ -28,14 +29,18 @@ const SCALE = 1.5, SOFFICE = '/usr/local/bin/soffice';
 const out = join(homedir(), 'tenoffice/tmp/charts');
 mkdirSync(out, { recursive: true });
 
-export async function drawChart({ chart, width, height, theme, media, transparent }: FoundChart, scale = SCALE) {
-  const { canvas: picture, context } = canvas(width * scale, height * scale);
+export async function chartEnvironment({ theme, media, transparent }: FoundChart): Promise<ChartEnvironment> {
   const everything = await loadImages(media, Object.keys(media).filter((id) => media[id]!.type.startsWith('image/')), { decode: decodeImage, fonts });
-  const scene = paintChart(chart, width, height, {
+  return {
     fonts, transparentCharts: transparent, ...(theme && { theme, colors: { theme: theme.colors } }),
     images: (id) => { const image = everything.get(id); return image && { width: image.width * 0.75, height: image.height * 0.75 }; },
     formatNumber: (value, format, date1904) => formatValue(value, format, { ...(date1904 && { date1904 }) }).text,
-  });
+  };
+}
+
+export async function drawChart(found: FoundChart, scale = SCALE) {
+  const { chart, width, height, media } = found, { canvas: picture, context } = canvas(width * scale, height * scale);
+  const scene = paintChart(chart, width, height, await chartEnvironment(found));
   context.scale(scale, scale);
   paintScene(context, scene, { ...paintOptions, images: await loadImages(media, imagesIn(scene), { decode: decodeImage, fonts }) });
   return picture;

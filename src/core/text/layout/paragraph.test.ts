@@ -199,6 +199,12 @@ describe('found by comparing with LibreOffice', () => {
     const label = { text: '•', style: { ...style, size: 40 } };
     expect(layoutParagraph(para('a', { compatibility, label }), { fonts, width: 100 }).lines[0]).toMatchObject({ height: 12 });
   });
+  test('superscript and subscript make no line of a slide higher', () => {
+    const inlines = [{ text: 'a', style }, { text: '2', style: { ...style, shift: { raise: -2.5, scale: 0.7 } } }, { text: '3', style: { ...style, shift: { raise: 3, scale: 0.7 } } }];
+    const [line] = layoutParagraph(para('', { inlines, compatibility: { lineHeight: 'slides' } }), { fonts, width: 100 }).lines;
+    expect(line!.height).toBeCloseTo(12);
+    expect(line!.fragments.map(({ baseline }) => baseline - line!.baseline)).toEqual([0, 2.5, -3]);
+  });
 });
 
 describe('between scripts', () => {

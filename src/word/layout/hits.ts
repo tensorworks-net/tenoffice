@@ -1,13 +1,13 @@
 // What is under a point of a page besides text: drawings, and the lines of tables, which can be dragged. And where
 // drawings and comments are, to draw handles and balloons at.
-import type { Path } from '../../core/document/op.ts';
+import { samePath, type Path } from '../../core/document/op.ts';
 import { hitTest } from '../../core/drawing/paint/hit.ts';
 import { invertMatrix, transformPoint, type Matrix } from '../../core/paint/scene.ts';
-import { embeds, type RichText } from '../../core/text/text.ts';
-import type { Table, WordEmbed } from '../model.ts';
+import type { RichText } from '../../core/text/text.ts';
 import { areasOf, drawingsOf, tablesOf, type DrawingArea, type TableArea } from './areas.ts';
 import type { WordLayout } from './layout.ts';
 import { selectionRects, type PlacedRects } from './positions.ts';
+import { withPaths } from './within.ts';
 
 const NEAR = 3; // points from a line that still count as on it
 
@@ -69,16 +69,14 @@ export function commentAnchors({ document: { body } }: WordLayout): readonly Com
   return found;
 }
 
-function* findComments(text: RichText, path: Path): Generator<CommentAnchor> {
-  const open = new Map<string, number>();
-  for (const { offset, embed: any } of embeds(text)) {
-    const embed = any as WordEmbed;
-    if (embed.type === 'commentStart') open.set(embed.id, offset);
-    else if (embed.type === 'commentEnd') yield { id: embed.id, path, from: open.get(embed.id) ?? offset, to: offset };
-    else if (embed.type === 'table') {
-      for (const [r, { cells }] of (embed as Table).rows.entries()) for (const [c,
-        { content }] of cells.entries()) yield* findComments(content, [...path, offset, 'rows', r, 'cells', c, 'content']);
-    }
+// One that ends in another cell than it began in is where it ends.
+function* findComments(text: RichText, root: Path): Generator<CommentAnchor> {
+  const open = new Map<string, Path>();
+  for (const { embed, path: at } of withPaths(text, root)) {
+    if (embed.type === 'commentStart') open.set(embed.id, at);
+    if (embed.type !== 'commentEnd') continue;
+    const path = at.slice(0, -1), to = at.at(-1) as number, from = open.get(embed.id);
+    yield { id: embed.id, path, from: from && samePath(from.slice(0, -1), path) ? (from.at(-1) as number) : to, to };
   }
 }
 

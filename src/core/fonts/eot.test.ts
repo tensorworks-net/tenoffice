@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { bytes, concat } from '../ole/records.ts';
+import { bytes, concat } from '../package/bytes.ts';
 import { readEots, writeEot } from './eot.ts';
 import { unwrapFont, writeSfnt } from './sfnt.ts';
 

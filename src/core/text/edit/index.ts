@@ -1,5 +1,6 @@
 // Editing rich text, for all applications: commands take a document and a selection and give operations and a selection,
 // see "Editing" in docs/architecture.md.
+export { align, pairAlike, withoutChance } from './align.ts';
 export { changeCase, type LetterCase } from './case.ts';
 export { textProblems, type TextProblem } from './check.ts';
 export { PLAIN, type TextContext } from './context.ts';

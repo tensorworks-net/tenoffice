@@ -10,6 +10,7 @@ import { DRAWINGS, readDrawing } from '../../core/odf/shapes.ts';
 import type { OdfStyle, OdfStyles } from '../../core/odf/styles.ts';
 import { readShapeText, type ShapeTextOptions } from '../../core/odf/text.ts';
 import { elements, type XmlElement } from '../../core/package/xml.ts';
+import { richText } from '../../core/text/text.ts';
 import type { ReadOptions } from '../../core/document/document.ts';
 import { readFormulaBox } from './formulas.ts';
 import { paragraphsIn, SlideTexts } from './texts.ts';
@@ -62,9 +63,13 @@ export class PageReader {
     const isEmpty = element.attributes['presentation:placeholder'] === 'true';
     if (isEmpty && drawing.type !== 'shape') {
       const { id, name, frame } = drawing;
-      return relativeTo({ type: 'shape', id, ...(name && { name }), ...(frame && { frame }), placeholder, text: { blocks: [{ props: {}, content: [] }] }, body: {} }, drawings);
+      return relativeTo({ type: 'shape', id, ...(name && { name }), ...(frame && { frame }), placeholder, text: richText(), body: {} }, drawings);
     }
     return relativeTo({ ...drawing, placeholder }, drawings);
+  }
+
+  newId(): string {
+    return this.#id(undefined);
   }
 
   // Connectors name the shapes that they are joined to by the ids of the file.

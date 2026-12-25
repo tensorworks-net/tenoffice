@@ -2,8 +2,11 @@
 //
 //   const own = fontsFor(document, fonts);    // for its layout and for painting it
 //
-// For a canvas the fonts in the file have to be loaded into the page before that, each `new FontFace(family, data, {
-// weight, style })` of `documentFonts(document)?.embedded`.
+// For a canvas the fonts in the file have to be loaded into the page before that:
+//
+//   for (const faces of documentFonts(document)?.embedded.values() ?? []) for (const { family, data, weight, style } of faces) {
+//     document.fonts.add(await new FontFace(family, data, { weight, style }).load());  // fails for a damaged one
+//   }
 import type { FontInfo, OfficeDocument } from '../document/document.ts';
 import { crc32 } from '../package/checksum.ts';
 import type { Fonts } from './fonts.ts';
@@ -20,7 +23,7 @@ export interface EmbeddedFace {
   readonly family: string;
   readonly weight: 'normal' | 'bold';
   readonly style: 'normal' | 'italic';
-  readonly data: Uint8Array<ArrayBuffer>;
+  readonly data: Uint8Array<ArrayBuffer>;    // unpacked when it is first asked for; empty if it is damaged
 }
 
 type Source = Pick<OfficeDocument, 'fonts' | 'media'>;
@@ -82,18 +85,21 @@ const SLOTS = [['regular', 'normal', 'normal'], ['bold', 'bold', 'normal'], ['it
 
 function facesOf(name: string, { embedded = {} }: FontInfo, media: Source['media']): EmbeddedFace[] {
   const files = SLOTS.flatMap(([slot, weight, style]) => {
-    const data = media[embedded[slot] ?? '']?.data, plainData = data && unpacked(data);
-    return plainData ? [{ weight, style, data: plainData }] : [];
+    const file = media[embedded[slot] ?? '']?.data;
+    return file ? [{ weight, style, file }] : [];
   });
-  const mark = files.reduce((sum, { data }) => (sum ^ crc32(data)) >>> 0, 0).toString(16).padStart(8, '0');
-  return files.map((file) => ({ family: `${name} ${mark}`, ...file }));
+  const mark = files.reduce((sum, { file }) => (sum ^ crc32(file)) >>> 0, 0).toString(16).padStart(8, '0');
+  return files.map(({ weight, style, file }) => {
+    let data: Uint8Array<ArrayBuffer> | undefined;
+    return { family: `${name} ${mark}`, weight, style, get data() { return (data ??= unpacked(file)); } };
+  });
 }
 
-function unpacked(data: Uint8Array): Uint8Array<ArrayBuffer> | undefined {
+function unpacked(file: Uint8Array): Uint8Array<ArrayBuffer> {
   try {
-    return unwrapFont(data);
+    return unwrapFont(file);
   } catch (error) {
-    if (error instanceof FontError || error instanceof RangeError) return undefined; // damaged, or packed as we cannot read it
+    if (error instanceof FontError || error instanceof RangeError) return new Uint8Array();
     throw error;
   }
 }

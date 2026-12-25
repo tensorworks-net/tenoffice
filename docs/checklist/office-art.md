@@ -1,0 +1,95 @@
+# Office Art, the binary drawings (`src/core/ole/art/`)
+
+The shapes and pictures in .doc, .xls and .ppt files, read into the drawing model and written from it. [MS-ODRAW] is the specification; its chapters are named below.
+What a file says about a shape beyond that (where it is on the page, its text, links) is the application's, which gives and takes it through `ArtHost` and `ArtWriteHost`.
+All properties are in one table (`properties.ts`) that serves reading and writing. The old shape types and their formulas are shared with VML
+(`core/drawing/geometry/old-shapes.ts`, `old-geometry.ts`). `[r]`: only read, `[w]`: only written.
+
+`test/art.corpus.ts` reads the shapes of all .ppt files twice, from the old properties and from the DrawingML that Office put beside many of them, and compares.
+Nothing of this has been opened in Office itself: what is written was checked with LibreOffice and by reading it again.
+
+## Records (2.2)
+
+- [x] Containers of the document (Dgg), of a drawing (Dg), groups in groups, single shapes, shapes in a line of text
+- [x] Properties in three tables (FOPT, secondary and tertiary); new ones are written into the tertiary one, where older versions pass over them
+- [x] Arrays with and without their header, and with elements cut to half their size (0xFFF0)
+- [x] Numbers of shapes in clusters (FDGG, FDG), unique for the document; numbers that are there twice in sound files are told apart
+- [x] Rules of connectors: which shapes a line joins, and where
+- [-] Rules of arcs and callouts, deleted shapes, regrouping (FRIT, FPSPL), recently used colors, view state: for editing in old versions, not kept
+- [x] Groups that go on for ever, records cut short, colors that refer to themselves: tested, and `test/ppt.fuzz.ts` damages real files
+
+## Where shapes are (2.2.38–2.2.40, 2.3.18)
+
+- [x] Anchors of children in the coordinates of their group, groups in groups, and children that have an anchor of the page
+- [x] Shapes on their side (the box in the file is the one they cover), mirrored and turned ones, by the angle that is in the file
+- [x] Text in a shape that is upside down stays upright here and turns with it in DrawingML: both ways
+- [x] `closeGroup` `[w]`: the coordinates of a group are what the boxes of its children cover, as in 869 of 871 groups of real files. LibreOffice goes by the boxes alone
+- [x] `fillGroup` `[w]`: a chart or a diagram that becomes a group keeps its own box
+- [-] Positions relative to the parent (2.3.19): in no file of the corpus
+
+## Outlines (2.3.6)
+
+- [x] The 202 shape types: presets of DrawingML with their adjustments worked out for the size, or custom geometry where none looks the same
+- [x] Freeforms: vertices, segments with all commands, formulas, adjustments, text rectangles, connection sites, handles, stretching points (limo)
+- [x] Arcs that only say where their points are, also those with numbers too large for two bytes
+- [x] Presets that came with Office 2007 are written as freeforms
+- [~] Handles are read; written ones only come from the type of the shape
+- [~] Callouts (2.3.3): the line goes where the adjustments say. How it is to follow the text box is not read
+
+## Fills and lines (2.3.7–2.3.12)
+
+- [x] Colors: RGB, scheme, system, of another part of the same shape, darker and lighter ones, and the theme's color with its tint (the `…Ext` properties)
+- [x] Solid fills with opacity, all four gradients along a line, around a box, around the shape; focus, several colors, the opacity of both ends
+- [x] A gradient turns with its shape only if `fUseShapeAnchor` says so (as in all 89 filled shapes for which Office says it both ways)
+- [~] A gradient around a circle is written as one around a box, with the DrawingML beside it
+- [x] Patterns: bitmaps of 8 × 8 are recognized as the presets they come from, in both colors
+- [x] Textures and pictures as fills, with their scale and origin in the middle `[r]`; written without scale and offset
+- [x] Fill of the group for its children
+- [-] Gradients in steps or softened (`fillShadeType`): LibreOffice and we draw them as others
+- [x] Lines: width, color, opacity, dashes (named and own), compound lines, joins, caps, ends of six forms in nine sizes
+- [~] Lines with a pattern are lines in their first color
+- [-] Lines different on each side (2.3.9–2.3.12): in no file of the corpus. Tables have lines of their own
+- [x] What the document says about all its shapes (the Dgg's properties): for .doc and .xls. PowerPoint does not apply them, seen on 430 shapes in 20 files
+
+## Effects (2.3.13–2.3.16)
+
+- [x] Shadows: offset, color, opacity, softness, scale, slant, which point stays where it is
+- [~] Double and embossed shadows: only the first of the two (34 shapes of 263 files)
+- [-] Perspective of shadows and of shapes (2.3.14): never set to anything in the corpus
+- [~] Extrusions become the legacy cameras, lights and materials of DrawingML, as Office does it, and are written from these. They are kept, but not drawn
+- [-] Glow, reflection, soft edges, bevels: the format has none. They are in the DrawingML beside the shape
+
+## Text and WordArt (2.3.21, 2.3.22)
+
+- [x] Insets, anchor, centering, wrapping, direction, text turned by a quarter, shapes that grow with their text
+- [x] WordArt: text, font, size, bold and italic, alignment, spacing, warps with their adjustments. Its look is that of its letters
+- [~] WordArt that stretches, shrinks or is set tight (`gtextFStretch`, `gtextFBestFit`, `gtextFTight`): shown as the warp has it. Compared with LibreOffice on few files
+
+## Pictures (2.2.20–2.2.32, 2.3.23)
+
+- [x] PNG, JPEG (RGB and CMYK), DIB, TIFF, EMF, WMF and PICT with their compression, in the file or in a stream of their own, or in the property itself
+- [x] WMF with the header that files need, and without it when written; the size that a metafile is meant to be shown in
+- [x] GIF is written as PNG, for there is no place for it. For pictures of other kinds (SVG, WebP) the host is told
+- [x] Each picture is written once, with its checksum and how often it is used
+- [x] Crop, brightness, contrast, gray, black and white, a transparent color, recoloring with one color
+- [x] Links to pictures (`pibName`)
+
+## The DrawingML beside a shape (`metroBlob`)
+
+- [x] Read: preferred when it is there, with its pictures, theme colors and the text of the host's records
+- [x] Written only for what the old properties cannot say (`enough.ts` reads them back and compares), which keeps files small
+- [x] Charts, diagrams and tables: the whole of it on the group, and what older versions see in the group
+- [-] The checksum by which Office notices that an older version has changed a shape (`drs/downrev.xml`): how it is worked out is not published.
+  It is left out, and none of ours is read
+
+## Charts and diagrams as shapes
+
+- [x] `sceneShapes` `[w]`: a chart, as it is painted here, as shapes and text boxes, set with the measures of Office's fonts. Effects and clipping are left out
+- [x] Diagrams (SmartArt) as the shapes they consist of; text that has a place of its own gets a box of its own
+- [~] Organization charts and other diagrams of Office 2002 and 2003 (2.3.17): their shapes and lines are read, not that they belong together
+
+## Other properties
+
+- [x] Name, description, title, hidden, locks, how a shape is printed in black and white
+- [~] Scripts, web components, signature lines, names from HTML (2.3.24, 2.3.25): in the table, but not in the model, and so not written again
+- [-] Ink (`pInkData`): becomes the picture of it, unless there is DrawingML beside it

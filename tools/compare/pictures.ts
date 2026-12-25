@@ -36,8 +36,9 @@ export function likeness(ours: Pixels, theirs: Pixels): number {
 
 // Of the ink in both, the share that has nothing like it in the other picture within a point or so: a line that is
 // missing, a fill of another color, text that is elsewhere. Unlike `likeness` it does not mind small displacements, and
-// so says whether someone would see a difference: 0 if not.
-export function strangeness(ours: Pixels, theirs: Pixels): number {
+// so says whether someone would see a difference: 0 if not. With a larger `reach` (in steps of two pixels) it also
+// forgives what is a little elsewhere, and only minds what is not there at all.
+export function strangeness(ours: Pixels, theirs: Pixels, reach = 1): number {
   const width = Math.floor(theirs.width / 2), height = Math.floor(theirs.height / 2);
   if (!width || !height) return 0;
   const a = halved(ours, width, height), b = halved(theirs, width, height);
@@ -48,7 +49,11 @@ export function strangeness(ours: Pixels, theirs: Pixels): number {
     blur(inkA, width, height);
     blur(inkB, width, height);
     for (const [one, other] of [[inkA, inkB], [inkB, inkA]] as const) {
-      const most = extreme(other, width, height, Math.max), least = extreme(other, width, height, Math.min);
+      let most = other, least = other;
+      for (let step = 0; step < reach; step++) {
+        most = extreme(most, width, height, Math.max);
+        least = extreme(least, width, height, Math.min);
+      }
       for (let i = 0; i < one.length; i++) {
         const value = one[i]!;
         all += Math.abs(value);

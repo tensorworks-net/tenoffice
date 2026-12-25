@@ -4,7 +4,10 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
+import { scaleInGroup } from '../src/core/drawing/geometry/transform.ts';
+import type { Drawing, Group } from '../src/core/drawing/model.ts';
 import { DocumentError } from '../src/core/error.ts';
+import { closeGroup } from '../src/core/ole/art/index.ts';
 import type { Presentation } from '../src/slides/model.ts';
 import { read } from '../src/slides/ppt/read.ts';
 import { write } from '../src/slides/ppt/write.ts';
@@ -90,6 +93,24 @@ class Differences {
   }
 }
 
+// The same, looking the same: groups with the coordinates that the format has for them, and on layouts first what is their
+// own, for a file does not say where that is among the placeholders.
+const closed = (drawing: Drawing): Drawing => (drawing.type === 'group' ? onPage(closeGroup(drawing)) : drawing);
+function onPage(group: Group): Group {
+  const { rotation: _, flipH: __, flipV: ___, ...inner } = group.frame ?? group.inner;
+  return { ...group, inner, children: group.children.map((child) => {
+    const { x, y, ...frame } = scaleInGroup(child.frame ?? group.inner, group), placed = { ...child, frame: { ...frame, x: x + inner.x, y: y + inner.y } };
+    return placed.type === 'group' ? onPage(placed) : placed;
+  }) };
+}
+function alike({ properties: _, kept: __, ...presentation }: Presentation): Values {
+  const layouts = Object.entries(presentation.layouts).map(([id, { shapes, ...layout }]) =>
+    [id, { ...layout, shapes: [...shapes.filter(({ placeholder }) => !placeholder), ...shapes.filter(({ placeholder }) => placeholder)].map(closed) }]);
+  const slides = presentation.slides.map((slide) => ({ ...slide, shapes: slide.shapes.map(closed) }));
+  const masters = Object.entries(presentation.masters).map(([id, master]) => [id, { ...master, shapes: master.shapes.map(closed) }]);
+  return { ...presentation, layouts: Object.fromEntries(layouts), masters: Object.fromEntries(masters), slides };
+}
+
 const differences = new Differences(), outcomes = new Map<string, string[]>(), notes = new Map<string, string[]>(), same: string[] = [];
 const note = (map: Map<string, string[]>, key: string, path: string): void => void map.set(key, [...new Set([...map.get(key) ?? [], path])]);
 for (const { path, password } of documents) {
@@ -103,9 +124,8 @@ for (const { path, password } of documents) {
   try {
     const written = await write(first, { onWarning: ({ message }) => note(notes, `lost: ${message.replace(/\d+/g, 'N')}`, path) });
     const second = read(written, { onWarning: ({ message }) => note(notes, `on reading again: ${message.replace(/\d+/g, 'N')}`, path) }), before = differences.found.size;
-    const { properties: _, kept: __, ...rest } = first, { properties: ___, kept: ____, ...others } = second;
     const counts = [...differences.found.values()].reduce((sum, { count }) => sum + count, before);
-    differences.compareAll({ ...rest }, { ...others }, path);
+    differences.compareAll(alike(first), alike(second), path);
     if ([...differences.found.values()].reduce((sum, { count }) => sum + count, before) === counts) same.push(path);
     note(outcomes, 'written and read again', path);
   } catch (error) {

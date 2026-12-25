@@ -28,6 +28,7 @@ export interface Filled {
   readonly next: Cursor;
   readonly ends?: 'paragraph' | 'line' | 'page' | 'column';
   readonly squeezed?: true;               // its spaces have to give way for the last word
+  readonly tight?: number;                // its punctuation has to, for the text to end here
 }
 
 // For what is lost in adding up.
@@ -75,19 +76,21 @@ export class Filler {
 
   fill(from: Cursor, options: FillOptions): Filled {
     const filled = this.fillLine(from, options), unit = this.paragraph.grid?.characters;
-    return unit ? { ...filled, placed: centered(filled.placed, unit, options.start) } : filled;
+    if (unit) return { ...filled, placed: centered(filled.placed, unit, options.start) };
+    return filled.tight === undefined ? filled : this.tightened(filled, filled.tight);
   }
 
   private fillLine(from: Cursor, options: FillOptions): Filled {
     const { pieces, shown } = this.analysis, { start } = options, unit = this.paragraph.grid?.characters;
     const placed: Placed[] = [];
-    let x = start, { limit } = options, squeezed = false;
+    let x = start, { limit } = options, squeezed = false, tight: number | undefined;
+    const done = (filled: Filled): Filled => (tight === undefined ? filled : { ...filled, tight });
     for (let index = from.index; index < pieces.length; index++) {
       const piece = index === from.index && from.rest ? from.rest : pieces[index]!, { item } = piece;
       if (item.kind === 'break') {
         placed.push({ piece, index, x, width: 0 });
-        return { placed, end: endOf(placed, start), next: { index: index + 1 },
-          ends: breakKind(this.analysis.text[piece.start]!)! };
+        return done({ placed, end: endOf(placed, start), next: { index: index + 1 },
+          ends: breakKind(this.analysis.text[piece.start]!)! });
       }
       if (item.kind === 'tab') {
         // One that leads past the end goes on the next line, but for the first of a line, which has to go somewhere.
@@ -115,6 +118,14 @@ export class Filler {
         x += width;
         continue;
       }
+      const closer = this.tighten(placed, index, x, tight ?? limit);
+      if (closer !== undefined) {
+        tight ??= limit;
+        limit = closer;
+        index--;
+        if (previous) x -= piece.gap;
+        continue;
+      }
       const taken = squeezed ? undefined : this.squeeze(placed, index, x, limit, start);
       if (taken !== undefined) {
         squeezed = true;
@@ -123,9 +134,47 @@ export class Filler {
         if (previous) x -= piece.gap;
         continue;
       }
-      return { ...this.breakLine(placed, piece, index, x, limit, options), ...(squeezed && { squeezed }) };
+      return done({ ...this.breakLine(placed, piece, index, x, limit, options), ...(squeezed && { squeezed }) });
     }
-    return { placed, end: endOf(placed, start), next: { index: pieces.length }, ends: 'paragraph' };
+    return done({ placed, end: endOf(placed, start), next: { index: pieces.length }, ends: 'paragraph' });
+  }
+
+  // Full-width punctuation gives up some of its empty half if a letter more fits into the line for it: Word does so in any
+  // line, justified or not. Where the text then ends, before that is taken from it, or undefined if there is not enough.
+  private tighten(placed: readonly Placed[], index: number, x: number, limit: number): number | undefined {
+    const { compressPunctuation, grid } = this.paragraph, { pieces } = this.analysis;
+    if (!compressPunctuation || grid?.characters) return undefined;
+    let end = x, after = index;
+    do {
+      end += pieces[after]!.width + (after > index ? pieces[after]!.gap : 0);
+      after++;
+    } while (after < pieces.length && !pieces[after]!.breakBefore && !pieces[after]!.space && pieces[after]!.item.kind === 'text');
+    let room = 0;
+    for (let i = placed.length - 1; i >= 0 && placed[i]!.tab === undefined; i--) room += this.emptyOf(placed[i]!.index, placed[i]!.piece);
+    for (let i = index; i < after; i++) room += this.emptyOf(i);
+    return end - room <= limit + TOLERANCE ? end : undefined;
+  }
+
+  private emptyOf(index: number, piece?: Piece): number {
+    const { before, after } = this.analysis.emptyIn(index, piece);
+    return before + after;
+  }
+
+  // Takes from the punctuation what the text is too long, from each the same part.
+  private tightened(filled: Filled, limit: number): Filled {
+    const from = filled.placed.findLastIndex(({ tab }) => tab !== undefined) + 1, over = filled.end - limit;
+    let room = 0, moved = 0;
+    for (const { piece, index } of filled.placed.slice(from)) room += this.emptyOf(index, piece);
+    if (over <= 0 || !room) return filled;
+    const share = Math.min(over / room, 1), placed = filled.placed.map((one, i) => {
+      if (i < from) return one;
+      const { before, after } = this.analysis.emptyIn(one.index, one.piece);
+      moved += before * share;
+      const x = one.x - moved;
+      moved += after * share;
+      return { ...one, x };
+    });
+    return { ...filled, placed, end: filled.end - moved };
   }
 
   // Where the text ends if a justified line takes in the word that does not fit, or undefined if it had better not.

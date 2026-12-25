@@ -18,7 +18,7 @@ import { FOOTERS } from './placeholders.ts';
 import { readFooterDefaults, readRoundTripMap, readRoundTripOverride, readRoundTripStyles, readRoundTripTableStyles, readRoundTripTheme } from './roundtrip.ts';
 import { onLayout, onMaster } from '../resolve/index.ts';
 import { colorsOf, DEFAULT_SCHEME, mapOf, readScheme, themeOf } from './scheme.ts';
-import { readCustomShows, readShow } from './settings.ts';
+import { GUIDES_OF, readCustomShows, readGuides, readShow } from './settings.ts';
 import { readPageShapes, type Deck, type OutlineText, type Page, type PageShapes, type Placed } from './shapes.ts';
 import { readAtom, readSlideList, type Listed } from './slide-atom.ts';
 import { readDefaults as readTextDefaults, readStyles, wholeStyle } from './styles.ts';
@@ -34,7 +34,7 @@ export function read(data: Uint8Array, options: ReadOptions = {}): Presentation 
   const environment = listOf(document, T.Environment), info = listOf(document, T.List), later = { 9: added(info, 9), 10: added(info, 10) };
   const container = findRecord(document, T.DrawingGroup), group = container && records(container)[0];
   const pictures = new ArtPictures(group, file.pictures, warn), style = readStyleContext(environment, later, pictures);
-  const fonts = readFontInfos([...listOf(environment, T.FontCollection), ...listOf(later[10], T.FontCollection10)]);
+  const fonts = readFontInfos([...listOf(environment, T.FontCollection), ...listOf(later[10], T.FontCollection10)], (font) => pictures.put(font, 'font'));
   const objects = readObjects(document, file, pictures, warn);
 
   // ---- the slides that there are ----
@@ -122,13 +122,14 @@ export function read(data: Uint8Array, options: ReadOptions = {}): Presentation 
   }
 
   const tables = readRoundTripTableStyles(document, pictures), show = readShow(document, customShows), kept = keepMacros(info, file, warn);
+  const guides = readGuides(info, GUIDES_OF.slides), notesGuides = readGuides(info, GUIDES_OF.notes);
   if (!Object.keys(masters.masters).length) warn({ message: 'The master of the slides is missing' });
   return {
     kind: 'slides', width: atom.width, height: atom.height, ...(atom.notesWidth && atom.notesHeight && { notesWidth: atom.notesWidth, notesHeight: atom.notesHeight }),
     slides, layouts: masters.layouts, masters: masters.masters, masterOrder: masters.order, ...(notesMaster && { notesMaster }), ...(handoutMaster && { handoutMaster }), themes,
     defaultText: deck.defaultText, tableStyles: tables.styles, ...(tables.default && { defaultTableStyle: tables.default }), ...(customShows.length && { customShows }),
     ...(Object.keys(authors.list).length && { commentAuthors: authors.list }), ...(atom.firstSlideNumber !== 1 && { firstSlideNumber: atom.firstSlideNumber }),
-    ...(atom.omitTitle && { hideTitleFooters: true }), ...(atom.rtl && { rtl: true }), ...(show && { show }),
+    ...(atom.omitTitle && { hideTitleFooters: true }), ...(atom.rtl && { rtl: true }), ...(show && { show }), ...(guides.length && { guides }), ...(notesGuides.length && { notesGuides }),
     ...(Object.keys(fonts).length && { fonts }), media: pictures.media, properties: readOleProperties(...readProperties(file)), ...(kept && { kept }),
   };
 }

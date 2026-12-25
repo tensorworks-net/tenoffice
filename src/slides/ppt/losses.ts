@@ -8,7 +8,7 @@ const isNewer = (transition: Transition | undefined): boolean => transition !== 
 
 const LOSSES: readonly (readonly [message: string, has: (presentation: Presentation, all: readonly Drawing[]) => boolean])[] = [
   ['The sections of the presentation are left out', ({ sections = [] }) => sections.length > 0],
-  ['The guides are left out', ({ guides = [], notesGuides = [], masters }) => guides.length + notesGuides.length > 0 || Object.values(masters).some((master) => master.guides?.length)],
+  ['The guides of masters and layouts are left out', ({ masters, layouts }) => [...Object.values(masters), ...Object.values(layouts)].some(({ guides }) => guides?.length)],
   ['Transitions that are newer than the format become fades', ({ slides }) => slides.some(({ transition }) => isNewer(transition))],
   ['Transitions are slow, medium or fast: other durations are left out', ({ slides }) => slides.some(({ transition }) => transition?.duration !== undefined)],
   ['Drawings in ink become pictures', (_, all) => all.some(({ type }) => type === 'ink')],

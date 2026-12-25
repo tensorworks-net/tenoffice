@@ -1,5 +1,6 @@
 // What a diagram (SmartArt) is about: points in a tree, with the transitions between them, and what is set for how they
 // are presented. ECMA-376 part 1, 21.4.3.
+import { chooseAlternates } from '../../package/opc.ts';
 import { child, elements, type XmlElement } from '../../package/xml.ts';
 
 export interface Point {
@@ -20,7 +21,10 @@ export interface DiagramData {
 
 type Growing = { -readonly [K in keyof Point]: K extends 'children' ? Point[] : Point[K] };
 
-export function readData(element: XmlElement): DiagramData | undefined {
+const UNDERSTOOD: ReadonlySet<string> = new Set(['a14']); // points with formulas in their texts are there a second time without
+
+export function readData(file: XmlElement): DiagramData | undefined {
+  const element = chooseAlternates(file, UNDERSTOOD);
   const points = new Map<string, Growing>(), presented = new Map<string, Growing[]>();
   let root: Growing | undefined;
   for (const pt of elements(child(element, 'dgm:ptLst'), 'dgm:pt')) {
@@ -94,7 +98,7 @@ export function select(from: Point, attributes: Readonly<Record<string, string>>
     const wanted = types[i] ?? 'all', hidesLast = !['0', 'false'].includes(hides[i] ?? hides[0]!);
     const start = Number(starts[i] ?? 1), count = Number(counts[i] ?? 0) || Infinity, by = Number(steps[i] ?? 1) || 1;
     return points.flatMap((point) => {
-      const isHidden = (one: Point): boolean => hidesLast && one.type === 'sibTrans' && siblings(one).at(-1) === one;
+      const isHidden = (one: Point): boolean => hidesLast && name !== 'self' && one.type === 'sibTrans' && siblings(one).at(-1) === one;
       const found = (AXES[name]?.(point) ?? []).filter((one) => isType(one, wanted) && !isHidden(one)), result: Point[] = [];
       for (let at = start < 0 ? found.length + start : start - 1; at >= 0 && at < found.length && result.length < count; at += by) result.push(found[at]!);
       return result;

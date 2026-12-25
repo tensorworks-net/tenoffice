@@ -12,8 +12,8 @@ import { layoutParagraph } from './paragraph.ts';
 
 export interface BlockParagraph {
   readonly paragraph: LayoutParagraph;
-  readonly before?: Spacing;               // not used above the first paragraph
-  readonly after?: Spacing;                // not used below the last
+  readonly before?: Spacing;               // above the first paragraph only with `spaceAround`
+  readonly after?: Spacing;                // and so below the last
 }
 
 export interface BlockOptions {
@@ -22,6 +22,7 @@ export interface BlockOptions {
   readonly height?: number;                // absent: as high as the text; needed for alignment, columns and vertical text
   readonly align?: 'top' | 'center' | 'bottom' | 'justify'; // of the text in the height; for vertical text, across its lines
   readonly columns?: { readonly count: number; readonly gap: number };
+  readonly spaceAround?: boolean;          // the space before the first paragraph and after the last counts as well
   // 'down' turns the text a quarter clockwise, 'up' the other way. In 'eastAsian' Chinese, Japanese and Korean letters
   // stay upright, in 'stacked' all do. `mongolian`: like 'down', but its lines go from left to right, as in 'stackedLtr'.
   readonly direction?: 'horizontal' | 'down' | 'up' | 'eastAsian' | 'stacked' | 'stackedLtr' | 'mongolian';
@@ -47,7 +48,7 @@ export interface BlockLayout {
 }
 
 export function layoutBlock(paragraphs: readonly BlockParagraph[], options: BlockOptions): BlockLayout {
-  const { fonts, direction = 'horizontal', align = 'top', columns = { count: 1, gap: 0 } } = options;
+  const { fonts, direction = 'horizontal', align = 'top', columns = { count: 1, gap: 0 }, spaceAround = false } = options;
   const turned = direction !== 'horizontal';
   // The box as the text sees it: along its lines, and across them.
   const along = turned ? options.height ?? Infinity : options.width, across = turned ? options.width : options.height ?? Infinity;
@@ -60,7 +61,7 @@ export function layoutBlock(paragraphs: readonly BlockParagraph[], options: Bloc
   for (const [index, { paragraph, before, after }] of paragraphs.entries()) {
     const layout = layoutParagraph(paragraph, { fonts, width, ...(vertical && { vertical }) });
     const own = spaceOf(before, paragraph, fonts);
-    if (parts.length && y > 0) y += Math.max(gap + own, 0);
+    if (parts.length ? y > 0 : spaceAround) y += Math.max(gap + own, 0);
     let lines: Line[] = [];
     const finish = (): void => {
       if (lines.length) parts.push({ index, start, layout, lines, x: column * (width + columns.gap), y: y - lines[0]!.top });
@@ -78,6 +79,7 @@ export function layoutBlock(paragraphs: readonly BlockParagraph[], options: Bloc
     gap = spaceOf(after, paragraph, fonts);
     start += layout.lines.at(-1)!.end + 1;
   }
+  if (spaceAround) highest = Math.max(highest, y + gap);
 
   const spare = across === Infinity ? 0 : across - highest;
   const shift = align === 'center' ? spare / 2 : align === 'bottom' ? spare : 0;

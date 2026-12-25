@@ -300,8 +300,10 @@ export class SharedWorkbook implements SharedDocument<Workbook> {
 
   *#textDifferences(at: Path): Generator<Op> {
     const own = this.#replica.document, structure = this.#structure!;
-    let ranges: Where['ranges'];
+    let ranges: Where['ranges'], last = at;
     for (const { path, text, kind } of textsIn(get(own, at), at, own)) {
+      if (!isSameThing(path, last)) ranges = undefined;
+      last = path;
       const sheet = this.#sheetAt(path);
       const now = kind === 'title'
         ? structure.names[path[1] as number]!
@@ -379,6 +381,8 @@ const sameTable = ({ table: a }: Cell, { table: b }: Cell): boolean =>
 
 const isOrigin = (kind: Kind): boolean => kind === 'ranges' || kind === 'point';
 const isCounted = (kind: Kind): boolean => kind === 'relative' || kind === 'corner';
+// Nothing counts from a place in another condition or picture, even if its own is missing.
+const isSameThing = (a: Path, b: Path): boolean => a[1] === b[1] && a[2] === b[2] && a[3] === b[3];
 
 // A value for a path of `within` with its references read the other way. `ranges` are for a part of something that counts
 // from there; `form` is which of the two forms the value is in, and `ranges` first.
@@ -387,8 +391,10 @@ function convert(
   others: string | undefined, reading: Reading, form: 'shown' | 'canonical',
 ): unknown {
   const pair = (a: string, b: string): Where['ranges'] => (form === 'shown' ? { shown: a, canonical: b } : { canonical: a, shown: b });
-  let origin = ranges !== undefined && others !== undefined ? pair(ranges, others) : undefined, result = value;
+  let origin = ranges !== undefined && others !== undefined ? pair(ranges, others) : undefined, result = value, last = path;
   for (const { path: at, text, kind } of textsIn(value, path, within)) {
+    if (!isSameThing(at, last)) origin = undefined;
+    last = at;
     const now = reading(text, kind, { ...(sheet !== undefined && { sheet }), ...(origin && { ranges: origin }) }, at);
     if (isOrigin(kind)) origin = pair(text, now);
     if (now !== text) result = at.length === path.length ? now : apply(result, { path: at.slice(path.length), set: now });

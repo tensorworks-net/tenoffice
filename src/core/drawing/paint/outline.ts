@@ -18,15 +18,14 @@ const COMPOUNDS: Readonly<Record<string, readonly (readonly [middle: number, wid
 export function lineItems(paths: readonly PathData[], line: Line | undefined, environment: PaintEnvironment, box: Rect, rotation = 0): Item[] {
   const stroke = lineStroke(line, environment, box, rotation);
   if (!line || !stroke) return [];
+  const parts = COMPOUNDS[line.compound ?? ''];
+  const drawn = (path: PathData): Item[] => (parts ? flatten(path).flatMap((polyline) => parts.map(([middle, width]): Item => ({
+    type: 'path', path: offsetPolyline(polyline, (middle - 0.5) * stroke.width), stroke: { ...stroke, width: stroke.width * width },
+  }))) : [{ type: 'path', path, stroke }]);
   return paths.flatMap((path): Item[] => {
-    const ends = hasEnd(line.head) || hasEnd(line.tail);
-    const parts = line.compound && line.compound !== 'single' ? COMPOUNDS[line.compound] : undefined;
-    if (ends) return subpaths(path).flatMap((subpath) => (subpath.closed ? [{ type: 'path', path: pathOf(subpath), stroke }] : withEnds(subpath, line, stroke)));
-    if (parts) return flatten(path).flatMap((polyline) => parts.map(([middle, width]): Item => ({
-      type: 'path', path: offsetPolyline(polyline, (middle - 0.5) * stroke.width), stroke: { ...stroke, width: stroke.width * width },
-    })));
-    if (line.align === 'inside' && path.at(-1)?.[0] === 'Z') return [{ type: 'group', clip: path, items: [{ type: 'path', path, stroke: { ...stroke, width: stroke.width * 2 } }] }];
-    return [{ type: 'path', path, stroke }];
+    if (hasEnd(line.head) || hasEnd(line.tail)) return subpaths(path).flatMap((subpath) => (subpath.closed ? drawn(pathOf(subpath)) : withEnds(subpath, line, stroke, drawn)));
+    if (line.align === 'inside' && !parts && path.at(-1)?.[0] === 'Z') return [{ type: 'group', clip: path, items: [{ type: 'path', path, stroke: { ...stroke, width: stroke.width * 2 } }] }];
+    return drawn(path);
   });
 }
 
@@ -37,12 +36,12 @@ const hasEnd = (end: LineEnd | undefined): boolean => end !== undefined && end.t
 const SIZES = { small: 2, medium: 3, large: 5 } as const;
 const LEAST_WIDTH = 2;                     // thinner lines get the heads of one this wide
 
-function withEnds(subpath: Subpath, line: Line, stroke: Stroke): Item[] {
+function withEnds(subpath: Subpath, line: Line, stroke: Stroke, drawn: (path: PathData) => Item[]): Item[] {
   const start = headOf(subpath, line.head, stroke), end = headOf(reversed(subpath), line.tail, stroke);
   let rest = subpath;
   if (start?.covers) rest = trimStart(rest, start.covers);
   if (end?.covers) rest = reversed(trimStart(reversed(rest), end.covers));
-  return [{ type: 'path', path: pathOf(rest), stroke }, ...(start ? [start.item] : []), ...(end ? [end.item] : [])];
+  return [...drawn(pathOf(rest)), ...(start ? [start.item] : []), ...(end ? [end.item] : [])];
 }
 
 interface Head {

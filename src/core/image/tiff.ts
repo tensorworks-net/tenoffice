@@ -6,7 +6,7 @@ import { rectPath, type Item } from '../paint/scene.ts';
 import { InflateError, unzlib } from '../package/inflate.ts';
 import { decodeFax } from './fax.ts';
 import { checkSize, createRaster, turnRaster, type Raster } from './raster.ts';
-import { Recorder, type Picture } from './recorder.ts';
+import { Recorder, type RawPicture } from './recorder.ts';
 import { readDirectory, resolutionOf, type Directory } from './tiff-directory.ts';
 import { tiffJpeg, type Piece } from './tiff-jpeg.ts';
 import { lzw, packBits } from './unpack.ts';
@@ -37,7 +37,7 @@ export interface Block {
 }
 
 // Pixels, or a JPEG if that is what is inside, or a drawing of several.
-export function readTiff(data: Uint8Array): Raster | Media | Picture {
+export function readTiff(data: Uint8Array): Raster | Media | RawPicture {
   const directory = mainDirectory(data), layout = readLayout(data, directory);
   if (layout.compression === 6 || layout.compression === 7) {
     const pieces = tiffJpeg(data, directory, layout);
@@ -83,7 +83,7 @@ function readLayout(data: Uint8Array, directory: Directory): Layout {
   };
 }
 
-function mosaic({ width, height }: Layout, pieces: readonly Piece[]): Picture {
+function mosaic({ width, height }: Layout, pieces: readonly Piece[]): RawPicture {
   const recorder = new Recorder(), edge = [{ path: rectPath({ x: 0, y: 0, width, height }), rule: 'nonzero' as const }];
   for (const { jpeg, block } of pieces) {
     const { x, y, width, height } = block;

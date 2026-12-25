@@ -187,8 +187,12 @@ class ParagraphLayouter {
       for (const { piece: { item } } of filled.placed) {
         if (item === last) continue;
         last = item;
-        if (item.kind !== 'mark') add(extentOf(item, this.mode), raiseOf(item, extentOf(item, this.mode)),
-          item.kind === 'object' ? fontExtent(item.metrics, this.mode) : undefined);
+        if (item.kind === 'mark') continue;
+        const extent = extentOf(item, this.mode), { shift } = item.style;
+        if (item.kind === 'object') add(extent, 0, fontExtent(item.metrics, this.mode));
+        // On slides superscript and subscript leave the line as high as it was: PowerPoint's boxes are no higher for them.
+        else if (shift && this.mode === 'slides') add({ ascent: extent.ascent / shift.scale, descent: extent.descent / shift.scale });
+        else add(extent, raiseOf(item, extent));
       }
     }
     if (!some) add(fontExtent(this.analysis.mark, this.mode));
@@ -401,7 +405,8 @@ function raiseOf({ kind, style: { shift } }: Item, { ascent }: Extent): number {
 }
 
 // Pieces of one item that are not drawn in one: letters with marks over them, and words underlined each on its own.
-const standsAlone = ({ piece: a }: Placed, { piece: b }: Placed): boolean => b.gap !== 0 || hasEmphasis(a.item)
+const standsAlone = ({ piece: a, x, width }: Placed, { piece: b, x: next }: Placed): boolean => Math.abs(next - x - width) > 0.001
+  || hasEmphasis(a.item)
   || (a.space !== b.space && a.item.style.underline?.style === 'words');
 
 const countSpaces = (text: string): number => {

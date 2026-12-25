@@ -16,7 +16,7 @@ import {
 import { drawDriverString, drawString } from './emfplus-text.ts';
 import type { Target } from './gdi.ts';
 import { Reader } from './reader.ts';
-import { UNIT, type Picture, type Recorder } from './recorder.ts';
+import { UNIT, type RawPicture, type Recorder } from './recorder.ts';
 import { readWmfHeader } from './wmf-header.ts';
 import { playWmf } from './wmf.ts';
 
@@ -39,7 +39,7 @@ export class PlusPlayer {
   state: State;
   readonly #objects = new Map<number, PlusObject>();
   readonly #saved = new Map<number, State>();
-  readonly #played = new WeakMap<PlusImage, Picture>(); // the metafiles in this one
+  readonly #played = new WeakMap<PlusImage, RawPicture>(); // the metafiles in this one
   #dpi: Point = [96, 96];
   #parts: Uint8Array[] = [];               // of an object that is spread over records
   #collected = 0;                          // their length

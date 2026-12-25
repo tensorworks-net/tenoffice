@@ -115,6 +115,10 @@ test('tiles of JPEG become a drawing, with the tables all of them share', () => 
   for (const { data } of Object.values(picture.media)) expect([...segments(data)][0]!.body[0]).toBe(9);
 });
 
+test('CMYK in a JPEG is not shown, for it would be a negative', () => {
+  expect(() => readTiff(tiff({ 256: 16, 257: 8, 258: [8, 8, 8, 8], 259: 7, 262: 5, 277: 4 }, [jpeg(8, 1)]))).toThrow(RangeError);
+});
+
 test('JPEG that holds red, green and blue as they are says so', () => {
   const media = readTiff(tiff({ 256: 16, 257: 8, 258: [8, 8, 8], 259: 7, 262: 2, 277: 3 }, [jpeg(8, 1)])) as Media;
   expect(readJpeg(media.data)!.transform).toBe(0);

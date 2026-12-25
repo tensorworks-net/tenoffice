@@ -22,3 +22,8 @@ it('reads names that are still bytes, in the character set of the font', () => {
   const fonts = Object.fromEntries(names.map((name, i) => [name, { charset: i < 3 ? '81' : '00' }]));
   expect(readFonts(writeFonts(names, fonts)).map(({ name }) => name)).toEqual(['바탕체', 'Gulim', '바탕', 'Café']);
 });
+it('keeps which languages a font has', () => {
+  const info = { charset: 'CC', family: 'swiss', pitch: 'variable', panose: '020B0604020202020204', extra: '<w:sig w:usb0="E0002AFF" w:usb1="C0007843" w:usb2="00000009" w:usb3="00000000" w:csb0="000001FF" w:csb1="00000000"/>' } as const;
+  const pixels = { charset: '00', family: 'auto', pitch: 'default', extra: '<w:notTrueType/>' } as const;
+  expect(readFonts(writeFonts(['Arial', 'Fixedsys'], { Arial: info, Fixedsys: pixels })).map((one) => one.info)).toEqual([info, pixels]);
+});

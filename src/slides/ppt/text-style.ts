@@ -1,7 +1,7 @@
 // Formatting of characters and paragraphs (MS-PPT 2.9.13–2.9.40): each kind is a mask that says which of its fields
 // follow, and then those. PowerPoint 2000 and 2002 added theirs in records of their own, the extensions 9 and 10.
 import { resolveColor, type Color, type ColorContext } from '../../core/color.ts';
-import type { FontInfo } from '../../core/document/document.ts';
+import type { FontInfo, Media } from '../../core/document/document.ts';
 import type { Effects, TextLevel } from '../../core/drawing/model.ts';
 import { noteFont, readLook } from '../../core/fonts/look.ts';
 import { Reader } from '../../core/image/reader.ts';
@@ -17,10 +17,20 @@ export interface StyleContext {
   bullet(index: number): string | undefined;                   // the id of a picture bullet
 }
 
-// The name takes 64 bytes; then come the charset, two of flags, and the pitch with the family.
-export function readFontInfos(collection: readonly OleRecord[]): Record<string, FontInfo> {
+// Fonts that are in the file, as .pptx files have them too: Embedded OpenType.
+export const FONT_FILE = 'application/x-fontdata', FACES = ['regular', 'bold', 'italic', 'boldItalic'] as const;
+
+// The name takes 64 bytes; then come the charset, two of flags, and the pitch with the family. The faces of a font that are
+// in the file follow it.
+export function readFontInfos(collection: readonly OleRecord[], keep: (font: Media) => string): Record<string, FontInfo> {
   const fonts: Record<string, FontInfo> = {};
-  for (const { type, data } of collection) if (type === T.FontEntity && data.length >= 68) noteFont(fonts, readUtf16(data.subarray(0, 64)), readLook(data[67], data[64]));
+  let name = '';
+  for (const { type, instance, data } of collection) {
+    if (type === T.FontEntity && data.length >= 68) noteFont(fonts, name = readUtf16(data.subarray(0, 64)), readLook(data[67], data[64]));
+    else if (type === T.FontData && Object.hasOwn(fonts, name) && FACES[instance]) {
+      fonts[name] = { ...fonts[name], embedded: { ...fonts[name]?.embedded, [FACES[instance]]: keep({ type: FONT_FILE, data: data.slice() }) } };
+    }
+  }
   return fonts;
 }
 

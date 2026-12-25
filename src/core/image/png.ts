@@ -7,6 +7,7 @@ import { unzlib } from '../package/inflate.ts';
 import { isPng, SIGNATURE } from './png-header.ts';
 import { checkSize, createRaster, type Raster } from './raster.ts';
 import { Reader } from './reader.ts';
+import { atOnce, inSlices, type Steps } from './slices.ts';
 
 export { isPng };
 
@@ -16,8 +17,31 @@ const CHANNELS: Readonly<Record<number, number>> = { [GRAY]: 1, [RGB]: 3, [PALET
 
 // ---- writing ----
 
+export const encodePng = (raster: Raster): Uint8Array<ArrayBuffer> => {
+  const { header, rows } = atOnce(rowsOf(raster));
+  return assemble(header, zlib(rows, 'fast'));
+};
+
+// The same without holding up the page. The browser compresses faster than we do.
+export async function encodePngInSlices(raster: Raster): Promise<Uint8Array<ArrayBuffer>> {
+  const { header, rows } = await inSlices(rowsOf(raster));
+  if (rows.length < 1 << 16 || typeof CompressionStream === 'undefined') return assemble(header, zlib(rows, 'fast'));
+  const { readable, writable } = new CompressionStream('deflate'), PART = 1 << 17;
+  const compressed = new Response(readable).arrayBuffer(), writer = writable.getWriter();
+  for (let at = 0; at < rows.length; at += PART) {
+    await writer.write(rows.subarray(at, at + PART));
+    await inSlices(aStep());
+  }
+  await writer.close();
+  return assemble(header, new Uint8Array(await compressed));
+}
+function* aStep(): Steps<void> { yield; }
+
+const assemble = (header: Uint8Array, compressed: Uint8Array): Uint8Array<ArrayBuffer> =>
+  concat([SIGNATURE, chunk('IHDR', header), chunk('IDAT', compressed), chunk('IEND', new Uint8Array(0))]);
+
 // In the smallest layout that holds the picture: a black and white scan takes a bit for each pixel, not four bytes.
-export function encodePng({ width, height, data }: Raster): Uint8Array<ArrayBuffer> {
+function* rowsOf({ width, height, data }: Raster): Steps<{ header: Uint8Array; rows: Uint8Array<ArrayBuffer> }> {
   const { type, depth } = layoutOf(data);
   const channels = CHANNELS[type]!;
   const stride = Math.ceil((width * channels * depth) / 8);
@@ -26,15 +50,16 @@ export function encodePng({ width, height, data }: Raster): Uint8Array<ArrayBuff
     let to = y * (stride + 1) + 1;
     if (depth === 1) for (let x = 0; x < width; x++, from += 4) rows[to + (x >> 3)]! |= (data[from]! & 0x80) >> (x & 7);
     else for (let x = 0; x < width; x++, from += 4) for (let i = 0; i < channels; i++) rows[to++] = data[from + i]!;
+    if (y % 32 === 31) yield;
   }
-  if (depth === 8) filterRows(rows, stride, channels);
+  if (depth === 8) yield* filterRows(rows, stride, channels);
 
   const header = new Uint8Array(13), view = new DataView(header.buffer);
   view.setUint32(0, width);
   view.setUint32(4, height);
   header[8] = depth;
   header[9] = type;
-  return concat([SIGNATURE, chunk('IHDR', header), chunk('IDAT', zlib(rows, 'fast')), chunk('IEND', new Uint8Array(0))]);
+  return { header, rows };
 }
 
 function layoutOf(data: Uint8Array): { type: number; depth: number } {
@@ -49,13 +74,14 @@ function layoutOf(data: Uint8Array): { type: number; depth: number } {
 }
 
 // Replaces each row by its differences to the pixels on the left or above, where those are smaller numbers. From the
-// bottom up and from right to left, so that what is subtracted is still there.
-function filterRows(rows: Uint8Array, stride: number, channels: number): void {
-  const size = (value: number) => Math.abs((value << 24) >> 24);
-  for (let start = rows.length - stride; start > 0; start -= stride + 1) {
+// bottom up and from right to left, so that what is subtracted is still there. A few hundred bytes of a row tell enough.
+function* filterRows(rows: Uint8Array, stride: number, channels: number): Steps<void> {
+  const size = (value: number) => Math.abs((value << 24) >> 24), step = Math.max(1, Math.floor(stride / 400) | 1);
+  for (let start = rows.length - stride, row = 0; start > 0; start -= stride + 1) {
+    if (row++ % 32 === 31) yield;
     const above = start - stride - 1;
     let plain = 0, left = 0, up = 0;
-    for (let i = 0; i < stride; i++) {
+    for (let i = 0; i < stride; i += step) {
       const value = rows[start + i]!;
       plain += size(value);
       left += size(value - (i < channels ? 0 : rows[start + i - channels]!));

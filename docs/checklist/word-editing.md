@@ -69,7 +69,7 @@ What Word's own commands do, by its ribbon and its keyboard, as functions that g
 - [~] Not recorded, as in Word: merging and splitting cells, text into a table and back, styles, lists, headers, comments, bookmarks. Not recorded though Word does: a section break put before a paragraph. A bookmark whose text is deleted is left with nothing in it when that is accepted, and so is a content control around paragraphs
 - [-] What one moves is not marked as moved, but as deleted and new: Word does so too when it is not dragged
 - [x] Accept and reject one, those selected, those of one author, all; next and previous
-- [ ] Quick with thousands of deleted paragraph ends: they are settled one by one, which takes some seconds for 3,500 (text, rows and formatting go all at once)
+- [x] Accepting or rejecting everything at once takes time by the length of the document only: a third of a second for 8,000 changes
 
 ## Clipboard
 

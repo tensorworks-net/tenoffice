@@ -9,6 +9,7 @@ import { defined, words } from './values.ts';
 
 const FAMILIES = words<NonNullable<FontInfo['family']>>({ roman: 'roman', swiss: 'swiss', modern: 'modern', script: 'script', decorative: 'decorative', system: 'auto' });
 const PITCHES = words<NonNullable<FontInfo['pitch']>>({ fixed: 'fixed', variable: 'variable' });
+const POWERPOINT_FONT = 'application/x-fontdata'; // packed, as others do not read it
 type Slot = keyof NonNullable<FontInfo['embedded']>;
 const slotOf = (italic: boolean, bold: boolean): Slot => (italic ? (bold ? 'boldItalic' : 'italic') : bold ? 'bold' : 'regular');
 
@@ -41,7 +42,7 @@ export function readFonts(faces: Iterable<XmlElement>, file: OdfFile, media: Odf
 export function describeFonts(fonts: Readonly<Record<string, FontInfo>> = {}, out: OdfOutput): void {
   for (const [name, { alternative, family, pitch, panose, charset, embedded }] of Object.entries(fonts)) {
     const sources = (Object.entries(embedded ?? {}) as [Slot, string][]).flatMap(([slot, id]) => {
-      const link = out.media.link(id, undefined, 'Fonts');
+      const link = out.media.all[id]?.type === POWERPOINT_FONT ? undefined : out.media.link(id, undefined, 'Fonts');
       const { 'xlink:href': href, 'xlink:type': type } = link?.attributes ?? {};
       return link ? [xml('svg:font-face-uri', { 'xlink:href': href, 'xlink:type': type, 'loext:font-style': /italic/i.test(slot) ? 'italic' : 'normal', 'loext:font-weight': /bold/i.test(slot) ? 'bold' : 'normal' }, link.children, xml('svg:font-face-format', { 'svg:string': 'truetype' }))] : [];
     });

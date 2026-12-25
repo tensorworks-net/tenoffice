@@ -142,7 +142,8 @@ export function readSlk(data: Uint8Array | string, options: ReadOptions = {}): W
   const workbook = createWorkbook({ sheets: [{ name: 'Sheet1', grid: grid.build(), ...(Object.keys(defaults).length && { defaults }), ...(isProtected && { protection: { allowed: [] } }) }] });
   // The first font of the list is that of cells that name none
   const normal = workbook.styles[NORMAL]!, { font: usualFont = {} } = normal.format, first = fonts[0]?.font;
-  const font = first && (equal(first.font, usualFont.font) ? { ...usualFont, ...first } : { ...(usualFont.color && { color: usualFont.color }), ...first });
+  const isBlack = !first?.color || equal(first.color, { indexed: BLACK }), rest = equal(first?.font, usualFont.font) ? usualFont : {};
+  const font = first && { ...rest, ...first, ...(isBlack && usualFont.color && { color: usualFont.color }) };
   return { ...workbook, ...(font && { styles: { ...workbook.styles, [NORMAL]: { ...normal, format: internFormat({ ...normal.format, font }) } } }), names, calculation: { ...(date1904 && { date1904 }) } };
 }
 
@@ -157,14 +158,14 @@ function readValue(text: string): CellValue | undefined {
 // Letters for lines around the cell, bold and italic; M and a number for a font of the list.
 function readStyle(value: string, fonts: readonly CellFormat[]): CellFormat {
   const font = /M(\d+)/.exec(value)?.[1], letters = value.replace(/M\d+/, ''), has = (letter: string): boolean => letters.includes(letter);
-  const usual = fonts[0]?.font ?? {}, base = Object.entries(fonts[Number(font) - 1]?.font ?? {}).filter(([name, value]) => !equal(value, usual[name as keyof CellFont]));
+  const usual: CellFont = { color: { indexed: BLACK }, ...fonts[0]?.font }, base = Object.entries(fonts[Number(font) - 1]?.font ?? {}).filter(([name, value]) => !equal(value, usual[name as keyof CellFont]));
   const line = { style: 'thin' } as const;
   const borders = { ...(has('T') && { top: line }), ...(has('B') && { bottom: line }), ...(has('L') && { left: line }), ...(has('R') && { right: line }) };
   const own: CellFont = { ...Object.fromEntries(base), ...(has('D') && { bold: true }), ...(has('I') && { italic: true }) };
   return { ...(Object.keys(own).length && { font: own }), ...(Object.keys(borders).length && { borders }), ...(has('S') && { fill: { type: 'pattern', pattern: 'gray125' } }) };
 }
 
-// Colors are places in the palette, one further than files of Excel have them. What is black there is written as nothing.
+// Colors are places in the palette, one further than files of Excel have them.
 const COLOR_BASE = 1, BLACK = 8;
 
 function readFont(fields: readonly [string, string][]): CellFormat {
@@ -172,7 +173,7 @@ function readFont(fields: readonly [string, string][]): CellFormat {
   const size = Number(value('M')) / TWIPS, color = Number(value('L')) - COLOR_BASE;
   return { font: {
     ...(name && { font: { latin: name } }), ...(size > 0 && { size }), ...(style.includes('B') && { bold: true }), ...(style.includes('I') && { italic: true }),
-    ...(style.includes('U') && { underline: 'single' as const }), ...(color > BLACK && color < BLACK + 56 && { color: { indexed: color } }),
+    ...(style.includes('U') && { underline: 'single' as const }), ...(color >= BLACK && color < BLACK + 56 && { color: { indexed: color } }),
   } };
 }
 
@@ -186,22 +187,33 @@ function nearestIndex(color: Rgba): number {
   return BLACK + distances.indexOf(Math.min(...distances));
 }
 
+// Formats are few and shared.
+function memoized(describe: (format: CellFormat) => string): (format: CellFormat) => string {
+  const known = new Map<CellFormat, string>();
+  return (format) => {
+    let text = known.get(format);
+    if (text === undefined) known.set(format, (text = describe(format)));
+    return text;
+  };
+}
+
 // The active sheet, for there is room for one.
 export function writeSlk(workbook: Workbook, index = workbook.activeSheet ?? 0): string {
   const sheet = workbook.sheets[index], codes = ['General'], cells: string[] = [];
   const numberIn = (list: string[], one: string): number => { const at = list.indexOf(one); return at < 0 ? list.push(one) - 1 : at; };
   const usual = workbook.styles[NORMAL]?.format.font ?? {}, context = { theme: workbook.theme.colors, ...(workbook.palette && { palette: workbook.palette }) };
+  const usualPlace = usual.color ? nearestIndex(resolveColor(usual.color, context)) : BLACK;
   const describe = ({ font = usual.font, size = usual.size ?? 10, bold, italic, underline, color }: CellFont): string => {
-    const letters = [bold && 'B', italic && 'I', underline && underline !== 'none' && 'U'].filter(Boolean).join(''), place = color ? nearestIndex(resolveColor(color, context)) : BLACK;
-    return `${encodeText(font?.latin ?? '')};M${Math.round(size * TWIPS)}${letters && `;S${letters}`}${place > BLACK ? `;L${place + COLOR_BASE}` : ''}`;
+    const letters = [bold && 'B', italic && 'I', underline && underline !== 'none' && 'U'].filter(Boolean).join(''), place = color ? nearestIndex(resolveColor(color, context)) : usualPlace;
+    return `${encodeText(font?.latin ?? '')};M${Math.round(size * TWIPS)}${letters && `;S${letters}`}${place > BLACK || usualPlace > BLACK ? `;L${place + COLOR_BASE}` : ''}`;
   };
   const fonts = [describe(usual)];
   const isOwn = (font: CellFont): boolean => describe({ ...font, bold: false, italic: false }) !== describe({ ...usual, bold: false, italic: false });
-  const look = ({ number = 'General', font = {}, align, borders = {}, fill }: CellFormat): string => {
+  const look = memoized(({ number = 'General', font = {}, align, borders = {}, fill }: CellFormat): string => {
     const horizontal = Object.keys(ALIGN).find((letter) => ALIGN[letter] === align?.horizontal) ?? 'G', own = isOwn(font) && describe(font), { top, bottom, left, right } = borders;
     const letters = [font.bold && 'D', font.italic && 'I', top && 'T', bottom && 'B', left && 'L', right && 'R', fill && fill.type === 'pattern' && fill.pattern === 'gray125' && 'S', own && `M${numberIn(fonts, own) + 1}`].filter(Boolean).join('');
     return `;P${numberIn(codes, number)};FG0${horizontal}${letters && `;S${letters}`}`;
-  };
+  });
   const plain = look({}), rows = [...(sheet?.grid.rows() ?? [])], columns = [...(sheet?.grid.columns() ?? [])];
   let last = -1;
   for (const [row, column, cell] of sheet?.grid.cells() ?? []) {

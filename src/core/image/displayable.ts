@@ -2,18 +2,19 @@
 // each kind is only loaded when there is one.
 import type { Media } from '../document/document.ts';
 import type { Fonts } from '../fonts/fonts.ts';
-import type { Raster } from './raster.ts';
-import type { Picture } from './recorder.ts';
 import { isBmp } from './dib-header.ts';
+import type { Raster } from './raster.ts';
+import type { Picture, RawPicture } from './recorder.ts';
+import { inSlices } from './slices.ts';
 import { sniff } from './sniff.ts';
 
-type Shown = Media | Raster | Picture | undefined;
+type Shown = Media | Raster | RawPicture | undefined;
 
 const CONVERTERS: Readonly<Record<string, (data: Uint8Array, fonts: Fonts | undefined) => Promise<Shown>>> = {
-  'image/x-emf': async (data, fonts) => fonts && (await import('./emf.ts')).playEmf(data, fonts),
-  'image/x-wmf': async (data, fonts) => fonts && (await import('./wmf.ts')).playWmf(data, fonts),
-  'image/x-pict': async (data, fonts) => fonts && (await import('./pict.ts')).playPict(data, fonts),
-  'image/x-svm': async (data, fonts) => fonts && (await import('./svm.ts')).playSvm(data, fonts),
+  'image/x-emf': async (data, fonts) => fonts && inSlices((await import('./emf.ts')).emfSteps(data, fonts)),
+  'image/x-wmf': async (data, fonts) => fonts && inSlices((await import('./wmf.ts')).wmfSteps(data, fonts)),
+  'image/x-pict': async (data, fonts) => fonts && inSlices((await import('./pict.ts')).pictSteps(data, fonts)),
+  'image/x-svm': async (data, fonts) => fonts && inSlices((await import('./svm.ts')).svmSteps(data, fonts)),
   'image/tiff': async (data) => (await import('./tiff.ts')).readTiff(data),
   'image/x-pcx': async (data) => (await import('./pcx.ts')).readPcx(data),
   'image/x-tga': async (data) => (await import('./tga.ts')).readTga(data),
@@ -33,8 +34,8 @@ export async function toDisplayable(media: Media, fonts?: Fonts): Promise<Media 
   let shown: Shown = media;
   // A file may be packed or be the preview in another one, but not forever.
   for (let i = 0; i < 4 && shown; i++) {
-    if ('scene' in shown) return shown;
-    if ('width' in shown) return { type: 'image/png', data: (await import('./png.ts')).encodePng(shown) };
+    if ('scene' in shown) return { ...shown, media: Object.fromEntries(await Promise.all(Object.entries(shown.media).map(async ([id, inside]) => [id, await compressed(inside)] as const))) };
+    if ('width' in shown) return compressed(shown);
     const current: Media = shown, type: string = sniff(current.data)?.type ?? current.type, convert = CONVERTERS[type];
     if (!convert) return type === current.type ? current : { ...current, type };
     try {
@@ -45,3 +46,6 @@ export async function toDisplayable(media: Media, fonts?: Fonts): Promise<Media 
   }
   return undefined;
 }
+
+const compressed = async (picture: Media | Raster): Promise<Media> =>
+  ('type' in picture ? picture : { type: 'image/png', data: await (await import('./png.ts')).encodePngInSlices(picture) });

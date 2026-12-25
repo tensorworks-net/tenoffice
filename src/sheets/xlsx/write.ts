@@ -77,11 +77,15 @@ export function writePackage(workbook: Workbook, { type, macros, onWarning }: Wr
   const drawing: WriteContext = { package: file, source: workbookPart, media, place, ...(workbook.fonts && { fonts: workbook.fonts }) };
   writeKeptParts(kept, file, place); // first, so that their relationships keep their ids
 
-  // Kept XML without what leads to parts that are gone, for Office repairs a file that refers to nothing
+  // Kept XML without what leads to parts that are gone, or that the file never had: Office repairs a file that refers to nothing
+  const isLost = (element: XmlElement): boolean => (/^x\d*:/.test(element.name) && element.attributes['r:id'] === '') || element.children.some((node) => isElement(node) && isLost(node));
   const restore = (extra: string | undefined, source: string, only?: string): XmlElement | undefined => {
     const visit = (element: XmlElement, depth: number): XmlElement | undefined => {
-      if (depth) return { ...element, children: element.children.flatMap((node): readonly XmlNode[] => { const whole = isElement(node) ? visit(node, node.name === 'x:extLst' ? 1 : depth - 1) : node; return whole ? [whole] : []; }) };
-      let isWhole = true;
+      if (depth) {
+        const children = element.children.flatMap((node): readonly XmlNode[] => { const whole = isElement(node) ? visit(node, node.name === 'x:extLst' ? 1 : depth - 1) : node; return whole ? [whole] : []; });
+        return children.length || !element.children.length ? { ...element, children } : undefined;
+      }
+      let isWhole = !isLost(element);
       const restored = restoreElement(element, file, source, (part) => { const now = place(part); if (now === undefined) isWhole = false; return now; });
       return isWhole ? restoreCodes(restored, (code) => styles.code(code)) : undefined;
     };

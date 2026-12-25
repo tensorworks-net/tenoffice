@@ -2,7 +2,7 @@
 // where their text belongs. Word brings that text in when it opens the file, and writes it like any other from then on. What
 // it makes of each kind was seen in files that Word 365 saved.
 import { DocumentError, type ReadOptions } from '../../core/document/document.ts';
-import { applyAll } from '../../core/document/op.ts';
+import type { SetOp } from '../../core/document/op.ts';
 import { parseReference } from '../../core/package/references.ts';
 import { sniff } from '../../core/package/sniff.ts';
 import { child, parseXml } from '../../core/package/xml.ts';
@@ -28,7 +28,9 @@ export async function withChunks(document: WordDocument, options: ReadOptions, w
   const sources = new Map<string, Source | undefined>(), staying = new Set<string>(), found = new Map<Block, readonly Block[]>();
   // Of the text that is here, only its bookmarks matter to what comes: of two with one name the first stays.
   const marks = bookmarksOf(texts);
-  let host = document;
+  // What they bring along is added to these, for there may be thousands of files with lists of their own.
+  const styles = { ...document.styles }, lists = { ...document.lists }, listDefinitions = { ...document.listDefinitions }, media = { ...document.media };
+  const host = { ...document, styles, lists, listDefinitions, media, headers: { ...headers }, comments: { ...comments } };
   for (const { path, text } of textsIn(texts)) {
     for (const block of text.blocks) {
       if (!isChunk(block)) continue;
@@ -41,7 +43,7 @@ export async function withChunks(document: WordDocument, options: ReadOptions, w
       }
       within.left.count--;
       const { body, ops } = adapt({ ...host, body: { blocks: [paragraph(marks.map((mark) => embedded(mark)))] } }, keepLook ? source.document : withLook(source, document), keepLook);
-      host = applyAll(host, ops);
+      for (const { path: [part, id], set } of ops as readonly SetOp[]) (host[part as keyof WordDocument] as Record<string, unknown>)[id!] = set;
       marks.push(...bookmarksOf(body));
       found.set(block, allowedAt(path, body).blocks);
     }

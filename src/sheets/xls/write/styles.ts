@@ -1,5 +1,6 @@
 // How cells look, as records: fonts, number formats, and the XFs that put them together. Cells and other records get the
 // numbers of these while they are written; the records themselves come when all are known.
+import type { FontInfo } from '../../../core/document/document.ts';
 import { equal } from '../../../core/equal.ts';
 import { NORMAL, resolveFormat, styleFormat } from '../../format.ts';
 import type { CellBorder, CellFont, CellFormat, NamedStyle, TableStyle, Workbook } from '../../model.ts';
@@ -27,11 +28,12 @@ const PARTS = [['number'], ['font'], ['align'], ['borders'], ['fill'], ['locked'
 const APPLIES: readonly NonNullable<NamedStyle['applies']>[number][] = [
   'number', 'font', 'align', 'borders', 'fill', 'protection',
 ];
+const FAMILIES: readonly FontInfo['family'][] = ['auto', 'roman', 'swiss', 'modern', 'script', 'decorative'];
 
 interface Xf { readonly data: Uint8Array; readonly additions?: Uint8Array }
 
 export class StyleTable {
-  readonly #workbook: Pick<Workbook, 'styles' | 'tableStyles' | 'defaultTableStyle'>;
+  readonly #workbook: Pick<Workbook, 'styles' | 'tableStyles' | 'defaultTableStyle' | 'fonts'>;
   readonly #palette: Palette;
   readonly #fonts: Uint8Array[] = [];
   readonly #codes = new Map<string, number>();
@@ -46,7 +48,7 @@ export class StyleTable {
 
   readonly #losses: Losses;
 
-  constructor(workbook: Pick<Workbook, 'styles' | 'tableStyles' | 'defaultTableStyle'>, palette: Palette, losses: Losses) {
+  constructor(workbook: Pick<Workbook, 'styles' | 'tableStyles' | 'defaultTableStyle' | 'fonts'>, palette: Palette, losses: Losses) {
     this.#losses = losses;
     this.#workbook = workbook;
     this.#palette = palette;
@@ -129,12 +131,14 @@ export class StyleTable {
   // ---- records of their own ----
 
   #fontRecord(font: CellFont): Uint8Array {
-    const { size = 10, bold, italic, strike, outline, shadow, color, script, family = 0, charset = 0 } = font;
+    const { size = 10, bold, italic, strike, outline, shadow, color, script } = font, name = font.font?.latin || 'Arial';
+    const known = this.#workbook.fonts?.[name], family = font.family ?? Math.max(0, FAMILIES.indexOf(known?.family));
+    const charset = font.charset ?? Number.parseInt(known?.charset ?? '0', 16);
     return bytesOf((out) => {
       out.u16(Math.round(Math.min(Math.max(size, 1), MOST_FONT_SIZE) * 20));
       out.u16((italic ? 2 : 0) | (strike && strike !== 'none' ? 8 : 0) | (outline ? 0x10 : 0) | (shadow ? 0x20 : 0));
       out.u16(this.#palette.number(color, AUTOMATIC)).u16(bold ? 700 : 400).u16(Math.max(0, SCRIPTS.indexOf(script ?? 'normal')));
-      writeShort(out.u8(underlineCode(font)).u8(family).u8(charset).u8(0), (font.font?.latin || 'Arial').slice(0, 31));
+      writeShort(out.u8(underlineCode(font)).u8(family).u8(charset).u8(0), name.slice(0, 31));
     });
   }
 

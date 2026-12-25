@@ -11,7 +11,7 @@ import { EVERYTHING, intersect, NOTHING, transformClip, transformPath, type Clip
 import { fontScale } from './gdi-tools.ts';
 import { lineWidth, placeText, shownText, type TextLine } from './metafile-text.ts';
 import { Reader } from './reader.ts';
-import { Recorder, UNIT, type Picture } from './recorder.ts';
+import { Recorder, UNIT, type RawPicture } from './recorder.ts';
 import { mixedColor, rasterOperation } from './rop.ts';
 import { readMapping, readSvmHeader, versioned } from './svm-header.ts';
 import {
@@ -53,10 +53,11 @@ interface Player {
   skipping: boolean;                       // what follows draws a gradient once more, for those who cannot do it at once
 }
 
-export const playSvm = (data: Uint8Array, fonts: Fonts): Picture => play(new Reader(data), fonts, 0);
+export const playSvm = (data: Uint8Array, fonts: Fonts): RawPicture => atOnce(svmSteps(data, fonts));
+export const svmSteps = (data: Uint8Array, fonts: Fonts): Steps<RawPicture> => steps(new Reader(data), fonts, 0);
 
 // Leaves the reader at the end of the file, for files inside of others.
-function play(file: Reader, fonts: Fonts, depth: number): Picture {
+function* steps(file: Reader, fonts: Fonts, depth: number): Steps<RawPicture> {
   const { width, height, mapping, count } = readSvmHeader(file);
   const font: SvmFont = { type: 'font', family: 'Arial', height: -12, width: 0, angle: 0, bold: false, italic: false, underline: false, strike: false, charset: 0 };
   const player: Player = {
@@ -71,6 +72,7 @@ function play(file: Reader, fonts: Fonts, depth: number): Picture {
     } catch (error) {
       if (!(error instanceof RangeError || error instanceof InflateError)) throw error; // damaged: on to the next
     }
+    yield;
   }
   return player.recorder.finish(width, height);
 }
@@ -141,7 +143,7 @@ function image({ recorder, state: { matrix, clip, operation } }: Player, reader:
 function include({ recorder, fonts, depth, state: { matrix, clip } }: Player, reader: Reader, place?: Rect): void {
   const MOST = 4;
   if (depth >= MOST) return;
-  const picture = play(reader, fonts, depth + 1), { x, y, width, height } = place ?? rect(reader), opacity = place ? 1 : meanOpacity(reader);
+  const picture = atOnce(steps(reader, fonts, depth + 1), { x, y, width, height } = place ?? rect(reader), opacity = place ? 1 : meanOpacity(reader);
   if (picture.width && picture.height && opacity) recorder.include(picture, multiply(matrix, [width / picture.width, 0, 0, height / picture.height, x, y]), clip, UNIT, opacity);
 }
 

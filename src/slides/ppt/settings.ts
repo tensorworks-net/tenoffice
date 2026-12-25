@@ -1,8 +1,9 @@
-// How the presentation is shown (SlideShowDocInfoAtom, MS-PPT 2.6.1), and the shows made of some of its slides (2.6.2).
+// How the presentation is shown (SlideShowDocInfoAtom, MS-PPT 2.6.1), the shows made of some of its slides (2.6.2), and the
+// guides to align shapes with (GuideAtom, 2.4.21.11).
 import { bytes, concat, findRecord, readUtf16, records, utf16, writeContainer, writeRecord, type OleRecord } from '../../core/ole/records.ts';
 import type { ColorContext } from '../../core/color.ts';
-import type { CustomShow, ShowSettings } from '../model.ts';
-import { T } from './names.ts';
+import type { CustomShow, Guide, ShowSettings } from '../model.ts';
+import { points, T, units } from './names.ts';
 import { stringAt } from './tags.ts';
 import { readIndexedColor, writeIndexedColor } from './text-style.ts';
 
@@ -45,3 +46,22 @@ export function readCustomShows(list: readonly OleRecord[], slide: (id: number) 
 
 export const writeCustomShows = (shows: readonly CustomShow[], slide: (id: string) => number | undefined): Uint8Array => writeContainer(T.NamedShows, shows.map(({ name, slides }) =>
   writeContainer(T.NamedShow, [writeRecord(T.String, utf16(name)), writeRecord(T.NamedShowSlides, bytes('u4', ...slides.map(slide).filter((id) => id !== undefined)))])));
+
+// ---- guides ----
+
+const DIRECTIONS = ['horizontal', 'vertical'] as const, MOST_GUIDES = 8; // of each direction
+export const GUIDES_OF = { slides: 0, notes: 1 } as const;
+
+// `list` is the document's list of what it says besides.
+export function readGuides(list: readonly OleRecord[], of: number): Guide[] {
+  const view = findRecord(list, T.SlideViewInfo, of);
+  return (view ? records(view) : []).filter(({ type, data }) => type === T.GuideAtom && data.length >= 8).map(({ data }) => {
+    const numbers = new DataView(data.buffer, data.byteOffset);
+    return { direction: DIRECTIONS[numbers.getUint32(0, true)] ?? 'vertical', at: points(numbers.getInt32(4, true)) };
+  });
+}
+
+export function writeGuides(guides: readonly Guide[], of: number): Uint8Array {
+  const listed = DIRECTIONS.flatMap((direction, i) => guides.filter((guide) => guide.direction === direction).slice(0, MOST_GUIDES).map(({ at }) => bytes('u4 i4', i, units(at))));
+  return writeContainer(T.SlideViewInfo, [writeRecord(T.SlideViewInfoAtom, bytes('u1', 0, 1, 0)), ...listed.map((guide) => writeRecord(T.GuideAtom, guide, { instance: 7 }))], of);
+}

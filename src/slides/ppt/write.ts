@@ -19,7 +19,7 @@ import { colorsOn, writePageShapes, writeTag, type WriteDeck } from './write-sha
 import { Fonts } from './write-style.ts';
 import { writeComments } from './comments.ts';
 import { T, TEXT, units } from './names.ts';
-import { writeCustomShows, writeShow } from './settings.ts';
+import { GUIDES_OF, writeCustomShows, writeGuides, writeShow } from './settings.ts';
 import { writeShowInfo } from './transition.ts';
 
 const FIRST_SLIDE = 256, LAST_SLIDE = 0x7fffffff;
@@ -66,11 +66,11 @@ class Bullets {
 
 export async function write(presentation: Presentation, { password, onWarning: warn = () => {} }: WriteOptions = {}): Promise<Uint8Array<ArrayBuffer>> {
   for (const message of lossesOf(presentation)) warn({ message });
-  const { media, slides, customShows = [] } = presentation, parts = new Parts(), numbers = numberSlides(slides), positions = new Map(slides.map(({ id }, i) => [id, i + 1]));
+  const { media, slides, customShows = [], guides = [], notesGuides = [] } = presentation, parts = new Parts(), numbers = numberSlides(slides), positions = new Map(slides.map(({ id }, i) => [id, i + 1]));
   const target = (id: string) => (numbers.has(id) ? { number: numbers.get(id)!, position: positions.get(id)! } : undefined);
   const objects = new ObjectWriter({ parts, media, shows: customShows, slide: target, warn }), bullets = new Bullets(media);
   const environment = { fonts: writtenFonts, ...await loadPainters(presentation) }; // charts and diagrams are written as they are drawn
-  const deck: WriteDeck = { environment, objects, pictures: new ArtPictureStore(media), numbers: new ArtNumbers(), fonts: new Fonts(presentation.fonts), bullet: (id) => bullets.number(id), warn };
+  const deck: WriteDeck = { environment, objects, pictures: new ArtPictureStore(media), numbers: new ArtNumbers(), fonts: new Fonts(presentation.fonts, media, warn), bullet: (id) => bullets.number(id), warn };
 
   const first = sheetOfMaster(presentation, presentation.masterOrder[0] ?? ''), general = baseOf([first.master?.otherStyle, presentation.defaultText], lookOn(first, deck));
   const masters = writeMasters({ presentation, media, parts, objects, deck, general });
@@ -129,7 +129,8 @@ export async function write(presentation: Presentation, { password, onWarning: w
   const document = writeContainer(T.Document, [
     writeDocumentAtom(presentation, notesPart, handoutPart), objects.list(), writeEnvironment(deck.fonts, writeMasterStyle(TEXT.other, general), languageOf(presentation)), objects.sounds(),
     writeContainer(T.DrawingGroup, [container]), writeList(LISTS.masters, masters.listed),
-    writeContainer(T.List, [macros, ...(nine.length ? [writeTag(9, nine)] : []), writeTag(12, [writeRecord(T.RoundTripDocFlags, bytes('u1', 0))])]),
+    writeContainer(T.List, [macros, ...(guides.length ? [writeGuides(guides, GUIDES_OF.slides)] : []), ...(notesGuides.length ? [writeGuides(notesGuides, GUIDES_OF.notes)] : []),
+      ...(nine.length ? [writeTag(9, nine)] : []), writeTag(12, [writeRecord(T.RoundTripDocFlags, bytes('u1', 0))])]),
     writeFooters(3), writeFooters(4), writeList(LISTS.slides, written), ...(notes.length ? [writeList(LISTS.notes, notes)] : []),
     ...(presentation.show ? [writeShow(presentation.show, customShows, colorsOn(first))] : []), ...(customShows.length ? [writeCustomShows(customShows, (id) => numbers.get(id))] : []),
     ...(Object.keys(presentation.tableStyles).length || presentation.defaultTableStyle ? [writeRoundTripTableStyles(presentation)] : []), writeRecord(T.EndDocument, new Uint8Array()),

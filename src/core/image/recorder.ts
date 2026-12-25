@@ -11,16 +11,18 @@ import type { Raster } from './raster.ts';
 import { cleaned, compose, COPY, isIdle, operationRaster, rasterOperation, type RasterOperation } from './rop.ts';
 
 // A drawing that stands for a picture: what a metafile turns into.
-export interface Picture {
+export interface Picture<Inside = Media> {
   readonly width: number;                  // points
   readonly height: number;
   readonly scene: Scene;
-  readonly media: Readonly<Record<string, Media>>; // what the scene's images refer to
+  readonly media: Readonly<Record<string, Inside>>; // what the scene's images refer to
 }
+// As the players make it, with the pixels inside still to be compressed.
+export type RawPicture = Picture<Media | Raster>;
 
 type ImageLook = Pick<ImageItem, 'crop' | 'opacity' | 'smooth'>;
 
-const MOST_PIXELS = 1 << 28;
+const MOST_PIXELS = 1 << 28, MOST_HELD = 1 << 26;
 type Filled = PathItem & { readonly fill: Paint & { readonly type: 'solid' } };
 const isBlack = (item: Item): item is Filled => item.type === 'path' && item.fill?.type === 'solid' && !item.fill.color.some((value, i) => i < 3 && value);
 export const UNIT: Rect = { x: 0, y: 0, width: 1, height: 1 };
@@ -46,6 +48,17 @@ const isGradient = (band: Filled, next: Filled): boolean => {
   return shared.length > 1;
 };
 
+// A number for its pixels, all but certainly not that of any other picture in the file.
+function contentOf({ data }: Raster): string {
+  let first = 0, second = 0;
+  for (const pixel of new Uint32Array(data.byteOffset % 4 ? data.slice().buffer : data.buffer, data.byteOffset % 4 ? 0 : data.byteOffset, data.length / 4)) {
+    first = Math.imul(first ^ pixel, 0x9e3779b1);
+    first ^= first >>> 15;
+    second = (Math.imul(second, 31) + pixel) | 0;
+  }
+  return (first >>> 0).toString(36) + (second >>> 0).toString(36);
+}
+
 // Large ones are not worth a look at every point: if they are the same, there is only a group more.
 const isSame = (a: ClipPath, b: ClipPath): boolean => a === b || (a.path.length < 1000 && equal(a, b));
 
@@ -56,10 +69,11 @@ const sizeOf = (scene: Scene): number =>
 export class Recorder {
   triangles = 0;                           // how many with several colors there are, for `shadedTriangle`
   readonly #scene: Item[] = [];
-  readonly #media: Record<string, Media> = {};
+  readonly #media: Record<string, Media | Raster> = {};
   readonly #ids = new WeakMap<Raster | Media, string>();
   readonly #groups: { readonly clip: ClipPath; readonly items: Item[] }[] = []; // the open ones, each inside the one before
   #pixels = 0;
+  #held = 0;                               // pixels that wait to be compressed
   #commands: number;
   #blit?: { what: RasterOperation | Raster; composed?: boolean; readonly place: Matrix; readonly clip: Clip };
   #stencil?: { readonly clip: Clip; readonly items: PathItem[]; readonly shown: PathItem[]; hole?: Filled; holeClip: Clip; again: number };
@@ -139,7 +153,7 @@ export class Recorder {
   }
 
   // `place` takes the other picture's points to ours. `part` of it is shown, in fractions.
-  include(picture: Picture, place: Matrix, clip: Clip, part = UNIT, opacity = 1): void {
+  include(picture: RawPicture, place: Matrix, clip: Clip, part = UNIT, opacity = 1): void {
     const { width, height, scene } = picture;
     this.spendPath(sizeOf(scene));
     Object.assign(this.#media, picture.media);
@@ -147,13 +161,15 @@ export class Recorder {
     this.add({ type: 'group', transform: place, clip: shown, items: scene, ...(opacity < 1 && { opacity }) }, clip);
   }
 
-  // Puts a picture into the media, and gives its id.
+  // Puts a picture into the media, and gives its id. The same one is often drawn again and again.
   keep(image: Raster | Media): string {
     let id = this.#ids.get(image);
     if (id) return id;
-    const media = 'type' in image ? image : { type: 'image/png', data: encodePng(image) };
-    id = `${crc32(media.data).toString(36)}-${media.data.length.toString(36)}`;
-    this.#media[id] ??= media;
+    id = 'type' in image ? `${crc32(image.data).toString(36)}-${image.data.length.toString(36)}` : `${contentOf(image)}-${image.width}x${image.height}`;
+    if (!this.#media[id]) {
+      const isTooMuch = 'width' in image && (this.#held += image.data.length / 4) > MOST_HELD;
+      this.#media[id] = isTooMuch ? { type: 'image/png', data: encodePng(image) } : image;
+    }
     this.#ids.set(image, id);
     return id;
   }
@@ -191,7 +207,7 @@ export class Recorder {
     if (this.#commands < 0) throw new RangeError('More to draw than there is time for');
   }
 
-  finish(width: number, height: number): Picture {
+  finish(width: number, height: number): RawPicture {
     this.#flush();
     return { width, height, scene: this.#scene, media: this.#media };
   }

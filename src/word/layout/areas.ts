@@ -13,10 +13,12 @@ import { drawingInLine } from './objects.ts';
 import { framed, shapeText, type Size } from './shapes.ts';
 import { cellMatrix } from './tables.ts';
 import type { FloatFragment, LaidPage, StoryFragment, TableFragment } from './types.ts';
+import { inBlock } from './within.ts';
 
 export interface TextArea {
   readonly kind: 'body' | 'header' | 'footer' | 'note' | 'cell' | 'frame' | 'shape';
-  readonly path: Path;                     // of the text
+  readonly path: Path;                     // of the text. Boxes that are linked share that of the first,
+  readonly part?: number;                  // and this is which of them it is
   readonly fragment: StoryFragment;        // the part of it that is here
   readonly matrix: Matrix;                 // from the fragment's top left to the page
   readonly box: Rect;                      // what belongs to it when it is clicked, seen from there
@@ -67,7 +69,7 @@ export function* rootsOf(context: Context, page: LaidPage): Generator<TextArea> 
   }
   const starts = notes.length ? blockStarts(context.document.body) : undefined;
   for (const { place: { block, path }, content } of notes) {
-    yield { kind: 'note', path: ['body', starts![block]! + (path[0] as number), ...path.slice(1), 'content'], fragment: content,
+    yield { kind: 'note', path: ['body', ...inBlock(starts![block]!, path), 'content'], fragment: content,
       matrix: multiply(turn, translation(content.x, content.y)), box: own(content) };
   }
 }
@@ -86,8 +88,9 @@ function* childrenOf(context: Context, page: LaidPage, area: TextArea): Generato
     const room = textBox(drawing, frame, context.environment), text = shapeText(context, drawing, room, page.facts);
     if (!text) continue;
     const { content } = text, turned = text.matrix[0] === 0, matrix = multiply(area.matrix, multiply(room.matrix, text.matrix));
+    const boxes = context.source.linked(drawing), part = boxes.findIndex(({ shape }) => shape === drawing);
     yield {
-      kind: 'shape', path: [...path, 'text'], fragment: content, parent: area, matrix: multiply(matrix, translation(content.x, content.y)),
+      kind: 'shape', path: [...(boxes[0]?.path ?? path), 'text'], ...(boxes.length && { part }), fragment: content, parent: area, matrix: multiply(matrix, translation(content.x, content.y)),
       box: { x: -content.x, y: -content.y, width: turned ? room.height : room.width, height: turned ? room.width : room.height },
     };
   }

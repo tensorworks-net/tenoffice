@@ -1,13 +1,15 @@
 // Formatting as the records have it (see text-style.ts), from our properties: first all of it as the numbers that would be
 // written, so that it can be compared with what the text has from its master, and then only what differs.
 import type { ColorContext } from '../../core/color.ts';
-import type { FontInfo } from '../../core/document/document.ts';
+import type { FontInfo, Media, Warning } from '../../core/document/document.ts';
 import type { Theme } from '../../core/drawing/theme.ts';
+import { writeEot } from '../../core/fonts/eot.ts';
 import { writeLook } from '../../core/fonts/look.ts';
+import { FontError } from '../../core/fonts/sfnt.ts';
 import { bytes, concat, utf16, writeContainer, writeRecord } from '../../core/ole/records.ts';
 import type { CharacterProps, ParagraphProps, Spacing, TabStop } from '../../core/text/properties.ts';
 import { T, units } from './names.ts';
-import { ALIGNMENTS, CF, FONT_ALIGNS, NUMBERINGS, PF, TAB_ALIGNS, writeIndexedColor } from './text-style.ts';
+import { ALIGNMENTS, CF, FACES, FONT_ALIGNS, FONT_FILE, NUMBERINGS, PF, TAB_ALIGNS, writeIndexedColor } from './text-style.ts';
 
 export type Fields = Readonly<Record<string, number | readonly number[]>>;
 
@@ -17,8 +19,12 @@ export interface LevelFields { readonly paragraph: Fields; readonly nine: Fields
 export class Fonts {
   readonly #numbers = new Map<string, number>();
   readonly #known: Readonly<Record<string, FontInfo>>;
+  readonly #media: Readonly<Record<string, Media>>;
+  readonly #warn: (warning: Warning) => void;
 
-  constructor(known: Readonly<Record<string, FontInfo>> = {}) { this.#known = known; }
+  constructor(known: Readonly<Record<string, FontInfo>> = {}, media: Readonly<Record<string, Media>> = {}, warn: (warning: Warning) => void = () => {}) {
+    [this.#known, this.#media, this.#warn] = [known, media, warn];
+  }
 
   number(name: string): number {
     let number = this.#numbers.get(name);
@@ -28,13 +34,28 @@ export class Fonts {
 
   record(): Uint8Array {
     const LENGTH = 32, TRUETYPE = 4, SYMBOLS: FontInfo = { charset: '02' }, SWISS: FontInfo = { charset: '00', family: 'swiss', pitch: 'variable' };
-    return writeContainer(T.FontCollection, [...this.#numbers].map(([name, number]) => {
+    for (const [name, { embedded }] of Object.entries(this.#known)) if (embedded) this.number(name);
+    return writeContainer(T.FontCollection, [...this.#numbers].flatMap(([name, number]) => {
       const face = new Uint8Array(LENGTH * 2);
       face.set(utf16(name.slice(0, LENGTH - 1)));
       const symbols = /^(symbol|webdings|wingdings.*|zapf ?dingbats|mt extra)$/i.test(name);
-      const { charset, pitchFamily } = writeLook((Object.hasOwn(this.#known, name) ? this.#known[name] : undefined) ?? (symbols ? SYMBOLS : SWISS));
-      return writeRecord(T.FontEntity, concat([face, bytes('u1', charset, 0, TRUETYPE, pitchFamily)]), { instance: number });
+      const known = Object.hasOwn(this.#known, name) ? this.#known[name] : undefined, { charset, pitchFamily } = writeLook(known ?? (symbols ? SYMBOLS : SWISS));
+      const faces = FACES.flatMap((slot, instance) => {
+        const file = this.#media[known?.embedded?.[slot] ?? ''], data = file && packed(file);
+        if (file && !data) this.#warn({ message: `The font ${name} could not be put into the file` });
+        return data ? [writeRecord(T.FontData, data, { instance })] : [];
+      });
+      return [writeRecord(T.FontEntity, concat([face, bytes('u1', charset, 0, TRUETYPE, pitchFamily)]), { instance: number }), ...faces];
     }));
+  }
+}
+
+function packed({ type, data }: Media): Uint8Array | undefined {
+  try {
+    return type === FONT_FILE ? data : writeEot(data);
+  } catch (error) {
+    if (error instanceof RangeError || error instanceof FontError) return undefined;
+    throw error;
   }
 }
 

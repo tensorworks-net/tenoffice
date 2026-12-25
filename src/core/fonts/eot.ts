@@ -1,6 +1,6 @@
 // Embedded OpenType, how fonts are put into files that are no packages (www.w3.org/submissions/EOT): a header with what
 // the font is called and what it looks like, and the font, which may be packed. sfnt.ts takes the font out.
-import { bytes, concat, utf16 } from '../ole/records.ts';
+import { bytes, concat, utf16 } from '../package/bytes.ts';
 import { openFonts, unwrapFont, viewOf } from './sfnt.ts';
 import { readNames } from './tables.ts';
 

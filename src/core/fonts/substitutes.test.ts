@@ -35,8 +35,8 @@ describe('substitutes', () => {
   });
   test('a font of East Asia that nobody knows gets one for its language', () => {
     const hints = new Map<string, FontHint>([['方正小标宋', { script: 'Hans', kind: 'serif' }], ['hy견고딕', { script: 'Hang' }]]);
-    expect(candidates('方正小标宋', { hints })[1]).toBe('Noto Serif CJK SC');
-    expect(candidates('HY견고딕', { hints })[1]).toBe('Noto Sans CJK KR');
+    expect(candidates('方正小标宋', { hints }).slice(1, 3)).toEqual(['SimSun', 'Noto Serif CJK SC']);
+    expect(candidates('HY견고딕', { hints }).find((name) => name.startsWith('Noto'))).toBe('Noto Sans CJK KR');
   });
   test('kinds', () => {
     expect(kindByName('DejaVu Sans Mono')).toBe('mono');
@@ -61,6 +61,11 @@ describe('where to look for characters', () => {
   test('characters that East Asian languages share go by the font they were to be in', () => {
     expect([first('天'), first('天', 'sans', 'MS Gothic'), first('天', 'serif', 'Batang'),
       first('天', 'serif', 'PMingLiU')]).toEqual(['Noto Sans CJK SC', 'Noto Sans CJK JP', 'Noto Serif CJK KR', 'Noto Serif CJK TC']);
+  });
+  test('Arabic is Naskh, but beside a font whose own is a sans', () => {
+    const first = (family: string) => fallbackFamilies(0x0639, 'sans', family).find((name) => name.startsWith('Noto'));
+    expect([first('Arial'), first('Calibri'), first('Tahoma'), first('Segoe UI')])
+      .toEqual(['Noto Naskh Arabic', 'Noto Naskh Arabic', 'Noto Sans Arabic', 'Noto Sans Arabic']);
   });
 });
 

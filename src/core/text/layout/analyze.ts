@@ -53,6 +53,8 @@ export interface Analysis {
   measure(item: Item, start: number, end: number): number;
   measureText(item: Item, text: string): number;
   letterWidths(item: Item, text: string): number[];
+  // How much room the punctuation at the edges of a piece can give up: half its width, unless it has done so already.
+  emptyIn(index: number, piece?: Piece): { readonly before: number; readonly after: number };
 }
 
 const OBJECT = '\ufffc', SPACE = 0x20, TAB = 9;
@@ -328,6 +330,13 @@ class Analyzer {
       add(item.end);
     }
     return pieces;
+  }
+
+  // `piece`: a part of the one at the index.
+  private emptyIn(pieces: readonly Piece[], index: number, { item, start, end, gap } = pieces[index]!): ReturnType<Analysis['emptyIn']> {
+    const half = item.eastAsian && item.kind === 'text' ? HALF * item.font.size : 0, next = pieces[index + 1];
+    return { before: half && gap >= 0 && OPENS.test(this.text[start]!) ? half : 0,
+      after: half && !(next && next.gap < 0) && CLOSES.test(this.text[end - 1]!) ? half : 0 };
   }
 
   private punctuationMeets(at: number): boolean {

@@ -9,20 +9,22 @@ import { decodeBytes } from './charsets.ts';
 import { isPng } from './png.ts';
 import { BLACK_AND_WHITE, readDib, type Color, type DibOptions } from './dib.ts';
 import { isEmf } from './emf-header.ts';
-import { playEmf } from './emf.ts';
+import { emfSteps } from './emf.ts';
 import { createBrush, createPen, patternBrush, PIXEL, type Tool } from './gdi-tools.ts';
 import { ANISOTROPIC, Gdi, ISOTROPIC, TEXT, type Pair } from './gdi.ts';
 import { cropRaster, createRaster, type Raster } from './raster.ts';
 import type { Media } from '../document/document.ts';
 import { characterSteps } from './metafile-text.ts';
 import { Reader } from './reader.ts';
-import { Recorder, type Picture } from './recorder.ts';
+import { Recorder, type RawPicture } from './recorder.ts';
 import { pair, readWmfHeader, records, SET_WINDOW_EXTENT, SET_WINDOW_ORIGIN } from './wmf-header.ts';
 import { COPY } from './rop.ts';
 
-export function playWmf(data: Uint8Array, fonts: Fonts, depth = 0): Picture {
+export const playWmf = (data: Uint8Array, fonts: Fonts, depth = 0): RawPicture => atOnce(wmfSteps(data, fonts, depth));
+
+export function* wmfSteps(data: Uint8Array, fonts: Fonts, depth = 0): Steps<RawPicture> {
   const inner = embedded(data);
-  if (inner) return playEmf(inner, fonts, depth);
+  if (inner) return yield* emfSteps(inner, fonts, depth);
 
   // The device is the scene itself, and the picture is as large as it says.
   const header = readWmfHeader(data), { width = 0, height = 0 } = header ?? {};
@@ -40,6 +42,7 @@ export function playWmf(data: Uint8Array, fonts: Fonts, depth = 0): Picture {
     } catch (error) {
       if (!(error instanceof RangeError)) throw error;
     }
+    yield;
   }
   const picture = recorder.finish(width, height);
   return header ? picture : trimmed(picture);
@@ -52,7 +55,7 @@ function stretch({ state, target: { width, height } }: Gdi): void {
 }
 
 // As large as what is drawn.
-function trimmed(picture: Picture): Picture {
+function trimmed(picture: RawPicture): RawPicture {
   const { x, y, width, height } = sceneBounds(picture.scene);
   if (!(width >= 0 && height >= 0)) return { ...picture, width: 1, height: 1 };
   return { ...picture, width: width || 1, height: height || 1, scene: [{ type: 'group', transform: translation(-x, -y), items: picture.scene }] };

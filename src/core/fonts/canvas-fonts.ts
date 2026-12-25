@@ -2,7 +2,7 @@
 // Works in a window, in a worker (OffscreenCanvas), and in Node with a canvas package. The canvas is set up as the
 // painter sets it up, so that what is drawn is as wide as what was measured.
 import type { Font } from '../paint/scene.ts';
-import type { DocumentFonts } from './document-fonts.ts';
+import type { DocumentFonts, EmbeddedFace } from './document-fonts.ts';
 import type { FontFile } from './font-file.ts';
 import type { FontMetrics, Fonts, TextOptions } from './fonts.ts';
 import { EAST_ASIAN_GAP, heightsOf, scaled } from './file-fonts.ts';
@@ -121,10 +121,10 @@ export function canvasFonts(context: Context, options: CanvasFontsOptions = {}):
 
   // The fonts for every document, or, sharing what those have measured, for one with fonts of its own.
   const make = (shared?: Shared, own?: DocumentFonts): Fonts => {
-    const brought = own ? broughtBy(own) : undefined;
+    const brought = own && broughtBy(own);
     const isLoaded = (family: string): boolean => {
       setMode([], false);
-      return differs(family, brought?.get(family)?.probe ?? '');
+      return differs(family, brought?.(family)?.probe ?? '');
     };
     const names = new Substitutes(own ? isLoaded : (family) => files.has(family.toLowerCase()) || isThere(family), options,
       shared?.names, own);
@@ -149,7 +149,7 @@ export function canvasFonts(context: Context, options: CanvasFontsOptions = {}):
       return all?.find(({ measures }) => measures.bold === bold && measures.italic === italic) ?? all?.[0];
     };
     const fileOf = (font: Font): Pick<FontFile, 'measures'> | undefined => {
-      const faces = brought?.get(resolve(font.family))?.faces;
+      const faces = brought?.(resolve(font.family))?.faces;
       return faces?.find(({ bold, italic }) => bold === (font.bold ?? false) && italic === (font.italic ?? false)) ?? faces?.[0]
         ?? listed(font);
     };
@@ -202,23 +202,27 @@ interface Brought {
 }
 
 // What a canvas does not tell of the fonts in a document's file, by the names they are to be loaded under.
-function broughtBy({ embedded }: DocumentFonts): Map<string, Brought> {
-  const brought = new Map<string, Brought>();
-  for (const faces of embedded.values()) {
-    try {
-      const fonts = faces.map(({ data, weight, style }) =>
-        ({ sfnt: openFonts(data)[0]!, bold: weight === 'bold', italic: style === 'italic' }));
-      let probe = '';
-      for (const [code, glyph] of readCharacterMap(fonts[0]!.sfnt).characters()) {
-        if (glyph && code > 0x20) probe += String.fromCodePoint(code);
-        if (probe.length > 20) break;
-      }
-      brought.set(
-        faces[0]!.family, { probe, faces: fonts.map(({ sfnt, ...rest }) => ({ ...rest, measures: readMeasures(sfnt) })) },
-      );
-    } catch (error) {
-      if (!(error instanceof FontError || error instanceof RangeError)) throw error; // damaged: as if it were not there
+function broughtBy({ embedded }: DocumentFonts): (family: string) => Brought | undefined {
+  const faces = new Map([...embedded.values()].map((each) => [each[0]!.family, each])), known = new Map<string, Brought | undefined>();
+  return (family) => {
+    const own = faces.get(family);
+    if (own && !known.has(family)) known.set(family, readBrought(own));
+    return known.get(family);
+  };
+}
+
+function readBrought(faces: readonly EmbeddedFace[]): Brought | undefined {
+  try {
+    const fonts = faces.map(({ data, weight, style }) =>
+      ({ sfnt: openFonts(data)[0]!, bold: weight === 'bold', italic: style === 'italic' }));
+    let probe = '';
+    for (const [code, glyph] of readCharacterMap(fonts[0]!.sfnt).characters()) {
+      if (glyph && code > 0x20) probe += String.fromCodePoint(code);
+      if (probe.length > 20) break;
     }
+    return { probe, faces: fonts.map(({ sfnt, ...rest }) => ({ ...rest, measures: readMeasures(sfnt, true) })) };
+  } catch (error) {
+    if (error instanceof FontError || error instanceof RangeError) return undefined; // damaged: as if it were not there
+    throw error;
   }
-  return brought;
 }

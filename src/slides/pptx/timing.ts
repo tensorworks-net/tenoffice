@@ -157,17 +157,17 @@ function readTimeTarget(element: XmlElement | undefined, context: ReadContext): 
       return { sound: { ...found, ...(name && { name }) } };
     }
     const shape = target.attributes['spid'];
-    if (shape !== undefined) return { shape: shapeId(shape, context), ...readTargetPart(elements(target).next().value as XmlElement | undefined) };
+    if (shape !== undefined) return { shape: shapeId(shape, context), ...readTargetPart(elements(target).next().value as XmlElement | undefined, context) };
   }
   return undefined;
 }
 
-function readTargetPart(element: XmlElement | undefined): TimeTarget {
+function readTargetPart(element: XmlElement | undefined, context: ReadContext): TimeTarget {
   const inner = elements(element).next().value as XmlElement | undefined;
   const range = [integer.read(inner?.attributes['st'] ?? '') ?? 0, integer.read(inner?.attributes['end'] ?? '') ?? 0] as const;
   switch (element?.name) {
     case 'p:bg': return { background: true };
-    case 'p:subSp': return { part: { shape: element.attributes['spid'] ?? '' } };
+    case 'p:subSp': return { part: { shape: shapeId(element.attributes['spid'] ?? '', context) } };
     case 'p:txEl': return inner?.name === 'p:pRg' ? { paragraphs: range } : inner?.name === 'p:charRg' ? { characters: range } : {};
     case 'p:oleChartEl': return { part: { series: integer.read(element.attributes['lvl'] ?? '') ?? 0, step: element.attributes['type'] ?? '' } };
     case 'p:graphicEl': {

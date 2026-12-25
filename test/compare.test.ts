@@ -121,6 +121,13 @@ test('nothing is strange about a small displacement, but about a missing line an
   expect(strangeness(picture([], [], 200), picture([]))).toBeGreaterThan(0.5);
 });
 
+test('with a larger reach only what is not there at all is strange', () => {
+  const square = (x: number) => picture([[x, 50, 40, 40]]);
+  expect(strangeness(square(57), square(50))).toBeGreaterThan(0.05);
+  expect(strangeness(square(57), square(50), 5)).toBeLessThan(0.01);
+  expect(strangeness(picture([]), square(50), 5)).toBeGreaterThan(0.5);
+});
+
 // ---- the score ----
 
 const result = (more: Partial<Result> = {}): Result => ({
@@ -131,7 +138,8 @@ test('a document is the same, near or wrong', () => {
   expect(verdictOf(result())).toBe('same');
   expect(verdictOf(result({ text: compareWords(words(400, 10, 0.5), words(400)) }))).toBe('same');
   expect(verdictOf(result({ text: compareWords(words(400, 10, 2), words(400)) }))).toBe('near');
-  expect(verdictOf(result({ strange: [0, 0.1] }))).toBe('near');
+  expect(verdictOf(result({ strange: [0, 0.9], amiss: [0, 0.1] }))).toBe('near');
+  expect(verdictOf(result({ strange: [0, 0.9], amiss: [0, 0.8] }))).toBe('wrong');
   expect(verdictOf(result({ pages: 2 }))).toBe('near');
   expect(verdictOf(result({ text: compareWords(words(300), words(400)) }))).toBe('wrong');
   expect(verdictOf(result({ status: 'crashed' }))).toBe('wrong');

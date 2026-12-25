@@ -5,7 +5,7 @@
 // places in a text, or a table's rows, without these gaps, and is moved past them.
 import { apply, get, mapPath, samePath, type Op, type Path, type SetOp, type TextOp } from '../../core/document/op.ts';
 import { equal } from '../../core/equal.ts';
-import { applyDelta, mapOffset, patch, type DeltaItem, type Patch } from '../../core/text/delta.ts';
+import { applyDelta, mapOffset, offsetsAfter, patch, type DeltaItem, type Patch } from '../../core/text/delta.ts';
 import { deltaOf, edited, insertedLength, isCaret, isMarker, markersIn, omit, piecesIn, textOf, type Insertion, type Piece, type Splice, type TextEdit, type TextSelection } from '../../core/text/edit/index.ts';
 import type { CharacterProps, ParagraphProps, Revision } from '../../core/text/properties.ts';
 import { blockStarts, isParagraph, locate, type Embed } from '../../core/text/text.ts';
@@ -121,9 +121,10 @@ class Tracker {
     if (!old.length && !made.length) return;
     this.#made = [];
     this.#gaps.clear();
+    const after = 'delta' in op ? offsetsAfter(op.delta) : undefined;
     for (const gaps of old) {
       const path = mapPath(gaps.path, op), here = path && samePath(path, op.path);
-      const moved = here && 'delta' in op ? gaps.list.map((gap) => ({ ...gap, offset: this.#moved.get(gap) ?? mapOffset(op.delta, gap.offset, -1)! }))
+      const moved = here && after ? gaps.list.map((gap) => ({ ...gap, offset: this.#moved.get(gap) ?? after(gap.offset, -1) }))
         : here && 'insert' in op ? gaps.list.map((gap) => ({ ...gap, offset: gap.offset <= op.at ? gap.offset : Math.max(op.at, gap.offset - op.remove) + op.insert.length })) : gaps.list;
       if (path) this.#gaps.set(path.join('/'), path === gaps.path && moved === gaps.list ? gaps : new Gaps(path, moved));
     }

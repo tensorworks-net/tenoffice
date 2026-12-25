@@ -56,6 +56,7 @@ the shapes that PowerPoint saved for it; `test/slides.corpus.ts` paints everythi
 What PowerPoint does is known from its thumbnails and from sizes that it saved.
 
 - Lines are 1.2 times the size apart whatever the font; LibreOffice takes the font's own measures
+- Superscript and subscript have two thirds of the size, and leave the line as high as it was
 - The font scale and line spacing that a file says (`a:normAutofit`) hold. LibreOffice fits the text again, with other results
 - Text that is not to wrap (`wrap="none"`) runs on in one line, off the slide if need be
 - Properties of characters under those of a paragraph (`a:pPr/a:defRPr`) do nothing

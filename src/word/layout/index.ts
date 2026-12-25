@@ -10,7 +10,7 @@ export { paintPage } from './paint.ts';
 export { authorColor, type Markup } from './inlines.ts';
 export type { LaidPage } from './types.ts';
 export { areasOf, type DrawingArea, type TableArea, type TextArea } from './areas.ts';
-export { caret, lineEdges, moveLine, movePage, positionAt, selectionRects, type CaretPlace, type PlacedPosition,
+export { caret, enterShape, leaveShape, lineEdges, moveLine, movePage, positionAt, selectionRects, type CaretPlace, type PlacedPosition,
   type PlacedRects } from './positions.ts';
 export { commentAnchors, commentRects, drawingAt, drawingsOn, tableEdgeAt, tablesOn, type CommentAnchor, type TableHit } from './hits.ts';
 

@@ -1,15 +1,15 @@
 // The text in shapes and text boxes. It is laid out like that of a cell, in the room the shape leaves inside its
-// margins, and may be turned. Boxes may also be linked: what does not fit into the first goes on in the next.
+// margins, and may be turned.
 import type { Drawing, Frame, Shape, TextBody } from '../../core/drawing/model.ts';
 import { DEFAULT_LINE_WIDTH } from '../../core/drawing/paint/line.ts';
 import { resolveLook } from '../../core/drawing/paint/look.ts';
 import { textBox } from '../../core/drawing/paint/text.ts';
 import { IDENTITY, type Matrix, type Rect } from '../../core/paint/scene.ts';
-import { embeds, type RichText } from '../../core/text/text.ts';
-import type { InlineDrawing, Table } from '../model.ts';
+import type { RichText } from '../../core/text/text.ts';
 import type { Context, Vertical } from './context.ts';
 import { layStory, type Flowed } from './flow.ts';
 import type { PageFacts } from './format.ts';
+import type { LinkedBox } from './linked.ts';
 import type { Cursor, StoryFragment } from './types.ts';
 
 export interface Size {
@@ -53,13 +53,13 @@ export function shapeSize(context: Context, drawing: Drawing, facts: PageFacts):
 export const framed = ({ frame }: Drawing, { x, y, width, height }: Rect): Frame => ({ ...frame, x, y, width, height });
 
 export function shapeText(context: Context, shape: Shape, { width, height }: Size, facts: PageFacts): ShapeText | undefined {
-  const { body = {}, textFlow } = shape, text = textFlow ? context.source.linked(textFlow.id)[0]?.text : shape.text;
+  const { body = {}, textFlow } = shape, boxes = context.source.linked(shape), text = textFlow ? boxes[0]?.shape.text : shape.text;
   if (!text) return undefined;
   const turn = turnOf(body), { left, top, right, bottom } = insets(context, shape);
   // The room as the text sees it: along its lines, and across them.
   const [along, across] = turn === 'across' ? [width - left - right, height - top - bottom] : [height - top - bottom, width - left - right];
   const flowed = textFlow
-    ? linkedPart(context, textFlow, text, facts)
+    ? linkedParts(context, boxes, text, facts)[boxes.findIndex((box) => box.shape.textFlow === textFlow)]
     : context.cell(context.source.story(text), body.wrap === false ? WIDE : Math.max(along, 1), facts, VERTICALS[body.direction ?? '']);
   if (!flowed) return undefined;
   const { fragment } = flowed, free = across - fragment.height;
@@ -74,45 +74,24 @@ const WIDE = 10_000; // for text that only breaks where it is told to
 
 // ---- linked boxes ----
 
-const flows = new WeakMap<readonly Shape[], readonly (Flowed | undefined)[]>();
+const known = new WeakMap<readonly LinkedBox[], readonly (Flowed | undefined)[]>();
 
-function linkedPart(context: Context, { id, part }: NonNullable<Shape['textFlow']>, text: RichText, facts: PageFacts): Flowed | undefined {
-  const boxes = context.source.linked(id);
-  let parts = flows.get(boxes);
+// What is in each of them.
+function linkedParts(context: Context, boxes: readonly LinkedBox[], text: RichText, facts: PageFacts): readonly (Flowed | undefined)[] {
+  let parts = known.get(boxes);
   if (!parts) {
-    const story = context.source.story(text), found: (Flowed | undefined)[] = [];
+    const story = context.source.story(text), found: Flowed[] = [];
     let from: Cursor | undefined = { block: 0 };
-    for (const box of boxes) {
+    for (const [i, { shape }] of boxes.entries()) {
       if (!from) break;
-      const { left, top, right, bottom } = insets(context, box), last = box === boxes.at(-1);
-      const { width, height } = textBox(box, { x: 0, y: 0, width: box.frame?.width ?? 0, height: box.frame?.height ?? 0 },
-        context.environment);
-      const flowed = layStory({ context, facts, x: 0, y: 0, width: Math.max(width - left - right, 1), height: last ? Infinity
-        : Math.max(height - top - bottom, 1), spaceAbove: found.length === 0 }, story, from);
+      const { left, top, right, bottom } = insets(context, shape), { width = 0, height = 0 } = shape.frame ?? {};
+      const room = textBox(shape, { x: 0, y: 0, width, height }, context.environment);
+      const flowed = layStory({ context, facts, x: 0, y: 0, width: Math.max(room.width - left - right, 1),
+        height: i === boxes.length - 1 ? Infinity : Math.max(room.height - top - bottom, 1), spaceAbove: !i }, story, from);
       found.push(flowed);
       from = flowed.next;
     }
-    flows.set(boxes, (parts = found));
+    known.set(boxes, (parts = found));
   }
-  return parts[part];
-}
-
-// All boxes in a text that are linked, by the text they share, in its order.
-export function linkedBoxes(text: RichText): ReadonlyMap<string, readonly Shape[]> {
-  const found = new Map<string, Shape[]>();
-  const look = (drawing: Drawing): void => {
-    if (drawing.type === 'group') drawing.children.forEach(look);
-    if (drawing.type !== 'shape' || !drawing.textFlow) return;
-    const boxes = found.get(drawing.textFlow.id) ?? [];
-    boxes[drawing.textFlow.part] = drawing;
-    found.set(drawing.textFlow.id, boxes);
-  };
-  const walk = (inner: RichText): void => {
-    for (const { embed } of embeds(inner)) {
-      if (embed.type === 'drawing') look((embed as InlineDrawing).drawing);
-      else if (embed.type === 'table') for (const row of (embed as Table).rows) for (const cell of row.cells) walk(cell.content);
-    }
-  };
-  walk(text);
-  return new Map([...found].map(([id, boxes]) => [id, boxes.filter(Boolean)]));
+  return parts;
 }

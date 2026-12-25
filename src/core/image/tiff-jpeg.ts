@@ -22,6 +22,9 @@ export interface Piece { readonly jpeg: Media; readonly block: Pick<Block, 'x' |
 export function tiffJpeg(data: Uint8Array, directory: Directory, layout: Layout): Piece[] {
   const { width, height, blocks, photometric } = layout, whole = { x: 0, y: 0, width, height };
   if (!blocks.length) throw new RangeError('A TIFF without a picture');
+  // Browsers take the four components of a JPEG for CMYK turned to its opposite, as Photoshop has it. In a TIFF it is not:
+  // they would show a negative, and no picture is better than that.
+  if (layout.samples > 3) throw new RangeError('CMYK in the JPEG of a TIFF');
   const parts = blocks.map(({ data: [part] }) => part!);
   if (layout.compression === OLD && !isStream(parts[0]!)) return [{ jpeg: jpeg(old(data, directory, layout, parts)), block: whole }];
 

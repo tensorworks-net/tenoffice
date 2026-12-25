@@ -192,6 +192,18 @@ test('a box that somebody moved goes by parts of the size that it had before som
   isNear(changed.y - plain.y, 20 + 20); // it becomes smaller about its middle
 });
 
+test('a point with a formula is there twice, and counts once', () => { // tdf131553.pptx
+  const definition = box('row', algorithm('lin'), each('ch', 'node', text('one'))), context = { package: parts, source: 'data', media: new MediaReader(parts) };
+  const twice = data('A B').replace(/<dgm:pt modelId="A">.*?<\/dgm:pt>/, (one) => `<mc:AlternateContent><mc:Choice Requires="a14">${one}</mc:Choice><mc:Fallback>${one}</mc:Fallback></mc:AlternateContent>`);
+  const shapes = layOutDiagram({ data: parseXml(twice), layout: parseXml(`<dgm:layoutDef>${definition}</dgm:layoutDef>`), context }, 400, 200, environment);
+  expect(shapes.map(words)).toEqual(['A', 'B']);
+});
+
+test('a transition that is asked for although it is the last shows what is asked of it', () => {
+  const last = '<dgm:forEach axis="ch" ptType="sibTrans" hideLastTrans="0"><dgm:forEach axis="self">', repeated = `${last}${box('between', algorithm('sp'), RECT)}</dgm:forEach></dgm:forEach>`;
+  expect(layOut(box('row', algorithm('lin'), repeated), 'A B')).toHaveLength(2);
+});
+
 // ---- around a middle, in trees, in pyramids ----
 
 test('boxes around a middle are joined by the circle on which they stand', () => {

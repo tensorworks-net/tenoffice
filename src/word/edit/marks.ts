@@ -108,8 +108,9 @@ export interface BookmarkAt extends TextRange {
 }
 
 // All bookmarks, in the order of the document. One whose end is in another text is where it starts.
-export function bookmarksIn(document: WordDocument): BookmarkAt[] {
-  return [...textsIn(document)].flatMap(({ path, text }) => {
+// Only where there are texts: a document may have thousands of lists.
+export function bookmarksIn({ body, headers, comments, noteSeparators }: WordDocument): BookmarkAt[] {
+  return [...textsIn({ body, headers, comments, noteSeparators })].flatMap(({ path, text }) => {
     const { pairs, loose } = markersIn(text), one = (embed: Embed, from: number, to: number): BookmarkAt[] => {
       const { type, id, name } = embed as BookmarkStart;
       return type === 'bookmarkStart' ? [{ path, from, to, name, id }] : [];

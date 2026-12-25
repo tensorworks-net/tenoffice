@@ -144,8 +144,10 @@ function startsOf({ pages, document }: WordLayout): number[] {
   const { blocks } = document.body, before = new Float64Array(blocks.length + 1);
   for (const { block, content } of piecesOf(document.body)) before[block + 1]! += content.length;
   for (let i = 0; i < blocks.length; i++) before[i + 1]! += before[i]!;
-  return pages.filter((page) => !page.blank).map(({ start: { at } }) =>
-    before[at.block]! + (blocks[at.block] ? lengthBefore(blocks[at.block]!, at) : 0));
+  return pages.filter((page) => !page.blank).map(({ start }) => {
+    const at = start.tables?.[0] ?? start.at;          // Word's mark is in the table, not in the text beside it
+    return before[at.block]! + (blocks[at.block] ? lengthBefore(blocks[at.block]!, at) : 0);
+  });
 }
 
 // How much text of a block is before a cursor in it. Of a broken row the first cell that goes on counts, which may be a
