@@ -1,18 +1,14 @@
 // One document of the corpus: opened, laid out and painted with tenoffice, and measured against LibreOffice's
 // rendering of it.
-import { existsSync } from 'node:fs';
-import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
-import { loadImage } from '@napi-rs/canvas';
 import { paintScene } from '../../src/core/paint/canvas.ts';
 import { imagesIn, loadImages } from '../../src/core/paint/images.ts';
 import type { Page } from '../../src/core/paint/scene.ts';
-import { LAB } from '../corpus/source.ts';
-import { type DocumentFile, NotThere, type OpenedDocument, pagesOf, readDocument } from '../documents.ts';
+import { NotThere, type OpenedDocument, pagesOf, readDocument } from '../documents.ts';
 import { canvas, decodeImage, fonts, paintOptions } from '../environment.ts';
-import type { ReferenceMeta, ReferenceText } from '../reference/render.ts';
 import { likeness, type Pixels } from './pictures.ts';
-import { compareWords, type TextResult, type Word, wordsOf } from './words.ts';
+import type { Task } from './pool.ts';
+import { MOST_PAGES, readReference, referencePicture } from './reference.ts';
+import { compareWords, type TextResult, wordsOf } from './words.ts';
 
 export interface Result {
   readonly sha256: string;
@@ -23,39 +19,11 @@ export interface Result {
   readonly score: number;                  // 0–100, see `scoreOf`
   readonly pages?: number;
   readonly expectedPages?: number;
-  readonly size?: boolean;                 // the share is not worth having: whether all pages have the right size
+  readonly size?: boolean;                 // whether all pages have the right one
   readonly text?: TextResult;
   readonly looks?: readonly number[];      // of the first pages: `likeness`
   readonly time?: { readonly open: number; readonly layout: number; readonly paint: number }; // milliseconds
   readonly warnings?: readonly string[];
-}
-
-export interface MeasureOptions {
-  readonly pictures: number;               // of how many pages the pictures are compared
-}
-
-const MOST_PAGES = 200;                    // as many as the reference has text for
-export const referenceOf = (sha256: string): string => join(LAB, 'reference', sha256);
-
-export interface Reference {
-  readonly meta: ReferenceMeta;
-  readonly pages: ReferenceText['pages'];
-  readonly words: readonly Word[];
-}
-
-export async function readReference(sha256: string): Promise<Reference> {
-  const read = async (name: string) => JSON.parse(await readFile(join(referenceOf(sha256), name), 'utf8'));
-  const [meta, { pages }]: [ReferenceMeta, ReferenceText] = await Promise.all([read('meta.json'), read('text.json')]);
-  return { meta, pages, words: pages.flatMap(({ words }, page) => words.map(([text, x, y, right, bottom]) => ({ text, page, x, y, right, bottom }))) };
-}
-
-export async function referencePicture(sha256: string, page: number): Promise<Pixels | undefined> {
-  const file = join(referenceOf(sha256), `page-${String(page + 1).padStart(3, '0')}.png`);
-  if (!existsSync(file)) return undefined;
-  const image = await loadImage(file);
-  const { canvas: copy, context } = canvas(image.width, image.height);
-  copy.getContext('2d').drawImage(image, 0, 0);
-  return context.getImageData(0, 0, image.width, image.height);
 }
 
 export async function ourPicture({ document }: OpenedDocument, page: Page, dpi: number): Promise<Pixels> {
@@ -78,7 +46,7 @@ export async function layOut(opened: OpenedDocument, most = MOST_PAGES): Promise
 
 const measuring = { fonts, context: canvas(1, 1).context };
 
-export async function measure(file: DocumentFile & { readonly sha256: string }, { path, format }: { path: string; format: string }, { pictures }: MeasureOptions): Promise<Result> {
+export async function measure({ file, path, format, pictures }: Task & { type: 'measure' }): Promise<Result> {
   const { sha256 } = file;
   const about = { sha256, path, format };
   try {
@@ -93,8 +61,8 @@ export async function measure(file: DocumentFile & { readonly sha256: string }, 
     for (let i = 0; i < Math.min(pictures, expected.length); i++) {
       const theirs = await referencePicture(sha256, i);
       if (!theirs) break;
-      const start = performance.now();
-      const ours = pages[i] && await ourPicture(opened, pages[i], meta.dpi ?? 96);
+      const start = performance.now(), page = pages[i];
+      const ours = page && await ourPicture(opened, page, meta.dpi ?? 96);
       painting += performance.now() - start;
       looks.push(ours ? round(likeness(ours, theirs), 3) : 0);
     }

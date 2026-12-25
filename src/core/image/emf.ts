@@ -6,7 +6,7 @@ import { multiply, type Matrix } from '../paint/scene.ts';
 import { bitBlt, alphaBlend, dibsToDevice, gradientFill, maskBlt, patternBrush, plgBlt, stretchBlt, stretchDibs, transparentBlt } from './emf-bitmaps.ts';
 import { PlusPlayer } from './emfplus.ts';
 import { symbolCharacters, decodeBytes } from './charsets.ts';
-import { createPen, STOCK, type Brush, type LogFont, type Tool } from './gdi-tools.ts';
+import { createBrush, createPen, STOCK, type LogFont, type Tool } from './gdi-tools.ts';
 import { Gdi, type Pair } from './gdi.ts';
 import { Reader } from './reader.ts';
 import { Recorder, type Picture } from './recorder.ts';
@@ -120,11 +120,6 @@ function region(reader: Reader): Bounds[] {
 const wide = (bytes: Uint8Array): string => new TextDecoder('utf-16le').decode(bytes);
 
 // ---- tools ----
-
-const SOLID = 0, HOLLOW = 1, HATCHED = 2;
-
-const createBrush = (style: number, color: Rgba, hatch: number): Brush =>
-  (style === SOLID ? { type: 'brush', color } : style === HATCHED ? { type: 'brush', color, hatch } : { type: 'brush', ...(style !== HOLLOW && { color }) });
 
 function readFont(reader: Reader): LogFont {
   const [height, width, angle] = [reader.i32(), reader.i32(), reader.i32()];

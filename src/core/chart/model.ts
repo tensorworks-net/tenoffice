@@ -357,7 +357,7 @@ export interface Axis extends ChartLook, TextLook {
   readonly baseTimeUnit?: TimeUnit;
   readonly majorTimeUnit?: TimeUnit;
   readonly minorTimeUnit?: TimeUnit;
-  readonly gapWidth?: number | 'auto';              // the newer kinds: percent
+  readonly gapWidth?: number;                       // the newer kinds: as a multiple of a bar's width
 }
 export type TickMark = 'none' | 'inside' | 'outside' | 'cross';
 export type TimeUnit = 'days' | 'months' | 'years';

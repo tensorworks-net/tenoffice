@@ -27,7 +27,7 @@ interface DrawingBase {
   readonly frame?: Frame;          // absent: the placeholder's
   readonly link?: Hyperlink;
   readonly hoverLink?: Hyperlink;
-  readonly locks?: readonly string[];      // 'aspect', 'move', 'resize', 'rotate', 'select', 'text', 'group'…
+  readonly locks?: readonly string[];      // what must not be changed: 'aspect', 'move', 'resize', 'rotate', 'select', 'text', 'group'…
   readonly placeholder?: Placeholder;
   readonly extra?: string;                 // XML not modeled, for writing back: what is left of the element, as ooxml/extra.ts has it
 }
@@ -44,6 +44,7 @@ export interface Shape extends DrawingBase, ShapeLook {
   readonly textFlow?: { readonly id: string; readonly part: number }; // Word: the boxes of one id share a text, which the first (0) holds
   readonly formula?: string;               // sheets: the cell whose value is the text
   readonly backgroundFill?: boolean;       // slides: filled with the slide's background
+  readonly textFrame?: Frame;              // diagrams: where the text goes, if not in the shape's own box
 }
 
 export interface ShapeLook {
@@ -71,8 +72,11 @@ export interface MediaPlayback {
   readonly kind: 'video' | 'audio';
   readonly media?: string;                 // id of the media, or
   readonly url?: string;
-  readonly start?: number;                 // trimmed, in seconds
+  readonly start?: number;                 // seconds cut off at the start and at the end
   readonly end?: number;
+  readonly fadeIn?: number;                // seconds
+  readonly fadeOut?: number;
+  readonly bookmarks?: readonly { readonly name: string; readonly at: number }[];
 }
 
 export interface Group extends DrawingBase, Pick<ShapeLook, 'fill' | 'effects'> {
@@ -99,7 +103,8 @@ export interface DiagramFrame extends DrawingBase {
   readonly background?: { readonly fill?: Fill; readonly line?: Line; readonly effects?: Effects };
 }
 
-// An embedded or linked document, shown by its picture.
+// An embedded or linked document, shown by its picture. Also whatever else stands in a frame that this library does not
+// know, such as a 3D model or a slicer: then `extra` has all there is.
 export interface ObjectFrame extends DrawingBase {
   readonly type: 'object';
   readonly program?: string;               // 'Excel.Sheet.12'
@@ -107,6 +112,7 @@ export interface ObjectFrame extends DrawingBase {
   readonly url?: string;                   // if linked
   readonly icon?: boolean;
   readonly image?: ImageFill;
+  readonly look?: ShapeLook;               // around the picture
 }
 
 export interface InkDrawing extends DrawingBase {

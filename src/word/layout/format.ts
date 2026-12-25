@@ -21,8 +21,8 @@ export interface EmptyFormat { readonly kind: 'empty' }
 export interface ParagraphFormat {
   readonly kind: 'paragraph';
   readonly props: ParagraphProps;
-  text(facts: PageFacts): LayoutParagraph; // the same object for the same facts, as far as it uses them
-  readonly dynamic: boolean;               // it uses them
+  text(facts: PageFacts, width: number): LayoutParagraph; // the same object as long as nothing in it depends on them
+  readonly dynamic: () => boolean;         // something does
   readonly style: string;                  // its id
   readonly before: number;
   readonly after: number;
@@ -71,9 +71,13 @@ export interface Edges {
 
 // What fields may want to know of the page they are on.
 export interface PageFacts {
-  readonly page: string;
-  readonly pages: string;
-  readonly section: string;
-  readonly sectionPages: string;
-  readonly noteNumber?: (note: Note) => string | undefined; // where notes are counted anew on every page
+  readonly number: PageNumber;
+  readonly pages: number | undefined;      // unknown until all have been laid out
+  readonly section: number;
+  readonly sectionPages: number | undefined;
+  readonly noteNumber?: (note: Note) => string; // where notes are counted anew on every page
+}
+export interface PageNumber {
+  readonly value: number;
+  readonly text: string;                   // as the section wants it: 'iv'
 }

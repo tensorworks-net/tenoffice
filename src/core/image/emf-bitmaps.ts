@@ -86,13 +86,15 @@ function masked(picture: Picture, mask: Picture): Picture {
 }
 
 export function plgBlt(gdi: Gdi, reader: Reader): void {
-  const corners = reader.skip(16).list(3, 8, () => transformPoint(gdi.matrix, reader.i32(), reader.i32()));
+  reader.skip(16);
+  const corner = (): Pair => transformPoint(gdi.matrix, reader.i32(), reader.i32());
+  const onto = parallelogram([corner(), corner(), corner()]);
   const source = four(reader);
   const usage = reader.skip(28).u32(), found = bitmap(gdi, reader, place(reader), usage);
   const maskX = reader.i32(), maskY = reader.i32(), maskUsage = reader.u32(), mask = bitmap(gdi, reader, place(reader), maskUsage);
   if (!found) return;
   const picture = part(found.picture, ...source);
-  gdi.blitOnto(parallelogram(corners as [Pair, Pair, Pair]), COPY, mask ? masked(picture, part(mask.picture, maskX, maskY, source[2], source[3])) : picture);
+  gdi.blitOnto(onto, COPY, mask ? masked(picture, part(mask.picture, maskX, maskY, source[2], source[3])) : picture);
 }
 
 // Puts the unit square where its corners go: top left, top right, bottom left.
@@ -197,7 +199,8 @@ function triangle(gdi: Gdi, corners: readonly [Corner, Corner, Corner]): void {
       raster.data[at + 3] = 255;
     }
   }
-  const [p, q, r] = corners.map(({ x, y }) => transformPoint(gdi.matrix, x, y)) as [Pair, Pair, Pair];
+  const place = ({ x, y }: Corner): Pair => transformPoint(gdi.matrix, x, y);
+  const [p, q, r] = [place(a), place(b), place(c)];
   const outline = { path: [['M', ...p], ['L', ...q], ['L', ...r], ['Z']], rule: 'nonzero' } as const;
   gdi.target.recorder.image(raster, parallelogram([p, q, r]), [...gdi.clip, outline]);
 }

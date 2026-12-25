@@ -11,7 +11,7 @@ const FILLS = 'noFill solidFill gradFill blipFill pattFill grpFill';
 const EFFECTS = 'effectLst effectDag';
 const LINK = '@r:id @action @tooltip @invalidUrl @history @tgtFrame';
 const LOCKS = '@noGrp @noSelect @noRot @noChangeAspect @noMove @noResize @noEditPoints @noAdjustHandles @noChangeArrowheads @noChangeShapeType '
-  + '@noTextEdit @noCrop @noUngroup @noDrilldown';
+  + '@noTextEdit @noCrop @noUngrp @noDrilldown';
 
 // What the model has of each element: '@name' an attribute, 'name' a child with all that is in it, '>name' a child that
 // is looked into. An element that is not here is not understood at all.
@@ -22,8 +22,12 @@ const UNDERSTOOD: Readonly<Record<string, string>> = {
   cxnSp: '>nvCxnSpPr >spPr style',
   pic: '>nvPicPr blipFill >spPr style',
   grpSp: '>nvGrpSpPr >grpSpPr sp wsp pic grpSp cxnSp graphicFrame contentPart AlternateContent',
-  wgp: '>cNvPr cNvGrpSpPr >grpSpPr sp wsp pic grpSp cxnSp graphicFrame contentPart AlternateContent',
-  graphicFrame: '>nvGraphicFramePr xfrm graphic',
+  wgp: '>cNvPr >cNvGrpSpPr >grpSpPr sp wsp pic grpSp cxnSp graphicFrame contentPart AlternateContent',
+  wpc: 'sp wsp pic wgp grpSp cxnSp graphicFrame contentPart AlternateContent',
+  graphicFrame: '>nvGraphicFramePr >cNvPr >cNvFrPr xfrm graphic',
+  contentPart: '@r:id @bwMode >nvContentPartPr xfrm',
+  nvContentPartPr: '>cNvPr >cNvContentPartPr nvPr',
+  cNvContentPartPr: 'cpLocks',
   nvSpPr: '>cNvPr >cNvSpPr >nvPr',
   nvCxnSpPr: '>cNvPr >cNvCxnSpPr >nvPr',
   nvPicPr: '>cNvPr >cNvPicPr >nvPr',
@@ -90,9 +94,11 @@ function understood(name: string): Known | undefined {
   return result;
 }
 
-export function leftover(element: XmlElement | undefined, context: ReadContext): string | undefined {
+// `also` are children to keep though they are understood in general.
+export function leftover(element: XmlElement | undefined, context: ReadContext, also: readonly XmlElement[] = []): string | undefined {
   const rest = element && strip(element);
-  return rest && keepXml(rest, context);
+  if (!rest && !also.length) return undefined;
+  return keepXml({ name: element!.name, attributes: rest?.attributes ?? {}, children: [...(rest?.children ?? []), ...also] }, context);
 }
 
 function strip(element: XmlElement): XmlElement | undefined {
@@ -122,13 +128,14 @@ const ORDER: Readonly<Record<string, string>> = {
   tcPr: `lnL lnR lnT lnB lnTlToBr lnBlToTr cell3D ${FILLS} headers`,
   cNvPr: 'hlinkClick hlinkHover',
   docPr: 'hlinkClick hlinkHover',
+  graphicFrame: 'nvGraphicFramePr cNvPr cNvFrPr xfrm graphic',
 };
 
 // The element with what was left over in its place. Kept XML of another kind of element (a shape of Word's in a slide) is dropped.
 export function withExtra(written: XmlElement, extra: string | undefined, context: WriteContext): XmlElement {
   if (!extra) return written;
-  const kept = parseXml(`<kept>${restoreXml(extra, context)}</kept>`).children.find(isElement);
-  return kept && kept.name === written.name ? merge(written, kept) : written;
+  const kept = parseXml(`<kept>${restoreXml(extra, context)}</kept>`).children.find((node) => isElement(node) && node.name === written.name);
+  return isElement(kept) ? merge(written, kept) : written;
 }
 
 function merge(written: XmlElement, kept: XmlElement): XmlElement {

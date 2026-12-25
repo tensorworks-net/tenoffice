@@ -192,7 +192,7 @@ export function readParagraphProps(element: XmlElement | undefined, context: Rea
     indentStart: length(get('marL')),
     indentEnd: length(get('marR')),
     indentFirst: length(get('indent')),
-    level: number(get('lvl')),
+    level: number(get('lvl')) || undefined, // the first is meant anyway
     spaceBefore: readSpacing(child(element, 'a:spcBef')),
     spaceAfter: readSpacing(child(element, 'a:spcAft')),
     lineSpacing: line === undefined ? undefined : typeof line === 'number' ? { exactly: line } : { multiple: line.lines },

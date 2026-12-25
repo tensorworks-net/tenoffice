@@ -1,15 +1,16 @@
 // The contract of paragraph layout, which Word pages, shapes on slides and cells share: styles are resolved by the
 // application, then `layoutParagraph` breaks the text into lines, `paintLines` draws them, and the functions of
 // layout/caret.ts go between offsets and places. All lengths are points.
-import type { Fonts } from '../fonts/fonts.ts';
-import type { Font, Paint, Rect, Scene } from '../paint/scene.ts';
+import type { FontMetrics, Fonts } from '../fonts/fonts.ts';
+import type { Effect, Font, Paint, Rect, Scene } from '../paint/scene.ts';
 import type { Alignment, BorderLine, FontNames, LineSpacing, TabStop, UnderlineStyle } from './properties.ts';
 import type { Embed } from './text.ts';
 
 export { layoutParagraph } from './layout/paragraph.ts';
 export { paintLines } from './layout/paint.ts';
-export { caretAt, lineAt, moveByCharacter, moveByWord, moveVisually, offsetAt, selectionRects, wordAt, type Caret, type TextPoint } from './layout/caret.ts';
-export { layoutBlock, paintBlock, type BlockLayout, type BlockOptions, type BlockParagraph } from './layout/block.ts';
+export { caretAt, lineAt, moveVisually, offsetAt, selectionRects, type Caret, type TextPoint } from './layout/caret.ts';
+export { nextLetter, nextWord, previousLetter, previousWord, wordAt } from './layout/words.ts';
+export { blockCaretAt, blockOffsetAt, blockSelectionRects, layoutBlock, paintBlock, type BlockLayout, type BlockOptions, type BlockParagraph, type BlockPart } from './layout/block.ts';
 
 // Formatting with nothing left to inherit or look up. Fonts are names, colors are paint.
 export interface TextStyle {
@@ -36,12 +37,13 @@ export interface TextStyle {
   readonly complex?: boolean;
   readonly language?: string;
   readonly emphasis?: string;
-  readonly effects?: unknown;              // nothing to layout; whoever paints finds it in `Fragment.style`
+  readonly effects?: readonly Effect[];
+  readonly link?: { readonly url?: string; readonly anchor?: string };
 }
 
 export type LayoutInline =
   | { readonly text: string; readonly style: TextStyle; readonly hidden?: boolean } // hidden: not shown, but counted
-  // An object that takes up room in the line. It stands on the baseline, `descent` below it.
+  // An object that takes up room in the line. It stands on the baseline, `descent` below it. Its scene starts at its top left.
   | { readonly embed: Embed; readonly style: TextStyle; readonly width: number; readonly ascent: number; readonly descent: number; readonly scene?: Scene }
   // Text that is not in the document and counts as the one object it comes from: a field's result, a note's number.
   | { readonly embed: Embed; readonly style: TextStyle; readonly shows: string }
@@ -141,14 +143,15 @@ export interface Fragment extends Rect {   // x is from the edge of the text are
   readonly end: number;
   readonly style: TextStyle;
   readonly baseline: number;               // from the line's top, with super- and subscript applied
-  readonly text?: string;                  // as shown, capitals and symbols applied. A character for each in the document, unless `embed` is there
+  readonly text?: string;                  // as shown, capitals and symbols applied: one for each in the document, or any number for a single one
   readonly font?: Font;                    // what it is set in, at the size it finally has
+  readonly metrics?: FontMetrics;
   readonly rtl?: boolean;
   readonly spacing?: number;               // extra per character, justification included
   readonly wordSpacing?: number;           // extra per space, from justification
   readonly features?: readonly string[];
   readonly upright?: boolean;              // in a line that runs down: each letter is turned back
-  readonly leader?: TabStop['leader'];
+  readonly leader?: { readonly text: string; readonly width: number }; // the dots of a tab, which end where it ends
   readonly bar?: boolean;                  // a bar tab: a line from top to bottom at x
   readonly embed?: Embed;
   readonly image?: string;                 // a label's picture

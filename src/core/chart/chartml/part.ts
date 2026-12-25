@@ -41,13 +41,13 @@ export function readChart(part: string, from: ReadContext): Chart | undefined {
   }
   const external = child(root, 'c:externalData') ?? child(root, 'cx:chartData', 'cx:externalData');
   const workbook = external && readTarget(attribute(external, 'r:id'), context);
-  const autoUpdate = isYes(attribute(child(external, 'c:autoUpdate'), 'val') ?? attribute(external, 'cx:autoUpdate'));
+  const autoUpdate = isYes(attribute(child(external, 'c:autoUpdate'), 'val') ?? attribute(external, 'cx:autoUpdate')) === true;
   const drawn = context.package.relationship(part, attribute(child(root, 'c:userShapes'), 'r:id'))?.target;
   const shapes = drawn === undefined ? [] : readShapes(drawn, context);
   return {
     ...chart,
     ...(Object.keys(parts).length && { parts }),
-    ...(workbook && Object.keys(workbook).length && { workbook: { ...workbook, ...(autoUpdate !== undefined && { autoUpdate }) } }),
+    ...(workbook && Object.keys(workbook).length && { workbook: { ...workbook, ...(autoUpdate && { autoUpdate }) } }),
     ...(shapes.length && { shapes }),
   };
 }

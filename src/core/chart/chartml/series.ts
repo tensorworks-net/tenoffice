@@ -4,7 +4,7 @@ import type { ReadContext, WriteContext } from '../../drawing/ooxml/context.ts';
 import { readColor, writeColor } from '../../drawing/ooxml/color.ts';
 import { child, xml, type XmlElement } from '../../package/xml.ts';
 import {
-  byIndex, choice, content, extensions, fieldsOf, flag, listOf, number, readFields, struct, whole, writeFields, type Codec, type Field,
+  byIndex, choice, content, extensions, fieldsOf, flag, listOf, number, readFields, struct, switchOf, whole, writeFields, type Codec, type Field,
 } from './codec.ts';
 import { data, nameData } from './data.ts';
 import { look } from './looks.ts';
@@ -61,8 +61,8 @@ const trendline = struct<Trendline>(
   ofTrendline('c:forward', 'forward', number),
   ofTrendline('c:backward', 'backward', number),
   ofTrendline('c:intercept', 'intercept', number),
-  ofTrendline('c:dispRSqr', 'showRSquared', flag),
-  ofTrendline('c:dispEq', 'showEquation', flag),
+  switchOf<Trendline>()('c:dispRSqr', 'showRSquared'),
+  switchOf<Trendline>()('c:dispEq', 'showEquation'),
   ofTrendline('c:trendlineLbl', 'label', trendlineLabel),
   extensions(),
 );
@@ -72,7 +72,7 @@ const errorBars = struct<ErrorBars>(
   ofErrorBars('c:errDir', 'direction', choice({ x: 'x', y: 'y' })),
   ofErrorBars('c:errBarType', 'type', choice({ both: 'both', plus: 'plus', minus: 'minus' }, 'both'), 'both'),
   ofErrorBars('c:errValType', 'amount', choice({ fixedVal: 'fixed', percentage: 'percentage', stdDev: 'deviation', stdErr: 'error', cust: 'custom' }, 'fixed'), 'fixed'),
-  ofErrorBars('c:noEndCap', 'noEndCap', flag),
+  switchOf<ErrorBars>()('c:noEndCap', 'noEndCap'),
   ofErrorBars('c:plus', 'plus', data(true)),
   ofErrorBars('c:minus', 'minus', data(true)),
   ofErrorBars('c:val', 'value', number),
@@ -101,7 +101,7 @@ const labelled = (pies: boolean): Field<Series> => {
 const FIELDS: readonly Field<Series>[] = [
   f('c:tx', 'name', nameData),
   look(),
-  f('c:invertIfNegative', 'invertIfNegative', flag),
+  switchOf<Series>()('c:invertIfNegative', 'invertIfNegative'),
   f('c:pictureOptions', 'picture', pictureOptions),
   f('c:marker', 'marker', marker),
   f('c:explosion', 'explosion', whole),
@@ -114,9 +114,9 @@ const FIELDS: readonly Field<Series>[] = [
   f('c:xVal', 'categories', data()),
   f('c:yVal', 'values', data(true)),
   f('c:shape', 'shape', SHAPES),
-  f('c:smooth', 'smooth', flag),
+  switchOf<Series>()('c:smooth', 'smooth'),
   f('c:bubbleSize', 'sizes', data(true)),
-  f('c:bubble3D', 'bubble3D', flag),
+  switchOf<Series>()('c:bubble3D', 'bubble3D'),
   extensions({
     [INVERTED]: [f('c14:invertSolidFillFmt', 'invertedColor', invertedColor)],
     [DATA_EXTENSION]: [range],
@@ -152,12 +152,12 @@ function fieldsFor(type: PlotType): readonly Field<Series>[] {
   return fields;
 }
 
-export function readSeries(element: XmlElement, plot: string, context: ReadContext): Series & { readonly order: number } {
+export function readSeries(element: XmlElement, plot: string, type: PlotType, context: ReadContext): Series & { readonly order: number } {
   const counted = (name: string): number => {
     const found = child(element, name);
     return (found && whole.read(found, context)) ?? 0;
   };
-  return { ...readFields(FIELDS, element, context), plot, index: counted('c:idx'), order: counted('c:order') };
+  return { ...readFields(fieldsFor(type), element, context), plot, index: counted('c:idx'), order: counted('c:order') };
 }
 
 export const writeSeries = (series: Series, order: number, type: PlotType, name: string, context: WriteContext): XmlElement =>

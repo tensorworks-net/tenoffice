@@ -70,3 +70,7 @@ export function defined<T extends object>(object: { [K in keyof T]: T[K] | undef
   for (const key in object) if (object[key] !== undefined) result[key] = object[key];
   return result as T;
 }
+
+// The declarations of namespaces this library does not know, which stay on the element they were on.
+export const attributesOfNamespaces = (element: XmlElement): Record<string, string> =>
+  Object.fromEntries(Object.entries(element.attributes).filter(([name]) => name.startsWith('xmlns')));

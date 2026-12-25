@@ -4,13 +4,13 @@ import type { ReadContext, WriteContext } from '../../drawing/ooxml/context.ts';
 import { attribute, child, elements, xml, type XmlElement, type XmlNode } from '../../package/xml.ts';
 import type { ChartLook, Plot, PlotType, Series, UpDownBars } from '../model.ts';
 import {
-  byIndex, choice, extensions, fieldsOf, flag, number, parseNumber, readFields, string, struct, whole, type Field,
+  byIndex, choice, extensions, fieldsOf, flag, number, parseNumber, readFields, string, struct, switchOf, whole, type Field,
 } from './codec.ts';
 import { looked } from './looks.ts';
 import { isPie, readSeries, SHAPES, writeSeries } from './series.ts';
 import { labels } from './titles.ts';
 
-const f = fieldsOf<Plot>();
+const f = fieldsOf<Plot>(), on = switchOf<Plot>();
 const ofBars = fieldsOf<UpDownBars>();
 
 const FIELDS: readonly Field<Plot>[] = [
@@ -24,19 +24,19 @@ const FIELDS: readonly Field<Plot>[] = [
   }, 'marker'), 'lineMarker'),
   f('c:radarStyle', 'radarStyle', choice({ standard: 'standard', marker: 'marker', filled: 'filled' }, 'standard'), 'standard'),
   f('c:ofPieType', 'second', choice({ pie: 'pie', bar: 'bar' }, 'pie'), 'pie'),
-  f('c:wireframe', 'wireframe', flag),
-  f('c:varyColors', 'varyColors', flag),
+  on('c:wireframe', 'wireframe'),
+  on('c:varyColors', 'varyColors'),
   f('c:dLbls', 'labels', labels(false)),
   f('c:bubble3D', 'bubble3D', flag),
   f('c:bubbleScale', 'bubbleScale', whole),
-  f('c:showNegBubbles', 'negativeBubbles', flag),
+  on('c:showNegBubbles', 'negativeBubbles'),
   f('c:sizeRepresents', 'sizeRepresents', choice({ area: 'area', w: 'width' }, 'area')),
   f('c:dropLines', 'dropLines', looked()),
   f('c:hiLowLines', 'highLowLines', looked()),
   f('c:upDownBars', 'upDownBars', struct<UpDownBars>(
     ofBars('c:gapWidth', 'gapWidth', whole), ofBars('c:upBars', 'up', looked()), ofBars('c:downBars', 'down', looked()),
   )),
-  f('c:marker', 'markers', flag),
+  on('c:marker', 'markers'),
   f('c:smooth', 'smooth', flag),
   f('c:gapWidth', 'gapWidth', whole),
   f('c:overlap', 'overlap', whole),
@@ -98,13 +98,14 @@ const filteredName = (type: PlotType): string => `c15:filtered${type[0]!.toUpper
 type Ordered = Series & { readonly order: number };
 
 export function readPlot(element: XmlElement, id: string, context: ReadContext): { readonly plot: Plot; readonly series: readonly Ordered[] } {
-  const { type, threeD } = KINDS[element.name]!;
+  const { type, threeD, children } = KINDS[element.name]!;
+  const fields = [...children.split(' '), 'extLst'].flatMap((name) => FIELD.get(`c:${name}`) ?? []);
   const axes = [...elements(element, 'c:axId')].map((axis) => string.read(axis, context) ?? '');
-  const plot: Plot = { ...readFields(FIELDS, element, context), id, type, ...(threeD && { threeD }), ...(axes.length && { axes }) };
-  const shown = [...elements(element, 'c:ser')].map((series) => readSeries(series, id, context));
+  const plot: Plot = { ...readFields(fields, element, context), id, type, ...(threeD && { threeD }), ...(axes.length && { axes }) };
+  const shown = [...elements(element, 'c:ser')].map((series) => readSeries(series, id, type, context));
   const extension = [...elements(child(element, 'c:extLst'))].find((found) => attribute(found, 'uri') === FILTERED);
   const hidden = [...elements(extension)].flatMap((filtered) =>
-    [...elements(filtered, 'c15:ser')].map((series): Ordered => ({ ...readSeries(series, id, context), hidden: true })));
+    [...elements(filtered, 'c15:ser')].map((series): Ordered => ({ ...readSeries(series, id, type, context), hidden: true })));
   if (!hidden.length) return { plot, series: shown };
   const { [FILTERED]: _, ...extra } = plot.extra ?? {};
   const { extra: __, ...rest } = plot;

@@ -29,7 +29,7 @@ export interface DocumentProperties {
   readonly manager?: string;
   readonly template?: string;
   readonly custom?: Readonly<Record<string, string | number | boolean>>;
-  readonly extra?: string;                 // XML: what docProps says beyond these, and custom properties of rarer types as they were
+  readonly extra?: string;                 // XML: what docProps or meta.xml says beyond these, and custom properties of rarer types as they were
 }
 
 // Parts of the file that this library does not model (macros, custom XML, ribbon changes, printer settings), so that

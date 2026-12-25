@@ -83,10 +83,14 @@ export const textLook = <T extends TextLook>(name = 'c:txPr'): Field<T> => ({
     const { text: { blocks: [first] }, font, body } = split(element, context);
     if (font) into.font = font;
     if (body) into.body = body;
-    if (isParagraph(first) && !isEmpty(first.props)) into.paragraph = first.props;
+    if (!isParagraph(first)) return;
+    if (!isEmpty(first.props)) into.paragraph = first.props;
+    // The newer kinds of charts say it in the text itself, or in its end.
+    const said = name === 'cx:txPr' ? first.content[0]?.props ?? first.mark : undefined;
+    if (said && !isEmpty(said)) into.font = { ...font, ...said };
   },
   write: ({ font, paragraph: props, body }, context) =>
-    (font || props || body ? [joined({ blocks: [paragraph('', props)] }, { ...(font && { font }), ...(body && { body }) }, name, context)] : []),
+    (font || props || body ? [joined({ blocks: [paragraph('', props, name === 'cx:txPr' ? font : undefined)] }, { ...(font && { font }), ...(body && { body }) }, name, context)] : []),
 });
 
 // Text of its own, and what its paragraphs say about their runs by default.

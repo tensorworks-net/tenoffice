@@ -9,7 +9,7 @@ import type { Rect } from '../../core/paint/scene.ts';
 import type { ParagraphLayout } from '../../core/text/layout.ts';
 import type { RichText } from '../../core/text/text.ts';
 import type { InlineDrawing, Note } from '../model.ts';
-import type { ParagraphFormat, TableFormat } from './format.ts';
+import type { PageNumber, ParagraphFormat, TableFormat } from './format.ts';
 import type { TableGrid } from './grid.ts';
 import type { Section } from './sections.ts';
 
@@ -106,11 +106,8 @@ export interface LaidPage {
   readonly lineNumbers: readonly LineNumber[];
   readonly start: PageStart;
   readonly next?: PageStart;               // absent on the last page
-}
-
-export interface PageNumber {
-  readonly value: number;
-  readonly text: string;                   // as the section wants it: 'iv'
+  readonly reach: number;                  // what came of it depends on no block of the body from this one on
+  readonly usesTotals?: boolean;           // something on it says how many pages there are
 }
 
 // The part of a section on a page: its columns side by side.

@@ -6,7 +6,7 @@ import type { ThemeColorName } from '../../color.ts';
 import type { Axis, Chart, Plot, PlotArea, Series, View3D, Wall } from '../model.ts';
 import { axisNumbers, readAxis, writeAxis } from './axes.ts';
 import {
-  choice, extensions, fieldsOf, flag, kept, number, parseNumber, readFields, string, struct, whole, within, writeFields, type Codec, type Field,
+  choice, extensions, fieldsOf, flag, kept, number, parseNumber, readFields, string, struct, switchOf, whole, within, writeFields, type Codec, type Field,
 } from './codec.ts';
 import { looked, look, textLook } from './looks.ts';
 import { isPlot, readPlot, writePlot } from './plots.ts';
@@ -19,9 +19,8 @@ const view = struct<View3D>(
   ofView('c:hPercent', 'height', whole),
   ofView('c:rotY', 'rotationY', whole),
   ofView('c:depthPercent', 'depth', whole),
-  ofView('c:rAngAx', 'rightAngles', flag),
+  switchOf<View3D>()('c:rAngAx', 'rightAngles'),
   ofView('c:perspective', 'perspective', whole),
-  extensions(),
 );
 
 const ofWall = fieldsOf<Wall>();
@@ -105,7 +104,7 @@ const OF_PLOT_AREA: readonly Field<PlotArea>[] = [fieldsOf<PlotArea>()('c:layout
 
 const CHART: readonly Field<Chart>[] = [
   f('c:title', 'title', title),
-  f('c:autoTitleDeleted', 'noAutoTitle', flag),
+  switchOf<Chart>()('c:autoTitleDeleted', 'noAutoTitle'),
   kept('c:pivotFmts'),
   f('c:view3D', 'view', view),
   f('c:floor', 'floor', wall),
@@ -122,7 +121,7 @@ const CHART: readonly Field<Chart>[] = [
 const CHART_SPACE: readonly Field<Chart>[] = [
   f('c:date1904', 'date1904', flag),
   f('c:lang', 'language', string),
-  f('c:roundedCorners', 'roundedCorners', flag),
+  switchOf<Chart>()('c:roundedCorners', 'roundedCorners'),
   style,
   f('c:clrMapOvr', 'colorMap', colorMap),
   f('c:pivotSource', 'pivot', pivot),

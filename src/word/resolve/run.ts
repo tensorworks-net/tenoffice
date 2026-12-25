@@ -1,0 +1,160 @@
+// What the characters of a run finally look like: the paragraph's text, with the character style and then the run's own
+// formatting over it, and that turned into the `TextStyle` that layout takes.
+import { BLACK, resolveColor, WHITE, type Color, type ColorContext, type Rgba } from '../../core/color.ts';
+import type { Theme, ThemeFont } from '../../core/drawing/theme.ts';
+import type { Fill } from '../../core/drawing/model.ts';
+import { solid, type Paint } from '../../core/paint/scene.ts';
+import type { TextStyle } from '../../core/text/layout.ts';
+import type { CharacterProps, FontNames } from '../../core/text/properties.ts';
+import type { WordDocument } from '../model.ts';
+import { shadingColor } from './color.ts';
+import { mergeCharacter, toggleCharacter } from './merge.ts';
+import { isDark, type ResolvedParagraph, type TextBase } from './paragraph.ts';
+import { styleSheet, type StyleSheet } from './styles.ts';
+
+export interface ResolvedRun {
+  readonly props: CharacterProps;          // complete, fonts of the theme still by their role
+  readonly style: TextStyle;
+}
+
+const known = new WeakMap<StyleSheet, WeakMap<TextBase, WeakMap<CharacterProps, ResolvedRun>>>();
+
+export function resolveRun(document: WordDocument, props: CharacterProps, paragraph: ResolvedParagraph): ResolvedRun {
+  const sheet = styleSheet(document);
+  let bases = known.get(sheet);
+  if (!bases) known.set(sheet, (bases = new WeakMap()));
+  let runs = bases.get(paragraph.text);
+  if (!runs) bases.set(paragraph.text, (runs = new WeakMap()));
+  let result = runs.get(props);
+  if (!result) {
+    const complete = applyRun(sheet, paragraph.text.props, props);
+    runs.set(props, (result = { props: complete, style: toTextStyle(sheet, complete, paragraph.text.background) }));
+  }
+  return result;
+}
+
+function applyRun(sheet: StyleSheet, base: CharacterProps, props: CharacterProps): CharacterProps {
+  const styled = props.style === undefined ? base : toggleCharacter(base, sheet.character(props.style), sheet.document.defaults.character);
+  return mergeCharacter(styled, props);
+}
+
+// The style of a list's number: that of the paragraph mark, and what the level says over it.
+export function resolveNumber(document: WordDocument, mark: CharacterProps | undefined, paragraph: ResolvedParagraph): ResolvedRun {
+  const own = paragraph.level?.character;
+  const { underline: _, link: _link, ...rest } = mark ?? {}; // Word does not underline a number for the mark's sake
+  const sheet = styleSheet(document);
+  const complete = mergeCharacter(applyRun(sheet, paragraph.text.props, rest), own);
+  return { props: complete, style: toTextStyle(sheet, complete, paragraph.text.background) };
+}
+
+// ---- to paint ----
+
+// Super- and subscript as Word sets them in most fonts.
+const SHIFTS = { super: { raise: 0.35, scale: 0.65 }, sub: { raise: -0.14, scale: 0.65 } } as const;
+
+export function toTextStyle(sheet: StyleSheet, props: CharacterProps, behind?: Rgba): TextStyle {
+  const { colors, document } = sheet;
+  const shading = shadingColor(props.shading, colors);
+  const highlight = props.highlight && !('auto' in props.highlight) ? resolveColor(props.highlight, colors) : undefined;
+  const automatic = isDark(shading ?? behind) ? WHITE : BLACK;
+  const paint = (color: Color | undefined): Paint => solid(!color || 'auto' in color ? automatic : resolveColor(color, colors));
+  const size = props.size ?? 10, sizeComplex = props.sizeComplex ?? size;
+  const features = featuresOf(props);
+  const shift = props.script === 'super' || props.script === 'sub' ? SHIFTS[props.script] : undefined;
+  const raise = (props.raise ?? 0) + (shift ? shift.raise * size : 0);
+  const outline = props.outline === true ? { paint: paint(props.color), width: 0.5 } : lineOf(props.outline, colors);
+  const filled = props.outline === true ? solid(WHITE) : fillOf(props.fill, colors) ?? paint(props.color);
+  return {
+    font: fontsOf(props.font ?? {}, document),
+    size,
+    ...(sizeComplex !== size && { sizeComplex }),
+    ...(props.bold && { bold: true }),
+    ...(props.italic && { italic: true }),
+    ...((props.boldComplex ?? false) !== (props.bold ?? false) && { boldComplex: props.boldComplex ?? false }),
+    ...((props.italicComplex ?? false) !== (props.italic ?? false) && { italicComplex: props.italicComplex ?? false }),
+    fill: filled,
+    ...(outline && { stroke: outline }),
+    ...(props.underline && props.underline !== 'none' && {
+      underline: { style: props.underline, ...(props.underlineColor && !('auto' in props.underlineColor) && { paint: paint(props.underlineColor) }) },
+    }),
+    ...((props.strike === 'single' || props.strike === 'double') && { strike: props.strike }),
+    ...((highlight ?? shading) && { background: solid((highlight ?? shading)!) }),
+    ...(props.border && props.border.style !== 'none' && { border: { ...props.border, paint: paint(props.border.color) } }),
+    ...((props.caps === 'all' || props.caps === 'small') && { caps: props.caps }),
+    ...((raise || shift) && { shift: { raise, scale: shift?.scale ?? 1 } }),
+    ...(props.spacing && { spacing: props.spacing }),
+    ...(props.scale !== undefined && props.scale !== 1 && props.scale > 0 && { scale: props.scale }),
+    kerning: !!props.kerning && size >= props.kerning,
+    ...(features.length && { features }),
+    ...(props.rtl && { rtl: true }),
+    ...(props.complex && { complex: true }),
+    ...(props.language && { language: props.rtl || props.complex ? props.languageComplex ?? props.language : props.language }),
+    ...(props.emphasis && props.emphasis !== 'none' && { emphasis: props.emphasis }),
+    ...(props.effects && { effects: props.effects }),
+  };
+}
+
+function fillOf(fill: Fill | undefined, colors: ColorContext): Paint | undefined {
+  if (fill?.type === 'solid') return solid(resolveColor(fill.color, colors));
+  // A gradient spans the line, which is not known here: its middle stands for it.
+  if (fill?.type === 'gradient' && fill.stops.length) return solid(resolveColor(fill.stops[fill.stops.length >> 1]!.color, colors));
+  return undefined;
+}
+
+function lineOf(line: Exclude<CharacterProps['outline'], true>, colors: ColorContext): TextStyle['stroke'] {
+  const paint = line?.fill && line.fill.type !== 'none' ? fillOf(line.fill, colors) : undefined;
+  return paint && line?.width ? { paint, width: line.width } : undefined;
+}
+
+const LIGATURES: Readonly<Record<string, readonly string[]>> = { standard: ['liga'], contextual: ['clig'], historical: ['hlig'], discretional: ['dlig'] };
+const NUMBERS: Readonly<Record<string, string>> = { lining: 'lnum', oldStyle: 'onum', proportional: 'pnum', tabular: 'tnum' };
+
+function featuresOf({ ligatures = '', numberForm = '', numberSpacing = '', stylisticSets = [], contextualAlternates }: CharacterProps): string[] {
+  const chosen = ligatures === 'all' ? Object.values(LIGATURES).flat()
+    : Object.keys(LIGATURES).filter((name) => ligatures.toLowerCase().includes(name)).flatMap((name) => LIGATURES[name]!);
+  return [
+    ...chosen, ...[NUMBERS[numberForm], NUMBERS[numberSpacing]].filter((feature) => feature !== undefined),
+    ...stylisticSets.map((set) => `ss${String(set).padStart(2, '0')}`), ...(contextualAlternates ? ['calt'] : []),
+  ];
+}
+
+// ---- fonts ----
+
+export const DEFAULT_FONT = 'Times New Roman';
+
+function fontsOf(font: FontNames, document: WordDocument): TextStyle['font'] {
+  const name = (role: string | undefined): string | undefined => (role?.startsWith('+') ? themeFont(role, document) : role) || undefined;
+  const latin = name(font.latin) ?? name(font.other) ?? DEFAULT_FONT;
+  const other = name(font.other), complex = name(font.complex);
+  let eastAsian = name(font.eastAsian);
+  // Word takes this one for no choice at all ([MS-OI29500] 2.1.88).
+  if (eastAsian === DEFAULT_FONT && (other ?? latin) === latin) eastAsian = undefined;
+  return {
+    latin,
+    ...(other && other !== latin && { other }),
+    ...(eastAsian && { eastAsian }),
+    ...(complex && { complex }),
+    ...(font.symbol && { symbol: font.symbol }),
+    ...(font.hint && { hint: font.hint }),
+  };
+}
+
+const SCRIPTS: Readonly<Record<string, string>> = {
+  ja: 'Jpan', ko: 'Hang', ar: 'Arab', fa: 'Arab', ur: 'Arab', he: 'Hebr', th: 'Thai', am: 'Ethi', bn: 'Beng', gu: 'Gujr', km: 'Khmr', kn: 'Knda', pa: 'Guru',
+  chr: 'Cher', ii: 'Yiii', bo: 'Tibt', dv: 'Thaa', hi: 'Deva', mr: 'Deva', sa: 'Deva', te: 'Telu', ta: 'Taml', syr: 'Syrc', or: 'Orya', ml: 'Mlym', lo: 'Laoo',
+  si: 'Sinh', mn: 'Mong', vi: 'Viet', ug: 'Uigh', ka: 'Geor',
+};
+export function scriptOf(language: string | undefined): string | undefined {
+  if (!language) return undefined;
+  if (/^zh/i.test(language)) return /hant|tw|hk|mo/i.test(language) ? 'Hant' : 'Hans';
+  return SCRIPTS[language.split('-')[0]!.toLowerCase()];
+}
+
+// '+mn-ea' is the font the theme has for the document's East Asian language, if the theme does not name one outright.
+function themeFont(role: string, { theme, settings }: { readonly theme: Theme; readonly settings: WordDocument['settings'] }): string | undefined {
+  const font: ThemeFont = role.startsWith('+mj') ? theme.major : theme.minor;
+  if (role.endsWith('lt')) return font.latin;
+  const eastAsian = role.endsWith('ea');
+  const script = scriptOf(eastAsian ? settings.themeLanguages?.eastAsian : settings.themeLanguages?.complex);
+  return (eastAsian ? font.eastAsian : font.complex) || (script && font.scripts?.[script]) || undefined;
+}

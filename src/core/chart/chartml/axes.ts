@@ -2,7 +2,7 @@
 import { child, xml, type XmlElement } from '../../package/xml.ts';
 import type { ReadContext, WriteContext } from '../../drawing/ooxml/context.ts';
 import type { Axis, BuiltInUnit, DisplayUnits } from '../model.ts';
-import { choice, extensions, fieldsOf, flag, number, parseNumber, readFields, string, whole, within, writeFields, type Codec, type Field } from './codec.ts';
+import { choice, extensions, fieldsOf, flag, number, parseNumber, readFields, string, switchOf, whole, within, writeFields, type Codec, type Field } from './codec.ts';
 import { looked, look, textLook } from './looks.ts';
 import { numberFormat, title, unitsLabel } from './titles.ts';
 
@@ -23,7 +23,7 @@ const crossesAt: Field<Axis> = {
     if (found !== undefined) into.crossesAt = found;
   },
   write: ({ crossesAt: at }, context) =>
-    [typeof at === 'number' ? number.write(at, 'c:crossesAt', context) : WHERE.write(at ?? 'auto', 'c:crosses', context)],
+    (at === undefined ? [] : [typeof at === 'number' ? number.write(at, 'c:crossesAt', context) : WHERE.write(at, 'c:crosses', context)]),
 };
 const WHERE = choice({ autoZero: 'auto', min: 'min', max: 'max' }, 'auto');
 
@@ -48,7 +48,7 @@ const COMMON: readonly Field<Axis>[] = [
     }, false),
     f('c:max', 'max', number), f('c:min', 'min', number),
   ], true),
-  f('c:delete', 'hidden', flag, false),
+  switchOf<Axis>()('c:delete', 'hidden'),
   f('c:axPos', 'position', choice({ l: 'left', r: 'right', t: 'top', b: 'bottom' })),
   f('c:majorGridlines', 'majorGridlines', looked()),
   f('c:minorGridlines', 'minorGridlines', looked()),
@@ -65,7 +65,7 @@ const COMMON: readonly Field<Axis>[] = [
 const between = f('c:crossBetween', 'betweenCategories', {
   read: (element) => element.attributes['val'] !== 'midCat',
   write: (value, name) => xml(name, { val: value ? 'between' : 'midCat' }),
-}, true);
+});
 const auto = f('c:auto', 'auto', flag);
 const offset = f('c:lblOffset', 'labelOffset', whole);
 const major = f('c:majorUnit', 'majorUnit', number), minor = f('c:minorUnit', 'minorUnit', number);
@@ -105,7 +105,7 @@ export function writeAxis(axis: Axis, context: WriteContext): XmlElement {
 // The schema wants numbers for ids. What the file had are numbers; axes made since get one that is free.
 export function axisNumbers(axes: readonly Axis[]): (id: string) => string {
   const numbers = new Map<string, string>();
-  const isNumber = (id: string): boolean => /^\d{1,10}$/.test(id) && parseNumber(id)! < 2 ** 32;
+  const isNumber = (id: string): boolean => /^-?\d{1,10}$/.test(id) && Math.abs(parseNumber(id)!) < 2 ** 32;
   const taken = new Set(axes.map(({ id }) => id).filter(isNumber));
   let next = 500_000_000;
   return (id) => {

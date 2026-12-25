@@ -6,7 +6,9 @@
 //
 // is both the reader and the writer of a marker, and what one understands the other writes.
 import { keepXml, restoreXml, type ReadContext, type WriteContext } from '../../drawing/ooxml/context.ts';
-import { attribute, child, elements, xml, type XmlElement, type XmlNode } from '../../package/xml.ts';
+import { words } from '../../drawing/ooxml/values.ts';
+import type { Package } from '../../package/opc.ts';
+import { attribute, child, elements, textContent, xml, type XmlElement, type XmlNode } from '../../package/xml.ts';
 import type { Extra } from '../model.ts';
 
 export interface Codec<T> {
@@ -18,6 +20,7 @@ export type Mutable<T> = { -readonly [K in keyof T]?: T[K] };
 
 export interface Field<T> {
   readonly name: string;                 // of the element, to pick fields by
+  readonly also?: string;                // another element it takes care of
   read(parent: XmlElement, into: Mutable<T>, context: ReadContext): void;
   write(from: T, context: WriteContext): readonly (XmlNode | undefined)[];
 }
@@ -47,9 +50,9 @@ export const whole: Codec<number> = valued(parseNumber, Math.round);
 export const string: Codec<string> = valued((text) => text, (value) => value);
 
 // The file's word for a value and ours. The first of several words for the same value is the one written.
-export function choice<const T extends string>(words: Readonly<Record<string, T>>, missing?: NoInfer<T>): Codec<T> {
-  const back = new Map(Object.entries(words).reverse().map(([theirs, ours]) => [ours, theirs]));
-  return valued((text) => (Object.hasOwn(words, text) ? words[text] : undefined), (value) => back.get(value)!, missing);
+export function choice<const T extends Readonly<Record<string, string>>>(table: T, missing?: T[keyof T]): Codec<T[keyof T]> {
+  const { read, write } = words(table);
+  return valued(read, (value) => write(value)!, missing);
 }
 
 // The text inside.
@@ -91,6 +94,33 @@ export const fieldsOf = <T extends object>() =>
       return value === undefined ? [] : [codec.write(value as NonNullable<T[K]>, name, context)];
     },
   });
+
+// Something that is on or off, where a missing element means on: so the schema's defaults have it, and Office goes by them.
+// Only in files of Office 2007, which leaves out what is off, it means off. The model says when it is on, and the writer
+// says either.
+export const switchOf = <T extends object>() =>
+  <K extends keyof T & string>(name: string, key: K & (boolean extends T[K] ? K : never)): Field<T> => ({
+    name,
+    read(parent, into, context) {
+      if (isOn(child(parent, name), context)) into[key] = true as T[K & (boolean extends T[K] ? K : never)];
+    },
+    write: (from) => [xml(name, { val: from[key] === true })],
+  });
+
+export const isOn = (element: XmlElement | undefined, context: ReadContext): boolean =>
+  (element ? isYes(attribute(element, 'val')) ?? true : !isOffice2007(context.package));
+
+const written2007 = new WeakMap<Package, boolean>();
+
+function isOffice2007(source: Package): boolean {
+  let known = written2007.get(source);
+  if (known === undefined) {
+    const properties = source.related('', 'extended-properties') ?? '/docProps/app.xml';
+    known = textContent(child(source.xml(properties), 'ep:AppVersion')).trim().startsWith('12.');
+    written2007.set(source, known);
+  }
+  return known;
+}
 
 // A child whose children are properties of the same object.
 export const within = <T>(name: string, fields: readonly Field<T>[], always = false): Field<T> => ({
@@ -166,7 +196,7 @@ export function extensions<T extends WithExtra>(known: Readonly<Record<string, r
         const uri = attribute(extension, 'uri') ?? '';
         const fields = known[uri] ?? [];
         for (const field of fields) field.read(extension, into, context);
-        const names = new Set(fields.map((field) => field.name));
+        const names = new Set(fields.flatMap(({ name: own, also = own }) => [own, also]));
         for (const element of elements(extension)) if (!names.has(element.name)) addExtra(into, prefix + uri, keepXml(element, context));
       }
     },

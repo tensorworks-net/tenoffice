@@ -45,7 +45,7 @@ const gray = (level: number): Rgba => [level, level, level, 1];
 
 export const BLACK_PEN: Pen = { type: 'pen', brush: { type: 'brush', color: BLACK }, width: 0 };
 export const WHITE_BRUSH: Brush = { type: 'brush', color: WHITE };
-const HOLLOW: Brush = { type: 'brush' };
+const HOLLOW_BRUSH: Brush = { type: 'brush' };
 export const SYSTEM_FONT: LogFont = {
   type: 'font', family: 'Arial', height: 16, width: 0, angle: 0, bold: false, italic: false, underline: false, strike: false, charset: 0,
 };
@@ -53,7 +53,7 @@ export const SYSTEM_FONT: LogFont = {
 // The objects every device context can use without creating them, by number.
 export const STOCK: readonly (Tool | undefined)[] = [
   WHITE_BRUSH, { type: 'brush', color: gray(192) }, { type: 'brush', color: gray(128) }, { type: 'brush', color: gray(64) },
-  { type: 'brush', color: BLACK }, HOLLOW, { ...BLACK_PEN, brush: WHITE_BRUSH }, BLACK_PEN, { type: 'pen', width: 0 }, undefined,
+  { type: 'brush', color: BLACK }, HOLLOW_BRUSH, { ...BLACK_PEN, brush: WHITE_BRUSH }, BLACK_PEN, { type: 'pen', width: 0 }, undefined,
   { ...SYSTEM_FONT, family: 'Courier New' }, { ...SYSTEM_FONT, family: 'Courier New' }, SYSTEM_FONT, SYSTEM_FONT, SYSTEM_FONT, undefined,
   { ...SYSTEM_FONT, family: 'Courier New' }, SYSTEM_FONT, WHITE_BRUSH, { type: 'pen', brush: WHITE_BRUSH, width: 0 },
 ];
@@ -78,6 +78,11 @@ export function createPen(style: number, width: number, brush: Brush, custom?: r
 }
 
 // ---- brushes ----
+
+const HOLLOW = 1, HATCHED = 2;             // BS_…
+
+export const createBrush = (style: number, color: Rgba, hatch: number): Brush =>
+  (style === HOLLOW ? HOLLOW_BRUSH : style === HATCHED ? { type: 'brush', color, hatch } : { type: 'brush', color });
 
 export const PIXEL = 0.75;                 // of a screen, in points: what patterns are made of, whatever the file was made for
 const TILE = 8 * PIXEL;

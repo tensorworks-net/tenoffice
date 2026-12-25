@@ -1,0 +1,49 @@
+import { expect, test } from 'vitest';
+import type { DocumentProperties } from './document.ts';
+import { readOleProperties, writeOleProperties } from './ole-properties.ts';
+
+const full: DocumentProperties = {
+  title: 'Q&A', subject: 'Größe', author: 'Ann', lastAuthor: '山田', keywords: 'a, b', description: 'd', category: 'c', status: 'Draft', language: 'en-US',
+  revision: 7, created: '2020-01-02T03:04:05Z', modified: '2021-01-02T03:04:05.678Z', printed: '2019-01-01T00:00:00Z',
+  application: 'Microsoft Office Word', company: 'C', manager: 'M', template: 'Normal.dot',
+  custom: { text: 'a<b', whole: -3, large: 1e12, half: 0.5, yes: true, no: false, on: '2020-01-02T03:04:05Z', 'naïve': '' },
+  extra: '<ep:Properties><ep:TotalTime>42</ep:TotalTime></ep:Properties>',
+};
+const streams = (properties: DocumentProperties) => writeOleProperties(properties).map(([, data]) => data) as [Uint8Array, Uint8Array];
+
+test('all properties come back', () => {
+  expect(readOleProperties(...streams(full))).toEqual(full);
+});
+
+test('either stream may be missing', () => {
+  const [summary, more] = streams(full);
+  expect(readOleProperties(undefined, undefined)).toEqual({});
+  expect(readOleProperties(summary).company).toBeUndefined();
+  expect(readOleProperties(undefined, more)).toEqual({ category: 'c', status: 'Draft', language: 'en-US', company: 'C', manager: 'M', custom: full.custom });
+});
+
+// A set with one property, in a stream of its own.
+function stream(codepage: number, value: number[]): Uint8Array {
+  const [summary] = streams({ title: 'x' });
+  const set = [...new Uint8Array(new Uint32Array([0, 2, 1, 24, 2, 32]).buffer), 2, 0, 0, 0, codepage & 255, codepage >> 8, 0, 0, ...value];
+  return new Uint8Array([...summary.subarray(0, 48), ...set]);
+}
+
+test('text is in the code page the set names, and ends at a zero', () => {
+  expect(readOleProperties(stream(1251, [30, 0, 0, 0, 4, 0, 0, 0, 0xc4, 0xe0, 0, 0x41])).title).toBe('Да');
+  expect(readOleProperties(stream(1200, [30, 0, 0, 0, 4, 0, 0, 0, 0x41, 0, 0, 0])).title).toBe('A');
+  expect(readOleProperties(stream(1252, [31, 0, 0, 0, 2, 0, 0, 0, 0x14, 0x04, 0, 0])).title).toBe('Д');
+});
+
+test('damage costs the value, not the rest', () => {
+  expect(readOleProperties(stream(1252, [30, 0, 0, 0, 0xff, 0xff, 0xff, 0xff, 0x41]))).toEqual({});
+  const [summary, more] = streams(full);
+  for (const data of [summary, more]) {
+    for (let end = 0; end < data.length; end++) readOleProperties(data.subarray(0, end), data.subarray(0, end));
+    for (let i = 0; i < data.length * 8; i++) {
+      const damaged = data.slice();
+      damaged[i >> 3]! ^= 1 << (i & 7);
+      readOleProperties(damaged, damaged);
+    }
+  }
+});

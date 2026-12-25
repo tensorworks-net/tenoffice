@@ -98,7 +98,9 @@ export function matchWords(ours: readonly Word[], theirs: readonly Word[]): Pair
     const found: Pair[] = [];
     for (const [key, places] of here) {
       const others = there.get(key);
-      if (others?.length === places.length) places.forEach((i, n) => found.push([i, others[n]!]));
+      if (others?.length !== places.length) continue;
+      if (places.length > 1) { inPlaceOrder(places, ours); inPlaceOrder(others, theirs); }
+      places.forEach((i, n) => found.push([i, others[n]!]));
     }
     for (const [i, j] of found) if (pairOf[i]! < 0 && !taken[j]) pair(i, j);
     for (const [i, j] of found) if (pairOf[i] === j) { extend(i, j, 1); extend(i, j, -1); }
@@ -119,6 +121,10 @@ export function matchWords(ours: readonly Word[], theirs: readonly Word[]): Pair
   }
   return [...pairOf].flatMap((j, i) => (j >= 0 ? [[i, j] as const] : []));
 }
+
+const inPlaceOrder = (places: number[], words: readonly Word[]): void => {
+  places.sort((i, j) => words[i]!.page - words[j]!.page || Math.round(words[i]!.bottom) - Math.round(words[j]!.bottom) || words[i]!.x - words[j]!.x);
+};
 
 function groups(words: readonly string[], free: (i: number) => boolean, key: (words: readonly string[], i: number) => string): Map<string, number[]> {
   const result = new Map<string, number[]>();

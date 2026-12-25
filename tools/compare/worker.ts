@@ -1,7 +1,10 @@
-// Measures documents as it is told to, one after another, in a process of its own that may be killed.
+// The process that works for pool.ts, one task after another.
 import { measure } from './measure.ts';
-import type { Task } from './run.ts';
+import type { Task } from './pool.ts';
+import { show } from './show.ts';
 
-process.on('message', async ({ file, about, options }: Task) => process.send!(await measure(file, about, options)));
+process.on('message', async (task: Task) => {
+  process.send!(task.type === 'measure' ? await measure(task) : await show(task));
+});
 process.on('disconnect', () => process.exit());
 process.send!('ready');

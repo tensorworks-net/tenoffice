@@ -1,0 +1,15 @@
+// The cascade of Word's styles: what paragraphs, runs and tables finally look like, and the numbers of lists. Everything
+// here is a function of the document and remembered by the identity of what it was asked for:
+//
+//   const cells = resolveTable(document, table);                          styles, conditions and own properties of a table
+//   const paragraph = resolveParagraph(document, block.props, cell.place);  `place` for paragraphs in a table's cell
+//   const { style, props } = resolveRun(document, inline.props, paragraph); a TextStyle for layout, and all properties
+//   const mark = resolveRun(document, block.mark ?? {}, paragraph);
+//   const labels = labelsOf(document, document.body);                     the numbers and bullets of its paragraphs
+export { shadingColor } from './color.ts';
+export { formatNumber } from './number-format.ts';
+export { labelsOf, type Label, type TextLabels } from './numbering.ts';
+export { listOf, resolveParagraph, type Place, type ResolvedParagraph } from './paragraph.ts';
+export { resolveNumber, resolveRun, scriptOf, type ResolvedRun } from './run.ts';
+export { definitionOf, styleSheet, type StyleSheet } from './styles.ts';
+export { resolveTable, type ResolvedCell, type ResolvedRow, type ResolvedTable } from './table.ts';

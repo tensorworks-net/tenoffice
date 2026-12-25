@@ -1,0 +1,77 @@
+// How the styles of borders look: as one or several strokes side by side, some of them dashed. Shared by the borders of
+// paragraphs, cells, tables and pages.
+import { solid, type Item, type Paint, type PathData } from '../../core/paint/scene.ts';
+import type { Rgba } from '../../core/color.ts';
+import type { BorderLine } from '../../core/text/properties.ts';
+
+const THIN = 0.75, SMALL_GAP = 0.75, LARGE_LINE = 1.5;
+
+// Widths of strokes and of the gaps between them in turn, from the outside to the text, for a line of width `w`.
+const STYLES: Readonly<Record<string, (w: number) => readonly number[]>> = {
+  double: (w) => [w, w, w],
+  triple: (w) => [w, w, w, w, w],
+  thinThickSmallGap: (w) => [w, SMALL_GAP, THIN],
+  thickThinSmallGap: (w) => [THIN, SMALL_GAP, w],
+  thinThickThinSmallGap: (w) => [THIN, SMALL_GAP, w, SMALL_GAP, THIN],
+  thinThickMediumGap: (w) => [w / 2, w / 4, w / 4],
+  thickThinMediumGap: (w) => [w / 4, w / 4, w / 2],
+  thinThickThinMediumGap: (w) => [w / 4, w / 4, w / 2, w / 4, w / 4],
+  thinThickLargeGap: (w) => [LARGE_LINE, w, THIN],
+  thickThinLargeGap: (w) => [THIN, w, LARGE_LINE],
+  thinThickThinLargeGap: (w) => [THIN, w, LARGE_LINE, w, THIN],
+  doubleWave: (w) => [w, w * 2, w],
+  threeDEmboss: (w) => [w / 4, w / 2, w / 4].map((part) => part),
+  threeDEngrave: (w) => [w / 4, w / 2, w / 4].map((part) => part),
+};
+
+// Dashes and gaps, as multiples of the width.
+const DASHES: Readonly<Record<string, readonly number[]>> = {
+  dotted: [1, 1], dashed: [4, 4], dashSmallGap: [4, 1], dotDash: [4, 2, 1, 2], dotDotDash: [4, 2, 1, 2, 1, 2], dashDotStroked: [4, 2, 1, 2],
+};
+
+const partsOf = ({ style, width }: BorderLine): readonly number[] => STYLES[style]?.(width) ?? [width];
+
+export const isVisible = (line: BorderLine | undefined): line is BorderLine => line !== undefined && line.style !== 'none' && line.style !== 'nil' && line.width > 0;
+
+// How much room a line takes across.
+export const thicknessOf = (line: BorderLine | undefined): number => (isVisible(line) ? partsOf(line).reduce((sum, part) => sum + part, 0) : 0);
+
+// A line along one side of a box. (x, y) is where its outer edge begins, `inward` which way the box is from it.
+export function strokeSide(line: BorderLine, color: Rgba, x: number, y: number, length: number, inward: 'down' | 'up' | 'right' | 'left'): Item[] {
+  const items: Item[] = [], upright = inward === 'left' || inward === 'right', sign = inward === 'down' || inward === 'right' ? 1 : -1;
+  const dash = DASHES[line.style], waves = line.style === 'wave' || line.style === 'doubleWave';
+  let across = 0;
+  for (const [i, part] of partsOf(line).entries()) {
+    if (i % 2 === 0) {
+      const near = sign * across, paint = solid(shade(line.style, color, inward, i));
+      if (waves) items.push(wave(x, y, length, near + (sign * part) / 2, upright, part, paint));
+      else if (dash) {
+        const at = near + (sign * part) / 2, path: PathData = upright ? [['M', x + at, y], ['L', x + at, y + length]] : [['M', x, y + at], ['L', x + length, y + at]];
+        items.push({ type: 'path', path, stroke: { paint, width: part, dash: dash.map((step) => step * part) } });
+      } else {
+        const from = Math.min(near, near + sign * part);
+        items.push({ type: 'path', path: rect(upright ? x + from : x, upright ? y : y + from, upright ? part : length, upright ? length : part), fill: paint });
+      }
+    }
+    across += part;
+  }
+  return items;
+}
+
+const rect = (x: number, y: number, width: number, height: number): PathData => [['M', x, y], ['L', x + width, y], ['L', x + width, y + height], ['L', x, y + height], ['Z']];
+
+function wave(x: number, y: number, length: number, at: number, upright: boolean, width: number, paint: Paint): Item {
+  const step = 3, height = 1.5, path: (readonly [string, ...number[]])[] = [];
+  const point = (along: number, across: number): [number, number] => (upright ? [x + across, y + along] : [x + along, y + across]);
+  path.push(['M', ...point(0, at)]);
+  for (let along = 0, up = 1; along < length; along += step, up = -up) path.push(['Q', ...point(Math.min(along + step / 2, length), at + up * height), ...point(Math.min(along + step, length), at)]);
+  return { type: 'path', path: path as unknown as PathData, stroke: { paint, width } };
+}
+
+// Lines that look raised or sunken are lighter on the sides that catch the light.
+function shade(style: string, color: Rgba, inward: 'down' | 'up' | 'right' | 'left', part: number): Rgba {
+  const raised = style === 'outset' || style === 'threeDEmboss';
+  if (!raised && style !== 'inset' && style !== 'threeDEngrave') return color;
+  const topLeft = inward === 'down' || inward === 'right', light = topLeft === raised === (part === 0);
+  return light ? [Math.round((color[0] + 255 * 2) / 3), Math.round((color[1] + 255 * 2) / 3), Math.round((color[2] + 255 * 2) / 3), color[3]] : color;
+}

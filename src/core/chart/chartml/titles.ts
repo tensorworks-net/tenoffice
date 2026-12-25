@@ -2,7 +2,7 @@
 import { attribute, child, xml } from '../../package/xml.ts';
 import type { ChartTitle, DataLabel, DataLabels, DataTable, LabelLook, Legend, LegendEntry, ManualLayout } from '../model.ts';
 import {
-  byIndex, choice, content, extensions, fieldsOf, flag, isYes, number, readFields, struct, writeFields, type Codec, type Field,
+  byIndex, choice, content, extensions, fieldsOf, flag, isOn, isYes, number, readFields, struct, switchOf, writeFields, type Codec, type Field,
 } from './codec.ts';
 import { data, pointsOfLabels, writeData } from './data.ts';
 import { look, looked, readRich, textLook, writeRich } from './looks.ts';
@@ -82,7 +82,7 @@ const lookOfWords = <T extends Pick<DataLabel, 'text' | 'font' | 'paragraph' | '
 const ofTitle = fieldsOf<ChartTitle>();
 
 export const title = struct<ChartTitle>(
-  words(), ofTitle('c:layout', 'layout', layout), ofTitle('c:overlay', 'overlay', flag), look(), lookOfWords(), extensions(),
+  words(), ofTitle('c:layout', 'layout', layout), switchOf<ChartTitle>()('c:overlay', 'overlay'), look(), lookOfWords(), extensions(),
 );
 
 // Of a trendline, and of an axis' units.
@@ -99,15 +99,11 @@ const CONTENTS = [
   ['c:showPercent', 'showPercent'], ['c:showBubbleSize', 'showSize'],
 ] as const;
 
-// What a label shows is said in full or not at all: of the elements that are missing among others, none is shown.
+// What a label shows is said in full or not at all: that is how it has to be written, so that is how it is read.
 const contents: Field<LabelLook> = {
   name: 'c:showVal',
-  read(parent, into) {
-    if (!CONTENTS.some(([name]) => child(parent, name))) return;
-    for (const [name, key] of CONTENTS) {
-      const element = child(parent, name);
-      into[key] = element !== undefined && (isYes(attribute(element, 'val')) ?? true);
-    }
+  read(parent, into, context) {
+    if (CONTENTS.some(([name]) => child(parent, name))) for (const [name, key] of CONTENTS) into[key] = isOn(child(parent, name), context);
   },
   write: (from) => (CONTENTS.some(([, key]) => from[key] !== undefined) ? CONTENTS.map(([name, key]) => xml(name, { val: from[key] ?? false })) : []),
 };
@@ -172,7 +168,7 @@ const point = struct<DataLabel>(
 
 const ofLabels = fieldsOf<DataLabels>();
 const leaderLines = (show: string, lines: string): Field<DataLabels> => ({
-  name: show,
+  name: show, also: lines,
   read(parent, into, context) {
     const element = child(parent, lines), shown = child(parent, show);
     if (shown && !(isYes(attribute(shown, 'val')) ?? true)) into.leaderLines = false;
@@ -214,18 +210,18 @@ export const legend = struct<Legend>(
   ofLegend('c:legendPos', 'position', choice({ r: 'right', l: 'left', t: 'top', b: 'bottom', tr: 'topRight' }, 'right')),
   byIndex<Legend>()('c:legendEntry', 'entries', struct<LegendEntry>(ofEntry('c:delete', 'hidden', flag), textLook(), extensions())),
   ofLegend('c:layout', 'layout', layout),
-  ofLegend('c:overlay', 'overlay', flag),
+  switchOf<Legend>()('c:overlay', 'overlay'),
   look(), textLook(), extensions(),
 );
 
 // ---- data table ----
 
-const ofTable = fieldsOf<DataTable>();
+const shows = switchOf<DataTable>();
 
 export const dataTable = struct<DataTable>(
-  ofTable('c:showHorzBorder', 'horizontalBorder', flag),
-  ofTable('c:showVertBorder', 'verticalBorder', flag),
-  ofTable('c:showOutline', 'outline', flag),
-  ofTable('c:showKeys', 'keys', flag),
+  shows('c:showHorzBorder', 'horizontalBorder'),
+  shows('c:showVertBorder', 'verticalBorder'),
+  shows('c:showOutline', 'outline'),
+  shows('c:showKeys', 'keys'),
   look(), textLook(), extensions(),
 );

@@ -1,10 +1,9 @@
 // Which formulas depend on which cells. A range is one node, however many cells it has: cells lead to the ranges they are
 // in, and those to the formulas that use them.
-import type { Scalar } from '../model.ts';
 import type { DataTable } from '../model.ts';
 import { cellKey } from './cells.ts';
 import type { Program } from './compile.ts';
-import { type Area, areaSize, contains, isCell } from './values.ts';
+import { type Area, areaSize, contains, isCell, type Value } from './values.ts';
 
 export interface Formula {
   readonly sheet: number;
@@ -15,7 +14,7 @@ export interface Formula {
   readonly table?: DataTable;
   program: Program | undefined;
   area: Area;                              // the cells it fills
-  previous: Scalar | null;                 // the value of its own cell before it became dirty
+  previous: (Value | undefined)[];         // what was in its cells before it became dirty
   dirty: boolean;
   pending: number;                         // how many of the cells and ranges it uses are still to be calculated
   waiting?: Formula[];                     // others that found this one not calculated yet
