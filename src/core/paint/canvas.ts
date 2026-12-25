@@ -1,14 +1,14 @@
 // Draws scenes on a canvas: in a page, in a worker, or in Node with a package that has one. The context's transform
 // says where the scene goes and how large, so `context.scale(zoom * devicePixelRatio, …)` comes first. Nothing outside
 // the canvas is drawn, so a caller that scrolls can paint the whole page each time.
-import { contentBounds, effectsBounds, effectSource, intersection, intersects, isNowhere, itemBounds, pathBounds, transformRect } from './bounds.ts';
-import { type GroupItem, type ImageItem, invertMatrix, type Item, type PathItem, type Rect, type Scene } from './scene.ts';
+import { contentBounds, effectsBounds, effectSource, intersection, intersects, isNowhere, itemBounds, transformRect, union } from './bounds.ts';
+import { type Effect, type GroupItem, type ImageItem, invertMatrix, type Item, type PathItem, type Rect, rectPath, type Scene } from './scene.ts';
 import { blendsInside, fadesAsOne } from './fading.ts';
 import { crisp } from './canvas/crisp.ts';
 import { applyEffects } from './canvas/effects.ts';
 import { filteredImage } from './canvas/filters.ts';
 import { composite, createLayer, layerOf } from './canvas/layer.ts';
-import { type Context, matrixOf, type Painter, type PaintOptions, scaleOf, setStroke, trace } from './canvas/painter.ts';
+import { type Context, matrixOf, type Painter, type PaintOptions, placed, scaleOf, setStroke, trace } from './canvas/painter.ts';
 import { fillWith, styleOf, withMask } from './canvas/style.ts';
 import { drawText } from './canvas/text.ts';
 
@@ -53,7 +53,7 @@ function drawPath(painter: Painter, item: PathItem): void {
   const { context } = painter;
   const { path, fill, stroke, rule } = painter.crisp ? crisp(item, matrixOf(context)) : item;
   trace(context, path);
-  if (fill) fillWith(painter, fill, pathBounds(path), rule);
+  if (fill) fillWith(painter, fill, rule, path);
   if (!stroke) return;
   setStroke(context, stroke);
   const style = styleOf(painter, stroke.paint);
@@ -94,12 +94,10 @@ function drawImage(painter: Painter, item: ImageItem): void {
     const { width, height } = source;
     context.drawImage(source, shown.x * width, shown.y * height, shown.width * width, shown.height * height, at.x, at.y, at.width, at.height);
   } else if (image.scene) {
-    context.beginPath();
-    context.rect(at.x, at.y, at.width, at.height);
-    context.clip();
-    const { globalAlpha } = context;       // which is for the drawing as a whole, not for each of its parts
-    context.globalAlpha = 1;
-    drawGroup(painter, { type: 'group', items: image.scene, transform: [width / image.width, 0, 0, height / image.height, x, y], opacity: globalAlpha });
+    const { scene } = image, whole = placed(painter, [width / image.width, 0, 0, height / image.height, x, y]);
+    const area = { x: shown.x * image.width, y: shown.y * image.height, width: shown.width * image.width, height: shown.height * image.height };
+    const layer = layerOf(whole, { of: image, shown: scene, area }, (inner) => drawItems(inner, { type: 'group', clip: rectPath(area), items: scene }));
+    if (layer) composite(context, layer);
   }
   context.restore();
 }
@@ -108,35 +106,41 @@ function drawImage(painter: Painter, item: ImageItem): void {
 
 function drawGroup(painter: Painter, group: GroupItem, onlyBehind = false): void {
   const { context } = painter;
-  const { items, transform, clip, clipRule, opacity = 1, effects = [], blend } = group;
+  const { items, transform, opacity = 1, effects = [], blend } = group;
   if (opacity <= 0) return;
   context.save();
-  let { visible } = painter;
-  if (transform) {
-    context.transform(...transform);
-    visible = transformRect(invertMatrix(transform), visible);
-  }
+  const inside = transform ? placed(painter, transform) : painter;
   if (effects.length || blend || blendsInside(items) || (opacity < 1 && !fadesAsOne(items))) {
-    const content = contentBounds(group);
-    // What is out of sight may still cast its shadow, or blur, into view.
-    const seen = intersection(content, effects.reduce((all, effect) => union(all, effectSource(effect, visible)), visible));
-    const layer = isNowhere(seen) ? undefined : createLayer(painter, seen, effects.length ? 1 : 0);
-    if (layer) {
-      if (clip) { trace(layer.context, clip); layer.context.clip(clipRule); }
-      paint({ ...painter, context: layer.context, visible: seen }, items);
-      context.globalAlpha *= opacity;
-      if (blend) context.globalCompositeOperation = blend;
-      const finished = applyEffects(painter, layer, content, effects);
-      if (!onlyBehind) composite(context, finished);
-    }
-  } else {
-    if (clip) {
-      trace(context, clip);
-      context.clip(clipRule);
-      visible = intersection(visible, contentBounds(group));
-    }
+    const layer = layerOf(inside, { of: group, as: onlyBehind ? 'behind' : '', shown: items, area: effectsBounds(group) }, (inner) => {
+      if (effects.length) drawWithEffects(inner, group, effects, onlyBehind);
+      else drawItems(inner, group);
+    });
     context.globalAlpha *= opacity;
-    paint({ ...painter, visible }, items);
+    if (blend) context.globalCompositeOperation = blend;
+    if (layer) composite(context, layer);
+  } else {
+    context.globalAlpha *= opacity;
+    drawItems(inside, group);
   }
   context.restore();
+}
+
+function drawItems(painter: Painter, group: GroupItem): void {
+  const { context, visible } = painter, { items, clip, clipRule } = group;
+  if (clip) {
+    trace(context, clip);
+    context.clip(clipRule);
+  }
+  paint(clip ? { ...painter, visible: intersection(visible, contentBounds(group)) } : painter, items);
+}
+
+function drawWithEffects(painter: Painter, group: GroupItem, effects: readonly Effect[], onlyBehind: boolean): void {
+  const { context, visible } = painter, content = contentBounds(group);
+  // What is out of sight may still cast its shadow, or blur, into view.
+  const seen = intersection(content, effects.reduce((all, effect) => union(all, effectSource(effect, visible)), visible));
+  const layer = isNowhere(seen) ? undefined : createLayer(painter, seen, 1);
+  if (!layer) return;
+  drawItems({ ...painter, context: layer.context, visible: seen }, group);
+  const finished = applyEffects(painter, layer, content, effects);
+  if (!onlyBehind) composite(context, finished);
 }

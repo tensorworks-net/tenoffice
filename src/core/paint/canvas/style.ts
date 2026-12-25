@@ -1,11 +1,11 @@
 // Paints as fill and stroke styles.
 import type { Rgba } from '../../color.ts';
-import { itemBounds, transformRect, translated } from '../bounds.ts';
+import { itemBounds, pathBounds, transformRect } from '../bounds.ts';
 import { boxFraction, colorAt, simplified } from '../gradient.ts';
-import { type GradientPaint, IDENTITY, invertMatrix, type Item, type Matrix, multiply, type Paint, type PatternPaint, type Rect, type Scene, translation } from '../scene.ts';
+import { type GradientPaint, IDENTITY, invertMatrix, type Item, type Matrix, multiply, type Paint, type PathData, type PatternPaint, type Rect, type Scene, translation } from '../scene.ts';
 import { paint as paintItems } from '../canvas.ts';
 import { type Canvas, composite, contextOf, layerOf, looksOf, remembered } from './layer.ts';
-import { type Context, matrixOf, type Painter } from './painter.ts';
+import { type Context, matrixOf, type Painter, placed } from './painter.ts';
 
 type Style = string | CanvasGradient | CanvasPattern;
 
@@ -34,10 +34,10 @@ function withStops(gradient: CanvasGradient, { stops }: GradientPaint): CanvasGr
   return gradient;
 }
 
-// Fills the context's present path, which lies within `bounds`.
-export function fillWith(painter: Painter, paint: Paint, bounds: Rect, rule: CanvasFillRule = 'nonzero'): void {
+// Fills the context's present path, which is `path` if that is given.
+export function fillWith(painter: Painter, paint: Paint, rule: CanvasFillRule = 'nonzero', path?: PathData): void {
   const { context } = painter;
-  if (paint.type === 'pattern' && isPicture(paint.tile) && fillWithOne(painter, paint, bounds, rule)) return;
+  if (path && paint.type === 'pattern' && isPicture(paint.tile) && fillWithOne(painter, paint, rule, pathBounds(path))) return;
   const style = styleOf(painter, paint);
   if (style) {
     context.fillStyle = style;
@@ -59,7 +59,7 @@ export function withMask(painter: Painter, item: Item, paint: Paint, draw: (pain
     context.globalCompositeOperation = 'source-in';
     context.beginPath();
     context.rect(visible.x, visible.y, visible.width, visible.height);
-    fillWith(inner, paint, visible);
+    fillWith(inner, paint);
   });
   if (layer) composite(painter.context, layer);
 }
@@ -70,14 +70,13 @@ const isPicture = ([item, ...others]: Scene): boolean => !!item && !others.lengt
   && (item.type === 'image' || (item.type === 'group' && !item.effects?.length && !item.blend && isPicture(item.items)));
 
 // Where a single tile covers all there is to fill, as with most pictures, it needs no canvas of its own.
-function fillWithOne(painter: Painter, { tile, width, height, transform = IDENTITY }: PatternPaint, bounds: Rect, rule: CanvasFillRule): boolean {
-  const { context } = painter, back = invertMatrix(transform), area = transformRect(back, bounds), nearly = 1e-3 * Math.min(width, height);
+function fillWithOne(painter: Painter, { tile, width, height, transform = IDENTITY }: PatternPaint, rule: CanvasFillRule, bounds: Rect): boolean {
+  const { context } = painter, area = transformRect(invertMatrix(transform), bounds), nearly = 1e-3 * Math.min(width, height);
   const x = Math.floor((area.x + nearly) / width) * width, y = Math.floor((area.y + nearly) / height) * height;
   if (!(area.x + area.width <= x + width + nearly && area.y + area.height <= y + height + nearly)) return false;
   context.save();
   context.clip(rule);
-  context.transform(...multiply(transform, translation(x, y)));
-  paintItems({ ...painter, visible: translated(transformRect(back, painter.visible), -x, -y) }, tile);
+  paintItems(placed(painter, multiply(transform, translation(x, y))), tile);
   context.restore();
   return true;
 }

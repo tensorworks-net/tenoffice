@@ -46,6 +46,10 @@ while :; do
     fi
     exec 9>&-
   done
-  [ -n "$waiting" ] || { waiting=$SECONDS; echo "all places for long jobs are taken, waiting" >&2; }
+  if [ -z "$waiting" ]; then
+    waiting=$SECONDS; before=0
+    for other in "$tickets"/*; do [ "$other" = "$ticket" ] && break; before=$((before + 1)); done
+    echo "all places for long jobs are taken here, and $before jobs are waiting before this one. The other server may have room (TENOFFICE_HOST=server1 or server2, ./dev queue)" >&2
+  fi
   sleep 1
 done

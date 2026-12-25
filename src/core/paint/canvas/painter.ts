@@ -1,7 +1,8 @@
 // What all of the canvas backend works with.
 import type { Fonts } from '../../fonts/fonts.ts';
+import { transformRect } from '../bounds.ts';
 import type { Images } from '../images.ts';
-import type { Matrix, PathData, Rect, Stroke } from '../scene.ts';
+import { invertMatrix, type Matrix, type PathData, type Rect, type Stroke } from '../scene.ts';
 import type { NewCanvas } from './layer.ts';
 
 export type Context = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
@@ -19,6 +20,12 @@ export interface Painter extends PaintOptions {
   readonly context: Context;
   readonly visible: Rect;                  // in the coordinates that are now in force
   readonly createCanvas: NewCanvas;
+}
+
+// Goes on in the coordinates that a transform leads to, until the context is restored.
+export function placed(painter: Painter, transform: Matrix): Painter {
+  painter.context.transform(...transform);
+  return { ...painter, visible: transformRect(invertMatrix(transform), painter.visible) };
 }
 
 export function matrixOf(context: Context): Matrix {

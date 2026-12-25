@@ -215,25 +215,23 @@ export function joinPlaced(atoms: readonly PlacedAtom[], path: RowPath, size: nu
   return assemble(parts, { width: end + (last?.atom.box.correction ?? 0), row: { path, stops: distinct(stops), size } });
 }
 
-// Lines and backgrounds of letters, each over all that follow each other in the same look. They take up no room.
+// Lines and backgrounds of letters, each over all that follow each other in the same look, with the room between them. They
+// are not part of how high something is.
 function decorations(atoms: readonly PlacedAtom[], size: number): { readonly behind: readonly Part[]; readonly above: readonly Part[] } {
-  const behind: Part[] = [], above: Part[] = [], thickness = size * 0.05;
+  const behind: Part[] = [], above: Part[] = [];
   for (let i = 0; i < atoms.length; ) {
     const { atom: { look }, x } = atoms[i]!;
     let end = i + 1;
     while (end < atoms.length && atoms[end]!.atom.look === look) end++;
-    const group = atoms.slice(i, end), { atom, x: right } = group.at(-1)!, width = right + atom.box.width - x;
+    const last = atoms[end - 1]!, width = last.x + last.atom.box.width - x;
     i = end;
     if (!look || width <= 0) continue;
     const { underline, strike, background, fill } = look;
-    const up = Math.max(size * 0.75, ...group.map(({ atom: { box } }) => box.ascent)), down = Math.max(size * 0.2, ...group.map(({ atom: { box } }) => box.descent));
-    const line = (y: number, paint: Paint): Part => at({ ...EMPTY, items: [{ type: 'path', path: rectPath({ x, y, width, height: thickness }), fill: paint }] });
-    if (background) behind.push(at({ ...EMPTY, items: [{ type: 'path', path: rectPath({ x, y: -up, width, height: up + down }), fill: background }] }));
-    if (underline && underline.style !== 'none') {
-      const place = down + thickness, paint = underline.paint ?? fill;
-      above.push(line(place, paint), ...(/double/i.test(underline.style) ? [line(place + 2 * thickness, paint)] : []));
-    }
-    if (strike) above.push(...(strike === 'double' ? [size * 0.2, size * 0.32] : [size * 0.26]).map((y) => line(-y, fill)));
+    const across = (y: number, height: number, paint: Paint): Part => at({ ...EMPTY, items: [{ type: 'path', path: rectPath({ x, y: y * size, width, height: height * size }), fill: paint }] });
+    if (background) behind.push(across(-0.95, 1.172, background));
+    const under = !underline || underline.style === 'none' ? [] : /double/i.test(underline.style) ? [0.12, 0.22] : [0.12];
+    above.push(...under.map((y) => across(y, 0.05, underline!.paint ?? fill)));
+    above.push(...(!strike ? [] : strike === 'double' ? [-0.28, -0.18] : [-0.28]).map((y) => across(y, 0.05, fill)));
   }
   return { behind, above };
 }

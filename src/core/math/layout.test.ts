@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { fixedFonts } from '../fonts/fixed-fonts.ts';
+import { pathBounds } from '../paint/bounds.ts';
 import { solid, type Item, type Scene } from '../paint/scene.ts';
 import type { TextStyle } from '../text/layout.ts';
 import { caretAt, movePlace, nextPlace, placeAt, selectionRects } from './caret.ts';
@@ -112,10 +113,14 @@ describe('looks', () => {
   });
   test('a line is under what was inserted, and through what was deleted', () => {
     const red = solid([255, 0, 0, 1]);
-    const laid = lay(changed, { styleOf: ({ deleted, inserted }) => ({ ...style, fill: red, ...(deleted && { strike: 'single' }), ...(inserted && { underline: { style: 'single' } }) }) as TextStyle });
-    const reds = flat(laid.scene).filter((item) => item.type === 'path' && item.fill === red);
+    const blue = solid([0, 0, 255, 1]), [gone, added] = [{ ...style, fill: red, strike: 'single' }, { ...style, fill: blue, underline: { style: 'single' } }] as unknown as TextStyle[];
+    const laid = lay(changed, { styleOf: ({ deleted }) => (deleted ? gone! : added!) });
+    const lines = flat(laid.scene).flatMap((item) => (item.type === 'path' && (item.fill === red || item.fill === blue) ? [pathBounds(item.path)] : []));
     expect(laid.width).toBeCloseTo(36, 1);
-    expect(reds.length).toBeGreaterThan(0);
+    // Once each, over all of its letters.
+    expect(lines.map(({ x, width }) => [Math.round(x), Math.round(width)])).toEqual([[9, 18], [27, 9]]);
+    expect(lines[0]!.y).toBeLessThan(laid.ascent);
+    expect(lines[1]!.y).toBeGreaterThan(laid.ascent);
   });
   test('a bar has the color of its fraction, and the parts have their own', () => {
     const red = solid([255, 0, 0, 1]), half = '<m:num><m:r><m:t>a</m:t></m:r></m:num><m:den><m:r><m:t>b</m:t></m:r></m:den>';

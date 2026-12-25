@@ -50,12 +50,19 @@ function* lost(before: Workbook, after: Workbook): Generator<string> {
     else for (const [row, column, { value, formula }] of grid.cells()) {
       const cell = now.cell(row, column);
       if (formula !== cell?.formula || (formula === undefined && !equal(value, cell?.value))) {
-        yield `${name}: ${cellName(row, column)} was ${JSON.stringify(formula ?? value)?.slice(0, 60)}, is ${JSON.stringify(cell?.formula ?? cell?.value)?.slice(0, 60)}`;
+        const [was, is] = [formula ?? value, cell?.formula ?? cell?.value].map((one) => JSON.stringify(one)?.slice(0, 60));
+        yield `${name}: ${cellName(row, column)} was ${was}, is ${is}`;
         break;
       }
     }
   }
 }
+
+// Where an error comes from; what a command threw is the cause of the one that says which command it was.
+const whence = (error: unknown): string => {
+  const { stack = String(error), cause } = error as Error;
+  return (cause instanceof Error && cause.stack ? cause.stack : stack).split('\n').slice(0, 4).join(' ');
+};
 
 let isStopped = false;
 process.once('SIGTERM', () => { isStopped = true; });
@@ -75,8 +82,9 @@ for (const { path, format, sha256, password } of documents) {
     counts.large++;
     continue;
   }
-  const dice = random(Number(values.seed) * 1e6 + Number.parseInt(sha256.slice(0, 6), 16)), known = new Set([...problems(book)].map(general));
-  const done: string[] = [];
+  const dice = random(Number(values.seed) * 1e6 + Number.parseInt(sha256.slice(0, 6), 16));
+  const known = new Set([...problems(book)].map(general)), done: string[] = [];
+  const last = (count: number): string => `${path}, ${done.slice(-count).join(', then ')}`;
   for (let step = 0; step < Number(values.steps); step++) {
     try {
       const { label, result, time } = anyCommand(book, dice);
@@ -84,27 +92,34 @@ for (const { path, format, sha256, password } of documents) {
       counts.commands++;
       done.push(label);
       if (time > 300) slowest.push({ label, time, path });
-      const kind = label.split(' ')[0]!, next = applyAll(book, result.ops);
+      const next = applyAll(book, result.ops);
       const wrong = [...isLarge(book) ? problems(next) : mistakes(book, result)].filter((problem) => !known.has(general(problem)));
-      for (const problem of new Set(wrong.map(general))) note(`${kind}: ${problem}`, `${path}, ${done.slice(-3).join(', then ')}: ${wrong[0]}`);
+      for (const problem of new Set(wrong.map(general))) note(`${label.split(' ')[0]}: ${problem}`, `${last(3)}: ${wrong[0]}`);
       if (wrong.length) counts.wrong++;
       if (wrong.length || isLarge(next) !== isLarge(book)) continue;
       book = next;
     } catch (error) {
       counts.crashes++;
-      note(`${String(error).split(' ')[1]} ${String(((error as Error).cause as Error | undefined)?.stack ?? (error as Error).stack).split('\n').slice(0, 4).join(' ')}`, `${path}, ${done.slice(-2).join(', then ')}: ${String(error)}`);
+      note(whence(error), `${last(2)}: ${String(error)}`);
     }
   }
   if (!values.write) continue;
   try {
     const [first] = lost(book, await xlsx.read!(await xlsx.write!(book)));
-    if (first) { counts.notWritten++; note(`written: ${general(first)}`, `${path}, ${done.slice(-6).join(', then ')}: ${first}`); }
+    if (first) {
+      counts.notWritten++;
+      note(`written: ${general(first)}`, `${last(6)}: ${first}`);
+    }
   } catch (error) {
     counts.crashes++;
-    note(`written: ${String((error as Error).stack).split('\n').slice(0, 4).join(' ')}`, `${path}, ${done.slice(-6).join(', then ')}`);
+    note(`written: ${whence(error)}`, last(6));
   }
 }
 
 console.log(counts);
-for (const [problem, { count, example }] of [...found].sort((a, b) => b[1].count - a[1].count).slice(0, 60)) console.log(`${count} × ${problem}\n    ${example.slice(0, 500)}`);
-for (const { label, time, path } of slowest.sort((a, b) => b.time - a.time).slice(0, 10)) console.log(`${Math.round(time)} ms ${label} ${path}`);
+for (const [problem, { count, example }] of [...found].sort(([, a], [, b]) => b.count - a.count).slice(0, 60)) {
+  console.log(`${count} × ${problem}\n    ${example.slice(0, 500)}`);
+}
+for (const { label, time, path } of slowest.sort((a, b) => b.time - a.time).slice(0, 10)) {
+  console.log(`${Math.round(time)} ms ${label} ${path}`);
+}

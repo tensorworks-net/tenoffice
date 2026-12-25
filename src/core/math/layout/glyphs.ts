@@ -36,14 +36,9 @@ export function letterBox(face: Face, characters: readonly string[], size: numbe
   });
   if (ascent === -Infinity) ascent = descent = 0;
 
-  const { fill, background, strike, underline } = look, items: Item[] = [];
-  if (background) items.push({ type: 'path', path: rectPath({ x: 0, y: -face.line.ascent * size, width, height: (face.line.ascent + face.line.descent) * size }), fill: background });
+  const { fill } = look, items: Item[] = [];
   if (drawn) items.push({ type: 'path', path: outlines.flat(), fill });
   if (text.trim()) items.push({ type: 'text', x: 0, y: 0, text, font: face.font(size), width, ...(!drawn && { fill }) });
-  const line = (y: number): void => void items.push({ type: 'path', path: rectPath({ x: 0, y, width, height: size * 0.05 }), fill });
-  if (strike) line(-0.28 * size);
-  if (strike === 'double') line(-0.18 * size);
-  if (underline) line(0.12 * size);
 
   const last = drawn?.at(-1) ?? glyphs.at(-1), correction = last !== undefined && face.math ? face.math.italicCorrection(last) * size
     : Math.max(0, reach - width);

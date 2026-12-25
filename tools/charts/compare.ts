@@ -18,7 +18,7 @@ import { LAB } from '../corpus/source.ts';
 import { type App, APPS, corpus, readDocument } from '../documents.ts';
 import { canvas, newCanvas } from '../environment.ts';
 
-const PAGES = 6, MOST_CHARTS = 3, STEP = 6;
+const PAGES = 6, MOST_CHARTS = 3, STEP = 8;
 const fileOf = ({ sha256, path, password }: CorpusDocument) => ({ sha256, password, path: join(LAB, 'corpus', path) });
 
 interface Compared {
@@ -62,35 +62,53 @@ function cut({ width, height, data }: Pixels, x: number, y: number, across: numb
   return { width: across, height: down, data: result };
 }
 
-// Where on the page the picture is most likely to be: looked for in steps, and closer around the best place.
+// In gray, and as many times smaller.
+function smaller({ width, height, data }: Pixels, times: number): Gray {
+  const across = Math.floor(width / times), down = Math.floor(height / times), result = new Float32Array(across * down);
+  for (let y = 0; y < down * times; y++) {
+    for (let x = 0; x < across * times; x++) {
+      const at = (y * width + x) * 4;
+      result[Math.floor(y / times) * across + Math.floor(x / times)]! += (data[at]! + data[at + 1]! + data[at + 2]!) / (3 * times * times);
+    }
+  }
+  return { width: across, height: down, data: result };
+}
+interface Gray { readonly width: number; readonly height: number; readonly data: Float32Array }
+
+// How different the picture is from the page there, or more than `most`.
+function difference(picture: Gray, page: Gray, left: number, top: number, step: number, most: number): number {
+  let sum = 0;
+  for (let y = 0; y < picture.height && sum <= most; y += step) {
+    for (let x = 0; x < picture.width; x += step) {
+      const px = left + x, py = top + y;
+      const there = px >= 0 && py >= 0 && px < page.width && py < page.height ? page.data[py * page.width + px]! : 255;
+      sum += Math.abs(picture.data[y * picture.width + x]! - there);
+    }
+  }
+  return sum;
+}
+
+// Where on the page the picture is most likely to be: looked for in small ones of both, and then closer around the best
+// place. How much is different there comes with it.
 function find(picture: Pixels, page: Pixels, x: number, y: number): readonly [number, number, number] {
-  const difference = (left: number, top: number, step: number): number => {
-    let sum = 0;
-    for (let row = 0; row < picture.height; row += step) {
-      for (let column = 0; column < picture.width; column += step) {
-        const at = (row * picture.width + column) * 4, px = left + column, py = top + row, inside = px >= 0 && py >= 0 && px < page.width && py < page.height;
-        const other = (py * page.width + px) * 4;
-        for (let i = 0; i < 3; i++) sum += Math.abs(picture.data[at + i]! - (inside ? page.data[other + i]! : 255));
-      }
-    }
-    return sum * step * step;
-  };
-  let best: [number, number, number] = [x, y, difference(x, y, STEP) * 0.9]; // where it should be, unless another place is clearly better
-  for (let top = -STEP * 2; top + picture.height <= page.height + STEP * 2; top += STEP) {
-    for (let left = -STEP * 2; left + picture.width <= page.width + STEP * 2; left += STEP) {
-      const found = difference(left, top, STEP * 2);
+  const small = smaller(picture, STEP), all = smaller(page, STEP), expected = [Math.round(x / STEP), Math.round(y / STEP)] as const;
+  // Where it should be, unless another place is clearly better.
+  let best: [number, number, number] = [...expected, difference(small, all, ...expected, 1, Infinity) * 0.8];
+  for (let top = -2; top + small.height <= all.height + 2; top++) {
+    for (let left = -2; left + small.width <= all.width + 2; left++) {
+      const found = difference(small, all, left, top, 1, best[2]);
       if (found < best[2]) best = [left, top, found];
     }
   }
-  const [aroundX, aroundY] = best;
-  best = [aroundX, aroundY, Infinity];
-  for (let top = aroundY - STEP; top <= aroundY + STEP; top++) {
-    for (let left = aroundX - STEP; left <= aroundX + STEP; left++) {
-      const found = difference(left, top, 3);
+  const [aroundX, aroundY, off] = best, fine = smaller(picture, 1), around = smaller(page, 1);
+  best = [aroundX * STEP, aroundY * STEP, Infinity];
+  for (let top = aroundY * STEP - STEP; top <= aroundY * STEP + STEP; top++) {
+    for (let left = aroundX * STEP - STEP; left <= aroundX * STEP + STEP; left++) {
+      const found = difference(fine, around, left, top, 3, best[2]);
       if (found < best[2]) best = [left, top, found];
     }
   }
-  return best;
+  return [best[0], best[1], off];
 }
 
 const kindsOf = (chart: Chart): string => [...new Set(chart.plots.map(({ type }) => (chart.view ? `${type} 3-D` : type)))].join(', ');

@@ -84,9 +84,14 @@ const strokeReach = ({ width, join = 'miter', miterLimit = 10, cap }: { width: n
   (width / 2) * Math.max(join === 'miter' ? miterLimit : 1, cap === 'square' ? Math.SQRT2 : 1);
 
 function groupBounds(group: GroupItem): Rect {
-  let bounds = contentBounds(group);
-  if (group.effects?.length) bounds = group.effects.reduce((all, effect) => union(all, effectBounds(effect, bounds)), bounds);
+  const bounds = effectsBounds(group);
   return group.transform ? transformRect(group.transform, bounds) : bounds;
+}
+
+// Of a group with its effects, in its own coordinates.
+export function effectsBounds(group: GroupItem): Rect {
+  const content = contentBounds(group);
+  return (group.effects ?? []).reduce((all, effect) => union(all, effectBounds(effect, content)), content);
 }
 
 // Of what is in a group, in its own coordinates and without its effects.

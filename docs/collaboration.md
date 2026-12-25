@@ -53,7 +53,8 @@ So there are two workbooks.
   these changes, every reference that is concerned is derived again. A range whose end is deleted shrinks to the next row that
   is there, a single cell that is deleted is `#REF!`, and so is the place of a condition or table that has no cell left. Since
   the canonical text stays, all of it is right again when the deletion is undone, whatever others did meanwhile.
-- `texts.ts` finds all texts with references by the same table as `shiftReferences` (`REFERENCES` in `shift.ts`).
+- `texts.ts` says where all texts with references are and how each is read. What else happens to the things they are in when
+  rows come and go is for `shiftReferences` (`REFERENCES` in `shift.ts`). A new place for references has to be in both.
 - Commands still return complete operations (the insertion, then `shiftReferences`), so that applying them to a plain document
   is right. In an editor most of the second part turns out to be true already and nothing is sent for it.
 - Two people may give two sheets the same name at once. The one that has been there longer keeps it, the other shows as
