@@ -3,12 +3,13 @@
 import type { Font } from '../paint/scene.ts';
 import { graphemes } from '../text/layout/characters.ts';
 import { fallbackFamilies } from './fallbacks.ts';
-import type { FontFile } from './font-file.ts';
+import type { DocumentFonts } from './document-fonts.ts';
+import { FontError, type FontFile, readFonts } from './font-file.ts';
 import type { FontMetrics, Fonts, GlyphRun, TextOptions } from './fonts.ts';
 import type { LineMeasure } from './tables.ts';
 import { officeFont } from './office-fonts.ts';
 import { isIgnorable } from './shape.ts';
-import { candidates, canonicalName, kindByName, type SubstituteOptions } from './substitutes.ts';
+import { canonicalName, Substitutes, type SubstituteOptions } from './substitutes.ts';
 
 // A font that is read only when something is to be set in it.
 export interface FaceSource {
@@ -30,7 +31,9 @@ export interface FileFontsOptions extends SubstituteOptions {
   readonly fallbacks?: readonly string[];
 }
 
-export type FileFonts = Required<Fonts>;
+export interface FileFonts extends Required<Fonts> {
+  with(own: DocumentFonts): FileFonts;
+}
 
 const sourceOf = (file: FontFile): FaceSource => {
   const { weight, italic, stretch } = file.measures;
@@ -67,27 +70,41 @@ interface Chosen {
 class FontFiles implements FileFonts {
   private readonly families: ReadonlyMap<string, readonly FaceSource[]>;
   private readonly options: FileFontsOptions;
-  private readonly resolved = new Map<string, string>();
+  private readonly names: Substitutes;
+  private readonly shared: FontFiles | undefined;
+  private readonly ofDocuments = new WeakMap<DocumentFonts, FontFiles>();
   private readonly chosen = new Map<string, Chosen | undefined>();
   private readonly standIns = new Map<string, FontFile | undefined>();
-  private readonly files = new Map<FaceSource, FontFile>();
+  private readonly files = new WeakMap<FaceSource, FontFile>();
 
-  constructor(families: ReadonlyMap<string, readonly FaceSource[]>, options: FileFontsOptions) {
+  // `shared`: the fonts for every document, where these are for one. `families` are then those that it brings.
+  constructor(families: ReadonlyMap<string, readonly FaceSource[]>, options: FileFontsOptions, shared?: FontFiles,
+    own?: DocumentFonts) {
     this.families = families;
     this.options = options;
+    this.shared = shared;
+    this.names = new Substitutes((name) => this.facesOf(name).length > 0, options, shared?.names, own);
+  }
+
+  with(own: DocumentFonts): FontFiles {
+    if (this.shared) return this.shared.with(own);
+    let fonts = this.ofDocuments.get(own);
+    if (!fonts) this.ofDocuments.set(own, (fonts = new FontFiles(embeddedFaces(own), this.options, this, own)));
+    return fonts;
   }
 
   resolve(family: string): string {
-    let found = this.resolved.get(family);
-    if (found === undefined) {
-      found = candidates(family, this.options).find((name) => this.families.has(name.toLowerCase())) ?? this.anyFamily() ?? family;
-      this.resolved.set(family, found);
-    }
-    return found;
+    const found = this.names.resolve(family);
+    return this.facesOf(found).length ? found : this.anyFamily() ?? found;
+  }
+
+  private facesOf(family: string): readonly FaceSource[] {
+    return this.families.get(family.toLowerCase()) ?? this.shared?.facesOf(family) ?? [];
   }
 
   // Better some font than none.
   private anyFamily(): string | undefined {
+    if (this.shared) return this.shared.anyFamily();
     for (const [face] of this.families.values()) return face!.families[0];
     return undefined;
   }
@@ -166,12 +183,13 @@ class FontFiles implements FileFonts {
   // ---- choosing ----
 
   private choose(font: Font): Chosen | undefined {
+    if (this.shared && !this.names.isOwn(font.family)) return this.shared.choose(font);
     const { family, bold = false, italic = false } = font, key = `${bold ? 1 : 0}${italic ? 1 : 0}${family}`;
     if (this.chosen.has(key)) return this.chosen.get(key);
     const resolved = this.resolve(family), source = this.faceOf(resolved, bold, italic);
     let chosen: Chosen | undefined;
     if (source) {
-      const file = this.load(source), isOther = resolved.toLowerCase() !== canonicalName(family);
+      const file = this.load(source), isOther = !this.names.isItself(family);
       const office = isOther && this.options.likeOffice !== false ? officeFont({ family: canonicalName(family), bold, italic })
         : undefined;
       chosen = { file, office, ratio: office?.average ? office.average / averageOf(file) : 1, bolder: bold && source.weight < 600,
@@ -185,11 +203,12 @@ class FontFiles implements FileFonts {
     const distance = ({ weight, italic: isItalic, stretch = 100 }: FaceSource): number => Math.abs(weight - (bold ? 700 : 400))
       + 1000 * Math.abs(stretch - 100) + (isItalic === italic ? 0 : 500);
     let best: FaceSource | undefined;
-    for (const face of this.families.get(family.toLowerCase()) ?? []) if (!best || distance(face) < distance(best)) best = face;
+    for (const face of this.facesOf(family)) if (!best || distance(face) < distance(best)) best = face;
     return best;
   }
 
   private load(source: FaceSource): FontFile {
+    if (this.shared) return this.shared.load(source);
     let file = this.files.get(source);
     if (!file) this.files.set(source, (file = source.load()));
     return file;
@@ -217,8 +236,10 @@ class FontFiles implements FileFonts {
   }
 
   // The font for characters that the chosen one lacks.
-  private standIn(char: string, { family, bold = false, italic = false }: Font): FontFile | undefined {
-    const kind = kindByName(family), key = `${kind}${bold ? 1 : 0}${italic ? 1 : 0}${char}`;
+  private standIn(char: string, font: Font): FontFile | undefined {
+    const { family, bold = false, italic = false } = font;
+    if (this.shared && !this.names.isOwn(family)) return this.shared.standIn(char, font);
+    const kind = this.names.kindOf(family), key = `${bold ? 1 : 0}${italic ? 1 : 0}${char}${family}`;
     if (this.standIns.has(key)) return this.standIns.get(key);
     let found: FontFile | undefined;
     for (const name of [...(this.options.fallbacks ?? []), ...fallbackFamilies(char.codePointAt(0)!, kind, family)]) {
@@ -228,6 +249,28 @@ class FontFiles implements FileFonts {
     this.standIns.set(key, found);
     return found;
   }
+}
+
+function readBorrowed(data: Uint8Array): FontFile | undefined {
+  try {
+    return readFonts(data, true)[0];
+  } catch (error) {
+    if (error instanceof FontError) return undefined;
+    throw error;
+  }
+}
+
+// Those in a document's file, as far as they can be read.
+function embeddedFaces({ embedded }: DocumentFonts): Map<string, FaceSource[]> {
+  const families = new Map<string, FaceSource[]>();
+  for (const faces of embedded.values()) {
+    const sources = faces.flatMap(({ family, weight, style, data }): FaceSource[] => {
+      const file = readBorrowed(data);
+      return file ? [{ families: [family], weight: weight === 'bold' ? 700 : 400, italic: style === 'italic', load: () => file }] : [];
+    });
+    if (sources.length) families.set(faces[0]!.family.toLowerCase(), sources);
+  }
+  return families;
 }
 
 const wantsPicture = (char: string): boolean => char.includes('\ufe0f') && char.length > 1 && !/^[\d#*]/.test(char);

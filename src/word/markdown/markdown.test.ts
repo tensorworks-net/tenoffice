@@ -45,9 +45,9 @@ test('elements that would swallow the rest of the text are text', () => {
 });
 
 test('what is nested without end is read in time', () => {
-  const start = performance.now();
+  const start = process.threadCpuUsage(); // not the time that passes, for others may be at work
   for (const text of ['> '.repeat(20_000), '['.repeat(20_000), 'a@'.repeat(20_000), '*a_ '.repeat(20_000)]) markdownToHtml(`${text}a`);
-  expect(performance.now() - start).toBeLessThan(3000);
+  expect(process.threadCpuUsage(start).user / 1000).toBeLessThan(3000);
 });
 
 // ---- reading ----
@@ -116,6 +116,23 @@ test('marks go around words, not the spaces beside them', async () => {
 test('a table that Markdown cannot say is HTML', async () => {
   const source = '<table><tbody><tr><td colspan="2">a</td></tr><tr><td>b</td><td>c</td></tr></tbody></table>\n';
   expect(await again(source)).toBe(source);
+});
+
+test('a break at the edge of bold text is outside of the marks', async () => {
+  const bold = { bold: true, boldComplex: true }, line = (...texts: string[]): Promise<string> => written(createDocument([{ type: 'paragraph', props: {}, content: [{ text: 'a', props: {} }, ...texts.map((text) => ({ text, props: bold })), { text: 'c', props: {} }] }]));
+  expect(await line('\v')).toBe('a\\\nc\n');
+  expect(await line('\vb\v')).toBe('a\\\n**b**\\\nc\n');
+});
+
+test('lists with only an empty paragraph between them stay two', async () => {
+  const item = (text: string, id: string): Paragraph => ({ type: 'paragraph', props: { list: { id, level: 0 } }, content: [{ text, props: {} }] }), level = (start: number): object => ({ levels: [{ format: 'decimal', text: '%1.', start }] });
+  const document = createDocument([item('a', '1'), { type: 'paragraph', props: {}, content: [] }, item('b', '2')], { listDefinitions: { 1: level(1), 2: level(20) }, lists: { 1: { definition: '1' }, 2: { definition: '2' } } } as unknown as Partial<WordDocument>);
+  expect(await written(document)).toBe('1. a\n\n20) b\n');
+});
+
+test('a text box does not run into the words after it', async () => {
+  const box = { type: 'drawing', drawing: { type: 'shape', id: '1', frame: { x: 0, y: 0, width: 50, height: 20 }, geometry: { preset: 'rect' }, text: { blocks: [{ type: 'paragraph', props: {}, content: [{ text: 'box', props: {} }] }] } } };
+  expect(await written(createDocument([{ type: 'paragraph', props: {}, content: [{ embed: box, props: {} }, { text: 'words', props: {} }] } as unknown as Paragraph]))).toBe('box\\\nwords\n');
 });
 
 test('what is lost is told', async () => {

@@ -9,7 +9,6 @@ import { readTheme } from '../../core/drawing/ooxml/theme.ts';
 import { DamagedError } from '../../core/error.ts';
 import { Package } from '../../core/package/opc.ts';
 import { attribute, child, decodeXml, elements, scanXml, serialize, textContent, writeXml, xml, type XmlElement, type XmlNode } from '../../core/package/xml.ts';
-import { builtinCode } from '../number/builtin.ts';
 import type { CalculationSettings, CellValue, DefinedName, ExternalBook, PivotCache, Sheet, Workbook } from '../model.ts';
 import { rangeName, parseRange } from '../refs.ts';
 import { readSheet as readCells, type CellSink } from './cells.ts';
@@ -21,6 +20,7 @@ import { flag, integer, isYes, number, readFields, text, unescape, unless, words
 import { readFormula } from './formula.ts';
 import { readErrors, readMetadata } from './metadata.ts';
 import { cachePart, SHEETS, sheetPart, WORKBOOK } from './names.ts';
+import { keepCodes } from './codes.ts';
 import { readPivotCache } from './pivots.ts';
 import { readSheet, type SheetContext } from './sheet-read.ts';
 import { readPhonetics, readText } from './strings.ts';
@@ -113,13 +113,13 @@ export function readPackage(file: Package, options: ReadOptions = {}, source: Pa
       const element = source.xml(file, records);
       return element && writeXml(element, { prefix: 'x' });
     });
-    if (root) pivotCaches[cache.id] = readPivotCache(root, (element) => keeper.keep(element, cache.part), recordsText || undefined);
+    if (root) pivotCaches[cache.id] = readPivotCache(root, (element) => keeper.keep(keepCodes(element, styles.code), cache.part), recordsText || undefined);
   }
 
   const context: SheetContext = {
     source, drawing, keeper, attempt, load, differentials: styles.differentials,
     sink: { strings, phonetics, formats: styles.formats, dynamic: metadata.dynamic, keepsMetadata: metadata.hasMore, ...(errors && { errors }), date1904 },
-    code: builtinCode, cacheOf: (name) => caches.find((one) => one.part.toLowerCase() === name.toLowerCase())?.id, tableId: claimer(),
+    code: styles.code, cacheOf: (name) => caches.find((one) => one.part.toLowerCase() === name.toLowerCase())?.id, tableId: claimer(),
   };
   const activeSheet = Number(attribute(child(workbook, 'x:bookViews', 'x:workbookView'), 'activeTab') ?? 0);
   const read = sheets.map((one, i): Sheet => {

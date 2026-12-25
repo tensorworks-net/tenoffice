@@ -11,14 +11,14 @@ import { invertMatrix, transformPoint } from '../../core/paint/scene.ts';
 import { textLength } from '../../core/text/text.ts';
 import { resolveDrawing, type Sheet } from '../resolve/index.ts';
 import { environmentFor, type SlideEnvironment } from './environment.ts';
-import { ownShapes } from './paint.ts';
-import { offsetAt, placeOf, tableMatrix, textAt, type TextPlace } from './text.ts';
+import { isEmptyPlaceholder, ownShapes } from './paint.ts';
+import { nearestOffset, textPath, type PlacedPosition } from './positions.ts';
+import { placeOf, tableMatrix, textAt, type TextPlace } from './text.ts';
 
 export interface Hit extends TextPlace {
-  readonly path: Path;                     // of the drawing among the sheet's shapes: [2, 'children', 0]
+  readonly path: Path;                     // of the drawing, for a DrawingSelection: ['slides', 0, 'shapes', 2, 'children', 0]
   readonly part: 'inside' | 'outline' | 'text';
-  readonly offset?: number;                // 'text': the place in it that is nearest
-  readonly side?: -1 | 1;
+  readonly text?: PlacedPosition;          // 'text': the nearest place in it, for a TextSelection
 }
 
 export interface HitOptions {
@@ -40,9 +40,9 @@ export function hitTest(sheet: Sheet, x: number, y: number, environment: SlideEn
     if (!part) return undefined;
     const cell = drawing.type === 'table' ? cellAt(drawing, place, x, y, sheet, environment) : undefined, whole = { ...place, ...(cell && { cell }) };
     if (part !== 'text' && !cell) return { ...whole, path, part };
-    return { ...whole, path, part: 'text', ...offsetAt(whole, x, y, sheet, environment) };
+    return { ...whole, path, part: 'text', text: { path: textPath(path, cell), ...nearestOffset(whole, x, y, sheet, environment) } };
   };
-  return find(ownShapes(sheet), [], []);
+  return find(ownShapes(sheet), [...sheet.path, 'shapes'], []);
 }
 
 function partAt(place: TextPlace, x: number, y: number, sheet: Sheet, environment: SlideEnvironment, tolerance: number): Hit['part'] | undefined {
@@ -53,6 +53,7 @@ function partAt(place: TextPlace, x: number, y: number, sheet: Sheet, environmen
   if (drawing.type === 'table') return inBox ? 'inside' : undefined;
   if (drawing.type !== 'shape' && drawing.type !== 'picture') return inBox ? 'inside' : undefined;
 
+  if (environment.prompts && inBox && isEmptyPlaceholder(drawing)) return drawing.text ? 'text' : 'inside';
   const resolved = resolveDrawing(drawing, sheet), own = environmentFor(sheet, environment);
   if (resolved.type === 'shape' && resolved.text && (textLength(resolved.text) > 1 || resolved.textBox || resolved.placeholder) && onText(place, x, y, sheet, environment)) return 'text';
   if (!inBox) return undefined;

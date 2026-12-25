@@ -2,4 +2,5 @@
 // element; `writeVmlObject` for the embedded objects of Word, which are still written in it.
 export { VmlReader, type VmlDrawing } from './read.ts';
 export { writeVmlObject } from './write.ts';
+export { readHtml } from './html.ts';
 export type { Style as VmlStyle } from './values.ts';

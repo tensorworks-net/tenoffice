@@ -4,6 +4,7 @@
 //
 // Layouts are remembered by the `Fonts` they were made with: when more fonts have loaded, make a new one.
 import type { Font } from '../paint/scene.ts';
+import type { DocumentFonts } from './document-fonts.ts';
 import type { FontFile, Glyph } from './font-file.ts';
 
 export interface Fonts {
@@ -21,6 +22,9 @@ export interface Fonts {
   // The file of the font that is used for a family, where there is one: for what only that can tell, such as how the font
   // wants formulas to be set (math.ts).
   file?(font: Font): FontFile | undefined;
+  // The same with what a document says about its fonts, and those in its file: see `fontsFor` in document-fonts.ts. They
+  // share what they have measured. For the same `own` always the same object.
+  with?(own: DocumentFonts): Fonts;
 }
 
 export interface GlyphRun {

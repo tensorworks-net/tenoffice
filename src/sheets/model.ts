@@ -4,7 +4,7 @@
 // In a workbook that is being edited with others, such a place reads '#REF!' as long as all its cells are deleted.
 import type { Color } from '../core/color.ts';
 import type { OfficeDocument } from '../core/document/document.ts';
-import type { Drawing } from '../core/drawing/model.ts';
+import type { Drawing, ImageFill } from '../core/drawing/model.ts';
 import type { Theme } from '../core/drawing/theme.ts';
 import type { CharacterProps, Hyperlink } from '../core/text/properties.ts';
 import type { RichText } from '../core/text/text.ts';
@@ -324,6 +324,7 @@ export interface SheetDrawing {
   readonly printed?: boolean;
   readonly macro?: string;
   readonly control?: string;               // XML of a form control
+  readonly image?: ImageFill;              // how a control or an embedded object looked last, for programs that cannot run it
 }
 export type SheetAnchor =
   | { readonly from: CellPoint; readonly to: CellPoint }

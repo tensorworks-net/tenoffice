@@ -15,13 +15,13 @@ export const END_SIZES = ['small', 'medium', 'large'] as const;
 const PATTERN = 1;
 
 export function readLine(props: ArtProps, context: LookContext): Line {
-  const { lineWidth = 9525, lineDashing = 0, lineDashStyle, lineStyle = 0, lineEndCapStyle = 2, lineJoinStyle = 2 } = props;
+  const { lineWidth = 9525, lineDashing = 0, lineDashStyle, lineStyle = 0, lineEndCapStyle = 2, lineJoinStyle } = props;
   const color = withOpacity(colorOf('lineColor', props, context.scheme), props.lineOpacity);
   const pattern = props.lineType === PATTERN ? context.pictures.id(props.lineFillBlip) : undefined;
   const head = readEnd(props.lineStartArrowhead, props.lineStartArrowWidth, props.lineStartArrowLength);
   const tail = readEnd(props.lineEndArrowhead, props.lineEndArrowWidth, props.lineEndArrowLength);
   const dash = lineDashStyle?.count ? readDashes(lineDashStyle) : DASHES[lineDashing];
-  const cap = CAPS[lineEndCapStyle], join = JOINS[lineJoinStyle], compound = COMPOUNDS[lineStyle];
+  const cap = CAPS[lineEndCapStyle], join = lineJoinStyle === undefined ? undefined : JOINS[lineJoinStyle], compound = COMPOUNDS[lineStyle];
   return {
     fill: pattern === undefined ? { type: 'solid', color } : patternFill(pattern, color, colorOf('lineBackColor', props, context.scheme), context),
     width: emu(lineWidth),

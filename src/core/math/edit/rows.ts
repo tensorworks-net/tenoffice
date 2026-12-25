@@ -1,6 +1,7 @@
 // Rows cut and put together, and the selection in them: what all commands on an equation are made of.
-import { child, type XmlElement } from '../../package/xml.ts';
+import type { XmlElement } from '../../package/xml.ts';
 import { selectedRange, type MathRange, type MathSelection } from '../caret.ts';
+import { propertiesIn } from '../look.ts';
 import { isHiddenPart, isStructure, nodeLength, partsOf, rowAt, rowLength, withRow, type Equation, type MathNode, type MathPlace, type MathRun, type Row, type RowPath } from '../model.ts';
 import { joined } from '../omml.ts';
 
@@ -73,6 +74,6 @@ export function lookAt(row: Row, offset: number): Partial<MathRun> {
     const { style, script, normal, look, within, inside: changes } = before;
     return { ...(style && { style }), ...(script && { script }), ...(normal && { normal }), ...(look && { look }), ...(within && inside && { within }), ...(changes && inside && { inside: changes }) };
   }
-  const look: XmlElement | undefined = child(before.control, 'w:rPr', 'a:rPr');
+  const look: XmlElement | undefined = propertiesIn(before.control);
   return look ? { look } : {};
 }

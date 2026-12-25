@@ -1,14 +1,16 @@
 // What to use for a font that a document names and that is not here. First come fonts with the same widths, then ones
 // that look alike, then whatever there is of its kind.
-import type { Fonts } from './fonts.ts';
+import type { DocumentFonts } from './document-fonts.ts';
 
 export type FontKind = 'sans' | 'serif' | 'mono' | 'script' | 'symbol';
 
-// What a document says about a font besides its name (fontTable.xml, a theme, the `panose` of DrawingML).
+// What a document says about a font besides its name. document-fonts.ts finds it out.
 export interface FontHint {
   readonly alternatives?: readonly string[];
   readonly kind?: FontKind;
+  readonly script?: EastAsianScript;       // that it was made for
 }
+export type EastAsianScript = 'Jpan' | 'Hang' | 'Hans' | 'Hant';
 
 export interface SubstituteOptions {
   readonly hints?: ReadonlyMap<string, FontHint>;                    // by family, in small letters
@@ -121,6 +123,12 @@ const OF_KIND: Readonly<Record<FontKind, readonly string[]>> = {
   symbol: 'OpenSymbol, Segoe UI Symbol, Noto Sans Symbols2, Apple Symbols, DejaVu Sans'.split(', '),
 };
 
+// The same for fonts of East Asia, which are of two kinds.
+const OF_SCRIPT: Readonly<Record<EastAsianScript, Readonly<Record<'sans' | 'serif', string>>>> = {
+  Jpan: { sans: GOTHIC, serif: MINCHO }, Hang: { sans: GODIK, serif: MYEONGJO }, Hans: { sans: HEI, serif: SONG },
+  Hant: { sans: JHENG, serif: MING },
+};
+
 const SERIF_NAMES = /roman|serif|garamond|georgia|times|bodoni|baskerville|caslon|century|book|palatino|minion|didot|mincho|明朝|song|宋|ming|batang|바탕|antiqua|slab|rockwell/i;
 const MONO_NAMES = /mono|courier|console|consolas|code|typewriter|terminal|fixed/i,
   SCRIPT_NAMES = /script|hand|brush|chancery|calligraph/i, SANS_NAMES = /sans|gothic|grotes/i;
@@ -149,24 +157,82 @@ export const canonicalName = (family: string): string => {
   return (Object.hasOwn(SAME, name) ? SAME[name]! : name).toLowerCase();
 };
 
-// Names of vertical fonts have an @ before them, and some programs add the script behind.
-const plain = (family: string): string => family.trim().replace(/^@/, '').toLowerCase();
+// Whether what `Fonts.resolve` gave for a family is the font itself: by its name, or as the one that came in the document,
+// whose name has a mark behind (document-fonts.ts).
+export const isItself = (family: string, resolved: string): boolean =>
+  resolved === family || (resolved.startsWith(family) && /^ [\da-f]{8}$/.test(resolved.slice(family.length)));
 
-// Families to try for one that a document names, the best first. The first is the font itself.
-export function candidates(family: string, { hints, substitutes }: SubstituteOptions = {}): string[] {
-  const name = plain(family), usual = canonicalName(family), hint = hints?.get(name), own = substitutes?.[name] ?? [];
-  const listed = BY_NAME.get(usual) ?? BY_NAME.get(name);
-  const kind = hint?.kind ?? (listed ? undefined : kindByName(family)), last = OF_KIND[kind ?? kindByName(listed?.join() ?? '')];
-  return [...new Set([family.trim().replace(/^@/, ''), ...own, ...(usual !== name ? [SAME[name]!] : []), ...(listed ?? []),
-    ...(hint?.alternatives ?? []), ...last])];
+// Names of vertical fonts have an @ before them.
+export const plain = (family: string): string => family.trim().replace(/^@/, '').toLowerCase();
+
+// A font itself, and those that are meant to stand in for it.
+function alike(family: string, { substitutes }: SubstituteOptions): string[] {
+  const name = plain(family), usual = canonicalName(family);
+  return [family.trim().replace(/^@/, ''), ...(substitutes?.[name] ?? []), ...(usual !== name ? [SAME[name]!] : []),
+    ...(BY_NAME.get(usual) ?? BY_NAME.get(name) ?? [])];
 }
 
-// `Fonts.resolve` for whoever can tell which families there are.
-export function resolver(isThere: (family: string) => boolean, options?: SubstituteOptions): Fonts['resolve'] {
-  const known = new Map<string, string>();
-  return (family) => {
-    let found = known.get(family);
-    if (found === undefined) known.set(family, (found = candidates(family, options).find(isThere) ?? family));
-    return found;
-  };
+// Families to try for one that a document names, the best first. The first is the font itself.
+export function candidates(family: string, options: SubstituteOptions = {}): string[] {
+  const { alternatives = [], kind: said, script } = options.hints?.get(plain(family)) ?? {};
+  const listed = BY_NAME.get(canonicalName(family)) ?? BY_NAME.get(plain(family)), kind = said ?? kindByName(listed?.join() ?? family);
+  return [...new Set([...alike(family, options), ...alternatives.flatMap((name) => alike(name, options)),
+    ...(script ? OF_SCRIPT[script][kind === 'serif' ? 'serif' : 'sans'].split(', ') : []), ...OF_KIND[kind]])];
+}
+
+interface Choice {
+  readonly family: string;
+  readonly by: 'name' | 'table' | 'guess'; // it is the font itself, one meant to stand in for it, or any of its kind
+  readonly own: boolean;                   // because of what the document says
+}
+
+// Decides which of the families there are is used for one that a document names.
+export class Substitutes {
+  private readonly isThere: (family: string) => boolean;
+  private readonly options: SubstituteOptions;
+  private readonly known = new Map<string, Choice>();
+  private readonly shared: Substitutes | undefined;
+  private readonly document: DocumentFonts | undefined;
+
+  constructor(isThere: (family: string) => boolean, options: SubstituteOptions = {}, shared?: Substitutes, document?: DocumentFonts) {
+    this.isThere = isThere;
+    this.options = options;
+    this.shared = shared;
+    this.document = document;
+  }
+
+  readonly resolve = (family: string): string => this.choose(family).family;
+
+  isItself(family: string): boolean { return this.choose(family).by === 'name'; }
+
+  // Whether what the document says about a font changes anything: if not, all is as in the fonts for every document.
+  isOwn(family: string): boolean { return this.choose(family).own; }
+
+  kindOf(family: string): FontKind {
+    return (this.document?.hints ?? this.options.hints)?.get(plain(family))?.kind ?? kindByName(family);
+  }
+
+  private choose(family: string): Choice {
+    let choice = this.known.get(family);
+    if (!choice) this.known.set(family, (choice = this.shared ? this.withDocument(family, this.shared) : this.find(family, this.options)));
+    return choice;
+  }
+
+  private find(family: string, options: SubstituteOptions): Choice {
+    const found = candidates(family, options).find(this.isThere);
+    if (found === undefined) return { family, by: 'guess', own: false };
+    const by = [plain(family), canonicalName(family)].includes(found.toLowerCase()) ? 'name'
+      : alike(family, options).includes(found) ? 'table' : 'guess';
+    return { family: found, by, own: false };
+  }
+
+  // A font that is here goes before the one in the document, and that before others. Our table knows better than a hint
+  // what is as wide.
+  private withDocument(family: string, shared: Substitutes): Choice {
+    const usual = shared.choose(family), { hints, embedded } = this.document!, name = plain(family);
+    if (usual.by === 'name') return usual;
+    const own = embedded.get(name)?.[0]?.family;
+    if (own !== undefined && this.isThere(own)) return { family: own, by: 'name', own: true };
+    return usual.by === 'table' || !hints.has(name) ? usual : { ...shared.find(family, { ...this.options, hints }), own: true };
+  }
 }

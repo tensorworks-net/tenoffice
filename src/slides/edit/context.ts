@@ -10,7 +10,9 @@ import { rangeOf, type TextContext, type TextRange, type TextSelection } from '.
 import type { CharacterProps, ParagraphProps } from '../../core/text/properties.ts';
 import { isRichText, textLength, type RichText } from '../../core/text/text.ts';
 import type { Presentation, Slide } from '../model.ts';
-import { frameOf, paragraphOf, resolveDrawing, sheetOf, sheetOfLayout, sheetOfMaster, sheetOfNotes, stylesOf, type Sheet } from '../resolve/index.ts';
+import { frameOf, paragraphOf, resolveDrawing, sheetAt, stylesOf } from '../resolve/index.ts';
+
+export { sheetAt };
 
 // Selected slides, in the overview or beside the one that is edited.
 export interface SlideSelection {
@@ -22,19 +24,6 @@ export const selectSlides = (...indexes: readonly number[]): SlideSelection => (
 export function slidesIn({ slides }: Presentation, selection: SlideSelection): { readonly index: number; readonly path: Path; readonly slide: Slide }[] {
   const indexes = new Set(selection.slides.flatMap(({ path: [list, index] }) => (list === 'slides' && typeof index === 'number' && slides[index] ? index : [])));
   return [...indexes].sort((a, b) => a - b).map((index) => ({ index, path: ['slides', index], slide: slides[index]! }));
-}
-
-// The slide, layout, master or notes page that a path leads into, with what it stands on.
-export function sheetAt(presentation: Presentation, path: Path): Sheet | undefined {
-  const [list, key, part] = path;
-  if (list === 'slides') {
-    const slide = presentation.slides[key as number];
-    return slide && (part === 'notes' ? sheetOfNotes(presentation, slide) : sheetOf(presentation, slide));
-  }
-  if (list === 'layouts') return presentation.layouts[key as string] && sheetOfLayout(presentation, key as string);
-  if (list === 'masters') return presentation.masters[key as string] && sheetOfMaster(presentation, key as string);
-  const notesMaster = list === 'notesMaster' || list === 'handoutMaster' ? presentation[list] : undefined;
-  return notesMaster && { presentation, notesMaster, theme: presentation.themes[notesMaster.theme] ?? Object.values(presentation.themes)[0]!, colorMap: notesMaster.colorMap };
 }
 
 // The options for commands on drawings.

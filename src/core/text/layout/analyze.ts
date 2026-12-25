@@ -2,6 +2,7 @@
 // items, stretches of one formatting, font and direction, and those into pieces: words, runs of spaces, tabs, objects.
 // A line is a row of pieces. This is remembered for each paragraph, so laying it out again in another place is cheap.
 import type { Fonts, FontMetrics, TextOptions } from '../../fonts/fonts.ts';
+import { isItself } from '../../fonts/substitutes.ts';
 import { isSymbolFont, symbolFor } from '../../fonts/symbols.ts';
 import type { Font } from '../../paint/scene.ts';
 import type { LayoutInline, LayoutParagraph, ObjectPiece, TextStyle } from '../layout.ts';
@@ -142,7 +143,7 @@ const isSign = (code: number): boolean => code >= 0xf000 && code <= 0xf0ff;
 // beside others is for the signs only: PowerPoint gives it to the words after an arrow, too.
 export function symbolFamily({ font }: TextStyle, fonts: Fonts, signs = false): string | undefined {
   const family = signs ? font.symbol ?? font.latin : font.latin;
-  return isSymbolFont(family) && fonts.resolve(family) !== family ? family : undefined;
+  return isSymbolFont(family) && !isItself(family, fonts.resolve(family)) ? family : undefined;
 }
 
 export const hasEmphasis = ({ style }: Item): boolean => style.emphasis !== undefined && style.emphasis !== 'none';

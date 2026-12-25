@@ -1,13 +1,13 @@
 // Draws scenes on a canvas: in a page, in a worker, or in Node with a package that has one. The context's transform
 // says where the scene goes and how large, so `context.scale(zoom * devicePixelRatio, …)` comes first. Nothing outside
 // the canvas is drawn, so a caller that scrolls can paint the whole page each time.
-import { contentBounds, effectSource, intersection, intersects, isNowhere, itemBounds, transformRect, union } from './bounds.ts';
+import { contentBounds, effectsBounds, effectSource, intersection, intersects, isNowhere, itemBounds, pathBounds, transformRect } from './bounds.ts';
 import { type GroupItem, type ImageItem, invertMatrix, type Item, type PathItem, type Rect, type Scene } from './scene.ts';
 import { blendsInside, fadesAsOne } from './fading.ts';
 import { crisp } from './canvas/crisp.ts';
 import { applyEffects } from './canvas/effects.ts';
 import { filteredImage } from './canvas/filters.ts';
-import { composite, createLayer } from './canvas/layer.ts';
+import { composite, createLayer, layerOf } from './canvas/layer.ts';
 import { type Context, matrixOf, type Painter, type PaintOptions, scaleOf, setStroke, trace } from './canvas/painter.ts';
 import { fillWith, styleOf, withMask } from './canvas/style.ts';
 import { drawText } from './canvas/text.ts';
@@ -53,7 +53,7 @@ function drawPath(painter: Painter, item: PathItem): void {
   const { context } = painter;
   const { path, fill, stroke, rule } = painter.crisp ? crisp(item, matrixOf(context)) : item;
   trace(context, path);
-  if (fill) fillWith(painter, fill, rule);
+  if (fill) fillWith(painter, fill, pathBounds(path), rule);
   if (!stroke) return;
   setStroke(context, stroke);
   const style = styleOf(painter, stroke.paint);
@@ -61,7 +61,7 @@ function drawPath(painter: Painter, item: PathItem): void {
     context.strokeStyle = style;
     context.stroke();
   } else {
-    withMask(painter, itemBounds(item), stroke.paint, ({ context }) => {
+    withMask(painter, item, stroke.paint, ({ context }) => {
       trace(context, path);
       setStroke(context, stroke);
       context.stroke();

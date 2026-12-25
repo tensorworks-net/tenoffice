@@ -269,9 +269,9 @@ test('the last paragraph looks as the file says, though nothing ends it', () => 
 });
 
 test('groups in groups without end take no stack and little time', () => {
-  const start = performance.now();
+  const start = process.threadCpuUsage(); // not the time that passes, for others may be at work
   for (const source of ['{'.repeat(300_000), '{\\b '.repeat(100_000), '\\trowd\\cellx9\\intbl a\\cell\\row'.repeat(3000), 'a{\\footnote '.repeat(2000), '{\\field{\\*\\fldinst '.repeat(3000), '{\\shp{\\*\\shpinst{\\shptxt '.repeat(1000), "\\u9999?".repeat(50_000)]) read(`${source}a`);
-  expect(performance.now() - start).toBeLessThan(10_000);
+  expect(process.threadCpuUsage(start).user / 1000).toBeLessThan(10_000);
 });
 
 test('what a file does not say that it does as today is done as of old', () => {

@@ -15,8 +15,10 @@ import { allFamilyNames, glyphCountOf, NO_CHARACTERS, readAdvances, readCharacte
 export type { Glyph } from './shape.ts';
 export { FontError } from './sfnt.ts';
 
-// The fonts in a file. A collection has several, any other file one.
-export const readFonts = (data: Uint8Array): FontFile[] => openFonts(data).map((sfnt) => new FontFile(sfnt));
+// The fonts in a file. A collection has several, any other file one. `borrowed`: it came in a document, for whoever reads
+// that; `measures.embeddable` then says whether it may be passed on.
+export const readFonts = (data: Uint8Array, borrowed = false): FontFile[] =>
+  openFonts(data).map((sfnt) => new FontFile(sfnt, borrowed));
 
 const once = <T>(make: () => T): (() => T) => {
   let made: { readonly value: T } | undefined;
@@ -43,11 +45,11 @@ export class FontFile implements Shapeable {
   readonly advance: (glyph: number) => number; // in units of which `measures.unitsPerEm` make the font's size
   private readonly sfnt: Sfnt;
 
-  constructor(sfnt: Sfnt) {
+  constructor(sfnt: Sfnt, borrowed = false) {
     this.sfnt = sfnt;
     this.kind = sfnt.flavor;
     this.names = readNames(sfnt);
-    this.measures = readMeasures(sfnt);
+    this.measures = readMeasures(sfnt, borrowed);
     this.glyphCount = glyphCountOf(sfnt);
     this.advance = readAdvances(sfnt);
   }

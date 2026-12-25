@@ -1,0 +1,71 @@
+import { describe, expect, test } from 'vitest';
+import { tinyFont } from '../../../test/tiny-font.ts';
+import type { FontInfo, OfficeDocument } from '../document/document.ts';
+import { documentFonts, fontsFor } from './document-fonts.ts';
+import { fileFonts, heightsOf } from './file-fonts.ts';
+import { FontFile, readFonts } from './font-file.ts';
+import { isItself } from './substitutes.ts';
+
+const documentWith = (fonts: Record<string, FontInfo>, files: Record<string, Uint8Array> = {}): Pick<OfficeDocument, 'fonts' | 'media'> =>
+  ({ fonts, media: Object.fromEntries(Object.entries(files).map(([id, data]) => [id, { type: 'font/ttf', data }])) });
+const all = fileFonts(['Gelasio', 'Liberation Sans', 'Liberation Serif', 'Liberation Mono', 'Carlito']
+  .flatMap((family, i) => readFonts(tinyFont({ family, wider: 10 * i }))), { likeOffice: false });
+const at = (family: string) => ({ family, size: 10 });
+
+describe('what a document says about its fonts', () => {
+  test('stands in for one that is missing: the alternative and what is like it, or its kind', () => {
+    const fonts = fontsFor(documentWith({
+      'Foundry Form Sans': { alternative: 'Bell MT', family: 'swiss' }, Nobody: { panose: '02020603050405020304' },
+      Typed: { family: 'modern', pitch: 'fixed' }, Both: { alternative: 'Unheard Of; Liberation Mono' },
+    }), all);
+    expect(['Foundry Form Sans', 'Nobody', 'Typed', 'Both', 'Unknown'].map(fonts.resolve.bind(fonts)))
+      .toEqual(['Gelasio', 'Liberation Serif', 'Liberation Mono', 'Liberation Mono', 'Liberation Sans']);
+    expect(fonts.width('AV', at('Foundry Form Sans'))).toBe(all.width('AV', at('Gelasio')));
+  });
+  test('but our table knows better what is as wide', () =>
+    expect(fontsFor(documentWith({ Calibri: { alternative: 'Liberation Mono' } }), all).resolve('Calibri')).toBe('Carlito'));
+  test('nothing said, nothing new', () => {
+    expect(fontsFor({ media: {} }, all)).toBe(all);
+    expect(fontsFor(documentWith({ Arial: {}, Foo: { family: 'auto', pitch: 'variable', charset: '00', alternative: 'foo' } }), all)).toBe(all);
+  });
+  test('the same fonts as long as the document says the same', () => {
+    const document = documentWith({ Foo: { family: 'roman' } }), fonts = fontsFor(document, all);
+    expect(fonts).not.toBe(all);
+    expect(fontsFor({ ...document, media: {} }, all)).toBe(fonts);
+    expect(fontsFor(document, fonts)).toBe(fonts);
+    expect(fontsFor({ ...document, fonts: { ...document.fonts } }, all)).not.toBe(fonts);
+  });
+});
+
+describe('fonts in the file of a document', () => {
+  const data = tinyFont({ family: 'Anything', wider: 300 }), bold = tinyFont({ family: 'Anything', wider: 500 });
+  const document = documentWith({ House: { embedded: { regular: 'a', bold: 'b' } }, Broken: { embedded: { regular: 'c' }, family: 'roman' } },
+    { a: data, b: bold, c: data.slice(0, 20) });
+
+  test('are used where the font is missing, each face', () => {
+    const fonts = fontsFor(document, all), [file, boldFile] = [data, bold].map((each) => readFonts(each)[0]!);
+    expect(fonts.width('A', at('House'))).toBeCloseTo((file!.advance(file!.glyph(0x41)) / 1000) * 10, 9);
+    expect(fonts.width('A', { ...at('House'), bold: true })).toBeCloseTo((boldFile!.advance(boldFile!.glyph(0x41)) / 1000) * 10, 9);
+    expect(fonts.metrics(at('House')).ascent).toBeCloseTo(heightsOf(file!)[0]! * 10, 9);
+    expect(fonts.file!(at('House'))).toBeInstanceOf(FontFile);
+  });
+  test('under a name that no other document has', () => {
+    const name = fontsFor(document, all).resolve('House'), other = documentWith({ House: { embedded: { regular: 'a' } } }, { a: bold });
+    expect(name).toMatch(/^House [\da-f]{8}$/);
+    expect(isItself('House', name)).toBe(true);
+    expect(fontsFor(other, all).resolve('House')).not.toBe(name);
+    expect(documentFonts(document)!.embedded.get('house')).toMatchObject([{ family: name, weight: 'normal' }, { family: name, weight: 'bold' }]);
+  });
+  test('not where the font is here, nor if they are damaged', () => {
+    expect(fontsFor(documentWith({ Carlito: { embedded: { regular: 'a' } } }, { a: data }), all).resolve('Carlito')).toBe('Carlito');
+    expect(fontsFor(document, all).resolve('Broken')).toBe('Liberation Serif');
+  });
+  test('go into a PDF only if they may be edited with, not just looked at', () => {
+    const mayPassOn = (rights: number, borrowed: boolean) => readFonts(tinyFont({ family: 'X', rights }), borrowed)[0]!.measures.embeddable;
+    expect([0, 2, 4, 8].map((rights) => mayPassOn(rights, true))).toEqual([true, false, false, true]);
+    expect([0, 2, 4, 8].map((rights) => mayPassOn(rights, false))).toEqual([true, false, true, true]);
+    const viewOnly = documentWith({ House: { embedded: { regular: 'a' } } }, { a: tinyFont({ family: 'X', rights: 4 }) });
+    const [run] = fontsFor(viewOnly, all).shape!('A', at('House'));
+    expect(run!.face.measures.embeddable).toBe(false);
+  });
+});

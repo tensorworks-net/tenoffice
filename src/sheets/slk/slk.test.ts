@@ -47,6 +47,6 @@ test('the first font is that of cells that name none; defaults and colors come b
   expect(first.styles[NORMAL]?.format.font).toEqual({ font: { latin: 'Arial' }, size: 10 });
   expect(sheet!.defaults).toEqual({ baseColumnWidth: 10, rowHeight: 12.75 });
   expect(sheet!.grid.cell(0, 0)).toEqual({ value: 1 });
-  expect(sheet!.grid.cell(0, 1)?.format).toEqual({ font: { font: { latin: 'Arial' }, size: 12, color: { indexed: 10 } } });
+  expect(sheet!.grid.cell(0, 1)?.format).toEqual({ font: { size: 12, color: { indexed: 10 } } });
   expect(readSlk(writeSlk(first))).toEqual(first);
 });

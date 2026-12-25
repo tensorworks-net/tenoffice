@@ -64,17 +64,18 @@ function readAnchor(element: XmlElement): SheetAnchor {
   return element.name === 'xdr:oneCellAnchor' ? { from: point('xdr:from'), ...size } : { from: point('xdr:from'), to: point('xdr:to') };
 }
 
+export function writePoint(name: string, { cell, dx, dy }: CellPoint): XmlElement {
+  const { row = 0, column = 0 } = parseCell(cell) ?? {}, part = (inner: string, value: number): XmlElement => xml(`xdr:${inner}`, null, String(value));
+  return xml(name, null, part('col', column), part('colOff', fromEmu(dx)), part('row', row), part('rowOff', fromEmu(dy)));
+}
+
 export const writeSheetDrawings = (drawings: readonly SheetDrawing[], context: WriteContext): XmlElement => xml('xdr:wsDr', null, drawings.map((one) => {
   const { anchor, drawing, move, printed, macro, control } = one;
   const written = writeDrawing(drawing, 'xdr', context), data = xml('xdr:clientData', printed === false ? { fPrintsWithSheet: false } : null);
   const holder = macro && written.name !== 'mc:AlternateContent' && written.name !== 'xdr:contentPart' ? { ...written, attributes: { ...written.attributes, macro } } : written;
-  const point = (name: string, { cell, dx, dy }: CellPoint): XmlElement => {
-    const { row = 0, column = 0 } = parseCell(cell) ?? {}, part = (inner: string, value: number): XmlElement => xml(`xdr:${inner}`, null, String(value));
-    return xml(name, null, part('col', column), part('colOff', fromEmu(dx)), part('row', row), part('rowOff', fromEmu(dy)));
-  };
   const size = 'width' in anchor && xml('xdr:ext', { cx: fromEmu(anchor.width), cy: fromEmu(anchor.height) });
-  const element = 'to' in anchor ? xml('xdr:twoCellAnchor', { editAs: move === 'twoCell' ? undefined : move }, point('xdr:from', anchor.from), point('xdr:to', anchor.to), holder, data)
-    : 'from' in anchor ? xml('xdr:oneCellAnchor', null, point('xdr:from', anchor.from), size, holder, data)
+  const element = 'to' in anchor ? xml('xdr:twoCellAnchor', { editAs: move === 'twoCell' ? undefined : move }, writePoint('xdr:from', anchor.from), writePoint('xdr:to', anchor.to), holder, data)
+    : 'from' in anchor ? xml('xdr:oneCellAnchor', null, writePoint('xdr:from', anchor.from), size, holder, data)
       : xml('xdr:absoluteAnchor', null, xml('xdr:pos', { x: fromEmu(anchor.x), y: fromEmu(anchor.y) }), size, holder, data);
   return control === undefined ? element : xml('mc:AlternateContent', null, xml('mc:Choice', { Requires: 'a14' }, element), xml('mc:Fallback'));
 }));

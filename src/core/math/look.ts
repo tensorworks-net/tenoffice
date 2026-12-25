@@ -69,16 +69,19 @@ function drawingLook(element: XmlElement): CharacterProps {
   };
 }
 
+// The properties of text in an element, which Word and the others have under different names.
+export const propertiesIn = (element: XmlElement | undefined): XmlElement | undefined => child(element, 'w:rPr') ?? child(element, 'a:rPr');
+
 const known = new WeakMap<XmlElement, CharacterProps>();
 
 // Of a w:rPr, an a:rPr, or an m:ctrlPr, which holds one of them.
 export function readLook(element: XmlElement | undefined): CharacterProps | undefined {
   if (!element) return undefined;
   if (element.name === 'm:ctrlPr') {
-    const inner = child(element, 'w:rPr', 'a:rPr'), tracked = readTracked(elements(element));
+    const inner = propertiesIn(element), tracked = readTracked(elements(element));
     if (inner || !tracked) return readLook(inner);
     const [around] = elements(element);
-    return { ...readLook(child(around, 'w:rPr', 'a:rPr')), ...readLook({ ...around!, name: 'm:ctrlPr' }), ...tracked }; // one change may be in another
+    return { ...readLook(propertiesIn(around)), ...readLook({ ...around!, name: 'm:ctrlPr' }), ...tracked }; // one change may be in another
   }
   let look = known.get(element);
   if (!look) {
@@ -92,6 +95,8 @@ export function readLook(element: XmlElement | undefined): CharacterProps | unde
 // ---- tracked changes ----
 
 const TRACKED: Readonly<Record<string, 'inserted' | 'deleted'>> = { 'w:ins': 'inserted', 'w:del': 'deleted', 'w:moveTo': 'inserted', 'w:moveFrom': 'deleted' };
+
+export const isTracked = ({ name }: XmlElement): boolean => name in TRACKED;
 
 function readTracked(around: Iterable<XmlElement>): CharacterProps | undefined {
   let look: CharacterProps | undefined;

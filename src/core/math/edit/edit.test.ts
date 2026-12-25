@@ -95,6 +95,18 @@ describe('looks', () => {
     expect(text.match(/<w:color w:val="FF0000"\/>/g)).toHaveLength(3);
     expect(text).toContain('<m:ctrlPr><w:rPr>');
   });
+  test('the look of a structure goes on in what is typed after it, and is changed in parts', () => {
+    const red = after(at('x/y', [0], 0, 1), formatMath({ color: 'FF0000' }));
+    const typedAfter = after({ ...red, selection: at('', [0], 1).selection }, insertText('z')), sized = after(red, formatMath({ size: 20 }));
+    expect(equationText(typedAfter.equation)).toContain('<m:r><w:rPr><w:color w:val="FF0000"/></w:rPr><m:t>z</m:t></m:r>');
+    expect(equationText(sized.equation)).toContain('<m:ctrlPr><w:rPr><w:color w:val="FF0000"/><w:sz w:val="40"/><w:szCs w:val="40"/></w:rPr></m:ctrlPr>');
+  });
+  test('a structure that was inserted stays so', () => {
+    const inserted = '<m:ctrlPr><w:ins w:id="1" w:author="A"><w:rPr><w:color w:val="FF0000"/></w:rPr></w:ins></m:ctrlPr>';
+    const equation = readEquation(`<m:oMath><m:rad><m:radPr>${inserted}</m:radPr><m:deg/><m:e/></m:rad></m:oMath>`);
+    const changed = formatMath({ color: '0000FF' })({ equation, selection: at('', [0], 0, 1).selection });
+    expect(equationText(changed.equation)).toContain(inserted.replace('FF0000', '0000FF'));
+  });
   test('built and in a line', () => {
     const line = after(at('x^2/3', [0], 0), buildDown);
     expect(line.equation.lines[0]).toEqual([run('x^2/3')]);

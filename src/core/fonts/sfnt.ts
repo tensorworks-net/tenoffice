@@ -38,6 +38,15 @@ export function openFonts(file: Uint8Array): Sfnt[] {
   throw new FontError('Not a font');
 }
 
+// A font as `FontFace` takes it, without what an office document wraps around it.
+export function unwrapFont(file: Uint8Array): Uint8Array<ArrayBuffer> {
+  const data = new Uint8Array(file), view = viewOf(data);
+  openFonts(data);                                           // or a FontError
+  const signature = view.getUint32(0);
+  return signature === TRUETYPE || signature === APPLE || signature === OPENTYPE || signature === COLLECTION || signature === WOFF
+    ? data : unwrapEot(data, view);
+}
+
 function openTables(data: Uint8Array, view: DataView, start: number): Sfnt {
   const places = new Map<string, readonly [start: number, length: number]>();
   for (let i = 0, at = start + 12; i < view.getUint16(start + 4) && at + 16 <= data.length; i++, at += 16)
@@ -70,7 +79,7 @@ function tables<P>(isCff: boolean, places: ReadonlyMap<string, P>, read: (place:
 }
 
 // Embedded OpenType, which PowerPoint calls .fntdata. That it may be compressed (MicroType Express) is not supported.
-function unwrapEot(data: Uint8Array, view: DataView): Uint8Array {
+function unwrapEot(data: Uint8Array, view: DataView): Uint8Array<ArrayBuffer> {
   const size = view.getUint32(4, true), flags = view.getUint32(12, true), start = data.length - size;
   if (flags & 0x4) throw new FontError('The embedded font is compressed in a way that is not supported');
   const font = data.slice(Math.max(0, start), start + size);

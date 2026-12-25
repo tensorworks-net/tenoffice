@@ -99,4 +99,13 @@ test('cells of a spreadsheet go into the cells of a table', async () => {
 
 test('RTF, where there is nothing better', async () => {
   expect(shown(await pasted({ 'text/rtf': '{\\rtf1\\ansi x{\\b y}}', 'text/plain': 'z' }))).toBe('axyb\nc');
+  expect(shown(await pasted({ 'text/rtf': '{\\rtf1\\ansi x\\par y}' }))).toBe('ax\nyb\nc');
+});
+
+test('a copy as RTF comes back, and only what was selected of its last paragraph', async () => {
+  const from = document([paragraph('Title', { style: 'H1' }), paragraph([run('é你 '), run('b', { bold: true })]), table([['1', '2']]), paragraph('end')], { styles: { Normal: normal, H1: heading } });
+  const rtf = toClipboard(copy(from, at(from, '[Title', 'en]d'))!)['text/rtf']!, after = await pasted({ 'text/rtf': rtf }, 'useStyles', '|c');
+  expect(rtf).toMatch(/^[\0-\x7f]*$/);
+  expect(shown(after)).toBe('ab\nTitle\né你 b\n[1|2]\nenc');
+  expect([block(after, 1).props.style, block(after, 2).content.map(({ props }) => props.bold ?? false)]).toEqual(['H1', [false, true]]);
 });

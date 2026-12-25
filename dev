@@ -5,12 +5,12 @@
 #   ./dev test [vitest arguments]       run the tests, e.g. ./dev test src/word
 #   ./dev node tools/x.ts [arguments]   run a script (test/*.corpus.ts: as a long job)
 #   ./dev long <command>                run it as a long job: with low priority, when one of the few places for them is free
-#                                       It is ended after 20 minutes, or TENOFFICE_MINUTES
 #   ./dev queue                         what is running and waiting
 #   ./dev install                       after a change to package.json; brings the lockfile back
 #   ./dev pull <remote path> [local]    copy a file (a rendering, say) here; keep them small, the local disk is full
 #   ./dev <anything else>               run it in the repository directory there
 #
+# Everything is ended after 20 minutes, or TENOFFICE_MINUTES, and may take 4 GB, or TENOFFICE_MEMORY=6G.
 # TENOFFICE_HOST picks the server (default server1; the other is server2), TENOFFICE_TREE another copy of the tree there (default repo).
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -33,10 +33,17 @@ sync() {
 remote() {
   local command
   printf -v command '%q ' "$@"
-  # Everything runs in one slice, which has a limit on each server (~/.config/systemd/user/tenoffice.slice).
-  ssh "${ssh_options[@]}" "$host" "cd ~/tenoffice/$tree && export PATH=\$PWD/node_modules/.bin:\$HOME/tenoffice/opt/bin:\$HOME/tenoffice/opt/node/bin:\$HOME/.bun/bin:/usr/local/bin:\$PATH && systemd-run --user --scope --quiet --slice=tenoffice $command"
+  # Everything runs in one slice, which has a limit on each server (~/.config/systemd/user/tenoffice.slice), and has one of
+  # its own as well: a script that runs away would slow down everybody else's.
+  # The shell there stays until the end (exit), or else ssh would report what was killed as 255, a lost connection.
+  ssh "${ssh_options[@]}" "$host" "cd ~/tenoffice/$tree && export PATH=\$PWD/node_modules/.bin:\$HOME/tenoffice/opt/bin:\$HOME/tenoffice/opt/node/bin:\$HOME/.bun/bin:/usr/local/bin:\$PATH && systemd-run --user --scope --collect --quiet --slice=tenoffice $limits $command; exit \$?" && return
+  local code=$?
+  case $code in 137|143) echo "ENDED before it was done: it took more than ${TENOFFICE_MEMORY:-4G} of memory or ${TENOFFICE_MINUTES:-20} minutes" >&2 ;; esac
+  return $code
 }
-queued() { remote env TENOFFICE_MINUTES="${TENOFFICE_MINUTES:-20}" TENOFFICE_MEMORY="${TENOFFICE_MEMORY:-4G}" tools/queue.sh "$@"; }
+limits="-p MemoryMax=${TENOFFICE_MEMORY:-4G} -p RuntimeMaxSec=${TENOFFICE_MINUTES:-20}m"
+# Waiting does not count, so the queue sets the limits when a job begins.
+queued() { local limits=''; remote env TENOFFICE_MINUTES="${TENOFFICE_MINUTES:-20}" TENOFFICE_MEMORY="${TENOFFICE_MEMORY:-4G}" tools/queue.sh "$@"; }
 reach() { # for commands that may simply be run again if the server could not be reached, which ssh reports as 255
   local attempt code
   for attempt in 1 2 3 4; do

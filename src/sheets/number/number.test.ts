@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { builtinCode, builtinId, formatValue, generalText, isDateCode, localCode, shortDateCode } from './index.ts';
+import { builtinCode, builtinId, formatValue, generalText, isDateCode, localCode, placeOf, shortDateCode } from './index.ts';
 
 const show = (value: number | string | boolean, code: string, options?: Parameters<typeof formatValue>[2]) => formatValue(value, code, options).text;
 
@@ -85,7 +85,8 @@ test('codes that make no sense show something', () => {
 test('formats that files know by number', () => {
   expect(builtinCode(10)).toBe('0.00%');
   expect(builtinId('0.00%')).toBe(10);
-  expect(builtinCode(31, 'ja-JP')).toBe('yyyy"年"m"月"d"日"');
+  expect([builtinCode(31, 'ja-JP'), builtinCode(31), builtinCode(32), builtinCode(57), builtinCode(68), builtinCode(68, 'th-TH')]).toEqual(['yyyy"年"m"月"d"日"', 'm/d/yyyy', 'h:mm:ss', 'm/d/yyyy', '0.00%', 't0.00%']);
+  expect([builtinCode(27, placeOf(134)), builtinCode(27, placeOf(0))]).toEqual(['yyyy"年"m"月"', 'm/d/yyyy']);
   expect([shortDateCode('de-DE'), shortDateCode('en-GB'), localCode('m/d/yyyy h:mm', 'de-DE'), localCode('0', 'de-DE')]).toEqual(['d.m.yyyy', 'dd/mm/yyyy', 'd.m.yyyy h:mm', '0']);
 });
 

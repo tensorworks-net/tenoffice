@@ -81,6 +81,7 @@ ECMA-376 part 1 §17, as Word does it according to [MS-OI29500], and where those
 - [x] STYLEREF in headers and footers: the first or last on the page, or the one before; its text or its number
 - [x] LISTNUM, AUTONUM, AUTONUMLGL, AUTONUMOUT, for which files hold no result
 - [~] All others show the result they were saved with, PAGEREF and tables of contents too, as in Word until they are updated
+- [x] Links in tables of contents, and what REF and PAGEREF say, do not look like links, though their style says so (`resolve/links.ts`)
 - [x] Field codes instead of results, as an option
 
 ## Views

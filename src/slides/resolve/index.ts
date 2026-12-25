@@ -5,6 +5,7 @@ import { asListStyle, cascadeCharacter, cascadeParagraph } from '../../core/draw
 import { fontOf } from '../../core/drawing/paint/look.ts';
 import { OFFICE_THEME } from '../../core/drawing/office-theme.ts';
 import type { ColorMap, Theme } from '../../core/drawing/theme.ts';
+import type { Path } from '../../core/document/op.ts';
 import type { CharacterProps, ParagraphProps } from '../../core/text/properties.ts';
 import { textLength } from '../../core/text/text.ts';
 import { defaultNotesMaster } from '../create.ts';
@@ -15,6 +16,7 @@ import { remember } from './remember.ts';
 // only for the notes page, whose master is `notesMaster`.
 export interface Sheet {
   readonly presentation: Presentation;
+  readonly path: Path;                     // where that whose own shapes are shown is in the presentation: ['slides', 3]
   readonly slide?: Slide;
   readonly layout?: Layout;
   readonly master?: Master;
@@ -27,28 +29,46 @@ export interface Sheet {
 const withOverride = remember((theme: Theme, override: Partial<Theme> | undefined): Theme => (override ? { ...theme, ...override } : theme));
 const themeOf = ({ themes }: Presentation, id: string | undefined): Theme => themes[id ?? ''] ?? Object.values(themes)[0] ?? OFFICE_THEME;
 
+// The slide, layout, master or notes page that a path leads into.
+export function sheetAt(presentation: Presentation, [list, key, part]: Path): Sheet | undefined {
+  if (list === 'slides') {
+    const slide = presentation.slides[key as number];
+    return slide && (part === 'notes' ? sheetOfNotes(presentation, slide) : sheetOf(presentation, slide));
+  }
+  if (list === 'layouts') return presentation.layouts[key as string] && sheetOfLayout(presentation, key as string);
+  if (list === 'masters') return presentation.masters[key as string] && sheetOfMaster(presentation, key as string);
+  const notesMaster = list === 'notesMaster' || list === 'handoutMaster' ? presentation[list] : undefined;
+  return notesMaster && { presentation, path: [list!], notesMaster, theme: themeOf(presentation, notesMaster.theme), colorMap: notesMaster.colorMap };
+}
+
+// A slide that is not in the presentation as it is, for it is being changed, counts as the one there with its id.
+const pathOf = ({ slides }: Presentation, slide: Slide): Path => {
+  const index = slides.indexOf(slide);
+  return ['slides', index < 0 ? slides.findIndex(({ id }) => id === slide.id) : index];
+};
+
 export const sheetOf = (presentation: Presentation, slide: Slide): Sheet => sheets(slide, presentation);
 const sheets = remember((slide: Slide, presentation: Presentation): Sheet => {
   const below = presentation.layouts[slide.layout] ? sheetOfLayout(presentation, slide.layout) : sheetOfMaster(presentation, presentation.masterOrder[0] ?? '');
-  return { ...below, slide, theme: withOverride(below.theme, slide.theme), colorMap: slide.colorMap ?? below.colorMap };
+  return { ...below, path: pathOf(presentation, slide), slide, theme: withOverride(below.theme, slide.theme), colorMap: slide.colorMap ?? below.colorMap };
 });
 
 // A layout's own colors hold for the slides that stand on it too.
 export function sheetOfLayout(presentation: Presentation, id: string): Sheet {
   const layout = presentation.layouts[id], below = sheetOfMaster(presentation, layout?.master ?? '');
-  return layout ? { ...below, layout, theme: withOverride(below.theme, layout.theme), colorMap: layout.colorMap ?? below.colorMap } : below;
+  return layout ? { ...below, path: ['layouts', id], layout, theme: withOverride(below.theme, layout.theme), colorMap: layout.colorMap ?? below.colorMap } : below;
 }
 
 export function sheetOfMaster(presentation: Presentation, id: string): Sheet {
   const master = presentation.masters[id];
-  return { presentation, ...(master && { master }), theme: themeOf(presentation, master?.theme), colorMap: master?.colorMap ?? {} };
+  return { presentation, path: ['masters', id], ...(master && { master }), theme: themeOf(presentation, master?.theme), colorMap: master?.colorMap ?? {} };
 }
 
 const notesMasterFor = remember((presentation: Presentation) => presentation.notesMaster ?? defaultNotesMaster(presentation));
 export function sheetOfNotes(presentation: Presentation, slide: Slide): Sheet {
   const { notes } = slide, notesMaster = notesMasterFor(presentation);
   return {
-    presentation, slide, notesMaster, ...(notes && { notes }),
+    presentation, path: notes ? [...pathOf(presentation, slide), 'notes'] : ['notesMaster'], slide, notesMaster, ...(notes && { notes }),
     theme: withOverride(themeOf(presentation, notesMaster.theme), notes?.theme), colorMap: notes?.colorMap ?? notesMaster.colorMap,
   };
 }

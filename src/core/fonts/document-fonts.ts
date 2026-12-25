@@ -1,0 +1,93 @@
+// What a document says about the fonts it uses: what to take for one that is missing, and those that are in its file.
+//
+//   const own = fontsFor(document, fonts);    // for its layout and for painting it
+//
+// For a canvas the fonts in the file have to be loaded into the page before that, each `new FontFace(family, data, {
+// weight, style })` of `documentFonts(document)?.embedded`.
+import type { FontInfo, OfficeDocument } from '../document/document.ts';
+import { crc32 } from '../package/checksum.ts';
+import type { Fonts } from './fonts.ts';
+import { FontError, unwrapFont } from './sfnt.ts';
+import { canonicalName, type EastAsianScript, type FontHint, type FontKind, kindByPanose, plain } from './substitutes.ts';
+
+export interface DocumentFonts {
+  readonly hints: ReadonlyMap<string, FontHint>;                    // by family, in small letters
+  readonly embedded: ReadonlyMap<string, readonly EmbeddedFace[]>;
+}
+
+// Named as `FontFace` wants it. The family has a name of its own: another document may have the same with other letters.
+export interface EmbeddedFace {
+  readonly family: string;
+  readonly weight: 'normal' | 'bold';
+  readonly style: 'normal' | 'italic';
+  readonly data: Uint8Array<ArrayBuffer>;
+}
+
+type Source = Pick<OfficeDocument, 'fonts' | 'media'>;
+
+// `Fonts` for one document. They share what they know with those for all, and are the same object if the document says
+// nothing, or nothing new since the last time.
+export function fontsFor(document: Source, fonts: Fonts): Fonts {
+  const own = documentFonts(document);
+  return (own && fonts.with?.(own)) ?? fonts;
+}
+
+const known = new WeakMap<object, { readonly own: DocumentFonts | undefined }>();
+
+export function documentFonts({ fonts, media }: Source): DocumentFonts | undefined {
+  if (!fonts) return undefined;
+  let found = known.get(fonts);
+  if (!found) known.set(fonts, (found = { own: collect(fonts, media) }));
+  return found.own;
+}
+
+function collect(fonts: Readonly<Record<string, FontInfo>>, media: Source['media']): DocumentFonts | undefined {
+  const hints = new Map<string, FontHint>(), embedded = new Map<string, readonly EmbeddedFace[]>();
+  for (const [name, info] of Object.entries(fonts)) {
+    const hint = hintOf(name, info), faces = facesOf(name, info, media);
+    if (hint) hints.set(plain(name), hint);
+    if (faces.length) embedded.set(plain(name), faces);
+  }
+  return hints.size || embedded.size ? { hints, embedded } : undefined;
+}
+
+// ---- hints ----
+
+const KINDS: Readonly<Partial<Record<NonNullable<FontInfo['family']>, FontKind>>> = { roman: 'serif', swiss: 'sans', script: 'script' };
+const SYMBOLS = 0x02;
+const SCRIPTS: Readonly<Record<number, EastAsianScript>> = { 0x80: 'Jpan', 0x81: 'Hang', 0x82: 'Hang', 0x86: 'Hans', 0x88: 'Hant' };
+
+function hintOf(name: string, { alternative, panose = '', charset, family, pitch }: FontInfo): FontHint | undefined {
+  const characters = Number.parseInt(charset ?? '', 16), script = SCRIPTS[characters];
+  const alternatives = (alternative ?? '').split(/[,;]/).map((other) => other.trim())
+    .filter((other) => other && canonicalName(other) !== canonicalName(name));
+  // Fonts of East Asia are of one width, or say so, without looking like a typewriter's.
+  const isMono = !script && (pitch === 'fixed' || (family === 'modern' && pitch !== 'variable'));
+  const kind = characters === SYMBOLS ? 'symbol' : kindByPanose((panose.match(/../g) ?? []).map((byte) => Number.parseInt(byte, 16)))
+    ?? (isMono ? 'mono' : family && KINDS[family]);
+  return alternatives.length || kind || script
+    ? { ...(alternatives.length && { alternatives }), ...(kind && { kind }), ...(script && { script }) } : undefined;
+}
+
+// ---- fonts in the file ----
+
+const SLOTS = [['regular', 'normal', 'normal'], ['bold', 'bold', 'normal'], ['italic', 'normal', 'italic'],
+  ['boldItalic', 'bold', 'italic']] as const;
+
+function facesOf(name: string, { embedded = {} }: FontInfo, media: Source['media']): EmbeddedFace[] {
+  const files = SLOTS.flatMap(([slot, weight, style]) => {
+    const data = media[embedded[slot] ?? '']?.data, plainData = data && unpacked(data);
+    return plainData ? [{ weight, style, data: plainData }] : [];
+  });
+  const mark = files.reduce((sum, { data }) => (sum ^ crc32(data)) >>> 0, 0).toString(16).padStart(8, '0');
+  return files.map((file) => ({ family: `${name} ${mark}`, ...file }));
+}
+
+function unpacked(data: Uint8Array): Uint8Array<ArrayBuffer> | undefined {
+  try {
+    return unwrapFont(data);
+  } catch (error) {
+    if (error instanceof FontError || error instanceof RangeError) return undefined; // damaged, or packed as we cannot read it
+    throw error;
+  }
+}

@@ -7,6 +7,7 @@ import { solid } from '../../core/paint/scene.ts';
 import type { LayoutInline, TextStyle } from '../../core/text/layout.ts';
 import type { CharacterProps, Revision, TabStop } from '../../core/text/properties.ts';
 import { inlineLength, type Embed, type Paragraph } from '../../core/text/text.ts';
+import { withoutStyle } from '../resolve/index.ts';
 import type { ClearingBreak, FieldStart, FormField, InlineDrawing, Note, WordEmbed } from '../model.ts';
 import { fieldName, pageField } from './fields.ts';
 import type { PageFacts } from './format.ts';
@@ -22,6 +23,7 @@ export interface InlineContext {
   readonly ownNumber?: string;             // of the note this text is in
   // what fields that number say, by where they start in its content
   readonly numbers?: (paragraph: number) => ReadonlyMap<number, string> | undefined;
+  readonly plainLinks?: (paragraph: number) => ReadonlySet<number> | undefined; // what is not to look like a link though its style says so
   readonly indents: number;                // what they take off the width of the column
   // puts equations where their letters are, if there is what it takes
   readonly equations?: (inlines: readonly LayoutInline[], width: number | undefined) => EquationsSet;
@@ -50,11 +52,11 @@ export function buildInlines(paragraphs: readonly Paragraph[], context: InlineCo
   const { markup } = context;
 
   for (const [index, { content, mark }] of paragraphs.entries()) {
-    const numbers = context.numbers?.(index);
+    const numbers = context.numbers?.(index), links = context.plainLinks?.(index);
     let place = -1;
     for (const inline of content) {
       place++;
-      const { props } = inline, { style: plain, hidden: unseen } = context.style(props);
+      const { props } = inline, { style: plain, hidden: unseen } = context.style(links?.has(place) ? withoutStyle(props) : props);
       const style = markup === 'all' && isChanged(props) ? markedStyle(plain, props) : plain;
       const hidden = unseen || !isShown(props, markup) || covered > 0;
       if (inline.text !== undefined) {

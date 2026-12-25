@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import type { Op } from '../../core/document/op.ts';
 import type { GridEdit } from '../grid.ts';
-import type { Sheet, Workbook } from '../model.ts';
+import type { Sheet, SheetDrawing, Workbook } from '../model.ts';
 import { parseCell } from '../refs.ts';
 import { shiftReferences, type SheetEdit } from '../shift.ts';
 import { editWorkbook, SharedWorkbook } from './index.ts';
@@ -228,6 +228,30 @@ test('a condition whose cells are all gone has them again when they come back', 
   bob!.commit([edit({ insert: 'rows', at: 0, count: 1 })]);
   ann!.toggle([1], true);
   expect(sync(ann!, bob!).sheets[0]!.conditions).toMatchObject([{ ranges: 'B3', rule: { formulas: ['A2>$C$2'] } }]);
+});
+
+test('pictures and notes that keep their size do so when rows come in below their beginning', () => {
+  const anchor = (from: string, to: string) => ({ from: { cell: from, dx: 0, dy: 0 }, to: { cell: to, dx: 0, dy: 0 } });
+  const picture = (move: SheetDrawing['move']): SheetDrawing =>
+    ({ anchor: anchor('A2', 'C5'), drawing: { type: 'shape' } as never, ...(move && { move }) });
+  const [ann, bob] = people(workbook([sheet('S', {}, {
+    drawings: [picture(undefined), picture('oneCell'), picture('absolute')],
+    comments: [{ id: 'c', cell: 'A2', text: { blocks: [] }, box: anchor('B2', 'C5') }],
+  })]));
+  const places = ({ sheets: [{ drawings = [], comments = [] } = sheet('')] }: Workbook): string[] =>
+    [...drawings.map((item) => item.anchor), comments[0]!.box!].map((one) => ('to' in one ? `${one.from.cell}:${one.to.cell}` : ''));
+  ann!.commit([edit({ insert: 'rows', at: 2, count: 2 })]);
+  expect(places(sync(ann!, bob!))).toEqual(['A2:C7', 'A2:C5', 'A2:C5', 'B2:C5']);
+  bob!.commit([edit({ insert: 'rows', at: 0, count: 1 })]);
+  expect(places(sync(ann!, bob!))).toEqual(['A3:C8', 'A3:C6', 'A2:C5', 'B3:C6']);
+  ann!.commit([
+    { path: ['sheets', 0, 'drawings', 1, 'move'], set: undefined },
+    { path: ['sheets', 0, 'drawings', 0, 'move'], set: 'absolute' },
+    { path: ['sheets', 0, 'drawings', 2, 'move'], set: 'oneCell' },
+  ]);
+  expect(places(sync(ann!, bob!))).toEqual(['A3:C8', 'A3:C6', 'A2:C5', 'B3:C6']);
+  bob!.commit([edit({ delete: 'rows', at: 3, count: 1 })]);
+  expect(places(sync(ann!, bob!))).toEqual(['A3:C8', 'A3:C5', 'A2:C5', 'B3:C6']);
 });
 
 test('whole columns stay whole, and what only ends at the edge does not become whole', () => {

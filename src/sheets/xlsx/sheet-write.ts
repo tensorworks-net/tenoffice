@@ -1,4 +1,5 @@
 // One sheet with the parts that belong to it, into a package.
+import type { ColorContext } from '../../core/color.ts';
 import type { Warning } from '../../core/document/document.ts';
 import type { Drawing } from '../../core/drawing/model.ts';
 import { forPart, relateMedia, type WriteContext } from '../../core/drawing/ooxml/context.ts';
@@ -16,6 +17,7 @@ import { writeFilter, writeSort } from './filters.ts';
 import { SHEETS, sheetPart, tablePart, THREADS_URI, TYPES } from './names.ts';
 import { fitsPage, writePage } from './page.ts';
 import { writeHeaderPictures } from './header-pictures.ts';
+import { splitDrawings, withoutControls } from './old-controls.ts';
 import { writePivotTable } from './pivots.ts';
 import { newPivotTable } from './pivot-new.ts';
 import { SPARKLINES, writeSparklines } from './sparklines.ts';
@@ -30,6 +32,7 @@ export interface SheetWriteContext {
   readonly drawing: WriteContext;
   readonly styles: StyleWriter;
   readonly cells: Omit<CellSource, 'grid' | 'tableAt'>;
+  readonly colors: ColorContext;
   readonly number: number;                                     // of the sheet, for the names of its part
   readonly index: number;                                      // of the sheet, for the names of the others
   readonly isActive: boolean;
@@ -44,7 +47,9 @@ const OTHER_IDS = 2048;                     // sheets have the thousand after th
 export function writeSheet(sheet: Sheet, context: SheetWriteContext): void {
   const { target, styles, number, index, restore } = context, type = sheet.type ?? 'worksheet', { root } = SHEETS[type], { package: file } = context.drawing;
   const part = sheetPart(type, number, target.extension), drawing = forPart(context.drawing, part), differential = (format: Parameters<StyleWriter['differential']>[0]): number => styles.differential(format);
-  const { grid, filter, defaults, page, comments = [], drawings = [], tables = [] } = sheet, kept = restore(sheet.extra, part);
+  const { grid, filter, defaults, page, comments = [], tables = [] } = sheet, before = restore(sheet.extra, part), vmlPart = file.relationship(part, attribute(child(child(before, root), 'x:legacyDrawing'), 'r:id'))?.target;
+  const oldVml = vmlOf(vmlPart), { drawn: drawings, vml, gone, moved } = splitDrawings(sheet.drawings ?? [], oldVml, number, context.colors);
+  const kept = before && withoutControls(before, gone, moved);
 
   // Names go by the number of the sheet, unless a chart's own drawing or a part that is kept has that name.
   const free = (name: string, extension: string): string => {
@@ -98,7 +103,8 @@ export function writeSheet(sheet: Sheet, context: SheetWriteContext): void {
     tableIds.length > 0 && xml('x:tableParts', { count: tableIds.length }, tableIds.map((id) => xml('x:tablePart', { 'r:id': id }))), extensions);
   // What a kind of sheet cannot have is left out: a chart has no cells
   const allowed = { ...element, children: element.children.filter((node) => isElement(node) && ORDER[root]!.includes(node.name)) };
-  const merged = mergeExtra(allowed, kept), whole = vmlId === undefined ? merged : { ...merged, children: [...merged.children.filter((node) => !isElement(node) || node.name !== 'x:legacyDrawing'), xml('x:legacyDrawing', { 'r:id': vmlId })] };
+  const merged = mergeExtra(allowed, kept), others = merged.children.filter((node) => !isElement(node) || node.name !== 'x:legacyDrawing');
+  const whole = { ...merged, children: vmlId === undefined ? others : [...others, xml('x:legacyDrawing', { 'r:id': vmlId })] };
   target.sheet(file, part, TYPES[type], sorted(whole), { ...context.cells, grid, tableAt: tableFinder(tables) });
 
   function writeDrawings(): string {
@@ -116,13 +122,16 @@ export function writeSheet(sheet: Sheet, context: SheetWriteContext): void {
 
   // The boxes of notes, together with other things of VML that the file had: they are in one part.
   function writeVmlPart(): string | undefined {
-    const before = file.relationship(part, attribute(child(child(kept, root), 'x:legacyDrawing'), 'r:id'))?.target;
-    if (!comments.length && before === undefined) return undefined;
-    const data = before === undefined ? undefined : file.data(before), old = data && parseVml(decodeXml(data));
-    if (before !== undefined && (!old || !comments.length)) return file.relate(part, 'vmlDrawing', before);
-    const name = before ?? free('drawings/vmlDrawing', 'vml');
-    file.set(name, TYPES.vml, writeVml(writeBoxes(comments, old, number)));
+    if (!comments.length && vml === oldVml) return vmlPart === undefined ? undefined : file.relate(part, 'vmlDrawing', vmlPart);
+    if (!comments.length && !vml) return void file.delete(vmlPart!);
+    const name = vmlPart ?? free('drawings/vmlDrawing', 'vml');
+    file.set(name, TYPES.vml, writeVml(writeBoxes(comments, vml, number)));
     return file.relate(part, 'vmlDrawing', name);
+  }
+
+  function vmlOf(name: string | undefined): XmlElement | undefined {
+    const data = name === undefined ? undefined : file.data(name);
+    return data && parseVml(decodeXml(data));
   }
 }
 

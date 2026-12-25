@@ -3,7 +3,7 @@
 import { html } from '../../core/html/write.ts';
 import { symbolText } from '../../core/fonts/symbols.ts';
 import { toMathML } from '../../core/math/mathml.ts';
-import { parseXml, type XmlNode } from '../../core/package/xml.ts';
+import { isElement, parseXml, type XmlElement, type XmlNode } from '../../core/package/xml.ts';
 import type { CharacterProps, Hyperlink, Revision } from '../../core/text/properties.ts';
 import { isParagraph, type Inline, type RichText } from '../../core/text/text.ts';
 import { linkOf } from '../fields/instruction.ts';
@@ -124,9 +124,13 @@ const unsized = ({ size: _, sizeComplex: _1, ...props }: CharacterProps): Charac
 
 const revisionOf = ({ author, date, utc }: Revision): Readonly<Record<string, string>> => ({ ...(author && { cite: `mailto:${encodeURIComponent(author)}`, title: author }), ...((utc ?? date) && { datetime: (utc ?? date)! }) });
 
+// HTML knows the elements of formulas by their bare names.
+const withoutPrefix = (element: XmlElement): XmlElement =>
+  ({ ...element, name: element.name.replace(/^math:/, ''), children: element.children.map((child) => (isElement(child) ? withoutPrefix(child) : child)) });
+
 function mathOf({ omml, display }: MathEmbed): XmlNode[] {
   try {
-    const math = toMathML(parseXml(omml));
+    const math = withoutPrefix(toMathML(parseXml(omml)));
     return [{ ...math, attributes: { ...math.attributes, ...(display && { display: 'block' }) } }];
   } catch {
     return [];

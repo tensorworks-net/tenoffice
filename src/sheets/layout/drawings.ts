@@ -2,7 +2,7 @@
 import { sizeOf } from '../../core/drawing/edit/media.ts';
 import type { ColorContext } from '../../core/color.ts';
 import type { Chart } from '../../core/chart/model.ts';
-import type { Drawing, Frame } from '../../core/drawing/model.ts';
+import type { Drawing, Frame, ImageFill } from '../../core/drawing/model.ts';
 import { paintDrawing } from '../../core/drawing/paint/drawing.ts';
 import type { DrawingEnvironment } from '../../core/drawing/paint/environment.ts';
 import { paintingWith } from '../../core/drawing/paint/load.ts';
@@ -50,7 +50,7 @@ export function frameOfDrawing({ anchor, drawing }: SheetDrawing, geometry: Shee
 // Those that can be seen, from the lowest to the highest. The shapes of form controls say that they are hidden: programs that
 // do not know controls are not to show them.
 export const placedDrawings = ({ drawings = [] }: Pick<Sheet, 'drawings'>, geometry: SheetGeometry): PlacedDrawing[] => drawings.flatMap((item): PlacedDrawing[] => {
-  if (item.drawing.hidden && !item.control) return [];
+  if (item.drawing.hidden && !item.control && !item.image) return [];
   const frame = frameOfDrawing(item, geometry);
   return frame.width > 0 || frame.height > 0 ? [{ item, frame }] : [];
 });
@@ -95,6 +95,9 @@ const sameFrame = (a: Frame, b: Frame): boolean => a.x === b.x && a.y === b.y &&
 
 const chartsIn = (drawing: Drawing): Chart[] => (drawing.type === 'chart' ? [drawing.chart] : drawing.type === 'group' ? drawing.children.flatMap(chartsIn) : []);
 
+// How something looked that only the program knows that made it.
+const pictureOf = ({ id, frame }: Drawing, image: ImageFill): Drawing => ({ type: 'picture', id, ...(frame && { frame }), image });
+
 // The same scene as before if nothing has changed. `geometry` tells which rows and columns charts leave out.
 export function paintDrawings(
   workbook: Workbook, index: number, drawings: readonly PlacedDrawing[], geometry: SheetGeometry | undefined, environment: SheetEnvironment,
@@ -113,7 +116,7 @@ export function paintDrawings(
     if (known && known.by === by && known.state === state && sameFrame(known.frame, frame) && charts.every((chart, i) => chart === known.charts[i])) return known.scene;
     const chart: DrawingEnvironment['chart'] = (value, width, height, given) => environment.charts?.(withCells(value, context), width, height, { ...given, formatNumber }) ?? [];
     const over = control && paintControl(now, control, frame, looks), { hidden: _, ...shown } = now;
-    const under = over && shown.type === 'shape' ? { ...shown, text: { blocks: [] } } : control ? shown : now;
+    const under = over && shown.type === 'shape' ? { ...shown, text: { blocks: [] } } : item.image ? pictureOf(now, item.image) : control ? shown : now;
     const scene = [...paintDrawing(under, { ...by, chart }, frame), ...(over ?? [])];
     painted.set(drawing, { by, charts, state, frame, scene });
     return scene;

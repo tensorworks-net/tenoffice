@@ -12,8 +12,8 @@ import type { CharacterProps, ParagraphProps, Spacing } from '../../core/text/pr
 import { blockLength, isParagraph, type Block, type Paragraph, type RichText } from '../../core/text/text.ts';
 import { frameOf, type Note, type SectionProps, type Table, type WordDocument } from '../model.ts';
 import {
-  formatNumber, labelsOf, resolveNumber, resolveParagraph, resolveRun, resolveTable, shadingColor, styleSheet,
-  type Label, type Place, type ResolvedParagraph, type StyleSheet, type TextLabels,
+  formatNumber, labelsOf, plainLinksOf, resolveNumber, resolveParagraph, resolveRun, resolveTable, shadingColor, styleSheet,
+  type Label, type Place, type PlainLinks, type ResolvedParagraph, type StyleSheet, type TextLabels,
 } from '../resolve/index.ts';
 import type { BlockFormat, CellFormat, PageFacts, PageNumber, ParagraphBorders, ParagraphFormat, Story, TableFormat } from './format.ts';
 import { buildInlines, contentsOf, isChanged, isShown, markedStyle, type Dependence, type InlineContext, type Markup } from './inlines.ts';
@@ -85,7 +85,8 @@ export class Source {
   // What a block shows that is decided elsewhere: the numbers in it.
   stamp(index: number): string {
     const block = this.document.body.blocks[index]!, notes = notesIn(block);
-    return stampOf(block, index, this.#labels) + (notes.length ? notes.map(({ note }) => this.numberOf(note)).join() : '');
+    return stampOf(block, index, this.#labels) + linksStamp(plainLinksOf(this.document, this.document.body), index)
+      + (notes.length ? notes.map(({ note }) => this.numberOf(note)).join() : '');
   }
 
   // The paragraphs of a style, by its name or, for headings, its level; by index.
@@ -189,8 +190,8 @@ class Formatter {
     return story;
   }
 
-  format({ blocks }: RichText, index: number, around: Around): BlockFormat {
-    const block = blocks[index]!;
+  format(text: RichText, index: number, around: Around): BlockFormat {
+    const { blocks } = text, block = blocks[index]!;
     if (!isParagraph(block) && block.type !== 'table') return EMPTY;
     const group: Block[] = [block];
     if (isParagraph(block)) {
@@ -199,7 +200,8 @@ class Formatter {
       if (group.length === 1 && blocks.length > 1 && !this.#markShown(block) && !this.#hasVisible(block)) return EMPTY;
     }
     const given = around.given(index), { place, labels } = around;
-    const stamp = `${around.ownNumber ?? ''}\n${group.map((one, i) => stampOf(one, index + i, labels)).join('\n')}`;
+    const links = plainLinksOf(this.sheet.document, text);
+    const stamp = [around.ownNumber, ...group.map((one, i) => stampOf(one, index + i, labels) + linksStamp(links, index + i))].join('\n');
     let known = this.#formats.get(block);
     if (!known) this.#formats.set(block, (known = []));
     const found = known.find((entry) => entry.place === place && entry.given.pitch === given.pitch
@@ -207,7 +209,7 @@ class Formatter {
       && entry.group.every((one, i) => one === group[i]));
     if (found) return found.format;
     const format = isParagraph(block)
-      ? this.#paragraph(group as Paragraph[], index, around, given.pitch)
+      ? this.#paragraph(group as Paragraph[], index, around, given.pitch, links)
       : this.#table(block as Table, labels?.tables.get(index), place, given.upright === true);
     if (known.length >= REMEMBERED) known.shift();
     known.push({ place, given, stamp, group, format });
@@ -228,7 +230,8 @@ class Formatter {
       && (embed ? TAKES_ROOM.has(embed.type) : !!text));
   }
 
-  #paragraph(group: readonly Paragraph[], index: number, { place, ownNumber, labels }: Around, pitch: number | undefined): ParagraphFormat {
+  #paragraph(group: readonly Paragraph[], index: number, { place, ownNumber, labels }: Around, pitch: number | undefined,
+    links: PlainLinks): ParagraphFormat {
     const last = group.at(-1)!, label = labels?.paragraphs.get(index + group.length - 1), { sheet, options } = this, { document } = sheet;
     const resolved = resolveParagraph(document, last.props, place), { props } = resolved;
     const styleOf = (own: CharacterProps): TextStyle | undefined => {
@@ -240,6 +243,7 @@ class Formatter {
     const context: InlineContext = {
       markup: options.markup, fieldCodes: options.fieldCodes, ...(ownNumber !== undefined && { ownNumber }),
       ...(labels?.fields.size && { numbers: (paragraph: number) => labels.fields.get(index + paragraph) }),
+      ...(links.size && { plainLinks: (paragraph: number) => links.get(index + paragraph) }),
         indents: (props.indentStart ?? 0) + (props.indentEnd ?? 0),
       style: (own) => { const run = resolveRun(document, own, resolved); return { style: run.style, hidden: run.props.hidden === true }; },
       ...(equations && { equations: (inlines: readonly LayoutInline[], width: number | undefined) =>
@@ -311,6 +315,7 @@ const INSERTED_CELL: Rgba = [204, 232, 245, 1], DELETED_CELL: Rgba = [250, 215, 
 const TAKES_ROOM: ReadonlySet<string> = new Set(['drawing', 'math', 'ruby', 'footnote', 'endnote', 'noteMark', 'positionedTab',
   'clearingBreak', 'separator']);
 
+const linksStamp = (links: PlainLinks, index: number): string => (links.has(index) ? `\f${[...links.get(index)!].join()}` : '');
 const stampOf = (block: Block, index: number, labels: TextLabels | undefined): string => {
   if (!labels) return '';
   const own = labels.paragraphs.get(index)?.text ?? '', fields = labels.fields.get(index);

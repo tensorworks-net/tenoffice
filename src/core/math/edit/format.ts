@@ -1,9 +1,10 @@
 // How letters in an equation look, and an equation in its two forms: built, or as the line of text it is typed as.
 import { equal } from '../../equal.ts';
-import { child, elements, xml, type XmlElement } from '../../package/xml.ts';
+import { elements, xml, type XmlElement } from '../../package/xml.ts';
 import { selectedRange } from '../caret.ts';
 import { fromLinear } from '../linear/read.ts';
 import { toLinear } from '../linear/write.ts';
+import { isTracked, propertiesIn } from '../look.ts';
 import { isStructure, nodesIn, partsOf, rowLength, withPart, withRow, type LetterScript, type LetterStyle, type MathNode, type MathRun, type Row } from '../model.ts';
 import { controlOf, joined } from '../omml.ts';
 import { caret, rowOf, slice, type MathChange, type MathState } from './rows.ts';
@@ -45,7 +46,9 @@ export const formatMath = (change: Change): MathChange => (state) => {
   };
   const control = (element: XmlElement | undefined): XmlElement | undefined => {
     if (!looks) return element;
-    const look = changedLook(child(element, 'w:rPr', 'a:rPr'), change);
+    const [tracked] = elements(element);
+    if (tracked && isTracked(tracked)) return { ...element!, children: [{ ...tracked, children: control(tracked)?.children ?? [] }] };
+    const look = changedLook(propertiesIn(element), change);
     return look ? controlOf(look) : undefined;
   };
   const { row, start, end } = selectedRange(state.selection), own = rowOf(state, { row });
@@ -63,14 +66,13 @@ function changedLook(look: XmlElement | undefined, { color, size }: Change): Xml
   }
   const half = size ? { 'w:val': String(Math.round(size * 2)) } : undefined;
   const rest = [...elements(look)].filter(({ name }) => !(name === 'w:color' && color !== undefined) && !(/^w:szC?s?$/.test(name) && size !== undefined));
-  // In the order of the schema.
-  const before = rest.filter(({ name }) => AHEAD.has(name)), after = rest.filter(({ name }) => !AHEAD.has(name));
-  const changed = xml('w:rPr', null, before, color ? xml('w:color', { 'w:val': color }) : undefined, after.filter(({ name }) => /^w:(spacing|w|kern|position)$/.test(name)),
-    half && xml('w:sz', half), half && xml('w:szCs', half), after.filter(({ name }) => !/^w:(spacing|w|kern|position)$/.test(name)));
-  return changed.children.length ? changed : undefined;
+  const children = [...rest, ...(color ? [xml('w:color', { 'w:val': color })] : []), ...(half ? [xml('w:sz', half), xml('w:szCs', half)] : [])];
+  const place = ({ name }: XmlElement): number => (ORDER.includes(name) ? ORDER.indexOf(name) : ORDER.length);
+  return children.length ? xml('w:rPr', null, children.toSorted((a, b) => place(a) - place(b))) : undefined;
 }
-const AHEAD = new Set(['w:rStyle', 'w:rFonts', 'w:b', 'w:bCs', 'w:i', 'w:iCs', 'w:caps', 'w:smallCaps', 'w:strike', 'w:dstrike', 'w:outline', 'w:shadow', 'w:emboss', 'w:imprint', 'w:noProof',
-  'w:snapToGrid', 'w:vanish', 'w:webHidden']);
+// Of the schema, up to where the size goes.
+const ORDER = ['w:rStyle', 'w:rFonts', 'w:b', 'w:bCs', 'w:i', 'w:iCs', 'w:caps', 'w:smallCaps', 'w:strike', 'w:dstrike', 'w:outline', 'w:shadow', 'w:emboss', 'w:imprint', 'w:noProof',
+  'w:snapToGrid', 'w:vanish', 'w:webHidden', 'w:color', 'w:spacing', 'w:w', 'w:kern', 'w:position', 'w:sz', 'w:szCs'];
 
 // What all letters of the selection have in common.
 export function formattingAt(state: MathState): MathFormatting {

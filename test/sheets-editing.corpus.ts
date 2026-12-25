@@ -9,7 +9,8 @@ import { parseArgs } from 'node:util';
 import { applyAll } from '../src/core/document/op.ts';
 import { DocumentError } from '../src/core/error.ts';
 import { equal } from '../src/core/equal.ts';
-import { anyCommand, isLarge, mistakes, problems, random } from '../src/sheets/edit/trying.ts';
+import { random } from '../src/sheets/edit/testing.ts';
+import { anyCommand, isLarge, mistakes, problems } from '../src/sheets/edit/trying.ts';
 import type { Workbook } from '../src/sheets/model.ts';
 import { cellName } from '../src/sheets/refs.ts';
 import { xls } from '../src/sheets/xls/index.ts';
@@ -24,8 +25,10 @@ const { values, positionals: [wanted = ''] } = parseArgs({
     seed: { type: 'string', default: '1' }, cells: { type: 'string', default: '20000' }, write: { type: 'boolean' },
   },
 });
+const readers = new Map(Object.entries({ xlsx, xls }).filter(([name]) => values.formats.split(',').includes(name)));
 const documents = (await corpus())
-  .filter(({ format, path, copies = [] }) => values.formats.split(',').includes(format) && [path, ...copies].some((name) => name.includes(wanted)))
+  .filter(({ format }) => readers.has(format))
+  .filter(({ path, copies = [] }) => [path, ...copies].some((name) => name.includes(wanted)))
   .filter((_, i) => i % Number(values.every) === 0);
 
 const counts = { files: 0, refused: 0, large: 0, commands: 0, crashes: 0, wrong: 0, notWritten: 0 };
@@ -36,7 +39,8 @@ const note = (problem: string, example: string): void => {
   else found.set(problem, { count: 1, example });
 };
 // Without the places and names, and which sheet it is in.
-const general = (problem: string): string => problem.replace(/\$?[A-Z]{1,3}\$?\d+(:\$?[A-Z]{1,3}\$?\d+)?|\d+|"[^"]*"/g, '#').replace(/^.*?: /, '').slice(0, 100);
+const PLACES = /\$?[A-Z]{1,3}\$?\d+(:\$?[A-Z]{1,3}\$?\d+)?|\d+|"[^"]*"/g;
+const general = (problem: string): string => problem.replace(PLACES, '#').replace(/^.*?: /, '').slice(0, 100);
 
 // Values and formulas that a file did not keep.
 function* lost(before: Workbook, after: Workbook): Generator<string> {
@@ -61,7 +65,7 @@ for (const { path, format, sha256, password } of documents) {
   counts.files++;
   let book: Workbook;
   try {
-    book = await (format.startsWith('xls') && format !== 'xls' ? xlsx : xls).read!(readFileSync(join(LAB, 'corpus', path)), password === undefined ? {} : { password });
+    book = await readers.get(format)!.read!(readFileSync(join(LAB, 'corpus', path)), password === undefined ? {} : { password });
   } catch (error) {
     if (!(error instanceof DocumentError)) throw error;
     counts.refused++;

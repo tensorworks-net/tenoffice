@@ -363,7 +363,7 @@ it('writes the fonts of the theme by the names they have there', () => {
 });
 it('writes smart tags, in each other too', () => {
   const start = (name: string, extra?: string): Inline => embed({ type: 'controlStart', kind: 'smartTag', element: { name, uri: 'urn:x' }, ...(extra && { extra }) }), end = embed({ type: 'controlEnd' });
-  const content = [start('address'), start('Street', '<w:attr w:name="ProductID" w:val="1 &amp; 2"/>'), run('Main St'), end, run(', '), start('place'), start('City'), run('Rome'), end, end, end, run('.')];
+  const content = [start('address'), start('Street', '<w:attr w:name="ProductID" w:val="1 &amp; &quot;2&quot;"/>'), run('Main St'), end, run(', '), start('place'), start('City'), run('Rome'), end, end, end, run('.')];
   expect(inlines(trip([paragraph(content)]))).toMatchObject(content);
 });
 
@@ -412,7 +412,7 @@ it('says what it cannot write, each thing once', () => {
   const told: string[] = [], note = embed({ type: 'footnote', content: text(paragraph([embed({ type: 'footnote', content: text('b') }), embed({ type: 'footnote', content: text('c') })])) });
   const math = embed({ type: 'math', omml: '<m:oMath><m:r><m:t>x</m:t></m:r></m:oMath>' });
   write(createDocument(text(paragraph([note, math, math]))), false, { onWarning: ({ message }) => told.push(message) });
-  expect(told).toEqual(['Notes on anything but the main text cannot be written in this format', 'Equations, but for their letters, cannot be written in this format']);
+  expect(told).toEqual(['Notes on anything but the main text cannot be written in this format', 'What equations look like, which are written in one line, cannot be written in this format']);
 });
 it('says that tracked changes are shown, unless they are not', () => {
   const extra = '<w:revisionView w:markup="0"/>';
@@ -424,6 +424,10 @@ it('reads the label of a button from its code, where it is formatted', () => {
   const [start, result, end] = inlines(trip([paragraph([embed({ type: 'fieldStart', instruction: 'MACROBUTTON Tick o', code }), embed({ type: 'fieldEnd' })])]));
   expect(start!.embed).toMatchObject({ instruction: 'MACROBUTTON Tick o', code: { blocks: [{ content: [{ text: 'MACROBUTTON Tick ' }, label] }] } });
   expect([result, end]).toMatchObject([label, { embed: { type: 'fieldEnd' } }]);
+});
+it('shows nothing for a button that has only switches', () => {
+  const instruction = 'GOTOBUTTON  \\* MERGEFORMAT ', content = trip([paragraph([embed({ type: 'fieldStart', instruction }), embed({ type: 'fieldEnd' })])]);
+  expect(words(content.body).join('')).toBe('');
 });
 it('writes rows with margins of their own where the others are', () => {
   const cells = [cell('a'), cell('b'), cell('c')], exceptions = { cellMargins: { start: 3.5, end: 3.5 } };

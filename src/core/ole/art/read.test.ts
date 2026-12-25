@@ -53,7 +53,7 @@ test('arrays may be announced without their header', () => {
 test('a shape without properties looks as the format says', () => {
   expect(read({})).toEqual({
     type: 'shape', id: '1025', frame: { x: 10, y: 20, width: 100, height: 50 }, geometry: { preset: 'rect' },
-    fill: { type: 'solid', color: { rgb: 'FFFFFF' } }, line: { fill: { type: 'solid', color: { rgb: '000000' } }, width: 0.75, join: 'round' },
+    fill: { type: 'solid', color: { rgb: 'FFFFFF' } }, line: { fill: { type: 'solid', color: { rgb: '000000' } }, width: 0.75 },
   });
 });
 

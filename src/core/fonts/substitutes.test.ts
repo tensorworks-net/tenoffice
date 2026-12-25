@@ -1,12 +1,12 @@
 import { describe, expect, test } from 'vitest';
 import { fallbackFamilies } from './fallbacks.ts';
 import { officeFont } from './office-fonts.ts';
-import { candidates, canonicalName, kindByName, kindByPanose, resolver } from './substitutes.ts';
+import { candidates, canonicalName, kindByName, kindByPanose, Substitutes } from './substitutes.ts';
 
 const LINUX = ['Carlito', 'Caladea', 'Liberation Sans', 'Liberation Serif', 'Liberation Mono', 'Gelasio', 'Selawik',
   'Noto Serif CJK JP', 'Noto Sans CJK SC', 'OpenSymbol', 'Open Sans', 'Comic Neue'];
 const on = (families: readonly string[]) =>
-  resolver((name) => families.some((family) => family.toLowerCase() === name.toLowerCase()));
+  new Substitutes((name) => families.some((family) => family.toLowerCase() === name.toLowerCase())).resolve;
 
 describe('substitutes', () => {
   test.each([
@@ -24,6 +24,16 @@ describe('substitutes', () => {
     expect(candidates('Foo', { hints }).slice(0, 2)).toEqual(['Foo', 'Bar']);
     expect(candidates('Foo', { hints })).toContain('Liberation Serif');
     expect(candidates('Foo', { substitutes: { foo: ['Mine'] }, hints })[1]).toBe('Mine');
+  });
+  test('an alternative that is not there either has its own substitutes tried', () => {
+    const hints = new Map([['foundry form sans', { alternatives: ['Bell MT'], kind: 'sans' } as const]]);
+    expect(candidates('Foundry Form Sans', { hints }).slice(0, 3)).toEqual(['Foundry Form Sans', 'Bell MT', 'Gelasio']);
+  });
+  test('a font of East Asia that nobody knows gets one for its language', () => {
+    const hints = new Map([['方正小标宋', { script: 'Hans', kind: 'serif' } as const], ['HY견고딕', { script: 'Hang' } as const]]
+      .map(([name, hint]) => [name.toLowerCase(), hint] as const));
+    expect(candidates('方正小标宋', { hints })[1]).toBe('Noto Serif CJK SC');
+    expect(candidates('HY견고딕', { hints })[1]).toBe('Noto Sans CJK KR');
   });
   test('kinds', () => {
     expect(kindByName('DejaVu Sans Mono')).toBe('mono');

@@ -8,7 +8,7 @@ a table.
 `commands.fuzz.test.ts` does all commands at random on small workbooks and looks afterwards whether the workbook is right (references
 that can be read, no overlaps, tables that say what their headers say…), whether a shared workbook comes to the same, and whether
 undo gives back what was there. A second part has two people do them at once. `shared.fuzz.test.ts` does the same for several people
-and single operations.
+and single operations. `test/sheets-editing.corpus.ts` does all commands (`trying.ts`) to the workbooks of the corpus.
 
 ## Together (`shared.ts`, `canonical.ts`, `axis.ts`, `cells.ts`, `texts.ts`)
 
@@ -18,6 +18,7 @@ and single operations.
 - [x] What is lost with a deleted row, column or sheet, or pushed over the end of the sheet, is there again when that is undone, whatever
   others did meanwhile
 - [x] Relative references of names, conditions and validations, whole rows and columns, ranges over several sheets
+- [x] Pictures and notes: sized with their cells, only moved with them, or neither
 - [x] Two sheets that get the same name at once: the newer one is `Name (2)` for all
 - [x] What makes no sense in others' changes is refused, or is `#REF!`
 - [x] Changes as bytes with pictures (`core/edit/binary`), a byte or two for a letter typed
@@ -99,7 +100,7 @@ and single operations.
 - [x] Find: in formulas, values or comments, by format, whole cells, wildcards, regular expressions, sheet, selection or workbook. Replace, with
   formats, keeping the look of rich text
 - [x] Tables: made, resized, renamed, styled, header and totals on and off, any function or formula for totals, calculated columns, back to cells
-- [~] Tables only grow or shrink by `resizeTable` at the bottom and the sides; there must be no totals row then, as in Excel
+- [~] `resizeTable` does nothing while there is a totals row: take it off and put it on again, it comes back as it was
 - [ ] Advanced filter with a range of criteria, consolidating several ranges, slicers and timelines
 - [ ] Data tables, scenarios, goal seek, forecasts
 - [ ] Pivot tables: kept, moved along with their cells and shown, not edited or refreshed

@@ -20,6 +20,7 @@ import { escape, escapeInline, writeFields } from './fields.ts';
 import { writeFormula } from './formula.ts';
 import { readErrors, RICH_PARTS, withDynamic, withErrors } from './metadata.ts';
 import { cachePart, PEOPLE_URI, SHEETS, sheetPart, TYPES, WORKBOOK } from './names.ts';
+import { restoreCodes } from './codes.ts';
 import { fieldNames, newPivotCache } from './pivot-new.ts';
 import { sourceElement, writePivotCache } from './pivots.ts';
 import { CALCULATION, FILTER_NAME, NAME, PROTECTION } from './read.ts';
@@ -81,7 +82,7 @@ export function writePackage(workbook: Workbook, { type, macros, onWarning }: Wr
       if (depth) return { ...element, children: element.children.flatMap((node): readonly XmlNode[] => { const whole = isElement(node) ? visit(node, node.name === 'x:extLst' ? 1 : depth - 1) : node; return whole ? [whole] : []; }) };
       let isWhole = true;
       const restored = restoreElement(element, file, source, (part) => { const now = place(part); if (now === undefined) isWhole = false; return now; });
-      return isWhole ? restored : undefined;
+      return isWhole ? restoreCodes(restored, (code) => styles.code(code)) : undefined;
     };
     const root = parseExtra(extra);
     return root && visit(only === undefined ? root : { ...root, children: root.children.filter((node) => isElement(node) && node.name === only) }, 2);
@@ -141,7 +142,7 @@ export function writePackage(workbook: Workbook, { type, macros, onWarning }: Wr
   const pivot = ({ cache }: PivotTable) => { const found = caches.find(({ key }) => key === cache); return found && { cacheId: found.number, cachePart: found.part, cache: found.cache, names: found.names, part: `/xl/pivotTables/pivotTable${++pivots}.${extension}` }; };
   const activeSheet = sheets[workbook.activeSheet ?? 0] ? workbook.activeSheet ?? 0 : 0;
   sheets.forEach((sheet, i) => writeSheet(sheet, {
-    target, drawing, styles, cells, number: numbers.get(sheet.id)!, index: i + 1, isActive: i === activeSheet, tableNumber: (id) => tableNumbers.get(id)!, pivot, restore, onWarning,
+    target, drawing, styles, cells, number: numbers.get(sheet.id)!, colors: { theme: workbook.theme.colors, ...(workbook.palette && { palette: workbook.palette }) }, index: i + 1, isActive: i === activeSheet, tableNumber: (id) => tableNumbers.get(id)!, pivot, restore, onWarning,
   }));
 
   // ---- the workbook ----

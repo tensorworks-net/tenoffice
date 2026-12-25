@@ -47,6 +47,15 @@ test('a pivot table without XML is written for others to work out', async () => 
   expect((await xlsx.read!(file.write())).sheets[0]!.pivots).toMatchObject([{ name: 'P', range: 'D1:E3', rowFields: [0], columnFields: [-2] }]);
 });
 
+test('number formats of pivot tables stay the same ones, whatever number they get', async () => {
+  const pivot = { name: 'P', range: 'D1:E3', cache: '0', rowFields: [0], dataFields: [{ field: 1, name: 'N', number: '0.0 "of"' }] };
+  const book = await again(bookOf({ pivots: [pivot] }, { pivotCaches: { 0: { source: 'S!A1:B2', fields: [{ name: 'Who' }, { name: 'n' }] } } })), [sheet] = book.sheets;
+  expect(sheet!.pivots![0]!.xml).toContain('numFmtId="|0.0 &quot;of&quot;"');
+  const cells = [0, 1].map((row): [number, number, object] => [row, 0, { value: 1, format: { number: `0.0${row}0` } }]);
+  const other = await again({ ...book, sheets: [{ ...sheet!, grid: gridOf({ cells }) }] });
+  expect(other.sheets[0]!.pivots![0]!.dataFields![0]!.number).toBe('0.0 "of"');
+});
+
 test('a pivot table of who knows what is told about', async () => {
   const warnings: string[] = [];
   await xlsx.write!(bookOf({ pivots: [{ name: 'P', range: 'A1:B2' }] }), { onWarning: ({ message }) => warnings.push(message) });

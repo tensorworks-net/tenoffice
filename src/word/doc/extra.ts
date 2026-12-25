@@ -20,3 +20,8 @@ export function extra<P extends { readonly extra?: string }>(
 }
 export const extraFlag = <P extends { readonly extra?: string }>(element: string): Codec<P> =>
   extra<P>(element, (value) => (value.u8() ? '1' : '0'), (word) => [word === '0' ? 0 : 1]);
+
+// What an attribute of kept XML says; '' if it is not there.
+export const attributeOf = (tag: string, name: string): string =>
+  (new RegExp(`\\bw:${name}="([^"]*)"`).exec(tag)?.[1] ?? '').replace(/&(?:(amp|lt|gt|quot)|#(\d{1,6}));/g, (_, entity: string | undefined, code: string) =>
+    (entity ? { amp: '&', lt: '<', gt: '>', quot: '"' }[entity]! : String.fromCodePoint(Number(code))));

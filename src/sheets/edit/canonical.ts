@@ -27,11 +27,13 @@ export type Kind =
   | 'ranges'                               // several, with spaces between them
   | 'point'                                // a cell; the next one if it goes
   | 'points'                               // as ranges, with the same patience
+  | 'corner'                               // a cell that is always as far from another one, which `ranges` says
+  | 'place'                                // a cell by its name, whatever moves
   | 'title';                               // the name of a sheet
 
 export interface Where {
   readonly sheet?: ObjectId;               // the one the text is in
-  readonly ranges?: { readonly shown: string; readonly canonical: string }; // that a relative formula counts from
+  readonly ranges?: { readonly shown: string; readonly canonical: string }; // that a relative formula, or a corner, counts from
 }
 
 // Where everything is at some moment.
@@ -83,7 +85,7 @@ const NOWHERE: Origin = { row: NaN, column: NaN, plain: { row: 0, column: 0 } };
 
 function originOf(kind: Kind, { ranges }: Where): Origin | undefined {
   if (kind === 'name') return A1;
-  if (kind !== 'relative' || !ranges) return undefined;
+  if ((kind !== 'relative' && kind !== 'corner') || !ranges) return undefined;
   const now = bounds(parseRanges(ranges.shown));
   const plain = ranges.canonical.startsWith(MARK) ? undefined : bounds(parseRanges(ranges.canonical));
   return now && { row: now.top, column: now.left, ...(plain && { plain: { row: plain.top, column: plain.left } }) };
@@ -92,9 +94,9 @@ function originOf(kind: Kind, { ranges }: Where): Origin | undefined {
 // ---- from canonical to shown ----
 
 export function shown(text: string, kind: Kind, where: Where, structure: Structure): string {
-  if (kind === 'title') return text;
+  if (kind === 'title' || kind === 'place') return text;
   const isMarked = text.startsWith(MARK);
-  if (isRanges(kind)) return shownRanges(text, kind, where.sheet, structure);
+  if (isRanges(kind)) return shownRanges(text, kind, where, structure);
   const origin = originOf(kind, where) ?? (kind === 'relative' ? NOWHERE : undefined);
   if (isMarked) {
     return text.slice(1).replace(REFERENCE, (_, json: string, error = '') => {
@@ -164,11 +166,11 @@ function shownArea(
     const row = ({ row: at, fixedRow }: Corner): number =>
       whole === 'columns' ? (at as number)
         : fixedRow ? nearest(rows, at, MAX_ROWS)
-        : fromOrigin(at, origin.row, origin.plain?.row, rows, MAX_ROWS);
+        : fromOrigin(at, origin.row, origin.plain?.row, rows, MAX_ROWS, isLoose);
     const column = ({ column: at, fixedColumn }: Corner): number =>
       whole === 'rows' ? (at as number)
         : fixedColumn ? nearest(columns, at, MAX_COLUMNS)
-        : fromOrigin(at, origin.column, origin.plain?.column, columns, MAX_COLUMNS);
+        : fromOrigin(at, origin.column, origin.plain?.column, columns, MAX_COLUMNS, isLoose);
     [top, left, bottom, right] = [row(from), column(from), row(to), column(to)];
   } else {
     top = end(rows, from.row, to.row, MAX_ROWS, isLoose);
@@ -213,24 +215,29 @@ function nearest(axis: Axis | undefined, at: Coordinate, limit: number): number 
   return Math.min(index < 0 ? ~index : index, limit - 1);
 }
 
-function fromOrigin(at: Coordinate, origin: number, plain: number | undefined, axis: Axis | undefined, limit: number): number {
+// Loosely, what would be over the end is at the end.
+function fromOrigin(
+  at: Coordinate, origin: number, plain: number | undefined, axis: Axis | undefined, limit: number, isLoose: boolean,
+): number {
   if (typeof at !== 'string' && plain === undefined) return nearest(axis, at, limit);
   const index = origin + (typeof at === 'string' ? Number(at) : typeof at === 'number' ? at - plain! : 0);
-  return index >= 0 && index < limit ? index : -1;
+  return index >= 0 && index < limit ? index : isLoose ? Math.min(Math.max(index, 0), limit - 1) : -1;
 }
 
-type RangeKind = 'range' | 'ranges' | 'point' | 'points';
-const isRanges = (kind: Kind): kind is RangeKind => kind === 'range' || kind === 'ranges' || kind === 'point' || kind === 'points';
+const RANGE_KINDS = ['range', 'ranges', 'point', 'points', 'corner'] as const;
+type RangeKind = (typeof RANGE_KINDS)[number];
+const isRanges = (kind: Kind): kind is RangeKind => (RANGE_KINDS as readonly Kind[]).includes(kind);
 const isList = (kind: RangeKind): boolean => kind === 'ranges' || kind === 'points';
 
-function shownRanges(text: string, kind: RangeKind, sheet: ObjectId | undefined, structure: Structure): string {
-  const isMarked = text.startsWith(MARK), isLoose = kind === 'point' || kind === 'points';
+function shownRanges(text: string, kind: RangeKind, where: Where, structure: Structure): string {
+  const isMarked = text.startsWith(MARK), isLoose = kind !== 'range' && kind !== 'ranges', { sheet } = where;
+  const origin = originOf(kind, where);
   if (!isMarked && (sheet === undefined || !(structure.axes(sheet).rows || structure.axes(sheet).columns))) return text;
   let isSame = !isMarked;
   const names: string[] = [];
   for (const part of isMarked ? text.slice(1).split(' ') : isList(kind) ? text.split(/[\s,]+/) : [text]) {
     const area = part.startsWith(MARK) ? unpack(part.slice(1, -1))?.area : rangeArea(part);
-    const place = area && shownArea(area, sheet, structure, undefined, isLoose);
+    const place = area && shownArea(area, sheet, structure, origin, isLoose);
     if (!area) names.push(part);
     else if (place) names.push(place === area ? part : rangeName(rangeOf(place)));
     if (place !== area) isSame = false;
@@ -256,15 +263,14 @@ interface Part {
 
 export function canonical(text: string, kind: Kind, where: Where, structure: Structure): string {
   if (text.includes(MARK)) text = text.replaceAll(MARK, '');
-  if (kind === 'title') return text;
-  const parts: Part[] = [];
+  if (kind === 'title' || kind === 'place') return text;
+  const parts: Part[] = [], origin = originOf(kind, where);
   if (isRanges(kind)) {
     for (const { 0: name, index: at } of isList(kind) ? text.matchAll(/[^\s,]+/g) : [Object.assign([text], { index: 0 })]) {
       const area = rangeArea(name!), end = at + name!.length;
-      if (area) parts.push({ at, end, ...canonicalArea(area, name!, where.sheet, structure, undefined) });
+      if (area) parts.push({ at, end, ...canonicalArea(area, name!, where.sheet, structure, origin) });
     }
   } else {
-    const origin = originOf(kind, where);
     for (const reference of referencesIn(text)) {
       const part = canonicalReference(text, reference, where.sheet, structure, origin);
       if (part) parts.push({ at: reference.at, end: reference.end, ...part });

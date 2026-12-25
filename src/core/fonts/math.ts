@@ -104,10 +104,13 @@ export function readMathTable(data: Uint8Array, unitsPerEm: number): MathTable {
   const view = viewOf(data), ems = (at: number): number => view.getInt16(at) / unitsPerEm;
   // An offset in the table, from the place it counts from; undefined if it leads nowhere.
   const follow = (from: number | undefined, at: number): number | undefined => {
-    const offset = from === undefined ? 0 : view.getUint16(from + at);
+    const offset = from === undefined ? 0 : attempt(() => view.getUint16(from + at)) ?? 0;
     return offset ? from! + offset : undefined;
   };
-  const coverage = (at: number | undefined): GlyphSet => (at === undefined ? nothing : guarded(readCoverage(view, at)));
+  const coverage = (at: number | undefined): GlyphSet => {
+    const set = at === undefined ? undefined : attempt(() => readCoverage(view, at));
+    return set ? guarded(set) : nothing;
+  };
 
   const constants = follow(0, 4), info = follow(0, 6), forms = follow(0, 8);
   if (constants === undefined) throw new RangeError('A MATH table without constants');
@@ -148,7 +151,7 @@ export function readMathTable(data: Uint8Array, unitsPerEm: number): MathTable {
       ...Object.fromEntries(LENGTHS.map((name, i) => [name, ems(constants + 8 + 4 * i)])) as Record<typeof LENGTHS[number], number>,
       radicalDegreeBottomRaise: view.getInt16(constants + 8 + 4 * LENGTHS.length) / 100,
     },
-    minConnectorOverlap: forms === undefined ? 0 : view.getUint16(forms) / unitsPerEm,
+    minConnectorOverlap: forms === undefined ? 0 : (attempt(() => view.getUint16(forms)) ?? 0) / unitsPerEm,
     italicCorrection: (glyph) => italics(glyph) ?? 0,
     accentAttachment: attachments,
     isExtended: (glyph) => extended(glyph) >= 0,

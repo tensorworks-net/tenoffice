@@ -2,7 +2,6 @@
 // glyphs only have to be drawn; when they are not, they are stretched sideways, which keeps ligatures and joined
 // scripts whole.
 import type { Fonts } from '../../fonts/fonts.ts';
-import { itemBounds } from '../bounds.ts';
 import type { Font, Paint, TextItem } from '../scene.ts';
 import { type Context, type Painter, setStroke } from './painter.ts';
 import { styleOf, withMask } from './style.ts';
@@ -22,7 +21,7 @@ function drawPart(painter: Painter, item: TextItem, paint: Paint, part: 'fill' |
     context[`${part}Style`] = style;
     draw(context, item, glyphs, part);
   } else {
-    withMask(painter, itemBounds(item), paint, ({ context }) => draw(context, item, place(context, item, painter.fonts), part));
+    withMask(painter, item, paint, ({ context }) => draw(context, item, place(context, item, painter.fonts), part));
   }
 }
 

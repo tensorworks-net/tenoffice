@@ -11,10 +11,13 @@ export type Clipboard = Readonly<Record<string, string>>;
 // before there is one. Programs that take text alone want cells with tabs between them, and other text as one would write
 // it, with the numbers of lists.
 export async function clipboardWriter(): Promise<(fragment: WordDocument) => Clipboard> {
-  const [{ writeFragment: writeHtml }, { plainLines }] = await Promise.all([import('../../html/write.ts'), import('../../text/write.ts')]);
+  const [{ writeFragment: writeHtml }, { writeFragment: writeRtf }, { plainLines }] = await Promise.all([import('../../html/write.ts'), import('../../rtf/write.ts'), import('../../text/write.ts')]);
   return (fragment) => {
     const { body } = fragment, isTable = body.blocks.every((block) => !isParagraph(block));
-    return { [FRAGMENT_TYPE]: writeFragment(fragment), 'text/html': writeHtml(fragment), 'text/plain': isTable ? plain(body) : plainLines(fragment, body).join('\n') };
+    return {
+      [FRAGMENT_TYPE]: writeFragment(fragment), 'text/html': writeHtml(fragment), 'text/rtf': new TextDecoder().decode(writeRtf(fragment, body)), // it is all ASCII
+      'text/plain': isTable ? plain(body) : plainLines(fragment, body).join('\n'),
+    };
   };
 }
 
@@ -26,6 +29,6 @@ export async function fromClipboard(data: Clipboard, mode?: PasteMode): Promise<
   const fragment = own ? readFragment(own) : undefined;
   if (fragment) return fragment;
   if (html) return asFragment((await import('../../html/read.ts')).read(html));
-  if (rtf) return asFragment((await import('../../rtf/read.ts')).read(Uint8Array.from(rtf, (letter) => letter.charCodeAt(0))));
+  if (rtf) return (await import('../../rtf/read.ts')).readFragment(Uint8Array.from(rtf, (letter) => letter.charCodeAt(0)));
   return text;
 }

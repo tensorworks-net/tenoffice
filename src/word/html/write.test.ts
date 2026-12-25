@@ -83,6 +83,11 @@ test('tables keep their columns and lines', () => {
   expect(one!.props).toMatchObject({ borders: { top: { style: 'single', width: 1, color: { rgb: 'FF0000' } } }, shading: { fill: { rgb: 'EEEEEE' } } });
 });
 
+test('formulas are elements of HTML, without a prefix', () => {
+  const source = '<p>a<math><semantics><mrow><mfrac><mi>x</mi><mn>2</mn></mfrac></mrow></semantics></math></p>';
+  expect(again(source)).toBe(source);
+});
+
 test('shapes are painted if there are fonts for it, and their text is text', async () => {
   const box = (text: string, id: string): Inline => ({ props: {}, embed: { type: 'drawing', drawing: { type: 'shape', id, frame: { x: 0, y: 0, width: 40, height: 20 }, geometry: { preset: 'ellipse' }, fill: { type: 'solid', color: { rgb: 'FF0000' } }, ...(text && { text: { blocks: [paragraph(text)] } }) } } as unknown as Inline['embed'] & object });
   const document = documentOf(paragraph([box('', '1'), box('words', '2')])), text = new TextDecoder().decode(await write(document, { fonts: fixedFonts() }));

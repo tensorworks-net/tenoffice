@@ -128,7 +128,7 @@ function isUsual(shape: XmlElement): boolean {
 }
 
 // The first and last cell with how far into them, in pixels: column, x, row, y, twice.
-function readAnchor(text: string): SheetAnchor | undefined {
+export function readAnchor(text: string): SheetAnchor | undefined {
   const [left, x1, top, y1, right, x2, bottom, y2] = text.split(',').map(Number);
   if (y2 === undefined || [left, x1, top, y1, right, x2, bottom, y2].some((value) => !Number.isFinite(value) || value! < 0)) return undefined;
   const point = (row: number, column: number, x: number, y: number) => ({ cell: cellName(row, column), dx: pixels(x), dy: pixels(y) });
@@ -136,7 +136,7 @@ function readAnchor(text: string): SheetAnchor | undefined {
 }
 
 // Beside the cell, if there is no box.
-function writeAnchor(box: SheetAnchor | undefined, row: number, column: number): string {
+export function writeAnchor(box: SheetAnchor | undefined, row: number, column: number): string {
   if (!box || !('to' in box)) return [column + 1, 15, Math.max(row - 1, 0), 10, column + 3, 15, Math.max(row - 1, 0) + 5, 4].join(', ');
   return [box.from, box.to].flatMap(({ cell, dx, dy }) => { const at = parseCell(cell); return [at?.column ?? 0, Math.round(fromPixels(dx)), at?.row ?? 0, Math.round(fromPixels(dy))]; }).join(', ');
 }
@@ -153,7 +153,7 @@ export function withoutNotes(root: XmlElement): XmlElement | undefined {
 // The VML part of a sheet: `others` are what the file had there beside notes.
 export function writeBoxes(comments: readonly CellComment[], rest: XmlElement | undefined, sheet: number): XmlElement {
   const others = [...elements(rest)];
-  const used = new Set(others.map((element) => attribute(element, 'id')));
+  const used = new Set(others.flatMap((element) => [attribute(element, 'id'), attribute(element, 'o:spid')]));
   const block = Number((attribute(child(others.find(({ name }) => name === 'o:shapelayout'), 'o:idmap'), 'data') ?? '').split(',')[0]) || sheet;
   let next = block * 1024;
   const shapes = notesOf(comments).map(({ cell, comment }) => {

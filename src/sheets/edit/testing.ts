@@ -1,4 +1,4 @@
-// For tests: small workbooks written down quickly.
+// For tests: small workbooks written down quickly, and dice.
 import { applyAll } from '../../core/document/op.ts';
 import { gridOf } from '../grid.ts';
 import type { Cell, Sheet, Workbook } from '../model.ts';
@@ -38,3 +38,15 @@ export const at = (ranges: string, active = ranges.split(/[ :]/)[0]!, sheet = 0)
   ({ path: ['sheets', sheet], ranges, active });
 
 export const after = (book: Workbook, { ops }: SheetCommand): Workbook => applyAll(book, ops);
+
+// Chance that is the same every time.
+export type Dice = (below: number) => number;
+export function random(seed: number): Dice {
+  return (below) => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return Math.floor((((t ^ (t >>> 14)) >>> 0) / 2 ** 32) * below);
+  };
+}
+export const pick = <T>(dice: Dice, from: readonly T[]): T => from[dice(from.length)]!;

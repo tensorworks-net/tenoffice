@@ -34,6 +34,12 @@ function paperOf(width: number, height: number): number | undefined {
   return COMMON.find(isLike) ?? Object.keys(PAPERS).map(Number).find(isLike);
 }
 
+// Pages in LibreOffice where a file says nothing of them
+const NEW_PAGE: PageSetup = {
+  margins: { left: USUAL_MARGIN, right: USUAL_MARGIN, top: round(USUAL_MARGIN + USUAL_HEADER), bottom: round(USUAL_MARGIN + USUAL_HEADER), header: USUAL_MARGIN, footer: USUAL_MARGIN },
+  headerFooter: { oddHeader: '&C&A', oddFooter: '&CPage &P' },
+};
+
 // ---- reading ----
 
 export class PageReader {
@@ -51,9 +57,9 @@ export class PageReader {
   }
 
   // By the name of the master page; without one it is the first.
-  read(name: string | undefined): PageSetup | undefined {
+  read(name: string | undefined): PageSetup {
     const master = this.#masters.get(name ?? '') ?? this.#masters.get('Default') ?? [...this.#masters.values()][0];
-    if (!master) return undefined;
+    if (!master) return NEW_PAGE;
     let page = this.#known.get(master);
     if (!page) this.#known.set(master, (page = this.#page(master)));
     return page;
@@ -71,8 +77,8 @@ export class PageReader {
     const margin = (side: string): number => length(attributes[`fo:margin-${side}`] ?? attributes['fo:margin']) ?? USUAL_MARGIN;
     const texts = this.#texts(master);
     const [header, footer] = (['header', 'footer'] as const).map((kind): readonly [edge: number, text: number] => {
-      const edge = margin(kind === 'header' ? 'top' : 'bottom'), hasText = texts !== undefined && Object.keys(texts).some((key) => key.toLowerCase().endsWith(kind)), area = child(layout, `style:${kind}-style`, AREA)?.attributes ?? {};
-      const text = isShown(child(master, `style:${kind}`)) ? round(edge + (length(area['fo:min-height'] ?? area['svg:height']) ?? USUAL_HEADER)) : edge;
+      const edge = margin(kind === 'header' ? 'top' : 'bottom'), hasText = texts !== undefined && Object.keys(texts).some((key) => key.toLowerCase().endsWith(kind)), area = child(layout, `style:${kind}-style`, AREA)?.attributes;
+      const text = isShown(child(master, `style:${kind}`)) ? round(edge + (area || !layout ? length(area?.['fo:min-height'] ?? area?.['svg:height']) ?? USUAL_HEADER : 0)) : edge;
       return [hasText ? edge : Math.min(text, USUAL_EDGE), text];
     }) as [readonly [number, number], readonly [number, number]];
     page.margins = { left: margin('left'), right: margin('right'), top: header[1], bottom: footer[1], header: header[0], footer: footer[0] };

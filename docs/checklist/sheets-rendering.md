@@ -21,7 +21,8 @@ A comparison with LibreOffice's pages finds these again and again. They are mean
 
 OpenDocument files are shown by the rules of OpenDocument (`Workbook.dialect`), and not by Excel's: widths of columns are the lengths in the
 file, a line break shows without wrapping, `TRUE` is 1 in conditions, the thinnest line has no gaps, the lines around merged cells are those of
-the first of them, and a sheet can say that it is not to be printed. Row heights are those in the file here too.
+the first of them, a sheet can say that it is not to be printed (if all do, all are), and empty cells that look alike for 84 rows or more are how
+the rest of a column is, and are not printed for their own sake (`empty-cells.ts`). Row heights are those in the file here too.
 
 ## Geometry (`axis.ts`, `geometry.ts`, `sizes.ts`, `heights.ts`)
 
@@ -114,7 +115,7 @@ the first of them, and a sheet can say that it is not to be printed. Row heights
 - [~] `&Z` gives nothing: the environment knows a name, but no path
 - [x] Notes at the end of the sheet, or where they show
 - [x] Sheets that are charts; links in PDF
-- [x] Sheets that are not to be printed, unless they are asked for
+- [x] Sheets that are not to be printed, unless they are asked for or there are no others
 - [-] Dialog and macro sheets are not printed
 - [x] Without a print area (`contents.ts`): up to the last cell that shows something, also what text, merged cells and drawings reach. Pages
   without anything are left out, without painting them: one cell at the end of the sheet costs nothing

@@ -15,7 +15,7 @@ import type { Cell, Sheet, Workbook } from '../model.ts';
 import { axisOf } from './axis.ts';
 import { canonical, leadsElsewhere, LOST, shown, type Axes, type Kind, type Structure, type Where } from './canonical.ts';
 import { grids } from './cells.ts';
-import { textsIn } from './texts.ts';
+import { originAt, textsIn } from './texts.ts';
 
 type Reading = (text: string, kind: Kind, where: Where, path: Path) => string;
 
@@ -167,11 +167,11 @@ export class SharedWorkbook implements SharedDocument<Workbook> {
         if (op.insert.length) yield this.#translateSheets({ ...op, remove: 0 });
       } else yield this.#translateOp(op);
       done.push(...this.#follow(this.#replica.done()));
-      // Where a condition is has changed, but not what it says: that is said once more, for it counts from there.
-      if (!this.#structure || !('set' in op) || op.path.at(-1) !== 'ranges') continue;
-      const item = op.path.slice(0, -1);
-      for (const { path, text, kind } of textsIn(get(before, item), item)) {
-        if (kind !== 'relative' || get(this.#shown, path) === text) continue;
+      // Where a condition is has changed, but not what it says: that is said once more, for it counts from there. The same
+      // goes for the end of a picture, or if it is from now on sized with its cells.
+      const item = this.#structure && 'set' in op ? countingAt(op.path) : undefined;
+      for (const { path, text } of item ? textsIn(get(before, item), item, before) : []) {
+        if (op.path.every((key, i) => path[i] === key) || get(this.#shown, path) === text) continue;
         yield this.#translateOp({ path, set: text });
         done.push(...this.#follow(this.#replica.done()));
       }
@@ -201,10 +201,10 @@ export class SharedWorkbook implements SharedDocument<Workbook> {
   // What is written as it was seen has not changed, even if something it refers to is missing at the moment. Except that
   // the same formula means something else if its condition is to be elsewhere.
   #canonicalValue(value: unknown, path: Path, sheet: ObjectId | undefined, isKnown = true): unknown {
-    const own = this.#replica.document, isSame = (text: string, kind: Kind, { ranges }: Where, at: Path): boolean =>
-      get(this.#shown, at) === text &&
-        (kind !== 'relative' || (ranges?.shown === rangesAt(this.#shown, at) && ranges?.canonical === rangesAt(own, at)));
-    return convert(value, path, sheet, rangesAt(this.#shown, path), rangesAt(own, path), (text, kind, where, at) =>
+    const own = this.#replica.document, seen = this.#shown;
+    const isSame = (text: string, kind: Kind, { ranges }: Where, at: Path): boolean => get(seen, at) === text &&
+      (!isCounted(kind) || (ranges?.shown === originAt(seen, at)?.text && ranges?.canonical === originAt(own, at)?.text));
+    return convert(value, path, sheet, seen, originAt(seen, path)?.text, originAt(own, path)?.text, (text, kind, where, at) =>
       isKnown && isSame(text, kind, where, at) ? (get(own, at) as string) : this.#canonical(text, kind, where), 'shown');
   }
 
@@ -239,13 +239,14 @@ export class SharedWorkbook implements SharedDocument<Workbook> {
       done.push(op);
       this.#shown = apply(this.#shown, op);
     };
-    const conditions: Path[] = [], after = pathsAfter(ops);
+    const counting: Path[] = [], after = pathsAfter(ops);
     for (const [i, op] of ops.entries()) {
       add(this.#showOp(op, (path) => after(path, i)));
-      if ('set' in op && op.path.at(-1) === 'ranges') conditions.push(after(op.path.slice(0, -1), i) ?? []);
+      const item = 'set' in op ? countingAt(op.path) : undefined, now = item && after(item, i);
+      if (now) counting.push(now);
     }
     if (isRearranged || moved.size) for (const op of this.#differences(moved)) add(op);
-    else for (const path of conditions) if (path.length) for (const op of this.#textDifferences(path)) add(op);
+    else for (const path of counting) for (const op of this.#textDifferences(path)) add(op);
     return done;
   }
 
@@ -266,12 +267,13 @@ export class SharedWorkbook implements SharedDocument<Workbook> {
       }) };
     }
     if (!('edit' in op)) {
-      const now = after(path), sheet = sheetAt(path), ranges = now && rangesAt(own, now);
+      const now = after(path), sheet = sheetAt(path), origin = now && originAt(own, now);
+      const others = origin && this.#show(origin.text, origin.kind, { sheet });
       const show = (value: unknown, at: Path): unknown =>
-        convert(value, at, sheet, ranges, ranges && this.#show(ranges, 'ranges', { sheet }), reading, 'canonical');
+        convert(value, at, sheet, now ? own : undefined, origin?.text, others, reading, 'canonical');
       return 'set' in op
-        ? { path, set: show(op.set, path) }
-        : { ...op, insert: op.insert.map((item, i) => show(item, [...path, op.at + i])) };
+        ? { path, set: show(op.set, now ?? path) }
+        : { ...op, insert: op.insert.map((item, i) => show(item, [...now ?? path, op.at + i])) };
     }
     const edit = op.edit as GridEdit, sheet = sheetAt(path);
     if (!('cells' in edit)) return op;
@@ -299,12 +301,12 @@ export class SharedWorkbook implements SharedDocument<Workbook> {
   *#textDifferences(at: Path): Generator<Op> {
     const own = this.#replica.document, structure = this.#structure!;
     let ranges: Where['ranges'];
-    for (const { path, text, kind } of textsIn(get(own, at), at)) {
+    for (const { path, text, kind } of textsIn(get(own, at), at, own)) {
       const sheet = this.#sheetAt(path);
       const now = kind === 'title'
         ? structure.names[path[1] as number]!
         : this.#show(text, kind, { ...(sheet !== undefined && { sheet }), ...(ranges && { ranges }) });
-      if (kind === 'ranges') ranges = { canonical: text, shown: now };
+      if (isOrigin(kind)) ranges = { canonical: text, shown: now };
       if (now !== get(this.#shown, path)) yield { path, set: now };
     }
   }
@@ -375,23 +377,23 @@ function inCell(cell: Cell, reading: (text: string, kind: Kind) => string): Cell
 const sameTable = ({ table: a }: Cell, { table: b }: Cell): boolean =>
   a?.range === b?.range && a?.rowInput === b?.rowInput && a?.columnInput === b?.columnInput;
 
-// The ranges of the condition that a path leads into.
-function rangesAt(workbook: Workbook, path: Path): string | undefined {
-  if (path[2] !== 'conditions' && path[2] !== 'validations') return undefined;
-  return (get(workbook, path.slice(0, 4)) as { readonly ranges?: string } | undefined)?.ranges;
-}
+// The path of the thing that a path leads into, if something in it counts from another place in it.
+const countingAt = (path: Path): Path | undefined =>
+  (path.length > 4 && ['conditions', 'validations', 'drawings', 'comments'].includes(path[2] as string) ? path.slice(0, 4) : undefined);
+const isOrigin = (kind: Kind): boolean => kind === 'ranges' || kind === 'point';
+const isCounted = (kind: Kind): boolean => kind === 'relative' || kind === 'corner';
 
-// A value for a path with its references read the other way. `ranges` are for a part of a condition; `form` is which of the
-// two forms the value is in, and `ranges` first.
+// A value for a path of `within` with its references read the other way. `ranges` are for a part of something that counts
+// from there; `form` is which of the two forms the value is in, and `ranges` first.
 function convert(
-  value: unknown, path: Path, sheet: ObjectId | undefined, ranges: string | undefined, others: string | undefined,
-  reading: Reading, form: 'shown' | 'canonical',
+  value: unknown, path: Path, sheet: ObjectId | undefined, within: Workbook | undefined, ranges: string | undefined,
+  others: string | undefined, reading: Reading, form: 'shown' | 'canonical',
 ): unknown {
   const pair = (a: string, b: string): Where['ranges'] => (form === 'shown' ? { shown: a, canonical: b } : { canonical: a, shown: b });
   let origin = ranges !== undefined && others !== undefined ? pair(ranges, others) : undefined, result = value;
-  for (const { path: at, text, kind } of textsIn(value, path)) {
+  for (const { path: at, text, kind } of textsIn(value, path, within)) {
     const now = reading(text, kind, { ...(sheet !== undefined && { sheet }), ...(origin && { ranges: origin }) }, at);
-    if (kind === 'ranges') origin = pair(text, now);
+    if (isOrigin(kind)) origin = pair(text, now);
     if (now !== text) result = at.length === path.length ? now : apply(result, { path: at.slice(path.length), set: now });
   }
   return result;
@@ -403,7 +405,8 @@ function convertSheet(sheet: Sheet, path: Path, id: ObjectId, reading: Reading, 
     const now = inCell(cell, (text, kind) => reading(text, kind, { sheet: id }, path));
     if (now.formula !== cell.formula || now.array !== cell.array || !sameTable(now, cell)) cells.push([row, column, now]);
   });
-  return convert(cells.length ? { ...sheet, grid: sheet.grid.edited({ cells }) } : sheet, path, id, undefined, undefined, reading, form);
+  const known = cells.length ? { ...sheet, grid: sheet.grid.edited({ cells }) } : sheet;
+  return convert(known, path, id, undefined, undefined, undefined, reading, form);
 }
 
 // Of several operations that were done one after the other: where what was at a path after one is after all of them.

@@ -4,7 +4,7 @@ import { attribute, child, elements, xml, type XmlElement } from '../../core/pac
 import { INDEXED_COLORS } from '../../core/color-names.ts';
 import { formatOver, internFormat, NORMAL, resolveFormat, styleFormat } from '../format.ts';
 import type { CellFormat, NamedStyle, TableStyle, Workbook } from '../model.ts';
-import { builtinCode, builtinId } from '../number/builtin.ts';
+import { builtinCode, builtinId, placeOf } from '../number/builtin.ts';
 import { markBox } from './checkboxes.ts';
 import { leftover, mergeExtra, sorted, type Known } from './extra.ts';
 import { escapeInline, flag, integer, number, readFields, unescape, writeFields, type Fields } from './fields.ts';
@@ -23,6 +23,7 @@ const FLAGS: Fields<CellFormat> = { quotePrefix: ['quotePrefix', flag], pivotBut
 export interface StyleSheet {
   readonly styles: Readonly<Record<string, NamedStyle>>;
   readonly formats: readonly (CellFormat | undefined)[];      // by the number that cells have
+  readonly code: (id: number) => string | undefined;           // of a number format
   readonly differentials: readonly CellFormat[];
   readonly tableStyles?: Readonly<Record<string, TableStyle>>;
   readonly defaultTableStyle?: string;
@@ -49,12 +50,14 @@ export function readStyles(root: XmlElement | undefined, hasBox: (kind: 'format'
   const codes = new Map<number, string>();
   for (const { attributes } of all('x:numFmts', 'x:numFmt')) if (attributes['formatCode'] !== undefined) codes.set(Number(attributes['numFmtId']), unescape(attributes['formatCode']));
   const fonts = all('x:fonts', 'x:font').map((font) => readFont(font)), fills = all('x:fills', 'x:fill').map((fill) => readFill(fill));
-  const borders = all('x:borders', 'x:border').map(readBorders);
+  const borders = all('x:borders', 'x:border').map(readBorders), place = placeOf(fonts[0]?.charset);
+
+  const codeOf = (id: number): string | undefined => codes.get(id) ?? builtinCode(id, place);
 
   // All that a format says, as if there were no styles.
   const readFormat = (xf: XmlElement): CellFormat => {
     const { numFmtId, fontId, fillId, borderId } = xf.attributes, align = child(xf, 'x:alignment');
-    const id = Number(numFmtId ?? 0), code = codes.get(id) ?? builtinCode(id);
+    const code = codeOf(Number(numFmtId ?? 0));
     return defined<Partial<CellFormat>>({
       number: code === undefined || code.toLowerCase() === 'general' ? undefined : code,
       font: fonts[Number(fontId ?? 0)], fill: fills[Number(fillId ?? 0)], borders: borders[Number(borderId ?? 0)],
@@ -104,7 +107,7 @@ export function readStyles(root: XmlElement | undefined, hasBox: (kind: 'format'
   const palette = [...elements(child(root, 'x:colors', 'x:indexedColors'), 'x:rgbColor')].map(({ attributes: { rgb = '' } }) => rgb.slice(-6).toUpperCase().padStart(6, '0'));
   const rest = leftover(root, KNOWN);
   return {
-    styles, formats, differentials,
+    styles, formats, differentials, code: codeOf,
     ...(tableStyles.length && { tableStyles: Object.fromEntries(tableStyles) }),
     ...(defaultTableStyle && { defaultTableStyle }),
     ...(palette.length && palette.some((color, i) => color !== INDEXED_COLORS[i]) && { palette }),

@@ -97,12 +97,29 @@ export interface TableFrame extends DrawingBase {
   readonly table: DrawingTable;
 }
 
-// SmartArt: the data it is made from is kept, and drawn from the shapes it was last laid out as.
+// SmartArt: the data it is made from is kept, and drawn from the shapes it was last laid out as. Without those it is laid
+// out by whoever paints or writes it, see diagram/.
 export interface DiagramFrame extends DrawingBase {
   readonly type: 'diagram';
   readonly shapes?: readonly Drawing[];
+  readonly content?: DiagramContent;       // since it was edited; then there are no `shapes`
   readonly parts: { readonly data?: string; readonly layout?: string; readonly style?: string; readonly colors?: string; readonly drawing?: string }; // ids of the media that hold them
   readonly background?: { readonly fill?: Fill; readonly line?: Line; readonly effects?: Effects };
+}
+
+// What an edited diagram says where that is no longer what its parts do. They are written anew from it.
+export interface DiagramContent {
+  readonly points?: readonly DiagramPoint[]; // in the order they are read in. Absent: as in the data
+  readonly reversed?: boolean;             // from right to left
+}
+
+export interface DiagramPoint {
+  readonly id: string;                     // the file's modelId, unique in the diagram
+  readonly level: number;                  // 0 for the outermost. It is below the last point before it that has a lower one
+  readonly text: RichText;
+  readonly assistant?: true;               // in a chart of an organization: beside the line to the others
+  readonly branch?: 'standard' | 'both' | 'left' | 'right'; // there: how those below it hang. Absent: as the layout has it
+  readonly look?: ShapeLook;               // set by hand for the shape that shows it
 }
 
 // An embedded or linked document, shown by its picture. Also whatever else stands in a frame that this library does not

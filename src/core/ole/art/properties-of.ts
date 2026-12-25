@@ -228,14 +228,14 @@ const placeOf = (list: readonly string[], value: string | undefined, usual: numb
 };
 
 export function lineOf(line: Line, host: Host): ArtProps {
-  const { fill, width = 0.75, dash, cap, join, compound, align, head, tail } = line;
+  const { fill, width = 0.75, dash, cap, join, miterLimit, compound, align, head, tail } = line;
   if (fill?.type === 'none' || !fill) return { fLine: false };
   const color: Color = fill.type === 'solid' ? fill.color : fill.type === 'gradient' ? fill.stops[0]?.color ?? { rgb: '000000' } : fill.type === 'pattern' ? fill.foreground : { rgb: '000000' };
   return {
     fLine: true, ...colorOf('lineColor', color, host), ...opacity('lineOpacity', color, host), lineWidth: fromEmu(width),
     ...(typeof dash === 'string' && dash !== 'solid' && { lineDashing: placeOf(DASHES, dash, 0) }),
     ...(Array.isArray(dash) && dash.length && { lineDashStyle: artArray(4, dash.map((length) => bytes('u4', Math.max(1, Math.round(length))))) }),
-    ...(cap && { lineEndCapStyle: placeOf(CAPS, cap, 2) }), ...(join && { lineJoinStyle: placeOf(JOINS, join, 2) }),
+    ...(cap && { lineEndCapStyle: placeOf(CAPS, cap, 2) }), ...(join && { lineJoinStyle: placeOf(JOINS, join, 2) }), ...(join === 'miter' && miterLimit !== undefined && { lineMiterLimit: miterLimit }),
     ...(compound && { lineStyle: placeOf(COMPOUNDS, compound, 0) }), ...(align === 'inside' && { fInsetPen: true }), ...endOf('Start', head), ...endOf('End', tail),
   };
 }

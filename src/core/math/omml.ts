@@ -2,6 +2,7 @@
 // ways. Runs that look the same are read as one, and what is not known is kept in its place.
 import { child, elements, isElement, parseXml, serialize, textContent, xml, type XmlElement } from '../package/xml.ts';
 import { equal } from '../equal.ts';
+import { isTracked, propertiesIn } from './look.ts';
 import { isStructure, PARTS, type Equation, type Justify, type LetterScript, type LetterStyle, type MathNode, type MathRun, type Matrix, type MatrixColumns,
   type Row, type Structure } from './model.ts';
 
@@ -155,11 +156,9 @@ const CHARACTERS: Readonly<Record<string, string>> = { 'w:br': '\v', 'w:cr': '\v
 const OF_CHARACTERS: Readonly<Record<string, string>> = { '\v': 'w:br', '\t': 'w:tab' };
 const IGNORED = new Set(['w:lastRenderedPageBreak']);
 
-const TRACKED = /^w:(ins|del|moveFrom|moveTo)$/;
-
 // Pieces of text, with what is not text between them.
 function readRun(element: XmlElement): MathNode[] {
-  const props = child(element, 'm:rPr'), look = child(element, 'w:rPr') ?? child(element, 'a:rPr');
+  const props = child(element, 'm:rPr'), look = propertiesIn(element);
   const own = { ...readProperties(props, RUN), ...(look && { look }) };
   const normal = element.name === 'w:r' ? { normal: true } : undefined; // text that Word has put there without making it mathematics
   const nodes: MathNode[] = [];
@@ -170,7 +169,7 @@ function readRun(element: XmlElement): MathNode[] {
   };
   for (const inner of elements(element)) {
     if (inner === props || inner === look || IGNORED.has(inner.name)) continue;
-    if (TRACKED.test(inner.name)) {
+    if (isTracked(inner)) {
       end();
       const shell = xml(inner.name, inner.attributes), content = readRun({ ...element, children: [...(props ? [props] : []), ...(look ? [look] : []), ...inner.children] });
       if (content.length) {

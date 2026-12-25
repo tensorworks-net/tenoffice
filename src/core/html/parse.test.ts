@@ -78,10 +78,10 @@ test('a line break after pre does not count', () => {
 });
 
 test('deep and damaged input takes no more than its time', () => {
-  const start = performance.now();
+  const start = process.threadCpuUsage(); // not the time that passes, for others may be at work
   parseHtml('<div><b>'.repeat(10_000));
   parseHtml('<table><tr><td>'.repeat(5_000));
   parseHtml('<p><font size=1><font size=2>x'.repeat(5_000));
   parseHtml('<a "'.repeat(5_000));
-  expect(performance.now() - start).toBeLessThan(4000);
+  expect(process.threadCpuUsage(start).user / 1000).toBeLessThan(4000);
 });

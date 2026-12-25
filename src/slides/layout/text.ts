@@ -1,13 +1,10 @@
-// The text in shapes and table cells: how large it is, how it is made to fit, and the ways between its offsets and places
-// on the slide.
+// The text in shapes and table cells: how large it is, how it is made to fit, and where it is on the slide.
 import type { Drawing, Frame, Shape } from '../../core/drawing/model.ts';
 import { layoutTable } from '../../core/drawing/paint/table.ts';
 import { textOutlines } from '../../core/drawing/paint/glyphs.ts';
-import { grownFrame, intoText, paintText, shrinkToFit, textLayout, type TextLayout } from '../../core/drawing/paint/text.ts';
+import { grownFrame, paintText, shrinkToFit, textLayout, type TextLayout } from '../../core/drawing/paint/text.ts';
 import { frameInParent, frameMatrix } from '../../core/drawing/geometry/transform.ts';
-import { transformRect } from '../../core/paint/bounds.ts';
-import { multiply, transformPoint, type Matrix, type PathData, type Rect } from '../../core/paint/scene.ts';
-import { blockCaretAt, blockOffsetAt, blockSelectionRects, type TextPoint } from '../../core/text/layout.ts';
+import { multiply, type Matrix, type PathData } from '../../core/paint/scene.ts';
 import { frameOf, resolveDrawing, type Sheet } from '../resolve/index.ts';
 import { Memory } from '../resolve/remember.ts';
 import { environmentFor, isNumbered, type SlideEnvironment } from './environment.ts';
@@ -19,7 +16,7 @@ export interface Fit {
 }
 const PLAIN: Fit = { scale: 1, spacing: 1 };
 
-const environmentOf = (drawing: Drawing, sheet: Sheet, environment: SlideEnvironment) =>
+export const environmentOf = (drawing: Drawing, sheet: Sheet, environment: SlideEnvironment) =>
   environmentFor(sheet, environment, sheet.slide && isNumbered(drawing) ? numberOf(sheet.presentation, sheet.slide) : undefined);
 
 // The room that a shape's text takes, as large as it is meant to be or shrunk by `fit`.
@@ -83,42 +80,3 @@ export function textAt(place: TextPlace, sheet: Sheet, environment: SlideEnviron
 
 // Tables are never turned.
 export const tableMatrix = ({ x, y, width, height }: Frame): Matrix => frameMatrix({ x, y, width, height });
-
-// The caret before an offset, as a line on the slide from its top to its bottom: slanted in a shape that is turned.
-export interface SlideCaret {
-  readonly from: readonly [x: number, y: number];
-  readonly to: readonly [x: number, y: number];
-  readonly rtl?: boolean;
-}
-
-export function caretAt(place: TextPlace, offset: number, sheet: Sheet, environment: SlideEnvironment, side: -1 | 1 = 1): SlideCaret | undefined {
-  const layout = textAt(place, sheet, environment), caret = layout && blockCaretAt(layout.block, offset, environment.fonts, side);
-  if (!layout || !caret) return undefined;
-  const { x, y, width, height, rtl } = caret, at = (u: number, v: number) => transformPoint(layout.matrix, u, v);
-  return { from: at(x, y), to: at(x + width, y + height), ...(rtl && { rtl }) };
-}
-
-export function offsetAt(place: TextPlace, x: number, y: number, sheet: Sheet, environment: SlideEnvironment): TextPoint {
-  const layout = textAt(place, sheet, environment);
-  return layout ? blockOffsetAt(layout.block, ...transformPoint(intoText(layout), x, y), environment.fonts) : { offset: 0, side: 1 };
-}
-
-// The rectangles of a selection in the text's own coordinates, and the matrix that takes them to the slide.
-export function selectionRects(place: TextPlace, from: number, to: number, sheet: Sheet, environment: SlideEnvironment): { readonly rects: readonly Rect[]; readonly matrix: Matrix } | undefined {
-  const layout = textAt(place, sheet, environment);
-  return layout && { rects: blockSelectionRects(layout.block, from, to, environment.fonts), matrix: layout.matrix };
-}
-
-// Where the rows and columns of a table are on the slide, for selecting and dragging their edges.
-export function tableEdges(place: TextPlace, sheet: Sheet, environment: SlideEnvironment): { readonly columns: readonly number[]; readonly rows: readonly number[] } | undefined {
-  const { drawing } = place, frame = placeOf(place, sheet);
-  if (drawing.type !== 'table' || !frame) return undefined;
-  const { columns, rows } = layoutTable(drawing, environmentOf(drawing, sheet, environment));
-  return { columns: columns.map((at) => frame.x + at), rows: rows.map((at) => frame.y + at) };
-}
-
-// The upright box around a drawing on the slide.
-export function boundsOf(place: TextPlace, sheet: Sheet): Rect | undefined {
-  const frame = placeOf(place, sheet);
-  return frame && transformRect(frameMatrix(frame), { x: 0, y: 0, width: frame.width, height: frame.height });
-}

@@ -69,6 +69,15 @@ test('a document may begin with anything', () => {
   expect(() => root('<other/>')).toThrow('no document');
 });
 
+test('of a damaged part beside the text, what stands before the damage counts', () => {
+  const file = fileOf(p(r('x'), '<w:pStyle w:val="A"/>'), { styles: '<w:styles/>' }), warnings: string[] = [];
+  file.set('/word/styles.xml', 'application/xml', '<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:style w:type="paragraph" w:styleId="A"><w:name w:val="A"/></w:style><w:style w:ty');
+  expect(Object.keys(readPackage(file, { onWarning: ({ where }) => warnings.push(where ?? '') }).styles)).toEqual(['A']);
+  expect(warnings).toEqual(['/word/styles.xml']);
+  file.set(MAIN, file.type(MAIN), '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p/><w:p');
+  expect(() => readPackage(file)).toThrow('no document');
+});
+
 test('without defaults and without a theme there are those of Word', () => {
   const bare = documentOf(p(r('a')));
   expect([bare.defaults, bare.theme]).toEqual([WORD_DEFAULTS, WORD_THEME]);

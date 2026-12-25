@@ -1,7 +1,9 @@
 import { expect, test } from 'vitest';
+import { setEquations } from '../../core/math/in-text.ts';
 import { embedded, isParagraph, paragraph, richText, run, type Block } from '../../core/text/text.ts';
 import type { WordDocument } from '../model.ts';
 import type { WordLayout } from './layout.ts';
+import { selectionRects } from './positions.ts';
 import { bodiesOf, lay, linesOf, wordDocument, type Parts } from './testing.ts';
 
 const field = (instruction: string, shown: string) => [embedded({ type: 'fieldStart', id: 'f', instruction } as never),
@@ -107,10 +109,49 @@ test('page numbers with the number of the chapter, also after chapters have move
   expect(numbers(layout.update(edited).finish())).toEqual(['1', '2', 'A:3']);
 });
 
+test('links in a table of contents do not look like links, also when the field begins elsewhere', () => {
+  const styles = { L: { type: 'character', name: 'Hyperlink', character: { color: { rgb: '0000FF' } } } } as const;
+  const link = (text: string) => run(text, { style: 'L', link: { anchor: 'x' } }), [start, , end] = field(' TOC \\h ', '');
+  const document = wordDocument([paragraph([start!, link('a')]), paragraph([link('b'), end!]), paragraph([link('c')])], { styles });
+  const blue = (layout: WordLayout) => layout.pages[0]!.bands[0]!.columns[0]!.blocks.map((block) => block.type === 'paragraph'
+    && block.layout.lines[0]!.fragments.some(({ style }) => JSON.stringify(style.fill).includes('[0,0,255')));
+  const layout = lay(document);
+  expect(blue(layout)).toEqual([false, false, true]);
+  const edited = replaced(document, (blocks) => { blocks[0] = paragraph([link('a')]); });
+  expect(blue(layout.update(edited).finish())).toEqual([true, true, true]);
+});
+
 test('fields that number their paragraphs show it, though the document has no result for them', () => {
   const numbered = (text: string) => paragraph([...field(' AUTONUM ', ''), run(` ${text}`)]),
     document = wordDocument([numbered('a'), numbered('b')]), layout = lay(document);
   expect(bodiesOf(layout)[0]).toEqual(['10,10 1. a', '10,20 2. b']);
   expect(bodiesOf(layout.update(replaced(document, (blocks) =>
     blocks.unshift(numbered('new')))).finish())[0]).toEqual(['10,10 1. new', '10,20 2. a', '10,30 3. b']);
+});
+
+// ---- equations ----
+
+const equation = (letters: string, display?: string, props = {}) => embedded({ type: 'math', omml: `<m:oMath><m:r><m:t>${letters}</m:t></m:r></m:oMath>`, ...(display && { display }) }, props);
+const first = (blocks: Block[], options = {}) => bodiesOf(lay(wordDocument(blocks), options))[0];
+
+test('without what it takes to set equations there are their letters', () => {
+  expect(first([paragraph([run('so '), equation('a+b')])])).toEqual(['10,10 so a+b']);
+});
+test('an equation in a line of its own ignores the indent of the first line, and is as wide as the column', () => {
+  const layout = lay(wordDocument([paragraph([equation('a+b', 'center')], { indentFirst: 20 })]), { equations: setEquations });
+  expect(bodiesOf(layout)[0]).toEqual(['10,10 #']);
+});
+test('a long one goes on in the next line, and on the next page', () => {
+  const long = Array.from({ length: 40 }, () => 'aaaa').join('=');
+  const layout = lay(wordDocument([paragraph([equation(long)], { widowControl: false })]), { equations: setEquations });
+  expect(layout.pages.length).toBe(2);
+  expect(bodiesOf(layout).flat().every((line) => line.startsWith('10,'))).toBe(true);
+});
+test('what was deleted from one is not there without the marks', () => {
+  const omml = '<m:oMath><m:r><w:del w:author="A"><m:t>aaaa</m:t></w:del></m:r><m:r><m:t>b</m:t></m:r></m:oMath>', deleted = embedded({ type: 'math', omml });
+  const width = (markup: 'all' | 'none') => {
+    const layout = lay(wordDocument([paragraph([deleted, run('x')])]), { equations: setEquations, markup });
+    return selectionRects(layout, ['body'], 0, 1)[0]!.rects[0]!.width;
+  };
+  expect([width('all'), width('none')].map(Math.round)).toEqual([25, 5]);
 });

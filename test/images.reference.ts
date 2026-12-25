@@ -1,7 +1,7 @@
 // Collects the pictures inside the corpus's documents that browsers cannot show, once each, and has LibreOffice draw
 // them, for images.corpus.ts to compare with. Goes on where it stopped.
 //
-//   ./dev long node test/images.reference.ts [parts of paths] [--every=N]    with --render, only pictures that are there already
+//   ./dev long node test/images.reference.ts [parts of paths] [--every=N]    --collect or --render: only that
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, globSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -23,6 +23,7 @@ const read = (path: string) => new Uint8Array(readFileSync(path));
 
 const EXTENSIONS: Readonly<Record<string, string>> = {
   'image/x-emf': 'emf', 'image/x-wmf': 'wmf', 'image/tiff': 'tif', 'image/x-pcx': 'pcx', 'image/x-tga': 'tga', 'image/x-pict': 'pct', 'image/x-eps': 'eps', 'image/bmp': 'bmp',
+  'image/x-svm': 'svm',
 };
 
 // ---- collecting ----
@@ -122,7 +123,11 @@ async function render(files: readonly string[]): Promise<void> {
 if (process.argv[1] === import.meta.filename) {
   const isCollected = process.argv.includes('--render');
   if (!isCollected) await collect();
-  const missing = globSync('{media,extra}/{emf,wmf,pct,tif,pcx,tga,eps,bmp}/*', { cwd: root }).sort().filter((file) => !existsSync(target(file)) && (!isCollected || isWanted(file)));
+  if (!process.argv.includes('--collect')) await renderAll(isCollected ? isWanted : () => true);
+}
+
+async function renderAll(isWanted: (file: string) => boolean): Promise<void> {
+  const missing = globSync('{media,extra}/{emf,wmf,pct,tif,pcx,tga,eps,bmp,svm}/*', { cwd: root }).sort().filter((file) => !existsSync(target(file)) && isWanted(file));
   const LOT = 40, lots = Array.from({ length: Math.ceil(missing.length / LOT) }, (_, i) => missing.slice(i * LOT, (i + 1) * LOT));
   console.log(`${missing.length} to render`);
   for (const lot of lots) await render(lot); // one LibreOffice at a time: the server is shared

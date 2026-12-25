@@ -11,21 +11,12 @@ import type { Cell, Sheet, Workbook } from '../model.ts';
 import { cellName, prefixName, rangeName } from '../refs.ts';
 import { shiftReferences, type SheetEdit } from '../shift.ts';
 import { SharedWorkbook } from './shared.ts';
-import { sheet, workbook } from './testing.ts';
+import { pick, random, sheet, workbook, type Dice } from './testing.ts';
 import { textsIn } from './texts.ts';
 
 const RUNS = Number(process.env['FUZZ'] ?? 15), FIRST = Number(process.env['SEED'] ?? 1);
-type Dice = (below: number) => number;
 
-function random(seed: number): Dice {
-  return (below) => {
-    seed = (seed + 0x6d2b79f5) | 0;
-    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return Math.floor((((t ^ (t >>> 14)) >>> 0) / 2 ** 32) * below);
-  };
-}
-
+const anchor = (from: string, to: string) => ({ from: { cell: from, dx: 1, dy: 1 }, to: { cell: to, dx: 0, dy: 0 } });
 const START = workbook([
   sheet('S', {
     A1: 1, B2: '=A1+$C$5', C3: '=SUM(A1:B9)+t!A5', A5: '=T!$B$3', D4: '=SUM(A4:$C$9)', E1: '=SUM(C:D)+SUM(2:4)',
@@ -37,11 +28,15 @@ const START = workbook([
       { ranges: 'A1:A9 C:D', priority: 2, rule: { type: 'duplicates' } },
     ],
     validations: [{ ranges: 'D3:D8', type: 'list', formulas: ['$F$1:$F$3'] }],
-    comments: [{ id: 'c1', cell: 'B3', text: { blocks: [] } }],
-    drawings: [{
-      anchor: { from: { cell: 'B2', dx: 1, dy: 1 }, to: { cell: 'D6', dx: 0, dy: 0 } },
-      drawing: { type: 'chart', id: 'd', chart: { plots: [], axes: [], series: [{ values: { formula: 'T!$B$2:$B$5' } }] } } as never,
-    }],
+    comments: [{ id: 'c1', cell: 'B3', text: { blocks: [] }, box: anchor('C2', 'D6') }],
+    drawings: [
+      {
+        anchor: anchor('B2', 'D6'),
+        drawing: { type: 'chart', id: 'd', chart: { plots: [], axes: [], series: [{ values: { formula: 'T!$B$2:$B$5' } }] } } as never,
+      },
+      { anchor: anchor('A3', 'C5'), move: 'oneCell', drawing: { type: 'shape', id: 'e' } as never },
+      { anchor: anchor('C2', 'F4'), move: 'absolute', drawing: { type: 'shape', id: 'f' } as never },
+    ],
     links: [{ range: 'C2', link: { anchor: 'T!A4' } }],
   }),
   sheet('T', { A1: '=S!A1:B4', B3: 3, C1: '=SUM(S:Third!A1)+S!Total', A4: '=Missing!A1+[1]S!A1', B5: '=B4#+Third!C3' }, {
@@ -96,7 +91,7 @@ function randomCommand(book: Workbook, dice: Dice): Op[] {
   if (!sheets.length) return [{ path: ['sheets'], at: 0, remove: 0, insert: [sheet(`N${++named}`)] }];
   const index = dice(sheets.length), home = sheets[index]!, path = ['sheets', index];
   const shifted = (ops: Op[], edit: SheetEdit): Op[] => [...ops, ...shiftReferences(book, home.id, edit)];
-  switch (dice(14)) {
+  switch (dice(15)) {
     case 0: case 1: case 2: {
       const what = dice(2) ? 'rows' as const : 'columns' as const, at = dice(what === 'rows' ? 11 : 7), count = 1 + dice(3);
       const edit = dice(2) ? { insert: what, at, count } : { delete: what, at, count };
@@ -162,6 +157,16 @@ function randomCommand(book: Workbook, dice: Dice): Op[] {
         : [{ path: ['names'], at, remove: 1, insert: [] }];
     }
     case 12: {
+      const at = [...path, 'drawings', dice(3)], top = dice(9), left = dice(6), to = cellName(top + dice(5), left + dice(4));
+      if (!home.drawings || at.at(-1) as number >= home.drawings.length) return [];
+      return [
+        { path: [...at, 'move'], set: pick(dice, ['oneCell', 'absolute', undefined]) },
+        { path: [...at, 'anchor'], set: anchor(cellName(top, left), to) },
+        { path: [...at, 'anchor', 'from', 'cell'], set: cellName(top, left) },
+        { path: [...at, 'anchor', 'to', 'cell'], set: to },
+      ].filter(() => !dice(2));
+    }
+    case 13: {
       const name = dice(4) ? `${['New', 'My sheet', "It's", 'T'][dice(4)]} ${++named}` : ['S', 'T', 'Third', 'Missing'][dice(4)]!;
       if (sheets.some((other) => other.name === name)) return [];
       if (dice(2)) return shifted([{ path: [...path, 'name'], set: name }], { rename: name });
@@ -208,7 +213,7 @@ const isStructural = (op: Op): boolean =>
 const isExcepted = (before: Workbook, ops: readonly Op[]): boolean =>
   before.sheets.some(({ name }) => name === 'Missing') || ops.some((op) => 'set' in op && op.path[2] === 'name' && op.set === 'T');
 const saysReferences = (op: ChangeOp): boolean =>
-  'cells' in op || ('key' in op && ['formula', 'ranges', 'range', 'array', 'source'].includes(op.key)) ||
+  'cells' in op || ('key' in op && ['formula', 'ranges', 'range', 'array', 'source', 'cell'].includes(op.key)) ||
     ('insert' in op && op.object.endsWith('/formulas'));
 function withoutReferences(book: Workbook): Workbook {
   const texts = applyAll(book, [...textsIn(book, [])].filter(({ kind }) => kind !== 'title').map(({ path }): Op => ({ path, set: '' })));

@@ -3,7 +3,7 @@ import type { Warning } from '../../core/document/document.ts';
 import { DocumentError } from '../../core/document/document.ts';
 import { namespaces } from '../../core/package/namespaces.ts';
 import { chooseAlternates, type Package } from '../../core/package/opc.ts';
-import { elements, isElement, writeXml, XmlError, type XmlElement, type XmlNode } from '../../core/package/xml.ts';
+import { elements, isElement, parseXml, writeXml, XmlError, type XmlElement, type XmlNode } from '../../core/package/xml.ts';
 import { chooseContent, LATER, UNDERSTOOD } from './alternates.ts';
 
 const WORD = 'application/vnd.openxmlformats-officedocument.wordprocessingml.';
@@ -54,16 +54,19 @@ export class Loader {
 
   // The root of a part, or undefined if there is none or it makes no sense: the rest of the document may.
   load(name: string | undefined): XmlElement | undefined {
-    if (name === undefined || !this.file.has(name)) return undefined;
+    const root = name !== undefined && this.file.has(name) ? this.#rootOf(name) : undefined;
+    this.#strict ||= root?.attributes['w:conformance'] === 'strict';
+    const known = root && onlyRoot(withoutForeign(this.#strict ? shapesOfStrict(root) : root));
+    return known && !this.#themed ? withoutTheme(known) : known;
+  }
+
+  #rootOf(name: string): XmlElement | undefined {
     try {
-      const root = this.file.xml(name);
-      this.#strict ||= root?.attributes['w:conformance'] === 'strict';
-      const known = root && onlyRoot(withoutForeign(this.#strict ? shapesOfStrict(root) : root));
-      return known && !this.#themed ? withoutTheme(known) : known;
+      return this.file.xml(name);
     } catch (error) {
       if (!(error instanceof XmlError || error instanceof DocumentError)) throw error;
       this.#warn({ message: `A part could not be read: ${error.message}`, where: name });
-      return undefined;
+      return error instanceof XmlError && name !== this.main ? beforeDamage(this.file.data(name)!) : undefined;
     }
   }
 
@@ -72,6 +75,18 @@ export class Loader {
     const root = this.load(name);
     return root && chooseAlternates(root, UNDERSTOOD);
   }
+}
+
+// What is whole of a part that is damaged further on. Word keeps that too, but for the text itself, where it gives up.
+function beforeDamage(data: Uint8Array): XmlElement | undefined {
+  const children: XmlElement[] = [];
+  let root: XmlElement | undefined;
+  try {
+    parseXml(data, { isPiece: (_, parents) => parents.length === 1, take: (child, parents) => { root = parents[0]; children.push(child); } });
+  } catch (error) {
+    if (!(error instanceof XmlError)) throw error;
+  }
+  return root && { ...root, children };
 }
 
 // The root may be a choice between two.

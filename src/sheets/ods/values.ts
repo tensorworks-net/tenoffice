@@ -70,7 +70,7 @@ export function readValue(attributes: Attributes, text: () => string, date1904: 
       const value = timeNumber(attributes['office:time-value']);
       return value === undefined ? undefined : { value, kind: 'time' };
     }
-    case 'boolean': return { value: attributes['office:boolean-value'] === 'true' };
+    case 'boolean': return { value: /^(true|1)$/.test(attributes['office:boolean-value'] ?? '') };
     default: return undefined;
   }
 }

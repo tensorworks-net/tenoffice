@@ -18,7 +18,7 @@ const root = join(LAB, 'tmp/images');
 const flags = process.argv.slice(2).filter((argument) => argument.startsWith('--')), wanted = process.argv.slice(2).filter((argument) => !argument.startsWith('--'));
 // `--sample=300` takes that many of them, always the same ones: most are named by a hash.
 const number = (name: string, otherwise: number): number => Number(flags.find((flag) => flag.startsWith(`--${name}=`))?.split('=')[1] ?? otherwise);
-const all = globSync('{media,extra}/{emf,wmf,pct,tif,pcx,tga,eps,bmp}/*', { cwd: root }).filter((file) => !wanted.length || wanted.some((part) => file.includes(part))).sort();
+const all = globSync('{media,extra}/{emf,wmf,pct,tif,pcx,tga,eps,bmp,svm}/*', { cwd: root }).filter((file) => !wanted.length || wanted.some((part) => file.includes(part))).sort();
 const files = all.filter((_, i) => Math.floor((i * number('sample', all.length)) / all.length) !== Math.floor(((i - 1) * number('sample', all.length)) / all.length));
 
 interface Result { readonly file: string; readonly score: number; readonly time: number; readonly items: number; readonly error?: string }

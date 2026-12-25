@@ -5,7 +5,7 @@
 // after the character before it, 1 before the character after it.
 import { samePath, type Path, type TextPosition } from '../../core/document/op.ts';
 import { invertMatrix, transformPoint, type Matrix, type Rect } from '../../core/paint/scene.ts';
-import { caretAt, lineAt, offsetAt, selectionRects as rectsOf, type Line } from '../../core/text/layout.ts';
+import { caretAt, endOf, lineAt, offsetAt, selectionRects as rectsOf, type Line } from '../../core/text/layout.ts';
 import { blockStarts, embedAt, locate } from '../../core/text/text.ts';
 import type { Note } from '../model.ts';
 import { areasOf, cellsOf, rootsOf, tablesOf, type TextArea } from './areas.ts';
@@ -202,8 +202,9 @@ export function lineEdges(layout: WordLayout, position: TextPosition, side: -1 |
   page?: number): { readonly start: PlacedPosition; readonly end: PlacedPosition } | undefined {
   const found = find(layout, position, side, page);
   if (!found) return undefined;
-  const { line, start } = found, { path } = position, broken = line.ends !== undefined && line.ends !== 'paragraph';
-  return { start: { path, offset: start + line.start, side: 1 }, end: { path, offset: start + line.end - (broken ? 1 : 0), side: -1 } };
+  // A line may begin within an equation: the caret of the text is then before or after all of that.
+  const { line, start } = found, { path } = position;
+  return { start: { path, offset: start + Math.ceil(line.start), side: 1 }, end: { path, offset: start + endOf(line).offset, side: -1 } };
 }
 
 const STEP = 4; // points: less than any line is high

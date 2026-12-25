@@ -21,7 +21,7 @@ test('looking up in what is not sorted', () => check({
 }));
 
 test('the column and the kind of a lookup', () => check({
-  'VLOOKUP("Apple",A2:C6,#N/A,FALSE)': '#REF!', 'VLOOKUP("Apple",A2:C6,"x",FALSE)': '#REF!', 'VLOOKUP("Apple",A2:C6,"2",FALSE)': 25, 'VLOOKUP("Apple",A2:C6,2.9,FALSE)': 25, 'VLOOKUP("Apple",A2:C6,3.9,FALSE)': 0.69,
+  'VLOOKUP("Apple",A2:C6,#N/A,FALSE)': '#N/A', 'VLOOKUP("Apple",A2:C6,"x",FALSE)': '#REF!', 'VLOOKUP("Apple",A2:C6,"2",FALSE)': 25, 'VLOOKUP("Apple",A2:C6,2.9,FALSE)': 25, 'VLOOKUP("Apple",A2:C6,3.9,FALSE)': 0.69,
   'VLOOKUP("Apple",A2:C6,2,"1")': '#VALUE!', 'VLOOKUP("Apple",A2:C6,2,"false")': 25, 'VLOOKUP(#NULL!,A2:C6,#N/A,"x")': '#NULL!', 'VLOOKUP("Fig",A2:C6,1/0,FALSE)': '#DIV/0!', 'VLOOKUP("Fig",3,1)': '#N/A', 'VLOOKUP("Fig","x",1)': '#VALUE!', 'VLOOKUP("Fig",A2:C6,0,FALSE)': '#N/A', 'INDEX(A2:C6,2)': '#REF!', 'INDEX(A2:C6,2,)': [['Banana', 38, 0.34]], 'INDEX({1,2;3,4},2)': [[3, 4]],
 }, FRUIT));
 

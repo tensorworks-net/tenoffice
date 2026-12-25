@@ -8,6 +8,7 @@ import { ascii, isJpeg, readExif, readJpeg } from './jpeg.ts';
 import { isPng } from './png.ts';
 import { isPict, readPictHeader } from './pict-header.ts';
 import { Reader } from './reader.ts';
+import { isSvm, readSvmHeader } from './svm-header.ts';
 import { readDirectory, resolutionOf } from './tiff-directory.ts';
 import { isWmf, readWmfHeader } from './wmf-header.ts';
 
@@ -72,6 +73,7 @@ const KINDS: readonly Kind[] = [
     const header = readWmfHeader(data);
     return header ? drawing(header) : { vector: true };
   }],
+  ['image/x-svm', isSvm, (data) => drawing(readSvmHeader(new Reader(data)))],
   ['image/x-eps', (data) => has(0, '%!PS-Adobe')(data) || starts(0xc5, 0xd0, 0xd3, 0xc6)(data), eps],
   ['application/gzip', starts(0x1f, 0x8b, 8), () => undefined],
   ['image/svg+xml', isSvg, svg],

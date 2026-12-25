@@ -48,7 +48,7 @@ So there are two workbooks.
   means the row that was fifth in the document everyone started from, and the name a sheet had originally stands for that
   sheet. The original document is canonical as it is, so opening one costs nothing. A text that means something that came in
   later begins with U+FFFF and has its references between U+FFFF and U+FFFE, by identity. What is relative (in conditions,
-  validations, names) is the distance from its anchor.
+  validations, names) is the distance from its anchor, and so is the end of a picture that keeps its size.
 - **The one that is shown** is derived from it: the A1 texts for the present rows, columns and names of sheets. When one of
   these changes, every reference that is concerned is derived again. A range whose end is deleted shrinks to the next row that
   is there, a single cell that is deleted is `#REF!`, and so is the place of a condition or table that has no cell left. Since

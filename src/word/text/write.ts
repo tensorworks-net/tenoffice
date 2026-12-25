@@ -2,7 +2,8 @@
 // at the end with a number where they belong.
 import type { WriteOptions } from '../../core/document/document.ts';
 import { symbolText } from '../../core/fonts/symbols.ts';
-import { child, elements, parseXml, textContent, type XmlElement } from '../../core/package/xml.ts';
+import { toLinear } from '../../core/math/linear/write.ts';
+import { equationIn } from '../../core/math/omml.ts';
 import { isWide } from '../../core/text/unicode/line-break.ts';
 import { isParagraph, type Embed, type Inline, type Paragraph, type RichText } from '../../core/text/text.ts';
 import { tellLosses } from './losses.ts';
@@ -85,7 +86,7 @@ class PlainWriter {
         for (const shape of drawingsIn(drawing)) if (shape.type === 'shape' && shape.text) boxes.push(...this.blocks(shape.text, WIDTH, NOWHERE, labelsOf(this.#document, shape.text)).filter((line) => line.trim()));
         return drawing.description && !drawing.decorative ? `[${drawing.description.replace(/\s+/g, ' ')}]` : '';
       }
-      case 'math': return linearMath(embed as MathEmbed);
+      case 'math': return toLinear(equationIn(embed as MathEmbed)); // the way it is typed: a/b, x^2
       case 'ruby': return `${this.#inline((embed as Ruby).base, boxes)}(${this.#inline((embed as Ruby).text, boxes)})`;
       case 'positionedTab': return '\t';
       case 'clearingBreak': return '\v';
@@ -179,38 +180,4 @@ function wrap(line: string, width: number): string[] {
     }
   }
   return now.trim() || !result.length ? [...result, now.trimEnd()] : result;
-}
-
-// ---- formulas ----
-
-// In one line, the way they are typed: a/b, x^2.
-export function linearMath({ omml }: Pick<MathEmbed, 'omml'>): string {
-  const arg = (element: XmlElement, name: string): string => { const found = child(element, `m:${name}`); return found ? all(found) : ''; };
-  const group = (text: string): string => (/^(\p{L}|[\p{N}.,]+)?$/u.test(text) ? text : `(${text})`);
-  const sign = (element: XmlElement, name: string, otherwise: string): string => child(element, `m:${element.name.slice(2)}Pr`, `m:${name}`)?.attributes['m:val'] ?? otherwise;
-  const one = (element: XmlElement): string => {
-    switch (element.name) {
-      case 'm:r': return [...elements(element, 'm:t')].map(textContent).join('');
-      case 'm:f': return `${group(arg(element, 'num'))}/${group(arg(element, 'den'))}`;
-      case 'm:sSup': return `${group(arg(element, 'e'))}^${group(arg(element, 'sup'))}`;
-      case 'm:sSub': return `${group(arg(element, 'e'))}_${group(arg(element, 'sub'))}`;
-      case 'm:sSubSup': return `${group(arg(element, 'e'))}_${group(arg(element, 'sub'))}^${group(arg(element, 'sup'))}`;
-      case 'm:sPre': return `_${group(arg(element, 'sub'))}^${group(arg(element, 'sup'))} ${arg(element, 'e')}`;
-      case 'm:rad': return arg(element, 'deg') ? `√(${arg(element, 'deg')}&${arg(element, 'e')})` : `√${group(arg(element, 'e'))}`;
-      case 'm:nary': { const [sub, sup] = [arg(element, 'sub'), arg(element, 'sup')]; return `${sign(element, 'chr', '∫')}${sub && `_${group(sub)}`}${sup && `^${group(sup)}`} ${arg(element, 'e')}`; }
-      case 'm:d': return `${sign(element, 'begChr', '(')}${[...elements(element, 'm:e')].map(all).join(sign(element, 'sepChr', '|'))}${sign(element, 'endChr', ')')}`;
-      case 'm:func': return `${arg(element, 'fName')} ${group(arg(element, 'e'))}`;
-      case 'm:limLow': return `${arg(element, 'e')}_${group(arg(element, 'lim'))}`;
-      case 'm:limUpp': return `${arg(element, 'e')}^${group(arg(element, 'lim'))}`;
-      case 'm:m': return `[${[...elements(element, 'm:mr')].map((row) => [...elements(row, 'm:e')].map(all).join(' & ')).join('; ')}]`;
-      case 'm:eqArr': return [...elements(element, 'm:e')].map(all).join('; ');
-      default: return element.name.endsWith('Pr') ? '' : all(element);
-    }
-  };
-  const all = (element: XmlElement): string => [...elements(element)].map(one).join('');
-  try {
-    return all(parseXml(omml));
-  } catch {
-    return '';
-  }
 }

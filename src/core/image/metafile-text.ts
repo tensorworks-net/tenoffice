@@ -2,6 +2,7 @@
 // in pieces as long as possible, and cut where our font would get out of step with the original.
 import type { Font, Item, Matrix, Paint, Stroke, TextItem } from '../paint/scene.ts';
 import type { Fonts } from '../fonts/fonts.ts';
+import { isItself } from '../fonts/substitutes.ts';
 import { isSymbolFont, symbolFor } from '../fonts/symbols.ts';
 import { rectPath } from '../paint/scene.ts';
 
@@ -43,7 +44,7 @@ export const isRightToLeft = (text: string): boolean => RIGHT_TO_LEFT.test(text)
 // Symbol fonts that are missing are replaced by the characters that show the same. Symbol itself was made to go with Times.
 export function shownText(fonts: Fonts, line: TextLine): TextLine {
   const { text, font, advances } = line, { family } = font;
-  if (!isSymbolFont(family) || fonts.resolve(family) === family) return line;
+  if (!isSymbolFont(family) || isItself(family, fonts.resolve(family))) return line;
   const shown = Array.from(text, (character) => symbolFor(family, character));
   return {
     ...line,

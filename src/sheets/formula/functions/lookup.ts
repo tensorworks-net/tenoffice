@@ -4,7 +4,7 @@ import { areaName, columnName, prefixName, scanR1C1 } from '../../refs.ts';
 import type { CellError } from '../../model.ts';
 import { toLogical, toNumber } from '../coerce.ts';
 import {
-  any, type At, type Functions, fn, fnAt, integer, logical, matrix, omittable, optional, type Param, raw, rawArray, reference, text, toMatrix, variadicAt,
+  any, type At, type Functions, fn, fnAt, integer, number, logical, matrix, omittable, optional, type Param, raw, rawArray, reference, text, toMatrix, variadicAt,
 } from '../signature.ts';
 import { type Area, isError, Matrix, NA, Reference, REF, type Result, VALUE, type Value } from '../values.ts';
 import { compareAll, findDescending, findExact, findNearest, findSorted, type Line, lineOf, scan, type Table, tableOf } from './finding.ts';

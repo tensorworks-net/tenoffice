@@ -1,11 +1,12 @@
 // Smart tags: words that Word 2002 to 2007 knew to be a name, a place or a date ([MS-DOC] 2.8.11, 2.9.251, [MS-OSHARED]
 // 2.3.4). They are ranges like bookmarks; what they are is a list of kinds, and for each of them a kind and its properties.
-import { escapeText } from '../../core/package/xml.ts';
+import { escapeAttribute } from '../../core/package/xml.ts';
 import { Reader } from '../../core/image/reader.ts';
 import type { Embed } from '../../core/text/text.ts';
 import type { ControlStart } from '../model.ts';
 import { rangesOf, type PartOf, type Range } from './anchored.ts';
 import { Bytes } from './bytes.ts';
+import { attributeOf } from './extra.ts';
 import { lastBefore, readPlc, writePlc } from './plc.ts';
 import type { Target } from './write-anchored.ts';
 
@@ -35,7 +36,7 @@ export function readSmartTags(part: PartOf, text: string): readonly Range[] {
       // They surround words, not paragraphs, and one that is not wholly in another cannot be said in the model.
       if (!element || end <= start || end > (around.at(-1) ?? Infinity) || /[\r\f\x07]/.test(text.slice(start, end))) continue;
       around.push(end);
-      const extra = props.map(([name, value]) => (name ? `<w:attr w:name="${escapeText(name)}" w:val="${escapeText(value ?? '')}"/>` : '')).join('');
+      const extra = props.map(([name, value]) => (name ? `<w:attr w:name="${escapeAttribute(name)}" w:val="${escapeAttribute(value ?? '')}"/>` : '')).join('');
       found.push({ start, end, open: { type: 'controlStart', kind: 'smartTag', element, ...(extra && { extra }) } as ControlStart, close: { type: 'controlEnd' } as Embed });
     }
   } catch (error) {
@@ -62,7 +63,7 @@ export function writeSmartTags({ writer, total, positionOf, put }: Target): void
     names.u16(NAME).u32(i + 1).u16(0, CREATED_BY_DLL).u32(0);
     const { name, uri = '' } = element, key = `${uri} ${name}`;
     if (!kinds.has(key)) kinds.set(key, new Bytes().u32(kinds.size + 1).bytes(string(uri)).bytes(string(name)).bytes(string('')).take());
-    const props = [...extra.matchAll(/<w:attr\b[^>]*>/g)].map(([tag]) => ['name', 'val'].map((word) => unescape(new RegExp(`w:${word}="([^"]*)"`).exec(tag)?.[1] ?? '')));
+    const props = [...extra.matchAll(/<w:attr\b[^>]*>/g)].map(([tag]) => [attributeOf(tag, 'name'), attributeOf(tag, 'val')]);
     bags.u16([...kinds.keys()].indexOf(key) + 1, props.length, 0);
     for (const prop of props) bags.u32(...prop.map(numberOf));
   });
@@ -73,5 +74,3 @@ export function writeSmartTags({ writer, total, positionOf, put }: Target): void
   for (const text of strings.keys()) data.bytes(string(text));
   put('tagData', data.bytes(bags.take()).take());
 }
-
-const unescape = (text: string): string => text.replace(/&(amp|lt|gt|quot);/g, (_, name: string) => ({ amp: '&', lt: '<', gt: '>', quot: '"' })[name]!);

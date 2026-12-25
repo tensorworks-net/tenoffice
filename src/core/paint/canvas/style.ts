@@ -1,11 +1,10 @@
 // Paints as fill and stroke styles.
 import type { Rgba } from '../../color.ts';
-import { intersection } from '../bounds.ts';
+import { itemBounds, transformRect, translated } from '../bounds.ts';
 import { boxFraction, colorAt, simplified } from '../gradient.ts';
-import type { Images } from '../images.ts';
-import { type GradientPaint, IDENTITY, type Matrix, multiply, type Paint, type PatternPaint, type Rect } from '../scene.ts';
+import { type GradientPaint, IDENTITY, invertMatrix, type Item, type Matrix, multiply, type Paint, type PatternPaint, type Rect, type Scene, translation } from '../scene.ts';
 import { paint as paintItems } from '../canvas.ts';
-import { composite, contextOf, createLayer } from './layer.ts';
+import { type Canvas, composite, contextOf, layerOf, looksOf, remembered } from './layer.ts';
 import { type Context, matrixOf, type Painter } from './painter.ts';
 
 type Style = string | CanvasGradient | CanvasPattern;
@@ -22,7 +21,7 @@ export function styleOf(painter: Painter, paint: Paint): Style | undefined {
     case 'solid': return cssColor(simple.color);
     case 'linear': return withStops(painter.context.createLinearGradient(...simple.from, ...simple.to), simple);
     case 'radial': return simple.transform ? undefined : radial(painter.context, simple);
-    case 'box': return remembered(painter, paint, 0, () => boxPattern(painter, simple));
+    case 'box': return boxPattern(painter, paint, simple);
     case 'pattern': return tilePattern(painter, simple);
   }
 }
@@ -35,9 +34,10 @@ function withStops(gradient: CanvasGradient, { stops }: GradientPaint): CanvasGr
   return gradient;
 }
 
-// Fills the context's present path.
-export function fillWith(painter: Painter, paint: Paint, rule: CanvasFillRule = 'nonzero'): void {
+// Fills the context's present path, which lies within `bounds`.
+export function fillWith(painter: Painter, paint: Paint, bounds: Rect, rule: CanvasFillRule = 'nonzero'): void {
   const { context } = painter;
+  if (paint.type === 'pattern' && isPicture(paint.tile) && fillWithOne(painter, paint, bounds, rule)) return;
   const style = styleOf(painter, paint);
   if (style) {
     context.fillStyle = style;
@@ -52,31 +52,37 @@ export function fillWith(painter: Painter, paint: Paint, rule: CanvasFillRule = 
 }
 
 // For what cannot be filled directly: draws it on a layer, in any color, and then lets the paint take its place.
-export function withMask(painter: Painter, bounds: Rect, paint: Paint, draw: (painter: Painter) => void): void {
-  const area = intersection(bounds, painter.visible);
-  const layer = createLayer(painter, area);
-  if (!layer) return;
-  const inner = { ...painter, context: layer.context, visible: area };
-  draw(inner);
-  layer.context.globalCompositeOperation = 'source-in';
-  layer.context.beginPath();
-  layer.context.rect(area.x, area.y, area.width, area.height);
-  fillWith(inner, paint);
-  composite(painter.context, layer);
+export function withMask(painter: Painter, item: Item, paint: Paint, draw: (painter: Painter) => void): void {
+  const layer = layerOf(painter, { of: item, as: item.type === 'text' && paint === item.fill ? 'fill' : 'stroke', shown: [item], area: itemBounds(item) }, (inner) => {
+    const { context, visible } = inner;
+    draw(inner);
+    context.globalCompositeOperation = 'source-in';
+    context.beginPath();
+    context.rect(visible.x, visible.y, visible.width, visible.height);
+    fillWith(inner, paint, visible);
+  });
+  if (layer) composite(painter.context, layer);
 }
 
 // ---- patterns ----
 
-// By the paint they were made for, at the size and with the pictures they were last needed.
-const patterns = new WeakMap<Paint, { readonly size: number; readonly images: Images | undefined; readonly pattern: CanvasPattern }>();
+const isPicture = ([item, ...others]: Scene): boolean => !!item && !others.length
+  && (item.type === 'image' || (item.type === 'group' && !item.effects?.length && !item.blend && isPicture(item.items)));
 
-function remembered({ images }: Painter, paint: Paint, size: number, make: () => CanvasPattern): CanvasPattern {
-  let found = patterns.get(paint);
-  if (found?.size !== size || found.images !== images) patterns.set(paint, found = { size, images, pattern: make() });
-  return found.pattern;
+// Where a single tile covers all there is to fill, as with most pictures, it needs no canvas of its own.
+function fillWithOne(painter: Painter, { tile, width, height, transform = IDENTITY }: PatternPaint, bounds: Rect, rule: CanvasFillRule): boolean {
+  const { context } = painter, back = invertMatrix(transform), area = transformRect(back, bounds), nearly = 1e-3 * Math.min(width, height);
+  const x = Math.floor((area.x + nearly) / width) * width, y = Math.floor((area.y + nearly) / height) * height;
+  if (!(area.x + area.width <= x + width + nearly && area.y + area.height <= y + height + nearly)) return false;
+  context.save();
+  context.clip(rule);
+  context.transform(...multiply(transform, translation(x, y)));
+  paintItems({ ...painter, visible: translated(transformRect(back, painter.visible), -x, -y) }, tile);
+  context.restore();
+  return true;
 }
 
-function repeating(context: Context, canvas: HTMLCanvasElement | OffscreenCanvas, [a, b, c, d, e, f]: Matrix): CanvasPattern {
+function repeating(context: Context, canvas: Canvas, [a, b, c, d, e, f]: Matrix): CanvasPattern {
   const pattern = context.createPattern(canvas, 'repeat')!;
   pattern.setTransform({ a, b, c, d, e, f });
   return pattern;
@@ -90,22 +96,33 @@ function tilePattern(painter: Painter, paint: PatternPaint): CanvasPattern | str
   const pixels = (length: number, scale: number) => Math.min(MOST_PIXELS, Math.max(1, Math.round(length * scale)));
   const across = pixels(width, Math.hypot(a, b)), down = pixels(height, Math.hypot(c, d));
   if (!(width > 0 && height > 0)) return 'transparent';
-  return remembered(painter, paint, across * MOST_PIXELS * 2 + down, () => {
+  const canvas = remembered(paint, [across, down, looksOf(painter, tile)].join(' '), (weigh) => {
     const canvas = painter.createCanvas(across, down), context = contextOf(canvas);
+    weigh(across * down);
     context.scale(across / width, down / height);
     paintItems({ ...painter, context, visible: { x: 0, y: 0, width, height } }, tile);
-    return repeating(context, canvas, multiply(transform, [width / across, 0, 0, height / down, 0, 0]));
+    return canvas;
   });
+  return repeating(painter.context, canvas, multiply(transform, [width / across, 0, 0, height / down, 0, 0]));
 }
 
 // Drawn small and stretched to its bounds, which shows only where its corners are sharp. Repeating it keeps the edges
 // from fading, for they are all of one color.
 const BOX_PIXELS = 256, COLORS = 1024;
 
-function boxPattern({ createCanvas }: Painter, { bounds, focus, stops }: GradientPaint & { type: 'box' }): CanvasPattern {
-  const canvas = createCanvas(BOX_PIXELS, BOX_PIXELS), context = contextOf(canvas);
+function boxPattern({ context, createCanvas }: Painter, paint: Paint, simple: GradientPaint & { type: 'box' }): CanvasPattern {
+  const { x, y, width, height } = simple.bounds, across = width / BOX_PIXELS, down = height / BOX_PIXELS;
+  const canvas = remembered(paint, 'box', (weigh) => {
+    const canvas = createCanvas(BOX_PIXELS, BOX_PIXELS);
+    weigh(BOX_PIXELS * BOX_PIXELS);
+    drawBoxes(contextOf(canvas), simple, across, down);
+    return canvas;
+  });
+  return repeating(context, canvas, [across, 0, 0, down, x, y]);
+}
+
+function drawBoxes(context: Context, { bounds, focus, stops }: GradientPaint & { type: 'box' }, across: number, down: number): void {
   const image = context.createImageData(BOX_PIXELS, BOX_PIXELS);
-  const across = bounds.width / BOX_PIXELS, down = bounds.height / BOX_PIXELS;
   const colors = new Uint8ClampedArray(Array.from({ length: COLORS + 1 }, (_, i) => colorAt(stops, i / COLORS)).flatMap(([red, green, blue, alpha]) => [red, green, blue, alpha * 255]));
   const from = new Uint32Array(colors.buffer), to = new Uint32Array(image.data.buffer);
   for (let row = 0, at = 0; row < BOX_PIXELS; row++) {
@@ -113,5 +130,4 @@ function boxPattern({ createCanvas }: Painter, { bounds, focus, stops }: Gradien
     for (let column = 0; column < BOX_PIXELS; column++) to[at++] = from[Math.round(boxFraction(bounds, focus, bounds.x + (column + 0.5) * across, y) * COLORS)]!;
   }
   context.putImageData(image, 0, 0);
-  return repeating(context, canvas, [across, 0, 0, down, bounds.x, bounds.y]);
 }

@@ -18,8 +18,8 @@ export interface OldShape {
 
 const NO_PICTURES = new ArtPictures(undefined);
 
-// `drawing` is as it was given, `old` what is written for it. Text, but for WordArt's, links and what a line joins are the
-// application's.
+// `drawing` is as it was given, `old` what is written for it. Text and its list style, but for WordArt's, links and what a
+// line joins are the application's.
 export function isEnough(drawing: Drawing, old: OldShape, scheme: (index: number) => Color | undefined): boolean {
   if (drawing.type !== 'shape' || drawing.placeholder || drawing.style || drawing.extra || drawing.fill?.type === 'image' || drawing.fill?.type === 'group') return false;
   const { type, flags, props, box } = old, text = { type: CLIENT_TEXT, instance: 0, version: 0, data: new Uint8Array(), at: 0 };
@@ -30,12 +30,12 @@ export function isEnough(drawing: Drawing, old: OldShape, scheme: (index: number
 
 // What it means to say nothing, so that saying it is no difference.
 const BODY = { insetLeft: 7.2, insetTop: 3.6, insetRight: 7.2, insetBottom: 3.6, anchor: 'top', anchorCenter: false, wrap: true, rotation: 0, direction: 'horizontal', fit: { type: 'none' } } as const;
-const NOTHING = { type: 'none' } as const;
+const NOTHING = { type: 'none' } as const, LINE = { cap: 'flat', join: 'round', compound: 'single', align: 'center', miterLimit: 8 } as const;
 
-function whole({ id: _, link: __, hoverLink: ___, text, connector, geometry = { preset: 'rect' }, fill = NOTHING, line, effects = {}, body, frame, ...rest }: Shape): object {
+function whole({ id: _, link: __, hoverLink: ___, listStyle: ____, text, connector, geometry = { preset: 'rect' }, fill = NOTHING, line, effects = {}, body, frame, ...rest }: Shape): object {
   const { fill: lined = NOTHING } = line ?? {};
   return {
-    ...rest, ...(body?.warp && { text }), connector: connector !== undefined, geometry: outline(geometry), fill, line: lined.type === 'none' ? NOTHING : line, effects,
+    ...rest, ...(body?.warp && { text }), connector: connector !== undefined, geometry: outline(geometry), fill, line: lined.type === 'none' ? NOTHING : { ...LINE, ...line }, effects,
     body: { ...BODY, ...body }, frame: { rotation: 0, flipH: false, flipV: false, ...frame },
   };
 }

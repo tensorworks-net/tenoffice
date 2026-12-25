@@ -7,8 +7,8 @@ import { OFFICE_THEME } from '../../core/drawing/office-theme.ts';
 import type { Workbook } from '../model.ts';
 import { editWorkbook } from './index.ts';
 import type { SheetCommand, SheetSelection } from './selection.ts';
-import { sheet, workbook } from './testing.ts';
-import { anyCommand, isLarge, mistakes, random } from './trying.ts';
+import { random, sheet, workbook } from './testing.ts';
+import { anyCommand, isLarge, mistakes } from './trying.ts';
 
 const RUNS = Number(process.env['FUZZ'] ?? 10), FIRST = Number(process.env['SEED'] ?? 1);
 

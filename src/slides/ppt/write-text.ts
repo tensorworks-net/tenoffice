@@ -16,6 +16,7 @@ import {
 export interface TextLook extends StyleLook {
   readonly kind: number;                   // TEXT: title, body…
   readonly styles: readonly (ListStyle | undefined)[];         // what the text takes its formatting from, the weakest first
+  readonly own?: ListStyle | undefined;    // the shape's, the last of `styles`
   base(level: number): LevelFields;        // what it has from the master by itself
   link(link: Hyperlink): Uint8Array | undefined;               // the record for what happens on a click
   readonly pattern?: boolean;              // on a master: it shows what the levels look like, and has no formatting itself
@@ -78,6 +79,11 @@ export function writeText(text: RichText, look: TextLook): WrittenText {
     add(1, block.mark ?? block.content.at(-1)?.props ?? {}); // the paragraph's mark, which the last one has too
     levels.add(characters.length + 1 - from, bytes('u2', level));
     paragraphs.add(characters.length + 1 - from, concat([bytes('u2', level), writeParagraphFields(Object.fromEntries(changed.filter(([name]) => !RULED.has(name))))]));
+  }
+  // Levels that no paragraph has now, but the shape says something of.
+  for (const [level, says] of (look.own?.levels ?? []).slice(0, LEVELS).entries()) {
+    const { paragraph: fields } = paragraphFields(cascadeParagraph(styles, level, {}), look);
+    if (says?.paragraph) ruler[level] ??= Object.fromEntries(Object.entries(needed(fields, look.base(level).paragraph, ownFields(says.paragraph))).filter(([name]) => RULED.has(name)));
   }
   const narrow = /^[\x00-\x7f\xa0-\xff]*$/.test(characters), indents = writeRuler(ruler);
   return {

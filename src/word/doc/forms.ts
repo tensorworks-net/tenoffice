@@ -5,6 +5,7 @@ import { decodeText } from '../../core/package/codepage.ts';
 import { escapeAttribute } from '../../core/package/xml.ts';
 import type { FormField } from '../model.ts';
 import { Bytes } from './bytes.ts';
+import { attributeOf } from './extra.ts';
 import { readStrings, writeStrings } from './plc.ts';
 import type { Mutable } from './sprm.ts';
 
@@ -53,7 +54,7 @@ export function readForm(data: Uint8Array): FormField | undefined {
 
 export function writeForm({ type, name = '', enabled = true, checked, default: start, entries = [], selected, input, maxLength = 0, format = '', size, extra = '' }: FormField): Uint8Array {
   const to = new Bytes(), string = (value: string): void => { to.u16(value.length).text(value).u16(0); };
-  const kept = (element: string): string => unescape(new RegExp(`<w:${element} [^>]*?w:val="([^"]*)"`).exec(extra)?.[1] ?? '');
+  const kept = (element: string): string => attributeOf(new RegExp(`<w:${element} [^>]*>`).exec(extra)?.[0] ?? '', 'val');
   const help = kept('helpText'), status = kept('statusText');
   const result = type === 'checkbox' ? (checked === undefined ? UNDEFINED : Number(checked)) : type === 'dropdown' ? selected ?? UNDEFINED : 0;
   to.u32(VERSION);
@@ -67,5 +68,3 @@ export function writeForm({ type, name = '', enabled = true, checked, default: s
   if (type === 'dropdown') to.bytes(writeStrings(entries));
   return to.take();
 }
-const unescape = (value: string): string => value.replace(/&(amp|lt|gt|quot|#(\d+)|#x([\da-f]+));/gi, (whole, name: string, decimal?: string, hex?: string) =>
-  (decimal ? String.fromCodePoint(Number(decimal)) : hex ? String.fromCodePoint(Number.parseInt(hex, 16)) : { amp: '&', lt: '<', gt: '>', quot: '"' }[name.toLowerCase()] ?? whole));

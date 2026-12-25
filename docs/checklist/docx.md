@@ -2,7 +2,8 @@
 
 ECMA-376 part 1 §17 with Microsoft's additions ([MS-DOCX]), as Word does it according to [MS-OI29500]. Read, written and read again by
 `test/docx.corpus.ts`; checked against the schemas by `test/docx.validate.py`; looked at through LibreOffice, before and after, by
-`test/docx-looks.corpus.ts`; fields against their saved results by `test/fields.corpus.ts`.
+`test/docx-looks.corpus.ts`; fields against their saved results by `test/fields.corpus.ts`; and what the reader makes of files that are not as
+they should be against what Word 365 wrote after opening them, 372 pairs, by `test/docx-word.corpus.ts`.
 
 ## Files
 
@@ -12,7 +13,11 @@ ECMA-376 part 1 §17 with Microsoft's additions ([MS-DOCX]), as Word does it acc
 - [x] Word 2003 XML (`w:wordDocument`), read. `[-]` written: Word itself offers it only for old programs
 - [x] Files with a password are opened and saved with it
 - [x] Parts nothing here knows of are kept with everything they lead to: custom XML, glossary, macros, key maps, web extensions, people
-- [x] Damaged parts beside the text are passed over with a warning; without the text itself there is an error
+- [x] Damaged parts beside the text are read as far as they are whole, with a warning; if the text itself is damaged there is an error
+- [x] Files that break the rules are read as Word reads them: unknown elements passed over but not what is in them, breaks and text outside of runs, properties
+  and sections said twice, choices between rows and cells, any root for the text, names of colors, words that Word does not know, damaged relationships,
+  parts that are there twice, no styles or defaults at all (Word's present ones count), no lists (Word's default list counts)
+- [-] Text that such files have within paragraph properties, or in a second `w:txbxContent` of a shape: no program writes that
 - [x] Damaged XML, with anything missing, doubled or out of place, is read without a crash and is stable from then on (`fuzz.test.ts`, 2,000 files)
 - [x] Markup compatibility: the choice that is understood, by its namespace and not by its prefix; the others are kept beside it
 - [x] Documents that come from other formats: sides of the page, hairlines, highlights of any color and note positions are written the nearest way Word has,
@@ -60,7 +65,7 @@ ECMA-376 part 1 §17 with Microsoft's additions ([MS-DOCX]), as Word does it acc
 ## Sections and settings (§17.6, §17.15)
 
 - [x] All of `w:sectPr`; headers and footers, those that are the same as before stay so
-- [x] Settings that change how a document looks or behaves; all others are kept as they are
+- [x] Settings that change how a document looks or behaves; all others are kept as they are. A file without settings gets none
 - [x] Compatibility settings and flags, protection (with its password, kept), document variables
 - [x] Theme, color map, font table, embedded fonts, which are scrambled in the file and plain in the document
 
@@ -89,6 +94,8 @@ ECMA-376 part 1 §17 with Microsoft's additions ([MS-DOCX]), as Word does it acc
 - [x] The font for each character: by script, hint and language; complex scripts with their own size and weight
 - [x] Automatic color: white on dark shading, also that of cells
 - [x] Indents of lists between those of the style and the paragraph
+- [x] Links in tables of contents and what REF and PAGEREF say do not look like links (`plainLinksOf`), as measured in Word
+- [x] The highlighter in a character style does not count, one in a paragraph style does, as in Word
 - [x] Results are remembered by identity, so what has not changed is not worked out again
 
 ## Numbers of lists
@@ -103,7 +110,7 @@ ECMA-376 part 1 §17 with Microsoft's additions ([MS-DOCX]), as Word does it acc
 
 ## Fields (`fields`, §17.16)
 
-- [x] Instructions: arguments, quotes, switches, fields within fields, comparisons, formulas
+- [x] Instructions: arguments, quotes, switches, fields within fields, comparisons, formulas; errors in bold and in Word's words
 - [x] General formats (`\*`), number pictures (`\#`), date pictures (`\@`) in the language of the text
 - [x] Document: AUTHOR, TITLE, SUBJECT, KEYWORDS, COMMENTS, LASTSAVEDBY, REVNUM, TEMPLATE, FILENAME, FILESIZE, DOCPROPERTY, DOCVARIABLE, NUMWORDS, NUMCHARS
 - [x] Dates: DATE, TIME, CREATEDATE, SAVEDATE, PRINTDATE, also in the Hijri, Saka and Umm-al-Qura calendars (`\h`, `\s`, `\u`)

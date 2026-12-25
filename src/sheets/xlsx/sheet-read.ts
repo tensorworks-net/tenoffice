@@ -10,12 +10,14 @@ import type { CellSink } from './cells.ts';
 import { parseVml, readBoxes, readNotes, readThreads, withoutNotes, writeVml } from './comments.ts';
 import { CONDITIONS, readConditions } from './conditions.ts';
 import { readControls, readSheetDrawings } from './drawings.ts';
+import { keepCodes } from './codes.ts';
 import { extension, leftover, type Known } from './extra.ts';
 import { flagOn, readColor, readFields, unescape, type Fields } from './fields.ts';
 import { readFilter, readSort } from './filters.ts';
 import { sheetPart, tablePart } from './names.ts';
 import { readHeaderPictures } from './header-pictures.ts';
 import { knownOfPage, readPage } from './page.ts';
+import { withOldControls } from './old-controls.ts';
 import { readPivotTable } from './pivots.ts';
 import type { PartSource } from './read.ts';
 import { readSparklines, SPARKLINES } from './sparklines.ts';
@@ -82,17 +84,18 @@ export function readSheet(basics: Basics, part: string, context: SheetContext): 
   });
   const pivots = related('pivotTable').flatMap((name): PivotTable[] => {
     const pivot = load('pivot table', name), cache = file.related(name, 'pivotCacheDefinition');
-    return pivot ? [readPivotTable(pivot, cache && context.cacheOf(cache), (element) => keeper.keep(element, name), context.code)] : [];
+    return pivot ? [readPivotTable(pivot, cache && context.cacheOf(cache), (element) => keeper.keep(keepCodes(element, context.code), name), context.code)] : [];
   });
 
   const vmlPart = ofReference(child(root, 'x:legacyDrawing')), vml = vmlPart === undefined ? undefined : attempt('boxes of the notes', vmlPart, () => { const data = file.data(vmlPart); return data && parseVml(decodeXml(data)); });
   const threads = related('threadedComment').flatMap((name) => { const list = load('comments', name); return list ? readThreads(list) : []; });
   const notes = related('comments').flatMap((name): CellComment[] => { const list = load('notes', name); return list ? readNotes(list, readBoxes(vml), threads) : []; });
   const comments = [...notes, ...threads];
-  const drawings = [...elements(root, 'x:drawing')].flatMap((entry) => {
+  const controls = readControls(root, drawing), listed = [...elements(root, 'x:drawing')].flatMap((entry) => {
     const name = ofReference(entry), list = load('drawings', name);
-    return !name || !list ? [] : attempt('drawings', name, () => readSheetDrawings(list, { ...forPart(drawing, name), ids: new ShapeIds(list) }, readControls(root, drawing))) ?? [];
+    return !name || !list ? [] : attempt('drawings', name, () => readSheetDrawings(list, { ...forPart(drawing, name), ids: new ShapeIds(list) }, controls)) ?? [];
   });
+  const drawings = (vmlPart !== undefined && attempt('controls', vmlPart, () => withOldControls(listed, vml, controls, forPart(drawing, vmlPart)))) || listed;
   const background = readTarget(attribute(child(root, 'x:picture'), 'r:id'), drawing).media;
 
   const picturesPart = ofReference(child(root, 'x:legacyDrawingHF')), picturesVml = picturesPart === undefined ? undefined : attempt('pictures of headers', picturesPart, () => { const data = file.data(picturesPart); return data && parseVml(decodeXml(data)); });
@@ -103,7 +106,7 @@ export function readSheet(basics: Basics, part: string, context: SheetContext): 
   const rest = leftover(firstViewOnly(root), {
     ...KNOWN, children: { ...KNOWN.children, ...knownOfPage(root), ...(protection && { 'x:sheetProtection': true }), ...(!keepsVml && { 'x:legacyDrawing': true }), ...(pictures && { 'x:legacyDrawingHF': true }) },
   });
-  const extra = rest && keeper.keep(rest, part), keptVml = vmlPart === undefined ? undefined : keeper.parts[vmlPart];
+  const extra = rest && keeper.keep(keepCodes(rest, context.code), part), keptVml = vmlPart === undefined ? undefined : keeper.parts[vmlPart];
   if (keptVml && otherVml) keeper.parts[vmlPart!] = { ...keptVml, data: new TextEncoder().encode(writeVml(otherVml)) };
   for (const { id, type, target, external, uri } of file.relationships(part)) {
     if (!external && !MODELED.has(type) && !keeper.parts[target]) keeper.part(target, { source: sheetPart(basics.type ?? 'worksheet', basics.id), id, type, ...(uri && { uri }) });

@@ -12,24 +12,14 @@ import { pasteHtml } from './clipboard/index.ts';
 import * as edit from './index.ts';
 import { isIn, type EditContext, type Place, type SheetSelection } from './selection.ts';
 import { totalIn } from './table-cells.ts';
+import { pick, type Dice } from './testing.ts';
 import { textsIn } from './texts.ts';
-
-export function random(seed: number): (below: number) => number {
-  return (below) => {
-    seed = (seed + 0x6d2b79f5) | 0;
-    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return Math.floor((((t ^ (t >>> 14)) >>> 0) / 2 ** 32) * below);
-  };
-}
-export type Dice = ReturnType<typeof random>;
 
 const fonts = fixedFonts();
 type Command = (book: Workbook, on: SheetSelection, dice: Dice, context: EditContext) => {
   readonly ops: readonly Op[]; readonly selection?: unknown,
 };
 
-const pick = <T>(dice: Dice, from: readonly T[]): T => from[dice(from.length)]!;
 function anyRange(dice: Dice, from: Place = { row: 0, column: 0 }): CellRange {
   const top = Math.min(MAX_ROWS - 9, from.row + dice(9)), left = Math.min(MAX_COLUMNS - 9, from.column + dice(8));
   switch (dice(16)) {
@@ -188,7 +178,7 @@ export function* problems(book: Workbook): Generator<string> {
     for (const { path, text, kind } of textsIn(sheets[i], ['sheets', i])) {
       const isRead = kind === 'title' ? true
         : kind === 'range' || kind === 'ranges' ? parseRanges(text).length > 0 && text.split(' ').every((part) => parseRange(part))
-        : kind === 'point' ? parseCell(text)
+        : kind === 'point' || kind === 'corner' || kind === 'place' ? parseCell(text)
         : tryParse(text);
       if (!isRead) yield `${name}: ${path.slice(2).join('/')} is ${text}`;
     }

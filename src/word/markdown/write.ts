@@ -2,7 +2,7 @@
 // that span others, stays HTML, which may stand in it.
 import type { Media, WriteOptions } from '../../core/document/document.ts';
 import { html, writeHtml } from '../../core/html/write.ts';
-import { textContent, type XmlElement, type XmlNode } from '../../core/package/xml.ts';
+import { isElement, textContent, type XmlElement, type XmlNode } from '../../core/package/xml.ts';
 import { plainNodes } from '../html/write.ts';
 import type { WordDocument } from '../model.ts';
 import { tellLosses } from '../text/losses.ts';
@@ -23,7 +23,6 @@ export function toMarkdown(nodes: readonly XmlNode[]): string {
 
 // ---- blocks: each gives its lines ----
 
-const isElement = (node: XmlNode | undefined): node is XmlElement => typeof node === 'object' && 'name' in node;
 const BLOCKS = new Set(['p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'ul', 'ol', 'pre', 'blockquote', 'table', 'hr', 'section', 'div']);
 const isBlock = (node: XmlNode): boolean => isElement(node) && BLOCKS.has(node.name);
 
@@ -42,9 +41,10 @@ function blocks(nodes: readonly XmlNode[], isTight = false): string[] {
       continue;
     }
     const element = node as XmlElement;
-    isOther = isElement(before) && before.name === element.name && !isOther;
-    add(block(element, isOther));
-    before = node;
+    const isNext = isElement(before) && before.name === element.name && !isOther, own = block(element, isNext);
+    add(own);
+    // What has nothing in it does not come between two lists.
+    if (own.length) [before, isOther] = [node, isNext];
     i++;
   }
   return lines;
@@ -128,13 +128,14 @@ interface InlineOptions {
 }
 
 const MARKS: Readonly<Record<string, string>> = { strong: '**', em: '*', s: '~~', del: '~~' };
+const SPACE_BEFORE = /^(?:\s|\\\n|<br>)*/, SPACE_AFTER = /(?:\s|\\\n|<br>)+$/;
 const isSpace = (letter: string): boolean => /^$|\s/.test(letter), isSign = (letter: string): boolean => /[\p{P}\p{S}]/u.test(letter);
 const firstOf = (text: string): string => [...text.slice(0, 2)][0] ?? '', lastOf = (text: string): string => [...text.slice(-2)].at(-1) ?? '';
 const shown = (node: XmlNode | undefined): string => (isElement(node) ? (node.name === 'br' ? '\n' : node.name === 'img' ? '!' : textContent(node)) : typeof node === 'string' ? node : '');
 
 function inline(nodes: readonly XmlNode[], { isLine = false, before = '', after = '' }: InlineOptions): string {
   const text = pieces(nodes, isLine, before, after);
-  return before || after ? text : text.replace(/^(?:\s|\\\n|<br>)+|(?:\s|\\\n|<br>)+$/g, '');
+  return before || after ? text : text.replace(SPACE_BEFORE, '').replace(SPACE_AFTER, '');
 }
 
 function pieces(nodes: readonly XmlNode[], isLine: boolean, before: string, after: string): string {
@@ -153,9 +154,9 @@ function piece(node: XmlNode, isLine: boolean, before: string, after: string, ne
   if (!isElement(node)) return '';
   const { name, attributes, children } = node, mark = MARKS[name], inner = (from = before, to = after): string => pieces(children, isLine, from, to);
   if (mark) {
-    // Marks stand right beside the letters that they are for, with the spaces outside. Those of one element in another run
+    // Marks stand right beside the letters that they are for, with the spaces and breaks outside. Those of one element in another run
     // together, so for both it is the letters around the outer one that count.
-    const all = inner(), text = all.trim(), [open, close] = [all.slice(0, all.length - all.trimStart().length), all.slice(all.trimEnd().length)], [first, last] = [firstOf(text.replace(/^[*~]+/, '')), lastOf(text.replace(/[*~]+$/, ''))];
+    const all = inner(), open = SPACE_BEFORE.exec(all)![0], text = all.slice(open.length).replace(SPACE_AFTER, ''), close = all.slice(open.length + text.length), [first, last] = [firstOf(text.replace(/^[*~]+/, '')), lastOf(text.replace(/[*~]+$/, ''))];
     if (!text) return all;
     const [left, right] = [open ? ' ' : before, close ? ' ' : after], works = (!isSign(first) || isSpace(left) || isSign(left)) && (!isSign(last) || isSpace(right) || isSign(right)) && left !== mark[0] && right !== mark[0] && !text.includes('\n');
     return works ? `${open}${mark}${text}${mark}${close}` : `${open}<${name}>${text}</${name}>${close}`;

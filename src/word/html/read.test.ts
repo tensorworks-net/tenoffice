@@ -237,7 +237,7 @@ test('an archive has its pictures with it', () => {
 });
 
 test('what is damaged or nested without end is read in time', () => {
-  const start = performance.now();
+  const start = process.threadCpuUsage(); // not the time that passes, for others may be at work
   for (const source of ['', '<', '<table><tr>', '<ul>'.repeat(3000), '<div>'.repeat(5000), '<table><tr><td>'.repeat(300), '<b>'.repeat(3000), '<p>a'.repeat(5000), '<li>'.repeat(2000)]) expect(read(`${source}x`).body.blocks.length).toBeGreaterThan(0);
-  expect(performance.now() - start).toBeLessThan(8000);
+  expect(process.threadCpuUsage(start).user / 1000).toBeLessThan(8000);
 });

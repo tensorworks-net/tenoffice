@@ -1,9 +1,10 @@
-import { expect, test } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { resolveColor } from '../../color.ts';
 import { fixedFonts } from '../../fonts/fixed-fonts.ts';
 import { pathBounds } from '../../paint/bounds.ts';
 import { IDENTITY, solid, transformPoint, type GroupItem, type Item, type PathItem, type Scene, type TextItem } from '../../paint/scene.ts';
-import { paragraph, richText, run } from '../../text/text.ts';
+import { setEquations } from '../../math/in-text.ts';
+import { embedded, paragraph, richText, run } from '../../text/text.ts';
 import { loadPresets } from '../geometry/presets.ts';
 import type { Drawing, DrawingTable, Fill, Frame, Group, Shape, TableFrame, TextBody } from '../model.ts';
 import { OFFICE_THEME } from '../office-theme.ts';
@@ -380,4 +381,30 @@ test('beveled edges are not soft', () => {
     paint(shape({ fill: red, effects: { softEdge: { radius: 5 } }, ...(scene3d && { scene3d }) })).flatMap((item) => (item.type === 'group' ? item.effects ?? [] : [])).map(({ type }) => type);
   expect(kinds()).toEqual(['softEdge']);
   expect(kinds('<a:sp3d xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:bevelT w="25400"/></a:sp3d>')).toEqual(['innerShadow', 'innerShadow']);
+});
+
+// ---- equations in text ----
+
+describe('equations in the text of a shape', () => {
+  const equation = (letters: string, display = true) => embedded({ type: 'math', omml: `<m:oMath><m:r><m:t>${letters}</m:t></m:r></m:oMath>`, display } as never);
+  const own: DrawingEnvironment = { ...environment, equations: setEquations,
+    paragraphs: (text, { defaults, box, width }) => shapeParagraphs(text, { styles: [asListStyle({ size: 10 }), asListStyle(defaults)], box, ...(width !== undefined && { width }) }, own) };
+  const body = { insetLeft: 10, insetRight: 10, insetTop: 0, insetBottom: 0 };
+  const lay = (content: ReturnType<typeof run>[], props: object = {}, fit?: object) => textLayout(shape({ text: richText([paragraph(content)]), body: { ...body, ...props }, ...fit }), own)!;
+  const objects = ({ block }: ReturnType<typeof lay>) => block.parts.flatMap(({ layout }) => layout.lines.flatMap(({ fragments }) => fragments.filter(({ kind }) => kind === 'object')));
+
+  test('one alone is as wide as the text may be, one among words is not', () => {
+    expect(objects(lay([equation('a')])).map(({ width }) => width)).toEqual([80]);
+    expect(objects(lay([run('b '), equation('a')])).map(({ width }) => width)).toEqual([5]);
+  });
+  test('in columns it has the width of one', () => {
+    expect(objects(lay([equation('a')], { columns: 2, columnGap: 10 })).map(({ width }) => width)).toEqual([35]);
+  });
+  test('without a width for the lines it takes its own', () => {
+    expect(objects(lay([equation('a')], { wrap: false })).map(({ width }) => Math.round(width))).toEqual([5]);
+  });
+  test('without what sets it, its letters are there', () => {
+    const [text] = paint(shape({ text: richText([paragraph([equation('a+b')])]) })).filter((item) => item.type === 'text');
+    expect(text).toMatchObject({ text: 'a+b' });
+  });
 });

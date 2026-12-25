@@ -1,10 +1,11 @@
 import { expect, test } from 'vitest';
 import type { Path } from '../../core/document/op.ts';
+import { setEquations } from '../../core/math/in-text.ts';
 import { embedded, isParagraph, paragraph, richText, run, type Block, type RichText } from '../../core/text/text.ts';
 import type { Table } from '../model.ts';
 import { caret, lineEdges, moveLine, movePage, positionAt, selectionRects } from './positions.ts';
 import { commentAnchors, commentRects, drawingAt, tableEdgeAt } from './hits.ts';
-import { lay, wordDocument } from './testing.ts';
+import { bodiesOf, lay, wordDocument } from './testing.ts';
 
 const table = (columns: number[], ...rows: (string | Block[])[][]): Block => ({
   type: 'table', block: true, columns, props: { layout: 'fixed', cellMargins: { start: 0, end: 0 } },
@@ -85,6 +86,14 @@ test('home and end of a line that is broken for want of room', () => {
   expect([start.offset, end.offset]).toEqual([0, 19]);
   expect(caret(layout, end, end.side)).toMatchObject({ y: 10 });
   expect(caret(layout, { path: ['body'], offset: 19 })).toMatchObject({ x: 10, y: 20 });
+});
+
+test('home and end where a line ends within an equation', () => {
+  const equation = embedded({ type: 'math', omml: '<m:oMath><m:r><m:t>aaaaaaa=bbbbbbb=ccccccc</m:t></m:r></m:oMath>' });
+  const layout = lay(wordDocument([paragraph([run('xy '), equation, run(' z')])]), { equations: setEquations });
+  expect(bodiesOf(layout)[0]).toHaveLength(2);
+  const edges = (offset: number) => Object.values(lineEdges(layout, { path: ['body'], offset })!).map((place) => place.offset);
+  expect([edges(1), edges(5)]).toEqual([[0, 3], [4, 6]]);
 });
 
 test('a page down, to the same place', () => {

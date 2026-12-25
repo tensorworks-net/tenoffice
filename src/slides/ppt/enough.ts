@@ -1,10 +1,10 @@
 // Whether the records say all there is of a shape's text, so that no DrawingML has to: what write-text.ts can put into them
 // in the very values that text-style.ts reads.
 import type { Color } from '../../core/color.ts';
-import type { Drawing, TextField } from '../../core/drawing/model.ts';
+import type { Drawing, ListStyle, TextField } from '../../core/drawing/model.ts';
 import { languageId, languageTag } from '../../core/text/languages.ts';
 import type { Bullet, CharacterProps, FontNames, ParagraphProps, Spacing } from '../../core/text/properties.ts';
-import { isParagraph, type Embed, type Paragraph } from '../../core/text/text.ts';
+import { isParagraph, type Embed } from '../../core/text/text.ts';
 import { SCHEME, UNITS } from './names.ts';
 import { LEVELS } from './styles.ts';
 import { ALIGNMENTS, FONT_ALIGNS, NUMBERINGS, TAB_ALIGNS, TEXT_SHADOW } from './text-style.ts';
@@ -35,29 +35,32 @@ const BULLET: Checks<Bullet> = {
   color: (color) => color === 'text' || isColor(color), size: (size) => ('points' in size ? isWhole(size.points) : isShare(size.relative)),
 };
 const PARAGRAPH: Checks<ParagraphProps> = {
-  level: (level) => level < LEVELS, align: isOneOf(ALIGNMENTS), spaceBefore: isSpacing, spaceAfter: isSpacing, indentStart: isLength, indentFirst: isLength, defaultTabSize: isLength,
+  level: (level) => level < LEVELS, align: isOneOf(ALIGNMENTS), spaceBefore: isSpacing, spaceAfter: isSpacing,
   lineSpacing: (line) => ('multiple' in line ? isShare(line.multiple) : 'exactly' in line && isLength(line.exactly)), verticalAlign: isOneOf(FONT_ALIGNS), rtl: always,
-  tabs: (tabs) => tabs.every(({ at, align = 'start', ...rest }) => isLength(at) && isOneOf(TAB_ALIGNS)(align) && !Object.values(rest).some(Boolean)),
   eastAsianLineBreak: always, wordWrap: always, hangingPunctuation: always, bullet: (bullet) => passes(bullet, BULLET),
 };
 
+// Indents and tabs are the shape's, for each level: a paragraph has none of its own.
+const RULER: Checks<ParagraphProps> = {
+  indentStart: isLength, indentFirst: isLength, defaultTabSize: isLength,
+  tabs: (tabs) => tabs.every(({ at, align = 'start', ...rest }) => isLength(at) && isOneOf(TAB_ALIGNS)(align) && !Object.values(rest).some(Boolean)),
+};
+function isRuler({ base, levels, extra }: ListStyle): boolean {
+  const tabs = new Set(levels.slice(0, LEVELS).map((level) => JSON.stringify([level?.paragraph?.defaultTabSize, level?.paragraph?.tabs])));
+  return !base && !extra && tabs.size < 2 && levels.every((level) => !level || (!Object.keys(level.character ?? {}).length && passes(level.paragraph ?? {}, RULER)));
+}
+
 // Fields without a text of their own come back as they were.
 const isMark = (embed: Embed): boolean => embed.type === 'field' && /^(slidenum|datetime([1-9]|1[0-3]))$/.test((embed as TextField).field) && Object.keys(embed).length === 2;
-
-// Indents and tabs are said once for all paragraphs of a level.
-const rulerOf = ({ props: { indentStart, indentFirst, defaultTabSize, tabs } }: Paragraph): string => JSON.stringify([indentStart, indentFirst, defaultTabSize, tabs]);
 
 // Children of groups have an anchor that is exact.
 export function isTextEnough(drawing: Drawing, child: boolean): boolean {
   const { frame } = drawing;
   if (!frame || (!child && [frame.x, frame.y, frame.width, frame.height].some((side) => !isLength(side)))) return false;
   if (drawing.type !== 'shape' || !drawing.text) return true;
-  const rulers = new Map<number, string>();
-  return drawing.text.blocks.every((block) => {
+  return (!drawing.listStyle || isRuler(drawing.listStyle)) && drawing.text.blocks.every((block) => {
     if (!isParagraph(block)) return false;
-    const { props, content, mark = {}, ...rest } = block, { level = 0 } = props, ruler = rulerOf(block);
-    if ((rulers.get(level) ?? ruler) !== ruler) return false;
-    rulers.set(level, ruler);
+    const { props, content, mark = {}, ...rest } = block;
     return Object.keys(rest).length === 1 && passes(props, PARAGRAPH) && passes(mark, CHARACTER)
       && content.every((inline) => (inline.embed ? isMark(inline.embed) : !/[\r\n\f\x0e]/.test(inline.text ?? '')) && passes(inline.props, CHARACTER));
   });

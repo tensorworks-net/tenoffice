@@ -4,11 +4,14 @@ import { loadPresets } from '../../core/drawing/geometry/presets.ts';
 import { fixedFonts } from '../../core/fonts/fixed-fonts.ts';
 import type { GroupItem, Item, Scene } from '../../core/paint/scene.ts';
 import { embedded, paragraph, richText } from '../../core/text/text.ts';
-import { createPresentation } from '../create.ts';
+import { createPresentation, defaultNotesMaster } from '../create.ts';
 import type { Presentation, Slide } from '../model.ts';
-import { sheetOf, sheetOfNotes } from '../resolve/index.ts';
+import { sheetAt, sheetOf, sheetOfNotes } from '../resolve/index.ts';
 import { fieldText } from './fields.ts';
-import { caretAt, fitShape, fitText, hitTest, measureText, offsetAt, pages, paintLayout, paintNotes, paintShapes, paintSlide, placeOf, selectionRects, tableEdges, type DrawingSource, type SlideEnvironment } from './index.ts';
+import {
+  boundsOf, caretAt, fitShape, fitText, frameAt, hitTest, lineEdges, measureText, moveLine, offsetAt, pages, paintLayout, paintNotes, paintShapes, paintSlide, selectionRects, tableEdges, type DrawingSource,
+  type PlacedPosition, type SlideEnvironment,
+} from './index.ts';
 
 const environment: SlideEnvironment = { fonts: fixedFonts(), presets: await loadPresets() };
 const blank = createPresentation();
@@ -83,7 +86,7 @@ test('a notes page shows its slide in the frame for it', () => {
   const scene = paintNotes(presentation, slideOf(presentation), environment), picture = scene.find((item): item is GroupItem => item.type === 'group' && item.clip !== undefined)!;
   expect(picture.transform![0]).toBeCloseTo(432 / 960);
   expect(texts(scene).join('')).toContain('A note');
-  expect(placeOf({ drawing: body }, sheetOfNotes(presentation, slideOf(presentation)))?.width).toBeCloseTo(432);
+  expect(frameAt(sheetOfNotes(presentation, slideOf(presentation)), ['slides', 0, 'notes', 'shapes', 1])?.width).toBeCloseTo(432);
 });
 
 // ---- text ----
@@ -103,41 +106,67 @@ test('text is measured, shrunk to fit, or the shape grown', () => { // letters a
 
 test('offsets and places lead to each other, in turned shapes and in groups', () => {
   const plain = text('abc'), turned = text('abc', { frame: { x: 100, y: 100, width: 200, height: 100, rotation: 90 } });
-  const caret = (shape: Shape, offset: number) => caretAt({ drawing: shape }, offset, sheetWith(shape), environment)!;
+  const path = [...FIRST, 'text'], caret = (shape: Shape, offset: number) => caretAt(sheetWith(shape), { path, offset }, environment)!;
   expect(caret(plain, 2).from).toEqual([118, 100]);
   expect(caret(turned, 0).from.map(Math.round)).toEqual([250, 50]);
   expect(caret(turned, 1).from.map(Math.round)).toEqual([250, 59]);
   for (const shape of [plain, turned]) {
     const { from, to } = caret(shape, 2);
-    expect(offsetAt({ drawing: shape }, (from[0] + to[0]) / 2, (from[1] + to[1]) / 2, sheetWith(shape), environment).offset).toBe(2);
+    expect(offsetAt(sheetWith(shape), path, (from[0] + to[0]) / 2, (from[1] + to[1]) / 2, environment)).toMatchObject({ path, offset: 2 });
   }
   const group: Drawing = { type: 'group', id: '5', frame: { x: 0, y: 0, width: 400, height: 400 }, inner: { x: 0, y: 0, width: 200, height: 200 }, children: [plain] };
-  expect(caretAt({ drawing: plain, groups: [group] }, 0, sheetWith(group), environment)!.from).toEqual([200, 200]);
-  expect(selectionRects({ drawing: plain }, 0, 2, sheetWith(plain), environment)!.rects).toMatchObject([{ x: 0, width: 18 }]);
+  expect(caretAt(sheetWith(group), { path: [...FIRST, 'children', 0, 'text'], offset: 0 }, environment)!.from).toEqual([200, 200]);
+  expect(boundsOf(sheetWith(group), [...FIRST, 'children', 0])).toEqual({ x: 200, y: 200, width: 400, height: 200 });
+  expect(selectionRects(sheetWith(plain), { path, from: 0, to: 2 }, environment)!.rects).toMatchObject([{ x: 0, width: 18 }]);
+});
+
+test('a sheet answers for its own shapes, whatever kind it is', () => {
+  const presentation = withShapes(text('abc')), { path } = sheetOf(presentation, slideOf(presentation)), id = layoutNamed('Title Only');
+  expect(path).toEqual(['slides', 0]);
+  expect(caretAt(sheetOf(presentation, slideOf(presentation)), { path: ['slides', 1, 'shapes', 0, 'text'], offset: 0 }, environment)).toBeUndefined();
+  const sheets = [['layouts', id], ['masters', blank.masterOrder[0]!], ['notesMaster']].map((at) => sheetAt({ ...blank, notesMaster: defaultNotesMaster(blank) }, at)!);
+  expect(sheets.map((sheet) => sheet.path)).toEqual([['layouts', id], ['masters', blank.masterOrder[0]], ['notesMaster']]);
+  for (const sheet of sheets) {
+    const { x, y, width, height } = boundsOf(sheet, [...sheet.path, 'shapes', 0])!;
+    expect(hitTest(sheet, x + width / 2, y + height / 2, environment)?.path).toEqual([...sheet.path, 'shapes', 0]);
+  }
+  // A slide that is being changed is not yet in the presentation.
+  expect(sheetOf(presentation, { ...slideOf(presentation), shapes: [] }).path).toEqual(['slides', 0]);
+});
+
+test('from line to line, and to the ends of one', () => { // 22 letters to a line
+  const sheet = sheetWith(text('a wide line that wraps here\ni\na third paragraph')), path = [...FIRST, 'text'], seen: number[] = [];
+  let at: PlacedPosition & { readonly x?: number } | undefined = { path, offset: 10, side: 1 };
+  expect(lineEdges(sheet, at, environment)).toEqual({ start: { path, offset: 0, side: 1 }, end: { path, offset: 22, side: -1 } });
+  for (; at; at = moveLine(sheet, at, 1, environment, at.x)) seen.push(at.offset);
+  expect(seen).toEqual([10, 27, 29, 40]);
+  expect(moveLine(sheet, { path, offset: 40, side: 1 }, -1, environment, 90)).toMatchObject({ offset: 29, x: 90 });
+  expect(moveLine(sheet, { path, offset: 5 }, -1, environment)).toBeUndefined();
 });
 
 // ---- what is at a point ----
 
 const hits = (x: number, y: number, ...shapes: Drawing[]) => hitTest(sheetWith(...shapes), x, y, environment);
+const FIRST = ['slides', 0, 'shapes', 0];
 
 test('a filled shape is hit inside its outline, an empty one on its line', () => {
   const round = box('2', { geometry: { preset: 'ellipse' }, fill: red }), hollow = box('3', { geometry: { preset: 'rect' } });
-  expect(hits(200, 150, round)).toMatchObject({ part: 'inside', path: [0] });
+  expect(hits(200, 150, round)).toMatchObject({ part: 'inside', path: FIRST });
   expect(hits(105, 105, round)).toBeUndefined();
   expect(hits(200, 150, round, hollow)).toMatchObject({ drawing: { id: '2' } });
-  expect(hits(200, 101, round, hollow)).toMatchObject({ drawing: { id: '3' }, part: 'outline', path: [1] });
+  expect(hits(200, 101, round, hollow)).toMatchObject({ drawing: { id: '3' }, part: 'outline', path: ['slides', 0, 'shapes', 1] });
   expect(hits(200, 150, { ...round, hidden: true })).toBeUndefined();
 });
 
 test('text is hit where its lines are', () => {
-  expect(hits(110, 105, text('abc'))).toMatchObject({ part: 'text', offset: 1 });
+  expect(hits(110, 105, text('abc'))).toMatchObject({ part: 'text', path: FIRST, text: { path: [...FIRST, 'text'], offset: 1, side: 1 } });
   expect(hits(110, 180, text('abc'))).toBeUndefined();
   expect(hits(110, 180, text('abc', { fill: red }))).toMatchObject({ part: 'inside' });
 });
 
 test('shapes in groups are found with the groups around them', () => {
   const group: Drawing = { type: 'group', id: '5', frame: { x: 0, y: 0, width: 400, height: 400 }, inner: { x: 0, y: 0, width: 200, height: 200 }, children: [box('2', { fill: red, frame: { x: 0, y: 0, width: 10, height: 10 } })] };
-  expect(hits(15, 15, group)).toMatchObject({ drawing: { id: '2' }, path: [0, 'children', 0], groups: [{ id: '5' }] });
+  expect(hits(15, 15, group)).toMatchObject({ drawing: { id: '2' }, path: [...FIRST, 'children', 0], groups: [{ id: '5' }] });
   expect(hits(25, 15, group)).toBeUndefined();
 });
 
@@ -147,7 +176,29 @@ test('cells of tables are found, and where the table’s lines are', () => {
     type: 'table', id: '4', frame: { x: 10, y: 20, width: 200, height: 60 },
     table: { columns: [{ id: 'a', width: 50 }, { id: 'b', width: 150 }], rows: [{ id: 'r', height: 40, cells: [cell('ab'), cell('cd')] }, { id: 's', height: 40, cells: [cell('ef'), cell('gh')] }] },
   };
-  expect(hits(100, 70, table)).toMatchObject({ part: 'text', cell: { row: 1, column: 1 } });
+  const sheet = sheetWith(table), inCell = (row: number, column: number) => [...FIRST, 'table', 'rows', row, 'cells', column, 'text'];
+  expect(hits(100, 70, table)).toMatchObject({ part: 'text', path: FIRST, cell: { row: 1, column: 1 }, text: { path: inCell(1, 1), offset: 2 } });
+  expect(tableEdges(sheet, FIRST, environment)).toEqual({ columns: [10, 60, 210], rows: [20, 60, 100] });
+  expect(caretAt(sheet, { path: inCell(1, 0), offset: 1 }, environment)!.from[0]).toBeCloseTo(10 + 7.2 + 9);
+  expect(moveLine(sheet, { path: inCell(0, 1), offset: 1 }, 1, environment)).toMatchObject({ path: inCell(1, 1), offset: 1 });
+  expect(moveLine(sheet, { path: inCell(0, 1), offset: 1 }, -1, environment)).toBeUndefined();
+});
   expect(tableEdges({ drawing: table }, sheetWith(table), environment)).toEqual({ columns: [10, 60, 210], rows: [20, 60, 100] });
   expect(caretAt({ drawing: table, cell: { row: 1, column: 0 } }, 1, sheetWith(table), environment)!.from[0]).toBeCloseTo(10 + 7.2 + 9);
+});
+
+test('a place for something is hit anywhere by those who see it', () => {
+  const empty = box('2', { placeholder: { type: 'body', index: 1 } });
+  expect(hits(200, 150, empty)).toBeUndefined();
+  expect(hitTest(sheetWith(empty), 200, 150, { ...environment, prompts: true })).toMatchObject({ part: 'inside', path: FIRST });
+  expect(hitTest(sheetWith({ ...empty, text: richText('') }), 200, 150, { ...environment, prompts: true })).toMatchObject({ text: { path: [...FIRST, 'text'], offset: 0 } });
+});
+
+test('an empty placeholder shows the fill that its layout gives it', () => {
+  const id = layoutNamed('Title Only'), layout = blank.layouts[id]!, holder: Shape = { type: 'shape', id: '9', placeholder: { type: 'table', index: 10 } };
+  const frame = { x: 10, y: 10, width: 100, height: 50 }, colored = (own: Partial<Shape>): Presentation => ({
+    ...blank, layouts: { ...blank.layouts, [id]: { ...layout, shapes: [{ ...holder, frame, ...own }] } }, slides: [{ id: '256', layout: id, shapes: [holder] }],
+  });
+  expect(paint(colored({ fill: red }))).toHaveLength(2);
+  expect(paint(colored({}))).toHaveLength(1);
 });

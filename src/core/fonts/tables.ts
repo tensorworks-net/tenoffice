@@ -37,7 +37,7 @@ export interface Measures {
   readonly monospace: boolean;
   readonly familyClass: number;
   readonly panose: readonly number[];
-  readonly embeddable: boolean;
+  readonly embeddable: boolean;            // into a PDF
 }
 
 export function readNames(sfnt: Sfnt): Names {
@@ -83,7 +83,10 @@ const EAST_ASIAN_PAGES = 0x003e0000;                        // code pages 932, 9
 
 const EMPTY = new DataView(new ArrayBuffer(128));
 
-export function readMeasures(sfnt: Sfnt): Measures {
+// What the maker of a font allows (fsType): nothing, or to put it into documents that are only looked at and printed.
+const RESTRICTED = 2, VIEW_ONLY = 4;
+
+export function readMeasures(sfnt: Sfnt, borrowed = false): Measures {
   const view = (tag: string, size: number): DataView | undefined => {
     const table = sfnt.table(tag);
     return table && table.length >= size ? viewOf(table) : undefined;
@@ -92,7 +95,7 @@ export function readMeasures(sfnt: Sfnt): Measures {
   const unitsPerEm = head.getUint16(18) || 1000, version = os2 ? (os2.byteLength >= 96 ? os2.getUint16(0) : 1) : 0;
   const selection = os2?.getUint16(62) ?? 0, macStyle = head.getUint16(44), weight = os2?.getUint16(4) || 400;
   const thickness = post?.getInt16(10) || unitsPerEm / 20;
-  const measure = lineMeasure(hhea, os2);
+  const measure = lineMeasure(hhea, os2), rights = (os2?.getUint16(8) ?? 0) & 0x000f;
   return {
     unitsPerEm, ...measure, eastAsian: os2 !== undefined && os2.byteLength >= 86 && (os2.getUint32(78) & EAST_ASIAN_PAGES) !== 0,
     bounds: [head.getInt16(36), head.getInt16(38), head.getInt16(40), head.getInt16(42)],
@@ -107,7 +110,7 @@ export function readMeasures(sfnt: Sfnt): Measures {
       || (!os2 && (macStyle & 2) === 2),
     italicAngle: post ? post.getInt32(4) / 65536 : 0, monospace: (post?.getUint32(12) ?? 0) !== 0,
     familyClass: os2 ? os2.getInt16(30) >> 8 : 0, panose: os2 ? Array.from({ length: 10 }, (_, i) => os2.getUint8(32 + i)) : [],
-    embeddable: !os2 || (os2.getUint16(8) & 0x000f) !== 2,
+    embeddable: rights !== RESTRICTED && !(borrowed && rights === VIEW_ONLY),
   };
 }
 
