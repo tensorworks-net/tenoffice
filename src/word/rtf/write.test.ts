@@ -155,6 +155,11 @@ test('shapes with text, where they stand', () => {
   expect(found.anchor).toMatchObject({ x: { relativeTo: 'page', offset: 50 }, y: { relativeTo: 'paragraph', offset: 10 }, wrap: 'square', wrapSide: 'left', behind: true });
 });
 
+test('a picture in the line that is only a link stays there', () => { // shp-inline-shape-access.docx
+  const image = { type: 'image', url: 'file:///truth.png' }, linked = of({ type: 'drawing', drawing: { type: 'picture', id: '1', frame: { x: 0, y: 0, width: 77, height: 110 }, image } });
+  expect(contentAgain(linked)).toMatchObject([{ embed: { drawing: { type: 'picture', frame: { width: 77, height: 110 }, image } } }]);
+});
+
 test('a line across the column', () => {
   for (const rule of [{ align: 'center' }, { align: 'left', percent: 0.5 }] as const) {
     const drawing = { type: 'shape', id: '1', frame: { x: 0, y: 0, width: 0, height: 1.5 }, geometry: { preset: 'rect' }, fill: { type: 'solid', color: { rgb: 'ACA899' } } };

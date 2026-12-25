@@ -1,4 +1,5 @@
 // Filters of the items of a field: by their captions, as dates, and by the totals they have.
+import { entryOf } from '../../core/entries.ts';
 import { dynamicLimits } from '../edit/filter-tests.ts';
 import { compareText } from '../formula/coerce.ts';
 import { fromSerial } from '../formula/dates.ts';
@@ -33,14 +34,14 @@ export function filterTest(
   if (type.startsWith('caption')) {
     const name = type.slice(7),
       positive = name.replace(/^Not(?!Equal$|Between$)|^Not(?=Equal$)/, ''),
-      pattern = PATTERNS[positive];
+      pattern = entryOf(PATTERNS, positive);
     if (pattern) {
       const wanted = wildcards(pattern(String(first ?? '')));
       return (_, caption) => wanted.test(caption()) === (name === positive);
     }
-    return TEXTS[name] && ((_, caption) => TEXTS[name]!(caption(), String(first), String(second)));
+    return entryOf(TEXTS, name) && ((_, caption) => entryOf(TEXTS, name)!(caption(), String(first), String(second)));
   }
-  const compare = type.startsWith('date') ? NUMBERS[type.slice(4)] : undefined;
+  const compare = type.startsWith('date') ? entryOf(NUMBERS, type.slice(4)) : undefined;
   if (compare) return (value) => typeof value === 'number' && compare(Math.floor(value), Number(first), Number(second));
   const month = /^M(\d+)$/.exec(type)?.[1],
     quarter = /^Q([1-4])$/.exec(type)?.[1];
@@ -57,7 +58,7 @@ export function filterTest(
 
 // Which of the numbers that items of the same parent have pass a filter. Those that are equal to the last one do so too.
 export function firstOf({ type, values = [], bottom = false }: PivotFilter, numbers: readonly (number | undefined)[]): boolean[] {
-  const [first = 0, second = first] = values.map(Number), compare = type.startsWith('value') ? NUMBERS[type.slice(5)] : undefined;
+  const [first = 0, second = first] = values.map(Number), compare = type.startsWith('value') ? entryOf(NUMBERS, type.slice(5)) : undefined;
   if (compare) return numbers.map((number) => number !== undefined && compare(number, first, second));
   const sorted = numbers.filter((number) => number !== undefined).sort((a, b) => (bottom ? a - b : b - a));
   let last: number | undefined;

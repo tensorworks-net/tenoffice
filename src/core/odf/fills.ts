@@ -4,7 +4,7 @@ import { parseRgb, toHex, type Color, type Rgba } from '../color.ts';
 import type { Fill, GradientFill, ImageFill } from '../drawing/model.ts';
 import { entryOf } from '../entries.ts';
 import { naturalSize, sniff } from '../image/sniff.ts';
-import { child, elements, textContent, xml, type XmlElement } from '../package/xml.ts';
+import { child, elements, xml, type XmlElement } from '../package/xml.ts';
 import type { OdfInput } from './context.ts';
 import type { OdfOutput } from './output.ts';
 import { patternIn, patternOf, writePattern } from './patterns.ts';
@@ -16,8 +16,7 @@ type Stops = GradientFill['stops'];
 // The colors of shapes in LibreOffice where the file does not say them. It always does so itself: the files are older ones.
 export function usualColors({ styles, file }: Pick<OdfInput, 'styles' | 'file'>): { readonly fill: Color; readonly line: Color } {
   if (!styles.default('graphic')) return { fill: { rgb: '729FCF' }, line: { rgb: '3465A4' } };
-  const generator = textContent(child(file.section('meta.xml', 'office:meta'), 'meta:generator'));
-  return /^(Apache_)?OpenOffice\/4/.test(generator) ? { fill: { rgb: 'CFE7F5' }, line: { rgb: '808080' } } : { fill: { rgb: '99CCFF' }, line: { rgb: '000000' } };
+  return /^(Apache_)?OpenOffice\/4/.test(file.generator) ? { fill: { rgb: 'CFE7F5' }, line: { rgb: '808080' } } : { fill: { rgb: '99CCFF' }, line: { rgb: '000000' } };
 }
 
 // `usual` is what a shape has whose styles say nothing: solid.

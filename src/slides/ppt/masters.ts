@@ -196,7 +196,7 @@ export function readMasters(document: readonly OleRecord[], file: PptFile, deck:
     const { geometry, kinds } = atom.kinds.some(Boolean) ? atom : arrangementOn(slide), types = kinds.filter(Boolean).map((kind) => PLACEHOLDERS[kind]?.type ?? 'object');
     const elsewhere = new Set<string | number>(layoutsOf.values()), own = [...master.layouts].flatMap(([instance, id]) => (elsewhere.has(instance) ? [] : [id]));
     const type = layoutType(geometry, types), wanted = placesOf(types);
-    return own.find((id) => layouts[id]!.type === type) ?? own.find((id) => placesOf(layouts[id]!.shapes.flatMap(({ placeholder }) => placeholder?.type ?? [])) === wanted) ?? arranged(master, geometry, kinds);
+    return own.find((id) => entryOf(layouts, id)!.type === type) ?? own.find((id) => placesOf(entryOf(layouts, id)!.shapes.flatMap(({ placeholder }) => placeholder?.type ?? [])) === wanted) ?? arranged(master, geometry, kinds);
   };
 
   return {

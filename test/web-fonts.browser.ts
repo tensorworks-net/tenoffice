@@ -1,7 +1,7 @@
-// Whether Chromium, in a window and in a worker, draws with the fonts for the web (tools/fonts/pack.ts) what we measured:
+// Whether a browser, in a window and in a worker, draws with the fonts for the web (tools/fonts/pack.ts) what we measured:
 // words of many languages, each in the fonts that `fonts.families` names for it, once they have come.
 //
-//   ./dev node test/web-fonts.browser.ts [~/tenoffice/font-pack] [--families Calibri,Arial] [--words a→b,Příliš]
+//   ./dev node test/web-fonts.browser.ts [~/tenoffice/font-pack] [--families Calibri,Arial] [--words a→b,Příliš] [--browser firefox (or webkit)]
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -9,9 +9,11 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { build } from 'esbuild';
-import { chromium } from 'playwright';
+import { chromium, firefox, webkit } from 'playwright';
+import { isBrowser } from '../tools/browser.ts';
 
-const { values: options, positionals: [pack = join(homedir(), 'tenoffice/font-pack')] } = parseArgs({ allowPositionals: true, options: { families: { type: 'string' }, words: { type: 'string' } } });
+const { values: options, positionals: [pack = join(homedir(), 'tenoffice/font-pack')] } = parseArgs({ allowPositionals: true, options: { families: { type: 'string' }, words: { type: 'string' }, browser: { type: 'string', default: 'chromium' } } });
+if (!isBrowser(options.browser)) throw new Error(`There is no browser ${options.browser}`);
 const FAMILIES = options.families?.split(',') ?? ['Calibri', 'Cambria', 'Times New Roman', 'Arial', 'Courier New', 'Georgia', 'Open Sans', 'Century Gothic', 'MS Mincho', 'Yu Gothic', 'Malgun Gothic', 'Microsoft YaHei'];
 const WORDS = options.words?.split(',') ?? ['office', 'AVATAR', 'Wolves,', '1,234.56', '“Quoted”', 'Straße', 'naïve', 'Příliš', 'Đặng', 'Ελληνικά', 'Привет', 'שלום', 'السلام', 'क्षत्रिय', 'ภาษาไทย', '日本語', '한국어', '中文',
   'a→b', '½ × 3', '≤ ∑', '☎', 'x²'];
@@ -31,7 +33,7 @@ globalThis.measure = async ({ families, words, address }) => {
     context.font = cssFont(font, web.fonts, text);
     context.direction = /[\\u0590-\\u06ff]/.test(text) ? 'rtl' : 'ltr';
     context.letterSpacing = '0.00001px';   // turns ligatures off, as painting does
-    return { text, font: context.font, before: before[i], after: after[i], drawn: context.measureText(text).width };
+    return { text, font: context.font, before: before[i], after: after[i], drawn: context.measureText(web.fonts.written(text, font, { features: ['-liga', '-clig'] })).width };
   }) };
 };
 if (!globalThis.document) globalThis.onmessage = async ({ data }) => {
@@ -51,7 +53,8 @@ const server = createServer(({ url = '/' }, response) => {
 }).listen(0, '127.0.0.1');
 await new Promise((resolve) => server.once('listening', resolve));
 const address = `http://127.0.0.1:${(server.address() as AddressInfo).port}`, input = { families: FAMILIES, words: WORDS, address };
-const browser = await chromium.launch(), tab = await browser.newPage();
+// With the fonts of the system, not the lab's: what is measured has to come from the pack.
+const browser = await { chromium, firefox, webkit }[options.browser].launch(), tab = await browser.newPage();
 await tab.goto(address);
 await tab.waitForFunction(() => 'measure' in globalThis);
 
@@ -68,7 +71,7 @@ const found: Readonly<Record<string, Answer>> = {
 };
 for (const [where, { rounds, time, answers, error }] of Object.entries(found)) {
   if (error) { console.log(`${where}: ${error}`); process.exitCode = 1; continue; }
-  const bad = answers.filter(({ after, drawn }) => Math.abs(after - drawn) > 0.03), moved = answers.filter(({ before, after }) => Math.abs(before - after) > 0.03);
+  const bad = answers.filter(({ after, drawn }) => Math.abs(after - drawn) > (options.browser === 'chromium' ? 0.03 : 0.1)), moved = answers.filter(({ before, after }) => Math.abs(before - after) > 0.03);
   console.log(`${where}: ${answers.length - bad.length} of ${answers.length} drawn as wide as measured, after ${rounds} rounds and ${time.toFixed(0)} ms; ${answers.length - moved.length} were as wide before the fonts came`);
   for (const { text, font, after, drawn } of bad.slice(0, 25)) console.log(`   ${text} in ${font}: ${drawn.toFixed(2)}, not ${after.toFixed(2)}`);
   if (bad.length) process.exitCode = 1;

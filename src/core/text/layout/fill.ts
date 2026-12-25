@@ -276,8 +276,8 @@ export class Filler {
   private hyphenate(piece: Piece, x: number, limit: number): Piece | undefined {
     const { hyphenate } = this.paragraph;
     if (!hyphenate || piece.item.kind !== 'text' || piece.item.shows !== undefined) return undefined;
-    const [word] = /^[\p{L}\p{M}]+/u.exec(this.analysis.shown.slice(piece.start, piece.end).replace(/^\P{L}+/u, '')) ?? [];
-    if (!word || word.length < 5 || word.length > LONGEST_WORD) return undefined;
+    const [word] = /^[\p{L}\p{M}]+/u.exec(this.analysis.shown.slice(piece.start, Math.min(piece.end, piece.start + 4 * LONGEST_WORD)).replace(/^\P{L}+/u, '')) ?? [];
+    if (!word || word.length > LONGEST_WORD) return undefined;
     const from = this.analysis.shown.indexOf(word, piece.start), room = limit + TOLERANCE - x - this.hyphenWidth(piece.item);
     for (const position of [...hyphenate(word, piece.item.style.language)].sort((a, b) => b - a)) {
       const part = this.part(piece, piece.start, from + position);
@@ -303,11 +303,18 @@ export class Filler {
 
   // The longest beginning of a piece that fits into a width. `force`: one letter, though it does not.
   private divide(piece: Piece, room: number, force: boolean): Piece | undefined {
+    // A word can go on for pages, so no more of it is looked at than twice what fits
+    for (let end = piece.start + LONG_REST; end < piece.end; end += end - piece.start) {
+      const part = this.divideUntil(piece, end, room, force);
+      if (!part || part.end < end) return part; // `end` itself may be in the middle of a letter
+    }
+    return this.divideUntil(piece, piece.end, room, force);
+  }
+  private divideUntil(piece: Piece, end: number, room: number, force: boolean): Piece | undefined {
     const ends: number[] = [], fits = (index: number): boolean =>
       this.analysis.measure(piece.item, piece.start, ends[index]!) <= room + TOLERANCE;
     let at = piece.start, low = -1;                           // `low` fits, what is beyond `high` does not
-    // A word can go on for pages, so no more of it is looked at than twice what fits
-    for (const letter of graphemes(this.analysis.text.slice(piece.start, piece.end))) {
+    for (const letter of graphemes(this.analysis.text.slice(piece.start, end))) {
       ends.push((at += letter.length));
       if (ends.length < FEW_LETTERS || (ends.length & (ends.length - 1)) !== 0) continue;
       if (!fits(ends.length - 1)) break;

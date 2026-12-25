@@ -1,6 +1,12 @@
 // What two presentations say differently, for the corpus scripts that write one and read it again.
+import { OPTIONS } from '../src/core/chart/edit/parts.ts';
+import type { Plot, PlotType } from '../src/core/chart/model.ts';
 import { isControl } from '../src/core/drawing/ooxml/controls.ts';
 import type { Drawing } from '../src/core/drawing/model.ts';
+import { entryOf } from '../src/core/entries.ts';
+
+const isPlainBox = (geometry: unknown): boolean => ['{}', '{"preset":"rect"}'].includes(JSON.stringify(geometry ?? {})); // what is said of none
+const hasOption = (type: PlotType, key: string): boolean => (key === 'axes' ? !['pie', 'doughnut', 'ofPie'].includes(type) : entryOf(OPTIONS, key)?.includes(type) ?? true);
 
 // Where two presentations differ, but for what a file cannot keep apart: parts of the unit it measures in, nothing said
 // and nothing in it, the names of parts, and what is kept of a file that was not there before it was written. Shapes, plots
@@ -20,6 +26,7 @@ export function* differences(a: unknown, b: unknown, path = '', names = new Map<
   if (/\/points\/\d+\/branch$/.test(path) && b === undefined) return;
   // Where the data of a chart are in its own workbook is said when that is written; what they are is compared.
   if (/\/chart\/(?:workbook$|series\/\d+\/\w+\/formula$)/.test(path) || (/\/labels\/show\w+$/.test(path) && !a === !b)) return;
+  if (path.endsWith('/geometry') && isPlainBox(a) && isPlainBox(b)) return;
   if (path.endsWith('/text/blocks') && isEmpty(a) && isEmpty(b)) return;
   const [one, two] = [a ?? {}, b ?? {}];
   if (typeof one !== 'object' || typeof two !== 'object') { yield `${path}: ${JSON.stringify(a)?.slice(0, 80)} → ${JSON.stringify(b)?.slice(0, 80)}`; return; }
@@ -28,6 +35,7 @@ export function* differences(a: unknown, b: unknown, path = '', names = new Map<
     return;
   }
   for (const key of new Set([...Object.keys(one), ...Object.keys(two)])) {
+    if (/\/plots\/\d+$/.test(path) && !hasOption((one as Plot).type, key)) continue; // it is left from what the chart was before
     if (key === 'shapes' && 'content' in one) continue; // the pictures of diagrams are made anew
     // What a slide or a chart calls its parts is its own business.
     yield* differences((one as Record<string, unknown>)[key], (two as Record<string, unknown>)[key], `${path}/${key}`, key === 'chart' || /^\/slides$/.test(path) ? new Map() : names);

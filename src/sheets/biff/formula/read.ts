@@ -39,11 +39,10 @@ const BINARY: Readonly<Record<number, string>> = {
 const LOST = '#REF!';
 
 // `cell` is where the formula is, which what is relative in shared formulas counts from. `wraps`: a formula of a cell
-// goes on at the other edge of the sheet as it was in Excel 97; a name does so at the edge it has now.
-export function readFormula(
-  tokens: Reader, extra: Reader, links: Links, cell: Cell = { row: 0, column: 0 }, wraps = false,
-): string {
-  const { biff } = links;
+// goes on at the other edge of the sheet as it was in Excel 97; a name, which has no cell, does so at the edge it has now.
+// In names also places on other sheets are distances.
+export function readFormula(tokens: Reader, extra: Reader, links: Links, cell?: Cell, wraps = false): string {
+  const { biff } = links, from = cell ?? { row: 0, column: 0 }, fromElsewhere = cell ? undefined : from;
   const stack: string[] = [];
   let before = '', open = '', close = '';  // spaces for the token to come
   let other: OtherSheet | undefined;
@@ -103,7 +102,7 @@ export function readFormula(
         if (kind === 0x19 && links.table) push(links.table(tokens, extra));
         else if (kind === 0x1d) push(links.field?.(tokens.u32()) ?? '#NAME?');
         else {
-          const place = labelPlace(kind, tokens, extra, cell);
+          const place = labelPlace(kind, tokens, extra, from);
           if (place !== undefined) push(place);
         }
         break;
@@ -152,12 +151,12 @@ export function readFormula(
       case 0x29: tokens.skip(biff === 2 ? 1 : 2); break;
       case 0x2a: tokens.skip(cellSize(biff)); pushPlace(LOST); break;
       case 0x2b: tokens.skip(cellSize(biff) * 2); pushPlace(LOST); break;
-      case 0x2c: pushPlace(cellText(tokens, biff, cell, wraps)); break;
-      case 0x2d: pushPlace(areaText(tokens, biff, cell, wraps)); break;
+      case 0x2c: pushPlace(cellText(tokens, biff, from, wraps)); break;
+      case 0x2d: pushPlace(areaText(tokens, biff, from, wraps)); break;
       case 0x2e: case 0x2f: tokens.skip(biff === 2 ? 1 : 2); break;
       case 0x39: push(links.externalName(tokens)); break;
-      case 0x3a: { const sheet = links.sheet(tokens); push(sheet + cellText(tokens, biff)); break; }
-      case 0x3b: { const sheet = links.sheet(tokens); push(sheet + areaText(tokens, biff)); break; }
+      case 0x3a: { const sheet = links.sheet(tokens); push(sheet + cellText(tokens, biff, fromElsewhere)); break; }
+      case 0x3b: { const sheet = links.sheet(tokens); push(sheet + areaText(tokens, biff, fromElsewhere)); break; }
       case 0x3c: {
         const sheet = links.sheet(tokens);
         tokens.skip(cellSize(biff));

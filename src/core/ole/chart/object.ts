@@ -152,8 +152,8 @@ function readChart(records: Records, book: Book, { media, text: textColor, backg
   const sheet = new Datasheet(text, codes);
   let window = WINDOW, { palette } = book;
   // What Graph draws is made for the document it is in. Excel knows nothing of that.
-  const outside = (index: number): Color | undefined =>
-    (book.sheets.length ? undefined : index === AUTOMATIC + 1 ? background : index === AUTOMATIC || index === AUTOMATIC + 2 ? textColor : undefined);
+  const outside = (index: number): Color | undefined => (index < AUTOMATIC || index > AUTOMATIC + 2 ? undefined
+    : (book.sheets.length ? undefined : index === AUTOMATIC + 1 ? background : textColor) ?? (window === WINDOW ? undefined : scheme(index)));
   const scheme = (index: number): Color | undefined => {
     const rgb = palette[index] ?? window[index];
     return rgb === undefined ? undefined : { rgb };

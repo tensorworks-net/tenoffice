@@ -69,9 +69,11 @@ function moved(node: Node, { space, angle, newer }: TextNeeds): ChartTitle['layo
 
 export const fontOf = (node: Node, needs: TextNeeds): CharacterProps | undefined => readParts(node, needs).look.font;
 
-// Of a trend line: with its equation, if no other text was typed. `moved` ones have the place they were given.
-export function readTrendLabel(node: Node, needs: TextNeeds, format?: (node: Node) => string | undefined): ChartTitle {
+// Of a trend line: with its equation, if no other text was typed. `moved` ones have the place they were given. None if it
+// was deleted, whatever the line says of an equation.
+export function readTrendLabel(node: Node, needs: TextNeeds, format?: (node: Node) => string | undefined): ChartTitle | undefined {
   const { flags, text, look: { layout, ...look } } = readParts(node, needs), pos = inside(node, C.Pos)?.data().skip(4);
+  if (flags & DELETED) return undefined;
   const isMoved = pos !== undefined && (pos.i16() !== 0 || pos.skip(2).i16() !== 0), ai = inside(node, C.BRAI), code = ai && format?.(ai);
   const place = needs.newer ? layout : isMoved ? cornerOf(node) : undefined;
   return { ...look, ...(place && { layout: place }), ...(code && { format: code }), ...(text && !(flags & AUTO_TEXT) && { text }) };

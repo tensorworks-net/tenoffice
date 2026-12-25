@@ -76,10 +76,10 @@ function contentOf(drawing: Drawing, environment: DrawingEnvironment, frame: Fra
   }
 }
 
-// The text in a diagram is DrawingML's in a Word document too, where that of other shapes is Word's.
-function withOwnText(environment: DrawingEnvironment): DrawingEnvironment {
+// The text in a diagram or on a chart is DrawingML's in a Word document too, where that of other shapes is Word's.
+export function withOwnText(environment: DrawingEnvironment): DrawingEnvironment {
   const { shapeText, ...rest } = environment;
-  if (!shapeText) return environment;
+  if (!shapeText && environment.paragraphs) return environment;
   const own: DrawingEnvironment = {
     ...rest,
     paragraphs: (text, { defaults, box, width, colors }) => shapeParagraphs(text,

@@ -7,6 +7,7 @@ import { entriesOf } from '../chart/paint/elements.ts';
 import type { Axis, Chart, ChartData, ChartLook, ChartTitle, DataLabel, DataLabels, DataPoint, DataTable, DataValue, ErrorBars, Legend, ManualLayout, Marker, Plot, PlotType, Series, TextLook } from '../chart/model.ts';
 import type { Line, ShapeLook, TextField } from '../drawing/model.ts';
 import { OFFICE_THEME } from '../drawing/office-theme.ts';
+import { entryOf } from '../entries.ts';
 import { xml, type XmlElement } from '../package/xml.ts';
 import type { CharacterProps } from '../text/properties.ts';
 import { isParagraph, paragraph, type RichText } from '../text/text.ts';
@@ -58,7 +59,7 @@ class ChartWriter {
     this.#size = size.width && size.height ? size : { width: 400, height: 300 };
     this.#target = target;
     this.#out = new OdfOutput({ media: target.out.media.all, colors: target.out.colors, themeFonts: target.out.themeFonts, flat: target.out.flat });
-    this.#auto = automatic(chart.style, target.theme ?? OFFICE_THEME, false);
+    this.#auto = automatic(chart.style, target.theme ?? OFFICE_THEME, !target.inSheets); // only sheets have a background behind charts that say nothing of it
   }
 
   // ---- styles ----
@@ -305,7 +306,7 @@ class ChartWriter {
     const spans = blocks.filter(isParagraph).flatMap(({ content }, i) => [
       ...(i ? [xml('text:span', null, '\n')] : []),
       ...content.flatMap((inline) => {
-        const { field = '', text = '' } = inline as Partial<TextField>, said = String((Object.hasOwn(known, field) ? known[field] : undefined) ?? text), font = 'props' in inline ? this.#character(inline.props) : undefined;
+        const { field = '', text = '' } = inline as Partial<TextField>, said = String((Object.hasOwn(known, field) ? entryOf(known, field) : undefined) ?? text), font = 'props' in inline ? this.#character(inline.props) : undefined;
         const style = font && this.#book.style('text', [font]);
         return said.split(/(\v)/).filter(Boolean).map((part) => (part === '\v' ? xml('text:span', null, '\n') : xml('text:span', { 'text:style-name': style }, part)));
       }),

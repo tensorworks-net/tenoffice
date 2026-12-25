@@ -32,6 +32,21 @@ describe('a font file', () => {
     expect([hasAll({ glyph: has }, 'š'), hasAll({ glyph: has }, 'ř'), hasAll({ glyph: has }, '한')]).toEqual([true, false, false]);
     expect(seen(parts.shape('š'))).toEqual([[0x73, 0x73], [0x30c, 0]]);
   });
+  test('a whole letter in another file of the font goes before its parts in this one', () => {
+    const only = (codes: string) => Object.assign(font(), { glyph: (code: number) => (codes.includes(String.fromCodePoint(code)) ? 1 : 0) });
+    const first = only('as\u030c'), second = only('š'), source = { families: ['Tiny'], weight: 400, italic: false, load: () => first };
+    const faces = (part?: () => FontFile) => fileFonts([{ ...source, ...(part && { part }) }]).shape('aš', { family: 'Tiny', size: 10 }).map(({ face }) => face);
+    expect(faces(() => second)).toEqual([first, second]);
+    expect(faces()).toEqual([first]);
+  });
+  test('a text as a browser has to be given it', () => {
+    const has = (code: number) => ('afi\u0323\u0306Á'.includes(String.fromCodePoint(code)) ? 1 : 0), parts = Object.assign(font(), { glyph: has });
+    const tiny = { family: 'Tiny', size: 10 }, apart = { features: ['-liga', '-clig'] };
+    expect(fileFonts([font()]).written('Afi fA', tiny, apart)).toBe('Af\u200ci fA');
+    expect(fileFonts([font()]).written('Afi fA', tiny)).toBe('Afi fA');
+    expect(fileFonts([parts]).written('Áặ', tiny)).toBe('Áa\u0323\u0306');
+    expect(fileFonts([parts]).written('ế', tiny)).toBe('ế');              // nor does it have the parts
+  });
   test('outlines, also of glyphs made of others', () => {
     expect(font().outline(2)).toEqual([['M', 10, 0], ['L', 610, 0], ['L', 610, 600], ['L', 10, 600], ['Z']]);
     expect(font().outline(3)).toEqual([['M', 0, 0], ['Q', 50, 100, 100, 0], ['Z']]);

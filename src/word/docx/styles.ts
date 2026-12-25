@@ -7,6 +7,7 @@ import { childProps, readCharacter, writeCharacter } from './character.ts';
 import { flag, ignored, isOn, property, readProps, text, value, words, writeChildren, type Codec, type Codecs, type Mutable } from './codec.ts';
 import { keepRaw, restoreRaw, type ReadContext, type WriteContext } from './context.ts';
 import { readParagraphProps, writeParagraphProps } from './paragraph.ts';
+import { NO_SPACES } from './spacing.ts';
 import { readCellProps, readRowProps, readTableProps, writeCellProps, writeRowProps, writeTableProps } from './table-props.ts';
 import { integer } from './values.ts';
 
@@ -50,11 +51,12 @@ export function readStyles(root: XmlElement | undefined, context: ReadContext): 
   const styles: Record<string, Style> = {}, defaults = child(root, 'w:docDefaults'), latent = child(root, 'w:latentStyles');
   for (const element of elements(root, 'w:style')) {
     const { 'w:styleId': id, 'w:type': type = 'paragraph', 'w:default': standard, 'w:customStyle': custom } = element.attributes;
-    const props = readProps<Partial<Style>>(element, STYLE as Codecs<Partial<Style>>, context), name = props.name ?? id ?? '';
+    const below = context.spaces.of(child(element, 'w:basedOn')?.attributes['w:val']);
+    const props = readProps<Partial<Style>>(element, STYLE as Codecs<Partial<Style>>, { ...context, below }), name = props.name ?? id ?? '';
     const conditions: Partial<Record<TableCondition, StyleCondition>> = {};
     for (const condition of elements(element, 'w:tblStylePr')) {
       const kind = CONDITIONS.read(condition.attributes['w:type']);
-      if (kind) conditions[kind] = readProps<Style>(condition, LOOKS, context);
+      if (kind) conditions[kind] = readProps<Style>(condition, LOOKS, { ...context, below: context.spaces.of(id) });
     }
     setEntry(styles, id ?? name.replaceAll(' ', ''), {
       ...props, name,
@@ -66,7 +68,7 @@ export function readStyles(root: XmlElement | undefined, context: ReadContext): 
   return {
     styles,
     // Where a file says nothing at all Word has its own defaults; what is left out of others is as the standard has it.
-    defaults: defaults ? { character: childProps(child(defaults, 'w:rPrDefault') ?? NOTHING, context), paragraph: readParagraphProps(child(defaults, 'w:pPrDefault', 'w:pPr'), context) } : WORD_DEFAULTS,
+    defaults: defaults ? { character: childProps(child(defaults, 'w:rPrDefault') ?? NOTHING, context), paragraph: readParagraphProps(child(defaults, 'w:pPrDefault', 'w:pPr'), { ...context, below: NO_SPACES }) } : WORD_DEFAULTS,
     ...(latent && { latentStyles: keepRaw(latent, context) }),
   };
 }

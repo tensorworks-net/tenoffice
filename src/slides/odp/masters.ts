@@ -6,8 +6,8 @@ import type { Drawing, ListStyle, Placeholder, TextLevel } from '../../core/draw
 import { cascadeCharacter } from '../../core/drawing/paint/paragraphs.ts';
 import { OFFICE_THEME } from '../../core/drawing/office-theme.ts';
 import type { ColorMap, Theme } from '../../core/drawing/theme.ts';
-import { fillOf, graphicOf } from '../../core/odf/look.ts';
-import { styleOf, withInsets } from '../../core/odf/shapes.ts';
+import { fillOf, graphicOf, withInsets } from '../../core/odf/look.ts';
+import { styleOf } from '../../core/odf/shapes.ts';
 import type { OdfStyle, OdfStyles } from '../../core/odf/styles.ts';
 import { bodyOf } from '../../core/odf/text.ts';
 import { readTheme } from '../../core/odf/theme.ts';
@@ -18,7 +18,7 @@ import type { Background, Layout, Master, NotesMaster } from '../model.ts';
 import { arrange, closest, isEdge, KINDS, signature, STANDARD, type Edge, type Ground } from './arrangements.ts';
 import { drawingsOf, PageReader, relativeBody, type Behind, type Book } from './drawings.ts';
 import { edgeIn, inMaster, pageLook, type Patterns } from './footers.ts';
-import { inkIn, inkOn, type Ink } from './ink.ts';
+import { inkIn, inkOn, type Ink } from '../../core/odf/ink.ts';
 import { relative, wordsOf } from './texts.ts';
 
 export const COLOR_MAP: ColorMap = Object.fromEntries([['bg1', 'lt1'], ['tx1', 'dk1'], ['bg2', 'lt2'], ['tx2', 'dk2'], ...['accent1', 'accent2', 'accent3', 'accent4', 'accent5', 'accent6', 'hlink', 'folHlink'].map((slot) => [slot, slot])]);
@@ -88,7 +88,7 @@ export class Masters {
   }
 
   #read(element: XmlElement, id: string): MasterPage {
-    const { attributes } = element, name = attributes['style:name'] ?? '', reader = new PageReader(this.#book, this.#styles), styles = this.#styles, { texts } = reader, { defaultText } = this.#book;
+    const { attributes } = element, name = attributes['style:name'] ?? '', reader = new PageReader(this.#book, this.#styles, '', name), styles = this.#styles, { texts } = reader, { defaultText } = this.#book;
     const named = (what: string): OdfStyle | undefined => styles.find('presentation', `${name}-${what}`), elements = drawingsOf(element), holds = (kind: string): XmlElement | undefined => elements.find((one) => one.attributes['presentation:class'] === kind);
     const ink = (reader.ink = inkOn(pageLook(element, styles).look, styles) ?? inkIn(named('background'), styles) ?? 'tx1');
     const styleFor = (what: string, holder: XmlElement | undefined): ListStyle => {
@@ -134,7 +134,7 @@ export class Masters {
 
   // The masters of the notes and of handouts, which each master has for its pages; ours are those of the first.
   notesMaster(page: MasterPage, element: XmlElement, what: 'notes' | 'handout'): NotesMaster & { readonly patterns: Patterns } {
-    const reader = new PageReader(this.#book, this.#styles), { defaultText } = this.#book, { texts } = reader, style = this.#styles.find('presentation', `${page.element.attributes['style:name']}-notes`), edges = new Map<Edge, { element: XmlElement; drawing: Drawing }>();
+    const reader = new PageReader(this.#book, this.#styles, '', page.element.attributes['style:name']), { defaultText } = this.#book, { texts } = reader, style = this.#styles.find('presentation', `${page.element.attributes['style:name']}-notes`), edges = new Map<Edge, { element: XmlElement; drawing: Drawing }>();
     const textStyle = relative(texts.full(style ?? this.#styles.find('graphic', 'standard')), []), shapes: Drawing[] = [];
     for (const one of drawingsOf(element)) {
       const kind = entryOf(KINDS, one.attributes['presentation:class'] ?? (one.name === 'draw:page-thumbnail' && what === 'notes' ? 'page' : '')), edge = kind && isEdge(kind.type) ? kind.type : undefined;

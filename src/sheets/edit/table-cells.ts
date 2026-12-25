@@ -1,13 +1,13 @@
 // Tables and the cells they lie over: the names of the columns are in the header, calculated columns have their formula in
 // every row, what sums a column up is in the row of totals, and a table grows with what is typed beside it.
 import { applyAll, type Op } from '../../core/document/op.ts';
-import { compareText, sameText } from '../formula/coerce.ts';
+import { sameText } from '../formula/coerce.ts';
 import { parseTable } from '../formula/parse.ts';
 import { copyFormula } from '../formula/rewrite.ts';
 import { rewrite } from '../formula/tokens.ts';
 import type { CellRange } from '../grid.ts';
 import { plainValue } from '../layout/environment.ts';
-import type { Cell, Sheet, SheetTable, Workbook } from '../model.ts';
+import type { Sheet, SheetTable, Workbook } from '../model.ts';
 import { formatValue } from '../number/format.ts';
 import { intersection, parseRange, rangeName, sameName } from '../refs.ts';
 import { escaped, tablesOf, totalIn, TOTALS, type TableHere, type TotalFunction } from '../tables.ts';
@@ -51,11 +51,23 @@ export function freeTableName(
   return name;
 }
 
+// No two the same, each as wanted if it can be: first those that columns have already, then other texts, then blank ones.
+function distinct(wanted: readonly string[], isTaken: (item: number) => boolean = () => false): string[] {
+  const names = new Names(), given: string[] = [], turns = wanted.map((text, i) => (isTaken(i) ? 0 : text.trim() === '' ? 2 : 1));
+  for (const turn of [0, 1, 2]) wanted.forEach((text, i) => { if (turns[i] === turn) given[i] = names.take(text); });
+  return given;
+}
+
 // The names that columns get from the cells of a header, which has text, no gaps, and nothing twice.
-export function namesFrom(sheet: Pick<Sheet, 'grid'>, row: number, left: number, right: number): string[] {
-  const texts = Array.from({ length: right - left + 1 }, (_, i) => textAt(sheet, row, left + i)), names = new Names();
-  const given = texts.map((text) => (text.trim() === '' ? undefined : names.take(text)));
-  return given.map((name) => name ?? names.take(''));
+export const namesFrom = (sheet: Pick<Sheet, 'grid'>, row: number, left: number, right: number): string[] =>
+  distinct(Array.from({ length: right - left + 1 }, (_, i) => textAt(sheet, row, left + i)));
+
+// And those of a table that is there, whose columns keep theirs if the header still says so.
+function namesIn(sheet: Sheet, { table, range }: TableHere): string[] {
+  const { columns, header } = table, cells = columns.map((_, i) => sheet.grid.cell(range.top, range.left + i));
+  if (header === false) return distinct(columns.map(({ name }) => name));
+  const isAsNamed = (i: number): boolean => cells[i]?.value === columns[i]!.name && cells[i].formula === undefined;
+  return distinct(columns.map((_, i) => textAt(sheet, range.top, range.left + i)), isAsNamed);
 }
 
 function textAt({ grid }: Pick<Sheet, 'grid'>, row: number, column: number): string {
@@ -139,19 +151,14 @@ export function followEntry(workbook: Workbook, index: number, { row, column }: 
 export function followTables(workbook: Workbook, index: number): Op[] {
   const ops: Op[] = [];
   let book = workbook;
-  const here = (item: number): TableHere => tablesOf(book.sheets[index]!).find((one) => one.item === item)!;
   const follow = (next: readonly Op[]): void => {
     ops.push(...next);
     book = applyAll(book, next);
   };
-  for (const { item, table, range } of tablesOf(workbook.sheets[index]!)) {
-    for (const [i, { name }] of table.header === false ? [] : table.columns.entries()) {
-      const now = book.sheets[index]!, cell = now.grid.cell(range.top, range.left + i);
-      if (cell?.value !== name || cell.formula !== undefined) {
-        follow(renameColumn(book, index, here(item), i, textAt(now, range.top, range.left + i)));
-      }
-    }
-    follow(followTotals(index, book.sheets[index]!, here(item)));
+  for (const here of tablesOf(workbook.sheets[index]!)) {
+    const now = (): Sheet => book.sheets[index]!;
+    follow(renameColumns(book, index, here, namesIn(now(), here)));
+    follow(followTotals(index, now(), { ...here, table: now().tables![here.item]! }));
   }
   return ops;
 }
@@ -240,32 +247,34 @@ const isAlone = (sheet: Sheet, range: CellRange, row: number): boolean => {
 
 // ---- names in formulas ----
 
-// Gives a column another name, in the header and in all formulas that call it.
-function renameColumn(workbook: Workbook, index: number, here: TableHere, item: number, wanted: string): Op[] {
-  const { table, range } = here, old = table.columns[item]!.name;
-  const others = table.columns.flatMap(({ name }, i) => (i === item ? [] : [name]));
-  const name = new Names(others).take(wanted), sheet = workbook.sheets[index]!;
-  const renamed: SheetTable = { ...table, columns: table.columns.with(item, { ...table.columns[item]!, name }) };
-  const header = putCells(index, sheet, headerCells(sheet, { table: renamed, range }));
-  if (name === old) return header;
+// Gives columns other names, in the header and in all formulas that call them. Of two that had the same, formulas mean the first.
+function renameColumns(workbook: Workbook, index: number, here: TableHere, names: readonly string[]): Op[] {
+  const { table, range } = here, sheet = workbook.sheets[index]!;
+  const others = table.columns.map(({ name }, i) => ({ old: name, name: names[i]! }));
+  const renamed: SheetTable = { ...table, columns: table.columns.map((column, i) => ({ ...column, name: names[i]! })) };
+  const header = putCells(index, sheet, headerCells(sheet, { table: renamed, range })), now = new Map<string, string>();
+  for (const { old, name } of others.toReversed()) now.set(escaped(old).toLowerCase(), name);
   return [
-    { path: [...pathOf(index, here), 'columns', item, 'name'], set: name }, ...header,
-    ...(compareText(name, old) === 0 ? [] : rewriteFormulas(applyAll(workbook, header), (formula, at) => {
+    ...others.flatMap(({ old, name }, i) => (name === old ? [] : [{ path: [...pathOf(index, here), 'columns', i, 'name'], set: name }])),
+    ...header,
+    ...(others.every(({ old, name }) => sameText(old, name)) ? [] : rewriteFormulas(applyAll(workbook, header), (formula, at) => {
       const isInside = at.sheet === index && ((at.row !== undefined && isIn(range, at.row, at.column)) || at.table === here.item);
       return rewrite(formula, ({ type, text }) => {
         if (type !== 'table') return text;
         const { table: called } = parseTable(text);
         if (called === undefined ? !isInside : !sameName(called, table.name)) return text;
-        const start = text.indexOf('['), now = escaped(name), before = escaped(old).toLowerCase();
+        const start = text.indexOf('[');
         // Between brackets, or behind an @ without them if it is a simple name.
         const parts = /(?<!')([[@])((?:[^[\]'@]|'.)+)(?=\])/g;
-        return text.slice(0, start) + text.slice(start).replace(parts, (all, mark: string, part: string) =>
-          (part.toLowerCase() !== before ? all : mark === '@' && !/^[\p{L}\p{N}_.]+$/u.test(name) ? `@[${now}]` : mark + now));
+        return text.slice(0, start) + text.slice(start).replace(parts, (all, mark: string, part: string) => {
+          const name = now.get(part.toLowerCase());
+          if (name === undefined || sameText(escaped(name), part)) return all;
+          return mark === '@' && !/^[\p{L}\p{N}_.]+$/u.test(name) ? `@[${escaped(name)}]` : mark + escaped(name);
+        });
       });
     })),
   ];
 }
-
 
 // Where a formula is: in a cell, or in something else of a sheet or of the workbook.
 export interface FormulaPlace {

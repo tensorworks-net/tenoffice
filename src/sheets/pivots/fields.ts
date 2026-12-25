@@ -1,4 +1,5 @@
 // What the fields of a pivot table are set to, where they stand, and what they and their items are called.
+import { entryOf } from '../../core/entries.ts';
 import type { PivotCacheField, PivotField, PivotFunction, PivotTable, PivotValue } from '../model.ts';
 import { formatValue } from '../number/index.ts';
 import type { GroupOptions } from './groups.ts';
@@ -7,15 +8,20 @@ import { itemKey, VALUES } from './values.ts';
 export const USUAL: PivotField = {};
 export const settingsOf = (pivot: PivotTable, fields: readonly PivotCacheField[], field: number): PivotField => {
   const name = fields[field]?.name;
-  return name !== undefined && pivot.fields && Object.hasOwn(pivot.fields, name) ? pivot.fields[name]! : USUAL;
+  return name !== undefined && pivot.fields && Object.hasOwn(pivot.fields, name) ? entryOf(pivot.fields, name)! : USUAL;
 };
 
-// What the numbers are called: 'Sum of Price'. No field of the data has the same name, for Excel does not want that.
-export function dataNames({ dataFields = [] }: Pick<PivotTable, 'dataFields'>, fields: readonly PivotCacheField[]): string[] {
-  const taken = new Set(fields.map(({ name }) => name.toLowerCase()));
+// What the numbers are called: 'Sum of Price'. Excel lets nobody give them the name of a field of the data, and puts a space
+// behind it; but it opens files of other programs that have such names, so only `isNew` ones are changed.
+export function dataNames(
+  { dataFields = [] }: Pick<PivotTable, 'dataFields'>, fields: readonly PivotCacheField[],
+  isNew = false,
+): string[] {
+  const known = new Set(fields.map(({ name }) => name.toLowerCase())), taken = new Set<string>();
   return dataFields.map(({ name, field, function: summary = 'sum' }) => {
-    let own = name ?? `${(FUNCTION_NAMES as Readonly<Record<string, string>>)[summary] ?? 'Sum'} of ${fields[field]?.name ?? ''}`;
-    while (taken.has(own.toLowerCase())) own += ' ';
+    let own = name ?? `${entryOf(FUNCTION_NAMES as Readonly<Record<string, string>>, summary) ?? 'Sum'} of ${fields[field]?.name ?? ''}`;
+    const isFree = (text: string): boolean => !taken.has(text) && !(known.has(text) && (isNew || name === undefined));
+    while (!isFree(own.toLowerCase())) own += ' ';
     taken.add(own.toLowerCase());
     return own;
   });

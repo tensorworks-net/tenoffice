@@ -105,9 +105,14 @@ function vacancy(document: Presentation, list: Path, type: Drawing['type'], sele
 // goes where the text of the slide would be.
 export function insertDrawing(document: Presentation, list: Path, given: NewDrawing | PictureOf, selection?: DrawingSelection): Edit<DrawingSelection> {
   const draft = new Draft(document), place = vacancy(document, list, given.type, selection), drawing = isPictureOf(given) ? pictureOf(draft, given) : given;
-  if (place) return settleIn(draft, place, drawing);
+  if (place) {
+    const made = settleIn(draft, place, drawing);
+    addPlayerOf(draft, place.path);
+    return made;
+  }
   const { ops, selection: made } = insert(draft.document, list, [drawing]);
   draft.add(...ops);
+  for (const { path } of made.drawings) addPlayerOf(draft, path);
   if (!drawing.frame) for (const { path } of made.drawings) fill(draft, path, draft.get<Drawing>(path)!, usualRoom(document), 'object');
   return { ops: draft.ops, selection: made };
 }
@@ -115,9 +120,9 @@ const usualRoom = ({ width, height }: Presentation): Frame => ({ x: width * 0.06
 
 // A picture as content.ts has it, its file being put in.
 export const isPictureOf = (drawing: NewDrawing | PictureOf): drawing is PictureOf => drawing.type === 'picture' && 'file' in drawing;
-export function pictureOf(draft: Draft<Presentation>, { file, crop = false, frame: place, image, ...more }: PictureOf): Omit<Picture, 'id'> {
+export function pictureOf(draft: Draft<Presentation>, { file, crop = false, frame: place, image, plays, ...more }: PictureOf): Omit<Picture, 'id'> {
   const media = typeof file === 'string' ? file : addMedia(draft, file), size = sizeOf(entryOf(draft.document.media, media)) ?? { width: 72, height: 72 };
-  const drawing: Omit<Picture, 'id'> = { name: 'Picture', locks: ['aspect'], ...more, type: 'picture', image: { ...image, type: 'image', media } };
+  const drawing: Omit<Picture, 'id'> = { name: 'Picture', locks: ['aspect'], ...(plays && playing(draft, plays)), ...more, type: 'picture', image: { ...image, type: 'image', media } };
   if (!place) return drawing;
   const { width = place.height === undefined ? size.width : (place.height * size.width) / size.height, height = (width * size.height) / size.width } = place, room = { ...place, width, height };
   const cut = crop ? cropToFit(size, room, 'fill') : undefined;
@@ -136,13 +141,21 @@ export function insertPictureOn(document: Presentation, list: Path, media: Media
 export function insertMedia(document: Presentation, list: Path, file: Media, poster: Media, options: { readonly at?: readonly [x: number, y: number]; readonly description?: string } = {}): Edit<DrawingSelection> {
   const { ops, selection } = insertPicture(document, list, poster, { x: 0, y: 0, width: document.width, height: document.height }, options), draft = new Draft(document);
   draft.add(...ops);
-  const [place] = selection.drawings, sheet = place && sheetOfDrawing(place.path), kind = file.type.startsWith('audio/') ? 'audio' : 'video';
+  const [place] = selection.drawings, sheet = place && sheetOfDrawing(place.path);
   if (!place || !sheet) return { ops: [], selection };
-  const made = draft.get<Drawing>(place.path)!, id = addMedia(draft, file), whole = new Draft(document);
-  whole.set(['media', id], file);
-  whole.add(...ops.map((op) => ('insert' in op ? { ...op, insert: [{ ...made, media: { kind, media: id }, link: { action: 'ppaction://media' } }] } : op)));
-  addPlayer(whole, sheet, playerFor(made.id, kind));
+  const made = draft.get<Drawing>(place.path)!, whole = new Draft(document), plays = playing(whole, file);
+  whole.add(...ops.map((op) => ('insert' in op ? { ...op, insert: [{ ...made, ...plays }] } : op)));
+  addPlayerOf(whole, place.path);
   return { ops: whole.ops, selection };
+}
+
+const playing = (draft: Draft<Presentation>, file: Media): Pick<Picture, 'media' | 'link'> =>
+  ({ media: { kind: file.type.startsWith('audio/') ? 'audio' : 'video', media: addMedia(draft, file) }, link: { action: 'ppaction://media' } });
+
+// What a film or a sound that has been put on a sheet needs in the timing there.
+export function addPlayerOf(draft: Draft<Presentation>, path: Path): void {
+  const drawing = draft.get<Drawing>(path), sheet = sheetOfDrawing(path);
+  if (sheet && drawing?.type === 'picture' && drawing.media) addPlayer(draft, sheet, playerFor(drawing.id, drawing.media.kind));
 }
 
 export function settleIn(draft: Draft<Presentation>, { path, holder }: { readonly path: Path; readonly holder: Holder }, drawing: NewDrawing): Edit<DrawingSelection> {

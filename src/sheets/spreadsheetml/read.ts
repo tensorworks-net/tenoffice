@@ -164,7 +164,7 @@ class SheetReader {
     for (const element of elements(table)) {
       if (element.name === 'ss:Column') {
         column = placeOf(element, column, left);
-        const count = 1 + Math.max(0, Number(said(element, 'Span') ?? 0) || 0),
+        const count = 1 + countOf(element, 'Span'),
           width = Number(said(element, 'Width')),
           format = this.#format(element) ?? usual,
           hidden = isTrue(said(element, 'Hidden'));
@@ -180,7 +180,7 @@ class SheetReader {
         column += count;
       } else if (element.name === 'ss:Row') {
         row = placeOf(element, row, top);
-        const count = 1 + Math.max(0, Number(said(element, 'Span') ?? 0) || 0),
+        const count = 1 + countOf(element, 'Span'),
           height = Number(said(element, 'Height')),
           format = this.#format(element),
           hidden = isTrue(said(element, 'Hidden'));
@@ -204,8 +204,7 @@ class SheetReader {
     let column = left;
     for (const cell of elements(element, 'ss:Cell')) {
       column = placeOf(cell, column, left);
-      const across = Math.max(0, Number(said(cell, 'MergeAcross') ?? 0) || 0),
-        down = Math.max(0, Number(said(cell, 'MergeDown') ?? 0) || 0);
+      const across = countOf(cell, 'MergeAcross'), down = countOf(cell, 'MergeDown');
       if (column < MAX_COLUMNS) {
         const format = this.#format(cell),
           range = {
@@ -279,6 +278,9 @@ class SheetReader {
     return format && Object.keys(format).length ? format : undefined;
   }
 }
+
+// How many more there are of it, behind the first.
+const countOf = (element: XmlElement, name: string): number => Math.max(0, Math.floor(Number(said(element, name) ?? 0)) || 0);
 
 function placeOf(element: XmlElement, usual: number, start: number): number {
   const index = Number(said(element, 'Index'));

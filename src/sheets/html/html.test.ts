@@ -144,6 +144,11 @@ describe('writing', () => {
     expect(grid.cell(0, 1)?.format?.number).toBe('0%');
   });
 
+  test('a link over several cells is in each of them', () => {
+    const cells = [[0, 0, { value: 'a' }], [0, 1, { value: 'b' }], [1, 0, { value: 'c' }]] as const, link = { url: 'https://example.com/' };
+    expect(again({ cells }, { links: [{ range: 'A1:B1', link }] }).links).toEqual([{ range: 'A1', link }, { range: 'B1', link }]);
+  });
+
   test('merged cells come back', () => {
     expect(again({ cells: [[0, 0, { value: 1 }], [2, 2, { value: 2 }]] }, { merges: ['A1:B2'] }).merges).toEqual(['A1:B2']);
   });

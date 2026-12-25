@@ -15,6 +15,7 @@ import type { Numbers } from './numbers.ts';
 import { escapeRtf, type Output } from './output.ts';
 import { writeOle } from './pictures.ts';
 import { Newer, type OldLooks } from './write-newer.ts';
+import { lessInsets } from '../doc/write-newer.ts';
 import type { TextWriter } from './write-text.ts';
 
 const emu = (points: number): number => Math.round(points * 12700), twips = (points: number): number => Math.round(points * 20);
@@ -54,20 +55,23 @@ export class DrawingWriter {
     };
   }
 
-  write = ({ drawing, anchor, margin, rule }: InlineDrawing, writer: TextWriter): void => {
-    const { out } = writer, plain = drawing.type === 'object' && !drawing.data && !drawing.url && drawing.image ? { ...drawing, type: 'picture' as const, image: drawing.image } : this.#newer.shapes(drawing);
+  write = (given: InlineDrawing, writer: TextWriter): void => {
+    const { drawing, anchor, margin, rule } = lessInsets(given), { out } = writer, plain = drawing.type === 'object' && !drawing.data && !drawing.url && drawing.image ? { ...drawing, type: 'picture' as const, image: drawing.image } : this.#newer.shapes(drawing);
     if (rule) return this.#rule(drawing, rule, out);
     if (!anchor && plain.type === 'object') return this.#object(plain, out);
     const beside = this.#newer.beside(drawing, this.#looks);
-    if (!anchor && plain.type === 'picture' && !plain.geometry) this.#inline(plain, plain.image, out, beside);
+    if (!anchor && plain.type === 'picture' && !plain.geometry && this.#mediumOf(plain.image)) this.#inline(plain, plain.image, out, beside);
     else this.#shape(plain, { anchor: anchor ?? 'inline', margin, beside }, writer);
   };
 
   // ---- pictures ----
 
+  // None for a picture that is only a link: as a shape, it can say where to.
+  #mediumOf({ media }: ImageFill): Media | undefined { return media === undefined ? undefined : entryOf(this.#numbers.document.media, media); }
+
   #inline(given: Drawing, image: ImageFill, out: Output, beside?: Uint8Array): void {
     const drawing = this.#newer.own(given);
-    const medium = image.media === undefined ? undefined : entryOf(this.#numbers.document.media, image.media), { frame = { x: 0, y: 0, width: 0, height: 0 } } = drawing;
+    const medium = this.#mediumOf(image), { frame = { x: 0, y: 0, width: 0, height: 0 } } = drawing;
     if (!medium) return;
     const { pib: _, cropFromBottom: _1, cropFromLeft: _2, cropFromRight: _3, cropFromTop: _4, fFilled, fLine, ...props } = this.#properties(drawing, frame).props;
     const own = { ...props, ...(fFilled && { fFilled }), ...(fLine && { fLine }) };

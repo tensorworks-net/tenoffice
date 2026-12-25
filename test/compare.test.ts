@@ -196,6 +196,14 @@ test('a run that measured in another way is named, but not compared with', () =>
   expect(since('xlsx')).toContain('Not compared');
 });
 
+test('a run whose measure was a little different is compared with, but not without a word', () => {
+  const now = [result({ time: { open: 1, layout: 1, paint: 1 } })], then = { name: '2026-01-01', measured: 'by the lines they stand on', results: [result({ score: 40 })] };
+  const measure = { words: 'b', pictures: 'c' }, said = (before?: Readonly<Record<string, string>>) => summary(now, { ...then, ...(before && { measure: before }) }, measure);
+  expect(said(measure)).not.toContain('CAREFUL');
+  expect(said({ words: 'a', pictures: 'c' })).toContain('changed since: words)');
+  expect(said()).toContain('did not keep which it was');
+});
+
 test('a sample is the same each time, and has rare formats and small sources in it', () => {
   const document = (format: string, source: string, i: number): CorpusDocument => ({ path: `${source}/${i}.${format}`, sha256: ((i * 7919) % 100_003).toString(16).padStart(8, '0') + source + format, size: 1, format, app: 'word', source, license: '', flags: [] });
   const many = (count: number, format: string, source: string) => Array.from({ length: count }, (_, i) => document(format, source, i));

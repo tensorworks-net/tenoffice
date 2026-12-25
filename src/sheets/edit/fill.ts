@@ -1,13 +1,14 @@
 // Filling cells with what stands beside them: copies, or a series that goes on.
-import { applyAll, chain, type Op } from '../../core/document/op.ts';
+import { applyAll, chain } from '../../core/document/op.ts';
 import { formatOf, resolveFormat } from '../format.ts';
 import { round15 } from '../formula/coerce.ts';
 import { copier } from '../formula/rewrite.ts';
-import { MAX_COLUMNS, MAX_ROWS, type CellRange, type GridEdit } from '../grid.ts';
+import { MAX_COLUMNS, MAX_ROWS, type CellRange } from '../grid.ts';
 import { plainValue } from '../layout/environment.ts';
 import type { Workbook } from '../model.ts';
 import { contains, parseRanges } from '../refs.ts';
 import { copy } from './clip.ts';
+import { infoAt, LineEdits } from './lines.ts';
 import { attach, FILL } from './paste.ts';
 import {
   cellWith, contentOf, cutsWhole, filledPart, heightOf, isCovered, nothing, putCells, select, selected, usedPart, valuesOf,
@@ -71,15 +72,12 @@ export function fillTo(workbook: Workbook, selection: SheetSelection, to: CellRa
   // Of whole columns and rows, as far as there is anything.
   const part = whole ? usedPart(sheet, source) : source;
   const lines = !part ? [0, -1] as const : isDown ? [part.left, part.right] as const : [part.top, part.bottom] as const;
-  const infos: Op[] = !whole || options.only === 'contents' ? [] : Array.from({ length: last - first + 1 }, (_, i) => {
-    const origin = start + ((((first + i - start) % size) + size) % size);
-    const format = (isDown ? sheet.grid.row(origin) : sheet.grid.column(origin))?.format ?? null;
-    return {
-      path: ['sheets', index, 'grid'],
-      edit: (isDown ? { rows: { format }, at: first + i, count: 1 } : { columns: { format }, at: first + i, count: 1 }) satisfies GridEdit,
-    };
-  });
-  const target = applyAll(workbook, infos).sheets[index]!;
+  const axis = isDown ? 'rows' : 'columns', formats = new LineEdits(axis);
+  if (whole && options.only !== 'contents') for (let at = first; at <= last; at++) {
+    const origin = start + ((((at - start) % size) + size) % size);
+    formats.add(at, 1, { format: infoAt(sheet.grid, axis, origin)?.format ?? null });
+  }
+  const infos = formats.ops(index), target = applyAll(workbook, infos).sheets[index]!;
   const all = Array.from({ length: size }, (_, i) => start + i), left = isDown ? all.filter((row) => !skips(row)) : all;
   const origins = left.length ? left : all, count = origins.length;
   const place = (line: number, along: number): Place => (isDown ? { row: along, column: line } : { row: line, column: along });

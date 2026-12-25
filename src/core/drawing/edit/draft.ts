@@ -62,7 +62,7 @@ export class Draft<D> {
     if (equal(old, next)) return;
     if (isRichText(old) && isRichText(next)) return this.add(...reformat(path, old, next));
     if (Array.isArray(old) && Array.isArray(next)) return this.become(path, next);
-    if (!isPlain(old) || !isPlain(next)) return this.set(path, next);
+    if (!isPlain(old) || !isPlain(next) || isAnother(old, next)) return this.set(path, next);
     for (const key of new Set([...Object.keys(old), ...Object.keys(next)])) this.turn([...path, key], entryOf(next, key));
   }
 
@@ -92,6 +92,12 @@ export class Draft<D> {
 }
 
 const isPlain = (value: unknown): value is Readonly<Record<string, unknown>> => typeof value === 'object' && value !== null && !Array.isArray(value) && !ArrayBuffer.isView(value) && !isRichText(value);
+
+// What says by its `type` what it is, or by which one of some properties it has: outlines, colors, distances of lines, sizes
+// of bullets. Property by property two people could leave it with several of them, or none.
+const EITHER = [['preset', 'custom'], ['rgb', 'theme', 'system', 'preset', 'indexed', 'auto'], ['multiple', 'atLeast', 'exactly'], ['relative', 'points']], WITH_THEM = ['adjust', 'changes'];
+const isAnother = (old: object, next: object): boolean => entryOf(old as Record<string, unknown>, 'type') !== entryOf(next as Record<string, unknown>, 'type')
+  || EITHER.some((names) => [old, next].every((one) => Object.keys(one).every((key) => names.includes(key) || WITH_THEM.includes(key))) && names.some((name) => Object.hasOwn(old, name) !== Object.hasOwn(next, name)));
 
 const isSame = (a: unknown, b: unknown): boolean => isPlain(a) && isPlain(b) && a['id'] === b['id'];
 

@@ -8,14 +8,14 @@ import { MAX_COLUMNS, MAX_ROWS } from '../grid.ts';
 import type { DefinedName, SheetTable, Workbook } from '../model.ts';
 import type { Place, SheetPrefix } from '../refs.ts';
 import { type AreaNode, type BinaryOperator, type CallNode, chain, joinsPlaces, type Node, type TableNode } from './ast.ts';
+import { caller, type Run } from './call.ts';
 import { compare, orNothing, sameText, toNumber, toText } from './coerce.ts';
 import { isForeignFunction } from './functions/index.ts';
-import { type At, type Definition, dereference, fewestArguments, mostArguments, type Param, paramAt, type Scope, settle } from './signature.ts';
-import {
-  type Area, CALC, contains, DIV0, intersect, isError, isTooMuch, Lambda, Matrix, NAME, NULL, NUM, REF, Reference, type Result, span, VALUE, type Value, zip,
-} from './values.ts';
+import { ARITHMETIC, arithmetic, combine, COMPARISONS, crossing, each } from './operators.ts';
+import { type At, type Definition, dereference, fewestArguments, mostArguments, paramAt, type Scope } from './signature.ts';
+import { tableArea } from './table-area.ts';
+import { type Area, contains, intersect, isError, isTooMuch, Lambda, Matrix, NAME, NULL, NUM, REF, Reference, type Result, span, VALUE, type Value } from './values.ts';
 
-export type Run = (at: At) => Result;
 // Where a place in a formula is for the cell the formula stands in; undefined if it is off the sheet.
 export type Locate = (sheet: number, row: number, column: number) => readonly Area[] | undefined;
 
@@ -40,21 +40,9 @@ export interface Context {
   spill(sheet: number, row: number, column: number): Area | undefined; // what the formula of a cell fills
 }
 
-// Several references where a function was called for each value of an array, as in SUBTOTAL(9,OFFSET(A1,ROW(1:9),0)).
-// Seen as a matrix it has the first value of each.
-class References extends Matrix {
-  readonly items: readonly Result[];
-  constructor(rows: number, columns: number, items: readonly Result[], at: At) {
-    super(rows, columns, items.map((item) => {
-      const value = dereference(item, at);
-      return value instanceof Matrix ? value.at(0, 0) : value instanceof Lambda ? CALC : value;
-    }));
-    this.items = items;
-  }
-}
-
+// `base`: the cell that relative places are seen from. Without one all places are those that they name, as if each had its $.
 // Without a node: of a formula that cannot be read.
-export function compile(node: Node | undefined, base: { readonly row: number; readonly column: number }, sheet: number | undefined, array: boolean, context: Context): Program {
+export function compile(node: Node | undefined, base: Base | undefined, sheet: number | undefined, array: boolean, context: Context): Program {
   if (!node) return { run: constant(NAME), precedents: [], volatile: false, foreign: true, position: false, functions: new Set() };
   const compiler = new Compiler(base, sheet, context);
   let run: Run;
@@ -69,19 +57,21 @@ export function compile(node: Node | undefined, base: { readonly row: number; re
   return { run, precedents, volatile: volatile && !foreign, foreign, position: position && !foreign, functions };
 }
 
+interface Base { readonly row: number; readonly column: number }
+
 class Compiler {
   readonly precedents: Locate[] = [];
   readonly functions = new Set<string>();
   volatile = false;
   foreign = false;
   position = false;
-  readonly #base: { readonly row: number; readonly column: number };
+  readonly #base: Base | undefined;
   readonly #sheet: number | undefined;
   readonly #context: Context;
   #locals: readonly string[] = [];
   readonly #names: DefinedName[] = [];     // being compiled, for names that mean themselves
 
-  constructor(base: { readonly row: number; readonly column: number }, sheet: number | undefined, context: Context) {
+  constructor(base: Base | undefined, sheet: number | undefined, context: Context) {
     this.#base = base;
     this.#sheet = sheet;
     this.#context = context;
@@ -110,12 +100,12 @@ class Compiler {
     if (node.type === 'area' && !node.to && !node.sheet) { // by far the most common
       const locate = this.#place(node.from);
       this.precedents.push((sheet, row, column) => [locate(sheet, row, column)]);
-      const row = node.from.fixedRow ? node.from.row : node.from.row - this.#base.row, fixedRow = node.from.fixedRow;
-      const column = node.from.fixedColumn ? node.from.column : node.from.column - this.#base.column, fixedColumn = node.from.fixedColumn;
+      const { row, column, fixedRow, fixedColumn } = this.#fromBase(node.from); // taken apart, as it is so common
       return (at) => at.book.read(at.sheet, wrap(fixedRow ? row : at.row + row, MAX_ROWS), wrap(fixedColumn ? column : at.column + column, MAX_COLUMNS));
     }
     if (!array) this.crosses(node);
     const run = this.compile(node, array);
+    if (!array && givesArray(node)) return firstValue(run);
     if (node.type === 'number' || node.type === 'text' || node.type === 'logical' || node.type === 'array' || node.type === 'missing') return run;
     return array
       ? (at) => { const result = run(at); return result instanceof Reference ? dereference(result, at) : result; }
@@ -150,9 +140,14 @@ class Compiler {
 
   // ---- places ----
 
+  #fromBase({ row, column, fixedRow = false, fixedColumn = false }: Place): Place {
+    const base = this.#base;
+    if (!base) return { row, column, fixedRow: true, fixedColumn: true };
+    return { row: fixedRow ? row : row - base.row, column: fixedColumn ? column : column - base.column, fixedRow, fixedColumn };
+  }
+
   #place(place: Place): (sheet: number, row: number, column: number) => Area {
-    const { fixedRow, fixedColumn } = place;
-    const row = fixedRow ? place.row : place.row - this.#base.row, column = fixedColumn ? place.column : place.column - this.#base.column;
+    const { row, column, fixedRow, fixedColumn } = this.#fromBase(place);
     return (sheet, atRow, atColumn) => {
       const top = wrap(fixedRow ? row : atRow + row, MAX_ROWS), left = wrap(fixedColumn ? column : atColumn + column, MAX_COLUMNS);
       return { sheet, top, left, bottom: top, right: left };
@@ -385,7 +380,7 @@ class Compiler {
       if (place && arg.type === 'area') return this.#area(arg, false);
       const run = takes === 'value' ? this.value(arg, array) : this.compile(arg, array || takes === 'array');
       if (reaches) places[i] = this.precedents.slice(count);
-      return run;
+      return !array && takes === 'value' && ONCE.has(name) ? firstValue(run) : run;
     });
     if (reaches) {
       const { workbook } = this.#context; // as it is now: once it has changed, it is still asked what was used before
@@ -463,172 +458,10 @@ function lookUp(scope: Scope | undefined, name: string): Result {
   return NAME;
 }
 
-// The value of a range where it crosses the formula's row or column, or both if it has several of both.
-export function crossing(result: Reference, at: At): Value {
-  const [area] = result.areas;
-  if (!area || result.areas.length > 1) return VALUE;
-  const row = area.top === area.bottom ? area.top : at.row, column = area.left === area.right ? area.left : at.column;
-  return contains(area, area.sheet, row, column) ? at.book.read(area.sheet, row, column) : VALUE;
-}
-
+// Where a single value is wanted, as in SUM(FREQUENCY(…)*2), only the first of these counts in a formula that is not for
+// arrays. That of an array that is written out, or of a function called for each value of one, they all do.
+const ARRAYS = new Set(['FREQUENCY', 'TRANSPOSE', 'MMULT', 'MINVERSE', 'MUNIT', 'LINEST', 'LOGEST', 'TREND', 'GROWTH', 'MODE.MULT']);
+const firstValue = (run: Run): Run => (at) => { const result = run(at); return result instanceof Matrix ? result.at(0, 0) : result; };
+const givesArray = (node: Node): boolean => (node.type === 'parentheses' ? givesArray(node.inner) : node.type === 'call' && ARRAYS.has((node.name ?? '').toUpperCase()));
+const ONCE = new Set(['VLOOKUP', 'HLOOKUP']); // the only ones that are not called for each value either: SUM(VLOOKUP(…,{2,3}))
 const BRANCHES = new Set(['IF', 'IFS', 'IFERROR', 'IFNA', 'CHOOSE', 'SWITCH']); // they give a range as it is
-
-const ARITHMETIC: Partial<Record<BinaryOperator, (a: number, b: number) => Value>> = {
-  '+': (a, b) => a + b,
-  '-': (a, b) => a - b,
-  '*': (a, b) => a * b,
-  '/': (a, b) => (b === 0 ? DIV0 : a / b),
-  '^': power,
-};
-export function power(a: number, b: number): Value {
-  if (a === 0 && b <= 0) return b === 0 ? NUM : DIV0;
-  const result = a ** b;
-  if (Number.isNaN(result) && a < 0) {     // of the roots of negative numbers there are only the odd ones: (-8)^(1/3)
-    const root = Math.round(1 / b);
-    return root % 2 && Math.abs(1 / b - root) < 1e-9 ? -((-a) ** b) : NUM;
-  }
-  return b < 0 && !Number.isFinite(result) ? DIV0 : result;
-}
-
-const COMPARISONS: Partial<Record<BinaryOperator, (order: number) => boolean>> = {
-  '=': (order) => order === 0,
-  '<>': (order) => order !== 0,
-  '<': (order) => order < 0,
-  '<=': (order) => order <= 0,
-  '>': (order) => order > 0,
-  '>=': (order) => order >= 0,
-};
-
-function each(result: Result, change: (value: Value) => Value): Result {
-  if (result instanceof Matrix) return result.map(change);
-  return result instanceof Lambda ? CALC : change((result as Value | undefined) ?? null);
-}
-
-function combine(a: Result, b: Result, change: (a: Value, b: Value) => Value): Result {
-  if (a instanceof Matrix || b instanceof Matrix) {
-    if (a instanceof Lambda || b instanceof Lambda) return CALC;
-    return zip([asMatrix(a), asMatrix(b)], ([x, y]) => change(x!, y!));
-  }
-  if (a instanceof Lambda || b instanceof Lambda) return CALC;
-  return change((a as Value | undefined) ?? null, (b as Value | undefined) ?? null);
-}
-const asMatrix = (result: Result): Matrix => (result instanceof Matrix ? result : new Matrix(1, 1, [(result as Value | undefined) ?? null]));
-
-function arithmetic(a: Result, b: Result, calculate: (a: number, b: number) => Value, at: At): Result {
-  if (typeof a === 'number' && typeof b === 'number') return settle(calculate(a, b));
-  return combine(a, b, (x, y) => {
-    const left = toNumber(x, at.book.date1904);
-    if (typeof left !== 'number') return left;
-    const right = toNumber(y, at.book.date1904);
-    return typeof right === 'number' ? (settle(calculate(left, right)) as Value) : right;
-  });
-}
-
-// ---- calling ----
-
-function caller(definition: Definition, params: readonly Param<unknown>[], args: readonly Run[]): Run {
-  const run = definition.run as (...values: unknown[]) => Result;
-  const wantsAt = definition.wantsAt === true;
-  const count = args.length;
-
-  // `results` are the arguments as they came. One value each by now.
-  const call = (results: readonly Result[], at: At): Result => {
-    const values = new Array<unknown>(count);
-    for (let i = 0; i < count; i++) {
-      const param = params[i]!;
-      if (param.takes === 'lazy') values[i] = () => args[i]!(at);
-      else if (results[i] === undefined && param.emptyIsAbsent) values[i] = undefined;
-      else {
-        const value = param.convert(results[i], at);
-        if (!param.errors && isError(value)) return value;
-        values[i] = value;
-      }
-    }
-    return settle(wantsAt ? run(at, ...values) : run(...values));
-  };
-
-  return (at) => {
-    const results = new Array<Result>(count);
-    let several = false;
-    for (let i = 0; i < count; i++) {
-      const param = params[i]!;
-      if (param.takes === 'lazy') continue;
-      const result = (results[i] = args[i]!(at));
-      if (result instanceof Matrix && ((param.takes === 'value' && !param.whole) || result instanceof References)) several = true;
-    }
-    return several ? callForEach(params, results, call, at) : call(results, at);
-  };
-}
-
-// Calls a function that takes one value for each value of the arrays it was given.
-function callForEach(params: readonly Param<unknown>[], results: readonly Result[], call: (results: readonly Result[], at: At) => Result, at: At): Result {
-  const lifted = results.map((result, i) => {
-    if (!(result instanceof Matrix) || params[i]!.whole) return undefined;
-    return params[i]!.takes === 'value' || result instanceof References ? result : undefined;
-  });
-  const matrices = lifted.filter((matrix) => matrix !== undefined);
-  let references: Result[] | undefined;
-  const [first] = matrices;
-  if (matrices.length === 1 && !(first instanceof References)) { // computes only once with all that is beyond the used cells
-    const items: Result[] = [];
-    let special = false;
-    const result = first!.map((value) => {
-      const item = call(results.map((other, i) => (lifted[i] ? value : other)), at);
-      items.push(item);
-      if (item instanceof Reference) special = true;
-      return one(item, at);
-    });
-    return special && result.isFull ? new References(result.rows, result.columns, items, at) : result;
-  }
-  const rows = Math.max(...matrices.map((matrix) => matrix.rows)), columns = Math.max(...matrices.map((matrix) => matrix.columns));
-  const height = matrices.every((matrix) => matrix.rows === rows || matrix.rows === 1) ? Math.max(...matrices.map((matrix) => matrix.height)) : rows;
-  const width = matrices.every((matrix) => matrix.columns === columns || matrix.columns === 1) ? Math.max(...matrices.map((matrix) => matrix.width)) : columns;
-  const callAt = (row: number, column: number): Result => call(results.map((other, i) => {
-    const matrix = lifted[i];
-    if (!matrix) return other;
-    if (matrix instanceof References && params[i]!.takes !== 'value') {
-      return matrix.items[(matrix.rows === 1 ? 0 : row) * matrix.columns + (matrix.columns === 1 ? 0 : column)] ?? REF;
-    }
-    return matrix.spread(row, column);
-  }), at);
-  const values: Value[] = [];
-  const items: Result[] = [];
-  for (let row = 0; row < height; row++) {
-    for (let column = 0; column < width; column++) {
-      const item = callAt(row, column);
-      if (item instanceof Reference) references = items;
-      items.push(item);
-      values.push(one(item, at));
-    }
-  }
-  if (height === rows && width === columns) return references ? new References(rows, columns, items, at) : new Matrix(rows, columns, values);
-  return new Matrix(rows, columns, values, height, width, one(callAt(rows - 1, columns - 1), at));
-}
-
-// An array cannot hold arrays: of one inside another, the first value stays.
-function one(result: Result, at: At): Value {
-  const value = dereference(result, at);
-  return value instanceof Matrix ? value.at(0, 0) : value instanceof Lambda ? CALC : value;
-}
-
-// ---- tables ----
-
-export function tableArea(node: TableNode, table: SheetTable, area: Area, row: number): Area | undefined {
-  const header = table.header === false ? 0 : 1, totals = table.totals ? 1 : 0;
-  let { left, right } = area;
-  if (node.from !== undefined) {
-    const from = columnOf(table, node.from), to = node.to === undefined ? from : columnOf(table, node.to);
-    if (from < 0 || to < 0) return undefined;
-    left = area.left + Math.min(from, to);
-    right = area.left + Math.max(from, to);
-  }
-  const first = area.top + header, last = area.bottom - totals;
-  const has = (part: string) => node.parts.includes(part as never);
-  if (has('#This Row')) return row >= first && row <= last ? { sheet: area.sheet, top: row, bottom: row, left, right } : undefined;
-  const top = has('#All') || has('#Headers') ? area.top : has('#Totals') && !has('#Data') ? area.bottom : first;
-  const bottom = has('#All') || has('#Totals') ? area.bottom : has('#Headers') && !has('#Data') ? area.top : last;
-  // Together with the data, headers or totals may be missing.
-  if ((!has('#Data') && ((has('#Headers') && !header) || (has('#Totals') && !totals))) || top > bottom) return undefined;
-  return { sheet: area.sheet, top, bottom, left, right };
-}
-const columnOf = (table: SheetTable, name: string): number => table.columns.findIndex((column) => sameText(column.name, name));

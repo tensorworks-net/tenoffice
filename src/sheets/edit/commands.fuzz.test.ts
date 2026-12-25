@@ -5,7 +5,7 @@ import { expect, test } from 'vitest';
 import { applyAll } from '../../core/document/op.ts';
 import { OFFICE_THEME } from '../../core/drawing/office-theme.ts';
 import type { Workbook } from '../model.ts';
-import { editWorkbook } from './index.ts';
+import { editWorkbook, repair, validate } from './index.ts';
 import type { SheetCommand, SheetSelection } from './selection.ts';
 import { random, sheet, workbook } from './testing.ts';
 import { anyCommand, isLarge, mistakes } from './trying.ts';
@@ -72,6 +72,13 @@ test(`${RUNS} random sessions of two people end the same`, () => {
       for (const from of people) for (const to of people) if (from !== to) to.merge(JSON.parse(JSON.stringify(from.changes(to.version))));
       expect(plain(people[1]!.document), `seed ${seed}: ${done.join(', then ')}`).toEqual(plain(people[0]!.document));
     };
+    meet();
+    // What they came to together is put right by one of them, or by both at once.
+    for (const person of seed % 2 ? people : [people[0]!]) {
+      const right = repair(person.document);
+      expect([...validate(applyAll(person.document, right))], `seed ${seed}: ${done.join(', then ')}`).toEqual([]);
+      if (right.length) person.apply(right);
+    }
     meet();
     for (const person of people) while (person.canUndo) person.undo();
     meet();

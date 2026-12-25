@@ -6,9 +6,10 @@
 //
 // It follows Svelte's store contract, with the document as its value.
 import { get, type Op } from '../document/op.ts';
-import type { Change, ChangeRange, Version } from './change.ts';
+import { propertyId, type Change, type ChangeRange, type Version } from './change.ts';
 import type { Refused } from './check.ts';
 import { Replica, type Anchor, type PlaceIn, type ReplicaOptions } from './replica.ts';
+import { countOf } from './typing.ts';
 
 export interface EditorOptions<D = unknown> {
   readonly client?: number;              // default: a random one, which is best
@@ -16,14 +17,20 @@ export interface EditorOptions<D = unknown> {
   readonly changes?: readonly Change[];  // made to the document so far. If they may be damaged, `merge` tells which are
   readonly joinWithin?: number;          // milliseconds between edits that become one step. Default 1000
   readonly fits?: ReplicaOptions['fits']; // whether a value may be put somewhere, by anyone
+  readonly mayUndo?: ReplicaOptions['mayUndo']; // whether someone may undo what someone else has done: see `revert`
+  readonly session?: Session;            // what `session` was when the same person had the document open before
   readonly shared?: (document: D, options: ReplicaOptions) => SharedDocument<D>; // default: a Replica
 }
 
 // What an editor needs of a replica. An application whose documents say things that others' edits make read differently,
 // as the references of a workbook, puts its own around one: sheets/edit/shared.ts.
 export type SharedDocument<D> = Pick<
-  Replica<D>, 'client' | 'document' | 'version' | 'changes' | 'commit' | 'toggle' | 'merge' | 'incomplete' | 'anchor' | 'place'
->;
+  Replica<D>,
+  'client' | 'document' | 'version' | 'changes' | 'commit' | 'toggle' | 'merge' | 'incomplete' | 'anchor' | 'place' | 'find' | 'inside'
+> & { at(version: Version): SharedDocument<D> };
+
+// A document to be looked at, together with how it came about: what versions.ts compares.
+export type Copy<D> = Pick<SharedDocument<D>, 'document' | 'version' | 'find' | 'inside'>;
 
 export interface EditOptions<S> {
   readonly join?: string;                // an edit is one step with the one before if they have the same: 'typing'
@@ -36,6 +43,17 @@ export interface EditEvent<D> {
   readonly ops: readonly Op[];
   readonly origin: 'edit' | 'undo' | 'redo' | 'remote';
 }
+
+// What someone can undo and redo, as plain data to be kept while the document is closed. It goes with the document that it
+// is from and the changes that were made to it, and only one may go on from it at a time.
+export interface Session {
+  readonly client: number;
+  readonly epoch?: number;
+  readonly made: number;                 // how many changes of theirs there were
+  readonly done: readonly SavedStep[];
+  readonly undone: readonly SavedStep[];
+}
+type SavedStep = Pick<Step, 'changes' | 'before' | 'after'>;
 
 interface Step {
   changes: readonly ChangeRange[];
@@ -50,16 +68,38 @@ interface Step {
 export class Editor<D, S = unknown> {
   readonly #replica: SharedDocument<D>;
   readonly #joinWithin: number;
+  readonly #epoch: number | undefined;
   readonly #listeners = new Set<(event: EditEvent<D>) => void>();
   readonly #done: Step[] = [];
   readonly #undone: Step[] = [];
   #selection: S | undefined;
 
   constructor(document: D, options: EditorOptions<D> = {}) {
-    const { client, epoch, fits, shared = (document, replica) => new Replica(document, replica) } = options;
-    this.#replica = shared(document, { ...(client !== undefined && { client }), ...(epoch !== undefined && { epoch }), ...(fits && { fits }) });
+    const { epoch, fits, mayUndo, changes = [], session, shared = (document, replica) => new Replica(document, replica) } = options;
+    const client = options.client ?? (session?.epoch === epoch && session && isWhole(session, changes) ? session.client : undefined);
+    this.#epoch = epoch;
+    this.#replica = shared(document, {
+      ...(client !== undefined && { client }), ...(epoch !== undefined && { epoch }), ...(fits && { fits }), ...(mayUndo && { mayUndo }),
+    });
     this.#joinWithin = options.joinWithin ?? 1000;
-    if (options.changes) this.#replica.merge(options.changes);
+    this.#replica.merge(changes);
+    if (!session || session.epoch !== epoch) return;
+    // Under another number, one's steps are those of somebody else.
+    const { version, client: own } = this.#replica;
+    const isMine = ({ changes }: SavedStep): boolean => changes.every(([whose, seq, count]) =>
+      seq + count - 1 <= (version[whose] ?? 0) && (whose === own || (mayUndo?.(own, whose) ?? false)));
+    const taken = (steps: readonly SavedStep[]): Step[] => steps.filter(isMine).map((step) => ({ ...step, time: -Infinity }));
+    this.#done.push(...taken(session.done));
+    this.#undone.push(...taken(session.undone));
+  }
+
+  get session(): Session {
+    const { client, version } = this.#replica;
+    const saved = (steps: readonly Step[]): SavedStep[] => steps.map(({ changes, before, after }) => ({ changes, before, after }));
+    return {
+      client, ...(this.#epoch !== undefined && { epoch: this.#epoch }), made: version[client] ?? 0,
+      done: saved(this.#done), undone: saved(this.#undone),
+    };
   }
 
   get document(): D {
@@ -120,15 +160,35 @@ export class Editor<D, S = unknown> {
     this.#move(this.#undone, this.#done, 'redo');
   }
 
+  // Undoes changes of anyone, as far as `mayUndo` allows it, as one step that can itself be undone. For the version of
+  // yesterday that is everything since: `rangesBetween(yesterday, editor.version)`.
+  revert(changes: readonly ChangeRange[]): void {
+    const kept = keep(this.#selection, this.#replica), before = this.document;
+    const { change, ops } = this.#replica.toggle(undoable(changes, this.#replica), true);
+    if (!ops.length) return;
+    this.#selection = restore(kept, this.#replica) as S | undefined;
+    this.#done.push({ changes: and([], change), before: kept, after: keep(this.#selection, this.#replica), time: -Infinity });
+    this.#undone.length = 0;
+    this.#tell(before, ops, 'edit');
+  }
+
   #move(from: Step[], to: Step[], origin: 'undo' | 'redo'): void {
-    const step = from.pop();
+    const off = origin === 'undo', before = this.document;
+    let step = from.pop();
+    while (step && this.#replica.inside.history.areAll(step.changes, off)) step = from.pop(); // someone else has done that
     if (!step) return;
-    const before = this.document;
-    const { ops } = this.#replica.toggle(step.changes, origin === 'undo');
+    const { ops } = this.#replica.toggle(step.changes, off);
     step.time = -Infinity;
     to.push(step);
-    this.#selection = restore(origin === 'undo' ? step.before : step.after, this.#replica) as S | undefined;
+    this.#selection = restore(off ? step.before : step.after, this.#replica) as S | undefined;
     this.#tell(before, ops, origin);
+  }
+
+  // ---- how it was ----
+
+  // The document at another version, to be looked at, or as it is, which goes on changing.
+  at(version?: Version): Copy<D> {
+    return version ? this.#replica.at(version) : this.#replica;
   }
 
   // ---- with others ----
@@ -187,11 +247,33 @@ export class Editor<D, S = unknown> {
   }
 }
 
+// To go on with the number that one had, all changes made with it have to be here, and nobody may have made more.
+const isWhole = ({ client, made }: Session, changes: readonly Change[]): boolean =>
+  made === changes.reduce((most, change) => (change.client === client ? Math.max(most, change.seq + countOf(change) - 1) : most), 0);
+
 // Some changes and one more.
 function and(changes: readonly ChangeRange[], { client, seq }: Change): ChangeRange[] {
   const [whose, first, count] = changes.at(-1) ?? [];
   return whose === client && first! + count! === seq ? changes.with(-1, [client, first!, count! + 1]) : [...changes, [client, seq, 1]];
 }
+
+// Whatever else is undone, a file stays, for others may have come to use it. And the epoch, which counts as someone who has
+// made a change, has done nothing.
+function undoable(ranges: readonly ChangeRange[], { inside: { history } }: Pick<SharedDocument<unknown>, 'inside'>): ChangeRange[] {
+  return ranges.filter(([client, first]) => history.of(client, first)).flatMap(([client, first, count]) => {
+    const kept: ChangeRange[] = [];
+    let from = first;
+    const upTo = (seq: number): void => void (seq > from && kept.push([client, from, seq - from]));
+    for (const { seq, ops } of history.by(client, first - 1, first + count - 1)) {
+      if (!ops.every((op) => 'key' in op && op.object === FILES)) continue;
+      upTo(seq);
+      from = seq + 1;
+    }
+    upTo(first + count);
+    return kept;
+  });
+}
+const FILES = propertyId('', 'media');
 
 const addsFile = (document: unknown, op: Op): boolean =>
   'set' in op && op.path.length === 2 && op.path[0] === 'media' && op.set !== undefined && get(document, op.path) === undefined;

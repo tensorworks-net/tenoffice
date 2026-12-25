@@ -13,7 +13,7 @@ import { BASE, type Id } from '../../core/edit/sequence.ts';
 import { referencesIn, withReferences, type Reference } from '../formula/references.ts';
 import { MAX_COLUMNS, MAX_ROWS } from '../grid.ts';
 import {
-  areaName, areaOf, bounds, parseArea, parseRange, parseRanges, placeOf, prefixName, rangeName, rangeOf, sameName, type Area,
+  areaName, areaOf, bounds, parseRange, parseRanges, placeOf, prefixName, rangeName, rangeOf, sameName, type Area,
   type Place,
 } from '../refs.ts';
 import type { Axis } from './axis.ts';

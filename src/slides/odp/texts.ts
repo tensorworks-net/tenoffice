@@ -15,7 +15,7 @@ import { bodyOf, characterReader, lineHeightOf, isNumbered, numberingOf, ShapeTe
 import { child, elements, type XmlElement } from '../../core/package/xml.ts';
 import type { CharacterProps, ParagraphProps } from '../../core/text/properties.ts';
 import { isEmpty, isParagraph, type RichText } from '../../core/text/text.ts';
-import type { Ink } from './ink.ts';
+import type { Ink } from '../../core/odf/ink.ts';
 
 export const LEVELS = 9;
 const OUTLINE = /-outline[1-9]$/;
@@ -80,7 +80,7 @@ export class SlideTexts {
       // Below the first level of an outline OpenOffice did not ask.
       numbering.push(isOutline && i ? 'true' : numberingOf(common, this.#input));
       const found = isOutline && isNumbered(numbering[i], this.#input) ? readBullet(levelOf(list, i), this.#input) : undefined;
-      return { character, paragraph: { ...(found ? withRoom(paragraph, found, { ...this.#input, hangs: found.bullet.type !== 'none' }) : paragraph), bullet: found?.bullet ?? { type: 'none' } } };
+      return { character, paragraph: { ...(found ? withRoom(paragraph, found, this.#input.file, found.bullet.type !== 'none') : paragraph), bullet: found?.bullet ?? { type: 'none' } } };
     });
     return { levels, plain, numbering, list };
   }

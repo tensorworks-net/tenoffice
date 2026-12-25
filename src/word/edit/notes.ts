@@ -47,10 +47,14 @@ export function nextNote(document: WordDocument, selection: TextSelection, direc
   return next && select(path, next.offset, next.offset + 1);
 }
 
-// Footnotes into endnotes or the other way around: the one at a path, or all.
+// Footnotes into endnotes or the other way around: the one at a path, or all. Each is set as a whole, for what something is
+// cannot be changed without the rest (fits.ts).
 export function convertNotes(document: WordDocument, to: NoteKind, which?: Path): Op[] {
   const paths = which ? [which] : [...embeds(document.body)].filter(({ embed }) => isNote(embed) && embed.type !== to).map(({ offset }): Path => ['body', offset]);
-  return paths.flatMap((path) => (isNote(get(document, path)) ? setProps<Note>(document, path, { type: to }) : []));
+  return paths.flatMap((path) => {
+    const note = get(document, path);
+    return isNote(note) && note.type !== to ? [{ path, set: { ...note, type: to } satisfies Note }] : [];
+  });
 }
 
 // How notes are numbered and where they stand: in all of the document, or in the sections of the selection.

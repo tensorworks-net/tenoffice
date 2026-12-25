@@ -509,7 +509,8 @@ export interface Settings {
   readonly themeLanguages?: { readonly latin?: string; readonly eastAsian?: string; readonly complex?: string }; // which of the theme's fonts by script are used
   readonly decimalSymbol?: string;
   readonly listSeparator?: string;
-  readonly lineBreakRules?: { readonly language?: string; readonly notAtStart?: string; readonly notAtEnd?: string }; // characters, instead of the language's own
+  // Characters, instead of the language's own. `strict`: small kana may not start a line either.
+  readonly lineBreakRules?: { readonly language?: string; readonly notAtStart?: string; readonly notAtEnd?: string; readonly strict?: boolean };
   readonly bookFold?: boolean;
   readonly showBackground?: boolean;       // of the pages: without it Word has it in its web view only
   readonly updateFields?: boolean;         // compute all fields when the document is opened

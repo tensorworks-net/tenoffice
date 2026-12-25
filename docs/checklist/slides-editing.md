@@ -108,7 +108,7 @@ with `fitting(environment)` of `slides/layout` it also fits text.
 - [x] Add, several at once, by paragraph with its build, at a click, with, after, at a click on another shape; remove, move, time, trigger, delay
 - [x] Copied with shapes and slides, given from one shape to others
 - [x] The gallery (`slides/edit/effects`): 51 entrances and as many exits, 31 emphases, 64 motion paths and one's own, play, pause and stop, with the directions and the color, angle, size or path that each takes. Each has been played by `slides/animate`
-- [~] As PowerPoint writes them: compared with the presentations of the corpus (`test/effects.corpus.ts`). No file there has the entrances Flash Once, Drop, Center Revolve, Sling and Flip, the emphases Bold Reveal, Color Wave, Complementary and Contrasting Color, Desaturate, Grow With Color, Style Emphasis, Blast, Wave and Shimmer, and many of the exits and paths: these have PowerPoint's number and look like it as far as is known, but may differ in how they get there
+- [~] As PowerPoint writes them: compared with the presentations of the corpus (`test/effects.corpus.ts`), of whose 13,963 effects 13,014 are made alike. Of the kinds among the others an example each was looked at: random effects, numbers that are not in use, files of other programs, and the same said another way. No file there has the entrances Flash Once, Drop, Center Revolve, Sling and Flip, the emphases Bold Reveal, Color Wave, Complementary and Contrasting Color, Desaturate, Grow With Color, Style Emphasis, Blast, Wave and Shimmer, and many of the exits and paths: these have PowerPoint's number and look like it as far as is known, but may differ in how they get there
 - [ ] "Random Effects": nothing is drawn by lot. Files that have it say what it came to, and that is kept
 - [x] A text by paragraph down to a level, backwards, by itself after some seconds, all at once; by word or letter
 - [x] A chart by series, category or single points, its axes first or there from the start; SmartArt by point or level, with its arrows. New series, categories and points come in their turn, and what is gone is forgotten
@@ -129,4 +129,7 @@ with `fitting(environment)` of `slides/layout` it also fits text.
 
 - [x] Two people's random commands and undos come to the same presentation, which `repair` makes valid whatever they did
 - [x] The same slide moved by both, typed on, or deleted while it is moved; a move undone
+- [x] What a stranger sends is refused if it could not be laid out, played or written (`fits.ts`, asked by `editPresentation`). `fits.fuzz.test.ts` and `test/strangers.corpus.ts` damage presentations at random and then paint, play, repair, write and read them
+- [~] That is asked of presentations written as pptx; writing ppt and odp after such damage has not been tried
+- [x] A presentation that lost its last layout, master or theme gets those of a new one
 - [x] `validate` names everything that is wrong with a presentation. Of the files in the corpus that is so for about 1 in 30, mostly two empty placeholders for the same place

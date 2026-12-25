@@ -4,14 +4,41 @@
 import type { Media } from '../../core/document/document.ts';
 import { drawnShapes } from '../../core/drawing/diagram-shapes.ts';
 import { diagramShapes } from '../../core/drawing/diagram/index.ts';
+import { writeOldWarp } from '../../core/drawing/geometry/old-shapes.ts';
 import type { Drawing, Shape } from '../../core/drawing/model.ts';
 import { writeGraphic } from '../../core/drawing/ooxml/drawing.ts';
 import type { DrawingEnvironment } from '../../core/drawing/paint/environment.ts';
 import { fillGroup, sceneShapes, writePart } from '../../core/ole/art/index.ts';
 import { isElement, xml, type XmlElement } from '../../core/package/xml.ts';
 import { isParagraph, type RichText } from '../../core/text/text.ts';
-import type { WordDocument } from '../model.ts';
+import type { AnchorPosition, InlineDrawing, WordDocument } from '../model.ts';
 import { resolveParagraph, resolveRun } from '../resolve/index.ts';
+
+// Old WordArt: its text is a property of the shape.
+export const isWordArt = ({ body, frame }: Shape): boolean => body?.warp !== undefined && writeOldWarp(body.warp, frame) !== undefined;
+
+// Its letters fill all of the shape, where those of new WordArt leave the insets free, so the shape is written that much smaller.
+// In a line of text it keeps its size, which is the room it has there, and where that is a share of the page.
+export function lessInsets(embed: InlineDrawing): InlineDrawing {
+  const { drawing, anchor } = embed, less = drawing.type === 'group' || (anchor && !anchor.width && !anchor.height) ? shrunk(drawing) : drawing;
+  if (less === drawing) return embed;
+  if (!anchor || !less.frame || !drawing.frame) return { ...embed, drawing: less };
+  const { x, y } = drawing.frame, moved = (position: AnchorPosition, by: number): AnchorPosition => (position.offset === undefined ? position : { ...position, offset: position.offset + by });
+  return { ...embed, anchor: { ...anchor, x: moved(anchor.x, less.frame.x - x), y: moved(anchor.y, less.frame.y - y) }, drawing: { ...less, frame: { ...less.frame, x, y } } };
+}
+function shrunk<D extends Drawing>(drawing: D): D {
+  if (drawing.type === 'group') {
+    const children = drawing.children.map(shrunk);
+    return children.some((child, i) => child !== drawing.children[i]) ? { ...drawing, children } : drawing;
+  }
+  if (drawing.type !== 'shape' || !drawing.frame || !drawing.body || drawing.body.fromWordArt || !isWordArt(drawing)) return drawing;
+  const { frame, body } = drawing, { insetLeft = 7.2, insetTop = 3.6, insetRight = 7.2, insetBottom = 3.6 } = body, width = frame.width - insetLeft - insetRight, height = frame.height - insetTop - insetBottom;
+  if (!(width > 0 && height > 0)) return drawing;
+  // It is turned about its middle, which has moved if the insets are not alike.
+  const turn = ((frame.rotation ?? 0) * Math.PI) / 180, [right, down] = [(insetLeft - insetRight) / 2, (insetTop - insetBottom) / 2];
+  const x = frame.x + (frame.width - width) / 2 + right * Math.cos(turn) - down * Math.sin(turn), y = frame.y + (frame.height - height) / 2 + right * Math.sin(turn) + down * Math.cos(turn);
+  return { ...drawing, frame: { ...frame, x, y, width, height }, body: { ...body, insetLeft: 0, insetTop: 0, insetRight: 0, insetBottom: 0 } };
+}
 
 // The same drawing if there is nothing newer in it, or a picture of what is. The children of an old group fill it, so one with
 // room around them gets a shape that nobody sees.

@@ -49,7 +49,7 @@ test('paragraphs change places with the one before or after them, rows with rows
   // The end of a control stays where its start is, and what comes after it is one place nearer.
   const marker = (type: string): Block => ({ type, block: true, id: '1' } as unknown as Block), held = document([marker('controlStart'), paragraph('in'), marker('controlEnd'), paragraph('after')]);
   const moved = done(held, moveParagraphs(held, select(['body'], 1, 6), -1));
-  expect([moved.text, moved.selection.focus.offset]).toEqual(['in\nafter\n<controlStart>\n\n<controlEnd>', 5]);
+  expect([moved.text, moved.selection.focus.offset]).toEqual(['in\nafter\n<controlStart>\n\n<controlEnd>', 4]);
   const cells = document([table([['a'], ['b'], ['c']])]);
   expect(done(cells, moveParagraphs(cells, at(cells, 'a|'), 1)).text).toBe('[b / a / c]\n');
 });

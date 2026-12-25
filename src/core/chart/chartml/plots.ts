@@ -124,6 +124,9 @@ export function readPlot(element: XmlElement, id: string, context: ReadContext):
   return { plot: Object.keys(extra).length ? { ...rest, extra } : rest, series: [...shown, ...hidden] };
 }
 
+// Whether a file has the axes it stands on: a pie has none, but may have been something else.
+export const standsOnAxes = ({ type }: Plot): boolean => Object.values(KINDS).some((kind) => kind.type === type && kind.children.endsWith('axId'));
+
 export function writePlot(plot: Plot, series: readonly Series[], axis: (id: string) => string, context: WriteContext): XmlElement {
   const [name, { children }] = Object.entries(KINDS).find(([, kind]) => kind.type === plot.type && !kind.threeD === !plot.threeD)
     ?? Object.entries(KINDS).find(([, kind]) => kind.type === plot.type)!;

@@ -11,7 +11,7 @@ const step = (index: number, name: string, what: string) => {
   return [
     shape('roundRect', { x, y: 190, width: 258, height: 72 }, { text: paragraph(run(name, { size: 24, bold: true })), fill: solidFill({ theme: 'accent1' }) }),
     textBox({ x, y: 274, width: 258, height: 120 }, paragraph(what, { align: 'center' })),
-    ...(index ? [line({ x: x - 25, y: 226 }, { x: x - 3, y: 226 }, { arrow: 'end' })] : []),
+    ...(index ? [line([x - 25, 226], [x - 3, 226], { arrow: 'end' })] : []),
   ];
 };
 
@@ -36,7 +36,7 @@ export const pitch = createPresentation({
     },
     { layout: 'Picture with Caption', title: 'First in Gothenburg', content: [picture(photo, { description: 'Boats in the harbor at dusk' }), 'Twelve benches stand at the ferry terminal since June. None has been repaired yet.'] },
     { title: 'How it is made', content: [step(0, 'Bend', 'One piece of ash, forty minutes in the steam box'), step(1, 'Join', 'Four bolts and no glue, so that it comes apart again'), step(2, 'Oil', 'Three coats, by hand, a day apart')].flat() },
-    { title: 'Orders grow with every terminal', content: chart('column', [['', 'Benches'], ['Q3 2026', 12], ['Q4 2026', 38], ['Q1 2027', 74], ['Q2 2027', 120]], { change: labeled }), notes: 'Q2 is signed, not delivered.' },
+    { title: 'Orders grow with every terminal', content: chart('column', [['', 'Benches'], ['Q3 2026', 12], ['Q4 2026', 38], ['Q1 2027', 74], ['Q2 2027', 120]], { labels: true }), notes: 'Q2 is signed, not delivered.' },
     {
       title: 'What it costs over forty years',
       content: table([
@@ -49,7 +49,7 @@ export const pitch = createPresentation({
     },
     { layout: 'Section Header', title: '“I missed my ferry, and did not mind.”', content: 'A passenger in Gothenburg, August 2026' },
     { title: 'What we ask for', content: bullets(['$400,000 for a second workshop', 'Two people who know how to sell to cities', 'Your list of everyone who runs a harbor']) },
-    { layout: 'Title Slide', title: 'Please, have a seat', content: ['anna@example.com', link('example.com/bench', 'https://example.com/bench')] },
+    { layout: 'Title Slide', title: 'Please, have a seat', content: [paragraph('anna@example.com'), paragraph(link('example.com/bench', 'https://example.com/bench'))] },
   ],
   slideNumber: true, hideTitleFooters: true,
   properties: { title: 'The Harbor Bench', author: 'Lindqvist & Daughters' },

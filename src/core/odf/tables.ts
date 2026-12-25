@@ -1,44 +1,23 @@
 // Tables on slides: <table:table> in a frame (§9), whose cells have the graphic properties of shapes and the borders of
-// paragraphs ↔ `DrawingTable`; and <table:table-template>, whose parts are styles of cells ↔ `DrawingTableStyle`.
-import type { CellBorders, DrawingTable, DrawingTableCell, DrawingTableRow, DrawingTableStyle, Frame, Line, TableFrame, TablePart } from '../drawing/model.ts';
+// paragraphs ↔ `DrawingTable`.
+import type { DrawingTable, DrawingTableCell, DrawingTableRow, Frame, TableFrame } from '../drawing/model.ts';
 import { cellText } from '../drawing/paint/table.ts';
-import { builtInTableStyle } from '../drawing/paint/table-styles.ts';
-import { entryOf, setEntry } from '../entries.ts';
-import { child, elements, xml, type XmlElement } from '../package/xml.ts';
-import type { BorderLine, CharacterProps } from '../text/properties.ts';
+import { entryOf } from '../entries.ts';
+import { equal } from '../equal.ts';
+import { elements, xml, type XmlElement } from '../package/xml.ts';
+import type { CharacterProps } from '../text/properties.ts';
 import { isParagraph, type RichText } from '../text/text.ts';
-import { fromLine, readBorders, SIDES, toLine, writeBorders } from './borders.ts';
-import { writeCharacter } from './character.ts';
+import { writeBorders } from './borders.ts';
 import type { OdfInput, OdfTarget } from './context.ts';
-import { fillOf, readBody, writeBody, type Graphic } from './look.ts';
+import { fillOf, INSETS, readBody, withInsets, withoutUsual, writeBody } from './look.ts';
+import { bordersOf, graphicOfCell, linesOf, partAt, partText, some, templateName } from './table-styles.ts';
 import { writeFill } from './fills.ts';
-import type { OdfStyle, OdfStyles } from './styles.ts';
-import { fillFrom } from './resolve.ts';
-import { readTextStyle } from './text.ts';
-import { defined, encodeName, integer, length, round, toBoolean, toLength } from './values.ts';
+import type { OdfStyle } from './styles.ts';
+import { defined, integer, length, round, toBoolean, toLength } from './values.ts';
 
 // ---- reading ----
 
 const MOST_COLUMNS = 1000, MOST_ROWS = 10_000;
-const GRAPHICS = ['style:graphic-properties', 'loext:graphic-properties'] as const;
-
-export function graphicOfCell(style: OdfStyle | undefined, styles: OdfStyles): Graphic {
-  const layers = GRAPHICS.flatMap((name) => styles.properties(style, name, 'table-cell'));
-  return {
-    attributes: Object.assign({}, ...GRAPHICS.map((name) => styles.attributes(style, name, 'table-cell'))),
-    themed: (attribute, element) => {
-      const layer = layers.findLast(({ attributes }) => entryOf(attributes, attribute) !== undefined);
-      return child(layer, element) ? layer : undefined;
-    },
-  };
-}
-
-function bordersOf(style: OdfStyle | undefined, { styles }: OdfInput): CellBorders | undefined {
-  const own = (name: string): Partial<Record<(typeof SIDES)[number], BorderLine>> => readBorders(styles.attributes(style, name, 'table-cell'), styles.merged(style, name));
-  const borders = Object.fromEntries(Object.entries({ ...own('style:table-cell-properties'), ...own('style:paragraph-properties') }).map(([side, line]) => [side, toLine(line)]));
-  return Object.keys(borders).length ? borders : undefined;
-}
-
 function* inside(parent: XmlElement, wanted: 'table:table-column' | 'table:table-row'): Generator<XmlElement> {
   for (const element of elements(parent)) {
     if (element.name === wanted) yield element;
@@ -52,40 +31,62 @@ export function readDrawingTable(element: XmlElement, frame: Frame, input: OdfIn
     const width = length(styles.attributes(styles.find('table-column', attributes['table:style-name']), 'style:table-column-properties')['style:column-width']);
     for (let i = Math.min(integer(attributes['table:number-columns-repeated']) ?? 1, MOST_COLUMNS - columns.length); i > 0; i--) columns.push({ width, cell: attributes['table:default-cell-style-name'] });
   }
-  const rows: DrawingTableRow[] = [];
+  const found: { readonly height: number; readonly cells: readonly CellReader[] }[] = [];
   for (const row of inside(element, 'table:table-row')) {
     const { attributes } = row, look = styles.attributes(styles.find('table-row', attributes['table:style-name']), 'style:table-row-properties');
-    const cells: DrawingTableCell[] = [];
+    const cells: CellReader[] = [];
     for (const cell of elements(row)) {
       const covered = cell.name === 'table:covered-table-cell';
       if (!covered && cell.name !== 'table:table-cell') continue;
       const name = cell.attributes['table:style-name'] ?? attributes['table:default-cell-style-name'] ?? columns[cells.length]?.cell;
-      const read = readCell(cell, styles.find('table-cell', name), covered, input);
+      const read = cellReader(cell, styles.find('table-cell', name), covered, input);
       for (let i = Math.min(integer(cell.attributes['table:number-columns-repeated']) ?? 1, MOST_COLUMNS - cells.length); i > 0; i--) cells.push(read);
     }
     const height = length(look['style:row-height'] ?? look['style:min-row-height']) ?? 0;
-    for (let i = Math.min(integer(attributes['table:number-rows-repeated']) ?? 1, MOST_ROWS - rows.length); i > 0; i--) rows.push({ id: `r${rows.length + 1}`, height, cells });
+    for (let i = Math.min(integer(attributes['table:number-rows-repeated']) ?? 1, MOST_ROWS - found.length); i > 0; i--) found.push({ height, cells });
   }
-  const count = Math.max(columns.length, ...rows.map(({ cells }) => cells.length), 1), known = columns.reduce((sum, { width }) => sum + (width ?? 0), 0), open = count - columns.filter(({ width }) => width !== undefined).length;
-  const share = open ? Math.max(0, frame.width - known) / open : 0, attributes = element.attributes, style = attributes['table:template-name'];
+  const count = Math.max(columns.length, ...found.map(({ cells }) => cells.length), 1), known = columns.reduce((sum, { width }) => sum + (width ?? 0), 0), open = count - columns.filter(({ width }) => width !== undefined).length;
+  const share = open ? Math.max(0, frame.width - known) / open : 0, { attributes } = element;
   const flag = (name: string): true | undefined => (attributes[`table:use-${name}-styles`] === 'true' ? true : undefined);
   const parts = defined<NonNullable<DrawingTable['parts']>>({
     firstRow: flag('first-row'), lastRow: flag('last-row'), firstColumn: flag('first-column'), lastColumn: flag('last-column'), bandedRows: flag('banding-rows'), bandedColumns: flag('banding-columns'),
   });
+  // Cells of a table without a style of its own look like shapes.
+  const template = styles.named('table:table-template', attributes['table:template-name']), usual = styles.find('graphic', 'standard');
+  const base = (row: number, column: number): CellBase => (template ? { style: partAt(template, parts, [row, found.length], [column, count], styles), isPart: true } : { style: usual, isPart: false });
+  const rows = found.map(({ height, cells }, row): DrawingTableRow => ({ id: `r${row + 1}`, height, cells: cells.map((read, column) => read(base(row, column))) }));
   const writing = styles.attributes(styles.find('table', attributes['table:style-name']), 'style:table-properties')['style:writing-mode'];
+  const style = template && templateName({ style: attributes['table:template-name']!, parts });
   return {
     ...(style && { style }), ...(Object.keys(parts).length && { parts }), ...(writing?.startsWith('rl') && { rtl: true }),
     columns: Array.from({ length: count }, (_, i) => ({ id: `c${i + 1}`, width: round(columns[i]?.width ?? share) })), rows: cover(rows),
   };
 }
 
-function readCell(cell: XmlElement, style: OdfStyle | undefined, covered: boolean, input: OdfInput): DrawingTableCell {
-  const { attributes } = cell, graphic = graphicOfCell(style, input.styles), { text, listStyle } = input.text(cell, style, input), base = listStyle?.base;
-  const body = readBody(graphic, input.styles.attributes(style, 'style:paragraph-properties')), [rowSpan, columnSpan] = [integer(attributes['table:number-rows-spanned']) ?? 1, integer(attributes['table:number-columns-spanned']) ?? 1];
-  const { fit: _, ...shown } = body;
+interface CellBase {
+  readonly style: OdfStyle | undefined;
+  readonly isPart: boolean;                // of the table's style, so that its fill, its lines and most of its text come from there
+}
+type CellReader = (base: CellBase) => DrawingTableCell;
+
+// The same cell can be in many places, of which few have another base.
+function cellReader(cell: XmlElement, style: OdfStyle | undefined, covered: boolean, input: OdfInput): CellReader {
+  const known = new Map<OdfStyle | undefined, DrawingTableCell>();
+  return (base) => {
+    let read = known.get(base.style);
+    if (!read) known.set(base.style, (read = readCell(cell, style, base, covered, input)));
+    return read;
+  };
+}
+
+function readCell(cell: XmlElement, style: OdfStyle | undefined, { style: below, isPart }: CellBase, covered: boolean, input: OdfInput): DrawingTableCell {
+  const { styles } = input, { attributes } = cell, all = below ? styles.over(below, style, 'table-cell') : style, graphic = graphicOfCell(all, styles), own = graphicOfCell(style, styles);
+  const { text, listStyle } = input.text(cell, all, input), { character = {}, paragraph: lines } = listStyle?.base ?? {}, said = isPart && below ? partText(below, input) : {};
+  const { fit: _, ...body } = withoutUsual(withInsets(readBody(graphic, styles.attributes(all, 'style:paragraph-properties')))), [rowSpan, columnSpan] = [integer(attributes['table:number-rows-spanned']) ?? 1, integer(attributes['table:number-columns-spanned']) ?? 1];
+  const fill = isPart ? own.attributes['draw:fill'] && fillOf(own, input) : fillOf(graphic, input, 'solid');
   return defined<DrawingTableCell>({
-    text: base ? under(text, base.character, base.paragraph) : text, body: Object.keys(shown).length ? shown : undefined,
-    fill: fillOf(graphic, input), borders: bordersOf(style, input),
+    text: listStyle?.base ? under(text, Object.fromEntries(Object.entries(character).filter(([key, value]) => !equal(value, entryOf(said, key)))), lines) : text,
+    body: Object.keys(body).length ? body : undefined, fill: fill && (isPart || fill.type !== 'none') ? fill : undefined, borders: bordersOf(style, input),
     rowSpan: rowSpan > 1 ? rowSpan : undefined, columnSpan: columnSpan > 1 ? columnSpan : undefined, merged: covered ? 'across' : undefined,
   });
 }
@@ -117,8 +118,6 @@ function cover(rows: readonly DrawingTableRow[]): readonly DrawingTableRow[] {
 
 // ---- writing ----
 
-const some = (element: XmlElement): XmlElement | undefined => (Object.keys(element.attributes).length || element.children.length ? element : undefined);
-
 export function writeDrawingTable(frame: TableFrame, target: OdfTarget): XmlElement {
   const { table } = frame, { book, out } = target, { parts = {} } = table;
   const columns = table.columns.map(({ width }) => xml('table:table-column', {
@@ -130,8 +129,9 @@ export function writeDrawingTable(frame: TableFrame, target: OdfTarget): XmlElem
     const cell = cells[column];
     if (!cell) return xml('table:table-cell');
     const attributes: Record<string, string | undefined> = {}, children: XmlElement[] = [];
-    writeFill(cell.fill, attributes, out, children);
-    const direction = writeBody(cell.body, attributes, children), lines: Record<string, string | undefined> = {};
+    // In a table without a style, a cell that says nothing has the fill of shapes.
+    writeFill(cell.fill ?? (table.style ? undefined : { type: 'none' }), attributes, out, children);
+    const direction = writeBody({ ...INSETS, ...cell.body }, attributes, children), lines: Record<string, string | undefined> = {};
     writeBorders(linesOf(cell.borders), lines, out.rgb.bind(out));
     // The room inside is that of the graphic properties.
     for (const name of Object.keys(lines)) if (name.startsWith('fo:padding')) delete lines[name];
@@ -144,74 +144,9 @@ export function writeDrawingTable(frame: TableFrame, target: OdfTarget): XmlElem
     }, text);
   })));
   return xml('table:table', {
-    'table:template-name': table.style,
+    'table:template-name': templateName(table),
     ...Object.fromEntries((['firstRow', 'lastRow', 'firstColumn', 'lastColumn', 'bandedRows', 'bandedColumns'] as const).map((key) => [`table:use-${USES[key]}-styles`, toBoolean(parts[key])])),
     'table:style-name': table.rtl ? book.style('table', [xml('style:table-properties', { 'style:writing-mode': 'rl-tb' })]) : undefined,
   }, columns, rows);
 }
 const USES = { firstRow: 'first-row', lastRow: 'last-row', firstColumn: 'first-column', lastColumn: 'last-column', bandedRows: 'banding-rows', bandedColumns: 'banding-columns' } as const;
-
-const linesOf = (borders: CellBorders = {}): Partial<Record<(typeof SIDES)[number], BorderLine>> => Object.fromEntries(SIDES.flatMap((side) => {
-  const line = borders[side] && fromLine(borders[side]);
-  return line ? [[side, line]] : [];
-}));
-
-// ---- templates ----
-
-const PARTS: Readonly<Record<string, TablePart>> = {
-  'table:first-row': 'firstRow', 'table:last-row': 'lastRow', 'table:first-column': 'firstColumn', 'table:last-column': 'lastColumn', 'table:body': 'whole', 'table:even-rows': 'band2Horizontal', 'table:odd-rows': 'band1Horizontal',
-  'table:even-columns': 'band2Vertical', 'table:odd-columns': 'band1Vertical',
-};
-
-// Those of the styles with names that are used.
-export function readTableStyles(used: ReadonlySet<string>, input: OdfInput): Record<string, DrawingTableStyle> {
-  const found: Record<string, DrawingTableStyle> = {};
-  if (!used.size) return found;
-  for (const template of input.styles.all('table:table-template')) {
-    const name = template.attributes['table:name'] ?? template.attributes['text:style-name'];
-    if (!name || !used.has(name)) continue;
-    const parts: Record<string, NonNullable<DrawingTableStyle['parts'][TablePart]>> = {};
-    for (const element of elements(template)) {
-      const part = entryOf(PARTS, element.name), style = input.styles.find('table-cell', element.attributes['table:style-name'] ?? element.attributes['text:style-name']);
-      if (!part || !style) continue;
-      const borders = bordersOf(style, input), { bold, italic, color, font } = readTextStyle(style, input)?.base?.character ?? {}, text = defined<CharacterProps>({ bold, italic, color, font });
-      parts[part] = defined<NonNullable<DrawingTableStyle['parts'][TablePart]>>({
-        // Lines between cells are those around each of them.
-        borders: borders && { ...borders, ...(borders.top && { insideHorizontal: borders.top }), ...(borders.left && { insideVertical: borders.left }) },
-        fill: fillOf(graphicOfCell(style, input.styles), input), text: Object.keys(text).length ? text : undefined,
-      });
-    }
-    setEntry(found, name, { name: template.attributes['table:display-name'] ?? name, parts });
-  }
-  return found;
-}
-
-// The styles of cells and the templates for the styles of tables that are used, for the common styles.
-export function writeTableStyles(used: Iterable<string>, target: OdfTarget): XmlElement[] {
-  const { out, theme } = target;
-  return [...new Set(used)].flatMap((id) => {
-    const style = target.tableStyle?.(id) ?? builtInTableStyle(id);
-    if (!style) return [];
-    const name = encodeName(id), cells: XmlElement[] = [], places: XmlElement[] = [];
-    for (const [place, part] of Object.entries(PARTS)) {
-      const look = style.parts[part];
-      if (!look && part !== 'whole') continue;
-      const attributes: Record<string, string | undefined> = {}, children: XmlElement[] = [], lines: Record<string, string | undefined> = {};
-      const fill = look?.fill ?? (look?.fillStyle && fillFrom(theme?.fills[look.fillStyle.index - 1], look.fillStyle.color));
-      writeFill(fill, attributes, out, children);
-      const line = (side: keyof CellBorders): Line | undefined => {
-        const reference = look?.borderStyles?.[side], themed = reference && theme?.lines[reference.index - 1];
-        return look?.borders?.[side] ?? (themed && { ...themed, ...(themed.fill && { fill: fillFrom(themed.fill, reference.color)! }) });
-      };
-      writeBorders(linesOf(defined<CellBorders>({ top: line('insideHorizontal') ?? line('top'), bottom: line('insideHorizontal') ?? line('bottom'), left: line('insideVertical') ?? line('left'), right: line('insideVertical') ?? line('right') })), lines, out.rgb.bind(out));
-      for (const key of Object.keys(lines)) if (key.startsWith('fo:padding')) delete lines[key];
-      const cell = `${name}-${place.slice(6)}`;
-      cells.push(xml('style:style', { 'style:name': cell, 'style:family': 'table-cell' },
-        some(xml('loext:graphic-properties', attributes, children)), some(xml('style:paragraph-properties', lines)),
-        writeCharacter(look?.text, { font: (family) => out.font(family), rgb: out.rgb.bind(out) })));
-      places.push(xml(place, { 'table:style-name': cell }));
-    }
-    const range = { 'table:first-row-start-column': 'row', 'table:first-row-end-column': 'row', 'table:last-row-start-column': 'row', 'table:last-row-end-column': 'row' };
-    return [...cells, xml('table:table-template', { 'table:name': id, ...range }, places)];
-  });
-}

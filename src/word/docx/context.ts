@@ -12,6 +12,7 @@ import type { WordDocument } from '../model.ts';
 import { styleSheet } from '../resolve/styles.ts';
 import { Stores } from './bindings.ts';
 import { NONE } from './flow.ts';
+import { otherSpaces, StyleSpaces, type OtherSpaces, type Spaces } from './spacing.ts';
 import { integer } from './values.ts';
 
 export interface ReadContext extends DrawingReader {
@@ -22,6 +23,8 @@ export interface ReadContext extends DrawingReader {
   readonly stories: Map<string, string>;   // parts of headers and footers, and the ids they get
   readonly keeper: Keeper;                 // of the parts that the model has no place for
   readonly stores: Stores;
+  readonly spaces: StyleSpaces;
+  readonly below?: Spaces;                 // while a style is read: what it is based on
 }
 
 export interface WriteContext extends DrawingWriter {
@@ -31,12 +34,13 @@ export interface WriteContext extends DrawingWriter {
   readonly listNumber: (id: string) => number; // the w:numId of a list
   readonly isRtl: (props: ParagraphProps) => boolean;
   readonly linePitch: number;              // how high a line is, where spaces are counted in lines
+  readonly stylesHave: OtherSpaces;
   readonly place: (part: string) => string | undefined;
   readonly stores: Stores;
 }
 
 // `read` holds the parts, in small letters, that the model has a place for.
-export function readContext(file: Package, source: string, read: ReadonlySet<string>, properties: DocumentProperties, options: ReadOptions): ReadContext {
+export function readContext(file: Package, source: string, read: ReadonlySet<string>, properties: DocumentProperties, options: ReadOptions, styles?: XmlElement): ReadContext {
   const byProps = new Map<string, object>([['{}', NONE]]), byElement = new Map<string, Map<string, object>>();
   const shared = <P extends object>(props: P): P => {
     const key = JSON.stringify(props), same = byProps.get(key);
@@ -67,6 +71,7 @@ export function readContext(file: Package, source: string, read: ReadonlySet<str
     },
     stories: new Map(),
     stores: new Stores(file, source, properties),
+    spaces: new StyleSpaces(styles),
   };
 }
 
@@ -88,6 +93,7 @@ export function writeContext(file: Package, source: string, document: WordDocume
     stories: new Map(),
     listNumber: (list) => lists.get(list) ?? integer(list) ?? 0, // even if there is no such list
     linePitch: type && linePitch ? linePitch : 12,
+    stylesHave: otherSpaces(document),
     isRtl({ rtl, style }) {
       const { chain, paragraphStyle } = styleSheet(document);
       return rtl ?? chain(style ?? paragraphStyle).findLast(({ paragraph }) => paragraph?.rtl !== undefined)?.paragraph?.rtl ?? document.defaults.paragraph?.rtl ?? false;

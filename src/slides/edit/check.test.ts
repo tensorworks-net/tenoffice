@@ -35,6 +35,15 @@ test('slides have ids of their own and a layout that is there', () => {
   expect(blank.layouts[slides[2]!.layout]).toBeDefined();
 });
 
+test('slides that have nothing left to stand on get the layouts of a new presentation', () => {
+  const none = { ...deck({ ...slide('256'), layout: 'gone' }), layouts: {} }, [own] = Object.keys(blank.masters);
+  const withMaster = mended({ ...none, masters: { m: { ...blank.masters[own!]!, layouts: [] } }, masterOrder: ['m'] }, 'which is not there');
+  expect(withMaster.layouts[withMaster.slides[0]!.layout]).toMatchObject({ type: 'obj', master: 'm' });
+  const withNothing = mended({ ...none, masters: {}, masterOrder: [], themes: {} }, 'which is not there');
+  expect(withNothing.masters).toEqual(blank.masters);
+  expect(Object.keys(withNothing.themes)).toEqual(Object.keys(blank.themes));
+});
+
 test('the sections have all slides in their order', () => {
   const { sections } = mended({ ...deck(slide('256'), slide('257'), slide('258')), sections: [{ id: '{A}', name: 'A', slides: ['257', '9'] }, { id: '{B}', name: 'B', slides: ['258'] }] }, 'the sections');
   expect(sections!.map((section) => section.slides)).toEqual([['256', '257'], ['258']]);

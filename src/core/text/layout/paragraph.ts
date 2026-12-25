@@ -47,6 +47,16 @@ const NOTHING: Extent = { ascent: 0, descent: 0 };
 const NO_LIMIT = 1e7;
 const LEADERS: Readonly<Record<string, string>> = { dot: '.', hyphen: '-', underscore: '_', heavy: '_', middleDot: '·' };
 
+// More letters than three novels have, in one paragraph: that is damage, or meant to do harm, and only the first are shown.
+const MOST_LETTERS = 2 ** 21;
+function shortened(paragraph: LayoutParagraph): LayoutParagraph {
+  let left = MOST_LETTERS;
+  const last = paragraph.inlines.findIndex((inline) => { left -= 'text' in inline ? inline.text.length : 1; return left < 0; });
+  if (last < 0) return paragraph;
+  const inline = paragraph.inlines[last]!;
+  return { ...paragraph, inlines: [...paragraph.inlines.slice(0, last), ...('text' in inline ? [{ ...inline, text: inline.text.slice(0, left) }] : [])] };
+}
+
 class ParagraphLayouter {
   private readonly paragraph: LayoutParagraph;
   private readonly options: LayoutOptions;
@@ -55,7 +65,8 @@ class ParagraphLayouter {
   private readonly lines: Line[] = [];
   private widest = 0;
 
-  constructor(paragraph: LayoutParagraph, options: LayoutOptions) {
+  constructor(whole: LayoutParagraph, options: LayoutOptions) {
+    const paragraph = shortened(whole);
     this.paragraph = paragraph;
     this.options = options;
     this.analysis = analyze(paragraph, options.fonts, options.vertical);

@@ -2,6 +2,7 @@
 //
 //   { source: 'Orders', rows: ['Region', { field: 'Date', group: ['years', 'months'] }], values: ['Price', { field: 'Price', function: 'average' }] }
 import { newId } from '../../core/document/patch.ts';
+import { entryOf } from '../../core/entries.ts';
 import type { PivotCache, PivotDataField, PivotField, PivotFunction, PivotGroup, PivotOptions, PivotShare, PivotTable, Workbook } from '../model.ts';
 import { parseRange } from '../refs.ts';
 import { describePivot, type Described } from './describe.ts';
@@ -57,9 +58,9 @@ export function makePivot(
     calculation: { date1904 },
   } = workbook;
   const source = parseRange(wanted.source.replaceAll('$', '')) ? sourceName(sheets[place.sheet]!, place.range) : wanted.source;
-  const shared = Object.keys(caches).find((key) => caches[key]!.source?.toLowerCase() === source.toLowerCase()),
+  const shared = Object.keys(caches).find((key) => entryOf(caches, key)!.source?.toLowerCase() === source.toLowerCase()),
     key = shared ?? id ?? newId('p', caches);
-  const cache = shared === undefined ? { source, fields: read().columns.map(({ name }) => ({ name })) } : caches[shared]!;
+  const cache = shared === undefined ? { source, fields: read().columns.map(({ name }) => ({ name })) } : entryOf(caches, shared)!;
   const name = freeName(sheets.flatMap(({ pivots = [] }) => pivots.map((pivot) => pivot.name)));
   return {
     key, cache,

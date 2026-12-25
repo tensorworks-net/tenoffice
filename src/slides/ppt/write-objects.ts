@@ -113,14 +113,15 @@ export class ObjectWriter {
 
   // ---- embedded documents and macros ----
 
-  object({ program = '', data, icon }: Pick<ObjectFrame, 'program' | 'data' | 'icon'>): number | undefined {
+  object({ program = '', label, data, icon }: Pick<ObjectFrame, 'program' | 'label' | 'data' | 'icon'>): number | undefined {
     const medium = data === undefined ? undefined : entryOf(this.#context.media, data);
     if (!medium?.data?.length) return undefined;
     const known = PROGRAMS.find(([name]) => name.test(program)), storage = isCfb(medium.data) ? medium.data : writeCfb({ clsid: known?.[3], entries: [['Package', medium.data]] });
+    const name = label || known?.[2];
     const id = ++this.#last, part = this.#context.parts.add(compressed(storage));
     this.#listed.push(writeContainer(T.ExOleEmbed, [
       writeRecord(T.ExOleEmbedAtom, bytes('u4 u4', 0, 1)), writeRecord(T.ExOleObj, bytes('u4', icon ? ICON : 1, 0, id, known?.[1] ?? 0, part, 0), { version: 1 }),
-      ...(known ? [string(1, known[2])] : []), ...(program ? [string(2, program)] : []), ...(known ? [string(3, known[2])] : []),
+      ...(name ? [string(1, name)] : []), ...(program ? [string(2, program)] : []), ...(name ? [string(3, name)] : []),
     ]));
     return id;
   }

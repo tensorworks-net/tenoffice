@@ -27,7 +27,7 @@ import { Story } from './story.ts';
 import { writeDate } from './values.ts';
 import { writeBookmarks, writeComments, writePermissions } from './write-anchored.ts';
 import { DrawingWriter } from './write-drawings.ts';
-import { placeStyles, writeLists, writeStyles } from './write-styles.ts';
+import { placeStyles, withDefaultStyle, writeLists, writeStyles } from './write-styles.ts';
 import { TextWriter, type Place } from './write-text.ts';
 
 const PAGE = 512, TEXT = 0x600, WORDS = 14, LONGS = 22, PAIRS = 0xa4;
@@ -39,8 +39,8 @@ const NOTHING: RichText = { blocks: [] };
 
 const isOther = (space: Spacing | undefined): boolean => space !== undefined && typeof space !== 'number';
 
-export function write(document: WordDocument, isTemplate = false, { password, onWarning }: WriteOptions = {}): Uint8Array<ArrayBuffer> {
-  const { body, section, headers, settings, properties } = document, lock = password ? newRc4(password) : undefined;
+export function write(given: WordDocument, isTemplate = false, { password, onWarning }: WriteOptions = {}): Uint8Array<ArrayBuffer> {
+  const document = withDefaultStyle(given), { body, section, headers, settings, properties } = document, lock = password ? newRc4(password) : undefined;
   const losses = new Set<string>(), lost = (what: string): void => {
     if (!losses.has(what)) onWarning?.({ message: `${what} cannot be written in this format` });
     losses.add(what);
@@ -70,6 +70,7 @@ export function write(document: WordDocument, isTemplate = false, { password, on
   };
   const context: WriteContext = {
     font: (name) => numberIn(fonts, (name.startsWith('+') ? themeFont(name, document) : name) || USUAL_FONT), author: (name) => (name === undefined ? 0 : numberIn(authors, name)), style: (id) => styleNumbers.get(id), list: listNumber,
+    styleOf: ({ style }) => [style, sheet.paragraphStyle].map((id) => (id !== undefined && entryOf(document.styles, id)?.type === 'paragraph' ? styleNumbers.get(id) : undefined)).find((number) => number !== undefined) ?? 0,
     isRtl: (style) => (sheet.chain(style ?? sheet.paragraphStyle).findLast(({ paragraph }) => paragraph?.rtl !== undefined)?.paragraph ?? document.defaults.paragraph).rtl ?? false,
     rgb: (color) => resolveColor(color, colors).slice(0, 3).map((part) => Math.round(part).toString(16).padStart(2, '0')).join('').toUpperCase(),
     hasOtherSpace: [document.defaults, ...Object.values(document.styles)].some(({ paragraph: { spaceBefore, spaceAfter } = {} }) => isOther(spaceBefore) || isOther(spaceAfter)),

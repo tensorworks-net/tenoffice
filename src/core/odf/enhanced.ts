@@ -329,8 +329,8 @@ export function writeEnhanced(geometry: Geometry | undefined, size: { readonly w
         const [, wide, high, start, sweep] = command, degrees = (of: Coordinate): string => (typeof of === 'number' ? plain(round(of / 60000, 4)) : store(`${operand(of)}/60000`));
         return `G ${place(wide, width)} ${place(high, height)} ${degrees(start)} ${degrees(sweep)}`;
       }
-      const [name, ...at] = command;
-      return `${letters[name]} ${at.map((of, i) => place(of, i % 2 ? height : width)).join(' ')}`;
+      const [name, ...at] = command, letter = entryOf(letters, name);
+      return letter && `${letter} ${at.map((of, i) => place(of, i % 2 ? height : width)).join(' ')}`;
     }),
     fill && PAINTS[fill], stroke === false && 'S', 'N',
   ].filter(Boolean).join(' ')).join(' ');

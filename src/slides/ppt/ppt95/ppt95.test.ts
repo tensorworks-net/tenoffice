@@ -31,22 +31,24 @@ const scheme = holder(O.SchemeOf, [atom(O.Scheme, concat([bytes('u4', 8), ...Arr
 const page = atom(O.PageAtom, padded(24, [16, bytes('u1', 1, 1)]));
 
 const file = (stream: Uint8Array): Uint8Array => writeCfb({ entries: [['PowerPoint Document', stream]] });
-const presentation = holder(3, [holder(O.Document, [
+const withSlide = (...parts: readonly Uint8Array[]): Uint8Array => holder(3, [holder(O.Document, [
   atom(O.DocumentAtom, bytes('i4 i4 i4 i4', 5760, 4320, 4320, 5760)),
   holder(O.Environment, [
     holder(O.FontCollection, [holder(4022, [atom(O.Font, padded(60, [23, bytes('u1', 204)], [28, latin('Arial')]))])]),
     holder(O.Rulers, [holder(4017, [atom(O.RulerAtom, new Uint8Array(48))])]),
     holder(O.Styles, Array.from({ length: 9 }, () => atom(O.Style, concat([new Uint8Array(16), ...Array.from({ length: 6 }, () => character(24, 0)), ...Array.from({ length: 6 }, () => paragraph(0, 0))])))),
   ]),
-  holder(O.List, [holder(O.MainMaster, [atom(O.SlideAtom, bytes('u4 u4', 0x80000000, 0)), page, scheme, shape(-3, look()), holder(O.Shapes, [])])], 11),
+  holder(O.List, [holder(O.MainMaster, [atom(O.SlideAtom, bytes('u4 u4', 0x80000000, 0)), page, scheme, shape(-3, look()), holder(O.Shapes, [6, 7, 8].map((kind) => shape(-3, atom(O.Placeholder, bytes('u1 u1 u2 u4', kind, 0, 0, kind)), look())))])], 11),
   holder(O.List, [holder(O.Slide, [
     atom(O.SlideAtom, bytes('u4 u4', 256, 0x80000000)), page, scheme,
-    holder(O.Shapes, [
-      shape(-2, look([48, bytes('i4', 30 * 16)]), text(4, words, [run(O.CharacterRun, 6, character(24, 0)), run(O.CharacterRun, 9, character(32, 1))], [run(O.ParagraphRun, 6, paragraph(0, 0)), run(O.ParagraphRun, 9, paragraph(1, 1))])),
-      holder(O.Group, [holder(O.Shapes, [holder(O.Line, [atom(O.LineAtom, bytes('i4', 0, 100, 400, -100)), atom(O.Arrowheads, bytes('u1', 0, 1)), look()]), shape(0, look([12, bytes('u1', 1)]))])]),
-    ]),
+    ...parts,
   ])], 10),
 ])]);
+const presentation = withSlide(holder(O.Shapes, [
+  shape(-2, look([48, bytes('i4', -30 * 16)]), text(4, words, [run(O.CharacterRun, 6, character(24, 0)), run(O.CharacterRun, 9, character(32, 1))], [run(O.ParagraphRun, 6, paragraph(0, 0)), run(O.ParagraphRun, 9, paragraph(1, 1))])),
+  holder(O.Group, [holder(O.Shapes, [holder(O.Line, [atom(O.LineAtom, bytes('i4', 0, 100, 400, -100)), atom(O.Arrowheads, bytes('u1', 0, 1)), look()]), shape(0, look([12, bytes('u1', 1)]))])]),
+]));
+const drawn = (...shapes: readonly Uint8Array[]) => read(file(withSlide(holder(O.Shapes, shapes)))).slides[0]!.shapes;
 
 test('shapes have their places, looks and texts', () => {
   const { width, height, slides, masterOrder } = read(file(presentation)), [first, group] = slides[0]!.shapes;
@@ -56,6 +58,54 @@ test('shapes have their places, looks and texts', () => {
     fill: { type: 'solid', color: { rgb: 'FF0000' } }, line: { width: 0.75, fill: { type: 'solid', color: { theme: 'accent1' } } },
   });
   expect(group).toMatchObject({ type: 'group', children: [{ geometry: { preset: 'line' }, frame: { x: 360, y: 257.5, width: 50, height: 25, flipV: true }, line: { tail: { type: 'triangle' } } }, { geometry: { preset: 'diamond' }, fill: { type: 'none' } }] });
+});
+
+// What each number means is as in PowerPoint's own picture of a slide with one of each.
+test('fills: patterns, shades of one color and of two, a set of colors, what is behind', () => {
+  const WHITE = bytes('u1', 0, 0, 0, 0), BLACK = bytes('u1', 0, 0, 0, 0xfe);
+  const filled = (kind: number, first: number, amount = 0, shades = 0) => {
+    const [found] = drawn(shape(-3, look([13, bytes('u1', kind)], [16, bytes('u1', first, 0, amount & 0xff, shades)], [24, kind === 4 ? WHITE : BLACK])));
+    return found?.type === 'shape' ? found.fill : undefined;
+  };
+  expect(filled(4, 30)).toMatchObject({ type: 'pattern', preset: 'diagBrick', foreground: { rgb: 'FF0000' }, background: { theme: 'bg1' } });
+  expect(filled(4, 99)).toMatchObject({ type: 'solid', color: { rgb: 'FF0000' } });
+  expect(filled(5, 2, 7)).toMatchObject({ type: 'gradient', angle: 90, stops: [{ at: 0, color: { rgb: 'FF0000' } }, { at: 1, color: { changes: [['gamma', 0], ['shade', 0], ['invGamma', 0]] } }] });
+  expect(filled(5, 1, -7)).toMatchObject({ type: 'gradient', angle: 0, stops: [{}, { color: { changes: [['gamma', 0], ['tint', 0], ['invGamma', 0]] } }] });
+  expect(filled(5, 2, 0, 1)).toMatchObject({ stops: [{ color: { rgb: 'FF0000' } }, { color: { rgb: '000000' } }] });
+  expect(filled(5, 2, 5, 2)).toMatchObject({ stops: [{ at: 0, color: { rgb: 'D6B19C' } }, { at: 0.3, color: { rgb: 'D49E6C' } }, { at: 0.7, color: { rgb: 'A65528' } }, { at: 1, color: { rgb: '663012' } }] });
+  expect(drawn(shape(-3, look([13, bytes('u1', 2)])))).toMatchObject([{ backgroundFill: true }]);
+});
+
+test('shadows can be half transparent', () => {
+  const shadowed = (kind: number) => drawn(shape(-3, look([28, bytes('u1', 0, kind, 255, 0, 0, 0xfe)], [36, bytes('i4 i4', 48, 48)]))).map((found) => (found.type === 'shape' ? found.effects?.outerShadow?.color : undefined));
+  expect([shadowed(1), shadowed(2)]).toEqual([[{ rgb: 'FF0000' }], [{ rgb: 'FF0000', changes: [['alpha', 0.5]] }]]);
+});
+
+test('lines, arcs and freeforms are stored as they lie, the angle in their look is only for the record', () => {
+  const turned = look([48, bytes('i4', -32 * 16)], [52, bytes('i4', 1)]), corners = bytes('i4', -400, 0, 400, 200);
+  const [line, arc] = drawn(
+    holder(O.Line, [atom(O.LineAtom, corners), atom(O.Arrowheads, bytes('u1', 3, 2)), turned]),
+    holder(O.Arc, [atom(O.ArcAtom, concat([corners, bytes('i4 i4 i4 i4', 180 * 16, -90 * 16, 32 * 16, 0)])), turned]),
+  );
+  expect(line).toMatchObject({ frame: { x: 310, y: 270, width: 100, height: 25 }, line: { head: { type: 'diamond' }, tail: { type: 'oval' } } });
+  expect(line?.frame).not.toHaveProperty('rotation');
+  expect(line?.frame).not.toHaveProperty('flipH');
+  expect(arc?.frame).toMatchObject({ rotation: 328 });
+  expect(arc?.frame).not.toHaveProperty('flipH');
+});
+
+test('the box of a balloon has its tail in it', () => {
+  const [up, down] = drawn(shape(13, look()), shape(13, look([52, bytes('i4', 2)])));
+  expect([up?.frame, down?.frame]).toMatchObject([{ y: 220, height: 41.625 }, { y: 228.375, height: 41.625 }]);
+});
+
+test('pages say whether they show the date, the number, a header and the footer', () => {
+  const shown = (...flags: readonly number[]) => {
+    const { slides } = read(file(withSlide(holder(O.HeadersFooters, [atom(O.HeadersFootersAtom, bytes('u1', ...flags)), holder(O.String, [atom(O.RunData, latin('Us'))], 48)]), holder(O.Shapes, [shape(-3, look())]))));
+    return slides[0]!.shapes.flatMap((found) => (found.type === 'shape' && found.placeholder ? [found.placeholder.type] : []));
+  };
+  expect(shown(0, 0, 0, 0, 0, 1, 0, 0)).toEqual(['slideNumber']);
+  expect(shown(0, 0, 0, 0, 0, 0, 0, 1)).toEqual(['footer']);
 });
 
 test('characters are read by the font, and only what differs from the style is kept', () => {

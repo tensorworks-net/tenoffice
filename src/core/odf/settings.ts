@@ -67,6 +67,11 @@ export function keepParts(file: OdfFile, used: ReadonlySet<string>, more: Readon
 
 export function keptPart({ kept }: Pick<OfficeDocument, 'kept'>, name: string): XmlElement | undefined {
   const part = kept?.format === 'odf' ? entryOf(kept.parts, name) : undefined;
-  return part && parseXml(decodeXml(part.data));
+  if (!part) return undefined;
+  try {
+    return parseXml(decodeXml(part.data));
+  } catch {
+    return undefined;                      // somebody has put something else there
+  }
 }
 export const keptParts = ({ kept }: Pick<OfficeDocument, 'kept'>): Readonly<Record<string, KeptPart>> => (kept?.format === 'odf' ? kept.parts : {});

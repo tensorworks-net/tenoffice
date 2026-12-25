@@ -55,6 +55,12 @@ describe('a file', () => {
     expect(read!.points).toMatchObject({ 1: RED, 3: BLUE });
     expect(read!.labels!.points).toMatchObject({ 3: { showValue: true, position: 'center' } });
   });
+  test('keeps the values of a series that has more of them than there are categories', () => {
+    const more = written({ chart: { ...chart, series: [...chart.series, series(1, 'More', undefined, data(5, 6, 7, 8, 9, 10))] }, media: {} }).chart;
+    expect(more.series[1]!.values!.values).toEqual([5, null, 7, null, 9, 10]);
+    expect(more.series[0]!.values!.values.slice(0, 4)).toEqual([1, null, 3, null]);
+    expect(more.hiddenCategories).toEqual([1, 3]);
+  });
   test('where the values are in a row, and in groups of names', () => {
     const across = columns({ hiddenCategories: [0] }, {
       categories: { ...cells("'My sheet'!$B$1:$E$2", data('a', 'b', 'c', 'd')), levels: [['x', null, 'y', null]] }, values: cells("'My sheet'!$B$3:$E$3", data(1, 2, 3, 4)),

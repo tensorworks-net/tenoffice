@@ -1,6 +1,6 @@
 // Arithmetic, rounding, trigonometry, matrices.
 import type { CellError } from '../../model.ts';
-import { power } from '../compile.ts';
+import { power } from '../operators.ts';
 import { roundTo, scaled } from '../shown.ts';
 import {
   arrayNumbers, type At, eachValue, fn, type Functions, integer, logical, matrix, number, numbers, omittable, optional, type Param, raw, rawArray, reference, scalar, text, toMatrix, toolPak, totals, variadic, variadicAt,
@@ -153,6 +153,7 @@ function productSum(matrices: readonly Matrix[]): number | CellError {
   const [first] = matrices as [Matrix];
   if (matrices.some((one) => one.rows !== first.rows || one.columns !== first.columns)) return VALUE;
   for (const one of matrices) for (const value of one.values) if (isError(value)) return value;
+  if (first.size === 1 && matrices.some((one) => typeof one.at(0, 0) === 'string')) return VALUE; // in larger ones text is 0
   const height = Math.max(...matrices.map((one) => one.height)), width = Math.max(...matrices.map((one) => one.width));
   const at = (row: number, column: number): number => {
     let result = 1;

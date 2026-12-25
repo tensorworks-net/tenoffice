@@ -19,6 +19,10 @@ export interface Fonts {
   // The families that show a text, for CSS: the one that is really used, and after it those that stand in for characters
   // which it lacks. Without this the browser picks those itself.
   families?(text: string, font: Font): readonly string[];
+  // The text as a browser has to be given it to draw what was measured here. Of a letter that the font has only in parts,
+  // such as ặ, the parts: Firefox and WebKit would take the whole one from some other font. And a sign that keeps letters
+  // apart (U+200C) where the font would join them though `features` say that it should not: WebKit has no other way.
+  written?(text: string, font: Font, options?: TextOptions): string;
   // Which glyphs show a text, for PDF: only fonts that come from files can tell. From left to right, a run for each font
   // it takes.
   shape?(text: string, font: Font, options?: TextOptions): readonly GlyphRun[];

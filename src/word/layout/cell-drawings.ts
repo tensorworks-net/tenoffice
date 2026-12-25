@@ -8,7 +8,8 @@ import type { FloatFragment, RowFragment, StoryFragment } from './types.ts';
 
 // The text of a cell, and where the room for it begins and how high it is, in the coordinates of the text.
 export function withCellHeight(text: StoryFragment, top: number, height: number): StoryFragment {
-  const cell = { x: 0, y: top, width: text.width, height }, at: Surroundings = { page: cell, margin: cell, column: cell, paragraph: cell };
+  const cell = { x: 0, y: top, width: text.width, height };
+  const at: Surroundings = { page: cell, margin: cell, column: cell, paragraph: cell };
   const floats = changed(text.floats, (float) => {
     const anchor = float.drawing?.anchor;
     if (!anchor || !needsHeight(anchor)) return float;
@@ -19,12 +20,14 @@ export function withCellHeight(text: StoryFragment, top: number, height: number)
 }
 
 const needsHeight = ({ y, height }: Anchor): boolean => height?.percent !== undefined || (!goesWithText(y)
-  && (y.percent !== undefined || y.relativeTo === 'bottomMargin' || (y.align !== undefined && y.align !== 'top' && y.align !== 'inside')));
+  && (y.percent !== undefined || y.relativeTo === 'bottomMargin' || !AT_THE_TOP.has(y.align)));
+const AT_THE_TOP: ReadonlySet<AnchorPosition['align']> = new Set([undefined, 'top', 'inside']);
 
 // ---- by the page ----
 
-// In documents of before Word 2013 a drawing in a cell can be placed on the page all the same. The rows of a table whose corner is at `x`, `y`, with those drawings where they belong. Those that text goes around stay in
-// the cell: its lines are there already.
+// In documents of before Word 2013 a drawing in a cell can be placed on the page all the same. Gives the rows of a table whose
+// corner is at `x`, `y` with those drawings where they belong. Those that text goes around stay in the cell: its lines are
+// there already.
 export function withDrawingsOnPage(rows: readonly RowFragment[], x: number, y: number, page: Surroundings): readonly RowFragment[] {
   return changed(rows, (row) => {
     const cells = changed(row.cells, (cell) => {

@@ -22,11 +22,11 @@ export const isError = (value: unknown): value is CellError => typeof value === 
 
 const MOST_STORED = 200_000;
 
-// A table of values. It may be far larger than what is in it: `A:A` has a million rows, of which `height` are stored and
-// the others all hold `rest`. Computing with one keeps it that way.
 // Too deep a recursion, or too large an array. Firefox has an error of its own for the first.
 export const isTooMuch = (problem: unknown): boolean => problem instanceof RangeError || (problem instanceof Error && problem.name === 'InternalError');
 
+// A table of values. It may be far larger than what is in it: `A:A` has a million rows, of which `height` are stored and
+// the others all hold `rest`. Computing with one keeps it that way.
 export class Matrix {
   readonly rows: number;
   readonly columns: number;

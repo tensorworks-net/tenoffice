@@ -23,16 +23,24 @@ export function sizeOfObject(context: Context, embed: WordEmbed, style: TextStyl
   }
 }
 
+// How far a drawing reaches beyond its box. Only .docx says it; a turned one needs the box around it all the same.
+function overhangOf({ overhang, drawing: { frame } }: InlineDrawing): NonNullable<InlineDrawing['overhang']> {
+  if (overhang || !frame?.rotation) return overhang ?? { top: 0, right: 0, bottom: 0, left: 0 };
+  const turn = (frame.rotation * Math.PI) / 180, cos = Math.abs(Math.cos(turn)), sin = Math.abs(Math.sin(turn)), { width, height } = frame;
+  const beside = (width * cos + height * sin - width) / 2, above = (width * sin + height * cos - height) / 2;
+  return { top: above, right: beside, bottom: above, left: beside };
+}
+
 // A rule takes all of the line, wherever in it it is drawn.
 function drawingExtents(context: Context, embed: InlineDrawing, column: number, facts: PageFacts): Extents {
-  const { top = 0, right = 0, bottom = 0, left = 0 } = embed.overhang ?? {},
+  const { top, right, bottom, left } = overhangOf(embed),
     { width, height } = context.drawingSize(embed, facts, column - left - right);
   return { width: embed.rule ? Math.max(column, 0) : width + left + right, ascent: height + top + bottom, descent: 0 };
 }
 
 // Where a drawing is in the room it has in its line.
 export function drawingInLine(context: Context, embed: InlineDrawing, box: Rect, facts: PageFacts): Rect {
-  const { left = 0, top = 0, right = 0 } = embed.overhang ?? {}, { rule } = embed;
+  const { left, top, right } = overhangOf(embed), { rule } = embed;
   const { width, height } = context.drawingSize(embed, facts, box.width - left - right);
   if (!rule) return { x: box.x + left, y: box.y + top, width, height };
   const own = rule.percent !== undefined ? box.width * rule.percent : width ? Math.min(width, box.width) : box.width;

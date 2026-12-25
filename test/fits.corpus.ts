@@ -1,38 +1,16 @@
-// Whether all that is in the presentations of the corpus fits, as src/slides/edit/fits.ts has it, and all drawings of
-// texts and workbooks: `./dev node test/fits.corpus.ts [part of a path] [--every 1]`. What does not fit would be refused if
+// Whether all that is in the documents of the corpus fits, as `fits` of src/slides/edit and src/word/edit has it, and what
+// is drawn in workbooks: `./dev node test/fits.corpus.ts [part of a path] [--every 1]`. What does not fit would be refused if
 // somebody put it into a document that is shared. Says for each place what is there, and in which file.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
-import { fitsAt } from '../src/core/document/schema.ts';
-import { drawing } from '../src/core/drawing/edit/fits/index.ts';
-import { isParagraph, isRichText } from '../src/core/text/text.ts';
 import { fits } from '../src/slides/edit/index.ts';
+import { fits as fitsInText } from '../src/word/edit/fits.ts';
 import { LAB } from '../tools/corpus/source.ts';
 import { corpus, openDocument } from '../tools/documents.ts';
+import { misfits, type Fits, type Found } from './misfits.ts';
 
 const { values: { every }, positionals: [wanted = ''] } = parseArgs({ allowPositionals: true, options: { every: { type: 'string', default: '1' } } });
-type Fits = (place: readonly string[], value: unknown) => boolean;
-type Found = readonly [place: string, value: unknown];
-
-function* parts(value: unknown): Generator<readonly [place: readonly string[], value: unknown]> {
-  if (isRichText(value)) for (const block of value.blocks) {
-    if (!isParagraph(block)) { yield [['*'], block]; continue; }
-    for (const [key, one] of Object.entries(block.props)) yield [['paragraph', key], one];
-    for (const { props, embed } of [...block.content, { props: block.mark ?? {}, embed: undefined }]) {
-      for (const [key, one] of Object.entries(props)) yield [['props', key], one];
-      if (embed) yield [['*'], embed];
-    }
-  } else if (Array.isArray(value)) for (const one of value) yield [['*'], one];
-  else if (typeof value === 'object' && value !== null && !(value instanceof Uint8Array)) for (const [key, one] of Object.entries(value)) yield [[key], one];
-}
-// The innermost that do not fit.
-function* misfits(check: Fits, place: readonly string[], value: unknown): Generator<Found> {
-  if (check(place, value)) return;
-  let isInside = false;
-  for (const [key, one] of parts(value)) for (const found of misfits(check, [...place, ...key], one)) { isInside = true; yield found; }
-  if (!isInside) yield [place.join('/').replace(/^(layouts|masters|themes|tableStyles|media|commentAuthors)\/[^/]*/, '$1/?'), value];
-}
 function* drawingsIn(value: unknown, depth = 0): Generator<unknown> {
   if (typeof value !== 'object' || value === null || value instanceof Uint8Array || depth > 200) return;
   if ('drawing' in value && typeof value.drawing === 'object') { yield value.drawing; return; }
@@ -48,7 +26,8 @@ for (const { path } of (await corpus()).filter(({ path }, i) => path.includes(wa
   let found: Found[];
   try {
     const { app, document } = await openDocument(new Uint8Array(readFileSync(join(LAB, 'corpus', path))), path);
-    found = app === 'slides' ? [...misfits(fits, [], document)] : [...drawingsIn(document)].flatMap((one) => [...misfits((place, value) => fitsAt(drawing, place, value), [], one)]);
+    const drawing: Fits = (place, value) => fits(['slides', '*', 'shapes', '*', ...place], value);
+    found = app === 'sheets' ? [...drawingsIn(document)].flatMap((one) => [...misfits(drawing, [], one)]) : [...misfits(app === 'slides' ? fits : fitsInText, [], document)];
   } catch { counts['not read']++; continue; }
   counts.files++;
   if (found.length) counts['do not fit']++;

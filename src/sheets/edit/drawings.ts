@@ -8,7 +8,7 @@ import type { Fonts } from '../../core/fonts/fonts.ts';
 import type { Rect } from '../../core/paint/scene.ts';
 import { chartSource } from '../chart-source.ts';
 import type { CellRange } from '../grid.ts';
-import { frameOfDrawing } from '../layout/drawings.ts';
+import { frameOfDrawing } from '../layout/anchors.ts';
 import { geometryOf, rangeRect, type SheetGeometry } from '../layout/geometry.ts';
 import type { CellPoint, SheetAnchor, SheetDrawing, SparklineGroup, Workbook } from '../model.ts';
 import { areaName, areaOf, cellName, parseCell } from '../refs.ts';

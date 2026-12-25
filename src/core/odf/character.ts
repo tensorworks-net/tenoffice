@@ -40,7 +40,8 @@ const fonts: TextCodec = {
     for (const [slot, name, family] of FONT_SLOTS) {
       const face = attributes[name];
       const found = (face ? context.font(face) : undefined) ?? familyOf(attributes[family]) ?? face;
-      if (found) font[slot] = found;
+      // LibreOffice writes names for the fonts of a theme, '+mn-lt', without saying which these are, and shows its own.
+      if (found?.startsWith('+m')) { if (slot === 'latin') font[slot] = 'Liberation Sans'; } else if (found) font[slot] = found;
     }
     for (const _ in font) {
       props.font = font;

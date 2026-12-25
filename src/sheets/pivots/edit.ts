@@ -107,35 +107,48 @@ export function changePivot(
     key = here?.pivot.cache,
     cache = key === undefined ? undefined : entryOf(workbook.pivotCaches ?? {}, key);
   if (!here || !cache || key === undefined) return nothing(selection);
-  const { range, ...old } = here.pivot,
-    place = placeOf(workbook, cache.source, context);
+  const { range, ...old } = here.pivot, place = placeOf(workbook, cache.source, context);
   const { fields, pivot } = describePivot(
     cache.fields,
     change, old,
     place ? isNumericIn(() => read(workbook, place, context)) : () => true,
     workbook.calculation.date1904,
   );
-  return worked(workbook, selection, key, context, [
+  const ops = [
     ...changedKeys(['pivotCaches', key], cache, { ...cache, fields }),
     ...setPivot(here.sheet, here.item, here.pivot, { ...pivot, range }),
-  ]);
+  ];
+  return worked(workbook, selection, key, context, ops, { ...here, words: wordsIn(workbook, here, cache, context) });
 }
 
 // What someone has done to a table, and what comes of it, as one step.
 function worked(
   workbook: Workbook, selection: SheetSelection, key: string, context: PivotEditContext, ops: readonly Op[],
+  changed?: ChangedPivot,
 ): PivotCommand {
   let problem: PivotProblem | undefined;
   const command = chain(
     workbook, selection,
     () => ({ ops, selection }),
     (now, where) => {
-      const result = refreshData(now, where, key, context);
+      const result = refreshData(now, where, key, context, changed);
       problem = result.problem;
       return result;
     },
   );
   return problem === undefined ? command : { ...nothing(selection), problem };
+}
+
+// The words that a table had before its fields changed, for its cells are still those of before.
+interface ChangedPivot extends PivotHere { readonly words: PivotWords }
+
+function wordsIn(workbook: Workbook, { sheet, pivot }: PivotHere, { fields }: PivotCache, { words, locale }: PivotEditContext): PivotWords {
+  const { grid } = workbook.sheets[sheet]!, { top, left } = parseRange(pivot.range) ?? { top: 0, left: 0 };
+  const textAt = (row: number, column: number): string | undefined => {
+    const value = grid.cell(top + row, left + column)?.value;
+    return typeof value === 'string' ? value : undefined;
+  };
+  return wordsOf(pivot, fields, textAt, words, { date1904: workbook.calculation.date1904 === true, ...(locale && { locale }) });
 }
 
 const addPivot = (index: number, { pivots }: Sheet, pivot: PivotTable): Op[] => [
@@ -146,10 +159,13 @@ const addPivot = (index: number, { pivots }: Sheet, pivot: PivotTable): Op[] => 
 
 // ---- one cache and its tables ----
 
-function refreshData(workbook: Workbook, selection: SheetSelection, key: string, context: PivotEditContext): PivotCommand {
+function refreshData(
+  workbook: Workbook, selection: SheetSelection, key: string, context: PivotEditContext,
+  changed?: ChangedPivot,
+): PivotCommand {
   const cache = entryOf(workbook.pivotCaches ?? {}, key),
     here = tablesOf(workbook, key),
-    { calculation, locale, now = new Date(), words } = context,
+    { calculation, locale, now = new Date() } = context,
     { date1904 = false } = workbook.calculation;
   if (!cache || !here.length) return nothing(selection);
   const data = dataOf(workbook, cache, context);
@@ -169,17 +185,10 @@ function refreshData(workbook: Workbook, selection: SheetSelection, key: string,
   );
   const next = refreshCache(cache, data, needed, about), ops: Op[] = [], made: NewPlace[] = [];
   for (const one of here) {
-    const sheet = workbook.sheets[one.sheet]!, range = parseRange(one.pivot.range) ?? { top: 0, left: 0, bottom: 0, right: 0 };
-    const textAt = (row: number, column: number): string | undefined => {
-      const value = sheet.grid.cell(range.top + row, range.left + column)?.value;
-      return typeof value === 'string' ? value : undefined;
-    };
-    const { pivot, shape, cells } = refreshTable(
-      one.pivot,
-      cache, next, data,
-      wordsOf(one.pivot, cache.fields, textAt, words, about),
-      about,
-    );
+    const range = parseRange(one.pivot.range) ?? { top: 0, left: 0, bottom: 0, right: 0 },
+      isChanged = one.sheet === changed?.sheet && one.item === changed.item,
+      words = isChanged ? changed.words : wordsIn(workbook, one, cache, context);
+    const { pivot, shape, cells } = refreshTable(one.pivot, cache, next, data, words, about);
     if (!shape.rows || !shape.columns) return { ...nothing(selection), problem: 'empty' };
     // Its corner stays where it is, unless there is no room for the filters above.
     const top = Math.max(range.top, shape.pages ? shape.pages.rows + 1 : 0);

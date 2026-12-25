@@ -33,6 +33,8 @@ export type Vertical = LayoutOptions['vertical'];
 
 export const emptyMemory = (): Memory => ({ lines: new WeakMap(), widths: new WeakMap(), cells: new WeakMap(), tables: new WeakMap() });
 
+// Word's own numbers are not known. Since 2013 it uses gaps of 58 points, not of 48; in older documents it uses 34.
+const NARROWEST = 54, NARROWEST_ONCE = 30;
 const SMALL = 48;
 const REMEMBERED = 4; // layouts of one paragraph: columns of different widths, the rest of it on the next page
 
@@ -58,6 +60,7 @@ export class Context {
   readonly tableTextLinesUp: boolean;      // the text in a table, not its border, is in line with the text around it
   readonly tablesFillMargin: boolean;      // tables placed on the page go on to its edge before they are broken
   readonly drawingsLeaveCells: boolean;    // those that say so are placed on the page, not in the cell they are anchored in
+  readonly narrowestGap: number;           // that text goes into, beside what floats
   readonly breaksFloatingTables: boolean;
   readonly textGoesOnBeside: boolean;      // beside a floating table that is broken: else it is on the page with the last of it
   readonly pageless: boolean;              // see `stretch.ts`
@@ -72,7 +75,9 @@ export class Context {
     this.olderSpacing = olderSpacing;
     this.addsSpacing = compatibility.doNotUseHTMLParagraphAutoSpacing === true;
     this.breakTakesMark = compatibility.splitPgBreakAndParaMark === true;
-    this.tableTextLinesUp = this.tablesFillMargin = this.drawingsLeaveCells = Number(compatibility.compatibilityMode ?? 12) < 15;
+    const isOlder = Number(compatibility.compatibilityMode ?? 12) < 15;
+    this.tableTextLinesUp = this.tablesFillMargin = this.drawingsLeaveCells = isOlder;
+    this.narrowestGap = isOlder ? NARROWEST_ONCE : NARROWEST;
     this.breaksFloatingTables = compatibility.doNotBreakWrappedTables !== true;
     this.pageless = source.options.pageless !== undefined;
     this.textGoesOnBeside = isOn(compatibility.allowTextAfterFloatingTableBreak);

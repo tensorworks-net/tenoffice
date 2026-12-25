@@ -9,9 +9,9 @@ import type { Workbook } from '../model.ts';
 import type { CellRange } from '../grid.ts';
 import { areaName, parseArea, parseRange, prefixName, rangeName, sameName, type SheetPrefix } from '../refs.ts';
 import type { Node, TableNode } from './ast.ts';
-import { tableArea } from './compile.ts';
 import { parseTokens, tryParse } from './parse.ts';
 import { constantText, print, printChain } from './print.ts';
+import { tableArea } from './table-area.ts';
 import type { Token, TokenType } from './tokens.ts';
 
 const PARTS = /(?<space>\s+)|(?<text>"(?:[^"]|"")*")|\[(?<place>(?:'[^']*'|[^\]']){0,1000})\]|(?<number>(?:\d+\.?\d*|\.\d+)(?:[Ee][+-]?\d+)?)|(?<error>#(?:NULL!|DIV\/0!|VALUE!|REF!|NAME\?|NUM!|N\/A)|Err:\d+)|\$\$(?<quoted>'(?:[^']|'')*'|[\p{L}_][\p{L}\p{N}_.]*)|(?<function>[\p{L}_\\][\p{L}\p{M}\p{N}_.\\]*)\s*(?=\()|(?<name>[\p{L}_\\][\p{L}\p{M}\p{N}_.\\?]*)|(?<operator><=|>=|<>|[-+*/^&=<>%:])|(?<bracket>[(){}])|(?<separator>[;|~!])|(?<other>.)/gsu;

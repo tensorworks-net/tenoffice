@@ -64,15 +64,16 @@ function timelineOf(values: Matrix, times: Matrix, date1904: boolean, fill: numb
 
 // The length of a season: how many steps on the values, off their line, are most like themselves, compared with one step more
 // or less. Where the timeline has months a year is preferred, as in Excel.
+const MOST_COMPARED = 20_000;              // the last ones: it takes long, and more say nothing new
 function seasonOf({ values, year }: Timeline): number {
-  const { trend, level } = startOf(values, 1, false), rest = values.map((value, i) => value - level - trend * (i + 1));
-  const most = Math.min(Math.floor(values.length / 2), 8760), alike: number[] = [];
+  const { trend, level } = startOf(values, 1, false), rest = values.map((value, i) => value - level - trend * (i + 1)).slice(-MOST_COMPARED);
+  const most = Math.min(Math.floor(rest.length / 2), 8760), alike: number[] = [];
   for (let by = 1; by <= most + 1; by++) {
     let total = 0;
     for (let i = by; i < rest.length; i++) total += rest[i]! * rest[i - by]!;
     alike.push(total);
   }
-  const least = 1e-9 * series.sum(values.map((value) => value * value)), at = (by: number): number => alike[by - 1]!;
+  const least = 1e-26 * series.sum(values.map((value) => value * value)), at = (by: number): number => alike[by - 1]!;
   let best = 1;
   for (let by = 2; by <= most; by++)
     if (at(by) > least && at(by) > at(by - 1) && at(by) >= at(by + 1) && (best === 1 || at(by) > at(best))) best = by;
@@ -80,7 +81,7 @@ function seasonOf({ values, year }: Timeline): number {
 }
 
 interface Start { readonly level: number; readonly trend: number; readonly seasons: readonly number[] }
-interface Model extends Start { readonly alpha: number; readonly beta: number; readonly gamma: number; readonly errors: readonly number[] }
+interface Model extends Start { readonly alpha: number; readonly beta: number; readonly gamma: number; readonly errors: Float64Array }
 
 // A line through the values, with a height of its own for each time of the season, that is moved to begin at the first value.
 function startOf(values: readonly number[], length: number, multiply: boolean): Start {
@@ -104,11 +105,11 @@ function startOf(values: readonly number[], length: number, multiply: boolean): 
 
 // Goes through the values, moving the level, the trend and the seasons by these parts of each error.
 function smooth(values: readonly number[], start: Start, multiply: boolean, alpha: number, beta: number, gamma: number): Model {
-  const seasons = [...start.seasons], isSeasonal = seasons.length > 1, errors: number[] = [];
+  const seasons = [...start.seasons], isSeasonal = seasons.length > 1, errors = new Float64Array(values.length);
   let { level, trend } = start;
-  for (const [i, value] of values.entries()) {
-    const at = i % seasons.length, season = seasons[at]!, base = level + trend, error = value - (multiply ? base * season : base + season);
-    errors.push(error);
+  for (let i = 0; i < values.length; i++) {
+    const at = i % seasons.length, season = seasons[at]!, base = level + trend, error = values[i]! - (multiply ? base * season : base + season);
+    errors[i] = error;
     level = base + (alpha * error) / (multiply ? season : 1);
     trend += (beta * error) / (multiply ? season : 1);
     if (isSeasonal) seasons[at] = season + (gamma * error) / (multiply ? base : 1);
@@ -116,8 +117,8 @@ function smooth(values: readonly number[], start: Start, multiply: boolean, alph
   return { alpha, beta, gamma, level, trend, seasons, errors };
 }
 
-const squares = ({ errors }: Model): number => series.sum(errors.map((error) => error * error));
-const distance = ({ errors }: Model): number => series.sum(errors.map(Math.abs));
+const squares = ({ errors }: Model): number => errors.reduce((total, error) => total + error * error, 0);
+const distance = ({ errors }: Model): number => errors.reduce((total, error) => total + Math.abs(error), 0);
 
 // Of a few weights the ones that are off least, and then the one of their neighbors that is better in squares. Excel's
 // weights look like that: 0.126, 0.501, 0.998.
@@ -193,7 +194,7 @@ const statistic = (multiply: boolean) => fnAt([matrix, matrix, matrix, omittable
   if (isError(forecast)) return forecast;
   const { timeline: { values: known, step }, model: { alpha, beta, gamma, errors }, length } = forecast;
   const from = length > 1 ? known.length - length : 1, average = (list: readonly number[]): number => series.sum(list) / list.length;
-  const before = length > 1 ? known.slice(0, from) : known, last = errors.slice(from), sizes = last.map(Math.abs), absolute = average(sizes);
+  const before = length > 1 ? known.slice(0, from) : known, last = Array.from(errors.subarray(from)), sizes = last.map(Math.abs), absolute = average(sizes);
   const usual = average(before.slice(1).map((value, i) => Math.abs(value - before[i]!)));
   const relative = average(sizes.map((size, i) => size / ((Math.abs(known[from + i]!) + Math.abs(known[from + i]! - last[i]!)) / 2 || 1)));
   const statistics: readonly Value[] = [alpha, beta, gamma, usual ? absolute / usual : DIV0, relative, absolute, Math.sqrt(average(last.map((error) => error * error))), step, length];

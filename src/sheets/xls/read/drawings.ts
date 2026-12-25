@@ -11,7 +11,7 @@ import { ArtRecords, endOf, withText } from '../../../core/ole/biff/art.ts';
 import { readChartAnchor } from '../../../core/ole/chart/shapes.ts';
 import { findStorage, type CfbStorage } from '../../../core/package/cfb.ts';
 import type { CharacterProps } from '../../../core/text/properties.ts';
-import { isParagraph, plainText, type RichText } from '../../../core/text/text.ts';
+import { isParagraph, type RichText } from '../../../core/text/text.ts';
 import type { CellComment, SheetAnchor, SheetDrawing } from '../../model.ts';
 import { cellName } from '../../refs.ts';
 import { richOf } from '../../xlsx/strings.ts';
@@ -49,7 +49,7 @@ export const artColor = (palette: readonly string[] | undefined) => (index: numb
   return rgb === undefined ? undefined : { rgb };
 };
 
-export { alignedText, bodyOf, HORIZONTAL, TURNS, VERTICAL, withText, type ObjectText } from '../../../core/ole/biff/art.ts';
+export { alignedText, objectText, withText, type ObjectText } from '../../../core/ole/biff/art.ts';
 export { PARTS } from '../../../core/ole/chart/looks.ts';
 
 export class DrawingReader {
@@ -177,9 +177,7 @@ export class DrawingReader {
       }
     }
     const text = this.#art.textOf(shape);
-    if (!text?.text || drawing.type !== 'shape') return drawing;
-    const isKnown = known?.type === 'shape' && known.text && plainText(known.text) === plainText(text.text);
-    return isKnown ? { ...drawing, ...(text.formula && { formula: text.formula }) } : withText(drawing, text);
+    return text?.text && drawing.type === 'shape' ? withText(drawing, text, known) : drawing;
   }
 
   // What is embedded has a storage of its own, named by a number.

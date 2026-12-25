@@ -209,6 +209,8 @@ test('the DrawingML of a group is for the shapes in it too, and what it does not
     metroBlob: writePart({ part: '/drs/e2oDoc.xml', relationship: 'graphicFrameDoc', uri: 'http://schemas.microsoft.com/office/2006/relationships/graphicFrameDoc' }, media, (context) => xml('wp:e2oholder', null, writeGraphic(drawing, context).graphic)),
   });
   expect(again([group], { plain: false, props: (drawing) => (drawing === group ? word(group) : undefined) }).drawings).toMatchObject([{ children: [{ geometry: inside.geometry, effects: inside.effects }] }]);
+  const empty: Drawing = { ...group, children: [] };
+  expect(again([empty], { plain: false, props: () => word(empty) }).drawings).toMatchObject([{ type: 'group', children: [] }]);
   expect(again([turned], { plain: false, props: word }).drawings).toMatchObject([{ frame: turned.frame, geometry: turned.geometry }]);
 });
 

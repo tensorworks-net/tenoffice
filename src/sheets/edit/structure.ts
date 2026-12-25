@@ -3,12 +3,12 @@ import { applyAll, chain, type Op } from '../../core/document/op.ts';
 import { MAX_COLUMNS, MAX_ROWS, type CellRange, type GridEdit } from '../grid.ts';
 import type { Cell, ColumnInfo, RowInfo, Sheet, Workbook } from '../model.ts';
 import { contains, intersection, parseRange, parseRanges, rangeName, rangesName } from '../refs.ts';
-import { shiftReferences, type SheetEdit } from '../shift.ts';
+import { shiftReferences } from '../shift.ts';
 import {
   wholesIn, heightOf, nothing, putCells, select, selected, widthOf, type CellChange, type SheetCommand, type SheetSelection,
 } from './selection.ts';
 import { meets, unmerge } from './attached.ts';
-import { limitOf, linesIn, linesOf, wholeLines, type Axis, type Lines } from './lines.ts';
+import { infoAt, limitOf, LineEdits, linesIn, linesOf, seenAs, wholeLines, type Axis, type Lines } from './lines.ts';
 import { calculatedCells, headerCells, setTableRange, tablesOf } from './table-cells.ts';
 import { seen, unfiltered } from './visible.ts';
 
@@ -17,68 +17,76 @@ import { seen, unfiltered } from './visible.ts';
 // As many rows or columns as each selected range has, before it. They look like the one before them. Nothing happens if
 // cells would be pushed over the end of the sheet, or into an array formula.
 export function insertLines(workbook: Workbook, selection: SheetSelection, axis: Axis): SheetCommand {
-  const { index, sheet, ranges } = selected(workbook, selection), lines = linesIn(axis, ranges), { used } = sheet.grid;
-  const count = lines.reduce((sum, [first, last]) => sum + last - first + 1, 0), end = axis === 'rows' ? used?.bottom : used?.right;
-  if ((end ?? 0) + count >= limitOf(axis)) return nothing(selection);
-  if (wholesIn(sheet).some((area) => lines.some(([first]) => first > linesOf(axis, area)[0] && first <= linesOf(axis, area)[1]))) {
-    return nothing(selection);
-  }
-  let before = 0;
-  const now = lines.map(([first, last]) => {
-    const range = wholeLines(axis, first + before, last + before);
-    before += last - first + 1;
-    return range;
-  });
-  const { ops } = chain(
-    workbook, selection,
-    ...lines.toReversed().map(([first, last]) => (book: Workbook) => ({
-      ops: insertAt(book, index, axis, first, last - first + 1), selection,
-    })),
-  );
+  const { index, ranges } = selected(workbook, selection), lines = linesIn(axis, ranges), ops = insertPieces(workbook, index, axis, lines);
+  if (!ops) return nothing(selection);
+  const now = inserted(lines).map(([first, last]) => wholeLines(axis, first, last));
   return { ops, selection: select(index, now, axis === 'rows' ? { row: now[0]!.top, column: 0 } : { row: 0, column: now[0]!.left }) };
 }
 
-function insertAt(workbook: Workbook, index: number, axis: Axis, at: number, count: number): Op[] {
-  const edit = { insert: axis, at, count } as const, sheet = workbook.sheets[index]!, ops = structural(workbook, index, edit);
-  ops.push(...(at > 0
-    ? likeBefore(index, applyAll(workbook, ops).sheets[index]!, axis, at, count)
-    : wholeMerges(index, sheet, axis, count)));
-  const rows = axis === 'rows' ? { top: at, bottom: at + count - 1 } : NO_ROWS;
-  return [...ops, ...inTables(applyAll(workbook, ops), index, sheet, rows)];
+// Before the first line of each piece as many as it has. No two pieces begin at the same line. Undefined if that cannot be.
+export function insertPieces(workbook: Workbook, index: number, axis: Axis, lines: readonly Lines[]): Op[] | undefined {
+  const sheet = workbook.sheets[index]!, { used } = sheet.grid, end = (axis === 'rows' ? used?.bottom : used?.right) ?? 0;
+  if (end + lines.reduce((sum, [first, last]) => sum + last - first + 1, 0) >= limitOf(axis)) return undefined;
+  if (wholesIn(sheet).some((area) => lines.some(([first]) => first > linesOf(axis, area)[0] && first <= linesOf(axis, area)[1]))) {
+    return undefined;
+  }
+  const grids = lines.toReversed().map(([first, last]): Op => (
+    { path: ['sheets', index, 'grid'], edit: { insert: axis, at: first, count: last - first + 1 } satisfies GridEdit }
+  ));
+  const { ops } = chain<Workbook, undefined>(workbook, undefined,
+    () => ({ ops: [...grids, ...shiftReferences(workbook, sheet.id, { insert: axis, lines })], selection: undefined }),
+    (book) => ({
+      ops: [...wholeMerges(index, sheet, axis, lines[0]!), ...likeBefore(book, index, axis, inserted(lines))], selection: undefined,
+    }),
+    (book) => ({ ops: inTables(book, index, sheet, axis === 'rows' ? inserted(lines) : []), selection: undefined }));
+  return [...ops];
+}
+
+// Where the new lines are among the others.
+function inserted(lines: readonly Lines[]): Lines[] {
+  let before = 0;
+  return lines.map(([first, last]) => {
+    const now: Lines = [first + before, last + before];
+    before += last - first + 1;
+    return now;
+  });
 }
 
 // What is merged from the first to the last row or column still is after some came before the first, but its content has
 // moved: now it begins there.
-const wholeMerges = (index: number, { merges = [] }: Sheet, axis: Axis, count: number): Op[] => merges.flatMap((merge, i) => {
+const wholeMerges = (index: number, { merges = [] }: Sheet, axis: Axis, [at, end]: Lines): Op[] => merges.flatMap((merge, i) => {
   const range = parseRange(merge), [first, last] = range ? linesOf(axis, range) : [1, 0];
-  if (!range || first > 0 || last < limitOf(axis) - 1) return [];
-  return [{ path: ['sheets', index, 'merges', i], set: rangeName({ ...range, [axis === 'rows' ? 'top' : 'left']: count }) }];
+  if (at > 0 || !range || first > 0 || last < limitOf(axis) - 1) return [];
+  return [{ path: ['sheets', index, 'merges', i], set: rangeName({ ...range, [axis === 'rows' ? 'top' : 'left']: end + 1 }) }];
 });
 
-const NO_ROWS = { top: -1, bottom: -2 };
-
-const structural = (workbook: Workbook, index: number, edit: SheetEdit & GridEdit): Op[] =>
-  [{ path: ['sheets', index, 'grid'], edit }, ...shiftReferences(workbook, workbook.sheets[index]!.id, edit)];
-
 // New rows and columns get the size, the formats and the conditions of the one before them.
-function likeBefore(index: number, sheet: Sheet, axis: Axis, at: number, count: number): Op[] {
-  const { grid } = sheet, path = ['sheets', index, 'grid'], ops: Op[] = [], cells: CellChange[] = [];
+function likeBefore(workbook: Workbook, index: number, axis: Axis, lines: readonly Lines[]): Op[] {
+  const sheet = workbook.sheets[index]!, { grid } = sheet, edits = new LineEdits(axis), cells: CellChange[] = [];
   const pick = <T extends RowInfo | ColumnInfo>(info: T | undefined): Partial<T> | undefined => {
     if (!info) return undefined;
     const { hidden: _hidden, collapsed: _collapsed, ...rest } = info;
+    if (seenAs(sheet, axis) === false) return { ...rest, hidden: false } as Partial<T>;
     return Object.keys(rest).length ? rest as Partial<T> : undefined;
   };
-  const info = pick(axis === 'rows' ? grid.row(at - 1) : grid.column(at - 1));
-  if (info) ops.push({ path, edit: (axis === 'rows' ? { rows: info, at, count } : { columns: info, at, count }) as GridEdit });
-  for (const [row, column, { format }] of grid.cells(wholeLines(axis, at - 1, at - 1))) {
-    if (format) for (let i = 0; i < count; i++) cells.push(axis === 'rows' ? [at + i, column, { format }] : [row, at + i, { format }]);
+  const longer = new Map<number, number>(); // by its last line, to where something reaches now
+  for (const [at, last] of lines) {
+    if (at === 0) continue;
+    longer.set(at - 1, last);
+    const info = pick(infoAt(grid, axis, at - 1));
+    if (info) edits.add(at, last - at + 1, info);
+    for (const [row, column, { format }] of grid.cells(wholeLines(axis, at - 1, at - 1))) {
+      if (format) for (let i = at; i <= last; i++) cells.push(axis === 'rows' ? [i, column, { format }] : [row, i, { format }]);
+    }
   }
-  ops.push(...putCells(index, sheet, cells));
-  const longer = (range: CellRange): CellRange =>
-    (axis === 'rows' ? { ...range, bottom: range.bottom + count } : { ...range, right: range.right + count });
+  const ops = [...edits.ops(index), ...putCells(index, sheet, cells)];
+  const grow = (range: CellRange): CellRange => {
+    const end = longer.get(linesOf(axis, range)[1]);
+    return end === undefined ? range : { ...range, [axis === 'rows' ? 'bottom' : 'right']: end };
+  };
   for (const key of ['conditions', 'validations'] as const) {
     sheet[key]?.forEach((item: { readonly ranges: string }, i: number) => {
-      const old = parseRanges(item.ranges), grown = old.map((range) => (linesOf(axis, range)[1] === at - 1 ? longer(range) : range));
+      const old = parseRanges(item.ranges), grown = old.map(grow);
       if (grown.some((range, k) => range !== old[k])) ops.push({ path: ['sheets', index, key, i, 'ranges'], set: rangesName(grown) });
     });
   }
@@ -86,13 +94,14 @@ function likeBefore(index: number, sheet: Sheet, axis: Axis, at: number, count: 
 }
 
 // Rows and columns that came into a table get its formulas and the names of its columns. `before` is the sheet without them.
-function inTables(workbook: Workbook, index: number, before: Sheet, { top, bottom }: Pick<CellRange, 'top' | 'bottom'>): Op[] {
+function inTables(workbook: Workbook, index: number, before: Sheet, rows: readonly Lines[]): Op[] {
   const sheet = workbook.sheets[index]!;
   return putCells(index, sheet, tablesOf(sheet).flatMap((here) => {
     const old = before.tables?.find(({ id }) => id === here.table.id);
     return !old || old.range === here.table.range
       ? []
-      : [...headerCells(sheet, here), ...calculatedCells(sheet, here, Math.max(top, here.data.top), Math.min(bottom, here.data.bottom))];
+      : [...headerCells(sheet, here), ...rows.flatMap(([first, last]) =>
+        calculatedCells(sheet, here, Math.max(first, here.data.top), Math.min(last, here.data.bottom)))];
   }));
 }
 
@@ -128,7 +137,7 @@ export function deleteLines(workbook: Workbook, selection: SheetSelection, axis:
 }
 
 // A table has at least one row. One that has lost them all gets an empty one.
-function withRows(workbook: Workbook, index: number): Op[] {
+export function withRows(workbook: Workbook, index: number): Op[] {
   const ops: Op[] = [];
   let book = workbook;
   for (const { item } of tablesOf(workbook.sheets[index]!)) {
@@ -227,7 +236,7 @@ function insertedCells(workbook: Workbook, index: number, range: CellRange, axis
     ...putCells(index, after, cells),
     ...shiftReferences(workbook, sheet.id, { insert: axis, at, count, within: linesOf(isRows ? 'columns' : 'rows', range) }),
   );
-  return [...ops, ...inTables(applyAll(workbook, ops), index, sheet, isRows ? range : NO_ROWS)];
+  return [...ops, ...inTables(applyAll(workbook, ops), index, sheet, isRows ? [[range.top, range.bottom]] : [])];
 }
 
 function deletedCells(workbook: Workbook, index: number, range: CellRange, axis: Axis): Op[] | undefined {

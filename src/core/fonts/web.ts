@@ -12,7 +12,7 @@
 // are known without them, and lines stay as they are. A PDF is to be made when there is nothing left to load.
 import { entryOf } from '../entries.ts';
 import { addFace, facesHere, type FaceSet } from './faces.ts';
-import { fileFonts, type FaceFile, type FaceSource, type FileFonts, type FileFontsOptions, hasAll } from './file-fonts.ts';
+import { fileFonts, type FaceFile, type FaceSource, type FileFonts, type FileFontsOptions, hasAll, hasWhole } from './file-fonts.ts';
 import { type FontFile, type Glyph, readFonts } from './font-file.ts';
 import { type HyphenationPatterns, type Hyphenate, hyphenation } from '../text/hyphenation.ts';
 import { baseLetter, isSquare, readWidths } from './office-fonts.ts';
@@ -172,16 +172,18 @@ class Face implements FaceSource {
     return there?.font ?? first?.sketch ?? this.sliced!.sketch;
   }
 
-  part(text: string): FaceFile | undefined {
+  part(text: string): FaceFile | undefined { return this.having(text, hasWhole) ?? this.having(text, hasAll); }
+
+  private having(text: string, hasIt: typeof hasAll): FaceFile | undefined {
     // One that is part of a file that is there would have come with it: its set only says that it might have these.
     const isKnown = ({ characters }: Part): boolean => this.parts.some(({ font, characters: all }) => font && all.includes(characters));
-    const having = this.parts.filter((part) => hasAll(part.font ?? part.sketch, text) && (part.font || !isKnown(part))), part = having.find(({ font }) => font) ?? having[0];
+    const having = this.parts.filter((part) => hasIt(part.font ?? part.sketch, text) && (part.font || !isKnown(part))), part = having.find(({ font }) => font) ?? having[0];
     if (part) return part.font ?? part.sketch;
-    if (!this.sliced || !hasAll(this.sliced.sketch, text)) return undefined;
+    if (!this.sliced || !hasIt(this.sliced.sketch, text)) return undefined;
     const slices = this.slices();
     if (!slices) return this.sliced.sketch;
     const slice = slices.get(String.fromCodePoint(text.codePointAt(0)!));
-    return slice && hasAll(slice.font ?? slice.sketch, text) ? slice.font ?? slice.sketch : undefined;
+    return slice && hasIt(slice.font ?? slice.sketch, text) ? slice.font ?? slice.sketch : undefined;
   }
 
   // By character, once it is known in which each is.

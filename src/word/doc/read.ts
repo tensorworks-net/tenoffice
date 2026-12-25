@@ -49,7 +49,7 @@ export function read(data: Uint8Array, options: ReadOptions = {}): WordDocument 
   const heads = fib.isWord2 ? readStyles2(part('styles'), codepage ?? 1252) : readStyleHeads(part('styles'), codepage), definitions = part('lists'), overrides = part('listOverrides');
   const context: ReadContext = {
     fonts: fonts.map(({ name }) => name), authors: readStrings(part('authors'), codepage, codepage === undefined).texts.map((name, i) => (i || name !== NOBODY ? name : undefined)),
-    styles: styleIds(heads), lists: listIds(definitions, overrides), isBefore2000: fib.version < VERSION_2000, isBefore2002: fib.version < VERSION_2002, warn,
+    styles: styleIds(heads), lists: listIds(definitions, overrides), hasTableStyles: heads.heads.some((head) => head?.style.type === 'table'), isBefore2000: fib.version < VERSION_2000, isBefore2002: fib.version < VERSION_2002, warn,
   };
   const sheet = readStyles(heads, context, dialect);
   const known = readLists(definitions, overrides, readStrings(part('listNames')).texts, context), numbers = fib.isWord97 ? undefined : new AutoNumbers(fonts, paragraphPrls(heads, dialect.prls));

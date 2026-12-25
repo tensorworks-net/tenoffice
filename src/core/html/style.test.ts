@@ -86,3 +86,10 @@ test('selectors that look at the elements before do not look at all of them ever
   for (const element of elements(body.element)) styles.of(element, body);
   expect(process.cpuUsage().user - start).toBeLessThan(2_000_000);
 });
+
+test('selectors and variables that ask for all combinations take no more than their time', { timeout: 2000 }, () => {
+  const deep = '<div>'.repeat(300);
+  expect(styleOf(`<style>${'* '.repeat(8)}ul x {top: 0} ${'div '.repeat(8)}> b {left: 0} div > div > div b {right: 0}</style>${deep}<i><b id=x>`).own).toEqual({ right: '0' });
+  const doubled = Array.from({ length: 30 }, (_, i) => `--a${i}: ${`var(--a${i + 1})`.repeat(20)}`).join(';');
+  expect(styleOf(`<p id=x style="${doubled}; color: var(--a0); top: 1px">`).own['color']).toBeUndefined();
+});

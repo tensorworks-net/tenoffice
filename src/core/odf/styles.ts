@@ -24,6 +24,7 @@ export class OdfStyles {
   readonly #fonts: ReadonlyMap<string, XmlElement>;
   readonly #commonLists: readonly XmlElement[];
   readonly #chains = new WeakMap<OdfStyle, readonly OdfStyle[]>();
+  readonly #both = new Map<string, OdfStyle>();
   readonly #merged = new WeakMap<OdfStyle, Map<string, Attributes>>();
 
   constructor(automatic: ReadonlyMap<string, OdfStyle>, others: ReadonlyMap<string, OdfStyle>, common: ReadonlyMap<string, OdfStyle>,
@@ -128,6 +129,19 @@ export class OdfStyles {
       this.#chains.set(style, (chain = found));
     }
     return chain;
+  }
+
+  // A style, if there is one, over another that it is not based on.
+  over(base: OdfStyle, style: OdfStyle | undefined, family = style?.family ?? base.family): OdfStyle {
+    if (!style && family === base.family) return base;
+    const key = `${base.family} ${base.name}/${style?.family} ${style?.name}/${family}`;
+    let both = this.#both.get(key);
+    if (!both) {
+      const { parent: _, ...rest } = style ?? base;
+      this.#both.set(key, (both = { ...rest, family }));
+      this.#chains.set(both, [...this.chain(base), ...this.chain(style)]);
+    }
+    return both;
   }
 
   #parent({ family, parent, name, automatic }: OdfStyle): OdfStyle | undefined {

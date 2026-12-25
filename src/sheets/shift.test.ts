@@ -341,14 +341,15 @@ test('several pieces deleted at once are the same as one after the other, from t
     ],
     { names: [{ name: 'N', formula: 'S!$A$2:$A$12+S!$B$5' }] },
   );
-  for (const what of ['rows', 'columns'] as const) {
+  for (const what of ['rows', 'columns'] as const) for (const isInsert of [false, true]) {
+    const done = isInsert ? { insert: what } : { delete: what };
     const grids: Op[] = pieces
       .toReversed()
-      .map(([at, last]) => ({ path: ['sheets', 0, 'grid'], edit: { delete: what, at, count: last - at + 1 } }));
-    const atOnce = applyAll(book, [...grids, ...shiftReferences(book, 'S', { delete: what, lines: pieces })]);
+      .map(([at, last]) => ({ path: ['sheets', 0, 'grid'], edit: { ...done, at, count: last - at + 1 } }));
+    const atOnce = applyAll(book, [...grids, ...shiftReferences(book, 'S', { ...done, lines: pieces })]);
     const byPiece = pieces
       .toReversed()
-      .reduce((now, [at, last]) => edited(now, { delete: what, at, count: last - at + 1 }), book);
+      .reduce((now, [at, last]) => edited(now, { ...done, at, count: last - at + 1 }), book);
     expect(JSON.parse(JSON.stringify(atOnce))).toEqual(JSON.parse(JSON.stringify(byPiece)));
   }
 });

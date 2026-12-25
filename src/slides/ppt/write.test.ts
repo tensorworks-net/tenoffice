@@ -1,12 +1,12 @@
 import { expect, test } from 'vitest';
-import type { ChartFrame, Drawing, Fill, Group, Picture, Shape, TableFrame, TextMath } from '../../core/drawing/model.ts';
+import type { ChartFrame, Drawing, Fill, Group, ObjectFrame, Picture, Shape, TableFrame, TextMath } from '../../core/drawing/model.ts';
 import { readZip } from '../../core/package/zip.ts';
 import { writeCfb } from '../../core/package/cfb.ts';
 import { readShapes } from '../../core/ole/art/index.ts';
 import { findRecord, records } from '../../core/ole/records.ts';
 import { embedded, paragraph, richText, type RichText } from '../../core/text/text.ts';
 import { createPresentation } from '../create.ts';
-import type { Guide, Presentation, Slide, TimeNode, Timing } from '../model.ts';
+import type { Guide, Master, Presentation, Slide, TimeNode, Timing } from '../model.ts';
 import { openFile } from './file.ts';
 import { read } from './read.ts';
 import { mergeText } from './merge.ts';
@@ -160,6 +160,20 @@ test('a picture of a kind that the format does not have is in the DrawingML, and
   expect(messages).toEqual(['Pictures of the type image/webp are left out for programs older than PowerPoint 2007']);
 });
 
+test('embedded documents keep their data, their program and what it calls them', async () => {
+  const workbook = Uint8Array.from([0x50, 0x4b, 3, 4, 9, 8, 7]), equation = writeCfb({ entries: [['Equation Native', Uint8Array.from([1, 2, 3])]] });
+  const media = {
+    'sheet.xlsx': { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', data: workbook }, 'formula.bin': { type: 'application/vnd.openxmlformats-officedocument.oleObject', data: equation },
+    'shown.png': { type: 'image/png', data: Uint8Array.from([137, 80, 78, 71, 13, 10, 26, 10, 1]) },
+  };
+  const object = (id: string, more: Partial<ObjectFrame>): ObjectFrame => ({ type: 'object', id, name: `Object ${id}`, frame, image: { type: 'image', media: 'shown.png' }, ...more });
+  const again = await back(withSlide({ shapes: [
+    object('2', { program: 'Excel.Sheet.12', label: 'Arkusz', data: 'sheet.xlsx', icon: true }), object('3', { program: 'Equation.3', data: 'formula.bin' }), object('4', { program: 'Some.Thing', label: 'Thing', data: 'formula.bin' }),
+  ] }, { media }));
+  const found = again.slides[0]!.shapes.flatMap((shape) => (shape.type === 'object' ? [[shape.program, shape.label, shape.icon, again.media[shape.data!]?.data]] : []));
+  expect(found).toEqual([['Excel.Sheet.12', 'Arkusz', true, workbook], ['Equation.3', 'Equation', undefined, equation], ['Some.Thing', 'Thing', undefined, equation]]);
+});
+
 test('macros stay, whichever format they come from', async () => {
   const project = { type: 'application/vnd.ms-office.vbaProject', data: writeCfb({ entries: [['PROJECT', new Uint8Array([7])]] }) };
   const kept = read(await write(withSlide({}, { kept: { format: 'pptx', parts: { '/ppt/macros.bin': project, '/a.xml': { type: 'text/xml', data: new Uint8Array() } } } }))).kept;
@@ -189,6 +203,9 @@ test('says what the format has no place for', async () => {
   const messages: string[] = [];
   await write(withSlide({ transition: { type: 'morph' } }, { sections: [{ id: '1', name: 'One', slides: ['256'] }] }), { onWarning: ({ message }) => messages.push(message) });
   expect(messages).toEqual(['The sections of the presentation are left out', 'Transitions that are newer than the format become fades']);
+  const [id = ''] = blank.masterOrder, animated = { ...blank.masters[id]!, timing: { root: { type: 'parallel', children: [] } } } satisfies Master, more: string[] = [];
+  await write(withSlide({ showMasterAnimations: false }, { masters: { ...blank.masters, [id]: animated } }), { onWarning: ({ message }) => more.push(message) });
+  expect(more).toEqual(['Slides that do not show the animations of their master will show them']);
 });
 
 test('formatting comes from DrawingML, words from the records, if there are as many characters', async () => {

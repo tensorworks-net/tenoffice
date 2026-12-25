@@ -6,13 +6,12 @@ import { equal } from '../../core/equal.ts';
 import { isRichText, type RichText } from '../../core/text/text.ts';
 import { BUILT_IN_STYLES } from '../built-in.ts';
 import { APPLIES, formatAt, formatOf, formatOver, internFormat, mergeFormat, resolveFormat, styleFormat } from '../format.ts';
-import { MAX_COLUMNS, MAX_ROWS, type CellRange, type GridEdit } from '../grid.ts';
+import { MAX_COLUMNS, MAX_ROWS, type CellRange } from '../grid.ts';
 import type { CellFormat, Sheet, Workbook } from '../model.ts';
 import { generalText } from '../number/decimal.ts';
+import { LineEdits, type Axis } from './lines.ts';
 import { apart } from './ranges.ts';
-import {
-  cellWith, contentOf, PLAIN, putCells, selected, type CellChange, type SheetCommand, type SheetSelection,
-} from './selection.ts';
+import { cellWith, contentOf, PLAIN, putCells, selected, type CellChange, type SheetCommand, type SheetSelection } from './selection.ts';
 import { seen } from './visible.ts';
 
 // What to change about a format. A property that is null is taken away, so that the cell follows its style there.
@@ -173,7 +172,8 @@ export function restyle(
   index: number, sheet: Sheet, ranges: readonly CellRange[],
   change: (format: CellFormat | undefined) => CellFormat | undefined, fontKeys: readonly string[] = [],
 ): Op[] {
-  const known = new Map<CellFormat | undefined, CellFormat | undefined>(), { grid } = sheet, lines: GridEdit[] = [];
+  const known = new Map<CellFormat | undefined, CellFormat | undefined>(), { grid } = sheet;
+  const lines: Record<Axis, [at: number, count: number, change: object][]> = { rows: [], columns: [] };
   const cells = new Map<number, CellChange>();
   const next = (format: CellFormat | undefined): CellFormat | undefined => {
     if (!known.has(format)) {
@@ -200,11 +200,7 @@ export function restyle(
     };
     for (const { from, to, format } of stretches(own, first, last)) {
       const now = next(format);
-      if (now !== format) {
-        lines.push(isRows ? { rows: { format: now ?? null }, at: from, count: to - from + 1 } : {
-          columns: { format: now ?? null }, at: from, count: to - from + 1,
-        });
-      }
+      if (now !== format) lines[axis].push([from, to - from + 1, { format: now ?? null }]);
       for (const { from: a, to: b, format: across } of isAll ? [] : stretches(others, 0, (isRows ? MAX_COLUMNS : MAX_ROWS) - 1)) {
         if (!across && a >= start) continue;
         for (let cross = a; cross <= (across ? b : Math.min(b, start - 1)); cross++) {
@@ -224,7 +220,7 @@ export function restyle(
       inLines('columns', left, right, top, isAll);
       if (isAll) {
         for (const { from, to, format } of stretches(grid.rowInfos, 0, bottom)) {
-          if (format && next(format) !== format) lines.push({ rows: { format: next(format) ?? null }, at: from, count: to - from + 1 });
+          if (format && next(format) !== format) lines.rows.push([from, to - from + 1, { format: next(format) ?? null }]);
         }
       }
     } else if (isWide) inLines('rows', top, bottom, left);
@@ -238,7 +234,12 @@ export function restyle(
     }
     for (const [row, column, { format }] of grid.cells(range)) put(row, column, next(format));
   }
-  return [...lines.map((edit): Op => ({ path: ['sheets', index, 'grid'], edit })), ...putCells(index, sheet, cells.values())];
+  const lineOps = (['columns', 'rows'] as const).flatMap((axis) => {
+    const edits = new LineEdits(axis);
+    for (const edit of lines[axis].sort(([a], [b]) => a - b)) edits.add(...edit);
+    return edits.ops(index);
+  });
+  return [...lineOps, ...putCells(index, sheet, cells.values())];
 }
 
 // Rows or columns from one to another, those with the same format together, with those that have none.

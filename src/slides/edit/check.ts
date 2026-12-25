@@ -7,6 +7,7 @@ import type { Drawing } from '../../core/drawing/model.ts';
 import type { Op, Path } from '../../core/document/op.ts';
 import { entryOf } from '../../core/entries.ts';
 import { edited, textProblems, textsIn } from '../../core/text/edit/index.ts';
+import { blankPresentation } from '../blank.ts';
 import type { Presentation, SlideBase, SlideComment } from '../model.ts';
 import { isEmptyPlaceholder } from '../resolve/index.ts';
 import { faultsOfTiming, idsIn, repairTiming } from './timing-check.ts';
@@ -81,7 +82,8 @@ const ends = ({ connector }: Extract<Drawing, { type: 'shape' }>): ('start' | 'e
 
 // ---- putting it right ----
 
-// Operations that make a presentation keep to all of the above. They follow from the presentation alone.
+// Operations that make a presentation keep to all of the above, but for files that are not there: nothing brings those back,
+// and they are painted and written as missing. They follow from the presentation alone.
 export function repair(presentation: Presentation): readonly Op[] {
   if (validate(presentation).next().done) return [];
   const draft = new Draft(presentation);
@@ -96,7 +98,19 @@ export function repair(presentation: Presentation): readonly Op[] {
 
 const nextNumber = (ids: readonly string[], from = 2): string => String(ids.reduce((most, id) => Math.max(most, Number(id) || 0), from - 1) + 1);
 
+// Slides that have nothing left to stand on, for the last layout is gone, or masters that have no theme get what is in a
+// new presentation.
+function supplyDesign(draft: Draft<Presentation>): void {
+  const { slides, layouts, masters, themes, width, height } = draft.document, needsLayouts = slides.length > 0 && !Object.keys(layouts).length, needsTheme = !Object.keys(themes).length;
+  if (!needsLayouts && !needsTheme) return;
+  const blank = blankPresentation({ width, height }), [own] = Object.keys(masters);
+  if (needsTheme) draft.patch(['themes'], blank.themes);
+  if (needsLayouts && own === undefined) draft.patch(['masters'], blank.masters);
+  if (needsLayouts) for (const [id, layout] of Object.entries(blank.layouts)) draft.set(['layouts', id], own === undefined ? layout : { ...layout, master: own });
+}
+
 function repairDesign(draft: Draft<Presentation>): void {
+  supplyDesign(draft);
   const { masters, themes } = draft.document, theme = Object.keys(themes)[0];
   const place = (list: Path, wanted: (id: string) => boolean): void => {
     const all = draft.get<readonly string[]>(list)!;

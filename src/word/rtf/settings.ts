@@ -96,11 +96,11 @@ const ROMAN = 'lowerRoman';
 
 export function settingsOf(raw: Raw, hasEndnotes: boolean): Settings {
   const {
-    page: _, ansiCodepage: _1, defaultFont: _2, defaultLanguage: _3, defaultEastAsian: _4, widowControl: _5, notesAtEnd: _6, tableStyle: _7, defaultTabSize = 36, compatibility: flags, modern, endnotes, password, protection, ...rest
+    page: _, ansiCodepage: _1, defaultFont: _2, defaultLanguage: _3, defaultEastAsian: _4, widowControl: _5, notesAtEnd: _6, tableStyle: _7, defaultTabSize = 36, compatibility: flags, modern, hasStyleFonts, endnotes, password, protection, ...rest
   } = raw;
   // Numbers of endnotes are 1, 2, 3 in RTF if it says nothing, and i, ii, iii elsewhere.
   const { format = 'decimal', ...others } = endnotes ?? {}, said = { ...others, ...(format !== ROMAN && { format }) }, notes = (hasEndnotes || endnotes) && Object.keys(said).length ? { endnotes: said } : {};
-  return { ...rest, ...(protection && { protection: { ...protection, ...(password && { extra: password }) } }), ...notes, defaultTabSize, compatibility: compatibilityOf({ ...(flags && { compatibility: flags }), ...(modern && { modern }) }) };
+  return { ...rest, ...(protection && { protection: { ...protection, ...(password && { extra: password }) } }), ...notes, defaultTabSize, compatibility: compatibilityOf({ ...(flags && { compatibility: flags }), ...(hasStyleFonts && { hasStyleFonts }), ...(modern && { modern }) }) };
 }
 
 // What the document says holds for sections that say nothing.

@@ -47,6 +47,9 @@ async function look(name: BrowserName, { query }: Shown): Promise<Pixels | strin
     const isReady = await tab.evaluate(() => document.body.dataset.status === 'ready');
     return errors[0] ?? (isReady ? await pixelsOf(tab) : await tab.locator('#status').textContent() ?? 'failed');
   } catch (error) {
+    // It may have crashed or be busy for good, which says nothing about the next page.
+    tabs.set(name, await tab.context().browser()!.newPage());
+    await tab.close().catch(() => {});
     return errors[0] ?? String(error).split('\n')[0]!;
   } finally {
     tab.off('pageerror', listen);

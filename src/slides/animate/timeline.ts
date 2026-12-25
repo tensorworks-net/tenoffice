@@ -4,11 +4,15 @@
 import { entryOf } from '../../core/entries.ts';
 import type { TimeNode, TimeTarget, Timing } from '../model.ts';
 
-// How far a show of the slide is: `seconds` after the click that began `step`. 0 is what plays before the first click.
-export interface Moment {
+// How far a sequence is: `seconds` after the click that began `step`. 0 is what plays before the first click.
+export interface Progress {
   readonly step: number;
   readonly seconds: number;
-  readonly triggered?: Readonly<Record<string, { readonly step: number; readonly seconds: number }>>; // by the shape that was clicked, from step 1 on
+  readonly before?: readonly number[];     // seconds since each step before began. Without: as if every click had come as soon as it could
+}
+// How far a show of the slide is.
+export interface Moment extends Progress {
+  readonly triggered?: Readonly<Record<string, Progress>>; // by the shape that was clicked, from step 1 on. Behind its last step it begins again
 }
 
 export interface Step {
@@ -124,7 +128,7 @@ function stepsIn(sequence: TimeNode, triggered: boolean): Entry[][] {
   for (const node of sequence.children ?? []) {
     const itself = node.start?.some(({ event, node: other }) => event === 'onBegin' && other === sequence.id && other !== undefined);
     const begin = itself ? 0 : beginOf(node);
-    if (begin === Infinity) { steps.push([]); end = 0; }
+    if (begin === Infinity && !(triggered && steps.length === 2 && !steps[1]!.length)) { steps.push([]); end = 0; } // the click on the shape is the first one
     const entry = { node, begin: end + (begin === Infinity ? 0 : begin) }, length = lengthOf(node, whole);
     steps.at(-1)!.push(entry);
     end = entry.begin + (length === Infinity ? 0 : length);
@@ -159,16 +163,12 @@ export function* actsAt(timing: Timing | undefined, moment: Moment, pieces: Piec
   for (const [index, { trigger, steps }] of plansOf(timing).entries()) {
     const now = trigger === undefined ? moment : entryOf(moment.triggered, trigger);
     if (!now) continue;
-    for (const [step, entries] of steps.entries()) {
-      if (step > now.step) break;
-      // Every click is taken to have come when what was before it had ended.
-      let since = now.seconds, next = -1;
-      for (let later = now.step; later > step; later--) {
-        next = since;
-        since += lengths[index]!.steps[later - 1]?.seconds ?? 0;
-      }
-      for (const { node, begin } of entries) yield* play(node, since - begin, { pieces, next });
-    }
+    const at = (step: number): number => (trigger === undefined || step < 1 ? step : 1 + (step - 1) % (steps.length - 1)), last = trigger === undefined ? Math.min(now.step, steps.length - 1) : now.step;
+    // Seconds since each step began. A click ends what is before it, however early it came.
+    const since: number[] = [];
+    since[last] = now.seconds;
+    for (let step = last - 1; step >= 0; step--) since[step] = Math.max(since[step + 1]! + lengths[index]!.steps[at(step)]!.seconds, now.before?.[step] ?? 0);
+    for (let step = 0; step <= last; step++) for (const { node, begin } of steps[at(step)]!) yield* play(node, since[step]! - begin, { pieces, next: since[step + 1] ?? -1 });
   }
 }
 
@@ -202,7 +202,7 @@ function* play(node: TimeNode, since: number, run: Run): Generator<Act> {
   for (const follower of node.followers ?? []) {
     const { follows, start } = follower, ending = follower.afterEffect || start?.some(({ event }) => event === 'end' || event === 'onEnd');
     const own = follows === 'nextClick' ? run.next : since - (ending ? length : 0);
-    if (own >= 0 && !isMedia(follower)) yield* once({ ...follower, start: [] }, own, run);
+    if (own >= 0) yield* once({ ...follower, start: [] }, own, run);
   }
 }
 

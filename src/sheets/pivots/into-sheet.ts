@@ -165,8 +165,6 @@ function matching(
     places.set(same(before, line), i);
     if (!kinds.has(kind(before, line))) kinds.set(kind(before, line), i);
   });
-  return (i) => {
-    const line = now[i];
-    return line && (places.get(same(after, line)) ?? kinds.get(kind(after, line)));
-  };
+  const found = now.map((line) => places.get(same(after, line)) ?? kinds.get(kind(after, line)));
+  return (line) => found[line];
 }

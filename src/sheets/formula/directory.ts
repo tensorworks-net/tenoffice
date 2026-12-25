@@ -2,7 +2,7 @@
 import type { DefinedName, ExternalBook, SheetTable, Workbook } from '../model.ts';
 import { parseCell, parseRange } from '../refs.ts';
 import type { Node } from './ast.ts';
-import { SheetValues } from './cells.ts';
+import { LostValues, SheetValues } from './cells.ts';
 import { tryParse } from './parse.ts';
 import { type Area, contains } from './values.ts';
 
@@ -57,8 +57,8 @@ export class Directory {
   #firstSheet(external: ExternalBook): number {
     let first = this.#external.get(external);
     if (first === undefined) {
-      const indices = external.sheets.map(({ cells }) => {
-        const values = new SheetValues();
+      const indices = external.sheets.map(({ cells, lost }) => {
+        const values = lost ? new LostValues() : new SheetValues();
         for (const [name, value] of Object.entries(cells)) {
           const cell = parseCell(name);
           if (cell) values.set(cell.row, cell.column, value);

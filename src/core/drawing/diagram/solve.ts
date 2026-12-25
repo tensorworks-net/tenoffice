@@ -105,7 +105,7 @@ function shrinkIn(sizer: Sizer, box: Box, targets: readonly Box[]): boolean {
 
 // Letters of one size become as small as the fullest of their boxes needs.
 function shrinkTogether(sizer: Sizer, group: readonly Box[], mayRun: boolean): boolean {
-  const start = Math.min(...group.map((box) => sizer.sizesOf(box).primary));
+  let start = Math.min(...group.map((box) => sizer.sizesOf(box).primary));
   const holds = (size: number): boolean => group.every((box) => sizer.fits(box, inProportion(sizer.sizesOf(box), size)));
   const limit = (size: number): void => {
     for (const box of group) {
@@ -114,11 +114,26 @@ function shrinkTogether(sizer: Sizer, group: readonly Box[], mayRun: boolean): b
       box.limits.set('secFontSz', secondary);
     }
   };
-  if (start <= LEAST || holds(start)) return false;
-  limit(largest(LEAST, start, (size) => {
+  const does = (size: number): boolean => {
     if (sizer.followsLetters && mayRun) { limit(size); sizer.run(); }
     return holds(size);
-  }));
+  };
+  if (start <= LEAST || holds(start)) return false;
+  // The rules are asked in their order: each goes as far as it may, or until there is room.
+  for (const { type = '', for: who = 'self', val, fact } of group[0]!.rules) {
+    if (who !== 'self') continue;
+    const least = Math.max(LEAST, Number(val) || LEAST), most = Number(fact);
+    if (isFont(type) && least < start) {
+      if (least === LEAST || does(least)) break;
+      limit(start = least);
+      sizer.run();
+    } else if ((type === 'w' || type === 'h') && most > 0 && group.some(({ raised }) => !raised.has(type))) {
+      for (const { raised } of group) raised.set(type, most);
+      sizer.run();
+      if (holds(start)) return true;
+    }
+  }
+  limit(largest(LEAST, start, does));
   return true;
 }
 

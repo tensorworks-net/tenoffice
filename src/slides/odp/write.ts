@@ -7,7 +7,7 @@ import { describeFonts } from '../../core/odf/fonts.ts';
 import { parseKept, restoreElements } from '../../core/odf/kept.ts';
 import { OdfOutput } from '../../core/odf/output.ts';
 import { keptPart, keptParts, writeSettings } from '../../core/odf/settings.ts';
-import { writeTableStyles } from '../../core/odf/tables.ts';
+import { writeTableStyles } from '../../core/odf/table-styles.ts';
 import { toLength } from '../../core/odf/values.ts';
 import { xml, type XmlElement } from '../../core/package/xml.ts';
 import { findDiagrams } from '../pptx/diagrams.ts';

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { paragraph, richText } from '../text/text.ts';
+import { paragraph, plainText, richText } from '../text/text.ts';
 import type { Change, ChangeOp } from './change.ts';
 import { Replica } from './replica.ts';
 
@@ -70,6 +70,32 @@ describe('refused are', () => {
   });
 });
 
+// If it only showed while they are done, all of the history would have to be gone through once more, whenever someone likes.
+describe('what is wrong with later operations is seen before the first is done:', () => {
+  const insert = { object: '/list#0/items', after: null, before: null, insert: ['x', 'y'] }, write = { object: '/body', after: null, before: [0, 0], write: [{ insert: 'abc' }] };
+  test.each([
+    ['nothing is there, and nothing comes', [write, { object: '/nothing', delete: [[0, 0, 1]] }]], // found by shared.fuzz.test.ts
+    ['more is deleted than came', [write, insert, { object: '/list#0/items', delete: [[2, 3, 2]] }]],
+    ['it is deleted elsewhere than it came', [insert, { object: '/list', delete: [[2, 1, 1]] }]],
+    ['it is formatted elsewhere', [insert, { object: '/body', format: [[2, 1], [0, 1]], props: { bold: true } }]],
+    ['it goes behind what came elsewhere', [write, { ...insert, after: [2, 2] }]],
+    ['a place is no element', [{ object: '/list', move: [[0, 0, 1]], after: [0, 1], before: null }, { object: '/list', delete: [[2, 1, 1]] }]],
+  ])('%s', (_, ops) => {
+    expect(reason(by(2, ops))).toMatch(/^(?!.*Error)/);
+  });
+
+  test('but what is right is taken', () => {
+    const right = [
+      insert, { object: '/list#0/items', delete: [[2, 1, 1]] }, write, { ...write, after: [2, 6], write: [{ insert: 'd' }] },
+      { object: '/body', delete: [[2, 4, 2], [2, 7, 1]] }, { object: '/body', format: [[2, 6], [0, 1]], props: { bold: true } },
+    ];
+    const me = new Replica(START, 1);
+    expect(me.merge([by(2, right)]).refused).toEqual([]);
+    expect(me.document.list[0]).toEqual({ name: 'a', items: ['y'] });
+    expect(plainText(me.document.body)).toMatch(/^cone/);
+  });
+});
+
 test('what someone could not know of when they made a change is refused by all, also by those who have it', () => {
   const [ann, bob] = [new Replica(START, 1), new Replica(START, 2)];
   ann.commit([{ path: ['list'], at: 0, remove: 0, insert: [{ name: 'new' }] }]);
@@ -93,6 +119,24 @@ test('an application can say what belongs where', () => {
   expect(reason(wrong)).toBeUndefined();
   expect(reason(wrong, { fits })).toMatch('list/*/name');
   expect(() => new Replica(START, { fits }).commit([{ path: ['list', 1, 'name'], set: 5 }])).toThrow(TypeError);
+});
+
+test('and what letters and paragraphs may look like', () => {
+  const fits = (place: readonly string[], value: unknown): boolean => place.join('/') !== 'body/props/size' || value === undefined || typeof value === 'number';
+  const format = (props: object): Change => by(2, [{ object: '/body', format: [[0, 0], [0, 0]], props }]), write = (props: object): Change => by(2, [{ object: '/body', after: null, before: [0, 0], write: [{ insert: 'x', props }] }]);
+  for (const say of [format, write]) expect([reason(say({ size: 'big' }), { fits }), reason(say({ size: 12 }), { fits })]).toEqual([expect.stringMatching('props/size'), undefined]);
+  // Null takes it away, but who writes something new has nothing to take away.
+  expect([reason(format({ size: null }), { fits }), reason(write({ size: null }), { fits })]).toEqual([undefined, expect.any(String)]);
+});
+
+test('it can also say that nothing may be missing from a list', () => {
+  const fits = (place: readonly string[], value: unknown): boolean => place.join('/') !== 'list/*' || value !== undefined;
+  const taken = by(2, [{ object: '/list', delete: [[0, 0, 1]] }]), moved = by(2, [{ object: '/list', move: [[0, 0, 1]], after: [0, 1], before: null }]);
+  for (const change of [taken, moved]) {
+    expect(reason(change)).toBeUndefined();
+    expect(reason(change, { fits })).toBe('None of list/* can be missing');
+  }
+  expect(reason(by(2, [{ object: '/list', after: null, before: [0, 0], insert: [{}] }]), { fits })).toBeUndefined();
 });
 
 test('a list may take the place of a property that was taken away', () => { // found by hostile.fuzz.test.ts

@@ -43,7 +43,7 @@ const ROUGHLY = 0.5;
 
 // Its margins, and what its line, shadow or glow need. That says as well how far a drawing reaches because it is turned,
 // which is worked out here anyway.
-function keptFree({ margin = NOTHING, overhang = NOTHING }: InlineDrawing, turn: number): Sides {
+export function keptFree({ margin = NOTHING, overhang = NOTHING }: InlineDrawing, turn: number): Sides {
   return turn ? margin : { top: margin.top + overhang.top, right: margin.right + overhang.right,
     bottom: margin.bottom + overhang.bottom, left: margin.left + overhang.left };
 }
@@ -130,9 +130,10 @@ export class Obstacles {
 
   reachBelow(y: number): boolean { return this.#inForce.some(({ box }) => bottomOf(box) > y + TOLERANCE); }
 
-  free(x: number, width: number, top: number, height: number, empty = false): ReturnType<typeof freeSpans> {
+  // Gaps under `narrowest` are left empty. Paragraphs with nothing in them make do with less.
+  free(x: number, width: number, top: number, height: number, narrowest: number, empty = false): ReturnType<typeof freeSpans> {
     return empty ? freeSpans(this.#inForce.filter(({ overEmpty }) => !overEmpty), x, width, top, height, NARROWEST_EMPTY)
-      : freeSpans(this.#inForce, x, width, top, height, NARROWEST);
+      : freeSpans(this.#inForce, x, width, top, height, narrowest);
   }
 
   // Where a line has to begin that is to have nothing beside it on one side or both.
@@ -165,9 +166,7 @@ const sameBox = (a: Rect, b: Rect): boolean => Math.abs(a.x - b.x) < 0.1 && Math
 export const overlaps = (a: Rect, b: Rect): boolean => overlapsVertically(a, b.y, b.height) && a.x < b.x + b.width - 0.01
   && a.x + a.width > b.x + 0.01;
 
-// Text does not go into a gap thinner than this. Word's own number is not known: it uses gaps of 58 points, not of 48.
-// Paragraphs with nothing in them make do with less: with 25 at least.
-const NARROWEST = 54, NARROWEST_EMPTY = 18;
+const NARROWEST_EMPTY = 18;                // 25 are enough for Word
 
 const bottomOf = (box: Rect): number => box.y + box.height;
 

@@ -314,8 +314,13 @@ test('what a file does not say that it does as today is done as of old', () => {
   const flags = (header: string): object => read(' a', header).settings.compatibility;
   expect(flags('')).toMatchObject({ doNotUseHTMLParagraphAutoSpacing: true, doNotBreakWrappedTables: true, splitPgBreakAndParaMark: true });
   expect(flags('')).not.toHaveProperty('doNotExpandShiftReturn');
-  expect(flags('\\nolead\\noxlattoyen\\htmautsp')).toMatchObject({ noLeading: true, doNotExpandShiftReturn: true, spaceForUL: true });
+  expect(flags('\\nolead\\noxlattoyen\\htmautsp')).toMatchObject({ noLeading: true, doNotExpandShiftReturn: true, balanceSingleByteDoubleByteWidth: true, spaceForUL: true });
   expect(Object.keys(flags('\\nolead\\noxlattoyen\\htmautsp'))).not.toContain('doNotUseHTMLParagraphAutoSpacing');
+});
+
+test('runs of blanks are widened, but not in files of Word 2002 and later', () => {
+  const isWidened = (header: string): boolean => 'balanceSingleByteDoubleByteWidth' in read(' a', header).settings.compatibility;
+  expect(['', '\\nolead', '\\dntblnsbdb', '\\stshfdbch0\\stshfloch0'].map(isWidened)).toEqual([true, true, false, false]);
 });
 
 test('the mark of a paragraph that says nothing of itself is not as the style has it', () => {

@@ -2,8 +2,10 @@ import { describe, expect, test } from 'vitest';
 import { outlineGroups } from '../layout/headings.ts';
 import { environment } from '../layout/testing.ts';
 import type { Workbook } from '../model.ts';
+import { clearFilter, filterColumn } from './filter.ts';
 import { addSubtotals, clearOutline, foldGroup, groupLines, removeSubtotals, showLevels } from './outline.ts';
 import { autofit, hideLines, setSize, showLines } from './sizes.ts';
+import { insertLines } from './structure.ts';
 import { after, at, cellsOf, sheet, workbook } from './testing.ts';
 
 const rows = (book: Workbook) => book.sheets[0]!.grid.rowInfos.map(({ at: first, count, info }) => [first, count, info]);
@@ -58,6 +60,15 @@ describe('subtotals', () => {
       A4: { value: 'East Total' }, B4: { formula: 'SUBTOTAL(4,B2:B3)' }, A7: { value: 'Grand Total' },
     });
   });
+  test('of thousands of groups, with formulas that follow', () => {
+    const list = Object.fromEntries(Array.from({ length: 3000 }, (_, i) => [
+      [`A${i + 1}`, `g${i}`], [`B${i + 1}`, i], [`C${i + 1}`, `=B${i + 1}*2`],
+    ]).flat());
+    const start = process.threadCpuUsage(), many = workbook([sheet('S', list)]);
+    const result = cellsOf(after(many, addSubtotals(many, at('A1:C3000', 'A1'), { by: 0, columns: [1], header: false })).sheets[0]!);
+    expect(process.threadCpuUsage(start).user / 1000).toBeLessThan(10_000); // about 500 ms; one group after the other a minute
+    expect(result).toMatchObject({ C5999: '=B5999*2', B6001: { formula: 'SUBTOTAL(9,B1:B6000)' } });
+  });
   test('not where cells are merged, or of columns outside', () => {
     const merged = workbook([{ ...book.sheets[0]!, merges: ['A2:A3'] }]);
     expect(addSubtotals(merged, at('A1:B4'), { by: 0, columns: [1] }).ops).toEqual([]);
@@ -84,6 +95,23 @@ describe('subtotals', () => {
 
 describe('sizes', () => {
   const book = workbook([sheet('S', { A1: 'wide enough to need more than usual', B2: { value: 'x', format: { font: { size: 30 } } } })]);
+  test('in a sheet that hides all rows it says nothing of', () => {
+    const book = workbook([{
+      ...sheet('S', { A1: 'n', A2: 1, A3: 2, A4: 3 }, { filter: { range: 'A1:A4' }, defaults: { zeroHeight: true } }),
+      grid: sheet('S', { A1: 'n', A2: 1, A3: 2, A4: 3 }).grid.edited({ rows: { height: 12 }, at: 0, count: 4 }),
+    }]);
+    const isSeen = (from: Workbook) => [0, 1, 2, 3, 4, 5].map((row) => {
+      const info = from.sheets[0]!.grid.row(row);
+      return info !== undefined && !info.hidden;
+    });
+    const plain = after(book, autofit(book, at('A1:A4'), 'rows', environment));
+    expect(isSeen(plain)).toEqual([true, true, true, true, false, false]);
+    const filtered = after(plain, filterColumn(plain, at('A1'), 0, { type: 'values', values: ['1', '3'] }));
+    expect(isSeen(filtered)).toEqual([true, true, false, true, false, false]);
+    expect(isSeen(after(filtered, clearFilter(filtered, at('A1'))))).toEqual([true, true, true, true, false, false]);
+    expect(isSeen(after(plain, insertLines(plain, at('A2'), 'rows')))).toEqual([true, true, true, true, true, false]);
+    expect(isSeen(after(plain, showLines(plain, at('A5:A6'), 'rows')))).toEqual([true, true, true, true, true, true]);
+  });
   test('set and hidden', () => {
     expect(after(book, setSize(book, at('A1:B1'), 'columns', 20)).sheets[0]!.grid.columnInfos).toEqual([{
       at: 0, count: 2, info: { width: 20, custom: true },

@@ -5,7 +5,7 @@ import type { TextStyle } from '../../core/text/layout.ts';
 import { isParagraph, type RichText } from '../../core/text/text.ts';
 import type { CellComment, Sheet, Workbook } from '../model.ts';
 import { parseCell } from '../refs.ts';
-import { anchorRect } from './drawings.ts';
+import { anchorRect } from './anchors.ts';
 import type { SheetEnvironment } from './environment.ts';
 import { cellRect, type SheetGeometry } from './geometry.ts';
 import { type Looks, looksOf } from './look.ts';

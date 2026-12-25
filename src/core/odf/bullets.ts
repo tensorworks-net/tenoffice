@@ -18,7 +18,7 @@ export const levelOf = (list: XmlElement | undefined, level: number): XmlElement
 const PICTURE = 0.8;                       // how high one is beside text
 
 // The bullet of a level, and the room for it, which comes on top of the paragraph's own indent.
-export function readBullet(level: XmlElement | undefined, input: Pick<OdfInput, 'file' | 'styles' | 'media'>): { readonly bullet: Bullet; readonly space: number; readonly width: number } | undefined {
+export function readBullet(level: XmlElement | undefined, input: Pick<OdfInput, 'file' | 'styles' | 'media'>): (ListRoom & { readonly bullet: Bullet }) | undefined {
   if (!level) return undefined;
   const { attributes } = level, look = child(level, 'style:text-properties')?.attributes ?? {}, place = child(level, 'style:list-level-properties');
   const aligned = child(place, 'style:list-level-label-alignment')?.attributes;
@@ -33,7 +33,7 @@ export function readBullet(level: XmlElement | undefined, input: Pick<OdfInput, 
   };
   let bullet: Bullet = { type: 'none' };
   if (level.name === 'text:list-level-style-bullet') {
-    const text = attributes['text:bullet-char'];
+    const text = withoutBats(attributes['text:bullet-char'], font);
     if (text) bullet = defined<Bullet>({ type: 'character', text, ...common });
   } else if (level.name === 'text:list-level-style-image') {
     const picture = input.media.add(input.file, attributes['xlink:href'], level);
@@ -47,14 +47,24 @@ export function readBullet(level: XmlElement | undefined, input: Pick<OdfInput, 
     const start = integer(attributes['text:start-value']), other = Object.keys(EAST_ASIAN).find((name) => entryOf(EAST_ASIAN, name) === format);
     bullet = defined<Bullet>({ type: 'number', scheme: other ?? (entryOf(NUMBERS, format) ?? 'arabic') + frame, start: start !== undefined && start !== 1 ? start : undefined, ...common });
   }
-  return { bullet, space, width };
+  return { bullet, space, width, ...(aligned && { aligned: true }) };
 }
+
+// The signs of StarBats, which went with StarOffice, are those of Windows' Latin letters where it is about bullets.
+const withoutBats = (text: string | undefined, font: string | undefined): string | undefined =>
+  (font?.toLowerCase() === 'starbats' ? text?.replace(/[\uf080-\uf0ff]/g, (sign) => new TextDecoder('windows-1252').decode(Uint8Array.of(sign.charCodeAt(0) & 0xff))) : text);
 
 export interface LevelLook {
   readonly bullet: Bullet | undefined;
   readonly space: number;
   readonly width: number;
   readonly textSize?: number | undefined;  // of the text beside it, for bullets with a size in points: here they have a share of that
+}
+
+export interface ListRoom {
+  readonly space: number;
+  readonly width: number;
+  readonly aligned?: boolean;              // said as the indents of paragraphs, which those that have their own do not take
 }
 
 // The room that a paragraph with a bullet has for it: how far that is from the edge, and the text's lines from there.
@@ -94,10 +104,18 @@ function writeBullet({ bullet = { type: 'none' }, space, width, textSize = 18 }:
 
 const isAbout = (value: number | undefined, other: number): boolean => value !== undefined && Math.abs(value - other) < 1.5;
 
+// LibreOffice's text begins where the room and both indents of the paragraph come together, and its next lines below that
+// only if the paragraph does not hang itself. Such a one hangs twice, for what comes from PowerPoint says it in the list and
+// the paragraph. The model has one place for all lines, that of the first. In our own files the paragraph says what is left
+// to add. In those of others, OpenOffice's before 3 and PowerPoint's, it may say the same as the list, and mean it once.
+const ADDING = /Tenoffice/, TOGETHER = /LibreOffice|Collabora/;
+
 // Where the lines of a paragraph are when its list has room for the bullet, into which only one that shows its bullet hangs.
-// What OpenOffice 2 wrote says it twice.
-export function withRoom(props: ParagraphProps, { space, width }: { readonly space: number; readonly width: number }, { repeatsRoom = false, hangs = true }: Pick<OdfInput, 'repeatsRoom'> & { readonly hangs?: boolean } = {}): ParagraphProps {
-  if (repeatsRoom && width && isAbout(props.indentStart, space + width) && isAbout(props.indentFirst, -width)) return props;
-  const start = round((props.indentStart ?? 0) + space + width), first = round((props.indentFirst ?? 0) - (hangs ? width : 0));
+export function withRoom(props: ParagraphProps, { space, width, aligned }: ListRoom, { generator }: { readonly generator: string }, hangs = true): ParagraphProps {
+  const { indentStart = 0, indentFirst = 0 } = props;
+  if (aligned) return { ...props, indentStart: props.indentStart ?? round(space + width), indentFirst: props.indentFirst ?? (hangs ? -width : 0) };
+  if (width && !ADDING.test(generator) && !TOGETHER.test(generator) && isAbout(props.indentStart, space + width) && isAbout(props.indentFirst, -width)) return props;
+  const isTwice = hangs && indentFirst < 0 && indentStart + indentFirst + space >= 0 && !ADDING.test(generator);
+  const start = round(indentStart + space + width + (isTwice ? indentFirst : 0)), first = round((isTwice ? 0 : indentFirst) - (hangs ? width : 0));
   return { ...props, ...((start || props.indentStart !== undefined) && { indentStart: start }), ...((first || props.indentFirst !== undefined) && { indentFirst: first }) };
 }

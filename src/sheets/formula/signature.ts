@@ -141,7 +141,7 @@ export const arrayNumbers: Param<number[]> = {
   convert: (result, at) => numbers.convert(result instanceof Reference && result.areas.some((area) => area.left < area.right)
     ? Matrix.column(result.areas.flatMap((area) => at.book.matrix(area).values)) : result, at),
 };
-// As `numbers`, but in ranges text is 0 and TRUE is 1.
+// As `numbers`, but in ranges text is 0 and TRUE is 1. In arrays Excel leaves out truth values.
 export const numbersA: Param<number[]> = {
   takes: 'range',
   convert: (result, at) => {
@@ -150,7 +150,7 @@ export const numbersA: Param<number[]> = {
     let failure: CellError | undefined;
     eachValue(result, at, (value) => {
       if (isError(value)) failure ??= value;
-      else list.push(typeof value === 'number' ? value : value === true ? 1 : 0);
+      else if (typeof value !== 'boolean' || result instanceof Reference) list.push(typeof value === 'number' ? value : value === true ? 1 : 0);
     });
     return failure ?? list;
   },

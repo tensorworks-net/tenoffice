@@ -126,7 +126,7 @@ export class ShapeTextReader {
     if (list) {
       const found = isNumbered(numberingOf(style, this.#input) ?? this.#options.numbering?.(list.level), this.#input) ? readBullet(levelOf(list.style, list.level), this.#input) : undefined;
       const { indentStart, indentFirst } = this.#options.indents?.(list.level) ?? {}, lined = { ...(indentStart !== undefined && { indentStart }), ...(indentFirst !== undefined && { indentFirst }), ...props };
-      props = found ? withRoom(lined, found, { ...this.#input, hangs: list.bullet && found.bullet.type !== 'none' }) : lined;
+      props = found ? withRoom(lined, found, this.#input.file, list.bullet && found.bullet.type !== 'none') : lined;
       const level = Math.min(list.level, 8), bullet = this.#numbers.next(level, (list.bullet && found?.bullet) || { type: 'none' }, list.start);
       props = { ...props, ...(bullet && { bullet }), ...(level && { level }) };
     } else {

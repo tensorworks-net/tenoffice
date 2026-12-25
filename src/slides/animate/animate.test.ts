@@ -189,9 +189,9 @@ test('a shape that plays something when it is clicked', () => {
 });
 
 test('films play by command', () => {
-  const play = (text: string): TimeNode => effect('clickEffect', [{ type: 'command', command: { type: 'call', text }, duration: 1, fill: 'hold', target }]);
+  const play = (text: string): TimeNode => effect('clickEffect', [{ type: 'command', command: { type: 'call', text }, duration: 10, fill: 'hold', target }]);
   const all = withTiming(main(click([0, play('playFrom(2.0)')]), click([0, play('togglePause')]))), slide = all.slides[0]!;
-  expect(slideAt(all, slide, 1, 3).media).toEqual({ 2: { playing: true, at: 5 } });
+  expect(slideAt(all, slide, 1, 3).media).toEqual({ 2: { playing: true, at: 5, length: 10 } });
   expect(slideAt(all, slide, 2, 3).media['2']).toMatchObject({ playing: false });
 });
 

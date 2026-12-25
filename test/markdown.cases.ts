@@ -2,7 +2,7 @@
 // Every one that comes out different is printed. The files are in specs/markdown of the lab.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { markdownToHtml } from '../src/word/markdown/html.ts';
+import { markdownToHtml } from '../src/core/markdown/html.ts';
 import { LAB } from '../tools/corpus/source.ts';
 
 interface Example { readonly number: number; readonly section: string; readonly markdown: string; readonly html: string }

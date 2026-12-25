@@ -4,6 +4,7 @@ import { applyAll, type Op } from '../src/core/document/op.ts';
 import { decodeChanges, encodeChanges } from '../src/core/edit/binary/index.ts';
 import type { Change } from '../src/core/edit/change.ts';
 import { Replica } from '../src/core/edit/replica.ts';
+import { compare } from '../src/core/edit/versions.ts';
 import { paragraph, plainText, richText } from '../src/core/text/text.ts';
 import { SharedWorkbook } from '../src/sheets/edit/index.ts';
 import { workbook } from '../src/sheets/edit/testing.ts';
@@ -32,12 +33,6 @@ const LINE = 'The quick brown fox jumps over the lazy dog and runs into the wood
 const pages = () => ({ body: richText(Array.from({ length: 10_000 }, () => paragraph(LINE))) });
 const body = (...delta: object[]): Op => ({ path: ['body'], delta: delta as never });
 
-function typed(count: number, at = 750_000): Replica<ReturnType<typeof pages>> {
-  const me = new Replica(pages(), 1);
-  for (let i = 0; i < count; i++) me.commit([body({ retain: at + i }, { insert: 'x' })]);
-  return me;
-}
-
 measure('typing 1,000 characters into 500 pages', () => new Replica(pages(), 1), (me) => {
   for (let i = 0; i < 1000; i++) me.commit([body({ retain: 750_000 + i }, { insert: 'x' })]);
   return 1000;
@@ -63,8 +58,8 @@ function crowd(): Change[] {
   return changes;
 }
 
-measure('merging 100,000 changes', crowd, (changes) => void new Replica(pages(), 99).merge(changes));
-measure('merging 1,000 changes, one by one', () => ({ me: new Replica(pages(), 99), changes: typed(1000).changes() }), ({ me, changes }) => {
+measure('merging 100,000 letters that came one by one', crowd, (changes) => void new Replica(pages(), 99).merge(changes));
+measure('merging 1,000 changes, one by one', () => ({ me: new Replica(pages(), 99), changes: crowd().slice(0, 1000) }), ({ me, changes }) => {
   for (const change of changes) me.merge([change]);
   return changes.length;
 });
@@ -76,6 +71,32 @@ measure('two people typing 2,000 letters each, who hear of every one', () => [ne
   return 4000;
 });
 
+// The same as a history: each letter knows one more of the other's. Stretches have a thousand letters at most.
+function conversation(letters: number): Change[] {
+  const changes: Change[] = [];
+  for (let i = 0; i < letters; i += 1000) for (const client of [1, 2]) {
+    const other = 3 - client, at = client * 500_000, knows = i + client - 1; // the first begins
+    changes.push({
+      client, seq: i + 1, after: knows ? { [other]: knows } : {},
+      ops: [{ object: '/body', after: i ? [client, i] : [0, at - 1], before: [0, at], write: [{ insert: 'x' }] }],
+      typed: 'x'.repeat(999), heard: Array.from({ length: 999 }, (_, j) => [j, other, knows + j + 1] as const),
+    });
+  }
+  return changes;
+}
+measure('opening that with 50,000 letters by each', () => encodeChanges(conversation(50_000)), (bytes) => {
+  const me = new Replica(pages(), 99), { refused } = me.merge(decodeChanges(bytes));
+  if (refused.length || me.incomplete || me.version[2] !== 50_000) throw new Error('not all of it was taken');
+  return 100_000;
+});
+measure('what has changed since its middle, and by whom', () => {
+  const me = new Replica(pages(), 99);
+  me.merge(conversation(50_000));
+  return [me.at({ 1: 25_000, 2: 25_000 }), me] as const;
+}, ([then, now]) => {
+  if (compare(then, now).length !== 2) throw new Error('two people wrote');
+});
+
 // Each letter before the one before it, as when lines are added at the top of a list.
 const backwards = (client: number): Change[] => Array.from({ length: 10_000 }, (_, i) =>
   ({ client, seq: i + 1, after: {}, ops: [{ object: '/body', after: [0, 9], before: i ? [client, i] : [0, 10], write: [{ insert: 'x' }] }] }));
@@ -83,8 +104,8 @@ measure('merging 20,000 letters that two wrote backwards at the same place', () 
   new Replica(pages(), 99).merge(changes);
   return changes.length;
 });
-measure('writing 100,000 changes', crowd, (changes) => void encodeChanges(changes));
-measure('reading 100,000 changes', () => encodeChanges(crowd()), (bytes) => void decodeChanges(bytes));
+measure('writing them', crowd, (changes) => void encodeChanges(changes));
+measure('reading them', () => encodeChanges(crowd()), (bytes) => void decodeChanges(bytes));
 
 // ---- workbooks ----
 

@@ -1,6 +1,6 @@
 // Where something that floats goes: from what its anchor says to a place on the page.
 import type { Rect } from '../../core/paint/scene.ts';
-import type { Anchor, AnchorPosition, SectionProps } from '../model.ts';
+import type { Anchor, AnchorPosition, InlineDrawing, SectionProps } from '../model.ts';
 
 // What positions can be relative to, all in the same coordinates. In a table's cell, page and margin are the cell's.
 export interface Surroundings {
@@ -97,4 +97,17 @@ export function anchoredSize(anchor: Anchor, own: { readonly width: number; read
   const part = (size: Anchor['width'], table: typeof HORIZONTAL, length: number) =>
     size?.percent ? table[size.relativeTo as Relation]?.(at)[1] * size.percent || length : length;
   return { width: part(anchor.width, HORIZONTAL, own.width), height: part(anchor.height, VERTICAL, own.height) };
+}
+
+// For files that cannot say shares of a page: the size and the place in points that they come to on the pages of this section.
+export function inLengths(embed: InlineDrawing, section: SectionProps): InlineDrawing {
+  const { anchor, drawing } = embed, { frame } = drawing, { width, height, marginLeft, marginRight } = section;
+  if (!anchor || !frame || [anchor.x, anchor.y, anchor.width, anchor.height].every((one) => one?.percent === undefined)) return embed;
+  const top = Math.abs(section.marginTop), below = Math.abs(section.marginBottom);
+  const margin = { x: marginLeft, y: top, width: width - marginLeft - marginRight, height: height - top - below };
+  const at: Surroundings = { page: { x: 0, y: 0, width, height }, margin, column: margin, paragraph: margin };
+  const inPoints = ({ percent, ...position }: AnchorPosition, table: typeof HORIZONTAL): AnchorPosition =>
+    (percent === undefined ? position : { ...position, offset: percent * table[position.relativeTo](at)[1] });
+  return { ...embed, anchor: { ...anchor, x: inPoints(anchor.x, HORIZONTAL), y: inPoints(anchor.y, VERTICAL) },
+    drawing: { ...drawing, frame: { ...frame, ...anchoredSize(anchor, frame, at) } } };
 }

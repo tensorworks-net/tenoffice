@@ -15,7 +15,11 @@ calculating from scratch.
 - [x] R1C1, in INDIRECT and ADDRESS
 - [x] Sums of thousands of terms, functions within functions far deeper than the 64 of Excel. What is nested too deep to be read is refused as wrong, not a crash
 - [ ] Names that mean the sheet they are used in (`!$A$1`), and LibreOffice's names relative to the sheet
-- [ ] Formulas typed in another language: function names, separators and decimal commas are Excel's English ones
+- [x] Formulas typed and shown in German and French (`locales/`, loaded on request): function names, TRUE and FALSE, errors, parts of tables, separators, decimal commas, the
+  separators in arrays. English names are understood there as well. For other languages only the separators
+- [~] 83 of the 580 German names and 97 of the French ones are from knowledge alone, no document at hand has them: PROGNOSE.ETS*, REGEX*, `.N`/`.P` variants and other late ones;
+  also that French arrays have `\` between columns
+- [ ] In a formula in another language these stay English: Z1S1 and L1C1, date codes in TEXT (`"JJJJ"`), the words of CELL and INFO, names and descriptions of arguments
 
 ## OpenFormula (`openformula.ts`)
 
@@ -33,7 +37,7 @@ calculating from scratch.
 - [~] Dates in text are read in the American order, whatever language the workbook has
 - [-] "Transition formula evaluation" of Lotus 1-2-3 (text counts as 0, a blank is equal to a space). Files that ask for it get Excel's usual results
 
-## Compiling (`compile.ts`, `signature.ts`, `key.ts`)
+## Compiling (`compile.ts`, `operators.ts`, `call.ts`, `signature.ts`, `key.ts`)
 
 - [x] Functions declare what they take. That decides about conversion, single values and arrays, counts of arguments and what is calculated only if it is needed
 - [x] Implicit intersection in formulas of before arrays spilled, array formulas, formulas that spill
@@ -78,8 +82,13 @@ calculating from scratch.
 - [~] For columns that almost depend on others the noise in the last digits is not the same as Excel's
 - [~] With rates next to nothing (`FV(1E-15,…)`) the results are right, Excel's are not
 - [x] Payments, rates, depreciation, bonds and coupons in all five ways of counting days
-- [~] FORECAST.ETS and the like: start values and weights are found in another way than Excel's, results can differ in the third digit
-- [~] GETPIVOTDATA reads what the pivot table shows in its cells. What it does not show, or shows in groups, is `#REF!`. It follows edits in the pivot table where the reader knows its range (not yet in xls: there it follows only the cell it names)
+- [x] FORECAST.ETS without seasons: forecasts, how far off they may be and weights are Excel's to 10 digits, in the one series with Excel's own results at hand (`forecast.test.ts`)
+- [~] FORECAST.ETS with seasons: how the seasons go on, the confidence interval, the statistics (over the last season) and months as steps are Excel's; what it starts with and its way
+  to the weights are not known. Of four series with Excel's results three are forecast within 1.5%, the fourth, which has hardly any season, is up to 20% off. The interval and
+  the statistics follow from that and can be off by a multiple. FORECAST.ETS.STAT without seasons is over all values, which is a guess
+- [x] GETPIVOTDATA (`functions/pivot.ts`): fields and items, grand totals, subtotals, several values, items that are dates or numbers, groups of dates, numbers and items. What the pivot
+  table does not show is `#REF!`. It follows edits in the pivot table, in xls too
+- [~] GETPIVOTDATA, not proven by a file of Excel's: an inner item that is in several lines is `#REF!`; hours, minutes and seconds are asked for by their number; groups of numbers by their lower bound
 - [x] TEXT with all number formats, TEXTSPLIT, REGEXTEST, REGEXEXTRACT, REGEXREPLACE
 - [~] Regular expressions are JavaScript's, not PCRE2: possessive quantifiers and recursion are missing. A bad pattern can take long
 - [-] Regular expressions in criteria, which LibreOffice allows if a document says so
@@ -94,4 +103,5 @@ calculating from scratch.
 - [x] In a half-typed formula: the function and argument at the cursor, what a name could go on with (functions, names, tables, columns), the places to be colored
 - [x] Whether a formula that was typed gives several values, and has to be marked as one that spills
 - [x] Names, arguments and a few words about each function, without loading the functions. English only
-- [ ] Following a calculation step by step
+- [x] What users call "Formula Auditing" and "What-If Analysis", as an entry of its own (`analysis/`): what a cell uses and is used by, level by level; where an error comes from; a
+  formula evaluated step by step (`stepsOf`); goal seek (`seekGoal`); making a data table (`insertDataTable`); error checking with Excel's rules over a whole workbook (`findProblems`)

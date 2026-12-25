@@ -63,6 +63,15 @@ test('what the automatic style of a shape says of its text counts for nothing, b
   expect(base).toEqual({ paragraph: { lineHeight: 'size' } });
 });
 
+test('draw:text-style-name says what the height of lines depends on, over the style of the shape', async () => {
+  const automatic = ['true', 'false'].map((value) => `<style:style style:name="${value}" style:family="paragraph"><style:paragraph-properties style:font-independent-line-spacing="${value}"/></style:style><style:style style:name="shape-${value}" style:family="graphic"><style:paragraph-properties style:font-independent-line-spacing="${value}"/></style:style>`).join('');
+  const heightOf = async (shape: string, words: string) => {
+    const [, base] = firstText(await fodp.read!(file(automatic, `<draw:frame draw:style-name="shape-${shape}" draw:text-style-name="${words}" svg:x="1cm" svg:y="1cm" svg:width="8cm" svg:height="4cm"><draw:text-box><text:p>a</text:p></draw:text-box></draw:frame>`)));
+    return (base as TextLevel | undefined)?.paragraph?.lineHeight;
+  };
+  expect([await heightOf('false', 'true'), await heightOf('true', 'false'), await heightOf('true', 'none')]).toEqual(['size', 'fonts', 'size']);
+});
+
 // As in Blue_Curve.otp, whose numbers stand at the right in 14 points, and as LibreOffice shows it for every class of placeholder.
 test('draw:text-style-name counts for footers and numbers of slides, and for nothing else', async () => {
   const automatic = `<style:style style:name="words" style:family="paragraph"><style:paragraph-properties fo:text-align="end"/><style:text-properties fo:font-size="14pt"/></style:style>
@@ -114,4 +123,15 @@ test('files of OpenOffice 2 have bullets only where a paragraph asks for them, o
   const bulletIn = async (generator: string): Promise<unknown> => { const [block] = firstText(await fodp.read!(file(list, shapes, generator))); return block && 'props' in block && 'bullet' in block.props ? block.props.bullet?.type : undefined; };
   expect(await bulletIn('OpenOffice.org/2.0$Linux OpenOffice.org_project/680m1$Build-8990')).toBeUndefined();
   expect(await bulletIn('OpenOffice.org/3.0$Unix OpenOffice.org_project/300m9$Build-9358')).toBe('character');
+});
+
+test('the text of a list begins where the room of the list and both indents of its paragraph come together', async () => {
+  const styles = '<text:list-style style:name="L"><text:list-level-style-bullet text:level="1" text:bullet-char="•"><style:list-level-properties text:min-label-width="1cm"/></text:list-level-style-bullet></text:list-style>'
+    + '<style:style style:name="P" style:family="paragraph"><style:paragraph-properties fo:margin-left="1cm" fo:text-indent="-1cm"/></style:style>';
+  const shape = '<draw:frame svg:width="9cm" svg:height="9cm"><draw:text-box><text:list text:style-name="L"><text:list-item><text:p text:style-name="P">One</text:p></text:list-item></text:list></draw:text-box></draw:frame>';
+  const places = await Promise.all(['LibreOffice/26.8', 'MicrosoftOffice/16.0'].map(async (generator) => {
+    const [block] = firstText(await fodp.read!(file(styles, shape, generator))), { indentStart = 0, indentFirst = 0 } = (block as Paragraph).props;
+    return [Math.round(indentStart), Math.round(indentFirst)];
+  }));
+  expect(places).toEqual([[28, -28], [28, -28]]);
 });

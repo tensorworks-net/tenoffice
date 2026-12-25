@@ -415,6 +415,9 @@ describe('hyphenation', () => {
   test('breaks a word where the dictionary allows', () => {
     expect(texts(layout('one wonderful', 45, { hyphenate }))).toEqual(['one wond-', 'erful']);
   });
+  test('short words too: Word has БЫ-ЛО', () => {
+    expect(texts(layout('one было', 35, { hyphenate: (word) => (word === 'было' ? [2] : []) }))).toEqual(['one бы-', 'ло']);
+  });
   test('leaves it whole if little stays empty', () => {
     const at = (zone: number) => texts(layout('one wonderful', 45, { hyphenate, hyphenation: { zone } }));
     expect(at(30)).toEqual(['one wond-', 'erful']);                 // 'one' ends 30 before the end

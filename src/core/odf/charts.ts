@@ -220,7 +220,7 @@ class ChartReader {
 
   #dataTable(element: XmlElement): DataTable {
     const properties = this.#properties(element), shown = (name: string): boolean => (properties[`loext:show-${name}`] ?? properties[`chart:show-${name}`]) === 'true';
-    return defined<DataTable>({ horizontalBorder: shown('horizontal-border'), verticalBorder: shown('vertical-border'), outline: shown('outline'), keys: shown('keys'), ...this.#look(element), ...this.#text(element) });
+    return defined<DataTable>({ horizontalBorder: shown('horizontal-border'), verticalBorder: shown('vertical-border'), outline: shown('outline'), keys: shown('keys'), ...this.#look(element, { line: 'solid', look: OUTLINED }), ...this.#text(element) });
   }
 
   // What was drawn on it, beside the plot area.
@@ -419,7 +419,7 @@ class ChartReader {
     return defined<DataLabels>({
       showValue: shown === 'value' || shown === 'value-and-percentage', showPercent: shown?.includes('percentage') ? true : undefined, showCategory: text ? true : undefined, showSeries: series ? true : undefined,
       showLegendKey: properties['chart:data-label-symbol'] === 'true' ? true : undefined, position: POSITIONS.read(properties['chart:label-position']),
-      separator: textContent(child(separator, 'text:p')) || ' ', format: format === 'General' ? undefined : format, font, body, ...look,
+      separator: child(separator, 'text:p', 'text:line-break') ? '\n' : textContent(child(separator, 'text:p')) || ' ', format: format === 'General' ? undefined : format, font, body, ...look,
     });
   }
 

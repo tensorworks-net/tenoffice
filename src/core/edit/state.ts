@@ -96,11 +96,14 @@ export function formatting(run: ItemRun): Formatting | undefined {
   if (!run.state?.unshown) return undefined;
   const { unshown, ...state } = run.state;
   run.state = state;
+  return formattingOf(unshown.map((key) => [key, inForce(state.formats!.get(key)!).value]));
+}
+
+export function formattingOf(values: Iterable<readonly [key: string, value: unknown]>): Formatting {
   const props: Record<string, unknown> = {}, paragraph: Record<string, unknown> = {};
-  for (const key of unshown) {
-    const value = inForce(state.formats!.get(key)!).value ?? null;
-    if (key.startsWith('¶')) setEntry(paragraph, key.slice(1), value);
-    else setEntry(props, key, value);
+  for (const [key, value] of values) {
+    if (key.startsWith('¶')) setEntry(paragraph, key.slice(1), value ?? null);
+    else setEntry(props, key, value ?? null);
   }
   return { props, paragraph };
 }

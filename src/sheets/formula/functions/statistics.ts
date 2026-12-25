@@ -1,17 +1,23 @@
 // Statistics on lists of numbers: averages, ranks, how lists go together, regressions. Distributions are elsewhere.
 import type { CellError } from '../../model.ts';
 import {
-  arrayNumbers, type At, eachValue, firstOf, type Functions, fn, integer, logical, matrix, number, numbers, numbersA, omittable, optional, type Param, raw, sortedNumbers, totals, variadic, variadicAt,
+  arrayNumbers, type At, dereference, eachValue, firstOf, type Functions, fn, integer, logical, matrix, number, numbers, numbersA, omittable, optional, type Param, raw, sortedNumbers, totals, variadic, variadicAt,
 } from '../signature.ts';
 import { toNumber } from '../coerce.ts';
-import { DIV0, eachPair, isError, Matrix, NA, NUM, REF, type Result, type Value } from '../values.ts';
+import { DIV0, eachPair, isError, Matrix, NA, NUM, REF, Reference, type Result, VALUE, type Value } from '../values.ts';
 import { type Grid, numbersOf, transpose } from './linear.ts';
 import { fit } from './regression.ts';
 import * as series from './series.ts';
 
 const of = (summary: (list: readonly number[]) => Result) => variadic([], numbers, (...lists) => summary(lists.length === 1 ? lists[0]! : lists.flat()));
-// Of these not even a number in quotes counts.
-const list: Param<number[]> = { ...arrayNumbers, convert: (result, at) => (typeof result === 'string' ? [] : arrayNumbers.convert(result, at)) };
+// What is one value has to be a number for these, also if it is in a cell.
+const list: Param<number[]> = {
+  ...arrayNumbers,
+  convert: (result, at) => {
+    const one = result instanceof Reference ? dereference(result, at) : result;
+    return typeof one === 'string' || one === null ? VALUE : arrayNumbers.convert(result, at);
+  },
+};
 const ofLists = (summary: (list: readonly number[]) => Result) => variadic([], list, (...lists) => summary(lists.flat()));
 const ofA = (summary: (list: readonly number[]) => Result) => variadic([], numbersA, (...lists) => summary(lists.flat()));
 const deviation = (sample: boolean) => (list: readonly number[]) => series.deviation(list, sample);
@@ -69,8 +75,7 @@ interface Data { readonly ys: number[]; readonly xs: Grid; readonly variables: n
 // The known values, one row for each. Where the ys are a row, the variables are rows too.
 function dataOf(ys: Matrix, xs: Matrix | undefined, logarithmic: boolean): Data | CellError {
   const known = numbersOf(ys.stored()), given = xs && numbersOf(xs.stored());
-  if (isError(known)) return known;
-  if (isError(given)) return given;
+  if (isError(known) || isError(given)) return VALUE; // whatever the error was
   let list = known.flat();
   if (logarithmic) {
     if (list.some((value) => value <= 0)) return NUM;
@@ -105,7 +110,7 @@ const regression = (logarithmic: boolean) => fn([matrix, omittable(matrix), omit
   ]);
 });
 
-const prediction = (logarithmic: boolean) => fn([matrix, omittable(matrix), omittable(matrix), omittable(firstOf(logical))], (ys, xs, wanted = xs, constant = true) => {
+const prediction = (logarithmic: boolean) => fn([matrix, omittable(matrix), omittable(matrix), omittable(logical)], (ys, xs, wanted = xs, constant = true) => {
   const data = dataOf(ys, xs, logarithmic);
   if (isError(data)) return data;
   const { factors } = fit(data.ys, data.xs, constant);

@@ -58,6 +58,12 @@ test('only what changed is painted again', () => {
   expect(paintShapes(before, slideOf(before), ['3'], environment)).toEqual([second]);
 });
 
+test('the background stays the same item while shapes change', () => {
+  const [before] = paint(withShapes(box('2', { fill: red }))), [after] = paint(withShapes(box('2')));
+  expect(before!.source).toBe('background');
+  expect(after).toBe(before);
+});
+
 test('empty placeholders are seen only by those who edit', () => {
   expect(texts(paint(blank))).toEqual([]);
   expect(texts(paintSlide(blank, slideOf(blank), { ...environment, prompts: true })).join(' ')).toBe('Click to add title Click to add subtitle');

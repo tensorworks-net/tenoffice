@@ -5,9 +5,9 @@ import { entryOf } from '../entries.ts';
 import { isRichText, type Block, type Embed, type Inline, type Paragraph } from '../text/text.ts';
 import { birthOf, isObjectId, isPlainObject, opLength, type Change, type ChangeOp, type ObjectId, type Version } from './change.ts';
 import type { History } from './history.ts';
-import { BASE, type Id } from './sequence.ts';
+import { BASE, type Id, type IdRange } from './sequence.ts';
 import type { CellsOp, ItemRun, Order } from './state.ts';
-import { areLetters, writingOf } from './typing.ts';
+import { areLetters, lengthOf, writingOf } from './typing.ts';
 
 type UndoOp = Extract<ChangeOp, { undo: unknown }>;
 
@@ -93,10 +93,11 @@ function hasShape(value: unknown, shape: Shape): boolean {
 }
 
 const INSERTION: Shape = [
-  ['insert', (value) => (typeof value === 'string' ? value !== '' : isEmbed(value))], ['props', isMaybe(isRecord)], ['paragraph', isMaybe(isRecord)],
+  ['insert', (value) => (typeof value === 'string' ? value !== '' : isEmbed(value))], ['props', isMaybe(isRecord)],
+  ['paragraph', isMaybe(isRecord)],
 ];
 const isEnds: Test = (value) => Array.isArray(value) && value.length === 2 && isId(value[0]) && isId(value[1]);
-const isChangeRange: Test = (value) => Array.isArray(value) && value.length === 3 && isCount(value[0]) && isCount(value[1]) && isCount(value[2]);
+const isChangeRange: Test = (value) => Array.isArray(value) && value.length === 3 && [value[0], value[1], value[2]].every(isCount);
 const isCellChange: Test = (value) => Array.isArray(value) && value.length === 3 && isId(value[0]) && isId(value[1]) && isRecord(value[2]);
 const isName: Test = (value) => isObjectId(value) && (value.length < DEEPEST || value.split(/[/#]/).length < DEEPEST);
 const OBJECT = ['object', isName] as const, GAP = [OBJECT, ['after', isIdOrEnd], ['before', isIdOrEnd]] as const;
@@ -190,21 +191,19 @@ const GOES_INTO: readonly (readonly [own: string, kinds: readonly Kind[]])[] = [
 // Whether a change that is not malformed says what its maker could say, knowing what they did. Everything it builds on is
 // there. What refers to something that it brings in itself cannot be told before that is there: `misfitOp` can then.
 export function misfit(change: Change, past: Past): string | undefined {
-  const start = past.history().endOf(change.client, change.seq - 1) + 1;
-  let counter = start;
-  for (const op of change.ops) {
-    const reason = misfitOp(op, counter, change, past, start);
+  let counter = past.history().endOf(change.client, change.seq - 1) + 1;
+  for (const [i, op] of change.ops.entries()) {
+    const reason = misfitOp(op, counter, change, past, change.ops.slice(0, i));
     if (reason) return reason;
     counter += opLength(op);
   }
   return undefined;
 }
 
-// `first`: the counter of the operation. `ahead`: that of the first one of the change, if those before this one have not
-// been done yet.
-export function misfitOp(op: ChangeOp, first: number, change: Change, past: Past, ahead = Infinity): string | undefined {
+// `first`: the counter of the operation. `pending`: those of the change before this one, if they have not been done yet.
+export function misfitOp(op: ChangeOp, first: number, change: Change, past: Past, pending: readonly ChangeOp[] = []): string | undefined {
   if ('undo' in op) return misfitUndo(op, change, past);
-  const history = past.history(), { client } = change, isAhead = ahead < Infinity;
+  const history = past.history(), { client } = change, ahead = first - lengthOf(pending);
   const knows = ([other, counter]: Id): boolean =>
     other === BASE || counter <= (other === client ? first - 1 : history.endOf(other, history.knownBy(change, other)));
   const isYetToCome = ([other, counter]: Id): boolean => other === client && counter >= ahead;
@@ -212,8 +211,8 @@ export function misfitOp(op: ChangeOp, first: number, change: Change, past: Past
   const birth = birthOf(op.object);
   if (birth && !knows(birth)) return `Whoever made it could not know of ${op.object}`;
   if (birth && isYetToCome(birth)) return undefined;
-  const kind = past.kindOf(op.object);
-  if (kind === 'nothing' && isAhead && change.ops[0] !== op) return undefined;
+  let kind = past.kindOf(op.object);
+  if (kind === 'nothing' && pending.some((one) => 'insert' in one && one.object === op.object)) kind = 'list';
   if (!kind || !GOES_INTO.find(([own]) => Object.hasOwn(op, own))![1].includes(kind)) {
     return !kind || kind === 'nothing' ? `${op.object} is not there` : `${op.object || 'The document'} is of another kind (${kind})`;
   }
@@ -223,43 +222,66 @@ export function misfitOp(op: ChangeOp, first: number, change: Change, past: Past
   if ('key' in op) return misfitKey(op, kind, past);
   if ('cells' in op) {
     if (op.cells.some(([row, column]) => !knows(row) || !knows(column))) return 'It is about cells that whoever made it could not know of';
-    return isAhead && op.cells.some(([row, column]) => isYetToCome(row) || isYetToCome(column)) ? undefined : past.misfitCells(op);
+    return op.cells.some(([row, column]) => isYetToCome(row) || isYetToCome(column)) ? undefined : past.misfitCells(op);
   }
   const { sequence, elements } = past.order(op.object);
+  // Some of a range, or all, may be what the change brings in itself.
+  const isThere = ([other, counter, length]: IdRange, isFit?: (run: ItemRun) => boolean): boolean => {
+    const old = other === client ? Math.min(Math.max(ahead - counter, 0), length) : length;
+    return (!old || sequence.has([other, counter, old], isFit as never)) &&
+      (old === length || bringIn(pending, op.object, counter + old - ahead, length - old, !isFit));
+  };
   if ('format' in op) {
     const [from, to] = op.format;
     if (!knows(from) || !knows(to)) return 'It formats what whoever made it could not know of';
+    if (!isThere([...from, 1]) || !isThere([...to, 1])) return 'It formats what is not there';
     if (isYetToCome(from) || isYetToCome(to)) return undefined;
-    const isThere = sequence.has([...from, 1]) && sequence.has([...to, 1]) && sequence.orderOf(from) <= sequence.orderOf(to);
-    return isThere ? undefined : 'It formats what is not there';
+    return sequence.orderOf(from) <= sequence.orderOf(to) ? undefined : 'It formats from the end to the beginning';
   }
   if ('delete' in op || 'move' in op) {
     const isElement = (run: ItemRun): boolean => !run.state?.element; // and not only a place where one has been moved to
     for (const range of 'delete' in op ? op.delete : op.move) {
-      const [other, counter, length] = range, last: Id = [other, counter + length - 1];
-      if (!knows(last)) return 'It is about what whoever made it could not know of';
-      if (!isYetToCome(last) && !sequence.has(range, isElement as never)) return 'It is about what is not there';
+      const [other, counter, length] = range;
+      if (!knows([other, counter + length - 1])) return 'It is about what whoever made it could not know of';
+      if (!isThere(range, isElement)) return 'It is about what is not there';
     }
   }
   if ('delete' in op) return undefined;
   if ('add' in op && op.add > elements.limit!) return 'There is no room for so much';
   const { after, before } = op;
   if ((after && !knows(after)) || (before && !knows(before))) return 'It goes to where whoever made it could not know of';
-  if ((after && isYetToCome(after)) || (before && isYetToCome(before))) return undefined;
-  return [after, before].every((id) => !id || sequence.has([...id, 1])) ? undefined : 'It goes to something that is not there';
+  return [after, before].every((id) => !id || isThere([...id, 1])) ? undefined : 'It goes to something that is not there';
+}
+
+// Whether some operations bring these elements into a sequence, counted from the first that they bring in anywhere. Places
+// that something is moved to are none, but one can go beside them.
+function bringIn(ops: readonly ChangeOp[], object: ObjectId, from: number, length: number, withPlaces: boolean): boolean {
+  let start = 0;
+  for (const op of ops) {
+    const end = start + opLength(op), isRight = 'after' in op && op.object === object && (withPlaces || !('move' in op));
+    if (isRight && from >= start && from < end) {
+      length -= end - from;
+      from = end;
+    }
+    start = end;
+  }
+  return length <= 0;
 }
 
 // Whoever undoes an undoing undoes that too, and so on. That has an end, or a change could be on its way for ever.
-const MOST_UNDOINGS = 100;
+const MOST_UNDOINGS = 500;
 
 function misfitUndo(op: UndoOp, change: Change, past: Past): string | undefined {
   const history = past.history();
   for (const [client, seq, count] of op.undo) {
     const isOwn = client === change.client, last = seq + count - 1;
-    if (last > (isOwn ? change.seq - 1 : history.knownBy(change, client)) || !history.of(client, last)) return 'It undoes what has not been done';
+    const known = isOwn ? change.seq - 1 : history.knownBy(change, client);
+    if (last > known || !history.of(client, last)) return 'It undoes what has not been done';
     if (!isOwn && !past.mayUndo(change.client, client)) return `It undoes what ${client} has done`;
   }
-  return history.depthOf(op.undo) > MOST_UNDOINGS ? 'It undoes too much undoing' : undefined;
+  // Nobody gets away from being undone by going as far as they can.
+  const isOwn = op.undo.every(([client]) => client === change.client);
+  return isOwn && history.depthOf(op.undo) > MOST_UNDOINGS ? 'It undoes too much undoing' : undefined;
 }
 
 function misfitValue(op: Exclude<ChangeOp, UndoOp>, kind: Kind, past: Past): string | undefined {
@@ -283,9 +305,13 @@ function misfitValue(op: Exclude<ChangeOp, UndoOp>, kind: Kind, past: Past): str
 
 // What letters and paragraphs look like: each property is a value of its own, at `props` or `paragraph` of the text. Null
 // takes one away where something is formatted.
-function misfitLook(looks: readonly { readonly props?: object; readonly paragraph?: object }[], text: Place, past: Past): string | undefined {
-  for (const look of looks) for (const kind of ['props', 'paragraph'] as const) for (const [key, value] of Object.entries(look[kind] ?? {})) {
-    if (!past.fits([...text, kind, key], value === null && !('insert' in look) ? undefined : value)) return `What it says of ${kind}/${key} in ${text.join('/')} does not belong there`;
+interface Look { readonly props?: object; readonly paragraph?: object }
+function misfitLook(looks: readonly Look[], text: Place, past: Past): string | undefined {
+  for (const look of looks) for (const kind of ['props', 'paragraph'] as const) {
+    for (const [key, value] of Object.entries(look[kind] ?? {})) {
+      if (past.fits([...text, kind, key], value === null && !('insert' in look) ? undefined : value)) continue;
+      return `What it says of ${kind}/${key} in ${text.join('/')} does not belong there`;
+    }
   }
   return undefined;
 }

@@ -8,7 +8,8 @@ import { onLayout } from '../resolve/index.ts';
 import { selectSlides } from './context.ts';
 import { addLayout, duplicateLayout, duplicateMaster, insertPlaceholder, moveLayout, removeLayout, removeMaster, setBackground, setPlaceholders, setTheme } from './design.ts';
 import { setFooters, setNotesFooters } from './footers.ts';
-import { notesOf, openNotes, setNotes } from './notes.ts';
+import { notesOf } from '../resolve/index.ts';
+import { openNotes, setNotes } from './notes.ts';
 import { setSlideSize } from './size.ts';
 import { addSlide } from './slides.ts';
 
@@ -100,11 +101,11 @@ test('only what is wanted comes to new slides', () => {
 test('a slide gets a notes page with its first notes, and the presentation a master for them', () => {
   const edit = openNotes(blank, 0, 'Say this'), document = after(blank, edit), { notes } = document.slides[0]!;
   expect(kinds(notes!.shapes)).toBe('slideImage body slideNumber');
-  expect(plainText(notesOf(document, document.slides[0]!)!)).toBe('Say this');
+  expect(plainText(notesOf(document.slides[0]!)!)).toBe('Say this');
   expect(edit.selection!.focus.path).toEqual(['slides', 0, 'notes', 'shapes', 1, 'text']);
   expect(document.notesMaster).toBeDefined();
   expect(openNotes(document, 0).ops).toEqual([]);
-  expect(plainText(notesOf(document, after(document, setNotes(document, 0, 'Or that')).slides[0]!)!)).toBe('Or that');
+  expect(plainText(notesOf(after(document, setNotes(document, 0, 'Or that')).slides[0]!)!)).toBe('Or that');
   const headed = after(document, setNotesFooters(document, undefined, { header: 'Talk', slideNumber: false }));
   expect(kinds(headed.slides[0]!.notes!.shapes)).toBe('slideImage body header');
   expect(setNotes(blank, 0, '').ops).toEqual([]);

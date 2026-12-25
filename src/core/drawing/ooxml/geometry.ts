@@ -150,7 +150,7 @@ function writeCustom(geometry: CustomGeometry): XmlElement {
       path.commands.map((command) => {
         if (command[0] === 'close') return xml('a:close');
         if (command[0] === 'arcTo') return xml('a:arcTo', { wR: command[1], hR: command[2], stAng: command[3], swAng: command[4] });
-        const points = command.slice(1) as Coordinate[];
-        return xml(ELEMENT[command[0]], null, points.flatMap((x, i) => (i % 2 ? [] : [point('a:pt', x, points[i + 1]!)])));
+        const points = command.slice(1) as Coordinate[], name = entryOf(ELEMENT, command[0]);
+        return name && xml(name, null, points.flatMap((x, i) => (i % 2 ? [] : [point('a:pt', x, points[i + 1]!)])));
       })))));
 }

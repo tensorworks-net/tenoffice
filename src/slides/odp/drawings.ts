@@ -13,7 +13,7 @@ import { readShapeText, type ShapeTextOptions } from '../../core/odf/text.ts';
 import { elements, type XmlElement } from '../../core/package/xml.ts';
 import { richText } from '../../core/text/text.ts';
 import type { ReadOptions } from '../../core/document/document.ts';
-import { inkIn, type Ink } from './ink.ts';
+import { inkIn, type Ink } from '../../core/odf/ink.ts';
 import { paragraphsIn, SlideTexts, wordsOf } from './texts.ts';
 
 // What all pages share.
@@ -24,7 +24,6 @@ export interface Book {
   readonly anchor: (name: string) => string; // the id of the slide with a name
   readonly count: number;                  // slides
   readonly defaultText: ListStyle;
-  readonly repeatsRoom: boolean;
   readonly asksForNumbers: boolean;
 }
 
@@ -48,11 +47,11 @@ export class PageReader {
   #fields: ShapeTextOptions['fields'];
   #words: readonly OdfStyle[] | undefined;
 
-  // `name`: of the page, which text may show.
-  constructor(book: Book, styles: OdfStyles, name = '') {
-    const { file, media, warn, anchor, repeatsRoom, asksForNumbers } = book;
+  // `name`: of the page, which text may show. `master`: that the page has.
+  constructor(book: Book, styles: OdfStyles, name = '', master = '') {
+    const { file, media, warn, anchor, asksForNumbers } = book;
     this.#book = book;
-    this.input = { file, styles, media, warn, anchor, repeatsRoom, asksForNumbers, usualStyle: styles.find('graphic', 'standard'), id: (element) => this.#id(element), text: (element, style, input) => this.#text(element, style, input) };
+    this.input = { file, styles, media, warn, anchor, asksForNumbers, usualStyle: (placeholder) => styles.find('presentation', placeholder && `${master}-${placeholder === 'outline' ? 'outline1' : placeholder}`) ?? styles.find('graphic', 'standard'), id: (element) => this.#id(element), text: (element, style, input) => this.#text(element, style, input) };
     this.texts = new SlideTexts(this.input);
     this.#shown = { 'text:page-count': String(book.count), 'loext:page-name': name, 'text:page-name': name };
   }

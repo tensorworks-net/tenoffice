@@ -16,9 +16,11 @@ export type GridEdit =
   // Rows or columns come in or go, and those after them move. What is moved past the last one is gone.
   | { readonly insert: 'rows' | 'columns'; readonly at: number; readonly count: number }
   | { readonly delete: 'rows' | 'columns'; readonly at: number; readonly count: number }
-  // Properties for `count` of them from `at`; a property that is null is taken away.
-  | { readonly rows: { readonly [K in keyof RowInfo]?: RowInfo[K] | null }; readonly at: number; readonly count: number }
-  | { readonly columns: { readonly [K in keyof ColumnInfo]?: ColumnInfo[K] | null }; readonly at: number; readonly count: number };
+  // Properties for `count` of them from `at`; a property that is null is taken away. Or for several stretches, from the
+  // first to the last: a filter hides thousands.
+  | { readonly rows: { readonly [K in keyof RowInfo]?: RowInfo[K] | null } } & Where
+  | { readonly columns: { readonly [K in keyof ColumnInfo]?: ColumnInfo[K] | null } } & Where;
+type Where = { readonly at: number; readonly count: number } | { readonly stretches: readonly (readonly [at: number, count: number])[] };
 
 export interface CellRange {
   readonly top: number;
@@ -44,6 +46,7 @@ interface Parts {
 
 export class Grid implements Editable<GridEdit> {
   readonly #parts: Parts;
+  #used: CellRange | undefined;            // once it was asked for: a grid does not change, and a million rows are thousands of chunks
 
   constructor(parts: Parts) { // to make one: EMPTY_GRID, gridOf or GridBuilder
     this.#parts = parts;
@@ -67,13 +70,13 @@ export class Grid implements Editable<GridEdit> {
   // The smallest range with all cells that have a value, a formula or a format.
   get used(): CellRange | undefined {
     const { chunks } = this.#parts;
-    if (!chunks.length) return undefined;
+    if (this.#used || !chunks.length) return this.#used;
     let left = MAX_COLUMNS, right = 0;
     for (const { columns } of chunks) {
       left = Math.min(left, columns[0]!);
       right = Math.max(right, columns.at(-1)!);
     }
-    return { top: chunks[0]!.at, left, bottom: endOf(chunks.at(-1)!) - 1, right };
+    return (this.#used = { top: chunks[0]!.at, left, bottom: endOf(chunks.at(-1)!) - 1, right });
   }
 
   // Row by row, from left to right.
@@ -131,10 +134,11 @@ export class Grid implements Editable<GridEdit> {
   edited(edit: GridEdit): Grid {
     const parts = this.#parts;
     if ('cells' in edit) return edit.cells.length ? new Grid({ ...parts, chunks: withCells(parts.chunks, inRows(edit.cells), MAX_ROWS) }) : this;
+    const where = ('stretches' in edit ? edit.stretches : [[edit.at, edit.count] as const]).filter(([, count]) => count > 0);
+    if (!where.length) return this;
+    if ('rows' in edit) return new Grid({ ...parts, rows: changed(parts.rows, where, (info) => merged(info, edit.rows)) });
+    if ('columns' in edit) return new Grid({ ...parts, columns: changed(parts.columns, where, (info) => merged(info, edit.columns)) });
     const { at, count } = edit;
-    if (count <= 0) return this;
-    if ('rows' in edit) return new Grid({ ...parts, rows: changed(parts.rows, at, count, (info) => merged(info, edit.rows)) });
-    if ('columns' in edit) return new Grid({ ...parts, columns: changed(parts.columns, at, count, (info) => merged(info, edit.columns)) });
     // What is before `at` stays, and what is from `from` on moves.
     const [what, from, by] = 'insert' in edit ? [edit.insert, at, count] : [edit.delete, at + count, -count];
     if (what === 'rows') {
@@ -229,7 +233,7 @@ const sameNumbers = (a: readonly number[], b: readonly number[]): boolean => a.l
 function withStretch<T extends object>(list: Stretch<T>[], at: number, count: number, info: T): Stretch<T>[] {
   const last = list.at(-1);
   if (count <= 0) return list;
-  if (last && last.at + last.count > at) return changed(list, at, count, () => info) as Stretch<T>[];
+  if (last && last.at + last.count > at) return changed(list, [[at, count]], () => info) as Stretch<T>[];
   append(list, { at, count, info });
   return list;
 }

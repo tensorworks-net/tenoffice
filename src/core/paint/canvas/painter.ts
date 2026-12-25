@@ -13,6 +13,7 @@ export interface PaintOptions {
   readonly visible?: Rect;                 // in the scene's coordinates, if less than the canvas needs painting
   readonly crisp?: boolean;                // for the screen: borders and other straight lines on whole pixels, and at least one wide. Without it very thin ones are too pale to see
   readonly createCanvas?: NewCanvas;       // where there is no OffscreenCanvas
+  readonly moving?: boolean;               // for the frames of an animation: fast, and a little less sharp where something is scaled
 }
 
 // What drawing needs at hand, passed down unchanged except for the part of the canvas that is visible.
@@ -20,6 +21,7 @@ export interface Painter extends PaintOptions {
   readonly context: Context;
   readonly visible: Rect;                  // in the coordinates that are now in force
   readonly createCanvas: NewCanvas;
+  readonly base?: Matrix;                  // moving: of the scene itself, whatever moves in it
 }
 
 // Goes on in the coordinates that a transform leads to, until the context is restored.

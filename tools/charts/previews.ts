@@ -4,7 +4,7 @@
 //   ./dev long node tools/charts/previews.ts [doc|ppt|docx|pptx]… [part of a path]… [--sample 100] [--worst 24] [--seed 1] [--name previews] [--texts]
 //
 // With --texts it prints instead what only one of the two has written, which finds scales, formats and names that differ;
-// and all texts with their places and sizes go to <name>.json.
+// and all texts with their places and sizes go to <name>.json, with the charts themselves.
 //
 // → ~/tenoffice/tmp/charts/<name>-1.png…: ours, Office's, the least alike first.
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -59,7 +59,7 @@ const { values, positionals } = parseArgs({ allowPositionals: true, options: {
 const FORMATS = ['doc', 'ppt', 'docx', 'pptx'], SCALE = 1.5, PER_SHEET = 8, MOST_IN_ONE = 3;
 const formats = positionals.filter((one) => FORMATS.includes(one)), names = positionals.filter((one) => !FORMATS.includes(one));
 type Picture = Awaited<ReturnType<typeof drawChart>>;
-const compared: { readonly label: string; readonly plots: string; readonly width: number; readonly height: number; readonly ours: readonly PlacedText[]; readonly theirs: readonly PlacedText[] }[] = [];
+const compared: { readonly label: string; readonly plots: string; readonly chart: Chart; readonly width: number; readonly height: number; readonly ours: readonly PlacedText[]; readonly theirs: readonly PlacedText[] }[] = [];
 // Lines may break elsewhere: only what no line of the other has in it counts.
 const onlyIn = (some: readonly PlacedText[], others: readonly PlacedText[]): string[] => {
   const all = others.map(({ text }) => text).join(' ');
@@ -84,7 +84,7 @@ for (const entry of documents) {
       if (values.texts) {
         const drawn = images.get(image.media!), theirs = drawn?.scene ? [...textsIn(drawn.scene, [width / drawn.width, 0, 0, height / drawn.height, 0, 0])] : [];
         const ours = [...textsIn(layoutChart(chart, width, height, await chartEnvironment({ chart, width, height, media, theme, transparent: true })).scene)];
-        if (theirs.length) compared.push({ label: `${sha256.slice(0, 12)} ${program ?? ''} ${path}`, plots: chart.plots.map(({ type }) => type).join(), width, height, ours, theirs });
+        if (theirs.length) compared.push({ label: `${sha256.slice(0, 12)} ${program ?? ''} ${path}`, plots: chart.plots.map(({ type }) => type).join(), chart, width, height, ours, theirs });
         continue;
       }
       const ours = await drawChart({ chart, width, height, media, theme, transparent: true }, SCALE), { canvas: office, context } = canvas(ours.width, ours.height);

@@ -1,15 +1,17 @@
 // Paragraph properties, w:pPr (§17.3.1.26).
 import { entryOf } from '../../core/entries.ts';
-import type { Alignment, CharacterProps, LineSpacing, ParagraphProps, Spacing, TabStop } from '../../core/text/properties.ts';
+import type { Alignment, CharacterProps, LineSpacing, ParagraphProps, TabStop } from '../../core/text/properties.ts';
 import { fromTwips } from '../../core/units.ts';
 import { child, elements, xml, type XmlElement } from '../../core/package/xml.ts';
 import type { AnchorPosition, FrameProps } from '../model.ts';
 import { readMark, writeMark } from './character.ts';
 import {
-  flag, ignored, isOn, optionalOn, property, sharedProps, single, text, value, word, words, writeProps, type Codec, type Codecs, type Mutable, type Words,
+  flag, ignored, isOn, optionalOn, property, readProps, single, text, value, word, words, writeProps, type Codec, type Codecs, type Mutable, type Words,
 } from './codec.ts';
 import type { ReadContext, WriteContext } from './context.ts';
+import { NONE } from './flow.ts';
 import { readSection, writeSection } from './section.ts';
+import { readSpaces, writeSpace } from './spacing.ts';
 import { formatChange, integer, measure, readBorder, readShading, toMeasure, writeBorder, writeShading } from './values.ts';
 
 // Word means the side a paragraph starts from when it says "left", so in right-to-left paragraphs that is the right.
@@ -38,18 +40,8 @@ const list: Codec<ParagraphProps> = {
 
 // ---- spacing and indents ----
 
-const readSpace = (points: string | undefined, lines: string | undefined, automatic: string | undefined): Spacing | undefined => {
-  if (automatic !== undefined && isOn(automatic)) return 'auto';
-  const hundredths = integer(lines);
-  return hundredths ? { lines: hundredths / 100 } : measure(points) ?? (hundredths === undefined ? undefined : 0);
-};
-
 const spacing: Codec<ParagraphProps> = {
-  read({ attributes: a }, props) {
-    const before = readSpace(a['w:before'], a['w:beforeLines'], a['w:beforeAutospacing']);
-    const after = readSpace(a['w:after'], a['w:afterLines'], a['w:afterAutospacing']);
-    if (before !== undefined) props.spaceBefore = before;
-    if (after !== undefined) props.spaceAfter = after;
+  read({ attributes: a }, props) {     // the space before and after is read below, when the style is known
     const line = measure(a['w:line']), rule = a['w:lineRule'] ?? 'auto';
     if (line) props.lineSpacing = readLine(line, rule);
   },
@@ -66,14 +58,6 @@ function writeLine(spacing: LineSpacing): Record<string, string | number> {
   if ('multiple' in spacing) return { 'w:line': fromTwips(spacing.multiple * 12), 'w:lineRule': 'auto' };
   if ('exactly' in spacing) return { 'w:line': fromTwips(spacing.exactly), 'w:lineRule': 'exact' };
   return { 'w:line': fromTwips(spacing.atLeast), 'w:lineRule': 'atLeast' };
-}
-
-function writeSpace(side: 'before' | 'after', space: Spacing | undefined, context: WriteContext): Record<string, number> {
-  if (space === undefined) return {};
-  if (space === 'auto') return { [`w:${side}`]: 100, [`w:${side}Autospacing`]: 1 };
-  if (typeof space === 'number') return { [`w:${side}`]: fromTwips(space) };
-  // Along with the lines go the points they come to, for applications that do not count in lines.
-  return { [`w:${side}Lines`]: Math.round(space.lines * 100), [`w:${side}`]: fromTwips(space.lines * context.linePitch) };
 }
 
 const indents: Codec<ParagraphProps> = {
@@ -255,7 +239,14 @@ export function writeConditional(conditional: string, name: string): XmlElement 
   return xml(name, { 'w:val': conditional, ...Object.fromEntries(CONDITIONS.map((condition, i) => [condition, conditional[i] === '1' ? 1 : 0])) });
 }
 
-export const readParagraphProps = sharedProps('paragraph', PARAGRAPH);
+export function readParagraphProps(element: XmlElement | undefined, context: ReadContext): ParagraphProps {
+  if (!element) return NONE;
+  const { below, spaces } = context, read = (): ParagraphProps => {
+    const props = readProps(element, PARAGRAPH, context);
+    return { ...props, ...readSpaces(element, below ?? spaces.ofParagraph(props.style)) };
+  };
+  return below ? context.shared(read()) : context.known(element, `paragraph ${context.source}`, read);
+}
 
 export function readMarkOf(element: XmlElement | undefined, context: ReadContext): CharacterProps | undefined {
   const mark = readMark(single(element, 'w:rPr'), context);

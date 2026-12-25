@@ -2,19 +2,23 @@
 // the way Excel reads it. What is hidden is left out.
 import { toBase64 } from '../../core/base64.ts';
 import { resolveColor, toHex, type Color, type ColorContext } from '../../core/color.ts';
+import type { WriteOptions } from '../../core/document/document.ts';
 import { entryOf } from '../../core/entries.ts';
 import { cssString, escapeHtml, html, writeHtml as serialize } from '../../core/html/write.ts';
 import type { XmlNode } from '../../core/package/xml.ts';
 import { isParagraph, isRichText, type RichText } from '../../core/text/text.ts';
 import { fromPixels } from '../../core/units.ts';
 import { formatAt } from '../format.ts';
-import type { CellRange } from '../grid.ts';
 import type { CellBorder, CellComment, CellFont, CellFormat, Scalar, Sheet, Workbook } from '../model.ts';
 import { codeName, formatValue } from '../number/index.ts';
+import { RangeIndex } from '../layout/ranges.ts';
 import { bounds, cellName, intersection, parseCell, parseRange } from '../refs.ts';
 import { COLUMN_UNIT, USUAL_COLUMN } from '../widths.ts';
 
-export interface HtmlWriteOptions {
+const MOST_CELLS = 2 ** 20;                // of a table: the rows below are left out
+const MOST_ROWS = 1000, MOST_COLUMNS = 256; // that a merged cell makes a table larger by
+
+export interface HtmlWriteOptions extends Pick<WriteOptions, 'onWarning'> {
   readonly sheet?: number;                 // default: all that are visible
   readonly range?: string;                 // of the sheet
   readonly locale?: string;
@@ -50,46 +54,43 @@ export function writeHtml(workbook: Workbook, options: HtmlWriteOptions = {}): s
 
 function tableOf(
   workbook: Workbook, sheet: Sheet, looks: Looks,
-  { range: wanted, locale = 'en-US' }: HtmlWriteOptions,
+  { range: wanted, locale = 'en-US', onWarning }: HtmlWriteOptions,
   notes: CellComment[],
 ): XmlNode | undefined {
   const merges = (sheet.merges ?? []).flatMap((name) => parseRange(name) ?? []),
+    around = merges.map(({ top, left, bottom, right }) => ({
+      top, left, bottom: Math.min(bottom, top + MOST_ROWS), right: Math.min(right, left + MOST_COLUMNS),
+    })),
     said = wanted === undefined ? undefined : parseRange(wanted);
   const pictures = picturesOf(workbook, sheet),
     used = sheet.grid.used,
-    all = bounds([...(used ? [used] : []), ...merges, ...[...pictures.keys()].flatMap((cell) => parseRange(cell) ?? [])]);
+    all = bounds([...(used ? [used] : []), ...around, ...[...pictures.keys()].flatMap((cell) => parseRange(cell) ?? [])]);
   const area = said && all ? (intersection(said, all) ?? said) : (said ?? all);
   if (!area) return undefined;
   const columns = shown(area.left, area.right, (at) => sheet.grid.column(at)?.hidden),
-    rows = shown(area.top, area.bottom, (at) => sheet.grid.row(at)?.hidden);
-  const merged = new Map<string, { readonly rows: number; readonly columns: number } | 'covered'>();
-  for (const merge of merges) {
-    const inside = intersection(merge, area);
-    if (!inside) continue;
-    const down = rows.filter((row) => row >= inside.top && row <= inside.bottom),
-      across = columns.filter((column) => column >= inside.left && column <= inside.right);
-    down.forEach((row, i) =>
-      across.forEach((column, j) =>
-        merged.set(`${row},${column}`, i || j ? 'covered' : { rows: down.length, columns: across.length }),
-      ),
-    );
-  }
-  const { date1904 = false } = workbook.calculation,
-    links = new Map((sheet.links ?? []).map(({ range, link }) => [range, link]));
-
-  const commented = Map.groupBy(sheet.comments ?? [], ({ cell }) => cell);
+    every = shown(area.top, area.bottom, (at) => sheet.grid.row(at)?.hidden),
+    rows = every.slice(0, Math.max(1, Math.floor(MOST_CELLS / Math.max(1, columns.length))));
+  if (rows.length < every.length) onWarning?.({ message: `Only ${rows.length} rows of a sheet are written`, where: sheet.name });
+  const merged = new RangeIndex(
+    merges.map((merge) => ({
+      range: merge,
+      value: { merge, rows: between(rows, merge.top, merge.bottom), columns: between(columns, merge.left, merge.right) },
+    })),
+  );
+  const links = new RangeIndex(
+    (sheet.links ?? []).flatMap(({ range, link }) => (parseRange(range) ? [{ range: parseRange(range)!, value: link }] : [])),
+  );
+  const { date1904 = false } = workbook.calculation, commented = Map.groupBy(sheet.comments ?? [], ({ cell }) => cell);
 
   const cellAt = (row: number, column: number): XmlNode[] => {
-    const span = merged.get(`${row},${column}`);
-    if (span === 'covered') return [];
+    const span = merged.at(row, column)[0]?.value;
+    if (span && (span.rows.first !== row || span.columns.first !== column)) return [];
     // What a merged range shows and holds is in its first cell, which may be in a hidden row
-    const from = span
-      ? merges.find((merge) => row >= merge.top && row <= merge.bottom && column >= merge.left && column <= merge.right)!
-      : { top: row, left: column };
+    const from = span?.merge ?? { top: row, left: column };
     const cell = sheet.grid.cell(from.top, from.left),
       format = formatAt(workbook, sheet, from.top, from.left),
       { value } = cell ?? {},
-      last = span ? formatAt(workbook, sheet, (from as CellRange).bottom, (from as CellRange).right).borders : undefined;
+      last = span ? formatAt(workbook, sheet, span.merge.bottom, span.merge.right).borders : undefined;
     const full =
       last && (last.right || last.bottom)
         ? {
@@ -101,13 +102,13 @@ function tableOf(
       { text, color } = isRich ? { text: '', color: undefined } : formatValue(value, format.number, { locale, date1904 });
     let content: XmlNode[] = isRich ? looks.rich(value, format.font) : lines(text);
     if (color) content = [html('span', { style: `color:${looks.color(color)}` }, ...content)];
-    const link = links.get(cellName(row, column));
+    const link = links.at(row, column).at(-1)?.value;
     if (link?.url) content = [html('a', { href: link.url, ...(link.tooltip && { title: link.tooltip }) }, ...content)];
     const attributes = {
       class: looks.classOf(full, isRich || value === undefined ? undefined : value),
       ...(span && {
-        ...(span.columns > 1 && { colspan: String(span.columns) }),
-        ...(span.rows > 1 && { rowspan: String(span.rows) }),
+        ...(span.columns.count > 1 && { colspan: String(span.columns.count) }),
+        ...(span.rows.count > 1 && { rowspan: String(span.rows.count) }),
       }),
       ...holds(isRich ? undefined : value, text),
       ...(cell?.formula !== undefined && { 'x:fmla': `=${cell.formula}` }),
@@ -165,6 +166,21 @@ function noteOf({ cell, author, text }: CellComment, number: number, looks: Look
     { raw: vml },
     html('div', { 'v:shape': shape, 'class': 'shape' }, ...looks.rich(text, undefined)),
   );
+}
+
+// The first of the numbers from one to another, and how many of them there are.
+function between(numbers: readonly number[], from: number, to: number): { readonly first: number | undefined; readonly count: number } {
+  const start = place(numbers, from);
+  return { first: numbers[start], count: place(numbers, to + 1) - start };
+}
+function place(numbers: readonly number[], wanted: number): number {
+  let low = 0, high = numbers.length;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (numbers[middle]! < wanted) low = middle + 1;
+    else high = middle;
+  }
+  return low;
 }
 
 function shown(from: number, to: number, isHidden: (at: number) => boolean | undefined): number[] {

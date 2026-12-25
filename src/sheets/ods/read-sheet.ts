@@ -50,6 +50,7 @@ export class SheetReader {
   readonly validations = new Map<string, RangeCollector>();
   readonly conditions = new Map<string, RangeCollector>(); // by the cell style that has them
   readonly merges: string[] = [];
+  readonly #merged = new Int32Array(MAX_COLUMNS).fill(-1); // the last row that a merged cell has in each column
   readonly links: { readonly range: string; readonly link: Hyperlink }[] = [];
   readonly held: { readonly element: XmlElement; readonly row: number; readonly column: number }[] = []; // notes and drawings in cells
   readonly rowBreaks: number[] = [];
@@ -191,6 +192,8 @@ export class SheetReader {
     if ((down <= 1 && across <= 1) || count > MOST_BLANKS) return;
     for (let i = 0; i < count; i++) {
       const top = row + i, range: CellRange = { top, left: column, bottom: Math.min(top + Math.max(down, 1), MAX_ROWS) - 1, right: Math.min(column + Math.max(across, 1), MAX_COLUMNS) - 1 };
+      if (this.#merged[column]! >= top) continue; // in the middle of another
+      this.#merged.fill(range.bottom, column, range.right + 1);
       this.merges.push(rangeName(range));
     }
   }

@@ -68,6 +68,15 @@ test('data that is cut short or damaged is an error or something else, but never
   }
 });
 
+test('of data that is cut off there is what was in it, and nothing after that', () => {
+  const data = Uint8Array.from({ length: 3000 }, (_, i) => (i % 3 ? i % 50 : (i * i * 7919) >> 5)), packed = deflate(data);
+  for (let cut = 0; cut < packed.length; cut += 11) {
+    const some = new Inflater(packed.subarray(0, cut), 0).some(data.length);
+    expect(some).toEqual(data.subarray(0, some.length));
+  }
+  expect(new Inflater(packed, 0).some(data.length)).toEqual(data);
+});
+
 test('zlib and gzip', () => {
   const data = samples['text']!;
   same(inflateSync(zlib(data)), data);

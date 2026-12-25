@@ -58,7 +58,7 @@ reading and writing (`character.ts`, `paragraph.ts`, `section.ts`, `row.ts`). `[
 
 - [x] Indents, spacing (in points, lines and automatic), tabs that a style has and a paragraph clears, borders, shading, frames and drop caps, East Asian settings
 - [x] Lists (their tab, "list tab", is read as one to the left): definitions with nine levels, their text, picture bullets, single, multilevel and hybrid ones, overrides of start and level, names, levels with styles
-- [x] The automatic numbers of Word 6 and 95 (ANLD) become lists that number the same, also with bullets or paragraphs without a number between them, in headings, and down the columns of a table `[r]`
+- [x] The automatic numbers of Word 6 and 95 (ANLD) become lists that number the same, also with bullets or paragraphs without a number between them, in headings, and down the columns of a table `[r]`. Headings and bullets have them from their style, as in later files
 - [ ] Those that count across the cells of a row: no file with them was found, and they count down
 - [~] What a list can say in other formats and not here: a custom number format such as `001` (told with a warning), and that its levels come from a list style (they are written with the list)
 - [x] The numbers of 4,000 paragraphs of 700 files are those that LibreOffice counts, but for 40, where the file or its own text says otherwise
@@ -70,7 +70,7 @@ reading and writing (`character.ts`, `paragraph.ts`, `section.ts`, `row.ts`). `[
 - [x] Borders of tables and cells, diagonal ones, none at all, shading, padding, space between cells, colors of all versions
 - [x] Where a table begins: the format has the edge of a row, the model the text of the first cell of the first row, or since Word 2013 the edge of the table, and in a
   table within a cell the edge of its line. Checked on 27 of Word's tables with padding of their own
-- [x] The padding of cells that files from before Word 2000 only say with the gap between them, that their tables have no indent where nothing is said, and whether a row may break as versions before and since Word 2002 say it
+- [x] The padding of cells that files from before Word 2000 only say with the gap between them, and whether a row may break as versions before and since Word 2002 say it
 - [x] Table styles with their conditional formatting and the padding of their cells. Rows of a table with a style are written twice, as Word does: with the style for those that know such styles,
   and with all that it says for the others. What it says of the text that the defaults of the document would undo is written into the cells
 - [x] Columns without a width, as other programs leave them, are written with what a cell asks for or a share of what is left

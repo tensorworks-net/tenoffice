@@ -3,14 +3,13 @@
 import { paintChart } from '../../core/chart/paint/paint.ts';
 import type { Color } from '../../core/color.ts';
 import { sizeOf } from '../../core/drawing/edit/media.ts';
-import { writeOldWarp } from '../../core/drawing/geometry/old-shapes.ts';
 import type { Drawing, Frame, Shape } from '../../core/drawing/model.ts';
 import type { DrawingEnvironment } from '../../core/drawing/paint/environment.ts';
 import { entryOf } from '../../core/entries.ts';
 import { isEnough, withoutStyle, writtenFonts, type ArtProps } from '../../core/ole/art/index.ts';
 import type { RichText } from '../../core/text/text.ts';
 import { withLetters } from '../resolve/index.ts';
-import { asOlder, besideShape, withStyleColor } from '../doc/write-newer.ts';
+import { asOlder, besideShape, isWordArt, withStyleColor } from '../doc/write-newer.ts';
 import type { Numbers } from './numbers.ts';
 
 // The properties that a shape is written with.
@@ -43,8 +42,6 @@ export class Newer {
     return isAllSaid(drawing, looks) ? undefined : besideShape(drawing, this.#document.media, (shape) => (shape.text && !isWordArt(shape) ? 1 : undefined));
   }
 }
-
-const isWordArt = ({ body, frame }: Shape): boolean => body?.warp !== undefined && writeOldWarp(body.warp, frame) !== undefined; // its text is a property
 
 function isAllSaid(drawing: Drawing, looks: OldLooks): boolean {
   if (drawing.type === 'group') return !drawing.fill && !drawing.effects && drawing.children.every((child) => isAllSaid(child, looks));

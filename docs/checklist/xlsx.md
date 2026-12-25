@@ -39,6 +39,7 @@ and `test/sheets-values.corpus.ts` (LibreOffice's values and texts).
 - [ ] Linked data types (stocks, places): kept, not shown
 - [x] Rows and columns: height, width, hidden, outline levels, collapsed, format
 - [-] `thickTop`, `thickBot`, `spans`, `dyDescent`: hints for drawing that Excel makes anew
+- [ ] `transitionEvaluation` of a sheet, by which formulas follow the rules of Lotus 1-2-3: kept, but calculated by Excel's
 - [ ] `ca` and `aca` of formulas: whether to calculate always. The formula engine knows which functions need it
 
 ## Looks (§18.8)

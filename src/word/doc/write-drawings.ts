@@ -7,7 +7,6 @@ import { equal } from '../../core/equal.ts';
 import { Reader } from '../../core/image/reader.ts';
 import type { Media } from '../../core/document/document.ts';
 import { isCfb, readCfb, writeCfb, type CfbSource } from '../../core/package/cfb.ts';
-import { writeOldWarp } from '../../core/drawing/geometry/old-shapes.ts';
 import { sizeOf } from '../../core/drawing/edit/media.ts';
 import { isSideways } from '../../core/drawing/geometry/transform.ts';
 import type { Drawing, Fill, Frame, Shape } from '../../core/drawing/model.ts';
@@ -22,7 +21,7 @@ import { ACROSS, AT_X, AT_Y, DOWN, lineOf, polygonOf, SIDES, SIZES_X, SIZES_Y, T
 import type { Story } from './fib.ts';
 import { writePlc } from './plc.ts';
 import { readBorder80, writeBorder80 } from './values.ts';
-import { asOlder, besideShape, withStyleColor } from './write-newer.ts';
+import { asOlder, besideShape, isWordArt, lessInsets, withStyleColor } from './write-newer.ts';
 import type { DrawingsWriter, Place, TextWriter } from './write-text.ts';
 
 const HEADER = 68, DRAWN = 0x64, WHOLE = 1000, TWIPS = 20, EMU = 12700, LARGEST = 0x7fff, NONE = 0xffffffff, AT_CHARACTER = 3, THIN = 0.75;
@@ -82,7 +81,7 @@ export class DrawingWriter implements DrawingsWriter {
   // Where in the Data stream a picture is. Other drawings are not possible in a line.
   inline({ drawing }: InlineDrawing): number | undefined {
     const picture = asPicture(drawing);
-    if (picture.type !== 'picture' || !picture.image.media || !picture.frame) return undefined;
+    if (picture.type !== 'picture' || !(picture.image.media || picture.image.url) || !picture.frame) return undefined;
     const { line } = picture, border = line?.fill?.type === 'solid' ? writeBorder80({ style: (line.dash ?? 'solid') === 'solid' ? 'single' : 'dashed', width: line.width ?? THIN, color: line.fill.color }, this.writer!.context) : undefined;
     const isExact = !line || line.fill?.type === 'none' || (border !== undefined && equal(line, lineOf(readBorder80(new Reader(Uint8Array.from(border))))));
     const beside = besideShape(drawing, this.#document.media, () => undefined, isExact, this.#plain);
@@ -116,8 +115,8 @@ export class DrawingWriter implements DrawingsWriter {
   }
 
   canFloat({ drawing }: InlineDrawing, story: Story): boolean { return drawing.frame !== undefined && this.#parts.some(({ name }) => name === story); }
-  floating(inline: InlineDrawing, { story, at }: Place): void {
-    const part = this.#parts.find(({ name }) => name === story)!, { id } = inline.drawing;
+  floating(given: InlineDrawing, { story, at }: Place): void {
+    const inline = lessInsets(given), part = this.#parts.find(({ name }) => name === story)!, { id } = inline.drawing;
     // A header may be that of several sections, and is written for each of them.
     const own = this.#ids.has(id) ? { ...structuredClone(inline.drawing), id: `${id} ${this.#ids.size}` } : inline.drawing, drawing = asOlder(withLetters(this.#document, own), this.#environment, this.#document.media, this.writer!.context.lost);
     this.#ids.add(drawing.id);
@@ -187,7 +186,9 @@ export class DrawingWriter implements DrawingsWriter {
         return { ...(text !== undefined && { lTxid: text }), ...(next && { hspNext: next }), ...(own && anchorProps(own)), ...(beside && { metroBlob: beside }) };
       },
     };
-    return writeDrawings(placed.map(({ drawing }) => drawing.drawing), host, background && fillOf(background, host));
+    // What is later in here is on top, wherever in the text it is anchored.
+    const upwards = placed.map(({ drawing }) => drawing).sort((a, b) => (a.anchor?.z ?? 0) - (b.anchor?.z ?? 0));
+    return writeDrawings(upwards.map(({ drawing }) => drawing), host, background && fillOf(background, host));
   }
 
   // The number of the shape that the text goes on in. Numbers are given while drawing, so that is done once for them alone.
@@ -230,9 +231,6 @@ function asPicture(drawing: Drawing): Drawing {
   const { id, name, frame } = drawing, image = ('image' in drawing && drawing.image) || { type: 'image' };
   return { type: 'picture', id, ...(name !== undefined && { name }), ...(frame && { frame }), image };
 }
-
-// Its text is a property of the shape.
-const isWordArt = ({ body, frame }: Shape): boolean => body?.warp !== undefined && writeOldWarp(body.warp, frame) !== undefined;
 
 // ---- where they are ----
 

@@ -18,8 +18,10 @@ import { isEmpty } from '../../core/text/text.ts';
 import { internFormat } from '../format.ts';
 import { Grid, gridOf, MAX_COLUMNS, MAX_ROWS, WHOLE_SHEET, type GridData, type GridEdit } from '../grid.ts';
 import type { Cell, CellFormat, Sheet } from '../model.ts';
+import { cut, type Stretches } from '../stretches.ts';
 import { Axis, axisOf } from './axis.ts';
 import { isContent } from './fits.ts';
+import { LineEdits } from './lines.ts';
 import { PLAIN } from './selection.ts';
 
 type What = 'rows' | 'columns';
@@ -92,7 +94,7 @@ export const grids = (moved: (grid: ObjectId) => void) => (host: Host): Grids =>
     return order && axisOf(order.sequence);
   };
   const indexOf = (axis: Axis | undefined, id: Id): number | undefined => {
-    const index = axis ? axis.find(id[0], id[1]) : id[1];
+    const index = axis ? axis.find(id[0], id[1]) : id[0] === BASE ? id[1] : -1;
     return index >= 0 ? index : undefined;
   };
 
@@ -118,8 +120,7 @@ export const grids = (moved: (grid: ObjectId) => void) => (host: Host): Grids =>
     format: (content, _, { props }) => content.map((piece) => ({ length: piece.length, props: patch(piece.props, props) })),
     ops(steps, value) {
       const edits: GridEdit[] = [], back: Run<unknown>[] = [];
-      const change = (props: object, from: number, length: number): void =>
-        void edits.push({ [what]: props, at: from, count: length } as GridEdit);
+      const infos = new LineEdits(what);
       // As many go as come, for a sheet has always the same number of rows. If there are only insertions, the last rows
       // are pushed out by them; if there are only deletions, empty ones come up by themselves. What is deleted goes
       // first, or insertions would push out rows that are to stay.
@@ -134,19 +135,20 @@ export const grids = (moved: (grid: ObjectId) => void) => (host: Host): Grids =>
       let shift = 0;
       for (const step of steps) {
         const { run, count } = step, at = step.at + shift;
-        if ('format' in step) change(step.format.props ?? NONE, at, count);
+        if ('format' in step) infos.add(at, count, step.format.props ?? NONE);
         else if ('remove' in step) shift -= count;
         else {
           if (isPushed || at + count < end) edits.push({ insert: what, at, count });
           let start = at;
           for (const { length, props } of step.insert) {
-            if (!isEmpty(props)) change(props, start, length);
+            infos.add(start, length, props);
             start += length;
           }
           back.push(run);
           shift += count;
         }
       }
+      edits.push(...infos.edits());
       const cells = back.length ? takeBack(grid, what, back) : [];
       if (cells.length) edits.push({ cells });
       if (steps.some((step) => !('format' in step))) moved(grid);
@@ -207,13 +209,16 @@ export const grids = (moved: (grid: ObjectId) => void) => (host: Host): Grids =>
         return;
       }
       const what = 'insert' in edit ? edit.insert : 'delete' in edit ? edit.delete : 'rows' in edit ? 'rows' : 'columns';
-      const object = propertyId(grid, what), { at } = edit, count = Math.min(edit.count, LIMITS[what] - at);
-      if (at < 0) throw new RangeError(`There are no ${what} before the first`);
-      if (count <= 0) return;
-      const { sequence } = host.order(object);
-      if ('insert' in edit) yield { object, ...sequence.gapAt(at), add: count };
-      else if ('delete' in edit) yield { object, delete: sequence.idsAt(at, count) };
-      else yield { object, format: [sequence.idAt(at), sequence.idAt(at + count - 1)], props: 'rows' in edit ? edit.rows : edit.columns };
+      const object = propertyId(grid, what);
+      for (const [at, wanted] of 'stretches' in edit ? edit.stretches : [[edit.at, edit.count] as const]) {
+        const count = Math.min(wanted, LIMITS[what] - at);
+        if (at < 0) throw new RangeError(`There are no ${what} before the first`);
+        if (count <= 0) continue;
+        const { sequence } = host.order(object);
+        if ('insert' in edit) yield { object, ...sequence.gapAt(at), add: count };
+        else if ('delete' in edit) yield { object, delete: sequence.idsAt(at, count) };
+        else yield { object, format: [sequence.idAt(at), sequence.idAt(at + count - 1)], props: 'rows' in edit ? edit.rows : edit.columns };
+      }
     },
 
     write(by: Applied, id: Id, op: CellsOp): void {
@@ -242,7 +247,8 @@ export const grids = (moved: (grid: ObjectId) => void) => (host: Host): Grids =>
         const order = host.orderIfAny(propertyId(object, what));
         return order ? order.sequence.has([...id, 1]) : id[0] === BASE && id[1] < LIMITS[what];
       };
-      if (!cells.every(([row, column]) => isThere(row, 'rows') && isThere(column, 'columns'))) return 'It is about cells that are not there';
+      const areThere = cells.every(([row, column]) => isThere(row, 'rows') && isThere(column, 'columns'));
+      if (!areThere) return 'It is about cells that are not there';
       const isWrong = cells.some(([, , { content = null }]) => content !== null && !isContent(content));
       return isWrong ? 'It puts something into a cell that does not belong there' : undefined;
     },
@@ -265,6 +271,16 @@ export const grids = (moved: (grid: ObjectId) => void) => (host: Host): Grids =>
         touched.clear();
         if (cells.length) host.apply(host.locate(grid), { path: [], edit: { cells } satisfies GridEdit });
       }
+    },
+
+    *cells() {
+      for (const [grid, { registers }] of states) {
+        for (const cells of registers.rows.values()) for (const cell of cells.values()) yield { grid, ...cell };
+      }
+    },
+    placeOf(grid, row, column) {
+      const at = indexOf(axis(grid, 'rows'), row), from = indexOf(axis(grid, 'columns'), column);
+      return at === undefined || from === undefined ? undefined : { row: at, column: from };
     },
 
     // A sheet as plain data, and back.
@@ -303,7 +319,10 @@ function changesOf(
     const before = partsOf(old), after = partsOf(cell);
     const changes: Record<string, unknown> = {};
     for (const part in before) if (entryOf(after, part) === undefined) setEntry(changes, part, null);
-    for (const part in after) if (!equal(entryOf(before, part), entryOf(after, part))) setEntry(changes, part, entryOf(after, part) ?? null);
+    for (const part in after) {
+      const now = entryOf(after, part);
+      if (!equal(entryOf(before, part), now)) setEntry(changes, part, now ?? null);
+    }
     if (!isEmpty(changes)) result.push([id(rows, ids[0], row), id(columns, ids[1], column), changes]);
   }
   return result;
@@ -313,12 +332,11 @@ function changesOf(
 function infosOf(grid: Grid, what: What, from: number, to: number): Piece[] {
   const pieces: Piece[] = [];
   let next = from;
-  for (const [at, count, info] of what === 'rows' ? grid.rows() : grid.columns()) {
-    const first = Math.max(at, from), end = Math.min(at + count, to);
-    if (first >= end) continue;
-    if (first > next) pieces.push({ length: first - next, props: NONE });
-    pieces.push({ length: end - first, props: info });
-    next = end;
+  const infos: Stretches<object> = what === 'rows' ? grid.rowInfos : grid.columnInfos;
+  for (const { at, count, info } of cut(infos, from, to)) {
+    if (at > next) pieces.push({ length: at - next, props: NONE });
+    pieces.push({ length: count, props: info });
+    next = at + count;
   }
   if (next < to) pieces.push({ length: to - next, props: NONE });
   return pieces;

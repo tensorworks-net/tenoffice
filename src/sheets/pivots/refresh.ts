@@ -1,5 +1,6 @@
 // What Excel does on Refresh, as plain data: the fields of a cache as its data has them now, and a pivot table worked out
 // from them. Which operations make that of a workbook is in edit.ts.
+import { setEntry } from '../../core/entries.ts';
 import type { PivotCache, PivotCacheField, PivotDataField, PivotField, PivotGroup, PivotTable, PivotValue } from '../model.ts';
 import { type PivotCell, layPivot, type PivotShape, type PivotWords } from './cells.ts';
 import { computePivot, type PivotContext } from './compute.ts';
@@ -187,7 +188,7 @@ function withNewItems(
         ];
     const isUsual = order?.every((item, at) => at === 0 || compareItems(order[at - 1]!, item) <= 0) ?? true,
       { order: _, ...rest } = settings;
-    changed[field.name] = { ...rest, ...(!isUsual && order && { order }), ...(hidesNew && { hidden: [...hidden, ...fresh] }) };
+    setEntry(changed, field.name, { ...rest, ...(!isUsual && order && { order }), ...(hidesNew && { hidden: [...hidden, ...fresh] }) });
   });
   return Object.keys(changed).length ? { ...pivot, fields: { ...pivot.fields, ...changed } } : pivot;
 }

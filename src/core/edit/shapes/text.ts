@@ -4,14 +4,14 @@ import type { Effects, Fill, Line } from '../../drawing/model.ts';
 import type {
   BorderLine, Bullet, CharacterProps, EastAsianLayout, FontLook, FontLooks, FontNames, Hyperlink, LineSpacing, ParagraphProps, Revision, Shading, Spacing, TabStop,
 } from '../../text/properties.ts';
-import { isParagraph, type Embed, type Inline, type RichText } from '../../text/text.ts';
-import { between, either, later, listOf, objectOf, oneOf, only, TEXT, XML, type Shape } from './shape.ts';
+import { isParagraph, isRichText, type Embed, type Inline, type RichText } from '../../text/text.ts';
+import { between, either, later, listOf, objectOf, oneOf, only, TEXT, tupleOf, WORD, XML, type Shape } from './shape.ts';
 
 export const NUMBER = between(-1e10, 1e10), COUNT = between(0, 1e4);
 
 export const COLOR = oneOf<Color>(
   { rgb: TEXT, theme: TEXT, system: TEXT, preset: TEXT, indexed: NUMBER, auto: only(true) },
-  { changes: listOf(listOf(either(TEXT, NUMBER))) },
+  { changes: listOf(tupleOf(WORD, NUMBER)) },
 );
 export const FONT_LOOK = objectOf<FontLook>({ name: TEXT }, { panose: TEXT, pitchFamily: NUMBER, charset: NUMBER });
 export const FONT_LOOKS = objectOf<FontLooks>({}, { latin: FONT_LOOK, eastAsian: FONT_LOOK, complex: FONT_LOOK, symbol: FONT_LOOK });
@@ -54,11 +54,11 @@ export const paragraphsOf = (frame: Shape, section: Shape): Shape<ParagraphProps
 };
 
 // The looks of its letters and of its paragraphs are at `props` and `paragraph`, what stands among the letters at '*'. That
-// it is a text at all has been seen to: check.ts asks that of everything that comes.
+// its blocks are what blocks have to be has been seen to: check.ts asks that of everything that comes.
 export const textOf = (characters: Shape<CharacterProps>, paragraphs: Shape<ParagraphProps>, embeds: Shape): Shape<RichText> => {
   const isInline = ({ props, embed }: Inline): boolean => characters.is(props) && (!embed || embeds.is(embed));
   return {
-    is: (value) => typeof value === 'object' && value !== null && 'blocks' in value && (value as RichText).blocks.every((block) =>
+    is: (value) => isRichText(value) && value.blocks.every((block) =>
       (isParagraph(block) ? paragraphs.is(block.props) && characters.is(block.mark ?? {}) && block.content.every(isInline) : embeds.is(block satisfies Embed))),
     at: (key) => (key === '*' ? embeds : key === 'props' ? characters : key === 'paragraph' ? paragraphs : undefined),
   };

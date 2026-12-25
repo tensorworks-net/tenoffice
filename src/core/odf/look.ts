@@ -7,7 +7,7 @@ import { readFill, writeFill } from './fills.ts';
 import { readLine, writeLine } from './lines.ts';
 import type { OdfOutput } from './output.ts';
 import type { OdfStyle } from './styles.ts';
-import { color, defined, integer, length, opacityOf, percent, round, toLength, toPercent, withOpacity, words, type Attributes } from './values.ts';
+import { color, defined, integer, length, opacityOf, percent, round, toLength, toPercent, withOpacity, words, type Attributes, type Mutable } from './values.ts';
 
 const GRAPHIC = 'style:graphic-properties';
 
@@ -106,6 +106,17 @@ export function readBody({ attributes }: Graphic, paragraph: Attributes = {}, co
     fit: shrinks ? { type: 'text', ...(scale !== undefined && scale < 1 && { scale }), ...(spacing !== undefined && spacing < 1 && { spacing: round(1 - spacing, 4) }) }
       : grows === 'true' ? { type: 'shape' } : grows === 'false' ? { type: 'none' } : undefined,
   });
+}
+
+// The room inside that a text body has if it says nothing. In OpenDocument it is none, but for shapes that have no common style.
+export const INSETS = { insetLeft: 7.2, insetTop: 3.6, insetRight: 7.2, insetBottom: 3.6 } as const satisfies TextBody;
+const NO_INSETS = { insetLeft: 0, insetTop: 0, insetRight: 0, insetBottom: 0 } as const satisfies TextBody;
+export const withInsets = (body: TextBody): TextBody => ({ ...NO_INSETS, ...body });
+
+export function withoutUsual({ anchor, wrap, fit, ...rest }: TextBody): TextBody {
+  const own: Mutable<TextBody> = rest;
+  for (const key of Object.keys(INSETS) as (keyof typeof INSETS)[]) if (own[key] !== undefined && Math.abs(own[key] - INSETS[key]) < 0.02) delete own[key];
+  return { ...own, ...(anchor && anchor !== 'top' && { anchor }), ...(wrap === false && { wrap }), ...(fit && fit.type !== 'none' && { fit }) };
 }
 
 export function writeBody(body: TextBody | undefined, out: Record<string, string | undefined>, children: XmlElement[]): Record<string, string | undefined> {

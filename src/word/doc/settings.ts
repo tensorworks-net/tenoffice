@@ -91,6 +91,7 @@ export function readSettings(source: Uint8Array | undefined, version: number, la
       String.fromCharCode(...Array.from({ length: Math.min(count, most) }, (_, i) => word(from + i * 2)));
     const notAtStart = text(TYPOGRAPHY + 6, word(TYPOGRAPHY + 2), 101), notAtEnd = text(TYPOGRAPHY + 208, word(TYPOGRAPHY + 4), 51);
     if (language && (notAtStart || notAtEnd)) settings.lineBreakRules = { language, ...(notAtStart && { notAtStart }), ...(notAtEnd && { notAtEnd }) };
+    if (((bits >> 3) & 3) === 1) settings.lineBreakRules = { ...settings.lineBreakRules, strict: true };
   }
   if (latentStyles !== undefined) settings.latentStyles = latentStyles;
   const others = isOn(OTHERS).filter((name) => size >= SIZE_2003 || name !== 'embedSystemFonts' && name !== 'doNotEmbedSmartTags');
@@ -156,8 +157,8 @@ export function writeSettings({ settings, dates }: { readonly settings: Settings
     set(TRACK, type === 'trackedChanges');
   }
 
-  const { language, notAtStart = '', notAtEnd = '' } = settings.lineBreakRules ?? {}, custom = Math.max(0, LANGUAGES.findIndex((tag) => tag !== undefined && tag === language));
-  word(TYPOGRAPHY, word16(view, TYPOGRAPHY) | (Math.max(0, SPACINGS.indexOf(settings.characterSpacing ?? 'none')) << 1) | (custom ? (2 << 3) | (custom << 7) : 0));
+  const { language, notAtStart = '', notAtEnd = '', strict } = settings.lineBreakRules ?? {}, custom = Math.max(0, LANGUAGES.findIndex((tag) => tag !== undefined && tag === language));
+  word(TYPOGRAPHY, word16(view, TYPOGRAPHY) | (Math.max(0, SPACINGS.indexOf(settings.characterSpacing ?? 'none')) << 1) | (custom ? (2 << 3) | (custom << 7) : strict ? 1 << 3 : 0));
   for (const [text, count, from, most] of [[notAtStart, 2, 6, 100], [notAtEnd, 4, 208, 50]] as const) {
     word(TYPOGRAPHY + count, Math.min(most, text.length));
     for (let i = 0; i < Math.min(most, text.length); i++) word(TYPOGRAPHY + from + i * 2, text.charCodeAt(i));

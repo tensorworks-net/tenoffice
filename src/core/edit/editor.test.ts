@@ -125,3 +125,58 @@ test('undoing the insertion of a picture leaves its file, which others may have 
   expect(ann.document).toEqual({ media: { 'x.png': { data: 'x' } }, slides: ['x.png'] });
   expect(ann.canUndo).toBe(false);
 });
+
+test('whoever comes back can go on undoing and redoing what they did before', () => {
+  const ann = open(1), bob = open(2);
+  ann.selection = caret(5);
+  ann.apply(type(5, ' you'), { selection: caret(9) });
+  ann.apply(type(9, '!'), { selection: caret(10) });
+  ann.undo();
+  bob.merge(ann.changes());
+  const session = JSON.parse(JSON.stringify(ann.session)) as typeof ann.session;
+  bob.apply(type(0, 'Oh, '));
+
+  const again = new Editor<Doc, Selection>(start, { changes: bob.changes(), session });
+  expect([again.version, again.canUndo, again.canRedo]).toEqual([bob.version, true, true]);
+  again.redo();
+  expect([text(again), again.selection]).toEqual(['Oh, hello you!', caret(14)]);
+  again.undo();
+  again.undo();
+  expect([text(again), again.selection, again.canUndo]).toEqual(['Oh, hello', caret(9), false]);
+  bob.merge(again.changes(bob.version));
+  expect(bob.document).toEqual(again.document);
+});
+
+test('nobody makes a change a second time under the same number', () => {
+  const ann = open(1);
+  ann.apply(type(0, 'a'));
+  const { session } = ann, saved = ann.changes();
+  ann.apply(type(0, 'b'));
+  // Something was done after the session was kept, or some of it was never sent.
+  for (const changes of [ann.changes(), []]) {
+    const again = new Editor<Doc, Selection>(start, { changes, session });
+    again.apply(type(0, 'c'));
+    expect(again.changes().at(-1)!.client).not.toBe(1);
+  }
+  // Under another number one can only undo that if this is allowed, as for numbers of the same person.
+  const samePerson = (who: number, whose: number) => who % 100 === whose % 100;
+  const [stranger, self] = [102, 101].map((client) => new Editor<Doc, Selection>(start, { client, changes: saved, session, mayUndo: samePerson }));
+  expect([stranger!.canUndo, self!.canUndo]).toEqual([false, true]);
+  self!.undo();
+  expect(self!.document).toEqual(start);
+  // The number of steps that a document from another epoch has is none.
+  expect(new Editor(start, { epoch: 5, session }).canUndo).toBe(false);
+});
+
+test('undo passes over what someone else has already undone', () => {
+  const rules = { mayUndo: (who: number) => who === 9 }, ann = new Editor<Doc>(start, { client: 1, ...rules });
+  ann.apply(type(0, 'a'));
+  ann.apply(type(1, 'b'));
+  const judge = new Editor<Doc>(start, { client: 9, changes: ann.changes(), ...rules });
+  judge.revert([[1, 2, 1]]);
+  ann.merge(judge.changes(ann.version));
+  ann.undo();
+  expect(ann.document).toEqual(start);
+  ann.redo();
+  expect([plainText(ann.document.body), ann.canRedo]).toEqual(['ahello', false]);
+});

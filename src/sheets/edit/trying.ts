@@ -5,15 +5,13 @@ import { entryOf } from '../../core/entries.ts';
 import { fixedFonts } from '../../core/fonts/fixed-fonts.ts';
 import { isEmpty } from '../../core/text/text.ts';
 import { Calculation } from '../formula/calculation.ts';
-import { sameText } from '../formula/coerce.ts';
 import { tryParse } from '../formula/parse.ts';
 import { Grid, MAX_COLUMNS, MAX_ROWS, type CellRange } from '../grid.ts';
 import type { Cell, Workbook } from '../model.ts';
-import { cellName, contains, intersection, parseCell, parseRange, parseRanges, rangeName } from '../refs.ts';
+import { cellName, parseCell, parseRange, parseRanges, rangeName } from '../refs.ts';
 import { pasteHtml } from './clipboard/index.ts';
 import * as edit from './index.ts';
 import { isIn, PLAIN, type EditContext, type Place, type SheetSelection } from './selection.ts';
-import { totalIn } from './table-cells.ts';
 import { pick, type Dice } from './testing.ts';
 import { textsIn } from './texts.ts';
 
@@ -162,103 +160,27 @@ const COMMANDS: Readonly<Record<string, Command>> = {
 
 // ---- what must always be so ----
 
-function* pairs<T>(items: readonly T[]): Generator<readonly [T, T]> {
-  if (items.length > 500) return;          // takes too long
-  for (const [i, a] of items.entries()) for (const b of items.slice(i + 1)) yield [a, b];
-}
-
 export function* problems(book: Workbook): Generator<string> {
-  const { sheets, names } = book;
-  if (!sheets.some(({ state = 'visible' }) => state === 'visible')) yield 'no sheet can be seen';
-  for (const [a, b] of pairs(sheets)) if (sameText(a.name, b.name) || a.id === b.id) yield `two sheets are ${a.name}`;
-  for (const [a, b] of pairs([...sheets.flatMap(({ tables = [] }) => tables), ...names.filter((name) => name.sheet === undefined)])) {
-    if (sameText(a.name, b.name)) yield `two things are called ${a.name}`;
-  }
-  for (const { name, sheet: scope, formula } of names) {
-    if (scope !== undefined && !sheets.some(({ id }) => id === scope)) yield `${name} belongs to no sheet`;
-    if (!tryParse(formula)) yield `${name} is ${formula}`;
-  }
-  for (const [i, sheet] of sheets.entries()) {
-    const { name, grid, merges = [], tables = [], conditions = [], validations = [], comments = [], links = [], filter } = sheet;
-    for (const { path, text, kind } of textsIn(sheets[i], ['sheets', i])) {
+  yield* edit.validate(book);
+  for (const { name, formula } of book.names) if (!tryParse(formula)) yield `${name} is ${formula}`;
+  for (const [i, sheet] of book.sheets.entries()) {
+    const { name, grid, merges = [] } = sheet;
+    for (const { path, text, kind } of textsIn(sheet, ['sheets', i])) {
       const isRead = kind === 'title' ? true
         : kind === 'range' || kind === 'ranges' ? parseRanges(text).length > 0 && text.split(' ').every((part) => parseRange(part))
         : kind === 'point' || kind === 'corner' || kind === 'place' ? parseCell(text)
         : tryParse(text);
       if (!isRead) yield `${name}: ${path.slice(2).join('/')} is ${text}`;
     }
-    const areas = merges.map((text) => parseRange(text)!), lists = tables.map(({ range }) => parseRange(range)!);
-    for (const area of areas) if (area.top === area.bottom && area.left === area.right) yield `${name}: only ${rangeName(area)} is merged`;
-    for (const [a, b] of pairs(areas)) if (intersection(a, b)) yield `${name}: merged cells ${rangeName(a)} and ${rangeName(b)}`;
-    for (const [a, b] of pairs(lists)) if (intersection(a, b)) yield `${name}: tables ${rangeName(a)} and ${rangeName(b)}`;
-    for (const a of areas) {
-      for (const b of lists) if (intersection(a, b)) yield `${name}: ${rangeName(a)} is merged in the table ${rangeName(b)}`;
-    }
-    for (const area of areas) {
+    for (const area of merges.map((text) => parseRange(text)!)) {
       for (const [row, column, { value, formula }] of grid.cells(area)) {
         if ((row !== area.top || column !== area.left) && (value !== undefined || formula !== undefined)) {
           yield `${name}: ${cellName(row, column)} is under merged cells`;
         }
       }
     }
-    for (const [t, { columns, header, totals, range, filter: own }] of tables.entries()) {
-      const { top, left, right, bottom } = lists[t]!;
-      if (columns.length !== right - left + 1) yield `${name}: ${range} has ${columns.length} columns`;
-      if (bottom - top < (header === false ? 0 : 1) + (totals ? 1 : 0)) yield `${name}: ${range} has no rows`;
-      if (new Set(columns.map((column) => column.name.toLowerCase())).size < columns.length) {
-        yield `${name}: two columns of ${range} have the same name`;
-      }
-      if (header !== false) {
-        for (const [c, column] of columns.entries()) {
-          if (grid.cell(top, left + c)?.value !== column.name) {
-            yield `${name}: the column ${column.name} of ${range} says ${JSON.stringify(grid.cell(top, left + c))}`;
-          }
-        }
-      }
-      for (const [c, column] of totals ? columns.entries() : []) {
-        const { value, formula } = grid.cell(bottom, left + c) ?? {}, said = totalIn(tables[t]!, column);
-        if (formula !== said.formula || (value !== said.value && String(value) !== said.value)) {
-          yield `${name}: ${column.name} of ${range} has the total ${JSON.stringify(formula ?? value)}`;
-        }
-      }
-      if (own && !contains(lists[t]!, parseRange(own.range)!)) yield `${name}: ${range} is filtered at ${own.range}`;
-      if (filter && intersection(lists[t]!, parseRange(filter.range)!)) {
-        yield `${name}: ${filter.range} is filtered over the table ${range}`;
-      }
-    }
-    for (const [a, b] of pairs(validations.map(({ ranges }) => parseRanges(ranges)))) {
-      if (a.some((one) => b.some((other) => intersection(one, other)))) yield `${name}: two validations for a cell`;
-    }
-    for (const { ranges } of [...conditions, ...validations]) {
-      for (const [a, b] of pairs(parseRanges(ranges))) if (intersection(a, b)) yield `${name}: ${ranges} overlap`;
-    }
-    for (const [a, b] of pairs(comments.filter(({ parent }) => parent === undefined))) {
-      if (a.cell === b.cell) yield `${name}: two comments on ${a.cell}`;
-    }
-    for (const { parent, cell } of comments) {
-      if (parent !== undefined && !comments.some((one) => one.id === parent && one.cell === cell)) {
-        yield `${name}: an answer to nothing at ${cell}`;
-      }
-    }
-    for (const [a, b] of pairs(links.map(({ range }) => parseRange(range)!))) {
-      if (intersection(a, b)) yield `${name}: two links on ${rangeName(a)}`;
-    }
-    const arrays: CellRange[] = [];
-    for (const [row, column, { formula, array, dynamic }] of grid.cells()) {
+    for (const [row, column, { formula }] of grid.cells()) {
       if (formula !== undefined && !tryParse(formula)) yield `${name}: ${cellName(row, column)} is =${formula}`;
-      const area = array === undefined ? undefined : parseRange(array);
-      if (array !== undefined && (!area || area.top !== row || area.left !== column)) {
-        yield `${name}: ${cellName(row, column)} fills ${array}`;
-      }
-      if (area && !dynamic) arrays.push(area); // where one that spills has no room, calculating says so
-    }
-    for (const [a, b] of pairs(arrays)) if (intersection(a, b)) yield `${name}: arrays ${rangeName(a)} and ${rangeName(b)}`;
-    for (const a of arrays) {
-      for (const [row, column, { formula }] of grid.cells(a)) {
-        if (formula !== undefined && (row !== a.top || column !== a.left)) {
-          yield `${name}: ${cellName(row, column)} is in the array ${rangeName(a)}`;
-        }
-      }
     }
   }
 }

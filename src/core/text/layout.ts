@@ -90,8 +90,9 @@ export interface LayoutParagraph {
   readonly wordWrap?: boolean;             // false: words may break anywhere
   readonly wrap?: boolean;                 // false: one line, however long
   readonly eastAsianLineBreak?: boolean;   // default true
-  // Characters that may not start or end a line in text of East Asia, instead of those that usually may not.
-  readonly lineBreakRules?: { readonly notAtStart?: string; readonly notAtEnd?: string } | undefined;
+  // Characters that may not start or end a line in text of East Asia, instead of those that usually may not. `strict`:
+  // small kana may not start one either.
+  readonly lineBreakRules?: { readonly notAtStart?: string; readonly notAtEnd?: string; readonly strict?: boolean } | undefined;
   readonly hangingPunctuation?: boolean;
   readonly compressPunctuation?: boolean;  // full-width punctuation gives up its empty half if a letter more fits into the line for it
   readonly autoSpaceLatin?: boolean;

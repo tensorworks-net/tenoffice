@@ -343,7 +343,7 @@ class Flow {
     const lay = (): ParagraphLayout => context.linesAround(text, width, offset, y + top, (lineTop, height) => {
       const over = closed.find(({ from, to }) => lineTop >= from - 0.01 && lineTop < to - 0.01);
       if (over) return { spans: [], next: over.to };
-      const { spans, next } = obstacles.free(x, width, lineTop, height, empty);
+      const { spans, next } = obstacles.free(x, width, lineTop, height, context.narrowestGap, empty);
       return { spans: spans.map((span) => ({ x: span.x - x, width: span.width })), ...(next !== undefined && { next }) };
     });
     let layout = lay();
@@ -497,7 +497,7 @@ class Flow {
     // A table does not go around things: it moves beside them, or below.
     let left = measured.x, down = top;
     while (obstacles.near(x, width, y + down, 1)) {
-      const { spans, next } = obstacles.free(x, width, y + down, 1);
+      const { spans, next } = obstacles.free(x, width, y + down, 1, context.narrowestGap);
       const span = spans.find((candidate) => candidate.width >= measured.width - 1);
       if (span) { left = Math.max(left, span.x - x); break; }
       const lower = next ?? obstacles.nextBelow(x, width, y + down);

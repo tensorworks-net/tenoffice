@@ -1,7 +1,8 @@
 // The tracked changes in an equation: which there are, and accepting or rejecting them. In its markup, for that is how a
 // document has it, and whoever only settles changes need not load all that equations can be.
 import { entryOf } from '../entries.ts';
-import { elements, isElement, parseXml, serialize, type XmlElement, type XmlNode } from '../package/xml.ts';
+import { readKept } from '../package/kept.ts';
+import { elements, isElement, serialize, type XmlElement, type XmlNode } from '../package/nodes.ts';
 import type { Revision } from '../text/properties.ts';
 
 export type MathRevisionKind = 'inserted' | 'deleted' | 'movedFrom' | 'movedTo';
@@ -27,7 +28,7 @@ export function mathRevisions(omml: string): readonly MathRevision[] {
     if (own && !found.some((other) => isSame(own, other))) found.push(own);
     for (const inner of elements(element)) visit(inner);
   };
-  if (mayHaveSome(omml)) visit(parseXml(omml));
+  if (mayHaveSome(omml)) readKept(omml)?.forEach(visit);
   return found;
 }
 
@@ -47,7 +48,7 @@ export function settleMath(omml: string, accept: boolean, which: readonly MathRe
     if (own === 'stays') return children;
     return isEmptied(node, children) ? [] : [{ ...node, children }];
   });
-  const root = parseXml(omml), [settled] = settle([root]);
+  const [settled] = settle(readKept(omml) ?? []);
   return settled && isElement(settled) ? serialize(settled) : undefined;
 }
 

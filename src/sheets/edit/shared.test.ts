@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import type { Op } from '../../core/document/op.ts';
 import { carryOver } from '../../core/edit/carry-over.ts';
+import { compare, rangesBetween } from '../../core/edit/versions.ts';
 import { formatOf, internFormat } from '../format.ts';
 import type { GridEdit } from '../grid.ts';
 import type { Sheet, SheetDrawing, Workbook } from '../model.ts';
@@ -392,4 +393,39 @@ test('who was away while the history was shortened brings over what they did, re
   expect(refused).toEqual([]);
   now.merge([change]);
   expect(cells(now.document)).toEqual({ A3: '=A7', A7: 5, B7: 7, C3: '=A7+B7' });
+});
+
+describe('versions', () => {
+  test('what has changed since, by whom, in terms of the workbook that is shown', () => {
+    const book = workbook([sheet('S', { A1: 1, B2: '=A1', C3: 'x' }), sheet('T', {})]), [ann, bob] = people(book);
+    ann!.commit([put({ A2: 2 })]);
+    sync(ann!, bob!);
+    const { version, document } = ann!;
+    ann!.commit(structural(ann!.document, { insert: 'rows', at: 0, count: 1 }));
+    bob!.commit([put({ C3: 'y', B2: '=A1*2' })]);
+    bob!.commit([edit({ cells: [[0, 0, { value: 1, format: internFormat({ font: { bold: true } }) }]] })]);
+    bob!.commit([{ path: ['sheets', 1, 'name'], set: 'U' }]);
+    sync(ann!, bob!);
+    const then = ann!.at(version);
+    expect(plain(then.document)).toEqual(plain(document));
+    expect(cells(ann!.document)).toMatchObject({ B3: '=A2*2', C4: 'y' });
+    const differences = compare(then, ann!), at = (row: number, column: number) => ({ path: ['sheets', 0, 'grid'], row, column });
+    expect(differences).toHaveLength(5);
+    expect(differences).toEqual(expect.arrayContaining([
+      { kind: 'added', path: ['sheets', 0, 'grid', 'rows'], by: 1, at: 0, count: 1 },
+      { kind: 'changed', path: ['sheets', 1, 'name'], by: 2, before: 'T' },
+      { kind: 'cell', by: 2, parts: ['content'], ...at(3, 2), was: at(2, 2) },
+      { kind: 'cell', by: 2, parts: ['content'], ...at(2, 1), was: at(1, 1) },
+      { kind: 'cell', by: 2, parts: ['font'], ...at(1, 0), was: at(0, 0) },
+    ]));
+  });
+
+  test('a workbook can be put back to how it was', () => {
+    const [ann] = people(workbook([sheet('S', { A1: 1, B2: '=A1' }), sheet('T', { A1: '=S!A1' })]), 1), { version, document } = ann!;
+    ann!.commit(structural(ann!.document, { delete: 'rows', at: 0, count: 1 }));
+    ann!.commit([{ path: ['sheets', 0, 'name'], set: 'U' }, put({ A1: 5 }, 1)]);
+    ann!.commit([{ path: ['sheets'], at: 0, remove: 1, insert: [] }]);
+    ann!.toggle(rangesBetween(version, ann!.version), true);
+    expect(plain(ann!.document)).toEqual(plain(document));
+  });
 });

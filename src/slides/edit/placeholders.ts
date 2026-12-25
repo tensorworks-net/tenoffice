@@ -1,5 +1,6 @@
 // Placeholders: which ones a new slide gets from its layout, and what becomes of them when a slide takes another layout.
-import { cropToFit, Draft, newNumber, sizeOf } from '../../core/drawing/edit/index.ts';
+import { cropToFit, Draft, newNumber, sizeOf, wholeUnits } from '../../core/drawing/edit/index.ts';
+import { tidy } from '../../core/drawing/edit/transform.ts';
 import type { Drawing, Frame, Placeholder, Shape } from '../../core/drawing/model.ts';
 import type { Path } from '../../core/document/op.ts';
 import { entryOf } from '../../core/entries.ts';
@@ -29,9 +30,9 @@ export function holderLike(pattern: Holder, id: string, number: number): Shape {
   const { type, index, size, vertical } = pattern.placeholder, name = (pattern.name ?? 'Placeholder').replace(/ \d+$/, '');
   const text = isEdge(type) && pattern.type === 'shape' ? pattern.text ?? EMPTY_TEXT : EMPTY_TEXT;
   return {
-    type: 'shape', id, name: `${name} ${number}`, locks: ['group'], body: {},
+    type: 'shape', id, name: `${name} ${number}`, locks: ['group'],
     placeholder: { type, ...(index !== undefined && { index }), ...(size && { size }), ...(vertical && { vertical }) },
-    ...(!TEXTLESS.has(type) && { text }),
+    ...(!TEXTLESS.has(type) && { body: {}, text }),
   };
 }
 
@@ -127,7 +128,7 @@ export function fill(draft: Draft<Presentation>, path: Path, drawing: Drawing, r
     if (shown.width > 0 && shown.height > 0) draft.set([...path, 'frame'], { ...drawing.frame, ...within(shown, room) });
   } else if (drawing.type === 'table') {
     const total = drawing.table.columns.reduce((sum, column) => sum + column.width, 0);
-    if (total > 0) for (const [i, column] of drawing.table.columns.entries()) draft.set([...path, 'table', 'columns', i, 'width'], (column.width * width) / total);
+    if (total > 0) for (const [i, column] of drawing.table.columns.entries()) draft.set([...path, 'table', 'columns', i, 'width'], wholeUnits((column.width * width) / total));
     draft.set([...path, 'frame'], { ...drawing.frame, x, y, width, height: drawing.frame?.height ?? drawing.table.rows.reduce((sum, row) => sum + row.height, 0) });
   } else draft.set([...path, 'frame'], { x, y, width, height });
 }
@@ -135,7 +136,7 @@ export function fill(draft: Draft<Presentation>, path: Path, drawing: Drawing, r
 // As large as fits, in the middle.
 export function within({ width, height }: { readonly width: number; readonly height: number }, room: Frame): Frame {
   const scale = Math.min(room.width / width, room.height / height);
-  return { ...room, x: room.x + (room.width - width * scale) / 2, y: room.y + (room.height - height * scale) / 2, width: width * scale, height: height * scale };
+  return tidy({ ...room, x: room.x + (room.width - width * scale) / 2, y: room.y + (room.height - height * scale) / 2, width: width * scale, height: height * scale });
 }
 
 // Takes all from the placeholders of a slide that they say of their looks, down to the text, and puts them in their places.

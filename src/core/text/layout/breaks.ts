@@ -3,7 +3,8 @@
 //   but after the hyphen of "COVID-19". Text from LibreOffice (`breaks: 'unicode'`) follows Unicode here, but for the
 //   slash: "and/or" is only cut if it does not fit into a line of its own (`LATE_BREAK`).
 // - Hangul ends a line at spaces only, unless `wordWrap` is off.
-// - Japanese small letters may start a line (the "standard" level of Word's rules). A document may have lists of its own.
+// - Japanese small letters may start a line (the "standard" level of Word's rules), unless the document is strict about
+//   them. It may also have lists of its own.
 // - Thai, Lao, Khmer and Burmese, which do not mark where words end, are cut into words by the browser's dictionary.
 import type { LayoutParagraph } from '../layout.ts';
 import { isWide, LINE_CLASS, lineBreakClassOf, lineBreaks, MAY_BREAK, MUST_BREAK } from '../unicode/line-break.ts';
@@ -28,7 +29,7 @@ type Rules = Pick<LayoutParagraph, 'wordWrap' | 'eastAsianLineBreak' | 'lineBrea
 type ClassOf = (code: number, index: number) => number;
 
 // With lists of a document's own, only what is in them may not start or end a line.
-function withOwnRules(classOf: ClassOf, { notAtStart, notAtEnd }: NonNullable<Rules['lineBreakRules']>): ClassOf {
+function withOwnRules(classOf: ClassOf, { notAtStart, notAtEnd }: { notAtStart: string | undefined; notAtEnd: string | undefined }): ClassOf {
   const starts = new Set(Array.from(notAtStart ?? '', (char) => char.codePointAt(0)!)), ends = new Set(Array.from(notAtEnd ?? '', (char) => char.codePointAt(0)!));
   return (code, index) => {
     if (starts.has(code)) return CL;
@@ -40,11 +41,13 @@ function withOwnRules(classOf: ClassOf, { notAtStart, notAtEnd }: NonNullable<Ru
 
 // For each unit of the text whether a line may end before it. `classOf` gives the line breaking class of each.
 export function officeBreaks(text: string, rules: Rules, classOf: ClassOf = lineBreakClassOf): Uint8Array {
-  if (rules.lineBreakRules && EAST_ASIAN.test(text)) return officeBreaks(text, { ...rules, lineBreakRules: undefined }, withOwnRules(classOf, rules.lineBreakRules));
+  const { notAtStart, notAtEnd, strict } = rules.lineBreakRules ?? {};
+  if ((notAtStart ?? notAtEnd) !== undefined && EAST_ASIAN.test(text))
+    return officeBreaks(text, { ...rules, lineBreakRules: { strict: strict === true } }, withOwnRules(classOf, { notAtStart, notAtEnd }));
   if (rules.wordWrap === false) return anywhere(text, rules, classOf);
   if (classOf === lineBreakClassOf && !NOT_PLAIN.test(text)) return afterSpaces(text);
   const breaks = lineBreaks(text,
-    { classOf: (code, index) => { const type = classOf(code, index); return type === SMALL_KANA ? IDEOGRAPH : type; } });
+    { classOf: (code, index) => { const type = classOf(code, index); return type === SMALL_KANA && !strict ? IDEOGRAPH : type; } });
   if (SEES_BREAKS.test(text)) {
     const word = rules.compatibility?.breaks !== 'unicode';
     for (let i = 1; i < text.length; i++) {

@@ -1,9 +1,10 @@
 // What can be seen of a selection. A command never changes what a filter hides, for nobody would notice: `seen` stands for
 // `selected` in all that writes into every selected cell. What somebody hid is changed like the rest.
 import type { Op } from '../../core/document/op.ts';
-import type { CellRange, GridEdit } from '../grid.ts';
+import type { CellRange } from '../grid.ts';
 import type { AutoFilter, Sheet, Workbook } from '../model.ts';
 import { parseRange } from '../refs.ts';
+import { LineEdits, seenAs } from './lines.ts';
 import { isIn, select, selected, type SheetSelection } from './selection.ts';
 
 export type Lines = readonly [first: number, last: number];
@@ -70,15 +71,14 @@ export function unfiltered(index: number, sheet: Sheet, filter: AutoFilter | und
 
 // Shows the rows of a filtered list, below its header, that are to be seen, and hides the others.
 export function showRows(
-  index: number, { grid }: Pick<Sheet, 'grid'>, { top, bottom }: CellRange, isShown: (row: number) => boolean,
+  index: number, sheet: Sheet, { top, bottom }: CellRange, isShown: (row: number) => boolean,
 ): Op[] {
+  const { grid } = sheet;
   const { at, count } = grid.rowInfos.at(-1) ?? { at: 0, count: 1 };
-  const ops: Op[] = [], last = Math.min(bottom, Math.max(grid.used?.bottom ?? 0, at + count - 1));
+  const edits = new LineEdits('rows'), last = Math.min(bottom, Math.max(grid.used?.bottom ?? 0, at + count - 1));
   let start = top + 1, change: boolean | undefined; // what the rows from `start` on are to be
   const end = (row: number): void => {
-    if (change === undefined) return;
-    const edit: GridEdit = { rows: { hidden: change || null }, at: start, count: row - start };
-    ops.push({ path: ['sheets', index, 'grid'], edit });
+    if (change !== undefined) edits.add(start, row - start, { hidden: change || seenAs(sheet, 'rows') });
   };
   for (let row = top + 1; row <= last; row++) {
     const hidden = !isShown(row), next = hidden === (grid.row(row)?.hidden === true) ? undefined : hidden;
@@ -87,5 +87,5 @@ export function showRows(
     [start, change] = [row, next];
   }
   end(last + 1);
-  return ops;
+  return edits.ops(index);
 }

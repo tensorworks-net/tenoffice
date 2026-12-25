@@ -62,7 +62,7 @@ const hasShape = (blob: Uint8Array): boolean => {
 };
 
 let shapes = 0;
-const blobs = { read: 0, empty: 0, failed: 0 };
+const blobs = { read: 0, backgrounds: 0, empty: 0, failed: 0 };
 const counts: Record<string, [same: number, different: number, unsaid: number]> = {}, examples: Record<string, Map<string, { n: number; where: string }>> = {};
 for (const { path } of documents) {
   try {
@@ -88,7 +88,7 @@ for (const { path } of documents) {
         const mine = readSingle(shape, old);
         if (!shape.props.metroBlob || !mine) continue;
         const known = readMetro(shape.props.metroBlob, both.pictures), theirs = readSingle(shape, both);
-blobs[known ? 'read' : hasShape(shape.props.metroBlob) ? 'failed' : 'empty']++;
+        blobs[known ? 'read' : shape === read.background ? 'backgrounds' : hasShape(shape.props.metroBlob) ? 'failed' : 'empty']++; // a background is no drawing
         if (!theirs || !known) continue;
         for (const [name, say] of Object.entries(ASPECTS)) {
           const count = counts[name] ??= [0, 0, 0], a = say(mine), b = say(theirs);
@@ -106,7 +106,7 @@ blobs[known ? 'read' : hasShape(shape.props.metroBlob) ? 'failed' : 'empty']++;
     console.log(path, error instanceof Error ? error.stack?.split('\n').slice(0, 4).join('\n') : error);
   }
 }
-console.log(`${documents.length} files, ${shapes} shapes; DrawingML beside them: ${blobs.read} read, ${blobs.empty} without a shape, ${blobs.failed} could not be read`);
+console.log(`${documents.length} files, ${shapes} shapes; DrawingML beside them: ${blobs.read} read, ${blobs.backgrounds} of backgrounds, ${blobs.empty} without a shape, ${blobs.failed} could not be read`);
 for (const [name, [same, different, unsaid]] of Object.entries(counts)) {
   console.log(`${name}: ${same} same, ${different} different, ${unsaid} not said by the DrawingML`);
   if (!aspect || aspect === name) for (const [key, { n, where }] of [...(examples[name] ?? [])].sort((a, b) => b[1].n - a[1].n).slice(0, aspect ? 60 : 12)) console.log(`   ${n} × ${key}  (${where})`);

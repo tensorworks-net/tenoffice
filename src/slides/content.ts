@@ -11,17 +11,17 @@
 //
 // What has a frame lies there. All else goes into the places that the layout has, one after the other, and looks as the
 // design wants it. Everything is in points, and a slide is 960 wide and 540 high unless told otherwise.
-import type { SourceCell } from '../core/chart/cells.ts';
-import { sourceFromCells } from '../core/chart/cells.ts';
+import { sourceFromCells, type SourceCell } from '../core/chart/cells.ts';
 import { formulaOf } from '../core/chart/areas.ts';
 import type { ChartKind } from '../core/chart/create.ts';
 import { newChart } from '../core/chart/edit/data.ts';
-import type { Chart, DataValue } from '../core/chart/model.ts';
+import type { Chart, DataValue, LabelLook } from '../core/chart/model.ts';
 import type { Color } from '../core/color.ts';
 import type { Media } from '../core/document/document.ts';
 import { newNumber } from '../core/drawing/edit/ids.ts';
 import type { NewDrawing } from '../core/drawing/edit/insert.ts';
-import type { ChartFrame, DrawingTable, DrawingTableCell, Fill, Frame, Picture, TableFrame } from '../core/drawing/model.ts';
+import { wholeUnits } from '../core/drawing/edit/transform.ts';
+import type { ChartFrame, DrawingTable, DrawingTableCell, Fill, Frame, Picture, TableFrame, TextBody } from '../core/drawing/model.ts';
 import { builtInTableStyles, DEFAULT_TABLE_STYLE } from '../core/drawing/paint/table-styles.ts';
 import { largest } from '../core/chart/scale.ts';
 import { paragraph, run, textOf, type Blocks, type Content } from '../core/text/content.ts';
@@ -48,7 +48,7 @@ export const bullets = (items: readonly Content[], level = 0): Paragraph[] => it
 export const numbers = (items: readonly Content[], { level = 0, start, scheme = 'arabicPeriod' }: { readonly level?: number; readonly start?: number; readonly scheme?: string } = {}): Paragraph[] =>
   items.map((item) => listed(item, level, { type: 'number', scheme, ...(start !== undefined && { start }) }, 27));
 
-const DOT: Bullet = { type: 'character', text: '•', font: 'Arial' };
+export const DOT: Bullet = { type: 'character', text: '•', font: 'Arial' };
 export const isDot = ({ bullet }: ParagraphProps): boolean => bullet?.type === 'character' && bullet.text === DOT.text && bullet.font === DOT.font;
 const listed = (item: Content, level: number, bullet: Bullet, room: number): Paragraph =>
   paragraph(item, { ...(level && { level }), bullet, indentStart: level * 36 + room, indentFirst: -room });
@@ -64,9 +64,10 @@ export const solidFill = (color: Color | string): Fill => ({ type: 'solid', colo
 
 // ---- pictures ----
 
-export interface PictureOptions extends Partial<Omit<Picture, 'id' | 'type' | 'frame'>> {
+export interface PictureOptions extends Partial<Omit<Picture, 'id' | 'type' | 'frame' | 'media'>> {
   readonly frame?: Pick<Frame, 'x' | 'y'> & Partial<Frame>; // with only a width or a height it is in proportion
   readonly crop?: boolean;                 // what does not fit is cut off. Otherwise all of the picture is in the middle of the frame
+  readonly plays?: Media;                  // a film or a sound that the picture is there for: a click on it plays it, or `animate` with EFFECTS.media.play
 }
 export interface PictureOf extends PictureOptions {
   readonly type: 'picture';
@@ -82,17 +83,21 @@ export interface ChartOptions extends Partial<Omit<ChartFrame, 'id' | 'type' | '
   readonly title?: string;
   readonly byRow?: boolean;                // each row is a series. Default: whichever makes fewer of them
   readonly number?: string;                // the format of the values: '#,##0'
+  readonly labels?: boolean | LabelLook;   // the values written at them, or what else is to be: { showCategory: true, showPercent: true }
   readonly change?: (chart: Chart) => Chart; // for what else is to be different
 }
 
 // With names in the first row and column, which are series and categories. The chart has these cells to edit in PowerPoint.
-export function chart(kind: ChartKind, rows: readonly (readonly DataValue[])[], { title, byRow, number, change = (made) => made, ...frame }: ChartOptions = {}): Omit<ChartFrame, 'id'> {
+export function chart(kind: ChartKind, rows: readonly (readonly DataValue[])[], { title, byRow, number, labels = false, change = (made) => made, ...frame }: ChartOptions = {}): Omit<ChartFrame, 'id'> {
   const cells = rows.map((row) => row.map((value): SourceCell => ({ value, ...(number !== undefined && typeof value === 'number' && { format: number }) })));
   const formula = (row: number, column: number, bottom: number, right: number): string => formulaOf({ sheet: 'Sheet1', row, column, rows: bottom - row + 1, columns: right - column + 1 });
   const source = sourceFromCells(cells, { kind, formula, ...(byRow !== undefined && { byRow }) });
   if (!source.series.length) throw new RangeError('There is nothing in these rows for a chart');
-  return { type: 'chart', name: 'Chart', ...frame, chart: change(newChart(kind, source, { onSlide: true, ...(title !== undefined && { title }) })) };
+  const made = newChart(kind, source, { onSlide: true, ...(title !== undefined && { title }) }), shown = labels && { ...NO_LABELS, ...(labels === true ? { showValue: true } : labels) };
+  return { type: 'chart', name: 'Chart', ...frame, chart: change(shown ? { ...made, series: made.series.map((series) => ({ ...series, labels: { ...series.labels, ...shown } })) } : made) };
 }
+
+const NO_LABELS: LabelLook = { showValue: false, showCategory: false, showSeries: false, showPercent: false, showSize: false, showLegendKey: false };
 
 // ---- tables ----
 
@@ -103,6 +108,7 @@ export interface TableOptions extends Partial<Omit<DrawingTable, 'columns' | 'ro
   readonly style?: string;                 // by its name or id: 'Light Style 2 - Accent 3'. Default 'Medium Style 2 - Accent 1'
   readonly character?: CharacterProps;     // of all the text, but for what says something else: { size: 14 }
   readonly rowHeight?: number;             // at least. Default: what a line of text needs
+  readonly anchor?: TextBody['anchor'];    // where the text is in cells that are higher
 }
 
 export interface NewCell extends Omit<DrawingTableCell, 'text' | 'columnSpan' | 'merged'> {
@@ -116,11 +122,11 @@ const isCell = (content: Blocks | NewCell): content is NewCell => typeof content
 const SIZE = 18, INSETS = { top: 3.6, bottom: 3.6 };
 
 export function table(rows: readonly (readonly (Blocks | NewCell | null)[])[], options: TableOptions = {}): Omit<TableFrame, 'id'> {
-  const { frame, columns, headerRows = 0, style, character = {}, rowHeight, name = 'Table', description, title, parts, ...more } = options;
+  const { frame, columns, headerRows = 0, style, character = {}, rowHeight, anchor, name = 'Table', description, title, parts, ...more } = options;
   const made = rows.map((row) => row.flatMap((content): (NewCell | null)[] => (content === null ? [null] : [isCell(content) ? content : cell(content), ...Array.from({ length: (isCell(content) ? content.span ?? 1 : 1) - 1 }, () => null)])));
   const count = Math.max(columns?.length ?? 1, largest(made.map((row) => row.length))), width = frame?.width ?? (columns ? undefined : ROOM);
   const own = Array.from({ length: count }, (_, i) => { const column = columns?.[i]; return typeof column === 'object' ? column.width : column ?? 100; }), total = own.reduce((sum, one) => sum + one, 0);
-  const widths = own.map((one) => (width === undefined ? one : (one * width) / total)), alignOf = (i: number) => { const column = columns?.[i]; return typeof column === 'object' ? column.align : undefined; };
+  const widths = own.map((one) => wholeUnits(width === undefined ? one : (one * width) / total)), alignOf = (i: number) => { const column = columns?.[i]; return typeof column === 'object' ? column.align : undefined; };
   const height = Math.max(rowHeight ?? 0, (character.size ?? SIZE) * 1.2 + INSETS.top + INSETS.bottom, (frame?.height ?? 0) / Math.max(1, rows.length));
   const covered = coveredBy(made);
   return {
@@ -132,8 +138,9 @@ export function table(rows: readonly (readonly (Blocks | NewCell | null)[])[], o
       rows: made.map((row, index) => ({
         id: newNumber(), height,
         cells: widths.map((_, column): DrawingTableCell => {
-          const given = row[column] ?? undefined, merged = covered.get(`${index},${column}`), { content = '', span = 1, ...props } = given ?? {};
-          return { text: styled(textOf(merged ? '' : content), alignOf(column), character), ...(merged ? { merged } : { ...props, ...(span > 1 && { columnSpan: span }) }) };
+          const merged = covered.get(`${index},${column}`), { content = '', span = 1, ...props }: Partial<NewCell> = row[column] ?? {};
+          const body = (anchor || props.body) && { ...(anchor && { anchor }), ...props.body };
+          return { text: styled(textOf(merged ? '' : content), alignOf(column), character), ...(merged ? { merged } : { ...props, ...(body && { body }), ...(span > 1 && { columnSpan: span }) }) };
         }),
       })),
       ...more,

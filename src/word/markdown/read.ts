@@ -1,7 +1,9 @@
 // Reads Markdown as the page that it stands for, and gives that the looks of a new document: what a text in Markdown says
 // is what things are, not how they look.
-import type { DocumentProperties, ReadOptions } from '../../core/document/document.ts';
+import type { ReadOptions } from '../../core/document/document.ts';
 import { entryOf } from '../../core/entries.ts';
+import { frontMatter } from '../../core/markdown/front-matter.ts';
+import { markdownToHtml, type MarkdownOptions } from '../../core/markdown/html.ts';
 import { decodeFile } from '../../core/package/encoding.ts';
 import type { ParagraphProps } from '../../core/text/properties.ts';
 import { isParagraph, type Block, type Embed, type Inline, type RichText } from '../../core/text/text.ts';
@@ -10,7 +12,6 @@ import { createDocument } from '../create.ts';
 import { read as readHtml } from '../html/read.ts';
 import type { Note, Style, Table, WordDocument } from '../model.ts';
 import { CODE_STYLES } from '../text/styles.ts';
-import { markdownToHtml, type MarkdownOptions } from './html.ts';
 
 // Tables have lines, and their heads are not centered.
 const LOOK = '<style>table { mso-style-name: "Table Grid"; border-collapse: collapse } td, th { padding: 0 } th:not([align]) { text-align: left }</style>';
@@ -50,16 +51,4 @@ function table({ props: { style }, rows: all, ...rest }: Table): Table {
     ...rest, props: { ...(style !== undefined && { style }), look: { firstRow: true, bandedRows: true } },
     rows: rows.map(({ props: { header }, cells }) => ({ props: header ? { header } : {}, cells: cells.map(({ props: { span, merge }, content }) => ({ props: { ...(span && { span }), ...(merge && { merge }) }, content: restyled(content) })) })),
   };
-}
-
-// Many begin with some lines of YAML between dashes, that say who wrote it and when.
-const PROPERTIES: Readonly<Record<string, keyof DocumentProperties>> = { title: 'title', author: 'author', description: 'description', subtitle: 'subject', subject: 'subject', keywords: 'keywords', tags: 'keywords', date: 'created', lang: 'language', category: 'category' };
-function frontMatter(text: string): { readonly properties: DocumentProperties; readonly rest: string } {
-  const found = /^\ufeff?---[ \t]*\r?\n((?:[\w-]+[ \t]*:.*\r?\n|[ \t]+.*\r?\n|- .*\r?\n|#.*\r?\n|\r?\n)*)(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/.exec(text), properties: Record<string, string> = {};
-  if (!found || !/^[\w-]+[ \t]*:/m.test(found[1]!)) return { properties, rest: text };
-  for (const line of found[1]!.split(/\r?\n/)) {
-    const [, key, said = ''] = /^([\w-]+)[ \t]*:[ \t]*(.*?)[ \t]*$/.exec(line) ?? [], name = entryOf(PROPERTIES, key?.toLowerCase() ?? ''), value = said.replace(/^(["'])(.*)\1$/, '$2').replace(/^\[(.*)\]$/, '$1');
-    if (name && value && (name !== 'created' || /^\d{4}-\d\d-\d\d/.test(value))) properties[name] = name === 'created' && value.length === 10 ? `${value}T00:00:00Z` : value;
-  }
-  return { properties, rest: text.slice(found[0].length) };
 }

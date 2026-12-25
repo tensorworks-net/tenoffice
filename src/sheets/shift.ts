@@ -14,6 +14,8 @@ import type {
 import { areaName, cellName, parseArea, parseRange, rangeName, sameName, scanPrefix, without } from './refs.ts';
 import { landing, Shift, shiftRange } from './shift-places.ts';
 
+type Pieces = readonly (readonly [first: number, last: number])[];
+
 // Something done to a sheet that moves what is in it.
 export type SheetEdit =
   // Whole rows or columns, or only the cells `within` some columns (for rows) or rows: those behind are pushed aside or move up.
@@ -29,8 +31,10 @@ export type SheetEdit =
       readonly count: number;
       readonly within?: readonly [first: number, last: number];
     }
-  // Several pieces of whole rows or columns at once, in order, by where they are before any goes.
-  | { readonly delete: 'rows' | 'columns'; readonly lines: readonly (readonly [first: number, last: number])[] }
+  // Several pieces of whole rows or columns at once, in order, by where they are before anything is done: what goes, or
+  // before the first of which so many come.
+  | { readonly delete: 'rows' | 'columns'; readonly lines: Pieces }
+  | { readonly insert: 'rows' | 'columns'; readonly lines: Pieces }
   // Cells cut and pasted, over what is there. `sheet` is the id of another sheet.
   | { readonly move: CellRange; readonly to: { readonly row: number; readonly column: number; readonly sheet?: string } }
   | { readonly rename: string }
@@ -255,7 +259,7 @@ const shiftView: Shifter<SheetView> = (view, shift) => {
   const { edit } = shift;
   if (!shift.isHere || !('insert' in edit || 'delete' in edit) || ('within' in edit && edit.within)) return view;
   const key = ('insert' in edit ? edit.insert : edit.delete) === 'rows' ? 'frozenRows' : 'frozenColumns';
-  const frozen = view[key] ?? 0, now = 'delete' in edit ? landing(edit, frozen) : edit.at < frozen ? frozen + edit.count : frozen;
+  const frozen = view[key] ?? 0, now = 'delete' in edit ? landing(edit, frozen) : landing(edit, frozen - 1) + 1;
   if (now === frozen) return view;
   const pane = view.paneTopLeft === undefined ? undefined : shiftPoint({ cell: view.paneTopLeft, dx: 0, dy: 0 }, shift).cell;
   return { ...view, [key]: now, ...(pane !== undefined && { paneTopLeft: pane }) };

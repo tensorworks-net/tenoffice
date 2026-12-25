@@ -72,7 +72,9 @@ export function readFilter(chart: Chart): Chart {
   const all = (chart.series as readonly FileSeries[]).flatMap(({ values, categories }) => [values, categories]);
   const left = all.reduce<Left | undefined>((found, data) => found ?? (data && leftOf(data)), undefined);
   if (!left) return chart;
-  const { shown, count } = left, isShown = new Set(shown);
+  // A series may have more values than there are categories: those stand behind all of them.
+  const further = Math.max(0, ...all.map((data) => (data?.values.length ?? 0) - left.shown.length)), count = left.count + further;
+  const shown = [...left.shown, ...Array.from({ length: further }, (_, i) => left.count + i)], isShown = new Set(shown);
   const spread = <T>(list: readonly T[]): (T | null)[] => { const next = new Array<T | null>(count).fill(null); shown.forEach((place, i) => { next[place] = list[i] ?? null; }); return next; };
   const revealed = withCategories(chart, ({ full, ...data }: FileData) => ({
     ...data, ...(full !== undefined && { formula: full }), values: spread(data.values), ...(data.levels && { levels: data.levels.map(spread) }),

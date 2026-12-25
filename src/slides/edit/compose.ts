@@ -2,7 +2,7 @@
 import { addMedia, cropToFit, Draft, insert, newNumber, sizeOf } from '../../core/drawing/edit/index.ts';
 import type { Fill, Placeholder } from '../../core/drawing/model.ts';
 import type { Edit, Path } from '../../core/document/op.ts';
-import { entryOf } from '../../core/entries.ts';
+import { entryOf, setEntry } from '../../core/entries.ts';
 import { textOf, type Blocks } from '../../core/text/content.ts';
 import type { Hyperlink, ParagraphProps } from '../../core/text/properties.ts';
 import { isParagraph, type Block, type RichText } from '../../core/text/text.ts';
@@ -11,7 +11,7 @@ import type { Background, Layout, Presentation, Slide } from '../model.ts';
 import { paragraphOf, sheetAt, type Sheet } from '../resolve/index.ts';
 import { addAnimation } from './animations.ts';
 import { selectSlides, type SlideSelection } from './context.ts';
-import { isPictureOf, pictureOf, settleIn } from './drawings.ts';
+import { addPlayerOf, isPictureOf, pictureOf, settleIn } from './drawings.ts';
 import { openNotes } from './notes.ts';
 import { holderLike, isEdge, isHolder, isTitle, type Holder } from './placeholders.ts';
 import { addSection } from './sections.ts';
@@ -38,11 +38,20 @@ export function insertSlides(document: Presentation, index: number, slides: read
 
 // ---- what there is ----
 
-// A list of paragraphs is one text; a list of anything else, or of lists, is one thing after the other.
+// Paragraphs that follow one another are one text, with the strings among them. Everything else is a thing of its own, and
+// so are strings alone, and lists.
 const isBlock = (part: SlideContent): part is Block => typeof part === 'object' && 'type' in part && (part.type === 'paragraph' || 'block' in part);
 function partsOf(content: NewSlide['content']): readonly SlideContent[] {
   if (content === undefined) return [];
-  return isList(content) && !content.some(isBlock) ? content : [content as SlideContent];
+  if (!isList(content)) return [content];
+  const parts: SlideContent[] = [];
+  for (let i = 0; i < content.length;) {
+    const rest = content.slice(i), end = rest.findIndex((part) => typeof part !== 'string' && !isBlock(part)), together = rest.slice(0, end < 0 ? undefined : end);
+    if (together.some(isBlock)) parts.push(together as Blocks);
+    else parts.push(...together, ...(end < 0 ? [] : [rest[end]!]));
+    i += together.length + (end < 0 || together.some(isBlock) ? 0 : 1);
+  }
+  return parts;
 }
 const isList = (content: SlideContent | readonly SlideContent[]): content is readonly SlideContent[] => Array.isArray(content);
 
@@ -76,7 +85,7 @@ class Composer {
 
   constructor(draft: Draft<Presentation>, index: number) {
     [this.#draft, this.#path, this.#list] = [draft, ['slides', index], ['slides', index, 'shapes']];
-    this.#layout = draft.document.layouts[draft.document.slides[index]!.layout]!;
+    this.#layout = entryOf(draft.document.layouts, draft.document.slides[index]!.layout)!;
     this.#left = placesOn(this.#layout);
   }
 
@@ -93,16 +102,21 @@ class Composer {
     if (drawing.frame) {
       const { ops, selection } = insert(this.#draft.document, this.#list, [drawing]);
       this.#draft.add(...ops);
-      return [[], selection.drawings[0]!.path];
+      return [[], this.#withPlayer(selection.drawings[0]!.path)];
     }
     const holder = this.#take(drawing.type), path = this.#empty(holder, drawing.type);
     settleIn(this.#draft, { path, holder: this.#draft.get<Holder>(path)! }, drawing);
-    return [[], path];
+    return [[], this.#withPlayer(path)];
+  }
+
+  #withPlayer(path: Path): Path {
+    addPlayerOf(this.#draft, path);
+    return path;
   }
 
   // The first place that is for such things.
   #take(kind: string): Holder | undefined {
-    const at = this.#left.findIndex(({ placeholder: { type } }) => HOLDS[kind]?.includes(type));
+    const at = this.#left.findIndex(({ placeholder: { type } }) => entryOf(HOLDS, kind)?.includes(type));
     return at < 0 ? undefined : this.#left.splice(at, 1)[0];
   }
 
@@ -158,7 +172,7 @@ function withLinks<T>(value: T, names: ReadonlyMap<string, string>): T {
   let changed: Record<string, unknown> | undefined;
   for (const [key, inner] of Object.entries(value)) {
     const next: unknown = isLink(key, inner) && names.has(inner.anchor!) ? { ...inner, anchor: names.get(inner.anchor!) } : withLinks<unknown>(inner, names);
-    if (next !== inner) (changed ??= (Array.isArray(value) ? [...value] : { ...value }) as Record<string, unknown>)[key] = next;
+    if (next !== inner) setEntry(changed ??= (Array.isArray(value) ? [...value] : { ...value }) as Record<string, unknown>, key, next);
   }
   return (changed ?? value) as T;
 }

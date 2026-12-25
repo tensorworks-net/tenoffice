@@ -3,6 +3,7 @@ import { describe, expect, test } from 'vitest';
 import type { Item, PathItem, Rect } from '../../paint/scene.ts';
 import { itemBounds } from '../../paint/bounds.ts';
 import type { Axis, Chart, DataLabels, Legend, Plot, Series, StyleSheet } from '../model.ts';
+import { richText } from '../../text/text.ts';
 import { data, environment, everyItem, painted, series, textsIn } from '../testing.ts';
 import type { ChartElement } from './elements.ts';
 import { boundsOfElement, elementsIn, hitTest } from './hit.ts';
@@ -148,6 +149,12 @@ test('3-D charts have tables of their values, too', () => {
   expect(table.y + table.height).toBeLessThan(302);
 });
 
+test('a title of spaces takes its room', () => {
+  const top = (more: Partial<Chart>): number => bar(painted(chart({}, undefined, more)), 0, 2).y;
+  expect(top({ title: { text: richText(' ') } })).toBe(top({ title: { text: richText('Sales') } }));
+  expect(top({ title: { text: richText('Sales') } })).toBeGreaterThan(top({ noAutoTitle: true }));
+});
+
 test('a pie is titled by the one series it shows', () => {
   expect(textsIn(painted(chart({ type: 'pie' }, undefined, { axes: [] })))).toContain('Ann');
   expect(textsIn(painted(chart({ type: 'pie' }, undefined, { axes: [], title: {} })))).not.toContain('Chart Title');
@@ -191,6 +198,15 @@ test('a hidden series is not drawn, and the others keep their colors', () => {
   expect(boundsOfElement(one, { element: 'series', series: 0 })).toBeUndefined();
   expect(color(one)).toBeDefined();
   expect(color(one)).toEqual(color(painted(chart())));
+});
+
+test('a box that is as high as a row has all entries in it, also where one is longer than the others', () => {
+  const names = ['Ann', 'Bob', 'All of the others together'], layout = { x: 0.1, y: 0.02, width: 0.8, height: 0.07, xEdge: true, yEdge: true };
+  const all = painted(chart({}, names.map((name, i) => series(i, name, NAMES, data(1, 2, 3))), { legend: { position: 'top', layout } }), 400, 300);
+  expect(textsIn(all)).toEqual(expect.arrayContaining(names));
+  const boxes = names.map((_, entry) => boundsOf(all, { element: 'legendEntry', entry })), box = boundsOf(all, { element: 'legend' });
+  expect(new Set(boxes.map(({ y, height }) => Math.round(y + height / 2))).size).toBe(1);
+  expect(boxes[2]!.x + boxes[2]!.width).toBeLessThanOrEqual(box.x + box.width);
 });
 
 describe('the legend lists series', () => {
@@ -334,6 +350,9 @@ describe('labels', () => {
   test('say what is asked for', () => {
     expect(textsIn(labelled({ showValue: true, showCategory: true, separator: ' / ' }))).toContain('South / 20');
     expect(textsIn(labelled({ showPercent: true, showCategory: true, separator: ': ' }, { type: 'pie', axes: [] }))).toContain('East: 50%');
+    // Where nothing is said of what is between them, a name and a share are below each other, and other things in a line
+    expect(textsIn(labelled({ showPercent: true, showCategory: true }, { type: 'pie', axes: [] }))).toEqual(expect.arrayContaining(['East', '50%']));
+    expect(textsIn(labelled({ showValue: true, showCategory: true }, { type: 'pie', axes: [] }))).toContain('East, 30');
     expect(textsIn(labelled({ showValue: true, points: { 1: { hidden: true } }, format: '0.0' })).filter((text) => /^\d+\.\d$/.test(text))).toEqual(['10.0', '30.0']);
   });
 });

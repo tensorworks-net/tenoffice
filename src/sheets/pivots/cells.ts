@@ -248,7 +248,7 @@ export function layPivot(
     result.rows.forEach((row, i) =>
       result.columns.forEach((column, j) => {
         const value = result.value(row, column),
-          field = dataFields[row.line.data ?? column.line.data ?? 0]!,
+          number = dataFields[row.line.data ?? column.line.data ?? 0]?.number,
           isNumber = !row.isEmpty && !column.isEmpty;
         const text =
           value === undefined
@@ -262,7 +262,7 @@ export function layPivot(
           top + i,
           left + j,
           typeof text === 'string' && text !== '' && Number.isFinite(Number(text)) ? Number(text) : text,
-          field.number ? { number: field.number } : undefined,
+          number ? { number } : undefined,
         );
       }),
     );
@@ -277,12 +277,17 @@ export function layPivot(
       [line, stretch] = [i % wrap, Math.floor(i / wrap)],
       [row, column] = options.pagesAcross ? [stretch, line] : [line, stretch];
     put(row - pageRows - 1, column * 3, nameOf(field), { isButton: true });
-    const value = selected !== undefined ? shown(field, selected) : hidden.length ? words.several : words.all,
+    const item = selected === undefined ? undefined : asInData(selected, fields[field]?.items);
+    const value = item !== undefined ? shown(field, item) : hidden.length ? words.several : words.all,
       number = typeof value === 'number' ? codeOf(field) : undefined;
     put(row - pageRows - 1, column * 3 + 1, value, number ? { number } : undefined);
   });
   return { shape, cells };
 }
+
+// Settings may spell an item otherwise than the data.
+const asInData = (value: PivotValue, items: readonly PivotValue[] = []): PivotValue =>
+  items.find((item) => itemKey(item) === itemKey(value)) ?? value;
 
 // The words in a table as it is now, whatever the language: it is laid out with marks for them, to see what stands there.
 export function wordsOf(

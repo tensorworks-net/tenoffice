@@ -93,3 +93,4 @@ Chromium, Firefox and WebKit as Playwright has them; iPhones and Safari on a Mac
 - [x] Canvas `filter`, which WebKit has not got: shadows go without it, a blur makes the picture small and large again
 - [x] No canvas has more than 16 million pixels or is longer than 16,384, for iPhones leave larger ones empty: it is drawn smaller and enlarged
 - [~] `imageSmoothingQuality`, which Firefox has not got: pictures that are made much smaller are a little coarser there
+- [-] Collections of fonts (`.ttc`), which Firefox does not take from a page: the viewer gives it the first font of them

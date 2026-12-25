@@ -22,7 +22,7 @@ One reader for `p:`, `xdr:`, `cdr:`, `dsp:`, `wps:`, `wpg:`, `wpc:` and `pic:`; 
 - [x] Place, size, rotation, mirroring; groups in groups with coordinates of their own
 - [x] Canvases of Word with what is behind them (`wpc:bg`, `wpc:whole`). Where there are only groups, that is a rectangle in the group
 - [x] Preset and custom geometry: adjustments, guides, handles, connection sites, text rectangle, several paths with their own fill and stroke
-- [x] Fills: none, solid, gradient, picture, pattern, that of the group, that of the slide's background
+- [x] Fills: none, solid, gradient, picture, pattern, that of the group, that of the slide's background. A gradient that names no colors has those of the shape's style
 - [x] Lines: width, dashes (preset and custom), caps, joins, compound, alignment, both ends
 - [x] Effects: outer and inner shadow, glow, soft edges, blur, reflection
 - [~] `a:prstShdw`, the twenty shadows of old versions (3 files of the corpus): the plain shadow of its color and distance, and written as that
@@ -118,7 +118,8 @@ Checked by rendering all presets, at their defaults and with every handle at bot
 - [x] Marks at the ends of Hebrew and Arabic runs go along with them, by the run's language
 - [x] Fills of all kinds, outlines and effects on text; gradients begin anew with each line, as in PowerPoint
 - [x] WordArt: all 40 warps, for fonts that come from files. Text along an arch, a circle or a button follows its paragraph's alignment. That of old files (VML
-  and the binary drawings) fills its form with its letters, or with its lines and the room around the letters, as in Word's watermarks
+  and the binary drawings) fills its form with its letters, or with its lines and the room around the letters, as in Word's watermarks. Text that came from such
+  WordArt (`fromWordArt`) has no insets where the file says nothing of them
 - [~] WordArt in a font that is not there as a file is drawn as plain text
 - [x] Equations (`a14:m`) in the line and by themselves, set by `core/math/` and shrunk with their text
 - [x] Theme fonts by script (`a:font script="…"`), by the language of the text; if that has no letters of the kind, `core/fonts/` chooses
@@ -151,3 +152,17 @@ Checked by rendering all presets, at their defaults and with every handle at bot
 - [~] Callouts (`o:callout`) and signature lines (`o:signatureline`): the shape or the picture is drawn, what it is for is not known
 - [-] `o:gfxdata`, the same drawing as DrawingML, packed: newer files have that beside the VML anyway
 - [-] Writing shapes as VML: Word reads DrawingML since 2010
+
+## Drawings of Word in .odt, .doc and .rtf
+
+Compared by the first pages of 134 Word files with drawings, written in each format and read again.
+
+- [x] Places and sizes that are shares of the page, which .odt can say for sizes only: there places are in points, those of the page they are written for
+- [x] Text goes around the outline of a shape where the file has no polygon for it
+- [x] WordArt with the font, size and colors that styles of the document give it, which the old formats keep apart from the text
+- [x] Diagrams as groups, with the room around their shapes; pictures that are only a link
+- [x] In .odt the glow or shadow of a group is that of its shapes, but for those that lie on others
+- [~] The room that a shadow, a glow or the line of a shape takes from the text (`wp:effectExtent`): in .odt it is part of the distance. .doc and .rtf do not say it, and it is
+  not worked out from the shape, so text comes closer there than in Word
+- [~] A turned picture in the line has the room of the box around it. In .doc and .rtf one that lies on its side is not settled, see office-art.md
+- [-] Bevels and depth in .odt, which has no words for them on shapes

@@ -43,6 +43,14 @@ export class Formula {
 }
 export const NOTHING: readonly undefined[] = [];
 
+// What comes of calculating a formula that reads cells which are still to be calculated: these formulas come first.
+export class Needs {
+  readonly formulas: readonly Formula[];
+  constructor(formulas: readonly Formula[]) {
+    this.formulas = formulas;
+  }
+}
+
 interface RangeNode {
   readonly area: Area;
   readonly dependents: Set<Formula>;

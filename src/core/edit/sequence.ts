@@ -43,7 +43,7 @@ export interface Place<S> {
   readonly offset: number;
 }
 
-const CHUNK = 64;
+const CHUNK = 64;              // runs in one at least before it is divided
 
 export class Sequence<S> {
   revision = 0;                // another one whenever elements come, go, or get another place, hidden ones too
@@ -352,9 +352,11 @@ export class Sequence<S> {
     runs.splice(lastBefore(runs, run.counter) + 1, 0, run);
   }
 
+  // Chunks get longer as they get more, so that looking through both stays quick with very many runs.
   #divide(chunk: Chunk<S>): void {
-    if (chunk.runs.length <= CHUNK) return;
-    const rest: Chunk<S> = { runs: chunk.runs.splice(CHUNK / 2), length: 0, visible: 0, touched: chunk.touched };
+    const most = Math.max(CHUNK, this.#chunks.length);
+    if (chunk.runs.length <= most) return;
+    const rest: Chunk<S> = { runs: chunk.runs.splice(most >> 1), length: 0, visible: 0, touched: chunk.touched };
     for (const run of rest.runs) {
       run.chunk = rest;
       rest.length += run.length;

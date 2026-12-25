@@ -35,10 +35,8 @@ function mapNumbers(element: XmlElement, change: (id: string) => string): XmlEle
 // The fonts of the readings that an element has.
 export function keepFonts(element: XmlElement, fontOf: (id: number) => CellFont | undefined): XmlElement {
   return mapReadings(element, (reading) => {
-    const { fontId = '0', ...attributes } = reading.attributes, font = fontOf(Number(fontId));
-    return font
-      ? { ...reading, attributes, children: [writeFont(font)] }
-      : { ...reading, attributes: { fontId: '0', ...attributes } };
+    const { fontId = '0', ...attributes } = reading.attributes;
+    return { ...reading, attributes, children: [writeFont(fontOf(Number(fontId)) ?? fontOf(0) ?? {})] }; // some name one that is not there
   });
 }
 export const restoreFonts = (element: XmlElement, idOf: (font: CellFont) => number): XmlElement =>

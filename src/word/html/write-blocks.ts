@@ -190,7 +190,7 @@ export class BlockWriter {
       const run = resolveRun(document, props, paragraph), name = entryOf(document.styles, run.props.style ?? '')?.name ?? '';
       if (run.props.hidden || CODE_RUN.test(name)) continue;
       const css = characterCss(run, colors, text), isLink = run.props.link !== undefined || /^(?:followed)?hyperlink$/i.test(name);
-      for (const [key, values] of votes) if (key !== 'color' || !isLink) values.set(css[key], (values.get(css[key]) ?? 0) + text.length);
+      for (const [key, values] of votes) if (key !== 'color' || !isLink) values.set(entryOf(css, key), (values.get(entryOf(css, key)) ?? 0) + text.length);
     }
     const shared = votes.flatMap(([key, values]) => (values.size ? [[key, [...values].reduce((most, each) => (each[1] > most[1] ? each : most))[0]] as const] : []));
     return Object.fromEntries(Object.entries({ ...own, ...Object.fromEntries(shared) }).filter((entry): entry is [string, string] => entry[1] !== undefined));

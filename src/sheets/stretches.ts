@@ -43,13 +43,15 @@ export function cut<T>(list: Stretches<T>, from: number, to: number, by = 0): St
 
 export function join<T>(...lists: Stretches<T>[]): Stretches<T> {
   const out: Stretch<T>[] = [];
-  for (const list of lists) {
-    for (let i = 0; i < list.length; i++) {
-      if (i) out.push(list[i]!);
-      else append(out, list[0]!);
-    }
-  }
+  for (const list of lists) extend(out, list);
   return out;
+}
+
+function extend<T>(out: Stretch<T>[], list: Stretches<T>): void {
+  for (let i = 0; i < list.length; i++) {
+    if (i) out.push(list[i]!);
+    else append(out, list[0]!);
+  }
 }
 
 // Adds a stretch that begins after all others, as part of the last one if it can be.
@@ -60,22 +62,28 @@ export function append<T>(list: Stretch<T>[], next: Stretch<T>): void {
   else list.push(next);
 }
 
-// `count` indexes from `at` get what `change` makes of their properties; undefined leaves them without.
+// The indexes of some stretches, [at, count] from the first to the last, get what `change` makes of their properties;
+// undefined leaves them without.
 export function changed<T>(
-  list: Stretches<T>, at: number, count: number,
+  list: Stretches<T>, where: readonly (readonly [at: number, count: number])[],
   change: (info: T | undefined) => T | undefined,
 ): Stretches<T> {
-  const middle: Stretch<T>[] = [];
+  const out: Stretch<T>[] = [];
   const add = (from: number, to: number, old?: T): void => {
     const info = from < to ? change(old) : undefined;
-    if (info !== undefined) append(middle, { at: from, count: to - from, info });
+    if (info !== undefined) append(out, { at: from, count: to - from, info });
   };
-  let next = at;
-  for (const stretch of cut(list, at, at + count)) {
-    add(next, stretch.at);
-    next = stretch.at + stretch.count;
-    add(stretch.at, next, stretch.info);
+  let done = 0;
+  for (const [at, count] of where) {
+    extend(out, cut(list, done, at));
+    let next = at;
+    for (const stretch of cut(list, at, at + count)) {
+      add(next, stretch.at);
+      next = stretch.at + stretch.count;
+      add(stretch.at, next, stretch.info);
+    }
+    add(next, (done = at + count));
   }
-  add(next, at + count);
-  return join(cut(list, 0, at), middle, cut(list, at + count, Infinity));
+  extend(out, cut(list, done, Infinity));
+  return out;
 }

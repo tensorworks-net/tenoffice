@@ -6,6 +6,7 @@
 // the other. The scales that Excel has saved for sheets fitted to a page's width say so: they hold for columns of this
 // width in every other file, and hardly ever for those of the screen. We draw letters as they are everywhere, and so
 // columns are always as wide as on paper.
+import { entryOf } from '../../core/entries.ts';
 import type { Fonts } from '../../core/fonts/fonts.ts';
 import type { Font } from '../../core/paint/scene.ts';
 import { pixels, fromPixels } from '../../core/units.ts';
@@ -121,7 +122,7 @@ function reach(fonts: Fonts, font: Font, em: number): { readonly up: number; rea
 // automatic height of a row.
 export const lineSize = remembered((fonts, font, size) => {
   const em = Math.round(size), { up, down } = reach(fonts, font, em), below = down + 1;
-  const height = LINES[font.family]?.[em]?.[font.bold ? 1 : 0] ?? up + below + (em > 30 ? 2 : 1);
+  const height = entryOf(LINES, font.family)?.[em]?.[font.bold ? 1 : 0] ?? up + below + (em > 30 ? 2 : 1);
   return { ascent: pixels(height - below), height: pixels(height) };
 });
 

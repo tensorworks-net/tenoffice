@@ -1,7 +1,7 @@
 // Shapes, pictures and what else is drawn (§10) → `Drawing`. Places are on the page; for text documents and sheets the
 // reader there takes them into the anchor.
 import { flatten } from '../drawing/geometry/path.ts';
-import type { Connector, Drawing, Frame, Geometry, Group, ImageChange, ImageFill, MediaPlayback, ObjectFrame, Picture, Shape, TextBody } from '../drawing/model.ts';
+import type { Connector, Drawing, Frame, Geometry, Group, ImageChange, ImageFill, MediaPlayback, ObjectFrame, Picture, Shape, TextBody, TextLevel } from '../drawing/model.ts';
 import { entryOf, setEntry } from '../entries.ts';
 import { isNowhere, pointBounds } from '../paint/bounds.ts';
 import type { PathData } from '../paint/scene.ts';
@@ -9,12 +9,12 @@ import { child, elements, serialize, textContent, type XmlElement } from '../pac
 import type { Hyperlink } from '../text/properties.ts';
 import { readBorders, readPadding, toLine } from './borders.ts';
 import { readChart } from './charts.ts';
-import type { OdfInput } from './context.ts';
+import type { OdfInput, ShapeText } from './context.ts';
 import { readEnhanced } from './enhanced.ts';
 import { pictureSize } from './fills.ts';
 import { parseTransform, readFrame, transformed, unionOf } from './frames.ts';
 import { readFormulaBox } from './formulas.ts';
-import { fillOf, graphicOf, lineOf, readEffects, type Graphic } from './look.ts';
+import { fillOf, graphicOf, lineOf, readEffects, withInsets, withoutUsual, type Graphic } from './look.ts';
 import { writeZip } from '../package/zip.ts';
 import { pack } from './output.ts';
 import { MIME, type OdfFile } from './package.ts';
@@ -52,8 +52,12 @@ export function readDrawing(element: XmlElement, input: OdfInput): Drawing | und
 const keepDrawing = (element: XmlElement, { styles }: OdfInput): string =>
   keepElement({ ...element, attributes: Object.fromEntries(Object.entries(element.attributes).filter(([name]) => !/^(svg:(x|y|width|height)|draw:(name|id|z-index|transform|display)|xml:id|text:anchor-.*)$/.test(name))) }, styles);
 
-export const styleOf = ({ attributes }: XmlElement, { styles, usualStyle }: Pick<OdfInput, 'styles' | 'usualStyle'>): OdfStyle | undefined =>
-  styles.find('presentation', attributes['presentation:style-name']) ?? styles.find('graphic', attributes['draw:style-name']) ?? usualStyle;
+export function styleOf({ attributes }: XmlElement, { styles, usualStyle }: Pick<OdfInput, 'styles' | 'usualStyle'>): OdfStyle | undefined {
+  const own = styles.find('presentation', attributes['presentation:style-name']) ?? styles.find('graphic', attributes['draw:style-name']);
+  if (!usualStyle || styles.chain(own).some(({ automatic }) => !automatic)) return own;
+  const base = usualStyle(own?.family === 'presentation' ? attributes['presentation:class'] : undefined);
+  return base ? styles.over(base, own) : own;
+}
 
 const ACTIONS: Readonly<Record<string, string>> = {
   'next-page': 'nextslide', 'previous-page': 'previousslide', 'first-page': 'firstslide', 'last-page': 'lastslide', stop: 'endshow',
@@ -183,29 +187,31 @@ const OUTLINES: Readonly<Record<string, (element: XmlElement) => Outline>> = {
 
 // ---- shapes ----
 
-// What a text body has if it says nothing: nothing of that needs to be said, but the room inside, which is none here.
-// Placeholders have it from their master, and so they say everything.
-const INSETS = [['insetLeft', 7.2], ['insetTop', 3.6], ['insetRight', 7.2], ['insetBottom', 3.6]] as const;
-export const withInsets = (body: TextBody): TextBody => ({ ...Object.fromEntries(INSETS.map(([key]) => [key, 0])), ...body });
-function bodyOf({ attributes }: XmlElement, body: TextBody): TextBody {
-  if (attributes['presentation:class'] !== undefined) return withInsets(body);
-  const { anchor, wrap, fit, ...rest } = body, own: Mutable<TextBody> = rest;
-  for (const [key, usual] of INSETS) {
-    if (own[key] === undefined) own[key] = 0;
-    else if (Math.abs(own[key] - usual) < 0.02) delete own[key];
-  }
-  return { ...own, ...(anchor && anchor !== 'top' && { anchor }), ...(wrap === false && { wrap }), ...(fit && fit.type !== 'none' && { fit }) };
+// Placeholders have what they do not say from their master, and so they say everything.
+const bodyIn = ({ attributes }: XmlElement, body: TextBody, style: OdfStyle | undefined, input: OdfInput): TextBody =>
+  (attributes['presentation:class'] !== undefined ? withInsets(body) : withoutUsual(input.styles.chain(style).every(({ automatic }) => automatic) ? body : withInsets(body)));
+
+// The one thing that draw:text-style-name says for the text of all shapes, even against their own style, is what the height
+// of lines depends on.
+function textOf(shape: XmlElement, element: XmlElement, style: OdfStyle | undefined, input: OdfInput, width?: number): ShapeText {
+  const shown = input.text(element, style, input, width), named = shape.attributes['draw:text-style-name'];
+  const said = named && input.styles.attributes(input.styles.find('paragraph', named), 'style:paragraph-properties')['style:font-independent-line-spacing'];
+  if (!said) return shown;
+  const { base, levels = [], ...rest } = shown.listStyle ?? {}, lineHeight = said === 'true' ? 'size' as const : 'fonts' as const;
+  if (lineHeight === 'fonts' && ![base, ...levels].some((level) => level?.paragraph?.lineHeight === 'size')) return shown;
+  const saying = (level: TextLevel | undefined): TextLevel => ({ ...level, paragraph: { ...level?.paragraph, lineHeight } });
+  return { ...shown, listStyle: { ...rest, base: saying(base), levels: levels.map((level) => (level?.paragraph?.lineHeight ? saying(level) : level)) } };
 }
 
 function readShape(element: XmlElement, { geometry, frame, connector: ends, body: more, wordArt, isLine }: Outline, input: OdfInput): Shape {
   const style = styleOf(element, input), graphic = graphicOf(style, input);
-  const shown = hasText(element) || more ? input.text(element, style, input, frame.width) : undefined;
+  const shown = hasText(element) || more ? textOf(element, element, style, input, frame.width) : undefined;
   const look = defined<Pick<Shape, 'fill' | 'line' | 'effects'>>({
     fill: isLine ? undefined : fillOf(graphic, input, 'solid'), line: lineOf(graphic, input, 'solid'), effects: readEffects(graphic),
   });
   const shape: Mutable<Shape> = {
     type: 'shape', ...baseOf(element, input), frame, geometry, ...look, ...(ends && { connector: ends }), ...(graphic.attributes['loext:fill-use-slide-background'] === 'true' && { backgroundFill: true }),
-    ...(shown && { text: shown.text, body: bodyOf(element, { ...shown.body, ...more }), ...(shown.listStyle && { listStyle: shown.listStyle }) }),
+    ...(shown && { text: shown.text, body: bodyIn(element, { ...shown.body, ...more }, style, input), ...(shown.listStyle && { listStyle: shown.listStyle }) }),
   };
   if (!wordArt) return shape;
   // The letters of WordArt have the look of the shape.
@@ -214,8 +220,12 @@ function readShape(element: XmlElement, { geometry, frame, connector: ends, body
   return { ...rest, fill: { type: 'none' }, line: { fill: { type: 'none' } }, ...(rest.text && { text: { blocks: rest.text.blocks.map((block) => ('content' in block ? { ...block, content: block.content.map((inline) => ({ ...inline, props: { ...inline.props, ...letters } })) } : block)) } }) };
 }
 
+const DEEPEST = 100;                       // groups in groups
+
 function readGroup(element: XmlElement, input: OdfInput): Group {
-  const children = [...elements(element)].filter(({ name }) => DRAWINGS.has(name)).map((inner) => readDrawing(inner, input)).filter((inner) => inner !== undefined);
+  const { depth = 0, warn } = input, within = { ...input, depth: depth + 1 };
+  if (depth === DEEPEST) warn({ message: `Groups are nested more than ${DEEPEST} deep; what is further in was left out` });
+  const children = [...elements(element)].filter(({ name }) => depth < DEEPEST && DRAWINGS.has(name)).map((inner) => readDrawing(inner, within)).filter((inner) => inner !== undefined);
   const inner = unionOf(children.flatMap(({ frame }) => (frame ? [frame] : [])));
   return { type: 'group', ...baseOf(element, input), frame: inner, inner, children };
 }
@@ -232,12 +242,12 @@ function readFrameContent(element: XmlElement, input: OdfInput): Drawing | undef
   const table = contents.find(({ name }) => name === 'table:table');
   if (table) return { type: 'table', ...base, table: readDrawingTable(table, frame, input) };
   if (box) {
-    const shown = input.text(box, style, input, frame.width), grows = !attributes['svg:height'] || box.attributes['fo:min-height'] !== undefined;
+    const shown = textOf(element, box, style, input, frame.width), grows = !attributes['svg:height'] || box.attributes['fo:min-height'] !== undefined;
     // Its lines go on past its width only if that follows them: what fo:wrap-option says is for shapes.
     const { wrap: _, ...said } = shown.body ?? {}, isWide = graphic.attributes['draw:auto-grow-width'] === 'true' || (!attributes['svg:width'] && box.attributes['fo:min-width'] !== undefined);
     return {
       type: 'shape', ...base, textBox: true, geometry: rounded(box.attributes, frame), ...look, text: shown.text,
-      body: bodyOf(element, { ...(grows && { fit: { type: 'shape' } as const }), ...said, ...(isWide && { wrap: false }) }), ...(shown.listStyle && { listStyle: shown.listStyle }),
+      body: bodyIn(element, { ...(grows && { fit: { type: 'shape' } as const }), ...said, ...(isWide && { wrap: false }) }, style, input), ...(shown.listStyle && { listStyle: shown.listStyle }),
     };
   }
   const images = contents.filter(({ name }) => name === 'draw:image'), object = contents.find(({ name }) => name === 'draw:object' || name === 'draw:object-ole'), plugin = contents.find(({ name }) => name === 'draw:plugin');
@@ -255,8 +265,8 @@ function readFrameContent(element: XmlElement, input: OdfInput): Drawing | undef
   const picture: Picture = { type: 'picture', ...base, frame: { ...frame, ...flips }, image: image ?? { type: 'image' }, ...look };
   if (!written) return picture;
   // A picture with text on it: LibreOffice's shape filled with one.
-  const shown = input.text(written, style, input);
-  return { type: 'shape', ...base, geometry: { preset: 'rect' }, fill: picture.image, ...(look.line && { line: look.line }), text: shown.text, body: bodyOf(element, shown.body), ...(shown.listStyle && { listStyle: shown.listStyle }) };
+  const shown = textOf(element, written, style, input);
+  return { type: 'shape', ...base, geometry: { preset: 'rect' }, fill: picture.image, ...(look.line && { line: look.line }), text: shown.text, body: bodyIn(element, shown.body, style, input), ...(shown.listStyle && { listStyle: shown.listStyle }) };
 }
 
 // Frames in text have borders, padding and a background where shapes have an outline and a fill.

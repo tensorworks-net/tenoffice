@@ -25,7 +25,7 @@ import { extension, keepLeftover, type Known } from './extra.ts';
 import { readEmbeddedFonts } from './fonts.ts';
 import { drawOldDiagrams } from './old-diagrams.ts';
 import { COMMENTS, HEADER_FOOTER, LAYOUT, LAYOUT_GUIDES, MASTER_GUIDES, NOTES, PRESENTATION_PART, SIZE, SLIDE, TEXT_STYLES } from './names.ts';
-import { NOTES_GUIDES, PRESENTATION, readCustomShows, readGuides, readSections, readShow, SECTIONS, SLIDE_GUIDES } from './settings.ts';
+import { NOTES_GUIDES, PRESENTATION, readCustomShows, readGuides, readPrint, readSections, readShow, SECTIONS, SLIDE_GUIDES } from './settings.ts';
 import { readTiming } from './timing.ts';
 import { readTransition } from './transition.ts';
 
@@ -184,7 +184,7 @@ export function read(data: Uint8Array, options: ReadOptions = {}): Presentation 
 
   const showPart = file.related(source, 'presProps'), show = load(showPart, 'settings of the show');
   const viewPart = file.related(source, 'viewProps'), view = load(viewPart, 'settings of the view');
-  const showSettings = readShow(show, showPart ? forPart(context, showPart) : context);
+  const showSettings = readShow(show, showPart ? forPart(context, showPart) : context), print = readPrint(show, showPart ? forPart(context, showPart) : context);
   const stylesPart = file.related(source, 'tableStyles'), stylesRoot = load(stylesPart, 'table styles');
   const tableStyles: { readonly styles: Readonly<Record<string, DrawingTableStyle>>; readonly default?: string } = stylesRoot ? readTableStyles(stylesRoot, forPart(context, stylesPart!)) : { styles: {} };
   const authors: Record<string, CommentAuthor> = {};
@@ -200,7 +200,7 @@ export function read(data: Uint8Array, options: ReadOptions = {}): Presentation 
         'p:embeddedFontLst': true, 'p:custShowLst': true, 'p:defaultTextStyle': true, 'p:extLst': { extensions: [SECTIONS, SLIDE_GUIDES, NOTES_GUIDES] },
       },
     }, context),
-    show && keepLeftover(show, { children: { 'p:showPr': true } }, forPart(context, showPart!)),
+    show && keepLeftover(show, { children: { 'p:showPr': true, 'p:prnPr': true } }, forPart(context, showPart!)),
     view && keepLeftover(view, { children: { 'p:outlineViewPr': { children: { 'p:sldLst': true } } } }, forPart(context, viewPart!)),
   ].map((kept) => (kept ? kept.extra ?? '' : '')).join('');
 
@@ -232,6 +232,7 @@ export function read(data: Uint8Array, options: ReadOptions = {}): Presentation 
     ...(customShows.length > 0 && { customShows }),
     ...(Object.keys(authors).length > 0 && { commentAuthors: authors }),
     ...(showSettings && { show: showSettings }),
+    ...(print && { print }),
     ...readGuides(child(extension(presentation, SLIDE_GUIDES), 'p15:sldGuideLst')),
     ...(notesGuides && { notesGuides }),
     ...(Object.keys(fonts).length > 0 && { fonts }),

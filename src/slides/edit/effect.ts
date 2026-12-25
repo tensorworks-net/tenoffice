@@ -1,5 +1,6 @@
 // What an animation does, as data: the parts that PowerPoint writes for it, at the pace it usually has. All that there are to
 // choose from are an entry point of their own, `slides/edit/effects`. Here one of them is made into what plays for a shape.
+import { entryOf } from '../../core/entries.ts';
 import type { TimeNode, TimeTarget, TimeValue } from '../model.ts';
 
 export type EffectClass = 'entrance' | 'exit' | 'emphasis' | 'path' | 'media';
@@ -30,7 +31,7 @@ export interface EffectOptions {
 
 // The parts of an effect for something, and the number it has in files.
 export function makeEffect(effect: Effect, target: TimeTarget, options: EffectOptions, slide: { readonly width: number; readonly height: number }): { readonly nodes: readonly TimeNode[]; readonly preset: NonNullable<TimeNode['preset']> } {
-  const { ways = {}, takes, duration } = effect, way = ways[options.direction ?? ''] ?? Object.values(ways)[0];
+  const { ways = {}, takes, duration } = effect, way = entryOf(ways, options.direction ?? '') ?? Object.values(ways)[0];
   const wanted = options.value ?? (takes?.kind === 'path' ? inShares(String(takes.value), slide) : takes?.value), value = takes?.kind === 'size' || takes?.kind === 'opacity' ? String(wanted) : wanted;
   const says = { ...way?.says, ...(value !== undefined && { value }) };
   const pace = (options.duration ?? duration) / duration;
@@ -49,7 +50,7 @@ function inShares(path: string, { width, height }: { readonly width: number; rea
 function filled<T>(value: T, says: Readonly<Record<string, TimeValue>>): T {
   if (typeof value === 'string') {
     const [whole, name] = /^\{(\w+)\}$/.exec(value) ?? [];
-    return (whole ? says[name!] : value.replace(/\{(\w+)\}/g, (_, one: string) => String(says[one]))) as T;
+    return (whole ? entryOf(says, name!) : value.replace(/\{(\w+)\}/g, (_, one: string) => String(entryOf(says, one)))) as T;
   }
   if (Array.isArray(value)) return value.map((one) => filled(one as unknown, says)) as T;
   return (typeof value === 'object' && value ? Object.fromEntries(Object.entries(value).flatMap(([key, one]) => (one === undefined ? [] : [[key, filled(one as unknown, says)]]))) : value) as T;

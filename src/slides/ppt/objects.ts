@@ -12,7 +12,7 @@ import { added, stringAt } from './tags.ts';
 
 export interface EmbeddedObject {
   readonly program?: string;
-  readonly name?: string;
+  readonly label?: string;                 // what it is called in menus
   readonly data?: string;                  // id of the media
   readonly storage?: Uint8Array;           // the compound file it is, for charts
   readonly icon?: boolean;
@@ -155,7 +155,7 @@ export function readStorage(record: OleRecord | undefined): Uint8Array | undefin
 }
 
 function readEmbedded(type: number, parts: readonly OleRecord[], atom: OleRecord, file: PptFile, pictures: ArtPictures, warn: (warning: Warning) => void): EmbeddedObject {
-  const program = stringAt(parts, 2), name = stringAt(parts, 1);
+  const program = stringAt(parts, 2), label = stringAt(parts, 1);
   let storage: Uint8Array | undefined, medium: Media | undefined;
   try {
     storage = readStorage(file.part(u32(atom, 16), T.ExOleObjStg));
@@ -165,7 +165,7 @@ function readEmbedded(type: number, parts: readonly OleRecord[], atom: OleRecord
     warn({ message: `An embedded object could not be read: ${error.message}` });
   }
   return {
-    ...(program && { program }), ...(name && { name }), ...(medium && { data: pictures.put(medium, 'oleObject') }), ...(storage && { storage }),
+    ...(program && { program }), ...(label && { label }), ...(medium && { data: pictures.put(medium, 'oleObject') }), ...(storage && { storage }),
     ...(u32(atom, 0) === ICON && { icon: true }), ...(type === T.ExOleLink && { linked: true }),
   };
 }

@@ -160,7 +160,7 @@ class FieldReader {
       { attributes } = element,
       { outline = '1', compact = '1', subtotalTop = '1', showAll = '1', numFmtId } = attributes;
     const layout = !isYes(outline) ? 'tabular' : isYes(compact) ? undefined : 'outline', code = ownCode(numFmtId, this.#code);
-    const own = SUBTOTALS.filter(({ attribute: name }) => isYes(attributes[name])).map(({ summary }) => summary),
+    const own = SUBTOTALS.filter(({ attribute: name }) => isYes(entryOf(attributes, name))).map(({ summary }) => summary),
       hasUsual = isYes(attributes['defaultSubtotal'] ?? '1');
     const sortBy = attribute(child(element, 'x:autoSortScope', 'x:pivotArea', 'x:references', 'x:reference', 'x:x'), 'v'),
       filters = [...this.#filters, ...firstOnes(attributes)];

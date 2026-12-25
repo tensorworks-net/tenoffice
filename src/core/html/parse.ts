@@ -40,6 +40,7 @@ const BREAKS_OUT = set('b big blockquote body br center code dd div dl dt em emb
 
 const DEEPEST = 512;                       // as in browsers: what is nested deeper goes beside instead
 const MOST_FORMATTING = 64;
+const MOST_REOPENED = 500_000;             // elements that nobody wrote: for each paragraph all that was not closed before it
 
 interface Building {
   readonly name: string;
@@ -57,6 +58,7 @@ class TreeBuilder implements HtmlHandler {
   readonly #parents = new Map<Building, Building>();
   #open: Building[] = [this.html];          // the elements that are not closed, outermost first
   #formatting: (Building | undefined)[] = []; // formatting to open again in the next block; undefined where a cell or an object began
+  #reopened = 0;
   #drawing: Building | undefined;          // the svg or math that was opened last
   #inBody = false;
   #quirks = true;                          // no doctype, as in all of Word's HTML: a table may be in a paragraph
@@ -354,6 +356,8 @@ class TreeBuilder implements HtmlHandler {
     const list = this.#formatting;
     let from = list.length;
     while (from > 0 && list[from - 1] && !this.#open.includes(list[from - 1]!)) from--;
+    this.#reopened += list.length - from;
+    if (this.#reopened > MOST_REOPENED) list.length = from;
     for (let i = from; i < list.length; i++) list[i] = this.#insert(list[i]!.name, { ...list[i]!.attributes });
   }
 

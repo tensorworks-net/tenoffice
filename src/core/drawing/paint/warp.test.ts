@@ -21,10 +21,11 @@ const environment: DrawingEnvironment = {
   paragraphs: (text, { defaults, box }) => shapeParagraphs(text, { styles: [asListStyle({ size: 10 }), asListStyle(defaults)], box }, environment),
 };
 
-function wordArt(lines: readonly string[], body: TextBody, { props = {}, align }: { props?: CharacterProps; align?: ParagraphProps['align'] } = {}): Item[] {
+const NONE: TextBody = { insetLeft: 0, insetTop: 0, insetRight: 0, insetBottom: 0 };
+function wordArt(lines: readonly string[], body: TextBody, { props = {}, align, insets = NONE }: { props?: CharacterProps; align?: ParagraphProps['align']; insets?: TextBody } = {}): Item[] {
   const shape: Shape = {
     type: 'shape', id: '1', frame: { x: 0, y: 0, width: 200, height: 100 }, text: richText(lines.map((line) => paragraph([run(line, props)], { ...(align && { align }) }))),
-    body: { insetLeft: 0, insetTop: 0, insetRight: 0, insetBottom: 0, ...body },
+    body: { ...insets, ...body },
   };
   const flat = (scene: Scene): Item[] => scene.flatMap((item) => (item.type === 'group' ? [item, ...flat(item.items)] : [item]));
   return flat(paintDrawing(shape, environment));
@@ -35,6 +36,11 @@ const middle = ({ x, y, width, height }: Rect): number[] => [Math.round(x + widt
 test('text between two lines fills the form', () => {
   const box = boxes(wordArt(['ab', 'cd'], { warp: { preset: 'textPlain' } })).reduce(union, NOWHERE);
   expect([box.x, box.y, box.width, box.height].map(Math.round)).toEqual([0, 0, 200, 100]);
+});
+
+test('the older kind fills all of its shape if the file says nothing of the room around it, the newer one leaves some', () => {
+  const widthOf = (body: TextBody): number => Math.round(boxes(wordArt(['ab'], { warp: { preset: 'textPlain' }, ...body }, { insets: {} })).reduce(union, NOWHERE).width);
+  expect([widthOf({ fromWordArt: true }), widthOf({})]).toEqual([200, 186]);
 });
 
 test('a bent text is seen through its own camera too', () => {

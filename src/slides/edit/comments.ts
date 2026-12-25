@@ -1,4 +1,5 @@
 // Comments on slides and shapes: threads of them, each with who wrote it and when.
+import { entryOf } from '../../core/entries.ts';
 import { drawingAt, Draft, newGuid, newNumber, type Place } from '../../core/drawing/edit/index.ts';
 import type { Edit, Path } from '../../core/document/op.ts';
 import { richText, type RichText } from '../../core/text/text.ts';
@@ -80,7 +81,7 @@ function renew(draft: Draft<Presentation>, slide: Path, all: readonly SlideComme
   let parent: string | undefined;
   for (const [index, comment] of all.entries()) {
     if (threadOf(all, comment) !== thread) continue;
-    const author = authorOf(draft, draft.document.commentAuthors?.[comment.author] ?? { name: 'Author' }, false), id = newCommentId(author);
+    const author = authorOf(draft, entryOf(draft.document.commentAuthors ?? {}, comment.author) ?? { name: 'Author' }, false), id = newCommentId(author);
     draft.patch([...slide, ...comments, index], { id, author, ...(comment.id !== thread && { parent }) });
     if (comment.id === thread) parent = id;
   }

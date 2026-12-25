@@ -1,7 +1,7 @@
 // Markdown: CommonMark with GitHub's tables, tasks, strikethrough, notes and plain addresses as links.
 import type { Format, ReadOptions } from '../../core/document/document.ts';
 import type { WordDocument } from '../model.ts';
-import type { MarkdownOptions } from './html.ts';
+import type { MarkdownOptions } from '../../core/markdown/html.ts';
 import type { WriteMarkdownOptions } from './write.ts';
 
 export type { MarkdownOptions, WriteMarkdownOptions };

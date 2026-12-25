@@ -12,5 +12,5 @@ export const html: Format<Workbook> = {
   extensions: ['html', 'htm', 'xhtml', 'mht', 'mhtml'],
   type: 'text/html',
   read: (data, options) => readHtml(data, options),
-  write: (workbook) => new TextEncoder().encode(writeHtml(workbook)),
+  write: (workbook, options) => new TextEncoder().encode(writeHtml(workbook, options)),
 };

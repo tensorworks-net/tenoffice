@@ -1,4 +1,4 @@
-// Any command, anywhere, in any document: it is never an error, what comes out is a document as it has to be, and undo
+// Any command, anywhere, in any document: it is never an error nor refused, what comes out is a document as it has to be, and undo
 // brings back what was there. With changes tracked, accepting them comes to the same as not tracking them, and rejecting
 // them to nothing. And when two people do it at the same time, they end up with the same document, which can be mended.
 import { expect, test } from 'vitest';
@@ -9,6 +9,7 @@ import { textsIn, type TextSelection } from '../../core/text/edit/index.ts';
 import { textLength } from '../../core/text/text.ts';
 import type { WordDocument } from '../model.ts';
 import { repair, validate } from './check.ts';
+import { fits } from './fits.ts';
 import { COMMANDS, STARTS } from './fuzzing.ts';
 import { acceptRevisions, rejectRevisions, revisionsAt, revisionsIn } from './revisions.ts';
 import { shown } from './testing.ts';
@@ -21,7 +22,7 @@ type Editing = Editor<WordDocument, TextSelection>;
 const HOME: TextSelection = { anchor: { path: ['body'], offset: 0 }, focus: { path: ['body'], offset: 0 } };
 const sizeOf = (document: WordDocument): number => [...textsIn(document)].reduce((sum, { text }) => sum + textLength(text), 0);
 const start = (document: WordDocument, client?: number): Editing => {
-  const editor: Editing = new Editor(document, { joinWithin: -1, ...(client !== undefined && { client }) });
+  const editor: Editing = new Editor(document, { joinWithin: -1, fits, ...(client !== undefined && { client }) });
   editor.selection = HOME;
   return editor;
 };

@@ -1,7 +1,8 @@
 // Rows and columns, for commands that treat both alike.
 import type { Op } from '../../core/document/op.ts';
 import { MAX_COLUMNS, MAX_ROWS, type CellRange, type Grid, type GridEdit } from '../grid.ts';
-import type { ColumnInfo, RowInfo } from '../model.ts';
+import type { ColumnInfo, RowInfo, Sheet } from '../model.ts';
+import { cut, type Stretches } from '../stretches.ts';
 
 export type Axis = 'rows' | 'columns';
 export type Lines = readonly [first: number, last: number];
@@ -27,16 +28,19 @@ export function linesIn(axis: Axis, ranges: readonly CellRange[]): Lines[] {
 export const infoAt = (grid: Grid, axis: Axis, at: number): RowInfo & ColumnInfo | undefined =>
   (axis === 'rows' ? grid.row(at) : grid.column(at));
 
+// What says of a line that it is not hidden. Where a sheet hides all rows that it says nothing of, it has to be said.
+export const seenAs = ({ defaults }: Pick<Sheet, 'defaults'>, axis: Axis): false | null =>
+  (axis === 'rows' && defaults?.zeroHeight ? false : null);
+
 // The stretches from one line to another that have the same properties, also those that have none.
 export function* stretches(
   grid: Grid, axis: Axis, [first, last]: Lines,
 ): Generator<{ readonly from: number; readonly to: number; readonly info: RowInfo & ColumnInfo }> {
   let from = first;
-  for (const { at, count, info } of axis === 'rows' ? grid.rowInfos : grid.columnInfos) {
-    if (at + count <= from) continue;
-    if (at > last) break;
+  const infos: Stretches<RowInfo & ColumnInfo> = axis === 'rows' ? grid.rowInfos : grid.columnInfos;
+  for (const { at, count, info } of cut(infos, first, last + 1)) {
     if (at > from) yield { from, to: at - 1, info: {} };
-    yield { from: Math.max(at, from), to: Math.min(at + count - 1, last), info };
+    yield { from: at, to: at + count - 1, info };
     from = at + count;
   }
   if (from <= last) yield { from, to: last, info: {} };
@@ -44,22 +48,46 @@ export function* stretches(
 
 type Change = { readonly [K in keyof (RowInfo & ColumnInfo)]?: (RowInfo & ColumnInfo)[K] | null };
 
-// Gives lines other properties, each as `change` says. Those that have them already are left out, and neighbors that get
-// the same go together.
+// Gives lines other properties, each as `change` says. Those that have them already are left out. The lines are in order
+// and apart, as linesIn gives them.
 export function changeLines(
-  index: number, grid: Grid, axis: Axis, lines: Lines, change: (info: RowInfo & ColumnInfo, from: number) => Change,
+  index: number, grid: Grid, axis: Axis, lines: Iterable<Lines>, change: (info: RowInfo & ColumnInfo, of: Lines) => Change,
 ): Op[] {
-  const edits: { at: number; count: number; change: Change }[] = [];
-  for (const { from, to, info } of stretches(grid, axis, lines)) {
+  const edits = new LineEdits(axis);
+  for (const of of lines) for (const { from, to, info } of stretches(grid, axis, of)) {
     const isNew = ([key, value]: [string, unknown]): boolean => (value ?? undefined) !== info[key as keyof typeof info];
-    const wanted = Object.fromEntries(Object.entries(change(info, from)).filter(isNew));
-    const last = edits.at(-1);
-    if (!Object.keys(wanted).length) continue;
-    if (last && last.at + last.count === from && JSON.stringify(last.change) === JSON.stringify(wanted)) last.count += to - from + 1;
-    else edits.push({ at: from, count: to - from + 1, change: wanted });
+    edits.add(from, to - from + 1, Object.fromEntries(Object.entries(change(info, of)).filter(isNew)));
   }
-  return edits.map(({ at, count, change }) => ({
-    path: ['sheets', index, 'grid'],
-    edit: (axis === 'rows' ? { rows: change, at, count } : { columns: change, at, count }) as GridEdit,
-  }));
+  return edits.ops(index);
+}
+
+// Collects what rows or columns get, from the first to the last. All that get the same do so in one edit.
+export class LineEdits {
+  readonly #axis: Axis;
+  readonly #byChange = new Map<string, { readonly change: object; readonly stretches: [at: number, count: number][] }>();
+
+  constructor(axis: Axis) {
+    this.#axis = axis;
+  }
+
+  add(at: number, count: number, change: object): void {
+    const key = JSON.stringify(change);
+    if (key === '{}') return;
+    let same = this.#byChange.get(key);
+    if (!same) this.#byChange.set(key, (same = { change, stretches: [] }));
+    const last = same.stretches.at(-1);
+    if (last && last[0] + last[1] === at) last[1] += count;
+    else same.stretches.push([at, count]);
+  }
+
+  edits(): GridEdit[] {
+    return Array.from(this.#byChange.values(), ({ change, stretches }) => {
+      const [[at, count] = [0, 0]] = stretches, where = stretches.length > 1 ? { stretches } : { at, count };
+      return this.#axis === 'rows' ? { rows: change, ...where } : { columns: change, ...where };
+    });
+  }
+
+  ops(index: number): Op[] {
+    return this.edits().map((edit) => ({ path: ['sheets', index, 'grid'], edit }));
+  }
 }

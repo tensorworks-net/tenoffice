@@ -8,7 +8,7 @@ import { formatOf, formatOver, internFormat, resolveFormat } from '../format.ts'
 import { constantText } from '../formula/print.ts';
 import { copier } from '../formula/rewrite.ts';
 import { rewrite } from '../formula/tokens.ts';
-import { MAX_COLUMNS, MAX_ROWS, type CellRange, type GridEdit } from '../grid.ts';
+import { MAX_COLUMNS, MAX_ROWS, type CellRange } from '../grid.ts';
 import type { Cell, CellComment, CellFormat, Sheet, Workbook } from '../model.ts';
 import {
   areaName, bounds, cellName, contains, intersection, parseArea, parseRange, parseRanges, prefixName, rangeName, rangesName,
@@ -18,6 +18,7 @@ import { renameInFormula } from '../shift.ts';
 import { cutConditions, cutLinks, rebased, removeComments, removePivots, setRanges, unmerge } from './attached.ts';
 import { countOf, keyOf, piecesOf, translated, wholeOf, type CellClip, type Piece } from './clip.ts';
 import { changedFormat, restyle } from './formats.ts';
+import { LineEdits } from './lines.ts';
 import { cutOut, joined, meeting } from './ranges.ts';
 import {
   cellWith, contentOf, cutsWhole, heightOf, isCovered, isIn, MOST, nothing, placesIn, putCells, select, selected, usedPart,
@@ -272,7 +273,7 @@ function turned(formula: string, from: Place, to: Place): string {
 
 // Widths are pasted when asked for, and with whole columns, as heights are with whole rows.
 function linesFor(index: number, clip: CellClip, at: Place, parts: Parts, whole: 'rows' | 'columns' | undefined): Op[] {
-  const { grid } = clip.workbook.sheets[clip.sheet]!, path: Path = ['sheets', index, 'grid'], ops: Op[] = [];
+  const { grid } = clip.workbook.sheets[clip.sheet]!, widths = new LineEdits('columns'), heights = new LineEdits('rows');
   const isAll = whole !== undefined && parts.content === 'formulas' && parts.format === 'all';
   const sizes = parts.widths !== false;    // filling leaves them
   if (parts.widths || (isAll && whole === 'columns')) {
@@ -281,8 +282,7 @@ function linesFor(index: number, clip: CellClip, at: Place, parts: Parts, whole:
       for (let column = first; column <= last; column++, to++) {
         const { width, custom, format } = grid.column(column) ?? {}, size = sizes && { width: width ?? null, custom: custom ?? null };
         if (parts.widths === 'given' && width === undefined) continue;
-        const columns = { ...size, ...(isAll && { format: format ?? null }) };
-        ops.push({ path, edit: { columns, at: to, count: 1 } satisfies GridEdit });
+        widths.add(to, 1, { ...size, ...(isAll && { format: format ?? null }) });
       }
     }
   }
@@ -291,11 +291,11 @@ function linesFor(index: number, clip: CellClip, at: Place, parts: Parts, whole:
     for (const [first, last] of clip.rows) {
       for (let row = first; row <= last; row++, to++) {
         const { height, custom, format } = grid.row(row) ?? {}, size = sizes && { height: height ?? null, custom: custom ?? null };
-        ops.push({ path, edit: { rows: { ...size, format: format ?? null }, at: to, count: 1 } satisfies GridEdit });
+        heights.add(to, 1, { ...size, format: format ?? null });
       }
     }
   }
-  return ops;
+  return [...widths.ops(index), ...heights.ops(index)];
 }
 
 // ---- what is attached to cells ----

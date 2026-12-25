@@ -10,6 +10,7 @@ import { chromium } from 'playwright';
 import { fontsFor } from '../src/core/fonts/document-fonts.ts';
 import type { TextOptions } from '../src/core/fonts/fonts.ts';
 import type { Font } from '../src/core/paint/scene.ts';
+import { openBrowser } from '../tools/browser.ts';
 import { findDocuments, readDocument } from '../tools/documents.ts';
 import { index, labFonts, root } from '../tools/lab-fonts.ts';
 
@@ -94,7 +95,7 @@ globalThis.measureEmbedded = async (documents) => {
 };
 if (!globalThis.document) {
   globalThis.onmessage = async ({ data }) => {
-    try { postMessage(await measure(data.faces, data.jobs)); } catch (error) { postMessage({ error: String(error) }); },
+    try { postMessage(await measure(data.faces, data.jobs)); } catch (error) { postMessage({ error: String(error) }); }
   };
 }
 `;
@@ -152,4 +153,22 @@ for (const [i, { refused, widths, families, same }] of brought.entries()) {
 }
 await browser.close();
 server.close();
+
+// Whether the browsers of the lab have the lab's fonts at all.
+const TEXT = 'Wolves 0123', MEASURED = ['Carlito', 'Liberation Serif', 'Noto Sans'];
+for (const name of ['chromium', 'firefox', 'webkit'] as const) {
+  const lab = await openBrowser(name), page = await lab.newPage();
+  const widths = await page.evaluate(({ text, families }) => families.map((family) => {
+    const context = new OffscreenCanvas(1, 1).getContext('2d')!;
+    context.font = `1000px "${family}", monospace`;
+    return context.measureText(text).width;
+  }), { text: TEXT, families: MEASURED });
+  const bad = MEASURED.flatMap((family, i) => {
+    const expected = files.width(TEXT, { family, size: 1000 });
+    return Math.abs(widths[i]! - expected) < 2 ? [] : [`${family}: ${widths[i]!.toFixed(0)}, not ${expected.toFixed(0)}`];
+  });
+  console.log(`${name} of the lab: ${bad.length ? bad.join('; ') : 'has its fonts'}`);
+  failed ||= bad.length > 0;
+  await lab.close();
+}
 if (failed) process.exitCode = 1;

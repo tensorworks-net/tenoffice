@@ -1,4 +1,5 @@
 import { expect, test } from 'vitest';
+import type { Chart } from '../../chart/model.ts';
 import { writeCfb } from '../../package/cfb.ts';
 import type { Writer } from '../biff/bytes.ts';
 import { RECORD, RecordWriter, writeBof } from '../biff/records.ts';
@@ -86,6 +87,12 @@ test('colors of series come from the palette, those that are automatic from the 
   expect(title(readChartObject(file))).toEqual({ rgb: '010203' });
   expect(title(readChartObject(file, { text: { theme: 'tx1' } }))).toEqual({ theme: 'tx1' });
   expect(title(readChartObject(graph({ sheet: LATER }), { text: { theme: 'tx1' } }))).toEqual({ rgb: '010203' }); // Excel's
+});
+
+test('lines that are automatic have the color of text in the window, as the chart says', () => {
+  const lineOf = (chart: Chart): unknown => chart.series[0]!.line!.fill;
+  expect(lineOf(readChartObject(graph())!.chart)).toEqual({ type: 'solid', color: { rgb: '070809' } });
+  expect(lineOf(readChartObject(graph(), { text: { theme: 'tx1' } })!.chart)).toEqual({ type: 'solid', color: { theme: 'tx1' } });
 });
 
 test('a chart shown larger has larger text', () => {

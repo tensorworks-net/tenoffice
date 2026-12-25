@@ -80,6 +80,21 @@ const report = (): void => {
 };
 process.once('SIGTERM', () => { report(); process.exit(1); });
 
+// Pivot tables that were worked out in reading have the XML of before, until they are written.
+function refreshed({ sheets }: Workbook): ReadonlySet<string> {
+  const all = sheets.flatMap(({ pivots = [] }, i) => pivots.map(({ range, xml }, j) => ({ key: `${i} ${j}`, range, xml })));
+  return new Set(all.filter(({ range, xml = '' }) => !xml.includes(` ref="${range}"`)).map(({ key }) => key));
+}
+const withoutXml = (book: Workbook, keys: ReadonlySet<string>): Workbook => ({
+  ...book,
+  pivotCaches: {},
+  sheets: book.sheets.map((sheet, i) =>
+    sheet.pivots
+      ? { ...sheet, pivots: sheet.pivots.map(({ xml, ...pivot }, j) => (keys.has(`${i} ${j}`) ? pivot : { ...pivot, ...(xml !== undefined && { xml }) })) }
+      : sheet,
+  ),
+});
+
 for (const { path, format, sha256, password, flags } of documents) {
   await setImmediate(); // lets a signal in
   counts.files++;
@@ -111,10 +126,11 @@ for (const { path, format, sha256, password, flags } of documents) {
       const second = await file.read!(written, {
         onWarning: ({ message, where }) => note(`written: ${message.replace(/\d+/g, '#')}`, `${path} ${where ?? ''}`),
       });
-      if (equal(first, second)) counts.same++;
+      const [before, after] = refreshed(first).size ? [withoutXml(first, refreshed(first)), withoutXml(second, refreshed(first))] : [first, second];
+      if (equal(before, after)) counts.same++;
       else {
         counts.different++;
-        note(`differs at ${difference(first, second)}`, path);
+        note(`differs at ${difference(before, after)}`, path);
       }
     }
     times.push({ path, read: reading, write: writing });

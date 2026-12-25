@@ -1,17 +1,24 @@
 // Editing workbooks: `editWorkbook` makes an editor that several people can share, and the commands say what to do. Each
 // takes the workbook and what is selected, and gives operations and what is selected then; if it gives no operations,
 // there is nothing to do or it cannot be done there.
+import { applyAll } from '../../core/document/op.ts';
 import { Editor, type EditorOptions } from '../../core/edit/editor.ts';
 import type { Workbook } from '../model.ts';
+import { repair } from './check.ts';
 import { SharedWorkbook } from './shared.ts';
 
 export const editWorkbook = <S = unknown>(workbook: Workbook, options: Omit<EditorOptions<Workbook>, 'shared'> = {}): Editor<Workbook, S> =>
-  new Editor<Workbook, S>(workbook, { ...options, shared: (document, replica) => new SharedWorkbook(document, replica) });
+  new Editor<Workbook, S>(applyAll(workbook, repair(workbook)), {
+    ...options, shared: (document, replica) => new SharedWorkbook(document, replica),
+  });
 
 export { SharedWorkbook };
 
 // To do what a command says without an editor: `applyAll(workbook, insertLines(workbook, select(0, 'A3'), 'rows').ops)`.
-export { applyAll } from '../../core/document/op.ts';
+export { applyAll };
+
+// What holds in every workbook. Edits of several people can come to something else, and `repair` to what puts it right.
+export { repair, validate } from './check.ts';
 
 // ---- cells ----
 

@@ -50,6 +50,12 @@ function* places(value: unknown, path: Path = []): Generator<{ path: Path; value
   }
 }
 
+// Some letters, one by one, as someone types them.
+export function typed(document: { readonly body: RichText }, dice: Dice): Op[] {
+  const at = dice(textLength(document.body) + 1);
+  return Array.from({ length: 1 + dice(6) }, (_, i) => ({ path: ['body'], delta: [{ retain: at + i }, { insert: 'abcdefgh'[dice(8)]! }] }));
+}
+
 // Letters of two halves, and marks that belong to the letter before them, among others.
 const WORDS = ['a', 'bc', 'def', '\u{1f600}', 'e\u0301', '\u{1f469}\u200d\u{1f680}', ''];
 
@@ -142,10 +148,11 @@ interface Session<D> {
   readonly dice: Dice;
   make(client: number): Pick<Replica<D>, 'document' | 'version' | 'changes' | 'commit' | 'merge'>;
   edit(document: D, dice: Dice): readonly Op[];
+  type?(document: D, dice: Dice): readonly Op[];               // letters, each a change of its own
   same(actual: unknown, wanted: unknown, where: string): void; // or an error
 }
 
-export function strangers<D>({ dice, make, edit, same }: Session<D>): { readonly taken: number; readonly refused: number } {
+export function strangers<D>({ dice, make, edit, type, same }: Session<D>): { readonly taken: number; readonly refused: number } {
   const HONEST = 50, forged: Change[] = [];
   const people = [0, 1, 2].map((i) => ({ copy: make(HONEST + i), refused: new Set<number>() }));
   type Person = (typeof people)[number];
@@ -159,7 +166,10 @@ export function strangers<D>({ dice, make, edit, same }: Session<D>): { readonly
     }
     same(applyAll(before, result.ops), copy.document, `${where}: what is told`);
   };
-  const work = ({ copy }: Person): void => void copy.commit(edit(copy.document, dice));
+  const work = ({ copy }: Pick<Person, 'copy'>): void => {
+    if (type && !dice(3)) for (const op of type(copy.document, dice)) copy.commit([op]);
+    else copy.commit(edit(copy.document, dice));
+  };
   for (let step = 0; step < 40; step++) {
     const me = people[dice(3)]!, other = people[dice(3)]!;
     if (dice(3)) work(me);
@@ -167,7 +177,10 @@ export function strangers<D>({ dice, make, edit, same }: Session<D>): { readonly
     else {
       const client = forged.length + (dice(2) ? 1 : 100), stranger = make(client);
       stranger.merge(me.copy.changes());
-      const { change } = stranger.commit(edit(stranger.document, dice)), bad = { ...damaged(change, stranger.changes(), dice), client };
+      work({ copy: stranger });
+      const all = stranger.changes(), own = all.find((change) => change.client === client);
+      if (!own) continue;
+      const bad = { ...damaged(own, all, dice), client };
       forged.push(bad);
       for (const person of people) if (dice(3)) merge(person, [bad], `step ${step}: ${JSON.stringify(bad)}`);
     }

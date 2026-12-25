@@ -28,6 +28,11 @@ describe('where lines may end', () => {
     expect(cut('日」本、（語ー）', { lineBreakRules: { notAtEnd: '日' } })).toBe('日」|本、|（|語|ー）');
     expect(cut('one) (two', { lineBreakRules: { notAtStart: '」' } })).toBe('one) |(two');
   });
+  test('small kana start a line unless the document is strict', () => {
+    expect(cut('ちょっとー')).toBe('ち|ょ|っ|と|ー');
+    expect(cut('ちょっとー', { lineBreakRules: { strict: true } })).toBe('ちょっ|とー');
+    expect(cut('ちょっと、', { lineBreakRules: { strict: true, notAtStart: 'ょ' } })).toBe('ちょ|っ|と|、');
+  });
   // As LibreOffice cuts them where all but the last letter fits. A slash (¦) is only for lines that have no other place.
   test.each([
     ['and/or', 'and/¦or'], ['what?yes no!yes', 'what?|yes |no!|yes'], ['one|two word…more', 'one||two |word…|more'],

@@ -11,7 +11,7 @@ import {
 } from '../../core/edit/change.ts';
 import type { Refused } from '../../core/edit/check.ts';
 import type { SharedDocument } from '../../core/edit/editor.ts';
-import { Replica, type Anchor, type PlaceIn, type ReplicaOptions } from '../../core/edit/replica.ts';
+import { Replica, type Anchor, type Inside, type PlaceIn, type ReplicaOptions } from '../../core/edit/replica.ts';
 import { sheetName } from '../create.ts';
 import { Grid, type GridEdit } from '../grid.ts';
 import type { Cell, Sheet, Workbook } from '../model.ts';
@@ -27,6 +27,8 @@ const SHEETS: Path = ['sheets'];
 
 export class SharedWorkbook implements SharedDocument<Workbook> {
   readonly #replica: Replica<Workbook>;    // its document is the canonical one
+  readonly #began: Workbook;
+  readonly #options: Omit<ReplicaOptions, 'grids'>;
   readonly #original: Originals;
   readonly #moved = new Set<ObjectId>();   // sheets whose rows or columns have come or gone since `#structure` was made
   #structure: Structure | undefined;       // absent as long as nobody has rearranged anything
@@ -42,6 +44,8 @@ export class SharedWorkbook implements SharedDocument<Workbook> {
       fits: (place, value) => fits(place, value) && (own.fits?.(place, value) ?? true),
       grids: grids((grid) => this.#moved.add(grid.slice(0, -'/grid'.length))),
     });
+    this.#began = workbook;
+    this.#options = own;
     this.#original = originalsOf(workbook);
     this.#shown = workbook;
   }
@@ -62,8 +66,22 @@ export class SharedWorkbook implements SharedDocument<Workbook> {
     return this.#replica.incomplete;
   }
 
+  get inside(): Inside {
+    return this.#replica.inside;
+  }
+
   changes(since?: Version, upTo?: Version): Change[] {
     return this.#replica.changes(since, upTo);
+  }
+
+  at(version: Version): SharedWorkbook {
+    const copy = new SharedWorkbook(this.#began, { ...this.#options, client: this.client });
+    copy.merge(this.changes({}, version));
+    return copy;
+  }
+
+  find(object: ObjectId): Path | undefined {
+    return this.#replica.find(object);
   }
 
   commit(ops: Iterable<Op>): { readonly change: Change; readonly ops: readonly Op[] } {

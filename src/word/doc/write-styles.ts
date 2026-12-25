@@ -27,6 +27,14 @@ export interface PlacedStyle {
   readonly style: Style;
 }
 
+// Text that says no style has Normal here, also in a document that has no style for that.
+export function withDefaultStyle(document: WordDocument): WordDocument {
+  const { styles } = document, entries = Object.entries(styles);
+  if (entries.some(([, { type, default: isDefault }]) => isDefault && type === 'paragraph')) return document;
+  const [id, style] = entries.find(([, { type, name, custom }]) => type === 'paragraph' && !custom && name.toLowerCase() === 'normal') ?? ['Normal', { type: 'paragraph', name: 'Normal' } as const];
+  return { ...document, styles: { ...styles, [id]: { ...style, default: true } } };
+}
+
 export function placeStyles(styles: WordDocument['styles']): readonly (PlacedStyle | undefined)[] {
   const places: (PlacedStyle | undefined)[] = Array.from({ length: FIRST_FREE }, () => undefined), rest: PlacedStyle[] = [];
   for (const [id, style] of Object.entries(styles)) {

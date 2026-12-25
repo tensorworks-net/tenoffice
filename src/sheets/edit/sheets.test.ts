@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { move, remove, duplicate, reorder, shape } from '../../core/drawing/edit/index.ts';
 import { applyAll } from '../../core/document/op.ts';
-import { frameOfDrawing } from '../layout/drawings.ts';
+import { frameOfDrawing } from '../layout/anchors.ts';
 import { geometryOf } from '../layout/geometry.ts';
 import { environment, workbookOf } from '../layout/testing.ts';
 import type { Workbook } from '../model.ts';

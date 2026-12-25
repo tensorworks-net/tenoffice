@@ -79,12 +79,13 @@ export function drawRound(plot: PlotView, area: Rect, kit: Kit): Item[] {
 // How far all slices are from the center, of the radius. Single ones that were taken out leave the others as large as they are.
 export const wayOut = (shown: readonly SeriesView[]): number => Math.max(shown.at(-1)?.series.explosion ?? 0, 0) / 100;
 
-// Labels that are outside, or may be, make the pie smaller; how large they are does not matter. A set size is the pie's.
+// Labels that are outside, or may be, make the pie smaller; how large they are does not matter. One that was moved counts as
+// the others of its series do. A set size is the pie's.
 export function roomForLabels(shown: readonly SeriesView[], room: number, kit: Kit): number {
   if (kit.chart.plotArea?.layout?.width !== undefined) return 0;
-  const outside = shown.some((view) => labelsOf(view) && view.points.some((point) => {
-    const found = pointLabel(view, point, kit, 1);
-    return found && !INNER.has(found.look.position ?? 'bestFit');
+  const outside = shown.some((view) => view.points.some((point) => {
+    const look = pointLabel(view, point, kit, 1)?.look;
+    return look && !INNER.has((look.layout ? labelsOf(view)?.position : look.position) ?? 'bestFit');
   }));
   return outside ? Math.min(room * LABEL_ROOM.part + LABEL_ROOM.more, room / 2) : 0;
 }
@@ -116,8 +117,8 @@ export function sliceLabels(slices: readonly Slice[], kit: Kit): Item[] {
     };
     if (inner > 0) put(found, (inner + outer) / 2);
     else if (position === 'bestFit' || position === 'outsideEnd') {
-      const best = position === 'bestFit', fits = (one: PointLabel | undefined): one is PointLabel => one !== undefined && isInside(slice, one.label, angle);
-      const fitting = best ? [found, pointLabel(view, point, kit, share, found.label.width * HALF)].find(fits) : undefined; // in one line, or else in two
+      const best = position === 'bestFit', isMoved = found.look.layout !== undefined, fits = (one: PointLabel | undefined): one is PointLabel => one !== undefined && isInside(slice, one.label, angle);
+      const fitting = best && !isMoved ? [found, pointLabel(view, point, kit, share, found.label.width * HALF)].find(fits) : undefined; // in one line, or else in two
       if (fitting) put(fitting, farthestIn(slice, fitting.label, angle));
       else {
         const gap = best ? TOUCHING : APART, [x, y] = beyond(slice, found.label, angle, gap);

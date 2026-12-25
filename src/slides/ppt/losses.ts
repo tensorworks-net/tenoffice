@@ -1,5 +1,6 @@
 // What a presentation has that a .ppt has no place for, or only for its picture, for a person to be told before it is lost.
 import type { Drawing } from '../../core/drawing/model.ts';
+import { entryOf } from '../../core/entries.ts';
 import type { Presentation, Slide, Transition } from '../model.ts';
 import { isKnownTransition } from './transition.ts';
 
@@ -10,6 +11,8 @@ const LOSSES: readonly (readonly [message: string, has: (presentation: Presentat
   ['The sections of the presentation are left out', ({ sections = [] }) => sections.length > 0],
   ['The guides of masters and layouts are left out', ({ masters, layouts }) => [...Object.values(masters), ...Object.values(layouts)].some(({ guides }) => guides?.length)],
   ['Transitions that are newer than the format become fades', ({ slides }) => slides.some(({ transition }) => isNewer(transition))],
+  ['Slides that do not show the animations of their master will show them', ({ slides, masters, layouts }) =>
+    slides.some(({ showMasterAnimations, layout }) => showMasterAnimations === false && entryOf(masters, entryOf(layouts, layout)?.master ?? '')?.timing !== undefined)],
   ['Transitions are slow, medium or fast: other durations are left out', ({ slides }) => slides.some(({ transition }) => transition?.duration !== undefined)],
   ['Drawings in ink become pictures', (_, all) => all.some(({ type }) => type === 'ink')],
   ['Answers to comments become comments', ({ slides }) => slides.some(({ comments = [] }: Slide) => comments.some(({ parent }) => parent !== undefined))],

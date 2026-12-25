@@ -1,15 +1,15 @@
 // Cells, rows and columns that go somewhere else. Whatever refers to them follows.
 import { applyAll, chain, type Op } from '../../core/document/op.ts';
-import { MAX_COLUMNS, MAX_ROWS, type CellRange, type GridEdit } from '../grid.ts';
-import type { ColumnInfo, RowInfo, Workbook } from '../model.ts';
+import { MAX_COLUMNS, MAX_ROWS, type CellRange } from '../grid.ts';
+import type { Workbook } from '../model.ts';
 import { contains, intersection, parseRange } from '../refs.ts';
 import { shiftReferences } from '../shift.ts';
 import { cutLinks, unmerge } from './attached.ts';
 import { copy } from './clip.ts';
-import { linesOf, wholeLines, type Axis } from './lines.ts';
+import { infoAt, LineEdits, linesOf, wholeLines, type Axis } from './lines.ts';
 import { attach } from './paste.ts';
 import {
-  wholesIn, heightOf, nothing, putCells, select, selected, widthOf, type CellChange, type SheetCommand, type SheetSelection,
+  heightOf, nothing, putCells, select, selected, wholesIn, widthOf, type CellChange, type SheetCommand, type SheetSelection,
 } from './selection.ts';
 import { deleteLines, insertLines } from './structure.ts';
 import { headerCells, tablesOf } from './table-cells.ts';
@@ -65,15 +65,15 @@ export function moveCells(workbook: Workbook, selection: SheetSelection, to: She
 
 // Whole columns take their widths along, whole rows their heights.
 function widthsOf(workbook: Workbook, from: number, to: number, range: CellRange, area: CellRange): Op[] {
-  const { grid } = workbook.sheets[from]!, path = ['sheets', to, 'grid'], ops: Op[] = [], isColumns = heightOf(range) === MAX_ROWS;
-  if (!isColumns && widthOf(range) !== MAX_COLUMNS) return ops;
+  const { grid } = workbook.sheets[from]!, isColumns = heightOf(range) === MAX_ROWS;
+  if (!isColumns && widthOf(range) !== MAX_COLUMNS) return [];
+  const axis = isColumns ? 'columns' : 'rows', edits = new LineEdits(axis);
   const [first, last, start] = isColumns ? [range.left, range.right, area.left] : [range.top, range.bottom, area.top];
   for (let i = first; i <= last; i++) {
-    const info: RowInfo & ColumnInfo = (isColumns ? grid.column(i) : grid.row(i)) ?? {}, at = start + i - first;
-    const all = { [isColumns ? 'width' : 'height']: null, custom: null, format: null, hidden: null, ...info };
-    ops.push({ path, edit: (isColumns ? { columns: all, at, count: 1 } : { rows: all, at, count: 1 }) as GridEdit });
+    const none = { [isColumns ? 'width' : 'height']: null, custom: null, format: null, hidden: null };
+    edits.add(start + i - first, 1, { ...none, ...infoAt(grid, axis, i) });
   }
-  return ops;
+  return edits.ops(to);
 }
 
 // Rows or columns that are dragged between others, or cut and inserted there: before row or column `before`.

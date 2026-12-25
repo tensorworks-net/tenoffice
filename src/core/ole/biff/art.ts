@@ -1,16 +1,22 @@
 // The shapes of a sheet or a chart. All are in one piece of Office Art, which is cut up into MsoDrawing records so that
 // behind a shape comes what else is said of it, such as its text (TxO). Which belongs to which is said only by the place:
 // the part of the shape that stands for them ends where the record did.
-import type { Shape, TextBody } from '../../drawing/model.ts';
-import type { CharacterProps } from '../../text/properties.ts';
-import { isParagraph, type RichText } from '../../text/text.ts';
+import type { Drawing, Shape, TextBody } from '../../drawing/model.ts';
+import type { CharacterProps, ParagraphProps } from '../../text/properties.ts';
+import { isParagraph, plainText, type RichText } from '../../text/text.ts';
 import { CLIENT_TEXT, readShapes, type ArtShape } from '../art/index.ts';
 import { concat } from '../records.ts';
 import { Reader } from './bytes.ts';
 import { RECORD, type Records } from './records.ts';
 import { readCharacters, readRuns, textWithFonts } from './text.ts';
+import { OLD_BODY, ownMargins, readPlace } from './text-place.ts';
 
-export interface ObjectText { readonly text: RichText | undefined; readonly body: TextBody; readonly formula?: string }
+export interface ObjectText {
+  readonly text: RichText | undefined;
+  readonly body: TextBody;
+  readonly margins?: TextBody;                                 // that it has if they are left to Excel
+  readonly formula?: string;
+}
 type FontOf = (index: number) => CharacterProps | undefined;
 
 export class ArtRecords {
@@ -56,13 +62,16 @@ export class ArtRecords {
       found.push(...readRuns(runs, 1));
       runs.skip(4);
     }
-    this.#texts.set(at, {
-      text: text ? alignedText(text, found, font, HORIZONTAL[(flags >> 1) & 7]) : undefined, body: bodyOf(flags, turn), ...(formula && { formula }),
-    });
+    this.#texts.set(at, objectText(text, found, font, flags, turn, formula));
   }
 
   shapes(warn?: Parameters<typeof readShapes>[1]): ReturnType<typeof readShapes> { return readShapes(concat(this.#pieces), warn); }
-  textOf(shape: ArtShape): ObjectText | undefined { return this.#texts.get(endOf(shape, CLIENT_TEXT)); }
+  textOf(shape: ArtShape): ObjectText | undefined {
+    const found = this.#texts.get(endOf(shape, CLIENT_TEXT));
+    if (!found || shape.props.fAutoTextMargin) return found;
+    const { margins: _, ...rest } = found;
+    return rest;
+  }
 }
 
 // Where the record of a shape that stands for one of BIFF ends.
@@ -73,21 +82,25 @@ export function endOf({ host }: ArtShape, type: number): number {
 
 // ---- text ----
 
-export const HORIZONTAL = [undefined, 'left', 'center', 'right', 'justify', undefined, undefined, 'distribute'] as const;
-export const VERTICAL = [undefined, 'top', 'center', 'bottom', 'justify', undefined, undefined, 'distribute'] as const;
-export const TURNS = [undefined, 'stacked', 'rotated270', 'rotated90'] as const;
-
-export function bodyOf(flags: number, turn: number): TextBody {
-  const anchor = VERTICAL[(flags >> 4) & 7], direction = TURNS[turn & 3];
-  return { ...(anchor && { anchor }), ...(direction && { direction }) };
+// `flags` and `turn` are those of TxO, which the objects of Excel 5 have too.
+export function objectText(
+  text: string, runs: readonly (readonly [at: number, font: number])[], font: FontOf, flags: number, turn: number, formula?: string,
+): ObjectText {
+  const { align, body } = readPlace(flags, turn);
+  return { text: text ? alignedText(text, runs, font, align) : undefined, body, margins: ownMargins(flags, turn), ...(formula && { formula }) };
 }
 
-export function alignedText(text: string, runs: readonly (readonly [at: number, font: number])[], font: FontOf, align?: (typeof HORIZONTAL)[number]): RichText {
+export function alignedText(text: string, runs: readonly (readonly [at: number, font: number])[], font: FontOf, align?: ParagraphProps['align']): RichText {
   const rich = textWithFonts(text, runs, font);
   return align && align !== 'left'
     ? { blocks: rich.blocks.map((block) => (isParagraph(block) ? { ...block, props: { ...block.props, align } } : block)) }
     : rich;
 }
 
-export const withText = (drawing: Shape, { text, body, formula }: ObjectText): Shape =>
-  ({ ...drawing, ...(text && { text }), body: { ...drawing.body, ...body }, ...(formula && { formula }) });
+// `known` is the DrawingML that stands beside a shape: that says more of a text, unless somebody has changed it since.
+export function withText(drawing: Shape, { text, body, margins, formula }: ObjectText, known?: Drawing): Shape {
+  const isKnown = known?.type === 'shape', isSame = isKnown && known.text && text && plainText(known.text) === plainText(text);
+  return {
+    ...drawing, ...(text && !isSame && { text }), ...(!isKnown && { body: { ...OLD_BODY, ...margins, ...drawing.body, ...body } }), ...(formula && { formula }),
+  };
+}

@@ -17,6 +17,7 @@ import { equal } from '../src/core/equal.ts';
 import { fixedFonts } from '../src/core/fonts/fixed-fonts.ts';
 import { fits, repair, validate } from '../src/slides/edit/index.ts';
 import { COMMAND_NAMES, randomEdit, seedIds } from '../src/slides/edit/testing.ts';
+import type { Drawing } from '../src/core/drawing/model.ts';
 import type { Presentation } from '../src/slides/model.ts';
 import * as formats from '../src/slides/pptx/index.ts';
 import { layOut, painted, picturesOf } from '../tools/compare/ours.ts';
@@ -45,8 +46,11 @@ interface Look { readonly name: string; readonly differs: number; readonly pictu
 const looks: Look[] = [];
 
 // Hidden slides have no page.
-async function paint({ slides, ...rest }: Presentation): Promise<Map<string, Picture>> {
-  const document: Presentation = { ...rest, slides: slides.map(({ hidden: _, ...slide }) => slide) };
+// SmartArt laid out from what it says: the drawing of it that a file holds is made for the fonts of Office, which are not here.
+const anew = (drawing: Drawing): Drawing => (drawing.type === 'group' ? { ...drawing, children: drawing.children.map(anew) }
+  : drawing.type === 'diagram' && drawing.drawn ? { ...drawing, drawn: { ...drawing.drawn, content: '' } } : drawing);
+async function paint({ slides, ...rest }: Presentation, isAnew = false): Promise<Map<string, Picture>> {
+  const document: Presentation = { ...rest, slides: slides.map(({ hidden: _, ...slide }) => (isAnew ? { ...slide, shapes: slide.shapes.map(anew) } : slide)) };
   const opened = { app: 'slides', format: 'pptx', document, warnings: [] } as Parameters<typeof layOut>[0], pages = await layOut(opened, MOST_SLIDES), images = await picturesOf(opened, pages);
   return new Map(pages.map((page, i) => [document.slides[i]!.id, painted(page, images, DPI)]));
 }
@@ -104,7 +108,7 @@ for (const { path, format, sha256 } of documents) {
     if (process.env.SHOW) console.log(done.join(" "));
     if (found.length) counts['written differently']++;
     for (const [kind, one] of new Map(found.map((one) => [general(one), one]))) note(`written: ${kind}`, `${path} | ${one} | ${done.join(' ')}`);
-    const [before, now, then] = [await paint(start), await paint(end), await paint(again)], names = [...then.values()];
+    const [before, now, then] = [await paint(start), await paint(end, true), await paint(again, true)], names = [...then.values()];
     for (const [i, { id }] of end.slides.slice(0, MOST_SLIDES).entries()) {
       const differs = share(now.get(id), names[i]);
       counts['slides painted']++;

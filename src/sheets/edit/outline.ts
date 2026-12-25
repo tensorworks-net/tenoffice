@@ -9,13 +9,13 @@ import { outlineGroups, type OutlineGroup } from '../layout/headings.ts';
 import type { Scalar, Sheet, Workbook } from '../model.ts';
 import { columnName, intersection } from '../refs.ts';
 import { changedFormat } from './formats.ts';
-import { changeLines, infoAt, limitOf, linesIn, type Axis, type Lines } from './lines.ts';
+import { changeLines, infoAt, limitOf, linesIn, seenAs, type Axis, type Lines } from './lines.ts';
 import { hasMerges } from './merges.ts';
 import {
   cellWith, isIn, isOneCell, nothing, putCells, select, selected, usedPart, valuesOf, type CellChange, type EditContext, type SheetCommand,
   type SheetSelection,
 } from './selection.ts';
-import { deleteLines, insertLines } from './structure.ts';
+import { deleteLines, insertPieces } from './structure.ts';
 import { tablesOf } from './table-cells.ts';
 
 const DEEPEST = 7;
@@ -23,10 +23,10 @@ const DEEPEST = 7;
 // One level deeper, or less deep. A group that is folded away is unfolded when it goes.
 export function groupLines(workbook: Workbook, selection: SheetSelection, axis: Axis, by: 1 | -1 = 1): SheetCommand {
   const { index, sheet, ranges } = selected(workbook, selection);
-  const ops = linesIn(axis, ranges).flatMap((lines) => changeLines(index, sheet.grid, axis, lines, ({ level = 0, hidden }) => {
+  const ops = changeLines(index, sheet.grid, axis, linesIn(axis, ranges), ({ level = 0, hidden }) => {
     const next = Math.min(DEEPEST, Math.max(0, level + by));
-    return { level: next || null, ...(by < 0 && level === 1 && hidden && { hidden: null }) };
-  }));
+    return { level: next || null, ...(by < 0 && level === 1 && hidden && { hidden: seenAs(sheet, axis) }) };
+  });
   return chain(
     workbook, selection, () => ({ ops, selection }),
     (book) => ({ ops: withoutButtons(index, book.sheets[index]!, axis), selection }),
@@ -36,17 +36,18 @@ export function groupLines(workbook: Workbook, selection: SheetSelection, axis: 
 // `collapsed` belongs to the line behind a group. Where there is no group any more it means nothing.
 function withoutButtons(index: number, sheet: Sheet, axis: Axis): Op[] {
   const buttons = new Set(outlineGroups(sheet, axis, 0, limitOf(axis)).map(({ button }) => button));
-  return (axis === 'rows' ? sheet.grid.rowInfos : sheet.grid.columnInfos).flatMap(({ at, count, info }) =>
-    (info.collapsed && !buttons.has(at) ? changeLines(index, sheet.grid, axis, [at, at + count - 1], () => ({ collapsed: null })) : []));
+  const lines = (axis === 'rows' ? sheet.grid.rowInfos : sheet.grid.columnInfos).flatMap(({ at, count, info }): Lines[] =>
+    (info.collapsed && !buttons.has(at) ? [[at, at + count - 1]] : []));
+  return changeLines(index, sheet.grid, axis, lines, () => ({ collapsed: null }));
 }
 
 // All groups go that begin among the selected lines, or in the whole sheet if only one cell is selected.
 export function clearOutline(workbook: Workbook, selection: SheetSelection, axes: readonly Axis[] = ['rows', 'columns']): SheetCommand {
   const { index, sheet, ranges: [range] } = selected(workbook, selection);
   const isAll = isOneCell(range!);
-  return { ops: axes.flatMap((axis) => (isAll ? [[0, limitOf(axis) - 1] as const] : linesIn(axis, [range!])).flatMap((lines) =>
-    changeLines(index, sheet.grid, axis, lines, ({ level, hidden }) =>
-      ({ collapsed: null, ...(level && { level: null, ...(hidden && { hidden: null }) }) })))), selection };
+  return { ops: axes.flatMap((axis) =>
+    changeLines(index, sheet.grid, axis, isAll ? [[0, limitOf(axis) - 1]] : linesIn(axis, [range!]), ({ level, hidden }) =>
+      ({ collapsed: null, ...(level && { level: null, ...(hidden && { hidden: seenAs(sheet, axis) }) }) }))), selection };
 }
 
 // Folds a group away or unfolds it: the button beside it. Groups within it that were folded stay so.
@@ -60,7 +61,7 @@ export function foldGroup(
   return {
     ops: [
       ...shown(index, sheet, axis, [from, to], (line) => !fold && !folded.some((group) => line >= group.from && line <= group.to)),
-      ...buttonOps(index, sheet, axis, button, fold),
+      ...buttonOps(index, sheet, axis, new Map([[button, fold]])),
     ],
     selection,
   };
@@ -75,25 +76,24 @@ export function showLevels(workbook: Workbook, selection: SheetSelection, axis: 
   }
   return {
     ops: [
-      ...infos.filter(({ info }) => info.level).flatMap(({ at, count }) =>
-        changeLines(index, sheet.grid, axis, [at, at + count - 1], ({ level }) => ({ hidden: level! >= levels || null }))),
-      ...[...buttons].flatMap(([button, fold]) => buttonOps(index, sheet, axis, button, fold)),
+      ...changeLines(
+        index, sheet.grid, axis, infos.filter(({ info }) => info.level).map(({ at, count }) => [at, at + count - 1]),
+        ({ level }) => ({ hidden: level! >= levels || seenAs(sheet, axis) }),
+      ),
+      ...buttonOps(index, sheet, axis, buttons),
     ],
     selection,
   };
 }
 
-const buttonOps = (index: number, { grid }: Sheet, axis: Axis, button: number, fold: boolean): Op[] =>
-  (button < 0 || button >= limitOf(axis) ? [] : changeLines(index, grid, axis, [button, button], () => ({ collapsed: fold || null })));
+const buttonOps = (index: number, { grid }: Sheet, axis: Axis, buttons: ReadonlyMap<number, boolean>): Op[] => {
+  const lines = [...buttons.keys()].filter((button) => button >= 0 && button < limitOf(axis)).sort((a, b) => a - b);
+  return changeLines(index, grid, axis, lines.map((line) => [line, line]), (_, [line]) => ({ collapsed: buttons.get(line) || null }));
+};
 
-function shown(index: number, { grid }: Sheet, axis: Axis, [from, to]: Lines, isShown: (line: number) => boolean): Op[] {
-  const ops: Op[] = [];
-  for (let start = from, line = from; line <= to; line++) {
-    if (line < to && isShown(line + 1) === isShown(start)) continue;
-    ops.push(...changeLines(index, grid, axis, [start, line], () => ({ hidden: !isShown(start) || null })));
-    start = line + 1;
-  }
-  return ops;
+function shown(index: number, sheet: Sheet, axis: Axis, [from, to]: Lines, isShown: (line: number) => boolean): Op[] {
+  const lines = linesFrom(from, to, isShown);
+  return changeLines(index, sheet.grid, axis, lines.keys(), (_, of) => ({ hidden: !lines.get(of) || seenAs(sheet, axis) }));
 }
 
 // ---- subtotals ----
@@ -137,7 +137,12 @@ export function addSubtotals(workbook: Workbook, selection: SheetSelection, opti
     else groups.push({ from: row, to: row, name });
   }
   if (!groups.length) return nothing(selection);
-  const inserted = groups.length, bottom = range.bottom + inserted + 1;
+  // Behind each group a row, and one more at the end.
+  const end = range.bottom + 1, bottom = end + groups.length, pieces = groups.map(({ to }): Lines => [to + 1, to + 1]);
+  if (groups.at(-1)!.to + 1 < end) pieces.push([end, end]);
+  else pieces[pieces.length - 1] = [end, end + 1];
+  const room = insertPieces(base, index, 'rows', pieces);
+  if (!room) return nothing(selection);
   const formula = (column: number, from: number, to: number): string =>
     `SUBTOTAL(${FUNCTIONS[what]},${columnName(column)}${from + 1}:${columnName(column)}${to + 1})`;
   const rowOf = (sheetNow: Sheet, row: number, text: string, from: number, to: number): CellChange[] => [
@@ -147,8 +152,7 @@ export function addSubtotals(workbook: Workbook, selection: SheetSelection, opti
     ]),
   ];
   const { ops } = chain(base, selection,
-    ...groups.toReversed().map(({ to }) => (book: Workbook) => insertLines(book, rows(index, to + 1, 1), 'rows')),
-    (book) => insertLines(book, rows(index, bottom, 1), 'rows'),
+    () => ({ ops: room, selection }),
     (book) => {
       const now = book.sheets[index]!;
       const cells = groups.flatMap(({ from, to, name }, i) => rowOf(now, to + i + 1, label(name), from + i, to + i));
@@ -156,16 +160,19 @@ export function addSubtotals(workbook: Workbook, selection: SheetSelection, opti
     },
     (book) => {
       // What a group has goes one level deeper, twice the first time, for the groups are in that of the grand total.
-      const now = book.sheets[index]!, news = new Set(groups.map(({ to }, i) => to + i + 1));
+      const now = book.sheets[index]!, news = new Set(groups.map(({ to }, i) => to + i + 1)), totals = new Set<number>();
+      for (let row = first, before = 0; row <= range.bottom; row++) {
+        if (isTotal(row)) totals.add(row + before);
+        if (groups[before]?.to === row) before++;
+      }
       const isFirst = outlineGroups(now, 'rows', first, bottom).length === 0;
       const levels = linesFrom(first, bottom - 1, (row) => {
         if (isFirst) return news.has(row) ? 1 : 2;
         if (news.has(row)) return levelOf(now, row - 1);
-        const before = groups.filter(({ to }, i) => to + i + 1 < row).length;
-        return levelOf(now, row) + (isTotal(row - before) ? 0 : 1);
+        return levelOf(now, row) + (totals.has(row) ? 0 : 1);
       });
-      return { ops: levels.flatMap(([lines, level]) =>
-        changeLines(index, now.grid, 'rows', lines, () => ({ level: Math.min(DEEPEST, level) }))), selection };
+      const ops = changeLines(index, now.grid, 'rows', levels.keys(), (_, of) => ({ level: Math.min(DEEPEST, levels.get(of)!) }));
+      return { ops, selection };
     },
     (book) => {
       if (!pages) return nothing(selection);
@@ -181,11 +188,12 @@ const rows = (index: number, top: number, count: number): SheetSelection =>
 const bolder = (sheet: Sheet, row: number, column: number) =>
   internFormat(changedFormat(formatOf(sheet, row, column), { font: { bold: true } }) ?? {});
 
-function linesFrom(first: number, last: number, valueOf: (line: number) => number): (readonly [Lines, number])[] {
-  const result: (readonly [Lines, number])[] = [];
+// The stretches of lines with the same value.
+function linesFrom<T>(first: number, last: number, valueOf: (line: number) => T): Map<Lines, T> {
+  const result = new Map<Lines, T>();
   for (let start = first, line = first; line <= last; line++) {
     if (line < last && valueOf(line + 1) === valueOf(start)) continue;
-    result.push([[start, line], valueOf(start)]);
+    result.set([start, line], valueOf(start));
     start = line + 1;
   }
   return result;

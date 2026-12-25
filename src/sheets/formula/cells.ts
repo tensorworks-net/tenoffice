@@ -1,6 +1,6 @@
 // What belongs to the cells of a sheet while calculating: their values (what the document has, and in their place the
 // results of formulas), the formulas that fill them, and those that use them.
-import type { Value } from './values.ts';
+import { REF, type Value } from './values.ts';
 
 const SHIFT = 6, SIZE = 1 << SHIFT, MASK = SIZE - 1;
 
@@ -71,5 +71,18 @@ export class SheetValues extends Blocks<Value | typeof PENDING> {
     let sum = 0;
     for (let column = left; column <= right && column < this.#versions.length; column++) sum += this.#versions[column]!;
     return sum;
+  }
+}
+
+// Those of a sheet in another workbook that was not found any more: what is not here is #REF!.
+export class LostValues extends SheetValues {
+  override get(row: number, column: number): Stored {
+    return super.get(row, column) ?? REF;
+  }
+  override each(top: number, left: number, bottom: number, right: number, visit: (value: Value | typeof PENDING, row: number, column: number) => boolean | void): void {
+    let count = 0;
+    super.each(top, left, bottom, right, () => void count++);
+    if (count < (bottom - top + 1) * (right - left + 1) && visit(REF, top, left) === true) return;
+    super.each(top, left, bottom, right, visit);
   }
 }

@@ -20,10 +20,10 @@ export function readChartShapes(records: ArtRecords, width: number, height: numb
   const art = records.shapes(), anchors = new Map(art.shapes.map((shape) => [shape, readChartAnchor(shape, width, height)])), shapes = new Map<string, ArtShape>();
   const drawings = readDrawings(art, {
     ...host, box: (shape) => anchors.get(shape)?.box,
-    finish: (drawing, shape) => {
+    finish: (drawing, shape, known) => {
       const text = records.textOf(shape);
       shapes.set(drawing.id, shape);
-      return text?.text && drawing.type === 'shape' ? withText(drawing, text) : drawing;
+      return text?.text && drawing.type === 'shape' ? withText(drawing, text, known) : drawing;
     },
   });
   return drawings.flatMap((drawing) => {

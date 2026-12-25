@@ -21,7 +21,7 @@ import { opLength, parseId, propertyId, type Change, type ChangeOp, type ChangeR
 import { isId, malformedOp, misfit, misfitOp, type Past, type Place, type Refused } from './check.ts';
 import { LIST, TEXT, written, type Piece as Look, type Step } from './elements.ts';
 import type { Grids, Host, Location } from './grids.ts';
-import { History, type Applied } from './history.ts';
+import { History, newsOf, type Applied } from './history.ts';
 import { Inbox, type Piece } from './inbox.ts';
 import { Names } from './names.ts';
 import { BASE, type Id, type IdRange, type Sequence } from './sequence.ts';
@@ -45,6 +45,13 @@ export interface ReplicaOptions {
   // did, say. Default: nobody. Like `fits`, it has to be the same for everyone, and at all times.
   readonly mayUndo?: (who: number, whose: number) => boolean;
   readonly grids?: (host: Host) => Grids;
+}
+
+export interface Inside {
+  readonly orders: ReadonlyMap<ObjectId, Order>;
+  readonly registers: ReadonlyMap<ObjectId, Register>;
+  readonly history: History;
+  readonly grids: Grids | undefined;
 }
 
 export class Replica<D> {
@@ -112,6 +119,18 @@ export class Replica<D> {
     return this.#history.between(since, upTo);
   }
 
+  // A copy that only knows the changes of a version: the document as it was then. It is for looking at.
+  at(version: Version): Replica<D> {
+    const copy = new Replica(this.#origin, { ...this.#options, client: this.client });
+    copy.merge(this.changes({}, version));
+    return copy;
+  }
+
+  // What is behind the document, for those who say how it came about (versions.ts).
+  get inside(): Inside {
+    return { orders: this.#orders, registers: this.#registers, history: this.#history, grids: this.#grids };
+  }
+
   // ---- making changes ----
 
   // Applies operations, each to the document as the ones before leave it. If one does not fit, nothing happens. They are
@@ -148,7 +167,7 @@ export class Replica<D> {
       this.#perform(applied, [client, counter], op);
       counter += opLength(op);
     });
-    if (applied) history.fold(client);
+    if (applied) history.fold(change);
     return { change, ops: this.done() };
   }
 
@@ -210,9 +229,11 @@ export class Replica<D> {
     return { ops: this.done(), refused };
   }
 
-  // What has come and can be taken in now.
+  // What has come and can be taken in now. Of what is only one more letter nothing has to be asked.
   #next(refused: Refused[]): Piece | undefined {
     for (let piece; (piece = this.#inbox.next(this.#history, refused)); ) {
+      const letter = piece.from ? undefined : this.#history.letterOf(piece.change);
+      if (letter !== undefined) return { change: { ...piece.change, typed: letter }, from: 1, to: 2, news: newsOf(piece.change.after) };
       const reason = piece.from ? undefined : misfit(piece.change, this.#past);
       if (!reason) return piece;
       refused.push({ change: piece.change, reason });
@@ -228,7 +249,6 @@ export class Replica<D> {
       if (reason) throw new TypeError(reason);
       this.#perform(applied, [change.client, starts[i]!], op);
     }
-    this.#history.fold(change.client);
   }
 
   // Letters behind the last one that somebody typed.

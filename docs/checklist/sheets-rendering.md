@@ -118,7 +118,7 @@ footer shrink with it.
 - [x] Sparklines: line, column, win/loss; markers, axis, colors, limits of their own or of the group, gaps, dates, hidden cells
 - [~] Columns along an axis of dates are drawn with equal steps; lines are not
 - [x] Marks of notes and conversations, mistakes (errors, numbers as text, formulas unlike their neighbors), what is to be ignored
-- [~] Excel knows more kinds of mistakes (years of two digits, formulas that leave out cells beside them, unprotected formulas…)
+- [x] Also years of two digits in text, formulas that leave out cells beside them, formulas in cells that are not locked, formulas unlike the rest of their table column
 - [x] Filter buttons with their states, of sheets, tables and pivot tables; the arrow of a list; the line around spilled cells
 - [x] Notes that always show, and any note on demand, with the line to its cell
 - [x] The picture behind a sheet

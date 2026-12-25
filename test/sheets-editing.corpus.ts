@@ -1,7 +1,8 @@
 // Edits the workbooks of the corpus at random: `./dev node test/sheets-editing.corpus.ts [part of a path] [--formats xlsx,xls]
-// [--every 10] [--steps 20] [--seed 1] [--cells 20000] [--write]`. After each command the workbook has to be right, but for
-// what was wrong in the file, the same as in a shared one, and as before when it is undone. With --write the workbook also
-// goes through a file, and has to say the same. Says what went wrong, how often, and an example, and what took long.
+// [--every 10] [--steps 20] [--seed 1] [--cells 20000] [--write]`. What a file has wrong is put right first, and with --steps 0
+// that is all. After each command the workbook has to be right, but for formulas that could not be read before, the same as in
+// a shared one, and as before when it is undone. With --write the workbook also goes through a file, and has to say the same.
+// Says what went wrong, how often, and an example, and what took long.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setImmediate } from 'node:timers/promises';
@@ -9,6 +10,7 @@ import { parseArgs } from 'node:util';
 import { applyAll } from '../src/core/document/op.ts';
 import { DocumentError } from '../src/core/error.ts';
 import { equal } from '../src/core/equal.ts';
+import { repair, validate } from '../src/sheets/edit/check.ts';
 import { random } from '../src/sheets/edit/testing.ts';
 import { anyCommand, hasMore, isLarge, mistakes, problems } from '../src/sheets/edit/trying.ts';
 import { plainValue } from '../src/sheets/layout/environment.ts';
@@ -32,7 +34,7 @@ const documents = (await corpus())
   .filter(({ path, copies = [] }) => [path, ...copies].some((name) => name.includes(wanted)))
   .filter((_, i) => i % Number(values.every) === 0);
 
-const counts = { files: 0, refused: 0, leftOut: 0, commands: 0, crashes: 0, wrong: 0, notWritten: 0 };
+const counts = { files: 0, refused: 0, repaired: 0, leftOut: 0, commands: 0, crashes: 0, wrong: 0, notWritten: 0 };
 const found = new Map<string, { count: number; example: string }>(), slowest: { label: string; time: number; path: string }[] = [];
 const note = (problem: string, example: string): void => {
   const known = found.get(problem);
@@ -87,6 +89,12 @@ for (const { path, format, sha256, password } of documents) {
     counts.refused++;
     continue;
   }
+  const start = performance.now(), right = applyAll(book, repair(book)), time = performance.now() - start;
+  if (time > 100) slowest.push({ label: 'repair', time, path });
+  if (right !== book) counts.repaired++;
+  for (const fault of new Set([...validate(book)].map(general))) note(`in the file: ${fault}`, path);
+  for (const fault of new Set([...validate(right)].map(general))) note(`not repaired: ${fault}`, path);
+  book = right;
   const size = book.sheets.reduce((sum, { grid }) => sum + [...grid.cells()].length, 0);
   if (size > Number(values.cells) || !book.sheets.some(({ type }) => type !== 'chartsheet')) {
     counts.leftOut++;

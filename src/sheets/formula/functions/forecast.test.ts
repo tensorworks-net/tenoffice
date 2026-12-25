@@ -38,6 +38,7 @@ test('finds the length of a season', async () => {
   expect(await season([5500, 4600, 2600, 3880, 5000, 2800, 4500, 5600, 5300, 3400, 2600, 3600])).toBe(4);
   expect(await season([500, 550, 700, 800, 550, 600, 775, 875])).toBe(4);
   expect(await season(Array.from({ length: 35 }, (_, i) => [0, 5, 9, 4, -3, -20, -25][i % 7]! + ((i * 7) % 5)))).toBe(7);
+  expect(await season(Array.from({ length: 24 }, (_, i) => 1e6 + [0, 5, 9, 4][i % 4]!))).toBe(4);
   expect(await season([1, 2, 3, 4, 5, 6, 7, 8])).toBe(1);
   expect(await season([3, 3, 3, 3, 3, 3])).toBe(1);
 });

@@ -9,6 +9,7 @@ import { changeDecimals, formatCells, toggleFont } from './formats.ts';
 import { setLink } from './links.ts';
 import { paste } from './paste.ts';
 import type { SheetCommand } from './selection.ts';
+import { SharedWorkbook } from './shared.ts';
 import { deleteLines } from './structure.ts';
 import { after, at, cellsOf, sheet, workbook } from './testing.ts';
 import { visibleCells } from './visible.ts';
@@ -54,4 +55,18 @@ describe('rows that a filter hides stay as they are', () => {
     const now = after(book, fillTo(book, at('A2:A4'), { top: 1, left: 0, bottom: 7, right: 0 })).sheets[0]!;
     expect(cellsOf(now)).toMatchObject({ A3: 2, A5: 2, A6: 5, A7: 7, A8: 9 });
   });
+});
+
+test('a filter that hides a thousand single rows is one edit of them, also for others', () => {
+  const values = Object.fromEntries(Array.from({ length: 2001 }, (_, i) => [`A${i + 1}`, i ? i % 2 : 'n']));
+  const long = workbook([sheet('S', values, { filter: { range: 'A1:A2001' } })]);
+  const [one, other] = [1, 2].map((id) => new SharedWorkbook(long, id));
+  const { ops } = filterColumn(long, at('A1'), 0, { type: 'values', values: ['1'] });
+  expect(ops.length).toBe(2);
+  one!.commit(ops);
+  other!.merge(one!.changes());
+  for (const { document } of [one!, other!]) {
+    expect(document.sheets[0]!.grid.rowInfos.length).toBe(1000);
+    expect(document.sheets[0]!.grid.row(2)?.hidden).toBe(true);
+  }
 });

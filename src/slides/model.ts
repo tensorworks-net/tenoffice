@@ -33,6 +33,7 @@ export interface Presentation extends OfficeDocument {
   readonly rtl?: boolean;
   readonly paragraphSpace?: 'larger';      // of the space after a paragraph and that before the next one the larger counts. Default: both
   readonly show?: ShowSettings;
+  readonly print?: PrintSettings;          // as somebody wants it printed: for `pages` of slides/layout
   readonly guides?: readonly Guide[];
   readonly notesGuides?: readonly Guide[];
   readonly extra?: string;
@@ -268,6 +269,16 @@ export interface SlideComment {
   readonly resolved?: boolean;
   readonly shape?: string;                 // what it is about
   readonly characters?: readonly [start: number, end: number]; // of the shape's text
+  readonly extra?: string;
+}
+
+export interface PrintSettings {
+  readonly what?: 'slides' | 'notes' | 'handouts' | 'outline'; // default 'slides'
+  readonly perPage?: 1 | 2 | 3 | 4 | 6 | 9; // handouts. Default 6. Three leave room to write beside each
+  readonly colors?: 'color' | 'gray' | 'blackWhite';
+  readonly hidden?: boolean;               // hidden slides too
+  readonly framed?: boolean;               // a thin line around each slide
+  readonly fitToPaper?: boolean;
   readonly extra?: string;
 }
 

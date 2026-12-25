@@ -7,18 +7,19 @@ import type {
   Drawing, Fill, Frame, Geometry, GeometryCommand, Line, LineEnd, Shape, ShapeLook, TextBody,
 } from '../../../core/drawing/model.ts';
 import type { CharacterProps } from '../../../core/text/properties.ts';
-import { run, type RichText } from '../../../core/text/text.ts';
+import { run } from '../../../core/text/text.ts';
 import type { CellComment, SheetDrawing } from '../../model.ts';
 import { cellName } from '../../refs.ts';
 import { richOf } from '../../xlsx/strings.ts';
 import { Reader } from '../../../core/ole/biff/bytes.ts';
 import { readBackground } from '../bitmap.ts';
 import { PATTERNS } from '../../../core/ole/chart/looks.ts';
+import { NO_BOX } from '../../../core/ole/chart/read.ts';
 import { isBof, RECORD, type Records } from '../../../core/ole/biff/records.ts';
 import type { SheetAxes } from './axes.ts';
 import { attempt, type Context } from './context.ts';
 import {
-  artColor, bodyOf, DrawingReader, HORIZONTAL, PARTS, alignedText, withText, type DrawingNeeds, type ObjectText,
+  artColor, DrawingReader, PARTS, alignedText, objectText, withText, type DrawingNeeds, type ObjectText,
 } from './drawings.ts';
 import { controlXml, KIND, readObjectFormula, SCROLLS, type ReadFormula } from './objects.ts';
 import { readOldControl } from './old-controls.ts';
@@ -168,11 +169,9 @@ export class OldDrawingReader {
       runs.push([reader.u16(), reader.u16()]);
       reader.skip(4);
     }
-    const rich: RichText | undefined = text
-      ? alignedText(text.replaceAll('\r\n', '\n'), runs, this.#needs.font, HORIZONTAL[(flags >> 1) & 7]) : undefined;
     return {
       ...object, look: { ...object.look, geometry: { preset: 'rect' } },
-      text: { text: rich, body: bodyOf(flags, turn), ...(formula && { formula }) }, ...parts,
+      text: objectText(text.replaceAll('\r\n', '\n'), runs, this.#needs.font, flags, turn, formula), ...parts,
     };
   }
 
@@ -272,7 +271,7 @@ export class OldDrawingReader {
       id: String(id), ...(name && { name }), ...((flags & HIDDEN || !(flags & VISIBLE)) && { hidden: true }),
       frame: { ...box, ...frame },
     };
-    if (kind === KIND.chart) return chart && { type: 'chart', ...common, chart };
+    if (kind === KIND.chart) return chart && { type: 'chart', ...common, chart: chart.area === NO_BOX ? { ...chart, area: look } : chart };
     if (kind === KIND.picture) {
       return image === undefined ? undefined : { type: 'picture', ...common, ...look, image: { type: 'image', media: image } };
     }

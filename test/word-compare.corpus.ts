@@ -9,6 +9,7 @@ import { equal } from '../src/core/equal.ts';
 import { select, textsIn } from '../src/core/text/edit/index.ts';
 import { essence } from '../src/word/edit/compare/testing.ts';
 import { COMMANDS } from '../src/word/edit/fuzzing.ts';
+import { embeds } from '../src/core/text/text.ts';
 import { compareDocuments } from '../src/word/edit/compare/index.ts';
 import { acceptRevisions, rejectRevisions, repair, revisionsIn, validate } from '../src/word/edit/index.ts';
 import { docx } from '../src/word/docx/index.ts';
@@ -21,7 +22,7 @@ const { values: { every = '1', steps = '20', seed = '1' }, positionals: [wanted 
 const documents = (await corpus()).filter(({ format, path }) => format === 'docx' && path.includes(wanted)).filter((_, index) => index % Number(every) === 0);
 
 const HOME = select(['body'], 0), who = { author: 'A' }, names = Object.keys(COMMANDS);
-const counts = { files: 0, refused: 0, compared: 0, failed: 0 }, problems = new Map<string, { count: number; example: string }>(), slowest: { time: number; what: string }[] = [];
+const counts = { files: 0, refused: 0, compared: 0, emptier: 0, failed: 0 }, problems = new Map<string, { count: number; example: string }>(), slowest: { time: number; what: string }[] = [];
 const note = (problem: string, example: string): void => {
   counts.failed++;
   const known = problems.get(problem);
@@ -35,6 +36,8 @@ const plain = (document: WordDocument): WordDocument => {
 };
 // Two tables with nothing between them, as files may have it, get a paragraph there once another one between them goes.
 const inARow = (document: WordDocument): boolean => [...textsIn(document)].some(({ text: { blocks } }) => blocks.some((block, i) => block.type === 'table' && blocks[i + 1]?.type === 'table'));
+const isHeld = (document: WordDocument): boolean => [...textsIn(document)].some(({ text }) => [...embeds(text)].some(({ embed }) => /^(control|raw|bookmark)/.test(embed.type)));
+const withoutEmpty = (value: unknown): string => JSON.stringify(value).replaceAll(/\{"type":"paragraph","props":\{[^{}]*\}(?:,"mark":\{[^{}]*\})?,"content":\[\]\},?/g, '');
 process.on('SIGTERM', () => { report(); process.exit(1); });
 
 let last: { readonly path: string; readonly document: WordDocument } | undefined;
@@ -76,7 +79,11 @@ function compare(first: WordDocument, second: WordDocument, what: string, most =
     if (revisionsIn(document).length > most) note('changes, but there are none', what);
     if (inARow(first) || inARow(second)) return;
     if (!equal(essence(plain(document)), essence(second))) note('accepted, it is not the second', what);
-    if (!equal(essence(applyAll(document, rejectRevisions(document, HOME).ops)), essence(first))) note('rejected, it is not the first', what);
+    const rejected = essence(applyAll(document, rejectRevisions(document, HOME).ops));
+    if (equal(rejected, essence(first))) return;
+    // Controls, unknown XML and bookmarks of the second stay, and where one needs a paragraph an empty one stays with it.
+    if (isHeld(second) && withoutEmpty(rejected) === withoutEmpty(essence(first))) counts.emptier++;
+    else note('rejected, it is not the first', what);
   } catch (error) {
     note(String((error as Error).stack?.split('\n').slice(0, 4).join(' ') ?? error), what);
   }

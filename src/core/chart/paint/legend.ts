@@ -130,10 +130,10 @@ export function layoutLegend(legend: Legend, plots: readonly PlotView[], all: re
   const entryWidth = ({ label }: Entry): number => keyRoom + label.width, cell = largest(entries.map(entryWidth)), sum = entries.reduce((total, entry) => total + entryWidth(entry), 0);
   const between = betweenEntries === 'even' ? 0 : betweenEntries, tallest = Math.max(line, largest(entries.map(({ label }) => label.height)));
   // One row if they fit, and otherwise as few as will do, with columns of the same width. Beside the plot they are in one
-  // column, unless a box was drawn for them that has room for more.
-  const single = !beside && !fixed && sum + (entries.length - 1) * between <= most.width;
-  const across = Math.min(entries.length, Math.max(1, Math.floor((most.width + between) / (cell + between))));
-  const columns = single ? entries.length : beside && !fixed ? 1 : Math.ceil(entries.length / Math.ceil(entries.length / across)), rows = Math.ceil(entries.length / columns);
+  // column, unless a box was drawn for them that has room for more. A box that only has room for one row has them in one.
+  const across = Math.min(entries.length, Math.max(1, Math.floor((most.width + between) / (cell + between)))), least = Math.ceil(entries.length / across);
+  const single = !beside && sum + (entries.length - 1) * between <= most.width && (!fixed || least * tallest > most.height + 0.5);
+  const columns = single ? entries.length : beside && !fixed ? 1 : Math.ceil(entries.length / least), rows = Math.ceil(entries.length / columns);
   const closer = beside || fixed || rows === 1 ? 0 : CLOSER;
   const pitch = Math.max(fixed ? most.height / rows : Math.min(tallest + rowGap, most.height / rows), tallest);
   const kept = pitch * rows > most.height + 0.5 ? entries.slice(0, Math.max(1, Math.floor(most.height / pitch)) * columns) : entries;
@@ -144,7 +144,7 @@ export function layoutLegend(legend: Legend, plots: readonly PlotView[], all: re
   return {
     ...total,
     paint: (box) => {
-      const step = fixed ? box.width / columns : cell + gap, start = fixed ? box.x + (step - cell) / 2 : box.x + (box.width - total.width) / 2 + edge, top = box.y + (box.height - total.height - closer) / 2;
+      const inCells = fixed && !single, step = inCells ? box.width / columns : cell + gap, start = inCells ? box.x + (step - cell) / 2 : box.x + (box.width - total.width) / 2 + edge, top = box.y + (box.height - total.height - closer) / 2;
       let x = start;
       const items = kept.flatMap((entry, i): Item[] => {
         if (!single) x = start + (i % columns) * step;

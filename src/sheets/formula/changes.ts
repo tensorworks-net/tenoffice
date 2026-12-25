@@ -11,7 +11,7 @@ export interface Changes {
   readonly edits: readonly { readonly sheet: number; readonly cells: CellEdits }[];
   readonly touched: readonly CellAddress[]; // the edited cells, where they are after all operations
   readonly moves: Moves;
-  readonly layout: boolean;                // rows were hidden or shown
+  readonly layout: boolean;                // rows were hidden or shown, or a filter says why
   readonly rebuild: boolean;               // places have changed, or what names, tables and pivot tables stand for
   readonly hold: boolean;                  // what else there is has not changed, or only its places have
   readonly tables: boolean;                // tables are as they were
@@ -25,7 +25,7 @@ export function changesOf(before: Workbook, after: Workbook, ops: readonly Op[])
   let layout = false, rebuild = false, tables = true, sheets = true;
   let hold = after.externals === before.externals && after.calculation === before.calculation;
   for (const op of ops) {
-    const [root, sheet, part] = op.path;
+    const [root, sheet, part, , property] = op.path;
     const edit = 'edit' in op ? (op.edit as GridEdit) : undefined, move = new Moves();
     if (move.add(op)) {
       moves.add(op);
@@ -35,7 +35,7 @@ export function changesOf(before: Workbook, after: Workbook, ops: readonly Op[])
     } else if (part === 'grid' && edit && 'cells' in edit) {
       edits.push({ sheet: sheet as number, cells: edit.cells });
       for (const [row, column] of edit.cells) touched.push({ sheet: sheet as number, row, column });
-    } else if (part === 'filter' || (part === 'grid' && edit)) layout = true;
+    } else if (part === 'filter' || (part === 'tables' && property === 'filter') || (part === 'grid' && edit)) layout = true;
     else if (root === undefined || (root === 'sheets' && (part === undefined || part === 'grid'))) hold = false;
     else if (part === 'name' || part === 'pivots') rebuild = !(sheets = false);
     else if (part === 'tables') rebuild = !(tables = false);

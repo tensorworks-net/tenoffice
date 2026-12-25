@@ -22,11 +22,11 @@ export interface TitleBox {
 // `automatic` is what it says if it does not say anything itself.
 export function titleBox(title: ChartTitle, automatic: string, base: CharacterProps, width: number, angle: number, kit: Kit): TitleBox | undefined {
   const text = hasText(title.text) ? title.text : title.source?.values.filter((value) => value !== null).join(' ') || automatic;
+  if (!text) return undefined;             // a blank one takes its room
   const degrees = angleOf(title) ?? (stackingOf(title) ? 0 : angle);
   const inner = layoutLabel(text, fontOf(base, title.font), kit.environment, {
     width, ...(title.paragraph && { paragraph: title.paragraph }), field: (field) => field.text, stacked: stackingOf(title),
   });
-  if (!inner.width) return undefined;
   const padded: Label = { width: inner.width + 2 * BESIDE, height: inner.height + ABOVE + BELOW, paint: (x, y) => inner.paint(x + BESIDE, y + ABOVE) };
   return { title, label: turned(padded, degrees) };
 }

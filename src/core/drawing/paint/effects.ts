@@ -8,6 +8,9 @@ import { ANCHORS } from './fill.ts';
 
 const RADIANS = Math.PI / 180;
 
+// Points. PowerPoint offers up to 150; a canvas asked for a thousand times that works for minutes.
+const soft = (radius: number): number => Math.min(400, Math.max(0, radius));
+
 // Behind and around all there is of a shape, its text as well. Some turn with the shape, and are given in its own
 // coordinates; `turning` false asks for the others, which fall the same way however it is turned.
 export function outerEffects({ outerShadow, reflection }: Effects, box: Rect, environment: PaintEnvironment, turning?: boolean): Effect[] {
@@ -15,7 +18,7 @@ export function outerEffects({ outerShadow, reflection }: Effects, box: Rect, en
   if (reflection && wanted(reflection)) effects.push(reflectionEffect(reflection, box));
   if (outerShadow && wanted(outerShadow)) {
     const { dx, dy, transform } = placed(outerShadow, box);
-    effects.push({ type: 'shadow', dx, dy, blur: outerShadow.blur, color: resolveColor(outerShadow.color, environment.colors), ...(transform && { transform }) });
+    effects.push({ type: 'shadow', dx, dy, blur: soft(outerShadow.blur), color: resolveColor(outerShadow.color, environment.colors), ...(transform && { transform }) });
   }
   return effects;
 }
@@ -26,11 +29,11 @@ export function innerEffects({ innerShadow, glow, softEdge, blur }: Effects, box
   const effects: Effect[] = [];
   if (innerShadow) {
     const { dx, dy } = placed(innerShadow, box);
-    effects.push({ type: 'innerShadow', dx, dy, blur: innerShadow.blur, color: color(innerShadow.color) });
+    effects.push({ type: 'innerShadow', dx, dy, blur: soft(innerShadow.blur), color: color(innerShadow.color) });
   }
-  if (blur?.radius) effects.push({ type: 'blur', radius: blur.radius });
-  if (softEdge?.radius) effects.push({ type: 'softEdge', radius: softEdge.radius });
-  if (glow?.radius) effects.push({ type: 'glow', radius: glow.radius, color: color(glow.color) });
+  if (blur?.radius) effects.push({ type: 'blur', radius: soft(blur.radius) });
+  if (softEdge?.radius) effects.push({ type: 'softEdge', radius: soft(softEdge.radius) });
+  if (glow?.radius) effects.push({ type: 'glow', radius: soft(glow.radius), color: color(glow.color) });
   return effects;
 }
 
@@ -47,5 +50,5 @@ function placed({ distance, direction, scaleX = 1, scaleY = 1, skewX = 0, skewY 
 function reflectionEffect(reflection: Reflection, box: Rect): Effect {
   const { dx, dy, transform = translation(0, 0) } = placed(reflection, box);
   const { blur, startAt, endAt, startOpacity, endOpacity } = reflection;
-  return { type: 'reflection', transform: multiply(translation(dx, dy), transform), blur, from: startAt, to: endAt, startOpacity, endOpacity };
+  return { type: 'reflection', transform: multiply(translation(dx, dy), transform), blur: soft(blur), from: startAt, to: endAt, startOpacity, endOpacity };
 }

@@ -8,6 +8,7 @@ import { solid } from '../../core/paint/scene.ts';
 import type { LayoutInline, TextStyle } from '../../core/text/layout.ts';
 import type { CharacterProps, Revision, TabStop } from '../../core/text/properties.ts';
 import { inlineLength, type Embed, type Inline, type Paragraph } from '../../core/text/text.ts';
+import { linkOf } from '../fields/instruction.ts';
 import { withoutStyle } from '../resolve/index.ts';
 import type { ClearingBreak, FieldStart, FormField, InlineDrawing, Note, WordEmbed } from '../model.ts';
 import { fieldName, pageField } from './fields.ts';
@@ -49,7 +50,7 @@ export const isChanged = ({ inserted, deleted, movedFrom, movedTo, formatChange 
 export function buildInlines(paragraphs: readonly Paragraph[], context: InlineContext, facts: PageFacts, width: number): BuiltInlines {
   const inlines: LayoutInline[] = [];
   let depends: Dependence = 'nothing', covered = 0; // within how many fields whose result is replaced by something else
-  const open: boolean[] = [];              // for each field that has begun: whether it is such a one
+  const open: { readonly replaced: boolean; readonly link: TextStyle['link'] }[] = []; // the fields that have begun
   const { markup } = context;
 
   for (const [index, { content, mark }] of paragraphs.entries()) {
@@ -58,7 +59,8 @@ export function buildInlines(paragraphs: readonly Paragraph[], context: InlineCo
     for (const inline of content) {
       place++;
       const { props } = inline, { style: plain, hidden: unseen } = context.style(links?.has(place) ? withoutStyle(props) : props);
-      const style = markup === 'all' && isChanged(props) ? markedStyle(plain, props) : plain;
+      const own = markup === 'all' && isChanged(props) ? markedStyle(plain, props) : plain, leads = open.at(-1)?.link;
+      const style = leads && !own.link ? linkedStyle(own, leads) : own;
       const hidden = unseen || !isShown(props, markup) || covered > 0;
       if (inline.text !== undefined) {
         inlines.push(hidden ? { text: inline.text, style, hidden: true } : { text: inline.text, style });
@@ -67,7 +69,7 @@ export function buildInlines(paragraphs: readonly Paragraph[], context: InlineCo
       const embed = inline.embed as WordEmbed;
       if (embed.type === 'fieldStart') {
         const shown = hidden ? undefined : fieldText(embed, context, facts, numbers?.get(place));
-        open.push(shown?.replaces === true);
+        open.push({ replaced: shown?.replaces === true, link: linkIn(embed) ?? leads });
         if (shown?.replaces) covered++;
         if (shown?.depends && RANK[shown.depends] > RANK[depends]) depends = shown.depends;
         const old = shown?.replaces && !context.fieldCodes ? oldLook(embed, content.slice(place + 1)) : undefined;
@@ -75,7 +77,7 @@ export function buildInlines(paragraphs: readonly Paragraph[], context: InlineCo
         continue;
       }
       if (embed.type === 'fieldEnd') {
-        if (open.pop()) covered--;
+        if (open.pop()?.replaced) covered--;
         inlines.push({ embed, style });
         continue;
       }
@@ -142,6 +144,28 @@ const RANK: Readonly<Record<Dependence, number>> = { nothing: 0, page: 1, totals
 function formText({ type, checked, default: initial, entries = [] }: FormField): string {
   if (type === 'checkbox') return checked ?? initial === true ? '\u2612' : '\u2610';
   return entries[typeof initial === 'number' ? initial : 0] ?? '';
+}
+
+// ---- links ----
+
+// What a HYPERLINK field shows leads somewhere just like a run that is a link itself.
+const leading = new WeakMap<FieldStart, { readonly link: TextStyle['link'] }>();
+function linkIn(field: FieldStart): TextStyle['link'] {
+  let known = leading.get(field);
+  if (!known) {
+    const { url, anchor } = (fieldName(field.instruction) === 'HYPERLINK' && linkOf(field.instruction)) || {};
+    leading.set(field, (known = { link: url ?? anchor ? { ...(url && { url }), ...(anchor && { anchor }) } : undefined }));
+  }
+  return known.link;
+}
+
+const linked = new WeakMap<TextStyle, WeakMap<object, TextStyle>>();
+function linkedStyle(style: TextStyle, link: NonNullable<TextStyle['link']>): TextStyle {
+  let styles = linked.get(style);
+  if (!styles) linked.set(style, (styles = new WeakMap()));
+  let result = styles.get(link);
+  if (!result) styles.set(link, (result = { ...style, link }));
+  return result;
 }
 
 // ---- tracked changes ----

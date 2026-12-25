@@ -3,6 +3,7 @@ import { entryOf } from '../core/entries.ts';
 import type { Layout, Master, NotesMaster, Presentation } from './model.ts';
 import type { Color } from '../core/color.ts';
 import type { Frame, ListStyle, Placeholder, Shape, TextBody, TextField, TextLevel } from '../core/drawing/model.ts';
+import { wholeUnits } from '../core/drawing/edit/transform.ts';
 import { OFFICE_THEME_2023 } from '../core/drawing/office-theme.ts';
 import type { ColorMap, Theme } from '../core/drawing/theme.ts';
 import type { CharacterProps, ParagraphProps } from '../core/text/properties.ts';
@@ -133,7 +134,8 @@ const LAYOUTS: readonly (readonly [type: string, name: string, shapes: Shape[]])
 export function defaultNotesMaster(presentation: Pick<Presentation, 'notesWidth' | 'notesHeight' | 'width' | 'height' | 'themes' | 'masters' | 'masterOrder'>): NotesMaster {
   const { notesWidth: width = 540, notesHeight: height = 720 } = presentation;
   const image = Math.min(width * 0.8, (height * 0.3375 * presentation.width) / presentation.height), high = (image * presentation.height) / presentation.width;
-  const edge = (x: number, y: number): Frame => ({ x: x * width, y: y * height, width: width * 0.4333, height: height * 0.0502 });
+  const placed = (x: number, y: number, width: number, height: number): Frame => ({ x: wholeUnits(x), y: wholeUnits(y), width: wholeUnits(width), height: wholeUnits(height) });
+  const edge = (x: number, y: number): Frame => placed(x * width, y * height, width * 0.4333, height * 0.0502);
   const tiny = (align: 'left' | 'right'): ListStyle => ({ levels: [{ paragraph: { align }, character: { size: 12 } }] });
   return {
     theme: entryOf(presentation.masters, presentation.masterOrder[0] ?? '')?.theme ?? Object.keys(presentation.themes)[0] ?? 'theme1',
@@ -142,11 +144,11 @@ export function defaultNotesMaster(presentation: Pick<Presentation, 'notesWidth'
     shapes: place(
       { ...holder('header', 'Header Placeholder 1', { size: 'quarter' }, { frame: edge(0, 0), listStyle: tiny('left'), text: richText() }), ...rectangle },
       { ...holder('date', 'Date Placeholder 2', { index: 1 }, { frame: edge(0.5662, 0), listStyle: tiny('right'), text: richText() }), ...rectangle },
-      { ...holder('slideImage', 'Slide Image Placeholder 3', { index: 2 }, { frame: { x: (width - image) / 2, y: height * 0.125, width: image, height: high } }), ...rectangle, line: { width: 1, fill: { type: 'solid', color: { preset: 'black' } } } },
-      { ...holder('body', 'Notes Placeholder 4', { size: 'quarter', index: 3 }, { frame: { x: width * 0.1, y: height * 0.4813, width: width * 0.8, height: height * 0.3938 } }), ...rectangle },
+      { ...holder('slideImage', 'Slide Image Placeholder 3', { index: 2 }, { frame: placed((width - image) / 2, height * 0.125, image, high) }), ...rectangle, line: { width: 1, fill: { type: 'solid', color: { preset: 'black' } } } },
+      { ...holder('body', 'Notes Placeholder 4', { size: 'quarter', index: 3 }, { frame: placed(width * 0.1, height * 0.4813, width * 0.8, height * 0.3938) }), ...rectangle },
       { ...holder('footer', 'Footer Placeholder 5', { size: 'quarter', index: 4 }, { frame: edge(0, 0.9498), body: { anchor: 'bottom' }, listStyle: tiny('left'), text: richText() }), ...rectangle },
       { ...holder('slideNumber', 'Slide Number Placeholder 6', { size: 'quarter', index: 5 }, { frame: edge(0.5662, 0.9498), body: { anchor: 'bottom' }, listStyle: tiny('right'), text: NUMBER }), ...rectangle },
-    ).map(({ text, ...shape }) => (shape.placeholder?.type === 'slideImage' ? shape : { ...shape, text: text! })),
+    ).map(({ text, body, ...shape }) => (shape.placeholder?.type === 'slideImage' ? shape : { ...shape, body: body!, text: text! })),
     textStyle: levels((level) => ({ paragraph: { indentStart: level * 36, ...common }, character: character(12) })),
   };
 }

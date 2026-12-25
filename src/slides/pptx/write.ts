@@ -25,7 +25,7 @@ import { merge, writeExtensions } from './extra.ts';
 import { writeEmbeddedFonts } from './fonts.ts';
 import { defaultNotesMaster } from '../blank.ts';
 import { COMMENTS, HEADER_FOOTER, LAYOUT, LAYOUT_GUIDES, MASTER_GUIDES, NOTES, PRESENTATION_PART, SIZE, SLIDE, TEXT_STYLES } from './names.ts';
-import { NOTES_GUIDES, PRESENTATION, SECTIONS, SLIDE_GUIDES, writeCustomShows, writeGuides, writeSections, writeShow } from './settings.ts';
+import { NOTES_GUIDES, PRESENTATION, SECTIONS, SLIDE_GUIDES, writeCustomShows, writeGuides, writePrint, writeSections, writeShow } from './settings.ts';
 import { writeTiming } from './timing.ts';
 import { writeTransition } from './transition.ts';
 
@@ -185,7 +185,7 @@ export function write(presentation: Presentation, { type, macros, onWarning, dia
     file.set(part, typeOf(kind), element);
     file.relate(PRESENTATION_PART, kind, part);
   };
-  addSettings('/ppt/presProps.xml', 'presProps', (own) => merge(xml('p:presentationPr', null, presentation.show && writeShow(presentation.show, own)), presentation.extra, own));
+  addSettings('/ppt/presProps.xml', 'presProps', (own) => merge(xml('p:presentationPr', null, presentation.print && writePrint(presentation.print, own), presentation.show && writeShow(presentation.show, own)), presentation.extra, own));
   addSettings('/ppt/viewProps.xml', 'viewProps', (own) => merge(xml('p:viewPr'), presentation.extra, own));
   if (presentation.defaultTableStyle || Object.keys(presentation.tableStyles).length) addSettings('/ppt/tableStyles.xml', 'tableStyles', (own) => writeTableStyles(presentation.tableStyles, presentation.defaultTableStyle, own));
 

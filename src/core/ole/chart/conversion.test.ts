@@ -137,10 +137,11 @@ test('a surface seen from above is flat', () => {
 test('trend lines have labels, and pies lines to theirs', () => {
   const trend = series(1, '', record(C.SerParent, (out) => out.u16(1)),
     record(C.SerAuxTrend, (out) => out.u8(0).u8(1).f64(NaN).u8(1).u8(0).f64(0).f64(0)));
-  const said = record(C.Text, (out) => RECT(out.u8(2).u8(2).u16(1).u32(0)).u16(0x10).u16(8).u16(0).u16(0),
+  const said = (flags: number): Record => record(C.Text, (out) => RECT(out.u8(2).u8(2).u16(1).u32(0)).u16(flags).u16(8).u16(0).u16(0),
     record(C.Pos, (out) => out.u16(2).u16(2).u16(40).u16(0).u16(8).zeros(10)), fontX(7), record(C.ObjectLink, (out) => out.u16(4).u16(1).u16(0xffff)));
-  const { series: [one] } = chartOf([series(0, 'a'), trend, axes(columns()), said], [[1, 2]]);
-  expect(one!.trendlines).toMatchObject([{ type: 'linear', label: { font: { size: 7 }, layout } }]);
+  const trendsOf = (flags: number) => chartOf([series(0, 'a'), trend, axes(columns()), said(flags)], [[1, 2]]).series[0]!.trendlines;
+  expect(trendsOf(0x10)).toMatchObject([{ type: 'linear', showEquation: true, label: { font: { size: 7 }, layout } }]);
+  expect(trendsOf(0x50)).toEqual([expect.not.objectContaining({ showEquation: true })]); // a label that was deleted
   const labels = record(C.DataFormat, (out) => out.zeros(8), record(C.AttachedLabel, (out) => out.u16(1)));
   const led = (flags: number) => chartOf([series(0, 'a'), axes(pie(flags, labels))], [[1]]).series[0]!.labels?.leaderLines;
   expect([led(0), led(2)]).toEqual([undefined, {}]);

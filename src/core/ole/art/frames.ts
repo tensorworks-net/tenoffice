@@ -1,5 +1,5 @@
 // Where shapes are (MS-ODRAW 2.2.38 and 2.2.39): the boxes of turned and mirrored ones, and the coordinates of groups.
-import { withBackdrop } from '../../drawing/backdrop.ts';
+import { unlikeChildren, UNSEEN, withBackdrop, withRoom } from '../../drawing/backdrop.ts';
 import { isSideways } from '../../drawing/geometry/transform.ts';
 import type { Drawing, Frame, Group, Shape } from '../../drawing/model.ts';
 import type { ArtProps } from './properties.ts';
@@ -34,24 +34,11 @@ export function boxOf(drawing: Drawing): Frame | undefined {
 
 // ---- groups ----
 
-type Box = Pick<Frame, 'x' | 'y' | 'width' | 'height'>;
-
-// What the boxes of the children of a group cover together. Undefined if this is the same as the group's own coordinates.
-function unlikeChildren({ children, inner }: Group): Box | undefined {
-  const boxes = children.flatMap((child) => boxOf(child) ?? []);
-  if (!boxes.length) return undefined;
-  const [x, y] = [Math.min(...boxes.map((box) => box.x)), Math.min(...boxes.map((box) => box.y))];
-  const [right, bottom] = [Math.max(...boxes.map((box) => box.x + box.width)), Math.max(...boxes.map((box) => box.y + box.height))];
-  const near = (a: number, b: number): boolean => Math.abs(a - b) <= Math.max(inner.width, inner.height) / 1000;
-  const same = near(x, inner.x) && near(y, inner.y) && near(right, inner.x + inner.width) && near(bottom, inner.y + inner.height);
-  return same ? undefined : { x, y, width: right - x, height: bottom - y };
-}
-
 // The coordinates of a group are always just what the boxes of its children cover together, and LibreOffice goes by the
 // boxes and not by what the group says. In DrawingML it may be anything. The same group as it is there, with all in its place.
 export function closeGroup(group: Group): Group {
   const { background: _, ...rest } = group, children = withBackdrop(group).map((child) => (child.type === 'group' ? closeGroup(child) : child)), closed: Group = { ...rest, children };
-  const { frame, inner } = group, around = unlikeChildren(closed);
+  const { frame, inner } = group, around = unlikeChildren(closed, boxOf);
   if (!frame || !around || !inner.width || !inner.height) return closed;
   const { x, y, width, height, rotation = 0, flipH, flipV } = frame, across = width / inner.width, down = height / inner.height;
   // A turned group turns about its middle, which is another one now.
@@ -61,14 +48,11 @@ export function closeGroup(group: Group): Group {
   return { ...closed, inner: around, frame: { ...frame, x: middle.x - own.width / 2, y: middle.y - own.height / 2, ...own } };
 }
 
-// The same for a group that stands for something with a box of its own, a chart or a diagram: the box stays, and a shape that
-// is not seen fills it, unless one that is seen does.
+// The same for a group that stands for something with a box of its own, a chart or a diagram: the box stays.
 export function fillGroup(group: Group): Group {
-  const { id, inner } = group, children = group.children.flatMap(textApart);
-  if (withBackdrop(group) !== group.children || !unlikeChildren({ ...group, children })) return group;
-  return { ...group, children: [{ type: 'shape', id: `${id}:room`, frame: inner, ...UNSEEN }, ...children] };
+  const apart = { ...group, children: group.children.flatMap(textApart) }, filled = withRoom(apart, boxOf);
+  return filled === apart ? group : filled;
 }
-const UNSEEN = { geometry: { preset: 'rect' }, fill: { type: 'none' }, line: { fill: { type: 'none' } }, effects: {} } as const;
 
 // In diagrams text has a place that is not that of its shape. Old shapes know no such thing: it gets a box of its own.
 export function textApart(drawing: Drawing): Drawing[] {

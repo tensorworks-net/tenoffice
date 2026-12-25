@@ -24,8 +24,8 @@ const THRESHOLDS = words<Threshold['type']>(['min', 'max', 'number', 'percent', 
 type Kind = ConditionalRule['type'];
 type Rule<K extends Kind> = Extract<ConditionalRule, { readonly type: K }>;
 
-// Which rule a type in the file is. Those of the first list only have formulas, which say the same as the type.
-const PLAIN: Readonly<Record<string, Kind>> = {
+// Which rule a type in the file is. Those of the first list have nothing more, but for formulas that say the same as the type.
+const PLAIN: Readonly<Record<string, 'blanks' | 'noBlanks' | 'errors' | 'noErrors' | 'duplicates' | 'unique'>> = {
   containsBlanks: 'blanks', notContainsBlanks: 'noBlanks', containsErrors: 'errors', notContainsErrors: 'noErrors',
   duplicateValues: 'duplicates', uniqueValues: 'unique',
 };
@@ -125,12 +125,9 @@ function readRule(element: XmlElement): ConditionalRule | undefined {
   );
   const own = formulas.length ? { formulas } : {},
     inner = (name: string): XmlElement | undefined => child(element, `${prefix}:${name}`);
-  if (Object.hasOwn(PLAIN, type))
-    return {
-      type: entryOf(PLAIN, type),
-      ...(entryOf(PLAIN, type) !== 'duplicates' && entryOf(PLAIN, type) !== 'unique' && own),
-    } as ConditionalRule;
-  if (Object.hasOwn(TEXTS, type)) return { type: 'text', operator: entryOf(TEXTS, type)!, text: unescape(text), ...own };
+  const plain = entryOf(PLAIN, type), textual = entryOf(TEXTS, type);
+  if (plain) return plain === 'duplicates' || plain === 'unique' ? { type: plain } : { type: plain, ...own };
+  if (textual) return { type: 'text', operator: textual, text: unescape(text), ...own };
   if (type === 'cellIs') return { type: 'cell', operator: COMPARISONS.read(operator) ?? 'equal', formulas };
   if (type === 'timePeriod') return { type: 'date', period: timePeriod, ...own };
   if (type === 'top10') return { type: 'top', rank: 10, ...readFields(element, TOP) };
@@ -211,7 +208,7 @@ const needsMore = (rule: ConditionalRule): rule is DataBar =>
     rule.max.type === 'autoMax',
   );
 
-const PLAIN_BACK = new Map(Object.entries(PLAIN).map(([theirs, ours]) => [ours, theirs])),
+const PLAIN_BACK = new Map<Kind, string>(Object.entries(PLAIN).map(([theirs, ours]) => [ours, theirs])),
   TEXTS_BACK = new Map(Object.entries(TEXTS).map(([theirs, ours]) => [ours, theirs]));
 
 // `sheet` is its number, for ids that no other sheet has.
@@ -229,8 +226,9 @@ export function writeConditions(
     }
     return result;
   };
-  const idOf = (condition: ConditionalFormat): string =>
-    `{7E0FF1CE-0000-4000-8000-${sheet.toString(16).padStart(4, '0')}${(conditions.indexOf(condition) + 1).toString(16).padStart(8, '0')}}`.toUpperCase();
+  const hex = (number: number, digits: number): string => number.toString(16).toUpperCase().padStart(digits, '0'),
+    places = new Map(conditions.map((condition, i) => [condition, i + 1]));
+  const idOf = (condition: ConditionalFormat): string => `{7E0FF1CE-0000-4000-8000-${hex(sheet, 4)}${hex(places.get(condition)!, 8)}}`;
   const old = conditions.filter((one) => !isNew(one)),
     more = conditions.filter((one) => isNew(one) || needsMore(one.rule));
   return {
@@ -285,26 +283,25 @@ function writeRule(
 ): XmlElement {
   const type =
     TYPES[rule.type] ?? PLAIN_BACK.get(rule.type) ?? (rule.type === 'text' ? TEXTS_BACK.get(rule.operator) : undefined);
-  const own: Attributes =
-    rule.type === 'cell'
-      ? { operator: rule.operator }
-      : rule.type === 'text'
-        ? { operator: TEXT_OPERATORS[rule.operator], text: escapeInline(rule.text) }
-        : rule.type === 'date'
-          ? { timePeriod: rule.period }
-          : rule.type === 'top'
-            ? writeFields(rule, TOP)
-            : rule.type === 'average'
-              ? writeFields(rule, AVERAGE)
-              : {};
   const formulas = 'formulas' in rule ? (rule.formulas ?? []) : [];
   return xml(
     `${prefix}:cfRule`,
-    { type, ...attributes, ...own },
+    { type, ...attributes, ...ownAttributes(rule) },
     formulas.map((formula) => textElement(prefix === 'x' ? 'x:formula' : 'xm:f', writeFormula(formula))),
     writeLooks(rule, prefix),
     ends,
   );
+}
+
+function ownAttributes(rule: ConditionalRule): Attributes {
+  switch (rule.type) {
+    case 'cell': return { operator: rule.operator };
+    case 'text': return { operator: TEXT_OPERATORS[rule.operator], text: escapeInline(rule.text) };
+    case 'date': return { timePeriod: rule.period };
+    case 'top': return writeFields(rule, TOP);
+    case 'average': return writeFields(rule, AVERAGE);
+    default: return {};
+  }
 }
 const TEXT_OPERATORS = {
   contains: 'containsText', notContains: 'notContains', beginsWith: 'beginsWith', endsWith: 'endsWith',

@@ -301,7 +301,7 @@ function showing(drawn: Shape | Picture, number: number, deck: Deck): Drawing {
   const chart = chartOf(object, drawn.frame, deck), shown = image.media !== undefined || image.url !== undefined;
   if (chart && !shown) return { ...rest, type: 'chart', chart };
   return {
-    ...rest, type: 'object', ...(object.program && { program: object.program }), ...(object.data && { data: object.data }), ...(object.icon && { icon: true }),
+    ...rest, type: 'object', ...(object.program && { program: object.program }), ...(object.label && { label: object.label }), ...(object.data && { data: object.data }), ...(object.icon && { icon: true }),
     ...(shown && { image }), ...(Object.keys(look).length && { look }), ...(chart && { chart }),
   } satisfies ObjectFrame;
 }

@@ -4,7 +4,7 @@ import { fromBase64 } from '../base64.ts';
 import type { ReadOptions } from '../document/document.ts';
 import { DocumentError } from '../error.ts';
 import { unlockOdf } from '../package/unlock.ts';
-import { decodeXml, elements, isElement, parseXml, type XmlElement, type XmlPieces } from '../package/xml.ts';
+import { child, decodeXml, elements, isElement, parseXml, textContent, type XmlElement, type XmlPieces } from '../package/xml.ts';
 import { isZip, readZip, type ZipEntry } from '../package/zip.ts';
 
 export type OdfPart = 'content.xml' | 'styles.xml' | 'settings.xml' | 'meta.xml';
@@ -26,6 +26,7 @@ export class OdfFile {
   readonly #flat: XmlElement | undefined;
   readonly #warn: NonNullable<ReadOptions['onWarning']>;
   readonly #pieces: OdfPieces | undefined;
+  #generator: string | undefined;
 
   private constructor(entries: ReadonlyMap<string, ZipEntry>, types: ReadonlyMap<string, string>, base: string, flat: XmlElement | undefined, warn: NonNullable<ReadOptions['onWarning']>, pieces?: OdfPieces) {
     this.#pieces = pieces;
@@ -101,6 +102,11 @@ export class OdfFile {
   section(part: OdfPart, name: string): XmlElement | undefined {
     for (const element of elements(this.xml(part), name)) return element;
     return undefined;
+  }
+
+  // The program that wrote the file, with its version.
+  get generator(): string {
+    return (this.#generator ??= textContent(child(this.section('meta.xml', 'office:meta'), 'meta:generator')));
   }
 
   text(name: OdfPart): string | undefined {

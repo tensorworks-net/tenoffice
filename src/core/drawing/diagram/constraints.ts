@@ -68,15 +68,14 @@ export function valueOf(box: Box, type: string): number | undefined {
 export const isEquality = ({ from, relation, value }: Constraint): boolean => relation === 'equ' && !from && !value;
 
 function equalize(among: readonly Box[], type: string): void {
-  const boxes = among.filter(({ said }) => !said.has(type));
   let first: Box | undefined;
-  for (const one of boxes) {
+  for (const one of among) {
     const has = one.values.get(type), best = first?.values.get(type);
     if (has !== undefined && (best === undefined || (FONTS.has(type) ? has < best : has > best))) first = one;
   }
   if (!first) return;
   const value = first.values.get(type)!, owner = first.owners.get(type);
-  for (const one of boxes) { one.values.set(type, value); if (owner) one.owners.set(type, owner); }
+  for (const one of among) { one.values.set(type, value); if (owner) one.owners.set(type, owner); }
 }
 
 // No more and no less than the same: that does nothing in PowerPoint, where a plain constraint stands before the two.
@@ -115,12 +114,14 @@ export function rowOf(box: Box, within: Box): Box | undefined {
 }
 
 function apply(box: Box, { type, of, from, relation, value, factor }: Constraint): void {
-  const source = from && chosen(box, from)[0], base = !from ? value : source ? valueOf(source, from.type) : box.absent.get(`${from.name} ${from.type}`);
+  const source = from && chosen(box, from)[0];
+  // Margins go by the letters that are there, lengths by those the layout wants, even where the text has a size of its own.
+  const base = !from ? value : source ? (MARGINS.has(type) ? source.said.get(from.type) : undefined) ?? valueOf(source, from.type) : box.absent.get(`${from.name} ${from.type}`);
   if (base === undefined) return;
   // Where a row had to be made smaller, that is done to what is said of its boxes as a part of the row: the rest follows.
   const along = from && !ACROSS.has(type) && !DOWN.has(type) ? from.type : type, isAcross = ACROSS.has(along);
   const isPart = of.who !== 'self' && (!from || from.who === 'self') && (isAcross || DOWN.has(along)), smaller = !isPart ? 1 : isAcross ? box.scaleX : box.scaleY;
-  const owner = isPart ? box : from && source?.owners.get(from.type), full = base * (from ? factor : 1) * unitOf(type, from?.type) * smaller;
+  const owner = isPart ? box : from && source?.owners.get(from.type), full = base * (from ? (of.who === 'self' && box.raised.get(type)) || factor : 1) * unitOf(type, from?.type) * smaller;
   const targets = chosen(box, of);
   if (!targets.length && of.name) box.absent.set(`${of.name} ${type}`, full);
   for (const target of targets) {
@@ -128,8 +129,7 @@ function apply(box: Box, { type, of, from, relation, value, factor }: Constraint
     const row = rowOf(target, box), isInRow = row !== undefined && owner !== undefined && owner.algorithm !== 'lin' && (!source || rowOf(source, box) !== row);
     const inRow = !isInRow ? 1 : isAcross ? row.scaleX : DOWN.has(along) ? row.scaleY : 1;
     const result = full * inRow * (from && from.who !== 'self' && of.who !== 'self' && source && isApart(source, target) ? source.shrunk : 1);
-    const has = target.values.get(type), said = target.said.get(type), length = type === 'w' || type === 'h' ? type : undefined;
-    if (said !== undefined) { target.values.set(type, said); continue; }
+    const has = target.values.get(type), length = type === 'w' || type === 'h' ? type : undefined;
     if (result === Infinity && !target.parent) continue; // the whole has the size of its frame
     // One without a value says that there is one, and leaves it to others to say more.
     if (!from && !value) { if (has === undefined) target.values.set(type, 0); continue; }

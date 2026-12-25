@@ -27,8 +27,8 @@ const chartWith = ({ type = 'bar', styles = '', axes = '', series = SERIES, insi
   read(`<office:document ${NAMESPACES}><office:automatic-styles>${styles}</office:automatic-styles><office:body><office:chart><chart:chart chart:class="chart:${type}" svg:width="400pt" svg:height="200pt">${before
   }<chart:plot-area ${area}>${axes}<chart:series ${series}>${inside}</chart:series></chart:plot-area>${after}<table:table table:name="${table}"><table:table-rows>${rows}</table:table-rows></table:table></chart:chart></office:chart></office:body></office:document>`);
 
-function again(chart: Chart): Chart {
-  const out = new OdfOutput({ media: {} }), target: OdfTarget = { out, book: new StyleBook(), text: () => [], idOf: () => undefined };
+function again(chart: Chart, inSheets = false): Chart {
+  const out = new OdfOutput({ media: {} }), target: OdfTarget = { out, book: new StyleBook(), text: () => [], idOf: () => undefined, inSheets };
   const { content, styles }: InnerDocument = writeChart(chart, { width: 400, height: 200 }, target);
   return read(serialize(xml('office:document', null, [...(styles?.children ?? []), ...content.children])).replace('<office:document', `<office:document ${NAMESPACES}`));
 }
@@ -40,6 +40,10 @@ const barChart = (more: Partial<Chart>, series: object = {}): Chart => ({
 test('the table of a chart can have another name', () => {
   const { series } = chartWith({ table: 'local-data', series: SERIES.replaceAll('local-table', 'local-data'), axes: '<chart:axis chart:dimension="x"><chart:categories table:cell-range-address="local-data.$A$2:.$A$3"/></chart:axis>' });
   expect(series[0]).toMatchObject({ name: { values: ['S'] }, values: { values: [1, 2] }, categories: { values: ['a', 'b'] } });
+});
+
+test('a chart that says nothing of its background has one in sheets only', () => { // shp-inline-shape-access.docx
+  expect([false, true].map((inSheets) => again(barChart({}), inSheets).area)).toMatchObject([{ fill: { type: 'none' }, line: { fill: { type: 'none' } } }, { fill: { type: 'solid' }, line: { fill: { type: 'solid' } } }]);
 });
 
 test('the axis of the amounts says which way a pie goes around, and the other one does not', () => {
@@ -107,8 +111,8 @@ test('the scene of a pie from OpenOffice, which has no camera of its own', () =>
 
 test('labels of points come back with their own words, places and boxes', () => {
   const text = richText([paragraph([run('78', { bold: true }), run('\vBulgaria')])]);
-  const back = again(barChart({}, { labels: { showValue: true, fill: { type: 'solid', color: { rgb: 'FFFF00' } }, points: { 0: { showValue: true, text, layout: { x: 0.1, y: -0.05 } }, 1: { hidden: true } } } })).series[0]!.labels!;
-  expect(back).toMatchObject({ showValue: true, fill: { type: 'solid', color: { rgb: 'FFFF00' } }, points: { 0: { layout: { x: 0.1, y: -0.05 } }, 1: { showValue: false } } });
+  const back = again(barChart({}, { labels: { showValue: true, separator: '\n', fill: { type: 'solid', color: { rgb: 'FFFF00' } }, points: { 0: { showValue: true, text, layout: { x: 0.1, y: -0.05 } }, 1: { hidden: true } } } })).series[0]!.labels!;
+  expect(back).toMatchObject({ showValue: true, separator: '\n', fill: { type: 'solid', color: { rgb: 'FFFF00' } }, points: { 0: { layout: { x: 0.1, y: -0.05 } }, 1: { showValue: false } } });
   const [first] = back.points![0]!.text!.blocks;
   expect(first).toMatchObject({ content: [{ text: '78', props: { bold: true } }, { text: '\vBulgaria' }] });
 });

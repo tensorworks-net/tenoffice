@@ -11,7 +11,7 @@ import { OdfMediaReader } from '../../core/odf/media.ts';
 import { OdfFile } from '../../core/odf/package.ts';
 import { keepParts, readConfiguration } from '../../core/odf/settings.ts';
 import { OdfStyles } from '../../core/odf/styles.ts';
-import { readTableStyles } from '../../core/odf/tables.ts';
+import { readTableStyles } from '../../core/odf/table-styles.ts';
 import { length, type Mutable } from '../../core/odf/values.ts';
 import { child, elements, serialize, textContent, xml, type XmlElement } from '../../core/package/xml.ts';
 import type { Layout, Notes, NotesMaster, Presentation, Slide } from '../model.ts';
@@ -20,15 +20,12 @@ import { CommentReader } from './comments.ts';
 import { drawingsOf, PageReader, type Behind, type Book } from './drawings.ts';
 import { pageLook, readDeclarations, readFooters, type Declarations, type Patterns } from './footers.ts';
 import { Masters, type MasterPage } from './masters.ts';
-import { inkOn } from './ink.ts';
+import { inkOn } from '../../core/odf/ink.ts';
 import { readShow } from './show.ts';
 import { isBlank, relative, SlideTexts } from './texts.ts';
 import { readTiming } from './timing.ts';
 import { readTransition } from './transitions.ts';
 
-// In these a paragraph that says the same as the room of its list means it on top of that. In the files of others,
-// OpenOffice's before 3 and PowerPoint's, it says it once more.
-const ADDING = /LibreOffice|Collabora|Tenoffice/;
 // OpenOffice 2, by the number of its source.
 const ASKING = /project\/6[48]\dm/;
 // What shapes look like in LibreOffice in files that have no styles.
@@ -70,10 +67,9 @@ class PresentationReader {
     this.#styles = content;
     this.#master = master;
     this.#ids = new Map(pages.map(({ attributes }, i) => [attributes['draw:name'] || `page${i + 1}`, String(FIRST_SLIDE + i)]).reverse() as [string, string][]);
-    const generator = textContent(child(file.section('meta.xml', 'office:meta'), 'meta:generator'));
     const input = this.#input = { file, styles: master, media, warn, id: () => '', text: () => ({ text: { blocks: [] }, body: {} }) } satisfies OdfInput;
     const defaultText: ListStyle = relative(new SlideTexts(input).full(master.find('graphic', 'standard')), []) ?? { levels: [] };
-    this.#book = { file, media, warn, anchor: (name) => this.#ids.get(name) ?? name, count: pages.length, defaultText, repeatsRoom: !ADDING.test(generator), asksForNumbers: ASKING.test(generator) };
+    this.#book = { file, media, warn, anchor: (name) => this.#ids.get(name) ?? name, count: pages.length, defaultText, asksForNumbers: ASKING.test(file.generator) };
     this.#masters = new Masters([...elements(file.section('styles.xml', 'office:master-styles'), 'style:master-page')], this.#book, master);
     this.#declarations = readDeclarations(body, content);
   }
@@ -113,14 +109,14 @@ class PresentationReader {
 
   #slide(page: XmlElement, id: string, usual: MasterPage, notes: NotesGround | undefined): Slide {
     const { attributes } = page, master = this.#masters.of(attributes['draw:master-page-name']) ?? usual, { style, look } = pageLook(page, this.#styles), number = Number(id) - FIRST_SLIDE + 1, name = attributes['draw:name'], isNamed = name && !/^page\d+$/.test(name);
-    const reader = new PageReader(this.#book, this.#styles, isNamed ? name : `Slide ${number}`), all = drawingsOf(page);
+    const reader = new PageReader(this.#book, this.#styles, isNamed ? name : `Slide ${number}`, master.element.attributes['style:name']), all = drawingsOf(page);
     if (look['presentation:background-visible'] !== 'false') reader.ink = inkOn(look, this.#styles) ?? master.ink;
     const classes = all.map((element) => element.attributes['presentation:class'] ?? '').filter(Boolean), layout = this.#masters.layoutOf(master, attributes['presentation:presentation-page-layout-name'], classes);
     const own = readShapes(all, reader, new Places(entryOf(this.#masters.layouts, layout)!, master)), hidesMaster = look['presentation:background-objects-visible'] === 'false';
     const shapes = reader.joined([...(hidesMaster ? [] : readFooters(page, look, this.#declarations, master.patterns, () => reader.newId())), ...own]);
     const { timing, transition: filter } = readTiming(page, shapes, reader), transition = readTransition(look, this.#styles.merged(style, PAGE), filter?.attributes, reader.input);
     const background = this.#masters.background(page, undefined, this.#styles, reader) ?? (look['presentation:background-visible'] === 'false' ? { fill: { type: 'solid', color: { rgb: 'FFFFFF' } } } as const : undefined);
-    const notesPage = child(page, 'presentation:notes'), notesHere = notesPage && this.#notes(notesPage, notes), comments = this.#comments.read(page);
+    const notesPage = child(page, 'presentation:notes'), notesHere = notesPage && this.#notes(notesPage, notes, master), comments = this.#comments.read(page);
     const forms = [...elements(page, 'office:forms')].filter((element) => [...elements(element)].length);
     return {
       id, layout, ...(isNamed && { name }), ...(background && { background }), shapes, ...(transition && { transition }), ...(timing && { timing }),
@@ -130,8 +126,8 @@ class PresentationReader {
   }
 
   // A page for notes without any is none: every slide has one there.
-  #notes(page: XmlElement, ground: NotesGround | undefined): Notes | undefined {
-    const reader = new PageReader(this.#book, this.#styles), { look } = pageLook(page, this.#styles), behind = ground?.master.shapes ?? [], textStyle = ground?.master.textStyle;
+  #notes(page: XmlElement, ground: NotesGround | undefined, master: MasterPage): Notes | undefined {
+    const reader = new PageReader(this.#book, this.#styles, '', master.element.attributes['style:name']), { look } = pageLook(page, this.#styles), behind = ground?.master.shapes ?? [], textStyle = ground?.master.textStyle;
     const own = readShapes(drawingsOf(page), reader, { next: (kind) => {
       const placeholder: Placeholder = { ...kind, index: behind.find((shape) => shape.placeholder?.type === kind.type)?.placeholder?.index ?? (kind.type === 'slideImage' ? 2 : 1) }, above = behind.find((shape) => shape.placeholder?.type === kind.type);
       return { placeholder, behind: { drawings: above ? [above] : [], styles: [...(isEdge(kind.type) ? [this.#book.defaultText] : [textStyle]), above?.type === 'shape' ? above.listStyle : undefined] } };

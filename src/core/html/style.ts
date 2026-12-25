@@ -13,7 +13,11 @@ export interface Styled {
   readonly own: Style;                     // what was said about this very element
   readonly style: Style;                   // with what it inherits
   readonly size: number;                   // of its font, in points
+  readonly names: ReadonlySet<string>;     // of the element and all around it
 }
+
+const MOST_APPLIED = 1_000_000;            // rules, in a page: then only what elements say themselves counts
+const MOST_LETTERS = 10_000;               // that variables of variables come to
 
 const INHERITED = new Set([
   'color', 'font-family', 'font-size', 'font-style', 'font-weight', 'font-variant', 'font-variant-caps', 'text-align', 'text-indent', 'text-transform', 'line-height',
@@ -26,6 +30,7 @@ export class Styles {
   readonly at: readonly AtRule[];
   readonly #byKey = new Map<string, { readonly rule: Rule; readonly order: number }[]>(); // by what the last part of the selector asks for
   readonly #inline = new Map<string, readonly Declaration[]>();
+  #left = MOST_APPLIED;
 
   // `defaults` is a style sheet for what elements mean without one.
   constructor(root: XmlElement, defaults = '') {
@@ -67,18 +72,19 @@ export class Styles {
       else if (value.includes('em') && !name.startsWith('--') && name !== 'font-family') value = absolute(value, size);
       setEntry(own, name, setEntry(style, name, value));
     }
-    return { element, ...(parent && { parent }), own, style, size };
+    const names = parent?.names.has(element.name) ? parent.names : new Set([...parent?.names ?? [], element.name]);
+    return { element, ...(parent && { parent }), own, style, size, names };
   }
 
   #declarations(element: XmlElement, parent: Styled | undefined): Declaration[] {
     const { id, class: names, style } = element.attributes;
     const found: { readonly rule: Rule; readonly order: number }[] = [];
     const look = (key: string): void => {
-      for (const entry of this.#byKey.get(key) ?? []) if (matches(entry.rule.selector, element, parent) && !found.includes(entry)) found.push(entry);
+      for (const entry of this.#byKey.get(key) ?? []) if (this.#left > 0 && matches(entry.rule.selector, element, parent)) { found.push(entry); this.#left--; }
     };
     look('*');
     look(element.name);
-    if (names) for (const name of names.split(/\s+/)) if (name) look(`.${name}`);
+    if (names) for (const name of new Set(names.split(/\s+/))) if (name) look(`.${name}`);
     if (id) look(`#${id}`);
     found.sort((a, b) => Number(a.order >= 0) - Number(b.order >= 0) || a.rule.selector.weight - b.rule.selector.weight || a.order - b.order);
 
@@ -119,36 +125,44 @@ function substitute(value: string, style: Style, depth = 0): string | undefined 
     if (found === undefined) known = false;
     return found ?? '';
   });
-  if (!known) return undefined;
+  if (!known || result.length > MOST_LETTERS) return undefined;
   return result.includes('var(') ? (depth < 8 ? substitute(result, style, depth + 1) : undefined) : result;
 }
 
 // ---- selectors ----
 
-function matches(selector: Selector, element: XmlElement, parent: Styled | undefined): boolean {
+const matches = (selector: Selector, element: XmlElement, parent: Styled | undefined): boolean => compare(selector, element, parent) === 'yes';
+
+// 'never': nor will it for anything further out, for what it asks for around the element is not there. Without knowing that
+// a selector of five words would try the elements around each other in all combinations.
+function compare(selector: Selector, element: XmlElement, parent: Styled | undefined): 'yes' | 'no' | 'never' {
   const { tag, id, classes, tests, before } = selector;
-  if (tag && element.name !== tag) return false;
-  if (id && element.attributes.id !== id) return false;
+  if (tag && element.name !== tag) return 'no';
+  if (id && element.attributes.id !== id) return 'no';
   if (classes.length) {
     const names = (element.attributes.class ?? '').split(/\s+/);
-    if (!classes.every((name) => names.includes(name))) return false;
+    if (!classes.every((name) => names.includes(name))) return 'no';
   }
-  if (!tests.every((test) => passes(test, element, parent))) return false;
-  if (!before) return true;
-  if (before.relation === '>') return parent !== undefined && matches(before.selector, parent.element, parent.parent);
+  if (!tests.every((test) => passes(test, element, parent))) return 'no';
+  if (!before) return 'yes';
+  if (!parent) return 'never';
+  if (before.relation === '>') return compare(before.selector, parent.element, parent.parent);
   if (before.relation === ' ') {
-    for (let around = parent; around; around = around.parent) if (matches(before.selector, around.element, around.parent)) return true;
-    return false;
+    if (before.selector.tag && !parent.names.has(before.selector.tag)) return 'never';
+    for (let around: Styled | undefined = parent; around; around = around.parent) {
+      const found = compare(before.selector, around.element, around.parent);
+      if (found !== 'no') return found;
+    }
+    return 'never';
   }
-  if (!parent) return false;
   const { children, places, first } = siblingsIn(parent.element), place = (places.get(element)?.[0] ?? 0) - 1;
-  if (before.relation === '+') return place > 0 && matches(before.selector, children[place - 1]!, parent);
+  if (before.relation === '+') return place > 0 ? compare(before.selector, children[place - 1]!, parent) : 'no';
   let from = first.get(before.selector);
   if (from === undefined) {
     const found = children.findIndex((sibling) => matches(before.selector, sibling, parent));
     first.set(before.selector, (from = found < 0 ? Infinity : found));
   }
-  return from < place;
+  return from < place ? 'yes' : 'no';
 }
 
 function passes(test: SelectorTest, element: XmlElement, parent: Styled | undefined): boolean {

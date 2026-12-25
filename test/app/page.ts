@@ -63,7 +63,7 @@ async function word(url: string): Promise<object> {
   const show = async (): Promise<void> => {
     layout = layout.update(ann.document);
     const page = layouts.paintPage(layout.context, layout.pageAt(0)!), { width, height, scene } = page;
-    paintScene(canvasOf('word', width, height), scene, { fonts, images: await images(ann.document.media, scene) });
+    paintScene(canvasOf('word', width, height), scene, { fonts, images: await images(ann.document.media, scene), crisp: true });
   };
   await timed('word: first page', show);
   for (const letter of 'Ann was here. ') {
@@ -136,7 +136,7 @@ async function slides(url: string): Promise<object> {
   const { ann, bob, meet } = pair(() => edits.editPresentation<Selection>(opened)), environment = { fonts, ...await layouts.loadPainters(opened) }, fitting = layouts.fitting(environment);
   const show = async (): Promise<void> => {
     const { slides, width, height, media } = ann.document, scene = layouts.paintSlide(ann.document, slides[0]!, environment);
-    paintScene(canvasOf('slides', width, height), scene, { fonts, images: await images(media, scene) });
+    paintScene(canvasOf('slides', width, height), scene, { fonts, images: await images(media, scene), crisp: true });
   };
   await timed('slides: first slide', show);
   const { width, height } = opened, sheet = sheetOf(opened, opened.slides[0]!);

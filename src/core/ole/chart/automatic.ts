@@ -4,10 +4,10 @@
 // (Measured in charts with many series that Excel wrote in the new format.)
 import type { ChartLook, DataPoint, Marker, Plot, Series } from '../../chart/model.ts';
 import type { Color } from '../../color.ts';
-import type { Fill } from '../../drawing/model.ts';
+import type { Fill, Line } from '../../drawing/model.ts';
 import { DASHES, DRAWN, MARKER_SIZE, PAPER } from './looks.ts';
 
-type Palette = (index: number) => Color | undefined;
+type Palette = (index: number) => Color | undefined; // with the window's
 type Look = ChartLook & { readonly marker?: Marker };
 
 // Both go round the palette without its last color, which only the first round of areas has.
@@ -18,12 +18,14 @@ export const isLine = ({ type, radarStyle, threeD }: Plot): boolean =>
 
 const placeFrom = (first: number, index: number): number => FIRST + ((first - FIRST + index) % ROUND);
 export const placeOfLine = (index: number): number => placeFrom(FIRST_LINE, index);
+const BACKGROUND = 78, NEUTRAL = 79;        // the window's
+const drawn = (palette: Palette): Line => ({ ...DRAWN, fill: { type: 'solid', color: palette(NEUTRAL) ?? { rgb: '000000' } } });
 const colorFrom = (first: number, index: number, palette: Palette): Color => palette(placeFrom(first, index)) ?? { rgb: '000000' };
 
 function fillOf(index: number, palette: Palette): Fill {
   if (index === LAST_AREA) return { type: 'solid', color: palette(LAST) ?? { rgb: '333333' } };
   const at = index > LAST_AREA ? index - 1 : index, preset = PATTERNS[Math.floor(at / ROUND) - 1], color = colorFrom(FIRST_AREA, at, palette);
-  return preset ? { type: 'pattern', preset, foreground: color, background: PAPER.color } : { type: 'solid', color };
+  return preset ? { type: 'pattern', preset, foreground: color, background: palette(BACKGROUND) ?? PAPER.color } : { type: 'solid', color };
 }
 
 function lineLook(index: number, palette: Palette, hasMarker: boolean): Look {
@@ -40,7 +42,7 @@ const over = <T extends DataPoint>(usual: Look, own: T): T & Look => ({
 });
 
 export const bandsOf = (palette: Palette): NonNullable<Plot['bands']> =>
-  Object.fromEntries(Array.from({ length: MOST_BANDS }, (_, i) => [i, { fill: fillOf(i, palette), line: DRAWN }] as const));
+  Object.fromEntries(Array.from({ length: MOST_BANDS }, (_, i) => [i, { fill: fillOf(i, palette), line: drawn(palette) }] as const));
 
 // `count` is how many series the plot has, `length` how many points this one. Points that have a format of their own are
 // automatic where that says nothing, whatever the series is like.
@@ -50,7 +52,7 @@ export function spellOut(
   if (plot.type === 'surface') return series;
   const isPie = plot.type === 'pie' || plot.type === 'doughnut' || plot.type === 'ofPie', drawsLine = isLine(plot);
   const looksOf = (index: number): Look =>
-    (drawsLine ? lineLook(index, palette, plot.type !== 'radar') : { fill: fillOf(index, palette), line: DRAWN });
+    (drawsLine ? lineLook(index, palette, plot.type !== 'radar') : { fill: fillOf(index, palette), line: drawn(palette) });
   const usual = looksOf(series.index), points: Record<number, DataPoint> = {};
   const varies = plot.varyColors === true && (isPie || count === 1) && !series.fill && !(drawsLine && series.line);
   for (const [at, point] of Object.entries(series.points ?? {})) {

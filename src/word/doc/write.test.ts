@@ -273,6 +273,18 @@ const PIXEL = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJ
 const picture = (id: string): Drawing => ({ type: 'picture', id, name: 'Pic', frame: { x: 0, y: 0, width: 40, height: 30 }, image: { media: 'p' } }) as never;
 const media = { p: { type: 'image/png', data: PIXEL } } as never;
 
+it('keeps what is on top on top, also if it is anchored earlier in the text', () => { // HappyBirthdayCard_TP10169560.dotx
+  const at = (id: string, x: number, z: number): Inline => embed({ type: 'drawing', drawing: picture(id), anchor: { x: { relativeTo: 'page', offset: x }, y: { relativeTo: 'page', offset: 0 }, wrap: 'none', z } });
+  const found = inlines(trip([paragraph([at('1', 10, 900), at('2', 20, 5), at('3', 30, 70)])], { media })).map(({ embed: made }) => (made as unknown as { anchor: { x: { offset: number }; z: number } }).anchor);
+  expect(found.map(({ x }) => x.offset)).toEqual([10, 20, 30]);
+  expect(found.toSorted((a, b) => a.z - b.z).map(({ x }) => x.offset)).toEqual([20, 30, 10]);
+});
+
+it('keeps a picture in the line that is only a link', () => { // shp-inline-shape-access.docx
+  const image = { type: 'image', url: 'file:///truth.png' }, linked = { type: 'picture', id: '1', frame: { x: 0, y: 0, width: 77, height: 110 }, image };
+  expect(inlines(trip([paragraph([embed({ type: 'drawing', drawing: linked })])]))).toMatchObject([{ embed: { drawing: { type: 'picture', frame: { width: 77, height: 110 }, image } } }]);
+});
+
 it('writes pictures in the line and beside the text', () => {
   const document = trip([paragraph([
     embed({ type: 'drawing', drawing: picture('1') }), embed({ type: 'drawing', drawing: picture('2'), anchor: { x: { relativeTo: 'page', offset: 100 }, y: { relativeTo: 'paragraph', offset: 20 }, wrap: 'square' } }),
@@ -293,9 +305,9 @@ it('writes shapes with text in them, in the text and in headers', () => {
 });
 it('writes settings, variables and properties', () => {
   const { settings, properties } = trip(['a'], {
-    settings: { ...createDocument().settings, defaultTabSize: 30, evenAndOddHeaders: true, zoom: 1.5, variables: { v: '1' } }, properties: { title: 'Title', author: 'Someone' },
+    settings: { ...createDocument().settings, defaultTabSize: 30, evenAndOddHeaders: true, zoom: 1.5, variables: { v: '1' }, lineBreakRules: { strict: true } }, properties: { title: 'Title', author: 'Someone' },
   });
-  expect(settings).toMatchObject({ defaultTabSize: 30, evenAndOddHeaders: true, zoom: 1.5, variables: { v: '1' } });
+  expect(settings).toMatchObject({ defaultTabSize: 30, evenAndOddHeaders: true, zoom: 1.5, variables: { v: '1' }, lineBreakRules: { strict: true } });
   expect(settings.mirrorMargins).toBeUndefined();
   expect(properties).toMatchObject({ title: 'Title', author: 'Someone' });
 });
@@ -584,6 +596,21 @@ it('writes the lines of a style with those that a table, or another style, says 
 it('writes the margins that a style gives to cells, and those of a part of the table', () => {
   const style = { type: 'table', name: 'Wide', custom: true, table: { cellMargins: { start: 4 } }, cell: { margins: { top: 10 } }, conditions: { firstRow: { cell: { margins: { bottom: 3 } } } } } as const;
   expect(trip(['a'], { styles: { ...createDocument().styles, Wide: style } }).styles['Wide']).toMatchObject(style);
+});
+it('gives text without a style the default one, also where that is not Normal', () => {
+  const styles = { Normal: { type: 'paragraph', name: 'Normal' }, Body: { type: 'paragraph', name: 'Body', custom: true, default: true, basedOn: 'Normal', paragraph: { spaceAfter: 10 } } } as const;
+  const before = { style: 'Normal' }, { body } = trip(['a', paragraph('b', { style: 'Normal' }), paragraph('c', { formatChange: { author: 'A', before } })], { styles });
+  expect(body.blocks.map((block) => (block as Paragraph).props.style)).toEqual(['Body', undefined, 'Body']);
+});
+it('says in tables what their style says of text, also where the document has no style for all text', () => {
+  const styles = { Normal: { type: 'paragraph', name: 'Normal' }, Small: { type: 'table', name: 'Small', custom: true, character: { size: 8 } } } as const, defaults = { character: { size: 16 }, paragraph: {} };
+  const document = { styles, defaults }, inCell = (blocks: readonly unknown[]): number | undefined => (blocks[0] as Table).rows[0]!.cells[0]!.content.blocks.map((block) => (block as Paragraph).content[0]!.props.size)[0];
+  expect(inCell(trip([table([[cell('a')]], { props: { style: 'Small' } })], document).body.blocks)).toBe(8);
+});
+it('takes the frame of a paragraph for all of it, and an empty one for none, whatever the style has', () => {
+  const at = { x: { relativeTo: 'page', offset: 10 }, y: { relativeTo: 'page', offset: 20 } }, styles = { ...createDocument().styles, Boxed: { type: 'paragraph', name: 'Boxed', custom: true, paragraph: { frame: { ...at, width: 90, marginX: 7, wrap: 'around' } } } } as const;
+  const { body } = trip([paragraph('a', { style: 'Boxed' }), paragraph('b', { style: 'Boxed', frame: {} }), paragraph('c', { style: 'Boxed', frame: { ...at, wrap: 'notBeside' } })], { styles } as never);
+  expect(body.blocks.map((block) => (block as Paragraph).props.frame)).toEqual([undefined, {}, { ...at, wrap: 'notBeside' }]);
 });
 it('writes styles that are based on each other so that one is based on none', () => {
   const style = (name: string, basedOn: string): object => ({ type: 'paragraph', name, custom: true, basedOn }), { styles } = trip(['a'], { styles: { ...createDocument().styles, One: style('One', 'Two'), Two: style('Two', 'One') } as never });

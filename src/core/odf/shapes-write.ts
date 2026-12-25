@@ -1,7 +1,7 @@
 // `Drawing` → shapes, frames and groups (§10).
 import { entryOf } from '../entries.ts';
 import type { OdfOutput } from './output.ts';
-import { withBackdrop } from '../drawing/backdrop.ts';
+import { withBackdrop, withRoom } from '../drawing/backdrop.ts';
 import { frameInParent, frameMatrix } from '../drawing/geometry/transform.ts';
 import { transformPath } from '../drawing/geometry/path.ts';
 import { resolveGeometry } from '../drawing/geometry/shape.ts';
@@ -10,7 +10,7 @@ import { drawnShapes } from '../drawing/diagram-shapes.ts';
 import type { CustomGeometry, Drawing, Fill, Frame, Group, ImageFill, Line, ObjectFrame, Picture, Shape, TextBody } from '../drawing/model.ts';
 import { DEFAULT_LINE_WIDTH } from '../drawing/paint/line.ts';
 import { fontOf } from '../drawing/paint/look.ts';
-import { pathBounds } from '../paint/bounds.ts';
+import { intersects, pathBounds } from '../paint/bounds.ts';
 import { transformPoint } from '../paint/scene.ts';
 import { readZip } from '../package/zip.ts';
 import { xml, type XmlElement } from '../package/xml.ts';
@@ -76,7 +76,8 @@ function write(drawing: Drawing, target: OdfTarget, place: Place): XmlElement | 
       const shapes = drawnShapes(drawing) ?? target.diagram?.(drawing)?.shapes;
       if (!shapes?.length) return undefined;
       const { shapes: _, parts: __, background: ___, content: ____, drawn: _____, ...base } = drawing, frame = base.frame ?? unionOf(shapes.flatMap((shape) => shape.frame ?? []));
-      return writeGroup({ ...base, type: 'group', frame, inner: { ...EMPTY, width: frame.width, height: frame.height }, children: target.inText ? shapes.map(withOwnFont) : shapes }, target, place);
+      const group: Group = { ...base, type: 'group', frame, inner: { ...EMPTY, width: frame.width, height: frame.height }, children: shapes };
+      return writeGroup(target.inText ? withRoom({ ...group, children: shapes.map(withOwnFont) }) : group, target, place);
     }
   }
 }
@@ -235,12 +236,21 @@ function writeGroup(group: Group, target: OdfTarget, place: Place): XmlElement {
   };
   // Its parts are on the layer, and not the group.
   const { 'draw:layer': layer, ...attributes } = place.attributes ?? {}, inside: Place = { ...(place.parent && { parent: place.parent }), ...(layer && { attributes: { 'draw:layer': layer } }) };
-  const children = withBackdrop(group).map((child) => {
+  const children = withEffectsOf(group, withBackdrop(group)).map((child) => {
     const frame = child.frame && frameInParent(child.frame, group);
     return writeDrawing(filled(frame ? { ...child, frame: { ...frame, x: round(frame.x), y: round(frame.y), width: round(frame.width), height: round(frame.height), ...(frame.rotation && { rotation: round(frame.rotation, 3) }) } } : child), target, inside);
   });
   const style = Object.keys(place.style ?? {}).length || group.decorative || group.locks?.length ? styleOf(group, target, place, {}) : {};
   return xml('draw:g', { ...style, ...commonAttributes(group, target, { ...place, attributes }) }, about(group), eventsOf(group.link, target), children);
+}
+
+// Groups have no shadow or glow here. Their shapes can have it instead, but for those that lie on others: there it would be seen.
+function withEffectsOf({ effects }: Group, children: readonly Drawing[]): readonly Drawing[] {
+  if (!effects) return children;
+  return children.map((child, i) => {
+    const hasNone = (child.type === 'shape' || child.type === 'picture' || child.type === 'group') && !Object.keys(child.effects ?? {}).length;
+    return hasNone && !children.slice(0, i).some((below) => child.frame && below.frame && intersects(child.frame, below.frame)) ? { ...child, effects } : child;
+  });
 }
 
 // ---- pictures ----

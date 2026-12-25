@@ -12,6 +12,8 @@ import { isParagraph, type Inline, type RichText } from '../../core/text/text.ts
 import type { ClearingBreak, Comment, CommentStart, ControlStart, FieldStart, InlineDrawing, MathEmbed, Note, RawEmbed, Ruby, WordEmbed } from '../model.ts';
 import { formatNumber, resolveRun, withLetters } from '../resolve/index.ts';
 import { linkOf } from '../fields/instruction.ts';
+import { inLengths } from '../layout/anchors.ts';
+import { keptFree } from '../layout/obstacles.ts';
 import { writeAnchor } from './anchors.ts';
 import { toOdfDate } from './changes.ts';
 import { readFieldMark, writeControl, writeDropDown, writeFieldMark } from './controls.ts';
@@ -189,8 +191,10 @@ export class InlineWriter {
 
   // ---- drawings ----
 
-  #drawing(embed: InlineDrawing, raise?: number): XmlNode[] {
-    const { drawing } = embed, { attributes, style, place } = writeAnchor(embed, embed.anchor?.z, raise, drawing.frame?.height);
+  #drawing(given: InlineDrawing, raise?: number): XmlNode[] {
+    const { section, inCell } = this.#target, embed = section && !inCell ? inLengths(given, section) : given; // in a cell the shares are the cell's
+    const { drawing, anchor, overhang } = embed, margin = anchor && overhang ? keptFree(embed, drawing.frame?.rotation ?? 0) : embed.margin; // there is one distance, for both
+    const { attributes, style, place } = writeAnchor({ ...(anchor && { anchor }), ...(margin && { margin }) }, anchor?.z, raise, drawing.frame?.height);
     const element = writeDrawing({ ...withLetters(this.#target.shared.document, drawing), ...(drawing.frame && { frame: { ...drawing.frame, x: place.x, y: place.y } }) }, this.#target, { attributes, style, inFlow: true });
     return element ? [element] : [];
   }

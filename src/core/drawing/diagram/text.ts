@@ -36,7 +36,7 @@ export interface Sizes {
   readonly secondary: number;
 }
 
-// The sizes that the text says itself: what follows the letters goes by these.
+// The sizes that the text says itself: its margins go by these.
 export function saidSizes({ paragraphs }: BoxText): readonly (readonly [type: string, size: number])[] {
   return ([['primFontSz', false], ['secFontSz', true]] as const).flatMap(([type, isBelow]) => {
     const size = paragraphs.find(({ level, paragraph }) => level > 0 === isBelow && paragraph.content.length)?.paragraph.content[0]?.props?.size;
@@ -46,9 +46,9 @@ export function saidSizes({ paragraphs }: BoxText): readonly (readonly [type: st
 
 const SECONDARY = 0.78;                    // of the primary size, where the definition says nothing
 const isOnlyBelow = ({ paragraphs }: BoxText): boolean => paragraphs.every(({ level }) => level > 0);
-export function sizesOf({ values }: Box, text: BoxText): Sizes {
-  const secondary = values.get('secFontSz');
-  const primary = Math.round((isOnlyBelow(text) ? secondary : undefined) ?? values.get('primFontSz') ?? secondary ?? 65);
+export function sizesOf({ values, said }: Box, text: BoxText): Sizes {
+  const secondary = said.get('secFontSz') ?? values.get('secFontSz');
+  const primary = Math.round((isOnlyBelow(text) ? secondary : undefined) ?? said.get('primFontSz') ?? values.get('primFontSz') ?? secondary ?? 65);
   return { primary, secondary: Math.max(1, Math.round(secondary ?? (text.nested ? primary * SECONDARY : primary))) };
 }
 

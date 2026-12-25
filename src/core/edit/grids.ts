@@ -4,7 +4,7 @@ import type { ChangeOp, ObjectId } from './change.ts';
 import type { Elements } from './elements.ts';
 import type { Applied } from './history.ts';
 import type { Id } from './sequence.ts';
-import type { CellsOp, Holder, Order } from './state.ts';
+import type { CellsOp, Entry, Holder, Order } from './state.ts';
 
 export interface Location {
   readonly holder: Holder;
@@ -20,8 +20,20 @@ export interface Grids {
   settle(op: CellsOp): void;                                           // after something was undone or redone
   misfit(op: CellsOp): string | undefined;                             // why someone else's cannot be
   update(): void;                                                      // the document, once rows and columns are up to date
+  cells(): Iterable<CellState>;                                        // that changes have gone to
+  placeOf(grid: ObjectId, row: Id, column: Id): CellPlace | undefined; // undefined if it is not in the grid now
   pack(item: unknown): unknown;                                        // something for a list, as plain data to be sent
   unpack(item: unknown): unknown;
+}
+export interface CellPlace {
+  readonly row: number;
+  readonly column: number;
+}
+export interface CellState {
+  readonly grid: ObjectId;
+  readonly row: Id;
+  readonly column: Id;
+  readonly parts: ReadonlyMap<string, readonly Entry[]>;               // as of a register, for each value a cell is made of
 }
 export interface Host {
   order(object: ObjectId): Order;

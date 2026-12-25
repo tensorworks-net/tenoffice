@@ -13,13 +13,13 @@ import { standing, textLayout } from './text.ts';
 // In these the letters keep their form and size: 'Follow Path' in PowerPoint's menu.
 const FOLLOWING: ReadonlySet<string> = new Set(['textArchUp', 'textArchDown', 'textCircle', 'textButton']);
 
-// Undefined if the text cannot be bent, because the form or the outlines of the letters are missing.
+// The older kind fills all of its shape if nothing is said of the room around it (128293.pptx).
 const NO_ROOM = { insetLeft: 0, insetTop: 0, insetRight: 0, insetBottom: 0 } as const;
 
+// Undefined if the text cannot be bent, because the form or the outlines of the letters are missing.
 export function paintWarped(shape: Shape, frame: Frame, environment: DrawingEnvironment): Scene | undefined {
   const { warp, fromWordArt = false, fullLines = false } = shape.body ?? {}, form = warp && environment.presets?.warp(warp.preset);
   if (!form || !environment.fonts.shape) return undefined;
-  // The older kind fills all of its shape if nothing is said.
   const layout = textLayout({ ...shape, body: { ...(fromWordArt && NO_ROOM), ...shape.body, wrap: false, anchor: 'top' } }, environment, frame);
   if (!layout) return undefined;
   const { room: { width, height }, matrix, block } = layout;

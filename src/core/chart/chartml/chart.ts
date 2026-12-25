@@ -10,7 +10,7 @@ import {
 } from './codec.ts';
 import { readFilter, writeFilter } from './filter.ts';
 import { looked, look, textLook } from './looks.ts';
-import { isPlot, readPlot, writePlot } from './plots.ts';
+import { isPlot, standsOnAxes, readPlot, writePlot } from './plots.ts';
 import { pictureOptions } from './series.ts';
 import { dataTable, layout, legend, title } from './titles.ts';
 
@@ -91,12 +91,12 @@ const plotArea: Field<Chart> = {
     if (table) into.dataTable = dataTable.read(table, context) ?? {};
   },
   write(from, context) {
-    const number = axisNumbers(from.axes);
+    const used = new Set(from.plots.filter(standsOnAxes).flatMap(({ axes = [] }) => axes)), axes = from.axes.filter(({ id }) => used.has(id)), number = axisNumbers(axes);
     const [first, ...rest] = writeFields(OF_PLOT_AREA.slice(0, 1), from.plotArea ?? {}, context);
     return [xml('c:plotArea', null,
       first ?? xml('c:layout'), ...rest as XmlElement[],
       from.plots.map((plot) => writePlot(plot, from.series, number, context)),
-      from.axes.map((axis) => writeAxis({ ...axis, id: number(axis.id), ...(axis.crosses !== undefined && { crosses: number(axis.crosses) }) }, context)),
+      axes.map((axis) => writeAxis({ ...axis, id: number(axis.id), ...(axis.crosses !== undefined && { crosses: number(axis.crosses) }) }, context)),
       from.dataTable && dataTable.write(from.dataTable, 'c:dTable', context),
       writeFields(OF_PLOT_AREA.slice(1), from.plotArea ?? {}, context) as XmlElement[])];
   },

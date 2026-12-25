@@ -4,8 +4,8 @@ import { isParagraph, type Paragraph } from '../../core/text/text.ts';
 import { createDocument } from '../create.ts';
 import type { Note, Table, WordDocument } from '../model.ts';
 import { labelsOf } from '../resolve/index.ts';
-import { markdownToHtml } from './html.ts';
-import { escapeText } from './inlines.ts';
+import { markdownToHtml } from '../../core/markdown/html.ts';
+import { escapeText } from '../../core/markdown/inlines.ts';
 import { read } from './read.ts';
 import { write } from './write.ts';
 

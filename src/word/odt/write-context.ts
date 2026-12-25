@@ -2,7 +2,7 @@
 import { entryOf } from '../../core/entries.ts';
 import type { OdfTarget } from '../../core/odf/context.ts';
 import { encodeName, isName } from '../../core/odf/values.ts';
-import type { Note, Style, WordDocument } from '../model.ts';
+import type { Note, SectionProps, Style, WordDocument } from '../model.ts';
 import type { ChangeWriter } from './write-changes.ts';
 import type { ListWriter, Numbering } from './write-lists.ts';
 import type { StyleWriter } from './write-styles.ts';
@@ -36,6 +36,7 @@ export interface OdtTarget extends OdfTarget {
   readonly numbering: Numbering;
   readonly marks: { open: number };        // fields that go on in the next paragraph
   readonly room: number;                   // how wide the text is
+  readonly section?: SectionProps;         // whose pages it is on
 }
 
 // The names of styles in the file. The styles that all applications have go by LibreOffice's names.

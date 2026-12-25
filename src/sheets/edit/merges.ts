@@ -5,7 +5,7 @@ import { intersection, rangeName } from '../refs.ts';
 import { meets, unmerge } from './attached.ts';
 import { formatCells } from './formats.ts';
 import {
-  wholesIn, cellWith, contentOf, heightOf, isOneCell, nothing, putCells, selected, usedPart, type CellChange, type SheetCommand,
+  putCells, wholesIn, cellWith, contentOf, heightOf, isOneCell, nothing, selected, usedPart, type CellChange, type SheetCommand,
   type SheetSelection,
 } from './selection.ts';
 
@@ -42,10 +42,10 @@ export function mergeCells(workbook: Workbook, selection: SheetSelection, how: '
       cells.push([row, column, cellWith(sheet, row, column, {}, look)]);
     }
   }
-  const removed = unmerge(index, sheet, targets), at = (sheet.merges?.length ?? 0) - removed.length;
   const ops: Op[] = [
-    ...putCells(index, sheet, cells), ...removed,
-    { path: ['sheets', index, 'merges'], at, remove: 0, insert: targets.map(rangeName) },
+    ...putCells(index, sheet, cells),
+    { path: ['sheets', index, 'merges'], at: sheet.merges?.length ?? 0, remove: 0, insert: targets.map(rangeName) },
+    ...unmerge(index, sheet, targets),
   ];
   return how === 'center'
     ? chain(workbook, selection, () => ({ ops, selection }), (book) => formatCells(book, selection, { align: { horizontal: 'center' } }))

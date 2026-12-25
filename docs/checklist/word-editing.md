@@ -87,7 +87,7 @@ Firefox and WebKit.
 - [x] Text by words, then by letters where a word differs only in part; paragraphs, tables by rows and cells, sections with their headers, notes, text boxes, pictures, fields
 - [x] Formatting of text, paragraphs, tables and sections, or without it (`formatting: false`)
 - [x] Documents of thousands of paragraphs in seconds, also where nothing is alike
-- [~] What cannot be tracked is as in the second document: styles, settings, theme, controls around paragraphs and unknown XML between them, the widths of columns
+- [~] What cannot be tracked is as in the second document: styles, settings, theme, controls around paragraphs and unknown XML between them, the widths of columns. Bookmarks are those of both. Where one of these needs a paragraph to stand in, an empty one stays with it when the changes are rejected
 - [~] A comment that begins in a new paragraph right before a table keeps that paragraph, empty, when the changes are rejected: it has nowhere else to begin
 - [~] Where a table goes and another comes right after it there is a paragraph between them, which goes either way
 - [-] Moved paragraphs are deleted in one place and new in the other, as Word can do as well

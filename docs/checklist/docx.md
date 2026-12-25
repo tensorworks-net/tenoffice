@@ -34,6 +34,10 @@ they should be against what Word 365 wrote after opening them, 372 pairs of whic
   parts that are there twice, no styles or defaults at all (Word's present ones count), no lists (Word's default list counts)
 - [-] Text that such files have within paragraph properties, or in a second `w:txbxContent` of a shape, and passing over styles whose root is of a
   foreign namespace, as Word does: no program is known to write that
+- [x] A picture that is damaged is missing, with a warning, and no reason to refuse the file
+- [x] All 9,605 files of the corpus (in five parts, `test/docx.corpus.ts --part 0/5`): none crashes, 150 are refused (passwords, no document in them) and
+  9,431 are the same when read again. 24 are not: ids made anew for inserted files and copies of pictures, colors that Word has no name for, and files
+  that were damaged on purpose
 - [x] Damaged XML, with anything missing, doubled or out of place, is read without a crash and is stable from then on (`fuzz.test.ts`, 2,000 files)
 - [x] Markup compatibility: the choice that is understood, by its namespace and not by its prefix; the others are kept beside it
 - [x] Documents that come from other formats: sides of the page, hairlines, highlights of any color and note positions are written the nearest way Word has,
@@ -55,6 +59,7 @@ Time of the processor on a server that was busy with other work, so rather less 
 
 - [x] Paragraphs with all of `w:pPr`: indents (also in characters), spacing (also in lines), tabs, borders, shading, frames and drop caps, outline level…
 - [x] Runs with all of `w:rPr`: fonts by script, hint, sizes, colors with theme and tint, underlines, highlight, borders, East Asian layout, languages…
+- [x] Automatic space that a paragraph only switches off: it has the points of its style (`docx/spacing.ts`)
 - [x] Word 2010's effects (`w14`): glow, shadow, reflection, outline, fill, 3-D, ligatures, number forms and spacing, stylistic sets
 - [x] Breaks of all kinds, tabs, positioned tabs, soft and hard hyphens, symbols with their font
 - [x] Text with its direction set by hand (`w:dir`, `w:bdo`), as the characters that mean the same

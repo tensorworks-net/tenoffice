@@ -141,7 +141,7 @@ function readGroup(shape: ArtShape, frame: Frame | undefined, props: ArtProps, r
   const coordinates = inner && inner.right !== inner.left && inner.bottom !== inner.top ? inner
     : { left: outer.x, top: outer.y, right: outer.x + (outer.width || 1), bottom: outer.y + (outer.height || 1) };
   // The first may be what is behind the others (`withBackdrop`), or only keep the room around them (`fillGroup`).
-  const all = shape.children!, isBehind = known !== undefined && (withBackdrop(known) !== known.children || isRoom(all[0]!, inner));
+  const all = shape.children!, isBehind = known !== undefined && (withBackdrop(known) !== known.children || (all[0] !== undefined && isRoom(all[0], inner)));
   const shown = isBehind && known.children.length === all.length - 1 ? all.slice(1) : all, same = known?.children.length === shown.length ? known.children : [];
   // Some writers give children the anchor that shapes on the page have, and that is where they are.
   const children = shown.flatMap((child, i) => readOne(child, childBox(child, coordinates, outer) ?? reading.host.box(child), reading, same[i]) ?? []);

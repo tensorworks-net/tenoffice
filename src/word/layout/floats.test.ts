@@ -16,13 +16,20 @@ test('a drawing in the line makes the line higher', () => {
   expect(places(paragraph([run('a'), embedded(drawing(20, 30)), run('b')]), paragraph('c'))).toEqual([['10,10 a#b', '10,42 c']]);
 });
 
+test('a drawing in the line that lies on its side has the room it takes up so', () => {
+  const upright = drawing(20, 30), turned = { ...upright, drawing: { ...upright.drawing, frame: { x: 0, y: 0, width: 30, height: 20, rotation: 90 } } } as InlineDrawing;
+  expect(places(paragraph([run('a'), embedded(turned), run('b')]), paragraph('c'))).toEqual(places(paragraph([run('a'), embedded(upright), run('b')]), paragraph('c')));
+});
+
 test('text goes around what floats at its left, and below it is as before', () => {
   expect(places(paragraph([embedded(drawing(40, 15, {})), run('one two three four five six')]))).toEqual([['50,10 one two',
     '50,20 three four', '10,30 five six']]);
 });
 
 test('text does not go into a gap that is too narrow for it', () => {
-  expect(places(paragraph([embedded(drawing(47, 15, {})), run('one')]))).toEqual([['10,25 one']]);
+  const beside = (mode: string, width: number) => bodiesOf(lay(wordDocument([paragraph([embedded(drawing(width, 15, {})), run('one')])],
+    { settings: { compatibility: { compatibilityMode: mode } } })));
+  expect([beside('15', 47), beside('14', 47), beside('14', 71)]).toEqual([[['10,25 one']], [['57,10 one']], [['10,25 one']]]);
   expect(places(paragraph([embedded(drawing(47, 15, {}))]), paragraph(''))).toEqual([['57,10', '57,20']]);
 });
 

@@ -1,9 +1,9 @@
 // Filters: which rows of a list are shown. A sheet has one of its own, and each table can have one.
-import { chain, type Op, type Path } from '../../core/document/op.ts';
+import { chain, type Path } from '../../core/document/op.ts';
 import { formatOf, resolveFormat } from '../format.ts';
 import { fromSerial, toSerial } from '../formula/dates.ts';
 import type { CellRange } from '../grid.ts';
-import type { AutoFilter, CellFormat, FilterColumn, Scalar, Sheet, Workbook } from '../model.ts';
+import type { AutoFilter, CellFormat, FilterColumn, Scalar, Workbook } from '../model.ts';
 import { isDateCode } from '../number/code.ts';
 import { formatValue } from '../number/format.ts';
 import { contains, intersection, parseRange, rangeName } from '../refs.ts';

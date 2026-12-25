@@ -35,3 +35,11 @@ test('things that stay the same ones are only changed where they differ', () => 
   draft.turn(['shapes'], [{ id: 'a', size: { x: 1, y: 3 }, children: [{ id: 'c' }, { id: 'd' }] }, { id: 'b' }]);
   expect(draft.ops).toEqual([{ path: ['shapes', 0, 'size', 'y'], set: 3 }, { path: ['shapes', 0, 'children'], at: 1, remove: 0, insert: [{ id: 'd' }] }]);
 });
+
+test('what becomes another kind of thing is set as a whole, or two people could leave it with both kinds', () => {
+  const turned = (from: object, to: object): unknown => { const draft = new Draft({ it: from }); draft.turn(['it'], to); return draft.ops; };
+  expect(turned({ preset: 'rect' }, { custom: { paths: [] } })).toEqual([{ path: ['it'], set: { custom: { paths: [] } } }]);
+  expect(turned({ rgb: 'FF0000', changes: [] }, { theme: 'accent1' })).toEqual([{ path: ['it'], set: { theme: 'accent1' } }]);
+  expect(turned({ type: 'none' }, { type: 'solid', color: { rgb: '000000' } })).toEqual([{ path: ['it'], set: { type: 'solid', color: { rgb: '000000' } } }]);
+  expect(turned({ width: 1, cap: 'flat' }, { width: 2, join: 'round' })).toEqual([{ path: ['it', 'width'], set: 2 }, { path: ['it', 'cap'], set: undefined }, { path: ['it', 'join'], set: 'round' }]);
+});

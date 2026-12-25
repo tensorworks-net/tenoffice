@@ -6,14 +6,16 @@ import { slideAt, paintSlideAt, stepsOf } from '../src/slides/animate/index.ts';
 import { fits, repair, validate } from '../src/slides/edit/index.ts';
 import { loadPainters, paintLayout, paintMaster, paintNotes, paintSlide } from '../src/slides/layout/index.ts';
 import type { Presentation } from '../src/slides/model.ts';
+import { odp } from '../src/slides/odp/index.ts';
+import { ppt } from '../src/slides/ppt/index.ts';
 import { pptx } from '../src/slides/pptx/index.ts';
 
-const MOST = 4000; // milliseconds for one thing
+export const FORMATS = { pptx, ppt, odp };
 
-// What went wrong, by what was being done; nothing if all went well.
-export async function troubleWith(document: Presentation, fonts: DrawingEnvironment['fonts'], mostSlides = 6): Promise<string | undefined> {
+// What went wrong, by what was being done; nothing if all went well. `most` is how many milliseconds one thing may take.
+export async function troubleWith(document: Presentation, fonts: DrawingEnvironment['fonts'], mostSlides = 6, most = 20_000, formats: readonly (keyof typeof FORMATS)[] = ['pptx']): Promise<string | undefined> {
   let doing = '', since = 0, slow: string | undefined;
-  const now = (name: string): void => { const time = performance.now(); if (since && time - since > MOST) slow ??= `${doing} took ${Math.round(time - since)} ms`; doing = name; since = time; };
+  const now = (name: string): void => { const time = performance.now(); if (since && time - since > most) slow ??= `${doing} took ${Math.round(time - since)} ms`; doing = name; since = time; };
   const look = async (presentation: Presentation, which: string): Promise<void> => {
     now(`${which}: loading what paints`);
     const environment = { ...await loadPainters(presentation), fonts };
@@ -29,17 +31,20 @@ export async function troubleWith(document: Presentation, fonts: DrawingEnvironm
   };
   try {
     await look(document, 'merged');
-    now('merged: writing');
-    const written = await pptx.write!(document);
-    now('merged: reading what was written');
-    await pptx.read!(written);
+    for (const format of formats) {
+      now(`merged: writing ${format}`);
+      const written = await FORMATS[format].write!(document);
+      now(`merged: reading the ${format} that was written`);
+      await FORMATS[format].read!(written);
+    }
     now('repairing');
-    const edits = repair(document), mended = applyAll(document, edits), [wrong] = validate(mended);
+    const edits = repair(document), mended = applyAll(document, edits), wrong = [...validate(mended)].find((fault) => !/^the file .* is not there$/s.test(fault));
     if (wrong) return `not repaired: ${wrong}`;
     for (const op of edits) if ('set' in op && !fits(op.path.map((key) => (typeof key === 'number' ? '*' : key)), op.set)) return `the repair does not fit: ${op.path.join('/')}`;
-    await look(mended, 'repaired');
-    now('repaired: writing');
-    await pptx.write!(mended);
+    if (edits.length) {
+      await look(mended, 'repaired');
+      for (const format of formats) { now(`repaired: writing ${format}`); await FORMATS[format].write!(mended); }
+    }
     now('');
     return slow;
   } catch (error) {

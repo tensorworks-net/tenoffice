@@ -49,12 +49,13 @@ function readParts(file: Package, options: ReadOptions): { readonly document: Wo
   const parts = new Map(Object.entries(PARTS).map(([key, kind]) => [key as keyof typeof PARTS, loader.partOf(kind)]));
   const sources = readSources(file, main);
   const read = new Set([main, ...parts.values(), ...(sources?.parts ?? [])].flatMap((name) => (name === undefined ? [] : [name.toLowerCase()])));
-  const properties = readProperties(file, options.onWarning), context = readContext(file, main, read, properties, options);
+  const stylesRoot = loader.definitions(parts.get('styles'));
+  const properties = readProperties(file, options.onWarning), context = readContext(file, main, read, properties, options, stylesRoot);
   // One of the parts beside the main one: its root, and the context for reading it.
   const beside = (key: keyof typeof PARTS, load: (name: string | undefined) => XmlElement | undefined = (name) => loader.definitions(name)): [XmlElement | undefined, ReadContext] =>
     [load(parts.get(key)), forPart(context, parts.get(key) ?? main)];
 
-  const { latentStyles, ...styles } = readStyles(...beside('styles'));
+  const { latentStyles, ...styles } = readStyles(...beside('styles', () => stylesRoot));
   const numbering = readNumbering(...beside('numbering'));
   const settings = { ...readSettings(...beside('settings')), ...(latentStyles !== undefined && { latentStyles }) };
   const [themeRoot, themeContext] = beside('theme');

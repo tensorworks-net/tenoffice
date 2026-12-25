@@ -10,7 +10,7 @@ import { toSerial } from '../formula/dates.ts';
 import { copier } from '../formula/rewrite.ts';
 import type { Grid, GridBuilder } from '../grid.ts';
 import type { Cell, CellFont, CellFormat, CellPicture, CellValue, DataTable, ErrorCode, RowInfo } from '../model.ts';
-import { cellName, columnName } from '../refs.ts';
+import { cellName, columnName, parseCell } from '../refs.ts';
 import { escape, flag, isYes, needsSpace, number, readFields, unescape, writeFields, type Fields } from './fields.ts';
 import { readFormula, writeFormula } from './formula.ts';
 import { QuickCell } from './quick-cell.ts';
@@ -150,7 +150,7 @@ class CellReader {
     this.#column = quick.column - 1;
     if (typeof value === 'string') cell.value = readValue(type, value, strings, this.#sink.date1904 ?? false)!;
     else if (value !== undefined) cell.value = type === 's' ? (strings[value] ?? '') : value;
-    if (formula) cell.formula = readFormula(own(formula));
+    if (formula) cell.formula = readFormula(unescape(own(formula)));
     const extra = type === 's' ? phonetics?.get(Number(value)) : undefined;
     if (extra) cell.extra = extra;
     this.#add(cell, formats[style]);
@@ -257,7 +257,7 @@ class CellReader {
 
   #readFormula(cell: Mutable<Cell>, attributes: Attributes, row: number, column: number): void {
     const { t: type, ref, si = '' } = attributes,
-      text = this.#source && readFormula(own(this.#source));
+      text = this.#source && readFormula(unescape(own(this.#source)));
     if (type === 'dataTable') cell.table = readDataTable(attributes);
     else if (type === 'shared') {
       if (text && ref !== undefined) this.#shared.set(si, { row, column, copy: copier(text) });
@@ -299,9 +299,11 @@ function readDate(text: string, date1904: boolean): number | string {
   );
 }
 
-function readDataTable({ ref = '', r1 = '', r2 = '', dt2D, dtr }: Attributes): DataTable {
-  if (isYes(dt2D)) return { range: ref, rowInput: r1, columnInput: r2 };
-  return { range: ref, ...(isYes(dtr) ? { rowInput: r1 } : { columnInput: r1 }) };
+// For an input cell that was deleted the file has some place, and says so.
+function readDataTable({ ref = '', r1 = '', r2 = '', dt2D, dtr, del1, del2 }: Attributes): DataTable {
+  const first = isYes(del1) ? '#REF!' : r1, second = isYes(del2) ? '#REF!' : r2;
+  if (isYes(dt2D)) return { range: ref, rowInput: first, columnInput: second };
+  return { range: ref, ...(isYes(dtr) ? { rowInput: first } : { columnInput: first }) };
 }
 
 // Which entries of the metadata part are the cell's, for as long as that part is kept.
@@ -398,7 +400,7 @@ function writeCell(cell: Cell, row: number, column: number, source: CellSource):
   const mark = extra?.startsWith('<x:c') ? extra.slice(0, extra.indexOf('/>') + 2) : '';
   if (table) content = `<f${writeDataTable(table)}/>`;
   else if (formula !== undefined) {
-    const text = writeFormula(formula, source.tableAt(row, column)),
+    const text = escape(writeFormula(formula, source.tableAt(row, column))),
       filled = array ?? (cell.dynamic ? cellName(row, column) : undefined);
     content = `<f${filled === undefined ? '' : ` t="array" ref="${escapeAttribute(filled)}"`}${spaceOf(text)}>${escapeText(text)}</f>`;
     if (isRichText(value)) value = plainText(value);
@@ -435,7 +437,7 @@ function writeCell(cell: Cell, row: number, column: number, source: CellSource):
 
 function writeDataTable({ range, rowInput, columnInput }: DataTable): string {
   const both = rowInput !== undefined && columnInput !== undefined;
-  const rest = both ? ` dt2D="1" dtr="1" r1="${escapeAttribute(rowInput)}" r2="${escapeAttribute(columnInput)}"`
-    : rowInput !== undefined ? ` dtr="1" r1="${escapeAttribute(rowInput)}"` : ` r1="${escapeAttribute(columnInput ?? '')}"`;
+  const place = (number: 1 | 2, name = '#REF!'): string => (parseCell(name) ? ` r${number}="${escapeAttribute(name)}"` : ` del${number}="1" r${number}="A1"`);
+  const rest = both ? ` dt2D="1" dtr="1"${place(1, rowInput)}${place(2, columnInput)}` : rowInput !== undefined ? ` dtr="1"${place(1, rowInput)}` : place(1, columnInput);
   return ` t="dataTable" ref="${escapeAttribute(range)}"${rest}`;
 }

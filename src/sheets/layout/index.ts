@@ -15,7 +15,8 @@ export { columnPixels, columnWidth, digitOf, PIXEL, paperOf, pointsToWidth, widt
 export { paintCells, type PaintOptions } from './cells.ts';
 export { SheetTiles, type Tile } from './tiles.ts';
 export { headingSizes, outlineSize, paintColumnHeadings, paintLevelButtons, paintOutline, paintRowHeadings, type HeadingState } from './headings.ts';
-export { drawingEnvironment, drawingsIn, drawingsRect, frameOfDrawing, paintDrawings, type PlacedDrawing } from './drawings.ts';
+export { frameOfDrawing } from './anchors.ts';
+export { drawingEnvironment, drawingsIn, drawingsRect, paintDrawings, type PlacedDrawing } from './drawings.ts';
 export { chartSheetHit, chartWindowOf, isChartSheet, paintChartSheet, type ChartSheetWindow } from './chart-sheet.ts';
 export { noteRect, paintNote, paintNotes } from './notes.ts';
 export { paintActive, paintBackground } from './overlay.ts';

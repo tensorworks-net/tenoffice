@@ -1,9 +1,9 @@
 // What anyone may put into a document that is shared: what the model says, so that who lays it out or writes it finds what
 // they look for. What there is to say of a document as a whole, such as whether a style is there, is for `validate`.
-import type { DocumentProperties, FontInfo, KeptPart, Media } from '../../core/document/document.ts';
 import { chartsOf } from '../../core/edit/shapes/chart.ts';
+import { DOCUMENT, MORE } from '../../core/edit/shapes/document.ts';
 import { COLOR_MAP, drawingsOf, EFFECTS, FILL, INSETS, LINE, THEMED, type Texts } from '../../core/edit/shapes/drawing.ts';
-import { between, both, byType, BYTES, either, fitsIn, later, listOf, NEVER, objectOf, only, recordOf, TEXT, XML, type OfType, type Shape } from '../../core/edit/shapes/shape.ts';
+import { both, byType, either, fitsIn, later, listOf, NEVER, objectOf, only, recordOf, TEXT, tupleOf, XML, type OfType, type Shape } from '../../core/edit/shapes/shape.ts';
 import { BORDER, changeOf, charactersOf, COLOR, COUNT, NUMBER, paragraphsOf, REVISION, SHADING, textOf } from '../../core/edit/shapes/text.ts';
 import type { TextField } from '../../core/drawing/model.ts';
 import type {
@@ -19,7 +19,9 @@ const TEXTS = recordOf(TEXT);
 
 // ---- text ----
 
-const PLACE = objectOf<AnchorPosition>({ relativeTo: TEXT }, { offset: NUMBER, align: TEXT, percent: NUMBER });
+const PLACE = objectOf<AnchorPosition>({
+  relativeTo: only('margin', 'page', 'column', 'character', 'paragraph', 'line', 'leftMargin', 'rightMargin', 'insideMargin', 'outsideMargin', 'topMargin', 'bottomMargin'),
+}, { offset: NUMBER, align: TEXT, percent: NUMBER });
 const HEIGHT = objectOf<At<FrameProps, 'height'>>({ points: NUMBER, rule: TEXT }, {});
 const FRAMED = objectOf<FrameProps>({}, { dropCap: TEXT, lines: COUNT, width: NUMBER, height: HEIGHT, x: PLACE, y: PLACE, marginX: NUMBER, marginY: NUMBER, wrap: TEXT });
 const VARIANTS = objectOf<PageVariants>({}, { default: TEXT, first: TEXT, even: TEXT });
@@ -71,20 +73,21 @@ const SOURCE = objectOf<DrawingSource>({ xml: XML, of: TEXT }, {}), RELATIVE = o
 const FORM = objectOf<FormField>({ type: TEXT }, {
   name: TEXT, default: either(TEXT, NUMBER, only(true, false)), entries: listOf(TEXT), selected: NUMBER, input: TEXT, maxLength: NUMBER, format: TEXT, size: NUMBER, extra: XML,
 });
-const NAMED = objectOf<{ id: string }>({ id: TEXT }, {}), NOTHING = objectOf<object>({}, {}), PAIR = listOf(NUMBER);
+const NAMED = objectOf<{ id: string }>({ id: TEXT }, {}), NOTHING = objectOf<object>({}, {});
+const COLUMNS = listOf(NUMBER); // of a table, and the two that a bookmark goes from and to: at the same place, so what is put there has to suit both
 const NOTE = objectOf<Of<'footnote'>>({ content: CONTENT }, { mark: TEXT }), MOVED = objectOf<Of<'moveToStart'>>({ id: TEXT }, { name: TEXT, revision: REVISION });
 const EMBEDS: Shape = byType<Exclude<WordEmbed, { type: 'math' }> | TextField | { type: 'math'; omml: string; display?: unknown }>({
-  table: objectOf<Of<'table'>>({ props: TABLE_PROPS, columns: listOf(NUMBER), rows: listOf(objectOf<TableRow>({ props: ROW, cells: listOf(objectOf<TableCell>({ props: CELL, content: CONTENT }, {})) }, {})) }, {}),
+  table: objectOf<Of<'table'>>({ props: TABLE_PROPS, columns: COLUMNS, rows: listOf(objectOf<TableRow>({ props: ROW, cells: listOf(objectOf<TableCell>({ props: CELL, content: CONTENT }, {})) }, {})) }, {}),
   drawing: objectOf<Of<'drawing'>>({ drawing: DRAWINGS }, {
-    anchor: objectOf<Anchor>({ x: PLACE, y: PLACE, wrap: TEXT }, { wrapSide: TEXT, wrapPolygon: listOf(PAIR), z: NUMBER, width: RELATIVE, height: RELATIVE }), margin: INSETS, overhang: INSETS,
+    anchor: objectOf<Anchor>({ x: PLACE, y: PLACE, wrap: TEXT }, { wrapSide: TEXT, wrapPolygon: listOf(tupleOf(NUMBER, NUMBER)), z: NUMBER, width: RELATIVE, height: RELATIVE }), margin: INSETS, overhang: INSETS,
     rule: objectOf<At<InlineDrawing, 'rule'>>({ align: TEXT }, { percent: NUMBER }), vml: SOURCE, canvas: SOURCE, alternative: SOURCE,
   }),
   fieldStart: objectOf<Of<'fieldStart'>>({ instruction: TEXT }, { code: CONTENT, form: FORM, data: TEXT, extra: XML }), fieldEnd: NOTHING,
-  footnote: NOTE, endnote: NOTE, noteMark: NOTHING, bookmarkStart: objectOf<Of<'bookmarkStart'>>({ id: TEXT, name: TEXT }, { columns: PAIR }), bookmarkEnd: NAMED, commentStart: NAMED, commentEnd: NAMED,
+  footnote: NOTE, endnote: NOTE, noteMark: NOTHING, bookmarkStart: objectOf<Of<'bookmarkStart'>>({ id: TEXT, name: TEXT }, { columns: COLUMNS }), bookmarkEnd: NAMED, commentStart: NAMED, commentEnd: NAMED,
   controlStart: CONTROL, controlEnd: NOTHING, math: objectOf<{ omml: string; display?: unknown }>({ omml: XML }, { display: either(TEXT, only(true, false)) }),
   ruby: objectOf<Of<'ruby'>>({ base: CONTENT, text: CONTENT }, { align: TEXT, raise: NUMBER, size: NUMBER, baseSize: NUMBER, language: TEXT }),
   positionedTab: objectOf<Of<'positionedTab'>>({ align: TEXT, relativeTo: TEXT }, { leader: TEXT }), clearingBreak: objectOf<{ side: string }>({ side: TEXT }, {}), separator: NOTHING,
-  moveFromStart: MOVED, moveFromEnd: MOVED, moveToStart: MOVED, moveToEnd: MOVED, permissionStart: objectOf<Of<'permissionStart'>>({ id: TEXT }, { editor: TEXT, group: TEXT, columns: PAIR }), permissionEnd: NAMED,
+  moveFromStart: MOVED, moveFromEnd: MOVED, moveToStart: MOVED, moveToEnd: MOVED, permissionStart: objectOf<Of<'permissionStart'>>({ id: TEXT }, { editor: TEXT, group: TEXT, columns: COLUMNS }), permissionEnd: NAMED,
   raw: objectOf<{ xml: string }>({ xml: XML }, {}), field: objectOf<Omit<TextField, 'type' | 'block'>>({ field: TEXT, text: TEXT }, { id: TEXT }),
 });
 
@@ -96,10 +99,10 @@ const LEVEL = objectOf<ListLevel>({ format: TEXT, text: TEXT }, {
   paragraph: PARAGRAPHS, character: CHARACTERS, extra: XML,
 });
 const NOTE_LINES = objectOf<NoteSeparator>({}, { first: CONTENT, continued: CONTENT, notice: CONTENT });
-const STYLE = objectOf<Style>({ type: TEXT, name: TEXT }, {
+const STYLE = objectOf<Style>({ type: only('paragraph', 'character', 'table', 'list'), name: TEXT }, {
   basedOn: TEXT, next: TEXT, linked: TEXT, priority: NUMBER, aliases: TEXT, ...LOOKS, conditions: recordOf(objectOf<StyleCondition>({}, LOOKS)), extra: XML,
 });
-const PERSON = objectOf<Person>({}, { last: TEXT, first: TEXT, middle: TEXT }), RELATIONSHIPS = listOf(objectOf<{ id: string; type: string; target: string }>({ id: TEXT, type: TEXT, target: TEXT }, {}));
+const PERSON = objectOf<Person>({}, { last: TEXT, first: TEXT, middle: TEXT });
 const SETTINGS = objectOf<Settings>({ defaultTabSize: NUMBER, compatibility: recordOf(either(TEXT, only(true, false))) }, {
   zoom: NUMBER, hyphenation: objectOf<At<Settings, 'hyphenation'>>({}, { zone: NUMBER, consecutive: NUMBER }), footnotes: NOTES, endnotes: NOTES,
   protection: objectOf<At<Settings, 'protection'>>({ type: TEXT }, { extra: XML }), colorMap: COLOR_MAP, themeLanguages: objectOf<At<Settings, 'themeLanguages'>>({}, { latin: TEXT, eastAsian: TEXT, complex: TEXT }),
@@ -114,19 +117,12 @@ export const fits = fitsIn(objectOf<Omit<WordDocument, 'kind'>>({
   lists: recordOf(objectOf<List>({ definition: TEXT }, { overrides: recordOf(objectOf<At<List, 'overrides'>[number]>({}, { start: NUMBER, level: LEVEL })) })),
   comments: recordOf(objectOf<Comment>({ author: TEXT, content: CONTENT }, { initials: TEXT, date: TEXT, utc: TEXT, durableId: TEXT, parent: TEXT, extra: XML })),
   settings: SETTINGS, theme: THEMED,
-  media: recordOf(objectOf<Media>({ type: TEXT, data: BYTES }, { name: TEXT, relationships: RELATIONSHIPS })),
-  properties: objectOf<DocumentProperties>({}, {
-    title: TEXT, subject: TEXT, author: TEXT, lastAuthor: TEXT, keywords: TEXT, description: TEXT, category: TEXT, status: TEXT, language: TEXT, revision: NUMBER, created: TEXT, modified: TEXT, printed: TEXT,
-    application: TEXT, company: TEXT, manager: TEXT, template: TEXT, custom: recordOf(either(TEXT, between(-Infinity, Infinity), only(true, false))), extra: XML,
-  }),
+  ...DOCUMENT,
 }, {
   background: COLOR, backgroundFill: FILL, noteSeparators: objectOf<NoteSeparators>({}, { footnote: NOTE_LINES, endnote: NOTE_LINES }),
   bibliography: objectOf<Bibliography>({
     style: either(TEXT, objectOf<{ name: string; file: string; version?: string }>({ name: TEXT, file: TEXT }, { version: TEXT })),
     sources: listOf(both(objectOf<{ tag: string; type: string }>({ tag: TEXT, type: TEXT }, {}), recordOf(either(TEXT, recordOf(either(listOf(PERSON), TEXT))))) as Shape<Source>),
   }, {}),
-  fonts: recordOf(objectOf<FontInfo>({}, { alternative: TEXT, panose: TEXT, charset: TEXT, family: TEXT, pitch: TEXT, embedded: TEXTS, extra: XML })),
-  kept: objectOf<At<WordDocument, 'kept'>>({ format: TEXT, parts: recordOf(objectOf<KeptPart>({ type: TEXT, data: BYTES }, {
-    relationships: RELATIONSHIPS, from: objectOf<At<KeptPart, 'from'>>({ source: TEXT, id: TEXT, type: TEXT }, { uri: TEXT }),
-  })) }, {}),
+  ...MORE,
 }));

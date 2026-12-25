@@ -82,6 +82,17 @@ export class Inflater {
 
   // As far as it can be read, and no more than so many bytes.
   some(most: number): Uint8Array<ArrayBuffer> {
+    const start = this.at, found = this.#before(most);
+    if (this.at - (this.#bits >> 3) <= this.#source.length) return found;
+    // It is cut off, and the last bytes came of the zeros that are read after the end. With ones there they are others.
+    const longer = new Uint8Array(this.#source.length + 8).fill(255);
+    longer.set(this.#source);
+    const other = new Inflater(longer, start).#before(most), end = found.findIndex((byte, i) => byte !== other[i]);
+    return end < 0 ? found : found.slice(0, end);
+  }
+
+  // What comes before any damage.
+  #before(most: number): Uint8Array<ArrayBuffer> {
     this.#out = new Uint8Array(Math.min(most, Math.max(0, this.#source.length - this.at) * BEST_RATIO) + LONGEST_MATCH);
     try { this.#advance(most); } catch (error) { if (!(error instanceof InflateError)) throw error; }
     return this.#out.slice(0, Math.min(most, this.#written));

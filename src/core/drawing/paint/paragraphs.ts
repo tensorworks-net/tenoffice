@@ -13,10 +13,8 @@ import type { BlockParagraph, LayoutInline, LayoutLabel, LayoutParagraph, TextSt
 import type { Bullet, CharacterProps, FontNames, ParagraphProps } from '../../text/properties.ts';
 import { graphemes } from '../../text/layout/characters.ts';
 import { isParagraph, OPTIONAL_HYPHEN, type Embed, type Paragraph, type RichText } from '../../text/text.ts';
-import { innerEffects, outerEffects } from './effects.ts';
-import type { DrawingEnvironment, PaintEnvironment } from './environment.ts';
-import { fillPaint } from './fill.ts';
-import { lineStroke } from './line.ts';
+import type { DrawingEnvironment } from './environment.ts';
+import { letterLook } from './letters.ts';
 import { bulletNumber } from './numbering.ts';
 
 export interface ParagraphOptions {
@@ -96,19 +94,6 @@ export function textStyle(props: CharacterProps, box: Rect | undefined, environm
     ...(props.rtl !== undefined && { rtl: props.rtl }),
     ...(props.language && { language: props.language }),
     ...((props.link?.url ?? props.link?.anchor) !== undefined && { link: { ...(props.link!.url && { url: props.link!.url }), ...(props.link!.anchor && { anchor: props.link!.anchor }) } }),
-  };
-}
-
-// Letters that are filled, outlined and lit like a shape. Without a box a gradient has its place with `fillAt` only.
-export function letterLook(
-  { fill, outline, effects }: Pick<CharacterProps, 'fill' | 'effects'> & { readonly outline?: Line | undefined }, box: Rect | undefined, environment: PaintEnvironment,
-): Pick<TextStyle, 'fillAt' | 'stroke' | 'effects'> & { readonly fill?: Paint } {
-  const own = fill && (fill.type === 'none' ? solid([0, 0, 0, 0]) : fillPaint(fill, box ?? { x: 0, y: 0, width: 1, height: 1 }, environment));
-  const stroke = outline && lineStroke(outline, environment, box);
-  return {
-    ...(own && { fill: own }), ...(stroke && { stroke }),
-    ...(own && fill?.type === 'gradient' && { fillAt: (place: Rect) => fillPaint(fill, place, environment) ?? own }),
-    ...(effects && { effects: (place: Rect) => [...innerEffects(effects, place, environment), ...outerEffects(effects, place, environment)] }),
   };
 }
 

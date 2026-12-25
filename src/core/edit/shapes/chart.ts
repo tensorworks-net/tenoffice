@@ -40,7 +40,7 @@ export const chartsOf = ({ characters, paragraphs, text }: Texts) => (drawings: 
       colors: listOf(objectOf<Exclude<Regions['colors'], undefined>[number]>({}, { color: COLOR, at: either(TEXT, recordOf(NUMBER)) })),
     }),
   });
-  const axis = objectOf<Axis>({ id: TEXT, type: TEXT }, {
+  const axis = objectOf<Axis>({ id: TEXT, type: only('category', 'date', 'value', 'series') }, {
     ...labelled, position: TEXT, crosses: TEXT, crossesAt: either(NUMBER, TEXT), min: NUMBER, max: NUMBER, logBase: NUMBER, majorUnit: NUMBER, minorUnit: NUMBER, majorGridlines: SURFACE, minorGridlines: SURFACE,
     majorTicks: TEXT, minorTicks: TEXT, labels: TEXT, format: TEXT, title, displayUnits: objectOf<DisplayUnits>({ unit: either(NUMBER, TEXT) }, { label: title }), labelAlign: TEXT, labelOffset: NUMBER,
     labelEvery: COUNT, tickEvery: COUNT, baseTimeUnit: TEXT, majorTimeUnit: TEXT, minorTimeUnit: TEXT, gapWidth: NUMBER,

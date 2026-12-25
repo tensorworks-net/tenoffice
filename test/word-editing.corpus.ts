@@ -5,11 +5,10 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { applyAll } from '../src/core/document/op.ts';
-import { Editor } from '../src/core/edit/editor.ts';
 import { equal } from '../src/core/equal.ts';
 import type { TextSelection } from '../src/core/text/edit/index.ts';
 import { textLength } from '../src/core/text/text.ts';
-import { acceptRevisions, copy, paste, repair, tracked, validate, writeFragment } from '../src/word/edit/index.ts';
+import { acceptRevisions, copy, editDocument, paste, repair, tracked, validate, writeFragment } from '../src/word/edit/index.ts';
 import { readFragment } from '../src/word/edit/clipboard/read.ts';
 import { COMMANDS } from '../src/word/edit/fuzzing.ts';
 import { createDocument } from '../src/word/create.ts';
@@ -67,7 +66,7 @@ function carry(document: WordDocument, path: string): void {
 }
 
 function edit(document: WordDocument, path: string, index: number): void {
-  const roll = dice(Number(seed) * 100_003 + index), editor = new Editor<WordDocument, TextSelection>(document, { joinWithin: -1 });
+  const roll = dice(Number(seed) * 100_003 + index), editor = editDocument(document, { joinWithin: -1 });
   editor.selection = start;
   for (let step = 0; step < Number(steps); step++) {
     const name = step % 2 ? pick(roll, names) : 'anywhere', before = editor.document, selection = editor.selection!;

@@ -132,30 +132,20 @@ export function computePivot(pivot: PivotTable, cache: PivotCache, given: PivotD
     axis.filter((field) => field !== VALUES).forEach((field, depth) => {
       const { sort, sortBy } = settings(field), measure = sortBy === undefined ? undefined : dataFields[sortBy];
       if (!sort || !measure) return;
-      const before = new Map(
-        (axis === axes.rows ? pivot.body?.rows : pivot.body?.columns)
-          ?.map(
-            ({ items: path = [] }, i) =>
-              [
-                path
-                  .slice(0, depth + 1)
-                  .map(itemKey)
-                  .join('\0'),
-                -i,
-              ] as const,
-          )
-          .reverse(),
-      );
+      const nameOf = (path: readonly PivotValue[]): string => path.map(itemKey).join('\0'), before = new Map<string, number>();
+      (axis === axes.rows ? pivot.body?.rows : pivot.body?.columns)?.forEach(({ items: path = [] }, i) => {
+        const name = nameOf(path.slice(0, depth + 1));
+        if (path.length > depth && !before.has(name)) before.set(name, i);
+      });
       const own = axis.filter((one) => one !== VALUES), placeOf = (node: number): number =>
-        before.get(tree.path(node).map((item, level) => itemKey(items.of(own[level]!).items[item]!)).join('\0')) ?? -Infinity;
+        before.get(nameOf(tree.path(node).map((item, level) => items.of(own[level]!).items[item]!))) ?? Infinity;
       for (const parent of tree.level(depth)) {
         const children = tree.children[parent]!,
           numbers = new Map(children.map((node) => [node, tree === rows ? plain(node, 0, measure) : plain(0, node, measure)]));
         children.sort(
           (a, b) =>
             compareItems(numbers.get(a) ?? 0, numbers.get(b) ?? 0) * (sort === 'descending' ? -1 : 1) ||
-            Math.sign(placeOf(b) - placeOf(a)) ||
-            0,
+            Math.sign(placeOf(a) - placeOf(b)) || 0, // none has a place in a new table
         );
       }
     });

@@ -48,7 +48,12 @@ export interface ShapeState extends Look {
 }
 export interface SlideState {
   readonly shapes: Readonly<Record<string, ShapeState>>; // those that are not as they lie on the slide
-  readonly media: Readonly<Record<string, { readonly playing: boolean; readonly at: number }>>; // seconds into the film or sound
+  readonly media: Readonly<Record<string, MediaState>>;  // films and sounds that have been played
+}
+export interface MediaState {
+  readonly playing: boolean;
+  readonly at: number;                     // seconds into it
+  readonly length?: number;                // of all of it, if the file says so
 }
 
 // Middle and size of a thing in points: what formulas such as '#ppt_h/2' ask for.
@@ -66,7 +71,7 @@ export const isAtRest = ({ visible, opacity, x, y, scaleX, scaleY, rotation, mas
 type Draft = { -readonly [K in keyof Look]: Look[K] } & { path?: readonly [number, number]; center?: { x?: number; y?: number } };
 
 export function stateAt(presentation: Presentation, slide: Slide, moment: Moment, { boxOf, pieces }: StateOptions): SlideState {
-  const drafts = new Map<string, { readonly target: TimeTarget; readonly look: Draft }>(), media: Record<string, { playing: boolean; at: number }> = {};
+  const drafts = new Map<string, { readonly target: TimeTarget; readonly look: Draft }>(), media: Record<string, MediaState> = {}, commands: Act[] = [];
   const draftOf = (target: TimeTarget): Draft => {
     const key = keyOf(target);
     let found = drafts.get(key);
@@ -93,7 +98,7 @@ export function stateAt(presentation: Presentation, slide: Slide, moment: Moment
     const { target, node, among } = act;
     if (target?.shape === undefined) continue;
     if (among && node.target) takeTurns(node.target, among);
-    if (node.type === 'command') { const { shape } = target; setEntry(media, shape, played(entryOf(media, shape), node.command?.text ?? '', act.since)); continue; }
+    if (node.type === 'command') { commands.push(act); continue; }
     for (const one of eachOf(target)) {
       const box = boxOf(one) ?? { x: 0, y: 0, width: 0, height: 0 }, look = draftOf(one);
       // Shown or hidden as a whole again.
@@ -105,6 +110,8 @@ export function stateAt(presentation: Presentation, slide: Slide, moment: Moment
     }
   }
   for (const [whole, { keys }] of inTurns) if (!isThere(keys)) whole.visible = false;
+  // The click on a film may have come before one on the slide.
+  for (const { node, target, since } of commands.sort((a, b) => b.since - a.since)) { const shape = target!.shape!; setEntry(media, shape, played(entryOf(media, shape), node, since)); }
   const shapes: Record<string, ShapeState> = {};
   for (const { target, look: { path, center: _, ...look } } of drafts.values()) {
     const done: Look = path ? { ...look, x: look.x + path[0], y: look.y + path[1] } : look;
@@ -311,14 +318,15 @@ function filterBy({ effect = '', transition = 'in', settings }: TimeNode, share:
 
 // ---- films and sounds ----
 
-function played(now: { playing: boolean; at: number } | undefined, command: string, since: number): { playing: boolean; at: number } {
-  const [, name = command, from = ''] = /^(\w+)\(?([\d.]*)/.exec(command) ?? [], before = now ?? { playing: false, at: 0 };
+function played(before: MediaState = { playing: false, at: 0 }, { command, duration }: TimeNode, since: number): MediaState {
+  const [, name, from = ''] = /^(\w+)\(?([\d.]*)/.exec(command?.text ?? '') ?? [], length = name === 'playFrom' && typeof duration === 'number' && duration > 0.1 ? duration : before.length;
+  const play = (at: number): MediaState => ({ playing: true, at: at + since, ...(length !== undefined && { length }) }), stand = (at: number): MediaState => ({ ...before, playing: false, at });
   switch (name) {
-    case 'playFrom': return { playing: true, at: (Number(from) || 0) + since };
-    case 'play': case 'resume': return { playing: true, at: before.at + since };
-    case 'pause': return { playing: false, at: Math.max(0, before.at - since) }; // it stood still from then on
-    case 'togglePause': return before.playing ? { playing: false, at: Math.max(0, before.at - since) } : { playing: true, at: before.at + since };
-    case 'stop': return { playing: false, at: 0 };
+    case 'playFrom': return play(Number(from) || 0);
+    case 'play': case 'resume': return before.playing ? before : play(before.at);
+    case 'pause': return before.playing ? stand(Math.max(0, before.at - since)) : before; // it stood still from then on
+    case 'togglePause': return !before.playing ? play(before.at) : before.at - since >= (length ?? Infinity) ? play(0) : stand(Math.max(0, before.at - since)); // over already: once more
+    case 'stop': return stand(0);
     default: return before;
   }
 }

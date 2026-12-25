@@ -126,6 +126,10 @@ describe('merging', () => {
   test('not twice', () => {
     for (const how of ['all', 'across'] as const) expect(mergeCells(book, at('D1:E2 E2:F3'), how).ops).toEqual([]);
   });
+  test('takes in several older ones that are beside others in the list', () => {
+    const merged = workbook([sheet('S', {}, { merges: ['G1:H1', 'A1:B1', 'A2:B2', 'A3:B3'] })]);
+    expect(first(merged, mergeCells(merged, at('A1:C3'))).merges).toEqual(['G1:H1', 'A1:C3']);
+  });
   test('takes in older merges, but no tables', () => {
     const old = workbook([sheet('S', {}, { merges: ['A1:B1', 'D1:E1'], tables: [{ ...table, range: 'G1:H2' }] })]);
     expect(first(old, mergeCells(old, at('A1:B2'))).merges).toEqual(['D1:E1', 'A1:B2']);

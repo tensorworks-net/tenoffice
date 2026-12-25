@@ -94,7 +94,7 @@ test('a pivot table without XML is written for others to work out', async () => 
   ); // names from the cells
   expect(table).toContain('<colFields count="1"><field x="-2"/></colFields>');
   expect(table).toContain(
-    '<dataField name="Max of N" fld="1" subtotal="max" baseField="0" baseItem="0"/><dataField name="N " fld="1"',
+    '<dataField name="Max of N" fld="1" subtotal="max" baseField="0" baseItem="0"/><dataField name="N" fld="1"',
   );
   expect((await xlsx.read!(file.write())).sheets[0]!.pivots).toMatchObject([
     { name: 'P', range: 'D1:F3', rowFields: [0], columnFields: [-2] }, // worked out by the reader
@@ -156,4 +156,16 @@ test('kept elements that lead nowhere are not written, nor what is empty without
   const warnings: Warning[] = [];
   await xlsx.write!(bookOf({ extra }), { onWarning: (warning) => warnings.push(warning) });
   expect(warnings).toEqual([{ message: expect.stringContaining('x:control'), where: '/xl/worksheets/sheet1.xml' }]);
+});
+
+test('another workbook of which a sheet was not found', async () => {
+  const externals: Workbook['externals'] = [{ target: 'other.xlsx', sheets: [{ name: 'There', cells: { B2: 5 } }, { name: 'Gone', cells: { A1: 'x' }, lost: true }] }];
+  expect((await again(bookOf({ grid: gridOf({ cells: [[0, 0, { value: 5, formula: '[1]There!B2' }]] }) }, { externals }))).externals).toEqual(externals);
+});
+
+test('a data table whose input cells were deleted', async () => {
+  const cells = [{ range: 'B2:C3', rowInput: '#REF!', columnInput: 'A9' }, { range: 'B6:B7', columnInput: '#REF!' }, { range: 'B10:C10', rowInput: 'A1' }];
+  const book = bookOf({ grid: gridOf({ cells: cells.map((table, i) => [1 + i * 4, 1, { table, value: 1 }]) }) });
+  expect([...(await again(book)).sheets[0]!.grid.cells()].map(([, , { table }]) => table)).toEqual(cells);
+  expect(textOf(await fileOf(book), '/xl/worksheets/sheet1.xml')).toContain('dt2D="1" dtr="1" del1="1" r1="A1" r2="A9"');
 });

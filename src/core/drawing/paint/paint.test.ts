@@ -51,6 +51,15 @@ test('a shape takes from its style what it does not say itself', () => {
   expect(paint(shape())).toEqual([]);
 });
 
+test('a gradient that names no colors has those of the style, and its own direction', () => { // 63200.pptx
+  const stops = [{ at: 0, color: { theme: 'phClr' } }, { at: 1, color: { rgb: '000000' } }] as const;
+  const theme = { ...OFFICE_THEME, fills: [{ type: 'gradient', stops, angle: 90 }] } as typeof OFFICE_THEME, look = shape({ style: { fill: { index: 1, color: { theme: 'accent2' } } }, fill: { type: 'gradient', stops: [], angle: 0 } });
+  const { fill } = paths(paint(look, { ...environment, theme }))[0]!;
+  expect(fill).toMatchObject({ type: 'linear', from: [0, 25], to: [100, 25] });
+  expect(fill?.type === 'linear' && [fill.stops[0]!.color, fill.stops.at(-1)!.color]).toEqual([[237, 125, 49, 1], [0, 0, 0, 1]]);
+  expect(colorOf(paths(paint(look))[0])).toEqual([237, 125, 49, 1]); // no gradient there either
+});
+
 test('parts of a shape are darker', () => {
   const colors = paths(paint(shape({ geometry: { preset: 'cube' }, fill: red }))).map(colorOf);
   expect(colors).toContainEqual([255, 0, 0, 1]);

@@ -1,6 +1,6 @@
 // Turns what someone wants a pivot table to show (create.ts) into the fields of its cache and the table of the model, new or
 // over what there is.
-import { defined } from '../../core/entries.ts';
+import { defined, entryOf, setEntry } from '../../core/entries.ts';
 import { dateNumber } from '../content.ts';
 import type { PivotCacheField, PivotDataField, PivotField, PivotGroup, PivotShare, PivotTable } from '../model.ts';
 import type { NewPivot, PivotItemOf, PivotLevel, PivotMeasure, PivotStep } from './create.ts';
@@ -24,12 +24,13 @@ export function describePivot(
   for (const [name, formula] of Object.entries(wanted.formulas ?? {})) all.calculate(name, formula);
   const axes = axesOf(wanted, old, all);
   const measures = wanted.values?.map((measure) => measureOf(measure, all, isNumeric)) ?? old.dataFields ?? [];
-  const names = dataNames({ dataFields: measures }, all.fields),
+  const names = dataNames({ dataFields: measures }, all.fields, wanted.values !== undefined),
     dataFields = measures.map((field, i) => ({ ...field, name: names[i]! }));
   for (const [name, more] of Object.entries(wanted.fields ?? {})) all.set(all.find(name), more);
-  // What is sorted or filtered by a sum stays so if the sum is still there.
-  const settings =
-    wanted.values && !wanted.fields ? withDataAt(all.settings, placesIn(old.dataFields ?? [], dataFields)) : all.settings;
+  // One item alone is only for the filters above, and forgotten with them.
+  all.fields.forEach((_, i) => { if (!axes.pageFields?.includes(i)) all.set(i, { selected: undefined }); });
+  if (wanted.values) all.moveData(placesIn(old.dataFields ?? [], dataFields));
+  const { settings } = all;
   const { rowFields: _r, columnFields: _c, pageFields: _p, dataFields: _d, fields: _f, options, style, ...rest } = old;
   const nowOptions = defined({ ...options, ...wanted.options }),
     nowStyle = wanted.style ?? style;
@@ -56,6 +57,7 @@ type Changes = { readonly [K in keyof PivotField]?: PivotField[K] | undefined };
 class Fields {
   readonly fields: PivotCacheField[];
   readonly settings: Record<string, PivotField>;
+  readonly #said = new Map<string, Changes>(); // of the settings those that are new
   readonly #date1904: boolean;
 
   constructor(fields: readonly PivotCacheField[], settings: PivotTable['fields'], date1904: boolean) {
@@ -76,9 +78,19 @@ class Fields {
   }
 
   set(field: number, more: Changes): void {
-    const { name } = this.fields[field]!, own = defined({ ...this.settings[name], ...more }) as PivotField;
-    if (Object.keys(own).length) this.settings[name] = own;
+    const { name } = this.fields[field]!, own = defined({ ...entryOf(this.settings, name), ...more }) as PivotField;
+    this.#said.set(name, { ...this.#said.get(name), ...more });
+    if (Object.keys(own).length) setEntry(this.settings, name, own);
     else delete this.settings[name];
+  }
+
+  // What was sorted or filtered by a sum stays so if the sum is still there; what is new goes by the sums as they are now.
+  moveData(placeOf: (data: number) => number | undefined): void {
+    const moved = withDataAt(this.settings, placeOf);
+    this.fields.forEach(({ name }, i) => {
+      if (Object.hasOwn(moved, name)) setEntry(this.settings, name, entryOf(moved, name)!);
+      this.set(i, this.#said.get(name) ?? {});
+    });
   }
 
   calculate(name: string, formula: string): void {
@@ -107,7 +119,8 @@ class Fields {
     const { by = 'numbers', step, start, end } = group;
     const number = (at: typeof start): number | undefined =>
       at === undefined || typeof at === 'number' ? at : dateNumber(at, this.#date1904);
-    return [this.#regroup(field, { of: field, by, ...defined({ start: number(start), end: number(end), step }) } as PivotGroup)];
+    const size = { start: number(start), end: number(end), step: step === 1 ? undefined : step };
+    return [this.#regroup(field, { of: field, by, ...defined(size) } as PivotGroup)];
   }
 
   // The items of a field are those of its groups, and are found when the table is worked out.

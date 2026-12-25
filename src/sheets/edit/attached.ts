@@ -39,7 +39,7 @@ export const meets = (text: string, range: CellRange): boolean => {
   return own !== undefined && intersection(own, range) !== undefined;
 };
 
-type Conditional = 'conditions' | 'validations';
+export type Conditional = 'conditions' | 'validations';
 
 // Takes cells out of conditional formats or validations. Their formulas count from the first cell, so if that goes they
 // are written for the one that is first then.
@@ -48,8 +48,9 @@ export function cutConditions(
 ): Op[] {
   const list: readonly { readonly ranges: string }[] = sheet[key] ?? [], ops: Op[] = [];
   for (let i = list.length - 1; i >= 0; i--) {
+    if (!only(i)) continue;
     const old = parseRanges(list[i]!.ranges);
-    if (!only(i) || !meeting(old, holes).some((found) => found.length)) continue;
+    if (!meeting(old, holes).some((found) => found.length)) continue;
     const left = cutOut(old, holes);
     if (left.length) ops.push(...setRanges(index, sheet, key, i, left));
     else ops.push({ path: ['sheets', index, key], at: i, remove: 1, insert: [] });

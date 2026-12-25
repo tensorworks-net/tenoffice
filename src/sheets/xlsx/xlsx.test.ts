@@ -131,8 +131,12 @@ test('hidden rows after one with cells stay hidden', async () => {
 });
 
 test('control characters and what looks like their escape survive', async () => {
-  const book = withGrid((grid) => grid.cell(0, 0, { value: 'a\x01b_x0041_ \n' }));
-  expect((await again(book)).sheets[0]!.grid.cell(0, 0)?.value).toBe('a\x01b_x0041_ \n');
+  const value = 'a\x01b_x0041_ \n', book = withGrid((grid) => {
+    grid.cell(0, 0, { value });
+    grid.cell(1, 0, { value, formula: `"${value}"` });
+  });
+  const { grid } = (await again(book)).sheets[0]!;
+  expect([grid.cell(0, 0), grid.cell(1, 0)]).toEqual([{ value }, { value, formula: `"${value}"` }]);
 });
 
 test('numbers that no file can hold become an error', async () => {
@@ -267,6 +271,15 @@ test('readings above characters keep their font, though it gets another number',
   expect(written[1]).toContain('<phoneticPr fontId="1" type="Hiragana"/></si>');
   expect(written[2]).toContain('<phoneticPr fontId="1"/>');
   expect(phoneticsOf(book.sheets[0]!.grid.cell(0, 0)?.extra)?.font).toEqual({ font: { latin: 'MS Gothic' }, size: 6 });
+  expect((await again(book)).sheets).toEqual(book.sheets);
+});
+
+test('a reading in a font that is not there has the first one', async () => {
+  const book = await read({
+    styles: `<styleSheet ${MAIN}><fonts count="1"><font><sz val="9"/><name val="Arial"/></font></fonts></styleSheet>`,
+    sheet: '<sheetData/><phoneticPr fontId="7"/>',
+  });
+  expect(book.sheets[0]!.extra).toContain('<x:name val="Arial"/>');
   expect((await again(book)).sheets).toEqual(book.sheets);
 });
 

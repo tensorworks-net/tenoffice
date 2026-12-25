@@ -1,78 +1,75 @@
-// What anyone may put into a presentation that is shared: as much as it takes for the slides to be laid out, played and
-// written whatever comes. Whether a layout or a picture of that name is there is for `repair` to see after a merge.
-import type { Place } from '../../core/edit/check.ts';
-import { DOCUMENT } from '../../core/document/fits.ts';
-import { either, fitsAt, flag, later, list, must, named, one, partly, shape, text, tuple, yes, type Props, type Schema } from '../../core/document/schema.ts';
-import { color, colorMap, count, drawing, effects, fill, listStyle, markup, number, plain, reference, tableStyle, THEME } from '../../core/drawing/edit/fits/index.ts';
+// What anyone may put into a presentation that is shared: what the model says, so that who lays it out, plays it or writes
+// it finds what they look for. Whether a layout or a picture of that name is there is for `repair` to see.
+import { chartsOf } from '../../core/edit/shapes/chart.ts';
+import { DOCUMENT, MORE } from '../../core/edit/shapes/document.ts';
+import { COLOR_MAP, drawingsOf, EFFECTS, FILL, LINE, listStyleOf, PART_THEMED, REFERENCE, tableStyleOf, THEMED } from '../../core/edit/shapes/drawing.ts';
+import { byType, either, fitsIn, later, listOf, NEVER, objectOf, oneOf, only, recordOf, TEXT, XML, type Shape } from '../../core/edit/shapes/shape.ts';
+import { charactersOf, COLOR, COUNT, NUMBER, paragraphsOf, textOf } from '../../core/edit/shapes/text.ts';
+import type { TextField } from '../../core/drawing/model.ts';
 import type {
-  Background, Build, CommentAuthor, CustomShow, Guide, HeaderFooter, Layout, Master, Notes, NotesMaster, Presentation, Section, ShowSettings, Slide, SlideBase, SlideComment, TimeCondition, TimeNode, TimeTarget, TimeValue, Timing,
-  Transition,
+  Background, Build, CommentAuthor, CustomShow, Guide, HeaderFooter, Layout, Master, Notes, NotesMaster, Presentation, PrintSettings, Section, ShowSettings, Slide, SlideComment, TimeCondition, TimeNode, TimeTarget, TimeValue, Timing, Transition,
 } from '../model.ts';
 
-const NUMBER = must(number), TEXT = must(text), names = list(text), NAMES = must(names);
+type At<T, K extends keyof T> = Exclude<T[K], undefined>;
+
+// ---- text and drawings ----
+
+const EMBEDS = byType<Omit<TextField, 'block'> | { type: 'math'; omml: string; display?: unknown }>({
+  field: objectOf<Omit<TextField, 'type' | 'block'>>({ field: TEXT, text: TEXT }, { id: TEXT }), math: objectOf<{ omml: string; display?: unknown }>({ omml: XML }, { display: either(TEXT, only(true, false)) }),
+});
+const characters = charactersOf(FILL, LINE, EFFECTS), paragraphs = paragraphsOf(NEVER, NEVER), text = textOf(characters, paragraphs, EMBEDS), TEXTS = { characters, paragraphs, text };
+const DRAWINGS = listOf(drawingsOf(TEXTS, chartsOf(TEXTS))), LIST_STYLE = listStyleOf(TEXTS), NAMES = listOf(TEXT);
 
 // ---- animations ----
 
-const at = either(number, one('indefinite')), pair = tuple(count, count);
-type Part = NonNullable<TimeTarget['part']>;
-const target = shape<TimeTarget>({
-  slide: yes, shape: text, background: yes, paragraphs: pair, characters: pair, sound: shape<NonNullable<TimeTarget['sound']>>({ media: text, url: text, name: text }),
-  part: either(
-    shape<Extract<Part, { diagram: string }>>({ diagram: TEXT, step: text }), shape<Extract<Part, { shape: string }>>({ shape: TEXT }),
-    shape<{ readonly series?: number; readonly category?: number; readonly step?: string }>({ series: number, category: number, step: text }),
-  ),
+const MOMENT = either(NUMBER, only('indefinite')), PAIR = listOf(COUNT) as Shape<readonly [number, number]>;
+const TARGET = objectOf<TimeTarget>({}, {
+  shape: TEXT, paragraphs: PAIR, characters: PAIR, sound: objectOf<At<TimeTarget, 'sound'>>({}, { media: TEXT, url: TEXT, name: TEXT }),
+  part: objectOf<{ diagram?: string; shape?: string; step?: string; series?: number; category?: number }>({}, { diagram: TEXT, shape: TEXT, step: TEXT, series: NUMBER, category: NUMBER }), // of charts, -3 is what is around them
 });
-const conditions = list(shape<TimeCondition>({ event: text, delay: at, target, node: text, children: one('first', 'last', 'all') })), nodes: Schema<readonly TimeNode[]> = list(later(() => node));
-const point = shape<{ readonly x: number; readonly y: number }>({ x: NUMBER, y: NUMBER });
-const value: Schema<TimeValue> = either(
-  text, number, flag, shape<Extract<TimeValue, { color: unknown }>>({ color: must(color) }), point, shape<Extract<TimeValue, { channels: unknown }>>({ channels: must(tuple(number, number, number)) }),
+const CONDITION = objectOf<TimeCondition>({}, { event: TEXT, delay: MOMENT, target: TARGET, node: TEXT, children: TEXT }), CONDITIONS = listOf(CONDITION);
+const POINT = objectOf<{ x: number; y: number }>({ x: NUMBER, y: NUMBER }, {});
+const VALUE: Shape<TimeValue> = either(
+  TEXT, NUMBER, only(true, false), POINT, objectOf<Extract<TimeValue, { color: unknown }>>({ color: COLOR }, {}), objectOf<{ channels: readonly number[] }>({ channels: listOf(NUMBER) }, {}),
 );
-const node = shape<TimeNode>({
-  type: must(one('parallel', 'sequence', 'exclusive', 'animate', 'color', 'effect', 'motion', 'rotate', 'scale', 'set', 'command', 'audio', 'video')), id: text, duration: at, repeat: at, repeatDuration: at, speed: number, accelerate: number,
-  decelerate: number, autoReverse: flag, restart: one('always', 'whenNotActive', 'never'), fill: one('remove', 'freeze', 'hold', 'transition'), timeFilter: text, start: conditions, end: conditions,
-  endSync: shape<TimeCondition>({ event: text, delay: at, target, node: text, children: one('first', 'last', 'all') }), next: conditions, previous: conditions, concurrent: flag, children: nodes, followers: nodes,
-  iterate: shape<NonNullable<TimeNode['iterate']>>({ by: must(one('element', 'word', 'letter')), backwards: flag, delay: must(either(number, shape<{ readonly share: number }>({ share: NUMBER }))) }),
-  follows: one('sameClick', 'lastClick', 'nextClick'), afterEffect: flag, nodeType: text, preset: shape<NonNullable<TimeNode['preset']>>({ class: TEXT, id: NUMBER, subtype: number }), group: number, target, attribute: names, additive: text,
-  from: value, to: value, by: value, keyframes: list(shape<NonNullable<TimeNode['keyframes']>[number]>({ at: must(at), value, formula: text })), steps: one('discrete', 'linear', 'formula'), valueType: one('string', 'number', 'color'),
-  transition: one('in', 'out', 'none'), effect: text, settings: text, path: text, origin: one('parent', 'layout'), center: point, colorSpace: one('rgb', 'hsl'), direction: one('clockwise', 'counterclockwise'),
-  command: shape<NonNullable<TimeNode['command']>>({ type: must(one('event', 'call', 'verb')), text: TEXT }), extra: markup,
-  media: shape<NonNullable<TimeNode['media']>>({ volume: number, muted: flag, slides: number, showWhenStopped: flag, fullScreen: flag, narration: flag }),
+const NODES: Shape<readonly TimeNode[]> = later(() => listOf(NODE));
+const NODE = objectOf<TimeNode>({
+  type: only('parallel', 'sequence', 'exclusive', 'animate', 'color', 'effect', 'motion', 'rotate', 'scale', 'set', 'command', 'audio', 'video'), // or there is no way to write it
+}, {
+  id: TEXT, duration: MOMENT, repeat: MOMENT, repeatDuration: MOMENT, speed: NUMBER, accelerate: NUMBER, decelerate: NUMBER, restart: TEXT, fill: TEXT, timeFilter: TEXT, start: CONDITIONS, end: CONDITIONS, endSync: CONDITION,
+  next: CONDITIONS, previous: CONDITIONS, iterate: objectOf<At<TimeNode, 'iterate'>>({ by: TEXT, delay: either(NUMBER, objectOf<{ share: number }>({ share: NUMBER }, {})) }, {}), children: NODES, followers: NODES, follows: TEXT,
+  nodeType: TEXT, preset: objectOf<At<TimeNode, 'preset'>>({ class: TEXT, id: NUMBER }, { subtype: NUMBER }), group: NUMBER, target: TARGET, attribute: NAMES, additive: TEXT, from: VALUE, to: VALUE, by: VALUE,
+  keyframes: listOf(objectOf<At<TimeNode, 'keyframes'>[number]>({ at: MOMENT }, { value: VALUE, formula: TEXT })), steps: TEXT, valueType: TEXT, transition: TEXT, effect: TEXT, settings: TEXT, path: TEXT, origin: TEXT, center: POINT,
+  colorSpace: TEXT, direction: TEXT, command: objectOf<At<TimeNode, 'command'>>({ type: TEXT, text: TEXT }, {}), media: objectOf<At<TimeNode, 'media'>>({}, { volume: NUMBER, slides: NUMBER }), extra: XML,
 });
-const timing = shape<Timing>({
-  root: node, extra: markup,
-  builds: list(shape<Build>({ type: must(one('text', 'diagram', 'chart', 'graphic')), shape: TEXT, group: NUMBER, by: text, level: number, background: flag, backwards: flag, after: at, expanded: flag, extra: markup })),
-});
+const TIMING = objectOf<Timing>({}, { root: NODE, builds: listOf(objectOf<Build>({ type: TEXT, shape: TEXT, group: NUMBER }, { by: TEXT, level: NUMBER, after: MOMENT, extra: XML })), extra: XML });
 
 // ---- slides, layouts and masters ----
 
-const BASE: Props<SlideBase> = {
-  name: text, timing, extra: markup, shapes: must(list(drawing)),
-  background: either(
-    shape<Extract<Background, { fill: unknown }>>({ fill: must(fill), effects, followsTitle: flag, blackWhite: text }), shape<Extract<Background, { style: unknown }>>({ style: must(reference), blackWhite: text }),
-  ),
-  transition: shape<Transition>({
-    type: TEXT, options: named(text), duration: number, speed: one('slow', 'medium', 'fast'), onClick: flag, after: number, extra: markup,
-    sound: either(shape<Exclude<NonNullable<Transition['sound']>, string>>({ media: TEXT, name: text, loop: flag }), one('stop')),
+const BASE = {
+  name: TEXT, timing: TIMING, extra: XML, background: oneOf<Background>({ fill: FILL, style: REFERENCE }, { effects: EFFECTS, followsTitle: only(true, false), blackWhite: TEXT }),
+  transition: objectOf<Transition>({ type: TEXT }, {
+    options: recordOf(TEXT), duration: NUMBER, speed: TEXT, after: NUMBER, sound: either(only('stop'), objectOf<Exclude<At<Transition, 'sound'>, string>>({ media: TEXT }, { name: TEXT })), extra: XML,
   }),
 };
-const guides = list(shape<Guide>({ direction: must(one('horizontal', 'vertical')), at: NUMBER, color, userDrawn: flag })), headerFooter = shape<HeaderFooter>({ slideNumber: flag, header: flag, footer: flag, date: flag });
-const OWN: Props<Omit<Notes, keyof SlideBase>> = { showMasterShapes: flag, showMasterAnimations: flag, colorMap, theme: partly(THEME) };
-const comment = shape<SlideComment>({ id: TEXT, author: TEXT, date: text, x: number, y: number, text: must(plain), parent: text, resolved: flag, shape: text, characters: pair, extra: markup });
-const notesMaster = shape<NotesMaster>({ ...BASE, theme: TEXT, colorMap: must(colorMap), textStyle: listStyle, headerFooter });
+const SHAPES = { shapes: DRAWINGS }, OWN = { colorMap: COLOR_MAP, theme: PART_THEMED }, HEADER_FOOTER = objectOf<HeaderFooter>({}, {});
+const GUIDES = listOf(objectOf<Guide>({ direction: TEXT, at: NUMBER }, { color: COLOR }));
+const NOTES_MASTER = objectOf<NotesMaster>({ ...SHAPES, theme: TEXT, colorMap: COLOR_MAP }, { ...BASE, textStyle: LIST_STYLE, headerFooter: HEADER_FOOTER });
+const COMMENT = objectOf<SlideComment>({ id: TEXT, author: TEXT, text }, { date: TEXT, x: NUMBER, y: NUMBER, parent: TEXT, shape: TEXT, characters: PAIR, extra: XML });
 
-const presentation = shape<Presentation>({
-  ...DOCUMENT, kind: must(one('slides')), width: NUMBER, height: NUMBER, notesWidth: number, notesHeight: number,
-  slides: must(list(shape<Slide>({ ...BASE, ...OWN, id: TEXT, layout: TEXT, hidden: flag, notes: shape<Notes>({ ...BASE, ...OWN }), comments: list(comment) }))),
-  layouts: must(named(shape<Layout>({ ...BASE, ...OWN, master: TEXT, type: text, headerFooter, guides }))),
-  masters: must(named(shape<Master>({ ...BASE, theme: TEXT, colorMap: must(colorMap), layouts: NAMES, titleStyle: listStyle, bodyStyle: listStyle, otherStyle: listStyle, headerFooter, guides }))),
-  masterOrder: NAMES, notesMaster, handoutMaster: notesMaster, themes: must(named(shape(THEME))), defaultText: listStyle, tableStyles: must(named(tableStyle)), defaultTableStyle: text,
-  sections: list(shape<Section>({ id: TEXT, name: TEXT, slides: NAMES })), customShows: list(shape<CustomShow>({ id: TEXT, name: TEXT, slides: NAMES })),
-  commentAuthors: named(shape<CommentAuthor>({ name: TEXT, initials: text, color: number, user: text, provider: text })), firstSlideNumber: number, hideTitleFooters: flag, rtl: flag, paragraphSpace: one('larger'), guides, notesGuides: guides,
-  extra: markup,
-  show: shape<ShowSettings>({
-    type: one('presenter', 'window', 'kiosk'), restartAfter: number, scrollbar: flag, loop: flag, narration: flag, animation: flag, useTimings: flag, penColor: color, extra: markup,
-    slides: either(shape<{ readonly from: number; readonly to: number }>({ from: NUMBER, to: NUMBER }), shape<{ readonly show: string }>({ show: TEXT })),
+export const fits = fitsIn(objectOf<Omit<Presentation, 'kind'>>({
+  ...DOCUMENT, width: NUMBER, height: NUMBER, masterOrder: NAMES, themes: recordOf(THEMED), tableStyles: recordOf(tableStyleOf(TEXTS)),
+  slides: listOf(objectOf<Slide>({ ...SHAPES, id: TEXT, layout: TEXT }, { ...BASE, ...OWN, notes: objectOf<Notes>(SHAPES, { ...BASE, ...OWN }), comments: listOf(COMMENT) })),
+  layouts: recordOf(objectOf<Layout>({ ...SHAPES, master: TEXT }, { ...BASE, ...OWN, type: TEXT, headerFooter: HEADER_FOOTER, guides: GUIDES })),
+  masters: recordOf(objectOf<Master>({ ...SHAPES, theme: TEXT, colorMap: COLOR_MAP, layouts: NAMES }, {
+    ...BASE, titleStyle: LIST_STYLE, bodyStyle: LIST_STYLE, otherStyle: LIST_STYLE, headerFooter: HEADER_FOOTER, guides: GUIDES,
+  })),
+}, {
+  ...MORE, notesWidth: NUMBER, notesHeight: NUMBER, notesMaster: NOTES_MASTER, handoutMaster: NOTES_MASTER, defaultText: LIST_STYLE, defaultTableStyle: TEXT, firstSlideNumber: NUMBER, paragraphSpace: TEXT, guides: GUIDES,
+  notesGuides: GUIDES, extra: XML, sections: listOf(objectOf<Section>({ id: TEXT, name: TEXT, slides: NAMES }, {})), customShows: listOf(objectOf<CustomShow>({ id: TEXT, name: TEXT, slides: NAMES }, {})),
+  commentAuthors: recordOf(objectOf<CommentAuthor>({ name: TEXT }, { initials: TEXT, color: NUMBER, user: TEXT, provider: TEXT })),
+  print: objectOf<PrintSettings>({}, { what: TEXT, perPage: NUMBER, colors: TEXT, extra: XML }),
+  show: objectOf<ShowSettings>({}, {
+    type: TEXT, restartAfter: NUMBER, slides: either(objectOf<{ from: number; to: number }>({ from: NUMBER, to: NUMBER }, {}), objectOf<{ show: string }>({ show: TEXT }, {})), penColor: COLOR, extra: XML,
   }),
-});
-
-export const fits = (place: Place, value: unknown): boolean => fitsAt(presentation, place, value);
+}));

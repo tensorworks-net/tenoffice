@@ -34,8 +34,11 @@ export class Places {
     }
   }
   any = (roll: Dice): Place => pick(roll, this.#byKind.get(pick(roll, [...this.#byKind.keys()]))!);
+  // One place of each kind.
+  each = (): readonly Place[] => [...this.#byKind.values()].map(([first]) => first!);
   // Something of the same name, from elsewhere.
-  like = ({ path }: Place, roll: Dice): unknown => pick(roll, this.#byName.get(String(path.findLast((key) => typeof key === 'string') ?? ''))!).value;
+  like = ({ path }: Place, roll: Dice): unknown => this.named(String(path.findLast((key) => typeof key === 'string') ?? ''), roll);
+  named = (name: string, roll: Dice): unknown => { const all = this.#byName.get(name); return all && pick(roll, all).value; };
 }
 
 const other = (value: unknown, roll: Dice): unknown => (typeof value === 'number' ? pick(roll, NUMBERS) : typeof value === 'string' ? pick(roll, TEXTS) : Array.isArray(value) ? pick(roll, [[], [...value, ...value], value.slice(1)]) : pick(roll, JUNK));
@@ -52,11 +55,20 @@ function spoiled(value: unknown, places: Places, roll: Dice): unknown {
 
 function looks(text: RichText, places: Places, roll: Dice, path: Path): Op {
   const count = textLength(text), from = roll(count), props = (name: string): Record<string, unknown> => {
-    const { value } = { value: places.like({ path: [name], value: undefined }, roll) } as { value: unknown };
-    const found = typeof value === 'object' && value !== null && !Array.isArray(value) ? value as Record<string, unknown> : {}, key = pick(roll, [...Object.keys(found), 'size', 'font', 'color', 'fill', 'bullet', 'lineSpacing', 'level', 'tabs', 'link']);
+    const value = places.named(name, roll), found = typeof value === 'object' && value !== null && !Array.isArray(value) ? value as Record<string, unknown> : {}, key = pick(roll, [...Object.keys(found), 'size', 'font', 'color', 'fill', 'bullet', 'lineSpacing', 'level', 'tabs', 'link']);
     return { [key]: roll(3) ? spoiled(found[key] ?? pick(roll, JUNK), places, roll) ?? null : pick(roll, JUNK) ?? null };
   };
   return { path, delta: [...(from ? [{ retain: from }] : []), roll(3) ? { retain: 1 + roll(count - from), props: props('props') } : { retain: 1 + roll(count - from), paragraph: props('props') }] } as Op;
+}
+
+// Every kind of place there is, each with what is extreme for it. For a list that is to be empty, or to have all twice.
+const EXTREMES = [0, -1, 1e-9, 0.5, 300, 1e4, 1e10, -1e10], WORDS = ['', 'x', '__proto__', '1e999'];
+export function* extremeOps(places: Places): Generator<Op> {
+  for (const { path, value } of places.each()) {
+    const values = typeof value === 'number' ? EXTREMES : typeof value === 'string' ? WORDS : Array.isArray(value) ? [] : [undefined];
+    if (typeof path.at(-1) !== 'number') for (const set of values) yield { path, set };
+    if (Array.isArray(value) && value.length) yield* [{ path, at: 0, remove: value.length, insert: [] }, { path, at: 0, remove: 0, insert: value }];
+  }
 }
 
 export function strangeOp(places: Places, roll: Dice): Op {

@@ -1,7 +1,8 @@
 // What the values of a document have to be like, for `EditorOptions.fits`: a table of its properties, which TypeScript holds
 // to the model. One that is missing here, is of another kind or need not be there does not compile. Those that are true or
 // false are left out, for nothing goes wrong by them, and so is what no table knows: it may come from a later version.
-import { entryOf } from '../../entries.ts';
+import { entryOf, setEntry } from '../../entries.ts';
+import { readKept } from '../../package/kept.ts';
 import { isPlainObject } from '../change.ts';
 import type { Place } from '../check.ts';
 
@@ -22,26 +23,13 @@ export const fitsIn = (root: Shape) => (place: Place, value: unknown): boolean =
 const shape = <T>(is: (value: unknown) => boolean, at?: Shape['at']): Shape<T> => ({ is, ...(at && { at }) });
 
 export const TEXT = shape<string>((value) => typeof value === 'string');
+export const WORD = shape<string>((value) => typeof value === 'string' && /^\w+$/.test(value)); // that something is called in a file
 export const BYTES = shape<Uint8Array>((value) => value instanceof Uint8Array);
 export const NEVER = shape<never>(() => false); // it cannot be set by itself
 export const between = (low: number, high: number): Shape<number> => shape((value) => typeof value === 'number' && value >= low && value <= high);
 export const only = <const T>(...values: readonly T[]): Shape<T> => shape((value) => values.includes(value as T));
 
-// XML that is kept for writing back, and has to be whole, for it is put into files as it is: elements, with nothing between
-// them that is none. Without the parser (package/xml.ts), which who only edits does not need.
-const NAME = '[\\w:.\\x80-\\uffff-]+', DEEPEST = 200;
-const PIECE = new RegExp(`<(?:/(${NAME})|(${NAME})(?:\\s+${NAME}\\s*=\\s*(?:"[^<"]*"|'[^<']*'))*)\\s*(/?)>|([^<]+)`, 'gy');
-export const XML = shape<string>((value) => {
-  // characters that XML has no way to say, and an & that begins nothing
-  if (typeof value !== 'string' || /[\0-\x08\v\f\x0e-\x1f]|&(?!#?\w+;)/.test(value)) return false;
-  const open: string[] = [];
-  let end = 0;
-  for (const [all, closing, name, empty, text] of value.matchAll(PIECE)) {
-    end += all.length;
-    if (closing ? open.pop() !== closing : text ? !open.length && text.trim() : !empty && open.push(name!) > DEEPEST) return false;
-  }
-  return !open.length && end === value.length;
-});
+export const XML = shape<string>((value) => typeof value === 'string' && readKept(value) !== undefined); // that is kept, and has to be whole
 
 // ---- of parts ----
 
@@ -56,9 +44,17 @@ function every(shapes: readonly Shape[], key: string): Shape | undefined {
   return found.length < 2 ? found[0] : shape((value) => found.every(({ is }) => is(value)), (key) => every(found, key));
 }
 
-export const listOf = <T>(item: Shape<T>): Shape<readonly T[]> => shape((value) => Array.isArray(value) && value.every(item.is), (key) => (key === '*' ? item : undefined));
+// So many things in this order, such as a point. It is one value: nobody puts another element in it, or takes one away.
+export const tupleOf = <const T extends readonly unknown[]>(...items: { readonly [I in keyof T]: Shape<T[I]> }): Shape<T> =>
+  shape((value) => Array.isArray(value) && value.length === items.length && items.every(({ is }, i) => is(value[i])), (key) => (key === '*' ? NEVER : undefined));
 
 const maybe = ({ is, at }: Shape): Shape => shape((value) => value === undefined || is(value), at);
+
+// Any of its elements can also be taken away, which is asked as undefined.
+export const listOf = <T>(item: Shape<T>): Shape<readonly T[]> => {
+  const element = maybe(item);
+  return shape((value) => Array.isArray(value) && value.every(item.is), (key) => (key === '*' ? element : undefined));
+};
 
 // By any names, or numbers.
 export const recordOf = <T>(item: Shape<T>): Shape<{ readonly [key: string]: T | undefined } | { readonly [key: number]: T | undefined }> => {
@@ -72,7 +68,7 @@ type Shapes<T> = { readonly [K in keyof T as Exclude<T[K], undefined> extends bo
 // The properties that have to be there, and those that may.
 export function objectOf<T>(needed: Shapes<Omit<T, Optional<T>>>, others: Shapes<Pick<T, Optional<T>>>): Shape<T> {
   const parts: Record<string, Shape> = { ...needed as Record<string, Shape> };
-  for (const [key, part] of Object.entries(others as Record<string, Shape>)) parts[key] = maybe(part);
+  for (const [key, part] of Object.entries(others as Record<string, Shape>)) setEntry(parts, key, maybe(part));
   const entries = Object.entries(parts);
   return shape((value) => isPlainObject(value) && entries.every(([key, { is }]) => is(entryOf(value as Record<string, unknown>, key))), (key) => entryOf(parts, key));
 }
@@ -85,7 +81,7 @@ export const oneOf = <T>(first: { readonly [K in Needed<T>]: Shape<Each<T, K>> }
   const needed = Object.entries(first as Record<string, Shape>), parts: Record<string, Shape> = Object.fromEntries([...needed, ...Object.entries(others as Record<string, Shape>)]);
   const entries = Object.entries(parts).map(([key, part]) => [key, maybe(part).is] as const);
   return shape((value) => isPlainObject(value) && needed.some(([key]) => Object.hasOwn(value, key)) && entries.every(([key, is]) => is(entryOf(value as Record<string, unknown>, key))),
-    (key) => (Object.hasOwn(first, key) ? parts[key] : Object.hasOwn(others, key) ? maybe(parts[key]!) : undefined));
+    (key) => (Object.hasOwn(first, key) ? entryOf(parts, key) : Object.hasOwn(others, key) ? maybe(entryOf(parts, key)!) : undefined));
 };
 
 // Things that say by their `type` what they are, which cannot be changed without the rest.

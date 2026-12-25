@@ -117,7 +117,11 @@ const SETTINGS: Codecs<Settings> = {
   ...later('bookFoldPrintingSheets', 'drawingGridHorizontalSpacing', 'drawingGridVerticalSpacing', 'displayHorizontalDrawingGridEvery', 'displayVerticalDrawingGridEvery',
     'doNotUseMarginsForDrawingGridOrigin', 'drawingGridHorizontalOrigin', 'drawingGridVerticalOrigin', 'doNotShadeFormData', 'noPunctuationKerning'),
   'w:characterSpacingControl': value('characterSpacing', SPACINGS.read, SPACINGS.write),
-  ...later('printTwoOnOne', 'strictFirstAndLastChars'),
+  ...later('printTwoOnOne'),
+  'w:strictFirstAndLastChars': {
+    read: ({ attributes }, props) => { if (isOn(attributes['w:val'])) props.lineBreakRules = { ...props.lineBreakRules, strict: true }; },
+    write: ({ lineBreakRules: rules }, name) => (rules?.strict ? writeFlag(name, true) : undefined),
+  },
   'w:noLineBreaksAfter': breakRules('notAtEnd'),
   'w:noLineBreaksBefore': breakRules('notAtStart'),
   ...later('savePreviewPicture', 'doNotValidateAgainstSchema', 'saveInvalidXml', 'ignoreMixedContent', 'alwaysShowPlaceholderText', 'doNotDemarcateInvalidXml', 'saveXmlDataOnly',

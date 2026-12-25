@@ -61,6 +61,8 @@ export function readRaise(style: Attributes, y: number, { height, size }: { read
 const ASCENT = 0.9, DESCENT = 0.22;        // of most fonts
 
 const relative = (text: string | undefined): string => (text?.startsWith('page') ? 'page' : 'margin');
+// There are words for shares of the page and of the room in it only. Of others the drawing's own size is written.
+const SHARED: Readonly<Record<string, string>> = { page: 'page', margin: 'paragraph' };
 
 // ---- writing ----
 
@@ -86,7 +88,7 @@ export function writeAnchor({ anchor, margin }: Pick<InlineDrawing, 'anchor' | '
       place: { x: 0, y: raise ? round(-(raise + tall + (margin?.top ?? 0) + (margin?.bottom ?? 0))) : 0 },
     };
   }
-  const { x, y, wrap, wrapSide, behind, overlap, inCell, width, height } = anchor, close = wrap === 'tight' || wrap === 'through';
+  const { x, y, wrap, wrapSide, behind, overlap, inCell } = anchor, [width, height] = [anchor.width, anchor.height].map((size) => (size && entryOf(SHARED, size.relativeTo) ? size : undefined)), close = wrap === 'tight' || wrap === 'through';
   const across = x.align === undefined ? (x.relativeTo === 'insideMargin' ? 'from-inside' : 'from-left') : SIDES.includes(x.align) ? x.align : 'left';
   const down = y.align === undefined ? 'from-top' : HEIGHTS.write(y.align) ?? (y.align === 'outside' ? 'bottom' : 'top');
   return {
@@ -101,7 +103,7 @@ export function writeAnchor({ anchor, margin }: Pick<InlineDrawing, 'anchor' | '
       'style:run-through': behind ? 'background' : 'foreground', 'style:number-wrapped-paragraphs': wrap === 'none' || wrap === 'topAndBottom' ? undefined : 'no-limit',
       ...(close && { 'style:wrap-contour': 'true', 'style:wrap-contour-mode': wrap === 'tight' ? 'outside' : 'full' }),
       'loext:allow-overlap': overlap === false ? 'false' : undefined, 'style:flow-with-text': inCell === false ? 'false' : inCell ? 'true' : undefined,
-      'loext:rel-width-rel': width && (width.relativeTo === 'page' ? 'page' : 'paragraph'), 'loext:rel-height-rel': height && (height.relativeTo === 'page' ? 'page' : 'paragraph'),
+      'loext:rel-width-rel': width && entryOf(SHARED, width.relativeTo), 'loext:rel-height-rel': height && entryOf(SHARED, height.relativeTo),
     },
     place: { x: round(x.offset ?? 0), y: round(y.offset ?? 0) },
   };

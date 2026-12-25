@@ -4,8 +4,7 @@ import type { Drawing, Placeholder, Shape } from '../../core/drawing/model.ts';
 import { paintDrawing } from '../../core/drawing/paint/drawing.ts';
 import { fillItem } from '../../core/drawing/paint/fill.ts';
 import type { DrawingEnvironment } from '../../core/drawing/paint/environment.ts';
-import type { Pages } from '../../core/paint/pages.ts';
-import { rectPath, type GroupItem, type Item, type Scene } from '../../core/paint/scene.ts';
+import { rectPath, type GroupItem, type Item, type Rect, type Scene } from '../../core/paint/scene.ts';
 import { richText, textLength, type RichText } from '../../core/text/text.ts';
 import type { Presentation, Slide } from '../model.ts';
 import { ancestorsOf, behind, isEmptyPlaceholder, resolveDrawing, sheetOf, sheetOfLayout, sheetOfMaster, sheetOfNotes, type Sheet } from '../resolve/index.ts';
@@ -45,11 +44,13 @@ export function paintSheet(sheet: Sheet, environment: SlideEnvironment): Scene {
 export const ownShapes = ({ slide, layout, master, notes, notesMaster }: Sheet): readonly Drawing[] =>
   (notesMaster ? notes?.shapes ?? notesMaster.shapes : (slide ?? layout ?? master)?.shapes) ?? [];
 
-export function paintBackground(sheet: Sheet, environment: SlideEnvironment): Scene {
-  const own = environmentFor(sheet, environment), { background } = own;
-  const item = background && fillItem(rectPath(background.box), background.fill, background.box, own);
+export const paintBackground = (sheet: Sheet, environment: SlideEnvironment): Scene => backgroundIn(environmentFor(sheet, environment));
+
+// The same item each time, so that a canvas keeps what is costly to draw of it while a slide is edited.
+const backgroundIn = remember((own: DrawingEnvironment): Scene => {
+  const { background } = own, item = background && fillItem(rectPath(background.box), background.fill, background.box, own);
   return item ? [{ ...item, source: 'background' }] : [];
-}
+});
 
 // ---- drawings ----
 
@@ -59,7 +60,7 @@ export function paintOn(sheet: Sheet, of: DrawingSource['of'], drawing: Drawing,
   if (sheet.notesMaster && drawing.placeholder?.type === 'slideImage') return slideImage(sheet, drawing, environment);
   const seen = of === 'slide' ? visible(drawing, sheet, environment) : drawing;
   if (!seen) return [];
-  const number = sheet.slide && isNumbered(seen) ? numberOf(sheet.presentation, sheet.slide) : undefined;
+  const number = isNumbered(seen) ? sheet.page ?? (sheet.slide && numberOf(sheet.presentation, sheet.slide)) : undefined;
   const item = painted(seen, environmentFor(sheet, environment, number), of, sheet);
   return item.items.length ? [item] : [];
 }
@@ -98,22 +99,13 @@ const prompted = remember((drawing: Shape, pattern: Drawing | undefined): Shape 
 function slideImage(sheet: Sheet, holder: Drawing, environment: SlideEnvironment): Item[] {
   const { presentation, slide } = sheet, resolved = resolveDrawing(holder, sheet), { frame } = resolved;
   if (!slide || !frame) return [];
-  const { width, height } = presentation, scale = Math.min(frame.width / width, frame.height / height);
-  const x = frame.x + (frame.width - width * scale) / 2, y = frame.y + (frame.height - height * scale) / 2;
-  const source: DrawingSource = { of: 'slide', shape: holder.id };
-  return [
-    { type: 'group', items: paintSlide(presentation, slide, environment), transform: [scale, 0, 0, scale, x, y], clip: rectPath({ x: 0, y: 0, width, height }), source },
-    { type: 'group', items: paintDrawing({ ...resolved, frame: { ...frame, x, y, width: width * scale, height: height * scale } }, environmentFor(sheet, environment)), source },
-  ];
+  const { item, rect } = slideIn(presentation, slide, frame, environment), source: DrawingSource = { of: 'slide', shape: holder.id };
+  return [{ ...item, source }, { type: 'group', items: paintDrawing({ ...resolved, frame: { ...frame, ...rect } }, environmentFor(sheet, environment)), source }];
 }
 
-// ---- pages ----
-
-// Every slide that is shown, as LibreOffice and, unless told otherwise, PowerPoint print them.
-export const pages: Pages<Presentation> = function* (presentation, environment) {
-  for (const slide of presentation.slides) {
-    if (slide.hidden) continue;
-    const sheet = sheetOf(presentation, slide), { width, height } = sizeOfSheet(sheet);
-    yield { width, height, scene: paintSheet(sheet, environment), anchors: { [slide.id]: [0, 0] } };
-  }
-};
+// A slide as large as there is room for it, in the middle.
+export function slideIn(presentation: Presentation, slide: Slide, room: Rect, environment: SlideEnvironment): { readonly item: GroupItem; readonly rect: Rect } {
+  const { width, height } = presentation, scale = Math.min(room.width / width, room.height / height);
+  const rect = { x: room.x + (room.width - width * scale) / 2, y: room.y + (room.height - height * scale) / 2, width: width * scale, height: height * scale };
+  return { rect, item: { type: 'group', items: paintSlide(presentation, slide, environment), transform: [scale, 0, 0, scale, rect.x, rect.y], clip: rectPath({ x: 0, y: 0, width, height }) } };
+}

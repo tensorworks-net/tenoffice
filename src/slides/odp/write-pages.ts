@@ -10,6 +10,7 @@ import type { OdfOutput, StyleBook } from '../../core/odf/output.ts';
 import { plainLook } from '../../core/odf/resolve.ts';
 import { writeDrawing, type Place } from '../../core/odf/shapes-write.ts';
 import { writeShapeText } from '../../core/odf/text-write.ts';
+import { templateName } from '../../core/odf/table-styles.ts';
 import { themeFonts } from '../../core/odf/theme.ts';
 import type { XmlElement } from '../../core/package/xml.ts';
 import type { CharacterProps, ParagraphProps } from '../../core/text/properties.ts';
@@ -84,7 +85,8 @@ export class PageWriter {
 
   write(drawing: Drawing): XmlElement | undefined {
     const { layer = 'layout' } = this.#options, { placeholder } = drawing, at = { 'draw:layer': layer }, sheet = this.#sheet;
-    if (drawing.type === 'table' && drawing.table.style) this.#shared.tableStyles.add(drawing.table.style);
+    const template = drawing.type === 'table' && templateName(drawing.table);
+    if (template) this.#shared.tableStyles.add(template);
     if (!placeholder) return writeDrawing(resolveDrawing(drawing, sheet), this.target, { parent: this.#shared.standard.name, attributes: at });
     return drawing.type === 'shape' ? this.#placeholder(drawing, at) : writeDrawing(resolveDrawing(drawing, sheet), this.target, { parent: this.#shared.standard.name, attributes: { ...at, 'presentation:class': OBJECTS[drawing.type] ?? 'object', 'presentation:user-transformed': 'true' } });
   }

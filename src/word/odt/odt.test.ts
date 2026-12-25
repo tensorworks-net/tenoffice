@@ -117,6 +117,50 @@ test('drawings in the margins above and below stay there', async () => {
   expect((embedsIn(paragraphs(back)[0]) as InlineDrawing[]).map(({ anchor }) => anchor!.y)).toEqual([{ relativeTo: 'topMargin', align: 'center' }, { relativeTo: 'bottomMargin', align: 'center' }]);
 });
 
+test('the distance to the text has the room for a shadow in it, which only .docx says apart', async () => { // tdf142486_LeftMarginShadowLeft.docx
+  const shape: InlineDrawing = {
+    type: 'drawing', drawing: { type: 'shape', id: '1', frame: { x: 0, y: 0, width: 50, height: 30 }, geometry: { preset: 'rect' } }, anchor: { x: { relativeTo: 'column', offset: 0 }, y: { relativeTo: 'paragraph', offset: 0 }, wrap: 'square' },
+    margin: { top: 1, right: 2, bottom: 3, left: 4 }, overhang: { top: 0, right: 0, bottom: 0, left: 20 },
+  };
+  const back = await again(withBody([paragraph([embed(shape)])]));
+  expect((embedsIn(paragraphs(back)[0])[0] as InlineDrawing).margin).toEqual({ top: 1, right: 2, bottom: 3, left: 24 });
+});
+
+test('the glow of a group is that of its shapes, but not on top of each other', async () => { // tdf156902_GlowOnGroup.docx
+  const child = (id: string, x: number): Drawing => ({ type: 'shape', id, frame: { x, y: 0, width: 10, height: 10 }, geometry: { preset: 'rect' }, effects: {} }), box = { x: 0, y: 0, width: 40, height: 10 };
+  const glow = { radius: 5, color: { rgb: 'FF0000' } }, group: Drawing = { type: 'group', id: '1', frame: box, inner: box, effects: { glow }, children: [child('2', 0), child('3', 5), child('4', 30)] };
+  const back = await again(withBody([paragraph([embed({ type: 'drawing', drawing: group } as InlineDrawing)])])), { drawing } = embedsIn(paragraphs(back)[0])[0] as InlineDrawing;
+  expect(drawing.type === 'group' && drawing.children.map((one) => one.type === 'shape' && one.effects?.glow)).toEqual([glow, undefined, glow]);
+});
+
+test('a diagram keeps the room around its shapes', async () => { // shp-inline-shape-access.docx
+  const shapes = [{ type: 'shape', id: '2', frame: { x: 10, y: 20, width: 30, height: 10 }, geometry: { preset: 'rect' } }];
+  const diagram = { type: 'drawing', drawing: { type: 'diagram', id: '1', frame: { x: 0, y: 0, width: 100, height: 50 }, shapes } } as unknown as InlineDrawing;
+  const back = await again(withBody([paragraph([embed(diagram)])]));
+  expect((embedsIn(paragraphs(back)[0])[0] as InlineDrawing).drawing.frame).toMatchObject({ width: 100, height: 50 });
+});
+
+test('a place that is a share of the page is written in points', async () => { // TechnologyFax_TP10067041.dotx
+  const shape: InlineDrawing = {
+    type: 'drawing', drawing: { type: 'shape', id: '1', frame: { x: 0, y: 0, width: 50, height: 30 }, geometry: { preset: 'rect' } },
+    anchor: { x: { relativeTo: 'page', offset: 7, percent: 0.1 }, y: { relativeTo: 'margin', offset: 7, percent: 0.5 }, wrap: 'none', width: { relativeTo: 'margin', percent: 0.5 } },
+  };
+  const document = withBody([paragraph([embed(shape)])]), { width, height, marginLeft, marginRight, marginTop, marginBottom } = document.section, back = await again(document);
+  const { anchor, drawing } = embedsIn(paragraphs(back)[0])[0] as InlineDrawing;
+  expect([anchor!.x.offset, anchor!.y.offset, drawing.frame!.width].map((length) => Math.round(length!))).toEqual([width * 0.1, (height - marginTop - marginBottom) * 0.5, (width - marginLeft - marginRight) * 0.5].map(Math.round));
+});
+
+test('a share of the page or of the room in it is written, one of a side margin is not: it would become one of the page', async () => { // BusinessLetter_TP10067038.dotx
+  const wide = (relativeTo: string): InlineDrawing => ({
+    type: 'drawing', drawing: { type: 'shape', id: relativeTo, frame: { x: 0, y: 0, width: 50, height: 30 }, geometry: { preset: 'rect' } },
+    anchor: { x: { relativeTo: 'page', offset: 0 }, y: { relativeTo: 'page', offset: 0 }, wrap: 'none', width: { relativeTo, percent: 0.9 } },
+  });
+  const back = await again(withBody([paragraph(['page', 'margin', 'leftMargin'].map((relativeTo) => embed(wide(relativeTo))))]));
+  const drawings = embedsIn(paragraphs(back)[0]) as InlineDrawing[];
+  expect(drawings.map(({ anchor }) => anchor!.width)).toEqual([{ relativeTo: 'page', percent: 0.9 }, { relativeTo: 'margin', percent: 0.9 }, undefined]);
+  expect(drawings[2]!.drawing.frame!.width).toBeCloseTo(0.9 * 72); // but it is as wide as that share is
+});
+
 test('paragraphs in a cell stay in the text, whatever they say of a frame', async () => {
   const framed = paragraph('a', { frame: { x: { relativeTo: 'column', align: 'left' }, y: { relativeTo: 'paragraph', align: 'inline' }, wrap: 'around' } } as unknown as ParagraphProps);
   const table: Table = { type: 'table', block: true, props: {}, columns: [50], rows: [{ props: {}, cells: [{ props: {}, content: { blocks: [framed] } }] }] };

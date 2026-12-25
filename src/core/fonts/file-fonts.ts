@@ -75,6 +75,10 @@ interface Chosen {
   readonly words: WordWidths;
 }
 
+// Latin letters that a font may join with the next one, and all that the next one may be.
+const JOINING = 'fFtTcsgjQ', LETTERS = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ', MAY_JOIN = /[fFtTcsgjQ][a-zA-Z]/;
+const WITH_ACCENT = /[\u00c0-\u024f\u1e00-\u1fff]/, WITH_ACCENTS = new RegExp(WITH_ACCENT, 'g');
+
 // A part of a text in the font that has its characters.
 interface Part {
   readonly source: FaceSource;
@@ -92,6 +96,7 @@ class FontFiles implements FileFonts {
   private readonly chosen = new Map<string, Chosen | undefined>();
   private readonly standIns = new Map<string, Pick<Part, 'source' | 'face'> | undefined>();
   private readonly files = new WeakMap<FaceSource, FaceFile>();
+  private readonly joined = new Map<FaceFile, RegExp | false>();
 
   // `shared`: the fonts for every document, where these are for one. `byFamily` are then those that it brings, as far as
   // they have been asked for.
@@ -176,6 +181,29 @@ class FontFiles implements FileFonts {
     return [...new Set([main, ...this.split(text, font, chosen).filter(({ source }) => source !== chosen.source).map(({ source }) => source.families[0]!)])];
   }
 
+  written(text: string, font: Font, { features = [] }: TextOptions = {}): string {
+    const chosen = this.choose(font), apart = features.includes('-liga') && MAY_JOIN.test(text);
+    if (!chosen || (!apart && !WITH_ACCENT.test(text))) return text;
+    return this.split(text, font, chosen).map(({ face, from, to }) => {
+      const part = text.slice(from, to).replace(WITH_ACCENTS, (letter) => {
+        const parts = letter.normalize('NFD');
+        return !face.glyph(letter.codePointAt(0)!) && Array.from(parts).every((each) => face.glyph(each.codePointAt(0)!)) ? parts : letter;
+      }), joined = apart ? this.joinedBy(face) : undefined;
+      return joined ? part.replace(joined, '$&\u200c') : part;
+    }).join('');
+  }
+
+  // Finds the letters that a font joins with the next one. Asked of pairs: what joins three joins two of them as well.
+  private joinedBy(face: FaceFile): RegExp | undefined {
+    let joined = this.joined.get(face);
+    if (joined === undefined) {
+      const found = Array.from(JOINING, (first) => [first, Array.from(LETTERS).filter((next) => face.shape(first + next).length < 2).join('')])
+        .filter(([, nexts]) => nexts).map(([first, nexts]) => `${first}(?=[${nexts}])`);
+      this.joined.set(face, (joined = found.length ? new RegExp(found.join('|'), 'g') : false));
+    }
+    return joined || undefined;
+  }
+
   shape(text: string, font: Font, options: TextOptions = {}): GlyphRun[] {
     const chosen = this.choose(font);
     if (!chosen) return [];
@@ -245,9 +273,9 @@ class FontFiles implements FileFonts {
     return parts;
   }
 
-  // The file of a font that has these characters.
+  // The file of a font that has these characters: whole ones in any of its files go before those put together in this one.
   private partOf(source: FaceSource, char: string): Pick<Part, 'source' | 'face'> | undefined {
-    const file = this.load(source), face = hasAll(file, char) ? file : source.part?.(char);
+    const file = this.load(source), face = hasWhole(file, char) ? file : source.part?.(char) ?? (hasAll(file, char) ? file : undefined);
     return face && { source, face };
   }
 
@@ -305,16 +333,21 @@ class Embedded {
 const wantsPicture = (char: string): boolean => char.includes('\ufe0f') && char.length > 1 && !/^[\d#*]/.test(char);
 
 const ACCENTED = /^\P{M}\p{M}+$/u;
-// Whether a font can show characters that belong together, if need be put together or taken apart: š from s and its accent,
-// as browsers do.
+// Whether a font can show characters that belong together, as they are or put together.
+export function hasWhole(file: Pick<FaceFile, 'glyph'>, letter: string): boolean {
+  const whole = letter.normalize('NFC');
+  return has(file, letter) || (whole !== letter && has(file, whole));
+}
+
+// The same, or else taken apart: š from s and its accent, as browsers do.
 export function hasAll(file: Pick<FaceFile, 'glyph'>, letter: string): boolean {
-  const has = (text: string): boolean => {
-    for (const char of text) { const code = char.codePointAt(0)!; if (!file.glyph(code) && !isIgnorable(code)) return false; }
-    return true;
-  };
-  if (has(letter)) return true;
-  const whole = letter.normalize('NFC'), apart = letter.normalize('NFD');
-  return (whole !== letter && has(whole)) || (apart !== letter && ACCENTED.test(apart) && has(apart));
+  const apart = letter.normalize('NFD');
+  return hasWhole(file, letter) || (apart !== letter && ACCENTED.test(apart) && has(file, apart));
+}
+
+function has(file: Pick<FaceFile, 'glyph'>, text: string): boolean {
+  for (const char of text) { const code = char.codePointAt(0)!; if (!file.glyph(code) && !isIgnorable(code)) return false; }
+  return true;
 }
 
 const averages = new WeakMap<FaceFile, number>();

@@ -2,7 +2,7 @@
 // theme, newer shapes, effects) is there in the nearest way they have, and in full in the DrawingML beside it.
 import type { Color, ColorContext } from '../../color.ts';
 import { withBackdrop } from '../../drawing/backdrop.ts';
-import type { Drawing, Fill, Frame, Group } from '../../drawing/model.ts';
+import type { Drawing, Fill, Frame, Group, TextBody } from '../../drawing/model.ts';
 import type { Theme } from '../../drawing/theme.ts';
 import { fromEmu } from '../../units.ts';
 import { bytes, concat, writeContainer, writeRecord } from '../records.ts';
@@ -29,8 +29,9 @@ export interface ArtWriteHost {
   // Puts DrawingML beside the shapes: that of the drawing it gives, or what it has written itself.
   metro?(drawing: Drawing): Drawing | Uint8Array | undefined;
   // With this only beside those of which the old properties do not say everything: what the numbers of the scheme mean,
-  // and whether the application's records say all of a shape's text and, if it is no child, its place.
-  readonly enough?: { scheme(index: number): Color | undefined; text(drawing: Drawing, child: boolean): boolean };
+  // and whether the application's records say all of a shape's text and, if it is no child, its place. `body` is what its
+  // texts are like without anything saying so.
+  readonly enough?: { scheme(index: number): Color | undefined; text(drawing: Drawing, child: boolean): boolean; readonly body?: TextBody };
 }
 
 // ---- numbers of shapes ----
@@ -150,7 +151,7 @@ function writeOne(given: Drawing, writing: Writing, child: boolean): Uint8Array 
   if (connector) writing.joined.push({ connector: id, ...connector });
   const flags = ([child && 'child', frame.flipH && 'flipH', flipV && 'flipV', connector && 'connector', 'anchored', 'typed', drawing.type === 'object' && 'ole'] as const).filter((flag) => flag !== false && flag !== undefined);
   const all = { ...turned, ...props, ...host.props?.(given) };
-  const needed = host.metro && !writing.described && !(host.enough?.text(given, child) && isEnough(given, { type, flags, props: all, box: anchor }, host.enough.scheme));
+  const needed = host.metro && !writing.described && !(host.enough?.text(given, child) && isEnough(given, { type, flags, props: all, box: anchor }, host.enough.scheme, host.enough.body));
   const metro = needed ? metroOf(host, given, (known) => writeMetro(filled(known, writing.groupFill), host.pictures.media, all)) : undefined;
   return writeContainer(SP_CONTAINER, [
     shapeRecord(id, type, flags), ...writeTables({ ...all, ...(metro && { metroBlob: metro }) }),

@@ -1,0 +1,115 @@
+// What has to be said and is not in the document. A table, so that an application can bring that of another language.
+import type { PlotType } from '../chart/model.ts';
+
+export interface AccessWords {
+  readonly page: (number: string) => string;
+  readonly slide: (number: number, title: string) => string;
+  readonly slideRole: string;              // what a slide is called instead of a group
+  readonly header: string;
+  readonly footer: string;
+  readonly footnote: (number: string) => string;
+  readonly endnote: (number: string) => string;
+  readonly footnotes: string;
+  readonly speakerNotes: string;
+  readonly comments: string;
+  readonly comment: (author: string, about: string) => string;
+  readonly resolved: string;
+  readonly inserted: (author: string) => string;
+  readonly deleted: (author: string) => string;
+  readonly moved: (author: string) => string;
+  readonly table: string;
+  readonly things: Readonly<Record<Thing, string>>;
+  readonly unnamed: (thing: string, inside: string) => string; // a diagram, and the first of what it says
+  readonly placeholder: (what: string) => string;
+  readonly field: string;
+  readonly checkbox: string;
+  readonly choice: string;
+  readonly chart: ChartWords;
+  readonly context: ContextWords;
+}
+
+export type Thing = 'picture' | 'video' | 'audio' | 'shape' | 'line' | 'chart' | 'diagram' | 'object' | 'ink' | 'group' | 'art' | 'control' | 'textBox' | 'equation';
+
+export interface ChartWords {
+  readonly kinds: Readonly<Record<PlotType, string>>;
+  readonly horizontal: string;             // instead of 'bar', for bars that lie
+  readonly stacked: (kind: string) => string;
+  readonly combined: (kinds: readonly string[]) => string;
+  readonly titled: (kind: string, title: string) => string;
+  readonly about: (series: readonly string[], more: number) => string;
+  readonly along: (first: string, last: string, count: number) => string;
+  readonly between: (series: string, lowest: string, highest: string) => string;
+  readonly empty: string;
+}
+
+// For what changes around the caret, see announce.ts.
+export interface ContextWords {
+  readonly heading: (level: number) => string;
+  readonly list: (count: number) => string;
+  readonly item: (level: number, position: number, count: number) => string;
+  readonly table: (rows: number, columns: number) => string;
+  readonly cell: (row: number, column: number) => string;
+  readonly link: string;
+  readonly commented: string;
+  readonly leaving: (what: string) => string;
+  readonly out: Readonly<Record<'table' | 'list' | 'link' | 'header' | 'footer' | 'note' | 'group' | 'marked', string>>;
+  readonly selected: (what: string) => string;
+  readonly size: (width: number, height: number) => string; // in points
+  readonly checked: string;
+  readonly unchecked: string;
+  readonly blank: string;
+}
+
+const of = (what: string) => (author: string): string => (author ? `${what} by ${author}` : what);
+const joined = (parts: readonly string[]): string => (parts.length < 2 ? parts.join('') : `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}`);
+
+export const ENGLISH: AccessWords = {
+  page: (number) => `Page ${number}`,
+  slide: (number, title) => (title ? `Slide ${number}: ${title}` : `Slide ${number}`),
+  slideRole: 'slide',
+  header: 'Header', footer: 'Footer',
+  footnote: (number) => `Footnote ${number}`, endnote: (number) => `Endnote ${number}`, footnotes: 'Footnotes',
+  speakerNotes: 'Speaker notes',
+  comments: 'Comments',
+  comment: (author, about) => `${author ? `Comment by ${author}` : 'Comment'}${about ? ` on “${about}”` : ''}`,
+  resolved: 'resolved',
+  inserted: of('Inserted'), deleted: of('Deleted'), moved: of('Moved'),
+  table: 'Table',
+  things: {
+    picture: 'Picture', video: 'Video', audio: 'Sound', shape: 'Shape', line: 'Line', chart: 'Chart', diagram: 'Diagram', object: 'Embedded object', ink: 'Drawing by hand', group: 'Group',
+    art: 'Decorative text', control: 'Control', textBox: 'Text box', equation: 'Equation',
+  },
+  unnamed: (thing, inside) => (inside ? `${thing}: ${inside}` : thing),
+  placeholder: (what) => `Empty placeholder: ${what}`,
+  field: 'Text field', checkbox: 'Checkbox', choice: 'List to choose from',
+  chart: {
+    kinds: {
+      bar: 'Column chart', line: 'Line chart', area: 'Area chart', pie: 'Pie chart', doughnut: 'Doughnut chart', ofPie: 'Pie chart with a part taken out', scatter: 'Scatter chart', bubble: 'Bubble chart',
+      radar: 'Radar chart', stock: 'Stock chart', surface: 'Surface chart', waterfall: 'Waterfall chart', treemap: 'Treemap', sunburst: 'Sunburst chart', histogram: 'Histogram', paretoLine: 'Pareto chart',
+      boxWhisker: 'Box and whisker chart', funnel: 'Funnel chart', map: 'Map',
+    },
+    horizontal: 'Bar chart',
+    stacked: (kind) => `Stacked ${kind.charAt(0).toLowerCase()}${kind.slice(1)}`,
+    combined: (kinds) => `Combined chart: ${joined(kinds.map((kind) => kind.toLowerCase()))}`,
+    titled: (kind, title) => `${kind}: ${title}`,
+    about: (series, more) => joined(more ? [...series, `${more} more`] : series),
+    along: (first, last, count) => (count > 1 ? `${first} to ${last}` : first),
+    between: (series, lowest, highest) => (lowest === highest ? `${series}: ${lowest}` : `${series}: from ${lowest} to ${highest}`),
+    empty: 'without data',
+  },
+  context: {
+    heading: (level) => `heading level ${level}`,
+    list: (count) => `list with ${count} ${count === 1 ? 'item' : 'items'}`,
+    item: (level, position, count) => `${position} of ${count}${level > 1 ? `, level ${level}` : ''}`,
+    table: (rows, columns) => `table with ${rows} ${rows === 1 ? 'row' : 'rows'} and ${columns} ${columns === 1 ? 'column' : 'columns'}`,
+    cell: (row, column) => `row ${row} column ${column}`,
+    link: 'link',
+    commented: 'has a comment',
+    leaving: (what) => `out of ${what}`,
+    out: { table: 'table', list: 'list', link: 'link', header: 'header', footer: 'footer', note: 'note', group: 'text box', marked: 'comment' },
+    selected: (what) => `${what}, selected`,
+    size: (width, height) => `${Math.round(width)} by ${Math.round(height)} points`,
+    checked: 'checked', unchecked: 'not checked',
+    blank: 'blank',
+  },
+};

@@ -2,8 +2,8 @@
 import { applyAll, chain, type Op } from '../../core/document/op.ts';
 import { newId } from '../../core/document/patch.ts';
 import { formatOf, internFormat, mergeFormat } from '../format.ts';
-import { tableArea } from '../formula/compile.ts';
 import { parseTable } from '../formula/parse.ts';
+import { tableArea } from '../formula/table-area.ts';
 import { rewrite } from '../formula/tokens.ts';
 import { MAX_ROWS, type CellRange } from '../grid.ts';
 import { tableFormats } from '../layout/styles/tables.ts';
@@ -15,7 +15,7 @@ import { readFormula } from './formulas.ts';
 import { nameProblem } from './names.ts';
 import { regionOf } from './region.ts';
 import {
-  wholesIn, cellWith, contentOf, heightOf, nothing, putCells, select, selected, valuesOf, widthOf, type CellChange,
+  cellWith, contentOf, heightOf, isIn, nothing, putCells, select, selected, valuesOf, wholesIn, widthOf, type CellChange,
   type EditContext, type SheetCommand, type SheetSelection,
 } from './selection.ts';
 import { insertCells } from './structure.ts';
@@ -253,7 +253,26 @@ export function renameTable(workbook: Workbook, selection: SheetSelection, name:
   };
 }
 
-// The cells stay as they look, and formulas that called the table name its cells.
+// Takes a table off its cells. Formulas that called it name the cells.
+export function withoutTable(workbook: Workbook, index: number, here: TableHere): Op[] {
+  const { table, range } = here, sheet = workbook.sheets[index]!;
+  return [
+    ...rewriteFormulas(workbook, (formula, at) => rewrite(formula, ({ type, text }) => {
+      if (type !== 'table' && !(type === 'name' && sameName(text, table.name))) return text;
+      const node = type === 'name' ? { type: 'table' as const, table: table.name, parts: [] } : parseTable(text);
+      const isInside = at.sheet === index && ((at.row !== undefined && isIn(range, at.row, at.column)) || at.table === here.item);
+      if (node.table === undefined ? !isInside : !sameName(node.table, table.name)) return text;
+      const isRow = node.parts.includes('#This Row'), area = tableArea(node, table, { sheet: index, ...range }, at.row ?? here.data.top);
+      if (!area) return '#REF!';
+      const { from, to } = areaOf(area, true, at.sheet === index ? undefined : { sheet: sheet.name });
+      const prefix = at.sheet === index ? {} : { sheet: { sheet: sheet.name } };
+      return areaName({ from: { ...from, fixedRow: !isRow }, ...(to && { to: { ...to, fixedRow: !isRow } }), ...prefix });
+    })),
+    { path: ['sheets', index, 'tables'], at: here.item, remove: 1, insert: [] },
+  ];
+}
+
+// The cells stay as they look.
 export function convertToRange(workbook: Workbook, selection: SheetSelection): SheetCommand {
   const { index, sheet, active } = selected(workbook, selection), here = tableAt(sheet, active);
   if (!here) return nothing(selection);
@@ -266,19 +285,6 @@ export function convertToRange(workbook: Workbook, selection: SheetSelection): S
       }
     }
   }
-  return chain(workbook, selection,
-    () => ({ ops: [...unfiltered(index, sheet, table.filter), ...putCells(index, sheet, cells)], selection }),
-    (book) => ({ ops: rewriteFormulas(book, (formula, at) => rewrite(formula, ({ type, text }) => {
-      if (type !== 'table' && !(type === 'name' && sameName(text, table.name))) return text;
-      const node = type === 'name' ? { type: 'table' as const, table: table.name, parts: [] } : parseTable(text);
-      const isInside = at.sheet === index && at.row !== undefined && at.row >= range.top && at.row <= range.bottom &&
-        at.column >= range.left && at.column <= range.right;
-      if (node.table === undefined ? !isInside && at.table !== here.item : !sameName(node.table, table.name)) return text;
-      const isRow = node.parts.includes('#This Row'), area = tableArea(node, table, { sheet: index, ...range }, at.row ?? here.data.top);
-      if (!area) return '#REF!';
-      const { from, to } = areaOf(area, true, at.sheet === index ? undefined : { sheet: sheet.name });
-      const prefix = at.sheet === index ? {} : { sheet: { sheet: sheet.name } };
-      return areaName({ from: { ...from, fixedRow: !isRow }, ...(to && { to: { ...to, fixedRow: !isRow } }), ...prefix });
-    })), selection }),
-    () => ({ ops: [{ path: ['sheets', index, 'tables'], at: here.item, remove: 1, insert: [] }], selection }));
+  const looking = putCells(index, sheet, cells), shown = unfiltered(index, sheet, table.filter);
+  return { ops: [...looking, ...shown, ...withoutTable(applyAll(workbook, looking), index, here)], selection };
 }

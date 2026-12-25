@@ -1,5 +1,7 @@
 // Files of the versions before Excel 97.
 import { expect, test } from 'vitest';
+import type { Writer } from '../../core/ole/biff/bytes.ts';
+import { C } from '../../core/ole/chart/records.ts';
 import { plainText } from '../../core/text/text.ts';
 import type { Sheet, Workbook } from '../model.ts';
 import { xls } from './index.ts';
@@ -96,6 +98,27 @@ test('Excel 95: an object says all of itself in one record', async () => {
   });
   expect(found!.drawing.type === 'shape' && found!.drawing.text?.blocks).toHaveLength(1);
   expect([found!.printed, found!.move]).toEqual([undefined, 'absolute']);
+});
+
+test('Excel 95: a chart without a frame has the background of its object', async () => {
+  const node = (type: number, write: (out: Writer) => void, ...inside: readonly TestRecord[]): readonly TestRecord[] =>
+    [[type, write], ...(inside.length ? [[C.Begin, () => {}], ...inside, [C.End, () => {}]] as const : [])];
+  const sized = (count: number) => (out: Writer): Writer => out.zeros(count);
+  const { sheets: [sheet] } = await five(
+    [0x5d, (out) => {
+      out.u32(1).u16(5).u16(3).u16(0x0611);                   // a chart, number 3
+      for (const part of [1, 512, 2, 128, 3, 0, 4, 0]) out.u16(part);
+      out.u16(0).zeros(6).bytes([24, 13, 1, 0]).bytes([10, 0, 1, 0]).u16(0).zeros(18); // yellow, with a red line
+    }],
+    [0x809, (out) => out.u16(0x500).u16(0x20).u16(0).u16(0)],
+    ...node(C.Chart, (out) => out.u32(0).u32(0).u32(400 * 65536).u32(300 * 65536),
+      ...node(C.Series, sized(8), [C.BRAI, (out) => out.u8(1).u8(1).zeros(6)], [C.SerToCrt, sized(2)]),
+      ...node(C.AxisParent, sized(18), ...node(C.ChartFormat, sized(20), [C.Bar, (out) => out.u16(0).u16(150).u16(0)]))),
+    END,
+  );
+  expect(sheet!.drawings).toMatchObject([{ drawing: { type: 'chart', chart: { area: {
+    fill: { type: 'solid', color: { rgb: 'FFFF00' } }, line: { fill: { type: 'solid', color: { rgb: 'FF0000' } } },
+  } } } }]);
 });
 
 test('Excel 95: a long note goes on in more records, which have no place', async () => {

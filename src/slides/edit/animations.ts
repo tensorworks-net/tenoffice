@@ -1,5 +1,6 @@
 // Animations as people think of them: a list, in which each plays at a click, with the one before it, or after that (timing.ts
 // has the tree that they are in). What there is to choose from is in `slides/edit/effects`.
+import { entryOf } from '../../core/entries.ts';
 import { Draft, drawingAt, newNumber, type DrawingSelection, type Place } from '../../core/drawing/edit/index.ts';
 import type { DiagramFrame, Drawing } from '../../core/drawing/model.ts';
 import type { Edit, Path } from '../../core/document/op.ts';
@@ -35,7 +36,7 @@ const CLASS_OF = Object.fromEntries(Object.entries(CLASSES).map(([name, own]) =>
 export function animationsOf(presentation: Presentation, sheet: Path): Animation[] {
   const at = [...sheet, 'timing'], timing = new Draft(presentation).get<Timing>(at);
   return sequencesIn(timing, at).flatMap(({ path, node: sequence }) => effectsIn(sequence, path).map(({ path, node }): Animation => {
-    const target = targetOf(node), effectClass = CLASS_OF[node.preset?.class ?? ''], clicked = sequence.nodeType === 'interactiveSeq' ? sequence.start?.[0]?.target?.shape : undefined;
+    const target = targetOf(node), effectClass = entryOf(CLASS_OF, node.preset?.class ?? ''), clicked = sequence.nodeType === 'interactiveSeq' ? sequence.start?.[0]?.target?.shape : undefined;
     return {
       path, node, trigger: triggerOf(node), delay: delayOf(node), duration: once(node), ...(target?.shape !== undefined && { shape: target.shape }),
       ...(target?.paragraphs && { paragraphs: target.paragraphs }), ...(target?.part && { part: target.part }), ...(clicked !== undefined && { clicked }), ...(effectClass && { effectClass }),

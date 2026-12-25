@@ -4,8 +4,8 @@ import { parseCell } from '../refs.ts';
 import { PENDING, type SheetValues, type Stored } from './cells.ts';
 import type { Program } from './compile.ts';
 import { eachCell } from './formulas.ts';
-import type { Formula } from './graph.ts';
-import { type Area, Matrix, VALUE, type Value } from './values.ts';
+import { type Formula, Needs } from './graph.ts';
+import { type Area, Matrix, REF, VALUE, type Value } from './values.ts';
 
 const OPERATIONS = 'MULTIPLE.OPERATIONS';
 
@@ -16,7 +16,7 @@ export interface WhatIfHost {
   read(sheet: number, row: number, column: number): Value;
   formulaIn(sheet: number, row: number, column: number): Formula | undefined;
   usersOf(sheet: number, row: number, column: number): Iterable<Formula>;
-  attempt(formula: Formula): { readonly value: (row: number, column: number) => Value } | { readonly needs: readonly Formula[] };
+  attempt(formula: Formula): Needs | ((row: number, column: number) => Value); // what it would put into its cells
 }
 
 export function tableProgram(formula: Formula, host: WhatIfHost): Program {
@@ -25,11 +25,12 @@ export function tableProgram(formula: Formula, host: WhatIfHost): Program {
     const cell = name === undefined ? undefined : parseCell(name);
     return cell && { sheet, top: cell.row, left: cell.column, bottom: cell.row, right: cell.column };
   };
-  const row = cellOf(formula.table!.rowInput), column = cellOf(formula.table!.columnInput);
+  const { rowInput, columnInput } = formula.table!, row = cellOf(rowInput), column = cellOf(columnInput);
+  const isLost = (rowInput !== undefined && !row) || (columnInput !== undefined && !column); // the input was deleted
   const edges: Area[] = [{ sheet, top: top - 1, left: left - 1, bottom: top - 1, right }, { sheet, top: top - 1, left: left - 1, bottom, right: left - 1 }];
   const areas = [...edges, row, column].filter((area) => area !== undefined && area.top >= 0 && area.left >= 0) as Area[];
   return {
-    run: () => (top < 1 || left < 1 || !(row || column) ? VALUE : whatIf(formula, row, column, host)),
+    run: () => (isLost ? REF : top < 1 || left < 1 || !(row || column) ? VALUE : whatIf(formula, row, column, host)),
     precedents: [() => areas], volatile: false, foreign: false, position: false, functions: new Set(),
   };
 }
@@ -75,15 +76,15 @@ function demand(sheet: number, row: number, column: number, host: WhatIfHost): V
   while (stack.length) {
     const formula = stack.at(-1)!, values = host.sheets[formula.sheet]!;
     if (values.get(formula.row, formula.column) === PENDING) {
-      const tried = host.attempt(formula);
-      if ('needs' in tried) {
+      const value = host.attempt(formula);
+      if (value instanceof Needs) {
         waiting.add(formula);
-        if (!tried.needs.some((one) => waiting.has(one))) {
-          stack.push(...tried.needs);
+        if (!value.formulas.some((one) => waiting.has(one))) {
+          for (const one of value.formulas) stack.push(one);
           continue;
         }
       }
-      eachCell(formula.area, (r, c) => values.set(r, c, 'needs' in tried ? 0 : tried.value(r, c))); // 0: it is in a circle
+      eachCell(formula.area, (r, c) => values.set(r, c, value instanceof Needs ? 0 : value(r, c))); // 0: it is in a circle
     }
     waiting.delete(formula);
     stack.pop();

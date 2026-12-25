@@ -164,3 +164,8 @@ test('letters are filled, outlined and lit as shapes are', () => { // WordArt, a
   expect(style.stroke).toMatchObject({ width: 2, cap: 'round', dash: expect.any(Array) });
   expect(typeof style.effects === 'function' && style.effects(place)).toHaveLength(1);
 });
+
+test('where a link leads goes along to the page, without what only an editor asks for', () => {
+  expect(look(documentWith({}), { link: { url: 'https://example.com', tooltip: 'Go' } }).style.link).toEqual({ url: 'https://example.com' });
+  expect(look(documentWith({}), {}).style).not.toHaveProperty('link');
+});

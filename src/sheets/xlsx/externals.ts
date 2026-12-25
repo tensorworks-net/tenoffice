@@ -48,7 +48,7 @@ export function readExternal(
   });
   return {
     ...(target && { target }),
-    sheets: sheets.map((name, i) => ({ name, cells: readCells(data.get(i)) })),
+    sheets: sheets.map((name, i) => ({ name, cells: readCells(data.get(i)), ...(isYes(attribute(data.get(i), 'refreshError')) && { lost: true }) })),
     ...(names.length && { names }),
     ...keepText(rest),
   };
@@ -79,7 +79,7 @@ export function writeExternal(
   const kept = extra === undefined ? undefined : restore(extra);
   if (kind === 'dde' || kind === 'ole') return child(kept, 'x:externalLink');
   const id = attribute(child(kept, 'x:externalLink', 'x:externalBook'), 'r:id') || relate(target ?? '');
-  const sets = sheets.map(({ cells }, sheetId) => {
+  const sets = sheets.map(({ cells, lost }, sheetId) => {
     const rows = new Map<number, XmlElement[]>();
     for (const [name, value] of Object.entries(cells)) {
       const row = parseCell(name)?.row ?? 0,
@@ -96,7 +96,7 @@ export function writeExternal(
     }
     return xml(
       'x:sheetData',
-      { sheetId },
+      { sheetId, refreshError: lost && 1 },
       [...rows].sort(([a], [b]) => a - b).map(([row, list]) => xml('x:row', { r: row + 1 }, list)),
     );
   });

@@ -9,7 +9,8 @@ const own = (anchor: Partial<Anchor>): InlineDrawing => ({
   anchor: { x: { relativeTo: 'page', offset: 70 }, y: { relativeTo: 'page', offset: 5 }, wrap: 'none', inCell: false, ...anchor },
 });
 const table = (...cells: Block[][]): Table => ({
-  type: 'table', block: true, props: { layout: 'fixed' }, columns: cells.map(() => 40), rows: [{ props: {}, cells: cells.map((blocks) => ({ props: {}, content: richText(blocks) })) }],
+  type: 'table', block: true, props: { layout: 'fixed' }, columns: cells.map(() => 40),
+  rows: [{ props: {}, cells: cells.map((blocks) => ({ props: {}, content: richText(blocks) })) }],
 }) as never;
 // Where the drawings of a document are on the first page.
 const places = (block: Block, mode: string): string[] => {
@@ -26,8 +27,9 @@ test('a drawing in a cell can be placed on the page, in documents of before Word
 
 test('a drawing at the bottom of a cell waits for the height of its row', () => {
   const at = (y: Anchor['y'], valign = 'top'): string[] => {
-    const cells = table([paragraph('x'), paragraph('x'), paragraph('x')], [paragraph([embedded(own({ x: { relativeTo: 'column', offset: 0 }, y, inCell: true })), run('y')])]);
-    return places({ ...cells, rows: [{ props: {}, cells: [cells.rows[0]!.cells[0]!, { ...cells.rows[0]!.cells[1]!, props: { verticalAlign: valign } }] }] } as never, '15');
+    const floating = embedded(own({ x: { relativeTo: 'column', offset: 0 }, y, inCell: true })), three = [paragraph('x'), paragraph('x'), paragraph('x')];
+    const made = table(three, [paragraph([floating, run('y')])]), [high, low] = made.rows[0]!.cells;
+    return places({ ...made, rows: [{ props: {}, cells: [high, { ...low, props: { verticalAlign: valign } }] }] } as never, '15');
   };
   const y = (one: string[]): string => one[0]!.split(',')[1]!;
   expect(y(at({ relativeTo: 'page', align: 'bottom' }))).toBe('40'); // of a row from 20 to 50, itself 10 high

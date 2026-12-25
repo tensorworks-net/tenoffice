@@ -79,7 +79,7 @@ that it made of the first slide: `tools/drawing/thumbnails.ts --app ppt` puts ou
 - [x] Diagrams (SmartArt): kept from .pptx, with the shapes for older programs
 - [x] Links on shapes and text: to addresses, files, slides, shows, the next and the last one, programs, macros; when clicked or, for shapes, pointed at; tips
 - [~] Links on text when pointed at are not written; sounds of actions neither
-- [x] Embedded documents with their picture and data; linked ones by their picture `[r]`
+- [x] Embedded documents with their picture, data, program and what that calls them; linked ones by their picture `[r]`
 - [x] Charts: those of Microsoft Graph and Excel are read into our chart model from the data in the object, and drawn from the picture in the file
 - [~] Charts of a .pptx are written as shapes with their DrawingML beside them. PowerPoint 2007 and later see a chart, older versions and LibreOffice the shapes
 - [~] Controls (ActiveX): their picture `[r]`
@@ -92,6 +92,7 @@ that it made of the first slide: `tools/drawing/thumbnails.ts --app ppt` puts ou
 - [x] Animations since PowerPoint 2002: the whole tree of times, conditions, effects, targets and builds; the newest version of it when written by 2007 and later
 - [~] Animations of PowerPoint 97 and 2000 `[r]`: effect, order, times and text by paragraph become what newer versions make of them: the same as LibreOffice's on 831 of 900
   slides of 38 files, and by the specification on the rest. Written files have only the tree, so PowerPoint 97 and 2000 show no animation
+- [-] That a slide does not show the animations of its master: no place for it. The writer says so if the master has some
 - [x] Sounds in the file (WAV, AIFF), videos and sounds outside of it
 - [~] Videos in a .pptx: PowerPoint 2010 and later find them in the DrawingML; older versions see their picture
 - [-] MP3 and other kinds of sound are left out with a warning: there is no place for them. Tracks of a CD are read as their picture

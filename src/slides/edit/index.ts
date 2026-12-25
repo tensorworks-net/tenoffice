@@ -34,7 +34,8 @@ export { CLASSES, type Effect, type EffectClass, type EffectOptions, type Way } 
 export { explicit } from './explicit.ts';
 export { fits } from './fits.ts';
 export { footersOf, setFooters, setNotesFooters, type FooterChange } from './footers.ts';
-export { notesOf, notesPath, openNotes, removeNotes, setNotes } from './notes.ts';
+export { notesOf } from '../resolve/index.ts';
+export { notesPath, openNotes, removeNotes, setNotes } from './notes.ts';
 export { insertOutline, joinSlide, outlineOf, outlineText, setOutline, slidesFromOutline, splitSlide, type OutlineSlide } from './outline.ts';
 export { copyText, pasteIntoText, pastePicture, pasteText } from './paste-in.ts';
 export { applyDesign, pasteDrawings, pasteSlides, type PasteOptions } from './paste.ts';

@@ -287,3 +287,40 @@ test('columns get as wide as what is in them, if one can measure', () => {
   expect(width(done(data, createPivot(data, at, wanted, { fonts })))).toBeGreaterThan(20);
   expect(width(done(data, createPivot(data, at, { ...wanted, options: { fitsColumns: undefined } }, { fonts })))).toBeUndefined();
 });
+
+test('fewer values than before', () => {
+  const before = made({ rows: ['Region', { values: true }], values: ['Price', 'Pieces'] });
+  expect(cells(done(before, changePivot(before, at, { rows: ['Region'], values: ['Pieces'] })))).toEqual([
+    ['Row Labels', 'Sum of Pieces'], ['North', 9], ['South', 6], ['Grand Total', 15],
+  ]);
+});
+
+test('sorted by a value that is new', () => {
+  const before = made({ rows: ['Region'], values: ['Price', 'Pieces'] });
+  const after = changePivot(before, at, {
+    rows: [{ field: 'Region', sort: 'ascending', sortBy: 1 }],
+    values: ['Pieces', { field: 'Price', function: 'max' }],
+  });
+  expect(cells(done(before, after))).toEqual([
+    ['Row Labels', 'Sum of Pieces', 'Max of Price'], ['South', 6, 40], ['North', 9, 50], ['Grand Total', 15, 50],
+  ]);
+});
+
+test('an item above the table is spelled as in the data, and forgotten when the field goes elsewhere', () => {
+  const before = made({ rows: ['Item'], pages: [{ field: 'Region', selected: 'NORTH' }], values: ['Price'] });
+  expect(cells(before)[0]).toEqual(['Region', 'North']);
+  expect(cells(done(before, changePivot(before, at, { rows: ['Region'], pages: [] })))).toEqual([
+    ['Row Labels', 'Sum of Price'], ['North', 90], ['South', 60], ['Grand Total', 150],
+  ]);
+});
+
+test('items with equal totals stay where they are', () => {
+  const changed = enterValue(data, select(1, 'D3'), '50').ops, before = made(
+    { rows: [{ field: 'Region', sort: 'descending', sortBy: 0, blankLine: true }, 'Item'], values: ['Price'] },
+    applyAll(data, changed),
+  );
+  expect(cells(before).map(([region]) => region)).toEqual([
+    'Row Labels', 'North', 'Coffee', 'Tea', '', 'South', 'Coffee', 'Tea', '', 'Grand Total',
+  ]);
+  expect(refreshPivot(before, at).ops).toEqual([]);
+});

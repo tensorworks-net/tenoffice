@@ -30,7 +30,7 @@ export interface Section {
   readonly chinese?: 1 | 2 | 3; // as [DBNum1] says: 一二三, 壹貳參, １２３, or
   readonly native?: number; // as LibreOffice's [NatNum1] says
   readonly firstYear?: boolean; // the first year of an era is 元年
-  readonly refused?: boolean; // Excel does not take it: an n or t means nothing without quotes. Files have such codes all the same
+  readonly refused?: boolean; // Excel does not take it: an n without quotes, a t before a point. Files have such codes all the same
 }
 
 export interface NumberCode {
@@ -75,6 +75,7 @@ const TOKEN = new RegExp(
   ].join('|'),
   'giu',
 );
+const REFUSED = /^(?:n|t+\.)/i;
 const SIGNS = { '.': 'point', ',': 'comma', '%': 'percent', '/': 'slash', '@': 'text' } as const;
 
 function parseSection(source: string): Section {
@@ -84,12 +85,12 @@ function parseSection(source: string): Section {
     section.digits = 0x0d;
     source = source.slice(1);
   }
-  for (const { groups = {} } of source.matchAll(TOKEN)) {
+  for (const { groups = {}, index } of source.matchAll(TOKEN)) {
     const { quoted, escaped, pad, fill, bracket, half, calendar, exponent, date, digit, denominator, sign, other } = groups;
     if (quoted !== undefined) parts.push({ type: 'literal', text: quoted.replace(/^"|"$/g, '') });
     else if (escaped !== undefined || other !== undefined) {
       parts.push({ type: 'literal', text: (escaped ?? other)! });
-      if (other && /[nt]/i.test(other)) section.refused = true;
+      if (other && REFUSED.test(source.slice(index))) section.refused = true;
     }
     else if (pad !== undefined) parts.push({ type: 'pad', text: pad });
     else if (fill !== undefined) parts.push({ type: 'fill', text: fill });

@@ -1,5 +1,6 @@
 // Shaping scripts whose syllables need no more than two things: features that make forms of the letters below and beside
 // each other, and vowels that are typed after the letter and stand before it. Tibetan, Javanese and their relatives.
+import { entryOf } from '../entries.ts';
 import { SYLLABLE_FORMS, type SyllableShaper } from './indic.ts';
 import type { ShapedGlyph } from './lookups.ts';
 
@@ -20,7 +21,7 @@ const AROUND: Readonly<Record<number, readonly number[]>> = { 0x1b40: [0x1b3e, 0
 export const splitVowel = (code: number): readonly number[] | undefined => AROUND[code];
 
 export function shapeUniversal(glyphs: readonly ShapedGlyph[], { apply }: Pick<SyllableShaper, 'apply'>, script: string): ShapedGlyph[] {
-  const { starts, joiner, before } = RULES[script]!, syllables: ShapedGlyph[][] = [];
+  const { starts, joiner, before } = entryOf(RULES, script)!, syllables: ShapedGlyph[][] = [];
   for (const [i, glyph] of glyphs.entries()) {
     const isStart = !i || (starts.some(([first, last]) => glyph.code >= first && glyph.code <= last) && glyphs[i - 1]!.code !== joiner);
     if (isStart) syllables.push([glyph]);

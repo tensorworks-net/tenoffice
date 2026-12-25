@@ -45,8 +45,9 @@ interface Glyphs {
 const NEARLY = 0.001;
 
 // Sets the font and all that goes with it on the context.
-function place(context: Context, { text, font, width, rtl, spacing = 0, wordSpacing = 0, scale = 1, features = [], language }: TextItem, fonts?: FontNames): Glyphs {
-  context.font = cssFont(font, fonts, text);
+function place(context: Context, { text: said, font, width, rtl, spacing = 0, wordSpacing = 0, scale = 1, features = [], language }: TextItem, fonts?: FontNames): Glyphs {
+  const text = fonts?.written?.(said, font, { features }) ?? said;
+  context.font = cssFont(font, fonts, said);
   context.textAlign = 'left';
   context.textBaseline = 'alphabetic';
   context.direction = rtl ? 'rtl' : 'ltr';

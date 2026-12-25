@@ -44,7 +44,7 @@ const isZero = (data: Uint8Array, length: number): boolean => data.length > leng
 
 // Collects the pictures that something refers to. What nothing shows is not kept, as in OOXML.
 export class ArtPictures {
-  readonly media: Record<string, Media> = {};
+  readonly media: Record<string, Media>;                       // the outer document's, if there is one
   readonly #store: readonly OleRecord[];
   readonly #elsewhere: Uint8Array | undefined;
   readonly #warn: ((warning: Warning) => void) | undefined;
@@ -60,6 +60,7 @@ export class ArtPictures {
     this.#elsewhere = elsewhere;
     this.#warn = warn;
     this.#into = into;
+    this.media = into?.media ?? {};
   }
 
   // The id in the document's media of what a property (pib, fillBlip…) refers to: by its number, or with its data.

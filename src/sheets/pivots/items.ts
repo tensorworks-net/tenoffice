@@ -82,7 +82,7 @@ export function orderOf(
     );
     return all;
   }
-  if (sort === 'descending' && isBySteps) return all.reverse();
+  if (sort === 'descending' && sortBy === undefined && isBySteps) return all.reverse();
   if (!isBySteps || order) all.sort((a, b) => (isBySteps ? a - b : compareItems(items[a]!, items[b]!, byLists)));
   if (!order) return all;
   const last = order.length;

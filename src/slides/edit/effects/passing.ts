@@ -1,4 +1,5 @@
 // Entrances, and exits, which are the same backwards. Each as PowerPoint writes it, in the seconds that it takes there.
+import { entryOf } from '../../../core/entries.ts';
 import type { TimeNode } from '../../model.ts';
 import type { Effect, Way } from '../effect.ts';
 import { animate, appearing, asItIs, change, discrete, flashing, formula, inWays, lasting, leaving, mask, scale, set } from './parts.ts';
@@ -170,7 +171,7 @@ export type PassingName = keyof typeof PASSING;
 const made = (isExit: boolean) => Object.fromEntries((Object.entries(PASSING) as [PassingName, Passing][]).map(([key, { id, names, duration, parts = [], ways, pieces, entrance, out }]): [string, Effect] => {
   const whole = (all: readonly TimeNode[]): TimeNode[] => { const timed = lasting(duration, all); return isExit ? leaving(duration, timed) : [appearing, ...timed]; };
   const inEach = ways && Object.fromEntries(Object.entries(ways).map(([way, { subtype, says, parts: own }]): [string, Way] => {
-    const [name, number] = (isExit && out?.[way]) || [way, subtype];
+    const [name, number] = (isExit && out && entryOf(out, way)) || [way, subtype];
     return [name, { subtype: number, ...(says && { says: isExit ? Object.fromEntries(Object.entries(says).map(([word, value]) => [word, asItIs(value)])) : says }), ...(own && { parts: whole(own) }) }];
   }));
   return [key, { class: isExit ? 'exit' : 'entrance', id, name: names[isExit ? 1 : 0], duration, parts: !isExit && entrance ? lasting(duration, entrance) : whole(parts), ...inWays(duration, inEach), ...(pieces && { pieces }) }];

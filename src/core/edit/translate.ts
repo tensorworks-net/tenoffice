@@ -1,7 +1,7 @@
 // From operations, which say where something is, to those of a change, which say what it is.
 import { get, type MoveOp, type Op, type Path } from '../document/op.ts';
 import { equal } from '../equal.ts';
-import type { Delta } from '../text/delta.ts';
+import { sliceText, toDelta, type Delta } from '../text/delta.ts';
 import { isRichText } from '../text/text.ts';
 import type { ChangeOp, Insertion, ObjectId } from './change.ts';
 import type { Grids } from './grids.ts';
@@ -44,7 +44,8 @@ function* translateSet(path: Path, value: unknown, source: Source): Generator<Ch
   if (equal((container as Record<string, unknown>)[key], value)) return;
   if (typeof key === 'number' && Array.isArray(container)) yield* translate({ path: parent, at: key, remove: 1, insert: [value] }, source);
   else if (typeof key === 'number' && isRichText(container)) {
-    yield* translate({ path: parent, delta: [{ retain: key }, { delete: 1 }, { insert: value as never }] }, source);
+    // It keeps the look of what was there.
+    yield* translate({ path: parent, delta: [{ retain: key }, { delete: 1 }, { ...toDelta(sliceText(container, key, key + 1))[0], insert: value as never }] }, source);
   }
   else yield { object: source.identify(parent), key: String(key), ...(value !== undefined && { set: value }) };
 }

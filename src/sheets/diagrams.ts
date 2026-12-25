@@ -9,7 +9,7 @@ export async function findDiagrams(workbook: Workbook): Promise<FindDiagram | un
   if (!layOut) return undefined;
   const [{ writtenFonts: fonts }, { frameOfDrawing }, { geometryOf }, { looksOf }] = await Promise.all([
     import('../core/ole/art/measures.ts'),
-    import('./layout/drawings.ts'),
+    import('./layout/anchors.ts'),
     import('./layout/geometry.ts'),
     import('./layout/look.ts'),
   ]);

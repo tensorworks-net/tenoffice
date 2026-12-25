@@ -24,6 +24,7 @@ import { likeness } from '../compare/pictures.ts';
 import { openDocument, pagesOf } from '../documents.ts';
 import { canvas, decodeImage, newCanvas } from '../environment.ts';
 import { labFonts } from '../lab-fonts.ts';
+import { fontsFor } from '../../src/core/fonts/index.ts';
 
 const { values, positionals: names } = parseArgs({ allowPositionals: true, options: {
   app: { type: 'string', default: 'slides' }, every: { type: 'string', default: '1' }, width: { type: 'string', default: '300' }, worst: { type: 'string', default: '48' }, out: { type: 'string', default: '../tmp/thumbnails.jpg' },
@@ -73,15 +74,15 @@ function oldThumbnail(summary: Uint8Array | undefined): Media | undefined {
 }
 
 async function firstPage(data: Uint8Array, name: string): Promise<Drawable | undefined> {
-  const opened = await openDocument(data, name), [page] = await pagesOf(opened, { fonts, fileName: basename(name) });
-  return page && painted(page, opened.document.media, SHARP * width);
+  const opened = await openDocument(data, name), own = fontsFor(opened.document, fonts), [page] = await pagesOf(opened, { fonts: own, fileName: basename(name) });
+  return page && painted(page, opened.document.media, SHARP * width, own);
 }
 
-async function painted({ width, height, scene }: Page, media: Readonly<Record<string, Media>>, across: number): Promise<Drawable> {
-  const images = await loadImages(media, new Set(imagesIn(scene)), { decode: decodeImage, fonts });
+async function painted({ width, height, scene }: Page, media: Readonly<Record<string, Media>>, across: number, own = fonts): Promise<Drawable> {
+  const images = await loadImages(media, new Set(imagesIn(scene)), { decode: decodeImage, fonts: own });
   const scale = across / width, { canvas: sheet, context } = canvas(across, Math.round(scale * height));
   context.scale(scale, scale);
-  paintScene(context, scene, { fonts, createCanvas: newCanvas, images });
+  paintScene(context, scene, { fonts: own, createCanvas: newCanvas, images });
   return sheet;
 }
 

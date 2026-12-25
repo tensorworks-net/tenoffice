@@ -29,7 +29,7 @@ export function convert(stream: Uint8Array, warn: (warning: Warning) => void): C
       if (!known.has(index)) known.set(index, collection[index] && store.addMedium(collection[index]));
       return known.get(index);
     },
-    pattern: () => store.addMedium({ type: 'image/bmp', data: patternBitmap('pct50') }) ?? 0,
+    pattern: (preset) => store.addMedium({ type: 'image/bmp', data: patternBitmap(preset) }),
   };
   const size = (at: number, usual: number): number => { const value = i32(atom, at); return value > 0 && value <= 32767 ? value : usual; };
   const page = { width: size(0, UNITS.width), height: size(4, UNITS.height) }, notes = { width: size(8, UNITS.height), height: size(12, UNITS.width) };
@@ -103,8 +103,8 @@ const schemeOf = (page: OldRecord): Uint8Array | undefined => {
   return data?.length === COLORS * 4 ? writeRecord(T.ColorScheme, data, { instance: 1 }) : undefined;
 };
 
-// Which of the date, the header, the footer and the number a page shows, and their texts.
-const SHOWN = [[0, 1], [7, 8], [5, 0x10], [6, 0x20]] as const, TODAY = 2, FIXED = 4, IS_FIXED_AT = 4, FORMAT_AT = 1, FIRST_TEXT = 46;
+// Which of the date, the number, the header and the footer a page shows, and their texts: as in the newer half of files that have both.
+const SHOWN = [[0, 1], [5, 8], [6, 0x10], [7, 0x20]] as const, TODAY = 2, FIXED = 4, IS_FIXED_AT = 4, FORMAT_AT = 1, FIRST_TEXT = 46;
 
 function footersOf(page: OldRecord): Uint8Array[] {
   const holder = inside(page, O.HeadersFooters), atom = inside(holder, O.HeadersFootersAtom);

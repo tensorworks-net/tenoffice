@@ -130,16 +130,20 @@ export class History {
     return { counter: end + 1, isNew: false };
   }
 
-  // Makes the last change of someone one stretch with the ones before, if it is one more letter behind them.
-  fold(client: number): void {
-    const { entries } = this.#people.get(client)!, last = entries.at(-1)!, before = entries.at(-2);
-    if (!before || before.switches || before.count >= LONG) return;
-    const letter = nextLetter(before.ops, [client, last.start - 1], last.ops);
+  // The letter that a change comes to, if it is just one more behind the last ones of its maker.
+  letterOf({ client, seq, ops }: Change): string | undefined {
+    const entries = this.#people.get(client)?.entries, before = entries?.[lastWhere(entries, (entry) => entry.seq < seq)];
+    if (!before || before.switches || before.count >= LONG) return undefined;
+    return nextLetter(before.ops, [client, this.endOf(client, seq - 1)], ops);
+  }
+
+  // Makes the last change of someone one stretch with the ones before, if it is such a letter.
+  fold(change: Change): void {
+    const letter = this.letterOf(change), { client, after } = change, person = this.#people.get(client)!;
     if (letter === undefined) return;
-    entries.pop();
-    this.#people.get(client)!.known--;
-    const news = Object.entries(last.after).map(([other, count]): Heard => [0, Number(other), count]);
-    this.type(client, letter, news.sort(([, a], [, b]) => a - b));
+    person.entries.pop();
+    person.known--;
+    this.type(client, letter, newsOf(after));
   }
 
   #hear(person: Person, other: number, count: number): void {
@@ -166,7 +170,8 @@ export class History {
 
   // The entry with a change in it.
   of(client: number, seq: number): Applied | undefined {
-    const entries = this.#people.get(client)?.entries ?? NONE as Applied[], found = entries[lastWhere(entries, (entry) => entry.seq <= seq)];
+    const entries: readonly Applied[] = this.#people.get(client)?.entries ?? NONE;
+    const found = entries[lastWhere(entries, (entry) => entry.seq <= seq)];
     return found && seq < found.seq + found.count ? found : undefined;
   }
 
@@ -229,6 +234,11 @@ export class History {
     return changed;
   }
 
+  // Whether all of these are undone, or none.
+  areAll(undo: readonly ChangeRange[], off: boolean): boolean {
+    return undo.every((range) => [...this.#within(range)].every((entry) => entry.off === off));
+  }
+
   // Of a change that undoes these.
   depthOf(undo: readonly ChangeRange[]): number {
     let depth = 0;
@@ -281,7 +291,8 @@ export class History {
     const entries = this.#people.get(client)?.entries ?? [], last = Math.min(this.known(client), upTo), found = [];
     if (after >= last) return [];
     for (let i = lastWhere(entries, ({ seq }) => seq <= after + 1); i < entries.length && entries[i]!.seq <= last; i++) {
-      const entry = entries[i]!, change = changeOf(entry), begin = Math.max(after + 1 - entry.seq, 0), end = Math.min(entry.count, last + 1 - entry.seq);
+      const entry = entries[i]!, change = changeOf(entry);
+      const begin = Math.max(after + 1 - entry.seq, 0), end = Math.min(entry.count, last + 1 - entry.seq);
       found.push({ at: entry.at, change: begin || end < entry.count ? partOf(change, entry.start, begin, end) : change });
     }
     return found;
@@ -294,6 +305,10 @@ function changeOf(entry: Applied): Change {
   for (let i = 0; i < numbers.length; i += 3) heard.push([numbers[i]!, numbers[i + 1]!, numbers[i + 2]!]);
   return { client, seq, after, ops, ...(letters.length && { typed: entry.letters[0]! }), ...(heard.length && { heard }) };
 }
+
+// What a change says its maker has heard, as it is said of a letter.
+export const newsOf = (after: Version): Heard[] =>
+  Object.entries(after).map(([other, count]): Heard => [0, Number(other), count]).sort(([, a], [, b]) => a - b);
 
 // Of two changes that did not know of each other it is anyone's guess, as long as all guess the same.
 export const isLater = (a: Applied, b: Applied): boolean => a.time > b.time || (a.time === b.time && a.client > b.client);

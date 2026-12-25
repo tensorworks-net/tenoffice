@@ -1,7 +1,7 @@
 // A slide in the middle of its show: its scene with what the animations have made of its shapes. Shapes that no
 // animation has touched are the very items that paintSlide gives.
 import { fromHsl, resolveColor, toHsl, type ColorContext, type Rgba } from '../../core/color.ts';
-import type { Drawing, Shape } from '../../core/drawing/model.ts';
+import type { DiagramFrame, Drawing, Shape } from '../../core/drawing/model.ts';
 import { transformPath } from '../../core/drawing/geometry/path.ts';
 import { shapesIn } from '../../core/drawing/paint/drawing.ts';
 import { paintText, type TextLayout } from '../../core/drawing/paint/text.ts';
@@ -19,7 +19,8 @@ import { remember } from '../resolve/remember.ts';
 import { chartPartBox, paintChartParts, paintPictureParts } from './chart.ts';
 import { diagramPoints, pointBox } from './diagram.ts';
 import { shown } from './shown.ts';
-import { AT_REST, isAtRest, partKey, stateAt, type Box, type ColorShift, type Look, type ShapeState, type SlideState } from './state.ts';
+import { AT_REST, isAtRest, partKey, stateAt, type Box, type ColorShift, type FontShift, type Look, type ShapeState, type SlideState } from './state.ts';
+import { lettersIn, paragraphIn } from './letters.ts';
 import { sequencesOf, type Moment, type Pieces, type Sequence } from './timeline.ts';
 
 // The steps of a slide's show: its own first, then those of shapes that play something when they are clicked.
@@ -28,8 +29,11 @@ export const stepsOf = (slide: Slide): readonly Sequence[] => sequencesOf(slide.
 // What the animations have made of the slide so many seconds after the click that began a step. `environment` is needed for
 // paragraphs that move by their own size.
 export function slideAt(presentation: Presentation, slide: Slide, step: number, seconds: number, environment?: SlideEnvironment, triggered?: Moment['triggered']): SlideState {
+  return stateOf(presentation, slide, { step, seconds, ...(triggered && { triggered }) }, environment);
+}
+export function stateOf(presentation: Presentation, slide: Slide, moment: Moment, environment?: SlideEnvironment): SlideState {
   const sheet = sheetOf(presentation, slide);
-  return stateAt(presentation, slide, { step, seconds, ...(triggered && { triggered }) }, { boxOf: (target) => boxOf(target, sheet, environment), pieces: piecesOf(slide) });
+  return stateAt(presentation, slide, moment, { boxOf: (target) => boxOf(target, sheet, environment), pieces: piecesOf(slide) });
 }
 
 export function paintSlideAt(presentation: Presentation, slide: Slide, step: number, seconds: number, environment: SlideEnvironment, triggered?: Moment['triggered']): Scene {
@@ -54,7 +58,7 @@ function boxOf(target: TimeTarget, sheet: Sheet, environment: SlideEnvironment |
   if (target.part && environment && drawing && frame) return partBox(target, drawing, frame, sheet, environment) ?? frame;
   if (!range || !environment || drawing?.type !== 'shape') return frame;
   const layout = textAt({ drawing }, sheet, environment);
-  const box = layout && (target.characters ? lettersBox(layout, target.characters, environment) : paragraphBox(layout, range[0]));
+  const box = layout && (target.characters ? lettersIn(layout, ...target.characters, environment) : paragraphIn(layout, range[0], {}, environment)).box;
   return box && !isNowhere(box) ? box : frame;
 }
 
@@ -67,14 +71,6 @@ function partBox(target: TimeTarget, drawing: Drawing, { x, y }: Box, sheet: She
   const box = drawing.type === 'chart' ? chartPartBox(paintOn(sheet, 'slide', drawing, environment), part) : NOWHERE;
   return isNowhere(box) ? undefined : box;
 }
-
-const paragraphBox = (layout: TextLayout, index: number): Rect => transformRect(layout.matrix, layout.block.parts.filter((part) => part.index === index).flatMap(({ lines, x, y }) => lines.map((line): Rect => {
-  const left = Math.min(...line.fragments.map((fragment) => fragment.x)), right = Math.max(...line.fragments.map((fragment) => fragment.x + fragment.width));
-  return left <= right ? { x: x + left, y: y + line.top, width: right - left, height: line.height } : NOWHERE;
-})).reduce(union, NOWHERE));
-
-const lettersBox = (layout: TextLayout, [from, to]: readonly [number, number], { fonts }: SlideEnvironment): Rect =>
-  transformRect(layout.matrix, blockSelectionRects(layout.block, from, to, fonts).reduce(union, NOWHERE));
 
 // ---- words and letters ----
 
@@ -124,44 +120,33 @@ function paintMoving(sheet: Sheet, drawing: Drawing, state: ShapeState, environm
   const { background = AT_REST, paragraphs = {}, letters = [] } = state, layout = textAt({ drawing: own }, sheet, environment), body = bodyOf(own, sheet);
   const starts = own.text ? blockStarts(own.text) : [], scene: Item[] = [...show(paintOn(sheet, 'slide', withoutText(own), environment), background, frame)];
   for (const [index, block] of (own.text?.blocks ?? []).entries()) {
-    const parts = layout?.block.parts.filter((part) => part.index === index) ?? [];
-    if (!layout || !parts.length) continue;
-    const look = paragraphs[index] ?? AT_REST, start = starts[index]!, end = start + blockLength(block), box = paragraphBox(layout, index);
-    if (!look.visible) continue;
+    const look = paragraphs[index] ?? AT_REST, start = starts[index]!, end = start + blockLength(block);
+    if (!layout || !look.visible) continue;
+    const { box, scene: whole } = paragraphIn(layout, index, body, environment);
     const single = letters.filter(({ from }) => from >= start && from < end);
-    const text = single.some((letter) => !isAtRest(letter.look)) ? single.flatMap((letter, i) => show(paintLetters(layout, letter, i === 0, environment), letter.look, lettersBox(layout, [letter.from, letter.to], environment)))
-      : paintText({ ...layout, block: { ...layout.block, parts } }, body, environment);
+    const text = !single.some((letter) => !isAtRest(letter.look)) ? whole : single.flatMap((letter, i) => {
+      const { box, scene, bullet } = lettersIn(layout, letter.from, letter.to, environment);
+      return show(i ? scene : [...bullet, ...scene], letter.look, box);
+    });
     scene.push(...show(text, look, isNowhere(box) ? frame : box));
   }
   return show([{ type: 'group', items: scene, source: { of: 'slide', shape: drawing.id } }], state, frame);
 }
 
-// The lines that some letters stand in, cut off around them. Some letters reach over their own room. The bullet comes and
-// goes with the first of them.
-function paintLetters(layout: TextLayout, { from, to }: { readonly from: number; readonly to: number }, isFirst: boolean, environment: SlideEnvironment): Scene {
-  const parts = layout.block.parts.flatMap((part) => {
-    const lines = part.lines.filter((line) => part.start + line.start < to && part.start + line.end >= from);
-    return lines.length ? [{ ...part, lines }] : [];
-  });
-  const paint = (labels: boolean): Scene => {
-    const own = parts.map((part) => ({ ...part, lines: part.lines.map((line) => ({ ...line, fragments: line.fragments.filter(({ kind }) => (kind === 'label') === labels) })) }));
-    return paintText({ ...layout, matrix: [1, 0, 0, 1, 0, 0], block: { ...layout.block, parts: own } }, undefined, environment);
-  };
-  const clip = blockSelectionRects(layout.block, from, to, environment.fonts).flatMap((rect) => rectPath({ ...rect, y: rect.y - rect.height / 4, height: rect.height * 1.5 }));
-  const bullet = isFirst ? paint(true) : [];
-  return [...(bullet.length ? [{ type: 'group' as const, items: bullet, transform: layout.matrix }] : []), ...(clip.length ? [{ type: 'group' as const, items: paint(false), transform: layout.matrix, clip }] : [])];
-}
+// A diagram of which there is only one shape, and what is behind them all.
+const onlyWith = remember((shape: Drawing, { background: _, drawn: __, ...diagram }: DiagramFrame): DiagramFrame => ({ ...diagram, shapes: [shape] }));
+const withoutShapes = remember(({ drawn: _, ...diagram }: DiagramFrame): DiagramFrame => ({ ...diagram, shapes: [] }));
 
 // Diagrams shape by shape, charts by their series and categories.
 function paintParts(sheet: Sheet, drawing: Drawing, parts: Readonly<Record<string, Look>>, environment: SlideEnvironment, show: typeof shown): Scene {
   if (drawing.type === 'diagram') {
-    const shapes = shapesIn(drawing, environmentFor(sheet, environment)), points = diagramPoints(drawing, shapes, sheet.presentation), { background: _, drawn: __, ...bare } = drawing;
+    const shapes = shapesIn(drawing, environmentFor(sheet, environment)), points = diagramPoints(drawing, shapes, sheet.presentation);
     const back = parts['bg'] ?? AT_REST, frame = placeOf({ drawing }, sheet)!;
     return [
-      ...(drawing.background ? show(paintOn(sheet, 'slide', { ...bare, background: drawing.background, shapes: [] }, environment), back, frame) : []),
+      ...(drawing.background ? show(paintOn(sheet, 'slide', withoutShapes(drawing), environment), back, frame) : []),
       ...shapes.flatMap((shape, index) => {
         const point = points[index] ?? '', look = entryOf(parts, point) ?? AT_REST, inner = pointBox(shapes, points, point) ?? shape.frame ?? frame, box = { ...inner, x: frame.x + inner.x, y: frame.y + inner.y };
-        return show(paintOn(sheet, 'slide', { ...bare, shapes: [shape] }, environment), look, box, inner === shape.frame ? undefined : box);
+        return show(paintOn(sheet, 'slide', onlyWith(shape, drawing), environment), look, box, inner === shape.frame ? undefined : box);
       }),
     ];
   }
@@ -174,8 +159,10 @@ function paintParts(sheet: Sheet, drawing: Drawing, parts: Readonly<Record<strin
 const contextOf = ({ theme, colorMap }: Sheet): ColorContext => ({ theme: theme.colors, map: colorMap });
 
 // Colors are changed in what has been painted: letters by `text`, areas by `fill`, lines by `line`.
-function recolored(scene: Scene, { fill, line, text }: Look, context: ColorContext): Scene {
-  if (!fill && !line && !text) return scene;
+const recolored = (scene: Scene, { fill, line, text }: Look, context: ColorContext): Scene =>
+  (fill || line || text ? scene.map((item) => recoloredItem(item, JSON.stringify([fill, line, text]), context)) : scene);
+const recoloredItem = remember((whole: Item, shifts: string, context: ColorContext): Item => {
+  const [fill, line, text] = JSON.parse(shifts) as (ColorShift | undefined)[];
   const change = (paint: Paint | undefined, shift: ColorShift | undefined): Paint | undefined => {
     if (!paint || !shift || paint.type === 'pattern') return paint;
     return { type: 'solid', color: shifted(paint.type === 'solid' ? paint.color : paint.stops[0]?.color ?? [0, 0, 0, 1], shift, context) };
@@ -191,8 +178,8 @@ function recolored(scene: Scene, { fill, line, text }: Look, context: ColorConte
       default: return item;
     }
   };
-  return scene.map(visit);
-}
+  return visit(whole);
+});
 
 function shifted(own: Rgba, { from, to, by, share, space, direction }: ColorShift, context: ColorContext): Rgba {
   const start = from ? resolveColor(from, context) : own, end = to && resolveColor(to, context);
@@ -210,9 +197,13 @@ function shifted(own: Rgba, { from, to, by, share, space, direction }: ColorShif
 }
 
 function restyled(drawing: Drawing, { font, paragraphs = {}, letters = [] }: ShapeState): Drawing {
-  if (drawing.type !== 'shape' || !drawing.text || (!font && !letters.some(({ look }) => look.font) && !Object.values(paragraphs).some((look) => look.font))) return drawing;
-  const blocks = drawing.text.blocks.map((block, index): Block => {
-    const own = { ...font, ...paragraphs[index]?.font, ...letters.find(({ look }) => look.font)?.look.font }, { bold, italic, underline, family } = own;
+  const single = letters.find(({ look }) => look.font)?.look.font, fonts = Object.fromEntries(Object.entries(paragraphs).flatMap(([index, look]) => (look.font ? [[index, look.font]] : [])));
+  return drawing.type === 'shape' && drawing.text && (font || single || Object.keys(fonts).length) ? withFonts(drawing, JSON.stringify([{ ...font }, fonts, { ...single }])) : drawing;
+}
+const withFonts = remember((drawing: Shape, shifts: string): Shape => {
+  const [font, paragraphs, single] = JSON.parse(shifts) as [FontShift, Record<string, FontShift>, FontShift];
+  const blocks = drawing.text!.blocks.map((block, index): Block => {
+    const own = { ...font, ...entryOf(paragraphs, String(index)), ...single }, { bold, italic, underline, family } = own;
     if (!isParagraph(block) || !Object.keys(own).length) return block;
     const props = {
       ...(bold !== undefined && { bold }), ...(italic !== undefined && { italic }), ...(underline !== undefined && { underline: underline ? 'single' as const : 'none' as const }),
@@ -221,4 +212,4 @@ function restyled(drawing: Drawing, { font, paragraphs = {}, letters = [] }: Sha
     return { ...block, content: block.content.map((inline) => ({ ...inline, props: { ...inline.props, ...props } })) };
   });
   return { ...drawing, text: { ...drawing.text, blocks } };
-}
+});

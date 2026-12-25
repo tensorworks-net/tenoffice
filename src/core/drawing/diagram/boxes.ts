@@ -19,10 +19,11 @@ export interface Box {
   readonly defaults: Record<string, string>; // of variables
   readonly values: Map<string, number>;    // what the constraints come to, in points
   readonly limits: Map<string, number>;    // of font sizes: larger ones were too large
+  readonly raised: Map<string, number>;    // the parts of another length that rules have made its own lengths, for its text
   readonly owners: Map<string, Box>;       // the boxes around it by whose size each value goes: when they give less, it is less
   readonly absent: Map<string, number>;    // the same for boxes in it that there could be, by name: others may refer to them
   readonly sayers: Map<string, Box>;       // whose constraint each value is from
-  readonly said: Map<string, number>;      // font sizes that the text itself has, which nothing changes
+  readonly said: Map<string, number>;      // font sizes that the text itself has, by which its margins go
   readonly least: { w: number; h: number }; // as large as its text or its boxes need
   readonly most: { h: number };            // how high its text may be, where that is less than the box
   readonly floor: { w: number; h: number }; // no smaller than that, where nothing says how large
@@ -85,7 +86,7 @@ export function boxesOf(definition: XmlElement, data: DiagramData): Box | undefi
     const box: Box = {
       name, depth: (parent?.depth ?? -1) + 1, point, label, firstOnTop: chOrder === 't',
       children: [], constraints: [], rules: [], defaults: {}, algorithm: '', parameters: {}, texts: NOBODY,
-      values: new Map(), limits: new Map(), owners: new Map(), absent: new Map(), sayers: new Map(), said: new Map(),
+      values: new Map(), limits: new Map(), raised: new Map(), owners: new Map(), absent: new Map(), sayers: new Map(), said: new Map(),
       least: { w: 0, h: 0 }, most: { h: Infinity }, floor: { w: -Infinity, h: -Infinity },
       scaleX: 1, scaleY: 1, shrunk: 1, x: 0, y: 0, width: 0, height: 0,
       ...(parent && { parent }), ...(data.presented(name, point)[turn] && { written: data.presented(name, point)[turn]! }),

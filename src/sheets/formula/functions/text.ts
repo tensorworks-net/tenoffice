@@ -6,7 +6,7 @@ import { toNumber, toText } from '../coerce.ts';
 import { readNumber } from '../input.ts';
 import { roundTo } from '../shown.ts';
 import {
-  any, type At, eachValue, type Functions, fn, fnAt, integer, logical, matrix, number, omittable, optional, range, raw, strict, text, toMatrix, variadic, variadicAt,
+  any, type At, eachValue, type Functions, fn, fnAt, integer, logical, matrix, number, omittable, optional, range, raw, scalar, strict, text, toMatrix, variadic, variadicAt,
 } from '../signature.ts';
 import { CALC, isError, Matrix, NA, Reference, type Result, VALUE, type Value } from '../values.ts';
 import { hasWildcards, wildcards } from './criteria.ts';
@@ -253,8 +253,7 @@ export const functions: Functions = {
     return toNumber(value, at.book.date1904);
   }),
   NUMBERVALUE: fn([text, omittable(text), omittable(text)], numberValue),
-  TEXT: fnAt([any, text], (at, value, format) => {
-    if (isError(value)) return value;
+  TEXT: fnAt([scalar, text], (at, value, format) => {
     const { date1904 } = at.book;
     const number = typeof value === 'string' ? readNumber(value, date1904)?.value ?? value : value ?? 0;
     if (format === '') return '';

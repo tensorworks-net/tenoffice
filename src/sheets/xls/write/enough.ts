@@ -4,7 +4,7 @@ import type { Color } from '../../../core/color.ts';
 import type { Drawing } from '../../../core/drawing/model.ts';
 import type { CharacterProps, ParagraphProps } from '../../../core/text/properties.ts';
 import { isParagraph } from '../../../core/text/text.ts';
-import { HORIZONTAL } from '../read/drawings.ts';
+import { isPlace } from '../../../core/ole/biff/text-place.ts';
 
 type Checks<T> = { readonly [K in keyof T]?: (value: NonNullable<T[K]>) => boolean };
 
@@ -26,7 +26,7 @@ export function isTextEnough(drawing: Drawing, isKnown: (color: Color) => boolea
   if (drawing.type !== 'shape' || !drawing.text) return true;
   if (drawing.listStyle || drawing.body?.warp) return false;
   const { blocks } = drawing.text, checks = checksOf(isKnown), first = blocks.find(isParagraph)?.props.align;
-  const paragraph: Checks<ParagraphProps> = { align: (align) => align === first && HORIZONTAL.some((one) => one === align) };
+  const paragraph: Checks<ParagraphProps> = { align: (align) => align === first && isPlace(align) };
   return blocks.every((block) => isParagraph(block) && block.props.align === first && passes(block.props, paragraph)
     && passes(block.mark ?? {}, checks)
     && block.content.every(({ text, props }) =>

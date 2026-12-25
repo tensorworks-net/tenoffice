@@ -66,6 +66,13 @@ test('distances from a cell go around the edges, and whole columns have none in 
   expect(readFormula(new Reader(tokens), new Reader(extra), links(8), { row: 6, column: 3 }, true)).toBe('B2+$C:E');
 });
 
+test('in a name places on other sheets are distances, and those at the end of the sheet go up and to the left', () => {
+  const { tokens, extra } = write('Two!A1048572+Two!XFC$7+Two!$B2:B$3', 8, { as: 'R' });
+  expect(readFormula(new Reader(tokens), new Reader(extra), links(8))).toBe('Two!A1048572+Two!XFC$7+Two!$B2:B$3');
+  expect(readFormula(new Reader(tokens), new Reader(extra), links(8), { row: 9, column: 9 })).toBe('Two!A65532+Two!IU$7+Two!$B2:B$3');
+  expect(() => write('Two!A1048572', 8, { as: 'V', here: { row: 0, column: 0 } })).toThrow();
+});
+
 test('damaged tokens are an error, and never more', () => {
   const { tokens } = write('IF(A1>1,SUM(A1:C3,5),"no")');
   for (let i = 0; i < tokens.length; i++) {

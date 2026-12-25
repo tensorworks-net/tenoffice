@@ -9,7 +9,7 @@ import type { ColorMap, Theme } from '../../core/drawing/theme.ts';
 import type { Path } from '../../core/document/op.ts';
 import { entryOf } from '../../core/entries.ts';
 import type { CharacterProps, ParagraphProps } from '../../core/text/properties.ts';
-import { textLength } from '../../core/text/text.ts';
+import { textLength, type RichText } from '../../core/text/text.ts';
 import { defaultNotesMaster } from '../blank.ts';
 import type { Background, Layout, Master, Notes, NotesMaster, Presentation, Slide } from '../model.ts';
 import { remember } from './remember.ts';
@@ -24,6 +24,7 @@ export interface Sheet {
   readonly master?: Master;
   readonly notes?: Notes;
   readonly notesMaster?: NotesMaster;
+  readonly page?: number;                  // of handouts, which is the number shown on it
   readonly theme: Theme;
   readonly colorMap: ColorMap;
 }
@@ -66,6 +67,13 @@ export function sheetOfMaster(presentation: Presentation, id: string): Sheet {
   return { presentation, path: ['masters', id], ...(master && { master }), theme: themeOf(presentation, master?.theme), colorMap: master?.colorMap ?? {} };
 }
 
+// A page of handouts, whose master a presentation without one has from its notes: all but what is about one slide.
+export const sheetOfHandouts = (presentation: Presentation, page: number): Sheet => {
+  const { handoutMaster = handoutMasterFor(notesMasterFor(presentation)) } = presentation;
+  return { presentation, path: ['handoutMaster'], page, notesMaster: handoutMaster, theme: themeOf(presentation, handoutMaster.theme), colorMap: handoutMaster.colorMap };
+};
+const handoutMasterFor = remember((master: NotesMaster): NotesMaster => ({ ...master, shapes: master.shapes.filter(({ placeholder }) => placeholder && placeholder.type !== 'slideImage' && placeholder.type !== 'body') }));
+
 const notesMasterFor = remember((presentation: Presentation) => presentation.notesMaster ?? defaultNotesMaster(presentation));
 export function sheetOfNotes(presentation: Presentation, slide: Slide): Sheet {
   const { notes } = slide, notesMaster = notesMasterFor(presentation);
@@ -83,15 +91,20 @@ const KINDS: Readonly<Partial<Record<Placeholder['type'], 'title' | 'date' | 'fo
 };
 const kindOf = ({ type }: Placeholder): string => KINDS[type] ?? 'content';
 
-// The placeholder of a layout that one on a slide fills: that with its index. There is one title, whatever its index,
-// and dates, footers and numbers go by their type where the index does not help. A slide may have content for which its
+// What stands at the edge of slides.
+const EDGES: ReadonlySet<string> = new Set(['date', 'footer', 'slideNumber']);
+
+// The placeholder of a layout that one on a slide fills: that with its index. There is one title, whatever its index.
+// Dates, footers and numbers go by the index among all three, so that a footer may stand where its layout has the number,
+// and by their type where the index does not help. A slide may have content for which its
 // layout has no place (left over from another layout): that inherits from nothing there. But one that says neither type
 // nor index has the index 0, which is the title's, and PowerPoint has it look like that.
 export function onLayout(placeholder: Placeholder, shapes: readonly Drawing[]): Drawing | undefined {
   const kind = kindOf(placeholder), alike = shapes.filter((shape) => shape.placeholder && kindOf(shape.placeholder) === kind);
   const index = placeholder.index ?? 0;
   if (kind === 'title') return alike[0];
-  const same = alike.find((shape) => (shape.placeholder!.index ?? 0) === index);
+  const among = EDGES.has(kind) ? shapes.filter((shape) => shape.placeholder && EDGES.has(shape.placeholder.type)) : alike;
+  const same = among.find((shape) => (shape.placeholder!.index ?? 0) === index);
   if (same || kind !== 'content') return same ?? alike[0];
   if (index === 0 && placeholder.type === 'object') return shapes.find((shape) => shape.placeholder && kindOf(shape.placeholder) === 'title');
   return placeholder.index === undefined ? alike.find((shape) => shape.placeholder!.type === placeholder.type) : undefined;
@@ -204,4 +217,12 @@ export function behind({ slide, layout, master, notes, notesMaster }: Sheet): re
     ...(slide && layout?.showMasterShapes === false ? [] : [{ of: 'master', shapes: fixed(master?.shapes) } as const]),
     ...(slide && layout ? [{ of: 'layout', shapes: fixed(layout.shapes) } as const] : []),
   ];
+}
+
+// ---- notes ----
+
+// What the speaker has written for a slide.
+export function notesOf({ notes }: Slide): RichText | undefined {
+  const body = notes?.shapes.find((shape) => shape.placeholder?.type === 'body');
+  return body?.type === 'shape' ? body.text : undefined;
 }

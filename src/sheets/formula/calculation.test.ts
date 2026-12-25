@@ -169,6 +169,11 @@ test('tables', async () => {
   const bench = await Bench.of([sheetOf('Sheet1', cells, { tables: [table] })]);
   expect(bench.range('C2', 'C3')).toEqual([[20], [30]]);
   expect(bench.range('E1', 'E6')).toEqual([[50], [55], [10], [5], [55], ['Price']]);
+  expect(await bench.apply(
+    { path: ['sheets', 0, 'tables', 0, 'filter'], set: { range: 'A1:C3', columns: { 0: { type: 'values', values: ['a'] } } } },
+    { path: ['sheets', 0, 'grid'], edit: { rows: { hidden: true }, at: 2, count: 1 } },
+  )).toEqual(['B4', 'E4']);
+  expect(bench.at('E4')).toBe(2);
 });
 
 test('3D references follow the order of the sheets', async () => {
@@ -192,6 +197,8 @@ test('what-if tables', async () => {
   expect(bench.at('C1')).toBe(7);
   await bench.set({ B4: 100 });
   expect(bench.at('B6')).toBe(201);
+  await bench.set({ F5: { table: { range: 'F5:F6', columnInput: '#REF!' } } });
+  expect(bench.at('F6')).toBe('#REF!');
 });
 
 test('a cell as it would be with other values', async () => {
@@ -274,7 +281,9 @@ test('hidden rows count or not', async () => {
   const bench = await Bench.of({ Sheet1: { A1: 1, A2: 2, A3: 4, B1: '=SUBTOTAL(9,A1:A3)', B2: '=SUBTOTAL(109,A1:A3)', B3: '=AGGREGATE(9,5,A1:A3)' } });
   await bench.apply({ path: ['sheets', 0, 'grid'], edit: { rows: { hidden: true }, at: 1, count: 1 } });
   expect(bench.range('B1', 'B3')).toEqual([[7], [5], [5]]);
-  // With a filter on the sheet, all hidden rows are taken for filtered ones.
+  // Where there is a filter, all hidden rows are taken for filtered ones, but not beside it.
+  await bench.apply({ path: ['sheets', 0, 'filter'], set: { range: 'D5:D9', columns: { 0: { type: 'values', values: ['x'] } } } });
+  expect(bench.range('B1', 'B3')).toEqual([[7], [5], [5]]);
   await bench.apply({ path: ['sheets', 0, 'filter'], set: { range: 'D1:D9', columns: { 0: { type: 'values', values: ['x'] } } } });
   expect(bench.range('B1', 'B3')).toEqual([[5], [5], [5]]);
 });
@@ -311,4 +320,29 @@ test('a formula that cannot be read keeps the result in the file', async () => {
   expect(bench.range('B1', 'C1')).toEqual([[true, 1]]);
   await bench.set({ B1: '=(A1=1)AND(A2=1)' });
   expect(bench.range('B1', 'C1')).toEqual([['#NAME?', '#NAME?']]);
+});
+
+test('in a formula that is not for arrays, one value counts of what a function gives, but all of an array that is written out', async () => {
+  const cells = { A1: 2, A2: 2, A3: 4 }, counted = 'SUM(IF(FREQUENCY(A1:A3,A1:A3)>0,1))';
+  const bench = await Bench.of({ Sheet1: {
+    ...cells, B1: `=${counted}`, B2: { formula: counted, array: 'B2' }, B3: '=SUM(FREQUENCY(A1:A3,A1:A3))', B4: '=SUM({1,2,3}*2)', B5: '=SUM(COUNTIF(A1:A3,{2,4})*1)', B6: '=SUMPRODUCT(FREQUENCY(A1:A3,A1:A3)*2)',
+    B7: '=SUM(VLOOKUP(2,{2,3,4},{2,3}))', B8: '=SUMPRODUCT(VLOOKUP(2,{2,3,4},{2,3}))',
+  } });
+  expect(bench.range('B1', 'B8')).toEqual([[1], [2], [3], [12], [3], [6], [3], [7]]);
+});
+
+test('what is not known of another workbook is empty, or #REF! if that was not found', async () => {
+  const bench = await Bench.of({ Sheet1: { A1: '=[1]There!A1', A2: '=[1]There!A2', B1: '=[1]Gone!A1', B2: '=[1]Gone!A2', B3: '=SUM([1]Gone!A1:A2)', B4: '=SUM([1]Gone!A1:A1)' } }, {
+    externals: [{ target: 'other.xlsx', sheets: [{ name: 'There', cells: { A1: 5 } }, { name: 'Gone', cells: { A1: 6 }, lost: true }] }],
+  });
+  expect(['A1', 'A2', 'B1', 'B2', 'B3', 'B4'].map((at) => bench.at(at))).toEqual([5, 0, 6, '#REF!', '#REF!', 6]);
+});
+
+test('one text in many cells means the same places in each', async () => {
+  const bench = await Bench.of({ Sheet1: { A1: 1, A2: 2, A3: 3, B1: '=A1*10', B2: '=A1*10', B3: '=A1*10', C1: '=SUM(A1:A2)+ROW()', C2: '=SUM(A1:A2)+ROW()', C3: '=SUM(A1:A2)+ROW()', D2: '=A1:A3', D3: '=A1:A3', D4: '=A1:A3' } });
+  expect(bench.range('B1', 'D4')).toEqual([[10, 4, undefined], [10, 5, 2], [10, 6, 3], [undefined, undefined, '#VALUE!']]);
+  expect(await bench.set({ A1: 5 })).toEqual(['A1', 'B1', 'B2', 'B3', 'C1', 'C2', 'C3']);
+  await bench.apply({ path: ['sheets', 0, 'grid'], edit: { insert: 'rows', at: 0, count: 1 } });
+  await bench.set({ A1: 6 }); // an edit of the grid leaves formulas as they are
+  expect(bench.range('B2', 'B4')).toEqual([[60], [60], [60]]);
 });

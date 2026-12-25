@@ -14,16 +14,14 @@ const LOOK = { font: { color: { theme: 'hlink' }, underline: 'single' } } as con
 // Makes the selected cells a link, instead of any they have, and has them look like one.
 export function setLink(workbook: Workbook, selection: SheetSelection, link: Hyperlink): SheetCommand {
   const { index, sheet, ranges } = seen(workbook, selection), name = 'Hyperlink';
-  const count = sheet.links?.length ?? 0, cut = cutLinks(index, sheet, ranges);
-  const left = cut.reduce((sum, op) => sum + ('insert' in op ? op.insert.length - op.remove : 0), count);
   return chain(workbook, selection,
     () => ({
       ops: [
-        ...cut,
         {
-          path: ['sheets', index, 'links'], at: left, remove: 0,
+          path: ['sheets', index, 'links'], at: sheet.links?.length ?? 0, remove: 0,
           insert: apart(ranges).map((range) => ({ range: rangeName(range), link })),
         },
+        ...cutLinks(index, sheet, ranges),
       ],
       selection,
     }),

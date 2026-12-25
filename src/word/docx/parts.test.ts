@@ -126,7 +126,7 @@ test('settings', () => {
   const settings: Settings = {
     zoom: 1.2, evenAndOddHeaders: true, mirrorMargins: true, trackChanges: true, defaultTabSize: 35.4, hyphenation: { auto: true, zone: 21.25, consecutive: 2, caps: false },
     protection: { type: 'forms', enforced: true }, themeLanguages: { latin: 'de-DE', eastAsian: 'ja-JP' }, decimalSymbol: ',', listSeparator: ';', characterSpacing: 'punctuation',
-    lineBreakRules: { language: 'ja-JP', notAtStart: '!%' }, variables: { 'Two lines': 'a\r\nb', Looks: 'like _x0041_' }, compatibility: { compatibilityMode: '14', useFELayout: true },
+    lineBreakRules: { language: 'ja-JP', notAtStart: '!%', strict: true }, variables: { 'Two lines': 'a\r\nb', Looks: 'like _x0041_' }, compatibility: { compatibilityMode: '14', useFELayout: true },
   };
   expect(again({ settings }).settings).toEqual(settings);
 });

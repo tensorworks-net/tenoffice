@@ -115,7 +115,7 @@ function toChart(
   } : undefined;
   const newer = isNewer ? piecesOf() : undefined;
   const needs: TextNeeds & AxisNeeds = {
-    biff: context.biff, font, art, color: art.scheme, text: context.text, data, code, ...(window && { window }), newer,
+    biff: context.biff, font, art, color: (index) => window?.(index) ?? art.scheme(index), text: context.text, data, code, ...(window && { window }), newer,
     ...(space && { space }),
   };
   // What a text without a font of its own has: one for the title and the legend, one for all that is around the plots.
@@ -195,11 +195,13 @@ function toChart(
     const own = labels.get(one.position);
     const known = isLine(plot) ? one.series : withoutMarkers(one.series);
     const { points: looks, labels: attached, ...rest } = one.isNewer ? known : spellOut(known, plot,
-      found.filter(({ group }) => group === one.group).length, lengthOf(one.series.values), art.scheme);
+      found.filter(({ group }) => group === one.group).length, lengthOf(one.series.values), around.color);
     const points = Object.entries(looks ?? {}).filter(([, look]) => Object.keys(look).length);
     const all: DataLabels | undefined = own ? { ...attached, ...own } : attached, trends = rest.trendlines?.map((line, i) => {
       const text = texts.find((label) => isOfSeries(label, one.trends[i]!));
-      return text ? { ...line, label: readTrendLabel(text, around, formatOf) } : line;
+      if (!text) return line;
+      const label = readTrendLabel(text, around, formatOf), { showEquation: _, showRSquared: _also, ...bare } = line;
+      return label ? { ...line, label } : bare;
     });
     const leads = ((inside(formats[one.group], C.Pie)?.data().skip(4).u16() ?? 0) & LEADER_LINES) !== 0;
     return [{
@@ -245,7 +247,8 @@ const level = (title: ChartTitle | undefined): ChartTitle | undefined =>
   title && { ...title, body: title.body ?? { rotation: 0 } };
 
 const BLACK_BOX: ChartLook = { fill: { type: 'solid', color: { rgb: '000000' } }, line: THIN };
-const NO_BOX: ChartLook = { fill: { type: 'none' }, line: { fill: { type: 'none' } } };
+export const NO_BOX: ChartLook =       // in Excel 5 the object that a chart is on a sheet says it instead
+  { fill: { type: 'none' }, line: { fill: { type: 'none' } } };
 
 const afterPlotArea = (group: Node): Node | undefined => {
   const at = group.children.findIndex(({ type }) => type === C.PlotArea);

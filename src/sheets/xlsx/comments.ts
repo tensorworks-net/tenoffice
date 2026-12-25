@@ -42,10 +42,10 @@ export function readNotes(root: XmlElement, boxes: ReadonlyMap<string, NoteBox>,
 const textOf = (text: string): RichText => ({ blocks: text.split('\n').flatMap((line) => richText(line).blocks) });
 
 export function writeNotes(comments: readonly CellComment[]): XmlElement {
-  const authors: string[] = [],
+  const authors = new Map<string, number>(),
     authorId = (name: string): number => {
-      const at = authors.indexOf(name);
-      return at < 0 ? authors.push(name) - 1 : at;
+      if (!authors.has(name)) authors.set(name, authors.size);
+      return authors.get(name)!;
     };
   const list = notesOf(comments).map(({ cell, author, text, uid }) =>
     xml(
@@ -57,10 +57,7 @@ export function writeNotes(comments: readonly CellComment[]): XmlElement {
   return xml(
     'x:comments',
     list.some((note) => note.attributes['xr:uid']) ? { 'mc:Ignorable': 'xr' } : null,
-    xml(
-      'x:authors', null,
-      authors.map((name) => xml('x:author', null, escape(name))),
-    ),
+    xml('x:authors', null, Array.from(authors.keys(), (name) => xml('x:author', null, escape(name)))),
     xml('x:commentList', null, list),
   );
 }
@@ -75,10 +72,11 @@ export interface Note {
 
 // The notes as the file has them, one for a cell.
 export function notesOf(comments: readonly CellComment[]): Note[] {
-  const notes = comments.filter(({ parent }) => parent === undefined).map((comment): Note => {
+  const answersTo = Map.groupBy(comments, ({ parent }) => parent);
+  const notes = (answersTo.get(undefined) ?? []).map((comment): Note => {
     const { id, cell, author = '', text, threaded } = comment, uid = GUID.test(id) ? { uid: id } : {};
     if (!threaded) return { cell, author, text, comment, ...uid };
-    const answers = comments.filter(({ parent }) => parent === id).map((answer) => `\nReply:\n    ${plainText(answer.text)}`);
+    const answers = answersTo.get(id)?.map((answer) => `\nReply:\n    ${plainText(answer.text)}`) ?? [];
     return {
       cell,
       author: THREAD + id,
@@ -262,18 +260,9 @@ export function withoutNotes(root: XmlElement): XmlElement | undefined {
 export function writeBoxes(comments: readonly CellComment[], rest: XmlElement | undefined, sheet: number): XmlElement {
   const others = [...elements(rest)];
   const used = new Set(others.flatMap((element) => [attribute(element, 'id'), attribute(element, 'o:spid')]));
-  const block =
-    Number(
-      (
-        attribute(
-          child(
-            others.find(({ name }) => name === 'o:shapelayout'),
-            'o:idmap',
-          ),
-          'data',
-        ) ?? ''
-      ).split(',')[0],
-    ) || sheet;
+  // Ids of shapes come in blocks of 1024, and the layout says which ones the sheet has.
+  const known = others.find(({ name }) => name === 'o:shapelayout'),
+    block = Number(attribute(child(known, 'o:idmap'), 'data')?.split(',')[0]) || sheet;
   let next = block * 1024;
   const shapes = notesOf(comments).map(({ cell, comment }) => {
     do next++; while (used.has(`_x0000_s${next}`));
@@ -319,8 +308,6 @@ export function writeBoxes(comments: readonly CellComment[], rest: XmlElement | 
     xml('v:stroke', { joinstyle: 'miter' }),
     xml('v:path', { 'gradientshapeok': 't', 'o:connecttype': 'rect' }),
   );
-  const layout = others.some(({ name }) => name === 'o:shapelayout')
-    ? undefined
-    : xml('o:shapelayout', { 'v:ext': 'edit' }, xml('o:idmap', { 'v:ext': 'edit', 'data': block }));
+  const layout = known ? undefined : xml('o:shapelayout', { 'v:ext': 'edit' }, xml('o:idmap', { 'v:ext': 'edit', 'data': block }));
   return xml('xml', null, layout, others, shapes.length > 0 && !used.has(NOTES_SHAPE) && type, shapes);
 }

@@ -4,7 +4,7 @@
 // make it (testing.ts has the plainest way to work that out), and in the end all have the same.
 import { expect, test } from 'vitest';
 import { applyAll } from '../document/op.ts';
-import { textLength, type RichText } from '../text/text.ts';
+import { textLength } from '../text/text.ts';
 import { decodeChanges, encodeChanges } from './binary/index.ts';
 import type { Change } from './change.ts';
 import { Replica } from './replica.ts';
@@ -13,7 +13,7 @@ import { NARROW, outcome, random, randomOp, spelled, START } from './testing.ts'
 const RUNS = Number(process.env['FUZZ'] ?? 30), FIRST = Number(process.env['SEED'] ?? 1);
 
 interface Person {
-  readonly replica: Replica<object>;
+  readonly replica: Replica<typeof NARROW>;
   readonly mail: Uint8Array[];             // what has been sent to them and has not come yet
   away: number;                            // for so many steps
   caret: number;                           // where they type
@@ -22,7 +22,9 @@ interface Person {
 test.each([['a document with something of everything', START], ['one in which all are at the same place', NARROW]])(`${RUNS} random sessions in %s`, (_, start) => {
   for (let seed = FIRST; seed < FIRST + RUNS; seed++) {
     const dice = random(seed), label = `seed ${seed}`;
-    const people = Array.from({ length: 3 + dice(4) }, (_, i): Person => ({ replica: new Replica<object>(start, { client: 2 ** 40 * dice(2) + 7 - i, mayUndo: (who) => who % 2 ** 40 === 7 }), mail: [], away: 0, caret: 0 }));
+    const mayUndo = (who: number): boolean => who % 2 ** 40 === 7; // the first
+    const people = Array.from({ length: 3 + dice(4) }, (_, i): Person =>
+      ({ replica: new Replica<typeof NARROW>(start, { client: 2 ** 40 * dice(2) + 7 - i, mayUndo }), mail: [], away: 0, caret: 0 }));
     const tell = (me: Person, changes: readonly Change[]): void => {
       for (const other of people) if (other !== me) other.mail.push(encodeChanges(changes));
     };
@@ -30,9 +32,8 @@ test.each([['a document with something of everything', START], ['one in which al
       const me = people[dice(people.length)]!, { replica, mail } = me, action = dice(10), where = `${label}, step ${step}`;
       if (action < 2) {
         // A few letters, which are sent one by one, or as one stretch that others may have a part of.
-        const since = replica.version, text = () => (replica.document as { body: RichText }).body, isStretch = !dice(2);
-        if (!dice(3)) me.caret = dice(textLength(text()) + 1);
-        me.caret = Math.min(me.caret, textLength(text()));
+        const since = replica.version, length = textLength(replica.document.body), isStretch = !dice(2);
+        me.caret = dice(3) ? Math.min(me.caret, length) : dice(length + 1);
         for (let i = 1 + dice(6); i; i--) {
           const { change } = replica.commit([{ path: ['body'], delta: [{ retain: me.caret++ }, { insert: 'abcdefgh'[dice(8)]! }] }]);
           if (!isStretch) tell(me, [change]);

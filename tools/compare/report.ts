@@ -1,5 +1,6 @@
 // What a run of comparisons found: as text for the terminal, as JSON to compare the next run with, and as a page of
 // pictures of the worst.
+import { createHash } from 'node:crypto';
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { APP_OF } from '../corpus/sniff.ts';
@@ -11,15 +12,23 @@ const LINES = 'by the lines they stand on';
 const SHEETS = `${LINES}, and sheets with the rows and columns of LibreOffice, whose digits are whole twips wide`;
 const measured = (results: readonly Result[]): string => (results.some(({ format }) => APP_OF.get(format) === 'sheets') ? SHEETS : LINES);
 
+// Smaller changes of the measure move the scores too, and nobody would remember to say so. So a run also keeps what the files
+// were that make the measure, and is compared with one that had others, but not without a word about it.
+const MEASURE = ['measure', 'words', 'pdf-words', 'pictures', 'ours', 'as-in-libreoffice'] as const;
+export type Measure = Readonly<Record<string, string>>; // digests of these files by their names
+export const measureNow = async (): Promise<Measure> => Object.fromEntries(await Promise.all(MEASURE.map(async (name) =>
+  [name, createHash('sha256').update(await readFile(join(import.meta.dirname, `${name}.ts`))).digest('hex').slice(0, 12)] as const)));
+
 export interface Run {
   readonly name: string;                   // when it was
   readonly measured?: string;              // before it was kept: by boxes, as high as the PDF says that the font is
+  readonly measure?: Measure;
   readonly results: readonly Result[];
 }
 
-export async function keep(directory: string, name: string, results: readonly Result[]): Promise<void> {
+export async function keep(directory: string, name: string, results: readonly Result[], measure?: Measure): Promise<void> {
   await mkdir(directory, { recursive: true });
-  await writeFile(join(directory, `${name}.json`), JSON.stringify({ name, measured: measured(results), results } satisfies Run));
+  await writeFile(join(directory, `${name}.json`), JSON.stringify({ name, measured: measured(results), ...(measure && { measure }), results } satisfies Run));
 }
 
 // The last run with at least half of these documents in it, for others run it too, and with other formats; or the one
@@ -58,7 +67,7 @@ const verdicts = (results: readonly Result[]): string => {
   return Object.entries(KINDS).map(([kind, name]) => `${found.get(kind as Verdict)?.length ?? 0} ${name}`).join(', ');
 };
 
-export function summary(results: readonly Result[], before?: Run): string {
+export function summary(results: readonly Result[], before?: Run, measure: Measure = {}): string {
   const good = results.filter(({ status }) => status === 'ok');
   const lines = [`${results.length} documents, score ${mean(results.map(({ score }) => score)).toFixed(1)}   ${counted(results, ({ status }) => status).map(([status, { length }]) => `${status} ${length}`).join(' · ')}`];
   lines.push(`  ${verdicts(results)}`);
@@ -85,7 +94,7 @@ export function summary(results: readonly Result[], before?: Run): string {
     if (failed.length > 15) lines.push(`       and ${failed.length - 15} other kinds`);
   }
   if (good.length) lines.push('', 'Worst', ...good.slice(0, 12).map(line));
-  if (before) lines.push('', ...changes(results, before));
+  if (before) lines.push('', ...changes(results, before, measure));
   return lines.join('\n');
 }
 
@@ -107,9 +116,10 @@ function troubles({ status, error, pages, expectedPages, size, text, looks = [] 
   return found;
 }
 
-function changes(results: readonly Result[], before: Run): string[] {
+function changes(results: readonly Result[], before: Run, measure: Measure): string[] {
   const how = measured(results);
   if (!before.measured?.startsWith(how)) return [`Not compared with ${before.name}: since then words are measured ${how}, which alone changes the scores`];
+  const others = Object.keys(measure).filter((name) => measure[name] !== before.measure?.[name]);
   const both = inBoth(results, before).map(({ now, then }) => ({ now, then, by: now.score - then.score }));
   const remade = before.results.filter(({ sha256 }) => results.some((now) => now.sha256 === sha256)).length - both.length;
   const moved = both.filter(({ by }) => Math.abs(by) >= 1).sort((a, b) => a.by - b.by);
@@ -117,6 +127,7 @@ function changes(results: readonly Result[], before: Run): string[] {
   const worse = moved.filter(({ by }) => by < 0), better = moved.filter(({ by }) => by > 0).reverse();
   return [
     `Since ${before.name}: ${signed(mean(both.map(({ by }) => by)))} over the ${both.length} documents in both, ${better.length} better, ${worse.length} worse${remade ? `; not ${remade} whose reference has been made again` : ''}`,
+    ...others.length ? [`  CAREFUL: the measure is not the same (${before.measure ? `changed since: ${others.join(', ')}` : 'that run did not keep which it was'}), so some of this may be no change of ours`] : [],
     `  now ${verdicts(both.map(({ now }) => now))}; then ${verdicts(both.map(({ then }) => then))}`,
     ...worse.length ? ['Worse', ...worse.slice(0, 10).map(show)] : [],
     ...better.length ? ['Better', ...better.slice(0, 5).map(show)] : [],

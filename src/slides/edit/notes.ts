@@ -14,11 +14,6 @@ export function notesPath({ slides }: Presentation, index: number): Path | undef
   return at < 0 ? undefined : ['slides', index, 'notes', 'shapes', at, 'text'];
 }
 
-export function notesOf(presentation: Presentation, { notes }: Slide): RichText | undefined {
-  const body = notes?.shapes.find((shape) => shape.placeholder?.type === 'body');
-  return body?.type === 'shape' ? body.text : undefined;
-}
-
 // Makes sure that a slide has notes to write in, with this text to begin with, and puts the caret there.
 export function openNotes(document: Presentation, index: number, text: string | RichText = ''): Edit<TextSelection | undefined> {
   const known = notesPath(document, index), draft = new Draft(document);

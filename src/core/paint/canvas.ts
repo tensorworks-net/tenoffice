@@ -11,6 +11,7 @@ import { applyEffects } from './canvas/effects.ts';
 import { filteredImage } from './canvas/filters.ts';
 import { composite, createLayer, layerOf } from './canvas/layer.ts';
 import { type Context, matrixOf, type Painter, type PaintOptions, placed, scaleOf, setStroke, trace } from './canvas/painter.ts';
+import { drawSprite, isOnePicture } from './canvas/sprites.ts';
 import { fillWith, styleOf, withMask } from './canvas/style.ts';
 import { drawText } from './canvas/text.ts';
 
@@ -33,6 +34,7 @@ function painterOf(context: Context, options: PaintOptions): Painter {
     context,
     visible: options.visible ? intersection(options.visible, visible) : visible,
     createCanvas: options.createCanvas ?? ((width, height) => new OffscreenCanvas(width, height)),
+    ...(options.moving && { base: matrixOf(context) }),
   };
 }
 
@@ -105,7 +107,7 @@ function drawImage(painter: Painter, item: ImageItem): void {
     context.imageSmoothingQuality = 'high';
     context.drawImage(source, visible.x * width, visible.y * height, visible.width * width, visible.height * height, area.x, area.y, area.width, area.height);
   };
-  if (source && !isLarge(inside, area)) draw(inside);
+  if (source && (image.isFilm || !isLarge(inside, area))) draw(inside);
   else {
     const layer = layerOf(inside, { of: source ?? image, as: item.smooth === false ? 'pixels' : '', shown: image.scene ?? [], area }, draw);
     if (layer) composite(context, layer);
@@ -117,11 +119,12 @@ function drawImage(painter: Painter, item: ImageItem): void {
 
 function drawGroup(painter: Painter, group: GroupItem, onlyBehind = false): void {
   const { context } = painter;
+  if (painter.base && drawSprite(painter, group, (inner) => drawGroup(inner, group))) return;
   const { items, transform, opacity = 1, effects = [], blend } = group;
   if (opacity <= 0) return;
   context.save();
   const inside = transform ? placed(painter, transform) : painter;
-  if (effects.length || blend || blendsInside(items) || (opacity < 1 && !fadesAsOne(items))) {
+  if (effects.length || blend || blendsInside(items) || (opacity < 1 && !fadesAsOne(items) && !isOnePicture(painter, items))) {
     const layer = layerOf(inside, { of: group, as: onlyBehind ? 'behind' : '', shown: items, area: effectsBounds(group) }, (inner) => {
       if (effects.length) drawWithEffects(inner, group, effects, onlyBehind);
       else drawItems(inner, group);

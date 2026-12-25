@@ -7,11 +7,13 @@ How several people edit one document, and how undo works. The code is `src/core/
 | `editor.ts` | what an application uses: edits, undo, selection, events, and exchanging changes |
 | `replica.ts` | one person's copy of a document, and what each kind of change does to it |
 | `change.ts`, `translate.ts` | what is sent, and how it is made from operations |
+| `typing.ts` | changes that are one more letter behind the one before, kept and sent as a stretch |
 | `names.ts` | what the things in a document are called, and where they are now |
 | `history.ts`, `inbox.ts` | the changes that were taken in, and those that wait for others |
 | `check.ts` | which changes are refused |
 | `sequence.ts`, `elements.ts` | order, and what the elements of a sequence are in a value: characters, items, rows, columns |
 | `state.ts`, `grids.ts` | what is remembered of the values that changes have gone to, and what an application gives for a grid |
+| `versions.ts` | the versions of a document, and what has changed from one to another, by whom |
 | `carry-over.ts` | what someone did who was away while the history was shortened |
 | `binary/` | changes as bytes |
 
@@ -31,11 +33,12 @@ order:
 - **Hidden, not gone.** A deleted element stays in its sequence, with its content put aside. Changes to things inside it
   still arrive there, so when the deletion is undone it is as if it had been there all along.
 - **Undo switches a change off.** What is visible and which value is in force depend only on the changes that are on. Redo
-  switches it on. Other people's later changes are not disturbed. One undoes only one's own.
+  switches it on. Other people's later changes are not disturbed. An undoing is a change like any other, so it can be undone
+  as well: the latest one that is itself in force counts. One undoes only one's own, unless the application says otherwise.
 
 | | Concurrent changes |
 | --- | --- |
-| property | the latest wins, by Lamport time, then client |
+| property | the latest wins: the one whose maker knew of the most changes, then the higher client |
 | list, text | all insertions stay, in the same order for all; an element is there unless a deletion of it is on |
 | moving in a list | the element is where the latest move that is on put it, once, and edits inside it follow it there |
 | formatting | each property of each character is a register. Text typed into a stretch that someone else is formatting is formatted too |
@@ -43,12 +46,37 @@ order:
 
 What two people write at the same place is never mixed, forward or backward. `sequence.ts` keeps the tree that settles it.
 
+## What is moved into another list
+
+Within a list, what is moved stays what it is. From one list to another (a shape into a group or onto another slide, a
+paragraph into a cell) it is taken out here and put in there, as something new. What somebody else does to it at the same
+moment, without having heard of the move yet, goes to the old one. It is not seen, though it is there again if the move is
+undone. While people are connected that is a letter or two; it matters to those who work apart for a while.
+
+That could be had for the items of lists, but not without a tree of what is in what, kept beside the sequences. Someone
+moves group A into group B while someone else moves B into A. Each is fine by itself, and both together would leave the two
+inside of each other and out of the document. The way out is known: go through all such moves in the order of their times
+and leave out each that would put something into itself. But then whether a move counts depends on all the others, those of
+other lists too. One that is undone, or comes late, can bring another one into force somewhere else in the document, and all
+of them have to be gone through again. Everything that follows operations, from the selection to the tracked changes of Word
+and the references of a workbook, would have to know one that takes from one place and gives to another. And it would not
+help with a paragraph, which is no item but a stretch of letters: what is typed into its middle has to go where the
+stretch has gone, also when two people have moved two that overlap. We know of no good answer to that. So it is left as it is.
+
 ## What a change says
 
 `client` and `seq` say whose it is and which. `after` says which changes of others its maker has come to know since their
 last one, and it waits until those have arrived; saying only what is new keeps a letter small however many people there
-are. `start` counts what its maker has brought in so far, and gives everything in it an id. `time` is one more than that of
-any change its maker knew, and settles which of two is the later.
+are. (Only the first change of somebody names all whom they know of.) The rest follows from that:
+
+- What a change brings in is numbered, on from what its maker brought in before, and gets its id from there.
+- Of two changes to the same thing the later counts: the one whose maker knew of more changes, or the higher client.
+
+Nearly all changes are one more letter behind the one before. Such a run of them is kept and sent as one, the first change
+with the letters that follow in `typed`, and in `heard` what its maker heard of between them. That is a way of writing it
+down and nothing else. Each letter is a change of its own, with a number, that can be known, sent or undone by itself, and
+nobody can tell from what comes of them how they were cut. A stretch ends where something else is done, and is divided when
+a part of it is undone or somebody has only the first half of it.
 
 ## Which changes are refused
 
@@ -60,9 +88,18 @@ itself and on the changes it builds on, never on what else has happened here. It
 maker could know, and to leave a text a text. The same is asked of what is done here: an operation that others would refuse
 is an error. Two copies that have the same client number are found out when their changes meet.
 
+All that is seen before anything is done, with one exception: what a change does inside of something that it brings in
+itself. If that turns out to be wrong halfway, the document is made again from the whole history. So a server should turn
+away whoever keeps sending changes that are refused.
+
 A good change can still be nonsense: a number where the application needs a list. `EditorOptions.fits` can refuse that; it
-is told the place (`['list', '*', 'name']`) and the value, and may go by nothing else. Workbooks use it for sheets, names,
-grids and cells (`fits.ts`). Beyond that, `validate` and `repair` of the application say what is wrong with a document.
+is told the place (`['list', '*', 'name']`) and the value, and may go by nothing else. What letters and paragraphs look like
+is at `props` and `paragraph` of their text. The value is undefined where something is taken away. That is also asked, at
+`['list', '*']`, when items are deleted or moved, for a list that must not lose any. Each application has its own
+(`fits.ts`). For Word and presentations that is a table of the whole model, put together from `src/core/edit/shapes`, where
+texts, drawings, charts and themes are described once for all. A property of the model that is missing there does not compile,
+and one that the table does not know is let through, for it may come from a later version. Beyond that, `validate` and
+`repair` say what is wrong with a document.
 
 If a change was only damaged on its way, those that follow it wait, and `incomplete` is true. Asking someone for
 `changes(editor.version)` brings it again. Two things `check.ts` cannot know. One is damage that leaves a change whole, such as
@@ -106,13 +143,40 @@ will do; order and duplicates do not matter. A server that keeps the original an
 
 - **Client numbers** are random by default, and that is best. One that has made changes must not be used again, unless by
   a copy that has all of them. Two tabs are two clients.
-- **Saving** is keeping the original and `encodeChanges(editor.changes())`; opening is `new Editor(original, { changes })`. What
-  can be undone is not saved. Those who come back later begin a new list of steps.
+- **Saving** is keeping the original and `encodeChanges(editor.changes())`; opening is `new Editor(original, { changes })`.
+- **Undoing after coming back**: `editor.session` is plain data, to be kept for the one person beside the history and given to
+  the next editor (`{ changes, session }`). It goes on with the same client number if all changes made with it are there, and
+  else takes a new one. Then the old steps are those of somebody else, and can only be undone if `mayUndo` allows it. Only
+  one tab at a time may go on from a session, or two would make changes with the same number.
 - **Carets** of others: `editor.keep(selection)` is plain data to be sent, `editor.restore` makes a selection of it. It follows
   its letters through all changes. It is undefined if what it was in is gone, or if its letters have not come yet.
 - **Bytes**: changes are plain data that JSON can carry, except for the bytes of pictures that were put in. `encodeChanges` and
   `decodeChanges` (`core/edit/binary`, an entry point of its own) write them as bytes, pictures included. Pictures stay in the
   history, and in `media`, when putting them in is undone, for it may be redone.
+
+## Undoing what others did, and versions
+
+`EditorOptions.mayUndo(who, whose)` says whether one client may undo what another has done. Like `fits` it has to be the same
+for everyone and always, for they all refuse what it does not allow. It is told client numbers and nothing else, so an
+application that needs to know who that is hands out the numbers: those of a server, or one for each visit of a person from
+which the person can be told. Where everybody may do it, it is `() => true`.
+
+| | |
+| --- | --- |
+| everything that X did | `editor.revert(rangesBetween({}, editor.version, x))` |
+| back to the version of yesterday | `editor.revert(rangesBetween(yesterday, editor.version))` |
+
+Both are a step that can be undone. What others are doing at the same moment stays, for it is not among the changes that are
+named. Nobody escapes that by undoing their own undoing over and over: how deep that may go is limited for one's own changes
+only. Files in `media` stay, for others may have come to use them.
+
+A version is how many changes of each client there were, so any that was written down can be made again. `remember` keeps
+a list of moments, which are a time, a version and perhaps a name: one every ten minutes, and each that has a name.
+`editor.at(version)` is the document as it was, to be looked at. `compare(editor.at(yesterday), editor.at())` says what is
+different and who did it: what came in, went, was moved, formatted or set, and which cells of a sheet. It goes by the
+identity of things and does not compare texts, so nothing in it is guessed. `markUp` makes operations of that which show it
+in the texts of a document, with what was deleted back in its place. How that looks is up to the application, which can
+also have it look like changes that Word tracks (`inserted`, `deleted`).
 
 ## Shortening a history
 
@@ -132,11 +196,12 @@ For two people who type into a document of 150,000 characters and hear of each o
 | | |
 | --- | --- |
 | a letter, for who types it and who hears of it together | 0.2 ms |
-| a letter sent by itself | 70 bytes |
-| a letter in a saved history | 7 bytes, or 1 while nobody else is writing |
-| opening a history of 100,000 letters | 2 to 4 s |
-| memory for each letter in the history | 500 bytes |
+| a letter sent by itself | 55 bytes |
+| a letter in a saved history | 3 bytes, or 1 while nobody else is writing |
+| opening a history of 100,000 letters | 0.2 to 0.5 s, or 0.03 s if they were written apart |
+| memory for each letter in the history | 40 bytes, or 1 |
 
-So it is worth beginning anew once a history has some 100,000 changes. How long things take grows with how much there is to
-do, also when several people write thousands of times at the very same place. `test/edit.speed.ts` measures it. A server
-should still limit how much one person can send, for nothing here does.
+So it is worth beginning anew once a history has a million letters, or some hundred thousand changes of other kinds, which
+take 0.02 ms each to open. How long things take grows with how much there is to do, also when several people write thousands
+of times at the very same place. `test/edit.speed.ts` measures it. A server should still limit how much one person can send,
+for nothing here does.

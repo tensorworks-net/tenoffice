@@ -58,7 +58,7 @@ try {
     await page.goto(`http://127.0.0.1:${(server.address() as AddressInfo).port}/`);
     await page.waitForFunction('globalThis.app');
     const start = weight(), late = new Promise<Outcome['result']>((done) => setTimeout(done, 90_000, { failed: 'not done after 90 seconds' }));
-    const result = await Promise.race([late, page.evaluate(`app.${app}(${JSON.stringify(url)}).catch((error) => ({ failed: error.stack ?? String(error) }))`) as Promise<Outcome['result']>]);
+    const result = await Promise.race([late, page.evaluate(`app.${app}(${JSON.stringify(url)}).catch((error) => ({ failed: String(error) + (error.stack ?? "") }))`) as Promise<Outcome['result']>]);
     const isWrong = Boolean(result.failed) || result.problem !== undefined || result.same === false || result.kept === false || result.undone === false || result.keepsBob === false;
     return { url, result, isWrong, start };
   };
@@ -94,7 +94,7 @@ try {
       const { url, result, isWrong, start } = await open(app, found);
       if (isWrong) failed = true;
       console.log(`\n${app}: ${found.path}\n `, JSON.stringify(result));
-      if (app === 'word') console.log('  pdf', JSON.stringify(await page.evaluate(`app.pdf(${JSON.stringify(url)}).catch((error) => ({ failed: error.stack }))`)));
+      if (app === 'word') console.log('  pdf', JSON.stringify(await page.evaluate(`app.pdf(${JSON.stringify(url)}).catch((error) => ({ failed: String(error) + error.stack }))`)));
       for (const [what, all] of await timesOf()) console.log(`  ${what.padEnd(26)}${all[all.length >> 1]!.toFixed(1).padStart(8)} ms${all.length > 1 ? `, at most ${all.at(-1)!.toFixed(1)}` : ''}`);
       console.log(`  loaded ${(start / 1024).toFixed(0)} KB at first, ${(weight() / 1024).toFixed(0)} KB in all`);
       if (pictures) { await mkdir(pictures, { recursive: true }); await writeFile(join(pictures, `${app}.png`), await page.locator('canvas').screenshot()); }

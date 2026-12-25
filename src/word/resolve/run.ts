@@ -1,7 +1,7 @@
 // What the characters of a run finally look like: the paragraph's text, with the character style and then the run's own
 // formatting over it, and that turned into the `TextStyle` that layout takes.
 import { BLACK, resolveColor, WHITE, type Color, type ColorContext, type Rgba } from '../../core/color.ts';
-import { letterLook } from '../../core/drawing/paint/paragraphs.ts';
+import { letterLook } from '../../core/drawing/paint/letters.ts';
 import { themeFace, type Theme, type ThemeFont } from '../../core/drawing/theme.ts';
 import type { Fill } from '../../core/drawing/model.ts';
 import { entryOf } from '../../core/entries.ts';
@@ -103,6 +103,7 @@ function toTextStyle(sheet: StyleSheet, props: CharacterProps, behind?: Rgba): T
     ...(props.emphasis && props.emphasis !== 'none' && { emphasis: props.emphasis }),
     ...(props.snapToGrid === false && { offGrid: true }),
     ...togetherOf(props.eastAsianLayout),
+    ...((props.link?.url ?? props.link?.anchor) !== undefined && { link: { ...(props.link!.url && { url: props.link!.url }), ...(props.link!.anchor && { anchor: props.link!.anchor }) } }),
   };
 }
 

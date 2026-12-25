@@ -53,7 +53,9 @@ An application puts a directory on its server that `tools/fonts/pack.ts` makes o
 
 - [x] Each font in pieces by script; Chinese, Japanese and Korean in some 330 each, by how often characters occur. 173 families are 137 MB in 8,373 files, the index with all of them is 18 KB compressed
 - [x] Only the pieces with characters that occur are loaded: 25 KB for a letter in Calibri, 51 with bold; 43 for a slide with bullets in Arial and Wingdings; 250 to 370 for 400 letters of Japanese, 375 to 530 for 1,000; 257 for a formula
-- [x] For layout, painting in a window and in a worker (`FontFace`) and PDF: the same bytes for all. Drawn as wide as measured in Chromium, 552 of 552 words in 12 fonts and 9 scripts
+- [x] For layout, painting in a window and in a worker (`FontFace`) and PDF: the same bytes for all. Of 552 words in 12 fonts and 9 scripts as wide as measured are 552 in Chromium, 544 in Firefox, 543 in WebKit (Playwright's, on Linux; no Mac or phone has been tried)
+- [~] Of the rest, bold that is made up is 2% wider in Firefox (signs), and WebKit is 0.4 to 4% off at "ffi" in fonts that have ligatures and no U+200C (Open Sans, Noto CJK): painting stretches these words to what was measured, so lines and the words beside them stay in place
+- [x] Ligatures that Office does not show are off in WebKit too, which does not turn them off for letter spacing (`Fonts.written`)
 - [x] WOFF, not WOFF2, which is a fifth to a quarter smaller (26 KB for 33 of Carlito, whole features) but needs a decoder for PDF; leaving out hinting saves more (52 to 33 KB) and nobody's screen needs it
 - [x] Layout before the fonts are there, with the measures in the index: widths of the letters for those that replace Office's most used ones, an average for others
 - [x] Licenses: each font says its own (OFL, Apache, Bitstream Vera, GUST), with their texts in `LICENSES.txt`. Left out is what is under GPL, LGPL or IPA's (URW's, Culmus's, IPA's, Liberation Sans Narrow, OpenSymbol); other fonts take their place, TeX Gyre for URW's. A font whose name is reserved has another one inside
@@ -66,13 +68,14 @@ An application puts a directory on its server that `tools/fonts/pack.ts` makes o
 - [x] Line breaks (UAX #14): all of LineBreakTest. Office departs from it on purpose, see `layout/breaks.ts`
 - [x] Breaks as in Word: spaces, hyphens and dashes only in Latin text; kinsoku; Korean at spaces; `wordWrap` off; Thai, Lao, Khmer and Burmese by the browser's dictionary; Tibetan, Balinese, Javanese and Cham after syllables
 - [x] Breaks as in LibreOffice for ODF: at a slash only if there is no other place in the line; "11-19" but not "COVID-19"
-- [x] A document's own lists of characters that may not start or end a line (`noLineBreaksBefore/After`), for text in its East Asian language
+- [x] A document's own lists of characters that may not start or end a line (`noLineBreaksBefore/After`), for text in its East Asian language; small kana that may not start one (`strictFirstAndLastChars`)
 - [ ] "xx /usr/bin": Unicode forbids a break before the slash, and so does Word's mode here. What Word does is not known
 - [x] Letters as a reader counts them; words for moving and for a double click
 - [x] Which of a style's fonts sets a character, with `hint`, right to left and complex runs
-- [x] Hyphenation by Liang's method, with TeX's and LibreOffice's files. The pack for the web has TeX's, unchanged, for HYPHENS; one comes when a word of its language does (German 122 KB compressed, English 18, French 7)
+- [x] Hyphenation by Liang's method, with TeX's and LibreOffice's files. The pack for the web has TeX's, unchanged, for 56 languages in 48 files; one comes when a word of its language does (German 122 KB compressed, English 18, French 7)
 - [-] Czech, Armenian, Indonesian, Latvian, Macedonian and Romanian: their patterns are under GPL or LGPL, or say nothing. An application may bring them
 - [x] Word's `autoHyphenation`: zone, how many lines in a row, capitals, `suppressAutoHyphens`; the same from ODT and to it
+- [~] Whether words are divided where Word divides them is known from one document only, in Russian and in Word 2003's mode: 59 of its 79 lines that begin a page begin where Word's do, 16 of the 25 divided words. With 2 points more room for the hyphen it would be 67 and 21. That is the best of some 20 variants tried on this same document, so it is not in the code
 - [~] ODT: least letters before and after a hyphen are those of the language, not the document's; `no-last-word` is not kept to
 - [-] PowerPoint has no automatic hyphenation
 - [ ] Impress has (`fo:hyphenate`): 59 of 958 presentations of the corpus want it, most of them templates
@@ -88,7 +91,7 @@ An application puts a directory on its server that `tools/fonts/pack.ts` makes o
 - [-] Kashida in justified Arabic (`lowKashida`…): the spaces are stretched, which Word does too for `both`
 - [x] Room between East Asian and Latin letters or digits
 - [x] Punctuation of East Asia that gives up its empty half beside other punctuation and for one more letter in the line (`compressPunctuation`), and that hangs in the margin
-KANA
+- [-] Kana that move closer together (`compressPunctuationAndJapaneseKana`): the punctuation gives way, the kana do not. No document of the corpus asks for it but three of docx-js's own trials, which do not say where Word ends the lines
 - [x] Letters moved together by more than they are wide lie on one another, as in PowerPoint
 - [x] Superscript and subscript, raised text, letter spacing, scaled letters, small and all capitals by language
 - [x] Objects in the line; letters of several sizes aligned at the top, middle, baseline or bottom

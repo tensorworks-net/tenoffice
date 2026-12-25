@@ -10,6 +10,7 @@ import { homedir } from 'node:os';
 import { basename, extname, join, normalize } from 'node:path';
 import { parseArgs } from 'node:util';
 import { context, type Plugin } from 'esbuild';
+import { openFonts, writeSfnt } from '../../src/core/fonts/sfnt.ts';
 import { APPS, findDocuments, moduleFile, readerDirectories } from '../documents.ts';
 
 const TYPES: Readonly<Record<string, string>> = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json', '.map': 'application/json' };
@@ -37,6 +38,14 @@ const unwritten: Plugin = {
   },
 };
 
+// The first font of a collection, which is the one that browsers take from it. Firefox takes no collections from a page.
+const TABLES = ['BASE', 'CFF ', 'GDEF', 'GPOS', 'GSUB', 'OS/2', 'VORG', 'cmap', 'cvt ', 'fpgm', 'glyf', 'head', 'hhea', 'hmtx', 'loca', 'maxp', 'name', 'post', 'prep', 'vhea', 'vmtx'];
+function firstOf(collection: Uint8Array): Uint8Array {
+  const [font] = openFonts(collection);
+  if (!font) return collection;
+  return writeSfnt(new Map(TABLES.flatMap((tag) => { const table = font.table(tag); return table ? [[tag, table]] : []; })), font.flavor === 'cff' ? 0x4f54544f : undefined);
+}
+
 export async function serve({ port = 0, watch = false } = {}): Promise<{ readonly server: Server; readonly url: string; close(): Promise<void> }> {
   // Kept in memory, for several of these may run at once, each of another copy of the code.
   let scripts: ReadonlyMap<string, Uint8Array> = new Map();
@@ -62,7 +71,10 @@ export async function serve({ port = 0, watch = false } = {}): Promise<{ readonl
       if (pathname === '/fonts.json') return send(await readFile(join(import.meta.dirname, '../reference/fonts.json')), 'fonts.json');
       const script = scripts.get(pathname);
       if (script) return send(script, pathname);
-      if (pathname.startsWith('/fonts/')) return send(await within(join(homedir(), 'tenoffice/fonts'), decodeURIComponent(pathname.slice(7))), pathname);
+      if (pathname.startsWith('/fonts/')) {
+        const font = await within(join(homedir(), 'tenoffice/fonts'), decodeURIComponent(pathname.slice(7)));
+        return send(extname(pathname) === '.ttc' ? firstOf(font) : font, pathname);
+      }
       if (pathname === '/file') {
         const [file] = await findDocuments(searchParams.get('name') ?? '');
         if (file) return send(await readFile(file.path), basename(file.path));

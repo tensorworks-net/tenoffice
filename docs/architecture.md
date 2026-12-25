@@ -167,7 +167,7 @@ chart, and which part of it, as `hitTest` of `core/chart/paint` finds it. A char
 inside the file, on slides and in texts, or from cells of the workbook that it is in: `isFromCells(chart)` tells. The former is
 edited as a table (`tableOf`, `setCells`, `insertCategories`…), and what Office shows for "Edit data" is brought in step when the
 file is written; the latter by its references (`setSource`, `addSeries`, `setSeriesData` with formulas), and the values follow
-from the cells.
+from the cells. If something is typed into it beyond its cells it lets go of them, and has a table from then on.
 
 **SmartArt** is its outline: `diagram.content.points`, each with a text and a level. Texts in it are edited with the commands for
 texts at `[...diagram, 'content', 'points', 3, 'text']`, the rest by `core/drawing/edit/diagram`, an entry point of its own.
@@ -186,7 +186,8 @@ them the second.
 **What people's combined edits leave behind** can be odd: a row that lacks a cell, a field without its end. Layouts and writers
 take it as it is, and `repair(document)` gives operations that put it right. They depend on the document alone, so everyone would do the
 same, and nearly all of them delete or set something, which does no harm if two people do it at once. What is read
-from a file is repaired before it is edited, and `applyAll(document, repair(document))` is what every editor of it begins with (`editDocument` for Word).
+from a file is repaired before it is edited, and `applyAll(document, repair(document))` is what every editor of it begins with (`editDocument` for Word, `editPresentation` for slides).
+Both also refuse what nobody could lay out, see "Which changes are refused" in collaboration.md.
 
 ## Collaboration
 

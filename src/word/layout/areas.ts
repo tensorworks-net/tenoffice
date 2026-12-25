@@ -77,25 +77,31 @@ export function* rootsOf(context: Context, page: LaidPage): Generator<TextArea> 
 // The texts right inside another: its cells, frames, and those of its shapes.
 function* childrenOf(context: Context, page: LaidPage, area: TextArea): Generator<TextArea> {
   for (const table of tablesOf(area)) yield* cellsOf(table, area);
-  for (const float of area.fragment.floats) {
-    if (!float.content) continue;
-    const { content, x, y, width, height } = float;
-    yield { kind: 'frame', path: area.path, fragment: content,
-      matrix: multiply(area.matrix, translation(x + content.x, y + content.y)), box: { x: 0, y: 0, width, height }, parent: area };
-  }
-  for (const { drawing, path, frame } of drawingsOf(context, page, area)) {
-    if (drawing.type !== 'shape') continue;
-    const room = textBox(drawing, frame, context.environment), text = shapeText(context, drawing, room, page.facts);
-    if (!text) continue;
-    const { content } = text, turned = text.matrix[0] === 0, matrix = multiply(area.matrix, multiply(room.matrix, text.matrix));
-    const boxes = context.source.linked(drawing), part = boxes.findIndex(({ shape }) => shape === drawing);
-    yield {
-      kind: 'shape', path: [...(boxes[0]?.path ?? path), 'text'], ...(boxes.length && { part }), fragment: content, parent: area,
-      matrix: multiply(matrix, translation(content.x, content.y)),
-      box: { x: -content.x, y: -content.y, width: turned ? room.height : room.width, height: turned ? room.width : room.height },
-    };
+  for (const float of area.fragment.floats) if (float.content) yield frameArea(float, float.content, area);
+  for (const place of drawingsOf(context, page, area)) {
+    const text = shapeArea(context, page, place);
+    if (text) yield text;
   }
 }
+
+// The text in a drawing, if it is a shape with one.
+export function shapeArea(context: Context, page: LaidPage, { drawing, path, frame, area }: DrawingArea): TextArea | undefined {
+  if (drawing.type !== 'shape') return undefined;
+  const room = textBox(drawing, frame, context.environment), text = shapeText(context, drawing, room, page.facts);
+  if (!text) return undefined;
+  const { content } = text, turned = text.matrix[0] === 0, matrix = multiply(area.matrix, multiply(room.matrix, text.matrix));
+  const boxes = context.source.linked(drawing), part = boxes.findIndex(({ shape }) => shape === drawing);
+  return {
+    kind: 'shape', path: [...(boxes[0]?.path ?? path), 'text'], ...(boxes.length && { part }), fragment: content, parent: area,
+    matrix: multiply(matrix, translation(content.x, content.y)),
+    box: { x: -content.x, y: -content.y, width: turned ? room.height : room.width, height: turned ? room.width : room.height },
+  };
+}
+
+export const frameArea = ({ x, y, width, height }: FloatFragment, content: StoryFragment, area: TextArea): TextArea => ({
+  kind: 'frame', path: area.path, fragment: content, matrix: multiply(area.matrix, translation(x + content.x, y + content.y)),
+  box: { x: 0, y: 0, width, height }, parent: area,
+});
 
 export function* tablesOf({ fragment, path, matrix }: TextArea): Generator<TableArea> {
   const starts = blockStarts(fragment.text);

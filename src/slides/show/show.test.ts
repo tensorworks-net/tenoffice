@@ -1,0 +1,156 @@
+import { expect, test } from 'vitest';
+import { fixedFonts } from '../../core/fonts/fixed-fonts.ts';
+import { encodePng } from '../../core/image/png.ts';
+import { imagesIn } from '../../core/paint/scene.ts';
+import {
+  animate, bullets, createPresentation, link, paragraph, picture, pictureFrom, shape, type NewPresentation, type NewSlide, type Presentation,
+} from '../index.ts';
+import { EFFECTS } from '../edit/effects/index.ts';
+import type { TimeNode } from '../model.ts';
+import { frameOf, sheetOf } from '../resolve/index.ts';
+import { back, blank, click, currentSlide, goTo, next, paintNext, paintShow, pause, playing, pointAt, restsFor, resume, startShow, tick, type ShowState } from './index.ts';
+
+const environment = { fonts: fixedFonts() };
+const deck = (slides: readonly NewSlide[], more: NewPresentation = {}): Presentation => createPresentation({ slides: slides.map((slide, i) => ({ name: 'abcdef'[i]!, ...slide })), ...more });
+const at = (presentation: Presentation, state: ShowState): string | undefined => currentSlide(presentation, state)?.name;
+const fading = (items: readonly string[]): NewSlide => ({ title: 'T', content: animate(bullets(items), { effect: EFFECTS.entrance.fade, pieces: { by: 'paragraph' }, duration: 1 }) });
+const BOX = { x: 100, y: 100, width: 100, height: 100 }, WIDE = pictureFrom(encodePng({ width: 4, height: 2, data: new Uint8Array(32).fill(90) }));
+const texts = (presentation: Presentation, state: ShowState, now: number): string => JSON.stringify(paintShow(presentation, state, now, environment));
+
+test('clicks go through the animations and then on, back takes them away again', () => {
+  const all = deck([fading(['one', 'two']), { title: 'End' }]);
+  let state = startShow(all, 100);
+  const seen = (now: number): boolean[] => ['one', 'two'].map((word) => texts(all, state, now).includes(word));
+  expect(seen(100)).toEqual([false, false]);
+  state = next(all, state, 101);
+  expect([restsFor(all, state, 101.5), restsFor(all, state, 102.1)]).toEqual([0, Infinity]);
+  expect(seen(102.1)).toEqual([true, false]);
+  state = next(all, next(all, state, 103), 103.1); // faster than it plays
+  expect(at(all, state)).toBe('b');
+  state = back(all, state, 104);
+  expect([at(all, state), seen(104)]).toEqual(['a', [true, true]]);
+  state = back(all, state, 105);
+  expect(seen(105)).toEqual([true, false]);
+  state = next(all, next(all, next(all, state, 106), 107), 108);
+  expect([at(all, state), restsFor(all, state, 108)]).toEqual([undefined, Infinity]);
+  expect(at(all, next(all, state, 109))).toBe(undefined);
+  expect(at(all, back(all, state, 109))).toBe('b');
+});
+
+test('hidden slides are passed over, but can be gone to; the end leads back to the beginning in a loop', () => {
+  const all = deck([{ title: 'A' }, { title: 'B', hidden: true }, { title: 'C' }], { show: { loop: true } }), start = startShow(all, 0);
+  expect(at(all, next(all, start, 1))).toBe('c');
+  const hidden = goTo(all, start, { slide: all.slides[1]!.id }, 1);
+  expect([at(all, hidden), at(all, next(all, hidden, 2)), at(all, back(all, hidden, 2)), at(all, goTo(all, hidden, 'viewed', 2))]).toEqual(['b', 'c', 'a', 'a']);
+  expect(at(all, next(all, next(all, start, 1), 2))).toBe('a');
+});
+
+test('a custom show has its own order, and comes back', () => {
+  const plain = deck([{ title: 'A', content: [shape('rect', BOX, { text: 'x', link: { action: 'ppaction://customshow?id=0&return=true' } })] }, { title: 'B' }, { title: 'C' }]);
+  const all: Presentation = { ...plain, customShows: [{ id: '0', name: 'Short', slides: [plain.slides[2]!.id, plain.slides[1]!.id] }] };
+  let state = startShow(all, 0);
+  state = click(all, state, pointAt(all, state, 150, 150, 0, environment), 1);
+  const way = [at(all, state)];
+  for (let i = 0; i < 3; i++) { state = next(all, state, 2 + i); way.push(at(all, state)); }
+  expect(way).toEqual(['c', 'b', 'a', 'b']);
+  expect(at(all, startShow(all, 0, { slides: { show: '0' } }))).toBe('c');
+});
+
+test('slides go on by themselves when their time is over, once everything on them has played', () => {
+  const all = deck([{ ...fading(['one']), transition: { type: 'fade', duration: 2, after: 5 } }, { title: 'B', transition: { type: 'none', after: 3, onClick: false } }, { title: 'C' }]);
+  const start = startShow(all, 0);
+  expect([restsFor(all, start, 1), restsFor(all, start, 3)]).toEqual([0, 4]);
+  expect(tick(all, start, 6.9)).toBe(start);
+  const played = tick(all, start, 7.5);
+  expect([at(all, played), played.clicks.length, texts(all, played, 8.5).includes('one')]).toEqual(['a', 1, true]);
+  expect(at(all, tick(all, played, 8.1))).toBe('b');
+  expect(tick(all, played, 8.1).began).toBeCloseTo(8);
+  expect(at(all, tick(all, start, 60))).toBe('c'); // after a long sleep
+  const second = tick(all, played, 8.1);
+  expect(at(all, click(all, second, undefined, 9))).toBe('b');
+  expect(at(all, tick(all, start, 100))).toBe('c');
+  expect(tick({ ...all, show: { useTimings: false } }, start, 100)).toBe(start);
+  // Standing still counts for nothing.
+  const still = pause(start, 3);
+  expect([tick(all, still, 50), at(all, tick(all, resume(still, 53), 56.9))]).toEqual([still, 'a']);
+});
+
+test('a black screen, and what a key does then', () => {
+  const all = deck([{ title: 'A' }, { title: 'B' }]), start = startShow(all, 0), black = blank(start, 'black', 5);
+  expect(paintShow(all, black, 6, environment)).toMatchObject([{ fill: { color: [0, 0, 0, 1] } }]);
+  expect([at(all, next(all, black, 7)), next(all, black, 7).began, blank(black, 'black', 7).screen]).toEqual(['a', 2, undefined]);
+});
+
+test('transitions begin where the slide before was left, and a click ends them', () => {
+  const all = deck([fading(['one', 'two']), { title: 'B', transition: { type: 'fade', duration: 2 } }]);
+  let state = goTo(all, next(all, startShow(all, 0), 1), 'next', 2);
+  expect([texts(all, state, 2.5).includes('one'), texts(all, state, 2.5).includes('two')]).toEqual([true, false]);
+  expect(restsFor(all, state, 3)).toBe(0);
+  state = next(all, state, 3);
+  expect([at(all, state), restsFor(all, state, 3), texts(all, state, 3).includes('one')]).toEqual(['b', Infinity, false]);
+});
+
+test('links in text, on shapes and on what is behind the slide', () => {
+  const plain = deck([{ title: 'A', content: [paragraph(['see ', link('there', '#c'), ' or not'])] }, { title: 'B' }, { title: 'C' }]);
+  const button = { ...shape('rect', { x: 900, y: 500, width: 40, height: 30 }, { fill: { type: 'solid', color: { rgb: 'FF0000' } }, link: { action: 'nextslide' } }), id: '77' };
+  const all: Presentation = { ...plain, masters: Object.fromEntries(Object.entries(plain.masters).map(([id, master]) => [id, { ...master, shapes: [...master.shapes, button] }])) }, start = startShow(all, 0);
+  const slide = all.slides[0]!, frame = frameOf(slide.shapes[1]!, sheetOf(all, slide))!, line = frame.y + 20;
+  const spots = Array.from({ length: 40 }, (_, i) => pointAt(all, start, frame.x + i * 10, line, 0, environment)?.link?.anchor);
+  expect([spots[1], spots.filter((anchor) => anchor === all.slides[2]!.id).length > 3, spots.at(-1)]).toEqual([undefined, true, undefined]);
+  expect(at(all, click(all, start, { link: { anchor: all.slides[2]!.id } }, 1))).toBe('c');
+  expect(at(all, click(all, start, pointAt(all, start, 920, 515, 0, environment), 1))).toBe('b');
+  expect(pointAt(all, start, 950, 20, 0, environment)).toBeUndefined();
+});
+
+test('a shape that is clicked plays its own, again each time', () => {
+  const all = deck([{ title: 'A', content: [shape('rect', BOX, { name: 'Button', fill: { type: 'solid', color: { rgb: 'FF0000' } } })] }]), slide = all.slides[0]!, id = slide.shapes[1]!.id;
+  const spin: TimeNode = { type: 'rotate', duration: 1, fill: 'hold', by: 90, target: { shape: id } };
+  const sequence: TimeNode = { type: 'sequence', nodeType: 'interactiveSeq', start: [{ event: 'onClick', target: { shape: id } }], children: [{ type: 'parallel', fill: 'hold', start: [{ delay: 'indefinite' }], children: [spin] }] };
+  const own: Presentation = { ...all, slides: [{ ...slide, timing: { root: { type: 'parallel', nodeType: 'tmRoot', children: [sequence] } } }] };
+  const spot = pointAt(own, startShow(own, 0), 150, 150, 0, environment);
+  expect(spot).toEqual({ shape: id });
+  let state = startShow(own, 0);
+  for (const now of [1, 3, 5]) state = click(own, state, spot, now);
+  expect([restsFor(own, state, 5.5), restsFor(own, state, 7), at(own, state)]).toEqual([0, Infinity, 'a']);
+});
+
+test('films start and stop when they are clicked, and are seen instead of their picture', () => {
+  const film = { type: 'video/mp4', data: Uint8Array.of(1) }, all = deck([{ title: 'A', content: [picture(WIDE, { frame: BOX, plays: film })] }]), slide = all.slides[0]!, id = slide.shapes[1]!.id;
+  let state = startShow(all, 0);
+  expect(playing(all, state, 1)).toEqual([]);
+  const spot = pointAt(all, state, 150, 150, 1, environment);
+  expect(spot).toEqual({ shape: id });
+  state = click(all, state, spot, 2);
+  expect(playing(all, state, 5)).toMatchObject([{ kind: 'video', shape: id, at: 3, isPaused: false, volume: 0.8 }]);
+  const { media, poster } = playing(all, state, 5)[0]!;
+  expect([[...imagesIn(paintShow(all, startShow(all, 0), 5, environment))], [...imagesIn(paintShow(all, state, 5, environment))]]).toEqual([[poster], [media]]);
+  state = click(all, state, spot, 6);
+  expect(playing(all, state, 9)).toMatchObject([{ at: 4, isPaused: true }]);
+  expect(playing(all, click(all, state, spot, 10), 11)).toMatchObject([{ at: 5, isPaused: false }]);
+  expect(playing(all, blank(click(all, state, spot, 10), 'black', 12), 20)).toMatchObject([{ at: 6, isPaused: true }]);
+});
+
+test('sounds of transitions go on until the next', () => {
+  const plain = deck([{ title: 'A' }, { title: 'B', transition: { type: 'fade', sound: { media: 'wind', loop: true } } }, { title: 'C' }, { title: 'D', transition: { type: 'none', sound: 'stop' } }]);
+  const all: Presentation = { ...plain, media: { ...plain.media, wind: { type: 'audio/wav', data: Uint8Array.of(1) } } };
+  let state = next(all, startShow(all, 0), 10);
+  expect(playing(all, state, 11)).toMatchObject([{ kind: 'audio', media: 'wind', at: 1, loop: true }]);
+  state = next(all, state, 12);
+  expect(playing(all, state, 21)).toMatchObject([{ media: 'wind', at: 11 }]);
+  expect(playing(all, next(all, state, 22), 23)).toEqual([]);
+});
+
+test('what comes next, for whoever speaks', () => {
+  const all = deck([fading(['one']), { title: 'Second' }]), start = startShow(all, 0), said = (state: ShowState): string => JSON.stringify(paintNext(all, state, environment));
+  expect(said(start)).toContain('one');
+  const one = next(all, start, 1);
+  expect(said(one)).toContain('Second');
+  expect(paintNext(all, next(all, one, 2), environment)).toBeUndefined();
+});
+
+test('a show can be told as text', () => {
+  const all = deck([fading(['one']), { title: 'B' }]), state = next(all, startShow(all, 0), 1);
+  expect(JSON.parse(JSON.stringify(state))).toEqual(state);
+  const far = back(all, next(all, next(all, state, 2), 3), 4);
+  expect(JSON.parse(JSON.stringify(far))).toEqual(far);
+});

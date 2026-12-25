@@ -14,7 +14,7 @@ import { DocumentError } from '../src/core/error.ts';
 import { clipHtml } from '../src/slides/edit/clipboard/index.ts';
 import { read as readWord, write as writeWord, type WordDocument } from '../src/word/index.ts';
 import { writeFragment } from '../src/word/html/write.ts';
-import { markdownToHtml } from '../src/word/markdown/html.ts';
+import { markdownToHtml } from '../src/core/markdown/html.ts';
 import { write as writeSheets } from '../src/sheets/index.ts';
 import { Grid, gridOf } from '../src/sheets/grid.ts';
 import type { Workbook } from '../src/sheets/model.ts';

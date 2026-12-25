@@ -19,6 +19,9 @@ test('placeholders find theirs on the layout by index, titles and footers by kin
   expect(named(onLayout({ type: 'centeredTitle', index: 9 }, shapes))).toBe('Title 1');
   expect(named(onLayout({ type: 'date', index: 2 }, shapes))).toBe('Date Placeholder 6');
   expect(onLayout({ type: 'object', index: 40 }, shapes)).toBeUndefined();
+  // A footer with the index that the layout has for the number stands there; no content does.
+  expect(named(onLayout({ type: 'footer', index: 12 }, shapes))).toBe('Slide Number Placeholder 8');
+  expect(named(onLayout({ type: 'slideNumber', index: 1 }, shapes))).toBe('Slide Number Placeholder 8');
 });
 
 test('a placeholder that says nothing about itself takes after the title', () => { // formatting-bullet-indent.pptx

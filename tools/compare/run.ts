@@ -19,7 +19,7 @@ import type { Result } from './measure.ts';
 import { type PoolOptions, runTasks } from './pool.ts';
 import { ranInQueue } from './queue.ts';
 import { hasReference } from './reference.ts';
-import { contactSheet, details, keep, previous, summary, worstPage } from './report.ts';
+import { contactSheet, details, keep, measureNow, previous, summary, worstPage } from './report.ts';
 import { sample } from './sample.ts';
 
 interface RunOptions extends PoolOptions {
@@ -99,8 +99,9 @@ async function main(): Promise<void> {
   const results = await measureAll(documents, options);
   const directory = join(LAB, 'compare', app), date = new Date().toISOString().slice(0, 19).replaceAll(':', '');
   const before = await previous(directory, results, values.against);
-  await keep(directory, date, results);
-  console.log(summary(results, before));
+  const measure = await measureNow();
+  await keep(directory, date, results, measure);
+  console.log(summary(results, before, measure));
 
   const worst = results.filter(({ status }) => status === 'ok').slice(0, Number(values.sheet));
   if (worst.length) {

@@ -16,7 +16,8 @@ import { notesOf } from '../../xlsx/comments.ts';
 import { bytesOf, Writer } from '../../../core/ole/biff/bytes.ts';
 import { isLatin } from '../../../core/ole/biff/text.ts';
 import { sheetAxes, type SheetAxes } from '../read/axes.ts';
-import { HORIZONTAL, PARTS, TURNS, VERTICAL } from '../read/drawings.ts';
+import { OLD_BODY, writePlace } from '../../../core/ole/biff/text-place.ts';
+import { PARTS } from '../read/drawings.ts';
 import { CONTROLS, KIND } from '../read/objects.ts';
 import { writeHyperlink } from '../hyperlink.ts';
 import { MOST, RECORD, type RecordWriter } from '../../../core/ole/biff/records.ts';
@@ -173,7 +174,7 @@ function writeShapes(target: DrawingTarget, placed: readonly Placed[], sheet: nu
       const { kind, control, place = inside } = byDrawing.get(drawing) ?? {};
       return kind === undefined && control === undefined ? besideShape(drawing, place, media) : undefined;
     },
-    enough: { scheme: () => undefined, text: (drawing) => isTextEnough(drawing, palette.has) },
+    enough: { scheme: () => undefined, body: OLD_BODY, text: (drawing) => isTextEnough(drawing, palette.has) },
     records: (drawing) => {
       const one = byDrawing.get(drawing), id = objects.length + 1;
       const text = textOf(drawing)
@@ -272,12 +273,10 @@ function writeText(
   const { text: characters, runs = [] } = richString(withNames(text, theme), base, (font) => styles.font(font), LONGEST_TEXT);
   const first = text.blocks.find(isParagraph);
   const all = characters ? [...(runs[0]?.[0] === 0 ? [] : [[0, styles.font(base)] as const]), ...runs] : [];
-  const across = Math.max(1, HORIZONTAL.findIndex((one) => one !== undefined && one === first?.props.align));
-  const down = Math.max(1, VERTICAL.findIndex((one) => one !== undefined && one === body.anchor));
-  const turn = Math.max(0, TURNS.findIndex((one) => one !== undefined && one === body.direction));
+  const { flags, turn } = writePlace(first?.props.align, body);
   const tokens = formula ? links.formula(formula, sheet, { as: 'R' })?.tokens : undefined;
   records.record(RECORD.TxO, (out) => {
-    out.u16((across << 1) | (down << 4) | (WITH_CONTROL.has(kind) ? 0 : LOCKED)).u16(turn).zeros(6).u16(characters.length)
+    out.u16(flags | (WITH_CONTROL.has(kind) ? 0 : LOCKED)).u16(turn).zeros(6).u16(characters.length)
       .u16(all.length ? (all.length + 1) * 8 : 0).u16(characters ? 0 : styles.font(base));
     out.bytes(tokens ? sized(tokens) : [0, 0]);
   });

@@ -257,15 +257,12 @@ function frameOf(raw: RawParagraph): FrameProps | undefined {
   };
 }
 
-function rawFrame({ dropCap, lines = 3, width, height, x, y, marginX, marginY, wrap, locked }: FrameProps): Partial<RawParagraph> {
+// All of it, for what is not said would be as the style has it.
+function rawFrame({ dropCap, lines = 3, width = 0, height, x, y, marginX = 0, marginY = 0, wrap = 'auto', locked = false }: FrameProps): Partial<RawParagraph> {
   const at = frameNumbers(x, y);
   return {
-    frameX: at.x, frameY: at.y, frameAnchors: at.anchors,
-    ...(width !== undefined && { frameWidth: Math.round(width * 20) }),
-    ...(height && { frameHeight: Math.min(0x7fff, Math.round(height.points * 20)) | (height.rule === 'atLeast' ? 0x8000 : 0) }),
-    ...(dropCap && { dropCap: (dropCap === 'margin' ? 2 : 1) | (lines << 3) }),
-    ...(marginX !== undefined && { frameMarginX: marginX }), ...(marginY !== undefined && { frameMarginY: marginY }),
-    ...(wrap && { frameWrap: wrap }), ...(locked && { frameLocked: true }),
+    frameX: at.x, frameY: at.y, frameAnchors: at.anchors, frameWidth: Math.round(width * 20), frameMarginX: marginX, frameMarginY: marginY, frameWrap: wrap, frameLocked: locked,
+    frameHeight: height ? Math.min(0x7fff, Math.round(height.points * 20)) | (height.rule === 'atLeast' ? 0x8000 : 0) : 0, dropCap: dropCap ? (dropCap === 'margin' ? 2 : 1) | (lines << 3) : 0,
   };
 }
 
@@ -313,7 +310,8 @@ function paragraphProps(raw: RawParagraph, context: ReadContext, below: Below): 
     return whole[automatic] ? 'auto' : whole[lines] ? { lines: whole[lines] / 100 } : whole[points] ?? 0;
   };
   const before = space('Before'), after = space('After');
-  const frame = FRAME_KEYS.some((key) => raw[key] !== undefined) ? frameOf(whole) : undefined;
+  // An empty frame undoes that of the style.
+  const frame = FRAME_KEYS.some((key) => raw[key] !== undefined) ? frameOf(whole) ?? (below.raw && frameOf(below.raw) && {}) : undefined;
   const list = listId === undefined ? (listLevel === undefined ? undefined : { id: '', level: listLevel })
     : listId === 0 || listId === NOT_IN_LIST ? null : context.lists[Math.abs(listId)] ?? null;
   return {
@@ -360,11 +358,10 @@ export function writeParagraph(to: Bytes, props: ParagraphProps, context: WriteC
   if (formatChange) {
     writeRaw(to, { isInRtl: context.isRtl(formatChange.before.style), ...rawParagraph(formatChange.before, context) }, context);
     writePrl(to, WALL, [1]);
-    const istd = context.style(now.style ?? '');
-    writePrl(to, STYLE, u16(istd ?? 0));
+    writePrl(to, STYLE, u16(context.styleOf(now)));
   }
   writeRaw(to, { isInRtl: context.isRtl(now.style), ...rawParagraph(now, context), ...more }, context);
   if (formatChange) writePrl(to, CHANGE, writeChange(formatChange, context));
 }
-// The style a paragraph is said to have where it begins: the one it had before a tracked change.
-export const firstStyle = ({ style, formatChange }: ParagraphProps): string | undefined => (formatChange ? formatChange.before.style : style);
+// What a paragraph is said to be where it begins: what it was before a tracked change.
+export const firstProps = (props: ParagraphProps): ParagraphProps => props.formatChange?.before ?? props;

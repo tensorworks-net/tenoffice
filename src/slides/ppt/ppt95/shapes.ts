@@ -1,4 +1,5 @@
 // The shapes of PowerPoint 95 as Office Art records. Places are counted from the middle of the page, in master units.
+// What the numbers in their looks mean was read off PowerPoint's own picture of a slide that has one of each.
 import { artArray, CLIENT_ANCHOR, CLIENT_DATA, CLIENT_TEXT, writeProperties, type ArtNumbers, type ArtProps } from '../../../core/ole/art/index.ts';
 import { DG_CONTAINER, SP, SP_CONTAINER, SPGR, SPGR_CONTAINER } from '../../../core/ole/art/shapes.ts';
 import { bytes, writeContainer, writeRecord } from '../../../core/ole/records.ts';
@@ -12,7 +13,8 @@ export interface OldDeck {
   readonly texts: OldTexts;
   readonly numbers: ArtNumbers;
   picture(index: number): number | undefined;                  // the number in the store of one in the document's collection
-  pattern(): number;                                           // that of one for all, for which number means which is not known
+  pattern(preset: string): number | undefined;                 // the same for a pattern
+  readonly behind?: OldRecord;                                 // the look of the page's background
 }
 
 export interface Middle { readonly x: number; readonly y: number }
@@ -24,7 +26,7 @@ const FLAG = { group: 1, child: 2, patriarch: 4, flipH: 0x40, flipV: 0x80, ancho
 // ---- looks ----
 
 // Where in the atom with the look what stands.
-const AT = { noLine: 0, dash: 1, lineStyle: 3, lineColor: 4, noFill: 12, fillKind: 13, first: 16, second: 17, shade: 18, shadeKind: 19, foreground: 20, background: 24, noShadow: 28, shadowColor: 30,
+const AT = { noLine: 0, dash: 1, lineStyle: 3, lineColor: 4, noFill: 12, fillKind: 13, first: 16, second: 17, shade: 18, shadeKind: 19, foreground: 20, background: 24, noShadow: 28, shadowKind: 29, shadowColor: 30,
   shadowX: 36, shadowY: 40, rotation: 48, flips: 52 } as const;
 
 // A color of text and one of a shape name the scheme differently.
@@ -37,7 +39,8 @@ const colorAt = (look: OldRecord, at: number): number => {
 // The width in points and the kind of double line, by number, as the menu had them.
 const LINES: readonly (readonly [width: number, compound?: number])[] = [[0.75], [1.5], [2.25], [3], [4.5], [6], [3, 1], [4.5, 3], [4.5, 2], [6, 4]];
 const DASH = ['solid', 'dash', 'dot', 'dashDot', 'lgDashDotDot'] as const;
-const END = ['none', 'triangle', 'arrow', 'stealth', 'triangle', 'diamond', 'oval'] as const;
+// Arrowheads with their width and length: 1 is medium, 2 is large.
+const END = [['none'], ['triangle', 1, 2], ['oval', 1, 1], ['diamond', 1, 1], ['triangle', 2, 2]] as const;
 
 function lineProps(look: OldRecord): ArtProps {
   const [width, compound] = LINES[u8(look, AT.lineStyle)] ?? LINES[0]!, dash = DASHES.indexOf(DASH[u8(look, AT.dash)] ?? 'solid');
@@ -49,34 +52,50 @@ const ART = { solid: 0, pattern: 1, texture: 2, picture: 3, shade: 7, center: 5,
 // From the menu: the angle of the shades from one color to the other, and from the corner or the middle.
 const ANGLES: Readonly<Record<number, number>> = { 1: -90, 2: 0, 3: -45, 4: -135 }, CORNER = 5;
 
+const SHADES = { one: 0, two: 1, preset: 2 } as const;
+// The amount is their number then. Only one is known: "Mahogany". Others are drawn with the two colors that they come with.
+const SHADE_PRESETS: Readonly<Record<number, readonly (readonly [at: number, color: readonly [number, number, number]])[]>> = {
+  5: [[0, [0xd6, 0xb1, 0x9c]], [0.3, [0xd4, 0x9e, 0x6c]], [0.7, [0xa6, 0x55, 0x28]], [1, [0x66, 0x30, 0x12]]],
+};
+
 function shadeProps(look: OldRecord): ArtProps {
   const style = u8(look, AT.first), variant = u8(look, AT.second), colors = { fillColor: colorAt(look, AT.foreground), fillBackColor: colorAt(look, AT.background) };
   const amount = (u8(look, AT.shade) << 24) >> 24, kind = u8(look, AT.shadeKind), angle = ANGLES[style];
-  // With one color the other is the same made darker, or lighter: ten steps to black, and twenty to white.
-  const [change, share] = amount < 0 ? [0x0100, 1 + amount / 16] : [0x0200, amount / 32];
-  const other = kind === 1 ? colors : { ...colors, fillBackColor: 0x100000f0 | change | (Math.round(Math.min(1, Math.max(0, share)) * 255) << 16) };
+  // With one color the other is the same made darker, or lighter if the amount is below zero. Seven steps are all the way.
+  const share = Math.max(0, 1 - Math.abs(amount) / 7), changed = 0x100000f0 | (amount < 0 ? 0x0200 : 0x0100) | (Math.round(share * 255) << 16);
+  const preset = kind === SHADES.preset ? SHADE_PRESETS[amount] : undefined;
+  const other = kind === SHADES.one ? { ...colors, fillBackColor: changed } : { ...colors, ...(preset && { fillShadeColors: artArray(8, preset.map(([at, color]) => bytes('u1 u1 u1 u1 u4', ...color, 0, at * 65536))) }) };
   if (angle !== undefined) return { ...other, fillType: ART.shade, fillAngle: angle, fillFocus: [100, 0, 50, -50][variant & 3]! };
   const corner = style === CORNER ? [[0, 0], [1, 0], [0, 1], [1, 1]][variant & 3]! : [0.5, 0.5];
   return { ...other, fillType: ART.center, fillToLeft: corner[0]!, fillToRight: corner[0]!, fillToTop: corner[1]!, fillToBottom: corner[1]!, fillFocus: style !== CORNER && variant & 1 ? 0 : 100 };
 }
+
+// The patterns by number, as LibreOffice has them too; PowerPoint's picture confirms the 30th. Three were a little different.
+const FIRST_PATTERN = 2, PATTERNS = ('pct75 pct10 pct70 pct20 pct50 pct25 ltDnDiag ltUpDiag narVert narHorz dnDiag upDiag ltVert ltHorz lgConfetti smConfetti lgGrid smGrid '
+  + 'horzBrick dkUpDiag pct90 dashDnDiag dashUpDiag dashVert dashHorz zigZag dotDmnd solidDmnd diagBrick wdDnDiag wdUpDiag dkVert dkHorz lgCheck smCheck diagCross').split(' ');
 
 function fillProps(look: OldRecord, record: OldRecord, deck: OldDeck): ArtProps {
   if (u8(look, AT.noFill)) return { fFilled: false };
   const color = { fFilled: true, fillColor: colorAt(look, AT.foreground), fillBackColor: colorAt(look, AT.background) };
   const image = (index: number, type: number): ArtProps => { const fillBlip = deck.picture(index); return fillBlip ? { ...color, fillType: type, fillBlip } : color; };
   switch (u8(look, AT.fillKind)) {
-    case FILL.background: return { fFilled: true, fillType: ART.background };
+    // A picture behind the slide does not show through: it is the background's color then.
+    case FILL.background: return deck.behind && u8(deck.behind, AT.fillKind) === FILL.picture ? { fFilled: true, fillColor: OF_SCHEME } : { fFilled: true, fillType: ART.background };
     case FILL.translucent: return { ...color, fillOpacity: 0.5 };
     case FILL.shade: return { ...color, ...shadeProps(look) };
     case FILL.texture: return image(u16(look, AT.first), ART.texture);
     case FILL.picture: return image(pictureOf(record) ?? -1, ART.picture);
-    case FILL.pattern: return { ...color, fillType: ART.pattern, fillBlip: deck.pattern() };
+    case FILL.pattern: {
+      const preset = PATTERNS[u8(look, AT.first) - FIRST_PATTERN], fillBlip = preset && deck.pattern(preset);
+      return fillBlip ? { ...color, fillType: ART.pattern, fillBlip } : color;
+    }
     default: return color;
   }
 }
 
+const TRANSLUCENT = 2;
 const shadowProps = (look: OldRecord): ArtProps => (u8(look, AT.noShadow) ? {}
-  : { fShadow: true, shadowColor: colorAt(look, AT.shadowColor), shadowOffsetX: i32(look, AT.shadowX) * EMU, shadowOffsetY: i32(look, AT.shadowY) * EMU });
+  : { fShadow: true, ...(u8(look, AT.shadowKind) === TRANSLUCENT && { shadowOpacity: 0.5 }), shadowColor: colorAt(look, AT.shadowColor), shadowOffsetX: i32(look, AT.shadowX) * EMU, shadowOffsetY: i32(look, AT.shadowY) * EMU });
 
 // ---- pictures and objects ----
 
@@ -93,7 +112,7 @@ const pictureOf = (record: OldRecord): number | undefined => {
 // The kinds of later versions: rectangles, ellipses and rounded rectangles have negative numbers, the rest is in the
 // same order as there.
 const ROUND_RECT = -2, TYPES: Readonly<Record<number, number>> = { [-3]: 1, [ROUND_RECT]: 2, [-1]: 3 }, FIRST = 4, LAST = 14, TEXT_BOX = 202, PICTURE = 75, LINE = 20, FREE = 0;
-const ADJUSTABLE: ReadonlySet<number> = new Set([2, 5, 7, 8, 9, 10, 11]);
+const ADJUSTABLE: ReadonlySet<number> = new Set([2, 5, 7, 8, 9, 10, 11]), BALLOON = 17;
 
 const PLACES: Readonly<Record<number, number>> = {
   1: MASTER.title, 2: MASTER.body, 3: MASTER.centeredTitle, 4: MASTER.slideImage, 5: MASTER.notes, 6: MASTER.date, 7: MASTER.slideNumber, 8: MASTER.footer, 9: MASTER.header, 10: MASTER.subtitle,
@@ -116,7 +135,14 @@ function standing({ left, top, right, bottom }: Rect, rotation: number): Rect {
   return { left: x - height / 2, right: x + height / 2, top: y - width / 2, bottom: y + width / 2 };
 }
 
-interface Made { readonly type: number; readonly rect: Rect; readonly props?: ArtProps; readonly flags?: number }
+// The box of a balloon has its tail in it, a sixth of the height. Later versions count from the box without it.
+const withoutTail = ({ top, bottom, ...rect }: Rect, isUpsideDown: boolean): Rect => {
+  const tail = (bottom - top) / 6;
+  return { ...rect, top: isUpsideDown ? top + tail : top, bottom: isUpsideDown ? bottom : bottom - tail };
+};
+
+// What has points of its own has them where they are on the page: the angle and the flips of its look were applied already.
+interface Made { readonly type: number; readonly rect: Rect; readonly props?: ArtProps; readonly flags?: number; readonly isPlaced?: boolean; readonly angle?: number }
 
 function shapeOf(record: OldRecord, middle: Middle, deck: OldDeck): Made | undefined {
   const atom = inside(record, O.ShapeAtom), line = inside(record, O.LineAtom), arc = inside(record, O.ArcAtom), points = inside(record, O.Points);
@@ -124,22 +150,23 @@ function shapeOf(record: OldRecord, middle: Middle, deck: OldDeck): Made | undef
     const number = i32(atom, 0), own = number < 0 ? number : number & 31, rect = rectAt(atom, 12, middle), type = own >= 0 ? (own <= LAST ? own + FIRST : 1) : TYPES[own] ?? 1;
     const index = pictureOf(record), pib = index === undefined || u8(inside(record, O.Look) ?? atom, AT.fillKind) === FILL.picture ? undefined : deck.picture(index);
     if (pib !== undefined) return { type: PICTURE, rect, props: { pib } };
+    if (type === BALLOON) return { type, rect: withoutTail(rect, (i32(inside(record, O.Look) ?? atom, AT.flips) & 2) !== 0) };
     return { type, rect, ...(ADJUSTABLE.has(type) && { props: { adjustValue: u16(atom, 4) } }) };
   }
   if (line) {
     const [fromX, fromY, toX, toY] = [0, 4, 8, 12].map((at) => i32(line, at)) as [number, number, number, number];
-    return { type: LINE, rect: rectAt(line, 0, middle), flags: (fromX > toX ? FLAG.flipH : 0) | (fromY > toY ? FLAG.flipV : 0), props: arrowProps(record) };
+    return { type: LINE, isPlaced: true, rect: rectAt(line, 0, middle), flags: (fromX > toX ? FLAG.flipH : 0) | (fromY > toY ? FLAG.flipV : 0), props: arrowProps(record) };
   }
   if (arc) {
     const rect = rectAt(arc, 0, middle), [start, sweep] = [i32(arc, 16) / DEGREE, i32(arc, 20) / DEGREE] as [number, number];
-    return { type: FREE, rect, props: { ...arcProps(rect, start, sweep), ...arrowProps(record) } };
+    return { type: FREE, isPlaced: true, angle: i32(arc, 24), rect, props: { ...arcProps(rect, start, sweep), ...arrowProps(record) } };
   }
   if (points) {
     const count = Math.min(u16(points, 0), Math.floor((points.data.length - 2) / 8)), all = Array.from({ length: count }, (_, i) => [i32(points, 2 + i * 8) + middle.x, i32(points, 6 + i * 8) + middle.y] as const);
     if (count < 2) return undefined;
     const [xs, ys] = [0, 1].map((axis) => all.map((point) => point[axis as 0 | 1])) as [number[], number[]];
     const rect = { left: Math.min(...xs), top: Math.min(...ys), right: Math.max(...xs), bottom: Math.max(...ys) }, isClosed = all[0]!.join() === all.at(-1)!.join();
-    return { type: FREE, rect, props: { ...pathProps(rect, all, [MOVE, count - 1, ...(isClosed ? [CLOSE] : []), END_OF_PATH]), ...arrowProps(record) } };
+    return { type: FREE, isPlaced: true, rect, props: { ...pathProps(rect, all, [MOVE, count - 1, ...(isClosed ? [CLOSE] : []), END_OF_PATH]), ...arrowProps(record) } };
   }
   return undefined;
 }
@@ -162,8 +189,11 @@ function arcProps(rect: Rect, start: number, sweep: number): ArtProps {
 }
 
 function arrowProps(record: OldRecord): ArtProps {
-  const ends = inside(record, O.Arrowheads), [start, end] = [0, 1].map((at) => ENDS.indexOf(END[ends ? u8(ends, at) : 0] ?? 'triangle')) as [number, number];
-  return { ...(start > 0 && { lineStartArrowhead: start }), ...(end > 0 && { lineEndArrowhead: end }) };
+  const ends = inside(record, O.Arrowheads), [start, end] = [0, 1].map((at) => END[ends ? u8(ends, at) : 0] ?? END[1]) as [typeof END[number], typeof END[number]];
+  return {
+    ...(start[1] && { lineStartArrowhead: ENDS.indexOf(start[0]), lineStartArrowWidth: start[1], lineStartArrowLength: start[2] }),
+    ...(end[1] && { lineEndArrowhead: ENDS.indexOf(end[0]), lineEndArrowWidth: end[1], lineEndArrowLength: end[2] }),
+  };
 }
 
 const FULL = 0, MARGIN_KIND = { wrap: 0, none: 2 } as const;
@@ -172,7 +202,8 @@ function writeShape(record: OldRecord, middle: Middle, deck: OldDeck, id: number
   const made = shapeOf(record, middle, deck), look = inside(record, O.Look);
   if (!made) return undefined;
   const place = inside(record, O.Placeholder), content = inside(record, O.Text), text = content && convertText(content, deck.texts), shown = text && (!text.isEmpty || place) ? text : undefined;
-  const rotation = look ? i32(look, AT.rotation) / DEGREE : 0, flips = look ? i32(look, AT.flips) : 0, isBare = look && u8(look, AT.noLine) !== 0 && u8(look, AT.noFill) !== 0;
+  // Angles are counted against the clock.
+  const rotation = -(made.isPlaced ? made.angle ?? 0 : look ? i32(look, AT.rotation) : 0) / DEGREE || 0, flips = look && !made.isPlaced ? i32(look, AT.flips) : 0, isBare = look && u8(look, AT.noLine) !== 0 && u8(look, AT.noFill) !== 0;
   const { left, top, right, bottom } = standing(made.rect, rotation), type = made.type === 1 && shown && isBare && !place ? TEXT_BOX : made.type;
   const props: ArtProps = {
     ...(look && { ...lineProps(look), ...(made.type === LINE ? {} : fillProps(look, record, deck)), ...shadowProps(look) }), ...made.props, ...(rotation && { rotation }),
@@ -221,7 +252,7 @@ function writeAll(list: readonly OldRecord[], middle: Middle, deck: OldDeck, nex
 // The drawing of a page: its shapes and its background.
 export function writeDrawing(page: OldRecord, middle: Middle, deck: OldDeck): Uint8Array {
   const numbers = deck.numbers.drawing(), next = () => numbers.next(), patriarch = next();
-  const shapes = writeAll(inside(page, O.Shapes)?.children ?? [], middle, deck, next, 0), behind = inside(page, O.Shape), look = inside(behind, O.Look);
+  const behind = inside(page, O.Shape), look = inside(behind, O.Look), shapes = writeAll(inside(page, O.Shapes)?.children ?? [], middle, look ? { ...deck, behind: look } : deck, next, 0);
   const background = behind && look && writeContainer(SP_CONTAINER, [
     writeRecord(SP, bytes('u4', next(), FLAG.background | FLAG.typed), { instance: 1, version: 2 }), writeProperties({ ...fillProps(look, behind, deck), fLine: false, fBackground: true }),
   ]);

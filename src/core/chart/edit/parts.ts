@@ -280,7 +280,8 @@ function varyPoints(draft: Draft<unknown>, at: Path, chart: Chart, plot: Plot, w
   }
 }
 
-const OPTIONS: Readonly<Record<string, readonly PlotType[]>> = {
+// What only some kinds of plots have. Others may keep it from what they were before, but show and write nothing of it.
+export const OPTIONS: Readonly<Record<string, readonly PlotType[]>> = {
   gapWidth: ['bar', 'ofPie', 'histogram', 'waterfall', 'funnel', 'boxWhisker'], overlap: ['bar'], gapDepth: ['bar', 'line', 'area'], shape: ['bar'], seriesLines: ['bar', 'ofPie'],
   dropLines: ['line', 'area', 'stock'], highLowLines: ['line', 'stock'], upDownBars: ['line', 'stock'], markers: ['line'], smooth: ['line'], scatterStyle: ['scatter'], radarStyle: ['radar'],
   firstAngle: ['pie', 'doughnut'], holeSize: ['doughnut'], second: ['ofPie'], secondSize: ['ofPie'], splitBy: ['ofPie'], splitAt: ['ofPie'], splitPoints: ['ofPie'],

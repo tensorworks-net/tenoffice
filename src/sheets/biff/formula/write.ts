@@ -306,8 +306,11 @@ class FormulaWriter {
     const out = this.#out, wide = this.#wide, rows = wide ? MAX_ROWS : 0x10000, columns = wide ? MAX_COLUMNS : 0x100;
     const place = sheet && this.#sheet(sheet), several = to ? AREA : 0, cells = to ? [from, to] : [from];
     if (sheet && place === undefined) return void out.u8(REF_ERROR + several + CLASS[kind]).zeros((wide ? 6 : 4) * cells.length);
-    if (from.row >= rows || from.column >= columns) throw new CannotWrite('A cell that this format has no place for');
-    const base = place === undefined ? this.#options.relativeTo : undefined;
+    const { as, relativeTo } = this.#options, isName = as === 'R' && !relativeTo;
+    // In names what is relative is a distance, also on other sheets: at the end of the sheet are those that go up or left.
+    const isUp = isName && !from.fixedRow && from.row >= MAX_ROWS - rows / 2, isLeft = isName && !from.fixedColumn && from.column >= MAX_COLUMNS - columns / 2;
+    if ((from.row >= rows && !isUp) || (from.column >= columns && !isLeft)) throw new CannotWrite('A cell that this format has no place for');
+    const base = isUp || isLeft ? { row: 0, column: 0 } : place === undefined ? relativeTo : undefined;
     // Whole columns begin in the first row wherever the formula is, and whole rows in the first column.
     const isFixedRow = (cell: AreaNode['from']): boolean => cell.fixedRow === true || whole === 'columns';
     const isFixedColumn = (cell: AreaNode['from']): boolean => cell.fixedColumn === true || whole === 'rows';

@@ -9,7 +9,7 @@ import { openPage, type Resource } from '../../../core/html/page.ts';
 import { Styles, type Styled } from '../../../core/html/style.ts';
 import { cssColor, cssFonts, cssLength } from '../../../core/html/values.ts';
 import { elements, isElement, textContent, type XmlElement } from '../../../core/package/xml.ts';
-import type { Bullet, CharacterProps, Hyperlink, ParagraphProps } from '../../../core/text/properties.ts';
+import type { Bullet, CharacterProps, FontNames, Hyperlink, ParagraphProps } from '../../../core/text/properties.ts';
 import { isParagraph, paragraph, type Inline, type Paragraph, type RichText } from '../../../core/text/text.ts';
 
 export type HtmlPiece =
@@ -19,6 +19,7 @@ export type HtmlPiece =
 
 export interface HtmlOptions {
   readonly looks?: boolean;                // also fonts, sizes, colors and alignment. Without: what is bold or a link, and lists
+  readonly code?: FontNames;               // without looks: the font of code all the same, and the sides that cells of tables are aligned to
   readonly resource?: (url: string) => Resource | undefined; // pictures that the page only refers to, if the application has got them
 }
 
@@ -33,9 +34,14 @@ const NUMBERS: Readonly<Record<string, string>> = { decimal: 'arabicPeriod', 'lo
 const SIGNS: Readonly<Record<string, string>> = { disc: '•', circle: '○', square: '▪' };
 export const HANG = 22.5;
 
-export function piecesOfHtml(source: string | Uint8Array, options: HtmlOptions = {}): HtmlPiece[] {
-  const { root, resource } = openPage(source), styles = new Styles(root, DEFAULTS);
-  return new Reader(styles, { ...options, resource: (url) => resource(url) ?? options.resource?.(url) }).read(root);
+export function piecesOfHtml(source: string | Uint8Array, options?: HtmlOptions): HtmlPiece[] {
+  const { root, piecesOf } = openPieces(source, options);
+  return piecesOf(root);
+}
+// The same for whoever wants to go through the page and take it element by element.
+export function openPieces(source: string | Uint8Array, options: HtmlOptions = {}): { readonly root: XmlElement; readonly piecesOf: (element: XmlElement) => HtmlPiece[] } {
+  const { root, resource } = openPage(source), styles = new Styles(root, DEFAULTS), all: HtmlOptions = { ...options, resource: (url) => resource(url) ?? options.resource?.(url) };
+  return { root, piecesOf: (element) => new Reader(styles, all).read(element) };
 }
 
 // All of it as one text, for where only that can go. Tables become lines with tabs in them.
@@ -159,7 +165,8 @@ class Reader {
       if (BLOCKS.has(at.element.name)) break;
     }
     if (link) props.link = link;
-    if (!this.#options.looks) return props;
+    const { looks, code } = this.#options;
+    if (!looks) return code && style['font-family'] === 'monospace' ? { ...props, font: code } : props;
     const color = cssColor(style.color), [latin] = style['font-family'] ? cssFonts(style['font-family']) : [], behind = cssColor(own['background-color']);
     if (color && !('auto' in color) && !link) props.color = color;
     if (latin) props.font = { latin };
@@ -175,7 +182,7 @@ class Reader {
       Object.assign(props, { bullet: item.bullet, indentStart: HANG * (item.level + 1), indentFirst: -HANG });
     }
     // Said in any case, for text on slides may be centered by default.
-    if (this.#options.looks) props.align = isSide(align) ? align : (align === 'end') === rtl ? 'left' : 'right';
+    if (this.#options.looks || (this.#options.code && align)) props.align = isSide(align) ? align : (align === 'end') === rtl ? 'left' : 'right';
     if (rtl) props.rtl = true;
     return props;
   }

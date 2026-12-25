@@ -1,5 +1,5 @@
 // Damages binary Word documents of the corpus at random and reads them: `./dev node test/doc.fuzz.ts [part of a path]
-// [--seed <n>] [--seconds <n>]`. Whatever is in a file, it is read, refused with a `DocumentError`, or has a warning; it is
+// [--format docx] [--seed <n>] [--seconds <n>]`. Those of another format are written as .doc first. Whatever is in a file, it is read, refused with a `DocumentError`, or has a warning; it is
 // written again if it was read; and none of it takes long.
 import { readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
@@ -7,11 +7,14 @@ import { parseArgs } from 'node:util';
 import { DocumentError } from '../src/core/error.ts';
 import { isCfb, readCfb, writeCfb } from '../src/core/package/cfb.ts';
 import { read } from '../src/word/doc/read.ts';
+import type { WordDocument } from '../src/word/model.ts';
 import { write } from '../src/word/doc/write.ts';
-import { corpus } from '../tools/documents.ts';
+import { corpus, openDocument } from '../tools/documents.ts';
 import { LAB } from '../tools/corpus/source.ts';
 
-const { values: { seed = '1', seconds = '15' }, positionals: [wanted = ''] } = parseArgs({ allowPositionals: true, options: { seed: { type: 'string' }, seconds: { type: 'string' } } });
+const { values: { format: wantedFormat = 'doc', seed = '1', seconds = '15' }, positionals: [wanted = ''] } = parseArgs({
+  allowPositionals: true, options: { format: { type: 'string' }, seed: { type: 'string' }, seconds: { type: 'string' } },
+});
 const LARGEST = 300_000, SLOW = 3000;
 let state = Number(seed) * 2654435761 >>> 0;
 const random = (below: number): number => { // xorshift
@@ -35,12 +38,23 @@ function damage(data: Uint8Array): Uint8Array {
   return writeCfb({ entries: [...readCfb(data).entries].map(([name, entry]) => [name, 'read' in entry && /WordDocument|Table|Data/.test(name) && random(3) ? spoil(entry.read()) : entry] as const) });
 }
 
-const files = (await corpus()).filter(({ path, format, password, flags = [] }) => format === 'doc' && path.includes(wanted) && password === undefined && !flags.includes('corrupt') && statSync(join(LAB, 'corpus', path)).size < LARGEST);
+const files = (await corpus()).filter(({ path, format, password, flags = [] }) => format === wantedFormat && path.includes(wanted) && password === undefined && !flags.includes('corrupt') && statSync(join(LAB, 'corpus', path)).size < LARGEST);
 const end = performance.now() + Number(seconds) * 1000, counts = { files: files.length, tried: 0, bytes: 0, read: 0, refused: 0, warned: 0 }, failures = new Map<string, string>();
+// Writing takes longer than all the rest, so that a few files are damaged often.
+const known = new Map<string, Uint8Array>(), some = wantedFormat === 'doc' ? files : files.length ? Array.from({ length: 40 }, () => files[random(files.length)]!) : [];
+async function dataOf(path: string): Promise<Uint8Array> {
+  const data = readFileSync(join(LAB, 'corpus', path));
+  if (wantedFormat === 'doc') return data;
+  if (!known.has(path)) {
+    const { app, document } = await openDocument(data, path);
+    known.set(path, app === 'word' ? write(document as WordDocument) : data);
+  }
+  return known.get(path)!;
+}
 while (performance.now() < end && files.length) {
-  const { path } = files[random(files.length)]!, before = state, start = process.cpuUsage();
+  const { path } = some[random(some.length)]!, before = state, start = process.cpuUsage();
   let damaged: Uint8Array, warned = false, step = 'reading';
-  try { damaged = damage(readFileSync(join(LAB, 'corpus', path))); } catch { continue; } // it was damaged before
+  try { damaged = damage(await dataOf(path)); } catch { continue; } // it was damaged before
   counts.tried++;
   try {
     const document = read(damaged, { onWarning: () => { warned = true; } });

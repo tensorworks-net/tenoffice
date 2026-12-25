@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest';
 import type { Op } from '../document/op.ts';
 import { applyAll } from '../document/op.ts';
 import type { Delta } from '../text/delta.ts';
-import { paragraph, plainText, richText, run, type RichText } from '../text/text.ts';
+import { embedded, paragraph, plainText, richText, run, type RichText } from '../text/text.ts';
 import type { Change } from './change.ts';
 import { Replica } from './replica.ts';
 
@@ -40,6 +40,13 @@ describe('one person', () => {
     expect(() => me!.commit([{ path: ['title'], set: 'x' }, { path: ['slides'], at: 9, remove: 0, insert: [1] }])).toThrow(RangeError);
     expect(me!.document).toBe(START);
     expect(me!.changes()).toEqual([]);
+  });
+
+  test('an object in a text that is set as a whole keeps its look', () => {
+    const start = { ...START, body: { blocks: [paragraph([run('a'), embedded({ type: 'image' }, { bold: true })]), { type: 'table', block: true }] } } as Doc, me = new Replica(start);
+    const ops: Op[] = [{ path: ['body', 1], set: { type: 'chart' } }, { path: ['body', 3], set: { type: 'drawing', block: true } }];
+    me.commit(ops);
+    expect(me.document).toEqual(applyAll(start, ops));
   });
 
   test('undo and redo', () => {

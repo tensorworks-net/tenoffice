@@ -1,6 +1,6 @@
 // What is said about the presentation as a whole, in p:presentation and p:presentationPr: how it is shown, custom shows,
 // sections, guides. Its slides and masters are read.ts's and write.ts's.
-import type { CustomShow, Guide, Presentation, Section, ShowSettings } from '../model.ts';
+import type { CustomShow, Guide, Presentation, PrintSettings, Section, ShowSettings } from '../model.ts';
 import { readColor, writeColor } from '../../core/drawing/ooxml/color.ts';
 import type { ReadContext, WriteContext } from '../../core/drawing/ooxml/context.ts';
 import { child, elements, xml, type XmlElement } from '../../core/package/xml.ts';
@@ -96,6 +96,24 @@ export function writeShow(show: ShowSettings, context: WriteContext): XmlElement
     !slides ? xml('p:sldAll') : 'show' in slides ? xml('p:custShow', { id: slides.show }) : xml('p:sldRg', { st: slides.from, end: slides.to }),
     penColor && xml('p:penClr', null, writeColor(penColor))), extra, context);
 }
+
+// ---- printing ----
+
+const PRINT: AttributeTable<PrintSettings> = { hidden: ['hiddenSlides', flag], framed: ['frameSlides', flag], fitToPaper: ['scaleToFitPaper', flag] };
+const COLORS = { color: 'clr', gray: 'gray', blackWhite: 'bw' } as const;
+
+export function readPrint(presentationProperties: XmlElement | undefined, context: ReadContext): PrintSettings | undefined {
+  const element = child(presentationProperties, 'p:prnPr');
+  if (!element) return undefined;
+  const { prnWhat = '', clrMode } = element.attributes, count = Number(/^handouts(\d)$/.exec(prnWhat)?.[1]), perPage = ([1, 2, 3, 4, 6, 9] as const).find((one) => one === count);
+  const what = perPage ? 'handouts' : (['slides', 'notes', 'outline'] as const).find((one) => one === prnWhat), colors = (['color', 'gray', 'blackWhite'] as const).find((one) => COLORS[one] === clrMode);
+  return {
+    ...(what && { what }), ...(perPage && { perPage }), ...(colors && { colors }), ...readAttributes(element.attributes, PRINT),
+    ...keepLeftover(element, { attributes: [...attributeNames(PRINT), 'prnWhat', 'clrMode'] }, context),
+  };
+}
+export const writePrint = (print: PrintSettings, context: WriteContext): XmlElement =>
+  merge(xml('p:prnPr', { prnWhat: print.what === 'handouts' ? `handouts${print.perPage ?? 6}` : print.what, clrMode: print.colors && COLORS[print.colors], ...writeAttributes(print, PRINT) }), print.extra, context);
 
 // ---- attributes of p:presentation ----
 

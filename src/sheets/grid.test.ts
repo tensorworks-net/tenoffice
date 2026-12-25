@@ -118,10 +118,10 @@ for (const [name, width, height] of [['as in a table', 40, 1500], ['scattered', 
 
 test('filling a sheet from the bottom up does not leave a chunk for every row', () => {
   let grid = EMPTY_GRID;
-  const start = process.cpuUsage();
+  const start = process.threadCpuUsage();
   for (let row = 20_000; row >= 0; row--) grid = grid.edited({ cells: [[row, 0, cell(row)]] });
   expect(grid.used).toEqual({ top: 0, left: 0, bottom: 20_000, right: 0 });
-  expect(process.cpuUsage(start).user / 1000).toBeLessThan(2000); // not the time that passes, for others may be at work
+  expect(process.threadCpuUsage(start).user / 1000).toBeLessThan(2000); // not the time that passes, for others may be at work
 });
 
 test('the builder takes a cell again and keeps the last', () => {
@@ -145,6 +145,16 @@ test('the lists of properties stay when only cells change', () => {
   const grid = gridOf({ rows: [[3, 2, { height: 20 }]] }), edited = grid.edited({ cells: [[0, 0, cell(1)]] });
   expect(edited.rowInfos).toBe(grid.rowInfos);
   expect(edited.edited({ rows: { hidden: true }, at: 3, count: 1 }).rowInfos).not.toBe(grid.rowInfos);
+});
+
+test('several stretches of rows at once come to the same as one after the other', () => {
+  const grid = gridOf({ rows: [[1, 4, { height: 20 }], [6, 2, { hidden: true, level: 1 }], [20, 5, { hidden: true }]] });
+  const stretches = [[0, 2], [3, 1], [5, 2], [7, 1], [10, 0], [22, 9]] as const;
+  for (const rows of [{ hidden: true }, { hidden: null }, { height: 20, hidden: null }]) {
+    const oneByOne = stretches.reduce((now, [at, count]) => now.edited({ rows, at, count }), grid);
+    expect([...grid.edited({ rows, stretches }).rows()]).toEqual([...oneByOne.rows()]);
+  }
+  expect(grid.edited({ rows: { hidden: true }, stretches: [] })).toBe(grid);
 });
 
 test('goes through the cells with formulas, where they are after an edit too', () => {

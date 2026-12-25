@@ -1,0 +1,195 @@
+// Where a slide show is, and what leads on from there. A show is plain data and functions of it: they can be told to
+// another window or another person as they are, and need no screen and no clock to be tried. Every function is given the
+// time, in seconds of any clock that all who follow the show share: `Date.now() / 1000`, say.
+import { entryOf, setEntry } from '../../core/entries.ts';
+import type { ShowSettings, Presentation, Slide, Transition } from '../model.ts';
+import { stepsOf } from '../animate/scene.ts';
+import { transitionSeconds } from '../animate/transition.ts';
+import type { Moment, Progress, Step } from '../animate/timeline.ts';
+import { soundsAfter, type Sound } from './media.ts';
+
+export interface ShowState {
+  readonly slide?: string;                 // its id. Absent at the end, where the screen is black
+  readonly began: number;                  // when it began to come in
+  readonly clicks: readonly ShowClick[];   // on it since then
+  readonly from?: Left;                    // what it came from, for the transition
+  readonly slides?: ShowSettings['slides']; // only these. Absent: all
+  readonly started: number;                // the show itself
+  readonly viewed: readonly string[];      // the slides before, the last one last
+  readonly returns?: Pick<ShowState, 'slide' | 'slides'>; // where a custom show leads back to
+  readonly sounds?: readonly Sound[];      // of transitions, and from slides before, that go on
+  readonly screen?: 'black' | 'white';     // instead of the slide, until something is pressed
+  readonly paused?: number;                // since when time stands still
+}
+// Each began the next step: of the slide's own animations, or of those that a click on a shape plays.
+export interface ShowClick {
+  readonly at: number;
+  readonly shape?: string;
+}
+interface Left {
+  readonly slide: string;
+  readonly step: number;
+}
+
+// Where a link or a key can lead, besides to a slide by its id.
+export type ShowPlace = 'next' | 'previous' | 'first' | 'last' | 'viewed' | 'end';
+
+// ---- slides ----
+
+const HOURS = 1e5; // all animations are over by then, but those without an end
+
+export const currentSlide = ({ slides }: Presentation, { slide }: ShowState): Slide | undefined => (slide === undefined ? undefined : slides.find(({ id }) => id === slide));
+
+// The slides that come one after the other. Hidden ones are shown only when a link or a person goes to them.
+export function slidesOfShow({ slides, customShows = [], ...rest }: Presentation, which: ShowSettings['slides'] = rest.show?.slides): readonly Slide[] {
+  const custom = which && 'show' in which ? customShows.find(({ id }) => id === which.show) : undefined, byId = custom && new Map(slides.map((slide) => [slide.id, slide]));
+  const all = custom ? custom.slides.flatMap((id) => byId!.get(id) ?? []) : which && 'from' in which ? slides.slice(Math.max(0, which.from - 1), which.to) : slides;
+  return all.filter(({ hidden }) => !hidden);
+}
+
+// `delta` slides on from the present one, which need not be one of the show's.
+function beside(presentation: Presentation, state: ShowState, delta: 1 | -1): Slide | undefined {
+  const list = slidesOfShow(presentation, state.slides), at = list.findIndex(({ id }) => id === state.slide);
+  if (at >= 0) return list[at + delta];
+  if (state.slide === undefined) return delta < 0 ? list.at(-1) : undefined;
+  const all = presentation.slides, from = all.findIndex(({ id }) => id === state.slide), shown = new Set(list);
+  return delta > 0 ? all.slice(from + 1).find((slide) => shown.has(slide)) : all.slice(0, Math.max(0, from)).findLast((slide) => shown.has(slide));
+}
+
+// ---- time ----
+
+const NOTHING: Step = { seconds: 0, shapes: [] };
+export const stepsOfSlide = ({ show }: Presentation, slide: Slide | undefined): readonly Step[] => (slide && show?.animation !== false ? stepsOf(slide)[0]!.steps : [NOTHING]);
+
+// While a show stands still it is always the moment when that began.
+export const timeOf = ({ paused }: ShowState, now: number): number => (paused === undefined ? now : Math.min(now, paused));
+export const passageOf = ({ show }: Presentation, { slide, from }: ShowState, { transition }: Partial<Slide> = {}): Transition | undefined => (slide !== undefined && from !== undefined && show?.animation !== false ? transition : undefined);
+// When the slide is there and its animations begin.
+export function arrivalOf(presentation: Presentation, state: ShowState, slide = currentSlide(presentation, state)): number {
+  const transition = passageOf(presentation, state, slide);
+  return state.began + (transition ? transitionSeconds(transition) : 0);
+}
+
+const progress = (begins: readonly number[], now: number): Progress => ({ step: begins.length - 1, seconds: now - begins.at(-1)!, before: begins.map((at) => now - at) });
+
+export function momentOf(presentation: Presentation, state: ShowState, now: number): Moment {
+  const time = timeOf(state, now), arrival = arrivalOf(presentation, state), triggered: Record<string, Progress> = {};
+  for (const shape of new Set(state.clicks.flatMap((click) => click.shape ?? []))) setEntry(triggered, shape, progress([arrival, ...state.clicks.flatMap((click) => (click.shape === shape ? click.at : []))], time));
+  return { ...progress([arrival, ...state.clicks.flatMap(({ at, shape }) => (shape === undefined ? at : []))], time), triggered };
+}
+const stepOf = ({ clicks }: ShowState): number => clicks.filter(({ shape }) => shape === undefined).length;
+
+// ---- going on ----
+
+export interface ShowOptions {
+  readonly at?: string;                    // the slide to begin with. Default: the first
+  readonly slides?: ShowSettings['slides']; // default: what the presentation says
+}
+
+export function startShow(presentation: Presentation, now: number, { at, slides = presentation.show?.slides }: ShowOptions = {}): ShowState {
+  const nowhere: ShowState = { began: now, clicks: [], started: now, viewed: [], ...(slides && { slides }) };
+  return arrive(presentation, nowhere, at ?? slidesOfShow(presentation, slides)[0]?.id, now, { from: '' });
+}
+
+// One click on: the next animation, or the next slide. What is still on its way is there at once. Behind the last slide the
+// screen is black, and there it stays.
+export function next(presentation: Presentation, state: ShowState, now: number): ShowState {
+  if (state.screen || state.paused !== undefined) return resume(state, now);
+  const slide = currentSlide(presentation, state);
+  if (!slide) return state;
+  if (now < arrivalOf(presentation, state, slide)) return { ...state, began: state.began - (arrivalOf(presentation, state, slide) - now) };
+  if (stepOf(state) < stepsOfSlide(presentation, slide).length - 1) return { ...state, clicks: [...state.clicks, { at: now }] };
+  return goTo(presentation, state, 'next', now);
+}
+
+// One click back: before the last animation, or to the end of the slide before.
+export function back(presentation: Presentation, state: ShowState, now: number): ShowState {
+  if (state.screen) return resume(state, now);
+  const last = state.clicks.findLastIndex(({ shape }) => shape === undefined);
+  if (last >= 0) return { ...state, clicks: state.clicks.toSpliced(last, 1) };
+  const before = beside(presentation, state, -1);
+  return before ? arrive(presentation, state, before.id, now, { atEnd: true }) : state;
+}
+
+export function goTo(presentation: Presentation, state: ShowState, to: ShowPlace | { readonly slide: string }, now: number): ShowState {
+  if (typeof to === 'object') return presentation.slides.some(({ id }) => id === to.slide) ? arrive(presentation, state, to.slide, now) : state;
+  const list = slidesOfShow(presentation, state.slides);
+  switch (to) {
+    case 'previous': { const slide = beside(presentation, state, -1); return slide ? arrive(presentation, state, slide.id, now) : state; }
+    case 'first': return arrive(presentation, state, list[0]?.id, now);
+    case 'last': return arrive(presentation, state, list.at(-1)?.id, now);
+    case 'viewed': { const slide = state.viewed.at(-1); return slide === undefined ? state : arrive(presentation, state, slide, now); }
+    case 'end': return arrive(presentation, state, undefined, now);
+    case 'next': {
+      const slide = beside(presentation, state, 1);
+      if (slide) return arrive(presentation, state, slide.id, now);
+      if (state.returns) { const { returns, slides: _, ...rest } = state; return arrive(presentation, { ...rest, ...(returns.slides && { slides: returns.slides }) }, returns.slide, now); }
+      return arrive(presentation, state, presentation.show?.loop || presentation.show?.type === 'kiosk' ? list[0]?.id : undefined, now);
+    }
+  }
+}
+
+// Runs the presentation's custom show with this id, and comes back here behind it if that is wanted.
+export function runCustomShow(presentation: Presentation, state: ShowState, id: string, now: number, comesBack = false): ShowState {
+  const slides = { show: id }, [first] = presentation.customShows?.some((show) => show.id === id) ? slidesOfShow(presentation, slides) : [];
+  if (!first) return state;
+  const { slide, slides: before, returns } = state;
+  return arrive(presentation, { ...state, slides, ...(comesBack ? { returns: { ...(slide !== undefined && { slide }), ...(before && { slides: before }) } } : returns && { returns }) }, first.id, now);
+}
+
+function arrive(presentation: Presentation, { screen: _, paused: __, from: ___, sounds: ____, slide: before, ...state }: ShowState, slide: string | undefined, now: number, how: { readonly atEnd?: boolean; readonly from?: string } = {}): ShowState {
+  const to = presentation.slides.find(({ id }) => id === slide), left = { ...state, ...(before !== undefined && { slide: before }) }, from = how.from ?? before;
+  const steps = how.atEnd ? stepsOfSlide(presentation, to) : [], sounds = soundsAfter(presentation, { ...left, ...(____ && { sounds: ____ }) }, to, now);
+  return {
+    ...state, began: now, ...(slide !== undefined && { slide }), clicks: steps.slice(1).map(() => ({ at: now - HOURS })),
+    ...(from !== undefined && !how.atEnd && { from: { slide: from, step: stepOf(left) } }), ...(sounds.length && { sounds }),
+    viewed: before === undefined || before === slide ? state.viewed : [...state.viewed.slice(-99), before],
+  };
+}
+
+// ---- standing still ----
+
+export const blank = (state: ShowState, screen: 'black' | 'white', now: number): ShowState => (state.screen === screen ? resume(state, now) : { ...pause(state, now), screen });
+export const pause = (state: ShowState, now: number): ShowState => ({ ...state, paused: state.paused ?? now });
+export function resume({ paused, screen: _, ...state }: ShowState, now: number): ShowState {
+  const by = paused === undefined ? 0 : Math.max(0, now - paused);
+  return by ? { ...state, began: state.began + by, clicks: state.clicks.map((click) => ({ ...click, at: click.at + by })), ...(state.sounds && { sounds: state.sounds.map((sound) => ({ ...sound, began: sound.began + by })) }) } : state;
+}
+
+// ---- by itself ----
+
+// When the show goes on without anybody: Infinity if it does not. Before that all that is playing plays to its end.
+function dueAt(presentation: Presentation, state: ShowState): number {
+  const slide = currentSlide(presentation, state), after = slide?.transition?.after;
+  if (!slide || after === undefined || presentation.show?.useTimings === false || state.paused !== undefined) return Infinity;
+  const { clicks } = state, begun = clicks.findLast(({ shape }) => shape === undefined)?.at ?? arrivalOf(presentation, state, slide);
+  return Math.max(arrivalOf(presentation, state, slide) + after, begun + (stepsOfSlide(presentation, slide)[stepOf(state)]?.seconds ?? 0));
+}
+
+// What has come of a show in the meantime: the very same state if nothing has. Clicks that nobody made are made up for once
+// the slide's time is over.
+export function tick(presentation: Presentation, state: ShowState, now: number): ShowState {
+  let result = state;
+  for (let i = 0; i < 1000; i++) {         // a window that was asleep has something to make up for
+    const due = dueAt(presentation, result);
+    if (due > now) break;
+    const isShort = due <= result.began;   // a slide without any time of its own is still seen once
+    result = next(presentation, result, isShort ? now : due);
+    if (isShort) break;
+  }
+  return result;
+}
+
+// How many seconds the screen stays as it is: 0 while anything moves, Infinity until somebody does something.
+export function restsFor(presentation: Presentation, state: ShowState, now: number): number {
+  const slide = currentSlide(presentation, state);
+  if (state.paused !== undefined || !slide) return Infinity;
+  const moment = momentOf(presentation, state, now), sequences = presentation.show?.animation === false ? [] : stepsOf(slide);
+  const moves = now < arrivalOf(presentation, state, slide) || sequences.some(({ trigger, steps }) => {
+    const at = trigger === undefined ? moment : entryOf(moment.triggered!, trigger);
+    if (!at) return false;
+    const present = trigger === undefined ? at.step : 1 + (at.step - 1) % (steps.length - 1);
+    return at.seconds < (steps[present]?.seconds ?? 0) || steps.some(({ endless }, step) => endless && step <= at.step);
+  });
+  return moves ? 0 : Math.max(0, dueAt(presentation, state) - now);
+}

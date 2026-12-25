@@ -99,7 +99,7 @@ export function writePages(document: WordDocument, target: OdtTarget, master: Od
     let first: FirstBlock | undefined = i || name !== 'Standard' || number !== undefined ? { attributes: { 'style:master-page-name': name }, paragraph: { 'style:page-number': number === undefined ? (i ? 'auto' : undefined) : String(number) } } : undefined;
     return parts.flatMap((part) => {
       const shell = shellOf(part.props), own = part.props.columns, inner = own?.widths?.[0]?.width ?? (own ? (roomOf(part.props) - (own.count - 1) * own.gap) / own.count : roomOf(part.props));
-      const elements = new TextWriter({ ...target, room: inner }).write(part.blocks, part.props.start === 'nextColumn' && part !== like && !first ? { paragraph: { 'fo:break-before': 'column' } } : first);
+      const elements = new TextWriter({ ...target, room: inner, section: part.props }).write(part.blocks, part.props.start === 'nextColumn' && part !== like && !first ? { paragraph: { 'fo:break-before': 'column' } } : first);
       if (elements.length) first = undefined;
       const [start, end] = [round(part.props.marginLeft - props.marginLeft, 2), round(part.props.marginRight - props.marginRight, 2)];
       return shell || !equal(own, columns) || start || end ? [writeSection(part.props, shell, { start, end }, room, elements, target)] : elements;
@@ -163,7 +163,7 @@ class MasterWriter {
   write({ props, stories }: Pick<Section, 'props' | 'stories'>, usage: Usage | undefined): string {
     const kept = parseKept(props.extra ?? ''), { 'style:name': name, 'style:display-name': shown, 'style:next-style-name': next } = kept.find((element) => element.name === 'style:master-page')?.attributes ?? {}, base = name ?? (this.#masters.length ? 'Page_20_Style' : 'Standard');
     const add = (wanted: string, of: Stories, more: Partial<Pick<Master, 'shown' | 'next' | 'guessed'>> = {}, side?: Usage, usual = of): string =>
-      this.#add({ name: wanted, shown: undefined, next: undefined, guessed: false, ...more, content: this.#stories(of, roomOf(props)), layout: (own) => this.#layout(own, props, kept, of, usual, side) });
+      this.#add({ name: wanted, shown: undefined, next: undefined, guessed: false, ...more, content: this.#stories(of, props), layout: (own) => this.#layout(own, props, kept, of, usual, side) });
     // One page style and another for the pages after, if the file had it like that.
     if (next && props.firstPageDiffers && KINDS.some((kind) => 'first' in stories[kind])) {
       const others = both(({ first: _, ...rest }) => rest, stories), first = both((of) => (of.first === undefined ? {} : { default: of.first }), stories);
@@ -173,11 +173,11 @@ class MasterWriter {
     return usage ? add(encodeName(`${decodeName(main)} ${usage}`), stories, { next: main }, usage) : main;
   }
 
-  #stories(stories: Stories, room: number): XmlElement[] {
+  #stories(stories: Stories, section: SectionProps): XmlElement[] {
     return KINDS.flatMap((kind) => {
       const own = stories[kind];
       if (!Object.keys(own).length) return [];
-      return TAGS.flatMap(([variant, tag]) => (variant in own || variant === 'default' ? [xml(`style:${kind}${tag}`, null, writeStory(entryOf(this.#document.headers, own[variant] ?? '') ?? NOTHING, { ...this.#target, room }))] : []));
+      return TAGS.flatMap(([variant, tag]) => (variant in own || variant === 'default' ? [xml(`style:${kind}${tag}`, null, writeStory(entryOf(this.#document.headers, own[variant] ?? '') ?? NOTHING, { ...this.#target, room: roomOf(section), section }))] : []));
     });
   }
 

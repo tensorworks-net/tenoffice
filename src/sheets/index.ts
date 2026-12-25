@@ -3,6 +3,7 @@
 // `tenoffice/sheets/edit`.
 import type { Format, WriteOptions } from '../core/document/document.ts';
 import { openFile, saveFile, type OpenOptions } from '../core/document/files.ts';
+import { EMPTY_GRID } from './grid.ts';
 import type { Workbook } from './model.ts';
 
 export * from './model.ts';
@@ -51,7 +52,14 @@ const FILES = {
   readAs: { ooxml: 'xlsx', xlt: 'xls', mht: 'html', txt: 'tsv', tab: 'tsv' },
 } as const;
 
-export const read = (data: Uint8Array, options?: OpenOptions): Promise<Workbook> => openFile(FILES, data, options);
+// Everybody may count on a sheet being there. Where none is, or none is left of a damaged file, there is an empty one.
+export async function read(data: Uint8Array, options?: OpenOptions): Promise<Workbook> {
+  const workbook = await openFile(FILES, data, options);
+  if (workbook.sheets.length) return workbook;
+  options?.onWarning?.({ message: 'There are no sheets in the file' });
+  return { ...workbook, sheets: [{ id: 'sheet1', name: 'Sheet1', grid: EMPTY_GRID }] };
+}
+
 export const write = (
   workbook: Workbook,
   format: WorkbookFormat = 'xlsx',

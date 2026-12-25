@@ -158,3 +158,8 @@ describe('written the same', () => {
     expect(pack.names.filter((name) => /style|embeddings|drawings/.test(name))).toHaveLength(3);
   });
 });
+
+test('a pie is written without the axes it may still have from what it was before', () => {
+  const { xml } = written({ chart: { plots: [{ id: '1', type: 'pie', axes: ['c', 'v'] }], series: [], axes: [{ id: 'c', type: 'category', crosses: 'v' }, { id: 'v', type: 'value', crosses: 'c' }] }, media: {} });
+  expect(xml).not.toMatch(/axId|catAx|valAx/);
+});

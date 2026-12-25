@@ -140,6 +140,15 @@ function readPicture(written: XmlElement, context: ReadContext, outer?: XmlEleme
 // A picture is a rectangle unless it says otherwise. One in a placeholder has the placeholder's shape.
 const isRectangle = (geometry: Geometry | undefined): boolean => geometry !== undefined && 'preset' in geometry && geometry.preset === 'rect' && !geometry.adjust;
 
+// What is in groups that are deeper in one another than anybody makes them is left out.
+const DEEPEST = 100;
+function readChildren(element: XmlElement, context: ReadContext): Drawing[] {
+  const { depth = 0, warn } = context;
+  if (depth < DEEPEST) return readDrawings(element, { ...context, depth: depth + 1 });
+  warn?.({ message: `Groups are nested more than ${DEEPEST} deep; what is further in was left out` });
+  return [];
+}
+
 function readGroup(element: XmlElement, context: ReadContext, outer?: XmlElement): Group {
   const look = inner(element, 'grpSpPr'), transform = child(look, 'a:xfrm');
   const { fill, effects } = readLook(look, context), canvas = element.name === 'wpc:wpc';
@@ -151,7 +160,7 @@ function readGroup(element: XmlElement, context: ReadContext, outer?: XmlElement
     inner: readInnerFrame(transform) ?? { x: 0, y: 0, width: frame?.width ?? 0, height: frame?.height ?? 0 },
     fill,
     effects,
-    children: readDrawings(element, context),
+    children: readChildren(element, context),
     background: canvas ? readBackdrop(child(element, 'wpc:bg'), child(element, 'wpc:whole'), context) : undefined,
     extra: leftover(element, context),
   });

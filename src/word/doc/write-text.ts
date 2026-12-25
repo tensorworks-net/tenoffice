@@ -20,7 +20,7 @@ import { fieldType } from './field-types.ts';
 import { linkCode } from '../rtf/fields-write.ts';
 import { wrapBinary, writeForm } from './forms.ts';
 import { LONGEST_CHARACTER, LONGEST_PARAGRAPH } from './pages.ts';
-import { firstStyle, writeParagraph, type RawParagraph } from './paragraph.ts';
+import { firstProps, writeParagraph, type RawParagraph } from './paragraph.ts';
 import { asWritten, sayInTable } from './in-tables.ts';
 import { writeRuby } from './ruby.ts';
 import { Story } from './story.ts';
@@ -135,7 +135,7 @@ export class TextWriter {
   // The style's number and the modifications; `prls` come after those of the paragraph, for rows of tables. Those who know
   // about it read `styled` in their place ([MS-DOC] 2.6.2, sprmPTableProps).
   endParagraph(story: Story, props: ParagraphProps, more: Partial<RawParagraph> = {}, prls: Uint8Array = NO_PRLS, styled?: Uint8Array): void {
-    const to = new Bytes(), style = firstStyle(props), istd = (style === undefined ? undefined : this.context.style(style)) ?? 0;
+    const to = new Bytes(), istd = this.context.styleOf(firstProps(props));
     writeParagraph(to, props, this.context, more);
     const own = to.take(), all = new Bytes();
     if (styled) all.u16(TABLE_PROPS).u32(this.#store(own, styled));

@@ -11,12 +11,13 @@ import type { SheetEdit } from './shift.ts';
 
 // ---- places ----
 
-type Deletion = Extract<SheetEdit, { delete: unknown }>;
+type LinesEdit = Extract<SheetEdit, { insert: unknown } | { delete: unknown }>;
 
-// Where a row or column is after some were deleted; of one that is gone, where the next one that stays is.
-export function landing(edit: Deletion, index: number): number {
-  if (!('lines' in edit)) return index < edit.at ? index : Math.max(edit.at, index - edit.count);
-  const { lines } = edit, before = goneBefore(lines);
+// Where a row or column is after some came or went; of one that is gone, where the next one that stays is.
+export function landing(edit: LinesEdit, index: number): number {
+  const isInsert = 'insert' in edit;
+  if (!('lines' in edit)) return index < edit.at ? index : isInsert ? index + edit.count : Math.max(edit.at, index - edit.count);
+  const { lines } = edit, before = sizeBefore(lines);
   let low = 0, high = lines.length;        // the first piece that begins after it
   while (low < high) {
     const middle = (low + high) >> 1;
@@ -25,12 +26,13 @@ export function landing(edit: Deletion, index: number): number {
   }
   if (!low) return index;
   const [first, last] = lines[low - 1]!;
+  if (isInsert) return index + before[low - 1]! + last + 1 - first;
   return (index > last ? index - (last + 1 - first) : first) - before[low - 1]!;
 }
 
-// How many are gone before each piece.
+// How many rows or columns the pieces before each have.
 const counts = new WeakMap<object, readonly number[]>();
-function goneBefore(lines: readonly (readonly [first: number, last: number])[]): readonly number[] {
+function sizeBefore(lines: readonly (readonly [first: number, last: number])[]): readonly number[] {
   let found = counts.get(lines);
   if (!found) {
     let sum = 0;
@@ -43,9 +45,8 @@ function goneBefore(lines: readonly (readonly [first: number, last: number])[]):
 function shiftSpan(first: number, last: number, edit: SheetEdit, limit: number): readonly [number, number] | undefined {
   if (first === 0 && last === limit - 1) return [first, last];
   if ('insert' in edit) {
-    const { at, count } = edit;
-    const from = first >= at ? first + count : first;
-    return from < limit ? [from, Math.min(last >= at ? last + count : last, limit - 1)] : undefined;
+    const from = landing(edit, first);
+    return from < limit ? [from, Math.min(landing(edit, last), limit - 1)] : undefined;
   }
   if (!('delete' in edit)) return [first, last];
   const from = landing(edit, first), to = landing(edit, last + 1) - 1;
