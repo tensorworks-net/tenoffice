@@ -6,7 +6,7 @@ import { intersects, union } from '../../paint/bounds.ts';
 import type { Item, Rect } from '../../paint/scene.ts';
 import type { CharacterProps } from '../../text/properties.ts';
 import type { Axis, ChartTitle, TickMark } from '../model.ts';
-import { categoryScale, type Scale } from '../scale.ts';
+import { categoryScale, largest, type Scale } from '../scale.ts';
 import { unitName, within, type Arrangement } from './arrange.ts';
 import { categoryLabels, NO_LABELS, valueLabels, type AxisLabels } from './axis-labels.ts';
 import { axisFont, axisFormat, axisUses, crossing, groundOf, places, scaleOf, seriesNames, spaceOf, tickReach, type AxisUse, type Space } from './axes.ts';
@@ -166,7 +166,7 @@ function cubeIn(area: Rect, plots: readonly PlotView[], kit: Kit): Cube {
 
 // The names of series stand beside an edge that may lie flat: how high it would be if they stood on top of each other.
 function depthForLabels([x1, y1]: Point, [x2, y2]: Point, { data }: Categories, font: CharacterProps, { environment }: Kit): number {
-  const widest = Math.max(1, ...(data?.values ?? []).map((name) => textWidth(String(name), font, environment)));
+  const widest = largest((data?.values ?? []).map((name) => textWidth(String(name), font, environment))) || 1;
   return Math.max(Math.abs(y1 - y2), (Math.abs(x1 - x2) * lineHeight(font, environment)) / widest);
 }
 

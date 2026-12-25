@@ -1,0 +1,49 @@
+// What the commands on charts share. A chart is named by the path of the drawing that holds it, and what is selected in
+// it by what `hitTest` says is there: `{ path: ['slides', 0, 'shapes', 2], element: { element: 'series', series: 1 } }`.
+import type { Edit, Path } from '../../document/op.ts';
+import { Draft } from '../../drawing/edit/draft.ts';
+import type { ChartFrame } from '../../drawing/model.ts';
+import type { Chart, Series } from '../model.ts';
+import type { ChartElement } from '../paint/elements.ts';
+
+export interface ChartSelection {
+  readonly path: Path;
+  readonly element?: ChartElement;                  // absent: all of the chart
+}
+
+type Without<T> = { readonly [K in keyof T]?: T[K] | null }; // null takes it away: it is automatic again
+export type Change<T> = Without<T>;
+
+export function chartIn(document: unknown, { path }: ChartSelection): Chart | undefined {
+  const drawing = new Draft(document).get<ChartFrame>(path);
+  return drawing?.type === 'chart' ? drawing.chart : undefined;
+}
+
+// Runs a command on the selected chart. `at` leads to the chart. What it gives is selected afterwards, if it gives something.
+export function onChart(document: unknown, selection: ChartSelection, command: (draft: Draft<unknown>, at: Path, chart: Chart) => ChartElement | undefined | void): Edit<ChartSelection> {
+  const chart = chartIn(document, selection), draft = new Draft(document);
+  const element = chart && command(draft, [...selection.path, 'chart'], chart);
+  return { ops: draft.ops, selection: element ? { path: selection.path, element } : selection };
+}
+
+export const orNothing = (change: object): object => Object.fromEntries(Object.entries(change).map(([key, value]) => [key, value ?? undefined]));
+
+// The chart's values come from the cells of the document it is in, not from a table of its own.
+export const isFromCells = ({ workbook, series }: Chart): boolean => !workbook && series.some(({ name, categories, values }) => [name, categories, values].some((data) => data?.formula !== undefined));
+
+// To be called when the chart's own data have changed: what is in the workbook beside it is older then.
+export function touched(draft: Draft<unknown>, at: Path): void {
+  if (!isFromCells(draft.get<Chart>(at)!)) draft.set([...at, 'workbook', 'edited'], true);
+}
+
+// The series that a command is about: the selected one, or all.
+export const chosen = ({ series }: Chart, element: ChartElement | undefined): number[] =>
+  (element && 'series' in element ? (series[element.series] ? [element.series] : []) : [...series.keys()]);
+
+export const nextIndex = (series: readonly Series[]): number => series.reduce((most, { index }) => Math.max(most, index), -1) + 1;
+
+// Properties by number (of points, of the entries in a legend) after some have come, gone or moved.
+export function renumbered<T>(numbered: Readonly<Record<number, T>> | undefined, to: (index: number) => number | undefined): Readonly<Record<number, T>> | undefined {
+  const next = Object.entries(numbered ?? {}).flatMap(([index, value]) => { const now = to(Number(index)); return now === undefined ? [] : [[now, value] as const]; });
+  return next.length ? Object.fromEntries(next) : undefined;
+}

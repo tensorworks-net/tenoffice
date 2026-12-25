@@ -199,8 +199,8 @@ export function writeRowProps(row: RowProps, table: TableProps, context: WriteCo
     + `${height ? `\\trrh${(height.rule === 'exactly' ? -1 : 1) * twipsOf(height.points)}` : ''}${header ? '\\trhdr' : ''}${cantSplit ? '\\trkeep' : ''}`
     + writeProps<RawRow>({ ...NEW_ROW, ...(table.borders && { borders: table.borders }) }, ROW, context)
     + `${writeWidth(width, 'trwWidth', 'trftsWidth')}${writeWidth(row.widthBefore, 'trwWidthB', 'trftsWidthB')}${writeWidth(row.widthAfter, 'trwWidthA', 'trftsWidthA')}`
-    + `${layout === 'fixed' ? '\\trautofit0' : '\\trautofit1'}${indent === undefined ? '' : `\\tblind${twipsOf(indent)}\\tblindtype${TWIPS}`}`
-    + writeEdges(cellMargins, 'trpadd')
+    + `${layout === 'fixed' ? '\\trautofit0' : '\\trautofit1'}${writeEdges(cellMargins, 'trpadd')}`
+    + `${indent === undefined ? '' : `\\tblind${twipsOf(indent)}\\tblindtype${TWIPS}`}` // after the margins, by which LibreOffice moves the table
     + `${cellSpacing ? writeEdges({ top: cellSpacing, bottom: cellSpacing, start: cellSpacing, end: cellSpacing }, 'trspd') : ''}`
     + `${rowBandSize ? `\\tscbandsh${rowBandSize}` : ''}${columnBandSize ? `\\tscbandsv${columnBandSize}` : ''}${float ? writeFloating(float) : ''}`
     + `${look ? `${Object.entries(LOOK).map(([word, part]) => (look[part] ? `\\${word}` : '')).join('')}${look.bandedRows ? '' : '\\tbllknorowband'}${look.bandedColumns ? '' : '\\tbllknocolband'}` : ''}`;

@@ -90,7 +90,7 @@ export function constrain(box: Box, only: (constraint: Constraint) => boolean = 
           target.sayers.set(type, box);
         }
         if (relation === 'lte' && (type === 'w' || type === 'h')) target.most[type] = Math.min(target.most[type], result);
-        if (relation === 'gte' && has === undefined && (type === 'w' || type === 'h')) { target.floor[type] = result; continue; }
+        if (relation === 'gte' && has === undefined && target.algorithm !== 'sp' && (type === 'w' || type === 'h')) { target.floor[type] = result; continue; }
         const wanted = relation === 'gte' && has !== undefined ? Math.max(has, result) : relation === 'lte' && has !== undefined ? Math.min(has, result) : result;
         target.values.set(type, Math.min(wanted, target.limits.get(type) ?? Infinity));
         if (wanted === result) { if (owner) target.owners.set(type, owner); else target.owners.delete(type); }

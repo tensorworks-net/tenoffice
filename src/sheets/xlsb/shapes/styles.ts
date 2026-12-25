@@ -193,20 +193,18 @@ export function readRich(reader: Reader, into: Building, book: Pick<Book, 'font'
   if (bits & SOUNDS) into.children.push(...elements(parseExtra(phoneticXml(readSounds(reader)))));
 }
 
-// How the text is pronounced: here each part has a font and an alignment of its own.
+// How the text is pronounced. The specification gives each part a font and an alignment, but in files all share those at the end.
 function readSounds(reader: Reader): Phonetics {
   const said = readText(reader), runs: Phonetics['runs'][number][] = [];
-  let bits = 1 | (1 << 2);
-  for (let left = reader.u32(); left > 0; left--) {
-    runs.push([reader.u16(), reader.u16(), reader.u16()]);
-    bits = reader.skip(2).u16();
-  }
+  for (let left = reader.u32(); left > 0; left--) runs.push([reader.u16(), reader.u16(), reader.u16()]);
+  const bits = reader.skip(2).u16();
   return { type: bits & 3, align: (bits >> 2) & 3, text: said, runs };
 }
 
 function writeSounds(out: Writer, { type, align, text: said, runs }: Phonetics): void {
   writeText(out, said).u32(runs.length);
-  for (const [first, over, length] of runs) out.u16(first).u16(over).u16(length).u16(0).u16(type | (align << 2));
+  for (const [first, over, length] of runs) out.u16(first).u16(over).u16(length);
+  out.u16(0).u16(type | (align << 2));
 }
 
 export function writeRich(out: Writer, element: XmlElement, book: Pick<Book, 'fontIndex'>): void {

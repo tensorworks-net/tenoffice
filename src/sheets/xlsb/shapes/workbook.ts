@@ -18,6 +18,9 @@ const side = (start: string, size: string): Field => custom(
   },
 );
 const LOCKS = flags(2, 'lockStructure', 'lockWindows', 'lockRevision');
+// Betas of Excel 2007 have nothing in front of it.
+const SHEET_ID: Field = custom((reader, to) => setAttribute(to, 'sheetId', String(reader.u32() || reader.u32())), (out, from) => { out.u32(Number(getAttribute(from, 'sheetId') ?? 1)); });
+
 export const SHOWN_OBJECTS = ['all', 'placeholders', 'none'] as const;
 export const STATES = ['visible', 'hidden', 'veryHidden'] as const;
 
@@ -49,7 +52,7 @@ export const WORKBOOK: readonly Shape[] = [
       '+autoFilterDateGrouping'),
   ]),
   many(143, 144, 'x:sheets'),
-  one(156, 'x:sheet', [word('u32', 'state', STATES, 'visible'), u32('sheetId'), rel(), text('name')]),
+  one(156, 'x:sheet', [word('u32', 'state', STATES, 'visible'), SHEET_ID, rel(), text('name')]),
   many(664, 666, 'x:functionGroups'),
   one(665, 'x:functionGroup', [text('name')]),
   one(157, 'x:calcPr', [

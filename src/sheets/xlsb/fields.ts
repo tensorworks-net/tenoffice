@@ -370,7 +370,7 @@ export const header = ({ ranges: rangesName, formulas = [], rel: relName }: Head
       if (name && value) path(name, value);
     }
     if (kinds & HAS_REL) {
-      const value = readText(reader);
+      const value = reader.utf16(reader.u16());
       if (relName) setAttribute(to, relName, value);
     }
   },
@@ -387,7 +387,7 @@ export const header = ({ ranges: rangesName, formulas = [], rel: relName }: Head
       const { tokens, extra } = book.writeFormula(value, rangesOf(from));
       out.u32(ADJUSTS).u32(tokens.length).u32(extra.length).bytes(tokens).bytes(extra);
     }
-    if (relation) writeText(out, relation);
+    if (relation) out.u16(relation.length).utf16(relation);
   },
 });
 

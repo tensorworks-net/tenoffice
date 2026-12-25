@@ -5,6 +5,8 @@
 #   ./dev test [vitest arguments]       run the tests, e.g. ./dev test src/word
 #   ./dev node tools/x.ts [arguments]   run a script (test/*.corpus.ts: as a long job)
 #   ./dev long <command>                run it as a long job: with low priority, when one of the few places for them is free
+#                                       It is ended after 20 minutes, or TENOFFICE_MINUTES
+#   ./dev queue                         what is running and waiting
 #   ./dev install                       after a change to package.json; brings the lockfile back
 #   ./dev pull <remote path> [local]    copy a file (a rendering, say) here; keep them small, the local disk is full
 #   ./dev <anything else>               run it in the repository directory there
@@ -34,6 +36,7 @@ remote() {
   # Everything runs in one slice, which has a limit on each server (~/.config/systemd/user/tenoffice.slice).
   ssh "${ssh_options[@]}" "$host" "cd ~/tenoffice/$tree && export PATH=\$PWD/node_modules/.bin:\$HOME/tenoffice/opt/bin:\$HOME/tenoffice/opt/node/bin:\$HOME/.bun/bin:/usr/local/bin:\$PATH && systemd-run --user --scope --quiet --slice=tenoffice $command"
 }
+queued() { remote env TENOFFICE_MINUTES="${TENOFFICE_MINUTES:-20}" TENOFFICE_MEMORY="${TENOFFICE_MEMORY:-4G}" tools/queue.sh "$@"; }
 reach() { # for commands that may simply be run again if the server could not be reached, which ssh reports as 255
   local attempt code
   for attempt in 1 2 3 4; do
@@ -65,7 +68,8 @@ case ${1:-help} in
     sync; remote bash -c 'cp package.json package-lock.json ~/tenoffice/ && npm install --prefix ~/tenoffice --no-audit --no-fund && cp ~/tenoffice/package-lock.json .'; retry rsync -az -e "ssh ${ssh_options[*]}" "$host:tenoffice/$tree/package-lock.json" ./ ;;
   pull) retry rsync -az -e "ssh ${ssh_options[*]}" "$host:$2" "${3:-.}" ;;
   help) sed -n '2,/^set/p' "$0" | sed '$d; s/^# \{0,1\}//' ;;
-  long) shift; sync; remote tools/queue.sh "$@" ;;
-  node) sync; case ${*:2} in *.corpus.ts*) remote tools/queue.sh "$@" ;; *) remote "$@" ;; esac ;;
+  long) shift; sync; queued "$@" ;;
+  queue) sync; remote tools/queue.sh ;;
+  node) sync; case ${*:2} in *.corpus.ts*) queued "$@" ;; *) remote "$@" ;; esac ;;
   *) sync; remote "$@" ;;
 esac

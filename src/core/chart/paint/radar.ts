@@ -51,7 +51,7 @@ export function drawRadar(plots: readonly PlotView[], { free }: Arrangement, kit
     } else {
       const whole = view.points.length === count && knots.every(({ joined }) => joined), round = view.series.points && whole;
       items.push(...(round ? closing(view, knots, kit) : []), ...seriesLine(view, knots, false, box, kit, whole && !round));
-      items.push(...seriesMarkers(view, { box, place }, kit));
+      for (const marker of seriesMarkers(view, { box, place }, kit)) items.push(marker);
     }
     for (const point of view.points) {
       const [x, y] = place(point.at, point.to);

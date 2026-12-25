@@ -1,6 +1,7 @@
 // The table of values that may stand below a plot, in place of the labels of its categories.
 import { rectPath, type Item, type Rect } from '../../paint/scene.ts';
 import type { DataTable } from '../model.ts';
+import { largest } from '../scale.ts';
 import { categoryText, nameOf, valueText, type PlotView } from './data.ts';
 import { legendEntries } from './legend.ts';
 import { combine, draw, segment, together, type Kit } from './look.ts';
@@ -25,7 +26,7 @@ export function layoutTable(table: DataTable, plots: readonly PlotView[], width:
   const { environment, chart: { date1904 } } = kit;
   const head = Array.from({ length: count }, (_, i) => cell(categoryText(first.categories, i, first.categoryAxis, environment, date1904)));
   const cells = series.map(({ series: { values } }) => Array.from({ length: count }, (_, i) => cell(valueText(values, i, undefined, environment, date1904))));
-  const rows = [head, ...cells].map((row, i) => Math.max(line * 1.3, ...row.map(({ height }) => height + 2), i ? names[i - 1]!.height + 2 : 0));
+  const rows = [head, ...cells].map((row, i) => Math.max(line * 1.3, largest(row.map(({ height }) => height)) + 2, i ? names[i - 1]!.height + 2 : 0));
   const height = rows.reduce((sum, row) => sum + row, 0), header = Math.max(...names.map((name) => name.width)) + 2 * PADDING + keyWidth;
   const look = combine(kit.auto.dataTable, table);
 

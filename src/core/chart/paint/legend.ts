@@ -4,7 +4,7 @@ import type { CharacterProps } from '../../text/properties.ts';
 import { rectPath, type Item, type Rect, type Scene } from '../../paint/scene.ts';
 import type { Legend, PlotType } from '../model.ts';
 import { categoryText, isStackedPlot, nameOf, type PlotView, type SeriesView } from './data.ts';
-import { rangeOf } from '../scale.ts';
+import { largest } from '../scale.ts';
 import type { ChartElement } from './elements.ts';
 import { combine, draw, segment, tagged, together, type Kit } from './look.ts';
 import { topLooks } from './hierarchy.ts';
@@ -73,7 +73,7 @@ export function legendEntries(plots: readonly PlotView[], kit: Kit): LegendEntry
   const entries: LegendEntryView[] = [], lines: LegendEntryView[] = [];
   for (const plot of inOrder(plots)) {
     const { id } = plot.plot, listed = LISTED[plot.plot.type]?.(plot, kit);
-    if (listed) entries.push(...listed.map((entry) => ({ ...entry, plot: id })));
+    if (listed) for (const entry of listed) entries.push({ ...entry, plot: id });
     else if (isVaried(plot)) {
       const [view] = plot.series;
       for (let i = 0; view && i < plot.categories.count; i++) entries.push({ text: categoryText(plot.categories, i, undefined, kit.environment, kit.chart.date1904), plot: id, ...seriesKey(view, i, kit) });
@@ -116,8 +116,6 @@ interface Entry {
   readonly place: number;
   readonly size: number;                   // of its letters
 }
-
-const largest = (numbers: readonly number[]): number => rangeOf(numbers)?.max ?? 0;
 
 // `most` is the room there is. A legend with a size of its own is laid out to fill it.
 export function layoutLegend(legend: Legend, plots: readonly PlotView[], all: readonly LegendEntryView[], most: { readonly width: number; readonly height: number }, fixed: boolean, kit: Kit): LegendBox | undefined {

@@ -95,7 +95,7 @@ export function readTree(records: Records, shapes: Shapes, book: Book, damaged: 
       if (reader.left && (globalThis as any).LEFT) (globalThis as any).LEFT(type, shape.name, reader.left, reader); // DEBUG
     } catch (error) {
       if (!(error instanceof RangeError)) throw error;
-      if ((globalThis as any).LEFT) (globalThis as any).LAST = error; // DEBUG
+      if ((globalThis as any).LEFT) (globalThis as any).LAST = { type, size: records.end - records.at, hex: Buffer.from(records.data.subarray(records.at, Math.min(records.end, records.at + 200))).toString('hex') }; // DEBUG
       damaged(type);
     }
     if (shape.isMore) continue;

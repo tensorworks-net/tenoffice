@@ -22,7 +22,7 @@ start)
 	mkdir -p "$LAB/logs" "$LAB/reference"
 	exec systemd-run --user --unit="$UNIT" --collect \
 		-p StandardOutput="append:$LOG" -p StandardError="append:$LOG" \
-		--setenv=LAB="$LAB" --setenv=UNIT="$UNIT" --setenv=JOBS="$JOBS" --setenv=MEMORY="$MEMORY" --setenv=CPU="$CPU" --setenv=PATH="$TOOLS" \
+		--setenv=LAB="$LAB" --setenv=UNIT="$UNIT" --setenv=JOBS="$JOBS" --setenv=MEMORY="$MEMORY" --setenv=CPU="$CPU" --setenv=TENOFFICE_MINUTES=20000 --setenv=PATH="$TOOLS" \
 		bash "$HERE/../queue.sh" bash "$HERE/service.sh" run "$@"
 	;;
 run) # what start puts into the queue: it keeps the place until the rendering has ended

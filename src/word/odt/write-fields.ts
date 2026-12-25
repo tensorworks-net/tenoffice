@@ -96,4 +96,4 @@ export function writeField(field: FieldStart, shown: string, target: OdtTarget):
   const written = WRITERS[instruction.name]?.(instruction, target, field);
   return written && xml(written[0], written[1], written[2] ? undefined : shown);
 }
-const EMPTY = /mark(-start|-end)?$|^text:database-(next|row-select)$/;
+const EMPTY = /(?<!bibliography-)mark(-start|-end)?$|^text:database-(next|row-select)$/;

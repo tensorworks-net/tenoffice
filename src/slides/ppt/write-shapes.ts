@@ -50,7 +50,7 @@ export function writePageShapes(drawings: readonly Drawing[], page: WritePage, d
   const { sheet, kind } = page, { theme } = sheet, colors = colorsOn(sheet), cells = new Map<Shape, CharacterProps>(), texts = new Map<string, readonly number[]>();
   const environment = environmentFor(sheet, { fonts: writtenFonts });
   const onMaster = kind !== 'slide' && kind !== 'notes';
-  let position = 0;
+  let position = kind === 'master' ? PLACES.length : 0;
   const host: ArtWriteHost = {
     pictures: deck.pictures, numbers: deck.numbers, colors, theme,
     scheme: (color) => {
@@ -107,7 +107,7 @@ export function writePageShapes(drawings: readonly Drawing[], page: WritePage, d
   function placeholderAtom(placeholder: Placeholder): readonly [atom: Uint8Array | undefined, newer?: Uint8Array] {
     const { type, vertical, size = 'full' } = placeholder, footer = type === 'date' || type === 'footer' || type === 'header' || type === 'slideNumber';
     const atom = (at: number, number: number) => writeRecord(T.Placeholder, bytes('i4 u1 u1 u2', at, number, SIZES.indexOf(size), 0));
-    if (onMaster) return [atom(position++, footer || type === 'slideImage' || type === 'title' || type === 'centeredTitle' ? MASTER[type === 'centeredTitle' ? 'title' : type] : kind === 'master' ? MASTER.body : MASTER.notes)];
+    if (onMaster) return [atom(kind === 'master' && PLACES.includes(type) ? PLACES.indexOf(type) : position++, footer || type === 'slideImage' || type === 'title' || type === 'centeredTitle' ? MASTER[type === 'centeredTitle' ? 'title' : type] : kind === 'master' ? MASTER.body : MASTER.notes)];
     if (footer) return [undefined, writeRecord(T.RoundTripFooterPlaceholder, bytes('u1', MASTER[type]))];
     if (kind === 'notes') return [type === 'slideImage' ? atom(0, ON_SLIDE.slideImage) : atom(1, ON_SLIDE.notes)];
     if (type === 'picture') return [atom(NOWHERE, ON_SLIDE.object), writeRecord(T.RoundTripNewPlaceholder, bytes('u1', ON_SLIDE.picture))];
@@ -121,6 +121,7 @@ export function writePageShapes(drawings: readonly Drawing[], page: WritePage, d
 }
 
 const NOWHERE = -1;
+const PLACES: readonly Placeholder['type'][] = ['title', 'body', 'date', 'footer', 'slideNumber']; // which place each has on a master, wherever it stands in the drawing
 const TABLE: Drawing = { type: 'table', id: '', table: { columns: [], rows: [] } }; // for the styles that text in tables has
 
 const numberOn = (type: Placeholder['type']): number => (type in ON_SLIDE ? ON_SLIDE[type as keyof typeof ON_SLIDE] : ON_SLIDE.object);

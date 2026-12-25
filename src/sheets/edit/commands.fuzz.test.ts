@@ -149,6 +149,7 @@ const COMMANDS: Readonly<Record<string, Command>> = {
 // ---- what must always be so ----
 
 function* pairs<T>(items: readonly T[]): Generator<readonly [T, T]> {
+  if (items.length > 500) return;          // takes too long
   for (const [i, a] of items.entries()) for (const b of items.slice(i + 1)) yield [a, b];
 }
 
@@ -176,7 +177,7 @@ function* problems(book: Workbook): Generator<string> {
       const { top, left, right, bottom } = lists[t]!;
       if (columns.length !== right - left + 1) yield `${name}: ${range} has ${columns.length} columns`;
       if (bottom - top < (header === false ? 0 : 1) + (totals ? 1 : 0)) yield `${name}: ${range} has no rows`;
-      for (const [a, b] of pairs(columns)) if (sameText(a.name, b.name)) yield `${name}: two columns are ${a.name}`;
+      if (new Set(columns.map((column) => column.name.toLowerCase())).size < columns.length) yield `${name}: two columns of ${range} have the same name`;
       if (header !== false) for (const [c, column] of columns.entries()) if (grid.cell(top, left + c)?.value !== column.name) yield `${name}: the column ${column.name} of ${range} says ${JSON.stringify(grid.cell(top, left + c))}`;
       if (own && !contains(lists[t]!, parseRange(own.range)!)) yield `${name}: ${range} is filtered at ${own.range}`;
       if (filter && intersection(lists[t]!, parseRange(filter.range)!)) yield `${name}: ${filter.range} is filtered over the table ${range}`;

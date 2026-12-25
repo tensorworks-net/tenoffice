@@ -15,6 +15,8 @@ ECMA-376 part 1 §17 with Microsoft's additions ([MS-DOCX]), as Word does it acc
 - [x] Damaged parts beside the text are passed over with a warning; without the text itself there is an error
 - [x] Damaged XML, with anything missing, doubled or out of place, is read without a crash and is stable from then on (`fuzz.test.ts`, 2,000 files)
 - [x] Markup compatibility: the choice that is understood, by its namespace and not by its prefix; the others are kept beside it
+- [x] Documents that come from other formats: sides of the page, hairlines, highlights of any color and note positions are written the nearest way Word has,
+  and what was kept of the other format stays out (`test/docx.corpus.ts --from doc`, rtf, odt, html)
 - [x] Core, application and custom properties (shared: `core/document/ooxml-properties.ts`)
 - [-] Digital signatures: any change breaks them, so they are left out
 - [-] Numbers of editing sessions (`w:rsid…`), paragraph ids and the document id: Word makes new ones

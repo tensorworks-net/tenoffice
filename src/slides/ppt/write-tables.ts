@@ -14,6 +14,7 @@ const TABLE = 1, RIGHT_TO_LEFT = 4;
 export const tableProps = ({ table }: TableFrame): ArtProps =>
   ({ tableProperties: TABLE | (table.rtl ? RIGHT_TO_LEFT : 0), tableRowProperties: artArray(4, table.rows.map(({ height }) => bytes('i4', units(height)))) });
 
+const SURE = 1.15;
 type Border = NonNullable<CellLook['borders'][keyof CellLook['borders']]>;
 
 // The value with the color that its part of the table's style gives it.
@@ -27,8 +28,8 @@ export function tableGroup(frame: TableFrame, environment: DrawingEnvironment, t
   const { table, type: _, table: __, ...common } = frame, { x = 0, y = 0, height: given = 0 } = frame.frame ?? {}, { rows, columns } = table, layout = layoutTable(frame, environment);
   const across = layout.columns.map((at) => x + at), down = layout.rows.map((at) => y + at), right = across.at(-1)!, bottom = down.at(-1)!;
   const inner = { x, y, width: right - x, height: bottom - y };
-  // Rows grow with their text. How far is said by the frame, if that is higher than the rows at the least: ours is a guess.
-  const grown = given > rows.reduce((sum, { height }) => sum + height, 0) + 1, box: Frame = { ...frame.frame, ...inner, height: grown ? given : inner.height }, atColumn = (column: number): number => (table.rtl ? x + right - across[column]! : across[column]!);
+  // Rows grow with their text. How far is said by the frame, unless nobody has seen to that, for ours is a guess.
+  const grown = given > rows.reduce((sum, { height }) => sum + height, 0) + 1 || inner.height < given * SURE, box: Frame = { ...frame.frame, ...inner, height: grown ? given : inner.height }, atColumn = (column: number): number => (table.rtl ? x + right - across[column]! : across[column]!);
   const style = table.style === undefined ? table.ownStyle : environment.tableStyle?.(table.style) ?? builtInTableStyle(table.style), behind = table.fill ?? style?.background?.fill;
   const cells: Shape[] = [], lines: Shape[] = [], horizontal = new Map<string, Border>(), vertical = new Map<string, Border>();
   const put = (borders: Map<string, Border>, key: string, border: Border | undefined): void => {

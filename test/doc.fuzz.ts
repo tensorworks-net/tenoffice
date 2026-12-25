@@ -53,7 +53,7 @@ while (performance.now() < end && files.length) {
   } catch (error) {
     if (step === 'reading' && error instanceof DocumentError) counts.refused++;
     else {
-      const { message, stack = '' } = error as Error, where = stack.split('\n').filter((line) => line.includes('/src/')).slice(0, 2).map((line) => line.replace(/^.*\/src\//, '')).join(' < ');
+      const { message, stack = '' } = error as Error, where = stack.split('\n').filter((line) => /\/src\/(?!core\/image\/reader)/.test(line)).slice(0, 3).map((line) => line.replace(/^.*\/src\//, '')).join(' < ');
       const key = `${step}: ${message.slice(0, 120)} (${where})`;
       if (!failures.has(key)) failures.set(key, `${path} state ${before}`);
     }

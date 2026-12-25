@@ -109,8 +109,7 @@ const OLE: Field = custom(
       setAttribute(to, 'oleUpdate', update === 3 ? 'OLEUPDATE_ONCALL' : 'OLEUPDATE_ALWAYS');
       const link = readParsed(reader, book);
       if (link) setAttribute(to, 'link', escape(link));
-    }
-    rel().read(reader, to, book);
+    } else rel().read(reader, to, book);
   },
   (out, from, book) => {
     const link = getAttribute(from, 'link');
@@ -118,7 +117,7 @@ const OLE: Field = custom(
     out.u32(Number(getAttribute(from, 'shapeId') ?? 0)).u16((link === undefined ? 0 : 1) | (getAttribute(from, 'autoLoad') === '1' ? 2 : 0));
     text('progId').write(out, from, book);
     if (link !== undefined) writeParsed(out, unescape(link), book);
-    rel().write(out, from, book);
+    else rel().write(out, from, book);
   },
 );
 

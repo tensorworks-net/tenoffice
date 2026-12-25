@@ -13,7 +13,7 @@ export const cutOut = (ranges: readonly CellRange[], holes: readonly CellRange[]
 // The same cells in fewer ranges, none of them twice: A1 and A2:A3 are A1:A3.
 export const joined = (ranges: readonly CellRange[]): CellRange[] => {
   const fewer = joinedUp(ranges), separate = apart(fewer);
-  return separate.length === fewer.length ? fewer : joinedUp(separate);
+  return separate.every((range, i) => range === fewer[i]) ? fewer : joinedUp(separate);
 };
 function joinedUp(ranges: readonly CellRange[]): CellRange[] {
   const down = joinedAlong([...ranges].sort((a, b) => a.left - b.left || a.right - b.right || a.top - b.top), (a, b) => (a.left === b.left && a.right === b.right && b.top <= a.bottom + 1 ? { ...a, bottom: Math.max(a.bottom, b.bottom) } : undefined));

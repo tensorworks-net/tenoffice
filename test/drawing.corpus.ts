@@ -33,6 +33,7 @@ const note = (problem: string, example: string): void => {
 
 interface Kind {
   readonly name: RegExp;
+  readonly root?: string;
   read(root: XmlElement, context: ReadContext): unknown;
   write(value: never, context: WriteContext): XmlElement;
 }
@@ -45,6 +46,12 @@ const KINDS: Kind[] = [
     name: /^\/ppt\/(slides|slideLayouts|slideMasters|notesSlides|notesMasters|handoutMasters)\/[^/]*\.xml$/i,
     read: (part, context) => readDrawings(child(part, 'p:cSld', 'p:spTree'), { ...context, ids: new ShapeIds(part) }),
     write: (value: Drawing[], context) => xml('p:sld', null, xml('p:cSld', null, xml('p:spTree', null, writeDrawings(value, 'p', withNumbers(value, context))))),
+  },
+  {
+    name: /\/drawings\/[^/]*\.xml$/i,
+    root: 'c:userShapes',
+    read: (part, context) => { const ids = new ShapeIds(part); return [...elements(part)].flatMap((anchor) => readDrawings(anchor, { ...context, ids })); },
+    write: (value: Drawing[], context) => xml('c:userShapes', null, xml('cdr:relSizeAnchor', null, writeDrawings(value, 'cdr', withNumbers(value, context)))),
   },
   {
     name: /^\/xl\/drawings\/[^/]*\.xml$/i,
@@ -100,8 +107,7 @@ for (const file of files) {
     continue; // not a zip: the package's own tests see to those
   }
   for (const part of source.names) {
-    const kind = KINDS.find(({ name }) => name.test(part));
-    if (!kind) continue;
+    if (!KINDS.some(({ name }) => name.test(part))) continue;
     const where = `${file} ${part}`;
     let read: XmlElement;
     try {
@@ -112,6 +118,8 @@ for (const file of files) {
     } catch {
       continue;
     }
+    const kind = KINDS.find(({ name, root: only }) => name.test(part) && (!only || only === read.name));
+    if (!kind) continue;
     counts['parts']!++;
     try {
       const start = performance.now();
@@ -119,6 +127,7 @@ for (const file of files) {
       const value = kind.read(read, { package: source, source: part, media, anchor: (name) => name });
       if (Array.isArray(value)) counts['drawings'] = (counts['drawings'] ?? 0) + value.length;
       const target = new Package();
+      target.set(part, 'application/xml', ''); // takes the name: a chart in it may have drawings too
       const written = kind.write(value as never, { package: target, source: part, media: new MediaWriter(target, media.media, `/${part.split('/')[1]}`), part: (name) => name });
       target.set(part, 'application/xml', writeXml(written));
       const again = Package.read(target.write());

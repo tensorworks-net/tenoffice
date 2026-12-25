@@ -1,22 +1,51 @@
 #!/usr/bin/env bash
-# Runs a long job as soon as one of the server's few places for them is free, with low priority, so that checks and tests
-# stay quick however many jobs there are. `./dev long <command>` and `./dev node test/x.corpus.ts` come through here.
+# Runs a long job as soon as one of the server's few places for them is free, first come, first served, and with low
+# priority, so that checks and tests stay quick however many jobs there are. `./dev long <command>` and
+# `./dev node test/x.corpus.ts` come through here.
 #
-#   tools/queue.sh <command> [arguments]     how many run at once is in ~/tenoffice/places (or 4)
-#                                          TENOFFICE_MEMORY: how much each may take (4G)
+#   tools/queue.sh <command> [arguments]     TENOFFICE_MINUTES: after which it is ended, so that the others get their turn (20)
+#                                            TENOFFICE_MEMORY: how much it may take (4G)
+#   tools/queue.sh                           what is running and waiting
+#
+# How many run at once is in ~/tenoffice/places (or 4).
 set -euo pipefail
 places=$HOME/tenoffice/tmp/places
-mkdir -p "$places"
+tickets=$places/tickets
+mkdir -p "$tickets"
+
+# A ticket is locked by the one who waits with it, and gone or free once that one has started or died.
+waits() { ! flock -n "$1" true 2>/dev/null; }
+
+if [ $# = 0 ]; then
+  systemctl --user list-units 'tenoffice-job-*' --no-legend --plain | sed 's/^\S* *\S* *\S* *\S* */running  /; s/\[systemd-run\] //'
+  for ticket in "$tickets"/*; do if [ -e "$ticket" ] && waits "$ticket"; then echo "waiting  $(cat "$ticket")"; fi; done
+  exit
+fi
+
+ticket=$tickets/$(date +%s%N)-$$
+exec 8>"$ticket"
+flock 8
+echo "$*" >&8
+trap 'rm -f "$ticket"' EXIT
 waiting=
 while :; do
-  for place in $(seq "$(cat ~/tenoffice/places 2>/dev/null || echo 4)"); do
+  first=yes
+  for other in "$tickets"/*; do
+    [ "$other" = "$ticket" ] && break
+    if waits "$other"; then first=; break; fi
+    rm -f "$other"
+  done
+  for place in ${first:+$(seq "$(cat ~/tenoffice/places 2>/dev/null || echo 4)")}; do
     exec 9>>"$places/$place"  # whoever has the lock has the place, until the last process of the job has ended
     if flock -n 9; then
       [ -z "$waiting" ] || echo "started after $((SECONDS - waiting)) s" >&2
-      # With a name of its own: systemd names a scope by the process, which ./dev has put into one already.
-      exec nice -n 15 ionice -c 2 -n 7 systemd-run --user --scope --quiet --slice=tenoffice --unit="tenoffice-job-$$-$RANDOM" -p "MemoryMax=${TENOFFICE_MEMORY:-4G}" "$@"
+      rm -f "$ticket"
+      exec 8>&-
+      exec nice -n 15 ionice -c 2 -n 7 systemd-run --user --scope --quiet --slice=tenoffice --unit="tenoffice-job-$$-$RANDOM" \
+        -p "MemoryMax=${TENOFFICE_MEMORY:-4G}" -p "RuntimeMaxSec=${TENOFFICE_MINUTES:-20}m" "$@"
     fi
+    exec 9>&-
   done
   [ -n "$waiting" ] || { waiting=$SECONDS; echo "all places for long jobs are taken, waiting" >&2; }
-  sleep 2
+  sleep 1
 done

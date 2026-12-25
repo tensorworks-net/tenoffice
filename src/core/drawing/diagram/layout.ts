@@ -94,7 +94,7 @@ function solve(root: Box, texts: ReadonlyMap<Box, BoxText>, width: number, heigh
   const run = (): void => {
     for (const box of all) { box.scaleX = 1; box.scaleY = 1; box.least.h = 0; box.limits.delete('w'); box.limits.delete('h'); }
     const size = (): void => {
-      for (const box of all) { box.values.clear(); box.owners.clear(); box.sayers.clear(); box.absent.clear(); box.width = 0; box.height = 0; box.most.w = Infinity; box.most.h = Infinity; box.floor.w = 0; box.floor.h = 0; }
+      for (const box of all) { box.values.clear(); box.owners.clear(); box.sayers.clear(); box.absent.clear(); box.width = 0; box.height = 0; box.most.w = Infinity; box.most.h = Infinity; box.floor.w = -Infinity; box.floor.h = -Infinity; }
       root.values.set('w', width);
       root.values.set('h', height);
       for (let round = 0; round < 2; round++) resolve(root);
@@ -259,7 +259,7 @@ function measure(box: Box, grows: Growth): void {
   for (const one of box.children) measure(one, grows);
   constrain(box, ({ from, relation }) => from !== undefined && from.who !== 'self' && relation === 'gte');
   for (const one of box.children) for (const way of ['w', 'h'] as const) {
-    const wanted = finite(one.values.get(way) ?? (one.floor[way] || undefined)), side = way === 'w' ? 'width' : 'height';
+    const wanted = finite(one.values.get(way) ?? (one.floor[way] > 0 ? one.floor[way] : undefined)), side = way === 'w' ? 'width' : 'height';
     if (wanted !== undefined && wanted > one[side] && changed(one, way === 'w' ? 'custScaleX' : 'custScaleY') === undefined) one[side] = wanted;
   }
   const nested = box.algorithm === 'lin' && box.parent?.algorithm === 'lin';

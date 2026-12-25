@@ -88,7 +88,7 @@ const RULE_14: Field = custom(
     reader.skip(16);
     guid('id').read(reader, to, book);
     reader.skip(4);
-    const value = readNullable(reader), dxf = look === NONE ? undefined : book.look(look);
+    const value = reader.left ? readNullable(reader) : undefined, dxf = look === NONE ? undefined : book.look(look);
     setRule(to, { template, parameter, flags: bits, ...(value !== undefined && { text: value }) });
     if (priority >= 0) setAttribute(to, 'priority', String(priority));
     if (dxf) to.element.children.push({ ...dxf, name: 'x14:dxf' });

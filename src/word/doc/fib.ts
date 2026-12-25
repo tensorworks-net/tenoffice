@@ -35,7 +35,7 @@ export interface Fib {
 }
 
 export const VERSION_2000 = 0xd9, NOBODY = 'Unknown'; // the first of all authors of changes
-const WORD_2 = 0xa5db, WORD_6 = [0xa5dc, 0xa697, 0xa698, 0xa699], WORD_97 = 0xa5ec, LAST_OF_WORD_2 = 37;
+const WORD_2 = 0xa5db, WORD_6 = [0xa5dc, 0xa697, 0xa698, 0xa699], WORD_97 = 0xa5ec, LAST_OF_WORD_2 = 37, LONGS_AT = 0x40, LEAST_PARTS = 0x5d;
 
 export function readFib(stream: Uint8Array): Fib {
   if (stream.length < 0x200) throw new DocumentError('damaged', 'The document is cut off');
@@ -59,9 +59,8 @@ export function readFib(stream: Uint8Array): Fib {
     }
   };
   if (isWord97) {
-    const words = file.seek(32).u16();
-    const longs = file.skip(words * 2).u16(), counts = Array.from({ length: longs }, () => file.i32());
-    const pairs = file.u16(), from = file.at;
+    // How many numbers there are before the parts is said as well, but is the same in all versions.
+    const counts = file.seek(LONGS_AT).list(22, 4, (reader) => reader.i32()), pairs = Math.max(LEAST_PARTS, file.u16()), from = file.at;
     file.seek(Math.min(stream.length, from + pairs * 8));
     const version = file.left >= 4 && file.u16() ? file.u16() : nFib;
     take((index) => from + index * 8, from + pairs * 8);

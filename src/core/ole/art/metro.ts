@@ -2,7 +2,7 @@
 // its DrawingML. Whoever changes the shape without knowing of it has to remove it, so it can be believed.
 import type { Drawing } from '../../drawing/model.ts';
 import { MediaReader, type ReadContext } from '../../drawing/ooxml/context.ts';
-import { readDrawing, readGraphic } from '../../drawing/ooxml/drawing.ts';
+import { readAlternates, readDrawing, readGraphic } from '../../drawing/ooxml/drawing.ts';
 import { readFrameDrawing } from '../../drawing/ooxml/frame.ts';
 import { localName } from '../../drawing/ooxml/values.ts';
 import type { Media } from '../../document/document.ts';
@@ -39,9 +39,8 @@ export function readMetro(blob: Uint8Array, pictures: ArtPictures, textBox?: (co
   }
 }
 
-function read(given: XmlElement, context: ReadContext, depth = 0): Drawing | undefined {
-  const root = given.name === 'mc:AlternateContent' ? alternative(given) : given;
-  if (!root) return undefined;
+function read(root: XmlElement, context: ReadContext, depth = 0): Drawing | undefined {
+  if (root.name === 'mc:AlternateContent') return readAlternates(root, context)[0];
   if (localName(root) === 'E2oFrame') return readFrameDrawing({ ...root, name: 'p:graphicFrame' }, context); // the same under another name
   const found = readDrawing(root, context);
   if (found) return found;

@@ -55,6 +55,7 @@ function numbersOf({ type, options = {} }: Transition): readonly [kind: number, 
   }
   return [SMOOTH_FADE, 0];                 // the many that came later: PowerPoint too shows a fade then
 }
+export const isKnownTransition = ({ type }: Transition): boolean => type === 'none' || Object.values(KINDS).some(([name]) => name === type);
 const flag = (value: string | undefined): boolean => value === '1' || value === 'true';
 const same = (a: string | undefined, b: string): boolean => a === b || (b === '1' && flag(a));
 

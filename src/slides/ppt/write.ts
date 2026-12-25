@@ -3,8 +3,10 @@
 import type { WriteOptions } from '../../core/document/document.ts';
 import { ArtNumbers, ArtPictureStore, writeGroupContainer } from '../../core/ole/art/index.ts';
 import { bytes, concat, recordAt, utf16, writeContainer, writeRecord } from '../../core/ole/records.ts';
+import { languageId } from '../../core/text/languages.ts';
 import type { Background, NotesMaster, Presentation, Slide } from '../model.ts';
 import { backgroundOf, sheetOf, sheetOfMaster, sheetOfNotes, type Sheet } from '../resolve/index.ts';
+import { lossesOf } from './losses.ts';
 import { writeAnimations } from './write-animation.ts';
 import { writeFile, Parts } from './write-file.ts';
 import { baseOf, lookOn, writeMasterStyle, writeMasters, writeMasterText, writeScheme } from './write-masters.ts';
@@ -60,6 +62,7 @@ class Bullets {
 }
 
 export function write(presentation: Presentation, { password, onWarning: warn = () => {} }: WriteOptions = {}): Uint8Array<ArrayBuffer> {
+  for (const message of lossesOf(presentation)) warn({ message });
   const { media, slides, customShows = [] } = presentation, parts = new Parts(), numbers = numberSlides(slides), positions = new Map(slides.map(({ id }, i) => [id, i + 1]));
   const target = (id: string) => (numbers.has(id) ? { number: numbers.get(id)!, position: positions.get(id)! } : undefined);
   const objects = new ObjectWriter({ parts, media, shows: customShows, slide: target, warn }), bullets = new Bullets(media);
@@ -120,7 +123,7 @@ export function write(presentation: Presentation, { password, onWarning: warn = 
   const macros = objects.macros(presentation.kept), nine = [...bullets.records(), ...objects.tips()];
   const { container, pictures } = writeGroupContainer(deck, { picturesAt: 0 });
   const document = writeContainer(T.Document, [
-    writeDocumentAtom(presentation, notesPart, handoutPart), objects.list(), writeEnvironment(deck.fonts, writeMasterStyle(TEXT.other, general)), objects.sounds(),
+    writeDocumentAtom(presentation, notesPart, handoutPart), objects.list(), writeEnvironment(deck.fonts, writeMasterStyle(TEXT.other, general), languageOf(presentation)), objects.sounds(),
     writeContainer(T.DrawingGroup, [container]), writeList(LISTS.masters, masters.listed),
     writeContainer(T.List, [macros, ...(nine.length ? [writeTag(9, nine)] : []), writeTag(12, [writeRecord(T.RoundTripDocFlags, bytes('u1', 0))])]),
     writeFooters(3), writeFooters(4), writeList(LISTS.slides, written), ...(notes.length ? [writeList(LISTS.notes, notes)] : []),
@@ -147,9 +150,15 @@ function writeDocumentAtom({ width, height, notesWidth = 540, notesHeight = 720,
   ), { version: 1 });
 }
 
+const ENGLISH = 0x0409;
+function languageOf({ defaultText: { base, levels = [] } = { levels: [] } }: Presentation): number {
+  const { language } = base?.character ?? levels[0]?.character ?? {};
+  return (language && languageId(language)) || ENGLISH;
+}
+
 // What holds for all text, as every file of PowerPoint has it, with the fonts that are used.
-const writeEnvironment = (fonts: Fonts, style: Uint8Array): Uint8Array => writeContainer(T.Environment, [
+const writeEnvironment = (fonts: Fonts, style: Uint8Array, language: number): Uint8Array => writeContainer(T.Environment, [
   writeContainer(T.Kinsoku, [writeRecord(T.KinsokuAtom, bytes('u4', 0), { instance: 3 })], 2), fonts.record(),
   writeRecord(T.TextCharDefaults, bytes('u4 u4', 0x400080, 0)), writeRecord(T.TextParagraphDefaults, concat([bytes('u2 u4', 0, 0x2e0800), bytes('u2 u4', 0, 2).subarray(0, 6)])),
-  writeRecord(T.TextSpecialInfoDefaults, bytes('u4 u2 u2 u2', 7, 2, 0x0809, 0)), style,
+  writeRecord(T.TextSpecialInfoDefaults, bytes('u4 u2 u2 u2', 7, 2, language, 0)), style,
 ]);

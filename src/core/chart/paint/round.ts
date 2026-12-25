@@ -184,7 +184,7 @@ export function secondPoints({ splitBy = 'auto', splitAt, splitPoints = [] }: Pl
   switch (splitBy) {
     case 'value': return points.filter(({ value }) => value < (splitAt ?? 0));
     case 'percent': return points.filter(({ value }) => (total ? (100 * value) / total : 0) < (splitAt ?? 10));
-    case 'custom': return points.filter(({ index }) => splitPoints.includes(index));
+    case 'custom': { const chosen = new Set(splitPoints); return points.filter(({ index }) => chosen.has(index)); }
     default: { // the last third, or as many as were asked for
       const count = splitBy === 'position' && splitAt !== undefined ? Math.round(splitAt) : Math.ceil(points.length / 3);
       return count > 0 ? points.slice(-count) : [];
@@ -198,7 +198,7 @@ function drawOfPie(plot: PlotView, room: Rect, kit: Kit): Item[] {
   const outside = roomForLabels([view], Math.min(room.width, room.height) / 2, kit);
   const area: Rect = { x: room.x + outside, y: room.y + outside, width: room.width - 2 * outside, height: room.height - 2 * outside };
   const { gapWidth = 100, secondSize = 75, second: kind = 'pie', seriesLines } = plot.plot;
-  const taken = secondPoints(plot.plot, view.points), first = view.points.filter((point) => !taken.includes(point));
+  const taken = secondPoints(plot.plot, view.points), gone = new Set(taken), first = view.points.filter((point) => !gone.has(point));
   const scale = Math.min(Math.max(secondSize, 5), 200) / 100;
   // First pie, gap, second plot: their widths in radii of the first.
   const gap = (gapWidth / 100) * scale * 0.8, wide = kind === 'pie' ? 2 * scale : scale, units = 2 + gap + wide;
@@ -206,34 +206,37 @@ function drawOfPie(plot: PlotView, room: Rect, kit: Kit): Item[] {
   const center: Point = [left + radius, y], small = radius * scale, x = left + radius * (2 + gap);
 
   const sum = totalOf(taken), other: PointView = { index: view.points.length, at: 0, value: sum, from: 0, to: sum, joined: false };
-  const whole = totalOf(view.points), half = whole ? (sum / whole) * 180 : 0; // what was taken out faces the second plot
+  const whole = totalOf(view.points), part = whole ? sum / whole : 0, half = part * 180; // what was taken out faces the second plot
   const slices = slicesOf(view, taken.length ? [...first, other] : first, 90 + half, center, 0, radius, true);
-  const items = slices.flatMap((slice) => drawSlice(slice, kit)), labels: Item[] = [];
-  labels.push(...sliceLabels(slices.filter(({ point }) => point !== other || labelsOf(view)?.showValue), kit));
+  const items = slices.flatMap((slice) => drawSlice(slice, kit));
+  const labels = sliceLabels(slices.filter(({ point }) => point !== other || labelsOf(view)?.showValue), kit);
   if (!taken.length || !sum) return [...items, ...labels];
 
-  if (kind === 'pie') {
-    const parts = slicesOf(view, taken, 0, [x + small, y], 0, small, true).map((slice) => ({ ...slice, share: whole ? Math.abs(slice.point.value) / whole : 0 }));
-    items.push(...parts.flatMap((slice) => drawSlice(slice, kit)));
-    labels.push(...sliceLabels(parts, kit));
-  } else {
-    let top = y - small;
-    for (const point of taken) {
-      const box = { x, y: top, width: small, height: (Math.abs(point.value) / sum) * 2 * small }, share = whole ? Math.abs(point.value) / whole : 0;
-      top += box.height;
-      items.push(...draw(kit, rectPath(box), fillLook(view, point.index, kit), { box, source: { element: 'series', series: view.index, point: point.index } }));
-      const found = pointLabel(view, point, kit, share);
-      if (found) {
-        const beside = found.look.position === 'outsideEnd';
-        const at: Point = [beside ? x + small + 2 : x + (small - found.label.width) / 2, box.y + (box.height - found.label.height) / 2];
-        labels.push(...paintLabel(found, at, { view, point }, () => [x + small, box.y + box.height / 2], kit));
-      }
-    }
-  }
-  if (seriesLines) {
-    const look = combine(kit.auto.lines, seriesLines), up = onCircle(center, radius, 90 - half), down = onCircle(center, radius, 90 + half), ends = kind === 'pie' ? x + small : x;
-    const lines = [segment(...up, ends, y - small), segment(...down, ends, y + small)].flatMap((path) => draw(kit, path, look, { fill: false }));
-    items.push(together(lines, { element: 'seriesLines', plot: plot.plot.id }));
-  }
-  return [...items, ...labels];
+  const pieces = slicesOf(view, taken, 0, [x + small, y], 0, small, true).map((slice) => ({ ...slice, share: slice.share * part }));
+  const second: Drawn = kind === 'pie' ? { items: pieces.flatMap((slice) => drawSlice(slice, kit)), labels: sliceLabels(pieces, kit) }
+    : pile(pieces, { x, y: y - small, width: small, height: 2 * small }, kit);
+  const up = onCircle(center, radius, 90 - half), down = onCircle(center, radius, 90 + half), ends = kind === 'pie' ? x + small : x;
+  const lines = [segment(...up, ends, y - small), segment(...down, ends, y + small)];
+  const joined = seriesLines && together(lines.flatMap((path) => draw(kit, path, combine(kit.auto.lines, seriesLines), { fill: false })), { element: 'seriesLines', plot: plot.plot.id });
+  return [...items, ...second.items, ...(joined ? [joined] : []), ...labels, ...second.labels];
+}
+
+interface Drawn {
+  readonly items: readonly Item[];
+  readonly labels: readonly Item[];
+}
+
+// The slices as pieces of a bar.
+function pile(slices: readonly Slice[], { x, y, width, height }: Rect, kit: Kit): Drawn {
+  let top = y;
+  const drawn = slices.map(({ view, point, share, from, to }): Drawn => {
+    const box = { x, y: top, width, height: ((to - from) / 360) * height }, found = pointLabel(view, point, kit, share);
+    top += box.height;
+    const items = draw(kit, rectPath(box), fillLook(view, point.index, kit), { box, source: { element: 'series', series: view.index, point: point.index } });
+    if (!found) return { items, labels: [] };
+    const beside = found.look.position === 'outsideEnd';
+    const at: Point = [beside ? x + width + 2 : x + (width - found.label.width) / 2, box.y + (box.height - found.label.height) / 2];
+    return { items, labels: paintLabel(found, at, { view, point }, () => [x + width, box.y + box.height / 2], kit) };
+  });
+  return { items: drawn.flatMap(({ items }) => items), labels: drawn.flatMap(({ labels }) => labels) };
 }

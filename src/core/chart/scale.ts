@@ -244,3 +244,6 @@ export function rangeOf(values: Iterable<number>): Range | undefined {
   }
   return min <= max ? { min, max } : undefined;
 }
+
+// Math.max cannot take a hundred thousand arguments.
+export const largest = (values: Iterable<number>): number => rangeOf(values)?.max ?? 0;

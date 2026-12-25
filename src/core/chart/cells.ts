@@ -3,6 +3,7 @@
 import type { ChartData, DataValue } from './model.ts';
 import type { ChartKind } from './create.ts';
 import { isDate } from './paint/number.ts';
+import { largest } from './scale.ts';
 
 export interface SourceCell {
   readonly value: DataValue;
@@ -31,7 +32,7 @@ const isBlank = ({ value }: SourceCell): boolean => value === null || value === 
 const isName = (cell: SourceCell): boolean => !isBlank(cell) && (typeof cell.value === 'string' || (cell.format !== undefined && isDate(cell.format)));
 
 export function sourceFromCells(cells: readonly (readonly SourceCell[])[], { kind, byRow, formula }: CellsOptions = {}): ChartSource {
-  const height = cells.length, width = Math.max(0, ...cells.map((row) => row.length));
+  const height = cells.length, width = largest(cells.map((row) => row.length));
   const at = (row: number, column: number): SourceCell => cells[row]?.[column] ?? BLANK;
   const turned = byRow ?? width - headed(at, height, width) > height - headed((row, column) => at(column, row), width, height);
   // From here on series are columns; `cell` and `data` turn that back.

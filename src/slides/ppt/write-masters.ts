@@ -122,7 +122,7 @@ export function writeMasters(context: MasterContext): WrittenMasters {
           writeRoundTripTheme(of.theme, media), writeRoundTripMap(of.colorMap)],
       };
     };
-    const own = shared(sheet, ordered(master.shapes ?? [])), within = (master.layouts ?? []).flatMap((id, at) => {
+    const own = shared(sheet, master.shapes ?? []), within = (master.layouts ?? []).flatMap((id, at) => {
       const layout = presentation.layouts[id];
       return layout ? [{ id, layout, number: at + 1, ...writeRoundTripLayout(layout, at + 1, media) }] : [];
     });
@@ -153,18 +153,9 @@ const nameRecord = ({ theme }: Sheet): Uint8Array => writeRecord(T.String, utf16
 const addsTo = ({ shapes, background, showMasterShapes, theme, colorMap }: Layout): boolean =>
   shapes.some(({ placeholder }) => !placeholder) || background !== undefined || showMasterShapes === false || theme !== undefined || colorMap !== undefined;
 
-// Old masters have their placeholders in this order, whose places slides refer to.
-const PLACES: readonly Placeholder['type'][] = ['title', 'body', 'date', 'footer', 'slideNumber'];
-const placeOf = ({ placeholder }: Drawing): number => (placeholder ? PLACES.indexOf(placeholder.type) : -1);
-const ordered = (shapes: readonly Drawing[]): Drawing[] => {
-  const known = shapes.filter((shape) => placeOf(shape) >= 0).toSorted((a, b) => placeOf(a) - placeOf(b));
-  let next = 0;
-  return shapes.map((shape) => (placeOf(shape) >= 0 ? known[next++]! : shape));
-};
-
 // What the layout shows of its master and has itself, and the master's placeholders.
 const composite = (master: Partial<Master>, layout: Layout): Drawing[] => {
   const fixed = (shapes: readonly Drawing[] = []): Drawing[] => shapes.filter(({ placeholder }) => !placeholder);
   const scoped = (drawing: Drawing): Drawing => ({ ...drawing, id: `master:${drawing.id}` });
-  return [...(layout.showMasterShapes === false ? [] : fixed(master.shapes).map(scoped)), ...fixed(layout.shapes), ...ordered((master.shapes ?? []).filter(({ placeholder }) => placeholder)).map(scoped)];
+  return [...(layout.showMasterShapes === false ? [] : fixed(master.shapes).map(scoped)), ...fixed(layout.shapes), ...(master.shapes ?? []).filter(({ placeholder }) => placeholder).map(scoped)];
 };
