@@ -132,10 +132,10 @@ function shading(color: Color, fill: Color, type: number): Shading {
 
 // Undefined: nothing is said about it.
 export function readShading(value: Reader): Shading | undefined {
-  const { at } = value, nil = value.bytes(8).every((byte) => byte === 255);
-  if (nil) return undefined;
+  const { at } = value, isNil = value.bytes(8).every((byte) => byte === 255);
   value.at = at;
-  return shading(readColor(value), readColor(value), value.u16());
+  const own = shading(readColor(value), readColor(value), value.u16());
+  return isNil ? undefined : own;
 }
 export function readShading80(value: Reader): Shading | undefined {
   const bits = value.u16();

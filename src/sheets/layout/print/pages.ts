@@ -29,8 +29,8 @@ interface Plan {
 
 const isPrinted = ({ state = 'visible', type = 'worksheet' }: Sheet): boolean => state === 'visible' && (type === 'worksheet' || type === 'chartsheet');
 
-// All sheets, or those with these numbers.
-export function* pages(workbook: Workbook, environment: SheetEnvironment, sheets: readonly number[] = workbook.sheets.map((_, i) => i)): Generator<Page> {
+// All sheets, or those with these numbers. What is asked for by number is printed even if its page says not to.
+export function* pages(workbook: Workbook, environment: SheetEnvironment, sheets: readonly number[] = workbook.sheets.flatMap(({ page }, i) => (page?.skip ? [] : [i]))): Generator<Page> {
   const printed = sheets.filter((i) => workbook.sheets[i] && isPrinted(workbook.sheets[i])), plans = new Map<number, readonly Plan[]>();
   const plansOf = (index: number): readonly Plan[] => {
     let known = plans.get(index);

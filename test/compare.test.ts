@@ -3,9 +3,9 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
-import { likeness, type Pixels } from '../tools/compare/pictures.ts';
+import { likeness, type Pixels, strangeness } from '../tools/compare/pictures.ts';
 import type { CorpusDocument } from '../tools/corpus/index.ts';
-import { scoreOf } from '../tools/compare/measure.ts';
+import { type Result, scoreOf, verdictOf } from '../tools/compare/measure.ts';
 import { keep, previous } from '../tools/compare/report.ts';
 import { varied } from '../tools/compare/sample.ts';
 import { wordsOf } from '../tools/compare/scene-words.ts';
@@ -108,11 +108,34 @@ test('text in the wrong lines and missing backgrounds are not alike', () => {
 });
 
 test('an empty page is like an empty page, and one of nearly the same color', () => {
-  expect(likeness(picture([], [1, 1, 1]), picture([], [0, 0, 0]))).toBe(1);
+  expect(likeness(picture([], [], 1), picture([], [], 0))).toBe(1);
   expect(likeness(picture([]), picture([]))).toBe(1);
 });
 
+test('nothing is strange about a small displacement, but about a missing line and another color', () => {
+  const moved = (by: number) => picture(TEXT.map(([x, y, w, h]) => [x + by, y, w, h]));
+  expect(strangeness(moved(1), picture(TEXT))).toBeLessThan(0.01);
+  expect(strangeness(picture(TEXT.slice(0, -40)), picture(TEXT))).toBeGreaterThan(0.02);
+  expect(strangeness(picture(TEXT), picture(TEXT.slice(0, -40)))).toBeGreaterThan(0.02);
+  expect(strangeness(picture(TEXT, [200, 0, 0]), picture(TEXT))).toBeGreaterThan(0.1);
+  expect(strangeness(picture([], [], 200), picture([]))).toBeGreaterThan(0.5);
+});
+
 // ---- the score ----
+
+const result = (more: Partial<Result> = {}): Result => ({
+  sha256: 'a', path: 'a', format: 'docx', status: 'ok', score: 50, pages: 1, expectedPages: 1, size: true, strange: [0], text: compareWords(words(400), words(400)), ...more,
+});
+
+test('a document is the same, near or wrong', () => {
+  expect(verdictOf(result())).toBe('same');
+  expect(verdictOf(result({ text: compareWords(words(400, 10, 0.5), words(400)) }))).toBe('same');
+  expect(verdictOf(result({ text: compareWords(words(400, 10, 2), words(400)) }))).toBe('near');
+  expect(verdictOf(result({ strange: [0, 0.1] }))).toBe('near');
+  expect(verdictOf(result({ pages: 2 }))).toBe('near');
+  expect(verdictOf(result({ text: compareWords(words(300), words(400)) }))).toBe('wrong');
+  expect(verdictOf(result({ status: 'crashed' }))).toBe('wrong');
+});
 
 test('a perfect document scores 100, and one with nothing of it 0', () => {
   expect(scoreOf({ pages: 20, expectedPages: 20, looks: [1, 1], text: compareWords(words(1000), words(1000)) })).toBe(100);
@@ -122,7 +145,7 @@ test('a perfect document scores 100, and one with nothing of it 0', () => {
 // ---- samples and runs ----
 
 test('a run is compared with the last one of the same documents', async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'compare-')), run = (...names: string[]) => names.map((sha256) => ({ sha256, path: sha256, format: 'docx', status: 'ok', score: 50 }) as const);
+  const directory = await mkdtemp(join(tmpdir(), 'compare-')), run = (...names: string[]) => names.map((sha256) => result({ sha256, reference: 'today' }));
   try {
     await keep(directory, '2026-01-01', run('a', 'b', 'c'));
     await keep(directory, '2026-01-02', run('c', 'd', 'e'));
@@ -130,6 +153,7 @@ test('a run is compared with the last one of the same documents', async () => {
     expect((await previous(directory, run('c', 'd')))?.name).toBe('2026-01-02');
     expect(await previous(directory, run('x', 'y'))).toBeUndefined();
     expect((await previous(directory, run('a'), '2026-01-02'))?.name).toBe('2026-01-02');
+    expect(await previous(directory, [result({ reference: 'tomorrow' })])).toBeUndefined();
   } finally {
     await rm(directory, { recursive: true });
   }

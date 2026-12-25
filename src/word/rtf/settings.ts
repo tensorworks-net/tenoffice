@@ -1,6 +1,7 @@
 // What the control words at the start of a file say about the document as a whole.
 import { languageId, languageTag } from '../../core/text/languages.ts';
-import type { Settings, WordDocument } from '../model.ts';
+import { isParagraph } from '../../core/text/text.ts';
+import type { SectionProps, Settings, WordDocument } from '../model.ts';
 import { flag, measure, reading, twipsOf, wordsOf, writeProps, type Codec, type Mutable, type ReadWord } from './codec.ts';
 import { compatibility, compatibilityOf, type RawCompatibility } from './compatibility.ts';
 import type { WriteContext } from './context.ts';
@@ -90,19 +91,24 @@ const CODECS: readonly Codec<RawDocument>[] = [
 export const DOCUMENT_WORDS: ReadonlyMap<string, ReadWord<RawDocument>> = wordsOf(CODECS);
 export const NEW_DOCUMENT: RawDocument = { page: RTF_PAGE };
 
+const ROMAN = 'lowerRoman';
+
 export function settingsOf(raw: Raw, hasEndnotes: boolean): Settings {
   const {
     page: _, ansiCodepage: _1, defaultFont: _2, defaultLanguage: _3, defaultEastAsian: _4, widowControl: _5, notesAtEnd: _6, tableStyle: _7, defaultTabSize = 36, compatibility: flags, modern, endnotes, password, protection, ...rest
   } = raw;
   // Numbers of endnotes are 1, 2, 3 in RTF if it says nothing, and i, ii, iii elsewhere.
-  const notes = hasEndnotes || endnotes ? { endnotes: { format: 'decimal', ...endnotes } } : {};
+  const { format = 'decimal', ...others } = endnotes ?? {}, said = { ...others, ...(format !== ROMAN && { format }) }, notes = (hasEndnotes || endnotes) && Object.keys(said).length ? { endnotes: said } : {};
   return { ...rest, ...(protection && { protection: { ...protection, ...(password && { extra: password }) } }), ...notes, defaultTabSize, compatibility: compatibilityOf({ ...(flags && { compatibility: flags }), ...(modern && { modern }) }) };
 }
+
+// What the document says holds for sections that say nothing.
+const allLandscape = ({ body }: WordDocument): boolean => body.blocks.every((block) => !isParagraph(block) || !block.props.section || (block.props.section as SectionProps).landscape);
 
 export function writeSettings(document: WordDocument, context: WriteContext): string {
   const { settings, section } = document;
   const { width, height, marginLeft, marginRight, marginTop, marginBottom, gutter, landscape, gutterSide, paper } = section;
   return `\\paperw${twipsOf(width)}\\paperh${twipsOf(height)}\\margl${twipsOf(marginLeft)}\\margr${twipsOf(marginRight)}\\margt${twipsOf(marginTop)}\\margb${twipsOf(marginBottom)}`
-    + `${gutter ? `\\gutter${twipsOf(gutter)}` : ''}${landscape ? '\\landscape' : ''}${gutterSide === 'right' ? '\\rtlgutter' : ''}${paper ? `\\psz${paper}` : ''}`
-    + writeProps<RawDocument>({ ...settings, page: section }, CODECS, context);
+    + `${gutter ? `\\gutter${twipsOf(gutter)}` : ''}${landscape && allLandscape(document) ? '\\landscape' : ''}${gutterSide === 'right' ? '\\rtlgutter' : ''}${paper ? `\\psz${paper}` : ''}`
+    + writeProps<RawDocument>({ ...settings, endnotes: { format: ROMAN, ...settings.endnotes }, page: section }, CODECS, context);
 }

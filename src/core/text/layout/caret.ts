@@ -97,6 +97,10 @@ function offsetInLine(line: Line, x: number, fonts: Fonts): TextPoint {
   if (!nearest) return { offset: line.start, side: 1 };
   const { start, end, text, rtl } = nearest;
   const reach = rtl ? nearest.x + nearest.width - x : x - nearest.x;
+  if (!Number.isInteger(start) || !Number.isInteger(end)) { // an object that is in several pieces
+    const offset = Math.round((start + end) / 2);
+    return { offset, side: offset > start ? -1 : 1 };
+  }
   // The last edge that is not beyond the place, then the nearer of it and the next one.
   let low = 0, high = end - start;
   while (low < high) {
@@ -104,9 +108,8 @@ function offsetInLine(line: Line, x: number, fonts: Fonts): TextPoint {
     if (advance(nearest, middle, fonts) <= reach) low = middle;
     else high = middle - 1;
   }
-  const whole = text !== undefined && text.length === end - start;
   let from = 0, to = end - start;
-  if (whole) for (to = nextLetter(text, 0); to <= low && to < text.length; to = nextLetter(text, to)) from = to;
+  if (text?.length === end - start) for (to = nextLetter(text, 0); to <= low && to < text.length; to = nextLetter(text, to)) from = to;
   const passes = reach - advance(nearest, from, fonts) > advance(nearest, to, fonts) - reach;
   const offset = start + (passes ? to : from);
   return offset === end && end > start ? { offset, side: -1 } : { offset, side: offset === line.end ? -1 : 1 };
@@ -159,8 +162,14 @@ export function moveVisually(layout: ParagraphLayout, point: TextPoint, directio
   if (next) return next.point;
   const forward = (direction === 'right') !== (layout.paragraph.rtl ?? false);
   const line = layout.lines[index + (forward ? 1 : -1)];
-  return line && (forward ? { offset: line.start, side: 1 } : line.ends ? { offset: line.end - 1, side: 1 }
-    : { offset: line.end, side: -1 });
+  return line && (forward ? { offset: Math.ceil(line.start), side: 1 } : endOf(line));
+}
+
+// The last place of a line that the caret can be at: before the break it ends with, and before an object that goes on in the
+// next line.
+export function endOf(line: Line): TextPoint {
+  const broken = line.fragments.some(({ kind }) => kind === 'break');
+  return broken ? { offset: line.end - 1, side: 1 } : { offset: Math.floor(line.end), side: -1 };
 }
 
 function stopsOf(line: Line, fonts: Fonts): { readonly x: number; readonly point: TextPoint }[] {
@@ -173,5 +182,5 @@ function stopsOf(line: Line, fonts: Fonts): { readonly x: number; readonly point
     }
     stops.push({ x: placeIn(fragment, end, fonts), point: { offset: end, side: -1 } });
   }
-  return stops.sort((a, b) => a.x - b.x);
+  return stops.filter(({ point }) => Number.isInteger(point.offset)).sort((a, b) => a.x - b.x);
 }

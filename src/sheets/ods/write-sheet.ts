@@ -7,7 +7,7 @@ import type { Hyperlink } from '../../core/text/properties.ts';
 import { MAX_COLUMNS, type CellRange } from '../grid.ts';
 import type { ColumnInfo, DefinedName, RowInfo, Sheet, Workbook } from '../model.ts';
 import { cellName, parseRange, parseRanges, sameName } from '../refs.ts';
-import { pointsOfWidth } from '../widths.ts';
+import { pointsOfWidth, USUAL_COLUMN } from '../widths.ts';
 import { writeConditions } from './conditions.ts';
 import { DEFAULT } from './formats.ts';
 import { printRanges, TITLES, writeNames } from './names.ts';
@@ -38,7 +38,7 @@ export function writeSheet(sheet: Sheet, target: SheetTarget): XmlElement {
     'style:row-height': toLength(info.height ?? rowHeight), 'fo:break-before': breaks ? 'page' : 'auto', 'style:use-optimal-row-height': info.custom && info.height !== undefined ? 'false' : 'true',
   })])!);
   const styleOfColumn = (info: ColumnInfo, breaks: boolean): string => book.style('table-column', [xml('style:table-column-properties', {
-    'fo:break-before': breaks ? 'page' : 'auto', 'style:column-width': toLength(pointsOfWidth(info.width ?? columnWidth ?? 8.43)), 'style:use-optimal-column-width': info.bestFit ? 'true' : undefined,
+    'fo:break-before': breaks ? 'page' : 'auto', 'style:column-width': toLength(pointsOfWidth(info.width ?? columnWidth ?? USUAL_COLUMN)), 'style:use-optimal-column-width': info.bestFit ? 'true' : undefined,
   })])!;
 
   const columns = columnsOf(sheet, titles.columns, columnBreaks).map(({ at, count, info, breaks }) => ({
@@ -55,7 +55,7 @@ export function writeSheet(sheet: Sheet, target: SheetTarget): XmlElement {
   const kept = restoreElements(sheet.extra, book, (element) => KEPT.has(element)), restored = (element: string): XmlElement | undefined => kept.find((one) => one.name === element);
   const ranges = printRanges(workbook.names, sheet), key = protection?.extra ? parseKept(protection.extra).find(({ name: kind }) => kind === 'table:table')?.attributes : undefined;
   return xml('table:table', {
-    'table:name': name, 'table:style-name': book.style('table', [style], { 'style:master-page-name': target.master }), 'table:protected': protection ? 'true' : undefined, ...key, 'table:print-ranges': ranges,
+    'table:name': name, 'table:style-name': book.style('table', [style], { 'style:master-page-name': target.master }), 'table:protected': protection ? 'true' : undefined, ...key, 'table:print': sheet.page?.skip ? 'false' : undefined, 'table:print-ranges': ranges,
   },
   protection && writeProtection(protection), restored('table:table-source'), restored('table:scenario'), restored('office:forms'), shapes,
   grouped(columns, 'table:table-column-group', titles.columns, 'table:table-header-columns'), grouped(rows, 'table:table-row-group', titles.rows, 'table:table-header-rows'),

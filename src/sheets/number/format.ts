@@ -4,7 +4,7 @@ import type { Scalar } from '../model.ts';
 import { parseNumberCode, sectionFor, textSection, type Part, type Section } from './code.ts';
 import { formatDate } from './date.ts';
 import { generalText, magnitude, nearFraction, toDecimal, type Decimal } from './decimal.ts';
-import { languageTag, separatorsOf, withChineseDigits, withDigits, type Separators } from './locale.ts';
+import { languageTag, separatorsOf, withChineseDigits, withDigits, withNativeDigits, type Separators } from './locale.ts';
 
 export interface FormattedValue {
   readonly text: string;
@@ -83,7 +83,7 @@ function formatNumber(value: number, section: Section, options: FormatOptions): 
   const locale = languageTag(section.language) ?? options.locale ?? 'en-US';
   // Digits of other scripts, for what is shown of the number.
   const shaped = (text: string, spoken = false): string =>
-    section.chinese ? withChineseDigits(text, section.chinese, locale, spoken) : section.digits ? withDigits(text, section.digits) : text;
+    section.native ? withNativeDigits(text, section.native, locale) : section.chinese ? withChineseDigits(text, section.chinese, locale, spoken) : section.digits ? withDigits(text, section.digits) : text;
 
   if (section.kind === 'date') {
     const texts = formatDate(value, section, locale, options.date1904 ?? false);
@@ -148,9 +148,9 @@ const PLACEHOLDER = { '0': '0', '#': '', '?': ' ' } as const;
 const placeholder = (parts: readonly Part[], index: number): string => PLACEHOLDER[parts[index]!.text as '0'];
 
 // Digits from the right on, what does not fit at the first place. `texts` gets what each part shows.
-function putWhole(texts: Map<number, string>, whole: string, parts: readonly Part[], places: readonly number[], group = ''): void {
+function putWhole(texts: Map<number, string>, whole: string, parts: readonly Part[], places: readonly number[], group = '', further = 3): void {
   for (let i = places.length - 1, place = 0; i >= 0; i--, place++) {
-    const separate = (digit: string, at: number): string => (group && at > 0 && at % 3 === 0 ? digit + (digit === ' ' ? ' ' : group) : digit);
+    const separate = (digit: string, at: number): string => (group && at > 2 && (at - 3) % further === 0 ? digit + (digit === ' ' ? ' ' : group) : digit);
     const digit = whole[whole.length - 1 - place] ?? placeholder(parts, places[i]!);
     let text = digit && separate(digit, place);
     if (i === 0) for (let at = place + 1; at < whole.length; at++) text = separate(whole[whole.length - 1 - at]!, at) + text;
@@ -169,7 +169,7 @@ function plainTexts(value: number, layout: NumberLayout, separators: Separators)
 
 function digitTexts(decimal: Decimal, { parts, whole, fraction, groups }: NumberLayout, separators: Separators): { texts: Map<number, string>; isZero: boolean } {
   const texts = new Map<number, string>();
-  putWhole(texts, decimal.whole, parts, whole, groups ? separators.group : '');
+  putWhole(texts, decimal.whole, parts, whole, groups ? separators.group : '', separators.further);
   putFraction(texts, decimal.fraction, parts, fraction);
   const point = parts.findIndex(({ type }) => type === 'point');
   if (point >= 0) texts.set(point, (whole.length ? '' : decimal.whole) + separators.decimal);

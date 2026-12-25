@@ -32,10 +32,10 @@ export class Palette {
     if ('indexed' in color && !color.changes?.length) {
       const { indexed } = color;
       if (indexed >= FIRST + COUNT) return OF_WINDOWS.has(indexed) ? indexed : auto;
-      const at = indexed < FIRST ? indexed + FIRST : indexed;
-      if (this.#colors[at] === toHex(resolveColor({ indexed: at }, this.context))) {
-        this.#used.add(at);
-        return at;
+      if (indexed < FIRST) return indexed;  // these are always the same
+      if (this.#colors[indexed] === toHex(resolveColor({ indexed }, this.context))) {
+        this.#used.add(indexed);
+        return indexed;
       }
     }
     return this.#place(toHex(resolveColor(color, this.context)));

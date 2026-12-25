@@ -137,7 +137,8 @@ export function readNotes(part: PartOf, starts: Readonly<Record<Story, number>>,
     const { positions, entries } = readPlc(part(marks), 2), borders = readPlc(part(texts), 0).positions;
     entries.forEach((entry, i) => {
       const start = borders[i], end = borders[i + 1];
-      if (start === undefined || end === undefined || end > lengths[story]) return;
+      // Notes stand in the main text only; one in itself would have no end.
+      if (start === undefined || end === undefined || end > lengths[story] || positions[i]! >= lengths.main) return;
       notes.set(positions[i]!, { type, start: starts[story] + start, end: starts[story] + end, isNumbered: (entry[0]! | entry[1]!) !== 0 });
     });
   }
@@ -152,12 +153,11 @@ const PARTS_OF: Readonly<Partial<Record<Story, Part>>> = {
 };
 
 export function readFields(text: string, starts: Readonly<Record<Story, number>>, { lengths }: Fib, part: PartOf): Pick<Attached, 'fields' | 'fieldFlags'> {
-  const fields = new Map<number, Field>(), fieldFlags = new Map<number, number>();
+  const fields = new Map<number, Field>(), flags = new Map<number, number>();
   for (const story of STORIES) {
     const start = starts[story], own = PARTS_OF[story], { positions, entries } = readPlc(own && part(own), 2);
     matchFields(text, start, start + lengths[story], fields);
-    entries.forEach((entry, i) => { if ((entry[0]! & 31) === 0x15) fieldFlags.set(start + positions[i]!, entry[1]!); });
+    entries.forEach((entry, i) => { if ((entry[0]! & 31) === 0x15) flags.set(start + positions[i]!, entry[1]!); });
   }
-  for (const { end } of fields.values()) if (!fieldFlags.has(end)) fieldFlags.set(end, 0);
-  return { fields, fieldFlags };
+  return { fields, fieldFlags: new Map([...fields.values()].map(({ end }) => [end, flags.get(end) ?? 0])) };
 }

@@ -31,6 +31,12 @@ describe('rows and columns', () => {
     expect(cellsOf(first(book, deleteLines(book, at('A1'), 'rows')))).toEqual({ A1: { value: 2, format: bold }, A2: 3, B2: '=#REF!+A2' });
     expect(cellsOf(first(book, deleteLines(book, at('A:A'), 'columns')))).toEqual({ A3: '=#REF!+#REF!' });
   });
+  test('a table that loses all its rows has an empty one', () => {
+    const list = workbook([sheet('S', { A1: 'a', B1: 'b', A2: 1, A3: 2, A4: 'below' }, { tables: [table] })]);
+    const result = first(list, deleteLines(list, at('A2:A3'), 'rows'));
+    expect(cellsOf(result)).toEqual({ A1: 'a', B1: 'b', A3: 'below' });
+    expect(result.tables![0]!.range).toBe('A1:B2');
+  });
   test('nothing is pushed over the end, or into an array formula', () => {
     const full = workbook([sheet('S', { A1048576: 1 })]), array = workbook([sheet('S', { A1: { formula: 'B1:B3', array: 'A1:A3' } })]);
     expect(insertLines(full, at('A1'), 'rows').ops).toEqual([]);
@@ -105,6 +111,11 @@ describe('clearing', () => {
     const result = first(book, clear(book, at('A1:A2')));
     expect(cellsOf(result)).toEqual({ A1: { format: bold } });
     expect(result.links!.map(({ range }) => range)).toEqual(['A3']);
+  });
+  test('the name of a column stays there', () => {
+    const list = workbook([sheet('S', { A1: 'a', B1: 'b', A2: 1 }, { tables: [table] })]), result = first(list, clear(list, at('A1:A2')));
+    expect(cellsOf(result)).toEqual({ A1: 'Column1', B1: 'b' });
+    expect(result.tables![0]!.columns[0]).toEqual({ name: 'Column1' });
   });
   test('formats takes conditions off these cells, and the others go on with theirs', () => {
     const result = first(book, clear(book, at('A1:A2'), 'formats'));

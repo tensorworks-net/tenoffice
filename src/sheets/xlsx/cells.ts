@@ -31,6 +31,8 @@ export interface CellSource {
   stringIndex(value: string | RichText, phonetics?: string): number;
   dynamicIndex(): number;                                      // the cell metadata for formulas that spill, from 1
   readonly keepsMetadata?: boolean;
+  // The `vm` of a cell, which had `mark` in its file: an error of its own if the value is a newer one, and none if it was the mark of another
+  valueIndex?(error: ErrorCode | undefined, mark: number | undefined): number | undefined;
   onLongText(length: number): void;                            // told of a text that Excel has no room for, and that is cut
   tableAt(row: number, column: number): string | undefined;    // the name of the table there, for [@Column] in formulas
 }
@@ -304,6 +306,7 @@ function writeCell(cell: Cell, row: number, column: number, source: CellSource):
     source.onLongText(text.length);
     value = text.slice(0, LONGEST_TEXT);
   }
+  const isRich = typeof value === 'object' && !isRichText(value) && NEWER.has(value.error) && (formula !== undefined || mark.includes(' vm='));
   if (typeof value === 'number') {
     if (Number.isFinite(value)) content += `<v>${value}</v>`;
     else value = { error: '#NUM!' };
@@ -319,10 +322,15 @@ function writeCell(cell: Cell, row: number, column: number, source: CellSource):
     content += `<v>${value ? 1 : 0}</v>`;
   } else if (typeof value === 'object') {
     head += ' t="e"';
-    content += `<v>${CLASSIC.has(value.error) || (formula === undefined && NEWER.has(value.error)) ? value.error : '#VALUE!'}</v>`;
+    content += `<v>${CLASSIC.has(value.error) || (!isRich && NEWER.has(value.error)) ? value.error : '#VALUE!'}</v>`;
   }
   if (dynamic && formula !== undefined) head += ` cm="${source.dynamicIndex()}"`;
-  if (mark && source.keepsMetadata) head += mark.slice(4, -2);
+  if (source.valueIndex) {
+    const { cm, vm } = /(?: cm="(?<cm>\d+)")?(?: vm="(?<vm>\d+)")?\/>$/.exec(mark)?.groups ?? {}, error = typeof cell.value === 'object' && !isRichText(cell.value) ? cell.value.error : undefined;
+    const index = source.valueIndex(isRich ? error : undefined, vm === undefined ? undefined : Number(vm));
+    if (cm !== undefined && source.keepsMetadata) head += ` cm="${cm}"`;
+    if (index !== undefined) head += ` vm="${index}"`;
+  } else if (mark && source.keepsMetadata) head += mark.slice(4, -2);
   if (phonetic) head += ' ph="1"';
   return content ? `${head}>${content}</c>` : `${head}/>`;
 }

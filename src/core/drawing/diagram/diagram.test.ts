@@ -97,6 +97,21 @@ test('boxes of a fixed proportion take no more of a row than that', () => {
   expect(frames(layOut(definition, 'A', 400, 100))).toEqual([[150, 0, 100, 100]]);
 });
 
+test('what a box further out says of those in a row becomes smaller with them', () => {
+  const row = box('row', algorithm('lin'), constraints('type="w" for="ch" forName="one" refType="w"'), each('ch', 'node', text('one'), next(box('space', algorithm('sp')))));
+  const definition = box('all', algorithm('composite'), constraints('type="w" for="ch" forName="row" refType="w"', 'type="w" for="des" forName="space" refType="w" fact="0.5"'), row);
+  expect(frames(layOut(definition, 'A B')).map(([x, , width]) => [x, width])).toEqual([[0, 133], [200, 133]]); // and a space after the last
+});
+
+test('boxes of a row are as wide as what is in them, and rows may go by the size of boxes in others', () => {
+  const upper = box('upper', algorithm('lin'), constraints('type="w" for="ch" forName="one" refType="w"'), each('ch', 'node', text('one')));
+  const lower = box('lower', algorithm('lin'), constraints('type="w" for="ch" forName="group" refType="w"'), each('ch', 'node', box('group', algorithm('composite'), constraints('type="userA"', 'type="w" for="ch" forName="two" refType="userA" fact="0.5"'), text('two'))));
+  const definition = box('all', algorithm('composite'), constraints(
+    'type="h" for="ch" forName="upper" refType="h" fact="0.5"', 'type="t" for="ch" forName="lower" refType="h" fact="0.5"', 'type="h" for="ch" forName="lower" refType="h" fact="0.5"',
+    'type="userA" for="des" refType="w" refFor="des" refForName="one"'), upper, lower);
+  expect(frames(layOut(definition, 'A B')).map(([x, , width]) => [x, width])).toEqual([[0, 200], [200, 200], [100, 100], [200, 100]]);
+});
+
 test('rows of rows are filled so that the boxes are as large as can be', () => {
   const definition = box('grid', algorithm('snake'), constraints('type="w" for="ch" ptType="node" refType="w"', 'type="h" for="ch" ptType="node" refType="w" refFor="ch" refPtType="node" fact="0.5"'), each('ch', 'node', text('one')));
   expect(frames(layOut(definition, 'A B C D', 400, 200))).toEqual([[0, 0, 200, 100], [200, 0, 200, 100], [0, 100, 200, 100], [200, 100, 200, 100]]);
@@ -132,6 +147,11 @@ test('letters are as large as the fullest box allows, and alike in all', () => {
   expect(short).toBe(long);
   expect(long).toBeLessThan(40);
   expect(sizes(layOut(definition, 'A B'))).toEqual([65, 65]);
+});
+
+test('a box for text that does not say whose has that of its own point, one that says so has none', () => {
+  const definition = box('row', algorithm('lin'), each('ch', 'node', box('one', algorithm('tx'), RECT), box('two', algorithm('tx'), RECT, '<dgm:presOf/>')));
+  expect(layOut(definition, 'A B').map(words)).toEqual(['A', '', 'B', '']);
 });
 
 test('letters of a size that the text says itself stay, and heights go by them', () => {

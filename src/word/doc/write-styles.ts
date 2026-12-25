@@ -40,10 +40,12 @@ export function placeStyles(styles: WordDocument['styles']): readonly (PlacedSty
 
 // `standard`: what the document says about all text, for which there is no place but the styles that are based on nothing.
 export function writeStyles(places: readonly (PlacedStyle | undefined)[], { defaults: { character, paragraph }, settings }: WordDocument, context: WriteContext): Uint8Array {
-  const { font, ...others } = character, to = new Bytes();
-  const fonts = [font?.latin, font?.eastAsian, font?.other ?? font?.latin, font?.complex].map((name) => context.font(name ?? 'Times New Roman'));
-  const latent = writeLatent(settings.latentStyles);
-  to.u16(20 + latent.data.length, places.length, 18, 1, latent.count, FIRST_FREE, 0, ...fonts).bytes(latent.data);
+  const { font, ...others } = character, to = new Bytes(), { latentStyles } = settings;
+  const latent = latentStyles || places.some((place) => place?.style.priority) ? writeLatent(latentStyles) : { count: 0, data: new Uint8Array() };
+  // Word 97 said nothing of the last one, which cannot be left out if more follows.
+  const names = [font?.latin, font?.eastAsian, font?.other ?? font?.latin, ...(font?.complex || latent.count ? [font?.complex] : [])];
+  const fonts = names.map((name) => context.font(name ?? 'Times New Roman'));
+  to.u16(12 + fonts.length * 2 + latent.data.length, places.length, 18, 1, latent.count, FIRST_FREE, 0, ...fonts).bytes(latent.data);
   places.forEach((place, istd) => {
     const style = place && writeStyle(place, istd, places, context, { character: others, paragraph });
     to.u16(style?.length ?? 0);
@@ -151,7 +153,7 @@ function putLevel(to: Bytes, { start = 1, format, text, align = 'start', follow 
   writeParagraph(paragraphs, paragraph, context);
   writeCharacter(characters, { ...character, ...(bullet >= 0 && { bullet, bulletFlags: 1 }) }, context);
   const [papx, chpx] = [paragraphs, characters].map((part) => (part.length > 255 ? new Uint8Array() : part.take())) as [Uint8Array, Uint8Array];
-  to.u32(start).u8(NUMBER_FORMATS.write(format) ?? 0, ALIGNS.indexOf(align) | (legal ? 4 : 0) | (restart !== undefined && restart !== index ? 8 : 0) | (tentative ? 0x80 : 0));
+  to.u32(start).u8(NUMBER_FORMATS.write(format) ?? 0, ALIGNS.indexOf(align) | (legal ? 4 : 0) | (restart !== undefined ? 8 : 0) | (tentative ? 0x80 : 0));
   to.u8(...Array.from({ length: MOST_LEVELS }, (_, i) => places[i] ?? 0)).u8(FOLLOWS.indexOf(follow)).u32(0, 0).u8(chpx.length, papx.length, restart ?? 0, 0);
   to.bytes(papx).bytes(chpx).u16(written.length).text(written);
 }

@@ -3,9 +3,11 @@
 //
 //   ./dev node tools/size.ts                  all entry points
 //   ./dev node tools/size.ts word sheets/edit [--why core/chart]    these; and which files bring that part in at once
+//   ./dev node tools/size.ts word sheets/edit --parts               and what they consist of, minified but not compressed
 import { build, type Metafile } from 'esbuild';
 import { readdirSync } from 'node:fs';
-import { join, relative, resolve } from 'node:path';
+import { dirname, join, relative, resolve } from 'node:path';
+import { parseArgs } from 'node:util';
 import { gzipSync } from 'node:zlib';
 
 const source = resolve(import.meta.dirname, '../src');
@@ -60,16 +62,25 @@ export function chainTo(metafile: Metafile, entry: string, part: string): string
   return undefined;
 }
 
+// What is loaded at once, by directory: minified bytes, the largest first.
+export function partsOf(metafile: Metafile, files: readonly string[]): [directory: string, bytes: number][] {
+  const parts = new Map<string, number>(), own = new Set(files);
+  for (const { inputs } of Object.values(metafile.outputs)) {
+    for (const [file, { bytesInOutput }] of Object.entries(inputs)) if (own.has(file)) parts.set(dirname(file), (parts.get(dirname(file)) ?? 0) + bytesInOutput);
+  }
+  return [...parts].sort(([, a], [, b]) => b - a);
+}
+
 if (import.meta.main) {
-  const why = process.argv.indexOf('--why'), part = why > 0 ? process.argv[why + 1] : undefined;
-  const wanted = process.argv.slice(2, why > 0 ? why : undefined);
+  const { values: { why, parts }, positionals: wanted } = parseArgs({ allowPositionals: true, options: { why: { type: 'string' }, parts: { type: 'boolean' } } });
   const kilobytes = (bytes: number) => `${(bytes / 1024).toFixed(1)} KB`.padStart(10);
   console.log(`${'entry point'.padEnd(34)}${'at once'.padStart(10)}${'later'.padStart(10)}`);
   for (const entry of wanted.length ? wanted : entryPoints()) {
     try {
-      const { initial, later, metafile } = await entrySize(entry);
+      const { initial, later, files, metafile } = await entrySize(entry);
       console.log(`${(entry || '(anything)').padEnd(34)}${kilobytes(initial)}${kilobytes(later)}`);
-      if (part) console.log(`    ${chainTo(metafile, entry, part)?.join(' → ') ?? `nothing of ${part}`}`);
+      if (why) console.log(`    ${chainTo(metafile, entry, why)?.join(' → ') ?? `nothing of ${why}`}`);
+      if (parts) for (const [directory, bytes] of partsOf(metafile, files).slice(0, 15)) console.log(`    ${directory.padEnd(30)}${kilobytes(bytes)}`);
     } catch (error) {
       console.log(`${entry.padEnd(34)}  does not build: ${String(error).split('\n')[1] ?? error}`);
     }

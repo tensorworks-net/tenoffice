@@ -43,7 +43,7 @@ export function setColors(document: unknown, selection: ChartSelection, palette:
 
 export interface ChartStyle {
   readonly area: ChartLook;
-  readonly plotArea?: ChartLook;
+  readonly plotArea?: ChartLook;                    // absent: the background shows
   readonly ink: (part: number) => Color;            // of letters and lines; 0.65 is that of most letters, 0.15 that of gridlines
   readonly title?: CharacterProps;
   readonly letters?: CharacterProps;
@@ -93,7 +93,7 @@ export function setStyle(document: unknown, selection: ChartSelection, name: str
     const write = (path: Path, own: CharacterProps): void => { if (draft.get([...at, ...path])) setLetters(draft, [...at, ...path], { font: { size: 9, bold: false, caps: null, ...own } }); };
     const usual: CharacterProps = { color: ink(0.65), ...letters };
     look(['area'], area);
-    look(['plotArea'], plotArea ?? {});
+    look(['plotArea'], plotArea ?? { fill: { type: 'none' }, line: NONE });
     write(['title'], { size: 14, color: ink(0.65), ...title });
     write(['legend'], usual);
     write(['dataTable'], usual);

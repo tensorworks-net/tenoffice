@@ -54,6 +54,11 @@ describe('subtotals', () => {
     expect(back.grid.rowInfos).toEqual([]);
     expect(cellsOf(after(result, addSubtotals(result, added.selection, { by: 0, columns: [1], function: 'max' })).sheets[0]!)).toMatchObject({ A4: { value: 'East Total' }, B4: { formula: 'SUBTOTAL(4,B2:B3)' }, A7: { value: 'Grand Total' } });
   });
+  test('not where cells are merged, or of columns outside', () => {
+    const merged = workbook([{ ...book.sheets[0]!, merges: ['A2:A3'] }]);
+    expect(addSubtotals(merged, at('A1:B4'), { by: 0, columns: [1] }).ops).toEqual([]);
+    expect(addSubtotals(book, at('A1:B4'), { by: 0, columns: [2] }).ops).toEqual([]);
+  });
   test('a second kind beside the first', () => {
     const two = after(
       result,

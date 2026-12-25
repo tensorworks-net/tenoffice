@@ -5,7 +5,7 @@ import type { CharacterProps, EastAsianLayout, FontNames, UnderlineStyle } from 
 import { fromTwips } from '../../core/units.ts';
 import { child, xml, type XmlElement } from '../../core/package/xml.ts';
 import {
-  flag, ignored, isOn, property, readProps, text, value, word, words, writeFlag, writeProps, type Codec, type Codecs, type Mutable,
+  flag, ignored, isOn, property, readProps, single, text, value, word, words, writeFlag, writeProps, type Codec, type Codecs, type Mutable,
 } from './codec.ts';
 import type { ReadContext, WriteContext } from './context.ts';
 import { NO_OUTLINE, TEXT_EFFECTS } from './text-effects.ts';
@@ -50,11 +50,14 @@ const fonts: Codec<CharacterProps> = {
 
 // ---- properties that are two elements each ----
 
+// Word passes over kinds of line it does not know, but takes the words for yes and no, all of them, for no line. That
+// the color be automatic does not say anything either.
 const underline: Codec<CharacterProps> = {
   read(element, props) {
     const style = element.attributes['w:val'], color = readLineColor(element);
-    if (style !== undefined) props.underline = UNDERLINES.has(style) ? (style as UnderlineStyle) : 'single';
-    if (color) props.underlineColor = color;
+    if (style !== undefined && UNDERLINES.has(style)) props.underline = style as UnderlineStyle;
+    else if (style !== undefined && ON_OFF.has(style)) props.underline = 'none';
+    if (color && !('auto' in color)) props.underlineColor = color;
   },
   write: ({ underline: style, underlineColor }, name, context) =>
     style || underlineColor ? xml(name, { 'w:val': style, ...lineColor(underlineColor, context) }) : undefined,
@@ -63,6 +66,7 @@ const UNDERLINES: ReadonlySet<string> = new Set<UnderlineStyle>([
   'none', 'single', 'words', 'double', 'thick', 'dotted', 'dottedHeavy', 'dash', 'dashedHeavy', 'dashLong', 'dashLongHeavy',
   'dotDash', 'dashDotHeavy', 'dotDotDash', 'dashDotDotHeavy', 'wave', 'wavyHeavy', 'wavyDouble',
 ]);
+const ON_OFF: ReadonlySet<string> = new Set(['1', 'true', 'on', '0', 'false', 'off']);
 
 // w:strike and w:dstrike, w:smallCaps and w:caps: one property here, of which `strong` wins if both are on.
 function pair<K extends 'strike' | 'caps'>(key: K, mine: NonNullable<CharacterProps[K]>, strong: NonNullable<CharacterProps[K]>): Codec<CharacterProps> {
@@ -148,9 +152,9 @@ const RUN: Codecs<CharacterProps> = {
   'w:position': value('raise', halfPoints, toHalfPoints),
   'w:sz': value('size', halfPoints, toHalfPoints),
   'w:szCs': value('sizeComplex', halfPoints, toHalfPoints),
-  'w:highlight': property('highlight', (element): Color => {
-    const rgb = HIGHLIGHTS.read(element.attributes['w:val']);
-    return rgb ? { rgb } : { auto: true };
+  'w:highlight': property('highlight', ({ attributes: { 'w:val': name } }): Color | undefined => {
+    const rgb = HIGHLIGHTS.read(name);
+    return rgb ? { rgb } : name === 'none' ? { auto: true } : undefined;
   }, (color, name, context) => xml(name, { 'w:val': pen(color, context) ?? 'none' })),
   'w:u': underline,
   'w:effect': null,
@@ -167,7 +171,7 @@ const RUN: Codecs<CharacterProps> = {
   'w:vertAlign': word('script', words({ baseline: 'normal', superscript: 'super', subscript: 'sub' })),
   'w:rtl': flag('rtl'),
   'w:cs': flag('complex'),
-  'w:em': value('emphasis', String, String),
+  'w:em': word('emphasis', words(Object.fromEntries(['none', 'dot', 'comma', 'circle', 'underDot'].map((mark) => [mark, mark])))),
   'w:lang': language,
   'w:eastAsianLayout': eastAsianLayout,
   'w:specVanish': flag('runIn'),
@@ -192,4 +196,4 @@ export const writeCharacter = (props: CharacterProps | undefined, context: Write
 export const writeMark = (props: CharacterProps | undefined, context: WriteContext): XmlElement | undefined =>
   props && writeProps('w:rPr', props, MARK, context);
 
-export const childProps = (element: XmlElement, context: ReadContext): CharacterProps => readCharacter(child(element, 'w:rPr'), context);
+export const childProps = (element: XmlElement, context: ReadContext): CharacterProps => readCharacter(single(element, 'w:rPr'), context);

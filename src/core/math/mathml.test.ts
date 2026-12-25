@@ -38,6 +38,20 @@ test('the annotation is not part of the formula', () => {
   expect(read('<semantics><mrow><mi>a</mi></mrow><annotation encoding="StarMath 5.0">a</annotation></semantics>')).toBe('<m:oMath><m:r><m:t>a</m:t></m:r></m:oMath>');
 });
 
+test('OMML comes back from MathML', () => {
+  for (const omml of [
+    '<m:r><m:rPr><m:sty m:val="i"/></m:rPr><m:t>x+1</m:t></m:r>', '<m:r><m:t>a\u2009b c\u2003d</m:t></m:r>',
+    '<m:eqArr><m:e><m:r><m:t>x&amp;=1</m:t></m:r></m:e><m:e><m:r><m:t>&amp;=2</m:t></m:r></m:e></m:eqArr>',
+    '<m:borderBox><m:borderBoxPr><m:hideTop m:val="1"/><m:strikeH m:val="1"/></m:borderBoxPr><m:e><m:r><m:t>x</m:t></m:r></m:e></m:borderBox>',
+    '<m:m><m:mPr><m:mcs><m:mc><m:mcPr><m:count m:val="2"/><m:mcJc m:val="left"/></m:mcPr></m:mc></m:mcs></m:mPr><m:mr><m:e/><m:e/></m:mr></m:m>',
+  ]) expect(serialize(fromMathML(toMathML(parseXml(`<m:oMath>${omml}</m:oMath>`))))).toBe(`<m:oMath>${omml}</m:oMath>`);
+});
+
+test('brackets around one thing have nothing between', () => {
+  expect(read('<mfenced><mi>x</mi></mfenced>')).toBe('<m:oMath><m:d><m:e><m:r><m:t>x</m:t></m:r></m:e></m:d></m:oMath>');
+  expect(read('<mfenced><mi>x</mi><mi>y</mi></mfenced>')).toContain('<m:sepChr m:val=","/>');
+});
+
 test('what is written is read the same', () => {
   for (const body of [
     '<mrow><mi>E</mi><mo>=</mo><mi>m</mi><msup><mi>c</mi><mn>2</mn></msup></mrow>',

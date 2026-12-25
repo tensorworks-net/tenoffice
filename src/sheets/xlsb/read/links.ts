@@ -4,9 +4,9 @@
 import type { Package } from '../../../core/package/opc.ts';
 import { xml, type XmlElement } from '../../../core/package/xml.ts';
 import type { Links } from '../../biff/formula/read.ts';
-import { plainName, readFormula } from '../../biff/formula/read.ts';
+import { OWN_BOOK, plainName, readFormula } from '../../biff/formula/read.ts';
 import type { Reader } from '../../../core/ole/biff/bytes.ts';
-import { prefixName } from '../../refs.ts';
+import { prefixName, sameName } from '../../refs.ts';
 import { escape } from '../../xlsx/fields.ts';
 import { writeFormula } from '../../xlsx/formula.ts';
 import { NONE, readNullable, readText } from '../fields.ts';
@@ -93,7 +93,7 @@ export class LinkReader {
       externalName: (tokens) => {
         const target = this.#targets[tokens.u16()], number = tokens.u32();
         if (target?.book?.kind === 'functions') return plainName(target.book.names[number - 1] ?? UNKNOWN);
-        return target?.book?.kind === 'outer' ? this.#outerName(target.book, number) : this.#nameText(number, sheet);
+        return target?.book?.kind === 'outer' ? this.#outerName(target.book, number) : this.#nameText(number, sheet, true);
       },
       field: nameAt,
       table: (tokens, extra) => this.#tableText(tokens, extra),
@@ -143,9 +143,11 @@ export class LinkReader {
     return from === undefined || to === undefined ? LOST : prefixName({ ...number, sheet: from, ...(last !== first && { last: to }) });
   }
 
-  #nameText(number: number, from: number): string {
+  // One of the workbook's that the sheet has one of its own for is `[0]!name`.
+  #nameText(number: number, from: number, isOutside = false): string {
     const found = this.#names[number - 1];
     if (!found?.name) return UNKNOWN;
+    if (isOutside && found.sheet === undefined && this.#names.some(({ name, sheet }) => sheet === from && sameName(name, found.name))) return OWN_BOOK + plainName(found.name);
     const home = found.sheet !== undefined && found.sheet !== from ? this.#sheets[found.sheet]?.name : undefined;
     return (home === undefined ? '' : prefixName({ sheet: home })) + plainName(found.name);
   }

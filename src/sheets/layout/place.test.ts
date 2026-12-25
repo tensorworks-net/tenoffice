@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { transformPoint } from '../../core/paint/scene.ts';
-import type { CellAlign, CellFormat, CellValue } from '../model.ts';
+import type { CellAlign, CellFormat, CellValue, Workbook } from '../model.ts';
 import { paintCells } from './cells.ts';
 import { environment, leaves, round, type SheetInput, textsIn, wordsIn, workbookOf } from './testing.ts';
 
@@ -126,4 +126,14 @@ test('upright text is spread along itself by its vertical alignment, and over th
   expect(Math.min(...along)).toBeCloseTo(0.75, 0);
   expect(Math.max(...across) - Math.min(...across)).toBeGreaterThan(30);
   expect(Math.max(...across)).toBeLessThan(COLUMN);
+});
+
+test('line breaks show without wrapping only where the file is one that keeps them', () => {
+  const cell = { A1: { value: 'ab\nabcd', format: { align: { horizontal: 'right' as const } } } }, area = { top: 0, left: 0, bottom: 0, right: 0 };
+  const texts = (dialect: Pick<Workbook, 'dialect'>) =>
+    textsIn(paintCells({ ...workbookOf({ cells: cell, rows: { 1: { height: 40 } } }), ...dialect }, 0, area, environment, { gridLines: false }));
+  expect(texts({})).toHaveLength(1);
+  const [first, second] = texts({ dialect: 'opendocument' });
+  expect(second!.y).toBeGreaterThan(first!.y + 10);
+  expect(first!.x - second!.x).toBeCloseTo(2 * LETTER);
 });

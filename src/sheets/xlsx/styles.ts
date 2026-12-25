@@ -5,6 +5,7 @@ import { INDEXED_COLORS } from '../../core/color-names.ts';
 import { formatOver, internFormat, NORMAL, resolveFormat, styleFormat } from '../format.ts';
 import type { CellFormat, NamedStyle, TableStyle, Workbook } from '../model.ts';
 import { builtinCode, builtinId } from '../number/builtin.ts';
+import { markBox } from './checkboxes.ts';
 import { leftover, mergeExtra, sorted, type Known } from './extra.ts';
 import { escapeInline, flag, integer, number, readFields, unescape, writeFields, type Fields } from './fields.ts';
 import { readFont, writeFont } from './font.ts';
@@ -42,7 +43,8 @@ const KNOWN: Known = {
 
 const defined = <T extends object>(object: T): T => Object.fromEntries(Object.entries(object).filter(([, value]) => value !== undefined)) as T;
 
-export function readStyles(root: XmlElement | undefined): StyleSheet {
+// `hasBox` says which formats have a box to tick.
+export function readStyles(root: XmlElement | undefined, hasBox: (kind: 'format' | 'differential', format: XmlElement) => boolean = () => false): StyleSheet {
   const all = (list: string, name: string): XmlElement[] => [...elements(child(root, list), name)];
   const codes = new Map<number, string>();
   for (const { attributes } of all('x:numFmts', 'x:numFmt')) if (attributes['formatCode'] !== undefined) codes.set(Number(attributes['numFmtId']), unescape(attributes['formatCode']));
@@ -56,7 +58,7 @@ export function readStyles(root: XmlElement | undefined): StyleSheet {
     return defined<Partial<CellFormat>>({
       number: code === undefined || code.toLowerCase() === 'general' ? undefined : code,
       font: fonts[Number(fontId ?? 0)], fill: fills[Number(fillId ?? 0)], borders: borders[Number(borderId ?? 0)],
-      align: align && readAlign(align), ...readFields(child(xf, 'x:protection'), PROTECTION), ...readFields(xf, FLAGS),
+      align: align && readAlign(align), ...readFields(child(xf, 'x:protection'), PROTECTION), ...readFields(xf, FLAGS), checkbox: hasBox('format', xf) || undefined,
     } as CellFormat);
   };
 
@@ -89,7 +91,7 @@ export function readStyles(root: XmlElement | undefined): StyleSheet {
     return Object.keys(format).length ? internFormat(format) : undefined;
   });
 
-  const differentials = all('x:dxfs', 'x:dxf').map(readDifferential);
+  const differentials = all('x:dxfs', 'x:dxf').map((dxf) => (hasBox('differential', dxf) ? internFormat({ ...readDifferential(dxf), checkbox: true }) : readDifferential(dxf)));
   const tableStyles = all('x:tableStyles', 'x:tableStyle').map((style): [string, TableStyle] => {
     const parts = [...elements(style, 'x:tableStyleElement')].map(({ attributes: { type = '', size, dxfId } }) => {
       const format = dxfId === undefined ? undefined : differentials[Number(dxfId)];
@@ -168,6 +170,7 @@ export class StyleWriter {
   readonly #codes = new Map<string, number>();
   readonly #differentials = new Numbers<CellFormat>();
   readonly #styles: readonly XmlElement[];
+  readonly boxes = new Set<'format' | 'differential'>(); // which kinds of formats have boxes to tick
 
   constructor(workbook: Workbook) {
     this.#workbook = workbook;
@@ -200,7 +203,7 @@ export class StyleWriter {
     return this.#differentials.of(internFormat(format));
   }
 
-  #code(code: string): number {
+  code(code: string): number {
     if (code.toLowerCase() === 'general') return 0;
     const id = builtinId(code);
     if (id !== undefined && !LOCAL.has(id)) return id;
@@ -214,10 +217,11 @@ export class StyleWriter {
   #xf(format: CellFormat, style: number | null, attributes?: Record<string, boolean | undefined>): XmlElement {
     const { number: code = 'General', font = USUAL_FONT, fill, borders = {}, align } = format, protection = writeFields(format, PROTECTION);
     const alignment = align && writeAlign(align);
+    if (format.checkbox) this.boxes.add('format');
     return xml('x:xf', {
-      numFmtId: this.#code(code), fontId: this.#fonts.of(font), fillId: fill ? this.#fills.of(fill) : 0, borderId: this.#borders.of(internFormat({ borders: clean({ borders }).borders ?? {} }).borders!),
+      numFmtId: this.code(code), fontId: this.#fonts.of(font), fillId: fill ? this.#fills.of(fill) : 0, borderId: this.#borders.of(internFormat({ borders: clean({ borders }).borders ?? {} }).borders!),
       ...(style !== null && { xfId: style }), ...writeFields(format, FLAGS), ...attributes,
-    }, alignment && Object.keys(alignment.attributes).length > 0 && alignment, Object.keys(protection).length > 0 && xml('x:protection', protection));
+    }, alignment && Object.keys(alignment.attributes).length > 0 && alignment, Object.keys(protection).length > 0 && xml('x:protection', protection), format.checkbox && markBox('format'));
   }
 
   // The element, when all formats are known. `rest` holds what the file had beside them.
@@ -231,7 +235,12 @@ export class StyleWriter {
       const style = styles[name];
       return xml('x:cellStyle', { name: escapeInline(name), xfId, ...(style ? writeFields(style, STYLE) : { builtinId: 0 }) });
     });
-    const differentials = this.#differentials.list.map((format) => writeDifferential(format, 'x:dxf', (code) => this.#code(code))); // before the codes are listed
+    const differentials = this.#differentials.list.map((format) => { // before the codes are listed
+      const element = writeDifferential(format, 'x:dxf', (code) => this.code(code));
+      if (!format.checkbox) return element;
+      this.boxes.add('differential');
+      return { ...element, children: [...element.children, markBox('differential')] };
+    });
     return mergeExtra(sorted(xml('x:styleSheet', null,
       list('x:numFmts', [...this.#codes].map(([code, numFmtId]) => xml('x:numFmt', { numFmtId, formatCode: escapeInline(code) }))),
       list('x:fonts', this.#fonts.list.map((font) => writeFont(font))),

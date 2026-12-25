@@ -35,7 +35,7 @@ const LARGEST = 1000;                      // pixels; what is larger is made sma
 async function reference(file: string): Promise<Pixels | undefined> {
   const path = join(root, 'reference', file.replace(/\.\w+$/, '.png'));
   if (!existsSync(path)) return undefined;
-  const image = await loadImage(path), scale = Math.min(1, LARGEST / Math.max(image.width, image.height));
+  const image = await loadImage(path).catch(() => { throw new Error(`${path} is damaged: delete it and render it again`); }), scale = Math.min(1, LARGEST / Math.max(image.width, image.height));
   const { canvas: copy, context } = canvas(Math.round(image.width * scale), Math.round(image.height * scale));
   copy.getContext('2d').drawImage(image, 0, 0, copy.width, copy.height);
   const pixels = context.getImageData(0, 0, copy.width, copy.height);
@@ -70,10 +70,10 @@ if (share >= 0) {
   process.exit();
 }
 const results: Result[] = flags.includes('--again') ? JSON.parse(readFileSync(join(root, 'results.json'), 'utf8')) : [];
-if (!results.length) await Promise.all(Array.from({ length: JOBS }, (_, i) => new Promise((done) => {
+if (!results.length) await Promise.all(Array.from({ length: JOBS }, (_, i) => new Promise((done, fail) => {
   const child = fork(import.meta.filename, process.argv.slice(2), { env: { ...process.env, SHARE: String(i) } });
   child.on('message', (result: Result) => results.push(result));
-  child.on('exit', done);
+  child.on('exit', (code) => (code ? fail(new Error('A process ended before its work was done')) : done(undefined)));
 })));
 
 const measured = results.filter(({ score }) => score >= 0).sort((a, b) => a.score - b.score);

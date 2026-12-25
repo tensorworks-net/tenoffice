@@ -1,9 +1,9 @@
 // What everything in a layout shares: the document with its styles applied, the fonts, how this document wants things
 // done, and the memory of what has been measured. The memory is keyed by the objects that were measured, so it stays
 // good from one version of a document to the next, where all but what was edited are the same objects.
-import { paintChart } from '../../core/chart/paint/paint.ts';
 import { sizeOf } from '../../core/drawing/edit/media.ts';
 import type { DrawingEnvironment } from '../../core/drawing/paint/environment.ts';
+import { paintingWith } from '../../core/drawing/paint/load.ts';
 import type { Fonts } from '../../core/fonts/fonts.ts';
 import {
   contentWidth, layoutParagraph, type ContentWidth, type LayoutOptions, type LayoutParagraph, type LineRegion,
@@ -55,9 +55,9 @@ export class Context {
     this.breakTakesMark = compatibility.splitPgBreakAndParaMark === true;
     this.tableTextLinesUp = this.tablesFillMargin = Number(compatibility.compatibilityMode ?? 12) < 15;
     this.breaksFloatingTables = compatibility.doNotBreakWrappedTables !== true;
-    const { document: { theme, media }, options: { presets }, formatter } = source;
+    const { document: { theme, media }, options, formatter } = source;
     this.environment = { fonts: this.fonts, theme, colors: formatter.sheet.colors, images: (id) => sizeOf(media[id]),
-      chart: paintChart, ...(presets && { presets }) };
+      ...paintingWith(options, media, { transparentCharts: true }) };
   }
 
   // The lines of a paragraph in a column of its own, from an offset where a line begins.

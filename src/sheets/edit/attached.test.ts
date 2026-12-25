@@ -2,9 +2,11 @@ import { describe, expect, test } from 'vitest';
 import { plainText } from '../../core/text/text.ts';
 import { Calculation } from '../formula/calculation.ts';
 import type { ConditionalFormat, Workbook } from '../model.ts';
+import { parseRanges } from '../refs.ts';
 import { addComment, changeComment, removeComment } from './comments.ts';
 import {
-  addCondition, changeCondition, clearConditions, conditionsAt, invalidCells, isValid, listOf, orderConditions, removeCondition, setValidation, validationsAt, validChoices, type NewValidation,
+  addCondition, changeCondition, clearConditions, conditionsAt, invalidCells, isValid, listOf, orderConditions, removeCondition,
+  setValidation, validationsAt, validChoices, type NewValidation,
 } from './conditions.ts';
 import { after, at, sheet, workbook } from './testing.ts';
 
@@ -35,6 +37,13 @@ describe('conditional formats', () => {
     expect(list(after(one, changeCondition(one, at('B3'), 0, { rule: rule('=b3=1') })))[0]!.rule).toEqual(rule('B2=1'));
     expect(list(after(one, clearConditions(one, at('B2:C2'))))).toMatchObject([{ ranges: 'B3:C5', rule: rule('B3>$A$1') }]);
     expect(list(after(one, clearConditions(one, at('Z1'), true)))).toEqual([]);
+  });
+  test('have each cell once, however it was selected', () => {
+    const made = after(book, addCondition(book, at('A1:B3 B2:C4'), { rule: { type: 'duplicates' } }));
+    const [{ ranges } = { ranges: '' }] = list(made), cells = parseRanges(ranges).reduce(
+      (sum, { top, left, bottom, right }) => sum + (bottom - top + 1) * (right - left + 1), 0,
+    );
+    expect(cells).toBe(10);
   });
 });
 
@@ -73,6 +82,8 @@ describe('validations', () => {
     expect(invalidCells(whole, at('A1'), { calculation })).toEqual([{ row: 1, column: 0 }]);
     const short = after(book, setValidation(book, at('A1'), { type: 'textLength', operator: 'lessThan', formulas: ['3'] }));
     expect(['ab', 'abc'].map((value) => isValid(short, at('A1'), value))).toEqual([true, false]);
+    const open = after(book, setValidation(book, at('A3'), { type: 'whole', operator: 'between', formulas: ['1', '=1/0'] }));
+    expect(isValid(open, at('A3'), 5, { calculation: new Calculation(open) })).toBe(true);
   });
 });
 

@@ -51,16 +51,22 @@ export const plainValue = (value: CellValue): Exclude<CellValue, RichText> =>
 
 // ---- fonts of runs ----
 
+// The font of a run says all: what it is not has to be said too, because the cell may be that.
+export const PLAIN: CharacterProps = { bold: false, italic: false, underline: 'none', strike: 'none', script: 'normal', color: { auto: true } };
+
 // A run has the same properties as a cell's font. What characters elsewhere have no word for is in `extra`.
 function readRunProps(element: XmlElement | undefined): CharacterProps {
   if (!element) return {};
   const { scheme, family, charset, accounting, outline, ...font } = readFont(element, 'x:rFont');
   const extra = keptChildren(element, [scheme && 'x:scheme', family !== undefined && 'x:family', charset !== undefined && 'x:charset', accounting && 'x:u']);
-  return { ...font, ...(outline && { outline: true as const }), ...(extra && { extra }) };
+  return { ...PLAIN, ...font, ...(outline && { outline: true as const }), ...(extra && { extra }) };
 }
 
 function writeRunProps(props: CharacterProps): XmlElement | undefined {
-  const { font, size, bold, italic, underline, strike, color, script, shadow, outline, extra } = props;
+  // What is plain goes without saying, once there is a font
+  const isStated = props.font !== undefined || props.size !== undefined;
+  const { font, size, bold, italic, underline, strike, color, script, shadow, outline, extra }: CharacterProps = isStated
+    ? Object.fromEntries(Object.entries(props).filter(([name, value]) => !equal(value, PLAIN[name as keyof CharacterProps]))) : props;
   const own: CellFont = { ...(font && { font }), ...(size !== undefined && { size }), ...(bold !== undefined && { bold }), ...(italic !== undefined && { italic }),
     ...(underline && { underline }), ...(strike && { strike }), ...(color && { color }), ...(script && { script }), ...(shadow !== undefined && { shadow }), ...(outline && { outline: true }) };
   const element = writeFont(own, 'x:rPr', 'x:rFont', extra);

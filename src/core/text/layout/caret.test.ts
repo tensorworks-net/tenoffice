@@ -28,6 +28,18 @@ describe('the caret', () => {
   });
   test('after a line break there is only the next line',
     () => expect(caretAt(layout('ab\vcd'), 3, fonts, -1)).toMatchObject({ x: 0, line: 1 }));
+  test('is before or after an object, however many lines that is in', () => {
+    const piece = { width: 40, ascent: 8, descent: 2 };
+    const result = layout([{ text: 'ab', style }, { embed: { type: 'x' }, style, ...piece, pieces: [piece, piece, piece] }], 60);
+    expect(result.lines).toHaveLength(3);
+    expect(caretAt(result, 2, fonts)).toMatchObject({ x: 10, line: 0 });
+    expect(caretAt(result, 3, fonts, -1)).toMatchObject({ x: 40, line: 2 });
+    expect(offsetAt(result, 45, 5, fonts)).toEqual({ offset: 2, side: 1 });
+    expect(offsetAt(result, 5, 25, fonts)).toEqual({ offset: 3, side: -1 });
+    expect(moveVisually(result, { offset: 2, side: 1 }, 'right', fonts)).toMatchObject({ offset: 3 });
+    expect(moveVisually(result, { offset: 3, side: -1 }, 'left', fonts)).toEqual({ offset: 2, side: -1 });
+    expect(selectionRects(result, 2, 3, fonts)).toHaveLength(3);
+  });
   test('in an empty paragraph it goes where the text will', () => {
     expect(caretAt(layout([], 100, { align: 'center' }), 0, fonts).x).toBe(50);
     expect(caretAt(layout([], 100, { align: 'end' }), 0, fonts).x).toBe(100);

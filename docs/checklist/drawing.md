@@ -39,7 +39,7 @@ One reader for `p:`, `xdr:`, `cdr:`, `dsp:`, `wps:`, `wpg:`, `wpc:` and `pic:`; 
 - [x] SmartArt: its data kept, drawn from the shapes that Office saved with it (`dsp:drawing`)
 - [~] SmartArt without those shapes, as PowerPoint 2007 writes it: laid out by its definition (`diagram/`). Trees, rows, cycles and pyramids come out close to
   PowerPoint, others with their boxes elsewhere
-- [ ] The diagrams of PowerPoint 2003 (`com:legacyDrawing`, drawn in VML): kept, not drawn. Three files of 3113 have one
+- [x] The diagrams of PowerPoint 2002 and 2003 (`com:legacyDrawing`: VML, and texts in the form of .ppt files) become groups of shapes (`slides/pptx/old-diagrams.ts`)
 - [x] Ink: kept, drawn from its picture, which is larger than the strokes' frame by the width of the pen
 - [x] Slicers, timelines and other objects that we do not know: kept, drawn as what the file has for older versions, a picture or a shape
 - [x] ActiveX controls on slides: kept, drawn from their pictures, on top of the shapes
@@ -74,7 +74,7 @@ Checked by rendering all presets, at their defaults and with every handle at bot
 
 - [x] Solid fills, with the theme's look and its color
 - [x] Gradients, linear (also `scaled`), circular from any focus, rectangular and along the shape's box; turning with the shape or not. Measured in PowerPoint's pictures:
-  two colors mix light, eased at both ends, three and more evenly by their numbers
+  two colors, there or there and back, mix light, eased at both ends; three and more mix evenly by their numbers
 - [~] `path="shape"` follows the outline of the shape, by what the standard says: no thumbnail of PowerPoint has one to compare with. With translucent colors, on
   lines and on text it is drawn as rectangles
 - [~] A gradient whose `a:tileRect` is smaller than the shape goes on with its last color; it is not repeated or mirrored (`flip`)
@@ -83,7 +83,7 @@ Checked by rendering all presets, at their defaults and with every handle at bot
 - [x] Pictures as fills: stretched with insets, tiled with offset, scale, alignment and mirroring, turning or not
 - [x] Dashes, caps, joins; double, triple and thick-thin lines; lines inside the edge; ends of six forms in nine sizes, scaled as Office does with thin lines
 - [~] A compound line with arrowheads is drawn as a single one
-- [x] Shadows (with scale, skew, anchor; turning with the shape or not), glow, soft edges, blur, reflections, inner shadows
+- [x] Shadows (with scale, skew, anchor; turning with the shape or not), glow, soft edges, blur, reflections, inner shadows (over what is translucent as well, as in PowerPoint, but not over bodies with bevels)
 - [~] The direction in which a reflection fades (`fadeDir`): always downward
 - [x] Groups: fills and effects of the whole, mirrored and turned
 - [~] 3D: isometric and orthographic cameras slant the flat shape; perspective ones are taken for cameras far away; oblique ones look straight at it, unless the file turns them. Bevels are hinted at with light and shade
@@ -106,7 +106,7 @@ Checked by rendering all presets, at their defaults and with every handle at bot
 - [x] Fills of all kinds, outlines and effects on text; gradients begin anew with each line, as in PowerPoint
 - [x] WordArt: all 40 warps, for fonts that come from files. Text along an arch, a circle or a button follows its paragraph's alignment
 - [~] WordArt in a font that is not there as a file is drawn as plain text
-- [~] Theme fonts by script (`a:font script="…"`): kept, the font for the script is chosen by `core/fonts/`
+- [x] Theme fonts by script (`a:font script="…"`), by the language of the text; if that has no letters of the kind, `core/fonts/` chooses
 
 ## Tables
 

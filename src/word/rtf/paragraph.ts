@@ -26,7 +26,7 @@ export interface RawParagraph extends ParagraphProps {
   readonly changedBy?: number;
   readonly changedAt?: number;
   readonly was?: RawParagraph;
-  readonly numbering?: OldNumber;          // which lists.ts makes a list of
+  readonly numbering?: OldNumber | null;   // which lists.ts makes a list of
 }
 type Raw = Mutable<RawParagraph>;
 

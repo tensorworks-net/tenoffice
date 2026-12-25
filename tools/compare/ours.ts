@@ -5,6 +5,7 @@ import { spawn } from 'node:child_process';
 import { buffer } from 'node:stream/consumers';
 import { type Images, imagesIn, loadImages } from '../../src/core/paint/images.ts';
 import { paintScene } from '../../src/core/paint/canvas.ts';
+import type { PageEnvironment } from '../../src/core/paint/pages.ts';
 import { toPdf } from '../../src/core/paint/pdf.ts';
 import type { Page } from '../../src/core/paint/scene.ts';
 import { type OpenedDocument, pagesOf } from '../documents.ts';
@@ -15,9 +16,9 @@ import { wordsIn } from './reference.ts';
 import type { Word } from './words.ts';
 
 // Not more than so many pages. Some show the file's name, and LibreOffice was given all files by the same one.
-export async function layOut(opened: OpenedDocument, most: number, fileName = `doc.${opened.format}`): Promise<Page[]> {
+export async function layOut(opened: OpenedDocument, most: number, more: Pick<PageEnvironment, 'fileName' | 'now'> = {}): Promise<Page[]> {
   const pages: Page[] = [];
-  for (const page of await pagesOf(opened, { fonts, fileName })) {
+  for (const page of await pagesOf(opened, { fonts, fileName: `doc.${opened.format}`, ...more })) {
     pages.push(page);
     if (pages.length >= most) break;
   }

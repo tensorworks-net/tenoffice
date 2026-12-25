@@ -33,6 +33,7 @@ const DIGITS: Readonly<Record<string, number>> = { '宋体 11': 8, 'SimSun 11': 
 export interface Digit {
   readonly pixels: number;                 // of the widest digit, as Excel counts: whole ones
   readonly points: number;                 // what one of these pixels comes to on paper
+  readonly exact?: boolean;                // widths are lengths, and not whole pixels
 }
 
 export function digitOf(fonts: Fonts, font: Font): Digit {
@@ -45,8 +46,18 @@ export function digitOf(fonts: Fonts, font: Font): Digit {
 export const columnPixels = (width: number, digit: number): number => Math.trunc(((256 * width + Math.trunc(128 / digit)) / 256) * digit);
 export const columnWidth = (pixels: number, digit: number): number => Math.trunc((pixels / digit) * 256) / 256;
 
-export const widthToPoints = (width: number, digit: Digit): number => columnPixels(width, digit.pixels) * digit.points;
-export const pointsToWidth = (points: number, digit: Digit): number => columnWidth(Math.round(points / digit.points), digit.pixels);
+export const widthToPoints = (width: number, { pixels, points, exact }: Digit): number => (exact ? width * pixels : columnPixels(width, pixels)) * points;
+export const pointsToWidth = (length: number, { pixels, points, exact }: Digit): number =>
+  (exact ? length / points / pixels : columnWidth(Math.round(length / points), pixels));
+
+const units = new Map<number, Digit>();
+
+// For files that state lengths: see `Workbook.columnUnit`.
+export function digitOfUnit(unit: number): Digit {
+  let digit = units.get(unit);
+  if (!digit) units.set(unit, (digit = { pixels: 7, points: unit / 7, exact: true }));
+  return digit;
+}
 
 // Room beside the text, on each side; the line of the grid takes another pixel on the right.
 export const paddingPixels = (digit: number): number => Math.ceil(digit / 4);

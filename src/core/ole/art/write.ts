@@ -135,7 +135,7 @@ function writeOne(given: Drawing, writing: Writing, child: boolean): Uint8Array 
   const drawing = host.theme ? withoutStyle(shown, host.theme) : shown;
   const id = numbers.next();
   ids.set(given.id, id);
-  const frame = drawing.frame ?? NOWHERE;
+  const frame = withText(drawing, drawing.frame ?? NOWHERE);
   if (drawing.type === 'group') return writeGroup(drawing, given, frame, id, writing, child);
   const { type, props, upsideDown } = propertiesOf(drawing, host, writing.groupFill);
   const flipV = upsideDown ? !frame.flipV : frame.flipV, anchor = toAnchor(frame);
@@ -187,6 +187,14 @@ function toAnchor(frame: Frame): Frame {
   if (!isSideways(frame.rotation)) return frame;
   const { x, y, width, height } = frame;
   return { ...frame, x: x + (width - height) / 2, y: y + (height - width) / 2, width: height, height: width };
+}
+
+// Mirrored from top to bottom, a shape takes its text with it in DrawingML, but not in the old drawings. As this is the same
+// as to mirror it sideways and turn it by half, there is always a way in which the text comes out as it should.
+function withText(drawing: Drawing, frame: Frame): Frame {
+  if (drawing.type !== 'shape' || !drawing.text) return frame;
+  const { rotation = 0, flipH = false, flipV = false } = frame, isUpright = drawing.body?.rotation === 180;
+  return flipV === isUpright ? frame : { ...frame, rotation: (rotation + 180) % 360, flipH: !flipH, flipV: !flipV };
 }
 
 const sides = ({ x, y, width, height }: Frame): [number, number, number, number] => [fromEmu(x), fromEmu(y), fromEmu(x + width), fromEmu(y + height)];

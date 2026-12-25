@@ -49,7 +49,7 @@ const RADIANS = Math.PI / 180;
 function gradientPaint(fill: GradientFill, box: Rect, environment: PaintEnvironment, turned: number): Paint | undefined {
   const own = fill.stops.map(({ at, color }) => ({ at, color: resolveColor(color, environment.colors) })).sort((a, b) => a.at - b.at);
   if (own.length < 2) return own[0] && solid(own[0].color);
-  const stops = own.length === 2 && own[0]!.at === 0 && own[1]!.at === 1 ? inLight(own[0]!, own[1]!) : own;
+  const stops = isOfTwoColors(own) ? own.flatMap((stop, i) => (i ? inLight(own[i - 1]!, stop) : stop)) : own;
   const all = inset(box, fill.tile);
   if (!fill.path) return { type: 'linear', ...linearEnds(all, (fill.angle ?? 0) - turned, fill.scaled), stops };
   const focus = inset(box, fill.focus ?? MIDDLE);
@@ -115,15 +115,19 @@ function colorAt(stops: readonly GradientStop[], at: number): Rgba {
 
 const MIDDLE: Insets = { left: 0.5, top: 0.5, right: 0.5, bottom: 0.5 };
 
-// Between two colors Office mixes light, and leaves the one and reaches the other gently; three and more it mixes evenly,
-// by their numbers (both measured in PowerPoint's pictures of slides). The backends do the latter, so the former get stops
-// in between.
+// Between two colors, there or there and back, Office mixes light, and leaves the one and reaches the other gently; three
+// and more it mixes evenly, by their numbers (both measured in PowerPoint's pictures of slides). The backends do the
+// latter, so the former get stops in between.
+const isOfTwoColors = (stops: readonly GradientStop[]): boolean =>
+  stops[0]!.at === 0 && stops.at(-1)!.at === 1 && (stops.length === 2 || (stops.length === 3 && !change(stops[0]!.color, stops[2]!.color)));
+
+// The stops after `from`, up to `to`.
 function inLight(from: GradientStop, to: GradientStop): GradientStop[] {
   const pieces = Math.min(12, Math.max(1, Math.ceil(change(from.color, to.color) / 12)));
-  return [from, ...Array.from({ length: pieces - 1 }, (_, k): GradientStop => {
-    const at = (k + 1) / pieces;
-    return { at, color: mixLight(from.color, to.color, at * at * (3 - 2 * at)) };
-  }), to];
+  return Array.from({ length: pieces }, (_, k): GradientStop => {
+    const part = (k + 1) / pieces;
+    return part === 1 ? to : { at: from.at + (to.at - from.at) * part, color: mixLight(from.color, to.color, part * part * (3 - 2 * part)) };
+  });
 }
 
 // Where a gradient at this angle starts and ends, so that it reaches the corners of the box. A scaled one goes at its

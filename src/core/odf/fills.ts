@@ -3,7 +3,7 @@
 import { parseRgb, resolveColor, toHex, type Color } from '../color.ts';
 import type { Fill, GradientFill, ImageFill } from '../drawing/model.ts';
 import { naturalSize, sniff } from '../image/sniff.ts';
-import { elements, xml, type XmlElement } from '../package/xml.ts';
+import { child, elements, textContent, xml, type XmlElement } from '../package/xml.ts';
 import type { OdfInput } from './context.ts';
 import type { OdfOutput } from './output.ts';
 import { angle, color, complexColor, defined, integer, length, number, opacityOf, percent, round, toLength, toPercent, withOpacity, writeComplexColor, type Attributes } from './values.ts';
@@ -11,14 +11,20 @@ import { angle, color, complexColor, defined, integer, length, number, opacityOf
 type Out = Record<string, string | undefined>;
 type Stops = GradientFill['stops'];
 
-const DEFAULT_FILL: Color = { rgb: '729FCF' };
+
+// The colors of shapes in LibreOffice where the file does not say them. It always does so itself: the files are older ones.
+export function usualColors({ styles, file }: Pick<OdfInput, 'styles' | 'file'>): { readonly fill: Color; readonly line: Color } {
+  if (!styles.default('graphic')) return { fill: { rgb: '729FCF' }, line: { rgb: '3465A4' } };
+  const generator = textContent(child(file.section('meta.xml', 'office:meta'), 'meta:generator'));
+  return /^(Apache_)?OpenOffice\/4/.test(generator) ? { fill: { rgb: 'CFE7F5' }, line: { rgb: '808080' } } : { fill: { rgb: '99CCFF' }, line: { rgb: '000000' } };
+}
 
 // `usual` is what a shape has whose styles say nothing: solid.
 export function readFill(attributes: Attributes, element: XmlElement | undefined, input: OdfInput, usual?: 'solid'): Fill | undefined {
   const type = attributes['draw:fill'] ?? usual, opacity = percent(attributes['draw:opacity']);
   if (attributes['loext:fill-use-slide-background'] === 'true') return undefined;
   const fade = input.styles.named('draw:opacity', attributes['draw:opacity-name'] || undefined);
-  const plain = (): Color => complexColor(element, 'loext:fill-complex-color') ?? color(attributes['draw:fill-color']) ?? DEFAULT_FILL;
+  const plain = (): Color => complexColor(element, 'loext:fill-complex-color') ?? color(attributes['draw:fill-color']) ?? usualColors(input).fill;
   if (type === 'none') return { type: 'none' };
   if (type === 'solid') {
     if (!fade) return { type: 'solid', color: withOpacity(plain(), opacity) };

@@ -52,10 +52,10 @@ export class Settler {
   #below(place: Place, style: string | undefined, list: ParagraphProps['list']): Known {
     let known = this.#known.get(place);
     if (!known) this.#known.set(place, (known = new Map()));
-    const key = `${style ?? ''} ${list ? `${list.id} ${list.level}` : ''}`;
+    const key = `${style ?? ''} ${list ? `${list.id} ${list.level}` : list === null ? 'none' : ''}`;
     let found = known.get(key);
     if (!found) {
-      const { resolved, paragraph } = wholeParagraph(this.#document, { ...(style !== undefined && { style }), ...(list && { list }) }, place);
+      const { resolved, paragraph } = wholeParagraph(this.#document, { ...(style !== undefined && { style }), ...(list !== undefined && { list }) }, place);
       known.set(key, (found = { resolved, paragraph, settled: new Map(), runs: new Map() }));
     }
     return found;
@@ -74,7 +74,7 @@ export class Settler {
     const own = style === undefined || style === this.#defaultStyle ? undefined : style;
     const list = made ?? (listNumber && this.#reader.hasList(listNumber) ? { id: String(listNumber), level: Math.min(8, Math.max(0, listLevel)) } : null);
     // A list that the style has already is not the paragraph's own.
-    const styled = this.#below(place, own, undefined), inherits = !list || equal(styled.paragraph.list, list);
+    const styled = this.#below(place, own, undefined), inherits = equal(styled.paragraph.list ?? null, list);
     return { said: { ...(own !== undefined && { style: own }), ...props, list, ...(section !== undefined && { section }) }, below: inherits ? styled : this.#below(place, own, list) };
   }
 
@@ -84,8 +84,10 @@ export class Settler {
     if (!settled) {
       const wanted = completeParagraph(rest, this.#pard), styled = this.#document.styles[style ?? '']?.paragraph?.list;
       const different = paragraphDifference(rest.outlineLevel === undefined && below.paragraph.outlineLevel !== undefined && below.paragraph.outlineLevel < 9 ? { ...wanted, outlineLevel: below.paragraph.outlineLevel } : wanted, below.paragraph);
-      const list = rest.list && !equal(styled, rest.list) && !equal(this.#below(NOWHERE, style, undefined).paragraph.list, rest.list) && { list: rest.list };
-      settled = { ...(style !== undefined && { style }), ...different, ...list };
+      const known = this.#below(NOWHERE, style, undefined).paragraph.list ?? null, { list: said = null } = rest;
+      const list = !(styled && equal(styled, said)) && !equal(known, said) && { list: said };
+      const { list: _, ...others } = different;
+      settled = { ...(style !== undefined && { style }), ...others, ...list };
       below.settled.set(key, settled);
     }
     if (section === undefined && !formatChange) return settled;

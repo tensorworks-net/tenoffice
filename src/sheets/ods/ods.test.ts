@@ -118,6 +118,28 @@ test('heights, widths, hidden and grouped rows and columns', async () => {
   expect(sheet!.grid.columnInfos.filter(({ info }) => info.hidden)).toMatchObject([{ at: 1, count: 2 }]);
 });
 
+test('widths are lengths, whatever the default font is', async () => {
+  const automatic = '<style:style style:name="co" style:family="table-column"><style:table-column-properties style:column-width="40.01mm"/></style:style>';
+  const book = await read({ automatic, table: '<table:table-column table:style-name="co"/>' }), { width } = book.sheets[0]!.grid.column(0)!;
+  expect(width! * book.columnUnit!).toBeCloseTo(40.01 / 25.4 * 72, 2);
+});
+
+test('pages are fitted by either name of the attribute', async () => {
+  for (const prefix of ['style', 'loext']) {
+    const page = `<style:page-layout style:name="pm"><style:page-layout-properties ${prefix}:scale-to-X="1" ${prefix}:scale-to-Y="2"/></style:page-layout>`;
+    const automatic = `${page}<style:style style:name="ta" style:family="table" style:master-page-name="Default"/>`;
+    const text = new TextDecoder().decode(flat({ automatic })).replace('<office:body>', '<office:master-styles><style:master-page style:name="Default" style:page-layout-name="pm"/></office:master-styles><office:body>')
+      .replace('<table:table ', '<table:table table:style-name="ta" ').replace('<office:document ', '<office:document xmlns:loext="urn:org:documentfoundation:names:experimental:office:xmlns:loext:1.0" ');
+    expect((await fods.read!(new TextEncoder().encode(text))).sheets[0]!.page).toMatchObject({ fitWidth: 1, fitHeight: 2 });
+  }
+});
+
+test('a sheet that is not to be printed', async () => {
+  const { sheets: [sheet] } = await fods.read!(new TextEncoder().encode(new TextDecoder().decode(flat({})).replace('<table:table ', '<table:table table:print="false" ')));
+  expect(sheet!.page?.skip).toBe(true);
+  expect((await again(createWorkbook({ sheets: [sheet!] }))).sheets[0]!.page?.skip).toBe(true);
+});
+
 // ---- looks ----
 
 test('a named style, by its own name', async () => {
@@ -125,6 +147,13 @@ test('a named style, by its own name', async () => {
   const book = await again(withGrid((grid) => grid.cell(0, 0, { value: 1, format: { style: 'Heading 1', font: { italic: true } } }), {}, { styles }));
   expect(cells(book.sheets[0])[0]![2].format).toEqual({ style: 'Heading 1', font: { italic: true } });
   expect(book.styles['Heading 1']!.format.font).toMatchObject({ bold: true, size: 20 });
+});
+
+test('the thinnest line has no gaps, unless it is dotted', async () => {
+  const automatic = ['solid', 'dotted'].map((look) => `<style:style style:name="${look}" style:family="table-cell"><style:table-cell-properties fo:border-top="0.05pt ${look} #000000"/></style:style>`).join('');
+  const { sheets: [sheet] } = await read({ automatic, table: '<table:table-row><table:table-cell table:style-name="solid"/><table:table-cell table:style-name="dotted"/></table:table-row>' });
+  expect(cells(sheet).map(([, , { format }]) => format?.borders?.top)).toMatchObject([{ style: 'hair', solid: true }, { style: 'hair' }]);
+  expect(cells(sheet)[1]![2].format?.borders?.top).not.toHaveProperty('solid');
 });
 
 test('borders and diagonals', async () => {

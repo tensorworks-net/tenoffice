@@ -355,6 +355,10 @@ const hasReferences = (cell: Cell): boolean => cell.formula !== undefined || cel
 function inCell(cell: Cell, reading: (text: string, kind: Kind) => string): Cell {
   const { formula, array, table } = cell;
   if (!hasReferences(cell)) return cell;
+  if (array === undefined && !table) {
+    const now = reading(formula!, 'formula');
+    return now === formula ? cell : { ...cell, formula: now };
+  }
   return {
     ...cell,
     ...(formula !== undefined && { formula: reading(formula, 'formula') }),

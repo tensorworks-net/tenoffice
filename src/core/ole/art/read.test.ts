@@ -82,11 +82,43 @@ test('children of groups are placed in the coordinates around the group', () => 
   expect(found).toMatchObject({ type: 'group', id: '1026', inner: { x: 10, y: 20, width: 100, height: 50 }, children: [{ id: '1027', frame: { x: 10, y: 20, width: 50, height: 25 } }] });
 });
 
+test('children with the anchor of shapes on the page are where that says', () => {
+  const child = shape({ id: 1027, anchor: [30, 40, 20, 10] });
+  const [found] = readDrawings(readShapes(drawing(group([0, 0, 9, 9], GROUP, { id: 1026, anchor: [10, 20, 100, 50] }, child))), host());
+  expect(found).toMatchObject({ type: 'group', children: [{ frame: { x: 30, y: 40, width: 20, height: 10 } }] });
+});
+
+test('an arc that only says where its points are is joined as arcs are', () => {
+  const box = [bytes('i4', -21600, 0), bytes('i4', 21600, 43200), bytes('i4', 0, 0), bytes('i4', 21600, 21600)];
+  const { geometry } = read({ type: 19, props: { pVertices: artArray(8, [...box, ...box, bytes('i4', 0, 21600)]) } });
+  const paths = geometry && 'custom' in geometry ? geometry.custom.paths : [];
+  expect(paths).toHaveLength(2);
+  expect(paths[0]).toMatchObject({ fill: 'none' });
+  expect(paths[1]).toMatchObject({ stroke: false });
+  expect(paths[1]!.commands.map(([name]) => name)).toEqual(['moveTo', 'arcTo', 'lineTo', 'close']);
+});
+
 test('colors of the scheme, of the shape itself and changed ones', () => {
   expect(read({ props: { fillColor: 0x08000004 } }).fill).toEqual({ type: 'solid', color: { theme: 'accent1' } });
   // half as light as the line's color
   expect(read({ props: { fillColor: 0x108001f2, lineColor: 0x0000ff } }).fill)
     .toEqual({ type: 'solid', color: { rgb: 'FF0000', changes: [['gamma', 0], ['shade', 128 / 255], ['invGamma', 0]] } });
+});
+
+test('an extrusion becomes the camera and the material that DrawingML has for old ones', () => {
+  const { scene3d } = read({ props: { f3D: true, fillColor: 0x0000ff } });
+  expect(scene3d).toContain('<a:camera prst="legacyObliqueTopRight"/>');
+  expect(scene3d).toContain('<a:sp3d extrusionH="430200" prstMaterial="legacyMatte">');
+  expect(scene3d).toContain('<a:extrusionClr><a:srgbClr val="FF0000"/></a:extrusionClr>');
+  expect(read({ props: { f3D: false, c3DExtrudeBackward: 5 } }).scene3d).toBeUndefined();
+});
+
+test('the lights of an extrusion are weak, usual or harsh, and the usual ones may be stated', () => {
+  const rig = (props: ArtProps) => /rig="(\w+)"/.exec(read({ props: { f3D: true, ...props } }).scene3d ?? '')?.[1];
+  expect(rig({})).toBe('legacyFlat3');
+  expect(rig({ c3DKeyIntensity: 38_000 / 65_536, c3DAmbientIntensity: 20_000 / 65_536 })).toBe('legacyFlat3');
+  expect(rig({ c3DAmbientIntensity: 8_000 / 65_536 })).toBe('legacyHarsh3');
+  expect(rig({ c3DKeyIntensity: 30_000 / 65_536 })).toBe('legacyNormal3');
 });
 
 test('a color that refers to itself is no endless loop', () => {

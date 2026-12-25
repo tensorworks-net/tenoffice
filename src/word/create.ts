@@ -32,6 +32,15 @@ const SETTINGS: Settings = {
   },
 };
 
+// What the present Word takes a text to look like unless something says otherwise, also in files that do not say.
+export const WORD_DEFAULTS: WordDocument['defaults'] = {
+  character: {
+    font: { latin: '+mn-lt', other: '+mn-lt', eastAsian: '+mn-lt', complex: '+mn-cs' }, size: 12, sizeComplex: 12, kerning: 1, language: 'en-US', languageEastAsian: 'en-US', languageComplex: 'ar-SA',
+    ligatures: 'standardContextual',
+  },
+  paragraph: { spaceAfter: 8, lineSpacing: { multiple: 278 / 240 } },
+};
+
 // Text is one paragraph to a line. `parts` replaces whatever else of the document.
 export function createDocument(content: string | readonly Block[] | RichText = '', parts: Partial<Omit<WordDocument, 'kind' | 'body'>> = {}): WordDocument {
   return {
@@ -40,13 +49,7 @@ export function createDocument(content: string | readonly Block[] | RichText = '
     section: LETTER,
     headers: {},
     styles: TEMPLATE_STYLES,
-    defaults: {
-      character: {
-        font: { latin: '+mn-lt', other: '+mn-lt', eastAsian: '+mn-lt', complex: '+mn-cs' }, size: 12, sizeComplex: 12, kerning: 1, language: 'en-US', languageEastAsian: 'en-US', languageComplex: 'ar-SA',
-        ligatures: 'standardContextual',
-      },
-      paragraph: { spaceAfter: 8, lineSpacing: { multiple: 278 / 240 } },
-    },
+    defaults: WORD_DEFAULTS,
     listDefinitions: {},
     lists: {},
     comments: {},

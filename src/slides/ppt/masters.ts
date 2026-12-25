@@ -1,6 +1,6 @@
-// Masters and layouts. Since 2007 a master in the file has its layouts beside it (roundtrip.ts); for each of them that
-// adds something to the master there is another, "composite" master for older programs, which is passed over here. In
-// older files slides have one of a fixed number of arrangements of placeholders: a layout is made for each that is in
+// Masters and layouts. Since 2007 a master in the file has its layouts beside it (roundtrip.ts), but only with their
+// placeholders. For each of them that adds something to the master there is another, "composite" master, on which older
+// programs find all that is behind such a slide, and we what the layout adds. In older files slides have one of a fixed number of arrangements of placeholders: a layout is made for each that is in
 // use. The title master, a second one for title slides alone, becomes the layout of these.
 import type { Drawing, Frame, ListStyle, Placeholder, Shape } from '../../core/drawing/model.ts';
 import type { Theme } from '../../core/drawing/theme.ts';
@@ -17,7 +17,7 @@ import {
 } from './placeholders.ts';
 import { readFooterDefaults, readRoundTripLayouts, readRoundTripMap, readRoundTripStyles, readRoundTripTheme, readRoundTripTiming } from './roundtrip.ts';
 import { DEFAULT_SCHEME, mapOf, readScheme, themeOf, type Scheme } from './scheme.ts';
-import { readPageShapes, type Deck, type Page } from './shapes.ts';
+import { readPageShapes, type Deck, type Page, type PageShapes } from './shapes.ts';
 import { difference, readStyles, wholeStyle, type Styles } from './styles.ts';
 import { added, stringAt } from './tags.ts';
 import { readAtom, readSlideList, type SlideAtom } from './slide-atom.ts';
@@ -90,8 +90,8 @@ export function readMasters(document: readonly OleRecord[], file: PptFile, deck:
     return id;
   };
 
-  // A composite master is for older programs: a layout, with its master's shapes behind its own. The layout itself is
-  // there, and not among those of the master.
+  // A composite master has its master's shapes, unless the layout hides them, and then the layout's own. The layout is there,
+  // and not among those of the master.
   const composites: { readonly id: number; readonly original: number; readonly list: readonly OleRecord[] }[] = [];
   const kept = main.filter(({ id, list }) => {
     const composite = findRecord(list, T.RoundTripCompositeMasterId), original = composite && originals.get(u32(composite));
@@ -114,13 +114,15 @@ export function readMasters(document: readonly OleRecord[], file: PptFile, deck:
       kind: 'master', styles, scheme, footers, inherited: (placeholder) => styleFor(placeholder, text),
       place: ({ kind, known }) => known ?? { ...kind, ...(kind.type !== 'title' && MASTER_INDEXES[kind.type] && { index: MASTER_INDEXES[kind.type]! }) },
     };
-    const { shapes, background, props } = readPageShapes(list, page, deck);
+    const read = readPageShapes(list, page, deck), { shapes, background, props } = read;
     const { transition } = readShowInfo(list, deck.objects), timing = readRoundTripTiming(list, deck.pictures), found = new Map(readRoundTripLayouts(list, deck.pictures).map(({ instance, layout }) => [instance, layout]));
     for (const composite of composites) {
       if (composite.original !== number) continue;
       const [only] = readRoundTripLayouts(composite.list, deck.pictures);
       if (!only) continue;
-      if (!found.has(only.instance)) found.set(only.instance, only.layout);
+      const taken = new Set(only.layout.shapes.map((shape) => shape.id)), away = (id: number): string => (taken.has(String(id)) ? away(id + APART) : String(id));
+      const whole = readPageShapes(composite.list, { ...page, scheme: readScheme(composite.list) ?? scheme, id: (shape) => away(shape.id) }, deck);
+      found.set(only.instance, withOwn(only.layout, whole, read));
       layoutsOf.set(composite.id, only.instance);
     }
     const master: ReadMaster = { id, scheme, styles, list, props, layouts: new Map(), fixed: found.size > 0 };
@@ -194,6 +196,20 @@ export function readMasters(document: readonly OleRecord[], file: PptFile, deck:
       return { id: arranged(master, atom.geometry, atom.kinds), master };
     },
   };
+}
+
+const APART = 1 << 20;                     // enough for numbers of shapes not to be those of others
+
+const fixed = (shapes: readonly Drawing[]): Drawing[] => shapes.filter(({ placeholder }) => !placeholder);
+const said = (props: ArtProps = {}): string => JSON.stringify(props, (name, value: unknown) => (value instanceof Uint8Array ? value.join() : /^fillRect|^bWMode/.test(name) ? undefined : value));
+
+// The layout with what a composite master shows beyond its master.
+function withOwn(layout: Omit<Layout, 'master'>, whole: PageShapes, master: PageShapes): Omit<Layout, 'master'> {
+  if (fixed(layout.shapes).length) return layout;
+  const theirs = layout.showMasterShapes === false ? [] : fixed(master.shapes), all = fixed(whole.shapes);
+  const other = all.findIndex((shape, i) => shape.type !== theirs[i]?.type), own = other < 0 ? [] : all.slice(other);
+  const { background = said(whole.behind) !== said(master.behind) ? whole.background : undefined } = layout;
+  return { ...layout, ...(background && { background }), ...(own.length && { shapes: [...own, ...layout.shapes] }) };
 }
 
 const MASTER_INDEXES: Readonly<Partial<Record<Placeholder['type'], number>>> = { body: 1, date: 2, footer: 3, slideNumber: 4 };

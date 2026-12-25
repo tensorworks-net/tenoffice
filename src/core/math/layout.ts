@@ -26,6 +26,7 @@ export interface EquationOptions {
   readonly settings?: MathSettings;        // of the document (settings.ts)
   readonly rtl?: boolean;                  // absent: if its first letters are Arabic or Hebrew
   readonly placeholders?: boolean;         // empty parts are shown as squares; default true
+  readonly alt?: string;                   // what it says to those who do not see it; default: its text in UnicodeMath
 }
 
 export interface EquationLayout {
@@ -34,7 +35,7 @@ export interface EquationLayout {
   readonly descent: number;
   readonly scene: Scene;                   // from the top left
   readonly rows: readonly PlacedRow[];     // for the caret, from the top left too (caret.ts)
-  // A formula in a line of text in the pieces that the line may be broken between, if there are several.
+  // If there are several: the lines of one in lines of its own, or what a line of text may be broken between.
   readonly pieces?: readonly EquationPiece[];
 }
 export interface EquationPiece extends Omit<EquationLayout, 'pieces'> {
@@ -45,14 +46,12 @@ export interface EquationPiece extends Omit<EquationLayout, 'pieces'> {
 export function layoutEquation(equation: Equation, options: EquationOptions): EquationLayout {
   const { style, styleOf = () => style, display = false, settings = DEFAULT_SETTINGS, fonts, placeholders = true, width, rtl = isRtl(equation) } = options;
   const env: Env = { fonts, face: faceOf(fonts, settings.font), base: style, styleOf, display, settings, placeholders, ...(width !== undefined && { width }) };
-  const setting: Setting = { env, size: style.size, level: 0, display, cramped: false }, alt = toLinear(equation);
-  if (display) {
-    const justify = equation.paragraph?.justify ?? options.justify ?? settings.justify;
-    return finished(displayLines(equation, setting, { width: width ?? Infinity, justify }), rtl, alt);
-  }
-  const pieces = inlinePieces(equation, setting).map(({ box, gap, breaks }, i) =>
-    ({ ...finished({ ...box, ...lineExtent(box, env.face, style.size) }, rtl, i ? undefined : alt), gap, ...(breaks && { breaks }) }));
-  return pieces.length === 1 ? pieces[0]! : { ...together(pieces, rtl), pieces };
+  const setting: Setting = { env, size: style.size, level: 0, display, cramped: false }, alt = options.alt ?? toLinear(equation);
+  const cut = display ? displayLines(equation, setting, { width: width ?? Infinity, justify: equation.paragraph?.justify ?? options.justify ?? settings.justify })
+    .map((box, i, all) => ({ box, gap: 0, breaks: i < all.length - 1 }))
+    : inlinePieces(equation, setting).map(({ box, ...rest }) => ({ ...rest, box: { ...box, ...lineExtent(box, env.face, style.size) } }));
+  const pieces = cut.map(({ box, gap, breaks }, i) => ({ ...finished(box, rtl, i ? undefined : alt), gap, ...(breaks && { breaks }) }));
+  return pieces.length === 1 ? pieces[0]! : { ...(display ? below : beside)(pieces, rtl), pieces };
 }
 
 function finished(box: Box, rtl: boolean, alt?: string): Omit<EquationLayout, 'pieces'> {
@@ -61,20 +60,30 @@ function finished(box: Box, rtl: boolean, alt?: string): Omit<EquationLayout, 'p
   return { width, ascent, descent, scene, rows };
 }
 
-// The pieces next to each other, for those who do not break lines.
-function together(pieces: readonly EquationPiece[], rtl: boolean): Omit<EquationLayout, 'pieces'> {
+// The pieces as one, for those who do not break lines: next to each other, or as lines.
+function beside(pieces: readonly EquationPiece[], rtl: boolean): Omit<EquationLayout, 'pieces'> {
   const ascent = Math.max(...pieces.map((piece) => piece.ascent)), descent = Math.max(...pieces.map((piece) => piece.descent));
-  const width = pieces.reduce((sum, piece) => sum + piece.gap + piece.width, 0), scene: Scene[number][] = [], rows: PlacedRow[] = [];
+  const width = pieces.reduce((sum, piece) => sum + piece.gap + piece.width, 0);
   let x = 0;
-  for (const piece of pieces) {
-    x += piece.gap;
-    const left = rtl ? width - x - piece.width : x, top = ascent - piece.ascent;
-    scene.push(...piece.scene.map((item): Scene[number] => (item.type === 'group' ? { ...item, transform: [1, 0, 0, 1, left, top] } : item)));
-    rows.push(...piece.rows.map((row) => ({ ...row, x: row.x + left, y: row.y + top })));
-    x += piece.width;
-  }
-  return { width, ascent, descent, scene, rows };
+  const places = pieces.map((piece): Place => {
+    const start = x + piece.gap;
+    x = start + piece.width;
+    return [rtl ? width - x : start, ascent - piece.ascent];
+  });
+  return { width, ascent, descent, ...together(pieces, places) };
 }
+function below(pieces: readonly EquationPiece[]): Omit<EquationLayout, 'pieces'> {
+  const [first] = pieces, width = Math.max(...pieces.map((piece) => piece.width));
+  let y = 0;
+  const places = pieces.map(({ ascent, descent }): Place => [0, (y += ascent + descent) - ascent - descent]);
+  return { width, ascent: first!.ascent, descent: y - first!.ascent, ...together(pieces, places) };
+}
+
+type Place = readonly [x: number, y: number];
+const together = (pieces: readonly EquationPiece[], places: readonly Place[]): Pick<EquationLayout, 'scene' | 'rows'> => ({
+  scene: pieces.flatMap(({ scene }, i) => scene.map((item): Scene[number] => (item.type === 'group' ? { ...item, transform: [1, 0, 0, 1, ...places[i]!] } : item))),
+  rows: pieces.flatMap(({ rows }, i) => rows.map((row) => ({ ...row, x: row.x + places[i]![0], y: row.y + places[i]![1] }))),
+});
 
 const RTL = /[\p{Script=Hebrew}\p{Script=Arabic}\p{Script=Syriac}\p{Script=Thaana}]/u;
 

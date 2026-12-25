@@ -98,7 +98,7 @@ class Reader {
     let first = items.length;
     const last = items.at(-1);
     if (last?.inner) first--;
-    else while (first > 0 && /^(word|structure)$/.test(items[first - 1]!.kind) && (first === items.length || !items[first]!.apart)) first--;
+    else while (first > 0 && belongs(items[first - 1]!) && (first === items.length || !items[first]!.apart)) first--;
     if (!denominator || first === items.length) {
       this.#at = from;
       return false;
@@ -129,13 +129,14 @@ class Reader {
     while (this.#at < this.#end && this.#isWord()) nodes.push(...(scripted ? this.#item() : this.#word()).nodes);
     if (nodes.length) return joined(nodes);
     if (sign !== undefined && (/^[■█Ⓒ□▭¯▁√∛∜]$/u.test(sign) || sign in GROUPS || sign in PHANTOMS || sign in MATRICES || classOf(sign) === 'operator')) return this.#item().nodes;
+    if (token.plain && token.text !== ' ') return [run(this.#take())];
     if (sign === undefined || !STANDS_ALONE.test(sign)) return undefined;
     while (this.#sign !== undefined && STANDS_ALONE.test(this.#sign)) nodes.push(run(this.#take()));
     return joined(nodes);
   }
   #isWord(): boolean {
     const token = this.#tokens[this.#at]!;
-    return token.node ? isStructure(token.node) || (token.node.type === 'run' && token.node.normal === true) : (token.plain === true && token.text !== ' ') || LETTER.test(token.text) || DIGIT.test(token.text);
+    return token.node ? isStructure(token.node) || (token.node.type === 'run' && token.node.normal === true) : !token.plain && (LETTER.test(token.text) || DIGIT.test(token.text));
   }
 
   // ---- items ----
@@ -174,6 +175,12 @@ class Reader {
           : { type: 'limit', position: below ? 'below' : 'above', base: seen(item), limit });
         continue;
       }
+      if (sign === APPLY && item.kind !== 'sign') {
+        this.#at++;
+        this.#skipSpaces();
+        item = this.#structure({ type: 'function', name: seen(item), base: this.#operand() ?? [] });
+        continue;
+      }
       return item;
     }
   }
@@ -202,7 +209,8 @@ class Reader {
   #word(): Item {
     const token = this.#take();
     if (token.node) return { nodes: [token.node], kind: isStructure(token.node) ? 'structure' : 'word' };
-    if (token.plain || !DIGIT.test(token.text)) return { nodes: [run(token)], kind: 'word' };
+    if (token.plain) return { nodes: [run(token)], kind: 'sign' };
+    if (!DIGIT.test(token.text)) return { nodes: [run(token)], kind: 'word' };
     const nodes: MathNode[] = [run(token)];
     for (;;) {
       const next = this.#tokens[this.#at + 1], isPoint = /^[.,]$/.test(this.#sign ?? '') && this.#at + 1 < this.#end && DIGIT.test(next?.text ?? '');
@@ -348,7 +356,12 @@ class Reader {
   #operand(): Row | undefined {
     const token = this.#tokens[this.#at];
     if (this.#at >= this.#end || !token) return undefined;
-    if (token.bracket === undefined || token.plain) return this.#argument(true);
+    if (token.plain) return undefined;
+    if (token.bracket === undefined) {
+      const nodes = this.#argument(true), kind = FRACTIONS[this.#sign as keyof typeof FRACTIONS], items: Item[] = nodes ? [{ nodes, kind: 'word' }] : [];
+      if (nodes && kind) this.#fraction(items, kind); // sin x/2 is that of x/2
+      return items[0]?.nodes;
+    }
     if (token.closes || token.match === undefined) return undefined;
     return token.text === BEGIN ? this.#group().nodes : this.#item().nodes;
   }
@@ -370,6 +383,8 @@ class Reader {
   }
 }
 
+// Whether something is above the bar with what comes after it: but for another fraction, and signs.
+const belongs = ({ nodes: [node], kind, built }: Item): boolean => kind === 'word' || (kind === 'structure' && !(built && node?.type === 'fraction'));
 const STANDS_ALONE = /^[^\s()[\]{}^_/¦⁄∕┬┴▒〖〗├┤│&@■█Ⓒ,;"\\]$/u;
 
 const run = ({ text, look }: Pick<Token, 'text' | 'look'>): MathNode => ({ type: 'run', text, ...look });

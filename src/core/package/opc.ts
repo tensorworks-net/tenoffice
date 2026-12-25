@@ -1,6 +1,6 @@
 // Open Packaging Conventions: the zip of parts, content types and relationships that every OOXML file is.
 import { isFlat, readFlat, writeFlat, type FlatPart } from './flat.ts';
-import { child, elements, parseXml, writeXml, xml, type XmlElement } from './xml.ts';
+import { child, elements, parseXml, writeXml, xml, XmlError, type XmlElement } from './xml.ts';
 import { isZip, readZip, writeZip, type ZipEntry } from './zip.ts';
 
 export interface Relationship {
@@ -43,7 +43,7 @@ export class Package {
       if (entry === types) continue;
       const name = decodeName(`/${entry.name.replace(/^\/+/, '')}`);
       const key = name.toLowerCase();
-      result.#parts.set(key, { name, type: overrides.get(key) ?? defaults.get(extension(key)) ?? '', source: entry });
+      if (!result.#parts.has(key)) result.#parts.set(key, { name, type: overrides.get(key) ?? defaults.get(extension(key)) ?? '', source: entry });
     }
     return result;
   }
@@ -86,8 +86,8 @@ export class Package {
     const key = source.toLowerCase();
     let found = this.#relationships.get(key);
     if (!found) {
-      this.#relationships.set(key, (found = [])); // before they are read: if they are damaged, that is said once, and then there are none
-      for (const element of elements(this.xml(relationshipsOf(source)), 'rel:Relationship')) {
+      this.#relationships.set(key, (found = []));
+      for (const element of this.#relationshipsIn(relationshipsOf(source))) {
         const { Id = '', Type = '', Target = '', TargetMode } = element.attributes;
         const type = Type.slice(Type.lastIndexOf('/') + 1);
         const external = TargetMode === 'External';
@@ -100,6 +100,17 @@ export class Package {
           ...(!common && { uri: Type }),
         });
       }
+    }
+    return found;
+  }
+
+  // Those there are before the first damage, whatever namespace they claim to be of.
+  #relationshipsIn(name: string): readonly XmlElement[] {
+    const data = this.data(name), found: XmlElement[] = [];
+    try {
+      if (data?.length) parseXml(data, { isPiece: (element, parents) => parents.length === 1 && /(^|:)Relationship$/.test(element), take: (element) => found.push(element) });
+    } catch (error) {
+      if (!(error instanceof XmlError)) throw error;
     }
     return found;
   }

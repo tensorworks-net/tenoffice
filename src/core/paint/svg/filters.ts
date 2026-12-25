@@ -62,7 +62,7 @@ export function effectFilters(effects: readonly Effect[], content: Rect): Effect
     if (effect.type === 'innerShadow') {
       next(...silhouette(inverted(result), effect.color, effect, effect.blur / 2), element('feComposite', { operator: 'atop', in2: result }));
     } else if (effect.type === 'softEdge') {
-      next(...blurred([...inverted(result), ...spread(undefined, effect.radius / 2)], effect.radius / 4),
+      next(...blurred([...inverted(result, 8), ...spread(undefined, effect.radius / 2)], effect.radius / 4),
         element('feComposite', { operator: 'out', in: result, in2: 'mask' }));
     }
   }
@@ -93,8 +93,9 @@ const spread = (name: string | undefined, by: number): Element[] => [
   element('feComponentTransfer', {}, [element('feFuncA', { type: 'linear', slope: 10, intercept: 0.5 - 10 * 0.159 })]),
 ];
 
-// Each ends in what the next element takes up. What is translucent counts as inside, or a shadow would lie over all of it.
-const inverted = (name: string): Element[] => [element('feComponentTransfer', { in: name }, [element('feFuncA', { type: 'linear', slope: -8, intercept: 1 })])];
+// Each ends in what the next element takes up. A half transparent place is half outside, and a shadow lies over it as much
+// (as in PowerPoint); with `times` 8 it counts as inside.
+const inverted = (name: string, times = 1): Element[] => [element('feComponentTransfer', { in: name }, [element('feFuncA', { type: 'linear', slope: -times, intercept: 1 })])];
 const blurred = (shape: readonly Element[], deviation: number): Element[] => [...shape, element('feGaussianBlur', { stdDeviation: deviation, result: 'mask' })];
 const silhouette = (shape: readonly Element[], tint: Rgba, offset: { dx: number; dy: number } | undefined, deviation: number): Element[] => [
   ...blurred(offset ? [...shape, element('feOffset', { dx: offset.dx, dy: offset.dy })] : shape, deviation),

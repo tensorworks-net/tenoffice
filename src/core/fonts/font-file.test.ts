@@ -78,6 +78,12 @@ describe('a font file', () => {
     expect(part.advance(7)).toBe(700);
     expect(font().subset([7]).length).toBeLessThan(file.length);
   });
+
+  test('making a subset leaves the font as it is, also one in a Buffer', () => {
+    const [shared] = readFonts(Buffer.from(file)), before = shared!.subset([3, 7]);
+    shared!.subset([1]);
+    expect(shared!.subset([3, 7])).toEqual(before);
+  });
   test('in a WOFF', () => {
     const all = [...tables()], packed = all.map(([, data]) => zlib(data));
     let at = 44 + 20 * all.length;

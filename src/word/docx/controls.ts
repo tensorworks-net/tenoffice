@@ -3,7 +3,7 @@ import { child, elements, xml, type XmlElement } from '../../core/package/xml.ts
 import type { ControlStart, ControlSymbol } from '../model.ts';
 import { fill, fullDate, store } from './bindings.ts';
 import { readCharacter, writeCharacter } from './character.ts';
-import { flag, isOn, property, readProps, text, value, words, writeChildren, type Codec, type Codecs } from './codec.ts';
+import { flag, isOn, property, readProps, single, text, value, words, writeChildren, type Codec, type Codecs } from './codec.ts';
 import { keepRaw, restoreRaw, type ReadContext, type WriteContext } from './context.ts';
 import { isDate, readColor, writeColor } from './values.ts';
 
@@ -131,7 +131,9 @@ export const isControl = (name: string): boolean => name === 'w:sdt' || name in 
 // w:sdt, w:customXml or w:smartTag, and its content, which is for the caller to read.
 export function readControl(element: XmlElement, context: ReadContext): { readonly control: Control; readonly content: XmlElement | undefined } {
   if (element.name !== 'w:sdt') return { control: readProperties(element, context), content: element };
-  return fill(readProperties(element, context), child(element, 'w:sdtContent'), child(child(element, 'w:sdtPr'), 'w:rPr'), context.stores);
+  // Several contents follow one another.
+  const [first, ...more] = elements(element, 'w:sdtContent'), content = first && more.length ? { ...first, children: [first, ...more].flatMap(({ children }) => children) } : first;
+  return fill(readProperties(element, context), content, child(single(element, 'w:sdtPr'), 'w:rPr'), context.stores);
 }
 
 function readProperties(element: XmlElement, context: ReadContext): Control {
@@ -141,7 +143,7 @@ function readProperties(element: XmlElement, context: ReadContext): Control {
     const extra = [...elements(child(element, `${element.name}Pr`))].map((inner) => keepRaw(inner, context)).join('');
     return { type: 'controlStart', kind, element: { name, ...(uri && { uri }) }, ...(extra && { extra }) };
   }
-  const props = readProps<Partial<Control>>(child(element, 'w:sdtPr'), CONTROL as Codecs<Partial<Control>>, context);
+  const props = readProps<Partial<Control>>(single(element, 'w:sdtPr'), CONTROL as Codecs<Partial<Control>>, context);
   return { ...props, type: 'controlStart', kind: props.kind ?? 'richText' };
 }
 

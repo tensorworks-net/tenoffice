@@ -27,6 +27,7 @@ export interface SharedOutput {
 }
 
 export interface OdtTarget extends OdfTarget {
+  readonly inShape?: boolean;              // where no style holds
   readonly shared: SharedOutput;
   readonly look: StyleWriter;              // for the automatic styles of this part
   readonly changes: ChangeWriter;

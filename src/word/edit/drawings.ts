@@ -15,7 +15,7 @@ import { caret, deletion, edited, insertion, piecesIn, rangeOf, textOf, textsIn,
 import { embedAt, embeds, locate, type RichText } from '../../core/text/text.ts';
 import type { Anchor, AnchorPosition, InlineDrawing, WordDocument } from '../model.ts';
 import { roomAt, sectionAt } from './tables/insert.ts';
-import { insertEmbed } from './whole.ts';
+import { insertEmbed, whole } from './whole.ts';
 
 // ---- putting them in ----
 
@@ -147,7 +147,7 @@ export function deleteDrawings(document: WordDocument, selection: DrawingSelecti
   if (!found.length) return undefined;
   const [first] = found, holder = first!.path.slice(0, -1);
   const here = found.filter(({ path }) => samePath(path.slice(0, -1), holder)).map(({ path }) => path.at(-1) as number).sort((a, b) => a - b), text = textOf(document, holder);
-  return { ops: edited(holder, here.flatMap((at) => deletion(text, at, at + 1))), selection: caret(holder, here[0]!) };
+  return whole(document, { ops: edited(holder, here.flatMap((at) => deletion(text, at, at + 1))), selection: caret(holder, here[0]!) });
 }
 
 // ---- in front of each other ----

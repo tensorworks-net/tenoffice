@@ -75,12 +75,13 @@ function endsOf(box: Box): readonly [Box, Box] | undefined {
   const { parent, parameters: { srcNode, dstNode } } = box;
   if (!parent) return undefined;
   const { children } = parent, here = children.indexOf(box), next = children.slice(here + 1).find(isNode) ?? children.find(isNode);
-  const inside = (one: Box | undefined, name: string | undefined): Box | undefined => (one && name ? [one, ...within(one)].find((inner) => inner.name === name) : undefined);
+  const inside = (one: Box | undefined, name: string | undefined): Box | undefined =>
+    (one && name ? [one, ...within(one)].find((inner) => inner.name === name) : undefined);
   const to = inside(next, dstNode) ?? (dstNode ? named(parent, dstNode) : undefined) ?? (next && rootOf(next));
   // The line to a group of a tree comes from the box above, and not from another that has the wanted name.
   const above = parent.algorithm === 'hierChild' && parent.parent ? rootOf(parent.parent) : undefined;
   const before = children.slice(0, here).findLast(isNode) ?? children.findLast(isNode);
-  const from = above ? inside(above, srcNode) ?? above : (srcNode ? named(parent, srcNode) : undefined) ?? before;
+  const from = above ? inside(above, srcNode) ?? above : inside(before, srcNode) ?? (srcNode ? named(parent, srcNode) : undefined) ?? before;
   return from && to && from !== to ? [from, to] : undefined;
 }
 
@@ -110,7 +111,8 @@ function pointsOf(box: Box, other: Box, places: string, sides: boolean): readonl
     // On the outline, on the way to the middle of the other.
     const dx = other.x + other.width / 2 - x - width / 2, dy = other.y + other.height / 2 - y - height / 2, long = Math.hypot(dx, dy) || 1;
     const round = box.shape?.attributes['type'] === 'ellipse' || [...within(box)].some((one) => one.shape?.attributes['type'] === 'ellipse' && one.width === width);
-    const right = dx / (width / 2 || 1), down = dy / (height / 2 || 1), by = 1 / Math.max(1e-9, round ? Math.hypot(right, down) : Math.max(Math.abs(right), Math.abs(down)));
+    const right = dx / (width / 2 || 1), down = dy / (height / 2 || 1);
+    const by = 1 / Math.max(1e-9, round ? Math.hypot(right, down) : Math.max(Math.abs(right), Math.abs(down)));
     return [{ at: [x + width / 2 + dx * by, y + height / 2 + dy * by], away: [dx / long, dy / long] }];
   });
 }

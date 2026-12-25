@@ -1,5 +1,6 @@
 // How the bytes of an RTF file are text: by the code page of the document, or of the font the text is in.
 import { encodingOf } from '../../core/package/codepage.ts';
+import type { FontInfo } from '../model.ts';
 
 // The code pages of \fcharset. 1 is the document's own.
 const CODEPAGES: Readonly<Record<number, number>> = {
@@ -52,5 +53,11 @@ function symbols(bytes: Uint8Array): string {
 // Whether a second byte follows this one.
 export const isTwoByte = (codepage: number): boolean => scriptOfPage(codepage) === 'eastAsian';
 
-// The character sets of fonts that have one, as \fcharset has them: symbols, and for others whatever text there is.
-export const charsetOfFont = (name: string): number => (SYMBOL_FONTS.test(name) ? SYMBOL : 0);
+// The character set to write for a font, as \fcharset has it: that of its document, else symbols for those known to have them.
+// Some documents call a font of letters one of symbols; if RTF did so too, its letters would become symbols.
+const TEXT_FONTS = /^(times|arial|calibri|cambria|courier|helvetica|verdana|tahoma|georgia|aptos|garamond|book antiqua)\b/i;
+export function charsetOfFont(name: string, { charset = '', panose = '' }: FontInfo = {}): number {
+  const own = parseInt(charset, 16);
+  if (own > 1 && (own !== SYMBOL || !(TEXT_FONTS.test(name) || /^0[234]/.test(panose)))) return own;
+  return SYMBOL_FONTS.test(name) ? SYMBOL : 0;
+}

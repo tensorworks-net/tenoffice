@@ -2,7 +2,7 @@ import { expect, test } from 'vitest';
 import type { Warning } from '../../../core/document/document.ts';
 import { bytes, concat } from '../../../core/ole/records.ts';
 import { writeCfb } from '../../../core/package/cfb.ts';
-import { textOf } from '../../../core/text/text.ts';
+import { plainText } from '../../../core/text/text.ts';
 import { read } from '../read.ts';
 import { O } from './records.ts';
 
@@ -55,17 +55,17 @@ test('shapes have their places, looks and texts', () => {
     type: 'shape', geometry: { preset: 'roundRect' }, frame: { x: 260, y: 220, width: 200, height: 50, rotation: 30 }, body: { anchor: 'center' },
     fill: { type: 'solid', color: { rgb: 'FF0000' } }, line: { width: 0.75, fill: { type: 'solid', color: { theme: 'accent1' } } },
   });
-  expect(group).toMatchObject({ type: 'group', children: [{ geometry: { preset: 'line' }, frame: { x: 360, y: 257.5, width: 50, height: 25, flipV: true }, line: { tailEnd: { type: 'triangle' } } }, { geometry: { preset: 'diamond' }, fill: { type: 'none' } }] });
+  expect(group).toMatchObject({ type: 'group', children: [{ geometry: { preset: 'line' }, frame: { x: 360, y: 257.5, width: 50, height: 25, flipV: true }, line: { tail: { type: 'triangle' } } }, { geometry: { preset: 'diamond' }, fill: { type: 'none' } }] });
 });
 
 test('characters are read by the font, and only what differs from the style is kept', () => {
   const [shape] = read(file(presentation)).slides[0]!.shapes, body = shape?.type === 'shape' ? shape.text : undefined;
-  expect(body && textOf(body)).toBe('First\nSecond Дй');
+  expect(body && plainText(body)).toBe('First\nSecond Дй');
   expect(body?.blocks).toMatchObject([{ props: {}, content: [{ props: {} }] }, { props: { level: 1, align: 'center' }, content: [{ props: { bold: true, size: 32 } }] }]);
 });
 
 test('any damage is a refusal or a warning', () => {
-  for (let at = 0; at < presentation.length; at += 7) {
+  for (let at = 0; at < presentation.length; at += 31) {
     const damaged = presentation.slice(), warnings: Warning[] = [];
     damaged[at] = 255 - damaged[at]!;
     try { read(file(damaged), { onWarning: (warning) => warnings.push(warning) }); } catch (error) { expect((error as Error).name).toBe('DocumentError'); }

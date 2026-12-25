@@ -1,5 +1,5 @@
 // Where the cells of a sheet are, in points, as far as the file says it: to turn places of drawings into cells and back.
-import { pointsOfWidth } from '../widths.ts';
+import { pointsOfWidth, USUAL_COLUMN } from '../widths.ts';
 import { MAX_COLUMNS, MAX_ROWS } from '../grid.ts';
 import { axisOf, type Axis } from '../layout/axis.ts';
 import type { CellPoint, Sheet, SheetAnchor } from '../model.ts';
@@ -17,7 +17,7 @@ export class Places {
   readonly #rows: Axis;
 
   constructor({ grid, defaults }: Pick<Sheet, 'grid' | 'defaults'>) {
-    const height = defaults?.rowHeight ?? 15, width = pointsOfWidth(defaults?.columnWidth ?? 8.43);
+    const height = defaults?.rowHeight ?? 15, width = pointsOfWidth(defaults?.columnWidth ?? USUAL_COLUMN);
     this.#rows = axisOf(MAX_ROWS, defaults?.zeroHeight ? 0 : height, grid.rowInfos.map(({ at, count, info }) => [at, count, info.hidden ? 0 : info.height ?? height] as const));
     this.#columns = axisOf(MAX_COLUMNS, width, grid.columnInfos.map(({ at, count, info }) => [at, count, info.hidden ? 0 : info.width === undefined ? width : pointsOfWidth(info.width)] as const));
   }

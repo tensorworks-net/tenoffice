@@ -22,7 +22,8 @@ export function readLooks(colors: XmlElement | undefined, styles: XmlElement | u
       const own = colorsOf.get(label) ?? colorsOf.get(OTHERWISE), look = stylesOf.get(label) ?? stylesOf.get(OTHERWISE);
       const pick = (name: string): Color | undefined => colorAt(child(own, name), index, count, context);
       const { line, fill, effect, font } = readStyle(child(look, 'dgm:style')) ?? {}, scene3d = readScene(look);
-      const colored = <T extends object>(reference: T | undefined, color: Color | undefined): T | undefined => (reference && color ? { ...reference, color } : reference);
+      const colored = <T extends object>(reference: T | undefined, color: Color | undefined): T | undefined =>
+        (reference && color ? { ...reference, color } : reference);
       const style: ShapeStyle = {
         line: colored(line, pick('dgm:linClrLst')) ?? { index: 0 }, fill: colored(fill, pick('dgm:fillClrLst')) ?? { index: 0 },
         effect: colored(effect, pick('dgm:effectClrLst')) ?? { index: 0 },

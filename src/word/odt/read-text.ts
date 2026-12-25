@@ -14,6 +14,7 @@ import { COLUMN_BREAK, isEmpty, isParagraph, paragraph, type Block, type Embed, 
 import type { ControlStart, FieldStart } from '../model.ts';
 import { ChangeReader } from './changes.ts';
 import { withDropCap } from './drop-caps.ts';
+import { END as LAST } from './ends.ts';
 import { readInline } from './read-inline.ts';
 import type { OdtInput } from './context.ts';
 import { readColumns, type PageFlow } from './pages.ts';
@@ -34,21 +35,24 @@ export class TextReader {
   readonly closing: Inline[] = [];         // marks for the end of the paragraph that is being read
   readonly #flow: PageFlow | undefined;
   readonly #base: CharacterProps | undefined;
+  readonly #inShape: boolean;              // where no style holds
   readonly #room: number | undefined;      // how wide the text is, if that is not the page's
   readonly #inline: InlineReader;
   readonly #changes: ChangeReader;
   #prefix: Inline[] = [];                  // marks for the start of the next paragraph
   #look: ParagraphLook | undefined;        // of the paragraph that is being read
+  #character: CharacterProps = {};         // what the last paragraph says for all of its text
   #hidden = 0;
   #depth = 0;
 
   // `base` is formatting that all of the text has from around it: that of a shape.
-  constructor(input: OdtInput, options: { readonly flow?: (blocks: Block[]) => PageFlow; readonly base?: CharacterProps; readonly room?: number } = {}) {
+  constructor(input: OdtInput, options: { readonly flow?: (blocks: Block[]) => PageFlow; readonly base?: CharacterProps | undefined; readonly inShape?: boolean; readonly room?: number } = {}) {
     this.input = input;
     this.#flow = options.flow?.(this.blocks);
     this.#base = options.base;
+    this.#inShape = options.inShape ?? false;
     this.#room = options.room;
-    this.#changes = new ChangeReader(input.shared.changes, (content) => new TextReader(input).read(content));
+    this.#changes = new ChangeReader(input.shared.changes, (content) => { const reader = new TextReader(input); return { ...reader.read(content), character: reader.#character }; });
     this.#inline = new InlineReader({
       span: (name, props) => input.look.span(name, props, this.#look?.below ?? {}),
       eastAsian: (props) => input.look.eastAsian(props),
@@ -64,7 +68,7 @@ export class TextReader {
   // A text ends with a paragraph, behind which only controls may end.
   finish(): RichText {
     const last = this.blocks.findLastIndex(({ type }) => type !== 'controlEnd');
-    if (this.#prefix.length || !isParagraph(this.blocks[last])) this.blocks.splice(last + 1, 0, paragraph(this.#prefix, {}, this.#hidden ? { hidden: true } : undefined));
+    if (this.#prefix.length || !isParagraph(this.blocks[last])) this.blocks.splice(last + 1, 0, last >= 0 && !this.#prefix.length && !this.#hidden ? LAST : paragraph(this.#prefix, {}, this.#hidden ? { hidden: true } : undefined));
     this.#prefix = [];
     return { blocks: this.blocks };
   }
@@ -93,13 +97,14 @@ export class TextReader {
   }
 
   #paragraph(element: XmlElement, list: ListPlace | undefined): void {
-    const { attributes } = element, { look: styles } = this.input, look = styles.look(attributes['text:style-name'] ?? attributes['text:cond-style-name']);
+    const { attributes } = element, { look: styles } = this.input, name = attributes['text:style-name'] ?? attributes['text:cond-style-name'], look = this.#inShape ? styles.inShape(name, this.#base) : styles.look(name);
     const props: Mutable<ParagraphProps> = { ...(look.style !== undefined && { style: look.style }), ...look.props }, before = this.#flow?.enter(look), outer = this.#look;
     if (before === 'page') props.pageBreakBefore = true;
     this.#number(element, look, list, props);
-    let character: CharacterProps = { ...this.#base, ...look.character };
+    let character: CharacterProps = this.#inShape ? look.character : { ...this.#base, ...look.character };
     if (this.#hidden) character = { ...character, hidden: true };
     this.#look = look;
+    this.#character = character;
     styles.begin(character, look);
     const prefix = this.#prefix;
     this.#prefix = [];
@@ -112,7 +117,7 @@ export class TextReader {
     const marker = attributes['loext:marker-style-name'], spans = content.length || marker ? [] : [...elements(element, 'text:span')];
     const mark = marker ? styles.span(marker, character, look.below) : spans[0] ? styles.span(spans[0].attributes['text:style-name'], character, look.below) : character;
     this.#look = outer;
-    const blocks = this.#changes.apply(paragraph(content, props, mark));
+    const blocks = this.#changes.apply(paragraph(content, props, mark), character);
     this.blocks.push(...(look.dropCap && blocks.length === 1 ? withDropCap(blocks[0]!, look, styles) : blocks));
   }
 
@@ -212,7 +217,7 @@ export class TextReader {
   }
 
   nested(base = this.#base, room?: number): TextReader {
-    const reader = new TextReader(this.input, { ...(base && { base }), ...(room && { room }) });
+    const reader = new TextReader(this.input, { base, inShape: this.#inShape, ...(room && { room }) });
     reader.#hidden = this.#hidden;
     reader.#depth = this.#depth + 1;
     return reader;
@@ -286,11 +291,12 @@ export class TextReader {
 
   // The text in a shape or a frame, for core/odf.
   shapeText = (element: XmlElement, style: OdfStyle | undefined, input: OdfInput): ShapeText => {
-    const graphic = graphicOf(style, input), isFrame = element.name === 'draw:text-box', columns = input.styles.properties(style, 'style:graphic-properties').flatMap((layer) => [...elements(layer, 'style:columns')]).at(-1);
-    const { extra: _, ...own } = isFrame ? {} as CharacterProps : readCharacter(input.styles.merged(style, 'style:text-properties'), characterReader(input, undefined, false));
-    const base = isFrame || isEmpty(own) ? undefined : own, body = readBody(graphic, input.styles.attributes(style, 'style:paragraph-properties'), columns);
-    const inset = isFrame && framePadding(graphic) === undefined ? { insetTop: 0, insetRight: 0, insetBottom: 0, insetLeft: 0 } : {};
-    return { text: new TextReader(this.input, base ? { base } : {}).read(element), body: { ...inset, ...body } };
+    const graphic = graphicOf(style, input), isBox = element.name === 'draw:text-box', columns = input.styles.properties(style, 'style:graphic-properties').flatMap((layer) => [...elements(layer, 'style:columns')]).at(-1);
+    const { extra: _, ...own } = isBox ? {} as CharacterProps : readCharacter(input.styles.merged(style, 'style:text-properties'), characterReader(input, undefined, false));
+    const base = isBox || isEmpty(own) ? undefined : own, body = readBody(graphic, input.styles.attributes(style, 'style:paragraph-properties'), columns);
+    const inset = isBox && framePadding(graphic) === undefined ? { insetTop: 0, insetRight: 0, insetBottom: 0, insetLeft: 0 } : {};
+    const chain = input.styles.chain(style), inFrame = isBox && (!chain.length || chain.some(({ automatic }) => !automatic));
+    return { text: new TextReader(this.input, { base, inShape: !inFrame }).read(element), body: { ...inset, ...body } };
   };
 }
 

@@ -2,10 +2,11 @@
 // on the slide.
 import type { Drawing, Frame, Shape } from '../../core/drawing/model.ts';
 import { layoutTable } from '../../core/drawing/paint/table.ts';
-import { grownFrame, intoText, shrinkToFit, textLayout, type TextLayout } from '../../core/drawing/paint/text.ts';
+import { textOutlines } from '../../core/drawing/paint/glyphs.ts';
+import { grownFrame, intoText, paintText, shrinkToFit, textLayout, type TextLayout } from '../../core/drawing/paint/text.ts';
 import { frameInParent, frameMatrix } from '../../core/drawing/geometry/transform.ts';
 import { transformRect } from '../../core/paint/bounds.ts';
-import { multiply, transformPoint, type Matrix, type Rect } from '../../core/paint/scene.ts';
+import { multiply, transformPoint, type Matrix, type PathData, type Rect } from '../../core/paint/scene.ts';
 import { blockCaretAt, blockOffsetAt, blockSelectionRects, type TextPoint } from '../../core/text/layout.ts';
 import { frameOf, resolveDrawing, type Sheet } from '../resolve/index.ts';
 import { Memory } from '../resolve/remember.ts';
@@ -45,6 +46,10 @@ export interface Fitting {
 export const fitting = (environment: SlideEnvironment): Fitting => ({
   ...(environment.presets && { presets: environment.presets }), text: (shape, sheet) => fitText(shape, sheet, environment), shape: (shape, sheet) => fitShape(shape, sheet, environment),
 });
+
+// The outlines of a shape's letters, with its frame on the slide: `letters` of `mergeShapes` in core/drawing/edit.
+export const lettersOf = (shape: Shape, frame: Frame, sheet: Sheet, environment: SlideEnvironment): PathData[] =>
+  textOutlines(paintText(textLayout(resolveDrawing(shape, sheet), environmentOf(shape, sheet, environment), frame), shape.body), environment.fonts);
 
 // ---- where a text is on the slide ----
 

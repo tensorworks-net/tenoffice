@@ -41,8 +41,8 @@ export const mergesOf = memoize((merges: readonly string[]): RangeIndex<CellRang
 export const mergeAt = (sheet: Pick<Sheet, 'merges'>, row: number, column: number): CellRange | undefined =>
   mergesOf(sheet.merges ?? NO_MERGES).at(row, column)[0]?.value;
 
-const lineOptions = ({ calculation }: Workbook, { locale }: SheetEnvironment): LineOptions =>
-  ({ ...(locale && { locale }), ...(calculation.date1904 && { date1904: true }) });
+const lineOptions = ({ calculation, dialect }: Workbook, { locale }: SheetEnvironment): LineOptions =>
+  ({ ...(locale && { locale }), ...(calculation.date1904 && { date1904: true }), ...(dialect === 'opendocument' && { keepsBreaks: true }) });
 
 export function viewOf(workbook: Workbook, index: number, area: CellRange, environment: SheetEnvironment): AreaView {
   const sheet = workbook.sheets[index]!, { grid, view = {} } = sheet, cells = cellsOf(workbook, environment);

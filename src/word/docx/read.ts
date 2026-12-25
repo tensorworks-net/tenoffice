@@ -4,10 +4,10 @@ import { DocumentError, type ReadOptions } from '../../core/document/document.ts
 import { PROPERTY_RELATIONSHIPS, readProperties } from '../../core/document/ooxml-properties.ts';
 import { forPart } from '../../core/drawing/ooxml/context.ts';
 import { readTheme } from '../../core/drawing/ooxml/theme.ts';
-import { OFFICE_THEME } from '../../core/drawing/office-theme.ts';
 import { Package } from '../../core/package/opc.ts';
 import { child, elements, type XmlElement } from '../../core/package/xml.ts';
 import type { RichText } from '../../core/text/text.ts';
+import { WORD_THEME } from '../create.ts';
 import type { Note, NoteSeparators, SectionProps, WordDocument } from '../model.ts';
 import { readBackground } from './background.ts';
 import { readContext, type ReadContext } from './context.ts';
@@ -15,8 +15,8 @@ import { readFonts } from './fonts.ts';
 import { NoteReader, readComments } from './notes.ts';
 import { readNumbering } from './numbering.ts';
 import { Loader, MAIN, PARTS } from './parts.ts';
-import { TextReader, type Shared } from './read-text.ts';
-import { readSection } from './section.ts';
+import { documentOf, TextReader, type Shared } from './read-text.ts';
+import { lastSection, readSection } from './section.ts';
 import { readSettings } from './settings.ts';
 import { readStyles } from './styles.ts';
 
@@ -30,10 +30,11 @@ const BY_FILE: ReadonlySet<string> = new Set(['officeDocument', ...PROPERTY_RELA
 export const read = (data: Uint8Array, options: ReadOptions = {}): WordDocument => readPackage(Package.read(data), options);
 
 export function readPackage(file: Package, options: ReadOptions = {}): WordDocument {
-  const main = file.related('', 'officeDocument') ?? file.names.find((name) => /wordprocessingml\.(document|template)\.main\+xml$|ms-word\.\w+\.macroEnabled\w*\.main\+xml$/.test(file.type(name))) ?? MAIN;
+  const main = file.relationships('').findLast(({ type }) => type === 'officeDocument')?.target ?? file.names.find((name) => /wordprocessingml\.(document|template)\.main\+xml$|ms-word\.\w+\.macroEnabled\w*\.main\+xml$/.test(file.type(name))) ?? MAIN;
   const loader = new Loader(file, main, options.onWarning ?? (() => {}));
-  const root = loader.load(main), body = child(root, 'w:body');
-  if (root?.name !== 'w:document' || !body) throw new DocumentError('damaged', 'There is no document in the file');
+  const loaded = loader.load(main);
+  if (!loaded || !/^(w|mc):/.test(loaded.name)) throw new DocumentError('damaged', 'There is no document in the file');
+  const root = documentOf(loaded), body = child(root, 'w:body')!;
 
   const parts = new Map(Object.entries(PARTS).map(([key, kind]) => [key as keyof typeof PARTS, loader.partOf(kind)]));
   const read = new Set([main, ...parts.values()].flatMap((name) => (name === undefined ? [] : [name.toLowerCase()])));
@@ -63,7 +64,7 @@ export function readPackage(file: Package, options: ReadOptions = {}): WordDocum
     notes[type] = new NoteReader(notesRoot, type, notesContext, shared);
   }
   const reader = new TextReader(root, context, shared);
-  const content = reader.text(body), section = readSection([...elements(body, 'w:sectPr')].at(-1), context);
+  const content = reader.text(body), section = readSection(lastSection(body), context);
   const headers: Record<string, RichText> = {};
   for (const [part, id] of context.stories) {
     const story = loader.load(part);
@@ -73,7 +74,7 @@ export function readPackage(file: Package, options: ReadOptions = {}): WordDocum
     comments, extended: loader.load(parts.get('commentsExtended')), ids: loader.load(parts.get('commentsIds')), extensible: loader.load(parts.get('commentsExtensible')),
   }, commentContext, shared);
 
-  const theme = themeRoot ? readTheme(themeRoot, themeContext) : OFFICE_THEME;
+  const theme = themeRoot ? readTheme(themeRoot, themeContext) : WORD_THEME;
   const separators: NoteSeparators = Object.fromEntries(Object.entries(notes).flatMap(([type, { separators: found }]) => (Object.keys(found).length ? [[type, found]] : [])));
   for (const { id, type, target, uri, external } of file.relationships(main)) {
     if (!external && !REFERRED.has(type) && !read.has(target.toLowerCase())) context.keeper.part(target, { source: MAIN, id, type, ...(uri && { uri }) });

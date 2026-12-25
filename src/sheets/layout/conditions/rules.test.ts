@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import type { ConditionalRule, Scalar } from '../../model.ts';
+import type { ConditionalRule, Scalar, Workbook } from '../../model.ts';
 import { parseRange } from '../../refs.ts';
 import { Calculation } from '../../formula/calculation.ts';
 import { environment, workbookOf } from '../testing.ts';
@@ -21,6 +21,13 @@ test('comparisons with constants', () => {
   expect(marked([1, 5, 9, 'x', undefined], { type: 'cell', operator: 'greaterThan', formulas: ['4'] })).toEqual([1, 2, 3]); // text is more than any number
   expect(marked([1, 5, 9], { type: 'cell', operator: 'between', formulas: ['9', '5'] })).toEqual([1, 2]);
   expect(marked(['Yes', 'no'], { type: 'cell', operator: 'equal', formulas: ['"yes"'] })).toEqual([0]);
+});
+
+test('TRUE is 1 only where the file is an OpenDocument', () => {
+  const book = workbookOf({ cells: { A1: true }, conditions: [{ ranges: 'A1', priority: 1, format: MARK, rule: { type: 'cell', operator: 'equal', formulas: ['1'] } }] });
+  const isMarked = (workbook: Workbook): boolean => conditionsIn(workbook, 0, parseRange('A1')!, { ...environment, cells: new Calculation(workbook) })?.(0, 0, true) !== undefined;
+  expect(isMarked(book)).toBe(false);
+  expect(isMarked({ ...book, dialect: 'opendocument' })).toBe(true);
 });
 
 test('formulas are read as from the first cell of the range', () => {

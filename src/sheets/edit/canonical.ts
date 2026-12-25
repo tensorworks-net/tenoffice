@@ -13,7 +13,8 @@ import { BASE, type Id } from '../../core/edit/sequence.ts';
 import { referencesIn, withReferences, type Reference } from '../formula/references.ts';
 import { MAX_COLUMNS, MAX_ROWS } from '../grid.ts';
 import {
-  areaName, areaOf, bounds, parseArea, parseRange, parseRanges, prefixName, rangeName, rangeOf, sameName, type Area, type Place,
+  areaName, areaOf, bounds, parseArea, parseRange, parseRanges, placeOf, prefixName, rangeName, rangeOf, sameName, type Area,
+  type Place,
 } from '../refs.ts';
 import type { Axis } from './axis.ts';
 
@@ -177,12 +178,12 @@ function shownArea(
   }
   if (top < 0 || left < 0 || bottom < 0 || right < 0) return undefined;
   if (top === from.row && left === from.column && bottom === to.row && right === to.column) return area as Area;
-  const first = at(from, top, left);
-  return area.to ? { ...(whole && { whole }), from: first, to: at(to, bottom, right) } : { from: first };
+  const first = placeOf(top, left, from.fixedRow, from.fixedColumn);
+  if (!area.to) return { from: first };
+  const last = placeOf(bottom, right, to.fixedRow, to.fixedColumn);
+  return whole ? { whole, from: first, to: last } : { from: first, to: last };
 }
 
-const at = ({ fixedRow, fixedColumn }: Corner, row: number, column: number): Place =>
-  fixedRow || fixedColumn ? { row, column, ...(fixedRow && { fixedRow }), ...(fixedColumn && { fixedColumn }) } : { row, column };
 
 const isFixed = ({ from, to = from, whole }: CanonicalArea): boolean =>
   [from, to].every(({ fixedRow, fixedColumn }) => (fixedRow || whole === 'columns') && (fixedColumn || whole === 'rows'));

@@ -61,6 +61,14 @@ describe('pasting', () => {
     expect(result.grid.column(3)).toEqual({ width: 20, custom: true });
     expect(cellsOf(result)).toMatchObject({ D1: { value: 1, format: bold }, D2: 2 });
   });
+  test('merged cells it covers are merged no longer, and into one it goes at its first cell', () => {
+    const merged = workbook([sheet('S', { A1: 1, B1: 2, A2: 3, D1: 'x' }, { merges: ['D1:E2'] })]);
+    const over = copied(merged, at('A1:B2'), at('D1')), into = copied(merged, at('A1'), at('D1:E2'), { what: 'values' });
+    expect(over.merges).toEqual([]);
+    expect(cellsOf(over)).toMatchObject({ D1: 1, E1: 2, D2: 3 });
+    expect(into.merges).toEqual(['D1:E2']);
+    expect(Object.keys(cellsOf(into))).toEqual(['A1', 'B1', 'D1', 'A2']);
+  });
   test('nothing over the end of the sheet or into a part of an array formula', () => {
     const array = workbook([sheet('S', { A1: 1, A2: 2, C1: { formula: 'A1:A2', array: 'C1:C2' } })]);
     expect(paste(book, at('XFD1'), copy(book, at('A1:B1'))!).ops).toEqual([]);

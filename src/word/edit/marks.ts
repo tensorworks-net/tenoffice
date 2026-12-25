@@ -11,6 +11,7 @@ import { linkOf } from '../fields/instruction.ts';
 import type { BookmarkEnd, BookmarkStart, FieldStart, WordDocument } from '../model.ts';
 import { cellsIn, contentPath, rangesOf, selectedCells } from './cells.ts';
 import { builtInStyle } from './context.ts';
+import { whole } from './whole.ts';
 
 // ---- markers ----
 
@@ -82,7 +83,7 @@ export function setLink(document: WordDocument, selection: TextSelection, link: 
   if (there?.field) {
     if (link) return { ops: [{ path: [...there.path, there.field.start, 'instruction'], set: hyperlinkInstruction(link) }], selection };
     const off = formatRanges(document, [there], ({ props }) => (isStyled(props) ? { style: null } : {}));
-    return { ops: [...off, ...edited(there.path, [{ at: there.field.start, delete: 1 }, { at: there.field.end, delete: 1 }])], selection: moveBack(selection, there.field) };
+    return whole(document, { ops: [...off, ...edited(there.path, [{ at: there.field.start, delete: 1 }, { at: there.field.end, delete: 1 }])], selection: moveBack(selection, there.field) });
   }
   if (!link) {
     const ranges = there ? [there] : rangesOf(document, selection);

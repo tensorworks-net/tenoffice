@@ -14,6 +14,14 @@ interface Tree {
   readonly stem?: number;                  // where the line to a group is, if not in the middle of its boxes
 }
 
+// What the boxes of a tree take that nothing makes smaller.
+export function treeSize(box: Box): { readonly width: number; readonly height: number } | undefined {
+  const { boxes } = lay(box);
+  if (!boxes.length) return undefined;
+  const { left, top, right, bottom } = bounds(boxes);
+  return { width: right - left, height: bottom - top };
+}
+
 export function placeTree(box: Box): Overflow {
   const { boxes } = lay(box);
   if (!boxes.length) return 1;
@@ -23,7 +31,7 @@ export function placeTree(box: Box): Overflow {
     [one.x, one.y] = [(one.x - left) * fits + x, (one.y - top) * fits + y];
     shrink(one, fits);
   }
-  for (const one of [box, ...within(box)]) if (isTree(one) || isLine(one)) scaleValues(one, fits);
+  for (const one of [box, ...within(box)]) if (isTree(one) || isLine(one)) { scaleValues(one, fits); one.shrunk *= fits; }
   settle(box, 0, 0);
   return fits;
 }

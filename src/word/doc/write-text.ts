@@ -4,7 +4,9 @@ import type { CharacterProps, Hyperlink, ParagraphProps } from '../../core/text/
 import { isParagraph, type Embed, type Inline, type RichText } from '../../core/text/text.ts';
 import type { Drawing } from '../../core/drawing/model.ts';
 import { equal } from '../../core/equal.ts';
-import type { BookmarkStart, ClearingBreak, ControlStart, FieldStart, InlineDrawing, MathEmbed, Note, PermissionStart, Ruby, SectionProps, Separator, Table } from '../model.ts';
+import type {
+  BookmarkStart, ClearingBreak, ControlStart, FieldStart, InlineDrawing, MathEmbed, Note, PermissionStart, Ruby, SectionProps, Separator, Table, WordDocument,
+} from '../model.ts';
 import { Bytes } from './bytes.ts';
 import { writeCharacter, type RawCharacter } from './character.ts';
 import type { WriteContext } from './context.ts';
@@ -54,6 +56,7 @@ const DRAWINGS = 'Drawings in notes, comments and text boxes';
 const HUGE = 0x6646, STYLE = 0x4600, NO_PRLS = new Uint8Array();
 
 export class TextWriter {
+  readonly document: WordDocument;
   readonly context: WriteContext;
   readonly data: Bytes;                    // the Data stream
   readonly stories: Readonly<Record<StoryName, Story>>;
@@ -69,7 +72,8 @@ export class TextWriter {
   readonly #looks = new WeakMap<CharacterProps, Uint8Array>();
   readonly #same = new Map<string, Uint8Array>();
 
-  constructor(context: WriteContext, data: Bytes, stories: Readonly<Record<StoryName, Story>>, drawings: DrawingsWriter) {
+  constructor(document: WordDocument, context: WriteContext, data: Bytes, stories: Readonly<Record<StoryName, Story>>, drawings: DrawingsWriter) {
+    this.document = document;
     this.context = context;
     this.data = data;
     this.stories = stories;

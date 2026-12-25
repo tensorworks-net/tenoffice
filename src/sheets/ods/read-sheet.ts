@@ -15,6 +15,7 @@ import { widthOfPoints } from '../widths.ts';
 import type { FormatReader } from './formats.ts';
 import type { Books } from './books.ts';
 import { linkOf } from './links.ts';
+import { spreadBorders } from './merged-borders.ts';
 import { USUAL_HEIGHT, USUAL_WIDTH } from './places.ts';
 import { RangeCollector } from './ranges.ts';
 import { plainOf, type TextReader } from './texts.ts';
@@ -327,7 +328,7 @@ export class SheetReader {
       }
       return cells;
     });
-    return { grid: edits.length ? grid.edited({ cells: edits }) : grid, defaults: { rowHeight, columnWidth } };
+    return { grid: spreadBorders(edits.length ? grid.edited({ cells: edits }) : grid, this.merges, this.#styles), defaults: { rowHeight, columnWidth } };
   }
 
   // Formats that go from a row down to the end of the sheet become those of the columns; the cells above get the format that

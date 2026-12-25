@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest';
 import { embedded, paragraph, run, type Embed } from '../../../core/text/text.ts';
+import { validate } from '../check.ts';
 import { at, caretIn, document, done, table, tableIn } from '../testing.ts';
 import { tab } from '../keys.ts';
 import { deleteTable, insertTable, splitTable, tableToText, textToTable } from './insert.ts';
@@ -22,6 +23,11 @@ test('lines with tabs become rows, and the other way around', () => {
   expect(after.text).toBe('[a|b / c|]\nd');
   expect(done(after.document, tableToText(after.document, at(after.document, '|a'))).text).toBe('a\tb\nc\t\nd');
   expect(done(after.document, tableToText(after.document, at(after.document, '|a'), '\n')).text).toBe('a\nb\nc\n\nd');
+});
+
+test('a cell that begins with a table is not joined to the one before', () => {
+  const inner = table([['b']]), start = document([table([['a', { blocks: [inner, paragraph('c')] }, 'd']])]), after = done(start, tableToText(start, at(start, '|a')));
+  expect([after.text, validate(after.document)]).toEqual(['a\n[b]\nc\td\n', []]);
 });
 
 test('paragraphs in so many columns', () => {

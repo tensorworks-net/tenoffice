@@ -277,6 +277,32 @@ describe('spaces at the end', () => {
   });
 });
 
+describe('an object in several pieces', () => {
+  const piece = (width: number, rest = {}) => ({ width, ascent: 8, descent: 2, ...rest });
+  const formula = (pieces: ReturnType<typeof piece>[], rest = {}): LayoutInline =>
+    ({ embed, style, width: 0, ascent: 8, descent: 2, pieces, ...rest });
+  const widths = ({ lines }: ParagraphLayout) => lines.map(({ fragments }) => fragments.map(({ width }) => width));
+
+  test('is broken between them, in parts of the one place it has', () => {
+    const result = layout([{ text: 'ab ', style }, formula([piece(20), piece(30, { gap: 2 }), piece(40, { gap: 2 })]), { text: ' c', style }], 70);
+    expect(result.lines.map(({ start, end }) => [start, end])).toEqual([[0, 3 + 2 / 3], [3 + 2 / 3, 6]]);
+    expect(result.lines[0]!.fragments.map(({ x }) => x)).toEqual([0, 15, 37]);
+    expect(result.lines[1]!.fragments[0]).toMatchObject({ x: 0, width: 40 });
+    expect(layoutParagraph(result.paragraph, { fonts, width: 70, from: 3 + 2 / 3 }).lines[0]!.fragments[0]!.width).toBe(40);
+  });
+  test('and where they say so', () => {
+    const result = layout([formula([piece(20, { breaks: true }), piece(30)])]);
+    expect(widths(result)).toEqual([[20], [30]]);
+    expect(result.lines[0]!.ends).toBe('line');
+  });
+  test('goes its own way in text of the other direction', () => {
+    const xs = (rest: object, rtl: boolean) =>
+      layout([formula([piece(20), piece(30, { gap: 2 })], rest)], 100, { rtl }).lines[0]!.fragments.map(({ width, x }) => [width, x]);
+    expect(xs({}, true)).toEqual([[20, 48], [30, 70]]);
+    expect(xs({ rtl: true }, false)).toEqual([[30, 0], [20, 32]]);
+  });
+});
+
 describe('height', () => {
   const spaced = (lineSpacing: LayoutParagraph['lineSpacing'], gap = 0) => {
     const { height, baseline } = layoutParagraph(para('a', { lineSpacing }), { fonts: fixedFonts(gap), width: 100 }).lines[0]!;
@@ -301,6 +327,11 @@ describe('height', () => {
     const [, raised] = layout([{ text: 'a', style },
       { text: 'b', style: { ...style, shift: { raise: 4, scale: 0.5 } } }]).lines[0]!.fragments;
     expect(raised).toMatchObject({ baseline: 4, width: 2.5, font: { size: 5 } });
+  });
+  test('superscript does not make the line higher if it is to stay within it', () => {
+    const line = (withinLine: boolean) => layout([{ text: 'a', style },
+      { text: 'b', style: { ...style, shift: { raise: 6, scale: 0.5, withinLine } } }]).lines[0]!;
+    expect([false, true].map((within) => [line(within).height, line(within).fragments[1]!.baseline])).toEqual([[12, 4], [10, 4]]);
   });
 });
 

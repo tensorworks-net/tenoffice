@@ -3,7 +3,7 @@
 // different without having been edited, for the numbers in it are counted from the start of the document; its `stamp`
 // is what they come to, and tells whether what is remembered is still good.
 import type { Rgba } from '../../core/color.ts';
-import type { Presets } from '../../core/drawing/geometry/presets.ts';
+import type { Painters } from '../../core/drawing/paint/load.ts';
 import type { Shape } from '../../core/drawing/model.ts';
 import type { Fonts } from '../../core/fonts/fonts.ts';
 import { solid } from '../../core/paint/scene.ts';
@@ -22,11 +22,10 @@ import { sectionsOf, type Sections } from './sections.ts';
 import { linkedBoxes } from './shapes.ts';
 import { verticalOf } from './turn.ts';
 
-export interface SourceOptions {
+export interface SourceOptions extends Painters {
   readonly fonts: Fonts;
   readonly markup: Markup;
   readonly fieldCodes: boolean;
-  readonly presets?: Presets;
   readonly hyphenate?: LayoutParagraph['hyphenate'];
 }
 
@@ -278,7 +277,7 @@ class Formatter {
     uprightAround: boolean): TableFormat {
     const resolved = resolveTable(this.sheet.document, table, around), rtl = resolved.props.rtl === true, { markup } = this.options;
     return {
-      kind: 'table', table, props: resolved.props,
+      kind: 'table', table, props: resolved.props, ...(around && { nested: true }),
       rows: resolved.rows.map((row, r) => ({
         props: isShown(row.props, markup) ? row.props : { ...row.props, hidden: true },
         cells: row.cells.map((cell, c): CellFormat => {

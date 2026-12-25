@@ -136,6 +136,13 @@ test('three colors are mixed evenly by their numbers', () => {
   expect(fill?.type === 'linear' && fill.stops.map(({ at }) => at)).toEqual([0, 0.5, 1]);
 });
 
+test('two colors, there and back, mix light on both ways', () => { // measured in tdf154858.pptx
+  const stops = ['00B050', 'FFC000', '00B050'].map((rgb, i) => ({ at: i / 2, color: { rgb } }));
+  const fill = paths(paint(shape({ fill: { type: 'gradient', angle: 0, stops } })))[0]!.fill;
+  const red = (at: number): number => (fill?.type === 'linear' ? fill.stops.reduce((best, stop) => (Math.abs(stop.at - at) < Math.abs(best.at - at) ? stop : best)).color[0] : NaN);
+  expect([0, 0.25, 0.5, 0.75, 1].map((at) => Math.round(red(at)))).toEqual([0, 188, 255, 188, 0]);
+});
+
 test('a round gradient whose focus has a size, or is far outside, is made of ellipses', () => {
   const stops = [{ at: 0, color: { rgb: '000000' } }, { at: 0.25, color: { rgb: '404040' } }, { at: 1, color: { rgb: 'FFFFFF' } }];
   const ringsOf = (left: number, top: number, bottom: number) => {
@@ -288,6 +295,17 @@ test('links have their own color, or that of the text', () => {
   expect([link(), link('text')].map((inline) => 'style' in inline && inline.style.fill)).toEqual([solid(resolveColor({ theme: 'hlink' }, environment.colors)), solid([255, 0, 0, 1])]);
 });
 
+test("letters that the theme names no font for have that of their language's script", () => { // the title of tdf98603.pptx
+  const body = { latin: 'Aptos', eastAsian: '', complex: '', scripts: { Hebr: 'Arial', Jpan: 'Yu Gothic', Hant: 'PMingLiU' } };
+  const font = (language?: string) => {
+    const [first] = shapeParagraphs(richText([paragraph([run('x', { ...(language && { language }) })])]), { styles: [] }, { ...environment, theme: { ...OFFICE_THEME, minor: body } })[0]!.paragraph.inlines;
+    return first && 'style' in first && first.style.font;
+  };
+  expect(['he-IL', 'ja-JP', 'zh-TW', 'en-US', undefined].map(font)).toEqual([
+    { latin: 'Aptos', complex: 'Arial' }, { latin: 'Aptos', eastAsian: 'Yu Gothic' }, { latin: 'Aptos', eastAsian: 'PMingLiU' }, { latin: 'Aptos' }, { latin: 'Aptos' },
+  ]);
+});
+
 test('a picture for a bullet keeps its shape', () => {
   const [first] = shapeParagraphs(richText([paragraph([run('x')], { bullet: { type: 'picture', picture: 'a' } })]), { styles: [asListStyle({ size: 10 })] }, { ...environment, images: () => ({ width: 5, height: 20 }) });
   expect(first!.paragraph.label).toMatchObject({ width: 2, height: 8 });
@@ -340,6 +358,13 @@ test('the fills and borders of a table throw one shadow, its texts none', () => 
   const shadowed = paint(table({ effects, style: DEFAULT_TABLE_STYLE })).filter((item) => item.type === 'group' && item.effects?.length);
   expect(shadowed).toMatchObject([{ effects: [{ type: 'shadow', dx: 10, color: [255, 0, 0, 1] }] }]);
   expect(flat(shadowed).map(({ type }) => type)).not.toContain('text');
+});
+
+test('a translucent body with beveled edges is shaded as an opaque one', () => {
+  const effects = { innerShadow: { color: { rgb: '000000' }, blur: 5, distance: 4, direction: 225 } } as const, fill = { type: 'solid', color: { rgb: 'FF0000', changes: [['alpha', 0.4]] } } as const;
+  const items = paint(shape({ fill, effects, scene3d: '<a:sp3d xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:bevelT w="25400"/></a:sp3d>' }));
+  const [body] = items.flatMap((item) => (item.type === 'group' ? item.items : [])).flatMap((item) => (item.type === 'group' ? item.items : []));
+  expect(body).toMatchObject({ opacity: 0.4, items: [{ fill: { color: [255, 0, 0, 1] } }], effects: [{ blur: 2 }, { blur: 2 }, { type: 'innerShadow', blur: 5 }] });
 });
 
 test('beveled edges are not soft', () => {

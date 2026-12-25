@@ -69,6 +69,14 @@ test('pages are numbered through all sheets', () => {
   expect(all.map(({ scene }) => wordsIn(scene).join(''))).toEqual(['1/2Sheet1x', '2/2Sheet3x']);
 });
 
+test('a sheet that is not to be printed is left out, unless it is asked for', () => {
+  const [first] = workbookOf({ cells: { A1: 'one' } }).sheets, book = workbookOf({ cells: { A1: 'two' } });
+  const both = { ...book, sheets: [{ ...first!, page: { skip: true } }, ...book.sheets] };
+  const wordsOf = (only?: readonly number[]) => [...pages(both, environment, only)].map(({ scene }) => wordsIn(scene).join());
+  expect(wordsOf()).toEqual(['two']);
+  expect(wordsOf([0])).toEqual(['one']);
+});
+
 test('there is a page even if there is nothing to print', () => {
   expect(print({})).toHaveLength(1);
 });

@@ -83,6 +83,13 @@ describe('the handle', () => {
   });
 });
 
+test('whole rows leave the heights alone', () => {
+  const grid = sheet('S', { A1: 1 }).grid.edited({ rows: { height: 40 }, at: 0, count: 1 }), tall = workbook([{ ...sheet('S'), grid }]);
+  const result = after(tall, fill(tall, at('1:2'), 'down')).sheets[0]!;
+  expect(cellsOf(result)).toEqual({ A1: 1, A2: 1 });
+  expect(result.grid.row(1)?.height).toBeUndefined();
+});
+
 test('down, right and up from the edge of a selection', () => {
   const book = workbook([sheet('S', { A1: '=B1', A3: 'z' })]);
   expect(cellsOf(after(book, fill(book, at('A1:A3'))).sheets[0]!)).toEqual({ A1: '=B1', A2: '=B2', A3: '=B3' });

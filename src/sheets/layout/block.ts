@@ -16,13 +16,14 @@ export interface TextBlock {
 
 export interface BlockOptions {
   readonly width?: number;                 // where lines are broken. Absent: only where the text says so
+  readonly wrap?: boolean;                 // false: lines are aligned in the width, but not broken
   readonly align?: 'left' | 'center' | 'right' | 'justify' | 'distributed';
   readonly justifyLast?: boolean;
   readonly paint?: Paint;                  // the color that a number format asks for
 }
 
 export function textBlock(text: string | RichText, look: Look, looks: Looks, options: BlockOptions = {}): TextBlock {
-  const { fonts } = looks, { width, align = 'left', justifyLast = align === 'distributed', paint } = options;
+  const { fonts } = looks, { width, wrap = width !== undefined, align = 'left', justifyLast = align === 'distributed', paint } = options;
   const base = paint ? { ...look.text, fill: paint } : look.text;
   const rtl = look.rtl ?? readsRightToLeft(typeof text === 'string' ? text : plainText(text));
   const stretches = align === 'justify' || align === 'distributed';
@@ -30,7 +31,7 @@ export function textBlock(text: string | RichText, look: Look, looks: Looks, opt
   let top = 0, widest = 0;
   for (const inlines of paragraphsOf(text, base, looks)) {
     const paragraph: LayoutParagraph = {
-      inlines: stretches && justifyLast ? [...inlines, { text: '\v', style: base }] : inlines, mark: base, rtl, wrap: width !== undefined,
+      inlines: stretches && justifyLast ? [...inlines, { text: '\v', style: base }] : inlines, mark: base, rtl, wrap,
       align: stretches ? 'justify' : align satisfies Alignment, compatibility: { lineHeight: 'cells', expandBrokenLines: true, trailingSpaces: 'hang' },
     };
     const layout = layoutParagraph(paragraph, { fonts, width: room });

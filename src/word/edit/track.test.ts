@@ -8,6 +8,7 @@ import { insertControl } from './controls.ts';
 import { formatParagraphs, formatText } from './format.ts';
 import { acceptRevisions, nextRevision, rejectRevisions, revisionsAt, revisionsIn } from './revisions.ts';
 import { insertSectionBreak, setOrientation } from './sections.ts';
+import { sort } from './sort.ts';
 import { deleteColumns, deleteRows, insertColumns, insertRows, moveRows } from './tables/rows.ts';
 import { deleteTable, insertTable, tableToText, textToTable } from './tables/insert.ts';
 import { mergeCells } from './tables/merge.ts';
@@ -114,6 +115,20 @@ test('of a control of which only one end has been accepted, both stay', () => {
   const after = track(start, select(['body'], 1, 4), deleteSelection(start, select(['body'], 1, 4))).document;
   expect([shown(after), validate(after)]).toEqual(['a<controlStart><controlEnd>c', []]);
   expect(shown(applyAll(after, acceptRevisions(after, select(['body'], 0, 0)).ops))).toBe('ac');
+});
+
+test('a mark of one\'s own stays while text of others needs it', () => {
+  const start = document([paragraph([run('note')], {}, { inserted: ann }), table([['a']]), paragraph('b')]);
+  const after = track(start, select(['body'], 0, 6), deleteSelection(start, select(['body'], 0, 6))).document;
+  expect([shown(after), validate(after)]).toEqual(['note\n[a]\nb', []]);
+  expect(shown(applyAll(after, acceptRevisions(after, select(['body'], 0, 0)).ops))).toBe('b');
+});
+
+test('sorted paragraphs leave none behind at the end', () => {
+  for (const text of ['c\nd\na', 'd\nb\nc', 'c\n\na']) {
+    const start = document(text), selection = select(['body'], 0, text.length);
+    check(start, selection, sort(start, selection, [{}]));
+  }
 });
 
 test('cells that are merged are not recorded', () => {

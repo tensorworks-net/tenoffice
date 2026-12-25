@@ -1,11 +1,11 @@
 // Pictures, shapes and charts over the cells. They are held by cells, and so move and grow with them.
-import { paintChart } from '../../core/chart/paint/paint.ts';
 import { sizeOf } from '../../core/drawing/edit/media.ts';
 import type { ColorContext } from '../../core/color.ts';
 import type { Chart } from '../../core/chart/model.ts';
 import type { Drawing, Frame } from '../../core/drawing/model.ts';
 import { paintDrawing } from '../../core/drawing/paint/drawing.ts';
 import type { DrawingEnvironment } from '../../core/drawing/paint/environment.ts';
+import { paintingWith } from '../../core/drawing/paint/load.ts';
 import { asListStyle, shapeParagraphs } from '../../core/drawing/paint/paragraphs.ts';
 import type { CharacterProps } from '../../core/text/properties.ts';
 import { type Rect, type Scene } from '../../core/paint/scene.ts';
@@ -74,9 +74,9 @@ export const drawingEnvironment = (workbook: Workbook, environment: SheetEnviron
   makeEnvironment(workbook.theme, workbook.media, looksOf(workbook, environment.fonts).colors, environment);
 
 const makeEnvironment = memoize((theme: Workbook['theme'], media: Workbook['media'], colors: ColorContext, environment: SheetEnvironment): DrawingEnvironment => {
-  const { fonts, presets, images = (id: string) => sizeOf(media[id]) } = environment;
+  const { fonts, images = (id: string) => sizeOf(media[id]) } = environment;
   const own: DrawingEnvironment = {
-    fonts, theme, colors, images, ...(presets && { presets }),
+    fonts, theme, colors, images, ...paintingWith(environment, media),
     paragraphs: (text, { defaults, box, colors }) =>
       shapeParagraphs(text, { styles: [FORMAT_TEXTS, asListStyle(defaults)], box }, colors ? { ...own, colors } : own),
   };
@@ -111,7 +111,7 @@ export function paintDrawings(
     const now = withCellTexts(drawing, context, texts), control = item.control === undefined ? undefined : controlState(item, frame.height, looks, context);
     const state = JSON.stringify([texts, control]), known = painted.get(drawing);
     if (known && known.by === by && known.state === state && sameFrame(known.frame, frame) && charts.every((chart, i) => chart === known.charts[i])) return known.scene;
-    const chart: DrawingEnvironment['chart'] = (value, width, height, given) => paintChart(withCells(value, context), width, height, { ...given, formatNumber });
+    const chart: DrawingEnvironment['chart'] = (value, width, height, given) => environment.charts?.(withCells(value, context), width, height, { ...given, formatNumber }) ?? [];
     const over = control && paintControl(now, control, frame, looks), { hidden: _, ...shown } = now;
     const under = over && shown.type === 'shape' ? { ...shown, text: { blocks: [] } } : control ? shown : now;
     const scene = [...paintDrawing(under, { ...by, chart }, frame), ...(over ?? [])];

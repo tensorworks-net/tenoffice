@@ -1,4 +1,5 @@
 import { expect, test } from 'vitest';
+import { readDepth } from './depth.ts';
 import type { Drawing, Shape } from '../../drawing/model.ts';
 import { paragraph, richText, run } from '../../text/text.ts';
 import { fromEmu } from '../../units.ts';
@@ -7,6 +8,7 @@ import { ArtPictures, ArtPictureStore, patternBits } from './blips.ts';
 import { bitsOfPattern, patternBitmap, presetOfPattern } from './patterns.ts';
 import { readDrawings, type ArtHost } from './read.ts';
 import { readShape, readShapes } from './shapes.ts';
+import { fillOf } from './properties-of.ts';
 import { ArtNumbers, writeDrawings, writeGroupContainer, writeSingle, type ArtWriteHost } from './write.ts';
 import { writeGraphic } from '../../drawing/ooxml/drawing.ts';
 import { xml } from '../../package/xml.ts';
@@ -51,6 +53,35 @@ const full: Shape = {
 
 test('a shape is read as it was written', () => {
   expect(again([full]).drawings).toEqual([full]);
+});
+
+test('the depth of old shapes comes back', () => {
+  const color = 0x0000ff;
+  for (const props of [{}, { c3DSkewAngle: -45, c3DKeyX: -50_000 }, { c3DSkewAmount: 0, c3DExtrudeBackward: 100_000 }, { c3DSkewAngle: 90, fc3DMetallic: true }, { c3DRenderMode: 1, c3DXRotationAngle: 25, c3DYRotationAngle: -25 },
+    { fc3DParallel: false }, { fc3DParallel: false, c3DXViewpoint: 0, c3DYViewpoint: 1_250_000, fc3DUseExtrusionColor: true, c3DExtrusionColor: color, c3DSpecularAmt: 1 }]) {
+    const scene3d = readDepth({ f3D: true, fillColor: color, ...props }, () => undefined);
+    expect(again([{ ...full, scene3d }]).drawings[0]).toMatchObject({ scene3d });
+  }
+});
+
+test('colors that come back the way they went are written with a focus', () => {
+  const [red, blue] = [{ rgb: 'FF0000' }, { rgb: '0000FF' }], fill = { type: 'gradient', angle: 90, stops: [{ at: 0, color: blue }, { at: 0.4, color: red }, { at: 1, color: blue }] } as const;
+  expect(again([{ ...full, fill }]).drawings[0]).toMatchObject({ fill });
+  expect(fillOf(fill, { pictures: new ArtPictureStore({}), colors: {} })).toMatchObject({ fillColor: 0xff0000, fillBackColor: 0x0000ff, fillFocus: 40 });
+});
+
+test('text stands as it did in shapes that are mirrored or turned', () => {
+  const seen = (frame: Partial<typeof FRAME & { rotation: number; flipV: boolean; flipH: boolean }>, rotation?: number) => {
+    const [found] = again([{ type: 'shape', id: '1', geometry: { preset: 'homePlate' }, frame: { ...FRAME, ...frame }, body: { ...(rotation && { rotation }) }, text: richText('a') }],
+      { records: (_, { x, y, width, height }) => [writeRecord(0xf010, bytes('i4', ...[x, y, width, height].map(fromEmu))), writeRecord(0xf00d, new Uint8Array())] }).drawings;
+    const { rotation: turn = 0, flipH = false, flipV = false } = found!.frame!, body = found!.type === 'shape' ? found!.body?.rotation ?? 0 : 0;
+    return { shape: [flipV ? (turn + 180) % 360 : turn, flipH !== flipV], text: (turn + (flipV ? 180 : 0) + body) % 360 }; // mirrored upside down is mirrored sideways and turned
+  };
+  expect(seen({ rotation: 180 }, 180)).toEqual({ shape: [180, false], text: 0 });
+  expect(seen({ rotation: 180 })).toEqual({ shape: [180, false], text: 180 });
+  expect(seen({ flipV: true })).toEqual({ shape: [180, true], text: 180 });
+  expect(seen({ flipV: true }, 180)).toEqual({ shape: [180, true], text: 0 });
+  expect(seen({ rotation: 30, flipH: true })).toEqual({ shape: [30, true], text: 30 });
 });
 
 test('theme colors that are darker or lighter keep their theme', () => {

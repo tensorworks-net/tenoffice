@@ -46,7 +46,8 @@ test('names count with their namespace, and what cannot be found is left alone',
     expect([said(document), controlOf(document).binding?.shown]).toEqual(['x', undefined]);
     expect(itemOf(typed(document, 'new'))).toBe(item);
   }
-  expect(said(open(bound('/root/a', '<w:text/>', 'x', { store: '{other}' }), '<root><a>z</a></root>'))).toBe('x');
+  // One that no part goes by is as good as none: Word looks in all of them.
+  expect(said(open(bound('/root/a', '<w:text/>', 'x', { store: '{other}' }), '<root><a>z</a></root>'))).toBe('z');
 });
 
 test('properties of the document, as on cover pages', () => {

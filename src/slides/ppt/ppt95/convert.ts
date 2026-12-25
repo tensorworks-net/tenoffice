@@ -19,7 +19,9 @@ const LISTS = { slides: 10, masters: 11 } as const, BLANK = 16, UNITS = { width:
 export function convert(stream: Uint8Array, warn: (warning: Warning) => void): Converted {
   const document = inside({ type: 0, instance: 0, data: stream, view: new DataView(stream.buffer, stream.byteOffset, stream.length), children: readTree(stream) }, FILE, O.Document);
   if (!document) throw new DocumentError('damaged', 'There is no presentation in the file');
-  const environment = inside(document, O.Environment), atom = inside(document, O.DocumentAtom), texts = readTexts(environment), collection = readCollection(inside(environment, O.Pictures));
+  const environment = inside(document, O.Environment), atom = inside(document, O.DocumentAtom);
+  if (!atom) throw new DocumentError('damaged', 'Nothing of the presentation can be read');
+  const texts = readTexts(environment), collection = readCollection(inside(environment, O.Pictures));
   const store = new ArtPictureStore({}), known = new Map<number, number | undefined>(), numbers = new ArtNumbers();
   const deck: OldDeck = {
     texts, numbers,
@@ -29,7 +31,7 @@ export function convert(stream: Uint8Array, warn: (warning: Warning) => void): C
     },
     pattern: () => store.addMedium({ type: 'image/bmp', data: patternBitmap('pct50') }) ?? 0,
   };
-  const size = (at: number, usual: number): number => { const value = atom ? i32(atom, at) : 0; return value > 0 && value <= 32767 ? value : usual; };
+  const size = (at: number, usual: number): number => { const value = i32(atom, at); return value > 0 && value <= 32767 ? value : usual; };
   const page = { width: size(0, UNITS.width), height: size(4, UNITS.height) }, notes = { width: size(8, UNITS.height), height: size(12, UNITS.width) };
   const middle: Middle = { x: Math.floor(page.width / 2), y: Math.floor(page.height / 2) }, notesMiddle: Middle = { x: Math.floor(notes.width / 2), y: Math.floor(notes.height / 2) };
 

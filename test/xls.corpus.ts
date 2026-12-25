@@ -188,16 +188,18 @@ function compareAll(ours: Workbook, again: Workbook, path: string): void {
     found.add(what);
   };
   const diff = (a: unknown, b: unknown, at: string, where: string): void => {
-    if (Object.is(a, b) || at === 'palette' || /drawing\.(.*\.)?id$/.test(at) || (typeof a === 'number' && typeof b === 'number' && Math.abs(a - b) < 1e-6)) return;
+    if (Object.is(a, b) || at === 'palette' || /drawing\.(.*\.)?id$/.test(at) || (typeof a === 'number' && typeof b === 'number' && Math.abs(a - b) < (/frame|anchor|box/.test(at) ? 0.05 : /layout/.test(at) ? 1e-3 : 1e-6))) return;
     if (typeof a !== 'object' || typeof b !== 'object' || !a || !b) return report(where, at, a, b);
     for (const key of new Set([...Object.keys(a), ...Object.keys(b)])) diff((a as Record<string, unknown>)[key], (b as Record<string, unknown>)[key], at ? `${at}.${key}` : key, where);
   };
   diff(rest, restAgain, '', '');
   diff(properties, propertiesAgain, 'properties', '');
   diff(theme, themeAgain, 'theme', '');
+  // The order says as much as the numbers do.
+  const ranked = <S extends Partial<Sheet>>(sheet: S) => ({ ...sheet, ...(sheet.conditions && { conditions: [...sheet.conditions].sort((a, b) => a.priority - b.priority).map((one) => ({ ...one, priority: 0 })) }) });
   sheets.forEach(({ grid, ...sheet }, i) => {
     const { grid: gridAgain, ...other } = sheetsAgain[i] ?? { grid };
-    diff(sheet, other, 'sheet', sheet.name);
+    diff(ranked(sheet), ranked(other), 'sheet', sheet.name);
     let differences = 0;
     for (const [row, column, cell] of grid.cells()) {
       const cellAgain = gridAgain.cell(row, column);

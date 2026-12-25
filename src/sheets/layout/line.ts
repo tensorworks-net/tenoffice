@@ -27,6 +27,7 @@ export interface TextPiece {
 export interface LineOptions {
   readonly locale?: string;
   readonly date1904?: boolean;
+  readonly keepsBreaks?: boolean;          // line breaks are seen without wrapping too
 }
 
 const MOST_LINES = 20_000;                 // remembered for a look

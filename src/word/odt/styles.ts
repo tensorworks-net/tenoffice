@@ -15,6 +15,7 @@ import { isEmpty } from '../../core/text/text.ts';
 import type { Style, WordDocument } from '../model.ts';
 import { ListBook, OUTLINE } from './lists.ts';
 import { toWordName } from './names.ts';
+import { beyond, PLAIN, PLAIN_PARAGRAPH, takenBack } from './plain.ts';
 
 export const PARAGRAPH = 'style:paragraph-properties', TEXT = 'style:text-properties', STANDARD = 'Standard';
 
@@ -79,6 +80,21 @@ export class StyleReader {
     if (!look) this.#looks.set(style, (look = this.#read(style)));
     return look;
   }
+
+  // The same for text in shapes. `base` is what the shape says for it.
+  inShape(name: string | undefined, base: CharacterProps | undefined): ParagraphLook {
+    const look = this.look(name), named = this.#named(this.#styles.find('paragraph', name)), list = named ? undefined : this.listOf(undefined);
+    let below = this.#plain.get(look);
+    if (!below) {
+      const element = child(this.#styles.default('graphic'), TEXT), defaults = { ...PLAIN, ...this.character(element), ...this.character(child(this.#styles.default('paragraph'), TEXT)) }, standard = named ?? this.#styles.find('paragraph', STANDARD);
+      const usual = { ...PLAIN_PARAGRAPH, ...readParagraph(child(this.#styles.default('paragraph'), PARAGRAPH)) }, paragraph = Object.assign({}, usual, ...this.#styles.chain(standard).map(({ element }) => readParagraph(child(element, PARAGRAPH)))) as ParagraphProps;
+      const character = { ...defaults, ...look.below };
+      this.#plain.set(look, (below = { character, paragraph, taken: named ? {} : takenBack(character, defaults), takenParagraph: named ? {} : { ...takenBack(paragraph, usual), ...(list && { list: null }) } }));
+    }
+    const { tabs, ...props } = { ...below.takenParagraph, ...look.props };
+    return { ...look, props: { ...beyond(props, below.paragraph), ...(tabs && { tabs }) }, character: beyond({ ...below.taken, ...base, ...look.character }, below.character) };
+  }
+  readonly #plain = new WeakMap<ParagraphLook, { readonly character: CharacterProps; readonly paragraph: ParagraphProps; readonly taken: CharacterProps; readonly takenParagraph: ParagraphProps }>();
 
   #read(style: OdfStyle | undefined): ParagraphLook {
     const styles = this.#styles, chain = styles.chain(style), named = this.#named(style), byHand = chain.filter(({ automatic }) => automatic);

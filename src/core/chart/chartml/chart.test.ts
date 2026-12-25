@@ -99,8 +99,12 @@ describe('written the same', () => {
   });
 
   test('lines say how they are grouped, which the schema wants', () => {
-    const line = `<c:plotArea><c:lineChart><c:varyColors val="0"/>${SERIES.replace('<c:invertIfNegative val="0"/>', '')}<c:axId val="10"/><c:axId val="20"/></c:lineChart>${AXES}</c:plotArea>`;
-    expect(written(open(packed(`<c:chartSpace><c:chart>${line}</c:chart></c:chartSpace>`))).chart.plots).toMatchObject([{ type: 'line', grouping: 'standard' }]);
+    for (const said of ['', '<c:grouping/>']) {
+      const line = `<c:plotArea><c:lineChart>${said}<c:varyColors val="0"/>${SERIES.replace('<c:invertIfNegative val="0"/>', '')}<c:axId val="10"/><c:axId val="20"/></c:lineChart>${AXES}</c:plotArea>`;
+      const first = open(packed(`<c:chartSpace><c:chart>${line}</c:chart></c:chartSpace>`)), again = written(first);
+      expect(again.chart.plots).toMatchObject([{ type: 'line', grouping: 'standard' }]);
+      expect(again.chart.plots).toEqual(first.chart.plots);
+    }
   });
 
   test('extensions that are not known', () => {

@@ -1,9 +1,9 @@
 // Section properties, w:sectPr (§17.6.17).
 import { fromTwips } from '../../core/units.ts';
-import { child, elements, xml, type XmlElement } from '../../core/package/xml.ts';
+import { child, elements, isElement, xml, type XmlElement } from '../../core/package/xml.ts';
 import type { NoteProps, PageVariants, SectionProps, TextDirection } from '../model.ts';
 import {
-  flag, isOn, optionalOn, property, readProps, word, words, writeFlag, writeProps, type Codec, type Codecs, type Mutable,
+  flag, isOn, optionalOn, property, readProps, single, word, words, writeFlag, writeProps, type Codec, type Codecs, type Mutable,
 } from './codec.ts';
 import { relateStory, storyOf, type ReadContext, type WriteContext } from './context.ts';
 import { integer, measure, numberFormat, readBorder, readChange, revisionAttributes, writeBorder } from './values.ts';
@@ -178,6 +178,14 @@ const SECTION: Codecs<SectionProps> = {
   '*': null,
   'w:sectPrChange': property('formatChange', (element, context) => readChange(element, readSection, context), (change, name, context) => xml(name, revisionAttributes(change, context), writeSection(change.before, 'w:sectPr', context))),
 };
+
+// The last section's, at the end of the body. If they are there more than once, the headers of the first count.
+export function lastSection(body: XmlElement | undefined): XmlElement | undefined {
+  let found = 0;
+  const isAnother = (name: string): boolean => name === 'w:sectPr' && found++ > 0;
+  return single(body && { ...body, children: body.children.map((node) => (isElement(node) && isAnother(node.name)
+    ? { ...node, children: node.children.filter((inner) => !isElement(inner) || !/^w:(header|footer)Reference$/.test(inner.name)) } : node)) }, 'w:sectPr');
+}
 
 export function readSection(element: XmlElement | undefined, context: ReadContext): SectionProps {
   return { ...DEFAULT_SECTION, ...readProps(element, SECTION, context) };

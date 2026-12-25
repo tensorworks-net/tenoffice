@@ -12,14 +12,14 @@ import type { Markup } from './inlines.ts';
 import { firstPage, layPage, quoteOf, type Totals } from './pages.ts';
 import { Source, type SourceOptions } from './source.ts';
 import type { Band, Cursor, LaidPage, NotePlace, PageStart } from './types.ts';
-import type { Presets } from '../../core/drawing/geometry/presets.ts';
+import type { Painters } from '../../core/drawing/paint/load.ts';
 import { equal } from '../../core/equal.ts';
 
-export interface WordLayoutOptions {
+// `{ fonts, ...await loadPainters(document) }` is enough for all to be shown.
+export interface WordLayoutOptions extends Painters {
   readonly fonts: Fonts;
   readonly markup?: Markup;                // tracked changes: 'all' (default) shows them
   readonly fieldCodes?: boolean;           // fields show what they are instead of what they say
-  readonly presets?: Presets;              // the shapes that have names: `await loadPresets()`. Absent: rectangles
   // Where a word may be divided, for documents that want it. Absent: only where they say so themselves.
   readonly hyphenate?: (word: string, language?: string) => readonly number[];
 }

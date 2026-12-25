@@ -60,6 +60,7 @@ export interface Which {
   readonly points?: string;
 }
 
+const NOBODY: readonly Point[] = [];
 const MOST = 4000, DEEPEST = 60;           // boxes: a definition may repeat itself without end
 
 export function boxesOf(definition: XmlElement, data: DiagramData): Box | undefined {
@@ -81,13 +82,15 @@ export function boxesOf(definition: XmlElement, data: DiagramData): Box | undefi
     used.set(key, turn + 1);
     const box: Box = {
       name, depth: (parent?.depth ?? -1) + 1, point, label, firstOnTop: chOrder === 't',
-      children: [], constraints: [], rules: [], defaults: {}, algorithm: '', parameters: {}, texts: [],
+      children: [], constraints: [], rules: [], defaults: {}, algorithm: '', parameters: {}, texts: NOBODY,
       values: new Map(), limits: new Map(), owners: new Map(), absent: new Map(), sayers: new Map(), said: new Map(),
       least: { w: 0, h: 0 }, most: { h: Infinity }, floor: { w: -Infinity, h: -Infinity },
       scaleX: 1, scaleY: 1, shrunk: 1, x: 0, y: 0, width: 0, height: 0,
       ...(parent && { parent }), ...(data.presented(name, point)[turn] && { written: data.presented(name, point)[turn]! }),
     };
     fill(box, element, point, depth);
+    // One for text that does not say whose has that of its own point.
+    if (box.texts === NOBODY && box.algorithm === 'tx') box.texts = [point];
     return box;
   };
   const fill = (box: Box, content: XmlElement, point: Point, depth: number): void => {

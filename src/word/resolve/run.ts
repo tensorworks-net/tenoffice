@@ -1,7 +1,7 @@
 // What the characters of a run finally look like: the paragraph's text, with the character style and then the run's own
 // formatting over it, and that turned into the `TextStyle` that layout takes.
 import { BLACK, resolveColor, WHITE, type Color, type ColorContext, type Rgba } from '../../core/color.ts';
-import type { Theme, ThemeFont } from '../../core/drawing/theme.ts';
+import { themeFace, type Theme, type ThemeFont } from '../../core/drawing/theme.ts';
 import type { Fill } from '../../core/drawing/model.ts';
 import { solid, type Paint } from '../../core/paint/scene.ts';
 import type { TextStyle } from '../../core/text/layout.ts';
@@ -49,7 +49,8 @@ export function resolveNumber(document: WordDocument, mark: CharacterProps | und
 
 // ---- to paint ----
 
-// Super- and subscript as Word sets them in most fonts.
+// Super- and subscript as Word sets them in most fonts. Superscript does not make a line higher: text boxes that Word had
+// fitted to their text show it.
 const SHIFTS = { super: { raise: 0.35, scale: 0.65 }, sub: { raise: -0.14, scale: 0.65 } } as const;
 
 function toTextStyle(sheet: StyleSheet, props: CharacterProps, behind?: Rgba): TextStyle {
@@ -81,7 +82,7 @@ function toTextStyle(sheet: StyleSheet, props: CharacterProps, behind?: Rgba): T
     ...((highlight ?? shading) && { background: solid((highlight ?? shading)!) }),
     ...(props.border && props.border.style !== 'none' && { border: { ...props.border, paint: paint(props.border.color) } }),
     ...((props.caps === 'all' || props.caps === 'small') && { caps: props.caps }),
-    ...((raise || shift) && { shift: { raise, scale: shift?.scale ?? 1 } }),
+    ...((raise || shift) && { shift: { raise, scale: shift?.scale ?? 1, ...(props.script === 'super' && !props.raise && { withinLine: true }) } }),
     ...(props.spacing && { spacing: props.spacing }),
     ...(props.scale !== undefined && props.scale !== 1 && props.scale > 0 && { scale: props.scale }),
     kerning: !!props.kerning && size >= props.kerning,
@@ -138,22 +139,9 @@ function fontsOf(font: FontNames, document: WordDocument): TextStyle['font'] {
   };
 }
 
-const SCRIPTS: Readonly<Record<string, string>> = {
-  ja: 'Jpan', ko: 'Hang', ar: 'Arab', fa: 'Arab', ur: 'Arab', he: 'Hebr', th: 'Thai', am: 'Ethi', bn: 'Beng', gu: 'Gujr', km: 'Khmr', kn: 'Knda', pa: 'Guru',
-  chr: 'Cher', ii: 'Yiii', bo: 'Tibt', dv: 'Thaa', hi: 'Deva', mr: 'Deva', sa: 'Deva', te: 'Telu', ta: 'Taml', syr: 'Syrc', or: 'Orya', ml: 'Mlym', lo: 'Laoo',
-  si: 'Sinh', mn: 'Mong', vi: 'Viet', ug: 'Uigh', ka: 'Geor',
-};
-export function scriptOf(language: string | undefined): string | undefined {
-  if (!language) return undefined;
-  if (/^zh/i.test(language)) return /hant|tw|hk|mo/i.test(language) ? 'Hant' : 'Hans';
-  return SCRIPTS[language.split('-')[0]!.toLowerCase()];
-}
-
 // '+mn-ea' is the font the theme has for the document's East Asian language, if the theme does not name one outright.
 export function themeFont(role: string, { theme, settings }: { readonly theme: Theme; readonly settings: WordDocument['settings'] }): string | undefined {
   const font: ThemeFont = role.startsWith('+mj') ? theme.major : theme.minor;
   if (role.endsWith('lt')) return font.latin;
-  const eastAsian = role.endsWith('ea');
-  const script = scriptOf(eastAsian ? settings.themeLanguages?.eastAsian : settings.themeLanguages?.complex);
-  return (eastAsian ? font.eastAsian : font.complex) || (script && font.scripts?.[script]) || undefined;
+  return role.endsWith('ea') ? themeFace(font, 'eastAsian', settings.themeLanguages?.eastAsian) : themeFace(font, 'complex', settings.themeLanguages?.complex);
 }

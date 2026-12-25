@@ -58,7 +58,9 @@ function addOverride(context: WriteContext, theme: Partial<Theme>): void {
 }
 
 // Slides refer to a layout by its number here, and their shapes to those on it by the numbers that `ids` gives.
-export function writeRoundTripLayout(layout: Layout, number: number, media: Files): { readonly record: Uint8Array; readonly ids: ShapeNumbers } {
+// Of its shapes only the placeholders are here: PowerPoint has the others, and the background, on the composite master.
+export function writeRoundTripLayout({ background: _, ...given }: Layout, number: number, media: Files): { readonly record: Uint8Array; readonly ids: ShapeNumbers } {
+  const layout: Layout = { ...given, shapes: given.shapes.filter(({ placeholder }) => placeholder) };
   const ids = new ShapeNumbers(['tree', ...allIds(layout.shapes)], []);
   const part = { part: `/drs/slideLayouts/slideLayout${number}.xml`, type: slides('slideLayout'), relationship: 'slideLayout' };
   return { record: writeRecord(T.RoundTripLayout, writePart(part, media, (context) => {

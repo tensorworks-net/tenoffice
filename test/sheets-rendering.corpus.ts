@@ -2,7 +2,7 @@
 // fails, what has no place, and what takes long, in processor time.
 // Run: node test/sheets-rendering.corpus.ts [part of a path] [--sample 300] [--part 1/4] [--names]
 import { basename } from 'node:path';
-import { cellRect, geometryOf, measureRows, paintDrawings, drawingsIn, prepare, sheetHit, SheetTiles, toWindow, tooltipOf, windowOf, pages, type SheetEnvironment } from '../src/sheets/layout/index.ts';
+import { cellRect, geometryOf, measureRows, paintDrawings, drawingsIn, loadPainters, prepare, sheetHit, SheetTiles, toWindow, tooltipOf, windowOf, pages, type SheetEnvironment } from '../src/sheets/layout/index.ts';
 import type { Workbook } from '../src/sheets/model.ts';
 import { corpus, findDocuments, NotThere, readDocument } from '../tools/documents.ts';
 import { fonts } from '../tools/environment.ts';
@@ -85,7 +85,7 @@ for (const item of chosen) {
   }
   opened++;
   try {
-    const start = processor(), environment = await prepare(document, { fonts });
+    const start = processor(), environment = await prepare(document, { fonts, ...await loadPainters(document) });
     times.push({ what: 'calculating', path, ms: processor() - start });
     show(document, path, environment);
     timed('printing', path, () => {

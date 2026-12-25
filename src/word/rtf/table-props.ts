@@ -1,6 +1,7 @@
 // The formatting of tables, which RTF has row by row: \trowd, what holds for the row, and then for each cell what it is like
 // and with \cellx where it ends.
-import type { AnchorPosition, CellProps, RowProps, TableBorders, TableProps, TableWidth, TextDirection } from '../model.ts';
+import { writeDate } from '../doc/values.ts';
+import type { AnchorPosition, CellProps, Revision, RowProps, TableBorders, TableProps, TableWidth, TextDirection } from '../model.ts';
 import { flag, oneOf, reading, twipsOf, wordsOf, writeProps, type Codec, type Mutable, type ReadWord } from './codec.ts';
 import type { Slot, WriteContext } from './context.ts';
 import { innerSide, shading, writeLine } from './values.ts';
@@ -214,9 +215,11 @@ function writeFloating({ x, y, margin, overlap }: Floating): string {
     + (margin ? Object.entries(DISTANCES).map(([side, key]) => (margin[key] === undefined ? '' : `\\tdfrmtxt${side}${twipsOf(margin[key])}`)).join('') : '') + (overlap === false ? '\\tabsnoovrlp' : '');
 }
 
+const writeRevision = (word: string, { author, date }: Revision, context: WriteContext): string => `\\${word}\\${word}auth${context.author(author)}${date ? `\\${word}dttm${writeDate(date) | 0}` : ''}`;
+
 export function writeCellProps(cell: CellProps, context: WriteContext): string {
   const { width, margins, inserted, deleted, ...rest } = cell;
   return writeProps<RawCell>(rest, CELL, context) + writeEdges(margins, 'clpad', CELL_EDGES) + writeWidth(width, 'clwWidth', 'clftsWidth')
-    + (inserted ? `\\clins\\clinsauth${context.author(inserted.author)}` : '') + (deleted ? `\\cldel\\cldelauth${context.author(deleted.author)}` : '');
+    + (inserted ? writeRevision('clins', inserted, context) : '') + (deleted ? writeRevision('cldel', deleted, context) : '');
 }
 export type { Slot, Row, Cell };

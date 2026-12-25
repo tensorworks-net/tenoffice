@@ -29,3 +29,8 @@ it('tells a cell without a line from one of which nothing is said', () => {
   expect(row(...INSERT, ...line(...Array<number>(8).fill(255))).cells[0]!.borders).toEqual({ top: { style: 'none', width: 0 } });
   expect(row(...INSERT, ...line(0, 0, 0, 255, 0, 0, 0, 0)).cells[0]!.borders).toBeUndefined();
 });
+it('leaves the shading of cells of which nothing is said to the style', () => {
+  const grey = [0, 0, 0, 255, 0xf3, 0xf3, 0xf3, 0, 0, 0], nothing = [...Array<number>(8).fill(255), 0, 0];
+  const { cells } = row(0x21, 0x76, 0, 3, 0x68, 1, 0x70, 0xd6, 30, ...grey, ...nothing, ...grey);
+  expect(cells.map(({ shading }) => shading?.fill)).toEqual([{ rgb: 'F3F3F3' }, undefined, { rgb: 'F3F3F3' }]);
+});

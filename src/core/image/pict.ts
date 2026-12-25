@@ -5,7 +5,7 @@ import { BLACK, WHITE } from '../color.ts';
 import type { Fonts } from '../fonts/fonts.ts';
 import { isSymbolFont } from '../fonts/symbols.ts';
 import { decodeText } from '../package/codepage.ts';
-import { rectPath, solid, type Matrix, type Paint, type PathCommand, type PathData, type Stroke } from '../paint/scene.ts';
+import { rectPath, solid, type Matrix, type Paint, type PathCommand, type PathData, type PathItem } from '../paint/scene.ts';
 import { arcPath, ellipseIn, ellipsePath, roundRectPath } from './arcs.ts';
 import { decodeBytes, SYMBOL } from './charsets.ts';
 import { EVERYTHING, transformPath, type Clip } from './clip.ts';
@@ -53,6 +53,7 @@ interface Player {
   size: number;
   spacing: number;
   wordSpacing: number;
+  look?: Look;                             // see `lookOf`
   movie: boolean;                          // a QuickTime picture has been shown. What follows says that one needs QuickTime
 }
 
@@ -188,21 +189,33 @@ const slices = [0, 1, 2, 3, 4].flatMap((verb): [number, Play][] => [0, 8].map((a
   draw(player, verb, { path: verb ? [['M', ellipse.x, ellipse.y], ...arc.map((command, i): PathCommand => (i ? command : ['L', command[1]!, command[2]!])), ['Z']] : arc });
 }]));
 
+// What the pen draws with. It stays the same object as long as nothing changes, by which the recorder knows lines that
+// belong together: a picture may have a million of them.
+interface Look {
+  readonly from: readonly unknown[];
+  readonly line?: Pick<PathItem, 'stroke'>;
+  readonly dot?: Pick<PathItem, 'fill'>;
+}
+
+function lookOf(player: Player): Look {
+  const { look, matrix, pen, penPattern, penMode, foreground, background } = player, from = [matrix, pen, penPattern, penMode, foreground, background];
+  if (look?.from.every((value, i) => value === from[i])) return look;
+  const paint = pen[0] || pen[1] ? paintOf(player, penPattern, penMode) : undefined, width = ((pen[0] + pen[1]) / 2) * Math.sqrt(matrix[0] * matrix[3]);
+  return player.look = { from, ...(paint && { line: { stroke: { paint, width, join: 'miter', miterLimit: 2, cap: 'square' } }, dot: { fill: paint } }) };
+}
+
 function line(player: Player, path: PathData): void {
-  const { recorder, matrix, clip, pen, penPattern, penMode } = player;
-  const paint = paintOf(player, penPattern, penMode), scale = Math.sqrt(matrix[0] * matrix[3]);
-  if (!paint || !(pen[0] || pen[1])) return;
-  const stroke: Stroke = { paint, width: ((pen[0] + pen[1]) / 2) * scale, join: 'miter', cap: 'square' };
-  recorder.add({ type: 'path', path: transformPath(path, matrix), stroke }, clip);
+  const { recorder, matrix, clip } = player, look = lookOf(player).line;
+  if (look) recorder.extend(transformPath(path, matrix), look, clip);
 }
 
 function lineTo(player: Player, x: number, y: number): void {
-  const [left, top] = player.position, [right, down] = [player.pen[0] / 2, player.pen[1] / 2];
+  const [left, top] = player.position, [width, height] = player.pen, right = width / 2, down = height / 2;
   player.position = [x, y];
   if (x !== left || y !== top) return line(player, [['M', left + right, top + down], ['L', x + right, y + down]]);
   // A line to where it starts is the pen itself. Many pictures are made of such dots.
-  const { recorder, matrix, clip, pen, penPattern, penMode } = player, fill = paintOf(player, penPattern, penMode);
-  if (fill) recorder.add({ type: 'path', path: transformPath(boxPath([x, y, x + pen[0], y + pen[1]]), matrix), fill }, clip);
+  const { recorder, matrix, clip } = player, look = lookOf(player).dot;
+  if (look) recorder.extend(transformPath(boxPath([x, y, x + width, y + height]), matrix), look, clip);
 }
 
 // Patterns are black where the bits are 1, which stands for the foreground.

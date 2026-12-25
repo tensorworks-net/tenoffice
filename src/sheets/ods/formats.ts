@@ -165,7 +165,7 @@ function readBorder(text: string | undefined, themed: Color | undefined): CellBo
   const border = parseBorder(text);
   if (!border) return undefined;
   const style = lineOf(border), shown = themed ? sheetColor(themed) : border.color;
-  return style === 'none' ? { style } : { style, ...(shown && { color: shown }) };
+  return style === 'none' ? { style } : { style, ...(shown && { color: shown }), ...(style === 'hair' && border.style !== 'dotted' && { solid: true }) };
 }
 
 function readBorders(attributes: Attributes, element: XmlElement | undefined): CellBorders | undefined {

@@ -1,6 +1,7 @@
 // A workbook. Cells are in a grid of their own (grid.ts); everything else is plain data. Rows and columns count from 0.
 // Places in sheets are written as text wherever they are stored ('B2:C9', 'Data!$A$1', formulas), because they are what
 // moves when rows and columns come and go: shift.ts says where they all are (`REFERENCES`), and shifts them.
+// In a workbook that is being edited with others, such a place reads '#REF!' as long as all its cells are deleted.
 import type { Color } from '../core/color.ts';
 import type { OfficeDocument } from '../core/document/document.ts';
 import type { Drawing } from '../core/drawing/model.ts';
@@ -24,6 +25,9 @@ export interface Workbook extends OfficeDocument {
   readonly pivotCaches?: Readonly<Record<string, PivotCache>>;
   readonly people?: Readonly<Record<string, string>>;         // authors of threaded comments
   readonly activeSheet?: number;
+  readonly columnUnit?: number;            // points that a character of a column's width is, where files state lengths (ODF). Absent: a digit of the default font
+  readonly dialect?: 'opendocument';       // whose rules it follows where the file does not say. There, line breaks in cells are seen
+                                           // without wrapping too, and in conditions a truth value is 0 or 1. Absent: Excel's
   readonly protection?: { readonly structure?: boolean; readonly windows?: boolean; readonly extra?: string };
   readonly extra?: string;
 }
@@ -86,6 +90,7 @@ export type CellFill =
 export interface CellBorder {
   readonly style: 'none' | 'thin' | 'medium' | 'dashed' | 'dotted' | 'thick' | 'double' | 'hair' | 'mediumDashed' | 'dashDot' | 'mediumDashDot' | 'dashDotDot' | 'mediumDashDotDot' | 'slantDashDot';
   readonly color?: Color;
+  readonly solid?: boolean;                // a hair line without gaps, as ODF has it
 }
 export interface CellBorders {
   readonly left?: CellBorder;
@@ -366,6 +371,7 @@ export interface PageSetup {
   readonly comments?: 'none' | 'atEnd' | 'asDisplayed';
   readonly errors?: 'displayed' | 'blank' | 'dash' | 'NA';
   readonly firstPage?: number;
+  readonly skip?: boolean;                 // the sheet is not printed, which only ODF can say
   readonly dpi?: number;
   readonly copies?: number;
   readonly extra?: string;
@@ -375,6 +381,7 @@ export interface HeaderPicture {
   readonly media: string;
   readonly width: number;
   readonly height: number;
+  readonly extra?: string;                 // XML of what else its file said: a title, how it is cropped, how pale it is
 }
 
 // Pivot tables are shown as their cells were last written, and kept whole for writing back.

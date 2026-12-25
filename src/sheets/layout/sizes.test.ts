@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import { fixedFonts } from '../../core/fonts/fixed-fonts.ts';
 import type { Fonts } from '../../core/fonts/fonts.ts';
-import { columnPixels, columnWidth, digitOf, lineSize, pointsToWidth, usualColumnPixels, widthToPoints } from './sizes.ts';
+import { columnPixels, columnWidth, digitOf, digitOfUnit, lineSize, pointsToWidth, usualColumnPixels, widthToPoints } from './sizes.ts';
 
 // Calibri as it is, for the numbers everybody knows from Excel.
 const calibri: Fonts = {
@@ -36,4 +36,10 @@ test('the same baseline whether a font has its room as a gap or in its ascent', 
   const across: Fonts = { ...calibri, metrics: (font) => ({ ...calibri.metrics(font), ascent: 0.75 * font.size, descent: 0.25 * font.size, lineGap: 0.221 * font.size }) };
   const font = { family: 'Calibri', size: 11 };
   expect(lineSize(across, font)).toEqual(lineSize(calibri, font));
+});
+
+test('widths that were lengths in the file are not rounded to pixels', () => {
+  const digit = digitOfUnit(5.25);
+  expect(widthToPoints(100 / 5.25, digit)).toBeCloseTo(100);
+  expect(pointsToWidth(100, digit)).toBeCloseTo(100 / 5.25);
 });

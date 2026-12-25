@@ -83,19 +83,20 @@ export function noteWords<P extends { readonly footnotes?: NoteProps; readonly e
       ...Object.fromEntries(Object.entries(NOTE_FORMATS).map(([ending, format]) => [`${letters}n${ending}`, say({ format })])),
       [`${letters}${start}`]: (props, value = 1, context) => say({ start: value })(props, value, context),
       [`${letters}rstpg`]: say({ restart: 'page' }), [`${letters}restart`]: say({ restart: 'section' }), [`${letters}rstcont`]: say({ restart: 'continuous' }),
-      ...Object.fromEntries(Object.entries(positions).map(([word, position]) => [(key === 'endnotes' && !prefix ? 'a' : '') + word, say({ position })])),
+      // Where they are is only said of a section's footnotes.
+      ...(key === 'endnotes' && prefix ? {} : Object.fromEntries(Object.entries(positions).map(([word, position]) => [(key === 'endnotes' ? 'a' : '') + word, say({ position })]))),
     };
   };
-  const write = (notes: NoteProps | undefined, letters: string, positionPrefix: string): string => {
+  const write = (notes: NoteProps | undefined, letters: string, positionPrefix: string | undefined): string => {
     if (!notes) return '';
     const { position, format, start: first, restart } = notes;
     const ending = Object.keys(NOTE_FORMATS).find((name) => NOTE_FORMATS[name] === format), place = Object.keys(positions).find((word) => positions[word] === position);
-    return `${place ? `\\${positionPrefix}${place}` : ''}${first === undefined ? '' : `\\${letters}${start}${first}`}`
+    return `${place && positionPrefix !== undefined ? `\\${positionPrefix}${place}` : ''}${first === undefined ? '' : `\\${letters}${start}${first}`}`
       + `${restart ? `\\${letters}${{ page: 'rstpg', section: 'restart', continuous: 'rstcont' }[restart]}` : ''}${ending ? `\\${letters}n${ending}` : ''}`;
   };
   return {
     words: { ...all('footnotes', `${prefix}ftn`), ...all('endnotes', `${prefix}aftn`) },
-    write: ({ footnotes, endnotes }) => write(footnotes, `${prefix}ftn`, '') + write(endnotes, `${prefix}aftn`, prefix ? '' : 'a'),
+    write: ({ footnotes, endnotes }) => write(footnotes, `${prefix}ftn`, '') + write(endnotes, `${prefix}aftn`, prefix ? undefined : 'a'),
   };
 }
 
@@ -205,7 +206,7 @@ export function writeSection(props: SectionProps, context: WriteContext): string
   const { formatChange, landscape, ...rest } = props;
   const { columns: _, ...plain } = rest;
   return `\\sectd${writeProps<RawSection>({ ...(props.columns ? rest : plain), ...(landscape && { landscape }) }, CODECS, context)}`
-    + `${formatChange ? `\\srauth${context.author(formatChange.author)}\\srdate${writeDate(formatChange.date) | 0}` : ''}`;
+    + `${formatChange ? `\\srauth${context.author(formatChange.author)}\\srdate${writeDate(formatChange.date) | 0}{\\*\\oldsprops${writeSection(formatChange.before, context)}}` : ''}`;
 }
 
 export { NO_BORDER };

@@ -56,7 +56,8 @@ export function readFile(file: OdfFile, options: ReadOptions = {}): WordDocument
     file, media, warn, shared, styles: part === 'content' ? content : master, look: looks[part], id: () => String(count('drawing')), text: (element, style, own) => new TextReader(input(part)).shapeText(element, style, own),
   });
 
-  const pages = new PageBook(file, master, (element) => new TextReader(input('master')).read(element));
+  const theme = readTheme(content.default('loext:theme')), only = { styles, defaults, listDefinitions: {}, lists: {}, settings: { compatibility: { compatibilityMode: '15' } }, theme } as unknown as WordDocument;
+  const pages = new PageBook(file, master, only, (element) => new TextReader(input('master')).read(element));
   let flow: PageFlow | undefined;
   const text = new TextReader(input('content'), { flow: (blocks) => (flow = new PageFlow(pages, blocks)) }).read(root);
   const last = flow!.finish(), { sections } = flow!, even: readonly Variant[] = pages.hasLeft(sections) ? ['even'] : [], before = { header: new Set(even), footer: new Set(even) }, lineNumbers = readLineNumbers(file);
@@ -80,7 +81,7 @@ export function readFile(file: OdfFile, options: ReadOptions = {}): WordDocument
   const properties = readOdfProperties(file.section('meta.xml', 'office:meta')), fonts = readFonts(content.fonts, file, media);
   const kept = keepParts(file, new Set(Object.values(media.media).map(({ name }) => name ?? '')), { 'office:forms': child(root, 'office:forms'), 'office:declarations': declared(root) });
   return {
-    kind: 'word', body: closeComments({ blocks }), section: complete.get(last)!, headers: Object.fromEntries(Object.entries(pages.headers).filter(([id]) => used.has(id))), styles, defaults, ...lists.result(), comments, settings, theme: readTheme(content.default('loext:theme')), media: media.media, properties,
+    kind: 'word', body: closeComments({ blocks }), section: complete.get(last)!, headers: Object.fromEntries(Object.entries(pages.headers).filter(([id]) => used.has(id))), styles, defaults, ...lists.result(), comments, settings, theme, media: media.media, properties,
     ...(fonts && { fonts }), ...(background && !('auto' in background) && { background }), ...(fill && { backgroundFill: fill }), ...(kept && { kept }),
   };
 }

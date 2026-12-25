@@ -1,5 +1,6 @@
 // The kinds of value WordprocessingML's attributes hold: measures in twips and other fractions, colors, borders, shading.
 import type { Color, ColorChange, ThemeColorName } from '../../core/color.ts';
+import { HTML_COLORS } from '../../core/color-names.ts';
 import type { BorderLine, Revision, Shading } from '../../core/text/properties.ts';
 import { fromTwips, parseLength, twips } from '../../core/units.ts';
 import { isElement, xml, type XmlElement } from '../../core/package/xml.ts';
@@ -75,12 +76,13 @@ function tintOrShade(changes: readonly ColorChange[] = []): { readonly tint?: nu
 
 const hexByte = (value: number): string => Math.round(Math.min(1, Math.max(0, value)) * 255).toString(16).toUpperCase().padStart(2, '0');
 
+// Word also takes names, and something before the digits, but nothing shorter than they are.
 function hexColor(text: string | undefined): Color | undefined {
-  if (text === undefined) return undefined;
-  if (/^#?[0-9a-f]{6}$/i.test(text)) return { rgb: text.slice(-6).toUpperCase() };
   if (text === 'auto') return { auto: true };
-  const named = HIGHLIGHTS.read(text);
-  return named ? { rgb: named } : /^[0-9a-f]{1,5}$/i.test(text) ? { rgb: text.toUpperCase().padStart(6, '0') } : undefined;
+  const color = text?.trim().toLowerCase().replace(/^#/, '');
+  if (!color) return undefined;
+  if (/^[0-9a-f]{6}$/.test(color)) return { rgb: color.toUpperCase() };
+  return Object.hasOwn(HTML_COLORS, color) ? { rgb: HTML_COLORS[color]! } : undefined;
 }
 
 // The attributes that give a color go by different names in different places: w:color w:val, w:shd w:fill, w:u w:color.
@@ -97,7 +99,11 @@ function readColorAs(names: ColorNames, attributes: Attributes): Color | undefin
   return changes ? { theme, changes } : { theme };
 }
 
-function writeColorAs(names: ColorNames, color: Color | undefined, context: WriteContext): Record<string, string | undefined> {
+// Of shading and borders, where one that makes no sense is no color rather than nothing said.
+const readPartColor = (names: ColorNames, attributes: Attributes): Color | undefined =>
+  readColorAs(names, attributes) ?? (attributes[names.value] === undefined ? undefined : { auto: true });
+
+function writeColorAs(names: ColorNames, color: Color | undefined, context: Pick<WriteContext, 'rgb'>): Record<string, string | undefined> {
   if (!color) return {};
   if ('auto' in color) return { [names.value]: 'auto' };
   const written: Record<string, string | undefined> = { [names.value]: context.rgb(color) };
@@ -114,7 +120,7 @@ function writeColorAs(names: ColorNames, color: Color | undefined, context: Writ
 }
 
 export const readColor = (element: XmlElement): Color | undefined => readColorAs(OWN_COLOR, element.attributes);
-export const writeColor = (color: Color, name: string, context: WriteContext): XmlElement => xml(name, writeColorAs(OWN_COLOR, color, context));
+export const writeColor = (color: Color, name: string, context: Pick<WriteContext, 'rgb'>): XmlElement => xml(name, writeColorAs(OWN_COLOR, color, context));
 export const readLineColor = (element: XmlElement): Color | undefined => readColorAs(LINE_COLOR, element.attributes);
 export const lineColor = (color: Color | undefined, context: WriteContext): Record<string, string | undefined> => writeColorAs(LINE_COLOR, color, context);
 
@@ -129,7 +135,7 @@ export const HIGHLIGHTS = words<string>({
 
 export function readShading({ attributes }: XmlElement): Shading {
   const pattern = attributes['w:val'];
-  const fill = readColorAs(FILL_COLOR, attributes), color = readColorAs(LINE_COLOR, attributes);
+  const fill = readPartColor(FILL_COLOR, attributes), color = readPartColor(LINE_COLOR, attributes);
   return {
     ...(fill && { fill }),
     ...(pattern !== undefined && pattern !== 'clear' && { pattern }),
@@ -155,7 +161,7 @@ const partsOf = (style: string): number => (LINE_STYLES.has(style) ? 8 : 1);
 export function readBorder(element: XmlElement): BorderLine {
   const { 'w:val': style = 'none', 'w:sz': size, 'w:space': space, 'w:shadow': shadow, 'w:frame': frame } = element.attributes;
   if (style === 'nil' || style === 'none') return NO_BORDER;
-  const color = readLineColor(element), between = integer(space);
+  const color = readPartColor(LINE_COLOR, element.attributes), between = integer(space);
   return {
     style,
     width: Math.max(0, fraction(partsOf(style))(size) ?? 0),

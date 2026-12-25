@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest';
-import type { Shape } from '../../core/drawing/model.ts';
+import type { Group, Shape } from '../../core/drawing/model.ts';
+import { writeRecord } from '../../core/ole/records.ts';
 import { Package } from '../../core/package/opc.ts';
 import { child, elements, parseXml, serialize } from '../../core/package/xml.ts';
 import { richText } from '../../core/text/text.ts';
@@ -164,6 +165,24 @@ test('a control of 2007 has its picture and its place in the VML beside the slid
   const [first, ...others] = (await pptx.read!(await file.write())).slides[0]!.shapes;
   expect(others).toMatchObject([{ type: 'object', name: 'Box', frame: { x: 48, y: 72, width: 186, height: 36 }, image: { type: 'image' }, extra: '<p:control name="Box"/>' }]);
   expect(others[0]!.id).not.toBe(first!.id);
+});
+
+test('a diagram of PowerPoint 2003 becomes a group of shapes, with its texts', async () => {
+  const file = await parts(withSlide({ shapes: [box('1')] })), slide = '/ppt/slides/slide1.xml', vml = '/ppt/drawings/vmlDrawing1.vml', text = '/ppt/drawings/legacyDiagramText1.bin';
+  const atoms = [writeRecord(3999, Uint8Array.of(4, 0, 0, 0)), writeRecord(4008, new TextEncoder().encode('Boss'))];
+  file.set(text, 'application/vnd.ms-office.legacyDiagramText', writeRecord(0x1022, atoms, { version: 15 }));
+  const id = file.relate(vml, 'legacyDiagramText', text, { uri: 'http://schemas.microsoft.com/office/2006/relationships/legacyDiagramText' });
+  file.set(vml, 'application/vnd.openxmlformats-officedocument.vmlDrawing', '<xml xmlns:v="urn:schemas-microsoft-com:vml" xmlns:p="urn:schemas-microsoft-com:office:powerpoint">'
+    + '<v:group id="_x0000_s7" style="width:100pt;height:50pt" coordsize="1000,500"><v:shape type="#_x0000_t75" style="width:1000;height:500"/>'
+    + `<v:rect style="left:100;top:100;width:200;height:100"><p:textdata id="${id}"/></v:rect></v:group></xml>`);
+  file.relate(slide, 'vmlDrawing', vml);
+  file.set(slide, file.type(slide), xmlOf(file, slide).replace('</p:spTree>', '<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="7" name="Chart"/><p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr>'
+    + '<p:xfrm><a:off x="0" y="0"/><a:ext cx="2540000" cy="1270000"/></p:xfrm><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/compatibility">'
+    + '<com:legacyDrawing xmlns:com="http://schemas.openxmlformats.org/drawingml/2006/compatibility" spid="_x0000_s7"/></a:graphicData></a:graphic></p:graphicFrame></p:spTree>'));
+  const read = await pptx.read!(await file.write()), group = read.slides[0]!.shapes[1] as Group;
+  expect(group).toMatchObject({ type: 'group', name: 'Chart', frame: { width: 200, height: 100 }, inner: { width: 100, height: 50 } });
+  expect(group.children).toMatchObject([{ type: 'shape', frame: { x: 10, y: 10, width: 20, height: 10 }, text: { blocks: [{ content: [{ text: 'Boss' }] }] } }]);
+  expect((await back(read)).slides[0]!.shapes[1]).toMatchObject({ type: 'group', children: [{ text: { blocks: [{ content: [{ text: 'Boss' }] }] } }] });
 });
 
 test('a damaged file gives what can be read, and says what cannot', async () => {

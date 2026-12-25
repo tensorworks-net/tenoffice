@@ -126,7 +126,7 @@ export function writeShape(shape: Shape, target: OdfTarget, place: Place): XmlEl
   // What says nothing has nothing: but in OpenDocument it would have the default's.
   const look = shape.placeholder && place.parent ? theme : { fill: NOTHING, line: { fill: NOTHING }, ...theme, ...(theme.line && !theme.line.fill && { line: { ...theme.line, fill: NOTHING } }) };
   const body = bodyOf(shape), styled: Styled = { look, body, base: shape.listStyle, more: shape.backgroundFill ? { 'loext:fill-use-slide-background': 'true', 'draw:fill': 'none' } : {} };
-  const paragraphs = (): readonly XmlElement[] => (text ? target.text(text, target, { drawing: shape, defaults }) : []);
+  const paragraphs = (inFrame = false): readonly XmlElement[] => (text ? target.text(text, target, { drawing: shape, defaults, ...(inFrame && { inFrame }) }) : []);
   const around = (name: string, more: Attributes, last?: XmlElement): XmlElement =>
     xml(name, { ...styleOf(shape, target, place, styled), ...commonAttributes(shape, target, place), ...more }, about(shape), eventsOf(shape.link, target), paragraphs(), last);
 
@@ -138,7 +138,7 @@ export function writeShape(shape: Shape, target: OdfTarget, place: Place): XmlEl
     if (warped) return wordArt(shape, warped, target, place, defaults);
   }
   const boxy = preset === undefined ? !geometry : preset === 'rect' || preset === 'roundRect';
-  if ((shape.textBox || placeholder) && boxy && !(target.inText && (frame.rotation || preset === 'roundRect'))) return textBox(shape, frame, styled, paragraphs(), target, place);
+  if ((shape.textBox || placeholder) && boxy && !(target.inText && (frame.rotation || preset === 'roundRect'))) return textBox(shape, frame, styled, paragraphs(place.inFlow), target, place);
   const outline = geometry && 'custom' in geometry ? plainPath(geometry.custom) : undefined;
   if (outline && !frame.flipH && !frame.flipV) return around('draw:path', { ...writeFrame(frame), ...outline });
   const { flipH, flipV } = frame;

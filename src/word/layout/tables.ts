@@ -24,23 +24,29 @@ export interface MeasuredTable {
 }
 
 export function measureTable(context: Context, format: TableFormat, available: number, facts: PageFacts): MeasuredTable {
-  const cells = gridCells(format.table);
-  let grid: TableGrid = { edges: columnEdges(format, available), cells };
+  const cells = gridCells(format.table), { left, right } = overhang(context, format), room = available + left + right;
+  let grid: TableGrid = { edges: columnEdges(format, room), cells };
   if (format.props.layout !== 'fixed' && wordsAreBroken(context, format, grid, facts)) {
-    grid = { edges: fittedEdges(context, format, available, facts), cells };
+    grid = { edges: fittedEdges(context, format, room, facts), cells };
   }
   const width = grid.edges.at(-1)!, edges = rowEdgeWidths(format, context.source.formatter.sheet.colors);
-  return { format, grid, x: tableLeft(context, format, available, width), width, edges,
+  return { format, grid, x: tableLeft(format, available, width, left), width, edges,
     rows: rowHeights(context, format, grid, edges, facts), headerRows: countHeaders(format) };
 }
 
-function tableLeft(context: Context, { props, rows }: TableFormat, available: number, width: number): number {
+// Until Word 2010 it was the text in a table that lined up with the text around it, not the borders, which stand out by
+// the margins of the cells. Not so in tables in cells.
+function overhang({ tableTextLinesUp }: Context, { rows, nested }: TableFormat): { readonly left: number; readonly right: number } {
+  const cells = tableTextLinesUp && !nested ? rows[0]?.cells : undefined;
+  return { left: cells?.[0]?.margins.left ?? 0, right: cells?.at(-1)?.margins.right ?? 0 };
+}
+
+function tableLeft({ props, rows }: TableFormat, available: number, width: number, overhang: number): number {
   const align = rows[0]?.props.align ?? props.align ?? 'start';
   if (align === 'center') return (available - width) / 2;
   if ((align === 'end') !== (props.rtl === true)) return available - width - (props.rtl ? props.indent ?? 0 : 0);
   if (props.rtl) return 0;
-  // Until Word 2010 it was the text in the first cell that lined up with the text around the table, not the border.
-  return (props.indent ?? 0) - (context.tableTextLinesUp ? rows[0]?.cells[0]?.margins.left ?? 0 : 0);
+  return (props.indent ?? 0) - overhang;
 }
 
 // If all rows are headers none is repeated, but they stay together all the same.

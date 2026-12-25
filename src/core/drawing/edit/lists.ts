@@ -68,7 +68,7 @@ export function remove<D>(document: D, selection: DrawingSelection, options: Dra
   return { ops: draft.ops, selection: { drawings: [] } };
 }
 
-function removeAt(draft: Draft<unknown>, original: Path, options: DrawingOptions): void {
+export function removeAt(draft: Draft<unknown>, original: Path, options: DrawingOptions): void {
   const path = draft.now(original), drawing = path && drawingAt(draft.document, path);
   if (!drawing) return;
   const groups = groupsAround(draft.document, path), emptied = groups.findLast((_, i) => groups.slice(0, i + 1).every(({ group }) => group.children.length === 1));

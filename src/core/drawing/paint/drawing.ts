@@ -1,7 +1,8 @@
 // Drawings as items to paint. `paintDrawing` gives a drawing where its frame says, in the coordinates of what it is in.
+import type { Rgba } from '../../color.ts';
 import type { DiagramFrame, Effects, Fill, Frame, Drawing, GradientFill, Group, ImageFill, Line, Shape, ShapeLook } from '../model.ts';
 import { transformRect } from '../../paint/bounds.ts';
-import { invertMatrix, multiply, rectPath, solid, translation, type GroupItem, type Item, type Paint, type PathData, type Rect, type Scene } from '../../paint/scene.ts';
+import { invertMatrix, multiply, rectPath, solid, translation, type Effect, type GroupItem, type Item, type Paint, type PathData, type Rect, type Scene } from '../../paint/scene.ts';
 import { resolveGeometry, type ResolvedGeometry } from '../geometry/shape.ts';
 import { frameInParent, frameMatrix } from '../geometry/transform.ts';
 import { cameraMatrix } from './camera.ts';
@@ -99,12 +100,13 @@ function paintLook(look: ShapeLook, frame: Frame, environment: DrawingEnvironmen
   let items = present([...fillItems(look, geometry, resolved, frame, box, environment), ...(image ? [pictureItem(image, look, geometry, box, environment)] : [])]);
   if (effects?.value.overlay && items.length) items = [{ type: 'group', items: [...items, ...overlaid(effects.value.overlay, geometry, frame, box, effects.environment)] }];
   const bevel = items.length ? bevelEffects(scene3d, frame) : [];
-  if (bevel.length) items = [{ type: 'group', items, effects: bevel }];
+  let inner = effects ? innerEffects(effects.value, box, effects.environment) : [];
+  if (bevel.length) {
+    items = [solidBody(items, [...bevel, ...inner.filter(({ type }) => type === 'innerShadow')])];
+    inner = inner.filter(({ type }) => type !== 'innerShadow' && type !== 'softEdge'); // PowerPoint has no soft edges on beveled ones
+  }
   items.push(...outlines(resolved.line, geometry, box, frame));
-
-  // PowerPoint has no soft edges on what has beveled ones.
-  const inner = effects && items.length ? innerEffects(effects.value, box, effects.environment).filter(({ type }) => type !== 'softEdge' || !bevel.length) : [];
-  if (inner.length) items = [{ type: 'group', items, effects: inner }];
+  if (inner.length && items.length) items = [{ type: 'group', items, effects: inner }];
   let all: Scene = [...(items.length ? [{ type: 'group', items, transform: matrix } as const] : []), ...written];
   if (!all.length) return all;
   const turning = effects ? outerEffects(effects.value, box, effects.environment, true) : [], camera = cameraMatrix(scene3d, frame);
@@ -113,6 +115,15 @@ function paintLook(look: ShapeLook, frame: Frame, environment: DrawingEnvironmen
   const upright = effects ? outerEffects(effects.value, transformRect(camera ? multiply(camera, matrix) : matrix, box), effects.environment, false) : [];
   return upright.length ? [{ type: 'group', items: all, effects: upright }] : all;
 }
+
+// What has beveled edges is a body whose light and shade are those of an opaque one, however transparent it is.
+function solidBody(items: Scene, effects: readonly Effect[]): GroupItem {
+  const [first] = items, opacity = first?.type === 'path' && first.fill?.type === 'solid' ? first.fill.color[3] : 1;
+  const opaque = items.map((item) => (item.type === 'path' && item.fill?.type === 'solid' && item.fill.color[3] === opacity ? { ...item, fill: solid(opaqueOf(item.fill.color)) } : item));
+  return opacity > 0 && opacity < 1 && opaque.every((item, i) => item !== items[i]) ? { type: 'group', items: opaque, effects, opacity } : { type: 'group', items, effects };
+}
+
+const opaqueOf = ([red, green, blue]: Rgba): Rgba => [red, green, blue, 1];
 
 const overlaid = ({ fill, blend }: NonNullable<Effects['overlay']>, { paths }: ResolvedGeometry, frame: Frame, box: Rect, environment: DrawingEnvironment): GroupItem[] =>
   paths.filter((path) => path.fill !== 'none').flatMap(({ path }) => {

@@ -4,7 +4,6 @@ import type { Op } from '../../../core/document/op.ts';
 import { omit, type TextEdit, type TextSelection } from '../../../core/text/edit/index.ts';
 import type { RowProps, Table, TableCell, TableRow, WordDocument } from '../../model.ts';
 import { cellPath, type SelectedCells } from '../cells.ts';
-import { whole } from '../whole.ts';
 import { deleteTable } from './insert.ts';
 import { cellLike, inCell, rowLook, setCell, setRow, spanPatch, widthBetween, widthPatch, withCells } from './parts.ts';
 
@@ -45,7 +44,7 @@ export function deleteRows(document: WordDocument, selection: TextSelection): Te
       ops.push({ path: cellPath({ table: path, row: bottom, cell }), set: { props: { ...omit(props, 'merge'), ...(goesOn && { merge: 'start' }) }, content } satisfies TableCell });
     }
     const row = bottom < table.rows.length ? top : top - 1;
-    return whole(document, { ops: [...ops, { path: [...path, 'rows'], at: top, remove: bottom - top, insert: [] }], selection: inCell(path, row, 0) });
+    return { ops: [...ops, { path: [...path, 'rows'], at: top, remove: bottom - top, insert: [] }], selection: inCell(path, row, 0) };
   });
 }
 
@@ -121,7 +120,7 @@ export function deleteColumns(document: WordDocument, selection: TextSelection):
     // The caret goes into what comes before the columns, or what is first now.
     const row = Math.max(0, top - emptied.filter((r) => r < top).length), old = table.rows.findIndex((_, r) => !emptied.includes(r) && r - emptied.filter((e) => e < r).length === row);
     const rest = (grid[old] ?? []).filter(({ column, span }) => overlap(column, column + span, left, right) < span), index = Math.min(rest.length - 1, rest.filter(({ column, span }) => column + span <= left).length);
-    return whole(document, { ops: [...(left < table.columns.length ? [{ path: [...path, 'columns'], at: left, remove: Math.min(right, table.columns.length) - left, insert: [] }] : []), ...ops], selection: inCell(path, row, Math.max(0, index)) });
+    return { ops: [...(left < table.columns.length ? [{ path: [...path, 'columns'], at: left, remove: Math.min(right, table.columns.length) - left, insert: [] }] : []), ...ops], selection: inCell(path, row, Math.max(0, index)) };
   });
 }
 

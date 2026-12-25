@@ -278,28 +278,36 @@ function place(columns: readonly number[], column: number): number {
   return low;
 }
 
-function putInRow(row: { columns: number[]; cells: Cell[] }, column: number, cell: Cell | null): void {
-  const at = place(row.columns, column), replace = row.columns[at] === column ? 1 : 0;
-  if (cell && replace) row.cells[at] = cell;
-  else if (cell) {
-    row.columns.splice(at, 0, column);
-    row.cells.splice(at, 0, cell);
-  } else if (replace) {
-    row.columns.splice(at, 1);
-    row.cells.splice(at, 1);
+function putInRow({ columns, cells }: { columns: number[]; cells: Cell[] }, column: number, cell: Cell): void {
+  const at = place(columns, column);
+  if (columns[at] === column) cells[at] = cell;
+  else {
+    columns.splice(at, 0, column);
+    cells.splice(at, 0, cell);
   }
 }
 
-function editedRow(row: Row | undefined, changes: CellEdits): Row | undefined {
-  if (row && changes.every(([, column, cell]) => cell && !isBlank(cell) && row.columns[place(row.columns, column)] === column)) {
-    const cells = [...row.cells];
-    for (const [, column, cell] of changes) cells[place(row.columns, column)] = cell!;
-    return { columns: row.columns, cells };
+// The row after some of the changes, which are all in it. Rows go on sharing their columns while these stay the same.
+function editedRow(row: Row | undefined, changes: CellEdits, from: number, to: number): Row | undefined {
+  const cells = row ? row.cells.slice() : [];
+  let columns = row ? row.columns : [], own: number[] | undefined;
+  for (let i = from; i < to; i++) {
+    const column = changes[i]![1], cell = changes[i]![2];
+    if (column >= MAX_COLUMNS) continue;
+    const at = place(columns, column), isThere = columns[at] === column, isGone = !cell || isBlank(cell);
+    if (isThere && !isGone) cells[at] = cell;
+    else if (isThere || !isGone) {
+      columns = own ??= columns.slice();
+      if (isGone) {
+        own.splice(at, 1);
+        cells.splice(at, 1);
+      } else {
+        own.splice(at, 0, column);
+        cells.splice(at, 0, cell);
+      }
+    }
   }
-  const result = { columns: row ? [...row.columns] : [], cells: row ? [...row.cells] : [] };
-  for (const [, column, cell] of changes) if (column < MAX_COLUMNS) putInRow(result, column, cell && isBlank(cell) ? null : cell);
-  if (!result.columns.length) return undefined;
-  return row && sameNumbers(row.columns, result.columns) ? { columns: row.columns, cells: result.cells } : result;
+  return columns.length ? { columns, cells } : undefined;
 }
 
 // ---- chunks ----
@@ -372,11 +380,11 @@ function formulasIn(rows: Chunk['rows']): readonly number[] {
   return found;
 }
 
-function withCells(chunks: readonly Chunk[], cells: CellEdits): readonly Chunk[] {
-  const lines = byRow(cells), out = [...chunks];
-  for (let i = 0; i < lines.length; ) {
+function withCells(chunks: readonly Chunk[], changes: CellEdits): readonly Chunk[] {
+  const cells = inRows(changes), out = [...chunks];
+  for (let i = 0; i < cells.length; ) {
     // The chunk around the row, or one near enough to grow to it, or a new one.
-    const line = lines[i]![0]![0];
+    const line = cells[i]![0];
     const near = (chunk: Chunk | undefined): boolean => chunk !== undefined && Math.max(endOf(chunk), line + 1) - Math.min(chunk.at, line) <= 2 * CHUNK;
     let index = chunkBefore(out, line);
     if (!near(out[index])) index++;
@@ -384,29 +392,25 @@ function withCells(chunks: readonly Chunk[], cells: CellEdits): readonly Chunk[]
     const at = Math.min(old?.at ?? line, line);
     const until = Math.min(at + 2 * CHUNK, out[old ? index + 1 : index]?.at ?? MAX_ROWS);
     const rows = old ? [...Array<undefined>(old.at - at).fill(undefined), ...old.rows] : [];
-    for (; i < lines.length && lines[i]![0]![0] < until; i++) {
-      const row = lines[i]![0]![0] - at;
-      while (rows.length <= row) rows.push(undefined);
-      rows[row] = editedRow(rows[row], lines[i]!);
+    while (i < cells.length && cells[i]![0] < until) {
+      const from = i, row = cells[i]![0];
+      while (i < cells.length && cells[i]![0] === row) i++;
+      while (rows.length <= row - at) rows.push(undefined);
+      rows[row - at] = editedRow(rows[row - at], cells, from, i);
     }
     out.splice(index, old ? 1 : 0, ...chunkOf(at, rows));
   }
   return out;
 }
 
-// The cells of each row together, from the first row on. They mostly come like that.
-function byRow(cells: CellEdits): CellEdits[] {
-  const lines: CellEdits[number][][] = [];
-  let last = -1;
+// From the first row to the last, as they mostly come. Those of one row stay in order.
+function inRows(cells: CellEdits): CellEdits {
+  let last = 0;
   for (const cell of cells) {
-    const [row] = cell;
-    if (row < last) return [...Map.groupBy(cells, ([at]) => at)].filter(([at]) => at < MAX_ROWS).sort(([a], [b]) => a - b).map(([, line]) => line);
-    if (row >= MAX_ROWS) continue;
-    if (row > last) lines.push([cell]);
-    else lines.at(-1)!.push(cell);
-    last = row;
+    if (cell[0] < last || cell[0] >= MAX_ROWS) return cells.filter(([row]) => row < MAX_ROWS).sort(([a], [b]) => a - b);
+    last = cell[0];
   }
-  return lines;
+  return cells;
 }
 
 // Columns from `from` up to `to` move, and those between `at` and `from` go.

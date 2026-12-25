@@ -10,7 +10,7 @@ import type { InlineDrawing } from '../model.ts';
 import type { Mutable } from './codec.ts';
 import { capture, captureData, type Destination } from './destination.ts';
 import type { Reader } from './reader.ts';
-import { hostOf, propertiesOf, shapeProperty, type ShapeProperties } from './shapes.ts';
+import { hostOf, linkOn, propertiesOf, shapeProperty, type ShapeProperties } from './shapes.ts';
 import { ByteBuffer } from './scanner.ts';
 import { body } from './text.ts';
 
@@ -73,7 +73,12 @@ export function picture(reader: Reader): Destination {
       return true;
     },
     close() {
-      const content = data.take(), media = content.length ? addPicture(content, info, reader) : undefined;
+      const content = data.take(), rule = ruleOf(props), media = content.length && !rule ? addPicture(content, info, reader) : undefined;
+      if (rule) {
+        const { height, width = 0, ...line } = rule, drawing = drawingOf(undefined, { width, height }, info, props, true, reader);
+        if (drawing) story.embed({ type: 'drawing', drawing, rule: line } as InlineDrawing, at);
+        return;
+      }
       if (media === undefined && !isShape) return;
       const size = sizeOf(info, content);
       if (taken) {
@@ -84,6 +89,14 @@ export function picture(reader: Reader): Destination {
       if (drawing) story.embed({ type: 'drawing', drawing: reader.object?.wrap(drawing) ?? drawing } as InlineDrawing, at);
     },
   };
+}
+
+// A line across the column. What the file has as its picture is that line for programs that do not know of any.
+const ALIGN_RULE = ['left', 'center', 'right'] as const, ALL = 1000;
+function ruleOf({ fHorizRule, shapeType, alignHR, pctHR = ALL, dxHeightHR, dxWidthHR }: ShapeProperties): (NonNullable<InlineDrawing['rule']> & Partial<Size> & Pick<Size, 'height'>) | undefined {
+  if (!Number(fHorizRule ?? 0) || Number(shapeType) !== 1) return undefined;
+  const share = Number(pctHR), width = Number(dxWidthHR ?? 0) / 20;
+  return { align: ALIGN_RULE[Number(alignHR ?? 0)] ?? 'center', height: Number(dxHeightHR ?? 30) / 20, ...(share > 0 ? share < ALL && { percent: share / ALL } : width && { width }) };
 }
 
 interface Size { readonly width: number; readonly height: number }
@@ -108,7 +121,7 @@ function drawingOf(media: string | undefined, { width, height }: Size, info: Pic
   // Nothing is left of a picture that is cut by more than it has, so that cannot have been meant.
   const cropped = Object.values(crop).some(Boolean) && crop.left + crop.right < 1 && crop.top + crop.bottom < 1 && { crop };
   if (!Object.keys(props).length || !(media || isShape)) return { type: 'picture', id, frame, image: { type: 'image', ...(media !== undefined && { media }), ...cropped } };
-  const { type, flags, art } = propertiesOf(props), given = props['pihlShape'], link = typeof given === 'object' && { link: given };
+  const { type, flags, art } = propertiesOf(props), opens = linkOn(props), link = opens && { link: opens };
   const shape: ArtShape = { id: 0, type: isShape ? type : 75, flags, props: isShape || media === undefined ? art : { ...art, pib: reader.pictures.number(media) }, host: [], at: 0 };
   const drawing = readSingle(shape, { ...hostOf(reader), box: () => frame });
   if (drawing?.type !== 'picture') return drawing && { ...drawing, id, ...link } as Drawing;

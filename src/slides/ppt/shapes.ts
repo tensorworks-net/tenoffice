@@ -49,6 +49,7 @@ export interface Page {
   inherited?(placeholder: Placeholder): ListStyle | undefined;
   frame?(placeholder: Placeholder): Frame | undefined;         // where it is if the slide does not say so
   master?(id: number): ArtProps | undefined;
+  id?(shape: ArtShape): string;            // what to call a shape, if not by its number
 }
 
 // `id` is what the shape is called on the layout, `known` what its DrawingML says.
@@ -59,6 +60,7 @@ export interface OutlineText { readonly records: readonly OleRecord[]; readonly 
 export interface PageShapes {
   readonly shapes: readonly Drawing[];
   readonly background?: Background;
+  readonly behind?: ArtProps;                                  // the background's
   readonly ids: ReadonlyMap<number, string>;                   // what the shapes with these numbers are called here
   readonly clients: ReadonlyMap<string, Client>;               // by these ids
   readonly props: ReadonlyMap<number, ArtProps>;               // for shapes made from these
@@ -77,7 +79,7 @@ export function readPageShapes(list: readonly OleRecord[], page: Page, deck: Dec
     return client;
   };
   const host: ArtHost = {
-    pictures: deck.pictures, defaults: deck.defaults, scheme: schemeColor, box: readAnchor,
+    pictures: deck.pictures, defaults: deck.defaults, scheme: schemeColor, box: readAnchor, ...(page.id && { id: page.id }),
     master: ({ props: { hspMaster } }) => (hspMaster ? page.master?.(hspMaster) : undefined),
     inherits: (shape) => page.kind !== 'master' && page.kind !== 'notesMaster' && page.kind !== 'handoutMaster' && clientOf(shape).placeholder !== undefined,
     finish: (drawn, shape, known) => {
@@ -91,7 +93,7 @@ export function readPageShapes(list: readonly OleRecord[], page: Page, deck: Dec
   };
   // The document's defaults are for shapes: backgrounds do not have them.
   const shapes = readDrawings(art, host), background = art.background && readPageBackground(art.background, { ...host, defaults: {} });
-  return { shapes, ...(background && { background }), ids, clients: byId, props, texts };
+  return { shapes, ...(background && { background }), ...(art.background && { behind: art.background.props }), ids, clients: byId, props, texts };
 }
 
 function readPageBackground(shape: ArtShape, host: ArtHost): Background | undefined {
@@ -158,7 +160,7 @@ function tableOf(drawn: Drawing, shape: ArtShape, page: Page, deck: Deck): Drawi
 function cellsOf(shape: ArtShape, page: Page, deck: Deck): Group | undefined {
   const { metroBlob: _, ...props } = shape.props, texts = new Map<string, Body>();
   const [group] = readDrawings({ shapes: [{ ...shape, props }], connections: [] }, {
-    pictures: deck.pictures, defaults: deck.defaults, scheme: schemeColor, box: readAnchor,
+    pictures: deck.pictures, defaults: deck.defaults, scheme: schemeColor, box: readAnchor, ...(page.id && { id: page.id }),
     finish: (cell, { host, props: { tableProperties } }) => (cell.type === 'shape' && !tableProperties ? readText(cell, readClient({ ...shape, host }), undefined, page, deck, texts) : cell),
   });
   return group?.type === 'group' ? group : undefined;

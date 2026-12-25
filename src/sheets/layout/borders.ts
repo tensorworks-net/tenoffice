@@ -6,11 +6,12 @@ import type { Point, Span } from './frame.ts';
 import type { BorderPaint } from './look.ts';
 import { PIXEL } from './sizes.ts';
 
-type Style = CellBorder['style'];
+type Style = BorderPaint['style'];
 
 // How heavy each style is, how many pixels wide, and its dashes in pixels.
 const STYLES: Readonly<Record<Style, { readonly rank: number; readonly width: number; readonly dash?: readonly number[] }>> = {
   none: { rank: 0, width: 0 },
+  hairline: { rank: 1, width: 1 / 3 },
   hair: { rank: 1, width: 1, dash: [1, 1] },
   dotted: { rank: 2, width: 1, dash: [2, 2] },
   dashDotDot: { rank: 3, width: 1, dash: [9, 3, 3, 3, 3, 3] },

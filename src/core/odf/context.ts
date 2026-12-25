@@ -30,6 +30,7 @@ export interface TextOwner {
   readonly drawing: Shape | TableFrame;
   readonly cell?: { readonly row: number; readonly column: number };
   readonly defaults: CharacterProps;
+  readonly inFrame?: boolean;              // of a text document, where its styles hold, unlike in shapes
 }
 
 export interface OdfTarget {

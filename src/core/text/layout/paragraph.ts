@@ -187,7 +187,7 @@ class ParagraphLayouter {
       for (const { piece: { item } } of filled.placed) {
         if (item === last) continue;
         last = item;
-        if (item.kind !== 'mark') add(extentOf(item, this.mode), item.kind === 'object' ? 0 : item.style.shift?.raise,
+        if (item.kind !== 'mark') add(extentOf(item, this.mode), raiseOf(item, extentOf(item, this.mode)),
           item.kind === 'object' ? fontExtent(item.metrics, this.mode) : undefined);
       }
     }
@@ -240,10 +240,10 @@ class ParagraphLayouter {
       let x = physical(from + shift, from + shift + widths);
       const isMixed = analysis.baseLevel || parts.list.some(({ level }) => level);
       for (const i of isMixed ? visualOrder(parts.list.map(({ level }) => level)) : parts.list.keys()) {
-        const part = parts.list[i]!;
-        x += part.lead ?? 0;
+        const part = parts.list[i]!, { lead = 0 } = part, isBefore = !(part.level & 1); // on the side of what comes before it
+        if (isBefore) x += lead;
         group.push(at(part, x));
-        x += part.fragment.width;
+        x += part.fragment.width + (isBefore ? 0 : lead);
       }
       groups.push(group);
       const length = parts.justified ? limit - from : used, edge = physical(from + shift, from + shift + length);
@@ -311,7 +311,7 @@ class ParagraphLayouter {
 
   private partOf(item: Item, start: number, end: number, width: number, level: number, extra: Extra | undefined,
     tab: TabStop | undefined): Part {
-    const { style, inline, font, options } = item, isText = item.kind === 'text';
+    const { style, inline, font, options, part = inline } = item, scene = 'scene' in part ? part.scene : undefined, isText = item.kind === 'text';
     const spacing = (style.spacing ?? 0) + (extra?.spacing ?? 0), leader = tab?.leader && LEADERS[tab.leader];
     const fragment: Part['fragment'] = {
       kind: item.kind, start, end, width, style,
@@ -321,9 +321,10 @@ class ParagraphLayouter {
       ...(level & 1 && { rtl: true }), ...(spacing && { spacing }), ...(extra?.wordSpacing && { wordSpacing: extra.wordSpacing }),
       ...(item.upright && { upright: true,
         letterWidths: this.analysis.letterWidths(item, item.shows ?? this.analysis.shown.slice(start, end)) }),
-      ...('embed' in inline && { embed: inline.embed }), ...('scene' in inline && inline.scene && { scene: inline.scene }),
+      ...('embed' in inline && { embed: inline.embed }), ...(scene && { scene }),
     };
-    return { fragment, level, extent: extentOf(item, this.mode), raise: item.kind === 'object' ? 0 : style.shift?.raise ?? 0 };
+    const extent = extentOf(item, this.mode);
+    return { fragment, level, extent, raise: raiseOf(item, extent) };
   }
 
   private leaderOf(item: Item, char: string, room: number): Fragment['leader'] {
@@ -385,6 +386,11 @@ interface Placement { readonly x: number; readonly end: number; readonly extent:
 interface Spread { readonly from: number; readonly last: number; readonly each: number; readonly letters: boolean }
 interface Extra { readonly width: number; readonly spacing?: number; readonly wordSpacing?: number }
 
+function raiseOf({ kind, style: { shift } }: Item, { ascent }: Extent): number {
+  if (!shift || kind === 'object') return 0;
+  return shift.withinLine ? Math.min(shift.raise, ascent / shift.scale - ascent) : shift.raise;
+}
+
 // Pieces of one item that are not drawn in one: letters with marks over them, and words underlined each on its own.
 const standsAlone = ({ piece: a }: Placed, { piece: b }: Placed): boolean => b.gap !== 0 || hasEmphasis(a.item)
   || (a.space !== b.space && a.item.style.underline?.style === 'words');
@@ -398,8 +404,8 @@ const countSpaces = (text: string): number => {
 const isBlank = ({ piece }: Placed): boolean => piece.space || piece.item.kind === 'mark' || piece.item.kind === 'break';
 
 function extentOf(item: Item, mode: 'word' | 'slides' | 'cells'): Extent {
-  const { inline } = item;
-  return item.kind === 'object' && 'width' in inline ? { ascent: inline.ascent, descent: inline.descent }
+  const { inline, part = inline } = item;
+  return item.kind === 'object' && 'width' in part ? { ascent: part.ascent, descent: part.descent }
     : fontExtent(item.metrics, mode);
 }
 

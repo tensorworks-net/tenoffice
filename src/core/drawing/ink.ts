@@ -9,6 +9,12 @@ export function reaching(outer: Frame | undefined, frame: Frame | undefined): Pi
   return left || top || right || bottom ? { stretch: { left, top, right, bottom } } : undefined;
 }
 
+// The same where only the sizes can be compared, as in Word: it reaches as far on each side.
+export function reachingAround(outer: Frame | undefined, frame: Frame | undefined): Pick<ImageFill, 'stretch'> | undefined {
+  if (!outer || !frame) return undefined;
+  return reaching({ ...outer, x: frame.x + (frame.width - outer.width) / 2, y: frame.y + (frame.height - outer.height) / 2 }, frame);
+}
+
 // As a picture of its own, in its own frame.
 export function pictureOfInk({ id, name = '', frame, image }: InkDrawing): Picture | undefined {
   if (!image) return undefined;

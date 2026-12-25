@@ -2,9 +2,9 @@
 // functions of add-ins. Since Excel 97 there is one list of these for the workbook; before, each sheet had its own, with
 // a record for every sheet that is referred to.
 import type { DefinedName, ExternalBook, Scalar, Sheet } from '../../model.ts';
-import { cellName, parseCell, prefixName } from '../../refs.ts';
+import { cellName, parseCell, prefixName, sameName } from '../../refs.ts';
 import { Reader } from '../../../core/ole/biff/bytes.ts';
-import { plainName, readFormula, type Cell, type Links } from '../../biff/formula/read.ts';
+import { OWN_BOOK, plainName, readFormula, type Cell, type Links } from '../../biff/formula/read.ts';
 import { cellError } from '../../../core/ole/biff/values.ts';
 import { BUILTIN_NAMES } from '../names.ts';
 import { programLink, readPath } from '../paths.ts';
@@ -239,7 +239,9 @@ export class LinkReader {
 
   #ownName(id: number, sheet: number): string {
     const name = this.#names[id - 1];
-    return name ? this.#nameText(name, sheet) : '#NAME?';
+    if (!name) return '#NAME?';
+    const isHidden = name.sheet === 0 && this.#names.some((one) => one.sheet === sheet + 1 && sameName(one.name, name.name));
+    return isHidden ? OWN_BOOK + plainName(name.name) : this.#nameText(name, sheet);
   }
 
   #outerName(to: Target | undefined, id: number): string {

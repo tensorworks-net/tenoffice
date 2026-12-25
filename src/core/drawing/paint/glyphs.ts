@@ -1,6 +1,6 @@
 // Text as outlines, for what cannot be done with letters: bending them. Needs fonts that come from files.
 import type { Fonts } from '../../fonts/fonts.ts';
-import { multiply, type Matrix, type PathCommand, type PathData, type TextItem } from '../../paint/scene.ts';
+import { multiply, type Matrix, type PathCommand, type PathData, type Scene, type TextItem } from '../../paint/scene.ts';
 import { transformPath } from '../geometry/path.ts';
 
 const SLANT = 0.25;                        // of a made-up italic
@@ -26,4 +26,13 @@ export function textOutline({ text, font, x, y, width, rtl, features, language, 
   const path: PathCommand[] = [];
   for (const { outline, at, by } of placed) for (const command of transformPath(outline, multiply([stretch, 0, 0, 1, x + at * stretch, y], by))) path.push(command);
   return path;
+}
+
+// The outlines of all letters in what is painted, each run's by itself: nothing for fonts that do not come from files.
+export function textOutlines(scene: Scene, fonts: Fonts, matrix?: Matrix): PathData[] {
+  return scene.flatMap((item): PathData[] => {
+    if (item.type === 'group') return textOutlines(item.items, fonts, item.transform ? (matrix ? multiply(matrix, item.transform) : item.transform) : matrix);
+    const outline = item.type === 'text' && item.fill ? textOutline(item, fonts) : undefined;
+    return outline?.length ? [matrix ? transformPath(outline, matrix) : outline] : [];
+  });
 }

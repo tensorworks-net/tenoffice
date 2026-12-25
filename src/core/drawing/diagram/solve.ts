@@ -3,12 +3,12 @@
 import type { Shape, ShapeStyle } from '../model.ts';
 import type { DrawingEnvironment } from '../paint/environment.ts';
 import { asLaidOut, changed, type Box, type Constraint } from './boxes.ts';
-import { chosen, constrain, isEquality, lengthOf, refersAcross, valueOf, within } from './constraints.ts';
+import { chosen, constrain, isEquality, lengthOf, refersAcross, rowOf, valueOf, within } from './constraints.ts';
 import { lengthBetween } from './lines.ts';
-import { isDown, isSpace, place, rowSize, shapeLevels } from './place.ts';
+import { extentOf, isDown, isSpace, place, rowSize, shapeLevels } from './place.ts';
 import { geometryOf, join, roomOf } from './room.ts';
 import { heightOf, layOutText, longestWords, sizesOf, widthOf, type BoxText, type Sizes, type Word } from './text.ts';
-import { isTree, placeTree } from './tree.ts';
+import { isTree, placeTree, treeSize } from './tree.ts';
 
 type Texts = ReadonlyMap<Box, BoxText>;
 type Way = 'w' | 'h';
@@ -17,7 +17,8 @@ const FONTS = ['primFontSz', 'secFontSz'] as const, LEAST = 5; // points: smalle
 const isFont = (type: string): boolean => type === 'primFontSz' || type === 'secFontSz';
 const isMargin = (type: string): boolean => type.endsWith('Marg');
 
-const PASSES = 5;                          // each makes rows smaller that did not fit in the one before
+const PASSES = 6;                          // each makes rows smaller that did not fit in the one before
+const ATTEMPTS = 3;                        // to say what goes by the size of others that turned out smaller
 const ROUNDS = 8;                          // of letters that shrink, and boxes that change by that
 const MANY = 400;                          // boxes: with more, letters are tried in the boxes as they are
 
@@ -159,12 +160,10 @@ class Sizer {
 
   run(): void {
     const { all, root, environment } = this.#job;
-    for (const box of all) { box.scaleX = 1; box.scaleY = 1; box.least.h = 0; box.limits.delete('w'); box.limits.delete('h'); }
     for (const box of all) box.shrunk = 1;
-    this.#settle();
-    position(root);
-    // What goes by the size of a box that turned out smaller is said anew.
-    if (all.some(refersAcross)) {
+    for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
+      // What goes by the size of a box that turned out smaller is said anew.
+      if (attempt && !all.some(refersAcross)) break;
       this.#settle();
       for (const box of all) box.shrunk = 1;
       position(root);
@@ -177,6 +176,7 @@ class Sizer {
   // As often as something has to become smaller.
   #settle(): void {
     const { all, root, grows } = this.#job;
+    for (const box of all) { box.scaleX = 1; box.scaleY = 1; box.least.h = 0; box.limits.delete('w'); box.limits.delete('h'); }
     for (let pass = 0; pass < PASSES; pass++) {
       this.#size();
       if (this.#growByText()) { level(all); this.#size(); }
@@ -184,7 +184,8 @@ class Sizer {
       let { smaller, isLimited } = this.#findShort();
       for (const box of all) if (box.algorithm === 'composite' && limitTied(box)) isLimited = true;
       if (!smaller.size && !isLimited) break;
-      for (const [box, { x, y }] of smaller) { box.scaleX *= x; box.scaleY *= y; }
+      const waiting = smaller.size > 1 ? followers(all, smaller) : new Set<Box>();
+      for (const [box, { x, y }] of smaller) if (waiting.size === smaller.size || !waiting.has(box)) { box.scaleX *= x; box.scaleY *= y; }
     }
   }
 
@@ -197,7 +198,8 @@ class Sizer {
     let words = this.#words.get(box);
     if (!words) this.#words.set(box, words = longestWords(this.#shapeOf(box, { primary: 100, secondary: 100 }), text, environment));
     const room = roomOf(box, environment), { insetLeft = 0, insetRight = 0 } = shape.body ?? {};
-    return widthOf(words, box, text, sizes) <= room.width - insetLeft - insetRight + 0.5 && heightOf(shape, room.width, environment) <= Math.min(room.height, box.most.h) + 0.5;
+    if (widthOf(words, box, text, sizes) > room.width - insetLeft - insetRight + 0.5) return false;
+    return heightOf(shape, room.width, environment) <= Math.min(room.height, box.most.h) + 0.5;
   }
 
   // The text of a box in a shape of its kind.
@@ -240,7 +242,7 @@ class Sizer {
       if (Math.min(x, y) > 1 - 1e-4) continue;
       this.short.add(box);
       if (giveWay(box, taken)) { isLimited = true; continue; }
-      const isBoth = box.parameters['fallback'] === '2D';
+      const isBoth = box.parameters['fallback'] === '2D' || box.children.some(isTree);
       for (const [way, own] of [['w', x], ['h', y]] as const) {
         const by = isBoth ? Math.min(x, y) : own;
         if (by > 1 - 1e-4) continue;
@@ -261,13 +263,15 @@ const finite = (value: number | undefined): number | undefined => (value === Inf
 // From the outside in: what no constraint says is as large as the box around it.
 function resolve(box: Box): void {
   const { values, floor, parent } = box, ratio = box.algorithm === 'composite' ? Number(box.parameters['ar'] ?? 0) : 0;
+  const outer = parent?.inner ?? parent ?? { width: 0, height: 0 };
+  // Its constraints may ask how large it is itself.
+  if (!isSpace(box)) { box.width ||= outer.width; box.height ||= outer.height; }
   constrain(box);
   // Both sides say the length as well.
   const between = (start: string, end: string): number | undefined => {
     const [from, to] = [values.get(start), values.get(end)];
     return from !== undefined && to !== undefined ? to - from : undefined;
   };
-  const outer = parent?.inner ?? parent ?? { width: 0, height: 0 };
   let wide = Math.max(floor.w, finite(lengthOf(box, 'w') ?? between('l', 'r')) ?? outer.width);
   let high = Math.max(floor.h, finite(lengthOf(box, 'h') ?? between('t', 'b')) ?? outer.height);
   // A space that nobody has given a size takes none.
@@ -325,11 +329,23 @@ function limitTied(box: Box): boolean {
 
 // The rows by whose size the boxes in one go, or those in them if they are only as large as these. What other boxes say of
 // them is made smaller by the row in which they are.
-function ownersIn(box: Box, way: Way): ReadonlySet<Box> {
+function ownersIn(box: Box, way: Way, row = box): ReadonlySet<Box> {
   const found = new Set<Box>();
   for (const one of box.children) {
     const owner = one.owners.get(way);
-    if (owner) found.add(owner.algorithm === 'lin' ? owner : box); else for (const inner of ownersIn(one, way)) found.add(inner);
+    const rows = owner ? [owner.algorithm === 'lin' ? owner : row] : ownersIn(one, way, one.algorithm === 'lin' ? one : row);
+    for (const inner of rows) found.add(inner);
+  }
+  return found;
+}
+
+// The rows whose boxes go by the size of boxes in another of these rows. They may have room when that is smaller.
+function followers(all: readonly Box[], rows: ReadonlyMap<Box, unknown>): ReadonlySet<Box> {
+  const found = new Set<Box>();
+  for (const box of all) for (const { of, from } of box.constraints) {
+    const source = from && from.who !== 'self' && of.who !== 'self' ? chosen(box, from)[0] : undefined, leader = source && rowOf(source, box);
+    if (!leader || !rows.has(leader)) continue;
+    for (const one of chosen(box, of)) { const row = rowOf(one, box); if (row && row !== leader && rows.has(row)) found.add(row); }
   }
   return found;
 }
@@ -349,7 +365,9 @@ function giveWay(box: Box, taken: { readonly width: number; readonly height: num
     }
     const long = [...all].reduce((sum, one) => sum + one[side], 0);
     if (long <= over) continue;
-    for (const one of givers) one.limits.set(type, (one[side] / (changed(one, scale) || 1)) * (1 - over / long));
+    // Some may be larger than what is said of all, for what is in them or because somebody made them so. They stay that by as much.
+    const said = Math.min(...givers.map((one) => finite(one.values.get(type)) ?? one[side] / (changed(one, scale) || 1)));
+    for (const one of givers) one.limits.set(type, said * (1 - over / long));
     isEnough = true;
   }
   return isEnough;
@@ -368,9 +386,14 @@ const top = (box: Box): Box => (box.parent ? top(box.parent) : box);
 
 // From the inside out: rows that may grow are as large as what is in them, and others may be said to be as large as those.
 function measure(box: Box, grows: Growth): void {
-  if (isTree(box) || (!box.children.length && box.algorithm !== 'lin')) return;
+  if (isTree(box)) {
+    if (box.parent?.algorithm === 'lin') Object.assign(box, treeSize(box));
+    return;
+  }
+  if (!box.children.length && box.algorithm !== 'lin') return;
   for (const one of box.children) measure(one, grows);
-  const wanted = (one: Box): Record<Way, number> => ({ w: one.values.get('w') ?? one.floor.w, h: one.values.get('h') ?? one.floor.h }), before = box.children.map(wanted);
+  const wanted = ({ values, floor }: Box): Record<Way, number> => ({ w: values.get('w') ?? floor.w, h: values.get('h') ?? floor.h });
+  const before = box.children.map(wanted);
   constrain(box, ({ from, relation }) => from !== undefined && from.who !== 'self' && relation === 'gte');
   box.children.forEach((one, i) => {
     const now = wanted(one);
@@ -378,6 +401,11 @@ function measure(box: Box, grows: Growth): void {
     if (now.h > before[i]!.h && now.h > one.height && changed(one, 'custScaleY') === undefined) one.height = now.h;
   });
   if (box.algorithm === 'composite') {
+    // In a row it takes the room of what is in it. Definitions have boxes that nobody sees where that is to be more.
+    if (box.parent?.algorithm === 'lin' && !box.inner && !box.fitted) {
+      const { width, height } = extentOf(box);
+      Object.assign(box, { width: Math.min(box.width, width), height: Math.min(box.height, height) });
+    }
     // One that is as high as anything until its text says more. One in a circle that has no height is as high as what is in it.
     const isFree = box.height > (top(box).height || Infinity), isUnsaid = box.parent?.algorithm === 'cycle' && !box.values.has('h') && box.children.length > 0;
     if (!isFree && !isUnsaid && !grows.has(box, 'h')) return;
@@ -419,12 +447,13 @@ function toWhole(box: Box, x: number, y: number, whole: Box): void {
   for (const one of box.children) toWhole(one, box.x, box.y, whole);
 }
 
-// How far somebody moved it: by parts of its own size, and by parts of that of the box next to it.
+// How far somebody moved it: by parts of its own size, and by parts of that of the box next to it. Both are those that
+// they had before somebody made them larger or smaller.
 function movedBy(box: Box): { readonly x: number; readonly y: number } {
   const { children = [] } = box.parent ?? {}, next = children[children.indexOf(box) + 1], own = asLaidOut(box), beside = next ? asLaidOut(next) : own;
   const by = (name: string): number => changed(box, name) ?? 0;
   return {
-    x: by('custLinFactX') * box.width + by('custLinFactNeighborX') * (beside.width || own.width),
-    y: by('custLinFactY') * box.height + by('custLinFactNeighborY') * (beside.height || own.height),
+    x: by('custLinFactX') * own.width + by('custLinFactNeighborX') * (beside.width || own.width),
+    y: by('custLinFactY') * own.height + by('custLinFactNeighborY') * (beside.height || own.height),
   };
 }

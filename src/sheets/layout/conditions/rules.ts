@@ -43,6 +43,7 @@ interface Judge {
   readonly now: Date;
   readonly date1904: boolean;
   readonly rtl: boolean;
+  readonly counts: boolean;                // truth values are numbers
 }
 
 const rulesOf = memoize((conditions: readonly ConditionalFormat[]): RangeIndex<Rule> => new RangeIndex(
@@ -61,6 +62,7 @@ export function conditionsIn(workbook: Workbook, sheet: number, area: CellRange,
   const judge: Judge = {
     cells: cellsOf(workbook, environment), sheets: workbook.sheets, colors: looksOf(workbook, environment.fonts).colors,
     now: environment.now ?? new Date(), date1904: workbook.calculation.date1904 === true, rtl: view?.rtl === true,
+    counts: workbook.dialect === 'opendocument',
   };
   return (row, column, value) => {
     let result: { -readonly [K in keyof CellConditions]: CellConditions[K] } | undefined;
@@ -106,8 +108,9 @@ function holds(rule: Plain, value: Scalar | undefined, ranges: readonly CellRang
   switch (rule.type) {
     case 'cell': {
       if (isError) return false;
-      const [a, b] = rule.formulas.map((formula) => evaluate(formula, at, ranges, judge));
-      return a !== undefined && compares(rule.operator, value, a, b);
+      const counted = <T>(value: T): T | number => (judge.counts && typeof value === 'boolean' ? Number(value) : value);
+      const [a, b] = rule.formulas.map((formula) => counted(evaluate(formula, at, ranges, judge)));
+      return a !== undefined && compares(rule.operator, counted(value), a, b);
     }
     case 'formula': return isTrue(evaluate(rule.formulas[0] ?? '', at, ranges, judge));
     case 'text': {

@@ -125,6 +125,7 @@ export class Drawings {
 
   floating(position: number): InlineDrawing | undefined {
     const { shapes, headersFrom, headersTo } = this.#sources, isHeader = position >= headersFrom && position < headersTo;
+    if (position >= headersTo) return undefined; // text boxes have none
     const { positions, entries } = shapes[isHeader ? 1 : 0], own = isHeader ? position - headersFrom : position;
     const index = lastBefore(entries.length, own, (i) => positions[i]!), entry = positions[index] === own ? entries[index] : undefined;
     if (!entry) return undefined;
@@ -191,7 +192,7 @@ export class Drawings {
   object(instruction: string, number: number, picture: InlineDrawing | undefined): InlineDrawing | undefined {
     const { file, data: stream } = this.#sources, storage = file && (findStorage(file, `ObjectPool/_${number}`) ?? lockedObject(stream, number));
     if (!storage || !picture) return undefined;
-    const program = /^\w+\s+(\S+)/.exec(instruction)?.[1], info = readStream(storage, '\x03ObjInfo'), embedded = readStream(storage, 'Package');
+    const program = /^\w+\s+([^\s\\]\S*)/.exec(instruction)?.[1], info = readStream(storage, '\x03ObjInfo'), embedded = readStream(storage, 'Package');
     const type = Object.entries(PACKAGES).find(([name]) => program?.startsWith(name))?.[1];
     const content = embedded && hasStream(storage, 'Package') ? { type: type ?? 'application/vnd.openxmlformats-officedocument.package', data: embedded }
       : { type: 'application/vnd.openxmlformats-officedocument.oleObject', data: writeCfb(storage) };

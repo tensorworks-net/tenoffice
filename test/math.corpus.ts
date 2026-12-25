@@ -4,6 +4,8 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
+import { fromLatex } from '../src/core/math/latex/read.ts';
+import { toLatex } from '../src/core/math/latex/write.ts';
 import { fromLinear } from '../src/core/math/linear/read.ts';
 import { toLinear } from '../src/core/math/linear/write.ts';
 import { layoutEquation } from '../src/core/math/layout.ts';
@@ -36,6 +38,7 @@ function fail(kind: string, example: string): void {
 function inventory(element: XmlElement): string[] {
   const found: string[] = [];
   const visit = ({ name, attributes, children }: XmlElement, inRun: boolean): void => {
+    if (/^m:.*Pr$/.test(name) && name !== 'm:ctrlPr' && !children.length) return;
     const isRun = inRun || name === 'm:r' || name === 'w:r';
     if (!/^(m:r|m:rPr|w:r|m:t|w:t)$/.test(name)) found.push(`${isRun ? 'run ' : ''}<${name} ${JSON.stringify(Object.entries(attributes).filter(([key, value]) => !/^w:rsid|^xml/.test(key) && !(key === 'm:val' && /^(1|on|true)$/.test(value))))}`);
     for (const child of children) if (typeof child === 'object' && 'name' in child) visit(child, isRun);
@@ -74,7 +77,14 @@ function check(source: XmlElement, path: string): void {
     const text = attempt('UnicodeMath', () => toLinear(equation, { exact }));
     if (text === undefined) continue;
     const back = attempt('reading UnicodeMath', () => toLinear({ lines: [fromLinear(text, { exact })] }, { exact }));
+    const third = back === undefined ? undefined : attempt('reading it again', () => toLinear({ lines: [fromLinear(back, { exact })] }, { exact }));
+    if (third !== back) fail(`UnicodeMath${exact ? ', exact,' : ''} changes each time it is read`, `${path}\n      ${back?.slice(0, 200)}\n      ${third?.slice(0, 200)}`);
     if (back !== undefined && back !== text) fail(`UnicodeMath${exact ? ', exact,' : ''} is read otherwise`, `${path}\n      ${text.slice(0, 200)}\n      ${back.slice(0, 200)}`);
+  }
+  const latex = attempt('LaTeX', () => toLatex(equation)), read = latex === undefined ? undefined : attempt('reading LaTeX', () => fromLatex(latex));
+  if (read) {
+    const [a, b] = [equation, read].map((each) => toLinear(each).replace(/[\s\u2061〖〗┤├()"]/g, ''));
+    if (a !== b) fail('LaTeX is read otherwise', `${path}\n      ${latex!.slice(0, 250)}\n      ${toLinear(equation).slice(0, 250)}\n      ${toLinear(read).slice(0, 250)}`);
   }
 }
 

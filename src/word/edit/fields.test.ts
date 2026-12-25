@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest';
-import { embedded, paragraph, run, type Paragraph } from '../../core/text/text.ts';
+import { embedded, paragraph, run, type Embed, type Paragraph } from '../../core/text/text.ts';
 import type { Pagination } from '../fields/index.ts';
+import { validate } from './check.ts';
 import { fieldAt, insertCaption, insertContents, insertField, insertPageNumber, insertReferenceTo, lockFields, refreshFields, unlinkFields } from './fields.ts';
 import { at, document, done, shown } from './testing.ts';
 
@@ -58,4 +59,12 @@ test('up to date, locked, and turned into text', () => {
   expect(refreshFields(locked, at(locked, 'o|ld')).ops).toEqual([]);
   expect(fieldAt(start, at(start, 'o|ld'))).toMatchObject({ path: ['body', 1], from: 2, to: 5 });
   expect(done(start, unlinkFields(start, at(start, 'o|ld'))).text).toBe('aoldb');
+});
+
+test('a bookmark that begins in the code of a field goes with it', () => {
+  const code = { blocks: [paragraph([run('PAGE '), embedded({ type: 'bookmarkStart', id: '1', name: 'x' } as Embed)])] };
+  const start = document([paragraph([embedded({ type: 'fieldStart', instruction: 'PAGE', code } as Embed), run('1'), embedded({ type: 'fieldEnd' }), embedded({ type: 'bookmarkEnd', id: '1' } as Embed), run('a')])]);
+  expect(validate(start)).toEqual([]);
+  const after = done(start, unlinkFields(start, at(start, '|1'), 'document'));
+  expect([after.text, validate(after.document)]).toEqual(['1a', []]);
 });

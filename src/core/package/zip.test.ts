@@ -69,8 +69,8 @@ test('sizes that follow the data', () => {
   expect(contents(concat(streamed, bytes('PK\x07\x08'), new Uint8Array(12)))).toEqual(WHOLE);
 });
 
-test('of two entries with one name the later counts', () => {
-  expect(contents(writeZip([{ name: 'a', data: bytes('1') }, { name: 'a', data: bytes('2') }]))).toEqual({ a: '2' });
+test('of two entries with one name the first counts', () => {
+  expect(contents(writeZip([{ name: 'a', data: bytes('1') }, { name: 'a', data: bytes('2') }]))).toEqual({ a: '1' });
 });
 
 test('more entries than zip had room for', () => {

@@ -12,7 +12,7 @@ import { child, elements, parseXml, type XmlElement } from '../src/core/package/
 import { isParagraph } from '../src/core/text/text.ts';
 import * as formats from '../src/slides/pptx/index.ts';
 import { environmentFor } from '../src/slides/layout/environment.ts';
-import { loadPresets } from '../src/slides/layout/index.ts';
+import { loadPresets } from '../src/core/drawing/geometry/presets.ts';
 import { sheetOf } from '../src/slides/resolve/index.ts';
 import { corpus } from '../tools/documents.ts';
 import { labFonts } from '../tools/lab-fonts.ts';

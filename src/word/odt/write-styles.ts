@@ -13,6 +13,7 @@ import { isEmpty, type Paragraph } from '../../core/text/text.ts';
 import type { WordDocument } from '../model.ts';
 import { resolveParagraph, resolveRun, styleSheet, type Place, type ResolvedParagraph } from '../resolve/index.ts';
 import { displayName, type SharedOutput } from './write-context.ts';
+import { beyond, PLAIN, PLAIN_PARAGRAPH } from './plain.ts';
 import { PARAGRAPH, TEXT } from './styles.ts';
 
 type Attributes = Readonly<Record<string, string | undefined>>;
@@ -22,8 +23,10 @@ export interface WrittenParagraph {
   readonly style: string | undefined;      // the name of its style
   readonly common: CharacterProps;         // what that style says for all of the text
   readonly resolved: ResolvedParagraph;
+  readonly inShape: boolean;               // where no style holds
 }
 export interface ParagraphExtras {
+  readonly inShape?: boolean | undefined;
   readonly place?: Place | undefined;      // in a table
   readonly attributes?: Attributes;        // of the style: the master page
   readonly paragraph?: Attributes;         // of its paragraph properties: breaks, page numbers
@@ -54,16 +57,23 @@ export class StyleWriter {
 
   // ---- paragraphs ----
 
-  paragraph({ props, mark = {}, content }: Paragraph, { place = NOWHERE, attributes, paragraph = {}, dropCap, tabs }: ParagraphExtras = {}): WrittenParagraph {
+  paragraph({ props, mark = {}, content }: Paragraph, { place = NOWHERE, attributes, paragraph = {}, dropCap, tabs, inShape = false }: ParagraphExtras = {}): WrittenParagraph {
     const { document, names } = this.#shared, resolved = resolveParagraph(document, props, place), { style: id } = resolved;
-    const around = place === NOWHERE ? undefined : this.#fromTable(id, place), shared = sharedBy([mark, ...content.flatMap(({ embed, props: own }) => (embed && isMarker(embed.type) && isEmpty(own) ? [] : [own]))]);
+    const around = inShape ? this.#inShape(resolved) : place === NOWHERE ? undefined : this.#fromTable(id, place), shared = sharedBy([mark, ...content.flatMap(({ embed, props: own }) => (embed && isMarker(embed.type) && isEmpty(own) ? [] : [own]))]);
     const { style: _, list: __, section: ___, frame: ____, formatChange: _____, conditional: ______, pageBreakBefore: _______, tabs: own, ...direct } = props;
     const all: Mutable<ParagraphProps> = { ...around?.paragraph, ...direct, ...this.#indents(props, resolved) };
-    if (tabs ?? own) all.tabs = tabs ?? mergeTabs(this.#tabsOf(id), own!);
+    const stops = inShape ? this.#tabsOf(id) : [];
+    if (tabs ?? own ?? stops.length) all.tabs = tabs ?? mergeTabs(this.#tabsOf(id), own ?? []);
     const common = around ? { ...around.character, ...shared } : shared;
     const properties = withMore(writeParagraph(all, this.#writer), paragraph, dropCap);
-    const style = this.#book.style('paragraph', [properties, this.#text(common, props.suppressHyphens)], { parent: names.of('paragraph', id), ...attributes });
-    return { style, common, resolved };
+    const style = this.#book.style('paragraph', [properties, this.#text(common, props.suppressHyphens)], { parent: inShape && isDefault(document, id) ? undefined : names.of('paragraph', id), ...attributes });
+    return { style, common, resolved, inShape };
+  }
+
+  // All that the styles say, by hand.
+  #inShape({ props, text, level }: ResolvedParagraph): { readonly paragraph: ParagraphProps; readonly character: CharacterProps } {
+    const { defaults } = this.#shared.document, { list: _, tabs: __, style: ___, indentStart, indentFirst, ...paragraph } = props, { style: ____, ...character } = text.props;
+    return { paragraph: beyond({ ...paragraph, ...(!level && defined({ indentStart, indentFirst })) }, { ...PLAIN_PARAGRAPH, ...defaults.paragraph }), character: beyond(character, { ...PLAIN, ...defaults.character }) };
   }
 
   // What the style of a table says for the text in its cells, where that comes to something else than without it.
@@ -118,12 +128,13 @@ export class StyleWriter {
     const { named, own } = this.#split(props, written);
     return isEmpty(own) ? named : this.#book.style('text', [writeCharacter(own, this.#writer)], { parent: named });
   }
-  #split(props: CharacterProps, { common, resolved }: WrittenParagraph): { readonly named: string | undefined; readonly own: CharacterProps } {
+  #split(props: CharacterProps, { common, resolved, inShape }: WrittenParagraph): { readonly named: string | undefined; readonly own: CharacterProps } {
     const { document, names } = this.#shared, named = names.of('character', props.style), style = named === undefined ? {} : styleSheet(document).character(props.style!);
     const own: Record<string, unknown> = {};
     for (const key in props) if (!APART.has(key) && (key in style || !equal(common[key as keyof CharacterProps], props[key as keyof CharacterProps]))) own[key] = props[key as keyof CharacterProps];
     if (named !== undefined) {
       const { props: all } = resolveRun(document, props, resolved);
+      if (inShape) for (const key in style) if (!APART.has(key)) own[key] = all[key as keyof CharacterProps];
       for (const key of TOGGLES) if (style[key] !== undefined && props[key] === undefined && (all[key] ?? false) !== style[key]) own[key] = all[key] ?? false;
     }
     return { named, own };

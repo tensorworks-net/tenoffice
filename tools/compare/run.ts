@@ -40,6 +40,15 @@ async function measureAll(documents: readonly CorpusDocument[], { pictures, prog
   return results.sort((a, b) => a.score - b.score || a.path.localeCompare(b.path));
 }
 
+// Has LibreOffice render those it has not rendered yet, and gives those that it could.
+async function withReferences(documents: readonly CorpusDocument[]): Promise<CorpusDocument[]> {
+  const missing = documents.filter(({ sha256 }) => !hasReference(sha256));
+  if (missing.length) await renderAll(missing, { corpus: join(LAB, 'corpus'), output: join(LAB, 'reference'), temporary: join(LAB, 'tmp'), jobs: 2, log: console.log });
+  const rendered = documents.filter(({ sha256 }) => hasReference(sha256));
+  if (rendered.length < documents.length) console.log(`${documents.length - rendered.length} of ${documents.length} have no reference to compare with`);
+  return rendered;
+}
+
 // A few documents are measured at once; more are a long job.
 const FEW = 5;
 
@@ -71,29 +80,25 @@ async function main(): Promise<void> {
   if (values.show) {
     const [file] = await findDocuments(values.show);
     if (!file) throw new Error(`There is no document ${values.show}`);
+    await withReferences((await corpus()).filter(({ sha256 }) => sha256 === file.sha256));
     const output = join(LAB, 'tmp/compare', `${basename(file.path)}-${values.page}.png`);
     await runTasks([{ type: 'show', file, page: Number(values.page) - 1, output, height: Number(values.height) }], options, (_, answer) => console.log(answer));
     return;
   }
   if (values.only) {
     const wanted = new Set((await Promise.all(values.only.map(findDocuments))).flat().map(({ sha256 }) => sha256));
-    const documents = (await corpus()).filter((document) => wanted.has(document.sha256) && (!app || document.app === app));
-    const rendered = documents.filter(({ sha256 }) => hasReference(sha256)).slice(0, 200);
-    if (rendered.length > FEW && await ranInQueue()) return;
-    if (rendered.length < documents.length) console.log(`${documents.length - rendered.length} of ${documents.length} have no reference to compare with`);
-    for (const result of await measureAll(rendered, options)) console.log(details(result));
+    const documents = (await corpus()).filter((document) => wanted.has(document.sha256) && (!app || document.app === app)).slice(0, 200);
+    if (documents.length > FEW && await ranInQueue()) return;
+    for (const result of await measureAll(await withReferences(documents), options)) console.log(details(result));
     return;
   }
 
   const chosen = await sample(app, values.all ? Infinity : Number(values.sample), values.format);
   if (chosen.length > FEW && await ranInQueue()) return;
-  const missing = chosen.filter(({ sha256 }) => !hasReference(sha256));
-  if (missing.length && !values.all) await renderAll(missing, { corpus: join(LAB, 'corpus'), output: join(LAB, 'reference'), temporary: join(LAB, 'tmp'), jobs: 2, log: console.log });
-  const documents = chosen.filter(({ sha256 }) => hasReference(sha256));
-  if (documents.length < chosen.length) console.log(`${chosen.length - documents.length} of ${chosen.length} have no reference to compare with`);
+  const documents = values.all ? chosen.filter(({ sha256 }) => hasReference(sha256)) : await withReferences(chosen);
   const results = await measureAll(documents, options);
   const directory = join(LAB, 'compare', app), date = new Date().toISOString().slice(0, 19).replaceAll(':', '');
-  const before = await previous(directory, documents, values.against);
+  const before = await previous(directory, results, values.against);
   await keep(directory, date, results);
   console.log(summary(results, before));
 

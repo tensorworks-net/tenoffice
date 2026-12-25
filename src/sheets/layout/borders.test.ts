@@ -50,3 +50,14 @@ test('a line lies on the last pixel before its edge, but not before the sheet be
   expect(at(-100)).toEqual([-0.375, 7.125]);         // a tile further on
   expect(at(-Infinity)).toEqual([-0.375, 7.125]);    // from right to left it begins on the other side
 });
+
+test('a hair line has gaps in Excel, and none in OpenDocument', () => {
+  const dashOf = (style: BorderPaint['style']): readonly number[] | undefined => {
+    const lines = new Lines();
+    lines.add({ style, paint: solid(BLACK) }, ['M', 0, 0], ['L', 10, 0]);
+    const [item] = lines.scene();
+    return item?.type === 'path' ? item.stroke?.dash : undefined;
+  };
+  expect(dashOf('hair')).toHaveLength(2);
+  expect(dashOf('hairline')).toBeUndefined();
+});

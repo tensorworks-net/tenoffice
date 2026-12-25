@@ -16,6 +16,7 @@ Where LibreOffice and Windows differ, Windows is followed, as far as the specifi
 - Icons drawn with a mask and an XOR have a hole around them, not a black square
 - Text stands where the spacing in the record puts it, with the letters as wide as they were, in whatever font there is
 - Lines thinner than a pixel are as thin as the device can, not fainter
+- What is in the Symbol font is drawn in Times, whose letters and widths go with it
 - Patterns have the size of screen pixels, and patterns of one bit the colors of the time they are used
 
 ## What a file is (`sniff`)

@@ -12,6 +12,24 @@ export interface ThemeFont {
   readonly scripts?: Readonly<Record<string, string>>; // 'Jpan' → 'ＭＳ Ｐゴシック'
 }
 
+// The scripts that languages are written in, by ISO 15924 as themes name them.
+const SCRIPTS: Readonly<Record<string, string>> = {
+  ja: 'Jpan', ko: 'Hang', ar: 'Arab', fa: 'Arab', ur: 'Arab', he: 'Hebr', th: 'Thai', am: 'Ethi', bn: 'Beng', gu: 'Gujr', km: 'Khmr', kn: 'Knda', pa: 'Guru',
+  chr: 'Cher', ii: 'Yiii', bo: 'Tibt', dv: 'Thaa', hi: 'Deva', mr: 'Deva', sa: 'Deva', te: 'Telu', ta: 'Taml', syr: 'Syrc', or: 'Orya', ml: 'Mlym', lo: 'Laoo',
+  si: 'Sinh', mn: 'Mong', vi: 'Viet', ug: 'Uigh', ka: 'Geor',
+};
+function scriptOf(language: string | undefined): string | undefined {
+  if (!language) return undefined;
+  if (/^zh/i.test(language)) return /hant|tw|hk|mo/i.test(language) ? 'Hant' : 'Hans';
+  return SCRIPTS[language.split('-')[0]!.toLowerCase()];
+}
+
+// The font for the letters of East Asia or for complex scripts: where the theme names none, that of the language's script.
+export function themeFace(font: ThemeFont, slot: 'eastAsian' | 'complex', language: string | undefined): string | undefined {
+  const script = scriptOf(language), isEastAsian = script !== undefined && /^(?:Jpan|Hang|Han[st])$/.test(script);
+  return font[slot] || (script && isEastAsian === (slot === 'eastAsian') ? font.scripts?.[script] : undefined) || undefined;
+}
+
 export interface Theme {
   readonly name: string;
   readonly colorsName?: string;

@@ -110,6 +110,7 @@ export function resizeTable(workbook: Workbook, selection: SheetSelection, range
   ];
   return {
     ops: [
+      ...unmerge(index, sheet, [range]),
       ...setTableRange(index, here, range),
       ...ends.filter(({ remove, insert }) => remove || insert.length).map((end) => ({ path, ...end })),
       ...putCells(index, sheet, [...headerCells(sheet, grown), ...calculatedCells(sheet, grown, here.range.bottom + 1, range.bottom)]),

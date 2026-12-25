@@ -3,10 +3,11 @@
 import { ShapeIds } from '../../core/drawing/ooxml/ids.ts';
 import type { CharacterProps, FontNames, Hyperlink, ParagraphProps } from '../../core/text/properties.ts';
 import { isParagraph, type Inline, type RichText } from '../../core/text/text.ts';
-import { attribute, child, elements, textContent, type XmlElement } from '../../core/package/xml.ts';
+import { attribute, child, elements, isElement, textContent, type XmlElement } from '../../core/package/xml.ts';
 import type { FieldStart, InlineDrawing, MathEmbed, Note, PositionedTab, Ruby, WordEmbed } from '../model.ts';
+import { chooseContent, innermost } from './alternates.ts';
 import { childProps, revisionKind } from './character.ts';
-import { isOn, STANDARD } from './codec.ts';
+import { entry, isOn, single, STANDARD } from './codec.ts';
 import { keepRaw, type ReadContext } from './context.ts';
 import { isControl, readControl } from './controls.ts';
 import { readAlternative, readWordDrawing } from './drawings.ts';
@@ -94,20 +95,31 @@ export class TextReader {
   run(element: XmlElement): void {
     const own = childProps(element, this.context);
     const props = this.around === NONE ? own : this.context.shared({ ...own, ...this.around });
-    for (const inner of elements(element)) this.#handle(CONTENTS, inner, props);
+    this.contents(element, props);
     if (this.markOf) this.#endMark(props);
   }
 
+  contents(container: XmlElement | undefined, props: CharacterProps): void {
+    for (const element of elements(container)) this.#handle(CONTENTS, element, props);
+  }
+
+  // Word does not mind where an element stands: a break between two runs is one, a paragraph in a paragraph ends the outer
+  // one. It passes over elements that it does not know, but not over what is in them.
   #handle(handlers: Handlers, element: XmlElement, props: CharacterProps): void {
-    const { name } = element, handler = handlers[name] ?? MARKERS[name];
+    const { name } = element, handler = entry(handlers, name) ?? entry(ANYWHERE, name);
     if (handler) handler(this, element, props);
     else if (!STANDARD.test(name) && handlers !== CONTENTS) keep(this, element, NONE);
-    else if (!IGNORED.has(name)) this.context.warn?.({ message: `<${name}> is not known here`, where: this.context.source });
+    else if (!IGNORED.has(name)) {
+      this.context.warn?.({ message: `<${name}> is not known here`, where: this.context.source });
+      if (name.startsWith('w:')) for (const inner of elements(element)) this.#handle(handlers, inner, props);
+    }
   }
 
   // One that stands where there is no text, between the rows or cells of a table.
-  marker(element: XmlElement): void {
-    MARKERS[element.name]?.(this, element, NONE);
+  marker(element: XmlElement): boolean {
+    const handler = entry(MARKERS, element.name);
+    handler?.(this, element, NONE);
+    return handler !== undefined;
   }
 
   // Everything inside, with something more said about it.
@@ -125,11 +137,22 @@ export class TextReader {
     else this.flow.text(text, props);
   }
 
+  // Text, in which there may be a break, or more text.
   written(element: XmlElement, props: CharacterProps): void {
-    let text = textContent(element);
-    const space = element.attributes['xml:space'];
-    if (space === undefined ? !this.#preserve : space !== 'preserve') text = text.replace(/^[ \n\t]+|[ \n\t]+$/g, '');
-    this.characters(text.replace(/[\n\v\f\x0e\r]/g, ' '), props);
+    const space = element.attributes['xml:space'], trimmed = space === undefined ? !this.#preserve : space !== 'preserve';
+    for (const node of element.children) {
+      if (isElement(node)) entry(CONTENTS, node.name)?.(this, node, props);
+      else if (typeof node === 'string') this.characters((trimmed ? node.replace(/^[ \n\t]+|[ \n\t]+$/g, '') : node).replace(/[\n\v\f\x0e\r]/g, ' '), props);
+    }
+  }
+
+  // The code of a field. Without any field it is text like all other.
+  code(element: XmlElement, props: CharacterProps): void {
+    if (this.outline.hasFields && !this.inCode) return;
+    for (const node of element.children) {
+      if (isElement(node)) entry(CONTENTS, node.name)?.(this, node, props);
+      else if (typeof node === 'string') this.flow.text(node.replace(/[\n\r]/g, ' '), props);
+    }
   }
 
   embed(embed: WordEmbed, props: CharacterProps): void {
@@ -269,7 +292,7 @@ function instructionOf(code: RichText): Pick<FieldStart, 'instruction' | 'code'>
 
 const BLOCKS: Handlers = {
   'w:p': (reader, element) => {
-    const props = child(element, 'w:pPr');
+    const props = single(element, 'w:pPr');
     reader.flow.begin();
     reader.inlines(element);
     reader.flow.end(readParagraphProps(props, reader.context), readMarkOf(props, reader.context));
@@ -392,8 +415,8 @@ const drawing: Handler = (reader, element, props) => {
 const CONTENTS: Handlers = {
   'w:t': (reader, element, props) => reader.written(element, props),
   'w:delText': (reader, element, props) => reader.written(element, props),
-  'w:instrText': (reader, element, props) => { if (reader.inCode) reader.flow.text(textContent(element).replace(/[\n\r]/g, ' '), props); },
-  'w:delInstrText': (reader, element, props) => { if (reader.inCode) reader.flow.text(textContent(element).replace(/[\n\r]/g, ' '), props); },
+  'w:instrText': (reader, element, props) => reader.code(element, props),
+  'w:delInstrText': (reader, element, props) => reader.code(element, props),
   'w:tab': (reader, _, props) => reader.characters('\t', props),
   'w:cr': (reader, _, props) => reader.characters('\v', props),
   'w:noBreakHyphen': (reader, _, props) => reader.characters('\u2011', props),
@@ -437,7 +460,7 @@ const CONTENTS: Handlers = {
     const { content, understood, fallback: instead, unknown } = chooseContent(element), fallback = innermost(instead);
     const found = [understood, fallback, unknown].some((choice) => child(choice, 'w:drawing')) && readAlternative(understood, fallback, unknown, reader.context, (inner) => (DRAWINGS.has(inner.name) ? reader.drawings(inner)[0] : undefined));
     if (found) reader.embed(found, props);
-    else for (const inner of elements(content)) CONTENTS[inner.name]?.(reader, inner, props);
+    else reader.contents(content, props);
   },
   ...Object.fromEntries(Object.entries(FIELD_OF).map(([name, instruction]): [string, Handler] => [name, (reader, _, props) => reader.field(instruction, props)])),
 };
@@ -476,6 +499,8 @@ const MARKERS: Handlers = {
   ...Object.fromEntries(['Ins', 'Del', 'MoveFrom', 'MoveTo'].flatMap((what) => ['Start', 'End'].map((end): [string, Handler] => [`w:customXml${what}Range${end}`, keep]))),
 };
 
+const ANYWHERE: Handlers = { ...BLOCKS, ...CONTENTS, ...INLINES, ...MARKERS };
+
 // Properties, which are read elsewhere, and what is only of use to the program that wrote it.
 const IGNORED: ReadonlySet<string> = new Set([
   'w:pPr', 'w:rPr', 'w:sectPr', 'w:tcPr', 'w:trPr', 'w:tblPr', 'w:tblPrEx', 'w:tblGrid', 'w:sdtPr', 'w:sdtEndPr', 'w:sdtContent', 'w:customXmlPr', 'w:smartTagPr', 'w:fldData',
@@ -484,17 +509,22 @@ const IGNORED: ReadonlySet<string> = new Set([
 
 // ---- mc:AlternateContent ----
 
-const UNDERSTOOD: ReadonlySet<string> = new Set(
-  'w14 w15 w16 w16cex w16cid w16du w16sdtdh w16se wp14 wps wpg wpc wpi a14 a15 a16 asvg adec c14 c15 c16 c16r2 c16r3 cx cx1 cx2 cx3 cx4 cx5 cx6 cx7 cx8 aink'.split(' '));
 
-// A fallback may itself be a choice between two.
-function innermost(content: XmlElement | undefined): XmlElement | undefined {
-  const [first] = elements(content);
-  return first?.name === 'mc:AlternateContent' ? innermost(chooseContent(first).content) : content;
+// Word takes a main part whatever it begins with: a choice between versions, a paragraph, elements it does not know. All
+// texts in it follow one another, and the last section counts.
+export function documentOf(root: XmlElement): XmlElement {
+  const body = child(root, 'w:body');
+  if (root.name === 'w:document' && body && ![...elements(root, 'w:body')][1] && !child(body, 'w:body')) return root;
+  const content: XmlElement[] = [];
+  let background: XmlElement | undefined;
+  const visit = (element: XmlElement): void => {
+    if (element.name === 'mc:AlternateContent') for (const inner of elements(chooseContent(element).content)) visit(inner);
+    else if (element.name === 'w:background') background = element;
+    else if (element.name in BLOCKS || element.name in MARKERS || element.name === 'w:sectPr') content.push(element);
+    else if (element.name.startsWith('w:') && !OTHER_ROOTS.has(element.name)) for (const inner of elements(element)) visit(inner);
+  };
+  visit(root);
+  return { name: 'w:document', attributes: root.attributes, children: [...(background ? [background] : []), { name: 'w:body', attributes: {}, children: content }] };
 }
+const OTHER_ROOTS: ReadonlySet<string> = new Set(['w:hdr', 'w:ftr', 'w:styles', 'w:numbering', 'w:settings', 'w:footnotes', 'w:endnotes', 'w:comments', 'w:fonts', 'w:glossaryDocument']);
 
-function chooseContent(element: XmlElement): { readonly content: XmlElement | undefined; readonly understood: XmlElement | undefined; readonly fallback: XmlElement | undefined; readonly unknown: XmlElement | undefined } {
-  const choices = [...elements(element, 'mc:Choice')], fallback = child(element, 'mc:Fallback');
-  const understood = choices.find((choice) => (attribute(choice, 'Requires') ?? '').split(/\s+/).every((prefix) => !prefix || UNDERSTOOD.has(prefix)));
-  return { content: understood ?? fallback, understood, fallback, unknown: understood ? undefined : choices[0] };
-}

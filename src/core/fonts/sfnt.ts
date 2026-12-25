@@ -23,8 +23,10 @@ const TRUETYPE = 0x00010000, APPLE = 0x74727565, OPENTYPE = 0x4f54544f, COLLECTI
 const EOT_MAGIC = 0x504c;
 
 // The fonts in a file: one, but for collections.
-export function openFonts(data: Uint8Array): Sfnt[] {
-  if (data.length < 12) throw new FontError('Not a font: too short');
+export function openFonts(file: Uint8Array): Sfnt[] {
+  if (file.length < 12) throw new FontError('Not a font: too short');
+  // What Node reads from files is a Buffer, whose `slice` gives the bytes themselves and not a copy of them.
+  const data = new Uint8Array(file.buffer, file.byteOffset, file.length);
   const view = viewOf(data), signature = view.getUint32(0);
   if (signature === COLLECTION) {
     return Array.from({ length: Math.min(view.getUint32(8), 256) }, (_, i) => openTables(data, view, view.getUint32(12 + 4 * i)));

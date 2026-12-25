@@ -8,7 +8,7 @@ import { NotThere, readDocument } from '../documents.ts';
 import { canvas, fonts } from '../environment.ts';
 import { describe } from './measure.ts';
 import { layOut, painted, pdfOf, picturesOf, rasterized, wordsOfPdf } from './ours.ts';
-import { likeness } from './pictures.ts';
+import { strangeness } from './pictures.ts';
 import type { Task } from './pool.ts';
 import { wordsOf } from './scene-words.ts';
 import { compareWords } from './words.ts';
@@ -20,7 +20,7 @@ export interface PdfResult {
   readonly unsound?: string;               // what qpdf has to say
   readonly missing?: number;               // the share of our words that nobody finds in it
   readonly off?: number;                   // how far they are from where we drew them: the median, in points
-  readonly looks?: number;                 // how alike the page is that differs most
+  readonly strange?: number;               // `strangeness` of the page that differs most from what a canvas shows
   readonly size?: number;                  // bytes a page
   readonly time?: number;                  // milliseconds of computing a page
 }
@@ -41,9 +41,9 @@ export async function checkPdf({ file, path, output }: Task & { type: 'pdf' }): 
     const unsound = await run('qpdf', ['--check', output], { timeout: 60_000, maxBuffer: 1 << 26 }).then(() => undefined, ({ stdout, stderr }) => `${stdout}${stderr}`.split('\n').find((line) => /WARNING|ERROR|error/i.test(line)) ?? 'qpdf fails');
     const found = compareWords(await wordsOfPdf(data), wordsOf(pages, { fonts, context: canvas(1, 1).context }));
     const drawn = await rasterized(data, DPI);
-    const looks = Math.min(...pages.map((page, i) => (drawn[i] ? likeness(drawn[i], painted(page, images, DPI)) : 0)));
+    const strange = Math.max(...pages.map((page, i) => (drawn[i] ? strangeness(drawn[i], painted(page, images, DPI)) : 1)));
     return {
-      path, status: 'ok', unsound: unsound?.replaceAll(output, 'it'), looks, missing: found.words ? found.missing : 0, off: found.median ?? 0,
+      path, status: 'ok', unsound: unsound?.replaceAll(output, 'it'), strange, missing: found.words ? found.missing : 0, off: found.median ?? 0,
       size: Math.round(data.length / pages.length), time: Math.round((user + system) / 1000 / pages.length),
     };
   } catch (error) {

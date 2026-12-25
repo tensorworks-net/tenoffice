@@ -14,7 +14,7 @@ export interface ReadContext {
   readonly ids?: ShapeIds;                                   // of the drawings in this part; not needed for fills, text and the like
   readonly warn?: (warning: Warning) => void;
   readonly anchor?: (part: string) => string | undefined;    // what links call another part: a slide's id
-  readonly textBox?: (content: XmlElement) => RichText;      // Word's text in a shape (w:txbxContent), or PowerPoint's in VML (p:textdata)
+  readonly textBox?: (content: XmlElement) => RichText;      // Word's text in a shape (w:txbxContent), or PowerPoint's in VML (pvml:textdata)
   readonly within?: readonly string[];                       // the charts that this one is drawn on: a damaged file may lead round in a circle
   readonly keep?: (part: string) => void;                    // told of the parts that kept XML leads to; default: they become media
 }

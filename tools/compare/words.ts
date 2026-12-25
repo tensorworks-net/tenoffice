@@ -93,6 +93,7 @@ export interface TextResult {
   readonly extra: number;                  // drawn by us and not there,
   readonly page: number;                   // on the right page,
   readonly line: number;                   // and on the right line there
+  readonly close: number;                  // and within a point of where it is there
   readonly breaks: number;                 // of the words that begin a line, the share that does with us
   readonly median?: number;                // distance in points of the words on the right page
   readonly p95?: number;
@@ -113,15 +114,17 @@ export function compareWords(ours: readonly Word[], theirs: readonly Word[]): Te
   const oursOf = new Map(pairs.map(([i, j]) => [j, ours[i]!]));
   const begins = lineStarts(theirs), beginsHere = lineStarts(ours);
   const apart: number[] = [], across: number[] = [], down: number[] = [];
-  let page = 0, line = 0, starts = 0, kept = 0;
+  let page = 0, line = 0, close = 0, starts = 0, kept = 0;
   let first: Astray | undefined;
   for (const [j, their] of theirs.entries()) {
     const our = oursOf.get(j);
     const samePage = our?.page === their.page;
     const sameLine = samePage && Math.abs(our.bottom - their.bottom) < (their.bottom - their.y) / 2;
     if (samePage) {
+      const away = distance(our, their);
       page++;
-      apart.push(distance(our, their));
+      if (away <= 1) close++;
+      apart.push(away);
       across.push(our.x - their.x);
       down.push(our.bottom - their.bottom);
     }
@@ -139,6 +142,7 @@ export function compareWords(ours: readonly Word[], theirs: readonly Word[]): Te
     extra: ours.length ? (ours.length - pairs.length) / ours.length : 0,
     page: share(page, theirs.length),
     line: share(line, theirs.length),
+    close: share(close, theirs.length),
     breaks: share(kept, starts),
     median: quantile(apart, 0.5), p95: quantile(apart, 0.95), dx: quantile(across, 0.5), dy: quantile(down, 0.5),
     first,

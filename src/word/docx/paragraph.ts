@@ -5,7 +5,7 @@ import { child, elements, xml, type XmlElement } from '../../core/package/xml.ts
 import type { AnchorPosition, FrameProps } from '../model.ts';
 import { readMark, writeMark } from './character.ts';
 import {
-  flag, ignored, isOn, optionalOn, property, readProps, text, value, word, words, writeProps, type Codec, type Codecs, type Mutable, type Words,
+  flag, ignored, isOn, optionalOn, property, readProps, single, text, value, word, words, writeProps, type Codec, type Codecs, type Mutable, type Words,
 } from './codec.ts';
 import type { ReadContext, WriteContext } from './context.ts';
 import { readSection, writeSection } from './section.ts';
@@ -258,7 +258,7 @@ export const readParagraphProps = (element: XmlElement | undefined, context: Rea
   context.shared(readProps(element, PARAGRAPH, context));
 
 export function readMarkOf(element: XmlElement | undefined, context: ReadContext): CharacterProps | undefined {
-  const mark = readMark(child(element, 'w:rPr'), context);
+  const mark = readMark(single(element, 'w:rPr'), context);
   return Object.keys(mark).length ? mark : undefined;
 }
 

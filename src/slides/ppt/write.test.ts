@@ -129,3 +129,16 @@ test('the records of a slide are in the order that PowerPoint has', () => {
   const [slide] = openFile(write(withSlide({ transition: { type: 'fade' }, comments: [{ id: '0.1', author: '0', text: richText('?') }] })), {}).all(T.Slide);
   expect(records(slide!).map(({ type }) => type)).toEqual([T.SlideAtom, T.SlideShowSlideInfoAtom, T.Drawing, T.ColorScheme, T.ProgTags, T.RoundTripLayoutId]);
 });
+
+test('a layout keeps shapes and a background of its own, before the master\'s and with them hidden', () => {
+  const { layout } = blank.slides[0]!, { master: masterId } = blank.layouts[layout]!, master = blank.masters[masterId]!;
+  const fill = { type: 'solid', color: { rgb: '336699' } } as const;
+  for (const showMasterShapes of [true, false]) {
+    const own = { ...blank.layouts[layout]!, shapes: [box('90'), ...blank.layouts[layout]!.shapes], background: { fill }, showMasterShapes };
+    const read = back({ ...blank, masters: { ...blank.masters, [masterId]: { ...master, shapes: [box('91'), ...master.shapes] } }, layouts: { ...blank.layouts, [layout]: own } });
+    const found = read.layouts[read.slides[0]!.layout]!;
+    expect(found.shapes.filter(({ placeholder }) => !placeholder).map(({ name }) => name)).toEqual(['Box 90']);
+    expect([found.background, found.showMasterShapes ?? true]).toEqual([{ fill }, showMasterShapes]);
+    expect(Object.values(read.layouts).filter(({ background }) => background)).toHaveLength(1);
+  }
+});

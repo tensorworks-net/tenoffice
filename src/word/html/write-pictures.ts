@@ -45,11 +45,11 @@ export class PictureWriter {
     }
     const others = [...drawings].filter((drawing) => !this.#isPicture(drawing));
     if (!others.length) return;
-    const [{ paintDrawing }, { paintChart }, { loadPresets }, { sniff, naturalSize }, { styleSheet }] = await Promise.all([
-      import('../../core/drawing/paint/drawing.ts'), import('../../core/chart/paint/paint.ts'), import('../../core/drawing/geometry/presets.ts'), import('../../core/image/sniff.ts'), import('../resolve/index.ts'),
+    const [{ paintDrawing }, { loadPainters, paintingWith }, { sniff, naturalSize }, { styleSheet }] = await Promise.all([
+      import('../../core/drawing/paint/drawing.ts'), import('../../core/drawing/paint/load.ts'), import('../../core/image/sniff.ts'), import('../resolve/index.ts'),
     ]);
     const environment = {
-      fonts, theme, colors: styleSheet(this.#document).colors, chart: paintChart, presets: await loadPresets(),
+      fonts, theme, colors: styleSheet(this.#document).colors, ...paintingWith(await loadPainters(this.#document), media, { transparentCharts: true }),
       images: (id: string) => { const info = media[id] && sniff(media[id].data); return info?.width ? naturalSize(info) : undefined; },
     };
     for (const drawing of others) {

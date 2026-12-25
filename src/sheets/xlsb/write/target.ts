@@ -1,12 +1,13 @@
 // The parts of an xlsx as those of an xlsb. They refer to each other by number: formulas to names and other workbooks,
 // texts to fonts. So all of them wait for the workbook, which comes last, and only cells are written as they come.
+import { resolveColor } from '../../../core/color.ts';
 import type { Package } from '../../../core/package/opc.ts';
 import type { Warning } from '../../../core/document/document.ts';
 import { child, elements, isElement, serialize, xml, type XmlElement, type XmlNode } from '../../../core/package/xml.ts';
 import type { TokenClass } from '../../biff/functions.ts';
 import type { Workbook } from '../../model.ts';
 import type { CellSource } from '../../xlsx/cells.ts';
-import { escape } from '../../xlsx/fields.ts';
+import { escape, readColor } from '../../xlsx/fields.ts';
 import { TYPES } from '../../xlsx/names.ts';
 import { writeText } from '../../xlsx/strings.ts';
 import type { PartTarget, SharedString } from '../../xlsx/write.ts';
@@ -39,7 +40,7 @@ export function binaryTarget(workbook: Workbook, warn: (warning: Warning) => voi
   const externals: { readonly part: string; readonly root: XmlElement }[] = [];
   let sheets = 0, styles: { readonly part: string; readonly root: XmlElement } | undefined;
   const fonts: XmlElement[] = [], looks: XmlElement[] = [], fontNumbers = new Map<string, number>(), lookNumbers = new Map<string, number>();
-  const date1904 = workbook.calculation.date1904 === true;
+  const date1904 = workbook.calculation.date1904 === true, { palette, theme } = workbook, colors = { ...(palette && { palette }), theme: theme.colors };
 
   const bookOf = (sheet: number, where: string): Book => ({
     writeFormula(text: string, ranges?: string, as: TokenClass = 'V') {
@@ -49,6 +50,7 @@ export function binaryTarget(workbook: Workbook, warn: (warning: Warning) => voi
     },
     lookIndex: (look) => numberOf(look, looks, lookNumbers),
     fontIndex: (font) => numberOf(whole(font, fonts[0]), fonts, fontNumbers),
+    rgb: (attributes) => resolveColor(readColor(xml('x:color', attributes)) ?? { auto: true }, colors),
     readFormula: never, look: never, font: never, sheet, date1904,
   });
 

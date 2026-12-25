@@ -1,6 +1,7 @@
 // Pictures that QuickTime put into PICT files in a format of their own, mostly JPEG.
 import type { Media } from '../document/document.ts';
 import { box, type Box } from './pict-pixels.ts';
+import { decodePng, encodePng, readPng } from './png.ts';
 import type { Reader } from './reader.ts';
 import { sniff } from './sniff.ts';
 
@@ -14,5 +15,19 @@ export function quickTime(reader: Reader): { media: Media; target: Box } | undef
   const size = reader.skip(40).u32();
   reader.skip(start + length - reader.at);
   const data = reader.bytes(size ? Math.min(size, reader.left) : reader.left), type = sniff(data)?.type;
-  return type ? { media: { type, data }, target: [left * scaleX + moveX, top * scaleY + moveY, right * scaleX + moveX, bottom * scaleY + moveY] } : undefined;
+  return type ? { media: type === 'image/png' ? visible(data) : { type, data }, target: [left * scaleX + moveX, top * scaleY + moveY, right * scaleX + moveX, bottom * scaleY + moveY] } : undefined;
+}
+
+// QuickTime wrote pictures without transparency as PNGs in which everything is transparent, and did not mind it.
+function visible(png: Uint8Array): Media {
+  const RGBA = 6, media = { type: 'image/png', data: png };
+  if (readPng(png).type !== RGBA) return media;
+  try {
+    const picture = decodePng(png), { data } = picture;
+    for (let at = 3; at < data.length; at += 4) if (data[at]) return media;
+    for (let at = 3; at < data.length; at += 4) data[at] = 255;
+    return { type: 'image/png', data: encodePng(picture) };
+  } catch {
+    return media;                          // damaged: a browser may still show a part of it
+  }
 }

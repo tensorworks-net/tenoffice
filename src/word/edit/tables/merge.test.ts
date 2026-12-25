@@ -1,8 +1,10 @@
 import { expect, test } from 'vitest';
 import { gridCells } from '../../layout/grid.ts';
 import type { WordDocument } from '../../model.ts';
-import { at, document, done, table, tableIn, type Done } from '../testing.ts';
+import { validate } from '../check.ts';
+import { at, document, done, shown, table, tableIn, type Done } from '../testing.ts';
 import type { TextEdit, TextSelection } from '../../../core/text/edit/index.ts';
+import { embedded, paragraph, run, type Embed, type Inline } from '../../../core/text/text.ts';
 import { mergeCells, splitCell, unmergeCells } from './merge.ts';
 
 const on = <A extends unknown[]>(rows: Parameters<typeof table>[0], place: string | readonly [string, string], command: (document: WordDocument, selection: TextSelection, ...options: A) => TextEdit, ...options: A): Done => {
@@ -60,4 +62,14 @@ test('splitting a merged cell takes the rows it has', () => {
 test('merged and taken apart again', () => {
   const merged = on([['a', 'b', 'c'], ['d', 'e', 'f']], ['[a', 'e]'], mergeCells);
   expect(done(merged.document, unmergeCells(merged.document, merged.selection)).text).toBe('[a¶b¶d¶e||c / ||f]\n');
+});
+
+test('what is hidden under a merged cell takes its half of a bookmark along', () => {
+  const mark = (type: string): Inline => embedded({ type, id: '1', ...(type === 'bookmarkStart' && { name: 'x' }) } as Embed);
+  const start = document([table([
+    [{ text: 'a', props: { merge: 'start' } }, 'b'], [{ blocks: [paragraph([mark('bookmarkStart')])], props: { merge: 'continue' } }, 'c'],
+  ]), paragraph([mark('bookmarkEnd'), run('d')])]);
+  expect(validate(start)).toEqual([]);
+  const after = done(start, mergeCells(start, at(start, '[a', 'c]')));
+  expect([shown(after.document), validate(after.document)]).toEqual(['[a¶b¶c~2 / ^~2]\nd', []]);
 });

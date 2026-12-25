@@ -100,6 +100,18 @@ test('widths by content, by percent and evenly', () => {
   expect(widths({ layout: 'auto', width: { percent: 1 } }, ['a', 'b'], [30, 30])).toEqual([50, 50]);
 });
 
+test('until Word 2010 tables stand out by the margins of their cells, but not those in cells', () => {
+  const props: TableProps = { layout: 'auto', width: { percent: 1 }, cellMargins: { start: 5, end: 5 } };
+  const spans = (compatibilityMode: string) => {
+    const layout = lay(wordDocument([table([50], [[[table([50], [['b']], props), paragraph('')]]], props), end],
+      { settings: { compatibility: { compatibilityMode } } }));
+    const outer = layout.pages[0]!.bands[0]!.columns[0]!.blocks[0] as TableFragment;
+    const inner = outer.rows[0]!.cells[0]!.content.blocks[0] as TableFragment;
+    return [outer, inner].map((one) => [one.x, one.width]);
+  };
+  expect([spans('14'), spans('15')]).toEqual([[[-5, 110], [0, 100]], [[0, 100], [0, 90]]]);
+});
+
 test('alignment, indent, and columns from the right', () => {
   const x = (props: TableProps) => tableOf([table([20, 20], [['a', 'b']], props), end]).x;
   expect([x({}), x({ align: 'center' }), x({ align: 'end' }), x({ indent: 15 })]).toEqual([0, 30, 60, 15]);

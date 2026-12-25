@@ -3,6 +3,7 @@
 import type { Drawing, Frame, ImageFill, Insets, Picture } from '../model.ts';
 import type { Media } from '../../document/document.ts';
 import type { Edit, Path } from '../../document/op.ts';
+import type { Rect } from '../../paint/scene.ts';
 import type { Patch } from '../../text/delta.ts';
 import { HANDLES, resizeFrame, settle, type Handle, type ResizeOptions } from './arrange.ts';
 import { Draft } from './draft.ts';
@@ -22,6 +23,15 @@ const tidyCrop = (crop: Insets): Insets | undefined => {
 
 const pictures = (document: unknown, selection: DrawingSelection, options: DrawingOptions, lock?: string) =>
   placedIn(document, selection, options, lock).filter((placed): placed is typeof placed & { readonly drawing: Picture } => placed.drawing.type === 'picture');
+
+// The picture as it is in a part of its box. Where the part is larger, there is room around the picture.
+export function cropToPart(image: ImageFill, { width, height }: Pick<Rect, 'width' | 'height'>, part: Rect): ImageFill {
+  const { left, top, right, bottom } = image.crop ?? NONE, wide = width / (1 - left - right || 1) || 1, high = height / (1 - top - bottom || 1) || 1, { crop: _, ...rest } = image;
+  const crop = tidyCrop({
+    left: left + part.x / wide, top: top + part.y / high, right: right + (width - part.x - part.width) / wide, bottom: bottom + (height - part.y - part.height) / high,
+  });
+  return crop ? { ...rest, crop } : rest;
+}
 
 // Drags a side or corner of the frame while the picture stays where it is. Beyond its edge there is room around it.
 export function crop<D>(document: D, selection: DrawingSelection, handle: Handle, by: Point, options: DrawingOptions & ResizeOptions = {}): Edit<DrawingSelection> {

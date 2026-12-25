@@ -14,24 +14,29 @@ interface Kind {
   readonly room?: number;                  // for the message in a last block, beside its length
 }
 
-const make = (start: () => Int32Array, stir: (state: Int32Array, view: DataView, at: number) => void, size: number, kind: Kind = {}): Hash => (data) => {
-  const { littleEndian = false, block = 64, room = block - block / 8 } = kind, { length } = data;
-  const state = start().slice();
-  const whole = length - (length % block);
-  const view = new DataView(data.buffer, data.byteOffset, length);
-  for (let at = 0; at < whole; at += block) stir(state, view, at);
+type Stir = (state: Int32Array, view: DataView, at: number) => void;
 
-  const end = new Uint8Array(length - whole < room ? block : block * 2), endView = new DataView(end.buffer);
-  end.set(data.subarray(whole));
-  end[length - whole] = 0x80;
-  endView.setUint32(end.length - (littleEndian ? 8 : 4), length << 3, littleEndian);
-  endView.setUint32(end.length - (littleEndian ? 4 : 8), length / 2 ** 29, littleEndian);
-  for (let at = 0; at < end.length; at += block) stir(state, endView, at);
+function make(start: () => Int32Array, stir: Stir, size: number, { littleEndian = false, block = 64, room = block - block / 8 }: Kind = {}): Hash {
+  const end = new Uint8Array(block * 2), endView = new DataView(end.buffer); // one for all messages: a password is a hundred thousand
+  return (data) => {
+    const { length } = data, state = start().slice(), rest = length % block, whole = length - rest;
+    if (whole) {
+      const view = new DataView(data.buffer, data.byteOffset, length);
+      for (let at = 0; at < whole; at += block) stir(state, view, at);
+    }
+    const last = rest < room ? block : block * 2;
+    for (let i = 0; i < rest; i++) end[i] = data[whole + i]!;
+    end[rest] = 0x80;
+    end.fill(0, rest + 1, last);
+    endView.setUint32(last - (littleEndian ? 8 : 4), length << 3, littleEndian);
+    endView.setUint32(last - (littleEndian ? 4 : 8), length / 2 ** 29, littleEndian);
+    for (let at = 0; at < last; at += block) stir(state, endView, at);
 
-  const out = new Uint8Array(state.length * 4), outView = new DataView(out.buffer);
-  for (let i = 0; i < state.length; i++) outView.setInt32(i * 4, state[i]!, littleEndian);
-  return size === out.length ? out : out.slice(0, size);
-};
+    const out = new Uint8Array(size), outView = new DataView(out.buffer);
+    for (let i = 0; i < size; i += 4) outView.setInt32(i, state[i / 4]!, littleEndian);
+    return out;
+  };
+}
 
 // ---- MD5 (RFC 1321) and SHA-1 (RFC 3174) ----
 

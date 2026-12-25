@@ -15,7 +15,7 @@ const NO = {
 // Bits of blocks that are there.
 const NUMBER = 25, FONT = 26, ALIGN = 27, BORDERS = 28, PATTERN = 29, PROTECTION = 30;
 const OWN_CODE = 1, KNOWS_READING_ORDER = 0x8000;
-const NAME_ROOM = 63, UNSET = 0xffffffff;
+const NAME_ROOM = 63, UNSET = 0xffffffff, AUTOMATIC = 0x7fff; // a font's color
 
 const SIDES = ['left', 'right', 'top', 'bottom'] as const;
 
@@ -185,7 +185,7 @@ function writeFont(out: Writer, font: CellFont, indexOf: IndexOf): void {
   if (name) writeCharacters(out, name);
   out.zeros(start + 1 + NAME_ROOM - out.length);
   out.u32(size === undefined ? UNSET : Math.round(size * 20)).u32((italic ? 2 : 0) | (strike && strike !== 'none' ? 0x80 : 0)).u16(bold ? 700 : 400);
-  out.u16(Math.max(0, SCRIPTS.indexOf(script ?? 'normal'))).u8(underlineCode(font)).u8(family).u8(charset).u8(0).u32(color ? indexOf(color) : UNSET).u32(0);
+  out.u16(Math.max(0, SCRIPTS.indexOf(script ?? 'normal'))).u8(underlineCode(font)).u8(family).u8(charset).u8(0).u32(color ? ('auto' in color ? AUTOMATIC : indexOf(color)) : UNSET).u32(0);
   out.u32((no(italic) && 2) | (no(strike) && 0x80)).u32(no(script)).u32(no(underline)).u32(no(bold)).u32(0).u32(UNSET).u32(UNSET).u16(name ? 1 : 0);
 }
 

@@ -4,6 +4,7 @@ import { elements, type XmlElement } from '../../core/package/xml.ts';
 
 export interface Outline {
   readonly fields: ReadonlySet<XmlElement>;            // the w:fldChar that belong to a whole field
+  readonly hasFields: boolean;                         // there are some, whole or not
   readonly ends: ReadonlySet<string>;                  // 'w:bookmarkEnd 5', if it comes after its start
   readonly references: ReadonlyMap<string, XmlElement>; // the runs with the w:commentReference to each comment
   readonly shapeTypes: ReadonlyMap<string, XmlElement>; // the v:shapetype by id. One is good for all shapes after it
@@ -15,10 +16,12 @@ const TEXTS = new Set(['w:tc', 'w:txbxContent', 'w:footnote', 'w:endnote', 'w:co
 
 export function outlineOf(root: XmlElement): Outline {
   const fields = new Set<XmlElement>(), starts = new Set<string>(), ends = new Set<string>(), references = new Map<string, XmlElement>(), shapeTypes = new Map<string, XmlElement>();
+  let hasFields = false;
   const visit = (element: XmlElement, open: XmlElement[][]): void => {
     for (const inner of elements(element)) {
       const { name, attributes } = inner, id = attributes['w:id'], range = name.replace(/Start$|End$/, '');
       if (name === 'w:fldChar') {
+        hasFields = true;
         const type = attributes['w:fldCharType'], parts = open.at(-1);
         if (type === 'begin') open.push([inner]);
         else if (type === 'separate' && parts?.length === 1) parts.push(inner);
@@ -32,5 +35,5 @@ export function outlineOf(root: XmlElement): Outline {
     }
   };
   visit(root, []);
-  return { fields, ends, references, shapeTypes };
+  return { fields, hasFields, ends, references, shapeTypes };
 }

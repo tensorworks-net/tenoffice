@@ -19,6 +19,7 @@ import { NORMAL } from '../format.ts';
 import { GridBuilder } from '../grid.ts';
 import { parseArea, parseRange, rangeName, rangeOf } from '../refs.ts';
 import { plainValue } from '../xlsx/strings.ts';
+import { COLUMN_UNIT } from '../widths.ts';
 import { Books, EXTERNAL } from './books.ts';
 import { readConditions, readMaps } from './conditions.ts';
 import { readDatabases } from './databases.ts';
@@ -114,7 +115,8 @@ function readWorkbook(file: OdfFile, body: XmlElement, rows: Rows, warn: SheetsI
     if (sparklines.length) sheet.sparklines = sparklines;
     if (attributes['table:protected'] === 'true') sheet.protection = readProtection(table);
     const page = pages.read(style?.element.attributes['style:master-page-name'] ?? styles.chain(style).findLast(({ element }) => element.attributes['style:master-page-name'])?.element.attributes['style:master-page-name']), { rowBreaks, columnBreaks } = reader;
-    if (page || rowBreaks.length || columnBreaks.length) sheet.page = { ...page, ...(rowBreaks.length && { rowBreaks }), ...(columnBreaks.length && { columnBreaks }) };
+    const skip = attributes['table:print'] === 'false';
+    if (page || rowBreaks.length || columnBreaks.length || skip) sheet.page = { ...page, ...(skip && { skip }), ...(rowBreaks.length && { rowBreaks }), ...(columnBreaks.length && { columnBreaks }) };
     const extra = readExtra(table, styles);
     if (extra) sheet.extra = extra;
     names.push(...readNames(table, books, sheet), ...printNames(sheet, attributes['table:print-ranges'], reader.headerRows, reader.headerColumns));
@@ -148,7 +150,7 @@ function readWorkbook(file: OdfFile, body: XmlElement, rows: Rows, warn: SheetsI
   const { active } = views, activeSheet = sheets.findIndex(({ name }) => name === active), externals = books.result();
   const kept = keepParts(file, new Set(Object.values(media.media).map(({ name }) => name ?? '')), { 'office:declarations': readKept(body) });
   return {
-    kind: 'sheets', sheets, names, styles: formats.styles, theme: readTheme(styles.default('loext:theme')), calculation: readCalculation(child(body, 'table:calculation-settings')), media: media.media,
+    kind: 'sheets', sheets, names, columnUnit: COLUMN_UNIT, dialect: 'opendocument', styles: formats.styles, theme: readTheme(styles.default('loext:theme')), calculation: readCalculation(child(body, 'table:calculation-settings')), media: media.media,
     properties: readOdfProperties(file.section('meta.xml', 'office:meta')), ...(externals.length && { externals }), ...(activeSheet > 0 && { activeSheet }),
     ...(body.attributes['table:structure-protected'] === 'true' && { protection: { structure: true, ...keyOf(body) } }), ...(kept && { kept }),
   };

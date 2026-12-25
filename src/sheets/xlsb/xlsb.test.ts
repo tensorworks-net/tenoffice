@@ -46,27 +46,30 @@ test('values of every kind, and how rows and columns are', async () => {
   }));
 });
 
+// One of the sheet hides that of the workbook.
+const MINE = [{ name: 'mine', formula: 'One!$A$2' }, { name: 'mine', formula: 'One!$A$3', sheet: '1' }];
 test('formulas', async () => {
   const formulas = [
     'A1+$B$2*2', 'SUM(A1:C3,5)', 'IF(A1>1,"yes","no")', 'Two!A1&"x"', 'SUM(One:Two!B2)', '-A1^2%', '{1,2;"a",TRUE}', 'VLOOKUP(A1,$A:$B,2,FALSE)', 'IFERROR(A1,0)', '#REF!', 'Two!#REF!',
     'SUMIFS(A1:A5,B1:B5,">1")', 'CHOOSE(2,A1,B1,C1)', 'SQRT( A1 )', 'NETWORKDAYS(A1,B1)', 'OFFSET(A1,1,1):B5', 'total*2', 'XLOOKUP(A1,B1:B5,C1:C5)', 'STDEV.S(A1:A5)', 'LET(x,A1,x*2)',
-    'XFD1048576', 'SUM(Sales[Price])', 'Sales[[#Totals],[Price]]', '[1]Sheet9!A1', '[1]!rate', 'MyFunction(1)', '@A1:A9', 'SUM(A1#)', 'LAMBDA(x,x+1)',
+    'XFD1048576', 'SUM(Sales[Price])', 'Sales[[#Totals],[Price]]', '[1]Sheet9!A1', '[1]!rate', 'MyFunction(1)', '@A1:A9', 'SUM(A1#)', 'LAMBDA(x,x+1)', 'CONVERT(1,"m","ft")', 'mine+[0]!mine',
   ];
   const tables: Sheet['tables'] = [{ id: '4', name: 'Sales', range: 'K1:L4', totals: true, columns: [{ name: 'Name' }, { name: 'Price' }] }];
   const workbook = book((grid) => {
     formulas.forEach((formula, i) => grid.cell(i, 5, { value: 0, formula }));
     grid.cell(1, 12, { value: 1, formula: 'Sales[@Price]' });
-  }, { tables }, { names: [{ name: 'total', formula: 'One!$A$1' }], externals: [{ target: 'other.xlsx', sheets: [{ name: 'Sheet1', cells: { A1: 5 } }] }] });
+  }, { tables }, { names: [{ name: 'total', formula: 'One!$A$1' }, ...MINE], externals: [{ target: 'other.xlsx', sheets: [{ name: 'Sheet1', cells: { A1: 5 } }] }] });
   const { sheets: [sheet], names, externals } = await again(workbook);
   expect(formulas.map((_, i) => sheet!.grid.cell(i, 5)?.formula)).toEqual(formulas);
   expect(sheet!.grid.cell(1, 12)?.formula).toBe('Sales[[#This Row],[Price]]');
-  expect(names).toMatchObject([{ name: 'total', formula: 'One!$A$1' }, { name: 'MyFunction', macro: true, hidden: true }]);
+  expect(names).toMatchObject([{ name: 'total', formula: 'One!$A$1' }, ...MINE, { name: 'MyFunction', macro: true, hidden: true }]);
   expect(externals).toMatchObject([{ target: 'other.xlsx', sheets: [{ name: 'Sheet1', cells: { A1: 5 } }, { name: 'Sheet9' }], names: [{ name: 'rate' }] }]);
 });
 
 test('a formula without its result, results of every kind, arrays and data tables', async () => {
   await expectSame(book((grid) => {
     for (let i = 0; i < 3; i++) grid.cell(i, 0, { value: i, ...(i === 0 && { formula: 'B1:B3*2', array: 'A1:A3' }) });
+    grid.cell(1, 4, { value: 5, formula: 'A1' });
     grid.cell(1, 5, { value: 5, table: { range: 'F2:G3', rowInput: 'A9', columnInput: 'A10' } });
     [undefined, 'a', '', true, { error: '#DIV/0!' } as const, 1.5].forEach((value, i) => grid.cell(9, i, { formula: 'A1', ...(value !== undefined && { value }) }));
     grid.cell(12, 0, { value: 1, formula: 'SORT(B1:B3)', array: 'A13:A15', dynamic: true });

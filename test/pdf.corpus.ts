@@ -28,11 +28,11 @@ await runTasks(tasks, { jobs: Number(values.jobs), timeout: 60_000 }, (task, ans
 });
 
 const made = results.filter(({ status }) => status === 'ok'), crashed = results.filter(({ status }) => status === 'crashed');
-const median = (key: 'missing' | 'off' | 'looks' | 'size' | 'time', part = 0.5) => quantile(made.map((result) => result[key]!), part) ?? NaN;
+const median = (key: 'missing' | 'off' | 'strange' | 'size' | 'time', part = 0.5) => quantile(made.map((result) => result[key]!), part) ?? NaN;
 console.log(`${results.length} documents: ${made.length} made, ${crashed.length} crashed, ${results.length - made.length - crashed.length} without pages or that nothing reads yet
   sound    ${made.filter(({ unsound }) => !unsound).length}
   words    all found in ${made.filter(({ missing }) => !missing).length}; off by ${median('off').toFixed(2)} pt, 95% within ${median('off', 0.95).toFixed(2)} pt
-  looks    ${median('looks').toFixed(3)}, 95% above ${median('looks', 0.05).toFixed(3)}
+  strange  ${(median('strange') * 100).toFixed(1)}% of what a page shows, 95% below ${(median('strange', 0.95) * 100).toFixed(1)}%
   a page   ${(median('size') / 1000).toFixed(0)} kB, ${median('time')} ms; 95% within ${(median('size', 0.95) / 1000).toFixed(0)} kB, ${median('time', 0.95)} ms`);
 
 function worst(title: string, chosen: readonly PdfResult[], what: (result: PdfResult) => string | undefined): void {
@@ -42,7 +42,7 @@ worst('Crashed', crashed, ({ error }) => error);
 worst('Unsound', made.filter(({ unsound }) => unsound), ({ unsound }) => unsound);
 worst('Words not found', made.filter(({ missing }) => missing).sort((a, b) => b.missing! - a.missing!), ({ missing }) => `${(missing! * 100).toFixed(0)}%`);
 worst('Words elsewhere', made.filter(({ off }) => off! > 1).sort((a, b) => b.off! - a.off!), ({ off }) => `${off!.toFixed(1)} pt`);
-worst('Not alike', made.toSorted((a, b) => a.looks! - b.looks!), ({ looks }) => looks!.toFixed(3));
+worst('Unlike the canvas', made.filter(({ strange }) => strange! > 0.02).sort((a, b) => b.strange! - a.strange!), ({ strange }) => `${(strange! * 100).toFixed(0)}%`);
 worst('Large', made.filter(({ size }) => size! > 500_000).sort((a, b) => b.size! - a.size!), ({ size }) => `${(size! / 1000).toFixed(0)} kB`);
 worst('Slow', made.filter(({ time }) => time! > 1000).sort((a, b) => b.time! - a.time!), ({ time }) => `${time} ms`);
 process.exitCode = crashed.length || made.some(({ unsound }) => unsound) ? 1 : 0;

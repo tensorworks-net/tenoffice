@@ -14,6 +14,12 @@ test('luminance changes work on HSL', () => {
   expect(hex({ rgb: '808080', changes: [['lumOff', 0.9]] })).toBe('FFFFFF');
 });
 
+test('more saturation than there is goes on beyond the full, and only the channels end', () => { // as Office saves these colors of its themes
+  const of = (rgb: string, by: 'tint' | 'shade', amount: number, satMod: number): string => hex({ rgb, changes: [[by, amount], ['satMod', satMod]] });
+  expect([of('4F81BD', 'tint', 0.5, 3), of('4F81BD', 'tint', 0.37, 3), of('4F81BD', 'tint', 0.15, 3.5)]).toEqual(['A3C4FF', 'BFD5FF', 'E5EEFF']);
+  expect([of('4F81BD', 'shade', 0.51, 1.3), of('4F81BD', 'shade', 0.94, 1.35), of('04617B', 'shade', 0.15, 3)]).toEqual(['2C5D98', '3A7CCB', '003C60']);
+});
+
 test("SpreadsheetML's tint and Word's tints do the same in their own numbers", () => {
   expect(hex({ rgb: '4472C4', changes: [['tintShade', -0.25]] })).toBe('2F5597');
   expect(hex({ rgb: '4472C4', changes: [['tintShade', 0.6]] })).toBe('B4C7E7');

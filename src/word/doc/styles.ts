@@ -8,7 +8,7 @@ import { readCharacter, characterProps, type StyleSwitch } from './character.ts'
 import type { Dialect } from './characters.ts';
 import type { ReadContext } from './context.ts';
 import { readLatent } from './latent.ts';
-import { frameNumbersOf, readParagraph, type Below } from './paragraph.ts';
+import { numbersOf, readParagraph, type Below } from './paragraph.ts';
 import { readRow } from './row.ts';
 import type { Mutable, Prl } from './sprm.ts';
 import { DEFAULT_FONT, FIXED, NO_LIST, NORMAL, NORMAL_TABLE, STYLE_NAMES, USER_STYLE } from './style-names.ts';
@@ -149,8 +149,8 @@ export function readStyles({ heads, fonts }: StyleHeads, context: ReadContext, {
     const looks = (prls: { readonly character: readonly Prl[]; readonly paragraph: readonly Prl[]; readonly table: readonly Prl[] }): StyleCondition => {
       const { props, raw } = readParagraph(prls.paragraph, context, belowOf(base)), row = readRow(prls.table, context);
       if (type === 'paragraph') {
-        const { rtl } = props, frame = frameNumbersOf(raw), below = belowOf(base);
-        belows.set(head, { ...below, ...(rtl !== undefined && { rtl }), ...(Object.keys(frame).length && { frame: { ...below.frame, ...frame } }) });
+        const { rtl } = props, below = belowOf(base);
+        belows.set(head, { ...below, ...(rtl !== undefined && { rtl }), raw: { ...below.raw, ...numbersOf(raw) } });
       }
       return {
         ...some('paragraph', props), ...some('character', characterProps(readCharacter(prls.character, context, isOn))),

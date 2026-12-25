@@ -19,7 +19,8 @@ export const LINES = ['line', 'major', 'minor', 'wall'] as const;
 export interface AxisParts { readonly axis: Axis; readonly wall?: Wall }
 
 export function readAxis(node: Node, id: string, needs: AxisNeeds): AxisParts {
-  const kind = KINDS[node.data().u16()] ?? 'category', lines: Partial<Record<(typeof LINES)[number], Node>> = {}, shown = { line: true };
+  // Of a chart of points both axes have values, and the one across is still said to be the first.
+  const named = KINDS[node.data().u16()] ?? 'category', kind = named === 'category' && inside(node, C.ValueRange) ? 'value' : named, lines: Partial<Record<(typeof LINES)[number], Node>> = {}, shown = { line: true };
   // What a line is of is said in front of it.
   node.children.forEach((one, i) => {
     if (one.type !== C.AxisLine) return;
@@ -35,7 +36,7 @@ export function readAxis(node: Node, id: string, needs: AxisNeeds): AxisParts {
   const own = readLine(lines.line, THIN, needs), tick = inside(node, C.Tick), format = inside(node, C.IFmtRecord), code = format && needs.code(format.data().u16());
   const axis: Axis = {
     id, type: kind, ...(kind === 'value' ? readValues(node) : readCategories(node)), ...(tick ? readTicks(tick, node, needs) : {}),
-    ...(shown.line ? own && { line: own } : { line: { fill: { type: 'none' as const } } }), ...(lines.major && { majorGridlines: grid(lines.major) }), ...(lines.minor && { minorGridlines: grid(lines.minor) }),
+    line: shown.line ? own ?? THIN : { fill: { type: 'none' } }, ...(lines.major && { majorGridlines: grid(lines.major) }), ...(lines.minor && { minorGridlines: grid(lines.minor) }),
     ...(code && { format: code }),
   };
   if (!lines.wall) return { axis };

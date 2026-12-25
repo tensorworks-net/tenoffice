@@ -50,6 +50,7 @@ export interface ParagraphBorders {
 export interface TableFormat {
   readonly kind: 'table';
   readonly table: Table;
+  readonly nested?: true;                  // in a cell
   readonly props: TableProps;
   readonly rows: readonly RowFormat[];
 }

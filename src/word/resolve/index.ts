@@ -10,6 +10,6 @@ export { shadingColor } from './color.ts';
 export { formatNumber } from './number-format.ts';
 export { labelsOf, writeLabel, type Label, type TextLabels } from './numbering.ts';
 export { listOf, resolveParagraph, type Place, type ResolvedParagraph } from './paragraph.ts';
-export { resolveNumber, resolveRun, scriptOf, themeFont, type ResolvedRun } from './run.ts';
+export { resolveNumber, resolveRun, themeFont, type ResolvedRun } from './run.ts';
 export { definitionOf, styleSheet, type StyleSheet } from './styles.ts';
 export { resolveTable, type ResolvedCell, type ResolvedRow, type ResolvedTable } from './table.ts';

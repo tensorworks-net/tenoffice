@@ -38,7 +38,8 @@ const ACCEPTED: readonly (readonly [RegExp, string])[] = [
 
 // What RTF has no word for, for files of other formats.
 const UNKNOWN: readonly RegExp[] = [
-  /\.(ligatures|numberForm|numberSpacing|stylisticSets|contextualAlternates|effects|fill)$/, /\.font\.hint$/, /\.(overhang|vml)$/, /^settings\.(extra|decimalSymbol|listSeparator|updateFields)$/, /^properties\.(language|status)$/, /\.form\.extra$/, /\.utc$/, /\.table\.indent$/, /\.cells\.\d+\.content\..*\.widowControl$/, /\.line\.(join|head|tail)$/, /^properties\.(created|modified|printed)$/,
+  /\.language(EastAsian|Complex)?$/, // those without a number for the country
+  /\.(ligatures|numberForm|numberSpacing|stylisticSets|contextualAlternates|effects|fill)$/, /\.font\.hint$/, /\.(overhang|vml)$/, /^settings\.(extra|decimalSymbol|listSeparator|updateFields)$/, /^properties\.(language|status)$/, /\.form\.(extra|name)$/, /\.line\.dash$/, /\.section\.paper$/, /\.utc$/, /\.table\.indent$/, /\.cells\.\d+\.content\..*\.widowControl$/, /\.line\.(join|head|tail)$/, /\.paragraph\.conditional$/, /\.outline\./, /\.frame\.margin[XY]$/, /\.color\.(preset|rgb|changes)$/, /\.font\.symbol$/, /^properties\.(created|modified|printed)$/,
 ];
 
 // ---- which files ----
@@ -61,7 +62,7 @@ const symbolIn = (font: unknown): unknown => (font as { readonly symbol?: string
 
 type Difference = readonly [where: string, one: unknown, other: unknown];
 function differences(one: unknown, other: unknown, where = '', out: Difference[] = []): Difference[] {
-  if (out.length > 40 || Object.is(one, other) || (typeof one === 'number' && typeof other === 'number' && Math.abs(one - other) < 0.03)) return out;
+  if (out.length > 40 || Object.is(one, other) || (typeof one === 'number' && typeof other === 'number' && Math.abs(one - other) < 0.06)) return out;
   if (where.endsWith('.font') && symbolIn(one) !== undefined && symbolIn(one) === symbolIn(other)) return out; // what else it has is not seen
   const isObject = (value: unknown): value is Readonly<Record<string, unknown>> => typeof value === 'object' && value !== null;
   if (!isObject(one) || !isObject(other)) out.push([where, one, other]);

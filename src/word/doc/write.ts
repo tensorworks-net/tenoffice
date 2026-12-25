@@ -60,7 +60,7 @@ export function write(document: WordDocument, isTemplate = false, { password, on
 
   // ---- the texts ----
   const stories = Object.fromEntries(STORIES.map((name) => [name, new Story()])) as Record<StoryName, Story>, data = new Bytes();
-  const drawings = new DrawingWriter(document, colors, lock !== undefined), writer = new TextWriter(context, data, stories, drawings);
+  const drawings = new DrawingWriter(document, colors, lock !== undefined), writer = new TextWriter(document, context, data, stories, drawings);
   drawings.writer = writer;
   // The pictures of lists are hidden at the end of the text, for a list to refer to by their number.
   const bullets = bulletsOf(document);

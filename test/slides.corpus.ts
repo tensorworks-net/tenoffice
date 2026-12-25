@@ -8,7 +8,7 @@ import { DocumentError } from '../src/core/error.ts';
 import type { Scene } from '../src/core/paint/scene.ts';
 import * as formats from '../src/slides/pptx/index.ts';
 import { paintPassage, paintSlideAt, slideAt, stepsOf } from '../src/slides/animate/index.ts';
-import { hitTest, loadPresets, paintLayout, paintMaster, paintNotes, paintSlide, sizeOfSheet, type SlideEnvironment } from '../src/slides/layout/index.ts';
+import { hitTest, loadPainters, paintLayout, paintMaster, paintNotes, paintSlide, sizeOfSheet, type SlideEnvironment } from '../src/slides/layout/index.ts';
 import { sheetOf } from '../src/slides/resolve/index.ts';
 import { corpus } from '../tools/documents.ts';
 import { labFonts } from '../tools/lab-fonts.ts';
@@ -19,7 +19,7 @@ const processorTime = (): number => { const { user, system } = process.cpuUsage(
 
 const { values: { every }, positionals: [wanted = ''] } = parseArgs({ allowPositionals: true, options: { every: { type: 'string', default: '1' } } });
 const documents = (await corpus()).filter(({ format, path, copies = [] }) => format in formats && [path, ...copies].some((name) => name.includes(wanted))).filter((_, i) => i % Number(every) === 0);
-const environment: SlideEnvironment = { fonts: labFonts(), presets: await loadPresets() };
+const fonts = labFonts();
 
 const counts = { files: 0, refused: 0, slides: 0, shown: 0, steps: 0, frames: 0, hits: 0 };
 const problems = new Map<string, { count: number; example: string }>();
@@ -66,7 +66,7 @@ for (const { path, format } of documents) {
     counts.refused++;
     continue;
   }
-  const all = presentation;
+  const all = presentation, environment: SlideEnvironment = { fonts, ...await loadPainters(all) };
   for (const id of Object.keys(all.masters)) painted(`${path} master ${id}`, 1000, () => paintMaster(all, id, environment));
   for (const id of Object.keys(all.layouts)) painted(`${path} layout ${id}`, 1000, () => paintLayout(all, id, environment));
   for (const [index, slide] of all.slides.entries()) {

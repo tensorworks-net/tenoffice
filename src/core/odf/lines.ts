@@ -3,6 +3,7 @@
 import type { Line, LineEnd } from '../drawing/model.ts';
 import { xml, type XmlElement } from '../package/xml.ts';
 import type { OdfInput } from './context.ts';
+import { usualColors } from './fills.ts';
 import type { OdfOutput } from './output.ts';
 import { color, complexColor, defined, integer, length, opacityOf, percent, round, toLength, toPercent, withOpacity, words, writeComplexColor, type Attributes } from './values.ts';
 
@@ -13,7 +14,7 @@ export function readLine(attributes: Attributes, element: XmlElement | undefined
   const stroke = attributes['draw:stroke'] ?? usual;
   if (stroke === undefined) return undefined;
   if (stroke === 'none') return { fill: { type: 'none' } };
-  const base = complexColor(element, 'loext:stroke-complex-color') ?? color(attributes['svg:stroke-color']) ?? { rgb: '000000' };
+  const base = complexColor(element, 'loext:stroke-complex-color') ?? color(attributes['svg:stroke-color']) ?? usualColors(input).line;
   const width = length(attributes['svg:stroke-width']) ?? 0, dash = stroke === 'dash' ? input.styles.named('draw:stroke-dash', attributes['draw:stroke-dash']) : undefined;
   return defined<Line>({
     fill: { type: 'solid', color: withOpacity(base, percent(attributes['svg:stroke-opacity'])) },

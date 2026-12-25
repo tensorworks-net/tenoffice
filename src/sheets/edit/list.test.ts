@@ -65,6 +65,14 @@ describe('sorting', () => {
       A1: 1, B1: 3, A2: 'a', B2: 'c',
     });
   });
+  test('a table leaves its header, and columns of it take their names along', () => {
+    const table = { id: '1', name: 'T', range: 'A1:B3', columns: [{ name: 'b' }, { name: 'a' }] };
+    const book = workbook([sheet('S', { A1: 'b', B1: 'a', A2: 2, B2: 'x', A3: 1, B3: 'y' }, { tables: [table] })]);
+    expect(cellsOf(after(book, sortByColumn(book, at('A2'), false)).sheets[0]!))
+      .toEqual({ A1: 'b', B1: 'a', A2: 1, B2: 'y', A3: 2, B3: 'x' });
+    const turned = after(book, sortCells(book, at('A1:B3'), [{ at: 0 }], { byColumn: true })).sheets[0]!;
+    expect(turned.tables![0]!.columns.map(({ name }) => name)).toEqual([turned.grid.cell(0, 0)?.value, turned.grid.cell(0, 1)?.value]);
+  });
   test('not with merged cells or array formulas', () => {
     expect(sortCells(list([2, 1], { merges: ['A1:B1'] }), at('A1:A2'), [{ at: 0 }]).ops).toEqual([]);
     expect(sortCells(list([2, { formula: 'B1:B2', array: 'A2:A3' }]), at('A1:A3'), [{ at: 0 }]).ops).toEqual([]);
@@ -142,6 +150,17 @@ describe('filters', () => {
     const set = after(book, toggleFilter(book, at('A2'))), one = after(set, filterColumn(set, at('A2'), 0, custom('equal', '2')));
     expect(one.sheets[0]!.tables![0]!.filter).toMatchObject({ range: 'A1:A3' });
     expect(shown(one)).toEqual([2, 3]);
+  });
+  test('of a list are not over a table', () => {
+    const table = { id: '1', name: 'T', range: 'C1:C3', columns: [{ name: 'c' }] };
+    const book = workbook([sheet('S', { A1: 'a', A2: 1, C1: 'c', C2: 1 }, { tables: [table] })]);
+    expect(toggleFilter(book, at('A1:C3', 'B1')).ops).toEqual([]);
+  });
+  test('keep the average of their own column', () => {
+    const book = workbook([sheet('S', { A1: 'a', B1: 'b', A2: 100, B2: 1, A3: 200, B3: 3 }, { filter: { range: 'A1:B3' } })]);
+    const one = after(book, filterColumn(book, at('A1'), 1, { type: 'dynamic', kind: 'aboveAverage' }));
+    expect(one.sheets[0]!.filter!.columns![1]).toMatchObject({ value: 2 });
+    expect(shown(one)).toEqual([2]);
   });
   test('what a column has to choose from', () => {
     const book = filtered(['b', 'a', 'B', '', 3, date(45292)]);

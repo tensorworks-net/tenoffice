@@ -2,6 +2,7 @@
 // and the documents here keep it. Both are trees of the same few things (fractions, roots, scripts, tables), but OMML
 // says of a sum or a pair of brackets what it is about, which MathML leaves to the order of things.
 import { child, elements, textContent, xml, type XmlElement } from '../package/xml.ts';
+import { SPACES } from './characters.ts';
 
 type Nodes = readonly XmlElement[];
 
@@ -30,6 +31,21 @@ const VARIANTS: Readonly<Record<string, readonly [style: string | undefined, scr
 };
 
 // ---- MathML to OMML ----
+
+// A space about as wide as said, in ems or the units of formulas.
+const WORD_SPACE = 0.25, NAMED_SPACES: Readonly<Record<string, number>> = { veryverythinmathspace: 1, verythinmathspace: 2, thinmathspace: 3, mediummathspace: 4, thickmathspace: 5, verythickmathspace: 6, veryverythickmathspace: 7 };
+function spaceOf(width: string): string {
+  const named = NAMED_SPACES[width], ems = named === undefined ? Number.parseFloat(width) / (/ex$/.test(width) ? 2 : /(pt|px)$/.test(width) ? 12 : 1) : named / 18;
+  if (!(ems > 0.02)) return '';
+  if (Math.abs(ems - WORD_SPACE) < 0.01) return ' ';
+  const nearest = SPACE_SIZES.reduce((best, space) => (Math.abs(SPACES[space]! - ems) < Math.abs(SPACES[best]! - ems) ? space : best));
+  return nearest.repeat(nearest === '\u2003' ? Math.max(1, Math.min(20, Math.round(ems))) : 1);
+}
+const SPACE_SIZES = ['\u2003', '\u2002', '\u2004', '\u2005', '\u205f', '\u2009', '\u2006', '\u200a'];
+
+// The lines of a frame, as MathML names them, and the properties that have one there. Its sides are said by those that lack.
+const SIDES = { top: 'hideTop', bottom: 'hideBot', left: 'hideLeft', right: 'hideRight' } as const;
+const STRIKES = { horizontalstrike: 'strikeH', verticalstrike: 'strikeV', updiagonalstrike: 'strikeBLTR', downdiagonalstrike: 'strikeTLBR' } as const;
 
 const nameOf = (element: XmlElement): string => element.name.slice(element.name.indexOf(':') + 1);
 const textOf = (element: XmlElement | undefined): string => (element ? textContent(element).replace(/\s+/g, ' ').trim() : '');
@@ -137,7 +153,7 @@ function convert(element: XmlElement, depth: number): XmlElement[] {
     case 'mi': return run(textOf(element), attributes['mathvariant'] ?? ([...textOf(element)].length > 1 ? 'normal' : undefined));
     case 'mn': case 'mo': return run(textOf(element) === '\u2062' ? '' : textOf(element), attributes['mathvariant']);
     case 'mtext': case 'ms': return run(textContent(element).replace(/\s+/g, ' '), undefined, true);
-    case 'mspace': return Number.parseFloat(attributes['width'] ?? '0') > 0 ? run('\u2003') : [];
+    case 'mspace': return run(spaceOf(attributes['width'] ?? ''));
     case 'mfrac': return [xml('m:f', null, properties('m:fPr', { type: attributes['bevelled'] === 'true' ? 'skw' : /^0(\D|$)/.test(attributes['linethickness'] ?? '') ? 'noBar' : undefined }), part('m:num', a, depth), part('m:den', b, depth))];
     case 'msqrt': return [xml('m:rad', null, properties('m:radPr', { degHide: '1' }), wrap('m:deg', []), wrap('m:e', joined(row(inner, depth + 1))))];
     case 'mroot': return [xml('m:rad', null, part('m:deg', b, depth), part('m:e', a, depth))];
@@ -148,18 +164,24 @@ function convert(element: XmlElement, depth: number): XmlElement[] {
     case 'munder': return [over(a, b, false, depth)];
     case 'munderover': return [xml('m:limUpp', null, wrap('m:e', [over(a, b, false, depth)]), part('m:lim', c, depth))];
     case 'mmultiscripts': return scripts(inner, depth);
-    case 'mtable': return [table(inner, depth)];
+    case 'mtable': return [table(inner, (attributes['columnalign'] ?? '').split(/\s+/), depth)];
     case 'mfenced': {
       const { open = '(', close = ')', separators = ',' } = attributes;
-      return [xml('m:d', null, properties('m:dPr', { begChr: open === '(' ? undefined : open, sepChr: separators.trim()[0] ?? '', endChr: close === ')' ? undefined : close }), inner.map((of) => part('m:e', of, depth)))];
+      return [xml('m:d', null, properties('m:dPr', { begChr: open === '(' ? undefined : open, sepChr: inner.length > 1 ? separators.trim()[0] ?? '' : undefined, endChr: close === ')' ? undefined : close }), inner.map((of) => part('m:e', of, depth)))];
     }
-    case 'menclose': return [xml('m:borderBox', null, wrap('m:e', joined(row(inner, depth + 1))))];
+    case 'menclose': return [xml('m:borderBox', null, frame(attributes['notation'] ?? 'box'), wrap('m:e', joined(row(inner, depth + 1))))];
     case 'mphantom': return [xml('m:phant', null, xml('m:phantPr', null, xml('m:show', { 'm:val': '0' })), wrap('m:e', joined(row(inner, depth + 1))))];
     case 'semantics': return a ? convert(a, depth) : [];
     case 'annotation': case 'annotation-xml': case 'none': case 'mprescripts': return [];
     case 'maction': return a ? convert(a, depth) : [];
     default: return row(inner, depth);
   }
+}
+
+function frame(notation: string): XmlElement | undefined {
+  const words = new Set(notation.split(/\s+/)), all = words.has('box') || words.has('roundedbox') || words.has('circle');
+  const sides = Object.entries(SIDES).filter(([word]) => !all && !words.has(word)), strikes = Object.entries(STRIKES).filter(([word]) => words.has(word));
+  return properties('m:borderBoxPr', Object.fromEntries([...sides, ...strikes].map(([, name]) => [name, '1'])));
 }
 
 function over(base: XmlElement | undefined, mark: XmlElement | undefined, above: boolean, depth: number): XmlElement {
@@ -178,11 +200,18 @@ function scripts(inner: Nodes, depth: number): XmlElement[] {
   return result;
 }
 
-function table(rows: Nodes, depth: number): XmlElement {
+function table(rows: Nodes, aligns: readonly string[], depth: number): XmlElement {
   const cells = rows.map((of) => [...elements(of)].slice(nameOf(of) === 'mlabeledtr' ? 1 : 0)), count = Math.max(1, ...cells.map(({ length }) => length));
   const content = (cell: XmlElement | undefined): XmlElement => wrap('m:e', cell ? joined(row([...elements(cell)], depth + 1)) : []);
   if (count === 1) return xml('m:eqArr', null, cells.map(([cell]) => content(cell)));
-  return xml('m:m', null, xml('m:mPr', null, xml('m:mcs', null, xml('m:mc', null, xml('m:mcPr', null, xml('m:count', { 'm:val': count }), xml('m:mcJc', { 'm:val': 'center' }))))),
+  // Columns that meet two by two are equations that are lined up: in OMML that is said with an &.
+  const align = (i: number): string => aligns[Math.min(i, aligns.length - 1)] || 'center';
+  if (Array.from({ length: count }, (_, i) => align(i) === (i % 2 ? 'left' : 'right')).every(Boolean)) {
+    return xml('m:eqArr', null, cells.map((of) => wrap('m:e', joined(of.flatMap((cell, i) => [...(i ? run('&') : []), ...elements(content(cell))])))));
+  }
+  const groups: { readonly align: string; count: number }[] = [];
+  for (let i = 0; i < count; i++) if (groups.at(-1)?.align === align(i)) groups.at(-1)!.count++; else groups.push({ align: align(i), count: 1 });
+  return xml('m:m', null, xml('m:mPr', null, xml('m:mcs', null, groups.map((group) => xml('m:mc', null, xml('m:mcPr', null, xml('m:count', { 'm:val': group.count }), xml('m:mcJc', { 'm:val': group.align })))))),
     cells.map((of) => xml('m:mr', null, Array.from({ length: count }, (_, i) => content(of[i])))));
 }
 
@@ -239,8 +268,12 @@ function back(element: XmlElement, depth: number): XmlElement[] {
       const open = value(props, 'begChr') ?? '(', close = value(props, 'endChr') ?? ')', between = value(props, 'sepChr') ?? '|', parts = [...elements(element, 'm:e')];
       return [math('mrow', null, open ? operator(open, 'prefix') : undefined, math('mrow', null, parts.flatMap((inner, i) => [...(i && between ? [operator(between)] : []), ...rowOf(inner, depth)])), close ? operator(close, 'postfix') : undefined)];
     }
-    case 'm:m': return [math('mtable', null, [...elements(element, 'm:mr')].map((line) => math('mtr', null, [...elements(line, 'm:e')].map((cell) => math('mtd', null, whole(cell, depth))))))];
-    case 'm:eqArr': return [math('mtable', null, [...elements(element, 'm:e')].map((line) => math('mtr', null, math('mtd', null, whole(line, depth)))))];
+    case 'm:m': return [math('mtable', { columnalign: columnsOf(props) }, [...elements(element, 'm:mr')].map((line) => math('mtr', null, [...elements(line, 'm:e')].map((cell) => math('mtd', null, whole(cell, depth))))))];
+    case 'm:eqArr': {
+      const lines = [...elements(element, 'm:e')].map((line) => cutAtMarks([...elements(line)].filter(({ name }) => !name.endsWith('Pr')))), count = Math.max(1, ...lines.map(({ length }) => length));
+      const columnalign = count > 1 ? Array.from({ length: count }, (_, i) => (i % 2 ? 'left' : 'right')).join(' ') : undefined;
+      return [math('mtable', { columnalign }, lines.map((cells) => math('mtr', null, cells.map((cell) => math('mtd', null, whole(wrap('m:e', cell), depth))))))];
+    }
     case 'm:func': return [math('mrow', null, at('fName'), e())];
     case 'm:acc': {
       const chr = value(props, 'chr') || '\u0302';
@@ -258,12 +291,41 @@ function back(element: XmlElement, depth: number): XmlElement[] {
       if (inner?.name === 'm:limLow') return [math('munderover', null, whole(child(inner, 'm:e'), depth), whole(child(inner, 'm:lim'), depth), at('lim'))];
       return [math('mover', null, e(), at('lim'))];
     }
-    case 'm:borderBox': return [math('menclose', { notation: 'box' }, e())];
+    case 'm:borderBox': {
+      const sides = Object.entries(SIDES).filter(([, name]) => !isOn(props, name)).map(([word]) => word), strikes = Object.entries(STRIKES).filter(([, name]) => isOn(props, name)).map(([word]) => word);
+      return [math('menclose', { notation: [...(sides.length === 4 ? ['box'] : sides), ...strikes].join(' ') }, e())];
+    }
     case 'm:phant': return isOn(props, 'show') || value(props, 'show') === undefined ? rowOf(of('e'), depth) : [math('mphantom', null, e())];
     case 'm:box': return rowOf(of('e'), depth);
     case 'm:oMath': return rowOf(element, depth);
     default: return element.name.startsWith('m:') || /^w:(ins|del|sdt|sdtContent|hyperlink|smartTag)$/.test(element.name) ? rowOf(element, depth) : [];
   }
+}
+
+// The alignment of columns, if one of them is not in the middle.
+function columnsOf(props: XmlElement | undefined): string | undefined {
+  const aligns = [...elements(child(props, 'm:mcs'), 'm:mc')].flatMap((column) => {
+    const own = child(column, 'm:mcPr'), count = Number(value(own, 'count') ?? 1) || 1;
+    return Array.from({ length: Math.min(count, 64) }, () => value(own, 'mcJc') || 'center');
+  });
+  return aligns.some((align) => align !== 'center') ? aligns.join(' ') : undefined;
+}
+
+// A line of equations in pieces, from one & to the next.
+function cutAtMarks(line: Nodes): XmlElement[][] {
+  const pieces: XmlElement[][] = [[]];
+  for (const element of line) {
+    const text = element.name === 'm:r' ? textContent(child(element, 'm:t')) : '';
+    if (!text.includes('&') || isOn(child(element, 'm:rPr'), 'nor')) {
+      pieces.at(-1)!.push(element);
+      continue;
+    }
+    text.split('&').forEach((piece, i) => {
+      if (i) pieces.push([]);
+      if (piece) pieces.at(-1)!.push(xml('m:r', null, child(element, 'm:rPr'), xml('m:t', null, piece)));
+    });
+  }
+  return pieces;
 }
 
 // Text as letters, numbers and operators
@@ -272,12 +334,12 @@ function tokens(text: string, props: XmlElement | undefined): XmlElement[] {
   if (isOn(props, 'nor')) return [math('mtext', null, text)];
   const style = value(props, 'sty'), script = value(props, 'scr');
   const variant = Object.keys(VARIANTS).find((name) => VARIANTS[name]![0] === (style ?? (script && script !== 'roman' ? 'p' : 'i')) && VARIANTS[name]![1] === (script === 'roman' ? undefined : script));
-  const own = variant === 'italic' ? undefined : variant;
+  const own = variant === 'italic' && style === undefined ? undefined : variant; // letters are italic, but some say it
   const pattern = style === 'p' ? /\p{N}+(?:[.,]\p{N}+)*|\p{L}\p{M}*(?:\p{L}\p{M}*)*|\s+|[^\s]/gu : /\p{N}+(?:[.,]\p{N}+)*|\p{L}\p{M}*|\s+|[^\s]/gu;
   return (text.match(pattern) ?? []).flatMap((token) => {
-    if (/^\s/.test(token)) return token.includes('\u2003') ? [math('mspace', { width: '1em' })] : [];
+    if (/^\s/.test(token)) return Array.from(token, (space) => math('mspace', { width: `${Math.round((SPACES[space] ?? WORD_SPACE) * 1000) / 1000}em` }));
     if (/^\p{N}/u.test(token)) return [math('mn', { mathvariant: own === 'normal' ? undefined : own }, token)];
     if (/^\p{L}/u.test(token)) return [math('mi', { mathvariant: own === 'normal' && [...token].length > 1 ? undefined : own }, token)];
-    return [math('mo', { stretchy: /[()[\]{}|⟨⟩‖]/.test(token) ? 'false' : undefined, mathvariant: own === 'bold' || own === 'bold-italic' ? own : undefined }, token)];
+    return [math('mo', { stretchy: /[()[\]{}|⟨⟩‖]/.test(token) ? 'false' : undefined, mathvariant: own === 'normal' || script ? undefined : own }, token)];
   });
 }

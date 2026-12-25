@@ -2,7 +2,7 @@
 // pictures of the worst.
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { Result } from './measure.ts';
+import { type Result, type Verdict, verdictOf } from './measure.ts';
 import { quantile } from './words.ts';
 
 export interface Run {
@@ -16,17 +16,22 @@ export async function keep(directory: string, name: string, results: readonly Re
 }
 
 // The last run with at least half of these documents in it, for others run it too, and with other formats; or the one
-// whose name begins with `wanted`.
-export async function previous(directory: string, documents: readonly { readonly sha256: string }[], wanted = ''): Promise<Run | undefined> {
+// whose name begins with `wanted`. Documents whose reference has been made again since do not count.
+export async function previous(directory: string, results: readonly Result[], wanted = ''): Promise<Run | undefined> {
   const names = (await readdir(directory).catch(() => [])).filter((name) => name.endsWith('.json') && name.startsWith(wanted)).sort().reverse();
   for (const name of names) {
-    const run: Run = JSON.parse(await readFile(join(directory, name), 'utf8')), there = new Set(run.results.map(({ sha256 }) => sha256));
-    if (wanted || documents.filter(({ sha256 }) => there.has(sha256)).length * 2 >= documents.length) return run;
+    const run: Run = JSON.parse(await readFile(join(directory, name), 'utf8'));
+    if (wanted || inBoth(results, run).length * 2 >= results.length) return run;
   }
   return undefined;
 }
 
-export const worstPage = ({ looks = [] }: Result): number => Math.max(0, looks.indexOf(Math.min(...looks)));
+function inBoth(results: readonly Result[], { results: before }: Run): { readonly now: Result; readonly then: Result }[] {
+  const old = new Map(before.map((result) => [result.sha256, result]));
+  return results.flatMap((now) => { const then = old.get(now.sha256); return then && then.reference === now.reference ? [{ now, then }] : []; });
+}
+
+export const worstPage = ({ strange = [] }: Result): number => Math.max(0, strange.indexOf(Math.max(...strange)));
 
 // ---- text ----
 
@@ -39,9 +44,17 @@ function counted<T>(items: readonly T[], key: (item: T) => string): [string, T[]
   return [...Map.groupBy(items, key)].sort(([, a], [, b]) => b.length - a.length);
 }
 
+// How many are of each kind, for a mean does not tell whether all are a little off or a few are all wrong.
+const KINDS: Readonly<Record<Verdict, string>> = { same: 'as good as the same', near: 'near', wrong: 'clearly wrong' };
+const verdicts = (results: readonly Result[]): string => {
+  const found = Map.groupBy(results, verdictOf);
+  return Object.entries(KINDS).map(([kind, name]) => `${found.get(kind as Verdict)?.length ?? 0} ${name}`).join(', ');
+};
+
 export function summary(results: readonly Result[], before?: Run): string {
   const good = results.filter(({ status }) => status === 'ok');
   const lines = [`${results.length} documents, score ${mean(results.map(({ score }) => score)).toFixed(1)}   ${counted(results, ({ status }) => status).map(([status, { length }]) => `${status} ${length}`).join(' · ')}`];
+  lines.push(`  ${verdicts(results)}`);
   if (good.length) {
     const withText = good.flatMap(({ text }) => (text?.words ? [text] : [])), looks = good.flatMap(({ looks = [] }) => looks);
     const share = (name: 'missing' | 'extra' | 'page' | 'line' | 'breaks') => percent(mean(withText.map((text) => text[name])));
@@ -88,13 +101,14 @@ function troubles({ status, error, pages, expectedPages, size, text, looks = [] 
 }
 
 function changes(results: readonly Result[], before: Run): string[] {
-  const old = new Map(before.results.map((result) => [result.sha256, result]));
-  const both = results.flatMap((now) => { const then = old.get(now.sha256); return then ? [{ now, by: now.score - then.score, then }] : []; });
+  const both = inBoth(results, before).map(({ now, then }) => ({ now, then, by: now.score - then.score }));
+  const remade = before.results.filter(({ sha256 }) => results.some((now) => now.sha256 === sha256)).length - both.length;
   const moved = both.filter(({ by }) => Math.abs(by) >= 1).sort((a, b) => a.by - b.by);
   const show = ({ now, then, by }: (typeof both)[number]) => `  ${signed(by).padStart(6)}  ${now.path}   ${then.status === now.status ? '' : `${then.status} → `}${troubles(now).join(', ')}`;
   const worse = moved.filter(({ by }) => by < 0), better = moved.filter(({ by }) => by > 0).reverse();
   return [
-    `Since ${before.name}: ${signed(mean(both.map(({ by }) => by)))} over the ${both.length} documents in both, ${better.length} better, ${worse.length} worse`,
+    `Since ${before.name}: ${signed(mean(both.map(({ by }) => by)))} over the ${both.length} documents in both, ${better.length} better, ${worse.length} worse${remade ? `; not ${remade} whose reference has been made again` : ''}`,
+    `  now ${verdicts(both.map(({ now }) => now))}; then ${verdicts(both.map(({ then }) => then))}`,
     ...worse.length ? ['Worse', ...worse.slice(0, 10).map(show)] : [],
     ...better.length ? ['Better', ...better.slice(0, 5).map(show)] : [],
   ];
@@ -102,14 +116,14 @@ function changes(results: readonly Result[], before: Run): string[] {
 
 // All about one document, for whoever works on it.
 export function details(result: Result): string {
-  const { sha256, path, score, status, error, pages, expectedPages, text, looks = [], time, warnings = [] } = result;
-  const lines = [`${path}\n  ${sha256.slice(0, 12)}   score ${score}`];
+  const { sha256, path, score, status, error, pages, expectedPages, text, looks = [], strange = [], time, warnings = [] } = result;
+  const lines = [`${path}\n  ${sha256.slice(0, 12)}   score ${score}, ${KINDS[verdictOf(result)]}`];
   if (status !== 'ok') return [...lines, `  ${status}: ${error}`].join('\n');
-  lines.push(`  pages    ${pages} for ${expectedPages}${result.size ? '' : ', not of the right size'}${looks.length ? `, looks ${looks.join(' ')}` : ''}`);
+  lines.push(`  pages    ${pages} for ${expectedPages}${result.size ? '' : ', not of the right size'}${looks.length ? `, looks ${looks.join(' ')}, strange ${strange.map(percent).join(' ')}` : ''}`);
   if (text?.words) {
     lines.push(
       `  words    ${text.words}: right page ${percent(text.page)}, right line ${percent(text.line)}, line starts kept ${percent(text.breaks)}, missing ${percent(text.missing)}, extra ${percent(text.extra)}`,
-      `  off by   median ${points(text.median)}, 95% within ${points(text.p95)}; mostly ${signed(text.dx ?? 0)} across, ${signed(text.dy ?? 0)} down`,
+      `  off by   median ${points(text.median)}, 95% within ${points(text.p95)}, ${percent(text.close)} within 1 pt; mostly ${signed(text.dx ?? 0)} across, ${signed(text.dy ?? 0)} down`,
     );
   }
   if (text?.first) {

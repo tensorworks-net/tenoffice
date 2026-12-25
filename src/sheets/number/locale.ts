@@ -1,4 +1,4 @@
-// What languages have to say about numbers and dates: names of months and days from Intl, calendars, and shapes of digits.
+// What languages have to say about numbers and dates: names of months and days from Intl, and shapes of digits.
 
 // Windows' numbers for a language (the low ten bits) and those for a language and country that differ from its usual ones.
 const LANGUAGES: Readonly<Record<number, string>> = Object.fromEntries((
@@ -17,8 +17,20 @@ export function languageTag(id: number | undefined): string | undefined {
   return id === undefined ? undefined : COUNTRIES[id] ?? LANGUAGES[id & 0x3ff];
 }
 
+// 'en-US' and 'de' as such a number. Countries that make no difference here are left out: 'es-AR' is Spanish.
+export function languageId(tag: string): number | undefined {
+  const wanted = tag.toLowerCase().replace(/^no\b/, 'nb'), [language = '', place = ''] = wanted.split('-');
+  for (const [id, name] of Object.entries(COUNTRIES)) {
+    const own = name.toLowerCase();
+    if (`${wanted}-`.startsWith(`${own}-`) || (place && own.startsWith(`${language}-`) && own.endsWith(`-${place}`))) return Number(id);
+  }
+  if (language === 'zh') return place === 'hant' ? 0x404 : 0x804;
+  const found = Object.entries(LANGUAGES).find(([, own]) => own.split('-')[0] === language);
+  return found && (Number(found[0]) | 0x400);
+}
+
 const formats = new Map<string, Intl.DateTimeFormat>();
-function dateFormat(locale: string, options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
+export function dateFormat(locale: string, options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
   const key = locale + JSON.stringify(options);
   let format = formats.get(key);
   if (!format) {
@@ -31,8 +43,8 @@ function dateFormat(locale: string, options: Intl.DateTimeFormatOptions): Intl.D
   }
   return format;
 }
-const partOf = (format: Intl.DateTimeFormat, date: Date, type: Intl.DateTimeFormatPartTypes): string =>
-  format.formatToParts(date).find((part) => part.type === type)?.value ?? '';
+export const partOf = (format: Intl.DateTimeFormat, date: Date, type: Intl.DateTimeFormatPartTypes | 'relatedYear'): string =>
+  format.formatToParts(date).find((part) => part.type === String(type))?.value ?? '';
 
 // English is American whatever the country: Excel has no 'Sept'.
 const plain = (locale: string): string => (locale.startsWith('en') ? 'en-US' : `${locale}-u-ca-gregory-nu-latn`);
@@ -52,29 +64,33 @@ export function halfName(hour: number, locale: string): string | undefined {
   return partOf(dateFormat(plain(locale), { hour: 'numeric', hourCycle: 'h12' }), new Date(Date.UTC(2001, 0, 1, hour)), 'dayPeriod') || undefined;
 }
 
-// The year in the emperor's reign, and the reign's name in its three lengths: 'R', '令', '令和'.
-export function japaneseEra(date: Date): { readonly year: number; readonly names: readonly [string, string, string] } {
-  const long = dateFormat('ja-JP-u-ca-japanese', { era: 'long', year: 'numeric' }), narrow = dateFormat('en-US-u-ca-japanese', { era: 'narrow', year: 'numeric' });
-  const name = partOf(long, date, 'era');
-  return { year: Number(partOf(narrow, date, 'year')) || 1, names: [partOf(narrow, date, 'era').slice(0, 1), name.slice(0, 1), name] };
+// The month that a word means in a language, from 1, if it is one: 'März' or 'mrt.'
+const monthNames = new Map<string, ReadonlyMap<string, number>>();
+const bare = (name: string): string => name.toLowerCase().replace(/\.$/, '');
+
+export function monthNamed(word: string, locale: string): number | undefined {
+  let names = monthNames.get(locale);
+  if (!names) {
+    const all = Array.from({ length: 12 }, (_, i) => (['long', 'short'] as const).flatMap((width) => [false, true].map((withDay) => [bare(monthName(i + 1, width, locale, withDay)), i + 1] as const)));
+    monthNames.set(locale, (names = new Map(all.flat())));
+  }
+  return names.get(bare(word));
 }
 
-// The date in the Islamic calendar, by its arithmetic rules.
-export function islamicDate(date: Date): { readonly year: number; readonly month: number; readonly day: number } {
-  const format = dateFormat('en-US-u-ca-islamic-tbla', { year: 'numeric', month: 'numeric', day: 'numeric' });
-  const [year, month, day] = (['year', 'month', 'day'] as const).map((type) => Number(partOf(format, date, type))) as [number, number, number];
-  return { year, month, day };
+export interface Separators {
+  readonly decimal: string;
+  readonly group: string;
+  readonly further: number;                // digits in each group but the last one, which has three: 2 in India
 }
-
-export interface Separators { readonly decimal: string; readonly group: string }
-const separators = new Map<string, Separators>();
+const AMERICAN: Separators = { decimal: '.', group: ',', further: 3 }, separators = new Map<string, Separators>();
 
 export function separatorsOf(locale: string | undefined): Separators {
-  if (locale === undefined || locale === 'en-US') return { decimal: '.', group: ',' };
+  if (locale === undefined || locale === 'en-US') return AMERICAN;
   let result = separators.get(locale);
   if (!result) {
     const parts = new Intl.NumberFormat(locale).formatToParts(1234567.5), value = (type: string): string | undefined => parts.find((part) => part.type === type)?.value;
-    separators.set(locale, (result = { decimal: value('decimal') ?? '.', group: value('group') ?? ',' }));
+    const groups = parts.filter(({ type }) => type === 'integer');
+    separators.set(locale, (result = { decimal: value('decimal') ?? '.', group: value('group') ?? ',', further: groups.at(-2)?.value.length === 2 ? 2 : 3 }));
   }
   return result;
 }
@@ -90,6 +106,17 @@ const ZEROS: Readonly<Record<number, number>> = {
 export function withDigits(text: string, script: number): string {
   const zero = ZEROS[script];
   return zero === undefined ? text : text.replace(/\d/g, (digit) => String.fromCharCode(zero + Number(digit)));
+}
+
+const SCRIPTS: Readonly<Record<string, number>> = {
+  ar: 0x02, fa: 0x03, ur: 0x03, prs: 0x03, ps: 0x03, hi: 0x04, mr: 0x04, ne: 0x04, sa: 0x04, kok: 0x04, bn: 0x05, as: 0x05, pa: 0x06, gu: 0x07, or: 0x08, ta: 0x09, te: 0x0a, kn: 0x0b, ml: 0x0c,
+  th: 0x0d, lo: 0x0e, km: 0x12,
+};
+
+// LibreOffice's [NatNum1] to [NatNum8]: digits one by one, small, large and wide, the same as they are said, and shorter.
+export function withNativeDigits(text: string, style: number, locale: string): string {
+  if (/^(?:zh|ja|ko)/.test(locale)) return withChineseDigits(text, (((style - 1) % 3) + 1) as 1 | 2 | 3, locale, style > 3);
+  return style === 1 ? withDigits(text, SCRIPTS[locale.split('-')[0]!] ?? 0) : text;
 }
 
 // Chinese and Japanese numerals: their digits, then ten, hundred, thousand, and ten thousand and its powers.

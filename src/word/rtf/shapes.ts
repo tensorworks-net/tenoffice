@@ -66,6 +66,11 @@ function shapeLink(reader: Reader, done: (link: Hyperlink) => void): Destination
   };
 }
 
+// What a click on a shape or a picture opens.
+export function linkOn({ pihlShape: link, wzTooltip: tooltip }: ShapeProperties): Hyperlink | undefined {
+  return typeof link === 'object' ? { ...link, ...(tooltip && { tooltip: String(tooltip) }) } : undefined;
+}
+
 const ALIASES: Readonly<Record<string, string>> = {
   pVerticies: 'pVertices', fLockVerticies: 'fLockVertices', pictureGray: 'fPictureGray', pictureBiLevel: 'fPictureBiLevel', pictureActive: 'fPictureActive', wzEquationXML: 'equationXML',
   ShadowOriginY: 'shadowOriginY',
@@ -189,9 +194,9 @@ function drawingsOf(raw: RawShape, reader: Reader): { readonly drawing: Drawing 
     ...hostOf(reader),
     box: () => ({ x: Math.min(left, right) / 20, y: Math.min(top, bottom) / 20, width: Math.abs(right - left) / 20, height: Math.abs(bottom - top) / 20 }),
     finish(made, shape) {
-      const { text, props, id } = known.get(shape)!, link = props['pihlShape'], next = Number(props['hspNext'] ?? 0);
+      const { text, props, id } = known.get(shape)!, link = linkOn(props), next = Number(props['hspNext'] ?? 0);
       if (id && (text || next)) reader.chains.push({ drawing: made.id, id, next });
-      return { ...made, ...(text && made.type === 'shape' && { text }), ...(typeof link === 'object' && { link }) } as Drawing;
+      return { ...made, ...(text && made.type === 'shape' && { text }), ...(link && { link }) } as Drawing;
     },
   });
   return { drawing, art };
@@ -205,7 +210,7 @@ function placeShape(raw: RawShape, reader: Reader): InlineDrawing | undefined {
   if (art.props.fPseudoInline) return { type: 'drawing', drawing: placed };
   const props: ArtProps = { ...rest, ...(ignoresAcross && posrelh !== undefined && { posrelh }), ...(ignoresDown && posrelv !== undefined && { posrelv }) };
   const bits = (across << 1) | (down << 3) | ((wrap & 15) << 5) | ((side & 15) << 9) | (behind ? 0x4000 : 0) | (locked ? 0x8000 : 0);
-  return { type: 'drawing', drawing: placed, anchor: anchorOf(props, bits, frame.x, frame.y, z), ...marginOf(props, wrap) };
+  return { type: 'drawing', drawing: placed, anchor: { ...anchorOf(props, bits, frame.x, frame.y, z), ...(behind && { behind }) }, ...marginOf(props, wrap) };
 }
 
 // Boxes that share a text: which one goes on in which. By the ids of their drawings.

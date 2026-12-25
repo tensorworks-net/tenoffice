@@ -2,7 +2,7 @@
 // it was; and of a pair of markers in two texts, such as a bookmark around several cells, one half goes with the other.
 import { apply, get, type Op } from '../../core/document/op.ts';
 import * as core from '../../core/text/edit/index.ts';
-import { mapSelection, piecesIn, textsIn, type TextEdit, type TextSelection } from '../../core/text/edit/index.ts';
+import { mapSelection, piecesIn, select, textsIn, type TextEdit, type TextSelection } from '../../core/text/edit/index.ts';
 import type { CharacterProps } from '../../core/text/properties.ts';
 import { embeds, type Embed, type RichText } from '../../core/text/text.ts';
 import type { WordDocument } from '../model.ts';
@@ -31,8 +31,9 @@ export function whole(document: WordDocument, edit: TextEdit): TextEdit {
   const ops = removeMarkers(after, (embed) => halves.has(markerKey(embed) ?? ''));
   return { ...complete, ops: [...complete.ops, ...ops], selection: mapSelection(complete.selection, ops, after) };
 }
+export const wholeOps = (document: WordDocument, ops: readonly Op[]): Op[] => [...whole(document, { ops, selection: select([], 0, 0) }).ops];
 
-const takesAway = (op: Op): boolean => ('delta' in op ? op.delta.some((item) => 'delete' in item) : 'insert' in op ? op.remove > 0 : 'set' in op && typeof op.path.at(-1) === 'number');
+const takesAway = (op: Op): boolean => ('delta' in op ? op.delta.some((item) => 'delete' in item) : 'insert' in op ? op.remove > 0 : 'set' in op && (typeof op.path.at(-1) === 'number' || op.path.at(-1) === 'content'));
 
 // The pairs of which something is in what an operation takes away.
 function* markersTaken(document: WordDocument, op: Op): Generator<string> {

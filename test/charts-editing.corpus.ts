@@ -17,6 +17,7 @@ import { equal } from '../src/core/equal.ts';
 import { fixedFonts } from '../src/core/fonts/fixed-fonts.ts';
 import { Package } from '../src/core/package/opc.ts';
 import { withCells } from '../src/sheets/layout/chart-data.ts';
+import { cellsOf } from '../src/sheets/layout/environment.ts';
 import * as sheets from '../src/sheets/xlsx/index.ts';
 import { chartsIn, type FoundChart } from '../tools/charts/find.ts';
 import { LAB } from '../tools/corpus/source.ts';
@@ -79,8 +80,8 @@ for (const { path, sha256 } of documents) {
       writeChart(chart, '/charts', { package: target, source: '/main.xml', media: new MediaWriter(target, media, '') });
       const pack = Package.read(target.write()), again = readChart(pack.names.find((name) => /^\/charts\/chart(Ex)?1\.xml$/.test(name))!, { package: pack, source: '/', media: new MediaReader(pack) })!;
       if (cells(again) !== cells(chart)) { counts.otherData++; note('other data after writing', `${where}: ${done.join(' ')}\n${cells(chart).slice(0, 700)}\n---\n${cells(again).slice(0, 700)}`); }
-      const embedded = pack.names.find((name) => /embeddings\/.*\.xls[xm]$/i.test(name));
-      if (chart.workbook?.edited && !isFromCells(chart)) await inStep(again, embedded && pack.data(embedded), `${where}: ${done.join(' ')}`);
+      const embedded = pack.names.find((name) => /embeddings\/.*\.xls[xm]$/i.test(name)) ?? '';
+      if (chart.workbook?.edited && !isFromCells(chart)) await inStep(again, pack.data(embedded), `${where}: ${done.join(' ')}`);
       if (chart.workbook?.edited && !read.workbook?.media) counts.newWorkbooks++;
       while (editor.canUndo) editor.undo();
       if (!equal(editor.document, start)) { counts.notUndone++; note('not undone', `${where}: ${done.join(' ')}`); }
@@ -94,7 +95,7 @@ for (const { path, sha256 } of documents) {
 async function inStep(chart: Chart, data: Uint8Array | undefined, where: string): Promise<void> {
   counts.workbooks++;
   if (!data) { counts.outOfStep++; note('no workbook', where); return; }
-  const workbook = await sheets.xlsx.read(data), now = withCells({ ...chart, visibleOnly: false } as Chart, { workbook, sheet: 0 } as unknown as Parameters<typeof withCells>[1]);
+  const workbook = await sheets.xlsx.read!(data), now = withCells({ ...chart, visibleOnly: false }, { workbook, sheet: 0, cells: cellsOf(workbook, {}) });
   const check = (what: string, a: ChartData | undefined, b: ChartData | undefined): boolean => {
     if (!a) return true;
     if (a.formula === undefined && a.values.some((value) => value !== null && value !== '')) { note(`${what} without cells`, where); return false; }

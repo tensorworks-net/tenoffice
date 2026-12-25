@@ -1,4 +1,5 @@
 // Lines, areas, markers, text and places of a chart as records: the opposite of looks.ts.
+import { AUTOMATIC_SYMBOLS } from '../../../core/chart/paint/series-look.ts';
 import type { ChartLook, ManualLayout, Marker, PictureOptions } from '../../../core/chart/model.ts';
 import { resolveColor, type Color } from '../../../core/color.ts';
 import type { Fill, Line, ShapeLook } from '../../../core/drawing/model.ts';
@@ -7,6 +8,7 @@ import { concat } from '../../../core/ole/records.ts';
 import type { Writer } from '../../../core/ole/biff/bytes.ts';
 import type { RecordWriter } from '../../../core/ole/biff/records.ts';
 import type { Palette } from '../write/palette.ts';
+import { placeOfColor } from '../../../core/ole/chart/automatic.ts';
 import { DASHES, EDGE, GRAYS, NO_LINE, PATTERNS, PICTURE_FORMATS, SYMBOLS } from '../../../core/ole/chart/looks.ts';
 import { C } from '../../../core/ole/chart/records.ts';
 
@@ -74,7 +76,7 @@ const NONE: Line = { fill: { type: 'none' } };
 // `series` is what the marker goes by if it is an automatic one, and `at` what Excel would go by.
 export function writeMarker(target: LookTarget, { symbol = 'auto', size = 5, fill, line }: Marker, usual: Color, series: number, at: number): void {
   const { records, palette } = target, inner = colorOf(fill) ?? usual, border = colorOf(line?.fill) ?? usual;
-  const automatic = { indexed: FIRST + ((FIRST_LINE - FIRST + at) % COLORS) }, isAutomatic = (color: Color): boolean => rgbNumber(color, target) === rgbNumber(automatic, target);
+  const automatic = { indexed: placeOfColor(at, true) }, isAutomatic = (color: Color): boolean => rgbNumber(color, target) === rgbNumber(automatic, target);
   const isAuto = symbol === 'auto' && series === at && fill?.type !== 'none' && isAutomatic(inner) && isAutomatic(border);
   const number = symbol === 'picture' || isAuto ? 1 : SYMBOLS.indexOf(symbol === 'auto' ? AUTOMATIC_SYMBOLS[series % AUTOMATIC_SYMBOLS.length]! : symbol);
   records.record(C.MarkerFormat, (out) => {

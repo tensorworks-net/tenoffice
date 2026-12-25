@@ -14,10 +14,11 @@ import type { PageVariants, SectionProps, WordDocument } from '../model.ts';
 import { resolveParagraph } from '../resolve/index.ts';
 import { writeNumberFormat } from './numbers.ts';
 import type { OdtTarget } from './write-context.ts';
+import { roomFor, sameRoom, type Kind } from './areas.ts';
+import { isOnlyEnd } from './ends.ts';
 import { EMPTY } from './pages.ts';
 import { TextWriter, writeStory, type FirstBlock } from './write-text.ts';
 
-type Kind = 'header' | 'footer';
 type Variant = keyof PageVariants;
 type Stories = Readonly<Record<Kind, Partial<Record<Variant, string | undefined>>>>; // ids of headers; undefined ones are empty
 interface Section { readonly props: SectionProps; readonly stories: Stories; blocks: readonly Block[] }
@@ -54,7 +55,7 @@ function sectionsOf({ body, section, settings, kept }: WordDocument): Section[] 
   for (const [i, block] of body.blocks.entries()) {
     const own = isParagraph(block) ? (block.props.section as SectionProps | undefined) : undefined;
     if (!own) continue;
-    add(own, body.blocks.slice(from, i + 1));
+    add(own, body.blocks.slice(from, i > from && isOnlyEnd(block as Paragraph) ? i : i + 1));
     from = i + 1;
   }
   add(section, body.blocks.slice(from));
@@ -224,6 +225,12 @@ class MasterWriter {
     }, children.filter((node) => node.name === 'style:background-image'), writeColumns(props.columns, roomOf(props)), children.filter((node) => node.name !== 'style:background-image'));
     const area = (kind: Kind, margin: number, distance: number): XmlElement => {
       const look = child(kept.find((element) => element.name === `style:${kind}-style`), AREA), room = round(Math.abs(margin) - distance), toText = kind === 'header' ? 'fo:margin-bottom' : 'fo:margin-top';
+      // As it was in the file that this is from, if that still comes to the same.
+      const isSame = look !== undefined && [usual, stories].some((of) => {
+        const texts = Object.values(of[kind]).flatMap((id) => (id === undefined ? [] : [this.#document.headers[id]!]));
+        return texts.length > 0 && sameRoom(roomFor(kind, look.attributes, texts, this.#document), room);
+      });
+      if (isSame && Object.keys(stories[kind]).length) return xml(`style:${kind}-style`, null, look);
       return xml(`style:${kind}-style`, null, Object.keys(stories[kind]).length > 0 && xml(AREA, margin < 0 ? { ...look?.attributes, 'svg:height': toLength(Math.max(room, 0)), [toText]: '0pt' }
         : { ...look?.attributes, 'fo:min-height': toLength(Math.max(room, 0)), [toText]: toLength(Math.max(0, room - GAP)), 'style:dynamic-spacing': 'true' }, look?.children));
     };

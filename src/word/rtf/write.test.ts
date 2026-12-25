@@ -22,6 +22,11 @@ test('letters of all scripts, and signs that mean something', () => {
   expect(textIn(write(createDocument('é你')))).toContain("\\u233\\'e9\\u20320?");
 });
 
+test('letters stay letters in a font that the document calls one of symbols by mistake', () => {
+  const font = { latin: 'Times New Roman', other: 'Times New Roman' }, document = { ...createDocument([paragraph([run('abc', { font })])]), fonts: { 'Times New Roman': { charset: '2', family: 'roman' } } } as WordDocument;
+  expect((again(document).body.blocks[0] as Paragraph).content).toEqual([run('abc', { font })]);
+});
+
 test('formatting of characters', () => {
   const all: readonly CharacterProps[] = [
     { bold: true, boldComplex: true, italic: true, italicComplex: true }, { size: 15.5, sizeComplex: 15.5 }, { color: { rgb: '123456' }, highlight: { rgb: 'FFFF00' } }, { underline: 'wave', underlineColor: { rgb: 'FF0000' } }, { strike: 'double' }, { caps: 'small' }, { script: 'super' },
@@ -63,6 +68,15 @@ test('lists number as they did', () => {
 const cell = (content: string | RichText, props: object = {}): object => ({ props, content: typeof content === 'string' ? text(paragraph(content)) : content });
 const table = (props: object, columns: readonly number[], ...rows: readonly (readonly object[])[]): Table => ({ type: 'table', props, columns, rows: rows.map((cells) => ({ props: {}, cells })) }) as unknown as Table;
 
+test('lists that leave their levels to a list style count on together', () => {
+  const level = { start: 1, format: 'decimal', text: '%1)' }, item = (id: string): Paragraph => paragraph('a', { list: { id, level: 0 } }), styles = { Steps: { type: 'list', name: 'Steps', paragraph: { list: { id: '1', level: 0 } } } } as const;
+  const document = createDocument([item('2'), item('3'), item('2')], {
+    styles, listDefinitions: { 1: { styleLink: 'Steps', levels: [level] }, 2: { numberingStyle: 'Steps', levels: [] }, 3: { numberingStyle: 'Steps', levels: [] } },
+    lists: { 1: { definition: '1' }, 2: { definition: '2' }, 3: { definition: '3' } },
+  } as unknown as Partial<WordDocument>), found = again(document);
+  for (const one of [document, found]) expect([...labelsOf(one, one.body).paragraphs.values()].map(({ text }) => text)).toEqual(['1)', '2)', '3)']);
+});
+
 test('tables with joined cells, borders and tables in them', () => {
   const line = { style: 'single', width: 0.5, color: { rgb: 'FF0000' } }, inner = table({}, [30, 30], [cell('x'), cell('y')]);
   const made = table({ borders: { top: line, insideVertical: line }, align: 'center' }, [100, 80, 60], [cell('a', { merge: 'start' }), cell('b', { span: 2, shading: { fill: { rgb: 'EEEEEE' } }, verticalAlign: 'center' })], [cell('', { merge: 'continue' }), cell('c', { borders: { bottom: line }, direction: 'down' }), cell({ blocks: [paragraph('in'), inner as unknown as Paragraph, paragraph('')] })]);
@@ -79,6 +93,32 @@ test('sections, headers and columns', () => {
   expect(section).toMatchObject({ columns: { count: 2, gap: 20, separator: true } });
   const said = (id: string | undefined): string => (result.headers[id!]!.blocks[0] as Paragraph).content.map(({ text }) => text).join('');
   expect([said(section.headers?.default), said(section.footers?.default), said(section.footers?.first)]).toEqual(['top', 'foot', 'first']);
+});
+
+test('numbers of endnotes, which count in letters where the document says nothing', () => {
+  const document = createDocument([paragraph([run('a'), of({ type: 'endnote', content: text(paragraph('b')) })])]);
+  expect(textIn(write(document))).toContain('\\aftnnrlc');
+  for (const endnotes of [undefined, { format: 'decimal' }, { position: 'sectionEnd' }] as const) {
+    expect(again({ ...document, settings: { ...document.settings, ...(endnotes && { endnotes }) } }).settings.endnotes).toEqual(endnotes);
+  }
+});
+
+test('cells that were put in and taken out', () => {
+  const change = { author: 'Ann', date: '2020-02-03T10:11:00Z' }, cell = (props: object): object => ({ props: { width: 50, ...props }, content: text(paragraph('a')) });
+  const table = { type: 'table', block: true, props: {}, columns: [50, 50], rows: [{ props: {}, cells: [cell({ inserted: change }), cell({ deleted: change })] }] } as unknown as Table;
+  expect((bodyAgain(table, paragraph('b'))[0] as Table).rows[0]!.cells.map(({ props: { inserted, deleted } }) => ({ inserted, deleted }))).toEqual([{ inserted: change }, { deleted: change }]);
+});
+
+test('a section as it was before a change, and where its footnotes are', () => {
+  const section = { width: 600, height: 800, marginTop: 72, marginBottom: 72, marginLeft: 72, marginRight: 72, headerDistance: 30, footerDistance: 30 }, before = { ...section, headerDistance: 35, width: 500 };
+  const now = { ...section, footnotes: { position: 'beneathText' }, formatChange: { author: 'Ann', date: '2020-02-03T10:11:00Z', before } } as const;
+  expect(again({ ...createDocument('a'), section: now }).section).toEqual(now);
+});
+
+test('sections that are not landscape beside one that is', () => {
+  const upright = { ...createDocument('a').section }, wide = { ...upright, width: upright.height, height: upright.width, landscape: true };
+  const result = again({ ...createDocument([paragraph('a', { section: upright }), paragraph('b')]), section: wide });
+  expect([((result.body.blocks[0] as Paragraph).props.section as SectionProps).landscape, result.section.landscape]).toEqual([undefined, true]);
 });
 
 test('notes, bookmarks and fields', () => {
@@ -107,14 +147,37 @@ test('tracked changes', () => {
 
 test('shapes with text, where they stand', () => {
   const drawing = { type: 'shape', id: '1', frame: { x: 0, y: 0, width: 100, height: 50 }, geometry: { preset: 'roundRect', adjust: { adj: 10000 } }, fill: { type: 'solid', color: { rgb: 'FF0000' } }, line: { width: 2, fill: { type: 'solid', color: { rgb: '0000FF' } } }, text: text(paragraph('in')) };
-  const found = contentAgain(of({ type: 'drawing', drawing, anchor: { x: { relativeTo: 'page', offset: 50 }, y: { relativeTo: 'paragraph', offset: 10 }, wrap: 'square', wrapSide: 'left', z: 3 } }), run('a'))[0]!.embed as unknown as { readonly drawing: object; readonly anchor: object };
+  const found = contentAgain(of({ type: 'drawing', drawing, anchor: { x: { relativeTo: 'page', offset: 50 }, y: { relativeTo: 'paragraph', offset: 10 }, wrap: 'square', wrapSide: 'left', behind: true, z: 3 } }), run('a'))[0]!.embed as unknown as { readonly drawing: object; readonly anchor: object };
   expect(found.drawing).toMatchObject({ type: 'shape', frame: { width: 100, height: 50 }, geometry: { preset: 'roundRect' }, fill: drawing.fill, line: { width: 2 }, text: { blocks: [{ content: [run('in')] }] } });
-  expect(found.anchor).toMatchObject({ x: { relativeTo: 'page', offset: 50 }, y: { relativeTo: 'paragraph', offset: 10 }, wrap: 'square', wrapSide: 'left' });
+  expect(found.anchor).toMatchObject({ x: { relativeTo: 'page', offset: 50 }, y: { relativeTo: 'paragraph', offset: 10 }, wrap: 'square', wrapSide: 'left', behind: true });
+});
+
+test('a line across the column', () => {
+  for (const rule of [{ align: 'center' }, { align: 'left', percent: 0.5 }] as const) {
+    const drawing = { type: 'shape', id: '1', frame: { x: 0, y: 0, width: 0, height: 1.5 }, geometry: { preset: 'rect' }, fill: { type: 'solid', color: { rgb: 'ACA899' } } };
+    expect(contentAgain(of({ type: 'drawing', drawing, rule }))[0]!.embed).toMatchObject({ type: 'drawing', rule, drawing: { type: 'shape', frame: { width: 0, height: 1.5 }, fill: drawing.fill } });
+  }
 });
 
 test('formulas', () => {
   const omml = '<m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math"><m:f><m:num><m:r><m:t>a</m:t></m:r></m:num><m:den><m:r><m:t>b</m:t></m:r></m:den></m:f></m:oMath>', [found] = contentAgain(of({ type: 'math', omml }));
   expect((found!.embed as unknown as { readonly omml: string }).omml).toMatch(/<m:f>.*<m:num>.*<m:t[^>]*>a<\/m:t>.*<m:den>.*b/s);
+});
+
+test('where a formula stands, and the color and size of a part of it', () => {
+  const omml = '<m:oMath><m:r><m:rPr><m:sty m:val="p"/></m:rPr><w:rPr><w:color w:val="FF0000"/><w:sz w:val="40"/><w:szCs w:val="40"/></w:rPr><m:t>a</m:t></m:r><m:r><m:t>b</m:t></m:r></m:oMath>';
+  for (const display of ['left', 'center', 'right', 'centerGroup']) expect(contentAgain(of({ type: 'math', omml, display }))[0]!.embed).toEqual({ type: 'math', omml, display });
+  expect(contentAgain(of({ type: 'math', omml }))[0]!.embed).toEqual({ type: 'math', omml });
+});
+
+test('a list that a paragraph takes back from its style, with the indent it has instead', () => {
+  const level = { start: 1, format: 'decimal', text: '%1.', paragraph: { indentStart: 18, indentFirst: -18 } }, style = { type: 'paragraph', name: 'Numbered', paragraph: { list: { id: '1', level: 0 } } } as const;
+  const document = createDocument([paragraph('a', { style: 'Numbered' }), paragraph('b', { style: 'Numbered', list: null, indentStart: 18, indentFirst: -18 }), paragraph('c', { style: 'Numbered', list: null })], {
+    styles: { Numbered: style }, listDefinitions: { 1: { levels: [level] } }, lists: { 1: { definition: '1' } },
+  } as Partial<WordDocument>);
+  const [, second, third] = again(document).body.blocks as readonly Paragraph[];
+  expect(second!.props).toEqual({ style: 'Numbered', list: null, indentStart: 18, indentFirst: -18 });
+  expect(third!.props).toEqual({ style: 'Numbered', list: null });
 });
 
 test('properties and settings', () => {

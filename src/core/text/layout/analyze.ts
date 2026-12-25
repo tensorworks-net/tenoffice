@@ -4,8 +4,8 @@
 import type { Fonts, FontMetrics, TextOptions } from '../../fonts/fonts.ts';
 import { isSymbolFont, symbolFor } from '../../fonts/symbols.ts';
 import type { Font } from '../../paint/scene.ts';
-import type { LayoutInline, LayoutParagraph, TextStyle } from '../layout.ts';
-import { bidiClassOf, bidiLevels, hasRightToLeft, R } from '../unicode/bidi.ts';
+import type { LayoutInline, LayoutParagraph, ObjectPiece, TextStyle } from '../layout.ts';
+import { bidiClassOf, bidiLevels, hasRightToLeft, L, R } from '../unicode/bidi.ts';
 import { BIDI_CLASS, LINE_BREAK } from '../unicode/data.ts';
 import { lineBreakClassOf } from '../unicode/line-break.ts';
 import { officeBreaks } from './breaks.ts';
@@ -27,6 +27,7 @@ export interface Item {
   readonly shows?: string;                // text that stands for the one character this is
   readonly upright: boolean;
   readonly eastAsian: boolean;
+  readonly part?: ObjectPiece;            // of an object in several pieces
 }
 
 export interface Piece {
@@ -185,7 +186,7 @@ class Analyzer {
     }
     const baseLevel = paragraph.rtl ? 1 : 0;
     const bidi = baseLevel || hasRightToLeft(this.text)
-      || paragraph.inlines.some((inline) => 'shows' in inline && hasRightToLeft(inline.shows));
+      || paragraph.inlines.some((inline) => ('shows' in inline && hasRightToLeft(inline.shows)) || ('width' in inline && inline.rtl === true));
     this.itemize(bidi ? bidiLevels(this.text, baseLevel ? 'rtl' : 'ltr', { classOf: this.directionOf }).levels : undefined);
     return {
       text: this.text, shown: this.shown, baseLevel, measure: this.measure, measureText: this.measureText,
@@ -201,6 +202,7 @@ class Analyzer {
     const inline = this.inlineAt[index]!;
     if ('embed' in inline) {
       if ('shows' in inline) return bidiClassOf(inline.shows.codePointAt(0) ?? SPACE);
+      if ('width' in inline && inline.pieces) return inline.rtl ? R : L;
       return 'width' in inline ? bidiClassOf(0xfffc) : 'tab' in inline ? bidiClassOf(TAB) : BOUNDARY_NEUTRAL;
     }
     if (inline.hidden) return BOUNDARY_NEUTRAL;
@@ -227,6 +229,7 @@ class Analyzer {
         const kind = 'width' in inline ? 'object' : 'tab' in inline ? 'tab' : 'shows' in inline ? 'text' : 'mark';
         if ('shows' in inline) this.addItem(kind, start, start + 1, levels,
           fontRole(inline.shows.codePointAt(0) ?? SPACE, inline.style.font.hint), false, inline.shows);
+        else if ('width' in inline && inline.pieces) this.addPieces(inline.pieces, start, levels);
         else this.addItem(kind, start, start + 1, levels);
         start++;
       }
@@ -272,6 +275,14 @@ class Analyzer {
     finish(to);
   }
 
+  // Each has its part of the one place that the object has in the text.
+  private addPieces(pieces: readonly ObjectPiece[], at: number, levels: Uint8Array | undefined): void {
+    pieces.forEach((part, i) => {
+      this.addItem('object', at, at + 1, levels);
+      this.items.push({ ...this.items.pop()!, start: at + i / pieces.length, end: at + (i + 1) / pieces.length, part });
+    });
+  }
+
   private addItem(kind: Item['kind'], start: number, end: number, levels: Uint8Array | undefined, role: FontRole = 'latin',
     small = false, shows?: string): void {
     const inline = this.inlineAt[start]!, { style } = inline, level = levels?.[start] ?? 0;
@@ -295,7 +306,7 @@ class Analyzer {
       const add = (end: number): void => {
         const join = start > item.start && !item.upright ? this.kern(item, start, pairs) : 0;
         pieces.push({ item, start, end, space, join, gap: this.gapBefore(item, start), width: this.measure(item, start, end),
-          breakBefore: breaks[start] !== 0 && start > 0 });
+          breakBefore: start > 0 && (!Number.isInteger(start) || breaks[start] !== 0) });
         start = end;
       };
       if (item.kind === 'text' && item.shows === undefined) {
@@ -323,6 +334,7 @@ class Analyzer {
 
   // Between East Asian letters and Latin ones or digits there is some room, if the paragraph wants it.
   private gapBefore(item: Item, at: number): number {
+    if (item.part) return item.part.gap ?? 0;
     const { autoSpaceLatin, autoSpaceNumbers, compressPunctuation } = this.paragraph;
     if (compressPunctuation && at && item.eastAsian && item.kind === 'text' && this.punctuationMeets(at))
       return -HALF * item.font.size;
@@ -350,7 +362,7 @@ class Analyzer {
   }
 
   private readonly measure = (item: Item, start: number, end: number): number => {
-    if (item.kind === 'object') return 'width' in item.inline ? item.inline.width : 0;
+    if (item.kind === 'object') return item.part?.width ?? ('width' in item.inline ? item.inline.width : 0);
     return item.kind !== 'text' || end <= start ? 0 : this.measureText(item, item.shows ?? this.shown.slice(start, end));
   };
 

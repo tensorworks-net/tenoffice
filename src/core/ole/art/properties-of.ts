@@ -11,6 +11,7 @@ import { fromEmu } from '../../units.ts';
 import { bytes } from '../records.ts';
 import { ADJUSTMENTS, artArray, type ArtProps } from './properties.ts';
 import { ALIGNS, CAPS, COMPOUNDS, DASHES, END_SIZES, ENDS, JOINS } from './line.ts';
+import { writeDepth } from './depth.ts';
 import { BACKGROUND, PATTERN, PICTURE as PICTURE_FILL, SHADE, SHADE_CENTER, SHADE_SCALE, SHADE_SHAPE, SOLID, TEXTURE } from './fill.ts';
 import { patternBitmap } from './patterns.ts';
 import type { ArtWriteHost } from './write.ts';
@@ -135,13 +136,13 @@ function writePath(path: PathData, point: (x: number, y: number) => void, segmen
 
 // ---- looks ----
 
-type Look = { readonly fill?: Fill; readonly line?: Line; readonly effects?: Effects; readonly blackWhite?: string };
+type Look = { readonly fill?: Fill; readonly line?: Line; readonly effects?: Effects; readonly scene3d?: string; readonly blackWhite?: string };
 
-function lookOf({ fill, line, effects, blackWhite }: Look, host: Host, groupFill: Fill | undefined, usual: { readonly fill: boolean; readonly line: boolean }): ArtProps {
+function lookOf({ fill, line, effects, scene3d, blackWhite }: Look, host: Host, groupFill: Fill | undefined, usual: { readonly fill: boolean; readonly line: boolean }): ArtProps {
   const mode = blackWhite === undefined ? -1 : BLACK_WHITE.indexOf(blackWhite), actual = fill?.type === 'group' ? groupFill : fill;
   return {
     ...(actual ? fillOf(actual, host) : { fFilled: usual.fill }), ...(line ? lineOf(line, host) : { fLine: usual.line }),
-    ...(effects?.outerShadow ? shadowOf(effects.outerShadow, host) : { fShadow: false }), ...(mode >= 0 && { bWMode: mode }),
+    ...(effects?.outerShadow ? shadowOf(effects.outerShadow, host) : { fShadow: false }), ...writeDepth(scene3d, (color) => valueOf(color, host)), ...(mode >= 0 && { bWMode: mode }),
   };
 }
 
@@ -186,10 +187,10 @@ export function fillOf(fill: Fill, host: Host): ArtProps {
       };
     }
     case 'gradient': {
-      const stops = [...fill.stops].sort((a, b) => a.at - b.at), first = stops[0]?.color ?? { rgb: 'FFFFFF' }, last = stops.at(-1)?.color ?? first;
+      const { stops, focus } = folded([...fill.stops].sort((a, b) => a.at - b.at)), first = stops[0]?.color ?? { rgb: 'FFFFFF' }, last = stops.at(-1)?.color ?? first;
       const { left = 0.5, top = 0.5, right = 0.5, bottom = 0.5 } = fill.focus ?? {};
       return {
-        fFilled: true, fillFocus: 100, ...colorOf('fillColor', first, host), ...colorOf('fillBackColor', last, host),
+        fFilled: true, fillFocus: focus, ...colorOf('fillColor', first, host), ...colorOf('fillBackColor', last, host),
         ...opacity('fillOpacity', first, host), ...opacity('fillBackOpacity', last, host),
         ...((stops.length > 2 || stops[0]?.at !== 0 || stops.at(-1)?.at !== 1) && {
           fillShadeColors: artArray(8, stops.map(({ at, color }) => bytes('u4', valueOf(color, host), Math.round(at * 65536)))),
@@ -201,6 +202,19 @@ export function fillOf(fill: Fill, host: Host): ArtProps {
       };
     }
   }
+}
+
+type Stop = Extract<Fill, { type: 'gradient' }>['stops'][number];
+
+// Colors that come back the way they went are written as one half and where it ends, the "focus": programs that only know
+// the first and the last color would see a single one.
+function folded(stops: readonly Stop[]): { readonly stops: readonly Stop[]; readonly focus: number } {
+  const middle = (stops.length - 1) / 2, focus = Math.round((stops[middle]?.at ?? 0) * 100), at = focus / 100;
+  const isFolded = focus > 0 && focus < 100 && stops.slice(0, middle).every((stop, i) => {
+    const other = stops[stops.length - 1 - i]!;
+    return JSON.stringify(stop.color) === JSON.stringify(other.color) && Math.abs(stop.at / at - (1 - other.at) / (1 - at)) < 0.01;
+  });
+  return isFolded ? { stops: stops.slice(0, middle + 1).map((stop) => ({ ...stop, at: Math.min(1, stop.at / at) })), focus } : { stops, focus: 100 };
 }
 
 function opacity(name: 'fillOpacity' | 'fillBackOpacity' | 'lineOpacity' | 'shadowOpacity', color: Color, host: Host): ArtProps {
@@ -265,8 +279,10 @@ const ANCHORS = ['top', 'center', 'bottom'], FLOWS: Readonly<Record<string, ArtP
   eastAsian: { txflTextFlow: 1 }, rotated270: { txflTextFlow: 2 }, rotated90: { txflTextFlow: 3 }, mongolian: { txflTextFlow: 1 }, stacked: { txflTextFlow: 5 }, stackedRtl: { txflTextFlow: 5 },
 };
 
+const TURNED: Readonly<Record<number, TextBody['direction']>> = { 90: 'rotated90', 270: 'rotated270' }; // text can only be turned with its lines
+
 export function bodyOf(body: TextBody = {}): ArtProps {
-  const { insetLeft, insetTop, insetRight, insetBottom, anchor, anchorCenter, wrap, direction, fit } = body;
+  const { insetLeft, insetTop, insetRight, insetBottom, anchor, anchorCenter, wrap, rotation, direction = TURNED[rotation ?? 0], fit } = body;
   return {
     ...(insetLeft !== undefined && { dxTextLeft: fromEmu(insetLeft) }), ...(insetTop !== undefined && { dyTextTop: fromEmu(insetTop) }),
     ...(insetRight !== undefined && { dxTextRight: fromEmu(insetRight) }), ...(insetBottom !== undefined && { dyTextBottom: fromEmu(insetBottom) }),

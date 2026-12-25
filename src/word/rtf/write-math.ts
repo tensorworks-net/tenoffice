@@ -3,12 +3,13 @@ import { elements, parseXml, textContent, type XmlElement } from '../../core/pac
 import type { MathEmbed } from '../model.ts';
 import type { WriteContext } from './context.ts';
 import { ARGUMENTS, BY_NUMBER, MATH_SETTINGS, SCRIPTS, STYLES } from './math.ts';
+import { writeLook } from './math-look.ts';
 import { escapeRtf, type Output } from './output.ts';
 
 const localName = (element: XmlElement): string => element.name.replace(/^.*:/, ''), valueOf = (element: XmlElement): string | undefined => element.attributes['m:val'];
 const NUMBERS: ReadonlySet<string> = new Set(['rSp', 'rSpRule', 'cGp', 'cGpRule', 'cSp', 'argSz', 'brk']);
 
-export function writeMath({ omml, display }: MathEmbed, out: Output): void {
+export function writeMath({ omml, display }: MathEmbed, out: Output, context: WriteContext): void {
   let root: XmlElement;
   try {
     root = parseXml(omml);
@@ -17,24 +18,24 @@ export function writeMath({ omml, display }: MathEmbed, out: Output): void {
   }
   out.add(display ? `{\\mmath{\\*\\moMathPara{\\*\\moMathParaPr{\\mjc ${display}}}` : '{\\mmath');
   out.add('{\\*\\moMath');
-  for (const child of elements(root)) writeElement(child, out);
+  for (const child of elements(root)) writeElement(child, out, context);
   out.add(display ? '}}}' : '}}');
 }
 
-function writeElement(element: XmlElement, out: Output): void {
+function writeElement(element: XmlElement, out: Output, context: WriteContext): void {
   const name = localName(element), value = valueOf(element), children = [...elements(element)];
-  if (name === 'r') writeRun(element, out);
+  if (name === 'r') writeRun(element, out, context);
   else if (name === 'ctrlPr' || !element.name.startsWith('m:')) return;
   else if (NUMBERS.has(name)) out.add(`\\m${name}${value ?? 1}`);
   else if (!children.length && !ARGUMENTS.has(name) && (value !== undefined || !name.endsWith('Pr'))) out.add(`{\\m${name} ${escapeRtf(value ?? '1')}}`);
   else {
     out.add(`{\\m${name}`);
-    for (const child of children) writeElement(child, out);
+    for (const child of children) writeElement(child, out, context);
     out.add('}');
   }
 }
 
-function writeRun(run: XmlElement, out: Output): void {
+function writeRun(run: XmlElement, out: Output, context: WriteContext): void {
   let words = '';
   for (const child of elements(run)) {
     if (localName(child) !== 'rPr' || !child.name.startsWith('m:')) continue;
@@ -52,7 +53,7 @@ function writeRun(run: XmlElement, out: Output): void {
   }
   let text = '';
   for (const child of elements(run)) text += localName(child) === 't' ? escapeRtf(textContent(child)) : localName(child) === 'br' ? '\\line ' : localName(child) === 'tab' ? '\\tab ' : '';
-  out.add(`{\\mr${words} ${text}}`);
+  out.add(`{\\mr${words}${writeLook(run, context)} ${text}}`);
 }
 
 export function writeMathSettings(math: string, context: WriteContext): string {

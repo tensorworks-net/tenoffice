@@ -1,8 +1,10 @@
-// Widths of columns: Excel's files count them in digits of the usual font, everyone else measures them. With Calibri 11 a
-// digit is 7 pixels wide, and there are 5 beside the text.
-import { fromPixels, pixels } from '../core/units.ts';
+// Widths of columns: Excel's files count them in digits of the default font, with the room beside the text in it, and so does
+// the model. Everyone else measures them. A digit of Calibri 11 is 7 pixels wide on the screen, which is what lengths are
+// turned into here; `Workbook.columnUnit` says so, for them to come back as they were.
+import { pixels } from '../core/units.ts';
 
-const DIGIT = 7, BESIDE = 5;
+export const COLUMN_UNIT = pixels(7);      // points
+export const USUAL_COLUMN = 64 / 7;         // of columns, if a sheet does not say: 64 pixels
 
-export const pointsOfWidth = (width: number): number => Math.round(pixels(width * DIGIT + BESIDE) * 100) / 100;
-export const widthOfPoints = (points: number): number => Math.max(0, Math.round(((fromPixels(points) - BESIDE) / DIGIT) * 100) / 100);
+export const pointsOfWidth = (width: number): number => Math.round(width * COLUMN_UNIT * 100) / 100;
+export const widthOfPoints = (points: number): number => Math.max(0, Math.round((points / COLUMN_UNIT) * 10_000) / 10_000);

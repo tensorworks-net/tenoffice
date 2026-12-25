@@ -36,9 +36,9 @@ export async function write(document: WordDocument, { kind, flat }: OdtKind, { p
 
   const shared = share(document, fromOdf), idOf = joinedIds(drawingsOf(document));
   const target = (book: StyleBook, inText: boolean): OdtTarget => {
-    const text = (content: RichText, around: OdfTarget, { defaults, drawing }: TextOwner): XmlElement[] => {
+    const text = (content: RichText, around: OdfTarget, { defaults, drawing, inFrame }: TextOwner): XmlElement[] => {
       const inner = around as OdtTarget, place: Place | undefined = isEmpty(defaults) ? undefined : { character: defaults };
-      return inner.changes.aside(() => writeStory(content, { ...inner, marks: { open: 0 }, room: drawing.frame?.width ?? inner.room }, place));
+      return inner.changes.aside(() => writeStory(content, { ...inner, inShape: !inFrame, marks: { open: 0 }, room: drawing.frame?.width ?? inner.room }, place));
     };
     return {
       out, book, text, theme, inText: true, idOf, shared, look: new StyleWriter(shared, out, book), changes: new ChangeWriter(() => `ct${shared.count('change')}`),
@@ -134,17 +134,20 @@ function lineNumbering({ lineNumbers }: SectionProps): XmlElement {
 // The switches that make LibreOffice lay a text out as Word does, which it sets when it reads a file of Word's itself.
 const AS_WORD = [
   'AddExternalLeading', 'AddParaLineSpacingToTableCells', 'AddParaSpacingToTableCells', 'AddParaTableSpacingAtStart', 'AddVerticalFrameOffsets', 'AlignTabStopPosition', 'ApplyParagraphMarkFormatToEmptyLineAtEndOfParagraph', 'ApplyParagraphMarkFormatToNumbering',
-  'AutoFirstLineIndentDisregardLineSpace', 'BackgroundParaOverDrawings', 'CollapseEmptyCellPara', 'ConsiderTextWrapOnObjPos', 'ContinuousEndnotes', 'DisableOffPagePositioning', 'DoNotMirrorRtlDrawObjs', 'DropCapPunctuation', 'EmptyDbFieldHidesPara',
-  'FootnoteInColumnToPageEnd', 'FrameAutowidthWithMorePara', 'HeaderSpacingBelowLastPara', 'IgnoreHiddenCharsForLineCalculation', 'IgnoreTabsAndBlanksForLineCalculation', 'InvertBorderSpacing', 'MathBaselineAlignment', 'MinRowHeightInclBorder', 'MsWordCompGridMetrics',
+  'AutoFirstLineIndentDisregardLineSpace', 'BackgroundParaOverDrawings', 'ClippedPictures', 'CollapseEmptyCellPara', 'ConsiderTextWrapOnObjPos', 'ContinuousEndnotes', 'DisableOffPagePositioning', 'DoNotMirrorRtlDrawObjs', 'DropCapPunctuation', 'EmptyDbFieldHidesPara',
+  'FootnoteInColumnToPageEnd', 'ForceTopAlignmentInCellWithFloatingAnchor', 'FrameAutowidthWithMorePara', 'HeaderSpacingBelowLastPara', 'IgnoreHiddenCharsForLineCalculation', 'IgnoreTabsAndBlanksForLineCalculation', 'InvertBorderSpacing', 'MathBaselineAlignment', 'MinRowHeightInclBorder', 'MsWordCompGridMetrics',
   'MsWordCompTrailingBlanks', 'NoClippingWithWrapPolygon', 'NoGapAfterNoteNumber', 'NoNumberingShowFollowBy', 'PaintHellOverHeaderFooter', 'PropLineSpacingShrinksFirstLine', 'SurroundTextWrapSmall', 'TabAtLeftIndentForParagraphsInList', 'TabOverSpacing', 'TabOverflow',
   'TableRowKeep', 'TreatSingleColumnBreakAsPageBreak', 'UnbreakableNumberings',
 ] as const;
-const NOT_AS_WORD = ['AddParaTableSpacing', 'ClipAsCharacterAnchoredWriterFlyFrames', 'DoNotResetParaAttrsForNumFont', 'IgnoreFirstLineIndentInNumbering', 'OutlineLevelYieldsNumbering', 'SubtractFlysAnchoredAtFlys', 'UseFormerLineSpacing', 'UseFormerObjectPositioning', 'UseFormerTextWrapping', 'UseOldNumbering'] as const;
+const NOT_AS_WORD = [
+  'AddParaTableSpacing', 'AdjustTableLineHeightsToGridHeight', 'ClipAsCharacterAnchoredWriterFlyFrames', 'DoNotCaptureDrawObjsOnPage', 'DoNotJustifyLinesWithManualBreak', 'DoNotResetParaAttrsForNumFont', 'IgnoreFirstLineIndentInNumbering',
+  'OutlineLevelYieldsNumbering', 'SmallCapsPercentage66', 'SubtractFlysAnchoredAtFlys', 'UnxForceZeroExtLeading', 'UseFormerLineSpacing', 'UseFormerObjectPositioning', 'UseFormerTextWrapping', 'UseOldNumbering', 'UseOldPrinterMetrics',
+] as const;
 
 // What a new document of LibreOffice's has of all these. If some are said and others are not, the others are taken to be as
 // they were in OpenOffice 1.
 const AS_NEW: ReadonlySet<string> = new Set([
-  'AddExternalLeading', 'AddParaLineSpacingToTableCells', 'AddParaSpacingToTableCells', 'AddParaTableSpacing', 'AddParaTableSpacingAtStart', 'AlignTabStopPosition', 'AutoFirstLineIndentDisregardLineSpace', 'CollapseEmptyCellPara', 'DropCapPunctuation',
+  'AddExternalLeading', 'AddParaLineSpacingToTableCells', 'AddParaSpacingToTableCells', 'AddParaTableSpacing', 'AddParaTableSpacingAtStart', 'AdjustTableLineHeightsToGridHeight', 'AlignTabStopPosition', 'AutoFirstLineIndentDisregardLineSpace', 'CollapseEmptyCellPara', 'DropCapPunctuation',
   'FootnoteInColumnToPageEnd', 'IgnoreHiddenCharsForLineCalculation', 'MathBaselineAlignment', 'PropLineSpacingShrinksFirstLine', 'TabOverflow',
 ]);
 

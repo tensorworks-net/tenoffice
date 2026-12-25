@@ -66,6 +66,16 @@ describe('changing a table', () => {
     expect(cellsOf(own)['B4']).toBe('=MAX(T[v])');
     expect(own.tables![0]!.columns[1]).toEqual({ name: 'v', totalsFunction: 'custom', totalsFormula: 'MAX(T[v])' });
   });
+  test('only where there is room', () => {
+    const merged = workbook([sheet('S', { ...list, A4: 'x' }, { tables: [table], merges: ['A4:C4'] })]);
+    expect(after(merged, resizeTable(merged, at('A2'), parseRange('A1:B4')!)).sheets[0]!).toMatchObject({
+      merges: [], tables: [{ range: 'A1:B4' }],
+    });
+    expect(toggleTotals(merged, at('A2')).ops).toEqual([]);
+    const plain = workbook([sheet('S', { A1: 1, B2: 1 }, { merges: ['A2:A3', 'A8:C8'] })]);
+    expect(createTable(plain, at('A1:B3'), { header: false }).ops).toEqual([]);
+    expect(after(plain, createTable(plain, at('A1:B3'), { header: true })).sheets[0]!.merges).toEqual(['A8:C8']);
+  });
   test('header', () => {
     const off = after(book, toggleHeader(book, at('A2')));
     expect(off.sheets[0]!.tables![0]).toMatchObject({ range: 'A2:B3', header: false });

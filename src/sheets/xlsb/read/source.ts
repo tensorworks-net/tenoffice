@@ -39,6 +39,7 @@ export function binarySource(warn: (warning: Warning) => void): PartSource {
     lookIndex: never,
     font: (index) => fonts[index],
     fontIndex: never,
+    rgb: never,
     sheet,
     date1904,
   });

@@ -13,7 +13,7 @@ import { NO_TOKENS, writeRange, writeText } from '../fields.ts';
 import { RECORD, type RecordWriter } from '../records.ts';
 import type { LinkWriter } from './links.ts';
 
-const PART_OF_ARRAY = 0x01, PART_OF_TABLE = 0x02;
+const PART_OF_ARRAY = 0x01;
 const SEGMENT = 1024;                      // columns
 const PHONETIC = 0x1000000;
 const NO_CELLS: readonly Entry[] = [], USUAL: RowInfo = {};
@@ -36,7 +36,7 @@ class CellWriter {
   readonly #target: CellTarget;
   readonly #source: CellSource;
   // Arrays and data tables that reach the row that is being written, or one after it.
-  #filled: { readonly range: CellRange; readonly row: number; readonly column: number; readonly token: number }[] = [];
+  #filled: { readonly range: CellRange; readonly row: number; readonly column: number }[] = [];
   #failed = 0;
 
   constructor(target: CellTarget, source: CellSource) {
@@ -93,6 +93,8 @@ class CellWriter {
   #cell(row: number, column: number, cell: Cell): void {
     const { records } = this.#target, source = this.#source, { formula, table, dynamic, extra, phonetic } = cell, mark = extra?.startsWith('<x:c') ? extra.slice(0, extra.indexOf('/>') + 2) : '';
     const xf = source.formatIndex(cell.format) + (phonetic ? PHONETIC : 0), start = (out: Writer): Writer => out.u32(column).u32(xf), value = this.#fitting(cell.value);
+    const what = table && parseRange(table.range);
+    if (what) records.record(RECORD.Table, (out) => writeTable(out, what, table));
     if (dynamic && formula !== undefined) records.record(RECORD.CellMeta, (out) => out.u32(source.dynamicIndex()));
     if (mark && source.keepsMetadata) {
       for (const [name, record] of [['cm', RECORD.CellMeta], ['vm', RECORD.ValueMeta]] as const) {
@@ -101,7 +103,7 @@ class CellWriter {
       }
     }
     const isIn = this.#filled.length ? this.#filled.find(({ range }) => row >= range.top && row <= range.bottom && column >= range.left && column <= range.right) : undefined;
-    if ((formula !== undefined || table || isIn) && this.#formula(row, column, cell, value, start, isIn)) return;
+    if ((formula !== undefined || isIn) && this.#formula(row, column, cell, value, start, isIn)) return;
     if (value === undefined) records.record(RECORD.CellBlank, start);
     else if (typeof value === 'number') {
       const rk = toRk(value);
@@ -124,15 +126,15 @@ class CellWriter {
   }
 
   // False if the formula cannot be said: then only its result is written.
-  #formula(row: number, column: number, { formula, array, table }: Cell, value: CellValue | undefined, start: (out: Writer) => Writer, isIn: { readonly row: number; readonly column: number; readonly token: number } | undefined): boolean {
+  #formula(row: number, column: number, { formula, array }: Cell, value: CellValue | undefined, start: (out: Writer) => Writer, isIn: { readonly row: number; readonly column: number } | undefined): boolean {
     const { links, records, sheet } = this.#target, here = { row, column };
-    const range = table ? parseRange(table.range) : array === undefined ? undefined : parseRange(array) ?? { top: row, bottom: row, left: column, right: column }, isArray = range !== undefined && !table;
+    const range = array === undefined ? undefined : parseRange(array) ?? { top: row, bottom: row, left: column, right: column }, isArray = range !== undefined;
     const tokens = formula === undefined ? NO_TOKENS : links.formula(fileFormula(formula, this.#source.tableAt(row, column)), sheet, { as: isArray ? 'A' : 'V', array: isArray, here });
     if (!tokens) this.#failed++;
     if (!tokens || (isArray && formula === undefined)) return false;
     let part = formula === undefined || range ? isIn : undefined;
     if (range) {
-      part = { row, column, token: table ? PART_OF_TABLE : PART_OF_ARRAY };
+      part = { row, column };
       if (range.top !== range.bottom || range.left !== range.right) this.#filled.push({ range, ...part });
     }
     const text = typeof value === 'string' ? value : isRichText(value) ? plainText(value) : undefined;
@@ -143,11 +145,10 @@ class CellWriter {
       else if (typeof value === 'number') out.f64(value);
       else out.u8(typeof value === 'boolean' ? Number(value) : errorCode((value as { readonly error: string }).error));
       out.u16(value === undefined ? ALWAYS_CALCULATE : 0);
-      if (part) out.u32(5).u8(part.token).u32(part.row).u32(4).u32(part.column);
+      if (part) out.u32(5).u8(PART_OF_ARRAY).u32(part.row).u32(4).u32(part.column);
       else writeTokens(out, tokens);
     });
-    if (range && table) records.record(RECORD.Table, (out) => writeTable(out, range, table));
-    else if (range) records.record(RECORD.ArrFmla, (out) => writeTokens(writeRange(out, range).u8(0), tokens));
+    if (range) records.record(RECORD.ArrFmla, (out) => writeTokens(writeRange(out, range).u8(0), tokens));
     return true;
   }
 }

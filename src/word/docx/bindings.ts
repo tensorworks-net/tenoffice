@@ -125,12 +125,13 @@ export class Stores {
     return step?.uri === undefined ? undefined : propertyOf(`${prefixOf(step.uri)}:${step.name}`);
   }
 
-  // Without an id, in the first part that has it.
+  // Without an id, or if no part goes by it, in the first part that has the place.
   #find(binding: Binding): { readonly part: { readonly name: string; root: XmlElement }; readonly found: Found } | undefined {
-    const path = parsePath(binding), store = binding.store?.toLowerCase();
+    const path = parsePath(binding), store = binding.store?.toLowerCase(), parts = (this.#parts ??= this.#load());
     if (!path) return undefined;
-    for (const part of (this.#parts ??= this.#load())) {
-      const found = !store || part.id === store ? find(inDocument(part.root), path.steps, path.anywhere, NO_SCOPE) : undefined;
+    const known = parts.some(({ id }) => id === store);
+    for (const part of parts) {
+      const found = !store || !known || part.id === store ? find(inDocument(part.root), path.steps, path.anywhere, NO_SCOPE) : undefined;
       if (found) return { part, found };
     }
     return undefined;

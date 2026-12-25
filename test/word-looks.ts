@@ -25,8 +25,7 @@ class Looker {
 
   text(text: RichText, place: Place = NOWHERE, labels: TextLabels = labelsOf(this.#document, text)): readonly Looks[] {
     return text.blocks.flatMap((block, i) => {
-      if (block.type === 'controlStart' || block.type === 'controlEnd') return [];
-      if (!isParagraph(block) && block.type !== 'table') return { other: block.type };
+      if (!isParagraph(block) && block.type !== 'table') return []; // where a range begins or ends
       if (!isParagraph(block)) return this.#table(block as unknown as Table, place, labels, i);
       const resolved = resolveParagraph(this.#document, block.props, place), { section, frame, tabs, shading, list: _, formatChange, extra: _1, style: _2, ...props } = completeResolved(resolved.props), label = labels.paragraphs.get(i);
       const run = (own: CharacterProps): Looks => {
@@ -34,7 +33,7 @@ class Looker {
         return { ...props, shading: plainer(shading), ...(formatChange && { formatChange: without(formatChange, 'before') }) };
       };
       return {
-        paragraph: { ...props, tabs: tabs?.map((tab) => ({ align: 'start', leader: 'none', ...tab })), shading: plainer(shading) }, runs: joined(block.content.filter(({ embed }) => !isAround(embed)).map(({ text, embed, props }) => ({ ...(text === undefined ? { embed: this.#embed(embed!, place) } : { text }), props: run(props) }))), mark: run(block.mark ?? {}),
+        paragraph: { ...props, tabs: tabs?.map((tab) => ({ align: 'start', leader: 'none', ...tab })), shading: plainer(shading) }, runs: joined(block.content.filter(({ embed }) => !isAround(embed)).map(({ text, embed, props }) => ({ ...(text === undefined ? { embed: this.#embed(embed!, place) } : { text }), ...(!/End$|Start$/.test(embed?.type ?? '') && { props: run(props) }) }))), mark: run(block.mark ?? {}),
         ...(label && { label: label.text }), ...(frame ? { frame } : {}), ...(section ? { section: this.section(section as SectionProps) } : {}), ...(formatChange && { formatChange: without(formatChange, 'before') }),
       };
     });
@@ -43,9 +42,9 @@ class Looker {
   #table(table: Table, place: Place, labels: TextLabels, index: number): Looks {
     const { props, rows } = resolveTable(this.#document, table, place), within = labels.tables.get(index);
     return {
-      table: { indent: 0, ...without(props, 'style', 'look', 'borders', 'extra', 'layout') }, columns: table.columns,
+      table: { indent: 0, align: 'start', ...without(props, 'style', 'look', 'borders', 'extra', 'layout', 'shading', 'cellSpacing') }, columns: table.columns,
       rows: rows.map((row, r) => ({
-        ...without(row.props, 'exceptions', 'extra', 'conditional', 'align', 'controls'),
+        ...without(row.props, 'exceptions', 'extra', 'conditional', 'align', 'controls'), cellSpacing: row.props.cellSpacing || row.table.cellSpacing || 0,
         cells: row.cells.map((cell, c) => ({ ...without(cell.props, 'extra', 'conditional', 'borders', 'shading', 'width', 'controls'), shading: plainer(cell.props.shading), borders: sides(cell.props.borders), content: this.text(table.rows[r]!.cells[c]!.content, cell.place, within?.[r]?.[c]) })),
       })),
     };
@@ -56,8 +55,8 @@ class Looker {
       case 'footnote': case 'endnote': { const { content, ...rest } = embed as Note; return { ...rest, content: this.text(content) }; }
       case 'fieldStart': return without(embed as FieldStart, 'code', 'extra');
       case 'drawing': {
-        const { drawing, ...rest } = embed as InlineDrawing;
-        return { ...without(rest, 'extra', 'margin'), drawing: { ...drawn(drawing), ...('text' in drawing && drawing.text && { text: this.text(drawing.text as RichText, place) }) } };
+        const { drawing, anchor: { x, y, wrapSide = 'both', ...anchor } = {}, ...rest } = embed as InlineDrawing;
+        return { ...without(rest, 'extra', 'margin'), anchor: { ...anchor, wrapSide, x: { offset: 0, ...x }, y: { offset: 0, ...y } }, drawing: { ...drawn(drawing), ...('text' in drawing && drawing.text && { text: this.text(drawing.text as RichText, place) }) } };
       }
       case 'bookmarkStart': case 'bookmarkEnd': case 'commentStart': case 'commentEnd': case 'permissionStart': case 'permissionEnd': return without(embed, 'id');
       default: return without(embed, 'extra');
@@ -85,14 +84,14 @@ function isAround(embed: Embed | undefined): boolean {
 function drawn(drawing: Drawing): Looks {
   const { type, frame, geometry, fill, line, image, link, name } = drawing as Partial<Shape & Picture> & { readonly type: string }, crop = image?.crop;
   const isSeen = (fill: { readonly type: string } | undefined): boolean => fill !== undefined && fill.type !== 'none';
-  return { type, frame, geometry: geometry && 'preset' in geometry ? geometry.preset : typeof geometry, ...(isSeen(fill) && { fill }), ...(isSeen(line?.fill) && { line }), ...(crop && { crop }), ...(link && { link }), name };
+  return { type, frame, geometry: geometry && 'preset' in geometry ? geometry.preset : typeof geometry, ...(isSeen(fill) && { fill }), ...(isSeen(line?.fill) && { line }), ...(crop && { crop }), ...(link && { link: without(link, 'target') }), name };
 }
 
 // Lines that are not there are the same whether that is said or not.
 const sides = (borders: TableBorders = {}): Looks => Object.fromEntries(Object.entries(borders).filter(([, line]) => line && line.style !== 'none' && line.style !== 'nil'));
 
-function joined(runs: readonly { readonly text?: string; readonly embed?: unknown; readonly props: Looks }[]): readonly unknown[] {
-  const result: { text?: string; embed?: unknown; props: Looks }[] = [];
+function joined(runs: readonly { readonly text?: string; readonly embed?: unknown; readonly props?: Looks }[]): readonly unknown[] {
+  const result: { text?: string; embed?: unknown; props?: Looks }[] = [];
   for (const run of runs) {
     const last = result.at(-1);
     if (last?.text !== undefined && run.text !== undefined && equal(last.props, run.props)) last.text += run.text;

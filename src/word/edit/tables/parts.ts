@@ -6,6 +6,7 @@ import { caret, mapSelection, newParagraph, newText, omit, type TextEdit, type T
 import { isParagraph, paragraph, richText, type RichText } from '../../../core/text/text.ts';
 import type { CellProps, RowProps, Table, TableCell, WordDocument } from '../../model.ts';
 import { cellPath, contentPath, selectedCells, type SelectedCells } from '../cells.ts';
+import { whole } from '../whole.ts';
 
 // ---- like others ----
 
@@ -46,5 +47,5 @@ export const inCell = (table: Path, row: number, cell: number): TextSelection =>
 // Does something to the cells that are selected, if any are.
 export function withCells(document: WordDocument, selection: TextSelection, command: (cells: SelectedCells) => TextEdit | readonly Op[]): TextEdit {
   const cells = selectedCells(document, selection), result = cells ? command(cells) : [];
-  return 'ops' in result ? result : { ops: result, selection: mapSelection(selection, result) };
+  return whole(document, 'ops' in result ? result : { ops: result, selection: mapSelection(selection, result) });
 }

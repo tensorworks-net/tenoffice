@@ -45,9 +45,10 @@ test('how a text is pronounced', async () => {
 test('formulas', async () => {
   const formulas = [
     'A1+$B$2*2', 'SUM(A1:C3,5)', 'IF(A1>1,"yes","no")', 'Two!A1&"x"', 'SUM(One:Two!B2)', '-A1^2%', '{1,2;"a",TRUE}', 'VLOOKUP(A1,$A:$B,2,FALSE)', 'IFERROR(A1,0)', '#REF!', 'Two!#REF!',
-    'SUMIFS(A1:A5,B1:B5,">1")', 'CHOOSE(2,A1,B1,C1)', 'SQRT( A1 )', 'NETWORKDAYS(A1,B1)', 'OFFSET(A1,1,1):B5', 'total*2',
+    'SUMIFS(A1:A5,B1:B5,">1")', 'CHOOSE(2,A1,B1,C1)', 'SQRT( A1 )', 'NETWORKDAYS(A1,B1)', 'OFFSET(A1,1,1):B5', 'total*2', 'mine+[0]!mine', 'CONVERT(1,"m","ft")',
   ];
-  const { grid } = (await again(book((grid) => formulas.forEach((formula, i) => grid.cell(i, 5, { value: 0, formula })), {}, { names: [{ name: 'total', formula: 'One!$A$1' }] }))).sheets[0]!;
+  const names = [{ name: 'total', formula: 'One!$A$1' }, { name: 'mine', formula: 'One!$A$2' }, { name: 'mine', formula: 'One!$A$3', sheet: '1' }]; // one of the sheet hides that of the workbook
+  const { grid } = (await again(book((grid) => formulas.forEach((formula, i) => grid.cell(i, 5, { value: 0, formula })), {}, { names }))).sheets[0]!;
   expect(formulas.map((_, i) => grid.cell(i, 5)?.formula)).toEqual(formulas);
 });
 

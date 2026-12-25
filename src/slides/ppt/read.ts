@@ -4,7 +4,7 @@ import { readOleProperties } from '../../core/document/ole-properties.ts';
 import type { Drawing, ListStyle, Placeholder, Shape } from '../../core/drawing/model.ts';
 import type { Theme } from '../../core/drawing/theme.ts';
 import { ArtPictures, readDefaults } from '../../core/ole/art/index.ts';
-import { findRecord, records, readUtf16, recordAt, type OleRecord } from '../../core/ole/records.ts';
+import { findRecord, records, recordAt, type OleRecord } from '../../core/ole/records.ts';
 import type { Layout, Notes, NotesMaster, Presentation, Slide } from '../model.ts';
 import { readAnimations } from './animation.ts';
 import { Authors, readComments } from './comments.ts';
@@ -23,7 +23,7 @@ import { readPageShapes, type Deck, type OutlineText, type Page, type PageShapes
 import { readAtom, readSlideList, type Listed } from './slide-atom.ts';
 import { readDefaults as readTextDefaults, readStyles, wholeStyle } from './styles.ts';
 import { added, stringAt } from './tags.ts';
-import type { StyleContext } from './text-style.ts';
+import { readFontNames, type StyleContext } from './text-style.ts';
 import { readShowInfo } from './transition.ts';
 
 const FOR_SLIDES = 3, FOR_NOTES = 4;       // instances of the document's headers and footers

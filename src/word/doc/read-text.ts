@@ -416,7 +416,8 @@ function labelOf(code: RichText): readonly Inline[] {
   return label && isParagraph(label) ? label.content : [];
 }
 
-// Which characters begin, divide and end fields, in a stretch of text that they do not cross.
+// Which characters begin, divide and end fields, in a stretch of text that they do not cross. Word has at most 20 in each
+// other.
 export function matchFields(text: string, start: number, end: number, fields: Map<number, Field>): void {
   const open: { readonly begin: number; separator?: number }[] = [], borders = /[\x13\x14\x15]/g;
   borders.lastIndex = start;
@@ -427,7 +428,7 @@ export function matchFields(text: string, start: number, end: number, fields: Ma
     else if (found[0] === '\x14') field.separator ??= at;
     else {
       open.pop();
-      fields.set(field.begin, { end: at, ...(field.separator !== undefined && { separator: field.separator }) });
+      if (open.length < MOST_DEPTH) fields.set(field.begin, { end: at, ...(field.separator !== undefined && { separator: field.separator }) });
     }
   }
 }

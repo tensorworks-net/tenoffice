@@ -34,7 +34,7 @@ export function readAnchor(attributes: Attributes, style: Attributes, { x, y }: 
   };
   const align = HEIGHTS.read(down), vertical: AnchorPosition = { relativeTo: DOWN.read(style['style:vertical-rel']) ?? (onPage ? 'page' : 'paragraph'), ...(align ? { align } : { offset: y }) };
   const { wrap, wrapSide } = WRAPS[style['style:wrap'] ?? (isShape ? 'run-through' : 'parallel')] ?? WRAPS['parallel']!, close = wrap === 'square' && style['style:wrap-contour'] === 'true';
-  const wide = percent(attributes['style:rel-width'] ?? style['style:rel-width']), high = percent(attributes['style:rel-height'] ?? style['style:rel-height']);
+  const wide = percent(attributes['style:rel-width']), high = percent(attributes['style:rel-height']);
   return {
     ...kept,
     anchor: defined<Anchor>({
@@ -85,7 +85,7 @@ export function writeAnchor({ anchor, margin }: Pick<InlineDrawing, 'anchor' | '
   const down = y.align === undefined ? 'from-top' : HEIGHTS.write(y.align) ?? (y.align === 'outside' ? 'bottom' : 'top');
   return {
     attributes: {
-      'text:anchor-type': x.relativeTo === 'character' || y.relativeTo === 'line' ? 'char' : 'paragraph', 'draw:z-index': z === undefined ? undefined : String(Math.max(0, z)),
+      'text:anchor-type': 'char', 'draw:z-index': z === undefined ? undefined : String(Math.max(0, z)),
       'style:rel-width': width && toPercent(width.percent), 'style:rel-height': height && toPercent(height.percent),
     },
     style: {

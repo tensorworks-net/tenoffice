@@ -136,9 +136,13 @@ function scanPart(source: string, at: number): { readonly area: Area; readonly e
   return from && to && { area: { from, to, whole: columns ? 'columns' : 'rows' }, end };
 }
 
-function place(row: number, column: number, fixedRow: boolean, fixedColumn: boolean): Place | undefined {
-  if (row < 0 || row >= MAX_ROWS || column < 0 || column >= MAX_COLUMNS) return undefined;
-  return { row, column, ...(fixedRow && { fixedRow }), ...(fixedColumn && { fixedColumn }) };
+const place = (row: number, column: number, fixedRow: boolean, fixedColumn: boolean): Place | undefined =>
+  (row < 0 || row >= MAX_ROWS || column < 0 || column >= MAX_COLUMNS ? undefined : placeOf(row, column, fixedRow, fixedColumn));
+
+// Written out, because hundreds of thousands are made when a row comes in.
+export function placeOf(row: number, column: number, fixedRow = false, fixedColumn = false): Place {
+  if (fixedRow) return fixedColumn ? { row, column, fixedRow, fixedColumn } : { row, column, fixedRow };
+  return fixedColumn ? { row, column, fixedColumn } : { row, column };
 }
 
 export function parseArea(text: string): Area | undefined {

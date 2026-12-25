@@ -1,6 +1,7 @@
 // VML, the drawings of Office 2000 to 2007: in Word documents beside newer drawings and for whatever Word never moved to
 // them (embedded objects, watermarks), in sheets for notes and form controls, on slides for the pictures of objects.
 import { CONNECTORS } from '../../drawing/geometry/old-shapes.ts';
+import { isSideways } from '../../drawing/geometry/transform.ts';
 import type { Drawing, Frame, Group, ObjectFrame, Picture, Shape, ShapeLook, TextBody } from '../../drawing/model.ts';
 import { readTarget, type ReadContext } from '../../drawing/ooxml/context.ts';
 import { attribute, child, elements, type XmlElement } from '../../package/xml.ts';
@@ -100,8 +101,8 @@ export class VmlReader {
     for (const element of elements(group)) {
       if (element.name === 'v:shapetype') this.#types.set(attribute(element, 'id') ?? '', element);
       if (!SHAPES.has(element.name)) continue;
-      const style = readStyle(attribute(element, 'style'));
-      children.push(this.#readShape(element, style, placeOf(element, style, inside), depth));
+      const style = readStyle(attribute(element, 'style')), place = placeOf(element, style, inside);
+      children.push(this.#readShape(element, style, isSideways(place.rotation) ? onItsSide(place, scaleX, scaleY) : place, depth));
     }
     return children;
   }
@@ -126,7 +127,7 @@ export class VmlReader {
   }
 
   #textOf({ element }: Source): RichText | undefined {
-    const box = child(element, 'v:textbox'), content = child(box, 'w:txbxContent') ?? child(element, 'p:textdata');
+    const box = child(element, 'v:textbox'), content = child(box, 'w:txbxContent') ?? child(element, 'pvml:textdata');
     return content ? this.#context.textBox?.(content) : box && readHtml(box);
   }
 
@@ -197,6 +198,12 @@ function placeOf(element: XmlElement, style: Style, units: Units): Frame {
   }
   return { ...box, ...(rotation && { rotation }), ...(flipH && { flipH }), ...(flipV && { flipV }) };
 }
+
+// A group may be stretched, and of a shape on its side the height is what goes across.
+const onItsSide = ({ x, y, width, height, ...rest }: Frame, scaleX: number, scaleY: number): Frame => {
+  const across = (width / (scaleX || 1)) * scaleY, down = (height / (scaleY || 1)) * scaleX;
+  return { ...rest, x: x + (width - across) / 2, y: y + (height - down) / 2, width: across, height: down };
+};
 
 const pointOf = (text: string, units: Units): readonly [number | undefined, number | undefined] => {
   const [x, y] = pair(text, (value) => value);

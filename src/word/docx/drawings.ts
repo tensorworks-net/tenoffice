@@ -3,6 +3,7 @@
 import { readGraphic, writeGraphic } from '../../core/drawing/ooxml/drawing.ts';
 import { requiredBy } from '../../core/drawing/ooxml/frame.ts';
 import { bool, defined, fraction, length, toFraction, toLength } from '../../core/drawing/ooxml/values.ts';
+import { reachingAround } from '../../core/drawing/ink.ts';
 import type { Drawing } from '../../core/drawing/model.ts';
 import { attribute, child, elements, isElement, textContent, xml, type XmlElement } from '../../core/package/xml.ts';
 import type { Anchor, AnchorPosition, InlineDrawing } from '../model.ts';
@@ -105,7 +106,11 @@ export function readAlternative(chosen: XmlElement | undefined, fallback: XmlEle
   const found = of(chosen);
   if (found && found.drawing.type !== 'ink') return found;
   const instead = of(fallback);
-  if (found?.drawing.type === 'ink') return instead?.drawing.type === 'picture' ? { ...found, drawing: { ...found.drawing, image: instead.drawing.image } } : found;
+  if (found?.drawing.type === 'ink') {
+    if (instead?.drawing.type !== 'picture') return found;
+    const { image, frame } = instead.drawing;
+    return { ...found, drawing: { ...found.drawing, image: { ...image, ...reachingAround(frame, found.drawing.frame) } } };
+  }
   return instead && unknown ? { ...instead, alternative: { xml: keepRaw(unknown, context), of: digest(instead) } } : instead;
 }
 

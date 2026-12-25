@@ -145,6 +145,8 @@ export function readFormula(tokens: Reader, extra: Reader, links: Links, cell: C
   return stack[0]! + before;
 }
 
+export const OWN_BOOK = '[0]!';            // in front of a name of the workbook where the sheet has one of its own by that name
+
 // Functions newer than the format are names with a prefix, and two of them have become operators.
 const PREFIX = /^(?:_xl(?:fn|ws|udf|pm)\.)+/;
 export const plainName = (name: string): string => (name.startsWith('_xl') ? name.replace(PREFIX, '') : name);

@@ -6,7 +6,7 @@ import type { Hyperlink } from '../../core/text/properties.ts';
 import type { Fill } from '../../core/drawing/model.ts';
 import type { Theme } from '../../core/drawing/theme.ts';
 import type { Inline, RichText } from '../../core/text/text.ts';
-import type { Comment, FontInfo, List, ListDefinition, ListLevel, PageVariants, Style } from '../model.ts';
+import type { Comment, FontInfo, List, ListDefinition, ListLevel, MathEmbed, PageVariants, Style } from '../model.ts';
 import { codepageOf, decode, isTwoByte, SYMBOL_PAGE } from './charsets.ts';
 import type { RawCharacter } from './character.ts';
 import type { Mutable } from './codec.ts';
@@ -86,6 +86,8 @@ export class Reader implements ReadContext {
   readonly themeColors: Color[] = [];      // of shapes
   readonly chains: { readonly drawing: string; readonly id: number; readonly next: number }[] = []; // shapes with text, and in which it goes on
   fieldIn: Field | undefined;              // the field whose code or result comes next
+
+  formulasAt: MathEmbed['display'];        // where in the line the formulas are that come next, if on lines of their own
 
   // The texts beside the body.
   readonly stories: Record<string, RichText> = {};

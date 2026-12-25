@@ -39,7 +39,7 @@ function writeFile(document: WordDocument, isWhole: boolean, writeBody: (writer:
   };
   const font = numbers.font(name);
   if (isWhole) for (const other in document.fonts) numbers.font(other);
-  const writer = new TextWriter(body, numbers, plain.character, { drawing: drawings.write, math: (math, { out }) => writeMath(math, out) });
+  const writer = new TextWriter(body, numbers, plain.character, { drawing: drawings.write, math: (math, { out }) => writeMath(math, out, numbers) });
   writeBody(writer);
 
   const before = new Output();

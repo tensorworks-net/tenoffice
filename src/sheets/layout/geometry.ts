@@ -9,7 +9,7 @@ import type { Stretches } from '../stretches.ts';
 import { type Axis, axisOf } from './axis.ts';
 import { looksOf } from './look.ts';
 import { memoize } from './memo.ts';
-import { type Digit, usualColumnPixels, widthToPoints } from './sizes.ts';
+import { type Digit, digitOfUnit, usualColumnPixels, widthToPoints } from './sizes.ts';
 
 export interface SheetGeometry {
   readonly rows: Axis;
@@ -49,7 +49,8 @@ export const isAutomatic = ({ grid, defaults }: Pick<Sheet, 'grid' | 'defaults'>
 const latest = memoize((_styles: Workbook['styles'], _fonts: Fonts) => new Map<string, { readonly base: Axis; readonly rows: Axis }>());
 
 export const geometryOf = (workbook: Workbook, sheet: Sheet, fonts: Fonts): SheetGeometry => {
-  const { digit, normal } = looksOf(workbook, fonts), defaults = sheet.defaults ?? NO_DEFAULTS;
+  const { digit: usual, normal } = looksOf(workbook, fonts), defaults = sheet.defaults ?? NO_DEFAULTS;
+  const digit = workbook.columnUnit ? digitOfUnit(workbook.columnUnit) : usual;
   return makeGeometry(sheet, digit, latest(workbook.styles, fonts), columnsOf(sheet.grid.columnInfos, defaults, digit), rowsOf(sheet.grid.rowInfos, defaults, normal));
 };
 

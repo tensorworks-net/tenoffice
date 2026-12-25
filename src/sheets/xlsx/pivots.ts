@@ -65,13 +65,20 @@ function readItem({ name, attributes: { v = '' } }: XmlElement): (Scalar | null)
   return name === 'x:s' || name === 'x:d' ? [unescape(v)] : [];
 }
 
+// Where the data is: a range, a table, or a name.
+export function sourceElement(source: string | undefined): XmlElement | undefined {
+  if (source === undefined) return undefined;
+  const prefix = scanPrefix(source, 0), what = source.slice(prefix?.end ?? 0);
+  if (prefix?.sheet.book !== undefined || !what) return undefined;
+  return xml('x:worksheetSource', {
+    ...(/^\$?[A-Z]{1,3}\$?\d+(?::\$?[A-Z]{1,3}\$?\d+)?$/i.test(what) ? { ref: what } : { name: escapeInline(what) }), ...(prefix && { sheet: escapeInline(prefix.sheet.sheet ?? '') }),
+  });
+}
+
 export function writePivotCache({ source }: PivotCache, records: string | undefined, kept: XmlElement | undefined): XmlElement | undefined {
   const root = child(kept, 'x:pivotCacheDefinition');
   if (!root) return undefined;
-  const prefix = source === undefined ? undefined : scanPrefix(source, 0), what = source?.slice(prefix?.end ?? 0) ?? '';
-  const place = source === undefined ? undefined : {
-    ...(/^\$?[A-Z]{1,3}\$?\d+(?::\$?[A-Z]{1,3}\$?\d+)?$/i.test(what) ? { ref: what } : { name: escapeInline(what) }), ...(prefix && { sheet: escapeInline(prefix.sheet.sheet ?? '') }),
-  };
+  const place = sourceElement(source)?.attributes;
   return {
     ...root, attributes: { ...root.attributes, ...(records !== undefined && { 'r:id': records }) },
     children: root.children.map((node) => (typeof node !== 'object' || !('name' in node) || node.name !== 'x:cacheSource' || !place ? node

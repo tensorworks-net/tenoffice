@@ -3,6 +3,8 @@
 import { child, elements, type XmlElement } from '../../core/package/xml.ts';
 import type { Inline } from '../../core/text/text.ts';
 import type { CellProps, Controls, ControlStart, Table, TableCell, TableRow } from '../model.ts';
+import { chooseContent } from './alternates.ts';
+import { single } from './codec.ts';
 import { isControl, readControl } from './controls.ts';
 import { Flow } from './flow.ts';
 import type { TextReader } from './read-text.ts';
@@ -17,7 +19,7 @@ export function readTable(element: XmlElement, reader: TextReader): { readonly t
   const rows = partsOf<TableRow>(element, 'w:tr', reader, (row) => {
     const cells: TableCell[] = [];
     for (const cell of partsOf<TableCell>(row, 'w:tc', reader, (inner) => {
-      const props = child(inner, 'w:tcPr');
+      const props = single(inner, 'w:tcPr');
       return { props: { ...readCellProps(props, context), ...mergedOf(props) }, content: reader.text(inner, between.take()) };
     })) {
       // Cells that were merged with the one before them are part of it here.
@@ -26,14 +28,14 @@ export function readTable(element: XmlElement, reader: TextReader): { readonly t
       else cells.push(merged === undefined ? cell : { ...cell, props });
     }
     if (!cells.length) return undefined;
-    const exceptions = child(row, 'w:tblPrEx');
-    return { props: { ...readRowProps(child(row, 'w:trPr'), context), ...(exceptions && { exceptions: readTableProps(exceptions, context) }) }, cells };
+    const exceptions = single(row, 'w:tblPrEx');
+    return { props: { ...readRowProps(single(row, 'w:trPr'), context), ...(exceptions && { exceptions: readTableProps(exceptions, context) }) }, cells };
   });
   reader.flow = flow;
   if (!rows.length) return { waiting: between.take() };
   const columns = [...elements(child(element, 'w:tblGrid'), 'w:gridCol')].map(({ attributes }) => Math.max(0, measure(attributes['w:w']) ?? 0));
   return {
-    table: { type: 'table', block: true, props: readTableProps(child(element, 'w:tblPr'), context), columns: columns.length ? columns : columnsOf(rows), rows },
+    table: { type: 'table', block: true, props: readTableProps(single(element, 'w:tblPr'), context), columns: columns.length ? columns : columnsOf(rows), rows },
     waiting: between.take(),
   };
 }
@@ -44,11 +46,13 @@ function mergedOf(props: XmlElement | undefined): { merged?: boolean } {
   return merge && merge.attributes['w:val'] !== 'restart' ? { merged: true } : {};
 }
 
+const PROPERTIES: ReadonlySet<string> = new Set(['w:tblPr', 'w:tblGrid', 'w:tblPrEx', 'w:trPr']);
+
 // The rows of a table or the cells of a row, with the controls around them.
 function partsOf<P extends Part>(container: XmlElement, name: string, reader: TextReader, read: (element: XmlElement) => P | undefined): P[] {
   const parts: P[] = [];
   let starts: ControlStart[] = [];
-  const visit = (inside: XmlElement): void => {
+  const visit = (inside: XmlElement | undefined): void => {
     for (const element of elements(inside)) {
       if (element.name === name) {
         const part = read(element);
@@ -64,8 +68,8 @@ function partsOf<P extends Part>(container: XmlElement, name: string, reader: Te
           const last = parts.at(-1)!, { controls } = last.props;
           parts[parts.length - 1] = { ...last, props: { ...last.props, controls: { ...controls, end: (controls?.end ?? 0) + 1 } } };
         }
-      } else if (element.name === 'w:ins' || element.name === 'w:del') visit(element);
-      else reader.marker(element);
+      } else if (element.name === 'mc:AlternateContent') visit(chooseContent(element).content);
+      else if (!reader.marker(element) && !PROPERTIES.has(element.name) && element.name.startsWith('w:')) visit(element); // w:ins, or one that Word does not know either
     }
   };
   visit(container);

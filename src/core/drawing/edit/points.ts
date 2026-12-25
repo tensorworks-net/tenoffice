@@ -31,7 +31,7 @@ export function contoursOf(geometry: Geometry | undefined, width: number, height
 
 const same = (a: Point, b: Point): boolean => Math.hypot(a[0] - b[0], a[1] - b[1]) < 1e-3;
 
-function contoursIn(path: PathData, index: number): Contour[] {
+export function contoursIn(path: PathData, index = 0): Contour[] {
   const contours: { path: number; closed: boolean; nodes: Node[] }[] = [];
   let nodes: Node[] = [];
   const arrive = (at: Point, out?: Point, into?: Point): void => {

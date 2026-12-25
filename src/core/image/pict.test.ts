@@ -32,7 +32,7 @@ test('the shorter instructions of the first version', () => {
 });
 
 test('lines go on from where the last one ended', () => {
-  expect(items([0x20, u16(0, 0, 10, 20)], [0x23, u8(5, 0xff)]).map(drawn)).toEqual(['M1 1 L21 11', 'M21 11 L26 10']);
+  expect(items([0x20, u16(0, 0, 10, 20)], [0x23, u8(5, 0xff)]).map(drawn)).toEqual(['M1 1 L21 11 L26 10']);
 });
 
 test('a line to where it starts is a dot', () => {
@@ -76,13 +76,21 @@ test('bitmaps of one bit, of a palette and of whole colors', () => {
   expect(pixels(play([0x9a, u32(0xff), ...map(8, 4, 32, 3), rect(0, 0, 2, 1), rect(0, 0, 2, 1), u16(0), u8(7, 5, 1, 2, 3, 4, 5, 6)]))).toEqual([1, 3, 5, 255, 2, 4, 6, 255]);
 });
 
-test('a picture of QuickTime is shown, and not the text for those without it', () => {
-  const file = encodePng({ width: 1, height: 1, data: Uint8Array.of(1, 2, 3, 255) });
+const movie = (file: Uint8Array): Instruction => {
   const description = big(u32(86), 'png ', new Uint8Array(36), u32(file.length), new Uint8Array(38));
   const body = big(u16(0), fixed(1), u32(0, 0, 0), fixed(1), u32(0), fixed(7), fixed(9), u32(0x40000000, 0), rect(0, 0, 0, 0), u16(0), rect(0, 0, 40, 30), u32(0, 0), description, file);
-  const picture = play([0x8200, u32(body.length), body], [0x28, u16(9, 9), u8(5), 'needs']);
+  return [0x8200, u32(body.length), body];
+};
+
+test('a picture of QuickTime is shown, and not the text for those without it', () => {
+  const file = encodePng({ width: 1, height: 1, data: Uint8Array.of(1, 2, 3, 255) });
+  const picture = play(movie(file), [0x28, u16(9, 9), u8(5), 'needs']);
   expect(flat(picture.scene)).toMatchObject([{ type: 'image', bounds: { x: 7, y: 9, width: 40, height: 30 } }]);
   expect(Object.values(picture.media)[0]).toMatchObject({ type: 'image/png', data: file });
+});
+
+test('a PNG of QuickTime in which everything is transparent is not', () => {
+  expect(pixels(play(movie(encodePng({ width: 2, height: 1, data: Uint8Array.of(1, 2, 3, 0, 4, 5, 6, 0) }))))).toEqual([1, 2, 3, 255, 4, 5, 6, 255]);
 });
 
 test('unknown instructions are passed over, and damage ends the picture', () => {

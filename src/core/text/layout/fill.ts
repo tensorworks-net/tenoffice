@@ -98,6 +98,7 @@ export class Filler {
       if (piece.space || item.kind === 'mark' || x + width <= limit + TOLERANCE) {
         placed.push({ piece, index, x, width });
         x += width;
+        if (item.part?.breaks) return { placed, end: endOf(placed, start), next: { index: index + 1 }, ends: 'line' };
         continue;
       }
       if (this.paragraph.hangingPunctuation && previous?.item.eastAsian && !placed.at(-1)!.hangs
@@ -180,7 +181,7 @@ export class Filler {
     }
     if (placed.some((p) => p.width > 0)) return done(placed.length, { index });
     placed.push({ piece, index, x, width: piece.width });
-    return { placed, end: x + piece.width, ...after };
+    return { placed, end: x + piece.width, ...after, ...(piece.item.part?.breaks && { ends: 'line' as const }) };
   }
 
   // ---- hyphens ----

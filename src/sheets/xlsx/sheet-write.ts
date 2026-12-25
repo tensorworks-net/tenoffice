@@ -5,7 +5,7 @@ import { forPart, relateMedia, type WriteContext } from '../../core/drawing/ooxm
 import { ShapeNumbers } from '../../core/drawing/ooxml/ids.ts';
 import { attribute, child, decodeXml, isElement, writeXml, xml, type XmlElement } from '../../core/package/xml.ts';
 import { parseRange, rangeName } from '../refs.ts';
-import type { PivotTable, Sheet } from '../model.ts';
+import type { PivotCache, PivotTable, Sheet } from '../model.ts';
 import type { CellSource } from './cells.ts';
 import { parseVml, writeBoxes, writeNotes, writeThreads, writeVml } from './comments.ts';
 import { CONDITIONS, writeConditions } from './conditions.ts';
@@ -15,7 +15,9 @@ import { escapeInline, writeColor } from './fields.ts';
 import { writeFilter, writeSort } from './filters.ts';
 import { SHEETS, sheetPart, tablePart, THREADS_URI, TYPES } from './names.ts';
 import { fitsPage, writePage } from './page.ts';
+import { writeHeaderPictures } from './header-pictures.ts';
 import { writePivotTable } from './pivots.ts';
+import { newPivotTable } from './pivot-new.ts';
 import { SPARKLINES, writeSparklines } from './sparklines.ts';
 import type { StyleWriter } from './styles.ts';
 import { writeTable } from './tables.ts';
@@ -32,10 +34,12 @@ export interface SheetWriteContext {
   readonly index: number;                                      // of the sheet, for the names of the others
   readonly isActive: boolean;
   readonly tableNumber: (id: string) => number;
-  readonly pivot: (pivot: PivotTable) => { readonly cacheId: number; readonly cachePart: string; readonly part: string } | undefined;
+  readonly pivot: (pivot: PivotTable) => { readonly cacheId: number; readonly cachePart: string; readonly part: string; readonly cache: PivotCache; readonly names: readonly string[] } | undefined;
   readonly restore: (extra: string | undefined, source: string) => XmlElement | undefined;
   readonly onWarning?: ((warning: Warning) => void) | undefined;
 }
+
+const OTHER_IDS = 2048;                     // sheets have the thousand after their number for the ids of shapes in VML
 
 export function writeSheet(sheet: Sheet, context: SheetWriteContext): void {
   const { target, styles, number, index, restore } = context, type = sheet.type ?? 'worksheet', { root } = SHEETS[type], { package: file } = context.drawing;
@@ -71,15 +75,18 @@ export function writeSheet(sheet: Sheet, context: SheetWriteContext): void {
     return relate(tablePart(id, target.extension), 'table', TYPES.table, writeTable(table, id, differential, restore(table.extra, tablePart(id, target.extension))));
   });
   for (const pivot of sheet.pivots ?? []) {
-    const place = context.pivot(pivot), element = place && writePivotTable(pivot, place.cacheId, restore(pivot.xml, place.part));
-    if (!place || !element) continue;
+    const place = context.pivot(pivot), element = place && (writePivotTable(pivot, place.cacheId, restore(pivot.xml, place.part)) ?? newPivotTable(pivot, place.cache, place.names, place.cacheId, (code) => styles.code(code)));
+    if (!place || !element) {
+      context.onWarning?.({ message: `The pivot table ${pivot.name} was written as plain cells, for it is not known what it is of`, where: sheet.name });
+      continue;
+    }
     relate(place.part, 'pivotTable', TYPES.pivotTable, element);
     file.relate(place.part, 'pivotCacheDefinition', place.cachePart);
   }
   const links = (sheet.links ?? []).map(({ range, link: { url, anchor, tooltip }, text }) => xml('x:hyperlink', {
     ref: range, 'r:id': url === undefined ? undefined : file.relate(part, 'hyperlink', url, { external: true }), location: anchor && escapeInline(anchor), tooltip: tooltip && escapeInline(tooltip), display: text && escapeInline(text),
   }));
-  const picture = relateMedia(sheet.background, drawing), used = grid.used;
+  const picture = relateMedia(sheet.background, drawing), headerId = page?.headerFooter?.pictures && writeHeaders(page.headerFooter.pictures), used = grid.used;
 
   const element = xml(root, null,
     (Object.keys(properties.attributes).length > 0 || properties.children.length > 0) && properties,
@@ -87,7 +94,7 @@ export function writeSheet(sheet: Sheet, context: SheetWriteContext): void {
     writeProtection(sheet.protection), writeProtectedRanges(sheet.protectedRanges), writeFilter(filter, differential), writeSort(sheet.sort, differential),
     sheet.merges && sheet.merges.length > 0 && xml('x:mergeCells', { count: sheet.merges.length }, sheet.merges.map((ref) => xml('x:mergeCell', { ref }))),
     conditions.elements, writeValidations(sheet.validations, context.onWarning), links.length > 0 && xml('x:hyperlinks', null, links), writePage(page, root), writeIgnoredErrors(sheet.ignoredErrors),
-    drawingId !== undefined && xml('x:drawing', { 'r:id': drawingId }), picture !== undefined && xml('x:picture', { 'r:id': picture }),
+    drawingId !== undefined && xml('x:drawing', { 'r:id': drawingId }), headerId !== undefined && xml('x:legacyDrawingHF', { 'r:id': headerId }), picture !== undefined && xml('x:picture', { 'r:id': picture }),
     tableIds.length > 0 && xml('x:tableParts', { count: tableIds.length }, tableIds.map((id) => xml('x:tablePart', { 'r:id': id }))), extensions);
   // What a kind of sheet cannot have is left out: a chart has no cells
   const allowed = { ...element, children: element.children.filter((node) => isElement(node) && ORDER[root]!.includes(node.name)) };
@@ -99,6 +106,12 @@ export function writeSheet(sheet: Sheet, context: SheetWriteContext): void {
     file.set(name, TYPES.drawing, ''); // takes the name: the charts are written first
     file.set(name, TYPES.drawing, writeXml(writeSheetDrawings(drawings, { ...forPart(drawing, name), ids })));
     return file.relate(part, 'drawing', name);
+  }
+
+  function writeHeaders(pictures: Parameters<typeof writeHeaderPictures>[0]): string | undefined {
+    const name = free('drawings/vmlDrawing', 'vml'), vml = writeHeaderPictures(pictures, OTHER_IDS + number, (media) => relateMedia(media, forPart(drawing, name)));
+    if (vml) file.set(name, TYPES.vml, writeVml(vml));
+    return vml && file.relate(part, 'vmlDrawing', name);
   }
 
   // The boxes of notes, together with other things of VML that the file had: they are in one part.

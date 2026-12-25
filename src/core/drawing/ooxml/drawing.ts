@@ -230,7 +230,7 @@ function standIn(drawing: Drawing): Drawing {
     case 'table': return { ...drawing, table: { ...drawing.table, rows: drawing.table.rows.map((row) => ({ ...row, cells: row.cells.map((cell) => ({ ...cell, text: withoutMath(cell.text) })) })) } };
     case 'object':
       if (drawing.image) return { type: 'picture', id, name, ...(frame && { frame }), image: drawing.image, geometry };
-      return { geometry, ...drawing.instead, type: 'shape', id, name, ...(frame?.width && { frame }) };
+      return { geometry, name: '', ...drawing.instead, type: 'shape', id, ...(frame?.width && { frame }) };
     case 'ink': return pictureOfInk(drawing) ?? { type: 'shape', id, name, geometry, ...(frame && { frame }) };
     default: return { type: 'shape', id, name, geometry, ...(frame?.width && { frame }) };
   }

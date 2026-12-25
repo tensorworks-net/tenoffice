@@ -15,12 +15,12 @@ const GAP = 8, CAPTION = 18;
 export async function show({ file, page, output, height }: Task & { type: 'show' }): Promise<string> {
   const known = file.sha256 !== undefined && hasReference(file.sha256);
   const theirs = known ? await referencePicture(file.sha256!, page) : undefined;
-  const dpi = known ? (await readReference(file.sha256!)).meta.dpi : 96;
+  const { dpi = 96, rendered } = known ? (await readReference(file.sha256!)).meta : {};
   let ours: Pixels | undefined, trouble = '';
   try {
     const opened = await readDocument(file);
-    const pages = await layOut(opened, page + 1);
-    if (pages[page]) [ours] = await rasterized(pdfOf([pages[page]], await picturesOf(opened, [pages[page]])), dpi ?? 96);
+    const pages = await layOut(opened, page + 1, { now: rendered ? new Date(rendered) : undefined });
+    if (pages[page]) [ours] = await rasterized(pdfOf([pages[page]], await picturesOf(opened, [pages[page]])), dpi);
     else trouble = `we have only ${pages.length} pages`;
   } catch (error) {
     trouble = describe(error);

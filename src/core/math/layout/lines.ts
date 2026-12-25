@@ -45,7 +45,8 @@ export interface DisplayOptions {
   readonly justify: Justify;
 }
 
-export function displayLines(equation: Equation, setting: Setting, { width: column, justify }: DisplayOptions): Box {
+// Each is as wide as the column.
+export function displayLines(equation: Equation, setting: Setting, { width: column, justify }: DisplayOptions): readonly Box[] {
   const { env: { settings } } = setting, atoms = atomsOfAll(equation, setting), size = sizeOf(setting);
   if (!atoms.length) return justified([join([], setting, [0])], [0], justify, column, setting);
 
@@ -115,7 +116,7 @@ function placesOf(atoms: readonly SpacedAtom[]): { readonly atom: SpacedAtom; re
 const operatorPlaces = (atoms: readonly SpacedAtom[]): number[] => placesOf(atoms).filter(({ atom }) => isOperator(atom)).map(({ x }) => x);
 const markPlace = (atoms: readonly SpacedAtom[]): number | undefined => placesOf(atoms).find(({ atom }) => atom.align)?.x;
 
-function justified(boxes: readonly Box[], indents: readonly number[], justify: Justify, column: number, setting: Setting): Box {
+function justified(boxes: readonly Box[], indents: readonly number[], justify: Justify, column: number, setting: Setting): readonly Box[] {
   const { env: { face, settings: { leftMargin, rightMargin } } } = setting, size = sizeOf(setting), finite = Number.isFinite(column);
   const widest = Math.max(...boxes.map((box, i) => box.width + indents[i]!)), room = finite ? column - leftMargin - rightMargin : widest;
   const free = (width: number): number => Math.max(0, room - width), left = finite ? leftMargin : 0;
@@ -127,16 +128,8 @@ function justified(boxes: readonly Box[], indents: readonly number[], justify: J
       case 'centerGroup': return free(widest) / 2 + indent;
     }
   };
-  let y = 0;
-  const parts = boxes.map((box, i) => {
-    const extent = lineExtent(box, face, size);
-    if (i) y += extent.ascent;
-    const part = at(box, left + start(box, indents[i]!), y);
-    y += extent.descent;
-    return part;
-  });
-  const first = lineExtent(boxes[0]!, face, size);
-  return assemble(parts, { width: finite ? Math.max(column, left + widest) : widest, ascent: first.ascent, descent: y });
+  return boxes.map((box, i) => assemble([at(box, left + start(box, indents[i]!))],
+    { width: finite ? Math.max(column, left + widest) : widest, ...lineExtent(box, face, size) }));
 }
 
 // How much room a line with a formula takes: Word leaves a little above what is seen of it.

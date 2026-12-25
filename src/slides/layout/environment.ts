@@ -2,10 +2,9 @@
 // object, which is how it is known that a drawing painted before still looks the same.
 import type { Color } from '../../core/color.ts';
 import { sizeOf } from '../../core/drawing/edit/media.ts';
-import { paintChart } from '../../core/chart/paint/paint.ts';
-import { diagramShapes } from '../../core/drawing/diagram/index.ts';
-import type { DiagramFrame, Drawing, Fill, Shape, TextField } from '../../core/drawing/model.ts';
+import type { Drawing, Fill, TextField } from '../../core/drawing/model.ts';
 import type { DrawingEnvironment } from '../../core/drawing/paint/environment.ts';
+import { paintingWith } from '../../core/drawing/paint/load.ts';
 import { shapeParagraphs, type ParagraphOptions } from '../../core/drawing/paint/paragraphs.ts';
 import type { PageEnvironment } from '../../core/paint/pages.ts';
 import { embeds, type RichText } from '../../core/text/text.ts';
@@ -18,12 +17,9 @@ import { fieldText } from './fields.ts';
 // Keep one and use it again: for another one everything is painted anew.
 export interface SlideEnvironment extends PageEnvironment {
   readonly images?: DrawingEnvironment['images']; // the sizes of pictures, if better known than from the first bytes of their files
-  readonly chart?: DrawingEnvironment['chart'];   // instead of this library's own way to draw charts
   readonly equation?: ParagraphOptions['embed'];  // lays out formulas
   readonly prompts?: boolean;                     // for editing: empty placeholders say what they are for
 }
-
-const drawChart: NonNullable<DrawingEnvironment['chart']> = (chart, width, height, environment) => paintChart(chart, width, height, { ...environment, transparentCharts: true });
 
 const environments = new Memory<DrawingEnvironment>();
 
@@ -33,18 +29,12 @@ export function environmentFor(sheet: Sheet, environment: SlideEnvironment, numb
   const background = backgroundOf(sheet), { width, height } = sizeOfSheet(sheet);
   const keys = [layout, master, theme, colorMap, background, defaultText, tableStyles, media, width, height, slide === undefined, environment, number];
   return environments.get([notesMaster ?? layout ?? master ?? theme, ...keys], () => {
-    const { fonts, presets, chart = drawChart, equation, now } = environment, fill = background && backgroundFill(background, theme);
-    const laidOut = new WeakMap<DiagramFrame, readonly Shape[]>();
+    const { fonts, equation, now } = environment, fill = background && backgroundFill(background, theme);
     const own: DrawingEnvironment = {
       fonts, theme, colors: { theme: theme.colors, map: colorMap }, images: environment.images ?? ((id) => sizeOf(media[id])),
-      chart, ...(presets && { presets }),
+      ...paintingWith(environment, media, { transparentCharts: true }),
       ...(fill && { background: { fill, box: { x: 0, y: 0, width, height } } }),
       tableStyle: (id) => tableStyles[id],
-      diagram: (diagram) => {
-        const shapes = laidOut.get(diagram) ?? diagramShapes(diagram, media, own);
-        laidOut.set(diagram, shapes);
-        return shapes;
-      },
       paragraphs: (text, { drawing, defaults, box, colors }) => shapeParagraphs(text, {
         styles: stylesOf(drawing, sheet, defaults), box, field: (field) => fieldText(field, number, now), ...(equation && { embed: equation }),
       }, colors ? { ...own, colors } : own),

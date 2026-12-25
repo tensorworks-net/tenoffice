@@ -105,6 +105,12 @@ test('lists as Word 6 had them', () => {
   expect(labels(document)).toEqual(['3)', '4)', '\uf0b7']);
 });
 
+test('a paragraph without a number between those of an old list, whose place is not text', () => {
+  const pn = '{\\*\\pn\\pnlvlbody\\pndec\\pnstart1{\\pntxta .}}', document = read(`{\\pntext 1.\\tab}\\pard${pn}a\\par{\\pntext\\tab}\\pard{\\*\\pn\\pnlvlcont\\pndec}b\\par{\\pntext\\tab}c\\par{\\pntext 2.\\tab}\\pard${pn}d\\par`);
+  expect(texts(document.body)).toEqual(['a', 'b', 'c', 'd']);
+  expect(labels(document)).toEqual(['1.', undefined, undefined, '2.']);
+});
+
 test('an old list that does not say what kind of number it has', () => {
   expect(labels(read("\\pard{\\*\\pn\\pnlvl1\\pnstart1{\\pntxta \\'95}}a\\par"))).toEqual(['•']);
   expect(labels(read('\\pard{\\*\\pn\\pnlvl1\\pnstart2\\pnuldash{\\pntxta .}}a\\par'))).toEqual(['2.']);
@@ -273,4 +279,8 @@ test('what a file does not say that it does as today is done as of old', () => {
 test('the mark of a paragraph that says nothing of itself is not as the style has it', () => {
   const [one, two] = paragraphs(read('\\pard\\plain\\par\\plain\\fs20\\par', '{\\stylesheet{\\s0\\fs20 Normal;}}').body);
   expect([one!.mark, two!.mark]).toEqual([{ size: 12, sizeComplex: 12 }, undefined]);
+});
+
+test('an entry of the table of contents over several lines', () => {
+  expect(embedIn<Embed & { instruction: string }>('{\\tc {\\v SECTION C\\par\\par BUILDING \\par}}a', 'fieldStart').instruction).toBe('TC "SECTION C BUILDING" \\f C \\l "1"');
 });

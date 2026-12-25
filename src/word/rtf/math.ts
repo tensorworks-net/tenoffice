@@ -2,7 +2,9 @@
 // have their value as text, or as a number behind the word.
 import { serialize, xml, type XmlElement } from '../../core/package/xml.ts';
 import type { MathEmbed } from '../model.ts';
-import type { Destination } from './destination.ts';
+import type { RawCharacter } from './character.ts';
+import { capture, type Destination } from './destination.ts';
+import { lookOf } from './math-look.ts';
 import type { Lookup, Reader } from './reader.ts';
 
 const names = (list: string): ReadonlySet<string> => new Set(list.split(' '));
@@ -19,17 +21,17 @@ type Node = XmlElement & { readonly children: XmlElement['children'][number][] }
 const node = (name: string): Node => ({ name: `m:${name}`, attributes: {}, children: [] });
 
 // The words of a group's own look, which only matter for the bytes of its text.
-function element(reader: Reader, target: Node, property: Lookup): Destination {
+function element(reader: Reader, target: Node, property: Lookup, around: RawCharacter): Destination {
   const short = target.name.slice(2);
   return {
     word(word, value) {
       if (!word.startsWith('m')) return property(reader, word, value);
       const name = word.slice(1);
-      if (name === 'r') reader.enter(mathRun(reader, target, property));
+      if (name === 'r') reader.enter(mathRun(reader, target, property, around));
       else if (CONTAINERS.has(name)) {
         const inner = node(name);
         target.children.push(inner);
-        reader.enter(element(reader, inner, property));
+        reader.enter(element(reader, inner, property, around));
       } else if (VALUES.has(name)) {
         const inner = xml(`m:${name}`);
         target.children.push(inner);
@@ -46,9 +48,9 @@ function element(reader: Reader, target: Node, property: Lookup): Destination {
 }
 const mathText = (text: string): XmlElement => xml('m:t', { 'xml:space': /^\s|\s$/.test(text) ? 'preserve' : undefined }, text);
 
-function mathRun(reader: Reader, target: Node, property: Lookup): Destination {
+function mathRun(reader: Reader, target: Node, property: Lookup, around: RawCharacter): Destination {
   const properties: XmlElement[] = [];
-  let text = '';
+  let text = '', look: XmlElement | undefined;
   return {
     word(word, value = 0) {
       switch (word) {
@@ -62,10 +64,13 @@ function mathRun(reader: Reader, target: Node, property: Lookup): Destination {
         default: return property(reader, word, value);
       }
     },
-    text: (part) => { text += part; },
+    text(part) {
+      look ??= lookOf(reader.look, around, reader);
+      text += part;
+    },
     close() {
       const lines = text.split('\n').flatMap((line, i) => [...(i ? [xml('w:br')] : []), ...(line ? [mathText(line)] : [])]);
-      if (lines.length) target.children.push(xml('m:r', null, properties.length > 0 && xml('m:rPr', null, properties), lines));
+      if (lines.length) target.children.push(xml('m:r', null, properties.length > 0 && xml('m:rPr', null, properties), look, lines));
     },
   };
 }
@@ -73,34 +78,31 @@ function mathRun(reader: Reader, target: Node, property: Lookup): Destination {
 const JUSTIFY: Readonly<Record<string, NonNullable<MathEmbed['display']>>> = { left: 'left', right: 'right', center: 'center', centerGroup: 'centerGroup' };
 const BY_NUMBER = [undefined, 'centerGroup', 'center', 'left', 'right'] as const;
 
-export function math(reader: Reader, property: Lookup, display?: () => MathEmbed['display']): Destination {
+export function math(reader: Reader, property: Lookup): Destination {
   const root = node('oMath'), { story } = reader.group, at = reader.look;
   return {
-    ...element(reader, root, property),
+    ...element(reader, root, property, at),
     close() {
       if (!root.children.length) return;
-      const how = display?.();
-      story.embed({ type: 'math', omml: serialize(root), ...(how && { display: how }) } as MathEmbed, at);
+      const { formulasAt: display } = reader;
+      story.embed({ type: 'math', omml: serialize(root), ...(display && { display }) } as MathEmbed, at);
     },
   };
 }
 
 // One or more formulas on lines of their own.
-export function mathParagraph(reader: Reader, property: Lookup): Destination {
-  let display: MathEmbed['display'] = 'centerGroup';
+export function mathParagraph(reader: Reader): Destination {
+  reader.formulasAt = 'centerGroup';
   return {
     word(word, value) {
-      if (word === 'moMath') reader.enter(math(reader, property, () => display));
-      else if (word === 'moMathParaPr') return true;
-      else if (word === 'mjc') {
-        if (value !== undefined) display = BY_NUMBER[value] ?? display;
-        else {
-          let text = '';
-          reader.enter({ word: () => false, text: (part) => { text += part; }, close: () => { display = JUSTIFY[text.trim()] ?? display; } });
-        }
-      } else return false;
+      if (word === 'moMathParaPr') return true;
+      if (word !== 'mjc') return false;
+      const say = (display: MathEmbed['display']): void => { if (display) reader.formulasAt = display; };
+      if (value !== undefined) say(BY_NUMBER[value]);
+      else reader.enter(capture((text) => say(JUSTIFY[text.trim()])));
       return true;
     },
+    close: () => { reader.formulasAt = undefined; },
   };
 }
 

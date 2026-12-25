@@ -212,12 +212,14 @@ export function formField(reader: Reader): Destination {
 
 // ---- entries of indexes and tables of contents ----
 
+const entryText = (text: RichText): string => plainOf(text).replace(/ *\n+/g, ' ').trim().replace(/["\\]/g, '\\$&');
+
 // They are hidden text in RTF, and fields that show nothing elsewhere.
 export function indexEntry(reader: Reader): Destination {
   const { story } = reader.group, at = reader.look;
   let more = '';
   const entry = newStory(reader, (text) => {
-    const written = plainOf(text).replace(/["\\]/g, '\\$&');
+    const written = entryText(text);
     if (written) field(story, `XE "${written}"${more}`, at);
   }, { piece: true });
   return {
@@ -238,7 +240,7 @@ export function contentsEntry(reader: Reader, hasNumber: boolean): Destination {
   const { story } = reader.group, at = reader.look;
   let table = 'C', level = 1;
   const entry = newStory(reader, (text) => {
-    const written = plainOf(text).replace(/["\\]/g, '\\$&');
+    const written = entryText(text);
     if (written) field(story, `TC "${written}" \\f ${table} \\l "${level}"${hasNumber ? '' : ' \\n'}`, at);
   }, { piece: true });
   return {

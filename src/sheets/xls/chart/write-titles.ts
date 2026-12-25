@@ -1,5 +1,5 @@
 // Titles, labels and the legend as records: the opposite of titles.ts.
-import type { ChartData, ChartTitle, DataLabel, LabelLook, Legend } from '../../../core/chart/model.ts';
+import type { ChartData, ChartTitle, DataLabel, LabelLook, Legend, ManualLayout } from '../../../core/chart/model.ts';
 import type { CharacterProps } from '../../../core/text/properties.ts';
 import type { RichText } from '../../../core/text/text.ts';
 import type { Theme } from '../../../core/drawing/theme.ts';
@@ -10,17 +10,19 @@ import { writeLong, writeShort } from '../../../core/ole/biff/text.ts';
 import { PARTS } from '../../../core/ole/chart/looks.ts';
 import { C } from '../../../core/ole/chart/records.ts';
 import { LINKED } from '../../../core/ole/chart/read.ts';
-import { AUTO_COLOR, AUTO_TEXT, DELETED, FREE, LABEL, LABEL_AND_PERCENT, PERCENT, POSITIONS, SHOW_KEY, SHOW_VALUE, SIDES, SIZES } from '../../../core/ole/chart/titles.ts';
+import { AUTO_COLOR, AUTO_TEXT, CATEGORY_AXIS, DELETED, FREE, LABEL, LABEL_AND_PERCENT, PERCENT, POINTS, POSITIONS, SHOW_KEY, SHOW_VALUE, SIDES, SIZES, TITLE, VALUE_AXIS } from '../../../core/ole/chart/titles.ts';
 import { rgbNumber, turnOf, writeFrame, writeLayout, writeNode, type LookTarget } from './write-looks.ts';
 
 export interface TextTarget extends LookTarget {
   readonly styles: StyleTable;
   readonly theme: Theme;
   readonly font: CellFont;                 // of all text that does not say
+  readonly size: { readonly width: number; readonly height: number }; // of the chart
+  readonly along?: { readonly width: number; readonly height: number; readonly isTurned: boolean } | undefined; // see core/ole/chart/titles.ts
   reference(data: ChartData | undefined): Uint8Array | undefined; // the tokens of its formula
 }
 
-const BLACK = { rgb: '000000' }, BETWEEN = 2, OF_CHART = 5, LITERAL = 1, MOST_RUNS = 256, LONGEST = 255;
+const BLACK = { rgb: '000000' }, BETWEEN = 2, OF_CHART = 5, LITERAL = 1, BY_HAND = 10, MOST_RUNS = 256, LONGEST = 255;
 
 export const chartFont = ({ theme, font }: TextTarget, ...props: readonly (CharacterProps | undefined)[]): CellFont =>
   props.reduce<CellFont>((base, one) => (one ? fontOf(named(one, theme), base) : base), font);
@@ -36,6 +38,16 @@ export function writeSource(target: TextTarget, kind: number, data: ChartData | 
 }
 export const writeName = ({ records }: LookTarget, text: string): void => { if (text) records.record(C.SeriesText, (out) => writeShort(out.u16(0), text.slice(0, LONGEST))); };
 
+// How far a text was moved, as Pos has it: a title in parts of the chart, the others in thousandths of the axes.
+function moveOf(layout: ManualLayout | undefined, link: number | undefined, { along }: TextTarget): readonly [x: number, y: number] {
+  if (!layout || layout.xEdge || layout.yEdge) return [0, 0];
+  const { x = 0, y = 0 } = layout, up = link === POINTS ? -1 : 1;
+  if (link === TITLE) return [Math.round(x * PARTS), Math.round(y * PARTS)];
+  if (!along?.width || !along.height || (link !== POINTS && link !== VALUE_AXIS && link !== CATEGORY_AXIS)) return [0, 0];
+  const across = (x * 1000) / along.width, down = (y * 1000) / along.height;
+  return along.isTurned ? [Math.round(-down), Math.round(across * up)] : [Math.round(across), Math.round(-down * up)];
+}
+
 interface TextParts {
   readonly look: ChartTitle | DataLabel;
   readonly font: CellFont;
@@ -49,13 +61,13 @@ interface TextParts {
 
 export function writeText(target: TextTarget, { look, font, flags = 0, position = 0, format, link, contents, text = look.text }: TextParts): void {
   const { records, styles, theme } = target, { source, layout, body, paragraph, fill, line } = look, turn = turnOf(body), color = font.color ?? BLACK;
+  const moved = moveOf(layout, link?.[0], target), isMoved = link?.[0] === POINTS && (moved[0] !== 0 || moved[1] !== 0);
   const across = paragraph?.align === 'right' ? 3 : paragraph?.align === 'left' ? 1 : 2, cached = source?.values.find((value) => value !== null);
   const own = text && !source ? richString(withNames(text, theme), font, (one) => styles.font(one), LONGEST) : undefined, runs = own?.runs?.slice(0, MOST_RUNS - 2) ?? [];
   writeNode(records, C.Text, (out) => {
     out.u8(across).u8(2).u16(1).u32(rgbNumber(color, target)).zeros(16).u16(flags | (font.color ? 0 : AUTO_COLOR) | (own || source ? 0 : AUTO_TEXT));
-    out.u16(target.palette.number(font.color, 0x4d)).u16(position).u16(turn ?? 0);
+    out.u16(target.palette.number(font.color, 0x4d)).u16(isMoved ? BY_HAND : position).u16(turn ?? 0);
   }, () => {
-    const moved = layout && !layout.xEdge && !layout.yEdge ? [(layout.x ?? 0) * PARTS, (layout.y ?? 0) * PARTS] as const : [0, 0] as const;
     writePlace(target, [...moved, 0, 0]);
     records.record(C.FontX, (out) => out.u16(styles.font(font)));
     if (runs.length) {
@@ -72,13 +84,13 @@ export function writeText(target: TextTarget, { look, font, flags = 0, position 
       const bits = (showSeries ? 1 : 0) | (showCategory ? 2 : 0) | (showValue ? 4 : 0) | (showPercent ? 8 : 0) | (showSize ? 16 : 0);
       future(records, C.DataLabExtContents, (out) => (separator ? writeLong(out.u16(bits), separator) : out.u16(bits).u16(0)));
     }
-    if (layout) future(records, C.CrtLayout12, (out) => writeLayout(out.u32((Math.round(moved[0]) ^ Math.round(moved[1])) >>> 0).u16(0), layout));
+    if (layout) future(records, C.CrtLayout12, (out) => writeLayout(out.u32((moved[0] ^ moved[1] ^ (isMoved ? 1 : 0)) >>> 0).u16(0), layout));
   });
 }
 
 // The labels of a series or, at `point`, of one of its points.
 export function writeLabel(target: TextTarget, label: DataLabel, link: readonly [what: number, series: number, point: number], usual: LabelLook = {}): void {
-  const all = { ...usual, ...label }, { hidden, showValue, showCategory, showPercent, showSize, showLegendKey, position, format, formatLinked, showSeries, separator } = all;
+  const all = { ...usual, ...label }, { hidden } = label, { showValue, showCategory, showPercent, showSize, showLegendKey, position, format, formatLinked, showSeries, separator } = all;
   const flags = (hidden ? DELETED : 0) | (showLegendKey ? SHOW_KEY : 0) | (showValue ? SHOW_VALUE : 0) | (showCategory ? LABEL : 0) | (showPercent ? PERCENT : 0) | (showSize ? SIZES : 0)
     | (showCategory && showPercent ? LABEL_AND_PERCENT : 0);
   writeText(target, {
@@ -96,7 +108,8 @@ export function writeAttached({ records }: LookTarget, { showValue, showPercent,
 
 export function writeLegend(target: TextTarget, legend: Legend, inTable = false): void {
   const { records } = target, { position = 'right', layout, font } = legend, isFree = layout?.x !== undefined && layout.y !== undefined, side = SIDES.indexOf(position), isTall = position !== 'top' && position !== 'bottom';
-  const place = isFree ? [layout.x!, layout.y!, layout.width ?? 0.2, layout.height ?? 0.2].map((part) => Math.round(part * PARTS)) as [number, number, number, number] : [3400, 1700, 500, 600] as const;
+  const { x = 0, y = 0, width = 0.2, height = 0.2, rightEdge, bottomEdge } = layout ?? {}, parts = (part: number): number => Math.max(0, Math.round(part * PARTS));
+  const place = isFree ? [parts(x), parts(y), parts(rightEdge ? width - x : width), parts(bottomEdge ? height - y : height)] as const : [3400, 1700, 500, 600] as const;
   writeNode(records, C.Legend, (out) => {
     for (const value of place) out.u32(value);
     out.u8(isFree ? FREE : side).u8(1).u16((isFree ? 0 : 0x0f) | (isTall ? 0x10 : 0) | (inTable ? 0x20 : 0));
@@ -104,5 +117,8 @@ export function writeLegend(target: TextTarget, legend: Legend, inTable = false)
     writePlace(target, [place[0], place[1], 0, 0], OF_CHART);
     writeText(target, { look: {}, font: chartFont(target, font), flags: 0x20 });
     writeFrame(target, legend, !isFree);
+    // It is believed only if this fits what is above
+    const pixels = (size: number, part: number): number => Math.trunc((part / PARTS) * Math.trunc((size * 96) / 72));
+    if (isFree) future(records, C.CrtLayout12, (out) => writeLayout(out.u32((place[0] ^ place[1] ^ pixels(target.size.width, place[2]) ^ pixels(target.size.height, place[3])) >>> 0).u16(3 << 1), layout));
   });
 }

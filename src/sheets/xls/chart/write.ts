@@ -21,13 +21,15 @@ const USUAL_SIZE = 10, WHOLE = 0xffff, MOST_GROUPS = 9;
 // From the units to the values; what is around them, and the shapes that are drawn on the chart, are the caller's.
 export function writeChart(drawing: DrawingTarget, chart: Chart, { width, height }: Pick<Frame, 'width' | 'height'>, sheet: number): void {
   const { records, styles, palette, links, workbook: { theme }, art } = drawing, looks = automatic(chart.style, theme), { size: _, ...normal } = styles.normal;
+  const groups = groupsOf(chart), plots = groups.flat(), placed = seriesOf(chart, plots), { area, plotArea, title, blanks = 'zero', visibleOnly = true, dataTable, legend } = chart;
+  const layout = plotArea?.layout, isPlaced = layout?.x !== undefined && layout.y !== undefined && layout.width !== undefined && layout.height !== undefined;
+  const room = { x: 0.1, y: 0.1, width: 0.8, height: 0.8, ...(isPlaced && layout) }, inner = { width: room.rightEdge ? room.width - room.x : room.width, height: room.bottomEdge ? room.height - room.y : room.height };
+  const along = plots.some((plot) => isRound(plot) || plot.type === 'radar') ? undefined : { ...inner, isTurned: plots.some(({ horizontal }) => horizontal) };
   const usual: AxisTarget = {
-    records, styles, palette, theme, pictures: art.pictures, automatic: looks, font: { ...normal, size: USUAL_SIZE },
+    size: { width, height }, along, records, styles, palette, theme, pictures: art.pictures, automatic: looks, font: { ...normal, size: USUAL_SIZE },
     reference: (data) => { const { formula } = data ?? {}; return formula ? links.formula(formula.includes(',') ? `(${formula})` : formula, sheet, { as: 'R' })?.tokens : undefined; },
   };
   const target: AxisTarget = { ...usual, font: chartFont(usual, looks.fonts.all, chart.font) };
-  const groups = groupsOf(chart), plots = groups.flat(), placed = seriesOf(chart, plots), { area, plotArea, title, blanks = 'zero', visibleOnly = true, dataTable, legend } = chart;
-  const layout = plotArea?.layout, isPlaced = layout?.x !== undefined && layout.y !== undefined && layout.width !== undefined && layout.height !== undefined;
 
   records.value(C.Units, 0);
   writeNode(records, C.Chart, (out) => { for (const value of [0, 0, width, height]) out.u32(Math.round(value * 65_536)); }, () => {
@@ -49,14 +51,13 @@ export function writeChart(drawing: DrawingTarget, chart: Chart, { width, height
     let next = 0;
     groups.forEach((group, i) => {
       writeNode(records, C.AxisParent, (out) => out.u16(i).zeros(16), () => {
-        const { x = 0.1, y = 0.1, width = 0.8, height = 0.8, rightEdge, bottomEdge } = isPlaced ? layout : {};
-        writePlace(target, [x * PARTS, y * PARTS, (rightEdge ? width - x : width) * PARTS, (bottomEdge ? height - y : height) * PARTS]);
+        writePlace(target, [room.x * PARTS, room.y * PARTS, inner.width * PARTS, inner.height * PARTS]);
         writeAxes(target, chart, group[0]!);
         if (i === 0) {
           records.record(C.PlotArea);
           writeFrame(target, over(spelled(looks.plotArea), plotArea));
         }
-        for (const plot of group) writePlot(target, plot, next, chart, next++ === 0 && !dataTable);
+        for (const plot of group) writePlot(target, plot, next, chart, next++ === 0);
       });
     });
     if (layout) future(records, C.CrtLayout12A, (out) => writeLayout(out.u32(1).u16(layout.inner ? 1 : 0).zeros(8), layout));

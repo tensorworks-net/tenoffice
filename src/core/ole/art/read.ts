@@ -5,6 +5,7 @@ import { isSideways } from '../../drawing/geometry/transform.ts';
 import type { Connector, Drawing, Frame, Group, Picture, Shape, ShapeLook } from '../../drawing/model.ts';
 import { findRecord, records, type OleRecord } from '../records.ts';
 import type { ArtPictures } from './blips.ts';
+import { readDepth } from './depth.ts';
 import type { LookContext } from './fill.ts';
 import { readFill, readImage } from './fill.ts';
 import { readGeometry } from './geometry.ts';
@@ -19,8 +20,8 @@ export interface Box { readonly x: number; readonly y: number; readonly width: n
 export interface ArtHost extends LookContext {
   readonly pictures: ArtPictures;
   readonly defaults?: ArtProps;                                // of the drawing group, see `readDefaults`
-  // Where a shape is that is in no group, as its anchor says, in points; before it is turned or, if it lies on its side,
-  // after: that is how the files have it, and is dealt with here.
+  // Where a shape is as the application's anchor says, in points; before it is turned or, if it lies on its side, after:
+  // that is how the files have it, and is dealt with here. Children of groups have an anchor of their own instead.
   box(shape: ArtShape): Box | undefined;
   // The properties of the shape that this one was made from (hspMaster), if they are to be looked at.
   master?(shape: ArtShape): ArtProps | undefined;
@@ -137,7 +138,8 @@ function readGroup(shape: ArtShape, frame: Frame | undefined, props: ArtProps, r
   const coordinates = inner && inner.right !== inner.left && inner.bottom !== inner.top ? inner
     : { left: outer.x, top: outer.y, right: outer.x + (outer.width || 1), bottom: outer.y + (outer.height || 1) };
   const same = known?.children.length === shape.children!.length ? known.children : [];
-  const children = shape.children!.flatMap((child, i) => readOne(child, childBox(child, coordinates, outer), reading, same[i]) ?? []);
+  // Some writers give children the anchor that shapes on the page have, and that is where they are.
+  const children = shape.children!.flatMap((child, i) => readOne(child, childBox(child, coordinates, outer) ?? reading.host.box(child), reading, same[i]) ?? []);
   return {
     type: 'group', ...describe(shape, props, reading), ...(frame && { frame }), inner: outer,
     ...(known?.fill && { fill: known.fill }), ...(known?.effects && { effects: known.effects }), children,
@@ -204,11 +206,12 @@ function lookOf(shape: ArtShape, props: ArtProps, host: ArtHost, frame: Frame | 
   const filled = own.fFilled ?? !UNFILLED.has(shape.type), lined = own.fLine ?? shape.type !== PICTURE;
   const mode = props.bWMode === undefined ? undefined : BLACK_WHITE[props.bWMode];
   const shadow = said(/^f?shadow/i) && (own.fShadow ? readShadow(props, host) : props.fShadow === false && shape.props.fShadow === false && inherits ? NO_SHADOW : undefined);
+  const depth = said(/^f?c?3D/) && readDepth(props, host.scheme);
   return {
     ...found,
     ...(said(/^f(ill|Filled)/) && { fill: filled ? readFill(props, host) : { type: 'none' } }),
     ...(said(/^(line|fLine|fInsetPen$)/) && { line: lined ? readLine(props, host) : { fill: { type: 'none' } } }),
-    ...(shadow && { effects: shadow }),
+    ...(shadow && { effects: shadow }), ...(depth && { scene3d: depth }),
     ...(mode && mode !== 'auto' && { blackWhite: mode }),
   };
 }

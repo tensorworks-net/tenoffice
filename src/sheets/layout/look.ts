@@ -33,7 +33,7 @@ export interface Look {
 }
 export type Side = 'left' | 'right' | 'top' | 'bottom';
 export interface BorderPaint {
-  readonly style: CellBorder['style'];
+  readonly style: CellBorder['style'] | 'hairline'; // the last without gaps
   readonly paint: Paint;
 }
 
@@ -78,7 +78,7 @@ const makeLooks = memoize((fonts: Fonts, styles: Workbook['styles'], theme: Them
     };
   };
   const borderOf = (border: CellBorder | undefined): BorderPaint | undefined =>
-    (border && border.style !== 'none' ? { style: border.style, paint: paintOf(border.color) } : undefined);
+    (border && border.style !== 'none' ? { style: border.solid && border.style === 'hair' ? 'hairline' : border.style, paint: paintOf(border.color) } : undefined);
 
   const make = (format: CellFormat): Look => {
     const { font: cellFont = {}, align = {}, borders = {} } = format, { horizontal = 'general', vertical = 'bottom', rotation = 0 } = align;

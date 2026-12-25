@@ -3,7 +3,7 @@
 import { resolveColor, type Color } from '../../color.ts';
 import { mergeCharacter, mergeParagraph } from '../list-style.ts';
 import type { Line, ListStyle, TextField } from '../model.ts';
-import type { ThemeFont } from '../theme.ts';
+import { themeFace, type ThemeFont } from '../theme.ts';
 import { solid, type Paint, type Rect } from '../../paint/scene.ts';
 import type { BlockParagraph, LayoutInline, LayoutLabel, LayoutParagraph, TextStyle } from '../../text/layout.ts';
 import type { Bullet, CharacterProps, FontNames, ParagraphProps } from '../../text/properties.ts';
@@ -72,7 +72,7 @@ export function textStyle(props: CharacterProps, box: Rect | undefined, environm
   const stroke = outline && lineStroke(outline, environment, around);
   const effects = props.effects && ((place: Rect) => [...innerEffects(props.effects!, place, environment), ...outerEffects(props.effects!, place, environment)]);
   return {
-    font: themeFonts({ ...FONTS, ...props.font }, theme), size, fill,
+    font: themeFonts({ ...FONTS, ...props.font }, theme, props.language), size, fill,
     ...(props.sizeComplex !== undefined && { sizeComplex: props.sizeComplex }),
     ...(props.bold && { bold: true }),
     ...(props.italic && { italic: true }),
@@ -105,11 +105,12 @@ const ROLES: Readonly<Record<string, readonly ['major' | 'minor', keyof Pick<The
   '+mn-lt': ['minor', 'latin'], '+mn-ea': ['minor', 'eastAsian'], '+mn-cs': ['minor', 'complex'],
 };
 
-// Without the names that say nothing: a theme often leaves the East Asian font to the script.
-export function themeFonts(names: FontNames, theme: DrawingEnvironment['theme']): TextStyle['font'] {
+// Without the names that say nothing. A theme often leaves the font for other letters to the language of the text.
+export function themeFonts(names: FontNames, theme: DrawingEnvironment['theme'], language?: string): TextStyle['font'] {
   const named = (name: string | undefined): string | undefined => {
-    const role = name !== undefined && ROLES[name];
-    return (role ? theme?.[role[0]][role[1]] : name) || undefined;
+    const [font, slot] = (name !== undefined && ROLES[name]) || [];
+    if (!font || !slot) return name || undefined;
+    return (theme && (slot === 'latin' ? theme[font].latin : themeFace(theme[font], slot, language))) || undefined;
   };
   const eastAsian = named(names.eastAsian), complex = named(names.complex), symbol = named(names.symbol);
   return { latin: named(names.latin) ?? 'Calibri', ...(eastAsian && { eastAsian }), ...(complex && { complex }), ...(symbol && { symbol }) };

@@ -97,8 +97,8 @@ export class Numbers implements WriteContext {
     if (!this.#fonts.size) this.font('Times New Roman');
     const entries = [...this.#fonts].map(([key, number]) => {
       const [role = '', slot = ''] = key.startsWith('+') ? key.split(' ') : [], isSymbol = key.startsWith(SYMBOL), name = role ? themeFont(role, this.document) ?? 'Times New Roman' : isSymbol ? key.slice(1) : key;
-      const { family, pitch, panose, alternative, charset } = this.document.fonts?.[name] ?? {}, own = charset === undefined ? NaN : parseInt(charset, 16);
-      return `{${role ? `\\${roleWord(role, slot as Slot)}` : ''}\\f${number}\\${FAMILY_WORDS[family ?? 'auto']}\\fcharset${isSymbol ? 2 : own > 1 ? own : charsetOfFont(name)}${pitch ? `\\fprq${PITCH[pitch]}` : ''}`
+      const info = this.document.fonts?.[name], { family, pitch, panose, alternative } = info ?? {};
+      return `{${role ? `\\${roleWord(role, slot as Slot)}` : ''}\\f${number}\\${FAMILY_WORDS[family ?? 'auto']}\\fcharset${isSymbol ? 2 : charsetOfFont(name, info)}${pitch ? `\\fprq${PITCH[pitch]}` : ''}`
         + `${panose ? `{\\*\\panose ${panose}}` : ' '}${escapeRtf(name.replaceAll(';', ','))}${alternative ? `{\\*\\falt ${escapeRtf(alternative)}}` : ''};}`;
     });
     return `{\\fonttbl${entries.join('\n')}}`;

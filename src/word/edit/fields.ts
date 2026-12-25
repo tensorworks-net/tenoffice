@@ -12,7 +12,7 @@ import { rangesOf } from './cells.ts';
 import { builtInStyle } from './context.ts';
 import { addBookmark, isBookmarkName } from './marks.ts';
 import { paragraphAt } from './text.ts';
-import { insertFragment } from './whole.ts';
+import { insertFragment, whole } from './whole.ts';
 
 // ---- which one ----
 
@@ -46,7 +46,7 @@ export function refreshFields(document: WordDocument, selection: TextSelection, 
   const chosen = scope === 'selection' ? new Set(fieldsOf(document, selection).map(({ field }) => field)) : undefined;
   if (chosen && !chosen.size) return { ops: [], selection };
   const { ops } = updateFields(document, { ...facts, ...(chosen && { which: ({ field }) => chosen.has(field) && !field.locked }) });
-  return { ops, selection: mapSelection(selection, ops) };
+  return whole(document, { ops, selection: mapSelection(selection, ops) });
 }
 
 // ---- putting them in ----
@@ -99,10 +99,10 @@ export function insertReferenceTo(document: WordDocument, selection: TextSelecti
   if (!at) return { ops: [], selection };
   const known = markersIn(textOf(document, path)).pairs.find(({ start, end, embed }) => start >= at.start && end < at.end && /^_Ref/.test((embed as { name?: string }).name ?? ''));
   const name = known ? (known.embed as { name?: string }).name! : `_Ref${newId('').slice(0, 9)}`;
-  const whole: TextSelection = { anchor: { path, offset: at.start }, focus: { path, offset: at.end - 1 } };
+  const all: TextSelection = { anchor: { path, offset: at.start }, focus: { path, offset: at.end - 1 } };
   return chain(document, selection,
     (document, selection) => {
-      const ops = known || !isBookmarkName(name) ? [] : addBookmark(document, whole, name).ops;
+      const ops = known || !isBookmarkName(name) ? [] : addBookmark(document, all, name).ops;
       return { ops, selection: mapSelection(selection, ops) };
     },
     (document, selection) => insertReference(document, selection, name, what, facts));
@@ -162,5 +162,5 @@ export function unlinkFields(document: WordDocument, selection: TextSelection, s
   }
   // Inner texts first: they are where they are for as long as those around them do not change.
   const ops = [...byText.values()].sort((a, b) => b.path.length - a.path.length).flatMap(({ path, at }) => edited(path, at.map((offset) => ({ at: offset, delete: 1 }))));
-  return { ops, selection: mapSelection(selection, ops) };
+  return whole(document, { ops, selection: mapSelection(selection, ops) }); // half of a bookmark may be in the code of one
 }

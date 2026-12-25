@@ -32,6 +32,11 @@ const NAMES: Readonly<Record<string, string>> = {
   white: 'FFFFFF', whitesmoke: 'F5F5F5', yellow: 'FFFF00', yellowgreen: '9ACD32',
 };
 
+// Those that Office knows in place of a number, which are the ones of Internet Explorer: of the grays spelled with an e
+// only one, and that not with an a.
+const { rebeccapurple: _, lightgray: LIGHT_GRAY, ...rest } = NAMES;
+export const HTML_COLORS: Readonly<Record<string, string>> = { ...rest, lightgrey: LIGHT_GRAY! };
+
 export const PRESET_COLORS: Readonly<Record<string, string>> = {
   ...NAMES,
   ...Object.fromEntries(Object.entries(NAMES).flatMap(([name, rgb]) =>

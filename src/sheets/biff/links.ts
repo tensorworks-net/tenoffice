@@ -16,6 +16,7 @@ import {
 import { functionByName, isOf2007 } from './functions.ts';
 
 export const WORKBOOK = -2, GONE = -1;     // instead of the number of a sheet
+const OWN = '0';                           // [0]!name is the workbook's, where the sheet has one of its own by that name
 const LOST = '#REF!';                      // the name of one that is gone
 
 export interface LinkName {
@@ -144,7 +145,7 @@ export class LinkRegistry {
 
   #sheet({ book, sheet, last = sheet }: SheetPrefix): number | undefined {
     const { sheets: own } = this.#source;
-    if (book === undefined) {
+    if (book === undefined || book === OWN) {
       if (sheet === LOST) return this.target(0, GONE, GONE);
       const [from, to] = [sheet, last].map((name) => own.findIndex((one) => sameName(one.name, name ?? ''))) as [number, number];
       return from < 0 || to < 0 ? undefined : this.target(0, Math.min(from, to), Math.max(from, to));
@@ -183,6 +184,10 @@ export class LinkRegistry {
   }
 
   #outerName(book: string, name: string, sheet: string | undefined): NameTarget {
+    if (book === OWN) {
+      const at = this.#nameIndex(name, undefined);
+      return { sheet: this.target(0, WORKBOOK), index: at >= 0 ? at + 1 : this.names.push({ name }) };
+    }
     const number = this.#book(book), { names } = this.#books[number - 1]!, all = names.filter((one) => sameName(one.name, name));
     const at = names.indexOf(all.find((one) => (sheet === undefined ? one.sheet === undefined : one.sheet !== undefined && sameName(one.sheet, sheet))) ?? all[0]!);
     return { sheet: this.target(number, WORKBOOK), index: at >= 0 ? at + 1 : names.push({ name, ...(sheet && { sheet }) }) };

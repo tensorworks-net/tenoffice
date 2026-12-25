@@ -171,8 +171,8 @@ const OLD_FORMATS: Readonly<Record<string, string>> = {
 const OLD_LOOK = /^pn(f|fs|cf|b|i|caps|scaps|strike|ul\w*)$/; // of the number, under the names of the words for text
 const SIMPLE = 10, OUTLINE = 11, BULLET = 'bullet';
 
-// `done` is told undefined for a paragraph that goes on without a number.
-export function oldNumber(reader: Reader, done: (number: OldNumber | undefined) => void, property: Lookup): Destination {
+// `done` is told null for a paragraph that shows no number while its list goes on.
+export function oldNumber(reader: Reader, done: (number: OldNumber | null) => void, property: Lookup): Destination {
   const number: Mutable<OldNumber> = { level: SIMPLE, format: '', before: '', after: '', start: 1, character: {} };
   let isNone = false;
   reader.setCharacter({});
@@ -200,7 +200,7 @@ export function oldNumber(reader: Reader, done: (number: OldNumber | undefined) 
       return true;
     },
     // Some leave the kind of number out where the bullet is said as if it were what is after one.
-    close: (group) => done(isNone ? undefined : { ...number, format: number.format || (/[^\s\w().,:;\-]/.test(number.before + number.after) ? 'none' : 'decimal'), character: group.character }),
+    close: (group) => done(isNone ? null : { ...number, format: number.format || (/[^\s\w().,:;\-]/.test(number.before + number.after) ? 'none' : 'decimal'), character: group.character }),
   };
 }
 // Makes lists of them, as the paragraphs come: the same number in a row is the same list.
@@ -216,9 +216,9 @@ export class OldLists {
   }
 
   // The list of the next paragraph, which may have none.
-  list(number: OldNumber | undefined): { readonly id: string; readonly level: number } | undefined {
+  list(number: OldNumber | null | undefined): { readonly id: string; readonly level: number } | undefined {
     if (!number) {
-      this.#last = undefined;
+      if (number === undefined) this.#last = undefined;
       return undefined;
     }
     if (number.level <= LEVELS) return this.#outlined(number);

@@ -15,7 +15,7 @@ import type { ObjectWriter } from './write-objects.ts';
 import type { Parts } from './write-file.ts';
 import { writeFooterDefaults, writeRoundTripLayout, writeRoundTripMap, writeRoundTripStyles, writeRoundTripTheme, writeRoundTripTiming } from './write-roundtrip.ts';
 import { colorsOn, writePageShapes, writeTag, type WriteDeck } from './write-shapes.ts';
-import { characterFields, paragraphFields, writeCharacterFields, writeNineFields, writeParagraphFields, type LevelFields, type StyleLook } from './write-style.ts';
+import { characterFields, differing, paragraphFields, writeCharacterFields, writeNineFields, writeParagraphFields, type LevelFields, type StyleLook } from './write-style.ts';
 import { writeShowInfo } from './transition.ts';
 
 // ---- text styles ----
@@ -37,8 +37,15 @@ export function baseOf(styles: readonly (ListStyle | undefined)[], look: StyleLo
 
 const NUMBERED = 5;                        // the kinds from this one on say for each level which it is
 
+// A level has all that the one above it has, and says only what is different: LibreOffice cannot read deeper ones that say
+// it all, as PowerPoint never writes them.
 export const writeMasterStyle = (kind: number, levels: Base): Uint8Array => writeRecord(T.TextMasterStyle, [
-  bytes('u2', levels.length), ...levels.flatMap(({ paragraph, character }, level) => [...(kind >= NUMBERED ? [bytes('u2', level)] : []), writeParagraphFields(paragraph), writeCharacterFields(character)]),
+  bytes('u2', levels.length), ...levels.flatMap(({ paragraph, character }, level) => {
+    const above = levels[level - 1];
+    return [
+      ...(kind >= NUMBERED ? [bytes('u2', level)] : []), writeParagraphFields(above ? differing(paragraph, above.paragraph) : paragraph), writeCharacterFields(above ? differing(character, above.character) : character),
+    ];
+  }),
 ], { instance: kind });
 
 // Numbers and pictures before paragraphs, where a style has them.
@@ -128,7 +135,8 @@ export function writeMasters(context: MasterContext): WrittenMasters {
     });
     const timing = master.timing && writeRoundTripTiming(master.timing, media, { write: (shape) => own.page.shapes.get(shape) ?? 0 });
     const id = add([
-      ...own.before, ...(master.headerFooter ? [writeFooterDefaults(master.headerFooter)] : []), timing, ...within.map(({ record }) => record), writeRecord(T.RoundTripOriginalMasterId, bytes('u4', number)), nameRecord(sheet),
+      ...own.before, ...(master.headerFooter ? [writeFooterDefaults(master.headerFooter)] : []), timing,
+      ...within.filter(({ layout }) => !addsTo(layout)).map(({ record }) => record), writeRecord(T.RoundTripOriginalMasterId, bytes('u4', number)), nameRecord(sheet),
     ]);
     for (const { id: layoutId, layout, number: instance, record, ids } of within) {
       const placeNumber = (placeholder: Placeholder): number | undefined => {

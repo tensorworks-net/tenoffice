@@ -119,8 +119,8 @@ export function addSubtotals(workbook: Workbook, selection: SheetSelection, opti
   const { by, columns, function: what = 'sum', header = true, replace = true, pages = false } = options;
   const { label = (group) => `${group} Total`, total = 'Grand Total' } = options;
   const { index, sheet, ranges } = selected(workbook, selection), whole = usedPart(sheet, ranges[0]!);
-  const isBlocked = whole && (tablesOf(sheet).some(({ range }) => intersection(range, whole)) || hasMerges(workbook, select(index, whole)));
-  if (!whole || isBlocked || !columns.length) return nothing(selection);
+  if (!whole || !columns.length || [by, ...columns].some((column) => !isIn(whole, whole.top, column))) return nothing(selection);
+  if (tablesOf(sheet).some(({ range }) => intersection(range, whole)) || hasMerges(workbook, select(index, whole))) return nothing(selection);
   const list = select(index, whole), start = replace ? removeSubtotals(workbook, list) : nothing(list);
   const base = applyAll(workbook, start.ops), range = selected(base, start.selection).ranges[0]!;
   const first = range.top + (header ? 1 : 0);

@@ -1,5 +1,6 @@
 // Styles: w:styles (§17.7).
 import { child, elements, xml, type XmlElement } from '../../core/package/xml.ts';
+import { WORD_DEFAULTS } from '../create.ts';
 import type { Settings, Style, StyleCondition, TableCondition, WordDocument } from '../model.ts';
 import { childProps, readCharacter, writeCharacter } from './character.ts';
 import { flag, ignored, isOn, property, readProps, text, value, words, writeChildren, type Codec, type Codecs, type Mutable } from './codec.ts';
@@ -63,7 +64,8 @@ export function readStyles(root: XmlElement | undefined, context: ReadContext): 
   }
   return {
     styles,
-    defaults: { character: childProps(child(defaults, 'w:rPrDefault') ?? NOTHING, context), paragraph: readParagraphProps(child(defaults, 'w:pPrDefault', 'w:pPr'), context) },
+    // Where a file says nothing at all Word has its own defaults; what is left out of others is as the standard has it.
+    defaults: defaults ? { character: childProps(child(defaults, 'w:rPrDefault') ?? NOTHING, context), paragraph: readParagraphProps(child(defaults, 'w:pPrDefault', 'w:pPr'), context) } : WORD_DEFAULTS,
     ...(latent && { latentStyles: keepRaw(latent, context) }),
   };
 }

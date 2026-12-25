@@ -47,9 +47,10 @@ export class DrawingWriter {
     };
   }
 
-  write = ({ drawing, anchor, margin }: InlineDrawing, writer: TextWriter): void => {
+  write = ({ drawing, anchor, margin, rule }: InlineDrawing, writer: TextWriter): void => {
     const { out } = writer, plain = drawing.type === 'object' && !drawing.data && !drawing.url && drawing.image ? { ...drawing, type: 'picture' as const, image: drawing.image } : drawing;
-    if (!anchor && plain.type === 'object') this.#object(plain, out);
+    if (rule) this.#rule(drawing, rule, out);
+    else if (!anchor && plain.type === 'object') this.#object(plain, out);
     else if (!anchor && 'image' in plain && plain.image && !('geometry' in plain && plain.geometry)) this.#inline(plain, plain.image, out);
     else this.#shape(plain, anchor ?? 'inline', margin, writer);
   };
@@ -82,6 +83,17 @@ export class DrawingWriter {
       + `\\picw${Math.round((width * 2540) / 1440)}\\pich${Math.round((height * 2540) / 1440)}\\picwgoal${width}\\pichgoal${height}\\${word}\n`);
     out.hex(content);
     out.add('}');
+  }
+
+  // A line across the column is a picture without a picture.
+  #rule(drawing: Drawing, { percent = 1, align }: NonNullable<InlineDrawing['rule']>, out: Output): void {
+    const { width = 0, height = 1.5 } = drawing.frame ?? {}, { fillColor = 0xa0a0a0 } = this.#properties(drawing, { x: 0, y: 0, width, height }).props;
+    out.add(`{\\pict{\\*\\picprop\\shplid${this.#next++}`);
+    this.#write({
+      shapeType: 1, fillColor, fFilled: true, fLine: false, ...(width ? { pctHR: 0 } : percent !== 1 && { pctHR: Math.round(percent * 1000) }), alignHR: ['left', 'center', 'right'].indexOf(align),
+      dxHeightHR: twips(height), ...(width && { dxWidthHR: twips(width) }), fStandardHR: true, fHorizRule: true,
+    }, undefined, out);
+    out.add(`}\\picscalex100\\picscaley100\\picwgoal${twips(width || 468 * percent)}\\pichgoal${twips(height)}\\wmetafile8}`);
   }
 
   // ---- embedded documents ----
@@ -172,8 +184,8 @@ export class DrawingWriter {
       out.add('}');
     }
     if (link) {
-      const { url, anchor } = link;
-      out.add(`{\\sp{\\sn pihlShape}{\\sv {\\*\\hl{\\hlfr }{\\hlsrc ${escapeRtf(url ?? '')}}{\\hlloc ${escapeRtf(anchor ?? '')}}}}}`);
+      const { url, anchor, tooltip } = link;
+      out.add(`{\\sp{\\sn pihlShape}{\\sv {\\*\\hl{\\hlfr }{\\hlsrc ${escapeRtf(url ?? '')}}{\\hlloc ${escapeRtf(anchor ?? '')}}}}}${tooltip ? `{\\sp{\\sn wzTooltip}{\\sv ${escapeRtf(tooltip)}}}` : ''}`);
     }
   }
 

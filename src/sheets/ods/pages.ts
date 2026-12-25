@@ -77,7 +77,7 @@ export class PageReader {
     }) as [readonly [number, number], readonly [number, number]];
     page.margins = { left: margin('left'), right: margin('right'), top: header[1], bottom: footer[1], header: header[0], footer: footer[0] };
 
-    const scale = percent(attributes['style:scale-to']), pages = integer(attributes['style:scale-to-pages']), wide = integer(attributes['style:scale-to-X']), high = integer(attributes['style:scale-to-Y']);
+    const scale = percent(attributes['style:scale-to']), pages = integer(attributes['style:scale-to-pages']), wide = integer(attributes['style:scale-to-X'] ?? attributes['loext:scale-to-X']), high = integer(attributes['style:scale-to-Y'] ?? attributes['loext:scale-to-Y']);
     if (scale !== undefined && scale > 0 && scale !== 1) page.scale = scale;
     if (pages) Object.assign(page, { fitWidth: 1, fitHeight: pages });
     if (wide || high) Object.assign(page, { fitWidth: wide ?? 0, fitHeight: high ?? 0 });

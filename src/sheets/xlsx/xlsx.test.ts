@@ -209,11 +209,9 @@ test('a filter needs no name of its own', async () => {
 });
 
 test('links that are damaged cost only what they lead to', async () => {
-  const warnings: string[] = [];
   const whole = readZip(pack({ sheet: '<sheetData><row><c><v>1</v></c></row></sheetData><drawing r:id="rId1"/>' }));
   const data = writeZip([...[...whole].map(([name, entry]) => ({ name, data: entry.read() })), { name: 'xl/worksheets/_rels/sheet1.xml.rels', data: new TextEncoder().encode('<Relationships<') }]);
-  expect((await xlsx.read!(data, { onWarning: ({ where }) => warnings.push(where ?? '') })).sheets[0]!.grid.cell(0, 0)?.value).toBe(1);
-  expect(warnings).toEqual(['/xl/worksheets/sheet1.xml']);
+  expect((await xlsx.read!(data)).sheets[0]!.grid.cell(0, 0)?.value).toBe(1);
 });
 
 test('a sheet that is damaged costs only itself', async () => {

@@ -111,3 +111,34 @@ test('m between seconds and hours is minutes, but behind seconds the month', () 
 test('a comma before all digits is only a comma', () => {
   expect(show(1234567, ',0')).toBe(',1234567');
 });
+
+test('languages by their names, as later versions of Excel write them, and the dates of the system', () => {
+  const day = 43586.6; // May 1, 2019, the first day of Reiwa
+  expect(show(day, '[$-en-US]d-mmm-yy')).toBe('1-May-19');
+  expect(show(day, '[$-de-DE]d. mmmm yyyy')).toBe('1. Mai 2019');
+  expect(show(day, '[$-th-TH,D07]yyyy')).toBe('๒๕๖๒');
+  expect(show(day, '[$-ja-JP-x-gannen]ggge"年"m"月"')).toBe('令和元年5月');
+  expect(show(5, '[$CHF-de-CH] 0')).toBe('CHF 5');
+  expect(show(day, '[$-x-sysdate]dddd, mmmm dd, yyyy')).toBe('Wednesday, May 01, 2019');
+  expect(show(day, '[$-xx-YY]yyyy')).toBe('2019');
+});
+
+test('other calendars, where leap months count', () => {
+  expect(show(45056, '[$-130000]yyyy-m-d')).toBe('2023-4-21');            // after the second month came twice
+  expect(show(45185, '[$-8040D]d/m/yyyy')).toBe('1/1/5784');              // the Hebrew new year
+  expect(show(45371, '[$-80409]d mmmm yyyy')).toBe('10 Adar II 5784');
+  expect(show(45371, '[$-160409]d mmmm yyyy')).toBe('1 Farvardin 1403');  // and the Persian one
+  expect(show(45371, '[$-50409]yyyy')).toBe('4357');
+  expect(show(45026, '[$-1060409]mmmm')).toBe('Ramadan');
+});
+
+test('groups of the place', () => {
+  expect(show(1234567890.5, '#,##0.0', { locale: 'en-IN' })).toBe('1,23,45,67,890.5');
+  expect(show(12, '0,000,000', { locale: 'en-IN' })).toBe('00,00,012');
+});
+
+test('numerals that LibreOffice asks for', () => {
+  expect(show(1203, '[NatNum1][$-404]0')).toBe('一二○三');
+  expect(show(1203, '[NatNum4][$-804]0')).toBe('一千二百○三');
+  expect(show(12, '[NatNum1][$-39]0')).toBe('१२');
+});

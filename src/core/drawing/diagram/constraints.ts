@@ -19,12 +19,14 @@ const isOf = ({ texts: [first], algorithm, point }: Box, wanted: string): boolea
   return about !== undefined && isType(about, wanted);
 };
 
-// Whether a box goes by the size of another that has been made smaller than its constraints say, and it has not.
+// Whether a box goes by the size of another that has been made smaller than its constraints say, and it has not. What is
+// said of the box around them, such as the space between them, becomes smaller with them.
 export const refersAcross = (box: Box): boolean => box.constraints.some(({ of, from }) => {
-  if (!from || from.who === 'self') return false;
+  if (!from || from.who === 'self' || of.who === 'self') return false;
   const source = chosen(box, from)[0];
-  return source !== undefined && source.shrunk !== 1 && chosen(box, of).some(({ shrunk }) => Math.abs(shrunk - source.shrunk) > 1e-6);
+  return source !== undefined && source.shrunk !== 1 && chosen(box, of).some((one) => isApart(source, one));
 });
+const isApart = (one: Box, other: Box): boolean => Math.abs(one.shrunk - other.shrunk) > 1e-6;
 
 // Left, right and middle follow from each other: along one side, the start, the end, the middle and the length.
 const SIDES: Readonly<Record<string, readonly [part: 'start' | 'end' | 'middle', start: string, end: string, middle: string, length: 'w' | 'h']>> = {
@@ -94,6 +96,13 @@ export function constrain(box: Box, only: (constraint: Constraint) => boolean = 
   }
 }
 
+// The innermost row that a box is in, within another.
+export function rowOf(box: Box, within: Box): Box | undefined {
+  let row = box.parent;
+  while (row && row !== within && row.algorithm !== 'lin') row = row.parent;
+  return row === within ? undefined : row;
+}
+
 function apply(box: Box, { type, of, from, relation, value, factor }: Constraint): void {
   const source = from && chosen(box, from)[0], base = !from ? value : source ? valueOf(source, from.type) : box.absent.get(`${from.name} ${from.type}`);
   if (base === undefined) return;
@@ -105,9 +114,9 @@ function apply(box: Box, { type, of, from, relation, value, factor }: Constraint
   if (!targets.length && of.name) box.absent.set(`${of.name} ${type}`, full);
   for (const target of targets) {
     // What a box says that is no row itself, of those in a row in it, becomes smaller with that row.
-    const row = target.parent, isInRow = row !== undefined && row !== box && row.algorithm === 'lin' && owner !== undefined && owner.algorithm !== 'lin' && source?.parent !== row;
+    const row = rowOf(target, box), isInRow = row !== undefined && owner !== undefined && owner.algorithm !== 'lin' && (!source || rowOf(source, box) !== row);
     const inRow = !isInRow ? 1 : isAcross ? row.scaleX : DOWN.has(along) ? row.scaleY : 1;
-    const result = full * inRow * (from && from.who !== 'self' && source ? source.shrunk / target.shrunk : 1);
+    const result = full * inRow * (from && from.who !== 'self' && of.who !== 'self' && source && isApart(source, target) ? source.shrunk : 1);
     const has = target.values.get(type), said = target.said.get(type), length = type === 'w' || type === 'h' ? type : undefined;
     if (said !== undefined) { target.values.set(type, said); continue; }
     // One without a value says that there is one, and leaves it to others to say more.

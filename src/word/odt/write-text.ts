@@ -14,6 +14,7 @@ import { frameStyle } from '../../core/odf/shapes-write.ts';
 import { writeAnchor } from './anchors.ts';
 import { dropCapOf } from './drop-caps.ts';
 import { deletionOf, sameRevision } from './write-changes.ts';
+import { isOnlyEnd } from './ends.ts';
 import type { OdtTarget } from './write-context.ts';
 import { findIndex, writeIndex } from './write-indexes.ts';
 import { InlineWriter, without } from './write-inline.ts';
@@ -44,7 +45,8 @@ export class TextWriter {
   write(blocks: readonly Block[], first?: FirstBlock): XmlElement[] {
     this.#out = [];
     this.#first = first;
-    this.#blocks(splitBreaks(blocks));
+    const last = blocks.findLastIndex(({ type }) => type !== 'controlEnd'), ending = blocks[last];
+    this.#blocks(splitBreaks(last > 0 && isParagraph(ending) && isOnlyEnd(ending) ? blocks.filter((block) => block !== ending) : blocks));
     if (this.#waiting.length) this.#paragraph([paragraph('', { spaceBefore: 0, spaceAfter: 0 })]);
     this.#between();
     return this.#out;
@@ -118,17 +120,21 @@ export class TextWriter {
     return end + 1;
   }
 
+  // What the element says is for the first of the chain. The last one deleted, among the changes, says it for the rest.
   #paragraph(chain: readonly Paragraph[], extras: ParagraphExtras = {}): void {
-    const { look, changes } = this.#target, block = chain.at(-1)!, first = this.#takeFirst(), { pageBreakBefore } = block.props, column = startsColumn(block);
-    const breaks = first.attributes ? {} : { 'fo:break-before': column ? 'column' : pageBreakBefore || chain[0]!.props.pageBreakBefore ? 'page' : pageBreakBefore === false ? 'auto' : undefined };
-    const written = look.paragraph(block, { ...extras, ...first, place: this.#place, tabs: this.#positioned(chain), paragraph: { ...breaks, ...first.paragraph } }), { mark = {} } = block;
+    const { look, changes } = this.#target, block = chain[0]!, first = this.#takeFirst(), { mark = {} } = chain.at(-1)!;
+    const looks = chain.map((one, i): WrittenParagraph => {
+      const { pageBreakBefore } = one.props, breaks = i === 0 && first.attributes ? {} : { 'fo:break-before': startsColumn(one) ? 'column' : pageBreakBefore ? 'page' : pageBreakBefore === false ? 'auto' : undefined };
+      return look.paragraph(one, { ...(i === 0 && { ...extras, ...first }), place: this.#place, inShape: this.#target.inShape, tabs: this.#positioned(one), paragraph: { ...breaks, ...(i === 0 && first.paragraph) } });
+    });
+    const written = looks[0]!;
     const waiting = this.#waiting;
     this.#waiting = [];
     const nodes = [...waiting];
     const { name, attributes, list } = this.#kindOf(block, written);
-    this.#content(chain, written, nodes);
+    this.#content(chain, looks, nodes);
     nodes.push(...changes.enter({ ...(mark.inserted && { inserted: mark.inserted }), ...(mark.movedTo && { movedTo: mark.movedTo }) }));
-    const element = xml(name, { 'text:style-name': written.style, ...attributes, 'loext:marker-style-name': look.mark(mark, written) }, nodes);
+    const element = xml(name, { 'text:style-name': written.style, ...attributes, 'loext:marker-style-name': look.mark(mark, looks.at(-1)!) }, nodes);
     const done = list ? this.#nest.add(list, element) : this.#nest.end();
     if (done) this.#out.push(done);
     if (!list) this.#out.push(element);
@@ -151,8 +157,8 @@ export class TextWriter {
   }
 
   // Tabs that find their place by themselves become usual ones, with stops where they would go.
-  #positioned(chain: readonly Paragraph[]): readonly TabStop[] | undefined {
-    const tabs = chain.flatMap(({ content }) => content.flatMap(({ embed }) => (embed?.type === 'positionedTab' ? [embed as PositionedTab] : []))), { room } = this.#target;
+  #positioned({ content }: Paragraph): readonly TabStop[] | undefined {
+    const tabs = content.flatMap(({ embed }) => (embed?.type === 'positionedTab' ? [embed as PositionedTab] : [])), { room } = this.#target;
     const places = { left: 0, center: room / 2, right: room } as const, found = new Map(tabs.map(({ align, leader }): [number, TabStop] => {
       const at = round(places[align], 2);
       return [at, { at, align: ({ left: 'start', center: 'center', right: 'end' } as const)[align], ...(leader && leader !== 'none' && { leader: leader as NonNullable<TabStop['leader']> }) }];
@@ -163,9 +169,9 @@ export class TextWriter {
   #inline = (content: readonly Inline[], look: WrittenParagraph, after: readonly XmlNode[] = []): XmlNode[] => new InlineWriter(this.#target, look, writeStory).write(content, after);
 
   // The text of one paragraph, or of all that is left of several, with marks where some was deleted.
-  #content(chain: readonly Paragraph[], look: WrittenParagraph, nodes: XmlNode[]): void {
+  #content(chain: readonly Paragraph[], looks: readonly WrittenParagraph[], nodes: XmlNode[]): void {
     const { changes } = this.#target;
-    let kept: Inline[] = [], gone: { readonly like: Inline['props']; readonly paragraphs: { readonly block: Paragraph; readonly content: Inline[] }[] } | undefined;
+    let kept: Inline[] = [], look = looks[0]!, gone: { readonly like: Inline['props']; readonly paragraphs: GoneParagraph[] } | undefined;
     const flushKept = (): void => {
       if (kept.length) nodes.push(...this.#inline(kept, look, nodes));
       kept = [];
@@ -176,17 +182,17 @@ export class TextWriter {
       gone = undefined;
       nodes.push(...changes.enter(like), changes.deletion(deletionOf(like)!, changes.aside(() => this.#deleted(paragraphs))));
     };
-    const remove = (props: Inline['props'], block: Paragraph, inlines: readonly Inline[]): void => {
+    const remove = (props: Inline['props'], inlines: readonly Inline[], block: Paragraph): void => {
       flushKept();
       if (gone && !(sameRevision(deletionOf(gone.like), deletionOf(props)) && sameRevision(gone.like.inserted, props.inserted))) flushGone();
-      gone ??= { like: props, paragraphs: [{ block, content: [] }] };
+      gone ??= { like: props, paragraphs: [{ block, look, content: [] }] };
       gone.paragraphs.at(-1)!.content.push(...inlines);
     };
     for (const [i, block] of chain.entries()) {
       const { content, mark = {} } = block;
       for (let j = 0; j < content.length;) {
         const inline = content[j]!, end = endOf(content, j), part = content.slice(j, end);
-        if (part.every(({ props }) => deletionOf(props))) remove(inline.props, block, part);
+        if (part.every(({ props }) => deletionOf(props))) remove(inline.props, part, block);
         else {
           if (inline.text !== undefined || !isMark(inline)) flushGone();
           kept.push(...(part.length > 1 ? part.filter(({ props }) => !deletionOf(props)) : part));
@@ -194,17 +200,17 @@ export class TextWriter {
         j = end;
       }
       if (i === chain.length - 1) break;
-      remove(mark, block, []);
-      gone!.paragraphs.push({ block: chain[i + 1]!, content: [] });
+      remove(mark, [], block);
+      look = looks[i + 1]!;
+      gone!.paragraphs.push({ block: chain[i + 1]!, look, content: [] });
     }
     flushGone();
     flushKept();
   }
-  #deleted(paragraphs: readonly { readonly block: Paragraph; readonly content: readonly Inline[] }[]): XmlElement[] {
+  #deleted(paragraphs: readonly GoneParagraph[]): XmlElement[] {
     const nest = new ListNest(this.#target.numbering, this.#listId), out: (XmlElement | undefined)[] = [];
-    for (const { block, content } of paragraphs) {
-      const plain = { ...block, content: content.map((inline) => ({ ...inline, props: unmarked(inline.props) })), mark: unmarked(block.mark ?? {}) }, written = this.#target.look.paragraph(plain, { place: this.#place });
-      const { name, attributes, list } = this.#kindOf(plain, written), element = xml(name, { 'text:style-name': written.style, ...attributes }, this.#inline(plain.content, written));
+    for (const { block, look, content } of paragraphs) {
+      const { name, attributes, list } = this.#kindOf(block, look), element = xml(name, { 'text:style-name': look.style, ...attributes }, this.#inline(content.map((inline) => ({ ...inline, props: unmarked(inline.props) })), look));
       out.push(...(list ? [nest.add(list, element)] : [nest.end(), element]));
     }
     return [...out, nest.end()].filter((element) => element !== undefined);
@@ -273,6 +279,8 @@ export class TextWriter {
 }
 
 const NOWHERE: Place = Object.freeze({});
+
+interface GoneParagraph { readonly block: Paragraph; readonly look: WrittenParagraph; readonly content: Inline[] }
 
 const unmarked = <T extends Inline['props']>({ inserted: _, deleted: __, movedFrom: ___, movedTo: ____, formatChange: _____, ...props }: T): Inline['props'] => props;
 const isMark = ({ embed }: Inline): boolean => /^(bookmark|comment|permission)/.test(embed?.type ?? '');

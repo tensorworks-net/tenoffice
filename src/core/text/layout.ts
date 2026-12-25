@@ -32,7 +32,9 @@ export interface TextStyle {
   readonly background?: Paint;             // highlight or shading
   readonly border?: BorderLine & { readonly paint: Paint };
   readonly caps?: 'small' | 'all';
-  readonly shift?: { readonly raise: number; readonly scale: number }; // super- and subscript: points up, and size as a fraction
+  // Super- and subscript: points up, and size as a fraction. With `withinLine` no further up than to where the letters would
+  // reach at their full size, so that the line does not become higher.
+  readonly shift?: { readonly raise: number; readonly scale: number; readonly withinLine?: boolean };
   readonly spacing?: number;
   readonly scale?: number;
   readonly kerning?: boolean;              // default true
@@ -48,14 +50,26 @@ export interface TextStyle {
 export type LayoutInline =
   | { readonly text: string; readonly style: TextStyle; readonly hidden?: boolean } // hidden: not shown, but counted
   // An object that takes up room in the line. It stands on the baseline, `descent` below it. Its scene starts at its top left.
+  // With `pieces` these are laid out in its place, and a line may end between them; `rtl` says which way they go.
   | { readonly embed: Embed; readonly style: TextStyle; readonly width: number; readonly ascent: number; readonly descent: number;
-    readonly scene?: Scene }
+    readonly scene?: Scene; readonly pieces?: readonly ObjectPiece[]; readonly rtl?: boolean }
   // Text that is not in the document and counts as the one object it comes from: a field's result, a note's number.
   | { readonly embed: Embed; readonly style: TextStyle; readonly shows: string }
   // A tab that goes to a place of its own, whatever the tab stops: Word's w:ptab. `at` is from the edge of the text area.
   | { readonly embed: Embed; readonly style: TextStyle; readonly tab: TabStop }
   // One that takes no room, but keeps its place in the count of characters: a bookmark, a floating picture's anchor.
   | { readonly embed: Embed; readonly style: TextStyle };
+
+// A part of an object that may be in several lines, such as a long formula. The parts share its place in the count of
+// characters: the second of three is from a third of it to two thirds, and so may a line begin or end there.
+export interface ObjectPiece {
+  readonly width: number;
+  readonly ascent: number;
+  readonly descent: number;
+  readonly scene?: Scene;
+  readonly gap?: number;                   // before it, unless a line begins with it
+  readonly breaks?: boolean;               // the line ends after it
+}
 
 export interface LayoutParagraph {
   readonly inlines: readonly LayoutInline[];

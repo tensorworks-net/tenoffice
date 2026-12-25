@@ -32,6 +32,7 @@ export class CellReader {
   #row = 0;
   #usualHeight = 0;                        // of rows, in twentieths of a point
   #cellMetadata: number | undefined;
+  #table: DataTable | undefined;
   #valueMetadata: number | undefined;
   #damaged = 0;                            // formulas
   #lost = 0;                               // cells
@@ -96,6 +97,7 @@ export class CellReader {
         this.#formula(records, isUnknown ? undefined : text, reader.at);
         break;
       }
+      case RECORD.Table: this.#table = readTable(records.reader()); break; // of the cell that follows, whose value is there as any other
       case RECORD.CellMeta: this.#cellMetadata = view.getUint32(at, true); break;
       case RECORD.ValueMeta: this.#valueMetadata = view.getUint32(at, true); break;
     }
@@ -106,6 +108,10 @@ export class CellReader {
     if (format) cell.format = format;
     else if (cell.value === undefined && cell.formula === undefined && !cell.table && (this.#run?.info.format || this.#formattedColumns.some(([from, to]) => column >= from && column <= to))) cell.format = PLAIN;
     if (look & 0x1000000) cell.phonetic = true;
+    if (this.#table) {
+      cell.table = this.#table;
+      this.#table = undefined;
+    }
     if (this.#cellMetadata !== undefined || this.#valueMetadata !== undefined) this.#addMetadata(cell);
     this.#sink.grid.cell(this.#row, column, cell);
   }
@@ -139,12 +145,9 @@ export class CellReader {
         records.move();
         this.#text(cell, records.data, formulaAt(records, records.at + 17), column, false);
         if (cell.formula !== undefined) cell.array = rangeName(readRange(records.reader()));
-      } else if (next === RECORD.Table) {
-        records.move();
-        cell.table = readTable(records.reader());
       } else break;
     }
-    if (cell.formula === undefined && !cell.table) {
+    if (cell.formula === undefined) {
       if (token === SHARED_OR_ARRAY) {
         shared ??= this.#shared.get(view.getUint32(start + 1, true) * 0x4000 + (behind + 4 <= end ? view.getUint32(behind, true) : column));
         if (shared) this.#text(cell, data, shared, column, true);

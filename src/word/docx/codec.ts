@@ -13,6 +13,9 @@ export interface Codec<P> {
 // By the name of the element. The entry '*' is where elements go that the table does not know.
 export type Codecs<P> = Readonly<Record<string, Codec<P> | null>>;
 
+// What a table has for a name out of a file, which may be 'constructor'.
+export const entry = <T>(table: Readonly<Record<string, T>>, name: string): T | undefined => (Object.hasOwn(table, name) ? table[name] : undefined);
+
 type KeysOf<P, V> = { [K in keyof P]-?: NonNullable<P[K]> extends V ? K : never }[keyof P];
 
 // A property that is the whole of its element.
@@ -67,7 +70,7 @@ export function words<T extends string>(table: Readonly<Record<string, T>>): Wor
   const back = new Map<T, string>();
   for (const word in table) if (!back.has(table[word]!)) back.set(table[word]!, word);
   return {
-    read: (word) => (word !== undefined && Object.hasOwn(table, word) ? table[word] : undefined),
+    read: (word) => (word === undefined ? undefined : entry(table, word)),
     write: (meaning) => (meaning === undefined ? undefined : back.get(meaning)),
     entries: Object.entries(table),
   };
@@ -84,8 +87,8 @@ export const STANDARD = /^(w|wp|wps|wpg|wpc|a|pic|c|dgm|v|o|m|r|mc):(?!Alternate
 
 export function readProps<P extends { readonly extra?: string }>(element: XmlElement | undefined, codecs: Codecs<P>, context: ReadContext): P {
   const props = {} as Mutable<P>, kept: { readonly place: number; readonly xml: string }[] = [], place = placeIn(codecs as Codecs<never>);
-  for (const child of elements(element)) {
-    const codec = codecs[child.name];
+  for (const child of once(element, codecs)) {
+    const codec = entry(codecs, child.name);
     if (codec) codec.read(child, props, context);
     // The tables have all there is of the standard's own: anything else of that makes Word refuse the file.
     else if (codec === null || !STANDARD.test(child.name)) kept.push({ place: place(child), xml: keepRaw(child, context) });
@@ -93,6 +96,43 @@ export function readProps<P extends { readonly extra?: string }>(element: XmlEle
   const extra = kept.sort((a, b) => a.place - b.place).map(({ xml: text }) => text).join('');
   if (extra) (props as { extra?: string }).extra = (props.extra ?? '') + extra;
   return props;
+}
+
+// ---- elements that are there twice ----
+
+// Word reads a file from front to back and sets properties as it meets them, so what is said twice is not wrong: the second
+// adds to the first and replaces what both say. These do not count as twice, they are lists.
+const LISTED: ReadonlySet<string> = new Set([
+  'w:tab', 'w:col', 'w:headerReference', 'w:footerReference', 'w:tblStylePr', 'w:gridCol', 'w:lvl', 'w:lvlOverride', 'w:activeWritingStyle', 'w:attachedSchema', 'w:smartTagType', 'w:docVar',
+  'w:listItem', 'w:listEntry', 'w:footnote', 'w:endnote', 'w:compatSetting', 'w:rsid', 'w:sig',
+]);
+
+function once(element: XmlElement | undefined, codecs: Codecs<never>): readonly XmlElement[] {
+  const found: XmlElement[] = [];
+  for (const child of elements(element)) {
+    const twin = entry(codecs, child.name) === undefined || LISTED.has(child.name) ? -1 : found.findIndex(({ name }) => name === child.name);
+    if (twin < 0) found.push(child);
+    else found[twin] = merged(found[twin]!, child);
+  }
+  return found;
+}
+
+function merged(first: XmlElement, second: XmlElement): XmlElement {
+  if (OFF.has(first.attributes['w:val'] ?? '') && !Object.keys(second.attributes).length) return second; // <w:b w:val="0"/><w:b/>
+  const children = [...first.children];
+  for (const child of second.children) {
+    const twin = !isElement(child) || LISTED.has(child.name) ? -1 : children.findIndex((node) => isElement(node) && node.name === child.name);
+    if (twin < 0) children.push(child);
+    else children[twin] = merged(children[twin] as XmlElement, child as XmlElement);
+  }
+  return { name: first.name, attributes: { ...first.attributes, ...second.attributes }, children };
+}
+
+// The one child of that name, whatever the number of elements that say what it is.
+export function single(parent: XmlElement | undefined, name: string): XmlElement | undefined {
+  let found: XmlElement | undefined;
+  if (parent) for (const node of parent.children) if (isElement(node) && node.name === name) found = found ? merged(found, node) : node;
+  return found;
 }
 
 // Where the schema wants an element.

@@ -30,12 +30,15 @@ export interface WrittenText {
 // Neighbors that say the same become one.
 class Spans {
   readonly #spans: { length: number; readonly key: string; readonly data: Uint8Array }[] = [];
+  #parted = false;
 
   add(length: number, data: Uint8Array): void {
     const key = data.join(), last = this.#spans.at(-1);
-    if (last?.key === key) last.length += length;
+    if (last?.key === key && !this.#parted) last.length += length;
     else if (length) this.#spans.push({ length, key, data });
+    if (length) this.#parted = false;
   }
+  part(): void { this.#parted = true; }    // what comes next is by itself
   write(): Uint8Array { return concat(this.#spans.flatMap(({ length, data }) => [bytes('u4', length), data])); }
 }
 
@@ -65,8 +68,10 @@ export function writeText(text: RichText, look: TextLook): WrittenText {
       const at = characters.length, mark = embed && markOf(embed, at), shown = mark ? '*' : words ?? plainOf(embed);
       if (mark) marks.push(mark);
       characters += shown.replace(/[\r\n\f\x0e]/g, '\v');
-      add(shown.length, props);
       const link = props.link && shown && look.link(props.link);
+      if (link) runs.part();
+      add(shown.length, props);
+      if (link) runs.part(); // LibreOffice lets the link go on as far as the run does
       if (link) links.push(link, writeRecord(T.TextInteractive, bytes('i4', at, characters.length)));
     }
     ends.push(characters.length);

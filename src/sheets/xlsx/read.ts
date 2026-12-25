@@ -13,6 +13,7 @@ import { builtinCode } from '../number/builtin.ts';
 import type { CalculationSettings, CellValue, DefinedName, ExternalBook, PivotCache, Sheet, Workbook } from '../model.ts';
 import { rangeName, parseRange } from '../refs.ts';
 import { readSheet as readCells, type CellSink } from './cells.ts';
+import { BAGS, readBags } from './checkboxes.ts';
 import { readPeople } from './comments.ts';
 import { keepText, leftover, type Known } from './extra.ts';
 import { readExternal } from './externals.ts';
@@ -58,7 +59,7 @@ const KNOWN: Known = {
 };
 // Relationships of the workbook that lead to what the model has, or to what is stale once anything changes.
 const MODELED: ReadonlySet<string> = new Set([
-  ...Object.values(SHEETS).map(({ relationship }) => relationship), 'xlIntlMacrosheet', 'styles', 'theme', 'sharedStrings', 'calcChain', 'pivotCacheDefinition', 'externalLink', 'person', 'revisionHeaders', 'usernames', 'sheetMetadata',
+  ...Object.values(SHEETS).map(({ relationship }) => relationship), 'xlIntlMacrosheet', 'styles', 'theme', 'sharedStrings', 'calcChain', 'pivotCacheDefinition', 'externalLink', 'person', 'revisionHeaders', 'usernames', 'sheetMetadata', BAGS.relationship,
 ]);
 const MODELED_BY_FILE: ReadonlySet<string> = new Set(['officeDocument', ...PROPERTY_RELATIONSHIPS, 'origin']); // origin: of signatures, which a change breaks
 const SHEET_TYPES = new Map<string, NonNullable<Sheet['type']>>([['xlIntlMacrosheet', 'macro'], ...Object.entries(SHEETS).map(([type, { relationship }]) => [relationship, type as NonNullable<Sheet['type']>] as const)]);
@@ -97,7 +98,7 @@ export function readPackage(file: Package, options: ReadOptions = {}, source: Pa
   const drawing: ReadContext = { package: file, source: part, media, warn, keep: (name) => { if (MEDIA.test(file.type(name))) media.add(name); else keeper.part(name); } };
 
   // What the sheets share
-  const styles = readStyles(load('formats', file.related(part, 'styles')));
+  const styles = readStyles(load('formats', file.related(part, 'styles')), readBags(load('boxes to tick', file.related(part, BAGS.relationship))));
   const stringsPart = file.related(part, 'sharedStrings'), { strings, phonetics } = (stringsPart && attempt('texts', stringsPart, () => readStrings(file, stringsPart, source))) || { strings: [], phonetics: new Map<number, string>() };
   const metadataPart = file.related(part, 'sheetMetadata'), metadataRoot = load('metadata', metadataPart), metadata = readMetadata(metadataRoot);
   const errors = metadata.hasMore ? readErrors(metadataRoot, load('values', file.related(part, 'rdRichValue')), load('values', file.related(part, 'rdRichValueStructure'))) : undefined;

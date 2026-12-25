@@ -87,13 +87,15 @@ const AXES: Readonly<Record<string, (point: Point) => readonly Point[]>> = {
 };
 
 // The points that the attributes of a forEach, a presOf or an if lead to: one step after the other.
-export function select(from: Point, { axis = 'none', ptType = 'all', cnt = '0', st = '1', step = '1', hideLastTrans = '1' }: Readonly<Record<string, string>>): Point[] {
-  const [axes, types, counts, starts, steps, hides] = [axis, ptType, cnt, st, step, hideLastTrans].map((list) => list.trim().split(/\s+/)) as [string[], string[], string[], string[], string[], string[]];
+export function select(from: Point, attributes: Readonly<Record<string, string>>): Point[] {
+  const { axis = 'none', ptType = 'all', cnt = '0', st = '1', step = '1', hideLastTrans = '1' } = attributes, listed = (list: string): string[] => list.trim().split(/\s+/);
+  const axes = listed(axis), types = listed(ptType), counts = listed(cnt), starts = listed(st), steps = listed(step), hides = listed(hideLastTrans);
   return axes.reduce<Point[]>((points, name, i) => {
     const wanted = types[i] ?? 'all', hidesLast = !['0', 'false'].includes(hides[i] ?? hides[0]!);
     const start = Number(starts[i] ?? 1), count = Number(counts[i] ?? 0) || Infinity, by = Number(steps[i] ?? 1) || 1;
     return points.flatMap((point) => {
-      const found = (AXES[name]?.(point) ?? []).filter((one) => isType(one, wanted) && !(hidesLast && one.type === 'sibTrans' && siblings(one).at(-1) === one)), result: Point[] = [];
+      const isHidden = (one: Point): boolean => hidesLast && one.type === 'sibTrans' && siblings(one).at(-1) === one;
+      const found = (AXES[name]?.(point) ?? []).filter((one) => isType(one, wanted) && !isHidden(one)), result: Point[] = [];
       for (let at = start < 0 ? found.length + start : start - 1; at >= 0 && at < found.length && result.length < count; at += by) result.push(found[at]!);
       return result;
     });

@@ -14,6 +14,7 @@ import { extension, leftover, type Known } from './extra.ts';
 import { flagOn, readColor, readFields, unescape, type Fields } from './fields.ts';
 import { readFilter, readSort } from './filters.ts';
 import { sheetPart, tablePart } from './names.ts';
+import { readHeaderPictures } from './header-pictures.ts';
 import { knownOfPage, readPage } from './page.ts';
 import { readPivotTable } from './pivots.ts';
 import type { PartSource } from './read.ts';
@@ -94,10 +95,13 @@ export function readSheet(basics: Basics, part: string, context: SheetContext): 
   });
   const background = readTarget(attribute(child(root, 'x:picture'), 'r:id'), drawing).media;
 
+  const picturesPart = ofReference(child(root, 'x:legacyDrawingHF')), picturesVml = picturesPart === undefined ? undefined : attempt('pictures of headers', picturesPart, () => { const data = file.data(picturesPart); return data && parseVml(decodeXml(data)); });
+  const pictures = picturesPart === undefined ? undefined : readHeaderPictures(picturesVml, (id) => readTarget(id, forPart(drawing, picturesPart)).media);
+
   // Of the VML stays what is there beside notes, which are written anew
   const otherVml = vml && withoutNotes(vml), keepsVml = vmlPart !== undefined && (!vml || otherVml !== undefined);
   const rest = leftover(firstViewOnly(root), {
-    ...KNOWN, children: { ...KNOWN.children, ...knownOfPage(root), ...(protection && { 'x:sheetProtection': true }), ...(!keepsVml && { 'x:legacyDrawing': true }) },
+    ...KNOWN, children: { ...KNOWN.children, ...knownOfPage(root), ...(protection && { 'x:sheetProtection': true }), ...(!keepsVml && { 'x:legacyDrawing': true }), ...(pictures && { 'x:legacyDrawingHF': true }) },
   });
   const extra = rest && keeper.keep(rest, part), keptVml = vmlPart === undefined ? undefined : keeper.parts[vmlPart];
   if (keptVml && otherVml) keeper.parts[vmlPart!] = { ...keptVml, data: new TextEncoder().encode(writeVml(otherVml)) };
@@ -110,7 +114,7 @@ export function readSheet(basics: Basics, part: string, context: SheetContext): 
     ...(merges.length && { merges }), ...(conditions.length && { conditions }), ...(validations.length && { validations }), ...(filter && { filter }), ...(sort && { sort }),
     ...(tables.length && { tables }), ...(links.length && { links }), ...(comments.length && { comments }), ...(drawings.length && { drawings }), ...(sparklines.length && { sparklines }),
     ...(pivots.length && { pivots }), ...(Object.keys(outline).length && { outline }), ...(protection && { protection }), ...(protectedRanges && { protectedRanges }), ...(ignoredErrors && { ignoredErrors }),
-    ...(page && { page }), ...(background !== undefined && { background }), ...(code && { code }), ...(extra && { extra }),
+    ...((page || pictures) && { page: { ...page, ...(pictures && { headerFooter: { ...page?.headerFooter, pictures } }) } }), ...(background !== undefined && { background }), ...(code && { code }), ...(extra && { extra }),
   };
 }
 

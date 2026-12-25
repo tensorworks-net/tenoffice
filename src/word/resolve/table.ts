@@ -36,12 +36,14 @@ export function resolveTable(document: WordDocument, table: Table, around: Place
 }
 
 const DEFAULT_MARGINS: Required<CellMargins> = { top: 0, bottom: 0, start: 5.4, end: 5.4 };
+// In a document without any style for tables Word has them like this.
+const UNSTYLED: TableProps = { cellMargins: { top: 0, bottom: 0, start: 0.5, end: 0.5 }, indent: 0.5 };
 
 function resolve(sheet: StyleSheet, table: Table, around: Place): ResolvedTable {
   const id = table.props.style !== undefined && sheet.chain(table.props.style).length ? table.props.style : sheet.tableStyle;
-  const style: TableStyle = sheet.table(id) ?? { conditions: {} };
+  const known = sheet.table(id), style: TableStyle = known ?? { conditions: {} };
   const { conditions: _, ...whole } = style;
-  const base = mergeTable({ cellMargins: DEFAULT_MARGINS }, mergeTable(whole.table ?? NONE, style.conditions.whole?.table));
+  const base = mergeTable(known ? { cellMargins: DEFAULT_MARGINS } : UNSTYLED, mergeTable(whole.table ?? NONE, style.conditions.whole?.table));
   const props = mergeTable(base, table.props);
   const grid = positions(table);
   const columns = Math.max(table.columns.length, ...grid.map((cells) => cells.at(-1)?.end ?? 0));

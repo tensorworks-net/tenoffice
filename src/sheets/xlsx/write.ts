@@ -9,17 +9,19 @@ import { Package } from '../../core/package/opc.ts';
 import { restoreElement } from '../../core/package/references.ts';
 import { child, isElement, parseXml, serialize, writeXml, xml, type XmlElement, type XmlNode } from '../../core/package/xml.ts';
 import type { RichText } from '../../core/text/text.ts';
-import type { DefinedName, PivotTable, Sheet, Workbook } from '../model.ts';
+import type { DefinedName, ErrorCode, PivotTable, Sheet, Workbook } from '../model.ts';
 import { areaName, areaOf, parseRange } from '../refs.ts';
 import { writeRows, type CellSource } from './cells.ts';
+import { BAGS, writeBags } from './checkboxes.ts';
 import { writePeople } from './comments.ts';
 import { mergeExtra, parseExtra, sorted } from './extra.ts';
 import { writeExternal } from './externals.ts';
 import { escape, escapeInline, writeFields } from './fields.ts';
 import { writeFormula } from './formula.ts';
-import { withDynamic } from './metadata.ts';
+import { readErrors, RICH_PARTS, withDynamic, withErrors } from './metadata.ts';
 import { cachePart, PEOPLE_URI, SHEETS, sheetPart, TYPES, WORKBOOK } from './names.ts';
-import { writePivotCache } from './pivots.ts';
+import { fieldNames, newPivotCache } from './pivot-new.ts';
+import { sourceElement, writePivotCache } from './pivots.ts';
 import { CALCULATION, FILTER_NAME, NAME, PROTECTION } from './read.ts';
 import { writeSheet } from './sheet-write.ts';
 import { writeText } from './strings.ts';
@@ -91,7 +93,19 @@ export function writePackage(workbook: Workbook, { type, macros, onWarning }: Wr
   let count = 0;
   const metadataPart = Object.entries(kept).find(([, { type: kind }]) => kind.includes('heetMetadata'))?.[0];
   let dynamic: ReturnType<typeof withDynamic> | undefined;
+  // Errors that came later than the format have an entry in the metadata: one that the file had, or a new one in a file without any
+  const newErrors: ErrorCode[] = [], partOfKind = (kind: string): XmlElement | undefined => { const name = Object.entries(kept).find(([, { type: one }]) => one.endsWith(kind))?.[0]; return name === undefined ? undefined : file.xml(name); };
+  const knownErrors = metadataPart === undefined ? undefined : readErrors(file.xml(metadataPart), partOfKind('rdrichvalue+xml'), partOfKind('rdrichvaluestructure+xml'));
+  const valueIndex = (error: ErrorCode | undefined, mark: number | undefined): number | undefined => {
+    const marked = mark === undefined ? undefined : knownErrors?.get(mark);
+    if (knownErrors && mark !== undefined && (marked === undefined || marked === error)) return mark; // of something else than an error, or as it was
+    if (error === undefined) return undefined;
+    if (knownErrors) return [...knownErrors].find(([, known]) => known === error)?.[0];
+    const at = newErrors.indexOf(error);
+    return at < 0 ? newErrors.push(error) : at + 1;
+  };
   const cells: Omit<CellSource, 'grid' | 'tableAt'> = {
+    ...(extension === 'xml' && { valueIndex }),
     formatIndex: (format) => styles.format(format),
     stringIndex(value, phonetics) {
       count++;
@@ -114,16 +128,17 @@ export function writePackage(workbook: Workbook, { type, macros, onWarning }: Wr
   const sheetIds = sheets.map((sheet) => { const { relationship, uri } = SHEETS[sheet.type ?? 'worksheet']; return file.relate(workbookPart, relationship, partOf(sheet), uri ? { uri } : {}); });
   const caches = cacheKeys.flatMap((key) => {
     const cache = workbook.pivotCaches![key]!, number = cacheNumbers.get(key)!, part = cachePart(number, extension), records = `/xl/pivotCache/pivotCacheRecords${number}.${extension}`;
-    const recordsId = cache.records === undefined ? undefined : file.relate(part, 'pivotCacheRecords', records), element = writePivotCache(cache, recordsId, restore(cache.xml, part));
+    const recordsId = cache.records === undefined ? undefined : file.relate(part, 'pivotCacheRecords', records), names = fieldNames(cache, workbook);
+    const place = sourceElement(cache.source), element = writePivotCache(cache, recordsId, restore(cache.xml, part)) ?? (place && names.length ? newPivotCache(cache, names, place) : undefined);
     if (!element) return [];
     if (cache.records !== undefined) {
       if (extension === 'xml') file.set(records, TYPES.pivotRecords, cache.records);
       else target.put(file, records, TYPES.pivotRecords, parseXml(cache.records));
     }
-    return [{ key, number, part, id: relate(part, 'pivotCacheDefinition', TYPES.pivotCache, element) }];
+    return [{ key, number, part, cache, names, id: relate(part, 'pivotCacheDefinition', TYPES.pivotCache, element) }];
   });
   let pivots = 0;
-  const pivot = ({ cache }: PivotTable) => { const found = caches.find(({ key }) => key === cache); return found && { cacheId: found.number, cachePart: found.part, part: `/xl/pivotTables/pivotTable${++pivots}.${extension}` }; };
+  const pivot = ({ cache }: PivotTable) => { const found = caches.find(({ key }) => key === cache); return found && { cacheId: found.number, cachePart: found.part, cache: found.cache, names: found.names, part: `/xl/pivotTables/pivotTable${++pivots}.${extension}` }; };
   const activeSheet = sheets[workbook.activeSheet ?? 0] ? workbook.activeSheet ?? 0 : 0;
   sheets.forEach((sheet, i) => writeSheet(sheet, {
     target, drawing, styles, cells, number: numbers.get(sheet.id)!, index: i + 1, isActive: i === activeSheet, tableNumber: (id) => tableNumbers.get(id)!, pivot, restore, onWarning,
@@ -135,11 +150,21 @@ export function writePackage(workbook: Workbook, { type, macros, onWarning }: Wr
   file.set(themePart, TYPES.theme, writeXml(writeTheme(workbook.theme, forPart(drawing, themePart))));
   file.relate(workbookPart, 'theme', themePart);
   relate(`/xl/styles.${extension}`, 'styles', TYPES.styles, styles.write(restore(workbook.extra, `/xl/styles.${extension}`, 'x:styleSheet')));
+  if (styles.boxes.size && extension === 'xml') {
+    file.set(BAGS.part, BAGS.type, writeXml(writeBags(styles.boxes), { prefix: 'xfpb' }));
+    file.relate(workbookPart, BAGS.relationship, BAGS.part, { uri: BAGS.uri });
+  }
   if (strings.length) {
     target.strings(file, `/xl/sharedStrings.${extension}`, TYPES.sharedStrings, strings, count);
     file.relate(workbookPart, 'sharedStrings', `/xl/sharedStrings.${extension}`);
   }
-  if (dynamic) relate(metadataPart ?? `/xl/metadata.${extension}`, 'sheetMetadata', TYPES.metadata, dynamic.root);
+  const rich = newErrors.length ? withErrors(dynamic?.root, newErrors) : undefined, metadata = rich?.root ?? dynamic?.root;
+  if (metadata) relate(metadataPart ?? `/xl/metadata.${extension}`, 'sheetMetadata', TYPES.metadata, metadata);
+  for (const kind of rich ? (['values', 'structures'] as const) : []) {
+    const { part, type: contentType, relationship, uri } = RICH_PARTS[kind];
+    file.set(part, contentType, writeXml(rich![kind], { prefix: 'xlrd' }));
+    file.relate(workbookPart, relationship, part, { uri });
+  }
   if (workbook.people) {
     const part = '/xl/persons/person.xml';
     file.set(part, TYPES.people, writeXml(writePeople(workbook.people, child(parseExtra(workbook.extra), 'xltc:personList')), { prefix: 'xltc' }));

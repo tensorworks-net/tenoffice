@@ -8,11 +8,12 @@ import type { OdfStyles } from '../../core/odf/styles.ts';
 import { boolean, defined, integer, length, round, type Attributes, type Mutable } from '../../core/odf/values.ts';
 import { child, elements, serialize, xml, type XmlElement } from '../../core/package/xml.ts';
 import { isParagraph, richText, type Block, type RichText } from '../../core/text/text.ts';
-import type { PageVariants, SectionProps, Table, WordEmbed } from '../model.ts';
+import type { PageVariants, SectionProps, WordDocument } from '../model.ts';
+import { roomFor, type Kind } from './areas.ts';
+import { END } from './ends.ts';
 import { readNumberFormat } from './numbers.ts';
 
 const LAYOUT = 'style:page-layout-properties', AREA = 'style:header-footer-properties';
-type Kind = 'header' | 'footer';
 export type Variant = keyof PageVariants;
 
 export interface Layout {
@@ -71,7 +72,7 @@ function readLayout(element: XmlElement | undefined): Layout {
   const area = (kind: Kind): Attributes | undefined => child(child(element, `style:${kind}-style`), AREA)?.attributes;
   const kept = Object.fromEntries(Object.entries(attributes).filter(([name]) => !READ.test(name))), children = [...elements(properties)].filter(({ name }) => name !== 'style:columns');
   const looks = (['header', 'footer'] as const).flatMap((kind) => {
-    const rest = Object.fromEntries(Object.entries(area(kind) ?? {}).filter(([name]) => !/^(draw:.*|fo_?:(min-height|margin-(top|bottom))|svg:height|style:dynamic-spacing)$/.test(name)));
+    const rest = Object.fromEntries(Object.entries(area(kind) ?? {}).filter(([name]) => !name.startsWith('draw:')));
     const inner = [...elements(child(child(element, `style:${kind}-style`), AREA))];
     return Object.keys(rest).length || inner.length ? [xml(`style:${kind}-style`, null, xml(AREA, rest, inner))] : [];
   });
@@ -93,26 +94,6 @@ const ELEMENTS: Readonly<Record<Kind, readonly (readonly [Variant, string])[]>> 
 };
 export const EMPTY = 'empty';             // the header of sections without one after some that have
 
-// How high a story will be, about: Word needs to know where the text below it begins.
-function heightOf({ blocks }: RichText): number {
-  let height = 0;
-  for (const block of blocks) {
-    if (isParagraph(block)) {
-      let size = block.mark?.size ?? 12, tall = 0;
-      for (const { text, embed, props } of block.content) {
-        if (text !== undefined) size = Math.max(size, props.size ?? 0);
-        const inner = embed as WordEmbed | undefined;
-        if (inner?.type === 'drawing' && !inner.anchor) tall = Math.max(tall, inner.drawing.frame?.height ?? 0);
-      }
-      const space = (of: unknown): number => (typeof of === 'number' ? of : 0);
-      height += Math.max(size * 1.15, tall) + space(block.props.spaceBefore) + space(block.props.spaceAfter);
-    } else if (block.type === 'table') {
-      for (const row of (block as unknown as Table).rows) height += Math.max(row.props.height?.points ?? 0, ...row.cells.map((cell) => heightOf(cell.content)));
-    }
-  }
-  return height;
-}
-
 const isBlank = ({ blocks }: RichText): boolean => blocks.length === 1 && isParagraph(blocks[0]) && !blocks[0].content.length;
 
 export type StoryReader = (element: XmlElement) => RichText;
@@ -123,11 +104,14 @@ export class PageBook {
   readonly #styles: OdfStyles;
   readonly #story: StoryReader;
   readonly #masters = new Map<string, MasterPage>();
+  readonly #looks: WordDocument;
   readonly #elements = new Map<string, XmlElement>();
   readonly #empty = new Set<string>();     // ids of stories with nothing in them
 
-  constructor(file: OdfFile, styles: OdfStyles, story: StoryReader) {
+  // `looks`: a document with the styles, for how high a text is.
+  constructor(file: OdfFile, styles: OdfStyles, looks: WordDocument, story: StoryReader) {
     this.#file = file;
+    this.#looks = looks;
     this.#styles = styles;
     this.#story = story;
     for (const element of elements(file.section('styles.xml', 'office:master-styles'), 'style:master-page')) this.#elements.set(element.attributes['style:name'] ?? '', element);
@@ -181,11 +165,7 @@ export class PageBook {
     const area = (kind: Kind, margin: number): readonly [margin: number, distance: number] => {
       const ids = Object.values(stories[kind]) as string[], attributes = areas[kind];
       if (!ids.length) return [margin, Math.min(margin, INCH / 2)];
-      const own = (name: string): number | undefined => length(attributes?.[name] ?? attributes?.[name.replace('fo:', 'fo_:')]), fixed = own('svg:height');
-      const gap = attributes?.['style:dynamic-spacing'] === 'true' ? 0 : own(kind === 'header' ? 'fo:margin-bottom' : 'fo:margin-top') ?? 0;
-      // LibreOffice counts the room between it and the text into the least height.
-      const least = own('fo:min-height') ?? 0, height = fixed !== undefined ? fixed + gap : attributes?.['style:dynamic-spacing'] === 'true' ? least : Math.max(least, Math.max(...ids.map((id) => heightOf(this.headers[id]!))) + gap);
-      return [round(margin + height, 2), margin];
+      return [round(margin + roomFor(kind, attributes, ids.map((id) => this.headers[id]!), this.#looks), 2), margin];
     };
     const [marginTop, headerDistance] = area('header', page.marginTop), [marginBottom, footerDistance] = area('footer', page.marginBottom);
     return { width: page.width, height: page.height, marginTop, marginBottom, marginLeft: page.marginLeft, marginRight: page.marginRight, headerDistance, footerDistance };
@@ -303,9 +283,9 @@ export class PageFlow {
 
   #end(master: MasterPage, start: SectionProps['start'], number: number | undefined): void {
     const last = this.#blocks.at(-1), section = this.finish();
-    // A section ends with a paragraph.
+    // A section ends with a paragraph, in Word.
     if (isParagraph(last) && last.props.section === undefined) this.#blocks[this.#blocks.length - 1] = { ...last, props: { ...last.props, section } };
-    else this.#blocks.push({ type: 'paragraph', props: { spaceBefore: 0, spaceAfter: 0, lineSpacing: { exactly: 1 }, section }, mark: { size: 1 }, content: [] });
+    else this.#blocks.push({ ...END, props: { ...END.props, section } });
     this.#master = master;
     this.#start = start;
     this.#number = number;

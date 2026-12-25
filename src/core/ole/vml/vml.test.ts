@@ -48,6 +48,11 @@ test('children of groups are in points', () => {
   expect(group).toMatchObject({ frame: { x: 0, y: 0 }, inner: { x: 0, y: 0, width: 200, height: 100 } });
 });
 
+test('in a group that is stretched, the height of a shape on its side goes across', () => { // the lines of PowerPoint's old organization charts
+  const group = one<Group>('<v:group style="width:100pt;height:200pt" coordsize="100,100"><v:rect style="left:45;top:0;width:10;height:100;rotation:270"/></v:group>');
+  expect(group.children[0]!.frame).toEqual({ x: 40, y: 50, width: 20, height: 100, rotation: 270 });
+});
+
 test('what is mirrored turns the other way than in DrawingML', () => {
   expect(one('<v:rect style="width:9pt;height:9pt;rotation:90;flip:x"/>').frame).toMatchObject({ rotation: 270, flipH: true });
   expect(one('<v:rect style="width:9pt;height:9pt;rotation:5898240fd"/>').frame).toMatchObject({ rotation: 90 });

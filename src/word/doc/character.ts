@@ -5,7 +5,8 @@ import type { Bytes } from './bytes.ts';
 import type { ReadContext, WriteContext } from './context.ts';
 import { extra } from './extra.ts';
 import {
-  applyPrls, changesOf, choice, codecs, flag, measure, oneOf, property, reset, u16, u32, writePrl, writeProps, type Codec, type Codecs, type Mutable, type Prl,
+  applyPrls, changesOf, choice, codecs, flag, measure, oneOf, property, reset, u16, u32, without, writePrl, writeProps, type Codec, type Codecs,
+  type Mutable, type Prl,
 } from './sprm.ts';
 import {
   paletteColor, readBorder, readBorder80, readChange, readColor, readDate, readShading, readShading80, revision, toPalette, writeBorder, writeBorder80,
@@ -55,7 +56,6 @@ function turn(props: Mutable<CharacterProps>, toggle: Toggle, isOn: boolean): vo
   if (isOn ? now === undefined || now !== strong : now === undefined || now === on) (props as Record<string, unknown>)[key] = isOn ? on : off;
 }
 
-const isOff = (value: unknown): boolean => typeof value === 'object' && value !== null;
 const toggle = (name: Toggle): Codec<RawCharacter> => ({
   read(value, props) {
     const bits = value.u8(), { key, on } = SWITCHES[name];
@@ -65,8 +65,8 @@ const toggle = (name: Toggle): Codec<RawCharacter> => ({
     else if (props[key] === on) delete props[key];
   },
   write(props) {
-    const { key, on, off } = SWITCHES[name], value = props[key];
-    return value === on ? [1] : value !== undefined && (value === off || isOff(value)) ? [0] : undefined;
+    const { key, on } = SWITCHES[name], value = props[key];
+    return value === undefined ? undefined : [value === on ? 1 : 0]; // off also if it is the other one, which the style may have
   },
 });
 
@@ -249,12 +249,12 @@ function apply(prls: readonly Prl[], context: ReadContext, style: StyleSwitch): 
 
 // Only what belongs to the model.
 export function characterProps(raw: RawCharacter): CharacterProps {
-  const {
-    special: _0, data: _1, isForm: _2, isObject: _3, symbol: _4, clears: _5, bullet: _6, bulletFlags: _7, insertedBy: _8, deletedBy: _9, insertedAt: _10,
-    deletedAt: _11, isInserted: _12, isDeleted: _13, opposite: _14, fontNumber: _15, ...props
-  } = raw;
-  return props;
+  return without(raw, RAW_ONLY);
 }
+const RAW_ONLY = [
+  'special', 'data', 'isForm', 'isObject', 'symbol', 'clears', 'bullet', 'bulletFlags', 'insertedBy', 'deletedBy', 'insertedAt', 'deletedAt', 'isInserted',
+  'isDeleted', 'opposite', 'fontNumber',
+] as const;
 
 export function writeCharacter(to: Bytes, props: RawCharacter, context: WriteContext): void {
   const { formatChange, inserted, deleted, ...now } = props;

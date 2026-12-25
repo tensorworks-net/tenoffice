@@ -9,6 +9,7 @@ import type { Page as Tab } from 'playwright';
 import { paintScene } from '../src/core/paint/canvas.ts';
 import { openBrowser } from '../tools/browser.ts';
 import { likeness, type Pixels } from '../tools/compare/pictures.ts';
+import { referencePicture } from '../tools/compare/reference.ts';
 import { sample } from '../tools/compare/sample.ts';
 import { LAB } from '../tools/corpus/source.ts';
 import { APPS, findDocuments } from '../tools/documents.ts';
@@ -46,6 +47,8 @@ async function pixelsOf(tab: Tab): Promise<Pixels> {
   return { width, height, data: new Uint8ClampedArray(Uint32Array.from(data).buffer) };
 }
 
+const isBlank = ({ data }: Pixels): boolean => data.every((value, i) => value === data[i % 4]);
+
 const chosen = process.argv.slice(2), onlyScenes = chosen[0] === 'scenes';
 if (!chosen.length || onlyScenes) {
   const images = await sceneImages({ decode: decodeImage });
@@ -71,8 +74,8 @@ const files = onlyScenes ? []
   : (await Promise.all(APPS.map((app) => sample(app, 5, FORMATS[app])))).flat().map(({ path, sha256 }) => ({ path: join(LAB, 'corpus', path), sha256 }));
 for (const { path, sha256 } of files) {
   await look(`file=${encodeURIComponent(sha256 ?? path)}`, path.split('/').at(-1)!, async (tab) => {
-    const { data } = await pixelsOf(tab);
-    if (new Set(new Uint32Array(data.buffer)).size < 2) return 'Nothing is drawn';
+    const theirs = sha256 ? await referencePicture(sha256, 0) : undefined;
+    if (isBlank(await pixelsOf(tab)) && !(theirs && isBlank(theirs))) return 'Nothing is drawn';
     if (await tab.evaluate(() => document.body.dataset.pages) === '1') return undefined;
     await tab.locator('#next').click();
     return tab.waitForFunction(() => document.body.dataset.page === '2', undefined, { timeout: PATIENCE }).then(() => undefined, () => 'The second page does not come');

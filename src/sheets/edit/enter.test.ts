@@ -44,6 +44,12 @@ test('into all selected cells formulas go as copies, and into merged ones once',
   });
 });
 
+test('under a merged cell means that cell', () => {
+  const merged = workbook([sheet('S', { A1: 1 }, { merges: ['A1:B2'] })]);
+  expect(cellsOf(after(merged, enterText(merged, at('A1:B2', 'B2'), '5')).sheets[0]!)).toEqual({ A1: 5 });
+  expect(editableText(merged, at('A1:B2', 'B2'))).toBe('1');
+});
+
 test('an array formula fills its range, and is not changed in part', () => {
   const array = after(book, enterText(book, at('A5:A6'), '=A1:A2*2', { array: true }));
   expect(cellsOf(array.sheets[0]!)['A5']).toEqual({ formula: 'A1:A2*2', array: 'A5:A6' });

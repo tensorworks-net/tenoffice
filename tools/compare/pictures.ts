@@ -34,6 +34,49 @@ export function likeness(ours: Pixels, theirs: Pixels): number {
   return (both + noise) / (either + noise);
 }
 
+// Of the ink in both, the share that has nothing like it in the other picture within a point or so: a line that is
+// missing, a fill of another color, text that is elsewhere. Unlike `likeness` it does not mind small displacements, and
+// so says whether someone would see a difference: 0 if not.
+export function strangeness(ours: Pixels, theirs: Pixels): number {
+  const width = Math.floor(theirs.width / 2), height = Math.floor(theirs.height / 2);
+  if (!width || !height) return 0;
+  const a = halved(ours, width, height), b = halved(theirs, width, height);
+  const paper = mostFrequent(b);
+  let strange = 0, all = 0;
+  for (let channel = 0; channel < 3; channel++) {
+    const inkA = ink(a, channel, paper[channel]!), inkB = ink(b, channel, paper[channel]!);
+    blur(inkA, width, height);
+    blur(inkB, width, height);
+    for (const [one, other] of [[inkA, inkB], [inkB, inkA]] as const) {
+      const most = extreme(other, width, height, Math.max), least = extreme(other, width, height, Math.min);
+      for (let i = 0; i < one.length; i++) {
+        const value = one[i]!;
+        all += Math.abs(value);
+        strange += value > 0 ? Math.max(0, value - Math.max(0, most[i]!) * ALLOWANCE) : Math.max(0, Math.min(0, least[i]!) * ALLOWANCE - value);
+      }
+    }
+  }
+  return strange / (all + width * height * 0.02);
+}
+const ALLOWANCE = 1.3;                     // a thin line is lighter or darker by where it falls between the pixels
+
+// The largest or smallest value of each pixel and the eight around it.
+function extreme(values: Float32Array, width: number, height: number, pick: (a: number, b: number) => number): Float32Array {
+  const across = values.slice(), result = new Float32Array(values.length);
+  for (let i = 0; i < values.length; i++) {
+    const x = i % width;
+    if (x) across[i] = pick(across[i]!, values[i - 1]!);
+    if (x < width - 1) across[i] = pick(across[i]!, values[i + 1]!);
+  }
+  for (let i = 0; i < values.length; i++) {
+    let value = across[i]!;
+    if (i >= width) value = pick(value, across[i - width]!);
+    if (i < width * (height - 1)) value = pick(value, across[i + width]!);
+    result[i] = value;
+  }
+  return result;
+}
+
 // To the size given, whatever the picture's own is; what it lacks is white.
 function halved({ width, height, data }: Pixels, across: number, down: number): Uint8Array {
   const result = new Uint8Array(across * down * 3).fill(255);

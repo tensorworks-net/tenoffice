@@ -82,8 +82,8 @@ export function writeLists(numbers: Numbers, all: boolean): { readonly tables: s
   const { document } = numbers, pictures: string[] = [];
   if (all) for (const id in document.lists) numbers.list(id);
   if (!numbers.lists.size && !(all && Object.keys(document.listDefinitions).length)) return { tables: '', pictures };
-  const used = new Map<string, number>(), taken = new Set<number>();
-  for (const definition of all ? Object.keys(document.listDefinitions) : [...numbers.lists.keys()].map((id) => document.lists[id]!.definition)) {
+  const used = new Map<string, number>(), taken = new Set<number>(), named = [...numbers.lists.keys()].map((id) => document.lists[id]!.definition);
+  for (const definition of all ? Object.keys(document.listDefinitions) : new Set([...named, ...named.map((id) => definedBy(document, id) ?? id)])) {
     if (used.has(definition) || !document.listDefinitions[definition]) continue;
     let code = parseInt(document.listDefinitions[definition]!.code ?? '', 16) | 0;
     while (!code || taken.has(code)) code = (code || 1000) + 1;
@@ -91,7 +91,7 @@ export function writeLists(numbers: Numbers, all: boolean): { readonly tables: s
     used.set(definition, code);
   }
   const order = Object.keys(document.listDefinitions).filter((id) => used.has(id));
-  const lists = order.map((id) => writeDefinition(document.listDefinitions[id]!, used.get(id)!, id, numbers, pictures));
+  const lists = order.map((id) => writeDefinition(document.listDefinitions[id]!, used, id, numbers, pictures));
   const overrides = [...numbers.lists].flatMap(([id, number]) => {
     const { definition, overrides: own = {} } = document.lists[id]!, code = used.get(definition), entries = Object.entries(own).filter(([level]) => Number(level) < LEVELS), last = Math.max(-1, ...entries.map(([level]) => Number(level)));
     if (code === undefined) return [];
@@ -104,13 +104,19 @@ export function writeLists(numbers: Numbers, all: boolean): { readonly tables: s
   return { tables: `{\\*\\listtable${lists.join('\n')}}\n{\\*\\listoverridetable${overrides.join('\n')}}`, pictures };
 }
 
-function writeDefinition({ type, name, styleLink, numberingStyle, restartAfterBreak }: ListDefinition, code: number, id: string, numbers: Numbers, pictures: string[]): string {
-  const { document } = numbers, own = document.listDefinitions[id]!, list = Object.keys(document.lists).find((key) => document.lists[key]!.definition === id);
-  // One that is that of a style has its levels with the style.
-  const levels = numberingStyle !== undefined && !own.levels.length && list !== undefined ? definitionOf(document, list)?.levels ?? [] : own.levels, count = type === 'single' ? 1 : LEVELS;
+// The definition with the levels, for one that leaves them to a list style.
+function definedBy(document: WordDocument, id: string): string | undefined {
+  const { numberingStyle, levels } = document.listDefinitions[id] ?? {}, list = Object.keys(document.lists).find((key) => document.lists[key]!.definition === id);
+  if (numberingStyle === undefined || levels?.length || list === undefined) return undefined;
+  const found = definitionOf(document, list), other = found && Object.keys(document.listDefinitions).find((key) => document.listDefinitions[key] === found);
+  return other === id ? undefined : other;
+}
+
+function writeDefinition({ type, name, styleLink, restartAfterBreak, levels: own }: ListDefinition, codes: ReadonlyMap<string, number>, id: string, numbers: Numbers, pictures: string[]): string {
+  const { document } = numbers, code = codes.get(id)!, other = definedBy(document, id), levels = other === undefined ? own : document.listDefinitions[other]!.levels, count = type === 'single' ? 1 : LEVELS;
   const all = Array.from({ length: count }, (_, i) => levels[i] ?? NO_LEVEL);
   return `{\\list\\listtemplateid${code}${type === 'single' ? '\\listsimple1' : type === 'hybrid' ? '\\listhybrid' : ''}${restartAfterBreak ? '\\listrestarthdn1' : ''}${all.map((level) => writeLevel(level, numbers, pictures)).join('')}`
-    + `{\\listname ${escapeRtf(name ?? '')};}${styleLink === undefined ? '' : `{\\*\\liststylename ${escapeRtf(document.styles[styleLink]?.name ?? styleLink)};}`}\\listid${code}}`;
+    + `{\\listname ${escapeRtf(name ?? '')};}${other === undefined ? '' : `\\liststyleid${codes.get(other)}`}${styleLink === undefined ? '' : `{\\*\\liststylename ${escapeRtf(document.styles[styleLink]?.name ?? styleLink)};}`}\\listid${code}}`;
 }
 
 // {\leveltext\'02\'00.;}{\levelnumbers\'01;}: the length of the text, where a small number stands for each level's, and where these are.

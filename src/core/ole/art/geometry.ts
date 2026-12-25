@@ -9,14 +9,14 @@ interface Size { readonly width: number; readonly height: number }
 
 export function readGeometry(type: number, props: ArtProps, size?: Size): ArtGeometry | undefined {
   if (props.pVertices?.count) {
-    const outline = readOutline(props, size);
+    const outline = readOutline(type, props, size);
     if (outline.path.length) return { geometry: { custom: customGeometry(outline) } };
   }
   const found = readOldShape(type, ADJUSTMENTS.map((name) => props[name]), size);
   return found ?? { geometry: { preset: 'rect' } };
 }
 
-function readOutline(props: ArtProps, size: Size | undefined): OldOutline {
+function readOutline(type: number, props: ArtProps, size: Size | undefined): OldOutline {
   const { geoLeft = 0, geoTop = 0, geoRight = 21600, geoBottom = 21600, xLimo, yLimo } = props;
   const points = readPoints(props.pVertices, vertex), formulas = readFormulas(props.pGuides);
   const adjust = ADJUSTMENTS.map((name) => props[name]);
@@ -25,7 +25,7 @@ function readOutline(props: ArtProps, size: Size | undefined): OldOutline {
   return {
     box: { x: geoLeft, y: geoTop, width: geoRight - geoLeft, height: geoBottom - geoTop },
     adjust, formulas,
-    path: readPath(props, points),
+    path: (!props.pSegmentInfo?.count && OWN_PATHS[type]?.(points)) || readPath(props, points),
     ...textRect(props.pInscribe),
     sites: readSites(props, points),
     handles: readHandles(props.pAdjustHandles),
@@ -93,6 +93,15 @@ function readPath({ shapePath = LINES_CLOSED, pSegmentInfo }: ArtProps, points: 
   }
   return commands;
 }
+
+// Shapes that say where their points are, but leave it to their type how these are joined: PowerPoint has arcs like that,
+// drawn along four points, and filled down to their center by five more.
+const ARC = 19;
+const OWN_PATHS: Readonly<Record<number, (points: readonly Point[]) => OldCommand[] | undefined>> = {
+  [ARC]: (points) => (points.length < 9 ? undefined : [
+    ['wr', ...points.slice(0, 4).flat()], ['nf'], ['e'], ['wr', ...points.slice(4, 8).flat()], ['l', ...points[8]!], ['ns'], ['x'], ['e'],
+  ]),
+};
 
 function simplePath(kind: number, points: readonly Point[]): OldCommand[] {
   const [first, ...rest] = points;

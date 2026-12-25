@@ -107,9 +107,12 @@ export function longestWords(shape: Shape, { paragraphs }: BoxText, environment:
   const words = paragraphs.flatMap(({ paragraph, level }, index) => paragraph.content.flatMap((inline, at) => (inline.text ?? '').split(/[\s-]+/).filter(Boolean)
     .map((text) => ({ level, index, at, text, fixed: inline.props?.size !== undefined }))));
   if (!words.length) return [];
-  const all = (shape.text?.blocks ?? []).filter(isParagraph), blocks = words.map(({ index, at, text }): Paragraph =>
-    ({ ...all[index]!, props: { ...all[index]!.props, indentFirst: 0, indentStart: 0, bullet: { type: 'none' } }, content: [{ ...all[index]!.content[at]!, text }] }));
-  const loose: Shape = { ...shape, text: { blocks }, body: { ...shape.body, wrap: false } }, layout = textLayout(loose, environment, { x: 0, y: 0, width: TALL, height: TALL });
+  const all = (shape.text?.blocks ?? []).filter(isParagraph), blocks = words.map(({ index, at, text }): Paragraph => {
+    const { props, content } = all[index]!;
+    return { ...all[index]!, props: { ...props, indentFirst: 0, indentStart: 0, bullet: { type: 'none' } }, content: [{ ...content[at]!, text }] };
+  });
+  const loose: Shape = { ...shape, text: { blocks }, body: { ...shape.body, wrap: false } };
+  const layout = textLayout(loose, environment, { x: 0, y: 0, width: TALL, height: TALL });
   const longest = new Map<string, Word>();
   for (const { index, lines } of layout?.block.parts ?? []) {
     const { level, fixed } = words[index]!, width = Math.max(...lines.map((line) => line.width)), key = `${level} ${fixed}`;

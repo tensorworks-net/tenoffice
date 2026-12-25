@@ -3,16 +3,15 @@ import { resolveColor, toHex } from '../../../core/color.ts';
 import type { CharacterProps } from '../../../core/text/properties.ts';
 import { run, type Inline } from '../../../core/text/text.ts';
 import type { CellFont, CellValue, Workbook } from '../../model.ts';
-import { richOf } from '../../xlsx/strings.ts';
+import { PLAIN, richOf } from '../../xlsx/strings.ts';
 import type { RichString } from '../text.ts';
 
 export type FontList = (index: number) => CellFont | undefined;
 
-// The font of a run says all: what it is not has to be said too, because the cell may be that.
 export function runProps(font: CellFont | undefined): CharacterProps {
   if (!font) return {};
   const { scheme, family, charset, accounting, outline, ...props } = font;
-  return { bold: false, italic: false, underline: 'none', strike: 'none', script: 'normal', color: { auto: true }, ...props, ...(outline && { outline: true as const }) };
+  return { ...PLAIN, ...props, ...(outline && { outline: true as const }) };
 }
 
 export function cellText({ text, runs }: RichString, fontOf: FontList): CellValue {

@@ -2,7 +2,7 @@
 // rendering of it.
 import { NotThere, readDocument } from '../documents.ts';
 import { layOut, painted, pdfOf, picturesOf, rasterized, wordsOfPdf } from './ours.ts';
-import { likeness } from './pictures.ts';
+import { likeness, strangeness } from './pictures.ts';
 import type { Task } from './pool.ts';
 import { MOST_PAGES, readReference, referencePicture } from './reference.ts';
 import { compareWords, type TextResult } from './words.ts';
@@ -19,6 +19,8 @@ export interface Result {
   readonly size?: boolean;                 // whether all pages have the right one
   readonly text?: TextResult;
   readonly looks?: readonly number[];      // of the first pages: `likeness`
+  readonly strange?: readonly number[];    // and `strangeness`
+  readonly reference?: string;             // when it was made. Results against different ones are not to be compared
   readonly time?: { readonly open: number; readonly layout: number; readonly paint: number }; // milliseconds of computing
   readonly warnings?: readonly string[];
 }
@@ -28,13 +30,14 @@ const computed = (): number => { const { user, system } = process.cpuUsage(); re
 
 export async function measure({ file, path, format, pictures }: Task & { type: 'measure' }): Promise<Result> {
   const { sha256 } = file;
-  const about = { sha256, path, format };
+  const about: { sha256: string; path: string; format: string; reference?: string } = { sha256, path, format };
   try {
     const { meta, pages: expected, words } = await readReference(sha256);
+    about.reference = meta.rendered;
     const times = [computed()];
     const opened = await readDocument(file);
     times.push(computed());
-    const pages = await layOut(opened, MOST_PAGES);
+    const pages = await layOut(opened, MOST_PAGES, { now: new Date(meta.rendered) });
     times.push(computed());
     const images = await picturesOf(opened, pages), compared = pages.slice(0, Math.min(pictures, expected.length)), start = computed();
     for (const page of compared) painted(page, images, 96);
@@ -42,12 +45,13 @@ export async function measure({ file, path, format, pictures }: Task & { type: '
     // Shadows and the like take long to put in a PDF and have no words, so that of all pages goes without.
     const found = pages.length ? await wordsOfPdf(pdfOf(pages, images, { createCanvas: undefined })) : [];
     const ours = compared.length ? await rasterized(pdfOf(compared, images), meta.dpi ?? 96) : [];
-    const looks: number[] = [];
+    const looks: number[] = [], strange: number[] = [];
     for (let i = 0; i < Math.min(pictures, expected.length); i++) {
       const theirs = await referencePicture(sha256, i);
       if (!theirs) break;
       const our = ours[i];
       looks.push(our ? round(likeness(our, theirs), 3) : 0);
+      strange.push(our ? round(strangeness(our, theirs), 4) : 1);
     }
     const expectedPages = Math.min(meta.pages ?? expected.length, MOST_PAGES);
     const result = {
@@ -58,6 +62,7 @@ export async function measure({ file, path, format, pictures }: Task & { type: '
       size: expected.every(({ width, height }, i) => !pages[i] || (Math.abs(pages[i].width - width) < 1 && Math.abs(pages[i].height - height) < 1)),
       text: rounded(compareWords(found, words)),
       looks,
+      strange,
       time: { open: Math.round(times[1]! - times[0]!), layout: Math.round(times[2]! - times[1]!), paint: Math.round(painting) },
       warnings: opened.warnings.length ? [...new Set(opened.warnings.map(({ message }) => message))].slice(0, 20) : undefined,
     };
@@ -74,6 +79,17 @@ export function scoreOf({ pages = 0, expectedPages = 0, text, looks = [] }: Pick
   if (looks.length) parts.push([3, looks.reduce((sum, value) => sum + value, 0) / looks.length]);
   if (text?.words) parts.push([4, text.line * (1 - text.extra)], [2, text.page * 2 ** -((text.median ?? 0) / 4)]);
   return round((100 * parts.reduce((sum, [weight, value]) => sum + weight * value, 0)) / parts.reduce((sum, [weight]) => sum + weight, 0), 1);
+}
+
+// What the score cannot say: whether anyone would notice, or would call it wrong. A document in between has a line that
+// breaks elsewhere, or a picture that is a little off.
+export type Verdict = 'same' | 'near' | 'wrong';
+
+export function verdictOf({ status, pages = 0, expectedPages = 0, size, text, strange = [] }: Result): Verdict {
+  if (status !== 'ok' || !pages) return 'wrong';
+  const words = text?.words ? text : undefined, worst = Math.max(0, ...strange);
+  if (pages === expectedPages && size && worst <= 0.02 && (!text || !text.extra) && (!words || words.close === 1)) return 'same';
+  return worst > 0.4 || (words && (words.missing > 0.1 || words.extra > 0.1 || words.line < 0.5)) ? 'wrong' : 'near';
 }
 
 const round = (value: number, digits: number): number => Math.round(value * 10 ** digits) / 10 ** digits;

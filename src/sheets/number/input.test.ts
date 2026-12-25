@@ -52,3 +52,12 @@ test('in a cell for percentages, 5 is five percent', () => {
   expect(parseInput('5', { number: '0%' })).toEqual({ value: 0.05 });
   expect(parseInput('0.5', { number: '0%' })).toEqual({ value: 0.5 });
 });
+
+test('months by their names in the language of the place', () => {
+  const day = 45356; // March 5, 2024
+  expect(parseInput('5. März 2024', { locale: 'de-DE' }).value).toBe(day);
+  expect(parseInput('5 de marzo de 2024', { locale: 'es-ES' }).value).toBe(day);
+  expect(parseInput('5 mars 2024', { locale: 'fr-FR' }).value).toBe(day);
+  expect(parseInput('5 mrt. 2024', { locale: 'nl-NL' }).value).toBe(day);
+  expect(parseInput('Mars 1 ist ein Planet', { locale: 'de-DE' })).toEqual({ value: 'Mars 1 ist ein Planet' });
+});

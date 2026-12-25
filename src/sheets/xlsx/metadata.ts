@@ -38,13 +38,13 @@ export function readErrors(root: XmlElement | undefined, values: XmlElement | un
   }));
 }
 
+const COPIED = { minSupportedVersion: 120000, copy: true, pasteAll: true, pasteValues: true, merge: true, splitFirst: true, rowColShift: true, clearFormats: true, clearComments: true, assign: true, coerce: true };
+
 // The part with an entry for formulas that spill, and the number of that entry. `kept` is the part as the file had it.
 export function withDynamic(kept: XmlElement | undefined): { readonly root: XmlElement; readonly index: number } {
   const [known] = readMetadata(kept).dynamic;
   if (kept && known !== undefined) return { root: kept, index: known };
-  const type = xml('x:metadataType', {
-    name: DYNAMIC, minSupportedVersion: 120000, copy: true, pasteAll: true, pasteValues: true, merge: true, splitFirst: true, rowColShift: true, clearFormats: true, clearComments: true, assign: true, coerce: true, cellMeta: true,
-  });
+  const type = xml('x:metadataType', { name: DYNAMIC, ...COPIED, cellMeta: true });
   const entries = xml('x:futureMetadata', { name: DYNAMIC, count: 1 }, xml('x:bk', null, xml('x:extLst', null, xml('x:ext', { uri: PROPERTIES }, xml('xda:dynamicArrayProperties', { fDynamic: true, fCollapsed: false })))));
   const types = [...elements(child(kept, 'x:metadataTypes')), type], cells = [...elements(child(kept, 'x:cellMetadata')), xml('x:bk', null, xml('x:rc', { t: types.length, v: 0 }))];
   const rest = (...names: string[]): XmlElement[] => [...elements(kept)].filter(({ name }) => names.includes(name));
@@ -52,5 +52,30 @@ export function withDynamic(kept: XmlElement | undefined): { readonly root: XmlE
     root: xml('x:metadata', null, xml('x:metadataTypes', { count: types.length }, types), rest('x:metadataStrings', 'x:mdxMetadata', 'x:futureMetadata'), entries,
       xml('x:cellMetadata', { count: cells.length }, cells), rest('x:valueMetadata', 'x:extLst')),
     index: cells.length,
+  };
+}
+
+// ---- newer errors, in a file that has no rich values yet ----
+
+export const RICH_PARTS = {
+  values: { part: '/xl/richData/rdrichvalue.xml', type: 'application/vnd.ms-excel.rdrichvalue+xml', relationship: 'rdRichValue', uri: 'http://schemas.microsoft.com/office/2017/06/relationships/rdRichValue' },
+  structures: { part: '/xl/richData/rdrichvaluestructure.xml', type: 'application/vnd.ms-excel.rdrichvaluestructure+xml', relationship: 'rdRichValueStructure', uri: 'http://schemas.microsoft.com/office/2017/06/relationships/rdRichValueStructure' },
+} as const;
+const RICH_ENTRY = '{3E2802C4-A4D2-4D8B-9148-E3BE6C30E623}';
+const PARTS_OF = { error: ['errorType', 'subType'], spill: ['colOffset', 'errorType', 'rwOffset', 'subType'] } as const;
+
+// `root` is the part without them, if there is one. The errors' cells have the number of theirs in the list as `vm`, from 1.
+export function withErrors(root: XmlElement | undefined, errors: readonly ErrorCode[]): { readonly root: XmlElement; readonly values: XmlElement; readonly structures: XmlElement } {
+  const types = [...elements(child(root, 'x:metadataTypes')), xml('x:metadataType', { name: RICH, ...COPIED })], rest = (name: string): XmlElement[] => [...elements(root)].filter((one) => one.name === name);
+  const number = (error: ErrorCode): string => Object.entries(ERRORS).find(([, name]) => name === error)?.[0] ?? '0';
+  return {
+    root: xml('x:metadata', null, xml('x:metadataTypes', { count: types.length }, types), rest('x:futureMetadata'),
+      xml('x:futureMetadata', { name: RICH, count: errors.length }, errors.map((_, i) => xml('x:bk', null, xml('x:extLst', null, xml('x:ext', { uri: RICH_ENTRY }, xml('xlrd:rvb', { i })))))),
+      rest('x:cellMetadata'), xml('x:valueMetadata', { count: errors.length }, errors.map((_, i) => xml('x:bk', null, xml('x:rc', { t: types.length, v: i }))))),
+    values: xml('xlrd:rvData', { count: errors.length }, errors.map((error) => {
+      const isSpill = error === '#SPILL!';
+      return xml('xlrd:rv', { s: isSpill ? 1 : 0 }, PARTS_OF[isSpill ? 'spill' : 'error'].map((part) => xml('xlrd:v', null, part === 'errorType' ? number(error) : part === 'subType' && isSpill ? '1' : '0')));
+    })),
+    structures: xml('xlrd:rvStructures', { count: 2 }, [PARTS_OF.error, PARTS_OF.spill].map((parts) => xml('xlrd:s', { t: '_error' }, parts.map((n) => xml('xlrd:k', { n, t: 'i' }))))),
   };
 }

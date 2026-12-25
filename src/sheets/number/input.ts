@@ -3,7 +3,7 @@
 import { readNumber } from '../formula/input.ts';
 import type { ErrorCode, Scalar } from '../model.ts';
 import { shortDateCode } from './builtin.ts';
-import { separatorsOf } from './locale.ts';
+import { monthNamed, separatorsOf } from './locale.ts';
 
 export interface CellInput {
   readonly value?: Scalar;                 // neither value nor formula: the cell is to be empty
@@ -38,6 +38,8 @@ export function parseInput(text: string, { locale = 'en-US', date1904 = false, n
 
 const isShortDate = (code: string): boolean => code === 'm/d/yy' || code === 'm/d/yyyy';
 
+const ENGLISH = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
 function americanized(text: string, locale: string): string {
   // Day, month and year in the order of the place, with whatever is between them.
   const date = /^(\d{1,4})([./-])\s?(\d{1,2})\2\s?(\d{1,4})\.?(?=\s|$)/.exec(text);
@@ -46,6 +48,10 @@ function americanized(text: string, locale: string): string {
     const parts = [date[1]!, date[3]!, date[4]!], isYearFirst = parts[0]!.length > 2;
     const [year, month, day] = [...'ymd'].map((letter) => parts[(isYearFirst ? 'ymd' : order).indexOf(letter)]);
     return `${month}/${day}/${year}${text.slice(date[0].length)}`;
+  }
+  const words = text.match(/\p{L}[\p{L}\p{M}]*/gu) ?? [], month = words.map((word) => monthNamed(word, locale)).find((found) => found !== undefined);
+  if (month !== undefined && /\d/.test(text)) { // 5. März 2024, 5 de marzo de 2024
+    return text.replace(/(\d)\.(?=\s*\p{L})/u, '$1 ').replace(/\p{L}[\p{L}\p{M}]*\.?/gu, (word) => (monthNamed(word, locale) ? ENGLISH[month - 1]! : /^de$/i.test(word) ? '' : word)).replace(/\s+/g, ' ');
   }
   const { decimal, group } = separatorsOf(locale);
   if (!/^[^\p{L}]*$/u.test(text) || /[:/]/.test(text)) return text;

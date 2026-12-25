@@ -11,6 +11,7 @@ import type { ControlEnd, ControlStart, ControlSymbol, FieldStart, FormField, Wo
 import { selectedCells } from './cells.ts';
 import { builtInStyle } from './context.ts';
 import { surround } from './marks.ts';
+import { whole, wholeOps } from './whole.ts';
 
 export interface ControlAt {
   readonly path: Path;                     // of its start
@@ -62,7 +63,7 @@ const symbolText = ({ checked, unchecked }: NonNullable<ControlStart['symbols']>
 function put(document: WordDocument, selection: TextSelection, start: ControlStart, content: { readonly insert: string; readonly props: CharacterProps }, ops: readonly Op[] = []): TextEdit {
   const { path, from, to } = rangeOf(document, selection), text = textOf(document, path), at = settle(text, from) ?? from;
   const insert = [insertion(start, {}), insertion(content.insert, content.props), insertion({ type: 'controlEnd' } satisfies ControlEnd, {})];
-  return { ops: [...ops, ...edited(path, [...deletion(text, from, to, true), { at, insert }])], selection: select(path, at + 1, at + 1 + content.insert.length) };
+  return whole(document, { ops: [...ops, ...edited(path, [...deletion(text, from, to, true), { at, insert }])], selection: select(path, at + 1, at + 1 + content.insert.length) });
 }
 
 export const setControl = (document: WordDocument, path: Path, change: Patch<ControlStart>): Op[] => setProps<ControlStart>(document, path, change);
@@ -79,7 +80,7 @@ function fill(document: WordDocument, path: Path, text: string, change: Patch<Co
   const { holder, pair, control, text: around } = found, { start, end } = pair;
   const first = [...piecesIn(around, start + 1, end)].find((piece) => piece.text !== undefined), at = settle(around, start + 1) ?? start + 1;
   const look = props ?? { ...(control.placeholder ? {} : first?.props), ...control.character };
-  return [...edited(holder, [...deletion(around, at, end, true), { at, insert: [insertion(text, look)] }]), ...setControl(document, path, { placeholder: null, ...change })];
+  return [...wholeOps(document, edited(holder, [...deletion(around, at, end, true), { at, insert: [insertion(text, look)] }])), ...setControl(document, path, { placeholder: null, ...change })];
 }
 
 export function toggleCheckbox(document: WordDocument, path: Path): Op[] {
@@ -106,7 +107,7 @@ export function removeControl(document: WordDocument, path: Path, content = fals
   const found = find(document, path);
   if (!found) return [];
   const { holder, pair: { start, end }, text } = found;
-  return edited(holder, content ? deletion(text, start, end + 1) : [{ at: start, delete: 1 }, { at: end, delete: 1 }]);
+  return wholeOps(document, edited(holder, content ? deletion(text, start, end + 1) : [{ at: start, delete: 1 }, { at: end, delete: 1 }]));
 }
 
 // Fills in a field of an old form: ticks it, chooses an entry, or writes a text.
@@ -117,5 +118,5 @@ export function setFormField(document: WordDocument, path: Path, value: boolean 
   const holder = path.slice(0, -1), start = path.at(-1) as number, text = textOf(document, holder), pair = markersIn(text).pairs.find((one) => one.start === start);
   if (!pair) return [];
   const first = [...piecesIn(text, start + 1, pair.end)].find((piece) => piece.text !== undefined), { maxLength } = field.form;
-  return edited(holder, [...deletion(text, start + 1, pair.end, true), { at: start + 1, insert: [insertion(maxLength ? value.slice(0, maxLength) : value, first?.props ?? {})] }]);
+  return wholeOps(document, edited(holder, [...deletion(text, start + 1, pair.end, true), { at: start + 1, insert: [insertion(maxLength ? value.slice(0, maxLength) : value, first?.props ?? {})] }]));
 }

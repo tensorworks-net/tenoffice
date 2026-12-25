@@ -137,10 +137,11 @@ export function tableToText(document: WordDocument, selection: TextSelection, se
     const shown = cells.table.rows[row]!.cells.filter((_, i) => places[i]!.rows > 0);
     for (const [i, { content }] of shown.entries()) {
       const items = toDelta(content) as Insertion[];
-      if (separator !== '\n' && i < shown.length - 1 && items.at(-1)?.insert === '\n') items[items.length - 1] = { insert: separator };
+      const next = shown[i + 1]?.content.blocks[0]; // what begins with a table cannot go on in the same paragraph
+      if (separator !== '\n' && next && isParagraph(next) && items.at(-1)?.insert === '\n') items[items.length - 1] = { insert: separator };
       insert.push(...items);
     }
   }
-  return { untracked: true, ops: edited(path, [{ at, delete: 1 }, { at, insert }]), selection: { anchor: { path, offset: at }, focus: { path, offset: at } } };
+  return whole(document, { untracked: true, ops: edited(path, [{ at, delete: 1 }, { at, insert }]), selection: caret(path, at) });
 }
 

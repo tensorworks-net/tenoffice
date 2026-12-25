@@ -77,18 +77,14 @@ export const DESTINATIONS: Readonly<Record<string, Enter>> = {
   protstart: permissionStart, protend: permissionEnd,
   field: fieldGroup, fldinst: fieldCode, fldrslt: fieldResult, datafield: fieldData, formfield: formField,
   xe: indexEntry, tc: (reader) => contentsEntry(reader, true), tcn: (reader) => contentsEntry(reader, false),
-  pn: (reader) => oldNumber(reader, (number) => {
-    const paragraph = reader.editParagraph();
-    if (number) paragraph.numbering = number;
-    else delete paragraph.numbering;
-  }, property),
+  pn: (reader) => oldNumber(reader, (number) => { reader.editParagraph().numbering = number; }, property),
   ...each('listtext pntext', (reader) => newStory(reader, ({ blocks }) => { reader.number = blocks.flatMap((block) => (block.type === 'paragraph' ? (block as { readonly content: Reader['number'] & {} }).content : [])); }, { piece: true })),
   pict: picture,
   shppict: through,
   object: objectGroup,
   shp: (reader) => shapeGroup(reader, false), shpgrp: (reader) => shapeGroup(reader, true),
   do: drawingObject,
-  mmath: through, moMath: (reader) => math(reader, property), moMathPara: (reader) => mathParagraph(reader, property),
+  mmath: through, moMath: (reader) => math(reader, property), moMathPara: mathParagraph,
   oldcprops: (reader) => oldProperties(reader, 'character'), oldpprops: (reader) => oldProperties(reader, 'paragraph'),
   oldsprops: (reader) => {
     const { section } = reader;

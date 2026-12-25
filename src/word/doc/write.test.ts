@@ -3,6 +3,8 @@
 import { expect, it } from 'vitest';
 import { createChart } from '../../core/chart/create.ts';
 import type { Drawing } from '../../core/drawing/model.ts';
+import { RECORD, RecordWriter, writeBof } from '../../core/ole/biff/records.ts';
+import { C } from '../../core/ole/chart/records.ts';
 import { readCfb, readStream, writeCfb } from '../../core/package/cfb.ts';
 import { NO_LIST, type CharacterProps, type ParagraphProps } from '../../core/text/properties.ts';
 import type { Block, Inline, RichText } from '../../core/text/text.ts';
@@ -95,6 +97,22 @@ it('writes tables with merged cells, borders, shading and padding', () => {
   expect(made.rows[0]!.cells[0]!.props).toMatchObject({ shading: { fill: { rgb: 'FFFF00' } }, borders: { bottom: line } });
   expect(made.rows[0]!.cells[1]!.props).toMatchObject({ verticalAlign: 'center' });
   expect(made.rows[1]!.cells[0]!.props).toMatchObject({ margins: { start: 10 } });
+});
+it('writes tables that have a style as Word does, without saying about lines what the style says', () => {
+  const style = { type: 'table', name: 'Dark', custom: true, table: { borders: { top: { style: 'single', width: 1 } } }, conditions: { firstRow: { cell: { shading: { fill: { rgb: '123456' } } } } } };
+  const cell = (props: object): { props: object; content: RichText } => ({ props, content: text(paragraph('a')) }), row = { props: {}, cells: [cell({ width: 50, merge: 'start', verticalAlign: 'center' }), cell({ width: 70, noWrap: true })] };
+  const table = { type: 'table', block: true, props: { style: 'Dark', look: { firstRow: true } }, columns: [50, 70], rows: [row] } as never as Block;
+  const data = write(createDocument(text(table, paragraph('')), { styles: { ...createDocument().styles, Dark: style } as never }));
+  const written = read(data).body.blocks[0] as Table, has = (...bytes: readonly number[]): boolean => Buffer.from(data).includes(Buffer.from(bytes));
+  expect(written).toMatchObject({ props: { style: 'Dark' }, columns: [50, 70], rows: [{ cells: row.cells.map(({ props }) => ({ props })) }] });
+  expect(written.rows[0]!.cells[0]!.props.shading).toBeUndefined();
+  expect([has(0x08, 0xd6), has(0x21, 0x76, 0, 2)]).toEqual([false, true]);
+  expect(has(0x12, 0xd6, 20, 0, 0, 0, 255, 0x12, 0x34, 0x56, 0)).toBe(true); // what it looks like, for old applications
+});
+it('writes a section first of all as it is, and that it was changed', () => {
+  const now = { width: 500, height: 700 }, formatChange = { author: 'Ann', before: { width: 300, height: 400 } }, data = write(createDocument(text('a'), { section: { ...now, formatChange } as never }));
+  expect(read(data).section).toMatchObject({ ...now, formatChange: { author: 'Ann' } });
+  expect(Buffer.from(data).includes(Buffer.from([0x1f, 0xb0, 300 * 20 & 255, 300 * 20 >> 8]))).toBe(false);
 });
 it('writes tables in cells', () => {
   const inner = table([[cell('1'), cell('2'), cell('3')]]), made = tableOf(trip([table([[cell(text('before', inner, 'after')), cell('b'), cell('c')]]), '']));
@@ -226,6 +244,14 @@ it('says where drawings are by the numbers that Word uses, not by those of the s
   data[posrelh + 2] = 5;
   expect(where()).toMatchObject({ x: { relativeTo: 'rightMargin', align: 'center' } });
 });
+it('says that a space is a number where the style says it is automatic, which else would win', () => {
+  const styles = { ...createDocument().styles, Web: { type: 'paragraph', name: 'Web', custom: true, paragraph: { spaceBefore: 'auto' } } } as never;
+  const data = write(createDocument(text(paragraph('a', { style: 'Web', spaceBefore: 0 })), { styles })), space = (): object => (read(data).body.blocks[0] as Extract<Block, { type: 'paragraph' }>).props;
+  expect(space()).toMatchObject({ spaceBefore: 0 });
+  const at = Buffer.from(data).lastIndexOf(Buffer.from([0x5b, 0x24, 0])); // sprmPFDyaBeforeAuto becomes sprmPFKeep
+  data[at] = 0x05;
+  expect(space()).toMatchObject({ spaceBefore: 'auto' });
+});
 it('writes shapes that share a text', () => {
   const box = (id: string, part: number): Inline => embed({ type: 'drawing', drawing: { type: 'shape', id, frame: { x: 0, y: 0, width: 100, height: 50 }, geometry: { preset: 'rect' }, textFlow: { id: 'f', part }, ...(part === 0 && { text: text('shared') }) }, anchor: { x: { relativeTo: 'column' }, y: { relativeTo: 'paragraph' }, wrap: 'none' } });
   const made = inlines(trip([paragraph([box('2', 1), box('1', 0)])])).map((own) => (own.embed as unknown as { drawing: { textFlow: { id: string; part: number }; text?: RichText } }).drawing);
@@ -273,6 +299,26 @@ it('writes the pictures of lists', () => {
   expect(made).toMatchObject({ format: 'bullet', pictureSize: { width: 12, height: 10 } });
   expect(document.media[made!.picture!]!.data).toEqual(PIXEL);
   expect(inlines(document)).toMatchObject([{ text: 'a' }]);
+});
+it('reads the chart of an embedded graph', () => {
+  const records = new RecordWriter(), nested = (write: () => void): void => { records.record(C.Begin); write(); records.record(C.End); };
+  writeBof(records, 5);
+  records.record(RECORD.EOF);
+  writeBof(records, 0x8000);
+  records.record(0x1052, (out) => out.u32(0)); // the sheet of the graph, and a number in it
+  records.record(RECORD.Number, (out) => out.u16(1).u16(1).u8(0).u16(0).f64(12));
+  records.record(C.Chart, (out) => out.zeros(16));
+  nested(() => {
+    records.record(C.Series, (out) => out.zeros(12));
+    nested(() => records.record(C.BRAI, (out) => out.u8(1).u8(2).u16(0).u16(0).u16(1)));
+    records.record(C.AxisParent, (out) => out.zeros(18));
+    nested(() => { records.record(C.ChartFormat, (out) => out.zeros(20)); nested(() => records.record(C.Bar, (out) => out.zeros(6))); });
+  });
+  records.record(RECORD.EOF);
+  const graph = { type: 'application/vnd.openxmlformats-officedocument.oleObject', data: writeCfb({ entries: [['Workbook', records.out.copy()]] }) };
+  const object = { type: 'object', id: '1', frame: { x: 0, y: 0, width: 40, height: 30 }, program: 'MSGraph.Chart.8', data: 'graph', image: { type: 'image', media: 'p' } };
+  const [made] = inlines(trip([paragraph([embed({ type: 'drawing', drawing: object })])], { media: { ...(media as object), graph } as never }));
+  expect(made!.embed).toMatchObject({ drawing: { type: 'object', program: 'MSGraph.Chart.8', chart: { plots: [{ type: 'bar' }], series: [{ values: { values: [12] } }] } } });
 });
 it('writes embedded documents, old and new, with their picture', () => {
   const old = writeCfb({ clsid: '00020820-0000-0000-C000-000000000046', entries: [['Workbook', new Uint8Array([1, 2, 3])]] });

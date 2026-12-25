@@ -51,12 +51,15 @@ const deletedBlock = (block: Block, revision: Revision): Block => {
   return { ...table, rows: table.rows.map((row) => ({ ...row, props: deletedProps(row.props, revision) })) } as Table;
 };
 
+// `character` is what its last paragraph says for all of its text.
+interface DeletedText extends RichText { readonly character: CharacterProps }
+
 export class ChangeReader {
   readonly #changes: ReadonlyMap<string, Change>;
-  readonly #read: (content: XmlElement) => RichText;
+  readonly #read: (content: XmlElement) => DeletedText;
   readonly #open = new Map<string, Change>();
 
-  constructor(changes: ReadonlyMap<string, Change>, read: (content: XmlElement) => RichText) {
+  constructor(changes: ReadonlyMap<string, Change>, read: (content: XmlElement) => DeletedText) {
     this.#changes = changes;
     this.#read = read;
   }
@@ -72,11 +75,13 @@ export class ChangeReader {
     if (at === 'end') this.#open.delete(id);
   }
 
-  // The paragraph with its marks turned into properties; more than one if a deleted one ended in it.
-  apply(block: Paragraph): readonly Block[] {
+  // The paragraph with its marks turned into properties; more than one if a deleted one ended in it. What is said of the
+  // paragraph is for the first of them then, and the last one deleted says what is to be said of the rest. `character` is
+  // what the paragraph says for all of its text.
+  apply(block: Paragraph, character: CharacterProps): readonly Block[] {
     if (!this.#open.size && !block.content.some(({ embed }) => embed?.type === 'change')) return [block];
     const blocks: Block[] = [];
-    let content: Inline[] = [];
+    let content: Inline[] = [], { props } = block, common = character;
     const add = (inline: Inline): void => {
       const last = content.at(-1);
       if (inline.text !== undefined && last?.text !== undefined && equal(last.props, inline.props)) content[content.length - 1] = { text: last.text + inline.text, props: last.props };
@@ -84,34 +89,39 @@ export class ChangeReader {
     };
     for (const inline of block.content) {
       const mark = inline.embed?.type === 'change' ? (inline.embed as ChangeMark) : undefined, open = [...this.#open.values()];
-      if (!mark) add(open.length ? { ...inline, props: change(inline.props, open) } : inline);
-      else if (mark.at !== 'point') this.mark(mark.at, mark.id);
+      if (!mark) {
+        const own = common === character ? inline.props : rebased(inline.props, character, common);
+        add(open.length || own !== inline.props ? { ...inline, props: change(own, open) } : inline);
+      } else if (mark.at !== 'point') this.mark(mark.at, mark.id);
       else {
         const known = this.#changes.get(mark.id);
         if (known?.kind !== 'deletion') continue;
-        const gone = this.#read(known.content).blocks, inserted = open.filter(({ kind }) => kind === 'insertion');
+        const { blocks: gone, character: below } = this.#read(known.content), inserted = open.filter(({ kind }) => kind === 'insertion');
         gone.forEach((inner, i) => {
-          const last = i === gone.length - 1;
           if (!isParagraph(inner)) {
-            if (content.length) blocks.push({ ...block, content });
+            if (content.length) blocks.push({ ...block, props, content });
             content = [];
             blocks.push(deletedBlock(inner, known.revision));
             return;
           }
-          const { content: own, props, mark: end } = deletedParagraph(inner, known.revision, !last);
+          const isLast = i === gone.length - 1, { content: own, mark: end } = deletedParagraph(inner, known.revision, !isLast);
+          if (i > 0) props = inner.props;
+          if (i > 0 && isLast) common = below;
           for (const inline of own) add(inserted.length ? { ...inline, props: change(inline.props, inserted) } : inline);
-          if (last) return;
+          if (isLast) return;
           blocks.push({ type: 'paragraph', props, ...(end && { mark: end }), content });
           content = [];
         });
       }
     }
-    const open = [...this.#open.values()].filter(({ kind }) => kind === 'insertion'), mark = open.length ? change(block.mark ?? {}, open) : block.mark;
-    const { pageBreakBefore, ...props } = block.props, first = blocks[0];
-    // The break is before all of it.
-    if (pageBreakBefore && first && isParagraph(first)) blocks[0] = { ...first, props: { ...first.props, pageBreakBefore } };
-    const kept: ParagraphProps = blocks.length ? props : block.props;
-    blocks.push({ type: 'paragraph', props: kept, ...(mark && !isEmpty(mark) && { mark }), content });
+    const open = [...this.#open.values()].filter(({ kind }) => kind === 'insertion'), own = common === character ? block.mark ?? {} : rebased(block.mark ?? {}, character, common), mark = open.length ? change(own, open) : own;
+    blocks.push({ type: 'paragraph', props, ...(!isEmpty(mark) && { mark }), content });
     return blocks;
   }
 }
+
+// The properties of text that comes under another paragraph.
+const rebased = (props: CharacterProps, from: CharacterProps, to: CharacterProps): CharacterProps => {
+  const own = Object.fromEntries(Object.entries(props).filter(([key, value]) => !equal(value, from[key as keyof CharacterProps]))) as CharacterProps;
+  return { ...to, ...own };
+};

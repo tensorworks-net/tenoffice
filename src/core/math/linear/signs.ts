@@ -29,7 +29,7 @@ export const FUNCTIONS: ReadonlySet<string> = new Set(('sin cos tan cot sec csc 
 export const WITH_LIMITS: ReadonlySet<string> = new Set('det gcd Pr max min sup inf lim limsup liminf'.split(' '));
 
 // All that is no plain character in UnicodeMath: as itself it has a \ before it.
-export const SPECIAL = /[/¦⁄∕^_┬┴▒〖〗├┤│■█Ⓒ□▭¯▁√∛∜⏞⏟⏜⏝⎴⎵⟡⬄⇳⬍⬆⬇⬌"\\\u2061]/u;
+export const SPECIAL = /[/¦⁄∕^_┬┴▒〖〗├┤│■█Ⓒ□▭¯▁√∛∜⏞⏟⏜⏝⎴⎵⟡⬄⇳⬍⬆⬇⬌"\\]/u;
 
 // Names for the signs above, as Word has them.
 export const SIGN_NAMES: Readonly<Record<string, string>> = {

@@ -6,7 +6,8 @@ import type { Bytes } from './bytes.ts';
 import type { ReadContext, WriteContext } from './context.ts';
 import { extra, extraFlag } from './extra.ts';
 import {
-  applyPrls, changesOf, choice, codecs, flag, i16, measure, oneOf, property, reset, u16, writePrl, writeProps, type Codec, type Codecs, type Mutable, type Prl,
+  applyPrls, changesOf, choice, codecs, flag, i16, measure, oneOf, property, reset, u16, without, writePrl, writeProps, type Codec, type Codecs, type Mutable,
+  type Prl,
 } from './sprm.ts';
 import {
   readBorder, readBorder80, readChange, readShading, readShading80, writeBorder, writeBorder80, writeChange, writeShading, writeShading80,
@@ -272,10 +273,13 @@ function rawFrame({ dropCap, lines = 3, width, height, x, y, marginX, marginY, w
 const RTL = 0x2441, WALL = 0x2664, CHANGE = 0xc66f, STYLE = 0x4600;
 const NOT_IN_LIST = 0xf801 - 0x10000;
 
+const TOGETHER = [...FRAME_KEYS, 'spaceBefore', 'linesBefore', 'autoBefore', 'spaceAfter', 'linesAfter', 'autoAfter'] as const;
+const RAW_ONLY = [...TOGETHER, 'listId', 'listLevel', 'inTable', 'isRowEnd', 'depth', 'isInnerCell', 'isInnerRowEnd'] as const;
+
 // What the styles say that the meaning of a paragraph's own formatting depends on.
 export interface Below {
   readonly rtl?: boolean;
-  readonly frame?: Partial<RawParagraph>;
+  readonly raw?: Partial<RawParagraph>;    // the numbers that only together say what they mean
 }
 
 export interface ReadParagraph {
@@ -300,15 +304,15 @@ function apply(prls: readonly Prl[], context: ReadContext, below: Below, style: 
 }
 
 function paragraphProps(raw: RawParagraph, context: ReadContext, below: Below): ParagraphProps {
-  const {
-    listId, listLevel, linesBefore, linesAfter, autoBefore, autoAfter, frameX: _0, frameY: _1, frameWidth: _2, frameHeight: _3, frameAnchors: _4,
-    frameWrap: _5, frameMarginX: _6, frameMarginY: _7, frameLocked: _8, dropCap: _9, inTable: _10, isRowEnd: _11, depth: _12, isInnerCell: _13,
-    isInnerRowEnd: _14, spaceBefore, spaceAfter, ...props
-  } = raw;
-  const space = (points: Spacing | undefined, lines: number | undefined, automatic: boolean | undefined): Spacing | undefined =>
-    (automatic ? 'auto' : lines ? { lines: lines / 100 } : points);
-  const before = space(spaceBefore, linesBefore, autoBefore), after = space(spaceAfter, linesAfter, autoAfter);
-  const frame = FRAME_KEYS.some((key) => raw[key] !== undefined) ? frameOf({ ...below.frame, ...raw }) : undefined;
+  const { listId, listLevel } = raw, whole = { ...below.raw, ...raw }, props = without(raw, RAW_ONLY);
+  // Automatic space wins over lines, and these over points, also those of the style over what the paragraph says.
+  const space = (side: 'Before' | 'After'): Spacing | undefined => {
+    const points = `space${side}` as const, lines = `lines${side}` as const, automatic = `auto${side}` as const;
+    if (raw[points] === undefined && raw[lines] === undefined && raw[automatic] === undefined) return undefined;
+    return whole[automatic] ? 'auto' : whole[lines] ? { lines: whole[lines] / 100 } : whole[points] ?? 0;
+  };
+  const before = space('Before'), after = space('After');
+  const frame = FRAME_KEYS.some((key) => raw[key] !== undefined) ? frameOf(whole) : undefined;
   const list = listId === undefined ? (listLevel === undefined ? undefined : { id: '', level: listLevel })
     : listId === 0 || listId === NOT_IN_LIST ? null : context.lists[Math.abs(listId)];
   return {
@@ -322,14 +326,16 @@ function paragraphProps(raw: RawParagraph, context: ReadContext, below: Below): 
   };
 }
 
-export const frameNumbersOf = (raw: RawParagraph): Partial<RawParagraph> =>
-  Object.fromEntries(FRAME_KEYS.flatMap((key) => (raw[key] === undefined ? [] : [[key, raw[key]]])));
+export const numbersOf = (raw: RawParagraph): Partial<RawParagraph> =>
+  Object.fromEntries(TOGETHER.flatMap((key) => (raw[key] === undefined ? [] : [[key, raw[key]]])));
 
 function rawParagraph(props: ParagraphProps, context: WriteContext): RawParagraph {
   const { list, spaceBefore, spaceAfter, frame } = props;
+  // What wins over it is switched off, for the style may have it.
   const space = (side: 'Before' | 'After', spacing: Spacing | undefined): Partial<RawParagraph> => (spacing === undefined ? {}
     : spacing === 'auto' ? { [`auto${side}`]: true, [`space${side}`]: 5 }
-      : typeof spacing === 'object' ? { [`lines${side}`]: Math.round(spacing.lines * 100), [`space${side}`]: spacing.lines * 12 } : {});
+      : typeof spacing === 'object' ? { [`auto${side}`]: false, [`lines${side}`]: Math.round(spacing.lines * 100), [`space${side}`]: spacing.lines * 12 }
+        : { [`auto${side}`]: false, [`lines${side}`]: 0 });
   const listId = list === null || list?.id === NO_LIST.id ? 0 : list?.id ? context.list(list.id) : undefined;
   return {
     ...props, ...space('Before', spaceBefore), ...space('After', spaceAfter),

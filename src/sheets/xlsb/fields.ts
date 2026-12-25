@@ -4,6 +4,7 @@
 //
 // Most of a workbook is read and written by such lists (shapes/), and the code for xlsx makes of the elements what the
 // model has.
+import { BLACK, type Rgba } from '../../core/color.ts';
 import { fromBase64, toBase64 } from '../../core/base64.ts';
 import { attribute, child, elements, isElement, textContent, type XmlElement, type XmlNode } from '../../core/package/xml.ts';
 import type { Reader, Writer } from '../../core/ole/biff/bytes.ts';
@@ -42,6 +43,7 @@ export interface Book {
   // Runs of text have their fonts among those of the cells.
   font(index: number): XmlElement | undefined;
   fontIndex(font: XmlElement): number;
+  rgb(color: ColorAttributes): Rgba;       // which one it is with this theme and palette
   readonly sheet: number;                  // the number of the sheet that is written
   readonly date1904: boolean;
 }
@@ -405,7 +407,7 @@ export const header = ({ ranges: rangesName, formulas = [], rel: relName }: Head
 // ---- colors ----
 
 const KINDS = ['auto', 'indexed', 'rgb', 'theme'] as const;
-type ColorAttributes = Record<string, string>;
+type ColorAttributes = Readonly<Record<string, string>>;
 
 export function readColor(reader: Reader): ColorAttributes | undefined {
   const kind = KINDS[reader.u8() >> 1], index = reader.u8(), tint = readTint(reader.i16()), rgba = reader.bytes(4);
@@ -415,11 +417,13 @@ export function readColor(reader: Reader): ColorAttributes | undefined {
   return { [kind]: value, ...(tint && { tint: String(tint) }) };
 }
 
-export function writeColor(out: Writer, attributes: Readonly<ColorAttributes> | undefined): Writer {
+// What it is by its number, and also what that is in red, green and blue, for programs that go by that.
+export function writeColor(out: Writer, attributes: ColorAttributes | undefined, book: Book): Writer {
   const kind = attributes ? Math.max(0, KINDS.findLastIndex((one) => attributes[one] !== undefined)) : 0, value = attributes?.[KINDS[kind]!] ?? '';
-  const argb = kind === 2 ? parseInt(value.padStart(8, 'F'), 16) || 0 : 0xff000000, tint = Math.round(Number(attributes?.['tint'] ?? 0) * 32767) || 0;
+  const [red, green, blue] = attributes ? book.rgb(kind === 2 ? { rgb: value } : attributes) : BLACK, alpha = kind === 2 && value.length === 8 ? parseInt(value.slice(0, 2), 16) || 0 : 255;
+  const tint = Math.round(Number(attributes?.['tint'] ?? 0) * 32767) || 0;
   out.u8((kind << 1) | 1).u8(kind === 2 ? 0xff : kind === 0 ? 0 : Number(value) & 0xff).u16(tint & 0xffff);
-  return out.u8((argb >>> 16) & 0xff).u8((argb >>> 8) & 0xff).u8(argb & 0xff).u8(argb >>> 24);
+  return out.u8(red).u8(green).u8(blue).u8(alpha);
 }
 
 // A color without any more to it: red, green, blue, and a byte that means nothing.
@@ -438,12 +442,12 @@ export const color = (name: string): Field => ({
     const found = readColor(reader);
     if (found && !found['auto']) add(element, name, found);
   },
-  write: (out, { element }) => { writeColor(out, child(element, name)?.attributes); },
+  write: (out, { element }, book) => { writeColor(out, child(element, name)?.attributes, book); },
 });
 // The element is one itself.
 export const ownColor: Field = {
   read(reader, { element }) { Object.assign(element.attributes, readColor(reader)); },
-  write: (out, { element }) => { writeColor(out, element.attributes); },
+  write: (out, { element }, book) => { writeColor(out, element.attributes, book); },
 };
 
 // ---- others ----

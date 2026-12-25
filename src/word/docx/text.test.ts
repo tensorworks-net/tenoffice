@@ -270,6 +270,14 @@ test('ink stays ink, with its picture for older versions', () => {
   expect(bodyOf(document)).toMatch(/<mc:Choice Requires="wpi"><w:drawing>.*<w14:contentPart r:id="rId\d+">.*<w14:xfrm>.*<mc:Fallback><w:drawing>.*<pic:pic>/);
 });
 
+test("ink's picture for older versions may be larger than the ink, and stays so", () => { // Word leaves room for the width of the pen
+  const ink = `<w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="127000" cy="254000"/><wp:docPr id="1" name="Ink 1"/><a:graphic><a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingInk">
+    <w14:contentPart r:id="customXml"><w14:xfrm><a:off x="0" y="0"/><a:ext cx="127000" cy="254000"/></w14:xfrm></w14:contentPart></a:graphicData></a:graphic></wp:inline></w:drawing>`;
+  const larger = '<w:pict><v:shape id="Ink 1" style="width:20pt;height:24pt"><v:imagedata r:id="image1"/></v:shape></w:pict>';
+  const document = documentOf(p(`<w:r><mc:AlternateContent><mc:Choice Requires="wpi">${ink}</mc:Choice><mc:Fallback>${larger}</mc:Fallback></mc:AlternateContent></w:r>`), { image1: new Uint8Array([1]), customXml: '<w:ink/>' });
+  expect(embedOf(document, 'drawing')).toMatchObject({ drawing: { type: 'ink', frame: { width: 10, height: 20 }, image: { stretch: { left: -0.5, right: -0.5, top: expect.closeTo(-0.1), bottom: expect.closeTo(-0.1) } } } });
+});
+
 test('an empty control has a paragraph to write in', () => {
   const document = documentOf(`<w:sdt><w:sdtPr/></w:sdt>${p(r('x'))}`);
   expect(document.body.blocks.map(({ type }) => type)).toEqual(['controlStart', 'paragraph', 'controlEnd', 'paragraph']);

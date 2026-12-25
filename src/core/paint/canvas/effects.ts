@@ -52,16 +52,16 @@ function drawSilhouette(context: Context, { canvas, x, y, scale }: Layer, color:
   context.restore();
 }
 
-// The opposite of the layer: opaque where it is transparent. It reaches further out by `margin`. What is translucent counts
-// as inside, or a shadow would lie over all of it: it is taken away over and over.
-function complement({ createCanvas }: Painter, { canvas, x, y, scale }: Layer, margin: number): Layer | undefined {
+// The opposite of the layer: opaque where it is transparent. It reaches further out by `margin`. A half transparent place is
+// half outside, and a shadow lies over it as much (as in PowerPoint); taken away 8 `times`, it counts as inside.
+function complement({ createCanvas }: Painter, { canvas, x, y, scale }: Layer, margin: number, times = 1): Layer | undefined {
   const width = canvas.width / scale, height = canvas.height / scale;
   const result = newLayer(createCanvas, { x: x - margin, y: y - margin, width: width + 2 * margin, height: height + 2 * margin });
   if (!result) return undefined;
   const { context } = result;
   context.fillRect(x - margin - 1, y - margin - 1, width + 2 * margin + 2, height + 2 * margin + 2);
   context.globalCompositeOperation = 'destination-out';
-  for (let i = 0; i < 8; i++) context.drawImage(canvas, x, y, width, height);
+  for (let i = 0; i < times; i++) context.drawImage(canvas, x, y, width, height);
   return result;
 }
 
@@ -131,7 +131,7 @@ function addInnerShadow(painter: Painter, layer: Layer, { dx, dy, blur, color }:
 }
 
 function softenEdge(painter: Painter, layer: Layer, radius: number): void {
-  const outside = complement(painter, layer, 2 * radius);
+  const outside = complement(painter, layer, 2 * radius, 8);
   const { canvas, x, y, scale } = layer;
   const spread = outside && newLayer(painter.createCanvas, { x: x - radius, y: y - radius, width: canvas.width / scale + 2 * radius, height: canvas.height / scale + 2 * radius });
   if (!spread) return;

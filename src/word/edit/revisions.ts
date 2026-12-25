@@ -7,7 +7,7 @@ import {
   type Piece, type Splice, type TextEdit, type TextRange, type TextSelection,
 } from '../../core/text/edit/index.ts';
 import type { CharacterProps, ParagraphProps, Revision } from '../../core/text/properties.ts';
-import { embedAt, textLength, type RichText } from '../../core/text/text.ts';
+import { embedAt, isParagraph, locate, textLength, type RichText } from '../../core/text/text.ts';
 import { gridCells } from '../layout/grid.ts';
 import { sectionOf, type CellProps, type RowProps, type SectionProps, type Table, type TableProps, type WordDocument } from '../model.ts';
 import { cellsIn, rangesOf, selectCells, selectedCells } from './cells.ts';
@@ -194,6 +194,10 @@ function inText(document: WordDocument, path: Path, list: readonly RevisionAt[],
       const from = before.reduce((at, delta) => mapOffset(delta, at, 1)!, range.from), to = before.reduce((at, delta) => mapOffset(delta, at, -1)!, range.to);
       if (to <= from) continue;
       const splices = deletion(text, from, to).filter((splice) => accept || !('retain' in splice)), deleted = new Set(splices.flatMap((splice) => ('delete' in splice ? [splice.at] : [])));
+      if (isLastParagraph(text, from, to) && [...piecesIn(text, from, to - 1)].every(({ offset }) => deleted.has(offset))) {
+        splices.push({ at: to - 1, delete: 1 });
+        deleted.add(to - 1);
+      }
       // What has to stay, such as the last mark of a text or half of a pair, is no longer marked.
       const kept = [...piecesIn(text, from, to)].filter(({ offset, props }) => !deleted.has(offset) && REVISIONS.some((kind) => goes(kind, accept) && props[kind]));
       change(kept.map(({ offset, length }) => ({ at: offset, retain: length, props: accept ? { deleted: null, movedFrom: null } : { inserted: null, movedTo: null } })));
@@ -215,6 +219,12 @@ function joined(text: RichText, ranges: readonly TextRange[]): TextRange[] {
     } else result.push(range);
   }
   return result;
+}
+
+// Whether these are whole paragraphs at the end of a text, after another. No one deletes the last mark, but sorting may put it elsewhere.
+function isLastParagraph(text: RichText, from: number, to: number): boolean {
+  const { index, offset } = locate(text, from), before = text.blocks[index - 1];
+  return to === textLength(text) && offset === 0 && before !== undefined && isParagraph(before) && isParagraph(text.blocks.at(-1)!);
 }
 
 function isSimple(text: RichText, from: number, to: number): boolean {

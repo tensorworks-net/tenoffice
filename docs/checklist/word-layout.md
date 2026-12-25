@@ -13,7 +13,7 @@ ECMA-376 part 1 §17, as Word does it according to [MS-OI29500], and where those
 - [x] Vertical alignment: top, center, bottom, justified. Only on pages that hold one section
 - [x] Page numbers: start, format, going on from section to section
 - [x] Page numbers with the chapter in them (`chapStyle`): that of the heading the page begins with, or the last one before it
-- [x] Headers and footers for the first page, even and other pages, from the section before if there are none; they push the text away when they grow
+- [x] Headers and footers for the first page, even and other pages, from the section before if there are none; they push the text away when they grow. Where one is missing (a first page of its own without a header) it takes no room; LibreOffice keeps an empty line for it
 - [x] Page borders, measured from the page or the text, on all, the first or all but the first page, before or behind the text
 - [-] Page borders made of pictures (apples, hearts…): the pictures are Microsoft's and not in the file. Nothing is drawn
 - [x] Page color and other backgrounds. Word itself shows them on the screen and prints them only if told to
@@ -28,7 +28,10 @@ ECMA-376 part 1 §17, as Word does it according to [MS-OI29500], and where those
 - [x] Space above is dropped at the top of a page unless a break or the start of the document put the paragraph there. After a break it is less by the space below the text before the break
 - [x] Keep with next (chains too, up to a page), keep lines together, widow and orphan control, page break before
 - [x] Page and column breaks within paragraphs; the empty rest after one stays on the page unless `splitPgBreakAndParaMark`. A line with nothing but a break needs no room
-- [x] Words divided at the ends of lines (`autoHyphenation`), if the application says where they may be (`hyphenate`). [~] The zone and the most lines in a row are not kept to
+- [x] Words divided at the ends of lines (`autoHyphenation`), if the application says where they may be (`hyphenate`); the zone, the most lines in a row, no capitals
+- [x] Room between letters of East Asia and Latin ones or digits, and punctuation that hangs in the margin, unless the paragraph wants none; punctuation that closes up (`characterSpacingControl`)
+- [x] Superscript makes no line higher: three text boxes Word had fitted to their text (all in one document) have exactly the height without it. Subscript does; nothing says whether that is right
+- [x] Heights of lines are not rounded: text boxes of two to six lines show that Word only rounds their sum
 - [x] Borders and shading, joined for equal neighbors, with a line between, the bar
 - [x] Frames and drop caps, in the text and in the margin, with text around them
 - [x] Hidden text and hidden paragraph marks
@@ -43,6 +46,7 @@ ECMA-376 part 1 §17, as Word does it according to [MS-OI29500], and where those
 - [x] Which border wins between two cells, by the corrected rules of [MS-OI29500] 2.1.169; diagonal borders as plain lines
 - [x] Header rows on every page, together at least where they begin; rows that break across pages, and that may not. Widow control in cells from Word 2013 on
 - [x] Tables in cells, alignment, indents, right-to-left tables
+- [x] Below compatibility mode 15 tables stand out by the margins of their cells on both sides, and percentages are of that width (so in 114 of 117 grids that Word saved); tables in cells do not. LibreOffice leaves some of them (Aspose's Tables.docx) where newer ones are
 - [x] Tables that float, in headers too, with their footnotes, and across pages: the next part is at the top of the page, unless `doNotBreakWrappedTables`
 - [x] Header rows of tables that float are repeated, as Word does it today. It did not up to 2016: two files saved by it break accordingly, three by newer ones the other way
 - [ ] Text beside the first part of such a table (`allowTextAfterFloatingTableBreak`): it goes with the last part
@@ -61,11 +65,11 @@ ECMA-376 part 1 §17, as Word does it according to [MS-OI29500], and where those
 - [x] Something found late moves text above it on the page; an anchor that is pushed to the next page takes its object along
 - [~] `through`: text does not go into holes of the polygon, as with `tight`
 - [x] Shapes, groups, charts, pictures and text effects are drawn by `core/drawing/paint`: see drawing.md
-- [x] Text in shapes, turned, aligned, growing the shape; linked text boxes
+- [x] Text in shapes, turned, aligned, growing the shape; linked text boxes. The margins are measured from the inside of the outline, also of one that is invisible but has a width: seen in the heights of about 30 boxes, and taken to be the same at the sides
 
 ## Notes (§17.11)
 
-- [x] Footnotes on the page of their reference, at its bottom or beneath the text, in columns, in tables; long ones go on on the next page
+- [x] Footnotes on the page of their reference, at its bottom or beneath the text, in columns, in tables; long ones go on on the next page. The space below the last takes no room
 - [x] Endnotes at the end of the document or of each section
 - [x] Numbers by document, section and page, in any format, from any start, and marks of one's own
 - [x] The line above notes, and a document's own text in place of it

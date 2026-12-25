@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
-import { PAGE_BREAK, COLUMN_BREAK, paragraph, richText } from '../../core/text/text.ts';
-import type { ParagraphProps } from '../../core/text/properties.ts';
+import { PAGE_BREAK, COLUMN_BREAK, paragraph, richText, run } from '../../core/text/text.ts';
+import type { CharacterProps, ParagraphProps } from '../../core/text/properties.ts';
 import type { WordLayoutOptions } from './layout.ts';
 import { bodiesOf, lay, textsOf, wordDocument, type Parts } from './testing.ts';
 
@@ -123,6 +123,12 @@ test('words are divided if the document wants it and it is known where', () => {
   expect(divided({})).toEqual(['one two three', 'abcdefgh ABCDEFGH']);
   expect(divided({ auto: true }, { suppressHyphens: true })).toEqual(divided({}));
   expect(divided({ auto: true, zone: 40 })).toEqual(divided({}));
+});
+
+test('a line with superscript is as high as one without', () => {
+  const next = (props: CharacterProps) => places([paragraph([run('a'), run('b', { script: 'super', ...props })]), paragraph('c')])[0]!.at(-1);
+  expect(next({})).toBe('10,20 c');
+  expect(next({ raise: 4 })).not.toBe('10,20 c');
 });
 
 test('room between letters of East Asia and Latin ones, unless the paragraph wants none', () => {

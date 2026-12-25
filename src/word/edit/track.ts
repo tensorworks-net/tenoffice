@@ -5,10 +5,10 @@
 // places in a text, or a table's rows, without these gaps, and is moved past them.
 import { apply, get, mapPath, samePath, type Op, type Path, type SetOp, type TextOp } from '../../core/document/op.ts';
 import { equal } from '../../core/equal.ts';
-import { mapOffset, patch, type DeltaItem, type Patch } from '../../core/text/delta.ts';
-import { edited, insertedLength, isCaret, isMarker, markersIn, omit, piecesIn, textOf, type Insertion, type Piece, type Splice, type TextEdit, type TextSelection } from '../../core/text/edit/index.ts';
+import { applyDelta, mapOffset, patch, type DeltaItem, type Patch } from '../../core/text/delta.ts';
+import { deltaOf, edited, insertedLength, isCaret, isMarker, markersIn, omit, piecesIn, textOf, type Insertion, type Piece, type Splice, type TextEdit, type TextSelection } from '../../core/text/edit/index.ts';
 import type { CharacterProps, ParagraphProps, Revision } from '../../core/text/properties.ts';
-import { locate, type Embed } from '../../core/text/text.ts';
+import { blockStarts, isParagraph, locate, type Embed } from '../../core/text/text.ts';
 import { sectionOf, type SectionProps, type Table, type TableCell, type TableRow, type WordDocument } from '../model.ts';
 import { by } from './comments.ts';
 import { REVISIONS } from './revisions.ts';
@@ -147,7 +147,7 @@ class Tracker {
   // ---- text ----
 
   #text({ path: said, delta }: TextOp, path: Path): void {
-    const splices: Splice[] = [], revision = this.#revision;
+    const splices: Splice[] = [], revision = this.#revision, own: { offset: number; now: number }[] = []; // marks that are just gone
     const onlyMarkers = isAboutMarkers(delta, (from, to) => this.#pieces(said, path, from, to));
     // Markers that go because the other half is in what has been deleted stay as long as that does.
     const waits = onlyMarkers && this.#gaps.size > 0;
@@ -170,6 +170,7 @@ class Tracker {
         if ('delete' in item) {
           const { kept, splice } = waits ? { kept: true, splice: undefined } : onlyMarkers ? { kept: false, splice: { at: piece.offset, delete: piece.length } } : this.#deleted(path, piece);
           if (splice) splices.push(splice);
+          if (!kept && piece.mark && !onlyMarkers) own.push({ offset: piece.offset, now });
           if (!kept) continue;
           joined ||= piece.mark === true;
           this.#made.push({ offset: now, length: piece.length, start: piece.offset });
@@ -183,7 +184,22 @@ class Tracker {
       at += length;
       if ('retain' in item) [now, from] = [now + length, this.past(said, at, false)];
     }
+    this.#keepMarks(path, splices, own);
     this.#do(...edited(path, splices));
+  }
+
+  // A mark that one has put in oneself has to stay if there is text of others before it that does, and no paragraph after it.
+  #keepMarks(path: Path, splices: Splice[], own: readonly { readonly offset: number; readonly now: number }[]): void {
+    if (!own.length) return;
+    const text = textOf(this.#document, path), closed = new Set<number>();
+    const delta = deltaOf(splices), { blocks } = applyDelta(text, delta), starts = blockStarts({ blocks });
+    for (const { offset, now } of own.toReversed()) {
+      const index = starts.findLastIndex((start) => start < mapOffset(delta, offset, -1)!), block = blocks[index];
+      if (!block || !isParagraph(block) || !block.open || closed.has(index)) continue;
+      closed.add(index);
+      splices[splices.findIndex((splice) => 'delete' in splice && splice.at === offset)] = { at: offset, retain: 1, props: { deleted: this.#revision } };
+      this.#made.push({ offset: now, length: 1, start: offset });
+    }
   }
 
   // Where the paragraph begins of which there is nothing but gaps, if there is one.

@@ -12,7 +12,8 @@ export interface LinearOptions {
 
 // Words that say what they are, without the rest of it: with anything next to them they are read otherwise.
 const WORD = /^(?:"[^"]*"|[\p{L}\p{M}]+|[\p{Nd}.,]*\p{Nd}|\p{Nd}+\p{L}+)$/u, ONE_LETTER = /^(?:.\p{M}*|\p{Nd}+(?:[.,]\p{Nd}+)*)$/u;
-const ENDS_OPEN = /[\p{L}\p{N}]$/u, STARTS_WORD = /^[\p{L}\p{N}\p{M}]/u;
+// Not with a $, for with that V8 does not find a letter of two units.
+const ENDS_OPEN = /[\p{L}\p{N}](?![^])/u, STARTS_WORD = /^[\p{L}\p{N}\p{M}]/u;
 
 export function toLinear(source: Equation | Row, { exact = false }: LinearOptions = {}): string {
   const all = (row: Row): string => {
@@ -34,7 +35,7 @@ export function toLinear(source: Equation | Row, { exact = false }: LinearOption
     const isUsual = !exact && script === 'roman' && (style === 'italic' || style === 'plain');
     return Array.from(text, (character) => {
       if (character === '\v') return '\n';
-      if (SPECIAL.test(character) || (exact && (classOf(character) === 'open' || classOf(character) === 'close' || character === '|' || character === ' '))) return `\\${character}`;
+      if (SPECIAL.test(character) || (exact && (classOf(character) === 'open' || classOf(character) === 'close' || classOf(character) === 'operator' || /^[| \u2061]$/.test(character)))) return `\\${character}`;
       return isUsual ? ordinary(character) : styledLetter(character, style, script);
     }).join('');
   };

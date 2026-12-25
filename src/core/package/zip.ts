@@ -85,7 +85,8 @@ function readDirectory(data: Uint8Array, view: DataView): Map<string, ZipEntry> 
     }
     at += extraLength + commentLength;
     offset += directory.shift;
-    if (!name.endsWith('/')) entries.set(name, { name, size, read: () => readEntry(data, view, { name, flags, method, offset, packed, size }) });
+    // Of two with one name the first counts, as it does for Office.
+    if (!name.endsWith('/') && !entries.has(name)) entries.set(name, { name, size, read: () => readEntry(data, view, { name, flags, method, offset, packed, size }) });
   }
   const whole = [END, END64].includes(signature(view, at));
   return whole ? entries : undefined;

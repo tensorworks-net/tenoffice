@@ -189,16 +189,15 @@ function apply(prls: readonly Prl[], context: ReadContext, defaults: SectionProp
 
 export function writeSection(to: Bytes, props: SectionProps, context: WriteContext): void {
   const { formatChange, ...now } = props;
-  if (formatChange) {
-    writeProps(to, rawSection(formatChange.before), SECTION, context);
-    writePrl(to, WALL, [1]);
-  }
   writeProps(to, rawSection(now), SECTION, context);
   now.columns?.widths?.forEach(({ width, gap }, i) => {
     writePrl(to, 0xf203, [i, ...i16(width * 20)]);
     writePrl(to, 0xf204, [i, ...i16(gap * 20)]);
   });
-  if (formatChange) writePrl(to, CHANGE, writeChange(formatChange, context));
+  if (!formatChange) return;
+  // What it was could stand before a wall, but LibreOffice takes the first of two for what is, and Word says only this much.
+  context.lost('What sections were like before a tracked change');
+  writePrl(to, CHANGE, writeChange(formatChange, context));
 }
 
 function rawSection(props: SectionProps): RawSection {

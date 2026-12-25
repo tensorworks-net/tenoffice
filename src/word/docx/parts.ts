@@ -3,7 +3,8 @@ import type { Warning } from '../../core/document/document.ts';
 import { DocumentError } from '../../core/document/document.ts';
 import { namespaces } from '../../core/package/namespaces.ts';
 import { chooseAlternates, type Package } from '../../core/package/opc.ts';
-import { isElement, writeXml, XmlError, type XmlElement, type XmlNode } from '../../core/package/xml.ts';
+import { elements, isElement, writeXml, XmlError, type XmlElement, type XmlNode } from '../../core/package/xml.ts';
+import { chooseContent, LATER, UNDERSTOOD } from './alternates.ts';
 
 const WORD = 'application/vnd.openxmlformats-officedocument.wordprocessingml.';
 const MS_RELATIONSHIPS = 'http://schemas.microsoft.com/office/';
@@ -31,10 +32,6 @@ export const PARTS = {
 } as const satisfies Readonly<Record<string, PartKind>>;
 export const STORY_TYPES = { header: `${WORD}header+xml`, footer: `${WORD}footer+xml` } as const;
 
-// Namespaces that came after the standard. A reader that does not know them is told to pass over what is in them.
-const LATER = ['w14', 'w15', 'w16', 'w16cex', 'w16cid', 'w16du', 'w16sdtdh', 'w16se', 'wp14'];
-const UNDERSTOOD: ReadonlySet<string> = new Set([...LATER, 'a14', 'wps', 'wpg', 'wpc', 'wpi']);
-
 // ---- reading ----
 
 export class Loader {
@@ -61,7 +58,7 @@ export class Loader {
     try {
       const root = this.file.xml(name);
       this.#strict ||= root?.attributes['w:conformance'] === 'strict';
-      const known = root && withoutForeign(this.#strict ? shapesOfStrict(root) : root);
+      const known = root && onlyRoot(withoutForeign(this.#strict ? shapesOfStrict(root) : root));
       return known && !this.#themed ? withoutTheme(known) : known;
     } catch (error) {
       if (!(error instanceof XmlError || error instanceof DocumentError)) throw error;
@@ -75,6 +72,12 @@ export class Loader {
     const root = this.load(name);
     return root && chooseAlternates(root, UNDERSTOOD);
   }
+}
+
+// The root may be a choice between two.
+function onlyRoot(root: XmlElement): XmlElement {
+  const [only, more] = root.name === 'mc:AlternateContent' ? elements(chooseContent(root).content) : [];
+  return only && !more ? only : root;
 }
 
 // In strict files Word has its shapes in the namespace of the drawing around them, and their text in yet another one.

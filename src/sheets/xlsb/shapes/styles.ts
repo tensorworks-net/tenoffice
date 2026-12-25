@@ -55,16 +55,16 @@ const FILL: Field = custom(
       add(add(fill, 'x:stop', { position: String(reader.f64()) }), 'x:color', shown);
     }
   },
-  (out, { element }) => {
+  (out, { element }, book) => {
     const fill = child(element, 'x:patternFill'), gradient = child(element, 'x:gradientFill'), number = (name: string): number => Number(gradient?.attributes[name] ?? 0) || 0;
     const stops = [...elements(gradient, 'x:stop')], pattern = (PATTERNS as readonly string[]).indexOf(fill?.attributes['patternType'] ?? 'none');
     out.u32(gradient ? GRADIENT : Math.max(0, pattern));
-    writeColor(out, child(fill, 'x:fgColor')?.attributes ?? { indexed: FRONT });
-    writeColor(out, child(fill, 'x:bgColor')?.attributes ?? { indexed: BACK });
+    writeColor(out, child(fill, 'x:fgColor')?.attributes ?? { indexed: FRONT }, book);
+    writeColor(out, child(fill, 'x:bgColor')?.attributes ?? { indexed: BACK }, book);
     out.u32(gradient?.attributes['type'] === 'path' ? 1 : 0).f64(number('degree'));
     for (const name of EDGES) out.f64(number(name));
     out.u32(stops.length);
-    for (const stop of stops) writeColor(out, child(stop, 'x:color')?.attributes).f64(Number(stop.attributes['position'] ?? 0) || 0);
+    for (const stop of stops) writeColor(out, child(stop, 'x:color')?.attributes, book).f64(Number(stop.attributes['position'] ?? 0) || 0);
   },
 );
 
@@ -74,9 +74,9 @@ const line = (name: string): Field => custom(
     const side = add(element, name, style === 'none' ? {} : { style });
     if (shown && style !== 'none') add(side, 'x:color', shown);
   },
-  (out, { element }) => {
+  (out, { element }, book) => {
     const side = child(element, name);
-    writeColor(out.u8(Math.max(0, (LINES as readonly string[]).indexOf(side?.attributes['style'] ?? 'none'))).u8(0), child(side, 'x:color')?.attributes);
+    writeColor(out.u8(Math.max(0, (LINES as readonly string[]).indexOf(side?.attributes['style'] ?? 'none'))).u8(0), child(side, 'x:color')?.attributes, book);
   },
 );
 
@@ -163,7 +163,7 @@ export const STYLE_SHAPES: readonly Shape[] = [
   many(565, 566, 'x:indexedColors', [count('x:rgbColor')]),
   one(475, 'x:rgbColor', [RGB]),
   many(569, 570, 'x:mruColors', [count('x:color')]),
-  one(572, 'x:color', [custom((reader, { element }) => { Object.assign(element.attributes, readColor(reader)); }, (out, { element }) => { writeColor(out, element.attributes); })], { inside: 'x:mruColors' }),
+  one(572, 'x:color', [custom((reader, { element }) => { Object.assign(element.attributes, readColor(reader)); }, (out, { element }, book) => { writeColor(out, element.attributes, book); })], { inside: 'x:mruColors' }),
   many(1172, 1173, LOOKS_14, [skip(4), count('x14:dxf')], { uri: LOOKS_URI }),
   one(1171, 'x14:dxf', [skip(4), LOOK]),
 ];
