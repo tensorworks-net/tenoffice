@@ -127,7 +127,7 @@ function show(gdi: Gdi, x: number, y: number, bytes: Uint8Array, isWide: boolean
   let string: string, starts: readonly number[] | undefined;
   if (isWide) {
     string = wide(bytes);
-    if (options & GLYPHS) string = glyphText(string);
+    if (options & GLYPHS) string = glyphText(string, gdi.state.font.family, gdi.target.fonts);
     if (charset === SYMBOL_CHARSET) string = symbolCharacters(string);
   } else {
     ({ text: string, from: starts } = decodeBytes(bytes, charset));

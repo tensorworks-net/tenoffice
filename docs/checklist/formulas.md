@@ -78,7 +78,7 @@ calculating from scratch.
 - [~] With rates next to nothing (`FV(1E-15,…)`) the results are right, Excel's are not
 - [x] Payments, rates, depreciation, bonds and coupons in all five ways of counting days
 - [~] FORECAST.ETS and the like: start values and weights are found in another way than Excel's, results can differ in the third digit
-- [~] GETPIVOTDATA reads what the pivot table shows in its cells. What it does not show, or shows in groups, is `#REF!`
+- [~] GETPIVOTDATA reads what the pivot table shows in its cells. What it does not show, or shows in groups, is `#REF!`. It follows edits in the pivot table where the reader knows its range (not yet in xls: there it follows only the cell it names)
 - [x] TEXT with all number formats, TEXTSPLIT, REGEXTEST, REGEXEXTRACT, REGEXREPLACE
 - [~] Regular expressions are JavaScript's, not PCRE2: possessive quantifiers and recursion are missing. A bad pattern can take long
 - [-] Regular expressions in criteria, which LibreOffice allows if a document says so

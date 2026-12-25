@@ -18,6 +18,9 @@ export const WIDTH_CHARACTERS = `${Array.from({ length: 95 }, (_, i) => String.f
 const DIGITS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
 const ACCENTS = /[\u0300-\u036f]/g, PLAIN = /^[\x20-\x7e]*$/;
 const SAMPLE = 'abcdefghijklmnopqrstuvwxyz';
+// What fills the whole square in the fonts of East Asia, however wide their letters are. In the one for Japanese menus
+// only the Chinese characters do.
+const SQUARE = /^[\p{Script=Han}\u3000-\u303f\u3041-\u3096\u30a0-\u30ff\uff01-\uff5e]$/u, HAN = /^\p{Script=Han}$/u;
 
 // Fonts that were not there to be measured, drawn on the same square as one that was: East Asian fonts of one time are
 // alike in this. The Chinese ones also have letters half as wide as they are high, as that has. Of DengXian, which Word
@@ -49,19 +52,20 @@ function read(name: string, style: number): OfficeFont | undefined {
   const [heights, widths = ''] = part.split('|'), codes = new Map<string, number>();
   const at = (i: number): number => ((DIGITS.indexOf(widths[2 * i]!) << 6) | DIGITS.indexOf(widths[2 * i + 1]!)) / 2048;
   if (widths) for (const [i, char] of [...WIDTH_CHARACTERS].entries()) codes.set(char, at(widths.length === 2 ? 0 : i));
+  const values = (heights || styles[0]!.split('|')[0]!).split(' '), eastAsian = values[8] === 'E';
+  const square = name === 'ms ui gothic' ? HAN : SQUARE;
   const width = (text: string): number | undefined => {
     if (!codes.size) return undefined;
     let sum = 0;
     for (const char of PLAIN.test(text) ? text
-      : text.normalize('NFD').replace(ACCENTS, '').replaceAll('\u00a0', ' ').replaceAll('\u00ad', '')) {
-      const one = codes.get(char);
+      : text.normalize('NFD').replace(ACCENTS, '').normalize('NFC').replaceAll('\u00a0', ' ').replaceAll('\u00ad', '')) {
+      const one = codes.get(char) ?? (eastAsian && square.test(char) ? 1 : undefined);
       if (!one) return undefined;
       sum += one;
     }
     return sum;
   };
   const sample = width(SAMPLE);
-  const values = (heights || styles[0]!.split('|')[0]!).split(' ');
-  return { heights: values.slice(0, 8).map((value) => Number(value) / 10000), eastAsian: values[8] === 'E', width, average: sample
+  return { heights: values.slice(0, 8).map((value) => Number(value) / 10000), eastAsian, width, average: sample
     && sample / SAMPLE.length };
 }

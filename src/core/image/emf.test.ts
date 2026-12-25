@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest';
 import { fixedFonts } from '../fonts/fixed-fonts.ts';
-import type { Item, PathItem, TextItem } from '../paint/scene.ts';
+import type { Fonts } from '../fonts/fonts.ts';
+import { rectPath, type Item, type PathItem, type TextItem } from '../paint/scene.ts';
 import { decodePng } from './png.ts';
 import { playEmf } from './emf.ts';
 import type { Picture } from './recorder.ts';
@@ -88,6 +89,21 @@ test('a rectangle that the options say is not there paints nothing', () => {
 test('text is read from the right if the record or the alignment says so, unless it is Latin', () => {
   const see = (value: string, align: number, options = 0) => (items([18, u32(1)], [22, u32(align)], text(value, 0, 0, { options }))[0] as TextItem).rtl ?? false;
   expect([see('אב', 0, 0x80), see('אב', 256), see('ab', 256)]).toEqual([true, true, false]);
+});
+
+test('words of two directions in one text stand where the algorithm of Unicode puts them', () => {
+  const see = (options: number) => (items(...font(-10), text('ab אבג 12', 0, 0, { options, dx: [5, 5, 5, 5, 5, 5, 5, 5, 5] })) as TextItem[]).map(({ text, x, rtl }) => [text.trim(), Math.round(x), rtl ?? false]);
+  expect(see(0)).toEqual([['ab', 0, false], ['12', 15, false], ['אבג', 25, true]]);
+  expect(see(0x80)).toEqual([['12', 0, false], ['אבג', 10, true], ['ab', 35, false]]);
+});
+
+test('text in a path that becomes a clip is there by its outlines, if the font has any', () => {
+  const face = { measures: { unitsPerEm: 10 }, outline: () => rectPath({ x: 0, y: 0, width: 4, height: 8 }) };
+  const shape = (text: string) => [{ face, glyphs: Array.from(text, (_, cluster) => ({ glyph: 1, advance: 5, x: 0, y: 0, cluster, code: 65 })) }];
+  const file = emf(...font(-10), [22, u32(24)], [59], text('ab', 20, 30), [60], [67, u32(5)], select(NO_PEN), rectangle(0, 0, 90, 90));
+  const [clipped] = playEmf(file, { ...fixedFonts(), shape } as unknown as Fonts).scene as [Item & { type: 'group' }];
+  expect(drawn({ type: 'path', path: clipped.clip! })).toBe('M20 30 L24 30 L24 22 L20 22 Z M25 30 L29 30 L29 22 L25 22 Z');
+  expect(playEmf(file, fixedFonts()).scene).toMatchObject([{ type: 'path' }]);
 });
 
 test('a new miter limit counts for the pen that is there already', () => {

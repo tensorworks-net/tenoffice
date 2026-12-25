@@ -89,7 +89,7 @@ function vector(below: boolean, left: boolean, right: boolean, harpoon: boolean)
 }
 
 export const templateOf = (version: number, selector: number, variation: number): Template | undefined =>
-  (version === 3 ? oldTemplate : newTemplate)(selector, variation);
+  (version < 5 ? oldTemplate : newTemplate)(selector, variation);
 
 // ---- marks ----
 

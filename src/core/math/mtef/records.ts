@@ -1,5 +1,5 @@
-// The records of MTEF, which Equation Editor 3 (version 3 of the format) and MathType (version 5) keep their equations in,
-// as their maker documents them. What is told apart here only is how the two write things; what they mean is in read.ts.
+// The records of MTEF, which the Equation Editor (versions 2 and 3 of the format) and MathType (version 5) keep their
+// equations in, as their maker documents them. What is told apart here only is how the two write things; what they mean is in read.ts.
 // Sizes, colors and places moved by hand are passed over.
 
 export interface MtefChar {
@@ -53,12 +53,13 @@ const DEEPEST = 100;                       // nobody writes more in one another;
 // Nothing if it is of another version. What is cut off ends where it does.
 export function readMtef(data: Uint8Array): Mtef | undefined {
   const version = data[0];
-  return version === 3 || version === 5 ? new Reader(data, version).read() : undefined;
+  return version === 2 || version === 3 || version === 5 ? new Reader(data, version).read() : undefined;
 }
 
 class Reader {
   readonly #data: Uint8Array;
   readonly #version: number;
+  readonly #isOld: boolean;
   #at = 5;                                 // after the versions of the format and of the program
   #depth = 0;
   readonly #fonts = new Map<number, MtefFont>();
@@ -67,10 +68,11 @@ class Reader {
   constructor(data: Uint8Array, version: number) {
     this.#data = data;
     this.#version = version;
+    this.#isOld = version < 5;
   }
 
   read(): Mtef {
-    if (this.#version === 5) {
+    if (!this.#isOld) {
       this.#text();                        // the program
       this.#byte();                        // whether it stands in a line of text
     }
@@ -107,13 +109,13 @@ class Reader {
     const records: MtefRecord[] = [];
     this.#depth++;
     while (this.#at < this.#data.length) {
-      const tag = this.#byte(), isOld = this.#version === 3, kind = isOld ? tag & 15 : tag;
+      const tag = this.#byte(), kind = this.#isOld ? tag & 15 : tag;
       if (kind === END) break;
       if (this.#depth > DEEPEST) {
         this.#at = this.#data.length;
         break;
       }
-      const options = isOld ? tag >> 4 : kind <= MARK ? this.#byte() : 0;
+      const options = this.#isOld ? tag >> 4 : kind <= MARK ? this.#byte() : 0;
       const record = this.#record(kind, options);
       if (record) records.push(record);
     }
@@ -131,7 +133,7 @@ class Reader {
       }
       case CHAR: return this.#char(options);
       case TEMPLATE: {
-        const selector = this.#byte(), first = this.#byte(), isLong = this.#version === 5 && first >= 128;
+        const selector = this.#byte(), first = this.#byte(), isLong = !this.#isOld && first >= 128;
         const variation = isLong ? (first & 127) | (this.#byte() << 8) : first;
         this.#byte();                      // whether an integral grows, and about what a bracket is centered
         return { type: 'template', selector, variation, parts: this.#list() };
@@ -171,13 +173,13 @@ class Reader {
   }
 
   #char(options: number): MtefChar {
-    const biased = this.#version === 5 ? this.#number() : this.#byte(), face = biased > 255 ? biased - 32768 : biased - 128;
-    if (this.#version === 3) return { type: 'char', face, ...this.#oldCode(face, this.#word()), marks: this.#marks((options & 2) !== 0) };
+    const biased = this.#isOld ? this.#byte() : this.#number(), face = biased > 255 ? biased - 32768 : biased - 128;
+    if (this.#isOld) return { type: 'char', face, ...this.#oldCode(face, this.#version === 2 ? this.#byte() : this.#word()), marks: this.#marks((options & 2) !== 0) };
     const code = options & 32 ? undefined : this.#word();
     const position = options & 4 ? this.#byte() : options & 16 ? this.#word() : undefined;
     return { type: 'char', face, ...(code !== undefined && { code }), ...(position !== undefined && { position }), marks: this.#marks((options & 1) !== 0) };
   }
-  // In version 3 there is one number: of the character in Unicode, or its place in the font if that is one of symbols.
+  // Before version 5 there is one number: of the character, or its place in the font if that is one of symbols.
   #oldCode(face: number, value: number): Pick<MtefChar, 'code' | 'position'> {
     return value < 256 && isSymbolic(face, this.#fonts.get(face)) ? { position: value } : { code: value };
   }
@@ -185,12 +187,12 @@ class Reader {
   #marks(any: boolean): number[] {
     const marks: number[] = [];
     while (any && this.#at < this.#data.length) {
-      const tag = this.#byte(), kind = this.#version === 3 ? tag & 15 : tag;
+      const tag = this.#byte(), kind = this.#isOld ? tag & 15 : tag;
       if (kind !== MARK) {
         if (kind !== END) this.#at--;      // there should be an end, but the record may be of use
         break;
       }
-      this.#skip(this.#version === 3 ? tag >> 4 : this.#byte());
+      this.#skip(this.#isOld ? tag >> 4 : this.#byte());
       marks.push(this.#byte());
     }
     return marks;
@@ -208,7 +210,7 @@ class Reader {
     this.#at += which === 101 ? 2 : which === 100 ? 3 : 1;
   }
   #fontStyle(): void {
-    if (this.#version === 3) {
+    if (this.#isOld) {
       const face = -this.#byte(), style = this.#byte();
       this.#fonts.set(face, { name: this.#text(), italic: (style & 1) !== 0, bold: (style & 2) !== 0 });
     } else {

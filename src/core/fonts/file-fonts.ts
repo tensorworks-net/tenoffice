@@ -1,7 +1,7 @@
 // `Fonts` that measures with font files. It needs no canvas, says which glyphs show a text, and gives the same answer
 // everywhere: for tests, for PDF, and for programs without a browser.
 import type { Font } from '../paint/scene.ts';
-import { graphemes } from '../text/layout/characters.ts';
+import { graphemes, PLAIN } from '../text/layout/characters.ts';
 import { fallbackFamilies } from './fallbacks.ts';
 import type { DocumentFonts } from './document-fonts.ts';
 import { FontError, type FontFile, readFonts } from './font-file.ts';
@@ -216,10 +216,11 @@ class FontFiles implements FileFonts {
 
   // The parts of a text that one font can show: the chosen one wherever it has the characters.
   private split(text: string, font: Font, { file }: Chosen): { readonly face: FontFile; readonly from: number; to: number }[] {
+    const plain = PLAIN.test(text);
     let whole = true;
     for (let i = 0; whole && i < text.length; i++) {
       const code = text.charCodeAt(i);
-      whole = code < 0x300 && (file.glyph(code) !== 0 || code < 0x20 || isIgnorable(code));
+      whole = (plain || code < 0x300) && (file.glyph(code) !== 0 || code < 0x20 || isIgnorable(code));
     }
     if (whole) return [{ face: file, from: 0, to: text.length }];
     const parts: { face: FontFile; from: number; to: number }[] = [];

@@ -101,7 +101,7 @@ for (const { path, password } of documents) {
     continue;
   }
   try {
-    const written = write(first, { onWarning: ({ message }) => note(notes, `lost: ${message.replace(/\d+/g, 'N')}`, path) });
+    const written = await write(first, { onWarning: ({ message }) => note(notes, `lost: ${message.replace(/\d+/g, 'N')}`, path) });
     const second = read(written, { onWarning: ({ message }) => note(notes, `on reading again: ${message.replace(/\d+/g, 'N')}`, path) }), before = differences.found.size;
     const { properties: _, kept: __, ...rest } = first, { properties: ___, kept: ____, ...others } = second;
     const counts = [...differences.found.values()].reduce((sum, { count }) => sum + count, before);

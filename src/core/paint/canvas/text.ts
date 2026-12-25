@@ -21,7 +21,7 @@ function drawPart(painter: Painter, item: TextItem, paint: Paint, part: 'fill' |
     context[`${part}Style`] = style;
     draw(context, item, glyphs, part);
   } else {
-    withMask(painter, item, paint, ({ context }) => draw(context, item, place(context, item, painter.fonts), part));
+    withMask(painter, item, part, ({ context }) => draw(context, item, place(context, item, painter.fonts), part));
   }
 }
 

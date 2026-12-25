@@ -103,8 +103,9 @@ function applyFilter(
 }
 
 function withRowsBelow(workbook: Workbook, index: number, range: CellRange, context: EditContext): CellRange {
-  const values = valuesOf(workbook, context), { used } = workbook.sheets[index]!.grid;
+  const values = valuesOf(workbook, context), sheet = workbook.sheets[index]!, { used } = sheet.grid, tables = tablesOf(sheet);
   const hasRow = (row: number): boolean => {
+    if (tables.some((table) => intersection(table.range, { ...range, top: row, bottom: row }))) return false;
     for (let column = range.left; column <= range.right; column++) if (!isBlank(values.value(index, row, column))) return true;
     return false;
   };

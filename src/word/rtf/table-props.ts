@@ -1,7 +1,8 @@
 // The formatting of tables, which RTF has row by row: \trowd, what holds for the row, and then for each cell what it is like
 // and with \cellx where it ends.
+import type { Revision } from '../../core/text/properties.ts';
 import { writeDate } from '../doc/values.ts';
-import type { AnchorPosition, CellProps, Revision, RowProps, TableBorders, TableProps, TableWidth, TextDirection } from '../model.ts';
+import type { AnchorPosition, CellProps, RowProps, TableBorders, TableProps, TableWidth, TextDirection } from '../model.ts';
 import { flag, oneOf, reading, twipsOf, wordsOf, writeProps, type Codec, type Mutable, type ReadWord } from './codec.ts';
 import type { Slot, WriteContext } from './context.ts';
 import { innerSide, shading, writeLine } from './values.ts';

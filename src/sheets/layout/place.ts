@@ -6,7 +6,7 @@ import { internFormat } from '../format.ts';
 import type { Scalar } from '../model.ts';
 import { type BlockOptions, type TextBlock, textBlock } from './block.ts';
 import { charactersWidth, fittedLine, lineOf, type LineOptions, paintLine, readsRightToLeft, type TextLine } from './line.ts';
-import type { Look, Looks } from './look.ts';
+import { isSlanted, type Look, type Looks } from './look.ts';
 import { iconSize } from './marks.ts';
 import { PIXEL } from './sizes.ts';
 import { paintStacked, stackedText } from './stacked.ts';
@@ -28,6 +28,10 @@ type Content =
 const isWord = (value: Scalar | undefined): value is string => typeof value === 'string';
 
 // Which side `general` is: text begins where it is read from, numbers end on the right, TRUE and errors are in the middle.
+// Where words are in Excel that are turned by so many degrees or more, as the pictures at `textRotation` show in the standard
+// (ECMA-376, 18.8.1): text on its side is where its last line would be if it had many.
+const SIDES_OF_TURNED: readonly (readonly [degrees: number, side: Side])[] = [[90, 'right'], [0, 'left'], [-89, 'right'], [-Infinity, 'left']];
+
 export function sideOf({ value, look }: Pick<CellView, 'value' | 'look'>): Side {
   const { horizontal, rotation, rtl } = look;
   if (horizontal === 'left' || horizontal === 'right') return horizontal;
@@ -35,7 +39,7 @@ export function sideOf({ value, look }: Pick<CellView, 'value' | 'look'>): Side 
   if (horizontal === 'justify') return (rtl ?? (isWord(value) && readsRightToLeft(value))) ? 'right' : 'left';
   if (horizontal !== 'general') return 'center';
   if (rotation === 'stacked') return 'center';
-  if (typeof rotation === 'number' && rotation !== 0) return isWord(value) ? (rotation > 0 ? 'left' : 'right') : typeof value === 'number' ? 'right' : 'center';
+  if (typeof rotation === 'number' && rotation !== 0 && isWord(value)) return SIDES_OF_TURNED.find(([least]) => rotation >= least)![1];
   if (isWord(value)) return (rtl ?? readsRightToLeft(value)) ? 'right' : 'left';
   return typeof value === 'number' ? 'right' : 'center';
 }
@@ -191,8 +195,10 @@ const RADIANS = Math.PI / 180;
 const alongText = ({ vertical }: Look, up: boolean): Side | Spread =>
   (vertical === 'center' || isSpread(vertical) ? vertical : vertical === (up ? 'top' : 'bottom') ? 'right' : 'left');
 
-// The text runs along the slanted sides of the cell, which stand on its lower edge: turned up it begins there, turned down
-// it ends there. The strip that it takes up between the sides is `height / sin` wide.
+// In a cell with borders the text runs along their slanted sides, which stand on its lower edge: turned up it begins there,
+// turned down it ends there. The strip that it takes up between the sides is `height / sin` wide, so if it is turned only a little
+// it gets far away from its cell, in Excel too ("by design", says Microsoft's article 169722). Without borders the cell keeps
+// its shape, and the text stays in it as far as there is room.
 function placeTurned(cell: CellView, degrees: number, box: Rect, looks: Looks, side: Side, options: LineOptions): PlacedText | undefined {
   const { look } = cell, up = degrees > 0, sin = Math.sin(Math.abs(degrees) * RADIANS);
   const cos = Math.abs(degrees) === 90 ? 0 : Math.cos(degrees * RADIANS);
@@ -201,14 +207,16 @@ function placeTurned(cell: CellView, degrees: number, box: Rect, looks: Looks, s
   if (!content) return undefined;
   const edge = PIXEL + (cos ? 0 : look.indent), across = box.width - 2 * edge;
   const spread = !cos && isSpread(look.horizontal) ? spreadLines(content, across, 0, 0) : undefined;
-  const { width } = content, height = spread ? across : content.height, strip = height / sin;
+  const { width } = content, height = spread ? across : content.height, slants = isSlanted(look);
+  const strip = slants ? height / sin : width * cos + height * sin;
   const start = box.x + (side === 'left' ? edge : side === 'right' ? box.width - edge - strip : (box.width - strip) / 2);
   // Along the text from the lower edge, if there is room left above it.
   const spare = box.height - 2 * margin - width * sin - height * cos;
   const { vertical } = look, atTop = vertical === 'top' || (vertical === 'justify' && !up);
   const along = vertical === 'center' || vertical === 'distributed' ? spare / 2 / sin : atTop ? spare / sin : 0;
   const bottom = box.y + box.height - margin - height * cos - along * sin;
-  const x = up ? start + (height * cos * cos) / sin + along * cos : start + strip - (height * cos * cos) / sin - (width + along) * cos;
+  const lean = slants ? (height * cos * cos) / sin + along * cos : 0;
+  const x = up ? start + lean : slants ? start + strip - lean - width * cos : start + height * sin;
   const y = up ? bottom : bottom - width * sin, s = up ? -sin : sin;
   const transform: Matrix = [cos, s, -s, cos, x, y];
   const corners = [[0, 0], [width, 0], [0, height], [width, height]].map(([a, b]) => [x + a! * cos - b! * s, y + a! * s + b! * cos] as const);

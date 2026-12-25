@@ -1,4 +1,6 @@
-// Text in 8 bits, as WMF files, old binary documents and RTF have it, by the number of the font's character set.
+// Text that is not in Unicode: in 8 bits, as WMF files, old binary documents and RTF have it, by the number of the font's
+// character set, or by the numbers of glyphs.
+import type { Fonts } from '../fonts/fonts.ts';
 
 export const SYMBOL = 2;
 const MAC = 77;
@@ -35,9 +37,31 @@ export function decodeBytes(bytes: Uint8Array, charset: number): DecodedText {
   return { text, from: [...from, bytes.length] };
 }
 
-// Numbers of glyphs in a font that we may not have. In nearly all fonts that come with Windows, and those made to replace
-// them, the first ones are the characters of ASCII in order.
-export const glyphText = (glyphs: string): string => glyphs.replace(/[^]/g, (glyph) => {
-  const code = glyph.charCodeAt(0) + 29;
-  return code >= 32 && code < 127 ? String.fromCharCode(code) : '\ufffd';
-});
+// ---- glyphs ----
+
+// The order of the glyphs in Apple's fonts, from the third one on: Mac Roman, and then what it lacks. Microsoft kept to it
+// until 2006.
+const USUAL = new TextDecoder('macintosh').decode(Uint8Array.from({ length: 95 + 128 }, (_, i) => i + (i < 95 ? 32 : 33))) + 'ŁłŠšŽž¦ÐðÝýÞþ−×¹²³½¼¾₣ĞğİŞşĆćČčđ';
+const OTHER_ORDER = /^(Calibri|Cambria|Candara|Consolas|Constantia|Corbel|Segoe|Aptos)/i;
+
+const characters = new WeakMap<object, ReadonlyMap<number, string>>();
+function charactersOf(font: { glyph(code: number): number }): ReadonlyMap<number, string> {
+  let known = characters.get(font) as Map<number, string> | undefined;
+  if (known) return known;
+  characters.set(font, known = new Map());
+  for (let code = 32; code < 0xfffe; code++) {
+    const glyph = code >= 0xd800 && code < 0xe000 ? 0 : font.glyph(code);
+    if (glyph && !known.has(glyph)) known.set(glyph, String.fromCharCode(code));
+  }
+  return known;
+}
+
+// Text that is given by the numbers of its glyphs. The font itself can tell what they are, if it is here. Otherwise the
+// usual order has to do, and what is not in it is left out.
+export function glyphText(glyphs: string, family: string, fonts: Fonts): string {
+  const file = fonts.resolve(family) === family ? fonts.file?.({ family, size: 1 }) : undefined, own = file && charactersOf(file);
+  return glyphs.replace(/[^]/g, (character) => {
+    const glyph = character.charCodeAt(0);
+    return (own ? own.get(glyph) : OTHER_ORDER.test(family) ? undefined : USUAL[glyph - 3]) ?? ' ';
+  });
+}

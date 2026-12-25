@@ -77,12 +77,10 @@ test('a pivot table that changes', async () => {
   // A result stays, though it cannot be found here, as long as only places change.
   await bench.apply({ path: ['sheets', 0, 'grid'], edit: { insert: 'rows', at: 0, count: 2 } },
     { path: ['sheets', 0, 'grid'], edit: { cells: [[2, 7, { formula: asked('New York', 5).formula!.replace('A1', 'A3') }], [3, 7, { formula: asked('Ohio', 77).formula!.replace('A1', 'A3') }]] } },
-    { path: ['sheets', 0, 'pivots'], value: pivots('A3:D7') });
+    { path: ['sheets', 0, 'pivots'], set: pivots('A3:D7') });
   expect([bench.at('H3'), bench.at('H4')]).toEqual([5, 77]);
   expect(await bench.set({ C6: 6 })).toContain('H3');
   expect([bench.at('H3'), bench.at('H4')]).toEqual([6, '#REF!']);
   await bench.set({ A6: 'Ohio' });
   expect([bench.at('H3'), bench.at('H4')]).toEqual(['#REF!', 6]);
-});
-  expect([bench.at('H1'), bench.at('H2')]).toEqual(['#REF!', 6]);
 });

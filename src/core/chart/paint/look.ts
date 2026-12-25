@@ -1,11 +1,12 @@
 // Drawing with looks: what a part of a chart says of itself, over what is automatic.
-import type { ShapeLook } from '../../drawing/model.ts';
+import type { Fill, ShapeLook } from '../../drawing/model.ts';
 import { outerEffects } from '../../drawing/paint/effects.ts';
-import { fillItem } from '../../drawing/paint/fill.ts';
+import { fillItem, fillPaint } from '../../drawing/paint/fill.ts';
+import { lineStroke } from '../../drawing/paint/line.ts';
 import { resolveLook, type ResolvedLook } from '../../drawing/paint/look.ts';
 import { lineItems } from '../../drawing/paint/outline.ts';
 import type { CharacterProps } from '../../text/properties.ts';
-import type { GroupItem, Item, PathData, Rect } from '../../paint/scene.ts';
+import type { GroupItem, Item, PathData, PathItem, Rect } from '../../paint/scene.ts';
 import type { Chart } from '../model.ts';
 import type { Automatic } from './automatic.ts';
 import type { ChartElement } from './elements.ts';
@@ -37,7 +38,11 @@ export interface DrawOptions {
 
 export function draw(kit: Kit, path: PathData, look: ShapeLook, { source, box = { x: 0, y: 0, width: kit.width, height: kit.height }, fill = true }: DrawOptions = {}): Item[] {
   if (!path.length) return [];
-  const found = resolved(look, kit), items: Item[] = [];
+  const { found, plain } = resolved(look, kit), items: Item[] = [];
+  if (plain) {
+    const { fill: paint, stroke } = plain, painted = fill && paint;
+    return painted || stroke ? [{ type: 'path', path, ...(painted && { fill: painted }), ...(stroke && { stroke }), ...(source && { source }) }] : [];
+  }
   const filled = fill && found.fill && fillItem(path, found.fill.value, box, found.fill.environment);
   if (filled) items.push(filled);
   if (found.line) items.push(...lineItems([path], found.line.value, found.line.environment, box));
@@ -55,12 +60,26 @@ export function ofLook<T>(make: (look: ShapeLook) => T): (look: ShapeLook) => T 
   };
 }
 
-const known = new WeakMap<Kit, (look: ShapeLook) => ResolvedLook>();
+interface Known {
+  readonly found: ResolvedLook;
+  readonly plain?: Pick<PathItem, 'fill' | 'stroke'>; // where all of it is one color and one stroke, whatever the box: most points are
+}
+const known = new WeakMap<Kit, (look: ShapeLook) => Known>();
 
-function resolved(look: ShapeLook, kit: Kit): ResolvedLook {
+function resolved(look: ShapeLook, kit: Kit): Known {
   let resolve = known.get(kit);
-  if (!resolve) known.set(kit, resolve = ofLook((one) => resolveLook(one, kit.environment)));
+  if (!resolve) known.set(kit, resolve = ofLook((one) => { const found = resolveLook(one, kit.environment), plain = plainly(found); return { found, ...(plain && { plain }) }; }));
   return resolve(look);
+}
+
+const NOWHERE: Rect = { x: 0, y: 0, width: 1, height: 1 };
+
+function plainly({ fill, line, effects }: ResolvedLook): Known['plain'] {
+  const isPlain = (one: Fill | undefined): boolean => !one || one.type === 'solid' || one.type === 'none';
+  const { fill: ink, head, tail, compound, align } = line?.value ?? {};
+  if (effects || !isPlain(fill?.value) || !isPlain(ink) || [head, tail].some((end) => end && end.type !== 'none') || (compound && compound !== 'single') || align === 'inside') return undefined;
+  const paint = fill && fillPaint(fill.value, NOWHERE, fill.environment), stroke = line && lineStroke(line.value, line.environment);
+  return { ...(paint && { fill: paint }), ...(stroke && { stroke }) };
 }
 
 // Says what items were drawn for.

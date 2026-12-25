@@ -21,6 +21,8 @@ const number = (name: string, otherwise: number): number => Number(flags.find((f
 const all = globSync('{media,extra}/{emf,wmf,pct,tif,pcx,tga,eps,bmp,svm}/*', { cwd: root }).filter((file) => !wanted.length || wanted.some((part) => file.includes(part))).sort();
 const files = all.filter((_, i) => Math.floor((i * number('sample', all.length)) / all.length) !== Math.floor(((i - 1) * number('sample', all.length)) / all.length));
 
+const store = join(root, `results${wanted.map((part) => `-${part.replace(/\W+/g, '_')}`).join('')}.json`);
+
 interface Result { readonly file: string; readonly score: number; readonly time: number; readonly items: number; readonly error?: string }
 
 const load = (file: string): Promise<Images> => loadImages({ it: { type: '', data: new Uint8Array(readFileSync(join(root, file))) } }, ['it'], { decode: decodeImage, fonts });
@@ -69,7 +71,7 @@ if (share >= 0) {
   for (const [i, file] of files.entries()) if (i % JOBS === share) process.send!(await measure(file));
   process.exit();
 }
-const results: Result[] = flags.includes('--again') ? JSON.parse(readFileSync(join(root, 'results.json'), 'utf8')) : [];
+const results: Result[] = flags.includes('--again') ? JSON.parse(readFileSync(store, 'utf8')) : [];
 if (!results.length) await Promise.all(Array.from({ length: JOBS }, (_, i) => new Promise((done, fail) => {
   const child = fork(import.meta.filename, process.argv.slice(2), { env: { ...process.env, SHARE: String(i) } });
   child.on('message', (result: Result) => results.push(result));
@@ -88,7 +90,7 @@ for (const kind of new Set(measured.map(({ file }) => file.split('/')[1]!))) {
   const above = (least: number) => scores.filter((score) => score >= least).length;
   console.log(kind, scores.length, 'mean', (scores.reduce((sum, score) => sum + score, 0) / scores.length).toFixed(4), '≥0.9:', above(0.9), '≥0.8:', above(0.8), '<0.5:', scores.length - above(0.5));
 }
-writeFileSync(join(root, 'results.json'), JSON.stringify(results));
+writeFileSync(store, JSON.stringify(results));
 
 if (flags.includes('--sheet')) {
   const from = number('from', 0);

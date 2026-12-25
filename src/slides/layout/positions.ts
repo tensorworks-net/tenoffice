@@ -38,7 +38,9 @@ function placeAt(sheet: Sheet, path: Path): TextPlace | undefined {
   return drawing && { drawing, ...(groups.length && { groups }), ...(part === 'table' && { cell: { row: row as number, column: column as number } }) };
 }
 
-function layoutAt(sheet: Sheet, path: Path, environment: SlideEnvironment): TextLayout | undefined {
+// The text at a path as it is laid out: `block.parts` are the paragraphs, in which core/math/in-text.ts finds places in
+// equations, and `matrix` leads from there to the slide.
+export function layoutAt(sheet: Sheet, path: Path, environment: SlideEnvironment): TextLayout | undefined {
   const place = placeAt(sheet, path);
   return place && textAt(place, sheet, environment);
 }

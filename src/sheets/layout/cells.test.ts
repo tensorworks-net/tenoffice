@@ -94,8 +94,11 @@ test('the cell that is being edited has no text, and errors can be left out', ()
 });
 
 test('a slanted cell leans into the cells beside it, which may be painted without it', () => {
-  const input: SheetInput = { cells: { A1: { value: 'ab', format: { align: { rotation: 45 }, ...solid('FF0000') } } }, rows: { 1: { height: 80 } } };
+  const format = { align: { rotation: 45 }, ...solid('FF0000') }, rows = { 1: { height: 80 } };
+  const input: SheetInput = { cells: { A1: { value: 'ab', format: { ...format, borders: { top: { style: 'thin' } } } } }, rows };
   const [leaning] = fillsIn(paint(input, 'B1:B1'));
   expect(leaning).toMatchObject({ color: 'FF0000', box: { x: 0, width: expect.closeTo(COLUMN + 80) as number } });
   expect(fillsIn(paint(input, 'E1:E1'))).toEqual([]);
+  const [upright] = fillsIn(paint({ cells: { A1: { value: 'ab', format } }, rows }, 'B1:B1')); // without a border
+  expect(upright!.box.width).toBeCloseTo(COLUMN);
 });

@@ -117,6 +117,30 @@ test('turned text stays in a row that has room for it, however it is aligned', (
         }
 });
 
+test('words on their side are on the other one than slanted words, unless told otherwise', () => {
+  const placeOf = (rotation: number, horizontal: CellAlign['horizontal'] = 'general') => {
+    const [item] = leaves(paint('abc', { align: { rotation, horizontal } }, { rows: { 1: { height: 60 } } }));
+    return item?.type === 'text' && transformPoint(item.matrix, item.x + item.width / 2, item.y)[0] < COLUMN / 2 ? 'left' : 'right';
+  };
+  expect([30, 90, -30, -90].map((rotation) => placeOf(rotation))).toEqual(['left', 'right', 'right', 'left']);
+  expect([placeOf(90, 'left'), placeOf(-90, 'right')]).toEqual(['left', 'right']);
+});
+
+test('text that is turned a little stays in a cell without borders, and is far away in a slanted one', () => {
+  const startOf = (rotation: number, borders: CellFormat['borders'] = {}) => {
+    const all = { top: 0, left: 0, bottom: 0, right: 9 }, input = { rows: { 1: { height: 40 } } };
+    const scene = paintCells(workbookOf({ ...input, cells: { E1: { value: 'abc', format: { align: { rotation }, borders } } } }), 0, all, environment, { gridLines: false });
+    return leaves(scene).flatMap((item) => (item.type === 'text' ? [transformPoint(item.matrix, item.x, item.y)[0] - 4 * COLUMN] : []))[0]!;
+  };
+  const bottom = { bottom: { style: 'thin' as const } };
+  expect(startOf(10)).toBeGreaterThan(0);
+  expect(startOf(10)).toBeLessThan(5);
+  expect(startOf(-10)).toBeGreaterThan(COLUMN / 2);
+  expect(startOf(-10)).toBeLessThan(COLUMN);
+  expect(startOf(10, bottom)).toBeGreaterThan(COLUMN);
+  expect(startOf(-10, bottom)).toBeLessThan(0);
+});
+
 test('upright text is spread along itself by its vertical alignment, and over the width by its horizontal one', () => {
   const input = { rows: { 1: { height: 99 } } };
   const endsOf = (align: CellAlign) => leaves(paint('aa bb\ncc dd', { align: { rotation: 90, ...align } }, input)).flatMap((item) =>

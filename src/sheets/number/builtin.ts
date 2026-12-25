@@ -40,7 +40,7 @@ export function builtinCode(id: number, locale = 'en-US'): string | undefined {
 
 // Where a file is from, by the character set of its usual font: the codes that Windows has for them.
 const PLACES: Readonly<Record<number, string>> = { 128: 'ja-JP', 129: 'ko-KR', 134: 'zh-CN', 136: 'zh-TW', 222: 'th-TH' };
-export const placeOf = (charset: number | undefined): string | undefined => PLACES[charset!];
+export const localeOfCharset = (charset: number | undefined): string | undefined => PLACES[charset!];
 
 const NUMBERS = new Map(Object.entries(BUILTIN).map(([id, code]) => [code, Number(id)]));
 export const builtinId = (code: string): number | undefined => NUMBERS.get(code);

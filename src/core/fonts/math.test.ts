@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { readMathTable } from './math.ts';
+import { mathForm, readMathTable } from './math.ts';
 
 // Numbers of two bytes, and lists of them that others point to: an offset counts from the list that it stands in.
 type Words = readonly (number | Words)[];
@@ -56,6 +56,15 @@ test('larger forms, and the parts of those of any size', () => {
   });
   expect(math.stretching(8, false)).toEqual({ variants: [{ glyph: 8, size: 0.5 }] });
   expect(math.stretching(8, true)).toBeUndefined();
+});
+test('forms of a letter by feature: one, or a choice', () => {
+  const one = table([2, covers(3), 1, 30]), several = table([1, covers(3), 1, [2, 40, 41]]);
+  const form = (data: Uint8Array, type: number, glyph: number, which?: number): number => {
+    const features = new Map([['ssty', [0]]]), view = new DataView(data.buffer);
+    return mathForm({ substitution: { table: { view, featuresFor: () => ({ features }), lookup: () => ({ type, subtables: [0] }) } } } as never, glyph, 'ssty', which);
+  };
+  expect([form(one, 1, 3), form(one, 1, 4)]).toEqual([30, 4]);
+  expect([form(several, 3, 3), form(several, 3, 3, 1), form(several, 3, 3, 2)]).toEqual([40, 41, 41]);
 });
 test('a damaged table gives what it can', () => {
   const data = table([1, 0, constants, glyphs, forms]).slice(0, 240), cut = readMathTable(data, 1000);

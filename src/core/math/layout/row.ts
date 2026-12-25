@@ -100,8 +100,8 @@ function signAtoms(run: MathRun, looked: Looked, face: Face, start: number, besi
   let letters: string[] = [], source: string[] = [], from = start, offset = start;
   const finish = (): void => {
     if (!letters.length) return;
-    const { box, edges } = letterBox(face, letters, size, setting.level, look);
-    atoms.push({ box, left: 'ordinary', right: 'ordinary', start: from, end: offset, stops: stopsOf(source, edges, from), plain: true, ...(source.length === 1 && { sign: source[0]! }) });
+    const { box, edges } = letterBox(face, letters, size, setting.level, look, setting.dotless);
+    atoms.push({ box, left: 'ordinary', right: 'ordinary', start: from, end: offset, stops: stopsOf(source, edges, from), plain: true, ...(letters.length === 1 && { sign: letters[0]! }) });
     letters = [];
     source = [];
   };

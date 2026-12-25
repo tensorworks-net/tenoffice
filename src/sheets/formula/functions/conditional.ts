@@ -4,7 +4,7 @@ import { cellName, prefixName } from '../../refs.ts';
 import { sameText, toText } from '../coerce.ts';
 import { any, type At, type Functions, fnAt, onceAgain, optional, type Param, range, raw, reference, variadicAt } from '../signature.ts';
 import { tokenize } from '../tokens.ts';
-import { type Area, areaSize, DIV0, isError, Matrix, NUM, Reference, type Result, VALUE, type Value } from '../values.ts';
+import { type Area, areaSize, beyond, DIV0, heightOf, isError, Matrix, NUM, Reference, type Result, VALUE, type Value, widthOf } from '../values.ts';
 import { type Criterion, criterion, keyOf } from './criteria.ts';
 import * as series from './series.ts';
 
@@ -14,8 +14,6 @@ interface Matches {
   readonly beyond: number;                 // how many more there are where all ranges are empty
 }
 
-const heightOf = (area: Area): number => area.bottom - area.top + 1;
-const widthOf = (area: Area): number => area.right - area.left + 1;
 
 // Where all conditions are met. Starts with one that finds few cells, and looks only at those for the others.
 function matching(at: At, conditions: readonly Condition[]): Matches | CellError {
@@ -92,7 +90,7 @@ const one = (summary: Summary) => fnAt([reference, any, optional(reference)], (a
   if (isError(found)) return found;
   const list = numbersAt(at, what.areas[0]!, found);
   return isError(list) ? list : summary(list);
-});
+}, { reaches: ([where, , what]) => (where?.[0] && what?.[0] ? beyond(what[0], heightOf(where[0]), widthOf(where[0])) : []) });
 const many = (summary: Summary) => variadicAt([reference], pair, (at, what, ...pairs) => {
   const conditions = conditionsOf(at, pairs);
   if (isError(conditions)) return conditions;

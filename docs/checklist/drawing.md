@@ -91,6 +91,8 @@ Checked by rendering all presets, at their defaults and with every handle at bot
 - [ ] 3D: extrusion, contours, materials and the light's color
 - [x] Hit testing: honors rotation, cameras, unfilled shapes, groups; bounds and handles for selection
 - [~] `bwMode` is kept; there is no black and white view
+- [x] Numbers that cannot be (sizes below nothing, levels, list starts, colors far out of range) do no harm: `test/drawing.fuzz.ts` paints slides of the
+  corpus with spoiled ones
 
 ## Painting text
 
@@ -107,6 +109,7 @@ Checked by rendering all presets, at their defaults and with every handle at bot
 - [x] Fills of all kinds, outlines and effects on text; gradients begin anew with each line, as in PowerPoint
 - [x] WordArt: all 40 warps, for fonts that come from files. Text along an arch, a circle or a button follows its paragraph's alignment
 - [~] WordArt in a font that is not there as a file is drawn as plain text
+- [x] Equations (`a14:m`) in the line and by themselves, set by `core/math/` and shrunk with their text
 - [x] Theme fonts by script (`a:font script="…"`), by the language of the text; if that has no letters of the kind, `core/fonts/` chooses
 
 ## Tables

@@ -37,7 +37,7 @@ const bulletList: Definition = {
 const bulletColumns: Definition = {
   id: 'hList1', title: 'Horizontal Bullet List', category: 'list',
   root: () => box('Name0', eitherWay('lin', { linDir: 'fromL', nodeVertAlign: 't' }, { linDir: 'fromR' }), { variables: { dir: undefined, animLvl: 'lvl', resizeHandles: 'exact' } },
-    says('w ch:composite = w', 'w ch:space = w ch:composite * 0.14', 'h des:parTx = w ch:composite * 0.4', 'primFontSz des:parTx equ 65', 'secFontSz des:desTx = primFontSz des:parTx', 'h des:desTx = primFontSz des:parTx * 0.5'),
+    says('w ch:composite = w', 'w ch:space = w ch:composite * 0.14', 'h des:parTx = primFontSz des:parTx * 0.8', 'h des:parTx lte w ch:composite * 0.4', 'primFontSz des:parTx equ 65', 'secFontSz des:desTx = primFontSz des:parTx', 'h des:desTx = primFontSz des:parTx * 1.22'),
     yields('primFontSz des:parTx 5'),
     nodes(
       box('composite', by('composite'), {}, says('w ch:parTx = w', 'w ch:desTx = w', 't ch:desTx = h ch:parTx'),
@@ -156,14 +156,19 @@ type Hanging = keyof typeof HANGING;
 // of their line, unless they are right below the first.
 const hung = (make: (hanging: Hanging) => readonly XmlElement[], automatic: readonly XmlElement[]): XmlElement =>
   when('var hierBranch = std', make('std'), [when('var hierBranch = hang', make('hang'), [when('var hierBranch = l', make('l'), [when('var hierBranch = r', make('r'), automatic)])])]);
-const lowest = (axis: string, make: (hanging: Hanging) => readonly XmlElement[]): readonly XmlElement[] =>
-  [when(`cnt ${axis},ch,ch node,node,node >= 1`, make('std'), [when(`depth ${axis} node <= 1`, make('std'), make('r'))])];
+const lowest = (of: 'self' | 'par', make: (hanging: Hanging) => readonly XmlElement[]): readonly XmlElement[] =>
+  [when(`cnt ${of},ch,ch node,node,node >= 1`, make('std'), [when(`depth self node <= ${of === 'self' ? 1 : 2}`, make('std'), make('r'))])];
 
-const person = (label: string): XmlElement => box('rootComposite', by('composite'), {}, says('w ch:rootText = w', 'h ch:rootText = h'),
-  box('rootText', by('tx'), { label, shape: 'rect', shows: 'self', variables: { chPref: 3 } }, says(...margins(0.05, 0.05)), SHRINKS));
+// The connector is what lines come from: near the side on which those below hang.
+const person = (label: string): XmlElement => box('rootComposite', by('composite'), {},
+  hung(besideText, lowest('self', besideText)),
+  box('rootText', by('tx'), { label, shape: 'rect', shows: 'self', variables: { chPref: 3 } }, says(...margins(0.05, 0.05)), SHRINKS),
+  box('rootConnector', by('sp'), { label, shape: 'rect', unseen: true, shows: 'self' }));
+const besideText = (hanging: Hanging): readonly XmlElement[] => [says('w ch:rootText = w', 'h ch:rootText = h', 'h ch:rootConnector = h',
+  ...(hanging === 'r' ? ['w ch:rootConnector = w * 0.2'] : hanging === 'l' ? ['w ch:rootConnector = w * 0.2', 'l ch:rootConnector = w * 0.8'] : ['w ch:rootConnector = w']))];
 const PEOPLE = [again('below'), again('helpers')];
 const tree = (name: string, looks: XmlElement, helpers: readonly XmlElement[], others: readonly XmlElement[]): XmlElement => {
-  const aligned = (hanging: Hanging): readonly XmlElement[] => [by('hierRoot', { hierAlign: HANGING[hanging][0] }), ...(hanging === 'l' || hanging === 'r' ? [says('alignOff = 0.75')] : [])];
+  const aligned = (hanging: Hanging): readonly XmlElement[] => [by('hierRoot', { hierAlign: HANGING[hanging][0] }), ...(hanging === 'l' || hanging === 'r' ? [says('alignOff = 0.25')] : [])];
   const inRow = (hanging: Hanging): readonly XmlElement[] => [by('hierChild', HANGING[hanging][1])];
   const { children, ...node } = box(name, by('composite'), { variables: { hierBranch: 'init' } });
   return {
@@ -175,16 +180,16 @@ const tree = (name: string, looks: XmlElement, helpers: readonly XmlElement[], o
   };
 };
 const container = (name: string, algorithm: XmlElement, content: readonly XmlElement[]): XmlElement => box(name, algorithm, {}, ...content);
-const BENT = { connRout: 'bend', bendPt: 'end', begPts: 'bCtr' };
+const BENT = { connRout: 'bend', bendPt: 'end', begPts: 'bCtr' }, FROM_TEXT = { ...BENT, srcNode: 'rootConnector' };
 
 const organization: Definition = {
   id: 'orgChart1', title: 'Organization Chart', category: 'hierarchy',
   root: () => box('hierChild1', eitherWay('hierChild', { linDir: 'fromL' }, { linDir: 'fromR' }), { variables: { orgChart: 1, chPref: 1, dir: undefined, animOne: 'branch', animLvl: 'lvl', resizeHandles: 'rel' } },
     says('w des:rootComposite = w', 'h des:rootComposite = w des:rootComposite * 0.5', 'sp des = w des:rootComposite * 0.21', 'sibSp des = w des:rootComposite * 0.21', 'primFontSz des:rootText equ 65'),
     nodes(tree('hierRoot1', person('node0'),
-      [each('ch', 'asst', { name: 'helpers' }, line('parChTrans1D2', { ...BENT, endPts: 'midL midR' }), tree('hierRoot3', person('asst0'), PEOPLE.slice(1), PEOPLE.slice(0, 1)))],
+      [each('ch', 'asst', { name: 'helpers' }, line('parChTrans1D2', { ...FROM_TEXT, endPts: 'midL midR' }), tree('hierRoot3', person('asst0'), PEOPLE.slice(1), PEOPLE.slice(0, 1)))],
       [each('ch', 'nonAsst', { name: 'below' },
-        byLevel((level) => [hung((hanging) => [line(`parChTrans1D${level}`, { ...BENT, endPts: HANGING[hanging][2] })], lowest('par', (hanging) => [line(`parChTrans1D${level}`, { ...BENT, endPts: HANGING[hanging][2] })]))]),
+        byLevel((level) => [hung((hanging) => [line(`parChTrans1D${level}`, { ...FROM_TEXT, endPts: HANGING[hanging][2] })], lowest('par', (hanging) => [line(`parChTrans1D${level}`, { ...FROM_TEXT, endPts: HANGING[hanging][2] })]))]),
         tree('hierRoot2', byLevel((level) => [person(`node${level}`)]), PEOPLE.slice(1), PEOPLE.slice(0, 1)))]))),
 };
 

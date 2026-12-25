@@ -1,7 +1,7 @@
 // Letters and signs as boxes. A sign that grows is one of the larger glyphs a font has for it, or is put together of
 // pieces. Such glyphs have no character of their own, so they are drawn as shapes, with the character under them for
 // those who search and copy.
-import type { GlyphPart, Stretching } from '../../fonts/math.ts';
+import { mathForm, type GlyphPart, type Stretching } from '../../fonts/math.ts';
 import { rectPath, type Item, type Paint, type PathCommand, type PathData } from '../../paint/scene.ts';
 import type { TextStyle } from '../../text/layout.ts';
 import type { Box } from './box.ts';
@@ -14,10 +14,11 @@ export interface Letters {
   readonly edges: readonly number[];       // where each character begins, and where the last one ends
 }
 
-// Characters next to each other in one font. In scripts a font may have other shapes for them.
-export function letterBox(face: Face, characters: readonly string[], size: number, level: number, look: TextStyle): Letters {
+// Characters next to each other in one font. In scripts, and under accents, a font may have other shapes for them.
+export function letterBox(face: Face, characters: readonly string[], size: number, level: number, look: TextStyle, dotless = false): Letters {
   const text = characters.join(''), glyphs = characters.map((character) => face.glyph(character));
-  const forms = level > 0 && face.math && glyphs.every((glyph) => glyph !== undefined) ? glyphs.map((glyph) => face.scriptGlyph(glyph!, level)) : undefined;
+  const has = (level > 0 || dotless) && face.math && glyphs.every((glyph) => glyph !== undefined);
+  const forms = has ? glyphs.map((glyph) => face.scriptGlyph(dotless ? mathForm(face.file!, glyph!, 'dtls') : glyph!, level)) : undefined;
   const drawn = forms?.some((form, i) => form !== glyphs[i]) ? forms : undefined;
   const widths = characters.map((character, i) => (drawn ? face.advance(drawn[i]!) * size : face.width(character, size)));
   const total = widths.reduce((sum, width) => sum + width, 0), width = drawn ? total : face.width(text, size);

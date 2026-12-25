@@ -5,7 +5,7 @@ import type { CellRange } from '../grid.ts';
 import type { CellError } from '../model.ts';
 import { type Frame, frameOf, type Point, type Span, widened } from './frame.ts';
 import type { SheetGeometry } from './geometry.ts';
-import type { Look } from './look.ts';
+import { isSlanted, type Look } from './look.ts';
 import type { AreaView, CellView } from './view.ts';
 
 export interface Raster {
@@ -100,13 +100,16 @@ const isError = (value: CellView['value']): value is CellError => typeof value =
 const around = (spans: readonly Span[], before: number, after: number): number[] =>
   [before === spans[0]?.index ? -1 : before, ...spans.map(({ index }) => index), after === spans.at(-1)?.index ? -1 : after];
 
-// How far the top of a turned cell is to the right of its bottom.
-export const slantOf = ({ rotation }: Pick<Look, 'rotation'>, height: number): number =>
+// How far text that is turned like this gets to the right while it climbs a row.
+const leanOf = (rotation: Look['rotation'], height: number): number =>
   (typeof rotation !== 'number' || rotation === 0 || Math.abs(rotation) === 90 ? 0 : height / Math.tan((rotation * Math.PI) / 180));
+
+// How far the top of a turned cell is to the right of its bottom.
+export const slantOf = (look: Pick<Look, 'rotation' | 'borders'>, height: number): number => (isSlanted(look) ? leanOf(look.rotation, height) : 0);
 
 const FARTHEST = 16;                       // columns from which slanted cells are looked for
 
-// An area with the columns beside it whose slanted cells lean into it.
+// An area with the columns beside it whose slanted cells lean into it, or their turned text.
 export function withLeaning({ rows, columns }: SheetGeometry, area: CellRange, rotationOf: (row: number, column: number) => Look['rotation']): CellRange {
   let { left, right } = area;
   const reach = (index: number, size: number, step: 1 | -1): number => {
@@ -114,7 +117,7 @@ export function withLeaning({ rows, columns }: SheetGeometry, area: CellRange, r
     let farthest = step < 0 ? area.left : area.right, column = columns.visible(farthest + step, step);
     for (let looked = 0; column !== undefined && looked < FARTHEST; looked++) {
       const away = step < 0 ? from - columns.end(column) : columns.start(column) - from;
-      const slant = slantOf({ rotation: rotationOf(index, column) }, size);
+      const slant = leanOf(rotationOf(index, column), size);
       if (Math.abs(slant) > away) farthest = column;
       column = columns.visible(column + step, step);
     }

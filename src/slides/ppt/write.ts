@@ -1,8 +1,9 @@
 // Writes a .ppt (MS-PPT) the way PowerPoint 2007 and later do: for older versions everything is there as they know it, and
 // beside it, in DrawingML, what only newer ones can say.
 import type { WriteOptions } from '../../core/document/document.ts';
+import { loadPainters } from '../../core/drawing/paint/load.ts';
 import { cascadeCharacter } from '../../core/drawing/paint/paragraphs.ts';
-import { ArtNumbers, ArtPictureStore, writeGroupContainer } from '../../core/ole/art/index.ts';
+import { ArtNumbers, ArtPictureStore, writeGroupContainer, writtenFonts } from '../../core/ole/art/index.ts';
 import { bytes, concat, recordAt, utf16, writeContainer, writeRecord } from '../../core/ole/records.ts';
 import { languageId } from '../../core/text/languages.ts';
 import type { Background, NotesMaster, Presentation, Slide } from '../model.ts';
@@ -63,12 +64,13 @@ class Bullets {
   }
 }
 
-export function write(presentation: Presentation, { password, onWarning: warn = () => {} }: WriteOptions = {}): Uint8Array<ArrayBuffer> {
+export async function write(presentation: Presentation, { password, onWarning: warn = () => {} }: WriteOptions = {}): Promise<Uint8Array<ArrayBuffer>> {
   for (const message of lossesOf(presentation)) warn({ message });
   const { media, slides, customShows = [] } = presentation, parts = new Parts(), numbers = numberSlides(slides), positions = new Map(slides.map(({ id }, i) => [id, i + 1]));
   const target = (id: string) => (numbers.has(id) ? { number: numbers.get(id)!, position: positions.get(id)! } : undefined);
   const objects = new ObjectWriter({ parts, media, shows: customShows, slide: target, warn }), bullets = new Bullets(media);
-  const deck: WriteDeck = { objects, pictures: new ArtPictureStore(media), numbers: new ArtNumbers(), fonts: new Fonts(presentation.fonts), bullet: (id) => bullets.number(id), warn };
+  const environment = { fonts: writtenFonts, ...await loadPainters(presentation) }; // charts and diagrams are written as they are drawn
+  const deck: WriteDeck = { environment, objects, pictures: new ArtPictureStore(media), numbers: new ArtNumbers(), fonts: new Fonts(presentation.fonts), bullet: (id) => bullets.number(id), warn };
 
   const first = sheetOfMaster(presentation, presentation.masterOrder[0] ?? ''), general = baseOf([first.master?.otherStyle, presentation.defaultText], lookOn(first, deck));
   const masters = writeMasters({ presentation, media, parts, objects, deck, general });

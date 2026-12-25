@@ -6,7 +6,7 @@ import type { Color } from '../../../core/color.ts';
 import { INDEXED_COLORS } from '../../../core/color-names.ts';
 import type { Drawing, Shape, TextBody } from '../../../core/drawing/model.ts';
 import {
-  allShapes, ArtPictures, CLIENT_ANCHOR, CLIENT_DATA, CLIENT_TEXT, readDrawings, readShapes, type ArtProps, type ArtShape,
+  allShapes, ArtPictures, CLIENT_ANCHOR, CLIENT_DATA, CLIENT_TEXT, readDrawings, readShapes, type ArtShape,
   type Box,
 } from '../../../core/ole/art/index.ts';
 import { concat } from '../../../core/ole/records.ts';
@@ -28,7 +28,6 @@ import { KIND, readObject, readObjectFormula, type ReadFormula, type SheetObject
 // What the drawings of all sheets need.
 export interface DrawingNeeds {
   readonly pictures: ArtPictures;
-  readonly defaults: ArtProps;
   readonly palette: readonly string[] | undefined;
   readonly font: (index: number) => CharacterProps;
   readonly storage: CfbStorage | undefined;
@@ -196,9 +195,10 @@ export class DrawingReader {
           if (object) visit(shape, object, places.get(shape));
         }
       }
-      const { pictures, defaults, palette } = this.#needs;
+      const { pictures, palette } = this.#needs;
+      // Not with the properties of the drawing group: Excel's DrawingML beside shapes shows that it does not use them
       const drawings = readDrawings(art, {
-        pictures, defaults, scheme: artColor(palette), box: (shape) => places.get(shape)?.box,
+        pictures, scheme: artColor(palette), box: (shape) => places.get(shape)?.box,
         finish: (drawing, shape, known) => {
           const object = objectOf(shape);
           if (object?.isAuxiliary || object?.kind === KIND.note) return undefined;

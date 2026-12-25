@@ -55,8 +55,7 @@ function writeFile(document: WordDocument, isWhole: boolean, writeBody: (writer:
         before.append(own);
       });
     }
-    const fill = document.backgroundFill ?? (document.background && !('auto' in document.background) ? { type: 'solid' as const, color: document.background } : undefined);
-    if (fill) drawings.background(fill, before);
+    drawings.background(document, before);
   }
   const settingsWords = isWhole ? `${settings.math ? writeMathSettings(settings.math, numbers) : ''}${writeSettings(document, numbers)}\n` : '';
   // One word about space between scripts, so that it is known that the others were not forgotten.

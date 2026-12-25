@@ -295,3 +295,13 @@ test('lambdas', async () => {
   expect(await spillOf('LET(f,LAMBDA(me,n,IF(n<2,1,n*me(me,n-1))),f(f,5))')).toEqual([[120]]);
   expect(await spillOf('BYROW({1,2;3,4},SUM)')).toEqual([[3], [7]]);
 });
+
+test('functions that read on from a range that is too small', async () => {
+  const bench = await Bench.of({ Sheet1: {
+    A1: 1, A2: 2, A3: 3, B1: 10, B2: '=C2*10', B3: 30, C2: 2,
+    E1: '=SUMIF(A1:A3,">1",B1)', E2: '=AVERAGEIF(A1:A3,">1",B1)', E3: '=LOOKUP(2,A1:A3,B1)',
+  } });
+  expect(bench.range('E1', 'E3')).toEqual([[50], [25], [20]]);
+  expect(await bench.set({ C2: 5 })).toEqual(['B2', 'C2', 'E1', 'E2', 'E3']);
+  expect(bench.range('E1', 'E3')).toEqual([[80], [40], [50]]);
+});

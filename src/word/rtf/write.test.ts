@@ -1,4 +1,5 @@
 import { expect, test } from 'vitest';
+import type { Color } from '../../core/color.ts';
 import type { CharacterProps, ParagraphProps } from '../../core/text/properties.ts';
 import { isParagraph, type Embed, type Inline, type Paragraph, type RichText } from '../../core/text/text.ts';
 import { createDocument } from '../create.ts';
@@ -229,7 +230,14 @@ test('a comment whose last paragraph has nothing but the marks of a place', () =
   expect(Object.values(again(document).comments)[0]!.content.blocks).toHaveLength(2);
 });
 
-test('a background of two colors, and the one for those who know only one', () => {
-  const yellow = { rgb: 'FFFF00' }, backgroundFill = { type: 'gradient', stops: [{ at: 0, color: yellow }, { at: 1, color: { rgb: '00FF00' } }], angle: 90 } as const, result = again({ ...createDocument('a'), background: yellow, backgroundFill });
-  expect([result.background, result.backgroundFill?.type]).toEqual([yellow, 'gradient']);
+test('a background of several colors, and the one for those who know only one', () => {
+  const [yellow, green, red] = ['FFFF00', '00FF00', 'FF0000'].map((rgb) => ({ rgb })) as [Color, Color, Color], stops = [{ at: 0, color: green }, { at: 1, color: yellow }];
+  for (const [background, backgroundFill] of [
+    [green, { type: 'gradient', stops, angle: 90, rotateWithShape: true }], [yellow, { type: 'gradient', stops, angle: 90, rotateWithShape: true }],
+    [red, { type: 'gradient', stops: [stops[0]!, { at: 0.25, color: red }, stops[1]!], angle: 0, rotateWithShape: true }],
+  ] as const) {
+    const result = again({ ...createDocument('a'), background, backgroundFill });
+    expect([result.background, result.backgroundFill]).toEqual([background, backgroundFill]);
+  }
+  expect(again({ ...createDocument('a'), background: red })).toMatchObject({ background: red });
 });

@@ -1,6 +1,6 @@
 // Text in shapes and cells of slides and sheets, <text:p> and <text:list> ↔ rich text as core/drawing has it: formatting
 // comes from the shape's own style and is given to each paragraph and run directly, and lists are bullets and levels.
-import type { ListStyle, TextField } from '../drawing/model.ts';
+import type { ListStyle, TextBody, TextField } from '../drawing/model.ts';
 import { equal } from '../equal.ts';
 import { cascadeCharacter, cascadeParagraph } from '../drawing/paint/paragraphs.ts';
 import { elements, isElement, textContent, xml, type XmlElement, type XmlNode } from '../package/xml.ts';
@@ -42,17 +42,23 @@ export function readTextStyle(style: OdfStyle | undefined, input: OdfInput): Lis
   return isEmpty(character) && isEmpty(props) ? undefined : { base: { ...(!isEmpty(props) && { paragraph: props }), ...(!isEmpty(character) && { character }) }, levels: [] };
 }
 
+export interface ShapeTextOptions {
+  readonly size?: number | undefined;      // of the shape's text, for sizes in percent
+  readonly fields?: (element: XmlElement) => string | undefined; // what an element shows that is no field for us
+  readonly list?: XmlElement | undefined;  // the list style for lists that name none
+  readonly indents?: (level: number) => ParagraphProps; // what paragraphs of the shape have that do not say it, without the room for bullets
+  readonly plain?: ParagraphProps | undefined; // what a paragraph outside of lists has, in a shape whose style has bullets for the others
+}
+
 export class ShapeTextReader {
   readonly #input: OdfInput;
+  readonly #options: ShapeTextOptions;
   readonly #spans = new Map<string, CharacterProps>();
-  readonly #size: number | undefined;
   readonly #inline: InlineReader;
-  readonly #fields: (element: XmlElement) => string | undefined;
 
-  constructor(input: OdfInput, size?: number, fields: (element: XmlElement) => string | undefined = () => undefined) {
+  constructor(input: OdfInput, options: ShapeTextOptions = {}) {
     this.#input = input;
-    this.#size = size;
-    this.#fields = fields;
+    this.#options = options;
     this.#inline = new InlineReader({
       span: (name, props) => ({ ...props, ...this.#span(name) }),
       eastAsian: (props) => this.#eastAsian.get(props),
@@ -70,9 +76,9 @@ export class ShapeTextReader {
   #blocks(parent: XmlElement, blocks: Paragraph[], list: { readonly style: XmlElement | undefined; readonly level: number; readonly bullet: boolean; readonly start?: number } | undefined, depth: number): void {
     for (const element of elements(parent)) {
       const { name, attributes } = element;
-      if (name === 'text:p' || name === 'text:h') blocks.push(this.#paragraph(element, list && (list.bullet && blocks.length ? list : list)));
+      if (name === 'text:p' || name === 'text:h') blocks.push(this.#paragraph(element, list));
       else if (name === 'text:list' && depth < 20) {
-        const own = this.#input.styles.named('text:list-style', attributes['text:style-name']) ?? list?.style, level = list ? list.level + 1 : 0;
+        const own = this.#input.styles.named('text:list-style', attributes['text:style-name']) ?? list?.style ?? this.#options.list, level = list ? list.level + 1 : 0;
         for (const item of elements(element)) {
           if (item.name !== 'text:list-item' && item.name !== 'text:list-header') continue;
           const first = blocks.length, start = integer(item.attributes['text:start-value']);
@@ -90,10 +96,13 @@ export class ShapeTextReader {
     const character = this.#look(style);
     if (list) {
       const found = readBullet(levelOf(list.style, list.level), this.#input);
-      if (found) props = withRoom(props, found);
+      if (found) {
+        const { indentStart, indentFirst } = this.#options.indents?.(list.level) ?? {};
+        props = withRoom({ ...(indentStart !== undefined && { indentStart }), ...(indentFirst !== undefined && { indentFirst }), ...props }, found);
+      }
       const bullet: Bullet | undefined = !list.bullet ? { type: 'none' } : list.start !== undefined && found?.bullet.type === 'number' ? { ...found.bullet, start: list.start } : found?.bullet;
       props = { ...props, ...(bullet && { bullet }), ...(list.level && { level: Math.min(list.level, 8) }) };
-    }
+    } else if (this.#options.plain) props = { ...this.#options.plain, ...props };
     this.#inline.read(element, character);
     const content = this.#inline.take();
     // A paragraph that is empty has its size from the span in it, if there is one.
@@ -102,7 +111,7 @@ export class ShapeTextReader {
   }
 
   #look(style: OdfStyle | undefined): CharacterProps {
-    const element = this.#input.styles.merged(style, TEXT), props = plain(readCharacter(element, characterReader(this.#input, this.#size))), other = element && eastAsianProps(element.attributes);
+    const element = this.#input.styles.merged(style, TEXT), props = plain(readCharacter(element, characterReader(this.#input, this.#options.size))), other = element && eastAsianProps(element.attributes);
     if (other) this.#eastAsian.set(props, other);
     return props;
   }
@@ -122,10 +131,10 @@ export class ShapeTextReader {
     }
     const field = FIELDS[name]?.(element);
     if (field) {
-      reader.embed({ type: 'field', field, text: this.#fields(element) ?? textContent(element) } as TextField, props);
+      reader.embed({ type: 'field', field, text: this.#options.fields?.(element) ?? textContent(element) } as TextField, props);
       return true;
     }
-    const shown = this.#fields(element);
+    const shown = this.#options.fields?.(element);
     if (shown !== undefined) reader.literal(shown, props);
     return shown !== undefined || name === 'office:annotation' || name === 'office:annotation-end' || name === 'text:note' || name === 'text:bookmark' || name.startsWith('draw:');
   }
@@ -150,11 +159,15 @@ const FIELDS: Readonly<Record<string, (element: XmlElement) => string | undefine
   'text:time': ({ attributes }) => (attributes['text:fixed'] === 'true' ? undefined : 'datetime10'),
 };
 
-export function readShapeText(element: XmlElement, style: OdfStyle | undefined, input: OdfInput, fields?: (element: XmlElement) => string | undefined): ShapeText {
-  const graphic = graphicOf(style, input), listStyle = readTextStyle(style, input);
-  const reader = new ShapeTextReader(input, listStyle?.base?.character?.size, fields);
+export function readShapeText(element: XmlElement, style: OdfStyle | undefined, input: OdfInput): ShapeText {
+  const listStyle = readTextStyle(style, input);
+  const reader = new ShapeTextReader(input, { size: listStyle?.base?.character?.size });
+  return { text: reader.read(element), body: bodyOf(style, input), ...(listStyle && { listStyle }) };
+}
+
+export function bodyOf(style: OdfStyle | undefined, input: OdfInput): TextBody {
   const columns = input.styles.properties(style, 'style:graphic-properties').flatMap((layer) => [...elements(layer, 'style:columns')]).at(-1);
-  return { text: reader.read(element), body: readBody(graphic, input.styles.attributes(style, PARAGRAPH), columns), ...(listStyle && { listStyle }) };
+  return readBody(graphicOf(style, input), input.styles.attributes(style, PARAGRAPH), columns);
 }
 
 export const hasText = (element: XmlElement): boolean => {

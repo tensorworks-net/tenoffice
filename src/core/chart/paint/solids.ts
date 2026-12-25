@@ -45,26 +45,24 @@ export interface Body {
 }
 
 type Corner = readonly [0 | 1, 0 | 1, 0 | 1];
-// Counterclockwise as seen from outside.
-const FACES: readonly (readonly [corners: readonly Corner[], light: number])[] = [
-  [[[1, 0, 1], [0, 0, 1], [0, 1, 1], [1, 1, 1]], LIGHT.front], // the back
-  [[[0, 0, 1], [1, 0, 1], [1, 0, 0], [0, 0, 0]], LIGHT.below],
-  [[[0, 0, 1], [0, 0, 0], [0, 1, 0], [0, 1, 1]], LIGHT.side],
-  [[[1, 0, 0], [1, 0, 1], [1, 1, 1], [1, 1, 0]], LIGHT.side],
-  [[[0, 1, 0], [1, 1, 0], [1, 1, 1], [0, 1, 1]], LIGHT.top],
-  [[[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]], LIGHT.front],
+const CORNERS: readonly Corner[] = [[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0], [0, 0, 1], [1, 0, 1], [1, 1, 1], [0, 1, 1]];
+// Which corners, counterclockwise as seen from outside.
+const FACES: readonly (readonly [corners: readonly number[], light: number])[] = [
+  [[5, 4, 7, 6], LIGHT.front],             // the back
+  [[4, 5, 1, 0], LIGHT.below], [[4, 0, 3, 7], LIGHT.side], [[1, 5, 6, 2], LIGHT.side], [[3, 2, 6, 7], LIGHT.top], [[0, 1, 2, 3], LIGHT.front],
 ];
 
 const SEEN = 0.01;                         // points²
 
 export function drawBox(kit: Kit, body: Body, look: ShapeLook, projection: Projection): Item[] {
   const { low, high, lying, taper } = body, end = lying ? 0 : 1;
-  const corner = (at: Corner): Point => projection.at([0, 1, 2].map((axis) => {
-    const [from, to] = [low[axis]!, high[axis]!], place = at[axis] ? to : from, middle = (from + to) / 2;
+  const along = (at: Corner, axis: 0 | 1 | 2): number => {
+    const from = low[axis], to = high[axis], place = at[axis] ? to : from, middle = (from + to) / 2;
     return axis === end ? place : middle + (place - middle) * taper[at[end]];
-  }) as unknown as Point3);
+  };
+  const places = CORNERS.map((at) => projection.at([along(at, 0), along(at, 1), along(at, 2)]));
   return FACES.flatMap(([corners, light]) => {
-    const shown = corners.map(corner);
+    const shown = corners.map((corner) => places[corner]!);
     return turning(shown) < -SEEN ? drawFace(kit, shown, look, light) : [];
   });
 }

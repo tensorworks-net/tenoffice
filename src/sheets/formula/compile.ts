@@ -376,18 +376,19 @@ class Compiler {
     if (node.args.length < fewestArguments(definition) || node.args.length > mostArguments(definition)) return constant(VALUE);
     this.volatile ||= definition.volatile === true;
     this.position ||= definition.position === true;
-    const { reaches } = definition, count = this.precedents.length;
+    const { reaches } = definition, places: (readonly Locate[])[] = [];
     const params = node.args.map((_, i) => paramAt(definition, i));
     const args = node.args.map((arg, i) => {
-      const { takes, place } = params[i]!;
+      const { takes, place } = params[i]!, count = this.precedents.length;
       if (place && arg.type === 'area') return this.#area(arg, false);
-      return takes === 'value' ? this.value(arg, array) : this.compile(arg, array || takes === 'array');
+      const run = takes === 'value' ? this.value(arg, array) : this.compile(arg, array || takes === 'array');
+      if (reaches) places[i] = this.precedents.slice(count);
+      return run;
     });
     if (reaches) {
       const { workbook } = this.#context; // as it is now: once it has changed, it is still asked what was used before
-      for (const locate of this.precedents.slice(count)) {
-        this.precedents.push((sheet, row, column) => locate(sheet, row, column)?.flatMap((area) => reaches(area, workbook) ?? []));
-      }
+      this.precedents.push((sheet, row, column) => reaches(places.map((list) => list.flatMap((locate) => locate(sheet, row, column) ?? [])), workbook)
+        .filter((area) => !contains(area, sheet, row, column)));
     }
     return caller(definition, params, args);
   }

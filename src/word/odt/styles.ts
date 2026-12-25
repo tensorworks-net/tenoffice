@@ -15,7 +15,7 @@ import { isEmpty } from '../../core/text/text.ts';
 import type { Style, WordDocument } from '../model.ts';
 import { ListBook, OUTLINE } from './lists.ts';
 import { toWordName } from './names.ts';
-import { beyond, PLAIN, PLAIN_PARAGRAPH, takenBack } from './plain.ts';
+import { beyond, PLAIN, PLAIN_PARAGRAPH, takenBack } from '../../core/odf/plain.ts';
 
 export const PARAGRAPH = 'style:paragraph-properties', TEXT = 'style:text-properties', STANDARD = 'Standard';
 

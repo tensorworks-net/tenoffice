@@ -20,11 +20,13 @@ ANYWHERE['*'] = ANYWHERE;
 
 // Pictures that move with their cells and are sized with them, only move, or neither.
 const POINT: Schema = { cell: 'point' }, FAR: Schema = { cell: 'corner' }, PLACE: Schema = { cell: 'place' };
-const ANCHORED = {
-  twoCell: { anchor: { from: POINT, to: POINT }, drawing: DRAWING },
-  oneCell: { anchor: { from: POINT, to: FAR }, drawing: DRAWING },
-  absolute: { anchor: { from: PLACE, to: PLACE }, drawing: DRAWING },
-} satisfies Record<string, Schema>;
+const SIZED: Schema = { anchor: { from: POINT, to: POINT }, drawing: DRAWING };
+const MOVED: Schema = { anchor: { from: POINT, to: FAR }, drawing: DRAWING };
+const FIXED: Schema = { anchor: { from: PLACE, to: PLACE }, drawing: DRAWING };
+const placed = (item: unknown): Schema => {
+  const { move } = (item ?? {}) as Partial<SheetDrawing>;
+  return move === 'oneCell' ? MOVED : move === 'absolute' ? FIXED : SIZED;
+};
 
 const SHEET: Schema = {
   name: 'title',
@@ -39,7 +41,7 @@ const SHEET: Schema = {
   tables: each({ range: 'range', columns: each({ formula: 'formula', totalsFormula: 'formula' }), filter: FILTER, sort: SORT }),
   links: each({ range: 'range', link: { anchor: 'formula' } }),
   comments: each({ cell: 'range', box: { from: POINT, to: FAR } }),
-  drawings: each((item) => ANCHORED[(item as SheetDrawing | undefined)?.move ?? 'twoCell']),
+  drawings: each(placed),
   sparklines: each({ lines: each({ source: 'formula', cell: 'range' }), dates: 'formula' }),
   pivots: each({ range: 'range' }),
   protectedRanges: each({ ranges: 'ranges' }),
@@ -61,12 +63,19 @@ export interface Text {
 // picture that keeps its size from its beginning. This is where that is said for something at a path; undefined if there
 // is no such place, or if the path is not inside of the thing.
 export function originAt(workbook: Workbook, path: Path): Text | undefined {
-  const own = path[2] === 'conditions' || path[2] === 'validations' ? ['ranges'] : ORIGINS[path[2] as string];
-  if (!own || path.length < 5) return undefined;
-  const at = [...path.slice(0, 4), ...own], text = get(workbook, at);
-  return typeof text === 'string' ? { path: at, text, kind: own[0] === 'ranges' ? 'ranges' : 'point' } : undefined;
+  const origin = path.length > 4 ? ORIGINS.get(path[2]!) : undefined;
+  if (!origin) return undefined;
+  const at = [...path.slice(0, 4), ...origin.path], text = get(workbook, at);
+  return typeof text === 'string' ? { path: at, text, kind: origin.kind } : undefined;
 }
-const ORIGINS: Readonly<Record<string, Path>> = { drawings: ['anchor', 'from', 'cell'], comments: ['box', 'from', 'cell'] };
+const ORIGINS: ReadonlyMap<string | number, Pick<Text, 'path' | 'kind'>> = new Map([
+  ['conditions', { path: ['ranges'], kind: 'ranges' }],
+  ['validations', { path: ['ranges'], kind: 'ranges' }],
+  ['drawings', { path: ['anchor', 'from', 'cell'], kind: 'point' }],
+  ['comments', { path: ['box', 'from', 'cell'], kind: 'point' }],
+]);
+// The thing that a path leads into, if something in it counts from another place in it.
+export const countingAt = (path: Path): Path | undefined => (path.length > 4 && ORIGINS.has(path[2]!) ? path.slice(0, 4) : undefined);
 
 // All references in a value that is, or is going to be, at a path of the workbook. How some are read depends on what is
 // around them, which is looked up in `within`.
@@ -80,7 +89,7 @@ export function* textsIn(value: unknown, path: Path, within?: Workbook): Generat
 }
 
 const step = (schema: Schema | undefined, key: string | number): Schema | undefined =>
-  (typeof schema === 'object' ? (schema[key] ?? schema['*']) : undefined);
+  (typeof schema === 'object' ? (Object.hasOwn(schema, key) ? schema[key] : schema['*']) : undefined);
 
 function* visit(value: unknown, schema: Schema, path: Path): Generator<Text> {
   if (typeof schema === 'string') {

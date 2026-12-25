@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import { fixedFonts } from '../fonts/fixed-fonts.ts';
 import { zlib } from '../package/deflate.ts';
-import type { ImageItem, Item, PathItem, TextItem } from '../paint/scene.ts';
+import type { GradientPaint, ImageItem, Item, PathItem, TextItem } from '../paint/scene.ts';
 import { decodePng } from './png.ts';
 import type { Picture } from './recorder.ts';
 import { sniff } from './sniff.ts';
@@ -90,10 +90,10 @@ test('a mapping that counts from the one before', () => {
 
 test('clips are narrowed and moved', () => {
   const band = versioned(1, u16(1, 3, 0), u32(0, 50), u16(1), u32(0, 20), u16(1), u32(60, 80), u16(2));
-  const { scene } = play([128, 1, band, u8(1)], rect, [131, 1, u32(1, 2)], [129, 1, u32(0, 0, 70, 70)], rect, [128, 1, band, u8(0)], rect) as { scene: (Item & { type: 'group' })[] };
+  const { scene } = play([128, 1, band, u8(1)], rect, [131, 1, u32(1, 2)], [129, 1, u32(0, 0, 70, 70)], rect, [128, 1, band, u8(0)], rect);
   const clip = (item: Item) => (item.type === 'group' && item.clip ? drawn({ type: 'path', path: item.clip }) : '');
   expect(scene.map(clip)).toEqual(['M0 0 L20 0 L20 50 L0 50 Z M60 0 L80 0 L80 50 L60 50 Z', 'M1 2 L21 2 L21 52 L1 52 Z M61 2 L81 2 L81 52 L61 52 Z', '']);
-  expect(clip(scene[1]!.items[0]!)).toBe('M0 0 L70 0 L70 70 L0 70 Z');
+  expect(clip((scene[1] as Item & { type: 'group' }).items[0]!)).toBe('M0 0 L70 0 L70 70 L0 70 Z');
 });
 
 const pixelsOf = ({ media, scene }: Picture): number[] => [...decodePng(media[(flat(scene)[0] as ImageItem).image]!.data).data];
@@ -122,7 +122,7 @@ test('gradients run down, or from the outside to the middle', () => {
   const [linear, axial, radial] = items([125, 1, box, gradient(0, 900, 20)], [125, 1, box, gradient(1)], [125, 1, box, gradient(2)]) as PathItem[];
   const RED = [255, 0, 0, 1], DARK = [127.5, 0, 0, 1];
   expect(linear!.fill).toMatchObject({ type: 'linear', stops: [{ at: 0.2, color: RED }, { at: 1, color: DARK }] });
-  expect((linear!.fill as { from: number[]; to: number[] }).from.map(Math.round)).toEqual([0, 50]); // turned counterclockwise: to the right
+  expect((linear!.fill as GradientPaint & { type: 'linear' }).from.map(Math.round)).toEqual([0, 50]); // turned counterclockwise: to the right
   expect(axial!.fill).toMatchObject({ stops: [{ color: DARK }, { at: 0.5, color: RED }, { color: DARK }] });
   expect(radial!.fill).toMatchObject({ type: 'radial', center: [50, 50], stops: [{ at: 0, color: DARK }, { at: 1, color: RED }] });
 });
@@ -135,10 +135,10 @@ test('a gradient that is drawn a second time, in steps, is drawn once', () => {
 
 test('what is half transparent, and a file inside of the file that fades', () => {
   const inner = svm(fillColor(BLUE), rect), fade = versioned(1, u16(0, 0x8000, 0x8000, 0x8000, 0x8000, 0x8000, 0x8000, 0x8000, 0x8000, 0, 0, 50, 50, 100, 100, 0));
-  const { scene } = play(lineColor(undefined), fillColor(RED), [142, 1, u16(1, 3), u32(0, 0, 9, 0, 9, 9), u16(25)], [147, 1, inner, u32(50, 0, 50, 50), fade]) as { scene: [PathItem, Item & { type: 'group' }] };
+  const { scene } = play(lineColor(undefined), fillColor(RED), [142, 1, u16(1, 3), u32(0, 0, 9, 0, 9, 9), u16(25)], [147, 1, inner, u32(50, 0, 50, 50), fade]);
   expect(scene[0]).toMatchObject({ fill: { color: [255, 0, 0, 0.75] } });
   expect(scene[1]).toMatchObject({ transform: [0.5, 0, 0, 0.5, 50, 0], items: [{ fill: { color: [0, 0, 255, 1] } }] });
-  expect(scene[1].opacity).toBeCloseTo(0.5, 2);
+  expect((scene[1] as Item & { type: 'group' }).opacity).toBeCloseTo(0.5, 2);
 });
 
 test('an EPS file is shown by the drawing that comes with it', () => {

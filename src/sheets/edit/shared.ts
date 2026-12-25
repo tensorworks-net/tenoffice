@@ -15,7 +15,7 @@ import type { Cell, Sheet, Workbook } from '../model.ts';
 import { axisOf } from './axis.ts';
 import { canonical, leadsElsewhere, LOST, shown, type Axes, type Kind, type Structure, type Where } from './canonical.ts';
 import { grids } from './cells.ts';
-import { originAt, textsIn } from './texts.ts';
+import { countingAt, originAt, textsIn } from './texts.ts';
 
 type Reading = (text: string, kind: Kind, where: Where, path: Path) => string;
 
@@ -377,9 +377,6 @@ function inCell(cell: Cell, reading: (text: string, kind: Kind) => string): Cell
 const sameTable = ({ table: a }: Cell, { table: b }: Cell): boolean =>
   a?.range === b?.range && a?.rowInput === b?.rowInput && a?.columnInput === b?.columnInput;
 
-// The path of the thing that a path leads into, if something in it counts from another place in it.
-const countingAt = (path: Path): Path | undefined =>
-  (path.length > 4 && ['conditions', 'validations', 'drawings', 'comments'].includes(path[2] as string) ? path.slice(0, 4) : undefined);
 const isOrigin = (kind: Kind): boolean => kind === 'ranges' || kind === 'point';
 const isCounted = (kind: Kind): boolean => kind === 'relative' || kind === 'corner';
 

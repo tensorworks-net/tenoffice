@@ -149,6 +149,12 @@ test('a large picture that is shown in two crops is remembered as two', () => {
   expect([painted(half(0), { images })(20, 20), painted(half(0.5), { images })(20, 20)]).toEqual([[255, 0, 0, 255], [0, 128, 0, 255]]);
 });
 
+test('letters and their outline may have the same paint', () => {
+  const paint: Paint = { type: 'pattern', width: 4, height: 4, tile: [box(0, 0, 4, 4)] };
+  const text: Item = { type: 'text', x: 5, y: 30, text: 'I', width: 60, font: { family: 'sans-serif', size: 30 }, fill: paint, stroke: { paint, width: 1 } };
+  expect(canvasesFor([text], [{}, {}])).toEqual([3, 0]); // the letters, the outline and the tile
+});
+
 test('crisp borders cover whole pixels, one at least', () => {
   const border = (y: number, width: number): Item => ({ type: 'path', path: [['M', 0, y], ['L', 40, y]], stroke: { paint: solid(BLACK), width } });
   const at = painted([border(5.1, 0.4), border(20, 2), box(0, 30.3, 40, 0.5, solid(BLACK))], { crisp: true });

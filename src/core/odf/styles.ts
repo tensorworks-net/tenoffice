@@ -146,21 +146,26 @@ export class OdfStyles {
 
   // The same as one element, whose children are the last ones of each name that the chain has. Without the default.
   merged(style: OdfStyle | undefined, properties: string): XmlElement | undefined {
-    const layers = this.chain(style).map(({ element }) => child(element, properties)).filter((element) => element !== undefined);
-    if (layers.length < 2) return layers[0];
-    const children = new Map<string, XmlElement>();
-    for (const layer of layers) {
-      // What a layer says by an attribute, the theme color below does not hold for any more.
-      for (const name of [...children.keys()]) if (name.endsWith('complex-color') && COLORED[name]?.some((attribute) => attribute in layer.attributes)) children.delete(name);
-      for (const inner of elements(layer)) children.set(inner.name, inner);
-    }
-    return { name: properties, attributes: Object.assign({}, ...layers.map(({ attributes }) => attributes)) as Attributes, children: [...children.values()] };
+    return mergeLayers(this.chain(style).map(({ element }) => child(element, properties)));
   }
 
   // The elements of that name in the chain, with the default first: for what is said by children, which do not merge.
   properties(style: OdfStyle | undefined, properties: string, family = style?.family ?? ''): readonly XmlElement[] {
     return [child(this.#defaults.get(family), properties), ...this.chain(style).map(({ element }) => child(element, properties))].filter((element) => element !== undefined);
   }
+}
+
+// Properties over properties, the weakest first, as one element.
+export function mergeLayers(all: readonly (XmlElement | undefined)[]): XmlElement | undefined {
+  const layers = all.filter((element) => element !== undefined);
+  if (layers.length < 2) return layers[0];
+  const children = new Map<string, XmlElement>();
+  for (const layer of layers) {
+    // What a layer says by an attribute, the theme color below does not hold for any more.
+    for (const name of [...children.keys()]) if (name.endsWith('complex-color') && COLORED[name]?.some((attribute) => attribute in layer.attributes)) children.delete(name);
+    for (const inner of elements(layer)) children.set(inner.name, inner);
+  }
+  return { name: layers[0]!.name, attributes: Object.assign({}, ...layers.map(({ attributes }) => attributes)) as Attributes, children: [...children.values()] };
 }
 
 const COLORED: Readonly<Record<string, readonly string[]>> = {

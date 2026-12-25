@@ -12,6 +12,7 @@ import {
   type Item, type Matrix, type Paint, type PathCommand, type PathData, type PathItem, type Stroke,
 } from '../paint/scene.ts';
 import { pathBounds } from '../paint/bounds.ts';
+import { textOutlines } from '../drawing/paint/glyphs.ts';
 import { angleTo, arcPath, ellipseIn, ellipsePath, lineFirst, roundRectPath } from './arcs.ts';
 import { append, covers, EVERYTHING, exclude, intersect, intersectAll, NOTHING, remainder, symmetricDifference, transformClip, transformPath, union, type Clip, type ClipPath } from './clip.ts';
 import { BLACK_PEN, brushPaint, fontScale, fontSize, PIXEL, SYSTEM_FONT, WHITE_BRUSH, type Brush, type LogFont, type Palette, type Pen, type Tool } from './gdi-tools.ts';
@@ -90,8 +91,8 @@ export class Gdi {
   };
   readonly target: Target;
   readonly #saved: State[] = [];
-  // The path between BeginPath and what is done with it. Text in it is drawn when the path is, for want of its outlines.
-  #path?: { recording: boolean; commands: PathCommand[]; readonly texts: ((look: Pick<PathItem, 'fill' | 'stroke'>) => void)[]; widened?: Stroke };
+  // The path between BeginPath and what is done with it. Text in it stays text for as long as that will do.
+  #path?: { recording: boolean; commands: PathCommand[]; readonly texts: ((look: Pick<PathItem, 'fill' | 'stroke'>) => readonly Item[])[]; widened?: Stroke };
   #joined = false;                         // whether a line to somewhere goes on with the path's last figure
   #tint?: { readonly from: Raster; readonly textColor: Rgba; readonly backColor: Rgba; readonly to: Raster };
   #look?: { readonly pen: Pen; readonly scale: number; readonly miterLimit: number; readonly look: { readonly stroke: Stroke } };
@@ -182,10 +183,13 @@ export class Gdi {
   }
 
   clipToPath(mode: number): void {
-    const path = this.#path;
+    const path = this.#path, { recorder, fonts } = this.target;
     this.#path = undefined;
-    // Text as a clip would need its outlines. Without them it is better to show too much than nothing.
-    if (path && (path.commands.length || !path.texts.length)) this.combineClip(mode, { path: path.commands, rule: this.state.rule });
+    if (!path) return;
+    const letters = path.texts.flatMap((text) => textOutlines(text({ fill: solid(this.state.textColor) }), fonts)).flat();
+    recorder.spendPath(letters.length);
+    // Fonts that do not come from files have no outlines to give. Then it is better to show too much than nothing.
+    if (path.commands.length || letters.length || !path.texts.length) this.combineClip(mode, { path: [...path.commands, ...letters], rule: this.state.rule });
   }
 
   // Makes what is clipped now the most there will be.
@@ -351,7 +355,7 @@ export class Gdi {
     const fill = filled ? this.fill() : undefined, stroke = outlined ? this.#stroke()?.stroke : undefined;
     if (path.widened) this.#paint(path.commands, undefined, fill && { ...path.widened, paint: fill });
     else this.#paint(path.commands, fill, stroke);
-    if (fill || stroke) for (const draw of path.texts) draw({ fill, stroke });
+    if (fill || stroke) for (const text of path.texts) for (const item of text({ fill, stroke })) this.target.recorder.add(item, this.clip);
   }
 
   // ---- how things are painted ----
@@ -428,19 +432,15 @@ export class Gdi {
       state.position = [x + across, y + down];
     }
 
-    const clip = rect && clipped ? intersect(this.clip, this.regionPath([rect], matrix)) : this.clip;
     const frame = multiply(translation(...transformPoint(matrix, x, y)), multiply(unmirrored(matrix, !advanced), rotation(-font.angle)));
-    const draw = (look: Partial<TextLine>): void => {
-      for (const { line: part, x, up } of levels({ ...line, ...look }, rises)) {
-        for (const item of placeText(fonts, part, frame, left + x, base - up)) recorder.add(item, clip);
-      }
-    };
-    if (this.#path?.recording) return void this.#path.texts.push(draw);
+    const items = (look: Partial<TextLine> = {}): Item[] => [...levels({ ...line, ...look }, rises)].flatMap(({ line: part, x, up }) => placeText(fonts, part, frame, left + x, base - up));
+    if (this.#path?.recording) return void this.#path.texts.push(items);
+    const clip = rect && clipped ? intersect(this.clip, this.regionPath([rect], matrix)) : this.clip;
     if (state.opaque) {
       const cell = transformPath(box(left, base - ascent, left + width, base + descent), frame);
       if (!behind || !covers(pathBounds(behind), pathBounds(cell))) recorder.add({ type: 'path', path: cell, fill: solid(state.backColor) }, clip);
     }
-    draw({});
+    for (const item of items()) recorder.add(item, clip);
   }
 
   // Advances for text whose spaces are widened, as SetTextJustification asks for.

@@ -14,7 +14,7 @@ import { GLOBALS, isBof, RECORD, Records, WORKSHEET, WORKSPACE } from '../../../
 import { phoneticXml } from '../../biff/phonetics.ts';
 import { inCodePage, UNICODE, type Biff } from '../../../core/ole/biff/text.ts';
 import { readRichString } from '../text.ts';
-import { ArtPictures, readDefaults } from '../../../core/ole/art/index.ts';
+import { ArtPictures } from '../../../core/ole/art/index.ts';
 import { concat, recordAt } from '../../../core/ole/records.ts';
 import { handle, type Context, type Handlers } from './context.ts';
 import type { DrawingNeeds } from './drawings.ts';
@@ -170,7 +170,7 @@ class WorkbookReader {
     this.#pictures = new ArtPictures(art, undefined, ({ message }) => this.#context.warn(message));
     const { palette } = styles.finish(), font = (index: number) => drawnProps(styles.font(index), palette);
     return {
-      pictures: this.#pictures, defaults: readDefaults(art), palette, font, code: (id) => styles.code(id), storage: this.#storage,
+      pictures: this.#pictures, palette, font, code: (id) => styles.code(id), storage: this.#storage,
     };
   }
 

@@ -3,7 +3,7 @@ import type { Shape } from '../../drawing/model.ts';
 import { bytes, concat, utf16, writeContainer, writeRecord } from '../records.ts';
 import { ArtPictures } from './blips.ts';
 import { focused } from './fill.ts';
-import { artArray, readProperties, writeProperties, type ArtProps } from './properties.ts';
+import { artArray, readProperties, writeProperties, type ArtArray, type ArtProps } from './properties.ts';
 import { readDrawings, type ArtHost } from './read.ts';
 import { readShapes } from './shapes.ts';
 import { recordAt } from '../records.ts';
@@ -108,6 +108,14 @@ test('an arc that only says where its points are is joined as arcs are', () => {
   expect(paths[0]).toMatchObject({ fill: 'none' });
   expect(paths[1]).toMatchObject({ stroke: false });
   expect(paths[1]!.commands.map(([name]) => name)).toEqual(['moveTo', 'arcTo', 'lineTo', 'close']);
+});
+
+test('points of an arc in two bytes have no sign when its circle would not fit otherwise', () => {
+  const points = (type: 'i4' | 'u2', size: number): ArtArray => {
+    const box = [bytes(type, 0, 0), bytes(type, 43200, 43200), bytes(type, 0, 21508), bytes(type, 21600, 0)];
+    return artArray(size, [...box, ...box, bytes(type, 21600, 21600)]);
+  };
+  expect(read({ type: 19, props: { pVertices: points('u2', 4) } }).geometry).toEqual(read({ type: 19, props: { pVertices: points('i4', 8) } }).geometry);
 });
 
 test('colors of the scheme, of the shape itself and changed ones', () => {

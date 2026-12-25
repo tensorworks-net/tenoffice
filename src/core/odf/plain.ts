@@ -1,7 +1,7 @@
-// Text in shapes. LibreOffice draws it as its drawing application does: the defaults of the document hold for it, but none
-// of its styles, not even the usual one, and what a style says is given by hand. In Word, styles hold there as everywhere.
-import { equal } from '../../core/equal.ts';
-import type { CharacterProps, ParagraphProps } from '../../core/text/properties.ts';
+// What text is like where nothing is said. It is needed where something holds for us that does not hold in OpenDocument: the
+// styles of a text document for its shapes, or those of a master's outline for a subtitle.
+import { equal } from '../equal.ts';
+import type { CharacterProps, ParagraphProps } from '../text/properties.ts';
 
 // Where nothing is said
 export const PLAIN: CharacterProps = {

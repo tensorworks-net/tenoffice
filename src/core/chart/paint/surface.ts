@@ -9,7 +9,7 @@ import { axisFont, axisFormat, scaleOf, type AxisUse } from './axes.ts';
 import { axisLabels, axisLine, axisTitles, gridlines, plotBackground } from './axis-paint.ts';
 import type { Cube } from './cube.ts';
 import type { PlotView } from './data.ts';
-import { combine, draw, segment, tagged, type Kit } from './look.ts';
+import { combine, draw, ofLook, segment, tagged, type Kit } from './look.ts';
 import { numberText } from './number.ts';
 import { drawFace } from './solids.ts';
 
@@ -89,11 +89,11 @@ const drawFilled = (cells: Cells, bands: readonly Band[], net: Net, light: (tria
   }));
 
 // Neighbors without an outline of their own get one in their color, or the background would shine through.
-const seamless = (look: ShapeLook): ShapeLook => {
+const seamless = ofLook((look): ShapeLook => {
   if (look.line?.fill && look.line.fill.type !== 'none') return look;
   const color = look.fill?.type === 'solid' ? look.fill.color : look.fill ? undefined : look.style?.fill?.color;
   return color ? { ...look, line: { width: 0.4, fill: { type: 'solid', color }, join: 'round' } } : look;
-};
+});
 
 const bandAt = (bands: readonly Band[], value: number): Band => bands.findLast(({ from }) => value >= from) ?? bands[0]!;
 

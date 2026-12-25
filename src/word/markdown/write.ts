@@ -41,7 +41,7 @@ function blocks(nodes: readonly XmlNode[], isTight = false): string[] {
       continue;
     }
     const element = node as XmlElement;
-    const isNext = isElement(before) && before.name === element.name && !isOther, own = block(element, isNext);
+    const isNext: boolean = isElement(before) && before.name === element.name && !isOther, own = block(element, isNext);
     add(own);
     // What has nothing in it does not come between two lists.
     if (own.length) [before, isOther] = [node, isNext];

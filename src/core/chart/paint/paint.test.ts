@@ -3,10 +3,11 @@ import { describe, expect, test } from 'vitest';
 import type { Item, PathItem, Rect } from '../../paint/scene.ts';
 import { itemBounds } from '../../paint/bounds.ts';
 import type { Axis, Chart, DataLabels, Legend, Plot, Series, StyleSheet } from '../model.ts';
-import { data, everyItem, painted, series, textsIn } from '../testing.ts';
+import { data, environment, everyItem, painted, series, textsIn } from '../testing.ts';
 import type { ChartElement } from './elements.ts';
 import { boundsOfElement, hitTest } from './hit.ts';
-import type { ChartLayout } from './paint.ts';
+import type { ChartEnvironment } from './environment.ts';
+import { paintChart, type ChartLayout } from './paint.ts';
 
 const NAMES = data('North', 'South', 'East');
 const AXES: Chart['axes'] = [{ id: 'c', type: 'category', position: 'bottom', crosses: 'v' }, { id: 'v', type: 'value', position: 'left', crosses: 'c', majorGridlines: {}, betweenCategories: true }];
@@ -48,6 +49,27 @@ describe('columns', () => {
     const lying = painted(chart({ horizontal: true })), first = bar(lying, 0, 0), last = bar(lying, 0, 2);
     expect(first.y).toBeGreaterThan(last.y);
     expect(last.width / first.width).toBeCloseTo(3);
+  });
+});
+
+describe('a chart is painted again', () => {
+  const one = chart(), { fonts } = environment, usual: ChartEnvironment = { fonts, colors: { map: {} } };
+  const paint = (more: Partial<ChartEnvironment> = {}, width = 400, what = one) => paintChart(what, width, 300, { ...usual, ...more });
+
+  test('only when something it is painted from is another', () => {
+    const colors = { ...usual.colors }, first = paint();
+    expect(paint({ colors, images: () => undefined, paragraphs: () => [] })).toBe(first);
+    expect(paint({}, 401)).not.toBe(first);
+    expect(paint({}, 400, { ...one })).not.toBe(first);
+    const again = paint();
+    expect(paint({ formatNumber: String })).not.toBe(again);
+    expect(paint({ colors: { map: { bg1: 'dk1' } } })).not.toBe(paint());
+  });
+  test('when the size of a picture in it becomes known', () => {
+    const pictured = chart({}, undefined, { area: { fill: { type: 'image', media: 'a', tile: {} } as never } });
+    const unknown = paint({ images: () => undefined }, 400, pictured), known = paint({ images: () => ({ width: 10, height: 10 }) }, 400, pictured);
+    expect(known).not.toBe(unknown);
+    expect(paint({ images: () => ({ width: 10, height: 10 }) }, 400, pictured)).toBe(known);
   });
 });
 
@@ -294,7 +316,7 @@ describe('labels', () => {
       const layout = painted(chart({ type: 'pie' }, [series(0, 'Ann', NAMES, data(1, 1, 1), { labels: { showValue: true, leaderLines: {}, ...labels } })], { axes: [] }));
       return [...everyItem(layout.scene)].filter((item) => item.type === 'path' && !item.fill && item.stroke).length;
     };
-    expect([lines({ position: 'center' }), lines({ position: 'center', points: { 0: { layout: { x: 0.3, y: 0.2 } } } })]).toEqual([1, 2]); // with the chart's own border
+    expect([lines({ position: 'center' }), lines({ position: 'center', points: { 0: { layout: { x: 0.3, y: 0.2 } } } })]).toEqual([0, 1]);
   });
   test('say what is asked for', () => {
     expect(textsIn(labelled({ showValue: true, showCategory: true, separator: ' / ' }))).toContain('South / 20');

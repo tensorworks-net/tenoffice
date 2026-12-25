@@ -14,7 +14,7 @@ function pivotAt(place: Area, { sheets }: Workbook): { readonly pivot?: PivotTab
   }
   return undefined;
 }
-export const wholePivot = (place: Area, workbook: Workbook): Area | undefined => pivotAt(place, workbook)?.area;
+export const wholePivot = (args: readonly (readonly Area[])[], workbook: Workbook): Area[] => args.flat().flatMap((place) => pivotAt(place, workbook)?.area ?? []);
 
 export function pivotData(at: At, field: Value, { areas: [place] }: Reference, pairs: readonly Value[]): Value {
   if (!place || pairs.length % 2) return REF;

@@ -5,7 +5,7 @@ import type { Space } from './axes.ts';
 import { barBox, barsOf, drawBars, slots } from './bars.ts';
 import type { PlotView } from './data.ts';
 import type { ChartElement } from './elements.ts';
-import { combine, draw, segment, tagged, together, type Kit } from './look.ts';
+import { combine, draw, ofLook, segment, tagged, together, type Kit } from './look.ts';
 import { circle, colorPlace, fillLook } from './series-look.ts';
 
 // Its bars, and a line from the end of each to the next.
@@ -30,18 +30,19 @@ export function drawBoxes(plot: PlotView, space: Space, kit: Kit): Item[] {
     const { offset, width } = all[i]!, { series, boxes = [] } = view, middles: (readonly [number, number])[] = [];
     const color = kit.auto.color(...colorPlace(view, undefined, kit)), outline: Color = { ...color, changes: [...(color.changes ?? []), ['shade', 0.5]] };
     const y = (value: number): number => space.place(0, value)[1];
+    const line = combine({ line: { width: 0.75, fill: { type: 'solid', color: outline } } }, series.line && { line: series.line });
+    const dotted = ofLook((look) => combine(look, { line: { fill: { type: 'none' } } })), outlined = ofLook((look) => combine(look, { line: line.line! }));
     const items = boxes.flatMap((box, index) => {
       if (!box) return [];
       const area = barBox(space, index, offset, width, box.first, box.third), x = area.x + area.width / 2, source: ChartElement = { element: 'series', series: view.index, point: index };
-      const look = fillLook(view, index, kit), dot = combine(look, { line: { fill: { type: 'none' } } });
-      const line = combine({ line: { width: 0.75, fill: { type: 'solid', color: outline } } }, series.line && { line: series.line });
+      const look = fillLook(view, index, kit), dot = dotted(look);
       const across = (value: number, wide: number): Item[] => draw(kit, segment(x - (width * wide) / 2, y(value), x + (width * wide) / 2, y(value)), line, { fill: false });
       middles.push([x, y(box.mean)]);
       const dots = [...(series.outliers === false ? [] : box.outliers), ...(series.innerPoints ? box.inner : [])];
       return tagged([
         ...draw(kit, segment(x, y(box.third), x, y(box.high)), line, { fill: false }), ...across(box.high, CAP),
         ...draw(kit, segment(x, y(box.first), x, y(box.low)), line, { fill: false }), ...across(box.low, CAP),
-        ...draw(kit, rectPath(area), combine(look, { line: line.line! }), { box: area }), ...across(box.median, 1),
+        ...draw(kit, rectPath(area), outlined(look), { box: area }), ...across(box.median, 1),
         ...dots.flatMap((value) => draw(kit, circle(x, y(value), DOT), dot)),
         ...(series.meanMarker === false ? [] : draw(kit, cross(x, y(box.mean)), line, { fill: false })),
       ], source);

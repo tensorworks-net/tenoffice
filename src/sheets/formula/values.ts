@@ -1,4 +1,5 @@
 // What formulas compute with: single values, matrices of them, references to cells, and functions made by LAMBDA.
+import { MAX_COLUMNS, MAX_ROWS } from '../grid.ts';
 import type { CellError, ErrorCode, Scalar } from '../model.ts';
 
 export type Value = Scalar | null;                       // null: an empty cell
@@ -160,7 +161,14 @@ export interface Area {
 }
 
 export const isCell = (area: Area): boolean => area.top === area.bottom && area.left === area.right;
-export const areaSize = (area: Area): number => (area.bottom - area.top + 1) * (area.right - area.left + 1);
+export const areaSize = (area: Area): number => heightOf(area) * widthOf(area);
+export const heightOf = (area: Area): number => area.bottom - area.top + 1;
+export const widthOf = (area: Area): number => area.right - area.left + 1;
+// Functions read on from a range that is smaller than the one it belongs to: the range they read then.
+export const beyond = ({ sheet, top, left, bottom, right }: Area, height: number, width: number): Area[] => {
+  const area = { sheet, top, left, bottom: Math.min(MAX_ROWS, top + height) - 1, right: Math.min(MAX_COLUMNS, left + width) - 1 };
+  return area.bottom > bottom || area.right > right ? [area] : [];
+};
 export const contains = (area: Area, sheet: number, row: number, column: number): boolean =>
   area.sheet === sheet && row >= area.top && row <= area.bottom && column >= area.left && column <= area.right;
 export function intersect(a: Area, b: Area): Area | undefined {

@@ -6,7 +6,7 @@ import { toLogical, toNumber } from '../coerce.ts';
 import {
   any, type At, type Functions, fn, fnAt, integer, number, logical, matrix, omittable, optional, type Param, raw, rawArray, reference, text, toMatrix, variadicAt,
 } from '../signature.ts';
-import { type Area, isError, Matrix, NA, Reference, REF, type Result, VALUE, type Value } from '../values.ts';
+import { type Area, beyond, heightOf, isError, Matrix, NA, Reference, REF, type Result, VALUE, type Value, widthOf } from '../values.ts';
 import { compareAll, findDescending, findExact, findNearest, findSorted, type Line, lineOf, scan, type Table, tableOf } from './finding.ts';
 import { regex } from './regex.ts';
 
@@ -134,7 +134,12 @@ export const functions: Functions = {
     if (place < 0) return NA;
     if (!results) return down ? table.at(place, table.columns - 1) : table.at(table.rows - 1, place);
     return results.rows === 1 && results.columns > 1 ? results.at(0, place) : results.at(place, 0);
-  }),
+  }, { reaches: ([, tables, given]) => {
+    const table = tables?.[0], results = given?.[0];
+    if (!table || !results) return [];
+    const length = Math.max(heightOf(table), widthOf(table));
+    return heightOf(results) === 1 && widthOf(results) > 1 ? beyond(results, 1, length) : beyond(results, length, 1);
+  } }),
   XMATCH: fnAt([any, look, omittable(integer), omittable(integer)], (at, value, table, match, search) => {
     const line = onlyLine(table);
     const place = line ? placeOf(at, value, line, match, search) : VALUE;

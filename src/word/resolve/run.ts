@@ -17,18 +17,26 @@ export interface ResolvedRun {
   readonly style: TextStyle;
 }
 
-const known = new WeakMap<StyleSheet, WeakMap<TextBase, WeakMap<CharacterProps, ResolvedRun>>>();
+// Remembered by the object that was asked for, and by what it says: files give every run properties of its own, mostly the
+// same few, and whatever is measured for a style is remembered by its object.
+interface Runs { readonly byObject: WeakMap<CharacterProps, ResolvedRun>; readonly byContent: Map<string, ResolvedRun> }
+const known = new WeakMap<StyleSheet, WeakMap<TextBase, Runs>>();
 
 export function resolveRun(document: WordDocument, props: CharacterProps, paragraph: ResolvedParagraph): ResolvedRun {
   const sheet = styleSheet(document);
   let bases = known.get(sheet);
   if (!bases) known.set(sheet, (bases = new WeakMap()));
   let runs = bases.get(paragraph.text);
-  if (!runs) bases.set(paragraph.text, (runs = new WeakMap()));
-  let result = runs.get(props);
+  if (!runs) bases.set(paragraph.text, (runs = { byObject: new WeakMap(), byContent: new Map() }));
+  let result = runs.byObject.get(props);
   if (!result) {
-    const complete = applyRun(sheet, paragraph.text.props, props);
-    runs.set(props, (result = { props: complete, style: toTextStyle(sheet, complete, paragraph.text.background) }));
+    const content = JSON.stringify(props);
+    result = runs.byContent.get(content);
+    if (!result) {
+      const complete = applyRun(sheet, paragraph.text.props, props);
+      runs.byContent.set(content, (result = { props: complete, style: toTextStyle(sheet, complete, paragraph.text.background) }));
+    }
+    runs.byObject.set(props, result);
   }
   return result;
 }

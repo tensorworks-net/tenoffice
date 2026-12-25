@@ -12,7 +12,7 @@ import { isParagraph, richText, type RichText } from '../../core/text/text.ts';
 import type { Background } from '../model.ts';
 import { writeBackground as writeBackgroundElement } from '../pptx/write.ts';
 import type { ColorMap } from '../../core/drawing/theme.ts';
-import { environmentFor } from '../layout/environment.ts';
+import { environmentFor, type SlideEnvironment } from '../layout/environment.ts';
 import { ancestorsOf, resolveDrawing, stylesOf, type Sheet } from '../resolve/index.ts';
 import { isTextEnough } from './enough.ts';
 import { SCHEME, T, TEXT, units } from './names.ts';
@@ -25,6 +25,7 @@ import { writeText, type WrittenText } from './write-text.ts';
 
 // What holds in all of the presentation.
 export interface WriteDeck {
+  readonly environment: SlideEnvironment;
   readonly objects: ObjectWriter;
   readonly pictures: ArtPictureStore;
   readonly numbers: ArtNumbers;
@@ -51,7 +52,7 @@ export const colorsOn = ({ theme, colorMap }: Sheet): ColorContext => ({ theme: 
 
 export function writePageShapes(drawings: readonly Drawing[], page: WritePage, deck: WriteDeck, background: Background | undefined): WrittenPage {
   const { sheet, kind } = page, { theme } = sheet, colors = colorsOn(sheet), cells = new Map<Shape, CharacterProps>(), texts = new Map<string, readonly number[]>();
-  const environment = environmentFor(sheet, { fonts: writtenFonts });
+  const environment = environmentFor(sheet, deck.environment);
   const onMaster = kind !== 'slide' && kind !== 'notes';
   let position = kind === 'master' ? PLACES.length : 0;
   const host: ArtWriteHost = {

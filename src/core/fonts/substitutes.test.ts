@@ -88,6 +88,10 @@ describe('measures of the fonts of Office', () => {
     expect(height('Batang')).toBeCloseTo(height('SimSun'));
     expect(officeFont({ family: 'SimHei' })!.width('ab')).toBe(1);
     expect(officeFont({ family: 'Batang' })!.width('ab')).toBeUndefined();
+    expect(officeFont({ family: 'SimSun' })!.width('中文，a')).toBe(3.5); // not as narrow as its letters
+    expect(officeFont({ family: 'Yu Gothic' })!.width('が')).toBe(1);
+    expect(officeFont({ family: 'MS UI Gothic' })!.width('が')).toBeUndefined();
+    expect(officeFont({ family: 'Verdana' })!.width('中')).toBeUndefined();
     expect(height('DengXian') * 1.3 * 10.5).toBeLessThan(15.6); // the grid of Word's Chinese pages of 44 lines
   });
 });

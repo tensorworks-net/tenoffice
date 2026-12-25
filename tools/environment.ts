@@ -17,8 +17,10 @@ GlobalFonts.loadFontsFromDir(root);
 export const fonts: FileFonts = labFonts();
 
 // The same with what a document says about its fonts. Those in its file are loaded, as a page has to do it, too.
+// DOCUMENT_FONTS=no goes without, to see what that brings.
 const loaded = new Set<string>();
 export function fontsOf(document: OfficeDocument): Fonts {
+  if (process.env.DOCUMENT_FONTS === 'no') return fonts;
   for (const faces of documentFonts(document)?.embedded.values() ?? []) {
     for (const { family, weight, style, data } of faces) {
       const name = `${family} ${weight} ${style}`;

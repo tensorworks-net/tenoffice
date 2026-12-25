@@ -37,6 +37,10 @@ export interface BorderPaint {
   readonly paint: Paint;
 }
 
+// Turned text makes a cell lean with it if there is a border on any side, and only then.
+export const isSlanted = ({ rotation, borders }: Pick<Look, 'rotation' | 'borders'>): boolean =>
+  typeof rotation === 'number' && rotation !== 0 && Math.abs(rotation) !== 90 && Boolean(borders?.left ?? borders?.right ?? borders?.top ?? borders?.bottom);
+
 // What the cells of a workbook have in common.
 export interface Looks {
   readonly colors: ColorContext;

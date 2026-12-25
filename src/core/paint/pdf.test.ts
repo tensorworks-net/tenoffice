@@ -10,6 +10,7 @@ import { type GradientPaint, type Page, rectPath, type Scene, solid } from './sc
 const BLACK: Rgba = [0, 0, 0, 1], RED: Rgba = [255, 0, 0, 1];
 const page = (scene: Scene, more: Partial<Page> = {}): Page => ({ width: 100, height: 200, scene, ...more });
 const box = rectPath({ x: 10, y: 20, width: 30, height: 40 });
+const newCanvas = (width: number, height: number): OffscreenCanvas => createCanvas(width, height) as unknown as OffscreenCanvas;
 const latin = (data: Uint8Array): string => Buffer.from(data).toString('latin1');
 
 // The file as text, with its streams unpacked: an object to a line where they were packed together.
@@ -101,9 +102,14 @@ test('a drawing that is transparent fades as one', () => {
   expect(shown(0.5)).toContain('/S /Transparency');
 });
 
+test('what is transparent and has a shadow fades with it as one', () => {
+  const lines = drawn([{ type: 'group', opacity: 0.5, items: [{ type: 'path', path: box, fill: solid(RED) }], effects: [{ type: 'shadow', dx: 5, dy: 5, blur: 2, color: BLACK }] }], { createCanvas: newCanvas });
+  expect(lines.filter((line) => line.endsWith(' Do'))).toHaveLength(1);
+});
+
 test('a shadow is a mask over one color, and is there once for all pages', () => {
   const group = { type: 'group', effects: [{ type: 'shadow', dx: 2, dy: 2, blur: 4, color: [200, 0, 0, 0.5] }], items: [{ type: 'path', path: box, fill: solid(BLACK) }] } as const;
-  const text = read([page([group]), page([group])], { createCanvas: (width, height) => createCanvas(width, height) as unknown as OffscreenCanvas });
+  const text = read([page([group]), page([group])], { createCanvas: newCanvas });
   expect(text.match(/\/Subtype \/Image/g)).toHaveLength(2);
   expect(text).toMatch(/\/Subtype \/Image\/Width 1\/Height 1[^\n]*\/SMask/);
 });

@@ -325,3 +325,19 @@ test('references that make no sense are #REF!', () => {
   expect(cellsOf(ann!.document.sheets[0]!)['B2']).toBe(`=${texts.join('+')}`);
   expect(() => ann!.commit([put({ C1: '=B2' })])).not.toThrow();
 });
+
+test('names that mean something in JavaScript mean nothing here', () => {
+  const anchor = { from: { cell: 'A2', dx: 0, dy: 0 }, to: { cell: 'C5', dx: 0, dy: 0 } };
+  const [ann, bob] = people(workbook([sheet('S', {}, { drawings: [{ anchor, drawing: { type: 'shape' } as never }] })]));
+  ann!.commit(structural(ann!.document, { insert: 'rows', at: 0, count: 1 }));
+  const drawing = ['sheets', 0, 'drawings', 0];
+  bob!.commit([
+    { path: [...drawing, 'move'], set: 'toString' },
+    { path: [...drawing, 'constructor'], set: { name: 'A2', valueOf: ['A2'] } },
+    { path: ['sheets', 0, 'constructor'], set: { name: { text: 'A2' } } },
+    { path: ['sheets', 0, 'constructor', 'name', 'text'], set: 'A3' },
+  ]);
+  const { drawings, ...rest } = sync(ann!, bob!).sheets[0]!;
+  expect(drawings![0]).toMatchObject({ anchor: { from: { cell: 'A3' }, to: { cell: 'C6' } }, constructor: { name: 'A2' } });
+  expect(rest).toMatchObject({ constructor: { name: { text: 'A3' } } });
+});

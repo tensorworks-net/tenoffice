@@ -18,7 +18,7 @@ export function readGeometry(type: number, props: ArtProps, size?: Size): ArtGeo
 
 function readOutline(type: number, props: ArtProps, size: Size | undefined): OldOutline {
   const { geoLeft = 0, geoTop = 0, geoRight = 21600, geoBottom = 21600, xLimo, yLimo } = props;
-  const points = readPoints(props.pVertices, vertex), formulas = readFormulas(props.pGuides);
+  const given = readPoints(props.pVertices, vertex), points = type === ARC ? fitting(given) : given, formulas = readFormulas(props.pGuides);
   const adjust = ADJUSTMENTS.map((name) => props[name]);
   while (adjust.length && adjust.at(-1) === undefined) adjust.pop();
   const limited = xLimo !== undefined || yLimo !== undefined;
@@ -102,6 +102,12 @@ const OWN_PATHS: Readonly<Record<number, (points: readonly Point[]) => OldComman
     ['wr', ...points.slice(0, 4).flat()], ['nf'], ['e'], ['wr', ...points.slice(4, 8).flat()], ['l', ...points[8]!], ['ns'], ['x'], ['e'],
   ]),
 };
+
+// The circle is 43200 wide, which as a short number with a sign is less than nothing: then none of them has a sign.
+function fitting(points: readonly Point[]): readonly Point[] {
+  const [first, second] = points, value = (each: OldValue): OldValue => (typeof each === 'number' && each < 0 ? each + 0x10000 : each);
+  return first && second && (second[0] < first[0] || second[1] < first[1]) ? points.map(([x, y]) => [value(x), value(y)]) : points;
+}
 
 function simplePath(kind: number, points: readonly Point[]): OldCommand[] {
   const [first, ...rest] = points;

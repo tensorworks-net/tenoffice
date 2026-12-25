@@ -6,7 +6,7 @@ import { bytes, concat, utf16, writeRecord } from '../../core/ole/records.ts';
 import { languageId } from '../../core/text/languages.ts';
 import type { CharacterProps, Hyperlink } from '../../core/text/properties.ts';
 import { isParagraph, paragraph, type Embed, type RichText } from '../../core/text/text.ts';
-import { plainOf } from './plain.ts';
+import { lookOf, plainOf } from './plain.ts';
 import { T } from './names.ts';
 import { LEVELS } from './styles.ts';
 import {
@@ -66,7 +66,8 @@ export function writeText(text: RichText, look: TextLook): WrittenText {
       runs.add(length, writeCharacterFields({ ...needed(characterFields(all, look), base.character, ownFields(props)), ...(turn && { run9: turn }) }));
       languages.add(length, writeLanguage(props.language || props.languageEastAsian || all.language !== look.language ? all : {}));
     };
-    for (const { text: words, embed, props } of block.content) {
+    for (const { text: words, embed, props: own } of block.content) {
+      const props = embed?.type === 'math' ? { ...own, ...lookOf(embed) } : own;
       const at = characters.length, mark = embed && markOf(embed, at), shown = mark ? '*' : words ?? plainOf(embed);
       if (mark) marks.push(mark);
       characters += shown.replace(/[\r\n\f\x0e]/g, '\v');

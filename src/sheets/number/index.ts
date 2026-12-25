@@ -1,5 +1,5 @@
 // Number formats: showing values, and reading codes.
-export { builtinCode, builtinId, localCode, placeOf, shortDateCode } from './builtin.ts';
+export { builtinCode, builtinId, localCode, localeOfCharset, shortDateCode } from './builtin.ts';
 export { isDateCode, parseNumberCode, type NumberCode, type Section } from './code.ts';
 export { generalText } from './decimal.ts';
 export { formatValue, type FormatOptions, type FormattedValue, type Pad } from './format.ts';

@@ -27,6 +27,7 @@ export interface Setting {
   readonly level: 0 | 1 | 2;               // 1 in a script, 2 in a script of one
   readonly display: boolean;               // large sums with their limits above and below
   readonly cramped: boolean;               // under a bar: superscripts are lower
+  readonly dotless?: boolean;              // a letter under an accent, which takes the place of its dot
 }
 
 export const sizeOf = ({ env: { face: { constants } }, size, level }: Setting): number =>

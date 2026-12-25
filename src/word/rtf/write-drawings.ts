@@ -7,12 +7,13 @@ import { naturalSize, sniff } from '../../core/image/sniff.ts';
 import { ArtPictureStore, fillOf, kindOf, propertiesOf, type ArtArray, type ArtProps } from '../../core/ole/art/index.ts';
 import { isCfb, writeCfb } from '../../core/package/cfb.ts';
 import type { Hyperlink } from '../../core/text/properties.ts';
-import type { Anchor, AnchorPosition, InlineDrawing } from '../model.ts';
+import type { Anchor, AnchorPosition, InlineDrawing, WordDocument } from '../model.ts';
 import { drawingsIn, embedsIn } from '../walk.ts';
 import { themeWord } from './header.ts';
 import type { Numbers } from './numbers.ts';
 import { escapeRtf, type Output } from './output.ts';
 import { writeOle } from './pictures.ts';
+import { Newer, type OldLooks } from './write-newer.ts';
 import type { TextWriter } from './write-text.ts';
 
 const emu = (points: number): number => Math.round(points * 12700), twips = (points: number): number => Math.round(points * 20);
@@ -30,10 +31,14 @@ class Pictures extends ArtPictureStore {
   get(number: number): Media | undefined { return this.#media[number - 1]; }
 }
 
+// Shapes in a group have no place of their own, and what is beside them is beside the group.
+interface Placed { readonly anchor?: Anchor | 'inline'; readonly margin?: InlineDrawing['margin']; readonly beside?: Uint8Array }
+
 export class DrawingWriter {
   readonly #numbers: Numbers;
   readonly #pictures: Pictures;
   readonly #schemes: Color[] = [];
+  readonly #newer: Newer;
   readonly #host;
   #next = FIRST_ID;
   #chains: Map<string, { id: number; count: number }> | undefined; // boxes that share a text
@@ -41,6 +46,7 @@ export class DrawingWriter {
   constructor(numbers: Numbers) {
     this.#numbers = numbers;
     this.#pictures = new Pictures(numbers.document.media);
+    this.#newer = new Newer(numbers);
     this.#host = {
       pictures: this.#pictures, colors: numbers.colors,
       scheme: (color: Color): number | undefined => ('theme' in color && themeWord(color.theme) && numbers.themed ? this.#schemes.push(color) - 1 : undefined),
@@ -48,25 +54,27 @@ export class DrawingWriter {
   }
 
   write = ({ drawing, anchor, margin, rule }: InlineDrawing, writer: TextWriter): void => {
-    const { out } = writer, plain = drawing.type === 'object' && !drawing.data && !drawing.url && drawing.image ? { ...drawing, type: 'picture' as const, image: drawing.image } : drawing;
-    if (rule) this.#rule(drawing, rule, out);
-    else if (!anchor && plain.type === 'object') this.#object(plain, out);
-    else if (!anchor && 'image' in plain && plain.image && !('geometry' in plain && plain.geometry)) this.#inline(plain, plain.image, out);
-    else this.#shape(plain, anchor ?? 'inline', margin, writer);
+    const { out } = writer, plain = drawing.type === 'object' && !drawing.data && !drawing.url && drawing.image ? { ...drawing, type: 'picture' as const, image: drawing.image } : this.#newer.shapes(drawing);
+    if (rule) return this.#rule(drawing, rule, out);
+    if (!anchor && plain.type === 'object') return this.#object(plain, out);
+    const beside = this.#newer.beside(drawing, this.#looks);
+    if (!anchor && plain.type === 'picture' && !plain.geometry) this.#inline(plain, plain.image, out, beside);
+    else this.#shape(plain, { anchor: anchor ?? 'inline', margin, beside }, writer);
   };
 
   // ---- pictures ----
 
-  #inline(drawing: Drawing, image: ImageFill, out: Output): void {
+  #inline(given: Drawing, image: ImageFill, out: Output, beside?: Uint8Array): void {
+    const drawing = this.#newer.own(given);
     const medium = image.media === undefined ? undefined : this.#numbers.document.media[image.media], { frame = { x: 0, y: 0, width: 0, height: 0 } } = drawing;
     if (!medium) return;
     const { pib: _, cropFromBottom: _1, cropFromLeft: _2, cropFromRight: _3, cropFromTop: _4, fFilled, fLine, ...props } = this.#properties(drawing, frame).props;
     const own = { ...props, ...(fFilled && { fFilled }), ...(fLine && { fLine }) };
     out.add('{\\*\\shppict');
     this.#picture(medium, out, frame, image.crop, () => {
-      if (!Object.keys(own).length && !frame.flipH && !frame.flipV && !drawing.link) return;
+      if (!Object.keys(own).length && !frame.flipH && !frame.flipV && !drawing.link && !beside) return;
       out.add(`{\\*\\picprop\\shplid${this.#next++}`);
-      this.#write({ shapeType: 75, ...flips(frame), ...own }, drawing.link, out);
+      this.#write({ shapeType: 75, ...flips(frame), ...own, metroBlob: beside }, drawing.link, out);
       out.add('}');
     });
     out.add('}');
@@ -113,8 +121,8 @@ export class DrawingWriter {
 
   // ---- shapes ----
 
-  #shape(given: Drawing, anchor: Anchor | 'inline' | undefined, margin: InlineDrawing['margin'], writer: TextWriter): void {
-    const { out } = writer, drawing = plainer(given), { frame = { x: 0, y: 0, width: 0, height: 0 }, link } = drawing, isGroup = drawing.type === 'group';
+  #shape(given: Drawing, { anchor, margin, beside }: Placed, writer: TextWriter): void {
+    const { out } = writer, drawing = this.#newer.own(given), text = given.type === 'shape' ? this.#newer.text(given) : undefined, { frame = { x: 0, y: 0, width: 0, height: 0 }, link } = drawing, isGroup = drawing.type === 'group';
     const { type, props } = this.#properties(drawing, frame), box = turnedBox(frame), chain = this.#chainOf(drawing);
     out.add(`{\\${isGroup ? 'shpgrp' : 'shp'}{\\*\\shpinst`);
     const own: Record<string, unknown> = { ...props, ...chain?.props };
@@ -126,20 +134,29 @@ export class DrawingWriter {
     out.add(`\\shplid${chain?.id ?? this.#next++}`);
     if (!anchor) Object.assign(own, rect('rel', box));
     if (isGroup) Object.assign(own, rect('group', drawing.inner.width && drawing.inner.height ? drawing.inner : frame));
-    this.#write({ ...(!isGroup && { shapeType: type }), ...flips(frame), ...own }, link, out);
-    if (drawing.type === 'shape' && drawing.text) {
+    this.#write({ ...(!isGroup && { shapeType: type }), ...flips(frame), ...own, metroBlob: beside }, link, out);
+    if (text) {
       out.add('{\\shptxt ');
-      writer.apart(() => writer.text((drawing as { readonly text: Parameters<TextWriter['text']>[0] }).text));
+      writer.apart(() => writer.text(text));
       out.add('}');
     }
-    if (isGroup) for (const child of drawing.children) this.#shape(child, undefined, undefined, writer);
+    if (isGroup) for (const child of drawing.children) this.#shape(child, {}, writer);
     out.add('}}');
   }
 
   #properties(drawing: Drawing, frame: Frame): { readonly type: number; readonly props: ArtProps } {
-    const { type, props, upsideDown } = propertiesOf(drawing, this.#host), { rotation = 0, flipH = false } = frame, flipV = Boolean(frame.flipV) !== Boolean(upsideDown);
-    return { type, props: { ...props, ...(rotation && { rotation: flipH !== flipV ? 360 - rotation : rotation }), ...(upsideDown && ({ fFlipV: flipV } as ArtProps)) } };
+    const { type, props, upsideDown } = propertiesOf(drawing, this.#host);
+    return { type, props: { ...props, ...turnOf(frame, upsideDown), ...(upsideDown && ({ fFlipV: !frame.flipV } as ArtProps)) } };
   }
+
+  readonly #looks: OldLooks = {
+    of: (drawing, frame) => {
+      const { type, props, upsideDown } = propertiesOf(drawing, this.#host);
+      return { type, props: { ...props, ...turnOf(frame, upsideDown) }, isFlipped: Boolean(frame.flipV) !== Boolean(upsideDown) };
+    },
+    box: turnedBox,
+    scheme: (index) => this.#schemes[index],
+  };
 
   // A shape's number has to be known before it is written if a box before it goes on in it.
   #chainOf(drawing: Drawing): { readonly id: number; readonly props: { readonly hspNext?: number } } | undefined {
@@ -169,7 +186,7 @@ export class DrawingWriter {
 
   #write(props: Readonly<Record<string, unknown>>, link: Hyperlink | undefined, out: Output): void {
     for (const [name, value] of Object.entries(props)) {
-      if (value === undefined || value instanceof Uint8Array) continue;
+      if (value === undefined) continue;
       out.add(`{\\sp{\\sn ${name}}`);
       const scheme = typeof value === 'number' && /Color$/.test(name) && value >>> 24 === 8 ? this.#schemes[value & 0xffffff] : undefined;
       if (scheme) {
@@ -180,6 +197,10 @@ export class DrawingWriter {
         out.add('{\\sv ');
         if (medium) this.#picture(medium, out);
         out.add('}');
+      } else if (value instanceof Uint8Array) {
+        out.add('{\\sv {\\*\\svb ');
+        out.hex(value);
+        out.add('}}');
       } else out.add(`{\\sv ${valueOf(name, value)}}`);
       out.add('}');
     }
@@ -203,12 +224,25 @@ export class DrawingWriter {
 
   // ---- the page's background ----
 
-  background(fill: Fill, out: Output): void {
+  background({ background, backgroundFill }: Pick<WordDocument, 'background' | 'backgroundFill'>, out: Output): void {
+    const color = background && !('auto' in background) ? background : undefined, fill: Fill | undefined = backgroundFill ?? (color && { type: 'solid', color });
+    if (!fill) return;
     out.add('{\\*\\background{\\shp{\\*\\shpinst\\shpleft0\\shptop0\\shpright0\\shpbottom0\\shpfhdr0\\shpbxmargin\\shpbymargin\\shpwr0\\shpwrk0\\shpfblwtxt1\\shpz0\\shplid1025');
-    this.#write({ shapeType: 1, ...fillOf(fill, this.#host), fLine: false, fBackground: true }, undefined, out);
+    this.#write({ shapeType: 1, ...withFirst(fill, color, (one) => fillOf(one, this.#host)), fLine: false, fBackground: true }, undefined, out);
     out.add('}}}');
   }
 }
+
+// The color for those who know nothing but a color is the first of a fill, so that has to be the document's.
+function withFirst(fill: Fill, color: Color | undefined, propsOf: (fill: Fill) => ArtProps): ArtProps {
+  const props = propsOf(fill);
+  if (!color) return props;
+  const { fillColor } = propsOf({ type: 'solid', color });
+  if (fill.type === 'image' || props.fillShadeColors) return { ...props, fillColor };
+  if (fill.type !== 'gradient' || props.fillColor === fillColor || props.fillBackColor !== fillColor || props.fillFocus !== WHOLE) return props;
+  return { ...props, fillColor, fillBackColor: props.fillColor, fillOpacity: props.fillBackOpacity, fillBackOpacity: props.fillOpacity, fillFocus: 0 };
+}
+const WHOLE = 100;
 
 // ---- what a file has ----
 
@@ -233,13 +267,6 @@ function packageStorage(program: string, data: Uint8Array): Uint8Array {
   const clsid = CLASSES.find(([name]) => name.test(program))?.[1];
   return writeCfb({ ...(clsid && { clsid }), entries: [['Package', data]] });
 }
-
-// A diagram is the shapes it was laid out as.
-const plainer = (drawing: Drawing): Drawing => {
-  if (drawing.type !== 'diagram') return drawing;
-  const { shapes = [], frame = { x: 0, y: 0, width: 0, height: 0 }, id, name, description } = drawing;
-  return { type: 'group', id, frame, inner: { x: 0, y: 0, width: frame.width, height: frame.height }, children: shapes, ...(name && { name }), ...(description && { description }) };
-};
 
 // ---- where it is ----
 
@@ -270,6 +297,10 @@ function anchorProps({ x, y, behind, overlap, inCell, width, height, wrapPolygon
 const marginProps = (margin: InlineDrawing['margin']): Record<string, number> =>
   (margin ? { dxWrapDistLeft: emu(margin.left), dyWrapDistTop: emu(margin.top), dxWrapDistRight: emu(margin.right), dyWrapDistBottom: emu(margin.bottom) } : {});
 
+// The angle counts before a shape is mirrored.
+function turnOf({ rotation = 0, flipH = false, flipV = false }: Frame, isUpsideDown = false): ArtProps {
+  return rotation ? { rotation: flipH !== (flipV !== isUpsideDown) ? 360 - rotation : rotation } : {};
+}
 const flips = ({ flipH, flipV }: Frame): Record<string, boolean> => ({ ...(flipH && { fFlipH: true }), ...(flipV && { fFlipV: true }) });
 
 // One that lies on its side is given by the box it had before it was turned by a quarter.

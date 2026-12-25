@@ -153,9 +153,10 @@ const UNDER = /^[\u0316-\u0319\u031c-\u0320\u0323-\u0326\u0329-\u0333\u0339-\u03
 
 function layAccent(accent: Accent, setting: Setting, path: RowPath): Built {
   const { look } = controlLook(accent, setting), { env: { face } } = setting, size = sizeOf(setting), { mark = '\u0302' } = accent;
-  const row = partsOf(accent)[0]!, inner = cramped(argumentSize(row, setting)), atoms = atomsOf(row, inner, [...path, 0]), base = join(atoms, inner, [...path, 0]);
+  const row = partsOf(accent)[0]!, under = UNDER.test(mark), [only] = row, isLetter = row.length === 1 && only?.type === 'run' && Array.from(only.text).length === 1;
+  const inner: Setting = { ...cramped(argumentSize(row, setting)), ...(isLetter && !under && { dotless: true }) }, atoms = atomsOf(row, inner, [...path, 0]), base = join(atoms, inner, [...path, 0]);
   if (!mark) return { box: base, left: 'ordinary', right: 'ordinary' };
-  const under = UNDER.test(mark), high = base.ascent > constant(setting, 'flattenedAccentBaseHeight');
+  const high = base.ascent > constant(setting, 'flattenedAccentBaseHeight');
   const flat = (glyph: number): number => (high && !under && face.file ? mathForm(face.file, glyph, 'flac') : glyph);
   const { box, middle } = accentBox(face, mark, size, base.width, flat, look);
 

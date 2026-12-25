@@ -145,6 +145,11 @@ describe('filters', () => {
     expect(shown(again)).toEqual([1]);
     expect(again.sheets[0]!.filter!.range).toBe('A1:A4');
   });
+  test('but not those of a table', () => {
+    const table = { id: '1', name: 'T', range: 'A4:A5', columns: [{ name: 't' }] };
+    const book = list(['h', 1, 2, 't', 3], { tables: [table], filter: { range: 'A1:A3' } });
+    expect(after(book, filterColumn(book, at('A1'), 0, custom('equal', '1'))).sheets[0]!.filter!.range).toBe('A1:A3');
+  });
   test('a table has its own', () => {
     const table = { id: '1', name: 'T', range: 'A1:A4', totals: true, columns: [{ name: 'h' }] };
     const book = list(['h', 1, 2, 'sum'], { tables: [table] });

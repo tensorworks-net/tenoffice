@@ -90,7 +90,7 @@ ECMA-376 part 1 §17, as Word does it according to [MS-OI29500], and where those
 - [x] Tracked changes: all marked (colors by author, underlined, struck, moved in green, bars beside the lines), marked only by bars, as accepted, as before
 - [x] Rows of tables that were inserted or deleted: colored, or left out of the view they do not belong to. [~] Single cells are only colored
 - [x] What comments are on, as ranges and rectangles. The balloons are the application's
-- [~] Equations: their letters in a line. Setting them needs `core/math`
+- [x] Equations, set by `core/math` (`math.md`): in lines, displayed, broken over lines and pages, with their tracked changes. Without it, their letters
 - [x] Ruby
 
 ## For the editor

@@ -68,7 +68,7 @@ while (performance.now() < end && files.length) {
     counts.read++;
     if (warned) counts.warned++;
     step = 'writing';
-    const written = write(presentation);
+    const written = await write(presentation);
     step = 'reading again';
     read(written);
   } catch (error) {

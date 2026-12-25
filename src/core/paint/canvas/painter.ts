@@ -9,7 +9,7 @@ export type Context = CanvasRenderingContext2D | OffscreenCanvasRenderingContext
 
 export interface PaintOptions {
   readonly images?: Images;                // from `loadImages`. A picture that is not there is not drawn
-  readonly fonts?: Pick<Fonts, 'resolve'>;
+  readonly fonts?: Pick<Fonts, 'resolve'>; // new ones after the page has loaded another font, or what is remembered stays as it was
   readonly visible?: Rect;                 // in the scene's coordinates, if less than the canvas needs painting
   readonly crisp?: boolean;                // for the screen: moves borders and other straight lines onto whole pixels
   readonly createCanvas?: NewCanvas;       // where there is no OffscreenCanvas

@@ -2,7 +2,7 @@
 import type { Rgba } from '../../color.ts';
 import { itemBounds, pathBounds, transformRect } from '../bounds.ts';
 import { boxFraction, colorAt, simplified } from '../gradient.ts';
-import { type GradientPaint, IDENTITY, invertMatrix, type Item, type Matrix, multiply, type Paint, type PathData, type PatternPaint, type Rect, type Scene, translation } from '../scene.ts';
+import { type GradientPaint, IDENTITY, invertMatrix, type Matrix, multiply, type Paint, type PathData, type PathItem, type PatternPaint, type Rect, type Scene, type TextItem, translation } from '../scene.ts';
 import { paint as paintItems } from '../canvas.ts';
 import { type Canvas, composite, contextOf, layerOf, looksOf, remembered } from './layer.ts';
 import { type Context, matrixOf, type Painter, placed } from './painter.ts';
@@ -51,9 +51,12 @@ export function fillWith(painter: Painter, paint: Paint, rule: CanvasFillRule = 
   }
 }
 
-// For what cannot be filled directly: draws it on a layer, in any color, and then lets the paint take its place.
-export function withMask(painter: Painter, item: Item, paint: Paint, draw: (painter: Painter) => void): void {
-  const layer = layerOf(painter, { of: item, as: item.type === 'text' && paint === item.fill ? 'fill' : 'stroke', shown: [item], area: itemBounds(item) }, (inner) => {
+// For what cannot be filled directly: draws that part of the item on a layer, in any color, and then lets the paint take
+// its place.
+export function withMask(painter: Painter, item: TextItem | PathItem, part: 'fill' | 'stroke', draw: (painter: Painter) => void): void {
+  const paint = part === 'fill' ? item.fill : item.stroke?.paint;
+  if (!paint) return;
+  const layer = layerOf(painter, { of: item, as: part, shown: [item], area: itemBounds(item) }, (inner) => {
     const { context, visible } = inner;
     draw(inner);
     context.globalCompositeOperation = 'source-in';

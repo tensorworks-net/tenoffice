@@ -1,4 +1,6 @@
 import { expect, test } from 'vitest';
+import { fixedFonts } from '../fonts/fixed-fonts.ts';
+import type { FontFile } from '../fonts/font-file.ts';
 import { decodeBytes, glyphText, symbolCharacters } from './charsets.ts';
 
 test('bytes are read in the encoding of the font', () => {
@@ -18,6 +20,12 @@ test('characters of symbol fonts are in a range of their own', () => {
   expect(symbolCharacters('a\n\uf062')).toBe('\uf061\n\uf062');
 });
 
-test('the first glyphs of a font are ASCII', () => {
-  expect(glyphText('\u0024\u0044\u0003\u1000')).toBe('Aa \ufffd');
+test('glyphs are in the order that Apple gave them, but in some fonts', () => {
+  expect(glyphText('\u0024\u0044\u0003\u006c\u00b2\u00e4\u1000', 'Arial', fixedFonts())).toBe('Aa ä–Š ');
+  expect(glyphText('\u0024\u0003', 'Calibri', fixedFonts())).toBe('  ');
+});
+
+test('a font that is here tells itself what its glyphs are', () => {
+  const file = { glyph: (code: number) => (code === 0x416 ? 7 : 0) } as unknown as FontFile;
+  expect(glyphText('\u0007\u0024', 'Calibri', { ...fixedFonts(), file: () => file })).toBe('Ж ');
 });

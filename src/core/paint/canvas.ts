@@ -1,6 +1,8 @@
 // Draws scenes on a canvas: in a page, in a worker, or in Node with a package that has one. The context's transform
 // says where the scene goes and how large, so `context.scale(zoom * devicePixelRatio, …)` comes first. Nothing outside
-// the canvas is drawn, so a caller that scrolls can paint the whole page each time.
+// the canvas is drawn, so a caller that scrolls can paint the whole page each time. What takes long to draw (shadows,
+// blurs, tiles, drawings, large pictures) is remembered with the object of the scene that it shows, so painting a scene
+// again of which only a part is new is quick.
 import { contentBounds, effectsBounds, effectSource, intersection, intersects, isNowhere, itemBounds, transformRect, union } from './bounds.ts';
 import { type Effect, type GroupItem, type ImageItem, invertMatrix, type Item, type PathItem, type Rect, rectPath, type Scene } from './scene.ts';
 import { blendsInside, fadesAsOne } from './fading.ts';
@@ -61,7 +63,7 @@ function drawPath(painter: Painter, item: PathItem): void {
     context.strokeStyle = style;
     context.stroke();
   } else {
-    withMask(painter, item, stroke.paint, ({ context }) => {
+    withMask(painter, item, 'stroke', ({ context }) => {
       trace(context, path);
       setStroke(context, stroke);
       context.stroke();

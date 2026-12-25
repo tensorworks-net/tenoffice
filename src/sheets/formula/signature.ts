@@ -240,7 +240,8 @@ export interface Definition {
   readonly wantsAt?: boolean;              // `run` gets where it is as its first argument
   readonly volatile?: boolean;             // its result may change though nothing it was given did
   readonly position?: boolean;             // it depends on where rows and columns are, or on whether they are hidden
-  readonly reaches?: (area: Area, workbook: Workbook) => Area | undefined; // what else it reads if it is given a place
+  // What it reads beside what it is given, by the places in each of its arguments.
+  readonly reaches?: (args: readonly (readonly Area[])[], workbook: Workbook) => readonly Area[];
 }
 export type Functions = Readonly<Record<string, Definition>>;
 type Options = Pick<Definition, 'volatile' | 'position' | 'reaches'>;

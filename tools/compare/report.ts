@@ -47,7 +47,7 @@ function counted<T>(items: readonly T[], key: (item: T) => string): [string, T[]
 // How many are of each kind, for a mean does not tell whether all are a little off or a few are all wrong.
 const KINDS: Readonly<Record<Verdict, string>> = { same: 'as good as the same', near: 'near', wrong: 'clearly wrong' };
 const verdicts = (results: readonly Result[]): string => {
-  const found = Map.groupBy(results, verdictOf);
+  const found = Map.groupBy(results.filter(({ status }) => status !== 'missing'), verdictOf); // those are not wrong yet
   return Object.entries(KINDS).map(([kind, name]) => `${found.get(kind as Verdict)?.length ?? 0} ${name}`).join(', ');
 };
 

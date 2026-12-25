@@ -7,6 +7,9 @@ export { paintScene, type Context, type PaintOptions } from './canvas.ts';
 export { imagesIn, loadImages, type DecodeImage, type Images, type LoadedImage, type LoadOptions } from './images.ts';
 export { toSvg, type SvgOptions } from './svg.ts';
 export { itemBounds, sceneBounds } from './bounds.ts';
-export { IDENTITY, invertMatrix, multiply, transformPoint, translation } from './scene.ts';
-export type { GroupItem, ImageItem, Item, Matrix, Page, Paint, PathData, PathItem, Rect, Scene, TextItem } from './scene.ts';
+export { IDENTITY, invertMatrix, multiply, rectPath, rotation, solid, transformPoint, translation } from './scene.ts';
+export type {
+  Blend, Effect, Font, GradientPaint, GradientStop, GroupItem, ImageFilter, ImageItem, Item, Matrix, Page, Paint, PathCommand, PathData, PathItem,
+  PatternPaint, Rect, Scene, Stroke, Tag, TextItem,
+} from './scene.ts';
 export type { PageEnvironment, Pages } from './pages.ts';

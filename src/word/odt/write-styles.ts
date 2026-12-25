@@ -13,7 +13,7 @@ import { isEmpty, type Paragraph } from '../../core/text/text.ts';
 import type { WordDocument } from '../model.ts';
 import { resolveParagraph, resolveRun, styleSheet, type Place, type ResolvedParagraph } from '../resolve/index.ts';
 import { displayName, type SharedOutput } from './write-context.ts';
-import { beyond, PLAIN, PLAIN_PARAGRAPH } from './plain.ts';
+import { beyond, PLAIN, PLAIN_PARAGRAPH } from '../../core/odf/plain.ts';
 import { PARAGRAPH, TEXT } from './styles.ts';
 
 type Attributes = Readonly<Record<string, string | undefined>>;

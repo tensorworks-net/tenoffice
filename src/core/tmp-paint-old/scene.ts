@@ -1,0 +1,201 @@
+// What a page, a slide or a stretch of a sheet looks like: a list of things to draw, in order, in points from the top
+// left. Layout makes scenes; the backends (canvas, SVG, PDF) draw them and know nothing of documents. A scene is plain
+// data, so tests can look at it, and it can be made in a worker and drawn elsewhere.
+import type { Rgba } from '../color.ts';
+
+export type Scene = readonly Item[];
+export type Item = TextItem | PathItem | ImageItem | GroupItem;
+
+// [a, b, c, d, e, f] as in CSS and canvas: x' = ax + cy + e, y' = bx + dy + f.
+export type Matrix = readonly [number, number, number, number, number, number];
+
+export interface Rect {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+// What an item was drawn for, so that a click can be traced to it. Not drawn.
+interface Source {
+  readonly source?: unknown;
+}
+
+// ---- text ----
+
+export interface Font {
+  readonly family: string;     // as the document names it; `Fonts` finds what to use for it
+  readonly size: number;
+  readonly bold?: boolean;
+  readonly italic?: boolean;
+}
+
+export interface TextItem extends Source {
+  readonly type: 'text';
+  readonly x: number;          // of the left edge, whichever way the text runs
+  readonly y: number;          // of the baseline
+  readonly text: string;       // one font, one direction, in logical order
+  readonly font: Font;
+  readonly fill?: Paint;       // absent: only the outline, or, without one, text to find and select that is not seen
+  readonly stroke?: Stroke;
+  readonly width: number;      // as laid out, with all of the below. A backend whose font is wider or narrower stretches the glyphs to it
+  readonly rtl?: boolean;
+  readonly spacing?: number;   // extra after each character (grapheme), the last one too
+  readonly wordSpacing?: number; // extra after each space, for justified text
+  readonly scale?: number;     // horizontal, of the glyphs, not of the spacing
+  readonly features?: readonly string[]; // OpenType: 'smcp', '-liga'…
+  readonly language?: string;  // BCP 47: picks between the shapes that Chinese, Japanese and Korean give the same characters
+}
+
+// ---- shapes ----
+
+export type PathCommand =
+  | readonly ['M', x: number, y: number]
+  | readonly ['L', x: number, y: number]
+  | readonly ['C', x1: number, y1: number, x2: number, y2: number, x: number, y: number]
+  | readonly ['Q', x1: number, y1: number, x: number, y: number]
+  | readonly ['Z'];
+export type PathData = readonly PathCommand[];
+
+export interface PathItem extends Source {
+  readonly type: 'path';
+  readonly path: PathData;
+  readonly fill?: Paint;
+  readonly rule?: 'nonzero' | 'evenodd';
+  readonly stroke?: Stroke;
+}
+
+export type Paint =
+  | { readonly type: 'solid'; readonly color: Rgba }
+  | GradientPaint
+  | PatternPaint;
+
+export interface GradientStop {
+  readonly at: number;         // 0–1
+  readonly color: Rgba;
+}
+
+export type GradientPaint =
+  | { readonly type: 'linear'; readonly from: readonly [number, number]; readonly to: readonly [number, number]; readonly stops: readonly GradientStop[] }
+  // `focus` is where the first color is, if not in the center: a point in the circle.
+  | { readonly type: 'radial'; readonly center: readonly [number, number]; readonly radius: number; readonly focus?: readonly [number, number]; readonly transform?: Matrix; readonly stops: readonly GradientStop[] }
+  // Rectangles growing from `focus` to `bounds`, as DrawingML's "rect" and "shape" gradients.
+  | { readonly type: 'box'; readonly bounds: Rect; readonly focus: Rect; readonly stops: readonly GradientStop[] };
+
+// A tile drawn over and over from its origin.
+export interface PatternPaint {
+  readonly type: 'pattern';
+  readonly tile: Scene;
+  readonly width: number;
+  readonly height: number;
+  readonly transform?: Matrix; // places the first tile; default at the origin
+}
+
+export interface Stroke {
+  readonly paint: Paint;
+  readonly width: number;      // 0: as thin as the device can
+  readonly cap?: 'butt' | 'round' | 'square';
+  readonly join?: 'miter' | 'round' | 'bevel';
+  readonly miterLimit?: number;
+  readonly dash?: readonly number[];  // in points
+  readonly dashOffset?: number;
+}
+
+// ---- pictures ----
+
+export interface ImageItem extends Source {
+  readonly type: 'image';
+  readonly image: string;      // the media's id: the backend is given the pictures
+  readonly bounds: Rect;       // where the visible part goes
+  readonly crop?: Rect;        // which part of the picture is visible, as fractions of it; may reach outside
+  readonly opacity?: number;
+  readonly filters?: readonly ImageFilter[];
+  readonly smooth?: boolean;   // default true
+}
+
+export type ImageFilter =
+  | { readonly type: 'grayscale' }
+  | { readonly type: 'threshold'; readonly at: number }                      // black and white
+  | { readonly type: 'duotone'; readonly dark: Rgba; readonly light: Rgba }
+  | { readonly type: 'luminance'; readonly brightness: number; readonly contrast: number } // each -1 to 1
+  | { readonly type: 'recolor'; readonly from: Rgba; readonly to: Rgba };
+
+// ---- groups ----
+
+// Painted in this order: move by `transform`, cut to `clip`, draw the items, apply the effects, make transparent.
+export interface GroupItem extends Source {
+  readonly type: 'group';
+  readonly items: Scene;
+  readonly transform?: Matrix;
+  readonly clip?: PathData;    // in the group's own coordinates, after `transform`
+  readonly clipRule?: 'nonzero' | 'evenodd';
+  readonly opacity?: number;   // of the group as a whole
+  readonly effects?: readonly Effect[];
+  readonly blend?: Blend;      // with the items before it in the group around it, which is then drawn by itself first
+  readonly link?: { readonly url?: string; readonly anchor?: string; readonly bounds: Rect }; // PDF and SVG make it clickable
+  readonly tag?: Tag;
+}
+
+// As CSS and PDF have them.
+export type Blend = 'multiply' | 'screen' | 'darken' | 'lighten';
+
+// What a group is to someone who has it read aloud. PDF makes its structure tree of these.
+export interface Tag {
+  readonly role: 'P' | 'H1' | 'H2' | 'H3' | 'H4' | 'H5' | 'H6' | 'L' | 'LI' | 'Table' | 'TR' | 'TH' | 'TD' | 'Figure' | 'Formula' | 'Sect' | 'Note'
+    | 'Artifact';              // page headers, backgrounds, lines: passed over
+  readonly alt?: string;
+  readonly id?: string;        // a group with the same one on another page goes on with the same element
+}
+
+// Lengths are the group's own. `blur` is a radius as CSS has it, twice the standard deviation. A glow and a soft edge
+// fade over their radius, outwards and inwards. Shadow, glow and reflection lie behind the group; they are those of what
+// the other effects made of it.
+export type Effect =
+  | { readonly type: 'shadow'; readonly dx: number; readonly dy: number; readonly blur: number; readonly color: Rgba; readonly transform?: Matrix } // the transform skews and scales
+  | { readonly type: 'innerShadow'; readonly dx: number; readonly dy: number; readonly blur: number; readonly color: Rgba }
+  | { readonly type: 'glow'; readonly radius: number; readonly color: Rgba }
+  | { readonly type: 'blur'; readonly radius: number }
+  | { readonly type: 'softEdge'; readonly radius: number }
+  // Turned over by `transform`. It fades between two heights of the group, given as fractions of it from its bottom.
+  | { readonly type: 'reflection'; readonly transform: Matrix; readonly blur: number; readonly from: number; readonly to: number; readonly startOpacity: number; readonly endOpacity: number };
+
+export interface Page {
+  readonly width: number;
+  readonly height: number;
+  readonly scene: Scene;
+  readonly anchors?: Readonly<Record<string, readonly [x: number, y: number]>>; // what the `anchor` of links leads to: bookmarks, headings, slides
+}
+
+export const solid = (color: Rgba): Paint => ({ type: 'solid', color });
+
+export const rectPath = ({ x, y, width, height }: Rect): PathData => [['M', x, y], ['L', x + width, y], ['L', x + width, y + height], ['L', x, y + height], ['Z']];
+
+// ---- matrices ----
+
+export const IDENTITY: Matrix = [1, 0, 0, 1, 0, 0];
+
+// First `inner`, then `outer`.
+export const multiply = (outer: Matrix, inner: Matrix): Matrix => [
+  outer[0] * inner[0] + outer[2] * inner[1],
+  outer[1] * inner[0] + outer[3] * inner[1],
+  outer[0] * inner[2] + outer[2] * inner[3],
+  outer[1] * inner[2] + outer[3] * inner[3],
+  outer[0] * inner[4] + outer[2] * inner[5] + outer[4],
+  outer[1] * inner[4] + outer[3] * inner[5] + outer[5],
+];
+
+export const translation = (x: number, y: number): Matrix => [1, 0, 0, 1, x, y];
+
+// Clockwise, in degrees, about a point.
+export function rotation(degrees: number, x = 0, y = 0): Matrix {
+  const angle = (degrees * Math.PI) / 180, cos = Math.cos(angle), sin = Math.sin(angle);
+  return [cos, sin, -sin, cos, x - cos * x + sin * y, y - sin * x - cos * y];
+}
+
+export const transformPoint = (m: Matrix, x: number, y: number): [number, number] => [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]];
+
+export function invertMatrix([a, b, c, d, e, f]: Matrix): Matrix {
+  const determinant = a * d - b * c;
+  if (!determinant) return [0, 0, 0, 0, 0, 0];
+  return [d / determinant, -b / determinant, -c / determinant, a / determinant, (c * f - d * e) / determinant, (b * e - a * f) / determinant];
+}

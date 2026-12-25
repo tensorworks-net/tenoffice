@@ -3,6 +3,7 @@
 // without the text.
 import { BLACK, WHITE, type Rgba } from '../color.ts';
 import type { Fonts } from '../fonts/fonts.ts';
+import { InflateError } from '../package/inflate.ts';
 import { pathBounds } from '../paint/bounds.ts';
 import { multiply, rectPath, rotation, solid, transformPoint, translation, type Matrix, type Paint, type PathCommand, type PathData, type PathItem, type Rect } from '../paint/scene.ts';
 import { angleTo, arcPath, ellipseIn, ellipsePath, roundRectPath } from './arcs.ts';
@@ -68,7 +69,7 @@ function play(file: Reader, fonts: Fonts, depth: number): Picture {
     try {
       RECORDS[type]?.(player, reader, version);
     } catch (error) {
-      if (!(error instanceof RangeError)) throw error; // damaged: on to the next
+      if (!(error instanceof RangeError || error instanceof InflateError)) throw error; // damaged: on to the next
     }
   }
   return player.recorder.finish(width, height);

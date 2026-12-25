@@ -5,6 +5,7 @@ import type { Fonts } from '../fonts/fonts.ts';
 import { isItself } from '../fonts/substitutes.ts';
 import { isSymbolFont, symbolFor } from '../fonts/symbols.ts';
 import { rectPath } from '../paint/scene.ts';
+import { bidiLevels, hasRightToLeft, visualOrder } from '../text/unicode/bidi.ts';
 
 export interface TextLine {
   readonly text: string;
@@ -13,7 +14,7 @@ export interface TextLine {
   readonly stroke?: Stroke;
   readonly underline?: boolean;
   readonly strike?: boolean;
-  readonly rtl?: boolean;                  // it is in such a text; whether that matters depends on its characters
+  readonly rtl?: boolean;                  // it is read from right to left. Which way its letters go depends on them
   readonly advances?: readonly number[];   // of every UTF-16 unit
   readonly scale?: number;                 // of the glyphs, sideways
   readonly spacing?: number;               // after every character, when there are no advances
@@ -31,15 +32,11 @@ export function characterSteps(given: readonly number[], inPairs: boolean, lengt
   return { advances: total(0), ...(rises.some((rise) => rise) && { rises }) };
 }
 
-const RIGHT_TO_LEFT = /[\p{Script=Arabic}\p{Script=Hebrew}\p{Script=Syriac}\p{Script=Thaana}\p{Script=Nko}]/u;
-const LEFT_TO_RIGHT = /[\p{L}--[\p{Script=Arabic}\p{Script=Hebrew}\p{Script=Syriac}\p{Script=Thaana}\p{Script=Nko}]]/v;
 // Letters that join or change with their neighbors, or stand on top of them: only words of these may be cut apart.
 const JOINED = /[\p{Script=Arabic}\p{Script=Syriac}\p{Script=Devanagari}\p{Script=Bengali}\p{Script=Gurmukhi}\p{Script=Gujarati}\p{Script=Oriya}\p{Script=Tamil}\p{Script=Telugu}\p{Script=Kannada}\p{Script=Malayalam}\p{Script=Sinhala}\p{Script=Thai}\p{Script=Lao}\p{Script=Tibetan}\p{Script=Myanmar}\p{Script=Khmer}\p{M}\u200d]/u;
 
 const MOST_STRETCH = 0.25;                 // of letters, to make up for a font that is not the right one
 const OUT_OF_STEP = 0.12;                  // of the font's size: how far a character may be from its place
-
-export const isRightToLeft = (text: string): boolean => RIGHT_TO_LEFT.test(text) && !LEFT_TO_RIGHT.test(text);
 
 // Symbol fonts that are missing are replaced by the characters that show the same. Symbol itself was made to go with Times.
 export function shownText(fonts: Fonts, line: TextLine): TextLine {
@@ -96,16 +93,14 @@ export function placeText(fonts: Fonts, line: TextLine, frame: Matrix, x: number
 }
 
 function textItems(fonts: Fonts, line: TextLine, left: number, y: number): Item[] {
-  const { text, font, fill, stroke, scale = 1, spacing, underline, strike } = line;
-  const width = lineWidth(fonts, line), rtl = line.rtl ? !LEFT_TO_RIGHT.test(text) : isRightToLeft(text);
-  const items: Item[] = [];
-  const look = { type: 'text', y, font, fill, ...(stroke && { stroke }), ...(rtl && { rtl }), ...(Math.abs(scale - 1) > 0.01 && { scale }) } as const;
-  const add = (item: Pick<TextItem, 'x' | 'text' | 'width' | 'spacing'>): void => {
-    if (item.text.trim()) items.push({ ...look, ...item, x: left + item.x });
-  };
-  if (line.advances) for (const piece of pieces(fonts, line, line.advances, rtl)) add(rtl ? { ...piece, x: width - piece.x - piece.width } : piece);
-  else add({ x: 0, text, width, ...(spacing && { spacing }) });
-
+  const { font, fill, underline, strike } = line, items: Item[] = [];
+  let x = left;
+  for (const { start, end, rtl } of directions(line)) {
+    const run = { ...line, text: line.text.slice(start, end), advances: line.advances?.slice(start, end) }, width = lineWidth(fonts, run);
+    items.push(...runItems(fonts, run, rtl, width, x, y));
+    x += width;
+  }
+  const width = x - left;
   if ((underline || strike) && width > 0) {
     const { underlinePosition, underlineThickness, strikePosition } = fonts.metrics(font);
     const rule = (below: number) => items.push({ type: 'path', path: rectPath({ x: left, y: y + below - underlineThickness / 2, width, height: underlineThickness }), fill });
@@ -113,6 +108,26 @@ function textItems(fonts: Fonts, line: TextLine, left: number, y: number): Item[
     if (strike) rule(-strikePosition);
   }
   return items;
+}
+
+// Its parts that go one way, in the order in which they stand from left to right.
+function* directions({ text, rtl }: TextLine): Generator<{ readonly start: number; readonly end: number; readonly rtl: boolean }> {
+  if (!rtl && !hasRightToLeft(text)) return yield { start: 0, end: text.length, rtl: false };
+  const { levels } = bidiLevels(text, rtl ? 'rtl' : 'ltr');
+  const starts = Array.from(levels.keys()).filter((at) => !at || levels[at] !== levels[at - 1]);
+  for (const i of visualOrder(starts.map((at) => levels[at]!))) yield { start: starts[i]!, end: starts[i + 1] ?? text.length, rtl: (levels[starts[i]!]! & 1) === 1 };
+}
+
+function* runItems(fonts: Fonts, line: TextLine, rtl: boolean, width: number, left: number, y: number): Generator<Item> {
+  const { text, font, fill, stroke, scale = 1, spacing } = line;
+  const look = { type: 'text', y, font, fill, ...(stroke && { stroke }), ...(rtl && { rtl }), ...(Math.abs(scale - 1) > 0.01 && { scale }) } as const;
+  if (!line.advances) {
+    if (text.trim()) yield { ...look, x: left, text, width, ...(spacing && { spacing }) };
+    return;
+  }
+  for (const piece of pieces(fonts, line, line.advances, rtl)) {
+    if (piece.text.trim()) yield { ...look, ...piece, x: left + (rtl ? width - piece.x - piece.width : piece.x) };
+  }
 }
 
 function* pieces(fonts: Fonts, { text, font, scale = 1 }: TextLine, advances: readonly number[], rtl: boolean): Generator<Pick<TextItem, 'x' | 'text' | 'width' | 'spacing'>> {

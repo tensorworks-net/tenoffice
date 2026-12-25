@@ -3,25 +3,25 @@
 import type { Hyperlink } from '../../core/text/properties.ts';
 import type { RichText } from '../../core/text/text.ts';
 import type { Drawing } from '../../core/drawing/model.ts';
-import { artArray, kindOf, readDrawings, readLook, type ArtHost, type ArtProps, type ArtRect, type ArtShape } from '../../core/ole/art/index.ts';
+import { artArray, kindOf, readColor, readDrawings, readLook, type ArtHost, type ArtProps, type ArtRect, type ArtShape } from '../../core/ole/art/index.ts';
 import { bytes } from '../../core/ole/records.ts';
 import { anchorOf, marginOf } from '../doc/drawings.ts';
 import type { InlineDrawing } from '../model.ts';
 import type { Mutable } from './codec.ts';
-import { capture, type Destination } from './destination.ts';
+import { capture, captureData, type Destination } from './destination.ts';
 import { colorTable } from './header.ts';
 import type { Reader } from './reader.ts';
 import { newStory } from './text.ts';
 
 // ---- properties ----
 
-// As the file has them: text, the number of a picture or color, or a link.
-export type ShapeProperties = Record<string, string | number | Hyperlink>;
+// As the file has them: text, the number of a picture or color, a link, or data.
+export type ShapeProperties = Record<string, string | number | Hyperlink | Uint8Array>;
 const THEMED = 0x01000000;                 // a color by its number in a list of our own
 
 // {\sp{\sn fillColor}{\sv 255}{\*\hsv\caccentone\ctint255\cshade255}}
 export function shapeProperty(reader: Reader, props: ShapeProperties): Destination {
-  let name = '', value: string | undefined, special: number | Hyperlink | undefined, theme: number | undefined;
+  let name = '', value: string | undefined, special: ShapeProperties[string] | undefined, theme: number | undefined;
   return {
     word(word) {
       switch (word) {
@@ -33,7 +33,9 @@ export function shapeProperty(reader: Reader, props: ShapeProperties): Destinati
             ...capture((text) => { value = text; reader.takePicture = outer; }),
             word: (inner) => {
               if (inner === 'hl') reader.enter(shapeLink(reader, (link) => { special = link; }));
-              return inner === 'hl';
+              else if (inner === 'svb') reader.enter(captureData((data) => { special = data; }));
+              else return false;
+              return true;
             },
           });
           break;
@@ -68,7 +70,7 @@ function shapeLink(reader: Reader, done: (link: Hyperlink) => void): Destination
 
 // What a click on a shape or a picture opens.
 export function linkOn({ pihlShape: link, wzTooltip: tooltip }: ShapeProperties): Hyperlink | undefined {
-  return typeof link === 'object' ? { ...link, ...(tooltip && { tooltip: String(tooltip) }) } : undefined;
+  return typeof link === 'object' && !(link instanceof Uint8Array) ? { ...link, ...(tooltip && { tooltip: String(tooltip) }) } : undefined;
 }
 
 const ALIASES: Readonly<Record<string, string>> = {
@@ -90,12 +92,12 @@ export function propertiesOf(props: ShapeProperties): { readonly type: number; r
   const art: Record<string, unknown> = {}, flags = new Set<ArtShape['flags'] extends ReadonlySet<infer F> ? F : never>();
   for (const [given, value] of Object.entries(props)) {
     const name = ALIASES[given] ?? given, kind = kindOf(name), number = Number(value);
-    if (typeof value === 'object' || kind === undefined) continue;
-    if (kind === 'flag') art[name] = number !== 0;
+    if (kind === 'bytes') art[name] = value instanceof Uint8Array ? value : undefined;
+    else if (typeof value === 'object' || kind === undefined) continue;
+    else if (kind === 'flag') art[name] = number !== 0;
     else if (kind === 'text') art[name] = String(value);
     else if (kind === 'array') art[name] = typeof value === 'string' ? arrayOf(value) : undefined;
     else if (kind === 'blip') art[name] = typeof value === 'number' ? value : undefined;
-    else if (kind === 'bytes') art[name] = typeof value === 'string' ? bytesOf(value) : undefined;
     else if (value !== '' && Number.isFinite(number)) art[name] = kind === 'fixed' ? number / FIXED : kind === 'uint' ? number >>> 0 : number;
     if (art[name] === undefined) delete art[name];
   }
@@ -105,7 +107,6 @@ export function propertiesOf(props: ShapeProperties): { readonly type: number; r
   if (art['relRotation'] !== undefined) art['rotation'] ??= art['relRotation'];
   return { type: Number(props['shapeType'] ?? 1) || 0, flags, art: art as ArtProps };
 }
-const bytesOf = (hex: string): Uint8Array => Uint8Array.from(hex.replace(/[^0-9a-f]/gi, '').match(/../g) ?? [], (byte) => parseInt(byte, 16));
 
 export const hostOf = (reader: Reader): Omit<ArtHost, 'box'> => ({ pictures: reader.pictures, scheme: (index) => reader.themeColors[index], id: () => reader.nextDrawing() });
 
@@ -196,7 +197,9 @@ function drawingsOf(raw: RawShape, reader: Reader): { readonly drawing: Drawing 
     finish(made, shape) {
       const { text, props, id } = known.get(shape)!, link = linkOn(props), next = Number(props['hspNext'] ?? 0);
       if (id && (text || next)) reader.chains.push({ drawing: made.id, id, next });
-      return { ...made, ...(text && made.type === 'shape' && { text }), ...(link && { link }) } as Drawing;
+      if (made.type !== 'shape') return { ...made, ...(link && { link }) };
+      const { textFlow: _, text: __, ...own } = made; // from the DrawingML beside it, which only says that there is a text
+      return { ...own, ...(text && { text }), ...(link && { link }) };
     },
   });
   return { drawing, art };
@@ -234,9 +237,9 @@ export function background(reader: Reader): Destination {
       reader.shape = outer;
       const [raw] = holder.children!;
       if (!raw) return;
-      const { fill } = readLook(toArt(raw, reader, new Map()), { ...hostOf(reader), box: () => undefined });
-      // For those who know nothing but a color, that is the first of several.
-      const color = fill?.type === 'solid' ? fill.color : fill?.type === 'gradient' ? fill.stops[0]?.color : fill?.type === 'pattern' ? fill.foreground : undefined;
+      const host = { ...hostOf(reader), box: () => undefined }, shape = toArt(raw, reader, new Map()), { fill } = readLook(shape, host), { fillColor } = shape.props;
+      // For those who know nothing but a color.
+      const color = fill?.type === 'solid' ? fill.color : fillColor === undefined ? undefined : readColor(fillColor, host.scheme);
       if (fill && fill.type !== 'none') reader.background = { ...(color && { color }), ...(fill.type !== 'solid' && { fill }) };
     },
   };
