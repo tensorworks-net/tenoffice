@@ -12,7 +12,7 @@ import { sizeOf } from '../../core/drawing/edit/media.ts';
 import { isSideways } from '../../core/drawing/geometry/transform.ts';
 import type { Drawing, Fill, Frame, Shape } from '../../core/drawing/model.ts';
 import type { DrawingEnvironment } from '../../core/drawing/paint/environment.ts';
-import { ArtNumbers, ArtPictureStore, CLIENT_ANCHOR, CLIENT_DATA, CLIENT_TEXT, fillOf, writeDrawings, writeGroupContainer, writeSingle, writtenFonts, type ArtProps, type ArtWriteHost, type WrittenDrawing } from '../../core/ole/art/index.ts';
+import { ArtNumbers, ArtPictureStore, CLIENT_ANCHOR, CLIENT_DATA, CLIENT_TEXT, fillOf, writeDrawings, writeGroupContainer, writeSingle, withoutTheme, writtenFonts, type ArtProps, type ArtWriteHost, type WrittenDrawing } from '../../core/ole/art/index.ts';
 import { bytes, writeRecord } from '../../core/ole/records.ts';
 import type { RichText } from '../../core/text/text.ts';
 import type { InlineDrawing, WordDocument } from '../model.ts';
@@ -72,6 +72,8 @@ export class DrawingWriter implements DrawingsWriter {
     this.#pictures = this.#store();
   }
 
+  readonly #plain = (drawing: Drawing): Drawing => withoutTheme(drawing, this.#document.theme, this.#colors);
+
   #store(): ArtPictureStore {
     return new ArtPictureStore(this.#document.media, (type) => this.writer?.context.lost(`Pictures of the type ${type}`));
   }
@@ -82,7 +84,7 @@ export class DrawingWriter implements DrawingsWriter {
     if (picture.type !== 'picture' || !picture.image.media || !picture.frame) return undefined;
     const { line } = picture, border = line?.fill?.type === 'solid' ? writeBorder80({ style: (line.dash ?? 'solid') === 'solid' ? 'single' : 'dashed', width: line.width ?? THIN, color: line.fill.color }, this.writer!.context) : undefined;
     const isExact = !line || line.fill?.type === 'none' || (border !== undefined && equal(line, lineOf(readBorder80(new Reader(Uint8Array.from(border))))));
-    const beside = besideShape(drawing, this.#document.media, () => undefined, isExact);
+    const beside = besideShape(drawing, this.#document.media, () => undefined, isExact, this.#plain);
     return this.#picture(picture, picture.frame, { ...(beside && { metroBlob: beside }), ...(border && { fLine: false }) }, border);
   }
 
@@ -180,7 +182,7 @@ export class DrawingWriter implements DrawingsWriter {
       },
       props: (drawing) => {
         const text = this.#textOf(drawing), own = anchors.get(drawing)?.drawing, next = following.get(drawing);
-        const beside = own && besideShape(this.#newer.get(drawing) ?? drawing, this.#document.media, (shape) => { const number = this.#textOf(shape); return number && number >>> 16; });
+        const beside = own && besideShape(this.#newer.get(drawing) ?? drawing, this.#document.media, (shape) => { const number = this.#textOf(shape); return number && number >>> 16; }, true, this.#plain);
         return { ...(text !== undefined && { lTxid: text }), ...(next && { hspNext: next }), ...(own && anchorProps(own)), ...(beside && { metroBlob: beside }) };
       },
     };

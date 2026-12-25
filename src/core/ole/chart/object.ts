@@ -3,6 +3,7 @@
 import type { Chart, ChartData, DataValue } from '../../chart/model.ts';
 import { INDEXED_COLORS } from '../../color-names.ts';
 import type { Color } from '../../color.ts';
+import type { Theme } from '../../drawing/theme.ts';
 import type { CharacterProps } from '../../text/properties.ts';
 import { isCfb, readCfb, readStream } from '../../package/cfb.ts';
 import { recordAt } from '../records.ts';
@@ -10,7 +11,9 @@ import { ArtPictures } from '../art/index.ts';
 import { Reader } from '../biff/bytes.ts';
 import { CHART, isBof, RECORD, Records } from '../biff/records.ts';
 import { inCodePage, UNICODE, type Biff, type TextFormat } from '../biff/text.ts';
+import { readThemeRecord, THEME_OF_2007 } from '../biff/theme.ts';
 import { ChartReader, type ChartNeeds, type SizedChart } from './read.ts';
+import { savedByNewer } from './newer.ts';
 import { C } from './records.ts';
 import { NAME, VALUES } from './series.ts';
 
@@ -64,6 +67,7 @@ interface Book {
   readonly references: readonly (readonly [first: number, last: number])[]; // the sheets that formulas name by a number
   readonly active: number;
   readonly pictures: readonly Uint8Array[];
+  readonly theme: Theme;
 }
 
 const CHART_SHEET = 2, BOLD = 550, FIRST_COLOR = 8, MOST_COLORS = 56;
@@ -82,6 +86,7 @@ function readBook(records: Records, biff: Biff): Book {
   let text = biff === 8 ? UNICODE : inCodePage(1252), palette = INDEXED_COLORS, active = 0;
   const fonts: CharacterProps[] = [], codes = new Map(Object.entries(CODES).map(([id, code]) => [Number(id), code]));
   const sheets: Book['sheets'][number][] = [], references: Book['references'][number][] = [], pictures: Uint8Array[] = [];
+  let theme = THEME_OF_2007;
   const readers: Readonly<Record<number, (reader: Reader) => void>> = {
     [RECORD.CodePage]: (reader) => { if (biff < 8) text = inCodePage(reader.u16()); },
     [RECORD.Font]: (reader) => fonts.push(readFont(reader, text)),
@@ -97,8 +102,11 @@ function readBook(records: Records, biff: Biff): Book {
     },
     [RECORD.MsoDrawingGroup]: ({ data, at, end }) => pictures.push(data.subarray(at, end)),
   };
-  while (records.move() && records.type !== RECORD.EOF) attempt(() => readers[records.type]?.(records.reader()));
-  return { biff, text, fonts, codes, palette, sheets, references, active, pictures };
+  while (records.move() && records.type !== RECORD.EOF) {
+    if (records.type === RECORD.Theme) attempt(() => { theme = readThemeRecord(records.reader(RECORD.ContinueFrt12, 12)); });
+    else attempt(() => readers[records.type]?.(records.reader()));
+  }
+  return { biff, text, fonts, codes, palette, sheets, references, active, pictures, theme };
 }
 
 function readPalette(reader: Reader, usual: readonly string[]): readonly string[] {
@@ -141,8 +149,9 @@ function readChart(records: Records, book: Book, { media, text: textColor, backg
   const { biff, text, fonts, codes, pictures: parts } = book, group = parts.length ? recordAt(joined(parts), 0) : undefined;
   const sheet = new Datasheet(text, codes);
   let window = WINDOW, { palette } = book;
+  // What Graph draws is made for the document it is in. Excel knows nothing of that.
   const outside = (index: number): Color | undefined =>
-    (index === AUTOMATIC + 1 ? background : index === AUTOMATIC || index === AUTOMATIC + 2 ? textColor : undefined);
+    (book.sheets.length ? undefined : index === AUTOMATIC + 1 ? background : index === AUTOMATIC || index === AUTOMATIC + 2 ? textColor : undefined);
   const scheme = (index: number): Color | undefined => {
     const rgb = palette[index] ?? window[index];
     return rgb === undefined ? undefined : { rgb };
@@ -158,8 +167,8 @@ function readChart(records: Records, book: Book, { media, text: textColor, backg
     code: (id) => codeOf(codes, id), art: { pictures: new ArtPictures(group, undefined, undefined, media), scheme },
     formula: (tokens, size) => readReference(tokens, size, book), sheet: (of, at) => sheet.data(of, at), window: outside,
   };
-  const reader = new ChartReader({ biff, text }, needs);
   records.move();                          // to the beginning of its own records
+  const isNewer = savedByNewer(records), reader = new ChartReader({ biff, text }, { ...needs, isNewer });
   while (records.move() && records.type !== RECORD.EOF) {
     if (isBof(records.number)) records.leave();
     // Graph's is here
@@ -167,7 +176,8 @@ function readChart(records: Records, book: Book, { media, text: textColor, backg
     else if (records.type === C.ClrtClient) attempt(() => { window = { ...window, ...readWindow(records.reader()) }; });
     else attempt(() => { if (!sheet.read(records)) reader.read(records); });
   }
-  return finished(reader);
+  const found = finished(reader);
+  return found && isNewer ? { ...found, chart: { ...found.chart, theme: book.theme } } : found;
 }
 
 // What the colors of a window were for the document around: its text, its background, and one between.

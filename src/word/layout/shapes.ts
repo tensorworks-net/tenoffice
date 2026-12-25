@@ -8,8 +8,9 @@ import { IDENTITY, type Matrix, type Rect } from '../../core/paint/scene.ts';
 import type { RichText } from '../../core/text/text.ts';
 import type { Context, Vertical } from './context.ts';
 import { layStory, type Flowed } from './flow.ts';
-import type { PageFacts } from './format.ts';
+import type { PageFacts, Story } from './format.ts';
 import type { LinkedBox } from './linked.ts';
+import { storyWidth } from './measure-table.ts';
 import type { Cursor, StoryFragment } from './types.ts';
 
 export interface Size {
@@ -19,6 +20,7 @@ export interface Size {
 export interface ShapeText {
   readonly content: StoryFragment;         // in the coordinates of the text
   readonly matrix: Matrix;                 // from those to the room for it in the shape
+  readonly seen: Rect;                     // what of the text is to be seen, in its coordinates
 }
 
 const SIDE = 7.2, ABOVE = 3.6;             // the margins of a text box that names none: a tenth of an inch, half of that
@@ -47,7 +49,8 @@ export function shapeSize(context: Context, drawing: Drawing, facts: PageFacts, 
   if (drawing.textFlow || !(fits || width < own) || turnOf(drawing.body ?? {}) !== 'across') return { width, height };
   const { top, right, bottom, left } = insets(context, drawing),
     room = textBox(drawing, { x: 0, y: 0, width, height }, context.environment);
-  const { fragment } = context.cell(context.source.story(drawing.text), Math.max(room.width - left - right, 1), facts);
+  const story = context.source.textOf(drawing, drawing.text);
+  const { fragment } = context.cell(story, lineWidth(context, drawing.body, story, room.width - left - right, facts), facts);
   const needed = fragment.height + top + bottom + (height - room.height);
   return { width, height: fits ? needed : Math.max(needed, height) };
 }
@@ -55,25 +58,38 @@ export function shapeSize(context: Context, drawing: Drawing, facts: PageFacts, 
 // The frame of a drawing where it is placed, turned and mirrored as it is.
 export const framed = ({ frame }: Drawing, { x, y, width, height }: Rect): Frame => ({ ...frame, x, y, width, height });
 
-export function shapeText(context: Context, shape: Shape, { width, height }: Size, facts: PageFacts): ShapeText | undefined {
+// The room for the text as it sees it: along its lines, and across them.
+function roomFor(context: Context, shape: Shape, { width, height }: Size) {
+  const margins = insets(context, shape), { left, top, right, bottom } = margins, turn = turnOf(shape.body ?? {});
+  const [along, across] = turn === 'across' ? [width - left - right, height - top - bottom] : [height - top - bottom, width - left - right];
+  return { margins, turn, along, across, vertical: VERTICALS[shape.body?.direction ?? ''] };
+}
+
+export function shapeText(context: Context, shape: Shape, size: Size, facts: PageFacts): ShapeText | undefined {
   const { body = {}, textFlow } = shape, boxes = context.source.linked(shape), text = textFlow ? boxes[0]?.shape.text : shape.text;
   if (!text) return undefined;
-  const turn = turnOf(body), { left, top, right, bottom } = insets(context, shape);
-  // The room as the text sees it: along its lines, and across them.
-  const [along, across] = turn === 'across' ? [width - left - right, height - top - bottom] : [height - top - bottom, width - left - right];
+  const { width, height } = size, { turn, along, across, vertical, margins: { left, top, right, bottom } } = roomFor(context, shape, size);
+  const story = context.source.textOf(boxes[0]?.shape ?? shape, text);
   const flowed = textFlow
     ? linkedParts(context, boxes, text, facts)[boxes.findIndex((box) => box.shape.textFlow === textFlow)]
-    : context.cell(context.source.story(text), body.wrap === false ? WIDE : Math.max(along, 1), facts, VERTICALS[body.direction ?? '']);
+    : context.cell(story, lineWidth(context, body, story, along, facts), facts, vertical);
   if (!flowed) return undefined;
   const { fragment } = flowed, free = across - fragment.height;
   const share = body.anchor === 'center' ? 0.5 : body.anchor === 'bottom' ? 1 : 0;
-  // text too high for its box starts at its top, unless it is in the middle
-  const shift = share && (free > 0 || share === 0.5) ? free * share : 0;
+  // Text too high for its box starts at its top, also in the middle. The space after the last paragraph is of its height.
+  const shift = Math.max(0, free * share);
   const [x, y] = turn === 'across' ? [left, top + shift] : turn === 'down' ? [top, right + shift] : [bottom, left + shift];
   const matrix: Matrix = turn === 'across' ? IDENTITY : turn === 'down' ? [0, 1, -1, 0, width, 0] : [0, -1, 1, 0, 0, height];
-  return { content: { ...fragment, x, y }, matrix };
+  // Word cuts off what is above and below the margins, but not beside them, as its own pictures of documents show.
+  return { content: { ...fragment, x, y }, matrix, seen: { x: 0, y: y - shift, width: turn === 'across' ? width : height, height: across } };
 }
-const WIDE = 10_000; // for text that only breaks where it is told to
+
+// Text that only breaks where it is told to needs the room of its longest line, in which the shorter ones are aligned.
+function lineWidth(context: Context, { wrap, direction }: TextBody = {}, story: Story, along: number, facts: PageFacts): number {
+  if (wrap !== false) return Math.max(along, 1);
+  return Math.max(along, direction?.startsWith('stacked') ? WIDE : storyWidth(context, story, facts).max + 0.1);
+}
+const WIDE = 10_000; // more than letters that stand on each other need
 
 // ---- linked boxes ----
 
@@ -83,14 +99,14 @@ const known = new WeakMap<readonly LinkedBox[], readonly (Flowed | undefined)[]>
 function linkedParts(context: Context, boxes: readonly LinkedBox[], text: RichText, facts: PageFacts): readonly (Flowed | undefined)[] {
   let parts = known.get(boxes);
   if (!parts) {
-    const story = context.source.story(text), found: Flowed[] = [];
+    const story = context.source.textOf(boxes[0]!.shape, text), found: Flowed[] = [];
     let from: Cursor | undefined = { block: 0 };
     for (const [i, { shape }] of boxes.entries()) {
       if (!from) break;
-      const { left, top, right, bottom } = insets(context, shape), { width = 0, height = 0 } = shape.frame ?? {};
-      const room = textBox(shape, { x: 0, y: 0, width, height }, context.environment);
-      const flowed = layStory({ context, facts, x: 0, y: 0, width: Math.max(room.width - left - right, 1),
-        height: i === boxes.length - 1 ? Infinity : Math.max(room.height - top - bottom, 1), spaceAbove: !i }, story, from);
+      const { width = 0, height = 0 } = shape.frame ?? {};
+      const { along, across, vertical } = roomFor(context, shape, textBox(shape, { x: 0, y: 0, width, height }, context.environment));
+      const flowed = layStory({ context, facts, x: 0, y: 0, width: Math.max(along, 1), height: i === boxes.length - 1 ? Infinity : Math.max(across, 1),
+        spaceAbove: !i, ...(vertical && { vertical }) }, story, from);
       found.push(flowed);
       from = flowed.next;
     }

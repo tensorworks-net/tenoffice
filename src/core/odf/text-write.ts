@@ -15,6 +15,7 @@ import type { OdfTarget } from './context.ts';
 import { writeDataStyle } from './data-styles.ts';
 import { codeOfField, isTimeField } from './date-fields.ts';
 import { lastCharacter, writeText } from './inline.ts';
+import { NumbersWritten } from './numbering.ts';
 import type { OdfOutput } from './output.ts';
 import { writeParagraph } from './paragraph.ts';
 import { beyond, PLAIN, PLAIN_PARAGRAPH, takenBack } from './plain.ts';
@@ -31,20 +32,29 @@ interface Item { readonly block: Paragraph; readonly index: number; readonly lev
 
 export function writeShapeText(text: RichText, target: OdfTarget, look: ParagraphLook = { styles: [] }): XmlElement[] {
   const out: XmlElement[] = [], blocks = text.blocks.filter(isParagraph), { styles } = look;
-  let items: Item[] = [], bullets: (Bullet | undefined)[] = [];
   const numbers = new NumbersWritten();
+  let items: Item[] = [], bullets: (Bullet | undefined)[] = [];
   const flush = (): void => {
     if (items.length) out.push(writeList(items, target, look));
     items = [];
     bullets = [];
   };
-  blocks.forEach((block, index) => {
-    const level = block.props.level ?? 0, props = cascadeParagraph(styles, level, block.props), { bullet } = props, shown = bullet?.type && bullet.type !== 'none' ? bullet : undefined;
-    const item: Item = { block, index, level, props, inherited: cascadeCharacter(styles, level), bullet: shown }, known = bullets[level];
-    // Another kind of bullet at the same level is another list, and so are other numbers.
-    const outside = !shown && !level && !items.length, goesOn = numbers.next(level, outside ? undefined : shown ?? { type: 'none' });
-    if (known && shown && (goesOn || shown.type !== 'number' ? !equal({ ...known, start: undefined }, { ...shown, start: undefined }) : true)) flush();
-    if (!shown && !level) out.push(writeShapeParagraph(item, props, target, look));
+  const all = blocks.map((block, index): Item => {
+    const level = block.props.level ?? 0, props = cascadeParagraph(styles, level, block.props), { bullet } = props;
+    return { block, index, level, props, inherited: cascadeCharacter(styles, level), bullet: bullet?.type && bullet.type !== 'none' ? bullet : undefined };
+  });
+  // Whether the next number on the first level is of a list that began before.
+  const goOn = all.map(() => false);
+  for (let i = all.length - 2; i >= 0; i--) {
+    const { bullet, level } = all[i + 1]!;
+    goOn[i] = bullet && !level ? bullet.type === 'number' && (bullet.start ?? 1) > 1 : goOn[i + 1]!;
+  }
+  all.forEach((item, index) => {
+    const { bullet: shown, level, props } = item, known = bullets[level], outside = !shown && !level && !(items.length && goOn[index]);
+    // Another kind of bullet at the same level is another list, and so is one with other numbers.
+    const goesOn = numbers.next(level, outside ? undefined : shown ?? { type: 'none' });
+    if (outside || (known && shown && ((shown.type === 'number' && !goesOn) || !equal({ ...known, start: undefined }, { ...shown, start: undefined })))) flush();
+    if (outside) out.push(writeShapeParagraph(item, props, target, look));
     else {
       if (shown) bullets[level] = shown;
       items.push(item);
@@ -60,11 +70,11 @@ export function writeShapeText(text: RichText, target: OdfTarget, look: Paragrap
 function writeList(items: readonly Item[], target: OdfTarget, look: ParagraphLook): XmlElement {
   const levels: LevelLook[] = Array.from({ length: Math.max(...items.map(({ level }) => level)) + 1 }, (_, level) => {
     const first = items.find((item) => item.level === level && item.bullet);
-    return { bullet: first?.bullet, ...roomOf(first?.props) };
+    return { bullet: first?.bullet, ...roomOf(first?.props), textSize: first?.block.content[0]?.props.size ?? first?.inherited.size };
   });
   const elements = items.map((item) => {
     const { space, width } = levels[item.level]!, { indentStart = 0, indentFirst = 0 } = item.props;
-    return { level: item.level, bullet: item.bullet !== undefined, element: writeShapeParagraph(item, { ...item.props, indentStart: round(indentStart - space - width), indentFirst: round(indentFirst + width) }, target, look) };
+    return { level: item.level, bullet: item.bullet !== undefined, element: writeShapeParagraph(item, { ...item.props, indentStart: round(indentStart - space - width), indentFirst: round(indentFirst + (item.bullet ? width : 0)) }, target, look) };
   });
   return nest(elements, writeBullets(levels, target));
 }
@@ -104,7 +114,7 @@ function writeShapeParagraph({ block, index, level, inherited }: Item, props: Pa
   const style = (all: CharacterProps, below: CharacterProps): XmlElement | undefined => writeCharacter(over(all, below, PLAIN), { ...writer, ...(all.size && { size: all.size }) });
   const end = whole(block.mark ?? block.content.at(-1)?.props), { bullet: _, level: __, lineHeight: ___, ...lines } = props;
   const name = book.style('paragraph', [writeParagraph(over({ ...lines, ...lineSpaces(props, inherited, block) }, below, PLAIN_PARAGRAPH), writer), style(end, said)]), id = ids?.(index);
-  return xml('text:p', { 'xml:id': id, 'text:id': id, 'text:style-name': name }, writeInlines(block.content, (own) => book.style('text', [style(whole(own), { ...said, ...end })]), target));
+  return xml('text:p', { 'xml:id': id, 'text:id': id, 'text:style-name': name }, writeInlines(block.content, (own) => book.style('text', [style(whole(asLink(own)), { ...said, ...end, ...(own.link && { color: undefined }) })]), target));
 }
 
 // Space counted in lines is so much of the size of the text.
@@ -117,17 +127,20 @@ function lineSpaces({ spaceBefore, spaceAfter }: ParagraphProps, inherited: Char
 
 // ---- runs ----
 
+// Links have the theme's color for them and a line, if they do not say something else.
+const asLink = ({ link, ...props }: CharacterProps): CharacterProps => (link ? { ...props, ...(link.color !== 'text' && { color: { theme: 'hlink' } }), underline: props.underline ?? 'single' } : props);
+
 function writeInlines(content: readonly Inline[], style: (props: CharacterProps) => string | undefined, target: OdfTarget): XmlNode[] {
   const nodes: XmlNode[] = [];
   for (const { text: letters, embed, props } of content) {
     const text = embed?.type === 'math' ? equationAsText(embed as TextMath, target.out) : letters;
     const inner = text === undefined ? (embed?.type === 'field' ? writeField(embed as TextField, target) : []) : writeText(text, lastCharacter(nodes));
     if (!inner.length) continue;
-    const name = style(props), { link } = props, span = name ? xml('text:span', { 'text:style-name': name }, inner) : undefined;
+    const name = style(props), { link } = props;
     const href = link?.url ?? (link?.anchor === undefined ? undefined : `#${target.anchorOf?.(link.anchor) ?? link.anchor}`);
-    if (href !== undefined) nodes.push(xml('text:a', { 'xlink:href': href, 'xlink:type': 'simple' }, span ?? inner));
-    else if (span) nodes.push(span);
-    else nodes.push(...inner);
+    // LibreOffice does not see text that is in a span in a link.
+    const all = href === undefined ? inner : [xml('text:a', { 'xlink:href': href, 'xlink:type': 'simple' }, inner)];
+    nodes.push(...(name ? [xml('text:span', { 'text:style-name': name }, all)] : all));
   }
   return nodes;
 }

@@ -88,8 +88,11 @@ record.
 - [~] Threaded comments become one note with all answers, with a warning
 - [x] Pictures behind a sheet. `[-]` As JPEG, which the format cannot say, with a warning
 - [x] Scenarios, custom views, watched cells, web publishing, query tables: kept
-- [x] Pivot tables: read from their records and caches, so that an xlsx has them; back into an xls as they were
-- [~] Pivot tables of an xlsx: their cells, with a warning
+- [x] Pivot tables (`SxView`, `Sxvd`, `SXVI`, `SXVDEx`, `SxIvd`, `SXPI`, `SXDI`, `SXLI`, `SXEx`, `QsiSXTag`, `SXViewEx9`; versions, style, captions, compact fields and filters of `SXAddl`): as xlsx has them. What was changed, and what comes from xlsx, xlsb or the model, is written anew; the rest is put back as it was
+- [x] Their data (`SXStreamID`, `SXVS`, `DConRef`, `DConName`, `DConBin`; `SXDB`, `SXFDB`, its items, the rows `SXDBB`): with groups (`SXRng`, `SxIsxoper`), calculated fields and items (`SxFmla`, `SxName`, `SXPair`), also in files with a password
+- [r] Pivot tables of Excel 95 (`_SX_DB`), which are written as those of Excel 97
+- [x] Formats of parts of a pivot table (`SxFormat`, `SxDXF`, `SxRule`)
+- [~] What is selected in a pivot table (`SxSelect`), data from databases, OLAP, several ranges or scenarios (`DbQuery`, `SXTbl`, `SxTbpg`): only put back as it was
 - [-] Sparklines, slicers: the format has none, with a warning
 
 ## Drawings (MS-ODRAW, MS-OSHARED)

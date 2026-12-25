@@ -8,11 +8,11 @@
 // The rest is checked here. That a paragraph's list is not null is so that a change of it can be undone: null in a change
 // takes a property away, so what readers have as null has to be NO_LIST. A repair takes away rather than adds, and sets things to what they would be for everybody: when
 // two people repair the same document at the same time, it comes to the same as if one had.
-import { applyAll, type Op, type Path } from '../../core/document/op.ts';
+import { applyAll, get, type Op, type Path } from '../../core/document/op.ts';
 import { entryOf } from '../../core/entries.ts';
 import { isMarker, Splices, textProblems, textsIn, type Splice } from '../../core/text/edit/index.ts';
 import { NO_LIST } from '../../core/text/properties.ts';
-import { blockStarts, embedAt, embeds, isParagraph, type Embed } from '../../core/text/text.ts';
+import { blockStarts, embedAt, embeds, isParagraph, textLength, type Embed } from '../../core/text/text.ts';
 import { gridCells } from '../layout/grid.ts';
 import { sectionOf, type PageVariants, type SectionProps, type Table, type WordDocument } from '../model.ts';
 
@@ -39,12 +39,15 @@ export function repair(document: WordDocument, isMeant: (problem: Problem) => bo
     }
     done.push(...splices.ops); // what is set stays where it is
     document = applyAll(document, done);
-    ops.push(...done);
+    for (const op of done) ops.push(op); // there may be more than a call takes
   }
   return ops;
 }
 
 const unset = (path: Path): Op => ({ path, set: undefined });
+
+// What has texts that are a part of the line it is in, and need not end with a paragraph: the code of a field, a phonetic guide.
+const IN_LINE: ReadonlySet<string> = new Set(['fieldStart', 'ruby']);
 
 function* problemsIn(document: WordDocument): Generator<Problem> {
   const texts = [...textsIn(document)], halves = new Set<string>();
@@ -52,6 +55,7 @@ function* problemsIn(document: WordDocument): Generator<Problem> {
 
   for (const { path, text } of texts) {
     for (const { message, offset, fix } of textProblems(text)) {
+      if (offset === textLength(text) && IN_LINE.has((get(document, path.slice(0, -1)) as Embed).type)) continue;
       const embed = message.endsWith('other half') ? embedAt(text, offset) : undefined;
       if (embed && isWhole(embed, halves)) continue;
       yield { message, path, fix: { splices: fix } };

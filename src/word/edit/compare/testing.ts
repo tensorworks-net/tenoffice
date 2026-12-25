@@ -1,6 +1,6 @@
 // What of a document a comparison has to keep, in a form in which it can be compared.
 import { applyDelta, toDelta } from '../../../core/text/delta.ts';
-import { isMarker, omit } from '../../../core/text/edit/index.ts';
+import { omit } from '../../../core/text/edit/index.ts';
 import { isRichText, type Embed } from '../../../core/text/text.ts';
 import type { Table, WordDocument } from '../../model.ts';
 import { definitionOf } from '../../resolve/index.ts';
@@ -10,7 +10,7 @@ import { isPlace } from './tokens.ts';
 export function essence(document: WordDocument): unknown {
   const bare = (value: unknown, key = ''): unknown => {
     if (isRichText(value)) {
-      const kept = toDelta(value).filter((item) => !('insert' in item && typeof item.insert === 'object' && (isPlace(item.insert) || (item.insert.block && isMarker(item.insert)))));
+      const kept = toDelta(value).filter((item) => !('insert' in item && typeof item.insert === 'object' && (isPlace(item.insert) || (item.insert.block && item.insert.type !== 'table'))));
       return applyDelta({ blocks: [] }, kept).blocks.map((block) => bare(block));
     }
     if (Array.isArray(value)) return value.map((item) => bare(item));

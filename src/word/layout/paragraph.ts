@@ -12,12 +12,13 @@ export function baseOf(
   props: ParagraphProps, { settings, defaults }: WordDocument, mark: TextStyle, label: LayoutLabel | undefined,
   { pitch = 0, unit }: Grid = {}, hyphenate: LayoutParagraph['hyphenate'],
 ): Omit<LayoutParagraph, 'inlines'> {
-  const { compatibility, hyphenation } = settings, modern = Number(compatibility.compatibilityMode ?? 12) >= 15;
+  const { compatibility, hyphenation, lineBreakRules } = settings, modern = Number(compatibility.compatibilityMode ?? 12) >= 15;
   return {
     mark,
     defaultTabSize: settings.defaultTabSize,
     ...pick(props, ['align', 'rtl', 'indentStart', 'indentEnd', 'indentFirst', 'lineSpacing', 'tabs', 'wordWrap',
       'eastAsianLineBreak', 'verticalAlign']),
+    ...(lineBreakRules && isFor(lineBreakRules.language, defaults.character.languageEastAsian) && { lineBreakRules }),
     ...EAST_ASIAN, ...pick(props, ['hangingPunctuation', 'autoSpaceLatin', 'autoSpaceNumbers']),
     // Going by one file, Word does not do it in a document whose own language is another.
     ...((settings.characterSpacing ?? 'none') !== 'none' && /^(zh|ja|ko)/i.test(defaults.character.languageEastAsian ?? 'zh')
@@ -26,9 +27,11 @@ export function baseOf(
     ...((pitch || unit) && { grid: { pitch, ...(unit && { characters: unit }) } }),
     ...(hyphenate && hyphenation?.auto && !props.suppressHyphens && {
       hyphenate: hyphenation.caps === false ? butCapitals(hyphenate) : hyphenate,
-      hyphenation: { zone: hyphenation.zone ?? ZONE, ...(hyphenation.consecutive && { consecutive: hyphenation.consecutive }) },
+      hyphenation: { zone: hyphenation.zone ?? (settings.textRules === 'writer' ? 0 : ZONE), ...(hyphenation.consecutive && { consecutive: hyphenation.consecutive }) },
     }),
-    compatibility: { lineHeight: 'word', shrinkSpaces: settings.shrinkSpaces ?? modern,
+    compatibility: { lineHeight: compatibility.noLeading === true ? 'solid' : settings.plainEastAsianLines ? 'writer' : 'word',
+      ...(settings.olderSpacing?.fullFirstLines && { fullFirstLine: true }),
+      ...(settings.textRules === 'writer' && { breaks: 'unicode', gapBesideHangul: false }), shrinkSpaces: settings.shrinkSpaces ?? modern,
       expandBrokenLines: compatibility.doNotExpandShiftReturn !== true,
       tabsPastMargin: !modern },
   };
@@ -47,6 +50,9 @@ function pick<T extends object, K extends keyof T>(object: T, keys: readonly K[]
   for (const key of keys) if (object[key] !== undefined) result[key] = object[key];
   return result as Pick<T, K>;
 }
+
+// Lists of characters go by language: 'ja-JP' is for text in that.
+const isFor = (language: string | undefined, own: string | undefined): boolean => !language || !own || language.toLowerCase() === own.toLowerCase();
 
 const butCapitals = (hyphenate: NonNullable<LayoutParagraph['hyphenate']>): typeof hyphenate => (word, language) =>
   (word === word.toUpperCase() ? [] : hyphenate(word, language));

@@ -1,10 +1,9 @@
 // What is copied: the workbook as it was at that moment, which costs nothing as it never changes, and which of its cells.
-import type { Scalar, Sheet, Workbook } from '../model.ts';
+import type { Scalar, Workbook } from '../model.ts';
 import { MAX_COLUMNS, MAX_ROWS, type CellRange } from '../grid.ts';
 import { contains, intersection, parseRange } from '../refs.ts';
-import { cellRange, isIn, select, selected, valuesOf, type EditContext, type SheetSelection } from './selection.ts';
-
-type Lines = readonly [first: number, last: number];
+import { cellRange, selected, valuesOf, type EditContext, type SheetSelection } from './selection.ts';
+import { visible, type Lines } from './visible.ts';
 
 export interface CellClip {
   readonly workbook: Workbook;
@@ -52,54 +51,6 @@ export function copy(workbook: Workbook, selection: SheetSelection, context: Edi
     workbook, sheet: index, rows: rows.flatMap((lines) => visible(sheet, lines)), columns, results,
     filled: filled.filter(({ range }) => ranges.some((one) => intersection(one, range))),
   };
-}
-
-// The rows that a filter leaves. Rows that someone hid are copied like others.
-function visible(sheet: Sheet, [first, last]: Lines): Lines[] {
-  const filters = filtersOf(sheet);
-  let left: Lines[] = [[first, last]];
-  if (!filters.length) return left;
-  for (const { at, count, info } of sheet.grid.rowInfos) {
-    if (!info.hidden) continue;
-    for (const filter of filters) {
-      const from = Math.max(at, filter.top + 1), to = Math.min(at + count - 1, filter.bottom);
-      if (from <= to) left = left.flatMap((lines) => cut(lines, [[from, to]]));
-    }
-  }
-  return left.length ? left : [[first, last]];
-}
-
-const filtersOf = ({ filter, tables = [] }: Sheet): CellRange[] => [filter, ...tables.map((table) => table.filter)].flatMap((one) => {
-  const range = one?.columns && Object.keys(one.columns).length ? parseRange(one.range) : undefined;
-  return range ? [range] : [];
-});
-
-// Whether a row is hidden by a filter.
-export function isFiltered(sheet: Sheet): (row: number) => boolean {
-  const filters = filtersOf(sheet);
-  return (row) => filters.some(({ top, bottom }) => row > top && row <= bottom) && sheet.grid.row(row)?.hidden === true;
-}
-
-// The selection without what cannot be seen, for commands that are to leave that alone: all that is hidden (Alt+;), or
-// only what a filter hides, which clearing, formatting and deleting never touch.
-export function visibleCells(workbook: Workbook, selection: SheetSelection, onlyFiltered = false): SheetSelection {
-  const { index, sheet, ranges, active } = selected(workbook, selection), { grid } = sheet;
-  const gaps = (infos: typeof grid.rowInfos | typeof grid.columnInfos): Lines[] =>
-    infos.flatMap(({ at, count, info }): Lines[] => (info.hidden ? [[at, at + count - 1]] : []));
-  const seen = ranges.flatMap((range) => {
-    const rows = onlyFiltered ? visible(sheet, [range.top, range.bottom]) : cut([range.top, range.bottom], gaps(grid.rowInfos));
-    const columns = onlyFiltered ? [[range.left, range.right] as const] : cut([range.left, range.right], gaps(grid.columnInfos));
-    return rows.flatMap(([top, bottom]) => columns.map(([left, right]) => ({ top, left, bottom, right })));
-  });
-  return seen.length ? select(index, seen, seen.some((range) => isIn(range, active.row, active.column)) ? active : undefined) : selection;
-}
-
-// What is left of some lines without others.
-function cut(lines: Lines, gaps: readonly Lines[]): Lines[] {
-  return gaps.reduce<readonly Lines[]>((left, [from, to]) => left.flatMap(([a, b]): Lines[] => {
-    if (b < from || a > to) return [[a, b]];
-    return [...(a < from ? [[a, from - 1] as const] : []), ...(b > to ? [[to + 1, b] as const] : [])];
-  }), [lines]) as Lines[];
 }
 
 export const countOf = (lines: readonly Lines[]): number => lines.reduce((sum, [first, last]) => sum + last - first + 1, 0);

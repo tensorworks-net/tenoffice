@@ -55,6 +55,7 @@ export interface Guide {
   readonly direction: 'horizontal' | 'vertical';
   readonly at: number;
   readonly color?: Color;
+  readonly userDrawn?: boolean; // of the presentation's own: somebody added it. Those of masters and layouts always are
 }
 
 // What slides, layouts and masters are all made of.

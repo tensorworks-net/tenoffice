@@ -66,7 +66,8 @@ const NOTHING_NEW: Version = Object.freeze({});
 // come in between, if anything has. Half a letter is none: it would be taken for a part of the next.
 function typedAfter(last: Change | undefined, change: Change): string | undefined {
   const op = change.ops[0], letter = op && 'write' in op ? op.write[0]?.insert : undefined;
-  if (!last || typeof letter !== 'string' || !isOneLetter(letter) || !canBeTypedAfter(last) || last.seq + 1 !== change.seq || endOf(last) !== change.start) return undefined;
+  if (!last || typeof letter !== 'string' || !isOneLetter(letter) || !canBeTypedAfter(last)) return undefined;
+  if (last.seq + 1 !== change.seq || endOf(last) !== change.start) return undefined;
   return equal(change.ops, nextTyped(last, letter, change).ops) ? letter : undefined;
 }
 const isOneLetter = (text: string): boolean => /^\P{Surrogate}$/u.test(text);

@@ -88,7 +88,7 @@ const WHOLE: Rect = { x: 0, y: 0, width: 1, height: 1 };
 function drawImage(painter: Painter, item: ImageItem): void {
   const { context } = painter, { bounds, crop = WHOLE, opacity = 1, filters = [] } = item, image = painter.images?.get(item.image);
   const visible = intersection(crop, WHOLE);
-  if (!image || !(image.width > 0 && image.height > 0 && visible.width > 0 && visible.height > 0)) return;
+  if (!image || ![image, bounds, visible].every(({ width, height }) => width > 0 && height > 0)) return;
   const source = image.scene && !filters.length ? undefined : filteredImage(painter, image, item, scaleOf(matrixOf(context)));
 
   // From here on in the picture's own units, of which `area` is shown.

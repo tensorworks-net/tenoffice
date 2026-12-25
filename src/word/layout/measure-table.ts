@@ -4,7 +4,7 @@ import type { ContentWidth, ParagraphLayout } from '../../core/text/layout.ts';
 import { rowEdgeWidths } from './borders.ts';
 import type { Context } from './context.ts';
 import type { Flowed } from './flow.ts';
-import type { CellFormat, Edges, PageFacts, TableFormat } from './format.ts';
+import type { CellFormat, Edges, PageFacts, Story, TableFormat } from './format.ts';
 import { columnCount, columnEdges, gridCells, narrowedEdges, tableWidth, type GridCell, type TableGrid } from './grid.ts';
 import { turnOf } from './turn.ts';
 import type { StoryFragment } from './types.ts';
@@ -89,13 +89,13 @@ export function textWidth(context: Context, format: TableFormat, grid: TableGrid
     return Math.max(cellWidth(grid, place) - margins.left - margins.right - space.left - space.right, 1);
   }
   if (heights) return Math.max(sumOf(heights.slice(row, row + place.rows)) - margins.top - margins.bottom - space.top - space.bottom, 1);
-  return storyWidth(context, own, facts).max + 0.1;
+  return storyWidth(context, own.story, facts).max + 0.1;
 }
 
 export const contentOf = (context: Context, format: TableFormat, grid: TableGrid, row: number, cell: number, facts: PageFacts,
   heights?: readonly number[]): Flowed =>
   context.cell(format.rows[row]!.cells[cell]!.story, textWidth(context, format, grid, row, cell, facts, heights), facts,
-    format.rows[row]!.cells[cell]!.vertical);
+    format.rows[row]!.cells[cell]!.vertical, true);
 
 // A height a row has "at least" leaves out the border above it, an exact one is all there is.
 export const leastHeight = ({ height }: TableFormat['rows'][number]['props'], above: number): number =>
@@ -182,15 +182,15 @@ function fittedEdges(context: Context, format: TableFormat, available: number, f
 }
 
 function contentWidth(context: Context, cell: CellFormat, facts: PageFacts): ContentWidth {
-  const { margins, props } = cell, around = margins.left + margins.right, { min, max } = storyWidth(context, cell, facts);
+  const { margins, props } = cell, around = margins.left + margins.right, { min, max } = storyWidth(context, cell.story, facts);
   if (turnOf(cell.props.direction)) { // the lines stand side by side
-    const lines = context.cell(cell.story, max + 0.1, facts, cell.vertical).fragment.height + around;
+    const lines = context.cell(cell.story, max + 0.1, facts, cell.vertical, true).fragment.height + around;
     return { min: lines, max: lines };
   }
   return { min: (props.noWrap ? max : min) + around, max: max + around };
 }
 
-function storyWidth(context: Context, { story }: CellFormat, facts: PageFacts): ContentWidth {
+export function storyWidth(context: Context, story: Story, facts: PageFacts): ContentWidth {
   let min = 0, max = 0;
   for (let i = 0; i < story.text.blocks.length; i++) {
     const format = story.format(i);

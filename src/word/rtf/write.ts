@@ -21,7 +21,7 @@ import { writeHash } from './protection.ts';
 import { PLAIN_PARAGRAPH, TextWriter } from './write-text.ts';
 
 export function write(document: WordDocument, { onWarning }: WriteOptions = {}): Uint8Array<ArrayBuffer> {
-  tellLosses(document, onWarning, ['resolved', 'controls', 'unknown', 'parts']);
+  tellLosses(document, onWarning, ['resolved', 'effects', 'openType', 'languages', 'tableTexts', 'hiddenRows', 'pageWords', 'controls', 'unknown', 'parts']);
   return writeFile(document, true, (writer) => writer.text(document.body, { section: document.section }));
 }
 

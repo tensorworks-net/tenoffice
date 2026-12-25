@@ -41,12 +41,19 @@ export function boxProgram({ bounds, focus, stops }: GradientPaint & { type: 'bo
   return `{ ${most}3 1 roll pop pop ${colorProgram(stops, channels)} }`;
 }
 
-function colorProgram([from, ...rest]: readonly GradientStop[], channels: Channels): string {
-  const [to] = rest, here = channels(from!.color);
-  if (!to) return `pop ${numbers(...here)}`;
-  const there = channels(to.color), slope = here.map((value, i) => (to.at > from!.at ? (there[i]! - value) / (to.at - from!.at) : 0));
-  const line = here.map((value, i) => `${i < here.length - 1 ? 'dup ' : ''}${number(slope[i]!)} mul ${number(value)} add${i < here.length - 1 ? ' exch' : ''}`).join(' ');
-  return `dup ${number(to.at)} lt { ${number(from!.at)} sub dup 0 lt { pop 0 } if ${line} } { ${colorProgram(rest, channels)} } ifelse`;
+// Looks for the two stops by halving, for programs can only be nested so deep.
+function colorProgram(stops: readonly GradientStop[], channels: Channels): string {
+  if (stops.length > 2) {
+    const middle = stops.length >> 1, [before, after] = [stops.slice(0, middle + 1), stops.slice(middle)].map((half) => colorProgram(half, channels));
+    return `dup ${number(stops[middle]!.at)} lt { ${before} } { ${after} } ifelse`;
+  }
+  const from = stops[0]!, to = stops.at(-1)!, here = channels(from.color), there = channels(to.color), way = to.at - from.at;
+  if (!(way > 0)) return `pop ${numbers(...there)}`;
+  const line = here.map((value, i) => {
+    const isLast = i === here.length - 1;
+    return `${isLast ? '' : 'dup '}${number((there[i]! - value) / way)} mul ${number(value)} add${isLast ? '' : ' exch'}`;
+  });
+  return `${number(from.at)} sub dup 0 lt { pop 0 } if dup ${number(way)} gt { pop ${number(way)} } if ${line.join(' ')}`;
 }
 
 export const rectangle = ({ x, y, width, height }: Rect): PdfValue => raw(`[${numbers(x, y, x + width, y + height)}]`);

@@ -1,4 +1,6 @@
 import { expect, test } from 'vitest';
+import { createWorkbook } from '../create.ts';
+import { GridBuilder } from '../grid.ts';
 import type { Workbook } from '../model.ts';
 import { findDelimiter } from './fields.ts';
 import { csv, readCsv, writeCsv } from './index.ts';
@@ -6,7 +8,13 @@ import { csv, readCsv, writeCsv } from './index.ts';
 const values = ({ sheets }: Workbook) => [...sheets[0]!.grid.cells()].map(([row, column, { value }]) => [row, column, value]);
 
 test('quotes hold delimiters, line breaks and doubled quotes', () => {
-  expect(values(readCsv('"a,b","say ""hi""","two\nlines"\r\nx,,y'))).toEqual([[0, 0, 'a,b'], [0, 1, 'say "hi"'], [0, 2, 'two\nlines'], [1, 0, 'x'], [1, 2, 'y']]);
+  expect(values(readCsv('"a,b","say ""hi""","two\nlines"\r\nx,,y'))).toEqual([
+    [0, 0, 'a,b'],
+    [0, 1, 'say "hi"'],
+    [0, 2, 'two\nlines'],
+    [1, 0, 'x'],
+    [1, 2, 'y'],
+  ]);
 });
 
 test('text after a closing quote belongs to the field, and a quote inside one is a quote', () => {
@@ -30,13 +38,22 @@ test('Excel’s first line says the delimiter', () => {
 
 test('fields mean what they would if they were typed', () => {
   const { grid } = readCsv('12,-0.5,1.50,TRUE,2024-01-31,50%,#N/A').sheets[0]!;
-  expect([0, 1, 2, 3, 4, 5, 6].map((column) => grid.cell(0, column)?.value)).toEqual([12, -0.5, 1.5, true, 45322, 0.5, { error: '#N/A' }]);
+  expect([0, 1, 2, 3, 4, 5, 6].map((column) => grid.cell(0, column)?.value)).toEqual([
+    12,
+    -0.5,
+    1.5,
+    true, 45322,
+    0.5,
+    { error: '#N/A' },
+  ]);
   expect(grid.cell(0, 2)?.format?.number).toBe('0.00');
   expect(grid.cell(0, 5)?.format?.number).toBe('0%');
 });
 
 test('codes that look like numbers stay text', () => {
-  expect(values(readCsv('00123,1234567890123456,="42"')).map(([, , value]) => value)).toEqual(['00123', '1234567890123456', '42']);
+  expect(values(readCsv('00123,1234567890123456,="42"')).map(([, , value]) => value)).toEqual([
+    '00123', '1234567890123456', '42',
+  ]);
 });
 
 test('formulas are text unless they are asked for', () => {
@@ -80,4 +97,23 @@ test('a file with tabs is taken apart at tabs, whatever else is in it', () => {
 
 test('there is no negative zero', () => {
   for (const column of [0, 1, 2]) expect(Object.is(readCsv('-0,-0.0,-0%').sheets[0]!.grid.cell(0, column)?.value, 0)).toBe(true);
+});
+
+test('text that would be a formula gets an apostrophe, if that is asked for', () => {
+  const texts = ['=1+1', '+cmd|x', '-1+a', '@SUM(1)', ' =1', '＝1', '\t=1', '-5', '+1 (234) 5', 'a=1'],
+    workbook = readCsv(texts.map((text) => `"${text}"`).join('\n'), { types: 'text' });
+  expect(
+    writeCsv(workbook, { guarded: true, mark: false })
+      .split('\r\n')
+      .slice(0, -1)
+      .map((line) => line.replaceAll('"', '')),
+  ).toEqual(["'=1+1", "'+cmd|x", "'-1+a", "'@SUM(1)", "' =1", "'＝1", "'\t=1", '-5', '+1 (234) 5', 'a=1']);
+  expect(writeCsv(workbook)).not.toContain("'");
+  expect(writeCsv(readCsv('-5'), { guarded: true })).toBe('-5\r\n');
+});
+
+test('two cells far apart do not make a file of billions of commas', () => {
+  const grid = new GridBuilder();
+  for (const [row, column] of [[0, 0], [1_048_575, 16_383]] as const) grid.cell(row, column, { value: 1 });
+  expect(writeCsv(createWorkbook({ sheets: [{ name: 'A', grid: grid.build() }] })).length).toBeLessThan(3e6);
 });

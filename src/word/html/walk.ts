@@ -122,7 +122,7 @@ export class PageWalker {
     }
     const styled = this.styles.of(node, state.styled), { own } = styled;
     if ((own.display === 'none' || 'hidden' in node.attributes) && own['mso-hide'] !== 'all') return;
-    if (/^ignore$/i.test(own['mso-list'] ?? '')) return;
+    if (/^ignore$/i.test(own['mso-list'] ?? '') || SLIDE_SIGN.test(own['mso-special-format'] ?? '')) return;
     const mso = own['mso-element'];
     if (mso?.startsWith('field-')) { this.#fields.mark(mso, this.flow); return; }
     if (mso === 'header' || mso === 'footer' || mso === 'comment-list' || mso === 'comment') return;
@@ -188,7 +188,7 @@ export class PageWalker {
     if (isWord && marginOf(own, 'top') === undefined) delete kept.spaceBefore;
     if (isWord && marginOf(own, 'bottom') === undefined) delete kept.spaceAfter;
     const next: State = {
-      ...state, styled, character, around: { ...state.around, props: kept, ...(isCode && { space: 'keep', splits: true }) }, isQuote: state.isQuote || name === 'blockquote',
+      ...state, styled, character, around: { ...state.around, props: kept, character, ...(isCode && { space: 'keep', splits: true }) }, isQuote: state.isQuote || name === 'blockquote',
     };
     flow.around = next.around;
     this.#name(attributes.id, 'id');
@@ -256,10 +256,22 @@ export class PageWalker {
 
   #wordList({ element, own }: Styled): ParagraphProps['list'] | undefined {
     const said = own['mso-list'];
+    if (own['mso-line-break-override'] !== undefined) return this.#slideList(element);
     if (said === undefined || element.name === 'li' || LISTS.has(element.name)) return undefined;
     if (/^none$/i.test(said)) return undefined;
     const { sign, font } = signOf(element);
     return this.lists.word(said, sign, font);
+  }
+
+  // A paragraph of PowerPoint, of which the first letters are its sign.
+  #slideList(element: XmlElement): ParagraphProps['list'] | undefined {
+    let size: number | undefined;
+    for (let inner = [...elements(element)][0]; inner; inner = [...elements(inner)][0]) {
+      const { style = '' } = inner.attributes, kind = /mso-special-format:\s*"?((?:num)?bullet[^;"]*)/i.exec(style)?.[1];
+      size = cssLength(/(?:^|;)\s*font-size:([^;]+)/i.exec(style)?.[1]?.trim() ?? '') ?? size;
+      if (kind) return this.lists.slide(kind.replace('\\', ''), textContent(inner).trim(), fontIn(style), size);
+    }
+    return undefined;
   }
 
   // ---- lists ----
@@ -325,7 +337,7 @@ export class PageWalker {
     const character = chain.reduce((props, each) => this.#character({ ...each, own: withoutBox(each.own) }, props), outer);
     const { rtl, align, lineSpacing } = before, inherited = { ...START, ...(rtl !== undefined && { rtl }), ...(align !== undefined && !isCentered && { align }), ...(lineSpacing && { lineSpacing }) };
     const props = chain.reduce<ParagraphProps>((all, { own }) => { const { pageBreakBefore: _, keepLines: _1, keepWithNext: _2, ...said } = paragraphOf(own, all.rtl ?? false); return { ...all, ...said }; }, inherited);
-    const state: State = { styled: cell, character, around: { props, space: 'collapse' }, width };
+    const state: State = { styled: cell, character, around: { props, space: 'collapse', character }, width };
     return this.#within(state, () => { this.#name(cell.element.attributes.id, 'id'); this.#children(cell.element, state); });
   }
 
@@ -514,11 +526,14 @@ const revisionOf = ({ cite = '', datetime }: XmlElement['attributes']): { readon
 };
 const decodeURIComponent_ = (text: string): string => { try { return decodeURIComponent(text); } catch { return text; } };
 
+const SLIDE_SIGN = /^"?(?:num)?bullet/i;
+const fontIn = (style: string): string | undefined => /(?:^|;)\s*font-family:\s*"?([^";,]+)/i.exec(style)?.[1]?.trim();
+
 // Word has the number of a list as text in the paragraph, for those that know no lists: '1.', or '·' in Symbol.
 function signOf(element: XmlElement): { readonly sign: string; readonly font: string | undefined } {
   const find = (outer: XmlElement, font: string | undefined): { readonly sign: string; readonly font: string | undefined } | undefined => {
     for (const inner of elements(outer)) {
-      const style = inner.attributes.style ?? '', own = /(?:^|;)\s*font-family:\s*"?([^";,]+)/i.exec(style)?.[1]?.trim() ?? font;
+      const style = inner.attributes.style ?? '', own = fontIn(style) ?? font;
       if (/mso-list:\s*ignore/i.test(style)) return { sign: textContent(inner), font: own };
       const found = find(inner, own);
       if (found) return found;

@@ -16,8 +16,9 @@ import { resolveLook } from '../src/core/drawing/paint/look.ts';
 import type { Theme } from '../src/core/drawing/theme.ts';
 import { VmlReader } from '../src/core/ole/vml/index.ts';
 import { Package } from '../src/core/package/opc.ts';
-import { attribute, child, isElement, type XmlElement } from '../src/core/package/xml.ts';
+import { attribute, child, decodeXml, isElement, type XmlElement } from '../src/core/package/xml.ts';
 import { richText } from '../src/core/text/text.ts';
+import { parseVml } from '../src/sheets/xlsx/comments.ts';
 
 const { values: { every }, positionals: [wanted = ''] } = parseArgs({ allowPositionals: true, options: { every: { type: 'string', default: '1' } } }), root = join(homedir(), 'tenoffice/corpus');
 const files = readdirSync(root, { recursive: true, encoding: 'utf8' }).filter((name) => /\.(doc|dot|xls|xlt|ppt|pot|pps)[xm]$/i.test(name) && name.includes(wanted)).sort().filter((_, index) => index % Number(every) === 0);
@@ -88,7 +89,7 @@ for (const file of files) {
     if (!/\/word\/(document|header\d*|footer\d*)\.xml$|\.vml$/i.test(part)) continue;
     const where = `${file} ${part}`;
     try {
-      const tree = source.xml(part);
+      const tree = part.endsWith('.vml') ? parseVml(decodeXml(source.data(part)!)) : source.xml(part);
       if (!tree) continue;
       const context = { package: source, source: part, media: new MediaReader(source), textBox: () => richText('x') }, reader = new VmlReader(context);
       if (part.endsWith('.vml')) { for (const { drawing } of reader.read(tree)) count(drawing); continue; }

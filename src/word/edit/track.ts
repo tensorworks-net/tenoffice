@@ -243,7 +243,7 @@ class Tracker {
 
   // Whether everything between a marker that stands between paragraphs and its other half is one's own.
   #isAllOwn(path: Path, offset: number): boolean {
-    const text = textOf(this.#document, path), pair = markersIn(text).pairs.find(({ start, end }) => start === offset || end === offset);
+    const text = textOf(this.#document, path), pair = markersIn(text).at.get(offset);
     return pair !== undefined && [...piecesIn(text, pair.start + 1, pair.end)].every(({ props, paragraph, embed }) =>
       (paragraph ? this.#isOwn(props) : embed?.type === 'table' ? (embed as Table).rows.every((row) => this.#isOwn(row.props)) : embed !== undefined && isMarker(embed)));
   }
@@ -251,7 +251,7 @@ class Tracker {
   // Only one of the two may have been accepted. What is left of a field or control has to be both.
   #otherHalf(path: Path, offset: number, embed: Embed | undefined): CharacterProps | undefined {
     if (!embed || !isMarker(embed)) return undefined;
-    const text = textOf(this.#document, path), pair = markersIn(text).pairs.find(({ start, end }) => start === offset || end === offset), other = pair?.start === offset ? pair.end : pair?.start;
+    const text = textOf(this.#document, path), pair = markersIn(text).at.get(offset), other = pair?.start === offset ? pair.end : pair?.start;
     return other === undefined ? undefined : [...piecesIn(text, other, other + 1)][0]?.props;
   }
 

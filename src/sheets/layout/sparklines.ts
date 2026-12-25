@@ -96,11 +96,12 @@ export function paintSparkline({ group, source }: Sparkline, cell: Rect, data: D
         isApart = false;
       }
     });
-    if (shows.has('axis') && min < 0 && max > 0) items.push({ type: 'path', path: [['M', box.x, y(0)], ['L', box.x + box.width, y(0)]], stroke: { paint: axis, width: PIXEL } });
+    if (shows.has('axis') && min < 0 && max > 0) items.push(axisLine(box, y(0), axis));
     items.push({ type: 'path', path, stroke: { paint: series, width: group.weight ?? 0.75, join: 'round', cap: 'round' } });
     values.forEach((value, i) => {
       const paint = value === undefined ? undefined : pointPaint(value, i);
-      if (paint) items.push({ type: 'path', path: rectPath({ x: x(i) - radius, y: y(value!) - radius, width: 2 * radius, height: 2 * radius }), fill: paint });
+      const mark = { x: x(i) - radius, y: y(value!) - radius, width: 2 * radius, height: 2 * radius };
+      if (paint) items.push({ type: 'path', path: rectPath(mark), fill: paint });
     });
     return items;
   }
@@ -124,9 +125,12 @@ export function paintSparkline({ group, source }: Sparkline, cell: Rect, data: D
     bars.set(paint, path);
   });
   for (const [paint, path] of bars) items.push({ type: 'path', path, fill: paint });
-  if (shows.has('axis') && min < 0) items.push({ type: 'path', path: [['M', box.x, y(0)], ['L', box.x + box.width, y(0)]], stroke: { paint: axis, width: PIXEL } });
+  if (shows.has('axis') && min < 0) items.push(axisLine(box, y(0), axis));
   return items;
 }
+
+const axisLine = ({ x, width }: Rect, y: number, paint: Paint): Item =>
+  ({ type: 'path', path: [['M', x, y], ['L', x + width, y]], stroke: { paint, width: PIXEL } });
 
 // Where each point is along the line, 0 to 1: at equal distances, or by its date.
 function placesInTime(values: Values, group: SparklineGroup, data: Data): readonly number[] {

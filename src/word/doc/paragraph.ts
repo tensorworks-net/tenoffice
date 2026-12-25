@@ -14,6 +14,7 @@ import {
 } from './values.ts';
 
 export interface RawParagraph extends ParagraphProps {
+  readonly isInRtl?: boolean;              // written right to left where it does not say so itself: its style does
   readonly listId?: number;                // LFO, from 1. 0: none
   readonly listLevel?: number;
   readonly isOfLevel?: boolean;            // what a level of a list says: its tab is a list tab
@@ -83,7 +84,7 @@ const alignment80: Codec<RawParagraph> = {
     const align = turned(ALIGNMENTS.read(value.u8()), props.rtl);
     if (align) props.align = align;
   },
-  write({ align, rtl }) {
+  write({ align, isInRtl, rtl = isInRtl }) {
     if (align === undefined) return undefined;
     if (align === 'left' || align === 'right') return [align === 'left' ? 0 : 2];
     const code = ALIGNMENTS.write(turned(align, rtl)) ?? 0;
@@ -98,7 +99,7 @@ const indent80 = (side: 'left' | 'right'): Codec<RawParagraph> => {
   return {
     read(value, props) { props[key(props.rtl)] = value.i16() / 20; },
     write(props) {
-      const indent = props[key(props.rtl)];
+      const indent = props[key(props.rtl ?? props.isInRtl)];
       return indent === undefined ? undefined : i16(indent * 20);
     },
   };
@@ -314,7 +315,7 @@ function paragraphProps(raw: RawParagraph, context: ReadContext, below: Below): 
   const before = space('Before'), after = space('After');
   const frame = FRAME_KEYS.some((key) => raw[key] !== undefined) ? frameOf(whole) : undefined;
   const list = listId === undefined ? (listLevel === undefined ? undefined : { id: '', level: listLevel })
-    : listId === 0 || listId === NOT_IN_LIST ? null : context.lists[Math.abs(listId)];
+    : listId === 0 || listId === NOT_IN_LIST ? null : context.lists[Math.abs(listId)] ?? null;
   return {
     ...props,
     ...(before !== undefined && { spaceBefore: before }),
@@ -353,16 +354,16 @@ function writeRaw(to: Bytes, raw: RawParagraph, context: WriteContext): void {
 }
 
 // All but the style, which stands before the others in a paragraph and is not repeated in a style. `more` is where it is
-// in tables.
+// in tables. In a style, and the like, it has to say `isInRtl`.
 export function writeParagraph(to: Bytes, props: ParagraphProps, context: WriteContext, more: Partial<RawParagraph> = {}): void {
   const { formatChange, ...now } = props;
   if (formatChange) {
-    writeRaw(to, rawParagraph(formatChange.before, context), context);
+    writeRaw(to, { isInRtl: context.isRtl(formatChange.before.style), ...rawParagraph(formatChange.before, context) }, context);
     writePrl(to, WALL, [1]);
     const istd = context.style(now.style ?? '');
     writePrl(to, STYLE, u16(istd ?? 0));
   }
-  writeRaw(to, { ...rawParagraph(now, context), ...more }, context);
+  writeRaw(to, { isInRtl: context.isRtl(now.style), ...rawParagraph(now, context), ...more }, context);
   if (formatChange) writePrl(to, CHANGE, writeChange(formatChange, context));
 }
 // The style a paragraph is said to have where it begins: the one it had before a tracked change.

@@ -176,7 +176,9 @@ function compare(a: Scalar | undefined, b: Scalar): number {
   const left = a ?? (typeof b === 'string' ? '' : typeof b === 'boolean' ? false : 0);
   if (typeof left === 'object' || typeof b === 'object') return NaN;
   if (typeof left !== typeof b) return RANK[typeof left as 'number'] - RANK[typeof b as 'number'];
-  if (typeof left === 'string') return left.toLowerCase() === (b as string).toLowerCase() ? 0 : left.localeCompare(b as string, 'en', { sensitivity: 'accent' });
+  if (typeof left === 'string') {
+    return left.toLowerCase() === (b as string).toLowerCase() ? 0 : left.localeCompare(b as string, 'en', { sensitivity: 'accent' });
+  }
   return Number(left) - Number(b);
 }
 
@@ -225,7 +227,8 @@ function limitOf({ type, value }: Threshold, ranges: readonly CellRange[], at: A
   const { numbers } = statisticsOf(judge.cells, judge.sheets, at.sheet, ranges);
   const min = numbers[0] ?? 0, max = numbers.at(-1) ?? 0;
   const own = (): number | undefined => {
-    const result = value === undefined ? undefined : evaluate(value, { sheet: at.sheet, row: bounds(ranges)!.top, column: bounds(ranges)!.left }, ranges, judge);
+    const { top: row, left: column } = bounds(ranges)!;
+    const result = value === undefined ? undefined : evaluate(value, { sheet: at.sheet, row, column }, ranges, judge);
     return typeof result === 'number' ? result : undefined;
   };
   switch (type) {

@@ -89,7 +89,8 @@ or by looks of its own for headings.
 - [x] Shapes, groups, connectors, text boxes, WordArt by their Office Art properties, see [office-art.md](office-art.md); old drawing objects (`\do`) `[r]`
 - [x] What Office Art cannot say (theme styles, effects, charts, diagrams) is written as DrawingML beside it, as Word does, and read again. Older programs see a shape or
   picture that looks alike
-- [x] Objects with their data and picture, linked ones, controls
+- [x] Objects with their data and picture, in the line or floating, linked ones, controls
+- [x] Drawings that are aligned to something also say in numbers where that is, for programs that only go by these `[w]`
 - [~] Scaling and cropping of an object (`\objscale…`, `\objcrop…`): taken from its picture
 - [-] Objects that are published on a Macintosh (`\pubauto`), callout details of old drawing objects (`\dpco…`)
 - [x] Equations (`\mmath`) with their formatting, and the settings of all
@@ -98,9 +99,8 @@ or by looks of its own for headings.
 
 - [x] A document as Word would open it: all characters in ASCII, code pages for older readers beside Unicode
 - [x] Pieces for the clipboard: only the fonts, colors, styles and lists that they need
-- [x] Warnings for what is lost: content controls, custom XML, text effects with colors, ligatures and other choices of OpenType, resolved comments, title and description
-  of tables, hidden rows, languages without a number
-- [~] Embedded objects beside the text: written as their picture
+- [x] Warnings for what is lost: content controls, custom XML, text effects such as a glow, ligatures and other choices of OpenType, resolved comments, title and description
+  of tables, hidden rows, languages without a number, page numbers as words
 - [~] The unit of the width of a border that is a picture (`\brdrart`) is not checked with Word
 - [-] Dates of tracked changes have no seconds and are local times, as the format has it
 - [-] Passwords: the format cannot be encrypted

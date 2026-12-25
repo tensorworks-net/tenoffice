@@ -19,6 +19,7 @@ export interface CellView {
   readonly value: Scalar | undefined;      // as shown: a formula where the sheet shows formulas, nothing for a zero it hides
   readonly source?: CellValue;             // what the document has, for rich text
   readonly picture?: CellPicture;          // is there instead of a value
+  readonly sounds?: string;                // how a text is pronounced, if that is shown, as the file has it
   readonly look: Look;
   readonly conditions?: CellConditions;
 }
@@ -42,6 +43,8 @@ export const mergesOf = memoize((merges: readonly string[]): RangeIndex<CellRang
 export const mergeAt = (sheet: Pick<Sheet, 'merges'>, row: number, column: number): CellRange | undefined =>
   mergesOf(sheet.merges ?? NO_MERGES).at(row, column)[0]?.value;
 
+const MOST_LETTERS = 32_767;               // that a cell of Excel can have. In files of other kinds there may be more
+
 const lineOptions = ({ calculation, dialect }: Workbook, { locale }: SheetEnvironment): LineOptions =>
   ({ ...(locale && { locale }), ...(calculation.date1904 && { date1904: true }), ...(dialect === 'opendocument' && { keepsBreaks: true }) });
 
@@ -55,13 +58,15 @@ export function viewOf(workbook: Workbook, index: number, area: CellRange, envir
     const cell = grid.cell(row, column);
     const own: CellFormat | undefined = cell ? cell.format : grid.row(row)?.format ?? grid.column(column)?.format;
     const actual = cells.value(index, row, column), under = inTables?.(row, column) ?? inPivots?.(row, column);
-    const value = view.formulas && cell?.formula !== undefined ? `=${cell.formula}` : actual === 0 && view.zeros === false ? undefined : actual;
+    const all = view.formulas && cell?.formula !== undefined ? `=${cell.formula}` : actual === 0 && view.zeros === false ? undefined : actual;
     const format = looks.resolved(own, under), found = conditions?.(row, column, actual);
     // To the calculation a picture is an error; a formula may also have come to something else since.
+    const isLong = typeof all === 'string' && all.length > MOST_LETTERS, value = isLong ? all.slice(0, MOST_LETTERS) : all;
     const picture = typeof value === 'object' ? cell?.picture : undefined;
     return {
       row, column, value: picture ? undefined : value, ...(picture && { picture }), look: looks.of(found?.format ? internFormat(mergeFormat(format, found.format)) : format),
-      ...(cell?.value !== undefined && cell.formula === undefined && { source: cell.value }), ...(found && { conditions: found }),
+      ...(cell?.value !== undefined && cell.formula === undefined && !isLong && { source: cell.value }), ...(found && { conditions: found }),
+      ...(cell?.phonetic && cell.extra && value === actual && { sounds: cell.extra }),
     };
   };
   return {

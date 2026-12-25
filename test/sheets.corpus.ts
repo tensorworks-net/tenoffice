@@ -18,23 +18,48 @@ import { cellName } from '../src/sheets/refs.ts';
 import { corpus } from '../tools/documents.ts';
 import { LAB } from '../tools/corpus/source.ts';
 
-const { values, positionals: [wanted = ''] } = parseArgs({
+const {
+  values,
+  positionals: [wanted = ''],
+} = parseArgs({
   allowPositionals: true,
-  options: { out: { type: 'string' }, formats: { type: 'string', default: 'xlsx,xlsm,xltx,xltm' }, read: { type: 'boolean' }, shard: { type: 'string', default: '1/1' }, every: { type: 'string', default: '1' }, below: { type: 'string', default: 'Infinity' }, skip: { type: 'string', default: '0' }, log: { type: 'boolean' } },
+  options: {
+    out: { type: 'string' },
+    formats: { type: 'string', default: 'xlsx,xlsm,xltx,xltm' },
+    read: { type: 'boolean' },
+    shard: { type: 'string', default: '1/1' },
+    every: { type: 'string', default: '1' },
+    below: { type: 'string', default: 'Infinity' },
+    skip: { type: 'string', default: '0' },
+    log: { type: 'boolean' },
+  },
 });
-const DIRECTORIES: Readonly<Record<string, string>> = { xlsm: 'xlsx', xltx: 'xlsx', xltm: 'xlsx', tsv: 'csv', 'xml-excel2003': 'spreadsheetml' };
+const DIRECTORIES: Readonly<Record<string, string>> = {
+  'xlsm': 'xlsx',
+  'xltx': 'xlsx',
+  'xltm': 'xlsx',
+  'tsv': 'csv',
+  'xml-excel2003': 'spreadsheetml',
+};
 const [shard = 1, shards = 1] = values.shard.split('/').map(Number), names = values.formats.split(',');
 const formats = new Map<string, Format<Workbook>>();
 for (const name of names) {
   const module = await import(`../src/sheets/${DIRECTORIES[name] ?? name}/index.ts`) as Record<string, Format<Workbook>>;
   formats.set(name, module[name.replace(/\W/g, '')] ?? Object.values(module).find((one) => typeof one.read === 'function')!);
 }
-const documents = (await corpus()).filter(({ format, path, copies = [] }) => formats.has(format) && [path, ...copies].some((name) => name.includes(wanted)))
-  .filter(({ path }, i) => i % (shards * Number(values.every)) === shard - 1 && (values.below === 'Infinity' || statSync(join(LAB, 'corpus', path)).size < Number(values.below) * 1e6)).slice(Number(values.skip));
+const documents = (await corpus())
+  .filter(({ format, path, copies = [] }) => formats.has(format) && [path, ...copies].some((name) => name.includes(wanted)))
+  .filter(
+    ({ path }, i) =>
+      i % (shards * Number(values.every)) === shard - 1 &&
+      (values.below === 'Infinity' || statSync(join(LAB, 'corpus', path)).size < Number(values.below) * 1e6),
+  )
+  .slice(Number(values.skip));
 if (values.out) mkdirSync(values.out, { recursive: true });
 
 const counts = { files: 0, same: 0, different: 0, refused: 0, crashed: 0, slow: 0, warnings: 0, megabytes: 0, seconds: 0 };
 const problems = new Map<string, { count: number; example: string }>();
+const times: { readonly path: string; readonly read: number; readonly write: number }[] = [];
 const note = (problem: string, example: string): void => {
   if (values.log) console.error(`  ${problem}`);
   const known = problems.get(problem);
@@ -45,32 +70,54 @@ const note = (problem: string, example: string): void => {
 // Also when it is stopped, as `timeout` does.
 const report = (): void => {
   console.log({ ...counts, of: documents.length, megabytes: Math.round(counts.megabytes), seconds: Math.round(counts.seconds) });
-  for (const [problem, { count, example }] of [...problems].sort((a, b) => b[1].count - a[1].count).slice(0, 60)) console.log(`${count} × ${problem}\n    ${example}`);
+  for (const [problem, { count, example }] of [...problems].sort((a, b) => b[1].count - a[1].count).slice(0, 60))
+    console.log(`${count} × ${problem}\n    ${example}`);
+  for (const what of ['read', 'write'] as const) {
+    console.log(`slowest to ${what}, in milliseconds`);
+    for (const { path, [what]: time } of times.toSorted((a, b) => b[what] - a[what]).slice(0, 20))
+      console.log(String(Math.round(time)).padStart(8), path);
+  }
 };
 process.once('SIGTERM', () => { report(); process.exit(1); });
 
 for (const { path, format, sha256, password, flags } of documents) {
-  await setImmediate();                    // lets a signal in
+  await setImmediate(); // lets a signal in
   counts.files++;
   if (values.log) console.error(`${path} (${Math.round(process.memoryUsage().rss / 1e6)} MB)`); // the last line is what a crash was about
-  const file = formats.get(format)!, start = performance.now();
+  const file = formats.get(format)!,
+    start = performance.now();
   try {
     const data = readFileSync(join(LAB, 'corpus', path));
     counts.megabytes += data.length / 1e6;
     const first = await file.read!(data, {
-      ...(password !== undefined && { password }), onWarning: ({ message, where }) => { counts.warnings++; note(`warning: ${message.replace(/\d+/g, '#')}`, `${path} ${where ?? ''}`); },
+      ...(password !== undefined && { password }),
+      onWarning: ({ message, where }) => {
+        counts.warnings++;
+        note(`warning: ${message.replace(/\d+/g, '#')}`, `${path} ${where ?? ''}`);
+      },
     });
-    counts.seconds += (performance.now() - start) / 1000;
+    const reading = performance.now() - start;
+    counts.seconds += reading / 1000;
+    let writing = 0;
     if (!values.read) {
-      const written = await file.write!(first);
-      if (values.out) writeFileSync(join(values.out, `${sha256.slice(0, 8)}-${basename(path).replace(/\.\w+$/, '')}.${file.extensions[0]}`), written);
-      const second = await file.read!(written, { onWarning: ({ message, where }) => note(`written: ${message.replace(/\d+/g, '#')}`, `${path} ${where ?? ''}`) });
+      const begun = performance.now(),
+        written = await file.write!(first);
+      writing = performance.now() - begun;
+      if (values.out)
+        writeFileSync(
+          join(values.out, `${sha256.slice(0, 8)}-${basename(path).replace(/\.\w+$/, '')}.${file.extensions[0]}`),
+          written,
+        );
+      const second = await file.read!(written, {
+        onWarning: ({ message, where }) => note(`written: ${message.replace(/\d+/g, '#')}`, `${path} ${where ?? ''}`),
+      });
       if (equal(first, second)) counts.same++;
       else {
         counts.different++;
         note(`differs at ${difference(first, second)}`, path);
       }
     }
+    times.push({ path, read: reading, write: writing });
   } catch (error) {
     if (error instanceof DocumentError) {
       counts.refused++;
@@ -81,7 +128,10 @@ for (const { path, format, sha256, password, flags } of documents) {
     }
   }
   const time = performance.now() - start;
-  if (time > 3000) { counts.slow++; note('slow', `${path} ${Math.round(time)} ms`); }
+  if (time > 3000) {
+    counts.slow++;
+    note('slow', `${path} ${Math.round(time)} ms`);
+  }
 }
 
 report();
@@ -93,7 +143,8 @@ function difference(a: unknown, b: unknown, path = ''): string {
     while (a[at] === b[at]) at++;
     return `${path.replace(/\/\d+/g, '/*')} (${at}): …${a.slice(Math.max(0, at - 40), at + 60)} → …${b.slice(Math.max(0, at - 40), at + 60)}`;
   }
-  if (typeof a !== 'object' || typeof b !== 'object' || !a || !b) return `${path.replace(/\/\d+/g, '/*')}: ${JSON.stringify(a)?.slice(0, 160)} → ${JSON.stringify(b)?.slice(0, 160)}`;
+  if (typeof a !== 'object' || typeof b !== 'object' || !a || !b)
+    return `${path.replace(/\/\d+/g, '/*')}: ${JSON.stringify(a)?.slice(0, 160)} → ${JSON.stringify(b)?.slice(0, 160)}`;
   for (const key of new Set([...Object.keys(a), ...Object.keys(b)])) {
     const left = (a as Record<string, unknown>)[key], right = (b as Record<string, unknown>)[key];
     if (!equal(left, right)) return difference(left, right, `${path}/${key}`);
@@ -107,7 +158,8 @@ function inGrids(a: Grid, b: Grid): string {
   const theirs = b.cells();
   for (const [row, column, cell] of a.cells()) {
     const { value } = theirs.next(), [otherRow, otherColumn, otherCell] = value ?? [-1, -1, undefined];
-    if (row !== otherRow || column !== otherColumn) return `/cells: ${cellName(row, column)} ${JSON.stringify(cell).slice(0, 100)} → ${cellName(otherRow, otherColumn)} ${JSON.stringify(otherCell)?.slice(0, 100)}`;
+    if (row !== otherRow || column !== otherColumn)
+      return `/cells: ${cellName(row, column)} ${JSON.stringify(cell).slice(0, 100)} → ${cellName(otherRow, otherColumn)} ${JSON.stringify(otherCell)?.slice(0, 100)}`;
     if (!equal(cell, otherCell)) return `/cell${difference(cell, otherCell)}`;
   }
   return '/cells: more';

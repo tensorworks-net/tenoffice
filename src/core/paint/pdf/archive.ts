@@ -13,7 +13,7 @@ export function outputIntent(file: PdfFile): PdfDictionary {
 type Triple = readonly [number, number, number];
 
 // How red, green and blue look, as XYZ by the light of D50; and how bright a value is (IEC 61966-2-1).
-const SRGB: readonly Triple[] = [[0.43607, 0.22249, 0.01392], [0.38515, 0.71687, 0.09708], [0.14307, 0.06061, 0.7141]];
+export const SRGB: readonly [red: Triple, green: Triple, blue: Triple] = [[0.43607, 0.22249, 0.01392], [0.38515, 0.71687, 0.09708], [0.14307, 0.06061, 0.7141]];
 const SRGB_CURVE = [2.4, 1 / 1.055, 0.055 / 1.055, 1 / 12.92, 0.04045];
 const D50: Triple = [0.9642, 1, 0.8249];
 const FROM_D65 = [1.04788, 0.02292, -0.05022, 0.02959, 0.99048, -0.01707, -0.00925, 0.01508, 0.75168]; // how eyes adapt

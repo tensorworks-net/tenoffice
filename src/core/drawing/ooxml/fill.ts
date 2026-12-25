@@ -47,13 +47,13 @@ export function writeFill(fill: Fill, context: WriteContext): XmlElement {
 // ---- insets ----
 
 // Fractions off the sides, or undefined if there are none.
-export function readInsets(element: XmlElement | undefined): Insets | undefined {
+function readInsets(element: XmlElement | undefined): Insets | undefined {
   if (!element) return undefined;
   const [left, top, right, bottom] = ['l', 't', 'r', 'b'].map((side) => fraction(attribute(element, side)) ?? 0) as [number, number, number, number];
   return left || top || right || bottom ? { left, top, right, bottom } : undefined;
 }
 
-export const writeInsets = (name: string, insets: Insets | undefined): XmlElement => xml(name, insets && {
+const writeInsets = (name: string, insets: Insets | undefined): XmlElement => xml(name, insets && {
   l: toFraction(insets.left) || undefined, t: toFraction(insets.top) || undefined, r: toFraction(insets.right) || undefined, b: toFraction(insets.bottom) || undefined,
 });
 

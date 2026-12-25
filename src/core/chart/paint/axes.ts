@@ -130,7 +130,7 @@ export function crossing({ crossesAt = 'auto' }: Axis, on: { readonly axis: Axis
     return limited(axis.reversed ? at + half : at - half);
   }
   if (scale.timeUnit) return crossesAt === 'auto' ? low : limited(scale.at(crossesAt));
-  return limited(scale.at(crossesAt === 'auto' ? Math.min(Math.max(scale.logBase ? scale.min : 0, scale.min), scale.max) : crossesAt));
+  return limited(scale.at(crossesAt === 'auto' ? usualGround(scale) : crossesAt));
 }
 
 const limited = (value: number): number => Math.min(1, Math.max(0, value));
@@ -188,10 +188,13 @@ export function spaceOf(box: Rect, lying: boolean, category: Scale, value: Scale
   };
 }
 
+// At zero, which no logarithm knows: at one. Bars of less hang from there.
+const usualGround = ({ logBase, min, max }: Scale): number => Math.min(Math.max(logBase ? 1 : 0, min), max);
+
 // The value at which the axis of categories stands.
 export function groundOf(category: Axis | undefined, value: Scale): number {
   const at = category?.crossesAt ?? 'auto';
   if (at === 'min') return value.min;
   if (at === 'max') return value.max;
-  return Math.min(Math.max(at === 'auto' ? (value.logBase ? value.min : 0) : at, value.min), value.max);
+  return at === 'auto' ? usualGround(value) : Math.min(Math.max(at, value.min), value.max);
 }

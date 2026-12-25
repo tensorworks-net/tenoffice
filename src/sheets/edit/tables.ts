@@ -11,6 +11,7 @@ import type { Sheet, SheetTable, Workbook } from '../model.ts';
 import { areaName, areaOf, intersection, parseRange, rangeName, sameName } from '../refs.ts';
 import { renameInFormula } from '../shift.ts';
 import { meets, unmerge } from './attached.ts';
+import { showRows } from './filter.ts';
 import { readFormula } from './formulas.ts';
 import { nameProblem } from './names.ts';
 import { regionOf } from './region.ts';
@@ -45,7 +46,8 @@ export function createTable(
   const filter = parseRange(sheet.filter?.range ?? '');
   const cleared: Op[] = [
     ...unmerge(index, sheet, [range]),
-    ...(filter && intersection(filter, range) ? [{ path: ['sheets', index, 'filter'], set: undefined }] : []),
+    ...(filter && intersection(filter, whole)
+      ? [{ path: ['sheets', index, 'filter'], set: undefined }, ...showRows(index, sheet, filter)] : []),
   ];
   // Names come in above, and a header alone gets a row.
   const emptied = applyAll(workbook, cleared);
@@ -192,6 +194,10 @@ export function setTotal(
 
 // ---- the rest of it ----
 
+// The rows that a table's filter hides, for when it goes: nothing would be there to show them again.
+const unfiltered = (index: number, sheet: Sheet, { table, range }: TableHere): Op[] =>
+  (Object.keys(table.filter?.columns ?? {}).length ? showRows(index, sheet, range) : []);
+
 export function toggleHeader(workbook: Workbook, selection: SheetSelection): SheetCommand {
   const { index, sheet, active } = selected(workbook, selection), here = tableAt(sheet, active);
   if (!here) return nothing(selection);
@@ -202,7 +208,7 @@ export function toggleHeader(workbook: Workbook, selection: SheetSelection): She
       ops: [
         setHeader(false), { path: tablePath(index, here, 'filter'), set: undefined },
         { path: tablePath(index, here, 'range'), set: rangeName({ ...range, top: range.top + 1 }) },
-        ...putCells(index, sheet, row),
+        ...unfiltered(index, sheet, here), ...putCells(index, sheet, row),
       ],
       selection,
     };
@@ -265,7 +271,7 @@ export function convertToRange(workbook: Workbook, selection: SheetSelection): S
     }
   }
   return chain(workbook, selection,
-    () => ({ ops: putCells(index, sheet, cells), selection }),
+    () => ({ ops: [...unfiltered(index, sheet, here), ...putCells(index, sheet, cells)], selection }),
     (book) => ({ ops: rewriteFormulas(book, (formula, at) => rewrite(formula, ({ type, text }) => {
       if (type !== 'table' && !(type === 'name' && sameName(text, table.name))) return text;
       const node = type === 'name' ? { type: 'table' as const, table: table.name, parts: [] } : parseTable(text);

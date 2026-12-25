@@ -206,6 +206,13 @@ function readAlign(cell: Attributes, paragraph: Attributes, normal: CellFont | u
   else if (turned !== undefined) result.rotation = toRotation(turned);
   const indent = length(paragraph['fo:margin-left']);
   if (indent !== undefined) result.indent = Math.round(indent / indentStep(normal, indent));
+  // The room is the same on all sides. More of it on the side that the text is at is an indent.
+  const paddings = SIDES.map((name) => length(cell[`fo:padding-${name}`] ?? cell['fo:padding'])).filter((size) => size !== undefined);
+  if (paddings.length) {
+    result.padding = Math.min(...paddings);
+    const more = (length(cell[`fo:padding-${result.horizontal === 'right' ? 'right' : 'left'}`]) ?? 0) - result.padding, steps = Math.round(more / indentStep(normal));
+    if (steps > 0) result.indent = (result.indent ?? 0) + steps;
+  }
   const reading = READING.read(paragraph['style:writing-mode']);
   if (reading) result.readingOrder = reading;
   for (const _ in result) return result;

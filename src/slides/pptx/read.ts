@@ -21,7 +21,7 @@ import { chooseAlternates, Package } from '../../core/package/opc.ts';
 import { child, elements, XmlError, type XmlElement } from '../../core/package/xml.ts';
 import { attributeNames, flag, readAttributes } from './attributes.ts';
 import { readAuthors, readComments, readNumberedComments } from './comments.ts';
-import { extension, keepLeftover } from './extra.ts';
+import { extension, keepLeftover, type Known } from './extra.ts';
 import { readEmbeddedFonts } from './fonts.ts';
 import { drawOldDiagrams } from './old-diagrams.ts';
 import { COMMENTS, HEADER_FOOTER, LAYOUT, LAYOUT_GUIDES, MASTER_GUIDES, NOTES, PRESENTATION_PART, SIZE, SLIDE, TEXT_STYLES } from './names.ts';
@@ -121,7 +121,7 @@ export function read(data: Uint8Array, options: ReadOptions = {}): Presentation 
       ...readBase(root, own, { children: { 'p:clrMap': true, 'p:sldLayoutIdLst': true, 'p:hf': true, 'p:txStyles': true }, extensions: [MASTER_GUIDES] }),
       ...readTextStyles(styles, TEXT_STYLES, own),
       ...readHeaderFooter(root),
-      ...readGuides(child(extension(root, MASTER_GUIDES), 'p15:sldGuideLst')),
+      ...readGuides(child(extension(root, MASTER_GUIDES), 'p15:sldGuideLst'), true),
     });
   }
 
@@ -267,7 +267,7 @@ export const readLayoutElement = (root: XmlElement, context: ReadContext): Omit<
   ...readBase(root, context, { attributes: attributeNames(LAYOUT), children: { 'p:hf': true }, extensions: [LAYOUT_GUIDES] }),
   ...readColorMapOverride(root),
   ...readHeaderFooter(root),
-  ...readGuides(child(extension(root, LAYOUT_GUIDES), 'p15:sldGuideLst')),
+  ...readGuides(child(extension(root, LAYOUT_GUIDES), 'p15:sldGuideLst'), true),
 });
 
 function readBase(root: XmlElement, context: ReadContext, own: Own): SlideBase {
@@ -275,7 +275,7 @@ function readBase(root: XmlElement, context: ReadContext, own: Own): SlideBase {
   const rest = chooseAlternates({ ...root, children: root.children.filter((node) => node !== content) }, UNDERSTOOD);
   const { controls, rest: unseen } = readControls(child(content, 'p:controls'), inside);
   const others = content?.children.filter((node) => typeof node !== 'object' || !('name' in node) || (node.name !== 'p:spTree' && node.name !== 'p:controls'));
-  const plain = content && chooseAlternates({ ...content, children: [...others!, ...(unseen ? [unseen] : [])] }, UNDERSTOOD);
+  const plain = content && chooseAlternates({ ...content, children: [...others!, ...rootGroup(content), ...(unseen ? [unseen] : [])] }, UNDERSTOOD);
   const background = readBackground(child(content, 'p:bg'), inside), name = content?.attributes['name'];
   const transition = child(rest, 'p:transition'), timing = child(rest, 'p:timing');
   return {
@@ -287,12 +287,22 @@ function readBase(root: XmlElement, context: ReadContext, own: Own): SlideBase {
     ...keepLeftover(plain ? { ...rest, children: [plain, ...rest.children] } : rest, {
       ...(own.attributes && { attributes: own.attributes }),
       children: {
-        'p:cSld': { attributes: ['name'], children: { 'p:bg': true } }, 'p:clrMapOvr': true, 'p:transition': true, 'p:timing': true, ...own.children,
+        'p:cSld': { attributes: ['name'], children: { 'p:bg': true, 'p:spTree': ROOT_GROUP } }, 'p:clrMapOvr': true, 'p:transition': true, 'p:timing': true, ...own.children,
         ...(own.extensions && { 'p:extLst': { extensions: own.extensions } }),
       },
     }, inside),
   };
 }
+
+// All shapes of a slide are in a group that nobody sees. It may have a name, tags and an id for working together, which are
+// kept: this is that group without the shapes.
+const ROOT_GROUP: Known = { children: {
+  'p:nvGrpSpPr': { children: { 'p:cNvPr': { attributes: ['id'] }, 'p:cNvGrpSpPr': {}, 'p:nvPr': {} } }, 'p:grpSpPr': { children: { 'a:xfrm': true } },
+} };
+const rootGroup = (content: XmlElement): readonly XmlElement[] => {
+  const tree = child(content, 'p:spTree');
+  return tree ? [{ ...tree, children: [...elements(tree)].filter(({ name }) => ['p:nvGrpSpPr', 'p:grpSpPr', 'p:extLst'].includes(name)) }] : [];
+};
 
 export function readBackground(element: XmlElement | undefined, context: ReadContext): Background | undefined {
   const blackWhite = element?.attributes['bwMode'], own = child(element, 'p:bgPr'), reference = child(element, 'p:bgRef');

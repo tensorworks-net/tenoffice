@@ -1,7 +1,7 @@
 // Where words may be divided, by Liang's method: patterns of letters with a number between each two, of which the largest
 // decides, and an odd one allows a hyphen. It is what TeX and most programs since use, so there are patterns for some
 // eighty languages. None come with the library: whoever wants hyphens hands in the patterns of the languages they need,
-// as TeX (hyph-*.tex) or LibreOffice (hyph_*.dic) have them.
+// as TeX (hyph-*.tex) or LibreOffice (hyph_*.dic) have them. core/fonts/web.ts loads them from a server as they are needed.
 //
 //   const hyphenate = hyphenation({ en: { patterns: await (await fetch('hyph-en-us.pat.txt')).text() } });
 //   layoutParagraph({ ...paragraph, hyphenate }, options);
@@ -18,18 +18,21 @@ export type Hyphenate = (word: string, language?: string) => readonly number[];
 
 const NONE: readonly number[] = [];
 
-// Dictionaries by language: 'en-US' is looked up as that, then as 'en'. One that is a function is asked for when a word in
-// that language first comes up.
-export function hyphenation(dictionaries: Readonly<Record<string, HyphenationPatterns | (() => HyphenationPatterns)>>): Hyphenate {
+// Dictionaries by language: 'sr-Latn-RS' is looked up as that, then as 'sr-Latn', then as 'sr'. One that is a function is asked
+// for when a word in that language comes up, until it has an answer.
+export function hyphenation(dictionaries: Readonly<Record<string, HyphenationPatterns | (() => HyphenationPatterns | undefined)>>): Hyphenate {
   const names = new Map(Object.keys(dictionaries).map((name) => [name.toLowerCase(), name]));
   const ready = new Map<string, (word: string) => readonly number[]>();
   return (word, language = 'en') => {
-    const full = language.toLowerCase(), name = names.get(full) ?? names.get(full.split('-')[0]!);
+    let key = language.toLowerCase();
+    while (key && !names.has(key)) key = key.slice(0, Math.max(0, key.lastIndexOf('-')));
+    const name = names.get(key);
     if (name === undefined) return NONE;
     let divide = ready.get(name);
     if (!divide) {
-      const dictionary = entryOf(dictionaries, name)!;
-      ready.set(name, (divide = hyphenator(typeof dictionary === 'function' ? dictionary() : dictionary)));
+      const dictionary = entryOf(dictionaries, name)!, patterns = typeof dictionary === 'function' ? dictionary() : dictionary;
+      if (!patterns) return NONE;
+      ready.set(name, (divide = hyphenator(patterns)));
     }
     return divide(word);
   };
@@ -83,6 +86,8 @@ interface Dictionary {
 function read({ patterns: source, exceptions: words = '', left, right }: HyphenationPatterns): Dictionary {
   const patterns = new Map<string, Uint8Array>(), exceptions = new Map<string, readonly number[]>();
   let longest = 0, leftMin: number | undefined, rightMin: number | undefined, skipNext: 'left' | 'right' | 'other' | undefined;
+  const [, leftSaid, rightSaid] = /^%\s+typesetting:\s*%\s+left:\s*(\d+)\s*%\s+right:\s*(\d+)/m.exec(source) ?? [];
+  if (leftSaid) [leftMin, rightMin] = [Number(leftSaid), Number(rightSaid)];
   for (const line of source.split(/\r?\n/)) {
     for (const word of line.replace(/%.*$/, '').split(/\s+/)) {
       if (!word) continue;

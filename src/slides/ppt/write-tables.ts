@@ -46,7 +46,7 @@ export function tableGroup(frame: TableFrame, environment: DrawingEnvironment, t
       const { fill, borders } = cellLook(table, row, column, environment), [from, to] = [atColumn(column), atColumn(lastColumn)].toSorted((a, b) => a - b) as [number, number];
       const shape: Shape = {
         type: 'shape', id: `${frame.id}:${row}:${column}`, geometry: { preset: 'rect' }, frame: { x: from, y: down[row]!, width: to - from, height: down[lastRow]! - down[row]! },
-        fill: fill ? plain(fill) : behind ?? { type: 'none' }, line: { fill: { type: 'none' } }, text: cell.text, ...(cell.body && { body: cell.body }),
+        fill: fill ? plain(fill) : behind ?? { type: 'none' }, line: { fill: { type: 'none' } }, text: cell.text, ...(cell.body && { body: cell.body }), ...(cell.listStyle && { listStyle: cell.listStyle }),
       };
       cells.push(shape);
       texts.set(shape, cellText(table, row, column, environment));

@@ -3,7 +3,7 @@
 import { isRichText } from '../../../core/text/text.ts';
 import { resolveFormat } from '../../format.ts';
 import type { CellRange, Grid } from '../../grid.ts';
-import type { Cell, CellFormat, CellValue, ColumnInfo, DataTable, RowInfo, Sheet, Workbook } from '../../model.ts';
+import type { Cell, CellFont, CellFormat, CellValue, ColumnInfo, DataTable, RowInfo, Sheet, Workbook } from '../../model.ts';
 import { parseCell, parseRange } from '../../refs.ts';
 import type { Writer } from '../../../core/ole/biff/bytes.ts';
 import { phoneticsOf } from '../../biff/phonetics.ts';
@@ -35,9 +35,9 @@ export interface CellTarget {
 
 type Entry = readonly [column: number, cell: Cell];
 
-const withPhonetics = (string: RichString, extra: string): RichString => {
+const withPhonetics = (string: RichString, extra: string, idOf: (font: CellFont) => number): RichString => {
   const phonetics = phoneticsOf(extra);
-  return phonetics ? { ...string, phonetics } : string;
+  return phonetics ? { ...string, phonetics: { ...phonetics, fontId: phonetics.font ? idOf(phonetics.font) : 0 } } : string;
 };
 
 export class CellWriter {
@@ -183,7 +183,7 @@ export class CellWriter {
         (out) => (rk === undefined ? start(out).f64(finite(value)) : start(out).u32(rk >>> 0)));
     }
     if (typeof value === 'string' || isRichText(value)) {
-      const string = this.#target.strings.number(cell.extra ? withPhonetics(this.#string(value, cell.format), cell.extra)
+      const string = this.#target.strings.number(cell.extra ? withPhonetics(this.#string(value, cell.format), cell.extra, (font) => this.#target.styles.font(font))
         : this.#string(value, cell.format));
       return records.record(RECORD.LabelSst, (out) => start(out).u32(string));
     }

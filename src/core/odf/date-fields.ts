@@ -5,7 +5,13 @@ const CODES: Readonly<Record<string, string>> = {
   datetime1: 'm/d/yyyy', datetime2: 'dddd, mmmm d, yyyy', datetime3: 'd mmmm yyyy', datetime4: 'mmmm d, yyyy', datetime5: 'dd-mmm-yy', datetime6: 'mmmm yy', datetime7: 'mmm-yy', datetime8: 'm/d/yyyy h:mm AM/PM',
   datetime9: 'm/d/yyyy h:mm:ss AM/PM', datetime10: 'hh:mm', datetime11: 'hh:mm:ss', datetime12: 'h:mm AM/PM', datetime13: 'h:mm:ss AM/PM',
 };
-export const codeOfField = (field: string): string => entryOf(CODES, field) ?? CODES['datetime1']!;
+// LibreOffice only knows these styles for them, which it shows as is usual in the language, and has odd dates for all others.
+// The last of each is the one that they are read as.
+const THEIRS: readonly (readonly [code: string, ...fields: string[]])[] = [
+  ['dd.mm.yyyy', 'datetime1'], ['dddd, d. mmmm yyyy', 'datetime2'], ['d. mmmm yyyy', 'datetime3', 'datetime6', 'datetime4'], ['d. mmm yyyy', 'datetime7', 'datetime5'], ['dd.mm.yyyy h:mAM/PM', 'datetime9', 'datetime8'],
+  ['h:m', 'datetime10'], ['h:m:s', 'datetime11'], ['h:mAM/PM', 'datetime12'], ['h:m:sAM/PM', 'datetime13'],
+];
+export const codeOfField = (field: string): string => (THEIRS.find(([, ...fields]) => fields.includes(field)) ?? THEIRS[0]!)[0];
 export const isTimeField = (field: string): boolean => /^datetime1[0-3]$/.test(field);
 
 // What a code shows, each with what it weighs if another does not show it too.
@@ -17,6 +23,8 @@ const known = Object.entries(CODES).map(([field, code]) => [field, PARTS.map(([p
 // The field most like a format code.
 export function fieldOfCode(code: string | undefined, usual = 'datetime1'): string {
   if (!code) return usual;
+  const theirs = THEIRS.find(([one]) => one === code.toLowerCase().replaceAll(/["\\]/g, '').replace('am/pm', 'AM/PM'));
+  if (theirs) return theirs.at(-1)!;
   const plain = code.split(';')[0]!.toLowerCase().replace(/\[[^\]]*\]|"[^"]*"|\\./g, ' '), own = PARTS.map(([part]) => part.test(plain));
   const distance = (parts: readonly boolean[]): number => parts.reduce((sum, value, i) => sum + (value === own[i] ? 0 : PARTS[i]![1]), 0);
   return known.reduce((best, one) => (distance(one[1]) < distance(best[1]) ? one : best))[0];

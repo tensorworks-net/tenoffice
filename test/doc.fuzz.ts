@@ -38,7 +38,7 @@ function damage(data: Uint8Array): Uint8Array {
 const files = (await corpus()).filter(({ path, format, password, flags = [] }) => format === 'doc' && path.includes(wanted) && password === undefined && !flags.includes('corrupt') && statSync(join(LAB, 'corpus', path)).size < LARGEST);
 const end = performance.now() + Number(seconds) * 1000, counts = { files: files.length, tried: 0, bytes: 0, read: 0, refused: 0, warned: 0 }, failures = new Map<string, string>();
 while (performance.now() < end && files.length) {
-  const { path } = files[random(files.length)]!, before = state, start = performance.now();
+  const { path } = files[random(files.length)]!, before = state, start = process.cpuUsage();
   let damaged: Uint8Array, warned = false, step = 'reading';
   try { damaged = damage(readFileSync(join(LAB, 'corpus', path))); } catch { continue; } // it was damaged before
   counts.tried++;
@@ -58,7 +58,7 @@ while (performance.now() < end && files.length) {
       if (!failures.has(key)) failures.set(key, `${path} state ${before}`);
     }
   }
-  const time = performance.now() - start;
+  const { user, system } = process.cpuUsage(start), time = (user + system) / 1000; // the machine may be busy with other things
   if (time > SLOW) failures.set(`slow while ${step}: ${Math.round(time)} ms`, `${path} state ${before}`);
 }
 console.log(counts);

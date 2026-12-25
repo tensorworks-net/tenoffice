@@ -12,6 +12,12 @@ import type { ReadContext, WriteContext } from './context.ts';
 
 type Attributes = Readonly<Record<string, string>>;
 
+// So many columns of a table. Word itself has no more than 63.
+export function columns(text: string | undefined): number | undefined {
+  const count = integer(text);
+  return count === undefined ? undefined : Math.max(0, Math.min(count, 1000));
+}
+
 export function integer(text: string | undefined): number | undefined {
   const number = text === undefined ? NaN : Number.parseFloat(text);
   return Number.isFinite(number) ? Math.round(number) : undefined;

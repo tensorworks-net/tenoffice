@@ -1,5 +1,6 @@
 // From the records of a drawing to our model. The application gives what only it knows, its colors, where shapes are and
 // what their text is, and may change what comes out.
+import { withBackdrop } from '../../drawing/backdrop.ts';
 import { equal } from '../../equal.ts';
 import { CONNECTORS } from '../../drawing/geometry/old-shapes.ts';
 import { isSideways } from '../../drawing/geometry/transform.ts';
@@ -8,7 +9,7 @@ import { findRecord, records, type OleRecord } from '../records.ts';
 import type { ArtPictures } from './blips.ts';
 import { readDepth } from './depth.ts';
 import type { LookContext } from './fill.ts';
-import { readFill, readImage } from './fill.ts';
+import { BACKGROUND, readFill, readImage } from './fill.ts';
 import { readGeometry } from './geometry.ts';
 import { readLine, readShadow } from './line.ts';
 import { readMetro } from './metro.ts';
@@ -139,13 +140,14 @@ function readGroup(shape: ArtShape, frame: Frame | undefined, props: ArtProps, r
   // Without inner coordinates those of the children are taken to be the page's.
   const coordinates = inner && inner.right !== inner.left && inner.bottom !== inner.top ? inner
     : { left: outer.x, top: outer.y, right: outer.x + (outer.width || 1), bottom: outer.y + (outer.height || 1) };
-  // The first may only be there to keep the room around the others (`fillGroup`).
-  const all = shape.children!, shown = known?.children.length === all.length - 1 && isRoom(all[0]!, inner) ? all.slice(1) : all, same = known?.children.length === shown.length ? known.children : [];
+  // The first may be what is behind the others (`withBackdrop`), or only keep the room around them (`fillGroup`).
+  const all = shape.children!, isBehind = known !== undefined && (withBackdrop(known) !== known.children || isRoom(all[0]!, inner));
+  const shown = isBehind && known.children.length === all.length - 1 ? all.slice(1) : all, same = known?.children.length === shown.length ? known.children : [];
   // Some writers give children the anchor that shapes on the page have, and that is where they are.
   const children = shown.flatMap((child, i) => readOne(child, childBox(child, coordinates, outer) ?? reading.host.box(child), reading, same[i]) ?? []);
   return {
     type: 'group', ...describe(shape, props, reading), ...(frame && { frame }), inner: outer,
-    ...(known?.fill && { fill: known.fill }), ...(known?.effects && { effects: known.effects }), children,
+    ...(known?.fill && { fill: known.fill }), ...(known?.effects && { effects: known.effects }), ...(known?.background && { background: known.background }), children,
   };
 }
 
@@ -174,6 +176,8 @@ function readShape(shape: ArtShape, frame: Frame | undefined, props: ArtProps, r
     type: 'shape', ...common, ...(frame && { frame: { ...unturned, ...(turned && { flipV: true }) } }), ...looks,
     ...((CONNECTORS.has(shape.type) || shape.flags.has('connector')) && { connector: reading.connector(shape) }),
     ...(shape.type === TEXT_BOX && { textBox: true }),
+    // What it is filled with otherwise stays, for tables and documents that have no such background.
+    ...(props.fillType === BACKGROUND && looks.fill && looks.fill.type !== 'none' && { backgroundFill: true }),
     ...(Object.keys(body).length && { body }),
   };
   return lettered ? toWordArt(result, shape.type, props, frame) : result;

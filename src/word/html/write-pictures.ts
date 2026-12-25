@@ -12,6 +12,7 @@ import type { RichText } from '../../core/text/text.ts';
 import type { InlineDrawing, WordDocument } from '../model.ts';
 import { drawingsIn, embedsIn } from '../walk.ts';
 import { points, written, type Css } from './write-look.ts';
+import type { WriteHtmlOptions } from './write.ts';
 
 const SHOWN = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/svg+xml', 'image/webp', 'image/avif', 'image/bmp']);
 const PIXEL = 0.75;
@@ -27,10 +28,12 @@ export class PictureWriter {
   readonly #painted = new Map<Drawing, string | undefined>();  // drawings that are no pictures
   readonly #text: (text: RichText) => XmlNode[];
   readonly #address: ((id: string, media: Media) => string) | undefined;
+  readonly #isLinked: boolean;
   missing = 0;                             // pictures for which there was only their description
+  linked = 0;                              // and that are elsewhere
 
-  constructor(document: WordDocument, isPlain: boolean, text: (text: RichText) => XmlNode[], address?: (id: string, media: Media) => string) {
-    [this.#document, this.#isPlain, this.#text, this.#address] = [document, isPlain, text, address];
+  constructor(document: WordDocument, isPlain: boolean, text: (text: RichText) => XmlNode[], { picture, linked = false }: Pick<WriteHtmlOptions, 'picture' | 'linked'> = {}) {
+    [this.#document, this.#isPlain, this.#text, this.#address, this.#isLinked] = [document, isPlain, text, picture, linked];
   }
 
   // Converts what has to be, and paints shapes and charts.
@@ -81,8 +84,11 @@ export class PictureWriter {
     if (url === undefined && image?.media !== undefined) this.missing++;
     if (url === undefined && !description) return [];
     const css: Css = this.#isPlain ? {} : { ...(drawing.frame?.rotation && image && !this.#painted.has(drawing) && { transform: `rotate(${Math.round(drawing.frame.rotation)}deg)` }), ...floating(anchor, margin) };
+    // Whoever is asked for a picture knows who is reading what, and when. Our reader and many scripts know `data-src`.
+    const isElsewhere = url !== undefined && !this.#isLinked && !this.#painted.has(drawing) && url === image?.url;
+    if (isElsewhere) this.linked++;
     return [html('img', {
-      ...(url !== undefined && { src: url }), alt: decorative ? '' : description ?? title ?? '', ...(title && title !== description && { title }),
+      ...(url !== undefined && { [isElsewhere ? 'data-src' : 'src']: url }), alt: decorative ? '' : description ?? title ?? '', ...(title && title !== description && { title }),
       ...(width > 0 && height > 0 && { width: String(Math.max(1, Math.round(width / PIXEL))), height: String(Math.max(1, Math.round(height / PIXEL))) }), ...(Object.keys(css).length && { style: written(css) }),
     })];
   }

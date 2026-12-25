@@ -2,7 +2,7 @@
 // conditions, the paragraph style with all it is based on, and the paragraph itself. The indents and tabs of a list's level
 // go in right below whatever names the list: above the paragraph's style if the paragraph does, but below what the style says
 // itself if the list comes from the style.
-import { luminance, type Rgba } from '../../core/color.ts';
+import { luminance, type Color, type Rgba } from '../../core/color.ts';
 import { entryOf } from '../../core/entries.ts';
 import { NO_LIST, type CharacterProps, type ParagraphProps } from '../../core/text/properties.ts';
 import type { ListLevel, WordDocument } from '../model.ts';
@@ -11,9 +11,9 @@ import { shadingColor } from './color.ts';
 import { styleSheet, type StyleSheet } from './styles.ts';
 
 // Where a text stands, as far as that changes its looks: in a cell, or on something dark. `resolveTable` gives those of its
-// cells. The same place has to be the same object, for what is resolved is remembered by it.
+// cells, `placeWith` that of a shape. The same place has to be the same object, for what is resolved is remembered by it.
 export interface Place {
-  readonly paragraph?: ParagraphProps;     // from the table style
+  readonly paragraph?: ParagraphProps;     // from the style of the table or shape
   readonly character?: CharacterProps;
   readonly background?: Rgba;
   readonly table?: boolean;
@@ -39,6 +39,16 @@ interface Styled {
   readonly known: WeakMap<ParagraphProps, ResolvedParagraph>;
 }
 const NOWHERE: Place = Object.freeze({});
+
+// Of a shape whose style has a color for text (`Shape.style.font`). Word takes it where neither the styles of the text nor the
+// text itself have one, so that a new shape has white text on blue (fdo83057.docx).
+const colored = new WeakMap<Color, Place>();
+export function placeWith(color: Color): Place {
+  let place = colored.get(color);
+  if (!place) colored.set(color, (place = { character: { color } }));
+  return place;
+}
+
 const styled = new WeakMap<StyleSheet, WeakMap<Place, Map<string, Styled>>>();
 
 export function resolveParagraph(document: WordDocument, props: ParagraphProps, place: Place = NOWHERE): ResolvedParagraph {

@@ -1,0 +1,20 @@
+import { expect, test } from 'vitest';
+import { richText } from '../../core/text/text.ts';
+import { createDocument } from '../create.ts';
+import { odt } from './index.ts';
+
+test('a document of OpenDocument has the lines of Writer, but as high as Word has them if it came from there', async () => {
+  const document = createDocument(richText('a'));
+  const settingsOf = async (written: typeof document) => (await odt.read!(await odt.write!(written) as Uint8Array)).settings;
+  expect(document.settings.textRules).toBeUndefined();
+  const fromWord = await settingsOf(document);
+  expect([fromWord.textRules, fromWord.plainEastAsianLines]).toEqual(['writer', undefined]);
+});
+
+test('how words are divided goes to OpenDocument and back', async () => {
+  const document = createDocument(richText('a')), hyphenation = { auto: true, zone: 24, consecutive: 3, caps: false };
+  const back = async (written: typeof document) => (await odt.read!(await odt.write!(written) as Uint8Array)).settings.hyphenation;
+  expect(await back({ ...document, settings: { ...document.settings, hyphenation } })).toEqual(hyphenation);
+  expect(await back({ ...document, settings: { ...document.settings, hyphenation: { auto: true } } })).toEqual({ auto: true });
+  expect(await back(document)).toBeUndefined();
+});

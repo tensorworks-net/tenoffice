@@ -9,7 +9,7 @@ import type { Fonts } from '../../src/core/fonts/fonts.ts';
 import type { PageEnvironment } from '../../src/core/paint/pages.ts';
 import { toPdf } from '../../src/core/paint/pdf.ts';
 import type { Page } from '../../src/core/paint/scene.ts';
-import { paperOfLibreOffice } from '../../src/sheets/layout/sizes.ts';
+import { asInLibreOffice, SCREEN } from '../../src/sheets/layout/sizes.ts';
 import type { Workbook } from '../../src/sheets/model.ts';
 import { type OpenedDocument, pagesOf } from '../documents.ts';
 import { canvas, decodeImage, fonts, fontsOf, newCanvas, paintOptions } from '../environment.ts';
@@ -26,7 +26,8 @@ interface LayOutOptions extends Pick<PageEnvironment, 'fileName' | 'now'> {
 // Not more than so many pages. Some show the file's name, and LibreOffice was given all files by the same one.
 export async function layOut(opened: OpenedDocument, most: number, { likeLibreOffice, ...more }: LayOutOptions = {}): Promise<Page[]> {
   const pages: Page[] = [], own = fontsOf(opened.document), environment = { fonts: own, fileName: `doc.${opened.format}`, ...more };
-  const paper = likeLibreOffice && opened.app === 'sheets' ? paperOfLibreOffice(opened.document as Workbook, own) : undefined;
+  const like = likeLibreOffice && opened.app === 'sheets', paper = like ? SCREEN : undefined;
+  if (like) opened = { ...opened, document: asInLibreOffice(opened.document as Workbook, own) };
   for (const page of await pagesOf(opened, { ...environment, paper } as PageEnvironment)) {
     pages.push(page);
     ofPages.set(page, own);

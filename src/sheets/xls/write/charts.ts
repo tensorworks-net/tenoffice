@@ -25,7 +25,7 @@ export function writeChartStream(
   if (chart.shapes?.length) writeChartShapes(target, chart.shapes, size, index);
   writeChart(target, chart, size, index);
   if (sheet) {
-    writeView(records, sheet.view ?? {}, palette, isActive, true);
+    writeView(records, sheet.view ?? {}, isActive, true);
     if (sheet.code) records.record(RECORD.CodeName, (out) => writeLong(out, sheet.code!));
     writeTab(records, sheet, palette);
     writeHeaderFooter(records, page);

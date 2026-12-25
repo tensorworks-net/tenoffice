@@ -30,6 +30,12 @@ describe('breaking lines', () => {
   test('any number of spaces hangs', () => expect(texts(layout('one two          three', 35))).toEqual(['one two', 'three']));
   test('a word longer than a line is broken anywhere',
     () => expect(texts(layout('ab abcdefghijk', 25))).toEqual(['ab', 'abcde', 'fghij', 'k']));
+  test('after a slash only if the word does not fit into a line of its own, in text from LibreOffice', () => {
+    const cut = (text: string, breaks?: 'unicode') => texts(layout(text, 30, { compatibility: { ...(breaks && { breaks }) } }));
+    expect(cut('a one/two', 'unicode')).toEqual(['a', 'one/', 'two']);
+    expect(cut('a on/tw', 'unicode')).toEqual(['a', 'on/tw']);
+    expect(cut('one/two')).toEqual(['one/tw', 'o']);
+  });
   test('a word of many lines fills each of them, however many letters that takes', () => {
     for (const letters of [1, 31, 32, 33, 64, 70, 200]) {
       const lines = texts(layout('x'.repeat(500), letters * 5));
@@ -130,6 +136,14 @@ describe('where lines stand', () => {
     const region = (top: number) => (top < 20 ? { spans: [{ x: 0, width: 10 }], next: 20 } : { spans: [{ x: 0, width: 100 }] });
     expect(layoutParagraph(para('one'), { fonts, width: 100, region }).lines[0]!.top).toBe(20);
   });
+  test('a word that fits into no line stays where it is, for it gains nothing below', () => {
+    const region = (top: number) => ({ spans: [{ x: top < 20 ? 40 : 0, width: top < 20 ? 60 : 100 }], ...(top < 20 && { next: 20 }) });
+    const tops = (content: Parameters<typeof para>[0]) =>
+      layoutParagraph(para(content), { fonts, width: 100, region }).lines.map(({ top }) => top);
+    expect(tops('w'.repeat(20))).toEqual([20]);
+    expect(tops('w'.repeat(22))).toEqual([0, 10]);
+    expect(tops([{ embed, style, width: 0, ascent: 1, descent: 0 }, { embed, style, width: 110, ascent: 5, descent: 0 }])[0]).toBe(0);
+  });
   test('an anchor alone is no line above a picture that has to go below', () => {
     const region = (top: number) => ({ spans: [{ x: top < 20 ? 40 : 0, width: top < 20 ? 60 : 100 }], ...(top < 20 && { next: 20 }) });
     const style = { font: { latin: 'Test' }, size: 10 } as never, anchor = { embed: { type: 'drawing' }, style };
@@ -204,6 +218,8 @@ describe('found by comparing with LibreOffice', () => {
     expect(layoutParagraph(para('a'), { fonts: tall, width: 100 }).lines[0]).toMatchObject({ height: 19 });
     const label = { text: '•', style: { ...style, size: 40 } };
     expect(layoutParagraph(para('a', { compatibility, label }), { fonts, width: 100 }).lines[0]).toMatchObject({ height: 12 });
+    expect(layoutParagraph(para('a', { compatibility: { lineHeight: 'cells' }, label }), { fonts, width: 100 }).lines[0]).toMatchObject({ height: 10 });
+    expect(layoutParagraph(para('a', { label }), { fonts, width: 100 }).lines[0]).toMatchObject({ height: 40 });
   });
   test('superscript and subscript make no line of a slide higher', () => {
     const inlines = [{ text: 'a', style }, { text: '2', style: { ...style, shift: { raise: -2.5, scale: 0.7 } } }, { text: '3', style: { ...style, shift: { raise: 3, scale: 0.7 } } }];
@@ -219,6 +235,11 @@ describe('between scripts', () => {
     expect(places(layout('日ab1日', 200, props))).toEqual([['日', 0], ['ab1', 12], ['日', 29]]);
     expect(places(layout('日1', 200, { autoSpaceLatin: true }))).toEqual([['日', 0], ['1', 10]]);
     expect(places(layout('日 a、b', 200, props))).toEqual([['日', 0], [' a', 10], ['、', 20], ['b', 30]]);
+  });
+  test('and Hangul, where that is not switched off', () => {
+    const at = (text: string, gapBesideHangul?: boolean) => places(layout(text, 200, { autoSpaceLatin: true, autoSpaceNumbers: true,
+      compatibility: { ...(gapBesideHangul !== undefined && { gapBesideHangul }) } })).at(-1)![1];
+    expect([at('한a'), at('한a', false), at('1한', false), at('日a', false)]).toEqual([12, 10, 5, 12]);
   });
   test('but not where a line is broken', () => {
     const result = layout('日日ab', 22, { autoSpaceLatin: true });
@@ -261,6 +282,10 @@ describe('labels', () => {
     expect(places(layout('a', 200,
       { indentStart: 20, indentFirst: -20, defaultTabSize: 36, label: { text: '10.10.', style } }))).toEqual([['10.10.', 0],
       ['a', 36]]);
+  });
+  test('text may follow a wide label at a distance, whatever tab stops there are', () => {
+    const start = (text: string) => places(layout('a', 200, { indentStart: 20, indentFirst: -20, label: { text, style, distance: 7 } }))[1]![1];
+    expect([start('1.'), start('10.10.')]).toEqual([20, 37]);
   });
   test('labels end or are centered where they are asked to', () => {
     expect(places(layout('a', 200, { indentStart: 20, label: { ...label, align: 'end', follow: 'space' } }))).toEqual([['1.', 10],
@@ -331,11 +356,26 @@ describe('height', () => {
     expect(lines[0]).toMatchObject({ height: 20, baseline: 16 });
     expect(lines[0]!.fragments.map(({ y, height }) => [y, height])).toEqual([[8, 10], [0, 20]]);
   });
+  test('a large bullet makes its line higher in Word and Writer only', () => {
+    const label = { text: '•', style: { ...style, size: 40 } };
+    const high = (lineHeight: 'word' | 'writer' | 'slides' | 'cells') => layout('a', 100, { label, compatibility: { lineHeight } }).height;
+    expect([high('word'), high('writer'), high('cells')]).toEqual([40, 40, 10]);
+  });
+  test('fonts of East Asia have more room, but not in Writer', () => {
+    const wide = { ...fonts, metrics: () => ({ ...fonts.metrics({ family: '', size: 10 }), wordGap: 3 }) };
+    const high = (lineHeight?: 'writer') => layoutParagraph(para('a', { compatibility: { ...(lineHeight && { lineHeight }) } }),
+      { fonts: wide, width: 100 }).height;
+    expect([high(), high('writer')]).toEqual([13, 10]);
+  });
   test('exact, at least, multiple', () => {
     expect(spaced({ exactly: 20 })).toEqual({ height: 20, baseline: 16 });
     expect(spaced({ atLeast: 15 })).toEqual({ height: 15, baseline: 13 });
     expect(spaced({ atLeast: 5 })).toEqual({ height: 10, baseline: 8 });
     expect(spaced({ multiple: 1.5 })).toEqual({ height: 15, baseline: 8 });
+  });
+  test('multiples of less than one may leave the first line as it is', () => {
+    const high = (fullFirstLine: boolean) => layout('aaa bbb', 20, { lineSpacing: { multiple: 0.5 }, compatibility: { fullFirstLine } }).lines.map(({ height, baseline }) => [height, baseline]);
+    expect([high(false), high(true)]).toEqual([[[5, 4], [5, 4]], [[10, 8], [5, 4]]]);
   });
   test('multiples do not enlarge objects, only what the text needs', () => {
     const result = layout([{ embed, style, width: 30, ascent: 40, descent: 0 }], 100, { lineSpacing: { multiple: 1.5 } });

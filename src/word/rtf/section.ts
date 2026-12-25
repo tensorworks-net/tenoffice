@@ -107,7 +107,7 @@ const CODECS: readonly Codec<RawSection>[] = [
   oneOf<RawSection, 'start'>('start', { sbkpage: 'nextPage', sbknone: 'continuous', sbkeven: 'evenPage', sbkodd: 'oddPage', sbkcol: 'nextColumn' }),
   measure('width', 'pgwsxn'), measure('height', 'pghsxn'),
   measure('marginLeft', 'marglsxn'), measure('marginRight', 'margrsxn'), measure('marginTop', 'margtsxn'), measure('marginBottom', 'margbsxn'),
-  { words: { guttersxn: (props, value = 0) => { if (value) props.gutter = value / 20; else delete props.gutter; } }, write: ({ gutter }) => `\\guttersxn${twipsOf(gutter ?? 0)}` },
+  { words: { guttersxn: (props, value = 0) => { props.gutter = value / 20; } }, write: ({ gutter }) => `\\guttersxn${twipsOf(gutter ?? 0)}` },
   measure('headerDistance', 'headery'), measure('footerDistance', 'footery'),
   flag('landscape', 'lndscpsxn'),
   flag('firstPageDiffers', 'titlepg'),

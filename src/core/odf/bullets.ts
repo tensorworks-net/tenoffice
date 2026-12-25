@@ -24,7 +24,7 @@ export function readBullet(level: XmlElement | undefined, input: Pick<OdfInput, 
   const aligned = child(place, 'style:list-level-label-alignment')?.attributes;
   const width = aligned ? -(length(aligned['fo:text-indent']) ?? 0) : length(place?.attributes['text:min-label-width']) ?? 0;
   const space = aligned ? (length(aligned['fo:margin-left']) ?? 0) - width : length(place?.attributes['text:space-before']) ?? 0;
-  const size = percent(look['fo:font-size'] ?? attributes['text:bullet-relative-size']), points = length(look['fo:font-size']);
+  const stated = look['fo:font-size'], size = percent(stated && /^[\d.]+$/.test(stated) ? `${stated}%` : stated ?? attributes['text:bullet-relative-size']), points = length(stated);
   const face = look['style:font-name'], font = familyOf(input.styles.font(face)?.attributes['svg:font-family'] ?? look['fo:font-family']) ?? face;
   const common = {
     color: look['style:use-window-font-color'] === 'true' ? 'text' as const : color(look['fo:color']),
@@ -50,7 +50,12 @@ export function readBullet(level: XmlElement | undefined, input: Pick<OdfInput, 
   return { bullet, space, width };
 }
 
-export interface LevelLook { readonly bullet: Bullet | undefined; readonly space: number; readonly width: number }
+export interface LevelLook {
+  readonly bullet: Bullet | undefined;
+  readonly space: number;
+  readonly width: number;
+  readonly textSize?: number | undefined;  // of the text beside it, for bullets with a size in points: here they have a share of that
+}
 
 // The room that a paragraph with a bullet has for it: how far that is from the edge, and the text's lines from there.
 export function roomOf({ indentStart = 0, indentFirst = 0 }: ParagraphProps = {}): { readonly space: number; readonly width: number } {
@@ -63,12 +68,12 @@ export const writeBullets = (levels: readonly LevelLook[], target: OdfTarget): s
 export const writeLevels = (name: string | undefined, levels: readonly LevelLook[], target: OdfTarget): XmlElement =>
   xml('text:list-style', { 'style:name': name }, levels.map((look, i) => writeBullet(look, i, target)));
 
-function writeBullet({ bullet = { type: 'none' }, space, width }: LevelLook, level: number, { out }: OdfTarget): XmlElement {
+function writeBullet({ bullet = { type: 'none' }, space, width, textSize = 18 }: LevelLook, level: number, { out }: OdfTarget): XmlElement {
   const { size, font, color: tint } = bullet, common = { 'text:level': level + 1 };
   const place = xml('style:list-level-properties', { 'text:space-before': toLength(space), 'text:min-label-width': toLength(width) });
   const look = xml('style:text-properties', {
     'fo:font-family': (font && out.font(font)) || undefined, 'fo:color': tint && tint !== 'text' && !('auto' in tint) ? `#${out.rgb(tint).toLowerCase()}` : undefined, 'style:use-window-font-color': tint === 'text' ? 'true' : undefined,
-    'fo:font-size': size && ('relative' in size ? toPercent(size.relative) : toLength(size.points)),
+    'fo:font-size': size && toPercent('relative' in size ? size.relative : size.points / textSize),
   });
   const link = bullet.type === 'picture' ? out.media.link(bullet.picture) : undefined;
   if (link) {

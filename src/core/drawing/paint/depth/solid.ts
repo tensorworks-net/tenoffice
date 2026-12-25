@@ -3,7 +3,7 @@
 // farthest first; the face, which hides them where it is in front, comes after them.
 import type { Rgba } from '../../../color.ts';
 import { entryOf } from '../../../entries.ts';
-import { pathBounds } from '../../../paint/bounds.ts';
+import { pointBounds } from '../../../paint/bounds.ts';
 import { solid, type GradientPaint, type Item, type Matrix, type Paint, type PathData } from '../../../paint/scene.ts';
 import { areaOf, distance, flatten, isInside, offsetPolyline, type Point, type Polyline } from '../../geometry/path.ts';
 import { dot, type Vector, type View } from './camera.ts';
@@ -17,7 +17,7 @@ interface Rim {
 }
 
 function rimsOf(outline: PathData): Rim[] {
-  const lines = flatten(outline).filter(({ points }) => points.length > 1).map((line) => ({ line, box: pathBounds(line.points.map(([x, y], i) => [i ? 'L' : 'M', x, y] as const)) }));
+  const lines = flatten(outline).filter(({ points }) => points.length > 1).map((line) => ({ line, box: pointBounds(line.points) }));
   return lines.map(({ line, box }) => {
     const [x, y] = line.points[0]!;
     const around = lines.filter((other) => other.line !== line && other.box.x <= box.x && other.box.y <= box.y && other.box.width >= box.width && other.box.height >= box.height).map((other) => other.line);
@@ -61,8 +61,9 @@ export function sidesOf(outlines: readonly PathData[], extrusion: number, view: 
 
 export const sidePath = ({ corners: [a, b, c, d] }: Side): PathData => [['M', ...a], ['L', ...b], ['L', ...c], ['L', ...d], ['Z']];
 
-// Neighbors overlap by a hair, so that nothing shines through between them.
-const SEAM = 0.4;
+// Neighbors overlap by a hair, so that nothing shines through between them; pieces of edges by more, for the outline cuts
+// off what goes beyond it.
+const SEAM = 0.4, EDGE_SEAM = 0.8;
 
 export function paintSide(side: Side, light: (normal: Vector, toward: Vector) => Lit, color: Rgba): Item {
   const { corners: [[x, y], [endX, endY], , [backX, backY]], normals, toward } = side, [start, end] = normals.map((normal) => colorIn(light(normal, toward), color)) as [Rgba, Rgba];
@@ -115,6 +116,7 @@ export function bevelItems(
   // No wider than half of what there is: of a disc or a square that is its radius, of a stroke of a letter half its width.
   const area = Math.abs(rims.reduce((sum, rim) => sum + Math.abs(areaOf(rim.line.points)) * (areaOf(rim.line.points) >= 0 === rim.side > 0 ? 1 : -1), 0));
   const all = Math.min(width, (area / length) * (1 + (4 * Math.PI * area) / length ** 2) + line / 2), wide = isLine ? line : all, profile = entryOf(PROFILES, preset) ?? PROFILES['circle']!;
+  if (!(all > 0) || !(width > 0)) return []; // a face that is only a line
   const leans = Array.from({ length: STEPS + 1 }, (_, i) => Math.atan((Math.tan((leanAt(profile, (i * wide) / STEPS / all) * Math.PI) / 180) * height) / width));
   const items = rims.flatMap(({ line: { points }, side }) => {
     const beside = (by: number): Point[] => (by ? offsetPolyline({ points, closed: true }, by * side).flatMap((command) => (command[0] === 'Z' ? [] : [command.slice(1) as unknown as Point])) : [...points]);
@@ -127,7 +129,7 @@ export function bevelItems(
         return { at: step / STEPS, color: isPlain ? colorIn(lit, color) : veil(lit, color) };
       });
       const paint: GradientPaint = { type: 'linear', from: [x, y], to: [x - nx * wide, y - ny * wide], stops };
-      return { type: 'path', path: [['M', ...outer[i]!], ['L', ...outer[next]!], ['L', ...inner[next]!], ['L', ...inner[i]!], ['Z']], fill: paint, ...(isPlain && { stroke: { paint, width: SEAM / 2, join: 'round' } }) };
+      return { type: 'path', path: [['M', ...outer[i]!], ['L', ...outer[next]!], ['L', ...inner[next]!], ['L', ...inner[i]!], ['Z']], fill: paint, ...(isPlain && { stroke: { paint, width: EDGE_SEAM, join: 'round' } }) };
     });
   });
   return isLine ? items : [{ type: 'group', items, clip: outline }];

@@ -19,12 +19,11 @@ export function addImage(shared: Pick<Shared, 'file' | 'made' | 'createCanvas' |
   // In an archive the amounts of ink have to say what color they are.
   const isVague = archive && readJpeg(data)?.components === 4 && !profileIn(data, 4);
   if (!filters.length && !isVague) {
-    const spaceOf = (channels: number): PdfValue => colors(shared, data, channels), ready = jpeg(data, spaceOf) ?? png(data, spaceOf);
+    const spaceOf = (channels: number): PdfValue => colors(shared, data, channels), ready = jpeg(data, spaceOf) ?? undamaged(() => png(data, spaceOf));
     if (ready) return file.stream(ready.dictionary, ready.data);
   }
-  let raster: Raster | undefined;
-  if (isPng(data) && !(createCanvas && profileIn(data, 3))) raster = decodePng(data);
-  else if (source && createCanvas) {       // which has applied the profile, if there is one
+  let raster = isPng(data) && !(createCanvas && profileIn(data, 3)) ? undamaged(() => decodePng(data)) : undefined;
+  if (!raster && source && createCanvas) {       // which has applied the profile, if there is one
     const { width, height } = source, context = contextOf(createCanvas(width, height));
     context.drawImage(source, 0, 0);
     raster = { width, height, data: new Uint8Array(context.getImageData(0, 0, width, height).data) };
@@ -33,6 +32,9 @@ export function addImage(shared: Pick<Shared, 'file' | 'made' | 'createCanvas' |
   filterPixels(raster.data, filters);
   return addRaster(file, raster, archive);
 }
+
+// Browsers show some pictures that are too damaged for us.
+const undamaged = <T>(read: () => T): T | undefined => { try { return read(); } catch { return undefined; } };
 
 interface Ready {
   readonly dictionary: PdfDictionary;

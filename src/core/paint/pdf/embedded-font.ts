@@ -73,7 +73,7 @@ export class EmbeddedFont {
       if (character.parts.length === 1 && character.parts[0]!.glyph === code) own.push(code);
       else made.set(code, character);
     }
-    const data = this.#subset(own, made);
+    const data = subsetOf(this.face, own, made);        // without it, the text is still there to be found
     // Six letters tell subsets of the same font apart.
     const mark = crc32(data ?? new Uint8Array()).toString(26).padStart(6, '0').slice(-6).replace(/./g, (digit) => String.fromCharCode(65 + parseInt(digit, 26)));
     const fontName = name(`${mark}+${names.postscript || 'Font'}`);
@@ -100,16 +100,6 @@ export class EmbeddedFont {
     }, this.ref);
   }
 
-  // Undefined for a font of a document that is too damaged. Its text can still be found.
-  #subset(glyphs: readonly number[], made: ReadonlyMap<number, MadeGlyph>): Uint8Array | undefined {
-    try {
-      return this.face.subset(glyphs, made);
-    } catch (error) {
-      if (error instanceof FontError) return undefined;
-      throw error;
-    }
-  }
-
   // The first of a row of codes, and the widths from there on.
   #widths(characters: readonly Coded[]): PdfValue {
     const widths: (number | number[])[] = [];
@@ -120,6 +110,16 @@ export class EmbeddedFont {
       next = code + 1;
     }
     return raw(`[${widths.map((value) => (typeof value === 'number' ? value : `[${value.map(number).join(' ')}]`)).join(' ')}]`);
+  }
+}
+
+// Undefined for a font that is too damaged, as those in documents may be.
+export function subsetOf(face: FontFace, glyphs: readonly number[], made?: ReadonlyMap<number, MadeGlyph>): Uint8Array | undefined {
+  try {
+    return face.subset(glyphs, made);
+  } catch (error) {
+    if (error instanceof FontError) return undefined;
+    throw error;
   }
 }
 

@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import type { Op } from '../../core/document/op.ts';
+import { carryOver } from '../../core/edit/carry-over.ts';
 import { formatOf, internFormat } from '../format.ts';
 import type { GridEdit } from '../grid.ts';
 import type { Sheet, SheetDrawing, Workbook } from '../model.ts';
@@ -305,9 +306,10 @@ test('the selection stays on its cells', () => {
 });
 
 test('a document that is only typed in is the canonical one, and nothing is made for it', () => {
-  const book = workbook([sheet('S', { A1: '=A9' })]), [me] = people(book);
+  const conditions = [{ ranges: 'A1:A5', priority: 1, rule: { type: 'formula', formulas: ['A9'] } }] as const;
+  const book = workbook([sheet('S', { A1: '=A9' }, { conditions })]), [me] = people(book);
   me!.commit([put({ B1: 1 })]);
-  expect(me!.document.sheets[0]!.grid.cell(0, 0)).toBe(book.sheets[0]!.grid.cell(0, 0));
+  expect(me!.document.sheets[0]!.conditions).toBe(conditions);
 });
 
 test('references that make no sense are #REF!', () => {
@@ -350,4 +352,44 @@ test('names that mean something in JavaScript mean nothing here', () => {
   const { drawings, ...rest } = sync(ann!, bob!).sheets[0]!;
   expect(drawings![0]).toMatchObject({ anchor: { from: { cell: 'A3' }, to: { cell: 'C6' } }, constructor: { name: 'A2' } });
   expect(rest).toMatchObject({ constructor: { name: { text: 'A3' } } });
+});
+
+describe('changes of strangers', () => {
+  const cell = (parts: unknown): object => ({ object: '/sheets#0/grid', cells: [[[0, 0], [0, 0], parts]] });
+  test.each<[string, object]>([
+    ['something else instead of all sheets', { object: '', key: 'sheets', set: 5 }],
+    ['a sheet without a grid', { object: '/sheets', after: null, before: [0, 0], insert: [{ id: 'x', name: 'X' }] }],
+    ['a sheet with cells outside of it', { object: '/sheets', after: null, before: [0, 0], insert: [{ id: 'x', name: 'X', grid: { cells: [[-1, 0, {}]] } }] }],
+    ['a grid that is none', { object: '/sheets#0', key: 'grid', set: {} }],
+    ['the inside of a grid', { object: '/sheets#0/grid/used', key: 'top', set: 1 }],
+    ['a name that is none', { object: '/sheets#0', key: 'name', set: 5 }],
+    ['a formula that is none', cell({ content: { formula: 5 } })],
+    ['a cell that is none', cell({ content: [1] })],
+    ['a cell of a row after the last', { object: '/sheets#0/grid', cells: [[[0, 2 ** 20], [0, 0], { content: { value: 1 } }]] }],
+    ['more rows than there can be', { object: '/sheets#0/grid/rows', after: null, before: [0, 0], add: 2 ** 40 }],
+  ])('%s', (_, op) => {
+    const book = workbook([sheet('S', { A1: 1 })]), [me] = people(book);
+    const { ops, refused } = me!.merge([{ client: 9, seq: 1, start: 1, time: 1, after: {}, ops: [op as never] }]);
+    expect([ops, refused]).toEqual([[], [{ change: expect.anything(), reason: expect.any(String) }]]);
+    expect(me!.document).toBe(book);
+  });
+});
+
+test('nothing is put into a grid but by its own edits', () => {
+  const book = workbook([sheet('S', { A1: 1 })]), [me] = people(book);
+  expect(() => me!.commit([{ path: ['sheets', 0, 'grid', 'foo'], at: 0, remove: 0, insert: [1] }])).toThrow(TypeError);
+  expect(me!.document.sheets[0]!.grid).toBe(book.sheets[0]!.grid);
+});
+
+test('who was away while the history was shortened brings over what they did, references too', () => {
+  const book = workbook([sheet('S', { A1: '=A5', A5: 5 })]), epoch = 100;
+  const [ann, bob] = [new SharedWorkbook(book, { client: 1, epoch }), new SharedWorkbook(book, { client: 2, epoch })];
+  ann.commit(structural(book, { insert: 'rows', at: 0, count: 1 }));
+  bob.commit([put({ B5: 7, C1: '=A5+B5' })]);
+  const [now, fresh] = [3, 4].map((client) => new SharedWorkbook(ann.document, { client, epoch: 101 })) as [SharedWorkbook, SharedWorkbook];
+  now.commit(structural(now.document, { insert: 'rows', at: 0, count: 1 }));
+  const { change, refused } = carryOver(bob.changes(), ann, fresh);
+  expect(refused).toEqual([]);
+  now.merge([change]);
+  expect(cells(now.document)).toEqual({ A3: '=A7', A7: 5, B7: 7, C3: '=A7+B7' });
 });

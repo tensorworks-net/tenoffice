@@ -1,7 +1,7 @@
 // Text on a canvas, as wide as layout found it to be. The fonts here and there are normally the same, and then the
 // glyphs only have to be drawn; when they are not, they are stretched sideways, which keeps ligatures and joined
 // scripts whole.
-import type { Fonts } from '../../fonts/fonts.ts';
+import { cssFamilies, type FontNames } from '../../fonts/css.ts';
 import type { Font, Paint, TextItem } from '../scene.ts';
 import { type Context, type Painter, setStroke } from './painter.ts';
 import { styleOf, withMask } from './style.ts';
@@ -45,8 +45,8 @@ interface Glyphs {
 const NEARLY = 0.001;
 
 // Sets the font and all that goes with it on the context.
-function place(context: Context, { text, font, width, rtl, spacing = 0, wordSpacing = 0, scale = 1, features = [], language }: TextItem, fonts?: Pick<Fonts, 'resolve'>): Glyphs {
-  context.font = cssFont(font, fonts);
+function place(context: Context, { text, font, width, rtl, spacing = 0, wordSpacing = 0, scale = 1, features = [], language }: TextItem, fonts?: FontNames): Glyphs {
+  context.font = cssFont(font, fonts, text);
   context.textAlign = 'left';
   context.textBaseline = 'alphabetic';
   context.direction = rtl ? 'rtl' : 'ltr';
@@ -86,7 +86,5 @@ function spread(context: Context, text: string, width: number, spacing: number, 
   return { natural, pieces: placed.map(({ text, before, after }) => ({ text, x: rtl ? natural - after : before })) };
 }
 
-const quoted = (family: string): string => `"${family.replace(/["\\]/g, '\\$&')}"`;
-
-export const cssFont = ({ family, size, bold, italic }: Font, fonts?: Pick<Fonts, 'resolve'>): string =>
-  `${italic ? 'italic ' : ''}${bold ? 'bold ' : ''}${size}px ${quoted(fonts?.resolve(family) ?? family)}, sans-serif`;
+export const cssFont = (font: Font, fonts?: FontNames, text = ''): string =>
+  `${font.italic ? 'italic ' : ''}${font.bold ? 'bold ' : ''}${font.size}px ${cssFamilies(text, font, fonts)}, sans-serif`;

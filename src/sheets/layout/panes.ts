@@ -4,6 +4,7 @@
 import type { Rect } from '../../core/paint/scene.ts';
 import type { CellRange } from '../grid.ts';
 import type { Sheet, Workbook } from '../model.ts';
+import { parseCell } from '../refs.ts';
 import type { SheetEnvironment } from './environment.ts';
 import { columnAt, geometryOf, rangeRect, type SheetGeometry } from './geometry.ts';
 import { headingSizes, outlineSize } from './headings.ts';
@@ -45,7 +46,11 @@ export interface SheetWindow {
   readonly divider: { readonly x?: number; readonly y?: number }; // the lines between panes
 }
 
-export function windowOf(workbook: Workbook, index: number, scroll: Scroll, { width, height, zoom = 1 }: WindowSize, environment: SheetEnvironment): SheetWindow {
+const A1 = { row: 0, column: 0 };
+
+export function windowOf(
+  workbook: Workbook, index: number, scroll: Scroll, { width, height, zoom = 1 }: WindowSize, environment: SheetEnvironment,
+): SheetWindow {
   const sheet = workbook.sheets[index]!, { view = {} } = sheet, geometry = geometryOf(workbook, sheet, environment.fonts);
   const { rows, columns, rtl } = geometry;
   const { split } = view, frozenRows = split ? 0 : view.frozenRows ?? 0, frozenColumns = split ? 0 : view.frozenColumns ?? 0;
@@ -53,8 +58,8 @@ export function windowOf(workbook: Workbook, index: number, scroll: Scroll, { wi
   if (frozenRows) measureRows(workbook, index, geometry, scroll.paneRow ?? 0, frozenRows - 1, environment);
 
   // The rows that will be seen get their heights now, which may bring more of them into sight, or fewer.
-  const firstFrozen = Math.min(scroll.paneRow ?? cellRow(view.topLeft), frozenRows);
-  const firstColumn = Math.min(scroll.paneColumn ?? cellColumn(view.topLeft), frozenColumns);
+  const home = parseCell(view.topLeft ?? '') ?? A1, paneRow = scroll.paneRow ?? home.row, paneColumn = scroll.paneColumn ?? home.column;
+  const firstFrozen = Math.min(paneRow, frozenRows), firstColumn = Math.min(paneColumn, frozenColumns);
   const row = Math.max(scroll.row, frozenRows), column = Math.max(scroll.column, frozenColumns);
   const heads = view.headings === false ? { width: 0, height: 0 } : sizesAt(workbook, geometry, environment, row, height / zoom);
   const headings = { width: heads.width * zoom, height: heads.height * zoom };
@@ -78,10 +83,10 @@ export function windowOf(workbook: Workbook, index: number, scroll: Scroll, { wi
     return { first, last: Math.min(limit, columns.at(from + size / zoom)), from };
   };
 
-  const upper = down > 0 ? stretchDown(split ? scroll.paneRow ?? cellRow(view.topLeft) : firstFrozen, 0, down, split ? Infinity : frozenRows - 1) : undefined;
+  const upper = down > 0 ? stretchDown(split ? paneRow : firstFrozen, 0, down, split ? Infinity : frozenRows - 1) : undefined;
   const lower = stretchDown(row, scroll.dy ?? 0, room.height - down);
   const before = across > 0
-    ? stretchAcross(split ? scroll.paneColumn ?? cellColumn(view.topLeft) : firstColumn, 0, across, split ? Infinity : frozenColumns - 1) : undefined;
+    ? stretchAcross(split ? paneColumn : firstColumn, 0, across, split ? Infinity : frozenColumns - 1) : undefined;
   const after = stretchAcross(column, scroll.dx ?? 0, room.width - across);
 
   const pane = (name: PaneName, r: typeof lower, c: typeof after, x: number, y: number, w: number, h: number): Pane => ({
@@ -99,8 +104,6 @@ export function windowOf(workbook: Workbook, index: number, scroll: Scroll, { wi
   };
 }
 
-const cellRow = (cell: string | undefined): number => Math.max(0, Number(/\d+$/.exec(cell ?? '')?.[0] ?? 1) - 1);
-const cellColumn = (cell: string | undefined): number => [.../^[A-Z]+/i.exec(cell ?? '')?.[0].toUpperCase() ?? 'A'].reduce((sum, letter) => sum * 26 + letter.charCodeAt(0) - 64, 0) - 1;
 
 const sizesAt = (workbook: Workbook, geometry: SheetGeometry, { fonts }: SheetEnvironment, row: number, height: number) =>
   headingSizes(workbook, fonts, geometry.rows.at(geometry.rows.start(row) + height));

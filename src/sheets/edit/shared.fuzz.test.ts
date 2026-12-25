@@ -5,6 +5,7 @@
 import { expect, test } from 'vitest';
 import { applyAll, type Op } from '../../core/document/op.ts';
 import type { ChangeOp } from '../../core/edit/change.ts';
+import { strangers } from '../../core/edit/testing.ts';
 import { MAX_COLUMNS, MAX_ROWS, type GridEdit } from '../grid.ts';
 import { internFormat } from '../format.ts';
 import type { Cell, Sheet, Workbook } from '../model.ts';
@@ -233,6 +234,29 @@ function withoutReferences(book: Workbook): Workbook {
 }
 
 const same = (book: Workbook): Workbook => book;
+
+// Nobody can tell from a change that a table has a column without a name. Then a command may find itself unable to do what
+// it is asked for, but the workbook is the same for all, and what can be done in it still can.
+function commandIfAny(book: Workbook, dice: Dice): Op[] {
+  try {
+    const ops = randomCommand(book, dice);
+    applyAll(book, ops);
+    return ops;
+  } catch {
+    return [];
+  }
+}
+
+test(`${RUNS} random sessions with changes that come damaged`, () => {
+  for (let seed = FIRST; seed < FIRST + RUNS; seed++) {
+    strangers({
+      dice: random(seed),
+      make: (client) => new SharedWorkbook(START, client),
+      edit: commandIfAny,
+      same: (actual, wanted, where) => expect(plain(actual as Workbook), `seed ${seed}, ${where}`).toEqual(plain(wanted as Workbook)),
+    });
+  }
+}, 2_000 * RUNS);
 
 test(`${RUNS} random sessions converge`, () => {
   const start = plain(START);

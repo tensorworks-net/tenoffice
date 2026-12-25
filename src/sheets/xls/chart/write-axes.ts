@@ -3,9 +3,8 @@ import type { Axis, ChartLook, ChartTitle, Wall } from '../../../core/chart/mode
 import type { ShapeLook } from '../../../core/drawing/model.ts';
 import type { Automatic } from '../../../core/chart/paint/automatic.ts';
 import type { StyleTable } from '../write/styles.ts';
-import { DISPLAY_UNITS, LABELS, LINES, TICKS, TIME_UNITS } from '../../../core/ole/chart/axes.ts';
-import { C } from '../../../core/ole/chart/records.ts';
-import { UNITS } from '../../../core/ole/chart/titles.ts';
+import { countOf, DISPLAY_UNITS, LABELS, LINES, TICKS, TIME_UNITS } from '../../../core/ole/chart/axes.ts';
+import { C, UNITS } from '../../../core/ole/chart/records.ts';
 import { over, rgbNumber, spelled, turnOf, writeArea, writeLine, writeNode } from './write-looks.ts';
 import { chartFont, writeText, type TextTarget } from './write-titles.ts';
 
@@ -87,15 +86,16 @@ function writeCategories({ records }: AxisTarget, axis: Axis, kind: number, othe
   const isBetween = other?.betweenCategories !== false, isDate = type === 'date';
   const whole = (value = 0): number => Math.max(0, Math.min(0xffff, Math.round(value)));
   const every = (value: number): number => Math.max(1, Math.min(31999, Math.round(value)));
+  const dated = (value: number | undefined): number | undefined => (value !== undefined && isDate ? countOf(value, baseTimeUnit) : value);
   records.record(C.CatSerRange, (out) => {
     out.u16(kind === 2 ? 0 : every(cross === undefined ? 1 : isDate ? cross - (min ?? 0) + 1 : cross)).u16(every(labelEvery ?? 1))
       .u16(every(tickEvery)).u16((isBetween ? 1 : 0) | (at === 'max' ? 2 : 0) | (reversed ? 4 : 0));
   });
   if (kind === 2) return;
   records.record(C.AxcExt, (out) => {
-    out.u16(whole(min)).u16(whole(max)).u16(whole(majorUnit ?? 1)).u16(TIME_UNITS.indexOf(majorTimeUnit))
+    out.u16(whole(dated(min))).u16(whole(dated(max))).u16(whole(majorUnit ?? 1)).u16(TIME_UNITS.indexOf(majorTimeUnit))
       .u16(whole(minorUnit ?? 1)).u16(TIME_UNITS.indexOf(minorTimeUnit));
-    out.u16(TIME_UNITS.indexOf(baseTimeUnit ?? 'days')).u16(whole(cross));
+    out.u16(TIME_UNITS.indexOf(baseTimeUnit ?? 'days')).u16(whole(dated(cross)));
     out.u16((min === undefined ? 1 : 0) | (max === undefined ? 2 : 0) | (majorUnit === undefined ? 4 : 0)
       | (minorUnit === undefined ? 8 : 0) | (isDate ? 0x10 : 0) | (baseTimeUnit ? 0 : 0x20) | (cross === undefined ? 0x40 : 0)
       | (auto ? 0x80 : 0));

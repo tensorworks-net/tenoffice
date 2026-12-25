@@ -6,12 +6,14 @@ import { readZip, writeZip } from '../../core/package/zip.ts';
 import { richText } from '../../core/text/text.ts';
 import type { Chart } from '../../core/chart/model.ts';
 import { createSheet, createWorkbook } from '../create.ts';
+import { phoneticsOf } from '../biff/phonetics.ts';
 import { GridBuilder } from '../grid.ts';
 import type { Cell, RowInfo, Sheet, SheetDrawing, Workbook } from '../model.ts';
 import { xlsm, xlsx } from './index.ts';
 import { writePackage } from './write.ts';
 
-const MAIN = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"';
+const MAIN =
+  'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"';
 const TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml';
 
 interface Parts {
@@ -24,7 +26,11 @@ interface Parts {
 
 function pack({ sheet = '<sheetData/>', styles, strings, workbook = '', more }: Parts): Uint8Array {
   const file = new Package();
-  file.set('/xl/workbook.xml', `${TYPE}.sheet.main+xml`, `<workbook ${MAIN}><sheets><sheet name="One" sheetId="1" r:id="rId1"/></sheets>${workbook}</workbook>`);
+  file.set(
+    '/xl/workbook.xml',
+    `${TYPE}.sheet.main+xml`,
+    `<workbook ${MAIN}><sheets><sheet name="One" sheetId="1" r:id="rId1"/></sheets>${workbook}</workbook>`,
+  );
   file.set('/xl/worksheets/sheet1.xml', `${TYPE}.worksheet+xml`, `<worksheet ${MAIN}>${sheet}</worksheet>`);
   file.relate('', 'officeDocument', '/xl/workbook.xml');
   file.relate('/xl/workbook.xml', 'worksheet', '/xl/worksheets/sheet1.xml');
@@ -39,17 +45,22 @@ function pack({ sheet = '<sheetData/>', styles, strings, workbook = '', more }: 
 
 const read = async (parts: Parts): Promise<Workbook> => xlsx.read!(pack(parts));
 const again = async (workbook: Workbook): Promise<Workbook> => xlsx.read!(await xlsx.write!(workbook));
-const partOf = async (workbook: Workbook, part: string, format = xlsx): Promise<string> => decodeXml(Package.read(await format.write!(workbook)).data(part) ?? new Uint8Array());
+const partOf = async (workbook: Workbook, part: string, format = xlsx): Promise<string> =>
+  decodeXml(Package.read(await format.write!(workbook)).data(part) ?? new Uint8Array());
 const withGrid = (fill: (grid: GridBuilder) => void, rest: Partial<Sheet> = {}): Workbook => {
   const grid = new GridBuilder();
   fill(grid);
   return createWorkbook({ sheets: [{ ...rest, name: 'One', grid: grid.build() }] });
 };
-const cells = (sheet: Sheet): (readonly [number, number, Cell])[] => [...sheet.grid.cells()].map(([row, column, cell]) => [row, column, cell]);
-const rows = (sheet: Sheet): (readonly [number, number, RowInfo])[] => [...sheet.grid.rows()].map(([at, count, info]) => [at, count, info]);
+const cells = (sheet: Sheet): (readonly [number, number, Cell])[] =>
+  [...sheet.grid.cells()].map(([row, column, cell]) => [row, column, cell]);
+const rows = (sheet: Sheet): (readonly [number, number, RowInfo])[] =>
+  [...sheet.grid.rows()].map(([at, count, info]) => [at, count, info]);
 
 test('cells of every type', async () => {
-  const { sheets: [sheet] } = await read({
+  const {
+    sheets: [sheet],
+  } = await read({
     strings: `<sst ${MAIN}><si><t>shared</t></si><si><r><t>a</t></r><r><rPr><b/></rPr><t>b</t></r></si></sst>`,
     sheet: `<sheetData><row r="2"><c r="A2"><v>1.5</v></c><c r="B2" t="s"><v>0</v></c><c r="C2" t="b"><v>1</v></c><c r="D2" t="e"><v>#N/A</v></c>
       <c r="E2" t="inlineStr"><is><t>inline</t></is></c><c r="F2" t="str"><f>A1&amp;"x"</f><v>x_x000D_</v></c><c r="G2" t="d"><v>2024-01-02</v></c></row></sheetData>`,
@@ -61,27 +72,52 @@ test('cells of every type', async () => {
 });
 
 test('cells and rows without places come after those before them', async () => {
-  const { sheets: [sheet] } = await read({ sheet: '<sheetData><row><c><v>1</v></c><c><v>2</v></c></row><row r="5"><c r="C5"><v>3</v></c><c><v>4</v></c></row><row><c><v>5</v></c></row></sheetData>' });
-  expect(cells(sheet!).map(([row, column, { value }]) => [row, column, value])).toEqual([[0, 0, 1], [0, 1, 2], [4, 2, 3], [4, 3, 4], [5, 0, 5]]);
+  const {
+    sheets: [sheet],
+  } = await read({
+    sheet:
+      '<sheetData><row><c><v>1</v></c><c><v>2</v></c></row><row r="5"><c r="C5"><v>3</v></c><c><v>4</v></c></row><row><c><v>5</v></c></row></sheetData>',
+  });
+  expect(cells(sheet!).map(([row, column, { value }]) => [row, column, value])).toEqual([
+    [0, 0, 1],
+    [0, 1, 2],
+    [4, 2, 3],
+    [4, 3, 4],
+    [5, 0, 5],
+  ]);
 });
 
 test('a place that is none is passed over', async () => {
-  const { sheets: [sheet] } = await read({ sheet: '<sheetData><row r="2"><c r="1_2"><v>1</v></c><c r="4_2"><v>2</v></c></row></sheetData>' });
+  const {
+    sheets: [sheet],
+  } = await read({ sheet: '<sheetData><row r="2"><c r="1_2"><v>1</v></c><c r="4_2"><v>2</v></c></row></sheetData>' });
   expect(cells(sheet!).map(([row, column]) => [row, column])).toEqual([[1, 0], [1, 1]]);
 });
 
 test('in a sheet that hides its rows, those that the file has show', async () => {
-  const { sheets: [sheet] } = await read({ sheet: '<sheetFormatPr defaultRowHeight="15" zeroHeight="1"/><sheetData><row r="2"/><row r="3"><c r="A3"><v>1</v></c></row><row r="5" hidden="1"/></sheetData>' });
+  const {
+    sheets: [sheet],
+  } = await read({
+    sheet:
+      '<sheetFormatPr defaultRowHeight="15" zeroHeight="1"/><sheetData><row r="2"/><row r="3"><c r="A3"><v>1</v></c></row><row r="5" hidden="1"/></sheetData>',
+  });
   expect([...sheet!.grid.rows()]).toEqual([[1, 2, {}], [4, 1, { hidden: true }]]);
 });
 
 test('a cell that comes again without anything in it leaves what is there', async () => {
-  const { sheets: [sheet] } = await read({ sheet: '<sheetData><row r="1"><c r="A1"><v>1</v></c><c r="B1"/><c r="A1"/><c r="A1"/></row></sheetData>' });
+  const {
+    sheets: [sheet],
+  } = await read({ sheet: '<sheetData><row r="1"><c r="A1"><v>1</v></c><c r="B1"/><c r="A1"/><c r="A1"/></row></sheetData>' });
   expect(cells(sheet!)).toEqual([[0, 0, { value: 1 }]]);
 });
 
 test('a shared formula is each cell\'s own, also if the one it is shared from comes later', async () => {
-  const { sheets: [sheet] } = await read({ sheet: '<sheetData><row r="1"><c r="B1"><f t="shared" si="0"/></c></row><row r="2"><c r="B2"><f t="shared" si="0" ref="B1:B3">A2*$C$1</f></c></row><row r="3"><c r="B3"><f t="shared" si="0"/></c></row></sheetData>' });
+  const {
+    sheets: [sheet],
+  } = await read({
+    sheet:
+      '<sheetData><row r="1"><c r="B1"><f t="shared" si="0"/></c></row><row r="2"><c r="B2"><f t="shared" si="0" ref="B1:B3">A2*$C$1</f></c></row><row r="3"><c r="B3"><f t="shared" si="0"/></c></row></sheetData>',
+  });
   expect(cells(sheet!).map(([, , { formula }]) => formula)).toEqual(['A1*$C$1', 'A2*$C$1', 'A3*$C$1']);
 });
 
@@ -100,78 +136,163 @@ test('control characters and what looks like their escape survive', async () => 
 });
 
 test('numbers that no file can hold become an error', async () => {
-  expect((await again(withGrid((grid) => grid.cell(0, 0, { value: Infinity })))).sheets[0]!.grid.cell(0, 0)?.value).toEqual({ error: '#NUM!' });
+  expect((await again(withGrid((grid) => grid.cell(0, 0, { value: Infinity })))).sheets[0]!.grid.cell(0, 0)?.value).toEqual({
+    error: '#NUM!',
+  });
 });
 
 test('an array formula that spills says so in the metadata', async () => {
   const book = withGrid((grid) => grid.cell(0, 0, { formula: 'SEQUENCE(3)', array: 'A1:A3', dynamic: true, value: 1 }));
-  expect((await again(book)).sheets[0]!.grid.cell(0, 0)).toEqual({ formula: 'SEQUENCE(3)', array: 'A1:A3', dynamic: true, value: 1 });
+  expect((await again(book)).sheets[0]!.grid.cell(0, 0)).toEqual({
+    formula: 'SEQUENCE(3)', array: 'A1:A3', dynamic: true, value: 1,
+  });
   expect(await partOf(book, '/xl/metadata.xml')).toContain('XLDAPR');
 });
 
 test('half of a pair of characters survives', async () => {
-  expect((await again(withGrid((grid) => grid.cell(0, 0, { value: 'a\ud801 \ud801\udc05 \udc05' })))).sheets[0]!.grid.cell(0, 0)?.value).toBe('a\ud801 \ud801\udc05 \udc05');
+  expect(
+    (await again(withGrid((grid) => grid.cell(0, 0, { value: 'a\ud801 \ud801\udc05 \udc05' })))).sheets[0]!.grid.cell(0, 0)
+      ?.value,
+  ).toBe('a\ud801 \ud801\udc05 \udc05');
 });
 
 // Rich values, of which cells have the numbers. `values` and `structures` are what is in the parts.
-const RICH = 'http://schemas.microsoft.com/office/2017/06/relationships/', RELATIONS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
-const withRichValues = (count: number, values: string, structures: string, more: (part: (name: string, type: string, text: string) => string, file: Package) => void = () => undefined) => (file: Package): void => {
-  const xlrd = 'xmlns="http://schemas.microsoft.com/office/spreadsheetml/2017/richdata"', each = (make: (i: number) => string): string => Array.from({ length: count }, (_, i) => make(i)).join('');
-  const part = (name: string, type: string, text: string): string => {
-    file.set(`/xl/${name}.xml`, `application/vnd.ms-excel.${type.toLowerCase()}+xml`, text);
-    file.relate('/xl/workbook.xml', type, `/xl/${name}.xml`, { uri: `${RICH}${type}` });
-    return `/xl/${name}.xml`;
+const RICH = 'http://schemas.microsoft.com/office/2017/06/relationships/',
+  RELATIONS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+const withRichValues =
+  (
+    count: number, values: string, structures: string,
+    more: (part: (name: string, type: string, text: string) => string, file: Package) => void = () => undefined,
+  ) =>
+  (file: Package): void => {
+    const xlrd = 'xmlns="http://schemas.microsoft.com/office/spreadsheetml/2017/richdata"',
+      each = (make: (i: number) => string): string => Array.from({ length: count }, (_, i) => make(i)).join('');
+    const part = (name: string, type: string, text: string): string => {
+      file.set(`/xl/${name}.xml`, `application/vnd.ms-excel.${type.toLowerCase()}+xml`, text);
+      file.relate('/xl/workbook.xml', type, `/xl/${name}.xml`, { uri: `${RICH}${type}` });
+      return `/xl/${name}.xml`;
+    };
+    file.set(
+      '/xl/metadata.xml',
+      `${TYPE}.sheetMetadata+xml`,
+      `<metadata ${MAIN} xmlns:xlrd="http://schemas.microsoft.com/office/spreadsheetml/2017/richdata"><metadataTypes count="1"><metadataType name="XLRICHVALUE"/></metadataTypes>
+    <futureMetadata name="XLRICHVALUE" count="${count}">${each((i) => `<bk><extLst><ext uri="{3e2802c4-a4d2-4d8b-9148-e3be6c30e623}"><xlrd:rvb i="${i}"/></ext></extLst></bk>`)}</futureMetadata><valueMetadata count="${count}">${each((i) => `<bk><rc t="1" v="${i}"/></bk>`)}</valueMetadata></metadata>`,
+    );
+    file.relate('/xl/workbook.xml', 'sheetMetadata', '/xl/metadata.xml');
+    part('richData/rdrichvalue', 'rdRichValue', `<rvData ${xlrd} count="${count}">${values}</rvData>`);
+    part('richData/rdrichvaluestructure', 'rdRichValueStructure', `<rvStructures ${xlrd}>${structures}</rvStructures>`);
+    more(part, file);
   };
-  file.set('/xl/metadata.xml', `${TYPE}.sheetMetadata+xml`, `<metadata ${MAIN} xmlns:xlrd="http://schemas.microsoft.com/office/spreadsheetml/2017/richdata"><metadataTypes count="1"><metadataType name="XLRICHVALUE"/></metadataTypes>
-    <futureMetadata name="XLRICHVALUE" count="${count}">${each((i) => `<bk><extLst><ext uri="{3e2802c4-a4d2-4d8b-9148-e3be6c30e623}"><xlrd:rvb i="${i}"/></ext></extLst></bk>`)}</futureMetadata><valueMetadata count="${count}">${each((i) => `<bk><rc t="1" v="${i}"/></bk>`)}</valueMetadata></metadata>`);
-  file.relate('/xl/workbook.xml', 'sheetMetadata', '/xl/metadata.xml');
-  part('richData/rdrichvalue', 'rdRichValue', `<rvData ${xlrd} count="${count}">${values}</rvData>`);
-  part('richData/rdrichvaluestructure', 'rdRichValueStructure', `<rvStructures ${xlrd}>${structures}</rvStructures>`);
-  more(part, file);
-};
 
 test('errors of newer functions are found beside the cell, and stay so', async () => {
   const book = await read({
-    sheet: '<sheetData><row><c t="e" vm="1"><f>_xlfn.SEQUENCE(9)</f><v>#VALUE!</v></c><c t="e"><v>#SPILL!</v></c></row></sheetData>',
-    more: withRichValues(1, '<rv s="0"><v>1</v><v>8</v></rv>', '<s t="_error"><k n="colOffset" t="i"/><k n="errorType" t="i"/></s>'),
+    sheet:
+      '<sheetData><row><c t="e" vm="1"><f>_xlfn.SEQUENCE(9)</f><v>#VALUE!</v></c><c t="e"><v>#SPILL!</v></c></row></sheetData>',
+    more: withRichValues(
+      1, '<rv s="0"><v>1</v><v>8</v></rv>', '<s t="_error"><k n="colOffset" t="i"/><k n="errorType" t="i"/></s>',
+    ),
   });
   expect(cells(book.sheets[0]!).map(([, , { value }]) => value)).toEqual([{ error: '#SPILL!' }, { error: '#SPILL!' }]);
-  expect(await partOf(book, '/xl/worksheets/sheet1.xml')).toMatch(/<c r="A1" t="e" vm="1"><f>[^<]*<\/f><v>#VALUE!<\/v><\/c><c r="B1" t="e"><v>#SPILL!<\/v>/);
+  expect(await partOf(book, '/xl/worksheets/sheet1.xml')).toMatch(
+    /<c r="A1" t="e" vm="1"><f>[^<]*<\/f><v>#VALUE!<\/v><\/c><c r="B1" t="e"><v>#SPILL!<\/v>/,
+  );
   expect((await again(book)).sheets[0]!.grid.cell(0, 0)).toEqual(book.sheets[0]!.grid.cell(0, 0));
 });
 
 test('pictures in cells are found, those placed there and those of IMAGE()', async () => {
   const book = await read({
-    sheet: '<sheetData><row><c t="e" vm="1"><v>#VALUE!</v></c><c t="e" vm="2"><f>_xlfn.IMAGE("https://example.com/b.png",,1)</f><v>#VALUE!</v></c></row></sheetData>',
-    more: withRichValues(2, '<rv s="0"><v>0</v><v>5</v><v>A cat</v></rv><rv s="1"><v>0</v><v>1</v></rv>',
-      '<s t="_localImage"><k n="_rvRel:LocalImageIdentifier" t="i"/><k n="CalcOrigin" t="i"/><k n="Text" t="s"/></s><s t="_webimage"><k n="WebImageIdentifier" t="i"/><k n="ImageSizing" t="i"/></s>', (part, file) => {
+    sheet:
+      '<sheetData><row><c t="e" vm="1"><v>#VALUE!</v></c><c t="e" vm="2"><f>_xlfn.IMAGE("https://example.com/b.png",,1)</f><v>#VALUE!</v></c></row></sheetData>',
+    more: withRichValues(
+      2, '<rv s="0"><v>0</v><v>5</v><v>A cat</v></rv><rv s="1"><v>0</v><v>1</v></rv>',
+      '<s t="_localImage"><k n="_rvRel:LocalImageIdentifier" t="i"/><k n="CalcOrigin" t="i"/><k n="Text" t="s"/></s><s t="_webimage"><k n="WebImageIdentifier" t="i"/><k n="ImageSizing" t="i"/></s>',
+      (part, file) => {
         const list = (name: string, type: string, text: string, picture: string): void => {
           file.set(`/xl/media/${picture}`, 'image/png', new Uint8Array([picture.length]));
           file.relate(part(name, type, text), 'image', `/xl/media/${picture}`, { id: 'rId1' });
         };
-        list('richData/richValueRel', 'richValueRel', `<richValueRels xmlns="http://schemas.microsoft.com/office/spreadsheetml/2022/richvaluerel" xmlns:r="${RELATIONS}"><rel r:id="rId1"/></richValueRels>`, 'cat.png');
-        list('richData/rdRichValueWebImage', 'rdRichValueWebImage', `<webImagesSrd xmlns="http://schemas.microsoft.com/office/spreadsheetml/2020/richdatawebimage" xmlns:r="${RELATIONS}"><webImageSrd><blip r:id="rId1"/></webImageSrd></webImagesSrd>`, 'b.png');
-      }),
+        list(
+          'richData/richValueRel', 'richValueRel',
+          `<richValueRels xmlns="http://schemas.microsoft.com/office/spreadsheetml/2022/richvaluerel" xmlns:r="${RELATIONS}"><rel r:id="rId1"/></richValueRels>`,
+          'cat.png',
+        );
+        list(
+          'richData/rdRichValueWebImage', 'rdRichValueWebImage',
+          `<webImagesSrd xmlns="http://schemas.microsoft.com/office/spreadsheetml/2020/richdatawebimage" xmlns:r="${RELATIONS}"><webImageSrd><blip r:id="rId1"/></webImageSrd></webImagesSrd>`,
+          'b.png',
+        );
+      },
+    ),
   });
   const pictures = [{ media: 'cat.png', text: 'A cat' }, { media: 'b.png', size: 'fill' }];
   expect(cells(book.sheets[0]!).map(([, , { picture }]) => picture)).toEqual(pictures);
   expect(cells((await again(book)).sheets[0]!).map(([, , { picture }]) => picture)).toEqual(pictures);
 });
 
+test('a picture put into a cell is written, beside those that were there', async () => {
+  const media = {
+    'dog.png': { type: 'image/png', data: new Uint8Array([1]) },
+    'cat.png': { type: 'image/png', data: new Uint8Array([2]) },
+  };
+  const dog = { media: 'dog.png', text: 'A dog' }, cat = { media: 'cat.png' };
+  const first = await again({ ...withGrid((grid) => { for (const row of [0, 1]) grid.cell(row, 0, { picture: dog }); }), media });
+  expect(cells(first.sheets[0]!).map(([, , { picture, value }]) => [picture, value])).toEqual([
+    [dog, { error: '#VALUE!' }],
+    [dog, { error: '#VALUE!' }],
+  ]);
+  expect(await partOf(first, '/xl/worksheets/sheet1.xml')).toMatch(/r="A1" t="e" vm="1"[^]*r="A2" t="e" vm="1"/);
+  const { grid } = first.sheets[0]!, more = grid.edited({ cells: [[2, 0, { picture: cat }]] });
+  const second = await again({
+    ...first,
+    media: { ...first.media, 'cat.png': media['cat.png'] },
+    sheets: [{ ...first.sheets[0]!, grid: more }],
+  });
+  expect(cells(second.sheets[0]!).map(([, , { picture }]) => picture)).toEqual([dog, dog, cat]);
+  expect(await partOf(second, '/xl/richData/rdrichvaluestructure.xml')).toMatch(/count="2"/); // with a text and without
+});
+
+test('readings above characters keep their font, though it gets another number', async () => {
+  const fonts = ['Calibri', 'Unused', 'MS Gothic'].map((name) => `<font><sz val="6"/><name val="${name}"/></font>`).join('');
+  const book = await read({
+    styles: `<styleSheet ${MAIN}><fonts count="3">${fonts}</fonts></styleSheet>`,
+    sheet:
+      '<sheetData><row><c t="inlineStr" ph="1"><is><t>東京</t><rPh sb="0" eb="2"><t>トウキョウ</t></rPh><phoneticPr fontId="2" type="Hiragana"/></is></c></row></sheetData><phoneticPr fontId="2"/>',
+  });
+  const written = [
+    await partOf(book, '/xl/styles.xml'),
+    await partOf(book, '/xl/sharedStrings.xml'),
+    await partOf(book, '/xl/worksheets/sheet1.xml'),
+  ];
+  expect(written[0]).toMatch(/<fonts count="2">/);
+  expect(written[1]).toContain('<phoneticPr fontId="1" type="Hiragana"/></si>');
+  expect(written[2]).toContain('<phoneticPr fontId="1"/>');
+  expect(phoneticsOf(book.sheets[0]!.grid.cell(0, 0)?.extra)?.font).toEqual({ font: { latin: 'MS Gothic' }, size: 6 });
+  expect((await again(book)).sheets).toEqual(book.sheets);
+});
+
 test('a sheet of macros has the root that Excel looks for', async () => {
   const book = createWorkbook({ sheets: [{ name: 'Macro', type: 'macro' }] });
-  expect(await partOf(book, '/xl/macrosheets/sheet1.xml', xlsm)).toMatch(/<xm:macrosheet [^>]*xmlns="http:\/\/schemas.openxmlformats.org\/spreadsheetml\/2006\/main"/);
+  expect(await partOf(book, '/xl/macrosheets/sheet1.xml', xlsm)).toMatch(
+    /<xm:macrosheet [^>]*xmlns="http:\/\/schemas.openxmlformats.org\/spreadsheetml\/2006\/main"/,
+  );
 });
 
 test('an unknown mark of an ignored error is not written without its namespace', async () => {
-  const book = await read({ sheet: '<sheetData/><ignoredErrors><ignoredError sqref="A1" xmlns:q="urn:q" q:odd="1" numberStoredAsText="1"/></ignoredErrors>' });
+  const book = await read({
+    sheet:
+      '<sheetData/><ignoredErrors><ignoredError sqref="A1" xmlns:q="urn:q" q:odd="1" numberStoredAsText="1"/></ignoredErrors>',
+  });
   expect(book.sheets[0]!.ignoredErrors).toEqual([{ ranges: 'A1', kinds: ['numberStoredAsText'] }]);
 });
 
 test('a solid fill of a conditional format has its color in the background', async () => {
-  const { sheets: [sheet], ...book } = await read({
+  const {
+    sheets: [sheet],
+    ...book
+  } = await read({
     styles: `<styleSheet ${MAIN}><dxfs count="1"><dxf><fill><patternFill><bgColor rgb="FFFF0000"/></patternFill></fill></dxf></dxfs></styleSheet>`,
-    sheet: '<sheetData/><conditionalFormatting sqref="A1:A9"><cfRule type="cellIs" dxfId="0" priority="1" operator="greaterThan"><formula>5</formula></cfRule></conditionalFormatting>',
+    sheet:
+      '<sheetData/><conditionalFormatting sqref="A1:A9"><cfRule type="cellIs" dxfId="0" priority="1" operator="greaterThan"><formula>5</formula></cfRule></conditionalFormatting>',
   });
   expect(sheet!.conditions![0]!.format?.fill).toEqual({ type: 'pattern', pattern: 'solid', color: { rgb: 'FF0000' } });
   expect((await again({ ...book, sheets: [sheet!] })).sheets[0]!.conditions).toEqual(sheet!.conditions);
@@ -180,7 +301,8 @@ test('a solid fill of a conditional format has its color in the background', asy
 test('a note keeps the size and place of its box, and one where it always is has none', async () => {
   const text = richText('Hello');
   const box = { from: { cell: 'D4', dx: 0, dy: 0 }, to: { cell: 'H9', dx: 7.5, dy: 3 } };
-  const plain = { id: 'note1', cell: 'A1', author: 'Someone', text }, placed = { id: 'note2', cell: 'B2', author: 'Someone', text, box, visible: true };
+  const plain = { id: 'note1', cell: 'A1', author: 'Someone', text },
+    placed = { id: 'note2', cell: 'B2', author: 'Someone', text, box, visible: true };
   expect((await again(withGrid(() => {}, { comments: [plain, placed] }))).sheets[0]!.comments).toEqual([plain, placed]);
 });
 
@@ -189,7 +311,11 @@ test('a note in a shape of its own keeps that', async () => {
     <v:roundrect id="_x0000_s1025" style="position:absolute;visibility:hidden" arcsize="10923f" fillcolor="infoBackground"><v:textbox style="mso-direction-alt:auto"/>
     <x:ClientData ObjectType="Note"><x:Anchor>5, 6, 2, 3, 9, 1, 8, 4</x:Anchor><x:AutoFill>False</x:AutoFill><x:Row>1</x:Row><x:Column>0</x:Column></x:ClientData></v:roundrect></xml>`;
   const book = await read({ sheet: '<sheetData/><legacyDrawing r:id="rId2"/>', more: (file) => {
-    file.set('/xl/comments1.xml', `${TYPE}.comments+xml`, `<comments ${MAIN}><authors><author>Me</author></authors><commentList><comment ref="A2" authorId="0"><text><t>Hi</t></text></comment></commentList></comments>`);
+    file.set(
+      '/xl/comments1.xml',
+      `${TYPE}.comments+xml`,
+      `<comments ${MAIN}><authors><author>Me</author></authors><commentList><comment ref="A2" authorId="0"><text><t>Hi</t></text></comment></commentList></comments>`,
+    );
     file.set('/xl/drawings/vmlDrawing1.vml', 'application/vnd.openxmlformats-officedocument.vmlDrawing', vml);
     file.relate('/xl/worksheets/sheet1.xml', 'comments', '/xl/comments1.xml');
     file.relate('/xl/worksheets/sheet1.xml', 'vmlDrawing', '/xl/drawings/vmlDrawing1.vml', { id: 'rId2' });
@@ -211,7 +337,9 @@ test('the names of parts are those of the ids, and ids that are no numbers get a
 test('macros stay in files that may have them, and only there', async () => {
   const book = await read({ more: (file) => {
     file.set('/xl/vbaProject.bin', 'application/vnd.ms-office.vbaProject', Uint8Array.of(1, 2, 3));
-    file.relate('/xl/workbook.xml', 'vbaProject', '/xl/vbaProject.bin', { uri: 'http://schemas.microsoft.com/office/2006/relationships/vbaProject' });
+    file.relate('/xl/workbook.xml', 'vbaProject', '/xl/vbaProject.bin', {
+      uri: 'http://schemas.microsoft.com/office/2006/relationships/vbaProject',
+    });
   } });
   expect(Package.read(await xlsm.write!(book)).data('/xl/vbaProject.bin')).toEqual(Uint8Array.of(1, 2, 3));
   expect(Package.read(await xlsx.write!(book)).has('/xl/vbaProject.bin')).toBe(false);
@@ -219,8 +347,15 @@ test('macros stay in files that may have them, and only there', async () => {
 
 test('parts are kept for the format they are written in, and not those that are stale at the first change', async () => {
   const part = (type: string, source: string) => ({ type, data: new Uint8Array(), from: { source, id: 'rId7', type: 'x' } });
-  const parts = { '/xl/slicerCaches/a.xml': part('application/vnd.ms-excel.slicerCache+xml', '/xl/workbook.xml'), '/xl/persons/b.xml': part('application/vnd.ms-excel.person+xml', '/xl/workbook.xml') };
-  const file = writePackage({ ...createWorkbook(), kept: { format: 'xlsx', parts } }, { type: 'x', macros: true }, { extension: 'bin', read: () => undefined, put() {}, sheet() {}, strings() {} });
+  const parts = {
+    '/xl/slicerCaches/a.xml': part('application/vnd.ms-excel.slicerCache+xml', '/xl/workbook.xml'),
+    '/xl/persons/b.xml': part('application/vnd.ms-excel.person+xml', '/xl/workbook.xml'),
+  };
+  const file = writePackage(
+    { ...createWorkbook(), kept: { format: 'xlsx', parts } },
+    { type: 'x', macros: true },
+    { extension: 'bin', read: () => undefined, put() {}, sheet() {}, strings() {} },
+  );
   expect([file.has('/xl/slicerCaches/a.xml'), file.has('/xl/persons/b.xml')]).toEqual([false, true]);
   const book = await read({ more: (file) => {
     file.set('/xl/worksheets/binaryIndex1.bin', 'application/vnd.ms-excel.binIndexWs', new Uint8Array(4));
@@ -230,28 +365,41 @@ test('parts are kept for the format they are written in, and not those that are 
 });
 
 test('what the model does not know is written where it stood', async () => {
-  const book = await read({ sheet: '<sheetData/><scenarios current="0"><scenario name="Best"><inputCells r="A1" val="1"/></scenario></scenarios><pageMargins left="1" right="1" top="1" bottom="1" header="0.5" footer="0.5"/>' });
-  expect(await partOf(book, '/xl/worksheets/sheet1.xml')).toMatch(/<sheetData\/><scenarios current="0"><scenario name="Best"><inputCells r="A1" val="1"\/><\/scenario><\/scenarios><pageMargins/);
+  const book = await read({
+    sheet:
+      '<sheetData/><scenarios current="0"><scenario name="Best"><inputCells r="A1" val="1"/></scenario></scenarios><pageMargins left="1" right="1" top="1" bottom="1" header="0.5" footer="0.5"/>',
+  });
+  expect(await partOf(book, '/xl/worksheets/sheet1.xml')).toMatch(
+    /<sheetData\/><scenarios current="0"><scenario name="Best"><inputCells r="A1" val="1"\/><\/scenario><\/scenarios><pageMargins/,
+  );
 });
 
 test('a filter needs no name of its own', async () => {
   const book = await read({
     sheet: '<sheetData/><autoFilter ref="A1:B9"/>',
-    workbook: '<definedNames><definedName name="_xlnm._FilterDatabase" localSheetId="0" hidden="1">One!$A$1:$B$9</definedName></definedNames>',
+    workbook:
+      '<definedNames><definedName name="_xlnm._FilterDatabase" localSheetId="0" hidden="1">One!$A$1:$B$9</definedName></definedNames>',
   });
   expect(book.names).toEqual([]);
-  expect(await partOf(book, '/xl/workbook.xml')).toContain('<definedName name="_xlnm._FilterDatabase" hidden="1" localSheetId="0">One!$A$1:$B$9</definedName>');
+  expect(await partOf(book, '/xl/workbook.xml')).toContain(
+    '<definedName name="_xlnm._FilterDatabase" hidden="1" localSheetId="0">One!$A$1:$B$9</definedName>',
+  );
 });
 
 test('links that are damaged cost only what they lead to', async () => {
   const whole = readZip(pack({ sheet: '<sheetData><row><c><v>1</v></c></row></sheetData><drawing r:id="rId1"/>' }));
-  const data = writeZip([...[...whole].map(([name, entry]) => ({ name, data: entry.read() })), { name: 'xl/worksheets/_rels/sheet1.xml.rels', data: new TextEncoder().encode('<Relationships<') }]);
+  const data = writeZip([
+    ...[...whole].map(([name, entry]) => ({ name, data: entry.read() })),
+    { name: 'xl/worksheets/_rels/sheet1.xml.rels', data: new TextEncoder().encode('<Relationships<') },
+  ]);
   expect((await xlsx.read!(data)).sheets[0]!.grid.cell(0, 0)?.value).toBe(1);
 });
 
 test('a sheet that is damaged costs only itself', async () => {
   const warnings: string[] = [];
-  const book = await xlsx.read!(pack({ sheet: '<sheetData><row><c><v>1</v></c>' }), { onWarning: ({ where }) => warnings.push(where ?? '') });
+  const book = await xlsx.read!(pack({ sheet: '<sheetData><row><c><v>1</v></c>' }), {
+    onWarning: ({ where }) => warnings.push(where ?? ''),
+  });
   expect(book.sheets.map(({ name }) => name)).toEqual(['One']);
   expect(warnings).toContain('/xl/worksheets/sheet1.xml');
 });
@@ -260,7 +408,11 @@ test('what a table says of a column beyond the model stays with it, however its 
   const book = await read({
     sheet: '<sheetData/><tableParts count="1"><tablePart r:id="rId9"/></tableParts>',
     more: (file) => {
-      file.set('/xl/tables/table1.xml', `${TYPE}.table+xml`, `<table ${MAIN} id="1" name="T" displayName="T" ref="A1:B3"><autoFilter ref="A1:B3"/><tableColumns count="2"><tableColumn id="1" name="a"/><tableColumn id="2" name="b_x000a_c" dataCellStyle="Date"/></tableColumns></table>`);
+      file.set(
+        '/xl/tables/table1.xml',
+        `${TYPE}.table+xml`,
+        `<table ${MAIN} id="1" name="T" displayName="T" ref="A1:B3"><autoFilter ref="A1:B3"/><tableColumns count="2"><tableColumn id="1" name="a"/><tableColumn id="2" name="b_x000a_c" dataCellStyle="Date"/></tableColumns></table>`,
+      );
       file.relate('/xl/worksheets/sheet1.xml', 'table', '/xl/tables/table1.xml', { id: 'rId9' });
     },
   });
@@ -270,26 +422,43 @@ test('what a table says of a column beyond the model stays with it, however its 
 });
 
 test('the shapes on a chart stay when the next sheet has a drawing, and controls when one before has notes', async () => {
-  const chart: Chart = { plots: [{ id: 'p', type: 'pie' }], axes: [], series: [], shapes: [{ from: [0.25, 0.5], to: [0.75, 1], drawing: { id: '2', type: 'shape', name: 'Box' } }] };
-  const drawing = (id: string): SheetDrawing => ({ anchor: { from: { cell: 'A1', dx: 0, dy: 0 }, width: 100, height: 100 }, drawing: { id, type: 'chart', name: 'Chart', chart } });
+  const chart: Chart = {
+    plots: [{ id: 'p', type: 'pie' }],
+    axes: [], series: [],
+    shapes: [{ from: [0.25, 0.5], to: [0.75, 1], drawing: { id: '2', type: 'shape', name: 'Box' } }],
+  };
+  const drawing = (id: string): SheetDrawing => ({
+    anchor: { from: { cell: 'A1', dx: 0, dy: 0 }, width: 100, height: 100 },
+    drawing: { id, type: 'chart', name: 'Chart', chart },
+  });
   const sheet = (name: string): Sheet => createSheet(name, name, undefined, { drawings: [drawing('2')] });
   const found = await again(createWorkbook({ sheets: [sheet('One'), sheet('Two'), sheet('Three')] }));
-  for (const { drawings } of found.sheets) expect(drawings).toMatchObject([{ drawing: { chart: { shapes: [{ from: [0.25, 0.5], drawing: { name: 'Box' } }] } } }]);
+  for (const { drawings } of found.sheets)
+    expect(drawings).toMatchObject([{ drawing: { chart: { shapes: [{ from: [0.25, 0.5], drawing: { name: 'Box' } }] } } }]);
 
   const vml = '<xml xmlns:v="urn:schemas-microsoft-com:vml"><v:shape id="button"/></xml>', kept = '/xl/drawings/vmlDrawing1.vml';
   const file = await read({ sheet: '<sheetData/><legacyDrawing r:id="rId9"/>', more: (target) => {
     target.set(kept, 'application/vnd.openxmlformats-officedocument.vmlDrawing', vml);
     target.relate('/xl/worksheets/sheet1.xml', 'vmlDrawing', kept, { id: 'rId9' });
   } });
-  const noted: Sheet = createSheet('Notes', 'notes', undefined, { comments: [{ id: 'a', cell: 'A1', text: richText('a note') }] });
+  const noted: Sheet = createSheet('Notes', 'notes', undefined, {
+    comments: [{ id: 'a', cell: 'A1', text: richText('a note') }],
+  });
   const written = Package.read(await xlsx.write!({ ...file, sheets: [noted, ...file.sheets] }));
   const boxes = written.names.filter((name) => name.endsWith('.vml')).map((name) => decodeXml(written.data(name)!));
-  expect(boxes.map((text) => [text.includes('button'), text.includes('Note')])).toEqual(expect.arrayContaining([[true, false], [false, true]]));
+  expect(boxes.map((text) => [text.includes('button'), text.includes('Note')])).toEqual(
+    expect.arrayContaining([
+      [true, false],
+      [false, true],
+    ]),
+  );
 });
 
 test('texts that Excel has no room for are cut, and that is told', async () => {
   const messages: string[] = [], long = 'x'.repeat(40_000);
-  const book = withGrid((grid) => grid.cell(0, 0, { value: long }), { validations: [{ type: 'any', ranges: 'A1', formulas: [], prompt: { show: true, title: long, message: 'fine' } }] });
+  const book = withGrid((grid) => grid.cell(0, 0, { value: long }), {
+    validations: [{ type: 'any', ranges: 'A1', formulas: [], prompt: { show: true, title: long, message: 'fine' } }],
+  });
   const { sheets: [sheet] } = await xlsx.read!(await xlsx.write!(book, { onWarning: ({ message }) => messages.push(message) }));
   expect(sheet!.grid.cell(0, 0)?.value).toHaveLength(32_767);
   expect(sheet!.validations?.[0]?.prompt).toEqual({ show: true, title: 'x'.repeat(32), message: 'fine' });
@@ -297,7 +466,16 @@ test('texts that Excel has no room for are cut, and that is told', async () => {
 });
 
 test('spaces at the ends of texts are marked, or others take them away', async () => {
-  const text = await partOf(withGrid((grid) => { grid.cell(0, 0, { formula: ' A2', value: ' x ' }); grid.cell(1, 0, { value: ' y' }); }, { page: { headerFooter: { oddHeader: '&C a ' } } }), '/xl/worksheets/sheet1.xml');
+  const text = await partOf(
+    withGrid(
+      (grid) => {
+        grid.cell(0, 0, { formula: ' A2', value: ' x ' });
+        grid.cell(1, 0, { value: ' y' });
+      },
+      { page: { headerFooter: { oddHeader: '&C a ' } } },
+    ),
+    '/xl/worksheets/sheet1.xml',
+  );
   expect(text).toContain('<f xml:space="preserve"> A2</f><v xml:space="preserve"> x </v>');
   expect(text).toContain('<oddHeader xml:space="preserve">&amp;C a </oddHeader>');
 });

@@ -5,6 +5,7 @@ export const END = 0, OPEN = 1, CLOSE = 2, WORD = 3, SYMBOL = 4, TEXT = 5, HEX =
 
 const BACKSLASH = 0x5c, LEFT = 0x7b, RIGHT = 0x7d, CR = 13, LF = 10, SPACE = 32, MINUS = 45, QUOTE = 39;
 const LONGEST_NAME = 40;                   // the specification says 32
+const MOST = 0xffffffff;                  // of a parameter: they have 32 bits, and some programs count without a sign
 
 export class Scanner {
   readonly data: Uint8Array;
@@ -49,6 +50,7 @@ export class Scanner {
       if (negative) at++;
       value = 0;
       for (; isDigit(data[at]); at++) value = value * 10 + data[at]! - 48;
+      value = Math.min(value, MOST);
       if (negative) value = -value;
     }
     this.value = value;

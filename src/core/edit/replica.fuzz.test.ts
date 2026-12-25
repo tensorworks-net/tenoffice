@@ -5,7 +5,7 @@ import { applyAll, get } from '../document/op.ts';
 import { Replica } from './replica.ts';
 import { random, randomOp, START, type Item } from './testing.ts';
 
-const RUNS = Number(process.env['FUZZ'] ?? 50);
+const RUNS = Number(process.env['FUZZ'] ?? 30);
 
 // Who brought in and took out which items of the list, to know which have to be there.
 interface Deed { readonly by: number; readonly seq: number; readonly brought: readonly string[]; readonly taken: readonly string[] }

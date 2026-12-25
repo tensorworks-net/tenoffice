@@ -24,6 +24,17 @@ describe('hyphenation', () => {
     const divide = hyphenator({ patterns: 'UTF-8\nLEFTHYPHENMIN 1\nRIGHTHYPHENMIN 2\nCOMPOUNDLEFTHYPHENMIN 5\nNEXTLEVEL\n% a comment\n1a\nf1f/ff=f,1,2\n' });
     expect(divide('baaaf')).toEqual([1, 2, 3]);
   });
+  test('the files of TeX', () => {
+    const divide = hyphenator({ patterns: '% hyphenmins:\n%     typesetting:\n%         left:  1\n%         right: 2\n\\patterns{ % x1x\n1a\n}\n\\hyphenation{\nxa-axa\n}\n' });
+    expect([divide('baaa'), divide('xaaxa')]).toEqual([[1, 2], [2]]);
+  });
+  test('a dictionary may come later', () => {
+    let patterns: { patterns: string } | undefined;
+    const hyphenate = hyphenation({ en: () => patterns });
+    expect(hyphenate('xxaxx')).toEqual([]);
+    patterns = { patterns: '1a' };
+    expect(hyphenate('xxaxx', 'en-US')).toEqual([2]);
+  });
   test('each language has its dictionary, asked for when it is needed', () => {
     let asked = 0;
     const hyphenate = hyphenation({ en: { patterns: '1a' }, 'de-CH': () => { asked++; return { patterns: '1b' }; } });
@@ -33,5 +44,6 @@ describe('hyphenation', () => {
     hyphenate('xxbbxx', 'de-CH');
     expect(asked).toBe(1);
     expect(hyphenate('xxbxx', 'de-DE')).toEqual([]);
+    expect(hyphenate('xxbxx', 'de-CH-1901')).toEqual([2]);
   });
 });

@@ -69,7 +69,10 @@ function readSettings(kind: string, data: XmlElement): string {
 }
 
 function writeSettings({ attributes }: XmlElement): XmlElement[] {
-  const isOn = (name: string): boolean => { const value = entryOf(attributes, name); return value !== undefined && !isNo(value); };
+  const isOn = (name: string): boolean => {
+    const value = entryOf(attributes, name);
+    return value !== undefined && !isNo(value);
+  };
   const one = (name: string, value?: string): XmlElement => xml(`xvml:${name}`, null, value);
   return [
     ...(isOn('lockText') ? [] : [one('LockText', 'False')]), ...FLAGS.filter(isOn).map((name) => one(capital(name))),
@@ -123,9 +126,10 @@ const numberOf = (id: string): string => /\d+$/.exec(id)![0];
 // Controls and pictures, and groups of them. Not those that are hidden, or in no place.
 const isShown = (shape: XmlElement): boolean => isSeen(shape) && anchorIn(shape) !== undefined;
 const isSeen = (shape: XmlElement): boolean =>
-  (shape.name === GROUP ? [...elements(shape)].some(isSeen)
-    : entryOf(KINDS, attribute(child(shape, CLIENT), 'ObjectType') ?? '') !== undefined || child(shape, 'v:imagedata') !== undefined)
-  && !/visibility\s*:\s*hidden/i.test(attribute(shape, 'style') ?? '');
+  (shape.name === GROUP
+    ? [...elements(shape)].some(isSeen)
+    : entryOf(KINDS, attribute(child(shape, CLIENT), 'ObjectType') ?? '') !== undefined ||
+      child(shape, 'v:imagedata') !== undefined) && !/visibility\s*:\s*hidden/i.test(attribute(shape, 'style') ?? '');
 
 // Of a group only the style says where it is.
 const anchorIn = (shape: XmlElement): SheetAnchor | undefined =>
@@ -141,7 +145,8 @@ function toDrawing(id: string, { drawing, element }: VmlDrawing, settings: strin
     const found = child(data, `xvml:${name}`);
     return found !== undefined && !isNo(textContent(found).trim());
   };
-  const kind = entryOf(KINDS, attribute(data, 'ObjectType') ?? ''), control = settings ?? (kind && data && readSettings(kind, data));
+  const kind = entryOf(KINDS, attribute(data, 'ObjectType') ?? ''),
+    control = settings ?? (kind && data && readSettings(kind, data));
   const macro = textContent(child(data, 'xvml:FmlaMacro')).trim();
   const { width = 0, height = 0 } = drawing.frame ?? {};
   const image: ImageFill | undefined = drawing.type === 'picture' ? drawing.image : undefined;
@@ -300,20 +305,36 @@ function writeControl(
   const lined = line?.fill?.type === 'solid' ? line.fill.color : undefined;
   const places = 'to' in anchor ? writeAnchor(anchor, 0, 0)
     : [0, 0, 0, 0, 0, Math.round(fromPixels(width)), 0, Math.round(fromPixels(height))].join(', ');
-  return xml('v:shape', {
-    id,
-    ...(drawing.name && {
-      'o:spid': id, id: drawing.name.replace(/[^\w.-]/gu, (letter) => `_x${letter.charCodeAt(0).toString(16).padStart(4, '0')}_`),
-    }), type: `#${SHAPE}`,
-    style: `position:absolute;margin-left:0;margin-top:0;width:${round(width)}pt;height:${round(height)}pt;z-index:1;mso-wrap-style:tight`,
-    ...(filled ? { fillcolor: hex(filled, colors) } : { filled: 'f' }),
-    ...(lined ? { strokecolor: hex(lined, colors) } : { stroked: 'f' }), 'o:insetmode': 'auto',
-  }, (filled || lined) && xml('v:path', { shadowok: 't', strokeok: 't', fillok: 't' }),
-    xml('o:lock', { 'v:ext': 'edit', rotation: 't' }), text && writeHtml(text, colors), xml(CLIENT, { ObjectType: kind },
-      (move === 'absolute') && xml('xvml:MoveWithCells'), move && move !== 'twoCell' && xml('xvml:SizeWithCells'),
-      xml('xvml:Anchor', null, places), printed === false && xml('xvml:PrintObject', null, 'False'),
-      macro && xml('xvml:FmlaMacro', null, escape(macro)), !filled && xml('xvml:AutoFill', null, 'False'),
-      !lined && xml('xvml:AutoLine', null, 'False'), writeSettings(settings)));
+  return xml(
+    'v:shape',
+    {
+      id,
+      ...(drawing.name && {
+        'o:spid': id,
+        'id': drawing.name.replace(/[^\w.-]/gu, (letter) => `_x${letter.charCodeAt(0).toString(16).padStart(4, '0')}_`),
+      }),
+      'type': `#${SHAPE}`,
+      'style': `position:absolute;margin-left:0;margin-top:0;width:${round(width)}pt;height:${round(height)}pt;z-index:1;mso-wrap-style:tight`,
+      ...(filled ? { fillcolor: hex(filled, colors) } : { filled: 'f' }),
+      ...(lined ? { strokecolor: hex(lined, colors) } : { stroked: 'f' }),
+      'o:insetmode': 'auto',
+    },
+    (filled || lined) && xml('v:path', { shadowok: 't', strokeok: 't', fillok: 't' }),
+    xml('o:lock', { 'v:ext': 'edit', 'rotation': 't' }),
+    text && writeHtml(text, colors),
+    xml(
+      CLIENT,
+      { ObjectType: kind },
+      move === 'absolute' && xml('xvml:MoveWithCells'),
+      move && move !== 'twoCell' && xml('xvml:SizeWithCells'),
+      xml('xvml:Anchor', null, places),
+      printed === false && xml('xvml:PrintObject', null, 'False'),
+      macro && xml('xvml:FmlaMacro', null, escape(macro)),
+      !filled && xml('xvml:AutoFill', null, 'False'),
+      !lined && xml('xvml:AutoLine', null, 'False'),
+      writeSettings(settings),
+    ),
+  );
 }
 const round = (points: number): number => Math.round(points * 100) / 100;
 const hex = (color: Color, colors: ColorContext): string => `#${toHex(resolveColor(color, colors)).toLowerCase()}`;

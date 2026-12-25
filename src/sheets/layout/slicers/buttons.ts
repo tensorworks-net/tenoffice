@@ -23,19 +23,22 @@ function buttonsOfTable({ table: id, column, descending }: SlicerItems & { from:
   const sheet = workbook.sheets.findIndex(({ tables = [] }) => tables.some((table) => table.id === id)), { tables = [], grid } = workbook.sheets[sheet] ?? {};
   const table = tables.find((one) => one.id === id), range = table && parseRange(table.range);
   if (!table || !range || !grid) return NO_BUTTONS;
-  const area = { sheet, top: range.top + Number(table.header !== false), bottom: range.bottom - Number(table.totals === true), left: range.left + column, right: range.left + column };
+  const at = range.left + column;
+  const area = { sheet, top: range.top + Number(table.header !== false), bottom: range.bottom - Number(table.totals === true), left: at, right: at };
   const values = cells.remember(area, 'slicer', () => {
     const found = new Map<string, Scalar | undefined>(), options = { ...(locale && { locale }), ...(workbook.calculation.date1904 && { date1904: true }) };
     for (let row = area.top; row <= area.bottom; row++) {
-      const value = cells.value(sheet, row, area.left), text = formatValue(value, formatOf(workbook.sheets[sheet]!, row, area.left)?.number, options).text.trim();
+      const value = cells.value(sheet, row, at), text = formatValue(value, formatOf(workbook.sheets[sheet]!, row, at)?.number, options).text.trim();
       if (!found.has(text)) found.set(text, value);
     }
-    return [...found].sort(([a, x], [b, y]) => rank(x) - rank(y) || (typeof x === 'number' && typeof y === 'number' ? x - y : a.localeCompare(b))).map(([text]) => text);
+    const inOrder = ([a, x]: Found, [b, y]: Found): number => rank(x) - rank(y) || (typeof x === 'number' && typeof y === 'number' ? x - y : a.localeCompare(b));
+    return [...found].sort(inOrder).map(([text]) => text);
   });
   const isChosen = chosenIn(table, column), texts = values.filter(Boolean), blank = values.length > texts.length ? [''] : [];
   return [...(descending ? texts.toReversed() : texts), ...blank].map((text) => ({ text: text || BLANK, ...(isChosen(text) && { chosen: true }) }));
 }
 
+type Found = readonly [text: string, value: Scalar | undefined];
 const rank = (value: Scalar | undefined): number => (value === undefined || value === '' ? 2 : typeof value === 'number' ? 0 : 1);
 
 function chosenIn({ filter }: SheetTable, column: number): (text: string) => boolean {

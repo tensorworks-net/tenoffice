@@ -18,34 +18,53 @@ const orders = [
 const STATES = ['Waiting', 'In production', 'Delivered'];
 
 const created = createWorkbook({
-  sheets: [{
-    name: 'Orders',
-    columns: [12, 12, 20, 11, 12, 15, 12],
-    rows: [
-      [{ value: 'Orders', format: { style: 'Title' } }],
-      [],
-      {
-        table: 'Orders',
-        columns: [
-          { name: 'Number', total: { label: 'Total' } }, { name: 'Date', format: { number: 'mmm d', align: { horizontal: 'left' } } }, 'Customer', 'Goods',
-          { name: 'Amount', format: { number: '$#,##0', align: { horizontal: 'right' } }, total: 'sum' },
-          { name: 'State', format: { align: { horizontal: 'left', indent: 1 } } }, { name: 'Done', format: { number: '0%' }, total: 'average' },
-        ],
-        rows: orders.map(([number, date, ...rest]) => [number, { date }, ...rest]),
-        style: 'TableStyleMedium6',
-      },
-    ],
-    conditions: [
-      { ranges: 'Orders[Done]', rule: { type: 'bar', min: { type: 'number', value: '0' }, max: { type: 'number', value: '1' }, color: { rgb: '63BE7B' } } },
-      { ranges: 'Orders[Amount]', rule: { type: 'top', rank: 3 }, format: { font: { bold: true, color: { rgb: '9C5700' } } } },
-      // Whole rows, by what one of their cells says.
-      { ranges: 'Orders', rule: (row) => ({ type: 'formula', formulas: [`$F${row}="Waiting"`] }), format: { fill: solidFill('FFEB9C') } },
-    ],
-    validations: [{ ranges: 'Orders[State]', list: STATES, error: { title: 'State', message: `One of: ${STATES.join(', ')}` } }],
-    view: { frozenRows: 3 },
-    page: { paper: 'Letter', fitWidth: 1, fitHeight: 0, footer: '&COrders, page &P of &N' },
-    printTitles: '3:3',
-  }],
+  sheets: [
+    {
+      name: 'Orders',
+      columns: [12, 12, 20, 11, 12, 15, 12],
+      rows: [
+        [{ value: 'Orders', format: { style: 'Title' } }],
+        [],
+        {
+          table: 'Orders',
+          columns: [
+            { name: 'Number', total: { label: 'Total' } },
+            { name: 'Date', format: { number: 'mmm d', align: { horizontal: 'left' } } },
+            'Customer', 'Goods',
+            { name: 'Amount', format: { number: '$#,##0', align: { horizontal: 'right' } }, total: 'sum' },
+            { name: 'State', format: { align: { horizontal: 'left', indent: 1 } } },
+            { name: 'Done', format: { number: '0%' }, total: 'average' },
+          ],
+          rows: orders.map(([number, date, ...rest]) => [number, { date }, ...rest]),
+          style: 'TableStyleMedium6',
+        },
+      ],
+      conditions: [
+        {
+          ranges: 'Orders[Done]',
+          rule: {
+            type: 'bar',
+            min: { type: 'number', value: '0' },
+            max: { type: 'number', value: '1' },
+            color: { rgb: '63BE7B' },
+          },
+        },
+        { ranges: 'Orders[Amount]', rule: { type: 'top', rank: 3 }, format: { font: { bold: true, color: { rgb: '9C5700' } } } },
+        // Whole rows, by what one of their cells says.
+        {
+          ranges: 'Orders',
+          rule: (row) => ({ type: 'formula', formulas: [`$F${row}="Waiting"`] }),
+          format: { fill: solidFill('FFEB9C') },
+        },
+      ],
+      validations: [
+        { ranges: 'Orders[State]', list: STATES, error: { title: 'State', message: `One of: ${STATES.join(', ')}` } },
+      ],
+      view: { frozenRows: 3 },
+      page: { paper: 'Letter', fitWidth: 1, fitHeight: 0, footer: '&COrders, page &P of &N' },
+      printTitles: '3:3',
+    },
+  ],
 });
 
 // The table begins in A3. State is the sixth column of the sheet.

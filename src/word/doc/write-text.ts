@@ -56,6 +56,7 @@ export interface DrawingsWriter {
 
 const NONE: CharacterProps = {};
 const SPECIAL: RawCharacter = { special: true };
+const NO_WIDTH = '\u200b';
 const SIDES = { left: 1, right: 2, all: 3 } as const;
 // Characters that mean something else in the file, and those that it has for them.
 const REPLACED: Readonly<Record<string, string>> = { '\u2011': '\x1e', '\u00ad': '\x1f', '\n': '\v', '\r': '\v' };
@@ -272,7 +273,7 @@ export class TextWriter {
         story.endField(this.#special(props));
         return;
       case 'footnote': case 'endnote':
-        this.#note(name, embed as Note, props);
+        this.#note(name, embed as Note, props, next?.props.font?.symbol !== undefined && !!next.text);
         return;
       case 'noteMark':
         story.put('\x02', this.#special(props));
@@ -374,8 +375,8 @@ export class TextWriter {
     }
   }
 
-  // Its text is put after those of the others.
-  #note(name: StoryName, { type, content, mark }: Note, props: CharacterProps): void {
+  // Its text is put after those of the others. The note belongs to a character, which may be the symbol after it.
+  #note(name: StoryName, { type, content, mark }: Note, props: CharacterProps, isBeforeSymbol: boolean): void {
     const story = this.stories[name], texts = type === 'footnote' ? 'footnotes' : 'endnotes';
     if (name !== 'main') {
       this.context.lost('Notes on anything but the main text');
@@ -384,7 +385,7 @@ export class TextWriter {
     this.notes[type].push({ at: story.length, isNumbered: mark === undefined, start: this.stories[texts].length });
     this.write(texts, content);
     if (mark === undefined) story.put('\x02', this.#special(props));
-    else if (mark) this.#text(story, mark, props);
+    else if (mark || !isBeforeSymbol) this.#text(story, mark || NO_WIDTH, props);
   }
 
   // Puts something into the Data stream.

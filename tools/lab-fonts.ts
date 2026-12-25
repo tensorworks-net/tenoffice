@@ -17,5 +17,5 @@ const sources = Object.entries(index.families).flatMap(([family, { faces }]) =>
     load: () => readFonts(readFileSync(join(root, file)))[at]! })));
 
 // Measures of Microsoft's fonts are off, for LibreOffice does not have them either, and lines are as high as there.
-export const labFonts = (options?: FileFontsOptions): FileFonts =>
-  fileFonts(sources, { likeOffice: false, lineMeasures: 'hhea', substitutes: substitutesOf(index), fallbacks: [], ...options });
+export const labFonts = ({ only = () => true, ...options }: FileFontsOptions & { only?(face: FaceSource): boolean } = {}): FileFonts =>
+  fileFonts(sources.filter(only), { likeOffice: false, lineMeasures: 'hhea', substitutes: substitutesOf(index), fallbacks: [], ...options });

@@ -2,11 +2,13 @@ import { expect, test } from 'vitest';
 import { select } from '../../../core/text/edit/index.ts';
 import { embedded, paragraph, run, type Embed, type Paragraph } from '../../../core/text/text.ts';
 import type { ControlStart, List, ListDefinition, Note, Style, WordDocument } from '../../model.ts';
+import { resolveParagraph } from '../../resolve/index.ts';
 import { validate } from '../check.ts';
 import { addComment, commentsIn } from '../comments.ts';
 import { bulletLevels, numberLevels, toggleList } from '../lists.ts';
 import { at, document, done, shown, table, tableIn } from '../testing.ts';
-import { copy, readFragment, writeFragment } from './copy.ts';
+import { copy, writeFragment } from './copy.ts';
+import { readFragment } from './read.ts';
 import { drop } from './drop.ts';
 import { asFragment, paste, type PasteMode } from './paste.ts';
 
@@ -149,6 +151,12 @@ test('text is dragged into a cell, and out of one', () => {
   const start = document([paragraph('ab'), table([['c', 'd']])]), into = done(start, drop(start, at(start, 'a[b]'), at(start, 'd|').focus));
   expect(into.text).toBe('a\n[c|db]\n');
   expect(done(into.document, drop(into.document, at(into.document, 'd[b]'), at(into.document, 'a|').focus)).text).toBe('ab\n[c|d]\n');
+});
+
+test('keeping the look, what goes without saying there is said where the defaults here say something else', () => {
+  const here = document('ab', { styles: { Normal: { type: 'paragraph', name: 'Normal', default: true } }, defaults: { character: {}, paragraph: { spaceAfter: 8 } } }), from = document([paragraph('x'), paragraph('y')], { styles: here.styles, defaults: { character: {}, paragraph: {} } });
+  const after = pasted(here, 'a|b', from, 'keepLook'), { props } = after.body.blocks[1] as Paragraph;
+  expect(resolveParagraph(after, props).props.spaceAfter).toBe(0);
 });
 
 test('a paragraph without an end of its own makes an empty one like itself', () => {

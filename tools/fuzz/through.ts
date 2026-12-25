@@ -12,7 +12,7 @@ import type { App, OpenedDocument } from '../documents.ts';
 
 export interface Try { readonly data: Uint8Array; readonly app: App; readonly format: string; readonly name: string }
 // What the process says: where it is, or what went wrong there, or that it is done.
-export type Said = { readonly step: string } | { readonly wrong: string; readonly step: string } | { readonly done: 'read' | 'refused'; readonly warned: boolean };
+export type Said = { readonly step: string } | { readonly step: string; readonly took: string } | { readonly wrong: string; readonly step: string } | { readonly done: 'read' | 'refused'; readonly warned: boolean };
 
 type Library = { read(data: Uint8Array, options?: object): Promise<OfficeDocument>; write(document: OfficeDocument, format: string): Promise<Uint8Array> };
 const LIBRARIES = { word, sheets, slides } as unknown as Readonly<Record<App, Library>>;
@@ -51,6 +51,7 @@ export async function through({ data, app, format, name }: Try, say: (said: Said
     let result: T | undefined, wrong: string | undefined;
     try { result = await run(); } catch (error) { if (!(error instanceof DocumentError && allowed(error))) wrong = where(error); }
     const { user, system } = process.cpuUsage(start), ms = (user + system) / 1000, mb = (process.memoryUsage.rss() - before) / 2 ** 20;
+    say({ step: name, took: `${ms.toFixed(0)} ms, ${mb.toFixed(0)} MB more${wrong ? '' : result === undefined ? ', refused' : ''}` });
     if (wrong) say({ step: name, wrong });
     if (ms > SLOW) say({ step: name, wrong: `slow: ${(ms / 1000).toFixed(0)} s` });
     if (mb > MUCH) say({ step: name, wrong: `much memory: ${(mb / 100).toFixed(0)}00 MB` });

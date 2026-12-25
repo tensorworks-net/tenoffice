@@ -4,7 +4,7 @@
 import type { Chart, ChartShape } from '../../../core/chart/model.ts';
 import type { Color } from '../../../core/color.ts';
 import type {
-  Drawing, Fill, Frame, Geometry, GeometryCommand, Group, Line, LineEnd, Shape, ShapeLook, TextBody,
+  Drawing, Fill, Frame, Geometry, GeometryCommand, Line, LineEnd, Shape, ShapeLook, TextBody,
 } from '../../../core/drawing/model.ts';
 import type { CharacterProps } from '../../../core/text/properties.ts';
 import { run, type RichText } from '../../../core/text/text.ts';
@@ -148,8 +148,7 @@ export class OldDrawingReader {
       const { text, ...parts } = readOldControl(kind, reader, this.#formula, this.#context.text.characters, readName) ?? {};
       if (text) {
         this.#objects.push({ ...shape, ...parts, text: { text: alignedText(text, [[0, 0]], () => SYSTEM_FONT), body: MIDDLE } });
-      } 
-      else {
+      } else {
         this.#objects.push({ ...shape, ...(kind === KIND.rectangle || kind === KIND.oval ? more() : parts) });
       }
     }

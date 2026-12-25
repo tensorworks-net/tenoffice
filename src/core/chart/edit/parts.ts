@@ -64,7 +64,7 @@ export function setAxis(document: unknown, selection: ChartSelection, id: string
     // Office asks for it with the categories; the file has it with the values.
     const values = axis.type === 'value' ? place : acrossFrom(chart, id);
     if (betweenCategories !== undefined && chart.axes[values]?.type === 'value') draft.set([...at, 'axes', values, 'betweenCategories'], betweenCategories ?? undefined);
-    draft.patch(path, orNothing(plain));
+    draft.patch(path, orNothing(plain.hidden === false ? { ...plain, hidden: null } : plain));
     if (plain.format !== undefined && plain.formatLinked === undefined) draft.set([...path, 'formatLinked'], plain.format === null ? true : undefined);
     if (plain.type !== undefined && plain.auto === undefined) draft.set([...path, 'auto'], undefined); // said by hand
     if (logBase !== undefined) draft.set([...path, 'logBase'], logBase === null ? undefined : between(logBase, [2, 1000]));

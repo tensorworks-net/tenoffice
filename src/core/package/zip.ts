@@ -5,8 +5,8 @@
 // missing. What can be read regardless is read: checksums are not even looked at.
 import { DamagedError } from '../error.ts';
 import { crc32 } from './checksum.ts';
-import { deflate, type Effort } from './deflate.ts';
-import { InflateError, Inflater } from './inflate.ts';
+import { deflate, Deflater, type Effort } from './deflate.ts';
+import { ExcessError, InflateError, Inflater, mostFrom } from './inflate.ts';
 
 export interface ZipEntry {
   readonly name: string;
@@ -30,10 +30,17 @@ export const isZip = (data: Uint8Array): boolean =>
 
 // ---- reading ----
 
+interface Archive {
+  readonly data: Uint8Array;
+  readonly view: DataView;
+  room: number;                            // what its entries may still come to, each counted once: they may lie over each other
+}
+
+
 // The entries by name, in the order of the archive's directory. A later entry replaces an earlier one of its name.
 export function readZip(data: Uint8Array): Map<string, ZipEntry> {
-  const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
-  const entries = readDirectory(data, view) ?? readLocalHeaders(data, view);
+  const archive: Archive = { data, view: new DataView(data.buffer, data.byteOffset, data.byteLength), room: mostFrom(data.length) };
+  const entries = readDirectory(archive) ?? readLocalHeaders(archive);
   if (!entries) throw new ZipError('Not a zip archive, or one that is damaged');
   return entries;
 }
@@ -64,8 +71,8 @@ function findDirectory(view: DataView): { at: number; shift: number } | undefine
   return signature(view, at) === CENTRAL && signature(view, 0) !== LOCAL ? { at, shift: at - offset } : undefined;
 }
 
-function readDirectory(data: Uint8Array, view: DataView): Map<string, ZipEntry> | undefined {
-  const directory = findDirectory(view);
+function readDirectory(archive: Archive): Map<string, ZipEntry> | undefined {
+  const { data, view } = archive, directory = findDirectory(view);
   if (!directory) return undefined;
   const entries = new Map<string, ZipEntry>();
   let { at } = directory;
@@ -87,7 +94,7 @@ function readDirectory(data: Uint8Array, view: DataView): Map<string, ZipEntry> 
     at += extraLength + commentLength;
     offset += directory.shift;
     // Of two with one name the first counts, as it does for Office.
-    if (!name.endsWith('/') && !entries.has(name)) entries.set(name, { name, size, ...reading(data, view, { name, flags, method, offset, packed, size, crc }) });
+    if (!name.endsWith('/') && !entries.has(name)) entries.set(name, { name, size, ...reading(archive, { name, flags, method, offset, packed, size, crc }) });
   }
   const whole = [END, END64].includes(signature(view, at));
   return whole ? entries : undefined;
@@ -103,11 +110,41 @@ interface Header {
   readonly crc: number;
 }
 
-const reading = (data: Uint8Array, view: DataView, header: Header): Pick<Required<ZipEntry>, 'read' | 'pieces'> =>
-  ({ read: () => readEntry(data, view, header), pieces: () => readPieces(data, view, header) });
+function reading(archive: Archive, header: Header): Pick<Required<ZipEntry>, 'read' | 'pieces'> {
+  let counted = 0;
+  const count = (length: number): void => {
+    archive.room -= Math.max(0, length - counted);
+    counted = Math.max(length, counted);
+  };
+  return {
+    read() {
+      const result = readEntry(archive, header, archive.room + counted);
+      count(result.length);
+      return result;
+    },
+    *pieces() {
+      let given = 0;
+      for (const piece of readPieces(archive, header, archive.room + counted)) {
+        count(given += piece.length);
+        yield piece;
+      }
+    },
+  };
+}
+
+// What went wrong with an entry. The work it took counts, too, or an archive could have damaged entries without end; and
+// once one is too much there is no room left for any other.
+function failure(archive: Archive, inflater: Inflater, error: unknown): InflateError {
+  if (!(error instanceof InflateError)) throw error;
+  archive.room = error instanceof ExcessError ? 0 : Math.max(0, archive.room - inflater.length);
+  return error;
+}
+
+const unreadable = ({ name }: Header, cause: InflateError | undefined): ZipError =>
+  new ZipError(cause instanceof ExcessError ? `${name} is too large, or all of the file is` : `${name} is damaged`, { cause });
 
 // Where the bytes of an entry begin in the archive.
-function startOf(data: Uint8Array, view: DataView, { name, flags, method, offset }: Header): number {
+function startOf({ data, view }: Archive, { name, flags, method, offset }: Header): number {
   if (signature(view, offset) !== LOCAL || offset + LOCAL_LENGTH > data.length) throw new ZipError(`${name} is damaged`);
   if (flags & ENCRYPTED) throw new ZipError(`${name} is encrypted`);
   if (method !== STORED && method !== DEFLATED) throw new ZipError(`${name} is compressed in a way that is not supported (${method})`);
@@ -116,36 +153,37 @@ function startOf(data: Uint8Array, view: DataView, { name, flags, method, offset
 
 // The compressed data says itself where it ends, should the directory be wrong. So there are two tries, with what the
 // directory says and with all that follows.
-function inflaters(data: Uint8Array, start: number, { packed, size }: Header): Inflater[] {
-  const all = new Inflater(data.subarray(start), 0);
-  return packed ? [new Inflater(data.subarray(start, start + packed), 0, size), all] : [all];
+function inflaters(data: Uint8Array, start: number, { packed, size }: Header, most: number): Inflater[] {
+  const all = new Inflater(data.subarray(start), 0, undefined, most);
+  return packed ? [new Inflater(data.subarray(start, start + packed), 0, size, most), all] : [all];
 }
 
-function readEntry(data: Uint8Array, view: DataView, header: Header): Uint8Array<ArrayBuffer> {
-  const start = startOf(data, view, header);
-  if (header.method === STORED) return new Uint8Array(data.subarray(start, start + header.packed));
-  let cause: unknown;
-  for (const inflater of inflaters(data, start, header)) {
+function readEntry(archive: Archive, header: Header, most: number): Uint8Array<ArrayBuffer> {
+  const { data } = archive, start = startOf(archive, header);
+  if (header.method === STORED) {
+    if (header.packed > most) throw unreadable(header, new ExcessError('Not compressed'));
+    return new Uint8Array(data.subarray(start, start + header.packed));
+  }
+  let cause: InflateError | undefined;
+  for (const inflater of inflaters(data, start, header, most)) {
     try {
       const result = inflater.run();
       if (inflater.isEnded) compressed.set(result, { crc: header.crc, body: data.slice(start, start + inflater.at) });
       return result;
-    } catch (error) {
-      if (!(error instanceof InflateError)) throw error;
-      cause ??= error;
-    }
+    } catch (error) { cause ??= failure(archive, inflater, error); }
+    if (cause instanceof ExcessError) break;
   }
-  throw new ZipError(`${header.name} is damaged`, { cause });
+  throw unreadable(header, cause);
 }
 
-function* readPieces(data: Uint8Array, view: DataView, header: Header): Generator<Uint8Array> {
-  const start = startOf(data, view, header);
+function* readPieces(archive: Archive, header: Header, most: number): Generator<Uint8Array> {
+  const { data } = archive, start = startOf(archive, header);
   if (header.method === STORED) {
     yield data.subarray(start, start + header.packed);
     return;
   }
-  let cause: unknown, given = 0;
-  for (const inflater of inflaters(data, start, header)) {
+  let cause: InflateError | undefined, given = 0;
+  for (const inflater of inflaters(data, start, header, most)) {
     let known = given;                     // what the first try has given out already
     try {
       for (const piece of inflater.pieces()) {
@@ -155,12 +193,10 @@ function* readPieces(data: Uint8Array, view: DataView, header: Header): Generato
         if (rest.length) yield rest;
       }
       return;
-    } catch (error) {
-      if (!(error instanceof InflateError)) throw error;
-      cause ??= error;
-    }
+    } catch (error) { cause ??= failure(archive, inflater, error); }
+    if (cause instanceof ExcessError) break;
   }
-  throw new ZipError(`${header.name} is damaged`, { cause });
+  throw unreadable(header, cause);
 }
 
 // To find out that an entry is damaged may mean to go through all that follows, which a file must not ask for too often.
@@ -168,8 +204,8 @@ const MOST_DAMAGED = 100;
 
 // An archive that was cut short has no directory. Every entry has a header of its own though: go from one to the next,
 // and take those that are whole.
-function readLocalHeaders(data: Uint8Array, view: DataView): Map<string, ZipEntry> | undefined {
-  const entries = new Map<string, ZipEntry>();
+function readLocalHeaders(archive: Archive): Map<string, ZipEntry> | undefined {
+  const { data, view } = archive, entries = new Map<string, ZipEntry>();
   let offset = nextLocal(data, view, 0), damaged = 0;
   while (offset + LOCAL_LENGTH <= data.length && damaged < MOST_DAMAGED) {
     const flags = view.getUint16(offset + 6, true), method = view.getUint16(offset + 8, true);
@@ -181,7 +217,7 @@ function readLocalHeaders(data: Uint8Array, view: DataView): Map<string, ZipEntr
     const whole = start + packed <= data.length && packed !== FULL32;
     if (!whole) damaged++;
     if (whole && name && !name.endsWith('/')) {
-      entries.set(name, { name, size, ...reading(data, view, { name, flags, method, offset, packed, size, crc: view.getUint32(offset + 14, true) }) });
+      entries.set(name, { name, size, ...reading(archive, { name, flags, method, offset, packed, size, crc: view.getUint32(offset + 14, true) }) });
     }
     offset = nextLocal(data, view, whole ? start + packed : start);
   }
@@ -214,6 +250,36 @@ export interface ZipFile {
   readonly store?: boolean; // kept uncompressed, as OpenDocument's `mimetype` must be. Pictures that are already are too
 }
 
+// A file that is compressed already.
+export interface PackedFile {
+  readonly name: string;
+  readonly size: number;                   // of what is in it
+  readonly crc: number;
+  readonly body: Uint8Array;
+}
+
+// Compresses text that comes in pieces, for what is too long to be in memory as a whole.
+export function packText(name: string, pieces: Iterable<string>): PackedFile {
+  const deflater = new Deflater(), encoder = new TextEncoder();
+  let size = 0, crc = 0, texts: string[] = [], length = 0;
+  const add = (): void => {
+    const data = encoder.encode(texts.join(''));
+    deflater.add(data, size > MUCH ? 'fast' : 'normal');
+    size += data.length;
+    crc = crc32(data, crc);
+    texts = [];
+    length = 0;
+  };
+  for (const text of pieces) {
+    texts.push(text);
+    if ((length += text.length) > AT_ONCE) add();
+  }
+  add();
+  return { name, size, crc, body: deflater.finish() };
+}
+const AT_ONCE = 2 ** 19;                   // characters
+const MUCH = 2 ** 22;                      // bytes, after which time counts for more than size
+
 // Data in its compressed form, as it was read or was written before. Most of what is in a file are pictures and fonts, which
 // stay the same from one time it is saved to the next, and to compress them takes longer than all else.
 const compressed = new WeakMap<Uint8Array, { readonly crc: number; readonly body: Uint8Array }>();
@@ -227,8 +293,13 @@ function compress(data: Uint8Array, crc: number, effort: Effort | undefined): Ui
   return body;
 }
 
+function packed({ name, data, store }: ZipFile, effort: Effort | undefined): PackedFile {
+  const size = data.length, crc = crc32(data), deflated = store || !size || isCompressed(data) ? undefined : compress(data, crc, effort);
+  return { name, size, crc, body: deflated && deflated.length < size ? deflated : data };
+}
+
 // The same files always give the same bytes: entries carry no time of their own.
-export function writeZip(files: Iterable<ZipFile>, effort?: Effort): Uint8Array<ArrayBuffer> {
+export function writeZip(files: Iterable<ZipFile | PackedFile>, effort?: Effort): Uint8Array<ArrayBuffer> {
   const chunks: Uint8Array[] = [], directory: Uint8Array[] = [];
   let at = 0, count = 0;
   const add = (chunk: Uint8Array): void => {
@@ -237,14 +308,12 @@ export function writeZip(files: Iterable<ZipFile>, effort?: Effort): Uint8Array<
   };
 
   for (const file of files) {
-    const name = new TextEncoder().encode(file.name), size = file.data.length, offset = at, crc = crc32(file.data);
-    const deflated = file.store || !size || isCompressed(file.data) ? undefined : compress(file.data, crc, effort);
-    const body = deflated && deflated.length < size ? deflated : file.data;
+    const name = new TextEncoder().encode(file.name), offset = at, { size, crc, body } = 'body' in file ? file : packed(file, effort);
     const large = Math.max(size, body.length, offset) >= FULL32;
     const about: Field[] = [
       [2, large ? 45 : 20], // the version of zip it takes
       [2, name.length === file.name.length ? 0 : UTF8],
-      [2, body === file.data ? STORED : DEFLATED],
+      [2, 'data' in file && body === file.data ? STORED : DEFLATED],
       [2, 0], [2, 0x21],    // midnight, the first of January 1980: the least there is
       [4, crc],
       [4, large ? FULL32 : body.length],

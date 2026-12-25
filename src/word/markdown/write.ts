@@ -14,7 +14,7 @@ export interface WriteMarkdownOptions extends WriteOptions {
 
 export async function write(document: WordDocument, { picture, onWarning }: WriteMarkdownOptions = {}): Promise<Uint8Array<ArrayBuffer>> {
   tellLosses(document, onWarning, ['looks', 'shapes', 'objects', 'comments', 'headers', 'sections', 'formatChanges', 'controls', 'fields', 'unknown', 'parts']);
-  return new TextEncoder().encode(toMarkdown(await plainNodes(document, { ...(picture && { picture }), ...(onWarning && { onWarning }) })));
+  return new TextEncoder().encode(toMarkdown(await plainNodes(document, { linked: true, ...(picture && { picture }), ...(onWarning && { onWarning }) })));
 }
 
 export function toMarkdown(nodes: readonly XmlNode[]): string {
@@ -73,7 +73,7 @@ function paragraph(nodes: readonly XmlNode[]): string[] {
 
 // What would be more than text at the start of a line.
 const atStart = (line: string): string =>
-  line.replace(/^[ \t]+/, '').replace(/^(#{1,6}(?=\s|$)|>|[-+*](?=\s|$)|=+\s*$|-+\s*$|_{3,}\s*$|\*{3,}\s*$|~{3,}|`{3,}(?=[^`]*$)|\|)/, '\\$1').replace(/^(\d{1,9})([.)])(?=\s|$)/, '$1\\$2').replace(/^\[(?=[^\]]*\]:)/, '\\[');
+  line.replace(/^[ \t]+/, '').replace(/^(#{1,6}(?=\s|$)|>|[-+*](?=\s|$)|=+\s*$|-+\s*$|_{3,}\s*$|\*{3,}\s*$|~{3,}|`{3,}(?=[^`]*$)|\|)/, '\\$1').replace(/^(\d{1,9})([.)])(?=\s|$)/, '$1\\$2').replace(/^\[(?=(?:[^\]\\]|\\.)*\]:)/, '\\[');
 
 function code(text: string): string[] {
   const lines = text.replace(/\n$/, '').split('\n'), longest = Math.max(0, ...(text.match(/`+/g) ?? []).map(({ length }) => length)), fence = '`'.repeat(Math.max(3, longest + 1));
@@ -128,6 +128,8 @@ interface InlineOptions {
   readonly isLine?: boolean;               // headings and cells are one line
   readonly before?: string;                // the letters around it, which decide what a mark is
   readonly after?: string;
+  readonly follower?: XmlNode | undefined; // what comes right after it
+  readonly isLinked?: boolean;             // it is the text of a link
 }
 
 const MARKS: Readonly<Record<string, string>> = { strong: '**', em: '*', s: '~~', del: '~~' };
@@ -136,26 +138,25 @@ const isSpace = (letter: string): boolean => /^$|\s/.test(letter), isSign = (let
 const firstOf = (text: string): string => [...text.slice(0, 2)][0] ?? '', lastOf = (text: string): string => [...text.slice(-2)].at(-1) ?? '';
 const shown = (node: XmlNode | undefined): string => (isElement(node) ? (node.name === 'br' ? '\n' : node.name === 'img' ? '!' : textContent(node)) : typeof node === 'string' ? node : '');
 
-function inline(nodes: readonly XmlNode[], { isLine = false, before = '', after = '' }: InlineOptions): string {
-  const text = pieces(nodes, isLine, before, after);
-  return before || after ? text : text.replace(SPACE_BEFORE, '').replace(SPACE_AFTER, '');
-}
+const inline = (nodes: readonly XmlNode[], options: InlineOptions): string => pieces(nodes, options).replace(SPACE_BEFORE, '').replace(SPACE_AFTER, '');
 
-function pieces(nodes: readonly XmlNode[], isLine: boolean, before: string, after: string): string {
+function pieces(nodes: readonly XmlNode[], options: InlineOptions): string {
+  const { before = '', after = '' } = options;
   let text = '';
   nodes.forEach((node, i) => {
     const last = lastOf(text) || before;
     let next = '';
     for (let j = i + 1; j < nodes.length && !next; j++) next = firstOf(shown(nodes[j]));
-    text += piece(node, isLine, last, next || after, nodes[i + 1]);
+    text += piece(node, { ...options, before: last, after: next || after, follower: nodes[i + 1] ?? options.follower });
   });
   return text;
 }
 
-function piece(node: XmlNode, isLine: boolean, before: string, after: string, next: XmlNode | undefined): string {
-  if (typeof node === 'string') return escapeText(node, before, after, isElement(next) && next.name === 'a');
+function piece(node: XmlNode, options: InlineOptions): string {
+  const { isLine, before = '', after = '' } = options;
+  if (typeof node === 'string') return escapeText(node, options);
   if (!isElement(node)) return '';
-  const { name, attributes, children } = node, mark = entryOf(MARKS, name), inner = (from = before, to = after): string => pieces(children, isLine, from, to);
+  const { name, attributes, children } = node, mark = entryOf(MARKS, name), inner = (from = before, to = after): string => pieces(children, { ...options, before: from, after: to, ...(name === 'a' && { isLinked: true }) });
   if (mark) {
     // Marks stand right beside the letters that they are for, with the spaces and breaks outside. Those of one element in another run
     // together, so for both it is the letters around the outer one that count.
@@ -168,7 +169,7 @@ function piece(node: XmlNode, isLine: boolean, before: string, after: string, ne
     case 'br': return isLine ? '<br>' : '\\\n';
     case 'code': return codeSpan(textContent(node));
     case 'span': return inner();
-    case 'img': return `![${escapeText(attributes.alt ?? '', '[', ']', false)}](${target(attributes.src ?? '')}${titleOf(attributes.title)})`;
+    case 'img': return `![${escapeText(attributes.alt ?? '', { before: '[', after: ']', isLinked: true })}](${target(attributes.src ?? '')}${titleOf(attributes.title)})`;
     case 'a': return link(node, inner('[', ']'));
     case 'sup': {
       const [only] = children;
@@ -198,21 +199,41 @@ function codeSpan(text: string): string {
 }
 
 // Backslashes before what would be a sign, as few as possible: a text is to be read by people too.
-function escapeText(text: string, before: string, after: string, isBeforeLink: boolean): string {
+function escapeText(text: string, { before = '', after = '', follower, isLinked = false }: InlineOptions): string {
   const at = (i: number): string => (i < 0 ? before : text[i] ?? after), start = text.search(/\S/), end = text.trimEnd().length - 1, isEdge = (i: number): boolean => i === start || i === end; // where a mark may follow
-  const escaped = text.replace(/\n/g, ' ').replace(/[\\`*_[\]<&~]/g, (sign, i: number) => {
+  const brackets = isLinked ? undefined : harmfulBrackets(text, isElement(follower) ? '[' : after), isEnd = /^[^\S\n]*$/.test(after) && !isElement(follower);
+  const escaped = text.replace(/\n/g, ' ').replace(/[\\`*_[\]<&~]|(?<=https?|ftp):(?=\/\/)|(?<=www)\./gi, (sign, i: number) => {
     const [last, next] = [at(i - 1), at(i + 1)], rest = text.slice(i);
     switch (sign) {
       case '\\': return i === end || /[!-/:-@[-`{-~\n]/.test(next) ? '\\\\' : sign;
-      case '*': return isSpace(last) && isSpace(next) && !isEdge(i) ? sign : '\\*';
+      case '*': case '~': return isSpace(last) && isSpace(next) && !isEdge(i) ? sign : `\\${sign}`;
       case '_': return /[\p{L}\p{N}]/u.test(last) && /[\p{L}\p{N}]/u.test(next) ? sign : isSpace(last) && isSpace(next) ? sign : '\\_';
-      case '~': return isEdge(i) || last === '~' || next === '~' || (!isSpace(last) !== !isSpace(next)) ? '\\~' : sign;
-      case '[': return /^\[(?:[^\]]*\][([:]|\^|[ xX]\]\s)/.test(rest) || !rest.includes(']') ? '\\[' : sign;
-      case ']': return before === '[' || !text.slice(0, i).includes('[') ? '\\]' : sign;
+      case '[': case ']': return !brackets || brackets.has(i) ? `\\${sign}` : sign;
+      // An address that stands alone may stay as it is and is a link on GitHub. But all up to the next space is taken for a part of it,
+      // marks and backslashes too.
+      case ':': case '.': return isLinked || (isEnd ? ADDRESS_ALONE : ADDRESS_BEFORE).test(rest) ? sign : `\\${sign}`;
       case '<': return /^<[a-zA-Z/!?]/.test(rest) || rest === '<' ? '\\<' : sign;
       case '&': return /^&(?:#[xX]?[\da-fA-F]+|[a-zA-Z][a-zA-Z\d]*);/.test(rest) ? '\\&' : sign;
       default: return '\\`';
     }
   });
-  return isBeforeLink ? escaped.replace(/!$/, '\\!') : escaped;
+  return isElement(follower) && follower.name === 'a' ? escaped.replace(/!$/, '\\!') : escaped;
+}
+const ADDRESS_BEFORE = /^(?:[^\s\\`*[\]<~&_]|_(?=[\p{L}\p{N}])|&(?!\w+;))+\s/u, ADDRESS_ALONE = new RegExp(`${ADDRESS_BEFORE.source.slice(0, -2)}(?:\\s|$)`, 'u');
+
+// Those that would be a link, a note or a box to tick, and those without the other one, which may be in the text that follows.
+function harmfulBrackets(text: string, after: string): ReadonlySet<number> {
+  const found = new Set<number>(), open: number[] = [];
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] === '[') open.push(i);
+    if (text[i] !== ']') continue;
+    const start = open.pop(), next = text[i + 1] ?? after;
+    if (start === undefined) found.add(i);
+    else if (/^[([:]/.test(next) || text[start + 1] === '^' || (/^\[[ xX]\]$/.test(text.slice(start, i + 1)) && isSpace(next))) {
+      found.add(start);
+      if (open.length) found.add(i);       // it would close the one around it
+    }
+  }
+  for (const start of open) found.add(start);
+  return found;
 }

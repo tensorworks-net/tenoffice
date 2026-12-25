@@ -1,7 +1,8 @@
 // Open Packaging Conventions: the zip of parts, content types and relationships that every OOXML file is.
-import { isFlat, readFlat, writeFlat, type FlatPart } from './flat.ts';
+import { isFlat, readFlat, writeFlat } from './flat.ts';
+import { inflate } from './inflate.ts';
 import { child, decodePieces, elements, parseXml, writeXml, xml, XmlError, type XmlElement } from './xml.ts';
-import { isZip, readZip, writeZip, type ZipEntry } from './zip.ts';
+import { isZip, type PackedFile, packText, readZip, writeZip, type ZipEntry } from './zip.ts';
 
 export interface Relationship {
   readonly id: string;
@@ -62,13 +63,13 @@ export class Package {
 
   data(name: string): Uint8Array | undefined {
     const part = this.#parts.get(name.toLowerCase());
-    return part && ('data' in part ? part.data : part.source.read());
+    return part && contentOf(part);
   }
 
   // The text of an XML part in pieces, which is all of it that is in memory at a time. None if there is no such part.
   text(name: string): Iterable<string> {
     const part = this.#parts.get(name.toLowerCase());
-    return decodePieces(!part ? [] : 'data' in part ? [part.data] : part.source.pieces?.() ?? [part.source.read()]);
+    return decodePieces(part && 'source' in part && part.source.pieces ? part.source.pieces() : [this.data(name) ?? new Uint8Array()]);
   }
 
   xml(name: string): XmlElement | undefined {
@@ -79,6 +80,11 @@ export class Package {
   set(name: string, type: string, content: Uint8Array | string | XmlElement): void {
     const data = content instanceof Uint8Array ? content : new TextEncoder().encode(typeof content === 'string' ? content : writeXml(content));
     this.#parts.set(name.toLowerCase(), { name, type, data });
+  }
+
+  // Text that is too long to be in memory as a whole, in pieces. It is compressed at once.
+  setText(name: string, type: string, pieces: Iterable<string>): void {
+    this.#parts.set(name.toLowerCase(), { type, ...packText(name, pieces) });
   }
 
   delete(name: string): void {
@@ -158,18 +164,18 @@ export class Package {
     const types = xml('ct:Types', null, [...defaults].map(([Extension, ContentType]) => xml('ct:Default', { Extension, ContentType })), overrides);
     return writeZip([
       { name: '[Content_Types].xml', data: new TextEncoder().encode(writeXml(types, { prefix: 'ct' })) },
-      ...parts.map(({ name, data }) => ({ name: name.slice(1), data })),
+      ...parts.map((part) => ('body' in part ? { ...part, name: part.name.slice(1) } : { name: part.name.slice(1), data: contentOf(part) })),
     ]);
   }
 
   // The same in one XML file. `program` is what opens it: 'Word.Document'.
   writeFlat(program: string): Uint8Array<ArrayBuffer> {
-    return writeFlat(this.#all(), program);
+    return writeFlat(this.#all().map((part) => ({ name: part.name, type: part.type, data: contentOf(part) })), program);
   }
 
   // Every part as it goes into a file, with its relationships behind it.
-  #all(): FlatPart[] {
-    const relationshipsPart = (source: string): FlatPart[] => {
+  #all(): Part[] {
+    const relationshipsPart = (source: string): Part[] => {
       const relationships = this.relationships(source);
       if (!relationships.length) return [];
       const root = xml('rel:Relationships', null, relationships.map((r) => xml('rel:Relationship', {
@@ -181,14 +187,16 @@ export class Package {
       return [{ name: relationshipsOf(source), type: RELS, data: new TextEncoder().encode(writeXml(root, { prefix: 'rel' })) }];
     };
     const parts = [...this.#parts.values()].filter((part) => !part.name.toLowerCase().endsWith('.rels'));
-    return [...relationshipsPart(''), ...parts.flatMap(({ name, type }) => [{ name, type, data: this.data(name)! }, ...relationshipsPart(name)])]
+    return [...relationshipsPart(''), ...parts.flatMap((part) => [part, ...relationshipsPart(part.name)])]
       .map((part) => ({ ...part, name: encodeName(part.name) }));
   }
 }
 
 const RELS = 'application/vnd.openxmlformats-package.relationships+xml';
 
-type Part = { readonly name: string; readonly type: string } & ({ readonly source: ZipEntry } | { readonly data: Uint8Array });
+type Part = { readonly name: string; readonly type: string } & ({ readonly source: ZipEntry } | { readonly data: Uint8Array } | PackedFile);
+
+const contentOf = (part: Part): Uint8Array => ('data' in part ? part.data : 'body' in part ? inflate(part.body, part.size) : part.source.read());
 
 const extension = (name: string): string => /\.([^./]+)$/.exec(name)?.[1] ?? '';
 

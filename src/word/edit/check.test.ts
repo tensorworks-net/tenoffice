@@ -37,6 +37,12 @@ test('tables without cells, rows without cells, cells that go on from none', () 
   expect(tableIn(odd).rows.map(({ cells }) => cells.map(({ props }) => props))).toEqual([[{}, {}], [{}]]);
 });
 
+test('the code of a field and a phonetic guide need not end with a paragraph', () => {
+  const piece = (text: string) => ({ ...paragraph(text), open: true }), code = { blocks: [paragraph('IF 1 = 1'), piece('"yes"')] }, ruby = { type: 'ruby', base: { blocks: [piece('a')] }, text: { blocks: [piece('b')] } };
+  expect(validate(createDocument(paragraph([embedded(ruby as Embed)])))).toEqual([]);
+  expect(validate(createDocument(paragraph([embedded({ type: 'fieldStart', instruction: 'IF 1 = 1 "yes"', code } as Embed), run('yes'), embedded({ type: 'fieldEnd' })])))).toEqual([]);
+});
+
 test('a text without an end', () => {
   expect(mended(createDocument({ blocks: [] })).body.blocks).toEqual([paragraph('')]);
   expect(shown(mended(createDocument({ blocks: [table([['a']])] })))).toBe('[a]\n');

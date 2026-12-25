@@ -62,7 +62,7 @@ function levelAt(presentation: Presentation, path: Path, props: ParagraphProps):
   }
   const { drawing, cell } = owner, tableStyle = (id: string) => entryOf(presentation.tableStyles, id);
   const defaults = drawing.type === 'table' && cell ? cellText(drawing.table, cell.row, cell.column, { tableStyle }) : {};
-  const styles = stylesOf(drawing, sheet, defaults), level = props.level ?? 0;
+  const styles = stylesOf(drawing, sheet, defaults, cell), level = props.level ?? 0;
   return { paragraph: cascadeParagraph(styles, level, props), character: cascadeCharacter(styles, level) };
 }
 

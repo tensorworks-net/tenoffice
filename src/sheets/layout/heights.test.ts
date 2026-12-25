@@ -1,5 +1,7 @@
 import { expect, test } from 'vitest';
-import type { CellFormat } from '../model.ts';
+import { internFormat } from '../format.ts';
+import { GridBuilder } from '../grid.ts';
+import type { CellFormat, Workbook } from '../model.ts';
 import { geometryOf } from './geometry.ts';
 import { paintCells } from './cells.ts';
 import { fittingWidth, measureRows } from './heights.ts';
@@ -8,8 +10,9 @@ import { environment, sheetOf, type SheetInput, wordsIn, workbookOf } from './te
 import { viewOf } from './view.ts';
 
 const WRAP: CellFormat = { align: { wrap: true } }, LINE = 12.75;
-const heightsOf = (input: SheetInput, rows = 3) => {
-  const workbook = workbookOf(input), geometry = geometryOf(workbook, workbook.sheets[0]!, environment.fonts);
+const heightsOf = (input: SheetInput, rows = 3, rest: Partial<Workbook> = {}) => heightsIn(workbookOf(input, rest), rows);
+const heightsIn = (workbook: Workbook, rows: number) => {
+  const geometry = geometryOf(workbook, workbook.sheets[0]!, environment.fonts);
   measureRows(workbook, 0, geometry, 0, rows - 1, environment);
   return Array.from({ length: rows }, (_, row) => geometry.rows.size(row));
 };
@@ -76,4 +79,32 @@ test('where another font stands in for the usual one, a line is as high as the f
   expect(heights(11.25)).toEqual([11.25, 2 * LINE]);
   expect(heights(11.25, (family) => family)).toEqual([LINE, 2 * LINE]);
   expect(heights(8)).toEqual([LINE, 2 * LINE]);             // nothing to do with the font
+});
+
+test('in an OpenDocument every row is measured again that was not set by hand', () => {
+  const text = { value: 'one two three four five', format: WRAP }, large: CellFormat = { font: { size: 20 } };
+  const [small, one, four] = [13.78, 24.43, 46.18]; // lines of 11 and 20 points, in hundredths of a millimeter
+  const heights = (cells: SheetInput['cells'], more: SheetInput = {}, count = 3) =>
+    heightsOf({ cells: cells!, ...more }, count, { dialect: 'opendocument' }).map((height) => Math.round(height * 100) / 100);
+  const high = { 1: { height: 40 }, 2: { height: 40 }, 3: { height: 40 } };
+  expect(heights({ A1: { value: 'a', format: large }, B3: 'end' }, { rows: high })).toEqual([one, small, small]); // an empty one has the default font
+  expect(heights({ A1: 'a', A2: 'a', A3: 'a' }, { rows: { 1: { height: 40, custom: true }, 2: { height: 40, hidden: true } } })).toEqual([40, 0, small]);
+  expect(heights({ A1: text, A2: { format: large } }, {}, 2)).toEqual([four, one]);
+  // The one in the file stays if it takes as many pixels.
+  expect(heights({ A1: 'a', A2: 'a', A3: 'a' }, { rows: { 1: { height: 14 }, 2: { height: 14.3 }, 3: { height: 13 } } })).toEqual([13.97, small, small]);
+  expect(heights({ B2: 'end' }, { rows: { 1: { format: large }, 2: { format: { font: { size: 8 } } } } }, 2)).toEqual([one, small]);
+  // Of merged cells those count that are in one row only.
+  expect(heights({ A1: { value: 'a', format: large }, A2: { value: 'a', format: large }, A3: 'a' }, { merges: ['A1:B1', 'A2:A3'] })).toEqual([one, small, small]);
+  expect(heights({ A1: { value: 'a', format: { align: { padding: 2.99 } } } }, {}, 1)[0]! - small).toBeCloseTo(4, 1);
+});
+
+test('in an OpenDocument the letters of cells count that are not there, as far as the program that wrote it has columns', () => {
+  const least = (columns: number): number => {
+    const builder = new GridBuilder(), format = internFormat({ font: { size: 8 } }), workbook = workbookOf({}, { dialect: 'opendocument' });
+    builder.cell(0, 0, { value: 'a', format });
+    builder.columns(0, columns, { format });
+    return heightsIn({ ...workbook, sheets: [{ ...workbook.sheets[0]!, grid: builder.build() }] }, 1)[0]!;
+  };
+  expect(least(1024)).toBeCloseTo(12.78, 1);
+  expect(least(1000)).toBeCloseTo(13.78, 1);
 });

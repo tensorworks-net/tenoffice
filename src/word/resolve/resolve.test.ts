@@ -86,6 +86,12 @@ test('a number looks like the paragraph mark, with what the level says', () => {
   expect(resolveNumber(document, { size: 20, underline: 'single' }, resolved).style).toMatchObject({ size: 20, bold: true });
 });
 
+test('the level of a list may have a style for its number', () => {
+  const listDefinitions = { d: { levels: [{ format: 'bullet', text: 'x', character: { style: 'Mark', italic: true } }] } } as const;
+  const document = documentWith({ Mark: style('character', { character: { size: 30, bold: true } }) }, { ...LISTS, listDefinitions });
+  expect(resolveNumber(document, undefined, resolveParagraph(document, { list: { id: 'a', level: 0 } })).style).toMatchObject({ size: 30, bold: true, italic: true });
+});
+
 // ---- tables ----
 
 const cell = (props: CellProps = {}, blocks: Block[] = [paragraph('x')]) => ({ props, content: richText(blocks) });
@@ -143,4 +149,18 @@ test('runs that say the same share one style, for what is measured is remembered
   const styleOf = (props: CharacterProps) => resolveRun(document, props, paragraph).style;
   expect(styleOf({ bold: true, size: 9 })).toBe(styleOf({ bold: true, size: 9 }));
   expect(styleOf({ bold: true, size: 9 })).not.toBe(styleOf({ bold: true, size: 8 }));
+});
+
+test('letters are filled, outlined and lit as shapes are', () => { // WordArt, as in tdf125885_WordArt2.docx
+  const RED = { rgb: 'FF0000' }, BLUE = { rgb: '0000FF' };
+  const { style } = look(documentWith({}), {
+    fill: { type: 'gradient', stops: [{ at: 0, color: RED }, { at: 1, color: BLUE }], angle: 0 },
+    outline: { fill: { type: 'solid', color: RED }, width: 2, dash: 'sysDot', cap: 'round' },
+    effects: { outerShadow: { color: BLUE, blur: 0, distance: 3, direction: 0 } },
+  });
+  const place = { x: 0, y: 0, width: 10, height: 10 };
+  expect(style.fill.type).toBe('solid'); // for the line below the text
+  expect(style.fillAt?.(place)).toMatchObject({ type: 'linear' });
+  expect(style.stroke).toMatchObject({ width: 2, cap: 'round', dash: expect.any(Array) });
+  expect(typeof style.effects === 'function' && style.effects(place)).toHaveLength(1);
 });

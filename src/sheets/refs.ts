@@ -28,7 +28,8 @@ export interface Area {
 
 export function columnName(index: number): string {
   let name = '';
-  for (let rest = index + 1; rest > 0; rest = Math.floor((rest - 1) / 26)) name = String.fromCharCode(65 + ((rest - 1) % 26)) + name;
+  for (let rest = index + 1; rest > 0; rest = Math.floor((rest - 1) / 26))
+    name = String.fromCharCode(65 + ((rest - 1) % 26)) + name;
   return name;
 }
 
@@ -64,7 +65,8 @@ export function rangeOf({ from, to = from }: Area): CellRange {
 }
 
 export function areaOf({ top, left, bottom, right }: CellRange, fixed = false, sheet?: SheetPrefix): Area {
-  const place = (row: number, column: number): Place => (fixed ? { row, column, fixedRow: true, fixedColumn: true } : { row, column });
+  const place = (row: number, column: number): Place =>
+    fixed ? { row, column, fixedRow: true, fixedColumn: true } : { row, column };
   const whole = top === 0 && bottom === MAX_ROWS - 1 ? 'columns' : left === 0 && right === MAX_COLUMNS - 1 ? 'rows' : undefined;
   return {
     from: place(top, left),
@@ -77,14 +79,18 @@ export function areaOf({ top, left, bottom, right }: CellRange, fixed = false, s
 export const rangeName = (range: CellRange): string => areaName(areaOf(range));
 
 // Lists of ranges are separated by spaces in files, by commas in formulas.
-export const parseRanges = (text: string): CellRange[] => text.split(/[\s,]+/).flatMap((part) => (part && parseRange(part)) || []);
+export const parseRanges = (text: string): CellRange[] =>
+  text.split(/[\s,]+/).flatMap((part) => (part && parseRange(part)) || []);
 export const rangesName = (ranges: readonly CellRange[]): string => ranges.map(rangeName).join(' ');
 
 export const contains = (outer: CellRange, inner: CellRange): boolean =>
   outer.top <= inner.top && outer.left <= inner.left && outer.bottom >= inner.bottom && outer.right >= inner.right;
 
 export function intersection(a: CellRange, b: CellRange): CellRange | undefined {
-  const top = Math.max(a.top, b.top), left = Math.max(a.left, b.left), bottom = Math.min(a.bottom, b.bottom), right = Math.min(a.right, b.right);
+  const top = Math.max(a.top, b.top),
+    left = Math.max(a.left, b.left),
+    bottom = Math.min(a.bottom, b.bottom),
+    right = Math.min(a.right, b.right);
   return top <= bottom && left <= right ? { top, left, bottom, right } : undefined;
 }
 
@@ -102,16 +108,24 @@ export function without(range: CellRange, hole: CellRange): CellRange[] {
 
 // The smallest range around all of them.
 export function bounds(ranges: readonly CellRange[]): CellRange | undefined {
-  return ranges.length ? ranges.reduce((a, b) => ({
-    top: Math.min(a.top, b.top), left: Math.min(a.left, b.left), bottom: Math.max(a.bottom, b.bottom), right: Math.max(a.right, b.right),
-  })) : undefined;
+  return ranges.length
+    ? ranges.reduce((a, b) => ({
+        top: Math.min(a.top, b.top),
+        left: Math.min(a.left, b.left),
+        bottom: Math.max(a.bottom, b.bottom),
+        right: Math.max(a.right, b.right),
+      }))
+    : undefined;
 }
 
 // ---- areas ----
 
 // Not followed by more of a name, nor by what makes it a function or a table: A1B, LOG10(, T1[
 const END = '(?![\\p{L}\\p{M}\\p{N}_.\\\\?\u30fb\uff65([])';
-const A1 = new RegExp(`(\\$?)([A-Za-z]{1,3})(\\$?)(\\d{1,7})${END}|(\\$?)([A-Za-z]{1,3}):(\\$?)([A-Za-z]{1,3})${END}|(\\$?)(\\d{1,7}):(\\$?)(\\d{1,7})${END}`, 'uy');
+const A1 = new RegExp(
+  `(\\$?)([A-Za-z]{1,3})(\\$?)(\\d{1,7})${END}|(\\$?)([A-Za-z]{1,3}):(\\$?)([A-Za-z]{1,3})${END}|(\\$?)(\\d{1,7}):(\\$?)(\\d{1,7})${END}`,
+  'uy',
+);
 
 // Reads an area that begins at an index of a text, and says where it ends.
 export function scanArea(source: string, at: number): { readonly area: Area; readonly end: number } | undefined {
@@ -132,7 +146,9 @@ function scanPart(source: string, at: number): { readonly area: Area; readonly e
   }
   const columns = m[6] !== undefined;
   const from = columns ? place(0, columnIndex(m[6]!), false, m[5] !== '') : place(Number(m[10]) - 1, 0, m[9] !== '', false);
-  const to = columns ? place(MAX_ROWS - 1, columnIndex(m[8]!), false, m[7] !== '') : place(Number(m[12]) - 1, MAX_COLUMNS - 1, m[11] !== '', false);
+  const to = columns
+    ? place(MAX_ROWS - 1, columnIndex(m[8]!), false, m[7] !== '')
+    : place(Number(m[12]) - 1, MAX_COLUMNS - 1, m[11] !== '', false);
   return from && to && { area: { from, to, whole: columns ? 'columns' : 'rows' }, end };
 }
 
@@ -175,11 +191,15 @@ export function scanPrefix(source: string, at: number): { readonly sheet: SheetP
   PREFIX.lastIndex = at;
   const m = PREFIX.exec(source);
   if (!m || (m[1] === undefined && !m[3])) return undefined;
-  const text = m[1] === undefined ? m[3]! : [m[1], m[2]].flatMap((part) => (part ? part.slice(1, -1).replaceAll("''", "'") : [])).join(':');
+  const text =
+    m[1] === undefined ? m[3]! : [m[1], m[2]].flatMap((part) => (part ? part.slice(1, -1).replaceAll("''", "'") : [])).join(':');
   const open = text.lastIndexOf('['), close = text.indexOf(']', open);
   const book = open >= 0 && close > open ? text.slice(0, open) + text.slice(open + 1, close) : undefined;
   const [sheet = '', last] = text.slice(book === undefined ? 0 : close + 1).split(':');
-  return { sheet: { ...(book !== undefined && { book }), ...(sheet && { sheet }), ...(last && { last }) }, end: PREFIX.lastIndex };
+  return {
+    sheet: { ...(book !== undefined && { book }), ...(sheet && { sheet }), ...(last && { last }) },
+    end: PREFIX.lastIndex,
+  };
 }
 
 const NEEDS_NO_QUOTES = /^[\p{L}_\\][\p{L}\p{M}\p{N}_.\\]*$/u;
@@ -188,8 +208,12 @@ const isPlainName = (name: string): boolean => NEEDS_NO_QUOTES.test(name) && !LO
 
 export function prefixName({ book, sheet, last }: SheetPrefix): string {
   const slash = book === undefined ? -1 : Math.max(book.lastIndexOf('\\'), book.lastIndexOf('/'));
-  const text = (book === undefined ? '' : `${book.slice(0, slash + 1)}[${book.slice(slash + 1)}]`) + (sheet ?? '') + (last === undefined ? '' : `:${last}`);
-  const plain = (slash < 0 && /^[\p{L}\p{N}_.]*$/u.test(book ?? '')) && [sheet, last].every((name) => name === undefined || isPlainName(name));
+  const text =
+    (book === undefined ? '' : `${book.slice(0, slash + 1)}[${book.slice(slash + 1)}]`) +
+    (sheet ?? '') +
+    (last === undefined ? '' : `:${last}`);
+  const plain =
+    slash < 0 && /^[\p{L}\p{N}_.]*$/u.test(book ?? '') && [sheet, last].every((name) => name === undefined || isPlainName(name));
   return plain ? `${text}!` : `'${text.replaceAll("'", "''")}'!`;
 }
 
@@ -201,7 +225,10 @@ export const sameName = (a: string, b: string): boolean => a === b || a.toLowerC
 const R1C1 = new RegExp(`(?:[Rr](\\d+|\\[-?\\d+\\])?[Cc](\\d+|\\[-?\\d+\\])?|([RrCc])(\\d+|\\[-?\\d+\\])?)${END}`, 'uy');
 
 // As scanArea. What is relative counts from `origin`, and goes on at the other edge when it leaves the sheet.
-export function scanR1C1(source: string, at: number, origin: { readonly row: number; readonly column: number }): { readonly area: Area; readonly end: number } | undefined {
+export function scanR1C1(
+  source: string, at: number,
+  origin: { readonly row: number; readonly column: number },
+): { readonly area: Area; readonly end: number } | undefined {
   const first = scanR1C1Part(source, at, origin);
   if (!first || source[first.end] !== ':') return first;
   const second = scanR1C1Part(source, first.end + 1, origin);
@@ -210,19 +237,27 @@ export function scanR1C1(source: string, at: number, origin: { readonly row: num
   return { area: { from, to: whole ? second.area.to! : second.area.from, ...(whole && { whole }) }, end: second.end };
 }
 
-function scanR1C1Part(source: string, at: number, origin: { readonly row: number; readonly column: number }): { readonly area: Area; readonly end: number } | undefined {
+function scanR1C1Part(
+  source: string, at: number,
+  origin: { readonly row: number; readonly column: number },
+): { readonly area: Area; readonly end: number } | undefined {
   R1C1.lastIndex = at;
   const m = R1C1.exec(source);
   if (!m) return undefined;
   const end = R1C1.lastIndex;
   const index = (text: string | undefined, base: number, limit: number): number =>
-    text === undefined ? base : text[0] === '[' ? (((base + Number(text.slice(1, -1))) % limit) + limit) % limit : Number(text) - 1;
+    text === undefined
+      ? base
+      : text[0] === '['
+        ? (((base + Number(text.slice(1, -1))) % limit) + limit) % limit
+        : Number(text) - 1;
   const isFixed = (text: string | undefined): boolean => text !== undefined && text[0] !== '[';
   if (m[3] === undefined) {
     const from = place(index(m[1], origin.row, MAX_ROWS), index(m[2], origin.column, MAX_COLUMNS), isFixed(m[1]), isFixed(m[2]));
     return from && { area: { from }, end };
   }
-  const rows = m[3].toLowerCase() === 'r', fixed = isFixed(m[4]);
+  const rows = m[3].toLowerCase() === 'r',
+    fixed = isFixed(m[4]);
   const line = index(m[4], rows ? origin.row : origin.column, rows ? MAX_ROWS : MAX_COLUMNS);
   const from = rows ? place(line, 0, fixed, false) : place(0, line, false, fixed);
   const to = rows ? place(line, MAX_COLUMNS - 1, fixed, false) : place(MAX_ROWS - 1, line, false, fixed);
@@ -233,7 +268,8 @@ export function r1c1Name({ from, to, whole, sheet }: Area, origin: { readonly ro
   const part = (letter: string, index: number, fixed: boolean | undefined, base: number): string =>
     fixed ? `${letter}${index + 1}` : index === base ? letter : `${letter}[${index - base}]`;
   const name = (place: Place): string =>
-    (whole === 'columns' ? '' : part('R', place.row, place.fixedRow, origin.row)) + (whole === 'rows' ? '' : part('C', place.column, place.fixedColumn, origin.column));
+    (whole === 'columns' ? '' : part('R', place.row, place.fixedRow, origin.row)) +
+    (whole === 'rows' ? '' : part('C', place.column, place.fixedColumn, origin.column));
   const first = name(from), last = to && name(to);
   return (sheet ? prefixName(sheet) : '') + (last === undefined || (whole && last === first) ? first : `${first}:${last}`);
 }

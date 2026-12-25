@@ -1,8 +1,8 @@
 // Comparing two versions of a document: a third one with tracked changes that turn the first into the second. Tracked changes
 // that the two already have count as accepted.
 //
-// What cannot be tracked is as in the second: styles, settings, the theme, content controls around paragraphs, widths of
-// columns. Bookmarks and comments are those of both.
+// What cannot be tracked is as in the second: styles, settings, the theme, content controls and unknown XML around
+// paragraphs, widths of columns. Bookmarks and comments are those of both.
 import { entryOf } from '../../../core/entries.ts';
 import { equal } from '../../../core/equal.ts';
 import { applyAll } from '../../../core/document/op.ts';

@@ -110,7 +110,7 @@ export function writeSeries(
   writeData(target, series, () => {
     const whole = looksOf(target, plot, series, undefined, automatic.color(series.index, Math.max(count, series.index + 1)));
     writeFormat(target, {
-      series: at, index: series.index, order: at, own: given, ...whole, ...(shape && { shape }),
+      series: at, index: series.index, order: series.index, own: given, ...whole, ...(shape && { shape }),
       automaticFill: varies && !series.fill,
     });
     const colored = varies && !series.fill ? Math.min(known, MOST_COLORED) : 0;
@@ -120,7 +120,7 @@ export function writeSeries(
       if (!own && point >= colored) continue;
       const looks = looksOf(target, plot, series, own, varies ? automatic.color(point, Math.max(known, point + 1)) : whole.color);
       writeFormat(target, {
-        series: at, index: series.index, order: at, point, own: { ...own, explosion: own?.explosion ?? series.explosion ?? 0 },
+        series: at, index: series.index, order: series.index, point, own: { ...own, explosion: own?.explosion ?? series.explosion ?? 0 },
         ...looks,
       });
     }
@@ -136,14 +136,13 @@ export function writeSeries(
 
 // ---- trend lines and error bars ----
 
-export const extrasOf = ({ trendlines = [], errorBars = [] }: Series): number =>
-  trendlines.length + errorBars.reduce((sum, { type }) => sum + (type === 'both' ? 2 : 1), 0);
-
-// `at` is the number of the first that is written, `parent` that of the series they belong to.
-export function writeExtras(target: AxisTarget, { trendlines = [], errorBars = [] }: Series, parent: number, at: number): void {
-  let next = at;
+// `at` is the number of the first that is written, `parent` that of the series they belong to. Returns the data of each.
+export function writeExtras(
+  target: AxisTarget, { trendlines = [], errorBars = [] }: Series, parent: number, at: number,
+): readonly Pick<Series, 'values' | 'categories'>[] {
+  const written: Pick<Series, 'values' | 'categories'>[] = [];
   const extra = (data: Parameters<typeof writeData>[1], look: ChartLook, write: () => void): void => {
-    const number = next++;
+    const number = at + written.push(data) - 1;
     writeData(target, data, () => {
       writeFormat(target, {
         series: number, order: number, own: {}, look: over(spelled(target.automatic.lines), look), marker: { symbol: 'none' },
@@ -158,9 +157,11 @@ export function writeExtras(target: AxisTarget, { trendlines = [], errorBars = [
   }
   for (const bars of errorBars) for (const side of ['plus', 'minus'] as const) {
     if (bars.type === 'both' || bars.type === side) {
-      extra({ ...(bars.amount === 'custom' && bars[side] && { values: bars[side] }) }, bars, () => writeBars(target, bars, side));
+      const amounts = bars.amount === 'custom' ? bars[side] : undefined;
+      extra({ ...(amounts && { [bars.direction === 'x' ? 'categories' : 'values']: amounts }) }, bars, () => writeBars(target, bars, side));
     }
   }
+  return written;
 }
 
 const NO_NUMBER = [0, 0, 0, 0, 0, 0, 0xff, 0xff]; // a number that is none

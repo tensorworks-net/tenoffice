@@ -11,7 +11,8 @@ import { formatOf, formatOver, internFormat, mergeFormat, NORMAL, styleFormat } 
 import type { CellBorder, CellFont, CellFormat, Sheet, Workbook } from '../model.ts';
 import { type FillPaint, fillPaintOf } from './fills.ts';
 import { memoize } from './memo.ts';
-import { type Digit, digitOf, type LineSize, lineSize, normalFont, paddingPixels, type Paper, SCREEN, fontOf } from './sizes.ts';
+import { type CellRules, cellRulesOf, type Room } from './cell-rules.ts';
+import { type Digit, digitOf, type LineSize, normalFont, type Paper, SCREEN, fontOf } from './sizes.ts';
 import type { TextLine } from './line.ts';
 
 export interface Look {
@@ -27,6 +28,7 @@ export interface Look {
   readonly wrap: boolean;                  // lines are broken to the width, whatever asks for it
   readonly shrink: boolean;
   readonly rotation: number | 'stacked';
+  readonly room: Room;                     // around the text
   readonly indent: number;                 // points
   readonly rtl: boolean | undefined;       // undefined: as the text is
   readonly lines: Map<string, Map<number | string | boolean, TextLine>>; // of values that were shown with it, for line.ts
@@ -46,26 +48,29 @@ export interface Looks {
   readonly colors: ColorContext;
   readonly fonts: Fonts;
   readonly digit: Digit;                   // of the default font
-  readonly padding: number;                // points on the left of text
   readonly normal: LineSize;
+  readonly rules: CellRules;
   line(font: Font): LineSize;
   of(format: CellFormat): Look;            // a resolved one: see `resolved`
   resolved(format: CellFormat | undefined, under?: CellFormat): CellFormat; // `under` is what a table gives, which the cell's own format goes over
   style(font: CellFont | CharacterProps, base?: TextStyle): TextStyle;
 }
 
-export const looksOf = (workbook: Workbook, fonts: Fonts, paper: Paper = SCREEN): Looks => makeLooks(fonts, workbook.styles, workbook.theme, workbook.palette ?? NO_PALETTE, paper);
+export const looksOf = (workbook: Workbook, fonts: Fonts, paper: Paper = SCREEN): Looks =>
+  makeLooks(fonts, workbook.styles, workbook.theme, workbook.palette ?? NO_PALETTE, cellRulesOf(workbook), paper);
 
 const NO_PALETTE: readonly string[] = [];
 const NOTHING: CellFormat = internFormat({});
 
-const makeLooks = memoize((fonts: Fonts, styles: Workbook['styles'], theme: Theme, palette: readonly string[], { rows }: Paper): Looks => {
+const makeLooks = memoize((
+  fonts: Fonts, styles: Workbook['styles'], theme: Theme, palette: readonly string[], rules: CellRules, { rows }: Paper,
+): Looks => {
   const colors: ColorContext = { theme: theme.colors, ...(palette.length && { palette }) };
   const font = normalFont({ styles }), digit = digitOf(fonts, font), space = Math.round(fonts.width(' ', font) / pixels(1));
   const looks = new Map<CellFormat, Look>(), normal = styleFormat(styles);
   const paints = new Map<string, Paint>();
   const line = (font: Font): LineSize => {
-    const size = lineSize(fonts, font);
+    const size = rules.line(fonts, font);
     return rows === 1 ? size : { ascent: size.ascent * rows, height: size.height * rows };
   };
 
@@ -93,14 +98,16 @@ const makeLooks = memoize((fonts: Fonts, styles: Workbook['styles'], theme: Them
     const { font: cellFont = {}, align = {}, borders = {} } = format, { horizontal = 'general', vertical = 'bottom', rotation = 0 } = align;
     const sides = Object.fromEntries((['left', 'right', 'top', 'bottom'] as const).map((side) => [side, borderOf(borders[side])]).filter(([, border]) => border));
     const diagonal = borderOf(borders.diagonal);
-    const all = { ...sides, ...(diagonal && borders.diagonalUp && { diagonalUp: diagonal }), ...(diagonal && borders.diagonalDown && { diagonalDown: diagonal }) };
+    const all = {
+      ...sides, ...(diagonal && borders.diagonalUp && { diagonalUp: diagonal }), ...(diagonal && borders.diagonalDown && { diagonalDown: diagonal }),
+    };
     const own = fontOf(cellFont), text = style(cellFont);
     const breaks = align.wrap === true || horizontal === 'justify' || horizontal === 'distributed' || vertical === 'justify' || vertical === 'distributed';
     return {
       format, code: format.number ?? 'General', text, font: text.shift ? { ...own, size: own.size * text.shift.scale } : own, line: line(own),
       fill: fillPaintOf(format.fill, colors), borders: Object.keys(all).length ? all : undefined,
       horizontal, vertical, wrap: breaks, shrink: align.shrink === true && !breaks,
-      rotation, indent: pixels((align.indent ?? 0) * 3 * space),
+      rotation, room: rules.room(align.padding, digit.pixels), indent: pixels((align.indent ?? 0) * 3 * space),
       rtl: align.readingOrder === 'rtl' ? true : align.readingOrder === 'ltr' ? false : undefined,
       lines: new Map(),
     };
@@ -113,7 +120,7 @@ const makeLooks = memoize((fonts: Fonts, styles: Workbook['styles'], theme: Them
     internFormat(mergeFormat(under === NOTHING ? normal : mergeFormat(normal, under), owns(format))));
 
   return {
-    colors, fonts, digit, padding: pixels(paddingPixels(digit.pixels)), normal: line(font), line, style,
+    colors, fonts, digit, normal: line(font), rules, line, style,
     resolved: (format = NOTHING, under = NOTHING) => resolved(format, under),
     of(format) {
       let look = looks.get(format);

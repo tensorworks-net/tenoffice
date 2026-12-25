@@ -12,18 +12,19 @@ export const JOINS = ['bevel', 'miter', 'round'] as const;
 export const ENDS = ['none', 'triangle', 'stealth', 'diamond', 'oval', 'arrow'] as const;
 export const END_SIZES = ['small', 'medium', 'large'] as const;
 
-const PATTERN = 1;
+export const PATTERN_LINE = 1;
 
 export function readLine(props: ArtProps, context: LookContext): Line {
   const { lineWidth = 9525, lineDashing = 0, lineDashStyle, lineStyle = 0, lineEndCapStyle = 2, lineJoinStyle } = props;
   const color = withOpacity(colorOf('lineColor', props, context.scheme), props.lineOpacity);
-  const pattern = props.lineType === PATTERN ? context.pictures.id(props.lineFillBlip) : undefined;
+  const media = props.lineType === PATTERN_LINE ? context.pictures.id(props.lineFillBlip) : undefined;
+  const pattern = media === undefined ? undefined : patternFill(media, color, colorOf('lineBackColor', props, context.scheme), context);
   const head = readEnd(props.lineStartArrowhead, props.lineStartArrowWidth, props.lineStartArrowLength);
   const tail = readEnd(props.lineEndArrowhead, props.lineEndArrowWidth, props.lineEndArrowLength);
   const dash = lineDashStyle?.count ? readDashes(lineDashStyle) : DASHES[lineDashing];
   const cap = CAPS[lineEndCapStyle], join = lineJoinStyle === undefined ? undefined : JOINS[lineJoinStyle], compound = COMPOUNDS[lineStyle];
   return {
-    fill: pattern === undefined ? { type: 'solid', color } : patternFill(pattern, color, colorOf('lineBackColor', props, context.scheme), context),
+    fill: pattern?.type === 'pattern' ? pattern : { type: 'solid', color }, // other pictures cannot be on lines
     width: emu(lineWidth),
     ...(dash && dash !== 'solid' && { dash }), ...(cap && cap !== 'flat' && { cap }), ...(join && { join }),
     ...(join === 'miter' && { miterLimit: props.lineMiterLimit ?? 8 }), ...(compound && compound !== 'single' && { compound }),

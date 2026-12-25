@@ -43,17 +43,24 @@ export const internFormat = (format: CellFormat): CellFormat => intern(format);
 const NO_BORDER = { style: 'none' } as const;
 
 // What stands for a property that nothing states.
-const DEFAULT_FONT: CellFont = { bold: false, italic: false, underline: 'none', strike: 'none', color: { auto: true }, script: 'normal', outline: false, shadow: false };
+const DEFAULT_FONT: CellFont = {
+  bold: false, italic: false, underline: 'none', strike: 'none',
+  color: { auto: true },
+  script: 'normal', outline: false, shadow: false,
+};
 const DEFAULT_BORDERS: CellBorders = {
-  left: NO_BORDER, right: NO_BORDER, top: NO_BORDER, bottom: NO_BORDER, diagonal: NO_BORDER, diagonalUp: false, diagonalDown: false,
-  insideHorizontal: NO_BORDER, insideVertical: NO_BORDER,
+  left: NO_BORDER, right: NO_BORDER, top: NO_BORDER, bottom: NO_BORDER, diagonal: NO_BORDER, diagonalUp: false,
+  diagonalDown: false, insideHorizontal: NO_BORDER, insideVertical: NO_BORDER,
 };
 const DEFAULT_ALIGN: CellAlign = {
-  horizontal: 'general', vertical: 'bottom', wrap: false, shrink: false, rotation: 0, indent: 0, readingOrder: 'context', justifyLastLine: false,
+  horizontal: 'general', vertical: 'bottom', wrap: false, shrink: false, rotation: 0, indent: 0, readingOrder: 'context',
+  justifyLastLine: false,
 };
 const DEFAULT_FORMAT: CellFormat = {
-  number: 'General', font: DEFAULT_FONT, fill: { type: 'pattern', pattern: 'none' }, borders: DEFAULT_BORDERS, align: DEFAULT_ALIGN,
-  locked: true, formulaHidden: false, quotePrefix: false, pivotButton: false, checkbox: false,
+  number: 'General', font: DEFAULT_FONT,
+  fill: { type: 'pattern', pattern: 'none' },
+  borders: DEFAULT_BORDERS, align: DEFAULT_ALIGN, locked: true, formulaHidden: false, quotePrefix: false, pivotButton: false,
+  checkbox: false,
 };
 const PARTS = ['font', 'borders', 'align'] as const;   // objects whose properties count one by one
 
@@ -72,7 +79,11 @@ function mergeFont(base: CellFont, over: CellFont): CellFont {
   const { scheme, family, charset, accounting, ...rest } = base;
   return {
     ...rest,
-    ...(over.font === undefined && { ...(scheme && { scheme }), ...(family !== undefined && { family }), ...(charset !== undefined && { charset }) }),
+    ...(over.font === undefined && {
+      ...(scheme && { scheme }),
+      ...(family !== undefined && { family }),
+      ...(charset !== undefined && { charset }),
+    }),
     ...(over.underline === undefined && accounting && { accounting }),
     ...over,
   };
@@ -111,7 +122,14 @@ function completeGroups(out: Record<string, unknown>, from: CellFont, to: CellFo
   }
 }
 
-const APPLIES = { number: ['number'], font: ['font'], fill: ['fill'], borders: ['borders'], align: ['align'], protection: ['locked', 'formulaHidden'] } as const;
+const APPLIES = {
+  number: ['number'],
+  font: ['font'],
+  fill: ['fill'],
+  borders: ['borders'],
+  align: ['align'],
+  protection: ['locked', 'formulaHidden'],
+} as const;
 
 // The look a named style gives: the usual one, with what the style applies.
 export function styleFormat(styles: Workbook['styles'], name: string = NORMAL): CellFormat {
@@ -149,5 +167,8 @@ export const formatOf = ({ grid }: Pick<Sheet, 'grid'>, row: number, column: num
 };
 
 // All that is said about how a cell looks, but for conditions and tables.
-export const formatAt = (workbook: Pick<Workbook, 'styles'>, sheet: Pick<Sheet, 'grid'>, row: number, column: number): CellFormat =>
-  resolveFormat(workbook, formatOf(sheet, row, column));
+export const formatAt = (
+  workbook: Pick<Workbook, 'styles'>,
+  sheet: Pick<Sheet, 'grid'>,
+  row: number, column: number,
+): CellFormat => resolveFormat(workbook, formatOf(sheet, row, column));

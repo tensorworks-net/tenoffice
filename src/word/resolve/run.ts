@@ -1,12 +1,13 @@
 // What the characters of a run finally look like: the paragraph's text, with the character style and then the run's own
 // formatting over it, and that turned into the `TextStyle` that layout takes.
 import { BLACK, resolveColor, WHITE, type Color, type ColorContext, type Rgba } from '../../core/color.ts';
+import { letterLook } from '../../core/drawing/paint/paragraphs.ts';
 import { themeFace, type Theme, type ThemeFont } from '../../core/drawing/theme.ts';
 import type { Fill } from '../../core/drawing/model.ts';
 import { entryOf } from '../../core/entries.ts';
 import { solid, type Paint } from '../../core/paint/scene.ts';
 import type { TextStyle } from '../../core/text/layout.ts';
-import type { CharacterProps, FontNames } from '../../core/text/properties.ts';
+import type { CharacterProps, EastAsianLayout, FontNames } from '../../core/text/properties.ts';
 import type { WordDocument } from '../model.ts';
 import { shadingColor } from './color.ts';
 import { mergeCharacter, toggleCharacter } from './merge.ts';
@@ -52,7 +53,7 @@ export function resolveNumber(document: WordDocument, mark: CharacterProps | und
   const own = paragraph.level?.character;
   const { underline: _, link: _link, ...rest } = mark ?? {}; // Word does not underline a number for the mark's sake
   const sheet = styleSheet(document);
-  const complete = mergeCharacter(applyRun(sheet, paragraph.text.props, rest), own);
+  const marked = applyRun(sheet, paragraph.text.props, rest), complete = own ? applyRun(sheet, marked, own) : marked;
   return { props: complete, style: toTextStyle(sheet, complete, paragraph.text.background) };
 }
 
@@ -72,8 +73,7 @@ function toTextStyle(sheet: StyleSheet, props: CharacterProps, behind?: Rgba): T
   const features = featuresOf(props);
   const shift = props.script === 'super' || props.script === 'sub' ? SHIFTS[props.script] : undefined;
   const raise = (props.raise ?? 0) + (shift ? shift.raise * size : 0);
-  const outline = props.outline === true ? { paint: paint(props.color), width: 0.5 } : lineOf(props.outline, colors);
-  const filled = props.outline === true ? solid(WHITE) : fillOf(props.fill, colors) ?? paint(props.color);
+  const { outline } = props, plain = outline === true, look = letterLook({ ...props, outline: plain ? undefined : outline }, undefined, { colors });
   return {
     font: fontsOf(props.font ?? {}, document),
     size,
@@ -82,8 +82,9 @@ function toTextStyle(sheet: StyleSheet, props: CharacterProps, behind?: Rgba): T
     ...(props.italic && { italic: true }),
     ...((props.boldComplex ?? false) !== (props.bold ?? false) && { boldComplex: props.boldComplex ?? false }),
     ...((props.italicComplex ?? false) !== (props.italic ?? false) && { italicComplex: props.italicComplex ?? false }),
-    fill: filled,
-    ...(outline && { stroke: outline }),
+    ...look,
+    fill: plain ? solid(WHITE) : middleOf(props.fill, colors) ?? look.fill ?? paint(props.color),
+    ...(plain && { stroke: { paint: paint(props.color), width: 0.5 } }),
     ...(props.underline && props.underline !== 'none' && {
       underline: { style: props.underline, ...(props.underlineColor && !('auto' in props.underlineColor) && { paint: paint(props.underlineColor) }) },
     }),
@@ -101,20 +102,19 @@ function toTextStyle(sheet: StyleSheet, props: CharacterProps, behind?: Rgba): T
     ...(props.language && { language: props.rtl || props.complex ? props.languageComplex ?? props.language : props.language }),
     ...(props.emphasis && props.emphasis !== 'none' && { emphasis: props.emphasis }),
     ...(props.snapToGrid === false && { offGrid: true }),
+    ...togetherOf(props.eastAsianLayout),
   };
 }
 
-function fillOf(fill: Fill | undefined, colors: ColorContext): Paint | undefined {
-  if (fill?.type === 'solid') return solid(resolveColor(fill.color, colors));
-  // A gradient spans the line, which is not known here: its middle stands for it.
-  if (fill?.type === 'gradient' && fill.stops.length) return solid(resolveColor(fill.stops[fill.stops.length >> 1]!.color, colors));
-  return undefined;
+const BRACKETS = { none: '', round: '()', square: '[]', angle: '<>', curly: '{}' } as const;
+function togetherOf({ combine, upright, compress }: EastAsianLayout = {}): Pick<TextStyle, 'together'> {
+  if (combine) return { together: { lines: true, ...(combine !== 'none' && { brackets: BRACKETS[combine] }) } };
+  return upright ? { together: { upright: true, ...(compress && { squeezed: true }) } } : {};
 }
 
-function lineOf(line: Exclude<CharacterProps['outline'], true>, colors: ColorContext): TextStyle['stroke'] {
-  const paint = line?.fill && line.fill.type !== 'none' ? fillOf(line.fill, colors) : undefined;
-  return paint && line?.width ? { paint, width: line.width } : undefined;
-}
+// What stands for a gradient where its place is not known: lines under the text, and the like.
+const middleOf = (fill: Fill | undefined, colors: ColorContext): Paint | undefined =>
+  (fill?.type === 'gradient' && fill.stops.length ? solid(resolveColor(fill.stops[fill.stops.length >> 1]!.color, colors)) : undefined);
 
 const LIGATURES: Readonly<Record<string, readonly string[]>> = { standard: ['liga'], contextual: ['clig'], historical: ['hlig'], discretional: ['dlig'] };
 const NUMBERS: Readonly<Record<string, string>> = { lining: 'lnum', oldStyle: 'onum', proportional: 'pnum', tabular: 'tnum' };

@@ -40,7 +40,8 @@ function mergeContent(blotted: readonly Inline[], written: readonly Inline[]): I
 // Links in the DrawingML lead to parts that are not with it.
 const withLink = ({ link: _, ...props }: CharacterProps, link: Hyperlink | undefined): CharacterProps => (link ? { ...props, link } : props);
 
-function add(result: Inline[], text: string, props: CharacterProps): void {
+// Runs that look the same are one.
+export function add(result: Inline[], text: string, props: CharacterProps): void {
   const last = result.at(-1);
   if (last?.text !== undefined && JSON.stringify(last.props) === JSON.stringify(props)) result[result.length - 1] = { text: last.text + text, props: last.props };
   else result.push({ text, props });

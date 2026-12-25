@@ -104,12 +104,13 @@ export class Story {
     below.blocks.push(...level.blocks);
   }
 
-  // The text ends with a paragraph, whether or not the file ended it. One that it did not is `open` in a fragment.
+  // The text ends with a paragraph, whether or not the file ended it. One that it did not is `open` in a fragment, and so is the
+  // one that has to follow a table.
   finish(props: RawParagraph = {}, mark?: RawCharacter, isFragment = false): RichText {
-    const isOpen = isFragment && this.#hasText;
-    if (this.#hasText) this.endParagraph(props, mark);
+    const hasText = this.#hasText;
+    if (hasText) this.endParagraph(props, mark);
     while (this.#levels.length > 1) this.#close();
-    const { blocks } = this.#levels[0]!, last = blocks.at(-1);
+    const { blocks } = this.#levels[0]!, last = blocks.at(-1), isOpen = isFragment && (hasText || last?.type === 'table');
     if (!isParagraph(last)) {
       blocks.push(rawParagraph(this.#content, props.inTable ? {} : props, mark));
     } else if (this.#content.length) blocks[blocks.length - 1] = { ...last, content: [...last.content, ...this.#content] } as Paragraph;

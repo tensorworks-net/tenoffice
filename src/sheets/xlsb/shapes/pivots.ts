@@ -2,8 +2,7 @@
 import { entryOf } from '../../../core/entries.ts';
 import { NAMES } from '../../biff/pivot-names.ts';
 import {
-  AXES, FUNCTIONS, GROUPS, HAS_SUBTOTAL, ITEMS, opposite, readDate, SUBTOTALS, USUAL_SUBTOTAL,
-  writeDate, ownSubtotals,
+  AXES, FUNCTIONS, GROUPS, HAS_SUBTOTAL, ITEMS, opposite, readDate, SUBTOTALS, USUAL_SUBTOTAL, writeDate, ownSubtotals, VIEW_14,
 } from '../../biff/pivots.ts';
 import { DATA_AS, PIVOT_FILTERS } from '../../biff/rules.ts';
 import { elements } from '../../../core/package/xml.ts';
@@ -66,7 +65,8 @@ const VIEW: readonly Field[] = [
     '-customListSort', 17),
   word('u8', 'dataOnRows', [undefined, '1', '0'], '0'), u8('pageWrap', { usual: 0 }), u8('updatedVersion', { usual: 0 }),
   u8('minRefreshableVersion', { usual: 0 }),
-  i32('dataPosition', { none: -1 }), u16('autoFormatId', { usual: 1 }), skip(2), u32('chartFormat', { usual: 0 }), u32('cacheId'), text('name'),
+  i32('dataPosition', { none: -1 }), u16('autoFormatId', { usual: 1 }), skip(2), u32('chartFormat', { usual: 0 }),
+  u32('cacheId'), text('name'),
   ...maybe('dataCaption', 'grandTotalCaption', 'errorCaption', 'missingCaption', 'pageStyle', 'pivotTableStyle', 'vacatedStyle',
     'tag', 'colHeaderCaption', 'rowHeaderCaption'),
 ];
@@ -128,9 +128,8 @@ const RULES: readonly Shape[] = [
 
 // ---- what Excel 2010 added ----
 
-const [VIEW_14, FIELD_14, DATA_14, CACHE_14] = [
-  '{962EF5D1-5CA2-4C93-8EF4-DBF5C05439D2}', '{2946ED86-A175-432A-8AC1-64E0C546D7DE}', '{E15A36E0-9728-4E99-A89B-3F7291B0FE68}',
-  '{725AE2AE-9491-48BE-B2B4-4EB974FC3084}',
+const [FIELD_14, DATA_14, CACHE_14] = [
+  '{2946ED86-A175-432a-8AC1-64E0C546D7DE}', '{E15A36E0-9728-4e99-A89B-3F7291B0FE68}', '{725AE2AE-9491-48be-B2B4-4EB974FC3084}',
 ];
 
 // These are places in the sheet, but in SpreadsheetML they count from the corner of the table.
@@ -145,8 +144,8 @@ const fromCorner = (edge: 'top' | 'left', name: string): Field => {
 export const PIVOT_TABLE_SHAPES: readonly Shape[] = [
   many(280, 315, 'x:pivotTableDefinition', VIEW),
   many(314, 313, 'x:location', [
-    range(), fromCorner('top', 'firstHeaderRow'), fromCorner('top', 'firstDataRow'), fromCorner('left', 'firstDataCol'), u32('rowPageCount', { usual: 0 }),
-    u32('colPageCount', { usual: 0 }),
+    range(), fromCorner('top', 'firstHeaderRow'), fromCorner('top', 'firstDataRow'), fromCorner('left', 'firstDataCol'),
+    u32('rowPageCount', { usual: 0 }), u32('colPageCount', { usual: 0 }),
   ]),
   list(287, 288, 'x:pivotFields', 'x:pivotField'),
   many(285, 286, 'x:pivotField', FIELD),

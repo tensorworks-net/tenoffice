@@ -6,11 +6,13 @@ import type { Drawing, Frame, Group, ObjectFrame, Picture, Shape, ShapeLook, Tex
 import { readTarget, type ReadContext } from '../../drawing/ooxml/context.ts';
 import { entryOf } from '../../entries.ts';
 import { attribute, child, elements, type XmlElement } from '../../package/xml.ts';
+import { pointBounds } from '../../paint/bounds.ts';
 import type { Hyperlink } from '../../text/properties.ts';
 import type { RichText } from '../../text/text.ts';
 import { readFill, readImage, type LookContext } from '../art/fill.ts';
 import { readLine, readShadow } from '../art/line.ts';
 import type { ArtProps } from '../art/properties.ts';
+import { readDepth } from '../art/depth.ts';
 import { isWordArt, readBody, toWordArt } from '../art/text.ts';
 import { readGeometry, typeOf } from './geometry.ts';
 import { readHtml } from './html.ts';
@@ -112,11 +114,11 @@ export class VmlReader {
     const { element } = source, way = partOf(source, 'v:path'), open = UNFILLED.has(type) || element.name === 'v:curve';
     const filled = (props.fFilled ?? !open) && truth(way('fillok')) !== false, lined = (props.fLine ?? type !== PICTURE) && truth(way('strokeok')) !== false;
     const mode = entryOf(BLACK_WHITE, attributesOf(source)('o:bwmode')?.toLowerCase() ?? '');
-    const points = element.name === 'v:polyline' || element.name === 'v:curve' ? pointsOf(element) : undefined;
+    const depth = readDepth(props, this.#look.scheme), points = element.name === 'v:polyline' || element.name === 'v:curve' ? pointsOf(element) : undefined;
     return {
       ...(points ? { geometry: throughPoints(points, element.name === 'v:curve') } : readGeometry(source, frame)),
       fill: filled ? readFill(props, this.#look) : { type: 'none' }, line: lined ? readLine(props, this.#look) : { fill: { type: 'none' } },
-      ...(props.fShadow && { effects: readShadow(props, this.#look) }), ...(mode && { blackWhite: mode }),
+      ...(props.fShadow && { effects: readShadow(props, this.#look) }), ...(depth && { scene3d: depth }), ...(mode && { blackWhite: mode }),
     };
   }
 
@@ -132,10 +134,11 @@ export class VmlReader {
     return content ? this.#context.textBox?.(content) : box && readHtml(box);
   }
 
-  // Text boxes that go on in others name the next one.
+  // Text boxes that go on in others name the next one. Those that name themselves go on nowhere.
   #flowOf(source: Source, id: string): Shape['textFlow'] {
-    const own = [attribute(source.element, 'id'), attribute(source.element, 'o:spid')].flatMap((name) => (name && this.#flows.get(name)) || []).at(0);
-    const next = readStyle(partOf(source, 'v:textbox')('style')).get('mso-next-textbox')?.replace(/^#/, ''), flow = own ?? (next ? { id, part: 0 } : undefined);
+    const names = [attribute(source.element, 'id'), attribute(source.element, 'o:spid')], own = names.flatMap((name) => (name && this.#flows.get(name)) || []).at(0);
+    const said = readStyle(partOf(source, 'v:textbox')('style')).get('mso-next-textbox')?.replace(/^#/, ''), next = names.includes(said) ? undefined : said;
+    const flow = own ?? (next ? { id, part: 0 } : undefined);
     if (next && flow) this.#flows.set(next, { id: flow.id, part: flow.part + 1 });
     return flow;
   }
@@ -193,10 +196,7 @@ function placeOf(element: XmlElement, style: Style, units: Units): Frame {
     flipV = flipV !== y2 < y1;
   }
   const points = element.name === 'v:polyline' || element.name === 'v:curve' ? pointsOf(element, units) : [];
-  if (points.length) {
-    const xs = points.map(([x]) => x), ys = points.map(([, y]) => y), x = Math.min(...xs), y = Math.min(...ys);
-    box = { x, y, width: Math.max(...xs) - x, height: Math.max(...ys) - y };
-  }
+  if (points.length) box = pointBounds(points);
   return { ...box, ...(rotation && { rotation }), ...(flipH && { flipH }), ...(flipV && { flipV }) };
 }
 
@@ -221,8 +221,8 @@ function pointsOf(element: XmlElement, units: Units = OUTSIDE): Point[] {
 
 // A line through points: the box is that of the points, so the outline is in fractions of it.
 function throughPoints(points: readonly Point[], curved: boolean): NonNullable<ShapeLook['geometry']> {
-  const xs = points.map(([x]) => x), ys = points.map(([, y]) => y), left = Math.min(...xs), top = Math.min(...ys), across = Math.max(...xs) - left || 1, down = Math.max(...ys) - top || 1;
-  const at = ([x, y]: Point): [number, number] => [Math.round(((x - left) / across) * 21600), Math.round(((y - top) / down) * 21600)];
+  const box = pointBounds(points);
+  const at = ([x, y]: Point): [number, number] => [Math.round(((x - box.x) / (box.width || 1)) * 21600), Math.round(((y - box.y) / (box.height || 1)) * 21600)];
   const [first = [0, 0], ...rest] = points.map(at), last = points.at(-1), closed = points.length > 2 && last![0] === points[0]![0] && last![1] === points[0]![1];
   const [one, two, three] = rest;
   return { custom: { paths: [{ width: 21600, height: 21600, commands: [

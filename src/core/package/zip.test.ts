@@ -1,4 +1,5 @@
 import { expect, test } from 'vitest';
+import { LIMITS, setLimits } from '../limits.ts';
 import { isZip, readZip, writeZip, ZipError } from './zip.ts';
 
 const bytes = (text: string) => new TextEncoder().encode(text);
@@ -97,6 +98,35 @@ test('a damaged entry only costs itself', () => {
   expect(() => entries.get('dir/ü.xml')!.read()).toThrow(ZipError);
 });
 
+// Which entries can be read one after the other, with these limits.
+function readable(data: Uint8Array, limits: Parameters<typeof setLimits>[0]): string[] {
+  setLimits(limits);
+  try {
+    return [...readZip(data).values()].flatMap(({ name, read }) => { try { read(); return [name]; } catch (error) { expect(error).toBeInstanceOf(ZipError); return []; } });
+  } finally { setLimits(LIMITS); }
+}
+
+test('all entries together may only come to so much', () => {
+  const data = writeZip(['a', 'b', 'c'].map((name) => ({ name, data: new Uint8Array(40_000) })));
+  expect(readable(data, {})).toEqual(['a', 'b', 'c']);
+  expect(readable(data, { unpacked: 90_000 })).toEqual(['a', 'b']);
+  expect(readable(writeZip([{ name: 'a', data: new Uint8Array(100) }, { name: 'b', data: new Uint8Array(1e6) }, { name: 'c', data: bytes('c') }]), { unpacked: 5000 })).toEqual(['a']); // the largest ends it
+  setLimits({ unpacked: 50_000 });
+  try {
+    const entry = readZip(data).get('a')!;
+    for (let i = 0; i < 3; i++) expect(entry.read()).toHaveLength(40_000); // the same again is not more
+    expect(Array.from(entry.pieces!(), ({ length }) => length).reduce((a, b) => a + b)).toBe(40_000);
+  } finally { setLimits(LIMITS); }
+});
+
+test('entries that lie over each other are not gigabytes', () => {
+  const one = writeZip([{ name: '0', data: new Uint8Array(2 ** 25) }]), at = find(one, 'PK\x01\x02'), end = find(one, 'PK\x05\x06'), header = one.subarray(at, end);
+  const many = concat(one.subarray(0, at), ...Array.from({ length: 40 }, (_, i) => patched(header, 46, 0x30 + i)), one.subarray(end));
+  expect(many.length).toBeLessThan(40_000);
+  expect(readZip(many).size).toBe(40);
+  expect(readable(many, {})).toEqual(['0', '1']); // 64 MB
+});
+
 test('anything else is refused', () => {
   for (const data of [bytes('hello, this is not a zip archive at all'), new Uint8Array(), bytes('PK\x03\x04'), bytes('PK\x05\x06')]) {
     expect(() => readZip(data)).toThrow(ZipError);
@@ -109,9 +139,9 @@ test('what was read is written in the compressed form it had, unless it was chan
   expect(quick).not.toEqual(usual);
   expect(writeZip([{ name: 'a', data: read }])).toEqual(quick);
   read[0] = 0x4f;
-  expect(contents(writeZip([{ name: 'a', data: read }])).a).toMatch(/^One two/);
+  expect(contents(writeZip([{ name: 'a', data: read }])).a).toMatch(/^One0 two/);
   const wrong = patched(quick, find(quick, 'PK\x01\x02') + 16, 1, 2, 3, 4);
-  expect(contents(writeZip([{ name: 'a', data: readZip(wrong).get('a')!.read() }])).a).toMatch(/^one two/);
+  expect(contents(writeZip([{ name: 'a', data: readZip(wrong).get('a')!.read() }])).a).toMatch(/^one0 two/);
 });
 
 test('an archive with nothing in it is one', () => {

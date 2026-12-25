@@ -5,38 +5,8 @@ import { copyFormula } from '../formula/rewrite.ts';
 import type { CellRange } from '../grid.ts';
 import type { Sheet } from '../model.ts';
 import { bounds, contains, intersection, parseRange, parseRanges, rangeName, rangesName, without } from '../refs.ts';
-import { apart } from './selection.ts';
+import { cutOut, meeting } from './ranges.ts';
 import { textsIn } from './texts.ts';
-
-export const cutOut = (ranges: readonly CellRange[], holes: readonly CellRange[]): CellRange[] =>
-  holes.reduce<CellRange[]>((parts, hole) => parts.flatMap((part) => without(part, hole)), [...ranges]);
-
-// The same cells in fewer ranges, none of them twice: A1 and A2:A3 are A1:A3.
-export const joined = (ranges: readonly CellRange[]): CellRange[] => {
-  const fewer = joinedUp(ranges), separate = apart(fewer);
-  return separate.length === fewer.length && separate.every((range, i) => range === fewer[i]) ? fewer : joinedUp(separate);
-};
-function joinedUp(ranges: readonly CellRange[]): CellRange[] {
-  const down = joinedAlong(
-    [...ranges].sort((a, b) => a.left - b.left || a.right - b.right || a.top - b.top),
-    (a, b) => (
-      a.left === b.left && a.right === b.right && b.top <= a.bottom + 1 ? { ...a, bottom: Math.max(a.bottom, b.bottom) } : undefined
-    ),
-  );
-  return joinedAlong(
-    down.sort((a, b) => a.top - b.top || a.bottom - b.bottom || a.left - b.left),
-    (a, b) => (a.top === b.top && a.bottom === b.bottom && b.left <= a.right + 1 ? { ...a, right: Math.max(a.right, b.right) } : undefined),
-  );
-}
-function joinedAlong(sorted: readonly CellRange[], join: (a: CellRange, b: CellRange) => CellRange | undefined): CellRange[] {
-  const result: CellRange[] = [];
-  for (const range of sorted) {
-    const last = result.at(-1), both = last && join(last, range);
-    if (both) result[result.length - 1] = both;
-    else result.push(range);
-  }
-  return result;
-}
 
 // From the last one back, so that each is still where it was when it is taken out.
 export function removeWhere<T>(
@@ -67,7 +37,7 @@ export function cutConditions(
   const list: readonly { readonly ranges: string }[] = sheet[key] ?? [], ops: Op[] = [];
   for (let i = list.length - 1; i >= 0; i--) {
     const old = parseRanges(list[i]!.ranges);
-    if (!only(i) || !old.some((range) => holes.some((hole) => intersection(range, hole)))) continue;
+    if (!only(i) || !meeting(old, holes).some((found) => found.length)) continue;
     const left = cutOut(old, holes);
     if (left.length) ops.push(...setRanges(index, sheet, key, i, left));
     else ops.push({ path: ['sheets', index, key], at: i, remove: 1, insert: [] });
@@ -93,10 +63,11 @@ export function rebased(value: object, path: readonly (string | number)[], rows:
 
 // Links that are only partly in the ranges stay on the cells beside them.
 export function cutLinks(index: number, { links = [] }: Sheet, holes: readonly CellRange[]): Op[] {
-  return links.flatMap((link, at): Op[] => {
-    const own = parseRange(link.range), left = own && cutOut([own], holes);
-    if (!own || !left || (left.length === 1 && left[0] === own)) return [];
-    return [{ path: ['sheets', index, 'links'], at, remove: 1, insert: left.map((range) => ({ ...link, range: rangeName(range) })) }];
+  const places = links.flatMap(({ range }, at) => { const own = parseRange(range); return own ? [{ at, own }] : []; });
+  return meeting(places.map(({ own }) => own), holes).flatMap((found, i): Op[] => {
+    if (!found.length) return [];
+    const { at, own } = places[i]!, left = cutOut([own], found.map((hole) => holes[hole]!));
+    return [{ path: ['sheets', index, 'links'], at, remove: 1, insert: left.map((range) => ({ ...links[at], range: rangeName(range) })) }];
   }).reverse();
 }
 

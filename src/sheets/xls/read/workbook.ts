@@ -4,8 +4,8 @@ import type { KeptPart } from '../../../core/document/document.ts';
 import { DOCUMENT_SUMMARY, readOleProperties, SUMMARY } from '../../../core/document/ole-properties.ts';
 import { setEntry } from '../../../core/entries.ts';
 import { DocumentError } from '../../../core/error.ts';
-import { isCfb, readCfb, readStream, type CfbStorage } from '../../../core/package/cfb.ts';
-import { openWorkbook, readEncryptedSummary, type Rc4Cipher } from '../../../core/package/crypto/binary.ts';
+import { findStorage, isCfb, readCfb, readStream, type CfbStorage, type CfbStream } from '../../../core/package/cfb.ts';
+import { openWorkbook, readEncryptedSummary, type OpenWorkbook, type Rc4Cipher } from '../../../core/package/crypto/binary.ts';
 import { equal } from '../../../core/equal.ts';
 import type { CalculationSettings, CellFormat, CellValue, PivotCache, Sheet, Workbook } from '../../model.ts';
 import { cellFontsOf, noteCellFonts, withFonts } from '../../fonts.ts';
@@ -23,6 +23,7 @@ import type { DrawingNeeds } from './drawings.ts';
 import { keptStreams, RecordKeeper } from './kept.ts';
 import { LinkReader } from './links.ts';
 import { readPivotCaches } from '../pivots/index.ts';
+import { STORAGE, streamName } from '../pivots/shapes.ts';
 import { readSheet, type Shared } from './sheet.ts';
 import { cellText, drawnProps } from './strings.ts';
 import { StyleReader } from './styles.ts';
@@ -34,10 +35,21 @@ export function readWorkbook(data: Uint8Array, options: ReadOptions = {}): Workb
   const storage = isCfb(data) ? readCfb(data) : undefined, stream = storage ? mainStream(storage) : data;
   if (!stream || !isBof(new Records(stream).following)) throw new DocumentError('unsupported', 'This is not an Excel workbook');
   const decrypt = openWorkbook(stream, options.password);
+  const inside = storage && decrypt ? withOpenPivots(storage, decrypt) : storage;
   return {
-    ...new WorkbookReader(decrypt ? decrypt(stream) : stream, storage, options).read(),
+    ...new WorkbookReader(decrypt ? decrypt(stream) : stream, inside, options).read(),
     properties: storage ? propertiesOf(storage, decrypt?.cipher) : {},
   };
+}
+
+// The data of pivot tables is encrypted as the workbook is.
+function withOpenPivots(storage: CfbStorage, decrypt: OpenWorkbook): CfbStorage {
+  const opened = Object.values(STORAGE).flatMap((name): [string, CfbStorage][] => {
+    const found = findStorage(storage, name), open = (entry: CfbStorage | CfbStream): CfbStorage | CfbStream =>
+      ('read' in entry ? { size: entry.size, read: () => decrypt(entry.read()) } : entry);
+    return found ? [[name, { entries: new Map([...found.entries].map(([number, entry]) => [number, open(entry)])) }]] : [];
+  });
+  return { ...storage, entries: new Map([...storage.entries, ...opened]) };
 }
 
 // Those of a file with a password are in a stream of their own, unless they were not to be hidden.
@@ -149,7 +161,7 @@ class WorkbookReader {
       try {
         for (let i = 0; i < count && reader.left > 2; i++) {
           const string = readRichString(reader), { phonetics } = string;
-          if (phonetics) this.#phonetics.set(i, phoneticXml(phonetics));
+          if (phonetics) this.#phonetics.set(i, phoneticXml(phonetics, fonts));
           this.#strings.push(cellText(string, fonts));
         }
       } catch (error) {
@@ -194,9 +206,9 @@ class WorkbookReader {
   }
 
   #shared(): Shared {
-    const { formats } = this.#styles.finish(), links = this.#links.links(-1);
-    this.#pivotCaches = readPivotCaches(this.#keeper.get('caches'), this.#storage, this.#context, (reader, size) =>
-      this.#links.formula(reader, size, links), this.#calculation.date1904 === true);
+    const { formats } = this.#styles.finish(), storage = this.#storage, name = STORAGE[this.#context.biff === 8 ? 8 : 5];
+    this.#pivotCaches = readPivotCaches(this.#keeper.get('caches'), (number) =>
+      storage && readStream(storage, `${name}/${streamName(number)}`), this.#context, this.#calculation.date1904 === true);
     return {
       context: this.#context, links: this.#links, styles: this.#styles, formats, strings: this.#strings,
       phonetics: this.#phonetics, differentials: this.#styles.differentials,

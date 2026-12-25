@@ -24,13 +24,13 @@ export interface Section {
   readonly parts: readonly Part[];
   readonly condition?: { readonly operator: Operator; readonly value: number };
   readonly color?: Color;
-  readonly language?: number;              // Windows' number of a language and country, from [$-407]
-  readonly calendar?: number;              // Windows' number of a calendar: 7 is the Thai one
-  readonly digits?: number;                // the shapes of digits, as [$-D000000] numbers them, or
-  readonly chinese?: 1 | 2 | 3;            // as [DBNum1] says: 一二三, 壹貳參, １２３, or
-  readonly native?: number;                // as LibreOffice's [NatNum1] says
-  readonly firstYear?: boolean;            // the first year of an era is 元年
-  readonly refused?: boolean;              // Excel does not take it: an n or t means nothing without quotes. Files have such codes all the same
+  readonly language?: number; // Windows' number of a language and country, from [$-407]
+  readonly calendar?: number; // Windows' number of a calendar: 7 is the Thai one
+  readonly digits?: number; // the shapes of digits, as [$-D000000] numbers them, or
+  readonly chinese?: 1 | 2 | 3; // as [DBNum1] says: 一二三, 壹貳參, １２３, or
+  readonly native?: number; // as LibreOffice's [NatNum1] says
+  readonly firstYear?: boolean; // the first year of an era is 元年
+  readonly refused?: boolean; // Excel does not take it: an n or t means nothing without quotes. Files have such codes all the same
 }
 
 export interface NumberCode {
@@ -38,7 +38,8 @@ export interface NumberCode {
 }
 
 const COLORS: Readonly<Record<string, string>> = {
-  black: '000000', blue: '0000FF', cyan: '00FFFF', green: '00FF00', magenta: 'FF00FF', red: 'FF0000', white: 'FFFFFF', yellow: 'FFFF00',
+  black: '000000', blue: '0000FF', cyan: '00FFFF', green: '00FF00', magenta: 'FF00FF', red: 'FF0000', white: 'FFFFFF',
+  yellow: 'FFFF00',
 };
 
 const parsed = new Map<string, NumberCode>();
@@ -65,11 +66,15 @@ function splitSections(code: string): string[] {
 
 type Mutable<T> = { -readonly [K in keyof T]: T[K] };
 
-const TOKEN = new RegExp([
-  '(?<quoted>"[^"]*(?:"|$))', '\\\\(?<escaped>[^])', '_(?<pad>[^])', '\\*(?<fill>[^])', '\\[(?<bracket>[^\\]]*)\\]', '(?<general>general)',
-  '(?<half>am/pm|a/p|上午/下午|午前/午後)', '(?<calendar>b[12])', '(?<exponent>e[+-])', '(?<date>y+|m+|d+|h+|s+|e+|g+|b+|aaaa?)',
-  '(?<digit>[0#?])', '/(?<denominator>[1-9]\\d*)', '(?<sign>[.,%/@])', '(?<other>[^])',
-].join('|'), 'giu');
+const TOKEN = new RegExp(
+  [
+    '(?<quoted>"[^"]*(?:"|$))', '\\\\(?<escaped>[^])', '_(?<pad>[^])', '\\*(?<fill>[^])', '\\[(?<bracket>[^\\]]*)\\]',
+    '(?<general>general)', '(?<half>am/pm|a/p|上午/下午|午前/午後)', '(?<calendar>b[12])', '(?<exponent>e[+-])',
+    '(?<date>y+|m+|d+|h+|s+|e+|g+|b+|aaaa?)', '(?<digit>[0#?])', '/(?<denominator>[1-9]\\d*)', '(?<sign>[.,%/@])',
+    '(?<other>[^])',
+  ].join('|'),
+  'giu',
+);
 const SIGNS = { '.': 'point', ',': 'comma', '%': 'percent', '/': 'slash', '@': 'text' } as const;
 
 function parseSection(source: string): Section {
@@ -99,7 +104,11 @@ function parseSection(source: string): Section {
     else parts.push({ type: 'general', text: '' });
   }
   const kind = kindOf(parts);
-  return { ...section, kind, parts: kind === 'date' ? dateParts(parts) : kind === 'text' || kind === 'general' ? parts : numberParts(parts, kind) };
+  return {
+    ...section,
+    kind,
+    parts: kind === 'date' ? dateParts(parts) : kind === 'text' || kind === 'general' ? parts : numberParts(parts, kind),
+  };
 }
 
 function readBracket(text: string, section: Partial<Mutable<Section>>, parts: Part[]): void {
@@ -113,8 +122,10 @@ function readBracket(text: string, section: Partial<Mutable<Section>>, parts: Pa
   else if (/^natnum[1-8]$/.test(lower)) section.native = Number(lower[6]);
   else if (/^\$-x-sys(?:date|time)$/.test(lower)) section.language = lower.endsWith('date') ? 0xf800 : 0xf400;
   else if (/^\$.*-[a-z]{2,3}(?:-[a-z\d]{1,8})+(?:,[\da-f]+)?$/.test(lower) && readTag(text, section, parts)) return;
-  else if (text[0] === '$') { // [$€-407]: a currency, a language and what goes with it
-    const dash = text.lastIndexOf('-'), code = dash > 0 && /^[\da-f]+$/i.test(text.slice(dash + 1)) ? parseInt(text.slice(dash + 1), 16) : undefined;
+  else if (text[0] === '$') {
+    // [$€-407]: a currency, a language and what goes with it
+    const dash = text.lastIndexOf('-'),
+      code = dash > 0 && /^[\da-f]+$/i.test(text.slice(dash + 1)) ? parseInt(text.slice(dash + 1), 16) : undefined;
     const currency = text.slice(1, code === undefined ? undefined : dash);
     if (currency && !(code === undefined && /^-[a-z]/i.test(currency))) parts.push({ type: 'literal', text: currency }); // [$-xx-YY] is a language unknown here
     if (code === undefined) return;
@@ -126,7 +137,9 @@ function readBracket(text: string, section: Partial<Mutable<Section>>, parts: Pa
 
 // Later versions of Excel name languages, with the numbers of a calendar and of digits behind them: [$-th-TH,D07]
 function readTag(text: string, section: Partial<Mutable<Section>>, parts: Part[]): boolean {
-  const [, currency = '', tag = '', option = ''] = /^\$(.*?)-([a-z]{2,3}(?:-[a-z\d]{1,8})+)(?:,([\da-f]+))?$/i.exec(text) ?? [], language = languageId(tag), numbers = parseInt(option || '0', 16);
+  const [, currency = '', tag = '', option = ''] = /^\$(.*?)-([a-z]{2,3}(?:-[a-z\d]{1,8})+)(?:,([\da-f]+))?$/i.exec(text) ?? [],
+    language = languageId(tag),
+    numbers = parseInt(option || '0', 16);
   if (language === undefined) return false;
   if (currency) parts.push({ type: 'literal', text: currency });
   section.language = language;
@@ -142,12 +155,17 @@ function kindOf(parts: readonly Part[]): Section['kind'] {
   if (types.has('text')) return 'text';
   if (types.has('general')) return 'general';
   if (types.has('exponent') && types.has('digit')) return 'scientific';
-  return types.has('slash') && parts.findIndex(({ type }) => type === 'digit') < parts.findIndex(({ type }) => type === 'slash') && types.has('digit') ? 'fraction' : 'number';
+  return types.has('slash') &&
+    parts.findIndex(({ type }) => type === 'digit') < parts.findIndex(({ type }) => type === 'slash') &&
+    types.has('digit')
+    ? 'fraction'
+    : 'number';
 }
 
 // In a number, what has no meaning there is shown as it is. So are commas that do not follow a digit, though only one of several.
 function numberParts(parts: readonly Part[], kind: Section['kind']): Part[] {
-  const isPlain = ({ type }: Part): boolean => (type === 'exponent' && kind !== 'scientific') || ((type === 'slash' || type === 'denominator') && kind !== 'fraction');
+  const isPlain = ({ type }: Part): boolean =>
+    (type === 'exponent' && kind !== 'scientific') || ((type === 'slash' || type === 'denominator') && kind !== 'fraction');
   const out: Part[] = [];
   parts.forEach((part, i) => {
     const before = out.at(-1), isLoose = part.type === 'comma' && (before === undefined || before.type === 'literal');
@@ -169,7 +187,8 @@ function dateParts(parts: readonly Part[]): Part[] {
       out.push({ type: 'subseconds', text: zeros });
     } else if (part.type === 'date') {
       const next = parts.slice(i + 1).find(({ type }) => type === 'date' || type === 'elapsed')?.text[0];
-      const isMinutes = part.text[0] === 'm' && part.text.length < 3 && (last === 'h' || next === 's' || (last === 's' && next === 'h'));
+      const isMinutes =
+        part.text[0] === 'm' && part.text.length < 3 && (last === 'h' || next === 's' || (last === 's' && next === 'h'));
       last = part.text[0]!;
       out.push(isMinutes ? { type: 'date', text: part.text.replaceAll('m', 'n') } : part);
     } else if (part.type === 'elapsed') {
@@ -201,7 +220,8 @@ const GENERAL: Section = { kind: 'general', parts: [{ type: 'general', text: '' 
 export function sectionFor(code: NumberCode, value: number): { readonly section: Section; readonly signed: boolean } | undefined {
   let { sections } = code;
   if (sections.at(-1)!.kind === 'text' || sections.length === 4) sections = sections.slice(0, -1);
-  if (!sections.length) return { section: { ...GENERAL, ...(code.sections[0]!.color && { color: code.sections[0]!.color }) }, signed: false };
+  if (!sections.length)
+    return { section: { ...GENERAL, ...(code.sections[0]!.color && { color: code.sections[0]!.color }) }, signed: false };
   const [first, second, third] = sections as [Section, Section?, Section?];
   if (!first.condition && !second?.condition) {
     if (value < 0 && second) return { section: second, signed: true };
@@ -212,7 +232,9 @@ export function sectionFor(code: NumberCode, value: number): { readonly section:
   const a = first.condition ?? { operator: third ? '>' : '>=', value: 0 } as const;
   const b = second?.condition ?? (third && first.condition ? { operator: '<', value: 0 } as const : undefined);
   const onlyNegative = (condition: { readonly operator: Operator; readonly value: number }): boolean =>
-    (condition.operator === '<' && condition.value <= 0) || (condition.operator === '<=' && condition.value < 0) || (condition.operator === '=' && condition.value < 0);
+    (condition.operator === '<' && condition.value <= 0) ||
+    (condition.operator === '<=' && condition.value < 0) ||
+    (condition.operator === '=' && condition.value < 0);
   if (holds(value, a)) return { section: first, signed: onlyNegative(a) };
   if (second && (!b || holds(value, b))) {
     const rest = !b && ((a.operator === '>' && a.value <= 0) || (a.operator === '>=' && a.value <= 0));

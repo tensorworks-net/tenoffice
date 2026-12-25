@@ -1,8 +1,7 @@
 // A Word document that is written in as an application has it that draws its text itself: what is typed comes through a
 // TextField, what is copied and pasted through the events of the clipboard. test/input.browser.ts presses the keys.
 import { fieldOf, TextField, typeOver, type Input } from '@tensorworks-net/tenoffice/core/text/edit/input';
-import { plainText } from '../../src/core/text/text.ts';
-import { createDocument, type WordDocument } from '@tensorworks-net/tenoffice/word';
+import { createDocument, plainText, type WordDocument } from '@tensorworks-net/tenoffice/word';
 import {
   clipboardWriter, copy, deleteSelection, doInput, editDocument, fromClipboard, inputRule, move, paste, select, selectAll, typeText, type Clipboard, type TextEdit, type TextSelection,
 } from '@tensorworks-net/tenoffice/word/edit';
@@ -48,7 +47,8 @@ element.addEventListener('copy', onCopy);
 element.addEventListener('cut', onCopy);
 element.addEventListener('paste', (event) => {
   event.preventDefault();
-  const data = event.clipboardData!, clipboard: Clipboard = Object.fromEntries(data.types.filter((type) => type !== 'Files' && !(foreign && type !== 'text/html')).map((type) => [type, data.getData(type)]));
+  const data = event.clipboardData!, types = data.types.filter((type) => type !== 'Files' && !(foreign && type !== 'text/html'));
+  const clipboard: Clipboard = Object.fromEntries(types.map((type) => [type, data.getData(type)]));
   log.push(`paste ${Object.keys(clipboard).join(' ')}`);
   pasting = (async () => {
     const fragment = await fromClipboard(clipboard);

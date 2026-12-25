@@ -33,7 +33,9 @@ export function parseInput(text: string, { locale = 'en-US', date1904 = false, n
     if (format === undefined && code?.includes('%') && Math.abs(value) >= 1) return { value: Number(`${value}e-2`) };
     return { value, ...(format && { number: isShortDate(format) ? 'm/d/yyyy' : format }) };
   }
-  return /^[-+@](?=.*[A-Za-z(\d])/.test(text) && !/^[-+@]\s|^@\w+$/.test(text) ? { formula: text.replace(/^\+/, '') } : { value: text };
+  return /^[-+@](?=.*[A-Za-z(\d])/.test(text) && !/^[-+@]\s|^@\w+$/.test(text)
+    ? { formula: text.replace(/^\+/, '') }
+    : { value: text };
 }
 
 const isShortDate = (code: string): boolean => code === 'm/d/yy' || code === 'm/d/yyyy';
@@ -49,12 +51,21 @@ function americanized(text: string, locale: string): string {
     const [year, month, day] = [...'ymd'].map((letter) => parts[(isYearFirst ? 'ymd' : order).indexOf(letter)]);
     return `${month}/${day}/${year}${text.slice(date[0].length)}`;
   }
-  const words = text.match(/\p{L}[\p{L}\p{M}]*/gu) ?? [], month = words.map((word) => monthNamed(word, locale)).find((found) => found !== undefined);
+  const words = text.match(/\p{L}[\p{L}\p{M}]*/gu) ?? [],
+    month = words.map((word) => monthNamed(word, locale)).find((found) => found !== undefined);
   if (month !== undefined && /\d/.test(text)) { // 5. März 2024, 5 de marzo de 2024
-    return text.replace(/(\d)\.(?=\s*\p{L})/u, '$1 ').replace(/\p{L}[\p{L}\p{M}]*\.?/gu, (word) => (monthNamed(word, locale) ? ENGLISH[month - 1]! : /^de$/i.test(word) ? '' : word)).replace(/\s+/g, ' ');
+    return text
+      .replace(/(\d)\.(?=\s*\p{L})/u, '$1 ')
+      .replace(/\p{L}[\p{L}\p{M}]*\.?/gu, (word) =>
+        monthNamed(word, locale) ? ENGLISH[month - 1]! : /^de$/i.test(word) ? '' : word,
+      )
+      .replace(/\s+/g, ' ');
   }
   const { decimal, group } = separatorsOf(locale);
   if (!/^[^\p{L}]*$/u.test(text) || /[:/]/.test(text)) return text;
-  const isGroup = (char: string): boolean => char === group || (/\s/.test(group) && /\s/.test(char)) || (group === '’' && char === "'");
-  return [...text.replace(/(\d)\s+(?=%|[$€£¥])/g, '$1')].map((char) => (char === decimal ? '.' : isGroup(char) ? ',' : char)).join('');
+  const isGroup = (char: string): boolean =>
+    char === group || (/\s/.test(group) && /\s/.test(char)) || (group === '’' && char === "'");
+  return [...text.replace(/(\d)\s+(?=%|[$€£¥])/g, '$1')]
+    .map((char) => (char === decimal ? '.' : isGroup(char) ? ',' : char))
+    .join('');
 }

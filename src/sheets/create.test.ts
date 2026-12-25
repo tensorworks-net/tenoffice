@@ -19,22 +19,35 @@ test('a sheet’s name has no signs that Excel forbids, is not too long and not 
 
 test('cells can be placed anywhere, alone, as rows and as tables', () => {
   const { grid, tables } = sheetOf({ rows: [['first']], cells: { D2: 'alone', D4: [[1, 2], [3]], G1: items } });
-  expect([grid.cell(0, 0), grid.cell(1, 3), grid.cell(4, 3), grid.cell(1, 6)].map((cell) => cell?.value)).toEqual(['first', 'alone', 3, 'a']);
+  expect([grid.cell(0, 0), grid.cell(1, 3), grid.cell(4, 3), grid.cell(1, 6)].map((cell) => cell?.value)).toEqual([
+    'first', 'alone', 3, 'a',
+  ]);
   expect(tables).toMatchObject([{ id: '1', range: 'G1:H4' }]);
 });
 
 test('Excel’s own styles come along when they are named, and others have to be there', () => {
-  expect(Object.keys(createWorkbook({ sheets: [{ name: 'a', rows: [[{ value: 1, format: { style: 'Good' } }]] }] }).styles)).toEqual(['Normal', 'Good']);
+  expect(
+    Object.keys(createWorkbook({ sheets: [{ name: 'a', rows: [[{ value: 1, format: { style: 'Good' } }]] }] }).styles),
+  ).toEqual(['Normal', 'Good']);
   expect(() => sheetOf({ rows: [[{ value: 1, format: { style: 'Mine' } }]] })).toThrow("There is no style 'Mine'");
 });
 
 test('conditions and validations can be on a column of a table', () => {
   const { conditions, validations } = sheetOf({
     rows: [[], items],
-    conditions: [{ ranges: 'Items[Unit price]', rule: { type: 'unique' } }, { ranges: 'Items', rule: (row) => ({ type: 'formula', formulas: [`B${row}>1`] }), stop: true }],
-    validations: [{ ranges: 'Items[Item]', list: ['a', 'b, c'] }, { ranges: 'D1', list: 'Items[Item]', allowBlank: false, error: { title: 'No' } }],
+    conditions: [
+      { ranges: 'Items[Unit price]', rule: { type: 'unique' } },
+      { ranges: 'Items', rule: (row) => ({ type: 'formula', formulas: [`B${row}>1`] }), stop: true },
+    ],
+    validations: [
+      { ranges: 'Items[Item]', list: ['a', 'b, c'] },
+      { ranges: 'D1', list: 'Items[Item]', allowBlank: false, error: { title: 'No' } },
+    ],
   });
-  expect(conditions).toEqual([{ ranges: 'B3:B4', priority: 1, rule: { type: 'unique' } }, { ranges: 'A3:B4', priority: 2, rule: { type: 'formula', formulas: ['B3>1'] }, stop: true }]);
+  expect(conditions).toEqual([
+    { ranges: 'B3:B4', priority: 1, rule: { type: 'unique' } },
+    { ranges: 'A3:B4', priority: 2, rule: { type: 'formula', formulas: ['B3>1'] }, stop: true },
+  ]);
   expect(validations).toEqual([
     { ranges: 'A3:A4', type: 'list', formulas: ['"a,""b, c"""'], allowBlank: true, error: { show: true } },
     { ranges: 'D1', type: 'list', formulas: ["'My data'!$A$3:$A$4"], error: { show: true, title: 'No' } },
@@ -42,24 +55,61 @@ test('conditions and validations can be on a column of a table', () => {
 });
 
 test('names for cells and values, and what is printed', () => {
-  const { names } = createWorkbook({ sheets: [{ name: 'My data', rows: [[{ value: 5, name: 'Rate' }], items], printArea: 'A1:B4', printTitles: '1:2' }], names: { Prices: 'Items[Unit price]', Tax: '=0.2', First: 'B3' } });
+  const { names } = createWorkbook({
+    sheets: [{ name: 'My data', rows: [[{ value: 5, name: 'Rate' }], items], printArea: 'A1:B4', printTitles: '1:2' }],
+    names: { Prices: 'Items[Unit price]', Tax: '=0.2', First: 'B3' },
+  });
   expect(names).toEqual([
-    { name: 'Rate', formula: "'My data'!$A$1" }, { name: 'Prices', formula: 'Items[Unit price]' }, { name: 'Tax', formula: '0.2' }, { name: 'First', formula: "'My data'!$B$3" },
-    { name: '_xlnm.Print_Area', sheet: '1', formula: "'My data'!$A$1:$B$4" }, { name: '_xlnm.Print_Titles', sheet: '1', formula: "'My data'!$1:$2" },
+    { name: 'Rate', formula: "'My data'!$A$1" },
+    { name: 'Prices', formula: 'Items[Unit price]' },
+    { name: 'Tax', formula: '0.2' },
+    { name: 'First', formula: "'My data'!$B$3" },
+    { name: '_xlnm.Print_Area', sheet: '1', formula: "'My data'!$A$1:$B$4" },
+    { name: '_xlnm.Print_Titles', sheet: '1', formula: "'My data'!$1:$2" },
   ]);
   expect(() => createWorkbook({ names: { A1: '5' } })).toThrow("'A1' cannot be a name");
 });
 
 test('a chart takes names and numbers from its cells, also from columns that are apart', () => {
-  const { drawings } = sheetOf({ rows: [['Month', 'Cost', 'Income'], ['Jan', 3, 5], ['Feb', { formula: 'B2+1' }, 6]], charts: [{ kind: 'column', data: 'A1:A3,C1:C3', at: 'E2:H9', title: 'Income' }] });
-  expect(drawings).toMatchObject([{
-    anchor: { from: { cell: 'E2' }, to: { cell: 'I10' } },
-    drawing: { type: 'chart', chart: { series: [{ name: { formula: "'My data'!$C$1", values: ['Income'] }, categories: { formula: "'My data'!$A$2:$A$3", values: ['Jan', 'Feb'] }, values: { values: [5, 6] } }] } },
-  }]);
+  const { drawings } = sheetOf({
+    rows: [
+      ['Month', 'Cost', 'Income'],
+      ['Jan', 3, 5],
+      ['Feb', { formula: 'B2+1' }, 6],
+    ],
+    charts: [{ kind: 'column', data: 'A1:A3,C1:C3', at: 'E2:H9', title: 'Income' }],
+  });
+  expect(drawings).toMatchObject([
+    {
+      anchor: { from: { cell: 'E2' }, to: { cell: 'I10' } },
+      drawing: {
+        type: 'chart',
+        chart: {
+          series: [
+            {
+              name: { formula: "'My data'!$C$1", values: ['Income'] },
+              categories: { formula: "'My data'!$A$2:$A$3", values: ['Jan', 'Feb'] },
+              values: { values: [5, 6] },
+            },
+          ],
+        },
+      },
+    },
+  ]);
 });
 
 test('pages have names of paper and a header for all', () => {
   expect(sheetOf({ page: { paper: 'A4', header: '&LLeft', margins: { left: 36 } } }).page).toEqual({
-    paper: 9, margins: { left: 36, right: 50.4, top: 54, bottom: 54, header: 21.6, footer: 21.6 }, headerFooter: { oddHeader: '&LLeft' },
+    paper: 9,
+    margins: { left: 36, right: 50.4, top: 54, bottom: 54, header: 21.6, footer: 21.6 },
+    headerFooter: { oddHeader: '&LLeft' },
   });
+});
+
+test('sheets and tables of other workbooks get ids of their own', () => {
+  const one = () => createWorkbook({ sheets: [{ name: 'A', rows: [{ table: 'T', columns: ['x'], rows: [[1]] }] }] }).sheets[0]!;
+  const { sheets } = createWorkbook({
+    sheets: [{ name: 'New', rows: [{ table: 'N', columns: ['x'], rows: [[1]] }] }, one(), { ...one(), name: 'B' }],
+  });
+  expect(sheets.map(({ id, tables }) => [id, tables![0]!.id])).toEqual([['2', '2'], ['1', '1'], ['3', '3']]);
 });

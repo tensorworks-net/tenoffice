@@ -11,7 +11,7 @@ import { isParagraph } from '../../text/text.ts';
 import { fromEmu } from '../../units.ts';
 import { bytes } from '../records.ts';
 import { ADJUSTMENTS, artArray, type ArtProps } from './properties.ts';
-import { ALIGNS, CAPS, COMPOUNDS, DASHES, END_SIZES, ENDS, JOINS } from './line.ts';
+import { ALIGNS, CAPS, COMPOUNDS, DASHES, END_SIZES, ENDS, JOINS, PATTERN_LINE } from './line.ts';
 import { writeDepth } from './depth.ts';
 import { BACKGROUND, PATTERN, PICTURE as PICTURE_FILL, SHADE, SHADE_CENTER, SHADE_SCALE, SHADE_SHAPE, SOLID, TEXTURE } from './fill.ts';
 import { patternBitmap } from './patterns.ts';
@@ -137,17 +137,18 @@ function writePath(path: PathData, point: (x: number, y: number) => void, segmen
 
 // ---- looks ----
 
-type Look = { readonly fill?: Fill; readonly line?: Line; readonly effects?: Effects; readonly scene3d?: string; readonly blackWhite?: string };
+type Look = { readonly fill?: Fill; readonly line?: Line; readonly effects?: Effects; readonly scene3d?: string; readonly blackWhite?: string; readonly backgroundFill?: boolean };
 
-function lookOf({ fill, line, effects, scene3d, blackWhite }: Look, host: Host, groupFill: Fill | undefined, usual: { readonly fill: boolean; readonly line: boolean }): ArtProps {
+function lookOf({ fill, line, effects, scene3d, blackWhite, backgroundFill }: Look, host: Host, groupFill: Fill | undefined, usual: { readonly fill: boolean; readonly line: boolean }): ArtProps {
   const mode = blackWhite === undefined ? -1 : BLACK_WHITE.indexOf(blackWhite), actual = fill?.type === 'group' ? groupFill : fill;
   return {
-    ...(actual ? fillOf(actual, host) : { fFilled: usual.fill }), ...(line ? lineOf(line, host) : { fLine: usual.line }),
+    ...(actual ? fillOf(actual, host) : { fFilled: usual.fill }), ...(backgroundFill && { fFilled: true, fillType: BACKGROUND }),
+    ...(line ? lineOf(line, host) : { fLine: usual.line }),
     ...(effects?.outerShadow ? shadowOf(effects.outerShadow, host) : { fShadow: false }), ...writeDepth(scene3d, (color) => valueOf(color, host)), ...(mode >= 0 && { bWMode: mode }),
   };
 }
 
-type ColorName = 'fillColor' | 'fillBackColor' | 'lineColor' | 'shadowColor' | 'pictureTransparent' | 'pictureRecolor';
+type ColorName = 'fillColor' | 'fillBackColor' | 'lineColor' | 'lineBackColor' | 'shadowColor' | 'pictureTransparent' | 'pictureRecolor';
 
 // A color, and the one of the scheme that it was made from if there is a word for the change.
 function colorOf(name: ColorName, color: Color, host: Host): ArtProps {
@@ -170,8 +171,8 @@ const opacityOf = (color: Color, host: Host): number => resolveColor(color, host
 
 export function fillOf(fill: Fill, host: Host): ArtProps {
   switch (fill.type) {
-    case 'none': return { fFilled: false };
-    case 'group': return { fillType: BACKGROUND, fFilled: true };
+    case 'none':
+    case 'group': return { fFilled: false }; // of a group without a fill, else `lookOf` has it
     case 'solid': return { fFilled: true, fillType: SOLID, ...colorOf('fillColor', fill.color, host), ...opacity('fillOpacity', fill.color, host) };
     case 'pattern': {
       const media = host.pictures.addMedium({ type: 'image/bmp', data: patternBitmap(fill.preset) });
@@ -232,8 +233,10 @@ export function lineOf(line: Line, host: Host): ArtProps {
   const { fill, width = 0.75, dash, cap, join, miterLimit, compound, align, head, tail } = line;
   if (fill?.type === 'none' || !fill) return { fLine: false };
   const color: Color = fill.type === 'solid' ? fill.color : fill.type === 'gradient' ? fill.stops[0]?.color ?? { rgb: '000000' } : fill.type === 'pattern' ? fill.foreground : { rgb: '000000' };
+  const pattern = fill.type === 'pattern' ? host.pictures.addMedium({ type: 'image/bmp', data: patternBitmap(fill.preset) }) : undefined;
   return {
     fLine: true, ...colorOf('lineColor', color, host), ...opacity('lineOpacity', color, host), lineWidth: fromEmu(width),
+    ...(fill.type === 'pattern' && pattern && { lineType: PATTERN_LINE, lineFillBlip: pattern, ...colorOf('lineBackColor', fill.background, host) }),
     ...(typeof dash === 'string' && dash !== 'solid' && { lineDashing: placeOf(DASHES, dash, 0) }),
     ...(Array.isArray(dash) && dash.length && { lineDashStyle: artArray(4, dash.map((length) => bytes('u4', Math.max(1, Math.round(length))))) }),
     ...(cap && { lineEndCapStyle: placeOf(CAPS, cap, 2) }), ...(join && { lineJoinStyle: placeOf(JOINS, join, 2) }), ...(join === 'miter' && miterLimit !== undefined && { lineMiterLimit: miterLimit }),

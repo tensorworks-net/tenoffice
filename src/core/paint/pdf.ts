@@ -63,7 +63,7 @@ export function toPdf(pages: Iterable<Page>, { images = new Map(), fonts, proper
 
   shared.fonts.finish();
   file.add({ Type: name('Pages'), Kids: kids, Count: kids.length }, root);
-  const tree = structure.finish(file), entries = outline ?? nested([...structure.headings()]);
+  const tree = structure.finish(file, archive === 'a'), entries = outline ?? nested([...structure.headings()]);
   const { information, xmp } = metadata(properties, archive);
   file.add({
     Type: name('Catalog'), Pages: root,
@@ -72,7 +72,6 @@ export function toPdf(pages: Iterable<Page>, { images = new Map(), fonts, proper
     PageMode: entries.length ? name('UseOutlines') : undefined,
     StructTreeRoot: tree, MarkInfo: tree && { Marked: true },
     Lang: shared.language,
-    ViewerPreferences: properties.title ? { DisplayDocTitle: true } : undefined, // in the title of the window, instead of the file's name
     OutputIntents: archive && [outputIntent(file)],
     ViewerPreferences: properties.title ? { DisplayDocTitle: true } : undefined,
     Metadata: file.stream({ Type: name('Metadata'), Subtype: name('XML') }, xmp),
@@ -86,7 +85,7 @@ const byBytes = ([a]: readonly [string, unknown], [b]: readonly [string, unknown
   return left! < right! ? -1 : 1;
 };
 
-const saysAnything = (scene: Scene): boolean => scene.some((item) => item.type === 'text' || (item.type === 'group' && (item.tag !== undefined || saysAnything(item.items))));
+const saysAnything = (scene: Scene): boolean => scene.some((item) => item.type === 'text' || (item.type === 'group' && ((item.tag ?? item.link) !== undefined || saysAnything(item.items))));
 
 const PRINTED = 4;                         // flag: without it an annotation is only for the screen
 

@@ -2,13 +2,14 @@
 import { pick, type Dice } from '../../../../../test/dice.ts';
 import { get, type Edit, type Path } from '../../../document/op.ts';
 import { richText } from '../../../text/text.ts';
-import type { DiagramFrame } from '../../model.ts';
+import type { DiagramFrame, ShapeStyle } from '../../model.ts';
 import {
   addPoint, DIAGRAM_COLORS, DIAGRAM_LAYOUTS, DIAGRAM_STYLES, demote, joinPoint, movePoints, placePoints, pointPath, promote, removePoints, resetDiagram, setBranch, setColors, setLayout, setPointLook, setReversed, setStyle, splitPoint,
   type DiagramSelection,
 } from './index.ts';
 
 type Command = (document: unknown, selection: DiagramSelection, roll: Dice, any: () => Path) => Edit<unknown>;
+const COLOR = { theme: 'accent2' } as const, STYLE: ShapeStyle = { line: { index: 2, color: COLOR }, fill: { index: 1, color: COLOR }, effect: { index: 0, color: COLOR }, font: { role: 'minor', color: { theme: 'lt1' } } };
 const TEXTS = ['New', 'Some more words than before', ''];
 
 const COMMANDS: Readonly<Record<string, Command>> = {
@@ -20,7 +21,7 @@ const COMMANDS: Readonly<Record<string, Command>> = {
   split: (document, selection, roll) => splitPoint(document, { path: [...selection.points[0]!.path, 'text'], offset: roll(3) }),
   join: (document, selection) => joinPoint(document, { path: [...selection.points[0]!.path, 'text'], offset: 0 }),
   branch: (document, selection, roll) => setBranch(document, selection, pick(roll, ['standard', 'both', 'left', 'right', null])),
-  look: (document, selection, roll) => setPointLook(document, selection, pick(roll, [{ fill: { type: 'solid', color: { rgb: 'FF8800' } } }, { fill: null }, undefined])),
+  look: (document, selection, roll) => setPointLook(document, selection, pick(roll, [{ fill: { type: 'solid', color: { rgb: 'FF8800' } } }, { fill: null }, { style: STYLE }, { style: null }, undefined])),
   layout: (document, selection, roll) => setLayout(document, selection, pick(roll, DIAGRAM_LAYOUTS).id),
   colors: (document, selection, roll) => setColors(document, selection, pick(roll, DIAGRAM_COLORS).id),
   style: (document, selection, roll) => setStyle(document, selection, pick(roll, DIAGRAM_STYLES).id),

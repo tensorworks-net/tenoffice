@@ -33,7 +33,7 @@ export function readDepth(props: ArtProps, scheme: SchemeColor): string | undefi
       xml('a:lightRig', { rig: `${harsh ? 'legacyHarsh' : dim ? 'legacyNormal' : 'legacyFlat'}3`, dir: (props.c3DKeyX ?? LIGHT) < 0 ? 't' : 'b' })),
     xml('a:sp3d', { extrusionH: Math.max(0, depth - 2 * EDGE), prstMaterial: MATERIALS[material] },
       xml('a:bevelT', bevel), xml('a:bevelB', bevel), colored && xml('a:extrusionClr', null, writeXmlColor(colorOf(colored, props, scheme)))),
-  ].map(serialize).join('');
+  ].map((node) => serialize(node)).join('');
 }
 
 const LEGACY = /^legacy(Oblique|Perspective)(\w+)$/;

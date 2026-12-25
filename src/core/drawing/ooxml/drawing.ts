@@ -1,7 +1,8 @@
 // Drawings in slides (p:sp), sheets (xdr:sp), charts (cdr:sp), diagrams (dsp:sp) and Word documents (wps:wsp). They are read
 // by the local names of their elements, which are the same everywhere; for writing one says whose words to use.
 import { entryOf } from '../../entries.ts';
-import { NO_FRAME } from '../geometry/transform.ts';
+import { withBackdrop } from '../backdrop.ts';
+import { frameInParent, NO_FRAME } from '../geometry/transform.ts';
 import { pictureOfInk, reaching } from '../ink.ts';
 import type { Connector, Drawing, Geometry, Group, InkDrawing, ObjectFrame, Picture, Shape } from '../model.ts';
 import { chooseAlternates } from '../../package/opc.ts';
@@ -12,7 +13,7 @@ import { leftover, withExtra } from './extra.ts';
 import { readImageFill, writeImageFill } from './fill.ts';
 import { readFrameDrawing, readGraphicData, requiredBy, writeFrameDrawing, type FrameDrawing } from './frame.ts';
 import { readFrame, readInnerFrame, writeFrame } from './geometry.ts';
-import { readLook, readStyle, writeLook, writeStyle } from './look.ts';
+import { readBackdrop, readLook, readStyle, writeBackdrop, writeLook, writeStyle } from './look.ts';
 import { inner, propertiesOf, readPlayback, readProperties, writeApplication, writeCommon, writeLocks } from './properties.ts';
 import { readBody, readText, writeBody, writeText } from './text.ts';
 import { attributesOfNamespaces, bool, defined, localName, number, unlessEmpty } from './values.ts';
@@ -141,8 +142,7 @@ const isRectangle = (geometry: Geometry | undefined): boolean => geometry !== un
 
 function readGroup(element: XmlElement, context: ReadContext, outer?: XmlElement): Group {
   const look = inner(element, 'grpSpPr'), transform = child(look, 'a:xfrm');
-  const canvas = element.name === 'wpc:wpc';
-  const { fill, effects } = readLook(canvas ? child(element, 'wpc:bg') : look, context);
+  const { fill, effects } = readLook(look, context), canvas = element.name === 'wpc:wpc';
   const frame = readFrame(transform);
   return defined<Group>({
     type: 'group',
@@ -152,7 +152,8 @@ function readGroup(element: XmlElement, context: ReadContext, outer?: XmlElement
     fill,
     effects,
     children: readDrawings(element, context),
-    extra: leftover(element, context) ?? (canvas ? '<wpc:wpc/>' : undefined),
+    background: canvas ? readBackdrop(child(element, 'wpc:bg'), child(element, 'wpc:whole'), context) : undefined,
+    extra: leftover(element, context),
   });
 }
 
@@ -248,7 +249,7 @@ function write(drawing: Drawing, words: Vocabulary, context: WriteContext): XmlE
     case 'shape': return words === 'wps' ? writeWordShape(drawing, context, true) : writeShape(drawing, words, context);
     case 'picture': return writePicture(drawing, words === 'wps' ? 'pic' : words, context);
     case 'group': return words === 'wps' ? writeWordGroup(drawing, context, 'wpg:grpSp') : xml(`${words}:grpSp`, null,
-      writeProperties('group', drawing, words, context), writeGroupLook(drawing, `${words}:grpSpPr`, context), writeDrawings(drawing.children, words, context));
+      writeProperties('group', drawing, words, context), writeGroupLook(drawing, `${words}:grpSpPr`, context), writeDrawings(withBackdrop(drawing), words, context));
     case 'ink': return writeInk(drawing, words, context);
     default: return writeFrameDrawing(drawing, words, context);
   }
@@ -320,15 +321,18 @@ function writeWordGroup(group: Group, context: WriteContext, name: 'wpg:wgp' | '
     name === 'wpg:grpSp' && writeCommon('wpg:cNvPr', group, context),
     xml('wpg:cNvGrpSpPr', null, writeLocks('a:grpSpLocks', group.locks)),
     writeGroupLook(group, 'wpg:grpSpPr', context),
-    writeDrawings(group.children, 'wps', context));
+    writeDrawings(withBackdrop(group), 'wps', context));
 }
+
+// A canvas has no coordinates of its own in the file, so its drawings go where they are since it was resized.
+const onCanvas = ({ frame, inner, children }: Group): readonly Drawing[] => (!frame || (frame.width === inner.width && frame.height === inner.height) ? children
+  : children.map((child) => (child.frame ? { ...child, frame: frameInParent(child.frame, { frame: { ...frame, x: 0, y: 0, rotation: 0 }, inner }) } : child)));
 
 // The opposite of `readGraphic`: what goes into a wp:inline or wp:anchor.
 export function writeGraphic(drawing: Drawing, context: WriteContext): { readonly properties: XmlElement; readonly frameProperties: XmlElement; readonly graphic: XmlElement } {
-  const canvas = drawing.type === 'group' && drawing.extra?.startsWith('<wpc:wpc');
   const [content, uri] = drawing.type === 'shape' ? [writeWordShape(drawing, context, false), 'http://schemas.microsoft.com/office/word/2010/wordprocessingShape']
-    : drawing.type === 'group' ? (canvas
-      ? [xml('wpc:wpc', null, writeDrawings(drawing.children, 'wps', context)), 'http://schemas.microsoft.com/office/word/2010/wordprocessingCanvas']
+    : drawing.type === 'group' ? (drawing.background
+      ? [xml('wpc:wpc', null, writeBackdrop(drawing.background, 'wpc', context), writeDrawings(onCanvas(drawing), 'wps', context)), 'http://schemas.microsoft.com/office/word/2010/wordprocessingCanvas']
       : [writeWordGroup(drawing, context, 'wpg:wgp'), 'http://schemas.microsoft.com/office/word/2010/wordprocessingGroup'])
     : drawing.type === 'picture' ? [writePicture(drawing, 'pic', context), 'http://schemas.openxmlformats.org/drawingml/2006/picture']
     : drawing.type === 'ink' ? [{ ...writeInk(drawing, 'wps', context), name: 'w14:contentPart' }, 'http://schemas.microsoft.com/office/word/2010/wordprocessingInk'] : [];

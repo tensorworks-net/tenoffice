@@ -9,7 +9,7 @@ import type { ReadContext, WriteContext } from './context.ts';
 import { FRAME_ALIGN_X, FRAME_ALIGN_Y, FRAME_ANCHORS_X, FRAME_ANCHORS_Y, HEIGHT_RULES, readConditional, readFramePosition, writeConditional } from './paragraph.ts';
 import { TEXT_DIRECTIONS, VERTICAL_ALIGNMENTS } from './section.ts';
 import {
-  formatChange, integer, measure, readBorder, readRevision, readShading, readWidth, revisionAttributes, toMeasure, writeBorder, writeShading, writeWidth,
+  columns, formatChange, integer, measure, readBorder, readRevision, readShading, readWidth, revisionAttributes, toMeasure, writeBorder, writeShading, writeWidth,
 } from './values.ts';
 
 // ---- what tables and cells share ----
@@ -141,8 +141,8 @@ const revision = <P extends { readonly inserted?: RowProps['inserted']; readonly
 const ROW: Codecs<RowProps> = {
   'w:cnfStyle': property('conditional', readConditional, writeConditional),
   'w:divId': null,
-  'w:gridBefore': value('columnsBefore', integer, Number),
-  'w:gridAfter': value('columnsAfter', integer, Number),
+  'w:gridBefore': value('columnsBefore', columns, Number),
+  'w:gridAfter': value('columnsAfter', columns, Number),
   'w:wBefore': property('widthBefore', readWidth, writeWidth),
   'w:wAfter': property('widthAfter', readWidth, writeWidth),
   'w:cantSplit': flag('cantSplit'),
@@ -168,7 +168,7 @@ export const writeRowProps = (props: RowProps, context: WriteContext): XmlElemen
 const CELL: Codecs<CellProps> = {
   'w:cnfStyle': property('conditional', readConditional, writeConditional),
   'w:tcW': property('width', readWidth, writeWidth),
-  'w:gridSpan': value('span', (span) => { const count = integer(span) ?? 1; return count > 1 ? count : undefined; }, Number),
+  'w:gridSpan': value('span', (span) => { const count = columns(span) ?? 1; return count > 1 ? count : undefined; }, Number),
   'w:hMerge': ignored as Codec<CellProps>, // made one cell with a span when the row is read
   'w:vMerge': property('merge', (element) => (element.attributes['w:val'] === 'restart' ? 'start' : 'continue'), (merge, name) => xml(name, { 'w:val': merge === 'start' ? 'restart' : undefined })),
   'w:tcBorders': borders(),

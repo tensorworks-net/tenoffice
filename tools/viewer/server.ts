@@ -10,7 +10,6 @@ import { homedir } from 'node:os';
 import { basename, extname, join, normalize } from 'node:path';
 import { parseArgs } from 'node:util';
 import { context, type Plugin } from 'esbuild';
-import { LAB } from '../corpus/source.ts';
 import { APPS, findDocuments, moduleFile, readerDirectories } from '../documents.ts';
 
 const TYPES: Readonly<Record<string, string>> = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json', '.map': 'application/json' };
@@ -39,9 +38,15 @@ const unwritten: Plugin = {
 };
 
 export async function serve({ port = 0, watch = false } = {}): Promise<{ readonly server: Server; readonly url: string; close(): Promise<void> }> {
-  const output = join(LAB, 'tmp/viewer');
+  // Kept in memory, for several of these may run at once, each of another copy of the code.
+  let scripts: ReadonlyMap<string, Uint8Array> = new Map();
+  const kept: Plugin = {
+    name: 'kept',
+    setup: (build) => build.onEnd(({ outputFiles = [] }) => { scripts = new Map(outputFiles.map(({ path, contents }) => [path, contents])); }),
+  };
   const bundler = await context({
-    entryPoints: ['page.ts', 'worker.ts'].map((name) => join(import.meta.dirname, name)), outdir: output, bundle: true, splitting: true, format: 'esm', target: 'es2024', sourcemap: true, plugins: [applications, unwritten], logLevel: 'warning',
+    entryPoints: ['page.ts', 'worker.ts'].map((name) => join(import.meta.dirname, name)), outdir: '/app', write: false,
+    bundle: true, splitting: true, format: 'esm', target: 'es2024', sourcemap: true, plugins: [applications, unwritten, kept], logLevel: 'warning',
   });
   await bundler.rebuild();
   if (watch) await bundler.watch();
@@ -55,7 +60,8 @@ export async function serve({ port = 0, watch = false } = {}): Promise<{ readonl
       };
       if (pathname === '/') return send(await readFile(join(import.meta.dirname, 'index.html')), 'index.html');
       if (pathname === '/fonts.json') return send(await readFile(join(import.meta.dirname, '../reference/fonts.json')), 'fonts.json');
-      if (pathname.startsWith('/app/')) return send(await within(output, pathname.slice(5)), pathname);
+      const script = scripts.get(pathname);
+      if (script) return send(script, pathname);
       if (pathname.startsWith('/fonts/')) return send(await within(join(homedir(), 'tenoffice/fonts'), decodeURIComponent(pathname.slice(7))), pathname);
       if (pathname === '/file') {
         const [file] = await findDocuments(searchParams.get('name') ?? '');

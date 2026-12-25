@@ -1,7 +1,8 @@
 import { describe, expect, test } from 'vitest';
 import type { Cell, Workbook } from '../model.ts';
 import { parseRange } from '../refs.ts';
-import { fill, fillExtent, fillSeries, fillTo, type FillOptions } from './fill.ts';
+import { fill, fillExtent, fillSeries, fillTo, type FillOptions, type Side } from './fill.ts';
+import { filterColumn } from './filter.ts';
 import { continued } from './series.ts';
 import { after, at, cellsOf, sheet, workbook, type Cells } from './testing.ts';
 
@@ -100,6 +101,23 @@ test('down, right and up from the edge of a selection', () => {
   expect(cellsOf(after(book, fill(book, at('A2:A3'), 'up')).sheets[0]!)['A2']).toBe('z');
 });
 
+test('what a filter hides is left alone', () => {
+  const list = workbook([sheet('S', { A1: 'n', B1: 'm', A2: 1, B2: 'x', A3: 2, B3: 'y', A4: 3, A5: 4, B5: 'z' }, {
+    filter: { range: 'A1:B5' },
+  })]);
+  const book = after(list, filterColumn(list, at('A1'), 0, { type: 'values', values: ['1', '3', '4'] }));
+  const filled = (ranges: string, side: Side, active?: string): Record<string, unknown> =>
+    cellsOf(after(book, fill(book, at(ranges, active), side)).sheets[0]!);
+  expect(filled('A2:B5', 'right')).toMatchObject({ B2: 1, B3: 'y', B4: 3, B5: 4 });
+  expect(filled('A2:A5', 'down')).toMatchObject({ A2: 1, A3: 2, A4: 1, A5: 1 });
+  expect(filled('B4', 'down')).toMatchObject({ B3: 'y', B4: 'x' });
+  expect(filled('A3:A5', 'down')).toMatchObject({ A3: 2, A4: 3, A5: 3 }); // from the first that is seen
+  expect(filled('A2:A3', 'up')).toMatchObject({ A2: 1, A3: 2 });
+  expect(filled('B2', 'up')).not.toHaveProperty('B2'); // B4 is the next that is seen
+  expect(filled('B:B', 'right', 'B1')).toMatchObject({ B1: 'n', B2: 1, B3: 'y', B4: 3, B5: 4 });
+  expect(filled('C:C', 'right', 'C1')).toMatchObject({ C1: 'm', C2: 'x', C5: 'z' });
+  expect(filled('A:A', 'up', 'A1')).toEqual({ A3: 2, B1: 'm', B2: 'x', B3: 'y', B5: 'z' });
+});
 test('series by a rule', () => {
   const book = workbook([sheet('S', { A1: 2, B1: date(45322) })]);
   const values = (edit: ReturnType<typeof fillSeries>) =>

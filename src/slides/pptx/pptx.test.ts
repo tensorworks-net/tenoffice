@@ -2,7 +2,7 @@ import { expect, test } from 'vitest';
 import { applyAll } from '../../core/document/op.ts';
 import { drawnShapes } from '../../core/drawing/diagram-shapes.ts';
 import { insertDiagram, removePoints } from '../../core/drawing/edit/diagram/index.ts';
-import type { DiagramFrame, Group, Shape } from '../../core/drawing/model.ts';
+import type { DiagramFrame, Drawing, Group, Shape } from '../../core/drawing/model.ts';
 import { writeRecord } from '../../core/ole/records.ts';
 import { Package } from '../../core/package/opc.ts';
 import { child, elements, parseXml, serialize } from '../../core/package/xml.ts';
@@ -73,7 +73,7 @@ test('what slides and the presentation say about themselves', async () => {
     firstSlideNumber: 5, rtl: true, hideTitleFooters: true,
     sections: [{ id: '{11111111-2222-3333-4444-555555555555}', name: 'A & B', slides: ['256', '300'] }],
     customShows: [{ id: '0', name: 'Short', slides: ['300'] }],
-    guides: [{ direction: 'vertical', at: 480, color: { rgb: 'FF0000' } }, { direction: 'horizontal', at: 270, color: { rgb: 'A4A3A4' } }],
+    guides: [{ direction: 'vertical', at: 480, color: { rgb: 'FF0000' }, userDrawn: true }, { direction: 'horizontal', at: 270, color: { rgb: 'A4A3A4' } }],
     show: { type: 'kiosk', restartAfter: 300, loop: true, slides: { show: '0' }, penColor: { rgb: '00FF00' } },
   };
   expect(await back(presentation)).toEqual(presentation);
@@ -294,4 +294,33 @@ test('a diagram that was edited is written with the boxes and the drawing that i
   // And what nobody touched is written as it was.
   const same = Package.read(await pptx.write!(back));
   for (const name of names) expect(new TextDecoder().decode(same.data(name))).toBe(new TextDecoder().decode(written.data(name)));
+});
+
+test('the group that holds all shapes of a slide keeps its name, tags and id, which are not in the model', async () => {
+  const file = await parts(withSlide({ shapes: [box('7')] })), slide = '/ppt/slides/slide1.xml', tags = '/ppt/tags/tag1.xml';
+  file.set(tags, 'application/vnd.openxmlformats-officedocument.presentationml.tags+xml',
+    '<p:tagLst xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"><p:tag name="KIND" val="1"/></p:tagLst>');
+  const written = xmlOf(file, slide), group = /<p:nvGrpSpPr><p:cNvPr id="(\d+)" name=""\/><p:cNvGrpSpPr\/><p:nvPr\/><\/p:nvGrpSpPr>/;
+  expect(written).toMatch(group);
+  file.set(slide, file.type(slide), written.replace(group, '<p:nvGrpSpPr><p:cNvPr id="$1" name="All of it"/><p:cNvGrpSpPr/>'
+    + `<p:nvPr><p:custDataLst><p:tags r:id="${file.relate(slide, 'tags', tags)}"/></p:custDataLst></p:nvPr></p:nvGrpSpPr>`));
+  const read = await pptx.read!(file.write()), again = await parts(read), tree = child(again.xml(slide), 'p:cSld', 'p:spTree')!;
+  expect(read.slides[0]!.shapes).toEqual([box('7')]);
+  expect([...elements(tree)].map(({ name }) => name)).toEqual(['p:nvGrpSpPr', 'p:grpSpPr', 'p:sp']);
+  expect(child(tree, 'p:nvGrpSpPr', 'p:cNvPr')!.attributes['name']).toBe('All of it');
+  const link = child(tree, 'p:nvGrpSpPr', 'p:nvPr', 'p:custDataLst', 'p:tags')!.attributes['r:id'];
+  expect(again.relationship(slide, link)?.target).toBe(tags);
+  expect(blank.slides[0]!.extra).toBeUndefined(); // and a group that says nothing leaves nothing
+  expect((await back(blank)).slides[0]!.extra).toBeUndefined();
+});
+
+test('cells keep list styles of their own, and objects what their program calls them', async () => {
+  const table: Drawing = { type: 'table', id: '7', name: 'T', frame: { x: 0, y: 0, width: 100, height: 20 }, table: {
+    columns: [{ id: '1', width: 100 }], rows: [{ id: '1', height: 20, cells: [{ text: richText('x'), listStyle: { levels: [{ paragraph: { align: 'center' }, character: { size: 30, bold: true } }] } }] }],
+  } };
+  const media = { 'a.bin': { type: 'application/vnd.openxmlformats-officedocument.oleObject', data: Uint8Array.of(1) } };
+  const object: Drawing = { type: 'object', id: '8', name: 'Object 8', frame: { x: 0, y: 50, width: 100, height: 20 }, program: 'Excel.Sheet.8', label: 'Worksheet', data: 'a.bin' };
+  const [cells, sheet] = (await back(withSlide({ shapes: [table, object] }, { media }))).slides[0]!.shapes;
+  expect(cells).toMatchObject({ table: { rows: [{ cells: [{ listStyle: { levels: [{ paragraph: { align: 'center' }, character: { size: 30, bold: true } }] } }] }] } });
+  expect(sheet).toMatchObject({ name: 'Object 8', label: 'Worksheet' });
 });

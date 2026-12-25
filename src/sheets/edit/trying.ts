@@ -317,16 +317,17 @@ export const isLarge = (book: Workbook): boolean => hasMore(book, 2000);
 export interface Tried {
   readonly label: string;
   readonly result: ReturnType<Command>;
-  readonly time: number;
+  readonly time: number;                   // ms of computing, which other programs on the same machine do not lengthen
 }
 
 export function anyCommand(book: Workbook, dice: Dice): Tried {
   const name = pick(dice, Object.keys(COMMANDS)), on = anySelection(book, dice), calculation = dice(3) ? new Calculation(book) : undefined;
   calculation?.calculate();
-  const label = `${name} on ${book.sheets[on.path[1] as number]!.name}!${on.ranges}`, start = performance.now();
+  const label = `${name} on ${book.sheets[on.path[1] as number]!.name}!${on.ranges}`, start = process.cpuUsage();
   try {
     const result = entryOf(COMMANDS, name)!(book, on, dice, { fonts, now: new Date(0), ...(calculation && { calculation }) });
-    return { label, result, time: performance.now() - start };
+    const { user, system } = process.cpuUsage(start);
+    return { label, result, time: (user + system) / 1000 };
   } catch (error) {
     throw new Error(`${label}: ${String(error)}`, { cause: error });
   }

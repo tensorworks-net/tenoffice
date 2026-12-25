@@ -3,8 +3,9 @@
 // the map that says which of its colors mean which.
 import { luminance, parseRgb } from '../../core/color.ts';
 import { OFFICE_THEME } from '../../core/drawing/office-theme.ts';
-import type { ColorMap, Theme, ThemeSlot } from '../../core/drawing/theme.ts';
+import type { ColorMap, Theme, ThemeFont, ThemeSlot } from '../../core/drawing/theme.ts';
 import type { OleRecord } from '../../core/ole/records.ts';
+import type { FontNames } from '../../core/text/properties.ts';
 import { SCHEME, T } from './names.ts';
 
 export type Scheme = readonly string[];    // RRGGBB, in the order of SCHEME
@@ -44,8 +45,8 @@ export function colorsOf(scheme: Scheme): Theme['colors'] {
 }
 
 // Shapes say all of their looks themselves, so the theme's own are Office's.
-export function themeOf(scheme: Scheme, name: string, title = 'Arial', body = title): Theme {
-  const font = (latin: string) => ({ latin, eastAsian: '', complex: '' });
+export function themeOf(scheme: Scheme, name: string, title: FontNames = {}, body = title): Theme {
+  const font = ({ latin = 'Arial', looks }: FontNames): ThemeFont => ({ latin, eastAsian: '', complex: '', ...(looks?.latin && { looks: { latin: looks.latin } }) });
   return { ...OFFICE_THEME, name, colors: colorsOf(scheme), major: font(title), minor: font(body) };
 }
 

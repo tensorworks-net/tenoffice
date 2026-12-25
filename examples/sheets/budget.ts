@@ -17,7 +17,11 @@ const costs = {
 
 const last = 'M', strong = { font: { bold: true } }, sum = { style: 'Total' };
 const lines = (entries: Readonly<Record<string, readonly number[]>>) =>
-  Object.entries(entries).map(([name, amounts]) => [name, ...amounts, { formula: (row: number) => `SUM(B${row}:${last}${row})`, format: strong }]);
+  Object.entries(entries).map(([name, amounts]) => [
+    name,
+    ...amounts,
+    { formula: (row: number) => `SUM(B${row}:${last}${row})`, format: strong },
+  ]);
 
 // Rows are counted from 1, as in formulas: the header is the third.
 const firstIncome = 5, lastIncome = firstIncome + Object.keys(income).length - 1;
@@ -25,30 +29,35 @@ const firstCost = lastIncome + 3, lastCost = firstCost + Object.keys(costs).leng
 const totals = (name: string, formula: (column: string) => string) =>
   [name, ...'BCDEFGHIJKLMN'].map((column, i) => ({ ...(i ? { formula: formula(column) } : { value: name }), format: sum }));
 
-export const budget = await calculate(createWorkbook({
-  sheets: [{
-    name: 'Budget',
-    columns: [16, { count: 12, width: 9, format: { number: '#,##0;[Red]-#,##0;–' } }, { width: 11, format: { number: '#,##0;[Red]-#,##0;–' } }],
-    rows: [
-      [{ value: 'Climbing Hall, Budget 2027', format: { style: 'Title' } }],
-      [],
-      { cells: [null, ...months, 'Year'], format: { style: 'Heading 3', align: { horizontal: 'right' } } },
-      [{ value: 'Income', format: strong }],
-      ...lines(income),
-      totals('Total income', (column) => `SUM(${column}${firstIncome}:${column}${lastIncome})`),
-      [{ value: 'Costs', format: strong }],
-      ...lines(costs),
-      totals('Total costs', (column) => `SUM(${column}${firstCost}:${column}${lastCost})`),
-      [],
-      totals('Result', (column) => `${column}${lastIncome + 1}-${column}${lastCost + 1}`),
+export const budget = await calculate(
+  createWorkbook({
+    sheets: [
+      {
+        name: 'Budget',
+        columns: [
+          16,
+          { count: 12, width: 9, format: { number: '#,##0;[Red]-#,##0;–' } },
+          { width: 11, format: { number: '#,##0;[Red]-#,##0;–' } },
+        ],
+        rows: [
+          [{ value: 'Climbing Hall, Budget 2027', format: { style: 'Title' } }],
+          [],
+          { cells: [null, ...months, 'Year'], format: { style: 'Heading 3', align: { horizontal: 'right' } } },
+          [{ value: 'Income', format: strong }],
+          ...lines(income),
+          totals('Total income', (column) => `SUM(${column}${firstIncome}:${column}${lastIncome})`),
+          [{ value: 'Costs', format: strong }],
+          ...lines(costs),
+          totals('Total costs', (column) => `SUM(${column}${firstCost}:${column}${lastCost})`),
+          [],
+          totals('Result', (column) => `${column}${lastIncome + 1}-${column}${lastCost + 1}`),
+        ],
+        charts: [{ kind: 'columnStacked', title: 'Costs by month', at: 'A19:N36', data: `A3:M3,A${firstCost}:M${lastCost}` }],
+        view: { frozenRows: 3, frozenColumns: 1 },
+        page: { paper: 'A4', landscape: true, fitWidth: 1, fitHeight: 1 },
+      },
     ],
-    charts: [{
-      kind: 'columnStacked', title: 'Costs by month', at: 'A19:N36',
-      data: `A3:M3,A${firstCost}:M${lastCost}`,
-    }],
-    view: { frozenRows: 3, frozenColumns: 1 },
-    page: { paper: 'A4', landscape: true, fitWidth: 1, fitHeight: 1 },
-  }],
-}));
+  }),
+);
 
 if (import.meta.main) await writeFile('budget.xlsx', await write(budget));

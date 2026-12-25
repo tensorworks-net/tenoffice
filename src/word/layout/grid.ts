@@ -18,6 +18,7 @@ export interface TableGrid {
   readonly cells: readonly (readonly GridCell[])[]; // by row, then by cell
 }
 
+const WIDEST = 1000;                       // columns that a cell covers. Another person's program may say anything
 const grids = new WeakMap<Table, TableGrid['cells']>();
 
 export function gridCells(table: Table): TableGrid['cells'] {
@@ -31,9 +32,9 @@ function findCells(table: Table): TableGrid['cells'] {
   return table.rows.map((row) => {
     const above = new Map(open);
     open.clear();
-    let column = row.props.columnsBefore ?? 0;
+    let column = Math.max(0, Math.min(row.props.columnsBefore ?? 0, WIDEST));
     return row.cells.map(({ props }) => {
-      const span = Math.max(1, props.span ?? 1);
+      const span = Math.max(1, Math.min(props.span ?? 1, WIDEST));
       const from = props.merge === 'continue' ? above.get(column) : undefined;
       const cell = { column, span, rows: from ? 0 : 1 };
       if (from) from.rows++;
@@ -46,7 +47,7 @@ function findCells(table: Table): TableGrid['cells'] {
 
 export const columnCount = (table: Table, cells: TableGrid['cells']): number =>
   Math.max(1, cells.reduce((most, row, i) => Math.max(most, row.reduce((sum, cell) => Math.max(sum, cell.column + cell.span), 0)
-    + (table.rows[i]!.props.columnsAfter ?? 0)), 0));
+    + Math.min(table.rows[i]!.props.columnsAfter ?? 0, WIDEST)), 0));
 
 const points = (width: TableWidth | undefined, whole: number): number | undefined =>
   width === undefined || width === 'auto' ? undefined : typeof width === 'number' ? width || undefined : width.percent * whole || undefined;

@@ -4,7 +4,7 @@ import { equal } from '../src/core/equal.ts';
 import type { Drawing, Picture, Shape } from '../src/core/drawing/model.ts';
 import type { CharacterProps, Shading } from '../src/core/text/properties.ts';
 import { isParagraph, type Embed, type RichText } from '../src/core/text/text.ts';
-import type { Comment, FieldStart, InlineDrawing, Note, SectionProps, Table, TableBorders, WordDocument } from '../src/word/model.ts';
+import type { Comment, FieldStart, InlineDrawing, Note, PageVariants, SectionProps, Table, TableBorders, WordDocument } from '../src/word/model.ts';
 import { labelsOf, resolveParagraph, resolveRun, resolveTable, type Place, type TextLabels } from '../src/word/resolve/index.ts';
 import { completeResolved, completeRun } from '../src/word/rtf/absolute.ts';
 
@@ -26,18 +26,18 @@ class Looker {
   constructor(document: WordDocument, sayable: (look: Looks) => Looks) { [this.#document, this.#sayable] = [document, sayable]; }
 
   text(text: RichText, place: Place = NOWHERE, labels: TextLabels = labelsOf(this.#document, text)): readonly Looks[] {
-    return text.blocks.flatMap((block, i) => {
+    return text.blocks.flatMap((block, i): readonly Looks[] => {
       if (!isParagraph(block) && block.type !== 'table') return []; // where a range begins or ends
-      if (!isParagraph(block)) return this.#table(block as unknown as Table, place, labels, i);
+      if (!isParagraph(block)) return [this.#table(block as unknown as Table, place, labels, i)];
       const resolved = resolveParagraph(this.#document, block.props, place), { section, frame, tabs, shading, list: _, formatChange, extra: _1, style: _2, ...props } = completeResolved(resolved.props), label = labels.paragraphs.get(i);
       const run = (own: CharacterProps): Looks => {
         const { style: _, extra: _1, link: _2, shading, formatChange, ...props } = completeRun(resolveRun(this.#document, own, resolved).props);
         return this.#sayable({ ...props, shading: plainer(shading), ...(formatChange && { formatChange: without(formatChange, 'before') }) });
       };
-      return {
+      return [{
         paragraph: { ...props, tabs: tabs?.map((tab) => ({ align: 'start', leader: 'none', ...tab })), shading: plainer(shading) }, runs: joined(block.content.filter(({ embed }) => !isAround(embed)).map(({ text, embed, props }) => ({ ...(text === undefined ? { embed: this.#embed(embed!, place) } : { text }), ...(!/End$|Start$/.test(embed?.type ?? '') && { props: run(props) }) }))), mark: run(block.mark ?? {}),
         ...(label && { label: label.text }), ...(frame ? { frame } : {}), ...(section ? { section: this.section(section as SectionProps) } : {}), ...(formatChange && { formatChange: without(formatChange, 'before') }),
-      };
+      }];
     });
   }
 
@@ -66,7 +66,7 @@ class Looker {
   }
 
   section({ headers = {}, footers = {}, extra: _, columns, direction = 'horizontal', start = 'nextPage', ...section }: SectionProps): Looks {
-    const texts = (which: Looks): Looks => Object.fromEntries(Object.entries(which).map(([key, id]) => [key, this.#document.headers[id as string] && this.text(this.#document.headers[id as string]!)]));
+    const texts = (which: PageVariants): Looks => Object.fromEntries(Object.entries(which).map(([key, id]) => [key, this.#document.headers[id as string] && this.text(this.#document.headers[id as string]!)]));
     return { ...section, start, direction, ...(columns && columns.count > 1 && { columns }), headers: texts(headers), footers: texts(footers) };
   }
 
@@ -84,7 +84,7 @@ function isAround(embed: Embed | undefined): boolean {
 
 // What is seen of a drawing. Nothing is a line that has no color.
 function drawn(drawing: Drawing): Looks {
-  const { type, frame, geometry, fill, line, image, link, name } = drawing as Partial<Shape & Picture> & { readonly type: string }, crop = image?.crop;
+  const { type, frame, geometry, fill, line, image, link, name } = drawing as Partial<Omit<Shape, 'type'> & Omit<Picture, 'type'>> & { readonly type: string }, crop = image?.crop;
   const isSeen = (fill: { readonly type: string } | undefined): boolean => fill !== undefined && fill.type !== 'none';
   return { type, frame, geometry: geometry && 'preset' in geometry ? geometry.preset : typeof geometry, ...(isSeen(fill) && { fill }), ...(isSeen(line?.fill) && { line }), ...(crop && { crop }), ...(link && { link: without(link, 'target') }), name };
 }

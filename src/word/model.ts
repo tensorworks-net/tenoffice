@@ -455,6 +455,7 @@ export interface ListLevel {
   readonly text: string;                   // '%1.%2'
   readonly align?: 'start' | 'center' | 'end';
   readonly follow?: 'tab' | 'space' | 'nothing';
+  readonly distance?: number;              // the text starts at its indent, or this far behind a number that is too long for that, whatever `follow` says: OpenOffice before version 3
   readonly restart?: number;               // after this level (counted from 1); 0: never
   readonly legal?: boolean;                // all numbers in decimal
   readonly style?: string;                 // the paragraph style that goes with it
@@ -484,6 +485,15 @@ export interface Comment {
   readonly extra?: string;
 }
 
+// What text documents of OpenOffice and of older versions of LibreOffice do in their own way with the room between lines and
+// paragraphs. Whether they add the space of two paragraphs or take the larger is in `compatibility`, as is `noLeading`.
+export interface OlderSpacing {
+  readonly noneAtStart?: boolean;          // no space above the first paragraph of a page, a column or a cell
+  readonly belowCellText?: 'space' | 'nothing'; // what counts below the last line of a cell: the space below the paragraph, or nothing. Absent: also what multiples of the line height add
+  readonly linesAbove?: boolean;           // what multiples of the line height add is above a paragraph too, and a space like the others: the larger counts, unless spaces are added
+  readonly fullFirstLines?: boolean;       // multiples of less than one do not make the first line of a paragraph lower
+}
+
 export interface Settings {
   readonly evenAndOddHeaders?: boolean;
   readonly mirrorMargins?: boolean;
@@ -508,6 +518,9 @@ export interface Settings {
   readonly variables?: Readonly<Record<string, string>>;
   readonly latentStyles?: string;          // XML: what Word shows of its built-in styles that are not in the document
   readonly shrinkSpaces?: boolean;         // of justified lines, where one more word would nearly fit. Absent: as Word does by `compatibilityMode`
+  readonly textRules?: 'writer';           // where lines end, and no room beside Hangul: as in LibreOffice Writer. Absent: as in Word
+  readonly olderSpacing?: OlderSpacing;
+  readonly plainEastAsianLines?: boolean;  // lines in fonts of East Asia are as high as the fonts say. Absent: higher, as in Word
   readonly compatibility: Readonly<Record<string, string | boolean>>; // compatibilityMode and the flags of w:compat
   readonly extra?: string;
 }

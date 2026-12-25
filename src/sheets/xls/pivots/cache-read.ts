@@ -1,7 +1,6 @@
 // The data that pivot tables are of, as the elements that SpreadsheetML has for it: x:pivotCacheDefinition, and
 // x:pivotCacheRecords as text. What it is of is in the stream of the workbook, and the data in a stream of its own.
-import { readStream, type CfbStorage } from '../../../core/package/cfb.ts';
-import { child, xml, type XmlElement } from '../../../core/package/xml.ts';
+import { attribute, child, elements, xml, type XmlElement } from '../../../core/package/xml.ts';
 import type { Reader } from '../../../core/ole/biff/bytes.ts';
 import { RECORD, Records } from '../../../core/ole/biff/records.ts';
 import { add, childOf, type Building, type Frame } from '../../biff/fields.ts';
@@ -12,11 +11,12 @@ import { escape } from '../../xlsx/fields.ts';
 import { BUILTIN_NAMES } from '../names.ts';
 import { readPath } from '../paths.ts';
 import { attempt, type Context } from '../read/context.ts';
+import { LinkReader } from '../read/links.ts';
 import { readArea } from './areas.ts';
 import { arranged } from './arrange.ts';
 import { RowReader, type Column } from './rows.ts';
 import {
-  CACHE, CACHE_10, CACHE_12, CACHE_MORE, CACHE_STATE, CACHE_VERSION, HEADER, OF_CACHE, SOURCE_FIELDS, STORAGE, STREAM, streamName,
+  CACHE, CACHE_10, CACHE_12, CACHE_MORE, CACHE_STATE, CACHE_VERSION, HEADER, OF_CACHE, SOURCE_FIELDS, STREAM,
   type Field,
 } from './shapes.ts';
 import { Kinds, VALUE_OF } from './values.ts';
@@ -26,28 +26,35 @@ export interface FoundCache {
   readonly records?: string;
   readonly isOfSheet: boolean;             // and so all is known of where the data is
 }
-// Of the tokens in the next so many bytes.
-export type ReadFormula = (reader: Reader, size: number) => string;
+// The stream of the compound file with this number.
+export type StreamOf = (number: number) => Uint8Array | undefined;
 
 // `records` are those of the workbook that have to do with it and no others.
-export function readCaches(records: Records, storage: CfbStorage | undefined, context: Context, formula: ReadFormula): FoundCache[] {
-  const caches: CacheReader[] = [], name = STORAGE[context.biff === 8 ? 8 : 5];
+export function readCaches(records: Records, streamOf: StreamOf, context: Context): FoundCache[] {
+  const caches: CacheReader[] = [];
   while (records.move()) attempt(context, 'The source of a pivot table is damaged', undefined, () => {
     const reader = records.reader();
     if (records.type !== RECORD.SXStreamID) return caches.at(-1)?.readSource(records.type, reader);
-    const cache = new CacheReader(context, formula), data = storage && readStream(storage, `${name}/${streamName(reader.u16())}`);
+    const cache = new CacheReader(context), data = streamOf(reader.u16());
     caches.push(cache);
     if (data) cache.readData(new Records(data));
   });
   return caches.map((cache) => cache.finish());
 }
 
+// It can hold nothing but functions, numbers and the names of fields and items.
+function readFormula(reader: Reader, context: Context): string {
+  const size = reader.u16(), links = new LinkReader(context, []);
+  return links.formula(reader.skip(2), size, links.links(-1));
+}
+
 const SOURCES: Readonly<Record<number, string>> = { 0x01: 'worksheet', 0x02: 'external', 0x04: 'consolidation', 0x10: 'scenario' };
-const ALL_LISTED = 1, HAS_PARENT = 8, IS_WIDE = 0x200, IS_SERVER = 0x2000, IS_CALCULATED = 0x8000;
+const ALL_LISTED = 1, HAS_PARENT = 8, IS_WIDE = 0x200, HAS_OTHERS = 0x400, IS_SERVER = 0x2000, IS_CALCULATED = 0x8000;
 
 interface CacheField extends Column {
   readonly element: Building;
   readonly isSource: boolean;
+  readonly hasOthers: boolean;             // than dates
   groups: number;                          // how many are still to come: names of groups, limits, items
   limits: number;
   items: number;
@@ -55,7 +62,6 @@ interface CacheField extends Column {
 
 class CacheReader {
   readonly #context: Context;
-  readonly #formula: ReadFormula;
   readonly #root: Building = { name: 'x:pivotCacheDefinition', attributes: {}, children: [] };
   readonly #source = add(this.#root, 'x:cacheSource');
   readonly #fields: CacheField[] = [];
@@ -63,10 +69,7 @@ class CacheReader {
   #rows: RowReader | undefined;            // once the fields are done
   #calculated: Building | undefined;       // whose formula is being read
 
-  constructor(context: Context, formula: ReadFormula) {
-    this.#context = context;
-    this.#formula = formula;
-  }
+  constructor(context: Context) { this.#context = context; }
 
   #fill(reader: Reader, fields: readonly Field[]): void {
     const frame: Frame = { element: this.#root, marks: this.#marks };
@@ -130,7 +133,7 @@ class CacheReader {
       if (field && sql) field.element.attributes['sqlType'] = String(sql);
     } else if (type === RECORD.SxFmla) {
       this.#calculated = field?.element ?? add(childOf(this.#root, 'x:calculatedItems'), 'x:calculatedItem');
-      this.#calculated.attributes['formula'] = escape(this.#formula(reader, reader.u16()));
+      this.#calculated.attributes['formula'] = escape(readFormula(reader, this.#context));
       this.#calculated.children.unshift({ name: NAMES, attributes: {}, children: [] });
     } else if (type === RECORD.SXFormula) {
       const at = reader.skip(2).i16();
@@ -138,7 +141,8 @@ class CacheReader {
     } else if (type === RECORD.SxName) {
       const isMissing = (reader.u16() & 2) !== 0;
       const at = reader.i16();
-      if (this.#calculated) add(childOf(this.#calculated, NAMES), 'name', { field: String(at), ...(isMissing && { isMissing: '1' }) });
+      if (!this.#calculated) return;
+      add(childOf(this.#calculated, NAMES), 'name', { field: String(at), ...(isMissing && { isMissing: '1' }) });
     } else if (type === RECORD.SXPair) {
       const name = this.#calculated && childOf(this.#calculated, NAMES).children.at(-1) as Building | undefined;
       const at = reader.u16(), item = reader.i16(), flags = reader.skip(2).u16();
@@ -165,18 +169,21 @@ class CacheReader {
   #readField(reader: Reader): void {
     const flags = reader.u16(), parent = reader.u16(), base = reader.u16(), groups = reader.skip(2).u16();
     reader.skip(2);
-    const items = reader.u16(), at = this.#fields.length, name = this.#context.text.long(reader), isCalculated = (flags & IS_CALCULATED) !== 0;
+    const items = reader.u16(), at = this.#fields.length, name = this.#context.text.long(reader);
+    const isCalculated = (flags & IS_CALCULATED) !== 0;
     const isSource = at < (this.#marks.get(SOURCE_FIELDS) ?? 0) && !isCalculated;
     const element = add(childOf(this.#root, 'x:cacheFields'), 'x:cacheField', {
       name: escape(name), ...(!isSource && { databaseField: '0' }), ...(flags & IS_SERVER && { serverField: '1' }),
     });
     if (isSource) add(element, 'x:sharedItems');
     if (flags & HAS_PARENT || groups) {
-      add(element, 'x:fieldGroup', { ...(flags & HAS_PARENT && { par: String(parent) }), ...(groups && { base: String(isSource ? at : base) }) });
+      add(element, 'x:fieldGroup', {
+        ...(flags & HAS_PARENT && { par: String(parent) }), ...(groups && { base: String(isSource ? at : base) }),
+      });
     }
     this.#fields.push({
-      element, isListed: (flags & ALL_LISTED) !== 0, isWide: (flags & IS_WIDE) !== 0, isSource, kinds: new Kinds(),
-      groups, limits: 0, items,
+      element, isListed: (flags & ALL_LISTED) !== 0, isWide: (flags & IS_WIDE) !== 0, hasOthers: (flags & HAS_OTHERS) !== 0,
+      isSource, kinds: new Kinds(), groups, limits: 0, items,
     });
   }
 
@@ -206,9 +213,19 @@ class CacheReader {
     delete attributes[STREAM];
     attributes['createdVersion'] ??= '1';
     this.#source.attributes['type'] ??= 'worksheet';
-    for (const { element, kinds, isSource } of this.#fields) {
+    // Which items are calculated is said at their formulas
+    for (const item of elements(child(this.#root, 'x:calculatedItems'))) {
+      const place = child(item, 'x:pivotArea', 'x:references', 'x:reference');
+      const field = this.#fields[Number(attribute(place, 'field'))], at = Number(attribute(child(place, 'x:x'), 'v'));
+      const found = field && childOf(field.element, 'x:sharedItems').children[at] as Building | undefined;
+      if (found) found.attributes['f'] = '1';
+    }
+    for (const { element, kinds, isSource, hasOthers } of this.#fields) {
       element.attributes['numFmtId'] = String(kinds.numberFormat);
-      if (isSource) Object.assign(childOf(element, 'x:sharedItems').attributes, kinds.attributes);
+      if (!isSource) continue;
+      const { attributes: shared } = childOf(element, 'x:sharedItems');
+      Object.assign(shared, kinds.attributes);
+      if (hasOthers) delete shared['containsNonDate']; // Excel 2003 counts blanks among them
     }
     return {
       root: arranged(withNames(this.#root)), isOfSheet: child(this.#source, 'x:worksheetSource') !== undefined,

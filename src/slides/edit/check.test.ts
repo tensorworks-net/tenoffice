@@ -6,6 +6,7 @@ import { richText } from '../../core/text/text.ts';
 import { createPresentation } from '../create.ts';
 import type { Presentation, Slide, SlideComment, TimeNode } from '../model.ts';
 import { addAnimation, animationsOf } from './animations.ts';
+import { EFFECTS } from './effects/index.ts';
 import { repair, validate } from './check.ts';
 
 const blank = createPresentation(), [layout, second] = Object.keys(blank.layouts) as [string, string], master = blank.masterOrder[0]!;
@@ -71,7 +72,7 @@ test('each place of a layout is kept free once', () => {
 test('connectors, animations and comments are for shapes that are there', () => {
   const start = deck(slide('256', box('2'), box('3'), box('4', { connector: { start: { shape: '2', site: 0 }, end: { shape: '3', site: 0 } } })));
   const at = (index: number) => ({ drawings: [{ path: ['slides', 0, 'shapes', index] }] });
-  const one = applyAll(start, addAnimation(start, at(0), { name: 'fade' }).ops), both = applyAll(one, addAnimation(one, at(1), { name: 'fade' }).ops), all = both.slides[0]!;
+  const one = applyAll(start, addAnimation(start, at(0), { effect: EFFECTS.entrance.fade }).ops), both = applyAll(one, addAnimation(one, at(1), { effect: EFFECTS.entrance.fade }).ops), all = both.slides[0]!;
   const { slides: [left] } = mended({
     ...both, commentAuthors: { 1: { name: 'Ann' } }, slides: [{ ...all, shapes: all.shapes.slice(1), comments: [comment('a', { shape: '2' }), comment('b', { parent: 'gone' }), comment('c', { parent: 'b' }), comment('d', { author: '7' })] }],
   }, 'the connector 4', 'the shape 2, which is not there', 'the comment a is about', 'the comment b answers', 'the comment d has no author');
@@ -81,7 +82,7 @@ test('connectors, animations and comments are for shapes that are there', () => 
 });
 
 test('two who animate a slide at the same time get one sequence with both', () => {
-  const start = deck(slide('256', box('2'), box('3'))), animated = (index: number) => applyAll(start, addAnimation(start, { drawings: [{ path: ['slides', 0, 'shapes', index] }] }, { name: 'fade' }).ops).slides[0]!;
+  const start = deck(slide('256', box('2'), box('3'))), animated = (index: number) => applyAll(start, addAnimation(start, { drawings: [{ path: ['slides', 0, 'shapes', index] }] }, { effect: EFFECTS.entrance.fade }).ops).slides[0]!;
   const [a, b] = [animated(0), animated(1)].map(({ timing }) => timing!.root!.children![0]!) as [TimeNode, TimeNode];
   const whole = mended({ ...start, slides: [{ ...animated(0), timing: { root: { type: 'parallel', children: [a, b] } } }] }, 'two main sequences');
   expect(animationsOf(whole, ['slides', 0]).map(({ shape }) => shape)).toEqual(['2', '3']);

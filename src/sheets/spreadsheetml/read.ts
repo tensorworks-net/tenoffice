@@ -9,7 +9,10 @@ import { createSheet, createWorkbook } from '../create.ts';
 import { toSerial } from '../formula/dates.ts';
 import { fromR1C1 } from '../formula/rewrite.ts';
 import { GridBuilder, MAX_COLUMNS, MAX_ROWS } from '../grid.ts';
-import type { CalculationSettings, Cell, CellComment, CellFormat, CellValue, ColumnInfo, DefinedName, ErrorCode, RowInfo, Sheet, SheetView, Workbook } from '../model.ts';
+import type {
+  CalculationSettings, Cell, CellComment, CellFormat, CellValue, ColumnInfo, DefinedName, ErrorCode, RowInfo, Sheet, SheetView,
+  Workbook,
+} from '../model.ts';
 import { cellName, rangeName } from '../refs.ts';
 import { widthOfPoints } from '../widths.ts';
 import { readFormula } from '../xlsx/formula.ts';
@@ -25,18 +28,31 @@ const START = { row: 0, column: 0 };
 export function readSpreadsheetml(data: Uint8Array | string, options: ReadOptions = {}): Workbook {
   const root = parseXml(data);
   if (root.name !== 'ss:Workbook') throw new DocumentError('unsupported', 'There is no workbook in the file');
-  const { styles, formats } = readStyles(root), settings = child(root, 'xvml:ExcelWorkbook'), option = (name: string): string | undefined => { const found = child(settings, `xvml:${name}`); return found && (textContent(found).trim() || 'True'); };
-  const date1904 = isTrue(option('Date1904')) ?? false, names: DefinedName[] = readNames(child(root, 'ss:Names')), sheets: Sheet[] = [];
+  const { styles, formats } = readStyles(root),
+    settings = child(root, 'xvml:ExcelWorkbook'),
+    option = (name: string): string | undefined => {
+      const found = child(settings, `xvml:${name}`);
+      return found && (textContent(found).trim() || 'True');
+    };
+  const date1904 = isTrue(option('Date1904')) ?? false,
+    names: DefinedName[] = readNames(child(root, 'ss:Names')),
+    sheets: Sheet[] = [];
   for (const element of elements(root, 'ss:Worksheet')) {
     const id = String(sheets.length + 1), reader = new SheetReader(formats, date1904, options);
     sheets.push(reader.read(element, id));
     names.push(...readNames(child(element, 'ss:Names'), id));
   }
   if (!sheets.length) throw new DocumentError('damaged', 'The workbook has no sheets');
-  const properties = readProperties(root), active = Math.min(sheets.length - 1, Math.max(0, Number(option('ActiveSheet') ?? 0) || 0)), structure = isTrue(option('ProtectStructure')), windows = isTrue(option('ProtectWindows'));
-  const calculation: Mutable<CalculationSettings> = { ...(date1904 && { date1904 }) }, most = Number(option('MaxIterations')), least = Number(option('MaxChange'));
+  const properties = readProperties(root),
+    active = Math.min(sheets.length - 1, Math.max(0, Number(option('ActiveSheet') ?? 0) || 0)),
+    structure = isTrue(option('ProtectStructure')),
+    windows = isTrue(option('ProtectWindows'));
+  const calculation: Mutable<CalculationSettings> = { ...(date1904 && { date1904 }) },
+    most = Number(option('MaxIterations')),
+    least = Number(option('MaxChange'));
   if (option('ManualCalculation') || option('Calculation') === 'ManualCalculation') calculation.mode = 'manual';
-  else if (option('SemiAutomaticCalculation') || option('Calculation') === 'SemiAutomaticCalculation') calculation.mode = 'automaticExceptTables';
+  else if (option('SemiAutomaticCalculation') || option('Calculation') === 'SemiAutomaticCalculation')
+    calculation.mode = 'automaticExceptTables';
   if (option('Iteration')) calculation.iterate = true;
   if (most > 0) calculation.maxIterations = most;
   if (least > 0) calculation.maxChange = least;
@@ -44,7 +60,12 @@ export function readSpreadsheetml(data: Uint8Array | string, options: ReadOption
   const { view, ...activeSheet } = sheets[active]!, { selected: _, ...rest } = view ?? {}; // the active sheet is always selected
   sheets[active] = { ...activeSheet, ...(Object.keys(rest).length && { view: rest }) };
   return {
-    ...createWorkbook(), sheets, styles, ...withFonts(noteCellFonts({}, cellFontsOf(formats.values(), styles))), properties, calculation, ...(active && { activeSheet: active }), ...((structure || windows) && { protection: { ...(structure && { structure }), ...(windows && { windows }) } }),
+    ...createWorkbook(),
+    sheets, styles,
+    ...withFonts(noteCellFonts({}, cellFontsOf(formats.values(), styles))),
+    properties, calculation,
+    ...(active && { activeSheet: active }),
+    ...((structure || windows) && { protection: { ...(structure && { structure }), ...(windows && { windows }) } }),
     names: names.filter(({ name, sheet }) => name !== '_xlnm._FilterDatabase' || !sheets.find(({ id }) => id === sheet)?.filter),
   };
 }
@@ -54,7 +75,12 @@ const BUILTIN = /^(?:Print_Area|Print_Titles|_FilterDatabase|Criteria|Extract|Da
 function readNames(element: XmlElement | undefined, sheet?: string): DefinedName[] {
   return [...elements(element, 'ss:NamedRange')].map((range) => {
     const name = said(range, 'Name') ?? '', hidden = isTrue(said(range, 'Hidden'));
-    return { name: BUILTIN.test(name) ? `_xlnm.${name}` : name, formula: fromR1C1((said(range, 'RefersTo') ?? '').replace(/^=/, ''), START), ...(sheet !== undefined && { sheet }), ...(hidden && { hidden }) };
+    return {
+      name: BUILTIN.test(name) ? `_xlnm.${name}` : name,
+      formula: fromR1C1((said(range, 'RefersTo') ?? '').replace(/^=/, ''), START),
+      ...(sheet !== undefined && { sheet }),
+      ...(hidden && { hidden }),
+    };
   });
 }
 
@@ -65,8 +91,19 @@ function readProperties(root: XmlElement): DocumentProperties {
     if (name && text) properties[name] = text;
   }
   for (const element of elements(child(root, 'o:CustomDocumentProperties'))) {
-    const type = Object.entries(element.attributes).find(([key]) => key.endsWith(':dt') && !key.startsWith('xmlns:'))?.[1], text = textContent(element), name = element.name.slice(element.name.indexOf(':') + 1).replace(/_x([0-9A-Fa-f]{4})_/g, (_, code: string) => String.fromCharCode(Number.parseInt(code, 16)));
-    setEntry(custom, name, type === 'boolean' ? /^(?:1|true)$/i.test(text) : (type === 'float' || type === 'integer') && Number.isFinite(Number(text)) ? Number(text) : text);
+    const type = Object.entries(element.attributes).find(([key]) => key.endsWith(':dt') && !key.startsWith('xmlns:'))?.[1],
+      text = textContent(element),
+      name = element.name
+        .slice(element.name.indexOf(':') + 1)
+        .replace(/_x([0-9A-Fa-f]{4})_/g, (_, code: string) => String.fromCharCode(Number.parseInt(code, 16)));
+    setEntry(
+      custom, name,
+      type === 'boolean'
+        ? /^(?:1|true)$/i.test(text)
+        : (type === 'float' || type === 'integer') && Number.isFinite(Number(text))
+          ? Number(text)
+          : text,
+    );
   }
   return { ...properties, ...(Object.keys(custom).length && { custom }) };
 }
@@ -87,33 +124,71 @@ class SheetReader {
   }
 
   read(element: XmlElement, id: string): Sheet {
-    const name = said(element, 'Name') ?? `Sheet${id}`, table = child(element, 'ss:Table'), options = child(element, 'xvml:WorksheetOptions');
+    const name = said(element, 'Name') ?? `Sheet${id}`,
+      table = child(element, 'ss:Table'),
+      options = child(element, 'xvml:WorksheetOptions');
     this.#table(table);
-    const { view, state, tabColor } = readView(options), rtl = isTrue(said(element, 'RightToLeft')) || view.rtl, page = readPage(element, options), protection = readProtection(options, isTrue(said(element, 'Protected')));
-    const full: SheetView = { ...view, ...(rtl && { rtl }) }, conditions = readConditions(element), validations = readValidations(element), filter = readFilter(element);
-    const height = Number(said(table, 'DefaultRowHeight')), width = Number(said(table, 'DefaultColumnWidth')), defaults = { ...(height > 0 && { rowHeight: height }), ...(width > 0 && { columnWidth: widthOfPoints(width) }) };
+    const { view, state, tabColor } = readView(options),
+      rtl = isTrue(said(element, 'RightToLeft')) || view.rtl,
+      page = readPage(element, options),
+      protection = readProtection(options, isTrue(said(element, 'Protected')));
+    const full: SheetView = { ...view, ...(rtl && { rtl }) },
+      conditions = readConditions(element),
+      validations = readValidations(element),
+      filter = readFilter(element);
+    const height = Number(said(table, 'DefaultRowHeight')),
+      width = Number(said(table, 'DefaultColumnWidth')),
+      defaults = { ...(height > 0 && { rowHeight: height }), ...(width > 0 && { columnWidth: widthOfPoints(width) }) };
     return createSheet(name, id, this.#grid.build(), {
-      ...(state && { state }), ...(tabColor && { tabColor }), ...(Object.keys(defaults).length && { defaults }), ...(Object.keys(full).length && { view: full }), ...(this.#merges.length && { merges: this.#merges }),
-      ...(conditions.length && { conditions }), ...(validations.length && { validations }), ...(filter && { filter }), ...(this.#links.length && { links: this.#links }), ...(this.#comments.length && { comments: this.#comments }),
-      ...(protection && { protection }), ...(page && { page }),
+      ...(state && { state }),
+      ...(tabColor && { tabColor }),
+      ...(Object.keys(defaults).length && { defaults }),
+      ...(Object.keys(full).length && { view: full }),
+      ...(this.#merges.length && { merges: this.#merges }),
+      ...(conditions.length && { conditions }),
+      ...(validations.length && { validations }),
+      ...(filter && { filter }),
+      ...(this.#links.length && { links: this.#links }),
+      ...(this.#comments.length && { comments: this.#comments }),
+      ...(protection && { protection }),
+      ...(page && { page }),
     });
   }
 
   #table(table: XmlElement | undefined): void {
-    const top = Math.max(0, Number(said(table, 'TopCell') ?? 1) - 1 || 0), left = Math.max(0, Number(said(table, 'LeftCell') ?? 1) - 1 || 0), usual = this.#format(table);
+    const top = Math.max(0, Number(said(table, 'TopCell') ?? 1) - 1 || 0),
+      left = Math.max(0, Number(said(table, 'LeftCell') ?? 1) - 1 || 0),
+      usual = this.#format(table);
     let row = top, column = left, lost = 0;
     if (usual) this.#grid.columns(0, MAX_COLUMNS, { format: usual });
     for (const element of elements(table)) {
       if (element.name === 'ss:Column') {
         column = placeOf(element, column, left);
-        const count = 1 + Math.max(0, Number(said(element, 'Span') ?? 0) || 0), width = Number(said(element, 'Width')), format = this.#format(element) ?? usual, hidden = isTrue(said(element, 'Hidden'));
-        const info: ColumnInfo = { ...(width > 0 && { width: widthOfPoints(width), ...(isTrue(said(element, 'AutoFitWidth')) !== true && { custom: true }) }), ...((hidden || width === 0) && { hidden: true }), ...(format && { format }) };
+        const count = 1 + Math.max(0, Number(said(element, 'Span') ?? 0) || 0),
+          width = Number(said(element, 'Width')),
+          format = this.#format(element) ?? usual,
+          hidden = isTrue(said(element, 'Hidden'));
+        const info: ColumnInfo = {
+          ...(width > 0 && {
+            width: widthOfPoints(width),
+            ...(isTrue(said(element, 'AutoFitWidth')) !== true && { custom: true }),
+          }),
+          ...((hidden || width === 0) && { hidden: true }),
+          ...(format && { format }),
+        };
         if (Object.keys(info).length && column < MAX_COLUMNS) this.#grid.columns(column, count, info);
         column += count;
       } else if (element.name === 'ss:Row') {
         row = placeOf(element, row, top);
-        const count = 1 + Math.max(0, Number(said(element, 'Span') ?? 0) || 0), height = Number(said(element, 'Height')), format = this.#format(element), hidden = isTrue(said(element, 'Hidden'));
-        const info: RowInfo = { ...(height > 0 && { height, ...(isTrue(said(element, 'AutoFitHeight')) === false && { custom: true }) }), ...((hidden || height === 0) && { hidden: true }), ...(format && { format }) };
+        const count = 1 + Math.max(0, Number(said(element, 'Span') ?? 0) || 0),
+          height = Number(said(element, 'Height')),
+          format = this.#format(element),
+          hidden = isTrue(said(element, 'Hidden'));
+        const info: RowInfo = {
+          ...(height > 0 && { height, ...(isTrue(said(element, 'AutoFitHeight')) === false && { custom: true }) }),
+          ...((hidden || height === 0) && { hidden: true }),
+          ...(format && { format }),
+        };
         if (row >= MAX_ROWS) lost++;
         else {
           if (Object.keys(info).length) this.#grid.rows(row, count, info);
@@ -129,10 +204,20 @@ class SheetReader {
     let column = left;
     for (const cell of elements(element, 'ss:Cell')) {
       column = placeOf(cell, column, left);
-      const across = Math.max(0, Number(said(cell, 'MergeAcross') ?? 0) || 0), down = Math.max(0, Number(said(cell, 'MergeDown') ?? 0) || 0);
+      const across = Math.max(0, Number(said(cell, 'MergeAcross') ?? 0) || 0),
+        down = Math.max(0, Number(said(cell, 'MergeDown') ?? 0) || 0);
       if (column < MAX_COLUMNS) {
-        const format = this.#format(cell), range = { top: row, left: column, bottom: Math.min(MAX_ROWS - 1, row + down), right: Math.min(MAX_COLUMNS - 1, column + across) }, content = this.#content(cell, row, column);
-        this.#grid.cell(row, column, { ...content, ...(format ? { format } : Object.keys(content).length ? {} : { format: this.#formats.get('Default') ?? {} }) });
+        const format = this.#format(cell),
+          range = {
+            top: row, left: column,
+            bottom: Math.min(MAX_ROWS - 1, row + down),
+            right: Math.min(MAX_COLUMNS - 1, column + across),
+          },
+          content = this.#content(cell, row, column);
+        this.#grid.cell(row, column, {
+          ...content,
+          ...(format ? { format } : Object.keys(content).length ? {} : { format: this.#formats.get('Default') ?? {} }),
+        });
         if (across || down) this.#merges.push(rangeName(range));
         this.#attached(cell, row, column);
       }
@@ -141,9 +226,18 @@ class SheetReader {
   }
 
   #content(cell: XmlElement, row: number, column: number): Cell {
-    const data = dataOf(cell), source = said(cell, 'Formula'), value = data && (this.#value(data) ?? (source !== undefined && said(data, 'Type') === 'String' ? '' : undefined)), area = said(cell, 'ArrayRange');
-    const formula = source === undefined ? undefined : readFormula(fromR1C1(source.replace(/^(?:of:|msoxl:)?=/, ''), { row, column })), array = area === undefined ? undefined : rangesOfR1C1(area, { row, column });
-    return { ...(value !== undefined && { value }), ...(formula !== undefined && formula !== '' && { formula }), ...(array && { array }) };
+    const data = dataOf(cell),
+      source = said(cell, 'Formula'),
+      value = data && (this.#value(data) ?? (source !== undefined && said(data, 'Type') === 'String' ? '' : undefined)),
+      area = said(cell, 'ArrayRange');
+    const formula =
+        source === undefined ? undefined : readFormula(fromR1C1(source.replace(/^(?:of:|msoxl:)?=/, ''), { row, column })),
+      array = area === undefined ? undefined : rangesOfR1C1(area, { row, column });
+    return {
+      ...(value !== undefined && { value }),
+      ...(formula !== undefined && formula !== '' && { formula }),
+      ...(array && { array }),
+    };
   }
 
   #value(data: XmlElement): CellValue | undefined {
@@ -157,11 +251,27 @@ class SheetReader {
   }
 
   #attached(cell: XmlElement, row: number, column: number): void {
-    const target = said(cell, 'HRef'), tooltip = cell.attributes['xvml:HRefScreenTip'], comment = child(cell, 'ss:Comment'), place = cellName(row, column);
-    if (target) this.#links.push({ range: place, link: { ...(target.startsWith('#') ? { anchor: target.slice(1) } : { url: target }), ...(tooltip && { tooltip }) } });
+    const target = said(cell, 'HRef'),
+      tooltip = cell.attributes['xvml:HRefScreenTip'],
+      comment = child(cell, 'ss:Comment'),
+      place = cellName(row, column);
+    if (target)
+      this.#links.push({
+        range: place,
+        link: { ...(target.startsWith('#') ? { anchor: target.slice(1) } : { url: target }), ...(tooltip && { tooltip }) },
+      });
     if (!comment) return;
-    const author = said(comment, 'Author'), data = dataOf(comment), text = data ? readRich(data) : '', visible = isTrue(said(comment, 'ShowAlways'));
-    this.#comments.push({ id: String(this.#comments.length + 1), cell: place, ...(author && { author }), text: isRichText(text) ? text : richText(text), ...(visible && { visible }) });
+    const author = said(comment, 'Author'),
+      data = dataOf(comment),
+      text = data ? readRich(data) : '',
+      visible = isTrue(said(comment, 'ShowAlways'));
+    this.#comments.push({
+      id: String(this.#comments.length + 1),
+      cell: place,
+      ...(author && { author }),
+      text: isRichText(text) ? text : richText(text),
+      ...(visible && { visible }),
+    });
   }
 
   #format(element: XmlElement | undefined): CellFormat | undefined {
@@ -177,7 +287,8 @@ function placeOf(element: XmlElement, usual: number, start: number): number {
 
 // '2008-01-04T11:51:36.500'
 function serialOf(text: string, date1904: boolean): number | undefined {
-  const [, year, month, day, hour = 0, minute = 0, second = 0] = /^(\d{4})-(\d\d)-(\d\d)(?:T(\d\d):(\d\d)(?::(\d\d(?:\.\d+)?))?)?/.exec(text) ?? [];
+  const [, year, month, day, hour = 0, minute = 0, second = 0] =
+    /^(\d{4})-(\d\d)-(\d\d)(?:T(\d\d):(\d\d)(?::(\d\d(?:\.\d+)?))?)?/.exec(text) ?? [];
   if (!year) return undefined;
   const time = (Number(hour) * 3600 + Number(minute) * 60 + Number(second)) / 86_400;
   if (year === '1899' && month === '12' && day === '31') return time; // a time without a date

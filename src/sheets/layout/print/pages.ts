@@ -14,6 +14,7 @@ import { measureRows } from '../heights.ts';
 import { looksOf } from '../look.ts';
 import { paintNotes } from '../notes.ts';
 import { paperOf, SCREEN } from '../sizes.ts';
+import { ASIDE, tableTag, tagsOf } from './tags.ts';
 import { type Area, fittingScale, type PageCells, pagesOfArea, type PageStretch, rangeOfPage, type Room } from './breaks.ts';
 import { commentPages } from './comments.ts';
 import { SheetContents } from './contents.ts';
@@ -83,7 +84,7 @@ function finish(plan: Plan, number: number, count: () => number, workbook: Workb
     };
     const block = layoutHeader(partsOf(text), Math.max(1, width - left - right) / size, facts, looks, environment.fonts);
     const y = where === 'Header' ? margins.header : height - margins.footer - block.height * size;
-    if (block.scene.length) scene.push({ type: 'group', items: block.scene, transform: [size, 0, 0, size, left, y], tag: { role: 'Artifact' } });
+    if (block.scene.length) scene.push({ type: 'group', items: block.scene, transform: [size, 0, 0, size, left, y], tag: ASIDE });
   }
   scene.push(...plan.paint());
   return { width, height, scene };
@@ -133,17 +134,16 @@ function planSheet(workbook: Workbook, index: number, environment: PrintEnvironm
   const plans = all.map((cells, i): Plan => ({
     sheet, size, scale, first: i === 0, paint: () => paintPage(workbook, index, cells, size, scale, geometry, environment, heads),
   }));
-  if (page.comments === 'atEnd' && sheet.comments?.length) {
-    for (const scene of commentPages(workbook, sheet, innerAt(scale), scale, environment)) {
-      plans.push({ sheet, size, scale, first: false, paint: () => [{ type: 'group', items: scene, transform: [scale, 0, 0, scale, margins.left, margins.top] }] });
-    }
-  }
-  return plans;
+  if (page.comments !== 'atEnd' || !sheet.comments?.length) return plans;
+  const transform = [scale, 0, 0, scale, margins.left, margins.top] as const;
+  const notes = commentPages(workbook, sheet, innerAt(scale), scale, environment);
+  return [...plans, ...notes.map((items): Plan => ({ sheet, size, scale, first: false, paint: () => [{ type: 'group', items, transform }] }))];
 }
 
 // In an OpenDocument the header and the footer have areas of their own, which are fitted together with the cells.
 function withSmallerHeader(margins: Margins, { headerFooter = {} }: PageSetup, scale: number): Margins {
-  const { top, bottom, header, footer } = margins, has = (kind: 'Header' | 'Footer'): boolean => Boolean(headerFooter[`odd${kind}`] ?? headerFooter[`even${kind}`] ?? headerFooter[`first${kind}`]);
+  const { top, bottom, header, footer } = margins;
+  const has = (kind: 'Header' | 'Footer'): boolean => (['odd', 'even', 'first'] as const).some((pages) => headerFooter[`${pages}${kind}`]);
   return {
     ...margins, ...(has('Header') && top > header && { top: header + (top - header) * scale }),
     ...(has('Footer') && bottom > footer && { bottom: footer + (bottom - footer) * scale }),
@@ -157,9 +157,10 @@ const paintedPrint = (page: PageSetup) => ({
 
 // The cells of a page with the titles above and beside them. Each of the up to four parts is cut to its own rows and columns.
 function paintPage(
-  workbook: Workbook, index: number, cells: PageCells, size: PageSize, scale: number, geometry: SheetGeometry, environment: SheetEnvironment, heads: HeadingSizes,
+  workbook: Workbook, index: number, cells: PageCells, size: PageSize, scale: number, geometry: SheetGeometry, environment: SheetEnvironment,
+  heads: HeadingSizes,
 ): Scene {
-  const sheet = workbook.sheets[index]!, { page = {} } = sheet, { margins } = size, { rtl } = geometry;
+  const sheet = workbook.sheets[index]!, { page = {} } = sheet, { margins } = size, { rtl } = geometry, titles = printTitles(workbook, sheet);
   const parts = ({ from, to, titles }: PageStretch): (readonly [number, number])[] => [...(titles ? [titles] : []), [from, to] as const];
   const rows = parts(cells.rows), columns = parts(cells.columns), options = paintedPrint(page);
   const rects = rows.map(([top, bottom]) => columns.map(([left, right]) => rangeRect(geometry, { top, left, bottom, right })));
@@ -175,14 +176,20 @@ function paintPage(
     columns.forEach(([left, right], c) => {
       const range = { top, left, bottom, right }, rect = rects[r]![c]!, at = rtl ? across - rect.width : across;
       const drawings = drawingsIn(sheet, geometry, rect).filter(({ item }) => item.printed !== false);
-      const scene = [
-        ...paintCells(workbook, index, range, environment, options, geometry),
+      const isRepeated = (cells.rows.titles && r === 0) || (cells.columns.titles && c === 0);
+      const tags = isRepeated ? undefined : tagsOf(sheet, range, titles); // titles were read on the page where they belong
+      const painted = paintCells(workbook, index, range, environment, { ...options, ...(tags && { tags }) }, geometry);
+      const scene: Item[] = [
+        ...(painted.length ? [{ type: 'group', items: painted, tag: tags ? tableTag(sheet) : ASIDE } as const] : []),
         ...(drawings.length && !page.draft ? printed(paintDrawings(workbook, index, drawings, geometry, environment), page) : []),
         ...(page.comments === 'asDisplayed' ? printed(paintNotes(workbook, sheet, rect, geometry, environment), page) : []),
         ...linkItems(sheet, range, geometry),
       ];
       if (scene.length) items.push({ type: 'group', items: scene, clip: rectPath(grown(rect)), transform: [1, 0, 0, 1, at - rect.x, down - rect.y] });
-      if (heads.width) items.push(...paintHeadings(workbook, range, geometry, environment, { rows: c === 0, columns: r === 0, x: at, y: down, sizes: heads }));
+      if (heads.width) {
+        const headings = paintHeadings(workbook, range, geometry, environment, { rows: c === 0, columns: r === 0, x: at, y: down, sizes: heads });
+        items.push({ type: 'group', items: headings, tag: ASIDE });
+      }
       across += rtl ? -rect.width : rect.width;
     });
     down += heights[r]!;
@@ -196,8 +203,9 @@ const printed = (scene: Scene, page: PageSetup): Scene => (page.blackAndWhite ? 
 const EDGE = 1.5;
 const grown = ({ x, y, width, height }: Rect): Rect => ({ x: x - EDGE, y: y - EDGE, width: width + 2 * EDGE, height: height + 2 * EDGE });
 
-const linkItems = (sheet: Sheet, range: CellRange, geometry: SheetGeometry): Item[] => linksIn(sheet).in(range).flatMap(({ range: place, value: { link } }): Item[] =>
-  (link.url ? [{ type: 'group', items: [], link: { url: link.url + (link.anchor ? `#${link.anchor}` : ''), bounds: rangeRect(geometry, place) } }] : []));
+const linkItems = (sheet: Sheet, range: CellRange, geometry: SheetGeometry): Item[] =>
+  linksIn(sheet).in(range).flatMap(({ range: place, value: { link: { url, anchor } } }): Item[] =>
+    (url ? [{ type: 'group', items: [], link: { url: url + (anchor ? `#${anchor}` : ''), bounds: rangeRect(geometry, place) } }] : []));
 
 // ---- a sheet that is a chart ----
 

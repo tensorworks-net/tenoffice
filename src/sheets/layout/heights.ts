@@ -1,9 +1,11 @@
 // How high rows are whose height follows their text. Measured when they come into sight, and again whenever they are
 // painted, for that costs little: what was measured before is remembered with the text.
 import type { Sheet, Workbook } from '../model.ts';
-import type { CellRange } from '../grid.ts';
+import { formatOf } from '../format.ts';
+import { type CellRange, MAX_COLUMNS } from '../grid.ts';
+import { cellRulesOf } from './cell-rules.ts';
 import type { SheetEnvironment } from './environment.ts';
-import { isAutomatic, type SheetGeometry } from './geometry.ts';
+import { isAutomatic, rangeRect, type SheetGeometry } from './geometry.ts';
 import { neededHeight, neededWidth } from './place.ts';
 import type { Looks } from './look.ts';
 import { mergeAt, viewOf } from './view.ts';
@@ -12,42 +14,63 @@ import { normalFont, PIXEL, pointsToWidth } from './sizes.ts';
 
 const MOST_HEIGHT = 409.5;                 // points, of a row
 const NEAR = 1.25;
+const WIDTHS: ReadonlySet<number> = new Set([256, 1024, MAX_COLUMNS]); // the columns that a sheet has in one program or another
 
 // Rows are as high as a sheet says, and Excel has it say what a line of the default font takes. If that font is not here, this
 // is more to be trusted than the measures of the one that stands in for it, unless the two have nothing to do with each
 // other: other programs write the same height whatever the font is. What needs no more than `line` has the `usual` height.
-function usualHeights(workbook: Workbook, { defaults }: Pick<Sheet, 'defaults'>, { normal: { height: measured }, fonts }: Looks): { readonly usual: number; readonly line: number } {
-  const usual = defaults?.rowHeight ?? measured, { family } = normalFont(workbook);
-  return { usual, line: measured < NEAR * usual && fonts.resolve(family) !== family ? measured : 0 };
+function usualHeights(workbook: Workbook, sheet: Sheet, { normal: { height: measured }, fonts, rules, of, resolved }: Looks) {
+  const { family } = normalFont(workbook), usual = sheet.defaults?.rowHeight ?? measured;
+  // In an OpenDocument the cells count that are not there. Its columns may be formatted up to the last one that the program
+  // had which wrote it; otherwise the rest has the usual format.
+  const last = sheet.grid.columnInfos.at(-1), end = last ? last.at + last.count : 0;
+  const absent = WIDTHS.has(end) ? end - 1 : Math.max(end, (sheet.grid.used?.right ?? 0) + 1);
+  const sizeAt = (row: number): number => of(resolved(formatOf(sheet, row, absent))).text.size;
+  return {
+    usualAt: (row: number): number => (rules.measuresAgain ? rules.empty(sizeAt(row)) : usual),
+    line: !rules.measuresAgain && measured < NEAR * usual && fonts.resolve(family) !== family ? measured : 0,
+  };
+}
+
+// The width that a cell has for its text if that counts for the height of its row. Merged cells never do in Excel, and in an
+// OpenDocument those of a single row do.
+function widthForText(sheet: Sheet, row: number, column: number, geometry: SheetGeometry, { rules: { measuresAgain } }: Looks): number {
+  const merge = mergeAt(sheet, row, column);
+  if (!merge) return geometry.columns.size(column);
+  return measuresAgain && merge.top === merge.bottom && merge.left === column ? rangeRect(geometry, merge).width : 0;
 }
 
 // Sets the heights of the rows from `top` to `bottom`, and says whether anything moved.
-export function measureRows(workbook: Workbook, index: number, geometry: SheetGeometry, top: number, bottom: number, environment: SheetEnvironment): boolean {
-  const sheet = workbook.sheets[index]!, { used } = sheet.grid;
-  let changed = false;
-  if (!used) return changed;
-  const first = Math.max(top, used.top), last = Math.min(bottom, used.bottom);
-  let row = -1, height = 0, automatic = false;
-  const finish = (): void => {
-    if (row >= 0 && automatic && geometry.rows.resize(row, Math.min(MOST_HEIGHT, height))) changed = true;
+export function measureRows(
+  workbook: Workbook, index: number, geometry: SheetGeometry, top: number, bottom: number, environment: SheetEnvironment,
+): boolean {
+  const sheet = workbook.sheets[index]!, { used } = sheet.grid, again = cellRulesOf(workbook).measuresAgain;
+  if (!used) return false;
+  // Rows without cells are only of interest if every row is measured.
+  const first = again ? top : Math.max(top, used.top), last = again ? bottom : Math.min(bottom, used.bottom);
+  if (first > last) return false;
+  const area = { top: first, left: used.left, bottom: last, right: used.right };
+  const view = viewOf(workbook, index, area, environment), { looks } = view, { usualAt, line } = usualHeights(workbook, sheet, looks);
+  const heights = new Map<number, number>();
+  const begin = (row: number): boolean => {
+    const automatic = isAutomatic(sheet, row, looks.rules);
+    if (automatic) heights.set(row, usualAt(row));
+    return automatic;
   };
-  if (first > last) return changed;
-  const area = { top: first, left: used.left, bottom: last, right: used.right }, view = viewOf(workbook, index, area, environment);
-  const { usual, line } = usualHeights(workbook, sheet, view.looks);
+  if (again) for (let row = first; row <= last; row++) begin(row);
+  let row = -1, automatic = false;
   for (const [at, column] of sheet.grid.cells(area)) {
-    if (at !== row) {
-      finish();
-      row = at;
-      height = usual;
-      automatic = isAutomatic(sheet, row);
-    }
-    if (!automatic) continue;
-    const width = geometry.columns.size(column);
-    if (width === 0 || mergeAt(sheet, row, column)) continue;
-    const needed = neededHeight(view.at(row, column), width, view.looks, view.options, height);
-    if (needed > line) height = Math.max(height, needed);
+    if (at !== row) [row, automatic] = [at, again ? heights.has(at) : begin(at)];
+    const width = automatic ? widthForText(sheet, row, column, geometry, looks) : 0;
+    if (width === 0) continue;
+    const height = heights.get(row)!, needed = neededHeight(view.at(row, column), width, looks, view.options, height);
+    if (needed > line && needed > height) heights.set(row, needed);
   }
-  finish();
+  let changed = false;
+  for (const [row, height] of heights) {
+    const inFile = sheet.grid.row(row)?.height ?? sheet.defaults?.rowHeight ?? height;
+    if (geometry.rows.resize(row, Math.min(MOST_HEIGHT, looks.rules.settled(height, inFile)))) changed = true;
+  }
   return changed;
 }
 
@@ -56,11 +79,12 @@ export function fittingHeight(workbook: Workbook, index: number, geometry: Sheet
   const sheet = workbook.sheets[index]!, { grid: { used } } = sheet;
   const area: CellRange = { top: row, left: used?.left ?? 0, bottom: row, right: used?.right ?? 0 };
   const view = viewOf(workbook, index, area, environment);
-  const { usual, line } = usualHeights(workbook, sheet, view.looks);
-  let height = usual;
+  const { usualAt, line } = usualHeights(workbook, sheet, view.looks);
+  let height = usualAt(row);
   for (const [, column] of sheet.grid.cells(area)) {
-    if (geometry.columns.size(column) === 0 || mergeAt(sheet, row, column)) continue;
-    const needed = neededHeight(view.at(row, column), geometry.columns.size(column), view.looks, view.options);
+    const width = widthForText(sheet, row, column, geometry, view.looks);
+    if (width === 0) continue;
+    const needed = neededHeight(view.at(row, column), width, view.looks, view.options);
     if (needed > line) height = Math.max(height, needed);
   }
   return Math.min(MOST_HEIGHT, height);

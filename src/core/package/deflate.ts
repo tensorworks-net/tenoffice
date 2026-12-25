@@ -5,10 +5,11 @@ import { adler32 } from './checksum.ts';
 import { CODE_LENGTH_ORDER, FIXED_DISTANCES, FIXED_LITERALS, firstCodes, reverse } from './inflate.ts';
 
 // How hard to look for matches: how many earlier places to try, a quarter of them if the byte before has a match of
-// `good` bytes, none if that has `fine`. A match of `enough` ends the search.
+// `good` bytes, none if that has `fine`. A match of `enough` ends the search. What a match covers is remembered, to be found
+// later, if it is not longer than `noted`.
 const EFFORT = {
-  fast: { tries: 4, good: 4, fine: 8, enough: 16 },
-  normal: { tries: 32, good: 8, fine: 32, enough: 128 },
+  fast: { tries: 4, good: 4, fine: 4, enough: 32, noted: 8 },
+  normal: { tries: 32, good: 8, fine: 32, enough: 128, noted: 258 },
 } as const;
 export type Effort = keyof typeof EFFORT;
 
@@ -19,9 +20,28 @@ const END = 256;
 const BLOCK = 1 << 15; // bytes and matches in a block
 
 export function deflate(source: Uint8Array, effort: Effort = 'normal'): Uint8Array<ArrayBuffer> {
-  const { tries, good, fine, enough } = EFFORT[effort];
+  const out = new BitWriter(source.length);
+  compress(out, source, effort, true);
+  return out.finish();
+}
+
+// The same for data in pieces. Nothing is found again across their borders, so they should have some hundred kilobytes.
+export class Deflater {
+  readonly #out = new BitWriter(0);
+
+  add(piece: Uint8Array, effort: Effort = 'normal'): void {
+    if (piece.length) compress(this.#out, piece, effort, false);
+  }
+
+  finish(): Uint8Array<ArrayBuffer> {
+    compress(this.#out, new Uint8Array(), 'normal', true);
+    return this.#out.finish();
+  }
+}
+
+function compress(out: BitWriter, source: Uint8Array, effort: Effort, isLast: boolean): void {
+  const { tries, good, fine, enough, noted } = EFFORT[effort];
   const length = source.length, last = length - WORTHWHILE;
-  const out = new BitWriter(length);
   const hashBits = Math.min(15, Math.max(8, 32 - Math.clz32(length)));
   const recent = new Int32Array(1 << hashBits).fill(-1);     // the last place with each hash
   const previous = new Int32Array(Math.min(WINDOW, length)); // and for each place the one before it with its hash
@@ -55,16 +75,17 @@ export function deflate(source: Uint8Array, effort: Effort = 'normal'): Uint8Arr
     }
 
     if (best && !found) {
-      // The match before stays. What it covers can still be found later.
+      // The match before stays.
       block[count++] = pending;
       const end = at - 1 + best;
       if (best < fine) at++; // this one is in the chains already
-      for (; at < end; at++) {
+      for (; at < end && best <= noted; at++) {
         if (at > last) continue;
         const hash = hashAt(source, at, hashBits);
         previous[at & (WINDOW - 1)] = recent[hash]!;
         recent[hash] = at;
       }
+      at = end;
       pending = 0;
       waiting = false;
     } else {
@@ -81,8 +102,7 @@ export function deflate(source: Uint8Array, effort: Effort = 'normal'): Uint8Arr
     }
   }
   if (waiting) block[count++] = source[length - 1]!;
-  writeBlock(out, block.subarray(0, count), source.subarray(blockStart), true);
-  return out.finish();
+  writeBlock(out, block.subarray(0, count), source.subarray(blockStart), isLast);
 }
 
 const hashAt = (source: Uint8Array, at: number, bits: number): number =>

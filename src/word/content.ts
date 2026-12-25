@@ -141,7 +141,7 @@ export function pictureSize(media: Media, { width, height }: { readonly width?: 
 
 // 'Figure 1: …', counted by its label. `name` makes a bookmark of 'Figure 1', to refer to it with field('REF name').
 export function caption(label: string, content: Content, name?: string): Paragraph {
-  const number = [`${label} `, field(`SEQ ${/\s/.test(label) ? `"${label}"` : label} \\* ARABIC`, '1')];
+  const number = [`${label} `, field(`SEQ ${word(label)} \\* ARABIC`, '1')];
   return paragraph([name === undefined ? number : bookmark(name, number), ': ', content], { style: 'Caption' });
 }
 

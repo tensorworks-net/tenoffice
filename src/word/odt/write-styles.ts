@@ -11,7 +11,7 @@ import { defined, type Mutable } from '../../core/odf/values.ts';
 import { xml, type XmlElement } from '../../core/package/xml.ts';
 import type { CharacterProps, ParagraphProps, TabStop } from '../../core/text/properties.ts';
 import { isEmpty, type Paragraph } from '../../core/text/text.ts';
-import type { WordDocument } from '../model.ts';
+import type { Settings, WordDocument } from '../model.ts';
 import { resolveParagraph, resolveRun, styleSheet, type Place, type ResolvedParagraph } from '../resolve/index.ts';
 import { displayName, type SharedOutput } from './write-context.ts';
 import { beyond, PLAIN, PLAIN_PARAGRAPH } from '../../core/odf/plain.ts';
@@ -114,7 +114,7 @@ export class StyleWriter {
   #text(props: CharacterProps, suppressHyphens?: boolean): XmlElement | undefined {
     const element = writeCharacter(props, this.#writer);
     if (suppressHyphens === undefined || !this.#shared.document.settings.hyphenation?.auto) return element;
-    return withMore(element ?? xml(TEXT), { 'fo:hyphenate': suppressHyphens ? 'false' : 'true', ...(!suppressHyphens && HYPHENS) });
+    return withMore(element ?? xml(TEXT), { 'fo:hyphenate': suppressHyphens ? 'false' : 'true', ...(!suppressHyphens && hyphensOf(this.#shared.document.settings)) });
   }
 
   // ---- runs ----
@@ -147,8 +147,9 @@ export class StyleWriter {
   common(): XmlElement[] {
     const { document, names, lists, fromOdf } = this.#shared, { styles, defaults, settings } = document, result: XmlElement[] = [];
     const usual: CharacterProps = { size: 10, ...(!fromOdf && { font: { latin: 'Times New Roman' } }), ...defaults.character };
-    const hyphens = settings.hyphenation?.auto ? { 'fo:hyphenate': defaults.paragraph.suppressHyphens ? 'false' : 'true', ...HYPHENS } : {};
-    const paragraph = withMore(writeParagraph({ widowControl: true, ...defaults.paragraph }, this.#writer) ?? xml(PARAGRAPH), { 'style:tab-stop-distance': `${settings.defaultTabSize}pt` });
+    const hyphens = settings.hyphenation?.auto ? { 'fo:hyphenate': defaults.paragraph.suppressHyphens ? 'false' : 'true', ...hyphensOf(settings) } : {};
+    const paragraph = withMore(writeParagraph({ widowControl: true, ...defaults.paragraph }, this.#writer) ?? xml(PARAGRAPH), { 'style:tab-stop-distance': `${settings.defaultTabSize}pt`,
+      ...(settings.hyphenation?.consecutive && { 'fo:hyphenation-ladder-count': `${settings.hyphenation.consecutive}` }) });
     result.push(xml('style:default-style', { 'style:family': 'graphic' }, xml(PARAGRAPH, { 'style:text-autospace': 'ideograph-alpha', 'style:line-break': 'strict', 'style:font-independent-line-spacing': 'false' }), writeCharacter(usual, this.#writer)));
     result.push(xml('style:default-style', { 'style:family': 'paragraph' }, paragraph, withMore(writeCharacter(usual, this.#writer) ?? xml(TEXT), hyphens)));
     result.push(xml('style:default-style', { 'style:family': 'table' }, xml('style:table-properties', { 'table:border-model': 'collapsing' })), xml('style:default-style', { 'style:family': 'table-row' }, xml('style:table-row-properties', { 'fo:keep-together': 'auto' })));
@@ -171,7 +172,8 @@ export class StyleWriter {
   }
 }
 
-const HYPHENS = { 'fo:hyphenation-remain-char-count': '2', 'fo:hyphenation-push-char-count': '2' } as const;
+const hyphensOf = ({ hyphenation: { zone, caps } = {} }: Settings): Record<string, string> => ({ 'fo:hyphenation-remain-char-count': '2', 'fo:hyphenation-push-char-count': '2',
+  ...(zone && { 'loext:hyphenation-zone': `${zone}pt` }), ...(caps === false && { 'loext:hyphenation-no-caps': 'true' }) });
 const headingOf = (name: string): number | undefined => {
   const level = /^heading ([1-9])$/i.exec(name)?.[1];
   return level === undefined ? undefined : Number(level) - 1;

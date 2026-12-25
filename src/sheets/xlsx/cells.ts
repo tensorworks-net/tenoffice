@@ -1,16 +1,19 @@
 // The cells of a sheet (x:sheetData), which are most of a large file: read as the text goes by, into a grid, and written as
 // text. Everything else in the sheet comes back as elements.
 import { entryOf } from '../../core/entries.ts';
-import { child, elements, escapeAttribute, escapeText, own, scanXml, type XmlElement, type XmlNode } from '../../core/package/xml.ts';
+import {
+  child, elements, escapeAttribute, escapeText, own, scanXml, type XmlElement, type XmlNode,
+} from '../../core/package/xml.ts';
 import { isEmpty, isRichText, plainText, type RichText } from '../../core/text/text.ts';
 import { internFormat } from '../format.ts';
 import { toSerial } from '../formula/dates.ts';
 import { copier } from '../formula/rewrite.ts';
 import type { Grid, GridBuilder } from '../grid.ts';
-import type { Cell, CellFormat, CellPicture, CellValue, DataTable, ErrorCode, RowInfo } from '../model.ts';
+import type { Cell, CellFont, CellFormat, CellPicture, CellValue, DataTable, ErrorCode, RowInfo } from '../model.ts';
 import { cellName, columnName } from '../refs.ts';
 import { escape, flag, isYes, needsSpace, number, readFields, unescape, writeFields, type Fields } from './fields.ts';
 import { readFormula, writeFormula } from './formula.ts';
+import { QuickCell } from './quick-cell.ts';
 import { readPhonetics, readText } from './strings.ts';
 
 // Where the cells of a sheet go to. The numbers in cells are places in these lists.
@@ -19,6 +22,7 @@ export interface CellSink {
   readonly strings: readonly CellValue[];
   readonly phonetics?: ReadonlyMap<number, string>;            // how some of the strings are pronounced, as XML
   readonly formats: readonly (CellFormat | undefined)[];
+  readonly fontOf: (id: number) => CellFont | undefined;       // of the readings above characters
   readonly dynamic?: ReadonlySet<number>;                      // the cell metadata that say a formula spills, from 1
   readonly keepsMetadata?: boolean;                            // cells say which metadata is theirs, for the part is kept
   readonly errors?: ReadonlyMap<number, ErrorCode>;            // the value metadata that say which error it really is, from 1
@@ -33,8 +37,8 @@ export interface CellSource {
   stringIndex(value: string | RichText, phonetics?: string, format?: CellFormat): number; // `format` is the cell's
   dynamicIndex(): number;                                      // the cell metadata for formulas that spill, from 1
   readonly keepsMetadata?: boolean;
-  // The `vm` of a cell, which had `mark` in its file: an error of its own if the value is a newer one, and none if it was the mark of another
-  valueIndex?(error: ErrorCode | undefined, mark: number | undefined): number | undefined;
+  // The `vm` of a cell for its newer error or its picture. `mark` is the one it had in its file.
+  valueIndex?(value: ErrorCode | CellPicture | undefined, mark: number | undefined, hasFormula: boolean): number | undefined;
   onLongText(length: number): void;                            // told of a text that Excel has no room for, and that is cut
   tableAt(row: number, column: number): string | undefined;    // the name of the table there, for [@Column] in formulas
 }
@@ -42,7 +46,13 @@ export interface CellSource {
 const PLAIN = internFormat({});            // of a cell that does not look as its row or column says
 
 const level = { ...number, read: (text: string) => number.read(text) || undefined };
-const ROW: Fields<RowInfo> = { height: ['ht', number], custom: ['customHeight', flag], hidden: ['hidden', flag], level: ['outlineLevel', level], collapsed: ['collapsed', flag] };
+const ROW: Fields<RowInfo> = {
+  height: ['ht', number],
+  custom: ['customHeight', flag],
+  hidden: ['hidden', flag],
+  level: ['outlineLevel', level],
+  collapsed: ['collapsed', flag],
+};
 // What a row says that means nothing here: where it is, and hints for drawing it.
 const ROW_HINTS = new Set(['r', 'spans', 'x14ac:dyDescent', 'thickTop', 'thickBot', 'ph', 'xr:uid']);
 
@@ -80,13 +90,15 @@ export function readSheet(source: string | Iterable<string>, sink: CellSink): Xm
       if (current) current.children.push(text);
       else cells.text(text);
     },
+    take: (text, at, namespace) => (current || namespace !== 'x' ? at : cells.take(text, at)),
   });
   return root;
 }
 
 class CellReader {
-  rich: XmlElement | undefined;            // the text of a cell that has it inside
+  rich: XmlElement | undefined; // the text of a cell that has it inside
   readonly #sink: CellSink;
+  readonly #quick = new QuickCell();
   readonly #formattedColumns: (readonly [from: number, to: number])[] = [];
   #row = -1;
   #column = -1;
@@ -97,8 +109,11 @@ class CellReader {
   #source = '';
   #value: string | undefined;
   #inside: 'value' | 'formula' | undefined;
-  #hidesRows = false;                      // those that the file does not have: that one is there means that it shows
-  readonly #shared = new Map<string, { readonly row: number; readonly column: number; readonly copy: (rows: number, columns: number) => string }>();
+  #hidesRows = false; // those that the file does not have: that one is there means that it shows
+  readonly #shared = new Map<
+    string,
+    { readonly row: number; readonly column: number; readonly copy: (rows: number, columns: number) => string }
+  >();
   readonly #waiting: { readonly row: number; readonly column: number; readonly group: string; readonly cell: Cell }[] = [];
 
   constructor(sink: CellSink) {
@@ -108,17 +123,38 @@ class CellReader {
   // `sheet` has what stands before the cells.
   begin(sheet: XmlElement): void {
     this.#hidesRows = isYes(child(sheet, 'x:sheetFormatPr')?.attributes['zeroHeight']);
-    for (const { attributes: { min, max, style = '0' } } of elements(child(sheet, 'x:cols'), 'x:col')) {
+    for (const {
+      attributes: { min, max, style = '0' },
+    } of elements(child(sheet, 'x:cols'), 'x:col')) {
       if (this.#sink.formats[Number(style)]) this.#formattedColumns.push([Number(min) - 1, Number(max) - 1]);
     }
   }
 
   end(): void {
     this.#closeRun();
-    for (const { row, column, group, cell } of this.#waiting) { // whose formula is shared by one that came later
+    for (const { row, column, group, cell } of this.#waiting) {
+      // whose formula is shared by one that came later
       const from = this.#shared.get(group);
       if (from) this.#sink.grid.cell(row, column, { ...cell, formula: own(from.copy(row - from.row, column - from.column)) });
     }
+  }
+
+  // A cell in its usual form, from the text itself. Gives where it ends, or the same place if there is none.
+  take(source: string, at: number): number {
+    const quick = this.#quick;
+    if (!quick.read(source, at)) return at;
+    const { strings, phonetics, formats } = this.#sink,
+      { type, style, value, formula } = quick,
+      cell: Mutable<Cell> = {};
+    this.#row = quick.row - 1;
+    this.#column = quick.column - 1;
+    if (typeof value === 'string') cell.value = readValue(type, value, strings, this.#sink.date1904 ?? false)!;
+    else if (value !== undefined) cell.value = type === 's' ? (strings[value] ?? '') : value;
+    if (formula) cell.formula = readFormula(own(formula));
+    const extra = type === 's' ? phonetics?.get(Number(value)) : undefined;
+    if (extra) cell.extra = extra;
+    this.#add(cell, formats[style]);
+    return quick.end;
   }
 
   open(name: string, attributes: Attributes): void {
@@ -148,8 +184,15 @@ class CellReader {
     for (const name in attributes) if (!ROW_HINTS.has(name)) key += `${name}=${entryOf(attributes, name)} `;
     if (this.#run && (this.#run.key !== key || this.#run.at + this.#run.count !== this.#row)) this.#closeRun();
     if ((key || this.#hidesRows) && !this.#run) {
-      const format = isYes(attributes['customFormat']) ? this.#sink.formats[Number(attributes['s'] ?? 0)] ?? PLAIN : undefined;
-      this.#run = { at: this.#row, count: 0, key, info: { ...readFields({ name: '', attributes, children: [] }, ROW), ...(format && (format !== PLAIN || this.#formattedColumns.length > 0) && { format }) } };
+      const format = isYes(attributes['customFormat']) ? (this.#sink.formats[Number(attributes['s'] ?? 0)] ?? PLAIN) : undefined;
+      this.#run = {
+        at: this.#row,
+        count: 0, key,
+        info: {
+          ...readFields({ name: '', attributes, children: [] }, ROW),
+          ...(format && (format !== PLAIN || this.#formattedColumns.length > 0) && { format }),
+        },
+      };
     }
     if (this.#run) this.#run.count++;
     this.#rowFormat = this.#run?.info.format;
@@ -166,42 +209,55 @@ class CellReader {
     this.#formula = this.#value = this.rich = undefined;
     this.#source = '';
     const place = attributes['r'] ?? '';
-    let column = 0, row = 0;
+    let column = 0,
+      row = 0;
     for (let i = 0; i < place.length; i++) {
       const code = place.charCodeAt(i) | 32;
       if (code >= 97 && code <= 122 && !row) column = column * 26 + code - 96;
       else if (code >= 48 && code <= 57 && column) row = row * 10 + (code & 15);
-      else {                               // some programs write what is no place: 1_1
+      else {
+        // some programs write what is no place: 1_1
         column = row = 0;
         break;
       }
     }
     this.#column = column ? column - 1 : this.#column + 1;
-    if (row) this.#row = row - 1;          // the cell knows better than its row
+    if (row) this.#row = row - 1; // the cell knows better than its row
   }
 
   #closeCell(): void {
-    const { strings, phonetics, formats, date1904 = false, keepsMetadata, errors, pictures, grid } = this.#sink, { t: type, s: style = '0', cm, vm } = this.#cell;
-    const row = this.#row, column = this.#column, cell: Mutable<Cell> = {};
+    const { strings, phonetics, formats, date1904 = false, keepsMetadata, errors, pictures, fontOf } = this.#sink,
+      { t: type, s: style = '0', cm, vm } = this.#cell;
+    const cell: Mutable<Cell> = {};
     const error = type === 'e' && vm !== undefined ? errors?.get(Number(vm)) : undefined;
     const value = error ? { error } : this.rich ? readText(this.rich) : readValue(type, this.#value, strings, date1904);
-    if (value === undefined && !this.#formula && grid.has(row, column)) return; // some programs write a cell again, without what is in it
     if (value !== undefined) cell.value = value;
-    if (this.#formula) this.#readFormula(cell, this.#formula, row, column);
-    const format = formats[Number(style)];
-    if (format) cell.format = format;
+    if (this.#formula) this.#readFormula(cell, this.#formula, this.#row, this.#column);
     const picture = vm === undefined ? undefined : pictures?.get(Number(vm));
     if (picture) cell.picture = picture;
     if (isYes(this.#cell['ph'])) cell.phonetic = true;
     const metadata = keepsMetadata ? metadataMark(cell.dynamic ? undefined : cm, vm) : '';
-    const extra = metadata + (this.rich ? readPhonetics(this.rich) : type === 's' ? phonetics?.get(Number(this.#value)) ?? '' : '');
+    const extra =
+      metadata + (this.rich ? readPhonetics(this.rich, fontOf) : type === 's' ? (phonetics?.get(Number(this.#value)) ?? '') : '');
     if (extra) cell.extra = extra;
-    if (!format && value === undefined && (this.#rowFormat || this.#formattedColumns.some(([from, to]) => column >= from && column <= to))) cell.format = PLAIN;
+    this.#add(cell, formats[Number(style)], this.#formula !== undefined);
+  }
+
+  #add(cell: Mutable<Cell>, format: CellFormat | undefined, hasFormula = cell.formula !== undefined): void {
+    const { grid } = this.#sink,
+      row = this.#row,
+      column = this.#column,
+      hasValue = cell.value !== undefined;
+    if (!hasValue && !hasFormula && grid.has(row, column)) return; // some programs write a cell again, without what is in it
+    if (format) cell.format = format;
+    else if (!hasValue && (this.#rowFormat || this.#formattedColumns.some(([from, to]) => column >= from && column <= to)))
+      cell.format = PLAIN;
     grid.cell(row, column, cell);
   }
 
   #readFormula(cell: Mutable<Cell>, attributes: Attributes, row: number, column: number): void {
-    const { t: type, ref, si = '' } = attributes, text = this.#source && readFormula(own(this.#source));
+    const { t: type, ref, si = '' } = attributes,
+      text = this.#source && readFormula(own(this.#source));
     if (type === 'dataTable') cell.table = readDataTable(attributes);
     else if (type === 'shared') {
       if (text && ref !== undefined) this.#shared.set(si, { row, column, copy: copier(text) });
@@ -218,7 +274,9 @@ class CellReader {
   }
 }
 
-function readValue(type: string | undefined, value: string | undefined, strings: readonly CellValue[], date1904: boolean): CellValue | undefined {
+function readValue(
+  type: string | undefined, value: string | undefined, strings: readonly CellValue[], date1904: boolean,
+): CellValue | undefined {
   if (type === 'str' || type === 'inlineStr') return own(unescape(value ?? ''));
   if (value === undefined || value === '') return undefined;
   if (type === undefined || type === 'n') {
@@ -232,9 +290,13 @@ function readValue(type: string | undefined, value: string | undefined, strings:
 }
 
 function readDate(text: string, date1904: boolean): number | string {
-  const [, year, month, day, hours = 0, minutes = 0, seconds = 0] = /^(?:(\d+)-(\d+)-(\d+))?(?:T?(\d+):(\d+)(?::([\d.]+))?)?Z?$/.exec(text.trim()) ?? [text];
+  const [, year, month, day, hours = 0, minutes = 0, seconds = 0] =
+    /^(?:(\d+)-(\d+)-(\d+))?(?:T?(\d+):(\d+)(?::([\d.]+))?)?Z?$/.exec(text.trim()) ?? [text];
   if (year === undefined && !hours && !minutes && !seconds) return own(text);
-  return (year === undefined ? 0 : toSerial(Number(year), Number(month), Number(day), date1904)) + (Number(hours) * 3600 + Number(minutes) * 60 + Number(seconds)) / 86400;
+  return (
+    (year === undefined ? 0 : toSerial(Number(year), Number(month), Number(day), date1904)) +
+    (Number(hours) * 3600 + Number(minutes) * 60 + Number(seconds)) / 86400
+  );
 }
 
 function readDataTable({ ref = '', r1 = '', r2 = '', dt2D, dtr }: Attributes): DataTable {
@@ -244,29 +306,38 @@ function readDataTable({ ref = '', r1 = '', r2 = '', dt2D, dtr }: Attributes): D
 
 // Which entries of the metadata part are the cell's, for as long as that part is kept.
 const metadataMark = (cm: string | undefined, vm: string | undefined): string =>
-  (cm === undefined && vm === undefined ? '' : `<x:c${cm === undefined ? '' : ` cm="${Number(cm)}"`}${vm === undefined ? '' : ` vm="${Number(vm)}"`}/>`);
+  cm === undefined && vm === undefined
+    ? ''
+    : `<x:c${cm === undefined ? '' : ` cm="${Number(cm)}"`}${vm === undefined ? '' : ` vm="${Number(vm)}"`}/>`;
 
 // ---- writing ----
 
 // Errors that came later than the format are written as Excel does: for a formula the one that older programs show, else as
 // they are. Those that Excel does not know at all would make it refuse the file.
-const CLASSIC: ReadonlySet<ErrorCode> = new Set(['#NULL!', '#DIV/0!', '#VALUE!', '#REF!', '#NAME?', '#NUM!', '#N/A', '#GETTING_DATA']);
-const NEWER: ReadonlySet<ErrorCode> = new Set(['#SPILL!', '#CALC!', '#FIELD!', '#BLOCKED!', '#CONNECT!', '#BUSY!', '#UNKNOWN!', '#TIMEOUT!', '#PYTHON!']);
+const NO_PICTURE: CellValue = { error: '#VALUE!' }; // what programs show that know no pictures in cells
+const CLASSIC: ReadonlySet<ErrorCode> = new Set([
+  '#NULL!', '#DIV/0!', '#VALUE!', '#REF!', '#NAME?', '#NUM!', '#N/A', '#GETTING_DATA',
+]);
+const NEWER: ReadonlySet<ErrorCode> = new Set([
+  '#SPILL!', '#CALC!', '#FIELD!', '#BLOCKED!', '#CONNECT!', '#BUSY!', '#UNKNOWN!', '#TIMEOUT!', '#PYTHON!',
+]);
 
 export const LONGEST_TEXT = 32_767;              // characters in a cell. Excel repairs a file that has more
 
-// The rows, as they stand in x:sheetData.
-export function writeRows(source: CellSource): string {
-  const { grid } = source, out: string[] = [], rows = grid.rows();
-  let stretch = rows.next(), row = -1, writtenUntil = 0; // rows before it have been written
+// The rows, one after the other, as they stand in x:sheetData.
+export function* writeRows(source: CellSource): Generator<string> {
+  const { grid } = source, rows = grid.rows();
+  let stretch = rows.next(), row = -1, text = '', writtenUntil = 0; // rows before it have been written
   const describe = ({ format, ...info }: RowInfo): string =>
-    `${format ? ` s="${source.formatIndex(format)}" customFormat="1"` : ''}${Object.entries(writeFields(info, ROW)).map(([name, value]) => (value === undefined ? '' : ` ${name}="${value}"`)).join('')}`;
+    `${format ? ` s="${source.formatIndex(format)}" customFormat="1"` : ''}${Object.entries(writeFields(info, ROW))
+      .map(([name, value]) => (value === undefined ? '' : ` ${name}="${value}"`))
+      .join('')}`;
   // Rows that have properties but no cells, before one that has. Leaves the stretch that this one may be in.
-  const writeEmpty = (until: number): void => {
+  const writeEmpty = function* (until: number): Generator<string> {
     while (!stretch.done && stretch.value[0] < until) {
       const [at, count, properties] = stretch.value, from = Math.max(at, writtenUntil), to = Math.min(at + count, until);
       const attributes = from < to ? describe(properties) : '';
-      for (let i = from; i < to; i++) out.push(`<row r="${i + 1}"${attributes}/>`);
+      for (let i = from; i < to; i++) yield `<row r="${i + 1}"${attributes}/>`;
       writtenUntil = Math.max(writtenUntil, to);
       if (at + count > until) return;
       stretch = rows.next();
@@ -274,17 +345,16 @@ export function writeRows(source: CellSource): string {
   };
   for (const [at, column, cell] of grid.cells()) {
     if (at !== row) {
-      if (row >= 0) out.push('</row>');
-      writeEmpty(at);
-      out.push(`<row r="${at + 1}"${!stretch.done && stretch.value[0] <= at ? describe(stretch.value[2]) : ''}>`);
+      if (row >= 0) yield `${text}</row>`;
+      yield* writeEmpty(at);
+      text = `<row r="${at + 1}"${!stretch.done && stretch.value[0] <= at ? describe(stretch.value[2]) : ''}>`;
       row = at;
       writtenUntil = at + 1;
     }
-    out.push(writeCell(cell, at, column, source));
+    text += writeCell(cell, at, column, source);
   }
-  if (row >= 0) out.push('</row>');
-  writeEmpty(Infinity);
-  return out.join('');
+  if (row >= 0) yield `${text}</row>`;
+  yield* writeEmpty(Infinity);
 }
 
 const spaceOf = (text: string): string => (needsSpace(text) ? ' xml:space="preserve"' : '');
@@ -295,26 +365,41 @@ const newerError = (value: CellValue | undefined): ErrorCode | undefined =>
 
 // The numbers of a cell in the metadata: of its formula, and of a value that is richer than what a cell can have. `always`:
 // of a newer error even if no formula gave it.
-export function marksOf({ value, formula, dynamic, extra }: Cell, source: CellSource, always = false): { readonly cm?: number | undefined; readonly vm?: number | undefined } {
-  const mark = extra?.startsWith('<x:c') ? extra.slice(0, extra.indexOf('/>') + 2) : '', error = newerError(value);
-  if (!mark && !dynamic && error === undefined) return {};
-  const kept = (attribute: RegExp): number | undefined => { const text = attribute.exec(mark)?.[1]; return text === undefined ? undefined : Number(text); };
-  const cm = source.keepsMetadata ? kept(CM) : undefined, vm = kept(VM), isRich = always || formula !== undefined || vm !== undefined;
+export function marksOf(
+  { value, formula, dynamic, picture, extra }: Cell,
+  source: CellSource,
+  always = false,
+): { readonly cm?: number | undefined; readonly vm?: number | undefined } {
+  const mark = extra?.startsWith('<x:c') ? extra.slice(0, extra.indexOf('/>') + 2) : '',
+    error = newerError(value);
+  if (!mark && !dynamic && !picture && error === undefined) return {};
+  const kept = (attribute: RegExp): number | undefined => {
+    const text = attribute.exec(mark)?.[1];
+    return text === undefined ? undefined : Number(text);
+  };
+  const cm = source.keepsMetadata ? kept(CM) : undefined,
+    vm = kept(VM),
+    isRich = always || formula !== undefined || vm !== undefined;
   return {
     cm: dynamic && formula !== undefined ? source.dynamicIndex() : cm,
-    vm: source.valueIndex ? source.valueIndex(isRich ? error : undefined, vm) : source.keepsMetadata ? vm : undefined,
+    vm: source.valueIndex
+      ? source.valueIndex(picture ?? (isRich ? error : undefined), vm, formula !== undefined)
+      : source.keepsMetadata
+        ? vm
+        : undefined,
   };
 }
 
 function writeCell(cell: Cell, row: number, column: number, source: CellSource): string {
   const { formula, array, table, format, phonetic, extra } = cell;
-  let { value } = cell, head = `<c r="${columnName(column)}${row + 1}"`, content = '';
+  let { value = cell.picture && NO_PICTURE } = cell, head = `<c r="${columnName(column)}${row + 1}"`, content = '';
   const style = source.formatIndex(format);
   if (style) head += ` s="${style}"`;
   const mark = extra?.startsWith('<x:c') ? extra.slice(0, extra.indexOf('/>') + 2) : '';
   if (table) content = `<f${writeDataTable(table)}/>`;
   else if (formula !== undefined) {
-    const text = writeFormula(formula, source.tableAt(row, column)), filled = array ?? (cell.dynamic ? cellName(row, column) : undefined);
+    const text = writeFormula(formula, source.tableAt(row, column)),
+      filled = array ?? (cell.dynamic ? cellName(row, column) : undefined);
     content = `<f${filled === undefined ? '' : ` t="array" ref="${escapeAttribute(filled)}"`}${spaceOf(text)}>${escapeText(text)}</f>`;
     if (isRichText(value)) value = plainText(value);
   }

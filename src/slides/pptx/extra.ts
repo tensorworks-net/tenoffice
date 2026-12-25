@@ -20,7 +20,10 @@ const isNoise = (name: string): boolean => name.startsWith('xmlns') || name.star
 
 export function leftover(element: XmlElement, known: Known): XmlElement | undefined {
   const attributes: Record<string, string> = {};
-  for (const name in element.attributes) if (!known.attributes?.includes(name) && !isNoise(name)) setEntry(attributes, name, entryOf(element.attributes, name)!);
+  for (const name in element.attributes) {
+    const value = entryOf(element.attributes, name);
+    if (value && !known.attributes?.includes(name) && !isNoise(name)) setEntry(attributes, name, value); // an empty one says nothing
+  }
   const children: XmlNode[] = [];
   for (const node of elements(element)) {
     if (!(Object.hasOwn(namespaces, prefix(node.name)))) continue;
@@ -52,7 +55,9 @@ function mergeElements(element: XmlElement, kept: XmlElement): XmlElement {
     if (at < 0) children.push(node);
     else children[at] = mergeElements(children[at] as XmlElement, node as XmlElement);
   }
-  return { name: element.name, attributes: { ...kept.attributes, ...element.attributes }, children: inOrder(element.name, children) };
+  // What has to be written, but is empty for want of knowledge, gives way to what was kept.
+  const written = Object.entries(element.attributes).filter(([name, value]) => value !== '' || !entryOf(kept.attributes, name));
+  return { name: element.name, attributes: { ...kept.attributes, ...Object.fromEntries(written) }, children: inOrder(element.name, children) };
 }
 
 // The order the schema wants children in, of the elements that something may be merged into.

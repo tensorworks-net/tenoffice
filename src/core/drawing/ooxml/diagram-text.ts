@@ -12,9 +12,10 @@ type Settings = Readonly<Record<string, string>>;
 
 // The tree of shapes, each with the color of its text in its style. `a:solidFill` in the text still has the last word.
 export function withTextColors(shapes: XmlElement, { data, layout, colors }: DiagramColors): XmlElement {
-  const boxes = new Map<string, Settings>(), byNode = new Map<string, Settings[]>(), lists = new Map<string, readonly XmlElement[]>();
+  const boxes = new Map<string, Settings>(), byNode = new Map<string, Settings[]>(), lists = new Map<string, readonly XmlElement[]>(), styled = new Set<string>();
   for (const point of elements(child(data, 'dgm:ptLst'), 'dgm:pt')) {
     const settings = child(point, 'dgm:prSet')?.attributes;
+    if (child(point, 'dgm:prSet', 'dgm:style')) styled.add(point.attributes['modelId'] ?? '');
     if (point.attributes['type'] !== 'pres' || !settings) continue;
     const node = settings['presAssocID'] ?? '', others = byNode.get(node);
     boxes.set(point.attributes['modelId'] ?? '', settings);
@@ -26,7 +27,9 @@ export function withTextColors(shapes: XmlElement, { data, layout, colors }: Dia
   // A shape may be drawn with the text of another box that belongs to the same node and has no shape of its own.
   const withText = textBoxes(layout), holds = ({ presName = '' }: Settings): boolean => withText.has(presName);
   const colorOf = (id: string): XmlElement | undefined => {
-    const own = boxes.get(id), box = own && !holds(own) ? byNode.get(own['presAssocID'] ?? '')?.find(holds) ?? own : own;
+    const own = boxes.get(id);
+    if (styled.has(id) || styled.has(own?.['presAssocID'] ?? '')) return undefined; // somebody chose its style, and that is in the drawing
+    const box = own && !holds(own) ? byNode.get(own['presAssocID'] ?? '')?.find(holds) ?? own : own;
     const list = lists.get(box?.['presStyleLbl'] ?? '');
     return list?.[Number(box?.['presStyleIdx'] ?? 0) % list.length];
   };

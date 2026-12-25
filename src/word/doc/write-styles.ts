@@ -1,6 +1,7 @@
 // Writes the style sheet and the lists: the counterpart of styles.ts and lists.ts ([MS-DOC] 2.9.271 STSH, 2.9.150 LSTF,
 // 2.9.131 LFO). What formatting refers to them by is their place in these tables, which is settled first.
 import type { List, ListDefinition, ListLevel, Style, StyleCondition, TableCondition, WordDocument } from '../model.ts';
+import { styleSheet } from '../resolve/styles.ts';
 import { Bytes } from './bytes.ts';
 import { writeCharacter } from './character.ts';
 import type { WriteContext } from './context.ts';
@@ -39,7 +40,8 @@ export function placeStyles(styles: WordDocument['styles']): readonly (PlacedSty
 }
 
 // `standard`: what the document says about all text, for which there is no place but the styles that are based on nothing.
-export function writeStyles(places: readonly (PlacedStyle | undefined)[], { defaults: { character, paragraph }, settings }: WordDocument, context: WriteContext): Uint8Array {
+export function writeStyles(places: readonly (PlacedStyle | undefined)[], document: WordDocument, context: WriteContext): Uint8Array {
+  const { defaults: { character, paragraph }, settings } = document, sheet = styleSheet(document);
   const { font, ...others } = character, to = new Bytes(), { latentStyles } = settings;
   const latent = latentStyles || places.some((place) => place?.style.priority) ? writeLatent(latentStyles) : { count: 0, data: new Uint8Array() };
   // Word 97 said nothing of the last one, which cannot be left out if more follows.
@@ -51,7 +53,10 @@ export function writeStyles(places: readonly (PlacedStyle | undefined)[], { defa
   places.forEach((place, istd) => {
     const known = place && numberOf(place.style), number = known === undefined || numbers.has(known) ? USER_STYLE : known; // two of one name happen
     numbers.add(number);
-    const style = place && writeStyle(place, istd, number, places, context, { character: others, paragraph });
+    // Lines of tables are said of all sides at once, also those that another style has.
+    const { table, basedOn } = place?.style ?? {}, below = table?.borders && basedOn !== undefined ? sheet.table(basedOn)?.table?.borders : undefined;
+    const whole = place && below ? { ...place, style: { ...place.style, table: { ...table, borders: { ...below, ...table!.borders } } } } : place;
+    const style = whole && writeStyle(whole, istd, number, places, context, { character: others, paragraph });
     to.u16(style?.length ?? 0);
     if (style) to.bytes(style).align(2);
   });
@@ -68,7 +73,7 @@ function writeStyle({ style }: PlacedStyle, istd: number, number: number, places
   const { character = {}, paragraph = {} } = isFirst ? onDefaults(style, standard) : style;
 
   const paragraphs = new Bytes().u16(istd), characters = new Bytes(), tables = new Bytes();
-  writeParagraph(paragraphs, paragraph, context);
+  writeParagraph(paragraphs, paragraph, context, { isInRtl: base >= 0 && context.isRtl(style.basedOn) });
   writeCharacter(characters, character, context);
   if (type === 'table') {
     writeTableLook(tables, style, context);
@@ -79,7 +84,7 @@ function writeStyle({ style }: PlacedStyle, istd: number, number: number, places
         if (bit && inner.length > 2 && inner.length < 256) writePrl(into, CONDITIONAL[kind], inner.take());
       };
       write('table', tables, (inner) => writeTableLook(inner, look, context));
-      write('paragraph', paragraphs, (inner) => writeParagraph(inner, look.paragraph ?? {}, context));
+      write('paragraph', paragraphs, (inner) => writeParagraph(inner, look.paragraph ?? {}, context, { isInRtl: false }));
       write('character', characters, (inner) => writeCharacter(inner, look.character ?? {}, context));
     }
   }
@@ -98,9 +103,11 @@ function writeStyle({ style }: PlacedStyle, istd: number, number: number, places
 
 function writeTableLook(to: Bytes, { table = {}, row = {}, cell = {} }: StyleCondition, context: WriteContext): void {
   writeProps(to, { ...newRow(), table, row, cell }, ROW, context);
-  for (const [side, bit] of [['top', 1], ['start', 2], ['bottom', 4], ['end', 8]] as const) {
-    const margin = table.cellMargins?.[side];
-    if (margin !== undefined) writePrl(to, 0xd634, [0, 1, bit, ...writeWidth(margin)]);
+  for (const [code, margins] of [[0xd634, table.cellMargins], [0xd63e, cell.margins]] as const) {
+    for (const [side, bit] of [['top', 1], ['start', 2], ['bottom', 4], ['end', 8]] as const) {
+      const margin = margins?.[side];
+      if (margin !== undefined) writePrl(to, code, [0, 1, bit, ...writeWidth(margin)]);
+    }
   }
 }
 
@@ -110,7 +117,7 @@ const ALIGNS = ['start', 'center', 'end'] as const, FOLLOWS = ['tab', 'space', '
 
 export interface WrittenLists {
   readonly definitions: Uint8Array;
-  readonly lists: Uint8Array;
+  readonly overrides: Uint8Array;
   readonly names: readonly string[];
 }
 
@@ -144,7 +151,7 @@ export function writeLists(definitions: Readonly<Record<string, ListDefinition>>
       if (level) writeLevel(more, level, Number(at), start);
     }
   }
-  return { definitions: heads.bytes(levels.take()).take(), lists: overrides.bytes(more.take()).take(), names: entries.map(([, { name = '' }]) => name) };
+  return { definitions: heads.bytes(levels.take()).take(), overrides: overrides.bytes(more.take()).take(), names: entries.map(([, { name = '' }]) => name) };
 }
 
 function putLevel(to: Bytes, { start = 1, format, text, align = 'start', follow = 'tab', restart, legal, tentative, paragraph = {}, character = {} }: ListLevel, index: number, bullet: number, context: WriteContext): void {
@@ -156,9 +163,10 @@ function putLevel(to: Bytes, { start = 1, format, text, align = 'start', follow 
     if (piece.length === 2 && piece[0] === '%' && places.length < MOST_LEVELS) places.push(at);
   }
   const paragraphs = new Bytes(), characters = new Bytes();
-  writeParagraph(paragraphs, paragraph, context, { isOfLevel: true });
+  writeParagraph(paragraphs, paragraph, context, { isOfLevel: true, isInRtl: false });
   writeCharacter(characters, { ...character, ...(bullet >= 0 && { bullet, bulletFlags: 1 }) }, context);
   const [papx, chpx] = [paragraphs, characters].map((part) => (part.length > 255 ? new Uint8Array() : part.take())) as [Uint8Array, Uint8Array];
+  if (format === 'custom') context.lost('Numbers in a format of their own');
   to.u32(start).u8(NUMBER_FORMATS.write(format) ?? 0, ALIGNS.indexOf(align) | (legal ? 4 : 0) | (restart !== undefined ? 8 : 0) | (tentative ? 0x80 : 0));
   to.u8(...Array.from({ length: MOST_LEVELS }, (_, i) => places[i] ?? 0)).u8(FOLLOWS.indexOf(follow)).u32(0, 0).u8(chpx.length, papx.length, restart ?? 0, 0);
   to.bytes(papx).bytes(chpx).u16(written.length).text(written);

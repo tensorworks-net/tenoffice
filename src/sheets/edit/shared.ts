@@ -16,6 +16,7 @@ import type { Cell, Sheet, Workbook } from '../model.ts';
 import { axisOf } from './axis.ts';
 import { canonical, leadsElsewhere, LOST, shown, type Axes, type Kind, type Structure, type Where } from './canonical.ts';
 import { grids } from './cells.ts';
+import { fits } from './fits.ts';
 import { countingAt, originAt, textsIn } from './texts.ts';
 
 type Reading = (text: string, kind: Kind, where: Where, path: Path) => string;
@@ -33,8 +34,10 @@ export class SharedWorkbook implements SharedDocument<Workbook> {
   #shown: Workbook;
 
   constructor(workbook: Workbook, options: Omit<ReplicaOptions, 'grids'> | number = {}) {
+    const own = typeof options === 'number' ? { client: options } : options;
     this.#replica = new Replica(workbook, {
-      ...(typeof options === 'number' ? { client: options } : options),
+      ...own,
+      fits: (place, value) => fits(place, value) && (own.fits?.(place, value) ?? true),
       grids: grids((grid) => this.#moved.add(grid.slice(0, -'/grid'.length))),
     });
     this.#original = originalsOf(workbook);
@@ -156,8 +159,12 @@ export class SharedWorkbook implements SharedDocument<Workbook> {
   // ---- in ----
 
   *#translate(ops: Iterable<Op>, done: Op[]): Generator<Op> {
+    // A list cannot look at the document in between. So if thousands of rows are deleted, what refers to them is only
+    // written anew after the last.
+    const list: readonly Op[] = Array.isArray(ops) ? ops : [];
+    let next = 0;
     for (const op of ops) {
-      const before = this.#shown;
+      const before = this.#shown, following = list[++next];
       if (isGridOrList(op.path) && 'set' in op) {
         throw new TypeError(`${op.path.join('/')} is not set as a whole, but changed by its own edits`);
       }
@@ -167,6 +174,7 @@ export class SharedWorkbook implements SharedDocument<Workbook> {
         if (op.remove) yield { ...op, insert: [] };
         if (op.insert.length) yield this.#translateSheets({ ...op, remove: 0 });
       } else yield this.#translateOp(op);
+      if (movesLines(op) && following && movesLines(following)) continue;
       done.push(...this.#follow(this.#replica.done()));
       // Where a condition is has changed, but not what it says: that is said once more, for it counts from there. The same
       // goes for the end of a picture, or if it is from now on sized with its cells.
@@ -314,6 +322,8 @@ export class SharedWorkbook implements SharedDocument<Workbook> {
     }
   }
 }
+
+const movesLines = (op: Op): boolean => 'edit' in op && ('insert' in (op.edit as GridEdit) || 'delete' in (op.edit as GridEdit));
 
 // ---- the workbook everyone started from ----
 

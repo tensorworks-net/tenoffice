@@ -1,5 +1,6 @@
 // The text in shapes and table cells: how large it is, how it is made to fit, and where it is on the slide.
-import type { Drawing, Frame, Shape } from '../../core/drawing/model.ts';
+import type { DiagramFrame, Drawing, Frame, Shape } from '../../core/drawing/model.ts';
+import { shapesIn } from '../../core/drawing/paint/drawing.ts';
 import { layoutTable } from '../../core/drawing/paint/table.ts';
 import { textOutlines } from '../../core/drawing/paint/glyphs.ts';
 import { grownFrame, paintText, shrinkToFit, textLayout, type TextLayout } from '../../core/drawing/paint/text.ts';
@@ -39,9 +40,11 @@ export interface Fitting {
   readonly presets?: SlideEnvironment['presets'];
   readonly text: (shape: Shape, sheet: Sheet) => Fit;
   readonly shape: (shape: Shape, sheet: Sheet) => Frame;
+  readonly diagram?: (diagram: DiagramFrame, sheet: Sheet) => readonly Drawing[]; // SmartArt as it is drawn now, also if it has been edited
 }
 export const fitting = (environment: SlideEnvironment): Fitting => ({
   ...(environment.presets && { presets: environment.presets }), text: (shape, sheet) => fitText(shape, sheet, environment), shape: (shape, sheet) => fitShape(shape, sheet, environment),
+  diagram: (diagram, sheet) => shapesIn(diagram, environmentFor(sheet, environment)),
 });
 
 // The outlines of a shape's letters, with its frame on the slide: `letters` of `mergeShapes` in core/drawing/edit.

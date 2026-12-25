@@ -1,6 +1,7 @@
 // What a slide's shapes look like when everything they do not say themselves has been looked up: a placeholder's place
 // and formatting from the layout and the master, text formatting through the list styles, colors through the color map.
 import type { Drawing, Frame, Group, ListStyle, Placeholder, Shape, ShapeLook, ShapeStyle, TextBody, TextLevel } from '../../core/drawing/model.ts';
+import type { TextOwner } from '../../core/drawing/paint/environment.ts';
 import { asListStyle, cascadeCharacter, cascadeParagraph } from '../../core/drawing/paint/paragraphs.ts';
 import { fontOf } from '../../core/drawing/paint/look.ts';
 import { OFFICE_THEME } from '../../core/drawing/office-theme.ts';
@@ -166,10 +167,10 @@ export const isEmptyPlaceholder = (drawing: Drawing): drawing is Shape & { reado
 // The list styles that a shape's text takes its formatting from, the weakest first. `defaults` are what the shape's
 // style or the table's says. Text that is in no placeholder follows the presentation's defaults, and that in tables the
 // master's: so say the heights that PowerPoint gave text boxes and rows where the two differ.
-export function stylesOf(drawing: Drawing, sheet: Sheet, defaults: CharacterProps): readonly (ListStyle | undefined)[] {
+export function stylesOf(drawing: Drawing, sheet: Sheet, defaults: CharacterProps, cell?: TextOwner['cell']): readonly (ListStyle | undefined)[] {
   const { presentation: { defaultText }, master, notesMaster } = sheet, { placeholder } = drawing;
   const own = drawing.type === 'shape' ? drawing.listStyle : undefined;
-  if (drawing.type === 'table') return [defaultText, master?.otherStyle, asListStyle(defaults)];
+  if (drawing.type === 'table') return [defaultText, master?.otherStyle, asListStyle(defaults), cell && drawing.table.rows[cell.row]?.cells[cell.column]?.listStyle];
   if (!placeholder) return [master?.otherStyle, defaultText, asListStyle(defaults), own];
   const from = ancestorsOf(drawing, sheet), kind = kindOf(from[0]?.placeholder ?? placeholder), below = shapesIn(from).map(({ listStyle }) => listStyle).toReversed();
   // Titles and contents have a style of their own, and take nothing from the defaults that it does not say.

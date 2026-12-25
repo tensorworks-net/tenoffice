@@ -16,10 +16,11 @@ export const placeOf = (name: string): number | undefined => {
 const quoted = (name: string): string =>
   (/^[\p{L}_\\][\p{L}\p{N}_.\\]*$/u.test(name) && !/^[A-Z]{1,3}\d+$/i.test(name) ? name : `'${name.replaceAll("'", "''")}'`);
 
-interface Field { readonly name: string; readonly items: readonly string[] }
-const fieldsOf = (root: XmlElement): Field[] => [...elements(child(root, 'x:cacheFields'), 'x:cacheField')].map((field) => ({
+interface Field { readonly name: string; readonly items: readonly string[]; readonly calculated: ReadonlySet<number> }
+const fieldsOf = (root: XmlElement): Field[] => elements(child(root, 'x:cacheFields'), 'x:cacheField').map((field) => ({
   name: unescape(field.attributes['name'] ?? ''),
-  items: [...elements(child(field, 'x:sharedItems'))].map(({ attributes }) => unescape(attributes['v'] ?? '')),
+  items: elements(child(field, 'x:sharedItems')).map(({ attributes }) => unescape(attributes['v'] ?? '')),
+  calculated: new Set(elements(child(field, 'x:sharedItems')).flatMap(({ attributes: { f } }, i) => (isYes(f) ? [i] : []))),
 }));
 
 // Fields and items that are calculated, wherever they are in the element.
@@ -35,7 +36,7 @@ const mapFormulas = (element: XmlElement, change: (element: XmlElement) => XmlEl
 export function withNames(root: XmlElement): XmlElement {
   const fields = fieldsOf(root);
   return mapFormulas(root, (element) => {
-    const names = [...elements(child(element, NAMES))].map((name) => textOf(name, fields));
+    const names = elements(child(element, NAMES)).map((name) => textOf(name, fields));
     return {
       ...element,
       attributes: {
@@ -69,6 +70,17 @@ export function withPlaces(root: XmlElement): XmlElement {
     texts.findIndex((one) => one.toLowerCase() === text.toLowerCase());
   return mapFormulas(root, (element) => {
     const names: XmlElement[] = [];
+    const itemOf = (field: number, item: string): XmlElement => {
+      const position = /^([+-]?)\d+$/.exec(item), at = position ? Number(item) : indexOf(fields[field]!.items, unquoted(item));
+      const pair = {
+        field: String(field), item: String(at), ...(position && { isPosition: '1', ...(position[1] && { isRelative: '1' }) }),
+        ...(!position && fields[field]!.calculated.has(at) && { isCalculated: '1' }),
+      };
+      return {
+        name: 'name', attributes: { field: '-1' },
+        children: [{ name: 'pairs', attributes: {}, children: [{ name: 'pair', attributes: pair, children: [] }] }],
+      };
+    };
     const formula = unescape(element.attributes['formula']!).replace(NAME, (
       all, name: string | undefined, item: string | undefined,
     ) => {
@@ -77,16 +89,6 @@ export function withPlaces(root: XmlElement): XmlElement {
       return nameAt(names.push(item === undefined ? { name: 'name', attributes: { field: String(field) }, children: [] }
         : itemOf(field, item)) - 1);
     });
-    const itemOf = (field: number, item: string): XmlElement => {
-      const position = /^([+-]?)\d+$/.exec(item), at = position ? Number(item) : indexOf(fields[field]!.items, unquoted(item));
-      const pair = {
-        field: String(field), item: String(at), ...(position && { isPosition: '1', ...(position[1] && { isRelative: '1' }) }),
-      };
-      return {
-        name: 'name', attributes: { field: '-1' },
-        children: [{ name: 'pairs', attributes: {}, children: [{ name: 'pair', attributes: pair, children: [] }] }],
-      };
-    };
     return {
       ...element, attributes: { ...element.attributes, formula: escape(formula) },
       children: [{ name: NAMES, attributes: {}, children: names }, ...element.children],

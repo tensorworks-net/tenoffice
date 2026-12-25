@@ -43,7 +43,8 @@ the shapes that PowerPoint saved for it; `test/slides.corpus.ts` paints everythi
 - [x] Entrance, exit, emphasis and motion paths, by playing their behaviors, not by their names: whatever a file defines plays
 - [x] Fades, wipes and the other sixteen filters with their directions; places, sizes, rotation, opacity, colors, bold, italic, underline, font
 - [x] Paragraph by paragraph, word by word, letter by letter; the shape without its text; SmartArt by its points
-- [~] Charts by series or category: uncovered from left to right by the share of the parts that are there
+- [x] Charts by series, category or single points, after their axes, each with its effect (`animate/chart.ts`)
+- [~] Lines and areas by category or point: they grow to the last point that is there, whatever the effect. Charts of older kinds, which are pictures, come from left to right
 - [~] Films and sounds: whether one plays and how far it is. Playing them is up to the application
 - [~] `rand()` is always 0.5, or two paintings of a moment would differ; colors that change by keyframes jump; sheared letters (`xshear`) stay upright
 - [ ] Animations of layouts and masters do not play

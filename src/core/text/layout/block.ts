@@ -4,7 +4,7 @@ import type { Fonts } from '../../fonts/fonts.ts';
 import { IDENTITY, invertMatrix, transformPoint, type Matrix, type Rect, type Scene, type Tag } from '../../paint/scene.ts';
 import type { LayoutParagraph, Line, ParagraphLayout } from '../layout.ts';
 import type { Spacing } from '../properties.ts';
-import { settingOf } from './analyze.ts';
+import { settingOf } from './setting.ts';
 import { caretAt, offsetAt, selectionRects, type Caret, type TextPoint } from './caret.ts';
 import { fontExtent } from './height.ts';
 import { paintLines } from './paint.ts';

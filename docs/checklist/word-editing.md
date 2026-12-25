@@ -64,7 +64,7 @@ Firefox and WebKit.
 - [x] Comments: on a selection, a word, cells; answers, resolving, deleting with their markers, next
 - [x] Fields: insert, what they say worked out by `word/fields`, bring up to date, lock, make text of them; page numbers, captions, cross references, tables of contents
 - [x] Indexes, tables of figures and of authorities, and the entries for them: one, or each paragraph's first of the same words
-- [x] Merge fields, for `mailMerge` of `word/fields` to fill
+- [x] Merge fields, for `mailMerge` of `word` to fill
 - [x] Content controls: insert around text or paragraphs, checkboxes, lists, dates, remove. The fields of old forms
 - [x] Equations inserted and replaced as OMML. Editing within them is `core/math/edit`, and what it tracks is accepted and rejected here
 - [x] Document properties, settings
@@ -87,7 +87,8 @@ Firefox and WebKit.
 - [x] Text by words, then by letters where a word differs only in part; paragraphs, tables by rows and cells, sections with their headers, notes, text boxes, pictures, fields
 - [x] Formatting of text, paragraphs, tables and sections, or without it (`formatting: false`)
 - [x] Documents of thousands of paragraphs in seconds, also where nothing is alike
-- [~] What cannot be tracked is as in the second document: styles, settings, theme, controls around paragraphs, the widths of columns
+- [~] What cannot be tracked is as in the second document: styles, settings, theme, controls around paragraphs and unknown XML between them, the widths of columns
+- [~] A comment that begins in a new paragraph right before a table keeps that paragraph, empty, when the changes are rejected: it has nowhere else to begin
 - [~] Where a table goes and another comes right after it there is a paragraph between them, which goes either way
 - [-] Moved paragraphs are deleted in one place and new in the other, as Word can do as well
 
@@ -106,14 +107,19 @@ Firefox and WebKit.
 - [x] Paste: keep the look, use the styles here, merge, text only; ids, bookmarks' names, lists and styles remapped
 - [x] Cells into cells, with rows and columns added
 - [x] In: our own, HTML (`word/html`), RTF, plain text (`fromClipboard`, then `paste`)
-- [~] HTML of Word, Google Docs and spreadsheets: tried with pages made like theirs, not yet with what they really put on a clipboard
+- [x] What Word, Word Online, Excel, Excel Online, Google Docs and Sheets, PowerPoint and OneNote really put on a clipboard: tried with 219 pieces of it that the tests of CKEditor and RoosterJS have.
+  HTML of Word comes out as the document that it was copied from, and all of them were looked at beside what a browser shows
+- [x] From Word the RTF is taken if there is one, for it has the pictures. Its HTML only names files of its own
+- [x] Cells from spreadsheets and pages stay close, whatever room paragraphs have here, as Word does
+- [x] Whether the end of the last paragraph was copied, so that words join the text and paragraphs do not
 - [x] Out: our own, HTML, RTF, plain text, cells with tabs between them (`clipboardWriter`)
-- [ ] Pictures that HTML only links to, as Word's does to files of its own
+- [~] Pictures that HTML links to: their address is kept, whoever may fetch them does. Those of Word without RTF (Safari) are lost
 
 ## Typing help (`input-rules.ts`, optional)
 
 - [x] Bullets and numbers from `* `, `- `, `1.`, `a)`; dashes, ellipses, arrows, ©, fractions, ordinals, quotes of the language, links, lines from `---`
-- [ ] Capital letters at the start of sentences, and lists of common mistakes
+- [x] For those who want them (`CAPITALS`, `replacing`): capitals at the start of sentences but not after abbreviations, one capital instead of two, words in place of others
+- [ ] Lists of common mistakes: an application brings those of its languages
 
 ## Working together
 
@@ -151,8 +157,8 @@ What a button would call. Where nothing is said of it, a function is in `word/ed
 | Link, bookmark, cross-reference | `setLink`, `addBookmark`, `insertReference`, `insertReferenceTo` (F) |
 | Comment | `addComment` |
 | Header, footer, page number | `openHeader`, `linkHeader`, `removeHeader` (P), `insertPageNumber` (F) |
-| Field, date and time, document property, formula | `insertField`, `insertFormula` (F) |
-| Drop cap, equation, symbol | `setDropCap`, `insertEquation` (O), `typeText` |
+| Field, date and time, document property, formula; its code, lock, make text of it | `insertField`, `insertFormula`, `setInstruction`, `lockFields`, `unlinkFields` (F) |
+| Drop cap, equation, symbol | `setDropCap`, `insertEquation`, `setEquation` (O), `typeText` |
 | Text from file, all of another document | `paste`, `joinDocuments` (D) |
 | Content controls, form fields (Developer) | `insertControl`, `setControl`, `toggleCheckbox`, `chooseItem`, `setControlDate`, `removeControl`, `setFormField` (O) |
 
@@ -171,8 +177,8 @@ What a button would call. Where nothing is said of it, a function is in `word/ed
 | Mark an entry, all entries, a citation | `markIndexEntry`, `markCitation` (F) |
 | Footnote, endnote, next, show, their numbers, convert | `insertNote`, `nextNote`, `followNote`, `setNoteProps`, `convertNotes` |
 | Caption | `insertCaption` (F) |
-| Citations and bibliography | `insertFragment` with `citation` and `bibliography` of `word`, then `refreshFields` |
-| Merge field, rules (IF, NEXT), finish and merge | `insertMergeField`, `insertField` (F), `mailMerge` of `word/fields` |
+| Citations and bibliography | `insertFragment` with `citation` and `bibliography` of `word`, then `refreshFields` (F) |
+| Merge field, rules (IF, NEXT), finish and merge | `insertMergeField`, `insertField` (F), `mailMerge` of `word` |
 
 | Review | |
 |---|---|
@@ -191,6 +197,7 @@ What a button would call. Where nothing is said of it, a function is in `word/ed
 | Paste rows as new rows | `pasteRows` (T) |
 | Style and its options, shading, borders, margins, alignment, direction | `applyStyle`, `setTableProps`, `setRowProps`, `setCellProps`, `setBorders` (T) |
 | Height, width, distribute, fit | `setColumnWidth`, `moveColumnEdge`, `distributeColumns`, `distributeRows`, `autoFit` (T) |
+| Move rows and columns | `moveRows`, `moveColumns` (T) |
 | Repeat header rows, sort, convert to text, formula | `setRowProps`, `sort`, `tableToText` (T), `insertFormula` (F) |
 
 | Outline and navigation | |

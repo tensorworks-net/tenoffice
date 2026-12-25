@@ -8,9 +8,9 @@ import { child, elements, parseXml, xml, type XmlElement } from '../../package/x
 import { isParagraph } from '../../text/text.ts';
 import { idFor, parentsOf } from '../diagram-outline.ts';
 import { digestOf } from '../diagram-shapes.ts';
-import type { DiagramContent, DiagramFrame, DiagramPoint, ShapeLook } from '../model.ts';
+import type { DiagramContent, DiagramFrame, DiagramPoint, ShapeLook, ShapeStyle } from '../model.ts';
 import { MediaReader, MediaWriter, type ReadContext, type WriteContext } from './context.ts';
-import { readLook, writeLook } from './look.ts';
+import { readLook, readStyle, writeLook, writeStyle } from './look.ts';
 import { readText, writeText } from './text.ts';
 
 // ---- the parts, among the document's media ----
@@ -93,10 +93,15 @@ function shownBy(data: XmlElement | undefined): (point: string) => readonly XmlE
   return (point) => (shown.get(point) ?? []).map(({ to }) => boxes.get(to)!);
 }
 
-const lookIn = (point: XmlElement | undefined, context: ReadContext): ShapeLook => {
-  const { geometry: _, ...look } = readLook(child(point, 'dgm:spPr'), context);
-  return look;
-};
+// What somebody gave a single point or box. The style that was chosen for it stands with its settings.
+export function lookIn(point: XmlElement | undefined, context: ReadContext): ShapeLook {
+  const { geometry: _, ...look } = readLook(child(point, 'dgm:spPr'), context), style = readStyle(child(point, 'dgm:prSet', 'dgm:style'));
+  return { ...look, ...(style && { style }) };
+}
+function withStyle(point: XmlElement, style: ShapeStyle | undefined): XmlElement {
+  const old = child(point, 'dgm:prSet');
+  return !style && !child(old, 'dgm:style') ? point : withParts(point, xml('dgm:prSet', old?.attributes ?? null, [...elements(old)].filter(({ name }) => name !== 'dgm:style'), style && writeStyle(style, 'dgm:style')));
+}
 
 export function readContent(data: XmlElement | undefined, context: ReadContext): DiagramContent {
   const all = pointsOf(data), byId = new Map(all.map((point) => [point.attributes['modelId'] ?? '', point])), shown = shownBy(data);
@@ -140,7 +145,7 @@ export function withSettings(point: XmlElement, settings: Readonly<Record<string
 }
 const VARIABLES = ['orgChart', 'chMax', 'chPref', 'bulletEnabled', 'dir', 'hierBranch', 'animOne', 'animLvl', 'resizeHandles'];
 
-export const EMPTY_LOOK = xml('dgm:spPr'), SAYS_NOTHING = xml('dgm:t', null, xml('a:bodyPr'), xml('a:lstStyle'), xml('a:p', null, xml('a:endParaRPr', { lang: 'en-US' })));
+const EMPTY_LOOK = xml('dgm:spPr'), SAYS_NOTHING = xml('dgm:t', null, xml('a:bodyPr'), xml('a:lstStyle'), xml('a:p', null, xml('a:endParaRPr', { lang: 'en-US' })));
 const idIn = (part: XmlElement | undefined): string | undefined => part?.attributes['uniqueId'] || undefined;
 const kindIn = (part: XmlElement | undefined): string | undefined => child(part, 'dgm:catLst', 'dgm:cat')?.attributes['type'];
 
@@ -170,7 +175,7 @@ function writeData(
     const [body, list] = ['a:bodyPr', 'a:lstStyle'].map((name) => child(known, 'dgm:t', name)), { type: _, ...attributes } = known?.attributes ?? {};
     const own = { ...known, name: 'dgm:pt', attributes: { ...attributes, modelId: id, ...(assistant && { type: 'asst' }) }, children: known?.children ?? [] };
     written.push(withParts(
-      withSettings(own, isEmpty ? { phldr: '1', phldrT: settingsOf(own)['phldrT'] ?? '[Text]' } : { phldr: undefined }, { hierBranch: branch && FORMER[branch] }),
+      withStyle(withSettings(own, isEmpty ? { phldr: '1', phldrT: settingsOf(own)['phldrT'] ?? '[Text]' } : { phldr: undefined }, { hierBranch: branch && FORMER[branch] }), look?.style),
       look ? withoutRaw(writeLook(look, 'dgm:spPr', write)) : EMPTY_LOOK,
       { ...withoutRaw(said), children: [body ?? xml('a:bodyPr'), list ?? xml('a:lstStyle'), ...[...elements(said)].filter(({ name }) => name === 'a:p')] },
     ));
@@ -187,7 +192,7 @@ function writeData(
   if (isSameLayout) for (const box of all) {
     if (typeOf(box) !== 'pres' || !used.has(settingsOf(box)['presAssocID'] ?? '')) continue;
     const plain = withSettings(box, { presStyleIdx: undefined, presStyleCnt: undefined }, { dir: undefined, hierBranch: undefined });
-    written.push(spoken.has(box) ? withParts(plain, onlyGeometry(child(box, 'dgm:spPr'))) : plain);
+    written.push(spoken.has(box) ? withParts(withStyle(plain, undefined), onlyGeometry(child(box, 'dgm:spPr'))) : plain);
   }
   const rest = [...elements(old)].filter(({ name }) => name !== 'dgm:ptLst' && name !== 'dgm:cxnLst');
   return { name: 'dgm:dataModel', attributes: old?.attributes ?? {}, children: [xml('dgm:ptLst', null, written), xml('dgm:cxnLst', null, connections), ...(rest.length ? rest : [xml('dgm:bg'), xml('dgm:whole')])] };

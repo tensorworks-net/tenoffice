@@ -14,9 +14,11 @@ export function crisp(item: PathItem, [scaleX, b, c, scaleY, shiftX, shiftY]: Ma
     const place = (scale: number, shift: number) => (value: number) => (Math.round(value * scale + shift - middle) + middle - shift) / scale;
     return { ...item, path: moved(path, place(scaleX, shiftX), place(scaleY, shiftY)), stroke: { ...stroke, width: width / Math.abs(scaleX) } };
   }
-  const xs = path.flatMap((command) => (command[0] === 'M' || command[0] === 'L' ? [command[1]] : [])), ys = path.flatMap((command) => (command[0] === 'M' || command[0] === 'L' ? [command[2]] : []));
+  if (path.length > 5) return item;
+  const corners = path.flatMap((command) => (command[0] === 'M' || command[0] === 'L' ? [command] : []));
+  const xs = corners.map(([, x]) => x), ys = corners.map(([, , y]) => y);
   const thin = Math.min((Math.max(...xs) - Math.min(...xs)) * Math.abs(scaleX), (Math.max(...ys) - Math.min(...ys)) * Math.abs(scaleY));
-  if (path.length > 5 || !(thin > 0 && thin < THIN)) return item;
+  if (!(thin > 0 && thin < THIN)) return item;
   // The near edge goes to a pixel, and the far one a whole number of pixels from it.
   const place = (values: readonly number[], scale: number, shift: number) => {
     const from = Math.min(...values), start = Math.round(from * scale + shift);

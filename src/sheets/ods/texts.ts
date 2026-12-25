@@ -4,7 +4,7 @@ import { entryOf } from '../../core/entries.ts';
 import { characterReader } from '../../core/odf/text.ts';
 import { readCharacter } from '../../core/odf/character.ts';
 import type { OdfStyles } from '../../core/odf/styles.ts';
-import { integer } from '../../core/odf/values.ts';
+import { amount } from '../../core/odf/values.ts';
 import { equal } from '../../core/equal.ts';
 import { isElement, textContent, type XmlElement } from '../../core/package/xml.ts';
 import type { CharacterProps } from '../../core/text/properties.ts';
@@ -35,13 +35,13 @@ export class TextReader {
     // Nearly all cells are this simple
     if (element.children.length === 1 && isElement(first) && first.name === 'text:p' && first.children.length === 1 && typeof first.children[0] === 'string') return { value: clean(first.children[0]) };
     const runs: Inline[] = [], links: { readonly href: string; readonly title?: string }[] = [];
-    let count = 0;
+    let paragraphs = 0;
     const visit = (node: XmlElement, props: CharacterProps): void => {
       for (const inner of node.children) {
         if (typeof inner === 'string') { runs.push({ text: clean(inner), props }); continue; }
         if (!isElement(inner)) continue;
         const { name, attributes } = inner;
-        if (name === 'text:s') runs.push({ text: ' '.repeat(Math.min(integer(attributes['text:c']) ?? 1, MOST_SPACES)), props });
+        if (name === 'text:s') runs.push({ text: ' '.repeat(amount(attributes['text:c'], MOST_SPACES) ?? 1), props });
         else if (name === 'text:tab') runs.push({ text: '\t', props });
         else if (name === 'text:line-break') runs.push({ text: '\n', props });
         else if (name === 'text:span') visit(inner, this.#span(attributes['text:style-name'], props, font));
@@ -56,13 +56,13 @@ export class TextReader {
       for (const node of parent.children) {
         if (!isElement(node)) continue;
         if (node.name === 'text:p' || node.name === 'text:h') {
-          if (count++) runs.push({ text: '\n', props: runs.at(-1)?.props ?? NONE });
+          if (paragraphs++) runs.push({ text: '\n', props: runs.at(-1)?.props ?? NONE });
           visit(node, NONE);
         } else if (/^text:(list|list-item|list-header|section)$/.test(node.name)) blocks(node);
       }
     };
     blocks(element);
-    if (!count) return undefined;
+    if (!paragraphs) return undefined;
     const [link] = links, isPlain = runs.every(({ props }) => props === NONE);
     return { value: isPlain ? runs.map(({ text }) => text).join('') : richOf(runs), ...(link?.href && { link }) };
   }

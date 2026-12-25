@@ -45,7 +45,9 @@ export function paintNote(workbook: Workbook, comment: CellComment, geometry: Sh
 }
 
 // Those that always show and reach into a part of the sheet. Conversations never do: they are read beside the sheet.
-export const paintNotes = (workbook: Workbook, { comments = [] }: Sheet, area: Rect, geometry: SheetGeometry, environment: SheetEnvironment): Scene => comments.flatMap((comment) => {
+export const paintNotes = (
+  workbook: Workbook, { comments = [] }: Sheet, area: Rect, geometry: SheetGeometry, environment: SheetEnvironment,
+): Scene => comments.flatMap((comment) => {
   if (!comment.visible || comment.threaded || comment.parent !== undefined) return [];
   const box = noteRect(comment, geometry);
   const isIn = box && box.x < area.x + area.width && box.x + box.width > area.x && box.y < area.y + area.height && box.y + box.height > area.y;

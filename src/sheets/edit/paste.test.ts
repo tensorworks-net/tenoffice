@@ -37,6 +37,11 @@ describe('pasting', () => {
     expect(cellsOf(copied(book, at('B1:B2'), at('D1')))).not.toHaveProperty('D2');
     expect(cellsOf(copied(book, at('B1:B2'), at('D1'), { skipBlanks: true }))['D2']).toBe(D2);
   });
+  test('nothing gets under merged cells, neither links nor what is not pasted over', () => {
+    const merged = workbook([sheet('S', { A1: 1, D1: 5, E1: 6 }, { merges: ['A1:B1'] })]);
+    expect(cellsOf(copied(merged, at('A1:B1'), at('D1'), { skipBlanks: true }))).toEqual({ A1: 1, D1: 1 });
+    expect(cellsOf(copied(merged, at('A1:B1'), at('D1'), { link: true }))).toEqual({ A1: 1, D1: '=A1' });
+  });
   test('computing with what is there', () => {
     expect(cellsOf(copied(book, at('A2'), at('D1:D2'), { what: 'values', operation: '*' }))).toMatchObject({ D1: 10, D2: '=(A2)*2' });
     expect(D1).toBe(5);
@@ -148,6 +153,8 @@ describe('moving', () => {
   });
   test('over a part of merged cells takes them apart', () => {
     expect(after(book, moveCells(book, at('C1'), at('B2'))).sheets[0]!.merges).toEqual([]);
+    const link = { url: 'https://example.com' }, linked = workbook([sheet('S', { A1: 1 }, { links: [{ range: 'A1', link }, { range: 'C1:E1', link }] })]);
+    expect(after(linked, moveCells(linked, at('A1'), at('D1'))).sheets[0]!.links!.map(({ range }) => range)).toEqual(['D1', 'C1', 'E1']);
     expect(moveCells(book, at('A2'), at('F1')).ops).toEqual([]);
   });
   test('columns between others', () => {

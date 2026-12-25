@@ -29,7 +29,28 @@ export function intersect(clip: Clip, added: ClipPath): Clip {
 
 export const intersectAll = (clip: Clip, other: Clip): Clip => (clip.length ? other.reduce(intersect, clip) : other);
 
-export const exclude = (clip: Clip, taken: ClipPath): Clip => (taken.path.length ? intersect(clip, complement(taken)) : clip);
+// Word cuts letters out of a clip in some hundred rectangles, row by row. Those that do not overlap become holes in one path.
+export function exclude(clip: Clip, taken: ClipPath): Clip {
+  if (!taken.path.length) return clip;
+  const rect = asRect(taken.path), last = clip.at(-1), holes = rect && last && holesIn(last.path);
+  if (!holes || holes.length >= MOST_HOLES || holes.some((hole) => overlap(hole, rect))) return intersect(clip, complement(taken));
+  return [...clip.slice(0, -1), { path: [...last.path, ...taken.path], rule: 'evenodd' }];
+}
+const MOST_HOLES = 500;
+
+// The rectangles that are left out of everything in such a path, and nothing for any other.
+function holesIn(path: PathData): Rect[] | undefined {
+  if (path.length % 5 || outside.some((command, i) => path[i] !== command)) return undefined;
+  const holes: Rect[] = [];
+  for (let i = outside.length; i < path.length; i += 5) {
+    const hole = asRect(path.slice(i, i + 5));
+    if (!hole) return undefined;
+    holes.push(hole);
+  }
+  return holes;
+}
+
+const overlap = (a: Rect, b: Rect): boolean => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
 
 // (A ∩ B) ∪ C = (A ∪ C) ∩ (B ∪ C)
 export function union(clip: Clip, added: ClipPath): Clip {

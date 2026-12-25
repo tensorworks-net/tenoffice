@@ -1,7 +1,7 @@
 // The paragraphs of a text as HTML, with the elements that HTML has around several of them: lists, quotations, code, and
 // boxes for borders that go around all.
 import { entryOf } from '../../core/entries.ts';
-import { html } from '../../core/html/write.ts';
+import { cssString, html } from '../../core/html/write.ts';
 import type { XmlElement, XmlNode } from '../../core/package/xml.ts';
 import { equal } from '../../core/equal.ts';
 import { symbolText } from '../../core/fonts/symbols.ts';
@@ -108,11 +108,12 @@ export class BlockWriter {
   }
 
   #code(items: readonly Item[], around: Css, inset: number): XmlElement {
-    const { document, isPlain, colors } = this.#page, { paragraph } = items[0]!, base = isPlain ? NOTHING : characterCss(resolveRun(document, {}, paragraph), colors), css = { ...around, ...base };
+    const { document, isPlain, colors } = this.#page, { paragraph } = items[0]!, base = isPlain ? NOTHING : characterCss(resolveRun(document, {}, paragraph), colors);
+    const own = isPlain ? NOTHING : different({ ...base, ...inheritedCss(paragraph.props) }, around), css = { ...around, ...own };
     const lines = items.flatMap(({ block, paragraph }, i): XmlNode[] => [...(i ? ['\n'] : []), ...this.#page.inline.write(block.content, paragraph, { around: css, isCode: true })]);
     // The first line end after <pre> does not count.
     if (typeof lines[0] === 'string' && lines[0].startsWith('\n')) lines.unshift('\n');
-    const { before } = items[0]!, { after } = items.at(-1)!, style = isPlain ? NOTHING : { ...different({ ...base, ...inheritedCss(paragraph.props) }, around), ...fontOfCode(base), ...margins(before, outside(paragraph.props, 'End', this.#page), after, outside(paragraph.props, 'Start', this.#page) - inset, paragraph.props.rtl), ...boxCss(paragraph.props, this.#page) };
+    const { before } = items[0]!, { after } = items.at(-1)!, style = isPlain ? NOTHING : { ...own, ...fontOfCode(base), ...margins(before, outside(paragraph.props, 'End', this.#page), after, outside(paragraph.props, 'Start', this.#page) - inset, paragraph.props.rtl), ...boxCss(paragraph.props, this.#page) };
     return html('pre', attributesOf(style), html('code', isPlain ? null : { style: 'font:inherit' }, lines));
   }
 
@@ -150,7 +151,7 @@ export class BlockWriter {
       const isUsual = !isOrdered || isPlain || (type !== undefined && own.text === `${own.text.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '')}.` && !/[.)\s]\S/.test(own.text));
       // An item with one paragraph is that paragraph. Else it has the look of its first one, so that the number has it too.
       const only = isTight(nodes, first) && !(isPlain && isLoose), { style: said = '', ...rest } = only ? first.attributes : {};
-      const style = [isUsual ? '' : `list-style-type:'${own.text.replace(/['\\]/g, '\\$&')} '`, only ? said : written(look), isPlain || Math.abs(shift) < 0.05 ? '' : `margin-${isRtl ? 'right' : 'left'}:${points(shift)}`].filter(Boolean).join(';');
+      const style = [isUsual ? '' : `list-style-type:${cssString(`${own.text} `)}`, only ? said : written(look), isPlain || Math.abs(shift) < 0.05 ? '' : `margin-${isRtl ? 'right' : 'left'}:${points(shift)}`].filter(Boolean).join(';');
       return html('li', { ...value, ...rest, ...(style && { style }) }, only ? [...first.children, ...nodes.slice(1)] : first.name === 'p' ? [withoutLook(first), ...nodes.slice(1)] : nodes);
     });
     return html(isOrdered ? 'ol' : 'ul', { ...(isOrdered && first !== 1 && { start: String(first) }), ...(type && type !== '1' && { type }), ...attributesOf(css) }, elements);
@@ -169,20 +170,21 @@ export class BlockWriter {
     if (isPlain) return html(tag, { ...role, ...(id !== undefined && { id }) }, content.write(inlines, paragraph, { around: heading === undefined ? around : { ...around, 'font-weight': 'bold' } }));
 
     const keepsSpaces = SPACES.test(block.content.map(({ text, embed }) => text ?? (embed?.type === 'positionedTab' ? '\t' : 'x')).join(''));
-    const base = { ...this.#textLook(block, paragraph), ...inheritedCss(label ? { ...props, indentFirst: 0 } : props), ...(keepsSpaces && { 'white-space': 'pre-wrap' }) }, usual: Css = heading === undefined ? around : { ...around, 'font-weight': 'bold', 'font-size': '' };
+    const usual: Css = heading === undefined ? around : { ...around, 'font-weight': 'bold', 'font-size': '' };
+    const own = different({ ...this.#textLook(block, paragraph, usual), ...inheritedCss(label ? { ...props, indentFirst: 0 } : props), ...(keepsSpaces && { 'white-space': 'pre-wrap' }) }, usual);
     const css: Css = {
-      ...different(base, usual), ...margins(before, outside(props, 'End', page), after, outside(props, 'Start', page) - inset, props.rtl), ...boxCss(props, page), ...(props.pageBreakBefore && { 'page-break-before': 'always' }), ...(props.keepWithNext && heading === undefined && { 'page-break-after': 'avoid' }),
+      ...own, ...margins(before, outside(props, 'End', page), after, outside(props, 'Start', page) - inset, props.rtl), ...boxCss(props, page), ...(props.pageBreakBefore && { 'page-break-before': 'always' }), ...(props.keepWithNext && heading === undefined && { 'page-break-after': 'avoid' }),
       ...(props.keepLines && { 'page-break-inside': 'avoid' }),
     };
-    const nodes = content.write(inlines, paragraph, { around: { ...around, ...base } });
+    const nodes = content.write(inlines, paragraph, { around: { ...usual, ...own } });
     // A paragraph without anything in it would have no height.
     return html(tag, { ...role, ...(id !== undefined && { id }), ...(props.rtl && { dir: 'rtl' }), ...attributesOf(css) }, nodes.length ? nodes : html('br'));
   }
 
   // A paragraph has the look that most of its text has: fewer words need elements for theirs, and lines, which are no lower
-  // than what their paragraph says, are not too high for small text.
-  #textLook({ content, mark = {} }: Paragraph, paragraph: ResolvedParagraph): Css {
-    const { document, colors } = this.#page, votes = SHARED.map((name) => [name, new Map<string | undefined, number>()] as const);
+  // than what their paragraph says, are not too high for small text. Bold is an element, but where all is bold already.
+  #textLook({ content, mark = {} }: Paragraph, paragraph: ResolvedParagraph, usual: Css): Css {
+    const { document, colors } = this.#page, votes = [...SHARED, ...(usual['font-weight'] === 'bold' ? ['font-weight'] : [])].map((name) => [name, new Map<string | undefined, number>()] as const);
     const own = characterCss(resolveRun(document, {}, paragraph), colors, content.map(({ text = '' }) => text).join('')), hasText = content.some(({ text }) => text !== undefined);
     for (const { text, props } of hasText ? content : [{ text: ' ', props: mark }]) if (text !== undefined) {
       const run = resolveRun(document, props, paragraph), name = entryOf(document.styles, run.props.style ?? '')?.name ?? '';
@@ -257,7 +259,7 @@ const TYPES: Readonly<Record<string, string>> = { decimal: '1', lowerLetter: 'a'
 const SHAPES: Readonly<Record<string, string>> = { '•': 'disc', '●': 'disc', '\u00b7': 'disc', '': 'none', '▪': 'square', '■': 'square', o: 'circle', '○': 'circle', '◦': 'circle' };
 function signOf({ text, level: { character }, picture }: Label): string | undefined {
   const sign = symbolText(character?.font?.symbol ?? character?.font?.latin ?? '', text);
-  return picture === undefined ? entryOf(SHAPES, sign) ?? `'${sign.replace(/['\\]/g, '\\$&')} '` : 'disc';
+  return picture === undefined ? entryOf(SHAPES, sign) ?? cssString(`${sign} `) : 'disc';
 }
 
 // Nothing but its first paragraph, or lists right after that.

@@ -40,6 +40,12 @@ describe('rows and columns', () => {
     expect(cellsOf(result)).toEqual({ A1: 'a', B1: 'b', A3: 'below' });
     expect(result.tables![0]!.range).toBe('A1:B2');
   });
+  test('a whole merged row keeps its content', () => {
+    const wide = workbook([sheet('S', { A4: 'title' }, { merges: ['4:4', 'A1:B1'] })]);
+    const { merges, grid } = first(wide, insertLines(wide, at('A3:B4'), 'columns'));
+    expect([merges, grid.cell(3, 2)?.value]).toEqual([['C4:XFD4', 'C1:D1'], 'title']);
+    expect(first(wide, insertLines(wide, at('B1'), 'columns')).merges).toEqual(['4:4', 'A1:C1']);
+  });
   test('nor does it get one over merged cells', () => {
     const list = workbook([sheet('S', { A1: 'a', B1: 'b', A2: 1, A3: 2 }, { tables: [table], merges: ['B4:D6'] })]);
     const { tables, merges } = first(list, deleteLines(list, at('A2:A5'), 'rows'));

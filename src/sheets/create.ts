@@ -23,19 +23,24 @@ import { SheetComposer, type CellContent, type NewColumn, type NewTable, type Ro
 import { quoted } from './csv/fields.ts';
 import { internFormat, NORMAL } from './format.ts';
 import { EMPTY_GRID, type CellRange, type Grid } from './grid.ts';
-import type { ConditionalFormat, ConditionalRule, DefinedName, PageSetup, Scalar, Sheet, SheetDrawing, SheetTable, Validation, Workbook } from './model.ts';
+import type {
+  ConditionalFormat, ConditionalRule, DefinedName, PageSetup, PivotTable, Scalar, Sheet, SheetDrawing, SheetTable, Validation,
+  Workbook,
+} from './model.ts';
 import { nameProblem } from './names.ts';
+import { makePivot, type NewPivot } from './pivots/create.ts';
+import { readSource, sourcePlace } from './pivots/source.ts';
 import { areaName, areaOf, cellName, parseArea, parseCell, rangeOf, rangesName, sameName } from './refs.ts';
 import { tablesOf } from './tables.ts';
 
 export { NORMAL_STYLE };
 
 export interface NewWorkbook extends Partial<Omit<Workbook, 'kind' | 'sheets' | 'names'>> {
-  readonly sheets?: readonly NewSheet[];   // default: one, 'Sheet1'
+  readonly sheets?: readonly NewSheet[]; // default: one, 'Sheet1'
   readonly names?: Readonly<Record<string, string>> | readonly DefinedName[]; // { Rate: 'Plan!B3', Tax: '0.2' }. For a cell, its `name` does as well
 }
 
-export interface NewSheet extends Partial<Omit<Sheet, 'conditions' | 'validations' | 'page'>> {
+export interface NewSheet extends Partial<Omit<Sheet, 'conditions' | 'validations' | 'page' | 'pivots'>> {
   readonly name: string;
   readonly columns?: readonly (number | NewColumn | null)[]; // widths in digits of the usual font, or more
   readonly rows?: Iterable<RowContent>;
@@ -44,13 +49,14 @@ export interface NewSheet extends Partial<Omit<Sheet, 'conditions' | 'validation
   readonly conditions?: readonly NewCondition[];
   readonly validations?: readonly NewValidation[];
   readonly charts?: readonly NewChart[];
+  readonly pivots?: readonly (PivotTable | (NewPivot & { readonly at: string }))[]; // `at` is the first cell. New ones are worked out with the formulas
   readonly page?: NewPage;
   readonly printArea?: string;
-  readonly printTitles?: string;           // rows, columns or both that are on every page: '1:2', 'A:A,1:2'
+  readonly printTitles?: string; // rows, columns or both that are on every page: '1:2', 'A:A,1:2'
 }
 
 export interface NewCondition extends Omit<ConditionalFormat, 'priority' | 'rule'> {
-  readonly priority?: number;              // default: in the order they are given
+  readonly priority?: number; // default: in the order they are given
   readonly rule: ConditionalRule | ((row: number) => ConditionalRule); // the number of the first row, for formulas that name its cells
 }
 
@@ -62,11 +68,11 @@ export interface NewValidation extends Omit<Validation, 'type' | 'formulas'> {
 }
 
 export interface NewChart {
-  readonly kind: ChartKind;                // 'column', 'lineMarkers', 'pie'…
-  readonly data: string;                   // with names in the first row and column, which are series and categories. Of a table, all but the totals
-  readonly at: string;                     // the cells it lies over, or the first of them
+  readonly kind: ChartKind; // 'column', 'lineMarkers', 'pie'…
+  readonly data: string; // with names in the first row and column, which are series and categories. Of a table, all but the totals
+  readonly at: string; // the cells it lies over, or the first of them
   readonly title?: string;
-  readonly byRow?: boolean;                // each row is a series. Default: as Excel guesses
+  readonly byRow?: boolean; // each row is a series. Default: as Excel guesses
   readonly change?: (chart: Chart) => Chart; // for what else is to be different: (chart) => ({ ...chart, blanks: 'zero' })
 }
 
@@ -79,42 +85,101 @@ export interface NewPage extends Omit<PageSetup, 'paper' | 'margins'> {
   readonly footer?: string;
 }
 
-export function createWorkbook({ sheets: given = [{ name: 'Sheet1' }], names = {}, styles, ...rest }: NewWorkbook = {}): Workbook {
+export function createWorkbook({
+  sheets: given = [{ name: 'Sheet1' }],
+  names = {},
+  styles,
+  ...rest
+}: NewWorkbook = {}): Workbook {
   if (!given.length) throw new RangeError('A workbook needs a sheet');
-  const composed = given.map((sheet) => compose(sheet, rest.calculation?.date1904)), used = new Set(composed.flatMap(({ cells }) => [...cells?.styles ?? []]));
+  const composed = given.map((sheet) => compose(sheet, rest.calculation?.date1904)),
+    used = new Set(composed.flatMap(({ cells }) => [...(cells?.styles ?? [])]));
   given.forEach(({ name }, i) => {
-    if (sheetName(name, given.slice(0, i).map((other) => other.name)) !== name) throw new RangeError(`A sheet cannot be called '${name}': see sheetName`);
+    if (
+      sheetName(
+        name,
+        given.slice(0, i).map((other) => other.name),
+      ) !== name
+    )
+      throw new RangeError(`A sheet cannot be called '${name}': see sheetName`);
   });
-  const all = { [NORMAL]: NORMAL_STYLE, ...Object.fromEntries([...used].flatMap((name) => (entryOf(BUILT_IN_STYLES, name) ? [[name, entryOf(BUILT_IN_STYLES, name)]] : []))), ...styles };
+  const all = {
+    [NORMAL]: NORMAL_STYLE,
+    ...Object.fromEntries(
+      [...used].flatMap((name) => (entryOf(BUILT_IN_STYLES, name) ? [[name, entryOf(BUILT_IN_STYLES, name)]] : [])),
+    ),
+    ...styles,
+  };
   for (const name of used) if (!Object.hasOwn(all, name)) throw new RangeError(`There is no style '${name}'`);
-  let tables = 0;
+  const idOf = freeIds(composed.map(({ sheet }) => sheet.id)),
+    tableIdOf = freeIds(composed.flatMap(({ sheet }) => sheet.tables?.map(({ id }) => id) ?? []));
   const workbook: Workbook = {
-    kind: 'sheets', theme: OFFICE_THEME, calculation: {}, media: {}, properties: {}, ...rest, styles: all, names: [],
-    sheets: composed.map(({ sheet, cells }, i) => ({
-      ...sheet, id: sheet.id || String(i + 1),
-      ...(cells?.tables.length && { tables: [...sheet.tables ?? [], ...cells.tables.map((table): SheetTable => ({ id: String(++tables), ...table }))] }),
-    })),
+    kind: 'sheets', theme: OFFICE_THEME,
+    calculation: {},
+    media: {},
+    properties: {},
+    ...rest,
+    styles: all, names: [],
+    sheets: composed.map(({ sheet, cells }) => {
+      const tables = [...(sheet.tables ?? []), ...(cells?.tables ?? [])].map((table): SheetTable => ({
+        ...table,
+        id: tableIdOf((table as Partial<SheetTable>).id),
+      }));
+      return { ...sheet, id: idOf(sheet.id), ...(tables.length && { tables }) };
+    }),
   };
   // From here on places can be found.
-  return withNames({
-    ...workbook, sheets: workbook.sheets.map((sheet, i) => {
-      const { conditions, validations, charts } = given[i]!, drawings = charts?.map((chart, n) => drawingOf(workbook, i, chart, (sheet.drawings?.length ?? 0) + n));
-      return {
-        ...sheet, ...(drawings?.length && { drawings: [...sheet.drawings ?? [], ...drawings] }),
-        ...(conditions && { conditions: conditions.map((condition, n) => conditionOf(workbook, i, condition, n + 1)) }),
-        ...(validations && { validations: validations.map((validation) => validationOf(workbook, i, validation)) }),
-      };
-    }),
-  }, given, composed.map(({ cells }) => cells?.names ?? []), names);
+  return withNames(
+    withPivots(
+      {
+        ...workbook,
+        sheets: workbook.sheets.map((sheet, i) => {
+          const { conditions, validations, charts } = given[i]!,
+            drawings = charts?.map((chart, n) => drawingOf(workbook, i, chart, (sheet.drawings?.length ?? 0) + n));
+          return {
+            ...sheet,
+            ...(drawings?.length && { drawings: [...(sheet.drawings ?? []), ...drawings] }),
+            ...(conditions && { conditions: conditions.map((condition, n) => conditionOf(workbook, i, condition, n + 1)) }),
+            ...(validations && { validations: validations.map((validation) => validationOf(workbook, i, validation)) }),
+          };
+        }),
+      },
+      given,
+    ),
+    given,
+    composed.map(({ cells }) => cells?.names ?? []),
+    names,
+  );
 }
 
-export const createSheet = (name: string, id: string, grid: Grid = EMPTY_GRID, rest: Partial<Sheet> = {}): Sheet => ({ ...rest, id, name, grid });
+// Sheets of other workbooks may be among the given ones, with ids that others have too: the first one keeps it.
+function freeIds(given: readonly (string | undefined)[]): (id: string | undefined) => string {
+  const taken = new Set(given), used = new Set<string>();
+  let last = 0;
+  return (id) => {
+    let own = id && !used.has(id) ? id : '';
+    while (!own) if (!taken.has(String(++last))) own = String(last);
+    used.add(own);
+    return own;
+  };
+}
+
+export const createSheet = (name: string, id: string, grid: Grid = EMPTY_GRID, rest: Partial<Sheet> = {}): Sheet => ({
+  ...rest,
+  id, name, grid,
+});
 
 const FORBIDDEN = /[\\/?*[\]:]/g, LONGEST = 31;
 
 // A name that a sheet can have beside `others`: without what Excel does not allow, not too long, and not there yet.
 export function sheetName(wanted: string, others: readonly string[] = []): string {
-  const taken = new Set(others.map((name) => name.toLowerCase())), base = wanted.replace(FORBIDDEN, ' ').replace(/^'+|'+$/g, '').trim().slice(0, LONGEST) || 'Sheet';
+  const taken = new Set(others.map((name) => name.toLowerCase())),
+    base =
+      wanted
+        .replace(FORBIDDEN, ' ')
+        .replace(/^'+|'+$/g, '')
+        .trim()
+        .slice(0, LONGEST) || 'Sheet';
   let name = base;
   for (let i = 2; taken.has(name.toLowerCase()); i++) name = `${base.slice(0, LONGEST - String(i).length - 3)} (${i})`;
   return name;
@@ -123,7 +188,13 @@ export function sheetName(wanted: string, others: readonly string[] = []): strin
 // ---- cells ----
 
 function compose(
-  { columns, rows, cells: placed, conditions: _, validations: _validations, charts: _charts, printArea: _area, printTitles: _titles, page, id = '', grid = EMPTY_GRID, ...sheet }: NewSheet,
+  {
+    columns, rows, cells: placed, conditions: _, validations: _validations, charts: _charts, pivots: _pivots, printArea: _area,
+    printTitles: _titles, page,
+    id = '',
+    grid = EMPTY_GRID,
+    ...sheet
+  }: NewSheet,
   date1904: boolean | undefined,
 ): { readonly sheet: Sheet; readonly cells?: SheetComposer } {
   const plain = { ...sheet, id, grid, ...(page && { page: pageOf(page) }) };
@@ -139,16 +210,20 @@ function compose(
   }
   const { merges, links, comments } = cells;
   return {
-    cells, sheet: {
-      ...plain, grid: cells.grid.build(),
-      ...(merges.length && { merges: [...sheet.merges ?? [], ...merges] }),
-      ...(links.length && { links: [...sheet.links ?? [], ...links] }),
-      ...(comments.length && { comments: [...sheet.comments ?? [], ...comments] }),
+    cells,
+    sheet: {
+      ...plain,
+      grid: cells.grid.build(),
+      ...(merges.length && { merges: [...(sheet.merges ?? []), ...merges] }),
+      ...(links.length && { links: [...(sheet.links ?? []), ...links] }),
+      ...(comments.length && { comments: [...(sheet.comments ?? []), ...comments] }),
     },
   };
 }
-const isRows = (content: CellContent | NewTable | readonly RowContent[]): content is readonly RowContent[] => Array.isArray(content);
-const isTable = (content: CellContent | NewTable): content is NewTable => typeof content === 'object' && content !== null && 'columns' in content;
+const isRows = (content: CellContent | NewTable | readonly RowContent[]): content is readonly RowContent[] =>
+  Array.isArray(content);
+const isTable = (content: CellContent | NewTable): content is NewTable =>
+  typeof content === 'object' && content !== null && 'columns' in content;
 
 function noPlace(text: string): never {
   throw new RangeError(`There is no '${text}'`);
@@ -174,7 +249,9 @@ function placesOf({ sheets }: Workbook, text: string, own: number, header = fals
     for (const [i, { data, range, table }] of sheets.flatMap((one, i) => tablesOf(one).map((here) => [i, here] as const))) {
       if (!sameName(table.name, name)) continue;
       const at = (wanted: string): number => range.left + table.columns.findIndex((one) => sameName(one.name, wanted));
-      const from = first ?? column, left = from === undefined ? range.left : at(from), right = from === undefined ? range.right : at(last ?? from);
+      const from = first ?? column,
+        left = from === undefined ? range.left : at(from),
+        right = from === undefined ? range.right : at(last ?? from);
       if (left < range.left || right < range.left) return noPlace(part);
       sheet = i;
       return { ...data, left, right, ...(header && { top: range.top }) };
@@ -193,73 +270,141 @@ const fixed = ({ sheets }: Workbook, { sheet, ranges }: Places): string =>
 
 // ---- what belongs to cells ----
 
-function conditionOf(workbook: Workbook, sheet: number, { ranges: text, rule, format, ...rest }: NewCondition, priority: number): ConditionalFormat {
+function conditionOf(
+  workbook: Workbook, sheet: number,
+  { ranges: text, rule, format, ...rest }: NewCondition,
+  priority: number,
+): ConditionalFormat {
   const ranges = ownRanges(workbook, sheet, text);
   return {
-    priority, ...rest, ranges: rangesName(ranges), rule: typeof rule === 'function' ? rule(ranges[0]!.top + 1) : rule,
+    priority,
+    ...rest,
+    ranges: rangesName(ranges),
+    rule: typeof rule === 'function' ? rule(ranges[0]!.top + 1) : rule,
     ...(format && { format: internFormat(format) }),
   };
 }
 
 // The choices of a list that are written out: a formula for a validation of the type 'list'.
-export const listOf = (items: readonly string[]): string => `"${items.map((item) => quoted(item, ',')).join(',').replaceAll('"', '""')}"`;
+export const listOf = (items: readonly string[]): string =>
+  `"${items
+    .map((item) => quoted(item, ','))
+    .join(',')
+    .replaceAll('"', '""')}"`;
 
 const LONGEST_LIST = 255;
 
-function validationOf(workbook: Workbook, sheet: number, { ranges, type, operator = 'between', formulas, list, error, prompt, allowBlank = true, ...rest }: NewValidation): Validation {
-  const written = list === undefined ? undefined : typeof list === 'string' ? fixed(workbook, placesOf(workbook, list, sheet)) : listOf(list);
-  if (typeof list === 'object' && written!.length > LONGEST_LIST + 2) throw new RangeError('This list is too long to be written out: put it into cells, and say where');
+function validationOf(
+  workbook: Workbook, sheet: number,
+  { ranges, type, operator = 'between', formulas, list, error, prompt, allowBlank = true, ...rest }: NewValidation,
+): Validation {
+  const written =
+    list === undefined ? undefined : typeof list === 'string' ? fixed(workbook, placesOf(workbook, list, sheet)) : listOf(list);
+  if (typeof list === 'object' && written!.length > LONGEST_LIST + 2)
+    throw new RangeError('This list is too long to be written out: put it into cells, and say where');
   return {
-    ...rest, ranges: rangesName(ownRanges(workbook, sheet, ranges)), type: type ?? (written === undefined ? 'any' : 'list'), ...(operator !== 'between' && { operator }),
-    formulas: formulas ?? (written === undefined ? [] : [written]), ...(allowBlank && { allowBlank }), error: { show: true, ...error },
+    ...rest,
+    ranges: rangesName(ownRanges(workbook, sheet, ranges)),
+    type: type ?? (written === undefined ? 'any' : 'list'),
+    ...(operator !== 'between' && { operator }),
+    formulas: formulas ?? (written === undefined ? [] : [written]),
+    ...(allowBlank && { allowBlank }),
+    error: { show: true, ...error },
     ...(prompt && { prompt: { show: true, ...prompt } }),
   };
 }
 
 const CHART_SIZE = { width: 360, height: 216 };
 
-function drawingOf(workbook: Workbook, sheet: number, { kind, data, at, title, byRow, change = (chart) => chart }: NewChart, index: number): SheetDrawing {
-  const { sheet: source, ranges } = placesOf(workbook, data, sheet, true), { grid } = workbook.sheets[source]!, [place] = ownRanges(workbook, sheet, at);
+function drawingOf(
+  workbook: Workbook, sheet: number,
+  { kind, data, at, title, byRow, change = (chart) => chart }: NewChart,
+  index: number,
+): SheetDrawing {
+  const { sheet: source, ranges } = placesOf(workbook, data, sheet, true),
+    { grid } = workbook.sheets[source]!,
+    [place] = ownRanges(workbook, sheet, at);
   // A formula without a result yet still counts as a number, or as the date that its format makes of it.
   const value = (row: number, column: number): Scalar | undefined => {
     const cell = grid.cell(row, column);
-    return isRichText(cell?.value) ? plainText(cell.value) : cell?.value ?? (cell?.formula === undefined ? undefined : 0);
+    return isRichText(cell?.value) ? plainText(cell.value) : (cell?.value ?? (cell?.formula === undefined ? undefined : 0));
   };
   const found = chartSource(workbook, { sheet: source, ranges, kind, value, ...(byRow !== undefined && { byRow }) });
   if (!found.series.length) throw new RangeError(`There is nothing in '${data}' for a chart`);
-  const { top, left, bottom, right } = place!, point = (row: number, column: number) => ({ cell: cellName(row, column), dx: 0, dy: 0 });
+  const { top, left, bottom, right } = place!,
+    point = (row: number, column: number) => ({ cell: cellName(row, column), dx: 0, dy: 0 });
   return {
     anchor: { from: point(top, left), ...(top === bottom && left === right ? CHART_SIZE : { to: point(bottom + 1, right + 1) }) },
-    drawing: { type: 'chart', id: String(index + 2), name: `Chart ${index + 1}`, chart: change(createChart(kind, found, title === undefined ? {} : { title })) },
+    drawing: {
+      type: 'chart',
+      id: String(index + 2),
+      name: `Chart ${index + 1}`,
+      chart: change(createChart(kind, found, title === undefined ? {} : { title })),
+    },
   };
 }
+
+// ---- pivot tables ----
+
+const withPivots = (workbook: Workbook, given: readonly NewSheet[]): Workbook =>
+  given.reduce(
+    (all, { pivots = [] }, index) =>
+      pivots.reduce((whole, wanted) => {
+        const add = (pivot: PivotTable): Workbook['sheets'] =>
+          whole.sheets.map((sheet, i) => (i === index ? { ...sheet, pivots: [...(sheet.pivots ?? []), pivot] } : sheet));
+        if ('range' in wanted) return { ...whole, sheets: add(wanted) };
+        const place = sourcePlace(whole, wanted.source, index) ?? noPlace(wanted.source),
+          number = String(Object.keys(whole.pivotCaches ?? {}).length + 1);
+        const { key, cache, fields, pivot } = makePivot(whole, wanted, place, () => readSource(whole, place), number);
+        return {
+          ...whole,
+          sheets: add({ ...pivot, range: wanted.at }),
+          pivotCaches: { ...whole.pivotCaches, [key]: { ...cache, fields } },
+        };
+      }, all),
+    workbook,
+  );
 
 // ---- pages ----
 
 const MARGINS = { left: 50.4, right: 50.4, top: 54, bottom: 54, header: 21.6, footer: 21.6 }; // of Excel's new sheets since 2007
 
 const pageOf = ({ paper = 'Letter', margins, header, footer, headerFooter, ...page }: NewPage): PageSetup => ({
-  ...page, paper: typeof paper === 'number' ? paper : PAPERS[paper], margins: { ...MARGINS, ...margins },
+  ...page,
+  paper: typeof paper === 'number' ? paper : PAPERS[paper],
+  margins: { ...MARGINS, ...margins },
   ...((header !== undefined || footer !== undefined || headerFooter) && {
-    headerFooter: { ...(header !== undefined && { oddHeader: header }), ...(footer !== undefined && { oddFooter: footer }), ...headerFooter },
+    headerFooter: {
+      ...(header !== undefined && { oddHeader: header }),
+      ...(footer !== undefined && { oddFooter: footer }),
+      ...headerFooter,
+    },
   }),
 });
 
 // ---- names ----
 
-function withNames(workbook: Workbook, given: readonly NewSheet[], ofCells: readonly SheetComposer['names'][], wanted: NonNullable<NewWorkbook['names']>): Workbook {
-  const names: DefinedName[] = Array.isArray(wanted) ? [...wanted as readonly DefinedName[]] : [];
+function withNames(
+  workbook: Workbook, given: readonly NewSheet[],
+  ofCells: readonly SheetComposer['names'][],
+  wanted: NonNullable<NewWorkbook['names']>,
+): Workbook {
+  const names: DefinedName[] = Array.isArray(wanted) ? [...(wanted as readonly DefinedName[])] : [];
   const add = (name: string, formula: string): void => {
     const problem = nameProblem({ ...workbook, names }, name);
     if (problem) throw new RangeError(problem === 'taken' ? `There is more than one '${name}'` : `'${name}' cannot be a name`);
     names.push({ name, formula });
   };
   ofCells.forEach((list, sheet) => {
-    for (const { name, row, column } of list) add(name, fixed(workbook, { sheet, ranges: [{ top: row, left: column, bottom: row, right: column }] }));
+    for (const { name, row, column } of list)
+      add(name, fixed(workbook, { sheet, ranges: [{ top: row, left: column, bottom: row, right: column }] }));
   });
-  if (!Array.isArray(wanted)) for (const [name, formula] of Object.entries(wanted as Readonly<Record<string, string>>)) add(name, nameFormula(workbook, formula));
+  if (!Array.isArray(wanted))
+    for (const [name, formula] of Object.entries(wanted as Readonly<Record<string, string>>))
+      add(name, nameFormula(workbook, formula));
   given.forEach(({ printArea, printTitles }, sheet) => {
-    const { id } = workbook.sheets[sheet]!, own = (text: string): string => fixed(workbook, { sheet, ranges: ownRanges(workbook, sheet, text) });
+    const { id } = workbook.sheets[sheet]!,
+      own = (text: string): string => fixed(workbook, { sheet, ranges: ownRanges(workbook, sheet, text) });
     if (printArea !== undefined) names.push({ name: '_xlnm.Print_Area', sheet: id, formula: own(printArea) });
     if (printTitles !== undefined) names.push({ name: '_xlnm.Print_Titles', sheet: id, formula: own(printTitles) });
   });

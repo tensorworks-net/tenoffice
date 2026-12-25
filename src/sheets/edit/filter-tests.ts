@@ -55,6 +55,7 @@ export function testOf(column: FilterColumn, judged: Judged): FilterTest {
       return ({ colors }) => (column.cellColor === false ? colors().font === wanted.font : colors().fill === wanted.fill);
     }
     case 'icon': return ({ colors }) => {
+      if (column.set === 'NoIcons') return true; // not a filter, says the specification
       const { icon } = colors();
       return column.icon === undefined ? icon === undefined : icon?.set === column.set && icon.icon === column.icon;
     };

@@ -13,7 +13,11 @@ function read(transform: string) {
     <xdr:to><xdr:col>3</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>4</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:to>
     <xdr:sp><xdr:nvSpPr><xdr:cNvPr id="2" name="Shape"/><xdr:cNvSpPr/></xdr:nvSpPr><xdr:spPr>${transform}<a:prstGeom prst="chevron"/></xdr:spPr></xdr:sp>
     <xdr:clientData/></xdr:twoCellAnchor></xdr:wsDr>`);
-  const [one] = readSheetDrawings(root, { package: pack, source: '/xl/drawings/drawing1.xml', media: new MediaReader(pack), ids: new ShapeIds(root) }, new Map());
+  const [one] = readSheetDrawings(
+    root,
+    { package: pack, source: '/xl/drawings/drawing1.xml', media: new MediaReader(pack), ids: new ShapeIds(root) },
+    new Map(),
+  );
   return one?.drawing.frame;
 }
 

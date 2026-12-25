@@ -11,6 +11,7 @@ import type { OdfMediaReader } from './media.ts';
 import type { OdfOutput, StyleBook } from './output.ts';
 import type { OdfFile } from './package.ts';
 import type { OdfStyle, OdfStyles } from './styles.ts';
+import { isName } from './values.ts';
 
 export type { ShapeText };
 
@@ -24,6 +25,7 @@ export interface OdfInput {
   readonly cells?: (formula: string) => readonly DataValue[] | undefined; // what cells of the workbook hold, for charts
   readonly usualStyle?: OdfStyle | undefined; // of drawings that name none
   readonly repeatsRoom?: boolean;            // paragraphs may say again the room that their list has for bullets
+  readonly asksForNumbers?: boolean;       // OpenOffice 2: paragraphs in lists only have bullets and numbers if text:enable-numbering is true
   readonly anchor?: (name: string) => string; // what a link to a name in the document leads to
 }
 
@@ -58,5 +60,24 @@ export function joinedIds(drawings: Iterable<Drawing>): OdfTarget['idOf'] {
     else if (drawing.type === 'shape') for (const end of [drawing.connector?.start, drawing.connector?.end]) if (end) joined.add(end.shape);
   };
   for (const drawing of drawings) visit(drawing);
-  return (id) => (joined.has(id) ? `drawing${id.replace(/[^\w.-]/g, '_')}` : undefined);
+  const names = new Map<string, string>(), used = new Set([...joined].filter(isName));
+  for (const id of joined) {
+    let name = isName(id) ? id : `drawing${id.replace(/[^\w.-]/g, '_')}`;
+    while (!isName(id) && used.has(name)) name += '_';
+    used.add(name);
+    names.set(id, name);
+  }
+  return (id) => names.get(id);
+}
+
+// The ids of drawings that are read: those of the file, by which connectors name what they are joined to, and numbers for the others.
+export function drawingIds(): OdfInput['id'] {
+  const used = new Set<string>();
+  let next = 0;
+  return (element) => {
+    const own = element?.attributes['xml:id'] ?? element?.attributes['draw:id'];
+    if (!own || !isName(own) || used.has(own)) return String(++next);
+    used.add(own);
+    return own;
+  };
 }

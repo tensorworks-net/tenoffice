@@ -9,9 +9,9 @@ import { areaName, areaOf } from './refs.ts';
 
 export interface ChartCells {
   readonly sheet: number;
-  readonly ranges: readonly CellRange[];   // several that have the same rows, or the same columns, are taken as if they were side by side
+  readonly ranges: readonly CellRange[]; // several that have the same rows, or the same columns, are taken as if they were side by side
   readonly kind?: ChartKind;
-  readonly byRow?: boolean;                // each row is a series. Default: as Excel guesses
+  readonly byRow?: boolean; // each row is a series. Default: as Excel guesses
   readonly value: (row: number, column: number) => Scalar | undefined;
 }
 
@@ -22,8 +22,11 @@ export function chartSource(workbook: Workbook, { sheet: index, ranges, kind, by
     return { value: plain(value(row, column)), ...(number !== undefined && number !== 'General' && { format: number }) };
   }));
   const formula = (top: number, left: number, bottom: number, right: number): string => {
-    const areas = stretches(rows.slice(top, bottom + 1)).flatMap(([first, last]) => stretches(columns.slice(left, right + 1)).map(([from, to]) =>
-      areaName(areaOf({ top: first, left: from, bottom: last, right: to }, true, { sheet: sheet.name }))));
+    const areas = stretches(rows.slice(top, bottom + 1)).flatMap(([first, last]) =>
+      stretches(columns.slice(left, right + 1)).map(([from, to]) =>
+        areaName(areaOf({ top: first, left: from, bottom: last, right: to }, true, { sheet: sheet.name })),
+      ),
+    );
     return areas.length > 1 ? `(${areas.join(',')})` : areas[0]!;
   };
   return sourceFromCells(cells, { ...(kind && { kind }), ...(byRow !== undefined && { byRow }), formula });

@@ -2,12 +2,14 @@ import { expect, test } from 'vitest';
 import { fixedFonts } from '../../../fonts/fixed-fonts.ts';
 import type { Media } from '../../../document/document.ts';
 import { applyAll, type Edit } from '../../../document/op.ts';
+import { serialize } from '../../../package/xml.ts';
 import { isParagraph, plainText, richText, type RichText } from '../../../text/text.ts';
 import { diagramShapes } from '../../diagram/index.ts';
 import { pointAt, placesOf, shownIn } from '../../diagram/showing.ts';
 import { loadPresets } from '../../geometry/presets.ts';
-import type { DiagramFrame, DiagramPoint, Drawing } from '../../model.ts';
+import type { DiagramFrame, DiagramPoint, Drawing, ShapeStyle } from '../../model.ts';
 import { OFFICE_THEME } from '../../office-theme.ts';
+import { dataOf, openDiagram, readContent } from '../../ooxml/diagram-data.ts';
 import type { DrawingEnvironment } from '../../paint/environment.ts';
 import { asListStyle, shapeParagraphs } from '../../paint/paragraphs.ts';
 import { textBox, ungroup } from '../index.ts';
@@ -58,6 +60,16 @@ test('looks of single points and of letters are taken back', () => {
   const loud = applyAll(colored, [{ path: [...pointPath(['shapes', 0], 0), 'text'], set: bold }]);
   const plain = diagramOf(after(loud, resetDiagram(loud, selection))).content!.points[0]!;
   expect(plain).toEqual({ id: 'One', level: 0, text: { blocks: [{ type: 'paragraph', props: {}, content: [{ text: 'One', props: { link: { url: 'http://a.b' } } }] }] } });
+});
+
+test('the style chosen for a single point is what its shape has, and is in the data', () => {
+  const { page, selection } = inserted('default', 'One', 'Two'), accent = { theme: 'accent4' } as const, style: ShapeStyle = { line: { index: 3, color: accent }, fill: { index: 2, color: accent }, effect: { index: 1, color: accent }, font: { role: 'minor', color: { theme: 'dk1' } } };
+  const styled = after(page, setPointLook(page, selection, { style })), [one, two] = shown(styled), open = openDiagram(diagramOf(styled), styled.media);
+  expect([one!.style, one!.line]).toEqual([style, undefined]);
+  expect(two!.style).not.toEqual(style);
+  expect(readContent(dataOf(diagramOf(styled), open), open.read).points.map(({ look }) => look)).toEqual([{ style }, undefined]);
+  const plain = after(styled, setPointLook(styled, selection, { style: null }));
+  expect(serialize(dataOf(diagramOf(plain), openDiagram(diagramOf(plain), plain.media))!)).not.toContain('dgm:style');
 });
 
 test('a text becomes a diagram and the diagram a text', () => {

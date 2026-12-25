@@ -69,8 +69,7 @@ function contentOf(drawing: Drawing, environment: DrawingEnvironment, frame: Fra
       return at(item ? [item] : []);
     }
     case 'diagram': {
-      const { fill, line, effects } = drawing.background ?? {};
-      const behind = drawing.background ? paintLook({ ...(fill && { fill }), ...(line && { line }), ...(effects && { effects }) }, frame, environment) : [];
+      const behind = drawing.background ? paintLook(drawing.background, frame, environment) : [];
       const inside = withOwnText(environment), shapes = paintDrawings(shapesIn(drawing, inside), inside);
       return [...behind, ...(shapes.length ? [{ type: 'group', items: shapes, transform: translation(frame.x, frame.y) } as const] : [])];
     }
@@ -97,7 +96,8 @@ function paintGroup(group: Group, frame: Frame, environment: DrawingEnvironment)
   const { effects, inner, children } = group, own = inGroup(group, frame, environment);
   const items = children.flatMap((child) => (child.frame ? paintChild(child, own, frameInParent(child.frame, { frame, inner })) : []));
   const outer = effects && items.length ? [...innerEffects(effects, frame, environment), ...outerEffects(effects, frame, environment)] : [];
-  return outer.length ? [{ type: 'group', items, effects: outer }] : items;
+  const seen: Scene = outer.length ? [{ type: 'group', items, effects: outer }] : items;
+  return group.background ? [...paintLook(group.background, frame, environment), ...seen] : seen;
 }
 
 // What the children of a group are painted with, the same for all without a fill to share.

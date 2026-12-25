@@ -41,10 +41,11 @@ export function paste(document: WordDocument, selection: TextSelection, fragment
 }
 
 // A document that has been read from HTML, RTF or the like, as something to paste: if it is a single paragraph, it joins
-// the one that it goes into. So does the last one of several if what has been copied did not go up to its end. Items of lists do not.
+// the one that it goes into. So does the last one of several if what has been copied did not go up to its end, and the one that every
+// text has after a table. Items of lists do not.
 export function asFragment(document: WordDocument, isEnded = true): WordDocument {
-  const { blocks } = document.body, last = blocks.at(-1);
-  return (blocks.length > 1 && isEnded) || !isParagraph(last) || last.open || last.props.list ? document : { ...document, body: { blocks: [...blocks.slice(0, -1), { ...last, open: true }] } };
+  const { blocks } = document.body, last = blocks.at(-1), isAfterTable = blocks.at(-2)?.type === 'table' && isParagraph(last) && !last.content.length;
+  return (blocks.length > 1 && isEnded && !isAfterTable) || !isParagraph(last) || last.open || last.props.list ? document : { ...document, body: { blocks: [...blocks.slice(0, -1), { ...last, open: true }] } };
 }
 
 // An empty paragraph into which one goes that has no end of its own becomes like it: a heading stays one.

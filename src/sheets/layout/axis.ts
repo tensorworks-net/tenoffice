@@ -37,7 +37,8 @@ export class Axis {
   // The same lines, so much larger.
   scaled(by: number): Axis {
     if (by === 1) return this;
-    const { from, size, start } = this.#sizes, scaled = new Axis({ from, size: size.map((value) => value * by), start: start.map((value) => value * by) }, this);
+    const { from, size, start } = this.#sizes, times = (value: number): number => value * by;
+    const scaled = new Axis({ from, size: size.map(times), start: start.map(times) }, this);
     for (const [block, changes] of scaled.#changes) scaled.#changes.set(block, changes.map((value) => value * by));
     scaled.#sums.forEach((value, i, sums) => { sums[i] = value * by; });
     return scaled;

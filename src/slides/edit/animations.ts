@@ -1,171 +1,109 @@
-// Animations as people think of them: a list, in which each plays at a click, with the one before it, or after that. In a
-// presentation they are a tree of parts that play together or one after another. It is taken apart into the list, and the
-// list is put together again; what comes out the same is not touched.
-import { Draft, drawingAt, everyDrawing, newNumber, slotOf, type DrawingSelection, type Place } from '../../core/drawing/edit/index.ts';
-import type { Drawing } from '../../core/drawing/model.ts';
+// Animations as people think of them: a list, in which each plays at a click, with the one before it, or after that (timing.ts
+// has the tree that they are in). What there is to choose from is in `slides/edit/effects`.
+import { Draft, drawingAt, newNumber, type DrawingSelection, type Place } from '../../core/drawing/edit/index.ts';
+import type { DiagramFrame, Drawing } from '../../core/drawing/model.ts';
 import type { Edit, Path } from '../../core/document/op.ts';
-import { isParagraph } from '../../core/text/text.ts';
-import type { Build, Presentation, TimeCondition, TimeNode, TimeTarget, Timing } from '../model.ts';
-import { effectOf, makeEffect, type EffectClass, type EffectOptions } from './effects.ts';
+import type { Color } from '../../core/color.ts';
+import type { Fitting } from '../layout/index.ts';
+import type { Build, Presentation, TimeNode, TimeTarget, Timing } from '../model.ts';
+import { sheetAt } from './context.ts';
+import { CLASSES, makeEffect, stretched, type Effect, type EffectClass, type EffectOptions } from './effect.ts';
+import { hasLook, piecesIn, piecesOf, type Pieces } from './pieces.ts';
+import { append, copyOfNode, delayOf, dropBuilds, effectsIn, isSequence, newTimeId, nextGroup, NODE_TYPES, once, rewrite, rootWith, sequencesIn, targetOf, triggerOf, type Trigger } from './timing.ts';
+import { sheetOfDrawing } from './timing-check.ts';
 
-export type Trigger = 'click' | 'with' | 'after';
 export interface AnimationSelection {
   readonly animations: readonly Place[];   // paths of the effects in a slide's timing
 }
 
 export interface Animation {
   readonly path: Path;
-  readonly node: TimeNode;
+  readonly node: TimeNode;                 // `effectOf` of slides/edit/effects tells its name and direction
   readonly trigger: Trigger;
   readonly delay: number;
-  readonly duration: number;
+  readonly duration: number;               // once, and for one letter if they take their turns
   readonly shape?: string;
   readonly paragraphs?: readonly [first: number, last: number];
+  readonly part?: TimeTarget['part'];      // of a chart or of SmartArt
   readonly clicked?: string;               // the shape whose click plays it, if not a click anywhere
   readonly effectClass?: EffectClass;
-  readonly name?: string;                  // in `EFFECTS`, if it is one of those
-  readonly direction?: string;
 }
 
-// ---- the tree ----
-
-const NODE_TYPES: Readonly<Record<Trigger, string>> = { click: 'clickEffect', with: 'withEffect', after: 'afterEffect' };
-const triggerOf = ({ nodeType = '' }: TimeNode): Trigger => (/^after/.test(nodeType) ? 'after' : /^with/.test(nodeType) ? 'with' : 'click');
-const isSequence = ({ nodeType, type }: TimeNode): boolean => type === 'sequence' && (nodeType === 'mainSeq' || nodeType === 'interactiveSeq');
-const newTimeId = (): string => newNumber(1000);
-
-// The effects of a sequence are its grandchildren's children: clicks, in them what plays at once, in that the effects.
-function effectsIn(sequence: TimeNode, path: Path): { readonly path: Path; readonly node: TimeNode }[] {
-  return (sequence.children ?? []).flatMap((click, i) => (click.children ?? []).flatMap((together, j) => (together.children ?? []).map((node, k) =>
-    ({ path: [...path, 'children', i, 'children', j, 'children', k], node }))));
-}
-
-export const targetOf = (node: TimeNode): TimeTarget | undefined => {
-  if (node.target) return node.target;
-  for (const child of node.children ?? []) { const found = targetOf(child); if (found) return found; }
-  return undefined;
-};
-const delayOf = ({ start }: TimeNode): number => { const delay = start?.[0]?.delay; return typeof delay === 'number' ? delay : 0; };
-const once = (node: TimeNode): number => (typeof node.duration === 'number' ? node.duration : Math.max(0, ...(node.children ?? []).map((child) => delayOf(child) + lengthOf(child))));
-// How long something plays, without its delay.
-export const lengthOf = (node: TimeNode): number => (once(node) * (node.autoReverse ? 2 : 1) * (typeof node.repeat === 'number' ? Math.max(node.repeat, 0) : 1)) / Math.abs(node.speed || 1);
-
-const sequencesIn = (timing: Timing | undefined, path: Path): { readonly path: Path; readonly node: TimeNode }[] =>
-  (timing?.root?.children ?? []).flatMap((node, i) => (isSequence(node) ? { path: [...path, 'root', 'children', i], node } : []));
+const CLASS_OF = Object.fromEntries(Object.entries(CLASSES).map(([name, own]) => [own, name])) as Readonly<Record<string, EffectClass | undefined>>;
 
 // All animations of a slide, layout or master, in the order in which they play.
 export function animationsOf(presentation: Presentation, sheet: Path): Animation[] {
   const at = [...sheet, 'timing'], timing = new Draft(presentation).get<Timing>(at);
   return sequencesIn(timing, at).flatMap(({ path, node: sequence }) => effectsIn(sequence, path).map(({ path, node }): Animation => {
-    const target = targetOf(node), clicked = sequence.nodeType === 'interactiveSeq' ? sequence.start?.[0]?.target?.shape : undefined;
+    const target = targetOf(node), effectClass = CLASS_OF[node.preset?.class ?? ''], clicked = sequence.nodeType === 'interactiveSeq' ? sequence.start?.[0]?.target?.shape : undefined;
     return {
       path, node, trigger: triggerOf(node), delay: delayOf(node), duration: once(node), ...(target?.shape !== undefined && { shape: target.shape }),
-      ...(target?.paragraphs && { paragraphs: target.paragraphs }), ...(clicked !== undefined && { clicked }), ...effectOf(node),
+      ...(target?.paragraphs && { paragraphs: target.paragraphs }), ...(target?.part && { part: target.part }), ...(clicked !== undefined && { clicked }), ...(effectClass && { effectClass }),
     };
   }));
-}
-
-// The sequence with these effects in it. Clicks and groups that are the same as before stay the same objects.
-function sequenceOf(old: TimeNode, effects: readonly TimeNode[]): TimeNode {
-  type Together = { readonly delay: number; readonly effects: TimeNode[] };
-  const clicks: { readonly started: boolean; readonly parts: Together[] }[] = [];
-  for (const node of effects) {
-    const trigger = triggerOf(node), click = clicks.at(-1), last = click?.parts.at(-1);
-    if (!click || !last || trigger === 'click') clicks.push({ started: trigger === 'click', parts: [{ delay: 0, effects: [node] }] });
-    else if (trigger === 'with') last.effects.push(node);
-    else click.parts.push({ delay: last.delay + Math.max(...last.effects.map((effect) => delayOf(effect) + lengthOf(effect))), effects: [node] });
-  }
-  // A container is known by the first of its effects that was in one already.
-  const homes = new Map<string | undefined, { readonly click: TimeNode; readonly together: TimeNode }>();
-  for (const click of old.children ?? []) for (const together of click.children ?? []) for (const { id } of together.children ?? []) homes.set(id, { click, together });
-  const used = new Set<TimeNode>();
-  const container = (kind: 'click' | 'together', members: readonly TimeNode[]): TimeNode => {
-    const known = members.map(({ id }) => (id === undefined ? undefined : homes.get(id)?.[kind])).find((node) => node && !used.has(node));
-    if (known) used.add(known);
-    return known ?? { type: 'parallel', id: newTimeId(), fill: 'hold' };
-  };
-  const children = clicks.map(({ started, parts }): TimeNode => {
-    const waits: TimeCondition[] = [{ delay: 'indefinite' }, ...(started ? [] : [{ event: 'onBegin', delay: 0, ...(old.id !== undefined && { node: old.id }) }])];
-    const click = container('click', parts.flatMap((part) => part.effects));
-    return { ...click, start: waits, children: parts.map((part) => ({ ...container('together', part.effects), start: [{ delay: Math.round(part.delay * 1000) / 1000 }], children: part.effects })) };
-  });
-  return { ...old, children };
-}
-
-const emptySequence = (clicked?: string): TimeNode => {
-  if (clicked === undefined) {
-    return { type: 'sequence', id: newTimeId(), nodeType: 'mainSeq', duration: 'indefinite', concurrent: true, previous: [{ event: 'onPrev', delay: 0, target: { slide: true } }], next: [{ event: 'onNext', delay: 0, target: { slide: true } }] };
-  }
-  const click: TimeCondition = { event: 'onClick', delay: 0, target: { shape: clicked } };
-  return { type: 'sequence', id: newTimeId(), nodeType: 'interactiveSeq', restart: 'whenNotActive', fill: 'hold', concurrent: true, start: [click], endSync: { event: 'end', delay: 0, children: 'all' }, next: [click] };
-};
-
-// Writes the effects of a sequence anew. A sequence that is left empty goes, and with the last of them all the timing.
-function rewrite(draft: Draft<Presentation>, path: Path, effects: readonly TimeNode[]): void {
-  const sequence = draft.get<TimeNode>(path)!, timing = path.slice(0, 3), siblings = path.slice(0, -1);
-  if (effects.length) return draft.turn(path, sequenceOf(sequence, effects));
-  if (draft.get<readonly TimeNode[]>(siblings)!.length === 1) draft.set(timing, undefined);
-  else draft.remove(siblings, path.at(-1) as number);
 }
 
 // ---- adding ----
 
 export interface NewAnimation extends EffectOptions {
-  readonly effectClass?: EffectClass;      // default 'entrance'
-  readonly name: string;
+  readonly effect: Effect;                 // one of `EFFECTS`
   readonly trigger?: Trigger;              // default 'click'
   readonly delay?: number;
-  readonly paragraphs?: boolean;           // the text comes paragraph by paragraph, those of deeper levels with the one above
+  readonly pieces?: Pieces;                // a text paragraph by paragraph, a chart by its series, SmartArt by its points
+  readonly letters?: TimeNode['iterate'] | null; // its text comes word by word or letter by letter; null: in one, also if the effect usually is not
   readonly clicked?: Place;                // a shape on the slide: a click on it plays this, whenever that may be
 }
 
-const hasLook = (drawing: Drawing): boolean => drawing.type === 'shape' && ((drawing.fill ? drawing.fill.type !== 'none' : (drawing.style?.fill?.index ?? 0) > 0) || (drawing.line?.fill ? drawing.line.fill.type !== 'none' : (drawing.style?.line?.index ?? 0) > 0));
-
-// Gives the selected drawings an animation, after those that there are. Several play together, the first at the trigger.
-export function addAnimation(document: Presentation, selection: DrawingSelection, choice: NewAnimation): Edit<AnimationSelection> {
-  const { effectClass = 'entrance', name, trigger = 'click', delay = 0, clicked } = choice, draft = new Draft(document), added: TimeNode[] = [];
-  const sheet = selection.drawings[0]?.path.slice(0, 2) ?? [];
-  const shapes = selection.drawings.flatMap(({ path }) => { const drawing = drawingAt(document, path); return drawing && path[0] === sheet[0] && path[1] === sheet[1] ? drawing : []; });
-  if (!shapes.length) return { ops: [], selection: { animations: [] } };
-  const at = [...sheet, 'timing'], builds: Build[] = [];
-  for (const drawing of shapes) {
-    const group = nextGroup(draft.get<Timing>(at), drawing.id);
-    const parts = choice.paragraphs ? paragraphsOf(drawing) : [];
-    // Paragraph by paragraph each of the first level waits for a click, or for the one before if nobody is to click. The
-    // shape itself, if there is anything to see of it, comes with the first.
-    const next = trigger === 'click' ? 'click' : 'after', withShape = parts.length > 0 && hasLook(drawing);
-    const targets: readonly (readonly [TimeTarget, Trigger])[] = parts.length
-      ? [...(withShape ? [[{ shape: drawing.id, background: true }, 'with'] as const] : []), ...parts.map(({ index, level }, i) => [{ shape: drawing.id, paragraphs: [index, index] }, level || !i ? 'with' : next] as const)]
-      : [[{ shape: drawing.id }, 'with']];
-    for (const [target, own] of targets) {
-      const { nodes, preset } = makeEffect(effectClass, name, target, choice), when = added.length ? own : trigger;
-      added.push({ type: 'parallel', id: newTimeId(), fill: 'hold', nodeType: NODE_TYPES[when], preset, group, start: [{ delay }], children: nodes });
-    }
-    if (drawing.type === 'shape' && drawing.text) builds.push({ type: 'text', shape: drawing.id, group, ...(parts.length && { by: 'p' }), ...(hasLook(drawing) && { background: true }) });
-    else if (drawing.type === 'chart') builds.push({ type: 'graphic', shape: drawing.id, group });
+// Gives the selected drawings an animation, after those that there are. Several play together, the first at the trigger. The
+// `fitting` tells how SmartArt that has been edited is drawn now, for its arrows to come with its points.
+export function addAnimation(document: Presentation, selection: DrawingSelection, choice: NewAnimation, fitting?: Fitting): Edit<AnimationSelection> {
+  const { effect, trigger = 'click', delay = 0, clicked, pieces, letters = effect.pieces } = choice, draft = new Draft(document), added: TimeNode[] = [], builds: Build[] = [];
+  const sheet = selection.drawings[0]?.path.slice(0, 2) ?? [], at = [...sheet, 'timing'];
+  for (const { path } of selection.drawings) {
+    const drawing = path[0] === sheet[0] && path[1] === sheet[1] ? drawingAt(document, path) : undefined;
+    if (!drawing) continue;
+    const { nodes, preset } = makeEffect(effect, { shape: drawing.id }, choice, document), group = nextGroup(draft.get<Timing>(at), drawing.id);
+    const whole: TimeNode = {
+      type: 'parallel', id: newTimeId(), fill: nodes.every(({ fill }) => fill === 'remove') ? 'remove' : 'hold', nodeType: NODE_TYPES[added.length ? 'with' : trigger], preset, group, start: [{ delay }], ...effect.whole,
+      ...(letters && drawing.type === 'shape' && drawing.text && { iterate: letters }), children: nodes,
+    };
+    const { effects, build } = inPieces(document, drawing, whole, pieces, shapesFor(document, path, drawing, fitting));
+    added.push(...effects);
+    if (build) builds.push(build);
   }
+  if (!added.length) return { ops: [], selection: { animations: [] } };
   append(draft, at, added, builds, clicked && drawingAt(document, clicked.path)?.id);
   return { ops: compact(document, draft, at), selection: placesOf(draft.document, sheet, new Set(added.map(({ id }) => id))) };
 }
 
-// Puts effects at the end of a sequence: that of the slide, or that which a click on a shape plays.
-function append(draft: Draft<Presentation>, at: Path, effects: readonly TimeNode[], builds: readonly Build[], clicked?: string): void {
-  if (!draft.get<Timing>(at)?.root) draft.patch(at, { root: rootWith({ ...emptySequence(clicked), children: [] }) });
-  const wanted = (node: TimeNode): boolean => (clicked === undefined ? node.nodeType === 'mainSeq' : node.nodeType === 'interactiveSeq' && node.start?.[0]?.target?.shape === clicked);
-  const parts = [...at, 'root', 'children'];
-  if (!draft.get<readonly TimeNode[]>(parts)?.some(wanted)) {
-    const there = draft.get<readonly TimeNode[]>(parts);
-    if (there) draft.insert(parts, clicked === undefined ? 0 : there.length, [emptySequence(clicked)]);
-    else draft.set(parts, [emptySequence(clicked)]);
+// An effect on a whole drawing, for its pieces. The first plays when the whole would have; each further step waits for a click,
+// or for the one before it if nobody is to click.
+export function inPieces(document: Presentation, drawing: Drawing, whole: TimeNode, pieces: Pieces | undefined, drawn?: readonly Drawing[]): { readonly effects: readonly TimeNode[]; readonly build?: Build } {
+  const { id: shape } = drawing, group = whole.group ?? 0, taken = pieces && piecesOf(document, drawing, pieces, drawn), trigger = triggerOf(whole), own = (build: Pick<Build, 'type'> & Partial<Build>): Build => ({ shape, group, ...build });
+  if (!taken) {
+    const build = drawing.type === 'shape' && drawing.text ? own({ type: 'text', ...(hasLook(drawing) && { background: true }) }) : drawing.type === 'chart' || drawing.type === 'diagram' ? own({ type: 'graphic' }) : undefined;
+    return { effects: [retargeted(whole, { shape })], ...(build && { build }) };
   }
-  const index = draft.get<readonly TimeNode[]>(parts)!.findIndex(wanted), sequence = [...parts, index];
-  rewrite(draft, sequence, [...effectsIn(draft.get<TimeNode>(sequence)!, sequence).map(({ node }) => node), ...effects]);
-  const old = draft.get<readonly Build[]>([...at, 'builds']);
-  if (old) draft.insert([...at, 'builds'], old.length, builds);
-  else if (builds.length) draft.set([...at, 'builds'], builds);
+  const waits = pieces?.after === undefined ? (trigger === 'click' ? 'click' : 'after') : 'after';
+  const effects = taken.steps.flatMap((targets, step) => targets.map((target, i): TimeNode => {
+    const { iterate, ...node } = copyOfNode(retargeted(whole, target)), isLater = step > 0 && i === 0;
+    return {
+      ...node, ...(iterate && !target.background && { iterate }), nodeType: NODE_TYPES[i ? 'with' : isLater ? waits : trigger],
+      ...(isLater && pieces?.after !== undefined && { start: [{ ...node.start?.[0], delay: pieces.after }] }),
+    };
+  }));
+  return { effects, build: own(taken.build) };
 }
 
-const rootWith = (child: TimeNode): TimeNode => ({ type: 'parallel', id: newTimeId(), nodeType: 'tmRoot', duration: 'indefinite', restart: 'never', children: [child] });
+export function shapesFor(document: Presentation, path: Path, drawing: Drawing, fitting: Fitting | undefined): readonly Drawing[] | undefined {
+  const sheet = fitting?.diagram && drawing.type === 'diagram' ? sheetAt(document, path) : undefined;
+  return sheet && fitting!.diagram!(drawing as DiagramFrame, sheet);
+}
+
+const retargeted = (node: TimeNode, target: TimeTarget): TimeNode => {
+  const { children, followers } = node, all = (nodes: readonly TimeNode[]): TimeNode[] => nodes.map((one) => retargeted(one, target));
+  return { ...node, ...(node.target && { target }), ...(children && { children: all(children) }), ...(followers && { followers: all(followers) }) };
+};
 
 // Videos and sounds have a part of their own beside the sequences, which waits for whatever plays them.
 export function addPlayer(draft: Draft<Presentation>, sheet: Path, player: TimeNode): void {
@@ -195,31 +133,33 @@ export function copyAnimations(draft: Draft<Presentation>, sheet: Path, from: Ti
   for (const node of from?.root?.children ?? []) if ((node.type === 'video' || node.type === 'audio') && ids.has(node.target?.shape ?? '')) addPlayer(draft, sheet, copyOfNode(node, ids, undefined));
 }
 
-// Gives the selected drawings the animations of another on the same slide, instead of what they have.
-export function paintAnimations(document: Presentation, from: Place, selection: DrawingSelection): Edit<AnimationSelection> {
-  const sheet = sheetOfDrawing(from.path), model = drawingAt(document, from.path), draft = new Draft(document);
-  const ids = selection.drawings.flatMap(({ path }) => { const id = drawingAt(document, path)?.id; return sheet && id !== undefined && id !== model?.id && sheetOfDrawing(path)?.join('/') === sheet.join('/') ? id : []; });
-  if (!sheet || !model || !ids.length) return { ops: [], selection: { animations: [] } };
-  const timing = draft.get<Timing>([...sheet, 'timing']), old = animationsOf(document, sheet).filter(({ shape }) => shape !== undefined && ids.includes(shape));
-  if (old.length) draft.add(...removeAnimations(document, { animations: old.map(({ path }) => ({ path })) }).ops);
-  for (const id of ids) copyAnimations(draft, sheet, withoutPlayers(timing), new Map([[model.id, id]]));
-  return { ops: draft.ops, selection: { animations: animationsOf(draft.document, sheet).filter(({ shape }) => shape !== undefined && ids.includes(shape)).map(({ path }) => ({ path })) } };
-}
-const withoutPlayers = (timing: Timing | undefined): Timing | undefined =>
-  timing?.root?.children && { ...timing, root: { ...timing.root, children: timing.root.children.filter(({ type }) => type !== 'video' && type !== 'audio') } };
+// What was made of one animation: all of a group that does the same.
+const keyOf = (node: TimeNode): string => [targetOf(node)?.shape, node.group ?? (targetOf(node)?.paragraphs ? '' : node.id), node.preset?.class, node.preset?.id].join(' ');
 
-// With names of its own for its parts, so that what waits for one of them waits for that in the copy.
-function copyOfNode(node: TimeNode, shapes: ReadonlyMap<string, string>, group: number | undefined): TimeNode {
-  const names = new Map<string, string>();
-  const name = ({ id, children }: TimeNode): void => { if (id !== undefined) names.set(id, newTimeId()); children?.forEach(name); };
-  name(node);
-  const target = (of: TimeTarget): TimeTarget => ({ ...of, ...(of.shape !== undefined && { shape: shapes.get(of.shape) ?? of.shape }) });
-  const waits = (all: readonly TimeCondition[]): TimeCondition[] => all.map((one) => ({ ...one, ...(one.target && { target: target(one.target) }), ...(one.node !== undefined && { node: names.get(one.node) ?? one.node }) }));
-  const copy = (of: TimeNode): TimeNode => ({
-    ...of, ...(of.id !== undefined && { id: names.get(of.id)! }), ...(of.target && { target: target(of.target) }), ...(of.start && { start: waits(of.start) }), ...(of.end && { end: waits(of.end) }),
-    ...(of.children && { children: of.children.map(copy) }), ...(of.followers && { followers: of.followers.map(copy) }),
-  });
-  return { ...copy(node), ...(group !== undefined && { group }) };
+// Gives the selected drawings the animations of another on the same slide, instead of what they have. One that comes piece by
+// piece does so by the pieces of each: a text by its own paragraphs; and in one if it has no such pieces.
+export function paintAnimations(document: Presentation, from: Place, selection: DrawingSelection, fitting?: Fitting): Edit<AnimationSelection> {
+  const sheet = sheetOfDrawing(from.path), model = drawingAt(document, from.path), draft = new Draft(document);
+  const targets = selection.drawings.flatMap(({ path }) => { const drawing = drawingAt(document, path); return sheet && drawing && drawing.id !== model?.id && sheetOfDrawing(path)?.join('/') === sheet.join('/') ? { path, drawing } : []; });
+  if (!sheet || !model || !targets.length) return { ops: [], selection: { animations: [] } };
+  const at = [...sheet, 'timing'], timing = draft.get<Timing>(at), isTheirs = ({ shape }: Animation): boolean => targets.some(({ drawing }) => drawing.id === shape), old = animationsOf(document, sheet).filter(isTheirs);
+  if (old.length) draft.add(...removeAnimations(document, { animations: old.map(({ path }) => ({ path })) }).ops);
+  for (const { path, drawing } of targets) {
+    const drawn = shapesFor(document, path, drawing, fitting), groups = new Map<number | undefined, number>();
+    for (const { node: sequence } of sequencesIn(timing, [])) {
+      const clicked = sequence.nodeType === 'interactiveSeq' ? sequence.start?.[0]?.target?.shape : undefined, done = new Set<string>();
+      for (const { node } of effectsIn(sequence, [])) {
+        const key = keyOf(node);
+        if (targetOf(node)?.shape !== model.id || done.has(key)) continue;
+        done.add(key);
+        const known = groups.get(node.group), group = known ?? nextGroup(draft.get<Timing>(at), drawing.id) + groups.size, build = timing!.builds?.find((one) => one.shape === model.id && one.group === node.group);
+        groups.set(node.group, group);
+        const made = inPieces(document, drawing, copyOfNode(node, undefined, group), build && piecesIn(build), drawn);
+        append(draft, at, made.effects, made.build && known === undefined ? [made.build] : [], clicked === model.id ? drawing.id : clicked);
+      }
+    }
+  }
+  return { ops: draft.ops, selection: { animations: animationsOf(draft.document, sheet).filter(isTheirs).map(({ path }) => ({ path })) } };
 }
 
 // If there was no timing at all, it comes in as one thing.
@@ -227,11 +167,6 @@ const compact = (document: Presentation, draft: Draft<Presentation>, at: Path) =
 
 const placesOf = (document: Presentation, sheet: Path, ids: ReadonlySet<string | undefined>): AnimationSelection =>
   ({ animations: animationsOf(document, sheet).filter(({ node }) => ids.has(node.id)).map(({ path }) => ({ path })) });
-
-const nextGroup = (timing: Timing | undefined, shape: string): number => Math.max(-1, ...(timing?.builds ?? []).filter((build) => build.shape === shape).map(({ group }) => group)) + 1;
-
-const paragraphsOf = (drawing: Drawing): { readonly index: number; readonly level: number }[] =>
-  (drawing.type === 'shape' ? drawing.text?.blocks ?? [] : []).filter(isParagraph).flatMap(({ content, props }, index) => (content.length ? { index, level: props.level ?? 0 } : []));
 
 // ---- changing ----
 
@@ -258,20 +193,6 @@ export function removeAnimations(document: Presentation, selection: AnimationSel
   return { ops: draft.ops, selection: { animations: [] } };
 }
 
-// Builds that no effect belongs to any more.
-function dropBuilds(draft: Draft<Presentation>, at: Path): void {
-  const timing = draft.get<Timing>(at), used = new Set<string>();
-  if (!timing?.builds) return;
-  const look = (node: TimeNode): void => {
-    if (node.group !== undefined) used.add(`${targetOf(node)?.shape} ${node.group}`);
-    node.children?.forEach(look);
-  };
-  if (timing.root) look(timing.root);
-  const kept = timing.builds.filter(({ shape, group }) => used.has(`${shape} ${group}`));
-  if (kept.length) draft.become([...at, 'builds'], kept);
-  else draft.set([...at, 'builds'], undefined);
-}
-
 // Moves them, together, before the one that is at `to` in the list of their sequence.
 export function moveAnimations(document: Presentation, selection: AnimationSelection, to: number): Edit<AnimationSelection> {
   const draft = new Draft(document), [first] = bySequence(document, selection).slice(-1);
@@ -281,13 +202,16 @@ export function moveAnimations(document: Presentation, selection: AnimationSelec
   return { ops: draft.ops, selection: draft.ops.length ? placesOf(draft.document, path.slice(0, 2), new Set(moved.map(({ id }) => id))) : selection };
 }
 
-export interface AnimationChange {
+export interface AnimationChange extends EffectOptions {
   readonly trigger?: Trigger;
   readonly delay?: number;
-  readonly duration?: number;
   readonly repeat?: number | 'indefinite';
   readonly rewind?: boolean;               // goes back to how it was before
-  readonly direction?: string;
+  readonly letters?: TimeNode['iterate'] | null; // text comes word by word or letter by letter, or, with null, in one
+  readonly smooth?: { readonly start?: number; readonly end?: number }; // the shares of its time in which it gets going and comes to rest
+  readonly andBack?: boolean;              // to its end and back again
+  readonly afterwards?: 'nothing' | 'hide' | 'hideAtClick' | { readonly color: Color }; // once it is over: gone, gone at the next click, dimmed
+  readonly effect?: Effect;                // another one; or the same, for `direction` and `value` to be others
 }
 
 export function setAnimations(document: Presentation, selection: AnimationSelection, change: AnimationChange): Edit<AnimationSelection> {
@@ -295,106 +219,69 @@ export function setAnimations(document: Presentation, selection: AnimationSelect
   let sheet: Path = [];
   for (const { path, effects, chosen } of bySequence(document, selection)) {
     sheet = path.slice(0, 2);
-    rewrite(draft, path, effects.map((effect) => { if (!chosen.has(effect)) return effect; ids.add(effect.id); return changed(effect, change); }));
+    rewrite(draft, path, effects.map((effect) => { if (!chosen.has(effect)) return effect; ids.add(effect.id); return changed(effect, change, document); }));
   }
   return { ops: draft.ops, selection: draft.ops.length && !ids.has(undefined) ? placesOf(draft.document, sheet, ids) : selection };
 }
 
-function changed(node: TimeNode, { trigger, delay, duration, repeat, rewind, direction }: AnimationChange): TimeNode {
+function changed(node: TimeNode, change: AnimationChange, slide: Presentation): TimeNode {
+  const { trigger, delay, duration, repeat, rewind, letters, smooth, andBack, afterwards, effect } = change, target = targetOf(node);
   let next = node;
   if (trigger) next = { ...next, nodeType: NODE_TYPES[trigger] };
   if (delay !== undefined) next = { ...next, start: [{ ...next.start?.[0], delay: Math.max(0, delay) }] };
-  if (repeat !== undefined) { const { repeat: _, ...rest } = next; next = repeat === 1 ? rest : { ...rest, repeat }; }
+  if (repeat !== undefined) next = without(next, 'repeat', repeat === 1 ? undefined : repeat);
   if (rewind !== undefined) next = { ...next, fill: rewind ? 'remove' : 'hold' };
-  const known = effectOf(next), target = targetOf(next);
-  if (direction !== undefined && known?.name && target) {
-    const { nodes, preset } = makeEffect(known.effectClass, known.name, target, { duration: once(next), direction });
+  if (letters !== undefined && !target?.background) next = without(next, 'iterate', letters ?? undefined);
+  if (effect && target) {
+    const isSame = node.preset?.id === effect.id && node.preset.class === CLASSES[effect.class], long = once(node);
+    const { nodes, preset } = makeEffect(effect, target, { ...change, duration: duration ?? (isSame && long ? long : effect.duration) }, slide);
+    if (!isSame) next = without(without(next, 'accelerate', effect.whole?.accelerate), 'decelerate', effect.whole?.decelerate);
     next = { ...next, preset, children: nodes };
   }
-  const long = once(next);
-  return duration !== undefined && duration > 0 && long > 0.001 ? { ...next, children: (next.children ?? []).map((child) => stretched(child, duration / long)) } : next;
+  if (smooth) next = without(without(next, 'accelerate', smooth.start || undefined), 'decelerate', smooth.end || undefined);
+  if (andBack !== undefined) next = without(next, 'autoReverse', andBack || undefined);
+  if (afterwards !== undefined && target) next = without(next, 'followers', followersFor(afterwards, target, next.followers));
+  const now = once(next);
+  return duration !== undefined && duration > 0 && now > 0.001 ? { ...next, children: (next.children ?? []).map((child) => stretched(child, duration / now)) } : next;
 }
 
-// Takes that many times as long. What happens in a moment goes on doing so, at its time.
-function stretched(node: TimeNode, by: number): TimeNode {
-  const round = (seconds: number): number => Math.round(seconds * 1000) / 1000, moment = node.duration === 0.001;
-  const delay = node.start?.[0]?.delay, later = typeof delay === 'number' && delay > 0;
-  return {
-    ...node, ...(typeof node.duration === 'number' && !moment && { duration: round(node.duration * by) }),
-    ...(later && { start: [{ ...node.start![0], delay: moment ? Math.max(0, round((delay + 0.001) * by - 0.001)) : round(delay * by) }] }),
-    ...(node.children && { children: node.children.map((child) => stretched(child, by)) }),
-  };
+function without<K extends keyof TimeNode>(node: TimeNode, key: K, value: TimeNode[K] | undefined): TimeNode {
+  const { [key]: _, ...rest } = node;
+  return (value === undefined ? rest : { ...rest, [key]: value }) as TimeNode;
 }
 
-// ---- when shapes go ----
-
-// Whatever is said about these shapes in a slide's animations and comments goes, too.
-export function forgetShapes(draft: Draft<Presentation>, sheet: Path, gone: ReadonlySet<string>): void {
-  const at = [...sheet, 'timing'], timing = draft.get<Timing>(at);
-  if (timing?.root) {
-    const about = ({ target }: { readonly target?: TimeTarget }): boolean => target?.shape !== undefined && gone.has(target.shape);
-    const isGone = (node: TimeNode): boolean => about(node) || [...node.start ?? [], ...node.next ?? []].some(about);
-    const without = (node: TimeNode): TimeNode | undefined => {
-      if (isGone(node)) return undefined;
-      if (!node.children) return node;
-      const children = node.children.flatMap((child) => without(child) ?? []);
-      return !children.length && node.children.length ? undefined : children.length === node.children.length && children.every((child, i) => child === node.children![i]) ? node : { ...node, children };
-    };
-    for (const { path, node } of sequencesIn(timing, at).reverse()) {
-      const effects = effectsIn(node, path).map((effect) => effect.node), kept = isGone(node) ? [] : effects.flatMap((effect) => without(effect) ?? []);
-      if (kept.length !== effects.length || kept.some((effect, i) => effect !== effects[i])) rewrite(draft, path, kept);
-    }
-    // Sounds and videos stand beside the sequences.
-    const root = draft.get<TimeNode>([...at, 'root']), rest = root && without(root);
-    if (root && !rest) draft.set(at, undefined);
-    else if (rest && rest !== root) draft.turn([...at, 'root'], rest);
-    dropBuilds(draft, at);
-  }
-  for (const [i, comment] of (draft.get<Presentation['slides'][number]['comments']>([...sheet, 'comments']) ?? []).entries()) {
-    if (comment.shape !== undefined && gone.has(comment.shape)) draft.patch([...sheet, 'comments', i], { shape: undefined, characters: undefined });
-  }
+// Sounds stay when it is said what is to become of the shape.
+function followersFor(afterwards: NonNullable<AnimationChange['afterwards']>, target: TimeTarget, old: readonly TimeNode[] = []): readonly TimeNode[] | undefined {
+  const rest = old.filter(({ afterEffect }) => !afterEffect), common = { duration: 0.001, fill: 'hold', target, follows: afterwards === 'hide' ? 'sameClick' : 'nextClick', afterEffect: true } as const;
+  const own: TimeNode | undefined = afterwards === 'nothing' ? undefined
+    : typeof afterwards === 'object' ? { ...common, type: 'color', colorSpace: 'rgb', attribute: ['ppt_c'], to: afterwards } : { ...common, type: 'set', attribute: ['style.visibility'], to: 'hidden' };
+  const all = own ? [...rest, own] : rest;
+  return all.length ? all : undefined;
 }
 
-export const idsIn = (drawings: readonly Drawing[]): Set<string> => new Set(Array.from(everyDrawing(drawings), ({ id }) => id));
-export const sheetOfDrawing = (path: Path): Path | undefined => (slotOf(path) ? path.slice(0, path[0] === 'slides' && path[2] === 'notes' ? 3 : path[0] === 'notesMaster' || path[0] === 'handoutMaster' ? 1 : 2) : undefined);
-
-// ---- when others have been at it too ----
-
-const isMain = ({ nodeType }: TimeNode): boolean => nodeType === 'mainSeq';
-
-// What does not go together in the animations of a sheet with these shapes.
-export function* faultsOfTiming({ root, builds = [] }: Timing, ids: ReadonlySet<string>): Generator<string> {
-  for (const id of namedIn(root, builds)) if (!ids.has(id)) yield `an animation is for the shape ${id}, which is not there`;
-  const children = root?.children ?? [];
-  if (children.filter(isMain).length > 1) yield 'there are two main sequences of animations';
-  for (const sequence of children.filter(isSequence)) {
-    if (!sequence.children?.length || sequence.children.some((click) => !click.children?.length || click.children.some((together) => !together.children?.length))) yield 'a click plays nothing';
+// Takes what the selected animations are on into other pieces, or puts it together again: `null`. Goes for all of what was
+// taken apart at once, of which one needs to be selected.
+export function setPieces(document: Presentation, selection: AnimationSelection, pieces: Pieces | null, fitting?: Fitting): Edit<AnimationSelection> {
+  const draft = new Draft(document), ids = new Set<string | undefined>();
+  let sheet: Path = [];
+  for (const { path, effects, chosen } of bySequence(document, selection)) {
+    sheet = path.slice(0, 2);
+    const done = new Set<string>(), keys = new Set([...chosen].map(keyOf)), builds = new Map<string, Build>();
+    const shapes = draft.get<readonly Drawing[]>([...sheet, 'shapes']) ?? [];
+    const next = effects.flatMap((effect): readonly TimeNode[] => {
+      const key = keyOf(effect), drawing = keys.has(key) ? shapes.find(({ id }) => id === targetOf(effect)?.shape) : undefined;
+      if (!drawing) return [effect];
+      if (done.has(key)) return [];
+      done.add(key);
+      // One that is for the text says more of how it comes than the one for the shape around it.
+      const all = effects.filter((other) => keyOf(other) === key), model = all.find(({ iterate }) => iterate) ?? effect, made = inPieces(document, drawing, { ...model, nodeType: effect.nodeType!, start: effect.start! }, pieces ?? undefined, shapesFor(document, [...sheet, 'shapes'], drawing, fitting));
+      if (made.build) builds.set(`${made.build.shape} ${made.build.group}`, made.build);
+      for (const { id } of made.effects) ids.add(id);
+      return made.effects;
+    });
+    rewrite(draft, path, next);
+    const at = [...sheet, 'timing', 'builds'], old = draft.get<readonly Build[]>(at) ?? [];
+    if (old.length || builds.size) draft.become(at, [...old.map((build) => { const key = `${build.shape} ${build.group}`, own = builds.get(key); builds.delete(key); return own ?? build; }), ...builds.values()]);
   }
-}
-
-function namedIn(root: TimeNode | undefined, builds: readonly Build[]): Set<string> {
-  const found = new Set(builds.map(({ shape }) => shape));
-  const add = ({ target }: { readonly target?: TimeTarget }): void => { if (target?.shape !== undefined) found.add(target.shape); };
-  const look = (node: TimeNode): void => {
-    for (const one of [node, ...node.start ?? [], ...node.end ?? [], ...node.next ?? [], ...node.previous ?? []]) add(one);
-    for (const inner of [...node.children ?? [], ...node.followers ?? []]) look(inner);
-  };
-  if (root) look(root);
-  return found;
-}
-
-export function repairTiming(draft: Draft<Presentation>, sheet: Path, ids: ReadonlySet<string>): void {
-  const at = [...sheet, 'timing'], timing = draft.get<Timing>(at);
-  if (!timing || faultsOfTiming(timing, ids).next().done) return;
-  forgetShapes(draft, sheet, new Set([...namedIn(timing.root, timing.builds ?? [])].filter((id) => !ids.has(id))));
-  const main = sequencesIn(draft.get<Timing>(at), at).filter(({ node }) => isMain(node)), [first, ...more] = main;
-  if (first && more.length) {
-    const all = main.flatMap(({ node, path }) => effectsIn(node, path).map((effect) => effect.node));
-    for (const { path } of more.reverse()) draft.remove(path.slice(0, -1), path.at(-1) as number);
-    rewrite(draft, first.path, all);
-  }
-  for (const { path, node } of sequencesIn(draft.get<Timing>(at), at).reverse()) {
-    if (!faultsOfTiming({ root: { type: 'parallel', children: [node] } }, namedIn(node, [])).next().done) rewrite(draft, path, effectsIn(node, path).map((effect) => effect.node));
-  }
-  dropBuilds(draft, at);
+  return { ops: draft.ops, selection: ids.size ? placesOf(draft.document, sheet, ids) : selection };
 }

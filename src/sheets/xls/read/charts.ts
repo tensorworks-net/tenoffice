@@ -1,4 +1,5 @@
 // The stream of records that is a chart, in a sheet or as a sheet of its own.
+import { savedByNewer } from '../../../core/ole/chart/newer.ts';
 import { ChartReader, type SizedChart } from '../../../core/ole/chart/read.ts';
 import { isBof, RECORD, type Records } from '../../../core/ole/biff/records.ts';
 import { attempt, type Context } from './context.ts';
@@ -18,7 +19,9 @@ export function readChart(
   records: Records, context: Context, needs: ChartNeeds, other?: (records: Records) => void,
 ): SizedChart | undefined {
   const { font, code, pictures, palette, formula } = needs, scheme = artColor(palette);
-  const reader = new ChartReader(context, { font, code, formula, cells: cellsOf, art: { pictures, scheme } });
+  const reader = new ChartReader(context, {
+    font, code, formula, cells: cellsOf, art: { pictures, scheme }, isNewer: savedByNewer(records),
+  });
   const drawings = drawingReader(context, needs, formula, () => undefined);
   while (records.move() && records.type !== RECORD.EOF) {
     if (isBof(records.number)) records.leave();

@@ -251,8 +251,7 @@ export class LinkReader {
     else if (path === '\x04') this.#targets.push({ book: OWN, first: -2, last: -2 });
     else if (program) {
       this.#targets.push({ book: this.#outer('program', program.join('|'), [], { kind: 'dde' }), first: -2, last: -2 });
-    } 
-    else {
+    } else {
       // A workbook from before Excel 5 is one sheet, which now goes by the name of the file
       const { target, sheet = biff < 5 ? baseName(target) : '' } = readPath(path);
       const at = this.#externals.findIndex((book) => book.target === target && !book.kind), found = this.#externals[at];

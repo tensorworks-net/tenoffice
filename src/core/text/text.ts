@@ -122,7 +122,7 @@ export function embedAt(text: RichText, offset: number): Embed | undefined {
   if (!isParagraph(block)) return at.offset === 0 ? block : undefined;
   let start = 0;
   for (const inline of block.content) {
-    if (start === at.offset) return inline.embed;
+    if (start === at.offset && inline.text !== '') return inline.embed;
     start += inlineLength(inline);
     if (start > at.offset) return undefined;
   }

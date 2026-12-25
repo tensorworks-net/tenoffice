@@ -11,6 +11,7 @@ import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { gzipSync } from 'node:zlib';
 import { build } from 'esbuild';
+import type { Page } from 'playwright';
 import { isBrowser, openBrowser } from '../tools/browser.ts';
 import { LAB } from '../tools/corpus/source.ts';
 import { sample } from '../tools/compare/sample.ts';
@@ -41,12 +42,15 @@ interface Outcome {
 }
 
 const weight = (): number => [...loaded].reduce((sum, name) => sum + gzipSync(scripts.get(name)!).length, 0);
-const browser = await openBrowser(name);
-let failed = false;
-try {
+let browser = await openBrowser(name), failed = false;
+async function newPage(): Promise<Page> {
   const page = await browser.newPage({ viewport: { width: 1500, height: 1200 } });
   page.on('pageerror', (error) => { failed = true; console.log('error in the page:', error.stack ?? error.message); });
   page.on('console', (message) => { if (message.type() !== 'log') console.log(`console ${message.type()}:`, message.text()); });
+  return page;
+}
+try {
+  let page = await newPage();
   const open = async (app: string, { path, format }: { readonly path: string; readonly format: string }): Promise<Outcome> => {
     const url = `/${encodeURIComponent(app)}.${format}`;
     files.set(url, await readFile(join(LAB, 'corpus', path)));
@@ -67,6 +71,11 @@ try {
       for (const document of documents) {
         let outcome;
         try { outcome = await open(app, document); } catch (error) { outcome = { isWrong: true, result: { failed: String(error) } }; }
+        if (outcome.result.failed) {       // it may be busy for good, or gone
+          await browser.close();
+          browser = await openBrowser(name);
+          page = await newPage();
+        }
         if (outcome.isWrong) {
           const { failed: error, ...rest } = outcome.result, what = error ? String(error).split('\n')[0]! : JSON.stringify(Object.fromEntries(Object.entries(rest).filter(([, value]) => value === false || typeof value === 'string')));
           wrong.set(what, [...(wrong.get(what) ?? []), document.path]);

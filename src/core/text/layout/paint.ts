@@ -2,7 +2,7 @@
 import type { FontMetrics } from '../../fonts/fonts.ts';
 import { rectPath, translation, type Item, type Paint, type PathCommand, type Rect, type Scene,
   type Stroke } from '../../paint/scene.ts';
-import type { Fragment, Line, ParagraphLayout, TextStyle } from '../layout.ts';
+import type { Fragment, FragmentPart, Line, ParagraphLayout, TextStyle } from '../layout.ts';
 import type { UnderlineStyle } from '../properties.ts';
 import { familyFor, graphemes } from './characters.ts';
 
@@ -98,7 +98,8 @@ function content(fragment: Fragment, line: Line, x: number, y: number, fill = fr
     ...(style.language && { language: style.language }),
     ...(kind === 'text' && fragment.start === fragment.end && { means: '\u00ad' }), // a hyphen because the line ends
   } as const;
-  const items: Item[] = fragment.upright ? upright(fragment, common, left, y)
+  const items: Item[] = fragment.parts ? together(fragment, fragment.parts, common, left, y)
+    : fragment.upright ? upright(fragment, common, left, y)
     : [{
       ...common, x: left, y: baseline, text, ...(fragment.rtl && { rtl: true }),
       ...(isPiled(fragment) ? { width: -fragment.spacing! } : { width, ...(fragment.spacing && { spacing: fragment.spacing }) }),
@@ -121,6 +122,13 @@ function upright(fragment: Fragment, common: Pick<Extract<Item, { type: 'text' }
       items: [{ ...common, text, x: -width / 2, y: (ascent - descent) / 2, width }],
     };
   });
+}
+
+// Letters that take one place, each part of them where it belongs.
+function together(fragment: Fragment, parts: readonly FragmentPart[], common: Pick<Extract<Item, { type: 'text' }>, 'type' | 'font' | 'fill'>, left: number, y: number): Item[] {
+  const at = (x: number, y: number): Item[] => parts.map(({ text, font, x: across, raise, width }) => ({ ...common, text, font, x: x + across, y: y - raise, width }));
+  if (!fragment.upright) return at(left, y + fragment.baseline);
+  return [{ type: 'group', transform: [0, -1, 1, 0, left + fragment.width / 2, y + fragment.y + fragment.height / 2], items: at(0, 0) }];
 }
 
 // Effects are about what one sees: letters that do not go below their line are mirrored at the line, and do not leave room.

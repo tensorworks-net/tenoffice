@@ -1,4 +1,5 @@
 import { expect, test } from 'vitest';
+import { LIMITS, setLimits } from '../limits.ts';
 import { crc32 } from '../package/checksum.ts';
 import { zlib } from '../package/deflate.ts';
 import { decodePng, encodePng, readPng } from './png.ts';
@@ -43,4 +44,19 @@ test('interlaced pictures come out in order', () => {
 
 test('sizes that cannot be are refused', () => {
   expect(() => decodePng(png(1 << 20, 1 << 20, 8, 0, [0]))).toThrow(RangeError);
+});
+
+test('of a picture that is cut off, the rows that are there are shown', () => {
+  const whole = encodePng(raster(16, 400, (x, y) => [(x * y * 37) % 256, (x * 91) ^ y, y % 251, 255])), { data } = decodePng(whole.subarray(0, whole.length >> 1)), { data: all } = decodePng(whole);
+  const lines = Array.from({ length: 400 }, (_, y) => data.subarray(y * 64, y * 64 + 64)), there = lines.findIndex((line) => line.every((byte) => byte === 0));
+  expect(there).toBeGreaterThan(20);
+  expect(there).toBeLessThan(300);
+  expect(data.subarray(0, there * 64)).toEqual(all.subarray(0, there * 64));
+  expect(data.subarray(there * 64).every((byte) => byte === 0)).toBe(true);
+});
+
+test('more data than there are pixels is not unpacked', () => {
+  const rows = new Uint8Array(2 ** 24), small = big(u8(137, 80, 78, 71, 13, 10, 26, 10), chunk('IHDR', u32(1, 1), u8(8, 0, 0, 0, 0)), chunk('IDAT', zlib(rows)));
+  setLimits({ unpacked: 1000 });
+  try { expect(decodePng(small).data).toEqual(Uint8Array.of(0, 0, 0, 255)); } finally { setLimits(LIMITS); }
 });

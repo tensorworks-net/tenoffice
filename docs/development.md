@@ -27,7 +27,13 @@ Node, Vitest and Bun run the TypeScript sources as they are, so there is no buil
   picture of a page, theirs, ours and both on top of each other. "As good as the same" are documents with every word
   within a point of its place and nothing on the first pages that the other picture does not have ("strange"); "clearly
   wrong" those that crash, lack a tenth of the words, have half of them on other lines, or whose pages show
-  things that are not there in the other at all, or in another color.
+  things that are not there in the other at all, or in another color. Where a word is means where its letters begin on the
+  line they stand on. Sheets are laid out with the rows and columns that LibreOffice prints, which are not quite those of
+  Excel.
+- **At random** (`*.fuzz.test.ts`): `FUZZ=2000 SEED=1` for more sessions, or for one again, on the server (`./dev bash -c "FUZZ=2000 npx
+  vitest run src/core/edit/network.fuzz.test.ts"`, or with `./dev long`).
+- **In browsers** (`test/*.browser.ts`, `./dev node test/equations.browser.ts`): clicking, typing and dragging in Chromium;
+  `--pictures <directory>` to look at.
 - A bug found in a real file gets a small test beside the code that fails without the fix. Files from the corpus do not
   go in the repository.
 

@@ -3,6 +3,7 @@
 import { entryOf } from '../../core/entries.ts';
 import { html } from '../../core/html/write.ts';
 import { symbolText } from '../../core/fonts/symbols.ts';
+import { safeLink } from '../../core/links.ts';
 import { toMathML } from '../../core/math/mathml/index.ts';
 import { isElement, parseXml, type XmlElement, type XmlNode } from '../../core/package/xml.ts';
 import type { CharacterProps, Hyperlink, Revision } from '../../core/text/properties.ts';
@@ -78,7 +79,7 @@ export class InlineWriter {
       const href = link.url === undefined ? `#${link.anchor ?? ''}` : link.url + (link.anchor ? `#${link.anchor}` : '');
       // Browsers have a color of their own for links, and a line below.
       const look: Css = isPlain || isDrawing ? {} : { ...(color !== undefined && color !== '#0000ff' ? { color } : color === undefined ? { color: around['color'] ?? '#000000' } : {}), ...(!isUnderlined && { 'text-decoration': 'none' }) };
-      if (href !== '#') result.push(wrapper('a', { href, ...(link.tooltip && { title: link.tooltip }), ...(link.target && { target: link.target, ...(link.target === '_blank' && { rel: 'noopener' }) }), ...styled(look) }));
+      if (href !== '#' && safeLink(href) !== undefined) result.push(wrapper('a', { href, ...(link.tooltip && { title: link.tooltip }), ...(link.target && { target: link.target, ...(link.target === '_blank' && { rel: 'noopener' }) }), ...styled(look) }));
     }
     for (const [tag, change] of [['ins', own.inserted ?? own.movedTo], ['del', own.deleted ?? own.movedFrom]] as const) if (change) result.push(wrapper(tag, revisionOf(change)));
     if (isDrawing) return result;

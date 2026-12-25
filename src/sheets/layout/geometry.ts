@@ -9,6 +9,7 @@ import type { Stretches } from '../stretches.ts';
 import { type Axis, axisOf } from './axis.ts';
 import { looksOf } from './look.ts';
 import { memoize } from './memo.ts';
+import { type CellRules, cellRulesOf } from './cell-rules.ts';
 import { type Digit, digitOfUnit, type Paper, PIXEL, usualColumnPixels, widthToPoints } from './sizes.ts';
 
 export interface SheetGeometry {
@@ -21,7 +22,8 @@ export interface SheetGeometry {
 
 // What a sheet's columns measure if it does not say.
 const usualWidth = ({ defaults = {} }: Pick<Sheet, 'defaults'>, digit: Digit): number =>
-  (defaults.columnWidth === undefined ? usualColumnPixels(digit.pixels, defaults.baseColumnWidth) * digit.points : widthToPoints(defaults.columnWidth, digit));
+  (defaults.columnWidth === undefined ? usualColumnPixels(digit.pixels, defaults.baseColumnWidth) * digit.points
+    : widthToPoints(defaults.columnWidth, digit));
 
 const NO_DEFAULTS: NonNullable<Sheet['defaults']> = {};
 
@@ -41,9 +43,9 @@ const rowsOf = memoize((infos: Stretches<RowInfo>, defaults: NonNullable<Sheet['
 });
 
 // Whether a row's height follows its text.
-export const isAutomatic = ({ grid, defaults }: Pick<Sheet, 'grid' | 'defaults'>, row: number): boolean => {
+export const isAutomatic = ({ grid, defaults }: Pick<Sheet, 'grid' | 'defaults'>, row: number, { measuresAgain }: CellRules): boolean => {
   const info = grid.row(row);
-  return info ? info.height === undefined && !info.hidden : !defaults?.zeroHeight;
+  return info ? !info.hidden && (info.height === undefined || (measuresAgain && !info.custom)) : !defaults?.zeroHeight;
 };
 
 // The last geometry of each sheet of a workbook, by its id, for what was measured to be known after an edit.
@@ -52,12 +54,18 @@ const latest = memoize((_styles: Workbook['styles'], _fonts: Fonts) => new Map<s
 export const geometryOf = (workbook: Workbook, sheet: Sheet, fonts: Fonts): SheetGeometry => {
   const { digit: usual, normal } = looksOf(workbook, fonts), defaults = sheet.defaults ?? NO_DEFAULTS;
   const digit = workbook.columnUnit ? digitOfUnit(workbook.columnUnit) : usual;
-  return makeGeometry(sheet, digit, latest(workbook.styles, fonts), columnsOf(sheet.grid.columnInfos, defaults, digit), rowsOf(sheet.grid.rowInfos, defaults, normal));
+  const { columnInfos, rowInfos } = sheet.grid;
+  const columns = columnsOf(columnInfos, defaults, digit), base = rowsOf(rowInfos, defaults, normal);
+  return makeGeometry(sheet, digit, latest(workbook.styles, fonts), columns, base, cellRulesOf(workbook));
 };
 
-const makeGeometry = memoize((sheet: Sheet, digit: Digit, known: ReturnType<typeof latest>, columns: Axis, base: Axis): SheetGeometry => {
+const makeGeometry = memoize((
+  sheet: Sheet, digit: Digit, known: ReturnType<typeof latest>, columns: Axis, base: Axis, rules: CellRules,
+): SheetGeometry => {
   const before = known.get(sheet.id), rows = (before?.base === base ? before.rows : base).copy();
-  if (before && before.base !== base) for (const [row, height] of before.rows.resized()) if (isAutomatic(sheet, row)) rows.resize(row, height);
+  if (before && before.base !== base) {
+    for (const [row, height] of before.rows.resized()) if (isAutomatic(sheet, row, rules)) rows.resize(row, height);
+  }
   known.set(sheet.id, { base, rows });
   return { rows, columns: sheet.view?.formulas ? doubled(columns) : columns, rtl: sheet.view?.rtl === true, digit };
 });
@@ -83,4 +91,5 @@ export function rangeRect(geometry: SheetGeometry, { top, left, bottom, right }:
   return { x: rtl ? -end : start, y, width: end - start, height: rows.end(bottom) - y };
 }
 
-export const cellRect = (geometry: SheetGeometry, row: number, column: number): Rect => rangeRect(geometry, { top: row, left: column, bottom: row, right: column });
+export const cellRect = (geometry: SheetGeometry, row: number, column: number): Rect =>
+  rangeRect(geometry, { top: row, left: column, bottom: row, right: column });

@@ -129,7 +129,7 @@ export class LastResults {
     const uses = precedentsOf(formula), used = precedentsOf(last);
     for (;;) {
       const now = uses.next().value, then = used.next().value;
-      if (!now || !then) return !now && !then && saysTheSame(text, last.text);
+      if (!now || !then) return !now && !then && (program === last.program || saysTheSame(text, last.text));
       const moved = this.#moves.area(then);
       if (!moved || !same(moved, now)) return false;
     }

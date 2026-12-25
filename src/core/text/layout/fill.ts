@@ -35,6 +35,8 @@ export interface Filled {
 export const TOLERANCE = 0.02;
 const DEFAULT_TAB = 36;
 const FEW_LETTERS = 32;                    // a power of two
+const LONG_REST = 2000;                    // letters, which are more than a line however small they are
+const LONGEST_WORD = 100;                  // that a dictionary is asked about
 // Justified lines take in one more word if their spaces become no more than a quarter narrower for it, and without the word
 // they would have to become wider by about twice as much. Found by trying it out in LibreOffice, which imitates Word. No
 // other limits agree better with where Word's own lines begin (test/text-against-word.corpus.ts).
@@ -48,7 +50,7 @@ export interface FillOptions {
   readonly first: boolean;                // of the paragraph's lines
   readonly goesOn?: boolean;              // the line does, beyond something that floats
   readonly mayHyphenate?: boolean;        // default true
-  readonly mayFail: boolean;              // there are other places to try before a word is divided
+  readonly movable?: number;              // a word no wider than this goes to another place before it is divided, if there is one
 }
 
 // Where a tab leads: the stop, and where the text after it has to end if that is not where the line does.
@@ -119,17 +121,12 @@ export class Filler {
         x += width;
         continue;
       }
+      // What is there may give way for the word. It is tried again then, in a line as long as that takes.
       const closer = tight === undefined ? this.tighten(placed, index, x, limit, start) : undefined;
-      if (closer !== undefined) {
-        tight = limit;
-        limit = closer;
-        index--;
-        if (previous) x -= piece.gap;
-        continue;
-      }
-      const taken = squeezed ? undefined : this.squeeze(placed, index, x, limit, start);
+      const taken = closer ?? (squeezed ? undefined : this.squeeze(placed, index, x, limit, start));
       if (taken !== undefined) {
-        squeezed = true;
+        if (closer === undefined) squeezed = true;
+        else tight = limit;
         limit = taken;
         index--;
         if (previous) x -= piece.gap;
@@ -149,17 +146,22 @@ export class Filler {
   private tighten(placed: readonly Placed[], index: number, x: number, limit: number, start: number): number | undefined {
     const { compressPunctuation, grid } = this.paragraph, { pieces } = this.analysis;
     if (!compressPunctuation || grid?.characters) return undefined;
-    let end = x, room = 0, after = index;
-    do {
-      const piece = pieces[after]!;
-      end += piece.width + (after > index ? piece.gap : 0);
-      room += this.emptyIn(piece);
-      after++;
-    } while (after < pieces.length && !pieces[after]!.breakBefore && !pieces[after]!.space && pieces[after]!.item.kind === 'text');
+    const { end, after } = this.wordAt(index, x), whole = wordStart(placed, pieces[index]!);
+    let room = pieces.slice(index, after).reduce((sum, piece) => sum + this.emptyIn(piece), 0);
     for (let i = placed.length - 1; i >= 0 && !placed[i]!.tab; i--) room += this.emptyIn(placed[i]!.piece);
-    const whole = pieces[index]!.breakBefore ? placed.length : placed.findLastIndex(({ piece }) => piece.breakBefore);
     const empty = whole > 0 ? limit - endOf(placed.slice(0, whole), start) : 0; // if it goes to the next line
     return end - limit <= Math.min(room, MOST_TIGHTENED * empty) + TOLERANCE ? end : undefined;
+  }
+
+  // Where the text ends with the rest of a word that goes on at `x`, and the piece after it.
+  private wordAt(index: number, x: number): { readonly end: number; readonly after: number } {
+    const { pieces } = this.analysis;
+    let end = x - pieces[index]!.gap, after = index;
+    do {
+      const { gap, join, width } = pieces[after++]!;
+      end += gap + join + width;
+    } while (after < pieces.length && !pieces[after]!.breakBefore && !pieces[after]!.space && !['break', 'tab'].includes(pieces[after]!.item.kind));
+    return { end, after };
   }
 
   private emptyIn(piece: Piece): number {
@@ -188,20 +190,14 @@ export class Filler {
   private squeeze(placed: readonly Placed[], index: number, x: number, limit: number, start: number): number | undefined {
     const { compatibility, align, grid } = this.paragraph, { pieces, text } = this.analysis;
     if (!compatibility?.shrinkSpaces || grid?.characters || (align !== 'justify' && align !== 'justifyLow')) return undefined;
-    let end = x, after = index;
-    do {
-      end += pieces[after]!.width + (after > index ? pieces[after]!.gap + pieces[after]!.join
-        : pieces[after - 1]?.item === pieces[after]!.item ? pieces[after]!.join : 0);
-      after++;
-    } while (after < pieces.length && !pieces[after]!.breakBefore && !pieces[after]!.space && pieces[after]!.item.kind !== 'break'
-      && pieces[after]!.item.kind !== 'tab');
+    const word = wordStart(placed, pieces[index]!);
+    if (word <= 0) return undefined;
+    const { end, after: next } = this.wordAt(index, x);
+    let after = next;
     if (text[pieces[after - 1]!.end - 1] === '\u00ad') return undefined;
     while (after < pieces.length && (pieces[after]!.space || pieces[after]!.item.kind === 'mark')) after++;
     if (after === pieces.length || pieces[after]!.item.kind === 'break') return undefined;     // such a line is not justified
 
-    let word = pieces[index]!.breakBefore ? placed.length : placed.length - 1;
-    while (word > 0 && word < placed.length && !placed[word]!.piece.breakBefore) word--;
-    if (word <= 0) return undefined;
     let spaces = 0, last = 0;
     for (const { piece, width } of placed.slice(0, word)) {
       if (piece.item.eastAsian || piece.item.kind === 'tab') return undefined;
@@ -215,16 +211,16 @@ export class Filler {
 
   // The piece does not fit after what is placed. Where the line ends instead.
   private breakLine(placed: Placed[], piece: Piece, index: number, x: number, limit: number,
-    { start, mayFail, mayHyphenate = true }: FillOptions): Filled {
+    { start, movable, mayHyphenate = true }: FillOptions): Filled {
     const done = (count: number, next: Cursor): Filled =>
       ({ placed: placed.slice(0, count), end: endOf(placed.slice(0, count), start), next });
-    const whole = piece.breakBefore ? placed.length : placed.findLastIndex(({ piece: { breakBefore } }) => breakBefore);
+    const whole = wordStart(placed, piece);
     const empty = whole > 0 ? limit - endOf(placed.slice(0, whole), start) : Infinity;   // if the word goes to the next line
     const hyphenated = mayHyphenate && empty >= (this.paragraph.hyphenation?.zone ?? 0) ? this.hyphenate(piece, x, limit) : undefined;
     if (hyphenated) {
       const width = hyphenated.width + this.hyphenWidth(piece.item);
       return { placed: [...placed, { piece: hyphenated, index, x, width, hyphen: true }], end: x + width,
-        next: { index, rest: this.part(piece, hyphenated.end, piece.end) } };
+        next: { index, rest: this.rest(piece, hyphenated) } };
     }
     const least = placed.findIndex(({ width }) => width > 0) + 1 || Infinity; // anchors alone are no line
     if (piece.breakBefore && placed.length >= least && !this.softHyphenPasses(placed, placed.length, limit))
@@ -233,7 +229,10 @@ export class Filler {
       if (placed[i]!.piece.breakBefore && !this.softHyphenPasses(placed, i, limit))
         return this.endWithHyphen(done(i, { index: placed[i]!.index }));
     }
-    if (mayFail) return { placed: [], end: start, next: { index: placed[0]?.index ?? index } };
+    if (movable !== undefined && x - start + piece.width <= movable)
+      return { placed: [], end: start, next: { index: placed[0]?.index ?? index } };
+    const late = piece.breakLate ? placed.length : placed.findLastIndex(({ piece: { breakLate } }) => breakLate);
+    if (late >= least) return done(late, { index: placed[late]?.index ?? index });
     // No place to break: as many letters as there is room for, and at least one.
     const after = { next: { index: index + 1 }, ...(index + 1 === this.analysis.pieces.length && { ends: 'paragraph' as const }) };
     const split = piece.item.kind === 'text' && piece.item.shows === undefined
@@ -241,7 +240,7 @@ export class Filler {
     if (split) {
       const width = split.width;
       placed.push({ piece: split, index, x, width });
-      if (split.end < piece.end) return { placed, end: x + width, next: { index, rest: this.part(piece, split.end, piece.end) } };
+      if (split.end < piece.end) return { placed, end: x + width, next: { index, rest: this.rest(piece, split) } };
       return { placed, end: x + width, ...after };
     }
     if (placed.some((p) => p.width > 0)) return done(placed.length, { index });
@@ -278,7 +277,7 @@ export class Filler {
     const { hyphenate } = this.paragraph;
     if (!hyphenate || piece.item.kind !== 'text' || piece.item.shows !== undefined) return undefined;
     const [word] = /^[\p{L}\p{M}]+/u.exec(this.analysis.shown.slice(piece.start, piece.end).replace(/^\P{L}+/u, '')) ?? [];
-    if (!word || word.length < 5) return undefined;
+    if (!word || word.length < 5 || word.length > LONGEST_WORD) return undefined;
     const from = this.analysis.shown.indexOf(word, piece.start), room = limit + TOLERANCE - x - this.hyphenWidth(piece.item);
     for (const position of [...hyphenate(word, piece.item.style.language)].sort((a, b) => b - a)) {
       const part = this.part(piece, piece.start, from + position);
@@ -290,8 +289,16 @@ export class Filler {
   // ---- parts of words ----
 
   private part(piece: Piece, start: number, end: number): Piece {
-    return { ...piece, start, end, join: 0, breakBefore: start === piece.start && piece.breakBefore,
+    return { ...piece, start, end, join: 0,
+      breakBefore: start === piece.start && piece.breakBefore, breakLate: start === piece.start && piece.breakLate,
       width: this.analysis.measure(piece.item, start, end) };
+  }
+
+  // What is behind a part. If that is far more than a line, how wide it is does not matter to the point, and measuring all of
+  // it again for each line would take minutes for what is one word on a hundred pages, such as a picture written as Base64.
+  private rest(piece: Piece, { end, width }: Piece): Piece {
+    if (piece.end - end < LONG_REST) return this.part(piece, end, piece.end);
+    return { ...piece, start: end, join: 0, breakBefore: false, breakLate: false, width: piece.width - width };
   }
 
   // The longest beginning of a piece that fits into a width. `force`: one letter, though it does not.
@@ -364,6 +371,10 @@ export class Filler {
     return width;
   }
 }
+
+// Where the word that goes on with a piece begins among what is placed: 0 or less if the line has no other.
+const wordStart = (placed: readonly Placed[], { breakBefore }: Piece): number =>
+  (breakBefore ? placed.length : placed.findLastIndex(({ piece }) => piece.breakBefore));
 
 // Where the number in a text has its decimal point, or where it ends if it has none.
 function decimalPoint(text: string, language = 'en'): number {

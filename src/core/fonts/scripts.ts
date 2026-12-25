@@ -1,7 +1,7 @@
 // Scripts and languages as OpenType names them, and how a text is cut into stretches of one script.
 import { entryOf } from '../entries.ts';
 
-type Joins = 'arabic' | 'indic' | 'khmer' | 'myanmar' | 'thai' | undefined; // which rules of its own a script needs
+type Joins = 'arabic' | 'indic' | 'khmer' | 'myanmar' | 'thai' | 'universal' | undefined; // which rules of its own a script needs
 
 export interface Script {
   readonly tags: readonly string[];        // the newer first
@@ -26,9 +26,10 @@ const makeTable = (): NonNullable<typeof table> => [
   script('Kannada', 'knd2 knda', 'indic'),
   script('Malayalam', 'mlm2 mlym', 'indic'), script('Sinhala', 'sinh', 'indic'), script('Khmer', 'khmr', 'khmer'),
   script('Myanmar', 'mym2 mymr', 'myanmar'),
-  script('Tibetan', 'tibt'), script('Georgian', 'geor'), script('Armenian', 'armn'), script('Ethiopic', 'ethi'),
+  script('Tibetan', 'tibt', 'universal'), script('Georgian', 'geor'), script('Armenian', 'armn'), script('Ethiopic', 'ethi'),
   script('Cherokee', 'cher'), script('Canadian_Aboriginal', 'cans'),
-  script('Tifinagh', 'tfng'), script('Lisu', 'lisu'), script('Javanese', 'java'), script('Braille', 'brai'),
+  script('Tifinagh', 'tfng'), script('Lisu', 'lisu'), script('Javanese', 'java', 'universal'), script('Braille', 'brai'),
+  script('Balinese', 'bali', 'universal'), script('Sundanese', 'sund', 'universal'), script('Cham', 'cham', 'universal'), script('Buginese', 'bugi', 'universal'),
 ];
 
 const known = new Map<number, Script | undefined>();

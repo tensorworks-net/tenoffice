@@ -14,6 +14,13 @@ test('reads digits, grouping and decimals', () => {
   expect(read('<number:number-style style:name="N1"><number:number number:decimal-places="0" number:min-integer-digits="7"><number:embedded-text number:position="4">-</number:embedded-text></number:number></number:number-style>')).toBe('000-0000');
 });
 
+test('numbers of digits that make no sense are none, or many', () => {
+  const styled = (more: string) => read(`<number:number-style style:name="N1"><number:number ${more}/></number:number-style>`);
+  expect(styled('number:decimal-places="-3" number:min-integer-digits="-1" number:grouping="true"')).toBe('#,###');
+  expect(styled('number:decimal-places="999999999"')!.length).toBeLessThan(100);
+  expect(read('<number:number-style style:name="N1"><number:scientific-number number:min-exponent-digits="-2"/></number:number-style>')).toContain('E+');
+});
+
 test('styles for some values are sections', () => {
   expect(read(`<number:currency-style style:name="N1P0" style:volatile="true"><number:number number:decimal-places="2" number:min-integer-digits="1" number:grouping="true"/><number:text> </number:text><number:currency-symbol number:language="de" number:country="DE">€</number:currency-symbol></number:currency-style>
     <number:currency-style style:name="N1"><style:text-properties fo:color="#ff0000"/><number:text>-</number:text><number:number number:decimal-places="2" number:min-integer-digits="1" number:grouping="true"/><number:text> </number:text><number:currency-symbol number:language="de" number:country="DE">€</number:currency-symbol><style:map style:condition="value()&gt;=0" style:apply-style-name="N1P0"/></number:currency-style>`))

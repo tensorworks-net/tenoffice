@@ -6,16 +6,16 @@
 // model has.
 import { BLACK, type Rgba } from '../../core/color.ts';
 import { fromBase64, toBase64 } from '../../core/base64.ts';
-import { attribute, child, elements, isElement, textContent, type XmlElement, type XmlNode } from '../../core/package/xml.ts';
+import { child, elements, textContent, type XmlElement } from '../../core/package/xml.ts';
 import type { Reader, Writer } from '../../core/ole/biff/bytes.ts';
-import { add, getAttribute, setAttribute, childOf, type FieldOf, type Frame, type Source } from '../biff/fields.ts';
+import { add, getAttribute, setAttribute, childOf, type FieldOf, type Source } from '../biff/fields.ts';
 import type { TokenClass } from '../biff/functions.ts';
 import type { Cell } from '../biff/formula/read.ts';
 import type { Tokens } from '../biff/formula/write.ts';
 import { readTint } from '../biff/look.ts';
 import { cellName, parseCell, parseRange, parseRanges, rangeName } from '../refs.ts';
 import type { CellRange } from '../grid.ts';
-import { escape, isYes, unescape } from '../xlsx/fields.ts';
+import { escape, unescape } from '../xlsx/fields.ts';
 
 export * from '../biff/fields.ts';
 
@@ -70,6 +70,16 @@ export const nullable = (name: string): Field => ({
     writeNullable(out, value === undefined ? undefined : unescape(value));
   },
 });
+// The number of a sheet, and the text that follows it. Betas of Excel 2007 have a zero in front of the number; other
+// programs write zero for it, and then what comes next is the length of the text and its first characters.
+export function readSheetId(reader: Reader): number {
+  const id = reader.u32(), start = reader.at;
+  if (id !== 0 || reader.left < 8) return id;
+  const next = reader.u32(), isBeta = reader.u32() < 0x100;
+  reader.at = isBeta ? start + 4 : start;
+  return isBeta ? next : id;
+}
+
 export const rel = (name = 'r:id'): Field => nullable(name);
 
 // The text in the element, or in a child of it.

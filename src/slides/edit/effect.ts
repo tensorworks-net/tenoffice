@@ -11,6 +11,7 @@ export interface Effect {
   readonly name: string;
   readonly duration: number;               // seconds
   readonly parts: readonly TimeNode[];     // in that time, without a target. '{value}' in them is the option, '{x}' what the way says
+  readonly whole?: Pick<TimeNode, 'accelerate' | 'decelerate'>; // how all of it goes together
   readonly ways?: Readonly<Record<string, Way>>; // its directions, the usual one first
   readonly takes?: { readonly kind: 'color' | 'angle' | 'scale' | 'opacity' | 'size' | 'font' | 'path'; readonly value: TimeValue }; // what there is to choose, and what it usually is
   readonly pieces?: TimeNode['iterate'];   // text comes like this unless told otherwise
@@ -30,7 +31,8 @@ export interface EffectOptions {
 // The parts of an effect for something, and the number it has in files.
 export function makeEffect(effect: Effect, target: TimeTarget, options: EffectOptions, slide: { readonly width: number; readonly height: number }): { readonly nodes: readonly TimeNode[]; readonly preset: NonNullable<TimeNode['preset']> } {
   const { ways = {}, takes, duration } = effect, way = ways[options.direction ?? ''] ?? Object.values(ways)[0];
-  const value = options.value ?? (takes?.kind === 'path' ? inShares(String(takes.value), slide) : takes?.value), says = { ...way?.says, ...(value !== undefined && { value }) };
+  const wanted = options.value ?? (takes?.kind === 'path' ? inShares(String(takes.value), slide) : takes?.value), value = takes?.kind === 'size' || takes?.kind === 'opacity' ? String(wanted) : wanted;
+  const says = { ...way?.says, ...(value !== undefined && { value }) };
   const pace = (options.duration ?? duration) / duration;
   return {
     nodes: (way?.parts ?? effect.parts).map((part) => ({ ...stretched(filled(part, says), pace), target })),
@@ -50,7 +52,7 @@ function filled<T>(value: T, says: Readonly<Record<string, TimeValue>>): T {
     return (whole ? says[name!] : value.replace(/\{(\w+)\}/g, (_, one: string) => String(says[one]))) as T;
   }
   if (Array.isArray(value)) return value.map((one) => filled(one as unknown, says)) as T;
-  return (typeof value === 'object' && value ? Object.fromEntries(Object.entries(value).map(([key, one]) => [key, filled(one as unknown, says)])) : value) as T;
+  return (typeof value === 'object' && value ? Object.fromEntries(Object.entries(value).flatMap(([key, one]) => (one === undefined ? [] : [[key, filled(one as unknown, says)]]))) : value) as T;
 }
 
 const round = (seconds: number): number => Math.round(seconds * 1000) / 1000;

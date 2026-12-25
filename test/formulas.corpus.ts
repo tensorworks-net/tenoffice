@@ -7,14 +7,15 @@
 import { appendFileSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { DocumentError } from '../src/core/error.ts';
 import { Calculation } from '../src/sheets/formula/calculation.ts';
 import { isForeignFunction } from '../src/sheets/formula/functions/index.ts';
 import { tryParse } from '../src/sheets/formula/parse.ts';
 import { tokenize } from '../src/sheets/formula/tokens.ts';
 import { isRichText, plainText } from '../src/core/text/text.ts';
+import { read } from '../src/sheets/index.ts';
 import type { CellValue, Scalar, Workbook } from '../src/sheets/model.ts';
 import { cellName, parseArea } from '../src/sheets/refs.ts';
-import { readAny, SOME_ERROR } from './workbooks.ts';
 
 const args = process.argv.slice(2);
 const option = (name: string): string | undefined => {
@@ -25,7 +26,7 @@ const only = option('function')?.toUpperCase(), examples = Number(option('exampl
 const [part, parts] = (option('part') ?? '0/1').split('/').map(Number) as [number, number];
 const wanted = args[0] ?? '';
 const root = join(homedir(), 'tenoffice/corpus');
-const files = readdirSync(root, { recursive: true, encoding: 'utf8' }).filter((name) => /\.(xlsx|xlsm|xls|ods|fods)$/i.test(name) && name.includes(wanted)).sort().filter((_, i) => i % parts === part);
+const files = readdirSync(root, { recursive: true, encoding: 'utf8' }).filter((name) => /\.(xlsx|xlsm|xlsb|xls|ods|fods)$/i.test(name) && name.includes(wanted)).sort().filter((_, i) => i % parts === part);
 
 const VOLATILE = /^(RAND|RANDBETWEEN|RANDARRAY|RAND\.NV|RANDBETWEEN\.NV|NOW|TODAY|INFO|CELL|CURRENT|STYLE|RTD|DDE|FORMULA|WEBSERVICE)$/;
 
@@ -39,13 +40,15 @@ const show = (value: Scalar | undefined): string => (typeof value === 'object' ?
 
 // Excel writes #VALUE! for the errors that came later, and what they really are elsewhere.
 const LATER_ERRORS = new Set(['#SPILL!', '#CALC!', '#FIELD!', '#BLOCKED!', '#CONNECT!']);
+// LibreOffice has numbers for these, and for others that Excel does not tell apart: any error is as good.
+const NUMBERED_ERRORS = new Set(['#VALUE!', '#NUM!']);
 // Excel's own results of these have only 6 to 8 right digits.
 const ROUGH = /^(BESSEL[IJKY]|I?RR|XIRR|RATE|YIELD|ODDFYIELD|ERFC?(\.PRECISE)?)$/;
 // And of these before Excel 2010, though binary files do not say which wrote them.
 const ONCE_ROUGH = /^(NORM|T|CHI|F|GAMMA|BETA|LOG|LOGNORM|CONFIDENCE|CRITBINOM|BINOM|POISSON)S?(DIST|INV|)$|^NORMS(DIST|INV)$/;
-function same(a: Scalar | undefined, b: Scalar | undefined, digits = 10): boolean {
+function same(a: Scalar | undefined, b: Scalar | undefined, digits = 10, isOpen = false): boolean {
   if (typeof a === 'number' && typeof b === 'number') return a === b || Math.abs(a - b) <= 10 ** -digits * Math.max(Math.abs(a), Math.abs(b)) || Math.abs(a - b) < 10 ** -(digits + 3);
-  if (typeof a === 'object' && typeof b === 'object') return a.error === b.error || b.error === SOME_ERROR || (b.error === '#VALUE!' && LATER_ERRORS.has(a.error));
+  if (typeof a === 'object' && typeof b === 'object') return a.error === b.error || (isOpen && NUMBERED_ERRORS.has(b.error)) || (b.error === '#VALUE!' && LATER_ERRORS.has(a.error));
   if (typeof a === 'object' && a.error === b) return true;
   if (typeof a === 'boolean' && typeof b === 'number') return Number(a) === b; // LibreOffice's are numbers
   if (typeof b === 'boolean' && typeof a === 'number') return Number(b) === a;
@@ -60,14 +63,15 @@ for (const file of files) {
     continue;
   }
   if (named) console.error(file);
-  let book: Workbook | undefined;
+  let book: Workbook;
   try {
-    book = /\.xls$/i.test(file) ? (await import('../src/sheets/xls/read/workbook.ts')).readWorkbook(new Uint8Array(readFileSync(path))) : readAny(file, readFileSync(path));
-  } catch {
-    // damaged, or encrypted
-  }
-  if (!book) {
-    totals.unread++;
+    book = await read(new Uint8Array(readFileSync(path)));
+  } catch (error) {
+    if (error instanceof DocumentError) totals.unread++; // damaged, or encrypted
+    else {
+      totals.failed++;
+      problems.push(`not read, ${file}: ${String(error).slice(0, 200)}`);
+    }
     continue;
   }
   totals.files++;
@@ -111,7 +115,7 @@ function compareAll(file: string, book: Workbook, calculation: Calculation): voi
       if (calculation.formulaIn(sheet, row, column)?.program?.foreign || foreign.length || names.some((name) => VOLATILE.test(name)) || /_xll|\[\d+\]!/i.test(first?.formula ?? '') || cell.value === undefined) tainted.add(key);
       else {
         formulas.push({ sheet, row, column, names, key });
-        if (!same(calculation.value(sheet, row, column), plain(cell.value), names.some((name) => ROUGH.test(name) || (isOld && ONCE_ROUGH.test(name))) ? 6 : 10)) wrong.add(key);
+        if (!same(calculation.value(sheet, row, column), plain(cell.value), names.some((name) => ROUGH.test(name) || (isOld && ONCE_ROUGH.test(name))) ? 6 : 10, /ods$/i.test(file))) wrong.add(key);
       }
     }
   }

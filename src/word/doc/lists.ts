@@ -18,10 +18,15 @@ export interface ReadLists extends Numbering {
 const ALIGNS = ['start', 'center', 'end'] as const, FOLLOWS = ['tab', 'space', 'nothing'] as const;
 const NO_STYLE = 0xfff;
 
-// The ids that readLists will give: formatting refers to lists before they are read.
-export function listIds(overrides: Uint8Array | undefined): (string | undefined)[] {
-  const count = overrides && overrides.length >= 4 ? Math.min(new Reader(overrides).u32(), Math.floor((overrides.length - 4) / 16)) : 0;
-  return [undefined, ...Array.from({ length: count }, (_, i) => String(i + 1))];
+// The ids that readLists will give: formatting refers to lists before they are read. None for a list without a definition.
+export function listIds(data: Uint8Array | undefined, overrides: Uint8Array | undefined): (string | undefined)[] {
+  const numbers = (table: Uint8Array | undefined, head: 2 | 4, size: number): number[] => {
+    if (!table || table.length < head) return [];
+    const reader = new Reader(table), count = head === 2 ? reader.u16() : reader.u32();
+    return Array.from({ length: Math.min(count, Math.floor((table.length - head) / size)) }, (_, i) => new Reader(table).skip(head + i * size).u32());
+  };
+  const known = new Set(numbers(data, 2, 28));
+  return [undefined, ...numbers(overrides, 4, 16).map((lsid, i) => (known.has(lsid) ? String(i + 1) : undefined))];
 }
 
 export function readLists(data: Uint8Array | undefined, overrides: Uint8Array | undefined, names: readonly string[], context: ReadContext): ReadLists {

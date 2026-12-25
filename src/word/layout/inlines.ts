@@ -7,7 +7,7 @@ import { equationLetters } from '../../core/math/letters.ts';
 import { solid } from '../../core/paint/scene.ts';
 import type { LayoutInline, TextStyle } from '../../core/text/layout.ts';
 import type { CharacterProps, Revision, TabStop } from '../../core/text/properties.ts';
-import { inlineLength, type Embed, type Paragraph } from '../../core/text/text.ts';
+import { inlineLength, type Embed, type Inline, type Paragraph } from '../../core/text/text.ts';
 import { withoutStyle } from '../resolve/index.ts';
 import type { ClearingBreak, FieldStart, FormField, InlineDrawing, Note, WordEmbed } from '../model.ts';
 import { fieldName, pageField } from './fields.ts';
@@ -70,7 +70,8 @@ export function buildInlines(paragraphs: readonly Paragraph[], context: InlineCo
         open.push(shown?.replaces === true);
         if (shown?.replaces) covered++;
         if (shown?.depends && RANK[shown.depends] > RANK[depends]) depends = shown.depends;
-        inlines.push(shown?.text ? { embed, style, shows: shown.text } : { embed, style });
+        const old = shown?.replaces && !context.fieldCodes ? oldLook(embed, content.slice(place + 1)) : undefined;
+        inlines.push(shown?.text ? { embed, style: old ? context.style(old).style : style, shows: shown.text } : { embed, style });
         continue;
       }
       if (embed.type === 'fieldEnd') {
@@ -116,6 +117,13 @@ interface FieldText {
   readonly text: string;
   readonly replaces: boolean;              // instead of the result that is in the document
   readonly depends?: Dependence;
+}
+
+// What stands for a result looks like it, unless \* CHARFORMAT says that it looks like the field itself (fdo83057.docx).
+function oldLook({ instruction }: FieldStart, after: readonly Inline[]): CharacterProps | undefined {
+  if (/\\\*\s*charformat/i.test(instruction)) return undefined;
+  const first = after.find(({ text, embed }) => text !== undefined || embed?.type === 'fieldEnd');
+  return first?.text === undefined ? undefined : first.props;
 }
 
 function fieldText(field: FieldStart, context: InlineContext, facts: PageFacts, number: string | undefined): FieldText | undefined {

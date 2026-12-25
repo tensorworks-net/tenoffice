@@ -85,6 +85,14 @@ export interface Group extends DrawingBase, Pick<ShapeLook, 'fill' | 'effects'> 
   readonly type: 'group';
   readonly inner: Frame;                   // the box of the inner coordinates that fills `frame`
   readonly children: readonly Drawing[];
+  readonly background?: Backdrop;          // of a canvas in Word, {} if nothing is to be seen of it. Absent: a plain group
+}
+
+// What is behind the drawings of a canvas or a diagram.
+export interface Backdrop {
+  readonly fill?: Fill;
+  readonly line?: Line;
+  readonly effects?: Effects;
 }
 
 export interface ChartFrame extends DrawingBase {
@@ -106,7 +114,7 @@ export interface DiagramFrame extends DrawingBase {
   readonly drawn?: DiagramDrawn;           // what the shapes were made from. Absent: they are right
   readonly content?: DiagramContent;       // what it says. This counts, and not what the part `data` has of it
   readonly parts: { readonly data?: string; readonly layout?: string; readonly style?: string; readonly colors?: string; readonly drawing?: string }; // ids of the media that hold them
-  readonly background?: { readonly fill?: Fill; readonly line?: Line; readonly effects?: Effects };
+  readonly background?: Backdrop;
 }
 
 export interface DiagramDrawn {
@@ -134,6 +142,7 @@ export interface DiagramPoint {
 export interface ObjectFrame extends DrawingBase {
   readonly type: 'object';
   readonly program?: string;               // 'Excel.Sheet.12'
+  readonly label?: string;                 // what the program calls it: 'Worksheet'
   readonly data?: string;                  // id of the media
   readonly url?: string;                   // if linked
   readonly icon?: boolean;
@@ -391,6 +400,7 @@ export interface DrawingTableRow {
 }
 export interface DrawingTableCell {
   readonly text: RichText;
+  readonly listStyle?: ListStyle;          // the cell's own defaults for its text
   readonly body?: TextBody;
   readonly fill?: Fill;
   readonly borders?: CellBorders;

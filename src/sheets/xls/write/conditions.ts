@@ -27,7 +27,7 @@ export interface RuleTarget {
 }
 
 const COMPARE = 1, FORMULA = 2, SCALE = 3, BAR = 4, ICONS = 6; // kinds of rules
-const ANY = 0xff, OLD_ROOM = 3, MOST_RANGES = 513;
+const OLD_ROOM = 3, MOST_RANGES = 513;
 const EMPTY: Tokens = { tokens: new Uint8Array(0), extra: new Uint8Array(0) };
 
 // The template a rule is made from, which says what its formula is about, and the 16 bytes that go with it.

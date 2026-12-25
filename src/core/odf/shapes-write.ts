@@ -1,12 +1,15 @@
 // `Drawing` → shapes, frames and groups (§10).
 import { entryOf } from '../entries.ts';
 import type { OdfOutput } from './output.ts';
+import { withBackdrop } from '../drawing/backdrop.ts';
 import { frameInParent, frameMatrix } from '../drawing/geometry/transform.ts';
 import { transformPath } from '../drawing/geometry/path.ts';
 import { resolveGeometry } from '../drawing/geometry/shape.ts';
 import { pictureOfInk } from '../drawing/ink.ts';
 import { drawnShapes } from '../drawing/diagram-shapes.ts';
 import type { CustomGeometry, Drawing, Fill, Frame, Group, ImageFill, Line, ObjectFrame, Picture, Shape, TextBody } from '../drawing/model.ts';
+import { DEFAULT_LINE_WIDTH } from '../drawing/paint/line.ts';
+import { fontOf } from '../drawing/paint/look.ts';
 import { pathBounds } from '../paint/bounds.ts';
 import { transformPoint } from '../paint/scene.ts';
 import { readZip } from '../package/zip.ts';
@@ -73,9 +76,18 @@ function write(drawing: Drawing, target: OdfTarget, place: Place): XmlElement | 
       const shapes = drawnShapes(drawing) ?? target.diagram?.(drawing)?.shapes;
       if (!shapes?.length) return undefined;
       const { shapes: _, parts: __, background: ___, content: ____, drawn: _____, ...base } = drawing, frame = base.frame ?? unionOf(shapes.flatMap((shape) => shape.frame ?? []));
-      return writeGroup({ ...base, type: 'group', frame, inner: { ...EMPTY, width: frame.width, height: frame.height }, children: shapes }, target, place);
+      return writeGroup({ ...base, type: 'group', frame, inner: { ...EMPTY, width: frame.width, height: frame.height }, children: target.inText ? shapes.map(withOwnFont) : shapes }, target, place);
     }
   }
+}
+
+// The text of a diagram has the theme's font, also where the text of the document around it has another one.
+function withOwnFont(drawing: Drawing): Drawing {
+  if (drawing.type === 'group') return { ...drawing, children: drawing.children.map(withOwnFont) };
+  if (drawing.type !== 'shape' || !drawing.text) return drawing;
+  const font = fontOf(drawing.style?.font?.role ?? 'minor');
+  const blocks = drawing.text.blocks.map((block) => (isParagraph(block) ? { ...block, mark: { ...font, ...block.mark }, content: block.content.map((inline) => ({ ...inline, props: { ...font, ...inline.props } })) } : block));
+  return { ...drawing, text: { ...drawing.text, blocks } };
 }
 
 // ---- what all of them have ----
@@ -127,8 +139,8 @@ export function writeShape(shape: Shape, target: OdfTarget, place: Place): XmlEl
   const { geometry, text, connector, placeholder } = shape, frame = shape.frame ?? EMPTY, preset = geometry && 'preset' in geometry ? geometry.preset : undefined;
   const { text: defaults, ...theme } = plainLook(shape, target.theme);
   if (placeholder?.type === 'slideImage') return xml('draw:page-thumbnail', { ...styleOf(shape, target, place, {}), ...commonAttributes(shape, target, place), ...writeFrame(frame) }, about(shape));
-  // What says nothing has nothing: but in OpenDocument it would have the default's.
-  const look = shape.placeholder && place.parent ? theme : { fill: NOTHING, line: { fill: NOTHING }, ...theme, ...(theme.line && !theme.line.fill && { line: { ...theme.line, fill: NOTHING } }) };
+  // What says nothing has nothing: but in OpenDocument it would have the default's, and lines be as thin as can be.
+  const look = shape.placeholder && place.parent ? theme : { fill: NOTHING, ...theme, line: { fill: NOTHING, width: DEFAULT_LINE_WIDTH, ...theme.line } };
   const body = bodyOf(shape), styled: Styled = { look, body, lineHeight: lineHeightOf(shape, target), more: shape.backgroundFill ? { 'loext:fill-use-slide-background': 'true', 'draw:fill': 'none' } : {} };
   const paragraphs = (inFrame = false): readonly XmlElement[] => (text ? target.text(text, target, { drawing: shape, defaults, ...(inFrame && { inFrame }) }) : []);
   const around = (name: string, more: Attributes, last?: XmlElement): XmlElement =>
@@ -142,7 +154,9 @@ export function writeShape(shape: Shape, target: OdfTarget, place: Place): XmlEl
     if (warped) return wordArt(shape, warped, target, place, defaults);
   }
   const boxy = preset === undefined ? !geometry : preset === 'rect' || preset === 'roundRect';
-  if ((shape.textBox || placeholder) && boxy && !(target.inText && (frame.rotation || preset === 'roundRect'))) return textBox(shape, frame, styled, paragraphs(place.inFlow), target, place);
+  // Only text boxes may hold tables.
+  const isBox = shape.textBox || placeholder || (target.inText && text?.blocks.some((block) => !isParagraph(block)));
+  if (isBox && boxy && !(target.inText && (frame.rotation || preset === 'roundRect'))) return textBox(shape, frame, styled, paragraphs(place.inFlow), target, place);
   const outline = geometry && 'custom' in geometry ? plainPath(geometry.custom) : undefined;
   if (outline && !frame.flipH && !frame.flipV) return around('draw:path', { ...writeFrame(frame), ...outline });
   const { flipH, flipV } = frame;
@@ -169,7 +183,7 @@ function textBox(shape: Shape, frame: Frame, styled: Styled, paragraphs: readonl
 // Letters in the form of a shape have the shape's look.
 function wordArt(shape: Shape, geometry: XmlElement, target: OdfTarget, place: Place, defaults: CharacterProps): XmlElement {
   const first = shape.text!.blocks.filter(isParagraph).flatMap((block) => block.content).find((inline) => inline.text)?.props, frame = shape.frame ?? EMPTY;
-  const fill: Fill = first?.fill ?? { type: 'solid', color: first?.color ?? { theme: 'tx1' } }, line: Line = typeof first?.outline === 'object' ? first.outline : { fill: NOTHING };
+  const fill: Fill = first?.fill ?? { type: 'solid', color: first?.color ?? { theme: 'tx1' } }, line: Line = typeof first?.outline === 'object' ? { width: DEFAULT_LINE_WIDTH, ...first.outline } : { fill: NOTHING };
   const { warp: _, ...body } = shape.body ?? {}, { flipH, flipV } = frame;
   const mirrored = { ...geometry, attributes: { ...geometry.attributes, ...(flipH && { 'draw:mirror-horizontal': 'true' }), ...(flipV && { 'draw:mirror-vertical': 'true' }) } };
   return xml('draw:custom-shape', {
@@ -221,7 +235,7 @@ function writeGroup(group: Group, target: OdfTarget, place: Place): XmlElement {
   };
   // Its parts are on the layer, and not the group.
   const { 'draw:layer': layer, ...attributes } = place.attributes ?? {}, inside: Place = { ...(place.parent && { parent: place.parent }), ...(layer && { attributes: { 'draw:layer': layer } }) };
-  const children = group.children.map((child) => {
+  const children = withBackdrop(group).map((child) => {
     const frame = child.frame && frameInParent(child.frame, group);
     return writeDrawing(filled(frame ? { ...child, frame: { ...frame, x: round(frame.x), y: round(frame.y), width: round(frame.width), height: round(frame.height), ...(frame.rotation && { rotation: round(frame.rotation, 3) }) } } : child), target, inside);
   });

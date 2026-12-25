@@ -18,7 +18,8 @@ const MAPPED = 'MappedFeaturePropertyBags';
 // Which entries mean a box, as a question to ask of a format.
 export function readBags(root: XmlElement | undefined): (kind: Kind, format: XmlElement) => boolean {
   const bags = [...elements(root, 'xfpb:bag')];
-  const valueOf = (bag: XmlElement | undefined, key: string): XmlElement | undefined => [...elements(bag)].find((value) => attribute(value, 'k') === key);
+  const valueOf = (bag: XmlElement | undefined, key: string): XmlElement | undefined =>
+    [...elements(bag)].find((value) => attribute(value, 'k') === key);
   const isBox = (at: number, depth = 0): boolean => {
     const bag = bags[at];
     if (!bag || attribute(bag, 'type') === 'Checkbox') return bag !== undefined;
@@ -26,7 +27,15 @@ export function readBags(root: XmlElement | undefined): (kind: Kind, format: Xml
     return next !== undefined && depth < 4 && isBox(Number(textContent(next)), depth + 1);
   };
   const boxes = (kind: Kind): readonly boolean[] =>
-    [...elements(valueOf(bags.find((bag) => attribute(bag, 'type') === KINDS[kind].bag), MAPPED), 'xfpb:bagId')].map((entry) => isBox(Number(textContent(entry))));
+    [
+      ...elements(
+        valueOf(
+          bags.find((bag) => attribute(bag, 'type') === KINDS[kind].bag),
+          MAPPED,
+        ),
+        'xfpb:bagId',
+      ),
+    ].map((entry) => isBox(Number(textContent(entry))));
   const known = { format: boxes('format'), differential: boxes('differential') };
   return (kind, format) => {
     const entry = child(extension(format, KINDS[kind].uri), KINDS[kind].element);
@@ -34,11 +43,21 @@ export function readBags(root: XmlElement | undefined): (kind: Kind, format: Xml
   };
 }
 
-export const markBox = (kind: Kind): XmlElement => xml('x:extLst', null, xml('x:ext', { uri: KINDS[kind].uri }, xml(KINDS[kind].element, { i: 0 })));
+export const markBox = (kind: Kind): XmlElement =>
+  xml('x:extLst', null, xml('x:ext', { uri: KINDS[kind].uri }, xml(KINDS[kind].element, { i: 0 })));
 
 export function writeBags(kinds: ReadonlySet<Kind>): XmlElement {
-  const bag = (type: string, ...content: XmlElement[]): XmlElement => xml('xfpb:bag', { type, ...(content[0]?.name === 'xfpb:a' && { extRef: `${type}MapperExtRef` }) }, content);
+  const bag = (type: string, ...content: XmlElement[]): XmlElement =>
+    xml('xfpb:bag', { type, ...(content[0]?.name === 'xfpb:a' && { extRef: `${type}MapperExtRef` }) }, content);
   const link = (key: string, to: number): XmlElement => xml('xfpb:bagId', { k: key }, String(to));
-  const lists = (['format', 'differential'] as const).filter((kind) => kinds.has(kind)).map((kind) => bag(KINDS[kind].bag, xml('xfpb:a', { k: MAPPED }, xml('xfpb:bagId', null, '2'))));
-  return xml('xfpb:FeaturePropertyBags', null, bag('Checkbox'), bag('XFControls', link('CellControl', 0)), bag('XFComplement', link('XFControls', 1)), lists);
+  const lists = (['format', 'differential'] as const)
+    .filter((kind) => kinds.has(kind))
+    .map((kind) => bag(KINDS[kind].bag, xml('xfpb:a', { k: MAPPED }, xml('xfpb:bagId', null, '2'))));
+  return xml(
+    'xfpb:FeaturePropertyBags', null,
+    bag('Checkbox'),
+    bag('XFControls', link('CellControl', 0)),
+    bag('XFComplement', link('XFControls', 1)),
+    lists,
+  );
 }

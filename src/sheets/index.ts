@@ -7,14 +7,22 @@ import type { Workbook } from './model.ts';
 
 export * from './model.ts';
 export { BUILT_IN_STYLES, solidFill } from './built-in.ts';
-export { dateNumber, type CellContent, type NewCell, type NewColumn, type NewRow, type NewTable, type NewTableColumn, type RowContent } from './content.ts';
 export {
-  createSheet, createWorkbook, listOf, NORMAL_STYLE, sheetName, type NewChart, type NewCondition, type NewPage, type NewSheet, type NewValidation, type NewWorkbook,
+  dateNumber, type CellContent, type NewCell, type NewColumn, type NewRow, type NewTable, type NewTableColumn, type RowContent,
+} from './content.ts';
+export {
+  createSheet, createWorkbook, listOf, NORMAL_STYLE, sheetName, type NewChart, type NewCondition, type NewPage, type NewSheet,
+  type NewValidation, type NewWorkbook,
 } from './create.ts';
 export { formatAt, formatOf, formatOver, internFormat, mergeFormat, NORMAL, resolveFormat, styleFormat } from './format.ts';
-export { EMPTY_GRID, Grid, GridBuilder, gridOf, MAX_COLUMNS, MAX_ROWS, type CellRange, type GridData, type GridEdit } from './grid.ts';
+export {
+  EMPTY_GRID, Grid, GridBuilder, gridOf, MAX_COLUMNS, MAX_ROWS, type CellRange, type GridData, type GridEdit,
+} from './grid.ts';
 export * from './number/index.ts';
-export { bounds, cellName, columnIndex, columnName, contains, intersection, parseCell, parseRange, parseRanges, rangeName, rangesName } from './refs.ts';
+export {
+  bounds, cellName, columnIndex, columnName, contains, intersection, parseCell, parseRange, parseRanges, rangeName, rangesName,
+} from './refs.ts';
+export type { NewPivot, PivotItemOf, PivotLevel, PivotMeasure, PivotSteps } from './pivots/create.ts';
 export { shiftReferences, type SheetEdit } from './shift.ts';
 
 const FORMATS = {
@@ -38,8 +46,14 @@ const FORMATS = {
 
 export type WorkbookFormat = keyof typeof FORMATS;
 export const WORKBOOK_FORMATS = Object.keys(FORMATS) as readonly WorkbookFormat[];
-const FILES = { noun: 'workbook', formats: FORMATS, readAs: { ooxml: 'xlsx', xlt: 'xls', mht: 'html', txt: 'tsv', tab: 'tsv' } } as const;
+const FILES = {
+  noun: 'workbook', formats: FORMATS,
+  readAs: { ooxml: 'xlsx', xlt: 'xls', mht: 'html', txt: 'tsv', tab: 'tsv' },
+} as const;
 
 export const read = (data: Uint8Array, options?: OpenOptions): Promise<Workbook> => openFile(FILES, data, options);
-export const write = (workbook: Workbook, format: WorkbookFormat = 'xlsx', options?: WriteOptions): Promise<Uint8Array<ArrayBuffer>> =>
-  saveFile(FILES, workbook, format, options);
+export const write = (
+  workbook: Workbook,
+  format: WorkbookFormat = 'xlsx',
+  options?: WriteOptions,
+): Promise<Uint8Array<ArrayBuffer>> => saveFile(FILES, workbook, format, options);

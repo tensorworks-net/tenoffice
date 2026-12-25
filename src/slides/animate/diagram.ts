@@ -1,7 +1,8 @@
 // Which point of a diagram each of its shapes stands for: animations go by points. The diagram's data has them twice, as
 // what somebody wrote and as what the layout made of it, and the shapes name the latter.
-import type { DiagramFrame, Drawing } from '../../core/drawing/model.ts';
+import type { DiagramFrame, Drawing, Frame } from '../../core/drawing/model.ts';
 import { entryOf } from '../../core/entries.ts';
+import { isNowhere, NOWHERE, union } from '../../core/paint/bounds.ts';
 import { child, elements, parseXml, type XmlElement } from '../../core/package/xml.ts';
 import type { Presentation } from '../model.ts';
 
@@ -22,4 +23,10 @@ export function diagramPoints(diagram: DiagramFrame, shapes: readonly Drawing[],
     known.set(diagram, points);
   }
   return points;
+}
+
+// Where the shapes of a point are, in the diagram. Several of them come as one.
+export function pointBox(shapes: readonly Drawing[], points: readonly (string | undefined)[], point: string): Frame | undefined {
+  const own = shapes.flatMap(({ frame }, index) => (frame && points[index] === point ? [frame] : [])), all = own.reduce(union, NOWHERE);
+  return own.length === 1 ? own[0] : isNowhere(all) ? undefined : all;
 }

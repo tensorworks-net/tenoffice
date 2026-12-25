@@ -3,6 +3,7 @@
 // that are too large for a tree (sheets); `parseXml` builds the tree; `writeXml` turns one back into text.
 import { entryOf, setEntry } from '../entries.ts';
 import { DamagedError, DocumentError } from '../error.ts';
+import { limit } from '../limits.ts';
 import { namespaces, prefixOf } from './namespaces.ts';
 
 export interface XmlElement {
@@ -26,12 +27,11 @@ export interface XmlHandler {
   open(name: string, attributes: Record<string, string>): void;
   close(name: string): void;
   text?(text: string): void;
+  // Called where a tag begins, for a handler that knows a form in which most of a large document is written, and takes that
+  // out of the text by itself. Gives where it ends, or `at` for the scanner to go on. A name without a prefix is one of
+  // `namespace` there.
+  take?(source: string, at: number, namespace: string | undefined): number;
 }
-
-// Nothing real is nested deeper, and what is would be too deep for functions that go down a tree by calling themselves.
-const DEEPEST = 1000;
-// So many characters may come from entities that the document defines, lest a small one becomes a huge one.
-const MOST_EXPANDED = 10_000_000;
 
 const TAB = 9, NEWLINE = 10, RETURN = 13, SPACE = 32, BANG = 33, QUOTE = 34, AMPERSAND = 38, APOSTROPHE = 39, SLASH = 47,
   SEMICOLON = 59, LESS = 60, EQUALS = 61, GREATER = 62, QUESTION = 63;
@@ -49,7 +49,7 @@ export function scanXml(document: string | Iterable<string>, handler: XmlHandler
   const pieces = new Pieces(typeof document === 'string' ? [document] : document);
   const open: Name[] = [], outer: Scope[] = []; // the elements around, and the scope around each of them
   let scope = new Scope(new Map([['xml', 'xml']]));
-  let entities: Entities | undefined;
+  const deepest = limit('depth');          // functions that go down a tree by calling themselves need an end, too
   let source = '', length = 0, whole = 0, at = 0;
 
   for (;;) {
@@ -66,7 +66,7 @@ export function scanXml(document: string | Iterable<string>, handler: XmlHandler
     for (; at < length && (code = source.charCodeAt(at)) !== LESS; at++) if (code === AMPERSAND || code === RETURN) coded = true;
     if (at > textStart && open.length) {
       const text = source.slice(textStart, at);
-      handler.text?.(coded ? decode(text, entities) : text);
+      handler.text?.(coded ? decodeText(text) : text);
     }
     if (at >= whole) continue;
 
@@ -91,8 +91,13 @@ export function scanXml(document: string | Iterable<string>, handler: XmlHandler
         at = whole = tag;
       } else if (source.startsWith('<![CDATA[', tag)) {
         if (open.length) handler.text?.(source.slice(tag + 9, at - 3).replace(/\r\n?/g, '\n'));
-      } else if (next === BANG && !source.startsWith('<!--', tag)) entities = readEntities(source.slice(tag, at));
+      }
       continue;
+    }
+
+    if (handler.take) {
+      at = handler.take(source, tag, scope.prefixes.get(''));
+      if (at > tag) continue;
     }
 
     // A start tag: a name, then attributes.
@@ -110,7 +115,7 @@ export function scanXml(document: string | Iterable<string>, handler: XmlHandler
       const name = scope.name(source, start, at, hash);
       if (name.declares && !declared) {
         // The names of this tag are in the namespaces it declares, wherever in it that is. Start over with those.
-        scope = declareNamespaces(source, nameEnd, scope, entities);
+        scope = declareNamespaces(source, nameEnd, scope);
         attributes = scope.unknown ? { ...scope.unknown } : NOTHING;
         declared = true;
         at = nameEnd;
@@ -124,7 +129,7 @@ export function scanXml(document: string | Iterable<string>, handler: XmlHandler
       for (coded = false; at < length && (code = source.charCodeAt(at)) !== quote; at++) if (code === AMPERSAND || code < SPACE) coded = true;
       if (at >= length) { problem = 'Unfinished attribute'; break; }
       if (!name.declares) {
-        const text = source.slice(valueStart, at), value = coded ? decodeAttribute(text, entities) : text;
+        const text = source.slice(valueStart, at), value = coded ? decodeAttribute(text) : text;
         if (attributes === NOTHING) attributes = {};
         setEntry(attributes, name.attribute, name.lists ? scope.prefixesOf(value) : value);
       }
@@ -145,7 +150,7 @@ export function scanXml(document: string | Iterable<string>, handler: XmlHandler
       scope = around;
       continue;
     }
-    if (open.push(name) > DEEPEST) throw new XmlError(`Elements are nested too deep at ${pieces.before + tag}`);
+    if (open.push(name) > deepest) throw new XmlError(`Elements are nested too deep at ${pieces.before + tag}`);
     outer.push(around);
   }
   if (open.length) throw new XmlError(`<${open.at(-1)!.element}> is not closed`);
@@ -164,15 +169,19 @@ class Pieces {
 
   // What is left, with more behind it: at least as much again, so that what is long is not gone through many times.
   behind(left: string): string {
-    let source = left;
-    while (!this.isEnd && source.length <= 2 * left.length) {
+    const parts = [left];
+    let { length } = left;
+    while (!this.isEnd && length <= 2 * left.length) {
       const { value, done } = this.#pieces.next();
       if (done) this.isEnd = true;
-      else source += value;
+      else {
+        parts.push(value);
+        length += value.length;
+      }
     }
     this.before += this.#length - left.length;
-    this.#length = source.length;
-    return source;
+    this.#length = length;
+    return parts.join('');                 // which gives a string that is in one place, as + does not
   }
 }
 
@@ -228,15 +237,18 @@ function isAt(source: string, name: string, start: number): boolean {
   return true;
 }
 
+// Each element that declares one gets a list of its own, so a long list would be copied without end.
+const MOST_PREFIXES = 1000;
+
 // The scope inside a tag whose attributes begin at `at`.
-function declareNamespaces(source: string, at: number, around: Scope, entities: Entities | undefined): Scope {
+function declareNamespaces(source: string, at: number, around: Scope): Scope {
   const prefixes = new Map(around.prefixes), unknown: Record<string, string> = {};
   const attribute = /[\s/]*([^\s=>/]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/y;
   attribute.lastIndex = at;
   for (let match; (match = attribute.exec(source)); ) {
     const [, name = '', double, single] = match;
     if (name !== 'xmlns' && !name.startsWith('xmlns:')) continue;
-    const theirs = name.slice(6), uri = decodeAttribute(double ?? single ?? '', entities).trim();
+    const theirs = name.slice(6), uri = decodeAttribute(double ?? single ?? '').trim();
     let ours = prefixOf(uri);
     if (ours === undefined) {
       ours = Object.hasOwn(namespaces, theirs) ? `${theirs}_` : theirs; // never let an unknown namespace pass for one of ours
@@ -244,6 +256,7 @@ function declareNamespaces(source: string, at: number, around: Scope, entities: 
       if (uri || (!theirs && around.prefixes.get('') === '')) setEntry(unknown, ours ? `xmlns:${ours}` : 'xmlns', uri);
     }
     prefixes.set(theirs, ours);
+    if (prefixes.size > MOST_PREFIXES) throw new XmlError('More namespaces than anybody knows');
   }
   return new Scope(prefixes, Object.keys(unknown).length ? unknown : undefined);
 }
@@ -272,32 +285,23 @@ function afterMarkup(source: string, tag: number): number {
 
 // ---- entities ----
 
-interface Entities {
-  readonly values: ReadonlyMap<string, string>;
-  left: number; // how much they may still expand to
-}
-
-function readEntities(doctype: string): Entities {
-  const values = new Map([...doctype.matchAll(/<!ENTITY\s+(\S+)\s+(?:"([^"]*)"|'([^']*)')\s*>/g)].map((m) => [m[1]!, m[2] ?? m[3] ?? '']));
-  return { values, left: MOST_EXPANDED };
-}
-
+// Only those that XML has itself. Office files must not define any, and one that does may mean to make gigabytes of a few
+// letters, or to have something fetched: `&name;` stays what it says.
 const NAMED: Readonly<Record<string, string>> = { lt: '<', gt: '>', amp: '&', quot: '"', apos: "'" };
 
-function decode(text: string, entities: Entities | undefined): string {
-  return expand(text.includes('\r') ? text.replace(/\r\n?/g, '\n') : text, entities);
+export function decodeText(text: string): string {
+  return expand(text.includes('\r') ? text.replace(/\r\n?/g, '\n') : text);
 }
 
 // In attributes white space is spaces, unless it is written as a character reference.
-const decodeAttribute = (text: string, entities: Entities | undefined): string => expand(text.replace(/\r\n|[\t\n\r]/g, ' '), entities);
+const decodeAttribute = (text: string): string => expand(text.replace(/\r\n|[\t\n\r]/g, ' '));
 
-// What an entity stands for is not looked at again, so there is no end to go looking for.
-function expand(text: string, entities: Entities | undefined): string {
+function expand(text: string): string {
   let at = text.indexOf('&'), from = 0, out = '';
   while (at >= 0) {
     let end = at + 1, code = 0;
     while (end < text.length && (code = text.charCodeAt(end)) !== SEMICOLON && code !== AMPERSAND && !isSpace(code)) end++;
-    const value = code === SEMICOLON ? entity(text.slice(at + 1, end), entities) : undefined;
+    const value = code === SEMICOLON ? entity(text.slice(at + 1, end)) : undefined;
     if (value !== undefined) {
       out += text.slice(from, at) + value;
       from = end + 1;
@@ -307,17 +311,12 @@ function expand(text: string, entities: Entities | undefined): string {
   return from ? out + text.slice(from) : text;
 }
 
-function entity(name: string, entities: Entities | undefined): string | undefined {
+function entity(name: string): string | undefined {
   if (/^#(?:x[0-9a-f]+|[0-9]+)$/i.test(name)) {
     const code = Number(name.slice(1).replace(/^x/i, '0x'));
     return code <= 0x10ffff ? String.fromCodePoint(code) : '\ufffd';
   }
-  if (Object.hasOwn(NAMED, name)) return entryOf(NAMED, name);
-  const value = entities?.values.get(name);
-  if (!entities || value === undefined) return undefined;
-  entities.left -= value.length;
-  if (entities.left < 0) throw new XmlError('The entities of the document expand to too much');
-  return value;
+  return entryOf(NAMED, name);
 }
 
 // Elements that are handed over as soon as each is complete, and are not in the tree then: the rows of a large table. Their
@@ -332,13 +331,15 @@ export function parseXml(source: string | Uint8Array | Iterable<string>, pieces?
   type Building = { name: string; attributes: Record<string, string>; children: XmlNode[] };
   let root: Building | undefined;
   let current: Building | undefined, piece: Building | undefined;
-  const parents: Building[] = [];          // of the current one
+  const parents: Building[] = [], most = limit('elements'); // the parents are those of the current one
+  let count = 0, before = 0;               // the elements in the tree, and how many there were before the piece
   scanXml(source instanceof Uint8Array ? decodeXml(source) : source, {
     open(name, attributes) {
       const element: Building = { name, attributes, children: [] };
+      if (++count > most) throw new XmlError(`More than ${most} elements`);
       if (current) {
         parents.push(current);
-        if (pieces && !piece && pieces.isPiece(name, parents)) piece = element;
+        if (pieces && !piece && pieces.isPiece(name, parents)) { piece = element; before = count - 1; }
         else current.children.push(element);
       } else root ??= element;
       current = element;
@@ -348,6 +349,7 @@ export function parseXml(source: string | Uint8Array | Iterable<string>, pieces?
       current = parents.pop();
       if (piece && element === piece) {
         piece = undefined;
+        count = before;
         pieces!.take(element, current ? [...parents, current] : parents);
       }
     },
@@ -477,6 +479,13 @@ function attributesUse(node: XmlNode, prefix: string): boolean {
   if ('raw' in node) return node.raw.includes(`${prefix}:`);
   for (const name in node.attributes) if (name.startsWith(`${prefix}:`)) return true;
   return node.children.some((inner) => attributesUse(inner, prefix));
+}
+
+// An element as text for a document that is written piece by piece, with that prefix left out (see `WriteXmlOptions`).
+export function serializeWithin(prefix: string, node: XmlNode): string {
+  const out: string[] = [];
+  write(node, out, `${prefix}:`, new Set());
+  return out.join('');
 }
 
 // An element as text for keeping: no declaration, and no namespaces declared but those this library does not know.

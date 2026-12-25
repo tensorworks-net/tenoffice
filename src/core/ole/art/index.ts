@@ -18,7 +18,7 @@ export { fillOf, lineOf, propertiesOf } from './properties-of.ts';
 // For what these formats have no shapes for, such as charts: how it was painted, as shapes, with the measures of Office's fonts.
 export { writtenFonts } from './measures.ts';
 export { sceneShapes } from './scene.ts';
-export { withColor, withoutStyle } from './themed.ts';
+export { withColor, withoutStyle, withoutTheme } from './themed.ts';
 export { writeMetro, writePart, type SmallPackage } from './metro-write.ts';
 export { isEnough } from './enough.ts';
 // Groups as the formats have them, for a host to write instead of what it has: see there.

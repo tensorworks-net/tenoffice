@@ -34,6 +34,6 @@ export function paintCellBorders(cells: CellMatrix, lines: Lines): Edges {
     }
   }
   const edges: Edges = { vertical: (r, c) => verticals[r * (width + 1) + c], horizontal: (r, c) => horizontals[r * width + c] };
-  if (verticals.length || horizontals.length) paintBorders(lines, edges, xs, ys, pixel, begins);
+  if (verticals.length || horizontals.length) paintBorders(lines, edges, xs, ys, begins);
   return edges;
 }

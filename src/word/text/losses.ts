@@ -1,15 +1,19 @@
 // What a document has that a format has no way to say. Formats of text know much less than a document does, so whoever saves
 // one in them is told what the file will not have, each kind of thing once.
 import type { Warning } from '../../core/document/document.ts';
+import { languageId } from '../../core/text/languages.ts';
+import type { CharacterProps } from '../../core/text/properties.ts';
 import { isParagraph, type RichText } from '../../core/text/text.ts';
-import type { InlineDrawing, Note, WordDocument } from '../model.ts';
+import type { InlineDrawing, Note, SectionProps, Table, WordDocument } from '../model.ts';
 import { drawingsIn, textsIn } from '../walk.ts';
 
 interface Found {
   readonly document: WordDocument;
   readonly embeds: ReadonlySet<string>;    // by their types, drawings by those of the shapes in them
   readonly props: ReadonlySet<string>;     // what runs and paragraphs say of themselves
-  readonly sections: number;
+  readonly tables: ReadonlySet<string>;    // what tables and rows say of themselves
+  readonly languages: ReadonlySet<string>;
+  readonly sections: readonly SectionProps[]; // but the last
 }
 
 const some = (value: object): boolean => Object.keys(value).length > 0;
@@ -17,10 +21,16 @@ const LOSSES = {
   comments: ['Comments', ({ document }) => some(document.comments)],
   resolved: ['Which comments are resolved', ({ document }) => Object.values(document.comments).some(({ resolved }) => resolved)],
   headers: ['Headers and footers', ({ document }) => some(document.headers)],
-  sections: ['The page layout of sections but the last', ({ sections }) => sections > 0],
+  sections: ['The page layout of sections but the last', ({ sections }) => sections.length > 0],
   revisions: ['Tracked changes', ({ props }) => ['inserted', 'deleted', 'movedFrom', 'movedTo', 'formatChange'].some((name) => props.has(name))],
   formatChanges: ['Tracked changes of formatting', ({ props }) => props.has('formatChange')],
   looks: ['Fonts, colors and spacing', ({ props }) => ['font', 'size', 'color', 'highlight', 'shading', 'align', 'indentStart', 'spaceBefore', 'spaceAfter', 'lineSpacing'].some((name) => props.has(name))],
+  effects: ['Effects of text, such as a glow', ({ props }) => props.has('effects')],
+  openType: ['Ligatures and other choices among the letters of a font', ({ props }) => ['ligatures', 'numberForm', 'numberSpacing', 'stylisticSets', 'contextualAlternates'].some((name) => props.has(name))],
+  languages: ['Languages without a number', ({ languages }) => [...languages].some((tag) => languageId(tag) === undefined)],
+  tableTexts: ['Titles and descriptions of tables', ({ tables }) => tables.has('title') || tables.has('description')],
+  hiddenRows: ['That rows are hidden', ({ tables }) => tables.has('hidden')],
+  pageWords: ['Page numbers as words', ({ document, sections }) => [...sections, document.section].some(({ pageNumbers }) => /^(?:ordinal|cardinal)/.test(pageNumbers?.format ?? ''))],
   controls: ['Content controls', ({ embeds }) => embeds.has('controlStart')],
   fields: ['How fields are computed', ({ embeds }) => embeds.has('fieldStart')],
   shapes: ['Shapes and charts', ({ embeds }) => ['drawing shape', 'drawing group', 'drawing chart', 'drawing diagram'].some((type) => embeds.has(type))],
@@ -39,18 +49,22 @@ export function tellLosses(document: WordDocument, onWarning: ((warning: Warning
 }
 
 function survey(document: WordDocument): Found {
-  const embeds = new Set<string>(), props = new Set<string>();
-  let sections = 0;
-  const say = (own: object | undefined): void => { for (const name in own) props.add(name); };
+  const embeds = new Set<string>(), props = new Set<string>(), tables = new Set<string>(), languages = new Set<string>(), sections: SectionProps[] = [];
+  const say = (own: object | undefined, names = props): void => { for (const name in own) names.add(name); };
   const visit = (outer: RichText): void => {
     for (const { blocks } of textsIn(outer)) {
       for (const block of blocks) {
-        if (!isParagraph(block)) { embeds.add(block.type); continue; }
-        if (block.props.section) sections++;
+        if (!isParagraph(block)) {
+          embeds.add(block.type);
+          if (block.type === 'table') for (const { props } of [block as unknown as Table, ...(block as unknown as Table).rows]) say(props, tables);
+          continue;
+        }
+        if (block.props.section) sections.push(block.props.section as SectionProps);
         say(block.props);
         say(block.mark);
         for (const { embed, props } of block.content) {
           say(props);
+          for (const tag of languagesOf(props)) languages.add(tag);
           if (!embed) continue;
           embeds.add(embed.type);
           if (embed.type === 'drawing') for (const { type } of drawingsIn((embed as InlineDrawing).drawing)) embeds.add(`drawing ${type}`);
@@ -60,5 +74,7 @@ function survey(document: WordDocument): Found {
     }
   };
   for (const text of [document.body, ...Object.values(document.headers), ...Object.values(document.comments).map(({ content }) => content)]) visit(text);
-  return { document, embeds, props, sections };
+  return { document, embeds, props, tables, languages, sections };
 }
+
+const languagesOf = ({ language, languageEastAsian, languageComplex }: CharacterProps): readonly string[] => [language, languageEastAsian, languageComplex].filter((tag) => tag !== undefined);

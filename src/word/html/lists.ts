@@ -130,6 +130,15 @@ export class Lists {
     return { id, level };
   }
 
+  // PowerPoint's: `kind` is 'bullet', or 'numbullet3,1' with the number that it begins with. Numbers of a kind go on until one begins again.
+  slide(kind: string, sign: string, font: string | undefined, size: number | undefined): { readonly id: string; readonly level: number } {
+    const isNumber = kind.startsWith('num'), name = `${size} ${isNumber ? kind : `${kind} ${sign} ${font}`}`, start = Number(kind.split(',')[1] ?? 1), level = guess(sign, font, 0, start);
+    const look = { ...level, start, ...(size && { character: { ...level.character, size, sizeComplex: size } }) };
+    let id = this.#named.get(name);
+    if (id === undefined || (isNumber && plainNumber(start, look.format) === sign.replace(/[^\p{L}\p{N}]+/gu, ''))) this.#named.set(name, (id = this.#add([look])));
+    return { id, level: 0 };
+  }
+
   #levelsOf(name: string): (ListLevel | undefined)[] {
     return Array.from({ length: LEVELS }, (_, i) => {
       const rules = this.#sheet.filter(({ prelude }) => prelude.trim() === `${name}:level${i + 1}`);

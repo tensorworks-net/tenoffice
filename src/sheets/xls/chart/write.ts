@@ -1,5 +1,5 @@
 // A chart as a stream of records of its own (MS-XLS 2.1.7.20.1): the opposite of read.ts.
-import type { Axis, Chart, ChartTitle, DataValue, Plot, Wall } from '../../../core/chart/model.ts';
+import type { Axis, Chart, ChartTitle, DataValue, Plot, Series, Wall } from '../../../core/chart/model.ts';
 import { automatic } from '../../../core/chart/paint/automatic.ts';
 import type { Frame } from '../../../core/drawing/model.ts';
 import { errorCode, isErrorName } from '../../../core/ole/biff/values.ts';
@@ -8,12 +8,12 @@ import { writeLong } from '../../../core/ole/biff/text.ts';
 import type { DrawingTarget } from '../write/drawings.ts';
 import { future } from '../write/styles.ts';
 import { PARTS } from '../../../core/ole/chart/looks.ts';
-import { C } from '../../../core/ole/chart/records.ts';
-import { CATEGORY_AXIS, POINTS, SERIES_AXIS, TITLE, VALUE_AXIS } from '../../../core/ole/chart/titles.ts';
+import type { PlotSpace } from '../../../core/ole/chart/moves.ts';
+import { C, CATEGORY_AXIS, POINTS, SERIES_AXIS, TITLE, VALUE_AXIS } from '../../../core/ole/chart/records.ts';
 import { writeAxis, writeAxisTitle, type AxisTarget } from './write-axes.ts';
 import { over, spelled, writeFrame, writeLayout, writeNode } from './write-looks.ts';
 import { writePlot } from './write-plots.ts';
-import { extrasOf, isRound, writeExtras, writeSeries, type PlacedSeries } from './write-series.ts';
+import { isRound, writeExtras, writeSeries, type PlacedSeries } from './write-series.ts';
 import { chartFont, writeLabel, writeLegend, writePlace, writeText } from './write-titles.ts';
 
 const USUAL_SIZE = 10, WHOLE = 0xffff, MOST_GROUPS = 9;
@@ -32,10 +32,12 @@ export function writeChart(
   const inner = {
     width: room.rightEdge ? room.width - room.x : room.width, height: room.bottomEdge ? room.height - room.y : room.height,
   };
-  const along = plots.some((plot) => isRound(plot) || plot.type === 'radar') ? undefined
-    : { ...inner, isTurned: plots.some(({ horizontal }) => horizontal) };
+  const space: PlotSpace = {
+    ...inner, kind: plots.some(isRound) ? 'pie' : plots.some(({ type }) => type === 'radar') ? 'radar'
+      : plots.some(({ horizontal }) => horizontal) ? 'lying' : 'upright',
+  };
   const usual: AxisTarget = {
-    size: { width, height }, along, records, styles, palette, theme, pictures: art.pictures, automatic: looks,
+    size: { width, height }, space, records, styles, palette, theme, pictures: art.pictures, automatic: looks,
     font: { ...normal, size: USUAL_SIZE },
     reference: (data) => {
       const { formula } = data ?? {};
@@ -44,6 +46,7 @@ export function writeChart(
   };
   const target: AxisTarget = { ...usual, font: chartFont(usual, looks.fonts.all, chart.font) };
 
+  const all: ValuesOf[] = placed.map(({ series }) => series); // and what they have of their own, as series
   records.value(C.Units, 0);
   writeNode(records, C.Chart, (out) => {
     for (const value of [0, 0, width, height]) out.u32(Math.round(value * 65_536));
@@ -52,11 +55,7 @@ export function writeChart(
     records.record(C.PlotGrowth, (out) => out.u32(0x10000).u32(0x10000));
     writeFrame(target, over(spelled(looks.area), area));
     for (const one of placed) writeSeries(target, one, placed.filter(({ plot }) => plot === one.plot).length, legend?.entries);
-    let extra = placed.length;
-    for (const { series, at } of placed) {
-      writeExtras(target, series, at, extra);
-      extra += extrasOf(series);
-    }
+    for (const { series, at } of placed) all.push(...writeExtras(target, series, at, all.length));
     records.record(C.ShtProps,
       (out) => out.u16((visibleOnly ? 2 : 0) | 4 | (isPlaced ? 0x18 : 0)).u8(['gap', 'zero', 'span'].indexOf(blanks)).u8(0));
     for (const id of [2, 3]) {
@@ -68,7 +67,7 @@ export function writeChart(
     groups.forEach((group, i) => {
       writeNode(records, C.AxisParent, (out) => out.u16(i).zeros(16), () => {
         writePlace(target, [room.x * PARTS, room.y * PARTS, inner.width * PARTS, inner.height * PARTS]);
-        writeAxes(target, chart, group[0]!);
+        writeAxes(i ? { ...target, space: { ...space, isFar: true } } : target, chart, group[0]!);
         if (i === 0) {
           records.record(C.PlotArea);
           writeFrame(target, over(spelled(looks.plotArea), plotArea));
@@ -99,7 +98,7 @@ export function writeChart(
       for (const [point, label] of Object.entries(points)) writeLabel(target, label, [POINTS, at, Number(point)], all);
     }
   });
-  writeValues(records, placed);
+  writeValues(records, all);
 }
 
 // A chart with one series is titled with its name, unless it says otherwise.
@@ -157,15 +156,17 @@ const hasScale = ({ min, max, logBase, reversed }: Axis, other: Axis | undefined
 
 // ---- the values it was drawn from ----
 
-function writeValues(records: RecordWriter, placed: readonly PlacedSeries[]): void {
+type ValuesOf = Partial<Pick<Series, 'values' | 'categories' | 'sizes'>>;
+
+function writeValues(records: RecordWriter, all: readonly ValuesOf[]): void {
   const most = Math.max(0,
-    ...placed.map(({ series: { values, categories } }) => Math.max(values?.values.length ?? 0, categories?.values.length ?? 0)));
-  records.record(RECORD.Dimensions, (out) => out.u32(0).u32(most).u16(0).u16(placed.length).u16(0));
+    ...all.map(({ values, categories }) => Math.max(values?.values.length ?? 0, categories?.values.length ?? 0)));
+  records.record(RECORD.Dimensions, (out) => out.u32(0).u32(most).u16(0).u16(all.length).u16(0));
   (['values', 'categories', 'sizes'] as const).forEach((what, i) => {
     records.value(C.SIIndex, i + 1);
-    for (const { series, at } of placed) {
+    all.forEach((series, at) => {
       series[what]?.values.forEach((value, row) => { if (row < 0x10000) writeValue(records, value, row, at); });
-    }
+    });
   });
 }
 

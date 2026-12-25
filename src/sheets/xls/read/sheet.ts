@@ -56,7 +56,9 @@ export function readSheet(
   const links = linkReader.links(index);
   if (kind === CHART) sheet.type = 'chartsheet';
   if (kind === MACRO_SHEET) sheet.type = 'macro';
-  const cells = new CellReader(context, { grid, links, styles, strings, formats, phonetics, where: name, hidesRows: () => sheet.defaults?.zeroHeight === true });
+  const cells = new CellReader(context, {
+    grid, links, styles, strings, formats, phonetics, where: name, hidesRows: () => sheet.defaults?.zeroHeight === true,
+  });
   const parts = [
     viewHandlers(sheet, context), pageHandlers(sheet, context), conditionHandlers(sheet, context, links, linkReader),
     filterHandlers(sheet, context, links, linkReader, differentials, () => shared.filterRange(index)),
@@ -88,7 +90,9 @@ export function readSheet(
   const code = (number: number): string | undefined => styles.code(number);
   const { pivotCaches, differential } = shared;
   const pivots = readPivotTables(keeper.get('pivots'), { context, code, caches: pivotCaches, differential });
-  if (context.biff === 8) for (const [part, { type, data }] of keeper.parts(id)) setEntry(shared.kept, part, { type, data: withFormats(data, code) });
+  if (context.biff === 8) {
+    for (const [part, { type, data }] of keeper.parts(id)) setEntry(shared.kept, part, { type, data: withFormats(data, code) });
+  }
   const { view, page, isDialog, ...rest } = sheet, built = grid.build();
   const found = drawings.finish(sheetAxes(built, sheet.defaults, styles.font(0)));
   if (chart) {

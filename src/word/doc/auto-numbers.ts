@@ -1,7 +1,7 @@
 // Before Word 97 there were no lists: each paragraph said itself how it is numbered (ANLD, [MS-DOC] 2.9.6 has the later
 // form), and neighbors counted on. Out of these come lists, one for each row of numbered paragraphs.
 import { setEntry } from '../../core/entries.ts';
-import type { CharacterProps } from '../../core/text/properties.ts';
+import type { CharacterProps, ParagraphProps } from '../../core/text/properties.ts';
 import { decodeBytes } from '../../core/image/charsets.ts';
 import type { List, ListDefinition, ListLevel } from '../model.ts';
 import type { Font } from './fonts.ts';
@@ -9,7 +9,7 @@ import type { Mutable, Prl } from './sprm.ts';
 import { NUMBER_FORMATS, paletteColor } from './values.ts';
 
 const DESCRIPTION = 0xc63e, LEVEL = 0x2460;
-const BULLET = 11, MOST = 9; // 1 to 9 are levels of an outline, 10 is a number, and from 12 on there is none
+const BULLET = 11, SKIPPED = 12, MOST = 9; // 1 to 9 are levels of an outline, 10 is a number
 const HEAD = 20, INDENTS = 12, INCLUDES_ABOVE = 4, HANGS = 8, SETS_SMALL = 64, SETS_CAPS = 128;
 
 interface Description {
@@ -20,7 +20,7 @@ interface Description {
   readonly level: Omit<ListLevel, 'text'>;
 }
 
-// Neighbors that count together. Those that look different from the first of their level have a list of their own, with the
+// Paragraphs that count together. Those that look different from the first of their level have a list of their own, with the
 // same definition, so that the count goes on.
 interface Row {
   readonly id: string;
@@ -34,7 +34,9 @@ export class AutoNumbers {
   readonly #rows: Row[] = [];
   readonly #known = new Map<Uint8Array, Description | undefined>();
   #count = 0;
-  #row: Row | undefined;
+  // Which rows go on. Bullets are no matter to the numbers around them. An outline may have simple numbers above it. The
+  // headings, whose styles say their numbers, go on through all of the document.
+  readonly #going = new Map<'bullets' | 'numbers' | 'outline' | 'headings', Row>();
 
   // `ofStyles`: what the styles say, with those that they are based on.
   constructor(fonts: readonly Font[], ofStyles: ReadonlyMap<string, readonly Prl[]> = new Map()) {
@@ -42,22 +44,28 @@ export class AutoNumbers {
     this.#ofStyles = ofStyles;
   }
 
-  // The list of the next paragraph of the text. One that has none ends the row.
-  next(own: readonly Prl[], style?: string): { readonly id: string; readonly level: number } | undefined {
+  // The list of the next paragraph of the text. One that has none ends the row; one whose number is only not shown does
+  // not, and has the room for it, in points.
+  next(own: readonly Prl[], style?: string): { readonly list?: ParagraphProps['list']; readonly room?: number } | undefined {
     const prls = [...(style === undefined ? [] : this.#ofStyles.get(style) ?? []), ...own];
     const at = prls.findLast(({ code }) => code === LEVEL)?.value[0] ?? 0, value = prls.findLast(({ code }) => code === DESCRIPTION)?.value;
+    if (at === SKIPPED) return value && value.length > HEAD && value[3]! & HANGS ? { room: (value[INDENTS]! | (value[INDENTS + 1]! << 8)) / 20 } : undefined;
     const description = value && at > 0 && at <= BULLET ? this.#describe(value, at === BULLET) : undefined;
-    if (!description) {
-      this.#row = undefined;
-      return undefined;
+    const going = this.#going, kind = at === BULLET ? 'bullets' : at > MOST ? 'numbers' : own.some(({ code }) => code === LEVEL) ? 'outline' : 'headings';
+    if (!description || kind === 'headings') for (const ended of ['bullets', 'numbers', 'outline'] as const) going.delete(ended);
+    if (!description) return undefined;
+    const level = at > MOST ? 0 : at - 1, { key } = description;
+    let row = going.get(kind) ?? (kind === 'outline' && level > 0 ? going.get('numbers') : undefined);
+    if (!row || (level === 0 && kind !== 'headings' && row.levels[0] && row.levels[0].key !== key)) {
+      this.#rows.push((row = { id: String(++this.#count), levels: [], others: new Map() }));
     }
-    const level = at <= MOST ? at - 1 : 0, first = this.#row?.levels[level], { key } = description;
-    if (!this.#row || (level === 0 && first && first.key !== key)) this.#rows.push((this.#row = { id: String(++this.#count), levels: [], others: new Map() }));
-    const { id, levels, others } = this.#row;
-    if ((levels[level] ??= description).key === key) return { id, level };
+    going.set(kind, row);
+    if (kind === 'outline' && going.get('numbers') !== row) going.delete('numbers');
+    const { id, levels, others } = row;
+    if ((levels[level] ??= description).key === key) return { list: { id, level } };
     const name = `${level} ${key}`;
     if (!others.has(name)) others.set(name, { id: String(++this.#count), level, description });
-    return { id: others.get(name)!.id, level };
+    return { list: { id: others.get(name)!.id, level } };
   }
 
   result(): { readonly listDefinitions: Record<string, ListDefinition>; readonly lists: Record<string, List> } {

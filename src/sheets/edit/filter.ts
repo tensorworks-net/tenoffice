@@ -34,7 +34,7 @@ export function filterAt(workbook: Workbook, selection: SheetSelection): FilterH
 // Puts buttons on the list the selection is in, or takes them away and shows all of it.
 export function toggleFilter(workbook: Workbook, selection: SheetSelection, context: EditContext = {}): SheetCommand {
   const { index, sheet, active } = selected(workbook, selection), here = filterAt(workbook, selection), table = tableAt(sheet, active);
-  if (here) return { ops: [{ path: here.path, set: undefined }, ...showRows(index, sheet, here.range, () => true)], selection };
+  if (here) return { ops: [{ path: here.path, set: undefined }, ...showRows(index, sheet, here.range)], selection };
   if (table) {
     if (table.table.header === false) return nothing(selection);
     return {
@@ -163,8 +163,11 @@ function rowTest(
   return (row) => tests.every(([column, test]) => test(cells(row, column)));
 }
 
-function showRows(index: number, { grid }: Pick<Sheet, 'grid'>, { top, bottom }: CellRange, isShown: (row: number) => boolean): Op[] {
-  const ops: Op[] = [], last = Math.min(bottom, Math.max(grid.used?.bottom ?? 0, ...grid.rowInfos.map(({ at, count }) => at + count - 1)));
+export function showRows(
+  index: number, { grid }: Pick<Sheet, 'grid'>, { top, bottom }: CellRange, isShown: (row: number) => boolean = () => true,
+): Op[] {
+  const { at, count } = grid.rowInfos.at(-1) ?? { at: 0, count: 1 };
+  const ops: Op[] = [], last = Math.min(bottom, Math.max(grid.used?.bottom ?? 0, at + count - 1));
   let start = top + 1, change: boolean | undefined; // what the rows from `start` on are to be
   const end = (row: number): void => {
     if (change === undefined) return;

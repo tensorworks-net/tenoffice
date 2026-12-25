@@ -52,7 +52,7 @@ export function revisionsIn(document: WordDocument): RevisionAt[] {
       add('text', props, piece, true);
       if (mark) add('paragraph', paragraph!.props as Marked, piece);
       if (mark && sectionOf(paragraph!.props)) add('section', sectionOf(paragraph!.props) as Marked, piece);
-      if (embed?.type === 'table') found.push(...inTable(path, offset, embed as Table));
+      if (embed?.type === 'table') for (const one of inTable(path, offset, embed as Table)) found.push(one);
       if (embed?.type === 'math') found.push(...mathRevisions((embed as MathEmbed).omml).map((one): RevisionAt => ({ path, from: offset, to: offset + 1, of: 'equation', ...one })));
     }
   }
@@ -184,7 +184,7 @@ function inText(document: WordDocument, path: Path, list: readonly RevisionAt[],
   }));
   for (const kind of REVISIONS) {
     const its = list.filter((one) => one.of === 'text' && one.kind === kind && kind !== 'formatChange');
-    if (goes(kind, accept)) gone.push(...its);
+    if (goes(kind, accept)) for (const one of its) gone.push(one);
     else change(its.map(({ from, to }) => ({ at: from, retain: to - from, props: { [kind]: null } })));
   }
   const settledMoves = movesWithout(text, gone, list), deltas = remove(gone);
@@ -204,7 +204,8 @@ function inText(document: WordDocument, path: Path, list: readonly RevisionAt[],
       deltas.push(delta);
       return left.map((range) => ({ ...range, from: after(range.from, 1), to: after(range.to, -1) })).filter(({ from, to }) => from < to);
     };
-    let left = go(all.flatMap(({ from, to }, i) => (isSimpleOne[i] ? [{ at: from, delete: to - from }] : [])), all.filter((_, i) => !isSimpleOne[i]));
+    const simple = all.flatMap(({ from, to }, i) => (isSimpleOne[i] ? [{ at: from, delete: to - from }] : []));
+    let left = go([...simple, ...halvesApart(text, all).map((at) => ({ at, delete: 1 }))], all.filter((_, i) => !isSimpleOne[i]));
     while (left.length) {
       const kept: Splice[] = [], splices: Splice[] = [], later: TextRange[] = [];
       let last = -1; // the last paragraph that those of this round touch
@@ -213,8 +214,8 @@ function inText(document: WordDocument, path: Path, list: readonly RevisionAt[],
         else {
           last = locate(text, range.to).index;
           const its = removal(text, range, accept);
-          kept.push(...its.kept);
-          splices.push(...its.splices);
+          for (const splice of its.kept) kept.push(splice); // there may be more than a call takes
+          for (const splice of its.splices) splices.push(splice);
         }
       }
       change(kept);
@@ -261,19 +262,24 @@ function joined(text: RichText, ranges: readonly TextRange[]): TextRange[] {
   return result;
 }
 
+// The one of the stretches, which are in their order, that an offset is in.
+function rangeAt(ranges: readonly TextRange[], offset: number): TextRange | undefined {
+  let low = 0, high = ranges.length; // the first that begins after it
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (ranges[middle]!.from <= offset) low = middle + 1;
+    else high = middle;
+  }
+  const last = ranges[low - 1];
+  return last && last.to > offset ? last : undefined;
+}
+
 // Bookmarks, comments and controls around paragraphs go if all that is in them does.
 function withHolders(text: RichText, ranges: readonly TextRange[]): readonly TextRange[] {
   const found = new Map<number, TextRange>();
   const past = (at: number): number | undefined => {
     if (found.has(at)) return found.get(at)!.to;
-    let low = 0, high = ranges.length; // the first that begins after it
-    while (low < high) {
-      const middle = (low + high) >> 1;
-      if (ranges[middle]!.from <= at) low = middle + 1;
-      else high = middle;
-    }
-    const last = ranges[low - 1];
-    return last && last.to > at ? last.to : isPlace(embedAt(text, at)) ? at + 1 : undefined;
+    return rangeAt(ranges, at)?.to ?? (isPlace(embedAt(text, at)) ? at + 1 : undefined);
   };
   for (const { start, end, embed } of markersIn(text).pairs.toReversed()) { // those within others first
     if (end === start + 1 || (isNested(embed) && !embed.block)) continue;
@@ -307,6 +313,15 @@ function isSimple(text: RichText, from: number, to: number): boolean {
     return embed !== undefined && isMarker(embed);
   });
   return !beside && [...piecesIn(text, from, to)].every(({ mark, embed }) => !mark && !(embed && (embed.block || isMarker(embed))));
+}
+
+// Both halves of fields and the like around something that stays. Each stretch alone would keep its half.
+function halvesApart(text: RichText, ranges: readonly TextRange[]): number[] {
+  return markersIn(text).pairs.flatMap(({ start, end, embed }) => {
+    if (embed.block) return [];
+    const at = rangeAt(ranges, start), other = at && rangeAt(ranges, end);
+    return !other || other === at ? [] : [start, end];
+  });
 }
 
 // The markers around what has moved, from here or to here, of which nothing is left to settle.

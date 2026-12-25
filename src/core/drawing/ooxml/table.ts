@@ -68,7 +68,7 @@ const BORDERS = { lnL: 'left', lnR: 'right', lnT: 'top', lnB: 'bottom', lnTlToBr
 const CELL_BODY = { marL: 'lIns', marR: 'rIns', marT: 'tIns', marB: 'bIns', vert: 'vert', anchor: 'anchor', anchorCtr: 'anchorCtr', horzOverflow: 'horzOverflow' } as const;
 
 function readCell(element: XmlElement, context: ReadContext): DrawingTableCell {
-  const properties = child(element, 'a:tcPr'), text = child(element, 'a:txBody');
+  const properties = child(element, 'a:tcPr'), text = child(element, 'a:txBody'), written = text && readText(text, context);
   const spans = (name: string): number | undefined => { const span = number(attribute(element, name)); return span && span > 1 ? span : undefined; };
   const across = bool(attribute(element, 'hMerge')), down = bool(attribute(element, 'vMerge'));
   const borders = Object.fromEntries(Object.entries(BORDERS).flatMap(([name, side]) => {
@@ -80,7 +80,8 @@ function readCell(element: XmlElement, context: ReadContext): DrawingTableCell {
     attributes: Object.fromEntries(Object.entries(CELL_BODY).flatMap(([name, as]) => (entryOf(properties.attributes, name) === undefined ? [] : [[as, entryOf(properties.attributes, name)!]]))),
   }, context);
   return defined<DrawingTableCell>({
-    text: text ? readText(text, context).text : EMPTY_TEXT,
+    text: written?.text ?? EMPTY_TEXT,
+    listStyle: written?.listStyle,
     body: unlessEmpty(body),
     fill: readFill(properties, context),
     borders: unlessEmpty(borders),
@@ -111,7 +112,7 @@ function writeCell(cell: DrawingTableCell, context: WriteContext): XmlElement {
   const body = writeBody(cell.body ?? {}, 'a:bodyPr', context).attributes;
   const { rowSpan, columnSpan, merged } = cell;
   return xml('a:tc', { rowSpan, gridSpan: columnSpan, hMerge: merged && merged !== 'down' ? true : undefined, vMerge: merged && merged !== 'across' ? true : undefined },
-    writeText({ text: cell.text }, 'a:txBody', context),
+    writeText({ text: cell.text, listStyle: cell.listStyle }, 'a:txBody', context),
     withExtra(xml('a:tcPr', Object.fromEntries(Object.entries(CELL_BODY).map(([name, as]) => [name, body[as]])),
       Object.entries(BORDERS).map(([name, side]) => cell.borders?.[side] && writeLine(cell.borders[side], `a:${name}`, context)),
       cell.fill && writeFill(cell.fill, context)), cell.extra, context));

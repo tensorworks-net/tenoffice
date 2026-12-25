@@ -11,6 +11,7 @@ import { DocumentError } from '../src/core/error.ts';
 import { equal } from '../src/core/equal.ts';
 import { random } from '../src/sheets/edit/testing.ts';
 import { anyCommand, hasMore, isLarge, mistakes, problems } from '../src/sheets/edit/trying.ts';
+import { plainValue } from '../src/sheets/layout/environment.ts';
 import type { Workbook } from '../src/sheets/model.ts';
 import { cellName } from '../src/sheets/refs.ts';
 import { xls } from '../src/sheets/xls/index.ts';
@@ -42,7 +43,8 @@ const note = (problem: string, example: string): void => {
 const PLACES = /\$?[A-Z]{1,3}\$?\d+(:\$?[A-Z]{1,3}\$?\d+)?|\d+|"[^"]*"/g;
 const general = (problem: string): string => problem.replace(PLACES, '#').replace(/#( #)+/g, '#').replace(/^.*?: /, '').slice(0, 100);
 
-// Values and formulas that a file did not keep.
+// Values and formulas that a file did not keep. Of rich text only what it says: what its cell gives it is written out for
+// each part.
 function* lost(before: Workbook, after: Workbook): Generator<string> {
   for (const [i, { name, grid, type }] of before.sheets.entries()) {
     if (type === 'chartsheet') continue;   // it has no cells in a file
@@ -50,7 +52,7 @@ function* lost(before: Workbook, after: Workbook): Generator<string> {
     if (!now) yield `${name}: there is no such sheet`;
     else for (const [row, column, { value, formula }] of grid.cells()) {
       const cell = now.cell(row, column);
-      if (formula !== cell?.formula || (formula === undefined && !equal(value, cell?.value))) {
+      if (formula !== cell?.formula || (formula === undefined && !equal(plainValue(value), plainValue(cell?.value)))) {
         const [was, is] = [formula ?? value, cell?.formula ?? cell?.value].map((one) => JSON.stringify(one)?.slice(0, 60));
         yield `${name}: ${cellName(row, column)} was ${was}, is ${is}`;
         break;

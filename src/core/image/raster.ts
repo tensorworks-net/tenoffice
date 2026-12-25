@@ -1,12 +1,11 @@
 // Pixels, as the decoders give them and the PNG encoder takes them.
+import { limit } from '../limits.ts';
+
 export interface Raster {
   readonly width: number;
   readonly height: number;
   readonly data: Uint8Array<ArrayBuffer>;  // red, green, blue, alpha (not multiplied in), from the top left
 }
-
-// More than a page scanned at 600 dpi. What claims to be larger is damaged, or meant to do damage.
-const MOST_PIXELS = 1 << 26;
 
 // `packed` is how many bytes it comes from, if none of them can stand for more than a run of 512 pixels.
 export function createRaster(width: number, height: number, packed = Infinity): Raster {
@@ -16,7 +15,7 @@ export function createRaster(width: number, height: number, packed = Infinity): 
 }
 
 export function checkSize(width: number, height: number): void {
-  if (!(width > 0 && height > 0 && width * height <= MOST_PIXELS)) throw new RangeError(`Not the size of a picture: ${width} × ${height}`);
+  if (!(width > 0 && height > 0 && width * height <= limit('pixels'))) throw new RangeError(`Not the size of a picture: ${width} × ${height}`);
 }
 
 // Each pixel as one number, 0xAABBGGRR, which is much faster to go through than four. What is written there is in the

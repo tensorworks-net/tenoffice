@@ -1,8 +1,8 @@
 import { expect, test } from 'vitest';
 import type { Drawing } from '../../core/drawing/model.ts';
 import type { CellRange } from '../grid.ts';
-import type { Sheet } from '../model.ts';
-import { parseRange } from '../refs.ts';
+import type { Scalar, Sheet } from '../model.ts';
+import { parseCell, parseRange } from '../refs.ts';
 import type { CellSource } from './environment.ts';
 import { sheetHit } from './hit.ts';
 import { mistakeAt } from './mistakes.ts';
@@ -85,6 +85,21 @@ test('what looks like a mistake', () => {
   expect(mistakeAt(sheet!, 1, 0, 'ab')).toBeUndefined();
   expect(mistakeAt(sheet!, 1, 1, 2)).toBe('formula');
   expect(mistakeAt(sheet!, 0, 2, { error: '#DIV/0!' })).toBeUndefined();
+});
+
+test('mistakes in tables, sums that leave something out, years, unlocked formulas', () => {
+  const { workbook: { sheets: [sheet] } } = over({
+    cells: {
+      A1: 'Price', B1: 'Twice', A2: 1, A3: 2, A4: 3, A5: 4, B2: { formula: 'A2*2', value: 2 }, B3: { formula: 'A3*3', value: 6 }, B4: 7, B5: { formula: 'A5*2', value: 8 },
+      D1: { formula: 'SUM(A2:A4)', value: 6 }, D2: { formula: 'SUM(A2:A5)', value: 10 }, D3: { formula: 'SUM(A2:A4,A5)', value: 10 }, D4: { formula: 'SUM(A2:A5,B2:B3)', value: 10 },
+      F1: '1/2/98', F2: '3-Mar-21', F3: '1/2/1998', F5: { formula: '1+1', value: 2, format: { locked: false } },
+    },
+    tables: [{ id: '1', name: 'Table1', range: 'A1:B5', header: true, columns: [{ name: 'Price' }, { name: 'Twice', formula: 'A2*2' }] }],
+  });
+  const at = (name: string) => { const { row, column } = parseCell(name)!; return mistakeAt(sheet!, row, column, sheet!.grid.cell(row, column)?.value as Scalar); };
+  expect(Object.fromEntries('B2 B3 B4 B5 D1 D2 D3 D4 F1 F2 F3 F5'.split(' ').map((name) => [name, at(name)]))).toEqual({
+    B3: 'calculatedColumn', B4: 'calculatedColumn', D1: 'formulaRange', F1: 'twoDigitTextYear', F2: 'twoDigitTextYear', F5: 'unlockedFormula',
+  });
 });
 
 test('notes that always show are painted where their window is', () => {

@@ -231,6 +231,7 @@ export class PageFlow {
   readonly sections: SectionProps[] = [];  // those that ended
   readonly #book: PageBook;
   readonly #blocks: Block[];
+  readonly #breaksPages: boolean;          // a column break where there are no columns ends the page, as in Word. Otherwise it does nothing
   #master: MasterPage | undefined;
   #start: SectionProps['start'];
   #number: number | undefined;
@@ -239,9 +240,10 @@ export class PageFlow {
   #after: string | undefined;              // a break behind the last paragraph
   #turned = false;                         // past the first page
 
-  constructor(book: PageBook, blocks: Block[]) {
+  constructor(book: PageBook, blocks: Block[], breaksPages = false) {
     this.#book = book;
     this.#blocks = blocks;
+    this.#breaksPages = breaksPages;
   }
 
   // Before a paragraph or table is added: ends the section if a new one begins there. What it says is left to do.
@@ -273,7 +275,8 @@ export class PageFlow {
       return undefined;
     }
     if (this.#pending !== null) this.#end(this.#turned && this.#master.next ? this.#book.master(this.#master.next) : this.#master, 'continuous', undefined);
-    return kind === 'column' ? 'column' : undefined;
+    const { count = 1 } = this.#columns?.columns ?? this.#master.layout.page.columns ?? {};
+    return kind === 'column' && (count > 1 || this.#breaksPages) ? 'column' : undefined;
   }
 
   // Columns that a part of the text has, or those around it again.

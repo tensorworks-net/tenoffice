@@ -5,7 +5,7 @@ import { elements, isElement, xml, type XmlElement, type XmlNode } from '../pack
 import type { CharacterProps } from '../text/properties.ts';
 import { COLUMN_BREAK, LINE_BREAK, OPTIONAL_HYPHEN, PAGE_BREAK, type Embed, type Inline } from '../text/text.ts';
 import { hasEastAsian, splitByScript } from './asian.ts';
-import { integer } from './values.ts';
+import { amount } from './values.ts';
 
 export interface InlineHost {
   span(style: string | undefined, props: CharacterProps): CharacterProps; // the formatting in a span, over that around it
@@ -33,7 +33,7 @@ export class InlineReader {
 
   element(element: XmlElement, props: CharacterProps): void {
     const { name, attributes } = element;
-    if (name === 'text:s') this.literal(' '.repeat(Math.min(integer(attributes['text:c']) ?? 1, MOST_SPACES)), props);
+    if (name === 'text:s') this.literal(' '.repeat(amount(attributes['text:c'], MOST_SPACES) ?? 1), props);
     else if (name === 'text:tab') this.literal('\t', props);
     else if (name === 'text:line-break') {
       if (!attributes['loext:clear'] || !this.#host.element(element, props, this)) this.literal(LINE_BREAK, props);

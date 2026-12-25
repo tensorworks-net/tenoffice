@@ -30,6 +30,7 @@ ECMA-376 part 1 §17, as Word does it according to [MS-OI29500], and where those
 - [x] Page and column breaks within paragraphs; the empty rest after one stays on the page unless `splitPgBreakAndParaMark`. A line with nothing but a break needs no room
 - [x] Words divided at the ends of lines (`autoHyphenation`), if the application says where they may be (`hyphenate`); the zone, the most lines in a row, no capitals
 - [x] Room between letters of East Asia and Latin ones or digits, and punctuation that hangs in the margin, unless the paragraph wants none
+- [x] Documents from OpenDocument have Writer's lines: they may also end after ? ! | … and }, after a slash only if there is no other place, not before a digit after a hyphen ("COVID-19"); no room beside Hangul; and lines in fonts of East Asia are not higher than the font says, unless the file was a docx once (`MsWordCompGridMetrics`). Of 135 texts set by LibreOffice 132 end their line in the same place; with Word's rules 90 do
 - [~] Indents given in characters go by the size of the paragraph's style. Of about 70 paragraphs that also give the points Word made of it, 30 agree with that and 28 with the next best rule, so this may be wrong for some
 - [~] Full-width punctuation gives up some of its empty half when a letter more fits into the line for it (`characterSpacingControl`), unless the document's own East Asian language is not one (seen in one file). No document says how Word decides this; the rule was found by comparing with the 42 lines in 8 files that Word marked, of which 26 begin right, 13 without it. Those that are wrong have many digits or Latin letters
 - [x] Superscript makes no line higher: three text boxes Word had fitted to their text (all in one document) have exactly the height without it. Subscript does; nothing says whether that is right
@@ -63,12 +64,20 @@ ECMA-376 part 1 §17, as Word does it according to [MS-OI29500], and where those
 - [x] Behind and before the text, by z-order; in headers (the body goes around them), in cells, in notes
 - [x] Objects that must not overlap move down
 - [x] Gaps beside objects that are too narrow for text: under 54 points here. Word's own limit is between 48 and 58; empty paragraphs go into narrower ones. A word or picture wider than the gap goes below the object
+- [x] Text keeps out of the line, shadow and glow of an object too, and its outline turns with it: in eight files the lines end as in Word's own pictures of them, but for one beside a turned shape with a glow
 - [x] A cell reaches as far down as what floats in it, if text goes around that; the row goes to the next page if it does not fit
+- [x] In cells page and margins are the cell's, also at its bottom and in its middle. Below compatibility mode 15 what is not to be laid out in its cell (`layoutInCell`) is placed on the page
+- [~] That goes for what no text goes around: the rest stays in the cell, whose lines go around it there
+- [ ] Two things seen in one file each: Word moves an object that must not overlap to the side (tdf134114_allowOverlap.docx), and draws the thick line of a VML box with its size in percent inside of it (TechnologyFax_TP10067041.dotx)
 - [x] Horizontal rules (`o:hr`): width in percent of the column, alignment
 - [x] Something found late moves text above it on the page; an anchor that is pushed to the next page takes its object along
 - [x] `through`: text goes into the holes of the polygon too
 - [x] Shapes, groups, charts, pictures and text effects are drawn by `core/drawing/paint`: see drawing.md. After an edit they are the same items of the scene, also further down the page, as long as they, their size and the text in them are the same
 - [x] Text in shapes, turned, aligned, growing the shape; linked text boxes. The margins are measured from the inside of the outline, also of one that is invisible but has a width: seen in the heights of about 30 boxes, and taken to be the same at the sides
+- [x] What does not fit into a shape is cut off above and below its margins, but not at the sides of them, and text in the middle or at the bottom never begins above the top, as the
+  clips and places in Word's own EMF thumbnails say
+- [x] Letters filled with gradients and pictures, with dashed outlines, shadows, glow and reflections (`w14`), as in shapes; the 3D of a text box as a whole
+- [-] The 3D of single runs (`w14:scene3d`, `w14:props3d`): kept, not drawn. Bodies of letters are made for a whole text (see drawing.md), not in the middle of a line
 
 ## Notes (§17.11)
 

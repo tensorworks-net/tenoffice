@@ -30,8 +30,9 @@ that it made of the first slide: `tools/drawing/thumbnails.ts --app ppt` puts ou
 - [x] Settings of the show, custom shows (2.6)
 - [x] Guides of slides and notes. In .pptx masters and layouts may have their own, which the writer leaves out with a warning
 - [-] Grid, zoom and which view was open
-- [x] Fonts with their character set, family and pitch, and font files that are in the presentation; those are written packed as PowerPoint has them
-- [~] Default ruler: in 28 of 263 files, all but two of which say what holds without it. Not read
+- [x] Fonts with their character set, family and pitch, which go with each name in the text as a .pptx has them; the ten numbers of a font's look (panose) have no place in the format
+- [x] Font files that are in the presentation; they are written packed as PowerPoint has them
+- [-] Default ruler: it only differs from the default style of text beside it in 3 of 785 files, and none of them shows which of the two PowerPoint goes by. The style counts
 - [-] Rules for breaking lines in East Asian text (Kinsoku): written as the standard ones
 - [-] Sections, comments' threads, the unused formatting of themes: in newer formats only. The writer says when it leaves something out
 
@@ -40,7 +41,9 @@ that it made of the first slide: `tools/drawing/thumbnails.ts --app ppt` puts ou
 - [x] Slide masters and title masters; files with several. A title master becomes the layout of title slides
 - [x] Layouts of PowerPoint 2007 and later, which are in the file as DrawingML; what else is on them is taken from the "composite" masters for older programs
 - [x] The 14 fixed arrangements of placeholders of older files become a layout each, where slides use them
-- [x] Composite masters with a color scheme and a background of their own: the layout has them, for its DrawingML says nothing of it
+- [x] Composite masters with a theme, a color scheme or a background of their own: the layout has them, for its DrawingML says nothing of it
+- [x] Slides that older versions changed name no layout: they get one of the master's with places for the same things, or one is made
+- [x] Text says what differs from the old styles. Where the layout in DrawingML looks otherwise than these, the shape says the old style itself, as PowerPoint shows it
 - [x] Written for both: masters and composite masters in the old records, layouts, themes, color maps and text styles beside them
 - [~] The order of a layout's own shapes among its placeholders is lost: the placeholders come last
 - [x] Notes and handout masters
@@ -64,13 +67,14 @@ that it made of the first slide: `tools/drawing/thumbnails.ts --app ppt` puts ou
 - [x] Languages, with spelling and grammar marks left out
 - [x] When DrawingML with blotted-out text is beside a shape, its formatting is joined with the characters of the records, which may have been changed since
 - [~] Fonts for complex scripts and further East Asian ones (extension 10) `[r]`; when written they are in the DrawingML beside the text
+- [-] The font for ANSI characters where it is another than the text's: PowerPoint does not show it
 - [~] Formulas: text in one line, as √(x+1), for older versions. PowerPoint 2010 and later find the formula in the DrawingML
 - [-] Bookmarks in text, smart tags
 
 ## Shapes (2.7)
 
 - [x] Placeholders of all kinds, with what they take from layout and master, also on notes and handouts
-- [x] Headers and footers: of the document, of notes, of single slides
+- [x] Headers and footers: of the document, of notes, of single slides, with what the master's own text says around the marks; the footer of the master where no one says what is shown
 - [x] Tables: groups of rectangles and lines become tables with merged cells, borders, fills, and are written as both. Table styles beside them
 - [x] Diagrams (SmartArt): kept from .pptx, with the shapes for older programs
 - [x] Links on shapes and text: to addresses, files, slides, shows, the next and the last one, programs, macros; when clicked or, for shapes, pointed at; tips

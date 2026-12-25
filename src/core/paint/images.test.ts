@@ -1,4 +1,5 @@
 import { expect, test } from 'vitest';
+import { encodePng } from '../image/png.ts';
 import { imagesIn, loadImages } from './images.ts';
 import type { Scene } from './scene.ts';
 
@@ -51,10 +52,18 @@ test('a photo is shown as it is stored, whichever way the camera was held', asyn
 
 test('the profile of a picture stays, but not what else it says about a screen', async () => { // its reds came out pink
   const chunk = (type: string, ...body: number[]): number[] => [0, 0, 0, body.length, ...Buffer.from(type), ...body, 0, 0, 0, 0];
-  const start = [0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10, ...chunk('IHDR', 0, 0, 0, 1), ...chunk('iCCP', 80, 0, 0, 1)], end = [...chunk('IDAT', 7), ...chunk('gAMA', 9)];
+  const start = [0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10, ...chunk('IHDR', 0, 0, 0, 1), ...chunk('iCCP', 80, 0, 0, 1)], end = [...chunk('IDAT', 7), ...chunk('gAMA', 9), ...chunk('IEND')];
   const png = Uint8Array.of(...start, ...chunk('gAMA', 0, 0, 0xd9, 3), ...chunk('cHRM', 1), ...end);
   const images = await loadImages({ a: { type: 'image/png', data: png } }, ['a'], { decode: async ({ length }) => ({ width: length, height: 1 }) as ImageBitmap });
   expect(images.get('a')?.media.data).toEqual(Uint8Array.of(...start, ...end));
+});
+
+test('a PNG whose last bytes are missing gets them, or else WebKit would not show it', async () => {
+  const png = encodePng({ width: 1, height: 1, data: Uint8Array.of(1, 2, 3, 255) });
+  for (const missing of [4, 12]) {
+    const images = await loadImages({ a: { type: 'image/png', data: png.slice(0, -missing) } }, ['a'], { decode: async ({ length }) => ({ width: length, height: 1 }) as ImageBitmap });
+    expect(images.get('a')?.media.data).toEqual(png);
+  }
 });
 
 test('an SVG without a size gets that of its view box', async () => {
@@ -65,4 +74,11 @@ test('an SVG without a size gets that of its view box', async () => {
   };
   expect(await load(' viewBox="0 0 96 48"')).toBe('<?xml version="1.0"?><svg width="96" height="48" id="é" viewBox="0 0 96 48"><path/></svg>');
   expect(await load(' width="5" height="6"')).toBe('<?xml version="1.0"?><svg id="é" width="5" height="6"><path/></svg>');
+});
+
+test('a picture that says it has billions of pixels is not even tried', async () => {
+  const png = Uint8Array.of(137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0, 0xea, 0x60, 0, 0, 0xea, 0x60, 1, 0, 0, 0, 0, 0, 0, 0, 0);
+  let tried = 0;
+  const images = await loadImages({ a: { type: 'image/png', data: png } }, ['a'], { decode: async () => { tried++; return { width: 60_000, height: 60_000 } as ImageBitmap; } });
+  expect([images.size, tried]).toEqual([0, 0]);
 });

@@ -78,8 +78,8 @@ const cannotFollow = (before: Block | undefined, block: Block): boolean =>
 // Markers in the stretch whose other half is outside stay. If nothing is left between two, both go.
 function halves(text: RichText, from: number, to: number, filled: boolean, strict: boolean): { readonly kept: ReadonlySet<number>; readonly emptied: ReadonlySet<number> } {
   const kept = new Set<number>(), emptied = new Set<number>();
-  const { pairs } = markersIn(text);
-  if (!pairs.length) return { kept, emptied };
+  const { at } = markersIn(text);
+  if (!at.size) return { kept, emptied };
   const isMarkerAt = (offset: number): boolean => {
     const embed = offset < 0 ? undefined : embedAt(text, offset);
     return embed !== undefined && isMarker(embed);
@@ -87,10 +87,10 @@ function halves(text: RichText, from: number, to: number, filled: boolean, stric
   let left = from, right = to;
   while (isMarkerAt(left - 1)) left--;
   while (isMarkerAt(right)) right++;
-  for (const { start, end, embed } of pairs) {
-    if (start >= right) break;
-    if (end < left || (start < left && end >= right)) continue;
-    const startIn = start >= from && start < to, endIn = end >= from && end < to;
+  for (const { offset, embed: marker } of piecesIn(text, left, right)) {
+    const pair = marker && at.get(offset);
+    if (!pair || (offset === pair.end && pair.start >= left)) continue; // none, or it has been here
+    const { start, end, embed } = pair, startIn = start >= from && start < to, endIn = end >= from && end < to;
     if (startIn && endIn) continue;
     const around = filled && start < from && end >= from; // what is put there is between them
     if (!strict && start >= left && end < right && !around && !LASTING.has(embed.type) && holds(text, Math.max(start + 1, from), Math.min(end, to))) {

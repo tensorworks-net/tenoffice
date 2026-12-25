@@ -28,11 +28,11 @@ const isSpacing = (value: Spacing): boolean => (typeof value === 'number' ? valu
 
 const CHARACTER: Checks<CharacterProps> = {
   bold: always, italic: always, emboss: always, link: always, underline: isOneOf(['none', 'single']), size: isWhole, color: isColor, baseline: isShare,
-  font: (font) => passes<FontNames>(font, { latin: isFont, eastAsian: isFont, symbol: isFont }), language: isLanguage, languageEastAsian: isLanguage,
+  font: (font) => passes<FontNames>(font, { latin: isFont, eastAsian: isFont, symbol: isFont, looks: always }), language: isLanguage, languageEastAsian: isLanguage,
   effects: (effects) => !Object.keys(effects).length || isTextShadow(effects),
 };
 const BULLET: Checks<Bullet> = {
-  type: always, text: (text) => text.length === 1, picture: always, scheme: isOneOf(NUMBERINGS), start: isWhole, font: (font) => font === '' || isFont(font),
+  type: always, text: (text) => text.length === 1, picture: always, scheme: isOneOf(NUMBERINGS), start: isWhole, font: (font) => font === '' || isFont(font), fontLook: always,
   color: (color) => color === 'text' || isColor(color), size: (size) => ('points' in size ? isWhole(size.points) : isShare(size.relative)),
 };
 const PARAGRAPH: Checks<ParagraphProps> = {

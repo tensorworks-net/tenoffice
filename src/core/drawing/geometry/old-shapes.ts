@@ -73,7 +73,7 @@ const SHAPES: Readonly<Record<number, string>> = {
 // Text in the shape of something (WordArt): the same for DrawingML's text warps.
 const WARPS: Readonly<Record<number, string>> = {
   24: 'textPlain|10800|a w/w', 25: 'textStop|4800|a h/h', 26: 'textTriangle|10800|a h/h', 27: 'textCanDown|3086|a h/h', 28: 'textWave1|2809,10800|a h/h;b-10800 w/w',
-  29: 'textCirclePour|11796480,5400|a angle;2b s/s', 30: 'textCurveUp|9931|a h/h', 31: 'textCircle|11796480|a angle',
+  29: 'textArchUpPour|11796480,5400|a angle;2b s/s', 30: 'textCanDown|3086|a h/h', 31: 'textArchUp|11796480|a angle',
   136: 'textPlain|10800|a w/w', 137: 'textStop|4800|a h/h', 138: 'textTriangle|10800|a h/h', 139: 'textTriangleInverted|10800|a h/h',
   140: 'textChevron|5400|a h/h', 141: 'textChevronInverted|16200|a h/h', 142: 'textRingInside|13500|a h/h', 143: 'textRingOutside|13500|a h/h',
   144: 'textArchUp|11796480|a angle', 145: 'textArchDown|0|a angle', 146: 'textCircle|-11730944|a angle', 147: 'textButton|11796480|a angle',

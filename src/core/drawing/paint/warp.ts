@@ -25,16 +25,17 @@ export function paintWarped(shape: Shape, frame: Frame, environment: DrawingEnvi
   const tall = /^text(Arch|Circle|Button)/.test(warp.preset) ? width : height;
   const { paths } = resolveGeometry({ custom: { ...form, adjust: { ...form.adjust, ...warp.adjust } } }, width, tall);
   const tracks = paths.map(({ path }) => new Track(flatten(transformPath(path, [1, 0, 0, height / tall, 0, 0]), 0.02)[0]));
-  const lines = linesOf(block, width, environment);
+  const lines = linesOf(block, { x: 0, y: 0, width, height }, environment);
   if (!lines) return undefined;
 
   const items: Item[] = [], following = FOLLOWING.has(warp.preset), bands = following ? tracks.length : Math.max(1, Math.floor(tracks.length / 2));
-  const all = boundsOf(lines, fullLines), left = Math.min(all.x, ...lines.filter(({ isIndented }) => isIndented).map(({ x }) => x));
+  // Old lines with a form each fill it with the room around their letters even if they are trimmed (tdf153258 in Word).
+  const isFull = fullLines || (fromWordArt && bands > 1), all = boundsOf(lines, isFull), left = Math.min(all.x, ...lines.filter(({ isIndented }) => isIndented).map(({ x }) => x));
   const whole = { ...all, x: left, width: all.x + all.width - left };
   // With fewer places than lines, the last ones share a place, one below the other.
   for (let band = 0; band < bands; band++) {
     const here = bands > 1 ? (band === bands - 1 ? lines.slice(band) : lines.slice(band, band + 1)) : lines;
-    const own = boundsOf(here, fullLines), bounds = { ...own, x: whole.x, width: whole.width }; // the longest line fills the width, others keep to it
+    const own = boundsOf(here, isFull), bounds = { ...own, x: whole.x, width: whole.width }; // the longest line fills the width, others keep to it
     if (isNowhere(own) || !(bounds.width > 0)) continue;
     const step = Math.max(bounds.width / 60, bounds.height / 12);
     const bends = following ? along(tracks[band]!, here, fromWordArt) : between(tracks[band * 2]!, tracks[band * 2 + 1] ?? tracks[band * 2]!, bounds);
@@ -65,13 +66,13 @@ interface WrittenLine extends Rect {       // with the room around its letters
 const boundsOf = (lines: readonly WrittenLine[], full: boolean): Rect =>
   (full ? lines : lines.flatMap(({ letters }) => letters.map(({ path }) => pathBounds(path)))).reduce<Rect>(union, NOWHERE);
 
-function linesOf(block: BlockLayout, room: number, environment: DrawingEnvironment): WrittenLine[] | undefined {
+function linesOf(block: BlockLayout, room: Rect, environment: DrawingEnvironment): WrittenLine[] | undefined {
   const written: WrittenLine[] = [];
   for (const part of block.parts) {
     for (const line of part.lines) {
-      const letters: Letters[] = [], left = room - line.width;
+      const letters: Letters[] = [], left = room.width - line.width
       for (const fragment of line.fragments) {
-        const own = lettersOf(paintBlock({ ...block, parts: [{ ...part, lines: [{ ...line, fragments: [fragment] }] }] }), environment, fragment.style);
+        const own = lettersOf(paintBlock({ ...block, parts: [{ ...part, lines: [{ ...line, fragments: [fragment] }] }] }), environment, { ...fragment.style, fill: fragment.style.fillAt?.(room) ?? fragment.style.fill }); // a gradient goes over all of the text
         if (!own) return undefined;
         letters.push(...own);
       }
@@ -94,7 +95,7 @@ function lettersOf(scene: Scene, environment: DrawingEnvironment, style: TextSty
     } else if (item.type === 'text') {
       const path = textOutline(item, environment.fonts), { fill, stroke } = item;
       if (!path) return undefined;
-      if (path.length) add(path, { type: 'path', ...(fill && { fill: style.fill }), ...(stroke && { stroke }) }); // a gradient goes over all of the text
+      if (path.length) add(path, { type: 'path', ...(fill && { fill: style.fill }), ...(stroke && { stroke }) });
     }
   }
   return found;

@@ -10,6 +10,8 @@
 //   --keep <directory>         writes the damaged files that something was wrong with, to try them again:
 //   --one <file>               sends one file through as it is, damaged by whoever made it
 //
+//   ./dev long node tools/fuzz.ts bombs [--files table]              small files that ask for much: tools/fuzz/bombs.ts
+//
 // The same seed makes the same damage, as long as neither the corpus nor `tools/fuzz/` change.
 import { type ChildProcess, fork } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -22,7 +24,7 @@ import { type App, corpus } from './documents.ts';
 import { damage, dice } from './fuzz/damage.ts';
 import type { Said, Try } from './fuzz/through.ts';
 
-const LONGEST = 20, MOST = 1500; // seconds of the processor and MB, after which a try is ended
+const LONGEST = 60, MOST = 1500; // seconds of the processor and MB, after which a try is ended
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
@@ -69,13 +71,13 @@ async function send(one: Try): Promise<Outcome> {
     };
     const watch = setInterval(() => {
       const [seconds, mb] = takenBy(running.pid!);
-      if (seconds - began > LONGEST * 3) end('does not end');
+      if (seconds - began > LONGEST) end('does not end');
       if (mb > MOST) end('takes more than a GB of memory');
     }, 100);
     running.on('message', (said: Said) => {
       if ('done' in said) finish(said);
       else if ('wrong' in said) wrong.push(said);
-      else step = said.step;
+      else if ('took' in said) { if (values.one) console.log(`${said.step.padEnd(28)} ${said.took}`); } else step = said.step;
     });
     running.once('exit', () => end('the process ended: no memory left, or the stack'));
     running.send(one);
@@ -85,24 +87,29 @@ async function send(one: Try): Promise<Outcome> {
 // ---- what is tried ----
 
 const appOf = (format: string): App => (/^(?:x|ods|ots|fods|csv|tsv|slk|dif|flat-xlsx)/.test(format) && format !== 'xml-word2003' ? 'sheets' : /^(?:p|odp|otp|fodp|flat-pptx)/.test(format) ? 'slides' : 'word');
-const failures = new Map<string, { count: number; first: string }>(), counts = { tried: 0, read: 0, warned: 0, refused: 0 };
+const isEachTold = positionals[0] === 'bombs', failures = new Map<string, { count: number; first: string }>(), counts = { tried: 0, read: 0, warned: 0, refused: 0 };
 
 async function attempt(one: Try, what: string, id: string): Promise<void> {
   const { done, warned, wrong } = await send(one);
+  if (child && takenBy(child.pid!)[1] > MOST / 2) { child.removeAllListeners(); child.kill(); child = undefined; } // what it still holds is not the next one's fault
+  if (isEachTold) console.log(`${id.padEnd(20)} ${done ?? 'ended'}${warned ? ', with warnings' : ''}${wrong.map(({ step, wrong }) => `\n    ${step}: ${wrong.split('\n').slice(0, 3).join(' ')}`).join('')}`);
   counts.tried++;
   if (done) counts[done]++;
   if (warned && done === 'read') counts.warned++;
   for (const { step, wrong: problem } of wrong) {
-    const key = `${step}: ${problem}`, known = failures.get(key);
+    const key = `${step}: ${problem.replace(/'[^'\n]*'/g, '…')}`, known = failures.get(key);
     failures.set(key, { count: (known?.count ?? 0) + 1, first: known?.first ?? `${id}: ${one.name}: ${what}` });
     if (!known && values.keep) writeFileSync(join(values.keep, `${id}${extname(one.name)}`), one.data);
   }
 }
 
 if (values.keep) mkdirSync(values.keep, { recursive: true });
-if (values.one) {
+if (positionals[0] === 'bombs') {
+  const { BOMBS } = await import('./fuzz/bombs.ts');
+  for (const [name, [format, make]] of Object.entries(BOMBS)) if (name.includes(values.files)) await attempt({ data: make(), app: appOf(format), format, name: `${name}.${format}` }, 'made to do harm', name);
+} else if (values.one) {
   const data = readFileSync(values.one), found = sniff(data, extname(values.one).slice(1)), format = found?.format ?? extname(values.one).slice(1);
-  await attempt({ data, app: appOf(format), format, name: basename(values.one) }, 'as it is', 'one');
+  await attempt({ data, app: appOf(format), format, name: basename(values.one) }, 'as it is', values.keep ? 'one' : '');
 } else {
   const documents = (await corpus()).filter(({ size, password, path, flags }) => size < Number(values.largest) * 1000 && password === undefined && !flags.includes('encrypted') && path.includes(values.files));
   for (const wanted of positionals) {

@@ -89,7 +89,8 @@ try {
 
   // ---- input methods ----
   if (name === 'chromium') {
-    const devtools = await context.newCDPSession(page), compose = async (text: string, more: object = {}): Promise<void> => { await devtools.send('Input.imeSetComposition', { text, selectionStart: text.length, selectionEnd: text.length, ...more }); }, commit = async (text: string): Promise<void> => { await devtools.send('Input.insertText', { text }); };
+    const devtools = await context.newCDPSession(page), commit = async (text: string): Promise<void> => { await devtools.send('Input.insertText', { text }); };
+    const compose = async (text: string, more: object = {}): Promise<void> => { await devtools.send('Input.imeSetComposition', { text, selectionStart: text.length, selectionEnd: text.length, ...more }); };
     await open('', 0);
     for (const text of ['k', '\u304b', '\u304bn', '\u304b\u3093', '\u304b\u3093j', '\u304b\u3093\u3058', '\u6f22\u5b57']) await compose(text);
     await check('Japanese, while it is being composed', '\u6f22\u5b57|');

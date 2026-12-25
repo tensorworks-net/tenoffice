@@ -90,6 +90,8 @@ function setLook(draft: Draft<unknown>, path: Path, change: PartLook): void {
   setLetters(draft, path, change);
 }
 
+const LETTERED: ReadonlySet<ChartPart['element']> = new Set(['title', 'legend', 'legendEntry', 'dataTable', 'axis', 'axisTitle', 'axisUnits', 'labels', 'label', 'trendlineLabel']);
+
 // The look of a selected part. That of a series goes for all its points, that of the chart for all letters in it.
 export function formatPart(document: unknown, selection: ChartSelection, change: PartLook): Edit<ChartSelection> {
   return onChart(document, selection, (draft, at, chart) => {
@@ -116,7 +118,7 @@ export function formatPart(document: unknown, selection: ChartSelection, change:
     if (part.element === 'labels' && !chart.series[part.series]?.labels) return;
     if ((part.element === 'axisTitle' || part.element === 'axisUnits' || part.element === 'title' || part.element === 'dataTable' || part.element === 'legend') && !draft.get([...at, ...path])) return;
     const { marker: _, ...plain } = look;
-    setLook(draft, [...at, ...path], part.element.endsWith('Gridlines') ? plain : { ...plain, ...letters });
+    setLook(draft, [...at, ...path], LETTERED.has(part.element) ? { ...plain, ...letters } : plain);
     if (part.element === 'labels') dropFromPoints(draft, [...at, ...path, 'points'], { ...plain, ...letters });
   });
 }

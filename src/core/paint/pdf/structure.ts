@@ -72,9 +72,9 @@ export class Structure {
     else for (const child of children) if ('role' in child) yield* this.headings(child);
   }
 
-  // Writes the tree, if there is any.
-  finish(file: PdfFile): Ref | undefined {
-    if (!this.#root.children.length) return undefined;
+  // Writes the tree, if there is any, or if there has to be one.
+  finish(file: PdfFile, always = false): Ref | undefined {
+    if (!this.#root.children.length && !always) return undefined;
     const tree = file.reserve();
     const refs = new Map<Element, Ref>();
     const kid = (child: Element['children'][number], parent: Ref): PdfValue => ('role' in child ? add(child, parent)

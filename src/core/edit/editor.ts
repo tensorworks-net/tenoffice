@@ -13,8 +13,9 @@ import { Replica, type Anchor, type PlaceIn, type ReplicaOptions } from './repli
 export interface EditorOptions<D = unknown> {
   readonly client?: number;              // default: a random one, which is best
   readonly epoch?: number;               // a number for the document that everyone starts from: see docs/collaboration.md
-  readonly changes?: readonly Change[];  // made to the document so far
+  readonly changes?: readonly Change[];  // made to the document so far. If they may be damaged, `merge` tells which are
   readonly joinWithin?: number;          // milliseconds between edits that become one step. Default 1000
+  readonly fits?: ReplicaOptions['fits']; // whether a value may be put somewhere, by anyone
   readonly shared?: (document: D, options: ReplicaOptions) => SharedDocument<D>; // default: a Replica
 }
 
@@ -55,8 +56,8 @@ export class Editor<D, S = unknown> {
   #selection: S | undefined;
 
   constructor(document: D, options: EditorOptions<D> = {}) {
-    const { client, epoch, shared = (document, replica) => new Replica(document, replica) } = options;
-    this.#replica = shared(document, { ...(client !== undefined && { client }), ...(epoch !== undefined && { epoch }) });
+    const { client, epoch, fits, shared = (document, replica) => new Replica(document, replica) } = options;
+    this.#replica = shared(document, { ...(client !== undefined && { client }), ...(epoch !== undefined && { epoch }), ...(fits && { fits }) });
     this.#joinWithin = options.joinWithin ?? 1000;
     if (options.changes) this.#replica.merge(options.changes);
   }

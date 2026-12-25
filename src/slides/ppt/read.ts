@@ -6,6 +6,7 @@ import type { Theme } from '../../core/drawing/theme.ts';
 import { entryOf, setEntry } from '../../core/entries.ts';
 import { ArtPictures } from '../../core/ole/art/index.ts';
 import { findRecord, records, recordAt, type OleRecord } from '../../core/ole/records.ts';
+import type { RichText } from '../../core/text/text.ts';
 import type { Layout, Master, Notes, NotesMaster, Presentation, Slide } from '../model.ts';
 import { alikeIn } from './alike.ts';
 import { readAnimations } from './animation.ts';
@@ -21,11 +22,11 @@ import { readFooterDefaults, readRoundTripMap, readRoundTripOverride, readRoundT
 import { onLayout, onMaster } from '../resolve/index.ts';
 import { colorsOf, DEFAULT_SCHEME, mapOf, readScheme, sameScheme, themeOf } from './scheme.ts';
 import { GUIDES_OF, readCustomShows, readGuides, readShow } from './settings.ts';
-import { readPageShapes, type Deck, type OutlineText, type Page, type PageShapes, type Placed } from './shapes.ts';
+import { readPageShapes, textFromMaster, type Deck, type OutlineText, type Page, type PageShapes, type Placed } from './shapes.ts';
 import { readAtom, readSlideList, type Listed } from './slide-atom.ts';
 import { readDefaults as readTextDefaults, readStyles, wholeStyle, type Alike } from './styles.ts';
 import { added, stringAt } from './tags.ts';
-import { readFontInfos, readFontNames, type StyleContext } from './text-style.ts';
+import { readFontInfos, readFonts, type StyleContext } from './text-style.ts';
 import { readShowInfo } from './transition.ts';
 
 const FOR_SLIDES = 3, FOR_NOTES = 4;       // instances of the document's headers and footers
@@ -78,7 +79,7 @@ export function read(data: Uint8Array, options: ReadOptions = {}): Presentation 
     };
     const shown = readPageShapes(list, page, deck), since2002 = added(listOfTags(list), 10), info = readShowInfo(list, objects);
     const showFooters = own.masterShapes && !under?.master.fixed && !(atom.omitTitle && layout?.type === 'title');
-    const shapes = showFooters ? [...shown.shapes, ...footerShapes(slideFooters, layout, shown, number)] : shown.shapes;
+    const shapes = showFooters ? [...shown.shapes, ...footerShapes(slideFooters, layout, shown, number, (type) => { const client = under?.clients.get(type); return client && textFromMaster(client, page, deck); })] : shown.shapes;
     const theme = readRoundTripOverride(list, pictures), map = readRoundTripMap(list), timing = readAnimations(since2002, shown, objects), comments = readComments(since2002, authors);
     const notes = own.notes ? readNotes(file, notesParts.get(own.notes)) : undefined, name = stringAt(list, 3);
     return {
@@ -161,7 +162,7 @@ function readDocumentAtom(document: readonly OleRecord[]) {
 function readStyleContext(environment: readonly OleRecord[], later: { readonly 9: readonly OleRecord[]; readonly 10: readonly OleRecord[] }, pictures: ArtPictures): StyleContext {
   const bullets = new Map(listOf(later[9], T.BlipCollection).filter(({ type }) => type === T.BlipEntity).map(({ instance, data }) => [instance, recordAt(data, 2)]));
   return {
-    fonts: readFontNames(listOf(environment, T.FontCollection)), newerFonts: readFontNames(listOf(later[10], T.FontCollection10)),
+    fonts: readFonts(listOf(environment, T.FontCollection)), newerFonts: readFonts(listOf(later[10], T.FontCollection10)),
     bullet: (index) => {
       const record = bullets.get(index);
       return record && pictures.add(record);
@@ -255,14 +256,17 @@ const textShape = (shapes: readonly Drawing[] | undefined, { index, type }: Plac
   return shapes?.find((shape): shape is Shape => shape.type === 'shape' && (isTitle ? shape.placeholder?.type === 'title' || shape.placeholder?.type === 'centeredTitle' : shape.placeholder !== undefined && shape.placeholder.index === index));
 };
 
-// The date, footer and number of older files are shapes of the master, and the slide says which of them are seen.
-function footerShapes(footers: Footers | undefined, layout: Layout | undefined, { shapes, ids }: PageShapes, page: number): Shape[] {
-  if (!footers || !layout) return [];
+// The date, footer and number of older files are shapes of the master, and the slide says which of them are seen. If no one
+// has ever said it, PowerPoint shows the footer that has words of its own on the master (seen in its picture of one file).
+function footerShapes(
+  footers: Footers | undefined, layout: Layout | undefined, { shapes, ids }: PageShapes, page: number, said: (type: Placeholder['type']) => RichText | undefined,
+): Shape[] {
+  if (!layout) return [];
   let last = Math.max(0, ...[...ids.values()].map(Number).filter(Number.isFinite));
   return (['date', 'footer', 'slideNumber'] as const).flatMap((type): Shape[] => {
-    const on = type === 'slideNumber' ? footers.number : footers[type] !== undefined, there = layout.shapes.find(({ placeholder }) => placeholder?.type === type);
+    const on = !footers ? type === 'footer' : type === 'slideNumber' ? footers.number : footers[type] !== undefined, there = layout.shapes.find(({ placeholder }) => placeholder?.type === type);
     if (!on || !there || shapes.some(({ placeholder }) => placeholder?.type === type)) return [];
-    const id = String(++last);
-    return [{ type: 'shape', id, name: nameOf(type, id), placeholder: there.placeholder!, text: footerText(type, footers, page) }];
+    const text = said(type) ?? (footers && footerText(type, footers, page)), id = String(++last);
+    return text ? [{ type: 'shape', id, name: nameOf(type, id), placeholder: there.placeholder!, text }] : [];
   });
 }

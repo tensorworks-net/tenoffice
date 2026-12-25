@@ -8,12 +8,12 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { apply, type Op } from '../src/core/document/op.ts';
+import { DocumentError } from '../src/core/error.ts';
 import { SharedWorkbook } from '../src/sheets/edit/index.ts';
 import { Calculation, type CellAddress } from '../src/sheets/formula/calculation.ts';
+import { read } from '../src/sheets/index.ts';
 import type { Scalar, Workbook } from '../src/sheets/model.ts';
 import { cellName } from '../src/sheets/refs.ts';
-import { readWorkbook } from '../src/sheets/xls/read/workbook.ts';
-import { readAny } from './workbooks.ts';
 
 const args = process.argv.slice(2);
 const option = (name: string): string | undefined => (args.includes(`--${name}`) ? args[args.indexOf(`--${name}`) + 1] : undefined);
@@ -155,14 +155,15 @@ async function tryOut(file: string, original: Workbook): Promise<void> {
 for (let tries = 0; totals.files < wanted && tries < wanted * 20; tries++) {
   const file = pick(files), path = join(root, file);
   if (statSync(path).size > 1_500_000) continue;
-  let book: Workbook | undefined;
+  let book: Workbook;
   try {
-    book = /\.xls$/i.test(file) ? readWorkbook(new Uint8Array(readFileSync(path))) : readAny(file, readFileSync(path));
-  } catch {
-    // damaged, or encrypted
+    book = await read(new Uint8Array(readFileSync(path)));
+  } catch (error) {
+    if (!(error instanceof DocumentError)) { totals.failed++; console.log(`${file} is not read: ${String(error).slice(0, 200)}`); }
+    continue;                              // damaged, or encrypted
   }
-  const count = book ? formulasOf(book).length : 0;
-  if (!book || !count || count > 30_000 || book.calculation.iterate) continue;
+  const count = formulasOf(book).length;
+  if (!count || count > 30_000 || book.calculation.iterate) continue;
   totals.files++;
   if (named) console.error(file);
   try {

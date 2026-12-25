@@ -12,6 +12,7 @@ compared; what was written is opened by LibreOffice. `test/xls.fuzz.ts --formats
 - [x] Numbers and lengths of one to four bytes; records that are not known are skipped, or kept with the element they are in
 - [x] Records for later versions (`BrtACBegin`, `BrtFRTBegin`): the alternatives this library knows
 - [x] Damaged records are left out with a warning, and lists that are longer than their part end there
+- [x] Files of the betas of Excel 2007, whose records for sheets and calculation are a little different
 - [x] Passwords, as those of xlsx, both ways
 
 ## Parts (2.1.7)

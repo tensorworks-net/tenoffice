@@ -23,7 +23,7 @@ import { compile, type Context, crossing, type Program } from './compile.ts';
 import { Directory, type FoundName, type FoundTable } from './directory.ts';
 import { findFunction, isKnownFunction, loadFunctions } from './functions/index.ts';
 import { eachCell, Formulas } from './formulas.ts';
-import { type Formula, precedentsOf } from './graph.ts';
+import { type Formula, NOTHING, precedentsOf } from './graph.ts';
 import { relativeKey } from './key.ts';
 import { type CellAddress, LastResults } from './moves.ts';
 import { tryParse } from './parse.ts';
@@ -64,8 +64,8 @@ export class Calculation implements Book, Context, WhatIfHost {
   readonly #spills = new Map<Formula, number>();
   #spread = false;                         // something was spilled into new cells
   readonly #missing = new Set<string>();   // functions that are not loaded
-  readonly #typed = new Map<string, CellAddress>(); // cells that got a value of their own where one had been spilled
-  #changed = new Map<string, CellAddress>();
+  readonly #typed = new Set<number>();     // cells that got a value of their own where one had been spilled
+  readonly #changed = new Set<number>();
   #isSameElsewhere = false;                // names, tables and sheets are as they were when the programs were made
   #touched: CellAddress[] = [];            // edits from before everything was set up
   #last: LastResults | undefined;          // of before the workbook was rearranged, until everything is set up again
@@ -135,8 +135,8 @@ export class Calculation implements Book, Context, WhatIfHost {
 
   // The cells whose values changed since the last time this was asked.
   takeChanges(): CellAddress[] {
-    const list = [...this.#changed.values()];
-    this.#changed = new Map();
+    const list = Array.from(this.#changed, cellOf);
+    this.#changed.clear();
     return list;
   }
 
@@ -165,11 +165,26 @@ export class Calculation implements Book, Context, WhatIfHost {
     return this.#peek(text, at, at, (result) => (result instanceof Reference ? result.areas : []));
   }
 
+  // What a part of the formula in this cell comes to: a place if `asPlace`, else its values. `array`: it computes with all
+  // values of a range, see compile.ts.
+  resultOf(part: Node, at: CellAddress, array: boolean, asPlace: boolean): Value | Matrix | Reference {
+    const where: At = { book: this, sheet: at.sheet, row: at.row, column: at.column, array };
+    return this.#peeked(() => {
+      const result = compile(part, at, at.sheet, array, this).run(where);
+      if (!(result instanceof Reference)) return result instanceof Lambda ? CALC : result ?? null;
+      return asPlace ? result : array ? this.#matrixOf(result) : crossing(result, where);
+    });
+  }
+
   #peek<T>(text: string, at: CellAddress, base: CellAddress, look: (result: Result) => T): T {
+    return this.#peeked(() => look(this.#evaluateText(text, { book: this, ...at, array: true }, base)));
+  }
+  // Values that are still to be calculated are what they were before.
+  #peeked<T>(look: () => T): T {
     if (!this.#built) this.calculate();
     this.#peeking = true;
     try {
-      return look(this.#evaluateText(text, { book: this, ...at, array: true }, base));
+      return look();
     } finally {
       this.#peeking = false;
     }
@@ -293,7 +308,7 @@ export class Calculation implements Book, Context, WhatIfHost {
     if (!this.#built) {
       this.#placed = false;
       this.#touched = [...this.#touched.flatMap((cell) => changes.moves.cell(cell) ?? []), ...changes.touched];
-      for (const cell of changes.touched) if (workbook.sheets[cell.sheet]!.grid.cell(cell.row, cell.column)?.value !== undefined) this.#typed.set(nameOf(cell), cell);
+      for (const cell of changes.touched) if (workbook.sheets[cell.sheet]!.grid.cell(cell.row, cell.column)?.value !== undefined) this.#typed.add(keyOf(cell));
       return;
     }
     this.#relink(() => {
@@ -311,9 +326,9 @@ export class Calculation implements Book, Context, WhatIfHost {
     this.#isSameElsewhere = names && (this.#built || this.#isSameElsewhere);
     this.#built = this.#placed = false;
     for (const cells of [this.#changed, this.#typed]) {
-      const moved = [...cells.values()].flatMap((cell) => moves.cell(cell) ?? []);
+      const moved = Array.from(cells, (key) => moves.cell(cellOf(key)));
       cells.clear();
-      for (const cell of moved) cells.set(nameOf(cell), cell);
+      for (const cell of moved) if (cell) cells.add(keyOf(cell));
     }
   }
 
@@ -336,7 +351,7 @@ export class Calculation implements Book, Context, WhatIfHost {
       else if (formula) { // typed over what another formula spilled
         if (cell?.value === undefined && cell?.formula === undefined) continue;
         this.#formulas.free(sheet, row, column);
-        this.#typed.set(nameOf({ sheet, row, column }), { sheet, row, column });
+        this.#typed.add(keyOf({ sheet, row, column }));
         list.push(formula);
       }
       if (cell?.formula !== undefined || cell?.table) list.push(this.#formulas.place(sheet, row, column, cell));
@@ -365,8 +380,7 @@ export class Calculation implements Book, Context, WhatIfHost {
   }
 
   #noteChange(sheet: number, row: number, column: number): void {
-    const cell = { sheet, row, column };
-    this.#changed.set(nameOf(cell), cell);
+    this.#changed.add(keyOf({ sheet, row, column }));
   }
   #noteArea(area: Area): void {
     eachCell(area, (row, column) => this.#noteChange(area.sheet, row, column));
@@ -587,6 +601,7 @@ export class Calculation implements Book, Context, WhatIfHost {
       values.set(row, column, value);
       this.#schedule.complete(formula);
       if (value !== formula.previous[0]) this.#noteChange(sheet, row, column);
+      formula.previous = NOTHING;
       return;
     }
     const value = this.#fitted(formula, result);
@@ -621,7 +636,7 @@ export class Calculation implements Book, Context, WhatIfHost {
     let area: Area = { sheet, top: row, left: column, bottom: row + matrix.rows - 1, right: column + matrix.columns - 1 };
     let value = this.#fitted(formula, matrix);
     this.#blocked.delete(formula);
-    delete formula.wanted;
+    formula.wanted = undefined;
     if (matrix.size === 0) [area, value] = [{ ...area, bottom: row, right: column }, () => CALC];
     else if (area.bottom >= MAX_ROWS || area.right >= MAX_COLUMNS || areaSize(area) > LARGEST_SPILL || !this.#isFree(formula, area)) {
       formula.wanted = area;
@@ -655,7 +670,7 @@ export class Calculation implements Book, Context, WhatIfHost {
     const cached = parseRange(grid.cell(row, column)?.array ?? '');
     for (const [r, c, cell] of grid.cells(area)) {
       if (r === row && c === column) continue;
-      const mine = cached && contains({ sheet, ...cached }, sheet, r, c) && !this.#typed.has(nameOf({ sheet, row: r, column: c }));
+      const mine = cached && contains({ sheet, ...cached }, sheet, r, c) && !this.#typed.has(keyOf({ sheet, row: r, column: c }));
       if (cell.formula !== undefined || cell.table || (cell.value !== undefined && !mine)) return false;
     }
     let free = true;
@@ -679,7 +694,12 @@ export class Calculation implements Book, Context, WhatIfHost {
 
 // ---- helpers ----
 
-const nameOf = ({ sheet, row, column }: CellAddress): string => `${sheet}:${row}:${column}`;
+// A cell as one number.
+const keyOf = ({ sheet, row, column }: CellAddress): number => (sheet * MAX_ROWS + row) * MAX_COLUMNS + column;
+const cellOf = (key: number): CellAddress => {
+  const line = Math.floor(key / MAX_COLUMNS);
+  return { sheet: Math.floor(line / MAX_ROWS), row: line % MAX_ROWS, column: key % MAX_COLUMNS };
+};
 
 const plain = (value: CellValue | undefined): Scalar | undefined => (isRichText(value) ? plainText(value) : value);
 

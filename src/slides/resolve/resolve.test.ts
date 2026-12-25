@@ -88,7 +88,9 @@ test('the presentation’s defaults are for text boxes, not for titles, and in t
   expect(look({ type: 'shape', id: '3', text: richText('x') })).toMatchObject({ italic: true, size: 20 });
   expect(look(holder({ type: 'title' }))).not.toHaveProperty('italic');
   expect(look(holder({ type: 'object', index: 1 }))).not.toHaveProperty('italic');
-  expect(look({ type: 'table', id: '4', table: { columns: [], rows: [] } })).toMatchObject({ italic: true, size: 10 });
+  const table: Drawing = { type: 'table', id: '4', table: { columns: [], rows: [{ id: '1', height: 10, cells: [{ text: richText('x'), listStyle: { levels: [{ character: { size: 30 } }] } }] }] } };
+  expect(look(table)).toMatchObject({ italic: true, size: 10 });
+  expect(stylesOf(table, sheetOf(presentation, slideOn('Blank', table)), {}, { row: 0, column: 0 }).at(-1)).toEqual({ levels: [{ character: { size: 30 } }] }); // a cell's own come last
 });
 
 test('a layout’s colors and theme hold for its slides, unless they have their own', () => {

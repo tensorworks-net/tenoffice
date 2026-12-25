@@ -9,7 +9,8 @@ import { mapPath, type Edit, type Path } from '../../core/document/op.ts';
 import { fontOf } from '../../core/drawing/paint/look.ts';
 import type { Presentation, Slide } from '../model.ts';
 import { ancestorsOf, frameOf, isEmptyPlaceholder, resolveDrawing, stylesOf, type Sheet } from '../resolve/index.ts';
-import { addPlayer, copyAnimations, playerFor, sheetOfDrawing } from './animations.ts';
+import { addPlayer, copyAnimations, playerFor } from './animations.ts';
+import { sheetOfDrawing } from './timing-check.ts';
 import { onSlides, sheetAt } from './context.ts';
 import { fill, holderLike, isEdge, isHolder, isTitle, type Holder } from './placeholders.ts';
 import { flat, type Styles } from './styles.ts';
@@ -113,7 +114,7 @@ export function insertPictureOn(document: Presentation, list: Path, media: Media
 }
 
 // A video or a sound, shown by a picture of it: its first image, say, or a speaker. It plays when it is clicked; for it to
-// play in turn with the animations there is `addAnimation` with 'media' and 'play'.
+// play in turn with the animations there is `addAnimation` with `EFFECTS.media.play`.
 export function insertMedia(document: Presentation, list: Path, file: Media, poster: Media, options: { readonly at?: readonly [x: number, y: number]; readonly description?: string } = {}): Edit<DrawingSelection> {
   const { ops, selection } = insertPicture(document, list, poster, { x: 0, y: 0, width: document.width, height: document.height }, options), draft = new Draft(document);
   draft.add(...ops);

@@ -1,27 +1,26 @@
 // The formulas of a workbook: where they are, which cells they fill, and what they have been compiled to.
 import type { Cell, Workbook } from '../model.ts';
-import { parseRange } from '../refs.ts';
-import { cellKey, PENDING, SheetValues } from './cells.ts';
+import { Blocks, PENDING, SheetValues } from './cells.ts';
 import type { Program } from './compile.ts';
-import { type Formula, Graph } from './graph.ts';
-import type { Area, Value } from './values.ts';
+import { Formula, Graph } from './graph.ts';
+import { type Area, isCell, type Value } from './values.ts';
 
 export class Formulas {
   readonly sheets: SheetValues[];          // the values of all cells; those of other workbooks come after the sheets
   readonly graph = new Graph();
   readonly volatile = new Set<Formula>();
-  readonly #cells: Map<number, Formula>[]; // by sheet and cell, also in the cells they fill
+  readonly #cells: Blocks<Formula>[];      // of each sheet, also in the cells they fill
   readonly #compile: (formula: Formula) => Program;
 
   constructor(workbook: Workbook, compile: (formula: Formula) => Program) {
     this.sheets = workbook.sheets.map(() => new SheetValues());
-    this.#cells = workbook.sheets.map(() => new Map());
+    this.#cells = workbook.sheets.map(() => new Blocks());
     this.#compile = compile;
   }
 
   // The formula in a cell, or the one that fills it.
   at(sheet: number, row: number, column: number): Formula | undefined {
-    return this.#cells[sheet]?.get(cellKey(row, column));
+    return this.#cells[sheet]?.get(row, column);
   }
   // The formula that is in this very cell.
   in(sheet: number, row: number, column: number): Formula | undefined {
@@ -31,31 +30,33 @@ export class Formulas {
   has(formula: Formula): boolean {
     return this.at(formula.sheet, formula.row, formula.column) === formula;
   }
-  // Each formula once, though it may fill many cells.
+  // Sheet by sheet and row by row, each formula once, though it may fill many cells.
   *[Symbol.iterator](): Generator<Formula> {
-    for (const cells of this.#cells) for (const [key, formula] of cells) if (key === cellKey(formula.row, formula.column)) yield formula;
+    for (const cells of this.#cells) {
+      const several = new Set<Formula>();
+      for (const formula of cells) {
+        if (!isCell(formula.area)) {
+          if (several.has(formula)) continue;
+          several.add(formula);
+        }
+        yield formula;
+      }
+    }
   }
 
   place(sheet: number, row: number, column: number, cell: Cell): Formula {
-    const text = cell.table ? cell.table.range : cell.array;
-    const range = (text === undefined ? undefined : parseRange(text)) ?? { top: row, left: column, bottom: row, right: column };
-    const formula: Formula = {
-      sheet, row, column, text: cell.formula ?? '',
-      kind: cell.table ? 'table' : cell.dynamic ? 'spill' : cell.array === undefined ? 'cell' : 'array',
-      ...(cell.table && { table: cell.table }),
-      program: undefined, area: { sheet, ...range }, previous: [], dirty: false, pending: 0,
-    };
-    this.#cells[sheet]!.set(cellKey(row, column), formula);
-    eachCell(formula.area, (r, c) => this.fill(formula, r, c));
+    const formula = new Formula(sheet, row, column, cell);
+    this.#cells[sheet]!.set(row, column, formula);
+    if (formula.kind !== 'cell') eachCell(formula.area, (r, c) => this.fill(formula, r, c));
     return formula;
   }
   // A cell belongs to a formula, unless it does already to one, or no longer.
   fill(formula: Formula, row: number, column: number): void {
-    const cells = this.#cells[formula.sheet]!, key = cellKey(row, column);
-    if (!cells.has(key)) cells.set(key, formula);
+    const cells = this.#cells[formula.sheet]!;
+    if (!cells.get(row, column)) cells.set(row, column, formula);
   }
   free(sheet: number, row: number, column: number): void {
-    this.#cells[sheet]!.delete(cellKey(row, column));
+    this.#cells[sheet]!.set(row, column, undefined);
   }
 
   compile(formula: Formula): Program {
@@ -79,10 +80,16 @@ export class Formulas {
 
   // Keeps the values a formula had, and puts in their place that they are not known.
   hide(formula: Formula): void {
-    const values = this.sheets[formula.sheet]!;
-    if (values.get(formula.row, formula.column) !== PENDING) {
-      formula.previous = [];
-      eachCell(formula.area, (row, column) => void formula.previous.push(values.get(row, column) as Value | undefined));
+    const values = this.sheets[formula.sheet]!, known = values.get(formula.row, formula.column);
+    if (formula.kind === 'cell') {
+      if (known !== PENDING) formula.previous = [known];
+      values.set(formula.row, formula.column, PENDING);
+      return;
+    }
+    if (known !== PENDING) {
+      const previous: (Value | undefined)[] = [];
+      eachCell(formula.area, (row, column) => void previous.push(values.get(row, column) as Value | undefined));
+      formula.previous = previous;
     }
     eachCell(formula.area, (row, column) => {
       if (this.at(formula.sheet, row, column) === formula) values.set(row, column, PENDING);

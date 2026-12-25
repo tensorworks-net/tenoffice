@@ -3,7 +3,7 @@
 import { child, elements, type XmlElement } from '../../../core/package/xml.ts';
 import { isEmpty } from '../../../core/text/text.ts';
 import { internFormat } from '../../format.ts';
-import type { Cell, CellFormat, DataTable, RowInfo } from '../../model.ts';
+import type { Cell, DataTable, RowInfo } from '../../model.ts';
 import { cellName, rangeName } from '../../refs.ts';
 import { Reader } from '../../../core/ole/biff/bytes.ts';
 import { readFormula, type Links } from '../../biff/formula/read.ts';
@@ -92,7 +92,7 @@ export class CellReader {
       case RECORD.CellRString: {
         const item: Building = { name: 'x:is', attributes: {}, children: [] };
         readRich(new Reader(data, value, records.end), item, this.#book);
-        const phonetics = readPhonetics(item);
+        const phonetics = readPhonetics(item, this.#sink.fontOf);
         this.#put(records, { value: readText(item), ...(phonetics && { extra: phonetics }) });
         break;
       }

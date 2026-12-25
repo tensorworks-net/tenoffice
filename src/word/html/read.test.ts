@@ -152,6 +152,8 @@ test('lines and room that all cells have are the table\'s', () => {
   const table = tableIn(read('<style>td { border: 1px solid #ccc; padding: 4px 8px } table { border-collapse: collapse }</style><table width=400><tr><td>a<td>b</table>')), line = { style: 'single', width: 0.75, color: { rgb: 'CCCCCC' } };
   expect(table.props).toMatchObject({ width: 300, borders: { top: line, insideVertical: line }, cellMargins: { top: 3, start: 6 } });
   expect(table.rows[0]!.cells[0]!.props).toEqual({ verticalAlign: 'center' });
+  const outer = tableIn(read('<table border="1" style="border-collapse:collapse;border:none"><tr><td>a<td>b</table>')).props.borders!;
+  expect([outer.top, outer.end, outer.insideVertical].map((side) => side?.style)).toEqual(['single', 'single', 'single']);
 });
 
 test('columns are as wide as they say, and else share by their text', () => {
@@ -256,6 +258,20 @@ test('Google Docs: a bold element around everything that is not bold', () => {
 
 test('an item with nothing in it but the end of a line is empty', () => {
   expect(paragraphs(read('<ul><li>a</li><li><br></li></ul>').body).map(textOf)).toEqual(['a', '']);
+});
+
+test('a number looks like its item, and an empty line is as high as its letters would be', () => {
+  const [item, , empty] = paragraphs(read('<ol><li style="font-size:20pt;color:red"><p><span style="color:blue">a</span></p></li></ol><p>b</p><p style="font-size:20pt"><br></p>').body);
+  expect(item!.mark).toEqual({ size: 20, sizeComplex: 20, color: { rgb: 'FF0000' } });
+  expect(empty).toMatchObject({ content: [], mark: { size: 20, sizeComplex: 20 } });
+});
+
+test('PowerPoint: signs of lists, which it has as text', () => {
+  const item = (kind: string, sign: string, text: string): string => `<div style='margin-left:.5in;text-indent:-.5in;mso-line-break-override:none'><span style='font-size:7.0pt'><span style='mso-special-format:${kind}'>${sign}</span></span><span>${text}</span></div>`;
+  const number = '"numbullet7\\,1";font-family:+mj-lt', source = item('bullet;font-family:Wingdings', '§', 'a') + item(number, 'I.', 'b') + item(number, 'II.', 'c') + item('bullet;font-family:Wingdings', '§', 'd') + item(number, 'I.', 'e') + item('"numbullet6\\,6"', 'vi.', 'f');
+  expect(texts(source)).toEqual(['a', 'b', 'c', 'd', 'e', 'f']);
+  expect(signs(source)).toEqual(['\uf0a7', 'I.', 'II.', '\uf0a7', 'I.', 'vi.']);
+  expect(Object.values(read(source).listDefinitions).map(({ levels }) => levels[0]!.character?.size)).toEqual([7, 7, 7, 7]);
 });
 
 test('LibreOffice: notes', () => {

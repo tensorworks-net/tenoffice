@@ -16,7 +16,8 @@ export const itemKey = (value: PivotValue): string => {
 
 // Months and weekdays come in the order of the calendar: Excel has these lists from the start.
 const LISTS = [
-  ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'], ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'],
+  ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'],
+  ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'],
   ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'],
   ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'],
 ];
@@ -32,9 +33,11 @@ export function compareItems(a: PivotValue, b: PivotValue, byLists = true): numb
   if (typeof a === 'string' && typeof b === 'string') {
     if (byLists) {
       const first = LISTED.get(a.toLowerCase()), second = LISTED.get(b.toLowerCase());
-      if (first !== undefined || second !== undefined) return (first ?? Infinity) === (second ?? Infinity) ? 0 : (first ?? Infinity) < (second ?? Infinity) ? -1 : 1;
+      if (first !== undefined || second !== undefined)
+        return (first ?? Infinity) === (second ?? Infinity) ? 0 : (first ?? Infinity) < (second ?? Infinity) ? -1 : 1;
     }
     return compareText(a, b);
   }
+  if (typeof a === 'object' && typeof b === 'object' && a && b) return compareText(a.error, b.error);
   return rank(a) - rank(b) || Number(a === true) - Number(b === true);
 }

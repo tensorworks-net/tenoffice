@@ -122,8 +122,7 @@ export function writeExternalPart(records: RecordWriter, root: XmlElement): void
     for (const item of elements(dde ? child(dde, 'x:ddeItems') : child(ole, 'x:oleItems'))) {
       writeItem(records, item, dde ? DDE : OLE);
     }
-  } 
-  else {
+  } else {
     records.record(RECORD.SupTabs, (out) => {
       out.u32(sheets.length);
       for (const name of sheets) writeText(out, name);

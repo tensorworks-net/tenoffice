@@ -37,6 +37,17 @@ test('cell margins keep the text off the edge of the cell', () => {
     end])).toEqual([['16,12 a', '66,12 b', '10,25 end']]);
 });
 
+test('what counts below the text of a cell', () => { // in Word all that is there, in older documents of OpenOffice less
+  const props = { spaceAfter: 5, lineSpacing: { multiple: 2 } }, blocks = [table([50], [[[paragraph('a', props)]], ['b']]), end];
+  const second = (belowCellText?: 'space' | 'nothing') => places(blocks, { settings: { ...(belowCellText && { olderSpacing: { belowCellText } }) } })[0]![1];
+  expect([second(), second('space'), second('nothing')]).toEqual(['10,35 b', '10,25 b', '10,20 b']);
+});
+
+test('paragraphs in cells stay in the text, though they speak of a frame', () => { // BusinessCard1_TP10072668.dotx
+  const frame = { wrap: 'around', marginX: 9, y: { relativeTo: 'paragraph', align: 'bottom' } } as const;
+  expect(places([table([50], [[[paragraph('one'), paragraph('two', { frame }), paragraph('three')]]]), end])).toEqual([['10,10 one', '10,20 two', '10,30 three', '10,40 end']]);
+});
+
 test('rows go on on the next page, header rows are repeated there', () => {
   const header = { cells: ['head'], props: { header: true } };
   expect(textsOf(layBlocks([table([100], [header, ...rowsOf(12)]), end]))).toEqual([['head', ...rowsOf(9).flat()],

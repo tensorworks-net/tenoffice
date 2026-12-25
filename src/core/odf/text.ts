@@ -33,13 +33,18 @@ const PARAGRAPH = 'style:paragraph-properties', TEXT = 'style:text-properties';
 const plain = <T extends { readonly extra?: string }>({ extra: _, ...props }: T): Omit<T, 'extra'> => props;
 
 // The styles that the text of a shape has its formatting from. What the shape's automatic one says of text counts for nothing
-// in LibreOffice, and neither does draw:text-style-name: paragraphs and runs say all of that themselves. Cells are different.
+// in LibreOffice, and neither does draw:text-style-name: paragraphs and runs say all of that themselves. Cells are different,
+// and so are the footers of presentations: see `wordsOf` in src/slides/odp/texts.ts.
 export const textLayers = (style: OdfStyle | undefined, { styles }: Pick<OdfInput, 'styles'>): readonly OdfStyle[] =>
   styles.chain(style).filter(({ automatic, family }) => !automatic || family === 'table-cell');
 
 // How high lines are is up to the shape, and not to its paragraphs.
 export const lineHeightOf = (style: OdfStyle | undefined, { styles }: Pick<OdfInput, 'styles'>): 'fonts' | 'size' =>
   (styles.attributes(style, PARAGRAPH)['style:font-independent-line-spacing'] === 'true' ? 'size' : 'fonts');
+
+// What a style says of whether paragraphs in lists have the bullets and numbers of those, and what that means.
+export const numberingOf = (style: OdfStyle | undefined, { styles }: Pick<OdfInput, 'styles'>): string | undefined => styles.attributes(style, PARAGRAPH)['text:enable-numbering'];
+export const isNumbered = (said: string | undefined, { asksForNumbers }: Pick<OdfInput, 'asksForNumbers'>): boolean => (asksForNumbers ? said === 'true' : said !== 'false');
 
 // Formatting that the style of a shape gives its text, for all its levels.
 export function readTextStyle(style: OdfStyle | undefined, input: OdfInput): ListStyle {
@@ -54,11 +59,16 @@ export function readTextStyle(style: OdfStyle | undefined, input: OdfInput): Lis
 
 export interface ShapeTextOptions {
   readonly size?: number | undefined;      // of the shape's text, for sizes in percent
+  readonly underline?: CharacterProps['underline']; // of the shape's text
   readonly fields?: (element: XmlElement) => string | TextField | undefined; // what an element is that only the application knows
   readonly list?: XmlElement | undefined;  // the list style for lists that name none
   readonly indents?: (level: number) => ParagraphProps; // what paragraphs of the shape have that do not say it, without the room for bullets
+  readonly numbering?: (level: number) => string | undefined; // what holds for paragraphs that do not say it
   readonly plain?: ParagraphProps | undefined; // what a paragraph outside of lists has, in a shape whose style has bullets for the others
 }
+
+// Links that have no color of their own have this one in LibreOffice, and no line.
+const LINK = { rgb: '000080' };
 
 // The bullets that LibreOffice gives lists whose style is not known.
 const USUAL_LIST = xml('text:list-style', null, Array.from({ length: 10 }, (_item, i) => xml('text:list-level-style-bullet', { 'text:level': i + 1, 'text:bullet-char': '●' },
@@ -114,12 +124,10 @@ export class ShapeTextReader {
     let props: ParagraphProps = lines;
     const character = this.#look(style);
     if (list) {
-      const found = readBullet(levelOf(list.style, list.level), this.#input);
-      if (found) {
-        const { indentStart, indentFirst } = this.#options.indents?.(list.level) ?? {};
-        props = withRoom({ ...(indentStart !== undefined && { indentStart }), ...(indentFirst !== undefined && { indentFirst }), ...props }, found, { ...this.#input, hangs: list.bullet && found.bullet.type !== 'none' });
-      }
-      const level = Math.min(list.level, 8), bullet = this.#numbers.next(level, list.bullet ? found?.bullet : { type: 'none' }, list.start);
+      const found = isNumbered(numberingOf(style, this.#input) ?? this.#options.numbering?.(list.level), this.#input) ? readBullet(levelOf(list.style, list.level), this.#input) : undefined;
+      const { indentStart, indentFirst } = this.#options.indents?.(list.level) ?? {}, lined = { ...(indentStart !== undefined && { indentStart }), ...(indentFirst !== undefined && { indentFirst }), ...props };
+      props = found ? withRoom(lined, found, { ...this.#input, hangs: list.bullet && found.bullet.type !== 'none' }) : lined;
+      const level = Math.min(list.level, 8), bullet = this.#numbers.next(level, (list.bullet && found?.bullet) || { type: 'none' }, list.start);
       props = { ...props, ...(bullet && { bullet }), ...(level && { level }) };
     } else {
       if (this.#options.plain) props = { ...this.#options.plain, ...props };
@@ -153,8 +161,8 @@ export class ShapeTextReader {
   #element(element: XmlElement, props: CharacterProps, reader: InlineReader): boolean {
     const { name, attributes } = element;
     if (name === 'text:a') {
-      const url = attributes['xlink:href'] ?? '';
-      reader.read(element, { ...props, link: linkTo(url, this.#input) });
+      const { color = LINK, underline = this.#options.underline ?? 'none' } = props;
+      reader.read(element, { ...props, color, underline, link: { ...linkTo(attributes['xlink:href'] ?? '', this.#input), color: 'text' } });
       return true;
     }
     const shown = this.#options.fields?.(element), field = shown === undefined ? this.#field(element) : undefined;
@@ -169,7 +177,7 @@ export class ShapeTextReader {
 
 export function readShapeText(element: XmlElement, style: OdfStyle | undefined, input: OdfInput): ShapeText {
   const listStyle = readTextStyle(style, input);
-  const { character, paragraph: about = {} } = listStyle.base ?? {}, reader = new ShapeTextReader(input, { size: character?.size, indents: () => about });
+  const { character, paragraph: about = {} } = listStyle.base ?? {}, reader = new ShapeTextReader(input, { size: character?.size, underline: character?.underline, indents: () => about, numbering: () => numberingOf(style, input) });
   return { text: reader.read(element), body: bodyOf(style, input), ...(listStyle && { listStyle }) };
 }
 

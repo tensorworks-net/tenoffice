@@ -51,6 +51,7 @@ test('a picture that is a rectangle again says nothing of its shape', () => {
 test('the box of the text comes into being with its first property', () => {
   expect(setBody(on(shape('1')), first, { anchor: 'center' }).ops).toEqual([{ path: ['shapes', 0, 'body'], set: { anchor: 'center' } }]);
   expect(setBody(on(shape('1', { body: { wrap: false } })), first, { anchor: 'center', wrap: null }).ops).toHaveLength(2);
+  expect(setBody(on(shape('1', { connector: {} })), first, { anchor: 'center' }).ops).toEqual([]); // nothing is written on a line
 });
 
 test('what is decorative has no alternative text, and the other way round', () => {

@@ -1,6 +1,6 @@
 // What the elements of a sequence are in the document: the characters of a text, the items of a list. A replica keeps
 // their order and what people did to them; here is how it reads them, and which operations bring the document up to date.
-import type { ListOp, Op, TextOp } from '../document/op.ts';
+import type { Op, Path, TextOp } from '../document/op.ts';
 import { equal } from '../equal.ts';
 import { applyDelta, sliceText, toDelta, type DeltaItem, type Patch } from '../text/delta.ts';
 import type { ParagraphProps } from '../text/properties.ts';
@@ -45,15 +45,14 @@ export const LIST: Elements<readonly unknown[]> = {
   pieces: () => [],
   format: (content) => content,
   ops(steps) {
-    const ops: ListOp[] = [];
+    const ops: { readonly path: Path; readonly at: number; remove: number; readonly insert: unknown[] }[] = [];
     let shift = 0;
     for (const step of steps) {
-      const insert = 'insert' in step ? step.insert : [], remove = 'remove' in step ? step.count : 0;
-      const at = step.at + shift, last = ops.at(-1);
-      if (last && last.at + last.insert.length === at) {
-        ops[ops.length - 1] = { ...last, remove: last.remove + remove, insert: [...last.insert, ...insert] };
-      }
-      else ops.push({ path: [], at, remove, insert });
+      const insert = 'insert' in step ? step.insert : [], remove = 'remove' in step ? step.count : 0, at = step.at + shift;
+      let last = ops.at(-1);
+      if (!last || last.at + last.insert.length !== at) ops.push((last = { path: [], at, remove: 0, insert: [] }));
+      last.remove += remove;
+      for (const item of insert) last.insert.push(item);
       shift += insert.length - remove;
     }
     return ops;

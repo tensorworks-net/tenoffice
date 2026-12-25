@@ -8,7 +8,7 @@ import { naturalSize, sniff } from '../../core/image/sniff.ts';
 import { ArtPictureStore, fillOf, kindOf, propertiesOf, type ArtArray, type ArtProps } from '../../core/ole/art/index.ts';
 import { isCfb, writeCfb } from '../../core/package/cfb.ts';
 import type { Hyperlink } from '../../core/text/properties.ts';
-import type { Anchor, AnchorPosition, InlineDrawing, WordDocument } from '../model.ts';
+import type { Anchor, AnchorPosition, InlineDrawing, SectionProps, WordDocument } from '../model.ts';
 import { drawingsIn, embedsIn } from '../walk.ts';
 import { themeWord } from './header.ts';
 import type { Numbers } from './numbers.ts';
@@ -128,7 +128,8 @@ export class DrawingWriter {
     out.add(`{\\${isGroup ? 'shpgrp' : 'shp'}{\\*\\shpinst`);
     const own: Record<string, unknown> = { ...props, ...chain?.props };
     if (anchor) {
-      const placed = anchor === 'inline' ? undefined : anchor, x = placed?.x.offset ?? 0, y = placed?.y.offset ?? 0;
+      const placed = anchor === 'inline' ? undefined : anchor, rooms = roomsOf(this.#numbers.section, writer.isInTable);
+      const x = placed ? placeOf(placed.x, box.width, rooms.x) : 0, y = placed ? placeOf(placed.y, box.height, rooms.y) : 0;
       out.add(`\\shpleft${twips(box.x + x)}\\shptop${twips(box.y + y)}\\shpright${twips(box.x + x + box.width)}\\shpbottom${twips(box.y + y + box.height)}\\shpfhdr0${placed ? anchorWords(placed) : INLINE}`);
       Object.assign(own, placed ? anchorProps(placed) : { fPseudoInline: true }, marginProps(margin));
     }
@@ -139,6 +140,10 @@ export class DrawingWriter {
     if (text) {
       out.add('{\\shptxt ');
       writer.apart(() => writer.text(text));
+      out.add('}');
+    } else if (given.type === 'object') {
+      out.add('{\\shptxt \\pard\\plain ');
+      this.#object(given, out);
       out.add('}');
     }
     if (isGroup) for (const child of drawing.children) this.#shape(child, {}, writer);
@@ -284,6 +289,16 @@ function anchorWords({ x, y, wrap, wrapSide = 'both', behind, z = 0, locked }: A
   return `\\${FROM_X[x.relativeTo] ?? 'shpbxcolumn'}\\shpbxignore\\${FROM_Y[y.relativeTo] ?? 'shpbypara'}\\shpbyignore\\shpwr${WRAPS[wrap]}\\shpwrk${Math.max(0, SIDES.indexOf(wrapSide))}`
     + `\\shpfblwtxt${behind ? 1 : 0}\\shpz${Math.max(0, Math.min(0x7fffffff, z))}${locked ? '\\shplockanchor' : ''}`;
 }
+// Where one that is aligned stands. That it is has a word of its own, which not every program knows for every drawing.
+type Rooms = Readonly<Partial<Record<AnchorPosition['relativeTo'], number>>>;
+function roomsOf({ width, height, marginLeft, marginRight, marginTop, marginBottom, gutter = 0, columns }: SectionProps, isInTable: boolean): { readonly x: Rooms; readonly y: Rooms } {
+  const text = width - marginLeft - marginRight - gutter, { count = 1, gap = 0, widths } = columns ?? {}, column = widths?.[0]?.width ?? (text - gap * (count - 1)) / count;
+  return { x: { page: width, margin: text, ...(!isInTable && { column }) }, y: { page: height, margin: height - Math.abs(marginTop) - Math.abs(marginBottom) } };
+}
+function placeOf({ relativeTo, offset = 0, align }: AnchorPosition, size: number, rooms: Rooms): number {
+  const room = rooms[relativeTo];
+  return !align || room === undefined ? offset : align === 'center' ? (room - size) / 2 : /^(?:right|bottom|outside)$/.test(align) ? room - size : 0;
+}
 const POLYGON = 21600, PERCENT = 1000, SIZES_X = ['margin', 'page', 'leftMargin', 'rightMargin', 'insideMargin', 'outsideMargin'], SIZES_Y = ['margin', 'page', 'topMargin', 'bottomMargin', 'insideMargin', 'outsideMargin'];
 function anchorProps({ x, y, behind, overlap, inCell, width, height, wrapPolygon }: Anchor): Record<string, unknown> {
   return {
@@ -319,7 +334,7 @@ const GUIDES = 'pGuides';
 function valueOf(name: string, value: unknown): string {
   if (typeof value === 'boolean') return value ? '1' : '0';
   if (typeof value === 'number') return String(Math.round(kindOf(name) === 'fixed' ? value * 65536 : value) | 0);
-  if (!isArray(value)) return escapeRtf(String(value));
+  if (!isArray(value)) return String(value).split(/\r\n|[\r\n]/).map(escapeRtf).join("\\'0d");
   const { size, count, data } = value, view = new DataView(data.buffer, data.byteOffset, data.length), isShort = size === 2 || name === GUIDES, width = isShort ? 2 : 4, each = size / width;
   const items = Array.from({ length: count }, (_, i) => {
     const numbers = Array.from({ length: each }, (_, k) => { const at = i * size + k * width; return isShort ? view.getUint16(at, true) : view.getInt32(at, true); });

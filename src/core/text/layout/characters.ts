@@ -40,7 +40,7 @@ export function fontRole(code: number, hint?: 'eastAsian' | 'complex'): FontRole
   return hint === 'eastAsian' && (hinted || SHARED.has(code)) ? 'eastAsian' : role;
 }
 
-// Punctuation and spaces that go along with the text around them, so that ‘“’ between Chinese does not change the font.
+// Those a style does not name are as for Latin letters.
 export const familyFor = ({ font }: TextStyle, role: FontRole): string =>
   (role === 'other' ? font.other : role === 'latin' ? undefined : font[role]) ?? font.latin;
 
@@ -70,9 +70,10 @@ export function letterCount(text: string): number {
   return count;
 }
 
+// What a reader takes for one letter: with its accents, a flag, a family of emoji.
 let segmenter: Intl.Segmenter | undefined;
+export const letterSegments = (text: string): Intl.Segments => (segmenter ??= new Intl.Segmenter(undefined, { granularity: 'grapheme' })).segment(text);
 export function* graphemes(text: string): Generator<string> {
   if (PLAIN.test(text)) { yield* text; return; }
-  segmenter ??= new Intl.Segmenter(undefined, { granularity: 'grapheme' });
-  for (const { segment } of segmenter.segment(text)) yield segment;
+  for (const { segment } of letterSegments(text)) yield segment;
 }

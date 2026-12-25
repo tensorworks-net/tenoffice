@@ -6,6 +6,7 @@ import { breakAxis } from './breaks.ts';
 import { parseHeader } from './header-footer.ts';
 import { pages } from './pages.ts';
 import { type Paper, SCREEN } from '../sizes.ts';
+import type { Scene, Tag } from '../../../core/paint/scene.ts';
 import type { Workbook } from '../../model.ts';
 
 const MARGINS = { left: 10, right: 10, top: 10, bottom: 10, header: 0, footer: 0 };
@@ -154,4 +155,17 @@ test('a print area of whole columns ends where the cells do', () => {
   expect(pagesOf('Sheet1!$A:$A')).toEqual(pagesOf('Sheet1!$A$1:$A$30'));
   expect(pagesOf('Sheet1!$2:$30')).toEqual(pagesOf('Sheet1!$A$2:$A$30'));
   expect(pagesOf('Sheet1!$C:$D').flat()).toEqual([]);
+});
+
+test('cells are a table that goes on from page to page', () => {
+  const names = [{ name: '_xlnm.Print_Titles', formula: 'Sheet1!$A:$A,Sheet1!$1:$1', sheet: 'sheet1' }];
+  const printed = print({ cells: { A1: 'name', B1: 'sum', ...Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`B${i + 2}`, i])), A2: 'both' }, merges: ['A2:A3'] }, { names });
+  const tags = (scene: Scene): unknown[] => scene.flatMap((item) => (item.type !== 'group' ? [] : !item.tag ? tags(item.items) : [[item.tag, item.tag.role === 'TR' || item.tag.role === 'Table' ? tags(item.items) : []]]));
+  const [first, second] = printed.map(({ scene }) => tags(scene));
+  expect(first).toEqual([[{ role: 'Table', id: 'sheet sheet1' }, expect.arrayContaining([
+    [{ role: 'TR', id: 'sheet sheet1 row 1' }, [[{ role: 'TH' }, []], [{ role: 'TH' }, []]]],
+    [{ role: 'TR', id: 'sheet sheet1 row 2' }, [[{ role: 'TH', scope: 'Row', rows: 2 }, []], [{ role: 'TD' }, []]]],
+    [{ role: 'TR', id: 'sheet sheet1 row 3' }, [[{ role: 'TD' }, []]]],
+  ]) as unknown]]);
+  expect(second!.map((entry) => (entry as [Tag])[0].role)).toEqual(['Artifact', 'Table']);
 });

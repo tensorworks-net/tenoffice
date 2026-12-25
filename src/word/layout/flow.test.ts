@@ -1,4 +1,5 @@
 import { expect, test } from 'vitest';
+import { fixedFonts } from '../../core/fonts/fixed-fonts.ts';
 import { PAGE_BREAK, COLUMN_BREAK, paragraph, richText, run } from '../../core/text/text.ts';
 import type { CharacterProps, ParagraphProps } from '../../core/text/properties.ts';
 import type { WordLayoutOptions } from './layout.ts';
@@ -50,6 +51,26 @@ test('between paragraphs the larger of the two spaces counts', () => {
 test('without HTML spacing both spaces count', () => {
   const settings = { compatibility: { compatibilityMode: '15', doNotUseHTMLParagraphAutoSpacing: true } };
   expect(places([paragraph('a', { spaceAfter: 6 }), paragraph('b', { spaceBefore: 4 })], { settings })[0]).toEqual(['10,10 a', '10,30 b']);
+});
+
+test('in older documents of OpenOffice what multiples of the line height add is a space between paragraphs', () => {
+  const double = (text: string, props: ParagraphProps = {}) => paragraph(text, { lineSpacing: { multiple: 2 }, ...props });
+  const blocks = [paragraph('a'), double('b', { spaceAfter: 4 }), paragraph('c', { spaceBefore: 16 }), double('d')];
+  const placesOf = (adds: boolean, linesAbove: boolean) => places(blocks, { section: { height: 220 },
+    settings: { compatibility: { compatibilityMode: '15', ...(adds && { doNotUseHTMLParagraphAutoSpacing: true }) }, ...(linesAbove && { olderSpacing: { linesAbove } }) } })[0];
+  expect(placesOf(false, false)).toEqual(['10,10 a', '10,20 b', '10,56 c', '10,66 d']);
+  expect(placesOf(false, true)).toEqual(['10,10 a', '10,30 b', '10,56 c', '10,76 d']);
+  expect(placesOf(true, true)).toEqual(['10,10 a', '10,30 b', '10,70 c', '10,90 d']);
+});
+
+test('older documents of OpenOffice may have no space above the first paragraph of a page', () => {
+  const blocks = [paragraph('a', { spaceBefore: 5 }), paragraph('b', { spaceBefore: 5, pageBreakBefore: true }), paragraph('c', { spaceBefore: 5 })];
+  expect(places(blocks, { settings: { olderSpacing: { noneAtStart: true } } })).toEqual([['10,10 a'], ['10,10 b', '10,25 c']]);
+});
+
+test('lines are without the gap of their font in documents that say so', () => {
+  const height = (compatibility: Record<string, boolean>) => lay(wordDocument('a', { settings: { compatibility } }), { fonts: fixedFonts(0.3) }).pages[0]!.bands[0]!.columns[0]!.height;
+  expect([height({}), height({ noLeading: true })]).toEqual([13, 10]);
 });
 
 test('paragraphs of one style can leave out the space between them', () => {
@@ -135,6 +156,16 @@ test('room between letters of East Asia and Latin ones, unless the paragraph wan
   const starts = (props?: ParagraphProps) => lay(wordDocument([paragraph('日本a', props)])).pages[0]!.bands[0]!.columns[0]!.blocks
     .flatMap((block) => (block.type === 'paragraph' ? block.layout.lines[0]!.fragments.map(({ x }) => x) : []));
   expect([starts(), starts({ autoSpaceLatin: false })]).toEqual([[0, 22], [0, 20]]);
+});
+
+test('lines of documents from LibreOffice Writer follow its rules', () => {
+  const lines = (text: string, settings: object = {}) => textsOf(lay(wordDocument([paragraph(text)], { settings })))[0];
+  expect(lines('sixteen letters. one/two?yes')).toEqual(['sixteen letters.', 'one/two?yes']);
+  expect(lines('fourteen/letters.one?yes')).toEqual(['fourteen/letters.one', '?yes']);
+  expect(lines('fourteen/letters.one?yes', { textRules: 'writer' })).toEqual(['fourteen/', 'letters.one?yes']);
+  const fonts = fixedFonts(), high = (settings: object) => lay(wordDocument([paragraph('a'), paragraph('b')], { settings }),
+    { fonts: { ...fonts, metrics: (...of) => ({ ...fonts.metrics(...of), wordGap: 3 }) } }).pages[0]!.bands[0]!.columns[0]!.blocks[1]!.y;
+  expect([high({}), high({ plainEastAsianLines: true })]).toEqual([13, 10]);
 });
 
 test('punctuation of East Asia gives up room for a letter more if the document wants it', () => {

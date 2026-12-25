@@ -58,6 +58,12 @@ and single operations. `test/sheets-editing.corpus.ts` does all commands (`tryin
 - [~] Making and changing named styles, themes: plain properties of the workbook, with no commands
 - [x] The format painter: `copy`, then `paste` with `what: 'formats'`
 
+## What a filter hides (`visible.ts`)
+
+- [x] Typing into all selected cells, clearing, formatting, links, filling, series, one cell pasted into many, and deleting rows leave it
+  alone, as in Excel. Rows that somebody hid are changed like others; `visibleCells` leaves these out too (Alt+;)
+- [~] Borders, merging and pasting several cells do change it; so does everything if only hidden rows are selected
+
 ## Copying, moving, filling (`clip.ts`, `paste.ts`, `exchange.ts`, `clipboard/`, `move.ts`, `fill.ts`, `series.ts`)
 
 - [x] Copying cells next to each other, several ranges in line, without what a filter hides; from another workbook with its styles
@@ -93,6 +99,7 @@ and single operations. `test/sheets-editing.corpus.ts` does all commands (`tryin
 - [x] Sorting by several keys: values, colors, icons, lists of one's own, case; rows or columns. Hidden rows stay
 - [x] Formulas are as if copied, links and comments go along
 - [~] Conditions and validations stay where they are when rows are sorted, as in Excel
+- [~] Cells that one formula fills (also by spilling), merged cells and pivot tables cannot be sorted
 - [x] Filters of a sheet and of tables: chosen values, dates by year to second, two comparisons with `*` and `?`, top and bottom, above and
   below average, periods (today, last quarter…), colors, icons; by the active cell; applied again, with rows added below
 - [x] What a filter's menu shows: values with counts, dates, blanks, colors, icons, what kind the column is
@@ -135,5 +142,7 @@ and single operations. `test/sheets-editing.corpus.ts` does all commands (`tryin
 `test/edit.speed.ts`, processor time on a busy server: a value in a sheet of a million cells 0.07 ms, 0.12 ms after rows were inserted;
 opening a million cells costs nothing; a row inserted there 16 ms.
 
+- [x] Commands in a filtered list of 10,000 rows with every other one hidden: 0.05 to 0.6 s
+- [~] Deleting its 5,000 visible rows, all separate, takes 12 s in a shared workbook (1,000 of 2,000: 0.7 s), as each is a deletion of its own
 - [~] A row inserted above 100,000 formulas that all have to be written anew takes 400 to 750 ms, not the 200 ms that were wanted.
   Reading and writing the texts is most of it. Formulas would have to be kept as something else than text to do better

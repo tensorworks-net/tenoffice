@@ -6,20 +6,20 @@ import { fitChart, readChartObject } from '../../core/ole/chart/object.ts';
 import { findRecord, records, type OleRecord } from '../../core/ole/records.ts';
 import type { Chart } from '../../core/chart/model.ts';
 import type { Drawing, Frame, Group, ListStyle, ObjectFrame, Picture, Placeholder, Shape, TextLevel } from '../../core/drawing/model.ts';
-import type { CharacterProps, Hyperlink } from '../../core/text/properties.ts';
-import { isParagraph, paragraph, richText, type RichText } from '../../core/text/text.ts';
+import type { CharacterProps, Hyperlink, ParagraphProps } from '../../core/text/properties.ts';
+import { isParagraph, paragraph, richText, type Inline, type RichText } from '../../core/text/text.ts';
 import type { Background } from '../model.ts';
 import { readBackground } from '../pptx/read.ts';
 import { readClient, readAnchor, type Client } from './client.ts';
 import { markText, type Footers } from './footers.ts';
-import { mergeText } from './merge.ts';
+import { add, mergeText } from './merge.ts';
 import { T } from './names.ts';
 import { readAction, type EmbeddedObject, type Objects, type Places } from './objects.ts';
 import { recolor, recolorChart } from './recolor.ts';
 import type { Scheme } from './scheme.ts';
 import { asListStyle, difference, levelsOf, type Alike, type Styles } from './styles.ts';
 import { mergeTable, readTable } from './tables.ts';
-import { readBody, type Body, type Ruler } from './text.ts';
+import { readBody, saysMore, type Body, type Ruler } from './text.ts';
 import { NO_LEVEL, overLevel, overPpt, schemeColor, settle, type PptLevel, type StyleContext } from './text-style.ts';
 
 // What holds in all of the presentation.
@@ -169,19 +169,34 @@ function cellsOf(shape: ArtShape, page: Page, deck: Deck): Group | undefined {
 
 // ---- text ----
 
-function readText(drawn: Shape, client: Client, placeholder: Placeholder | undefined, page: Page, deck: Deck, texts: Map<string, Body>): Shape {
-  const reference = findRecord(client.text, T.OutlineTextRef), index = reference?.data[0], outline = index === undefined ? undefined : page.outline?.[index];
-  const nine = client.nine ?? outline?.nine, ten = client.ten ?? outline?.ten, styles = new Map<number, readonly PptLevel[]>();
-  const stylesOf = (kind: number): readonly PptLevel[] => {
+type StylesOf = (kind: number) => readonly PptLevel[];
+function stylesOn(page: Page, deck: Deck): StylesOf {
+  const styles = new Map<number, readonly PptLevel[]>();
+  return (kind) => {
     let levels = styles.get(kind);
     if (!levels) styles.set(kind, levels = levelsOf(kind, page.styles, deck.environment, deck.text));
     return levels;
   };
+}
+
+function bodyOf(client: Client, page: Page, deck: Deck, stylesOf: StylesOf): Body | undefined {
+  const reference = findRecord(client.text, T.OutlineTextRef), index = reference?.data[0], outline = index === undefined ? undefined : page.outline?.[index];
   const from = outline?.records.length ? [...client.text.filter(({ type }) => type === T.TextRuler), ...outline.records] : client.text;
-  const body = readBody(from, {
-    ...deck.style, nine, ten, level: (kind, level) => stylesOf(kind)[level] ?? NO_LEVEL,
+  return readBody(from, {
+    ...deck.style, nine: client.nine ?? outline?.nine, ten: client.ten ?? outline?.ten, level: (kind, level) => stylesOf(kind)[level] ?? NO_LEVEL,
     link: (record) => readAction(record, deck.objects, deck.places), mark: (mark) => markText(mark, page.footers, page.number), scheme: page.scheme,
   });
+}
+
+// What a date, footer or number of a master says on this page, if it is more than its mark: that alone is what the page says.
+export function textFromMaster(client: Client, page: Page, deck: Deck): RichText | undefined {
+  if (!saysMore(client.text)) return undefined;
+  const body = bodyOf(client, page, deck, stylesOn(page, deck));
+  return body && patternOf(body.text).text;
+}
+
+function readText(drawn: Shape, client: Client, placeholder: Placeholder | undefined, page: Page, deck: Deck, texts: Map<string, Body>): Shape {
+  const stylesOf = stylesOn(page, deck), body = bodyOf(client, page, deck, stylesOf);
   if (!body) return withoutText(drawn, client, placeholder);
   texts.set(drawn.id, body);
   const merged = drawn.text && mergeText(drawn.text, body.text);
@@ -205,16 +220,27 @@ const isPattern = ({ type }: Placeholder, { kind }: Page): boolean =>
   (kind === 'layout' || ((kind === 'master' || kind === 'notesMaster' || kind === 'handoutMaster') && ['date', 'footer', 'header', 'slideNumber'].includes(type)));
 
 function asPattern(shape: Shape): Shape {
-  const levels: (TextLevel | undefined)[] = [], blocks = (shape.text?.blocks ?? []).map((block) => {
+  const { levels, text } = patternOf(shape.text ?? richText()), from = shape.listStyle?.levels ?? [];
+  const all = Array.from({ length: Math.max(levels.length, from.length) }, (_, i) => overLevel(from[i], levels[i]));
+  return all.some((level) => Object.keys(level).length) ? { ...shape, listStyle: { levels: all }, text } : shape;
+}
+
+// The formatting of a text, and the text without it.
+function patternOf(text: RichText): { readonly levels: readonly (TextLevel | undefined)[]; readonly text: RichText } {
+  const levels: (TextLevel | undefined)[] = [], blocks = text.blocks.map((block) => {
     if (!isParagraph(block)) return block;
     const { level = 0, ...props } = block.props, first = block.content[0]?.props ?? block.mark ?? {}, plain = ({ language, languageEastAsian, link }: CharacterProps): CharacterProps => ({
       ...(language && { language }), ...(languageEastAsian && { languageEastAsian }), ...(link && { link }),
     });
     if (!levels[level]) levels[level] = { paragraph: props, character: omit(first, 'language', 'languageEastAsian', 'link') };
-    return paragraph(block.content.map((inline) => ({ ...inline, props: plain(inline.props) })), level ? { level } : {}, block.mark && plain(block.mark));
+    const content: Inline[] = [];
+    for (const inline of block.content) {
+      if (inline.text === undefined) content.push({ ...inline, props: plain(inline.props) });
+      else add(content, inline.text, plain(inline.props));
+    }
+    return paragraph(content, level ? { level } : {}, block.mark && plain(block.mark));
   });
-  const from = shape.listStyle?.levels ?? [], all = Array.from({ length: Math.max(levels.length, from.length) }, (_, i) => overLevel(from[i], levels[i]));
-  return all.some((level) => Object.keys(level).length) ? { ...shape, listStyle: { levels: all }, text: { blocks } } : shape;
+  return { levels, text: { blocks } };
 }
 
 // What the text looks like by its kind, with the indents of its ruler, where it would not look so by itself.
@@ -223,10 +249,14 @@ function styleOf(levels: readonly PptLevel[], scheme: Scheme, ruler: Ruler | und
   return ruler && { levels: ruler.map((paragraph, i) => ({ paragraph: settle(paragraph, levels[i]?.paragraph) })) };
 }
 
+// Bullets and fonts can be said in part.
+const says = ({ bullet, font, ...props }: ParagraphProps & CharacterProps, name: string): boolean =>
+  (name === 'bullet' ? bullet?.type !== undefined : name === 'font' ? font?.latin !== undefined : Object.hasOwn(props, name));
+
 // Only what the text does not say itself, so that the rest of it goes by the layout.
 function leftOpen({ levels }: ListStyle, { blocks }: RichText): ListStyle | undefined {
   const paragraphs = blocks.filter(isParagraph), open = <P extends object>(style: P | undefined, own: readonly object[]): P | undefined => {
-    const entries = Object.entries(style ?? {}).filter(([name]) => own.some((props) => !(Object.hasOwn(props, name))));
+    const entries = Object.entries(style ?? {}).filter(([name]) => own.some((props) => !says(props, name)));
     return entries.length ? Object.fromEntries(entries) as P : undefined;
   };
   const kept = levels.map((level, i): TextLevel | undefined => {

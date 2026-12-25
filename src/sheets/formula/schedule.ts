@@ -57,7 +57,7 @@ export class Schedule {
     };
     this.#uses(formula, done, -1);
     const { waiting } = formula;
-    delete formula.waiting;
+    formula.waiting = undefined;
     waiting?.forEach(done);
   }
 

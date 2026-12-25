@@ -77,5 +77,9 @@ Cambria Math itself was not at hand: the measures of Word's PDFs were taken over
 - [x] Loaded only for documents that have an equation (`core/drawing/paint/load.ts`): `Painters.equations`. Without it there are the letters
 - [x] Word: in lines, displayed, neighbors as one, over pages. [~] That a paragraph of nothing but displayed equations has no indent of its first line is assumed
 - [x] Text of shapes, on slides, on sheets and in Word; in columns, shrunk to fit
+- [x] OpenDocument text, sheets and slides: objects with MathML are read as equations and written so, with StarMath beside it, which
+  LibreOffice edits (`core/odf/formulas.ts`, `starmath/`). Bold and italic of a whole style are read. Checked in LibreOffice
+- [ ] StarMath read, where an object has nothing else
+- [~] There, colors and sizes inside of an equation are lost, and its size on the page is estimated when written
 - [x] Plain text of Word documents has equations in UnicodeMath, HTML in MathML
 - [~] Text of `.ppt` files has only their letters

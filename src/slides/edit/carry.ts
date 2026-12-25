@@ -101,7 +101,7 @@ function withParts(text: string, place: (part: string) => string | undefined): s
     }
     return { ...element, attributes, children: element.children.flatMap((node): XmlNode[] => { const kept = isElement(node) ? visit(node) : node; return kept === undefined ? [] : [kept]; }) };
   };
-  return visit(parseXml(`<kept>${text}</kept>`))!.children.map(serialize).join('') || undefined;
+  return visit(parseXml(`<kept>${text}</kept>`))!.children.map((node) => serialize(node)).join('') || undefined;
 }
 
 // ---- carrying ----

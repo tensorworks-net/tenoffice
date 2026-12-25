@@ -1,0 +1,189 @@
+// OpenDocument text, read and written: what a document says is still so after both.
+import { expect, test } from 'vitest';
+import type { Drawing } from '../../core/drawing/model.ts';
+import type { CharacterProps, ParagraphProps } from '../../core/text/properties.ts';
+import { readZip, writeZip } from '../../core/package/zip.ts';
+import { COLUMN_BREAK, paragraph, plainText, richText, type Block, type Embed, type Inline, type Paragraph } from '../../core/text/text.ts';
+import { createDocument } from '../create.ts';
+import type { InlineDrawing, Table, TableCell, WordDocument } from '../model.ts';
+import { fodt, odt } from './index.ts';
+
+const again = async (document: WordDocument): Promise<WordDocument> => odt.read!(await odt.write!(document));
+const paragraphs = ({ body }: WordDocument): Paragraph[] => body.blocks.filter((block): block is Paragraph => block.type === 'paragraph');
+const text = (content: string, props: CharacterProps = {}): Inline => ({ text: content, props });
+const embed = (one: object, props: CharacterProps = {}): Inline => ({ embed: one, props }) as Inline;
+const embedsIn = (block: Block | undefined): Embed[] => (block && 'content' in block ? (block as Paragraph).content.flatMap(({ embed: one }) => one ?? []) : []);
+const withBody = (blocks: readonly Block[], rest: Partial<WordDocument> = {}): WordDocument => ({ ...createDocument(blocks), ...rest });
+const cell = (content: string, props: TableCell['props'] = {}): TableCell => ({ props, content: richText(content) });
+
+const NAMESPACES = ['office', 'table', 'text', 'style', 'draw', 'meta', 'config'].map((name) => `xmlns:${name}="urn:oasis:names:tc:opendocument:xmlns:${name === 'draw' ? 'drawing' : name}:1.0"`).join(' ')
+  + ' xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0" xmlns:svg="urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0" xmlns:xlink="http://www.w3.org/1999/xlink" xmlns:dc="http://purl.org/dc/elements/1.1/"';
+const flat = (body: string, { automatic = '', styles = '', before = '' } = {}): WordDocument | Promise<WordDocument> => fodt.read!(new TextEncoder().encode(`<?xml version="1.0"?><office:document ${NAMESPACES} office:version="1.3" office:mimetype="application/vnd.oasis.opendocument.text">${before}
+  <office:styles>${styles}</office:styles><office:automatic-styles>${automatic}</office:automatic-styles><office:body><office:text>${body}</office:text></office:body></office:document>`));
+
+test('formatting of letters and paragraphs', async () => {
+  const letters: CharacterProps = { bold: true, italic: true, size: 14, color: { rgb: 'FF0000' }, underline: 'double', caps: 'small', spacing: 1, language: 'de-DE' };
+  const lines: ParagraphProps = { align: 'justify', indentStart: 36, indentFirst: -18, spaceBefore: 6, spaceAfter: 12, lineSpacing: { multiple: 1.5 }, keepWithNext: true, keepLines: true };
+  const [one] = paragraphs(await again(withBody([paragraph([text('plain '), text('loud', letters)], lines)])));
+  expect(one!.props).toMatchObject(lines);
+  expect(one!.content).toMatchObject([{ text: 'plain ' }, { text: 'loud', props: letters }]);
+});
+
+test('spaces, tabs and line breaks', async () => {
+  const letters = '  two   three\tafter a tab\vnext line ', [one] = paragraphs(await again(withBody([paragraph(letters)])));
+  expect(one!.content.map((inline) => inline.text).join('')).toBe(letters);
+});
+
+test('text from a file has one space for each stretch of white space', async () => {
+  const [one] = paragraphs(await flat('<text:p>  a\n   b<text:s text:c="2"/>c<text:tab/>d<text:line-break/>e </text:p>'));
+  expect(one!.content.map((inline) => inline.text).join('')).toBe('a b  c\td\ve ');
+});
+
+test('styles keep their names, their formatting and what they are based on', async () => {
+  const document = createDocument([paragraph('Title', { style: 'Mine' })]);
+  const styles = { ...document.styles, Base: { type: 'paragraph', name: 'The base', paragraph: { spaceAfter: 9 } }, Mine: { type: 'paragraph', name: 'My own', basedOn: 'Base', character: { size: 21 } } } as WordDocument['styles'];
+  const back = await again({ ...document, styles }), [one] = paragraphs(back), own = back.styles[one!.props.style!]!;
+  expect(own).toMatchObject({ name: 'My own', character: { size: 21 } });
+  expect(back.styles[own.basedOn!]).toMatchObject({ name: 'The base', paragraph: { spaceAfter: 9 } });
+});
+
+test('lists of several levels go on after other text', async () => {
+  const definition = { levels: [{ format: 'decimal', text: '%1.', paragraph: { indentStart: 36, indentFirst: -18 } }, { format: 'lowerLetter', text: '%1.%2)', paragraph: { indentStart: 72, indentFirst: -18 } }] };
+  const item = (words: string, level: number): Paragraph => paragraph(words, { list: { id: 'n', level } });
+  const document = { ...createDocument([item('one', 0), item('inner', 1), paragraph('between'), item('two', 0)]), listDefinitions: { d: definition }, lists: { n: { definition: 'd' } } } as unknown as WordDocument;
+  const back = await again(document), all = paragraphs(back), lists = all.map(({ props }) => props.list);
+  expect(lists.map((list) => list?.level)).toEqual([0, 1, undefined, 0]);
+  expect(new Set([lists[0]!.id, lists[1]!.id, lists[3]!.id]).size).toBe(1);
+  expect(back.listDefinitions[back.lists[lists[0]!.id!]!.definition]!.levels).toMatchObject([{ format: 'decimal', text: '%1.' }, { format: 'lowerLetter', text: '%1.%2)' }]);
+});
+
+test('tables with merged cells, a repeated row and borders', async () => {
+  const line = { style: 'single', width: 1, color: { rgb: '00FF00' } } as const;
+  const table: Table = { type: 'table', block: true, props: { width: 300, borders: { top: line, bottom: line } }, columns: [100, 100, 100], rows: [
+    { props: { header: true }, cells: [cell('wide', { span: 2 }), cell('c', { merge: 'start' })] },
+    { props: { height: { points: 40, rule: 'atLeast' } }, cells: [cell('a', { shading: { fill: { rgb: 'EEEEEE' } } }), cell('b', { verticalAlign: 'center' }), cell('', { merge: 'continue' })] },
+  ] };
+  const back = (await again(withBody([table, paragraph('')]))).body.blocks[0] as unknown as Table;
+  expect(back.columns.map(Math.round)).toEqual([100, 100, 100]);
+  expect(back.rows.map(({ props }) => [props.header ?? false, props.height])).toEqual([[true, undefined], [false, { points: 40, rule: 'atLeast' }]]);
+  expect(back.rows.map(({ cells }) => cells.map(({ props, content }) => [plainText(content), props.span ?? 1, props.merge]))).toEqual([[['wide', 2, undefined], ['c', 1, 'start']], [['a', 1, undefined], ['b', 1, undefined], ['', 1, 'continue']]]);
+  expect(back.rows[1]!.cells[0]!.props.shading).toMatchObject({ fill: { rgb: 'EEEEEE' } });
+  expect(back.rows[0]!.cells[0]!.props.borders?.top).toMatchObject(line);
+});
+
+test('notes, comments, bookmarks and fields', async () => {
+  const comments = { c: { author: 'Ann', initials: 'A', date: '2026-01-02T03:04:05', content: richText('Really?') } } as unknown as WordDocument['comments'];
+  const content = [
+    embed({ type: 'bookmarkStart', id: '1', name: 'here' }), text('word'), embed({ type: 'bookmarkEnd', id: '1' }), embed({ type: 'footnote', content: { blocks: [paragraph([embed({ type: 'noteMark' }), text(' below')])] } }),
+    embed({ type: 'commentStart', id: 'c' }), text(' noted'), embed({ type: 'commentEnd', id: 'c' }), embed({ type: 'fieldStart', instruction: 'PAGE' }), text('3'), embed({ type: 'fieldEnd' }),
+  ];
+  const back = await again(withBody([paragraph(content)], { comments })), found = embedsIn(paragraphs(back)[0]);
+  expect(found.map(({ type }) => type)).toEqual(['bookmarkStart', 'bookmarkEnd', 'footnote', 'commentStart', 'commentEnd', 'fieldStart', 'fieldEnd']);
+  expect(found[0]).toMatchObject({ name: 'here' });
+  expect(plainText((found[2] as Embed & { content: WordDocument['body'] }).content)).toContain('below');
+  expect((found[5] as Embed & { instruction: string }).instruction.trim()).toMatch(/^PAGE/);
+  expect(Object.values(back.comments)).toMatchObject([{ author: 'Ann', initials: 'A' }]);
+});
+
+test('text that was put in and taken out, with who did it', async () => {
+  const revision = { author: 'Ann', date: '2026-01-02T03:04:05' }, content = [text('stays '), text('new', { inserted: revision }), text('old', { deleted: revision }), text(' end')];
+  const [one] = paragraphs(await again(withBody([paragraph(content)])));
+  expect(one!.content.map((inline) => [inline.text, inline.props.inserted?.author, inline.props.deleted?.author])).toEqual([['stays ', undefined, undefined], ['new', 'Ann', undefined], ['old', undefined, 'Ann'], [' end', undefined, undefined]]);
+});
+
+test('sections with other pages, columns and headers', async () => {
+  const document = createDocument('last'), { section } = document;
+  const first: WordDocument['section'] = { ...section, width: 842, height: 595, landscape: true, marginLeft: 50, headers: { default: 'h' }, columns: { count: 2, gap: 20, separator: true } };
+  const back = await again({ ...document, headers: { h: richText('On top') }, body: { blocks: [paragraph('first', { section: first }), paragraph('last')] } }), [one] = paragraphs(back), there = (one!.props as { section: WordDocument['section'] }).section;
+  expect(there).toMatchObject({ width: 842, height: 595, marginLeft: 50, columns: { count: 2, gap: 20, separator: true } });
+  expect(plainText(back.headers[there.headers!.default!]!)).toBe('On top');
+  expect([back.section.width, back.section.columns?.count ?? 1]).toEqual([section.width, 1]);
+});
+
+test('pictures in the line and beside the text', async () => {
+  const data = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 1, 2, 3]), picture = (id: string): Drawing => ({ type: 'picture', id, name: `Picture ${id}`, description: 'A thing', frame: { x: 0, y: 0, width: 50, height: 30 }, image: { media: 'm' } }) as Drawing;
+  const anchored: InlineDrawing = { type: 'drawing', drawing: picture('2'), anchor: { x: { relativeTo: 'column', offset: 20 }, y: { relativeTo: 'paragraph', offset: 10 }, wrap: 'square', wrapSide: 'left' }, margin: { top: 1, right: 2, bottom: 3, left: 4 } };
+  const back = await again(withBody([paragraph([embed({ type: 'drawing', drawing: picture('1') }), text('x'), embed(anchored)])], { media: { m: { type: 'image/png', data } } }));
+  const [inLine, beside] = embedsIn(paragraphs(back)[0]) as InlineDrawing[];
+  expect(inLine).toMatchObject({ drawing: { type: 'picture', name: 'Picture 1', description: 'A thing', frame: { width: 50, height: 30 } } });
+  expect(inLine!.anchor).toBeUndefined();
+  expect(beside).toMatchObject({ anchor: { x: { relativeTo: 'column', offset: 20 }, y: { relativeTo: 'paragraph', offset: 10 }, wrap: 'square', wrapSide: 'left' }, margin: { top: 1, right: 2, bottom: 3, left: 4 } });
+  expect(Object.values(back.media)[0]!.data).toEqual(data);
+});
+
+test('drawings in the margins above and below stay there', async () => {
+  const at = (relativeTo: 'topMargin' | 'bottomMargin'): InlineDrawing => ({ type: 'drawing', drawing: { type: 'shape', id: relativeTo, frame: { x: 0, y: 0, width: 50, height: 30 }, geometry: { preset: 'rect' } }, anchor: { x: { relativeTo: 'column', offset: 0 }, y: { relativeTo, align: 'center' }, wrap: 'none' } });
+  const back = await again(withBody([paragraph([embed(at('topMargin')), embed(at('bottomMargin'))])]));
+  expect((embedsIn(paragraphs(back)[0]) as InlineDrawing[]).map(({ anchor }) => anchor!.y)).toEqual([{ relativeTo: 'topMargin', align: 'center' }, { relativeTo: 'bottomMargin', align: 'center' }]);
+});
+
+test('a rectangle with a table in it is a text box, for only those may hold one', async () => {
+  const table: Table = { type: 'table', columnWidths: [50], rows: [{ cells: [{ content: { blocks: [paragraph('in it')] } }] }] } as unknown as Table;
+  const shape: Drawing = { type: 'shape', id: '1', frame: { x: 0, y: 0, width: 60, height: 30 }, geometry: { preset: 'rect' }, text: { blocks: [table, paragraph('')] } };
+  const back = await again(withBody([paragraph([embed({ type: 'drawing', drawing: shape, anchor: { x: { relativeTo: 'column', offset: 0 }, y: { relativeTo: 'paragraph', offset: 0 }, wrap: 'none' } })])]));
+  const [{ drawing } = {} as InlineDrawing] = embedsIn(paragraphs(back)[0]) as InlineDrawing[];
+  expect(drawing).toMatchObject({ type: 'shape', textBox: true, text: { blocks: [{ type: 'table' }, { type: 'paragraph' }] } });
+});
+
+test('the text of a diagram has the font of the theme, whatever the text around it has', async () => {
+  const shape: Drawing = { type: 'shape', id: '2', frame: { x: 0, y: 0, width: 60, height: 30 }, geometry: { preset: 'rect' }, text: richText('One') };
+  const diagram: Drawing = { type: 'diagram', id: '1', frame: { x: 0, y: 0, width: 60, height: 30 }, parts: {}, shapes: [shape] };
+  const back = await again(withBody([paragraph([embed({ type: 'drawing', drawing: diagram })])], { defaults: { character: { font: { latin: 'Courier New' } }, paragraph: {} } }));
+  const [{ drawing } = {} as InlineDrawing] = embedsIn(paragraphs(back)[0]) as InlineDrawing[], group = drawing as Extract<Drawing, { type: 'group' }>;
+  const [first] = (group.children[0] as Extract<Drawing, { type: 'shape' }>).text!.blocks as Paragraph[];
+  expect(first!.content[0]!.props.font?.latin).not.toBe('Courier New');
+});
+
+test('the parts of a flat file and of a package say the same', async () => {
+  const document = withBody([paragraph([text('One '), text('two', { bold: true })], { align: 'center' }), paragraph('three')]);
+  expect((await fodt.read!(await fodt.write!(document))).body).toEqual((await again(document)).body);
+});
+
+test('numbers in a box of their own before the text, as OpenOffice had them', async () => {
+  const levelOf = async (place: string) => {
+    const document = await flat('<text:list text:style-name="L"><text:list-item><text:p>a</text:p></text:list-item></text:list>', { automatic: `<text:list-style style:name="L"><text:list-level-style-number text:level="1" style:num-format="1"><style:list-level-properties ${place}/></text:list-level-style-number></text:list-style>` });
+    const [one, two] = [document, await again(document)].map(({ listDefinitions }) => {
+      const { align, follow, distance, paragraph: { indentStart, indentFirst } = {} } = Object.values(listDefinitions)[0]!.levels[0]!;
+      return JSON.parse(JSON.stringify({ align, follow, distance, indentStart, indentFirst: (indentFirst ?? 0) + 0 }));
+    });
+    expect(two).toEqual(one);
+    return one;
+  };
+  expect(await levelOf('text:space-before="10pt" text:min-label-width="30pt"')).toEqual({ distance: 0, indentStart: 40, indentFirst: -30 });
+  expect(await levelOf('text:min-label-distance="20pt"')).toEqual({ follow: 'space', distance: 20, indentStart: 0, indentFirst: 0 });
+  expect(await levelOf('text:min-label-width="60pt" text:min-label-distance="20pt" fo:text-align="end"')).toEqual({ align: 'end', distance: 20, indentStart: 60, indentFirst: -20 });
+  expect(await levelOf('text:min-label-width="4pt" text:min-label-distance="6pt" fo:text-align="end"')).toEqual({ distance: 6, indentStart: 4, indentFirst: -4 });
+  expect(await levelOf('text:min-label-width="30pt" fo:text-align="center"')).toEqual({ align: 'center', distance: 0, indentStart: 30, indentFirst: -15 });
+});
+
+test('a column break where there are no columns does nothing', async () => {
+  const first = async (settings = '') => paragraphs(await flat('<text:p>a</text:p><text:p text:style-name="P">b</text:p>', { before: settings,
+    automatic: '<style:style style:name="P" style:family="paragraph"><style:paragraph-properties fo:break-before="column"/></style:style>' }))[1]!.content[0]!.text;
+  expect(await first()).toBe('b');
+  expect(await first('<office:settings><config:config-item-set config:name="ooo:configuration-settings"><config:config-item config:name="TreatSingleColumnBreakAsPageBreak" config:type="boolean">true</config:config-item></config:config-item-set></office:settings>')).toBe(COLUMN_BREAK);
+});
+
+test('settings say how a document of another age has its room between lines and paragraphs', async () => {
+  const spacing = async (...items: string[]) => {
+    const said = items.map((item) => `<config:config-item config:name="${item.split('=')[0]}" config:type="${/true|false/.test(item) ? 'boolean' : 'string'}">${item.split('=')[1]}</config:config-item>`).join('');
+    const settings = said && `<office:settings><config:config-item-set config:name="ooo:configuration-settings">${said}</config:config-item-set></office:settings>`;
+    const document = await flat('<text:p>a</text:p>', { before: settings }), back = await again(document);
+    const [one, two] = [document, back].map(({ settings: { olderSpacing, compatibility: { noLeading, doNotUseHTMLParagraphAutoSpacing: adds } } }) => ({ olderSpacing, noLeading, adds }));
+    expect(two).toEqual(one);
+    return one;
+  };
+  expect(await spacing()).toEqual({ adds: true });
+  expect(await spacing('ChartAutoUpdate=true')).toEqual({ adds: true, noLeading: true, olderSpacing: { belowCellText: 'nothing', linesAbove: true, fullFirstLines: true } });
+  const usual = ['AddExternalLeading=true', 'AddParaSpacingToTableCells=true', 'AddParaLineSpacingToTableCells=true', 'UseFormerLineSpacing=false', 'PropLineSpacingShrinksFirstLine=true', 'PrinterIndependentLayout=high-resolution'];
+  expect(await spacing(...usual)).toEqual({ adds: true, noLeading: true });
+  expect(await spacing(...usual, 'UnxForceZeroExtLeading=false')).toEqual({ adds: true });
+  expect(await spacing('AddExternalLeading=true', 'AddParaTableSpacing=false', 'AddParaTableSpacingAtStart=false', 'AddParaSpacingToTableCells=true', 'UseFormerLineSpacing=false', 'PropLineSpacingShrinksFirstLine=true'))
+    .toEqual({ olderSpacing: { noneAtStart: true, belowCellText: 'space' } });
+});
+
+test('a document whose settings are broken is read all the same', async () => {
+  const warnings: unknown[] = [], files = readZip(await odt.write!(createDocument('Here')));
+  const broken = writeZip([...files].map(([name, entry]) => ({ name, data: name === 'settings.xml' ? new TextEncoder().encode('<office:document-settings><a>') : entry.read() })));
+  expect(plainText((await odt.read!(broken, { onWarning: (warning) => warnings.push(warning) })).body)).toBe('Here');
+  expect(warnings).toHaveLength(1);
+});

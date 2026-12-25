@@ -8,7 +8,9 @@ import { writeTheme } from '../../core/drawing/ooxml/theme.ts';
 import { entryOf } from '../../core/entries.ts';
 import { Package } from '../../core/package/opc.ts';
 import { restoreElement } from '../../core/package/references.ts';
-import { child, isElement, parseXml, serialize, writeXml, xml, type XmlElement, type XmlNode } from '../../core/package/xml.ts';
+import {
+  child, isElement, parseXml, serialize, serializeWithin, writeXml, xml, type XmlElement, type XmlNode,
+} from '../../core/package/xml.ts';
 import type { RichText } from '../../core/text/text.ts';
 import type { DefinedName, ErrorCode, PivotTable, Sheet, Workbook } from '../model.ts';
 import { resolveFormat } from '../format.ts';
@@ -20,14 +22,15 @@ import { mergeExtra, parseExtra, sorted } from './extra.ts';
 import { writeExternal } from './externals.ts';
 import { escape, escapeInline, writeFields } from './fields.ts';
 import { writeFormula } from './formula.ts';
-import { readErrors, RICH_PARTS, withDynamic, withErrors } from './metadata.ts';
+import { withDynamic } from './metadata.ts';
+import { picturesInCells } from './read.ts';
+import { RICH_PARTS, RichValues } from './rich-values.ts';
 import { cachePart, PEOPLE_URI, SHEETS, sheetPart, TYPES, WORKBOOK } from './names.ts';
-import { restoreCodes } from './codes.ts';
-import { fieldNames, newPivotCache } from './pivot-new.ts';
-import { sourceElement, writePivotCache } from './pivots.ts';
+import { restoreCodes, restoreFonts } from './codes.ts';
+import { completed, writePivotCache } from './pivot-cache-write.ts';
 import { CALCULATION, FILTER_NAME, NAME, PROTECTION } from './read.ts';
 import { writeSheet } from './sheet-write.ts';
-import { completeText, writeText } from './strings.ts';
+import { completeText, withFontIds, writeText } from './strings.ts';
 import { StyleWriter } from './styles.ts';
 
 export interface PartTarget {
@@ -48,11 +51,28 @@ export const XML_TARGET: PartTarget = {
   read: (file, part) => file.xml(part),
   put: (file, part, type, element) => file.set(part, type, writeXml(element, { prefix: 'x' })),
   sheet(file, part, type, element, cells) {
-    const text = writeXml(element, { prefix: 'x' }), at = text.indexOf('<sheetData/>'), rows = at < 0 ? '' : writeRows(cells);
-    file.set(part, type, rows ? `${text.slice(0, at)}<sheetData>${rows}</sheetData>${text.slice(at + 12)}` : text);
+    const text = writeXml(element, { prefix: 'x' }), at = text.indexOf('<sheetData/>'), { grid } = cells;
+    if (at < 0 || (!grid.used && !grid.rowInfos.length)) file.set(part, type, text);
+    else
+      file.setText(part, type, around(`${text.slice(0, at)}<sheetData>`, writeRows(cells), `</sheetData>${text.slice(at + 12)}`));
   },
-  strings: (file, part, type, strings, count) => file.set(part, type, writeXml(xml('x:sst', { count, uniqueCount: strings.length }, strings.map(({ value, phonetics }) => writeText(value, 'x:si', phonetics))), { prefix: 'x' })),
+  strings(file, part, type, strings, count) {
+    const text = writeXml(xml('x:sst', { count, uniqueCount: strings.length }), { prefix: 'x' });
+    file.setText(part, type, around(`${text.slice(0, -2)}>`, writeStrings(strings), '</sst>'));
+  },
 };
+
+// Both may be most of a large file, so they are made as they are written.
+function* around(before: string, content: Iterable<string>, after: string): Generator<string> {
+  yield before;
+  yield* content;
+  yield after;
+}
+
+function* writeStrings(strings: Parameters<PartTarget['strings']>[3]): Generator<string> {
+  for (const { value, phonetics } of strings)
+    yield serializeWithin('x', writeText(value, 'x:si', phonetics?.replace(/<(\/?)x:/g, '<$1')));
+}
 
 export interface WriteOptions {
   readonly type: string;                   // the content type of the workbook: a template's, one with macros
@@ -61,75 +81,130 @@ export interface WriteOptions {
   readonly diagram?: WriteContext['diagram'] | undefined; // see `findDiagrams`
 }
 
-export const write = (workbook: Workbook, options: WriteOptions): Uint8Array<ArrayBuffer> => writePackage(workbook, options).write();
+export const write = (workbook: Workbook, options: WriteOptions): Uint8Array<ArrayBuffer> =>
+  writePackage(workbook, options).write();
 
 const MACROS = /^application\/vnd\.ms-(?:office\.vbaProject|office\.vbaProjectSignature|word\.vbaData|excel\.attachedToolbars)/;
 
-export function writePackage(workbook: Workbook, { type, macros, onWarning, diagram }: WriteOptions, target: PartTarget = XML_TARGET): Package {
-  const file = new Package(), { extension } = target, workbookPart = WORKBOOK.replace(/xml$/, extension), { sheets } = workbook;
+export function writePackage(
+  workbook: Workbook,
+  { type, macros, onWarning, diagram }: WriteOptions,
+  target: PartTarget = XML_TARGET,
+): Package {
+  const file = new Package(),
+    { extension } = target,
+    workbookPart = WORKBOOK.replace(/xml$/, extension),
+    { sheets } = workbook;
   file.set(workbookPart, type, '');
 
   // The names of all parts, for what is kept may refer to any
-  const numbers = numbered(sheets.map(({ id }) => id)), cacheKeys = Object.keys(workbook.pivotCaches ?? {}), cacheNumbers = numbered(cacheKeys, 0);
+  const numbers = numbered(sheets.map(({ id }) => id)),
+    cacheKeys = Object.keys(workbook.pivotCaches ?? {}),
+    cacheNumbers = numbered(cacheKeys, 0);
   const partOf = ({ id, type: kind = 'worksheet' }: Sheet): string => sheetPart(kind, numbers.get(id)!, extension);
-  const names = new Map([[WORKBOOK, workbookPart], ...sheets.map((sheet) => [sheetPart(sheet.type ?? 'worksheet', sheet.id), partOf(sheet)] as const), ...cacheKeys.map((key) => [cachePart(key), cachePart(cacheNumbers.get(key)!, extension)] as const)]);
+  const names = new Map([
+    [WORKBOOK, workbookPart],
+    ...sheets.map((sheet) => [sheetPart(sheet.type ?? 'worksheet', sheet.id), partOf(sheet)] as const),
+    ...cacheKeys.map((key) => [cachePart(key), cachePart(cacheNumbers.get(key)!, extension)] as const),
+  ]);
   const tableNumbers = numbered(sheets.flatMap(({ tables = [] }) => tables.map(({ id }) => id)));
   for (const [id, number] of tableNumbers) names.set(`/xl/tables/table${id}.xml`, `/xl/tables/table${number}.${extension}`);
 
-  const kept = keptParts(workbook, extension, macros, onWarning), media = new MediaWriter(file, workbook.media, '/xl');
+  const kept = keptParts(workbook, extension, macros, onWarning),
+    media = new MediaWriter(file, workbook.media, '/xl');
   const place = (part: string): string | undefined => names.get(part) ?? (Object.hasOwn(kept, part) ? part : media.place(part));
-  const drawing: WriteContext = { package: file, source: workbookPart, media, place, ...(workbook.fonts && { fonts: workbook.fonts }), ...(diagram && { diagram }) };
+  const drawing: WriteContext = {
+    package: file, source: workbookPart, media, place,
+    ...(workbook.fonts && { fonts: workbook.fonts }),
+    ...(diagram && { diagram }),
+  };
   writeKeptParts(kept, file, place); // first, so that their relationships keep their ids
 
   // Kept XML without what leads to parts that are gone, or that the file never had: Office repairs a file that refers to nothing
-  const isLost = (element: XmlElement): boolean => (/^x\d*:/.test(element.name) && element.attributes['r:id'] === '') || element.children.some((node) => isElement(node) && isLost(node));
+  const isLost = (element: XmlElement): boolean =>
+    (/^x\d*:/.test(element.name) && element.attributes['r:id'] === '') ||
+    element.children.some((node) => isElement(node) && isLost(node));
   const restore = (extra: string | undefined, source: string, only?: string): XmlElement | undefined => {
     const visit = (element: XmlElement, depth: number): XmlElement | undefined => {
       if (depth) {
-        const children = element.children.flatMap((node): readonly XmlNode[] => { const whole = isElement(node) ? visit(node, node.name === 'x:extLst' ? 1 : depth - 1) : node; return whole ? [whole] : []; });
-        return children.length || !element.children.length ? { ...element, children } : undefined;
+        const children = element.children.flatMap((node): readonly XmlNode[] => {
+          const whole = isElement(node) ? visit(node, node.name === 'x:extLst' ? 1 : depth - 1) : node;
+          return whole ? [whole] : [];
+        });
+        return children.length || !element.children.length
+          ? restoreFonts({ ...element, children }, (font) => styles.font(font))
+          : undefined;
       }
       let isWhole = !isLost(element);
-      if (!isWhole) onWarning?.({ message: `Something that leads to no part of the file is left out: ${element.name}`, where: source });
-      const restored = restoreElement(element, file, source, (part) => { const now = place(part); if (now === undefined) isWhole = false; return now; });
+      if (!isWhole)
+        onWarning?.({ message: `Something that leads to no part of the file is left out: ${element.name}`, where: source });
+      const restored = restoreElement(element, file, source, (part) => {
+        const now = place(part);
+        if (now === undefined) isWhole = false;
+        return now;
+      });
       return isWhole ? restoreCodes(restored, (code) => styles.code(code)) : undefined;
     };
     const root = parseExtra(extra);
-    return root && visit(only === undefined ? root : { ...root, children: root.children.filter((node) => isElement(node) && node.name === only) }, 2);
+    return (
+      root &&
+      visit(
+        only === undefined ? root : { ...root, children: root.children.filter((node) => isElement(node) && node.name === only) },
+        2,
+      )
+    );
   };
 
   // ---- what the sheets share ----
 
-  const styles = new StyleWriter(workbook), strings: SharedString[] = [], stringNumbers = new Map<string | RichText, number>();
+  const styles = new StyleWriter(workbook),
+    strings: SharedString[] = [],
+    stringNumbers = new Map<string | RichText, number>();
   let count = 0;
   const metadataPart = Object.entries(kept).find(([, { type: kind }]) => kind.includes('heetMetadata'))?.[0];
   const keptMetadata = metadataPart === undefined ? undefined : target.read(file, metadataPart);
   let dynamic: ReturnType<typeof withDynamic> | undefined;
-  // Errors that came later than the format have an entry in the metadata: one that the file had, or a new one in a file without any
-  const newErrors: ErrorCode[] = [], partOfKind = (kind: string): XmlElement | undefined => { const name = Object.entries(kept).find(([, { type: one }]) => one.endsWith(kind))?.[0]; return name === undefined ? undefined : file.xml(name); };
-  const knownErrors = metadataPart === undefined ? undefined : readErrors({ metadata: keptMetadata, values: partOfKind('rdrichvalue+xml'), structures: partOfKind('rdrichvaluestructure+xml') });
-  const valueIndex = (error: ErrorCode | undefined, mark: number | undefined): number | undefined => {
-    const marked = mark === undefined ? undefined : knownErrors?.get(mark);
-    if (knownErrors && mark !== undefined && (marked === undefined || marked === error)) return mark; // of something else than an error, or as it was
-    if (error === undefined) return undefined;
-    if (knownErrors) return [...knownErrors].find(([, known]) => known === error)?.[0];
-    const at = newErrors.indexOf(error);
-    return at < 0 ? newErrors.push(error) : at + 1;
+  // Newer errors and pictures in cells have their entries in the metadata. Nothing is looked for before a cell asks.
+  const richPart = (kind: keyof typeof RICH_PARTS): string | undefined =>
+    Object.entries(kept).find(([, { type: one }]) => one === RICH_PARTS[kind].type)?.[0];
+  const richXml = (kind: keyof typeof RICH_PARTS): XmlElement | undefined => {
+    const name = richPart(kind);
+    return name === undefined ? undefined : file.xml(name);
   };
+  const partOfMedium = (id: string): string | undefined => {
+    const { name } = media.get(id) ?? {};
+    return name !== undefined && Object.hasOwn(kept, name) ? name : media.add(id);
+  };
+  let rich: RichValues | undefined;
+  const richValues = (): RichValues =>
+    (rich ??= new RichValues(
+      { metadata: keptMetadata, values: richXml('values'), structures: richXml('structures'), pictures: richXml('pictures') },
+      picturesInCells(file, workbookPart, (_, part) => (part === undefined ? undefined : file.xml(part)), {
+        add: (part) => part,
+      }),
+      partOfMedium,
+    ));
   const cells: Omit<CellSource, 'grid' | 'tableAt'> = {
-    valueIndex,
+    valueIndex: (value, mark, hasFormula) => richValues().index(value, mark, hasFormula),
     formatIndex: (format) => styles.format(format),
     stringIndex(text, phonetics, format) {
       const value = typeof text === 'string' ? text : completeText(text, resolveFormat(workbook, format).font);
       count++;
-      const key = phonetics === undefined ? value : `${typeof value === 'string' ? value : serialize(writeText(value, 'x:si'))}\0${phonetics}`;
+      const key =
+        phonetics === undefined
+          ? value
+          : `${typeof value === 'string' ? value : serialize(writeText(value, 'x:si'))}\0${phonetics}`;
       let number = stringNumbers.get(key);
-      if (number === undefined) stringNumbers.set(key, (number = strings.push({ value, ...(phonetics !== undefined && { phonetics }) }) - 1));
+      if (number === undefined) {
+        const readings = phonetics === undefined ? undefined : { phonetics: withFontIds(phonetics, (font) => styles.font(font)) };
+        stringNumbers.set(key, (number = strings.push({ value, ...readings }) - 1));
+      }
       return number;
     },
     dynamicIndex: () => (dynamic ??= withDynamic(keptMetadata)).index,
     keepsMetadata: metadataPart !== undefined,
-    onLongText: (length) => onWarning?.({ message: `A text of ${length} characters was cut: Excel has room for 32,767 in a cell` }),
+    onLongText: (length) =>
+      onWarning?.({ message: `A text of ${length} characters was cut: Excel has room for 32,767 in a cell` }),
   };
   const relate = (part: string, kind: string, contentType: string, element: XmlElement, uri?: string): string => {
     target.put(file, part, contentType, element);
@@ -138,31 +213,65 @@ export function writePackage(workbook: Workbook, { type, macros, onWarning, diag
 
   // ---- sheets ----
 
-  const sheetIds = sheets.map((sheet) => { const { relationship, uri } = SHEETS[sheet.type ?? 'worksheet']; return file.relate(workbookPart, relationship, partOf(sheet), uri ? { uri } : {}); });
+  const sheetIds = sheets.map((sheet) => {
+    const { relationship, uri } = SHEETS[sheet.type ?? 'worksheet'];
+    return file.relate(workbookPart, relationship, partOf(sheet), uri ? { uri } : {});
+  });
   const caches = cacheKeys.flatMap((key) => {
-    const cache = entryOf(workbook.pivotCaches!, key)!, number = cacheNumbers.get(key)!, part = cachePart(number, extension), records = `/xl/pivotCache/pivotCacheRecords${number}.${extension}`;
-    const recordsId = cache.records === undefined ? undefined : file.relate(part, 'pivotCacheRecords', records), names = fieldNames(cache, workbook);
-    const place = sourceElement(cache.source), element = writePivotCache(cache, recordsId, restore(cache.xml, part)) ?? (place && names.length ? newPivotCache(cache, names, place) : undefined);
-    if (!element) return [];
-    if (cache.records !== undefined) {
-      if (extension === 'xml') file.set(records, TYPES.pivotRecords, cache.records);
-      else target.put(file, records, TYPES.pivotRecords, parseXml(cache.records));
+    const cache = completed(entryOf(workbook.pivotCaches!, key)!, workbook),
+      number = cacheNumbers.get(key)!,
+      part = cachePart(number, extension);
+    const written = writePivotCache(cache, workbook, restore(cache.xml, part), (code) => styles.code(code)),
+      rows = cache.records ?? written?.records;
+    if (!written) return [];
+    let { definition } = written;
+    if (rows !== undefined) {
+      const name = `/xl/pivotCache/pivotCacheRecords${number}.${extension}`;
+      if (typeof rows !== 'string') target.put(file, name, TYPES.pivotRecords, rows);
+      else if (extension === 'xml') file.set(name, TYPES.pivotRecords, rows);
+      else target.put(file, name, TYPES.pivotRecords, parseXml(rows));
+      definition = {
+        ...definition,
+        attributes: { ...definition.attributes, 'r:id': file.relate(part, 'pivotCacheRecords', name) },
+      };
     }
-    return [{ key, number, part, cache, names, id: relate(part, 'pivotCacheDefinition', TYPES.pivotCache, element) }];
+    return [{ key, number, part, cache, id: relate(part, 'pivotCacheDefinition', TYPES.pivotCache, definition) }];
   });
   let pivots = 0;
-  const pivot = ({ cache }: PivotTable) => { const found = caches.find(({ key }) => key === cache); return found && { cacheId: found.number, cachePart: found.part, cache: found.cache, names: found.names, part: `/xl/pivotTables/pivotTable${++pivots}.${extension}` }; };
-  const activeSheet = sheets[workbook.activeSheet ?? 0] ? workbook.activeSheet ?? 0 : 0;
-  sheets.forEach((sheet, i) => writeSheet(sheet, {
-    target, drawing, styles, cells, number: numbers.get(sheet.id)!, colors: { theme: workbook.theme.colors, ...(workbook.palette && { palette: workbook.palette }) }, index: i + 1, isActive: i === activeSheet, tableNumber: (id) => tableNumbers.get(id)!, pivot, restore, onWarning,
-  }));
+  const pivot = ({ cache }: PivotTable) => {
+    const found = caches.find(({ key }) => key === cache);
+    return (
+      found && {
+        cacheId: found.number, cachePart: found.part, cache: found.cache,
+        part: `/xl/pivotTables/pivotTable${++pivots}.${extension}`,
+      }
+    );
+  };
+  const activeSheet = sheets[workbook.activeSheet ?? 0] ? (workbook.activeSheet ?? 0) : 0;
+  sheets.forEach((sheet, i) =>
+    writeSheet(sheet, {
+      target, drawing, styles, cells,
+      number: numbers.get(sheet.id)!,
+      colors: { theme: workbook.theme.colors, ...(workbook.palette && { palette: workbook.palette }) },
+      index: i + 1,
+      isActive: i === activeSheet,
+      tableNumber: (id) => tableNumbers.get(id)!,
+      pivot, restore, onWarning,
+    }),
+  );
 
   // ---- the workbook ----
 
-  const themePart = '/xl/theme/theme1.xml', extra = restore(workbook.extra, workbookPart, 'x:workbook');
+  const themePart = '/xl/theme/theme1.xml',
+    extra = restore(workbook.extra, workbookPart, 'x:workbook');
   file.set(themePart, TYPES.theme, writeXml(writeTheme(workbook.theme, forPart(drawing, themePart))));
   file.relate(workbookPart, 'theme', themePart);
-  relate(`/xl/styles.${extension}`, 'styles', TYPES.styles, styles.write(restore(workbook.extra, `/xl/styles.${extension}`, 'x:styleSheet')));
+  relate(
+    `/xl/styles.${extension}`,
+    'styles',
+    TYPES.styles,
+    styles.write(restore(workbook.extra, `/xl/styles.${extension}`, 'x:styleSheet')),
+  );
   if (styles.boxes.size && extension === 'xml') {
     file.set(BAGS.part, BAGS.type, writeXml(writeBags(styles.boxes), { prefix: 'xfpb' }));
     file.relate(workbookPart, BAGS.relationship, BAGS.part, { uri: BAGS.uri });
@@ -171,32 +280,73 @@ export function writePackage(workbook: Workbook, { type, macros, onWarning, diag
     target.strings(file, `/xl/sharedStrings.${extension}`, TYPES.sharedStrings, strings, count);
     file.relate(workbookPart, 'sharedStrings', `/xl/sharedStrings.${extension}`);
   }
-  const rich = newErrors.length ? withErrors(dynamic?.root, newErrors) : undefined, metadata = rich?.root ?? dynamic?.root;
+  const picturesPart = richPart('pictures') ?? RICH_PARTS.pictures.part;
+  const written = rich?.write(dynamic?.root ?? keptMetadata, (part) => file.relate(picturesPart, 'image', part)),
+    metadata = written?.metadata ?? dynamic?.root;
   if (metadata) relate(metadataPart ?? `/xl/metadata.${extension}`, 'sheetMetadata', TYPES.metadata, metadata);
-  for (const kind of rich ? (['values', 'structures'] as const) : []) {
-    const { part, type: contentType, relationship, uri } = RICH_PARTS[kind];
-    file.set(part, contentType, writeXml(rich![kind], { prefix: 'xlrd' }));
+  for (const kind of written ? (['values', 'structures', 'pictures'] as const) : []) {
+    const { part: usual, type: contentType, relationship, uri, prefix } = RICH_PARTS[kind],
+      part = richPart(kind) ?? usual,
+      element = written![kind];
+    if (!element) continue;
+    file.set(part, contentType, writeXml(element, { prefix }));
     file.relate(workbookPart, relationship, part, { uri });
   }
   if (workbook.people) {
     const part = '/xl/persons/person.xml';
-    file.set(part, TYPES.people, writeXml(writePeople(workbook.people, child(parseExtra(workbook.extra), 'xltc:personList')), { prefix: 'xltc' }));
+    file.set(
+      part,
+      TYPES.people,
+      writeXml(writePeople(workbook.people, child(parseExtra(workbook.extra), 'xltc:personList')), { prefix: 'xltc' }),
+    );
     file.relate(workbookPart, 'person', part, { uri: PEOPLE_URI });
   }
   const externals = (workbook.externals ?? []).map((book, i) => {
     const part = `/xl/externalLinks/externalLink${i + 1}.${extension}`;
-    const element = writeExternal(book, (to) => file.relate(part, 'externalLinkPath', to, { external: true }), (text) => restore(text, part));
+    const element = writeExternal(
+      book,
+      (to) => file.relate(part, 'externalLinkPath', to, { external: true }),
+      (text) => restore(text, part),
+    );
     return xml('x:externalReference', { 'r:id': relate(part, 'externalLink', TYPES.external, element ?? xml('x:externalLink')) });
   });
 
-  const { calculation, protection } = workbook, calculating = writeFields(calculation, CALCULATION), definedNames = writeNames(workbook);
-  target.put(file, workbookPart, type, mergeExtra(sorted(xml('x:workbook', null,
-    xml('x:workbookPr', { date1904: calculation.date1904 }),
-    protection && mergeExtra(xml('x:workbookProtection', writeFields(protection, PROTECTION)), protection.extra),
-    xml('x:bookViews', null, xml('x:workbookView', { activeTab: activeSheet || undefined })),
-    xml('x:sheets', null, sheets.map(({ name, id, state }, i) => xml('x:sheet', { name: escapeInline(name), sheetId: numbers.get(id), state: state === 'visible' ? undefined : state, 'r:id': sheetIds[i] }))),
-    externals.length > 0 && xml('x:externalReferences', null, externals), definedNames.length > 0 && xml('x:definedNames', null, definedNames),
-    xml('x:calcPr', calculating), caches.length > 0 && xml('x:pivotCaches', null, caches.map(({ number, id }) => xml('x:pivotCache', { cacheId: number, 'r:id': id }))))), extra));
+  const { calculation, protection } = workbook,
+    calculating = writeFields(calculation, CALCULATION),
+    definedNames = writeNames(workbook);
+  target.put(
+    file, workbookPart, type,
+    mergeExtra(
+      sorted(
+        xml(
+          'x:workbook', null,
+          xml('x:workbookPr', { date1904: calculation.date1904 }),
+          protection && mergeExtra(xml('x:workbookProtection', writeFields(protection, PROTECTION)), protection.extra),
+          xml('x:bookViews', null, xml('x:workbookView', { activeTab: activeSheet || undefined })),
+          xml(
+            'x:sheets', null,
+            sheets.map(({ name, id, state }, i) =>
+              xml('x:sheet', {
+                'name': escapeInline(name),
+                'sheetId': numbers.get(id),
+                'state': state === 'visible' ? undefined : state,
+                'r:id': sheetIds[i],
+              }),
+            ),
+          ),
+          externals.length > 0 && xml('x:externalReferences', null, externals),
+          definedNames.length > 0 && xml('x:definedNames', null, definedNames),
+          xml('x:calcPr', calculating),
+          caches.length > 0 &&
+            xml(
+              'x:pivotCaches', null,
+              caches.map(({ number, id }) => xml('x:pivotCache', { 'cacheId': number, 'r:id': id })),
+            ),
+        ),
+      ),
+      extra,
+    ),
+  );
   file.relate('', 'officeDocument', workbookPart);
   writeProperties(file, workbook.properties);
   return file;
@@ -204,7 +354,9 @@ export function writePackage(workbook: Workbook, { type, macros, onWarning, diag
 
 // Numbers for ids: those that are numbers already stay, others get what is free.
 export function numbered(ids: readonly string[], least = 1): Map<string, number> {
-  const isNumber = (id: string): boolean => /^(?:0|[1-9]\d{0,8})$/.test(id) && Number(id) >= least, result = new Map(ids.filter(isNumber).map((id) => [id, Number(id)])), used = new Set(result.values());
+  const isNumber = (id: string): boolean => /^(?:0|[1-9]\d{0,8})$/.test(id) && Number(id) >= least,
+    result = new Map(ids.filter(isNumber).map((id) => [id, Number(id)])),
+    used = new Set(result.values());
   let next = 1;
   for (const id of ids) {
     if (result.has(id)) continue;
@@ -216,15 +368,22 @@ export function numbered(ids: readonly string[], least = 1): Map<string, number>
 }
 
 const PARTS_OF_ONE = /^application\/vnd\.ms-excel\.(?!.*\+xml$)|\.spreadsheetml\.(?!printerSettings)|\.slicer(?:Cache)?\+xml$/;
-const EMBEDDED = /\.spreadsheetml\.(?:sheet|template)$|^application\/vnd\.ms-excel\.(?:sheet|template|addin)\.(?:binary\.)?macroEnabled(?:\.12)?$/i;
+const EMBEDDED =
+  /\.spreadsheetml\.(?:sheet|template)$|^application\/vnd\.ms-excel\.(?:sheet|template|addin)\.(?:binary\.)?macroEnabled(?:\.12)?$/i;
 
 // Of the parts that were kept, those that this kind of file can have. The parts that xlsb writes in binary are of use to
 // that alone, and the other way around.
-function keptParts({ kept }: Workbook, extension: 'xml' | 'bin', macros: boolean, onWarning: WriteOptions['onWarning']): Record<string, KeptPart> {
+function keptParts(
+  { kept }: Workbook,
+  extension: 'xml' | 'bin',
+  macros: boolean,
+  onWarning: WriteOptions['onWarning'],
+): Record<string, KeptPart> {
   if (!kept || (kept.format !== 'xlsx' && kept.format !== 'xlsb')) return {};
   const isOther = kept.format !== (extension === 'xml' ? 'xlsx' : 'xlsb');
   const isOfOther = (type: string): boolean => isOther && !EMBEDDED.test(type) && PARTS_OF_ONE.test(type);
-  const parts = Object.entries(kept.parts), lost = parts.filter(([, { type }]) => isOfOther(type)).map(([name]) => name);
+  const parts = Object.entries(kept.parts),
+    lost = parts.filter(([, { type }]) => isOfOther(type)).map(([name]) => name);
   if (lost.length) onWarning?.({ message: `Parts that only an ${kept.format} can have are left out: ${lost.join(', ')}` });
   return Object.fromEntries(parts.filter(([, { type }]) => (macros || !MACROS.test(type)) && !isOfOther(type)));
 }
@@ -233,12 +392,23 @@ export function writeNames({ names, sheets }: Workbook): XmlElement[] {
   const places = new Map(sheets.map(({ id }, i) => [id, i]));
   const filters = sheets.flatMap(({ id, name, filter }): DefinedName[] => {
     const range = filter && parseRange(filter.range);
-    return range && !names.some((one) => one.name === FILTER_NAME && one.sheet === id) ? [{ name: FILTER_NAME, formula: areaName(areaOf(range, true, { sheet: name })), sheet: id, hidden: true }] : [];
+    return range && !names.some((one) => one.name === FILTER_NAME && one.sheet === id)
+      ? [{ name: FILTER_NAME, formula: areaName(areaOf(range, true, { sheet: name })), sheet: id, hidden: true }]
+      : [];
   });
   return [...names, ...filters].flatMap((name) => {
     const { formula, sheet, macro, extra } = name, localSheetId = sheet === undefined ? undefined : places.get(sheet);
     if (sheet !== undefined && localSheetId === undefined) return []; // of a sheet that is gone
-    return [mergeExtra(xml('x:definedName', { ...writeFields(name, NAME), localSheetId, ...(macro && !extra && { xlm: true }) }, escape(writeFormula(formula))), extra)];
+    return [
+      mergeExtra(
+        xml(
+          'x:definedName',
+          { ...writeFields(name, NAME), localSheetId, ...(macro && !extra && { xlm: true }) },
+          escape(writeFormula(formula)),
+        ),
+        extra,
+      ),
+    ];
   });
 }
 

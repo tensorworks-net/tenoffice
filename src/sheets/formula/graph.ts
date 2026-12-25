@@ -1,25 +1,47 @@
 // Which formulas depend on which cells. A range is one node, however many cells it has: cells lead to the ranges they are
 // in, and those to the formulas that use them.
-import type { DataTable } from '../model.ts';
-import { cellKey } from './cells.ts';
+import type { Cell, DataTable } from '../model.ts';
+import { parseRange } from '../refs.ts';
+import { Blocks } from './cells.ts';
 import type { Program } from './compile.ts';
 import { type Area, areaSize, contains, isCell, type Value } from './values.ts';
 
-export interface Formula {
+// There may be a million of these, so what most of them do not have takes no object of its own.
+export class Formula {
   readonly sheet: number;
   readonly row: number;
   readonly column: number;
   readonly text: string;
   readonly kind: 'cell' | 'array' | 'spill' | 'table'; // one value; a fixed range; as much as it needs; a what-if table
-  readonly table?: DataTable;
+  readonly table: DataTable | undefined;
   program: Program | undefined;
-  area: Area;                              // the cells it fills
-  previous: (Value | undefined)[];         // what was in its cells before it became dirty
-  dirty: boolean;
-  pending: number;                         // how many of the cells and ranges it uses are still to be calculated
-  waiting?: Formula[];                     // others that found this one not calculated yet
-  wanted?: Area;                           // what it would fill if other cells were not in the way
+  previous: readonly (Value | undefined)[] = NOTHING; // while it is dirty: what was in its cells before
+  dirty = false;
+  pending = 0;                             // how many of the cells and ranges it uses are still to be calculated
+  waiting: Formula[] | undefined;          // others that found this one not calculated yet
+  wanted: Area | undefined;                // what it would fill if other cells were not in the way
+  #filled: Area | undefined;               // if it is not just its own cell
+
+  constructor(sheet: number, row: number, column: number, cell: Cell) {
+    this.sheet = sheet;
+    this.row = row;
+    this.column = column;
+    this.text = cell.formula ?? '';
+    this.table = cell.table;
+    this.kind = cell.table ? 'table' : cell.dynamic ? 'spill' : cell.array === undefined ? 'cell' : 'array';
+    const range = parseRange(cell.table?.range ?? cell.array ?? '');
+    if (range) this.area = { sheet, ...range };
+  }
+
+  // The cells it fills.
+  get area(): Area {
+    return this.#filled ?? { sheet: this.sheet, top: this.row, left: this.column, bottom: this.row, right: this.column };
+  }
+  set area(area: Area) {
+    this.#filled = area.top === this.row && area.left === this.column && isCell(area) ? undefined : area;
+  }
 }
+export const NOTHING: readonly undefined[] = [];
 
 interface RangeNode {
   readonly area: Area;
@@ -89,18 +111,16 @@ function tilesOf(area: Area, size: number): Set<number> {
 }
 
 export class Graph {
-  readonly #cells: Map<number, Formula | Set<Formula>>[] = [];
+  readonly #cells: Blocks<Formula | Set<Formula>>[] = [];
   readonly #ranges: RangeIndex[] = [];
 
   add(formula: Formula): void {
     this.#precedents(formula, (area) => {
       if (!isCell(area)) return void (this.#ranges[area.sheet] ??= new RangeIndex()).get(area).dependents.add(formula);
-      const cells = (this.#cells[area.sheet] ??= new Map());
-      const key = cellKey(area.top, area.left);
-      const there = cells.get(key);
-      if (there === undefined) cells.set(key, formula);
+      const cells = (this.#cells[area.sheet] ??= new Blocks()), there = cells.get(area.top, area.left);
+      if (there === undefined) cells.set(area.top, area.left, formula);
       else if (there instanceof Set) there.add(formula);
-      else if (there !== formula) cells.set(key, new Set([there, formula]));
+      else if (there !== formula) cells.set(area.top, area.left, new Set([there, formula]));
     });
   }
 
@@ -112,11 +132,8 @@ export class Graph {
         if (node?.dependents.delete(formula) && !node.dependents.size) index!.delete(node);
         return;
       }
-      const cells = this.#cells[area.sheet];
-      const key = cellKey(area.top, area.left);
-      const there = cells?.get(key);
-      if (there === formula) cells!.delete(key);
-      else if (there instanceof Set && there.delete(formula) && !there.size) cells!.delete(key);
+      const cells = this.#cells[area.sheet], there = cells?.get(area.top, area.left);
+      if (there === formula || (there instanceof Set && there.delete(formula) && !there.size)) cells!.set(area.top, area.left, undefined);
     });
   }
 
@@ -126,7 +143,7 @@ export class Graph {
 
   // The formulas that use a cell by itself, and the ranges in use that it is in.
   direct(sheet: number, row: number, column: number, visit: (formula: Formula) => void): void {
-    const there = this.#cells[sheet]?.get(cellKey(row, column));
+    const there = this.#cells[sheet]?.get(row, column);
     if (there instanceof Set) for (const formula of there) visit(formula);
     else if (there) visit(there);
   }

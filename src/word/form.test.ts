@@ -35,6 +35,13 @@ test('a place is emptied, and asks to be filled in again', () => {
   expect(plainText(emptied.body)).toBe(plainText(form.body));
 });
 
+test('what is filled in is neither inserted nor deleted text, whatever was there', () => {
+  const run = (text: string): string => `<w:r><w:rPr><w:b/></w:rPr><w:${text}</w:r>`, by = 'w:id="1" w:author="A" w:date="2026-01-01T00:00:00Z"';
+  const tracked = documentOf(`<w:p><w:sdt><w:sdtPr><w:tag w:val="a"/></w:sdtPr><w:sdtContent><w:del ${by}>${run('delText>old</w:delText>')}</w:del><w:ins ${by}>${run('t>new</w:t>')}</w:ins></w:sdtContent></w:sdt></w:p>`);
+  expect(formValues(tracked)).toEqual({ a: 'new' });
+  expect(bodyOf(fillForm(tracked, { a: 'x' }))).toContain('<w:sdtContent><w:r><w:rPr><w:b/></w:rPr><w:t>x</w:t></w:r></w:sdtContent>');
+});
+
 test('a date in other words is a text, and no longer the day it was', () => {
   const said = fillForm(fillForm(form, { day: '2026-05-07' }), { day: 'soon' });
   expect(formValues(said).day).toBe('soon');
@@ -49,6 +56,16 @@ test('controls around cells and paragraphs', () => {
   const blocks = documentOf('<w:sdt><w:sdtPr><w:tag w:val="b"/></w:sdtPr><w:sdtContent><w:p><w:r><w:t>one</w:t></w:r></w:p><w:p><w:r><w:t>two</w:t></w:r></w:p></w:sdtContent></w:sdt><w:p/>');
   expect(formValues(blocks)).toEqual({ b: 'one\ntwo' });
   expect(bodyOf(fillForm(blocks, { b: 'x' }))).toMatch(/<w:sdtContent><w:p><w:r><w:t>x<\/w:t><\/w:r><\/w:p><\/w:sdtContent>/);
+});
+
+test('what is in a place that is filled goes with what was there, and the others stay where they are', () => {
+  const around = (tag: string, content: string): string => `<w:sdt><w:sdtPr><w:tag w:val="${tag}"/></w:sdtPr><w:sdtContent>${content}</w:sdtContent></w:sdt>`, words = (text: string): string => `<w:r><w:t>${text}</w:t></w:r>`;
+  const nested = documentOf(`<w:p>${around('first', words('1'))}${around('outer', `${words('a')}${around('inner', words('b'))}`)}${around('last', words('2'))}</w:p>${around('block', `<w:tbl><w:tr><w:tc><w:p>${around('cell', words('c'))}</w:p></w:tc></w:tr></w:tbl>`)}<w:p/>`);
+  expect(formValues(nested)).toMatchObject({ first: '1', outer: 'ab', inner: 'b', last: '2', cell: 'c' });
+  expect(formValues(fillForm(nested, { first: 'one', outer: 'x', inner: 'y', last: 'two', cell: 'z' }))).toMatchObject({ first: 'one', outer: 'x', last: 'two', cell: 'z' });
+  expect(formValues(fillForm(nested, { inner: 'yes', last: '' }))).toMatchObject({ outer: 'ayes', inner: 'yes', last: '' });
+  expect(formValues(fillForm(nested, { block: 'text', cell: 'z' }))).toMatchObject({ block: 'text' });
+  expect(plainText(fillForm(nested, { block: 'text' }).body)).toBe('1ab2\ntext\n');
 });
 
 test('fields of older forms', () => {

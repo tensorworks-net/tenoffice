@@ -14,7 +14,7 @@ import { elements, type XmlElement } from '../../core/package/xml.ts';
 import { richText } from '../../core/text/text.ts';
 import type { ReadOptions } from '../../core/document/document.ts';
 import { inkIn, type Ink } from './ink.ts';
-import { paragraphsIn, SlideTexts } from './texts.ts';
+import { paragraphsIn, SlideTexts, wordsOf } from './texts.ts';
 
 // What all pages share.
 export interface Book {
@@ -25,6 +25,7 @@ export interface Book {
   readonly count: number;                  // slides
   readonly defaultText: ListStyle;
   readonly repeatsRoom: boolean;
+  readonly asksForNumbers: boolean;
 }
 
 // What a placeholder takes its look from, the nearest first, and the formatting of its text, the weakest first.
@@ -45,12 +46,13 @@ export class PageReader {
   #next = 2;
   #below: readonly (ListStyle | undefined)[] | undefined;
   #fields: ShapeTextOptions['fields'];
+  #words: readonly OdfStyle[] | undefined;
 
   // `name`: of the page, which text may show.
   constructor(book: Book, styles: OdfStyles, name = '') {
-    const { file, media, warn, anchor, repeatsRoom } = book;
+    const { file, media, warn, anchor, repeatsRoom, asksForNumbers } = book;
     this.#book = book;
-    this.input = { file, styles, media, warn, anchor, repeatsRoom, usualStyle: styles.find('graphic', 'standard'), id: (element) => this.#id(element), text: (element, style, input) => this.#text(element, style, input) };
+    this.input = { file, styles, media, warn, anchor, repeatsRoom, asksForNumbers, usualStyle: styles.find('graphic', 'standard'), id: (element) => this.#id(element), text: (element, style, input) => this.#text(element, style, input) };
     this.texts = new SlideTexts(this.input);
     this.#shown = { 'text:page-count': String(book.count), 'loext:page-name': name, 'text:page-name': name };
   }
@@ -63,8 +65,9 @@ export class PageReader {
   placeholder(element: XmlElement, placeholder: Placeholder, { drawings, styles }: Behind = NOTHING, fields?: ShapeTextOptions['fields']): Drawing | undefined {
     this.#below = styles;
     this.#fields = fields;
+    this.#words = wordsOf(element, this.input.styles);
     const drawing = DRAWINGS.has(element.name) ? readDrawing(element, this.input) : undefined;
-    this.#below = this.#fields = undefined;
+    this.#below = this.#fields = this.#words = undefined;
     if (!drawing) return undefined;
     const isEmpty = element.attributes['presentation:placeholder'] === 'true';
     if (isEmpty && drawing.type !== 'shape') {
@@ -104,7 +107,7 @@ export class PageReader {
   #text(element: XmlElement, style: OdfStyle | undefined, input: OdfInput): ShapeText {
     if (input !== this.input) return readShapeText(element, style, input);
     const { defaultText } = this.#book, below = style?.family === 'table-cell' ? [defaultText] : this.#below ?? [defaultText], own = this.#fields;
-    return this.texts.read(element, style, below, { ink: inkIn(style, input.styles) ?? this.ink, fields: (field) => own?.(field) ?? entryOf(this.#shown, field.name) });
+    return this.texts.read(element, style, below, { ink: inkIn(style, input.styles) ?? this.ink, words: this.#words, fields: (field) => own?.(field) ?? entryOf(this.#shown, field.name) });
   }
 }
 

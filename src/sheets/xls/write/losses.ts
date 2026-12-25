@@ -5,7 +5,6 @@ import type { ExtendedPlotType } from '../../../core/chart/model.ts';
 import type { CellRange } from '../../grid.ts';
 import type { Sheet } from '../../model.ts';
 import { parseCell, parseRange, parseRanges } from '../../refs.ts';
-import { FORMAT } from '../kept.ts';
 import { fits, LAST_COLUMN, LAST_ROW } from './ranges.ts';
 
 const END = 'beyond row 65,536 or column IV, where this format ends';
@@ -50,10 +49,10 @@ const NEWER: Readonly<Record<ExtendedPlotType, true>> = {
 };
 
 // What can be seen without writing anything.
-export function countLosses(losses: Losses, sheet: Sheet, keptFormat: string | undefined): void {
+export function countLosses(losses: Losses, sheet: Sheet): void {
   const {
     grid, merges = [], links = [], comments = [], conditions = [], validations = [], tables = [], drawings = [], sparklines = [],
-    slicers, pivots = [],
+    slicers,
   } = sheet;
   losses.add('cells', cellsBeyond(grid));
   const ranges = [
@@ -72,7 +71,6 @@ export function countLosses(losses: Losses, sheet: Sheet, keptFormat: string | u
     drawings.filter(({ drawing }) => drawing.type === 'chart' && drawing.chart.plots.some(({ type }) => type in NEWER)).length);
   losses.add('sparklines', sparklines.length);
   losses.add('slicers', slicers ? 1 : 0);
-  losses.add('pivots', keptFormat === FORMAT ? 0 : pivots.length);
   losses.add('replies', comments.filter(({ parent }) => parent !== undefined).length);
 }
 

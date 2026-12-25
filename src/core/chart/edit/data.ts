@@ -59,6 +59,16 @@ function setCell(draft: Draft<unknown>, list: Path, row: number, value: DataValu
   if (value !== null) draft.insert(list, old.length, [...Array.from({ length: row - old.length }, () => null), value]);
 }
 
+// What is typed into a chart of cells, and has no place among these: from then on the chart has its data for itself.
+const isBeyond = ({ series }: Chart): boolean => series.some(({ categories, values, sizes }) => [categories, values, sizes].some((data) => {
+  const area = areaOf(data?.formula);
+  return area !== undefined && data!.values.length > Math.max(area.rows, area.columns);
+}));
+function letGo(draft: Draft<unknown>, at: Path): void {
+  const chart = draft.get<Chart>(at)!;
+  if (isFromCells(chart)) for (const [i, series] of chart.series.entries()) for (const key of ['name', 'categories', 'values', 'sizes'] as const) if (series[key]?.formula !== undefined) draft.set([...at, 'series', i, key, 'formula'], undefined);
+}
+
 // Values as if typed or pasted into the table, from a row and column on; row 0 has the names of the series. What goes
 // beyond the table adds categories and series to it.
 export const setCells = (document: unknown, selection: ChartSelection, row: number, column: number, values: readonly (readonly DataValue[])[]): Edit<ChartSelection> =>
@@ -77,7 +87,7 @@ export const setCells = (document: unknown, selection: ChartSelection, row: numb
         } else if (r >= 0) {
           for (const [index] of series === undefined ? mains : [[series]]) {
             const data = [...at, 'series', index!, 'categories'];
-            if (level && !draft.get([...data, 'values'])) continue;
+            if (level && !draft.get([...data, 'levels', level - 1])) continue; // one whose categories are in no groups
             setCell(draft, level ? [...data, 'levels', level - 1] : [...data, 'values'], r, value);
           }
         }
@@ -85,6 +95,7 @@ export const setCells = (document: unknown, selection: ChartSelection, row: numb
     }
     if (!draft.ops.length) return;
     for (const [index, series] of mainsOf(chart)) if (isTree(plotOf(chart, series))) followBranches(draft, [...at, 'series', index], series);
+    if (isBeyond(draft.get<Chart>(at)!)) letGo(draft, at);
     touched(draft, at);
   });
 
@@ -137,7 +148,9 @@ function changeRows(draft: Draft<unknown>, at: Path, rows: Rows): void {
 const onRows = (document: unknown, selection: ChartSelection, rows: (count: number) => Rows | undefined): Edit<ChartSelection> => onChart(document, selection, (draft, at, chart) => {
   const wanted = rows(tableOf(chart).rows);
   if (wanted) changeRows(draft, at, wanted);
-  if (draft.ops.length) touched(draft, at);
+  if (!draft.ops.length) return;
+  letGo(draft, at);
+  touched(draft, at);
 });
 
 export const insertCategories = (document: unknown, selection: ChartSelection, at: number, count = 1): Edit<ChartSelection> => onRows(document, selection, (all) => (at < 0 || at > all ? undefined : { at, remove: 0, insert: count }));

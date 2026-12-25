@@ -169,7 +169,8 @@ export class SheetContents implements ShownPages {
     const shown = ({ info }: { readonly info: Pick<RowInfo, 'hidden' | 'format'> }): boolean => !info.hidden && info.format !== undefined && this.#shows(info.format);
     for (const { at, count } of grid.rowInfos.filter(shown)) this.#mark(this.#surely, { ...WHOLE_SHEET, top: at, bottom: at + count - 1 });
     for (const { at, count } of grid.columnInfos.filter(shown)) this.#mark(this.#surely, { ...WHOLE_SHEET, left: at, right: at + count - 1 });
-    const styled = [...tables, ...pivots].map(({ range }) => range), judged = conditions.filter(({ rule }) => ON_EMPTY.has(rule.type)).map(({ ranges }) => ranges);
+    const styled = [...tables, ...pivots].map(({ range }) => range);
+    const judged = conditions.filter(({ rule }) => ON_EMPTY.has(rule.type)).map(({ ranges }) => ranges);
     for (const range of [...styled, ...judged].flatMap(parseRanges)) this.#mark(this.#perhaps, range);
   }
 

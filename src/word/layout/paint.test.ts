@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import type { Item, Scene, Tag } from '../../core/paint/scene.ts';
-import { embedded, paragraph, richText, run, type Block } from '../../core/text/text.ts';
+import { embedded, paragraph, richText, run, type Block, type Inline } from '../../core/text/text.ts';
 import { paintPage } from './paint.ts';
 import { lay, wordDocument, type Parts } from './testing.ts';
 
@@ -135,4 +135,11 @@ test('there are bars beside paragraphs that have changed, in tables too', () => 
     rows: [{ props: {}, cells: [{ props: {}, content: richText('x') }, { props: {}, content: { blocks: [changed] } }] }] } as unknown as Block;
   const bars = boxes(scenes([paragraph('a'), changed, table, paragraph('b')])[0]!).filter(([left]) => left! < 0);
   expect(bars.map(([left, top, right, bottom]) => [left, top, right! - left!, bottom! - top!])).toEqual([[-8, 20, 0.75, 10], [-8, 30, 0.75, 10]]);
+});
+
+test('the number of a page looks like the result that it stands for', () => { // fdo83057.docx
+  const seen = (instruction: string, ...result: Inline[]) => flat(scenes([paragraph([embedded({ type: 'fieldStart', instruction } as never),
+    ...result, embedded({ type: 'fieldEnd' } as never)])])[0]!).flatMap((item) => (item.type === 'text' ? [`${item.text} ${item.font.size}`] : []));
+  const old = run('9', { size: 16 });
+  expect([seen('PAGE', old), seen(' PAGE \\* CHARFORMAT ', old), seen('PAGE')]).toEqual([['1 16'], ['1 10'], ['1 10']]);
 });

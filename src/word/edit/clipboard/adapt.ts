@@ -10,7 +10,7 @@ import { equal } from '../../../core/equal.ts';
 import { NO_LIST, type FontNames, type ParagraphProps } from '../../../core/text/properties.ts';
 import type { RichText } from '../../../core/text/text.ts';
 import type { Comment, InlineDrawing, List, ListDefinition, Style, WordDocument } from '../../model.ts';
-import { definitionOf, styleSheet, themeFont } from '../../resolve/index.ts';
+import { definitionOf, NOTHING, styleSheet, themeFont } from '../../resolve/index.ts';
 import { bookmarksIn } from '../marks.ts';
 import { hasStyle, isList, rewrite } from './content.ts';
 
@@ -112,18 +112,23 @@ function stylesBeside(document: WordDocument, source: WordDocument): Styles {
       continue;
     }
     const to = free(id, document, ids), { default: _, ...rest } = style;
-    // What was said by the defaults has to be said by the styles that all others are based on.
+    // What was said by the defaults has to be said by the styles that all others are based on, and what only those here say taken back.
     const root = style.basedOn === undefined && style.type !== 'character' && style.type !== 'list' && !sameDefaults;
     const name = known === undefined ? style.name : freeName(document, style.name);
     added.push([to, {
       ...rest, name, ...(name !== style.name && { custom: true }),
-      ...(root && { character: { ...source.defaults.character, ...style.character }, paragraph: { ...source.defaults.paragraph, ...style.paragraph } }),
+      ...(root && {
+        character: { ...against(document.defaults.character), ...source.defaults.character, ...style.character },
+        paragraph: { ...against(document.defaults.paragraph), ...source.defaults.paragraph, ...style.paragraph },
+      }),
     }]);
     ids.set(id, to);
   }
   const normal = defaultsOf(source).get('paragraph'), own = normal === undefined ? undefined : ids.get(normal);
   return { ids, added: linked(added, ids), ...(own !== undefined && own !== defaults.get('paragraph') && { normal: own }) };
 }
+
+const against = (defaults: object | undefined): object => Object.fromEntries(Object.keys(defaults ?? {}).flatMap((key) => { const nothing = entryOf(NOTHING, key); return nothing === undefined ? [] : [[key, nothing]]; }));
 
 const lookOf = ({ type, character, paragraph, table, row, cell, conditions }: Style): Partial<Style> => ({ type, ...Object.fromEntries(Object.entries({ character, paragraph, table, row, cell, conditions }).filter(([, value]) => value !== undefined)) });
 

@@ -71,7 +71,8 @@ export function findCells(workbook: Workbook, selection: SheetSelection, query: 
         }
       }
     }
-    found.push(...(byColumn ? places.sort((a, b) => a.column - b.column || a.row - b.row) : places));
+    if (byColumn) places.sort((a, b) => a.column - b.column || a.row - b.row);
+    for (const place of places) found.push(place); // there may be more than fit in one call
   });
   return found;
 }

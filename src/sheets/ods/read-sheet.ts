@@ -31,7 +31,6 @@ export interface SheetsInput {
   readonly budget: { cells: number };      // how many cells repetition may still make, in all sheets
 }
 
-export const MOST_REPEATED = 4_000_000;
 const MOST_BLANKS = 100_000;               // cells that are only formatted, from one row of the file
 const COUNTLESS = 10_000;                  // rows that nobody has filled one by one
 const EDGE = 256;                          // as many columns or rows at least, and it is the rest of the sheet that is meant

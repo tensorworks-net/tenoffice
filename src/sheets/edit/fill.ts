@@ -6,35 +6,41 @@ import { copier } from '../formula/rewrite.ts';
 import { MAX_COLUMNS, MAX_ROWS, type CellRange, type GridEdit } from '../grid.ts';
 import { plainValue } from '../layout/environment.ts';
 import type { Workbook } from '../model.ts';
-import { contains } from '../refs.ts';
-import { copy, isFiltered } from './clip.ts';
-import { attach, FILL, paste } from './paste.ts';
+import { contains, parseRanges } from '../refs.ts';
+import { copy } from './clip.ts';
+import { attach, FILL } from './paste.ts';
 import {
   cellWith, contentOf, cutsWhole, filledPart, heightOf, isCovered, nothing, putCells, select, selected, usedPart, valuesOf,
   widthOf, type CellChange, type EditContext, type Place, type SheetCommand, type SheetSelection,
 } from './selection.ts';
 import { continued, later, type DateUnit, type SeriesCell, type SeriesOptions } from './series.ts';
 import { withTables } from './table-cells.ts';
+import { isFiltered, visibleCells } from './visible.ts';
 
 export type Side = 'down' | 'right' | 'up' | 'left';
 
 // Copies the first row of each range into the others (Ctrl+D), or the last one upwards, or columns. A range that is only
-// one row high gets the row before it.
+// one row high gets the row before it. Rows that a filter hides neither give nor get anything.
 export function fill(workbook: Workbook, selection: SheetSelection, side: Side = 'down'): SheetCommand {
-  const { index, sheet, ranges } = selected(workbook, selection);
-  const steps = ranges.flatMap((range) => {
-    const { top, left, bottom, right } = range, isDown = side === 'down' || side === 'up';
-    const isForward = side === 'down' || side === 'right', isThin = isDown ? top === bottom : left === right;
-    const [first, last] = isDown ? [top, bottom] : [left, right];
-    const from = isForward ? (isThin ? first - 1 : first) : isThin ? last + 1 : last;
-    if (from < 0 || from >= (isDown ? MAX_ROWS : MAX_COLUMNS)) return [];
-    const [start, end] = isThin ? [first, last] : isForward ? [first + 1, last] : [first, last - 1];
-    const source = select(index, isDown ? { ...range, top: from, bottom: from } : { ...range, left: from, right: from });
-    const target = filledPart(sheet, isDown ? { ...range, top: start, bottom: end } : { ...range, left: start, right: end });
-    if (!target) return [];
-    return [(book: Workbook) => ({ ops: paste(book, select(index, target), copy(book, source)!, { what: 'fill' }).ops, selection })];
-  });
-  return chain(workbook, selection, ...steps);
+  const { index, sheet, ranges } = selected(workbook, selection), isHidden = isFiltered(sheet), { used } = sheet.grid;
+  const isDown = side === 'down' || side === 'up', isForward = side === 'down' || side === 'right';
+  if (!used) return nothing(selection);
+  return chain(workbook, selection, ...ranges.map((range) => (book: Workbook) => {
+    // What goes to the end of the sheet is filled as far as that is used. Backwards, the first blank line is like the last.
+    const upTo = (first: number, last: number, limit: number, end: number): number =>
+      (last < limit - 1 ? last : Math.min(last, Math.max(first, end) + (isForward ? 0 : 1)));
+    const { top, left } = range, bottom = upTo(top, range.bottom, MAX_ROWS, used.bottom);
+    const right = upTo(left, range.right, MAX_COLUMNS, used.right);
+    const [first, last] = isDown ? [top, bottom] : [left, right], isThin = first === last;
+    let from = isForward ? (isThin ? first - 1 : first) : isThin ? last + 1 : last;
+    while (isDown && isHidden(from)) from += isForward === isThin ? -1 : 1;
+    if (from < 0 || from >= (isDown ? MAX_ROWS : MAX_COLUMNS)) return nothing(selection);
+    const isWhole = (isDown ? widthOf(range) : heightOf(range)) === (isDown ? MAX_COLUMNS : MAX_ROWS);
+    const across = isWhole ? range : { ...range, bottom, right };
+    const lines = (a: number, b: number): CellRange => (isDown ? { ...across, top: a, bottom: b } : { ...across, left: a, right: b });
+    const to = isForward ? lines(from, Math.max(from, last)) : lines(Math.min(from, first), from);
+    return { ops: fillTo(book, select(index, lines(from, from)), to, { how: 'copy' }).ops, selection };
+  }));
 }
 
 export interface FillOptions extends SeriesOptions {
@@ -74,23 +80,24 @@ export function fillTo(workbook: Workbook, selection: SheetSelection, to: CellRa
     };
   });
   const target = applyAll(workbook, infos).sheets[index]!;
+  const all = Array.from({ length: size }, (_, i) => start + i), left = isDown ? all.filter((row) => !skips(row)) : all;
+  const origins = left.length ? left : all, count = origins.length;
   const place = (line: number, along: number): Place => (isDown ? { row: along, column: line } : { row: line, column: along });
   for (let line = lines[0]; line <= lines[1]; line++) {
-    const from = Array.from({ length: size }, (_, i): SeriesCell => {
-      const { row, column } = place(line, start + i), cell = sheet.grid.cell(row, column);
+    if (!isDown && skips(line)) continue;
+    const from = origins.map((origin): SeriesCell => {
+      const { row, column } = place(line, origin), cell = sheet.grid.cell(row, column);
       const value = cell?.formula === undefined ? plainValue(cell?.value) : undefined;
       const { number } = resolveFormat(workbook, formatOf(sheet, row, column));
       return { ...(value !== undefined && { value }), ...(number !== undefined && { number }) };
     });
     const at = continued(from, { ...options, date1904 });
-    let skipped = 0;
+    let offset = isForward ? count - 1 : 0;
     for (let along = isForward ? first : last; along >= first && along <= last; along += isForward ? 1 : -1) {
       const { row, column } = place(line, along);
-      if (isDown && skips(row)) {
-        skipped += isForward ? 1 : -1;
-        continue;
-      }
-      const offset = along - start - skipped, origin = place(line, start + (((offset % size) + size) % size));
+      if (isDown && skips(row)) continue;
+      offset += isForward ? 1 : -1;
+      const origin = place(line, origins[((offset % count) + count) % count]!);
       const cell = sheet.grid.cell(origin.row, origin.column);
       const { array: _, dynamic, formula, ...content } = contentOf(cell);
       const value = formula === undefined ? at(offset) : undefined, had = sheet.grid.cell(row, column);
@@ -106,23 +113,22 @@ export function fillTo(workbook: Workbook, selection: SheetSelection, to: CellRa
   }
   // Conditions, validations and merges are repeated as the cells are.
   const places: Place[] = [], clip = copy(workbook, select(index, source))!;
+  const areas = isDown ? parseRanges(visibleCells(workbook, select(index, area), true).ranges) : [area];
   for (let along = isForward ? first : start - size; isForward ? along <= last : along > first - size; along += isForward ? size : -size) {
     places.push(isDown ? { row: along, column: source.left } : { row: source.top, column: along });
   }
   const { ops } = chain(workbook, selection,
     () => ({ ops: [...infos, ...putCells(index, target, cells)], selection }),
-    (book) => ({ ops: options.only === 'contents' ? [] : attach(book, index, clip, places, [area], FILL), selection }));
+    (book) => ({ ops: options.only === 'contents' ? [] : attach(book, index, clip, places, areas, FILL), selection }));
   return { ...withTables(workbook, index, { ops, selection }), selection: { ...now, active: selection.active } };
 }
 
 function fillBack(workbook: Workbook, selection: SheetSelection, source: CellRange, to: CellRange): SheetCommand {
-  const { index, sheet } = selected(workbook, selection);
+  const { index, sheet } = selected(workbook, selection), skips = isFiltered(sheet);
   const gone = to.bottom < source.bottom ? { ...source, top: to.bottom + 1 } : { ...source, left: to.right + 1 };
   if ((to.bottom === source.bottom && to.right === source.right) || cutsWhole(sheet, [gone])) return nothing(selection);
-  const cells = Array.from(
-    sheet.grid.cells(gone),
-    ([row, column, { format }]): CellChange => [row, column, cellWith(sheet, row, column, {}, format)],
-  );
+  const cells = [...sheet.grid.cells(gone)].flatMap(([row, column, { format }]): CellChange[] =>
+    (skips(row) ? [] : [[row, column, cellWith(sheet, row, column, {}, format)]]));
   return {
     ...withTables(workbook, index, { ops: putCells(index, sheet, cells), selection }),
     selection: { ...select(index, to), active: selection.active },
@@ -156,6 +162,7 @@ export function fillSeries(
   workbook: Workbook, selection: SheetSelection, { type, step = type === 'growth' ? 2 : 1, stop, byRow }: SeriesRule,
 ): SheetCommand {
   const { index, sheet, ranges } = selected(workbook, selection), { date1904 = false } = workbook.calculation, cells: CellChange[] = [];
+  const skips = isFiltered(sheet);
   if (cutsWhole(sheet, ranges)) return nothing(selection);
   for (const whole of ranges) {
     const { bottom, right } = (stop === undefined ? filledPart(sheet, whole) : whole) ?? whole, range = { ...whole, bottom, right };
@@ -165,14 +172,16 @@ export function fillSeries(
       const place = (i: number): Place =>
         (isRow ? { row: range.top + line, column: range.left + i } : { row: range.top + i, column: range.left + line });
       const start = place(0), first = sheet.grid.cell(start.row, start.column)?.value, format = formatOf(sheet, start.row, start.column);
-      if (typeof first !== 'number') continue;
-      for (let i = 1; i < count; i++) {
+      if (typeof first !== 'number' || skips(start.row)) continue;
+      for (let at = 1, i = 0; at < count; at++) {
+        const { row, column } = place(at);
+        if (skips(row)) continue;
+        i++;
         const value = type === 'linear' ? round15(first + i * step)
           : type === 'growth' ? round15(first * step ** i)
           : later(first, i * step, type, date1904);
         const isDownward = type === 'growth' ? Math.abs(step) < 1 : step < 0;
         if (stop !== undefined && (isDownward ? value < stop : value > stop)) break;
-        const { row, column } = place(i);
         if (!isCovered(sheet, row, column)) cells.push([row, column, cellWith(sheet, row, column, { value }, format)]);
       }
     }

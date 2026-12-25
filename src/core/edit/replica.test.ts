@@ -207,6 +207,22 @@ test('a list that was not there is not there when all that was put in it is undo
   expect('shapes' in sync(ann!, bob!).slides[0]!).toBe(false);
 });
 
+test('letters that belong together again do not forget who else wrote behind the first of them', () => {
+  const [ann, bob, eve] = people(START, 3), late = new Replica(START, 9);
+  ann!.commit([body({ insert: 'a' })]);
+  for (const other of [bob!, eve!]) other.merge(ann!.changes());
+  ann!.commit([body({ retain: 1 }, { insert: 'b' })]);
+  bob!.commit([body({ retain: 1 }, { insert: 'x' })]);
+  eve!.commit([body({ retain: 1 }, { insert: 'y' })]);
+  ann!.merge(bob!.changes());
+  ann!.toggle([2], true);
+  ann!.toggle([2], false);
+  ann!.merge(eve!.changes());
+  late.merge(ann!.changes());
+  expect(plainText(ann!.document.body)).toMatch(/^abxy/);
+  expect(late.document).toEqual(ann!.document);
+});
+
 test('a change that did nothing is not sent', () => {
   const [me] = people();
   expect(me!.commit([{ path: ['title'], set: 'old' }]).ops).toEqual([]);

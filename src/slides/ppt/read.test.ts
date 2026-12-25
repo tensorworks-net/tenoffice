@@ -1,8 +1,9 @@
 // Presentations as PowerPoint 97 to 2003 left them. They are made by the writer, and then what it adds for PowerPoint 2007
 // and later is taken away: its records get a number that nobody knows.
 import { expect, test } from 'vitest';
-import type { Drawing, Shape, TableFrame } from '../../core/drawing/model.ts';
+import type { Drawing, Placeholder, Shape, TableFrame } from '../../core/drawing/model.ts';
 import { bytes, concat, findRecord, isContainer, records, writeContainer, writeRecord, type OleRecord } from '../../core/ole/records.ts';
+import { Reader } from '../../core/image/reader.ts';
 import { readCfb, readStream, writeCfb } from '../../core/package/cfb.ts';
 import type { CharacterProps } from '../../core/text/properties.ts';
 import { isParagraph, paragraph, richText, run } from '../../core/text/text.ts';
@@ -14,7 +15,7 @@ import type { Objects } from './objects.ts';
 import { readOldAnimations } from './old-animation.ts';
 import { read } from './read.ts';
 import type { PageShapes } from './shapes.ts';
-import { settle } from './text-style.ts';
+import { readCharacter, settle } from './text-style.ts';
 import { write } from './write.ts';
 
 const MAIN = 'PowerPoint Document', HEADER = 8, UNKNOWN = 2999, METRO = 0x3a9, UNKNOWN_PROPERTY = 0x3b5, TABLES = new Set([0xf00b, 0xf121, 0xf122]);
@@ -22,14 +23,14 @@ const LATER = new Set<number>(Object.entries(T).filter(([name]) => name.startsWi
 
 // `arrangements` are those of the slides, with the kinds of their placeholders.
 type Arranged = readonly [geometry: number, ...kinds: number[]];
-function asOld(file: Uint8Array, arrangements: readonly Arranged[] = []): Uint8Array {
+function asOld(file: Uint8Array, arrangements: readonly Arranged[] = [], hidden: ReadonlySet<number> = LATER): Uint8Array {
   const storage = readCfb(file), main = readStream(storage, MAIN)!, view = new DataView(main.buffer, main.byteOffset, main.length);
   let slide = 0;
   const hide = (list: readonly OleRecord[]): void => {
     for (const record of list) {
       const start = record.data.byteOffset - main.byteOffset, arranged = record.type === T.Slide && arrangements[slide++];
       if (arranged) main.set([arranged[0], 0, 0, 0, ...arranged.slice(1)], start + HEADER); // its first record is the SlideAtom
-      if (LATER.has(record.type)) view.setUint16(start - HEADER + 2, UNKNOWN, true);
+      if (hidden.has(record.type)) view.setUint16(start - HEADER + 2, UNKNOWN, true);
       else if (TABLES.has(record.type)) {
         for (let i = 0; i < record.instance; i++) {
           const number = view.getUint16(start + i * 6, true);
@@ -63,6 +64,18 @@ test('slides have one of the arrangements that there were before layouts', async
   expect(layouts.map(({ shapes }) => shapes.flatMap(({ placeholder }) => (placeholder && !/date|footer|slideNumber/.test(placeholder.type) ? [placeholder.type] : [])))).toEqual([
     ['centeredTitle', 'subtitle'], ['title', 'body'], ['title', 'object'], ['title', 'body', 'object'], [],
   ]);
+});
+
+test('slides that name no layout get one of the master\'s with places for the same things', async () => {
+  const TITLE = 13, BODY = 14, one = blank.slides[0]!, at = { x: 0, y: 0, width: 100, height: 50 };
+  const holding = (...types: readonly Placeholder['type'][]): Drawing[] => types.map((type, i) => ({ type: 'shape', id: String(i + 2), frame: at, placeholder: { type, ...(i && { index: i }) }, text: richText('x') }));
+  const slides = [holding('centeredTitle', 'subtitle'), holding('title', 'object'), holding('title'), holding('title', 'body', 'body'), []].map((shapes, i) => ({ ...one, id: String(i + 1), shapes }));
+  const written = await write({ ...blank, slides }), unnamed = new Set<number>([T.RoundTripLayoutId]);
+  const layoutsOf = ({ slides: list, layouts }: Presentation) => list.map(({ layout }) => layouts[layout]!.type);
+  expect(layoutsOf(read(asOld(written, [], unnamed)))).toEqual(['title', 'obj', 'titleOnly', 'twoObj', 'blank']);
+  const told = read(asOld(written, [[1, TITLE, BODY], [1, TITLE, BODY]], unnamed)); // by the arrangement, whatever is there now
+  expect(layoutsOf(told).slice(0, 2)).toEqual(['obj', 'obj']);
+  expect(Object.keys(told.layouts)).toHaveLength(Object.keys(blank.layouts).length);
 });
 
 test('cells and lines that are marked as a table are one, with cells that are merged', async () => {
@@ -180,9 +193,9 @@ test('a layout with colors of its own keeps them, for its slides too', async () 
 
 test('where the old style and the layout beside it differ to the eye, text that leaves it open has the old one', async () => {
   const [id = ''] = Object.keys(blank.layouts), layout = blank.layouts[id]!, title = { type: 'centeredTitle' } as const, usual = 44; // the size of titles on the master
-  const styled = async (character: CharacterProps, old = usual) => {
+  const styled = async (character: CharacterProps, old = usual, own: CharacterProps = {}) => {
     const there: Drawing = { type: 'shape', id: '91', frame: { x: 0, y: 20, width: 100, height: 10 }, placeholder: title, listStyle: { levels: [{ character }] }, text: richText('Title') };
-    const slide = { id: '1', layout: id, shapes: [{ type: 'shape', id: '2', placeholder: title, text: richText('One') } as const] };
+    const slide = { id: '1', layout: id, shapes: [{ type: 'shape', id: '2', placeholder: title, text: richText([paragraph([run('One', own)])]) } as const] };
     const storage = readCfb(await write({ ...blank, slides: [slide], layouts: { ...blank.layouts, [id]: { ...layout, shapes: [line, there] } } })), main = readStream(storage, MAIN)!;
     for (const { type, data } of records(main)) {
       // Without the DrawingML of the shape, which says what is meant
@@ -194,6 +207,43 @@ test('where the old style and the layout beside it differ to the eye, text that 
     return shape?.type === 'shape' ? { style: shape.listStyle?.levels[0]?.character, text: shape.text?.blocks.filter(isParagraph)[0]?.content[0]?.props.size } : undefined;
   };
   expect(await styled({}, 20)).toEqual({ style: { size: 20 }, text: undefined });
+  expect(await styled({ font: { latin: 'Georgia' } }, usual, { font: { latin: 'Georgia', eastAsian: 'Batang' } })).toMatchObject({ style: undefined });
   expect(await styled({ size: usual + 0.5, language: 'de-DE' })).toMatchObject({ style: undefined });
   expect(await styled({ size: 60 })).toEqual({ style: undefined, text: 60 });
+});
+
+test('dates and footers with words of their own on the master say them on the slides too', async () => {
+  const [id = ''] = Object.keys(blank.masters), master = blank.masters[id]!;
+  const place = (type: 'date' | 'footer', shape: string, text: string): Drawing =>
+    ({ type: 'shape', id: shape, frame: { x: 200, y: 500, width: 200, height: 30 }, placeholder: { type, index: 3 }, text: richText([paragraph([run(text, { bold: true })])]) });
+  const shapes = [...master.shapes.filter(({ placeholder }) => placeholder?.type !== 'footer' && placeholder?.type !== 'date'), place('footer', '77', 'Spring meeting'), place('date', '78', '')];
+  const storage = readCfb(asOld(await write({ ...blank, masters: { ...blank.masters, [id]: { ...master, shapes } } }))), main = readStream(storage, MAIN)!;
+  const show = (list: readonly OleRecord[]): void => list.forEach((record) => { if (record.type === T.HeadersFootersAtom) record.data[2] = 0x25; else if (isContainer(record)) show(records(record)); });
+  const hide = (list: readonly OleRecord[], source: Uint8Array): void => list.forEach((record) => { // under a number that nothing has
+    if (record.type === T.HeadersFooters) new DataView(source.buffer, record.data.byteOffset - 6).setUint16(0, 0x0fee, true); else if (isContainer(record)) hide(records(record), source);
+  });
+  const said = () => read(writeCfb({ entries: [...storage.entries].map(([name, content]) => [name, name === MAIN ? main : content] as const) })).slides[0]!.shapes
+    .flatMap((shape) => (shape.type === 'shape' && shape.placeholder?.type.match(/date|footer|slideNumber/) ? [[shape.placeholder.type, shape.text?.blocks]] : []));
+  const footer = ['footer', [paragraph([run('Spring meeting')])]];
+  show(records(main)); // a date that is a text, and a footer; the texts are said nowhere
+  expect(said()).toEqual([['date', [paragraph([])]], footer]);
+  hide(records(main), main); // and if nothing says what is shown
+  expect(said()).toEqual([footer]);
+});
+
+test('fonts keep what the list of them says of their looks', async () => {
+  const font = { latin: 'Old Style', looks: { latin: { name: 'Old Style', pitchFamily: 18, charset: -18 } } };
+  const text = richText([paragraph([run('a', { font }), run('b', { font: { latin: 'Nobody Knows' } })], { bullet: { type: 'character', text: 'l', font: 'Signs', fontLook: { name: 'Signs', pitchFamily: 2, charset: 2 } } })]);
+  const fonts = { 'Old Style': { charset: 'EE', family: 'roman', pitch: 'variable' }, Signs: { charset: '02', pitch: 'variable' } } as const;
+  const [shape] = (await back(withShapes([{ type: 'shape', id: '5', frame: { x: 0, y: 0, width: 100, height: 100 }, text }], { fonts }))).slides[0]!.shapes;
+  const [first] = shape?.type === 'shape' && shape.text ? shape.text.blocks.filter(isParagraph) : [];
+  expect(first?.content.map(({ props }) => props.font)).toEqual([font, { latin: 'Nobody Knows' }]);
+  expect(first?.props.bullet).toMatchObject({ font: 'Signs', fontLook: { name: 'Signs', pitchFamily: 2, charset: 2 } });
+});
+
+test('the font for ANSI characters does not count', () => {
+  const FONT = 0x10000, ANSI = 0x400000, fonts = [{ name: 'Garamond' }, { name: 'Arial' }], context = { fonts, newerFonts: [], bullet: () => undefined };
+  const styled = (...record: readonly number[]) => readCharacter(new Reader(bytes('u4 u2 u2', record[0]!, record[1]!, record[2] ?? 0)), context).props;
+  expect(styled(FONT | ANSI, 0, 1)).toEqual({ font: { latin: 'Garamond' } });
+  expect(styled(ANSI, 1)).toEqual({});
 });

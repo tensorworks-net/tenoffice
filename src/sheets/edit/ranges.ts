@@ -1,0 +1,69 @@
+// Reckoning with many ranges. A filter can leave thousands of them one below the other, so they are gone through from top to
+// bottom, and each is compared only with those that are beside it.
+import type { CellRange } from '../grid.ts';
+import { intersection, without } from '../refs.ts';
+
+// For each range which of some others it shares cells with, by their index, the topmost first.
+export function meeting(ranges: readonly CellRange[], others: readonly CellRange[]): number[][] {
+  const found = ranges.map((): number[] => []), byTop = (list: readonly CellRange[]): number[] =>
+    Array.from(list.keys()).sort((a, b) => list[a]!.top - list[b]!.top);
+  const coming = byTop(others);
+  let open: number[] = [], next = 0;       // others that begin before a range ends, and end after it begins
+  for (const i of byTop(ranges)) {
+    const range = ranges[i]!;
+    while (next < coming.length && others[coming[next]!]!.top <= range.bottom) open.push(coming[next++]!);
+    open = open.filter((other) => others[other]!.bottom >= range.top);
+    found[i] = open.filter((other) => intersection(range, others[other]!));
+  }
+  return found;
+}
+
+// The parts of a range that are in no other: from [B1:B9, A5:C5] the second gives A5 and C5.
+export const apart = (ranges: readonly CellRange[]): CellRange[] => meeting(ranges, ranges).flatMap((others, i) =>
+  cut(ranges[i]!, others.filter((other) => other < i).map((other) => ranges[other]!)));
+
+// What is left of ranges without some cells.
+export const cutOut = (ranges: readonly CellRange[], holes: readonly CellRange[]): CellRange[] =>
+  meeting(ranges, holes).flatMap((others, i) => cut(ranges[i]!, others.map((other) => holes[other]!)));
+
+// The holes come from top to bottom: what is above one is done.
+function cut(range: CellRange, holes: readonly CellRange[]): CellRange[] {
+  const done: CellRange[] = [];
+  let parts = [range];
+  for (const hole of holes) {
+    const rest: CellRange[] = [];
+    for (const part of parts) {
+      if (part.bottom < hole.top) done.push(part);
+      else rest.push(...without(part, hole));
+    }
+    parts = rest;
+  }
+  return [...done, ...parts];
+}
+
+// The same cells in fewer ranges, none of them twice: A1 and A2:A3 are A1:A3.
+export const joined = (ranges: readonly CellRange[]): CellRange[] => {
+  const fewer = joinedUp(ranges), separate = apart(fewer);
+  return separate.length === fewer.length && separate.every((range, i) => range === fewer[i]) ? fewer : joinedUp(separate);
+};
+function joinedUp(ranges: readonly CellRange[]): CellRange[] {
+  const down = joinedAlong(
+    [...ranges].sort((a, b) => a.left - b.left || a.right - b.right || a.top - b.top),
+    (a, b) => (
+      a.left === b.left && a.right === b.right && b.top <= a.bottom + 1 ? { ...a, bottom: Math.max(a.bottom, b.bottom) } : undefined
+    ),
+  );
+  return joinedAlong(
+    down.sort((a, b) => a.top - b.top || a.bottom - b.bottom || a.left - b.left),
+    (a, b) => (a.top === b.top && a.bottom === b.bottom && b.left <= a.right + 1 ? { ...a, right: Math.max(a.right, b.right) } : undefined),
+  );
+}
+function joinedAlong(sorted: readonly CellRange[], join: (a: CellRange, b: CellRange) => CellRange | undefined): CellRange[] {
+  const result: CellRange[] = [];
+  for (const range of sorted) {
+    const last = result.at(-1), both = last && join(last, range);
+    if (both) result[result.length - 1] = both;
+    else result.push(range);
+  }
+  return result;
+}

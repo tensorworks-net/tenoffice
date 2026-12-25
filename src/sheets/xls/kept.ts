@@ -5,6 +5,7 @@ import type { KeptPart } from '../../core/document/document.ts';
 import { concat } from '../../core/ole/records.ts';
 import { RECORD, Records, RecordWriter } from '../../core/ole/biff/records.ts';
 import { UNICODE, writeLong } from '../../core/ole/biff/text.ts';
+import { builtinId } from '../number/builtin.ts';
 
 export const FORMAT = 'xls';
 
@@ -75,22 +76,27 @@ export function withFormats(data: Uint8Array, code: (id: number) => string | und
   const records = new Records(data), used = new Set([...formatPlaces(records)].map((at) => records.view.getUint16(at, true)));
   const out = new RecordWriter();
   for (const id of used) {
-    const text = id >= FIRST_OWN ? code(id) : undefined;
-    if (text !== undefined) out.record(RECORD.Format, (out) => writeLong(out.u16(id), text));
+    const text = code(id);
+    if (text !== undefined && builtinId(text) !== id) out.record(RECORD.Format, (out) => writeLong(out.u16(id), text));
   }
   return out.out.length ? concat([out.out.done, data]) : data;
 }
 
-export function renumberFormats(kept: Uint8Array, idOf: (code: string) => number): Uint8Array {
-  const ids = new Map<number, number>(), start = new Records(kept);
+// These formats by their numbers, and the records behind them.
+export function splitFormats(kept: Uint8Array): { readonly codes: ReadonlyMap<number, string>; readonly data: Uint8Array } {
+  const codes = new Map<number, string>(), start = new Records(kept);
   while (start.following === RECORD.Format && start.move()) {
     const reader = start.reader();
-    ids.set(reader.u16(), idOf(UNICODE.long(reader)));
+    codes.set(reader.u16(), UNICODE.long(reader));
   }
-  const data = kept.slice(start.next), records = new Records(data);
+  return { codes, data: kept.subarray(start.next) };
+}
+
+export function renumberFormats(data: Uint8Array, codes: ReadonlyMap<number, string>, idOf: (code: string) => number): Uint8Array {
+  const out = data.slice(), records = new Records(out);
   for (const at of formatPlaces(records)) {
-    const id = records.view.getUint16(at, true);
-    records.view.setUint16(at, id >= FIRST_OWN ? ids.get(id) ?? 0 : id, true);
+    const id = records.view.getUint16(at, true), code = codes.get(id);
+    records.view.setUint16(at, code !== undefined ? idOf(code) : id < FIRST_OWN ? id : 0, true);
   }
-  return data;
+  return out;
 }

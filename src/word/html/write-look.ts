@@ -2,6 +2,7 @@
 // from what it takes over from around it.
 import { resolveColor, toHex, type Color, type ColorContext } from '../../core/color.ts';
 import { entryOf, setEntry } from '../../core/entries.ts';
+import { cssString } from '../../core/html/write.ts';
 import type { TextStyle } from '../../core/text/layout.ts';
 import type { BorderLine, CharacterProps, LineSpacing, ParagraphProps, Spacing, UnderlineStyle } from '../../core/text/properties.ts';
 import type { TableBorders } from '../model.ts';
@@ -34,7 +35,7 @@ export const fontOfCode = (css: Css): Css => Object.fromEntries(['font-family', 
 
 const GENERIC: Readonly<Record<string, string>> = { serif: 'serif', sans: 'sans-serif', mono: 'monospace' };
 const kindOf = (font: string): string => (/mono|courier|consol|menlo|code|typewriter/i.test(font) ? GENERIC['mono']! : /times|georgia|garamond|cambria|roman|book|palatino|serif(?<!sans.?serif)|song|sun|ming|mincho|batang/i.test(font) ? GENERIC['serif']! : GENERIC['sans']!);
-const quoted = (font: string): string => (/^[a-z][a-z-]*(?: [a-z][a-z-]*)*$/i.test(font) ? font : `'${font.replace(/['\\]/g, '\\$&')}'`);
+const quoted = (font: string): string => (/^[a-z][a-z-]*(?: [a-z][a-z-]*)*$/i.test(font) ? font : cssString(font));
 const EAST_ASIAN = /[\u1100-\u11ff\u2e80-\u9fff\uac00-\ud7af\uf900-\ufaff\uff00-\uffef]/;
 
 export function fontText({ font, complex, rtl }: TextStyle, text = ''): string {

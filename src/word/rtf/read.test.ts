@@ -255,6 +255,15 @@ test('a list outside of the table of lists is one, and no text', () => {
   expect(labels(document)).toEqual(['1.']);
 });
 
+test('a hyphen in a label is as Word has it in its own files', () => {
+  expect(read('a', "{\\*\\listtable{\\list{\\listlevel\\levelnfc0{\\leveltext\\'03A\\'1e\\'00;}{\\levelnumbers\\'03;}}\\listid7}}").listDefinitions['0']!.levels[0]!.text).toBe('A\u2011%1');
+});
+
+test('a section can take back the gutter of the document', () => {
+  const { body: { blocks }, section } = read('\\sectd\\guttersxn0 a\\sect\\sectd b\\par', '\\gutter720');
+  expect([(blocks.filter(isParagraph)[0]!.props.section as SectionProps).gutter, section.gutter]).toEqual([undefined, 36]);
+});
+
 test('the black behind the numbers of Word 2000 is not there', () => {
   const level = (fill: string): unknown => read('a', `{\\*\\listtable{\\list{\\listlevel\\levelnfc0{\\leveltext\\'02\\'00.;}{\\levelnumbers\\'01;}\\chbrdr\\brdrnone\\chshdng0${fill}}\\listid7}}`).listDefinitions['0']!.levels[0]!.character?.shading;
   expect([level('\\chcfpat1\\chcbpat1'), level('\\chcbpat1')]).toMatchObject([undefined, { fill: { rgb: 'FF0000' } }]);
@@ -287,6 +296,7 @@ test('a piece for the clipboard is open if its last paragraph has no end', () =>
   const isOpen = (body: string): (boolean | undefined)[] => paragraphs(readFragment(bytes(`{\\rtf1 ${body}}`)).body).map(({ open }) => open);
   expect(isOpen('a\\par b')).toEqual([undefined, true]);
   expect(isOpen('a\\par b\\par')).toEqual([undefined, undefined]);
+  expect(isOpen('\\trowd\\cellx999\\intbl a\\cell\\row\\pard')).toEqual([true]);
 });
 
 test('the last paragraph looks as the file says, though nothing ends it', () => {

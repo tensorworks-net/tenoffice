@@ -1,7 +1,7 @@
 // The records of the workbook part. Names and other workbooks are in ../links.ts.
 import {
-  custom, flags, f64, getAttribute, guid, header, hex16, i32, iso, nullable, range, rel, setAttribute, skip, text, u16, u32, word,
-  yes, type Field,
+  custom, flags, f64, getAttribute, guid, header, hex16, i32, iso, nullable, range, readSheetId, rel, setAttribute, skip, text, u16,
+  u32, word, yes, type Field,
 } from '../fields.ts';
 import { RECORD } from '../records.ts';
 import { many, one, type Shape } from '../tree.ts';
@@ -20,15 +20,8 @@ const side = (start: string, size: string): Field => custom(
 );
 const LOCKS = flags(2, 'lockStructure', 'lockWindows', 'lockRevision');
 
-// Betas of Excel 2007 have a zero in front of it. Others have no more than the zero, and then the text that follows begins here.
 const SHEET_ID: Field = custom(
-  (reader, to) => {
-    let id = reader.u32();
-    const start = reader.at, next = reader.u32();
-    if (id === 0 && reader.u32() < 0x100) id = next;
-    else reader.at = start;
-    setAttribute(to, 'sheetId', String(id));
-  },
+  (reader, to) => { setAttribute(to, 'sheetId', String(readSheetId(reader))); },
   (out, from) => { out.u32(Number(getAttribute(from, 'sheetId') ?? 1)); },
 );
 
@@ -37,8 +30,8 @@ export const STATES = ['visible', 'hidden', 'veryHidden'] as const;
 
 const EXTENSION = {
   settings14: '{79F54976-1DA5-4618-B147-4CDE4B953A38}', settings15: '{140A7094-0E35-4892-8432-C4D2E57EDEB5}',
-  slicers: '{BBE1A952-AA13-448E-AADC-164F8A28A991}',
-  slicerPivots: '{876F7934-8845-4945-9796-88D515C7AA90}', tableSlicers: '{46BE6895-7355-4A93-B00E-2C351335B9C9}',
+  slicers: '{BBE1A952-AA13-448e-AADC-164F8A28A991}',
+  slicerPivots: '{876F7934-8845-4945-9796-88D515C7AA90}', tableSlicers: '{46BE6895-7355-4a93-B00E-2C351335B9C9}',
 };
 
 export const WORKBOOK: readonly Shape[] = [

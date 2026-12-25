@@ -1,27 +1,22 @@
 import { createCanvas } from '@napi-rs/canvas';
 import { expect, test } from 'vitest';
+import { profiled } from '../../../test/scenes.ts';
 import { tinyFont } from '../../../test/tiny-font.ts';
 import type { Rgba } from '../color.ts';
+import type { Media } from '../document/document.ts';
 import { encodePng } from '../image/png.ts';
 import { fileFonts } from '../fonts/file-fonts.ts';
 import { readFonts } from '../fonts/font-file.ts';
-import { unzlib } from '../package/inflate.ts';
 import type { LoadedImage } from './images.ts';
 import { type PdfOptions, toPdf } from './pdf.ts';
+import { latin, readable } from './pdf/testing.ts';
 import { type GradientPaint, type Item, type Page, rectPath, type Scene, solid, type Tag, type TextItem } from './scene.ts';
 
 const BLACK: Rgba = [0, 0, 0, 1], RED: Rgba = [255, 0, 0, 1];
 const page = (scene: Scene, more: Partial<Page> = {}): Page => ({ width: 100, height: 200, scene, ...more });
 const box = rectPath({ x: 10, y: 20, width: 30, height: 40 });
 const newCanvas = (width: number, height: number): OffscreenCanvas => createCanvas(width, height) as unknown as OffscreenCanvas;
-const latin = (data: Uint8Array): string => Buffer.from(data).toString('latin1');
-
-// The file as text, with its streams unpacked: an object to a line where they were packed together.
-function read(pages: readonly Page[], options?: PdfOptions): string {
-  const data = toPdf(pages, options);
-  return latin(data).replace(/<<([^\n]*)>>\nstream\n([^]*?)\nendstream/g, (all, dictionary: string, body: string) =>
-    (/FlateDecode/.test(dictionary) && !/XRef|Image/.test(dictionary) ? `<<${dictionary}>>\nstream\n${latin(unzlib(Buffer.from(body, 'latin1')))}\nendstream` : all));
-}
+const read = (pages: readonly Page[], options?: PdfOptions): string => readable(toPdf(pages, options));
 // What the first page draws.
 const drawn = (scene: Scene, options?: PdfOptions): string[] => {
   const text = read([page(scene)], options);
@@ -74,10 +69,21 @@ test('a JPEG goes in as it is, a PNG with its own compression', () => {
   expect(text.match(/\/Subtype \/Image/g)).toHaveLength(2);
 });
 
+test('pictures with a profile keep their colors by it, and all with the same one share it', () => {
+  const image = (id: string, media: Media): [string, LoadedImage] => [id, { width: 40, height: 30, media }];
+  const images = new Map([image('a', profiled()), image('b', profiled(20)), image('c', { type: '', data: encodePng({ width: 1, height: 1, data: Uint8Array.of(1, 2, 3, 255) }) })]);
+  const text = read([page([...images.keys()].map((image) => ({ type: 'image', image, bounds: { x: 0, y: 0, width: 10, height: 10 } })))], { images });
+  const [first, second, ...more] = [...text.matchAll(/ColorSpace \[\/ICCBased (\d+) 0 R\]/g)].map(([, ref]) => ref);
+  expect(first).toBeDefined();
+  expect([second, more]).toEqual([first, []]);
+  expect(text.match(/\/ColorSpace \/DeviceRGB/g)).toHaveLength(1);
+  expect(text.split('\n').find((line) => line.startsWith('<</N 3/Alternate /DeviceRGB'))).toBeDefined();
+});
+
 test('links lead to addresses and to places in the document', () => {
   const link = (link: object): Scene[number] => ({ type: 'group', items: [], transform: [1, 0, 0, 1, 10, 0], link: { bounds: { x: 0, y: 20, width: 30, height: 10 }, ...link } });
   const text = read([page([link({ url: 'https://example.org/(a)' }), link({ anchor: 'Übersicht' })]), page([], { anchors: { 'Übersicht': [0, 150], a: [0, 0] } })]);
-  expect(text).toContain('/Rect [10 170 40 180]/Border [0 0 0]/F 4/Contents (https://example.org/\\(a\\))/A <</S /URI/URI (https://example.org/\\(a\\))>>');
+  expect(text).toContain('/Rect [10 170 40 180]/Border [0 0 0]/F 4/StructParent 0/Contents (https://example.org/\\(a\\))/A <</S /URI/URI (https://example.org/\\(a\\))>>');
   expect(text).toContain('/Dest <FEFF00DC006200650072007300690063006800740074>'.replace('0074>', '>'));
   expect(text).toMatch(/\/Dests <<\/Names \[\(a\) \[\d+ 0 R \/XYZ 0 200 null\] <FEFF00DC[^>]*> \[\d+ 0 R \/XYZ 0 50 null\]\]>>/);
 });
@@ -189,4 +195,6 @@ test('an archive says what its colors are and has its fonts in it', () => {
   expect(all).toContain('/S /GTS_PDFA1');
   expect(all).toMatch(/<pdfaid:part>2<\/pdfaid:part>\s*<pdfaid:conformance>U</);
   expect(all).toMatch(/mntrRGB XYZ [^]{12}acsp/); // the profile of its colors
+  const tagged = (archive: 'a' | 'b') => read([page([])], { archive, fonts }).includes('/MarkInfo');
+  expect([tagged('a'), tagged('b')]).toEqual([true, false]); // though there is nothing to say
 });

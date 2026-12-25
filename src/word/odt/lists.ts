@@ -37,14 +37,16 @@ export interface LevelPlace { readonly level: ListLevel; readonly added: boolean
 
 function readLevel(element: XmlElement, source: ListSource): LevelPlace {
   const { attributes } = element, place = child(element, 'style:list-level-properties'), aligned = child(place, 'style:list-level-label-alignment')?.attributes, level = (integer(attributes['text:level']) ?? 1) - 1;
-  const width = length(place?.attributes['text:min-label-width']) ?? 0, before = length(place?.attributes['text:space-before']) ?? 0;
-  const start = aligned ? length(aligned['fo:margin-left']) : before + width, first = aligned ? length(aligned['fo:text-indent']) : -width, tab = length(aligned?.['text:list-tab-stop-position']);
+  const width = length(place?.attributes['text:min-label-width']) ?? 0, before = length(place?.attributes['text:space-before']) ?? 0, distance = length(place?.attributes['text:min-label-distance']);
+  // Without `aligned` a number has a box of its own between the paragraph's edge and the text. What does not go into it begins at its left.
+  const said = ALIGN.read(place?.attributes['fo:text-align']), align = said !== 'start' && (aligned || width > (distance ?? 0)) ? said : undefined, lead = align === 'end' ? distance ?? 0 : align === 'center' ? width / 2 : width;
+  const start = aligned ? length(aligned['fo:margin-left']) : before + width, first = aligned ? length(aligned['fo:text-indent']) : -lead, tab = length(aligned?.['text:list-tab-stop-position']);
   const paragraph = defined<ParagraphProps>({ indentStart: start === undefined ? undefined : round(start), indentFirst: first === undefined ? undefined : round(first), tabs: tab === undefined ? undefined : [{ at: tab }] satisfies TabStop[] });
   const look = child(element, 'style:text-properties'), { extra: _, ...own } = readCharacter(look, characterReader(source, undefined, false)), style = source.characterStyle(attributes['text:style-name']);
   const character: CharacterProps = { ...(style && { style }), ...own };
   const rest = Object.fromEntries(Object.entries(attributes).filter(([name]) => !KNOWN.has(name)));
   const common = defined<Omit<ListLevel, 'format' | 'text'>>({
-    align: ALIGN.read(place?.attributes['fo:text-align']) === 'start' ? undefined : ALIGN.read(place?.attributes['fo:text-align']), follow: aligned ? usual(FOLLOW.read(aligned['text:label-followed-by'])) : width ? undefined : 'nothing',
+    align, follow: aligned ? usual(FOLLOW.read(aligned['text:label-followed-by'])) : width ? undefined : distance ? 'space' : 'nothing', distance: distance ?? (!aligned && width ? 0 : undefined),
     paragraph: isEmpty(paragraph) ? undefined : paragraph, character: isEmpty(character) ? undefined : character, extra: Object.keys(rest).length ? serialize(xml(element.name, rest)) : undefined,
   });
   const added = !aligned;
@@ -178,7 +180,7 @@ function writeLevel(level: ListLevel, index: number, outline: boolean, out: OdfO
   const { paragraph = {}, character = {}, picture, pictureSize } = level, { style: _, ...look } = character, tab = paragraph.tabs?.find(({ align }) => align !== 'clear')?.at;
   const kind = outline ? 'text:outline-level-style' : picture ? 'text:list-level-style-image' : level.format === 'bullet' ? 'text:list-level-style-bullet' : 'text:list-level-style-number';
   const place = xml('style:list-level-properties', {
-    'text:list-level-position-and-space-mode': 'label-alignment', 'fo:text-align': level.align && level.align !== 'start' ? level.align : undefined, ...(picture && { 'fo:width': toLength(pictureSize?.width ?? 9), 'fo:height': toLength(pictureSize?.height ?? 9), 'style:vertical-pos': 'middle', 'style:vertical-rel': 'line' }),
+    'text:list-level-position-and-space-mode': 'label-alignment', 'text:min-label-distance': level.distance === undefined ? undefined : toLength(level.distance), 'fo:text-align': level.align && level.align !== 'start' ? level.align : undefined, ...(picture && { 'fo:width': toLength(pictureSize?.width ?? 9), 'fo:height': toLength(pictureSize?.height ?? 9), 'style:vertical-pos': 'middle', 'style:vertical-rel': 'line' }),
   }, xml('style:list-level-label-alignment', {
     'text:label-followed-by': FOLLOW.write(level.follow ?? 'tab'), 'text:list-tab-stop-position': tab === undefined || (level.follow ?? 'tab') !== 'tab' ? undefined : toLength(tab),
     'fo:text-indent': paragraph.indentFirst === undefined ? undefined : toLength(paragraph.indentFirst), 'fo:margin-left': paragraph.indentStart === undefined ? undefined : toLength(paragraph.indentStart),

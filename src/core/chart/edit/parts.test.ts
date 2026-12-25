@@ -85,6 +85,12 @@ test('the look of a series is that of all its points', () => {
   expect(line.series[0]!.fill).toBeUndefined();
 });
 
+test('what has no letters gets no font', () => {
+  const change = { fill: solid, font: { size: 20 } }, lined = edited(newChart('line'), (document, selection) => setPlot(document, selection, { upDownBars: true })), format = (document: unknown, selection: ChartSelection) => formatPart(document, selection, change);
+  expect(edited(lined, format, { element: 'downBars', plot: lined.plots[0]!.id }).plots[0]!.upDownBars!.down).not.toHaveProperty('font');
+  expect(edited(lined, format, { element: 'plotArea' }).plotArea).toEqual({ fill: solid });
+});
+
 test('letters of the chart are those of all its parts', () => {
   const titled = edited(chart(), (document, selection) => setTitle(document, selection, { blocks: [paragraph([{ text: 'Sales', props: { size: 30, bold: true } }])] }));
   const next = edited(titled, (document, selection) => formatPart(document, selection, { font: { size: 20 } }));

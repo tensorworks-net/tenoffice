@@ -48,6 +48,8 @@ describe('old shape types', () => {
   test('WordArt is a warp', () => {
     expect(readOldWarp(136)).toEqual({ preset: 'textPlain', adjust: { adj: 50000 } });
     expect(readOldWarp(144, [-11730944])).toEqual({ preset: 'textArchUp', adjust: { adj: 10860000 } });
+    expect([29, 30, 31].map((type) => readOldWarp(type)?.preset)).toEqual(['textArchUpPour', 'textCanDown', 'textArchUp']); // tdf153000: not what their names say
+    expect(writeOldWarp({ preset: 'textArchUp', adjust: { adj: 10860000 } })?.type).toBe(144); // and never written
     expect(writeOldWarp({ preset: 'textWave1', adjust: { adj1: 13005, adj2: 0 } })).toEqual({ type: 156, adjust: [2809, 10800] });
   });
 });

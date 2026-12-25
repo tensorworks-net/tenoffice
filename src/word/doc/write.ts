@@ -3,7 +3,7 @@
 import { resolveColor, type ColorContext } from '../../core/color.ts';
 import type { WriteOptions } from '../../core/document/document.ts';
 import { writeOleProperties } from '../../core/document/ole-properties.ts';
-import { entryOf } from '../../core/entries.ts';
+import { entryOf, setEntry } from '../../core/entries.ts';
 import { readCfb, writeCfb } from '../../core/package/cfb.ts';
 import { newRc4 } from '../../core/package/crypto/binary.ts';
 import { writeHiddenProperties } from '../../core/ole/encrypted-summary.ts';
@@ -11,6 +11,7 @@ import type { Spacing } from '../../core/text/properties.ts';
 import type { RichText } from '../../core/text/text.ts';
 import type { InlineDrawing, ListLevel, NoteSeparator, SectionProps, Settings, WordDocument } from '../model.ts';
 import { themeFont } from '../resolve/run.ts';
+import { definitionOf, styleSheet } from '../resolve/styles.ts';
 import { PICTURE_BULLETS } from './anchored.ts';
 import { Bytes } from './bytes.ts';
 import type { WriteContext } from './context.ts';
@@ -43,19 +44,33 @@ export function write(document: WordDocument, isTemplate = false, { password, on
   const losses = new Set<string>(), lost = (what: string): void => {
     if (!losses.has(what)) onWarning?.({ message: `${what} cannot be written in this format` });
     losses.add(what);
-  };
+  }, sheet = styleSheet(document);
   if (Object.values(document.comments).some(({ resolved }) => resolved)) lost('Which comments are resolved');
   const colors: ColorContext = { theme: document.theme.colors, ...(settings.colorMap && { map: settings.colorMap }) };
 
   // ---- what formatting refers to ----
   const fonts = new Map<string, number>(), authors = new Map([[NOBODY, 0]]), places = placeStyles(document.styles), styleNumbers = new Map(places.flatMap((place, i) => (place?.id === undefined ? [] : [[place.id, i]])));
-  const listNumbers = new Map(Object.keys(document.lists).map((id, i) => [id, i + 1]));
+  // A definition may leave its levels to a list style, which there is no way to say here: its lists get the one of the style.
+  const listDefinitions = { ...document.listDefinitions }, definitionNames = new Map(Object.entries(listDefinitions).map(([name, definition]) => [definition, name]));
+  const lists = Object.fromEntries(Object.entries(document.lists).map(([id, list]) => [id, { ...list, definition: definitionNames.get(definitionOf(document, id)!) ?? list.definition }]));
+  const listNumbers = new Map(Object.keys(lists).map((id, i) => [id, i + 1]));
+  const listNumber = (id: string): number | undefined => {
+    // Some are not in the document and are shown all the same: here they have to be there. (Names that are no numbers stay in order.)
+    const definition = listNumbers.has(id) ? undefined : definitionOf(document, id), name = `list ${id}`;
+    if (definition) {
+      setEntry(listDefinitions, name, definition);
+      setEntry(lists, name, { definition: name });
+      listNumbers.set(id, listNumbers.size + 1);
+    }
+    return listNumbers.get(id);
+  };
   const numberIn = (all: Map<string, number>, name: string): number => {
     if (!all.has(name)) all.set(name, all.size);
     return all.get(name)!;
   };
   const context: WriteContext = {
-    font: (name) => numberIn(fonts, (name.startsWith('+') ? themeFont(name, document) : name) || USUAL_FONT), author: (name) => (name === undefined ? 0 : numberIn(authors, name)), style: (id) => styleNumbers.get(id), list: (id) => listNumbers.get(id),
+    font: (name) => numberIn(fonts, (name.startsWith('+') ? themeFont(name, document) : name) || USUAL_FONT), author: (name) => (name === undefined ? 0 : numberIn(authors, name)), style: (id) => styleNumbers.get(id), list: listNumber,
+    isRtl: (style) => (sheet.chain(style ?? sheet.paragraphStyle).findLast(({ paragraph }) => paragraph?.rtl !== undefined)?.paragraph ?? document.defaults.paragraph).rtl ?? false,
     rgb: (color) => resolveColor(color, colors).slice(0, 3).map((part) => Math.round(part).toString(16).padStart(2, '0')).join('').toUpperCase(),
     hasOtherSpace: [document.defaults, ...Object.values(document.styles)].some(({ paragraph: { spaceBefore, spaceAfter } = {} }) => isOther(spaceBefore) || isOther(spaceAfter)),
     lost,
@@ -71,6 +86,7 @@ export function write(document: WordDocument, isTemplate = false, { password, on
   const bullets = bulletsOf(document);
   writer.write('main', body, 0, bullets.length ? () => { writer.hidePictures(PICTURE_BULLETS, bullets.map(({ drawing }) => drawing)); return { mark: '\r', more: {} }; } : undefined);
   const main = stories.main, sections = [...writer.sections, { end: main.length, props: section }].map(({ end, props }) => ({ end, props: withNotes(props, settings) }));
+  if (sections.some(({ props: { footnotes: { position } = {} } }) => position === 'sectionEnd' || position === 'documentEnd')) lost('Footnotes that are not on their page');
   const headerPlaces = writeHeaders(writer, sections.map(({ props }) => props), headers, document.noteSeparators);
   const commentStarts = [...writer.comments.keys()].map((id) => {
     const start = stories.comments.length, comment = entryOf(document.comments, id);
@@ -84,7 +100,7 @@ export function write(document: WordDocument, isTemplate = false, { password, on
     stories[name].put('\r');
     stories[name].endParagraph(new Uint8Array(2));
   }
-  const styles = writeStyles(places, document, context), { definitions, lists, names } = writeLists(document.listDefinitions, document.lists, context, (level) => bullets.findIndex(({ levels }) => levels.includes(level)));
+  const styles = writeStyles(places, document, context), { definitions, overrides, names } = writeLists(listDefinitions, lists, context, (level) => bullets.findIndex(({ levels }) => levels.includes(level)));
 
   // ---- the document stream ----
   const starts = {} as Record<StoryName, number>, hasMore = STORIES.some((name) => name !== 'main' && stories[name].length > 0);
@@ -135,7 +151,7 @@ export function write(document: WordDocument, isTemplate = false, { password, on
   put('associated', writeStrings(Array.from({ length: ASSOCIATED_STRINGS }, (_, i) => (ASSOCIATED[i] && properties[ASSOCIATED[i]])?.slice(0, 255) ?? '')));
   if (listNumbers.size || Object.keys(document.listDefinitions).length) {
     put('lists', definitions, 2 + names.length * 28);
-    put('listOverrides', lists);
+    put('listOverrides', overrides);
     put('listNames', writeStrings(names));
   }
   for (const [type, marks, texts, story] of [['footnote', 'footnoteMarks', 'footnotes', 'footnotes'], ['endnote', 'endnoteMarks', 'endnotes', 'endnotes']] as const) {

@@ -1,6 +1,6 @@
 // The documents in examples/word: files that open again as what they were, and stay that from then on.
 import { expect, test } from 'vitest';
-import { form } from '../examples/word/form.ts';
+import { filled, form } from '../examples/word/form.ts';
 import { invoice } from '../examples/word/invoice.ts';
 import { letter } from '../examples/word/letter.ts';
 import { letters } from '../examples/word/mail-merge.ts';
@@ -17,7 +17,7 @@ const plain = ({ kept: _, noteSeparators: _separators, lists, listDefinitions, h
   JSON.parse(JSON.stringify([document, Object.values(headers), Object.values(listDefinitions)], (key, value: unknown) => (NAMES.has(key) || (key === 'media' && typeof value === 'string') ? undefined : value))),
 ];
 
-test.each(Object.entries({ letter, invoice, report: report(), newsletter, form, letters }))('%s', async (_, document) => {
+test.each(Object.entries({ letter, invoice, report: report(), newsletter, form, filled, letters }))('%s', async (_, document) => {
   expect(validate(document)).toEqual([]);
   const again = await read(await write(document));
   expect(plain(again)).toEqual(plain(document));

@@ -3,7 +3,8 @@ import type { KeptPart } from '../../../core/document/document.ts';
 import { entryOf } from '../../../core/entries.ts';
 import { readCfb, type CfbSource } from '../../../core/package/cfb.ts';
 import type { Workbook } from '../../model.ts';
-import { FORMAT, partName, renumberFormats, STORAGES, type Group } from '../kept.ts';
+import { FORMAT, partName, STORAGES, type Group } from '../kept.ts';
+import { STORAGE } from '../pivots/shapes.ts';
 import type { RecordWriter } from '../../../core/ole/biff/records.ts';
 
 const PROJECT = '_VBA_PROJECT_CUR';
@@ -12,27 +13,28 @@ export const MACROS = STORAGES[PROJECT];
 export class Kept {
   readonly #parts: Readonly<Record<string, KeptPart>>;
   readonly #macros: Uint8Array | undefined;                    // of a file of a later version, which has them as a compound file
-  readonly #formatNumber: (code: string) => number;
 
-  constructor({ kept }: Workbook, formatNumber: (code: string) => number) {
+  constructor({ kept }: Workbook) {
     this.#parts = kept?.format === FORMAT ? kept.parts : {};
     this.#macros = kept && kept.format !== FORMAT ? Object.values(kept.parts).find(({ type }) => type === MACROS)?.data
       : undefined;
-    this.#formatNumber = formatNumber;
   }
 
+  get(name: string): Uint8Array | undefined { return entryOf(this.#parts, name)?.data; }
+
   write({ out }: RecordWriter, group: Group, sheet?: string): void {
-    const part = entryOf(this.#parts, partName(group, sheet));
-    if (part) out.bytes(renumberFormats(part.data, this.#formatNumber));
+    const data = this.get(partName(group, sheet));
+    if (data) out.bytes(data);
   }
 
   get hasMacros(): boolean { return this.#macros !== undefined; }
 
+  // Without those of pivot tables, for these may have changed.
   get storages(): CfbSource['entries'] {
     const root: Branch = new Map();
     for (const [path, { data }] of Object.entries(this.#parts)) {
       const names = path.split('/'), last = names.pop()!;
-      if (!Object.hasOwn(STORAGES, names[0] ?? last)) continue;
+      if (!Object.hasOwn(STORAGES, names[0] ?? last) || names[0] === STORAGE[8]) continue;
       let at = root;
       for (const name of names) {
         const inner = at.get(name);

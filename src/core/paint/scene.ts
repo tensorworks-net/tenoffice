@@ -172,6 +172,12 @@ export interface Page {
 
 export const solid = (color: Rgba): Paint => ({ type: 'solid', color });
 
+// All about the line of a stroke, for backends: what it does not say, and something else for what cannot be.
+export function lineOf({ width, cap = 'butt', join = 'miter', miterLimit = 10, dash = [], dashOffset = 0 }: Stroke): Required<Omit<Stroke, 'paint'>> {
+  const isDashed = dash.some((length) => length > 0) && dash.every((length) => length >= 0 && length < Infinity);
+  return { width: width > 0 ? width : 0, cap, join, miterLimit: Math.max(1, miterLimit || 1), dash: isDashed ? dash : [], dashOffset: dashOffset || 0 };
+}
+
 export const rectPath = ({ x, y, width, height }: Rect): PathData => [['M', x, y], ['L', x + width, y], ['L', x + width, y + height], ['L', x, y + height], ['Z']];
 
 // The ids of all pictures a scene shows, also in patterns.

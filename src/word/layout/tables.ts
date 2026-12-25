@@ -5,6 +5,7 @@ import type { Matrix } from '../../core/paint/scene.ts';
 import { blockStarts } from '../../core/text/text.ts';
 import type { Note } from '../model.ts';
 import { breaksBefore, keepsWithNext, TOLERANCE } from './breaks.ts';
+import { withCellHeight } from './cell-drawings.ts';
 import type { Context } from './context.ts';
 import { layStory, type Flowed, type Stop } from './flow.ts';
 import type { PageFacts, TableFormat } from './format.ts';
@@ -221,7 +222,7 @@ class TableFlow {
   #cell(row: number, cell: number, height: number, at: Cursor | undefined, strict = false): Flowed {
     const { context, facts, measured } = this.#room, { vertical, story } = this.#format.rows[row]!.cells[cell]!;
     return layStory({ context, facts, x: 0, y: 0, width: textWidth(context, this.#format, this.#grid, row, cell, facts, measured.rows),
-      height, spaceAbove: !at, holdsFloats: true, ...(strict && { occupied: true }), ...(vertical && { vertical }) }, story, at);
+      height, spaceAbove: !at, isCell: true, holdsFloats: true, ...(strict && { occupied: true }), ...(vertical && { vertical }) }, story, at);
   }
 
   // Of a cell whose text has ended on an earlier page.
@@ -242,8 +243,9 @@ class TableFlow {
     const [x, y, across] = turn === 90 ? [above, after, before + after] : turn === 270 ? [below, before, before + after]
       : [before, above, above + below];
     const share = props.verticalAlign === 'center' ? 0.5 : props.verticalAlign === 'bottom' ? 1 : 0;
-    const free = (turn ? box.width : box.height) - across - content.height;
-    return { row, cell, ...box, ...(turn && { turn }), content: { ...content, x, y: y + Math.max(free, 0) * share } };
+    const room = (turn ? box.width : box.height) - across, down = Math.max(room - content.height, 0) * share;
+    const text = content.floats.length ? withCellHeight(content, -down, room) : content;
+    return { row, cell, ...box, ...(turn && { turn }), content: { ...text, x, y: y + down } };
   }
 
   // What the first paragraph of a row says of breaks counts for the row.

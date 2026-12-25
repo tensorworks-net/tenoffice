@@ -18,9 +18,15 @@ interface Value {
 const VALUES: readonly Value[] = [
   { record: RECORD.SxNil, name: 'x:m', read: () => undefined, write() {} },
   { record: RECORD.SXNum, name: 'x:n', read: (reader) => String(reader.f64()), write: (out, value) => out.f64(Number(value) || 0) },
-  { record: RECORD.SxBool, name: 'x:b', read: (reader) => (reader.u16() ? '1' : '0'), write: (out, value) => out.u16(isYes(value) ? 1 : 0) },
+  {
+    record: RECORD.SxBool, name: 'x:b',
+    read: (reader) => (reader.u16() ? '1' : '0'), write: (out, value) => out.u16(isYes(value) ? 1 : 0),
+  },
   { record: RECORD.SxErr, name: 'x:e', read: (reader) => errorName(reader.u16()), write: (out, value) => out.u16(errorCode(value)) },
-  { record: RECORD.SXString, name: 'x:s', read: (reader, { text }) => escape(text.long(reader)), write: (out, value) => writeLong(out, unescape(value)) },
+  {
+    record: RECORD.SXString, name: 'x:s',
+    read: (reader, { text }) => escape(text.long(reader)), write: (out, value) => writeLong(out, unescape(value)),
+  },
   { record: RECORD.SXDtr, name: 'x:d', read: readDate, write: writeDate },
 ];
 export const VALUE_OF: ReadonlyMap<number, Value> = new Map([

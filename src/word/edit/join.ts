@@ -4,7 +4,7 @@ import { isParagraph, paragraph, type Block, type Paragraph, type RichText } fro
 import { sectionOf, type ListDefinition, type SectionProps, type WordDocument } from '../model.ts';
 import { definitionOf } from '../resolve/index.ts';
 import { withFirstSection } from '../sections.ts';
-import { onlyNeeded } from './clipboard/content.ts';
+import { onlyNeeded, rewrite } from './clipboard/content.ts';
 import { Host } from './clipboard/host.ts';
 import { headersOf } from './compare/sections.ts';
 
@@ -18,7 +18,7 @@ export function joinDocuments([first, ...others]: readonly WordDocument[]): Word
   let before = first;
   for (const document of others) {
     const own = withFirstSection({ ...document, headers: { ...document.headers, [EMPTY]: { blocks: [paragraph()] } } }, (section) => apart(section, before));
-    blocks.push(...host.take(onlyNeeded({ ...own, body: ending(own) }), true, countedLists(document)).blocks);
+    blocks.push(...host.take(onlyNeeded(unbound({ ...own, body: ending(own) })), true, countedLists(document)).blocks);
     before = document;
   }
   const { listDefinitions, ...rest } = host.document, index = blocks.findLastIndex(isParagraph), last = blocks[index] as Paragraph;
@@ -29,6 +29,9 @@ export function joinDocuments([first, ...others]: readonly WordDocument[]): Word
     body: { blocks: blocks.with(index, { ...last, props: omit(last.props, 'section') }) }, section: sectionOf(last.props)!,
   };
 }
+
+// Controls that show something of the document they are in, its title or its data, go on showing that of their own.
+const unbound = ({ body, headers, ...rest }: WordDocument): WordDocument => ({ ...rest, ...(rewrite({ body, headers }, (value, key) => (key === 'binding' ? undefined : value)) as Pick<WordDocument, 'body' | 'headers'>) });
 
 const isCounted = ({ levels }: ListDefinition | undefined = { levels: [] }): boolean => levels.some(({ format }) => format !== 'bullet' && format !== 'none');
 

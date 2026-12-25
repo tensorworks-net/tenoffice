@@ -2,8 +2,8 @@
 // before Word 97. Both become the shapes that core/ole/art knows, and it makes drawings of them.
 import { entryOf, setEntry } from '../../core/entries.ts';
 import type { Hyperlink } from '../../core/text/properties.ts';
-import type { RichText } from '../../core/text/text.ts';
-import type { Drawing } from '../../core/drawing/model.ts';
+import { isParagraph, type RichText } from '../../core/text/text.ts';
+import type { Drawing, ObjectFrame } from '../../core/drawing/model.ts';
 import { artArray, kindOf, readColor, readDrawings, readLook, type ArtHost, type ArtProps, type ArtRect, type ArtShape } from '../../core/ole/art/index.ts';
 import { bytes } from '../../core/ole/records.ts';
 import { anchorOf, marginOf } from '../doc/drawings.ts';
@@ -201,12 +201,20 @@ function drawingsOf(raw: RawShape, reader: Reader): { readonly drawing: Drawing 
     finish(made, shape) {
       const { text, props, id } = known.get(shape)!, link = linkOn(props), next = Number(props['hspNext'] ?? 0);
       if (id && (text || next)) reader.chains.push({ drawing: made.id, id, next });
+      const object = made.type === 'picture' && text ? objectIn(text) : undefined;
+      if (object) return { ...object, id: made.id, ...(made.frame && { frame: made.frame }), ...(made.type === 'picture' && { image: made.image }), ...(link && { link }) };
       if (made.type !== 'shape') return { ...made, ...(link && { link }) };
-      const { textFlow: _, text: said, ...own } = made, inside = text ?? (own.body?.fromWordArt ? said : undefined); // else it is from the DrawingML beside it, which only says that there is a text
+      const { textFlow: _, text: said, ...own } = made, inside = own.body?.fromWordArt ? said ?? text : text; // of others it is from the DrawingML beside it, which only says that there is a text
       return { ...own, ...(inside && { text: inside }), ...(link && { link }) };
     },
   });
   return { drawing, art };
+}
+
+// An embedded document that floats is a picture, whose text is that document.
+function objectIn({ blocks }: RichText): ObjectFrame | undefined {
+  const [embed, ...others] = blocks.flatMap((block) => (isParagraph(block) ? block.content.map(({ embed }) => embed) : [undefined])), drawing = embed?.type === 'drawing' ? (embed as InlineDrawing).drawing : undefined;
+  return !others.length && drawing?.type === 'object' ? drawing : undefined;
 }
 
 function placeShape(raw: RawShape, reader: Reader): InlineDrawing | undefined {

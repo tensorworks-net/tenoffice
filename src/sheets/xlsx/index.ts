@@ -11,12 +11,20 @@ const kind = (id: string, type: string, main: string, macros: boolean): Format<W
   read: async (data, options) => (await import('./open.ts')).read(await unlockOoxml(data, options?.password), options),
   write: async (workbook, options) => {
     const [{ write }, { findDiagrams }] = await Promise.all([import('./write.ts'), import('../diagrams.ts')]);
-    return lockOoxml(write(workbook, { type: main, macros, onWarning: options?.onWarning, diagram: await findDiagrams(workbook) }), options?.password);
+    return lockOoxml(
+      write(workbook, { type: main, macros, onWarning: options?.onWarning, diagram: await findDiagrams(workbook) }),
+      options?.password,
+    );
   },
   encrypts: true,
 });
-const plain = (id: string, name: string): Format<Workbook> => kind(id, `application/vnd.openxmlformats-officedocument.spreadsheetml.${name}`,
-  `application/vnd.openxmlformats-officedocument.spreadsheetml.${name}.main+xml`, false);
+const plain = (id: string, name: string): Format<Workbook> =>
+  kind(
+    id,
+    `application/vnd.openxmlformats-officedocument.spreadsheetml.${name}`,
+    `application/vnd.openxmlformats-officedocument.spreadsheetml.${name}.main+xml`,
+    false,
+  );
 const withMacros = (id: string, name: string): Format<Workbook> => kind(id, `application/vnd.ms-excel.${name}.macroEnabled.12`,
   `application/vnd.ms-excel.${name}.macroEnabled.main+xml`, true);
 

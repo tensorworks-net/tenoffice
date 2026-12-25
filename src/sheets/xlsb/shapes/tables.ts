@@ -52,7 +52,7 @@ const XML_TYPES = [
   'gDay', 'gMonthDay', 'Name', 'QName', 'NCName', 'anyURI', 'language', 'ID', 'IDREF', 'IDREFS', 'ENTITY', 'ENTITIES', 'NOTATION',
   'NMTOKEN', 'NMTOKENS', 'anyType',
 ];
-const TEXTS = '{504A1905-F514-4F6F-8877-14C23A59335A}';
+const TEXTS = '{504A1905-F514-4f6f-8877-14C23A59335A}';
 
 // How a table or a pivot table looks.
 export const styleChoice = (name: string, inside?: string): Shape =>

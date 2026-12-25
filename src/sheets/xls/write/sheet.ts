@@ -16,6 +16,7 @@ import { writeFilter, writeTables } from './filters.ts';
 import { writeSheetDrawings, type DrawingTarget } from './drawings.ts';
 import type { Kept } from './kept.ts';
 import type { Losses } from './losses.ts';
+import type { PivotWriter } from './pivots.ts';
 import { fits, writeRange, writeRanges } from './ranges.ts';
 import type { StringTable } from './strings.ts';
 import { writeFeatures, writeHeaderFooter, writePage, writeProtection, writeTab, writeView } from './view.ts';
@@ -27,6 +28,7 @@ export interface SheetTarget extends DrawingTarget {
   readonly places: (readonly [at: number, position: number])[]; // numbers that are positions, to be moved by what comes in front
   readonly tableNumber: (table: SheetTable) => number;
   readonly kept: Kept;
+  readonly pivots: PivotWriter;
   readonly headerPictures: HeaderPictureWriter;
 }
 
@@ -37,7 +39,7 @@ export const usualHeight = ({ size = 10 }: CellFont): number =>
   (size === 10 ? 12.75 : size === 11 ? 15 : Math.round(size * 1.3 * 4) / 4);
 
 export function writeSheet(target: SheetTarget, sheet: Sheet, index: number): void {
-  const { records, workbook, palette, places, styles, links, losses, tableNumber, kept, headerPictures } = target;
+  const { records, workbook, palette, places, styles, links, losses, tableNumber, kept, pivots, headerPictures } = target;
   const { out } = records;
   const { page = {}, view = {}, defaults = {}, outline = {}, merges = [], links: hyperlinks = [], code, type, id } = sheet;
   if (type === 'chartsheet') return writeChartSheet(target, sheet, index, index === (workbook.activeSheet ?? 0));
@@ -78,8 +80,8 @@ export function writeSheet(target: SheetTarget, sheet: Sheet, index: number): vo
   places.push([start + 12, columnsAt], ...blocks.map((at, i) => [start + 16 + i * 4, cellsAt + at] as const));
 
   writeSheetDrawings(target, sheet, index, () => headerPictures.writeSheet(records, page.headerFooter?.pictures ?? {}));
-  kept.write(records, 'pivots', id);
-  writeView(records, view, palette, index === (workbook.activeSheet ?? 0), false);
+  pivots.writeTables(records, sheet);
+  writeView(records, view, index === (workbook.activeSheet ?? 0), false);
   kept.write(records, 'views', id);
   if (defaults.columnWidth !== undefined) records.value(RECORD.DxGCol, Math.round(defaults.columnWidth * 256));
   const merged = parseRanges(merges.join(' ')).filter(fits);

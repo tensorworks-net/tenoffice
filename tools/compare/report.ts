@@ -2,11 +2,14 @@
 // pictures of the worst.
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { APP_OF } from '../corpus/sniff.ts';
 import { type Result, type Verdict, verdictOf } from './measure.ts';
 import { quantile } from './words.ts';
 
 // How the words are measured. A run that did it in another way is not compared with, for the same pages have other scores.
-const MEASURED = 'by the lines they stand on, and sheets with the rows and columns that LibreOffice prints';
+const LINES = 'by the lines they stand on';
+const SHEETS = `${LINES}, and sheets with the rows and columns of LibreOffice, whose digits are whole twips wide`;
+const measured = (results: readonly Result[]): string => (results.some(({ format }) => APP_OF.get(format) === 'sheets') ? SHEETS : LINES);
 
 export interface Run {
   readonly name: string;                   // when it was
@@ -16,7 +19,7 @@ export interface Run {
 
 export async function keep(directory: string, name: string, results: readonly Result[]): Promise<void> {
   await mkdir(directory, { recursive: true });
-  await writeFile(join(directory, `${name}.json`), JSON.stringify({ name, measured: MEASURED, results } satisfies Run));
+  await writeFile(join(directory, `${name}.json`), JSON.stringify({ name, measured: measured(results), results } satisfies Run));
 }
 
 // The last run with at least half of these documents in it, for others run it too, and with other formats; or the one
@@ -105,7 +108,8 @@ function troubles({ status, error, pages, expectedPages, size, text, looks = [] 
 }
 
 function changes(results: readonly Result[], before: Run): string[] {
-  if (before.measured !== MEASURED) return [`Not compared with ${before.name}: since then words are measured ${MEASURED}, which alone changes the scores`];
+  const how = measured(results);
+  if (!before.measured?.startsWith(how)) return [`Not compared with ${before.name}: since then words are measured ${how}, which alone changes the scores`];
   const both = inBoth(results, before).map(({ now, then }) => ({ now, then, by: now.score - then.score }));
   const remade = before.results.filter(({ sha256 }) => results.some((now) => now.sha256 === sha256)).length - both.length;
   const moved = both.filter(({ by }) => Math.abs(by) >= 1).sort((a, b) => a.by - b.by);

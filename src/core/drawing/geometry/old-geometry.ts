@@ -18,11 +18,13 @@ export type OldFormula = readonly [operation: string, a: OldValue, b: OldValue, 
 // And OpenDocument's: go, an arc from where the path is, by its radii, start and sweep, clockwise; shade, how light or dark the fill is.
 export type OldCommand = readonly [command: string, ...operands: OldValue[]];
 
-// With a `center`, `x` is the distance from there and `y` the angle, clockwise from the right in the units of formulas.
+// With a `center`, `x` is the distance from there and `y` the angle, clockwise from the right, `degree` of which are one degree:
+// those of formulas if it is not said.
 export interface OldHandle {
   readonly x: OldValue;
   readonly y: OldValue;
   readonly center?: readonly [x: OldValue, y: OldValue];
+  readonly degree?: number;
   readonly xRange?: readonly [OldValue, OldValue];
   readonly yRange?: readonly [OldValue, OldValue];
 }
@@ -148,9 +150,9 @@ export function customGeometry(outline: OldOutline): CustomGeometry {
   const onShape = (at: Coordinate, along: 'w' | 'h', length: number): Coordinate =>
     (at === 0 ? 0 : at === length ? (along === 'w' ? 'r' : 'b') : calculate('*/', at, along, length));
   const position = (x: OldValue, y: OldValue) => ({ x: onShape(xOf(x), 'w', width), y: onShape(yOf(y), 'h', height) });
-  const handleAt = ({ x, y, center }: OldHandle) => {
+  const handleAt = ({ x, y, center, degree = OLD_DEGREE }: OldHandle) => {
     if (!center) return position(x, y);
-    const radius = value(x), angle = toAngle(calculate, value(y));
+    const radius = value(x), angle = calculate('*/', value(y), DEGREE, degree);
     return {
       x: onShape(calculate('+-', xOf(center[0]), calculate('cos', radius, angle)), 'w', width),
       y: onShape(calculate('+-', yOf(center[1]), calculate('sin', radius, angle)), 'h', height),
@@ -186,12 +188,12 @@ function limousine({ limo, size }: OldOutline, box: { readonly width: number; re
 
 // One without limits goes everywhere: in DrawingML it could not be moved at all.
 function toHandle(
-  { x, y, center, xRange, yRange }: OldHandle, at: { readonly x: Coordinate; readonly y: Coordinate }, value: (of: OldValue) => Coordinate, box: NonNullable<OldOutline['box']>,
+  { x, y, center, degree = OLD_DEGREE, xRange, yRange }: OldHandle, at: { readonly x: Coordinate; readonly y: Coordinate }, value: (of: OldValue) => Coordinate, box: NonNullable<OldOutline['box']>,
 ): AdjustHandle {
   const range = (of: OldValue, [min, max]: readonly [OldValue, OldValue]): AdjustRange | undefined =>
     (isAdjustment(of) ? { adjust: `adj${Number(of.slice(1)) + 1}`, min: whole(value(min)), max: whole(value(max)) } : undefined);
   if (center) {
-    const radius = range(x, xRange ?? [0, Math.max(box.width, box.height)]), angle = range(y, yRange ?? [0, 360 * OLD_DEGREE]);
+    const radius = range(x, xRange ?? [0, Math.max(box.width, box.height)]), angle = range(y, yRange ?? [0, 360 * degree]);
     return { ...at, type: 'polar', ...(radius && { radius }), ...(angle && { angle }) };
   }
   const horizontal = range(x, xRange ?? [box.x - box.width, box.x + 2 * box.width]), vertical = range(y, yRange ?? [box.y - box.height, box.y + 2 * box.height]);

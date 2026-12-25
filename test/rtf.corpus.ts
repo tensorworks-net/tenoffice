@@ -119,8 +119,10 @@ function look(data: Uint8Array, document: WordDocument, path: string): void {
 // ---- all of them ----
 
 const times: { readonly ms: number; readonly size: number; readonly path: string }[] = [];
+const MOST = 16 * 60_000;                 // a job of 20 minutes is ended without a word, so this one says what it has before
 let changed = 0;
-for (const path of files) {
+for (const [i, path] of files.entries()) {
+  if (performance.now() > MOST) { console.log(`time is up after ${i} files of ${files.length}`); break; }
   const data = new Uint8Array(readFileSync(join(LAB, 'corpus', path)));
   if (values.from === 'rtf' && !isRtf(data)) continue;
   const start = performance.now();

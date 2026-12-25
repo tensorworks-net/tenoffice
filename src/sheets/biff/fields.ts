@@ -68,7 +68,8 @@ interface NumberOptions {
 }
 
 const put = (out: Writer, size: Size, value: number): Writer =>
-  (size === 'u8' ? out.u8(value) : size === 'u16' || size === 'i16' ? out.u16(value & 0xffff) : size === 'f64' ? out.f64(value) : out.u32(value >>> 0));
+  (size === 'u8' ? out.u8(value) : size === 'u16' || size === 'i16' ? out.u16(value & 0xffff)
+    : size === 'f64' ? out.f64(value) : out.u32(value >>> 0));
 
 const number = (size: Size) => (name: string, { usual, none, plus = 0, per = 1 }: NumberOptions = {}): Field => ({
   read(reader, to) {
@@ -189,7 +190,8 @@ export function flags(size: 1 | 2 | 3 | 4, ...bits: readonly Bit[]): Field {
   return {
     read(reader, to) {
       let value = 0, at = 0;
-      for (let i = 0; i < size; i++) value += reader.u8() * 2 ** (i * 8);
+      // Betas of Excel 2007 have fewer: those that came later are off
+      for (let i = 0; i < size && (!i || reader.left); i++) value += reader.u8() * 2 ** (i * 8);
       for (const one of all) {
         one.read(Math.floor(value / 2 ** at) % 2 ** one.bits, to);
         at += one.bits;

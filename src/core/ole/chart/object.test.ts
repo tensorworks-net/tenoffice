@@ -13,12 +13,17 @@ const inside = (records: RecordWriter, write: () => void): void => {
   records.record(C.End);
 };
 
+const LATER = -1;                          // when it is known
+
 // A chart of Microsoft Graph: three rows of numbers and three columns, of which the last of each is left out.
-function graph(inRows = false): Uint8Array {
+// `sheet` is where Excel says that a sheet of its own begins.
+function graph({ inRows = false, sheet = 0 } = {}): Uint8Array {
   const records = new RecordWriter();
   writeBof(records, 5);
+  if (sheet) records.record(RECORD.BoundSheet, (out) => writeShort(out.u32(sheet).u8(0).u8(2), 'Chart'));
   records.record(RECORD.Font, (out) => writeShort(out.u16(400).u16(2).u16(0x7fff).u16(700).zeros(8), 'Arial'));
   records.record(RECORD.EOF);
+  if (sheet === LATER) return graph({ inRows, sheet: records.out.length });
   writeBof(records, 0x8000);
   records.record(RECORD.Palette, (out) => { out.u16(56); for (let i = 0; i < 56; i++) out.bytes([i, i, i, 0]); });
   records.record(C.ClrtClient, (out) => out.u16(3).bytes([1, 2, 3, 0, 4, 5, 6, 0, 7, 8, 9, 0]));
@@ -68,7 +73,7 @@ test('a graph has its data from its own sheet', () => {
 });
 
 test('series of a graph may be the rows', () => {
-  expect(readChartObject(graph(true))!.chart.series.map(({ name, values }) => [name?.values, values?.values])).toEqual([
+  expect(readChartObject(graph({ inRows: true }))!.chart.series.map(({ name, values }) => [name?.values, values?.values])).toEqual([
     [['Q1'], [11, 12]], [['Q2'], [21, 22]],
   ]);
 });
@@ -80,6 +85,7 @@ test('colors of series come from the palette, those that are automatic from the 
   ]);
   expect(title(readChartObject(file))).toEqual({ rgb: '010203' });
   expect(title(readChartObject(file, { text: { theme: 'tx1' } }))).toEqual({ theme: 'tx1' });
+  expect(title(readChartObject(graph({ sheet: LATER }), { text: { theme: 'tx1' } }))).toEqual({ rgb: '010203' }); // Excel's
 });
 
 test('a chart shown larger has larger text', () => {

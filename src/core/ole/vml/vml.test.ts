@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest';
-import type { Drawing, Group, ObjectFrame, Picture, Shape } from '../../drawing/model.ts';
+import { resolveColor } from '../../color.ts';
+import type { Drawing, Fill, Group, ObjectFrame, Picture, Shape } from '../../drawing/model.ts';
 import { MediaReader, MediaWriter } from '../../drawing/ooxml/context.ts';
 import { Package } from '../../package/opc.ts';
 import { attribute, parseXml, xml } from '../../package/xml.ts';
@@ -44,6 +45,16 @@ test('fills and lines, from the shape and from the elements in it', () => {
   expect(one('<v:rect filled="f" stroked="f"/>')).toMatchObject({ fill: { type: 'none' }, line: { fill: { type: 'none' } } });
 });
 
+test('without a color there is no fill, and no line', () => { // BusinessCard2_TP10072670.dotx, whose text boxes lie over colored ones
+  expect(one('<v:rect style="width:10pt;height:10pt" fillcolor="none" strokecolor="none"/>')).toMatchObject({ fill: { type: 'none' }, line: { fill: { type: 'none' } } });
+});
+
+test('the second color of a gradient is opaque unless it says otherwise', () => { // Brochure_TP10072667.dotx
+  const fill = (more: string): Fill | undefined => (one(`<v:rect style="width:10pt;height:10pt" fillcolor="red"><v:fill type="gradient" opacity="0" color2="blue" ${more}/></v:rect>`) as Shape).fill;
+  const opacities = (own: Fill | undefined): number[] => (own?.type === 'gradient' ? own.stops.map(({ color }) => resolveColor(color)[3]) : []);
+  expect([opacities(fill('')), opacities(fill('o:opacity2="0"'))]).toEqual([[1, 0], [0, 0]]);
+});
+
 test('gradients run from top to bottom unless they are turned', () => {
   const gradient = (attributes: string) => one(`<v:rect fillcolor="red"><v:fill color2="blue" type="gradient" ${attributes}/></v:rect>`).fill;
   expect(gradient('focus="100%"')).toMatchObject({ angle: 90, stops: [{ at: 0, color: { rgb: 'FF0000' } }, { at: 1, color: { rgb: '0000FF' } }] });
@@ -79,6 +90,7 @@ test('a shape without a type brings its path', () => {
 
 test('a line through points has their box', () => {
   expect(one('<v:polyline points="10pt,20pt,30pt,20pt,30pt,60pt"/>')).toMatchObject({ frame: { width: 20, height: 40 }, geometry: { custom: { paths: [{ commands: [['moveTo', 0, 0], ['lineTo', 21600, 0], ['lineTo', 21600, 21600]] }] } } });
+  expect(one(`<v:polyline points="${'0,0,30,60,'.repeat(100_000)}"/>`)).toMatchObject({ frame: { height: 45 } }); // however many there are
 });
 
 test('text on a path is WordArt: the look of the shape is that of its letters', () => {
@@ -86,6 +98,20 @@ test('text on a path is WordArt: the look of the shape is that of its letters', 
   expect(plainText(shape.text!)).toBe('DRAFT');
   expect(shape).toMatchObject({ frame: { rotation: 315 }, fill: { type: 'none' }, body: { warp: { preset: 'textPlain' } } });
   expect(shape.text!.blocks[0]).toMatchObject({ content: [{ props: { font: { latin: 'Calibri' }, color: { rgb: 'C0C0C0', changes: [['alpha', 0.5]] } } }] });
+});
+
+test('whether letters fill their form by themselves or with the room around them', () => {
+  const body = (trim: string): unknown => one(`<v:shape type="#_x0000_t136" style="width:9pt;height:9pt"><v:textpath${trim} string="a"/></v:shape>`).body;
+  expect(body('')).toMatchObject({ fullLines: true }); // Word's watermarks
+  expect(body(' trim="t"')).not.toHaveProperty('fullLines');
+});
+
+test('depth is that of the binary drawings', () => {
+  const depth = (attributes: string): string | undefined => one(`<v:rect style="width:9pt;height:9pt"><o:extrusion ${attributes}/></v:rect>`).scene3d;
+  expect(depth('color="red"')).toBeUndefined(); // without on="t"
+  expect(depth('on="t" backdepth="1in" color="red" metal="t"')).toMatch(/legacyObliqueTopRight.*extrusionH="887400" prstMaterial="legacyMetal".*FF0000/);
+  expect(depth('on="t" type="perspective" viewpoint="-34.72222mm,34.72222mm" rotationangle="20,-10"')).toMatch(/legacyPerspectiveBottomLeft"><a:rot lat="20400000" lon="21000000"/);
+  expect(depth('on="t" skewangle="45" lightposition="-50000,0,10000"')).toMatch(/legacyObliqueBottomLeft.*dir="t"/);
 });
 
 test('text boxes: insets, direction, and HTML as Excel writes it', () => {
@@ -119,6 +145,7 @@ test('embedded objects are read, and written as they were', () => {
 test('text boxes that go on in others are parts of one text', () => {
   const box = (id: string, next = '') => `<v:shape id="${id}" type="#_x0000_t202"><v:textbox style="${next && `mso-next-textbox:#${next}`}"/></v:shape>`;
   expect(read(box('a', 'b') + box('b', 'c') + box('c')).map(({ drawing }) => (drawing as Shape).textFlow)).toEqual([{ id: 'a', part: 0 }, { id: 'a', part: 1 }, { id: 'a', part: 2 }]);
+  expect((one(box('a', 'a')) as Shape).textFlow).toBeUndefined(); // as Word writes many
 });
 
 test('horizontal rules say how wide they are', () => {

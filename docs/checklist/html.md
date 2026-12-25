@@ -22,7 +22,7 @@ and `test/word-texts.fuzz.ts --format html|markdown|text` damages files at rando
 - [x] Paragraphs, headings, quotations, preformatted text, lines across the page, line and page breaks, white space as browsers treat it
 - [x] Characters: fonts, sizes, colors, bold and so on, underlines and their styles, spacing, capitals, sub- and superscript, highlighting, language, direction
 - [x] Blocks: indents, spacing that meets, alignment, line spacing, borders, shading, keeping together. What is around several paragraphs is on each
-- [x] Lists: numbers of all kinds, start, values, reversed, signs given as text, lists in lists, items that are further in than others
+- [x] Lists: numbers of all kinds, start, values, reversed, signs given as text (`'Article 2. '`, `'第三章'`) with the number that is in them, lists in lists, items that are further in than others. Numbers look like their item
 - [x] Tables: cells over several columns and rows, widths, borders, padding, head rows, captions, tables in tables, tables beside text
 - [x] Links and the places they lead to, pictures (`data:`, of the archive, SVG), floating pictures, ruby, MathML, check boxes
 - [x] Footnotes: Word's, LibreOffice's, and those of the web (`role="doc-noteref"` or a list of notes at the end)
@@ -34,6 +34,8 @@ From other programs:
 - [x] Word: styles from its style sheet, lists by `mso-list`, tabs, fields, tracked changes, comments, notes, sections with headers and footers, page numbers
 - [x] Google Docs: the bold element around everything, lists with their levels, headings
 - [x] LibreOffice: notes, page styles, tables
+- [x] PowerPoint: the signs and numbers of its lists, which it has as text
+- [x] Google Sheets, Excel: lines around cells by the `border` of a table that has none itself, empty cells as high as others
 - [x] Copies from browsers, where each piece has all of its formatting: what a style says already is left out
 - [~] VML that Word writes for shapes: the picture for other programs is taken
 
@@ -45,7 +47,8 @@ From other programs:
 - [x] Shapes and charts painted as SVG if fonts are given, with their text also as text
 - [x] `plain`: only elements, for programs that have looks of their own; Markdown is made of this
 - [-] Comments, headers and footers, sections, content controls, how fields are computed: left out, of which the writer warns
-- [~] The number of an item with several paragraphs looks like the text around the list, not like the first of them
+- [x] A paragraph has the look that most of its text has, and the number of an item that of its first paragraph
+- [x] Borders stand out of the text, as in a document; one box around paragraphs that have the same, with what hangs out of them inside
 - [-] Text beside a table or a frame that is placed on the page stands where it is anchored
 
 ## Markdown
@@ -53,7 +56,8 @@ From other programs:
 - [x] Reading by CommonMark 0.31: all 652 examples of the specification
 - [x] GitHub's tables, task lists, strikethrough, plain addresses, footnotes, and tags that are made harmless: all 22 examples
 - [x] Front matter with title, author and so on `[r]`
-- [x] Writing: headings, emphasis, code, links, pictures, lists, quotations with lists in them, tables, notes, rules; signs in the text are escaped where they would mean something
+- [x] Writing: headings, emphasis, code, links, pictures, lists, quotations with lists in them, tables, notes, rules; signs in the text are escaped where they would mean something, also beside marks
+- [x] A table with only one row has an empty head; else its first row is the head, which every table has in Markdown
 - [x] Tables with spanning cells or blocks in them are written as HTML, which Markdown allows
 - [~] Letters and Roman numbers of lists become numbers
 - [~] Equations are written as MathML, which Markdown allows and not every reader shows. Those between dollar signs are read as text: no specification has them

@@ -119,6 +119,7 @@ export interface CellAlign {
   readonly shrink?: boolean;
   readonly rotation?: number | 'stacked';  // degrees, -90 to 90, counterclockwise is positive
   readonly indent?: number;
+  readonly padding?: number;               // points between the edges and the text, as OpenDocument has it. Absent: what is usual
   readonly readingOrder?: 'context' | 'ltr' | 'rtl';
   readonly justifyLastLine?: boolean;
 }
@@ -458,6 +459,7 @@ export interface PivotField {
   readonly sortBy?: number;                // the place in `dataFields` of the totals they are sorted by
   readonly hidden?: readonly PivotValue[];
   readonly hidesNew?: boolean;
+  readonly sliced?: boolean;               // a slicer filters it: the hidden items count even if the field is in none of the lists
   readonly selected?: PivotValue;          // as a page field: the only item that is counted
   readonly collapsed?: readonly PivotValue[];
   readonly captions?: readonly (readonly [item: PivotValue, caption: string])[];
@@ -493,10 +495,12 @@ export interface PivotOptions {
   readonly merged?: boolean;               // items are cells merged over all that they are for
   readonly headers?: false;                // the captions of the fields
   readonly dataLayout?: 'outline' | 'tabular'; // of the names of the data, where they stand like items of a field of rows
+  readonly valuesRow?: boolean;            // there is a row for their caption even if they are all there is in the columns
   readonly pageWrap?: number;              // so many page fields under each other, then a new column begins
   readonly pagesAcross?: boolean;          // or beside each other, then a new row
   readonly hiddenCount?: boolean;          // totals are of the hidden items too
   readonly listOrder?: false;              // months and weekdays are sorted as any text
+  readonly fitsColumns?: boolean;          // columns get as wide as what is in them whenever it is refreshed
 }
 // Where its numbers are, and what each of their rows and columns is of.
 export interface PivotBody {
@@ -516,6 +520,7 @@ export interface PivotLine {
 export interface PivotCache {
   readonly source?: string;                // a range or a table's name
   readonly fields: readonly PivotCacheField[];
+  readonly calculated?: readonly PivotCalculatedItem[]; // in the order they are worked out
   readonly xml?: string;
   readonly records?: string;               // XML
 }
@@ -527,8 +532,15 @@ export interface PivotCacheField {
   readonly formula?: string;               // it is worked out from the sums of other fields
   readonly group?: PivotGroup;
 }
+// An item that is not in the data: a formula with others of its field, 'Fruit[Apple] + Fruit[Pear]'.
+export interface PivotCalculatedItem {
+  readonly field: number;
+  readonly item: PivotValue;
+  readonly formula: string;
+}
 export type PivotGroup = { readonly of: number } & ( // a field, or itself
-  | { readonly by: 'seconds' | 'minutes' | 'hours' | 'days' | 'months' | 'quarters' | 'years' | 'numbers'; readonly start?: number; readonly end?: number; readonly step?: number }
+  | { readonly by: 'seconds' | 'minutes' | 'hours' | 'days' | 'months' | 'quarters' | 'years' | 'numbers'; readonly start?: number; readonly end?: number; readonly step?: number;
+      readonly span?: readonly [start: number, end: number] } // where the groups began and ended when they were made: without a start or an end, where the data does
   | { readonly by: 'items'; readonly items: readonly number[] }); // for each item of the other field its place in `items`
 
 export interface ExternalBook {

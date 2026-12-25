@@ -182,15 +182,19 @@ export function gridOf({ cells = [], rows = [], columns = [] }: GridData): Grid 
 // Makes a grid from what a file says. Things may come in any order; in order is quickest.
 export class GridBuilder {
   readonly #chunks = new Map<number, { readonly columns: number[]; readonly cells: Column[] }>();
+  #last = { key: -1, columns: [] as number[], cells: [] as Column[] }; // the chunk that was asked for before
   #rows: Stretch<RowInfo>[] = [];
   #columns: Stretch<ColumnInfo>[] = [];
 
   cell(row: number, column: number, cell: Cell): void {
     if (row >= MAX_ROWS || column >= MAX_COLUMNS || isBlank(cell)) return;
     const key = Math.floor(row / CHUNK);
-    let chunk = this.#chunks.get(key);
-    if (!chunk) this.#chunks.set(key, (chunk = { columns: [], cells: [] }));
-    chunk.cells[columnFor(chunk.columns, chunk.cells, column)]!.put(row % CHUNK, cell);
+    if (key !== this.#last.key) {
+      this.#last = { key, ...(this.#chunks.get(key) ?? { columns: [], cells: [] }) };
+      this.#chunks.set(key, this.#last);
+    }
+    const { columns, cells } = this.#last;
+    cells[columnFor(columns, cells, column)]!.put(row % CHUNK, cell);
   }
 
   has(row: number, column: number): boolean {

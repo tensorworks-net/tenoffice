@@ -1,15 +1,31 @@
 # Showing sheets
 
 `src/sheets/layout`. Measured against ECMA-376 part 1 §18 for what files can say, against Excel's behavior as it is known for how it
-looks, and against LibreOffice's pages (`tools/compare/run.ts sheets`). `test/sheets-rendering.corpus.ts` shows, scrolls, probes and prints
+looks, against pictures that Excel itself left in files (below), and against LibreOffice's pages (`tools/compare/run.ts sheets`). `test/sheets-rendering.corpus.ts` shows, scrolls, probes and prints
 the sheets of the corpus.
+
+## What Excel itself says
+
+Workbooks embedded in documents have a picture beside them that Excel painted, and old files have one as their thumbnail. These, the
+heights and widths that Excel saved, and the scales it saved for sheets fitted to a page are the only measures here that come from Excel.
+
+- 16 pictures of embedded sheets and 10 thumbnails were looked at beside ours: cells, borders, wrapping, tables, filter buttons, notes and
+  icons are nearly the same
+- The sizes of headings follow what was measured in 96 thumbnails. In these, baselines are at the same pixel as ours (Calibri 11, Arial 10,
+  Verdana 10), 440 rows are as high, and in 71 all columns are as wide. The others are from another resolution or in a default font that
+  another one stands in for
+- Scales of fitted sheets: ours are the ones that Excel saved in 130 of 307 sheets, within 1 % in 180
+- Automatic heights: 85 of 133 combinations of font, size and weight are right. Most of the others are in fonts that are not here
+- [~] Excel cuts a height of 14.45 points to 19 pixels; here it stays as it is, for a sheet to be as long at every zoom
 
 ## Where Excel and LibreOffice differ, and this follows Excel
 
 A comparison with LibreOffice's pages finds these again and again. They are meant to be so.
 
-- **Column widths on paper.** Excel counts widths in digits of the default font on the screen, whole pixels, and prints the same number of
-  digits in the font's true width: a default column in Calibri 11 is 0.71 in on paper. LibreOffice prints the width of the screen, 0.67 in
+- **Column widths on paper.** Excel counts widths in digits of the default font on the screen, whole pixels, and prints as many digits of
+  whole dots of a printer: a default column in Calibri 11 is 0.72 in on paper. In LibreOffice a digit takes whole twips, and a column without a
+  width is 5 pixels wider than its digits: 0.67 in. The comparison uses LibreOffice's (`asInLibreOffice`)
+- **Row heights on paper.** Excel's rows shrink with the default font, by 3 % in Calibri 11 and Arial 10; LibreOffice's are those of the file
 - **Row heights in the file** hold even if `customHeight` is not set. LibreOffice measures such rows again
 - **A sheet without `defaultRowHeight`** has rows as high as its default font needs. LibreOffice takes 12.8 pt
 - **`showZeros="0"`** holds in print too; **`applyFill`, `applyAlignment`…** say nothing about whether the cell's own format counts
@@ -23,7 +39,13 @@ OpenDocument files are shown by the rules of OpenDocument (`Workbook.dialect`), 
 file, a line break shows without wrapping, `TRUE` is 1 in conditions, the thinnest line has no gaps, the lines around merged cells are those of
 the first of them, a sheet can say that it is not to be printed (if all do, all are), and empty cells that look alike for 84 rows or more are how
 the rest of a column is, and are not printed for their own sake (`empty-cells.ts`). Where a sheet is fitted to pages, the areas of its header and
-footer shrink with it. Row heights are those in the file here too.
+footer shrink with it.
+
+- [x] Heights of rows in OpenDocument (`cell-rules.ts`): the file's hold for rows set by hand only. All others are measured as LibreOffice does:
+  a line of 1.18 of the letters' size, at least 12.8 pt for a row without text; the letters of cells that are not there count; a height
+  that takes as many pixels as before stays. In 57 of 71 files compared the rows agree to 0.15 % over a page
+- [x] Room around the text (`CellAlign.padding`), which makes rows higher too
+- [~] In 13 of the 71 files rows still differ by 0.2 to 7 % over a page, each for a reason of its own that was not found
 
 ## Geometry (`axis.ts`, `geometry.ts`, `sizes.ts`, `heights.ts`)
 
@@ -36,7 +58,7 @@ footer shrink with it. Row heights are those in the file here too.
 - [x] AutoFit of rows and columns. Merged cells do not count, as in Excel
 - [x] Sheets from right to left; columns twice as wide while formulas are shown
 - [x] Zoom: scenes are in points of the sheet, and `pixel` keeps lines sharp at any size of a pixel
-- [ ] Phonetic text (furigana) above cells: neither shown nor counted in heights
+- [x] Rows that are hidden unless the sheet says otherwise (`zeroHeight`), from xlsx, xlsb and xls
 
 ## Cells (`cells.ts`, `matrix.ts`, `cell-*.ts`, `place.ts`, `line.ts`, `block.ts`, `stacked.ts`)
 
@@ -65,7 +87,11 @@ footer shrink with it. Row heights are those in the file here too.
 - [~] Pivot tables whose definition is missing or damaged have only a heading and a body
 - [x] Built-in cell styles come from the file; the usual style lies under tables, the cell's own format over them
 - [x] Checkboxes in cells: painted, found under the pointer
-- [ ] Pictures in cells (`IMAGE()`, "Place in Cell"), data types with icons: `#VALUE!` or the text
+- [x] Pictures in cells (`IMAGE()`, "Place in Cell"): fitted, filling, at their own or a given size (`cell-pictures.ts`)
+- [ ] Data types with icons: only the text
+- [~] Phonetic text above cells that show it (`phonetics.ts`): its script and alignment, counted in heights; not in turned text.
+  The font that files name for it is lost in reading, so its letters have half the size of the text. In the two workbooks out of 10,114 that
+  show any (`cellformat_import_xml_11.xlsx`, `_12.xlsx`) this is too large, and the readings are cut off
 
 ## Conditional formats (`conditions/`)
 
@@ -94,13 +120,18 @@ footer shrink with it. Row heights are those in the file here too.
   linked cell goes before the state in the file. In today's flat looks, whatever `noThreeD` says
 - [x] Option buttons: the one of a group is on whose number is in the linked cell
 - [x] ActiveX controls and embedded objects as they looked last, by the picture in the file
-- [ ] Controls in groups: not painted, for the model has no settings for them
-- [ ] Slicers and timelines: nothing is painted. The model keeps their XML
+- [ ] Controls in groups are painted as the shapes they are, without their state: the model has no settings for them. 8 of 10,114 workbooks have
+  any
+- [x] Slicers of tables and pivot tables, and timelines (`slicers/`): caption, buttons with their states, columns, scroll bar, the built-in
+  styles and those of the workbook
 
 ## In a window (`panes.ts`, `tiles.ts`, `headings.ts`, `hit.ts`, `navigate.ts`, `tooltips.ts`)
 
 - [x] Frozen panes, split ones, both from right to left as well; where to scroll for a cell; scrolling by points
-- [x] Tiles of 32 rows by 8 columns that keep their very scene while nothing in them changes, so that a picture of them can be kept
+- [x] Tiles of 16 rows by 8 columns that keep their very scene while nothing in them changes, so that a picture of them can be kept. `ahead`
+  paints those around the window one by one, for the time that is left in a frame
+- [x] Lines are whole pixels thick and on whole pixels at any zoom and resolution, from tile to tile without gaps: looked at from 25 % to
+  400 %, with 1.33, 1.5 and 2 pixels to a point, frozen, from right to left, with hidden rows and outlines
 - [x] Headings with their states, outline symbols and buttons of the levels, all as scenes of their own
 - [x] What is at a point: cell, link, note, filter button, list, checkbox, fill handle, edge of the selection, drawing, heading, the line
   between two, corner, outline, level, divider
@@ -118,6 +149,7 @@ footer shrink with it. Row heights are those in the file here too.
 - [~] `&Z` gives nothing: the environment knows a name, but no path
 - [x] Notes at the end of the sheet, or where they show
 - [x] Sheets that are charts; links in PDF
+- [x] In a PDF the cells are a table with rows, heads and merged cells, which goes on over pages; what is repeated is no content (`tags.ts`)
 - [x] Sheets that are not to be printed, unless they are asked for or there are no others
 - [-] Dialog and macro sheets are not printed
 - [x] Without a print area (`contents.ts`): up to the last cell that shows something, also what text, merged cells and drawings reach. Pages
@@ -134,3 +166,9 @@ Processor time on the build server, for a window of 1920 × 1080 with 54 rows by
 - [x] Scrolling in tiles: 2.4 ms a frame
 - [~] Painting the whole window anew: 5.8 ms if its text was seen before, 7 ms with new numbers and text, 13 ms if some of it is wrapped too.
   The aim was 5 ms
+- [x] Real workbooks, window of 1440 × 810, scrolled by three rows a frame: half of 290 sheets have no frame above 7 ms, and half of the median
+  frames take 0.7 ms or less. The same screen again takes 1 to 5 ms in the slowest four
+- [x] What comes next is painted ahead between frames (`SheetTiles.ahead`): with 8 ms for it after each frame the worst one falls from 67 to 10 ms
+  in one of the slowest workbooks, 81 to 18 in another, and only 29 to 24 in a third
+- [~] The first screen: half within 91 ms, 95 % within 936 ms, measured while the server was busy. The slowest took 240 to 680 ms when run
+  alone, nearly all of it for laying out text that was not seen before

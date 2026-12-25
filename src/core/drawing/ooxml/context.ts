@@ -44,9 +44,8 @@ export const forPart = <C extends ReadContext | WriteContext>(context: C, source
 export class MediaReader {
   readonly media: Record<string, Media> = {};
   readonly #package: Package;
-  readonly #ids = new Map<string, string>();
-
   readonly #anchor: (part: string) => string | undefined;
+  readonly #ids = new Map<string, string>();
 
   // `anchor` gives what the document calls a part that is no medium, such as a slide that a diagram has a link to.
   constructor(source: Package, anchor: (part: string) => string | undefined = () => undefined) {

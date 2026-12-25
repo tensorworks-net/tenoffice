@@ -1,18 +1,36 @@
 // The old formats know no themes: what a shape has from its style is laid into it before it is written.
-import type { Color } from '../../color.ts';
+import { resolveColor, toHex, type Color, type ColorContext, type ThemeColorName } from '../../color.ts';
 import type { Drawing, ShapeLook } from '../../drawing/model.ts';
 import { themeFill } from '../../drawing/paint/look.ts';
 import type { Theme } from '../../drawing/theme.ts';
 
-// The same with `color` wherever the theme leaves open which it is ('phClr').
-export function withColor<T>(value: T, color: Color | undefined): T {
-  if (!color || typeof value !== 'object' || value === null) return value;
-  if (Array.isArray(value)) return value.map((each: unknown) => withColor(each, color)) as T;
-  if ('theme' in value && value.theme === 'phClr') {
-    const changes = [...(color.changes ?? []), ...('changes' in value && Array.isArray(value.changes) ? value.changes : [])];
-    return { ...color, ...(changes.length && { changes }) } as T;
-  }
-  return Object.fromEntries(Object.entries(value).map(([key, each]) => [key, withColor(each, color)])) as T;
+type SchemeColor = Color & { readonly theme: ThemeColorName };
+
+// The same with other colors in the place of those that a theme gives.
+function replaced<T>(value: T, by: (color: SchemeColor) => Color): T {
+  if (typeof value !== 'object' || value === null || ArrayBuffer.isView(value)) return value;
+  if (Array.isArray(value)) return value.map((each: unknown) => replaced(each, by)) as T;
+  if ('theme' in value && typeof value.theme === 'string') return by(value as unknown as SchemeColor) as T;
+  return Object.fromEntries(Object.entries(value).map(([key, each]) => [key, replaced(each, by)])) as T;
+}
+
+const OPEN = 'phClr';                      // the theme leaves open which it is
+
+export const withColor = <T>(value: T, color: Color | undefined): T => (!color ? value : replaced(value, (own) => {
+  const changes = [...(color.changes ?? []), ...(own.changes ?? [])];
+  return own.theme !== OPEN ? own : { ...color, ...(changes.length && { changes }) };
+}));
+
+// With all in it that the theme says, for a file that has none. The style stays for those who change the shape.
+export function withoutTheme(drawing: Drawing, theme: Theme, colors: ColorContext): Drawing {
+  const plain = (one: Drawing): Drawing => {
+    if (one.type === 'group') return { ...one, children: one.children.map(plain) };
+    return one.type === 'shape' || one.type === 'picture' ? { ...withoutStyle(one, theme), ...(one.style && { style: one.style }) } : one;
+  };
+  return replaced(plain(drawing), (own) => {
+    const rgba = resolveColor(own, colors);
+    return own.theme === OPEN ? own : { rgb: toHex(rgba), ...(rgba[3] < 1 && { changes: [['alpha', rgba[3]]] }) };
+  });
 }
 
 export function withoutStyle<D extends Drawing>(drawing: D, theme: Theme): D {

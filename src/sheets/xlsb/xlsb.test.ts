@@ -208,19 +208,29 @@ test('sheets that are no worksheets, and macros', async () => {
 });
 
 const DEFINITION =
-  '<x:pivotCacheDefinition refreshedDate="45000.5" recordCount="2"><x:cacheSource type="worksheet"><x:worksheetSource ref="A1:C3" sheet="One"/></x:cacheSource><x:cacheFields>'
-    + '<x:cacheField name="Name" numFmtId="0"><x:sharedItems count="2"><x:s v="a"/><x:s v="b &amp; c"/></x:sharedItems></x:cacheField>'
-    + '<x:cacheField name="On" numFmtId="14"><x:sharedItems containsSemiMixedTypes="0" containsNonDate="0" containsDate="1" containsString="0" minDate="2024-01-02T00:00:00" maxDate="2024-01-03T06:00:00"/></x:cacheField>'
-    + '<x:cacheField name="Unit price" numFmtId="0"><x:sharedItems containsSemiMixedTypes="0" containsString="0" containsNumber="1" minValue="1.5" maxValue="2"/></x:cacheField>'
-    + '<x:cacheField name="Twice" numFmtId="0" formula="\'Unit price\'*2+Name" databaseField="0"/></x:cacheFields></x:pivotCacheDefinition>';
-const ROWS = '<x:r><x:x v="0"/><x:d v="2024-01-02T00:00:00"/><x:n v="1.5"/></x:r><x:r><x:x v="1"/><x:m/><x:n v="2"/></x:r>';
+  '<x:pivotCacheDefinition refreshedDate="45000.5" recordCount="2"><x:cacheSource type="worksheet">'
+    + '<x:worksheetSource ref="A1:C3" sheet="One"/></x:cacheSource><x:cacheFields>'
+    + '<x:cacheField name="Name" numFmtId="0"><x:sharedItems count="2"><x:s v="a"/>'
+    + '<x:s v="b &amp; c"/></x:sharedItems></x:cacheField>'
+    + '<x:cacheField name="On" numFmtId="14"><x:sharedItems containsSemiMixedTypes="0" containsNonDate="0" containsDate="1"'
+    + ' containsString="0" minDate="2024-01-02T00:00:00" maxDate="2024-01-03T06:00:00"/></x:cacheField>'
+    + '<x:cacheField name="Unit price" numFmtId="0"><x:sharedItems containsSemiMixedTypes="0" containsString="0"'
+    + ' containsNumber="1" minValue="1.5" maxValue="2"/></x:cacheField>'
+    + '<x:cacheField name="Twice" numFmtId="0" formula="\'Unit price\'*2+Name" databaseField="0"/>'
+    + '</x:cacheFields></x:pivotCacheDefinition>';
+const ROWS = '<x:r><x:x v="0"/><x:d v="2024-01-02T00:00:00"/><x:n v="1.5"/></x:r>'
+  + '<x:r><x:x v="1"/><x:m/><x:n v="2"/></x:r>';
 
 test('the data of a pivot table, with a field that is calculated', async () => {
-  const records =
-    `<pivotCacheRecords xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:x="http://schemas.openxmlformats.org/spreadsheetml/2006/main" count="2">${ROWS}</pivotCacheRecords>`;
+  const fields = [
+    { name: 'Name', items: ['a', 'b & c'] }, { name: 'On', number: 'm/d/yyyy' }, { name: 'Unit price' },
+    { name: 'Twice', formula: "'Unit price'*2+Name" },
+  ];
+  const main = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
+  const records = `<pivotCacheRecords xmlns="${main}" xmlns:x="${main}" count="2">${ROWS}</pivotCacheRecords>`;
   const {
     pivotCaches: { 1: cache } = {},
-  } = await again(book(() => {}, {}, { pivotCaches: { 1: { fields: [], xml: DEFINITION, records } } }));
+  } = await again(book(() => {}, {}, { pivotCaches: { 1: { source: 'One!A1:C3', fields, xml: DEFINITION, records } } }));
   for (const part of DEFINITION.match(/<x:(?:s|sharedItems|worksheetSource) [^>]*>/g)!) {
     expect(cache!.xml).toContain(part.split(' ')[0]);
   }
@@ -242,6 +252,23 @@ test('the length of a record takes as many bytes as it needs', () => {
     records.move(), records.type, records.end - records.at, records.move(), records.type, records.end - records.at,
     records.move(),
   ]).toEqual([true, 1, 0, true, 700, 300, false]);
+});
+
+test('betas of Excel 2007 have a zero in front of the number of a sheet, and fewer flags of the calculation', async () => {
+  const file = Package.read(await xlsb.write!(book((grid) => grid.cell(0, 0, { value: 3, formula: 'Two!A1' })), strict));
+  const part = '/xl/workbook.bin', records = new Records(file.data(part)!), out = new RecordWriter();
+  while (records.move()) {
+    const data = records.data.slice(records.at, records.end);
+    out.record(records.type, (to) => {
+      if (records.type === RECORD.BundleSh) to.bytes(data.subarray(0, 4)).u32(0).bytes(data.subarray(4));
+      else if (records.type === 157) to.bytes(data.subarray(0, -1));
+      else to.bytes(data);
+    });
+  }
+  file.set(part, file.type(part), out.out.copy());
+  const { sheets } = await xlsb.read!(file.write(), strict);
+  expect(sheets.map(({ name }) => name)).toEqual(['One', 'Two']);
+  expect(sheets[0]!.grid.cell(0, 0)).toMatchObject({ value: 3, formula: 'Two!A1' });
 });
 
 test('any damage is a refusal or a warning', async () => {

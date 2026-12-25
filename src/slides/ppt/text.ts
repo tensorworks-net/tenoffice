@@ -6,8 +6,9 @@ import { entryOf } from '../../core/entries.ts';
 import { Reader } from '../../core/image/reader.ts';
 import { readUtf16, type OleRecord } from '../../core/ole/records.ts';
 import type { CharacterProps, Hyperlink, ParagraphProps } from '../../core/text/properties.ts';
-import { embedded, paragraph, richText, run, type Inline, type Paragraph, type RichText } from '../../core/text/text.ts';
+import { embedded, paragraph, richText, type Inline, type Paragraph, type RichText } from '../../core/text/text.ts';
 import { decodeText } from '../../core/package/codepage.ts';
+import { add } from './merge.ts';
 import { points, T } from './names.ts';
 import { DEFAULT_SCHEME, type Scheme } from './scheme.ts';
 import { guarded, LEVELS } from './styles.ts';
@@ -46,18 +47,28 @@ const BREAKS: Readonly<Record<string, string>> = { '\x0b': '\v', '\t': '\t' };
 const readBytes = (data: Uint8Array): string => (data.some((byte) => byte >= 0x80 && byte < 0xa0) ? decodeText(data, 1252) : String.fromCharCode(...data.length < 5000 ? data : [])
   || Array.from(data, (byte) => String.fromCharCode(byte)).join(''));
 
+// Whether a text has anything beside marks for what the page says.
+export function saysMore(list: readonly OleRecord[]): boolean {
+  const characters = charactersOf(list), marks = readMarks(list);
+  return characters.split('').some((character, i) => character.trim() !== '' && !marks.has(i));
+}
+
+function charactersOf(list: readonly OleRecord[]): string {
+  let characters = '';
+  for (const { type, data } of list) {
+    if (type === T.TextChars) characters = utf16(data);
+    else if (type === T.TextBytes) characters = readBytes(data);
+  }
+  return characters;
+}
+
 // What the runs of a style say from a character on.
 interface Span<P> { readonly end: number; readonly value: P }
 
 export function readBody(list: readonly OleRecord[], context: TextContext): Body | undefined {
   const header = list.find(({ type }) => type === T.TextHeader);
   if (!header) return undefined;
-  const kind = header.data[0] ?? 0;
-  let characters = '';
-  for (const { type, data } of list) {
-    if (type === T.TextChars) characters = utf16(data);
-    else if (type === T.TextBytes) characters = readBytes(data);
-  }
+  const kind = header.data[0] ?? 0, characters = charactersOf(list);
   const { paragraphs, runs } = readRuns(list, characters.length + 1, context);
   const languages = readLanguages(list, characters.length + 1), marks = readMarks(list), links = readLinks(list, context);
   const nine = spread(runs, ({ run9 }) => run9, context.nine, (reader) => {
@@ -101,10 +112,7 @@ export function readBody(list: readonly OleRecord[], context: TextContext): Body
     if (typeof shown === 'object') content.push(embedded(shown, props));
     else {
       const plain = shown ?? text.replace(/[\x00-\x1f]/g, (character) => entryOf(BREAKS, character) ?? '');
-      const last = content.at(-1);
-      if (!plain) continue;
-      if (last?.text !== undefined && JSON.stringify(last.props) === JSON.stringify(props)) content[content.length - 1] = run(last.text + plain, props);
-      else content.push(run(plain, props));
+      if (plain) add(content, plain, props);
     }
   }
   finish(characters.length);

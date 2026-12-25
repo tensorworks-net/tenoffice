@@ -52,7 +52,8 @@ const richOf = ({ source }: CellView): RichText | undefined => (isRichText(sourc
 // Whether there are lines in a cell that is not wrapped.
 const keepsBreaks = ({ value, source }: CellView, options: LineOptions): boolean =>
   options.keepsBreaks === true && (isRichText(source) ? source.blocks.length > 1 : isWord(value) && /[\r\n]/.test(value));
-const joined = memoRich((text) => ({ blocks: [{ type: 'paragraph', props: {}, content: text.blocks.flatMap((block) => ('content' in block ? block.content : [])) }] }));
+const joined = memoRich(({ blocks }) =>
+  ({ blocks: [{ type: 'paragraph', props: {}, content: blocks.flatMap((block) => ('content' in block ? block.content : [])) }] }));
 
 function memoRich(make: (text: RichText) => RichText): (text: RichText) => RichText {
   const known = new WeakMap<RichText, RichText>();
@@ -73,7 +74,7 @@ function blockOf(text: string | RichText, look: Look, looks: Looks, options: Blo
   if (known.size > MOST_BLOCKS) known.clear();
   let sizes = known.get(text);
   if (!sizes) known.set(text, (sizes = new Map()));
-  const key = `${options.width}|${options.wrap}|${options.align}|${options.justifyLast}`;
+  const key = `${options.width}|${options.wrap}|${options.align}|${options.justifyLast}|${options.sounds ?? ''}`;
   let block = sizes.get(key);
   if (!block) sizes.set(key, (block = textBlock(text, look, looks, options)));
   return block;
@@ -81,23 +82,24 @@ function blockOf(text: string | RichText, look: Look, looks: Looks, options: Blo
 
 // What the cell shows, as wide as it is, or broken into lines of a width. `room` is what a number has to fit into.
 function contentOf(cell: CellView, look: Look, looks: Looks, align: Side | Spread, width: number, room: number, options: LineOptions): Content | undefined {
-  const { value } = cell, rich = richOf(cell);
+  const { value, sounds } = cell, rich = richOf(cell), above = sounds !== undefined && { sounds };
   if (value === undefined || value === '') return undefined;
   const keeps = !look.wrap && keepsBreaks(cell, options);
-  if (isWord(value) && (look.wrap || rich || keeps)) {
+  if (isWord(value) && (look.wrap || rich || keeps || above)) {
     const shown = rich ? undefined : lineOf(value, look, looks, options), text = rich ?? shown!.shown.text;
-    if (look.wrap && (rich || shown!.width > width || /[\r\n]/.test(text as string) || align === 'distributed')) {
+    const more = { ...(shown?.paint && { paint: shown.paint }), ...above };
+    if (look.wrap && (rich || above || shown!.width > width || /[\r\n]/.test(text as string) || align === 'distributed')) {
       const justifyLast = align === 'distributed' || (align === 'justify' && look.format.align?.justifyLastLine === true);
-      const block = blockOf(text, look, looks, { width: Math.max(width, 1), align, ...(justifyLast && { justifyLast }), ...(shown?.paint && { paint: shown.paint }) });
+      const block = blockOf(text, look, looks, { width: Math.max(width, 1), align, ...(justifyLast && { justifyLast }), ...more });
       return { block, look, width: look.rotation === 0 || align !== 'left' ? width : block.width, height: block.height };
     }
     if (keeps) {
-      const paint = shown?.paint && { paint: shown.paint }, natural = blockOf(text, look, looks, { ...paint });
-      const block = align === 'left' ? natural : blockOf(text, look, looks, { width: natural.width, wrap: false, align, ...paint });
+      const natural = blockOf(text, look, looks, more);
+      const block = align === 'left' ? natural : blockOf(text, look, looks, { width: natural.width, wrap: false, align, ...more });
       return { block, look, width: natural.width, height: block.height };
     }
-    if (rich) {
-      const block = blockOf(joined(rich), look, looks, {});
+    if (rich || above) {
+      const block = blockOf(rich ? joined(rich) : text, look, looks, more);
       return { block, look, width: block.width, height: block.height };
     }
   }
@@ -121,17 +123,17 @@ function draw(content: Content, looks: Looks, x: number, y: number, room: number
 
 // The text of a cell in its box, which for merged cells is all of theirs.
 export function placeText(cell: CellView, box: Rect, looks: Looks, options: LineOptions = {}): PlacedText | undefined {
-  const { value } = cell, { padding } = looks, side = sideOf(cell);
+  const { value } = cell, side = sideOf(cell);
   let { look } = cell;
   const icon = cell.conditions?.icon && side === 'left' ? iconSize(look) + PIXEL : 0;
-  // Two pixels before the text, and three after it, one of which has the line of the grid.
-  const left = padding + icon + (side === 'left' ? look.indent : 0), right = padding + PIXEL + (side === 'right' ? look.indent : 0);
+  const left = look.room.before + icon + (side === 'left' ? look.indent : 0), right = look.room.after + (side === 'right' ? look.indent : 0);
   const { rotation } = look;
   if (rotation === 'stacked') return placeStacked(cell, box, looks, side, left, right, options);
   if (rotation !== 0) return placeTurned(cell, rotation, box, looks, side, options);
 
   const room = Math.max(0, box.width - left - right);
-  let content = contentOf(cell, look, looks, acrossText(look, side), room, Math.max(0, box.width - 2 * PIXEL - (side === 'center' ? 0 : look.indent)), options);
+  const roomOfNumber = Math.max(0, looks.rules.forNumber(box.width) - (side === 'center' ? 0 : look.indent));
+  let content = contentOf(cell, look, looks, acrossText(look, side), room, roomOfNumber, options);
   if (!content) return undefined;
   if (look.shrink && content.width > room && room > 0) {
     look = smaller(look, looks, room / content.width);
@@ -152,11 +154,11 @@ export function placeText(cell: CellView, box: Rect, looks: Looks, options: Line
 }
 
 // How far down in a box something of a height begins. What is higher than its cell shows its beginning.
-function topOf({ vertical }: Look, room: number, height: number): number {
-  const spare = room - height;
-  if (vertical === 'bottom') return spare;
+function topOf({ vertical, room: { above } }: Look, whole: number, height: number): number {
+  const spare = whole - height;
+  if (vertical === 'bottom') return spare - above;
   if (vertical === 'center') return Math.round(spare / 2 / PIXEL) * PIXEL;
-  return 0;
+  return above;
 }
 
 // Several lines with room between them, so that they fill a height.
@@ -236,25 +238,29 @@ const mostLines = (text: string, look: Look, { fonts }: Looks, room: number): nu
 // The height that a row needs for one of its cells, whose column is so wide. Not told exactly if it is no more than `known`.
 export function neededHeight(cell: CellView, width: number, looks: Looks, options: LineOptions = {}, known = 0): number {
   const { look, value } = cell, { rotation } = look;
-  if (value === undefined || value === '' || (!look.wrap && rotation === 0 && !richOf(cell) && !keepsBreaks(cell, options))) return look.line.height;
-  const side = sideOf(cell), room = Math.max(1, width - 2 * looks.padding - PIXEL - (side === 'center' ? 0 : look.indent));
-  if (rotation === 'stacked') return stackedText(lineOf(value, look, looks, options).shown.text, look, looks, Infinity).height;
-  if (rotation === 0 && isWord(value) && !richOf(cell)) {
-    const most = mostLines(value, look, looks, room) * look.line.height;
-    if (most <= Math.max(known, look.line.height)) return most;
+  const isPlain = !richOf(cell) && !cell.sounds, isLine = isPlain && !look.wrap && rotation === 0 && !keepsBreaks(cell, options);
+  const { rules } = looks, { room: around } = look, single = rules.single(look.text.size, look.line.height, around);
+  if (value === undefined || value === '' || isLine) return single;
+  const side = sideOf(cell), room = Math.max(1, width - around.before - around.after - (side === 'center' ? 0 : look.indent));
+  if (rotation === 'stacked') {
+    return rules.several(stackedText(lineOf(value, look, looks, options).shown.text, look, looks, Infinity).height, around);
   }
-  const content = rotation === 0 ? contentOf(cell, look, looks, acrossText(look, side), room, Infinity, options) : contentOf(cell, look, looks, 'left', Infinity, Infinity, options);
-  if (!content) return look.line.height;
-  if (rotation === 0) return content.height;
-  const sin = Math.sin(Math.abs(rotation) * RADIANS);
-  return Math.ceil((content.width * sin + content.height * Math.cos(rotation * RADIANS) + 2 * PIXEL) / PIXEL) * PIXEL;
+  if (rotation === 0 && isWord(value) && isPlain) {
+    const count = mostLines(value, look, looks, room), most = count === 1 ? single : rules.several(count * look.line.height, around);
+    if (most <= Math.max(known, single)) return most;
+  }
+  const content = rotation === 0 ? contentOf(cell, look, looks, acrossText(look, side), room, Infinity, options)
+    : contentOf(cell, look, looks, 'left', Infinity, Infinity, options);
+  if (!content) return single;
+  if (rotation === 0) return isPlain && ('line' in content || content.block.lines.length === 1) ? single : rules.several(content.height, around);
+  return rules.turned(content.width * Math.sin(Math.abs(rotation) * RADIANS) + content.height * Math.cos(rotation * RADIANS), around);
 }
 
 // The width that a column needs for one of its cells: what "AutoFit" sets.
 export function neededWidth(cell: CellView, looks: Looks, options: LineOptions = {}): number {
   const { look, value } = cell, { rotation } = look;
   if (value === undefined || value === '') return 0;
-  const sides = 2 * looks.padding + PIXEL + look.indent + (cell.conditions?.icon ? iconSize(look) : 0), rich = richOf(cell);
+  const sides = look.room.before + look.room.after + look.indent + (cell.conditions?.icon ? iconSize(look) : 0), rich = richOf(cell);
   if (rotation === 'stacked') return sides + stackedText(lineOf(value, look, looks, options).shown.text, look, looks, Infinity).width;
   const broken = rich ?? (isWord(value) && (look.wrap || options.keepsBreaks) && /[\r\n]/.test(value) ? value : undefined);
   const size = broken ? blockOf(broken, look, looks, {}) : { width: lineOf(value, look, looks, options).width, height: look.line.height };

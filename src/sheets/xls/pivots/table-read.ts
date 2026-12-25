@@ -1,9 +1,9 @@
 // The records of pivot tables as the elements that SpreadsheetML has for them: see shapes.ts.
-import { isElement, xml, type XmlElement } from '../../../core/package/xml.ts';
+import { attribute, child, isElement, xml, type XmlElement } from '../../../core/package/xml.ts';
 import type { Reader } from '../../../core/ole/biff/bytes.ts';
 import { RECORD, type Records } from '../../../core/ole/biff/records.ts';
 import { add, childOf, type Building, type Frame } from '../../biff/fields.ts';
-import { ITEMS } from '../../biff/pivots.ts';
+import { ITEMS, VIEW_14 } from '../../biff/pivots.ts';
 import type { CellFormat } from '../../model.ts';
 import { unescape } from '../../xlsx/fields.ts';
 import { readExtended } from '../differential.ts';
@@ -12,8 +12,9 @@ import { DATA_FIELD, readArea } from './areas.ts';
 import { arranged } from './arrange.ts';
 import { FilterReader, isOfData } from './filters.ts';
 import {
-  CALCULATED, COLUMN_CAPTION, DATA, END, FIELD, FIELD_12, FIELD_MORE, FIELD_SHOWS, HEADER, ID, ITEM, OF_FIELD, OF_VIEW, PAGE,
-  ROW_CAPTION, SORTED_BY, TABLE_STYLE, TAG, VERSION_10, VERSION_12, VIEW, VIEW_9, VIEW_MORE, type Field,
+  BEFORE_12, CALCULATED, COLUMN_CAPTION, DATA, END, FIELD, FIELD_12, FIELD_BEFORE_12, FIELD_BEFORE_97, FIELD_MORE, FIELD_SHOWS,
+  HEADER, ID, ITEM, OF_FIELD, OF_VIEW, PAGE, ROW_CAPTION, SORTED_BY, TABLE_STYLE, TAG, VERSION_10, VERSION_12, VIEW, VIEW_9,
+  VIEW_MORE, type Field,
 } from './shapes.ts';
 
 export interface TableNeeds {
@@ -34,9 +35,6 @@ export function readTables(records: Records, needs: TableNeeds): XmlElement[] {
 
 const NOT_THERE = 0x7fff, BLANK = 1_048_832; // a cell of a line without an item
 
-// How tables look and behave that were made before there was a choice, in Excel 2003 and older.
-const BEFORE_12 = { compact: '0', compactData: '0', gridDropZones: '1', indent: '0', showMemberPropertyTips: '0' };
-
 class TableReader {
   readonly #root: Building = { name: 'x:pivotTableDefinition', attributes: {}, children: [] };
   readonly #needs: TableNeeds;
@@ -45,10 +43,13 @@ class TableReader {
   readonly #fields: Building[] = [];
   readonly #compact = new Set<Building>(); // that it is said of
   #is12 = false;
+  #hasMore = false;                        // Excel 95 did not say how page fields are arranged
+  #pages = 0;
   #axes = ['x:rowFields', 'x:colFields'];
   #lines = ['x:rowItems', 'x:colItems'];
   #format: Building | undefined;           // that the next area is of
   #more: Building | undefined;             // the field that additions are for
+  #additions = 0;                          // how many fields had some
 
   constructor(reader: Reader, needs: TableNeeds) {
     this.#needs = needs;
@@ -69,7 +70,7 @@ class TableReader {
       const field = this.#add('x:pivotFields', 'x:pivotField');
       this.#fields.push(field);
       this.#fill(field, reader, FIELD);
-      field.attributes['showAll'] = '0';   // Excel 95 says nothing of it
+      Object.assign(field.attributes, FIELD_BEFORE_97);
     },
     [RECORD.SXVI]: (reader) => {
       const field = this.#fields.at(-1);
@@ -80,7 +81,7 @@ class TableReader {
     [RECORD.SXVDEx]: (reader) => {
       const field = this.#fields.at(-1);
       if (!field) return;
-      delete field.attributes['showAll'];
+      for (const name of Object.keys(FIELD_BEFORE_97)) delete field.attributes[name];
       this.#fill(field, reader, FIELD_MORE);
     },
     [RECORD.SxIvd]: (reader) => {
@@ -88,14 +89,20 @@ class TableReader {
       while (axis && reader.left >= 2) this.#add(axis, 'x:field').attributes['x'] = String(reader.i16());
     },
     [RECORD.SXPI]: (reader) => {
-      while (reader.left >= 6) this.#fill(this.#add('x:pageFields', 'x:pageField'), reader, PAGE).element.attributes['hier'] = '-1';
+      while (reader.left >= 6) {
+        this.#fill(this.#add('x:pageFields', 'x:pageField'), reader, PAGE).element.attributes['hier'] = '-1';
+        this.#pages++;
+      }
     },
     [RECORD.SXDI]: (reader) => { this.#fill(this.#add('x:dataFields', 'x:dataField'), reader, DATA); },
     [RECORD.SXLI]: (reader) => {
       const lines = this.#lines.shift();
       if (lines) this.#readLines(reader, lines);
     },
-    [RECORD.SXEx]: (reader) => { this.#fill(this.#root, reader, VIEW_MORE); },
+    [RECORD.SXEx]: (reader) => {
+      this.#hasMore = true;
+      this.#fill(this.#root, reader, VIEW_MORE);
+    },
     [RECORD.SxFormat]: (reader) => {
       this.#format = this.#add('x:formats', 'x:format');
       if (!(reader.u16() & 0xf)) this.#format.attributes['action'] = 'blank';
@@ -114,7 +121,7 @@ class TableReader {
     [RECORD.SXViewEx9]: (reader) => {
       const { attributes } = this.#root;
       delete attributes['autoFormatId'];
-      this.#fill(this.#root, reader, VIEW_9);
+      this.#fill(this.#root, reader.skip(HEADER), VIEW_9);
     },
     [RECORD.SXAddl]: (reader) => {
       const kind = reader.skip(HEADER).u8(), what = reader.u8();
@@ -153,7 +160,8 @@ class TableReader {
       const frame = this.#fill({ name: '', attributes: {}, children: [] }, reader, COLUMN_CAPTION[1]);
       const fields = this.#needs.fieldsOf(this.#root.attributes['cacheId'] ?? '');
       const name = unescape(frame.element.attributes['colHeaderCaption'] ?? '');
-      this.#more = this.#fields[fields.findIndex((field) => field.name === name)];
+      const at = fields.findIndex((field) => field.name === name), next = this.#additions++;
+      this.#more = this.#fields[at < 0 ? next : at]; // the data with the names may be missing
     } else if (what === END) this.#more = undefined;
     else if (this.#more) {
       for (const [kind, fields] of [FIELD_12, FIELD_SHOWS]) if (kind === what) this.#fill(this.#more, reader, fields);
@@ -165,12 +173,13 @@ class TableReader {
     const root = this.#root, { attributes } = root;
     if (!this.#is12) {
       Object.assign(attributes, BEFORE_12);
-      Object.assign(childOf(root, 'x:pivotTableStyleInfo').attributes, { showRowHeaders: '1', showColHeaders: '1', showLastColumn: '1' });
+      const style = { showRowHeaders: '1', showColHeaders: '1', showLastColumn: '1' };
+      Object.assign(childOf(root, 'x:pivotTableStyleInfo').attributes, style);
     }
     const filters = this.#filters.finish(), filtered = filters.filter(isOfData).map(({ attributes }) => attributes['fld']);
     for (const [i, field] of this.#fields.entries()) {
       const items = field.children.flatMap((list) => (isElement(list) ? list.children : []));
-      if (!this.#compact.has(field)) Object.assign(field.attributes, this.#is12 ? { compact: '0' } : { compact: '0', includeNewItemsInFilter: '1' });
+      if (!this.#compact.has(field)) Object.assign(field.attributes, this.#is12 ? { compact: '0' } : FIELD_BEFORE_12);
       if (filtered.includes(String(i))) field.attributes['measureFilter'] = '1';
       if (field.attributes['axis'] === 'axisPage' && items.some((item) => isElement(item) && item.attributes['h'])) {
         field.attributes['multipleItemSelectionAllowed'] = '1';
@@ -180,11 +189,23 @@ class TableReader {
       delete field.attributes[CALCULATED];
       if (sorted !== undefined) field.children.push(sortScope(sorted));
     }
+    if (this.#pages && !this.#hasMore) {
+      Object.assign(childOf(root, 'x:location').attributes, { rowPageCount: String(this.#pages), colPageCount: '1' });
+    }
     if (filters.length) childOf(root, 'x:filters').children.push(...filters);
+    // Newer versions leave out the row with the caption of the data, which only the place of the data tells
+    const columns = child(root, 'x:colFields')?.children.filter(isElement) ?? [];
+    const isOnlyData = columns.length === 1 && columns[0]!.attributes['x'] === '-2';
+    if (this.#is12 && isOnlyData && attribute(child(root, 'x:location'), 'firstDataRow') === '1') {
+      childOf(root, 'x:extLst').children.push(xml('x:ext', { uri: VIEW_14 }, xml('x14:pivotTableDefinition', { hideValuesRow: 1 })));
+    }
     return arranged(root);
   }
 }
 
 // A field is sorted by its names, or by one of the data fields.
-const sortScope = (data: string): XmlElement => xml('x:autoSortScope', {}, xml('x:pivotArea', { dataOnly: 0, outline: 0, fieldPosition: 0 },
-  xml('x:references', { count: 1 }, xml('x:reference', { field: DATA_FIELD, count: 1, selected: 0 }, xml('x:x', { v: data })))));
+function sortScope(data: string): XmlElement {
+  const reference = xml('x:reference', { field: DATA_FIELD, count: 1, selected: 0 }, xml('x:x', { v: data }));
+  const place = { dataOnly: 0, outline: 0, fieldPosition: 0 };
+  return xml('x:autoSortScope', {}, xml('x:pivotArea', place, xml('x:references', { count: 1 }, reference)));
+}

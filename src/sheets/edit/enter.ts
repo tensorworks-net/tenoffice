@@ -20,6 +20,7 @@ import {
   type Place, type SheetCommand, type SheetSelection,
 } from './selection.ts';
 import { followEntry, followTables, tablesOf, withTables } from './table-cells.ts';
+import { seen } from './visible.ts';
 
 export interface EnterOptions extends EditContext {
   readonly all?: boolean;                  // into all cells that are selected: Ctrl+Enter
@@ -33,7 +34,7 @@ export interface EnterOptions extends EditContext {
 export function enterText(workbook: Workbook, selection: SheetSelection, text: string, options: EnterOptions = {}): SheetCommand {
   const { index, sheet, ranges, active: chosen } = selected(workbook, selection), active = cellAround(sheet, chosen);
   const { locale, calculation, all = false, array = false, tables = true } = options;
-  const target = array ? ranges.slice(0, 1) : all ? ranges : [cellRange(active)];
+  const target = array ? ranges.slice(0, 1) : all ? seen(workbook, selection).ranges : [cellRange(active)];
   if (cutsWhole(sheet, target)) return nothing(selection);
   // A number has more digits than can be seen, and rich text its formatting: left as they were, they stay.
   const old = sheet.grid.cell(active.row, active.column);
@@ -62,7 +63,7 @@ export function enterText(workbook: Workbook, selection: SheetSelection, text: s
   const suggested = formula === undefined ? input.number : formatFor(formula, codesOf(workbook, sheet));
   const dynamic = formula !== undefined && calculation !== undefined && isForSeveral(formula, index, calculation);
   const at = formula === undefined ? undefined : copier(formula);
-  const cells = (all ? placesIn(sheet, ranges) : [[active.row, active.column] as const]).map(([row, column]): CellChange => {
+  const cells = (all ? placesIn(sheet, target) : [[active.row, active.column] as const]).map(([row, column]): CellChange => {
     const content = at ? { formula: at(row - active.row, column - active.column), ...(dynamic && { dynamic }) }
       : input.value === undefined ? {}
       : { value: input.value };
@@ -98,7 +99,7 @@ const isPlain = ({ blocks }: RichText): boolean => blocks.every((block) => block
 
 // Ticks and unticks the boxes that are selected: all are as the first one then is.
 export function toggleBoxes(workbook: Workbook, selection: SheetSelection): SheetCommand {
-  const { index, sheet, ranges } = selected(workbook, selection);
+  const { index, sheet, ranges } = seen(workbook, selection);
   const boxes = ranges.flatMap((range) => [...sheet.grid.cells(range)])
     .filter(([, , cell]) => cell.formula === undefined && resolveFormat(workbook, cell.format).checkbox);
   const value = boxes[0]?.[2].value !== true;

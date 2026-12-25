@@ -9,10 +9,11 @@
 //                                                                        links they are: resolveRun(document, withoutStyle(props), …)
 //   const labels = labelsOf(document, document.body);                     the numbers and bullets of its paragraphs
 export { shadingColor } from './color.ts';
+export { NOTHING } from './nothing.ts';
 export { formatNumber } from './number-format.ts';
 export { plainLinksOf, withoutStyle, type PlainLinks } from './links.ts';
 export { labelsOf, writeLabel, type Label, type TextLabels } from './numbering.ts';
-export { listOf, resolveParagraph, type Place, type ResolvedParagraph } from './paragraph.ts';
+export { listOf, placeWith, resolveParagraph, type Place, type ResolvedParagraph } from './paragraph.ts';
 export { resolveNumber, resolveRun, themeFont, type ResolvedRun } from './run.ts';
 export { definitionOf, styleSheet, type StyleSheet } from './styles.ts';
 export { resolveTable, type ResolvedCell, type ResolvedRow, type ResolvedTable } from './table.ts';

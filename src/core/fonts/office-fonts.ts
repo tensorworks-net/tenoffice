@@ -2,6 +2,7 @@
 // wide as they would be with them. Whatever stands in for them is stretched to fit when it is drawn.
 import { entryOf } from '../entries.ts';
 import type { Font } from '../paint/scene.ts';
+import type { FontFile } from './font-file.ts';
 import { OFFICE_DATA } from './office-data.ts';
 
 // All in parts of the font's size, as in `FontMetrics`.
@@ -21,7 +22,7 @@ const ACCENTS = /[\u0300-\u036f]/g, PLAIN = /^[\x20-\x7e]*$/;
 const SAMPLE = 'abcdefghijklmnopqrstuvwxyz';
 // What fills the whole square in the fonts of East Asia, however wide their letters are. In the one for Japanese menus
 // only the Chinese characters do.
-const SQUARE = /^[\p{Script=Han}\u3000-\u303f\u3041-\u3096\u30a0-\u30ff\uff01-\uff5e]$/u, HAN = /^\p{Script=Han}$/u;
+const SQUARE = /^[\p{Script=Han}\u3000-\u303f\u3041-\u3096\u30a0-\u30ff\uff01-\uff5e]$/u, HAN = /^\p{Script=Han}$/u, HANGUL = /^[\uac00-\ud7a3]$/;
 // And the boxes to check, which Word takes from these.
 const BOXES = /^[\u2610-\u2612]+$/, WITH_BOXES = new Set(['ms gothic', 'ms mincho']);
 
@@ -33,6 +34,20 @@ const SAME_SQUARE: Readonly<Record<string, string>> = {
   dotum: 'simsun', gungsuh: 'simsun', dengxian: 'simsun', mingliu: 'simsun', pmingliu: 'simsun', 'dfkai-sb': 'simsun',
 };
 const OWN_WIDTHS = new Set(['ms pmincho', 'batang', 'gulim', 'dotum', 'gungsuh', 'dengxian', 'mingliu', 'pmingliu', 'dfkai-sb']);
+
+// The width of each of WIDTH_CHARACTERS, written as two digits, or once if they are all the same.
+export function readWidths(text: string, unit: number): Map<string, number> {
+  const at = (i: number): number => ((DIGITS.indexOf(text[2 * i]!) << 6) | DIGITS.indexOf(text[2 * i + 1]!)) * unit;
+  return new Map(text ? Array.from(WIDTH_CHARACTERS, (char, i) => [char, at(text.length === 2 ? 0 : i)]) : []);
+}
+// 0 for characters that the font does not have.
+export function writeWidths(font: Pick<FontFile, 'glyph' | 'advance'>, scale = 1): string {
+  const values = Array.from(WIDTH_CHARACTERS, (char) => { const glyph = font.glyph(char.codePointAt(0)!); return glyph && Math.min(4095, Math.round(font.advance(glyph) * scale)); });
+  const isOne = values.every((value) => value === values[0]);
+  return (isOne ? values.slice(0, 1) : values).map((value) => DIGITS[value >> 6]! + DIGITS[value & 63]!).join('');
+}
+export const baseLetter = (text: string): string => text.normalize('NFD').replace(ACCENTS, '').normalize('NFC').replaceAll('\u00a0', ' ');
+export const isSquare = (char: string): boolean => SQUARE.test(char) || HANGUL.test(char);
 
 const known = new Map<string, OfficeFont | undefined>();
 
@@ -52,17 +67,14 @@ function read(name: string, style: number): OfficeFont | undefined {
   const styles = entryOf(OFFICE_DATA, name)!.split('/');
   // A style the font does not have is made of the nearest one, without changing its widths.
   const part = [style, style & 1, style & 2, 0].map((i) => styles[i]).find(Boolean)!;
-  const [heights, widths = ''] = part.split('|'), codes = new Map<string, number>();
-  const at = (i: number): number => ((DIGITS.indexOf(widths[2 * i]!) << 6) | DIGITS.indexOf(widths[2 * i + 1]!)) / 2048;
-  if (widths) for (const [i, char] of [...WIDTH_CHARACTERS].entries()) codes.set(char, at(widths.length === 2 ? 0 : i));
+  const [heights, widths = ''] = part.split('|'), codes = readWidths(widths, 1 / 2048);
   const values = (heights || styles[0]!.split('|')[0]!).split(' '), eastAsian = values[8] === 'E';
   const square = name === 'ms ui gothic' ? HAN : SQUARE;
   const width = (text: string): number | undefined => {
     if (WITH_BOXES.has(name) && BOXES.test(text)) return text.length;
     if (!codes.size) return undefined;
     let sum = 0;
-    for (const char of PLAIN.test(text) ? text
-      : text.normalize('NFD').replace(ACCENTS, '').normalize('NFC').replaceAll('\u00a0', ' ').replaceAll('\u00ad', '')) {
+    for (const char of PLAIN.test(text) ? text : baseLetter(text).replaceAll('\u00ad', '')) {
       const one = codes.get(char) ?? (eastAsian && square.test(char) ? 1 : undefined);
       if (!one) return undefined;
       sum += one;

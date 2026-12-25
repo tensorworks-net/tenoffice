@@ -54,14 +54,18 @@ export function frameOfDrawing({ anchor, drawing }: SheetDrawing, geometry: Shee
 
 // Those that can be seen, from the lowest to the highest. The shapes of form controls say that they are hidden: programs that
 // do not know controls are not to show them.
-export const placedDrawings = ({ drawings = [] }: Pick<Sheet, 'drawings'>, geometry: SheetGeometry): PlacedDrawing[] => drawings.flatMap((item): PlacedDrawing[] => {
+export const placedDrawings = (
+  { drawings = [] }: Pick<Sheet, 'drawings'>, geometry: SheetGeometry,
+): PlacedDrawing[] => drawings.flatMap((item): PlacedDrawing[] => {
   if (item.drawing.hidden && !item.control && !item.image) return [];
   const frame = frameOfDrawing(item, geometry);
   return frame.width > 0 || frame.height > 0 ? [{ item, frame }] : [];
 });
 
 // Those of them that are in a part of the sheet, or reach into it.
-export const drawingsIn = (sheet: Pick<Sheet, 'drawings'>, geometry: SheetGeometry, area: Rect): PlacedDrawing[] => placedDrawings(sheet, geometry).filter(({ frame }) => {
+export const drawingsIn = (
+  sheet: Pick<Sheet, 'drawings'>, geometry: SheetGeometry, area: Rect,
+): PlacedDrawing[] => placedDrawings(sheet, geometry).filter(({ frame }) => {
   const reach = frame.rotation ? Math.abs(frame.width - frame.height) / 2 + 1 : 1; // lines may be thicker than nothing
   return frame.x - reach <= area.x + area.width && frame.x + frame.width + reach >= area.x
     && frame.y - reach <= area.y + area.height && frame.y + frame.height + reach >= area.y;
@@ -78,7 +82,9 @@ const FORMAT_TEXTS = asListStyle(USUAL);
 export const drawingEnvironment = (workbook: Workbook, environment: SheetEnvironment): DrawingEnvironment =>
   makeEnvironment(workbook.theme, workbook.media, looksOf(workbook, environment.fonts).colors, environment);
 
-const makeEnvironment = memoize((theme: Workbook['theme'], media: Workbook['media'], colors: ColorContext, environment: SheetEnvironment): DrawingEnvironment => {
+const makeEnvironment = memoize((
+  theme: Workbook['theme'], media: Workbook['media'], colors: ColorContext, environment: SheetEnvironment,
+): DrawingEnvironment => {
   const { fonts, images = (id: string) => sizeOf(entryOf(media, id)) } = environment;
   const own: DrawingEnvironment = {
     fonts, theme, colors, images, ...paintingWith(environment, media),
@@ -98,7 +104,8 @@ interface Painted {
 const painted = new WeakMap<Drawing, Painted>();
 const sameFrame = (a: Frame, b: Frame): boolean => a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
 
-const chartsIn = (drawing: Drawing): Chart[] => (drawing.type === 'chart' ? [drawing.chart] : drawing.type === 'group' ? drawing.children.flatMap(chartsIn) : []);
+const chartsIn = (drawing: Drawing): Chart[] =>
+  (drawing.type === 'chart' ? [drawing.chart] : drawing.type === 'group' ? drawing.children.flatMap(chartsIn) : []);
 
 // How something looked that only the program knows that made it.
 const pictureOf = ({ id, frame }: Drawing, image: ImageFill): Drawing => ({ type: 'picture', id, ...(frame && { frame }), image });
@@ -129,13 +136,15 @@ export function paintDrawings(
     const now = withCellTexts(drawing, context, texts), control = item.control === undefined ? undefined : controlState(item, frame.height, looks, context);
     const buttons = item.slicer && buttonsOf(item.slicer, context);
     const state = JSON.stringify([texts, control, buttons]), known = painted.get(drawing);
-    if (known && known.by === by && known.state === state && sameFrame(known.frame, frame) && charts.every((chart, i) => chart === known.charts[i])) return known.scene;
+    const isKnown = known && known.by === by && known.state === state && sameFrame(known.frame, frame) && charts.every((chart, i) => chart === known.charts[i]);
+    if (isKnown) return known.scene;
     if (item.slicer && buttons) {
       const scene = paintSlicer(item.slicer, buttons, frame, looks, workbook.tableStyles);
       painted.set(drawing, { by, charts, state, frame, scene });
       return scene;
     }
-    const chart: DrawingEnvironment['chart'] = (value, width, height, given) => environment.charts?.(withCells(value, context), width, height, { ...given, formatNumber }) ?? [];
+    const chart: DrawingEnvironment['chart'] = (value, width, height, given) =>
+      environment.charts?.(withCells(value, context), width, height, { ...given, formatNumber }) ?? [];
     const over = control && paintControl(now, control, frame, looks), { hidden: _, ...shown } = now;
     const under = over && shown.type === 'shape' ? { ...shown, text: { blocks: [] } } : item.image ? pictureOf(now, item.image) : control ? shown : now;
     const scene = [...paintDrawing(under, { ...by, chart }, frame), ...(over ?? [])];

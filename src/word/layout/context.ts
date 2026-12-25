@@ -11,7 +11,7 @@ import {
   type ParagraphLayout, type TextStyle,
 } from '../../core/text/layout.ts';
 import { embedded, paragraph, plainText, richText, type RichText } from '../../core/text/text.ts';
-import type { InlineDrawing, Separator, WordDocument, WordEmbed } from '../model.ts';
+import type { InlineDrawing, OlderSpacing, Separator, WordDocument, WordEmbed } from '../model.ts';
 import { layStory, type Flowed } from './flow.ts';
 import type { Extents, PageFacts, Story, TableFormat } from './format.ts';
 import type { Formatter } from './formatter.ts';
@@ -52,10 +52,12 @@ export class Context {
   readonly source: Source;
   readonly fonts: Fonts;
   readonly memory: Memory;
+  readonly olderSpacing: OlderSpacing;
   readonly addsSpacing: boolean;           // space below one paragraph and above the next: both, instead of the larger
   readonly breakTakesMark: boolean;        // a page break at the end of a paragraph takes the paragraph's mark along
   readonly tableTextLinesUp: boolean;      // the text in a table, not its border, is in line with the text around it
   readonly tablesFillMargin: boolean;      // tables placed on the page go on to its edge before they are broken
+  readonly drawingsLeaveCells: boolean;    // those that say so are placed on the page, not in the cell they are anchored in
   readonly breaksFloatingTables: boolean;
   readonly textGoesOnBeside: boolean;      // beside a floating table that is broken: else it is on the page with the last of it
   readonly pageless: boolean;              // see `stretch.ts`
@@ -66,10 +68,11 @@ export class Context {
     this.document = source.document;
     this.fonts = source.options.fonts;
     this.memory = memory;
-    const { compatibility } = source.document.settings;
+    const { compatibility, olderSpacing = {} } = source.document.settings;
+    this.olderSpacing = olderSpacing;
     this.addsSpacing = compatibility.doNotUseHTMLParagraphAutoSpacing === true;
     this.breakTakesMark = compatibility.splitPgBreakAndParaMark === true;
-    this.tableTextLinesUp = this.tablesFillMargin = Number(compatibility.compatibilityMode ?? 12) < 15;
+    this.tableTextLinesUp = this.tablesFillMargin = this.drawingsLeaveCells = Number(compatibility.compatibilityMode ?? 12) < 15;
     this.breaksFloatingTables = compatibility.doNotBreakWrappedTables !== true;
     this.pageless = source.options.pageless !== undefined;
     this.textGoesOnBeside = isOn(compatibility.allowTextAfterFloatingTableBreak);
@@ -101,10 +104,10 @@ export class Context {
   }
 
   // All of a text that stands on its own and is as high as it needs: a cell, a note, the text of a shape.
-  cell(story: Story, width: number, facts: PageFacts, vertical?: Vertical): Flowed {
+  cell(story: Story, width: number, facts: PageFacts, vertical?: Vertical, isCell = false): Flowed {
     const known = this.memory.cells.get(story);
     if (known?.width === width && known.vertical === vertical && !story.dynamic()) return known.flowed;
-    const flowed = layStory({ context: this, facts, x: 0, y: 0, width, height: Infinity, spaceAbove: true, holdsFloats: true,
+    const flowed = layStory({ context: this, facts, x: 0, y: 0, width, height: Infinity, spaceAbove: true, isCell, holdsFloats: true,
       ...(vertical && { vertical }) }, story);
     this.memory.cells.set(story, { width, vertical, flowed });
     return flowed;

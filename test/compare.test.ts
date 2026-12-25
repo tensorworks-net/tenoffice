@@ -191,6 +191,9 @@ test('a run is compared with the last one of the same documents', async () => {
 test('a run that measured in another way is named, but not compared with', () => {
   const then = { name: '2026-01-01', results: [result({ score: 40 })] };
   expect(summary([result({ time: { open: 1, layout: 1, paint: 1 } })], then)).toContain('Not compared with 2026-01-01');
+  const since = (format: string) => summary([result({ format, time: { open: 1, layout: 1, paint: 1 } })], { ...then, measured: 'by the lines they stand on' });
+  expect(since('docx')).not.toContain('Not compared');
+  expect(since('xlsx')).toContain('Not compared');
 });
 
 test('a sample is the same each time, and has rare formats and small sources in it', () => {

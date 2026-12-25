@@ -15,7 +15,7 @@ const inches = (points: number): number => points / 72;
 
 // ---- windows ----
 
-export function writeView(records: RecordWriter, view: SheetView, palette: Palette, isActive: boolean, isChart: boolean): void {
+export function writeView(records: RecordWriter, view: SheetView, isActive: boolean, isChart: boolean): void {
   const {
     mode = 'normal', gridLines = true, headings = true, zeros = true, formulas, rtl, gridColor, selected, zoom = 1,
     topLeft = 'A1', split,

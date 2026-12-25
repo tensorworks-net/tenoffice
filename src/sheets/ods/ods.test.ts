@@ -1,5 +1,6 @@
 // OpenDocument spreadsheets, read and written: one test for each thing that was once wrong or is easily so.
 import { expect, test } from 'vitest';
+import type { Drawing } from '../../core/drawing/model.ts';
 import { parseXml, elements, type XmlElement } from '../../core/package/xml.ts';
 import { readZip, writeZip } from '../../core/package/zip.ts';
 import { richText } from '../../core/text/text.ts';
@@ -25,7 +26,7 @@ const rows = (sheet: Sheet | undefined): (readonly [number, number, RowInfo])[] 
 const withGrid = (fill: (grid: GridBuilder) => void, rest: Partial<Sheet> = {}, book: Partial<Workbook> = {}): Workbook => {
   const grid = new GridBuilder();
   fill(grid);
-  return { ...createWorkbook({ sheets: [{ ...rest, name: 'One', grid: grid.build() }] }), ...book };
+  return { ...createWorkbook(), sheets: [{ ...rest, id: '1', name: 'One', grid: grid.build() }], ...book };
 };
 const xmlOf = async (workbook: Workbook): Promise<XmlElement> => parseXml(new TextDecoder().decode(await fods.write!(workbook)));
 const find = (root: XmlElement, name: string): XmlElement[] => [...elements(root)].flatMap((element) => [...(element.name === name ? [element] : []), ...find(element, name)]);
@@ -170,7 +171,7 @@ test('the area of a header is written as it was, or so that its text is where it
 test('a sheet that is not to be printed', async () => {
   const { sheets: [sheet] } = await fods.read!(new TextEncoder().encode(new TextDecoder().decode(flat({})).replace('<table:table ', '<table:table table:print="false" ')));
   expect(sheet!.page?.skip).toBe(true);
-  expect((await again(createWorkbook({ sheets: [sheet!] }))).sheets[0]!.page?.skip).toBe(true);
+  expect((await again({ ...createWorkbook(), sheets: [sheet!] })).sheets[0]!.page?.skip).toBe(true);
 });
 
 test('the height of the longest stretch of rows is that of the sheet, so that it need not be said a million times', async () => {
@@ -198,6 +199,18 @@ test('the thinnest line has no gaps, unless it is dotted', async () => {
   const { sheets: [sheet] } = await read({ automatic, table: '<table:table-row><table:table-cell table:style-name="solid"/><table:table-cell table:style-name="dotted"/></table:table-row>' });
   expect(cells(sheet).map(([, , { format }]) => format?.borders?.top)).toMatchObject([{ style: 'hair', solid: true }, { style: 'hair' }]);
   expect(cells(sheet)[1]![2].format?.borders?.top).not.toHaveProperty('solid');
+});
+
+test('the room around the text of a cell, and more of it at its side, which is an indent', async () => {
+  const alignOf = async (look: string, side: string) => {
+    const book = await read({ automatic: `<style:style style:name="c" style:family="table-cell"><style:table-cell-properties style:text-align-source="fix" ${look}/><style:paragraph-properties fo:text-align="${side}"/></style:style>`,
+      table: '<table:table-row><table:table-cell table:style-name="c" office:value-type="string"><text:p>a</text:p></table:table-cell></table:table-row>' });
+    const [one, two] = [book, await again(book)].map(({ sheets: [sheet] }) => cells(sheet)[0]![2].format!.align);
+    expect(two).toEqual(one);
+    return one;
+  };
+  expect(await alignOf('fo:padding="2pt"', 'start')).toEqual({ horizontal: 'left', padding: 2 });
+  expect(await alignOf('fo:padding-top="1pt" fo:padding-bottom="1pt" fo:padding-left="1pt" fo:padding-right="11pt"', 'end')).toEqual({ horizontal: 'right', padding: 1, indent: 1 });
 });
 
 test('borders and diagonals', async () => {
@@ -286,3 +299,11 @@ test('a password', async () => {
   await expect(ods.read!(data)).rejects.toMatchObject({ reason: 'password' });
   expect(cells((await ods.read!(data, { password: 'pass' })).sheets[0])[0]![2].value).toBe('secret');
 }, 20_000);
+
+test('connectors stay joined to their shapes', async () => {
+  const frame = { x: 10, y: 10, width: 50, height: 30 }, anchor = (at: number) => ({ type: 'absolute', x: at, y: 10, width: 50, height: 30 }) as const;
+  const shape = (id: string): Drawing => ({ type: 'shape', id, frame, geometry: { preset: 'rect' } }), line: Drawing = { type: 'shape', id: '9', frame, geometry: { preset: 'straightConnector1' }, connector: { start: { shape: '4', site: 3 }, end: { shape: 'other', site: 1 } } };
+  const start = withGrid(() => {}, { drawings: [{ anchor: anchor(200), drawing: line }, { anchor: anchor(10), drawing: shape('4') }, { anchor: anchor(400), drawing: shape('other') }] });
+  const [joint, first, second] = (await again(await again(start))).sheets[0]!.drawings!.map(({ drawing }) => drawing);
+  expect(joint).toMatchObject({ connector: { start: { shape: first!.id, site: 3 }, end: { shape: second!.id, site: 1 } } });
+});

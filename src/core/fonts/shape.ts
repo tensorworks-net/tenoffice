@@ -1,5 +1,5 @@
 // From characters to glyphs in their places, by the rules in the font: what HarfBuzz does for browsers. Covers what
-// office documents ask for: features, kerning, marks, joined scripts, and the scripts of India in syllables.
+// office documents ask for: features, kerning, marks, joined scripts, and the scripts of India and around it in syllables.
 import { mirrored } from '../text/unicode/bidi.ts';
 import { JOINED_FORMS, joinedForms } from './arabic.ts';
 import type { Positioning } from './gpos.ts';
@@ -8,6 +8,7 @@ import type { Substitution } from './gsub.ts';
 import { shapeKhmer, shapeMyanmar, splitKhmer } from './khmer-myanmar.ts';
 import type { FeatureLookups, GlyphClasses, LookupTable, ShapedGlyph } from './lookups.ts';
 import { MARK } from './lookups.ts';
+import { shapeUniversal, splitVowel } from './universal.ts';
 import { languageTag, scriptRuns, type Script } from './scripts.ts';
 
 // A glyph where it is to be drawn, in the units of the font. `x` and `y` move it from where the pen is, `advance` moves
@@ -78,7 +79,7 @@ function shapeRun(font: Shapeable, text: string, start: number, script: Script,
     } else if (script.rules && script.rules !== 'thai') {
       stage(['locl', 'ccmp'], true);
       const asked = new Map<string, boolean>();
-      const shapers = { indic: shapeIndic, khmer: shapeKhmer, myanmar: shapeMyanmar };
+      const shapers = { indic: shapeIndic, khmer: shapeKhmer, myanmar: shapeMyanmar, universal: shapeUniversal };
       const shaped = shapers[script.rules](glyphs, {
         apply: (names, some) => applyStage(found, names, false, (index, feature) => applier.apply(index, some, feature)),
         would: (feature, some) => {
@@ -102,6 +103,9 @@ function shapeRun(font: Shapeable, text: string, start: number, script: Script,
   for (const glyph of glyphs) glyph.advance = font.advance(glyph.glyph);
   const { classes } = font, isMark = ({ glyph, code }: ShapedGlyph): boolean =>
     (classes.known ? classes.classOf(glyph) === MARK : code >= 0x300 && /\p{Mn}/u.test(String.fromCodePoint(code)));
+  // The font may move letters after a sign closer by making the sign less than nothing wide, in some scripts.
+  const isEarly = script.rules === 'universal' || script.rules === 'myanmar';
+  if (isEarly) stand(glyphs, isMark);
   let kerned = off.has('kern');
   if (positioning) {
     const { table, applier } = positioning, found = table.featuresFor(script.tags, tag);
@@ -112,8 +116,12 @@ function shapeRun(font: Shapeable, text: string, start: number, script: Script,
   }
   const pairs = kerned ? undefined : font.kerning();
   if (pairs) kern(glyphs, pairs, isMark);
-  if (!KEEP_WIDTHS.has(script.rules)) for (const glyph of glyphs) if (isMark(glyph)) glyph.advance = 0;
+  if (!KEEP_WIDTHS.has(script.rules) && !isEarly) stand(glyphs, isMark);
   return place(glyphs, rtl);
+}
+
+function stand(glyphs: readonly ShapedGlyph[], isMark: (glyph: ShapedGlyph) => boolean): void {
+  for (const glyph of glyphs) if (isMark(glyph)) glyph.advance = 0;
 }
 
 // Scripts whose signs may take room though the font calls them marks.
@@ -168,7 +176,7 @@ function toGlyphs(font: Shapeable, text: string, start: number, { rules }: Scrip
       const special = (code <= 0xfe0f || code >= 0xe0100) && font.variation(last.code, code);
       if (special) { last.glyph = special; continue; }
     }
-    const split = rules === 'indic' ? splitMatra(code) : rules === 'khmer' ? splitKhmer(code) : undefined;
+    const split = rules === 'indic' ? splitMatra(code) : rules === 'khmer' ? splitKhmer(code) : rules === 'universal' ? splitVowel(code) : undefined;
     if (split?.every((part) => font.glyph(part))) { for (const part of split) add(part, cluster); continue; }
     // one glyph for a letter and its accent, if there is
     if (last && code >= 0x300 && !isIgnorable(code) && !(rules === 'indic' && isMarkCode(last.code))) {

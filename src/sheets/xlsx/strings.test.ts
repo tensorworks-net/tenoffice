@@ -28,10 +28,25 @@ test('what is plain is not written, unless nothing else would tell', () => {
 });
 
 test('a run that says a little is as the cell otherwise', () => {
-  const text: RichText = { blocks: [{ type: 'paragraph', props: {}, content: [{ text: 'as the cell', props: {} }, { text: 'red', props: { color: { rgb: 'FF0000' } } }] }] };
+  const text: RichText = {
+    blocks: [
+      {
+        type: 'paragraph',
+        props: {},
+        content: [
+          { text: 'as the cell', props: {} },
+          { text: 'red', props: { color: { rgb: 'FF0000' } } },
+        ],
+      },
+    ],
+  };
   const [first, second] = runsOf(completeText(text, { font: { latin: 'Arial' }, size: 14, bold: true, scheme: 'minor' }));
   expect(first!.props).toEqual({});
-  expect(second!.props).toMatchObject({ font: { latin: 'Arial' }, size: 14, bold: true, italic: false, color: { rgb: 'FF0000' } });
+  expect(second!.props).toMatchObject({
+    font: { latin: 'Arial' },
+    size: 14, bold: true, italic: false,
+    color: { rgb: 'FF0000' },
+  });
   const whole = readText(item(`<r>${FONT}<t>a</t></r>`));
   if (isRichText(whole)) expect(completeText(whole, { bold: true })).toBe(whole);
 });

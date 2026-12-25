@@ -39,7 +39,6 @@ export class CellReader {
   readonly #formattedColumns: (readonly [from: number, to: number])[] = [];
   // rows that are alike
   #run: { readonly at: number; count: number; readonly key: number; readonly height: number; readonly info: RowInfo } | undefined;
-  #formattedRows: ReadonlySet<number> | undefined;
   readonly #ownFormats = new Set<number>();
   #xf = 0;                                 // before a cell of Excel 2, if its number did not fit
   #damaged = 0;                            // formulas

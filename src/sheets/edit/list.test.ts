@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import type { Cell, FilterColumn, Sheet, Workbook } from '../model.ts';
 import { clearFilter, filterByCell, filterChoices, filterColumn, reapplyFilter, toggleFilter } from './filter.ts';
+import { removeDuplicates } from './lists.ts';
 import { regionOf } from './region.ts';
 import type { SheetCommand } from './selection.ts';
 import { sortByColumn, sortCells, type SortKey, type SortOptions } from './sort.ts';
@@ -77,6 +78,14 @@ describe('sorting', () => {
   test('not with merged cells or array formulas', () => {
     expect(sortCells(list([2, 1], { merges: ['A1:B1'] }), at('A1:A2'), [{ at: 0 }]).ops).toEqual([]);
     expect(sortCells(list([2, { formula: 'B1:B2', array: 'A2:A3' }]), at('A1:A3'), [{ at: 0 }]).ops).toEqual([]);
+    const spilled = list([{ formula: 'C1:C2', array: 'A1:A2', dynamic: true }, 9, 9]);
+    expect(sortCells(spilled, at('A1:A3'), [{ at: 0 }]).ops).toEqual([]);
+    expect(removeDuplicates(spilled, at('A1:A3'), { header: false }).ops).toEqual([]);
+  });
+  test('an array formula for one cell goes along', () => {
+    const book = list([2, { value: 1, formula: 'SUM(B2:C2)', array: 'A2' }]);
+    const { grid } = after(book, sortCells(book, at('A1:A2'), [{ at: 0 }])).sheets[0]!;
+    expect(grid.cell(0, 0)).toMatchObject({ formula: 'SUM(B1:C1)', array: 'A1' });
   });
   test('one cell stands for the list around it, whose header is seen by what is below', () => {
     const book = list(['Name', 3, 1]);

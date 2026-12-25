@@ -6,7 +6,7 @@ import { entryOf } from '../entries.ts';
 import { elements, textContent, xml, type XmlElement } from '../package/xml.ts';
 import { languageId, languageTag } from '../text/languages.ts';
 import type { OdfStyles } from './styles.ts';
-import { integer, number, type Attributes } from './values.ts';
+import { amount, integer, number, type Attributes } from './values.ts';
 
 // ---- reading ----
 
@@ -41,9 +41,10 @@ const DATE_PARTS: Readonly<Record<string, (element: XmlElement) => string>> = {
   'number:quarter': (element) => (isLong(element) ? '"Quarter"' : '"Q"'),
   'number:hours': (element) => (isLong(element) ? 'hh' : 'h'),
   'number:minutes': (element) => (isLong(element) ? 'mm' : 'm'),
-  'number:seconds': (element) => (isLong(element) ? 'ss' : 's') + decimals(integer(element.attributes['number:decimal-places']) ?? 0),
+  'number:seconds': (element) => (isLong(element) ? 'ss' : 's') + decimals(amount(element.attributes['number:decimal-places'], MOST_DIGITS) ?? 0),
   'number:am-pm': () => 'AM/PM',
 };
+const MOST_DIGITS = 40;
 const decimals = (places: number, least = places): string => (places > 0 ? `.${'0'.repeat(Math.min(least, places))}${'#'.repeat(Math.max(0, places - least))}` : '');
 
 // Characters that mean themselves in any code, and those that do in dates.
@@ -68,9 +69,9 @@ function textCode(element: XmlElement, plain: RegExp): string {
 }
 
 function digitsCode(attributes: Attributes, element?: XmlElement): string {
-  const places = integer(attributes['number:decimal-places']);
-  const least = integer(attributes['number:min-decimal-places'] ?? attributes['loext:min-decimal-places']) ?? (attributes['number:decimal-replacement'] === '' ? 0 : places ?? 0);
-  const whole = integer(attributes['number:min-integer-digits']) ?? 0, blank = integer(attributes['loext:max-blank-integer-digits']) ?? 0;
+  const places = amount(attributes['number:decimal-places'], MOST_DIGITS);
+  const least = amount(attributes['number:min-decimal-places'] ?? attributes['loext:min-decimal-places'], MOST_DIGITS) ?? (attributes['number:decimal-replacement'] === '' ? 0 : places ?? 0);
+  const whole = amount(attributes['number:min-integer-digits'], MOST_DIGITS) ?? 0, blank = amount(attributes['loext:max-blank-integer-digits'], MOST_DIGITS) ?? 0;
   const grouping = attributes['number:grouping'] === 'true', texts = [...elements(element, 'number:embedded-text')];
   const factor = number(attributes['number:display-factor']) ?? 1;
   if (element && places === undefined && !grouping && whole <= 1 && !blank && !texts.length && factor === 1) return 'General';
@@ -87,16 +88,16 @@ function digitsCode(attributes: Attributes, element?: XmlElement): string {
 }
 
 function scientificCode({ attributes }: XmlElement): string {
-  const interval = integer(attributes['number:exponent-interval'] ?? attributes['loext:exponent-interval']) ?? 1, whole = integer(attributes['number:min-integer-digits']) ?? 1;
+  const interval = amount(attributes['number:exponent-interval'] ?? attributes['loext:exponent-interval'], MOST_DIGITS) ?? 1, whole = amount(attributes['number:min-integer-digits'], MOST_DIGITS) ?? 1;
   const digits = digitsCode({ ...attributes, 'number:decimal-places': attributes['number:decimal-places'] ?? '0' });
   const signed = (attributes['number:forced-exponent-sign'] ?? attributes['loext:forced-exponent-sign']) !== 'false';
-  return `${'#'.repeat(Math.max(0, interval - whole))}${digits}E${signed ? '+' : '-'}${'0'.repeat(integer(attributes['number:min-exponent-digits']) ?? 2)}`;
+  return `${'#'.repeat(Math.max(0, interval - whole))}${digits}E${signed ? '+' : '-'}${'0'.repeat(amount(attributes['number:min-exponent-digits'], MOST_DIGITS) ?? 2)}`;
 }
 
 function fractionCode({ attributes }: XmlElement): string {
-  const whole = integer(attributes['number:min-integer-digits']), numerator = integer(attributes['number:min-numerator-digits']) ?? 1;
+  const whole = amount(attributes['number:min-integer-digits'], MOST_DIGITS), numerator = amount(attributes['number:min-numerator-digits'], MOST_DIGITS) ?? 1;
   const most = integer(attributes['number:max-denominator-value'] ?? attributes['loext:max-denominator-value']);
-  const below = integer(attributes['number:denominator-value']) ?? '?'.repeat(most ? String(most).length : integer(attributes['number:min-denominator-digits']) ?? 1);
+  const below = integer(attributes['number:denominator-value']) ?? '?'.repeat(most ? String(most).length : amount(attributes['number:min-denominator-digits'], MOST_DIGITS) ?? 1);
   return `${whole === undefined ? '' : `${'0'.repeat(whole) || '#'} `}${'?'.repeat(Math.max(1, numerator))}/${below}`;
 }
 

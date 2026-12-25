@@ -2,14 +2,11 @@
 //
 //   const own = fontsFor(document, fonts);    // for its layout and for painting it
 //
-// For a canvas the fonts in the file have to be loaded into the page before that:
-//
-//   for (const faces of documentFonts(document)?.embedded.values() ?? []) for (const { family, data, weight, style } of faces) {
-//     document.fonts.add(await new FontFace(family, data, { weight, style }).load());  // fails for a damaged one
-//   }
+// A browser needs those in the file before that: `await addDocumentFonts(document)`.
 import type { FontInfo, OfficeDocument } from '../document/document.ts';
 import { entryOf } from '../entries.ts';
 import { crc32 } from '../package/checksum.ts';
+import { addFace, facesHere, type FaceSet } from './faces.ts';
 import type { Fonts } from './fonts.ts';
 import { FontError, unwrapFont } from './sfnt.ts';
 import { canonicalName, type EastAsianScript, type FontHint, type FontKind, kindByPanose, plain } from './substitutes.ts';
@@ -35,6 +32,17 @@ export function fontsFor(document: Source, fonts: Fonts): Fonts {
   const own = documentFonts(document);
   return (own && fonts.with?.(own)) ?? fonts;
 }
+
+// Gives the browser the fonts in the file, once. For those that it refuses others will stand in.
+export async function addDocumentFonts(document: Source, faces: FaceSet | undefined = facesHere()): Promise<void> {
+  await Promise.all([...documentFonts(document)?.embedded.values() ?? []].flat().map(async (face) => {
+    if (!faces || added.has(face)) return;
+    added.add(face);
+    const { family, data, weight, style } = face;
+    try { await addFace(faces, family, data, { weight, style }); } catch (error) { console.warn(`The browser refuses ${family}`, error); }
+  }));
+}
+const added = new WeakSet<EmbeddedFace>();
 
 const known = new WeakMap<object, { readonly own: DocumentFonts | undefined }>();
 

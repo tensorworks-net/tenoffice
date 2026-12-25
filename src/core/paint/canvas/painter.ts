@@ -1,15 +1,15 @@
 // What all of the canvas backend works with.
-import type { Fonts } from '../../fonts/fonts.ts';
+import type { FontNames } from '../../fonts/css.ts';
 import { transformRect } from '../bounds.ts';
 import type { Images } from '../images.ts';
-import { invertMatrix, type Matrix, type PathData, type Rect, type Stroke } from '../scene.ts';
+import { invertMatrix, lineOf, type Matrix, type PathData, type Rect, type Stroke } from '../scene.ts';
 import type { NewCanvas } from './layer.ts';
 
 export type Context = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 
 export interface PaintOptions {
   readonly images?: Images;                // from `loadImages`. A picture that is not there is not drawn
-  readonly fonts?: Pick<Fonts, 'resolve'>; // new ones after the page has loaded another font, or what is remembered stays as it was
+  readonly fonts?: FontNames;               // new ones after the page has loaded another font, or what is remembered stays as it was
   readonly visible?: Rect;                 // in the scene's coordinates, if less than the canvas needs painting
   readonly crisp?: boolean;                // for the screen: moves borders and other straight lines onto whole pixels
   readonly createCanvas?: NewCanvas;       // where there is no OffscreenCanvas
@@ -49,11 +49,12 @@ export function trace(context: Context, path: PathData): void {
   }
 }
 
-export function setStroke(context: Context, { width, cap = 'butt', join = 'miter', miterLimit = 10, dash = [], dashOffset = 0 }: Stroke): void {
+export function setStroke(context: Context, stroke: Stroke): void {
+  const { width, cap, join, miterLimit, dash, dashOffset } = lineOf(stroke);
   context.lineWidth = width || 1 / (scaleOf(matrixOf(context)) || 1);
   context.lineCap = cap;
   context.lineJoin = join;
   context.miterLimit = miterLimit;
-  context.setLineDash(dash.some((length) => length > 0) ? [...dash] : []);
+  context.setLineDash([...dash]);
   context.lineDashOffset = dashOffset;
 }

@@ -3,7 +3,8 @@
 ECMA-376 part 1 §19, [MS-PPTX] and [MS-ODRAWXML]. What is on slides is DrawingML, see `drawing.md`; the package and the
 properties of the file, see `packages.md`; charts, see `charts.md`. How we know: `./dev node test/pptx.corpus.ts` reads,
 writes and reads again every file of the corpus and compares the two; with `--out` it leaves the written files for
-`test/pptx.validate.py`, which checks each part against the schemas; `pptx.test.ts` has a test for each fault that was found.
+`test/pptx.validate.py`, which checks each part against the schemas; `test/pptx-losses.corpus.ts` compares the XML itself and
+lists what became less; `pptx.test.ts` has a test for each fault that was found.
 
 ## Files
 
@@ -33,7 +34,8 @@ writes and reads again every file of the corpus and compares the two; with `--ou
 - [x] Notes pages, which get a master if there is none
 - [x] Date, time and slide number as fields
 - [x] ActiveX controls, by pictures and by VML; diagrams of PowerPoint 2002 and 2003 (see `drawing.md`)
-- [x] Names, creation ids and the like are kept
+- [x] Names, creation ids and the like are kept, those of the group that holds all shapes too
+- [-] Empty elements, defaults that are written out, runs without text, and what the last program thought of the spelling (`dirty`, `err`): left out
 
 ## Transitions (`transition.ts`)
 

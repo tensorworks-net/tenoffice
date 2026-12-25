@@ -2,6 +2,7 @@
 import { DocumentError, type ReadOptions } from '../../core/document/document.ts';
 import { readOdfProperties } from '../../core/document/odf-properties.ts';
 import { formatCode } from '../../core/odf/data-styles.ts';
+import { drawingIds } from '../../core/odf/context.ts';
 import { readFill } from '../../core/odf/fills.ts';
 import { OdfMediaReader } from '../../core/odf/media.ts';
 import { OdfFile } from '../../core/odf/package.ts';
@@ -23,6 +24,8 @@ import { closeComments } from './read-inline.ts';
 import { TextReader } from './read-text.ts';
 import { StyleReader, TEXT } from './styles.ts';
 
+const MOST_REPEATED = 20_000;              // cells of tables. Writer itself writes every row and cell with something in it
+
 export const read = async (data: Uint8Array, options: ReadOptions = {}): Promise<WordDocument> => readFile(await OdfFile.open(data, options), options);
 
 export function readFile(file: OdfFile, options: ReadOptions = {}): WordDocument {
@@ -31,8 +34,8 @@ export function readFile(file: OdfFile, options: ReadOptions = {}): WordDocument
   const { content, master } = OdfStyles.read(file), media = new OdfMediaReader(), counts = new Map<string, number>(), configuration = readConfiguration(file), warn = options.onWarning ?? (() => {});
   const styleNamed = (name: string | undefined): string | undefined => (name && content.find('text', name) ? looks.content.idOf('text', name) : undefined);
   const lists = new ListBook({ file, styles: content, media, characterStyle: styleNamed });
-  const hyphenates = hasHyphens(file);
-  const reading = { relativeTabs: configuration.get('TabsRelativeToIndent') !== false, hyphenates };
+  const hyphenation = readHyphenation(file);
+  const reading = { relativeTabs: configuration.get('TabsRelativeToIndent') !== false, hyphenates: hyphenation !== undefined };
   const looks = { content: new StyleReader(file, content, lists, reading), master: new StyleReader(file, master, lists, reading) };
   const { styles, defaults } = looks.content.read();
   looks.master.know(styles);
@@ -49,17 +52,17 @@ export function readFile(file: OdfFile, options: ReadOptions = {}): WordDocument
   };
   const fields = new Set([...declarations(root, 'text:user-field-decls')].map(({ attributes }) => attributes['text:name'] ?? ''));
   const shared: OdtShared = {
-    lists, comments, count, room: () => pages.room, changes: readChanges(changes), ...referencesIn(root), noteStyles: { footnote: noteStyles('footnote'), endnote: noteStyles('endnote') }, onPages: [],
+    repeats: { left: MOST_REPEATED }, lists, comments, count, room: () => pages.room, changes: readChanges(changes), ...referencesIn(root), noteStyles: { footnote: noteStyles('footnote'), endnote: noteStyles('endnote') }, onPages: [],
     fields: { format: (style) => formatCode(style, content), isUserField: (name) => fields.has(name) },
   };
-  const input = (part: 'content' | 'master'): OdtInput => ({
-    file, media, warn, shared, styles: part === 'content' ? content : master, look: looks[part], id: () => String(count('drawing')), text: (element, style, own) => new TextReader(input(part)).shapeText(element, style, own),
+  const id = drawingIds(), input = (part: 'content' | 'master'): OdtInput => ({
+    file, media, warn, shared, styles: part === 'content' ? content : master, look: looks[part], id, text: (element, style, own) => new TextReader(input(part)).shapeText(element, style, own),
   });
 
   const theme = readTheme(content.default('loext:theme')), only = { styles, defaults, listDefinitions: {}, lists: {}, settings: { compatibility: { compatibilityMode: '15' } }, theme } as unknown as WordDocument;
   const pages = new PageBook(file, master, only, (element) => new TextReader(input('master')).read(element));
   let flow: PageFlow | undefined;
-  const text = new TextReader(input('content'), { flow: (blocks) => (flow = new PageFlow(pages, blocks)) }).read(root);
+  const text = new TextReader(input('content'), { flow: (blocks) => (flow = new PageFlow(pages, blocks, configuration.get('TreatSingleColumnBreakAsPageBreak') === true)) }).read(root);
   const last = flow!.finish(), { sections } = flow!, even: readonly Variant[] = pages.hasLeft(sections) ? ['even'] : [], before = { header: new Set(even), footer: new Set(even) }, lineNumbers = readLineNumbers(file);
   const complete = new Map(sections.map((section) => [section, { ...separateHeaders(pages, section, before), ...(lineNumbers && { lineNumbers }) }]));
   const blocks = placeOnPages(text.blocks, shared.onPages).map((block) => {
@@ -70,14 +73,16 @@ export function readFile(file: OdfFile, options: ReadOptions = {}): WordDocument
   const variables = Object.fromEntries([...declarations(root, 'text:user-field-decls')].map(({ attributes }) => [attributes['text:name'] ?? '', attributes['office:string-value'] ?? attributes['office:value'] ?? attributes['office:date-value'] ?? attributes['office:boolean-value'] ?? '']));
   const layout = pages.master(pages.first).layout, page = layout.extra.find(({ name }) => name === 'style:page-layout-properties'), background = page && color(page.attributes['fo:background-color']);
   const fill = page && page.attributes['draw:fill'] !== undefined && page.attributes['draw:fill'] !== 'none' && page.attributes['draw:fill'] !== 'solid' ? readFill(page.attributes, page, input('master')) : undefined;
-  // The room between two paragraphs is that of both, not the larger one's. Files that say other things and not this are old.
-  const addsSpacing = configuration.size ? configuration.get('AddParaTableSpacing') === true : true;
+  // The room between two paragraphs is that of both, not the larger one's.
+  const addsSpacing = configuration.get('AddParaTableSpacing') !== false;
   const settings: Settings = defined<Settings>({
     defaultTabSize: length(child(content.default('paragraph'), 'style:paragraph-properties')?.attributes['style:tab-stop-distance']) ?? 35.45,
     evenAndOddHeaders: pages.hasLeft(sections) || undefined, mirrorMargins: pages.isMirrored() || undefined, gutterAtTop: configuration.get('GutterAtTop') === true || undefined,
     trackChanges: changes && changes.attributes['text:track-changes'] !== 'false' && configuration.get('ShowRedlineChanges') !== false ? true : undefined, zoom: zoomOf(readView(file).get('ZoomFactor')),
-    hyphenation: hyphenates ? { auto: true } : undefined, footnotes: noteProps(notes, 'footnote'), endnotes: noteProps(notes, 'endnote'), showBackground: background || fill ? true : undefined,
-    shrinkSpaces: configuration.get('JustifyLinesWithShrinking') === true, variables: Object.keys(variables).length ? variables : undefined, compatibility: { compatibilityMode: '15', ...(addsSpacing && { doNotUseHTMLParagraphAutoSpacing: true }) },
+    hyphenation, footnotes: noteProps(notes, 'footnote'), endnotes: noteProps(notes, 'endnote'), showBackground: background || fill ? true : undefined,
+    shrinkSpaces: configuration.get('JustifyLinesWithShrinking') === true, textRules: 'writer',
+    olderSpacing: olderSpacing(configuration), plainEastAsianLines: configuration.get('MsWordCompGridMetrics') !== true || undefined, // files that were a docx once have it
+    variables: Object.keys(variables).length ? variables : undefined, compatibility: { compatibilityMode: '15', ...(addsSpacing && { doNotUseHTMLParagraphAutoSpacing: true }), ...(isSolid(configuration) && { noLeading: true }) },
   });
   const used = new Set([...complete.values()].flatMap(({ headers = {}, footers = {} }) => [...Object.values(headers), ...Object.values(footers)]));
   const properties = readOdfProperties(file.section('meta.xml', 'office:meta')), fonts = readFonts(content.fonts, file, media);
@@ -86,6 +91,22 @@ export function readFile(file: OdfFile, options: ReadOptions = {}): WordDocument
     kind: 'word', body: closeComments({ blocks }), section: complete.get(last)!, headers: Object.fromEntries(Object.entries(pages.headers).filter(([id]) => used.has(id))), styles, defaults, ...lists.result(), comments, settings, theme, media: media.media, properties,
     ...(fonts && { fonts }), ...(background && !('auto' in background) && { background }), ...(fill && { backgroundFill: fill }), ...(kept && { kept }),
   };
+}
+
+// Whether lines go without the leading of their font. LibreOffice leaves it out on Linux and macOS also where it is asked for,
+// if the file wants the same lines on all printers and does not say that it was made without this fault.
+const isSolid = (configuration: ReadonlyMap<string, unknown>): boolean => configuration.size > 0 && (configuration.get('AddExternalLeading') !== true
+  || (configuration.get('PrinterIndependentLayout') === 'high-resolution' && configuration.get('UnxForceZeroExtLeading') !== false));
+
+// What a file does not say although it says other things did not exist when it was made, so it is the old way: but for one.
+function olderSpacing(configuration: ReadonlyMap<string, unknown>): Settings['olderSpacing'] {
+  if (!configuration.size) return undefined;
+  const is = (name: string): boolean => configuration.get(name) === true;
+  const found: NonNullable<Settings['olderSpacing']> = {
+    ...(configuration.get('AddParaTableSpacingAtStart') === false && { noneAtStart: true }), ...(!is('PropLineSpacingShrinksFirstLine') && { fullFirstLines: true }),
+    ...(!is('AddParaSpacingToTableCells') ? { belowCellText: 'nothing' } : !is('AddParaLineSpacingToTableCells') && { belowCellText: 'space' }), ...(configuration.get('UseFormerLineSpacing') !== false && { linesAbove: true }),
+  };
+  return Object.keys(found).length ? found : undefined;
 }
 
 const noteProps = (configurations: readonly XmlElement[], kind: NoteKind): Settings['footnotes'] => {
@@ -103,8 +124,17 @@ function declared(root: XmlElement): XmlElement | undefined {
   return own.length ? xml('office:text', null, own) : undefined;
 }
 
-const hasHyphens = (file: OdfFile): boolean => (['styles.xml', 'content.xml'] as const).some((part) => (['office:styles', 'office:automatic-styles'] as const).some((section) =>
-  [...elements(file.section(part, section))].some((style) => child(style, TEXT)?.attributes['fo:hyphenate'] === 'true')));
+// Every style says for itself whether words are divided and how, and our settings are for all: what the first one says that
+// wants it, or the default style.
+function readHyphenation(file: OdfFile): Settings['hyphenation'] {
+  const styles = (['styles.xml', 'content.xml'] as const).flatMap((part) => (['office:styles', 'office:automatic-styles'] as const).flatMap((section) => [...elements(file.section(part, section))]));
+  const wants = styles.filter((style) => child(style, TEXT)?.attributes['fo:hyphenate'] === 'true');
+  if (!wants.length) return undefined;
+  const said = (name: 'loext:hyphenation-zone' | 'fo:hyphenation-ladder-count' | 'loext:hyphenation-no-caps'): string | undefined => [...wants, ...styles.filter((style) => style.name === 'style:default-style')]
+    .flatMap((style) => [child(style, TEXT), child(style, 'style:paragraph-properties')]).map((props) => props?.attributes[name]).find((value) => value !== undefined);
+  const zone = length(said('loext:hyphenation-zone')), consecutive = Number(said('fo:hyphenation-ladder-count')); // 'no-limit' for both
+  return { auto: true, ...(zone && { zone }), ...(consecutive > 0 && consecutive < 255 && { consecutive }), ...(said('loext:hyphenation-no-caps') === 'true' && { caps: false }) };
+}
 
 // What references in the text name: the notes, and the parts of captions.
 function referencesIn(root: XmlElement): Pick<OdtShared, 'referred' | 'notes'> {

@@ -20,7 +20,7 @@ class FakeContext {
   measureText(text: string) {
     this.calls++;
     const all = { ...WIDTHS, ...this.loaded }, [, size = '10', families = ''] = /([\d.]+)px (.*)$/.exec(this.font) ?? [];
-    const names = families.split(', ').map((name) => name.replaceAll('"', '')).filter((name) => name in all);
+    const names = families.split(', ').map((name) => name.replace(/^(['"])(.*)\1$/, '$2')).filter((name) => name in all);
     const widthOf = (letter: string) => all[names.find((name) => name !== THAI || /[\u0e00-\u0e7f]/.test(letter))!]!;
     const kerning = this.fontKerning === 'none' ? 0 : -0.01 * text.length;
     return { width: Number(size) * ([...text].reduce((sum, letter) => sum + widthOf(letter), 0) + kerning)

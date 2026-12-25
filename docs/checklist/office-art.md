@@ -47,9 +47,10 @@ Nothing of this has been opened in Office itself: what is written was checked wi
 - [x] Patterns: bitmaps of 8 × 8 are recognized as the presets they come from, in both colors
 - [x] Textures and pictures as fills, with their scale and origin in the middle `[r]`; written without scale and offset
 - [x] Fill of the group for its children
+- [x] Shapes filled with what is behind the slide (`fillType` 9), as `backgroundFill`; their own color stays for tables and for documents without such a background
 - [-] Gradients in steps or softened (`fillShadeType`): LibreOffice and we draw them as others
 - [x] Lines: width, color, opacity, dashes (named and own), compound lines, joins, caps, ends of six forms in nine sizes
-- [~] Lines with a pattern are lines in their first color
+- [x] Lines with one of the patterns; with another picture they are in their first color
 - [-] Lines different on each side (2.3.9–2.3.12): 36 of 263 .ppt files have them, always switched off. Tables have lines of their own
 - [-] What the document says about all its shapes (the Dgg's properties): can be read (`readDefaults`), but shapes do not go by it, seen on 430 shapes in 20 .ppt files and in .doc files
 
@@ -82,6 +83,8 @@ Nothing of this has been opened in Office itself: what is written was checked wi
 - [x] Read: preferred when it is there, with its pictures, theme colors and the text of the host's records
 - [x] Written only for what the old properties cannot say (`enough.ts` reads them back and compares), which keeps files small
 - [x] Charts, diagrams and tables: the whole of it on the group, and what older versions see in the group
+- [x] Canvases of Word (`wpc:wpc`): their background is a rectangle in the group for older versions, and is known as that when it is read again
+- [x] For a file that has no theme (`.doc`) the colors and styles of the theme are laid into it (`withoutTheme`)
 - [-] The checksum by which Office notices that an older version has changed a shape (`drs/downrev.xml`): how it is worked out is not published.
   It is left out, and none of ours is read
 

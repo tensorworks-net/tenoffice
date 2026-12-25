@@ -90,7 +90,7 @@ const joined = (a: XmlElement | undefined, b: XmlElement | undefined): XmlElemen
 export function outlineStyles({ name, display }: StyleName, styles: readonly (ListStyle | undefined)[], look: LookOf, texts: TextWriter, target: OdfTarget): { readonly style: NamedStyle; readonly elements: XmlElement[] } {
   const { out } = target, levels: LevelLook[] = [], looks = Array.from({ length: LEVELS }, (_item, level): Look => {
     const { character, paragraph } = texts.look(styles, level), { bullet, indentStart = 0, indentFirst = 0 } = paragraph, has = bullet?.type && bullet.type !== 'none', room = has ? roomOf(paragraph) : { space: 0, width: 0 };
-    levels.push({ bullet: has ? bullet : undefined, ...room });
+    levels.push({ bullet: has ? bullet : undefined, ...room, textSize: character.size });
     return { character, paragraph: { ...paragraph, indentStart: round(indentStart - room.space - room.width), indentFirst: round(indentFirst + room.width) } };
   });
   const first = `${name}1`, elements = looks.map((level, i) => {

@@ -10,18 +10,25 @@ const styles: Record<string, NamedStyle> = {
 };
 
 test('formats with the same content are one object, and share their parts', () => {
-  const a = internFormat({ number: '0', font: { bold: true, size: 9 } }), b = internFormat({ font: { size: 9, bold: true }, number: '0' });
+  const a = internFormat({ number: '0', font: { bold: true, size: 9 } }),
+    b = internFormat({ font: { size: 9, bold: true }, number: '0' });
   expect(a).toBe(b);
   expect(internFormat({ font: { bold: true, size: 9 }, fill: undefined! }).font).toBe(a.font);
   expect(internFormat({ number: '1' })).not.toBe(internFormat({ number: '01' }));
 });
 
 test('a format lies over its style, property by property', () => {
-  expect(resolveFormat({ styles }, { style: 'Title', font: { size: 20 } }).font).toEqual({ font: { latin: 'Cambria' }, size: 20, bold: true });
+  expect(resolveFormat({ styles }, { style: 'Title', font: { size: 20 } }).font).toEqual({
+    font: { latin: 'Cambria' },
+    size: 20, bold: true,
+  });
 });
 
 test('a font of another name does not keep the role the old one had in the theme', () => {
-  expect(mergeFormat(styles['Normal']!.format, { font: { font: { latin: 'Arial' } } }).font).toEqual({ font: { latin: 'Arial' }, size: 11 });
+  expect(mergeFormat(styles['Normal']!.format, { font: { font: { latin: 'Arial' } } }).font).toEqual({
+    font: { latin: 'Arial' },
+    size: 11,
+  });
 });
 
 test('a style only gives what it applies', () => {
@@ -29,15 +36,26 @@ test('a style only gives what it applies', () => {
 });
 
 test('cells without a format look like their row, then their column', () => {
-  const grid = gridOf({ cells: [[0, 0, { value: 1 }], [0, 1, { format: { number: 'c' } }]], rows: [[0, 1, { format: { number: 'r' } }]], columns: [[0, 5, { format: { number: 'k' } }]] });
+  const grid = gridOf({
+    cells: [
+      [0, 0, { value: 1 }],
+      [0, 1, { format: { number: 'c' } }],
+    ],
+    rows: [[0, 1, { format: { number: 'r' } }]],
+    columns: [[0, 5, { format: { number: 'k' } }]],
+  });
   const number = (row: number, column: number) => formatAt({ styles }, { grid }, row, column).number;
   expect([number(0, 0), number(0, 1), number(0, 2), number(1, 1), number(1, 9)]).toEqual([undefined, 'c', 'r', 'k', undefined]);
 });
 
 test('what a format says over another gives the whole again', () => {
   const formats: CellFormat[] = [
-    {}, { number: '0' }, { locked: false }, { fill: { type: 'pattern', pattern: 'solid', color: { rgb: 'FF0000' } } },
-    { font: { font: { latin: 'Arial' }, size: 10, bold: true, underline: 'single', accounting: true } }, { font: { font: { latin: 'Arial' }, scheme: 'minor', size: 10 } },
+    {},
+    { number: '0' },
+    { locked: false },
+    { fill: { type: 'pattern', pattern: 'solid', color: { rgb: 'FF0000' } } },
+    { font: { font: { latin: 'Arial' }, size: 10, bold: true, underline: 'single', accounting: true } },
+    { font: { font: { latin: 'Arial' }, scheme: 'minor', size: 10 } },
     { borders: { left: { style: 'thin' } }, align: { wrap: true, rotation: 45 } },
   ];
   const states = (format: CellFormat) => formatOver({}, format); // without what is only a default said aloud

@@ -9,6 +9,19 @@ export interface Locale {
   readonly group: string;                  // ','
 }
 
+// What a language has between the parts of a number. Undefined for one that is none.
+const separators = new Map<string, Partial<Record<'decimal' | 'group', string>> | undefined>();
+export function separatorsOf(language: string): Partial<Record<'decimal' | 'group', string>> | undefined {
+  if (!separators.has(language)) {
+    let found: Partial<Record<string, string>> | undefined;
+    try {
+      found = Object.fromEntries(new Intl.NumberFormat(language).formatToParts(12345.6).map(({ type, value }) => [type, value]));
+    } catch { /* no language */ }
+    separators.set(language, found);
+  }
+  return separators.get(language);
+}
+
 export type Value = string | number | Date;
 
 // The result as text.
@@ -40,20 +53,30 @@ export function parseNumber(text: string, { decimal, group }: Locale): number | 
 
 // The day a text says: '2026-12-25', or as the language writes them, '12/25/2026'. Undefined if it is none.
 export function dateIn(text: string, { language }: Pick<Locale, 'language'>): Date | undefined {
-  const [, year, month, day, time = ''] = /^\s*(\d{4})-(\d\d?)-(\d\d?)(?:[T ](\d\d?:\d\d(?::\d\d)?)\S*)?\s*$/.exec(text) ?? [], [hours = 0, minutes = 0, seconds = 0] = time ? time.split(':').map(Number) : [];
-  if (year) return new Date(Number(year), Number(month) - 1, Number(day), hours, minutes, seconds);
+  const said = isoDate(text);
+  if (said) return said;
   const numbers = /^\s*(\d{1,4})[/. -]+(\d{1,2})[/. -]+(\d{1,4})\s*$/.exec(text)?.slice(1).map(Number);
   if (!numbers) return undefined;
   const order = shortDate(new Date(2003, 3, 5), { language }, 'day').match(/\d+/g)!.map(Number); // the year is 3, the month 4, the day 5
   const [y = 0, m = 0, d = 0] = [2003, 4, 5].map((part) => numbers[order.findIndex((number) => number === part || number === part % 100)]);
-  return m >= 1 && m <= 12 && d >= 1 && d <= 31 ? new Date(y < 100 ? y + 2000 : y, m - 1, d) : undefined;
+  return dateOf(y < 100 ? y + 2000 : y, m, d);
 }
+
+// The same for '2026-12-25' and '2026-12-25T08:30:00Z' alone. That is in the time here, whatever zone it says: the dates of
+// content controls are of none.
+export function isoDate(text: string): Date | undefined {
+  const [, year, month, day, time = '0'] = /^\s*(\d{4})-(\d\d?)-(\d\d?)(?:[T ](\d\d?:\d\d(?::\d\d)?)\S*)?\s*$/.exec(text) ?? [];
+  return year === undefined ? undefined : dateOf(Number(year), Number(month), Number(day), ...time.split(':').map(Number));
+}
+
+const dateOf = (year: number, month: number, day: number, ...time: readonly number[]): Date | undefined =>
+  (month >= 1 && month <= 12 && day >= 1 && day <= 31 ? new Date(year, month - 1, day, ...time) : undefined);
 
 // ---- \* ----
 
 // By the names in small letters; that of a few says by its first letter whether the result has capitals.
 const FORMATS: Readonly<Record<string, string>> = {
-  arabic: 'decimal', roman: 'lowerRoman', alphabetic: 'lowerLetter', ordinal: 'ordinal', cardtext: 'cardinalText', ordtext: 'ordinalText', hex: 'hex', arabicdash: 'numberInDash',
+  arabic: 'decimal', roman: 'lowerRoman', alphabetic: 'lowerLetter', ordinal: 'ordinal', cardtext: 'cardinalText', ordtext: 'ordinalText', dollartext: 'dollarText', hex: 'hex', arabicdash: 'numberInDash',
   arabicabjad: 'arabicAbjad', arabicalpha: 'arabicAlpha', bahttext: 'bahtText', chosung: 'chosung', circlenum: 'decimalEnclosedCircle', dbchar: 'decimalFullWidth', ganada: 'ganada',
   gb1: 'decimalEnclosedFullstop', gb2: 'decimalEnclosedParen', gb3: 'decimalEnclosedCircleChinese', gb4: 'ideographEnclosedCircle', hebrew1: 'hebrew1', hebrew2: 'hebrew2',
   hindiarabic: 'hindiNumbers', hindicardtext: 'hindiCounting', hindiletter1: 'hindiVowels', hindiletter2: 'hindiConsonants', iroha: 'irohaFullWidth', aiueo: 'aiueoFullWidth',
@@ -74,7 +97,7 @@ const BY_LANGUAGE: Readonly<Record<string, Readonly<Record<string, string>>>> = 
 function numberFormat(name: string, language = ''): string | undefined {
   const key = name.toLowerCase(), byLanguage = entryOf(BY_LANGUAGE, key);
   if (byLanguage) return entryOf(byLanguage, language) ?? entryOf(byLanguage, language.slice(0, 2)) ?? Object.values(byLanguage)[0];
-  const format = entryOf(FORMATS, key) ?? (key === 'dollartext' ? 'dollarText' : undefined);
+  const format = entryOf(FORMATS, key);
   return (key === 'roman' || key === 'alphabetic') && name[0] !== key[0] ? format!.replace('lower', 'upper') : format;
 }
 
@@ -232,12 +255,6 @@ const DAYS: Readonly<Record<string, string>> = {
 };
 
 // The short forms of a language, for fields that do not say how: '12/31/2026', '3:04 PM' and '12/31/2026 3:04:00 PM'.
-// A day or a moment in ISO 8601, wherever that is: the dates of content controls are of no time zone, whatever they say.
-export function isoDate(text: string): Date | undefined {
-  const [, day, time = 'T00:00:00'] = /^(\d{4}-\d\d-\d\d)(T\d\d:\d\d:\d\d)?/.exec(text) ?? [], date = new Date(`${day}${time}`);
-  return day === undefined || Number.isNaN(date.getTime()) ? undefined : date;
-}
-
 export type Moment = 'day' | 'time' | 'both';
 export function shortDate(date: Date, { language }: Pick<Locale, 'language'>, which: Moment): string {
   const picture = entryOf(DAYS, language) ?? entryOf(DAYS, language.slice(0, 2));

@@ -3,16 +3,16 @@
 // A line is a row of pieces. This is remembered for each paragraph, so laying it out again in another place is cheap.
 import { entryOf } from '../../entries.ts';
 import type { Fonts, FontMetrics, TextOptions } from '../../fonts/fonts.ts';
-import { isItself } from '../../fonts/substitutes.ts';
-import { isSymbolFont, symbolFor } from '../../fonts/symbols.ts';
 import type { Font } from '../../paint/scene.ts';
 import type { LayoutInline, LayoutParagraph, ObjectPiece, TextStyle } from '../layout.ts';
 import { bidiClassOf, bidiLevels, hasRightToLeft, L, R } from '../unicode/bidi.ts';
-import { BIDI_CLASS, LINE_BREAK } from '../unicode/data.ts';
-import { lineBreakClassOf } from '../unicode/line-break.ts';
-import { officeBreaks } from './breaks.ts';
+import { BIDI_CLASS } from '../unicode/data.ts';
+import { LINE_CLASS, lineBreakClassOf } from '../unicode/line-break.ts';
+import { LATE_BREAK, officeBreaks } from './breaks.ts';
 import { fontExtent } from './height.ts';
-import { capitals, familyFor, fontRole, graphemes, letterCount, SMALL_CAPITALS, type FontRole } from './characters.ts';
+import { asShown, isSign, settingOf } from './setting.ts';
+import { besideEachOther, twoLines, type Whole } from './whole.ts';
+import { fontRole, type FontRole, graphemes, letterCount } from './characters.ts';
 
 export type Vertical = 'eastAsian' | 'stacked' | undefined;
 
@@ -27,6 +27,7 @@ export interface Item {
   readonly options: TextOptions;
   readonly metrics: FontMetrics;
   readonly shows?: string;                // text that stands for the one character this is
+  readonly whole?: Whole;                  // letters that take one place together, as `shows` has them
   readonly upright: boolean;
   readonly eastAsian: boolean;
   readonly spacing?: number;               // instead of the style's
@@ -43,7 +44,8 @@ export interface Piece {
   // room to the piece before, if that is on the same line: between scripts. Punctuation may be closer: less than 0
   readonly gap: number;
   readonly space: boolean;                // only spaces: hangs at the end of a line
-  readonly breakBefore: boolean;          // a line may end before it
+  readonly breakBefore: boolean;          // a line may end before it,
+  readonly breakLate: boolean;            // or only if it can end nowhere else
 }
 
 export interface Analysis {
@@ -63,16 +65,16 @@ const OBJECT = '\ufffc', SPACE = 0x20, TAB = 9;
 const BREAKS: Readonly<Record<string, 'line' | 'page' | 'column'>> = {
   '\v': 'line', '\n': 'line', '\u2028': 'line', '\f': 'page', '\x0e': 'column',
 };
+const BREAKS_IN = new RegExp(`[\t${Object.keys(BREAKS).join('')}]`);
 export const breakKind = (char: string): 'line' | 'page' | 'column' | undefined => entryOf(BREAKS, char);
 
-const lineClass = (name: (typeof LINE_BREAK.values)[number]): number => LINE_BREAK.values.indexOf(name);
-const MARK = lineClass('CM'), JOINER = lineClass('ZWJ'), IDEOGRAPH = lineClass('ID'), LETTER = lineClass('AL'),
-  SEPARATOR = lineClass('BA');
+const { CM: MARK, ZWJ: JOINER, ID: IDEOGRAPH, AL: LETTER, BA: SEPARATOR } = LINE_CLASS;
 const BOUNDARY_NEUTRAL = BIDI_CLASS.values.indexOf('BN');
 
 const ASCII = /^[ -~]*$/;
 const EAST_ASIAN_LETTER = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Bopomofo}々〆ー]/u;
 export const HANGS = /^[、。，．､｡,.]$/;  // punctuation that may stand in the margin after a letter of East Asia
+const HANGUL = /\p{Script=Hangul}/u;
 const SCRIPT_GAP = 0.2;                    // of the size, as in LibreOffice
 // Full-width punctuation is drawn in one half of its square. Between a mark that closes and any other, and between two
 // that open, there is an empty half too much.
@@ -98,58 +100,6 @@ export function analyze(paragraph: LayoutParagraph, fonts: Fonts, vertical?: Ver
   const analysis = new Analyzer(paragraph, fonts, vertical).run();
   remembered.set(paragraph, { fonts, vertical, analysis });
   return analysis;
-}
-
-// ---- fonts ----
-
-interface Setting { readonly font: Font; readonly options: TextOptions }
-const settings = new WeakMap<TextStyle, (Setting | undefined)[]>();
-const ROLES: readonly FontRole[] = ['latin', 'other', 'eastAsian', 'complex', 'symbol'];
-
-// The font of a style for one of its roles, at the size it is shown in, and the features to measure and draw it with:
-// kerning unless the style says no, ligatures only if it asks for them. The same objects for the same style, which is
-// what makes looking them up in `Fonts` quick.
-export function settingOf(style: TextStyle, role: FontRole = 'latin', small = false, rtl = false): Setting {
-  let known = settings.get(style);
-  if (!known) settings.set(style, (known = []));
-  return (known[ROLES.indexOf(role) * 4 + Number(small) * 2 + Number(rtl)] ??= makeSetting(style, role, small, rtl));
-}
-
-function makeSetting(style: TextStyle, role: FontRole, small: boolean, rtl: boolean): Setting {
-  const complex = role === 'complex';
-  const size = ((complex && style.sizeComplex) || style.size) * (style.shift?.scale ?? 1) * (small ? SMALL_CAPITALS : 1);
-  const bold = (complex ? style.boldComplex : undefined) ?? style.bold,
-    italic = (complex ? style.italicComplex : undefined) ?? style.italic;
-  const features = [...(style.kerning === false ? ['-kern'] : []), ...(style.features?.includes('liga') ? [] : ['-liga', '-clig']),
-    ...(style.features ?? [])];
-  return {
-    font: { family: familyFor(style, role), size, ...(bold && { bold }), ...(italic && { italic }) },
-    options: { ...(rtl && { rtl }), features, ...(style.language && { language: style.language }) },
-  };
-}
-
-// The text of a style as it is shown: with capitals, and with characters for the pictures of a symbol font that is
-// missing. For letters that become longer than one unit, `longer` is told instead.
-function asShown(text: string, style: TextStyle, fonts: Fonts, longer: (index: number, text: string) => void): string {
-  const letters = symbolFamily(style, fonts), signs = symbolFamily(style, fonts, true);
-  if (!letters && !signs) return style.caps ? capitals(text, style.language) : text;
-  let shown = '';
-  for (let i = 0; i < text.length; i++) {
-    const char = text[i]!, family = isSign(char.charCodeAt(0)) ? signs : letters;
-    const symbol = !family || char < ' ' ? char : symbolFor(family, char);
-    if (symbol.length === 1) shown += symbol;
-    else { longer(i, symbol); shown += char; }
-  }
-  return shown;
-}
-
-const isSign = (code: number): boolean => code >= 0xf000 && code <= 0xf0ff;
-
-// The symbol font that a style's letters are in, or its `signs` (U+F000 to U+F0FF), if it has to be replaced. A symbol font
-// beside others is for the signs only: PowerPoint gives it to the words after an arrow, too.
-export function symbolFamily({ font }: TextStyle, fonts: Fonts, signs = false): string | undefined {
-  const family = signs ? font.symbol ?? font.latin : font.latin;
-  return isSymbolFont(family) && !isItself(family, fonts.resolve(family)) ? family : undefined;
 }
 
 export const hasEmphasis = ({ style }: Item): boolean => style.emphasis !== undefined && style.emphasis !== 'none';
@@ -245,6 +195,10 @@ class Analyzer {
 
   private itemizeText(style: TextStyle, from: number, to: number, levels: Uint8Array | undefined): void {
     const { text, shown, longer } = this;
+    if (style.together && to > from && ('lines' in style.together || this.vertical === 'eastAsian') && !BREAKS_IN.test(text.slice(from, to))) {
+      this.addWhole(style, from, to, levels);
+      return;
+    }
     const forced = style.rtl || style.complex ? 'complex' : undefined, smallCaps = style.caps === 'small';
     // by far the most
     if (!levels && !forced && !smallCaps && !longer.size
@@ -308,6 +262,14 @@ class Analyzer {
     else this.items.push(item);
   }
 
+  private addWhole(style: TextStyle, from: number, to: number, levels: Uint8Array | undefined): void {
+    const shows = this.shown.slice(from, to), role = fontRole(shows.codePointAt(0)!, style.font.hint);
+    this.addItem('text', from, to, levels, role, false, shows);
+    const { unit: _, ...item } = this.items.pop()!, { font, options, metrics } = item, make = 'lines' in style.together! ? twoLines : besideEachOther;
+    const whole = make(shows, style, font, metrics, (text, font) => this.fonts.width(text, font, options) * (style.scale ?? 1));
+    this.items.push({ ...item, whole, upright: make === besideEachOther });
+  }
+
   // Letters that are moved together by more than they are wide lie on one another. None goes back behind the one before.
   private addPiled(item: Item): void {
     const text = this.shown.slice(item.start, item.end), widths = this.letterWidths(item, text), spacing = item.style.spacing!;
@@ -332,7 +294,8 @@ class Analyzer {
       const add = (end: number): void => {
         const join = start > item.start && !item.upright ? this.kern(item, start, pairs) : 0;
         pieces.push({ item, start, end, space, join, gap: this.gapBefore(item, start), width: this.measure(item, start, end),
-          breakBefore: start > 0 && (!Number.isInteger(start) || breaks[start] !== 0) });
+          breakBefore: start > 0 && (!Number.isInteger(start) || (breaks[start] !== 0 && breaks[start] !== LATE_BREAK)),
+          breakLate: breaks[start] === LATE_BREAK });
         start = end;
       };
       if (item.kind === 'text' && item.shows === undefined) {
@@ -366,12 +329,13 @@ class Analyzer {
   // Between East Asian letters and Latin ones or digits there is some room, if the paragraph wants it.
   private gapBefore(item: Item, at: number): number {
     if (item.part) return item.part.gap ?? 0;
-    const { autoSpaceLatin, autoSpaceNumbers, grid } = this.paragraph;
+    const { autoSpaceLatin, autoSpaceNumbers, grid, compatibility } = this.paragraph;
     if (grid?.characters) return 0;
     if (at !== item.start || !at || item.kind !== 'text' || (!autoSpaceLatin && !autoSpaceNumbers)) return 0;
     const before = this.inlineAt[at - 1]!;
     if (!('text' in before) || before.hidden || item.shows !== undefined) return 0;
     const a = scriptBefore(this.text, at), b = this.text.codePointAt(at)!;
+    if (compatibility?.gapBesideHangul === false && (HANGUL.test(a) || HANGUL.test(String.fromCodePoint(b)))) return 0;
     const other = EAST_ASIAN_LETTER.test(a) ? String.fromCodePoint(b) : EAST_ASIAN_LETTER.test(String.fromCodePoint(b)) ? a : '';
     return (autoSpaceLatin && /\p{L}/u.test(other) && !EAST_ASIAN_LETTER.test(other))
       || (autoSpaceNumbers && /\p{Nd}/u.test(other)) ? item.font.size * SCRIPT_GAP : 0;
@@ -407,6 +371,7 @@ class Analyzer {
     Array.from(graphemes(text), (letter) => this.fonts.width(letter, font, options) * (style.scale ?? 1));
 
   private readonly measureText = (item: Item, text: string): number => {
+    if (item.whole) return item.whole.width;
     const { style } = item, each = item.spacing ?? style.spacing, spacing = each ? each * letterCount(text) : 0;
     if (item.unit) return letterCount(text) * Math.ceil(item.font.size / item.unit - 0.01) * item.unit;
     if (item.upright) return letterCount(text) * this.stepOf(item) + spacing;

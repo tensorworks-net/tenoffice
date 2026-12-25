@@ -2,10 +2,12 @@
 // Works in a window, in a worker (OffscreenCanvas), and in Node with a canvas package. The canvas is set up as the
 // painter sets it up, so that what is drawn is as wide as what was measured.
 import type { Font } from '../paint/scene.ts';
+import { cssName } from './css.ts';
 import type { DocumentFonts, EmbeddedFace } from './document-fonts.ts';
 import type { FontFile } from './font-file.ts';
-import type { FontMetrics, Fonts, TextOptions } from './fonts.ts';
+import type { FontMetrics, Fonts } from './fonts.ts';
 import { EAST_ASIAN_GAP, heightsOf, scaled } from './file-fonts.ts';
+import { KnownWidths, type WordWidths } from './known-widths.ts';
 import { officeFont, type OfficeFont } from './office-fonts.ts';
 import { FontError, openFonts } from './sfnt.ts';
 import { canonicalName, Substitutes, type SubstituteOptions } from './substitutes.ts';
@@ -37,10 +39,6 @@ const PROBES: readonly (readonly [RegExp, string])[] = [
 const NO_LIGATURES = '0.0001px';
 // families for whom nothing else says so
 const EAST_ASIAN = /CJK|hiragino|pingfang|songti|heiti|kaiti|source han|\b(SC|TC|JP|KR|HK)$|[\u3040-\u30ff\u4e00-\u9fff\uac00-\ud7a3]/i;
-const MAX_WORDS = 50_000;
-const NO_OPTIONS: TextOptions = Object.freeze({});
-
-const quoted = (family: string): string => `"${family.replace(/["\\]/g, '\\$&')}"`;
 
 // The context is for this alone: one of a canvas that nobody draws on.
 export function canvasFonts(context: Context, options: CanvasFontsOptions = {}): Fonts {
@@ -57,7 +55,7 @@ export function canvasFonts(context: Context, options: CanvasFontsOptions = {}):
   const differs = (family: string, probe: string): boolean => {
     let without = generic.get(probe);
     if (!without) generic.set(probe, (without = GENERIC.map((name) => measured(`${SIZE}px ${name}`, probe))));
-    return GENERIC.some((name, i) => measured(`${SIZE}px ${quoted(family)}, ${name}`, probe) !== without[i]);
+    return GENERIC.some((name, i) => measured(`${SIZE}px ${cssName(family)}, ${name}`, probe) !== without[i]);
   };
   const isThere = options.isThere?.bind(options) ?? ((family: string): boolean => {
     setMode([], false);                                      // the widths have to be of the same kind
@@ -84,7 +82,7 @@ export function canvasFonts(context: Context, options: CanvasFontsOptions = {}):
     readonly css: string;
     readonly office: ReturnType<typeof officeFont>;
     ratio: number | undefined;
-    readonly words: Map<string, Map<string, number>>;
+    readonly words: WordWidths;
     measures: Heights | undefined;
   }
   const measure = (face: Face, text: string, features: readonly string[], rtl: boolean): number => {
@@ -136,7 +134,7 @@ export function canvasFonts(context: Context, options: CanvasFontsOptions = {}):
       if (shared && !names.isOwn(family)) return shared.faceOf(font);
       let face = faces.get(key);
       if (!face) {
-        const css = `${italic ? 'italic ' : ''}${bold ? 'bold ' : ''}${SIZE}px ${quoted(resolve(family))}, sans-serif`;
+        const css = `${italic ? 'italic ' : ''}${bold ? 'bold ' : ''}${SIZE}px ${cssName(resolve(family))}, sans-serif`;
         const office = !names.isItself(family) && options.likeOffice !== false
           ? officeFont({ ...font, family: names.measuredAs(family) }) : undefined;
         faces.set(key, (face = { css, office, ratio: undefined, words: new Map(), measures: undefined }));
@@ -154,30 +152,12 @@ export function canvasFonts(context: Context, options: CanvasFontsOptions = {}):
         ?? listed(font);
     };
 
-    // The words that are known in a font. Mostly the one asked for is the one asked for before.
-    let last: { readonly font: Font; readonly options: TextOptions; readonly words: Map<string, number> } | undefined;
-    const wordsOf = (font: Font, options: TextOptions): Map<string, number> => {
-      const face = faceOf(font), key = `${options.rtl ? 1 : 0}${options.features?.join() ?? ''}`;
-      let words = face.words.get(key);
-      if (!words) face.words.set(key, (words = new Map()));
-      last = { font, options, words };
-      return words;
-    };
-
+    const known = new KnownWidths((font) => faceOf(font).words, (text, font, { features = [], rtl = false }) => measure(faceOf(font), text, features, rtl));
     const ofDocuments = new WeakMap<DocumentFonts, Fonts>();
     const fonts: Fonts = {
       resolve,
       file: listed,
-      width(text: string, font: Font, options: TextOptions = NO_OPTIONS): number {
-        if (!text) return 0;
-        const words = last?.font === font && last.options === options ? last.words : wordsOf(font, options);
-        let width = words.get(text);
-        if (width === undefined) {
-          if (words.size > MAX_WORDS) words.clear();
-          words.set(text, (width = measure(faceOf(font), text, options.features ?? [], options.rtl ?? false)));
-        }
-        return width * font.size;
-      },
+      width: (text, font, options) => known.width(text, font, options),
       metrics(font: Font): FontMetrics {
         const face = faceOf(font);
         face.measures ??= measuresOf(font, face, resolve(font.family), fileOf(font));

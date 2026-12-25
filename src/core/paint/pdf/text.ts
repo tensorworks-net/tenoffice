@@ -4,7 +4,7 @@ import type { FontFace, Fonts, GlyphRun } from '../../fonts/fonts.ts';
 import { transformPath } from '../../drawing/geometry/path.ts';
 import type { TextItem } from '../scene.ts';
 import type { Content } from './content.ts';
-import { EmbeddedFont, hex } from './embedded-font.ts';
+import { EmbeddedFont, hex, subsetOf } from './embedded-font.ts';
 import { name, number, numbers, type PdfFile, type Ref } from './file.ts';
 import { pathOperators } from './paint.ts';
 import { standardFont } from './standard-fonts.ts';
@@ -20,7 +20,7 @@ export class PdfFonts {
   readonly #file: PdfFile;
   readonly #isArchive: boolean;
   readonly #standard = new Map<string, Ref>();
-  readonly #embedded = new Map<FontFace, EmbeddedFont>();
+  readonly #embedded = new Map<FontFace, EmbeddedFont | undefined>();
 
   // In an archive no font may be used that is not in the file, but for text that is not seen.
   constructor(file: PdfFile, source: Fonts | undefined, isArchive = false) {
@@ -36,10 +36,10 @@ export class PdfFonts {
     // Letters with space between them are not joined to one.
     const runs = this.source?.shape?.(text, font, { rtl, language, features: spacing ? [...features, '-liga', '-clig'] : features }) ?? [];
     if (!runs.length) return { show: (content, mode) => this.#showStandard(content, item, mode) };
+    const placed = runs.flatMap((run) => { const font = this.#embed(run.face); return font ? [{ run, font }] : []; });
     // Nor may an archive show the box that stands for a character the font has not got.
-    const isForbidden = runs.some(({ face, glyphs }) => !face.measures.embeddable || (this.#isArchive && glyphs.some(({ glyph }) => !glyph)));
-    if (isForbidden) return { show: (content, mode) => { showOutlines(content, item, mode, runs); this.#showStandard(content, item, 3); } };
-    const placed = runs.map((run) => ({ run, font: this.#embed(run.face) }));
+    const hasGaps = this.#isArchive && runs.some(({ glyphs }) => glyphs.some(({ glyph }) => !glyph));
+    if (placed.length < runs.length || hasGaps) return { show: (content, mode) => { showOutlines(content, item, mode, runs); this.#showStandard(content, item, 3); } };
     return {
       isPicture: placed.some(({ run, font }) => font.inColor && run.glyphs.some(({ glyph, code }) => code > 32 && !run.face.outline(glyph).length)),
       bolder: runs.some(({ bolder }) => bolder),
@@ -48,13 +48,15 @@ export class PdfFonts {
   }
 
   finish(): void {
-    for (const font of this.#embedded.values()) font.finish(this.#file);
+    for (const font of this.#embedded.values()) font?.finish(this.#file);
   }
 
-  #embed(face: FontFace): EmbeddedFont {
-    let font = this.#embedded.get(face);
-    if (!font) this.#embedded.set(face, font = new EmbeddedFont(this.#file.reserve(), face));
-    return font;
+  // Undefined for a font that may not be put into files, or is too damaged to be taken apart.
+  #embed(face: FontFace): EmbeddedFont | undefined {
+    if (!this.#embedded.has(face)) {
+      this.#embedded.set(face, face.measures.embeddable && subsetOf(face, []) ? new EmbeddedFont(this.#file.reserve(), face) : undefined);
+    }
+    return this.#embedded.get(face);
   }
 
   #showStandard(content: Content, { x, y, text, font, width, scale = 1, spacing = 0, wordSpacing = 0 }: TextItem, mode: TextMode): void {
@@ -79,7 +81,7 @@ export interface ShownText {
   show(content: Content, mode: TextMode): void;
 }
 
-// The letters of a font that may not be put into files, as paths.
+// The letters of a font that cannot be in the file, as paths.
 function showOutlines(content: Content, { x, y, font: { size }, width }: TextItem, mode: TextMode, runs: readonly GlyphRun[]): void {
   if (mode === 3) return;
   const natural = runs.reduce((sum, { face, glyphs }) => sum + glyphs.reduce((sum, { advance }) => sum + advance, 0) / face.measures.unitsPerEm, 0) * size;
@@ -200,7 +202,7 @@ class Line {
   #show(code: number): void {
     if (Math.abs(this.#move) >= 0.5) {
       const move = Math.round(-this.#move);
-      this.#shown += `>${move}<`;
+      this.#shown += `>${number(move)}<`;
       this.#move += move;
     }
     this.#shown += hex(code);

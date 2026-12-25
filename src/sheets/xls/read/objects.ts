@@ -39,7 +39,7 @@ export interface SheetObject {
 // Gives the text of a formula of so many bytes, which the reader is on.
 export type ReadFormula = (reader: Reader, size: number) => string;
 
-const COMMON = 0x15, END = 0, MACRO = 4, PICTURE_FLAGS = 8, PICTURE = 9, SCROLL = 0x0c, LINK = 0x0e, GROUP_BOX = 0x0f;
+const END = 0, MACRO = 4, PICTURE_FLAGS = 8, PICTURE = 9, SCROLL = 0x0c, LINK = 0x0e, GROUP_BOX = 0x0f;
 const EDIT = 0x10, RADIO = 0x11, CHECK = 0x12, LIST = 0x13, CHECK_LINK = 0x14;
 const EMBEDDED = 2;                        // the token that begins the formula of what is in the file
 export const CHECKED = [undefined, 'Checked', 'Mixed'];

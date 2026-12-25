@@ -8,7 +8,7 @@ import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { DocumentError } from '../src/core/error.ts';
-import { readCfb, readStream, writeCfb } from '../src/core/package/cfb.ts';
+import { findStorage, readCfb, readStream, writeCfb } from '../src/core/package/cfb.ts';
 import { concat } from '../src/core/ole/records.ts';
 import { readZip, writeZip } from '../src/core/package/zip.ts';
 import { read, write, type WorkbookFormat } from '../src/sheets/index.ts';
@@ -101,10 +101,22 @@ function damager(data: Uint8Array, format: string): ((roll: Dice) => Uint8Array)
   if (format === 'xls') {
     const root = readCfb(data), name = ['Workbook', 'Book'].find((one) => readStream(root, one));
     const stream = name && readStream(root, name);
-    return stream
-      ? (roll) => writeCfb({
-        entries: [...root.entries].map(([one, entry]) => [one, one === name ? damaged(stream, roll, piecesOf, headOf) : entry]),
-      }) : undefined;
+    if (!stream) return undefined;
+    // Half of the time what a pivot table is of is damaged, if there is any
+    const storage = ['_SX_DB_CUR', '_SX_DB'].find((one) => findStorage(root, one)) ?? '', caches = findStorage(root, storage);
+    const numbers = [...caches?.entries.keys() ?? []];
+    return (roll) => {
+      const spoil = (bytes: Uint8Array): Uint8Array => damaged(bytes, roll, piecesOf, headOf);
+      const number = numbers.length && roll(2) ? pick(roll, numbers) : undefined;
+      const cache = caches && number !== undefined ? readStream(caches, number) : undefined;
+      return writeCfb({
+        entries: [...root.entries].map(([one, entry]) => {
+          if (!cache) return [one, one === name ? spoil(stream) : entry];
+          if (one !== storage) return [one, entry];
+          return [one, { entries: [...caches!.entries].map(([at, old]) => [at, at === number ? spoil(cache) : old]) }];
+        }),
+      });
+    };
   }
   const files = [...readZip(data).values()].map((entry) => ({ name: entry.name, data: entry.read() }));
   const parts = files.flatMap(({ name }, i) => (/\.bin$/i.test(name) && !/vba|printer|embed|activeX/i.test(name) ? [i] : []));
@@ -147,7 +159,8 @@ for (let i = onlyFile ?? 0; performance.now() < end; i++) {
     }
     const middle = performance.now();
     try {
-      if (book) await read(await write(book, format as WorkbookFormat));
+      // Without what is put back as it was, all is written anew
+      if (book) await read(await write(round % 2 ? { ...book, kept: undefined } : book, format as WorkbookFormat));
     } catch (error) { fail(error, 'writing and reading again'); }
     const took = performance.now() - start;
     if (took > SLOW) {

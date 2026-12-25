@@ -93,7 +93,7 @@ export function binaryTarget(workbook: Workbook, warn: (warning: Warning) => voi
     for (const { part, type, write: how } of waiting) write(file, part, type, how);
     const names = links.names((name) => warn({ message: `The formula of the name ${name} cannot be written in this format` }));
     const others = externalsOf(root), { books } = links.registry;
-    books.slice(others.length).forEach(({ target = '' }, i) => {
+    books.slice(others.length).forEach(({ target = '' }) => {
       const own = `${EXTERNAL}${externals.length + 1}.bin`;
       externals.push({
         part: own,
@@ -134,8 +134,7 @@ export function binaryTarget(workbook: Workbook, warn: (warning: Warning) => voi
         externals.push({ part, root: element });
       } else if (type === TYPES.pivotRecords) {
         later(file, part, own, (records) => writeRecords(records, element, columnsOf(definitions.get(part) ?? element)));
-      } 
-      else if (type === TYPES.pivotCache) {
+      } else if (type === TYPES.pivotCache) {
         const data = file.relationship(part, element.attributes['r:id'] ?? '')?.target;
         if (data !== undefined) definitions.set(data, element);
         later(file, part, own, tree(withPlaces(element), bookOf(-1, part)));
@@ -194,7 +193,7 @@ const whole = (font: XmlElement, usual: XmlElement | undefined): XmlElement => {
 };
 
 const extensionOf = (styles: XmlElement | undefined): XmlElement | undefined =>
-  [...elements(child(styles, 'x:extLst'), 'x:ext')].find(({ attributes: { uri } }) => uri === LOOKS_URI);
+  [...elements(child(styles, 'x:extLst'), 'x:ext')].find(({ attributes: { uri = '' } }) => uri.toUpperCase() === LOOKS_URI.toUpperCase());
 
 function withLists(root: XmlElement, fonts: readonly XmlElement[], looks: readonly XmlElement[]): XmlElement {
   const old = child(root, 'x:extLst'), extension = extensionOf(root);

@@ -46,6 +46,7 @@ test('a group takes the place of the frontmost and is as large as what is in it'
   expect(shapes[1]).toMatchObject({ frame: { x: 0, y: 0, width: 30, height: 40 }, inner: { x: 0, y: 0, width: 30, height: 40 } });
   expect(edit.selection).toEqual(select(1));
   expect(group(document, select(0)).ops).toEqual([]);
+  expect(group(on(shape('a'), { type: 'object', id: 'b', frame: { x: 0, y: 0, width: 9, height: 9 }, extra: '<p:control name="Play"/>' }), select(0, 1)).ops).toEqual([]);
   expect(group(on(shape('a'), shape('b', 0, 0, 1, 1, { placeholder: { type: 'title' } })), select(0, 1)).ops).toEqual([]);
 });
 
@@ -67,6 +68,12 @@ test('SmartArt becomes a group of what it was drawn as', () => {
   expect(made).toMatchObject({ type: 'group', name: 'D', frame, inner: { x: 0, y: 0, width: 100, height: 40 }, children: [{ frame: { x: 5, y: 5 } }, { frame: { x: 20 } }] });
   expect(JSON.stringify(made)).not.toMatch(/9\/|textFrame/);
   expect(edit.selection).toEqual(select(0));
+});
+
+test('shapes of SmartArt that a damaged file calls alike get ids of their own', () => {
+  const frame = { x: 0, y: 0, width: 100, height: 40 }, document = on({ type: 'diagram', id: '9', frame, parts: { data: 'data1.xml' }, shapes: [shape('9/1'), shape('9/1')] });
+  const [one, two] = (after(document, ungroup(document, select(0))).shapes[0] as Group).children;
+  expect(one!.id).not.toBe(two!.id);
 });
 
 test('ungrouping what was grouped gives back what was there', () => {

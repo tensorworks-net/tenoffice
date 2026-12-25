@@ -2,19 +2,20 @@
 // out to be read and is the same each time.
 import { toBase64 } from '../base64.ts';
 import { equal } from '../equal.ts';
-import type { Fonts } from '../fonts/fonts.ts';
+import { cssFamilies, type FontNames } from '../fonts/css.ts';
+import { safeLink, safeSource } from '../links.ts';
 import { contentBounds } from './bounds.ts';
 import { blendsInside } from './fading.ts';
 import { simplified } from './gradient.ts';
 import type { Images } from './images.ts';
-import { type Effect, type GradientPaint, type GroupItem, IDENTITY, type ImageItem, type Item, multiply, type Page, type Paint, type PathData, type Rect, rectPath, type Scene, type Stroke, type TextItem, translation } from './scene.ts';
+import { type Effect, type GradientPaint, type GroupItem, IDENTITY, type ImageItem, type Item, lineOf, multiply, type Page, type Paint, type PathData, type Rect, rectPath, type Scene, type Stroke, type TextItem, translation } from './scene.ts';
 import { area, type Attributes, color, type Element, element, lines, matrix, number, numbers } from './svg/element.ts';
 import { effectFilters, pictureFilter } from './svg/filters.ts';
 
 export interface SvgOptions {
   readonly images?: Images;
-  readonly href?: (image: string) => string;   // what to write for a picture; default its data, or its id where that is not known
-  readonly fonts?: Pick<Fonts, 'resolve'>;
+  readonly href?: (image: string) => string | undefined; // what to write for a picture; default its data
+  readonly fonts?: FontNames;
   readonly idPrefix?: string;                  // when several are put in one HTML page
 }
 
@@ -79,7 +80,7 @@ class Writer {
 
   private item(item: Item): Element[] {
     switch (item.type) {
-      case 'text': return [this.text(item)];
+      case 'text': return item.fill || item.stroke || item.text.trim() ? [this.text(item)] : []; // blanks tell only a PDF anything
       case 'image': return [this.image(item)];
       case 'group': return this.group(item);
       case 'path': {
@@ -130,15 +131,15 @@ class Writer {
 
   private stroke(stroke: Stroke | undefined): Attributes {
     if (!stroke) return {};
-    const { paint, width, cap = 'butt', join = 'miter', miterLimit = 10, dash, dashOffset } = stroke;
+    const { width, cap, join, miterLimit, dash, dashOffset } = lineOf(stroke);
     return {
-      ...this.paint('stroke', paint),
+      ...this.paint('stroke', stroke.paint),
       'stroke-width': width || 1,
       'vector-effect': width ? undefined : 'non-scaling-stroke',
       'stroke-linecap': cap === 'butt' ? undefined : cap,
       'stroke-linejoin': join === 'miter' ? undefined : join,
       'stroke-miterlimit': join === 'miter' ? miterLimit : undefined,
-      'stroke-dasharray': dash?.some((length) => length > 0) ? numbers(...dash) : undefined,
+      'stroke-dasharray': dash.length ? numbers(...dash) : undefined,
       'stroke-dashoffset': dashOffset || undefined,
     };
   }
@@ -149,7 +150,7 @@ class Writer {
     return element('text', {
       x, y,
       'xml:lang': language,
-      'font-family': this.options.fonts?.resolve(font.family) ?? font.family,
+      'font-family': cssFamilies(text, font, this.options.fonts),
       'font-size': font.size,
       'font-weight': font.bold ? 'bold' : undefined,
       'font-style': font.italic ? 'italic' : undefined,
@@ -187,16 +188,17 @@ class Writer {
       const place = multiply(translation(whole.x, whole.y), [whole.width / image.width, 0, 0, whole.height / image.height, 0, 0]);
       content = element('g', { transform: matrix(place), ...looks }, this.scene(image.scene));
     } else {
-      content = element('image', { ...area(whole), preserveAspectRatio: 'none', href: this.href(id), ...looks });
+      const href = this.href(id);          // an id is no address, and a browser would ask the server for it
+      content = element('image', { ...area(whole), preserveAspectRatio: 'none', ...href === undefined ? { 'data-missing': id } : { href: safeSource(href) }, ...looks });
     }
     return clip ? element('g', clip, [content]) : content;
   }
 
-  private href(id: string): string {
+  private href(id: string): string | undefined {
     const { href, images } = this.options;
     if (href) return href(id);
     const media = images?.get(id)?.media;
-    return media ? `data:${media.type};base64,${toBase64(media.data)}` : id;
+    return media && `data:${media.type};base64,${toBase64(media.data)}`;
   }
 
   // ---- groups ----
@@ -219,8 +221,8 @@ class Writer {
     // A clip comes before the effects, and within one element SVG has it the other way round.
     const cut = clip && { 'clip-path': this.clip(clip, clipRule) };
     if (effects.length) content = this.withEffects(cut ? [element('g', cut, content)] : content, contentBounds(group), effects);
-    if (link) {
-      const target = link.url ?? `#${link.anchor}`;
+    const target = link && safeLink(link.url ?? `#${link.anchor}`);
+    if (link && target !== undefined) {
       content = [element('a', { href: target }, [element('rect', { ...area(link.bounds), fill: 'none', 'pointer-events': 'all' }), ...content])];
     }
     const attributes = { ...own, ...effects.length ? {} : cut };

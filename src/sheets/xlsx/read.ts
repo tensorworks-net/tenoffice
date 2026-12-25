@@ -9,7 +9,9 @@ import { readTheme } from '../../core/drawing/ooxml/theme.ts';
 import { entryOf, setEntry } from '../../core/entries.ts';
 import { DamagedError } from '../../core/error.ts';
 import { Package } from '../../core/package/opc.ts';
-import { attribute, child, decodeXml, elements, scanXml, serialize, textContent, writeXml, xml, type XmlElement, type XmlNode } from '../../core/package/xml.ts';
+import {
+  attribute, child, decodeXml, elements, scanXml, serialize, textContent, writeXml, xml, type XmlElement, type XmlNode,
+} from '../../core/package/xml.ts';
 import type { CalculationSettings, CellValue, DefinedName, ExternalBook, PivotCache, Sheet, Workbook } from '../model.ts';
 import { rangeName, parseRange } from '../refs.ts';
 import { readSheet as readCells, type CellSink } from './cells.ts';
@@ -19,9 +21,10 @@ import { keepText, leftover, type Known } from './extra.ts';
 import { readExternal } from './externals.ts';
 import { flag, integer, isYes, number, readFields, text, unescape, unless, words, type Fields } from './fields.ts';
 import { readFormula } from './formula.ts';
-import { readErrors, readMetadata, readPictures, type PictureLists } from './metadata.ts';
+import { readMetadata } from './metadata.ts';
+import { readErrors, readPictures, type PictureLists } from './rich-values.ts';
 import { cachePart, SHEETS, sheetPart, WORKBOOK } from './names.ts';
-import { readSlicerCaches } from './slicers.ts';
+import { readSlicedFields, readSlicerCaches } from './slicers.ts';
 import { keepCodes } from './codes.ts';
 import { readPivotCache } from './pivots.ts';
 import { readSheet, type SheetContext } from './sheet-read.ts';
@@ -44,28 +47,57 @@ export const XML_SOURCE: PartSource = {
 };
 
 export const CALCULATION: Fields<CalculationSettings> = {
-  mode: ['calcMode', unless(words(['automatic', 'automaticExceptTables', 'manual'], { automatic: 'auto', automaticExceptTables: 'autoNoTable' }), 'automatic')],
-  iterate: ['iterate', flag], maxIterations: ['iterateCount', unless(integer, 100)], maxChange: ['iterateDelta', unless(number, 0.001)], fullOnLoad: ['fullCalcOnLoad', flag],
-  precisionAsDisplayed: ['fullPrecision', { read: (value) => (isYes(value) ? undefined : true), write: (is) => (is ? '0' : undefined) }],
+  mode: [
+    'calcMode',
+    unless(
+      words(['automatic', 'automaticExceptTables', 'manual'], { automatic: 'auto', automaticExceptTables: 'autoNoTable' }),
+      'automatic',
+    ),
+  ],
+  iterate: ['iterate', flag],
+  maxIterations: ['iterateCount', unless(integer, 100)],
+  maxChange: ['iterateDelta', unless(number, 0.001)],
+  fullOnLoad: ['fullCalcOnLoad', flag],
+  precisionAsDisplayed: [
+    'fullPrecision',
+    { read: (value) => (isYes(value) ? undefined : true), write: (is) => (is ? '0' : undefined) },
+  ],
 };
 export const NAME: Fields<DefinedName> = { name: ['name', text], comment: ['comment', text], hidden: ['hidden', flag] };
-export const PROTECTION: Fields<NonNullable<Workbook['protection']>> = { structure: ['lockStructure', flag], windows: ['lockWindows', flag] };
+export const PROTECTION: Fields<NonNullable<Workbook['protection']>> = {
+  structure: ['lockStructure', flag],
+  windows: ['lockWindows', flag],
+};
 export const FILTER_NAME = '_xlnm._FilterDatabase';
 
 const KNOWN: Known = {
   attributes: ['conformance'],
   children: {
-    'x:fileVersion': true, 'x:workbookPr': { attributes: ['date1904', 'dateCompatibility'] }, 'x:workbookProtection': true, 'x:sheets': true, 'x:externalReferences': true, 'x:definedNames': true,
-    'x:bookViews': { children: { 'x:workbookView': { attributes: ['activeTab'] } } }, 'x:calcPr': { attributes: ['calcId', 'calcMode', 'iterate', 'iterateCount', 'iterateDelta', 'fullCalcOnLoad', 'fullPrecision', 'calcCompleted'] },
-    'x:pivotCaches': true, 'x:revisionPtr': true, 'mc:AlternateContent': true, // where the file was, on whose computer
+    'x:fileVersion': true,
+    'x:workbookPr': { attributes: ['date1904', 'dateCompatibility'] },
+    'x:workbookProtection': true, 'x:sheets': true, 'x:externalReferences': true, 'x:definedNames': true,
+    'x:bookViews': { children: { 'x:workbookView': { attributes: ['activeTab'] } } },
+    'x:calcPr': {
+      attributes: [
+        'calcId', 'calcMode', 'iterate', 'iterateCount', 'iterateDelta', 'fullCalcOnLoad', 'fullPrecision', 'calcCompleted',
+      ],
+    },
+    'x:pivotCaches': true, 'x:revisionPtr': true,
+    'mc:AlternateContent': true, // where the file was, on whose computer
   },
 };
 // Relationships of the workbook that lead to what the model has, or to what is stale once anything changes.
 const MODELED: ReadonlySet<string> = new Set([
-  ...Object.values(SHEETS).map(({ relationship }) => relationship), 'xlIntlMacrosheet', 'styles', 'theme', 'sharedStrings', 'calcChain', 'pivotCacheDefinition', 'externalLink', 'person', 'revisionHeaders', 'usernames', 'sheetMetadata', BAGS.relationship,
+  ...Object.values(SHEETS).map(({ relationship }) => relationship),
+  'xlIntlMacrosheet', 'styles', 'theme', 'sharedStrings', 'calcChain', 'pivotCacheDefinition', 'externalLink', 'person',
+  'revisionHeaders', 'usernames', 'sheetMetadata',
+  BAGS.relationship,
 ]);
 const MODELED_BY_FILE: ReadonlySet<string> = new Set(['officeDocument', ...PROPERTY_RELATIONSHIPS, 'origin']); // origin: of signatures, which a change breaks
-const SHEET_TYPES = new Map<string, NonNullable<Sheet['type']>>([['xlIntlMacrosheet', 'macro'], ...Object.entries(SHEETS).map(([type, { relationship }]) => [relationship, type as NonNullable<Sheet['type']>] as const)]);
+const SHEET_TYPES = new Map<string, NonNullable<Sheet['type']>>([
+  ['xlIntlMacrosheet', 'macro'],
+  ...Object.entries(SHEETS).map(([type, { relationship }]) => [relationship, type as NonNullable<Sheet['type']>] as const),
+]);
 const MEDIA = /^(image|audio|video)\//;
 
 export function readPackage(file: Package, options: ReadOptions = {}, source: PartSource = XML_SOURCE): Workbook {
@@ -89,24 +121,75 @@ export function readPackage(file: Package, options: ReadOptions = {}, source: Pa
   if (workbook?.name !== 'x:workbook') throw new DocumentError('damaged', 'There is no workbook in the file');
 
   // The names under which parts will be written, for what is kept may refer to them
-  const claim = claimer(), claimCache = claimer(), listed = (list: string, name: string): XmlElement[] => [...elements(child(workbook, list), name)];
+  const claim = claimer(),
+    claimCache = claimer(),
+    listed = (list: string, name: string): XmlElement[] => [...elements(child(workbook, list), name)];
   const targetOf = (element: XmlElement) => file.relationship(part, attribute(element, 'r:id'));
   const sheets = listed('x:sheets', 'x:sheet').map((element) => {
-    const { name = 'Sheet', sheetId, state } = element.attributes, found = targetOf(element), type = SHEET_TYPES.get(found?.type ?? '') ?? 'worksheet';
-    return { basics: { id: claim(sheetId), name: unescape(name), ...(type !== 'worksheet' && { type }), ...((state === 'hidden' || state === 'veryHidden') && { state }) } as const, type, part: found?.target };
+    const { name = 'Sheet', sheetId, state } = element.attributes,
+      found = targetOf(element),
+      type = SHEET_TYPES.get(found?.type ?? '') ?? 'worksheet';
+    return {
+      basics: {
+        id: claim(sheetId),
+        name: unescape(name),
+        ...(type !== 'worksheet' && { type }),
+        ...((state === 'hidden' || state === 'veryHidden') && { state }),
+      } as const,
+      type,
+      part: found?.target,
+    };
   });
-  const caches = listed('x:pivotCaches', 'x:pivotCache').flatMap((element) => { const target = targetOf(element)?.target; return target ? [{ id: claimCache(attribute(element, 'cacheId')), part: target }] : []; });
-  const names = new Map([[part.toLowerCase(), WORKBOOK], ...sheets.flatMap((one) => (one.part ? [[one.part.toLowerCase(), sheetPart(one.type, one.basics.id)] as const] : [])), ...caches.map((one) => [one.part.toLowerCase(), cachePart(one.id)] as const)]);
-  const media = new MediaReader(file), keeper = new Keeper(file, (name) => names.has(name.toLowerCase()), (name) => names.get(name.toLowerCase()), warn);
-  const fonts: Record<string, FontInfo> = {}, drawing: ReadContext = { package: file, source: part, media, warn, fonts, keep: (name) => { if (MEDIA.test(file.type(name))) media.add(name); else keeper.part(name); } };
+  const caches = listed('x:pivotCaches', 'x:pivotCache').flatMap((element) => {
+    const target = targetOf(element)?.target;
+    return target ? [{ id: claimCache(attribute(element, 'cacheId')), part: target }] : [];
+  });
+  const names = new Map([
+    [part.toLowerCase(), WORKBOOK],
+    ...sheets.flatMap((one) => (one.part ? [[one.part.toLowerCase(), sheetPart(one.type, one.basics.id)] as const] : [])),
+    ...caches.map((one) => [one.part.toLowerCase(), cachePart(one.id)] as const),
+  ]);
+  const media = new MediaReader(file),
+    keeper = new Keeper(
+      file,
+      (name) => names.has(name.toLowerCase()),
+      (name) => names.get(name.toLowerCase()),
+      warn,
+    );
+  const fonts: Record<string, FontInfo> = {},
+    drawing: ReadContext = {
+      package: file, source: part, media, warn, fonts,
+      keep: (name) => {
+        if (MEDIA.test(file.type(name))) media.add(name);
+        else keeper.part(name);
+      },
+    };
 
   // What the sheets share
-  const styles = readStyles(load('formats', file.related(part, 'styles')), readBags(load('boxes to tick', file.related(part, BAGS.relationship))));
-  const stringsPart = file.related(part, 'sharedStrings'), { strings, phonetics } = (stringsPart && attempt('texts', stringsPart, () => readStrings(file, stringsPart, source))) || { strings: [], phonetics: new Map<number, string>() };
-  const metadataPart = file.related(part, 'sheetMetadata'), metadataRoot = load('metadata', metadataPart), metadata = readMetadata(metadataRoot);
-  const richParts = { metadata: metadataRoot, values: load('values', file.related(part, 'rdRichValue')), structures: load('values', file.related(part, 'rdRichValueStructure')) };
-  const richValues = metadata.hasMore && { errors: readErrors(richParts), pictures: readPictures(richParts, picturesInCells(file, part, load, media)) };
-  const themePart = file.related(part, 'theme'), themeRoot = themePart === undefined ? undefined : attempt('theme', themePart, () => file.xml(themePart));
+  const styles = readStyles(
+    load('formats', file.related(part, 'styles')),
+    readBags(load('boxes to tick', file.related(part, BAGS.relationship))),
+  );
+  const stringsPart = file.related(part, 'sharedStrings'),
+    { strings, phonetics } = (stringsPart &&
+      attempt('texts', stringsPart, () => readStrings(file, stringsPart, source, styles.font))) || {
+      strings: [],
+      phonetics: new Map<number, string>(),
+    };
+  const metadataPart = file.related(part, 'sheetMetadata'),
+    metadataRoot = load('metadata', metadataPart),
+    metadata = readMetadata(metadataRoot);
+  const richParts = {
+    metadata: metadataRoot,
+    values: load('values', file.related(part, 'rdRichValue')),
+    structures: load('values', file.related(part, 'rdRichValueStructure')),
+  };
+  const richValues = metadata.hasMore && {
+    errors: readErrors(richParts),
+    pictures: readPictures(richParts, picturesInCells(file, part, load, media)),
+  };
+  const themePart = file.related(part, 'theme'),
+    themeRoot = themePart === undefined ? undefined : attempt('theme', themePart, () => file.xml(themePart));
   const theme = themeRoot ? readTheme(themeRoot, forPart(drawing, themePart!)) : OFFICE_THEME;
   const date1904 = isYes(attribute(child(workbook, 'x:workbookPr'), 'date1904'));
   const pivotCaches: Record<string, PivotCache> = {};
@@ -117,21 +200,45 @@ export function readPackage(file: Package, options: ReadOptions = {}, source: Pa
       const element = source.xml(file, records);
       return element && writeXml(element, { prefix: 'x' });
     });
-    if (root) setEntry(pivotCaches, cache.id, readPivotCache(root, (element) => keeper.keep(keepCodes(element, styles.code), cache.part), recordsText || undefined, styles.code, date1904));
+    if (root)
+      setEntry(
+        pivotCaches,
+        cache.id,
+        readPivotCache(
+          root,
+          (element) => keeper.keep(keepCodes(element, styles.code), cache.part),
+          recordsText || undefined,
+          styles.code,
+          date1904,
+        ),
+      );
   }
 
-  const slicerCaches = readSlicerCaches(file, part, load, Object.values(pivotCaches));
+  const slicerCaches = readSlicerCaches(file, part, load, Object.values(pivotCaches)),
+    slicedFields = slicerCaches.size ? readSlicedFields(file, part, load) : undefined;
   const context: SheetContext = {
     source, drawing, keeper, attempt, load, differentials: styles.differentials,
-    sink: { strings, phonetics, formats: styles.formats, dynamic: metadata.dynamic, keepsMetadata: metadata.hasMore, ...richValues, date1904 },
-    code: styles.code, cacheOf(name) {
-      const id = caches.find((one) => one.part.toLowerCase() === name.toLowerCase())?.id, found = id === undefined ? undefined : entryOf(pivotCaches, id);
+    sink: {
+      strings, phonetics, formats: styles.formats, fontOf: styles.font, dynamic: metadata.dynamic,
+      keepsMetadata: metadata.hasMore,
+      ...richValues,
+      date1904,
+    },
+    code: styles.code,
+    cacheOf(name) {
+      const id = caches.find((one) => one.part.toLowerCase() === name.toLowerCase())?.id,
+        found = id === undefined ? undefined : entryOf(pivotCaches, id);
       return id === undefined ? undefined : { id, fields: found?.fields ?? [] };
-    }, tableId: claimer(), slicerCaches,
+    },
+    tableId: claimer(),
+    slicerCaches, slicedFields,
   };
   const activeSheet = Number(attribute(child(workbook, 'x:bookViews', 'x:workbookView'), 'activeTab') ?? 0);
   const read = sheets.map((one, i): Sheet => {
-    if (one.part !== undefined && file.has(one.part)) return i === (sheets[activeSheet] ? activeSheet : 0) ? unselected(readSheet(one.basics, one.part, context)) : readSheet(one.basics, one.part, context);
+    if (one.part !== undefined && file.has(one.part))
+      return i === (sheets[activeSheet] ? activeSheet : 0)
+        ? unselected(readSheet(one.basics, one.part, context))
+        : readSheet(one.basics, one.part, context);
     warn({ message: `The sheet ${one.basics.name} is missing`, where: part });
     return readSheet(one.basics, '', { ...context, attempt: () => undefined });
   });
@@ -141,37 +248,92 @@ export function readPackage(file: Package, options: ReadOptions = {}, source: Pa
   const externals = listed('x:externalReferences', 'x:externalReference').map((element): ExternalBook => {
     const target = targetOf(element)?.target, root = load('values of another workbook', target);
     if (!target || !root) return { sheets: [] };
-    return readExternal(root, (id) => { const found = file.relationship(target, id); return { ...(found && { target: found.target }), isUsual: !found?.uri }; }, (kept) => keeper.kept(kept, target));
+    return readExternal(
+      root,
+      (id) => {
+        const found = file.relationship(target, id);
+        return { ...(found && { target: found.target }), isUsual: !found?.uri };
+      },
+      (kept) => keeper.kept(kept, target),
+    );
   });
-  const peoplePart = file.related(part, 'person'), peopleRoot = load('people', peoplePart), people = peopleRoot && readPeople(peopleRoot);
-  const calculation: CalculationSettings = { ...(date1904 && { date1904 }), ...readFields(child(workbook, 'x:calcPr'), CALCULATION) };
+  const peoplePart = file.related(part, 'person'),
+    peopleRoot = load('people', peoplePart),
+    people = peopleRoot && readPeople(peopleRoot);
+  const calculation: CalculationSettings = {
+    ...(date1904 && { date1904 }),
+    ...readFields(child(workbook, 'x:calcPr'), CALCULATION),
+  };
   const lock = child(workbook, 'x:workbookProtection');
   const [view, ...views] = listed('x:bookViews', 'x:workbookView'); // of further windows
-  const rest = leftover(view && views.length ? { ...workbook, children: workbook.children.map((node) => (node === child(workbook, 'x:bookViews') ? xml('x:bookViews', null, view) : node)) } : workbook, KNOWN);
-  const extra = [rest && keeper.keep(rest, part), styles.rest && keeper.keep(styles.rest, file.related(part, 'styles')!), peopleRoot && keepPeople(peopleRoot)].filter(Boolean).join('');
+  const rest = leftover(
+    view && views.length
+      ? {
+          ...workbook,
+          children: workbook.children.map((node) =>
+            node === child(workbook, 'x:bookViews') ? xml('x:bookViews', null, view) : node,
+          ),
+        }
+      : workbook,
+    KNOWN,
+  );
+  const extra = [
+    rest && keeper.keep(rest, part),
+    styles.rest && keeper.keep(styles.rest, file.related(part, 'styles')!),
+    peopleRoot && keepPeople(peopleRoot),
+  ]
+    .filter(Boolean)
+    .join('');
 
   for (const { id, type, target, external, uri } of file.relationships(part)) {
-    if (!external && !entryOf(keeper.parts, target) && (!MODELED.has(type) || (type === 'sheetMetadata' && metadata.hasMore))) keeper.part(target, { source: WORKBOOK, id, type, ...(uri && { uri }) });
+    if (!external && !entryOf(keeper.parts, target) && (!MODELED.has(type) || (type === 'sheetMetadata' && metadata.hasMore)))
+      keeper.part(target, { source: WORKBOOK, id, type, ...(uri && { uri }) });
   }
   // Written as the writer does, which may add to it
   const keptMetadata = metadataPart === undefined ? undefined : entryOf(keeper.parts, metadataPart);
-  if (keptMetadata && metadataRoot && source === XML_SOURCE) setEntry(keeper.parts, metadataPart!, { ...keptMetadata, data: new TextEncoder().encode(writeXml(metadataRoot, { prefix: 'x' })) });
+  if (keptMetadata && metadataRoot && source === XML_SOURCE)
+    setEntry(keeper.parts, metadataPart!, {
+      ...keptMetadata,
+      data: new TextEncoder().encode(writeXml(metadataRoot, { prefix: 'x' })),
+    });
   for (const { id, type, target, external, uri } of file.relationships('')) {
     if (!external && !MODELED_BY_FILE.has(type)) keeper.part(target, { source: '', id, type, ...(uri && { uri }) });
   }
 
   // Some of what is kept has numbers of formats in it
-  const isNumbered = [extra, ...read.flatMap(({ extra = '', pivots = [], tables = [] }) => [extra, ...pivots.map((one) => one.xml ?? ''), ...tables.map((one) => one.extra ?? '')])].some((kept) => /[dD]xfId=/.test(kept));
+  const isNumbered = [
+    extra,
+    ...read.flatMap(({ extra = '', pivots = [], tables = [] }) => [
+      extra,
+      ...pivots.map((one) => one.xml ?? ''),
+      ...tables.map((one) => one.extra ?? ''),
+    ]),
+  ].some((kept) => /[dD]xfId=/.test(kept));
   return {
-    kind: 'sheets', sheets: read, names: readNames(listed('x:definedNames', 'x:definedName'), read), styles: styles.styles,
+    kind: 'sheets', sheets: read,
+    names: readNames(listed('x:definedNames', 'x:definedName'), read),
+    styles: styles.styles,
     ...(isNumbered && styles.differentials.length && { differentials: styles.differentials }),
-    ...(styles.tableStyles && { tableStyles: styles.tableStyles }), ...(styles.defaultTableStyle && { defaultTableStyle: styles.defaultTableStyle }),
-    theme, ...(styles.palette && { palette: styles.palette }), calculation,
-    ...(externals.length && { externals }), ...(caches.length && { pivotCaches }), ...(people && Object.keys(people).length && { people }),
+    ...(styles.tableStyles && { tableStyles: styles.tableStyles }),
+    ...(styles.defaultTableStyle && { defaultTableStyle: styles.defaultTableStyle }),
+    theme,
+    ...(styles.palette && { palette: styles.palette }),
+    calculation,
+    ...(externals.length && { externals }),
+    ...(caches.length && { pivotCaches }),
+    ...(people && Object.keys(people).length && { people }),
     ...(activeSheet > 0 && activeSheet < read.length && { activeSheet }),
-    ...(lock && { protection: { ...readFields(lock, PROTECTION), ...keepText(leftover(lock, { attributes: ['lockStructure', 'lockWindows'] })) } }),
-    ...withFonts(fonts), media: media.media, properties: readProperties(file, warn),
-    ...(Object.keys(keeper.parts).length && { kept: { format: source.format, parts: keeper.parts } }), ...(extra && { extra }),
+    ...(lock && {
+      protection: {
+        ...readFields(lock, PROTECTION),
+        ...keepText(leftover(lock, { attributes: ['lockStructure', 'lockWindows'] })),
+      },
+    }),
+    ...withFonts(fonts),
+    media: media.media,
+    properties: readProperties(file, warn),
+    ...(Object.keys(keeper.parts).length && { kept: { format: source.format, parts: keeper.parts } }),
+    ...(extra && { extra }),
   };
 }
 
@@ -195,10 +357,21 @@ function claimer(): (wanted: string | undefined) => string {
 function readNames(list: readonly XmlElement[], sheets: readonly Sheet[]): DefinedName[] {
   return list.flatMap((element): DefinedName[] => {
     const sheet = sheets[Number(attribute(element, 'localSheetId') ?? -1)], formula = readFormula(unescape(textContent(element)));
-    const { xlm, function: isFunction, vbProcedure } = element.attributes, own = readFields(element, NAME), rest = leftover(element, { attributes: ['name', 'comment', 'hidden', 'localSheetId'] });
+    const { xlm, function: isFunction, vbProcedure } = element.attributes,
+      own = readFields(element, NAME),
+      rest = leftover(element, { attributes: ['name', 'comment', 'hidden', 'localSheetId'] });
     // Where a filter is, is said by the filter
     if (own.name === FILTER_NAME && sheet?.filter && sameRange(formula, sheet.filter.range)) return [];
-    return [{ name: '', ...own, formula, ...(sheet && { sheet: sheet.id }), ...((isYes(xlm) || isYes(isFunction) || isYes(vbProcedure)) && { macro: true }), ...keepText(rest) }];
+    return [
+      {
+        name: '',
+        ...own,
+        formula,
+        ...(sheet && { sheet: sheet.id }),
+        ...((isYes(xlm) || isYes(isFunction) || isYes(vbProcedure)) && { macro: true }),
+        ...keepText(rest),
+      },
+    ];
   });
 }
 
@@ -208,28 +381,55 @@ function sameRange(formula: string, range: string): boolean {
 }
 
 // People have an address and where it is known, which is kept unless it is only their name again.
-const keepPeople = (root: XmlElement): string => ([...elements(root)].some(({ attributes: { displayName, userId = displayName, providerId = 'None' } }) => userId !== displayName || providerId !== 'None') ? serialize(xml('xltc:personList', null, [...elements(root)].map((person) => ({ ...person, attributes: { userId: '', providerId: 'None', ...person.attributes } })))) : '');
+const keepPeople = (root: XmlElement): string =>
+  [...elements(root)].some(
+    ({ attributes: { displayName, userId = displayName, providerId = 'None' } }) =>
+      userId !== displayName || providerId !== 'None',
+  )
+    ? serialize(
+        xml(
+          'xltc:personList', null,
+          [...elements(root)].map((person) => ({
+            ...person,
+            attributes: { userId: '', providerId: 'None', ...person.attributes },
+          })),
+        ),
+      )
+    : '';
 
 // ---- pictures in cells ----
 
 // Parts of the workbook have lists of them, the one for those placed there and the other for what IMAGE() found.
-function picturesInCells(file: Package, workbook: string, load: (what: string, part: string | undefined) => XmlElement | undefined, media: MediaReader): PictureLists {
+export function picturesInCells(
+  file: Package, workbook: string,
+  load: (what: string, part: string | undefined) => XmlElement | undefined,
+  media: { add(part: string): string | undefined },
+): PictureLists {
   const list = (relationship: string, idOf: (element: XmlElement) => string | undefined) => {
-    const part = file.related(workbook, relationship), entries = [...elements(load('pictures in cells', part))];
+    const part = file.related(workbook, relationship),
+      entries = [...elements(load('pictures in cells', part))];
     return (index: number): string | undefined => {
-      const entry = entries[index], target = part !== undefined && entry ? file.relationship(part, idOf(entry)) : undefined;
+      const entry = entries[index],
+        target = part !== undefined && entry ? file.relationship(part, idOf(entry)) : undefined;
       return target && !target.external ? media.add(target.target) : undefined;
     };
   };
-  return { placed: list('richValueRel', (entry) => attribute(entry, 'r:id')), found: list('rdRichValueWebImage', (entry) => attribute(child(entry, 'xlrdwi:blip'), 'r:id')) };
+  return {
+    placed: list('richValueRel', (entry) => attribute(entry, 'r:id')),
+    found: list('rdRichValueWebImage', (entry) => attribute(child(entry, 'xlrdwi:blip'), 'r:id')),
+  };
 }
 
 // ---- shared strings ----
 
-function readStrings(file: Package, part: string, source: PartSource): { readonly strings: readonly CellValue[]; readonly phonetics: ReadonlyMap<number, string> } {
-  const strings: CellValue[] = [], phonetics = new Map<number, string>();
+function readStrings(
+  file: Package, part: string, source: PartSource,
+  fontOf: CellSink['fontOf'],
+): { readonly strings: readonly CellValue[]; readonly phonetics: ReadonlyMap<number, string> } {
+  const strings: CellValue[] = [],
+    phonetics = new Map<number, string>();
   const add = (item: XmlElement): void => {
-    const sounds = readPhonetics(item);
+    const sounds = readPhonetics(item, fontOf);
     if (sounds) phonetics.set(strings.length, sounds);
     strings.push(readText(item));
   };

@@ -4,10 +4,11 @@ import { symbolText } from '../../fonts/symbols.ts';
 import type { Fragment, LayoutOptions, LayoutParagraph, Line, ParagraphLayout } from '../layout.ts';
 import type { TabStop } from '../properties.ts';
 import { visualOrder } from '../unicode/bidi.ts';
-import { analyze, hasEmphasis, settingOf, symbolFamily, type Analysis, type Item } from './analyze.ts';
+import { analyze, hasEmphasis, type Analysis, type Item } from './analyze.ts';
 import { Filler, TOLERANCE, type Cursor, type Filled, type Placed } from './fill.ts';
 import { fontExtent, lineBox, type Extent, type LineBox } from './height.ts';
 import { graphemes, letterCount } from './characters.ts';
+import { settingOf, symbolFamily } from './setting.ts';
 
 export function layoutParagraph(paragraph: LayoutParagraph, options: LayoutOptions): ParagraphLayout {
   return new ParagraphLayouter(paragraph, options).run();
@@ -101,16 +102,16 @@ class ParagraphLayouter {
         let start = indent < 0 && span.x <= 0 ? indent : Math.max(indent, span.x);
         const limit = right > width && spanEnd >= width ? right : Math.min(spanEnd, right);
         if (first && !segments.length) { label = this.placeLabel(start, limit); start = label.at(-1)?.end ?? start; }
-        const filled = this.filler.fill(at,
-          { start, limit, edge: span.x + span.width, first, goesOn, mayHyphenate: this.mayHyphenate(),
-            mayFail: canMove || goesOn || segments.length > 0 });
+        const movable = goesOn || segments.length ? Infinity : canMove ? right - indent : undefined; // below it has the whole line
+        const filled = this.filler.fill(at, { start, limit, edge: span.x + span.width, first, goesOn, mayHyphenate: this.mayHyphenate(),
+          ...(movable !== undefined && { movable }) });
         if (!filled.placed.length && !filled.ends && (canMove || goesOn || segments.length)) continue;
         segments.push({ filled, start, limit });
         at = filled.next;
         if (filled.ends) { ended = true; break; }
       }
       if (!segments.length && !ended) { top = next!; continue; }
-      const box = this.boxOf(segments, label);
+      const box = this.boxOf(segments, label, first);
       if (region && box.height > height + TOLERANCE && tries++ < 4) { height = box.height; continue; }
       return { segments, top, next: at, label };
     }
@@ -158,7 +159,8 @@ class ParagraphLayouter {
       },
     }];
     let end = x + width;
-    if (label.follow === 'space') end += fonts.width(' ', font, features);
+    if (label.distance !== undefined) end = Math.max(end + label.distance, this.paragraph.indentStart ?? 0);
+    else if (label.follow === 'space') end += fonts.width(' ', font, features);
     else if (label.follow !== 'nothing') {
       const stop: TabStop = label.tab !== undefined ? { at: label.tab } : compatibility?.lineHeight === 'slides'
         ? { at: this.paragraph.indentStart ?? 0 } : this.filler.stopAfter(end);
@@ -172,7 +174,7 @@ class ParagraphLayouter {
 
   // ---- height ----
 
-  private boxOf(segments: readonly Segment[], label: readonly Placement[]): Box {
+  private boxOf(segments: readonly Segment[], label: readonly Placement[], first: boolean): Box {
     let ascent = 0, descent = 0, highest = 0, some = false, upper = 0, lower = 0; // the last two of text alone
     const add = (extent: Extent, raise = 0, text = extent): void => {
       ascent = Math.max(ascent, extent.ascent + raise);
@@ -196,11 +198,13 @@ class ParagraphLayouter {
       }
     }
     if (!some) add(fontExtent(this.analysis.mark, this.mode));
-    // On slides a bullet may be larger than the text and does not make its line higher.
-    if (this.mode !== 'slides') for (const { extent, part } of label) if (extent !== NOTHING) add(extent, part.raise);
+    // A bullet that is larger than the text only makes its line higher in Word and Writer.
+    if (this.mode !== 'slides' && this.mode !== 'cells') for (const { extent, part } of label) if (extent !== NOTHING) add(extent, part.raise);
     // Letters that do not stand on one baseline need only as much room as the highest of them.
     if (!ON_BASELINE.has(this.paragraph.verticalAlign ?? 'auto')) descent = Math.max(0, highest - ascent);
-    return { ...lineBox({ ascent, descent }, this.paragraph, Math.min(upper + lower, ascent + descent)),
+    const { lineSpacing, ...others } = this.paragraph, isLess = lineSpacing && 'multiple' in lineSpacing && lineSpacing.multiple < 1;
+    const rules = isLess && first && this.paragraph.compatibility?.fullFirstLine ? others : this.paragraph;
+    return { ...lineBox({ ascent, descent }, rules, Math.min(upper + lower, ascent + descent)),
       content: { ascent, descent } };
   }
 
@@ -216,7 +220,7 @@ class ParagraphLayouter {
 
   private place(segments: readonly Segment[], top: number, first: boolean, label: readonly Placement[]): Line {
     const { paragraph, analysis, options } = this;
-    const box = this.boxOf(segments, label);
+    const box = this.boxOf(segments, label, first);
     const placedAll = segments.flatMap(({ filled }) => filled.placed);
     const { ends } = segments.at(-1)!.filled;
     const last = placedAll.at(-1)?.piece;
@@ -327,6 +331,7 @@ class ParagraphLayouter {
       ...(level & 1 && { rtl: true }), ...(spacing && { spacing }), ...(extra?.wordSpacing && { wordSpacing: extra.wordSpacing }),
       ...(item.upright && { upright: true,
         letterWidths: this.analysis.letterWidths(item, item.shows ?? this.analysis.shown.slice(start, end)) }),
+      ...(item.whole && { parts: item.whole.parts }),
       ...('embed' in inline && { embed: inline.embed }), ...(scene && { scene }),
     };
     const extent = extentOf(item, this.mode);
@@ -417,7 +422,7 @@ const countSpaces = (text: string): number => {
 
 const isBlank = ({ piece }: Placed): boolean => piece.space || piece.item.kind === 'mark' || piece.item.kind === 'break';
 
-function extentOf(item: Item, mode: 'word' | 'slides' | 'cells'): Extent {
+function extentOf(item: Item, mode: Parameters<typeof fontExtent>[1]): Extent {
   const { inline, part = inline } = item;
   return item.kind === 'object' && 'width' in part ? { ascent: part.ascent, descent: part.descent }
     : fontExtent(item.metrics, mode);

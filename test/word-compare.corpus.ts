@@ -27,6 +27,7 @@ const note = (problem: string, example: string): void => {
   const known = problems.get(problem);
   if (known) known.count++;
   else problems.set(problem, { count: 1, example });
+  if (counts.failed <= 20) console.log(`${problem}: ${example}`);
 };
 const plain = (document: WordDocument): WordDocument => {
   const sound = applyAll(document, repair(document));

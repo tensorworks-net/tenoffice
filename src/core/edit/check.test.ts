@@ -1,0 +1,145 @@
+import { describe, expect, test } from 'vitest';
+import { paragraph, richText } from '../text/text.ts';
+import type { Change, ChangeOp } from './change.ts';
+import { Replica } from './replica.ts';
+
+const image = { type: 'image' };
+const START = {
+  title: 'old', props: { 3: 'x' } as Record<string, unknown>, list: [{ name: 'a' }, { name: 'b' }],
+  body: richText([paragraph([{ text: 'one', props: {} }, { embed: image, props: {} }]), paragraph('two')]),
+};
+const by = (client: number, ops: readonly unknown[], more: Partial<Change> = {}): Change =>
+  ({ client, seq: 1, start: 1, time: 1, after: {}, ops: ops as ChangeOp[], ...more });
+
+// What a replica says to a change, which is to have done nothing if it is refused.
+function reason(change: unknown, options = {}): string | undefined {
+  const me = new Replica(START, { client: 1, ...options }), { refused: [refused] } = me.merge([change as Change]);
+  if (refused) expect([me.document, me.version, me.incomplete]).toEqual([START, {}, false]);
+  return refused?.reason;
+}
+
+describe('refused are', () => {
+  test.each([
+    ['no change at all', null],
+    ['one of nobody', by(0, [])],
+    ['one that says nothing of what it builds on', by(2, [], { after: null as never })],
+    ['one that knows itself', by(2, [], { after: { 2: 1 } })],
+    ['an operation nobody knows', by(2, [{ object: '/title', explode: true }])],
+    ['one with more to it than belongs there', by(2, [{ object: '', key: 'title', set: 'x', and: 1 }])],
+    ['a function as a value', by(2, [{ object: '', key: 'title', set: () => 1 }])],
+    ['what JSON makes null of', by(2, [{ object: '', key: 'title', set: Number.NaN }])],
+    ['the same in a list', by(2, [{ object: '', key: 'title', set: [undefined] }])],
+    ['a list with a hole in it', by(2, [{ object: '/list', delete: Object.assign([[0, 0, 1]], { length: 2 }) }])],
+    ['a counter that leaves some out', by(2, [{ object: '', key: 'title', set: 'x' }], { start: 5 })],
+    ['a time that would win over everybody', by(2, [{ object: '', key: 'title', set: 'x' }], { time: 2 ** 50 })],
+    ['undoing what is still to be done', by(2, [{ undo: 1, off: true }])],
+  ])('%s', (_, change) => expect(reason(change)).toEqual(expect.any(String)));
+
+  test.each<[string, unknown]>([
+    ['something that is not there', { object: '/nothing/at', key: 'x', set: 1 }],
+    ['the property of a number of letters', { object: '/title', key: 'x', set: 1 }],
+    ['an item after the last', { object: '/list#2', key: 'name', set: 'c' }],
+    ['a second name for a property', { object: '/props#3', key: 'x', set: 1 }],
+    ['something that someone else is said to have brought', { object: '@7.1', key: 'x', set: 1 }],
+    ['letters that are not there', { object: '/body', delete: [[0, 3, 99]] }],
+    ['formatting from the end to the beginning', { object: '/body', format: [[0, 2], [0, 0]], props: { bold: true } }],
+    ['going to where nothing is', { object: '/list', after: [0, 9], before: null, insert: [1] }],
+    ['letters for a list', { object: '/list', after: null, before: [0, 0], write: [{ insert: 'x' }] }],
+    ['half of a text', { object: '/body', key: 'blocks', set: [] }],
+    ['the inside of a text', { object: '/body/blocks', delete: [[0, 0, 1]] }],
+    ['the inside of a paragraph', { object: '/body/blocks#0', key: 'content', set: [] }],
+    ['making a text of something else', { object: '/props', key: 'blocks', set: [] }],
+    ['an object in a text that becomes a paragraph', { object: '/body#3', key: 'type', set: 'paragraph' }],
+    ['a paragraph as an object', { object: '/body', after: null, before: [0, 0], write: [{ insert: { type: 'paragraph' } }] }],
+    ['a text whose paragraphs are none', { object: '/props', key: 'note', set: { blocks: [{ type: 'paragraph', props: {} }] } }],
+    ['a text with a line end in a run', { object: '/props', key: 'note', set: { blocks: [paragraph([{ text: 'a\nb', props: {} }])] } }],
+  ])('%s', (_, op) => {
+    expect(reason(by(2, [op]))).toEqual(expect.any(String));
+    // Nor is it done here, where nobody else would take it.
+    expect(new Replica(START, 1).document).toBe(START);
+  });
+});
+
+test('what someone could not know of when they made a change is refused by all, also by those who have it', () => {
+  const [ann, bob] = [new Replica(START, 1), new Replica(START, 2)];
+  ann.commit([{ path: ['list'], at: 0, remove: 0, insert: [{ name: 'new' }] }]);
+  const bad = by(3, [{ object: '@1.1', key: 'name', set: 'stolen' }]);
+  expect(ann.merge([bad]).refused).toHaveLength(1);
+  expect(bob.merge([bad]).refused).toHaveLength(1);
+  expect(ann.merge([{ ...bad, time: 2, after: { 1: 1 } }]).refused).toEqual([]);
+});
+
+test('what cannot be sent to others is not done here either', () => {
+  const me = new Replica(START, 1);
+  expect(() => me.commit([{ path: ['body', 'blocks'], set: [] }])).toThrow(TypeError);
+  expect(() => me.commit([{ path: ['title'], set: () => 1 }])).toThrow(TypeError);
+  expect(() => me.commit([{ path: ['title', 'letters'], at: 0, remove: 0, insert: ['x'] }])).toThrow(TypeError);
+  expect([me.document, me.changes()]).toEqual([START, []]);
+});
+
+test('an application can say what belongs where', () => {
+  const fits = (place: readonly string[], value: unknown): boolean => place.join('/') !== 'list/*/name' || typeof value === 'string';
+  const wrong = by(2, [{ object: '/list#0', key: 'name', set: 5 }]);
+  expect(reason(wrong)).toBeUndefined();
+  expect(reason(wrong, { fits })).toMatch('list/*/name');
+  expect(() => new Replica(START, { fits }).commit([{ path: ['list', 1, 'name'], set: 5 }])).toThrow(TypeError);
+});
+
+test('a list may take the place of a property that was taken away', () => { // found by hostile.fuzz.test.ts
+  const [ann, bob] = [new Replica(START, 1), new Replica(START, 2)];
+  ann.commit([{ path: ['props', '3'], set: undefined }]);
+  ann.commit([{ path: ['props', '3'], at: 0, remove: 0, insert: ['x'] }]);
+  expect(bob.merge(ann.changes()).refused).toEqual([]);
+  expect(bob.document.props).toEqual({ 3: ['x'] });
+});
+
+test('nobody can go on putting things into each other until it is too much for some', () => {
+  let deep: unknown[] = [];
+  for (let i = 0; i < 480; i++) deep = [deep];
+  // One list in the innermost of the first, and then each in the one before.
+  const nested = Array.from({ length: 60 }, (_, i): Change => ({ client: 2, seq: i + 1, start: i + 1, time: i + 1, after: {}, ops: [
+    { object: i > 1 ? `@2.${i}` : i ? `@2.1${'#0'.repeat(480)}` : '/list', after: null, before: i ? null : [0, 0], insert: [i ? [] : deep] },
+  ] }));
+  const [ann, bob] = [new Replica(START, 1), new Replica(START, 3)];
+  for (const change of nested) ann.merge([change]);
+  bob.merge(nested.toReversed());
+  expect(ann.version).toEqual(bob.version);
+  expect(ann.version[2]).toBeGreaterThan(10);
+  expect(ann.version[2]).toBeLessThan(30);
+  expect(ann.document).toEqual(bob.document);
+  expect(reason(by(2, [{ object: '/props' + '/a'.repeat(1e5), key: 'x', set: 1 }]))).toEqual(expect.any(String));
+});
+
+test('two who have the same number are told, and nothing is mixed up', () => {
+  const [one, two, bob] = [new Replica(START, 1), new Replica(START, 1), new Replica(START, 2)];
+  one.commit([{ path: ['title'], set: 'one' }]);
+  two.commit([{ path: ['title'], set: 'two' }]);
+  bob.merge(one.changes());
+  expect(bob.merge(two.changes()).refused).toEqual([{ change: two.changes()[0], reason: expect.stringContaining('same number') }]);
+  expect(two.merge(bob.changes()).refused).toHaveLength(1);
+  expect(bob.document.title).toBe('one');
+});
+
+test('a change that was damaged on its way is taken when it comes again, with all that waited for it', () => {
+  const [ann, bob] = [new Replica(START, 1), new Replica(START, 2)];
+  ann.commit([{ path: ['list'], at: 0, remove: 0, insert: [{ name: 'new' }] }]);
+  ann.commit([{ path: ['list', 0, 'name'], set: 'newer' }]);
+  const [first, second] = ann.changes() as [Change, Change];
+  expect(bob.merge([{ ...first, start: 3 }, second]).refused).toHaveLength(1);
+  expect(bob.incomplete).toBe(true);
+  bob.merge(ann.changes(bob.version));
+  expect([bob.incomplete, bob.document]).toEqual([false, ann.document]);
+});
+
+test('a caret in what has not come yet, or in nonsense, is nowhere', () => {
+  const [ann, bob] = [new Replica(START, 1), new Replica(START, 2)];
+  ann.commit([{ path: ['body'], delta: [{ insert: 'abc' }] }]);
+  const caret = ann.anchor({ path: ['body'], offset: 2 });
+  expect(bob.place(caret)).toBeUndefined();
+  bob.commit([{ path: ['body'], delta: [{ insert: 'x' }] }]);
+  expect(bob.place(caret)).toBeUndefined();
+  bob.merge(ann.changes());
+  expect(bob.place(caret)).toEqual(ann.merge(bob.changes()) && ann.place(caret));
+  for (const object of ['/nowhere', '@9.9', '/body#99', 5]) expect(bob.place({ object, element: null } as never)).toBeUndefined();
+  for (const element of [5, [], [1], ['a', 'b'], [0, 999], [-1, -1]]) expect(bob.place({ object: '/body', element } as never)).toBeUndefined();
+});

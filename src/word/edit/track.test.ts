@@ -35,6 +35,13 @@ function check(document: WordDocument, selection: TextSelection, edit: TextEdit)
   return after;
 }
 
+test('a field around something that stays goes with both its halves', () => {
+  const who = { inserted: ann }, half = (type: string): Embed => ({ type, ...(type === 'fieldStart' && { instruction: 'QUOTE' }) } as Embed);
+  const start = document([paragraph([run('a '), { ...embedded(half('fieldStart')), props: who }, run('b')]), paragraph([run('c'), { ...embedded(half('fieldEnd')), props: who }])]), all = at(start, '|a');
+  expect(shown(applyAll(start, rejectRevisions(start, all).ops))).toBe('a b\nc');
+  expect(shown(applyAll(start, acceptRevisions(start, all).ops))).toBe('a <fieldStart>b\nc<fieldEnd>');
+});
+
 test('typing over a selection', () => {
   const start = document('a bc d'), selection = at(start, 'a [bc]');
   expect(marked(check(start, selection, typeText(start, selection, 'x')))).toBe('a {bc}(x) d');

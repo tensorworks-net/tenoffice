@@ -1,7 +1,7 @@
 // The records of rules: conditional formats, what may be typed, filters and sorting.
 import { child, elements } from '../../../core/package/xml.ts';
 import {
-  AVERAGES, COMPARISONS, DATE_GROUPS, DYNAMIC_FILTERS, FILTER_COMPARISONS, ICON_SETS, IME_MODES, PERIODS, SORT_BY, TEXT_RULES,
+  AVERAGES, COMPARISONS, DATE_GROUPS, DYNAMIC_FILTERS, FILTER_COMPARISONS, ICON_SETS, IME_MODES, PERIODS, SORT_BY,
   VALIDATION_ERRORS, VALIDATION_OPERATORS, VALIDATION_TYPES,
 } from '../../biff/rules.ts';
 import { escape, isYes, unescape } from '../../xlsx/fields.ts';

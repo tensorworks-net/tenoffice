@@ -58,7 +58,8 @@ export function findDelimiter(text: string, usual: string = ','): string {
     });
     // The share of records that have the commonest number of fields; a single field says nothing.
     const [width = 1, times = 0] = [...counts].reduce((a, b) => (b[0] > 1 && (a[0] === 1 || b[1] > a[1]) ? b : a), [1, 0]);
-    const score = width > 1 ? (times / records) * (1 + Math.min(width, 20) / 100) + (delimiter !== usual ? 0 : usual === '\t' ? 1 : 0.05) : 0;
+    const score =
+      width > 1 ? (times / records) * (1 + Math.min(width, 20) / 100) + (delimiter !== usual ? 0 : usual === '\t' ? 1 : 0.05) : 0;
     if (score > most) [best, most] = [delimiter, score];
   }
   return best;
@@ -66,4 +67,6 @@ export function findDelimiter(text: string, usual: string = ','): string {
 
 // `alone`: there is only one column, so anything that could be taken for a delimiter is in quotes.
 export const quoted = (field: string, delimiter: string, alone = false): string =>
-  (field.includes(delimiter) || (alone && DELIMITERS.some((one) => field.includes(one))) || /["\r\n]|^\s|\s$/.test(field) ? `"${field.replaceAll('"', '""')}"` : field);
+  field.includes(delimiter) || (alone && DELIMITERS.some((one) => field.includes(one))) || /["\r\n]|^\s|\s$/.test(field)
+    ? `"${field.replaceAll('"', '""')}"`
+    : field;

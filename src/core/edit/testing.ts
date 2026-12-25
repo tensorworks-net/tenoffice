@@ -1,10 +1,11 @@
 // For the tests: documents and edits at random, and what a set of changes comes to, worked out in the plainest way there
 // is. `outcome` knows nothing of how a replica works. It goes through all changes from the first to the last, letter by
 // letter and without anything to make it quick, and must come to the same as every replica did in whatever order.
-import type { Op, Path } from '../document/op.ts';
+import { applyAll, type Op, type Path } from '../document/op.ts';
 import { toDelta, type DeltaItem } from '../text/delta.ts';
 import { embeds, isRichText, paragraph, richText, run, textLength, type RichText } from '../text/text.ts';
-import { bornId, elementId, opLength, propertyId, type Change, type ObjectId, type Version } from './change.ts';
+import { bornId, elementId, isPlainObject, opLength, propertyId, type Change, type ObjectId, type Version } from './change.ts';
+import type { Replica } from './replica.ts';
 import type { Id } from './sequence.ts';
 
 export type Dice = (below: number) => number;
@@ -84,10 +85,10 @@ export function randomOp(document: unknown, dice: Dice): Op {
   }
   const at = dice(list.length + 1), remove = dice(Math.min(3, list.length - at + 1));
   const target = list[at];
-  if (dice(4) === 0 && typeof target === 'object' && target !== null && !('items' in target)) {
+  if (dice(4) === 0 && isPlainObject(target) && !('items' in target)) {
     return { path: [...path, at, 'items'], at: 0, remove: 0, insert: [dice(9)] };
   }
-  if (dice(2) && typeof target === 'object' && target !== null) {
+  if (dice(2) && isPlainObject(target)) {
     return {
       path: [...path, at, ['name', 'extra', 'items'][dice(3)]!],
       set: [undefined, dice(5), [dice(5), { name: 'n' }], { deep: { items: [1] } }][dice(4)],
@@ -105,7 +106,7 @@ export function randomOp(document: unknown, dice: Dice): Op {
 // ---- damage ----
 
 const JUNK: readonly unknown[] = [
-  null, undefined, true, -1, 0, 1, 1.5, 2 ** 40, 2 ** 53, NaN, '', 'x', 'blocks', 'type', '__proto__', 'constructor', '/body', '/list#0', [], [[0, 0, 1]], {},
+  null, undefined, true, -1, 0, 1, 1.5, 2 ** 40, 2 ** 53, NaN, '', 'x', 'blocks', 'type', '__proto__', 'constructor', '/body', '/list#0', '/body/blocks', '/body/blocks#0/content', '/props#0', '/list/0', [], [[0, 0, 1]], {},
   { type: 'paragraph' }, { type: 'image' }, { blocks: [] }, richText('junk'),
 ];
 
@@ -131,6 +132,56 @@ export function damaged(change: Change, others: readonly Change[], dice: Dice): 
     if (!Array.isArray(copy['ops'])) break;
   }
   return copy as unknown as Change;
+}
+
+// Strangers among honest people. Each of them knows what someone else does, makes a change to it as anyone would, and sends
+// it damaged. It comes to the others at different times, when each knows of other things that happened meanwhile. All must
+// refuse the same ones, and have the same document in the end, in which one can go on working.
+interface Session<D> {
+  readonly dice: Dice;
+  make(client: number): Pick<Replica<D>, 'document' | 'version' | 'changes' | 'commit' | 'merge'>;
+  edit(document: D, dice: Dice): readonly Op[];
+  same(actual: unknown, wanted: unknown, where: string): void; // or an error
+}
+
+export function strangers<D>({ dice, make, edit, same }: Session<D>): { readonly taken: number; readonly refused: number } {
+  const HONEST = 50, forged: Change[] = [];
+  const people = [0, 1, 2].map((i) => ({ copy: make(HONEST + i), refused: new Set<number>() }));
+  type Person = (typeof people)[number];
+  const merge = ({ copy, refused }: Person, changes: readonly Change[], where: string): void => {
+    const before = copy.document, result = copy.merge(changes);
+    for (const { change: { client }, reason } of result.refused) {
+      refused.add(client);
+      if (client >= HONEST && client < HONEST + people.length) throw new Error(`${where}: an honest one is refused: ${reason}`);
+      // An error while it was being done. Then all of the history has to be gone through once more, which anyone could abuse.
+      if (/Error/.test(reason)) throw new Error(`${where}: refused too late: ${reason}`);
+    }
+    same(applyAll(before, result.ops), copy.document, `${where}: what is told`);
+  };
+  const work = ({ copy }: Person): void => void copy.commit(edit(copy.document, dice));
+  for (let step = 0; step < 40; step++) {
+    const me = people[dice(3)]!, other = people[dice(3)]!;
+    if (dice(3)) work(me);
+    else if (dice(2)) merge(me, other.copy.changes(me.copy.version), `step ${step}`);
+    else {
+      const client = forged.length + (dice(2) ? 1 : 100), stranger = make(client);
+      stranger.merge(me.copy.changes());
+      const { change } = stranger.commit(edit(stranger.document, dice)), bad = { ...damaged(change, stranger.changes(), dice), client };
+      forged.push(bad);
+      for (const person of people) if (dice(3)) merge(person, [bad], `step ${step}: ${JSON.stringify(bad)}`);
+    }
+  }
+  // Everyone hears of everything, and goes on.
+  for (let round = 0; round < 2; round++) {
+    for (const person of people) merge(person, forged, 'at the end');
+    for (const to of people) for (const from of people) merge(to, from.copy.changes(to.copy.version), 'at the end');
+    for (const { copy, refused } of people) {
+      same([...refused].sort(), [...people[0]!.refused].sort(), 'who is refused');
+      same(copy.document, people[0]!.copy.document, 'the same for all');
+    }
+    for (const person of people) work(person);
+  }
+  return { refused: people[0]!.refused.size, taken: forged.filter(({ client }) => people[0]!.copy.version[client]).length };
 }
 
 // ---- what a set of changes comes to ----

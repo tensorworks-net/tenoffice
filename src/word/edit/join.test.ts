@@ -1,7 +1,9 @@
 import { expect, test } from 'vitest';
 import { plainText, type Paragraph } from '../../core/text/text.ts';
-import { bookmark, bullets, footnote, heading, numbers, paragraph, section } from '../content.ts';
+import { bookmark, bullets, control, footnote, heading, numbers, paragraph, section } from '../content.ts';
 import { createDocument, LETTER, wordStyles, type NewDocument } from '../create.ts';
+import { readPackage } from '../docx/read.ts';
+import { written } from '../docx/testing.ts';
 import { sectionOf, type WordDocument } from '../model.ts';
 import { labelsOf } from '../resolve/index.ts';
 import { allSections } from '../sections.ts';
@@ -50,6 +52,12 @@ test('styles that look different, notes and names come along', () => {
   expect(JSON.stringify(joined.body).match(/"name":"here"/g)).toHaveLength(1);
   expect(JSON.stringify(joined.body)).toContain('footnote');
   expect(validate(joined)).toEqual([]);
+});
+
+test('a control that shows the title of its document goes on showing it', () => {
+  const titled = (title: string): WordDocument => createDocument(paragraph(control('text', { binding: { path: '/ns1:coreProperties[1]/ns0:title[1]', store: '{6C3C8BC8-F283-45AE-878A-BAB7291924A1}', prefixes: "xmlns:ns0='http://purl.org/dc/elements/1.1/' xmlns:ns1='http://schemas.openxmlformats.org/package/2006/metadata/core-properties'", shown: title } }, title)), { properties: { title } });
+  const again = readPackage(written(joinDocuments([titled('One'), titled('Two')])));
+  expect(plainText(again.body)).toBe('One\nTwo');
 });
 
 test('one stays what it is, and of none there is nothing to join', () => {

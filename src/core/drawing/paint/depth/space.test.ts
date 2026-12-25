@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { fixedFonts } from '../../../fonts/fixed-fonts.ts';
-import { pathBounds } from '../../../paint/bounds.ts';
+import { pathBounds, union } from '../../../paint/bounds.ts';
 import { rectPath, type GroupItem, type Item, type PathItem, type Scene } from '../../../paint/scene.ts';
 import { richText } from '../../../text/text.ts';
 import { loadPresets } from '../../geometry/presets.ts';
@@ -86,6 +86,12 @@ describe('a body', () => {
     expect(found[0]!.path.filter(([kind]) => kind === 'M')).toHaveLength(6); // front, back and four edges between them
   });
 
+  test('has something like its sides below them if they are round, for the edges of pixels', () => {
+    const [below, ...sides] = paths(paint(placed('obliqueTopRight', body('extrusionH="508000"')), { geometry: { preset: 'ellipse' } }));
+    expect(sides.length).toBeGreaterThan(10);
+    expect(pathBounds(below!.path)).toEqual(sides.slice(0, -1).map(({ path }) => pathBounds(path)).reduce(union));
+  });
+
   test('has no text for who sees its back', () => {
     const behind = (solid: string) => paint(`<a:scene3d><a:camera prst="orthographicFront"><a:rot lat="0" lon="10800000" rev="0"/></a:camera></a:scene3d>${solid}`, { text: richText('a') }).filter(({ type }) => type === 'text');
     expect([behind(body('extrusionH="12700"')).length, behind('').length]).toEqual([0, 1]);
@@ -120,6 +126,11 @@ describe('a beveled edge', () => {
   test('is no wider than half of the shape', () => {
     const inner = edges({}, '<a:bevelT w="12700000" h="127000"/>').map(({ path }) => pathBounds(path));
     expect(inner.every(({ width, height }) => Math.min(width, height) <= 51)).toBe(true);
+  });
+
+  test('is not there on a shape that is only a line', () => {
+    expect(edges({ frame: { ...box, height: 0 } })).toEqual([]);
+    expect(edges({}, '<a:bevelT w="0" h="127000"/>')).toEqual([]);
   });
 
   test('begins at the outside of the line', () => {

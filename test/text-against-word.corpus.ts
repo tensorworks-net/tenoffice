@@ -1,7 +1,8 @@
 // Compares where our lines end with Word itself. Where Word had begun a page within a paragraph it left a mark in the file
 // (w:lastRenderedPageBreak), so a line begins there. The paragraph is laid out by itself: it does not matter whether we
 // begin the page at the same line. Counted are files last saved by Word, in fonts that the lab has with the same widths,
-// but for those that Word hyphenated by a dictionary of its own.
+// but for those that Word hyphenated by a dictionary of its own: these alone with --hyphens, to see how often it divides
+// words where the patterns of TeX do.
 //
 //   ./dev node test/text-against-word.corpus.ts [part of a path] [--sample 500] [--seconds 600] [--show 40] [--squeeze no]
 //     --again: only the files that had something to compare the last time; --lines: show all lines of the paragraph
@@ -10,6 +11,7 @@ import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { layoutParagraph, type LayoutParagraph } from '../src/core/text/layout.ts';
 import { isZip, readZip } from '../src/core/package/zip.ts';
+import { type Hyphenate, hyphenation } from '../src/core/text/hyphenation.ts';
 import { isParagraph } from '../src/core/text/text.ts';
 import { docx } from '../src/word/docx/index.ts';
 import { layoutDocument } from '../src/word/layout/index.ts';
@@ -17,11 +19,18 @@ import type { ParagraphFragment } from '../src/word/layout/types.ts';
 import { LAB } from '../tools/corpus/source.ts';
 import { corpus } from '../tools/documents.ts';
 import { fonts } from '../tools/environment.ts';
+import { PATTERNS, patternsIn } from '../tools/fonts/hyphens.ts';
 import { index } from '../tools/lab-fonts.ts';
 
 const { values, positionals: [wanted = ''] } = parseArgs({ allowPositionals: true,
   options: { sample: { type: 'string' }, show: { type: 'string' }, squeeze: { type: 'string' }, seconds: { type: 'string' },
-    again: { type: 'boolean' }, lines: { type: 'boolean' } } });
+    again: { type: 'boolean' }, hyphens: { type: 'boolean' }, lines: { type: 'boolean' } } });
+// As the application gets them from tools/fonts/pack.ts.
+function patterns(): Hyphenate {
+  const { files, languages } = patternsIn(join(LAB, 'cache/font-pack', PATTERNS.name));
+  return hyphenation(Object.fromEntries(Object.entries(languages).map(([language, file]) => [language, () => ({ patterns: files.get(file)!.toString('utf8') })])));
+}
+const hyphenate = values.hyphens ? patterns() : undefined;
 const same = new Set([...Object.keys(index.families),
   ...Object.entries(index.aliases).filter(([, { kind }]) => kind === 'metric').map(([name]) => name)].map((name) =>
   name.toLowerCase()));
@@ -59,10 +68,10 @@ async function check(path: string): Promise<Outcome[]> {
     xml = decode('word/document.xml');
   if (!/<Application>Microsoft (Office )?Word<\/Application>/.test(decode('docProps/app.xml')) || xml.length > 2e7
     || /<w:(?:ins|del|moveFrom|moveTo) /.test(xml)) return [];
-  if (/<w:autoHyphenation(?! w:val="(?:0|false|off)")/.test(decode('word/settings.xml'))) return [];
+  if (/<w:autoHyphenation(?! w:val="(?:0|false|off)")/.test(decode('word/settings.xml')) !== (hyphenate !== undefined)) return [];
   const marks = marked(xml);
   if (!marks.length) return [];
-  const document = await docx.read!(data, {}), layout = layoutDocument(document, { fonts, markup: 'final' }).finish();
+  const document = await docx.read!(data, {}), layout = layoutDocument(document, { fonts, markup: 'final', ...(hyphenate && { hyphenate }) }).finish();
 
   // The paragraphs by their text, each with the width it was laid out in, but for those beside something that floats.
   const paragraphs = new Map<string, { readonly paragraph: LayoutParagraph; readonly widths: Set<number> }>();
@@ -106,9 +115,12 @@ async function check(path: string): Promise<Outcome[]> {
     const all = lines.map((each) =>
       `\n           ${each.width.toFixed(1).padStart(6)} of ${(width - each.x).toFixed(1)}  ${text.slice(each.start, each.end)}`);
     const kind = `${script}, ${align === 'justify' ? `justified${compatibility?.shrinkSpaces ? ' in 2013' : ''}` : 'not justified'}`;
-    outcomes.push({ right, near, kind, text: [
+    const spaced = text.replace(/[\p{C}\u00ad]/gu, ''), at0 = [...spaced.matchAll(/\S/g)][before.length]?.index ?? 0;
+    const divided = values.hyphens && /\p{L}$/u.test(spaced.slice(0, at0)) && /^\p{L}/u.test(spaced.slice(at0));
+    const word = divided ? `, in ${/\p{L}+$/u.exec(spaced.slice(0, at0))![0]}-${/^\p{L}+/u.exec(spaced.slice(at0))![0]} (${languageAt(paragraph)})` : '';
+    outcomes.push({ right, near, kind: divided ? 'divided word' : kind, text: [
       `${step === undefined ? 'in no width' : `if ${(100 * step).toFixed(1)}% wider`}: ` +
-      `${[...families].join()} ${paragraph.mark.size} in ${width.toFixed(1)}${grid ? ' grid' : ''}, line ${lines.indexOf(line) + 1} of ${lines.length}`,
+      `${[...families].join()} ${paragraph.mark.size} in ${width.toFixed(1)}${grid ? ' grid' : ''}, line ${lines.indexOf(line) + 1} of ${lines.length}${word}`,
       `Word …${before.slice(-28)} | ${after.slice(0, 28)}…`,
       `ours "${text.slice(line.start, line.end)}" ${at < before.length ? `begins ${before.length - at} letters before` : ''}`,
     ].join('\n         ') + (values.lines ? all.join('') : '') });
@@ -116,11 +128,12 @@ async function check(path: string): Promise<Outcome[]> {
   return outcomes;
 }
 
+const languageAt = ({ inlines }: LayoutParagraph): string => [...new Set(inlines.map(({ style }) => style.language ?? '?'))].join('/');
 const textOf = ({ inlines }: LayoutParagraph): string =>
   inlines.map((inline) => ('text' in inline ? inline.text : '\ufffc')).join('');
 
 // In the order of their hashes, so that what was seen when time is up is a fair sample.
-const list = join(LAB, 'tmp/text/marked.json'), known = values.again && existsSync(list)
+const list = join(LAB, `tmp/textfonts/marked${values.hyphens ? '-hyphens' : ''}.json`), known = values.again && existsSync(list)
   ? new Set(JSON.parse(readFileSync(list, 'utf8')) as string[]) : undefined, compared: string[] = [];
 const documents = (await corpus()).filter(({ format, path, password }) => format === 'docx' && !password && path.includes(wanted)
   && (!known || known.has(path)))

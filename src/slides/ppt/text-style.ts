@@ -4,18 +4,22 @@ import { resolveColor, type Color, type ColorContext } from '../../core/color.ts
 import type { FontInfo, Media } from '../../core/document/document.ts';
 import type { TextLevel } from '../../core/drawing/model.ts';
 import { entryOf, setEntry } from '../../core/entries.ts';
+import { lookFrom, readFace, writeFace } from '../../core/drawing/ooxml/fonts.ts';
 import { noteFont, readLook } from '../../core/fonts/look.ts';
 import { Reader } from '../../core/image/reader.ts';
 import { readUtf16, type OleRecord } from '../../core/ole/records.ts';
-import type { Alignment, Bullet, CharacterProps, FontNames, LineSpacing, ParagraphProps, Spacing, TabStop } from '../../core/text/properties.ts';
+import type { Alignment, Bullet, CharacterProps, FontLook, FontLooks, FontNames, LineSpacing, ParagraphProps, Spacing, TabStop } from '../../core/text/properties.ts';
 import { languageTag } from '../../core/text/languages.ts';
 import { points, SCHEME, T, UNITS } from './names.ts';
 import { TEXT_SHADOW } from './text-shadow.ts';
 
+// A font of the document's list. Its look goes with each name, as in a .pptx, where other programs look for it.
+export interface Font { readonly name: string; readonly look?: FontLook }
+
 // What the numbers in formatting refer to.
 export interface StyleContext {
-  readonly fonts: readonly (string | undefined)[];
-  readonly newerFonts: readonly (string | undefined)[];        // of the extension 10
+  readonly fonts: readonly (Font | undefined)[];
+  readonly newerFonts: readonly (Font | undefined)[];          // of the extension 10
   bullet(index: number): string | undefined;                   // the id of a picture bullet
 }
 
@@ -36,10 +40,20 @@ export function readFontInfos(collection: readonly OleRecord[], keep: (font: Med
   return fonts;
 }
 
-export function readFontNames(collection: readonly OleRecord[]): (string | undefined)[] {
-  const names: (string | undefined)[] = [];
-  for (const { type, instance, data } of collection) if (type === T.FontEntity) names[instance] = readUtf16(data.subarray(0, 64)) || undefined;
-  return names;
+export function readFonts(collection: readonly OleRecord[]): (Font | undefined)[] {
+  const fonts: (Font | undefined)[] = [];
+  for (const { type, instance, data } of collection) {
+    if (type !== T.FontEntity) continue;
+    const name = readUtf16(data.subarray(0, 64)), look = data.length < 68 ? undefined : readFace(writeFace('a:latin', name, lookFrom(name, readLook(data[67], data[64]))), {}); // what a .pptx would say
+    fonts[instance] = name ? { name, ...(look && { look }) } : undefined;
+  }
+  return fonts;
+}
+
+// The fonts by what they are for.
+function fontNames(fonts: Readonly<Partial<Record<keyof FontLooks, Font | undefined>>>): FontNames | undefined {
+  const used = Object.entries(fonts).flatMap(([role, font]) => (font ? [[role, font] as const] : [])), looks = used.flatMap(([role, { look }]) => (look ? [[role, look] as const] : []));
+  return used.length ? { ...Object.fromEntries(used.map(([role, { name }]) => [role, name])), ...(looks.length && { looks: Object.fromEntries(looks) }) } : undefined;
 }
 
 export const ALIGNMENTS: readonly Alignment[] = ['left', 'center', 'right', 'justify', 'distribute', 'thaiDistribute', 'justifyLow'];
@@ -98,15 +112,17 @@ export interface CharacterStyle {
 export function readCharacter(reader: Reader, { fonts }: StyleContext): CharacterStyle {
   const mask = reader.u32(), style = mask & CF.style ? reader.u16() : 0;
   const has = (bit: number): boolean => (mask & bit) !== 0;
-  const font = (bit: number): string | undefined => (has(bit) ? fonts[reader.u16()] : undefined);
-  const latin = font(CF.font), eastAsian = font(CF.eastAsianFont), ansi = font(CF.ansiFont), symbol = font(CF.symbolFont);
+  const font = (bit: number): Font | undefined => (has(bit) ? fonts[reader.u16()] : undefined);
+  const latin = font(CF.font), eastAsian = font(CF.eastAsianFont);
+  if (has(CF.ansiFont)) reader.skip(2); // mostly the same as the first; where it is another, PowerPoint does not show it
+  const symbol = font(CF.symbolFont);
   const size = has(CF.size) ? reader.i16() : undefined, color = has(CF.color) ? readIndexedColor(reader.u32()) : undefined;
   const position = has(CF.position) ? reader.i16() : undefined;
-  const names: FontNames = { ...((ansi ?? latin) && { latin: ansi ?? latin! }), ...(eastAsian && { eastAsian }), ...(symbol && { symbol }) };
+  const names = fontNames({ latin, eastAsian, symbol });
   return {
     run9: (style >> 10) & 15,
     props: {
-      ...(Object.keys(names).length > 0 && { font: names }), ...(size !== undefined && size > 0 && { size }),
+      ...(names && { font: names }), ...(size !== undefined && size > 0 && { size }),
       ...(has(CF.bold) && { bold: (style & CF.bold) !== 0 }), ...(has(CF.italic) && { italic: (style & CF.italic) !== 0 }),
       ...(has(CF.underline) && { underline: style & CF.underline ? 'single' : 'none' }), ...(color && { color }),
       ...(has(CF.shadow) && { effects: style & CF.shadow ? TEXT_SHADOW : {} }), ...(has(CF.emboss) && { emboss: (style & CF.emboss) !== 0 }),
@@ -125,7 +141,8 @@ export function readCharacter10(reader: Reader, { fonts, newerFonts }: StyleCont
   const mask = reader.u32(), names = newerFonts.length ? newerFonts : fonts;
   const eastAsian = mask & CF.newEastAsianFont ? names[reader.u16()] : undefined, complex = mask & CF.complexFont ? names[reader.u16()] : undefined;
   if (mask & CF.more) reader.skip(4);
-  return eastAsian || complex ? { font: { ...(eastAsian && { eastAsian }), ...(complex && { complex }) } } : {};
+  const font = fontNames({ eastAsian, complex });
+  return font ? { font } : {};
 }
 
 // ---- paragraphs ----
@@ -146,7 +163,7 @@ export interface PptParagraph {
   readonly own?: Partial<Record<keyof BulletLook, boolean>>;
   readonly look?: BulletLook;
 }
-type BulletLook = Pick<Bullet, 'font' | 'color' | 'size'>;
+interface BulletLook extends Pick<Bullet, 'color' | 'size'> { readonly font?: Font }
 export interface PptLevel { readonly paragraph: PptParagraph; readonly character: CharacterProps }
 
 export const NO_LEVEL: PptLevel = { paragraph: { props: {} }, character: {} };
@@ -154,10 +171,10 @@ export const NO_LEVEL: PptLevel = { paragraph: { props: {} }, character: {} };
 export function settle(own: PptParagraph, under: PptParagraph = NO_LEVEL.paragraph): ParagraphProps {
   const { props, margin, first, marked, picture, numbered, scheme, start } = own, all = { ...under, ...own };
   const type = !all.marked ? 'none' : all.numbered ? 'number' : all.picture ? 'picture' : 'character';
-  const { text } = props.bullet ?? {}, look = { ...lookOf(own, under, 'font'), ...lookOf(own, under, 'color'), ...lookOf(own, under, 'size') }, says = [marked, picture, numbered, scheme, start].some((value) => value !== undefined) || (text !== undefined && all.marked === true);
+  const { text } = props.bullet ?? {}, { font, ...look } = { ...lookOf(own, under, 'font'), ...lookOf(own, under, 'color'), ...lookOf(own, under, 'size') }, says = [marked, picture, numbered, scheme, start].some((value) => value !== undefined) || (text !== undefined && all.marked === true);
   const typed = says && (all.marked !== undefined || picture !== undefined || numbered !== undefined), character = typed && type === 'character' ? text ?? under.props.bullet?.text : undefined;
   const bullet: Bullet = {
-    ...look, ...(character !== undefined && { text: character }), ...(typed && { type }), ...(typed && type === 'picture' && { picture: all.picture! }),
+    ...(font && { font: font.name, ...(font.look && { fontLook: font.look }) }), ...look, ...(character !== undefined && { text: character }), ...(typed && { type }), ...(typed && type === 'picture' && { picture: all.picture! }),
     ...(typed && type === 'number' && { scheme: all.scheme ?? 'arabicPeriod', ...((all.start ?? 1) !== 1 && { start: all.start! }) }),
   };
   return {
@@ -167,13 +184,13 @@ export function settle(own: PptParagraph, under: PptParagraph = NO_LEVEL.paragra
   };
 }
 
-const TEXTS_OWN: Required<BulletLook> = { font: '', color: 'text', size: { relative: 1 } };
+const TEXTS_OWN: Required<BulletLook> = { font: { name: '' }, color: 'text', size: { relative: 1 } };
 
-function lookOf<K extends keyof BulletLook>({ own = {}, look = {} }: PptParagraph, under: PptParagraph, name: K): Pick<Bullet, K> | undefined {
+function lookOf<K extends keyof BulletLook>({ own = {}, look = {} }: PptParagraph, under: PptParagraph, name: K): Pick<BulletLook, K> | undefined {
   if (own[name] === undefined && look[name] === undefined) return undefined;
-  if (own[name] === false) return { [name]: TEXTS_OWN[name] } as Pick<Bullet, K>;
+  if (own[name] === false) return { [name]: TEXTS_OWN[name] } as Pick<BulletLook, K>;
   const value = look[name] ?? under.look?.[name]; // which no flag at all lets count as well
-  return value === undefined || (own[name] ?? under.own?.[name]) === false ? undefined : { [name]: value } as Pick<Bullet, K>;
+  return value === undefined || (own[name] ?? under.own?.[name]) === false ? undefined : { [name]: value } as Pick<BulletLook, K>;
 }
 
 export function readParagraph(reader: Reader, { fonts }: StyleContext): PptParagraph {
@@ -242,7 +259,8 @@ const languageOf = (id: number): string | undefined => (id === 0 || id === NO_PR
 
 // The formatting that comes about when some is laid over other: the parts of fonts and bullets count one by one.
 export function overCharacter(under: CharacterProps, over: CharacterProps): CharacterProps {
-  return { ...under, ...over, ...(under.font && over.font && { font: { ...under.font, ...over.font } }) };
+  const looks = under.font?.looks && over.font?.looks && { ...under.font.looks, ...over.font.looks };
+  return { ...under, ...over, ...(under.font && over.font && { font: { ...under.font, ...over.font, ...(looks && { looks }) } }) };
 }
 export function overParagraph(under: ParagraphProps, over: ParagraphProps): ParagraphProps {
   // Another kind of bullet has nothing of what the old one showed.

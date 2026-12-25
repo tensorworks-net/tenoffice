@@ -89,6 +89,15 @@ describe('axes the other way round', () => {
   });
 });
 
+test('columns stand on one where the axis is logarithmic, and hang from there', () => {
+  const logarithmic = AXES.map((axis) => (axis.type === 'value' ? { ...axis, logBase: 10 } : axis));
+  const layout = painted(chart({}, [series(0, 'Ann', NAMES, data(0.1, 10, 100))], { axes: logarithmic }));
+  const [tenth, ten, hundred] = [0, 1, 2].map((point) => bar(layout, 0, point)) as [Rect, Rect, Rect];
+  expect(tenth.y).toBeCloseTo(ten.y + ten.height);
+  expect(tenth.height).toBeCloseTo(ten.height);
+  expect(hundred.height).toBeCloseTo(2 * ten.height);
+});
+
 test('second axes that are hidden, for they are the same as the first', () => {
   const second = AXES.map((axis) => ({ ...axis, id: `${axis.id}2`, crosses: axis.id === 'c' ? 'v2' : 'c2' })), values = data(1000, 2000, 3000);
   const with2 = (hidden: boolean): ChartLayout => painted({

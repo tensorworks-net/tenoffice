@@ -1,8 +1,9 @@
 import { describe, expect, test } from 'vitest';
-import type { SheetTable } from '../model.ts';
+import type { SheetTable, Workbook } from '../model.ts';
 import { parseRange } from '../refs.ts';
 import { clear } from './clear.ts';
 import { enterText } from './enter.ts';
+import { filterColumn } from './filter.ts';
 import { addName, changeName, nameFormula, nameProblem, namesFromEdges, removeName } from './names.ts';
 import type { SheetCommand } from './selection.ts';
 import {
@@ -28,6 +29,9 @@ describe('making a table', () => {
       style: { name: 'TableStyleMedium2' },
     });
     expect(filter).toBeUndefined();
+    const above = workbook([sheet('S', { A1: 1, A2: 2, C4: 'h' }, { filter: { range: 'A3:C5' } })]);
+    const result = after(above, createTable(above, at('A1:A2'), { header: false })).sheets[0]!;
+    expect([result.tables![0]!.range, result.filter]).toEqual(['A1:A3', undefined]); // it got a header
   });
   test('names go above a list without them, and what is below makes room', () => {
     const plain = workbook([sheet('S', { A1: 1, B1: 2, A2: 3, A3: '=A1' })]), edit = createTable(plain, at('A1:B2'));
@@ -110,6 +114,21 @@ describe('changing a table', () => {
         path: ['sheets', 0, 'tables', 0, 'style', 'firstColumn'], set: true,
       },
     ]);
+  });
+  test('a formula typed over a header is not one, and what called the column calls it by its new name', () => {
+    const result = after(book, enterText(book, at('A9 B1', 'A9'), '=T[v]', { all: true })).sheets[0]!;
+    expect(result.tables![0]!.columns[1]!.name).toBe('Column1');
+    expect(cellsOf(result)).toMatchObject({ B1: 'Column1', A9: '=T[Column1]', D1: '=SUM(T[Column1])' });
+  });
+  test('where a filter goes, all rows are seen again', () => {
+    const hides = (one: Workbook): boolean => one.sheets[0]!.grid.rowInfos.some(({ info }) => info.hidden);
+    const criteria = { type: 'values', values: ['b'] } as const;
+    const filtered = after(book, filterColumn(book, at('A1'), 0, criteria));
+    const plain = workbook([sheet('S', list, { filter: { range: 'A1:B3' } })]), hidden = after(plain, filterColumn(plain, at('A1'), 0, criteria));
+    expect([hides(filtered), hides(hidden)]).toEqual([true, true]);
+    expect(hides(after(filtered, toggleHeader(filtered, at('A1'))))).toBe(false);
+    expect(hides(after(filtered, convertToRange(filtered, at('A1'))))).toBe(false);
+    expect(hides(after(hidden, createTable(hidden, at('A1'))))).toBe(false);
   });
   test('back to plain cells, which look and calculate the same', () => {
     const result = after(book, convertToRange(book, at('A2'))).sheets[0]!;

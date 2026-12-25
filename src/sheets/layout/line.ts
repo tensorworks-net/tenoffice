@@ -146,10 +146,11 @@ export function paintLine(
   const { text: style, font } = look, paint = line.paint ?? style.fill;
   if (line.layout) return paintLines(line.layout, x, baseline - line.layout.lines[0]!.baseline);
   const y = baseline - (style.shift?.raise ?? 0), { fill } = line, gap = fill ? Math.max(0, room - line.width) : 0;
-  const items: Item[] = line.pieces.map(({ text, x: at, width }, i) => ({ type: 'text', x: x + at + (fill && i >= fill.after ? gap : 0), y, text, font, fill: paint, width }));
+  const write = (text: string, x: number, width: number): Item => ({ type: 'text', x, y, text, font, fill: paint, width });
+  const items = line.pieces.map(({ text, x: at, width }, i) => write(text, x + at + (fill && i >= fill.after ? gap : 0), width));
   if (fill && fill.width > 0 && /\S/.test(fill.text)) {
     const count = Math.floor(gap / fill.width + 1e-6), first = line.pieces[fill.after], start = first ? first.x : line.width;
-    if (count > 0) items.push({ type: 'text', x: x + start + gap - count * fill.width, y, text: fill.text.repeat(count), font, fill: paint, width: count * fill.width });
+    if (count > 0) items.push(write(fill.text.repeat(count), x + start + gap - count * fill.width, count * fill.width));
   }
   if (!style.underline && !style.strike) return items;
   const { underlinePosition, underlineThickness, strikePosition } = fonts.metrics(font);

@@ -36,8 +36,8 @@ export function environmentFor(sheet: Sheet, environment: SlideEnvironment, numb
       ...(paragraphSpace && { paragraphSpace }),
       ...(fill && { background: { fill, box: { x: 0, y: 0, width, height } } }),
       tableStyle: (id) => entryOf(tableStyles, id),
-      paragraphs: (text, { drawing, defaults, box, width, colors }) => shapeParagraphs(text, {
-        styles: stylesOf(drawing, sheet, defaults), box, field: (field) => fieldText(field, number, now), ...(width !== undefined && { width }),
+      paragraphs: (text, { drawing, cell, defaults, box, width, colors }) => shapeParagraphs(text, {
+        styles: stylesOf(drawing, sheet, defaults, cell), box, field: (field) => fieldText(field, number, now), ...(width !== undefined && { width }),
       }, colors ? { ...own, colors } : own),
     };
     return own;

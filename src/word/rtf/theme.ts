@@ -3,7 +3,7 @@
 import { MediaReader, MediaWriter } from '../../core/drawing/ooxml/context.ts';
 import { readColorMap, readTheme, writeColorMap, writeTheme } from '../../core/drawing/ooxml/theme.ts';
 import type { ColorMap, Theme } from '../../core/drawing/theme.ts';
-import type { Media } from '../../core/document/document.ts';
+import { DocumentError, type Media } from '../../core/document/document.ts';
 import { Package } from '../../core/package/opc.ts';
 import { parseXml, serialize } from '../../core/package/xml.ts';
 
@@ -20,10 +20,30 @@ export function dataAfter(file: Uint8Array, word: string): Uint8Array<ArrayBuffe
   return undefined;
 }
 
+// What a document has for its theme and the use of its colors, the same two files in RTF and in the binary format. `put` keeps
+// a picture among those of the document and gives its id.
+export function readThemeFiles(
+  themeFile: Uint8Array | undefined, mapFile: Uint8Array | undefined, put: (medium: Media) => string, warn: (message: string) => void,
+): { readonly theme?: Theme; readonly colorMap?: ColorMap } {
+  const attempt = <T>(what: string, data: Uint8Array | undefined, parse: (data: Uint8Array) => T | undefined): T | undefined => {
+    try {
+      return data?.length ? parse(data) : undefined;
+    } catch (error) {
+      if (!(error instanceof DocumentError)) throw error;
+      warn(`${what} is damaged`);
+      return undefined;
+    }
+  };
+  const found = attempt('The theme', themeFile, themeOf), colorMap = attempt('The mapping of theme colors', mapFile, colorMapOf);
+  const ids = new Map(Object.entries(found?.media ?? {}).map(([id, { type, data }]) => [id, put({ type, data })]));
+  const theme = ids.size ? JSON.parse(JSON.stringify(found!.theme), (_, value: unknown) => (typeof value === 'string' ? ids.get(value) ?? value : value)) as Theme : found?.theme;
+  return { ...(theme && { theme }), ...(colorMap && { colorMap }) };
+}
+
 const THEME_TYPE = 'application/vnd.openxmlformats-officedocument.theme+xml', MANAGER = '/theme/theme/themeManager.xml', THEME = '/theme/theme/theme1.xml';
 const MANAGER_TYPE = 'application/vnd.openxmlformats-officedocument.themeManager+xml';
 
-export function themeOf(data: Uint8Array): { readonly theme: Theme; readonly media: Readonly<Record<string, Media>> } | undefined {
+function themeOf(data: Uint8Array): { readonly theme: Theme; readonly media: Readonly<Record<string, Media>> } | undefined {
   const file = Package.read(data), source = file.names.find((name) => file.type(name) === THEME_TYPE) ?? file.names.find((name) => /theme\/theme\d*\.xml$/i.test(name));
   const root = source === undefined ? undefined : file.xml(source);
   if (!root) return undefined;
@@ -41,7 +61,7 @@ export function themeData(theme: Theme, media: Readonly<Record<string, Media>>):
 }
 
 // <a:clrMap bg1="lt1" …/>
-export function colorMapOf(data: Uint8Array): ColorMap | undefined {
+function colorMapOf(data: Uint8Array): ColorMap | undefined {
   const map = readColorMap(parseXml(data));
   return Object.keys(map).length ? map : undefined;
 }

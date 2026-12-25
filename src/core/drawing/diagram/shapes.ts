@@ -1,8 +1,7 @@
 // Makes shapes of the boxes of a diagram: their outlines, looks and texts, and what somebody changed on single ones.
 import type { Frame, Shape, ShapeLook } from '../model.ts';
 import { isSideways } from '../geometry/transform.ts';
-import { child } from '../../package/xml.ts';
-import { readLook, readStyle } from '../ooxml/look.ts';
+import { lookIn } from '../ooxml/diagram-data.ts';
 import type { DrawingEnvironment } from '../paint/environment.ts';
 import type { Box } from './boxes.ts';
 import { depthOf } from './data.ts';
@@ -43,14 +42,19 @@ export function shapesOf({ root, texts }: PlacedBoxes, { colors, style, context 
     const index = used.get(label) ?? 0, turn = box.connection ? 0 : turnOf(box), frame = box.connection?.frame ?? frameOf(box, turn);
     if (isVisible) used.set(label, index + 1);
     const { presStyleIdx = index, presStyleCnt = counts.get(label)?.length ?? 1 } = box.written?.settings ?? {};
-    const named = isVisible ? looks.of(label, Number(presStyleIdx), Number(presStyleCnt)) : { style: looks.of(label, 0, 1).style ?? {} };
+    const { line: ofLabel, ...named } = isVisible ? looks.of(label, Number(presStyleIdx), Number(presStyleCnt)) : { style: looks.of(label, 0, 1).style ?? {}, line: undefined };
     const changed = changedLook(box, isVisible, context);
+    const line = changed.style ? undefined : ofLabel; // a style chosen for it has a line of its own
+    // Its letters have the color that the box has which holds them.
+    const spokenBy = caption && labelOf(caption), { presStyleIdx: nth = Math.max(0, (used.get(spokenBy ?? '') ?? 0) - 1), presStyleCnt: of = 1 } = caption?.written?.settings ?? {};
+    const letters = spokenBy === undefined ? undefined : looks.letters(spokenBy, Number(nth), Number(of));
+    const lettered = letters && named.style?.font && { style: { ...named.style, font: { ...named.style.font, color: letters } } };
     // Letters stay upright in a box that is turned.
     const room = roomOf(speaker, environment), isApart = turn !== 0 || caption !== undefined, textTurn = textTurnOf(box);
     const textFrame: Frame = { ...room, x: speaker.x + room.x, y: speaker.y + room.y, ...(textTurn && { rotation: textTurn }) };
     const shape: Shape = {
       type: 'shape', id: idOf(box, id), frame, geometry: outlineOf(box, environment),
-      ...named, ...changed, ...(changed.line && { line: { ...named.line, ...changed.line } }),
+      ...named, ...lettered, ...changed, ...((line || changed.line) && { line: { ...line, ...changed.line } }),
       ...(text && layOutText(speaker, text, sizesOf(speaker, text))),
       ...(text && isApart && { textFrame }),
     };
@@ -105,8 +109,7 @@ function frameOf(box: Box, turn: number): Frame {
 
 // What somebody gave a single box stands with it, or with the first point that it shows. Lines have their ends besides.
 function changedLook({ texts: [shown], written, connection }: Box, isVisible: boolean, context: DiagramSource['context']): ShapeLook {
-  const [ofPoint, ofBox] = [shown, written].map((point) => readLook(child(point?.element, 'dgm:spPr'), context)) as [ShapeLook, ShapeLook];
-  const { geometry: _, ...own } = { ...ofPoint, ...ofBox }, style = readStyle(child(written?.element, 'dgm:style'));
+  const own: ShapeLook = { ...lookIn(shown?.element, context), ...lookIn(written?.element, context) };
   const ends = connection?.ends && Object.keys(connection.ends).length ? connection.ends : undefined;
-  return { ...(style && { style }), ...own, ...(ends && { line: { ...ends, ...own.line } }), ...(!isVisible && NOTHING) };
+  return { ...own, ...(ends && { line: { ...ends, ...own.line } }), ...(!isVisible && NOTHING) };
 }

@@ -3,7 +3,7 @@ import { describe, expect, test } from 'vitest';
 import { Package } from '../../package/opc.ts';
 import { namespaces } from '../../package/namespaces.ts';
 import { child, parseXml, serialize, type XmlElement } from '../../package/xml.ts';
-import type { Drawing } from '../model.ts';
+import type { Drawing, Group } from '../model.ts';
 import { MediaReader, MediaWriter, type ReadContext, type WriteContext } from './context.ts';
 import { withTextColors } from './diagram-text.ts';
 import { readDrawing, readDrawings, readGraphic, writeDrawing, writeGraphic, type Vocabulary } from './drawing.ts';
@@ -12,7 +12,7 @@ import { readTableStyles, writeTableStyles } from './table.ts';
 import { readColorMap, readTheme, writeColorMap, writeTheme } from './theme.ts';
 
 const PART = '/ppt/slides/slide1.xml';
-const PREFIXES = ['a', 'a14', 'p', 'p14', 'xdr', 'wps', 'wpg', 'wp', 'pic', 'mc', 'r', 'm', 'c', 'dgm', 'dsp', 'w'];
+const PREFIXES = ['a', 'a14', 'p', 'p14', 'xdr', 'wps', 'wpg', 'wp', 'pic', 'wpc', 'mc', 'r', 'm', 'c', 'dgm', 'dsp', 'w'];
 const declared = PREFIXES.map((prefix) => `xmlns:${prefix}="${namespaces[prefix]}"`).join(' ');
 const element = (xml: string): XmlElement => parseXml(xml.replace(/^<([\w:]+)/, `<$1 ${declared}`));
 
@@ -230,14 +230,15 @@ test('the texts of a diagram have the colors that its color part has for their b
     `<dgm:pt modelId="${id}" type="pres"><dgm:prSet presAssocID="${name.slice(0, 5)}" presName="${name}" presStyleLbl="${label}" presStyleIdx="1"/></dgm:pt>`;
   const label = (name: string, colors: string): string => `<dgm:styleLbl name="${name}"><dgm:txFillClrLst meth="repeat">${colors}</dgm:txFillClrLst></dgm:styleLbl>`;
   const style = '<dsp:style><a:lnRef idx="0"/><a:fillRef idx="0"/><a:effectRef idx="0"/><a:fontRef idx="minor"><a:schemeClr val="lt1"/></a:fontRef></dsp:style>';
-  const drawing = element(`<dsp:spTree>${['{1}', '{2}', '{3}'].map((id) => `<dsp:sp modelId="${id}">${style}</dsp:sp>`).join('')}</dsp:spTree>`);
+  const drawing = element(`<dsp:spTree>${['{1}', '{2}', '{3}', '{5}'].map((id) => `<dsp:sp modelId="${id}">${style}</dsp:sp>`).join('')}</dsp:spTree>`);
   const read = withTextColors(drawing, {
-    data: element(`<dgm:dataModel><dgm:ptLst>${point('{1}', 'gear', 'node1')}${point('{2}', 'level', 'node1')}${point('{4}', 'levelText', 'plain')}${point('{3}', 'gear', 'other')}</dgm:ptLst></dgm:dataModel>`),
+    data: element(`<dgm:dataModel><dgm:ptLst>${point('{1}', 'gear', 'node1')}${point('{2}', 'level', 'node1')}${point('{4}', 'levelText', 'plain')}${point('{3}', 'gear', 'other')}${point('{5}', 'gear', 'node1').replace('/></dgm:pt>', '><dgm:style/></dgm:prSet></dgm:pt>')}</dgm:ptLst></dgm:dataModel>`),
     layout: element('<dgm:layoutDef><dgm:layoutNode name="gear"><dgm:choose><dgm:if><dgm:alg type="tx"/></dgm:if></dgm:choose></dgm:layoutNode><dgm:layoutNode name="level"><dgm:alg type="sp"/>'
       + '<dgm:layoutNode name="levelText"><dgm:alg type="tx"/></dgm:layoutNode></dgm:layoutNode></dgm:layoutDef>'),
     colors: element(`<dgm:colorsDef>${label('node1', '<a:schemeClr val="dk1"/><a:schemeClr val="dk2"/>')}${label('plain', '<a:schemeClr val="tx1"/>')}${label('other', '')}</dgm:colorsDef>`),
   });
-  expect(read.children.map((shape) => /fontRef idx="minor"><a:schemeClr val="(\w+)"/.exec(serialize(shape as XmlElement))?.[1])).toEqual(['dk2', 'tx1', 'lt1']);
+  // '{5}' somebody gave a style of its own.
+  expect(read.children.map((shape) => /fontRef idx="minor"><a:schemeClr val="(\w+)"/.exec(serialize(shape as XmlElement))?.[1])).toEqual(['dk2', 'tx1', 'lt1', 'lt1']);
 });
 
 test('table styles', () => {
@@ -262,4 +263,19 @@ test('a theme and a color map', () => {
   expect(serialize(writeTheme(readTheme(root, read(root)), write([])))).toBe(xml);
   const map = '<p:clrMap bg1="dk1" tx1="lt1" bg2="dk2" tx2="lt2" accent1="accent1" accent2="accent2" accent3="accent3" accent4="accent4" accent5="accent5" accent6="accent6" hlink="hlink" folHlink="folHlink"/>';
   expect(serialize(writeColorMap(readColorMap(element(map)), 'p:clrMap'))).toBe(map);
+});
+
+test("a canvas has a look of its own, which is a rectangle where there are no canvases", () => {
+  const FILL = '<a:solidFill><a:srgbClr val="EEECE1"/></a:solidFill>', LINE = '<a:ln w="12700"><a:noFill/></a:ln>';
+  const graphic = element(`<a:graphic><a:graphicData uri="u"><wpc:wpc><wpc:bg>${FILL}</wpc:bg><wpc:whole>${LINE}</wpc:whole></wpc:wpc></a:graphicData></a:graphic>`);
+  const { read, write } = open(), canvas = readGraphic(graphic, read(graphic), { width: 10, height: 20 })!;
+  expect(canvas).toMatchObject({ type: 'group', background: { fill: { type: 'solid' }, line: { width: 1 } } });
+  expect(serialize(writeGraphic(canvas, write([canvas])).graphic)).toContain(`<wpc:wpc><wpc:bg>${FILL}</wpc:bg><wpc:whole>${LINE}</wpc:whole></wpc:wpc>`);
+  expect(serialize(writeDrawing(canvas, 'p', write([canvas])))).toMatch(/<p:grpSp>.*<p:sp>.*EEECE1/);
+});
+
+test('what is on a canvas that was resized is written where it is now', () => {
+  const graphic = element(`<a:graphic><a:graphicData uri="u"><wpc:wpc><wps:wsp><wps:cNvPr id="2" name="a"/><wps:cNvSpPr/><wps:spPr>${LOOK}</wps:spPr><wps:bodyPr/></wps:wsp></wpc:wpc></a:graphicData></a:graphic>`);
+  const { read, write } = open(), canvas = readGraphic(graphic, read(graphic), { width: 10, height: 20 }) as Group, half = { ...canvas, frame: { x: 0, y: 0, width: 5, height: 10 } };
+  expect(serialize(writeGraphic(half, write([half])).graphic)).toContain('<a:off x="6350" y="12700"/><a:ext cx="63500" cy="127000"/>');
 });

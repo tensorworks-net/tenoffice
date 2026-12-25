@@ -20,14 +20,26 @@ export const C = {
   ShapePropsStream: 0x8a4, TextPropsStream: 0x8a5, RichTextStream: 0x8a6, CrtLayout12A: 0x8a7,
 } as const;
 
+// What a text is of, in ObjectLink.
+export const TITLE = 1, VALUE_AXIS = 2, CATEGORY_AXIS = 3, POINTS = 4, SERIES_AXIS = 7, UNITS = 12;
+
 export interface Node {
   readonly type: number;
   readonly data: () => Reader;             // a new one each time
   readonly children: Node[];
 }
 
+// How long records are that older versions end earlier; what they lack is zero.
+const SIZES: Readonly<Record<number, number>> = {
+  [C.Units]: 2, [C.LineFormat]: 12, [C.MarkerFormat]: 20, [C.AreaFormat]: 16, [C.Legend]: 20, [C.Bar]: 6, [C.Line]: 2, [C.Pie]: 6,
+  [C.Area]: 2, [C.Scatter]: 6, [C.Tick]: 30, [C.CatSerRange]: 8, [C.Text]: 32, [C.ObjectLink]: 6, [C.Frame]: 4, [C.AxisParent]: 18,
+  [C.Chart3d]: 14, [C.PicF]: 14, [C.Radar]: 4, [C.Surf]: 2, [C.RadarArea]: 4, [C.ShtProps]: 4, [C.SerAuxTrend]: 28, [C.Pos]: 20,
+  [C.BRAI]: 8, [C.SerAuxErrBar]: 14, [C.BopPop]: 22, [C.AxcExt]: 18,
+};
+
 const DEEPEST = 60;
 const OWN_CONTINUED: ReadonlySet<number> = new Set([C.GelFrame]); // a second record of the same number goes on with the first
+const NEWER: ReadonlySet<number> = new Set([C.ShapePropsStream, C.TextPropsStream, C.RichTextStream]);
 
 export class ChartTree {
   readonly root: Node = { type: 0, data: () => new Reader(new Uint8Array()), children: [] };
@@ -37,18 +49,36 @@ export class ChartTree {
   // Takes the record if it is one of charts.
   read(records: Records): boolean {
     const { type } = records;
-    if (type === C.Begin) {
-      if (this.#open.length < DEEPEST) this.#open.push(this.#last);
-    } else if (type === C.End) {
-      if (this.#open.length > 1) this.#last = this.#open.pop()!;
-    } else if ((type >= 0x1000 && type < 0x1100) || (type >= 0x850 && type < 0x870)
+    if (type === C.Begin || type === C.End) this.#nest(type);
+    else if (type === C.FrtWrapper) this.#unwrap(records.reader());
+    else if ((type >= 0x1000 && type < 0x1100) || (type >= 0x850 && type < 0x870)
       || (type >= 0x89d && type < 0x8a8 && type !== RECORD.ForceFullCalculation)) {
-      const reader = records.reader(OWN_CONTINUED.has(type) && records.following === type ? type : RECORD.Continue);
-      const { data, at, end, breaks } = reader;
-      this.#last = { type, data: () => new Reader(data, at, end, breaks), children: [] };
-      this.#open.at(-1)!.children.push(this.#last);
+      const reader = NEWER.has(type) ? records.reader(RECORD.ContinueFrt12, 12)
+        : records.reader(OWN_CONTINUED.has(type) && records.following === type ? type : RECORD.Continue);
+      this.#add(type, reader);
     } else return false;
     return true;
+  }
+
+  #nest(type: number): void {
+    if (type === C.Begin) {
+      if (this.#open.length < DEEPEST) this.#open.push(this.#last);
+    } else if (this.#open.length > 1) this.#last = this.#open.pop()!;
+  }
+
+  #add(type: number, { data, at, end, breaks }: Reader): void {
+    const size = SIZES[type] ?? 0, whole = end - at < size ? new Uint8Array(size) : undefined;
+    whole?.set(data.subarray(at, end));
+    this.#last = { type, data: () => (whole ? new Reader(whole) : new Reader(data, at, end, breaks)), children: [] };
+    this.#open.at(-1)!.children.push(this.#last);
+  }
+
+  // A record of a kind that programs of its time did not expect at this place, such as the text with the units of an axis.
+  #unwrap(reader: Reader): void {
+    if (reader.left < 8) return;
+    const type = reader.skip(4).u16(), length = reader.u16(), { data, at, end } = reader;
+    if (type === C.Begin || type === C.End) this.#nest(type);
+    else if (type >= 0x1000 && type < 0x1100) this.#add(type, new Reader(data, at, Math.min(end, at + length)));
   }
 }
 

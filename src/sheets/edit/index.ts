@@ -26,7 +26,8 @@ export { linkAt, removeLinks, setLink } from './links.ts';
 
 // ---- copying, moving, filling ----
 
-export { copy, visibleCells, type CellClip } from './clip.ts';
+export { copy, type CellClip } from './clip.ts';
+export { visibleCells } from './visible.ts';
 export { paste, type PasteOptions, type PasteWhat } from './paste.ts';
 export { clipText, pasteText, type PasteTextOptions } from './exchange.ts'; // pages: clipboard/
 export { moveCells, moveLines } from './move.ts';
@@ -61,6 +62,14 @@ export {
   convertToRange, createTable, renameTable, resizeTable, setTableStyle, setTotal, toggleHeader, toggleTotals, type NewTable,
 } from './tables.ts';
 export { tableAt, type TableTotal } from './table-cells.ts';
+
+// ---- pivot tables ----
+
+export {
+  changePivot, createPivot, pivotAt, refreshAllPivots, refreshPivot, type PivotCommand, type PivotEditContext, type PivotHere, type PivotProblem,
+} from '../pivots/edit.ts';
+export type { NewPivot, PivotItemOf, PivotLevel, PivotMeasure, PivotSteps } from '../pivots/create.ts';
+export { WORDS as PIVOT_WORDS, type PivotWords } from '../pivots/cells.ts';
 
 // ---- what belongs to cells ----
 

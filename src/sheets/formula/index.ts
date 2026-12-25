@@ -8,7 +8,7 @@ export { Calculation, type CellAddress } from './calculation.ts';
 export type { Node } from './ast.ts';
 export { FormulaError, parse, tryParse } from './parse.ts';
 export { print } from './print.ts';
-export { calculate, withResults } from './results.ts';
+export { calculate, refreshPivots, withResults } from './results.ts';
 export { isForSeveral } from './several.ts';
 export { tokenize, type Token, type TokenType } from './tokens.ts';
 export { callAt, completionsAt, placesIn, type CallAt, type Completion, type Completions, type PlaceInText } from './typing.ts';

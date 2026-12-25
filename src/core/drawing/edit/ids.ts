@@ -28,11 +28,12 @@ export const mapDrawings = (drawings: readonly Drawing[], change: (drawing: Draw
 // Copies to go beside their originals: with ids of their own, and connectors between them joining the copies. Connectors
 // to what is not copied are free at that end.
 export function copies(drawings: readonly Drawing[]): { readonly drawings: Drawing[]; readonly ids: ReadonlyMap<string, string> } {
-  const ids = new Map(Array.from(everyDrawing(drawings), ({ id }) => [id, newNumber()]));
+  const ids = new Map(Array.from(everyDrawing(drawings), ({ id }) => [id, newNumber()])), used = new Set<string>();
   return {
     ids,
     drawings: mapDrawings(drawings, (drawing) => {
-      const id = ids.get(drawing.id)!, copy = { ...drawing, id };
+      const own = ids.get(drawing.id)!, id = used.has(own) ? newNumber() : own, copy = { ...drawing, id }; // in SmartArt two may be called alike
+      used.add(id);
       if (copy.type === 'diagram' && copy.shapes) return { ...copy, shapes: mapDrawings(copy.shapes, (shape) => ({ ...shape, id: shape.id.replace(/^[^/]+(?=\/)/, id) })) }; // they are called after it
       if (copy.type !== 'shape' || !copy.connector) return copy;
       const { start, end } = copy.connector;

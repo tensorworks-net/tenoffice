@@ -41,7 +41,7 @@ export interface Change {
   readonly seq: number;                    // 1, 2, 3… for each client
   readonly start: number;                  // the counter its first operation begins at: each client counts for itself
   readonly time: number;                   // one more than any change it was made with knowledge of
-  readonly after: Version;                 // the changes of others it was made with knowledge of, if there are more than for the one before it
+  readonly after: Version;                 // how many of the others' its maker knew, for those of whom it is more than before
   readonly ops: readonly ChangeOp[];
 }
 

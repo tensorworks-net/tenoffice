@@ -25,13 +25,13 @@ export type CellContent = CellValue | Date | NewCell | null | undefined;
 
 export interface NewCell extends Omit<Cell, 'value' | 'formula'> {
   readonly value?: CellValue | Date;
-  readonly date?: string;                  // instead of a value: '2027-02-26' or '2027-02-26T09:30'
-  readonly time?: string;                  // or only '09:30'
+  readonly date?: string; // instead of a value: '2027-02-26' or '2027-02-26T09:30'
+  readonly time?: string; // or only '09:30'
   readonly formula?: string | ((row: number) => string); // for one that names cells of its own row, whose number it gets: (row) => `B${row}*C${row}`
-  readonly name?: string;                  // for formulas in the whole workbook to call the cell by
-  readonly span?: number;                  // columns that are merged into it: what comes next in the row is after them
-  readonly rowSpan?: number;               // rows: those below have to leave a gap for it
-  readonly link?: string | Hyperlink;      // 'https://…', or a place in the workbook: '#Orders!A1'
+  readonly name?: string; // for formulas in the whole workbook to call the cell by
+  readonly span?: number; // columns that are merged into it: what comes next in the row is after them
+  readonly rowSpan?: number; // rows: those below have to leave a gap for it
+  readonly link?: string | Hyperlink; // 'https://…', or a place in the workbook: '#Orders!A1'
   readonly note?: string | RichText;
 }
 
@@ -47,11 +47,11 @@ export interface NewColumn extends ColumnInfo {
 
 // A table takes a row for its header, one for each of its rows, and one for totals if a column has any.
 export interface NewTable {
-  readonly table: string;                  // its name, as formulas call it
+  readonly table: string; // its name, as formulas call it
   readonly columns: readonly (string | NewTableColumn)[];
   readonly rows: Iterable<readonly CellContent[]>; // columns with a formula can be left out, at the end or with null
-  readonly style?: string | SheetTable['style'];   // 'TableStyleLight1' to 'TableStyleDark11', one of the workbook's, or '' for none. Default 'TableStyleMedium2'
-  readonly filter?: boolean;               // buttons in the header. Default true. `filterColumn` of `sheets/edit` shows only some rows
+  readonly style?: string | SheetTable['style']; // 'TableStyleLight1' to 'TableStyleDark11', one of the workbook's, or '' for none. Default 'TableStyleMedium2'
+  readonly filter?: boolean; // buttons in the header. Default true. `filterColumn` of `sheets/edit` shows only some rows
 }
 export interface NewTableColumn {
   readonly name: string;
@@ -76,7 +76,8 @@ export function dateNumber(date: string | Date, date1904 = false): number {
   }
   const [day = '', clock] = date.includes(':') && !date.includes('-') ? ['', date] : date.split(/[T ]/);
   const days = DAY.exec(day), times = CLOCK.exec(clock ?? '');
-  if ((!days && !times) || (day && !days) || (clock !== undefined && !times)) throw new RangeError(`'${date}' is no date like '2027-02-26' or '2027-02-26T09:30'`);
+  if ((!days && !times) || (day && !days) || (clock !== undefined && !times))
+    throw new RangeError(`'${date}' is no date like '2027-02-26' or '2027-02-26T09:30'`);
   const [, year, month, number] = days ?? [], [, hours, minutes, seconds = 0] = times ?? [];
   return (days ? toSerial(Number(year), Number(month), Number(number), date1904) : 0)
     + (times ? (Number(hours) * 3600 + Number(minutes) * 60 + Number(seconds)) / 86_400 : 0);
@@ -87,7 +88,8 @@ export function dateNumber(date: string | Date, date1904 = false): number {
 export interface Place { readonly row: number; readonly column: number }
 
 // These give as many values as there are, for the cells beside them.
-const SPILLS = /^(?:_xl(?:fn|ws)\.)*(?:CHOOSECOLS|CHOOSEROWS|DROP|EXPAND|FILTER|GROUPBY|HSTACK|MAKEARRAY|PIVOTBY|RANDARRAY|SEQUENCE|SORT|SORTBY|TAKE|TEXTSPLIT|TOCOL|TOROW|UNIQUE|VSTACK|WRAPCOLS|WRAPROWS)\(/i;
+const SPILLS =
+  /^(?:_xl(?:fn|ws)\.)*(?:CHOOSECOLS|CHOOSEROWS|DROP|EXPAND|FILTER|GROUPBY|HSTACK|MAKEARRAY|PIVOTBY|RANDARRAY|SEQUENCE|SORT|SORTBY|TAKE|TEXTSPLIT|TOCOL|TOROW|UNIQUE|VSTACK|WRAPCOLS|WRAPROWS)\(/i;
 
 export const plainFormula = (formula: string): string => formula.replace(/^\s*=/, '');
 
@@ -99,7 +101,7 @@ export class SheetComposer {
   readonly comments: CellComment[] = [];
   readonly tables: Omit<SheetTable, 'id'>[] = [];
   readonly names: (Place & { readonly name: string })[] = [];
-  readonly styles = new Set<string>();     // the names of those that are used
+  readonly styles = new Set<string>(); // the names of those that are used
   readonly #date1904: boolean;
   #columns: (CellFormat | undefined)[] = [];
   #merged = new Map<CellFormat | undefined, Map<CellFormat | undefined, CellFormat | undefined>>();
@@ -112,9 +114,10 @@ export class SheetComposer {
   columns(columns: readonly (number | NewColumn | null)[]): void {
     let at = 0;
     for (const column of columns) {
-      const { count = 1, ...info }: NewColumn = typeof column === 'number' ? { width: column } : column ?? {};
+      const { count = 1, ...info }: NewColumn = typeof column === 'number' ? { width: column } : (column ?? {});
       const format = info.format && this.#over(undefined, info.format);
-      if (column !== null) this.grid.columns(at, count, { ...(info.width !== undefined && { custom: true }), ...info, ...(format && { format }) });
+      if (column !== null)
+        this.grid.columns(at, count, { ...(info.width !== undefined && { custom: true }), ...info, ...(format && { format }) });
       for (let i = 0; i < count; i++) this.#columns[at++] = format;
     }
   }
@@ -139,40 +142,67 @@ export class SheetComposer {
   }
 
   // Gives the row after it.
-  table({ table: name, columns: given, rows, style = 'TableStyleMedium2', filter = true }: NewTable, top: number, left: number): number {
+  table(
+    { table: name, columns: given, rows, style = 'TableStyleMedium2', filter = true }: NewTable,
+    top: number, left: number,
+  ): number {
     const problem = nameProblem({ names: [], sheets: [{ tables: this.tables }] }, name);
-    if (problem) throw new RangeError(problem === 'taken' ? `There are two tables '${name}'` : `A table cannot be called '${name}'`);
+    if (problem)
+      throw new RangeError(problem === 'taken' ? `There are two tables '${name}'` : `A table cannot be called '${name}'`);
     const list = given.map((column): NewTableColumn => (typeof column === 'string' ? { name: column } : column));
     const names = new Set(list.map((column) => column.name.toLowerCase()));
-    if (!list.length || names.size < list.length || names.has('')) throw new RangeError(`The columns of table '${name}' need names, and each its own`);
-    const formats = list.map(({ format }) => format && internFormat(format)), formulas = list.map(({ formula }) => (formula === undefined ? undefined
-      : rewrite(plainFormula(formula), ({ type, text }) => (type === 'table' ? fullReference(text, name) : text))));
+    if (!list.length || names.size < list.length || names.has(''))
+      throw new RangeError(`The columns of table '${name}' need names, and each its own`);
+    const formats = list.map(({ format }) => format && internFormat(format)),
+      formulas = list.map(({ formula }) =>
+        formula === undefined
+          ? undefined
+          : rewrite(plainFormula(formula), ({ type, text }) => (type === 'table' ? fullReference(text, name) : text)),
+      );
     const copies = formulas.map((formula) => (formula === undefined ? undefined : copier(formula)));
     let row = top;
     list.forEach(({ name: column, format, headerFormat }, i) =>
-      this.cell({ value: column, ...(headerFormat && { format: headerFormat }) }, row, left + i, format?.align && { align: format.align }));
+      this.cell(
+        { value: column, ...(headerFormat && { format: headerFormat }) },
+        row,
+        left + i,
+        format?.align && { align: format.align },
+      ),
+    );
     row++;
     for (const cells of rows) {
-      if (cells.length > list.length) throw new RangeError(`A row of table '${name}' has ${cells.length} cells, for ${list.length} columns`);
+      if (cells.length > list.length)
+        throw new RangeError(`A row of table '${name}' has ${cells.length} cells, for ${list.length} columns`);
       for (let i = 0; i < list.length; i++) {
         const copied = copies[i]?.(row - top - 1, 0);
         this.cell(cells[i] ?? (copied === undefined ? undefined : { formula: copied }), row, left + i, formats[i]);
       }
       row++;
     }
-    if (row === top + 1) row++;            // there is always one
+    if (row === top + 1) row++; // there is always one
     const columns = list.map(({ name: column, total }, i): SheetTable['columns'][number] => ({
-      name: column, ...(formulas[i] !== undefined && { formula: formulas[i] }),
-      ...(total !== undefined && (typeof total === 'string' ? { totalsFunction: total }
-        : 'label' in total ? { totalsLabel: total.label } : { totalsFunction: 'custom', totalsFormula: plainFormula(total.formula) })),
+      name: column,
+      ...(formulas[i] !== undefined && { formula: formulas[i] }),
+      ...(total !== undefined &&
+        (typeof total === 'string'
+          ? { totalsFunction: total }
+          : 'label' in total
+            ? { totalsLabel: total.label }
+            : { totalsFunction: 'custom', totalsFormula: plainFormula(total.formula) })),
     }));
-    const totals = list.some(({ total }) => total !== undefined), right = left + list.length - 1, body = { top, left, bottom: row - 1, right };
+    const totals = list.some(({ total }) => total !== undefined),
+      right = left + list.length - 1,
+      body = { top, left, bottom: row - 1, right };
     if (totals) {
       columns.forEach((column, i) => this.cell(totalIn({ name }, column), row, left + i, formats[i]));
       row++;
     }
     this.tables.push({
-      name, range: rangeName({ ...body, bottom: row - 1 }), ...(totals && { totals }), columns, ...(filter && { filter: { range: rangeName(body) } }),
+      name,
+      range: rangeName({ ...body, bottom: row - 1 }),
+      ...(totals && { totals }),
+      columns,
+      ...(filter && { filter: { range: rangeName(body) } }),
       ...(style && { style: typeof style === 'string' ? { name: style, rowStripes: true } : style }),
     });
     return row;
@@ -185,36 +215,63 @@ export class SheetComposer {
     const outer = this.#over(this.#columns[column], format);
     if (!isNewCell(content)) {
       const { value, number } = this.#value(content);
-      this.grid.cell(row, column, cellOf({ value }, number !== undefined && outer?.number === undefined ? this.#over(outer, internFormat({ number })) : outer));
+      this.grid.cell(
+        row, column,
+        cellOf(
+          { value },
+          number !== undefined && outer?.number === undefined ? this.#over(outer, internFormat({ number })) : outer,
+        ),
+      );
       return 1;
     }
     const { value: given, date, time, formula, format: own, name, span = 1, rowSpan = 1, link, note, ...rest } = content;
-    const said = given ?? (date ?? time), { value, number } = said === undefined ? {} : given === undefined ? this.#day(said as string) : this.#value(given);
+    const said = given ?? date ?? time,
+      { value, number } = said === undefined ? {} : given === undefined ? this.#day(said as string) : this.#value(given);
     const base = link !== undefined && own?.style === undefined ? this.#over(outer, HYPERLINK) : outer;
     let look = this.#over(base, own);
     if (number !== undefined && look?.number === undefined) look = this.#over(look, internFormat({ number }));
     const text = formula === undefined ? undefined : plainFormula(typeof formula === 'function' ? formula(row + 1) : formula);
     const isSpilling = text !== undefined && rest.dynamic === undefined && rest.array === undefined && SPILLS.test(text);
-    this.grid.cell(row, column, cellOf({ ...rest, ...(value !== undefined && { value }), ...(text !== undefined && { formula: text }), ...(isSpilling && { dynamic: true, array: cellName(row, column) }) }, look));
+    this.grid.cell(
+      row, column,
+      cellOf(
+        {
+          ...rest,
+          ...(value !== undefined && { value }),
+          ...(text !== undefined && { formula: text }),
+          ...(isSpilling && { dynamic: true, array: cellName(row, column) }),
+        },
+        look,
+      ),
+    );
     const at = cellName(row, column);
     if (name !== undefined) this.names.push({ name, row, column });
-    if (link !== undefined) this.links.push({ range: at, link: typeof link !== 'string' ? link : link.startsWith('#') ? { anchor: link.slice(1) } : { url: link } });
-    if (note !== undefined) this.comments.push({ id: `${this.comments.length + 1}`, cell: at, text: typeof note === 'string' ? richText(note) : note });
+    if (link !== undefined)
+      this.links.push({
+        range: at,
+        link: typeof link !== 'string' ? link : link.startsWith('#') ? { anchor: link.slice(1) } : { url: link },
+      });
+    if (note !== undefined)
+      this.comments.push({ id: `${this.comments.length + 1}`, cell: at, text: typeof note === 'string' ? richText(note) : note });
     if (span > 1 || rowSpan > 1) {
       this.merges.push(rangeName({ top: row, left: column, bottom: row + rowSpan - 1, right: column + span - 1 }));
       // Their borders are those of the cells at the edges.
-      if (look) for (let i = 0; i < rowSpan; i++) for (let j = 0; j < span; j++) if (i || j) this.grid.cell(row + i, column + j, { format: look });
+      if (look)
+        for (let i = 0; i < rowSpan; i++)
+          for (let j = 0; j < span; j++) if (i || j) this.grid.cell(row + i, column + j, { format: look });
     }
     return span;
   }
 
   #value(value: CellValue | Date): { readonly value: CellValue; readonly number?: string } {
-    if (typeof value === 'number') return { value: Number.isFinite(value) ? value : { error: Number.isNaN(value) ? '#NUM!' : '#DIV/0!' } };
+    if (typeof value === 'number')
+      return { value: Number.isFinite(value) ? value : { error: Number.isNaN(value) ? '#NUM!' : '#DIV/0!' } };
     return value instanceof Date ? this.#day(value) : { value };
   }
 
   #day(date: string | Date): { readonly value: number; readonly number: string } {
-    const value = dateNumber(date, this.#date1904), isTime = typeof date === 'string' && !date.includes('-');
+    const value = dateNumber(date, this.#date1904),
+      isTime = typeof date === 'string' && !date.includes('-');
     return { value, number: isTime ? TIME : Number.isInteger(value) ? DATE : BOTH };
   }
 

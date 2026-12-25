@@ -1,12 +1,13 @@
 // Scenes as content streams: the operators that draw them, and the resources those refer to (ISO 32000-1, chapter 8).
 // Scenes count from the top, PDF from the bottom, so a page starts by turning everything over; the matrix here has that
 // in it.
+import { safeLink } from '../../links.ts';
 import { effectsBounds, inflate, intersection, isNowhere, itemBounds, pathBounds, transformRect } from '../bounds.ts';
 import type { NewCanvas } from '../canvas/layer.ts';
 import { blendsInside, fadesAsOne } from '../fading.ts';
 import { isOpaque, simplified } from '../gradient.ts';
 import type { Images } from '../images.ts';
-import { type Blend, type GradientPaint, type GroupItem, IDENTITY, type ImageItem, invertMatrix, type Item, type Matrix, multiply, type Page, type Paint, type PathItem, type PatternPaint, type Rect, rectPath, type Scene, type Stroke, type TextItem, transformPoint } from '../scene.ts';
+import { type Blend, type GradientPaint, type GroupItem, IDENTITY, type ImageItem, invertMatrix, type Item, lineOf, type Matrix, multiply, type Page, type Paint, type PathItem, type PatternPaint, type Rect, rectPath, type Scene, type Stroke, type TextItem, transformPoint } from '../scene.ts';
 import { name, number, numbers, type PdfDictionary, type PdfFile, type Ref, write } from './file.ts';
 import { addImage } from './images.ts';
 import { boxProgram, inAlpha, inColor, pathOperators, rectangle, shading } from './paint.ts';
@@ -142,7 +143,7 @@ export class Content {
   }
 
   // What a group is of. An artifact is of nothing, and so is all in it.
-  #elementOf({ tag, link }: GroupItem, { element, aside }: State): Pick<State, 'element' | 'aside'> {
+  #elementOf({ tag }: GroupItem, link: GroupItem['link'], { element, aside }: State): Pick<State, 'element' | 'aside'> {
     const { structure } = this.#shared;
     if (!this.#page || aside) return { element, aside };
     if (tag?.role === 'Artifact') return { aside: true };
@@ -188,12 +189,13 @@ export class Content {
     this.#painted(stroke.paint, 'stroke', state, itemBounds(item), () => this.add(`${trace} S`));
   }
 
-  #stroke({ width, cap = 'butt', join = 'miter', miterLimit = 10, dash = [], dashOffset = 0 }: Stroke): void {
+  #stroke(stroke: Stroke): void {
+    const { width, cap, join, miterLimit, dash, dashOffset } = lineOf(stroke);
     this.set('width', `${number(width)} w`);
     this.set('cap', `${['butt', 'round', 'square'].indexOf(cap)} J`);
     this.set('join', `${['miter', 'round', 'bevel'].indexOf(join)} j`);
-    this.set('miter', `${number(Math.max(1, miterLimit))} M`);
-    this.set('dash', `[${numbers(...dash.some((length) => length > 0) ? dash : [])}] ${number(dashOffset)} d`);
+    this.set('miter', `${number(miterLimit)} M`);
+    this.set('dash', `[${numbers(...dash)}] ${number(dashOffset)} d`);
   }
 
   #text(item: TextItem, state: State): void {
@@ -219,7 +221,7 @@ export class Content {
   #image(item: ImageItem, state: State): void {
     const image = this.#shared.images.get(item.image);
     const { bounds, crop = { x: 0, y: 0, width: 1, height: 1 }, filters = [] } = item;
-    if (!image || !(crop.width > 0 && crop.height > 0)) return;
+    if (!image || ![image, bounds, crop].every(({ width, height }) => width > 0 && height > 0)) return;
     if (image.scene && filters.length) return this.#picture(item, item, bounds, state);
     const opacity = state.opacity * (item.opacity ?? 1), asOne = opacity < 1 ? IDENTITY : undefined;
     const ref = this.#once(`image ${item.image} ${image.scene ? !asOne : JSON.stringify(filters)}`, () => (image.scene
@@ -254,12 +256,12 @@ export class Content {
   // ---- groups ----
 
   #group(group: GroupItem, state: State): void {
-    const { items, transform = IDENTITY, clip, clipRule, opacity = 1, effects = [], blend, link } = group;
+    const { items, transform = IDENTITY, clip, clipRule, opacity = 1, effects = [], blend } = group, link = safeLink(group.link?.url ?? '') === undefined ? undefined : group.link;
     if (opacity <= 0) return;
     const { createCanvas } = this.#shared;
     this.#unmark();
     const matrix = multiply(state.matrix, transform);
-    const { element, aside } = this.#elementOf(group, state);
+    const { element, aside } = this.#elementOf(group, link, state);
     const visible = state.visible && transformRect(invertMatrix(transform), state.visible);
     const inner: State = { ...state, matrix, element, aside, visible, opacity: state.opacity * opacity, alone: false };
     if (link) this.links.push({ ...link, bounds: transformRect(matrix, link.bounds), element });

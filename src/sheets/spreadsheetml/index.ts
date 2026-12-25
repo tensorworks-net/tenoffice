@@ -5,5 +5,9 @@ import { readSpreadsheetml } from './read.ts';
 import { writeSpreadsheetml } from './write.ts';
 
 export const spreadsheetml: Format<Workbook> = {
-  id: 'xml-excel2003', extensions: ['xml'], type: 'application/vnd.ms-excel', read: (data, options) => readSpreadsheetml(data, options), write: (workbook) => new TextEncoder().encode(writeSpreadsheetml(workbook)),
+  id: 'xml-excel2003',
+  extensions: ['xml'],
+  type: 'application/vnd.ms-excel',
+  read: (data, options) => readSpreadsheetml(data, options),
+  write: (workbook) => new TextEncoder().encode(writeSpreadsheetml(workbook)),
 };

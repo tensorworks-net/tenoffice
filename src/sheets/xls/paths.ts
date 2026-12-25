@@ -37,7 +37,7 @@ function splitSheet(path: string): OtherBook {
 }
 
 // The same the other way, for Excel 97 and later.
-export function writePath(target: string): string {
+export function writePath(target: string, sheet?: string): string {
   if (/^(?:https?|ftp):/i.test(target)) return `\x01\x05${String.fromCharCode(Math.min(target.length, 255))}${target}`;
   let path = target.replace(/%(?:20|25|23)/g, decodeURIComponent).replace(/^file:\/{2,3}(?=[A-Za-z]:|\\|\/\/)/i, '')
     .replace(/^file:/i, '').replaceAll('/', '\\');
@@ -53,6 +53,7 @@ export function writePath(target: string): string {
     start += '\x02';
     path = path.slice(1);
   }
+  if (sheet !== undefined) path = path.replace(/[^\\]*$/, (name) => `[${name}]${sheet}`);
   return start
     + path.replace(/(^|\\)(?:\.\.\\)+/g,
       (ups) => (ups.startsWith('\\') ? '\x03' : '') + '\x04'.repeat(ups.split('..').length - 1))

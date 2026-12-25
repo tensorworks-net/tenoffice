@@ -16,6 +16,9 @@ export interface Fonts {
   metrics(font: Font, text?: string): FontMetrics;
   // The family that is really used for a family a document names: 'Carlito' for 'Calibri' where Calibri is missing.
   resolve(family: string): string;
+  // The families that show a text, for CSS: the one that is really used, and after it those that stand in for characters
+  // which it lacks. Without this the browser picks those itself.
+  families?(text: string, font: Font): readonly string[];
   // Which glyphs show a text, for PDF: only fonts that come from files can tell. From left to right, a run for each font
   // it takes.
   shape?(text: string, font: Font, options?: TextOptions): readonly GlyphRun[];

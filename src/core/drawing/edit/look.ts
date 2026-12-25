@@ -1,6 +1,6 @@
 // What drawings look like: fills, lines, effects, the shape itself, and what they say of themselves. A change names only
 // what is new, and only that is set, so that the color someone gives a line and the width another gives it both hold.
-import type { Drawing, Effects, Fill, Geometry, Line, ShapeLook, ShapeStyle, TextBody } from '../model.ts';
+import type { Drawing, Effects, Fill, Geometry, Line, Shape, ShapeLook, ShapeStyle, TextBody } from '../model.ts';
 import type { Edit, Path } from '../../document/op.ts';
 import type { CharacterProps, ParagraphProps } from '../../text/properties.ts';
 import { isParagraph, textLength, type RichText } from '../../text/text.ts';
@@ -66,10 +66,13 @@ export function setGeometry<D>(document: D, selection: DrawingSelection, geometr
   return { ops: draft.ops, selection };
 }
 
+// Nothing is written on lines from one shape to another.
+const takesText = (drawing: Drawing): drawing is Shape => drawing.type === 'shape' && !drawing.connector;
+
 // Insets, anchor, columns, direction, how the text is fitted: the box that text is in.
 export function setBody<D>(document: D, selection: DrawingSelection, change: Patch<TextBody>): Edit<DrawingSelection> {
   const draft = new Draft<unknown>(document);
-  for (const { path, drawing } of lookingIn(selectedIn(document, selection))) if (drawing.type === 'shape') draft.patch([...path, 'body'], nothingForNull(change));
+  for (const { path, drawing } of lookingIn(selectedIn(document, selection))) if (takesText(drawing)) draft.patch([...path, 'body'], nothingForNull(change));
   return { ops: draft.ops, selection };
 }
 
@@ -119,7 +122,7 @@ export function applyFormat<D>(document: D, selection: DrawingSelection, { look,
   const whole = (values: object, keys: readonly string[]): object => ({ ...Object.fromEntries(keys.map((key) => [key, undefined])), ...values });
   for (const { path, drawing } of lookingIn(selectedIn(document, selection))) {
     draft.patch(path, whole(look, LOOK));
-    if (drawing.type !== 'shape') continue;
+    if (!takesText(drawing)) continue;
     draft.patch([...path, 'body'], whole(body, BODY));
     if (drawing.text && (character || paragraph)) {
       const delta = reformatted(drawing.text, character ?? {}, paragraph ?? {});

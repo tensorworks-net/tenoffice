@@ -17,6 +17,11 @@ test('names of functions are upright', () => {
   expect(read('<mi>sin</mi><mi>x</mi>')).toBe('<m:oMath><m:r><m:rPr><m:sty m:val="p"/></m:rPr><m:t>sin</m:t></m:r><m:r><m:t>x</m:t></m:r></m:oMath>');
 });
 
+test('what a style says goes for all in it, if it does not say otherwise', () => {
+  const styled = read('<mstyle mathvariant="bold"><mfrac><mi>a</mi><mi mathvariant="normal">b</mi></mfrac></mstyle><mi>c</mi>');
+  expect([...styled.matchAll(/(?:sty m:val="(\w+)".*?)?<m:t>(\w)/g)].map(([, style, letter]) => [letter, style])).toEqual([['a', 'b'], ['b', 'p'], ['c', undefined]]);
+});
+
 test('fractions, roots and scripts', () => {
   expect(read('<mfrac><mn>1</mn><msqrt><mi>x</mi></msqrt></mfrac>')).toBe(
     '<m:oMath><m:f><m:num><m:r><m:t>1</m:t></m:r></m:num><m:den><m:rad><m:radPr><m:degHide m:val="1"/></m:radPr><m:deg/><m:e><m:r><m:t>x</m:t></m:r></m:e></m:rad></m:den></m:f></m:oMath>');

@@ -43,7 +43,8 @@ const chartOf = (document: ChartDocument): Chart => document.shapes[0]!.chart;
 // Texts, as a file has names; and an empty text is an empty cell.
 const said = (value: DataValue | undefined): string => (value === null || value === undefined ? '' : typeof value === 'number' ? String(Number(value.toPrecision(12))) : value);
 const row = (all: readonly DataValue[] | undefined): string => (all ?? []).map(said).join('|').replace(/\|+$/, '');
-const cells = (chart: Chart): string => tableOf(chart).columns.map(({ role, name, cells }) => `${role} ${said(name)}: ${row(cells)}`).join('\n');
+// Of what is filtered out a file has the values only in the workbook, if it has one.
+const cells = (chart: Chart, hidden: readonly number[] = []): string => tableOf(chart).columns.map(({ role, name, cells }) => `${role} ${said(name)}: ${row(cells.filter((_, i) => !hidden.includes(i)))}`).join('\n');
 
 let stopped = false;
 process.on('SIGTERM', () => { stopped = true; });
@@ -79,7 +80,8 @@ for (const { path, sha256 } of documents) {
       paintChart(chart, 300, 200, { fonts: fixedFonts(), transparentCharts: false });
       writeChart(chart, '/charts', { package: target, source: '/main.xml', media: new MediaWriter(target, media, '') });
       const pack = Package.read(target.write()), again = readChart(pack.names.find((name) => /^\/charts\/chart(Ex)?1\.xml$/.test(name))!, { package: pack, source: '/', media: new MediaReader(pack) })!;
-      if (cells(again) !== cells(chart)) { counts.otherData++; note('other data after writing', `${where}: ${done.join(' ')}\n${cells(chart).slice(0, 700)}\n---\n${cells(again).slice(0, 700)}`); }
+      const isWhole = chart.workbook && !isFromCells(chart);
+      if (cells(again, isWhole ? [] : again.hiddenCategories) !== cells(chart, isWhole ? [] : chart.hiddenCategories)) { counts.otherData++; note('other data after writing', `${where}: ${done.join(' ')}\n${cells(chart).slice(0, 700)}\nhidden ${chart.hiddenCategories}\n---\n${cells(again).slice(0, 700)}\nhidden ${again.hiddenCategories}`); }
       const embedded = pack.names.find((name) => /embeddings\/.*\.xls[xm]$/i.test(name)) ?? '';
       if (chart.workbook?.edited && !isFromCells(chart)) await inStep(again, pack.data(embedded), `${where}: ${done.join(' ')}`);
       if (chart.workbook?.edited && !read.workbook?.media) counts.newWorkbooks++;

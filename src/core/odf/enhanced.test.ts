@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import { PRESET_SHAPES } from '../drawing/geometry/preset-shapes.ts';
 import { parseDefinition } from '../drawing/geometry/presets.ts';
-import { resolveGeometry } from '../drawing/geometry/shape.ts';
+import { resolveGeometry, resolveHandles } from '../drawing/geometry/shape.ts';
 import type { Geometry } from '../drawing/model.ts';
 import { flatten } from '../drawing/geometry/path.ts';
 import { parseXml } from '../package/xml.ts';
@@ -57,4 +57,12 @@ test('formulas are worked out as they are written', () => {
   expect(at('if($0 -300,1,min(7,-?f1 ,abs(-3)))')).toBe(-400);
   expect(at('sqrt(3*3+4*4)*100/pi')).toBe(159.2);
   expect(at('atan2(1,1)*1000')).toBe(785.4);
+});
+
+test('handles that turn about a point: their angles are degrees', () => {
+  const { geometry } = readEnhanced(parseXml(`<draw:enhanced-geometry xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" xmlns:svg="urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0"
+    svg:viewBox="0 0 21600 21600" draw:modifiers="90 5400" draw:enhanced-path="M $1 $0 L 0 0 N"><draw:handle draw:handle-position="$1 $0" draw:handle-polar="10800 10800" draw:handle-radius-range-minimum="0" draw:handle-radius-range-maximum="10800"/></draw:enhanced-geometry>`), size);
+  const [handle] = resolveHandles(geometry, 200, 100);
+  expect([handle!.x, handle!.y].map(Math.round)).toEqual([100, 75]); // below the middle
+  expect(handle!.handle).toMatchObject({ type: 'polar', radius: { adjust: 'adj2', max: 10800 }, angle: { adjust: 'adj1', min: 0, max: 360 } });
 });

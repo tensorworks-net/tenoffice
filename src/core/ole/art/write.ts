@@ -1,6 +1,7 @@
 // From our model to the records of the old drawings: the opposite of read.ts. What these cannot say (looks from the
 // theme, newer shapes, effects) is there in the nearest way they have, and in full in the DrawingML beside it.
 import type { Color, ColorContext } from '../../color.ts';
+import { withBackdrop } from '../../drawing/backdrop.ts';
 import type { Drawing, Fill, Frame, Group } from '../../drawing/model.ts';
 import type { Theme } from '../../drawing/theme.ts';
 import { fromEmu } from '../../units.ts';
@@ -177,7 +178,7 @@ function writeGroup(group: Group, given: Drawing, frame: Frame, id: number, writ
     child && writeAnchor(anchor), ...host.records(given, anchor, child),
   ]);
   const within: Writing = { ...writing, ...(metro && { described: true }), ...(group.fill && group.fill.type !== 'group' && { groupFill: group.fill }) };
-  return writeContainer(SPGR_CONTAINER, [own, ...group.children.flatMap(textApart).map((each) => writeOne(each, within, true))]);
+  return writeContainer(SPGR_CONTAINER, [own, ...withBackdrop(group).flatMap(textApart).map((each) => writeOne(each, within, true))]);
 }
 
 // What came after Office 97 goes into a table of its own, for older versions stop at properties they do not know. Word has

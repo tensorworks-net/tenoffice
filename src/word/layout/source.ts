@@ -2,13 +2,13 @@
 // anew for each version of a document, from formats that are remembered by the block they are of (`formatter.ts`). A block
 // may look different without having been edited, for the numbers in it are counted from the start of the document; its
 // `stamp` is what they come to, and tells whether what is remembered is still good.
-import type { Shape } from '../../core/drawing/model.ts';
+import type { Drawing, Shape } from '../../core/drawing/model.ts';
 import { entryOf } from '../../core/entries.ts';
 import type { TextStyle } from '../../core/text/layout.ts';
 import { isParagraph, type Block, type RichText } from '../../core/text/text.ts';
 import type { Note, SectionProps, WordDocument } from '../model.ts';
 import {
-  formatNumber, labelsOf, plainLinksOf, resolveParagraph, resolveRun, styleSheet, type TextLabels,
+  formatNumber, labelsOf, placeWith, plainLinksOf, resolveParagraph, resolveRun, styleSheet, type Place, type TextLabels,
 } from '../resolve/index.ts';
 import type { PageNumber, Story } from './format.ts';
 import { Formatter, linksStamp, notesStamp, stampOf, TextStory, type SourceOptions } from './formatter.ts';
@@ -64,10 +64,15 @@ export class Source {
     };
   }
 
-  // A text of its own: a header, or what a text box holds.
-  story(text: RichText, ownNumber?: string): Story {
+  // A text of its own, such as a header.
+  story(text: RichText, ownNumber?: string, place?: Place): Story {
     return this.formatter.story(text, { labels: labelsOf(this.document, text), given: givesNothing,
-      ...(ownNumber !== undefined && { ownNumber }) });
+      ...(ownNumber !== undefined && { ownNumber }), ...(place && { place }) });
+  }
+  // What a shape holds.
+  textOf(shape: Drawing, text: RichText): Story {
+    const color = shape.type === 'shape' ? shape.style?.font?.color : undefined;
+    return this.story(text, undefined, color && placeWith(color));
   }
   note(note: Note, number = this.numberOf(note)): Story { return this.story(note.content, number); }
 

@@ -86,14 +86,17 @@ function headingScene(
     const right = box.x + box.width - half, bottom = box.y + box.height - half, inner = rtl ? half : right;
     if (kind === 'columns') lines.push(['M', right, box.y], ['L', right, box.y + box.height]);
     else lines.push(['M', box.x, bottom], ['L', box.x + box.width, bottom]);
-    const edge: PathCommand[] = kind === 'columns' ? [['M', box.x, bottom], ['L', box.x + box.width, bottom]] : [['M', inner, box.y], ['L', inner, box.y + box.height]];
+    const edge: PathCommand[] = kind === 'columns' ? [['M', box.x, bottom], ['L', box.x + box.width, bottom]]
+      : [['M', inner, box.y], ['L', inner, box.y + box.height]];
     (state === 'plain' ? lines : accents).push(...edge);
-    const width = fonts.width(text, font);
-    if (box.height < line.height * 0.6 || (kind === 'columns' && box.width < width * 0.8)) continue;
-    texts.push({
-      type: 'text', x: box.x + (box.width - width) / 2, y: box.y + Math.max(0, (box.height - line.height) / (kind === 'rows' ? 1 : 2)) + line.ascent, text, font, width,
+    const width = fonts.width(text, font), spare = box.height - line.height;
+    if (kind === 'columns' && box.width < width * 0.8) continue;
+    const item: Item = {
+      type: 'text', x: box.x + (box.width - width) / 2, y: box.y + (kind === 'rows' ? spare : spare / 2) + line.ascent, text, font, width,
       fill: state === 'plain' ? colors.text : state === 'active' ? colors.activeText : colors.selectedText,
-    });
+    };
+    // The number of a low row is cut off, as in Excel.
+    texts.push(spare < -1 ? { type: 'group', items: [item], clip: rectPath(box) } : item);
   }
   return [
     ...[...faces].map(([fill, path]): Item => ({ type: 'path', path, fill })),
@@ -127,7 +130,9 @@ export function paintHeadings(
     if (box.height < line.height * 0.6) return;
     items.push({ type: 'text', x: box.x + (box.width - width) / 2, y: box.y + (box.height - line.height) / 2 + line.ascent, text, font, fill: INK, width });
   };
-  if (columns) for (const { index, start, size } of frame.columns) write(columnName(index), { x: x + start - fromX, y: y - sizes.height, width: size, height: sizes.height });
+  if (columns) {
+    for (const { index, start, size } of frame.columns) write(columnName(index), { x: x + start - fromX, y: y - sizes.height, width: size, height: sizes.height });
+  }
   const beside = geometry.rtl ? x + frame.columns.reduce((sum, column) => sum + column.size, 0) : x - sizes.width;
   if (rows) for (const { index, start, size } of frame.rows) write(String(index + 1), { x: beside, y: y + start - fromY, width: sizes.width, height: size });
   return path.length ? [{ type: 'path', path, stroke: { paint: INK, width: PIXEL / 2 } }, ...items] : [];

@@ -1,4 +1,5 @@
 import { expect, test } from 'vitest';
+import { LIMITS, setLimits } from '../limits.ts';
 import { attribute, child, decodePieces, decodeXml, elements, parseXml, scanXml, serialize, textContent, writeXml, xml, XmlError } from './xml.ts';
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
@@ -26,8 +27,8 @@ test('a namespace declared inside an element ends with it', () => {
 });
 
 test('text: entities, CDATA, comments and whitespace', () => {
-  const root = parseXml('<?xml version="1.0"?><!DOCTYPE a [<!ENTITY me "Eve">]><!-- c --><a b="&quot;&#x41;"> x &lt; &amp;amp; <!-- c --><![CDATA[<&amp;>]]>&me;\r\n</a>');
-  expect(textContent(root)).toBe(' x < &amp; <&amp;>Eve\n');
+  const root = parseXml('<?xml version="1.0"?><!-- c --><a b="&quot;&#x41;"> x &lt; &amp;amp; <!-- c --><![CDATA[<&amp;>]]>&me;\r\n</a>');
+  expect(textContent(root)).toBe(' x < &amp; <&amp;>&me;\n');
   expect(attribute(root, 'b')).toBe('"A');
 });
 
@@ -52,17 +53,27 @@ test('declarations count for the whole tag, wherever they are in it, and for not
   expect(serialize(root)).toBe('<a><w:b w:c="1" d="2"/><q:b/></a>');
 });
 
-test('what cannot be meant: endless nesting, entities that explode, markup without an end', () => {
+test('entities that a document defines stand for nothing', () => {
+  const root = parseXml('<!DOCTYPE a [<!ENTITY e "ha"><!ENTITY f "&e;&e;"><!ENTITY x SYSTEM "file:///etc/passwd">]><a b="&e;">&f;&x;</a>');
+  expect([textContent(root), attribute(root, 'b')]).toEqual(['&f;&x;', '&e;']);
+});
+
+test('what cannot be meant: endless nesting, namespaces without number, more elements than there is room for, markup without an end', () => {
   expect(() => parseXml('<a>'.repeat(100_000))).toThrow(/too deep/);
-  const lines = Array.from({ length: 30 }, (_, i) => `<!ENTITY e${i + 1} "&e${i};&e${i};">`).join('');
-  expect(textContent(parseXml(`<!DOCTYPE a [<!ENTITY e0 "ha">${lines}]><a>&e30;</a>`))).toBe('&e29;&e29;');
-  expect(() => parseXml(`<!DOCTYPE a [<!ENTITY e "${'x'.repeat(10_000)}">]><a>${'&e;'.repeat(10_000)}</a>`)).toThrow(/too much/);
+  expect(() => parseXml(`<a ${Array.from({ length: 5000 }, (_, i) => `xmlns:n${i}="${i}"`).join(' ')}/>`)).toThrow(/namespaces/);
+  setLimits({ elements: 100 });
+  try {
+    expect(() => parseXml(`<a>${'<b/>'.repeat(100)}</a>`)).toThrow(/elements/);
+    let rows = 0;
+    parseXml(`<a>${'<b><c/></b>'.repeat(100)}</a>`, { isPiece: (name) => name === 'b', take: () => { rows++; } });
+    expect(rows).toBe(100);                // those that are handed over are not in the tree
+  } finally { setLimits(LIMITS); }
   for (const start of ['<!DOCTYPE a', '<!DOCTYPE a [', '<!DOCTYPE a "', '<!DOCTYPE a [<!--', '<!', '<?xml']) expect(() => parseXml(start), start).toThrow(XmlError);
 });
 
 test('a document type may hold anything', () => {
-  const root = parseXml('<!DOCTYPE a PUBLIC "-//x>" "y" [<!-- ]> \' --><!ENTITY f \'"]>\'><!ELEMENT a (#PCDATA)>]><a>&f;</a>');
-  expect(textContent(root)).toBe('"]>');
+  const root = parseXml('<!DOCTYPE a PUBLIC "-//x>" "y" [<!-- ]> \' --><!ENTITY f \'"]>\'><!ELEMENT a (#PCDATA)>]><a>f</a>');
+  expect(textContent(root)).toBe('f');
 });
 
 test('references', () => {

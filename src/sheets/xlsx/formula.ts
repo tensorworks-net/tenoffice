@@ -6,18 +6,20 @@ import { isKnownFunction } from '../formula/functions/index.ts';
 import { tokenize, type Token } from '../formula/tokens.ts';
 import { fullReference } from '../tables.ts';
 
-const FUTURE = new Set((
-  'ACOT ACOTH AGGREGATE ARABIC BASE BETA.DIST BETA.INV BINOM.DIST BINOM.DIST.RANGE BINOM.INV BITAND BITLSHIFT BITOR BITRSHIFT BITXOR BYCOL BYROW CEILING.MATH '
-  + 'CEILING.PRECISE CHISQ.DIST CHISQ.DIST.RT CHISQ.INV CHISQ.INV.RT CHISQ.TEST CHOOSECOLS CHOOSEROWS COMBINA CONCAT CONFIDENCE.NORM CONFIDENCE.T COPILOT COT COTH '
-  + 'COVARIANCE.P COVARIANCE.S CSC CSCH DAYS DECIMAL DETECTLANGUAGE DROP ENCODEURL ERF.PRECISE ERFC.PRECISE EXPAND EXPON.DIST F.DIST F.DIST.RT F.INV F.INV.RT F.TEST '
-  + 'FIELDVALUE FILTERXML FLOOR.MATH FLOOR.PRECISE FORECAST.ETS FORECAST.ETS.CONFINT FORECAST.ETS.SEASONALITY FORECAST.ETS.STAT FORECAST.LINEAR FORMULATEXT GAMMA '
-  + 'GAMMA.DIST GAMMA.INV GAMMALN.PRECISE GAUSS GROUPBY HSTACK HYPGEOM.DIST IFNA IFS IMAGE IMCOSH IMCOT IMCSC IMCSCH IMSEC IMSECH IMSINH IMTAN ISFORMULA '
-  + 'ISO.CEILING ISOMITTED ISOWEEKNUM LAMBDA LET LOGNORM.DIST LOGNORM.INV LONGTEXT MAKEARRAY MAP MAXIFS MINIFS MODE.MULT MODE.SNGL MUNIT NEGBINOM.DIST NORM.DIST NORM.INV '
-  + 'NORM.S.DIST NORM.S.INV NUMBERVALUE PDURATION PERCENTILE.EXC PERCENTILE.INC PERCENTOF PERCENTRANK.EXC PERCENTRANK.INC PERMUTATIONA PHI PIVOTBY POISSON.DIST '
-  + 'PQSOURCE PYTHON_STR PYTHON_TYPE PYTHON_TYPENAME QUARTILE.EXC QUARTILE.INC QUERYSTRING RANDARRAY RANK.AVG RANK.EQ REDUCE REGEXEXTRACT REGEXREPLACE REGEXTEST RRI SCAN SEC SECH SEQUENCE SHEET '
-  + 'SHEETS SKEW.P SORTBY STDEV.P STDEV.S STOCKHISTORY SWITCH T.DIST T.DIST.2T T.DIST.RT T.INV T.INV.2T T.TEST TAKE TEXTAFTER TEXTBEFORE TEXTJOIN TEXTSPLIT TOCOL TOROW '
-  + 'TRANSLATE TRIMRANGE UNICHAR UNICODE UNIQUE VALUETOTEXT ARRAYTOTEXT VAR.P VAR.S VSTACK WEBSERVICE WEIBULL.DIST WRAPCOLS WRAPROWS XLOOKUP XMATCH XOR Z.TEST'
-).split(' '));
+const FUTURE = new Set(
+  (
+    'ACOT ACOTH AGGREGATE ARABIC BASE BETA.DIST BETA.INV BINOM.DIST BINOM.DIST.RANGE BINOM.INV BITAND BITLSHIFT BITOR BITRSHIFT BITXOR BYCOL BYROW CEILING.MATH ' +
+    'CEILING.PRECISE CHISQ.DIST CHISQ.DIST.RT CHISQ.INV CHISQ.INV.RT CHISQ.TEST CHOOSECOLS CHOOSEROWS COMBINA CONCAT CONFIDENCE.NORM CONFIDENCE.T COPILOT COT COTH ' +
+    'COVARIANCE.P COVARIANCE.S CSC CSCH DAYS DECIMAL DETECTLANGUAGE DROP ENCODEURL ERF.PRECISE ERFC.PRECISE EXPAND EXPON.DIST F.DIST F.DIST.RT F.INV F.INV.RT F.TEST ' +
+    'FIELDVALUE FILTERXML FLOOR.MATH FLOOR.PRECISE FORECAST.ETS FORECAST.ETS.CONFINT FORECAST.ETS.SEASONALITY FORECAST.ETS.STAT FORECAST.LINEAR FORMULATEXT GAMMA ' +
+    'GAMMA.DIST GAMMA.INV GAMMALN.PRECISE GAUSS GROUPBY HSTACK HYPGEOM.DIST IFNA IFS IMAGE IMCOSH IMCOT IMCSC IMCSCH IMSEC IMSECH IMSINH IMTAN ISFORMULA ' +
+    'ISO.CEILING ISOMITTED ISOWEEKNUM LAMBDA LET LOGNORM.DIST LOGNORM.INV LONGTEXT MAKEARRAY MAP MAXIFS MINIFS MODE.MULT MODE.SNGL MUNIT NEGBINOM.DIST NORM.DIST NORM.INV ' +
+    'NORM.S.DIST NORM.S.INV NUMBERVALUE PDURATION PERCENTILE.EXC PERCENTILE.INC PERCENTOF PERCENTRANK.EXC PERCENTRANK.INC PERMUTATIONA PHI PIVOTBY POISSON.DIST ' +
+    'PQSOURCE PYTHON_STR PYTHON_TYPE PYTHON_TYPENAME QUARTILE.EXC QUARTILE.INC QUERYSTRING RANDARRAY RANK.AVG RANK.EQ REDUCE REGEXEXTRACT REGEXREPLACE REGEXTEST RRI SCAN SEC SECH SEQUENCE SHEET ' +
+    'SHEETS SKEW.P SORTBY STDEV.P STDEV.S STOCKHISTORY SWITCH T.DIST T.DIST.2T T.DIST.RT T.INV T.INV.2T T.TEST TAKE TEXTAFTER TEXTBEFORE TEXTJOIN TEXTSPLIT TOCOL TOROW ' +
+    'TRANSLATE TRIMRANGE UNICHAR UNICODE UNIQUE VALUETOTEXT ARRAYTOTEXT VAR.P VAR.S VSTACK WEBSERVICE WEIBULL.DIST WRAPCOLS WRAPROWS XLOOKUP XMATCH XOR Z.TEST'
+  ).split(' '),
+);
 const WORKSHEET_ONLY = new Set(['FILTER', 'SORT', 'PY']); // these have two prefixes
 FUTURE.delete('ISO.CEILING');              // known since 2007, though its siblings are not
 
@@ -26,14 +28,20 @@ const isLate = (name: string): boolean => FUTURE.has(name) || WORKSHEET_ONLY.has
 const PREFIX = /^(?:_xlfn\.)?(?:_xlws\.|_xlpm\.|_xleta\.)?/i;
 const OPTIONAL = /^\[([^[\]@#]+)\]$/;    // a parameter that can be left out: _xlop.y in files is seen as [y]
 // A1:.A9, a range without what is empty at one of its ends or both, has these names, and TRIMRANGE for the same.
-const TRIMS: Readonly<Record<string, string>> = { '_XLFN._TRO_LEADING': ',1,1)', '_XLFN._TRO_TRAILING': ',2,2)', '_XLFN._TRO_ALL': ',3,3)' };
+const TRIMS: Readonly<Record<string, string>> = {
+  '_XLFN._TRO_LEADING': ',1,1)',
+  '_XLFN._TRO_TRAILING': ',2,2)',
+  '_XLFN._TRO_ALL': ',3,3)',
+};
 
 // A function that nobody here knows keeps its prefix, or it would be gone from the file for good.
 function withoutPrefix({ type, text }: Token): string {
   if (type !== 'function' && type !== 'name') return text;
   if (type === 'name' && /^_xlop\./i.test(text)) return `[${text.slice(6)}]`;
   const name = text.replace(PREFIX, '');
-  return /^_xlfn\.(?!_xl)/i.test(text) && !(type === 'function' && (isLate(name.toUpperCase()) || isKnownFunction(name))) ? text : name;
+  return /^_xlfn\.(?!_xl)/i.test(text) && !(type === 'function' && (isLate(name.toUpperCase()) || isKnownFunction(name)))
+    ? text
+    : name;
 }
 
 // From a file to the model.
@@ -62,15 +70,23 @@ export function readFormula(source: string): string {
 
 // From the model to a file. `table` is the one the formula's cell is in, for [@Column].
 export function writeFormula(formula: string, table?: string): string {
-  if (!/[#@[]/.test(formula) && !(formula.match(/[A-Z][A-Z\d.]*(?=\()/gi) ?? []).some((name) => isLate(name.toUpperCase()))) return formula;
+  if (!/[#@[]/.test(formula) && !(formula.match(/[A-Z][A-Z\d.]*(?=\()/gi) ?? []).some((name) => isLate(name.toUpperCase())))
+    return formula;
   const tokens = tokenize(formula);
   const parameters = parametersOf(tokens), passed = passedFunctions(tokens);
   const out = tokens.map(({ type, text }, i) => {
     if (type === 'function') {
       const name = text.toUpperCase();
-      return parameters.has(name) ? `_xlpm.${text}` : FUTURE.has(name) ? `_xlfn.${name}` : WORKSHEET_ONLY.has(name) ? `_xlfn._xlws.${name}` : text;
+      return parameters.has(name)
+        ? `_xlpm.${text}`
+        : FUTURE.has(name)
+          ? `_xlfn.${name}`
+          : WORKSHEET_ONLY.has(name)
+            ? `_xlfn._xlws.${name}`
+            : text;
     }
-    if (type === 'name') return parameters.has(text.toUpperCase()) ? `_xlpm.${text}` : passed.has(i) ? `_xleta.${text.toUpperCase()}` : text;
+    if (type === 'name')
+      return parameters.has(text.toUpperCase()) ? `_xlpm.${text}` : passed.has(i) ? `_xleta.${text.toUpperCase()}` : text;
     if (type !== 'table') return text;
     const optional = OPTIONAL.exec(text)?.[1];
     return optional !== undefined && parameters.has(optional.toUpperCase()) ? `_xlop.${optional}` : fullReference(text, table);
@@ -109,7 +125,8 @@ function operandEnd(tokens: readonly Token[], start: number): number {
   if (type === '(') return closing(tokens, start);
   return type === 'area' || type === 'name' || type === 'table' ? start : -1;
 }
-const isOperand = (tokens: readonly Token[], start: number, end: number): boolean => start < end && operandEnd(tokens, start) === end - 1;
+const isOperand = (tokens: readonly Token[], start: number, end: number): boolean =>
+  start < end && operandEnd(tokens, start) === end - 1;
 
 // Where the operand begins that ends right before an index.
 function operandStart(tokens: readonly Token[], end: number): number {
@@ -130,14 +147,32 @@ interface Call {
 }
 
 // The names in a formula: where they are, in which call, and the type of what follows.
-function* namesIn(tokens: readonly Token[]): Generator<{ readonly at: number; readonly name: string; readonly call: Call | undefined; readonly next: Token['type'] | undefined }> {
+function* namesIn(
+  tokens: readonly Token[],
+): Generator<{
+  readonly at: number;
+  readonly name: string;
+  readonly call: Call | undefined;
+  readonly next: Token['type'] | undefined;
+}> {
   let call: Call | undefined;
   for (const [at, { type, text }] of tokens.entries()) {
-    if (type === '(' || type === '{') call = { name: tokens[at - 1]?.type === 'function' ? tokens[at - 1]!.text.toUpperCase() : '', from: call, place: call?.argument ?? 0, argument: 0 };
+    if (type === '(' || type === '{')
+      call = {
+        name: tokens[at - 1]?.type === 'function' ? tokens[at - 1]!.text.toUpperCase() : '',
+        from: call,
+        place: call?.argument ?? 0,
+        argument: 0,
+      };
     else if (type === ')' || type === '}') call = call?.from;
     else if (type === ',' && call) call.argument++;
     else if (type === 'name' || (type === 'table' && call?.name === 'LAMBDA' && OPTIONAL.test(text))) {
-      yield { at, name: text.replace(OPTIONAL, '$1').toUpperCase(), call, next: tokens.slice(at + 1).find((token) => token.type !== 'space')?.type };
+      yield {
+        at,
+        name: text.replace(OPTIONAL, '$1').toUpperCase(),
+        call,
+        next: tokens.slice(at + 1).find((token) => token.type !== 'space')?.type,
+      };
     }
   }
 }
@@ -145,7 +180,8 @@ function* namesIn(tokens: readonly Token[]): Generator<{ readonly at: number; re
 // What LET and LAMBDA declare: every other argument of the one, and all but the last of the other.
 function parametersOf(tokens: readonly Token[]): ReadonlySet<string> {
   const found = new Set<string>();
-  for (const { name, call, next } of namesIn(tokens)) if (next === ',' && (call?.name === 'LAMBDA' || (call?.name === 'LET' && call.argument % 2 === 0))) found.add(name);
+  for (const { name, call, next } of namesIn(tokens))
+    if (next === ',' && (call?.name === 'LAMBDA' || (call?.name === 'LET' && call.argument % 2 === 0))) found.add(name);
   return found;
 }
 
@@ -160,7 +196,12 @@ function passedFunctions(tokens: readonly Token[]): ReadonlySet<number> {
   for (const { at, name, call, next } of namesIn(tokens)) {
     if (!call || !isKnownFunction(name)) continue;
     const isStacked = call.from !== undefined && /^[HV]STACK$/.test(call.name) && entryOf(TAKE_AT, call.from.name) === call.place;
-    if (isStacked || entryOf(TAKE_AT, call.name) === call.argument || (TAKE_LAST.has(call.name) && call.argument > 0 && next === ')')) found.add(at);
+    if (
+      isStacked ||
+      entryOf(TAKE_AT, call.name) === call.argument ||
+      (TAKE_LAST.has(call.name) && call.argument > 0 && next === ')')
+    )
+      found.add(at);
   }
   return found;
 }

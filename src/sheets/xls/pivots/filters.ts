@@ -95,7 +95,7 @@ const customFilters = (conditions: readonly Condition[], and: boolean): XmlEleme
 export type Put = (kind: number, what: number, write?: (out: Writer) => void) => void;
 
 export function writeFilters(put: Put, root: XmlElement, book: Book): void {
-  const filters = [...elements(child(root, 'x:filters'), 'x:filter')];
+  const filters = elements(child(root, 'x:filters'), 'x:filter');
   if (!filters.length) return;
   put(OF_FILTERS, ID, (out) => out.u32(filters.length).u16(0));
   filters.forEach((element, i) => {
@@ -110,13 +110,15 @@ export function writeFilters(put: Put, root: XmlElement, book: Book): void {
 }
 
 function writeCriteria(put: Put, element: XmlElement): void {
-  const what = child(element, 'x:autoFilter', 'x:filterColumn')?.children.find(isElement), { attributes = {}, name = '' } = what ?? {};
-  const own = [...elements(what)], kind = element.attributes['type'] ?? '';
+  const what = child(element, 'x:autoFilter', 'x:filterColumn')?.children.find(isElement);
+  const { attributes = {}, name = '' } = what ?? {};
+  const own = elements(what), kind = element.attributes['type'] ?? '';
   if (name === 'x:top10') {
-    return put(OF_FILTER, CRITERIA, (out) => out.zeros(6).u32(TOP).u32(1).u32(isYes(attributes['percent']) ? 2 : kind === 'sum' ? 3 : 1)
+    return put(OF_FILTER, CRITERIA, (out) => out.zeros(6).u32(TOP).u32(1).u32(isYes(attributes['percent']) ? 2 : 1)
       .u16(attributes['top'] === '0' ? 0 : 1).f64(Number(attributes['val'] ?? 10) || 0).zeros(14));
   }
-  const dynamic = Object.keys(DYNAMIC_FILTERS).find((key) => name === 'x:dynamicFilter' && DYNAMIC_FILTERS[Number(key)] === attributes['type']);
+  const dynamic = name === 'x:dynamicFilter'
+    ? Object.keys(DYNAMIC_FILTERS).find((key) => DYNAMIC_FILTERS[Number(key)] === attributes['type']) : undefined;
   const conditions = own.slice(0, 2).map(({ attributes: { operator = 'equal', val = '' } }) => {
     const isNumber = !kind.startsWith('caption') && val !== '' && Number.isFinite(Number(val));
     return { operator, val, isNumber };

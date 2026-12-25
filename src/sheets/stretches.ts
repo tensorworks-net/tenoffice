@@ -55,12 +55,16 @@ export function join<T>(...lists: Stretches<T>[]): Stretches<T> {
 // Adds a stretch that begins after all others, as part of the last one if it can be.
 export function append<T>(list: Stretch<T>[], next: Stretch<T>): void {
   const last = list.at(-1);
-  if (last && last.at + last.count === next.at && equal(last.info, next.info)) list[list.length - 1] = { ...last, count: last.count + next.count };
+  if (last && last.at + last.count === next.at && equal(last.info, next.info))
+    list[list.length - 1] = { ...last, count: last.count + next.count };
   else list.push(next);
 }
 
 // `count` indexes from `at` get what `change` makes of their properties; undefined leaves them without.
-export function changed<T>(list: Stretches<T>, at: number, count: number, change: (info: T | undefined) => T | undefined): Stretches<T> {
+export function changed<T>(
+  list: Stretches<T>, at: number, count: number,
+  change: (info: T | undefined) => T | undefined,
+): Stretches<T> {
   const middle: Stretch<T>[] = [];
   const add = (from: number, to: number, old?: T): void => {
     const info = from < to ? change(old) : undefined;

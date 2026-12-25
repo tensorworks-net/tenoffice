@@ -68,6 +68,21 @@ measure('merging 1,000 changes, one by one', () => ({ me: new Replica(pages(), 9
   for (const change of changes) me.merge([change]);
   return changes.length;
 });
+measure('two people typing 2,000 letters each, who hear of every one', () => [new Replica(pages(), 1), new Replica(pages(), 2)] as const, ([ann, bob]) => {
+  for (let i = 0; i < 2000; i++) {
+    bob.merge([ann.commit([body({ retain: 500_000 + i }, { insert: 'x' })]).change]);
+    ann.merge([bob.commit([body({ retain: 1_000_001 + 2 * i }, { insert: 'y' })]).change]);
+  }
+  return 4000;
+});
+
+// Each letter before the one before it, as when lines are added at the top of a list.
+const backwards = (client: number): Change[] => Array.from({ length: 10_000 }, (_, i) =>
+  ({ client, seq: i + 1, start: i + 1, time: i + 1, after: {}, ops: [{ object: '/body', after: [0, 9], before: i ? [client, i] : [0, 10], write: [{ insert: 'x' }] }] }));
+measure('merging 20,000 letters that two wrote backwards at the same place', () => [...backwards(1), ...backwards(2)], (changes) => {
+  new Replica(pages(), 99).merge(changes);
+  return changes.length;
+});
 measure('writing 100,000 changes', crowd, (changes) => void encodeChanges(changes));
 measure('reading 100,000 changes', () => encodeChanges(crowd()), (bytes) => void decodeChanges(bytes));
 

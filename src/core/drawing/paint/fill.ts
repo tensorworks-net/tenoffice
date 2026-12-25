@@ -211,9 +211,7 @@ function repeated(item: Item, { width, height }: Pick<Rect, 'width' | 'height'>,
 }
 
 // One color to stand for a paint where only one can be used.
-export function averageColor(paint: Paint): Rgba | undefined {
-  if (paint.type === 'solid') return paint.color;
-  if (paint.type === 'pattern') return undefined;
-  const sum = (stops: readonly GradientStop[], i: number): number => stops.reduce((total, { color }) => total + color[i]!, 0) / stops.length;
-  return [sum(paint.stops, 0), sum(paint.stops, 1), sum(paint.stops, 2), sum(paint.stops, 3)];
-}
+export const averageColor = (paint: Paint): Rgba | undefined =>
+  (paint.type === 'solid' ? paint.color : paint.type === 'pattern' ? undefined : mean(paint.stops.map(({ color }) => color)));
+export const mean = (colors: readonly Rgba[]): Rgba | undefined =>
+  (colors.length ? [0, 1, 2, 3].map((i) => colors.reduce((sum, color) => sum + color[i]!, 0) / colors.length) as unknown as Rgba : undefined);

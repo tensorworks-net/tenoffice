@@ -75,7 +75,7 @@ function textRectOf({ textRect }: CustomGeometry, guides: Guides, width: number,
 
 // ---- outlines ----
 
-export function tracePath(path: GeometryPath, guides: Guides, width: number, height: number): PathData {
+function tracePath(path: GeometryPath, guides: Guides, width: number, height: number): PathData {
   const scaleX = path.width ? width / path.width : emu(1), scaleY = path.height ? height / path.height : emu(1);
   const out: PathCommand[] = [];
   let x = 0, y = 0, startX = 0, startY = 0, open = false; // in the path's own coordinates

@@ -35,7 +35,9 @@ export function stackedText(text: string, look: Look, { fonts }: Looks, height: 
 }
 
 // The columns with the same room between them over a width, and each aligned in a height as the cell is vertically.
-export function paintStacked({ columns, width: narrowest }: StackedText, look: Look, { fonts }: Looks, x: number, y: number, width: number, height: number): Scene {
+export function paintStacked(
+  { columns, width: narrowest }: StackedText, look: Look, { fonts }: Looks, x: number, y: number, width: number, height: number,
+): Scene {
   const { font, line, text: style, vertical } = look, gap = columns.length > 1 ? (width - narrowest) / (columns.length - 1) : 0;
   let left = x;
   return columns.flatMap(({ letters, width: own, ends }): Item[] => {

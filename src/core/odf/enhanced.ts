@@ -2,7 +2,7 @@
 // are the old ones of the binary formats, and what it reads from OOXML is called 'ooxml-…' with the same adjustments; both
 // are presets here. For any other the path and the formulas, which are written like a program's, are translated.
 import type { CustomGeometry, Coordinate, Geometry, GeometryPath, TextBody } from '../drawing/model.ts';
-import { customGeometry, type OldCommand, type OldFormula, type OldValue } from '../drawing/geometry/old-geometry.ts';
+import { customGeometry, type OldCommand, type OldFormula, type OldHandle, type OldValue } from '../drawing/geometry/old-geometry.ts';
 import { readOldShape, readOldWarp, writeOldWarp } from '../drawing/geometry/old-shapes.ts';
 import { parseDefinition, toCustom, type Presets } from '../drawing/geometry/presets.ts';
 import { PRESET_SHAPES } from '../drawing/geometry/preset-shapes.ts';
@@ -247,14 +247,16 @@ function translate(element: XmlElement, size: { readonly width: number; readonly
   const areas = list(attributes['draw:text-areas']), rect = areas.length >= 4 ? areas.slice(0, 4).map(onShape) as [OldValue, OldValue, OldValue, OldValue] : undefined;
   const points = list(attributes['draw:glue-points']), leaving = list(attributes['draw:glue-point-leaving-directions']);
   const sites = Array.from({ length: Math.min(Math.floor(points.length / 2), 200) }, (_, i) => ({ x: onShape(points[i * 2], 0), y: onShape(points[i * 2 + 1], 1), angle: number(leaving[i]) ?? 0 }));
-  const handles = [...elements(element, 'draw:handle')].filter(({ attributes: of }) => !of['draw:handle-polar']).flatMap(({ attributes: of }) => {
-    const [hx, hy] = list(of['draw:handle-position']);
-    const range = (axis: 'x' | 'y'): readonly [OldValue, OldValue] | undefined => {
-      const [low, high] = [of[`draw:handle-range-${axis}-minimum`], of[`draw:handle-range-${axis}-maximum`]];
+  const handles = [...elements(element, 'draw:handle')].flatMap(({ attributes: of }): OldHandle[] => {
+    const [hx, hy] = list(of['draw:handle-position']), center = list(of['draw:handle-polar']), isPolar = center.length === 2;
+    const range = (axis: 'range-x' | 'range-y' | 'radius-range'): readonly [OldValue, OldValue] | undefined => {
+      const [low, high] = [of[`draw:handle-${axis}-minimum`], of[`draw:handle-${axis}-maximum`]];
       return low === undefined && high === undefined ? undefined : [formulas.value(low), high === undefined ? 2147483647 : formulas.value(high)];
     };
-    const [xRange, yRange] = [range('x'), range('y')];
-    return hx === undefined || hy === undefined ? [] : [{ x: formulas.value(hx), y: formulas.value(hy), ...(xRange && { xRange }), ...(yRange && { yRange }) }];
+    const [xRange, yRange] = isPolar ? [range('radius-range')] : [range('range-x'), range('range-y')];
+    if (hx === undefined || hy === undefined) return [];
+    const around = isPolar && { center: [formulas.value(center[0]), formulas.value(center[1])] as const, degree: 1 };
+    return [{ x: formulas.value(hx), y: formulas.value(hy), ...around, ...(xRange && { xRange }), ...(yRange && { yRange }) }];
   });
   const geometry = customGeometry({
     box, adjust, formulas: formulas.list, path, handles, sites, ...(rect && { textRect: rect }), size,

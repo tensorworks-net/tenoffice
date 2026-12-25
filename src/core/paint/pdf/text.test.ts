@@ -1,9 +1,13 @@
 import { expect, test } from 'vitest';
+import { tinyTables } from '../../../../test/tiny-font.ts';
+import { fileFonts } from '../../fonts/file-fonts.ts';
+import { FontError, readFonts, type Glyph } from '../../fonts/font-file.ts';
 import type { FontFace, Fonts, GlyphRun } from '../../fonts/fonts.ts';
+import { writeSfnt } from '../../fonts/sfnt.ts';
 import { fixedFonts } from '../../fonts/fixed-fonts.ts';
 import { unzlib } from '../../package/inflate.ts';
-import type { Glyph } from '../../fonts/font-file.ts';
 import { solid, type TextItem } from '../scene.ts';
+import { toPdf } from '../pdf.ts';
 import { Content } from './content.ts';
 import { PdfFile } from './file.ts';
 import { Structure } from './structure.ts';
@@ -72,6 +76,15 @@ test('a ligature says all its letters, and a letter is one character with its ac
 
 test('space goes after letters, not between them and their accents', () => {
   expect(shown('e\u0301a', [glyph(1, 0), glyph(2, 1, { advance: 0 }), glyph(3, 2)], { spacing: 1, width: 12 })).toEqual(['[<000a>-100<0003>] TJ']);
+});
+
+test('a font that is too damaged to be taken apart does not keep the PDF from being made: its letters are paths', () => {
+  const tables = tinyTables(), fontOf = () => fileFonts(readFonts(writeSfnt(tables)));
+  const made = (fonts: Fonts): string => Buffer.from(toPdf([{ width: 100, height: 100, scene: [{ type: 'text', x: 0, y: 50, text: 'A', width: 14, font: { family: 'Tiny', size: 20 }, fill: solid([0, 0, 0, 1]) }] }], { fonts })).toString('latin1');
+  expect(made(fontOf())).toContain('/Length1 '); // of a font
+  tables.set('head', tables.get('head')!.subarray(0, 50)); // it says there how long offsets are
+  expect(() => readFonts(writeSfnt(tables))[0]!.subset([2])).toThrow(FontError);
+  expect(made(fontOf())).not.toContain('/Length1 ');
 });
 
 test('the letters of a font that may not be embedded are drawn as paths, over text to find', () => {

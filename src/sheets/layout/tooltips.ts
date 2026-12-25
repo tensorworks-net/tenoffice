@@ -14,7 +14,10 @@ const OPERATORS: Readonly<Record<string, string>> = {
 function filterText(filter: FilterColumn | undefined): string {
   switch (filter?.type) {
     case undefined: case 'none': return '(Showing All)';
-    case 'values': return [...filter.values, ...(filter.blanks ? ['(Blanks)'] : [])].map((value) => `"${value}"`).join(', ').replace(/^(?=.)/, 'Equals ') || 'Filtered';
+    case 'values': {
+      const values = [...filter.values, ...(filter.blanks ? ['(Blanks)'] : [])].map((value) => `"${value}"`).join(', ');
+      return values ? `Equals ${values}` : 'Filtered';
+    }
     case 'custom': return filter.conditions.map(({ operator, value }) => `${OPERATORS[operator] ?? operator} "${value}"`).join(filter.and ? ' and ' : ' or ');
     case 'top': return `${filter.bottom ? 'Bottom' : 'Top'} ${filter.count}${filter.percent ? ' percent' : ''}`;
     case 'color': return filter.cellColor === false ? 'Filtered by font color' : 'Filtered by cell color';

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { officeBreaks } from './breaks.ts';
+import { LATE_BREAK, officeBreaks } from './breaks.ts';
 
 const cut = (text: string, rules: Parameters<typeof officeBreaks>[1] = {}): string => {
   const breaks = officeBreaks(text, rules);
@@ -17,8 +17,25 @@ describe('where lines may end', () => {
     ['zero\u200bwidth', 'zero\u200b|width'],
     ['(a) “b” c, d.', '(a) |“b” |c, |d.'],
   ])('%s', (text, expected) => expect(cut(text)).toBe(expected));
-  test('as Unicode has it, for text from elsewhere', () => {
-    expect(cut('and/or', { compatibility: { breaks: 'unicode' } })).toBe('and/|or');
+  test('Tibetan and Ethiopic end lines at their points, Javanese after any syllable', () => {
+    expect(cut('བོད་སྐད། ཡི')).toBe('བོད་|སྐད། |ཡི');
+    expect(cut('ሰላም፡ዓለም')).toBe('ሰላም፡|ዓለም');
+    expect(cut('ꦧꦱꦗꦮ')).toBe('ꦧ|ꦱ|ꦗ|ꦮ');
+  });
+  test('a document may have its own lists of what may not start or end a line', () => {
+    expect(cut('日」本、（語ー）')).toBe('日」|本、|（語|ー）');
+    expect(cut('日」本、（語ー）', { lineBreakRules: { notAtStart: '本」' } })).toBe('日」本|、|（語|ー|）');
+    expect(cut('日」本、（語ー）', { lineBreakRules: { notAtEnd: '日' } })).toBe('日」|本、|（|語|ー）');
+    expect(cut('one) (two', { lineBreakRules: { notAtStart: '」' } })).toBe('one) |(two');
+  });
+  // As LibreOffice cuts them where all but the last letter fits. A slash (¦) is only for lines that have no other place.
+  test.each([
+    ['and/or', 'and/¦or'], ['what?yes no!yes', 'what?|yes |no!|yes'], ['one|two word…more', 'one||two |word…|more'],
+    ['COVID-19 11-19 2020-01-02 A4-100 F-16', 'COVID-19 |11-|19 |2020-|01-|02 |A4-|100 |F-16'], ['well-known aa-1b', 'well-|known |aa-1b'],
+    ['a=b&c x+y 50%off foo_bar a.b:c;d', 'a=b&c |x+y |50%off |foo_bar |a.b:c;d'], ['http://a.b/c', 'http://¦a.b/¦c'], ['x /a / b', 'x |/¦a |/ |b'],
+  ])('text from LibreOffice: %s', (text, expected) => {
+    const breaks = officeBreaks(text, { compatibility: { breaks: 'unicode' } });
+    expect([...text].reduce((out, char, i) => out + (i && breaks[i] ? breaks[i] === LATE_BREAK ? '¦' : '|' : '') + char, '')).toBe(expected);
   });
 });
 

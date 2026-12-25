@@ -9,6 +9,7 @@ import { createPresentation } from '../create.ts';
 import type { Presentation, Slide } from '../model.ts';
 import { frameOf, paragraphOf, resolveDrawing, sheetOf } from '../resolve/index.ts';
 import { addAnimation, animationsOf } from './animations.ts';
+import { EFFECTS, effectOf } from './effects/index.ts';
 import { copyDrawings, copySlides } from './clip.ts';
 import { selectSlides } from './context.ts';
 import { applyDesign, pasteDrawings, pasteSlides } from './paste.ts';
@@ -114,10 +115,10 @@ test('shapes are pasted beside themselves, or where they were on another slide',
 
 test('out of a group they stand where they were seen, with what the show does with them', () => {
   const group: Drawing = { type: 'group', id: '5', frame: { x: 100, y: 0, width: 200, height: 200 }, inner: { x: 0, y: 0, width: 100, height: 100 }, children: [box('6', 'x', { frame: { x: 10, y: 10, width: 20, height: 20 } })] };
-  const document = deck([{ shapes: [group, box('7', 'y')] }, {}]), animated = after(document, addAnimation(document, at(0, 1), { name: 'fade' })), inner = { drawings: [{ path: [...list, 0, 'children', 0] }] };
-  const all = after(animated, addAnimation(animated, inner, { name: 'fly' })), pasted = after(all, pasteDrawings(all, ['slides', 1, 'shapes'], copyDrawings(all, inner)!)), [shape] = pasted.slides[1]!.shapes;
+  const document = deck([{ shapes: [group, box('7', 'y')] }, {}]), animated = after(document, addAnimation(document, at(0, 1), { effect: EFFECTS.entrance.fade })), inner = { drawings: [{ path: [...list, 0, 'children', 0] }] };
+  const all = after(animated, addAnimation(animated, inner, { effect: EFFECTS.entrance.fly })), pasted = after(all, pasteDrawings(all, ['slides', 1, 'shapes'], copyDrawings(all, inner)!)), [shape] = pasted.slides[1]!.shapes;
   expect(shape!.frame).toEqual({ x: 120, y: 20, width: 40, height: 40 });
-  expect(animationsOf(pasted, ['slides', 1]).map(({ shape, name }) => [shape, name])).toEqual([[shape!.id, 'fly']]);
+  expect(animationsOf(pasted, ['slides', 1]).map(({ shape, node }) => [shape, effectOf(node)?.key])).toEqual([[shape!.id, 'fly']]);
   expect(pasted.slides[1]!.timing!.builds).toMatchObject([{ shape: shape!.id }]);
 });
 

@@ -9,7 +9,7 @@ import { attribute, type XmlElement } from '../../core/package/xml.ts';
 import { EMPTY_TEXT, type RichText } from '../../core/text/text.ts';
 import { T } from '../ppt/names.ts';
 import { readBody, type TextContext } from '../ppt/text.ts';
-import { NO_LEVEL, readFontNames } from '../ppt/text-style.ts';
+import { NO_LEVEL, readFonts } from '../ppt/text-style.ts';
 
 const NAMED = /legacyDrawing\b[^>]*\bspid="([^"]+)"/;
 
@@ -47,7 +47,7 @@ function textReader(context: ReadContext): (content: XmlElement) => RichText {
   };
   const environment = inside(shared, T.Environment), collection = findRecord(environment, T.FontCollection);
   const style: TextContext = {
-    fonts: collection ? readFontNames(records(collection)) : [], newerFonts: [], bullet: () => undefined,
+    fonts: collection ? readFonts(records(collection)) : [], newerFonts: [], bullet: () => undefined,
     level: () => NO_LEVEL, link: () => undefined, mark: () => '',
   };
   return (content) => readBody(inside(file.relationship(source, attribute(content, 'id'))?.target), style)?.text ?? EMPTY_TEXT;

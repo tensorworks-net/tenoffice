@@ -45,21 +45,22 @@ export const writeCustomShows = (shows: readonly CustomShow[] | undefined, conte
 // ---- guides ----
 
 // Their positions are in eighths of a point.
-export function readGuides(list: XmlElement | undefined): { guides?: Guide[] } {
+export function readGuides(list: XmlElement | undefined, ofSheet = false): { guides?: Guide[] } {
   const guides = [...elements(list, 'p15:guide')].map((guide): Guide => {
     const color = readColor(child(guide, 'p15:clr'));
     return {
       direction: guide.attributes['orient'] === 'horz' ? 'horizontal' : 'vertical',
       at: (integer.read(guide.attributes['pos'] ?? '') ?? 0) / 8,
       ...(color && { color }),
+      ...(!ofSheet && flag.read(guide.attributes['userDrawn'] ?? '0') && { userDrawn: true }),
     };
   });
   return guides.length ? { guides } : {};
 }
 
-export const writeGuides = (guides: readonly Guide[] | undefined, name = 'p15:sldGuideLst', userDrawn?: boolean): XmlElement | undefined =>
-  guides?.length ? xml(name, null, guides.map(({ direction, at, color }, i) => xml('p15:guide', {
-    id: i + 1, orient: direction === 'horizontal' ? 'horz' : undefined, pos: Math.round(at * 8), userDrawn,
+export const writeGuides = (guides: readonly Guide[] | undefined, name = 'p15:sldGuideLst', ofSheet = false): XmlElement | undefined =>
+  guides?.length ? xml(name, null, guides.map(({ direction, at, color, userDrawn }, i) => xml('p15:guide', {
+    id: i + 1, orient: direction === 'horizontal' ? 'horz' : undefined, pos: Math.round(at * 8), userDrawn: ofSheet || userDrawn,
   }, xml('p15:clr', null, writeColor(color ?? { rgb: 'A4A3A4' }))))) : undefined;
 
 // ---- the show ----

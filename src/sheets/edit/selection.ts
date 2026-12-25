@@ -68,15 +68,6 @@ export const heightOf = ({ top, bottom }: CellRange): number => bottom - top + 1
 export const widthOf = ({ left, right }: CellRange): number => right - left + 1;
 export const isOneCell = ({ top, left, bottom, right }: CellRange): boolean => top === bottom && left === right;
 
-// The parts of a range that are in no other: from [B1:B9, A5:C5] the second gives A5 and C5.
-export function apart(ranges: readonly CellRange[]): CellRange[] {
-  const result: CellRange[] = [];
-  for (const range of ranges) {
-    result.push(...result.reduce<CellRange[]>((parts, hole) => parts.flatMap((part) => without(part, hole)), [range]));
-  }
-  return result;
-}
-
 // A range without the rows and columns after the last one in use: what there is to look at in a selection of whole columns.
 export const usedPart = ({ grid }: Pick<Sheet, 'grid'>, range: CellRange): CellRange | undefined =>
   grid.used && intersection(range, grid.used);

@@ -22,7 +22,7 @@ const boxAround = (style: CellBorder['style'], rows: number, columns: number) =>
   paintBorders(lines, {
     vertical: (r, c) => (r < rows && (c === 0 || c === columns) ? edge : undefined),
     horizontal: (r, c) => (c < columns && (r === 0 || r === rows) ? edge : undefined),
-  }, Array.from({ length: columns + 1 }, (_, i) => i * 10), Array.from({ length: rows + 1 }, (_, i) => i * 10), 0);
+  }, Array.from({ length: columns + 1 }, (_, i) => i * 10), Array.from({ length: rows + 1 }, (_, i) => i * 10));
   return lines.scene();
 };
 
@@ -41,14 +41,28 @@ test('the inner line of a double border ends at the corner of the inner lines', 
 
 test('a line lies on the last pixel before its edge, but not before the sheet begins', () => {
   const edge = border('thin'), at = (begin: number) => {
-    const lines = new Lines();
-    paintBorders(lines, { vertical: () => edge, horizontal: () => undefined }, [0, 7.5], [0, 7.5], 0.75, { x: begin, y: 0 });
+    const lines = new Lines(0.75);
+    paintBorders(lines, { vertical: () => edge, horizontal: () => undefined }, [0, 7.5], [0, 7.5], { x: begin, y: 0 });
     const [item] = lines.scene();
     return linesOf(item!.type === 'path' ? item!.path : []).map(([x]) => x);
   };
   expect(at(0)).toEqual([0.375, 7.125]);
   expect(at(-100)).toEqual([-0.375, 7.125]);         // a tile further on
   expect(at(-Infinity)).toEqual([-0.375, 7.125]);    // from right to left it begins on the other side
+});
+
+test('lines are whole pixels thick and on whole pixels at any zoom', () => {
+  const at = (style: CellBorder['style'], pixel: number) => {
+    const lines = new Lines(pixel);
+    paintBorders(lines, { vertical: (_, c) => (c ? border(style) : undefined), horizontal: () => undefined }, [0, 100 * pixel], [0, 10 * pixel]);
+    const [item] = lines.scene();
+    if (item?.type !== 'path') return [];
+    const width = item.stroke!.width / pixel;
+    return linesOf(item.path).map(([x]) => [Number(x) / pixel - width / 2, Number(x) / pixel + width / 2].map((side) => Math.round(side * 1000) / 1000));
+  };
+  expect([0.75, 1.5, 0.5, 0.375, 3].map((pixel) => at('thin', pixel))).toEqual([[[99, 100]], [[99, 100]], [[99, 100]], [[98, 100]], [[99, 100]]]);
+  expect([0.75, 0.5, 0.375].map((pixel) => at('medium', pixel))).toEqual([[[98, 100]], [[98, 101]], [[97, 101]]]);
+  expect([0.75, 0.5, 0.375].map((pixel) => at('double', pixel))).toEqual([[[98, 99], [100, 101]], [[98, 99], [100, 101]], [[96, 98], [100, 102]]]);
 });
 
 test('a hair line has gaps in Excel, and none in OpenDocument', () => {

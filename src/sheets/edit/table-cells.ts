@@ -250,7 +250,7 @@ function renameColumn(workbook: Workbook, index: number, here: TableHere, item: 
   if (name === old) return header;
   return [
     { path: [...pathOf(index, here), 'columns', item, 'name'], set: name }, ...header,
-    ...(compareText(name, old) === 0 ? [] : rewriteFormulas(workbook, (formula, at) => {
+    ...(compareText(name, old) === 0 ? [] : rewriteFormulas(applyAll(workbook, header), (formula, at) => {
       const isInside = at.sheet === index && ((at.row !== undefined && isIn(range, at.row, at.column)) || at.table === here.item);
       return rewrite(formula, ({ type, text }) => {
         if (type !== 'table') return text;

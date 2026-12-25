@@ -15,9 +15,11 @@ const vmlOf = (shapes: string): XmlElement =>
 const box = (id: number, kind: string, inside: string, more = ''): string =>
   `<v:shape id="_x0000_s${id}" type="#_x0000_t201" filled="f" stroked="f" style="position:absolute;width:75pt;height:15pt">${more}
   <x:ClientData ObjectType="${kind}"><x:SizeWithCells/><x:Anchor>1, 4, 2, 8, 3, 0, 4, 0</x:Anchor>${inside}</x:ClientData></v:shape>`;
-const CHECK = box(1025, 'Checkbox',
+const CHECK = box(
+  1025, 'Checkbox',
   '<x:FmlaMacro>Go</x:FmlaMacro><x:TextVAlign>Center</x:TextVAlign><x:Checked>1</x:Checked><x:FmlaLink>$D$4</x:FmlaLink><x:NoThreeD/>',
-  '<v:textbox><div style="text-align:left"><font face="Tahoma" size="160" color="auto">Agree</font></div></v:textbox>');
+  '<v:textbox><div style="text-align:left"><font face="Tahoma" size="160" color="auto">Agree</font></div></v:textbox>',
+);
 const NOTE = box(1026, 'Note', '<x:Row>1</x:Row><x:Column>1</x:Column>');
 
 const read = (vml: XmlElement, drawings: readonly SheetDrawing[] = []): SheetDrawing[] =>
@@ -29,8 +31,10 @@ describe('controls in VML', () => {
     const [item, ...others] = read(vmlOf(NOTE + CHECK));
     expect(others).toEqual([]);
     expect(item).toMatchObject({
-      anchor: { from: { cell: 'B3', dx: 3, dy: 6 }, to: { cell: 'D5', dx: 0, dy: 0 } }, move: 'oneCell', macro: 'Go',
-      control: '<x14:formControlPr objectType="CheckBox" noThreeD="1" fmlaLink="$D$4" checked="Checked" textVAlign="center" lockText="1"/>',
+      anchor: { from: { cell: 'B3', dx: 3, dy: 6 }, to: { cell: 'D5', dx: 0, dy: 0 } },
+      move: 'oneCell', macro: 'Go',
+      control:
+        '<x14:formControlPr objectType="CheckBox" noThreeD="1" fmlaLink="$D$4" checked="Checked" textVAlign="center" lockText="1"/>',
     });
     expect(item!.drawing.type === 'shape' && plainText(item!.drawing.text!)).toBe('Agree');
   });
@@ -70,15 +74,21 @@ describe('controls in VML', () => {
   });
 
   test('that are only in a group in the VML are a group, which goes back there', () => {
-    const inside = CHECK.replace(/<x:Anchor>.*<\/x:Anchor>/, '').replace('width:75pt;height:15pt', 'left:12;top:20;width:50;height:20');
-    const vml = vmlOf(`<v:group id="_x0000_s1030" style="position:absolute;margin-left:10pt;margin-top:30pt;width:200pt;height:40pt"
+    const inside = CHECK.replace(/<x:Anchor>.*<\/x:Anchor>/, '').replace(
+      'width:75pt;height:15pt', 'left:12;top:20;width:50;height:20',
+    );
+    const vml =
+      vmlOf(`<v:group id="_x0000_s1030" style="position:absolute;margin-left:10pt;margin-top:30pt;width:200pt;height:40pt"
       coordorigin="2,20" coordsize="100,20">${inside}</v:group>`);
     const [group, ...others] = read(vml);
     expect(others).toEqual([]);
     expect(group).toMatchObject({
-      anchor: { x: 10, y: 30, width: 200, height: 40 }, drawing: { type: 'group', id: '_x0000_s1030', children: [{ type: 'shape' }] },
+      anchor: { x: 10, y: 30, width: 200, height: 40 },
+      drawing: { type: 'group', id: '_x0000_s1030', children: [{ type: 'shape' }] },
     });
-    expect(group!.drawing.type === 'group' && group!.drawing.children[0]!.frame).toMatchObject({ x: 20, y: 0, width: 100, height: 40 });
+    expect(group!.drawing.type === 'group' && group!.drawing.children[0]!.frame).toMatchObject({
+      x: 20, y: 0, width: 100, height: 40,
+    });
     expect(split([group!], vml)).toMatchObject({ vml, drawn: [] });
     expect([...split([], vml).gone]).toEqual(['1030', '1025']);
 
@@ -140,8 +150,9 @@ describe('controls in VML', () => {
   });
 
   test('that moved are said to be there in the lists of the sheet too', () => {
-    const sheet =
-      parseXml(`<x:worksheet xmlns:x="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><x:controls><x:control shapeId="1025"><x:controlPr><x:anchor moveWithCells="1"/></x:controlPr></x:control></x:controls></x:worksheet>`);
+    const sheet = parseXml(
+      `<x:worksheet xmlns:x="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><x:controls><x:control shapeId="1025"><x:controlPr><x:anchor moveWithCells="1"/></x:controlPr></x:control></x:controls></x:worksheet>`,
+    );
     const place = { from: { cell: 'C2', dx: 0, dy: 0 }, to: { cell: 'D9', dx: 0, dy: 0 } };
     expect(serialize(withoutControls(sheet, new Set(), new Map([['1025', place]]))))
       .toContain('<x:anchor moveWithCells="1"><x:from><xdr:col>2</xdr:col>');

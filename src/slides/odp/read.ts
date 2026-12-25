@@ -29,6 +29,8 @@ import { readTransition } from './transitions.ts';
 // In these a paragraph that says the same as the room of its list means it on top of that. In the files of others,
 // OpenOffice's before 3 and PowerPoint's, it says it once more.
 const ADDING = /LibreOffice|Collabora|Tenoffice/;
+// OpenOffice 2, by the number of its source.
+const ASKING = /project\/6[48]\dm/;
 // What shapes look like in LibreOffice in files that have no styles.
 const USUAL_STYLES = xml('office:styles', null, xml('style:style', { 'style:name': 'standard', 'style:family': 'graphic' },
   xml('style:graphic-properties', {
@@ -68,9 +70,10 @@ class PresentationReader {
     this.#styles = content;
     this.#master = master;
     this.#ids = new Map(pages.map(({ attributes }, i) => [attributes['draw:name'] || `page${i + 1}`, String(FIRST_SLIDE + i)]).reverse() as [string, string][]);
+    const generator = textContent(child(file.section('meta.xml', 'office:meta'), 'meta:generator'));
     const input = this.#input = { file, styles: master, media, warn, id: () => '', text: () => ({ text: { blocks: [] }, body: {} }) } satisfies OdfInput;
     const defaultText: ListStyle = relative(new SlideTexts(input).full(master.find('graphic', 'standard')), []) ?? { levels: [] };
-    this.#book = { file, media, warn, anchor: (name) => this.#ids.get(name) ?? name, count: pages.length, defaultText, repeatsRoom: !ADDING.test(textContent(child(file.section('meta.xml', 'office:meta'), 'meta:generator'))) };
+    this.#book = { file, media, warn, anchor: (name) => this.#ids.get(name) ?? name, count: pages.length, defaultText, repeatsRoom: !ADDING.test(generator), asksForNumbers: ASKING.test(generator) };
     this.#masters = new Masters([...elements(file.section('styles.xml', 'office:master-styles'), 'style:master-page')], this.#book, master);
     this.#declarations = readDeclarations(body, content);
   }

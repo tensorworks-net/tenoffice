@@ -218,7 +218,8 @@ function tableLines({ element: { attributes }, own }: Styled): TableBorders | un
   // Word has a `border` for browsers, and says its own.
   if (width > 0 && own['mso-border-alt'] === undefined && !horizontal) {
     const line: BorderLine = { style: 'single', width: width * 0.75, ...(borders.top?.color && { color: borders.top.color }) }, cell: BorderLine = { ...line, width: 0.75 };
-    for (const [, key] of SIDES) borders[key] ??= line;
+    // Where lines meet, that of a cell is seen rather than none of the table's.
+    for (const [, key] of SIDES) borders[key] = own['border-collapse'] === 'collapse' && borders[key]?.style === 'none' ? cell : borders[key] ?? line;
     borders.insideHorizontal ??= cell;
     borders.insideVertical ??= cell;
   }

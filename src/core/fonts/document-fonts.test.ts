@@ -1,7 +1,7 @@
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import { tinyFont } from '../../../test/tiny-font.ts';
 import type { FontInfo, OfficeDocument } from '../document/document.ts';
-import { documentFonts, fontsFor } from './document-fonts.ts';
+import { addDocumentFonts, documentFonts, fontsFor } from './document-fonts.ts';
 import { fileFonts, heightsOf } from './file-fonts.ts';
 import { FontFile, readFonts } from './font-file.ts';
 import { isItself } from './substitutes.ts';
@@ -66,6 +66,20 @@ describe('fonts in the file of a document', () => {
   test('not where the font is here, nor if they are damaged', () => {
     expect(fontsFor(documentWith({ Carlito: { embedded: { regular: 'a' } } }, { a: data }), all).resolve('Carlito')).toBe('Carlito');
     expect(fontsFor(document, all).resolve('Broken')).toBe('Liberation Serif');
+  });
+  test('are given to the browser once, but for those that it refuses', async () => {
+    vi.stubGlobal('FontFace', class {
+      readonly name: string;
+      constructor(family: string, _data: unknown, { weight }: FontFaceDescriptors) { this.name = `${family} ${weight}`; }
+      async load() { if (this.name.endsWith('bold')) throw new Error('no'); return this; }
+    });
+    const added: unknown[] = [], warn = vi.spyOn(console, 'warn').mockImplementation(() => {}), set = { add: (face: unknown) => added.push(face) };
+    const own = documentWith({ House: { embedded: { regular: 'a', bold: 'b' } } }, { a: data, b: bold });
+    await addDocumentFonts(own, set);
+    await addDocumentFonts(own, set);
+    expect([added.length, warn.mock.calls.length]).toEqual([1, 1]);
+    warn.mockRestore();
+    vi.unstubAllGlobals();
   });
   test('go into a PDF only if they may be edited with, not just looked at', () => {
     const mayPassOn = (rights: number, borrowed: boolean) => readFonts(tinyFont({ family: 'X', rights }), borrowed)[0]!.measures.embeddable;

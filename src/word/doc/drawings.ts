@@ -30,10 +30,12 @@ export interface DrawingSources {
   readonly headersTo: number;
   readonly file: CfbStorage | undefined;
   readonly text: (isHeader: boolean, index: number) => RichText | undefined; // of a text box
+  readonly textOf: (isHeader: boolean, shape: number) => number | undefined; // which one a shape has
   readonly warn: (message: string) => void;
 }
 
 const DRAWN = 0x64, DRAWN_FROM_FILE = 0x66;
+type Four = readonly [number, number, number, number];
 const BLIPS: ReadonlySet<number> = new Set([0xf007, 0xf01a, 0xf01b, 0xf01c, 0xf01d, 0xf01e, 0xf01f, 0xf029, 0xf02a]);
 const LARGEST = 1584; // points: no page is larger
 
@@ -73,9 +75,8 @@ export class Drawings {
     try {
       const head = new Reader(data, at), length = head.u32(), header = head.u16(), kind = head.u16(), extent = [head.u16(), head.u16()] as const;
       const size = head.seek(28), [goalX, goalY, scaleX, scaleY] = size.list(4, 2, (reader) => reader.u16()) as [number, number, number, number];
-      const isDrawn = kind === DRAWN || kind === DRAWN_FROM_FILE, crops = size.list(4, 2, (reader) => (isDrawn ? (reader.i16(), 0) : reader.i16())) as [number, number, number, number];
-      const points = (goal: number, scale: number, less: number): number => Math.min(LARGEST, Math.max(0, goal - less) * (scale || 1000) / 20000);
-      const box = { x: 0, y: 0, width: points(goalX, scaleX, crops[0] + crops[2]), height: points(goalY, scaleY, crops[1] + crops[3]) };
+      const isDrawn = kind === DRAWN || kind === DRAWN_FROM_FILE, crops: Four = isDrawn ? [0, 0, 0, 0] : size.list(4, 2, (reader) => reader.i16()) as [number, number, number, number];
+      const box = boxOf([goalX, goalY, scaleX, scaleY], crops);
       const content = data.subarray(at + header, at + Math.max(header, length));
       const drawing = isDrawn ? this.#drawn(content, kind === DRAWN_FROM_FILE, box) : this.#old(content, extent, [goalX, goalY], crops, box);
       if (!drawing) return undefined;
@@ -89,7 +90,7 @@ export class Drawings {
   }
 
   // A shape, and after it the pictures that it refers to by their number.
-  #drawn(content: Uint8Array, hasName: boolean, box: { readonly x: number; readonly y: number; readonly width: number; readonly height: number }): Drawing | undefined {
+  #drawn(content: Uint8Array, hasName: boolean, box: Frame): Drawing | undefined {
     const inside = hasName ? content.subarray(1 + (content[0] ?? 0)) : content, container = recordAt(inside, 0);
     if (!container) return undefined;
     const shape = readShape(container), after = 8 + container.data.length;
@@ -103,8 +104,7 @@ export class Drawings {
   }
 
   // Before Word 97: a metafile, or the bytes of another picture file.
-  #old(content: Uint8Array, [width, height]: readonly [number, number], [goalX, goalY]: readonly [number, number], [left, top, right, bottom]: readonly [number, number, number, number],
-    frame: { readonly x: number; readonly y: number; readonly width: number; readonly height: number }): Drawing | undefined {
+  #old(content: Uint8Array, [width, height]: readonly [number, number], [goalX, goalY]: readonly [number, number], [left, top, right, bottom]: Four, frame: Frame): Drawing | undefined {
     const known = sniff(content), media = known ? this.pictures.put({ type: known.type, data: content.slice() }) : this.pictures.add(metafile(content, goalX || width, goalY || height));
     if (media === undefined) return undefined;
     const crop = { left: left / goalX || 0, top: top / goalY || 0, right: right / goalX || 0, bottom: bottom / goalY || 0 };
@@ -149,7 +149,7 @@ export class Drawings {
       return [id, { x: left, y: top, width: Math.max(0, right - left), height: Math.max(0, bottom - top) }] as const;
     }));
     const { shapes, connections } = readShapes(part, ({ message }) => this.#sources.warn(message)), order = new Map(shapes.map((shape, i) => [shape, i + 1]));
-    const host = this.#host(isHeader, (shape) => boxes.get(shape.id));
+    const host = this.#host(isHeader, (shape) => boxes.get(shape.id), ({ id }) => this.#sources.textOf(isHeader, id));
     readDrawings({ shapes: shapes.filter(({ id }) => boxes.has(id)), connections }, {
       ...host,
       finish: (drawing, shape) => {
@@ -161,14 +161,15 @@ export class Drawings {
     return placed;
   }
 
-  #host(isHeader: boolean, box: ArtHost['box']): ArtHost {
+  // `textOf`: which text a shape has that does not say so itself.
+  #host(isHeader: boolean, box: ArtHost['box'], textOf: (shape: ArtShape) => number | undefined = () => undefined): ArtHost {
     return {
       pictures: this.pictures, scheme: () => undefined, box,
       id: () => this.#newId(),
       finish: (drawing, shape) => {
         if (drawing.type !== 'shape' && drawing.type !== 'picture') return drawing;
-        const chained = shape.props.lTxid ?? idOf(shape), story = chained ? (chained >>> 16) - 1 : -1, part = (chained ?? 0) & 0xffff;
-        if (story < 0) return drawing;
+        const chained = shape.props.lTxid ?? idOf(shape), story = chained ? (chained >>> 16) - 1 : textOf(shape), part = (chained ?? 0) & 0xffff;
+        if (story === undefined || story < 0) return drawing;
         const text = part === 0 ? this.#sources.text(isHeader, story) : undefined, next = shape.props.hspNext ?? 0, isChain = part > 0 || (next > 0 && next !== shape.id); // alone it is often its own next
         if (drawing.type === 'picture') return objectOf(drawing, text);
         const { textFlow: _, text: __, ...own } = drawing; // from the newer drawing, which has no text, and the same flow for boxes that were copied
@@ -186,22 +187,29 @@ export class Drawings {
 
   // ---- embedded documents ----
 
-  // Each is a storage of its own, with a number for a name. What it looks like is the picture in the text.
+  // Each is a storage of its own, with a number for a name. What it looks like is the picture in the text, or before Word 97
+  // in the storage.
   object(instruction: string, number: number, picture: InlineDrawing | undefined): InlineDrawing | undefined {
     const { file, data: stream } = this.#sources, storage = file && (findStorage(file, `ObjectPool/_${number}`) ?? lockedObject(stream, number));
-    if ((globalThis as any).COUNT) (globalThis as any).COUNT(instruction, number, storage !== undefined, picture !== undefined);
-    if (!storage || !picture) return undefined;
+    if (!storage) return undefined;
     const program = /^\w+\s+([^\s\\]\S*)/.exec(instruction)?.[1], info = readStream(storage, '\x03ObjInfo'), embedded = readStream(storage, 'Package');
     const type = Object.entries(PACKAGES).find(([name]) => program?.startsWith(name))?.[1];
     const content = embedded && hasStream(storage, 'Package') ? { type: type ?? 'application/vnd.openxmlformats-officedocument.package', data: embedded }
       : { type: 'application/vnd.openxmlformats-officedocument.oleObject', data: writeCfb(storage) };
-    const { drawing } = picture, image = drawing.type === 'picture' ? drawing.image : undefined;
-    const data = this.pictures.put(content, 'object'), chart = CHART.test(program ?? '') ? this.#chart(content.data, drawing.frame) : undefined;
+    const drawing = picture?.drawing ?? this.#pictureIn(storage), image = drawing?.type === 'picture' ? drawing.image : undefined;
+    const data = this.pictures.put(content, 'object'), chart = CHART.test(program ?? '') ? this.#chart(content.data, drawing?.frame) : undefined;
     const object: ObjectFrame = {
-      type: 'object', id: drawing.id, ...(drawing.frame && { frame: drawing.frame }), ...(program && { program }), data,
+      type: 'object', id: picture?.drawing.id ?? this.#newId(), ...(drawing?.frame && { frame: drawing.frame }), ...(program && { program }), data,
       ...(info && (info[0] ?? 0) & 0x40 && { icon: true }), ...(image && { image }), ...(chart && { chart }),
     };
-    return { ...picture, drawing: object };
+    return { type: 'drawing', ...picture, drawing: object };
+  }
+  #pictureIn(storage: CfbStorage): Drawing | undefined {
+    const picture = readStream(storage, '\x03META'), sizes = readStream(storage, '\x03PIC');
+    if (!picture || picture.length <= 8 || !sizes || sizes.length < 52) return undefined;
+    const [width, height, goalX, goalY, left, top, right, bottom, scaleX, scaleY] = new Reader(sizes, 12).list(10, 4, (reader) => reader.i32()) as [number, number, number, number, number, number, number, number, number, number];
+    const crops: Four = [left, top, right, bottom];
+    return this.#old(picture.subarray(8), [width, height], [goalX, goalY], crops, boxOf([goalX, goalY, scaleX, scaleY], crops));
   }
   #chart(file: Uint8Array, frame: Frame | undefined): Chart | undefined {
     try {
@@ -256,6 +264,12 @@ function idOf({ host }: ArtShape): number | undefined {
 // The line around a picture in the text, which is a border as text has it.
 export function lineOf({ width, color }: BorderLine): Line {
   return { ...(width && { width }), ...(color && { fill: { type: 'solid', color } }) };
+}
+
+// How large a picture is, in points: what is left of it in twips, in thousandths.
+function boxOf([width, height, scaleX, scaleY]: Four, [left, top, right, bottom]: Four): Frame {
+  const points = (length: number, scale: number): number => Math.min(LARGEST, Math.max(0, length) * (scale || 1000) / 20000);
+  return { x: 0, y: 0, width: points(width - left - right, scaleX), height: points(height - top - bottom, scaleY) };
 }
 
 // A metafile as Office Art has it, which knows what to put in front of it.

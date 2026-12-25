@@ -4,7 +4,7 @@ import { entryOf } from '../../entries.ts';
 import { type XmlElement, attribute, child } from '../../package/xml.ts';
 import { fromEmu } from '../../units.ts';
 import type { ArtArray, ArtProps } from '../art/properties.ts';
-import { degrees, fraction, length, list, pair, readColor, readStyle, truth, type Style } from './values.ts';
+import { degrees, fraction, length, list, number, pair, readColor, readStyle, truth, type Style } from './values.ts';
 
 // A shape and its shapetype, which says what the shape does not.
 export interface Source {
@@ -23,7 +23,7 @@ export const partOf = ({ element, type }: Source, ...path: readonly string[]): A
 export type PictureNumber = (attributes: Attributes) => number | undefined;
 
 export const propsOf = (source: Source, style: Style, picture: PictureNumber): ArtProps => compact({
-  ...fillProps(source, picture), ...lineProps(source, picture), ...shadowProps(source), ...imageProps(source, picture), ...textProps(source, style), ...wordArtProps(source),
+  ...fillProps(source, picture), ...lineProps(source, picture), ...shadowProps(source), ...depthProps(source), ...imageProps(source, picture), ...textProps(source, style), ...wordArtProps(source),
 });
 
 type Loose = { readonly [Name in keyof ArtProps]?: ArtProps[Name] | undefined };
@@ -48,21 +48,21 @@ const FILL_TYPE: Readonly<Record<string, number>> = { solid: 0, pattern: 1, tile
 
 function fillProps(source: Source, picture: PictureNumber): Loose {
   const shape = attributesOf(source), fill = partOf(source, 'v:fill'), newer = partOf(source, 'v:fill', 'o:fill');
-  const [x, y] = pair(fill('focusposition'), fraction), [width, height] = pair(fill('focussize'), fraction), focus = fraction(fill('focus'));
+  const [x, y] = pair(fill('focusposition'), fraction), [width, height] = pair(fill('focussize'), fraction), focus = fraction(fill('focus')), blip = picture(fill);
   return {
-    fFilled: truth(fill('on')) ?? truth(shape('filled')),
+    fFilled: blip === undefined && isNone(fill('color') ?? shape('fillcolor')) ? false : truth(fill('on')) ?? truth(shape('filled')),
     fillType: entryOf(FILL_TYPE, (newer('type') ?? fill('type'))?.toLowerCase() ?? ''),
     fillColor: readColor(fill('color')) ?? readColor(shape('fillcolor')),
     fillOpacity: fraction(fill('opacity')) ?? fraction(shape('opacity')),
     fillBackColor: readColor(fill('color2')),
-    fillBackOpacity: fraction(fill('o:opacity2')) ?? fraction(fill('opacity')),
+    fillBackOpacity: fraction(fill('o:opacity2')), // absent: opaque, whatever the first is
     fillAngle: degrees(fill('angle')),
     fillFocus: focus && Math.round(focus * 100),
     fillToLeft: x, fillToTop: y, fillToRight: x === undefined && width === undefined ? undefined : (x ?? 0) + (width ?? 0),
     fillToBottom: y === undefined && height === undefined ? undefined : (y ?? 0) + (height ?? 0),
     fUseShapeAnchor: truth(fill('rotate')),
     fillShadeColors: shades(fill('colors')),
-    fillBlip: picture(fill),
+    fillBlip: blip,
   };
 }
 
@@ -74,6 +74,9 @@ function shades(text: string | undefined): ArtArray | undefined {
   });
   return stops.length ? numbers(8, stops) : undefined;
 }
+
+// Some shapes are transparent in this way only.
+const isNone = (color: string | undefined): boolean => color?.trim().toLowerCase() === 'none';
 
 // ---- lines ----
 
@@ -87,7 +90,7 @@ const END = oneOf('none block classic diamond oval open'), END_WIDTH = oneOf('na
 function lineProps(source: Source, picture: PictureNumber): Loose {
   const shape = attributesOf(source), stroke = partOf(source, 'v:stroke'), dashes = stroke('dashstyle')?.match(/[a-z]+|\d+/gi) ?? [], dash = dashes.join(' '), preset = SHORT.get(dash) ?? DASH(dash);
   return {
-    fLine: truth(stroke('on')) ?? truth(shape('stroked')),
+    fLine: isNone(stroke('color') ?? shape('strokecolor')) ? false : truth(stroke('on')) ?? truth(shape('stroked')),
     lineColor: readColor(stroke('color')) ?? readColor(shape('strokecolor')),
     lineWidth: whole(length(stroke('weight')) ?? length(shape('strokeweight'))),
     lineOpacity: fraction(stroke('opacity')),
@@ -110,6 +113,22 @@ function shadowProps(source: Source): Loose {
     fShadow: truth(shadow('on')), shadowColor: readColor(shadow('color')), shadowOpacity: fraction(shadow('opacity')),
     shadowOffsetX: whole(x), shadowOffsetY: whole(y), shadowOriginX: originX, shadowOriginY: originY,
     shadowScaleXToX: xx, shadowScaleYToX: yx, shadowScaleXToY: xy, shadowScaleYToY: yy,
+  };
+}
+
+const RENDER = oneOf('solid wireframe boundingcube');
+
+function depthProps(source: Source): Loose {
+  const depth = partOf(source, 'o:extrusion'), type = depth('type')?.toLowerCase(), skew = fraction(depth('skewamt'));
+  const [viewX, viewY] = pair(depth('viewpoint'), length), [originX, originY] = pair(depth('viewpointorigin'), fraction), [turnX, turnY] = pair(depth('rotationangle'), degrees);
+  return {
+    f3D: truth(depth('on')), fc3DParallel: type === undefined ? undefined : type !== 'perspective', c3DRenderMode: RENDER(depth('render')),
+    c3DExtrudeForward: whole(length(depth('foredepth'))), c3DExtrudeBackward: whole(length(depth('backdepth'))), c3DExtrusionColor: readColor(depth('color')),
+    c3DXViewpoint: whole(viewX), c3DYViewpoint: whole(viewY), c3DOriginX: originX, c3DOriginY: originY, c3DXRotationAngle: turnX, c3DYRotationAngle: turnY,
+    c3DSkewAngle: degrees(depth('skewangle')), c3DSkewAmount: skew && Math.round(skew * 100),
+    fc3DMetallic: truth(depth('metal')), c3DSpecularAmt: fraction(depth('specularity')),
+    c3DAmbientIntensity: fraction(depth('brightness')), c3DKeyIntensity: fraction(depth('lightlevel')), c3DFillIntensity: fraction(depth('lightlevel2')),
+    c3DKeyX: number(list(depth('lightposition'))[0]), c3DFillX: number(list(depth('lightposition2'))[0]),
   };
 }
 

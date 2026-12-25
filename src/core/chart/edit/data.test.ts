@@ -31,6 +31,12 @@ test('names are above the values', () => {
   expect(cells(next)).toEqual([[null, 'a', 'b', 'c'], ['uno', 10, 2, 3], ['dos', 20, 5, 6]]);
 });
 
+test('names of groups go to the series that have groups, also where another series had no categories at all', () => {
+  const { series: [one, two], ...rest } = newChart('column', { ...source, categories: { values: ['a', 'b', 'c'], levels: [['A', null, 'C']] } }), { categories: _, ...plain } = two!;
+  const next = edited({ ...rest, series: [one!, plain] }, (document, selection) => setCells(document, selection, 1, 0, [['Z', 'z'], ['Y', 'y']]));
+  expect(next.series.map(({ categories }) => [categories!.values, categories!.levels])).toEqual([[['z', 'y', 'c'], [['Z', 'Y', 'C']]], [['z', 'y'], undefined]]);
+});
+
 test('looks of points and entries of the legend follow the categories', () => {
   const { series: [first], ...rest } = newChart('pie', { categories: source.categories, series: source.series.slice(0, 1) });
   const pie: Chart = { ...rest, legend: { entries: { 1: { hidden: true } } }, series: [{ ...first!, points: { 1: { explosion: 10 } } }] };

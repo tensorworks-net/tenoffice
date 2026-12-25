@@ -10,8 +10,8 @@ import { readCharacter } from '../../core/odf/character.ts';
 import type { OdfInput, ShapeText } from '../../core/odf/context.ts';
 import { readParagraph } from '../../core/odf/paragraph.ts';
 import { beyond, PLAIN, PLAIN_PARAGRAPH, takenBack } from '../../core/odf/plain.ts';
-import { mergeLayers, type OdfStyle } from '../../core/odf/styles.ts';
-import { bodyOf, characterReader, lineHeightOf, ShapeTextReader, textLayers, type ShapeTextOptions } from '../../core/odf/text.ts';
+import { mergeLayers, type OdfStyle, type OdfStyles } from '../../core/odf/styles.ts';
+import { bodyOf, characterReader, lineHeightOf, isNumbered, numberingOf, ShapeTextReader, textLayers, type ShapeTextOptions } from '../../core/odf/text.ts';
 import { child, elements, type XmlElement } from '../../core/package/xml.ts';
 import type { CharacterProps, ParagraphProps } from '../../core/text/properties.ts';
 import { isEmpty, isParagraph, type RichText } from '../../core/text/text.ts';
@@ -24,20 +24,30 @@ const OUTLINE = /-outline[1-9]$/;
 export interface FullStyle {
   readonly levels: readonly Required<TextLevel>[];  // one or nine
   readonly plain: readonly ParagraphProps[];        // the paragraphs without the room for bullets
+  readonly numbering: readonly (string | undefined)[]; // whether paragraphs in lists have bullets and numbers
   readonly list: XmlElement | undefined;            // the list style for lists that name none
 }
 
 const BASE = { ...PLAIN, size: 18, color: { theme: 'tx1' } } as const satisfies CharacterProps, { outlineLevel: _, widowControl: __, suppressLineNumbers: ___, contextualSpacing: ____, ...PLAIN_LINES } = PLAIN_PARAGRAPH;
+const USUAL_FONT = { latin: 'Liberation Serif' };   // in files that name none
 const inked = (props: CharacterProps, ink: Ink): CharacterProps => (props.color && 'auto' in props.color ? { ...props, color: { theme: ink } } : props);
 const NO_EXTRA = <T extends { readonly extra?: string }>({ extra: _____, ...props }: T): Omit<T, 'extra'> => props;
 
+// What `draw:text-style-name` names, for the headers, footers, dates and numbers of slides. Their text has that formatting, over
+// all that the style of the shape says. The text of other shapes has nothing of it, titles and contents included.
+export const wordsOf = ({ attributes }: XmlElement, styles: OdfStyles): readonly OdfStyle[] | undefined =>
+  (FOOTERS.has(attributes['presentation:class'] ?? '') ? styles.chain(styles.find('paragraph', attributes['draw:text-style-name'])) : undefined);
+const FOOTERS = new Set(['header', 'footer', 'date-time', 'page-number']);
+
 export interface TextOptions {
+  readonly words?: readonly OdfStyle[] | undefined; // see `wordsOf`
   readonly ink?: Ink | undefined;                   // the color for automatic color
   readonly fields?: ShapeTextOptions['fields'];
 }
 
 export class SlideTexts {
   readonly #input: OdfInput;
+  readonly #footers = new Map<string, FullStyle>();
   readonly #known = { tx1: new Map<OdfStyle | undefined, FullStyle>(), bg1: new Map<OdfStyle | undefined, FullStyle>() };
 
   constructor(input: OdfInput) {
@@ -45,26 +55,34 @@ export class SlideTexts {
   }
 
   // All that a style says, with all it is based on and the defaults.
-  full(style: OdfStyle | undefined, { ink = 'tx1' }: TextOptions = {}): FullStyle {
+  full(style: OdfStyle | undefined, { ink = 'tx1', words }: TextOptions = {}): FullStyle {
+    if (words) {
+      const key = `${ink} ${style?.name}/${words.at(-1)?.name}`;
+      let found = this.#footers.get(key);
+      if (!found) this.#footers.set(key, (found = this.#read(style, ink, words)));
+      return found;
+    }
     let full = this.#known[ink].get(style);
     if (!full) this.#known[ink].set(style, (full = this.#read(style, ink)));
     return full;
   }
 
-  #read(style: OdfStyle | undefined, ink: Ink): FullStyle {
-    const { styles } = this.#input, named = textLayers(style, this.#input).at(-1), lineHeight = lineHeightOf(style, this.#input);
+  #read(style: OdfStyle | undefined, ink: Ink, words?: readonly OdfStyle[]): FullStyle {
+    const { styles } = this.#input, all = words && [...styles.chain(style), ...words], named = all ? undefined : textLayers(style, this.#input).at(-1), lineHeight = lineHeightOf(style, this.#input);
     const isOutline = named?.family === 'presentation' && OUTLINE.test(named.name), count = isOutline ? LEVELS : 1;
     const defaults = styles.default('graphic'), list = [...styles.properties(style, 'style:graphic-properties')].flatMap((layer) => child(layer, 'text:list-style') ?? []).at(-1);
-    const plain: ParagraphProps[] = [], levels = Array.from({ length: count }, (_item, i): Required<TextLevel> => {
+    const plain: ParagraphProps[] = [], numbering: (string | undefined)[] = [], levels = Array.from({ length: count }, (_item, i): Required<TextLevel> => {
       const common = isOutline ? styles.find('presentation', named.name.replace(/\d$/, String(i + 1))) ?? named : named;
-      const layers = [defaults, ...textLayers(common, this.#input).map(({ element }) => element)];
+      const layers = [defaults, ...(all ?? textLayers(common, this.#input)).map(({ element }) => element)];
       const merged = (properties: string): XmlElement | undefined => mergeLayers(layers.map((layer) => child(layer, properties)));
-      const character = inked({ color: { auto: true }, ...NO_EXTRA(readCharacter(merged('style:text-properties'), characterReader(this.#input))) }, ink), paragraph = { ...NO_EXTRA(readParagraph(merged('style:paragraph-properties'))), lineHeight };
+      const said = NO_EXTRA(readCharacter(merged('style:text-properties'), characterReader(this.#input))), character = inked({ color: { auto: true }, ...said, font: { ...USUAL_FONT, ...said.font } }, ink), paragraph = { ...NO_EXTRA(readParagraph(merged('style:paragraph-properties'))), lineHeight };
       plain.push(paragraph);
-      const found = isOutline ? readBullet(levelOf(list, i), this.#input) : undefined;
-      return { character, paragraph: { ...(found ? withRoom(paragraph, found, this.#input) : paragraph), bullet: found?.bullet ?? { type: 'none' } } };
+      // Below the first level of an outline OpenOffice did not ask.
+      numbering.push(isOutline && i ? 'true' : numberingOf(common, this.#input));
+      const found = isOutline && isNumbered(numbering[i], this.#input) ? readBullet(levelOf(list, i), this.#input) : undefined;
+      return { character, paragraph: { ...(found ? withRoom(paragraph, found, { ...this.#input, hangs: found.bullet.type !== 'none' }) : paragraph), bullet: found?.bullet ?? { type: 'none' } } };
     });
-    return { levels, plain, list };
+    return { levels, plain, numbering, list };
   }
 
   // The text in an element. `below` is what it takes its formatting from besides its own style, the weakest first.
@@ -72,7 +90,7 @@ export class SlideTexts {
     const { fields, ink = 'tx1' } = options, full = this.full(style, options), listStyle = relative(full, below), { plain } = full, at = (level: number): ParagraphProps => plain[Math.min(level, plain.length - 1)]!;
     const hasBullets = full.levels.length > 1 || full.levels[0]!.paragraph.bullet?.type !== 'none', { indentStart = 0, indentFirst = 0 } = at(0);
     const reader = new ShapeTextReader(this.#input, {
-      size: full.levels[0]!.character.size, list: full.list, indents: at, ...(fields && { fields }), ...(hasBullets && { plain: { indentStart, indentFirst, bullet: { type: 'none' } } }),
+      size: full.levels[0]!.character.size, underline: full.levels[0]!.character.underline, list: full.list, indents: at, numbering: (level) => full.numbering[Math.min(level, full.numbering.length - 1)], ...(fields && { fields }), ...(hasBullets && { plain: { indentStart, indentFirst, bullet: { type: 'none' } } }),
     });
     return { text: lighter(reader.read(element), [...below, listStyle], ink), body: bodyOf(style, this.#input), ...(listStyle && { listStyle }) };
   }
@@ -105,7 +123,7 @@ export function lighter(text: RichText, styles: readonly (ListStyle | undefined)
   return { blocks: text.blocks.map((block) => {
     if (!isParagraph(block)) return block;
     const { character, paragraph } = at(block.props.level ?? 0), { mark, ...rest } = block, own = mark && beyond(inked(mark, ink), character);
-    return { ...rest, props: beyond(block.props, paragraph), content: block.content.map((inline) => ({ ...inline, props: beyond(inked(inline.props, ink), character) })), ...(own && !isEmpty(own) && { mark: own }) };
+    return { ...rest, props: beyond(block.props, paragraph), content: block.content.map((inline) => ({ ...inline, props: { ...beyond(inked(inline.props, ink), character), ...(inline.props.link && { underline: inline.props.underline }) } })), ...(own && !isEmpty(own) && { mark: own }) };
   }) };
 }
 

@@ -27,6 +27,9 @@ export function integer(text: string | undefined): number | undefined {
   return Number.isFinite(value) ? value : undefined;
 }
 
+// How many there are of something: none at least, and no more than makes sense.
+export const amount = (text: string | undefined, most: number): number | undefined => { const value = integer(text); return value === undefined ? undefined : Math.min(Math.max(value, 0), most); };
+
 // '50%' as 0.5
 export function percent(text: string | undefined): number | undefined {
   const value = text?.trim().endsWith('%') ? Number.parseFloat(text) : NaN;

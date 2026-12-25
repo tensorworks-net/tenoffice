@@ -12,6 +12,7 @@ export interface Pair {
 }
 export interface Markers {
   readonly pairs: readonly Pair[];         // by start
+  readonly at: ReadonlyMap<number, Pair>;  // by the offsets of both ends
   readonly loose: readonly { readonly offset: number; readonly embed: Embed }[]; // halves without the other
 }
 
@@ -69,7 +70,8 @@ function findMarkers(text: RichText): Markers {
   }
   const paired = new Set(pairs.map(({ start }) => start));
   for (const list of open.values()) for (const found of list) if (!paired.has(found.offset)) (paired.add(found.offset), loose.push(found));
-  return { pairs: pairs.sort((a, b) => a.start - b.start), loose: loose.sort((a, b) => a.offset - b.offset) };
+  const at = new Map(pairs.flatMap((pair) => [[pair.start, pair], [pair.end, pair]] as const));
+  return { pairs: pairs.sort((a, b) => a.start - b.start), at, loose: loose.sort((a, b) => a.offset - b.offset) };
 }
 
 // The innermost pair of a type around an offset.

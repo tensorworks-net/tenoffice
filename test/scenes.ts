@@ -3,7 +3,11 @@
 import type { Rgba } from '../src/core/color.ts';
 import type { Media } from '../src/core/document/document.ts';
 import { encodePng } from '../src/core/image/png.ts';
+import { concat } from '../src/core/package/bytes.ts';
+import { crc32 } from '../src/core/package/checksum.ts';
+import { zlib } from '../src/core/package/deflate.ts';
 import { type Images, loadImages, type LoadOptions } from '../src/core/paint/images.ts';
+import { rgbProfile, SRGB } from '../src/core/paint/pdf/archive.ts';
 import { type Effect, type Item, type Page, type Paint, type PathData, rectPath, rotation, type Scene, solid, type TextItem, translation } from '../src/core/paint/scene.ts';
 
 const BLACK: Rgba = [0, 0, 0, 1], RED: Rgba = [220, 40, 40, 1], BLUE: Rgba = [40, 90, 200, 1], GOLD: Rgba = [250, 190, 30, 1], CLEAR: Rgba = [40, 90, 200, 0];
@@ -133,11 +137,14 @@ const IMAGES: Scene = [
   picture(220, 180, { image: 'drawing', filters: [{ type: 'grayscale' }] }),
   picture(320, 180, { image: 'small', smooth: false }),
 ];
+// Red, not green.
+const PROFILES: Scene = [picture(20, 20, { image: 'profiled' }), picture(120, 20, { image: 'profiled', filters: [{ type: 'luminance', brightness: 0.3, contrast: 0 }] })];
 
 const page = (scene: Scene): Page => ({ width: 400, height: 260, scene });
 
 export const SCENES: Readonly<Record<string, Page>> = {
   paths: page(PATHS), paints: page(PAINTS), text: page(TEXT), effects: page(EFFECTS), groups: page(GROUPS), images: page(IMAGES),
+  profiles: page(PROFILES),
 };
 
 // The scene that the picture called 'drawing' stands for, 100 by 75.
@@ -151,11 +158,22 @@ const png = (width: number, height: number, color: (x: number, y: number) => rea
   data: encodePng({ width, height, data: Uint8Array.from(Array.from({ length: width * height }, (_, i) => [...color(i % width, Math.floor(i / width)), 255]).flat()) }),
 });
 
+// Green, but for the profile in it, by which that is red: a gamma of 1.8, and red and green the other way round.
+export function profiled(width = 40): Media {
+  const { type, data } = png(width, 30, (x) => [0, x * 6, x < 20 ? 0 : 60]), [red, green, blue] = SRGB;
+  const body = concat([new TextEncoder().encode('iCCPother way\0\0'), zlib(rgbProfile('Other way', [green, red, blue], [1.8]))]), chunk = new Uint8Array(body.length + 8), view = new DataView(chunk.buffer);
+  view.setUint32(0, body.length - 4);
+  chunk.set(body, 4);
+  view.setUint32(body.length + 4, crc32(body));
+  return { type, data: concat([data.subarray(0, 33), chunk, data.subarray(33)]) }; // behind the header
+}
+
 // The pictures that they show.
 export const sceneImages = async (options?: LoadOptions): Promise<Images> => new Map([
   ...await loadImages({
     photo: png(160, 120, (x, y) => (Math.hypot(x - 50, y - 50) < 30 ? [255, 0, 0] : [x + 60, 255 - y, (x ^ y) & 255])),
     small: png(8, 6, (x, y) => ((x + y) % 2 ? [255, 255, 255] : [17, 68, 119])),
-  }, ['photo', 'small'], options),
+    profiled: profiled(),
+  }, ['photo', 'small', 'profiled'], options),
   ['drawing', { width: 100, height: 75, scene: DRAWING, media: { type: 'image/x-emf', data: new Uint8Array() } }] as const,
 ]);

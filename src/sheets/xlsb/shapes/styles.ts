@@ -162,7 +162,7 @@ const RGB: Field = custom((reader, to) => setAttribute(to, 'rgb', readRgb(reader
   writeRgb(out, getAttribute(from, 'rgb'));
 });
 
-export const LOOKS_URI = '{46F421CA-312F-682F-3DD2-61675219B42D}';
+export const LOOKS_URI = '{46F421CA-312F-682f-3DD2-61675219B42D}';
 export const LOOKS_14 = 'looks14';          // the list of looks of conditions of Excel 2010, which has no name in SpreadsheetML
 
 export const STYLE_SHAPES: readonly Shape[] = [
@@ -233,14 +233,14 @@ export function readRich(reader: Reader, into: Building, book: Pick<Book, 'font'
 function readSounds(reader: Reader): Phonetics {
   const said = readText(reader), runs: Phonetics['runs'][number][] = [];
   for (let left = reader.u32(); left > 0; left--) runs.push([reader.u16(), reader.u16(), reader.u16()]);
-  const bits = reader.skip(2).u16();
-  return { type: bits & 3, align: (bits >> 2) & 3, text: said, runs };
+  const fontId = reader.u16(), bits = reader.u16();
+  return { type: bits & 3, align: (bits >> 2) & 3, text: said, runs, ...(fontId && { fontId }) };
 }
 
-function writeSounds(out: Writer, { type, align, text: said, runs }: Phonetics): void {
+function writeSounds(out: Writer, { type, align, text: said, runs, fontId = 0 }: Phonetics): void {
   writeText(out, said).u32(runs.length);
   for (const [first, over, length] of runs) out.u16(first).u16(over).u16(length);
-  out.u16(0).u16(type | (align << 2));
+  out.u16(fontId).u16(type | (align << 2));
 }
 
 export function writeRich(out: Writer, element: XmlElement, book: Pick<Book, 'fontIndex'>): void {
@@ -255,8 +255,7 @@ export function writeRich(out: Writer, element: XmlElement, book: Pick<Book, 'fo
       starts.push([
         value.length, book.fontIndex({ name: 'x:font', attributes: {}, children: renamed(look, 'x:rFont', 'x:name') }),
       ]);
-    } 
-    else if (starts.length) starts.push([value.length, 0]);
+    } else if (starts.length) starts.push([value.length, 0]);
     value += unescape(textContent(child(run, 'x:t')));
   }
   writeText(out.u8((starts.length ? RICH : 0) | (phonetics ? SOUNDS : 0)), value);

@@ -29,8 +29,9 @@ test('no contrast is gray, full contrast black and white', () => {
 });
 
 test('a washed out picture is pale, but its black is not white', () => {
-  const pale = (level: number): number => filtered([level, level, level, 255], { type: 'luminance', brightness: 0.7, contrast: -0.7 })[0]!;
-  expect([pale(0), pale(255)]).toEqual([205, 228]);
+  const pale = (level: number, brightness = 0.7, contrast = -brightness): number => filtered([level, level, level, 255], { type: 'luminance', brightness, contrast })[0]!;
+  expect([pale(0), pale(255)]).toEqual([205, 255]);
+  expect([pale(56, 0.72, -0.48), pale(104, 0.72, -0.48), pale(24, 0.2), pale(152, 0.2)]).toEqual([230, 255, 91, 193]); // as PowerPoint has it, give or take 3
   expect(filtered([255, 100, 0, 255], { type: 'luminance', brightness: -1, contrast: 0 }).slice(0, 3)).toEqual([0, 0, 0]);
 });
 

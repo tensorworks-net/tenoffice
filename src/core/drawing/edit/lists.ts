@@ -108,8 +108,10 @@ export function duplicate<D>(document: D, selection: DrawingSelection, options: 
 
 // ---- groups ----
 
-// Placeholders belong to the slide, and tables stay by themselves, as in PowerPoint.
-export const canGroup = (drawing: Drawing): boolean => !isLocked(drawing, 'group') && !drawing.placeholder && drawing.type !== 'table';
+// Placeholders belong to the slide, and tables stay by themselves, as in PowerPoint; and ActiveX controls (`isControl` of the files),
+// which a file has only on the slide itself.
+export const canGroup = (drawing: Drawing): boolean =>
+  !isLocked(drawing, 'group') && !drawing.placeholder && drawing.type !== 'table' && !(drawing.type === 'object' && drawing.extra?.startsWith('<p:control'));
 
 // The drawings become one, which takes the place of the frontmost. All have to be in the same list: those that are not
 // with the first stay as they are.

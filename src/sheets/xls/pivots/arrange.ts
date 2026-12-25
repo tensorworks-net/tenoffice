@@ -4,7 +4,7 @@ import { isElement, type XmlElement, type XmlNode } from '../../../core/package/
 
 const ORDER = [
   'location', 'pivotFields', 'rowFields', 'rowItems', 'colFields', 'colItems', 'pageFields', 'dataFields', 'formats',
-  'pivotTableStyleInfo', 'filters', 'cacheSource', 'cacheFields', 'calculatedItems',
+  'pivotTableStyleInfo', 'filters', 'cacheSource', 'cacheFields', 'calculatedItems', 'extLst',
 ].map((name) => `x:${name}`);
 const LISTS = new Set([...ORDER.filter((name) => name.endsWith('s')), 'x:items', 'x:sharedItems', 'x:groupItems']);
 

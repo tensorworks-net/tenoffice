@@ -39,7 +39,7 @@ export async function write(presentation: Presentation, { kind, flat }: OdpKind,
   const { target } = new PageWriter(shared, first, [], { book: out.master, styles: masters.styles });
   return out.write({
     kind, meta: writeOdfProperties(presentation.properties), ...scriptsOf(presentation), settings: writeSettings({ ParagraphSummation: presentation.paragraphSpace !== 'larger' }, keptPart(presentation, 'office:settings')),
-    styles: [xml('style:default-style', { 'style:family': 'graphic' }), ...standard.elements, ...common, ...writeTableStyles(shared.tableStyles, target)], master: [layers(), handout, ...masters.pages].filter((element) => element !== undefined),
+    styles: [xml('style:default-style', { 'style:family': 'graphic' }), ...standard.elements, ...[...Map.groupBy(common, ({ name }) => name).values()].flat(), ...writeTableStyles(shared.tableStyles, target)], master: [layers(), handout, ...masters.pages].filter((element) => element !== undefined),
     body: xml('office:presentation', null, writer.footers.declarations, pages, writeShow(presentation, shared.nameOf)),
   }, keptParts(presentation), password);
 }

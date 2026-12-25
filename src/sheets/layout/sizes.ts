@@ -94,25 +94,43 @@ const LINES: Readonly<Record<string, Readonly<Record<number, readonly [number, n
   'Comic Sans MS': { 13: [20, 22], 15: [23, 24], 19: [28, 30], 27: [42, 42], 32: [50, 50] },
   Tahoma: { 13: [17, 17], 15: [19, 19], 19: [24, 24], 21: [26, 26], 24: [30, 30] },
   Verdana: { 16: [20, 20], 32: [39, 39] },
+  SimSun: { 15: [18, 18], 16: [19, 19] }, '宋体': { 15: [18, 18], 16: [19, 19] },
+  'MS PGothic': { 15: [18, 18] }, 'ＭＳ Ｐゴシック': { 15: [18, 18] },
 };
+
+export type LineSizes = (fonts: Fonts, font: Font) => LineSize;
+
+function remembered(make: (fonts: Fonts, font: Font, em: number) => LineSize): LineSizes {
+  const sizesOf = memoize((_fonts: Fonts) => new Map<string, LineSize>());
+  return (fonts, font) => {
+    const sizes = sizesOf(fonts), key = `${font.family}|${font.size}|${font.bold}|${font.italic}`;
+    let size = sizes.get(key);
+    if (!size) sizes.set(key, (size = make(fonts, font, fromPixels(font.size))));
+    return size;
+  };
+}
+
+// How far letters of a size in pixels reach up and down by Windows' older measures, which have no gap: fonts that name a large
+// one have it in their ascent there.
+function reach(fonts: Fonts, font: Font, em: number): { readonly up: number; readonly down: number } {
+  const { ascent, descent, lineGap } = fonts.metrics({ ...font, size: em }), gap = lineGap > 0.1 * em ? lineGap : 0;
+  return { up: Math.round(ascent + 0.915 * gap), down: Math.round(descent + 0.085 * gap) };
+}
 
 // A line of text in a cell, with the room Excel leaves above and below it. As many of these as there are lines make the
 // automatic height of a row.
-export function lineSize(fonts: Fonts, font: Font): LineSize {
-  const sizes = sizesOf(fonts), key = `${font.family}|${font.size}|${font.bold}|${font.italic}`;
-  let size = sizes.get(key);
-  if (!size) {
-    const em = Math.round(fromPixels(font.size)), { ascent, descent, lineGap } = fonts.metrics({ ...font, size: em });
-    // Windows' older measures, which Excel goes by, have no gap: fonts that name a large one have it in their ascent there.
-    const gap = lineGap > 0.1 * em ? lineGap : 0;
-    const below = Math.round(descent + 0.085 * gap) + 1, usual = Math.round(ascent + 0.915 * gap) + below + (em > 30 ? 2 : 1);
-    const height = LINES[font.family]?.[em]?.[font.bold ? 1 : 0] ?? usual;
-    sizes.set(key, (size = { ascent: pixels(height - below), height: pixels(height) }));
-  }
-  return size;
-}
+export const lineSize = remembered((fonts, font, size) => {
+  const em = Math.round(size), { up, down } = reach(fonts, font, em), below = down + 1;
+  const height = LINES[font.family]?.[em]?.[font.bold ? 1 : 0] ?? up + below + (em > 30 ? 2 : 1);
+  return { ascent: pixels(height - below), height: pixels(height) };
+});
 
-const sizesOf = memoize((_fonts: Fonts) => new Map<string, LineSize>());
+// The same in LibreOffice: only what the letters take, in pixels that are a little smaller.
+export const openLineSize = remembered((fonts, font, em) => {
+  const { up, down } = reach(fonts, font, em);
+  return { ascent: up * OPEN_PIXEL, height: (up + down) * OPEN_PIXEL };
+});
+const OPEN_PIXEL = 0.7465;                 // points, measured
 
 // ---- on paper ----
 
@@ -127,7 +145,8 @@ export const SCREEN: Paper = { rows: 1, columns: 1 };
 // Calibri 11 one of 15 points takes 14.52. This too is in the scales of files that are fitted to a page's height, and in
 // the sizes of sheets that Excel has painted for Word. Columns have the printer's width already.
 // Files that state lengths mean them.
-export const paperOf = ({ styles, columnUnit }: Pick<Workbook, 'styles' | 'columnUnit'>, fonts: Fonts): Paper => (columnUnit ? SCREEN : paperOfExcel(styles, fonts));
+export const paperOf = ({ styles, columnUnit }: Pick<Workbook, 'styles' | 'columnUnit'>, fonts: Fonts): Paper =>
+  (columnUnit ? SCREEN : paperOfExcel(styles, fonts));
 
 const paperOfExcel = memoize((styles: Workbook['styles'], fonts: Fonts): Paper => {
   const font = normalFont({ styles }), size = dotsOf(font.size) * DOT, { ascent, descent, lineGap } = fonts.metrics({ ...font, size });
@@ -135,6 +154,18 @@ const paperOfExcel = memoize((styles: Workbook['styles'], fonts: Fonts): Paper =
   return { rows: (line * DOT) / lineSize(fonts, font).height, columns: 1 };
 });
 
-// LibreOffice prints rows and columns as they are on the screen, where a pixel is a pixel.
-export const paperOfLibreOffice = ({ styles, columnUnit }: Pick<Workbook, 'styles' | 'columnUnit'>, fonts: Fonts): Paper =>
-  ({ rows: 1, columns: columnUnit ? 1 : PIXEL / digitOf(fonts, normalFont({ styles })).points });
+const TWIPS = 20;                          // of a point
+
+// The workbook as LibreOffice prints it, for comparing with that. A digit takes whole twips there and a width is so many
+// digits, not rounded to pixels; columns without one have 5 pixels more than their digits; and rows are as the file says.
+// Measured in its PDFs: Calibri 11 has 111, of 111.504.
+export function asInLibreOffice(workbook: Workbook, fonts: Fonts): Workbook {
+  if (workbook.columnUnit) return workbook;
+  const font = normalFont(workbook), digit = Math.ceil(fonts.width('0', font) * TWIPS - 0.51);
+  return {
+    ...workbook, columnUnit: digit / TWIPS,
+    sheets: workbook.sheets.map((sheet) => ({
+      ...sheet, defaults: { columnWidth: (sheet.defaults?.baseColumnWidth ?? 8) + (5 * PIXEL * TWIPS) / digit, ...sheet.defaults },
+    })),
+  };
+}

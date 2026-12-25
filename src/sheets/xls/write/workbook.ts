@@ -16,6 +16,8 @@ import { Kept, MACROS } from './kept.ts';
 import { LinkTable } from './links.ts';
 import { countLosses, Losses } from './losses.ts';
 import { Palette } from './palette.ts';
+import { STORAGE } from '../pivots/shapes.ts';
+import { PivotWriter, type PivotStreams } from './pivots.ts';
 import { writeChartStream } from './charts.ts';
 import { writeSheet, type SheetTarget } from './sheet.ts';
 import { StringTable } from './strings.ts';
@@ -33,7 +35,7 @@ const codeName = ({ extra = '' }: Workbook): string => /codeName="([^"]+)"/.exec
 export function writeWorkbook(workbook: Workbook, { password, onWarning }: WriteOptions = {}): Uint8Array<ArrayBuffer> {
   const lock = password ? newRc4(password) : undefined, losses = new Losses();
   const embedded: [name: string, content: CfbSource][] = [];
-  const { stream, storages } = writeStream(workbook, losses, lock?.header, (data, program) => {
+  const { stream, storages, pivotStreams } = writeStream(workbook, losses, lock?.header, (data, program) => {
     embedded.push([`MBD${(embedded.length + 1).toString(16).toUpperCase().padStart(8, '0')}`, writeEmbedded(data, program)]);
     return embedded.length;
   });
@@ -41,16 +43,21 @@ export function writeWorkbook(workbook: Workbook, { password, onWarning }: Write
   if (onWarning) losses.tell(onWarning);
   const properties = lock ? writeHiddenProperties(workbook.properties, HIDDEN_PROPERTIES, lock.cipher)
     : writeOleProperties(workbook.properties);
+  const seal = (data: Uint8Array): Uint8Array => (lock ? sealWorkbook(data, lock.cipher) : data);
+  const pivots = pivotStreams.map(([name, data]) => [name, seal(data)] as const);
   return writeCfb({
     clsid: EXCEL,
-    entries: [['Workbook', lock ? sealWorkbook(stream, lock.cipher) : stream], ...embedded, ...storages, ...properties],
+    entries: [
+      ['Workbook', seal(stream)], ...embedded, ...storages, ...properties,
+      ...(pivots.length ? [[STORAGE[8], { entries: pivots }] as const] : []),
+    ],
   });
 }
 
 // `encryption` says how the stream is going to be encrypted.
 function writeStream(
   workbook: Workbook, losses: Losses, encryption: Uint8Array | undefined, embed: SheetTarget['embed'],
-): { readonly stream: Uint8Array; readonly storages: CfbSource['entries'] } {
+): { readonly stream: Uint8Array; readonly storages: CfbSource['entries']; readonly pivotStreams: PivotStreams } {
   const { sheets, activeSheet = 0, calculation, protection } = workbook;
   const palette = new Palette(workbook), styles = new StyleTable(workbook, palette, losses), strings = new StringTable();
   const links = new LinkTable(workbook, sheets, losses);
@@ -59,22 +66,23 @@ function writeStream(
   const body = new RecordWriter(), places: SheetTarget['places'] = [], starts: number[] = [];
   const lost = (): void => losses.add('pictures');
   const pictures = new ArtPictureStore(workbook.media, lost), numbers = new ArtNumbers();
-  const kept = new Kept(workbook, (code) => styles.code(code)), headerPictures = new HeaderPictureWriter(workbook.media, lost);
+  const kept = new Kept(workbook), pivots = new PivotWriter(workbook, { kept, styles, links, losses });
+  const headerPictures = new HeaderPictureWriter(workbook.media, lost);
   const target: SheetTarget = {
     records: body, styles, strings, links, losses, palette, workbook, places, tableNumber: (table) => tables.get(table) ?? 0,
-    art: { pictures, numbers }, kept, headerPictures, embed,
+    art: { pictures, numbers }, kept, pivots, headerPictures, embed,
     chart: (chart, frame, sheet) => writeChartStream(target, chart, frame, sheet),
   };
   sheets.forEach((sheet, i) => {
     starts.push(body.out.length);
     losses.where = sheet.name;
-    countLosses(losses, sheet, workbook.kept?.format);
+    countLosses(losses, sheet);
     writeSheet(target, sheet, i);
   });
   losses.where = undefined;
 
   // The names may still ask for fonts, colors and other sheets, so their records are made before the lists of those
-  const names = new RecordWriter();
+  const caches = pivots.writeCaches(), names = new RecordWriter();
   links.write(names);
 
   const records = new RecordWriter(), { out } = records;
@@ -111,7 +119,7 @@ function writeStream(
   records.value(RECORD.BookBool, 0);
   styles.write(records);
   palette.write(records);
-  kept.write(records, 'caches');
+  out.bytes(caches.records);
   kept.write(records, 'bookViews');
   records.value(RECORD.UsesELFs, 0);
   const sheetNames = shortNames(sheets.map(({ name }) => name));
@@ -138,7 +146,7 @@ function writeStream(
   const base = out.length, all = body.out;
   sheetPlaces.forEach((at, i) => out.setU32(at, base + starts[i]!));
   for (const [at, position] of places) all.setU32(at, position + base);
-  return { stream: out.bytes(all.done).done, storages: kept.storages };
+  return { stream: out.bytes(all.done).done, storages: kept.storages, pivotStreams: caches.streams };
 }
 
 // Names of sheets as Excel takes them, each still another. Formulas go by the number of the sheet.

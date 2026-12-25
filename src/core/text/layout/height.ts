@@ -1,7 +1,7 @@
 // How high a line is and where its baseline goes. The applications agree on the idea, the largest ascent and descent of
 // what is in the line, and differ in the rest.
 import type { FontMetrics } from '../../fonts/fonts.ts';
-import type { LayoutParagraph } from '../layout.ts';
+import type { LayoutParagraph, LineCompatibility } from '../layout.ts';
 
 export interface Extent {
   readonly ascent: number;
@@ -22,12 +22,12 @@ const SLIDES_LINE = 1.2;
 
 // The room a font asks for above and below the baseline.
 export function fontExtent({ ascent, descent, lineGap, wordGap = lineGap, size }: FontMetrics,
-  mode: 'word' | 'slides' | 'cells' = 'word'): Extent {
+  mode: NonNullable<LineCompatibility['lineHeight']> = 'word'): Extent {
   if (mode === 'slides' && size !== undefined && ascent + descent > 0) {
     const share = (SLIDES_LINE * size) / (ascent + descent);
     return { ascent: ascent * share, descent: descent * share };
   }
-  return mode === 'cells' ? { ascent, descent } : { ascent: ascent + (mode === 'word' ? wordGap : lineGap), descent };
+  return mode === 'cells' || mode === 'solid' ? { ascent, descent } : { ascent: ascent + (mode === 'word' ? wordGap : lineGap), descent };
 }
 
 // `text` is how high the text alone is: multiples of the line height do not enlarge the objects in a line.

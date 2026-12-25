@@ -2,7 +2,7 @@
 import { applyAll, chain, type Op } from '../../core/document/op.ts';
 import { MAX_COLUMNS, MAX_ROWS, type CellRange, type GridEdit } from '../grid.ts';
 import type { Cell, ColumnInfo, RowInfo, Sheet, Workbook } from '../model.ts';
-import { contains, intersection, parseRange, parseRanges, rangesName } from '../refs.ts';
+import { contains, intersection, parseRange, parseRanges, rangeName, rangesName } from '../refs.ts';
 import { shiftReferences, type SheetEdit } from '../shift.ts';
 import {
   wholesIn, heightOf, nothing, putCells, select, selected, widthOf, type CellChange, type SheetCommand, type SheetSelection,
@@ -10,6 +10,7 @@ import {
 import { meets, unmerge } from './attached.ts';
 import { limitOf, linesIn, linesOf, wholeLines, type Axis, type Lines } from './lines.ts';
 import { calculatedCells, headerCells, setTableRange, tablesOf } from './table-cells.ts';
+import { seen } from './visible.ts';
 
 // ---- whole rows and columns ----
 
@@ -39,17 +40,20 @@ export function insertLines(workbook: Workbook, selection: SheetSelection, axis:
 
 function insertAt(workbook: Workbook, index: number, axis: Axis, at: number, count: number): Op[] {
   const edit = { insert: axis, at, count } as const, sheet = workbook.sheets[index]!, ops = structural(workbook, index, edit);
-  if (at > 0) ops.push(...likeBefore(index, applyAll(workbook, ops).sheets[index]!, axis, at, count));
-  // What is merged from the first to the last row or column stays so, but its content has moved: now it begins there.
-  else sheet.merges?.forEach((merge, i) => {
-    const range = parseRange(merge)!, [first, last] = linesOf(axis, range), end = limitOf(axis) - 1;
-    if (first > 0 || last < end) return;
-    const now = axis === 'rows' ? { ...range, top: count } : { ...range, left: count };
-    ops.push({ path: ['sheets', index, 'merges', i], set: rangeName(now) });
-  });
+  ops.push(...(at > 0
+    ? likeBefore(index, applyAll(workbook, ops).sheets[index]!, axis, at, count)
+    : wholeMerges(index, sheet, axis, count)));
   const rows = axis === 'rows' ? { top: at, bottom: at + count - 1 } : NO_ROWS;
   return [...ops, ...inTables(applyAll(workbook, ops), index, sheet, rows)];
 }
+
+// What is merged from the first to the last row or column still is after some came before the first, but its content has
+// moved: now it begins there.
+const wholeMerges = (index: number, { merges = [] }: Sheet, axis: Axis, count: number): Op[] => merges.flatMap((merge, i) => {
+  const range = parseRange(merge), [first, last] = range ? linesOf(axis, range) : [1, 0];
+  if (!range || first > 0 || last < limitOf(axis) - 1) return [];
+  return [{ path: ['sheets', index, 'merges', i], set: rangeName({ ...range, [axis === 'rows' ? 'top' : 'left']: count }) }];
+});
 
 const NO_ROWS = { top: -1, bottom: -2 };
 
@@ -93,16 +97,22 @@ function inTables(workbook: Workbook, index: number, before: Sheet, { top, botto
 }
 
 export function deleteLines(workbook: Workbook, selection: SheetSelection, axis: Axis): SheetCommand {
-  const { index, sheet, ranges } = selected(workbook, selection), lines = linesIn(axis, ranges);
+  const { index, sheet, ranges } = (axis === 'rows' ? seen : selected)(workbook, selection), lines = linesIn(axis, ranges);
   const isCut = wholesIn(sheet).some((area) => lines.some(([first, last]) => {
     const [from, to] = linesOf(axis, area);
     return first <= to && last >= from && (first > from || last < to);
   }));
   if (isCut) return nothing(selection);
   const { ops } = chain(workbook, selection,
-    ...lines.toReversed().map(([first, last]) => (book: Workbook) => ({
-      ops: structural(book, index, { delete: axis, at: first, count: last - first + 1 }), selection,
-    })),
+    () => ({
+      ops: [
+        ...lines.toReversed().map(([first, last]): Op => (
+          { path: ['sheets', index, 'grid'], edit: { delete: axis, at: first, count: last - first + 1 } satisfies GridEdit }
+        )),
+        ...shiftReferences(workbook, sheet.id, { delete: axis, lines }),
+      ],
+      selection,
+    }),
     (book) => ({ ops: withRows(book, index), selection }));
   const [first] = lines[0]!;
   return {

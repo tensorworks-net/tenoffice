@@ -6,14 +6,15 @@ import { mergeCharacter, mergeParagraph } from '../list-style.ts';
 import type { Line, ListStyle, TextField, TextMath } from '../model.ts';
 import { themeFace, type ThemeFont } from '../theme.ts';
 import type { EquationsSet } from '../../math/in-text.ts';
+import { isSymbolFont } from '../../fonts/symbols.ts';
 import { equationLetters } from '../../math/letters.ts';
 import { solid, type Paint, type Rect } from '../../paint/scene.ts';
 import type { BlockParagraph, LayoutInline, LayoutLabel, LayoutParagraph, TextStyle } from '../../text/layout.ts';
 import type { Bullet, CharacterProps, FontNames, ParagraphProps } from '../../text/properties.ts';
 import { graphemes } from '../../text/layout/characters.ts';
-import { isParagraph, type Embed, type Paragraph, type RichText } from '../../text/text.ts';
+import { isParagraph, OPTIONAL_HYPHEN, type Embed, type Paragraph, type RichText } from '../../text/text.ts';
 import { innerEffects, outerEffects } from './effects.ts';
-import type { DrawingEnvironment } from './environment.ts';
+import type { DrawingEnvironment, PaintEnvironment } from './environment.ts';
 import { fillPaint } from './fill.ts';
 import { lineStroke } from './line.ts';
 import { bulletNumber } from './numbering.ts';
@@ -41,8 +42,8 @@ export function shapeParagraphs({ blocks }: RichText, options: ParagraphOptions,
     const inherited = cascadeCharacter(options.styles, level);
     const style = (own: CharacterProps | undefined): TextStyle => textStyle(mergeCharacter(inherited, own), options.box, environment);
     const content = paragraph.content.map((inline): LayoutInline => {
-      const look = style(inline.props);
-      return inline.embed ? embedInline(inline.embed, look, options) : { text: inline.text ?? '', style: directed(look, inline.text ?? '') };
+      const look = style(inline.props), text = props.lineHeight === 'fonts' ? inline.text ?? '' : inline.text?.replaceAll(OPTIONAL_HYPHEN, '-') ?? ''; // which PowerPoint shows wherever it stands
+      return inline.embed ? embedInline(inline.embed, look, options) : { text, style: directed(look, text) };
     });
     const { inlines, alone = false } = withEquations(content, props, style, options, environment);
     const mark = style(paragraph.mark), label = labelOf(props, level, paragraph, inlines[0]?.style ?? mark, count, environment);
@@ -73,23 +74,18 @@ export function cascadeParagraph(styles: readonly (ListStyle | undefined)[], lev
 
 export function textStyle(props: CharacterProps, box: Rect | undefined, environment: DrawingEnvironment): TextStyle {
   const { colors, theme } = environment, color = (value: Color): Paint => solid(resolveColor(value, colors));
-  const size = props.size ?? DEFAULT_SIZE, around = box ?? { x: 0, y: 0, width: 1, height: 1 };
-  const { fill: filled } = props, own = filled && (filled.type === 'none' ? solid([0, 0, 0, 0]) : fillPaint(filled, around, environment));
-  const fill = own ?? color(props.link && props.link.color !== 'text' ? { theme: 'hlink' } : props.color ?? DEFAULT_COLOR);
+  const size = props.size ?? DEFAULT_SIZE;
+  const outline = props.outline === true ? { fill: { type: 'solid', color: props.color ?? DEFAULT_COLOR } } as const satisfies Line : props.outline;
+  const { fill: own, ...look } = letterLook({ ...props, outline }, box, environment), fill = own ?? color(props.link && props.link.color !== 'text' ? { theme: 'hlink' } : props.color ?? DEFAULT_COLOR);
   const raised = props.baseline ?? (props.script === 'super' ? 0.3 : props.script === 'sub' ? -0.25 : 0);
   const underline = props.underline ?? (props.link ? 'single' : 'none');
-  const outline = props.outline === true ? { fill: { type: 'solid', color: props.color ?? DEFAULT_COLOR } } as const satisfies Line : props.outline;
-  const stroke = outline && lineStroke(outline, environment, around);
-  const effects = props.effects && ((place: Rect) => [...innerEffects(props.effects!, place, environment), ...outerEffects(props.effects!, place, environment)]);
   return {
-    font: themeFonts({ ...FONTS, ...props.font }, theme, props.language), size, fill,
+    font: themeFonts({ ...FONTS, ...props.font }, theme, props.language), size, fill, ...look,
     ...(props.sizeComplex !== undefined && { sizeComplex: props.sizeComplex }),
     ...(props.bold && { bold: true }),
     ...(props.italic && { italic: true }),
     ...(props.boldComplex !== undefined && { boldComplex: props.boldComplex }),
     ...(props.italicComplex !== undefined && { italicComplex: props.italicComplex }),
-    ...(own && filled?.type === 'gradient' && { fillAt: (place: Rect) => fillPaint(filled, place, environment) ?? own }),
-    ...(stroke && { stroke }),
     ...(underline !== 'none' && { underline: { style: underline, ...(props.underlineColor && { paint: color(props.underlineColor) }) } }),
     ...(props.strike && props.strike !== 'none' && { strike: props.strike }),
     ...(props.highlight && { background: color(props.highlight) }),
@@ -99,8 +95,20 @@ export function textStyle(props: CharacterProps, box: Rect | undefined, environm
     ...(props.kerning !== undefined && { kerning: props.kerning > 0 && size >= props.kerning }),
     ...(props.rtl !== undefined && { rtl: props.rtl }),
     ...(props.language && { language: props.language }),
-    ...(effects && { effects }),
     ...((props.link?.url ?? props.link?.anchor) !== undefined && { link: { ...(props.link!.url && { url: props.link!.url }), ...(props.link!.anchor && { anchor: props.link!.anchor }) } }),
+  };
+}
+
+// Letters that are filled, outlined and lit like a shape. Without a box a gradient has its place with `fillAt` only.
+export function letterLook(
+  { fill, outline, effects }: Pick<CharacterProps, 'fill' | 'effects'> & { readonly outline?: Line | undefined }, box: Rect | undefined, environment: PaintEnvironment,
+): Pick<TextStyle, 'fillAt' | 'stroke' | 'effects'> & { readonly fill?: Paint } {
+  const own = fill && (fill.type === 'none' ? solid([0, 0, 0, 0]) : fillPaint(fill, box ?? { x: 0, y: 0, width: 1, height: 1 }, environment));
+  const stroke = outline && lineStroke(outline, environment, box);
+  return {
+    ...(own && { fill: own }), ...(stroke && { stroke }),
+    ...(own && fill?.type === 'gradient' && { fillAt: (place: Rect) => fillPaint(fill, place, environment) ?? own }),
+    ...(effects && { effects: (place: Rect) => [...innerEffects(effects, place, environment), ...outerEffects(effects, place, environment)] }),
   };
 }
 
@@ -186,7 +194,8 @@ function labelOf(
   const { underline: _, strike: __, background: ___, link: ____, shift: _____, caps: ______, ...plain } = text;
   const style: TextStyle = {
     ...plain, size,
-    ...(bullet.font && { font: { ...themeFonts({ latin: bullet.font }, theme), symbol: bullet.font } }),
+    // Numbers do not show in a font of signs, where a digit is a picture: they are the text's, as in PowerPoint.
+    ...(bullet.font && !(bullet.type === 'number' && isSymbolFont(bullet.font)) && { font: { ...themeFonts({ latin: bullet.font }, theme), symbol: bullet.font } }),
     ...(bullet.color && bullet.color !== 'text' && { fill: solid(resolveColor(bullet.color, colors)) }),
   };
   if (bullet.type === 'picture') {

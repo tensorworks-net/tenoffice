@@ -3,8 +3,9 @@
 import type { DataValue } from '../../core/chart/model.ts';
 import { DocumentError, type ReadOptions } from '../../core/document/document.ts';
 import { readOdfProperties } from '../../core/document/odf-properties.ts';
+import { limit } from '../../core/limits.ts';
 import { parseAddress } from '../../core/odf/addresses.ts';
-import type { OdfInput } from '../../core/odf/context.ts';
+import { drawingIds, type OdfInput } from '../../core/odf/context.ts';
 import { readFonts } from '../../core/odf/fonts.ts';
 import { keepElement } from '../../core/odf/kept.ts';
 import { OdfMediaReader } from '../../core/odf/media.ts';
@@ -29,7 +30,7 @@ import { FormatReader, sheetColor } from './formats.ts';
 import { readNames, printNames } from './names.ts';
 import { PageReader } from './pages.ts';
 import { Places } from './places.ts';
-import { MOST_REPEATED, SheetReader, type SheetsInput } from './read-sheet.ts';
+import { SheetReader, type SheetsInput } from './read-sheet.ts';
 import { readSparklines } from './sparklines.ts';
 import { TextReader } from './texts.ts';
 import { readValidation } from './validations.ts';
@@ -66,7 +67,7 @@ class Rows implements OdfPieces {
   input(file: OdfFile, body: XmlElement): SheetsInput {
     if (!this.#input) {
       const styles = OdfStyles.read(file).content;
-      this.#input = { styles, formats: new FormatReader(styles), texts: new TextReader(styles), books: new Books(), date1904: isFrom1904(body), warn: this.#warn, budget: { cells: MOST_REPEATED } };
+      this.#input = { styles, formats: new FormatReader(styles), texts: new TextReader(styles), books: new Books(), date1904: isFrom1904(body), warn: this.#warn, budget: { cells: limit('repeated') } };
     }
     return this.#input;
   }
@@ -87,9 +88,8 @@ function readWorkbook(file: OdfFile, body: XmlElement, rows: Rows, warn: SheetsI
   const validations = new Map([...elements(child(body, 'table:content-validations'), 'table:content-validation')].map((element) => [element.attributes['table:name'] ?? '', element]));
   const tables = [...elements(body, 'table:table')], hasOwnConditions = tables.some((table) => child(table, 'calcext:conditional-formats'));
   const drawn: (() => void)[] = [];       // charts read cells of all sheets
-  let drawings = 0;
   const drawing: OdfInput = {
-    file, styles, media, warn, id: () => `drawing${++drawings}`, text: readShapeText, cells: (formula) => valuesOf(formula, sheets),
+    file, styles, media, warn, id: drawingIds(), text: readShapeText, cells: (formula) => valuesOf(formula, sheets),
   };
 
   for (const table of tables) {

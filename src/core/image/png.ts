@@ -4,7 +4,7 @@ import { entryOf, setEntry } from '../entries.ts';
 import { concat } from '../package/bytes.ts';
 import { crc32 } from '../package/checksum.ts';
 import { zlib } from '../package/deflate.ts';
-import { unzlib } from '../package/inflate.ts';
+import { unzlibSome } from '../package/inflate.ts';
 import { isPng, SIGNATURE } from './png-header.ts';
 import { checkSize, createRaster, pixelsOf, type Raster } from './raster.ts';
 import { Reader } from './reader.ts';
@@ -147,16 +147,20 @@ const PASSES = [[0, 0, 8, 8], [4, 0, 8, 8], [0, 4, 4, 8], [2, 0, 4, 4], [0, 2, 2
 export function decodePng(data: Uint8Array): Raster {
   const png = readPng(data);
   const { width, height, channels, depth, interlaced } = png;
-  const raster = createRaster(width, height);
-  const rows = unzlib(png.data);
-  let at = 0;
-  for (const [left, top, across, down] of interlaced ? PASSES : [[0, 0, 1, 1]] as const) {
+  const passes = (interlaced ? PASSES : [[0, 0, 1, 1]] as const).map(([left, top, across, down]) => {
     const columns = Math.ceil((width - left) / across), lines = Math.ceil((height - top) / down);
-    if (columns <= 0 || lines <= 0) continue;
-    const stride = Math.ceil((columns * channels * depth) / 8);
+    return { left, top, across, down, columns, lines, stride: Math.ceil((columns * channels * depth) / 8) };
+  }).filter(({ columns, lines }) => columns > 0 && lines > 0);
+  // If it is cut off, or damaged from somewhere on, the rows before that are shown, as browsers do.
+  const rows = unzlibSome(png.data, passes.reduce((sum, { stride, lines }) => sum + (stride + 1) * lines, 0));
+  if (!rows.length) throw new RangeError('A picture without pixels');
+  const raster = createRaster(width, height);
+  let at = 0;
+  for (const { left, top, across, down, columns, lines, stride } of passes) {
     unfilter(rows.subarray(at, at += (stride + 1) * lines), stride, Math.max(1, (channels * depth) >> 3));
     for (let line = 0; line < lines; line++) {
       const row = rows.subarray(at - (stride + 1) * (lines - line) + 1);
+      if (row.length < stride) break;
       paintRow(png, row, columns, raster.data, ((top + line * down) * width + left) * 4, across * 4);
     }
   }

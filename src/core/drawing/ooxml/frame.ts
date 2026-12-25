@@ -14,10 +14,10 @@ import { dataOf, openDiagram, readContent } from './diagram-data.ts';
 import { withTextColors } from './diagram-text.ts';
 import { readDrawings, writeDrawing, writeProperties, type Vocabulary } from './drawing.ts';
 import { leftover } from './extra.ts';
-import { readFill, readImageFill, writeImageFill } from './fill.ts';
+import { readImageFill, writeImageFill } from './fill.ts';
 import { readFrame, writeFrame } from './geometry.ts';
 import { ShapeIds } from './ids.ts';
-import { readLook, writeLook } from './look.ts';
+import { readBackdrop, readLook, writeLook } from './look.ts';
 import { inner, readProperties } from './properties.ts';
 import { readTable, writeTable } from './table.ts';
 import { bool, defined, localName, toLength, unlessEmpty } from './values.ts';
@@ -73,7 +73,7 @@ export function writeFrameDrawing(drawing: FrameDrawing, words: Vocabulary, cont
   if (drawing.type === 'diagram' && !drawing.parts.data) {
     const { shapes: children = [], parts: _, drawn: __, content: ___, background, ...rest } = drawing;
     const box = { ...(rest.frame ?? NO_FRAME), x: 0, y: 0 };
-    return writeDrawing({ ...rest, type: 'group', inner: box, children, ...(background?.fill && { fill: background.fill }) }, words, context);
+    return writeDrawing({ ...rest, type: 'group', inner: box, children, ...(background && { background }) }, words, context);
   }
   if (drawing.type === 'object' && (isControl(drawing) || !(drawing.data ?? drawing.url ?? drawing.program ?? drawing.extra))) {
     const { image = { type: 'image' }, icon: _, extra: __, ...rest } = drawing;
@@ -136,9 +136,8 @@ function readDiagram(element: XmlElement, id: string, context: ReadContext): Pic
   const names = new Map([...elements(tree, 'dsp:sp')].flatMap((shape) => { const own = child(shape, 'dsp:nvSpPr', 'dsp:cNvPr'), point = attribute(shape, 'modelId'); return own && point ? [[own, point] as const] : []; }));
   const shapes = drawing && readDrawings(tree && withTextColors(tree, { data, layout, colors }), { ...forPart(context, drawn!), ids: new ShapeIds(drawing, `${id}/`, names) });
   const inData = source === undefined ? context : forPart(context, source);
-  const fill = readFill(child(data, 'dgm:bg'), inData), whole = readLook(child(data, 'dgm:whole'), inData);
-  const background = defined<NonNullable<DiagramFrame['background']>>({ fill, line: whole.line, effects: whole.effects });
-  return defined({ parts: defined<DiagramFrame['parts']>(parts), shapes, content: data && readContent(data, inData), background: unlessEmpty(background) });
+  const background = data && readBackdrop(child(data, 'dgm:bg'), child(data, 'dgm:whole'), inData);
+  return defined({ parts: defined<DiagramFrame['parts']>(parts), shapes, content: data && readContent(data, inData), background: background && unlessEmpty(background) });
 }
 
 const lastNumber = (name: string): string => /(\d*)\.\w+$/.exec(name)?.[1] ?? '';
@@ -195,6 +194,7 @@ function readObject(element: XmlElement, context: ReadContext): Omit<ObjectFrame
   const { geometry: _, ...rest } = look;
   return defined<Omit<ObjectFrame, 'type' | 'id'>>({
     program: attribute(element, 'progId') || undefined,
+    label: attribute(element, 'name') || undefined,
     data: target.media,
     url: target.url,
     icon: bool(attribute(element, 'showAsIcon')) || undefined,
@@ -221,7 +221,7 @@ function writeObject(object: ObjectFrame, context: WriteContext): XmlElement {
   const embedded = object.data === undefined ? undefined : context.media.add(object.data);
   const type = embedded !== undefined && /openxmlformats|ms-(excel|word|powerpoint)\..*macroEnabled/.test(context.package.type(embedded)) ? 'package' : 'oleObject';
   const id = relateMedia(object.data, context, type) ?? relateUrl(object.url, context, 'oleObject');
-  return xml('p:oleObj', { name: '', showAsIcon: object.icon, 'r:id': id ?? '', imgW: toLength(frame.width), imgH: toLength(frame.height), progId: object.program },
+  return xml('p:oleObj', { name: object.label ?? '', showAsIcon: object.icon, 'r:id': id ?? '', imgW: toLength(frame.width), imgH: toLength(frame.height), progId: object.program },
     object.url !== undefined && object.data === undefined ? xml('p:link', { updateAutomatic: 1 }) : xml('p:embed'),
     object.image && xml('p:pic', null,
       xml('p:nvPicPr', null, xml('p:cNvPr', { id: 0, name: '' }), xml('p:cNvPicPr'), xml('p:nvPr')),

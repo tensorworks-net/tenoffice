@@ -57,6 +57,31 @@ test('an embedded document has its data, its program and its picture, and keeps 
   }
 });
 
+test('an embedded document that floats is in the text of its picture', () => {
+  const property = (name: string, value: string): string => `{\\sp{\\sn ${name}}{\\sv ${value}}}`, picture = `{\\pict\\picwgoal1440\\pichgoal720\\pngblip ${PNG}}`;
+  const object = `{\\object\\objemb\\objw1440\\objh720{\\*\\objclass Package}{\\*\\objdata ${hexOf(writeOle('Package', Uint8Array.of(1, 2, 3)))}}{\\result{${picture}}}}`;
+  const source = read(`{\\shp{\\*\\shpinst\\shpleft100\\shptop200\\shpright1540\\shpbottom920${property('shapeType', '75')}${property('pib', picture)}{\\shptxt \\pard ${object}}}}`);
+  for (const document of [source, readFile(write(source))]) {
+    const [{ drawing, anchor } = { drawing: undefined, anchor: undefined }] = drawingsIn(document);
+    expect(drawing).toMatchObject({ type: 'object', program: 'Package', frame: { width: 72, height: 36 }, image: { type: 'image' } });
+    expect(document.media[(drawing as ObjectFrame).data!]).toBeDefined();
+    expect(anchor).toMatchObject({ x: { offset: 5 }, y: { offset: 10 } });
+  }
+});
+
+test('a drawing that is aligned also says where that is', () => {
+  const property = (name: string, value: string): string => `{\\sp{\\sn ${name}}{\\sv ${value}}}`;
+  const document = read(`\\paperw12240\\paperh15840\\margl1440\\margr1440\\margt1440\\margb1440{\\shp{\\*\\shpinst\\shpleft0\\shptop200\\shpright1440\\shpbottom920\\shpbxmargin\\shpbypage${property('shapeType', '1')}${property('posh', '3')}${property('posv', '2')}}}a`);
+  const file = write(document), [{ anchor } = { anchor: undefined }] = drawingsIn(readFile(file));
+  expect(new TextDecoder().decode(file)).toMatch(/\\shpleft7920\\shptop7560\\shpright9360\\shpbottom8280/);
+  expect([anchor!.x, anchor!.y]).toEqual([{ relativeTo: 'margin', align: 'right' }, { relativeTo: 'page', align: 'center' }]);
+});
+
+test('the lines of a description stay lines', () => {
+  const document = read(`{\\*\\shppict{\\pict{\\*\\picprop{\\sp{\\sn wzDescription}{\\sv a\\'0db}}}\\picwgoal1440\\pichgoal720\\pngblip ${PNG}}}`);
+  for (const each of [document, readFile(write(document))]) expect(drawingsIn(each)[0]!.drawing.description).toMatch(/^a[\r\n]b$/);
+});
+
 test('an object that is linked has the place of its file', () => {
   const source = read(`{\\object\\objautlink{\\*\\objclass Excel.Sheet.8}{\\*\\objdata ${hexOf(writeOle('Excel.Sheet.8', undefined, 'C:\\a.xls'))}}{\\result{\\pict\\picwgoal1440\\pichgoal720\\pngblip ${PNG}}}}`);
   for (const document of [source, readFile(write(source))]) expect(drawingsIn(document)[0]!.drawing).toMatchObject({ type: 'object', program: 'Excel.Sheet.8', url: 'C:\\a.xls' });

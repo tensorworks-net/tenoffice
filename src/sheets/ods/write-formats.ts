@@ -120,7 +120,7 @@ export class FormatWriter {
     return { rgb: toHex([mix(0), mix(1), mix(2), 1]) };
   }
 
-  #align({ horizontal, vertical, wrap, shrink, rotation, indent, readingOrder }: CellAlign, cell: Record<string, string | undefined>, paragraph: Record<string, string | undefined>): void {
+  #align({ horizontal, vertical, wrap, shrink, rotation, indent, padding, readingOrder }: CellAlign, cell: Record<string, string | undefined>, paragraph: Record<string, string | undefined>): void {
     if (horizontal) {
       cell['style:text-align-source'] = horizontal === 'general' ? 'value-type' : 'fix';
       cell['style:repeat-content'] = horizontal === 'fill' ? 'true' : 'false';
@@ -137,6 +137,7 @@ export class FormatWriter {
     if (rotation === 'stacked') cell['style:direction'] = 'ttb';
     else if (rotation !== undefined) Object.assign(cell, { 'style:direction': 'ltr', 'style:rotation-angle': String(rotation < 0 ? rotation + 360 : rotation) });
     if (indent !== undefined) paragraph['fo:margin-left'] = toLength(indent * indentStep(this.#normal));
+    if (padding !== undefined) cell['fo:padding'] = toLength(padding);
     if (readingOrder) paragraph['style:writing-mode'] = readingOrder === 'context' ? 'page' : READING.write(readingOrder);
   }
 }

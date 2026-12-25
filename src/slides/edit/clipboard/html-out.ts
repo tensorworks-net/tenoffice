@@ -4,8 +4,9 @@ import { toBase64 } from '../../../core/base64.ts';
 import { resolveColor, toHex, type Color } from '../../../core/color.ts';
 import type { Drawing, DrawingTableCell, Fill, TableFrame } from '../../../core/drawing/model.ts';
 import { entryOf } from '../../../core/entries.ts';
-import { html, writeHtml } from '../../../core/html/write.ts';
+import { cssString, html, writeHtml } from '../../../core/html/write.ts';
 import { encodePng } from '../../../core/image/png.ts';
+import { safeLink } from '../../../core/links.ts';
 import type { XmlElement, XmlNode } from '../../../core/package/xml.ts';
 import { sceneBounds } from '../../../core/paint/bounds.ts';
 import { paintScene, type Context, type PaintOptions } from '../../../core/paint/canvas.ts';
@@ -36,7 +37,7 @@ function shapesPage(presentation: Presentation, slide: Slide, shapes: readonly D
 export const clipSvg = (clip: Clip, environment: SlideEnvironment, options: SvgOptions = {}): string[] =>
   clipPages(clip, environment).map((page, i) => toSvg(page, { href: hrefOf(clip.content), fonts: environment.fonts, idPrefix: `p${i}-`, ...options }));
 
-const hrefOf = ({ media }: Presentation) => (id: string): string => { const found = entryOf(media, id); return found ? `data:${found.type};base64,${toBase64(found.data)}` : id; };
+const hrefOf = ({ media }: Presentation) => (id: string): string | undefined => { const found = entryOf(media, id); return found && `data:${found.type};base64,${toBase64(found.data)}`; };
 
 // A page as PNG, transparent where there is nothing. Load the pictures on it before, with `loadImages(content.media, imagesIn(scene))`.
 export function pagePng({ width, height, scene }: Page, { scale = 2, createCanvas = (wide, high) => new OffscreenCanvas(wide, high), ...options }: PaintOptions & { readonly scale?: number } = {}): Uint8Array<ArrayBuffer> {
@@ -141,12 +142,12 @@ function spanOf(text: string, look: CharacterProps, sheet: Sheet): XmlNode {
   const { theme } = sheet, latin = look.font?.latin, family = latin?.startsWith('+mj') ? theme.major.latin : latin?.startsWith('+mn') ? theme.minor.latin : latin;
   const lines = [...(look.underline && look.underline !== 'none' ? ['underline'] : []), ...(look.strike && look.strike !== 'none' ? ['line-through'] : [])];
   const style = [
-    ...(family ? [`font-family:'${family.replace(/['\\;]/g, '')}'`] : []), ...(look.size ? [`font-size:${look.size}pt`] : []), ...(look.bold ? ['font-weight:bold'] : []), ...(look.italic ? ['font-style:italic'] : []),
+    ...(family ? [`font-family:${cssString(family)}`] : []), ...(look.size ? [`font-size:${look.size}pt`] : []), ...(look.bold ? ['font-weight:bold'] : []), ...(look.italic ? ['font-style:italic'] : []),
     ...(look.color ? [`color:${css(look.color, sheet)}`] : []), ...(look.highlight ? [`background-color:${css(look.highlight, sheet)}`] : []), ...(lines.length ? [`text-decoration:${lines.join(' ')}`] : []),
     ...(look.script === 'super' || look.script === 'sub' ? [`vertical-align:${look.script}`] : []),
   ].join(';');
   const pieces = text.split('\v').flatMap((piece, i): XmlNode[] => [...(i ? [html('br')] : []), ...(piece ? [piece] : [])]), span = html('span', style ? { style } : null, pieces), url = look.link?.url;
-  return url && !/^\s*(?:javascript|vbscript|data):/i.test(url) ? html('a', { href: url }, span) : span;
+  return url && safeLink(url) ? html('a', { href: url }, span) : span;
 }
 
 // ---- tables ----

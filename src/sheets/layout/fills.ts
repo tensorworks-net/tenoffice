@@ -22,7 +22,8 @@ export function fillPaintOf(fill: CellFill | undefined, colors: ColorContext): F
     if (fill.pattern === 'none') return undefined;
     const back = { ...colors, auto: [255, 255, 255, 1] as const };
     if (fill.pattern === 'solid') return solid(resolveColor(fill.color ?? { indexed: 64 }, colors));
-    return patternPaint(entryOf(PATTERNS, fill.pattern) ?? 'pct50', resolveColor(fill.color ?? { indexed: 64 }, colors), resolveColor(fill.background ?? { indexed: 65 }, back));
+    const front = resolveColor(fill.color ?? { indexed: 64 }, colors), behind = resolveColor(fill.background ?? { indexed: 65 }, back);
+    return patternPaint(entryOf(PATTERNS, fill.pattern) ?? 'pct50', front, behind);
   }
   const stops = fill.stops.map(({ at, color }) => ({ at, color: resolveColor(color, colors) })).sort((a, b) => a.at - b.at);
   if (stops.length < 2) return stops[0] && solid(stops[0].color);

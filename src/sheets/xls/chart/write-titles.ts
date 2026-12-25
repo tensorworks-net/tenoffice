@@ -1,5 +1,5 @@
 // Titles, labels and the legend as records: the opposite of titles.ts.
-import type { ChartData, ChartTitle, DataLabel, LabelLook, Legend, ManualLayout } from '../../../core/chart/model.ts';
+import type { ChartData, ChartTitle, DataLabel, LabelLook, Legend } from '../../../core/chart/model.ts';
 import type { CharacterProps } from '../../../core/text/properties.ts';
 import type { RichText } from '../../../core/text/text.ts';
 import type { Theme } from '../../../core/drawing/theme.ts';
@@ -8,11 +8,11 @@ import { future, type StyleTable } from '../write/styles.ts';
 import { fontOf, named, richString, withNames } from '../write/strings.ts';
 import { writeLong, writeShort } from '../../../core/ole/biff/text.ts';
 import { PARTS } from '../../../core/ole/chart/looks.ts';
-import { C } from '../../../core/ole/chart/records.ts';
+import { offsetsOf, type PlotSpace } from '../../../core/ole/chart/moves.ts';
+import { C, POINTS } from '../../../core/ole/chart/records.ts';
 import { LINKED } from '../../../core/ole/chart/read.ts';
 import {
-  AUTO_COLOR, AUTO_TEXT, CATEGORY_AXIS, DELETED, FREE, LABEL, LABEL_AND_PERCENT, PERCENT, POINTS, POSITIONS, SHOW_KEY, SHOW_VALUE,
-  SIDES, SIZES, TITLE, VALUE_AXIS,
+  AUTO_COLOR, AUTO_TEXT, DELETED, FREE, LABEL, LABEL_AND_PERCENT, PERCENT, POSITIONS, SHOW_KEY, SHOW_VALUE, SIDES, SIZES,
 } from '../../../core/ole/chart/titles.ts';
 import { rgbNumber, turnOf, writeFrame, writeLayout, writeNode, type LookTarget } from './write-looks.ts';
 
@@ -21,8 +21,7 @@ export interface TextTarget extends LookTarget {
   readonly theme: Theme;
   readonly font: CellFont;                 // of all text that does not say
   readonly size: { readonly width: number; readonly height: number }; // of the chart
-  // see core/ole/chart/titles.ts
-  readonly along?: { readonly width: number; readonly height: number; readonly isTurned: boolean } | undefined;
+  readonly space?: PlotSpace;              // which texts are moved by
   reference(data: ChartData | undefined): Uint8Array | undefined; // the tokens of its formula
 }
 
@@ -51,18 +50,6 @@ export const writeName = ({ records }: LookTarget, text: string): void => {
   if (text) records.record(C.SeriesText, (out) => writeShort(out.u16(0), text.slice(0, LONGEST)));
 };
 
-// How far a text was moved, as Pos has it: a title in parts of the chart, the others in thousandths of the axes.
-function moveOf(
-  layout: ManualLayout | undefined, link: number | undefined, { along }: TextTarget,
-): readonly [x: number, y: number] {
-  if (!layout || layout.xEdge || layout.yEdge) return [0, 0];
-  const { x = 0, y = 0 } = layout, up = link === POINTS ? -1 : 1;
-  if (link === TITLE) return [Math.round(x * PARTS), Math.round(y * PARTS)];
-  if (!along?.width || !along.height || (link !== POINTS && link !== VALUE_AXIS && link !== CATEGORY_AXIS)) return [0, 0];
-  const across = (x * 1000) / along.width, down = (y * 1000) / along.height;
-  return along.isTurned ? [Math.round(-down), Math.round(across * up)] : [Math.round(across), Math.round(-down * up)];
-}
-
 interface TextParts {
   readonly look: ChartTitle | DataLabel;
   readonly font: CellFont;
@@ -79,7 +66,7 @@ export function writeText(
 ): void {
   const { records, styles, theme } = target, { source, layout, body, paragraph, fill, line } = look, turn = turnOf(body);
   const color = font.color ?? BLACK;
-  const moved = moveOf(layout, link?.[0], target), isMoved = link?.[0] === POINTS && (moved[0] !== 0 || moved[1] !== 0);
+  const moved = offsetsOf(link?.[0] ?? 0, layout, target.space), isMoved = link?.[0] === POINTS && (moved[0] !== 0 || moved[1] !== 0);
   const across = paragraph?.align === 'right' ? 3 : paragraph?.align === 'left' ? 1 : 2;
   const cached = source?.values.find((value) => value !== null);
   const own = text && !source ? richString(withNames(text, theme), font, (one) => styles.font(one), LONGEST) : undefined;

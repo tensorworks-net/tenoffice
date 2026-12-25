@@ -46,7 +46,7 @@ export class RowReader {
 
   finish(): string | undefined {
     const { length } = this.#rows;
-    return length ? writeXml({ name: 'x:pivotCacheRecords', attributes: { count: String(length) }, children: this.#rows }, { prefix: 'x' })
-      : undefined;
+    const root = { name: 'x:pivotCacheRecords', attributes: { count: String(length) }, children: this.#rows };
+    return length ? writeXml(root, { prefix: 'x' }) : undefined;
   }
 }

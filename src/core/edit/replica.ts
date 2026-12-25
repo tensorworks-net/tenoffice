@@ -18,19 +18,17 @@ import { equal } from '../equal.ts';
 import { apply, get, type Op, type Path } from '../document/op.ts';
 import { applyDelta } from '../text/delta.ts';
 import { isRichText, richText, textLength, type RichText } from '../text/text.ts';
-import {
-  bornId, elementId, isPlainObject, opLength, parseId, propertyId,
-  type Change, type ChangeOp, type ObjectId, type Version,
-} from './change.ts';
-import { malformedOp, misfit, misfitOp, type Kind, type Past, type Refused } from './check.ts';
-import { LIST, TEXT, type Elements, type Piece, type Step } from './elements.ts';
+import { opLength, parseId, propertyId, type Change, type ChangeOp, type ObjectId, type Version } from './change.ts';
+import { isId, malformedOp, misfit, misfitOp, type Past, type Place, type Refused } from './check.ts';
+import { LIST, TEXT, type Piece, type Step } from './elements.ts';
 import type { Grids, Host, Location } from './grids.ts';
 import { History, type Applied } from './history.ts';
 import { Inbox } from './inbox.ts';
+import { Names } from './names.ts';
 import { BASE, type Id, type IdRange, type Sequence } from './sequence.ts';
 import {
   addEntry, elementOf, formatting, inForce, sequenceOf, slotOf, START, valueIn, whereShown,
-  type CellsOp, type DeleteOp, type Entry, type FormatOp, type Holder, type InsertOp, type ItemRun, type Mark,
+  type DeleteOp, type Entry, type FormatOp, type Holder, type InsertOp, type ItemRun, type Mark,
   type Order, type Register, type RunState, type SetOp, type SlotOp,
 } from './state.ts';
 import { translate, type Source } from './translate.ts';
@@ -40,6 +38,9 @@ export interface ReplicaOptions {
   // A number for the document that all start from. Changes that people make to another one, such as the same before its
   // history was shortened, are refused then.
   readonly epoch?: number;
+  // Whether a value may be put somewhere, for what an application cannot do without: a number where it needs a list is a
+  // good change to a replica. It may go by nothing but what it is given, or people will not refuse the same changes.
+  readonly fits?: (place: Place, value: unknown) => boolean;
   readonly grids?: (host: Host) => Grids;
 }
 
@@ -53,17 +54,20 @@ export class Replica<D> {
   readonly #orders = new Map<ObjectId, Order>();
   readonly #registers = new Map<ObjectId, Register>();
   readonly #behind = new Set<Order>();                          // the document does not show everything about these yet
+  readonly #names: Names;
   readonly #inbox: Inbox;
   readonly #past: Past = {
     history: () => this.#history,
-    kindOf: (object) => this.#kindOf(object),
-    isInText: (object) => this.#isInText(object),
+    kindOf: (object) => this.#names.kindOf(object),
+    isInText: (object) => this.#names.isInText(object),
     order: (object) => this.#order(object),
     misfitCells: (op) => this.#grids!.misfit(op),
+    placeOf: (object) => this.#names.placeOf(object),
+    fits: (place, value) => this.#options.fits?.(place, value) ?? true,
   };
   readonly #source: Source = {
     document: () => this.document,
-    identify: (path) => this.#identify(path),
+    identify: (path) => this.#names.identify(path),
     order: (object) => this.#order(object),
     grids: () => this.#grids,
   };
@@ -76,6 +80,9 @@ export class Replica<D> {
     this.client = this.#options.client ?? newClient();
     this.#origin = document;
     this.#root = { value: document };
+    this.#names = new Names({
+      root: this.#root, orders: this.#orders, registers: this.#registers, history: () => this.#history, grids: () => this.#grids,
+    });
     this.#history = new History(this.#options.epoch);
     this.#inbox = new Inbox(this.#options.epoch);
     this.#begin();
@@ -85,7 +92,7 @@ export class Replica<D> {
     this.#grids = this.#options.grids?.({
       order: (object) => this.#order(object),
       orderIfAny: (object) => this.#orders.get(object),
-      locate: (object) => this.#locate(object),
+      locate: (object) => this.#names.locate(object),
       apply: (location, op) => this.#apply(location, op),
     });
   }
@@ -127,12 +134,14 @@ export class Replica<D> {
 
   // A change in which nothing happened is not kept.
   #record(make: (perform: (op: ChangeOp) => void) => void): { change: Change; ops: Op[] } {
-    const history = this.#history, ops: ChangeOp[] = [], seq = history.known(this.client) + 1, start = history.endOf(this.client, seq - 1) + 1;
-    const change: Change = { client: this.client, seq, start, time: history.time + 1, after: history.newsFor(this.client), ops };
+    const history = this.#history, start = this.nextCounter, ops: ChangeOp[] = [];
+    const change: Change = {
+      client: this.client, seq: history.known(this.client) + 1, start, time: history.time + 1, after: history.newsFor(this.client), ops,
+    };
     let applied: Applied | undefined, counter = start;
     make((op) => {
       // Nobody else would take it, nor anything that is done after it.
-      if (malformedOp(op)) throw new TypeError(`This cannot be sent to others: ${Object.keys(op).join(', ')} of ${'object' in op ? op.object : 'a change'}`);
+      if (malformedOp(op)) throw new TypeError(`${'object' in op ? op.object : 'Undoing'} would get something that cannot be sent to others`);
       const reason = misfitOp(op, counter, change, this.#past);
       if (reason) throw new TypeError(reason);
       applied ??= history.add(change);
@@ -202,7 +211,6 @@ export class Replica<D> {
     }
   }
 
-
   #take(change: Change): void {
     const applied = this.#history.add(change), starts = this.#history.startsOf(change);
     for (const [i, op] of change.ops.entries()) {
@@ -210,27 +218,6 @@ export class Replica<D> {
       if (reason) throw new TypeError(reason);
       this.#perform(applied, [change.client, starts[i]!], op);
     }
-  }
-
-  #kindOf(object: ObjectId): Kind | undefined {
-    const order = this.#orders.get(object), parsed = parseId(object), location = this.#locateIfKnown(object);
-    if (order) return order.elements === TEXT ? 'text' : order.elements === LIST ? 'list' : 'rows';
-    if (!location) return undefined;
-    const value = get(location.holder.value, location.path);
-    if (isRichText(value)) return 'text';
-    if (Array.isArray(value)) return 'list';
-    if (isPlainObject(value)) return 'object';
-    if (value !== undefined && typeof value !== 'function') return typeof value === 'object' && !(value instanceof Uint8Array) && this.#grids ? 'grid' : 'value';
-    // What is not there may come: a list in a property that is absent, or the rows of a grid.
-    const around = parsed.type === 'property' ? this.#kindOf(parsed.object) : undefined;
-    if (around === 'grid' && parsed.type === 'property') return this.#grids!.axis(parsed.object, parsed.key) && 'rows';
-    return around === 'object' || around === 'text' ? 'nothing' : undefined;
-  }
-
-  #isInText(object: ObjectId): boolean {
-    const parsed = parseId(object);
-    if (parsed.type === 'element') return this.#kindOf(parsed.object) === 'text';
-    return parsed.type === 'born' && 'write' in this.#history.opOf(parsed.id);
   }
 
   // Whether changes have come that build on others that have not.
@@ -248,21 +235,22 @@ export class Replica<D> {
   // Remembers a place, to find it again after changes, here or in someone else's copy. One in text is remembered by the
   // character before it, or after it with side 1.
   anchor({ path, offset }: PlaceIn, side: -1 | 1 = -1): Anchor {
-    const object = this.#identify(path);
+    const object = this.#names.identify(path);
     if (offset === undefined) return { object };
     const index = side < 0 ? offset - 1 : offset;
     if (index < 0 || index >= textLength(get(this.document, path) as RichText)) return { object, element: null, side };
     return { object, element: this.#orders.get(object)?.sequence.idAt(index) ?? [BASE, index], side };
   }
 
-  // Where it is now. Undefined if it is in something that has been deleted, or has not come yet. Text deleted around it
-  // closes up.
+  // Where it is now. Undefined if it is in something that has been deleted, or has not come yet, or if whoever sent it sent
+  // nonsense. Text deleted around it closes up.
   place({ object, element, side = -1 }: Anchor): PlaceIn | undefined {
     const path = this.find(object);
     if (!path || element === undefined) return path && { path };
     const text = get(this.document, path);
     if (!isRichText(text)) return undefined;
     if (!element) return { path, offset: side < 0 ? 0 : textLength(text) };
+    if (!isId(element)) return undefined;
     const sequence = this.#orders.get(object)?.sequence, [client, counter] = element;
     if (!sequence) return client === BASE && counter < textLength(text) ? { path, offset: counter + (side < 0 ? 1 : 0) } : undefined;
     if (!sequence.has([client, counter, 1])) return undefined;
@@ -272,12 +260,12 @@ export class Replica<D> {
 
   // The name of what is at a path, for those who keep something about it, and the other way around.
   identify(path: Path): ObjectId {
-    return this.#identify(path);
+    return this.#names.identify(path);
   }
 
   // Undefined if it is not in the document now.
   find(object: ObjectId): Path | undefined {
-    const location = this.#locateIfKnown(object);
+    const location = this.#names.locateIfKnown(object);
     return location?.holder === this.#root ? location.path : undefined;
   }
 
@@ -302,85 +290,16 @@ export class Replica<D> {
     return this.#orders.get(object)?.sequence;
   }
 
-  // ---- from places to identities ----
-
-  #identify(path: Path): ObjectId {
-    let id: ObjectId = '';
-    let value: unknown = this.document;
-    for (const key of path) {
-      if (typeof key === 'number' && (Array.isArray(value) || isRichText(value))) id = this.#elementAt(id, key);
-      else {
-        id = propertyId(id, String(key));
-        const current = this.#registers.get(id)?.current;
-        if (current?.by) id = bornId(current.id);
-      }
-      value = get(value, [key]);
-    }
-    return id;
-  }
-
-  #elementAt(object: ObjectId, index: number): ObjectId {
-    const order = this.#orders.get(object);
-    if (!order) return elementId(object, [BASE, index]);
-    const { run, offset } = order.sequence.at(index), { client, counter } = elementOf(run);
-    return elementId(object, [client, counter + offset]);
-  }
-
-  // ---- from identities to places ----
-
-  #locate(id: ObjectId): Location {
-    const parsed = parseId(id);
-    if (parsed.type === 'document') return { holder: this.#root, path: [] };
-    if (parsed.type === 'property') {
-      const register = this.#registers.get(id);
-      return register
-        ? this.#locateEntry(parsed.object, parsed.key, register, register.entries[0]!)
-        : this.#inside(parsed.object, parsed.key);
-    }
-    if (parsed.type === 'element') return this.#locateElement(parsed.object, [BASE, parsed.index]);
-    const op = this.#history.opOf(parsed.id);
-    if ('key' in op) {
-      const register = this.#registers.get(propertyId(op.object, op.key))!;
-      return this.#locateEntry(op.object, op.key, register, register.entries.find(({ id: [client, counter] }) => client === parsed.id[0] && counter === parsed.id[1])!);
-    }
-    if ('insert' in op || 'write' in op) return this.#locateElement(op.object, parsed.id);
-    throw new TypeError(`${id} is not a value`);
-  }
-
-  #locateEntry(object: ObjectId, key: string, register: Register, entry: Entry): Location {
-    return entry === register.current ? this.#inside(object, key) : { holder: entry, path: [] };
-  }
-
-  #locateElement(object: ObjectId, element: Id): Location {
-    const order = this.#orders.get(object);
-    if (!order) return this.#inside(object, element[1]);
-    const { run, offset } = order.sequence.find(element), shown = whereShown(run);
-    return shown ? this.#inside(object, order.sequence.indexOf(shown) + offset) : { holder: run, path: [offset] };
-  }
-
-  #inside(object: ObjectId, key: string | number): Location {
-    const { holder, path } = this.#locate(object);
-    return { holder, path: [...path, key] };
-  }
-
-  // What a stranger names may be nothing at all.
-  #locateIfKnown(object: ObjectId): Location | undefined {
-    try {
-      return this.#locate(object);
-    } catch {
-      return undefined;
-    }
-  }
-
   // The elements of a list or text, or the rows or columns of a grid, from the first time something happens to them.
   #order(object: ObjectId): Order {
     let order = this.#orders.get(object);
     if (!order) {
       const parsed = parseId(object);
       const axis = parsed.type === 'property' ? this.#grids?.axis(parsed.object, parsed.key) : undefined;
-      const { holder, path } = this.#locate(axis && parsed.type === 'property' ? parsed.object : object);
+      const { holder, path } = this.#names.locate(axis && parsed.type === 'property' ? parsed.object : object);
       const value = get(holder.value, path);
-      const elements = axis ?? (isRichText(value) ? TEXT : Array.isArray(value) || value === undefined ? LIST : undefined);
+      const isList = Array.isArray(value) || (value === undefined && this.#names.kindOf(object) === 'nothing');
+      const elements = axis ?? (isRichText(value) ? TEXT : isList ? LIST : undefined);
       if (!elements) throw new TypeError(`${object} is neither a list nor text`);
       order = {
         owner: axis && parsed.type === 'property' ? parsed.object : object,
@@ -430,7 +349,7 @@ export class Replica<D> {
   #settle(object: ObjectId, key: string, register: Register): void {
     const winner = inForce(register.entries);
     if (winner === register.current) return;
-    const location = this.#locate(object);
+    const location = this.#names.locate(object);
     register.current.value = get(location.holder.value, [...location.path, key]);
     register.current = winner;
     this.#apply(location, { path: [key], set: winner.value });
@@ -529,7 +448,7 @@ export class Replica<D> {
   }
 
   #contentOf({ owner, sequence, elements }: Order, run: ItemRun): unknown {
-    const { holder, path } = this.#locate(owner), at = sequence.indexOf(run);
+    const { holder, path } = this.#names.locate(owner), at = sequence.indexOf(run);
     return elements.slice(get(holder.value, path), at, at + run.length);
   }
 
@@ -578,7 +497,7 @@ export class Replica<D> {
 
   #updateOrder(order: Order): void {
     const { owner, sequence, elements, moved, wasAbsent } = order;
-    const location = this.#locate(owner);
+    const location = this.#names.locate(owner);
     for (const run of moved) this.#updateSlot(location, sequence, run);
     moved.clear();
     const outside = elements.limit === undefined ? undefined : this.#outside(sequence, elements.limit);

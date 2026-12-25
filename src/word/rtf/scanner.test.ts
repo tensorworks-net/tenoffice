@@ -28,6 +28,14 @@ test('what is damaged still ends', () => {
   expect(tokens(`\\${'a'.repeat(100)}`).length).toBeGreaterThan(1);
 });
 
+test('a parameter has no more than 32 bits, however long it is', () => {
+  const scanner = scan(`\\li${'9'.repeat(400)}\\li-${'9'.repeat(40)}`);
+  scanner.next();
+  expect(scanner.value).toBe(0xffffffff);
+  scanner.next();
+  expect(scanner.value).toBe(-0xffffffff);
+});
+
 test('a group is skipped with the groups and data in it', () => {
   const scanner = scan('{\\*\\x {a\\}b}\\bin3 }}}c}d');
   scanner.next();

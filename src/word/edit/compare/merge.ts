@@ -5,7 +5,7 @@ import { entryOf } from '../../../core/entries.ts';
 import { applyDelta } from '../../../core/text/delta.ts';
 import { isMarker, omit, type Insertion } from '../../../core/text/edit/index.ts';
 import type { CharacterProps, ParagraphProps, Revision } from '../../../core/text/properties.ts';
-import { isRichText, type Embed, type Paragraph, type RichText } from '../../../core/text/text.ts';
+import { isParagraph, isRichText, type Embed, type Paragraph, type RichText } from '../../../core/text/text.ts';
 import { equal } from '../../../core/equal.ts';
 import { sectionOf, type Table } from '../../model.ts';
 import { isInLine, match, partners } from './match.ts';
@@ -37,12 +37,21 @@ export function mergeTexts(merger: Merger, a: RichText, b: RichText): RichText {
 export function mergeAll(merger: Merger, a: RichText, b: RichText): RichText {
   const { tokenizer, revision: inserted, revision: deleted } = merger, before = tokenizer.read(a), after = tokenizer.read(b);
   const found = match(before, after, tokenizer, (a, b) => tableLikeness(a, b, tokenizer)), out = new Output(merger);
-  // A control around paragraphs of which nothing stays goes with them; of the others there is no telling that they went.
+  // A control around paragraphs of which nothing stays goes with them; of the others, and of XML between paragraphs that nobody
+  // here understands, there is no telling that they went.
   const pairs = partners(before.all), others = partners(after.all), isGone = (i: number): boolean => {
     const [from, to] = [i, pairs.get(i) ?? i].sort((a, b) => a - b);
     return found.subarray(from, to! + 1).every((j) => j < 0);
   };
   let i = 0, j = 0;
+  const go = (end: number): void => {
+    for (; i < end; i++) {
+      const token = before.all[i]!;
+      token.places.forEach(out.place);
+      if (token.block && token.block.type !== 'table' && !(pairs.has(i) && isGone(i))) continue;
+      out.gone(token, deleted);
+    }
+  };
   const come = (end: number): void => {
     for (; j < end; j++) {
       after.all[j]!.places.forEach(out.place);
@@ -60,19 +69,21 @@ export function mergeAll(merger: Merger, a: RichText, b: RichText): RichText {
       for (let k = j; k < end; k++) if (after.all[k]!.inline) end = Math.max(end, (others.get(k) ?? -1) + 1);
       come(end);
     }
-    for (; i < before.all.length && found[i]! < 0; i++) {
-      const token = before.all[i]!;
-      token.places.forEach(out.place);
-      if (token.block?.type !== 'table' && token.block && !isGone(i)) continue;
-      out.gone(token, deleted);
+    // The beginning of a paragraph whose end stays goes after what is put between paragraphs, or it would have no end there.
+    const ended = before.all.slice(i, rest).findLastIndex((token) => !isInLine(token)) + i + 1, between = after.all.slice(j, same).findLastIndex(({ block }) => block) + j + 1;
+    if (ended > i && between > j) {
+      go(ended);
+      come(between);
     }
+    go(rest);
     come(same);
     if (i === before.all.length) break;
     [...before.all[i]!.places, ...after.all[j]!.places].forEach(out.place);
     out.both(before.all[i++]!, after.all[j++]!);
   }
   [...before.last, ...after.last].forEach(out.place);
-  return out.text();
+  const last = b.blocks.at(-1);
+  return out.text(isParagraph(last) && last.open);
 }
 
 // The same object with other texts in it.
@@ -96,7 +107,11 @@ class Output {
     this.#merger = merger;
   }
 
-  text = (): RichText => applyDelta({ blocks: [] }, this.#items);
+  // The code of a field is a piece of a line, which has no end.
+  text(isOpen = false): RichText {
+    const end = isOpen ? this.#items.findLastIndex(({ insert }) => insert === '\n') : -1;
+    return applyDelta({ blocks: [] }, end < 0 ? this.#items : this.#items.toSpliced(end, 1));
+  }
 
   place = (embed: Embed): void => {
     if (embed.block) this.#between(embed);

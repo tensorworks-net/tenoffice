@@ -66,7 +66,7 @@ const OTHER_NAME = 0x39, REF_3D = 0x3a, REF_ERROR_3D = 0x3c;
 const AREA = 1;                            // added to a reference's token if it is to more than a cell
 const CLASS: Readonly<Record<TokenClass, number>> = { R: 0, V: 0x20, A: 0x40 };
 const SEMI = 0x01, IF_JUMP = 0x02, CHOICES = 0x04, GOTO = 0x08, ONE_SUM = 0x10, SPACE = 0x40;
-const GOTO_SIZE = 4, CALL_SIZE = 4;
+const CALL_SIZE = 4;
 
 // The white space behind an expression is that behind the last thing in it.
 const behind = (node: Node | undefined): string | undefined =>

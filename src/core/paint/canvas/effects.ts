@@ -6,7 +6,7 @@ import { effectBounds, transformRect } from '../bounds.ts';
 import { type Effect, IDENTITY, invertMatrix, type Matrix, multiply, type Rect, translation } from '../scene.ts';
 import { contextOf, type Layer, newLayer, scaled } from './layer.ts';
 import { type Context, matrixOf, type Painter, scaleOf } from './painter.ts';
-import { cssColor } from './style.ts';
+import { cssColor, styleOf } from './style.ts';
 
 type EffectOf<T extends Effect['type']> = Extract<Effect, { type: T }>;
 
@@ -103,11 +103,9 @@ function drawReflection(painter: Painter, layer: Layer, content: Rect, effect: E
   faded.context.drawImage(canvas, x, y, canvas.width / scale, canvas.height / scale);
   faded.context.globalCompositeOperation = 'destination-in';
   faded.context.transform(...matrix);
-  const bottom = content.y + content.height;
-  const gradient = faded.context.createLinearGradient(0, bottom - effect.from * content.height, 0, bottom - effect.to * content.height);
-  gradient.addColorStop(0, `rgba(0, 0, 0, ${effect.startOpacity})`);
-  gradient.addColorStop(1, `rgba(0, 0, 0, ${effect.endOpacity})`);
-  faded.context.fillStyle = gradient;
+  const height = (part: number): [number, number] => [0, content.y + content.height * (1 - part)];
+  const stops = [{ at: 0, color: [0, 0, 0, effect.startOpacity] }, { at: 1, color: [0, 0, 0, effect.endOpacity] }] as const;
+  faded.context.fillStyle = styleOf({ ...painter, context: faded.context }, { type: 'linear', from: height(effect.from), to: height(effect.to), stops }) ?? 'transparent';
   faded.context.fillRect(content.x - 1, content.y - 1, content.width + 2, content.height + 2);
 
   context.save();

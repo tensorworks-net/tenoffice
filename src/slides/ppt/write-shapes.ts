@@ -91,7 +91,7 @@ export function writePageShapes(drawings: readonly Drawing[], page: WritePage, d
     const cell = cells.get(drawing), defaults = cell ?? (font ? { ...fontOf(font.role), ...(font.color && { color: font.color }) } : {});
     const written = writeText(drawing.text ?? richText(), {
       kind: of, theme, colors, fonts: deck.fonts, bullet: deck.bullet, link: (link) => deck.objects.action(link), base: (level) => page.base(of, level), own: drawing.listStyle, language: cascadeCharacter([sheet.presentation.defaultText], 0).language,
-      styles: cell ? stylesOf(TABLE, sheet, defaults) : stylesOf(drawing, sheet, defaults), pattern: onMaster && (of === TEXT.title || of === TEXT.body || of === TEXT.notes),
+      styles: cell ? [...stylesOf(TABLE, sheet, defaults), drawing.listStyle] : stylesOf(drawing, sheet, defaults), pattern: onMaster && (of === TEXT.title || of === TEXT.body || of === TEXT.notes),
     });
     texts.set(drawing.id, written.ends);
     return written;

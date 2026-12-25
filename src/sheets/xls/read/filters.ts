@@ -76,14 +76,12 @@ export function filterHandlers(
     from.skip(16);
     if (type === 1 || type === 2) {
       into[entry] = { ...own, type: 'color', format: readExtended(from), ...(type === 2 && { cellColor: false }) };
-    } 
-    else if (type === 3) {
+    } else if (type === 3) {
       const set = from.u32(), icon = from.i32();
       into[entry] = { ...own, type: 'icon', set: ICON_SETS[set] ?? '', ...(icon >= 0 && { icon }) };
     } else if (DYNAMIC_FILTERS[dynamic]) {
       into[entry] = { ...own, type: 'dynamic', kind: DYNAMIC_FILTERS[dynamic], ...limits(into[entry]) };
-    } 
-    else if (criteria || dates) {
+    } else if (criteria || dates) {
       const conditions: Condition[] = [], groups: ReturnType<typeof readDate>[] = [];
       for (let i = 0; i < criteria + dates && records.following === RECORD.ContinueFrt12; i++) {
         records.move();

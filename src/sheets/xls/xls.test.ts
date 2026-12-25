@@ -10,7 +10,6 @@ import { createWorkbook } from '../create.ts';
 import { GridBuilder } from '../grid.ts';
 import type { ConditionalFormat, Sheet, Workbook } from '../model.ts';
 import { xls } from './index.ts';
-import { keptRecords } from './kept.ts';
 import { shortNames } from './write/workbook.ts';
 import { RECORD, Records } from '../../core/ole/biff/records.ts';
 
@@ -213,13 +212,14 @@ const CHART: Chart = {
   plots: [{ id: 'a', type: 'bar', grouping: 'stacked', overlap: 100, gapWidth: 80, axes: ['1', '2'] }],
   series: [
     {
-      plot: 'a', index: 0, name: { formula: 'One!$B$1', values: ['First'] },
+      plot: 'a', index: 1, name: { formula: 'One!$B$1', values: ['First'] },
       categories: { formula: 'One!$A$2:$A$4', values: ['x', 'y', 'z'] }, values: { formula: 'One!$B$2:$B$4', values: [1, 2, 3] },
       fill: { type: 'solid', color: { rgb: 'FF8800' } },
     },
     {
-      plot: 'a', index: 1, name: { values: ['Second'] }, values: { formula: 'One!$C$2:$C$4', values: [4, 5, 6] },
+      plot: 'a', index: 0, name: { values: ['Second'] }, values: { formula: 'One!$C$2:$C$4', values: [4, 5, 6] },
       trendlines: [{ type: 'linear' }],
+      errorBars: [{ direction: 'y', type: 'both', amount: 'custom', plus: { values: [1, 2] }, minus: { values: [3] } }],
     },
   ],
   axes: [
@@ -247,36 +247,25 @@ test('a chart, on a sheet and as one', async () => {
     expect(chart.plots).toMatchObject([{ type: 'bar', grouping: 'stacked', overlap: 100, gapWidth: 80 }]);
     expect(chart.series).toMatchObject([
       {
-        name: { formula: 'One!$B$1', values: ['First'] }, categories: { values: ['x', 'y', 'z'] },
+        index: 1, name: { formula: 'One!$B$1', values: ['First'] }, categories: { values: ['x', 'y', 'z'] },
         values: { formula: 'One!$B$2:$B$4', values: [1, 2, 3] }, fill: { type: 'solid', color: { rgb: 'FF8800' } },
       },
-      { name: { values: ['Second'] }, values: { values: [4, 5, 6] }, trendlines: [{ type: 'linear' }] },
+      {
+        index: 0, name: { values: ['Second'] }, values: { values: [4, 5, 6] }, trendlines: [{ type: 'linear' }],
+        errorBars: [{ type: 'both', plus: { values: [1, 2] }, minus: { values: [3] } }],
+      },
     ]);
     expect(chart.axes).toMatchObject([{ type: 'category' }, { type: 'value', min: 0, max: 20 }]);
-    expect(chart.legend?.position).toBe('right');
+    expect(chart.legend).toMatchObject({ position: 'right', fill: { type: 'none' }, line: { fill: { type: 'none' } } });
   }
   expect(sheets[1]!.type).toBe('chartsheet');
 });
 
-test('what the model has no place for goes back where it was, with formats by their new numbers', async () => {
-  const format = (out: number[]): Uint8Array => new Uint8Array(out);
-  // Format 200 is '0.000'; the data field of the pivot table has it
-  const pivots = format([
-    0x1e, 0x04, 10, 0, 200, 0, 5, 0, 0, ...[...'0.000'].map((c) => c.charCodeAt(0)), 0xc5, 0, 14, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    200, 0, 0xff, 0xff,
-  ]);
-  const kept = {
-    format: 'xls',
-    parts: {
-      'sheet 1/pivots': keptRecords(pivots),
-      '_VBA_PROJECT_CUR/VBA/dir': { type: 'application/vnd.ms-office.vbaProject', data: format([1, 2, 3]) },
-    },
-  };
-  const file = await xls.write!(book((grid) => grid.cell(0, 0, { value: 1, format: { number: '0.0' } }), {}, { kept }));
-  expect(recordsOf(file)).toContain(RECORD.SXDI);
-  const { kept: found } = await xls.read!(file);
-  expect(found?.parts['_VBA_PROJECT_CUR/VBA/dir']?.data).toEqual(format([1, 2, 3]));
-  expect(new TextDecoder('latin1').decode(found!.parts['sheet 1/pivots']!.data)).toContain('0.000');
+test('what the model has no place for goes back where it was', async () => {
+  const data = new Uint8Array([1, 2, 3]);
+  const kept = { format: 'xls', parts: { '_VBA_PROJECT_CUR/VBA/dir': { type: 'application/vnd.ms-office.vbaProject', data } } };
+  const { kept: found } = await again(book(() => {}, {}, { kept }));
+  expect(found?.parts['_VBA_PROJECT_CUR/VBA/dir']?.data).toEqual(data);
 });
 
 test('a file that is cut off gives what is there', async () => {

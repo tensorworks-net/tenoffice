@@ -1,8 +1,9 @@
 import { expect, test } from 'vitest';
 import { applyAll } from '../../core/document/op.ts';
 import { insertDiagram, pointPath } from '../../core/drawing/edit/diagram/index.ts';
-import type { Drawing } from '../../core/drawing/model.ts';
-import { plainText, richText } from '../../core/text/text.ts';
+import type { Drawing, TextLevel } from '../../core/drawing/model.ts';
+import type { CharacterProps, ParagraphProps } from '../../core/text/properties.ts';
+import { paragraph, plainText, richText, type Paragraph } from '../../core/text/text.ts';
 import { createPresentation } from '../create.ts';
 import type { Presentation, Slide } from '../model.ts';
 import { pptx } from '../pptx/index.ts';
@@ -47,10 +48,10 @@ test('categories of a chart in groups come back', async () => {
   expect(back).toMatchObject({ type: 'chart', chart: { series: [{ categories, values: { values: [1, 2, 3, 4] } }] } });
 });
 
-const file = (automatic: string, shapes: string): Uint8Array => new TextEncoder().encode(`<?xml version="1.0"?><office:document xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0"
+const file = (automatic: string, shapes: string, generator = ''): Uint8Array => new TextEncoder().encode(`<?xml version="1.0"?><office:document xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0"
   xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0" xmlns:svg="urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0"
-  xmlns:presentation="urn:oasis:names:tc:opendocument:xmlns:presentation:1.0" office:mimetype="application/vnd.oasis.opendocument.presentation" office:version="1.3">
-  <office:styles><style:style style:name="standard" style:family="graphic"><style:text-properties fo:font-size="18pt" fo:color="#0000ff"/></style:style></office:styles><office:automatic-styles>${automatic}</office:automatic-styles>
+  xmlns:presentation="urn:oasis:names:tc:opendocument:xmlns:presentation:1.0" office:mimetype="application/vnd.oasis.opendocument.presentation" xmlns:meta="urn:oasis:names:tc:opendocument:xmlns:meta:1.0" xmlns:xlink="http://www.w3.org/1999/xlink" office:version="1.3">
+  <office:meta><meta:generator>${generator}</meta:generator></office:meta><office:styles><style:style style:name="standard" style:family="graphic"><style:text-properties fo:font-size="18pt" fo:color="#0000ff"/></style:style></office:styles><office:automatic-styles>${automatic}</office:automatic-styles>
   <office:master-styles><style:master-page style:name="Default"/></office:master-styles>
   <office:body><office:presentation><draw:page draw:name="page1" draw:master-page-name="Default">${shapes}</draw:page></office:presentation></office:body></office:document>`);
 const firstText = ({ slides: [slide] }: Presentation) => { const [shape] = slide!.shapes, sheet = [shape?.type === 'shape' && shape.text?.blocks[0], shape?.type === 'shape' && shape.listStyle?.base]; return sheet; };
@@ -62,8 +63,55 @@ test('what the automatic style of a shape says of its text counts for nothing, b
   expect(base).toEqual({ paragraph: { lineHeight: 'size' } });
 });
 
+// As in Blue_Curve.otp, whose numbers stand at the right in 14 points, and as LibreOffice shows it for every class of placeholder.
+test('draw:text-style-name counts for footers and numbers of slides, and for nothing else', async () => {
+  const automatic = `<style:style style:name="words" style:family="paragraph"><style:paragraph-properties fo:text-align="end"/><style:text-properties fo:font-size="14pt"/></style:style>
+    <style:style style:name="shape" style:family="presentation"><style:text-properties fo:font-size="20pt" fo:font-weight="bold"/></style:style><style:style style:name="middle" style:family="paragraph"><style:paragraph-properties fo:text-align="center"/></style:style>`;
+  const lookOf = async (attributes: string, paragraph = '<text:p>a</text:p>') => {
+    const presentation = await fodp.read!(file(automatic, `<draw:frame ${attributes} presentation:style-name="shape" draw:text-style-name="words" svg:x="1cm" svg:y="1cm" svg:width="8cm" svg:height="4cm"><draw:text-box>${paragraph}</draw:text-box></draw:frame>`));
+    const [block, base] = firstText(presentation), { align, size, bold } = { ...(base as TextLevel | undefined)?.paragraph, ...(base as TextLevel | undefined)?.character, ...(block as Paragraph).props } as ParagraphProps & CharacterProps;
+    return [align, size, bold];
+  };
+  for (const name of ['footer', 'page-number', 'date-time']) expect(await lookOf(`presentation:class="${name}"`)).toEqual(['end', 14, true]);
+  expect(await lookOf('presentation:class="footer"', '<text:p text:style-name="middle">a</text:p>')).toEqual(['center', 14, true]);
+  for (const other of ['', 'presentation:class="title"', 'presentation:class="outline"', 'presentation:class="subtitle"']) expect(await lookOf(other)).toEqual([undefined, undefined, undefined]);
+});
+
 test('text that has its formatting from the list style of its shape has it itself in the file', async () => {
   const shape: Drawing = { type: 'shape', id: '1', frame: BOX, text: richText('One'), listStyle: { base: { character: { size: 40, bold: true }, paragraph: { align: 'center' } }, levels: [] } };
   const [block] = firstText(await again(withSlide({ shapes: [shape] })));
   expect(block).toMatchObject({ props: { align: 'center' }, content: [{ props: { size: 40, bold: true } }] });
+});
+
+test('fonts in the file and what is known of them come back', async () => {
+  const text = richText([paragraph([{ text: 'One', props: { font: { latin: 'Own Font' } } }])]);
+  const start = withSlide({ shapes: [{ type: 'shape', id: '1', frame: BOX, text }] }), data = new Uint8Array([0, 1, 0, 0, 5, 6, 7]);
+  const back = await again({ ...start, media: { ...start.media, own: { type: 'font/ttf', data } }, fonts: { 'Own Font': { family: 'swiss', pitch: 'variable', embedded: { bold: 'own' } } } });
+  const { embedded, ...info } = back.fonts!['Own Font']!;
+  expect(info).toEqual({ family: 'swiss', pitch: 'variable' });
+  expect(back.media[embedded!.bold!]!.data).toEqual(data);
+});
+
+const box = (text: string): string => `<draw:frame svg:x="1cm" svg:y="1cm" svg:width="8cm" svg:height="4cm"><draw:text-box>${text}</draw:text-box></draw:frame>`;
+const runsOf = (presentation: Presentation): unknown => { const [block] = firstText(presentation); return block && 'content' in block ? block.content : undefined; };
+
+test('links have the color of the text around them if that has one, and a line only if it says so', async () => {
+  const styles = '<style:style style:name="red" style:family="text"><style:text-properties fo:color="#ff0000"/></style:style>', link = '<text:a xlink:type="simple" xlink:href="https://example.com/">a link</text:a>';
+  const opened = await fodp.read!(file(styles, box(`<text:p>${link} <text:span text:style-name="red">${link}</text:span></text:p>`)));
+  const runs = [{ text: 'a link', props: { color: { rgb: '000080' }, underline: 'none', link: { url: 'https://example.com/', color: 'text' } } }, { text: ' ' }, { props: { color: { rgb: 'FF0000' }, underline: 'none' } }];
+  expect(runsOf(opened)).toMatchObject(runs);
+  expect(runsOf(await again(opened))).toMatchObject(runs);
+});
+
+test('links of other formats keep the color of the theme and their line', async () => {
+  const text = richText([paragraph([{ text: 'a link', props: { link: { url: 'https://example.com/' } } }])]);
+  expect(runsOf(await again(withSlide({ shapes: [{ type: 'shape', id: '1', frame: BOX, text }] })))).toMatchObject([{ props: { color: { theme: 'hlink' }, underline: 'single', link: { url: 'https://example.com/' } } }]);
+});
+
+test('files of OpenOffice 2 have bullets only where a paragraph asks for them, others where none refuses', async () => {
+  const list = '<text:list-style style:name="L"><text:list-level-style-bullet text:level="1" text:bullet-char="•"><style:list-level-properties text:min-label-width="0.6cm"/></text:list-level-style-bullet></text:list-style>';
+  const shapes = box('<text:list text:style-name="L"><text:list-item><text:p>One</text:p></text:list-item></text:list>');
+  const bulletIn = async (generator: string): Promise<unknown> => { const [block] = firstText(await fodp.read!(file(list, shapes, generator))); return block && 'props' in block && 'bullet' in block.props ? block.props.bullet?.type : undefined; };
+  expect(await bulletIn('OpenOffice.org/2.0$Linux OpenOffice.org_project/680m1$Build-8990')).toBeUndefined();
+  expect(await bulletIn('OpenOffice.org/3.0$Unix OpenOffice.org_project/300m9$Build-9358')).toBe('character');
 });

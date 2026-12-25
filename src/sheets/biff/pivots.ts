@@ -4,6 +4,9 @@ import type { Reader, Writer } from '../../core/ole/biff/bytes.ts';
 import { isYes } from '../xlsx/fields.ts';
 import type { BitField, FieldOf, Source } from './fields.ts';
 
+// What Excel 2010 added to pivot tables is in this extension.
+export const VIEW_14 = '{962EF5D1-5CA2-4c93-8EF4-DBF5C05439D2}';
+
 export const FUNCTIONS = ['sum', 'count', 'average', 'max', 'min', 'product', 'countNums', 'stdDev', 'stdDevp', 'var', 'varp'];
 export const ITEMS = [
   'data', 'default', 'sum', 'countA', 'avg', 'max', 'min', 'product', 'count', 'stdDev', 'stdDevP', 'var', 'varP', 'grand',
@@ -18,7 +21,7 @@ export const GROUPS = ['range', 'seconds', 'minutes', 'hours', 'days', 'months',
 export const opposite = (name: string): readonly [1, string, readonly string[], string] => [1, name, ['1', '0'], '0'];
 // A field has subtotals of the usual kind or of the kinds it names. Files say that they are not of the usual kind then,
 // which in SpreadsheetML goes without saying.
-const hasOwn = ({ element: { attributes } }: Source): boolean => SUBTOTALS.some((name) => isYes(attributes[name]));
+const hasOwn = ({ element: { attributes } }: Source): boolean => SUBTOTALS.some((name) => isYes(entryOf(attributes, name)));
 export const USUAL_SUBTOTAL: BitField = {
   bits: 1,
   read(value, { element }) { if (!value) element.attributes['defaultSubtotal'] = '0'; },

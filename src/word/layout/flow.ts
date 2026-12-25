@@ -10,10 +10,11 @@ import type { Line, ParagraphLayout } from '../../core/text/layout.ts';
 import type { FrameProps } from '../model.ts';
 import { anchoredSize, needsLine, pageAround, placeAnchored, type Positions, type Surroundings } from './anchors.ts';
 import { breakableAt, breaksBefore, breaksHere, firstLine, keepsWithNext, onlyMark, reachesUp, restIsEmpty, TOLERANCE } from './breaks.ts';
+import { withDrawingsOnPage } from './cell-drawings.ts';
 import type { Context, Vertical } from './context.ts';
 import type { BlockFormat, PageFacts, ParagraphBorders, ParagraphFormat, Story, TableFormat } from './format.ts';
 import type { NoteArea, NoteReference } from './notes.ts';
-import { Obstacles, overlaps, type Obstacle } from './obstacles.ts';
+import { aroundDrawing, grown, Obstacles, overlaps, type Obstacle } from './obstacles.ts';
 import { isVisible, thicknessOf } from './strokes.ts';
 import { layTable, notesInRow } from './tables.ts';
 import type { BlockFragment, Cursor, FloatFragment, ParagraphFragment, RowFragment, StoryFragment } from './types.ts';
@@ -32,6 +33,7 @@ export interface Room {
   readonly framed?: boolean;               // it is that of a frame: what is in it does not go to one
   readonly vertical?: Vertical;            // it will be turned to run down
   readonly above?: Above;                  // the text goes on from other text right above it
+  readonly isCell?: boolean;               // of a table
   readonly holdsFloats?: true;             // a cell: as high as what text goes around in it, not only as its text
   readonly surroundings?: Omit<Surroundings, 'paragraph' | 'line' | 'character'>; // absent: the room itself
   readonly obstacles?: Obstacles;          // absent: what floats here stays in here
@@ -47,6 +49,7 @@ export interface Enough {
 }
 export interface Above {
   readonly after: number;
+  readonly lines?: number;                 // what a multiple of the line height has added below the last line: part of that line's height
   readonly paragraph?: LowerEdge;
 }
 // What a paragraph means for the one after it.
@@ -147,7 +150,7 @@ class Flow {
     this.#marks.push({ y: this.#y, above: this.#above, floats: this.#floats.length, notes: this.#room.notes?.count ?? 0,
       obstacles: this.#room.obstacles.count, tables: this.#tables.length });
     if (format.kind === 'empty') return this.#empty();
-    if (format.kind === 'paragraph' && format.frame && !this.#room.framed) return this.#frame(index, format, format.frame);
+    if (format.kind === 'paragraph' && format.frame && this.#leavesText(format.frame)) return this.#frame(index, format, format.frame);
     if (this.#breaksBefore(format, from)) return this.#done({ block: index }, 'page');
     const step = format.kind === 'table' ? this.#table(index, format, from) : this.#paragraph(index, format, from.offset ?? 0);
     if (step === 'again') return 'again';
@@ -233,8 +236,8 @@ class Flow {
     if (next && !this.#room.enough && last?.type === 'paragraph' && last.joinsBelow) {
       this.#blocks[this.#blocks.length - 1] = { ...last, joinsBelow: false };
     }
-    const { after, paragraph } = this.#above;
-    const height = this.#y + (next || paragraph?.automaticAfter ? 0 : after), lowest = this.#lowest();
+    const { after, lines = 0, paragraph } = this.#above;
+    const height = this.#y + (next || paragraph?.automaticAfter ? 0 : this.#room.isCell ? this.#cellEnd(after, lines) : after), lowest = this.#lowest();
     const fragment: StoryFragment = {
       text: this.#story.text, from: this.#from, x, y, width, height: Math.max(height, lowest),
       blocks: this.#blocks, floats: this.#floats,
@@ -243,10 +246,18 @@ class Flow {
       ...(next && { next, stop }) };
   }
 
+  // What the last paragraph of a cell adds to the height of its lines.
+  #cellEnd(after: number, lines: number): number {
+    const { belowCellText } = this.#room.context.olderSpacing;
+    return belowCellText === undefined ? after : (belowCellText === 'space' ? after : 0) - lines;
+  }
+
   // How far down a cell has to reach for what floats in it.
   #lowest(): number {
     if (!this.#room.holdsFloats) return 0;
-    const held = this.#floats.filter(({ drawing }) => !drawing || (drawing.anchor!.wrap !== 'none' && drawing.anchor!.inCell !== false));
+    const { drawingsLeaveCells } = this.#room.context;
+    const held = this.#floats.filter(({ drawing }) => !drawing
+      || (drawing.anchor!.wrap !== 'none' && !(drawingsLeaveCells && drawing.anchor!.inCell === false)));
     return held.reduce((lowest, { y, height }) => Math.max(lowest, y + height), 0);
   }
 
@@ -263,7 +274,7 @@ class Flow {
     const joinsAbove = !offset && isBelow && joined(this.#above.paragraph, format);
     const following = index + 1 < this.#to ? this.#story.format(index + 1) : undefined;
     const joinsBelow = following?.kind === 'paragraph' && joined(format, following);
-    const gap = offset ? 0 : this.#gap(format), top = this.#y + gap;
+    const gap = offset ? 0 : this.#gap(format, () => context.lines(text, width, 0).lines[0]!), top = this.#y + gap;
     const above = offset ? 0 : joinsAbove ? thickness(borders?.between) : thickness(borders?.top);
     const below = joinsBelow ? 0 : thickness(borders?.bottom);
     const textTop = top + above;
@@ -301,20 +312,24 @@ class Flow {
       ...(joinsAbove && { joinsAbove, gapAbove: gap }), ...(joinsBelow && ended && !stop && { joinsBelow }),
     };
     this.#y = bottom;
-    this.#above = { after: format.after, paragraph: format };
+    this.#above = { after: format.after, lines: nothing ? 0 : addedBelow(last, format), paragraph: format };
     if (ended) return { fragment, ...(stop && breaks && { stop }) };
     return { fragment, next: { block: index, offset: lines[count]!.start }, stop: stop ?? 'full' };
   }
 
   // The space between the paragraph before and this one.
-  #gap(format: ParagraphFormat): number {
-    const { above, spaceAbove, spaceTaken = 0, context } = this.#room, before = this.#above.paragraph;
-    if (!this.#started && !above) return (spaceAbove || format.props.pageBreakBefore) && !format.automaticBefore
+  #gap(format: ParagraphFormat, line: () => Line): number {
+    const { above, spaceAbove, spaceTaken = 0, context } = this.#room, { paragraph: before, lines = 0 } = this.#above;
+    if (!this.#started && !above) return !context.olderSpacing.noneAtStart && (spaceAbove || format.props.pageBreakBefore) && !format.automaticBefore
       ? Math.max(format.before - spaceTaken, 0) : 0;
     if (!before) return format.before;
     const alike = before.style === format.style, list = format.props.list?.id, items = list !== undefined && before.props.list?.id === list;
     const after = (alike && before.props.contextualSpacing) || (items && before.automaticAfter) ? 0 : this.#above.after;
     const own = (alike && format.props.contextualSpacing) || (items && format.automaticBefore) ? 0 : format.before;
+    if (context.olderSpacing.linesAbove) {
+      const added = Math.max(lines, isEnlarged(format) ? addedBelow(line(), format) : 0);
+      return (context.addsSpacing ? after + own + added : Math.max(after, own, added)) - lines;
+    }
     return context.addsSpacing ? after + own : Math.max(after, own);
   }
 
@@ -390,14 +405,7 @@ class Flow {
       this.#float({ ...box, block: index - this.#from.block, offset: at, z: anchor.z ?? 0, drawing,
         ...(anchor.behind && { behind: true }) });
       if (wrap === 'none') continue;
-      const margin = drawing.margin ?? { top: 0, right: 0, bottom: 0, left: 0 };
-      const outline = wrap === 'square' || wrap === 'topAndBottom' ? undefined : anchor.wrapPolygon;
-      const added = this.#avoid({
-        owner: drawing, wrap, ...(covers && { overEmpty: true }),
-        box: grown(turnedBox(box, drawing.drawing.frame?.rotation ?? 0), margin),
-        ...(anchor.wrapSide && { side: anchor.wrapSide }),
-        ...(outline && { outline: outline.map(([x, y]) => [box.x + x * box.width, box.y + y * box.height] as const) }),
-      });
+      const added = this.#avoid({ ...aroundDrawing(drawing, box, wrap), ...(covers && { overEmpty: true }) });
       if (added === 'again') return 'again';
       around = true;
     }
@@ -442,6 +450,11 @@ class Flow {
       line: { x: this.#room.x, y: this.#room.y + textTop + line.top - origin, width: this.#room.width, height: line.height },
       character: this.#room.x + (fragment?.x ?? line.x),
     };
+  }
+
+  // In a cell paragraphs stay in the text, whatever they say of a frame. Word writes the place of a floating table into them.
+  #leavesText({ dropCap }: FrameProps): boolean {
+    return !this.#room.framed && (dropCap !== undefined || !this.#room.holdsFloats);
   }
 
   // Paragraphs in a frame: they are laid out on their own, and the text after them goes around.
@@ -501,9 +514,16 @@ class Flow {
     this.#above = { after: 0 };
     return {
       fragment: { type: 'table', format, grid: measured.grid, x: left, y: down, width: measured.width, height: laid.height,
-        rows: laid.rows },
+        rows: this.#withDrawingsOnPage(laid.rows, left, down) },
       ...(laid.next && { next: { block: index, ...laid.next }, stop: laid.stop ?? 'full' }),
     };
+  }
+
+  // What is in a cell waits for the table around it.
+  #withDrawingsOnPage(rows: readonly RowFragment[], left: number, top: number): readonly RowFragment[] {
+    const { context, facts, x, y, width, isCell } = this.#room;
+    return isCell || facts.endless || !context.drawingsLeaveCells ? rows
+      : withDrawingsOnPage(rows, x + left, y + top, this.#surroundings({ x, y: y + top, width, height: 0 }));
   }
 
   // A table that stands beside the text. What does not fit goes on at the top of the next page, at the same place across,
@@ -530,7 +550,7 @@ class Flow {
     const laid = lay(fits || context.breaksFloatingTables ? end - box.y : ENDLESS, box.y - y);
     if (!laid) return 'over';
     const table: BlockFragment = { type: 'table', format, grid: measured.grid, x: 0, y: 0, width: measured.width,
-      height: laid.height, rows: laid.rows };
+      height: laid.height, rows: this.#withDrawingsOnPage(laid.rows, box.x - x, box.y - y) };
     const own = { ...box, height: laid.height };
     this.#float({
       ...own, block: index - this.#from.block, offset: 0, z: 0,
@@ -555,6 +575,10 @@ const lineOf = ({ lines }: ParagraphLayout, offset: number): Line => lines.find(
 // An outline and nothing else, as around text, covers nothing.
 const isHollow = (drawing: Drawing): boolean => drawing.type === 'shape' && drawing.fill?.type === 'none' && !drawing.text;
 
+// The room that a multiple of the line height adds to a line, all of it below the text.
+const isEnlarged = ({ props: { lineSpacing } }: ParagraphFormat): boolean => lineSpacing !== undefined && 'multiple' in lineSpacing && lineSpacing.multiple > 1;
+const addedBelow = ({ height, fragments }: Line, format: ParagraphFormat): number =>
+  (isEnlarged(format) && fragments.length ? Math.max(0, height - Math.max(...fragments.map((fragment) => fragment.y + fragment.height))) : 0);
 const DROP_CAP_SLACK = 2;
 const NARROW = 36; // beside a table that leaves less than this there is no text
 
@@ -566,17 +590,6 @@ function joined(a: LowerEdge | undefined, b: ParagraphFormat): boolean {
   return equal(a.borders, b.borders) && equal(a.shading, b.shading) && (a.props.indentStart ?? 0) === (b.props.indentStart ?? 0) &&
     (a.props.indentEnd ?? 0) === (b.props.indentEnd ?? 0)
       && Math.min(a.props.indentFirst ?? 0, 0) === Math.min(b.props.indentFirst ?? 0, 0) && equal(a.frame, b.frame);
-}
-
-const grown = (box: Rect, by: { top: number; right: number; bottom: number; left: number }): Rect =>
-  ({ x: box.x - by.left, y: box.y - by.top, width: box.width + by.left + by.right, height: box.height + by.top + by.bottom });
-
-// The upright box around one that is turned about its middle.
-function turnedBox(box: Rect, degrees: number): Rect {
-  if (!degrees) return box;
-  const angle = (degrees * Math.PI) / 180, cos = Math.abs(Math.cos(angle)), sin = Math.abs(Math.sin(angle));
-  const width = box.width * cos + box.height * sin, height = box.width * sin + box.height * cos;
-  return { x: box.x + (box.width - width) / 2, y: box.y + (box.height - height) / 2, width, height };
 }
 
 const widest = (fragment: StoryFragment): number => fragment.blocks.reduce((most, block) => Math.max(most,

@@ -9,7 +9,7 @@ import { entryOf } from '../../core/entries.ts';
 import { edited, textProblems, textsIn } from '../../core/text/edit/index.ts';
 import type { Presentation, SlideBase, SlideComment } from '../model.ts';
 import { isEmptyPlaceholder } from '../resolve/index.ts';
-import { faultsOfTiming, idsIn, repairTiming } from './animations.ts';
+import { faultsOfTiming, idsIn, repairTiming } from './timing-check.ts';
 import { mapUses } from './carry.ts';
 import { follow } from './sections.ts';
 

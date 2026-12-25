@@ -5,13 +5,15 @@ import type { Workbook } from '../model.ts';
 import { parseRange, rangeName } from '../refs.ts';
 import { cutLinks } from './attached.ts';
 import { formatCells } from './formats.ts';
-import { apart, isIn, selected, type SheetCommand, type SheetSelection } from './selection.ts';
+import { apart } from './ranges.ts';
+import { isIn, selected, type SheetCommand, type SheetSelection } from './selection.ts';
+import { seen } from './visible.ts';
 
 const LOOK = { font: { color: { theme: 'hlink' }, underline: 'single' } } as const;
 
 // Makes the selected cells a link, instead of any they have, and has them look like one.
 export function setLink(workbook: Workbook, selection: SheetSelection, link: Hyperlink): SheetCommand {
-  const { index, sheet, ranges } = selected(workbook, selection), name = 'Hyperlink';
+  const { index, sheet, ranges } = seen(workbook, selection), name = 'Hyperlink';
   const count = sheet.links?.length ?? 0, cut = cutLinks(index, sheet, ranges);
   const left = cut.reduce((sum, op) => sum + ('insert' in op ? op.insert.length - op.remove : 0), count);
   return chain(workbook, selection,
@@ -29,7 +31,7 @@ export function setLink(workbook: Workbook, selection: SheetSelection, link: Hyp
 }
 
 export function removeLinks(workbook: Workbook, selection: SheetSelection): SheetCommand {
-  const { index, sheet, ranges } = selected(workbook, selection), ops = cutLinks(index, sheet, ranges);
+  const { index, sheet, ranges } = seen(workbook, selection), ops = cutLinks(index, sheet, ranges);
   if (!ops.length) return { ops, selection };
   return chain(
     workbook, selection, () => ({ ops, selection }),

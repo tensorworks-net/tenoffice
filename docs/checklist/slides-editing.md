@@ -107,8 +107,13 @@ with `fitting(environment)` of `slides/layout` it also fits text.
 - [x] The list as PowerPoint shows it, from the tree that files have, and back without touching what stays
 - [x] Add, several at once, by paragraph with its build, at a click, with, after, at a click on another shape; remove, move, time, trigger, delay
 - [x] Copied with shapes and slides, given from one shape to others
-- [~] 19 entrances and exits, 7 emphases, 6 paths, play, pause and stop. The others of PowerPoint's gallery are kept and retimed when a file has them, but cannot be chosen
-- [~] Text by word or letter, charts by series: kept, not chosen
+- [x] The gallery (`slides/edit/effects`): 51 entrances and as many exits, 31 emphases, 64 motion paths and one's own, play, pause and stop, with the directions and the color, angle, size or path that each takes. Each has been played by `slides/animate`
+- [~] As PowerPoint writes them: compared with the presentations of the corpus (`test/effects.corpus.ts`). No file there has the entrances Flash Once, Drop, Center Revolve, Sling and Flip, the emphases Bold Reveal, Color Wave, Complementary and Contrasting Color, Desaturate, Grow With Color, Style Emphasis, Blast, Wave and Shimmer, and many of the exits and paths: these have PowerPoint's number and look like it as far as is known, but may differ in how they get there
+- [ ] "Random Effects": nothing is drawn by lot. Files that have it say what it came to, and that is kept
+- [x] A text by paragraph down to a level, backwards, by itself after some seconds, all at once; by word or letter
+- [x] A chart by series, category or single points, its axes first or there from the start; SmartArt by point or level, with its arrows. New series, categories and points come in their turn, and what is gone is forgotten
+- [x] What is on a shape taken into pieces later, and put together again (`setPieces`)
+- [x] Another effect or direction for one that is there, smooth start and end, there and back again, repeated, rewound; dimmed or hidden afterwards, at once or at the next click
 - [x] Transitions with their options, time, sound and going on by itself; for all slides
 
 ## Clipboard (HTML, SVG and PNG in `slides/edit/clipboard`, an entry point of its own, for it paints and reads pages)

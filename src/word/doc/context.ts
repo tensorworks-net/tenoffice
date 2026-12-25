@@ -16,6 +16,7 @@ export interface WriteContext {
   readonly author: (name: string | undefined) => number;
   readonly style: (id: string) => number | undefined;
   readonly list: (id: string) => number | undefined;
+  readonly isRtl: (style: string | undefined) => boolean; // whether paragraphs of a style, or of none, are written right to left
   readonly rgb: (color: Color) => string;            // 'RRGGBB', whatever the color is made of
   readonly hasOtherSpace: boolean;                   // a style has space that is automatic or in lines, which wins over a number
   readonly lost: (what: string) => void;             // the file has no way to say this

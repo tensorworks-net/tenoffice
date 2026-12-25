@@ -9,22 +9,65 @@ import { MAX_COLUMNS, MAX_ROWS, type CellRange, type GridEdit } from './grid.ts'
 import { withReferences, type Reference } from './formula/references.ts';
 import { tokenize } from './formula/tokens.ts';
 import type {
-  AutoFilter, Cell, CellComment, CellPoint, ConditionalFormat, ConditionalRule, DefinedName, FilterColumn, PageSetup, PivotCache, Sheet, SheetAnchor, SheetDrawing,
-  SheetTable, SheetView, SortState, SparklineGroup, Threshold, Validation, Workbook,
+  AutoFilter, Cell, CellComment, CellPoint, ConditionalFormat, ConditionalRule, DefinedName, FilterColumn, PageSetup, PivotCache,
+  Sheet, SheetAnchor, SheetDrawing, SheetTable, SheetView, SortState, SparklineGroup, Threshold, Validation, Workbook,
 } from './model.ts';
-import { areaName, bounds, cellName, contains, intersection, parseArea, parseRange, parseRanges, prefixName, rangeName, rangeOf, sameName, scanPrefix, without, type Area, type Place, type SheetPrefix } from './refs.ts';
+import {
+  areaName, bounds, cellName, contains, intersection, parseArea, parseRange, parseRanges, prefixName, rangeName, rangeOf,
+  sameName, scanPrefix, without, type Area, type Place, type SheetPrefix,
+} from './refs.ts';
 
 // Something done to a sheet that moves what is in it.
 export type SheetEdit =
   // Whole rows or columns, or only the cells `within` some columns (for rows) or rows: those behind are pushed aside or move up.
-  | { readonly insert: 'rows' | 'columns'; readonly at: number; readonly count: number; readonly within?: readonly [first: number, last: number] }
-  | { readonly delete: 'rows' | 'columns'; readonly at: number; readonly count: number; readonly within?: readonly [first: number, last: number] }
+  | {
+      readonly insert: 'rows' | 'columns';
+      readonly at: number;
+      readonly count: number;
+      readonly within?: readonly [first: number, last: number];
+    }
+  | {
+      readonly delete: 'rows' | 'columns';
+      readonly at: number;
+      readonly count: number;
+      readonly within?: readonly [first: number, last: number];
+    }
+  // Several pieces of whole rows or columns at once, in order, by where they are before any goes.
+  | { readonly delete: 'rows' | 'columns'; readonly lines: readonly (readonly [first: number, last: number])[] }
   // Cells cut and pasted, over what is there. `sheet` is the id of another sheet.
   | { readonly move: CellRange; readonly to: { readonly row: number; readonly column: number; readonly sheet?: string } }
   | { readonly rename: string }
   | { readonly remove: true };
 
 // ---- places ----
+
+type Deletion = Extract<SheetEdit, { delete: unknown }>;
+
+// Where a row or column is after some were deleted; of one that is gone, where the next one that stays is.
+function landing(edit: Deletion, index: number): number {
+  if (!('lines' in edit)) return index < edit.at ? index : Math.max(edit.at, index - edit.count);
+  const { lines } = edit, before = goneBefore(lines);
+  let low = 0, high = lines.length;        // the first piece that begins after it
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (lines[middle]![0] <= index) low = middle + 1;
+    else high = middle;
+  }
+  if (!low) return index;
+  const [first, last] = lines[low - 1]!;
+  return (index > last ? index - (last + 1 - first) : first) - before[low - 1]!;
+}
+
+// How many are gone before each piece.
+const counts = new WeakMap<object, readonly number[]>();
+function goneBefore(lines: readonly (readonly [first: number, last: number])[]): readonly number[] {
+  let found = counts.get(lines);
+  if (!found) {
+    let sum = 0;
+    counts.set(lines, (found = lines.map(([first, last]) => (sum += last - first + 1) - (last - first + 1))));
+  }
+  return found;
+}
 
 // Where the rows or columns from `first` to `last` are afterwards, or undefined if they are all gone.
 function shiftSpan(first: number, last: number, edit: SheetEdit, limit: number): readonly [number, number] | undefined {
@@ -35,8 +78,7 @@ function shiftSpan(first: number, last: number, edit: SheetEdit, limit: number):
     return from < limit ? [from, Math.min(last >= at ? last + count : last, limit - 1)] : undefined;
   }
   if (!('delete' in edit)) return [first, last];
-  const { at, count } = edit, end = at + count;
-  const from = first < at ? first : Math.max(at, first - count), to = last < at ? last : last < end ? at - 1 : last - count;
+  const from = landing(edit, first), to = landing(edit, last + 1) - 1;
   return from <= to ? [from, to] : undefined;
 }
 
@@ -46,7 +88,7 @@ export function shiftRange(range: CellRange, edit: SheetEdit): (CellRange & { re
   if (!('insert' in edit || 'delete' in edit)) return range;
   const rows = ('insert' in edit ? edit.insert : edit.delete) === 'rows';
   const [low, high] = rows ? [range.left, range.right] : [range.top, range.bottom];
-  if (edit.within && (low < edit.within[0] || high > edit.within[1])) return range;
+  if ('within' in edit && edit.within && (low < edit.within[0] || high > edit.within[1])) return range;
   const span = rows ? shiftSpan(range.top, range.bottom, edit, MAX_ROWS) : shiftSpan(range.left, range.right, edit, MAX_COLUMNS);
   if (!span) return undefined;
   const [first, last] = rows ? [range.top, range.bottom] : [range.left, range.right];
@@ -83,14 +125,18 @@ function moveRange(range: CellRange, from: CellRange, to: Target): (CellRange & 
 function shiftCells(range: CellRange, edit: SheetEdit): CellRange[] {
   if ('move' in edit) {
     const { move, to } = edit, rows = to.row - move.top, columns = to.column - move.left, shared = intersection(range, move);
-    const stay = without(range, move).flatMap((part) => (to.sheet === undefined ? without(part, moved(move, rows, columns)) : [part]));
+    const stay = without(range, move).flatMap((part) =>
+      to.sheet === undefined ? without(part, moved(move, rows, columns)) : [part],
+    );
     return shared && to.sheet === undefined ? [...stay, moved(shared, rows, columns)] : stay;
   }
   if (!('insert' in edit || 'delete' in edit)) return [range];
-  if (edit.within) {
+  if ('within' in edit && edit.within) {
     const [first, last] = edit.within;
-    const band = ('insert' in edit ? edit.insert : edit.delete) === 'rows'
-      ? { top: 0, left: first, bottom: MAX_ROWS - 1, right: last } : { top: first, left: 0, bottom: last, right: MAX_COLUMNS - 1 };
+    const band =
+      ('insert' in edit ? edit.insert : edit.delete) === 'rows'
+        ? { top: 0, left: first, bottom: MAX_ROWS - 1, right: last }
+        : { top: first, left: 0, bottom: last, right: MAX_COLUMNS - 1 };
     const shared = intersection(range, band), inside = shared && shiftRange(shared, edit);
     return [...without(range, band), ...(inside ? [inside] : [])];
   }
@@ -143,7 +189,8 @@ class Shift {
   formula(text: string, anchor?: readonly [rows: number, columns: number]): string {
     const { edit } = this;
     if (this.#home !== this.#sheet && !anchor && !mentions(text, this.#sheet.name)) return text;
-    if ('rename' in edit || 'remove' in edit) return withReferences(text, (reference) => this.#prefixed(reference, text.slice(reference.behind, reference.end)));
+    if ('rename' in edit || 'remove' in edit)
+      return withReferences(text, (reference) => this.#prefixed(reference, text.slice(reference.behind, reference.end)));
     return withReferences(text, ({ area: place, prefix }) => {
       const area = place && prefix ? { ...place, sheet: prefix } : place, result = area && this.#area(area, anchor);
       return result === area ? undefined : result ? areaName(result) : `${prefix ? prefixName(prefix) : ''}#REF!`;
@@ -206,7 +253,9 @@ function withRange(area: Area, { top, left, bottom, right }: CellRange): Area {
 // What is relative goes along with the anchor, what is fixed is shifted (if it is in the sheet that is edited).
 function anchoredArea(area: Area, [rows, columns]: readonly [number, number], edit: SheetEdit | undefined): Area | undefined {
   const { from, to = from, whole } = area;
-  const fixed = [from, to].every(({ fixedRow, fixedColumn }) => (fixedRow || whole === 'columns') && (fixedColumn || whole === 'rows'));
+  const fixed = [from, to].every(
+    ({ fixedRow, fixedColumn }) => (fixedRow || whole === 'columns') && (fixedColumn || whole === 'rows'),
+  );
   if (fixed) {
     const range = rangeOf(area), result = edit ? shiftRange(range, edit) : range;
     return result === range ? area : result && withRange(area, result);
@@ -216,7 +265,8 @@ function anchoredArea(area: Area, [rows, columns]: readonly [number, number], ed
     // What is fixed goes with its row or column, and to the one that takes its place if that is deleted.
     const cell = { top: place.row, bottom: place.row, left: place.column, right: place.column };
     const one = edit && !('move' in edit) ? shiftRange(cell, edit) : cell;
-    const lost = edit && 'delete' in edit ? { ...cell, [edit.delete === 'rows' ? 'top' : 'left']: edit.at } : cell;
+    const lost = !(edit && 'delete' in edit) ? cell
+      : edit.delete === 'rows' ? { ...cell, top: landing(edit, place.row) } : { ...cell, left: landing(edit, place.column) };
     const { top, left } = one ?? lost;
     const row = whole === 'columns' ? place.row : !place.fixedRow ? place.row + rows : top;
     const column = whole === 'rows' ? place.column : !place.fixedColumn ? place.column + columns : left;
@@ -233,21 +283,26 @@ function anchoredArea(area: Area, [rows, columns]: readonly [number, number], ed
 // Gives a value with its references shifted, the same one if none changed, or undefined if it is gone with its place.
 type Shifter<T> = (value: T, shift: Shift) => T | undefined;
 
-const own = <K extends string>(key: K, how: 'range' | 'ranges' = 'range') => <T extends { readonly [P in K]: string }>(value: T, shift: Shift): T | undefined => {
-  const place = shift[how](value[key]);
-  return place === undefined ? undefined : place === value[key] ? value : { ...value, [key]: place };
-};
+const own =
+  <K extends string>(key: K, how: 'range' | 'ranges' = 'range') =>
+  <T extends { readonly [P in K]: string }>(value: T, shift: Shift): T | undefined => {
+    const place = shift[how](value[key]);
+    return place === undefined ? undefined : place === value[key] ? value : { ...value, [key]: place };
+  };
 
 // Conditions and validations: formulas count from the first cell of the ranges.
-const conditional = <T extends { readonly ranges: string }>(change: (value: T, formula: (text: string) => string) => T): Shifter<T> => (value, shift) => {
-  const ranges = shift.ranges(value.ranges);
-  if (ranges === undefined) return undefined;
-  const anchor = shift.anchor(value.ranges, ranges);
-  const result = change(value, (text) => shift.formula(text, anchor));
-  return ranges === value.ranges ? result : { ...result, ranges };
-};
+const conditional =
+  <T extends { readonly ranges: string }>(change: (value: T, formula: (text: string) => string) => T): Shifter<T> =>
+  (value, shift) => {
+    const ranges = shift.ranges(value.ranges);
+    if (ranges === undefined) return undefined;
+    const anchor = shift.anchor(value.ranges, ranges);
+    const result = change(value, (text) => shift.formula(text, anchor));
+    return ranges === value.ranges ? result : { ...result, ranges };
+  };
 
-const threshold = (at: Threshold, formula: (text: string) => string): Threshold => (at.value === undefined ? at : { ...at, value: formula(at.value) });
+const threshold = (at: Threshold, formula: (text: string) => string): Threshold =>
+  at.value === undefined ? at : { ...at, value: formula(at.value) };
 
 function shiftRule(rule: ConditionalRule, formula: (text: string) => string): ConditionalRule {
   switch (rule.type) {
@@ -278,7 +333,8 @@ const shiftFilter: Shifter<AutoFilter> = (filter, shift) => {
 };
 
 // The row of headings, which a table or filter cannot do without.
-const firstRowStays = ({ top, left, right }: CellRange, shift: Shift): boolean => shift.range(rangeName({ top, bottom: top, left, right })) !== undefined;
+const firstRowStays = ({ top, left, right }: CellRange, shift: Shift): boolean =>
+  shift.range(rangeName({ top, bottom: top, left, right })) !== undefined;
 
 const shiftTable: Shifter<SheetTable> = (table, shift) => {
   const range = shift.range(table.range), old = parseRange(table.range);
@@ -295,19 +351,33 @@ const shiftTable: Shifter<SheetTable> = (table, shift) => {
   };
   for (const [i, column] of table.columns.entries()) {
     if (!('move' in shift.edit)) {         // a cell that is moved away leaves the table as it is
-      const place = shift.range(cellName(old.bottom, old.left + i)) ?? shift.range(cellName(old.top, old.left + i));
+      const cells = { ...old, left: old.left + i, right: old.left + i };
+      const place =
+        shift.range(cellName(old.bottom, cells.left)) ??
+        shift.range(cellName(old.top, cells.left)) ??
+        shift.range(rangeName(cells));
       if (place === undefined) continue;
       add(parseRange(place)!.left);
     }
     const change = (text: string | undefined): string | undefined => text && shift.formula(text);
     const formula = change(column.formula), totalsFormula = change(column.totalsFormula);
-    columns.push(formula === column.formula && totalsFormula === column.totalsFormula ? column : { ...column, ...(formula && { formula }), ...(totalsFormula && { totalsFormula }) });
+    columns.push(
+      formula === column.formula && totalsFormula === column.totalsFormula
+        ? column
+        : { ...column, ...(formula && { formula }), ...(totalsFormula && { totalsFormula }) },
+    );
   }
   add(right + 1);
   const { filter, sort, ...rest } = table;
   const headed = table.header === false || firstRowStays(old, shift);
   const filtered = headed && filter ? shiftFilter(filter, shift) : undefined, sorted = sort && shiftSort(sort, shift);
-  return { ...rest, range, columns, ...(!headed && { header: false }), ...(filtered && { filter: filtered }), ...(sorted && { sort: sorted }) };
+  return {
+    ...rest,
+    range, columns,
+    ...(!headed && { header: false }),
+    ...(filtered && { filter: filtered }),
+    ...(sorted && { sort: sorted }),
+  };
 };
 
 // The corner of a drawing. If its cell goes, it is where the cells behind come to be, or in the last ones of the sheet.
@@ -320,7 +390,9 @@ function shiftPoint(point: CellPoint, shift: Shift): CellPoint {
     return { ...point, cell: edit.insert === 'rows' ? cellName(MAX_ROWS - 1, range.left) : cellName(range.top, MAX_COLUMNS - 1) };
   }
   if (!range || !('delete' in edit)) return point;
-  return edit.delete === 'rows' ? { cell: cellName(edit.at, range.left), dx: point.dx, dy: 0 } : { cell: cellName(range.top, edit.at), dx: 0, dy: point.dy };
+  return edit.delete === 'rows'
+    ? { cell: cellName(landing(edit, range.top), range.left), dx: point.dx, dy: 0 }
+    : { cell: cellName(range.top, landing(edit, range.left)), dx: 0, dy: point.dy };
 }
 
 function shiftAnchor(anchor: SheetAnchor, shift: Shift, sized = true): SheetAnchor | undefined {
@@ -330,7 +402,8 @@ function shiftAnchor(anchor: SheetAnchor, shift: Shift, sized = true): SheetAnch
   const a = parseRange(anchor.from.cell), b = parseRange(anchor.to.cell);
   if (!a || !b) return anchor;
   if (sized) {
-    if (shift.range(rangeName({ ...a, bottom: Math.max(a.top, b.bottom), right: Math.max(a.left, b.right) })) === undefined) return undefined;
+    if (shift.range(rangeName({ ...a, bottom: Math.max(a.top, b.bottom), right: Math.max(a.left, b.right) })) === undefined)
+      return undefined;
     const to = shiftPoint(anchor.to, shift);
     return from === anchor.from && to === anchor.to ? anchor : { from, to };
   }
@@ -370,7 +443,8 @@ function withFormulas<T>(value: T, shift: Shift): T {
   }
   let result = value;
   for (const key in value) {
-    const old = value[key], changed = key === 'formula' && typeof old === 'string' ? shift.formula(old) : withFormulas(old, shift);
+    const old = value[key],
+      changed = key === 'formula' && typeof old === 'string' ? shift.formula(old) : withFormulas(old, shift);
     if (changed !== old) result = { ...result, [key]: changed };
   }
   return result;
@@ -378,7 +452,11 @@ function withFormulas<T>(value: T, shift: Shift): T {
 
 const shiftComment: Shifter<CellComment> = (comment, shift) => {
   const cell = shift.range(comment.cell), box = comment.box && shiftAnchor(comment.box, shift, false);
-  return cell === undefined ? undefined : cell === comment.cell && box === comment.box ? comment : { ...comment, cell, ...(box && { box }) };
+  return cell === undefined
+    ? undefined
+    : cell === comment.cell && box === comment.box
+      ? comment
+      : { ...comment, cell, ...(box && { box }) };
 };
 
 const shiftSparklines: Shifter<SparklineGroup> = (group, shift) => {
@@ -396,9 +474,15 @@ const shiftLink: Shifter<NonNullable<Sheet['links']>[number]> = (item, shift) =>
 };
 
 // Rows and columns by number: breaks between pages, and how many are frozen.
-function shiftIndexes(list: readonly number[] | undefined, what: 'rows' | 'columns', shift: Shift): readonly number[] | undefined {
+function shiftIndexes(
+  list: readonly number[] | undefined,
+  what: 'rows' | 'columns',
+  shift: Shift,
+): readonly number[] | undefined {
   return list?.flatMap((index) => {
-    const place = shift.range(what === 'rows' ? `${index + 1}:${index + 1}` : rangeName({ top: 0, bottom: MAX_ROWS - 1, left: index, right: index }));
+    const place = shift.range(
+      what === 'rows' ? `${index + 1}:${index + 1}` : rangeName({ top: 0, bottom: MAX_ROWS - 1, left: index, right: index }),
+    );
     const range = place === undefined ? undefined : parseRange(place);
     return range ? [what === 'rows' ? range.top : range.left] : [];
   });
@@ -411,12 +495,12 @@ const shiftPage: Shifter<PageSetup> = (page, shift) => {
 
 const shiftView: Shifter<SheetView> = (view, shift) => {
   const { edit } = shift;
-  if (!shift.isHere || !('insert' in edit || 'delete' in edit) || edit.within) return view;
+  if (!shift.isHere || !('insert' in edit || 'delete' in edit) || ('within' in edit && edit.within)) return view;
   const key = ('insert' in edit ? edit.insert : edit.delete) === 'rows' ? 'frozenRows' : 'frozenColumns';
-  const frozen = view[key] ?? 0;
-  if (edit.at >= frozen) return view;
+  const frozen = view[key] ?? 0, now = 'delete' in edit ? landing(edit, frozen) : edit.at < frozen ? frozen + edit.count : frozen;
+  if (now === frozen) return view;
   const pane = view.paneTopLeft === undefined ? undefined : shiftPoint({ cell: view.paneTopLeft, dx: 0, dy: 0 }, shift).cell;
-  return { ...view, [key]: 'insert' in edit ? frozen + edit.count : Math.max(edit.at, frozen - edit.count), ...(pane !== undefined && { paneTopLeft: pane }) };
+  return { ...view, [key]: now, ...(pane !== undefined && { paneTopLeft: pane }) };
 };
 
 const shiftMerge: Shifter<string> = (merge, shift) => {
@@ -430,9 +514,13 @@ type AnyShifter = (value: never, shift: Shift) => unknown;
 // place is gone is taken out. `sheets/*` counts places from that sheet.
 const REFERENCES: Readonly<Record<string, AnyShifter>> = {
   'names/*': ((name, shift) => ({ ...name, formula: shift.formula(name.formula, [0, 0]) })) satisfies Shifter<DefinedName>,
-  'pivotCaches/*': ((cache, shift) => (cache.source === undefined ? cache : { ...cache, source: shift.formula(cache.source) })) satisfies Shifter<PivotCache>,
+  'pivotCaches/*': ((cache, shift) =>
+    cache.source === undefined ? cache : { ...cache, source: shift.formula(cache.source) }) satisfies Shifter<PivotCache>,
   'sheets/*/merges/*': shiftMerge,
-  'sheets/*/conditions/*': conditional<ConditionalFormat>((value, formula) => ({ ...value, rule: shiftRule(value.rule, formula) })),
+  'sheets/*/conditions/*': conditional<ConditionalFormat>((value, formula) => ({
+    ...value,
+    rule: shiftRule(value.rule, formula),
+  })),
   'sheets/*/validations/*': conditional<Validation>((value, formula) => ({ ...value, formulas: value.formulas.map(formula) })),
   'sheets/*/filter': shiftFilter,
   'sheets/*/sort': shiftSort,
@@ -462,7 +550,8 @@ export function shiftReferences(workbook: Workbook, sheetId: string, edit: Sheet
     const [first, ...rest] = pattern.split('/') as [keyof Workbook, ...string[]];
     if (first === 'sheets') {
       workbook.sheets.forEach((home, index) => {
-        if (index !== removed) visit(home, rest.slice(1), ['sheets', at(index)], shifter, new Shift(workbook, sheet, home, edit), ops);
+        if (index !== removed)
+          visit(home, rest.slice(1), ['sheets', at(index)], shifter, new Shift(workbook, sheet, home, edit), ops);
       });
     } else visit(workbook, [first, ...rest], [], shifter, new Shift(workbook, sheet, undefined, edit), ops);
   }
@@ -481,20 +570,27 @@ function visit(value: unknown, steps: readonly string[], path: Path, shifter: An
   if (step === undefined) {
     const result = shifter(value as never, shift);
     if (result !== undefined) difference(value, result, path, ops);
-    else if (typeof path.at(-1) === 'number') ops.push({ path: path.slice(0, -1), at: path.at(-1) as number, remove: 1, insert: [] });
+    else if (typeof path.at(-1) === 'number')
+      ops.push({ path: path.slice(0, -1), at: path.at(-1) as number, remove: 1, insert: [] });
     else ops.push({ path, set: undefined });
   } else if (step !== '*') visit(entryOf(value as Record<string, unknown>, step), rest, [...path, step], shifter, shift, ops);
-  else if (Array.isArray(value)) for (let i = value.length - 1; i >= 0; i--) visit(value[i], rest, [...path, i], shifter, shift, ops); // from the end, for some are taken out
-  else for (const key in value as object) visit(entryOf(value as Record<string, unknown>, key), rest, [...path, key], shifter, shift, ops);
+  else if (Array.isArray(value))
+    for (let i = value.length - 1; i >= 0; i--) visit(value[i], rest, [...path, i], shifter, shift, ops); // from the end, for some are taken out
+  else
+    for (const key in value as object)
+      visit(entryOf(value as Record<string, unknown>, key), rest, [...path, key], shifter, shift, ops);
 }
 
 // The smallest properties that changed, for they are what merges with other people's changes.
 function difference(before: unknown, after: unknown, path: Path, ops: Op[]): void {
   if (equal(before, after)) return;
-  const isPlain = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
+  const isPlain = (value: unknown): value is Record<string, unknown> =>
+    typeof value === 'object' && value !== null && !Array.isArray(value);
   if (isPlain(before) && isPlain(after)) {
-    for (const key of new Set([...Object.keys(before), ...Object.keys(after)])) difference(entryOf(before, key), entryOf(after, key), [...path, key], ops);
-  } else if (Array.isArray(before) && Array.isArray(after) && before.length === after.length) before.forEach((value, i) => difference(value, after[i], [...path, i], ops));
+    for (const key of new Set([...Object.keys(before), ...Object.keys(after)]))
+      difference(entryOf(before, key), entryOf(after, key), [...path, key], ops);
+  } else if (Array.isArray(before) && Array.isArray(after) && before.length === after.length)
+    before.forEach((value, i) => difference(value, after[i], [...path, i], ops));
   else ops.push({ path, set: after });
 }
 
@@ -507,7 +603,8 @@ function shiftCellFormulas(home: Sheet, shift: Shift, workbook: Workbook): Map<n
   home.grid.eachFormula((row, column, cell) => {
     const place = isHere ? shiftRange({ top: row, left: column, bottom: row, right: column }, edit) : { top: row, left: column };
     if (!place) return;
-    const target = 'sheet' in place && place.sheet !== undefined ? workbook.sheets.findIndex(({ id }) => id === place.sheet) : undefined;
+    const target =
+      'sheet' in place && place.sheet !== undefined ? workbook.sheets.findIndex(({ id }) => id === place.sheet) : undefined;
     let formula = cell.formula === undefined ? undefined : shift.formula(cell.formula);
     if (formula !== undefined && target !== undefined) formula = forOtherSheet(formula, home.name, workbook.sheets[target]!.name);
     if (formula === cell.formula && target === undefined && !cell.array && !cell.table) return;
@@ -538,9 +635,13 @@ function shiftOwn(text: string, shift: Shift): string {
 // What spills is as large wherever its first cell goes, even if that goes alone.
 function spilledFrom({ top, left }: Pick<CellRange, 'top' | 'left'>, text: string): string {
   const range = parseRange(text);
-  return range ? rangeName({
-    top, left, bottom: Math.min(range.bottom + top - range.top, MAX_ROWS - 1), right: Math.min(range.right + left - range.left, MAX_COLUMNS - 1),
-  }) : text;
+  return range
+    ? rangeName({
+        top, left,
+        bottom: Math.min(range.bottom + top - range.top, MAX_ROWS - 1),
+        right: Math.min(range.right + left - range.left, MAX_COLUMNS - 1),
+      })
+    : text;
 }
 
 // A formula cut from one sheet and pasted in another: what had no sheet in front was in the first.
@@ -549,7 +650,9 @@ function forOtherSheet(formula: string, from: string, to: string): string {
     const area = type === 'area' ? parseArea(text) : undefined;
     if (!area) return text;
     if (!area.sheet) return areaName({ ...area, sheet: { sheet: from } });
-    return area.sheet.book === undefined && area.sheet.last === undefined && sameName(area.sheet.sheet ?? '', to) ? areaName({ from: area.from, ...(area.to && { to: area.to }), ...(area.whole && { whole: area.whole }) }) : text;
+    return area.sheet.book === undefined && area.sheet.last === undefined && sameName(area.sheet.sheet ?? '', to)
+      ? areaName({ from: area.from, ...(area.to && { to: area.to }), ...(area.whole && { whole: area.whole }) })
+      : text;
   }).join('');
 }
 

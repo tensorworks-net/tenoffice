@@ -13,7 +13,7 @@ import { BUILT_IN_STYLES } from '../built-in.ts';
 import { Memory, type FieldFacts, type Here, type Pagination } from './context.ts';
 import { evaluate, textOf, type Result } from './evaluate.ts';
 import { namesIn, parseInstruction } from './instruction.ts';
-import type { Locale } from './pictures.ts';
+import { separatorsOf, type Locale } from './pictures.ts';
 import { surveyOf, textBetween, type FieldPlace } from './survey.ts';
 
 export interface UpdateOptions extends FieldFacts {
@@ -97,7 +97,7 @@ function updateRound(document: WordDocument, facts: FieldFacts, pagination: Pagi
   return [...first, ...memory.changes, ...splices.ops];
 }
 
-const isContents = (instruction: string): boolean => ['TOC', 'INDEX', 'TOA'].includes(parseInstruction(instruction).name);
+const isContents = (instruction: string): boolean => /^\s*(?:TOC|INDEX|TOA)(?![^\s\\"=<>\x13])/i.test(instruction);
 
 function isSame({ at: { text }, start, end }: FieldPlace, result: Result): boolean {
   if (typeof result === 'string') return textBetween(text, start + 1, end) === result;
@@ -117,11 +117,6 @@ function lookOf({ field, props, at: { text }, start, end }: FieldPlace): Charact
 }
 
 function localeOf({ settings, defaults }: WordDocument, props: CharacterProps): Locale {
-  const language = props.language ?? defaults.character.language ?? 'en-US', decimal = settings.decimalSymbol || '.';
-  let group: string | undefined;
-  try {
-    const parts = new Intl.NumberFormat(language).formatToParts(12345.6);
-    if (parts.find(({ type }) => type === 'decimal')?.value === decimal) group = parts.find(({ type }) => type === 'group')?.value;
-  } catch { /* a language that is none */ }
-  return { language, decimal, group: group ?? (decimal === ',' ? '.' : ',') };
+  const language = props.language ?? defaults.character.language ?? 'en-US', decimal = settings.decimalSymbol || '.', usual = separatorsOf(language);
+  return { language, decimal, group: usual?.decimal === decimal && usual.group !== undefined ? usual.group : decimal === ',' ? '.' : ',' };
 }

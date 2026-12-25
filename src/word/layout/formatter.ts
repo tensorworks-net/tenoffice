@@ -174,7 +174,7 @@ export class Formatter {
       { width = style.size, height = style.size } = level.pictureSize ?? {};
     return {
       ...(picture === undefined ? { text } : { image: picture, width, height }), style,
-      ...(level.align && { align: level.align }), ...(level.follow && { follow: level.follow }),
+      ...(level.align && { align: level.align }), ...(level.follow && { follow: level.follow }), ...(level.distance !== undefined && { distance: level.distance }),
     };
   }
 

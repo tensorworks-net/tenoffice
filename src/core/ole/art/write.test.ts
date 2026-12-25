@@ -164,6 +164,15 @@ test('patterns go through bitmaps, with white for the foreground', () => {
   }
   const fill = { type: 'pattern', preset: 'zigZag', foreground: { rgb: 'FF0000' }, background: { theme: 'bg1' } } as const;
   expect(again([{ ...full, fill }]).drawings[0]).toMatchObject({ fill });
+  expect(again([{ ...full, line: { fill, width: 6 } }]).drawings[0]).toMatchObject({ line: { fill, width: 6 } });
+});
+
+test('shapes can be filled with what is behind the slide, and keep their color for where there is no such thing', () => {
+  const fill = { type: 'solid', color: { theme: 'accent1' } } as const;
+  const [found, group] = again([{ ...full, fill, backgroundFill: true }, { ...full, id: '1026', fill: { type: 'group' } }]).drawings;
+  expect(found).toMatchObject({ backgroundFill: true, fill });
+  expect(group).toMatchObject({ fill: { type: 'none' } }); // the group has none
+  expect(group).not.toHaveProperty('backgroundFill');
 });
 
 test('shapes that the old types do not have are written as freeforms', () => {

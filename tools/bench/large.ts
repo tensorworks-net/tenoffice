@@ -5,8 +5,9 @@
 //   ./dev node tools/bench/large.ts least <file>                          the smallest --max-old-space-size it opens with
 import { spawnSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
-import { apply } from '../../src/core/document/op.ts';
+import { apply, applyAll } from '../../src/core/document/op.ts';
 import { Package } from '../../src/core/package/opc.ts';
+import { shiftReferences } from '../../src/sheets/shift.ts';
 import { sheetXml } from './sheet.ts';
 
 const MAIN = 'application/vnd.openxmlformats-officedocument.spreadsheetml', OPEN = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
@@ -65,9 +66,9 @@ async function measure(path: string, all: boolean, openOnly: boolean): Promise<v
     calculation.calculate();
   });
   await step('a row inserted at the top', () => {
-    const op = { path: ['sheets', 0, 'grid'], edit: { insert: 'rows', at: 1, count: 1 } } as const;
-    workbook = apply(workbook, op);
-    calculation.update(workbook, [op]);
+    const edit = { insert: 'rows', at: 1, count: 1 } as const, ops = [{ path: ['sheets', 0, 'grid'], edit }, ...shiftReferences(workbook, workbook.sheets[0]!.id, edit)];
+    workbook = applyAll(workbook, ops);
+    calculation.update(workbook, ops);
     calculation.calculate();
   });
   await step('save', async () => (await write(workbook, 'xlsx')).length);

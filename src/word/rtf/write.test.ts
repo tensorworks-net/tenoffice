@@ -206,10 +206,27 @@ test('a piece for the clipboard has what it needs and no more', () => {
   expect(result.every(isParagraph)).toBe(true);
 });
 
+test('the code of a field may have several paragraphs, in a cell too', () => {
+  const blocks = [paragraph(' QUOTE "a '), paragraph([run('b', { bold: true }), run('" ')])], start = { type: 'fieldStart', instruction: 'QUOTE "a b"', code: { blocks } };
+  const own = paragraph([of(start), run('a'), of({ type: 'fieldEnd' }), run('c')]), row = { props: {}, cells: [{ props: { width: 100 }, content: text(own) }] };
+  const document = again(createDocument([own, { type: 'table', props: {}, columns: [100], rows: [row, row] } as unknown as Paragraph, paragraph('d')])), [first, table, ...rest] = document.body.blocks as unknown as [Paragraph, Table, ...Paragraph[]];
+  expect(table.rows.map(({ cells }) => cells.length)).toEqual([1, 1]);
+  expect(rest.map(({ content }) => content)).toEqual([[run('d')]]);
+  for (const { content } of [first, ...table.rows.map(({ cells }) => cells[0]!.content.blocks[0] as Paragraph)]) {
+    expect(content.map(({ text, embed }) => text ?? embed!.type)).toEqual(['fieldStart', 'a', 'fieldEnd', 'c']);
+    expect((content[0]!.embed as unknown as { readonly code: RichText }).code.blocks.map((block) => (isParagraph(block) ? block.content.map(({ text, props }) => [text, props.bold ?? false]) : block.type))).toEqual([[[' QUOTE "a ', false]], [['b', true], ['" ', false]]]);
+  }
+});
+
 test('what is lost is told', () => {
   const messages: string[] = [];
   write(createDocument([paragraph([of({ type: 'controlStart', id: '1' }), run('a'), of({ type: 'controlEnd', id: '1' })])]), { onWarning: ({ message }) => messages.push(message) });
   expect(messages).toEqual(['Content controls cannot be written in this format']);
+  messages.length = 0;
+  const hidden = { type: 'table', props: { title: 'T' }, columns: [100], rows: [{ props: { hidden: true }, cells: [{ props: {}, content: text(paragraph([run('b', { ligatures: 'standard', language: 'en-US', languageEastAsian: 'qaa-Latn' })])) }] }] } as unknown as Table;
+  const document = createDocument([hidden as unknown as Paragraph, paragraph('c')]);
+  write({ ...document, section: { ...document.section, pageNumbers: { format: 'ordinal' } } }, { onWarning: ({ message }) => messages.push(message.replace(' cannot be written in this format', '')) });
+  expect(messages).toEqual(['Ligatures and other choices among the letters of a font', 'Languages without a number', 'Titles and descriptions of tables', 'That rows are hidden', 'Page numbers as words']);
 });
 
 test('flags of compatibility', () => {
@@ -279,4 +296,11 @@ test('WordArt, such as a watermark, keeps its letters and their looks', () => {
     const [run] = (drawing as Shape).text!.blocks.filter(isParagraph)[0]!.content;
     expect(run).toMatchObject({ text: 'Draft', props: { font: { latin: 'Verdana' }, color: { rgb: 'C0C0C0' } } });
   }
+});
+
+test('letters in the form of a shape keep the line around them', () => {
+  const outline = { width: 3, fill: { type: 'solid', color: { rgb: '112233' } } }, letters = { type: 'shape', id: '1', frame: { x: 0, y: 0, width: 100, height: 50 }, geometry: { preset: 'rect' }, body: { warp: { preset: 'textPlain' } }, text: { blocks: [paragraph([{ text: 'A', props: { outline } } as Inline])] } };
+  const { content } = bodyAgain(paragraph([{ embed: { type: 'drawing', drawing: letters, anchor: { x: { relativeTo: 'column', offset: 0 }, y: { relativeTo: 'paragraph', offset: 0 }, wrap: 'none' } }, props: {} } as never]))[0] as Paragraph;
+  const { text } = (content.find(({ embed }) => embed?.type === 'drawing')!.embed as InlineDrawing).drawing as Shape;
+  expect(text!.blocks.filter(isParagraph)[0]!.content[0]).toMatchObject({ text: 'A', props: { outline } });
 });

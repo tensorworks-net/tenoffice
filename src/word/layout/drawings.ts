@@ -4,6 +4,8 @@ import { equal } from '../../core/equal.ts';
 import type { Drawing } from '../../core/drawing/model.ts';
 import { paintDrawing } from '../../core/drawing/paint/drawing.ts';
 import type { DrawingEnvironment } from '../../core/drawing/paint/environment.ts';
+import { standing } from '../../core/drawing/paint/text.ts';
+import { isNowhere, NOWHERE, union } from '../../core/paint/bounds.ts';
 import { rectPath, translation, type Rect, type Scene } from '../../core/paint/scene.ts';
 import { paintLines, type TextStyle } from '../../core/text/layout.ts';
 import type { Ruby, WordEmbed } from '../model.ts';
@@ -64,17 +66,34 @@ function withText(painter: DrawingPainter, texts: TextUse[]): DrawingEnvironment
     ...context.environment,
     shapeText: (shape, width, height) => {
       const text = use((now, page) => shapeText(now, shape, { width, height }, page));
-      return text ? [{ type: 'group', items: painter.story(text.content), transform: text.matrix }] : [];
+      if (!text) return [];
+      const lines = linesOf(text.content), isCut = !isNowhere(lines) && !contains(text.seen, lines);
+      return standing({ type: 'group', items: painter.story(text.content), transform: text.matrix, ...(isCut && { clip: rectPath(text.seen) }) },
+        lines, shape.body ?? {}, context.environment);
     },
     // For text that is bent into a form.
-    paragraphs: (text, { box: { width } }) => use((now, page) => {
-      const formats = now.source.story(text);
+    paragraphs: (text, { drawing, box: { width } }) => use((now, page) => {
+      const formats = now.source.textOf(drawing, text);
       return text.blocks.flatMap((_, i) => {
         const format = formats.format(i);
         return format.kind === 'paragraph' ? [{ paragraph: format.text(page, width), before: format.before, after: format.after }] : [];
       });
     }),
   };
+}
+
+const contains = (room: Rect, { x, y, width, height }: Rect): boolean =>
+  x > room.x - 0.5 && y > room.y - 0.5 && x + width < room.x + room.width + 0.5 && y + height < room.y + room.height + 0.5;
+
+// Where the text itself is, about whose middle it stands in space.
+function linesOf({ x, y, blocks }: StoryFragment): Rect {
+  const boxes = blocks.flatMap((block): readonly Rect[] => {
+    if (block.type !== 'paragraph') return block.type === 'table' ? [block] : [];
+    const lines = block.layout.lines.slice(block.first, block.last), top = block.y + block.textTop - (lines[0]?.top ?? 0);
+    return lines.map((line) => ({ x: block.x + line.x, y: top + line.top, width: line.width, height: line.height }));
+  });
+  const { x: left, y: top, width, height } = boxes.reduce(union, NOWHERE);
+  return { x: x + left, y: y + top, width, height };
 }
 
 // `box` is the room it has in the line.

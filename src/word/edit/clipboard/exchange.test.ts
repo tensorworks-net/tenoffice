@@ -39,6 +39,9 @@ test('whether the end of the last paragraph has been copied as well', async () =
   const two = document('one\ntwo\n'), html = (end: string): string => toClipboard(copy(two, at(two, '[one', end))!)['text/html']!;
   expect(shown(await pasted({ 'text/html': html('two]') }))).toBe('aone\ntwob\nc');
   expect(shown(await pasted({ 'text/html': html('two\n]') }))).toBe('aone\ntwo\nb\nc');
+  const cells = document([table([['1', '2']])]);
+  expect(shown(await pasted({ 'text/html': toClipboard(copy(cells, at(cells, '[1', '2]'))!)['text/html']! }))).toBe('a\n[1|2]\nb\nc');
+  expect(shown(await pasted({ 'text/rtf': toClipboard(copy(cells, at(cells, '[1', '2]'))!)['text/rtf']! }))).toBe('a\n[1|2]\nb\nc');
   const word = (body: string): string => `<html><head><meta name=Generator content="Microsoft Word 15"></head><body><!--StartFragment--><p class=MsoNormal>one</p>${body}<!--EndFragment--></body></html>`;
   expect(shown(await pasted({ 'text/html': word('<p class=MsoNormal>two</p>') }))).toBe('aone\ntwo\nb\nc');
   expect(shown(await pasted({ 'text/html': word('<span>two</span>') }))).toBe('aone\ntwob\nc');
@@ -48,6 +51,13 @@ test('Word: its RTF has the pictures, and what others put there does not count',
   const rtf = '{\\rtf1 {\\b x}y}', page = (head: string): string => `<html><head>${head}</head><body><p>html</p></body></html>`;
   expect(shown(await pasted({ 'text/html': page('<meta name=ProgId content=Word.Document>'), 'text/rtf': rtf }))).toBe('axyb\nc');
   expect(shown(await pasted({ 'text/html': page('<meta name=ProgId content=Excel.Sheet>'), 'text/rtf': rtf }))).toContain('html');
+});
+
+test('cells of a spreadsheet stay close, though paragraphs have room between them here', async () => {
+  const start = document('', { styles: { Normal: { ...normal, paragraph: { spaceAfter: 8, lineSpacing: { multiple: 1.15 } } } } });
+  const after = await pasted({ 'text/html': '<table><tr><td>1</td></tr></table><p>x</p>' }, 'useStyles', '|', start);
+  expect((tableIn(after).rows[0]!.cells[0]!.content.blocks[0] as Paragraph).props).toEqual({ spaceBefore: 0, spaceAfter: 0, lineSpacing: { multiple: 1 } });
+  expect(block(after, 1).props.spaceAfter).toBeUndefined();
 });
 
 test('what is none of ours though it says so is not taken for it', async () => {

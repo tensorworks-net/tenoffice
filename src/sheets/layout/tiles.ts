@@ -1,12 +1,14 @@
 // The cells of a sheet in tiles of some rows by some columns, painted once and kept while one scrolls. A tile whose looks
 // have not changed keeps its very scene, so a picture that was made of it can be found again by it.
 import type { Rect, Scene } from '../../core/paint/scene.ts';
-import { type CellRange, MAX_COLUMNS, MAX_ROWS } from '../grid.ts';
+import { type CellRange, MAX_COLUMNS, MAX_ROWS, WHOLE_SHEET } from '../grid.ts';
 import type { Sheet, Workbook } from '../model.ts';
+import { intersection } from '../refs.ts';
 import { paintCells, type PaintOptions } from './cells.ts';
 import type { SheetEnvironment } from './environment.ts';
 import { frameOf } from './frame.ts';
 import type { SheetGeometry } from './geometry.ts';
+import { measureRows } from './heights.ts';
 import { PIXEL } from './sizes.ts';
 
 export interface Tile {
@@ -21,11 +23,14 @@ interface Kept extends Tile {
   readonly edges: string;                  // of its rows and columns, which move and grow
   readonly environment: SheetEnvironment;
   readonly options: string;
+  readonly pixel: number | undefined;
   readonly version: number;
   used: number;
 }
 
-const ROWS = 32, COLUMNS = 8, MOST = 400;  // rows and columns of a tile, and tiles that are kept
+const ROWS = 16, COLUMNS = 8, MOST = 400;  // rows and columns of a tile, and tiles that are kept
+
+const SIDES = [[1, 0], [-1, 0], [0, 1], [0, -1]] as const; // where one scrolls to: mostly down
 
 export class SheetTiles {
   readonly #kept = new Map<string, Kept>();
@@ -38,25 +43,35 @@ export class SheetTiles {
   }
 
   // The tiles that cover some cells.
-  tiles(
-    workbook: Workbook, index: number, { top, left, bottom, right }: CellRange, geometry: SheetGeometry, environment: SheetEnvironment, options: PaintOptions = {},
-  ): Tile[] {
-    const tiles: Tile[] = [], { rows, columns } = geometry;
+  tiles(workbook: Workbook, index: number, area: CellRange, geometry: SheetGeometry, environment: SheetEnvironment, options: PaintOptions = {}): Tile[] {
     this.#turn++;
-    for (let r = Math.floor(top / ROWS); r <= Math.floor(bottom / ROWS); r++) {
-      const first = r * ROWS, last = Math.min(MAX_ROWS, first + ROWS) - 1;
-      if (rows.start(last + 1) === rows.start(first)) continue; // all of it hidden
-      for (let c = Math.floor(left / COLUMNS); c <= Math.floor(right / COLUMNS); c++) {
-        const from = c * COLUMNS, to = Math.min(MAX_COLUMNS, from + COLUMNS) - 1;
-        if (columns.start(to + 1) > columns.start(from)) tiles.push(this.#tile(workbook, index, { top: first, left: from, bottom: last, right: to }, geometry, environment, options));
-      }
-    }
+    const tiles = partsOf(area, geometry).map((cells) => this.#tile(workbook, index, cells, geometry, environment, options));
     if (this.#kept.size > MOST) for (const [key, { used }] of this.#kept) if (used < this.#turn - 1) this.#kept.delete(key);
     return tiles;
   }
 
+  // Paints one more tile around these cells, for when there is time left in a frame, so that it is there when one scrolls to
+  // it. False: they all are.
+  ahead(workbook: Workbook, index: number, area: CellRange, geometry: SheetGeometry, environment: SheetEnvironment, options: PaintOptions = {}): boolean {
+    const sheet = workbook.sheets[index]!, height = area.bottom - area.top + 1, width = area.right - area.left + 1;
+    for (const [down, across] of SIDES) {
+      const next = intersection(WHOLE_SHEET, {
+        top: area.top + down * height, bottom: area.bottom + down * height, left: area.left + across * width, right: area.right + across * width,
+      });
+      const missing = next && partsOf(next, geometry).find((cells) => {
+        const known = this.#kept.get(keyOf(sheet, cells));
+        return known?.sheet !== sheet || known.version !== this.#version || known.environment !== environment || known.pixel !== options.pixel;
+      });
+      if (!missing) continue;
+      measureRows(workbook, index, geometry, missing.top, missing.bottom, environment);
+      this.#tile(workbook, index, missing, geometry, environment, options);
+      return true;
+    }
+    return false;
+  }
+
   #tile(workbook: Workbook, index: number, cells: CellRange, geometry: SheetGeometry, environment: SheetEnvironment, options: PaintOptions): Tile {
-    const sheet = workbook.sheets[index]!, key = `${sheet.id}!${cells.top},${cells.left}`;
+    const sheet = workbook.sheets[index]!, key = keyOf(sheet, cells);
     const frame = frameOf(geometry, cells, options.pixel ?? PIXEL), rect = frame.rect(cells);
     const { editing } = options, isEdited = editing && editing.row <= cells.bottom && editing.row >= cells.top; // its text may reach over other tiles
     const own = JSON.stringify({ ...options, editing: isEdited ? editing : undefined });
@@ -69,13 +84,29 @@ export class SheetTiles {
     }
     const painted = paintCells(workbook, index, cells, environment, { ...options, origin: { x: rect.x, y: rect.y } }, geometry);
     const scene = known && sameScene(known.scene, painted) ? known.scene : painted;
-    return this.#keep({ key, cells, rect, scene, sheet, edges, environment, options: own, version: this.#version, used: this.#turn });
+    return this.#keep({ key, cells, rect, scene, sheet, edges, environment, options: own, pixel: options.pixel, version: this.#version, used: this.#turn });
   }
 
   #keep(tile: Kept): Kept {
     this.#kept.set(tile.key, tile);
     return tile;
   }
+}
+
+const keyOf = ({ id }: Sheet, { top, left }: CellRange): string => `${id}!${top},${left}`;
+
+// The cells of each tile that has some of an area, if any of its own can be seen.
+function partsOf({ top, left, bottom, right }: CellRange, { rows, columns }: SheetGeometry): CellRange[] {
+  const parts: CellRange[] = [];
+  for (let r = Math.floor(top / ROWS); r <= Math.floor(bottom / ROWS); r++) {
+    const first = r * ROWS, last = Math.min(MAX_ROWS, first + ROWS) - 1;
+    if (rows.start(last + 1) === rows.start(first)) continue;
+    for (let c = Math.floor(left / COLUMNS); c <= Math.floor(right / COLUMNS); c++) {
+      const from = c * COLUMNS, to = Math.min(MAX_COLUMNS, from + COLUMNS) - 1;
+      if (columns.start(to + 1) > columns.start(from)) parts.push({ top: first, left: from, bottom: last, right: to });
+    }
+  }
+  return parts;
 }
 
 const sameRect = (a: Rect, b: Rect): boolean => a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;

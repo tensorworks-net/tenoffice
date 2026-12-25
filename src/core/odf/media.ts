@@ -47,6 +47,12 @@ export class OdfMediaReader {
     return this.#ids.get(key) ?? this.#keep(key, data);
   }
 
+  // Only the bytes: the medium is none of the document's.
+  data(file: OdfFile, href: string | undefined, element?: XmlElement): Uint8Array | undefined {
+    const path = href ? file.path(href) : undefined;
+    return path !== undefined ? file.at(path) : binaryData(element);
+  }
+
   #keep(key: string, data: Uint8Array | undefined, path?: string, said?: string): string | undefined {
     if (!data) return undefined;
     const type = typeOf(data, path, said), extension = entryOf(EXTENSIONS, type) ?? 'bin';
@@ -65,6 +71,7 @@ export class OdfMediaWriter {
   readonly files = new Map<string, { readonly type: string; readonly data: Uint8Array }>();
   readonly all: Readonly<Record<string, Media>>; // of the document, also those that it does not refer to
   readonly #paths = new Map<string, string>();
+  readonly #made = new Map<string, Media>();
   readonly flat: boolean;
 
   constructor(media: Readonly<Record<string, Media>>, flat = false) {
@@ -73,7 +80,7 @@ export class OdfMediaWriter {
   }
 
   get(id: string | undefined): Media | undefined {
-    return id === undefined ? undefined : entryOf(this.all, id);
+    return id === undefined ? undefined : this.#made.get(id) ?? entryOf(this.all, id);
   }
 
   path(id: string | undefined, directory = 'Pictures'): string | undefined {
@@ -89,6 +96,12 @@ export class OdfMediaWriter {
       this.files.set(path, medium);
     }
     return path;
+  }
+
+  // One that is made while writing.
+  add(id: string, medium: Media): { readonly attributes: Record<string, string>; readonly children: readonly XmlElement[] } {
+    this.#made.set(id, medium);
+    return this.link(id)!;
   }
 
   // What says where a medium is, for draw:image and the like: attributes, and in flat files the bytes themselves.

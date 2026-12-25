@@ -4,7 +4,7 @@ import type { ParagraphProps } from '../../core/text/properties.ts';
 import { isParagraph, type Embed, type Inline, type Paragraph } from '../../core/text/text.ts';
 import { createDocument } from '../create.ts';
 import type { Table, WordDocument } from '../model.ts';
-import { resolveParagraph } from '../resolve/index.ts';
+import { resolveParagraph, resolveRun } from '../resolve/index.ts';
 import { read } from './read.ts';
 import { write, writeFragment } from './write.ts';
 
@@ -29,6 +29,16 @@ test('things are the elements that they are', () => {
     '<table><thead><tr><th scope="col">a</th></tr></thead><tbody><tr><td>b</td></tr></tbody></table>', '<table><tbody><tr><td rowspan="2">a</td><td colspan="2">b</td></tr><tr><td>c</td><td>d</td></tr></tbody></table>',
     '<p>a<br>b</p>', '<p><ruby>漢<rp>(</rp><rt>kan</rt><rp>)</rp></ruby></p>', '<p><a href="#x">a</a></p><h2 id="x">b</h2>',
   ]) expect(again(source).replace(/\n(?=<)/g, ''), source).toBe(source);
+});
+
+test('what is bold in the head of a table and in headings is bold, and what is not is not', () => {
+  const cell = (...blocks: Paragraph[]): object => ({ props: { width: 100 }, content: { blocks } }), bold = { bold: true, boldComplex: true };
+  const table = { type: 'table', props: {}, columns: [100, 100], rows: [{ props: { header: true }, cells: [cell(paragraph([run('a', bold)])), cell(paragraph([run('b')]), paragraph([run('c'), run('ddd', bold)]))] }] } as unknown as Table;
+  const text = writeFragment(documentOf(table as unknown as Paragraph, paragraph([run('e', bold)], { outlineLevel: 0 }), paragraph([run('f'), run('ggg', bold)], { outlineLevel: 0 }))), document = read(text), { blocks } = document.body;
+  const looks = [...(blocks.find(({ type }) => type === 'table') as unknown as Table).rows[0]!.cells.flatMap(({ content }) => content.blocks), ...blocks].filter(isParagraph);
+  const isBold = Object.fromEntries(looks.flatMap(({ props, content }) => content.map((one) => [one.text, resolveRun(document, one.props, resolveParagraph(document, props, {})).props.bold ?? false])));
+  expect(isBold).toEqual({ a: true, b: false, c: false, ddd: true, e: true, f: false, ggg: true });
+  expect(text).toMatch(/<p [^>]*>a<\/p><\/th>/);
 });
 
 test('elements that go on for longer are outside', () => {

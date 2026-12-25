@@ -23,7 +23,10 @@ const textAt = (from: Source, name: string): string | undefined => {
   return text === undefined || text === '' ? undefined : unescape(text).slice(0, LONGEST);
 };
 const length = (name: string): Field => custom(
-  (reader, { marks }) => { const count = reader.u16(); if (count !== NO_TEXT) marks.set(name, count); },
+  (reader, { marks }) => {
+    const count = reader.left < 2 ? NO_TEXT : reader.u16(); // Excel 97 does not have all of them
+    if (count !== NO_TEXT) marks.set(name, count);
+  },
   (out, from) => { out.u16(textAt(from, name)?.length ?? NO_TEXT); },
 );
 const characters = (name: string): Field => custom(
@@ -47,7 +50,7 @@ export const added = (name: string): Field => custom(
 
 const counted = (path: string): Field => custom(
   (reader, { marks }) => { marks.set(path, reader.u16()); },
-  (out, { element }) => { out.u16([...elements(child(element, path))].length); },
+  (out, { element }) => { out.u16(elements(child(element, path)).length); },
 );
 
 // ---- the table ----
@@ -74,7 +77,7 @@ const LOCATION: Field = custom(
 export const VIEW: readonly Field[] = [
   LOCATION, i16('cacheId'), skip(2), word('u16', 'dataOnRows', [undefined, '1', '0'], '0'), i16('dataPosition', { none: -1 }),
   ...['x:pivotFields', 'x:rowFields', 'x:colFields', 'x:pageFields', 'x:dataFields', 'x:rowItems', 'x:colItems'].map(counted),
-  flags(2, '+rowGrandTotals', '+colGrandTotals', 1, 'useAutoFormatting', 'applyNumberFormats', 'applyFontFormats',
+  flags(2, '+rowGrandTotals', '+colGrandTotals', '!', 'useAutoFormatting', 'applyNumberFormats', 'applyFontFormats',
     'applyAlignmentFormats', 'applyBorderFormats', 'applyPatternFormats', 'applyWidthHeightFormats', 6),
   u16('autoFormatId', { usual: 1 }), length('name'), length('dataCaption'), characters('name'), characters('dataCaption'),
 ];
@@ -136,9 +139,13 @@ export const VIEW_MORE: readonly Field[] = [
 // Later versions put a header of their own in front of what they add: the number of the record again, and flags.
 export const HEADER = 4;
 
-// QsiSXTag, behind its header and what says that it is of a pivot table.
+// QsiSXTag, behind its header and what says that it is of a pivot table. Whether it can be refreshed is said there as well:
+// tables that Excel 2007 or later made are for older versions out of date and not to be refreshed.
+const LATER = 3;                           // version numbers from Excel 2007 on
+export const isLater = ({ attributes }: XmlElement): boolean => Number(attributes['createdVersion'] ?? 0) >= LATER;
+const REFRESH: BitField = { bits: 16, read() {}, write: ({ element }) => (isLater(element) ? 2 : 1) };
 export const TAG: readonly Field[] = [
-  flags(2, 16),
+  flags(2, REFRESH),
   flags(4, '-showDropZones', 'asteriskTotals', 1, 'showEmptyRow', 'showEmptyCol', 27), u8('updatedVersion', { usual: 0 }),
   u8('minRefreshableVersion', { usual: 0 }), skip(1, 0x10), skip(1), long('name'), skip(2),
 ];
@@ -147,10 +154,10 @@ export const TAG: readonly Field[] = [
 const IS_OUTLINE: BitField = {
   bits: 1, read() {},
   write: ({ element }) =>
-    ([...elements(child(element, 'x:pivotFields'))].some(({ attributes: { outline, axis } }) => axis && outline !== '0') ? 1 : 0),
+    (elements(child(element, 'x:pivotFields')).some(({ attributes: { outline, axis } }) => axis && outline !== '0') ? 1 : 0),
 };
 export const VIEW_9: readonly Field[] = [
-  skip(8), flags(4, 1, 'fieldPrintTitles', IS_OUTLINE, 2, 'itemPrintTitles', 26), custom(
+  skip(4), flags(4, 1, 'fieldPrintTitles', IS_OUTLINE, 2, 'itemPrintTitles', 26), custom(
     (reader, to) => { const format = reader.u16(); if (format !== 1) setAttribute(to, 'autoFormatId', String(format)); },
     (out, from) => { out.u16(Number(getAttribute(from, 'autoFormatId') ?? 1) || 0); },
   ), long('grandTotalCaption'),
@@ -175,9 +182,13 @@ export const VERSION_12: Addition = [0x19, [
     '-multipleFieldFilters', 'fieldListSortAscending', 1, '-customListSort', 9, '-showDrill', 'printDrill',
     '+showMemberPropertyTips', '-showDataTips', bits(7, 'indent', 1), '-showHeaders'), skip(2),
 ]];
+// How tables look and behave that were made before there was a choice, in Excel 2003 and older.
+export const BEFORE_12 = { compact: '0', compactData: '0', gridDropZones: '1', indent: '0', showMemberPropertyTips: '0' };
+export const FIELD_BEFORE_97 = { showAll: '0', outline: '0', subtotalTop: '0' };
+export const FIELD_BEFORE_12 = { compact: '0', includeNewItemsInFilter: '1' };
 const STYLE = 'x:pivotTableStyleInfo';
 export const TABLE_STYLE: Addition = [0x1e, [
-  skip(6), flags(2, 1, ...['showLastColumn', 'showRowStripes', 'showColStripes', 'showRowHeaders', 'showColHeaders'].map((name) => `${STYLE}/${name}`), 10),
+  skip(6), flags(2, 1, ...['LastColumn', 'RowStripes', 'ColStripes', 'RowHeaders', 'ColHeaders'].map((name) => `${STYLE}/show${name}`), 10),
   custom(
     (reader, to) => { const name = reader.utf16(reader.u16()); if (name) setAttribute(to, `${STYLE}/name`, escape(name)); },
     (out, from) => { const name = textAt(from, `${STYLE}/name`) ?? ''; out.u16(name.length).utf16(name); },
@@ -213,11 +224,17 @@ export const CACHE: readonly Field[] = [
   u32('recordCount', { usual: 0 }), u16(STREAM), flags(2, '+saveData', 'invalid', 'refreshOnLoad', 'optimizeMemory', 'backgroundQuery',
     '+enableRefresh', 10),
   custom((reader) => { reader.skip(2); }, (out) => { out.u16(0x1fff); }), // records in a block, whatever that is
-  custom((reader, { marks }) => { marks.set(SOURCE_FIELDS, reader.u16()); }, (out, from) => { out.u16(fieldsOf(from).filter(isSource).length); }),
+  custom(
+    (reader, { marks }) => { marks.set(SOURCE_FIELDS, reader.u16()); },
+    (out, from) => { out.u16(fieldsOf(from).filter(isSource).length); },
+  ),
   custom((reader) => { reader.skip(2); }, (out, from) => { out.u16(fieldsOf(from).length); }),
   skip(2), word('u16', 'x:cacheSource/type', SOURCES, 'worksheet'), length('refreshedBy'), characters('refreshedBy'),
 ];
 // SXDBEx
 export const CACHE_MORE: readonly Field[] = [
-  f64('refreshedDate', { usual: 0 }), custom((reader) => { reader.skip(4); }, (out, { element }) => { out.u32(elements(child(element, 'x:calculatedItems')).length); }),
+  f64('refreshedDate', { usual: 0 }), custom(
+    (reader) => { reader.skip(4); },
+    (out, { element }) => { out.u32(elements(child(element, 'x:calculatedItems')).length); },
+  ),
 ];

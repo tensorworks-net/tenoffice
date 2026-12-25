@@ -19,6 +19,7 @@ import { internFormat } from '../format.ts';
 import { Grid, gridOf, MAX_COLUMNS, MAX_ROWS, WHOLE_SHEET, type GridData, type GridEdit } from '../grid.ts';
 import type { Cell, CellFormat, Sheet } from '../model.ts';
 import { Axis, axisOf } from './axis.ts';
+import { isContent } from './fits.ts';
 import { PLAIN } from './selection.ts';
 
 type What = 'rows' | 'columns';
@@ -242,8 +243,8 @@ export const grids = (moved: (grid: ObjectId) => void) => (host: Host): Grids =>
         return order ? order.sequence.has([...id, 1]) : id[0] === BASE && id[1] < LIMITS[what];
       };
       if (!cells.every(([row, column]) => isThere(row, 'rows') && isThere(column, 'columns'))) return 'It is about cells that are not there';
-      const isCell = ({ content = null }: Parts): boolean => typeof content === 'object' && !Array.isArray(content);
-      return cells.every(([, , parts]) => isCell(parts)) ? undefined : 'It puts something into a cell that is no content of one';
+      const isWrong = cells.some(([, , { content = null }]) => content !== null && !isContent(content));
+      return isWrong ? 'It puts something into a cell that does not belong there' : undefined;
     },
 
     update(): void {

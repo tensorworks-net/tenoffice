@@ -5,13 +5,7 @@ import { equal } from '../../core/equal.ts';
 import type { CharacterProps, ParagraphProps } from '../../core/text/properties.ts';
 import { isParagraph, type Block, type Embed, type Inline, type Paragraph, type RichText } from '../../core/text/text.ts';
 import type { Note, Ruby, Table, WordDocument } from '../model.ts';
-import { resolveParagraph, resolveRun, type ResolvedParagraph } from '../resolve/index.ts';
-
-const NOTHING: Readonly<Record<string, unknown>> = {
-  bold: false, boldComplex: false, italic: false, italicComplex: false, underline: 'none', strike: 'none', caps: 'none', script: 'normal', raise: 0, spacing: 0, scale: 1, kerning: 0, hidden: false, rtl: false, noProof: false,
-  color: { auto: true },
-  align: 'start', indentStart: 0, indentEnd: 0, indentFirst: 0, spaceBefore: 0, spaceAfter: 0, lineSpacing: { multiple: 1 }, keepWithNext: false, keepLines: false, pageBreakBefore: false, widowControl: true, outlineLevel: 9,
-};
+import { NOTHING, resolveParagraph, resolveRun, type ResolvedParagraph } from '../resolve/index.ts';
 
 // `below` is what there is without them.
 function different<P extends object>(props: P, below: object): P {
@@ -67,8 +61,8 @@ export class Settler {
       else if (last?.text !== undefined && equal(last.props, own)) content[content.length - 1] = { text: last.text + text, props: last.props };
       else content.push({ text, props: own });
     }
-    const props: ParagraphProps = { ...(style !== 'Normal' && { style }), ...(list !== undefined && { list }), ...different(rest, resolved.props), ...(section !== undefined && { section }) };
-    return { ...block, props, content };
+    const { mark: said, ...others } = block, mark = said && character(said), props: ParagraphProps = { ...(style !== 'Normal' && { style }), ...(list !== undefined && { list }), ...different(rest, resolved.props), ...(section !== undefined && { section }) };
+    return { ...others, props, content, ...(mark && Object.keys(mark).length > 0 && { mark }) };
   }
 
   #embed(embed: Embed): Embed {

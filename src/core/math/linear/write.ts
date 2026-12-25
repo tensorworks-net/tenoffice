@@ -17,7 +17,14 @@ const WORD = /^(?:"[^"]*"|[\p{L}\p{M}]+|[\p{Nd}.,]*\p{Nd}|\p{Nd}+\p{L}+)$/u, ONE
 const ENDS_OPEN = /[\p{L}\p{N}](?![^])/u, STARTS_WORD = /^[\p{L}\p{N}\p{M}]/u;
 
 export function toLinear(source: Equation | Row, { exact = false }: LinearOptions = {}): string {
+  // What is inside is asked for more than once, to see whether it needs brackets, and so at every level.
+  const known = new Map<Row, string>();
   const all = (row: Row): string => {
+    let text = known.get(row);
+    if (text === undefined) known.set(row, (text = written(row)));
+    return text;
+  };
+  const written = (row: Row): string => {
     let text = '', open = false;             // it ends with an argument that would take more in
     row.forEach((node) => {
       const own = one(node);

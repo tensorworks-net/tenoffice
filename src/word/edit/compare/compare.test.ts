@@ -105,6 +105,26 @@ test('sections, headers and lists that have other ids', () => {
   expect(told(same.document.body.blocks)).toBe('item\n');
 });
 
+test('a control that comes around paragraphs of which the last has gone', () => {
+  const marker = (type: string): Block => ({ type, block: true, id: '1' } as unknown as Block);
+  const a = document('one two\nthree four, five.\n\nsix'), b = document([marker('controlStart'), paragraph('one two, five.x'), marker('controlEnd'), paragraph('xsix')]), { document: both } = compareDocuments(a, b, who);
+  expect(validate(both)).toEqual([]);
+  expect(plain(applyAll(both, acceptRevisions(both, HOME).ops))).toEqual(plain(b));
+  // Controls are not tracked, so they stay. The paragraphs are those of before.
+  expect(applyAll(both, rejectRevisions(both, HOME).ops).body.blocks.filter(({ type }) => type === 'paragraph')).toEqual(plain(a));
+});
+
+test('the code of a field stays a piece of its line', () => {
+  const field = (code: string, bold = false): Inline[] => [embedded({ type: 'fieldStart', instruction: code, code: { blocks: [{ ...paragraph([run(code, bold ? { bold } : {})]), open: true }] } } as Embed), run('1'), embedded({ type: 'fieldEnd' } as Embed)];
+  const { document: both } = compareDocuments(document([paragraph(field('PAGE'))]), document([paragraph(field('PAGE', true))]), who), { code } = (both.body.blocks[0] as Paragraph).content[0]!.embed as Embed & { code: { blocks: Paragraph[] } };
+  expect(code.blocks).toMatchObject([{ open: true, content: [{ text: 'PAGE', props: { bold: true, formatChange: { before: {} } } }] }]);
+});
+
+test('unknown XML between paragraphs is that of the second', () => {
+  const raw = (xml: string): Block => ({ type: 'raw', block: true, xml } as unknown as Block), { document: both } = compareDocuments(document([raw('<w:a/>'), paragraph('one')]), document([paragraph('one'), raw('<w:b/>'), paragraph('two')]), who);
+  expect([validate(both), applyAll(both, acceptRevisions(both, HOME).ops).body.blocks.map((block) => (block as unknown as { xml?: string }).xml)]).toEqual([[], [undefined, '<w:b/>', undefined]]);
+});
+
 test('bookmarks and comments of both', () => {
   const mark = (type: string, more: object): Inline => embedded({ type, ...more } as Embed), bookmark = (id: string, name: string, text: string): Inline[] => [mark('bookmarkStart', { id, name }), run(text), mark('bookmarkEnd', { id })];
   const { document: both } = compareDocuments(document([paragraph([...bookmark('1', 'a', 'one'), run(' '), ...bookmark('2', 'b', 'two')])]), document([paragraph([run('one '), ...bookmark('1', 'b', 'two')])]), who);

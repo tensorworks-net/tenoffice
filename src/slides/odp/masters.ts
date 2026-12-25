@@ -19,7 +19,7 @@ import { arrange, closest, isEdge, KINDS, signature, STANDARD, type Edge, type G
 import { drawingsOf, PageReader, relativeBody, type Behind, type Book } from './drawings.ts';
 import { edgeIn, inMaster, pageLook, type Patterns } from './footers.ts';
 import { inkIn, inkOn, type Ink } from './ink.ts';
-import { relative } from './texts.ts';
+import { relative, wordsOf } from './texts.ts';
 
 export const COLOR_MAP: ColorMap = Object.fromEntries([['bg1', 'lt1'], ['tx1', 'dk1'], ['bg2', 'lt2'], ['tx2', 'dk2'], ...['accent1', 'accent2', 'accent3', 'accent4', 'accent5', 'accent6', 'hlink', 'folHlink'].map((slot) => [slot, slot])]);
 const FIRST_ID = 2147483648;
@@ -154,7 +154,7 @@ export class Masters {
     return { shapes, text: (edge, fields) => {
       const { element, drawing } = shapes.get(edge)!, key = `${edge} ${JSON.stringify(['header', 'footer', 'date-time'].map((what) => fields({ name: `presentation:${what}`, attributes: {}, children: [] })))}`;
       let found = known.get(key);
-      if (!found) known.set(key, (found = texts.read(child(element, 'draw:text-box') ?? element, styleOf(element, input), [defaultText, drawing.type === 'shape' ? drawing.listStyle : undefined], { ink, fields }).text));
+      if (!found) known.set(key, (found = texts.read(child(element, 'draw:text-box') ?? element, styleOf(element, input), [defaultText, drawing.type === 'shape' ? drawing.listStyle : undefined], { ink, fields, words: wordsOf(element, input.styles) }).text));
       return found;
     } };
   }

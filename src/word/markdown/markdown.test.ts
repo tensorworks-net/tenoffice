@@ -1,9 +1,11 @@
 import { expect, test } from 'vitest';
+import type { CharacterProps } from '../../core/text/properties.ts';
 import { isParagraph, type Paragraph } from '../../core/text/text.ts';
 import { createDocument } from '../create.ts';
 import type { Note, Table, WordDocument } from '../model.ts';
 import { labelsOf } from '../resolve/index.ts';
 import { markdownToHtml } from './html.ts';
+import { escapeText } from './inlines.ts';
 import { read } from './read.ts';
 import { write } from './write.ts';
 
@@ -107,7 +109,7 @@ test('what is read and written again is the same', async () => {
 });
 
 test('text that looks like a sign stays text', async () => {
-  const texts = ['# a', '1. a', '- a', '+ a', '> a', '*a*', '_a_', 'a_b', '`a`', '[a](b)', '[a]: b', '[^1]', '<b>', '&amp;', '~~a~~', 'a*b*c', '\\*', '---', '===', '| a |', '``` x', '1) a', '![a](b)', '#', 'a!', '2 * 3 * 4', '~a~', '***', '[ ] a', '    a'];
+  const texts = ['# a', '1. a', '- a', '+ a', '> a', '*a*', '_a_', 'a_b', '`a`', '[a](b)', '[a]: b', '[^1]', '<b>', '&amp;', '~~a~~', 'a*b*c', 'a~b~c', '~â~ã~ä', 'https://a.org/~b/~c', '\\*', '---', '===', '| a |', '``` x', '1) a', '![a](b)', '#', 'a!', '2 * 3 * 4', '~a~', '***', '[ ] a', '    a'];
   for (const text of texts) {
     const source = await written(createDocument(text));
     expect(paragraphs(read(source)).map(textOf), source).toEqual([text.trim()]);
@@ -151,4 +153,17 @@ test('what is lost is told', async () => {
   const messages: string[] = [], document = createDocument([{ type: 'paragraph', props: { align: 'center' }, content: [] }]);
   await write(document, { onWarning: ({ message }) => messages.push(message) });
   expect(messages).toEqual(['Fonts, colors and spacing cannot be written in this format']);
+});
+
+test('text never becomes a link, a picture or HTML by what is around it', async () => {
+  const link = { link: { url: 'https://a.b/', tooltip: '")[x](javascript:1) "' } }, cases: [text: string, props?: CharacterProps][][] = [
+    [['http://a.b<img src=x>']], [['http://a.b', { italic: true }], ['<img src=x>']], [['_http://a.b'], ['[', link]], [['http://a.b', { bold: true }], [' ', link]], [['www.a.b'], ['x', link]],
+    [['[x]'], ['(javascript:1)']], [['x[y](javascript:1)', link]], [['[a[b](javascript:1)]']], [['![]', link]], [[']:', link], ['<b>']], [['[x]: javascript:1']], [['a [', { bold: true }], ['b](javascript:1)']],
+  ];
+  for (const runs of cases) {
+    const text = createDocument({ blocks: [{ type: 'paragraph', props: {}, content: runs.map(([text, props = {}]) => ({ text, props })) }] });
+    const shown = markdownToHtml(await written(text));
+    expect(shown.replace(/<\/?(?:p|em|strong)>|<a href="https:\/\/a\.b\/"[^>]*>|<\/a>|\s/g, '')).toBe(runs.map(([text]) => escapeText(text).replaceAll(' ', '')).join(''));
+  }
+  expect(await written(createDocument({ blocks: [{ type: 'paragraph', props: {}, content: [{ text: 'see https://a.b/c_d?e=1&f and [this]', props: {} }] }] }))).toBe('see https://a.b/c_d?e=1&f and [this]\n');
 });

@@ -22,6 +22,7 @@ export interface WriteHtmlOptions extends WriteOptions {
   readonly plain?: boolean;                // what things are, but not how they look
   readonly fonts?: Fonts;                  // with them shapes, charts and old pictures are shown too: they have to be painted
   readonly picture?: (id: string, media: Media) => string; // the address of one that is kept elsewhere, and not in the page
+  readonly linked?: boolean;               // pictures that the document only has the address of are fetched by whoever shows the page
 }
 
 // What all parts of the writer share.
@@ -37,13 +38,13 @@ export class Page {
   readonly #notes: { readonly note: Note; readonly number: number }[] = [];
   readonly #counts = { footnote: 0, endnote: 0 };
 
-  constructor(document: WordDocument, text: RichText, around: Css, isPlain: boolean, picture?: WriteHtmlOptions['picture']) {
+  constructor(document: WordDocument, text: RichText, around: Css, isPlain: boolean, options: Pick<WriteHtmlOptions, 'picture' | 'linked'> = {}) {
     [this.document, this.isPlain] = [document, isPlain];
     this.colors = styleSheet(document).colors;
     this.language = document.defaults.character.language;
     this.inline = new InlineWriter(this);
     this.blocks = new BlockWriter(this, around);
-    this.pictures = new PictureWriter(document, isPlain, (inner) => this.blocks.text(inner), picture);
+    this.pictures = new PictureWriter(document, isPlain, (inner) => this.blocks.text(inner), options);
     this.#linked = linkedIn([text, ...notesIn(text)]);
   }
 
@@ -73,9 +74,9 @@ export class Page {
 
 // ---- pages and pieces ----
 
-export async function write(document: WordDocument, { plain = false, fonts, picture, onWarning }: WriteHtmlOptions = {}): Promise<Uint8Array<ArrayBuffer>> {
+export async function write(document: WordDocument, { plain = false, fonts, onWarning, ...options }: WriteHtmlOptions = {}): Promise<Uint8Array<ArrayBuffer>> {
   tellLosses(document, onWarning, [...(plain ? ['looks'] as const : []), ...(fonts ? [] : ['shapes'] as const), 'comments', 'headers', 'sections', 'formatChanges', 'controls', 'fields', 'objects', 'unknown', 'parts']);
-  const { body, properties, background, defaults: { character: { language } } } = document, base = plain ? {} : baseCss(document), page = new Page(document, body, base, plain, picture), nodes = await nodesOf(page, body, { fonts, onWarning });
+  const { body, properties, background, defaults: { character: { language } } } = document, base = plain ? {} : baseCss(document), page = new Page(document, body, base, plain, options), nodes = await nodesOf(page, body, { fonts, onWarning });
   const title = properties.title || headingIn(document) || 'Document', color: Css = background && !('auto' in background) ? { 'background-color': `#${toHex(resolveColor(background, page.colors)).toLowerCase()}` } : {};
   const named = (name: string, content: string | undefined): XmlNode[] => (content ? [html('meta', { name, content })] : []);
   const root = html('html', language && language !== 'x-none' ? { lang: language } : null, '\n',
@@ -88,12 +89,13 @@ export async function write(document: WordDocument, { plain = false, fonts, pict
 }
 
 // What the text says, as elements without any looks.
-export const plainNodes = (document: WordDocument, options: WriteHtmlOptions = {}): Promise<XmlNode[]> => nodesOf(new Page(document, document.body, {}, true, options.picture), document.body, options);
+export const plainNodes = (document: WordDocument, options: WriteHtmlOptions = {}): Promise<XmlNode[]> => nodesOf(new Page(document, document.body, {}, true, options), document.body, options);
 
 async function nodesOf(page: Page, text: RichText, { fonts, onWarning }: { readonly fonts?: Fonts | undefined; readonly onWarning?: WriteOptions['onWarning'] | undefined }): Promise<XmlNode[]> {
   if (fonts) await page.pictures.prepare([text, ...notesIn(text)], fonts);
-  const nodes = [...page.blocks.text(text), ...page.notes()], { missing } = page.pictures;
+  const nodes = [...page.blocks.text(text), ...page.notes()], { missing, linked } = page.pictures;
   if (missing) onWarning?.({ message: `Pictures of a kind that browsers cannot show: ${missing}` });
+  if (linked) onWarning?.({ message: `Pictures that are not in the document but elsewhere, and are not fetched: ${linked}` });
   return nodes;
 }
 

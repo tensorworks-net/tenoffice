@@ -29,7 +29,9 @@ export function paintActive(
   const list = hasList(validationAt(sheet, row, column));
   const { x, y, width, height } = area ? rangeRect(geometry, area) : cellRect(geometry, row, column);
   return [
-    ...(spills ? [{ type: 'path', path: rectPath({ x: x - PIXEL / 2, y: y - PIXEL / 2, width, height }), stroke: { paint: SPILL, width: PIXEL } } as const] : []),
+    ...(spills ? [{
+      type: 'path', path: rectPath({ x: x - PIXEL / 2, y: y - PIXEL / 2, width, height }), stroke: { paint: SPILL, width: PIXEL },
+    } as const] : []),
     ...(list ? paintListButton(merge ? rangeRect(geometry, merge) : cellRect(geometry, row, column), geometry.rtl) : []),
   ];
 }

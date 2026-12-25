@@ -7,12 +7,12 @@ import {
   writeParsed, writeRange, yes, type BitField, type Field,
 } from '../fields.ts';
 import { many, one, type Shape } from '../tree.ts';
-import { SHOWN_OBJECTS, STATES } from './workbook.ts';
+import { STATES } from './workbook.ts';
 
 const PANES = ['bottomRight', 'topRight', 'bottomLeft', 'topLeft'] as const;
 const LEVELS = ['0', '1', '2', '3', '4', '5', '6', '7'] as const;
 export const EXTENSION = {
-  slicers: '{A8765BA9-456A-4DAB-B4F3-ACF838C121DE}', tableSlicers: '{3A4CF648-6AED-40F4-86FF-DC5316D8AED3}',
+  slicers: '{A8765BA9-456A-4dab-B4F3-ACF838C121DE}', tableSlicers: '{3A4CF648-6AED-40f4-86FF-DC5316D8AED3}',
   ignored: '{01252117-D84E-4E92-8308-4BE1C098FCBB}',
 };
 

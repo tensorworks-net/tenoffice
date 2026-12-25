@@ -6,6 +6,7 @@ import type { Theme } from '../../core/drawing/theme.ts';
 import { entryOf } from '../../core/entries.ts';
 import { packedFont } from '../../core/fonts/eot.ts';
 import { writeLook } from '../../core/fonts/look.ts';
+import { isSymbolFont } from '../../core/fonts/symbols.ts';
 import { bytes, concat, utf16, writeContainer, writeRecord } from '../../core/ole/records.ts';
 import type { CharacterProps, ParagraphProps, Spacing, TabStop } from '../../core/text/properties.ts';
 import { T, units } from './names.ts';
@@ -33,13 +34,12 @@ export class Fonts {
   }
 
   record(): Uint8Array {
-    const LENGTH = 32, TRUETYPE = 4, SYMBOLS: FontInfo = { charset: '02' }, SWISS: FontInfo = { charset: '00', family: 'swiss', pitch: 'variable' };
+    const LENGTH = 32, TRUETYPE = 4, SYMBOLS: FontInfo = { charset: '02', pitch: 'variable' };
     for (const [name, { embedded }] of Object.entries(this.#known)) if (embedded) this.number(name);
     return writeContainer(T.FontCollection, [...this.#numbers].flatMap(([name, number]) => {
       const face = new Uint8Array(LENGTH * 2);
       face.set(utf16(name.slice(0, LENGTH - 1)));
-      const symbols = /^(symbol|webdings|wingdings.*|zapf ?dingbats|mt extra)$/i.test(name);
-      const known = entryOf(this.#known, name), { charset, pitchFamily } = writeLook(known ?? (symbols ? SYMBOLS : SWISS));
+      const known = entryOf(this.#known, name), { charset, pitchFamily } = writeLook(known ?? (isSymbolFont(name) ? SYMBOLS : {}));
       const faces = FACES.flatMap((slot, instance) => {
         const file = entryOf(this.#media, known?.embedded?.[slot] ?? ''), data = file && packedFont(file);
         if (file && !data) this.#warn({ message: `The font ${name} could not be put into the file` });

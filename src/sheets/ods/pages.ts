@@ -7,7 +7,7 @@ import { parseKept } from '../../core/odf/kept.ts';
 import type { StyleBook } from '../../core/odf/output.ts';
 import type { OdfStyles } from '../../core/odf/styles.ts';
 import { characterReader } from '../../core/odf/text.ts';
-import { encodeName, integer, length, percent, round, toLength, toPercent, type Attributes, type Mutable } from '../../core/odf/values.ts';
+import { amount, encodeName, integer, length, percent, round, toLength, toPercent, type Attributes, type Mutable } from '../../core/odf/values.ts';
 import { child, elements, isElement, writeXml, xml, type XmlElement, type XmlNode } from '../../core/package/xml.ts';
 import { PAPERS } from '../layout/print/setup.ts';
 import { parseHeader, type HeaderRun, type Part } from '../layout/print/header-footer.ts';
@@ -142,7 +142,7 @@ export class PageReader {
         if (typeof inner === 'string') write(inner.replace(/\s+/g, ' ').replaceAll('&', '&&'), font);
         else if (isElement(inner)) {
           const { name, attributes } = inner;
-          if (name === 'text:s') write(' '.repeat(Math.min(integer(attributes['text:c']) ?? 1, 100)), font);
+          if (name === 'text:s') write(' '.repeat(amount(attributes['text:c'], 100) ?? 1), font);
           else if (name === 'text:tab') write(' ', font);
           else if (name === 'text:line-break') write('\n', font);
           else if (name === 'text:file-name') write(entryOf({ full: '&Z&F', path: '&Z' } as Record<string, string>, attributes['text:display'] ?? '') ?? '&F', font);

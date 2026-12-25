@@ -12,6 +12,7 @@ export interface Around {
   readonly space: 'collapse' | 'lines' | 'keep'; // CSS's normal, pre-line and pre
   readonly splits?: boolean;               // lines of preformatted text are paragraphs
   readonly item?: Item;
+  readonly character?: CharacterProps;     // of the element itself: what the number of an item looks like, and how high an empty line is
 }
 export interface Item {
   readonly id: string;
@@ -110,13 +111,13 @@ export class Flow {
 
   #paragraph(): Paragraph {
     const { props, item } = this.around, [only, ...others] = this.#content, isBlank = only?.text === '\u00a0' && !others.length; // how pages write an empty line
-    const content = isBlank ? [] : this.#content as Inline[];
-    if (!item) return { type: 'paragraph', props, content };
-    const { id, level, indent, used } = item, { indentStart = 0, indentFirst: _, ...rest } = props;
+    const content = isBlank ? [] : this.#content as Inline[], { link: _, ...look } = (isBlank ? only.props : this.around.character) ?? {}, mark = (!content.length || props.list || item?.used === false) && { mark: look };
+    if (!item) return { type: 'paragraph', props, content, ...mark };
+    const { id, level, indent, used } = item, { indentStart = 0, indentFirst: _1, ...rest } = props;
     item.used = true;
     // Where the list has it is where the text of an item is anyway.
-    return used ? { type: 'paragraph', props: { ...rest, indentStart: indentStart + indent }, content }
-      : { type: 'paragraph', props: { ...rest, ...(indentStart && { indentStart: indentStart + indent }), list: { id, level } }, content };
+    return used ? { type: 'paragraph', props: { ...rest, indentStart: indentStart + indent }, content, ...mark }
+      : { type: 'paragraph', props: { ...rest, ...(indentStart && { indentStart: indentStart + indent }), list: { id, level } }, content, ...mark };
   }
 
   block(block: Block): void {

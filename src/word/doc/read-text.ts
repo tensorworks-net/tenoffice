@@ -180,8 +180,10 @@ export class TextReader {
     flow.begin();
     this.#content(flow, line.start, line.mark, line.style);
     this.#marksBetween(flow, line.mark, line.mark + 1);
-    const { sections, numbers } = this.#attached, section = sections.get(line.mark)?.props, list = numbers?.next(line.prls, line.style), { props } = this.#lookAt(line);
-    const own = list ? { ...line.props, list } : line.props;
+    const { sections, numbers } = this.#attached, section = sections.get(line.mark)?.props, { list, room = 0 } = numbers?.next(line.prls, line.style) ?? {}, { props } = this.#lookAt(line);
+    // Without its number, text begins where that of the others does. With a tab in it, it may have one that was typed.
+    const { indentFirst = 0 } = line.props, isMoved = room > 0 && indentFirst < 0 && !this.#characters.text.slice(line.start, line.mark).includes('\t');
+    const own = list ? { ...line.props, list } : isMoved ? { ...line.props, indentFirst: Math.min(0, indentFirst + room) } : line.props;
     flow.end(section && line.end > line.mark ? { ...own, section } as ParagraphProps : own, props);
   }
 
@@ -316,10 +318,10 @@ export class TextReader {
       flow.embed(embed<Note>({ type, content, mark: '' }), props);
       return this.#symbol(flow, raw, props, at + 1);
     }
-    // Its own mark: the characters from here on that look the same.
+    // Its own mark: the word from here on, as far as it looks the same. Nothing says how long it is.
     let next = at + 1;
     for (const run of this.#characters.runs(at, end)) {
-      next = raw.special ? next : run.end;
+      if (!raw.special) next = at + (/^\S+/.exec(this.#characters.text.slice(at, run.end))?.[0].length ?? 1);
       break;
     }
     const mark = this.#decoded(this.#characters.text.slice(at, next).replace(/[\x00-\x1f]/g, ''), look, paragraph);

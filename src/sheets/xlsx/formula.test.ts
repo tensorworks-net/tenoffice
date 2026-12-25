@@ -26,7 +26,9 @@ test.each([
 });
 
 test('columns of the same row are named in full', () => {
-  expect(writeFormula('[@Price]*T[@[Tax rate]]+SUM([Price])', 'Sales')).toBe('Sales[[#This Row],[Price]]*T[[#This Row],[Tax rate]]+SUM([Price])');
+  expect(writeFormula('[@Price]*T[@[Tax rate]]+SUM([Price])', 'Sales')).toBe(
+    'Sales[[#This Row],[Price]]*T[[#This Row],[Tax rate]]+SUM([Price])',
+  );
 });
 
 test('an equals sign in front, as some programs write, is not part of the formula', () => {
@@ -38,7 +40,9 @@ test('functions of Excel 2007 have no prefix, whatever their case', () => {
 });
 
 test('ranges without what is empty at their ends', () => {
-  expect(readFormula('SUM(_xlfn._TRO_TRAILING(A1:B9))+_xlfn._TRO_LEADING(A:A)+_xlfn._TRO_ALL(C:C)')).toBe('SUM(TRIMRANGE(A1:B9,2,2))+TRIMRANGE(A:A,1,1)+TRIMRANGE(C:C,3,3)');
+  expect(readFormula('SUM(_xlfn._TRO_TRAILING(A1:B9))+_xlfn._TRO_LEADING(A:A)+_xlfn._TRO_ALL(C:C)')).toBe(
+    'SUM(TRIMRANGE(A1:B9,2,2))+TRIMRANGE(A:A,1,1)+TRIMRANGE(C:C,3,3)',
+  );
 });
 
 test('functions of Excel 2007 lose a prefix that others gave them', () => {

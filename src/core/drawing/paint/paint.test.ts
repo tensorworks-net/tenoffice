@@ -31,6 +31,16 @@ const paint = (drawing: Drawing, own = environment): Item[] => flat(paintDrawing
 const paths = (items: readonly Item[]): PathItem[] => items.filter((item) => item.type === 'path');
 const colorOf = (item: PathItem | undefined): unknown => (item?.fill?.type === 'solid' ? item.fill.color : undefined);
 
+test('an optional hyphen is a hyphen like any other', () => { // testOptionalHyphen.pptx; Excel's text is not known to do so
+  const written = (lineHeight?: 'fonts') => shapeParagraphs(richText([paragraph('a\u00adb', { ...(lineHeight && { lineHeight }) })]), { styles: [] }, environment)[0]!.paragraph.inlines.map((inline) => ('text' in inline ? inline.text : ''))[0];
+  expect([written(), written('fonts')]).toEqual(['a-b', 'a\u00adb']);
+});
+
+test('a canvas has its look behind what is in it', () => {
+  const canvas: Group = { type: 'group', id: '9', frame: { x: 5, y: 5, width: 30, height: 10 }, inner: { x: 0, y: 0, width: 30, height: 10 }, children: [shape({}, { width: 3, height: 3 })], background: { fill: red } };
+  expect(colorOf(paths(paint(canvas))[0])).toEqual([255, 0, 0, 1]);
+});
+
 test('a shape takes from its style what it does not say itself', () => {
   const style = { fill: { index: 1, color: { theme: 'accent2' } }, line: { index: 1, color: { theme: 'accent1' } } } as const;
   const [fill, line] = paths(paint(shape({ style })));
@@ -375,6 +385,14 @@ test('levels and numbers that cannot be do no harm', () => {
 test('a picture for a bullet keeps its shape', () => {
   const [first] = shapeParagraphs(richText([paragraph([run('x')], { bullet: { type: 'picture', picture: 'a' } })]), { styles: [asListStyle({ size: 10 })] }, { ...environment, images: () => ({ width: 5, height: 20 }) });
   expect(first!.paragraph.label).toMatchObject({ width: 2, height: 8 });
+});
+
+test('numbers are in the font of their text where that of the bullet has pictures for digits', () => {
+  const font = (type: 'number' | 'character', name: string) => {
+    const [first] = shapeParagraphs(richText([paragraph([run('x', { font: { latin: 'Georgia' } })], { bullet: { type, font: name, text: 'l' } })]), { styles: [] }, environment);
+    return first!.paragraph.label && 'style' in first!.paragraph.label ? first!.paragraph.label.style.font?.latin : undefined;
+  };
+  expect([font('number', 'Wingdings'), font('number', 'Arial'), font('character', 'Wingdings')]).toEqual(['Georgia', 'Arial', 'Wingdings']);
 });
 
 test('of a bullet the first character shows', () => { // Office writes '••' for one into the drawings of diagrams

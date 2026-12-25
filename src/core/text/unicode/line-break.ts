@@ -6,15 +6,16 @@ export const lineBreakClassOf = lookup(LINE_BREAK);
 export const isWide = lookup(EAST_ASIAN_WIDTH); // 1 for the characters of East Asia, full or half width
 
 type ClassName = (typeof LINE_BREAK.values)[number];
-const C = Object.fromEntries(LINE_BREAK.values.map((name, i) => [name, i])) as Record<ClassName, number>;
+// The number that stands for each class, by its name in UAX #14.
+export const LINE_CLASS = Object.fromEntries(LINE_BREAK.values.map((name, i) => [name, i])) as Record<ClassName, number>;
 const oneOf = (...names: ClassName[]): Uint8Array => {
   const members = new Uint8Array(LINE_BREAK.values.length);
-  for (const name of names) members[C[name]] = 1;
+  for (const name of names) members[LINE_CLASS[name]] = 1;
   return members;
 };
 
 const { AL, HL, NU, SP, CM, ZWJ, OP, SY, QI, QF, HY, HH, B2, GL, WJ, ZW, IS, PR, PO, SA, RI, CB, CR, LF, CP, EM, NS, BB, IN, VI, VF,
-  AP } = C;
+  AP } = LINE_CLASS;
 const END = AL;                                                    // stands where there is no character
 const hardBreak = oneOf('BK', 'CR', 'LF', 'NL');
 const noBase = oneOf('BK', 'CR', 'LF', 'NL', 'SP', 'ZW');          // a combining mark does not combine with these (LB9)
@@ -94,7 +95,7 @@ export function lineBreaks(text: string, { classOf = lineBreakClassOf }: LineBre
     if (b === QF && (next < 0 || afterCloseQuote[next])) return 0;                      // LB15b
     if (a === SP && b === IS && next === NU) return MAY_BREAK;                          // LB15c
     if (b === IS) return 0;                                                             // LB15d
-    if (closed[before] && solid >= 0 && (b === NS || b === C.CJ)) return 0;                             // LB16
+    if (closed[before] && solid >= 0 && (b === NS || b === LINE_CLASS.CJ)) return 0;                             // LB16
     if (before === B2 && b === B2) return 0;                                            // LB17
     if (a === SP) return MAY_BREAK;                                                     // LB18
     if ((quote[b] && b !== QI) || (quote[a] && a !== QF)) return 0;                     // LB19

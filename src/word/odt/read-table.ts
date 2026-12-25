@@ -9,7 +9,7 @@ import { isParagraph, richText, type RichText } from '../../core/text/text.ts';
 import type { CellProps, RowProps, Table, TableCell, TableProps, TableRow, TextDirection } from '../model.ts';
 import type { OdtInput } from './context.ts';
 
-const MOST_COLUMNS = 1024, MOST_ROWS = 10_000;
+const MOST_COLUMNS = 1024;
 export const ALIGNS = words<NonNullable<TableProps['align']>>({ left: 'start', center: 'center', right: 'end' });
 export const VERTICAL = words<NonNullable<CellProps['verticalAlign']>>({ top: 'top', middle: 'center', bottom: 'bottom' });
 export const DIRECTIONS = words<TextDirection>({ 'tb-rl': 'down', 'bt-lr': 'up' });
@@ -48,10 +48,13 @@ export function readTable(element: XmlElement, input: OdtInput, read: (cell: Xml
   }
   const columns = fitted(widths, shares, total);
 
-  const rows: TableRow[] = [], open: (Spread | undefined)[] = [];
+  const rows: TableRow[] = [], open: (Spread | undefined)[] = [], { repeats } = input.shared;
   for (const { element: row, header } of rowsOf(element)) {
-    const repeated = Math.min(integer(row.attributes['table:number-rows-repeated']) ?? 1, MOST_ROWS - rows.length);
-    for (let i = 0; i < repeated; i++) rows.push(readRow(row, header, { columns, usual, open, input, read }));
+    for (let left = integer(row.attributes['table:number-rows-repeated']) ?? 1, isFirst = true; left > 0 && (isFirst || repeats.left > 0); left--, isFirst = false) {
+      const one = readRow(row, header, { columns, usual, open, input, read });
+      if (!isFirst) repeats.left -= 1 + one.cells.length;
+      rows.push(one);
+    }
   }
   const [first] = rows, cell = first?.cells[0];
   if (onNewPage && cell) rows[0] = { ...first!, cells: [{ ...cell, content: { blocks: cell.content.blocks.map((block, i) => (i === 0 && isParagraph(block) ? { ...block, props: { ...block.props, pageBreakBefore: true } } : block)) } }, ...first!.cells.slice(1)] };
@@ -102,12 +105,13 @@ interface Place {
 }
 
 function readRow(row: XmlElement, header: boolean, place: Place): TableRow {
-  const { styles } = place.input, style = styles.find('table-row', row.attributes['table:style-name']), look = styles.attributes(style, 'style:table-row-properties'), cells: TableCell[] = [];
+  const { styles, shared: { repeats } } = place.input, style = styles.find('table-row', row.attributes['table:style-name']), look = styles.attributes(style, 'style:table-row-properties'), cells: TableCell[] = [];
   const background = child(style?.element, 'style:table-row-properties'), shading = background && shadingOf(look['fo:background-color'], background, 'loext:background-complex-color');
   let column = 0, covered = 0;             // up to where the last cell goes
   for (const cell of elements(row)) {
     if (cell.name !== 'table:table-cell' && cell.name !== 'table:covered-table-cell') continue;
-    for (let i = Math.min(integer(cell.attributes['table:number-columns-repeated']) ?? 1, MOST_COLUMNS - column); i > 0; i--) {
+    for (let left = Math.min(integer(cell.attributes['table:number-columns-repeated']) ?? 1, MOST_COLUMNS - column), isFirst = true; left > 0 && (isFirst || repeats.left > 0); left--, isFirst = false) {
+      if (!isFirst) repeats.left--;
       const above = place.open[column];
       if (cell.name === 'table:table-cell') {
         const { props, down } = cellProps(cell, column, place), span = props.span ?? 1;

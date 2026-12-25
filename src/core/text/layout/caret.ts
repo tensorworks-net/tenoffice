@@ -55,7 +55,7 @@ function advance(fragment: Fragment, count: number, fonts: Fonts): number {
   const { start, end, width, text, font, style, rtl, features, spacing = 0, wordSpacing = 0 } = fragment;
   if (count <= 0) return 0;
   if (count >= end - start) return width;
-  if (!text || !font || text.length !== end - start) return (width * count) / (end - start);
+  if (!text || !font || fragment.parts || text.length !== end - start) return (width * count) / (end - start);
   const part = text.slice(0, count);
   if (fragment.upright) return (width * letterCount(part)) / letterCount(text);
   const own = widthByWords(part, font,

@@ -4,7 +4,7 @@
 import { resolveColor } from '../../core/color.ts';
 import { sizeOf } from '../../core/drawing/edit/media.ts';
 import { entryOf } from '../../core/entries.ts';
-import { type Item, type Paint, type Rect, type Scene, solid } from '../../core/paint/scene.ts';
+import { type Item, type Paint, type Rect, type Scene, solid, type Tag } from '../../core/paint/scene.ts';
 import { formatOf } from '../format.ts';
 import type { CellRange } from '../grid.ts';
 import type { PageSetup, Sheet, Workbook } from '../model.ts';
@@ -33,7 +33,15 @@ export interface PaintOptions {
   readonly errors?: PageSetup['errors'];
   readonly origin?: Point;                 // the place of the sheet that is 0, 0 in the scene. Absent: its beginning
   readonly plain?: boolean;                // black on white, without fills
+  readonly tags?: CellTags;
 }
+
+// What rows and cells are in the structure of a document, where that is wanted: on paper. It costs a group for each.
+export interface CellTags {
+  readonly row: (row: number) => Tag;
+  readonly cell: (row: number, column: number, merge: CellRange | undefined) => Tag;
+}
+const BESIDE: Tag = { role: 'Artifact' };
 
 const GRID: Paint = solid([212, 212, 212, 1]), PRINTED_GRID: Paint = solid([0, 0, 0, 1]), WHITE: Paint = solid([255, 255, 255, 1]);
 const ERRORS: Readonly<Record<string, string>> = { blank: '', dash: '--', NA: '#N/A' };
@@ -43,7 +51,7 @@ export function paintCells(
   workbook: Workbook, index: number, area: CellRange, environment: SheetEnvironment, options: PaintOptions = {},
   geometry: SheetGeometry = geometryOf(workbook, workbook.sheets[index]!, environment.fonts),
 ): Scene {
-  const sheet = workbook.sheets[index]!, { pixel = PIXEL, marks = true, editing, errors = 'displayed', plain = false } = options;
+  const sheet = workbook.sheets[index]!, { pixel = PIXEL, marks = true, editing, errors = 'displayed', plain = false, tags } = options;
   const { resolved } = looksOf(workbook, environment.fonts);
   const rotationOf = (row: number, column: number): Look['rotation'] => {
     const format = formatOf(sheet, row, column);
@@ -56,7 +64,7 @@ export function paintCells(
   const texts = new CellTexts(cells, sheet.grid);
   const geometryAt = (sheet: number): SheetGeometry => geometryOf(workbook, workbook.sheets[sheet]!, environment.fonts);
   const images = environment.images ?? ((id: string) => sizeOf(entryOf(workbook.media, id)));
-  const source = cellsOf(workbook, environment), behind: Item[] = [], above: Item[] = [], lines = new Lines();
+  const source = cellsOf(workbook, environment), behind: Item[] = [], above: Item[] = [], lines = new Lines(pixel);
 
   const draw = (r: number, cell: CellView, own: Rect, merge?: CellRange): void => {
     const { row, column, value, picture, look, conditions } = cell, { diagonalUp, diagonalDown } = look.borders ?? {}, { x, y, width, height } = own;
@@ -74,18 +82,24 @@ export function paintCells(
     }
     if (marks) above.push(...marksOf(sheet, cell, own, geometry.rtl, source.value(index, row, column)));
   };
+  // Puts what was drawn since then into a group of its own.
+  const tag = (from: number, own: Tag): void => { texts.scene.push({ type: 'group', tag: own, items: texts.scene.splice(from) }); };
   const done = new Set<CellRange>();
   for (let r = 0; r < rows.length; r++) {
+    const rowFrom = texts.scene.length;
     for (let c = 0; c < columns.length; c++) {
-      const merge = cells.mergeAt(r, c);
-      if (!merge) draw(r, cells.at(r, c)!, cells.box(r, c));
-      else if (!done.has(merge)) {
-        done.add(merge);
-        draw(r, cells.origin(merge), cells.frame.rect(merge), merge);
-      }
+      const merge = cells.mergeAt(r, c), cellFrom = texts.scene.length;
+      if (merge && done.has(merge)) continue;
+      if (merge) done.add(merge);
+      const cell = merge ? cells.origin(merge) : cells.at(r, c)!;
+      draw(r, cell, merge ? cells.frame.rect(merge) : cells.box(r, c), merge);
+      if (tags) tag(cellFrom, tags.cell(cell.row, cell.column, merge));
     }
+    const besideFrom = texts.scene.length;
     texts.drawFromBeside(r, false);
     texts.drawFromBeside(r, true);
+    if (tags && texts.scene.length > besideFrom) tag(besideFrom, BESIDE);
+    if (tags) tag(rowFrom, tags.row(rows[r]!.index));
   }
 
   const edges = paintCellBorders(cells, lines);
@@ -98,7 +112,7 @@ function marksOf(sheet: Sheet, { row, column, look, picture }: CellView, box: Re
   const button = buttonAt(sheet, row, column, look.format.pivotButton), comment = commentAt(sheet, row, column);
   return [
     ...(button ? paintFilterButton(box, button, rtl) : []), ...(comment ? paintCommentMark(box, comment.threaded === true, rtl) : []),
-    ...(!picture && mistakeAt(sheet, row, column, value) ? paintMistakeMark(box) : []),
+    ...(!picture && mistakeAt(sheet, row, column, value) ? paintMistakeMark(box, rtl) : []),
   ];
 }
 

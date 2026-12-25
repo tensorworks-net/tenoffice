@@ -6,7 +6,7 @@
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { FontError, readFonts, type FontFile } from '../../src/core/fonts/font-file.ts';
-import { WIDTH_CHARACTERS } from '../../src/core/fonts/office-fonts.ts';
+import { writeWidths } from '../../src/core/fonts/office-fonts.ts';
 
 // Fonts for which there is a free one with the same widths, and rare ones: only the height of their lines.
 const HEIGHTS = `Calibri, Cambria, Cambria Math, Arial, Arial Narrow, Times New Roman, Courier New, Georgia, Segoe UI, Segoe UI Light, Segoe UI Semilight, Segoe UI Semibold,
@@ -48,16 +48,10 @@ for (const directory of directories) {
 }
 for (const addWider of wider) addWider();
 
-const DIGITS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
 const heights = ({ measures: m }: FontFile): string =>
   [m.ascent, m.descent, m.lineGap, m.underlinePosition, m.underlineThickness, m.strikePosition, m.xHeight, m.capHeight]
   .map((value) => Math.round((value * 10000) / m.unitsPerEm)).join(' ') + (m.eastAsian ? ' E' : '');
-function widths(font: FontFile): string {
-  const of = (char: string): number => { const glyph = font.glyph(char.codePointAt(0)!);
-    return glyph ? Math.min(4095, Math.round((font.advance(glyph) * 2048) / font.measures.unitsPerEm)) : 0; };
-  const values = [...WIDTH_CHARACTERS].map(of), same = values.every((value) => value === values[0]);
-  return (same ? values.slice(0, 1) : values).map((value) => DIGITS[value >> 6]! + DIGITS[value & 63]!).join('');
-}
+const widths = (font: FontFile): string => writeWidths(font, 2048 / font.measures.unitsPerEm);
 
 const lines: string[] = [], missing: string[] = [];
 for (const [names, withWidths] of [[list(HEIGHTS), false], [list(WIDTHS), true]] as const) {

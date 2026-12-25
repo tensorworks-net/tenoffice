@@ -2,7 +2,7 @@
 // table cell that the objects stand in).
 import type { Rect } from '../../core/paint/scene.ts';
 import type { Span } from '../../core/text/layout.ts';
-import type { Anchor } from '../model.ts';
+import type { Anchor, InlineDrawing } from '../model.ts';
 import { TOLERANCE } from './breaks.ts';
 
 export interface Obstacle {
@@ -13,6 +13,42 @@ export interface Obstacle {
   readonly overEmpty?: boolean;            // paragraphs with nothing in them may be under it
   // instead of the box what is inside of this is kept free, or with 'tight' from its left to its right
   readonly outline?: readonly (readonly [x: number, y: number])[];
+}
+
+// What a drawing at `box` takes from the text around it.
+export function aroundDrawing(drawing: InlineDrawing, box: Rect, wrap: Obstacle['wrap']): Obstacle {
+  const { wrapSide: side, wrapPolygon } = drawing.anchor!, turn = drawing.drawing.frame?.rotation ?? 0;
+  return {
+    owner: drawing, wrap, box: grown(turnedBox(box, turn), keptFree(drawing, turn)), ...(side && { side }),
+    ...((wrap === 'tight' || wrap === 'through') && wrapPolygon && { outline: wrapPolygon.map((point) => turnedPoint(box, point, turn)) }),
+  };
+}
+
+// Its margins, and what its line, shadow or glow need. That says as well how far a drawing reaches because it is turned,
+// which is worked out here anyway.
+function keptFree({ margin = NOTHING, overhang = NOTHING }: InlineDrawing, turn: number): Sides {
+  return turn ? margin : { top: margin.top + overhang.top, right: margin.right + overhang.right,
+    bottom: margin.bottom + overhang.bottom, left: margin.left + overhang.left };
+}
+type Sides = NonNullable<InlineDrawing['margin']>;
+const NOTHING: Sides = { top: 0, right: 0, bottom: 0, left: 0 };
+
+export const grown = (box: Rect, by: Sides): Rect =>
+  ({ x: box.x - by.left, y: box.y - by.top, width: box.width + by.left + by.right, height: box.height + by.top + by.bottom });
+
+// The upright box around one that is turned about its middle.
+function turnedBox(box: Rect, degrees: number): Rect {
+  if (!degrees) return box;
+  const corners = [[0, 0], [1, 0], [1, 1], [0, 1]].map(([x, y]) => turnedPoint(box, [x!, y!], degrees));
+  const across = corners.map(([x]) => x), down = corners.map(([, y]) => y), x = Math.min(...across), y = Math.min(...down);
+  return { x, y, width: Math.max(...across) - x, height: Math.max(...down) - y };
+}
+
+// Where a point of a drawing is, given in parts of its size, if the drawing is turned about its middle.
+function turnedPoint({ x, y, width, height }: Rect, [across, down]: readonly [number, number], degrees: number): readonly [number, number] {
+  const angle = (degrees * Math.PI) / 180, cos = Math.cos(angle), sin = Math.sin(angle);
+  const right = (across - 0.5) * width, below = (down - 0.5) * height;
+  return [x + width / 2 + right * cos - below * sin, y + height / 2 + right * sin + below * cos];
 }
 
 // The obstacles of one page. They are found as the text is laid out, some of them only when it has gone past the place

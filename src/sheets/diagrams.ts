@@ -8,10 +8,15 @@ export async function findDiagrams(workbook: Workbook): Promise<FindDiagram | un
   const layOut = await loadDiagrams(workbook);
   if (!layOut) return undefined;
   const [{ writtenFonts: fonts }, { frameOfDrawing }, { geometryOf }, { looksOf }] = await Promise.all([
-    import('../core/ole/art/measures.ts'), import('./layout/drawings.ts'), import('./layout/geometry.ts'), import('./layout/look.ts'),
+    import('../core/ole/art/measures.ts'),
+    import('./layout/drawings.ts'),
+    import('./layout/geometry.ts'),
+    import('./layout/look.ts'),
   ]);
   const find = layOut({ fonts, theme: workbook.theme, colors: looksOf(workbook, fonts).colors });
-  const placed = new Map<Drawing, readonly [SheetDrawing, Sheet]>(workbook.sheets.flatMap((sheet) => (sheet.drawings ?? []).map((item) => [item.drawing, [item, sheet]] as const)));
+  const placed = new Map<Drawing, readonly [SheetDrawing, Sheet]>(
+    workbook.sheets.flatMap((sheet) => (sheet.drawings ?? []).map((item) => [item.drawing, [item, sheet]] as const)),
+  );
   return (diagram) => {
     const [item, sheet] = placed.get(diagram) ?? [];
     return find(item && sheet ? { ...diagram, frame: frameOfDrawing(item, geometryOf(workbook, sheet, fonts)) } : diagram);

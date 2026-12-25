@@ -70,7 +70,8 @@ function dataOf(data: ChartData, context: ChartCells, visibleOnly: boolean, cate
     values = values.map((value) => (typeof value === 'number' ? formatValue(value, code, written).text : value));
   }
   const before = read.get(data) ?? data;
-  if (same(before.values, values) && same(before.levels?.flat() ?? [], levels?.flat() ?? []) && (before.format ?? 'General') === (code ?? 'General')) return before;
+  const isSame = same(before.values, values) && same(before.levels?.flat() ?? [], levels?.flat() ?? []) && (before.format ?? 'General') === (code ?? 'General');
+  if (isSame) return before;
   const { formats: _, levels: __, ...rest } = data, now = { ...rest, values, ...(levels && { levels }), format: code ?? 'General' };
   read.set(data, now);
   return now;

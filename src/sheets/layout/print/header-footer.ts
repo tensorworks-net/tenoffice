@@ -65,7 +65,8 @@ function named(font: CellFont, name: string): CellFont {
 const THEME = ['lt1', 'dk1', 'lt2', 'dk2', 'accent1', 'accent2', 'accent3', 'accent4', 'accent5', 'accent6', 'hlink', 'folHlink'] as const;
 const colorOf = (code: string): Color => {
   const tint = /^(\d\d)([+-]\d{3})$/.exec(code);
-  return tint ? { theme: THEME[Number(tint[1])] ?? 'dk1', ...(Number(tint[2]) && { changes: [['tint', Number(tint[2]) / 100]] }) } : { rgb: code.toUpperCase() };
+  if (!tint) return { rgb: code.toUpperCase() };
+  return { theme: THEME[Number(tint[1])] ?? 'dk1', ...(Number(tint[2]) && { changes: [['tint', Number(tint[2]) / 100]] }) };
 };
 
 export interface HeaderFacts {
@@ -105,7 +106,8 @@ export function layoutHeader(
       const picture = 'field' in run && run.field === 'picture' ? facts.pictures[part] : undefined;
       if (picture) {
         const { media: image, width, height } = picture;
-        return [{ embed: { type: 'picture' }, style: base, width, ascent: height, descent: 0, scene: [{ type: 'image', image, bounds: { x: 0, y: 0, width, height } }] }];
+        const scene: Scene = [{ type: 'image', image, bounds: { x: 0, y: 0, width, height } }];
+        return [{ embed: { type: 'picture' }, style: base, width, ascent: height, descent: 0, scene }];
       }
       const text = textOf(run, facts);
       return text ? [{ text, style: looks.style(run.font, base) }] : [];

@@ -1,15 +1,12 @@
 // Steps through text for moving a caret and selecting words, in the order of the text. Offsets are the text's own.
+import { letterSegments } from './characters.ts';
 
-let segmenter: Intl.Segmenter | undefined;
-const letters = (text: string): Intl.Segments =>
-  (segmenter ??= new Intl.Segmenter(undefined, { granularity: 'grapheme' })).segment(text);
 let words: Intl.Segmenter | undefined;
 
-// A letter is what a reader takes for one: with its accents, a flag, a family of emoji.
 export function nextLetter(text: string, offset: number): number {
   if (offset >= text.length) return text.length;
   if (text.charCodeAt(offset) < 0x300 && !(text.charCodeAt(offset + 1) >= 0x300)) return offset + 1;
-  const { index, segment } = letters(text.slice(offset, offset + 64)).containing(0)!;
+  const { index, segment } = letterSegments(text.slice(offset, offset + 64)).containing(0)!;
   return offset + index + segment.length;
 }
 
@@ -17,7 +14,7 @@ export function previousLetter(text: string, offset: number): number {
   if (offset <= 1) return 0;
   if (text.charCodeAt(offset - 1) < 0x300) return offset - 1;
   const from = Math.max(0, offset - 64);
-  return from + letters(text.slice(from, offset)).containing(offset - from - 1)!.index;
+  return from + letterSegments(text.slice(from, offset)).containing(offset - from - 1)!.index;
 }
 
 // Word's idea of a word for these: letters and digits, or a row of punctuation; the spaces after it belong to it.

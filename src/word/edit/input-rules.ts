@@ -122,6 +122,16 @@ function raised({ document, selection, range: { path, to }, match: [, letters = 
   return { ops: formatText(document, select(path, to - 1 - letters.length, to - 1), { script: 'super' }).ops, selection };
 }
 
+// ---- capitals and mistakes ----
+
+// What a full stop does not end a sentence after, besides single letters and numbers.
+const SHORT = /(?:^|[^\p{L}])(?:abb|abs|approx|art|bzgl|bzw|ca|cf|dept|dr|ed|esp|est|etc|evtl|excl|fig|ggf|hr|inc|incl|inkl|jr|kap|max|min|mr|mrs|ms|no|nr|pag|pp|prof|resp|sog|sr|st|str|tab|tel|usw|vgl|vol|vs|zzgl)$/iu;
+
+function capital(typed: Typed): TextEdit | undefined {
+  const [all, before = '', first = ''] = typed.match;
+  return before.endsWith('.') && SHORT.test(before.slice(0, -1)) ? undefined : exchange(typed, before.length + all.slice(before.length).indexOf(first), 1, first.toUpperCase());
+}
+
 // ---- all of them ----
 
 export const INPUT_RULES: readonly InputRule[] = [
@@ -136,3 +146,20 @@ export const INPUT_RULES: readonly InputRule[] = [
   { name: 'ordinals', typed: /[\s.,;)]/, match: /(?<=\b\d*(?:1(?<!11)(?=st)|2(?<!12)(?=nd)|3(?<!13)(?=rd)|\d(?=th)))(st|nd|rd|th)[\s.,;)]$/, apply: raised },
   { name: 'links', typed: /\s/, match: /(?<![^\s([{<"'\u201c\u2018])((?:https?:\/\/|ftp:\/\/|mailto:|www\.)[^\s<>"]{2,}|[\w.+-]+@[\w-]+(?:\.[\w-]+)+)\s$/i, apply: linked },
 ];
+
+// Sentences begin with a capital, words have but one, and English says I. For those who want it, after the others:
+// `inputRule(document, selection, [...INPUT_RULES, ...CAPITALS, replacing({ teh: 'the' })])`.
+export const CAPITALS: readonly InputRule[] = [
+  { name: 'sentences', typed: /[\s.,;:!?]/, match: /(^|(?:[^\s.\p{N}]{2,}[.!?]|[^\s.][!?])["'\u201d\u2019)\u00bb]*(?=\s))\s*["'\u201c\u2018(\u00ab]?(\p{Ll})[\p{Ll}\p{M}'\u2019]*[\s,;:!?]$/u, apply: capital },
+  { name: 'two capitals', typed: /[\s.,;:!?]/, match: /(?<![\p{L}\p{N}])\p{Lu}(\p{Lu})(?!s[^\p{Ll}])\p{Ll}+[\s.,;:!?]$/u, apply: (typed) => exchange(typed, 1, 1, typed.match[1]!.toLowerCase()) },
+  { name: 'I', typed: /[\s'\u2019]/, match: /(?<=^|[\s"\u201c\u2018(])i[\s'\u2019]$/, apply: (typed) => (/^en\b/i.test(languageOf(typed.document, typed.selection)) ? exchange(typed, 0, 1, 'I') : undefined) },
+];
+
+// Words to be put in place of others. Written with a capital they come with one.
+export const replacing = (words: Readonly<Record<string, string>>): InputRule => ({
+  name: 'words', typed: /[\s.,;:!?)]/, match: /(?<![\p{L}\p{N}])([\p{L}\p{N}][\p{L}\p{N}'\u2019-]*)[\s.,;:!?)]$/u,
+  apply: becomes(([, word = '']) => {
+    const small = word.charAt(0).toLowerCase() + word.slice(1), found = entryOf(words, word) ?? entryOf(words, small);
+    return found !== undefined && word !== small && entryOf(words, word) === undefined ? found.charAt(0).toUpperCase() + found.slice(1) : found;
+  }),
+});

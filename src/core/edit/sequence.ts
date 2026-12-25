@@ -5,8 +5,10 @@
 // Elements that came in together are held as one run, which is split when something happens to a part of it. A text that
 // was opened from a file is a single run until someone edits it, however long it is.
 //
-// The order of what several people insert at the same place is settled by the rule of YATA, in the form that also keeps
-// people's words from interleaving (see "Sequence CRDTs" by Joseph Gentle, and Fugue by Weidner and Kleppmann).
+// The order of what several people insert at the same place is settled so that nobody's words are mixed with another's (see
+// "The Art of the Fugue" by Weidner and Kleppmann). Every element hangs on one of the two that it was put between: on the
+// one after it if that was itself put right after the one before it, else on the one before it. That makes a tree, in which
+// only those that hang on the same side of the same element have to be compared, however much is around them.
 
 export type Id = readonly [client: number, counter: number];
 export type IdRange = readonly [client: number, counter: number, length: number];
@@ -20,6 +22,8 @@ export interface Run<S> {
   length: number;
   readonly left: Id | null;    // what the first element was put after, and before: null at the ends
   readonly right: Id | null;
+  before: Run<S>[] | undefined; // what hangs on the first element and comes before it, in order
+  after: Run<S>[] | undefined; // what hangs on the last one and comes after it
   visible: boolean;            // it is in the document
   touched: boolean;            // something happened to it that the document does not show yet
   value: unknown;              // the content while it is not in the document
@@ -45,6 +49,7 @@ export class Sequence<S> {
   revision = 0;                // another one whenever elements come, go, or get another place, hidden ones too
   readonly #chunks: Chunk<S>[] = [{ runs: [], length: 0, visible: 0, touched: false }];
   readonly #clients = new Map<number, Run<S>[]>(); // each in the order of counters
+  readonly #roots: Run<S>[] = []; // what was put at the beginning, and hangs on nothing
   readonly #splitValue: (value: unknown, offset: number) => readonly [unknown, unknown];
 
   // `split` divides the content of a run that is not in the document.
@@ -53,6 +58,7 @@ export class Sequence<S> {
     if (!length) return;
     const run = this.#run(BASE, 0, length, null, null);
     run.visible = true;
+    this.#roots.push(run);
     this.#insert(undefined, run);
   }
 
@@ -62,7 +68,7 @@ export class Sequence<S> {
 
   #run(client: number, counter: number, length: number, left: Id | null, right: Id | null): Run<S> {
     return {
-      client, counter, length, left, right, visible: false, touched: false, value: undefined, state: undefined,
+      client, counter, length, left, right, before: undefined, after: undefined, visible: false, touched: false, value: undefined, state: undefined,
       chunk: this.#chunks[0]!,
     };
   }
@@ -85,19 +91,6 @@ export class Sequence<S> {
       counter = run.counter + run.length;
     }
     return true;
-  }
-
-  // Whether nothing is between two elements for someone who knows only of some. The first has to be here; null is an end.
-  areNeighbors(after: Id | null, before: Id | null, knows: (id: Id) => boolean): boolean {
-    let { run, offset }: { run: Run<S> | undefined; offset: number } = after ? this.find(after) : { run: undefined, offset: 0 };
-    if (run && offset + 1 < run.length) offset++;
-    else [run, offset] = [this.next(run), 0];
-    for (; run; [run, offset] = [this.next(run), 0]) {
-      const id: Id = [run.client, run.counter + offset];
-      if (sameId(id, before)) return true;
-      if (knows(id)) return false;
-    }
-    return before === null;
   }
 
   // The visible element at an index.
@@ -194,24 +187,23 @@ export class Sequence<S> {
   // Puts in what someone inserted between two elements, where everyone else will put it too. It is not visible yet.
   integrate(client: number, counter: number, length: number, left: Id | null, right: Id | null): Run<S> {
     const run = this.#run(client, counter, length, left, right);
-    const before = left ? this.#endingWith(left) : undefined;
-    const stop = right ? this.#startingWith(right) : undefined;
-    let other = this.next(before);
-    let place = other;
-    if (other !== stop) {
-      // Others have inserted between the two as well.
-      const leftOrder = left ? this.orderOf(left) : -1, rightOrder = right ? this.orderOf(right) : Infinity;
-      let scanning = false;
-      for (; ; other = this.next(other)) {
-        if (!scanning) place = other;
-        if (!other || other === stop) break;
-        const otherLeft = other.left ? this.orderOf(other.left) : -1, otherRight = other.right ? this.orderOf(other.right) : Infinity;
-        if (otherLeft < leftOrder || (otherLeft === leftOrder && otherRight === rightOrder && client <= other.client)) break;
-        if (otherLeft === leftOrder) scanning = otherRight < rightOrder;
-      }
-    }
+    const following = right ? this.#startingWith(right) : undefined, preceding = left ? this.#endingWith(left) : undefined;
+    const isBefore = following !== undefined && sameId(following.left, left);
+    const siblings = isBefore ? (following.before ??= []) : preceding ? (preceding.after ??= []) : this.#roots;
+    let at = siblings.length;
+    while (at > 0 && this.#isBefore(run, siblings[at - 1]!)) at--;
+    const next = siblings[at], last = siblings.at(-1);
+    const place = next ? firstOf(next) : isBefore ? following : this.next(last ? lastOf(last) : preceding);
+    siblings.splice(at, 0, run);
     this.#insert(place, run);
     return run;
+  }
+
+  // Of two that hang on the same side of the same element. Any rule would do that is the same for all; with this one, what
+  // two people write from the end to the beginning is not mixed either.
+  #isBefore(a: Run<S>, b: Run<S>): boolean {
+    if (sameId(a.right, b.right)) return a.client < b.client;
+    return !a.right || (b.right !== null && this.orderOf(a.right) > this.orderOf(b.right));
   }
 
   // The runs that make up a range of ids, split so that they hold nothing else.
@@ -283,6 +275,8 @@ export class Sequence<S> {
       length: run.length - offset,
       left: [run.client, run.counter + offset - 1],
       right: run.right,
+      before: undefined,
+      after: run.after,
       visible: run.visible,
       touched: run.touched,
       value: undefined,
@@ -291,6 +285,7 @@ export class Sequence<S> {
     };
     if (!run.visible) [run.value, rest.value] = this.#splitValue(run.value, offset);
     run.length = offset;
+    run.after = [rest];
     run.chunk.runs.splice(run.chunk.runs.indexOf(run) + 1, 0, rest);
     this.#index(rest);
     this.#divide(run.chunk);
@@ -304,9 +299,10 @@ export class Sequence<S> {
     if (
       !previous || previous.client !== run.client || previous.counter + previous.length !== run.counter ||
       !previous.visible || !run.visible || previous.touched || run.touched || previous.state !== run.state ||
-      !sameId(run.left, [previous.client, run.counter - 1]) || !sameId(previous.right, run.right)
+      previous.after?.length !== 1 || previous.after[0] !== run || !sameId(previous.right, run.right)
     ) return;
     previous.length += run.length;
+    previous.after = run.after;
     run.chunk.runs.splice(at, 1);
     const runs = this.#clients.get(run.client)!;
     runs.splice(lastBefore(runs, run.counter), 1);
@@ -352,6 +348,16 @@ export class Sequence<S> {
     chunk.visible -= rest.visible;
     this.#chunks.splice(this.#chunks.indexOf(chunk) + 1, 0, rest);
   }
+}
+
+// Of an element and all that hangs on it.
+function firstOf<S>(run: Run<S>): Run<S> {
+  while (run.before?.length) run = run.before[0]!;
+  return run;
+}
+function lastOf<S>(run: Run<S>): Run<S> {
+  while (run.after?.length) run = run.after.at(-1)!;
+  return run;
 }
 
 const firstId = <S>(run: Run<S> | undefined): Id | null => (run ? [run.client, run.counter] : null);

@@ -7,19 +7,23 @@ import type { Color } from '../../color.ts';
 import type { Fill, Line } from '../../drawing/model.ts';
 import type { CharacterProps } from '../../text/properties.ts';
 import type { ArtHost } from '../art/index.ts';
+import type { ReadContext } from '../../drawing/ooxml/context.ts';
+import { MARKER, NEWER_SYMBOLS, newerLook, newerProperties, PROPERTIES } from './newer.ts';
 import { C, inside, type Node } from './records.ts';
 
 export type FontList = (index: number) => CharacterProps | undefined; // all that a font says, for text that may look otherwise
 
 export interface LookNeeds {
   readonly font: FontList;
+  readonly usualFont?: CharacterProps | undefined;             // where a text names none, if that is not the chart's
   readonly art: Pick<ArtHost, 'pictures' | 'scheme'>;
   readonly color: (index: number) => Color | undefined;        // of the palette
   // for a chart in another document: its text's color and background, which take the place of the window's
   readonly window?: (index: number) => Color | undefined;
+  readonly newer?: ReadContext | undefined;                    // if what newer versions say beside the records counts
 }
 
-export const DASHES = [undefined, 'dash', 'dot', 'dashDot', 'lgDashDotDot'] as const, NO_LINE = 5;
+export const DASHES = [undefined, 'lgDash', 'sysDash', 'lgDashDot', 'lgDashDotDot'] as const, NO_LINE = 5;
 export const GRAYS = ['pct75', 'pct50', 'pct25'] as const;            // for the line styles 6 to 8
 export const LINE_WIDTHS = [0.25, 1, 2, 3] as const;           // points, from -1
 const WHITE: Color = { rgb: 'FFFFFF' };
@@ -27,19 +31,26 @@ const hex = (value: number): string =>
   [value, value >> 8, value >> 16].map((part) => (part & 255).toString(16).padStart(2, '0').toUpperCase()).join('');
 export const hexColor = (value: number): Color => ({ rgb: hex(value) });
 
-// Colors are given twice, as what they were and as a number, which for those of the window says more.
-const WINDOW_TEXT = 77, WINDOW_NEUTRAL = 79;
-export const colorOf = (rgb: number, index: number, needs?: Pick<LookNeeds, 'window'>): Color =>
-  (index >= WINDOW_TEXT && index <= WINDOW_NEUTRAL ? needs?.window?.(index) : undefined) ?? hexColor(rgb);
+// Colors are given twice, as what they were and as a number, which for those of the window says more. The two agree in all
+// files of Excel's; other programs leave the first black and mean the second.
+const WINDOW_TEXT = 77, WINDOW_NEUTRAL = 79, FIRST_COLOR = 8, LAST_COLOR = 63;
+type ColorNeeds = Pick<LookNeeds, 'window' | 'color'>;
+export function colorOf(rgb: number, index: number, needs?: ColorNeeds): Color {
+  if (index >= WINDOW_TEXT && index <= WINDOW_NEUTRAL) return needs?.window?.(index) ?? hexColor(rgb);
+  return (rgb === 0 && index >= FIRST_COLOR && index <= LAST_COLOR ? needs?.color(index) : undefined) ?? hexColor(rgb);
+}
 
-// "Automatic" means other things than today: thin black lines around white. Series and points have colors of the palette.
+// "Automatic" means other things than today: thin black lines around white, and what is drawn from data has thicker ones, in
+// colors of the palette. (Excel says so where it writes an old chart in a new file.)
 export const THIN: Line = { fill: { type: 'solid', color: { rgb: '000000' } }, width: 0.25 };
-export const PAPER: Fill = { type: 'solid', color: WHITE };
+export const DRAWN: Line = { ...THIN, width: 1 };
+export const PAPER = { type: 'solid', color: { rgb: 'FFFFFF' } } as const satisfies Fill;
+export const BOX: ChartLook = { fill: PAPER, line: THIN };
 
-export function readLine(node: Node | undefined, automatic?: Line, needs?: Pick<LookNeeds, 'window'>): Line | undefined {
+export function readLine(node: Node | undefined, automatic?: Line, needs?: ColorNeeds): Line | undefined {
   if (!node) return undefined;
   const reader = node.data(), rgb = reader.u32(), style = reader.u16(), weight = reader.i16(), flags = reader.u16();
-  const color = colorOf(rgb, reader.left >= 2 ? reader.u16() : 0, needs), usual = needs?.window?.(WINDOW_NEUTRAL);
+  const color = colorOf(rgb, reader.u16(), needs), usual = needs?.window?.(WINDOW_NEUTRAL);
   if (flags & 1) return automatic && usual ? { ...automatic, fill: { type: 'solid', color: usual } } : automatic;
   if (style === NO_LINE) return { fill: { type: 'none' } };
   const dash = DASHES[style], gray = GRAYS[style - 6], width = LINE_WIDTHS[weight + 1] ?? 1;
@@ -58,17 +69,22 @@ export const PATTERNS = [
 export function readArea(node: Node, needs: LookNeeds, automatic?: Fill): Fill | undefined {
   const { art } = needs;
   const gel = inside(node, C.GelFrame), area = inside(node, C.AreaFormat);
+  let exact: ArtProps | undefined;         // the color of the record is the nearest of the palette
   if (gel) {
     const { data, at, end } = gel.data();
-    const props = Object.assign({}, ...records(data.subarray(at, end)).map((record) => readProperties(record))) as ArtProps;
-    if (props.fFilled === false) return { type: 'none' };
-    if (props.fillType) return readFill(props, art);
+    exact = Object.assign({}, ...records(data.subarray(at, end)).map((record) => readProperties(record))) as ArtProps;
+    if (exact.fFilled === false) return { type: 'none' };
+    if (exact.fillType) {
+      const fill = readFill(exact, art);
+      return fill.type === 'image' && fill.tile ? { ...fill, tile: { ...fill.tile, align: 'tl' } } : fill;
+    }
   }
   if (!area) return undefined;
   const reader = area.data(), colors = [reader.u32(), reader.u32()] as const, pattern = reader.u16(), flags = reader.u16();
-  const [front, back] = colors.map((rgb) => colorOf(rgb, reader.left >= 2 ? reader.u16() : 0, needs)) as [Color, Color];
+  const [front, back] = colors.map((rgb) => colorOf(rgb, reader.u16(), needs)) as [Color, Color];
   if (flags & 1) return automatic;
   if (!pattern) return { type: 'none' };
+  if (pattern === 1 && exact?.fillColor !== undefined) return readFill(exact, art);
   const preset = PATTERNS[pattern - 2];
   return preset ? { type: 'pattern', preset, foreground: front, background: back } : { type: 'solid', color: front };
 }
@@ -77,7 +93,7 @@ export function readArea(node: Node, needs: LookNeeds, automatic?: Fill): Fill |
 export function readLook(node: Node | undefined, needs: LookNeeds, automatic: Pick<ChartLook, 'fill' | 'line'> = {}): ChartLook {
   if (!node) return {};
   const line = readLine(inside(node, C.LineFormat), automatic.line, needs), fill = readArea(node, needs, automatic.fill);
-  return { ...(fill && { fill }), ...(line && { line }) };
+  return newerLook(node, needs.newer, 0, fill) ?? { ...(fill && { fill }), ...(line && { line }) };
 }
 
 export const invertsNegative = (node: Node | undefined): boolean => {
@@ -89,26 +105,32 @@ export const SYMBOLS: readonly MarkerSymbol[] = [
   'none', 'square', 'diamond', 'triangle', 'x', 'star', 'dot', 'dash', 'circle', 'plus',
 ];
 
-export function readMarker(node: Node | undefined, needs?: Pick<LookNeeds, 'window'>): Marker | undefined {
-  const found = inside(node, C.MarkerFormat);
+export const MARKER_SIZE = 5;              // of an automatic one
+export function readMarker(node: Node | undefined, needs?: ColorNeeds & Pick<LookNeeds, 'newer'>): Marker | undefined {
+  const found = inside(node, C.MarkerFormat), look = newerLook(node, needs?.newer, MARKER);
   if (!found) return undefined;
-  const reader = found.data(), colors = [reader.u32(), reader.u32()] as const, symbol = SYMBOLS[reader.u16()] ?? 'auto';
-  const flags = reader.u16();
-  if (flags & 1) return undefined;
+  const reader = found.data(), colors = [reader.u32(), reader.u32()] as const, known = reader.u16();
+  const flags = reader.u16(), newer = newerProperties(node, needs?.newer).get(PROPERTIES.symbol);
+  const symbol = (newer !== undefined && NEWER_SYMBOLS[newer]) || (flags & 1 ? 'auto' : SYMBOLS[known] ?? 'auto');
+  const [front, back] = colors.map((rgb) => colorOf(rgb, reader.u16(), needs)) as [Color, Color];
+  const size = Math.max(2, Math.min(72, Math.round(reader.u32() / 20) || MARKER_SIZE));
+  if (symbol === 'auto') {                 // newer files say the size also where it is automatic
+    const own: Omit<Marker, 'symbol'> = { ...look, ...(newer === undefined && size !== MARKER_SIZE && { size }) };
+    return Object.keys(own).length ? { symbol, ...own } : undefined;
+  }
   if (symbol === 'none') return { symbol };
-  const [front, back] = colors.map((rgb) => colorOf(rgb, reader.left >= 2 ? reader.u16() : 0, needs)) as [Color, Color];
-  const size = reader.left >= 4 ? reader.u32() / 20 : 5;
   return {
-    symbol, size: Math.max(2, Math.min(72, Math.round(size))),
-    fill: flags & 0x10 ? { type: 'none' } : { type: 'solid', color: back },
-    line: { fill: flags & 0x20 ? { type: 'none' } : { type: 'solid', color: front } },
+    symbol, size, ...(look ?? {
+      fill: flags & 0x10 ? { type: 'none' } : { type: 'solid', color: back },
+      line: { fill: flags & 0x20 ? { type: 'none' } : { type: 'solid', color: front } },
+    }),
   };
 }
 
 export const PICTURE_FORMATS = [undefined, 'stretch', 'stack', 'stackScale'] as const;
 
 export function readPicture(node: Node | undefined): PictureOptions | undefined {
-  const found = inside(node, C.PicF);
+  const found = inside(inside(node, C.GelFrame), C.PicF);
   if (!found) return undefined;
   const reader = found.data(), format = PICTURE_FORMATS[reader.u16()], flags = reader.skip(2).u16(), unit = reader.f64();
   return {
@@ -126,7 +148,7 @@ export function readTurn(turn: number): TextLook['body'] {
 }
 
 export function readFont(node: Node | undefined, needs: LookNeeds, color?: Color): CharacterProps | undefined {
-  const found = inside(node, C.FontX), font = found && needs.font(found.data().u16());
+  const found = inside(node, C.FontX), font = found ? needs.font(found.data().u16()) : needs.usualFont;
   if (!font && !color) return undefined;
   return { ...font, ...(color && { color }) };
 }
@@ -136,15 +158,29 @@ export function readFont(node: Node | undefined, needs: LookNeeds, color?: Color
 export const PARTS = 4000;                 // of the chart's width and height
 export const EDGE = 2;
 
-export function readLayout(node: Node | undefined): ManualLayout | undefined {
-  const found = inside(node, C.CrtLayout12);
-  return found && layoutOf(found.data().skip(18));
+// Up to Excel 2003 every part said where it was, in parts of the chart, whether it had been put there or not. Newer versions
+// leave the parts of such a chart there.
+export type Place = ManualLayout & { readonly x: number; readonly y: number; readonly width: number; readonly height: number };
+const FULL = 1.02;                         // with what is lost by rounding
+export function placeAt(reader: ReturnType<Node['data']>): Place | undefined {
+  if (reader.left < 16) return undefined;
+  const [x, y, width, height] = [reader.i32() / PARTS, reader.i32() / PARTS, reader.i32() / PARTS, reader.i32() / PARTS];
+  const isWithin = width > 0 && height > 0 && x >= 0 && y >= 0 && x + width <= FULL && y + height <= FULL;
+  return isWithin ? { x, y, width, height, xEdge: true, yEdge: true } : undefined;
 }
-export function readPlotLayout(node: Node | undefined): ManualLayout | undefined {
-  const found = inside(node, C.CrtLayout12A);
-  if (!found) return undefined;
-  const reader = found.data(), flags = reader.skip(16).u16(), layout = layoutOf(reader.skip(8));
-  return layout && { ...layout, ...(flags & 1 && { inner: true }) };
+
+// What newer programs say of the place, in which nothing means an automatic one; `side` is that of a legend.
+export function readLayout(node: Node | undefined): { layout?: ManualLayout; side: number } | undefined {
+  const reader = inside(node, C.CrtLayout12)?.data();
+  if (!reader) return undefined;
+  const flags = reader.skip(16).u16(), layout = layoutOf(reader);
+  return { side: (flags >> 1) & 15, ...(layout && { layout }) };
+}
+export function readPlotLayout(node: Node | undefined): { layout?: ManualLayout } | undefined {
+  const reader = inside(node, C.CrtLayout12A)?.data();
+  if (!reader) return undefined;
+  const flags = reader.skip(16).u16(), layout = layoutOf(reader.skip(8));
+  return layout ? { layout: { ...layout, ...(flags & 1 && { inner: true }) } } : {};
 }
 
 function layoutOf(reader: ReturnType<Node['data']>): ManualLayout | undefined {

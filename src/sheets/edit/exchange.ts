@@ -45,7 +45,7 @@ export function pasteText(
 ): SheetCommand {
   const { index, sheet, ranges } = selected(workbook, selection), records: string[][] = [];
   scanFields(text, delimiter, (fields) => { records.push(fields); });
-  const height = records.length, width = Math.max(0, ...records.map((fields) => fields.length));
+  const height = records.length, width = records.reduce((most, fields) => Math.max(most, fields.length), 0);
   if (!height || !width) return nothing(selection);
   const landing = landingOf(sheet, ranges, [height, width], { content: 'values' });
   if (!landing) return nothing(selection);

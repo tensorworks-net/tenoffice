@@ -341,7 +341,6 @@ export const ROW: Codecs<RawRow> = codecs<RawRow>(
     write: ({ cellSpacing }) => (cellSpacing === undefined ? undefined : [0, 1, 15, ...writeWidth(cellSpacing)]),
   })],
   [0xd634, tableMargins],
-  [0xd63e, tableMargins],
   [0xd635, stretch((cell, value) => { const width = readWidth(value); if (width !== undefined) cell.width = width; })],
   [0xf636, stretch((cell, value) => { cell.fitText = value.u8() !== 0; })],
   [0xd639, stretch((cell, value) => { cell.noWrap = value.u8() !== 0; })],
@@ -349,6 +348,7 @@ export const ROW: Codecs<RawRow> = codecs<RawRow>(
   [0x7469, property('nesting', (value) => value.u32())],
   // From here on in table styles only.
   [0xd660, part('table', property('shading', readShading, writeShading))],
+  [0xd63e, { read(value, { cell }) { setMargins(cell, value.skip(2)); } }],
   [0xd687, part('cell', property('shading', readShading, writeShading))],
   [0x347c, part('cell', oneOf('verticalAlign', ALIGNS))],
   [0x347d, part('cell', flag('noWrap'))],

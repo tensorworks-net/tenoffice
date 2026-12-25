@@ -4,21 +4,25 @@ import type { GradientPaint, GradientStop, Paint, Rect } from './scene.ts';
 
 const NOTHING: Rgba = [0, 0, 0, 0];
 
-// Stops in order and within 0–1. A gradient that has no extent, or but one color, is that color.
+const within = (most: number, value: number): number => Math.min(most, Math.max(0, value || 0));
+
+// Stops in order and within 0–1. A gradient that has no extent, or one that cannot be, or but one color, is that color.
 export function simplified(paint: Paint): Paint {
   if (paint.type === 'solid' || paint.type === 'pattern') return paint;
-  const stops = paint.stops.map(({ at, color }) => ({ at: Math.min(1, Math.max(0, at || 0)), color })).sort((a, b) => a.at - b.at);
+  const stops = paint.stops.map(({ at, color: [red, green, blue, alpha] }) => ({ at: within(1, at), color: [within(255, red), within(255, green), within(255, blue), within(1, alpha)] as const })).sort((a, b) => a.at - b.at);
   const last = stops.at(-1);
   return stops.length < 2 || isPoint(paint) ? { type: 'solid', color: last?.color ?? NOTHING } : { ...paint, stops };
 }
 
 function isPoint(paint: GradientPaint): boolean {
   switch (paint.type) {
-    case 'linear': return paint.from[0] === paint.to[0] && paint.from[1] === paint.to[1];
-    case 'radial': return !(paint.radius > 0);
-    case 'box': return !(paint.bounds.width > 0 && paint.bounds.height > 0);
+    case 'linear': return !(isFinite([...paint.from, ...paint.to]) && (paint.from[0] !== paint.to[0] || paint.from[1] !== paint.to[1]));
+    case 'radial': return !(paint.radius > 0 && isFinite([paint.radius, ...paint.center, ...paint.focus ?? []]));
+    case 'box': return !(paint.bounds.width > 0 && paint.bounds.height > 0 && isFinite([...Object.values(paint.bounds), ...Object.values(paint.focus)]));
   }
 }
+
+const isFinite = (values: readonly number[]): boolean => values.every(Number.isFinite);
 
 // The color at a place, with stops as `simplified` gives them.
 export function colorAt(stops: readonly GradientStop[], at: number): Rgba {

@@ -3,7 +3,7 @@ import type { Format } from '../../core/document/document.ts';
 import { DocumentError } from '../../core/error.ts';
 import { decodeFile } from '../../core/package/encoding.ts';
 import { isRichText, plainText } from '../../core/text/text.ts';
-import { createWorkbook } from '../create.ts';
+import { createWorkbook, sheetName } from '../create.ts';
 import { GridBuilder } from '../grid.ts';
 import type { Scalar, Workbook } from '../model.ts';
 
@@ -24,19 +24,24 @@ export function readDif(data: Uint8Array | string): Workbook {
     const [, type, number = ''] = /^\s*(-?\d+)\s*,\s*(.*?)\s*$/.exec(lines[at]!) ?? [];
     let text = lines[at + 1]!;
     at += 2;
-    if (type === undefined) { if (isBlank(lines[at - 2])) at--; continue; }
+    if (type === undefined) {
+      if (isBlank(lines[at - 2])) at--;
+      continue;
+    }
     if (type === '-1') {
       if (/^\s*EOD/i.test(text)) break;
       row++;
       column = 0;
       continue;
     }
-    if (type === '1') while (/^"/.test(text) && !/^"(?:[^"]|"")*"\s*$/.test(text) && at < lines.length && !/^\s*-?\d+,/.test(lines[at]!)) text += `\n${lines[at++]!}`; // a line break in it
+    if (type === '1')
+      while (/^"/.test(text) && !/^"(?:[^"]|"")*"\s*$/.test(text) && at < lines.length && !/^\s*-?\d+,/.test(lines[at]!))
+        text += `\n${lines[at++]!}`; // a line break in it
     const value = type === '1' ? unquoted(text) : readNumber(Number(number), text.trim().toUpperCase());
     if (value !== undefined && value !== '' && row >= 0) grid.cell(row, column, { value });
     column++;
   }
-  return createWorkbook({ sheets: [{ name: /[\\/?*[\]:]/.test(name) || name.length > 31 ? 'Sheet1' : name, grid: grid.build() }] });
+  return createWorkbook({ sheets: [{ name: sheetName(name), grid: grid.build() }] });
 }
 
 const unquoted = (text: string): string => (/^\s*"[^]*"\s*$/.test(text) ? text.trim().slice(1, -1).replaceAll('""', '"') : text);
@@ -50,14 +55,25 @@ function readNumber(value: number, kind: string): Scalar | undefined {
 
 // The active sheet.
 export function writeDif(workbook: Workbook, index = workbook.activeSheet ?? 0): string {
-  const sheet = workbook.sheets[index], used = sheet?.grid.used, quote = (text: string): string => `"${text.replaceAll('"', '""')}"`;
+  const sheet = workbook.sheets[index],
+    used = sheet?.grid.used,
+    quote = (text: string): string => `"${text.replaceAll('"', '""')}"`;
   const width = used ? used.right + 1 : 0, height = used ? used.bottom + 1 : 0;
-  const lines = ['TABLE', '0,1', quote(sheet?.name ?? ''), 'VECTORS', `0,${width}`, '""', 'TUPLES', `0,${height}`, '""', 'DATA', '0,0', '""'];
+  const lines = [
+    'TABLE', '0,1',
+    quote(sheet?.name ?? ''),
+    'VECTORS',
+    `0,${width}`,
+    '""', 'TUPLES',
+    `0,${height}`,
+    '""', 'DATA', '0,0', '""',
+  ];
   for (let row = 0; row < height; row++) {
     lines.push('-1,0', 'BOT');
     for (let column = 0; column < width; column++) {
       const value = sheet!.grid.cell(row, column)?.value;
-      if (value === undefined || typeof value === 'string' || isRichText(value)) lines.push('1,0', quote(value === undefined ? '' : isRichText(value) ? plainText(value) : value));
+      if (value === undefined || typeof value === 'string' || isRichText(value))
+        lines.push('1,0', quote(value === undefined ? '' : isRichText(value) ? plainText(value) : value));
       else if (typeof value === 'number') lines.push(`0,${value}`, 'V');
       else if (typeof value === 'boolean') lines.push(`0,${value ? 1 : 0}`, value ? 'TRUE' : 'FALSE');
       else lines.push('0,0', value.error === '#N/A' ? 'NA' : 'ERROR');
@@ -67,5 +83,9 @@ export function writeDif(workbook: Workbook, index = workbook.activeSheet ?? 0):
 }
 
 export const dif: Format<Workbook> = {
-  id: 'dif', extensions: ['dif'], type: 'application/x-dif', read: (data) => readDif(data), write: (workbook) => new TextEncoder().encode(writeDif(workbook)),
+  id: 'dif',
+  extensions: ['dif'],
+  type: 'application/x-dif',
+  read: (data) => readDif(data),
+  write: (workbook) => new TextEncoder().encode(writeDif(workbook)),
 };

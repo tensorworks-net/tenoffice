@@ -143,10 +143,16 @@ export function readShading80(value: Reader): Shading | undefined {
 }
 export const isPlain = ({ fill, color, pattern }: Shading): boolean => !pattern && (!fill || 'auto' in fill) && (!color || 'auto' in color);
 
-export const writeShading = ({ fill = AUTO, color = AUTO, pattern = 'clear' }: Shading, context: WriteContext): readonly number[] =>
-  [...writeColor(color, context), ...writeColor(fill, context), ...u16(PATTERNS.write(pattern) ?? 0)];
-export const writeShading80 = ({ fill, color, pattern = 'clear' }: Shading, context: WriteContext): readonly number[] =>
-  u16(toPalette(color, context) | (toPalette(fill, context) << 5) | ((PATTERNS.write(pattern) ?? 0) << 10));
+// With the pattern 'nil' there is none, whatever the colors.
+const parts = ({ pattern = 'clear', color = AUTO, fill = AUTO }: Shading): readonly [Color, Color, number] => (pattern === 'nil' ? [AUTO, AUTO, 0] : [color, fill, PATTERNS.write(pattern) ?? 0]);
+export function writeShading(shading: Shading, context: WriteContext): readonly number[] {
+  const [color, fill, type] = parts(shading);
+  return [...writeColor(color, context), ...writeColor(fill, context), ...u16(type)];
+}
+export function writeShading80(shading: Shading, context: WriteContext): readonly number[] {
+  const [color, fill, type] = parts(shading);
+  return u16(toPalette(color, context) | (toPalette(fill, context) << 5) | (type << 10));
+}
 
 // ---- dates and tracked changes ----
 

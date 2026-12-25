@@ -134,22 +134,22 @@ function lineNumbering({ lineNumbers }: SectionProps): XmlElement {
 
 // The switches that make LibreOffice lay a text out as Word does, which it sets when it reads a file of Word's itself.
 const AS_WORD = [
-  'AddExternalLeading', 'AddParaLineSpacingToTableCells', 'AddParaSpacingToTableCells', 'AddParaTableSpacingAtStart', 'AddVerticalFrameOffsets', 'AlignTabStopPosition', 'ApplyParagraphMarkFormatToEmptyLineAtEndOfParagraph', 'ApplyParagraphMarkFormatToNumbering',
+  'AddVerticalFrameOffsets', 'AlignTabStopPosition', 'ApplyParagraphMarkFormatToEmptyLineAtEndOfParagraph', 'ApplyParagraphMarkFormatToNumbering',
   'AutoFirstLineIndentDisregardLineSpace', 'BackgroundParaOverDrawings', 'ClippedPictures', 'CollapseEmptyCellPara', 'ConsiderTextWrapOnObjPos', 'ContinuousEndnotes', 'DisableOffPagePositioning', 'DoNotMirrorRtlDrawObjs', 'DropCapPunctuation', 'EmptyDbFieldHidesPara',
   'FootnoteInColumnToPageEnd', 'ForceTopAlignmentInCellWithFloatingAnchor', 'FrameAutowidthWithMorePara', 'HeaderSpacingBelowLastPara', 'IgnoreHiddenCharsForLineCalculation', 'IgnoreTabsAndBlanksForLineCalculation', 'InvertBorderSpacing', 'MathBaselineAlignment', 'MinRowHeightInclBorder', 'MsWordCompGridMetrics',
-  'MsWordCompTrailingBlanks', 'NoClippingWithWrapPolygon', 'NoGapAfterNoteNumber', 'NoNumberingShowFollowBy', 'PaintHellOverHeaderFooter', 'PropLineSpacingShrinksFirstLine', 'SurroundTextWrapSmall', 'TabAtLeftIndentForParagraphsInList', 'TabOverSpacing', 'TabOverflow',
+  'MsWordCompTrailingBlanks', 'NoClippingWithWrapPolygon', 'NoGapAfterNoteNumber', 'NoNumberingShowFollowBy', 'PaintHellOverHeaderFooter', 'SurroundTextWrapSmall', 'TabAtLeftIndentForParagraphsInList', 'TabOverSpacing', 'TabOverflow',
   'TableRowKeep', 'TreatSingleColumnBreakAsPageBreak', 'UnbreakableNumberings',
 ] as const;
 const NOT_AS_WORD = [
   'AdjustTableLineHeightsToGridHeight', 'ClipAsCharacterAnchoredWriterFlyFrames', 'DoNotCaptureDrawObjsOnPage', 'DoNotJustifyLinesWithManualBreak', 'DoNotResetParaAttrsForNumFont', 'IgnoreFirstLineIndentInNumbering',
-  'OutlineLevelYieldsNumbering', 'SmallCapsPercentage66', 'SubtractFlysAnchoredAtFlys', 'UnxForceZeroExtLeading', 'UseFormerLineSpacing', 'UseFormerObjectPositioning', 'UseFormerTextWrapping', 'UseOldNumbering', 'UseOldPrinterMetrics',
+  'OutlineLevelYieldsNumbering', 'SmallCapsPercentage66', 'SubtractFlysAnchoredAtFlys', 'UseFormerObjectPositioning', 'UseFormerTextWrapping', 'UseOldNumbering', 'UseOldPrinterMetrics',
 ] as const;
 
 // What a new document of LibreOffice's has of all these. If some are said and others are not, the others are taken to be as
 // they were in OpenOffice 1.
 const AS_NEW: ReadonlySet<string> = new Set([
-  'AddExternalLeading', 'AddParaLineSpacingToTableCells', 'AddParaSpacingToTableCells', 'AddParaTableSpacingAtStart', 'AdjustTableLineHeightsToGridHeight', 'AlignTabStopPosition', 'AutoFirstLineIndentDisregardLineSpace', 'CollapseEmptyCellPara', 'DropCapPunctuation',
-  'FootnoteInColumnToPageEnd', 'IgnoreHiddenCharsForLineCalculation', 'MathBaselineAlignment', 'PropLineSpacingShrinksFirstLine', 'TabOverflow',
+  'AdjustTableLineHeightsToGridHeight', 'AlignTabStopPosition', 'AutoFirstLineIndentDisregardLineSpace', 'CollapseEmptyCellPara', 'DropCapPunctuation',
+  'FootnoteInColumnToPageEnd', 'IgnoreHiddenCharsForLineCalculation', 'MathBaselineAlignment', 'TabOverflow',
 ]);
 
 function settingsOf(document: WordDocument, fromOdf: boolean): XmlElement {
@@ -157,7 +157,12 @@ function settingsOf(document: WordDocument, fromOdf: boolean): XmlElement {
   const usual: Record<string, SettingValue> = kept ? {} : fromOdf ? { PrinterIndependentLayout: 'high-resolution', ...Object.fromEntries([...AS_WORD, ...NOT_AS_WORD, ...BY_AGE.map(([name]) => name)].map((name) => [name, AS_NEW.has(name)])) }
     : { PrinterIndependentLayout: 'high-resolution', ...Object.fromEntries(AS_WORD.map((name) => [name, true])), ...Object.fromEntries(NOT_AS_WORD.map((name) => [name, false])), ...Object.fromEntries(BY_AGE.map(([name, inRecent]) => [name, recent === inRecent])) };
   const view = settings.zoom === undefined ? [] : [xml('config:config-item-map-indexed', { 'config:name': 'Views' }, xml('config:config-item-map-entry', null, configItem('ZoomType', 0), configItem('ZoomFactor', Math.round(settings.zoom * 100))))];
-  return writeSettings({ ...usual, TabsRelativeToIndent: false, ...(settings.shrinkSpaces !== undefined && { JustifyLinesWithShrinking: settings.shrinkSpaces }), AddParaTableSpacing: settings.compatibility.doNotUseHTMLParagraphAutoSpacing === true, ...(settings.gutterAtTop && { GutterAtTop: true }) }, kept, view);
+  const { noneAtStart, belowCellText, linesAbove, fullFirstLines } = settings.olderSpacing ?? {};
+  const { noLeading } = settings.compatibility, spacing = {
+    AddExternalLeading: noLeading !== true, UnxForceZeroExtLeading: noLeading ? undefined : false, AddParaTableSpacing: settings.compatibility.doNotUseHTMLParagraphAutoSpacing === true, AddParaTableSpacingAtStart: !noneAtStart,
+    AddParaSpacingToTableCells: belowCellText !== 'nothing', AddParaLineSpacingToTableCells: belowCellText === undefined, UseFormerLineSpacing: linesAbove === true, PropLineSpacingShrinksFirstLine: !fullFirstLines,
+  };
+  return writeSettings({ ...usual, ...spacing, TabsRelativeToIndent: false, ...(settings.shrinkSpaces !== undefined && { JustifyLinesWithShrinking: settings.shrinkSpaces }), ...(settings.gutterAtTop && { GutterAtTop: true }) }, kept, view);
 }
 // These changed with Word 2013.
 const BY_AGE = [['AddFrameOffsets', false], ['HiddenParagraphMarkPerLineProperties', true], ['JustifyLinesWithShrinking', true], ['MsWordCompMinLineHeightByFly', true], ['TabOverMargin', false]] as const;

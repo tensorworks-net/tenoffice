@@ -39,6 +39,13 @@ test('a line has gaps where there is nothing, or goes through zero', () => {
   expect(starts('zero')).toBe(2);
 });
 
+test('the axis goes through zero where there are values on both sides of it', () => {
+  const linesIn = (type: 'line' | 'column', values: SheetInput['cells']) => leaves(paint({ type, show: ['axis'] }, { cells: values! }))
+    .filter((item) => item.type === 'path' && item.stroke !== undefined && item.path.length === 2);
+  for (const type of ['line', 'column'] as const) expect(linesIn(type, cells), type).toHaveLength(1);
+  expect(linesIn('column', { A1: 1, B1: 3, C1: 2 })).toHaveLength(0);
+});
+
 const chart: Chart = {
   plots: [{ id: 'p', type: 'bar' } as Chart['plots'][number]], axes: [],
   series: [{ plot: 'p', index: 0, name: { formula: 'Sheet1!$A$1', values: ['old'] }, values: { formula: 'Sheet1!$A$2:$A$4', values: [9, 9, 9] } }],

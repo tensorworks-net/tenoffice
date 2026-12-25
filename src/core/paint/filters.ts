@@ -43,12 +43,12 @@ function changeOf(filter: ImageFilter): Change {
 
 const RECOLOR_TOLERANCE = 9;
 
-// Contrast turns the line from black to white about its middle, up to a step at 1; brightness then takes all of it nearer to
-// white or black. In PowerPoint black becomes 205 with a brightness of 0.7 and a contrast of -0.7.
+// Contrast turns the line from black to white about its middle, up to a step at 1. Brightness moves the line, half of it
+// before it is turned and half after. So say PowerPoint's thumbnails: with a brightness of 0.72 and a contrast of -0.48 the
+// gray 56 becomes 230, and all from 104 is white; with 0.2 and -0.2, 24 becomes 91 and 152 becomes 192.
 export function luminance(brightness: number, contrast: number): { readonly slope: number; readonly offset: number } {
-  const slope = contrast >= 1 ? 255 : contrast > 0 ? 1 / (1 - contrast) : 1 + Math.max(-1, contrast);
-  const rest = 1 - Math.min(1, Math.abs(brightness));
-  return { slope: slope * rest, offset: (0.5 - 0.5 * slope) * rest + Math.max(0, Math.min(1, brightness)) };
+  const slope = contrast >= 1 ? 255 : contrast > 0 ? 1 / (1 - contrast) : 1 + Math.max(-1, contrast), half = Math.max(-1, Math.min(1, brightness)) / 2;
+  return { slope, offset: 0.5 + half + (half - 0.5) * slope };
 }
 
 function luminanceTable(brightness: number, contrast: number): Uint8Array {

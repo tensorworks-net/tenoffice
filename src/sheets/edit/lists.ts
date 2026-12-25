@@ -5,12 +5,11 @@ import { toSerial } from '../formula/dates.ts';
 import { MAX_COLUMNS, type CellRange } from '../grid.ts';
 import { plainValue } from '../layout/environment.ts';
 import type { Cell, Workbook } from '../model.ts';
-import { localCode } from '../number/builtin.ts';
 import { cellFrom } from './enter.ts';
 import { hasMerges } from './merges.ts';
 import { regionOf } from './region.ts';
 import {
-  cellWith, heightOf, nothing, putCells, select, selected, usedPart, valuesOf, type CellChange, type EditContext,
+  cellWith, cutsWhole, heightOf, nothing, putCells, select, selected, usedPart, valuesOf, type CellChange, type EditContext,
   type Place, type SheetCommand, type SheetSelection,
 } from './selection.ts';
 import { fitsTables, hasArrays, movedLines } from './sort.ts';
@@ -86,7 +85,7 @@ function fieldCell(
   const date = readDate(field, kind, workbook.calculation.date1904);
   return date === undefined
     ? cellWith(sheet, row, column, { value: field }, own)
-    : cellWith(sheet, row, column, { value: date }, internFormat(mergeFormat(own ?? {}, { number: localCode('m/d/yyyy', locale) })));
+    : cellWith(sheet, row, column, { value: date }, internFormat(mergeFormat(own ?? {}, { number: 'm/d/yyyy' })));
 }
 
 // '3.4.24', '20240403', '3 Apr 2024' are not all in the order of the country.
@@ -123,7 +122,8 @@ export function removeDuplicates(
   const { columns = Array.from({ length: range.right - range.left + 1 }, (_, i) => range.left + i) } = options;
   const data = { ...range, top: first }, none = { ...nothing(selection), removed: 0 };
   if (
-    first > range.bottom || hasArrays(index, sheet, data, options) || hasMerges(workbook, select(index, data)) || !fitsTables(sheet, data, false)
+    first > range.bottom || hasArrays(index, sheet, data, options) || hasMerges(workbook, select(index, data)) ||
+    !fitsTables(sheet, data, false)
   ) return none;
   const seen = new Set<string>(), kept: number[] = [];
   for (let row = first; row <= range.bottom; row++) {

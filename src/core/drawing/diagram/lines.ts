@@ -1,6 +1,7 @@
 // What stands between the boxes of a diagram: arrows in the space between two of them, and lines from one to the other.
 // Placed last, in the coordinates of the diagram.
 import { entryOf } from '../../entries.ts';
+import { pointBounds } from '../../paint/bounds.ts';
 import type { CustomGeometry, Frame, GeometryCommand, Line } from '../model.ts';
 import type { Box } from './boxes.ts';
 import { constrain, valueOf, within } from './constraints.ts';
@@ -62,9 +63,9 @@ export function connect(box: Box): Connection | undefined {
     };
   }
   const path = connRout === 'bend' ? bent(start, end, bendPt, box.values.get('bendDist')) : [at(before), at(apart - after)];
-  const xs = path.map(([x]) => x), ys = path.map(([, y]) => y), x = Math.min(...xs), y = Math.min(...ys);
+  const frame = pointBounds(path), { x, y } = frame;
   const commands = path.map(([px, py], i): GeometryCommand => [i ? 'lineTo' : 'moveTo', (px - x) * EMU, (py - y) * EMU]);
-  return { frame: { x, y, width: Math.max(...xs) - x, height: Math.max(...ys) - y }, geometry: { paths: [{ fill: 'none', commands }] }, ends: lineEnds };
+  return { frame, geometry: { paths: [{ fill: 'none', commands }] }, ends: lineEnds };
 }
 
 const ARROW = { head: { head: { type: 'arrow' } }, tail: { tail: { type: 'arrow' } } } as const;

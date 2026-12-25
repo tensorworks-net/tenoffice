@@ -30,7 +30,8 @@ const NUMBER = /(?:\d+\.?\d*|\.\d+)(?:[Ee][+-]?\d+)?/y;
 const TEXT = /"(?:[^"]|"")*"/y;
 const NAME = /[\p{L}_\\][\p{L}\p{M}\p{N}_.\\?\u30fb\uff65]*/uy;      // for Excel the middle dots of Japanese are letters
 const QUOTED_NAME = /'(?:[^']|'')*'/y;     // the item of a DDE link
-const ERROR = /#(?:NULL!|DIV\/0!|VALUE!|REF!|NAME\?|NUM!|N\/A|GETTING_DATA|SPILL!|CALC!|FIELD!|BLOCKED!|CONNECT!|BUSY!|UNKNOWN!)/iy;
+const ERROR =
+  /#(?:NULL!|DIV\/0!|VALUE!|REF!|NAME\?|NUM!|N\/A|GETTING_DATA|SPILL!|CALC!|FIELD!|BLOCKED!|CONNECT!|BUSY!|UNKNOWN!)/iy;
 const OPERATOR = /<=|>=|<>|[-+*/^&=<>%:@#]/y;
 const BRACKET = /[(){},;]/y;
 const ORIGIN = { row: 0, column: 0 };
@@ -66,7 +67,8 @@ export function tokenize(source: string, { r1c1 = false }: TokenizeOptions = {})
     end = match(BRACKET, at);
     if (end > at) return [first as TokenType, end];
     if (first === '"') return (end = match(TEXT, at)) > at ? ['text', end] : ['unknown', source.length];
-    if (first === '#' && (end = match(ERROR, at)) > at) return ['error', source.slice(at, end).toUpperCase() === '#REF!' ? lostEnd(end) : end];
+    if (first === '#' && (end = match(ERROR, at)) > at)
+      return ['error', source.slice(at, end).toUpperCase() === '#REF!' ? lostEnd(end) : end];
     const prefix = mayHavePrefix ? scanPrefix(source, at) : undefined;
     if (prefix) {
       const after = prefix.end;
@@ -101,6 +103,10 @@ function bracketsEnd(source: string, from: number): number {
 }
 
 // The formula with some of its tokens written differently.
-export function rewrite(source: string, change: (token: Token, index: number, tokens: readonly Token[]) => string, options?: TokenizeOptions): string {
+export function rewrite(
+  source: string,
+  change: (token: Token, index: number, tokens: readonly Token[]) => string,
+  options?: TokenizeOptions,
+): string {
   return tokenize(source, options).map(change).join('');
 }

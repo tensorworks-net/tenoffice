@@ -5,6 +5,7 @@ import type { Alignment } from '../../core/text/properties.ts';
 import { isParagraph, plainText, type RichText } from '../../core/text/text.ts';
 import { readsRightToLeft } from './line.ts';
 import type { Look, Looks } from './look.ts';
+import { soundsOf } from './phonetics.ts';
 
 export interface TextBlock {
   readonly width: number;                  // of the widest line
@@ -18,6 +19,7 @@ export interface BlockOptions {
   readonly align?: 'left' | 'center' | 'right' | 'justify' | 'distributed';
   readonly justifyLast?: boolean;
   readonly paint?: Paint;                  // the color that a number format asks for
+  readonly sounds?: string;                // how it is pronounced, to be written above
 }
 
 export function textBlock(text: string | RichText, look: Look, looks: Looks, options: BlockOptions = {}): TextBlock {
@@ -26,7 +28,8 @@ export function textBlock(text: string | RichText, look: Look, looks: Looks, opt
   const rtl = look.rtl ?? readsRightToLeft(typeof text === 'string' ? text : plainText(text));
   const stretches = align === 'justify' || align === 'distributed';
   const room = width ?? 0, lines: { top: number; height: number; scene: Scene }[] = [];
-  let top = 0, widest = 0;
+  const sounds = options.sounds === undefined ? undefined : soundsOf(options.sounds, look, looks);
+  let top = 0, widest = 0, start = 0;
   for (const inlines of paragraphsOf(text, base, looks)) {
     const paragraph: LayoutParagraph = {
       inlines: stretches && justifyLast ? [...inlines, { text: '\v', style: base }] : inlines, mark: base, rtl, wrap,
@@ -34,7 +37,13 @@ export function textBlock(text: string | RichText, look: Look, looks: Looks, opt
     };
     const layout = layoutParagraph(paragraph, { fonts, width: room });
     widest = Math.max(widest, layout.width);
-    for (const line of stretches && justifyLast ? layout.lines.slice(0, -1) : layout.lines) {
+    const above = sounds?.above(layout, start);
+    start += inlines.reduce((sum, inline) => sum + ('text' in inline ? inline.text.length : 0), 1);
+    for (const [i, line] of (stretches && justifyLast ? layout.lines.slice(0, -1) : layout.lines).entries()) {
+      if (sounds && above?.[i]) {
+        lines.push({ top, height: sounds.height, scene: above[i] });
+        top += sounds.height;
+      }
       const placed = asInCells(line, top, look, looks);
       const middle = align === 'distributed' && line.width < room - 0.1 ? (room - line.width) / 2 - line.x : 0; // a single word has nothing to be spread
       lines.push({ top, height: placed.height, scene: paintLines({ lines: [placed] }, middle, 0) });
@@ -46,7 +55,8 @@ export function textBlock(text: string | RichText, look: Look, looks: Looks, opt
 
 function paragraphsOf(text: string | RichText, base: Look['text'], looks: Looks): (readonly LayoutInline[])[] {
   if (typeof text === 'string') return text.split(/\r\n|\r|\n/).map((line) => (line ? [{ text: line, style: base }] : []));
-  return text.blocks.filter(isParagraph).map(({ content }) => content.flatMap(({ text, props }) => (text ? [{ text, style: looks.style(props, base) }] : [])));
+  return text.blocks.filter(isParagraph)
+    .map(({ content }) => content.flatMap(({ text, props }) => (text ? [{ text, style: looks.style(props, base) }] : [])));
 }
 
 // A line with the height Excel gives it, by the largest font in it.

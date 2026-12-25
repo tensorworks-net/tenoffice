@@ -55,7 +55,7 @@ test('what is blended does so within its group', () => {
 
 test('a picture is cut by a clip, and its data goes in where it is known', () => {
   const scene: Scene = [{ type: 'image', image: 'a.png', bounds: { x: 0, y: 0, width: 10, height: 10 }, crop: { x: 0.5, y: 0, width: 0.5, height: 1 } }];
-  expect(svg(scene)).toContain('<image x="-10" y="0" width="20" height="10" preserveAspectRatio="none" href="a.png"/>');
+  expect(svg(scene)).toContain('<image x="-10" y="0" width="20" height="10" preserveAspectRatio="none" data-missing="a.png"/>');
   expect(svg(scene, { images: new Map([['a.png', { width: 1, height: 1, media: { type: 'image/png', data: Uint8Array.of(1, 2, 3) } }]]) })).toContain('href="data:image/png;base64,AQID"');
 });
 

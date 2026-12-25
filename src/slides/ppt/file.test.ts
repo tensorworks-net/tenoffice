@@ -17,7 +17,7 @@ const slide = writeContainer(T.Slide, [writeRecord(T.SlideAtom, new Uint8Array(2
 
 function write(password?: string): { file: Uint8Array; slide: number } {
   const parts = new Parts(), number = parts.add(slide);
-  return { file: writeFile({ parts, document, lastSlide: 256, pictures: picture, properties: { title: 'Quiet plans', lastAuthor: 'Ada' }, password }), slide: number };
+  return { file: writeFile({ parts, document, lastSlide: 256, pictures: picture, properties: { title: 'Quiet plans', lastAuthor: 'Ada Lovelace' }, password }), slide: number };
 }
 const contains = (file: Uint8Array, text: string): boolean => Buffer.from(file).includes(Buffer.from(text, 'latin1')) || Buffer.from(file).includes(Buffer.from(text, 'utf16le'));
 
@@ -27,7 +27,7 @@ describe('the container', () => {
     expect(opened.encrypted).toBe(false);
     expect(opened.part(number, T.Slide)?.data).toEqual(slide.subarray(8));
     expect(opened.pictures).toEqual(picture);
-    expect(readOleProperties(...readProperties(opened))).toMatchObject({ title: 'Quiet plans', lastAuthor: 'Ada' });
+    expect(readOleProperties(...readProperties(opened))).toMatchObject({ title: 'Quiet plans', lastAuthor: 'Ada Lovelace' });
   });
 
   test('gives back the same behind a password', () => {
@@ -36,7 +36,7 @@ describe('the container', () => {
     expect(opened.document.data).toEqual(document.subarray(8));
     expect(opened.part(number, T.Slide)?.data).toEqual(slide.subarray(8));
     expect(opened.pictures).toEqual(picture);
-    expect(readOleProperties(...readProperties(opened))).toMatchObject({ title: 'Quiet plans', lastAuthor: 'Ada' });
+    expect(readOleProperties(...readProperties(opened))).toMatchObject({ title: 'Quiet plans', lastAuthor: 'Ada Lovelace' });
   });
 
   test('does not open without the password', () => {
@@ -46,9 +46,9 @@ describe('the container', () => {
   });
 
   test('says nothing outside of the encryption, neither the title nor who saved it', () => {
-    expect(contains(write().file, 'Quiet plans') && contains(write().file, 'Ada')).toBe(true);
+    expect(contains(write().file, 'Quiet plans') && contains(write().file, 'Ada Lovelace')).toBe(true);
     const { file } = write('secret');
-    expect([contains(file, 'Quiet plans'), contains(file, 'Ada')]).toEqual([false, false]);
+    expect([contains(file, 'Quiet plans'), contains(file, 'Ada Lovelace')]).toEqual([false, false]);
     expect(readStream(readCfb(file), 'Pictures')).not.toEqual(picture);
     expect(findStorage(readCfb(file), '\x05SummaryInformation')).toBeUndefined();
   });

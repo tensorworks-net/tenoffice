@@ -14,7 +14,10 @@ export function noteCellFonts(fonts: Record<string, FontInfo>, cells: Iterable<C
 
 // First that of cells that name none, for what is said first holds. The others in an order that does not depend on the
 // file's lists: where they do not agree on a font, it is the same after saving, which writes the lists anew.
-export function cellFontsOf(formats: Iterable<CellFormat | undefined>, styles: Readonly<Record<string, NamedStyle>>): (CellFont | undefined)[] {
+export function cellFontsOf(
+  formats: Iterable<CellFormat | undefined>,
+  styles: Readonly<Record<string, NamedStyle>>,
+): (CellFont | undefined)[] {
   const others = [...Object.values(styles).map(({ format }) => format.font), ...[...formats].map((format) => format?.font)];
   const rank = (font: CellFont | undefined): number => (font?.family ?? 0) * 256 + (font?.charset ?? 0);
   return [styles[NORMAL]?.format.font, ...others.sort((a, b) => rank(a) - rank(b))];

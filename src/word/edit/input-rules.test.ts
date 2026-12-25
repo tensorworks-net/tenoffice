@@ -3,18 +3,18 @@ import type { TextSelection } from '../../core/text/edit/index.ts';
 import { paragraph, run, type Paragraph } from '../../core/text/text.ts';
 import type { WordDocument } from '../model.ts';
 import { definitionOf } from '../resolve/index.ts';
-import { inputRule } from './input-rules.ts';
+import { CAPITALS, INPUT_RULES, inputRule, replacing, type InputRule } from './input-rules.ts';
 import { listAt } from './lists.ts';
 import { done, document, shown } from './testing.ts';
 import { enter, typeText } from './text.ts';
 
 // Letter by letter, as from a keyboard.
-function type(letters: string, start = document('')): { document: WordDocument; selection: TextSelection } {
+function type(letters: string, start = document(''), rules?: readonly InputRule[]): { document: WordDocument; selection: TextSelection } {
   const offset = shown(start).length;
   let state: { document: WordDocument; selection: TextSelection } = { document: start, selection: { anchor: { path: ['body'], offset }, focus: { path: ['body'], offset } } };
   for (const letter of letters) {
     state = done(state.document, letter === '\n' ? enter(state.document, state.selection) : typeText(state.document, state.selection, letter));
-    const edit = inputRule(state.document, state.selection);
+    const edit = inputRule(state.document, state.selection, rules);
     if (edit) state = done(state.document, edit);
   }
   return state;
@@ -68,4 +68,18 @@ test('no list in a list, and formatting stays', () => {
   expect(typed('* - a')).toBe('- a');
   const bold = document([paragraph([run('a--', { bold: true })])]);
   expect((type('b', bold).document.body.blocks[0] as Paragraph).content).toEqual([run('a\u2014b', { bold: true })]);
+});
+
+test('capitals, for those who want them', () => {
+  const written = (letters: string): string => shown(type(letters, undefined, [...INPUT_RULES, ...CAPITALS]).document);
+  expect(written('hello you. are you? "yes," she said! and\nthen ')).toBe('Hello you. Are you? \u201cYes,\u201d she said! And\nThen ');
+  expect(written('see e.g. this, approx. that, on 3. may, and... more ')).toBe('See e.g. this, approx. that, on 3. may, and\u2026 more ');
+  expect(written('iPhone and www.a.example ')).toBe('iPhone and www.a.example ');
+  expect(written('THe IDs i have, i\u2019m ')).toBe('The IDs I have, I\u2019m ');
+});
+
+test('words in place of others', () => {
+  const rules = [replacing({ teh: 'the', dont: 'don\u2019t', tbd: 'to be done' })];
+  expect(shown(type('Teh cat, teh dog. I dont. Tbd ', undefined, rules).document)).toBe('The cat, the dog. I don\u2019t. To be done ');
+  expect(shown(type('constructor steh ', undefined, rules).document)).toBe('constructor steh ');
 });

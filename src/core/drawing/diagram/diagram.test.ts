@@ -65,10 +65,11 @@ const text = (name: string, ...more: readonly string[]): string => box(name, alg
 
 const parts = new Package();
 function layOut(
-  definition: string, points: string, width = 400, height = 200, runs: Readonly<Record<string, string>> = {}, looks: Readonly<Record<string, string>> = {}, hand?: readonly string[],
+  definition: string, points: string, width = 400, height = 200, runs: Readonly<Record<string, string>> = {}, looks: Readonly<Record<string, string>> = {}, hand?: readonly string[], { colors, style }: { readonly colors?: string; readonly style?: string } = {},
 ): readonly Shape[] {
   const source: DiagramSource = {
     data: parseXml(data(points, runs, looks, hand)), layout: parseXml(`<dgm:layoutDef>${definition}</dgm:layoutDef>`), context: { package: parts, source: 'data', media: new MediaReader(parts) },
+    ...(colors && { colors: parseXml(colors) }), ...(style && { style: parseXml(style) }),
   };
   return layOutDiagram(source, width, height, environment);
 }
@@ -303,6 +304,14 @@ test('boxes have the colors of their label one after the other, lines without wh
   expect([first, second].map((look) => look.style?.fill)).toEqual([{ index: 1, color: { theme: 'accent2' } }, { index: 1, color: { theme: 'accent3' } }]);
   expect(first.line).toEqual({ fill: { type: 'solid', color: { theme: 'accent5' } } });
   expect(readLooks(colors, undefined, environment.colors).of('node1', 0, 1).line).toBeUndefined();
+});
+
+test('a text beside the shape it belongs to has the color of its own box', () => {
+  const label = (name: string, text: string): string => `<dgm:styleLbl name="${name}"><dgm:txFillClrLst><a:schemeClr val="${text}"/></dgm:txFillClrLst></dgm:styleLbl>`;
+  const style = `<dgm:styleDef><dgm:styleLbl name="node1"><dgm:style>${styleOf(1)}<a:fontRef idx="minor"/></dgm:style></dgm:styleLbl></dgm:styleDef>`;
+  const picture = '<dgm:layoutNode name="card" styleLbl="node1">' + algorithm('sp') + RECT + SELF + '</dgm:layoutNode>', caption = '<dgm:layoutNode name="words" styleLbl="plain">' + algorithm('tx') + '<dgm:shape type="rect" hideGeom="1"/>' + SELF + '</dgm:layoutNode>';
+  const shapes = layOut(box('row', algorithm('lin'), each('ch', 'node', box('pair', algorithm('composite'), picture, caption))), 'A', 400, 200, {}, {}, undefined, { colors: `<dgm:colorsDef>${label('node1', 'lt1')}${label('plain', 'dk1')}</dgm:colorsDef>`, style });
+  expect(shapes.map((shape) => [words(shape), shape.style?.font?.color])).toEqual([['A', { theme: 'dk1' }]]);
 });
 
 test('what somebody gave a point is the look of the box that shows it first, and not of one beside it', () => {

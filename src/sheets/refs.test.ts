@@ -1,6 +1,9 @@
 import { expect, test } from 'vitest';
 import { MAX_ROWS } from './grid.ts';
-import { areaName, cellName, columnIndex, columnName, parseArea, parseCell, parseRange, parseRanges, prefixName, r1c1Name, rangeName, scanPrefix, scanR1C1 } from './refs.ts';
+import {
+  areaName, cellName, columnIndex, columnName, parseArea, parseCell, parseRange, parseRanges, prefixName, r1c1Name, rangeName,
+  scanPrefix, scanR1C1,
+} from './refs.ts';
 
 test('columns by name and back', () => {
   for (const index of [0, 25, 26, 701, 702, 16_383]) expect(columnIndex(columnName(index))).toBe(index);
@@ -18,8 +21,20 @@ test('cells and ranges', () => {
   expect(['B:C', '2:9', 'B2', 'B2:C9'].map((text) => rangeName(parseRange(text)!))).toEqual(['B:C', '2:9', 'B2', 'B2:C9']);
 });
 
-test.each(['$A1', 'A$1:$B2', '$A:B', '1:$2', 'Sheet1!A1', "'My sheet'!A1", "'It''s'!$A$1:B2", 'Jan:Dec!A1', "'Jan 1:Dec 1'!A1", '[1]Sheet1!A1', "'[1]My sheet'!A:A",
-  "'C:\\my files\\[Book 1.xlsx]Sheet1'!A1", "'2024'!A1", "'A1'!A1", "'RC'!A1", 'Über_1!A1'])('%s is written as it was read', (text) => {
+test.each([
+  '$A1', 'A$1:$B2', '$A:B', '1:$2', 'Sheet1!A1',
+  "'My sheet'!A1",
+  "'It''s'!$A$1:B2",
+  'Jan:Dec!A1',
+  "'Jan 1:Dec 1'!A1",
+  '[1]Sheet1!A1',
+  "'[1]My sheet'!A:A",
+  "'C:\\my files\\[Book 1.xlsx]Sheet1'!A1",
+  "'2024'!A1",
+  "'A1'!A1",
+  "'RC'!A1",
+  'Über_1!A1',
+])('%s is written as it was read', (text) => {
   expect(areaName(parseArea(text)!)).toBe(text);
 });
 

@@ -47,6 +47,8 @@ interface Here {                           // the paragraph that is being writte
   readonly begin: string;                  // sets it up
   readonly base: CharacterProps;           // how its text looks, complete
   readonly resolved: ResolvedParagraph;
+  readonly place: Place;
+  readonly depth: number;
 }
 
 export class TextWriter {
@@ -58,6 +60,7 @@ export class TextWriter {
   readonly #names = new Map<string, string>(); // of bookmarks and moves, by their ids
   readonly #comments: ReadonlyMap<string, number>;
   readonly editors: string[] = [];
+  isInTable = false;
 
   constructor(out: Output, numbers: Numbers, plain: CharacterProps, helpers: Helpers) {
     [this.out, this.numbers, this.document, this.#plain, this.#helpers] = [out, numbers, numbers.document, plain, helpers];
@@ -69,6 +72,8 @@ export class TextWriter {
   text(text: RichText, options: TextOptions = {}): void {
     const { place = NOWHERE, depth = 0, end = '\\par', section } = options, { blocks } = text, labels = options.labels ?? labelsOf(this.document, text);
     const sections = section && [...blocks.flatMap((block) => { const props = isParagraph(block) ? sectionOf(block.props) : undefined; return props ? [props] : []; }), section];
+    const wasInTable = this.isInTable;
+    this.isInTable = depth > 0;
     let which = 0;
     if (sections) this.#section(sections[which]!);
     const last = blocks.findLastIndex((block) => isParagraph(block));
@@ -80,9 +85,11 @@ export class TextWriter {
       } else if (block.type === 'table') this.#table(block as unknown as Table, place, depth, labels.tables.get(i));
       else this.#marker(block, undefined);
     });
+    this.isInTable = wasInTable;
   }
 
   #section(props: SectionProps): void {
+    this.numbers.section = props;
     this.out.add(`${writeSection(props, this.numbers)}\n`);
     const { headers, footers } = props, hasEven = this.document.settings.evenAndOddHeaders || headers?.even !== undefined || footers?.even !== undefined;
     const write = (word: string, id: string | undefined): void => {
@@ -105,7 +112,7 @@ export class TextWriter {
     const { section: _, formatChange, ...own } = props, { words, resolved } = this.#words(own, place), base = completeRun(resolveRun(this.document, {}, resolved).props);
     const change = formatChange ? `${writeParagraph({ formatChange }, this.numbers)}{\\*\\oldpprops\\pard${this.#words(formatChange.before, NOWHERE).words}}` : '';
     const begin = `\\pard\\plain ${words}${depth ? `\\intbl${depth > 1 ? `\\itap${depth}` : ''}` : ''}${change}${this.look(characterChange(base, this.#plain))}`;
-    return { resolved, base, begin };
+    return { resolved, base, begin, place, depth };
   }
   #words(props: ParagraphProps, place: Place): { readonly words: string; readonly resolved: ResolvedParagraph } {
     const { resolved, paragraph } = wholeParagraph(this.document, props, place), { style } = resolved, { style: _, list: _1, ...rest } = paragraphToSay(paragraph, PLAIN_PARAGRAPH, this.#styled(style));
@@ -214,7 +221,7 @@ export class TextWriter {
   #field(field: FieldStart, props: CharacterProps, here: Here): void {
     const { out } = this, { instruction, code, dirty, locked, form, data } = field, look = this.#difference(props, here);
     out.add(`{\\field${dirty ? '\\flddirty' : ''}${locked ? '\\fldlock' : ''}{\\*\\fldinst`);
-    if (code) this.#inlines(code, here);
+    if (code) this.apart(() => (code.blocks.length > 1 ? this.text(code, { place: here.place, depth: here.depth, end: '' }) : this.#inlines(code, here)));
     else {
       for (const part of splitInstruction(` ${instruction} `)) {
         if (part.type === 'text') out.add(`{${lead(look)}${escapeRtf(part.text)}}`);

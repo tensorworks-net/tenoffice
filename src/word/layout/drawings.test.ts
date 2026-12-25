@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
-import type { Drawing } from '../../core/drawing/model.ts';
-import type { GroupItem, Scene } from '../../core/paint/scene.ts';
+import type { Drawing, Shape } from '../../core/drawing/model.ts';
+import { rectPath, type GroupItem, type Scene, type TextItem } from '../../core/paint/scene.ts';
 import { embedded, paragraph, richText, run, type Block } from '../../core/text/text.ts';
 import type { WordLayout } from './layout.ts';
 import { paintPage } from './paint.ts';
@@ -67,4 +67,47 @@ test('one that says which page it is on, in another even, says so on every page'
   const layout = lay(wordDocument([paragraph('a'), paragraph('b', { pageBreakBefore: true })], parts)).finish();
   expect([0, 1].map((page) => texts(drawn(layout, page).get('outer')!.item.items).join(' '))).toEqual(['1', '2']);
   expect(drawn(edited(layout, 0, paragraph('c')), 0).get('outer')!.item).toBe(drawn(layout, 0).get('outer')!.item);
+});
+
+// ---- the text in a shape ----
+
+// Its lines, without margins at the sides, and with 2 points above and below.
+function textIn(body: object, text: Block[], height = 34, more: Partial<Shape> = {}): GroupItem {
+  const own = { ...shape('own'), frame: frame(40, height), line: { fill: { type: 'none' } }, text: richText(text),
+    body: { insetLeft: 0, insetTop: 2, insetRight: 0, insetBottom: 2, ...body }, ...more } as Drawing;
+  const placedIn = (group: GroupItem): GroupItem => (group.items[0]?.type === 'group' && group.items[0].tag ? group : placedIn(group.items.at(-1) as GroupItem));
+  return placedIn(drawn(lay(wordDocument([paragraph([placed(own)])]))).get('own')!.item);
+}
+const firstLetter = ({ items: [first] }: GroupItem): readonly [x: number, y: number] => {
+  const text = (first as GroupItem).items[0] as TextItem;
+  return [text.x, text.y];
+};
+
+test('text in the middle has the space after it in its height, and is never above the top', () => { // tdf150966_regularInset.docx
+  const baseline = (after: number): number => firstLetter(textIn({ anchor: 'center' }, [paragraph('ab', { spaceAfter: after })]))[1];
+  expect([baseline(10) - baseline(0), baseline(20) - baseline(0), baseline(99) - baseline(0)]).toEqual([-5, -10, -10]);
+});
+
+test('text that does not wrap is in the middle of the shape, however narrow that is', () => { // stress015.docx
+  expect(firstLetter(textIn({ wrap: false }, [paragraph('abcd', { align: 'center' })]))[0]).toBeCloseTo(10);
+});
+
+test('what does not fit between the margins above and below is cut off', () => { // the clips in the thumbnail of tdf150966_regularInset.docx
+  expect(textIn({}, [paragraph('ab')]).clip).toBeUndefined();
+  expect(textIn({}, [paragraph('ab'), paragraph('ab')], 20).clip).toEqual(rectPath({ x: 0, y: 2, width: 40, height: 16 }));
+});
+
+test('the lines of a turned text are as long as the shape is high, in a chain of boxes too', () => { // HappyBirthdayCard_TP10169560.dotx
+  const lines = (more: Partial<Shape>): number => (textIn({ direction: 'rotated90' }, [paragraph('ab cd ab c')], 60, more).items[0] as GroupItem).items.length;
+  expect([lines({}), lines({ textFlow: { id: 'chain', part: 0 } })]).toEqual([1, 1]);
+});
+
+test('text without a color has that of the style of its shape', () => { // fdo83057.docx
+  const style = { font: { role: 'minor', color: { rgb: 'ffffff' } } } as const;
+  const fills = ({ items }: GroupItem): unknown[] => items.flatMap((item) => (item.type === 'group' ? fills(item) : item.type === 'text' ? [(item as TextItem).fill] : []));
+  const [plain] = fills(textIn({}, [paragraph('ab')])), [red] = fills(textIn({}, [paragraph([run('ab', { color: { rgb: 'ff0000' } })])]));
+  const text = [paragraph([run('ab')]), paragraph([run('cd', { color: { rgb: 'ff0000' } })]), paragraph([run('ef', { color: { auto: true } })])];
+  const [white, ...rest] = fills(textIn({}, text, 60, { style }));
+  expect(rest).toEqual([red, plain]);
+  expect(white).not.toEqual(plain);
 });

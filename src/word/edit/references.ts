@@ -5,10 +5,10 @@ import { chain, type Op, type Path } from '../../core/document/op.ts';
 import { sliceText } from '../../core/text/delta.ts';
 import { edited, insertion, mapSelection, piecesIn, rangeOf, settle, Splices, textOf, type Insertion, type TextEdit, type TextSelection } from '../../core/text/edit/index.ts';
 import { embedded, locate, paragraph, plainText, run, type Block } from '../../core/text/text.ts';
+import { inGallery } from '../content.ts';
 import { updateFields, type UpdateOptions } from '../fields/index.ts';
 import type { FieldEnd, FieldStart, WordDocument } from '../model.ts';
 import { builtInStyle } from './context.ts';
-import { inGallery } from './cover.ts';
 import { find } from './format.ts';
 import { insertFragment } from './whole.ts';
 

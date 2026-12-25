@@ -11,7 +11,7 @@ import { findRecord, records, type OleRecord } from '../../core/ole/records.ts';
 import type { FontNames } from '../../core/text/properties.ts';
 import { embedded, paragraph, richText, type RichText } from '../../core/text/text.ts';
 import type { Layout, Master } from '../model.ts';
-import { readClient } from './client.ts';
+import { readClient, type Client } from './client.ts';
 import type { PptFile } from './file.ts';
 import { dateField, numberField, type Footers } from './footers.ts';
 import { T, TEXT } from './names.ts';
@@ -34,6 +34,7 @@ export interface ReadMaster {
   readonly list: readonly OleRecord[];
   readonly props: ReadonlyMap<number, ArtProps>;
   readonly layouts: Map<string | number, string>;              // ids by what slides call them: the instance, or the arrangement
+  readonly clients: ReadonlyMap<string, Client>;               // of what dates, footers and numbers there are, by type
   readonly fixed: boolean;                                     // the file brings the layouts
 }
 
@@ -43,7 +44,8 @@ export interface Masters {
   readonly themes: Record<string, Theme>;
   readonly order: readonly string[];
   // What a slide stands on.
-  layoutOf(slide: readonly OleRecord[], atom: SlideAtom): { readonly id: string; readonly master: ReadMaster } | undefined;
+  // `clients` are the master's, or the title master's.
+  layoutOf(slide: readonly OleRecord[], atom: SlideAtom): { readonly id: string; readonly master: ReadMaster; readonly clients: ReadonlyMap<string, Client> } | undefined;
 }
 
 export interface Size { readonly width: number; readonly height: number }
@@ -51,7 +53,7 @@ export interface Size { readonly width: number; readonly height: number }
 const u32 = ({ data }: OleRecord, at = 0): number => (at + 4 <= data.length ? new DataView(data.buffer, data.byteOffset).getUint32(at, true) : 0);
 
 const FIRST_ID = 2147483648;
-const latin = (style: ListStyle | undefined): string | undefined => (style?.levels[0]?.character?.font as FontNames | undefined)?.latin;
+const fontOf = (style: ListStyle | undefined): FontNames | undefined => style?.levels[0]?.character?.font;
 
 export function readMasterStyles(list: readonly OleRecord[], deck: Pick<Deck, 'style'>): Styles {
   return readStyles(list, added(list, 9), added(list, 10), deck.style);
@@ -71,7 +73,7 @@ const textStylesOf = (styles: Styles, deck: Deck, scheme: Scheme): Required<Pick
 
 export function readMasters(document: readonly OleRecord[], file: PptFile, deck: Deck, size: Size, footers: Footers | undefined): Masters {
   const masters: Record<string, Master> = {}, layouts: Record<string, Layout> = {}, themes: Record<string, Theme> = {}, order: string[] = [];
-  const byNumber = new Map<number, ReadMaster>(), titles = new Map<number, { readonly master: ReadMaster; readonly layout: string }>();
+  const byNumber = new Map<number, ReadMaster>(), titles = new Map<number, Pick<ReadMaster, 'clients'> & { readonly master: ReadMaster; readonly layout: string }>();
   const listed = readSlideList(document, 'masters').flatMap(({ part, id }) => {
     const record = file.part(part, T.MainMaster, T.Slide);
     return record ? [{ record, id, list: records(record) }] : [];
@@ -111,7 +113,7 @@ export function readMasters(document: readonly OleRecord[], file: PptFile, deck:
   for (const [i, { id: number, list }] of kept.entries()) {
     const id = ids[i]!, styles = readMasterStyles(list, deck), scheme = readScheme(list) ?? DEFAULT_SCHEME;
     const text = readRoundTripStyles(list, deck.pictures) ?? textStylesOf(styles, deck, scheme);
-    const theme = readRoundTripTheme(list, deck.pictures) ?? themeOf(scheme, stringAt(list, 2) || 'Default Design', latin(text.titleStyle), latin(text.bodyStyle));
+    const theme = readRoundTripTheme(list, deck.pictures) ?? themeOf(scheme, stringAt(list, 2) || 'Default Design', fontOf(text.titleStyle), fontOf(text.bodyStyle));
     const themeId = `theme${order.length + 1}`;
     setEntry(themes, themeId, theme);
     const page: Page = {
@@ -133,7 +135,7 @@ export function readMasters(document: readonly OleRecord[], file: PptFile, deck:
       layoutsOf.set(composite.id, only.instance);
       onComposite.set(composite.id, { styles: own, scheme: theirs });
     }
-    const master: ReadMaster = { id, scheme, styles, list, props, layouts: new Map(), fixed: found.size > 0 };
+    const master: ReadMaster = { id, scheme, styles, list, props, layouts: new Map(), clients: footersOf(read), fixed: found.size > 0 };
     byNumber.set(number, master);
     order.push(id);
     for (const [instance, layout] of [...found].sort(([a], [b]) => a - b)) {
@@ -168,12 +170,12 @@ export function readMasters(document: readonly OleRecord[], file: PptFile, deck:
       inherited: (placeholder) => combined(styleFor(placeholder, of), masterShape(placeholder, of.shapes)?.listStyle),
       place: ({ kind, known }) => known ?? { ...kind, ...indexOf(kind.type, 1) },
     };
-    const { shapes, background } = readPageShapes(list, page, deck), { transition } = readShowInfo(list, deck.objects);
+    const read = readPageShapes(list, page, deck), { shapes, background } = read, { transition } = readShowInfo(list, deck.objects);
     const layout = addLayout(master, `title ${id}`, {
       name: arrangementOf(TITLE_MASTER).name, type: 'title', ...(atom.masterShapes || atom.geometry === TITLE_MASTER ? { showMasterShapes: false } : {}), ...(background && !atom.masterBackground && { background }), shapes,
       ...(transition && { transition }), ...(atom.ownScheme && { theme: { colors: themeOf(scheme, '').colors, colorsName: 'Office' }, colorMap: mapOf(scheme) }),
     });
-    titles.set(id, { master, layout });
+    titles.set(id, { master, layout, clients: footersOf(read) });
   }
 
   // ---- the layouts of slides ----
@@ -201,14 +203,19 @@ export function readMasters(document: readonly OleRecord[], file: PptFile, deck:
     masters, layouts, themes, order,
     layoutOf: (slide, atom) => {
       const title = titles.get(atom.master);
-      if (title) return { id: title.layout, master: title.master };
+      if (title) return { ...title, id: title.layout };
       const master = byNumber.get(atom.master) ?? byNumber.values().next().value, content = findRecord(slide, T.RoundTripLayoutId);
       if (!master) return undefined;
-      if (master.fixed) return { id: master.layouts.get((content && u32(content, 4) & 0xffff) ?? layoutsOf.get(atom.master) ?? -1) ?? fitting(master, slide, atom), master };
-      return { id: arranged(master, atom.geometry, atom.kinds), master };
+      const { fixed, clients } = master, known = fixed ? master.layouts.get((content && u32(content, 4) & 0xffff) ?? layoutsOf.get(atom.master) ?? -1) ?? fitting(master, slide, atom) : undefined;
+      return { id: known ?? arranged(master, atom.geometry, atom.kinds), master, clients };
     },
   };
 }
+
+const footersOf = ({ shapes, clients }: PageShapes): ReadonlyMap<string, Client> => new Map(shapes.flatMap(({ id, placeholder }) => {
+  const client = placeholder && placeholder.type in FOOTERS ? clients.get(id) : undefined;
+  return client ? [[placeholder!.type, client] as const] : [];
+}));
 
 // What there is place for: a title, one in the middle, and how many other things.
 function placesOf(types: readonly Placeholder['type'][]): string {

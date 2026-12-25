@@ -4,6 +4,7 @@ import { equal } from '../../core/equal.ts';
 import type { BorderLine, Shading } from '../../core/text/properties.ts';
 import type { CellMargins, CellProps, RowProps, Table, TableProps, TableRow, TableWidth } from '../model.ts';
 import { resolveTable, type Place as Around, type ResolvedTable } from '../resolve/index.ts';
+import { mergeTable } from '../resolve/merge.ts';
 import { Bytes } from './bytes.ts';
 import type { WriteContext } from './context.ts';
 import type { Story as StoryName } from './fib.ts';
@@ -57,7 +58,7 @@ interface RowPrls { readonly plain: Uint8Array; readonly styled?: Uint8Array }
 function rowPrls({ context }: TextWriter, table: Table, { props, cells }: TableRow, { rows }: ResolvedTable, r: number, left: number): RowPrls {
   const { formatChange, ...now } = table.props, looks = cells.map((cell) => cell.props);
   const rowTable = (base: TableProps, { align, cellSpacing }: RowProps): TableProps => ({ layout: 'auto', ...base, ...(align && { align }), ...(cellSpacing !== undefined && { cellSpacing }) });
-  const own = rowTable({ ...now, ...props.exceptions }, props), edges = edgesOf(table.columns, props, looks, left);
+  const own = rowTable(mergeTable(now, props.exceptions), props), edges = edgesOf(table.columns, props, looks, left);
   const change = (to: Bytes, write: () => void): Uint8Array => {
     if (formatChange) {
       writeProps(to, rawRow(formatChange.before, {}), ROW, context);
@@ -69,7 +70,9 @@ function rowPrls({ context }: TextWriter, table: Table, { props, cells }: TableR
   }, plain = new Bytes();
   if (own.style === undefined || context.style(own.style) === undefined) return { plain: change(plain, () => writePlain(plain, own, props, edges, looks, context)) };
 
-  const resolved = rows[r]!, { style: _, formatChange: __, ...shown } = rowTable({ ...resolved.table, ...(now.indent !== undefined && { indent: now.indent }) }, resolved.props), styled = new Bytes(), raw = rawRow(own, props);
+  const resolved = rows[r]!, { style: _, formatChange: __, ...shown } = rowTable({ ...resolved.table, ...(now.indent !== undefined && { indent: now.indent }) }, resolved.props), styled = new Bytes();
+  // Lines are said of all sides at once, also those that only the style has.
+  const raw = rawRow({ ...own, ...(own.borders && { borders: { ...shown.borders, ...own.borders } }) }, props);
   const shownCells = resolved.cells.slice(0, cells.length).map((cell, c) => onlyOwn(cell.props, shown, { top: r === 0, bottom: r === rows.length - 1, start: c === 0, end: c === cells.length - 1 }));
   writePlain(plain, shown, resolved.props, edges, shownCells, context);
   return {

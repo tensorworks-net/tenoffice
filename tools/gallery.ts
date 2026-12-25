@@ -42,7 +42,7 @@ for (const [name, page] of Object.entries(SCENES)) {
   const checked = spawnSync('qpdf', ['--check', pdf], { encoding: 'utf8' });
   if (checked.status) console.log(checked.stdout + checked.stderr);
   execFileSync('pdftoppm', ['-png', '-r', String(72 * SCALE), '-singlefile', pdf, join(out, 'poppler')]);
-  execFileSync('mutool', ['draw', '-q', '-N', '-r', String(72 * SCALE), '-o', join(out, 'mupdf.png'), pdf]);
+  execFileSync('mutool', ['draw', '-q', '-N', '-r', String(72 * SCALE), '-o', join(out, 'mupdf.png'), pdf]); // Debian's is built without color profiles
 
   const sheet = canvas(width * 2, height * 2);
   const others = { svg: shown, poppler: await loadImage(join(out, 'poppler.png')), mupdf: await loadImage(join(out, 'mupdf.png')) };

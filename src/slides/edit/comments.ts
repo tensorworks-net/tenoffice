@@ -18,9 +18,10 @@ export interface NewComment {
 // The author's id in the presentation, who is entered if they are not in it yet. Two are the same if they have the same
 // account, or neither has one and their names are alike. Answers to comments of the older kind are of that kind as well, whose
 // authors are numbered.
+const NUMBERED = /^\d+$/;
 function authorOf(draft: Draft<Presentation>, author: CommentAuthor, numbered: boolean): string {
   const all = draft.document.commentAuthors ?? {}, has = (other: CommentAuthor): boolean => (author.user ?? other.user) !== undefined ? other.user === author.user : other.name === author.name;
-  const known = Object.entries(all).find(([id, other]) => /^\d+$/.test(id) === numbered && has(other));
+  const known = Object.entries(all).find(([id, other]) => NUMBERED.test(id) === numbered && has(other));
   if (known) return known[0];
   const id = numbered ? newNumber(0) : newGuid(), initials = author.initials ?? author.name.split(/\s+/).map((word) => [...word][0] ?? '').join('').toUpperCase();
   draft.set(['commentAuthors', id], { ...author, initials });
@@ -64,14 +65,25 @@ export function replyToComment(document: Presentation, selection: CommentSelecti
   return { selection: put(draft, found.slide, comment, { parent, ...(x !== undefined && { x }), ...(y !== undefined && { y }) }, last + 1), ops: draft.ops };
 }
 
-// Settles a thread, or opens it again.
+// Settles a thread, or opens it again. Comments of the older kind cannot be settled in a file, so the thread becomes one of the newer kind.
 export function resolveComment(document: Presentation, selection: CommentSelection, resolved = true): Edit<CommentSelection> {
   const found = commentAt(document, selection), draft = new Draft(document);
   if (found) {
     const thread = threadOf(found.all, found.comment), index = found.all.findIndex(({ id }) => id === thread);
+    if (resolved && NUMBERED.test(found.all[index]!.author)) renew(draft, found.slide, found.all, thread);
     draft.set([...found.slide, 'comments', index, 'resolved'], resolved || undefined);
   }
   return { ops: draft.ops, selection };
+}
+
+function renew(draft: Draft<Presentation>, slide: Path, all: readonly SlideComment[], thread: string): void {
+  let parent: string | undefined;
+  for (const [index, comment] of all.entries()) {
+    if (threadOf(all, comment) !== thread) continue;
+    const author = authorOf(draft, draft.document.commentAuthors?.[comment.author] ?? { name: 'Author' }, false), id = newCommentId(author);
+    draft.patch([...slide, ...comments, index], { id, author, ...(comment.id !== thread && { parent }) });
+    if (comment.id === thread) parent = id;
+  }
 }
 
 // With its answers, if it is the one they are given to.

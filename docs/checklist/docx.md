@@ -1,10 +1,23 @@
-# Word files, styles and fields (`word/docx`, `word/wordml`, `word/resolve`, `word/fields`)
+# Word files, styles and fields (`word/docx`, `word/wordml`, `word/resolve`, `word/fields`), and making documents
 
 ECMA-376 part 1 §17 with Microsoft's additions ([MS-DOCX]), as Word does it according to [MS-OI29500]. Read, written and read again by
 `test/docx.corpus.ts`; checked against the schemas by `test/docx.validate.py`; looked at through LibreOffice, before and after, by
 `test/docx-looks.corpus.ts`; fields against their saved results by `test/fields.corpus.ts`; and what the reader makes of files that are not as
 they should be against what Word 365 wrote after opening them, 372 pairs of which 309 are the same, by
 `test/docx-word.corpus.ts`.
+
+## Making documents (`word/index.ts`)
+
+- [x] `createDocument` with paragraphs, headings, runs, links, bookmarks, lists, tables, pictures, captions, notes, fields, contents, citations, sections, headers
+  and footers as plain data (`content.ts`). Styles and lists that are named come along by themselves, and look as in Word 365: compared with the styles
+  of the corpus's files, the table styles exactly
+- [x] Six documents as somebody would write them who has only the public entry points: `examples/word/` (letter, invoice, report, newsletter, form, mail merge).
+  `test/examples.test.ts` makes them and reads them again; valid by the schemas, and looked at here and in LibreOffice
+- [x] Forms: `control` makes places to fill in, `fillForm` fills them in by name, `formValues` reads what is in them, also in older form fields and in
+  controls around cells
+- [x] `mailMerge`: a document for every row. MERGEFIELD, ADDRESSBLOCK, GREETINGLINE, MERGEREC, MERGESEQ, NEXT, NEXTIF, SKIPIF, SET, ASK, FILLIN; lines that are
+  left empty go; `joinDocuments` puts the letters into one file
+- [-] Merges that make a directory (all rows in one text), and the data source that a template is connected with: the rows are given
 
 ## Files
 
@@ -28,6 +41,15 @@ they should be against what Word 365 wrote after opening them, 372 pairs of whic
 - [x] Core, application and custom properties (shared: `core/document/ooxml-properties.ts`)
 - [-] Digital signatures: any change breaks them, so they are left out
 - [-] Numbers of editing sessions (`w:rsid…`), paragraph ids and the document id: Word makes new ones
+
+## Speed
+
+Time of the processor on a server that was busy with other work, so rather less elsewhere:
+
+- [x] 872 pages (`handbook-872p.docx`, 5.5 MB of XML): 0.6 s to read, of which half is the XML; 0.5 s to write. 400 pages with many pictures the same
+- [x] Of 9,400 files of the corpus 10 take more than a second to read. They have 9 to 91 MB of XML
+- [x] Pictures and fonts that have not been changed are not compressed again when a document is saved (`core/package/zip.ts`): 7 MB of fonts took 2.7 s, now 0.1 s
+- [x] 500 letters of a mail merge: 2.3 s; a form with 1,500 places to fill in: 0.6 s
 
 ## Text (§17.3)
 
@@ -103,6 +125,7 @@ they should be against what Word 365 wrote after opening them, 372 pairs of whic
 - [x] The font for each character: by script, hint and language; complex scripts with their own size and weight
 - [x] Automatic color: white on dark shading, also that of cells
 - [x] Indents of lists between those of the style and the paragraph
+- [x] Text in a shape has the color of the shape's style (`wps:style`) where nothing else gives it one
 - [x] Links in tables of contents and what REF and PAGEREF say do not look like links (`plainLinksOf`), as measured in Word
 - [x] The highlighter in a character style does not count, one in a paragraph style does, as in Word
 - [x] Results are remembered by identity, so what has not changed is not worked out again
@@ -123,7 +146,8 @@ they should be against what Word 365 wrote after opening them, 372 pairs of whic
 - [x] General formats (`\*`), number pictures (`\#`), date pictures (`\@`) in the language of the text
 - [x] Document: AUTHOR, TITLE, SUBJECT, KEYWORDS, COMMENTS, LASTSAVEDBY, REVNUM, TEMPLATE, FILENAME, FILESIZE, DOCPROPERTY, DOCVARIABLE, NUMWORDS, NUMCHARS
 - [x] Dates: DATE, TIME, CREATEDATE, SAVEDATE, PRINTDATE, also in the Hijri, Saka and Umm-al-Qura calendars (`\h`, `\s`, `\u`)
-- [x] Pages: PAGE, NUMPAGES, SECTION, SECTIONPAGES, PAGEREF, from the layout
+- [x] Pages: PAGE, NUMPAGES, SECTION, SECTIONPAGES, PAGEREF, from the layout. A new result looks like the old one, or with CHARFORMAT like the
+  field itself, both on the page and when it is written into the document
 - [x] REF with paragraph numbers (`\n`, `\r`, `\w`, `\d`, `\t`) and above/below (`\p`), checked against some 700 references that Word 365 computed
 - [x] NOTEREF, STYLEREF, SEQ, QUOTE, SET, IF, COMPARE, FILLIN, ASK, MERGEFIELD, MERGEREC, MERGESEQ
 - [x] Formulas: operators, functions, cells and ranges of tables, bookmarks, ABOVE, BELOW, LEFT, RIGHT; number formats of the result
@@ -131,6 +155,10 @@ they should be against what Word 365 wrote after opening them, 372 pairs of whic
 - [x] INDEX: entries, sub-entries, ranges, cross references, headings by letter, columns with the section breaks around them
 - [~] SYMBOL is computed, where Word shows the character without storing it
 - [x] TOA (tables of authorities) from TA entries: categories, short citations, ranges, passim
-- [ ] CITATION and BIBLIOGRAPHY, which would need the citation styles; NEXT, NEXTIF and SKIPIF of mail merges: the last result stays
+- [x] CITATION and BIBLIOGRAPHY from the sources in the document (`bibliography`, the custom XML part `b:Sources`), with all switches: APA as Word does it, by
+  the results that files of the corpus have
+- [~] MLA, Chicago and IEEE are by the manuals of these styles; only one entry of IEEE could be compared with Word. The words in between
+  ("Retrieved from", "edited by") are English. Other styles are kept, and their last result stays
+- [x] Contents, PAGEREF and all that needs pages take them as an argument, `paginate`, which `word/layout` has a function for
 - [-] INCLUDETEXT, INCLUDEPICTURE, LINK, DDE, DATABASE: they would load other files. The last result stays
 - [-] MACROBUTTON, GOTOBUTTON, PRINT, ADVANCE, BARCODE…: nothing to compute

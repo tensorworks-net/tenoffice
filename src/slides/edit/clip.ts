@@ -5,7 +5,7 @@ import type { Drawing } from '../../core/drawing/model.ts';
 import type { Path } from '../../core/document/op.ts';
 import { entryOf } from '../../core/entries.ts';
 import type { CommentAuthor, Layout, Master, Presentation, Slide, SlideBase } from '../model.ts';
-import { forgetShapes, sheetOfDrawing } from './animations.ts';
+import { forgetShapes, sheetOfDrawing } from './timing-check.ts';
 import { mapUses, mediaOf } from './carry.ts';
 import { onSlides, sheetAt, slidesIn, type SlideSelection } from './context.ts';
 import { released } from './drawings.ts';

@@ -1,13 +1,14 @@
 // What shapes, pages and characters are filled with: draw:fill and its company among the graphic properties (§20.115),
 // and the gradients, hatches and pictures that they name (§16.40) ↔ `Fill`.
-import { parseRgb, resolveColor, toHex, type Color, type Rgba } from '../color.ts';
+import { parseRgb, toHex, type Color, type Rgba } from '../color.ts';
 import type { Fill, GradientFill, ImageFill } from '../drawing/model.ts';
 import { entryOf } from '../entries.ts';
 import { naturalSize, sniff } from '../image/sniff.ts';
 import { child, elements, textContent, xml, type XmlElement } from '../package/xml.ts';
 import type { OdfInput } from './context.ts';
 import type { OdfOutput } from './output.ts';
-import { angle, color, complexColor, defined, integer, length, number, opacityOf, percent, round, toLength, toPercent, withOpacity, writeComplexColor, type Attributes } from './values.ts';
+import { patternIn, patternOf, writePattern } from './patterns.ts';
+import { angle, color, complexColor, defined, length, number, opacityOf, percent, round, toLength, toPercent, withOpacity, writeComplexColor, type Attributes } from './values.ts';
 
 type Out = Record<string, string | undefined>;
 type Stops = GradientFill['stops'];
@@ -154,56 +155,14 @@ const whole = (stops: Stops): Stops => [
   ...(stops[0]!.at > 0 ? [{ ...stops[0]!, at: 0 }] : []), ...stops, ...(stops.at(-1)!.at < 1 ? [{ ...stops.at(-1)!, at: 1 }] : []),
 ];
 
-// ---- hatches ----
-
-// DrawingML's patterns that are lines, by direction (degrees counterclockwise from horizontal), and whether they cross.
-const HATCHES: readonly (readonly [preset: string, style: 'single' | 'double', rotation: number, distance: number])[] = [
-  ['ltHorz', 'single', 0, 3], ['ltVert', 'single', 90, 3], ['ltUpDiag', 'single', 45, 3], ['ltDnDiag', 'single', 135, 3], ['smGrid', 'double', 0, 3], ['openDmnd', 'double', 45, 5],
-  ['horz', 'single', 0, 6], ['vert', 'single', 90, 6], ['wdUpDiag', 'single', 45, 6], ['wdDnDiag', 'single', 135, 6], ['lgGrid', 'double', 0, 6], ['diagCross', 'double', 45, 6],
-  ['narHorz', 'single', 0, 1.5], ['narVert', 'single', 90, 1.5], ['dkHorz', 'single', 0, 2], ['dkVert', 'single', 90, 2], ['dkUpDiag', 'single', 45, 2], ['dkDnDiag', 'single', 135, 2],
-  ['upDiag', 'single', 45, 6], ['dnDiag', 'single', 135, 6], ['cross', 'double', 0, 6],
-];
-
-function patternOf(attributes: Attributes): string {
-  const text = attributes['draw:rotation'], rotation = (360 - (angle(text, true) ?? 0)) % 180;
-  const style = attributes['draw:style'] === 'single' ? 'single' : 'double', distance = length(attributes['draw:distance']) ?? 3;
-  const turned = style === 'double' ? rotation % 90 : rotation, turn = style === 'double' ? 90 : 180;
-  let best = HATCHES[0]!, least = Infinity;
-  for (const hatch of HATCHES) {
-    if (hatch[1] !== style) continue;
-    const apart = Math.abs(hatch[2] - turned), off = Math.min(apart, turn - apart) * 10 + Math.abs(hatch[3] - Math.min(distance, 6));
-    if (off < least) [best, least] = [hatch, off];
-  }
-  return best[0];
-}
-
-const share = (preset: string): number => (/^pct(\d+)$/.test(preset) ? Number(preset.slice(3)) / 100 : 0.4);
-
-function writePattern({ preset, foreground, background }: Extract<Fill, { type: 'pattern' }>, out: Out, output: OdfOutput): void {
-  const hatch = HATCHES.find(([name]) => name === preset), clear = opacityOf(background) < 0.05;
-  if (!hatch) { // dots and bricks: the mix of the two colors
-    const front = resolveColor(foreground, output.colors), back = resolveColor(background, output.colors), part = share(preset);
-    const mix = (i: 0 | 1 | 2): number => (clear ? front[i] : front[i] * part + back[i] * (1 - part));
-    out['draw:fill'] = 'solid';
-    out['draw:fill-color'] = `#${toHex([mix(0), mix(1), mix(2), 1]).toLowerCase()}`;
-    if (clear) out['draw:opacity'] = toPercent(part);
-    return;
-  }
-  const [, style, rotation, distance] = hatch;
-  out['draw:fill'] = 'hatch';
-  out['draw:fill-hatch-name'] = output.define('Hatch', (name, shown) => xml('draw:hatch', {
-    'draw:name': name, 'draw:display-name': shown, 'draw:style': style, 'draw:color': `#${output.rgb(foreground).toLowerCase()}`, 'draw:distance': toLength(distance), 'draw:rotation': rotation * 10,
-  }));
-  out['draw:fill-hatch-solid'] = clear ? 'false' : 'true';
-  if (!clear) out['draw:fill-color'] = `#${output.rgb(background).toLowerCase()}`;
-}
-
 // ---- pictures ----
 
 const ALIGN: Readonly<Record<string, string>> = { 'top-left': 'tl', top: 't', 'top-right': 'tr', left: 'l', center: 'ctr', right: 'r', 'bottom-left': 'bl', bottom: 'b', 'bottom-right': 'br' };
 
 function readBitmap(attributes: Attributes, opacity: number | undefined, input: OdfInput): Fill | undefined {
   const image = input.styles.named('draw:fill-image', attributes['draw:fill-image-name']);
+  const data = image && attributes['style:repeat'] !== 'stretch' ? input.media.data(input.file, image.attributes['xlink:href'], image) : undefined, pattern = data && patternIn(data);
+  if (pattern) return { ...pattern, foreground: withOpacity(pattern.foreground, opacity), background: withOpacity(pattern.background, opacity) };
   const media = image && input.media.add(input.file, image.attributes['xlink:href'], image);
   if (!media) return undefined;
   const more = { ...(opacity !== undefined && opacity < 1 && { opacity }) };

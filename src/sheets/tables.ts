@@ -29,9 +29,16 @@ export type TotalFunction = keyof typeof TOTALS;
 const isTotal = (name: string | undefined): name is TotalFunction => name !== undefined && Object.hasOwn(TOTALS, name);
 
 // What a column has in the row of totals.
-export const totalIn = ({ name: table }: Pick<SheetTable, 'name'>, column: Omit<SheetTable['columns'][number], 'formats'>): Pick<Cell, 'value' | 'formula'> => {
+export const totalIn = (
+  { name: table }: Pick<SheetTable, 'name'>,
+  column: Omit<SheetTable['columns'][number], 'formats'>,
+): Pick<Cell, 'value' | 'formula'> => {
   const { name, totalsFunction: what, totalsLabel, totalsFormula } = column;
-  const formula = isTotal(what) ? `SUBTOTAL(${TOTALS[what]},${table}[${escaped(name)}])` : what === 'custom' ? totalsFormula : undefined;
+  const formula = isTotal(what)
+    ? `SUBTOTAL(${TOTALS[what]},${table}[${escaped(name)}])`
+    : what === 'custom'
+      ? totalsFormula
+      : undefined;
   return formula !== undefined ? { formula } : totalsLabel !== undefined ? { value: totalsLabel } : {};
 };
 

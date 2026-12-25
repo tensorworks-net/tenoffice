@@ -43,7 +43,7 @@ describe('numbers that paragraphs have of their own', () => {
 
   it('become a list, whose levels can include the number above', () => {
     const numbers = new AutoNumbers([]), one = paragraph(10, '', '.', 8), two = paragraph(2, '.', '', 12);
-    expect([one, two, two, one].map((prls) => numbers.next(prls))).toEqual([{ id: '1', level: 0 }, { id: '1', level: 1 }, { id: '1', level: 1 }, { id: '1', level: 0 }]);
+    expect([one, two, two, one].map((prls) => numbers.next(prls))).toEqual([0, 1, 1, 0].map((level) => ({ list: { id: '1', level } })));
     const { listDefinitions, lists } = numbers.result();
     expect(lists).toEqual({ 1: { definition: '0' } });
     expect(listDefinitions['0']!.levels.map(({ format, text }) => [format, text])).toEqual([['decimal', '%1.'], ['decimal', '%1.%2']]);
@@ -51,17 +51,30 @@ describe('numbers that paragraphs have of their own', () => {
   it('go on in one that looks different, though not for its indent', () => {
     const numbers = new AutoNumbers([]), one = paragraph(10, '', '.', 8), two = paragraph(2, '.', '', 12), indented = paragraph(2, '.', '', 12), other = paragraph(2, '.', ')', 12);
     indented[0]!.value.set([0xd0, 2], 12);
-    expect([one, two, indented, other, one].map((prls) => numbers.next(prls)?.id)).toEqual(['1', '1', '1', '2', '1']);
+    expect([one, two, indented, other, one].map((prls) => numbers.next(prls)?.list?.id)).toEqual(['1', '1', '1', '2', '1']);
     expect(numbers.result().lists['2']).toMatchObject({ definition: '0', overrides: { 1: { level: { text: '%1.%2)' } } } });
   });
   it('may be described by the style', () => {
     const [description, level] = paragraph(10, '', '.', 8), numbers = new AutoNumbers([], new Map([['List', [description!]]]));
-    expect(numbers.next([level!], 'List')).toEqual({ id: '1', level: 0 });
+    expect(numbers.next([level!], 'List')).toEqual({ list: { id: '1', level: 0 } });
     expect(numbers.next([level!])).toBeUndefined();
   });
   it('begin again after a paragraph without one', () => {
     const numbers = new AutoNumbers([]), one = paragraph(10, '', ')', 8);
-    expect([one, [], one].map((prls) => numbers.next(prls)?.id)).toEqual(['1', undefined, '2']);
+    expect([one, [], one].map((prls) => numbers.next(prls)?.list?.id)).toEqual(['1', undefined, '2']);
+  });
+  it('go on after a paragraph whose number is only not shown, which has room for it', () => {
+    const numbers = new AutoNumbers([]), one = paragraph(10, '', '.', 8), skipped = paragraph(12, '', '.', 8);
+    skipped[0]!.value.set([0x68, 1], 12);
+    expect([one, skipped, one].map((prls) => numbers.next(prls))).toEqual([{ list: { id: '1', level: 0 } }, { room: 18 }, { list: { id: '1', level: 0 } }]);
+  });
+  it('go on in the headings of the document, whatever is between them', () => {
+    const outline = paragraph(1, '', '.', 8), numbers = new AutoNumbers([], new Map([['Heading1', outline]]));
+    expect([numbers.next([], 'Heading1'), numbers.next([]), numbers.next(outline), numbers.next([], 'Heading1')].map((made) => made?.list?.id)).toEqual(['1', undefined, '2', '1']);
+  });
+  it('are not ended by bullets', () => {
+    const numbers = new AutoNumbers([]), one = paragraph(10, '', '.', 8), outline = paragraph(1, '', ')', 8), bullet = paragraph(11, '\xb7', '', 8, 11);
+    expect([one, bullet, one, outline, bullet, one, outline].map((prls) => numbers.next(prls)?.list?.id)).toEqual(['1', '2', '1', '3', '2', '4', '3']);
   });
   it('take bullets from the font that is named', () => {
     const numbers = new AutoNumbers([{ name: 'Times', charset: 0, info: {} }, { name: 'Symbol', charset: 2, info: {} }]), bullet = paragraph(11, '\xb7', '', 8, 11);

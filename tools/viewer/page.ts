@@ -3,7 +3,7 @@
 // `document.body.dataset`, for test/viewer.browser.ts.
 import type { Format, OfficeDocument } from '../../src/core/document/document.ts';
 import { canvasFonts } from '../../src/core/fonts/canvas-fonts.ts';
-import { documentFonts, fontsFor } from '../../src/core/fonts/document-fonts.ts';
+import { addDocumentFonts, fontsFor } from '../../src/core/fonts/document-fonts.ts';
 import type { Fonts } from '../../src/core/fonts/fonts.ts';
 import { paintScene } from '../../src/core/paint/canvas.ts';
 import { type Images, imagesIn, loadImages } from '../../src/core/paint/images.ts';
@@ -55,16 +55,6 @@ async function loadFonts(): Promise<boolean> {
   return wanted.length > 0;
 }
 
-// Those in the document's file have to be there before anything is measured.
-async function loadOwnFonts(opened: OfficeDocument): Promise<void> {
-  const faces = [...documentFonts(opened)?.embedded.values() ?? []].flat();
-  await Promise.all(faces.map(async ({ family, data, weight, style }) => {
-    try {
-      document.fonts.add(await new FontFace(family, data, { weight, style }).load());
-    } catch { /* The browser refuses it: another stands in. */ }
-  }));
-}
-
 // ---- documents ----
 
 let own = fonts;                            // with what the document says about them
@@ -82,7 +72,7 @@ async function open(data: Uint8Array, name: string, page = 0): Promise<void> {
     const opened = await format.read!(data);
     const module = await layout();
     imagesOf = ({ scene }) => loadImages(opened.media, imagesIn(scene), { fonts: own });
-    await loadOwnFonts(opened);
+    await addDocumentFonts(opened);
     // Which fonts it takes is known when it is laid out, and with them it is laid out again.
     do {
       own = fontsFor(opened, fonts);

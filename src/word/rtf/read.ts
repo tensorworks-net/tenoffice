@@ -18,7 +18,7 @@ import { Settler } from './settle.ts';
 import { textFlows } from './shapes.ts';
 import { Story } from './story.ts';
 import { body, takeSection } from './text.ts';
-import { colorMapOf, dataAfter, themeOf } from './theme.ts';
+import { dataAfter, readThemeFiles } from './theme.ts';
 import { enter } from './words.ts';
 
 const START = /^[\s\0\ufeff]*\{\s*\\rtf/;
@@ -70,21 +70,9 @@ function readFile(data: Uint8Array, options: ReadOptions, isFragment: boolean): 
 
 // The theme comes last in a file, though the tables at its start refer to it.
 function readTheme(reader: Reader, file: Uint8Array): void {
-  const attempt = <T>(what: string, word: string, parse: (data: Uint8Array) => T | undefined): T | undefined => {
-    const data = dataAfter(file, word);
-    try {
-      return data?.length ? parse(data) : undefined;
-    } catch (error) {
-      if (!(error instanceof DocumentError)) throw error;
-      reader.warn(`${what} is damaged`);
-      return undefined;
-    }
-  };
-  const found = attempt('The theme', 'themedata', themeOf), map = attempt('The mapping of theme colors', 'colorschememapping', colorMapOf);
-  if (map) reader.document.colorMap = map;
-  if (!found) return;
-  const ids = new Map(Object.entries(found.media).map(([id, { type, data }]) => [id, reader.pictures.put({ type, data })]));
-  reader.theme = ids.size ? JSON.parse(JSON.stringify(found.theme), (_, value: unknown) => (typeof value === 'string' ? ids.get(value) ?? value : value)) as typeof found.theme : found.theme;
+  const { theme, colorMap } = readThemeFiles(dataAfter(file, 'themedata'), dataAfter(file, 'colorschememapping'), (medium) => reader.pictures.put(medium), (message) => reader.warn(message));
+  if (colorMap) reader.document.colorMap = colorMap;
+  if (theme) reader.theme = theme;
 }
 
 // Definitions name the style that they are for, and tables have the names of styles, not their ids.

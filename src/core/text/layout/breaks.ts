@@ -1,33 +1,48 @@
 // Where lines may end in office documents. The Unicode rules are the frame; Word departs from them:
 // - text without East Asian letters ends a line only after spaces, hyphens and dashes: not after the / of "and/or",
-//   but after the hyphen of "COVID-19". Text from LibreOffice (`breaks: 'unicode'`) follows Unicode here.
+//   but after the hyphen of "COVID-19". Text from LibreOffice (`breaks: 'unicode'`) follows Unicode here, but for the
+//   slash: "and/or" is only cut if it does not fit into a line of its own (`LATE_BREAK`).
 // - Hangul ends a line at spaces only, unless `wordWrap` is off.
-// - Japanese small letters may start a line (the "standard" level of Word's rules).
+// - Japanese small letters may start a line (the "standard" level of Word's rules). A document may have lists of its own.
 // - Thai, Lao, Khmer and Burmese, which do not mark where words end, are cut into words by the browser's dictionary.
 import type { LayoutParagraph } from '../layout.ts';
-import { LINE_BREAK } from '../unicode/data.ts';
-import { isWide, lineBreakClassOf, lineBreaks, MAY_BREAK, MUST_BREAK } from '../unicode/line-break.ts';
+import { isWide, LINE_CLASS, lineBreakClassOf, lineBreaks, MAY_BREAK, MUST_BREAK } from '../unicode/line-break.ts';
 
-const classNumber = (name: (typeof LINE_BREAK.values)[number]): number => LINE_BREAK.values.indexOf(name);
-const SMALL_KANA = classNumber('CJ'), IDEOGRAPH = classNumber('ID'), COMPLEX = classNumber('SA'), MARK = classNumber('CM'),
-  JOINER = classNumber('ZWJ');
-const HANGUL = new Set((['H2', 'H3', 'JL', 'JV', 'JT'] as const).map(classNumber));
+const { CJ: SMALL_KANA, ID: IDEOGRAPH, SA: COMPLEX, CM: MARK, ZWJ: JOINER, CL, CP, EX, IS, NS, OP, H2, H3, JL, JV, JT } = LINE_CLASS;
+const KEPT_FROM_START = new Set([CL, CP, EX, IS, NS, SMALL_KANA]), HANGUL = new Set([H2, H3, JL, JV, JT]);
 
 const SEES_BREAKS = /[^\w\s.,;:'"()\u00a0-\u02ff]/;      // no hyphen, dash or other script: the only breaks are at spaces
-// nor anything that may not begin a line
-const PLAIN = /^(?:[A-Za-z0-9\u00c0-\u00d6\u00d8-\u00f6\u00f8-\u02af.,;:']| +(?![ .,;:']))*$/;
+// nor anything that may not begin a line. Said by what is not in it: a pattern for the whole of a text runs out of stack at some million letters
+const NOT_PLAIN = /[^A-Za-z0-9\u00c0-\u00d6\u00d8-\u00f6\u00f8-\u02af .,;:']| [.,;:']/;
 const COMPLEX_WORDS = /[\u0e00-\u0eff\u1000-\u109f\u1780-\u17ff\u1950-\u19df\u1a20-\u1aaf\ua9e0-\ua9ff\uaa60-\uaadf]+/g;
-// after these there is a break in any text
-const AFTER = /[\t\-\u00ad\u1680\u2000-\u2006\u2008-\u200b\u2010\u2012-\u2014\u205f\u3000]/;
-const LETTER_OR_DIGIT = /[\p{L}\p{N}]/u;
+// after these there is a break in any text: spaces, hyphens and dashes, and the points between syllables of Tibetan and words of Ethiopic
+const AFTER = /[\t\-\u00ad\u0f0b\u0f34\u1361\u1680\u2000-\u2006\u2008-\u200b\u2010\u2012-\u2014\u205f\u3000]/;
+// scripts without spaces whose lines may end after any syllable, which Unicode knows: Balinese, Javanese, Cham
+const SYLLABLES = /[\u1b00-\u1bff\ua980-\ua9df\uaa00-\uaa5f]/;
+const EAST_ASIAN = /[\u2e80-\u9fff\uac00-\ud7a3\uf900-\ufaff\uff00-\uffef]/;
+const LETTER_OR_DIGIT = /[\p{L}\p{N}]/u, DIGIT = /\d/;
 
-type Rules = Pick<LayoutParagraph, 'wordWrap' | 'eastAsianLineBreak' | 'compatibility'>;
+export const LATE_BREAK = 3;               // a line may end here if there is no other place in it: beside MAY_BREAK and MUST_BREAK
+
+type Rules = Pick<LayoutParagraph, 'wordWrap' | 'eastAsianLineBreak' | 'lineBreakRules' | 'compatibility'>;
+type ClassOf = (code: number, index: number) => number;
+
+// With lists of a document's own, only what is in them may not start or end a line.
+function withOwnRules(classOf: ClassOf, { notAtStart, notAtEnd }: NonNullable<Rules['lineBreakRules']>): ClassOf {
+  const starts = new Set(Array.from(notAtStart ?? '', (char) => char.codePointAt(0)!)), ends = new Set(Array.from(notAtEnd ?? '', (char) => char.codePointAt(0)!));
+  return (code, index) => {
+    if (starts.has(code)) return CL;
+    if (ends.has(code)) return OP;
+    const type = classOf(code, index);
+    return (notAtStart !== undefined && KEPT_FROM_START.has(type) || notAtEnd !== undefined && type === OP) && isWide(code) ? IDEOGRAPH : type;
+  };
+}
 
 // For each unit of the text whether a line may end before it. `classOf` gives the line breaking class of each.
-export function officeBreaks(text: string, rules: Rules,
-  classOf: (code: number, index: number) => number = lineBreakClassOf): Uint8Array {
+export function officeBreaks(text: string, rules: Rules, classOf: ClassOf = lineBreakClassOf): Uint8Array {
+  if (rules.lineBreakRules && EAST_ASIAN.test(text)) return officeBreaks(text, { ...rules, lineBreakRules: undefined }, withOwnRules(classOf, rules.lineBreakRules));
   if (rules.wordWrap === false) return anywhere(text, rules, classOf);
-  if (classOf === lineBreakClassOf && PLAIN.test(text)) return afterSpaces(text);
+  if (classOf === lineBreakClassOf && !NOT_PLAIN.test(text)) return afterSpaces(text);
   const breaks = lineBreaks(text,
     { classOf: (code, index) => { const type = classOf(code, index); return type === SMALL_KANA ? IDEOGRAPH : type; } });
   if (SEES_BREAKS.test(text)) {
@@ -36,20 +51,29 @@ export function officeBreaks(text: string, rules: Rules,
       const before = text.charCodeAt(i - 1), after = text.charCodeAt(i);
       if (before === 0x20 || breaks[i] === MUST_BREAK) continue;
       if (before < 0x1100 && after < 0x1100) {
-        if (!breaks[i]) { if (before === 0x2d && after !== 0x2d && splitsWord(text, i)) breaks[i] = MAY_BREAK; }
+        if (!breaks[i]) { if (before === 0x2d && after !== 0x2d && splitsWord(text, i, word)) breaks[i] = MAY_BREAK; }
         else if (word && !AFTER.test(text[i - 1]!)) breaks[i] = 0;
       } else if (breaks[i]) {
         const a = classOf(before, i - 1), b = classOf(after, i);
         if (HANGUL.has(a) && (HANGUL.has(b) || b === MARK)) breaks[i] = 0;
-        else if (word && before !== 0xfffc && after !== 0xfffc && isNarrow(before) && isNarrow(after) && !AFTER.test(text[i - 1]!))
+        else if (word && before !== 0xfffc && after !== 0xfffc && isNarrow(before) && isNarrow(after) && !AFTER.test(text[i - 1]!) && !SYLLABLES.test(text[i]!))
           breaks[i] = 0;
         else if (rules.eastAsianLineBreak === false) breaks[i] = MAY_BREAK;
       } else if (rules.eastAsianLineBreak === false && (isWide(before) || isWide(after)) && after !== 0x20 && classOf(after, i)
         !== MARK) breaks[i] = MAY_BREAK;
     }
+    if (!word) breakAtSlashes(text, breaks);
     addDictionaryBreaks(text, breaks);
   }
   return breaks;
+}
+
+// As LibreOffice has it, which does begin a line with a slash after a space.
+function breakAtSlashes(text: string, breaks: Uint8Array): void {
+  for (let at = text.indexOf('/'); at >= 0; at = text.indexOf('/', at + 1)) {
+    if (text[at - 1] === ' ') breaks[at] = MAY_BREAK;
+    if (breaks[at + 1] === MAY_BREAK) breaks[at + 1] = LATE_BREAK;
+  }
 }
 
 function afterSpaces(text: string): Uint8Array {
@@ -63,10 +87,11 @@ function afterSpaces(text: string): Uint8Array {
 const isNarrow = (unit: number): boolean => (unit < 0xd800 || unit > 0xdfff) && !isWide(unit);
 
 // A hyphen between letters or digits: 'B-52', '555-1234', but not '-5'.
-const splitsWord = (text: string, i: number): boolean => i > 1 && LETTER_OR_DIGIT.test(text[i - 2]!)
-  && LETTER_OR_DIGIT.test(text[i]!);
+// LibreOffice cuts "11-19" and "well-known", but not "COVID-19".
+const splitsWord = (text: string, i: number, word: boolean): boolean => i > 1 && LETTER_OR_DIGIT.test(text[i - 2]!)
+  && LETTER_OR_DIGIT.test(text[i]!) && (word || !DIGIT.test(text[i]!) || DIGIT.test(text[i - 2]!));
 
-function anywhere(text: string, rules: Rules, classOf: (code: number, index: number) => number): Uint8Array {
+function anywhere(text: string, rules: Rules, classOf: ClassOf): Uint8Array {
   const breaks = lineBreaks(text, { classOf });
   for (let i = 1; i < text.length; i++) {
     const before = text.charCodeAt(i - 1), after = text.charCodeAt(i);

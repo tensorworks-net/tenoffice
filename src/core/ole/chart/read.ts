@@ -1,19 +1,22 @@
 // A chart from its records (MS-XLS 2.1.7.20.1) to our model: groups of axes, each with plots, and series that name the
 // plot they are drawn in.
 import type { Axis, Chart, ChartData, ChartLook, ChartTitle, DataLabels, DataValue, Plot, Series } from '../../chart/model.ts';
+import type { CharacterProps } from '../../text/properties.ts';
 import type { ArtHost } from '../art/index.ts';
 import type { Reader } from '../biff/bytes.ts';
 import { cellError, fromRk } from '../biff/values.ts';
 import { RECORD, type Records } from '../biff/records.ts';
 import type { Biff, TextFormat } from '../biff/text.ts';
-import { isBetween, readAxis, readCrossing } from './axes.ts';
-import { spellOut } from './automatic.ts';
-import { PAPER, PARTS, readLine, readLook, readPlotLayout, THIN, type FontList } from './looks.ts';
-import { allInside, C, ChartTree, inside, type Node } from './records.ts';
-import { readSeries, readShape, type SeriesParts } from './series.ts';
+import { isBetween, readAxis, readCrossing, type AxisNeeds } from './axes.ts';
+import { bandsOf, isLine, spellOut } from './automatic.ts';
+import { BOX, PARTS, placeAt, readLine, readLook, readPlotLayout, THIN, type FontList, type Place } from './looks.ts';
+import type { PlotSpace } from './moves.ts';
+import { newerLook, newerProperties, newerText, piecesOf, PLOT_LOOKS, PROPERTIES } from './newer.ts';
 import {
-  CATEGORY_AXIS, POINTS, readLabel, readLegend, readTitle, SERIES_AXIS, TITLE, UNITS, VALUE_AXIS, type TextNeeds,
-} from './titles.ts';
+  allInside, C, CATEGORY_AXIS, ChartTree, inside, POINTS, SERIES_AXIS, TITLE, UNITS, VALUE_AXIS, type Node,
+} from './records.ts';
+import { readSeries, readShape, WHOLE, withoutMarkers, type SeriesParts } from './series.ts';
+import { fontOf, readLabel, readLegend, readTitle, readTrendLabel, type TextNeeds } from './titles.ts';
 
 // The version of the format that the records are of, and how text is written in it.
 interface Context { readonly biff: Biff; readonly text: TextFormat }
@@ -27,6 +30,7 @@ export interface ChartNeeds {
   // The data of a chart of Microsoft Graph, which names a row or a column of its own sheet by the number alone.
   readonly sheet?: (of: number, at: number) => ChartData | undefined;
   readonly window?: TextNeeds['window'];
+  readonly isNewer?: boolean;                                  // whether Excel 2007 or later saved it last
 }
 
 // With its size in points, as it says itself.
@@ -66,7 +70,7 @@ export class ChartReader {
     if (!root || !size) return undefined;
     const [width, height] = [size.i32() / 65_536, size.i32() / 65_536];
     return {
-      chart: toChart(root, this.#context, this.#needs, (kind, series) => this.#cache.get(`${kind} ${series}`) ?? []), width,
+      chart: toChart(this.#tree.root, root, this.#context, this.#needs, (kind, series) => this.#cache.get(`${kind} ${series}`) ?? []), width,
       height,
     };
   }
@@ -86,7 +90,7 @@ function readValue(records: Records, context: Context): DataValue | undefined {
 }
 
 function toChart(
-  root: Node, context: Context, { font, code, art, formula, sheet, window, cells = () => 0 }: ChartNeeds,
+  whole: Node, root: Node, context: Context, { font, code, art, formula, sheet, window, isNewer, cells = () => 0 }: ChartNeeds,
   cache: (kind: number, series: number) => readonly DataValue[],
 ): Chart {
   const formatOf = (node: Node): string | undefined => {
@@ -95,20 +99,34 @@ function toChart(
   };
   const data = (node: Node): ChartData | undefined => {
     const reader = node.data(), of = reader.u8(), kind = reader.u8(), format = formatOf(node);
-    const size = reader.skip(4).left >= 2 ? reader.u16() : 0, own = kind ? sheet?.(of, size) : undefined;
+    const size = reader.skip(4).u16(), own = kind ? sheet?.(of, size) : undefined;
     if (own) return { ...own, ...(format && { format }) };
     const text = kind === LINKED && size ? formula(reader, size) : '';
     return text ? { formula: text.replace(/^\((.*)\)$/, '$1'), values: [], ...(format && { format }) } : undefined;
   };
   const groups = allInside(root, C.AxisParent), placed = placeOf(groups[0]);
-  const isTurned = groups.some((group) => allInside(group, C.ChartFormat).some(isHorizontal));
-  const isRound = groups.some((group) =>
-    allInside(group, C.ChartFormat).some((format) =>
-      [C.Pie, C.BopPop, C.Radar, C.RadarArea].some((type) => inside(format, type))));
-  const needs: TextNeeds & { code: typeof code } = {
-    font, art, color: art.scheme, text: context.text, data, code, ...(window && { window }),
-    ...(placed && !isRound && { along: { width: placed.width!, height: placed.height!, isTurned } }),
+  // Series number the formats of plots as they are in the file.
+  const formats = groups.flatMap((group) => allInside(group, C.ChartFormat));
+  const has = (...types: readonly number[]): boolean => formats.some((format) => types.some((type) => inside(format, type)));
+  const within = innerOf(groups[0]), { width, height } = within ?? placed ?? {};
+  const space: PlotSpace | undefined = width && height && !has(C.BopPop) ? {
+    width, height, kind: has(C.Pie) ? 'pie' : has(C.Radar, C.RadarArea) ? 'radar' : formats.some(isHorizontal) ? 'lying' : 'upright',
+  } : undefined;
+  const newer = isNewer ? piecesOf() : undefined;
+  const needs: TextNeeds & AxisNeeds = {
+    biff: context.biff, font, art, color: art.scheme, text: context.text, data, code, ...(window && { window }), newer,
+    ...(space && { space }),
   };
+  // What a text without a font of its own has: one for the title and the legend, one for all that is around the plots.
+  const usualFont = (of: number): CharacterProps | undefined => {
+    for (const { children } of [root, ...formats]) {
+      const at = children.findIndex((node) => node.type === C.DefaultText && node.data().u16() === of), text = children[at + 1];
+      if (at >= 0 && text?.type === C.Text) return fontOf(text, needs);
+    }
+    return undefined;
+  };
+  const said = newerText(root, newer), ofPlots = usualFont(OF_PLOTS), textFont = said ? said.font : usualFont(OF_CHART) ?? ofPlots ?? (isNewer ? undefined : font(0));
+  const around = { ...needs, ...(!isSame(ofPlots, textFont) && { usualFont: ofPlots }) };
   const axes: Axis[] = [], plots: { plot: Plot; position: number; node: Node }[] = [], titles = new Map<number, ChartTitle>();
   let legend: Node | undefined, view: Partial<Chart> = {}, walls: Partial<Chart> = {};
 
@@ -117,19 +135,21 @@ function toChart(
     const ids = kinds.map((kind) => String(i * 3 + kind + 1)), isPrimary = i === 0;
     const [first, second] = [nodes.find((_, at) => kinds[at] === 0), nodes.find((_, at) => kinds[at] === 1)];
     const texts = new Map(allInside(group, C.Text).map((text) => [inside(text, C.ObjectLink)?.data().u16() ?? 0, text]));
-    const horizontal = allInside(group, C.ChartFormat).some(isHorizontal);
+    const own = allInside(group, C.ChartFormat), horizontal = own.some(isHorizontal);
+    // The names around a radar are shown or not whatever their axis says.
+    const rim = own.map((format) => inside(format, C.Radar) ?? inside(format, C.RadarArea)).find((one) => one);
     nodes.forEach((node, at) => {
-      const { axis, wall } = readAxis(node, ids[at]!, needs), kind = kinds[at];
+      const { axis, wall } = readAxis(node, ids[at]!, around), kind = kinds[at];
       const title = texts.get(kind === 1 ? VALUE_AXIS : kind === 0 ? CATEGORY_AXIS : SERIES_AXIS);
-      const own = title && level(readTitle(title, needs));
-      const other = kind === 1 ? first : second, crosses = other && ids[nodes.indexOf(other)], crossesAt = readCrossing(other);
+      const text = title && level(readTitle(title, isPrimary || !space ? around : { ...around, space: { ...space, isFar: true } }));
+      const other = kind === 1 ? first : second, crosses = other && ids[nodes.indexOf(other)], crossesAt = readCrossing(other, isNewer);
       const isUp = (kind === 1) !== horizontal;
       const units = texts.get(UNITS) ?? inside(node, C.Text);
-      const label = units && axis.displayUnits?.label ? readTitle(units, needs) : undefined;
+      const label = units && axis.displayUnits?.label ? readTitle(units, around) : undefined;
       axes.push({
-        ...axis, ...(crosses && { crosses }), ...(crosses && crossesAt !== 'auto' && { crossesAt }),
+        ...axis, ...(kind === 0 && rim && { labels: rim.data().u16() & 1 ? 'nextTo' : 'none' }), ...(crosses && { crosses }), ...(crosses && crossesAt !== 'auto' && { crossesAt }),
         position: isUp ? (isPrimary ? 'left' : 'right') : isPrimary ? 'bottom' : 'top',
-        ...(own && { title: own }), ...(kind === 1 && first && { betweenCategories: isBetween(first) }),
+        ...(text && { title: text }), ...(kind === 1 && first && { betweenCategories: isBetween(first) }),
         ...(label && axis.displayUnits && { displayUnits: { ...axis.displayUnits, label } }),
       });
       if (wall) {
@@ -154,53 +174,67 @@ function toChart(
       plots.push({ plot: found, position: allInside(group, C.ChartFormat).indexOf(format) + plots.length, node: format });
       legend ??= inside(format, C.Legend);
       const third = inside(format, C.Chart3d);
-      if (third) view = { view: readView(third) };
+      if (third) view = { view: readView(third, newer && newerProperties(format, newer)) };
     }
   });
   walls = view.view ? walls : {};
 
-  // Series number the formats of plots as they are in the file.
-  const formats = groups.flatMap((group) => allInside(group, C.ChartFormat));
-  const found = readSeries(allInside(root, C.Series), formats, needs, cache);
+  const found = readSeries(allInside(root, C.Series), formats, around, cache);
   const lengthOf = (data: ChartData | undefined): number => data?.values.length || (data?.formula ? cells(data.formula) : 0);
   const plotOf = ({ group }: SeriesParts): Plot | undefined =>
     (plots.find(({ node }) => node === formats[group]) ?? plots[0])?.plot;
-  const texts = allInside(root, C.Text), labels = readLabels(texts, needs, formatOf);
-  const series = found.sort((a, b) => a.order - b.order).flatMap((one): Series[] => {
+  const slices = new Map(space?.kind === 'pie' ? found.map((one) => [one.position, anglesOf(one.series.values, plotOf(one)?.firstAngle)]) : []);
+  const angle = (series: number, point: number): number | undefined => slices.get(series)?.[point];
+  const texts = allInside(root, C.Text), labels = readLabels(texts, { ...around, angle }, formatOf);
+  const series = found.flatMap((one): Series[] => {
     const plot = plotOf(one);
     if (!plot) return [];
     const own = labels.get(one.position);
-    const { points: looks, labels: attached, ...rest } = spellOut(one.series, plot,
+    const known = isLine(plot) ? one.series : withoutMarkers(one.series);
+    const { points: looks, labels: attached, ...rest } = one.isNewer ? known : spellOut(known, plot,
       found.filter(({ group }) => group === one.group).length, lengthOf(one.series.values), art.scheme);
-    const all: DataLabels | undefined = own ? { ...attached, ...own } : attached;
-    return [{ ...rest, plot: plot.id, ...(looks && { points: looks }), ...(all && { labels: all }) }];
+    const points = Object.entries(looks ?? {}).filter(([, look]) => Object.keys(look).length);
+    const all: DataLabels | undefined = own ? { ...attached, ...own } : attached, trends = rest.trendlines?.map((line, i) => {
+      const text = texts.find((label) => isOfSeries(label, one.trends[i]!));
+      return text ? { ...line, label: readTrendLabel(text, around, formatOf) } : line;
+    });
+    const leads = ((inside(formats[one.group], C.Pie)?.data().skip(4).u16() ?? 0) & LEADER_LINES) !== 0;
+    return [{
+      ...rest, plot: plot.id, ...(points.length && { points: Object.fromEntries(points) }), ...(trends && { trendlines: trends }),
+      ...(all && { labels: { ...all, ...(leads && { leaderLines: {} }) } }),
+    }];
   });
+  // The title is not larger than other text by itself
+  const titled = { ...needs, ...(!said && textFont && { usualFont: textFont }) };
   for (const text of texts) {
-    const link = inside(text, C.ObjectLink)?.data().u16(), title = link === TITLE ? readTitle(text, needs) : undefined;
+    const link = inside(text, C.ObjectLink)?.data().u16(), title = link === TITLE ? readTitle(text, titled) : undefined;
     if (title) titles.set(TITLE, title);
   }
 
   const settings = inside(root, C.ShtProps)?.data(), flags = settings?.u16() ?? 0;
-  const blanks = (['gap', 'zero', 'span'] as const)[settings?.left ? settings.u8() : 0];
-  const defaults = root.children.findIndex((node) => node.type === C.DefaultText && node.data().u16() >= 2);
-  const usual = defaults >= 0 ? root.children.slice(defaults + 1, defaults + 2).find(({ type }) => type === C.Text) : undefined;
-  const usualFont = usual && inside(usual, C.FontX), table = inside(root, C.Dat);
+  const blanks = (['gap', 'zero', 'span'] as const)[settings?.u8() ?? 0];
+  const table = inside(root, C.Dat);
   const frame = groups[0] && inside(groups[0], C.PlotArea) ? afterPlotArea(groups[0]) : undefined;
-  const plotLook = plots.some(({ plot }) => plot.axes) ? frame ? readLook(frame, needs, BOX) : NO_BOX : undefined;
+  const plotLook = frame ? readLook(frame, needs, BOX) : plots.some(({ plot }) => plot.axes) ? NO_BOX : undefined;
   const isPlaced = context.biff < 8 || (flags & 0x10) !== 0;
-  const layout = readPlotLayout(root) ?? (isPlaced ? placed : undefined), title = titles.get(TITLE);
+  // With depth, that is the place of all there is on the axes.
+  const stored = within && (view.view && !has(C.Pie) ? within : { ...within, inner: true }), title = titles.get(TITLE);
+  const { layout } = (isNewer ? readPlotLayout(root) : stored && { layout: stored }) ?? { layout: isPlaced ? placed : undefined };
   const outer = inside(root, C.Frame), look = outer ? readLook(outer, needs, BOX) : NO_BOX;
-  const textFont = usualFont && font(usualFont.data().u16());
+  const style = newer && (newerProperties(root, newer).get(PROPERTIES.style) ?? newerProperties(whole, newer).get(PROPERTIES.style));
   return {
-    plots: plots.map(({ plot }) => plot), series, axes: view.view || plots.some(({ plot }) => plot.axes) ? axes : [], area: look,
+    ...(style && { style }), plots: plots.map(({ plot }) => plot), series, axes: view.view || plots.some(({ plot }) => plot.axes) ? axes : [], area: look,
     ...((plotLook || layout) && { plotArea: { ...plotLook, ...(layout && { layout }) } }),
     ...(title ? { title } : { noAutoTitle: true }),
-    ...(legend && { legend: { ...readLegend(legend, needs), ...entriesOf(allInside(root, C.Series)) } }),
-    ...(table && { dataTable: readTable(table) }), ...view, ...walls, blanks: blanks ?? 'gap',
+    ...(legend && { legend: { ...readLegend(legend, needs), ...entriesOf(allInside(root, C.Series), needs) } }),
+    ...(table && { dataTable: readTable(table, around) }), ...view, ...walls, blanks: blanks ?? 'gap',
     ...(!(flags & 2) && { visibleOnly: false }), ...(textFont && { font: { ...textFont } as Chart['font'] & object }),
   };
 }
 export const LINKED = 2;
+const OF_CHART = 2, OF_PLOTS = 3;          // what a DefaultText is for
+const LEADER_LINES = 2;                    // of a pie
+const isSame = (a: CharacterProps | undefined, b: CharacterProps | undefined): boolean => a === b || JSON.stringify(a) === JSON.stringify(b);
 const isHorizontal = (format: Node): boolean => {
   const bar = inside(format, C.Bar);
   return bar !== undefined && (bar.data().skip(4).u16() & 1) !== 0;
@@ -209,7 +243,6 @@ const isHorizontal = (format: Node): boolean => {
 const level = (title: ChartTitle | undefined): ChartTitle | undefined =>
   title && { ...title, body: title.body ?? { rotation: 0 } };
 
-const BOX: ChartLook = { fill: PAPER, line: THIN };
 const BLACK_BOX: ChartLook = { fill: { type: 'solid', color: { rgb: '000000' } }, line: THIN };
 const NO_BOX: ChartLook = { fill: { type: 'none' }, line: { fill: { type: 'none' } } };
 
@@ -218,8 +251,11 @@ const afterPlotArea = (group: Node): Node | undefined => {
   return group.children.slice(at).find(({ type }) => type === C.Frame);
 };
 
+// Where the inside of the first group of axes is. Files not of Excel's leave it out.
+const innerOf = (group: Node | undefined): Place | undefined => group && placeAt(group.data().skip(2));
+
 // The place of the first group of axes, in parts of the chart, with all their labels.
-function placeOf(group: Node | undefined): Chart['plotArea'] extends { layout?: infer L } | undefined ? L | undefined : never {
+function placeOf(group: Node | undefined): Place | undefined {
   const pos = inside(group, C.Pos)?.data().skip(4);
   if (!pos) return undefined;
   const [
@@ -229,21 +265,41 @@ function placeOf(group: Node | undefined): Chart['plotArea'] extends { layout?: 
   return width > 0 && height > 0 ? { x, y, width, height, xEdge: true, yEdge: true } : undefined;
 }
 
-function readView(node: Node): NonNullable<Chart['view']> {
+// In the middle of each slice of a pie, in degrees.
+function anglesOf(data: ChartData | undefined, first = 0): number[] {
+  const sizes = data?.values.map((value) => (typeof value === 'number' ? Math.abs(value) : 0)) ?? [];
+  const whole = sizes.reduce((sum, size) => sum + size, 0);
+  let before = 0;
+  return whole ? sizes.map((size) => first + (((before += size) - size / 2) / whole) * 360) : [];
+}
+
+// Newer programs always say a height, and which is automatic. Older ones have an automatic one that is as high as wide in perspective.
+const NOT_PIE = 0x10;
+function readView(node: Node, newer: ReadonlyMap<number, number> | undefined): NonNullable<Chart['view']> {
   const reader = node.data(), rotationY = reader.i16(), rotationX = reader.i16(), distance = reader.i16(), height = reader.u16();
   const depth = reader.i16(), flags = reader.skip(2).u16();
+  const isPie = !(flags & NOT_PIE), isTurned = isPie || (flags & 1) !== 0 || newer?.has(PROPERTIES.isPerspective) === true;
+  const isAutomatic = newer ? newer.has(PROPERTIES.automaticHeight) : (flags & 4) !== 0;
+  const own = isPie && height === 100 ? undefined : !isAutomatic ? height : isTurned && !newer ? 100 : undefined;
   return {
-    rotationX, rotationY, ...(flags & 1 ? { perspective: distance * 2 } : { rightAngles: true }),
-    ...(!(flags & 4) && height !== 100 && { height }), ...(depth !== 100 && { depth }),
+    rotationX, rotationY, ...(isTurned ? { perspective: newer?.get(PROPERTIES.perspective) ?? distance } : { rightAngles: true }),
+    ...(own !== undefined && { height: own }), ...(depth !== 100 && { depth }),
   };
 }
 
-function readTable(node: Node): NonNullable<Chart['dataTable']> {
-  const flags = node.data().u16();
+// Its text and its lines are said as those of a legend.
+function readTable(node: Node, needs: TextNeeds): NonNullable<Chart['dataTable']> {
+  const flags = node.data().u16(), legend = inside(node, C.Legend), { font, line } = legend ? readLegend(legend, needs) : {};
   return {
+    ...(font && { font }), ...(line && { line }),
     ...(flags & 1 && { horizontalBorder: true }), ...(flags & 2 && { verticalBorder: true }), ...(flags & 4 && { outline: true }),
     ...(flags & 8 && { keys: true }),
   };
+}
+
+function isOfSeries(text: Node, position: number): boolean {
+  const link = inside(text, C.ObjectLink)?.data();
+  return link?.u16() === POINTS && link.u16() === position;
 }
 
 // Labels are pieces of text of the whole chart; each says of which series and point it is.
@@ -255,7 +311,7 @@ function readLabels(
     const link = inside(text, C.ObjectLink)?.data();
     if (link?.u16() !== POINTS) continue;
     const series = link.u16(), point = link.u16(), label = readLabel(text, needs, format), known = labels.get(series);
-    if (point === 0xffff) {
+    if (point === WHOLE) {
       const { text: _, source: __, layout: ___, ...all } = label;
       labels.set(series, { ...known, ...all });
     } else labels.set(series, { ...known, points: { ...known?.points, [point]: label } });
@@ -263,11 +319,12 @@ function readLabels(
   return labels;
 }
 
-function entriesOf(series: readonly Node[]): Pick<NonNullable<Chart['legend']>, 'entries'> {
+function entriesOf(series: readonly Node[], needs: TextNeeds): Pick<NonNullable<Chart['legend']>, 'entries'> {
   const entries = series.flatMap((node, i) =>
     allInside(node, C.LegendException).flatMap((one) => {
-      const reader = one.data(), at = reader.u16();
-      return reader.u16() & 1 ? [[at === 0xffff ? i : at, { hidden: true }] as const] : [];
+      const reader = one.data(), at = reader.u16(), isHidden = (reader.u16() & 1) !== 0, text = inside(one, C.Text);
+      const font = text && fontOf(text, needs);
+      return isHidden || font ? [[at === WHOLE ? i : at, isHidden ? { hidden: true } : { font: font! }] as const] : [];
     }));
   return entries.length ? { entries: Object.fromEntries(entries) } : {};
 }
@@ -290,16 +347,20 @@ function readPlot(node: Node, id: string, ids: readonly string[], needs: TextNee
     lines[one.data().u16()] = line ? { line } : {};
   });
   const isPie = read.type === 'pie' || read.type === 'doughnut' || read.type === 'ofPie', shape = readShape(whole);
+  const newerOf = (what: keyof typeof PLOT_LOOKS): ChartLook | undefined => newerLook(node, needs.newer, PLOT_LOOKS[what]);
   const isStock = read.type === 'line' && lines[1] && !lines[0];
+  const isFlat = threeD && threeD.data().skip(2).i16() === 90 && threeD.data().skip(4).i16() === 0; // seen from above
   const three = threeD?.data(), gapDepth = three?.skip(10).u16(), isClustered = ((three?.u16() ?? 0) & 2) !== 0;
   return {
     id, ...read, ...(threeD && read.type !== 'surface' && read.type !== 'bubble' && { threeD: true }),
-    ...(threeD && read.type === 'surface' && { threeD: true }), ...(!isPie && { axes: ids }),
+    ...(threeD && read.type === 'surface' && !isFlat && { threeD: true }),
+    ...(read.type === 'surface' && !read.wireframe && !needs.newer && { bands: bandsOf(needs.color) }), ...(!isPie && { axes: ids }),
     ...(read.type === 'bar' && read.grouping === 'standard' && (!threeD || isClustered) && { grouping: 'clustered' as const }),
     ...(threeD && gapDepth !== undefined && gapDepth !== 150 && { gapDepth }),
     ...(varied && { varyColors: true }), ...(shape && { shape }), ...(isStock && { type: 'line' as const }),
-    ...(lines[0] && { dropLines: lines[0] }), ...(lines[1] && { highLowLines: lines[1] }),
-    ...(lines[2] && { seriesLines: lines[2] }),
+    ...(lines[0] && { dropLines: newerOf('dropLines') ?? lines[0] }),
+    ...(lines[1] && { highLowLines: newerOf('highLowLines') ?? lines[1] }),
+    ...(lines[2] && { seriesLines: newerOf('seriesLines') ?? lines[2] }),
     ...(up && {
       upDownBars: {
         gapWidth: up.data().i16(), up: readLook(up, needs, BOX), ...(down && { down: readLook(down, needs, BLACK_BOX) }),
@@ -327,8 +388,9 @@ const PLOTS: Readonly<Record<number, (reader: Reader, node: Node) => Pick<Plot, 
     const position = reader.i16(), percent = reader.i16(), secondSize = reader.i16(), gapWidth = reader.i16();
     const value = reader.f64();
     const custom = inside(node, C.BopPopCustom)?.data(), count = custom?.u16() ?? 0, bits = custom?.bytes(custom.left);
+    // The lowest bit of the last byte is the slice of the others, and the one before it the last point
     const splitPoints = Array.from({ length: Math.max(0, count - 1) }, (_, i) => i).filter((i) =>
-      ((bits?.[i >> 3] ?? 0) >> (i & 7)) & 1);
+      ((bits?.at(-1 - ((count - 1 - i) >> 3)) ?? 0) >> ((count - 1 - i) & 7)) & 1);
     return {
       type: 'ofPie', second, secondSize, gapWidth, splitBy: isAuto ? 'auto' : splitBy ?? 'auto',
       ...(!isAuto && splitBy !== 'custom' && {
@@ -337,8 +399,7 @@ const PLOTS: Readonly<Record<number, (reader: Reader, node: Node) => Pick<Plot, 
     };
   },
   [C.Scatter]: (reader) => {
-    const bubbleScale = reader.left ? reader.u16() : 100, size = reader.left ? reader.u16() : 1;
-    const flags = reader.left ? reader.u16() : 0;
+    const bubbleScale = reader.u16(), size = reader.u16(), flags = reader.u16();
     return flags & 1
       ? {
         type: 'bubble', ...(bubbleScale !== 100 && { bubbleScale }), ...(size === 2 && { sizeRepresents: 'width' as const }),

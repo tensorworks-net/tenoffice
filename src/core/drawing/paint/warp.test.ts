@@ -53,6 +53,12 @@ test('an old text that is not trimmed keeps the room above and below its letters
   expect([box.x, box.y, box.width, box.height].map(Math.round)).toEqual([0, 38, 200, 42]); // the baseline is at 0.8 of a line of 1.2
 });
 
+test('of an old text with a form for every line, each line has its room', () => { // tdf153258: Word trims only what has one form
+  const [first] = boxes(wordArt(['ab', 'ab'], { warp: { preset: 'textDeflateInflate' }, fromWordArt: true }));
+  const [filled] = boxes(wordArt(['ab', 'ab'], { warp: { preset: 'textDeflateInflate' } }));
+  expect(first!.height).toBeLessThan(filled!.height * 0.6);
+});
+
 test('spaces before a text push it aside', () => { // 002438.ppt
   const { x, width } = boxes(wordArt(['  ab'], { warp: { preset: 'textPlain' }, wrap: false }))[0]!;
   expect([x, x + width].map(Math.round)).toEqual([100, 200]);

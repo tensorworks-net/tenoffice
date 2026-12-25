@@ -1,50 +1,27 @@
-// The values of a sheet's cells while calculating: what the document has, and in their place the results of formulas.
-// Columns are lists of blocks, so that reading a range is walking arrays, and empty stretches cost nothing.
-import { MAX_COLUMNS } from '../grid.ts';
+// What belongs to the cells of a sheet while calculating: their values (what the document has, and in their place the
+// results of formulas), the formulas that fill them, and those that use them.
 import type { Value } from './values.ts';
 
-const SHIFT = 8, SIZE = 1 << SHIFT, MASK = SIZE - 1;
+const SHIFT = 6, SIZE = 1 << SHIFT, MASK = SIZE - 1;
 
-// Stands in the cells of a formula that is still to be calculated.
-export const PENDING = Symbol('pending');
-export type Stored = Value | typeof PENDING | undefined;
+// Something for each cell, or for some. Columns are lists of blocks, so that going through a range is walking arrays, a
+// million numbers take no more than eight megabytes, and empty stretches nothing.
+export class Blocks<T> {
+  readonly #columns: ((T | undefined)[] | undefined)[][] = [];
 
-type Block = Stored[];
-
-export class SheetValues {
-  rows = 0;                                // beyond these nothing is stored
-  columns = 0;
-  readonly #columns: (Block | undefined)[][] = [];
-  readonly #versions: number[] = [];
-
-  get(row: number, column: number): Stored {
+  get(row: number, column: number): T | undefined {
     return this.#columns[column]?.[row >> SHIFT]?.[row & MASK];
   }
 
-  set(row: number, column: number, value: Stored): void {
-    while (this.#columns.length <= column) {
-      this.#columns.push([]);
-      this.#versions.push(0);
-    }
-    const blocks = this.#columns[column]!;
-    const index = row >> SHIFT;
+  set(row: number, column: number, value: T | undefined): void {
+    while (this.#columns.length <= column) this.#columns.push([]);
+    const blocks = this.#columns[column]!, index = row >> SHIFT;
     while (blocks.length <= index) blocks.push(undefined);
-    const block = (blocks[index] ??= new Array<Stored>(SIZE).fill(undefined));
-    block[row & MASK] = value;
-    this.#versions[column]!++;
-    if (row >= this.rows) this.rows = row + 1;
-    if (column >= this.columns) this.columns = column + 1;
+    (blocks[index] ??= new Array<T | undefined>(SIZE))[row & MASK] = value;
   }
 
-  // Changes with every value stored in these columns.
-  version(left: number, right: number): number {
-    let sum = 0;
-    for (let column = left; column <= right && column < this.#versions.length; column++) sum += this.#versions[column]!;
-    return sum;
-  }
-
-  // What is stored in a range, column by column, until `visit` says to stop.
-  each(top: number, left: number, bottom: number, right: number, visit: (value: Value | typeof PENDING, row: number, column: number) => boolean | void): void {
+  // What there is in a range, column by column, until `visit` says to stop.
+  each(top: number, left: number, bottom: number, right: number, visit: (value: T, row: number, column: number) => boolean | void): void {
     const lastColumn = Math.min(right, this.#columns.length - 1);
     for (let column = left; column <= lastColumn; column++) {
       const blocks = this.#columns[column]!;
@@ -61,7 +38,38 @@ export class SheetValues {
       }
     }
   }
+
+  // All there is, row by row.
+  *[Symbol.iterator](): Generator<T> {
+    const height = this.#columns.reduce((most, blocks) => Math.max(most, blocks.length), 0);
+    for (let index = 0; index < height; index++) {
+      const across = this.#columns.flatMap((blocks) => blocks[index] ? [blocks[index]!] : []);
+      if (across.length) for (let i = 0; i < SIZE; i++) for (const block of across) if (block[i] !== undefined) yield block[i]!;
+    }
+  }
 }
 
-// A cell's position in its sheet as one number, in the order of reading.
-export const cellKey = (row: number, column: number): number => row * MAX_COLUMNS + column;
+// Stands in the cells of a formula that is still to be calculated.
+export const PENDING = Symbol('pending');
+export type Stored = Value | typeof PENDING | undefined;
+
+export class SheetValues extends Blocks<Value | typeof PENDING> {
+  rows = 0;                                // beyond these nothing is stored
+  columns = 0;
+  readonly #versions: number[] = [];
+
+  override set(row: number, column: number, value: Stored): void {
+    super.set(row, column, value);
+    while (this.#versions.length <= column) this.#versions.push(0);
+    this.#versions[column]!++;
+    if (row >= this.rows) this.rows = row + 1;
+    if (column >= this.columns) this.columns = column + 1;
+  }
+
+  // Changes with every value stored in these columns.
+  version(left: number, right: number): number {
+    let sum = 0;
+    for (let column = left; column <= right && column < this.#versions.length; column++) sum += this.#versions[column]!;
+    return sum;
+  }
+}

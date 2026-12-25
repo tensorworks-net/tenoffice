@@ -7,7 +7,8 @@ import type { CellRange } from '../grid.ts';
 import type { ConditionalFormat, Scalar, Sheet, Validation, Workbook } from '../model.ts';
 import { listOf } from '../create.ts';
 import { bounds, intersection, parseRanges, rangesName } from '../refs.ts';
-import { cutConditions, joined, rebased, setRanges } from './attached.ts';
+import { cutConditions, rebased, setRanges } from './attached.ts';
+import { joined } from './ranges.ts';
 import { readFormula } from './formulas.ts';
 import {
   isIn, nothing, selected, usedPart, type EditContext, type Place, type SheetCommand, type SheetSelection,

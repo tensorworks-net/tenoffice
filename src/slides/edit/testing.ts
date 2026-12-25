@@ -19,6 +19,7 @@ import { createPresentation } from '../create.ts';
 import type { Presentation, Slide } from '../model.ts';
 import { fitting, type SlideEnvironment } from '../layout/index.ts';
 import { pasteHtml, pasteHtmlIntoText } from './clipboard/index.ts';
+import { EFFECTS } from './effects/index.ts';
 import * as slides from './index.ts';
 
 // ---- presentations ----
@@ -117,6 +118,8 @@ const by = (roll: Dice): readonly [number, number] => [roll(200) - 100, roll(200
 const onText = (command: (document: Presentation, selection: TextSelection, roll: Dice) => Edit<unknown>): Random => (document, roll) => { const at = textAt(document, roll); return at && command(document, at, roll); };
 const onCells = (command: (document: Presentation, selection: drawing.CellSelection, roll: Dice) => Edit<unknown>): Random => (document, roll) => { const at = cells(document, roll); return at && command(document, at, roll); };
 const onDrawings = (command: (document: Presentation, selection: DrawingSelection, roll: Dice, options: drawing.LookOptions) => Edit<unknown> | undefined, fits?: (own: Drawing) => boolean): Random => (document, roll, presets) => command(document, chosen(document, roll, fits), roll, slides.onSlides(document, presets));
+const randomEffect = (roll: Dice): slides.Effect => pick(roll, Object.values<slides.Effect>(pick(roll, Object.values(EFFECTS))));
+const randomPieces = (roll: Dice): slides.Pieces => ({ by: pick(roll, Object.values(slides.PIECES).flat()), level: 1 + roll(3), backwards: roll(3) === 0, ...(!roll(3) && { after: roll(3) }), ...(!roll(3) && { background: roll(2) === 0 }) });
 const onAnimations = (command: (document: Presentation, selection: slides.AnimationSelection, roll: Dice) => Edit<unknown>): Random => (document, roll) => {
   const animated = document.slides.flatMap((_, i) => slides.animationsOf(document, ['slides', i])[0] ? [i] : []);
   return animated.length ? command(document, { animations: some(roll, slides.animationsOf(document, ['slides', pick(roll, animated)])) }, roll) : undefined;
@@ -280,12 +283,13 @@ export const COMMANDS: Readonly<Record<string, Random>> = {
   setPlaceholders: (document, roll) => slides.setPlaceholders(document, undefined, { layout: anyLayout(document, roll) }, pick(roll, ['title', 'footer']), roll(2) === 0),
 
   // Animations and comments
-  addAnimation: onDrawings((document, selection, roll) => slides.addAnimation(document, selection, { name: pick(roll, ['fade', 'fly', 'wipe']), trigger: pick(roll, ['click', 'with', 'after']), paragraphs: roll(2) === 0 })),
-  clickedAnimation: onDrawings((document, { drawings: [clicked, ...drawings] }) => (drawings.length ? slides.addAnimation(document, { drawings }, { name: 'zoom', clicked: clicked! }) : undefined)),
+  addAnimation: onDrawings((document, selection, roll) => slides.addAnimation(document, selection, { effect: randomEffect(roll), trigger: pick(roll, ['click', 'with', 'after']), ...(roll(2) && { pieces: randomPieces(roll) }), ...(!roll(4) && { letters: { by: pick(roll, ['word', 'letter']), delay: { share: 0.1 } } }) })),
+  clickedAnimation: onDrawings((document, { drawings: [clicked, ...drawings] }) => (drawings.length ? slides.addAnimation(document, { drawings }, { effect: EFFECTS.entrance.zoom, clicked: clicked! }) : undefined)),
   paintAnimations: onDrawings((document, { drawings: [from, ...drawings] }) => from && slides.paintAnimations(document, from, { drawings })),
   removeAnimations: onAnimations((document, at) => slides.removeAnimations(document, at)),
   moveAnimations: onAnimations((document, at, roll) => slides.moveAnimations(document, at, roll(5))),
-  setAnimations: onAnimations((document, at, roll) => slides.setAnimations(document, at, pick(roll, [{ duration: 1 + roll(3) }, { delay: roll(3) }, { trigger: 'after' }]))),
+  setAnimations: onAnimations((document, at, roll) => slides.setAnimations(document, at, pick(roll, [{ duration: 1 + roll(3) }, { delay: roll(3) }, { trigger: 'after' }, { effect: randomEffect(roll) }, { afterwards: pick(roll, ['hide', 'hideAtClick', 'nothing', { color: { rgb: 'FF0000' } }]) }, { smooth: { start: 0.3 }, andBack: roll(2) === 0 }, { letters: roll(2) ? null : { by: 'word', delay: 0.1 } }]))),
+  setPieces: onAnimations((document, at, roll) => slides.setPieces(document, at, roll(4) ? randomPieces(roll) : null)),
   addComment: (document, roll) => { const { drawings: [first] } = chosen(document, roll); return first?.path[0] === 'slides' ? slides.addComment(document, first, { author: { name: pick(roll, ['Ann', 'Bob']) }, text: 'c', date: new Date(0) }) : undefined; },
   replyToComment: onComments((document, at) => slides.replyToComment(document, at, { author: { name: 'Bob' }, text: 'r', date: new Date(0) })),
   resolveComment: onComments((document, at) => slides.resolveComment(document, at)),
@@ -308,8 +312,10 @@ export const COMMANDS: Readonly<Record<string, Random>> = {
   pasteIntoText: onText((document, at, roll) => pasteHtmlIntoText(document, at, pick(roll, HTML))),
 };
 
-export function randomEdit(document: Presentation, roll: Dice, environment?: SlideEnvironment): { readonly name: string; readonly edit: Edit<unknown> } | undefined {
-  const name = pick(roll, Object.keys(COMMANDS));
+// One of all commands there are, or of those named.
+export const COMMAND_NAMES = Object.keys(COMMANDS);
+export function randomEdit(document: Presentation, roll: Dice, environment?: SlideEnvironment, among = COMMAND_NAMES): { readonly name: string; readonly edit: Edit<unknown> } | undefined {
+  const name = pick(roll, among);
   if (!document.slides.length) return { name: 'addSlide', edit: slides.addSlide(document, slides.selectSlides()) };
   const edit = COMMANDS[name]!(document, roll, environment?.presets);
   return edit && { name, edit: slides.settled(document, edit, environment && fitting(environment)) };

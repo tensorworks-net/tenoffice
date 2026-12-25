@@ -53,7 +53,17 @@ const textOf = (element: XmlElement | undefined): string => (element ? textConte
 const DEEPEST = 200;
 
 export function fromMathML(math: XmlElement): XmlElement {
-  return xml('m:oMath', null, joined(row([...elements(math)], 0)));
+  return xml('m:oMath', null, joined(row([...elements(styled(math))], 0)));
+}
+
+// What is said of the letters of a style goes for all in it that do not say it themselves. LibreOffice writes bold so.
+function styled(element: XmlElement, variant?: string, depth = 0): XmlElement {
+  const own = element.attributes['mathvariant'] ?? variant;
+  if (depth > DEEPEST) return element;
+  const children = element.children.map((node) => (typeof node === 'object' && 'name' in node ? styled(node, own, depth + 1) : node));
+  const isSame = children.every((node, i) => node === element.children[i]);
+  return isSame && own === element.attributes['mathvariant'] ? element
+    : { ...element, children, ...(own !== undefined && { attributes: { ...element.attributes, mathvariant: own } }) };
 }
 
 function run(text: string, variant?: string, plain = false): XmlElement[] {
@@ -237,10 +247,8 @@ function rowOf(parent: XmlElement | undefined, depth: number): XmlElement[] {
   return depth > DEEPEST ? [] : [...elements(parent)].flatMap((element) => (element.name.endsWith('Pr') ? [] : back(element, depth + 1)));
 }
 // One element, as arguments have to be.
-function whole(parent: XmlElement | undefined, depth: number): XmlElement {
-  const inner = rowOf(parent, depth);
-  return inner.length === 1 ? inner[0]! : math('mrow', null, inner);
-}
+const oneOf = (inner: XmlElement[]): XmlElement => (inner.length === 1 ? inner[0]! : math('mrow', null, inner));
+const whole = (parent: XmlElement | undefined, depth: number): XmlElement => oneOf(rowOf(parent, depth));
 
 const BACK_ACCENTS: Readonly<Record<string, string>> = { '\u0302': '^', '\u0303': '~', '\u0305': '\u00af', '\u0307': '\u02d9', '\u0308': '\u00a8', '\u030c': '\u02c7', '\u0301': '\u00b4', '\u0300': '`', '\u0306': '\u02d8', '\u20d7': '\u2192', '\u20d6': '\u2190', '\u030a': '\u02da' };
 
@@ -254,7 +262,10 @@ function back(element: XmlElement, depth: number): XmlElement[] {
       if (type === 'lin') return [at('num'), operator('/'), at('den')];
       return [math('mfrac', { linethickness: type === 'noBar' ? '0' : undefined, bevelled: type === 'skw' ? 'true' : undefined }, at('num'), at('den'))];
     }
-    case 'm:rad': return isOn(props, 'degHide') || !rowOf(of('deg'), depth).length ? [math('msqrt', null, e())] : [math('mroot', null, e(), at('deg'))];
+    case 'm:rad': {
+      const degree = isOn(props, 'degHide') ? [] : rowOf(of('deg'), depth); // once: each level asks for all below it
+      return degree.length ? [math('mroot', null, e(), oneOf(degree))] : [math('msqrt', null, e())];
+    }
     case 'm:sSup': return [math('msup', null, e(), at('sup'))];
     case 'm:sSub': return [math('msub', null, e(), at('sub'))];
     case 'm:sSubSup': return [math('msubsup', null, e(), at('sub'), at('sup'))];

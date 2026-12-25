@@ -39,6 +39,15 @@ test('an answer to a comment of the older kind is of that kind', () => {
   expect(Object.keys(other.commentAuthors!)).toHaveLength(2);
 });
 
+test('a thread of the older kind becomes one of the newer when it is settled, for only that can say so', () => {
+  const comments = [{ id: '0.1', author: '0', text: richText('x') }, { id: '0.2', author: '0', text: richText('other') }, { id: '0.3', author: '0', text: richText('y'), parent: '0.1' }];
+  const document: Presentation = { ...blank, commentAuthors: { 0: ann }, slides: [{ ...blank.slides[0]!, comments }] }, settled = after(document, resolveComment(document, at(2)));
+  const [first, second, third] = settled.slides[0]!.comments!;
+  expect([first!.resolved, second, third!.parent]).toEqual([true, comments[1], first!.id]);
+  expect([first!.id, first!.author, third!.id].every((id) => id.startsWith('{'))).toBe(true);
+  expect(settled.commentAuthors![first!.author]!.name).toBe('Ann Lee');
+});
+
 test('transitions change in part, and another type begins anew', () => {
   const slide = selectSlides(0), pushed = after(blank, setTransition(blank, slide, { type: 'push', options: { dir: 'l' }, duration: 1 }));
   expect(setTransition(pushed, slide, { duration: 2 }).ops).toEqual([{ path: ['slides', 0, 'transition', 'duration'], set: 2 }]);

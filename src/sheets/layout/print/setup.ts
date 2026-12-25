@@ -29,7 +29,8 @@ const LETTER = 1, A4 = 9;
 // The paper of a sheet that names none is up to the printer. We go by the country.
 const usualPaper = (locale: string | undefined): number => (/-(?:US|CA|MX|PH|CO|VE|CL)\b/i.test(locale ?? '') ? LETTER : A4);
 
-const USUAL_MARGINS = { left: 54, right: 54, top: 72, bottom: 72, header: 36, footer: 36 }; // what Excel has had since its first files, not those of a new sheet
+// What Excel has had since its first files, not those of a new sheet.
+const USUAL_MARGINS = { left: 54, right: 54, top: 72, bottom: 72, header: 36, footer: 36 };
 
 export interface PageSize {
   readonly width: number;

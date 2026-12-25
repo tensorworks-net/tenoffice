@@ -5,6 +5,7 @@ import { parseArea, parseCell, parseRange, sameName } from '../../refs.ts';
 import { writeFormula as fileFormula } from '../../xlsx/formula.ts';
 import type { Writer } from '../../../core/ole/biff/bytes.ts';
 import { LinkRegistry, type LinkName, type OuterBook } from '../../biff/links.ts';
+import { placeOf } from '../../biff/pivot-names.ts';
 import type { Tokens, WriteFormulaOptions } from '../../biff/formula/write.ts';
 import { errorCode } from '../../../core/ole/biff/values.ts';
 import { BUILTIN_NAMES } from '../names.ts';
@@ -37,7 +38,13 @@ export class LinkTable {
       if (at < 0) own.push({ name: FILTER_NAME, sheet: id, hidden: true, formula });
       else if (formula) own[at] = { ...own[at]!, formula };
     }
-    this.#registry = new LinkRegistry({ biff: 8, sheets, names: own, externals });
+    this.#registry = new LinkRegistry({
+      biff: 8, sheets, names: own, externals,
+      special(name) {
+        const field = placeOf(name);
+        return field === undefined ? undefined : { field };
+      },
+    });
   }
 
   // A formula of a sheet, or undefined if this format has no way to say it.

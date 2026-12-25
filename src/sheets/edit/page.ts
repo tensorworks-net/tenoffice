@@ -7,7 +7,7 @@ import { MAX_COLUMNS, MAX_ROWS, type CellRange } from '../grid.ts';
 import { printAreas, printTitles } from '../layout/print/setup.ts';
 import type { PageSetup, Sheet, SheetView, Workbook } from '../model.ts';
 import { areaName, areaOf, sameName } from '../refs.ts';
-import { joined } from './attached.ts';
+import { joined } from './ranges.ts';
 import { stretches, wholeLines, type Lines } from './lines.ts';
 import { nothing, selected, type SheetCommand, type SheetSelection } from './selection.ts';
 

@@ -14,10 +14,10 @@ export const iconSize = (look: Look): number => look.font.size * 1.2;
 
 export function paintIcon({ set, icon }: { readonly set: string; readonly icon: number }, box: Rect, look: Look, looks: Looks, alone: boolean): Scene {
   const size = Math.min(iconSize(look), box.height - PIXEL), { horizontal, vertical } = look;
-  const spare = box.width - size - 2 * looks.padding;
+  const spare = box.width - size - 2 * look.room.before;
   const across = alone && horizontal === 'center' ? spare / 2 : alone && horizontal === 'right' ? spare : 0;
   const y = vertical === 'top' ? PIXEL : vertical === 'center' ? (box.height - size) / 2 : box.height - size - PIXEL;
-  return iconScene(set, icon, box.x + looks.padding + across, box.y + y, size);
+  return iconScene(set, icon, box.x + look.room.before + across, box.y + y, size);
 }
 
 const lighter = ([r, g, b]: Rgba, by: number): Rgba => [r + (255 - r) * by, g + (255 - g) * by, b + (255 - b) * by, 1];
@@ -35,7 +35,8 @@ export function paintBar({ from, to, axis, negative, reversed, rule }: Bar, cell
     const start = negative !== reversed && axis !== undefined ? x + width : reversed ? x + width : x, end = start === x ? x + width : x;
     items.push({
       type: 'path', path: rectPath(bar),
-      fill: rule.gradient === false ? solid(color) : { type: 'linear', from: [start, 0], to: [end, 0], stops: [{ at: 0, color }, { at: 1, color: lighter(color, 0.9) }] },
+      fill: rule.gradient === false ? solid(color)
+        : { type: 'linear', from: [start, 0], to: [end, 0], stops: [{ at: 0, color }, { at: 1, color: lighter(color, 0.9) }] },
     });
     const inner = { x: x + PIXEL / 2, y: box.y + PIXEL / 2, width: Math.max(0, width - PIXEL), height: box.height - PIXEL };
     if (border) items.push({ type: 'path', path: rectPath(inner), stroke: { paint: solid(border), width: PIXEL } });
@@ -60,7 +61,10 @@ export function paintCommentMark({ x, y, width }: Rect, threaded: boolean, rtl: 
   return [filled(polygon([inner, y], [corner, y], [corner, y + size], [(inner + corner) / 2, y + size * 0.6], [inner, y + size * 0.6]), THREAD)];
 }
 
-export const paintMistakeMark = ({ x, y }: Rect): Scene => [filled(polygon([x, y], [x + 5 * PIXEL, y], [x, y + 5 * PIXEL]), MISTAKE)];
+export function paintMistakeMark({ x, y, width }: Rect, rtl: boolean): Scene {
+  const corner = rtl ? x + width - PIXEL : x, inner = corner + (rtl ? -5 : 5) * PIXEL;
+  return [filled(polygon([corner, y], [inner, y], [corner, y + 5 * PIXEL]), MISTAKE)];
+}
 
 // ---- buttons ----
 
@@ -81,7 +85,10 @@ export function paintFilterButton(cell: Rect, { filtered, sorted }: FilterState,
   const at = (x: number, y: number) => [box.x + x * unit, box.y + y * unit] as const;
   const items: Item[] = [framed(box, FACE, EDGE, unit)];
   const left = sorted ? 6 : 3;
-  if (filtered) items.push(filled(polygon(at(left, 4), at(left + 9, 4), at(left + 5.5, 8.5), at(left + 5.5, 12.5), at(left + 3.5, 11.5), at(left + 3.5, 8.5)), SIGN));
+  if (filtered) {
+    const funnel = [at(left, 4), at(left + 9, 4), at(left + 5.5, 8.5), at(left + 5.5, 12.5), at(left + 3.5, 11.5), at(left + 3.5, 8.5)];
+    items.push(filled(polygon(...funnel), SIGN));
+  }
   else items.push(filled(polygon(at(left + (sorted ? 2 : 1.5), 6.5), at(left + 8.5, 6.5), at(left + 5, 10.5)), SIGN));
   if (sorted) {
     const [tip, tail] = sorted === 'ascending' ? [4, 12] : [12, 4], back = sorted === 'ascending' ? 2 : -2;

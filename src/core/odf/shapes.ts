@@ -3,6 +3,7 @@
 import { flatten } from '../drawing/geometry/path.ts';
 import type { Connector, Drawing, Frame, Geometry, Group, ImageChange, ImageFill, MediaPlayback, ObjectFrame, Picture, Shape, TextBody } from '../drawing/model.ts';
 import { entryOf, setEntry } from '../entries.ts';
+import { isNowhere, pointBounds } from '../paint/bounds.ts';
 import type { PathData } from '../paint/scene.ts';
 import { child, elements, serialize, textContent, type XmlElement } from '../package/xml.ts';
 import type { Hyperlink } from '../text/properties.ts';
@@ -106,11 +107,10 @@ const HUNDREDTH = 72 / 2540; // of a millimeter, in points
 function connector(element: XmlElement): Outline {
   const { attributes } = element, type = attributes['draw:type'] ?? 'standard';
   const ends = defined<Connector>({ start: glue(attributes, 'start'), end: glue(attributes, 'end') });
-  const path = type === 'line' ? [] : parsePath(attributes['svg:d']);
-  if (path.length < 3) return { ...line(attributes), geometry: { preset: 'straightConnector1' }, connector: ends, isLine: true };
-  const scaled = path.map(([letter, ...at]) => [letter, ...at.map((of) => of * HUNDREDTH)]) as unknown as PathData;
-  const points = flatten(scaled).flatMap((part) => part.points), [x, y] = [Math.min(...points.map((at) => at[0])), Math.min(...points.map((at) => at[1]))];
-  const frame = { x: round(x), y: round(y), width: round(Math.max(...points.map((at) => at[0])) - x), height: round(Math.max(...points.map((at) => at[1])) - y) };
+  const path = type === 'line' ? [] : parsePath(attributes['svg:d']), scaled = path.map(([letter, ...at]) => [letter, ...at.map((of) => of * HUNDREDTH)]) as unknown as PathData;
+  const box = pointBounds(flatten(scaled).flatMap((part) => part.points)), { x, y, width, height } = box;
+  if (isNowhere(box) || (path.length < 3 && path.every(([letter]) => letter !== 'C' && letter !== 'Q'))) return { ...line(attributes), geometry: { preset: 'straightConnector1' }, connector: ends, isLine: true };
+  const frame = { x: round(x), y: round(y), width: round(width), height: round(height) };
   return { ...known(path, frame, type), connector: ends, isLine: true };
 }
 

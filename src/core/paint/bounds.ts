@@ -29,10 +29,11 @@ export const intersects = (a: Rect, b: Rect): boolean =>
 export function transformRect(matrix: Matrix, rect: Rect): Rect {
   if (isNowhere(rect)) return NOWHERE;
   const { x, y, width, height } = rect;
-  return around([transformPoint(matrix, x, y), transformPoint(matrix, x + width, y), transformPoint(matrix, x, y + height), transformPoint(matrix, x + width, y + height)]);
+  return pointBounds([transformPoint(matrix, x, y), transformPoint(matrix, x + width, y), transformPoint(matrix, x, y + height), transformPoint(matrix, x + width, y + height)]);
 }
 
-function around(points: Iterable<readonly [number, number]>): Rect {
+// Around points, as many as there may be.
+export function pointBounds(points: Iterable<readonly [number, number]>): Rect {
   let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
   for (const [x, y] of points) {
     if (x < left) left = x;
@@ -44,7 +45,7 @@ function around(points: Iterable<readonly [number, number]>): Rect {
 }
 
 // Of the points and control points, which is around the curve or a little more.
-export const pathBounds = (path: PathData): Rect => around(points(path));
+export const pathBounds = (path: PathData): Rect => pointBounds(points(path));
 
 function* points(path: PathData): Generator<[number, number]> {
   for (const command of path) {

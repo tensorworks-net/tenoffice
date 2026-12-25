@@ -74,7 +74,7 @@ export function explicit(drawing: Drawing, sheet: Sheet, below?: Styles): Drawin
 function tableTexts(drawing: TableFrame, sheet: Sheet, below: Styles = []): TableFrame {
   const { table } = drawing, tableStyle = (id: string) => entryOf(sheet.presentation.tableStyles, id);
   const rows = table.rows.map((row, r) => ({ ...row, cells: row.cells.map((cell, c) => {
-    const styles = stylesOf(drawing, sheet, cellText(table, r, c, { tableStyle }));
+    const styles = stylesOf(drawing, sheet, cellText(table, r, c, { tableStyle }), { row: r, column: c });
     const own = (props: CharacterProps, level: number): CharacterProps => {
       const all = cascadeCharacter(styles, level), { font, size, color } = all, said = new Set(Object.keys(all));
       const plain = Object.fromEntries(Object.entries(plainCharacter(all, below, level)).filter(([key]) => !said.has(key)));

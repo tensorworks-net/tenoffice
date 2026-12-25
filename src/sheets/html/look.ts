@@ -12,7 +12,9 @@ type Mutable<T> = { -readonly [K in keyof T]: T[K] };
 // `"0\.00"`, `"\0022$\0022\#\,\#\#0"`, `Percent`: every sign stands behind a \, or as four digits.
 export function numberCode(text: string | undefined): string | undefined {
   if (!text) return undefined;
-  const code = namedCode(unquote(text.replace(/\\([0-9a-f]{4})/gi, (_, digits: string) => String.fromCharCode(Number.parseInt(digits, 16)))).trim());
+  const code = namedCode(
+    unquote(text.replace(/\\([0-9a-f]{4})/gi, (_, digits: string) => String.fromCharCode(Number.parseInt(digits, 16)))).trim(),
+  );
   return /^(?:general|)$/i.test(code) ? undefined : code;
 }
 
@@ -20,12 +22,18 @@ export function numberCode(text: string | undefined): string | undefined {
 
 export function fontOf(styled: Styled): CellFont | undefined {
   const { style } = styled, font: Mutable<CellFont> = {}, lines = decorations(styled);
-  const latin = style['font-family'] ? cssFonts(style['font-family'])[0] : undefined, color = cssColor(style.color), weight = style['font-weight'] ?? '', script = styled.own['vertical-align'];
+  const latin = style['font-family'] ? cssFonts(style['font-family'])[0] : undefined,
+    color = cssColor(style.color),
+    weight = style['font-weight'] ?? '',
+    script = styled.own['vertical-align'];
   if (latin) font.font = { latin };
   if (style['font-size']) font.size = styled.size;
   if (/^bold|^[6-9]\d\d$/.test(weight)) font.bold = true;
   if (/^(?:italic|oblique)/.test(style['font-style'] ?? '')) font.italic = true;
-  if (lines.has('underline')) font.underline = /double/.test(styled.own['text-underline-style'] ?? styled.own['text-decoration-style'] ?? '') ? 'double' : 'single';
+  if (lines.has('underline'))
+    font.underline = /double/.test(styled.own['text-underline-style'] ?? styled.own['text-decoration-style'] ?? '')
+      ? 'double'
+      : 'single';
   if (lines.has('line-through')) font.strike = 'single';
   if (color && !('auto' in color)) font.color = color;
   if (script === 'super' || script === 'sub') font.script = script;
@@ -35,28 +43,65 @@ export function fontOf(styled: Styled): CellFont | undefined {
 // Lines under and through text are not inherited, but drawn along all that is inside.
 function decorations(styled: Styled | undefined): Set<string> {
   const found = new Set<string>();
-  for (let at = styled; at; at = at.parent) for (const line of (at.own['text-decoration-line'] ?? '').split(' ')) if (line) found.add(line);
+  for (let at = styled; at; at = at.parent)
+    for (const line of (at.own['text-decoration-line'] ?? '').split(' ')) if (line) found.add(line);
   return found;
 }
 
 // ---- cells ----
 
 const HORIZONTAL: Readonly<Record<string, CellAlign['horizontal']>> = {
-  left: 'left', start: 'left', right: 'right', end: 'right', center: 'center', middle: 'center', justify: 'justify', char: 'right', 'center-across': 'centerContinuous', fill: 'fill', distributed: 'distributed',
+  'left': 'left',
+  'start': 'left',
+  'right': 'right',
+  'end': 'right',
+  'center': 'center',
+  'middle': 'center',
+  'justify': 'justify',
+  'char': 'right',
+  'center-across': 'centerContinuous',
+  'fill': 'fill',
+  'distributed': 'distributed',
 };
-const VERTICAL: Readonly<Record<string, CellAlign['vertical']>> = { top: 'top', middle: 'center', center: 'center', bottom: 'bottom', justify: 'justify', distributed: 'distributed' };
+const VERTICAL: Readonly<Record<string, CellAlign['vertical']>> = {
+  top: 'top', middle: 'center', center: 'center', bottom: 'bottom', justify: 'justify', distributed: 'distributed',
+};
 const PATTERNS: Readonly<Record<string, string>> = {
-  'gray-50': 'mediumGray', 'gray-75': 'darkGray', 'gray-25': 'lightGray', 'gray-125': 'gray125', 'gray-0625': 'gray0625', 'horz-stripe': 'darkHorizontal', 'vert-stripe': 'darkVertical', 'reverse-diag-stripe': 'darkDown',
-  'diag-stripe': 'darkUp', 'diag-cross': 'darkGrid', 'thick-diag-cross': 'darkTrellis', 'thin-horz-stripe': 'lightHorizontal', 'thin-vert-stripe': 'lightVertical', 'thin-reverse-diag-stripe': 'lightDown',
-  'thin-diag-stripe': 'lightUp', 'thin-horz-cross': 'lightGrid', 'thin-diag-cross': 'lightTrellis',
+  'gray-50': 'mediumGray',
+  'gray-75': 'darkGray',
+  'gray-25': 'lightGray',
+  'gray-125': 'gray125',
+  'gray-0625': 'gray0625',
+  'horz-stripe': 'darkHorizontal',
+  'vert-stripe': 'darkVertical',
+  'reverse-diag-stripe': 'darkDown',
+  'diag-stripe': 'darkUp',
+  'diag-cross': 'darkGrid',
+  'thick-diag-cross': 'darkTrellis',
+  'thin-horz-stripe': 'lightHorizontal',
+  'thin-vert-stripe': 'lightVertical',
+  'thin-reverse-diag-stripe': 'lightDown',
+  'thin-diag-stripe': 'lightUp',
+  'thin-horz-cross': 'lightGrid',
+  'thin-diag-cross': 'lightTrellis',
 };
 
 export function formatOfCell(styled: Styled, hasBreaks: boolean): CellFormat {
-  const { own, style } = styled, number = numberCode(own['mso-number-format'] ?? style['mso-number-format']), font = fontOf(styled), fill = fillOf(styled), borders = bordersOf(own), align = alignOf(style, own, hasBreaks);
+  const { own, style } = styled,
+    number = numberCode(own['mso-number-format'] ?? style['mso-number-format']),
+    font = fontOf(styled),
+    fill = fillOf(styled),
+    borders = bordersOf(own),
+    align = alignOf(style, own, hasBreaks);
   const protection = own['mso-protection'] ?? '';
   return {
-    ...(number !== undefined && { number }), ...(font && { font }), ...(fill && { fill }), ...(borders && { borders }), ...(align && { align }),
-    ...(/unlocked/.test(protection) && { locked: false }), ...(/hidden/.test(protection) && { formulaHidden: true }),
+    ...(number !== undefined && { number }),
+    ...(font && { font }),
+    ...(fill && { fill }),
+    ...(borders && { borders }),
+    ...(align && { align }),
+    ...(/unlocked/.test(protection) && { locked: false }),
+    ...(/hidden/.test(protection) && { formulaHidden: true }),
   };
 }
 
@@ -75,15 +120,33 @@ function fillOf(styled: Styled): CellFill | undefined {
   return undefined;
 }
 
-const LINES: Readonly<Record<string, readonly [CellBorder['style'], CellBorder['style'], CellBorder['style']]>> = { // thin, medium, thick
-  solid: ['thin', 'medium', 'thick'], inset: ['thin', 'medium', 'thick'], outset: ['thin', 'medium', 'thick'], groove: ['thin', 'medium', 'thick'], ridge: ['thin', 'medium', 'thick'],
-  double: ['double', 'double', 'double'], dotted: ['dotted', 'mediumDashed', 'mediumDashed'], dashed: ['dashed', 'mediumDashed', 'mediumDashed'], hairline: ['hair', 'hair', 'hair'],
-  'dot-dash': ['dashDot', 'mediumDashDot', 'mediumDashDot'], 'dot-dot-dash': ['dashDotDot', 'mediumDashDotDot', 'mediumDashDotDot'], 'dot-dash-slanted': ['slantDashDot', 'slantDashDot', 'slantDashDot'],
+const LINES: Readonly<Record<string, readonly [CellBorder['style'], CellBorder['style'], CellBorder['style']]>> = {
+  // thin, medium, thick
+  'solid': ['thin', 'medium', 'thick'],
+  'inset': ['thin', 'medium', 'thick'],
+  'outset': ['thin', 'medium', 'thick'],
+  'groove': ['thin', 'medium', 'thick'],
+  'ridge': ['thin', 'medium', 'thick'],
+  'double': ['double', 'double', 'double'],
+  'dotted': ['dotted', 'mediumDashed', 'mediumDashed'],
+  'dashed': ['dashed', 'mediumDashed', 'mediumDashed'],
+  'hairline': ['hair', 'hair', 'hair'],
+  'dot-dash': ['dashDot', 'mediumDashDot', 'mediumDashDot'],
+  'dot-dot-dash': ['dashDotDot', 'mediumDashDotDot', 'mediumDashDotDot'],
+  'dot-dash-slanted': ['slantDashDot', 'slantDashDot', 'slantDashDot'],
 };
 const NAMED_WIDTHS: Readonly<Record<string, number>> = { thin: 0, medium: 2, thick: 2 };
 
 // Office has half a point for thin, one for medium and one and a half for thick lines; everyone else counts pixels.
-const weightOf = (width: string): number => entryOf(NAMED_WIDTHS, width) ?? (/pt$/.test(width) ? (Number.parseFloat(width) < 1 ? 0 : Number.parseFloat(width) < 1.5 ? 1 : 2) : Math.min(2, Math.max(0, Math.round((cssLength(width) ?? 0.75) / 0.75) - 1)));
+const weightOf = (width: string): number =>
+  entryOf(NAMED_WIDTHS, width) ??
+  (/pt$/.test(width)
+    ? Number.parseFloat(width) < 1
+      ? 0
+      : Number.parseFloat(width) < 1.5
+        ? 1
+        : 2
+    : Math.min(2, Math.max(0, Math.round((cssLength(width) ?? 0.75) / 0.75) - 1)));
 
 function borderOf(width = 'medium', style = 'none', color?: string): CellBorder | undefined {
   const kinds = entryOf(LINES, style.toLowerCase());
@@ -98,15 +161,19 @@ function bordersOf(own: Style): CellBorders | undefined {
     if (border) borders[side] = border;
   }
   for (const [name, flag] of [['mso-diagonal-down', 'diagonalDown'], ['mso-diagonal-up', 'diagonalUp']] as const) {
-    const [width, style, ...color] = (own[name] ?? 'none').split(/\s+/), border = borderOf(width, style, color.join(' ') || undefined);
+    const [width, style, ...color] = (own[name] ?? 'none').split(/\s+/),
+      border = borderOf(width, style, color.join(' ') || undefined);
     if (border) { borders.diagonal = border; borders[flag] = true; }
   }
   return Object.keys(borders).length ? borders : undefined;
 }
 
 function alignOf(style: Style, own: Style, hasBreaks: boolean): CellAlign | undefined {
-  const align: Mutable<CellAlign> = {}, rotation = Number.parseFloat(own['mso-rotate'] ?? ''), indent = Number.parseFloat(own['mso-char-indent-count'] ?? '');
-  const horizontal = entryOf(HORIZONTAL, style['text-align']?.toLowerCase() ?? ''), vertical = entryOf(VERTICAL, own['vertical-align']?.toLowerCase() ?? '');
+  const align: Mutable<CellAlign> = {},
+    rotation = Number.parseFloat(own['mso-rotate'] ?? ''),
+    indent = Number.parseFloat(own['mso-char-indent-count'] ?? '');
+  const horizontal = entryOf(HORIZONTAL, style['text-align']?.toLowerCase() ?? ''),
+    vertical = entryOf(VERTICAL, own['vertical-align']?.toLowerCase() ?? '');
   if (horizontal) align.horizontal = horizontal;
   if (vertical && vertical !== 'bottom') align.vertical = vertical;
   if (hasBreaks || own['white-space'] === 'normal') align.wrap = true;

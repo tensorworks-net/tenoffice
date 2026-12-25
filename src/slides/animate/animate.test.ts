@@ -236,3 +236,15 @@ test('morph carries a shape from its old place to the new one', () => {
   expect([a, d]).toEqual([0.75, 1]);       // 300 wide on the way from 200 to 400
   expect(a * 500 + e).toBeCloseTo(300);
 });
+
+test('points of a diagram move and change color by themselves, by their own size', () => {
+  const shapes = ['{A}', '{B}'].map((id, i): Shape => ({ ...box, id, frame: { x: 150 * i, y: 0, width: 100, height: 50 } }));
+  const diagram = { type: 'diagram', id: '2', frame: { x: 200, y: 100, width: 250, height: 50 }, parts: {}, shapes } as const satisfies Drawing;
+  const second = { ...target, part: { diagram: '{B}' } }, blue: TimeNode = { type: 'color', duration: 1, fill: 'hold', target: second, attribute: ['fillcolor'], to: { color: { rgb: '0000FF' } } };
+  const fly: TimeNode = { type: 'animate', duration: 1, fill: 'hold', target: second, attribute: ['ppt_x'], keyframes: [{ at: 0, value: '0-#ppt_w/2' }, { at: 1, value: '#ppt_x' }], steps: 'linear' };
+  const { parts } = look(single(appear(0, { target: second }), fly), 1, 0, diagram)!;
+  expect(parts!['{B}']!.x).toBeCloseTo(-450); // from 350–450 to just outside of the slide, and not by the width of the whole
+  const all = withTiming(single(blue), diagram), scene = paintSlideAt(all, all.slides[0]!, 1, 1, environment);
+  const fills = (items: Scene): unknown[] => items.flatMap((item) => (item.type === 'group' ? fills(item.items) : item.type === 'path' && item.fill?.type === 'solid' ? [item.fill.color.slice(0, 3).join()] : []));
+  expect(fills(scene).slice(-2)).toEqual(['255,0,0', '0,0,255']);
+});

@@ -8,5 +8,9 @@ export { readHtml, type HtmlReadOptions } from './read.ts';
 export { writeHtml, type HtmlWriteOptions } from './write.ts';
 
 export const html: Format<Workbook> = {
-  id: 'html', extensions: ['html', 'htm', 'xhtml', 'mht', 'mhtml'], type: 'text/html', read: (data, options) => readHtml(data, options), write: (workbook) => new TextEncoder().encode(writeHtml(workbook)),
+  id: 'html',
+  extensions: ['html', 'htm', 'xhtml', 'mht', 'mhtml'],
+  type: 'text/html',
+  read: (data, options) => readHtml(data, options),
+  write: (workbook) => new TextEncoder().encode(writeHtml(workbook)),
 };

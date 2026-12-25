@@ -44,6 +44,9 @@ export interface TextStyle {
   readonly language?: string;
   readonly offGrid?: boolean;              // not in the units of the paragraph's grid
   readonly emphasis?: string;
+  // All letters take one place in the line: in two lines of small ones, between `brackets` if there are ('()'), or, where
+  // lines run down, beside each other as one that stands upright, `squeezed` to the width of a letter.
+  readonly together?: { readonly lines: true; readonly brackets?: string } | { readonly upright: true; readonly squeezed?: boolean };
   readonly effects?: readonly Effect[] | ((place: Rect) => readonly Effect[]); // a function where they depend on where the text is
   readonly link?: { readonly url?: string; readonly anchor?: string };
 }
@@ -87,6 +90,8 @@ export interface LayoutParagraph {
   readonly wordWrap?: boolean;             // false: words may break anywhere
   readonly wrap?: boolean;                 // false: one line, however long
   readonly eastAsianLineBreak?: boolean;   // default true
+  // Characters that may not start or end a line in text of East Asia, instead of those that usually may not.
+  readonly lineBreakRules?: { readonly notAtStart?: string; readonly notAtEnd?: string } | undefined;
   readonly hangingPunctuation?: boolean;
   readonly compressPunctuation?: boolean;  // full-width punctuation gives up its empty half if a letter more fits into the line for it
   readonly autoSpaceLatin?: boolean;
@@ -109,18 +114,22 @@ export interface LayoutLabel {
   readonly align?: 'start' | 'center' | 'end'; // about the place it starts from
   readonly follow?: 'tab' | 'space' | 'nothing';
   readonly tab?: number;                   // where the text after the tab starts, if not at the indent
+  readonly distance?: number;              // instead of `follow`: the text starts at its indent, or this far behind a label that is too long for that
   readonly width?: number;                 // a picture's
   readonly height?: number;
 }
 
 // Ways in which the applications differ.
 export interface LineCompatibility {
-  // How high a line is, and where multiples of it go. 'word' (default): with the font's line gap, multiples add below.
+  // How high a line is, and where multiples of it go. 'word' (default): with the font's line gap, multiples add below, and
+  // fonts of East Asia have more room. 'writer': the same without that room.
   // 'slides': the same for every font, and multiples move the baseline down. 'cells': as the font says, without its line
-  // gap, which is how LibreOffice does it on slides too.
-  readonly lineHeight?: 'word' | 'slides' | 'cells';
+  // gap, which is how LibreOffice does it on slides too. 'solid': as 'writer', without the line gap.
+  readonly lineHeight?: 'word' | 'writer' | 'solid' | 'slides' | 'cells';
+  readonly fullFirstLine?: boolean;        // multiples of less than one do not make the first line of a paragraph lower
   readonly trailingSpaces?: 'hang' | 'count'; // at the end of a paragraph: outside of its line (default), or part of its width
   readonly breaks?: 'word' | 'unicode';    // after which characters a line may end: see layout/breaks.ts. ODF documents: 'unicode'
+  readonly gapBesideHangul?: boolean;      // `autoSpaceLatin` and `autoSpaceNumbers` are also for Korean: Word unless told otherwise
   readonly shrinkSpaces?: boolean;         // justified lines may squeeze their spaces to take in one more word (Word 2013 on)
   readonly expandBrokenLines?: boolean;    // justify also lines that end in a line break: Word unless told otherwise
   readonly tabsPastMargin?: boolean;       // tab stops beyond the end of the line count: Word up to 2010
@@ -182,9 +191,19 @@ export interface Fragment extends Rect {   // x is from the edge of the text are
   readonly features?: readonly string[];
   readonly upright?: boolean;              // in a line that runs down: each letter is turned back
   readonly letterWidths?: readonly number[]; // how wide each of those is by itself, for centering it
+  readonly parts?: readonly FragmentPart[]; // what is drawn instead of `text`, for letters that stand together
   readonly leader?: { readonly text: string; readonly width: number }; // the dots of a tab, which end where it ends
   readonly bar?: boolean;                  // a bar tab: a line from top to bottom at x
   readonly embed?: Embed;
   readonly image?: string;                 // a label's picture
   readonly scene?: Scene;
+}
+
+// From the fragment's left and its baseline, or in one that is `upright` from the middle of its place.
+export interface FragmentPart {
+  readonly text: string;
+  readonly font: Font;
+  readonly x: number;
+  readonly raise: number;
+  readonly width: number;
 }

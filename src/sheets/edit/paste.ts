@@ -15,14 +15,16 @@ import {
   type Place as FixedPlace,
 } from '../refs.ts';
 import { renameInFormula } from '../shift.ts';
-import { cutConditions, cutLinks, cutOut, joined, rebased, removeComments, removePivots, setRanges, unmerge } from './attached.ts';
+import { cutConditions, cutLinks, rebased, removeComments, removePivots, setRanges, unmerge } from './attached.ts';
 import { countOf, keyOf, piecesOf, translated, wholeOf, type CellClip, type Piece } from './clip.ts';
 import { changedFormat, restyle } from './formats.ts';
+import { cutOut, joined, meeting } from './ranges.ts';
 import {
-  cellWith, contentOf, cutsWhole, heightOf, isIn, MOST, nothing, placesIn, putCells, select, selected, usedPart, widthOf,
-  type CellChange, type Place, type SheetCommand, type SheetSelection,
+  cellWith, contentOf, cutsWhole, heightOf, isCovered, isIn, MOST, nothing, placesIn, putCells, select, selected, usedPart,
+  widthOf, type CellChange, type Place, type SheetCommand, type SheetSelection,
 } from './selection.ts';
 import { followPaste, freeTableName, tablesOf } from './table-cells.ts';
+import { seen } from './visible.ts';
 
 export interface Parts {
   readonly content?: 'formulas' | 'values';
@@ -73,10 +75,11 @@ export interface PasteOptions {
 // if it does not fit in the sheet, would lie over itself, or would change a part of an array formula or get under merged
 // cells.
 export function paste(workbook: Workbook, selection: SheetSelection, clip: CellClip, options: PasteOptions = {}): SheetCommand {
-  const { index, sheet, ranges, active } = selected(workbook, selection), { transpose = false } = options, whole = wholeOf(clip);
+  const { transpose = false } = options, whole = wholeOf(clip);
   const size = transpose ? [countOf(clip.columns), countOf(clip.rows)] as const : [countOf(clip.rows), countOf(clip.columns)] as const;
   if (transpose && whole) return nothing(selection);
-  const parts: Parts = WHAT[options.what ?? 'all'], isOne = size[0] === 1 && size[1] === 1, landing = landingOf(sheet, ranges, size, parts);
+  const parts: Parts = WHAT[options.what ?? 'all'], isOne = size[0] === 1 && size[1] === 1;
+  const { index, sheet, ranges, active } = (isOne ? seen : selected)(workbook, selection), landing = landingOf(sheet, ranges, size, parts);
   if (!landing || landing.areas.some(({ top, left }) => (whole === 'columns' && top > 0) || (whole === 'rows' && left > 0))) {
     return nothing(selection);
   }
@@ -101,7 +104,7 @@ export function paste(workbook: Workbook, selection: SheetSelection, clip: CellC
     },
     (book) => ({ ops: attach(book, index, clip, places, areas, parts, transpose, isOne), selection }),
     (book) => ({ ops: parts.content ? areas.flatMap((area) => followPaste(book, index, area)) : [], selection }));
-  return {
+  return isOne ? result : {
     ops: result.ops,
     selection: select(index, areas, areas.some((area) => isIn(area, active.row, active.column)) ? active : undefined),
   };
@@ -208,16 +211,22 @@ function* pastedCells(
   }
 }
 
-// All places of a piece; of whole rows and columns only those with a cell on either side.
+// All places of a piece; of whole rows and columns only those with a cell on either side, and of one that goes to the end
+// of the sheet those before the last cell there is.
 function* placesOf(
   { range, row: down, column: across }: Piece, from: Sheet, target: Sheet, at: Place, transpose: boolean,
 ): Generator<readonly [number, number]> {
-  const { top, left, bottom, right } = range;
+  const { top, left, bottom, right } = range, rows = at.row + down - top, columns = at.column + across - left;
   if (bottom - top + 1 < MAX_ROWS && right - left + 1 < MAX_COLUMNS) {
-    for (let row = top; row <= bottom; row++) for (let column = left; column <= right; column++) yield [row, column];
+    const here = from.grid.used, there = target.grid.used;
+    const lastRow = bottom < MAX_ROWS - 1 || transpose ? bottom : Math.max(here?.bottom ?? 0, (there?.bottom ?? 0) - rows);
+    const lastColumn = right < MAX_COLUMNS - 1 || transpose ? right : Math.max(here?.right ?? 0, (there?.right ?? 0) - columns);
+    for (let row = top; row <= Math.min(bottom, lastRow); row++) {
+      for (let column = left; column <= Math.min(right, lastColumn); column++) yield [row, column];
+    }
     return;
   }
-  const seen = new Set<number>(), rows = at.row + down - top, columns = at.column + across - left;
+  const seen = new Set<number>();
   if (transpose) return;
   for (const [row, column] of from.grid.cells(range)) {
     seen.add(keyOf(row, column));
@@ -302,7 +311,7 @@ export function attach(
   const all = (range: CellRange): readonly CellRange[] => {
     if (isOne) return translated(clip, range, places[0]!).length ? areas : [];
     const parts = places.flatMap((place) => translated(clip, range, place, transpose));
-    return parts.flatMap((part) => areas.flatMap((area) => intersection(part, area) ?? []));
+    return meeting(parts, areas).flatMap((found, i) => found.map((area) => intersection(parts[i]!, areas[area]!)!));
   };
   const add = (key: keyof Sheet & string, items: (book: Workbook) => readonly unknown[]) => steps.push((sheet, book) => {
     const insert = items(book), at = (sheet[key] as readonly unknown[] | undefined)?.length ?? 0;

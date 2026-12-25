@@ -161,6 +161,18 @@ it('keeps the room for a shape in a line with a picture, and the room around the
   expect(shapes(loose) - shapes(file(box))).toBe(1);
   expect((read(loose).body.blocks[0] as Paragraph).content).toMatchObject([{ embed: { drawing: { type: 'group', frame: { width: 60, height: 40 }, children: [{ frame: { width: 20, height: 20 } }] } } }]);
 });
+it('writes what a theme says of a shape as it is, for the file has no theme', () => {
+  const shape = { type: 'shape', id: 's', frame: { x: 0, y: 0, width: 20, height: 20 }, geometry: { preset: 'star5' }, fill: { type: 'solid', color: { theme: 'accent1' } }, style: { line: { index: 1, color: { theme: 'accent2' } } }, effects: { glow: { radius: 5, color: { theme: 'bg2' } } } };
+  const { theme, settings } = createDocument(), colors = { ...theme.colors, accent1: { rgb: '112233' }, accent2: { rgb: '445566' }, dk2: { rgb: '778899' } };
+  const { content } = trip([paragraph([embed({ type: 'drawing', drawing: shape })])], { theme: { ...theme, colors }, settings: { ...settings, colorMap: { bg2: 'dk2' } } }).body.blocks[0] as Paragraph;
+  expect((content[0]!.embed as InlineDrawing).drawing).toMatchObject({ fill: { color: { rgb: '112233' } }, line: { fill: { color: { rgb: '445566' } } }, effects: { glow: { color: { rgb: '778899' } } } });
+});
+it('keeps what is behind a canvas, and what is newer in the shapes on it', () => {
+  const box = { x: 0, y: 0, width: 60, height: 40 }, effects = { glow: { radius: 5, color: { rgb: 'FFFF00' } } }, background = { fill: { type: 'solid', color: { rgb: 'C0C0C0' } } };
+  const canvas = { type: 'group', id: 'g', frame: box, inner: box, background, children: [{ type: 'shape', id: 's', frame: { x: 10, y: 10, width: 20, height: 20 }, geometry: { preset: 'star5' }, effects }] };
+  const { content } = trip([paragraph([embed({ type: 'drawing', drawing: canvas })])]).body.blocks[0] as Paragraph;
+  expect((content[0]!.embed as InlineDrawing).drawing).toMatchObject({ background, children: [{ geometry: { preset: 'star5' }, effects }] });
+});
 it('writes the line around a picture in the text as a border, and beside it what a border cannot say', () => {
   const picture = (line: object): Uint8Array => write(createDocument(text(paragraph([embed({ type: 'drawing', drawing: { type: 'picture', id: '1', frame: { x: 0, y: 0, width: 20, height: 10 }, image: { type: 'image', media: 'p' }, line } })])), { media }));
   const lineOf = (file: Uint8Array): unknown => ((read(file).body.blocks[0] as Paragraph).content[0]!.embed as InlineDrawing).drawing, black = { width: 1, fill: { type: 'solid', color: { rgb: '000000' } } }, odd = { width: 2, dash: 'sysDot', fill: { type: 'solid', color: { rgb: '123456' } } };
@@ -221,6 +233,16 @@ it('writes notes, with numbers and with marks of their own', () => {
     { text: 'a' }, { embed: { type: 'footnote', content: { blocks: [{ content: [{ embed: { type: 'noteMark' } }, { text: 'first' }] }] } } }, { text: 'b' },
     { embed: { type: 'endnote' } }, { embed: { type: 'footnote', mark: '*', content: { blocks: [{ content: [{ text: 'star' }] }] } } },
   ]);
+});
+it('reads the word after a note as its own mark, or a symbol', () => {
+  const note = (mark: string): Inline => embed({ type: 'footnote', content: text('one'), mark }), marks = (...content: readonly Inline[]): unknown[] => inlines(trip([paragraph(content)])).map(({ embed: made, text: own }) => (made as { mark?: string } | undefined)?.mark ?? own);
+  expect(marks(note('4'), run(' and more'))).toEqual(['4', ' and more']);
+  expect(marks(note(' '), run('more'))).toEqual([' ', 'more']);
+  expect(marks(note(''), run('\uf0b7', { font: { symbol: 'Symbol' } }))).toEqual(['', '\uf0b7']);
+});
+it('writes a note with an empty mark on a character of its own', () => {
+  const note = embed({ type: 'footnote', content: text('one'), mark: '' }), start = embed({ type: 'fieldStart', instruction: 'PAGE' }), end = embed({ type: 'fieldEnd' });
+  expect(inlines(trip([paragraph([note, start, run('7'), end])])).map(({ embed: made, text: own }) => made?.type ?? own)).toEqual(['footnote', 'fieldStart', '7', 'fieldEnd']);
 });
 it('writes fields, in each other too, and links', () => {
   const content = inlines(trip([paragraph([
@@ -306,7 +328,7 @@ it('writes the looks and the color of text that a shape has from its style', () 
   const style = { line: { index: 1, color: { rgb: '112233' } }, fill: { index: 1, color: { rgb: 'AABBCC' } }, effect: { index: 0 }, font: { role: 'minor', color: { theme: 'lt1' } } };
   const drawing = { type: 'shape', id: '1', frame: { x: 0, y: 0, width: 100, height: 50 }, geometry: { preset: 'rect' }, style, text: text(paragraph([run('white'), run('red', { color: { rgb: 'FF0000' } })])) };
   const [made] = inlines(trip([paragraph([embed({ type: 'drawing', drawing, anchor: { x: { relativeTo: 'column' }, y: { relativeTo: 'paragraph' }, wrap: 'square' } })])]));
-  expect(made!.embed).toMatchObject({ drawing: { style, text: { blocks: [{ content: [{ props: { color: { rgb: 'FFFFFF' } } }, { props: { color: { rgb: 'FF0000' } } }] }] } } });
+  expect(made!.embed).toMatchObject({ drawing: { style: { ...style, font: { role: 'minor', color: { rgb: 'FFFFFF' } } }, text: { blocks: [{ content: [{ props: { color: { rgb: 'FFFFFF' } } }, { props: { color: { rgb: 'FF0000' } } }] }] } } });
 });
 it('writes nothing where there can be no shape, and says so', () => {
   const lost: string[] = [], shape = embed({ type: 'drawing', drawing: { type: 'shape', id: '1', frame: { x: 0, y: 0, width: 100, height: 50 }, geometry: { preset: 'rect' } } });
@@ -373,6 +395,32 @@ it('writes the drawings of a header once for each section that has it', () => {
     section: { ...createDocument().section, headers }, headers: { h: text(paragraph([embed({ type: 'drawing', drawing: picture('1'), anchor: { x: { relativeTo: 'column' }, y: { relativeTo: 'paragraph' }, wrap: 'none' } })])) }, media,
   });
   expect(Object.values(made).map(({ blocks }) => (blocks[0] as Extract<Block, { type: 'paragraph' }>).content.length)).toEqual([1, 1]);
+});
+it('writes the plain list of documents that define none, and reads a list without a definition as none', () => {
+  const items = ['One', 'Two'].map((words) => paragraph(words, { list: { id: '7', level: 0 } })), { body, lists, listDefinitions } = trip(items, { lists: {}, listDefinitions: {} });
+  const listsOf = (blocks: readonly Block[]): unknown[] => blocks.map((block) => (block as Paragraph).props.list);
+  expect(listsOf(body.blocks)).toEqual([{ id: '1', level: 0 }, { id: '1', level: 0 }]);
+  expect(listDefinitions[lists['1']!.definition]!.levels[0]).toMatchObject({ format: 'decimal', text: '%1.' });
+  const other = { listDefinitions: { a: { levels: [{ format: 'decimal', text: '%1' }] } }, lists: { 7: { definition: 'gone' }, 8: { definition: 'a' } } } as const;
+  expect(listsOf(trip(items, other).body.blocks)).toEqual([null, null]);
+});
+it('writes the levels of a list that leaves them to a list style', () => {
+  const { lists, listDefinitions } = trip(['a'], {
+    listDefinitions: { a: { levels: [], numberingStyle: 'Mine' }, b: { levels: [{ format: 'upperLetter', text: '%1)' }], styleLink: 'Mine' } }, lists: { 1: { definition: 'a' }, 2: { definition: 'b' } },
+    styles: { Mine: { type: 'list', name: 'Mine', paragraph: { list: { id: '2', level: 0 } } } },
+  });
+  expect(listDefinitions[lists['1']!.definition]!.levels[0]).toMatchObject({ format: 'upperLetter', text: '%1)' });
+});
+it('says when numbers have a format that there is none of', () => {
+  const told: string[] = [], levels = [{ format: 'custom', customFormat: '001, 002, 003, ...', text: '%1.' }] as const;
+  write({ ...createDocument(), listDefinitions: { a: { levels } }, lists: { 1: { definition: 'a' } } }, false, { onWarning: ({ message }) => told.push(message) });
+  expect(told).toEqual(['Numbers in a format of their own cannot be written in this format']);
+});
+it('writes the sides of paragraphs that only their style turns right to left', () => {
+  const styles = { ...createDocument().styles, Rtl: { type: 'paragraph', name: 'Rtl', paragraph: { rtl: true } }, More: { type: 'paragraph', name: 'More', basedOn: 'Rtl', paragraph: { indentStart: 20 } } } as const;
+  const { body, styles: made } = trip([paragraph('a', { style: 'More', align: 'end' }), paragraph('b', { style: 'Rtl', indentEnd: 10 })], { styles });
+  expect(made['More']!.paragraph).toEqual({ indentStart: 20 });
+  expect(body.blocks.map((block) => (block as Paragraph).props)).toEqual([{ style: 'More', align: 'end' }, { style: 'Rtl', indentEnd: 10 }]);
 });
 it('writes that a paragraph is in no list, whichever way it is said', () => {
   const { body } = trip([paragraph('a', { list: null }), paragraph('b', { list: NO_LIST })]);
@@ -520,6 +568,22 @@ it('writes rows with margins of their own where the others are', () => {
   const cells = [cell('a'), cell('b'), cell('c')], exceptions = { cellMargins: { start: 3.5, end: 3.5 } };
   const { columns, rows } = trip([table([cells, cells], { rows: [{ props: {}, cells }, { props: { exceptions }, cells }] })]).body.blocks[0] as unknown as Table;
   expect([columns, rows[1]!.props.exceptions]).toEqual([[100, 50, 200], exceptions]);
+});
+it('writes what a row says of some sides beside what the table says of the others', () => {
+  const { props } = trip([table([[cell('a')]], { props: { cellMargins: { start: 0, end: 0 } }, rows: [{ props: { exceptions: { cellMargins: { top: 1, bottom: 1 } } }, cells: [cell('a')] }] })]).body.blocks[0] as unknown as Table;
+  expect(props.cellMargins).toEqual({ top: 1, bottom: 1, start: 0, end: 0 });
+});
+it('writes the lines of a style with those that a table, or another style, says of some sides', () => {
+  const none = { style: 'none', width: 0 } as const, styles = {
+    ...createDocument().styles, Grid: { type: 'table', name: 'Grid', custom: true, table: { borders: { top: RED, insideVertical: RED } } }, More: { type: 'table', name: 'More', custom: true, basedOn: 'Grid', table: { borders: { top: none } } },
+  } as const;
+  const made = trip([table([[cell('a'), cell('b')]], { props: { style: 'Grid', borders: { bottom: none } } })], { styles });
+  expect(tableOf(made).props.borders).toMatchObject({ top: RED, bottom: none, insideVertical: RED });
+  expect(made.styles['More']!.table!.borders).toMatchObject({ top: none, insideVertical: RED });
+});
+it('writes the margins that a style gives to cells, and those of a part of the table', () => {
+  const style = { type: 'table', name: 'Wide', custom: true, table: { cellMargins: { start: 4 } }, cell: { margins: { top: 10 } }, conditions: { firstRow: { cell: { margins: { bottom: 3 } } } } } as const;
+  expect(trip(['a'], { styles: { ...createDocument().styles, Wide: style } }).styles['Wide']).toMatchObject(style);
 });
 it('writes a row without lines below one that has them', () => {
   const none = { style: 'none', width: 0 } as const, borders = { top: none, bottom: none, start: none, end: none, insideHorizontal: none, insideVertical: none };

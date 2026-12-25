@@ -9,7 +9,7 @@ import type { Reader } from '../../../core/ole/biff/bytes.ts';
 import { prefixName, sameName } from '../../refs.ts';
 import { escape } from '../../xlsx/fields.ts';
 import { writeFormula } from '../../xlsx/formula.ts';
-import { NONE, readNullable, readText } from '../fields.ts';
+import { NONE, readNullable, readSheetId, readText } from '../fields.ts';
 import { nameAt } from '../../biff/pivot-names.ts';
 import { RECORD, Records } from '../records.ts';
 
@@ -72,7 +72,9 @@ export class LinkReader {
   #read(records: Records): void {
     const { type } = records;
     if (type === RECORD.BundleSh) {
-      const reader = records.reader().skip(8), id = readNullable(reader);
+      const reader = records.reader().skip(4);
+      readSheetId(reader);
+      const id = readNullable(reader);
       this.#sheets.push({ name: readText(reader), part: this.#file.relationship(this.#part, id)?.target });
     } else if (type === RECORD.Name) this.#names.push(readName(records.reader()));
     else if (type === RECORD.SupSelf) this.#books.push({ kind: 'own' });

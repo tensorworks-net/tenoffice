@@ -14,18 +14,20 @@ export const editPresentation = <S = unknown>(presentation: Presentation, option
   new Editor<Presentation, S>(applyAll(presentation, repair(presentation)), options);
 
 export {
-  addAnimation, animationsOf, lengthOf, moveAnimations, paintAnimations, removeAnimations, setAnimations, type Animation, type AnimationChange, type AnimationSelection, type NewAnimation, type Trigger,
+  addAnimation, animationsOf, moveAnimations, paintAnimations, removeAnimations, setAnimations, setPieces, type Animation, type AnimationChange, type AnimationSelection, type NewAnimation,
 } from './animations.ts';
 export { repair, validate } from './check.ts';
 export { copyDrawings, copySlides, presentationOf, type Clip } from './clip.ts';
 export { addComment, commentText, removeComment, replyToComment, resolveComment, threadOf, type CommentSelection, type NewComment } from './comments.ts';
+export { PIECES, type Pieces, type PiecesBy } from './pieces.ts';
+export { lengthOf, type Trigger } from './timing.ts';
 export { onSlides, ownerOf, selectSlides, sheetAt, slidesIn, TEXT, textOfAll, textsOf, textsOfCells, textsOfDrawings, type SlideSelection, type SlideText } from './context.ts';
 export {
   addLayout, backgroundFrom, duplicateLayout, duplicateMaster, insertPlaceholder, mastersOf, moveLayout, removeLayout, removeMaster, renameLayout, renameMaster, setBackground, setHeaderFooterDefaults, setPlaceholders,
   setTheme, usesOf, type ThemeChange,
 } from './design.ts';
 export { duplicateDrawings, insertDrawing, insertMedia, insertPictureOn, released, removeDrawings } from './drawings.ts';
-export { CLASSES, EFFECTS, type Effect, type EffectClass, type EffectOptions } from './effects.ts';
+export { CLASSES, type Effect, type EffectClass, type EffectOptions, type Way } from './effect.ts';
 export { explicit } from './explicit.ts';
 export { footersOf, setFooters, setNotesFooters, type FooterChange } from './footers.ts';
 export { notesOf, notesPath, openNotes, removeNotes, setNotes } from './notes.ts';

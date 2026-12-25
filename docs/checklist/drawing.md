@@ -20,11 +20,12 @@ One reader for `p:`, `xdr:`, `cdr:`, `dsp:`, `wps:`, `wpg:`, `wpc:` and `pic:`; 
 
 - [x] Names, descriptions, hidden, decorative, locks, placeholders; ids unique in the document and their old numbers in the file
 - [x] Place, size, rotation, mirroring; groups in groups with coordinates of their own
+- [x] Canvases of Word with what is behind them (`wpc:bg`, `wpc:whole`). Where there are only groups, that is a rectangle in the group
 - [x] Preset and custom geometry: adjustments, guides, handles, connection sites, text rectangle, several paths with their own fill and stroke
 - [x] Fills: none, solid, gradient, picture, pattern, that of the group, that of the slide's background
 - [x] Lines: width, dashes (preset and custom), caps, joins, compound, alignment, both ends
 - [x] Effects: outer and inner shadow, glow, soft edges, blur, reflection
-- [~] `a:prstShdw`: read as the plain shadow of its color and distance, and kept
+- [~] `a:prstShdw`, the twenty shadows of old versions (3 files of the corpus): the plain shadow of its color and distance, and written as that
 - [x] `a:fillOverlay`, with its five ways of blending
 - [~] `a:effectDag`: kept, not drawn
 - [x] Style references, theme and color map, theme overrides; what a theme lacks is taken from Office's own
@@ -59,7 +60,7 @@ One reader for `p:`, `xdr:`, `cdr:`, `dsp:`, `wps:`, `wpg:`, `wpc:` and `pic:`; 
 - [x] Links in the theme's color, or in the text's own (`hlinkClr`)
 - [~] Links on hovering over text: kept
 - [~] The paragraph properties inside of a field (`a:fld/a:pPr`), a copy of the paragraph's: left out
-- [~] The body properties of the text in a table's cell (`a:tc/a:txBody/a:bodyPr`): left out, the cell has its own
+- [~] The body properties of the text in a table's cell (`a:tc/a:txBody/a:bodyPr`): left out, the cell has its own. Its list style is in the model and counts
 
 ## Geometry (`geometry/`)
 
@@ -79,17 +80,24 @@ Checked by rendering all presets, at their defaults and with every handle at bot
   two colors, there or there and back, mix light, eased at both ends; three and more mix evenly by their numbers
 - [~] `path="shape"` follows the outline of the shape, by what the standard says: no thumbnail of PowerPoint has one to compare with. With translucent colors, on
   lines and on text it is drawn as rectangles
-- [~] A gradient whose `a:tileRect` is smaller than the shape goes on with its last color; it is not repeated or mirrored (`flip`)
+- [x] A gradient over a part of the shape (`a:tileRect`) is repeated, or mirrored (`flip`)
 - [x] Circular gradients whose focus has a size or is outside of the circle, as ellipses; if a color is translucent, only the middle of the focus counts
 - [x] The 54 patterns, which never turn with the shape. 48 compared with PowerPoint by their density, the bits of a few taken from Word
 - [x] Pictures as fills: stretched with insets, tiled with offset, scale, alignment and mirroring, turning or not
 - [x] Dashes, caps, joins; double, triple and thick-thin lines; lines inside the edge; ends of six forms in nine sizes, scaled as Office does with thin lines
-- [~] A compound line with arrowheads is drawn as a single one
+- [x] Compound lines with arrowheads: the lines end where the head begins
 - [x] Shadows (with scale, skew, anchor; turning with the shape or not), glow, soft edges, blur, reflections, inner shadows (over what is translucent as well, as in PowerPoint, but not over bodies with bevels)
-- [~] The direction in which a reflection fades (`fadeDir`): always downward
+- [-] Another direction for a reflection to fade in than downward (`fadeDir`): in no file, and nothing in PowerPoint's window sets it
 - [x] Groups: fills and effects of the whole, mirrored and turned
-- [~] 3D: isometric and orthographic cameras slant the flat shape; perspective ones are taken for cameras far away; oblique ones look straight at it, unless the file turns them. Bevels are hinted at with light and shade
-- [ ] 3D: extrusion, contours, materials and the light's color
+- [x] 3D (`paint/depth/`), measured in PowerPoint's thumbnails: the 62 cameras, those with a perspective too (what is nearer is larger, letters and pictures
+  included); extrusions in their color, contours, bevels above; materials by how much they shine; the light rigs `threePt`, `twoPt`, `harsh` and `flat` with
+  their direction and turning. For shapes, lines, pictures and text, WordArt too. Old files (`legacy…`) have the slant that new versions of PowerPoint give
+  them, their two lights, and no lines around their bodies
+- [~] The other light rigs count as `threePt`, and `legacyNormal` is a guess: no thumbnail shows them. So are the profiles of bevels but `circle` and `relaxedInset`
+- [~] In a perspective, gradients, widths of lines and effects are those of the nearest plain slant, because a scene's items have one matrix each
+- [~] Hit testing and handles know the face of a body, not its sides
+- [-] Bodies that pierce one another or themselves, shadows of a body on itself, mirrored surroundings: everything is painted as flat pieces from back to front.
+  It would take a painter that knows the depth of each pixel. The bevel at the back (`a:bevelB`) is kept, not drawn
 - [x] Hit testing: honors rotation, cameras, unfilled shapes, groups; bounds and handles for selection
 - [~] `bwMode` is kept; there is no black and white view
 - [x] Numbers that cannot be (sizes below nothing, levels, list starts, colors far out of range) do no harm: `test/drawing.fuzz.ts` paints slides of the
@@ -102,16 +110,24 @@ Checked by rendering all presets, at their defaults and with every handle at bot
 - [x] Text turned by its shape's camera, about the middle of its own lines, WordArt too; or flat in front of it (`a:flatTx`)
 - [x] Vertical text in seven directions; stacked letters with PowerPoint's distances
 - [x] Shrinking on overflow: the scale of the file, or found anew in PowerPoint's steps; shapes that grow with their text
-- [~] `vertOverflow="ellipsis"`: clipped without the dots
-- [~] `spcFirstLastPara`: only for spacing in points
+- [-] The dots of `vertOverflow="ellipsis"`: clipped without them. In the corpus it is charts that say it, whose texts have no box to overflow
+- [x] `spcFirstLastPara`, in points and percent
+- [x] An optional hyphen is seen wherever it stands, as PowerPoint's thumbnails have it (`testOptionalHyphen.pptx`). In Excel's text it is not, about which nothing is known
 - [x] List styles, bullets and numbers that go on or start over
 - [x] The symbol font (`a:sym`) for the characters U+F000 to U+F0FF only
 - [x] Marks at the ends of Hebrew and Arabic runs go along with them, by the run's language
 - [x] Fills of all kinds, outlines and effects on text; gradients begin anew with each line, as in PowerPoint
-- [x] WordArt: all 40 warps, for fonts that come from files. Text along an arch, a circle or a button follows its paragraph's alignment
+- [x] WordArt: all 40 warps, for fonts that come from files. Text along an arch, a circle or a button follows its paragraph's alignment. That of old files (VML
+  and the binary drawings) fills its form with its letters, or with its lines and the room around the letters, as in Word's watermarks
 - [~] WordArt in a font that is not there as a file is drawn as plain text
 - [x] Equations (`a14:m`) in the line and by themselves, set by `core/math/` and shrunk with their text
 - [x] Theme fonts by script (`a:font script="…"`), by the language of the text; if that has no letters of the kind, `core/fonts/` chooses
+
+## Speed
+
+- [x] What has not changed is not painted again: the cells of a table, the members of a group, a diagram's layout. One object of 5,649 in a group moves in 1 to 8 ms
+- [x] Of 23,672 shapes in every sixth presentation half take less than 0.21 ms, and 0.6 % more than 3 ms
+- [~] Beveled or extruded text of several hundred letters takes 40 to 100 ms, very long texts that shrink to fit 30 to 55 ms: more than a frame, each time they change
 
 ## Tables
 
@@ -124,11 +140,14 @@ Checked by rendering all presets, at their defaults and with every handle at bot
 ## VML (`core/ole/vml/`)
 
 - [x] Shapes, groups, lines, polylines, curves, arcs, rounded rectangles, ovals, images; types with formulas, by number or by path
-- [x] Fills (solid, gradients, patterns, pictures), lines with dashes and ends, shadows, text on a path as WordArt
+- [x] Fills (solid, gradients, patterns, pictures), lines with dashes and ends, shadows, text on a path as WordArt; colors that are `none`, and two opacities of a gradient
 - [x] Text boxes with Word's content or with HTML; those that go on in others; insets, direction
 - [x] Embedded and linked objects of Word, read and written
 - [x] Notes and controls of sheets: read here, written by `sheets/xlsx/comments.ts`
-- [~] Polar handles (`v:h polar`) are not read; the adjustments they change are
-- [~] Extrusion, callouts and signature lines: not drawn
+- [x] Handles, sideways and up and down or about a point
+- [~] Those about a point are read from OpenDocument too, but not written there: its angles are in degrees, those of DrawingML in 60,000ths, and all formulas would
+  have to change with them
+- [x] Depth (`o:extrusion`), as that of the binary drawings
+- [~] Callouts (`o:callout`) and signature lines (`o:signatureline`): the shape or the picture is drawn, what it is for is not known
 - [-] `o:gfxdata`, the same drawing as DrawingML, packed: newer files have that beside the VML anyway
 - [-] Writing shapes as VML: Word reads DrawingML since 2010

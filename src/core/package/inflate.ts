@@ -10,10 +10,14 @@
 //   bit 31      set if the code is longer than the index: then the value is where the table for its other bits starts,
 //               and the length how many those are
 import { DamagedError } from '../error.ts';
+import { limit } from '../limits.ts';
 
 export class InflateError extends DamagedError {
   override name = 'InflateError';
 }
+
+// Not damaged, as far as one can tell, but more than it may be.
+export class ExcessError extends InflateError {}
 
 // The values for literals and lengths: a byte is itself, a length has END added to it. As no length is less than 3,
 // there is room for BAD, what is found where no code is.
@@ -23,10 +27,8 @@ const LITERAL_BITS = 10, DISTANCE_BITS = 9, CODE_LENGTH_BITS = 7;
 // The order in which a block gives the lengths of the codes for code lengths.
 export const CODE_LENGTH_ORDER = [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15] as const;
 
-// Deflate cannot do better than 258 bytes for two bits, so a size beyond that is a lie. What is larger than MOST is
-// not a document but an attempt to use up the memory.
+// Deflate cannot do better than 258 bytes for two bits, so a size beyond that is a lie.
 const BEST_RATIO = 1032;
-const MOST = 2 ** 30;
 
 // Matches reach back so far. What is given out in pieces keeps that much of what went before.
 const WINDOW = 2 ** 15, PIECE = 2 ** 16, LONGEST_MATCH = 258;
@@ -34,10 +36,15 @@ const WINDOW = 2 ** 15, PIECE = 2 ** 16, LONGEST_MATCH = 258;
 // Raw deflate data. `size` is what the result is expected to have; a wrong one costs time, not the result.
 export const inflate = (source: Uint8Array, size?: number): Uint8Array<ArrayBuffer> => new Inflater(source, 0, size).run();
 
+// How much so many bytes may come to. Little is never too much, however well it is compressed.
+const PLENTY = 2 ** 26;
+export const mostFrom = (packed: number): number => Math.min(limit('unpacked'), Math.max(PLENTY, packed * limit('ratio')));
+
 export class Inflater {
   at: number; // when it has run: where the compressed data ends
   readonly #source: Uint8Array;
   readonly #size: number | undefined;
+  readonly #most: number;
   #out = new Uint8Array();
   #written = 0;          // of it
   #given = 0;            // what has been in it before
@@ -48,9 +55,11 @@ export class Inflater {
   readonly #literals = new Int32Array(tableSize(LITERAL_BITS, 288));
   readonly #distances = new Int32Array(tableSize(DISTANCE_BITS, 32));
 
-  constructor(source: Uint8Array, at: number, size?: number) {
+  // It may come to `most` bytes: more is an attempt to use up the memory.
+  constructor(source: Uint8Array, at: number, size?: number, most = mostFrom(source.length)) {
     this.#source = source;
     this.#size = size;
+    this.#most = most;
     this.at = at;
   }
 
@@ -59,11 +68,23 @@ export class Inflater {
     return this.#isLast === 1;
   }
 
+  // How many bytes have come out so far.
+  get length(): number {
+    return this.#given + this.#written;
+  }
+
   run(): Uint8Array<ArrayBuffer> {
     const rest = Math.max(0, this.#source.length - this.at);
-    this.#out = new Uint8Array(Math.min(this.#size ?? rest * 4, rest * BEST_RATIO, MOST / 4));
+    this.#out = new Uint8Array(Math.min(this.#size ?? rest * 4, rest * BEST_RATIO, this.#most, 2 ** 28)); // the size may be a lie
     while (!this.#advance(Infinity));
     return this.#written === this.#out.length ? this.#out : this.#out.slice(0, this.#written);
+  }
+
+  // As far as it can be read, and no more than so many bytes.
+  some(most: number): Uint8Array<ArrayBuffer> {
+    this.#out = new Uint8Array(Math.min(most, Math.max(0, this.#source.length - this.at) * BEST_RATIO) + LONGEST_MATCH);
+    try { this.#advance(most); } catch (error) { if (!(error instanceof InflateError)) throw error; }
+    return this.#out.slice(0, Math.min(most, this.#written));
   }
 
   // The same one after the other, so that a large part never is in memory as a whole. A piece is gone when the next is
@@ -76,7 +97,7 @@ export class Inflater {
       if (written > from) yield this.#out.subarray(from, written);
       this.#out.copyWithin(0, written - kept, written);
       this.#given += written - kept;
-      if (this.#given > MOST) throw new InflateError('More than a gigabyte');
+      if (this.#given > this.#most) throw this.#tooMuch();
       this.#written = from = kept;
     }
   }
@@ -131,12 +152,16 @@ export class Inflater {
   // The output, with room for this many bytes in all.
   #room(size: number): Uint8Array<ArrayBuffer> {
     if (size > this.#out.length) {
-      if (size > MOST) throw new InflateError('More than a gigabyte');
-      const larger = new Uint8Array(Math.max(size, this.#out.length * 2, 1024));
+      if (size > this.#most) throw this.#tooMuch();
+      const larger = new Uint8Array(Math.max(size, Math.min(this.#out.length * 2, this.#most), 1024));
       larger.set(this.#out);
       this.#out = larger;
     }
     return this.#out;
+  }
+
+  #tooMuch(): ExcessError {
+    return new ExcessError(`It would unpack to more than ${Math.round(this.#most / 1e6)} MB`);
   }
 
   // From the next whole byte on: the length twice, the second time inverted, then the bytes.
@@ -184,55 +209,58 @@ export class Inflater {
   #decode(until: number): boolean {
     const source = this.#source, literals = this.#literals, distances = this.#distances;
     let out = this.#out, written = this.#written, at = this.at, hold = this.#hold, bits = this.#bits, isEnd = false;
-    while (written < until) {
-      if (bits < 16) { hold |= next16(source, at) << bits; at += 2; bits += 16; }
-      let entry = literals[hold & ((1 << LITERAL_BITS) - 1)]!;
-      if (entry < 0) entry = literals[((entry >>> 8) & 0x7fffff) + ((hold >>> LITERAL_BITS) & ((1 << (entry & 15)) - 1))]!;
-      hold >>>= entry & 15;
-      bits -= entry & 15;
-      const value = entry >>> 8;
-      if (value < END) {
-        if (written === out.length) out = this.#room(written + 1);
-        out[written++] = value;
-        continue;
+    try {
+      while (written < until) {
+        if (bits < 16) { hold |= next16(source, at) << bits; at += 2; bits += 16; }
+        let entry = literals[hold & ((1 << LITERAL_BITS) - 1)]!;
+        if (entry < 0) entry = literals[((entry >>> 8) & 0x7fffff) + ((hold >>> LITERAL_BITS) & ((1 << (entry & 15)) - 1))]!;
+        hold >>>= entry & 15;
+        bits -= entry & 15;
+        const value = entry >>> 8;
+        if (value < END) {
+          if (written === out.length) out = this.#room(written + 1);
+          out[written++] = value;
+          continue;
+        }
+        if (value === END) {
+          isEnd = true;
+          break;
+        }
+        if (value < SHORTEST) throw new InflateError('Not deflated data');
+
+        if (bits < 16) { hold |= next16(source, at) << bits; at += 2; bits += 16; }
+        let extra = (entry >>> 4) & 15;
+        const count = value - END + (hold & ((1 << extra) - 1));
+        hold >>>= extra;
+        bits -= extra;
+
+        if (bits < 16) { hold |= next16(source, at) << bits; at += 2; bits += 16; }
+        entry = distances[hold & ((1 << DISTANCE_BITS) - 1)]!;
+        if (entry < 0) entry = distances[((entry >>> 8) & 0x7fffff) + ((hold >>> DISTANCE_BITS) & ((1 << (entry & 15)) - 1))]!;
+        hold >>>= entry & 15;
+        bits -= entry & 15;
+
+        if (bits < 16) { hold |= next16(source, at) << bits; at += 2; bits += 16; }
+        extra = (entry >>> 4) & 15;
+        const distance = (entry >>> 8) + (hold & ((1 << extra) - 1));
+        hold >>>= extra;
+        bits -= extra;
+
+        let from = written - distance;
+        if (distance === 0 || from < 0) throw new InflateError('Not deflated data');
+        const end = written + count;
+        if (end > out.length) out = this.#room(end);
+        if (count > 48 && distance >= count) {
+          out.copyWithin(written, from, from + count);
+          written = end;
+        } else while (written < end) out[written++] = out[from++]!; // may repeat what it has just written
       }
-      if (value === END) {
-        isEnd = true;
-        break;
-      }
-      if (value < SHORTEST) throw new InflateError('Not deflated data');
-
-      if (bits < 16) { hold |= next16(source, at) << bits; at += 2; bits += 16; }
-      let extra = (entry >>> 4) & 15;
-      const count = value - END + (hold & ((1 << extra) - 1));
-      hold >>>= extra;
-      bits -= extra;
-
-      if (bits < 16) { hold |= next16(source, at) << bits; at += 2; bits += 16; }
-      entry = distances[hold & ((1 << DISTANCE_BITS) - 1)]!;
-      if (entry < 0) entry = distances[((entry >>> 8) & 0x7fffff) + ((hold >>> DISTANCE_BITS) & ((1 << (entry & 15)) - 1))]!;
-      hold >>>= entry & 15;
-      bits -= entry & 15;
-
-      if (bits < 16) { hold |= next16(source, at) << bits; at += 2; bits += 16; }
-      extra = (entry >>> 4) & 15;
-      const distance = (entry >>> 8) + (hold & ((1 << extra) - 1));
-      hold >>>= extra;
-      bits -= extra;
-
-      let from = written - distance;
-      if (distance === 0 || from < 0) throw new InflateError('Not deflated data');
-      const end = written + count;
-      if (end > out.length) out = this.#room(end);
-      if (count > 48 && distance >= count) {
-        out.copyWithin(written, from, from + count);
-        written = end;
-      } else while (written < end) out[written++] = out[from++]!; // may repeat what it has just written
+    } finally {                            // what there is counts even if there is damage behind it
+      this.#written = written;
+      this.at = at;
+      this.#hold = hold;
+      this.#bits = bits;
     }
-    this.#written = written;
-    this.at = at;
-    this.#hold = hold;
-    this.#bits = bits;
     return isEnd;
   }
 }
@@ -328,10 +356,15 @@ export function reverse(code: number, length: number): number {
 // ---- wrappers ----
 
 // Zlib data. The checksum behind it is not looked at: whoever has a damaged picture would rather see it.
-export function unzlib(source: Uint8Array, size?: number): Uint8Array<ArrayBuffer> {
+export const unzlib = (source: Uint8Array, size?: number): Uint8Array<ArrayBuffer> => zlibInflater(source, size).run();
+
+// As much of it as is not damaged or missing, and no more than there is use for.
+export const unzlibSome = (source: Uint8Array, most: number): Uint8Array<ArrayBuffer> => zlibInflater(source).some(most);
+
+function zlibInflater(source: Uint8Array, size?: number): Inflater {
   const [method = 0, flags = 0] = source;
   if ((method & 15) !== 8 || ((method << 8) | flags) % 31) throw new InflateError('Not zlib data');
-  return new Inflater(source, flags & 32 ? 6 : 2, size).run();
+  return new Inflater(source, flags & 32 ? 6 : 2, size);
 }
 
 export const isGzip = (data: Uint8Array): boolean => data[0] === 0x1f && data[1] === 0x8b && data[2] === 8;

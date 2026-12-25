@@ -40,6 +40,21 @@ test("text goes into the hole of an outline with 'through', not with 'tight'", (
   expect(around('through', 'left')).toEqual(around('tight'));
 });
 
+test('an outline turns with its drawing', () => {
+  const left = [[0, 0], [0.5, 0], [0.5, 1], [0, 1]] as const, turned = (rotation: number): string[][] => {
+    const own = drawing(40, 40, { x: AT('column', 0), wrap: 'tight', wrapPolygon: left });
+    return places(paragraph([embedded({ ...own, drawing: { ...own.drawing, frame: { x: 0, y: 0, width: 40, height: 40, rotation } } } as never),
+      run('one two three four five')]));
+  };
+  expect([0, 90, 180].map((degrees) => turned(degrees)[0]!)).toEqual([['30,10 one two three', '30,20 four five'],
+    ['50,10 one two', '50,20 three four', '10,30 five'], ['50,10 one two', '50,20 three four', '50,30 five']]);
+});
+
+test('text keeps out of the line and the glow of a drawing too', () => {
+  const own = drawing(40, 15, { wrap: 'topAndBottom' });
+  expect(places(paragraph([embedded({ ...own, overhang: { top: 0, right: 0, bottom: 4, left: 0 } } as never), run('one')]))).toEqual([['10,29 one']]);
+});
+
 test('text that stands above and below only', () => {
   expect(places(paragraph([embedded(drawing(40, 15, { wrap: 'topAndBottom' })), run('one')]))).toEqual([['10,25 one']]);
   expect(places(paragraph([embedded(drawing(40, 15, { wrap: 'none' })), run('one')]))).toEqual([['10,10 one']]);
@@ -80,8 +95,10 @@ const inCell = (...content: Block[]) => ({ type: 'table', block: true, columns: 
   rows: [{ props: {}, cells: [{ props: {}, content: richText(content) }] }] }) as unknown as Block;
 
 test('a cell reaches as far down as what its text goes around', () => {
-  const end = (anchor: Partial<Anchor>) => places(inCell(paragraph([embedded(drawing(20, 35, anchor)), run('x')])), paragraph('end'))[0]!.at(-1);
-  expect([end({}), end({ wrap: 'none' }), end({ inCell: false })]).toEqual(['10,45 end', '10,20 end', '10,20 end']);
+  const end = (anchor: Partial<Anchor>, mode = '14') => bodiesOf(lay(wordDocument([inCell(paragraph([embedded(drawing(20, 35, anchor)),
+    run('x')])), paragraph('end')], { settings: { compatibility: { compatibilityMode: mode } } })))[0]!.at(-1);
+  expect([end({}), end({ wrap: 'none' }), end({ inCell: false }), end({ inCell: false }, '15')]).toEqual(['10,45 end', '10,20 end',
+    '10,20 end', '10,45 end']);
 });
 
 test('a row goes to the next page if what floats in it does not fit', () => {

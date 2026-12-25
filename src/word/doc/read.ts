@@ -8,6 +8,7 @@ import { findStorage, writeCfb } from '../../core/package/cfb.ts';
 import { codepageOfLanguage } from '../../core/text/languages.ts';
 import type { RichText } from '../../core/text/text.ts';
 import type { Comment, FontInfo, InlineDrawing, ListLevel, NoteSeparator, SectionProps, Settings, WordDocument } from '../model.ts';
+import { readThemeFiles } from '../rtf/theme.ts';
 import { marksOf, readBookmarks, readComments, readFields, readNotes, readPermissions, storyStarts, type PartOf } from './anchored.ts';
 import { AutoNumbers } from './auto-numbers.ts';
 import { Characters, WORD_97, type Dialect } from './characters.ts';
@@ -45,22 +46,27 @@ export function read(data: Uint8Array, options: ReadOptions = {}): WordDocument 
 
   // The tables.
   const table = part('fonts'), fonts = readFonts(table && fib.isWord2 ? upgradeFonts(table) : table, codepage);
-  const heads = fib.isWord2 ? readStyles2(part('styles'), codepage ?? 1252) : readStyleHeads(part('styles'), codepage), overrides = part('listOverrides');
+  const heads = fib.isWord2 ? readStyles2(part('styles'), codepage ?? 1252) : readStyleHeads(part('styles'), codepage), definitions = part('lists'), overrides = part('listOverrides');
   const context: ReadContext = {
     fonts: fonts.map(({ name }) => name), authors: readStrings(part('authors'), codepage, codepage === undefined).texts.map((name, i) => (i || name !== NOBODY ? name : undefined)),
-    styles: styleIds(heads), lists: listIds(overrides), isBefore2000: fib.version < VERSION_2000, isBefore2002: fib.version < VERSION_2002, warn,
+    styles: styleIds(heads), lists: listIds(definitions, overrides), isBefore2000: fib.version < VERSION_2000, isBefore2002: fib.version < VERSION_2002, warn,
   };
   const sheet = readStyles(heads, context, dialect);
-  const known = readLists(part('lists'), overrides, readStrings(part('listNames')).texts, context), numbers = fib.isWord97 ? undefined : new AutoNumbers(fonts, paragraphPrls(heads, dialect.prls));
+  const known = readLists(definitions, overrides, readStrings(part('listNames')).texts, context), numbers = fib.isWord97 ? undefined : new AutoNumbers(fonts, paragraphPrls(heads, dialect.prls));
   const settings: Mutable<Settings> = readSettings(part('settings'), fib.version, heads.latent);
   const names = part('variables'), variables = names && readVariables(names);
   if (variables && Object.keys(variables).length) settings.variables = variables;
 
   // What stands in the text.
   const count = { next: 0 }, bookmarks = readBookmarks(part, count, codepage), commented = readComments(part, starts.comments, lengths.comments, codepage);
-  const boxes = (['textBoxes', 'headerTextBoxes'] as const).map((story) => ({ story, positions: readPlc(part(story), 22).positions }));
+  const boxes = (['textBoxes', 'headerTextBoxes'] as const).map((story) => {
+    // What a shape has in it is said there, or here by the shape's number.
+    const { positions, entries } = readPlc(part(story), 22);
+    return { story, positions, shapes: new Map(entries.flatMap((entry, i) => (entry[8] ? [] : [[new Reader(entry, 14).u32(), i]]))) };
+  });
   const drawings = new Drawings({
     ...streams, group: part('drawings'), shapes: [readPlc(part('shapes'), 26), readPlc(part('headerShapes'), 26)], headersFrom: starts.headers, headersTo: starts.headers + lengths.headers, file, warn,
+    textOf: (isHeader, shape) => boxes[isHeader ? 1 : 0]!.shapes.get(shape),
     text: (isHeader, index) => {
       const { story, positions } = boxes[isHeader ? 1 : 0]!, start = positions[index], end = positions[index + 1];
       return start === undefined || end === undefined || end > lengths[story] ? undefined : reader.text(starts[story] + start, starts[story] + end);
@@ -94,9 +100,10 @@ export function read(data: Uint8Array, options: ReadOptions = {}): WordDocument 
     return date ? [[key, date]] : [];
   }));
   const associated = Object.fromEntries(readStrings(part('associated'), codepage, codepage === undefined).texts.flatMap((value, i) => (value && ASSOCIATED[i] ? [[ASSOCIATED[i], value]] : [])));
-  const macros = file && findStorage(file, MACROS);
+  const macros = file && findStorage(file, MACROS), { theme = OFFICE_THEME, colorMap } = readThemeFiles(part('theme'), part('colorMap'), (medium) => drawings.pictures.put(medium), warn);
+  if (colorMap) settings.colorMap = colorMap;
   return {
-    kind: 'word', body, section: sections.at(-1)!.props, headers, styles: sheet.styles, defaults: sheet.defaults, listDefinitions, lists, comments, settings, theme: OFFICE_THEME,
+    kind: 'word', body, section: sections.at(-1)!.props, headers, styles: sheet.styles, defaults: sheet.defaults, listDefinitions, lists, comments, settings, theme,
     ...(fonts.length && { fonts: Object.fromEntries(fonts.filter(({ name }) => name).map(({ name, info: known }): [string, FontInfo] => [name, known])) }),
     ...(noteSeparators && { noteSeparators }), media: drawings.pictures.media, properties: { ...associated, ...dates, ...properties },
     ...(settings.showBackground && drawings.background()), ...(macros && { kept: { format: 'doc', parts: { [MACROS]: { type: VBA, data: writeCfb(macros) } } } }),

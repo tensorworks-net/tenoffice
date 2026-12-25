@@ -144,8 +144,7 @@ function writeSort(records: RecordWriter, { styles }: RuleTarget, sort: SortStat
       place(out.u16((descending ? 1 : 0) | (SORT_BY.indexOf(by) << 1)), at);
       if (by === 'icon') {
         out.u32(Math.max(0, (ICON_SETS as readonly string[]).indexOf(icon?.set ?? ''))).u32((icon?.id ?? -1) >>> 0);
-      } 
-      else {
+      } else {
         out.u32(format ? styles.differential(format) : 0).u32(0);
       }
       out.u32(custom.length);

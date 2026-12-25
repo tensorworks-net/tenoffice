@@ -32,6 +32,12 @@ test('rectangles are combined to one, and nothing is drawn in nothing', () => {
   expect(record((recorder) => recorder.add(square(0, 1), NOTHING)).scene).toEqual([]);
 });
 
+test('rectangles taken out one after the other are holes in one path, as long as they do not overlap', () => { // letters in the thumbnail of tdf125885_WordArt3.docx
+  const without = (...squares: readonly [at: number, size: number][]): Clip => squares.reduce((clip, [at, size]) => exclude(clip, { path: square(at, size).path, rule: 'nonzero' }), EVERYTHING);
+  expect([without([0, 1], [1, 1], [2, 1]).length, without([0, 2], [1, 2]).length]).toEqual([1, 2]);
+  expect(without([0, 1], [1, 1])[0]).toMatchObject({ rule: 'evenodd', path: { length: 15 } });
+});
+
 test('the bands of a gradient go on under the next one', () => {
   const band = (top: number, red: number): PathItem => ({ type: 'path', path: rectPath({ x: 0, y: top, width: 9, height: 1 }), fill: solid([red, 0, 0, 1]) });
   const { scene } = record((recorder) => [band(0, 0), band(1, 9), band(2, 18), band(3, 255), band(5, 255)].forEach((item) => recorder.add(item, EVERYTHING)));

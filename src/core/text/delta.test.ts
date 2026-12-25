@@ -25,6 +25,7 @@ describe('positions', () => {
     expect(embedAt(mixed, 5)).toBe(table);
     expect(embedAt(mixed, 7)).toBe(image);
     expect(embedAt(mixed, 6)).toBeUndefined();
+    expect(embedAt(richText([paragraph([run(''), embedded(image)])]), 0)).toBe(image);
     expect([...embeds(mixed)].map((found) => found.offset)).toEqual([5, 7]);
     const other = { type: 'image', width: 3 };
     const replaced = replaceEmbed(mixed, 7, other);

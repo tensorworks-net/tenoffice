@@ -3,8 +3,17 @@ import type { PivotFunction } from '../model.ts';
 
 // The ways to make one value of many: in the data, in items that are subtotals, and as an attribute of their field.
 const SUMMARIES: readonly (readonly [PivotFunction, item: string])[] = [
-  ['sum', 'sum'], ['count', 'countA'], ['average', 'avg'], ['max', 'max'], ['min', 'min'], ['product', 'product'], ['countNums', 'count'],
-  ['stdDev', 'stdDev'], ['stdDevp', 'stdDevP'], ['var', 'var'], ['varp', 'varP'],
+  ['sum', 'sum'],
+  ['count', 'countA'],
+  ['average', 'avg'],
+  ['max', 'max'],
+  ['min', 'min'],
+  ['product', 'product'],
+  ['countNums', 'count'],
+  ['stdDev', 'stdDev'],
+  ['stdDevp', 'stdDevP'],
+  ['var', 'var'],
+  ['varp', 'varP'],
 ];
 export const FUNCTION_OF: ReadonlyMap<string, PivotFunction> = new Map(SUMMARIES.map(([name, item]) => [item, name]));
 export const ITEM_OF: ReadonlyMap<PivotFunction, string> = new Map(SUMMARIES);

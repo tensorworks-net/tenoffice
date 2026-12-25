@@ -123,13 +123,13 @@ export class PageWriter {
     const { lineHeight } = cascadeParagraph(this.#stylesOf(shape, {}), 0, {});
     return lineHeight === this.#parent(shape).said(0).paragraph.lineHeight ? undefined : lineHeight;
   }
-  #stylesOf(drawing: TextOwner['drawing'], defaults: CharacterProps): readonly (ListStyle | undefined)[] {
-    return [this.#shared.texts.base, ...stylesOf(drawing, this.#sheet, defaults)];
+  #stylesOf(drawing: TextOwner['drawing'], defaults: CharacterProps, cell?: TextOwner['cell']): readonly (ListStyle | undefined)[] {
+    return [this.#shared.texts.base, ...stylesOf(drawing, this.#sheet, defaults, cell)];
   }
 
-  #text(text: RichText, { drawing, defaults }: TextOwner): readonly XmlElement[] {
+  #text(text: RichText, { drawing, cell, defaults }: TextOwner): readonly XmlElement[] {
     const { texts } = this.#shared, { ids } = this.#options;
-    const styles = this.#stylesOf(drawing, defaults);
+    const styles = this.#stylesOf(drawing, defaults, cell);
     if (drawing.type !== 'shape') return writeShapeText(text, this.target, { styles, finish: texts.finish });
     return writeShapeText(text, this.target, { styles, given: this.#parent(drawing).said, finish: texts.finish, ...(ids?.size && { ids: (paragraph) => ids.get(`${drawing.id}/${paragraph}`) }) });
   }

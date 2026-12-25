@@ -5,7 +5,7 @@ import { entryOf } from '../../core/entries.ts';
 import { writeEot } from '../../core/fonts/eot.ts';
 import { FontError } from '../../core/fonts/sfnt.ts';
 import { concat } from '../../core/ole/records.ts';
-import type { FontInfo, WordDocument } from '../model.ts';
+import type { FontInfo, SectionProps, WordDocument } from '../model.ts';
 import { styleSheet, themeFont } from '../resolve/index.ts';
 import { charsetOfFont } from './charsets.ts';
 import type { Slot, WriteContext } from './context.ts';
@@ -22,6 +22,7 @@ export class Numbers implements WriteContext {
   readonly document: WordDocument;
   readonly styles = new Set<string>();     // that something refers to
   readonly lists = new Map<string, number>();
+  section: SectionProps;                   // the one that is being written
   usesTheme = false;
   readonly themed: boolean;
   readonly #context: ColorContext;
@@ -33,6 +34,7 @@ export class Numbers implements WriteContext {
   // Without `themed`, colors and fonts of the theme are written as what they are, and no font is put into the file.
   constructor(document: WordDocument, themed: boolean) {
     this.document = document;
+    this.section = document.section;
     this.themed = themed;
     this.#context = styleSheet(document).colors;
     let next = FIRST_STYLE;
@@ -73,12 +75,14 @@ export class Numbers implements WriteContext {
 
   // Its number, and those of what it is based on are needed too.
   style(id: string): number | undefined {
-    const number = this.#styles.get(id);
-    if (number === undefined || this.styles.has(id)) return number;
-    this.styles.add(id);
-    const { basedOn, next, linked } = entryOf(this.document.styles, id)!;
-    for (const other of [basedOn, next, linked]) if (other !== undefined) this.style(other);
-    return number;
+    const left = [id];
+    for (let one = left.pop(); one !== undefined; one = left.pop()) {
+      if (this.styles.has(one) || !this.#styles.has(one)) continue;
+      this.styles.add(one);
+      const { basedOn, next, linked } = entryOf(this.document.styles, one)!;
+      left.push(...[linked, next, basedOn].filter((other) => other !== undefined));
+    }
+    return this.#styles.get(id);
   }
 
   // The same number again if it can be one of RTF's.

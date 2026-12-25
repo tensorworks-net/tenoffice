@@ -4,20 +4,30 @@ import type { Font } from '../paint/scene.ts';
 import { graphemes, PLAIN } from '../text/layout/characters.ts';
 import { fallbackFamilies } from './fallbacks.ts';
 import type { DocumentFonts, EmbeddedFace } from './document-fonts.ts';
-import { FontError, type FontFile, readFonts } from './font-file.ts';
-import type { FontMetrics, Fonts, GlyphRun, TextOptions } from './fonts.ts';
+import { FontError, FontFile, type Glyph, readFonts } from './font-file.ts';
+import type { FontFace, FontMetrics, Fonts, GlyphRun, TextOptions } from './fonts.ts';
+import { KnownWidths, type WordWidths } from './known-widths.ts';
 import type { LineMeasure } from './tables.ts';
 import { officeFont } from './office-fonts.ts';
 import { isIgnorable } from './shape.ts';
 import { canonicalName, Substitutes, type SubstituteOptions } from './substitutes.ts';
 
+// A font file, or what is known of one that is not here yet (web.ts).
+export interface FaceFile extends FontFace {
+  glyph(code: number): number;
+  shape(text: string, options?: TextOptions): Glyph[];
+  needed?(text: string): void;             // it will be drawn with this, though nobody may ask how wide it is
+}
+
 // A font that is read only when something is to be set in it.
 export interface FaceSource {
-  readonly families: readonly string[];    // all the names it goes by
+  readonly families: readonly string[];    // all the names it goes by; the first is the one for CSS
   readonly weight: number;                 // 100 to 900
   readonly italic: boolean;
   readonly stretch?: number;               // in percent of the normal width
-  load(): FontFile;
+  load(): FaceFile;
+  // Where a font is divided into several files: the one with these characters, if there is one. `load` gives the first.
+  part?(characters: string): FaceFile | undefined;
 }
 
 export interface FileFontsOptions extends SubstituteOptions {
@@ -41,9 +51,6 @@ const sourceOf = (file: FontFile): FaceSource => {
     stretch: [50, 62.5, 75, 87.5, 100, 112.5, 125, 150, 200][stretch - 1] ?? 100, load: () => file };
 };
 
-const MAX_WORDS = 50_000; // in the memory of one face
-const NO_OPTIONS: TextOptions = Object.freeze({});
-
 export function fileFonts(faces: Iterable<FontFile | FaceSource>, options: FileFontsOptions = {}): FileFonts {
   const families = new Map<string, FaceSource[]>();
   for (const face of faces) {
@@ -59,29 +66,38 @@ export function fileFonts(faces: Iterable<FontFile | FaceSource>, options: FileF
 
 // One face of a family as a document asks for it.
 interface Chosen {
-  readonly file: FontFile;
+  readonly source: FaceSource;
+  readonly file: FaceFile;
   readonly bolder: boolean;
   readonly slanted: boolean;
   readonly office: ReturnType<typeof officeFont>; // whose measures it is to have
   readonly ratio: number;                          // to the widths of that one, where a character's is not known
-  readonly words: Map<string, Map<string, number>>; // widths in parts of the size, by features
+  readonly words: WordWidths;
+}
+
+// A part of a text in the font that has its characters.
+interface Part {
+  readonly source: FaceSource;
+  readonly face: FaceFile;
+  readonly from: number;
+  to: number;
 }
 
 class FontFiles implements FileFonts {
-  private readonly families: Pick<ReadonlyMap<string, readonly FaceSource[]>, 'get' | 'values'>;
+  private readonly byFamily: Pick<ReadonlyMap<string, readonly FaceSource[]>, 'get' | 'values'>;
   private readonly options: FileFontsOptions;
   private readonly names: Substitutes;
   private readonly shared: FontFiles | undefined;
   private readonly ofDocuments = new WeakMap<DocumentFonts, FontFiles>();
   private readonly chosen = new Map<string, Chosen | undefined>();
-  private readonly standIns = new Map<string, FontFile | undefined>();
-  private readonly files = new WeakMap<FaceSource, FontFile>();
+  private readonly standIns = new Map<string, Pick<Part, 'source' | 'face'> | undefined>();
+  private readonly files = new WeakMap<FaceSource, FaceFile>();
 
-  // `shared`: the fonts for every document, where these are for one. `families` are then those that it brings, as far as
+  // `shared`: the fonts for every document, where these are for one. `byFamily` are then those that it brings, as far as
   // they have been asked for.
-  constructor(families: FontFiles['families'], options: FileFontsOptions, shared?: FontFiles,
+  constructor(byFamily: FontFiles['byFamily'], options: FileFontsOptions, shared?: FontFiles,
     own?: DocumentFonts) {
-    this.families = families;
+    this.byFamily = byFamily;
     this.options = options;
     this.shared = shared;
     this.names = new Substitutes((name) => this.facesOf(name).length > 0, options, shared?.names, own);
@@ -100,40 +116,23 @@ class FontFiles implements FileFonts {
   }
 
   private facesOf(family: string): readonly FaceSource[] {
-    return this.families.get(family.toLowerCase()) ?? this.shared?.facesOf(family) ?? [];
+    return this.byFamily.get(family.toLowerCase()) ?? this.shared?.facesOf(family) ?? [];
   }
 
   // Better some font than none.
   private anyFamily(): string | undefined {
     if (this.shared) return this.shared.anyFamily();
-    for (const [face] of this.families.values()) return face!.families[0];
+    for (const [face] of this.byFamily.values()) return face!.families[0];
     return undefined;
   }
 
-  width(text: string, font: Font, options: TextOptions = NO_OPTIONS): number {
-    const { last } = this;
-    const words = last.font === font && last.options === options ? last.words : this.wordsOf(font, options);
-    if (!text || !words) return 0;
-    let width = words.get(text);
-    if (width === undefined) {
-      if (words.size > MAX_WORDS) words.clear();
-      const { office, ratio } = this.choose(font)!;
-      width = (!options.features?.includes('smcp') ? office?.width(text) : undefined) ?? this.measure(text, font, options) * ratio;
-      words.set(text, width);
-    }
-    return width * font.size;
-  }
-
-  // The words that are known in a font. Mostly the one asked for is the one asked for before.
-  private last: { readonly font?: Font; readonly options?: TextOptions; readonly words?: Map<string, number> | undefined } = {};
-  private wordsOf(font: Font, options: TextOptions): Map<string, number> | undefined {
-    const chosen = this.choose(font), { features = [], rtl = false, language } = options,
-      key = `${rtl ? 1 : 0}${features.join()} ${language ?? ''}`;
-    let words = chosen?.words.get(key);
-    if (chosen && !words) chosen.words.set(key, (words = new Map()));
-    this.last = { font, options, words };
-    return words;
-  }
+  width(text: string, font: Font, options?: TextOptions): number { return this.known.width(text, font, options); }
+  private readonly known = new KnownWidths((font) => this.choose(font)?.words, (text, font, options) => {
+    const chosen = this.choose(font)!, office = options.features?.includes('smcp') ? undefined : chosen.office?.width(text);
+    if (office === undefined) return this.measure(text, font, options) * chosen.ratio;
+    for (const { face, from, to } of this.split(text, font, chosen)) face.needed?.(text.slice(from, to));
+    return office;
+  });
 
   private measure(text: string, font: Font, options: TextOptions): number {
     let width = 0;
@@ -162,11 +161,20 @@ class FontFiles implements FileFonts {
     return scaled([ascent, descent, ...own.slice(2)], size, gap);
   }
 
-  private heightsOf(file: FontFile): number[] {
+  private heightsOf(file: FaceFile): number[] {
     return heightsOf(file, this.options.lineMeasures === 'hhea' ? file.measures.across : file.measures);
   }
 
-  file(font: Font): FontFile | undefined { return this.choose(font)?.file; }
+  file(font: Font): FontFile | undefined {
+    const file = this.choose(font)?.file;
+    return file instanceof FontFile ? file : undefined;
+  }
+
+  families(text: string, font: Font): string[] {
+    const chosen = this.choose(font), main = this.resolve(font.family);
+    if (!chosen) return [main];
+    return [...new Set([main, ...this.split(text, font, chosen).filter(({ source }) => source !== chosen.source).map(({ source }) => source.families[0]!)])];
+  }
 
   shape(text: string, font: Font, options: TextOptions = {}): GlyphRun[] {
     const chosen = this.choose(font);
@@ -194,7 +202,7 @@ class FontFiles implements FileFonts {
       const file = this.load(source), isOther = !this.names.isItself(family);
       const office = isOther && this.options.likeOffice !== false ? officeFont({ family: this.names.measuredAs(family), bold, italic })
         : undefined;
-      chosen = { file, office, ratio: office?.average ? office.average / averageOf(file) : 1, bolder: bold && source.weight < 600,
+      chosen = { source, file, office, ratio: office?.average ? office.average / averageOf(file) : 1, bolder: bold && source.weight < 600,
         slanted: italic && !source.italic, words: new Map() };
     }
     this.chosen.set(key, chosen);
@@ -209,7 +217,7 @@ class FontFiles implements FileFonts {
     return best;
   }
 
-  private load(source: FaceSource): FontFile {
+  private load(source: FaceSource): FaceFile {
     if (this.shared) return this.shared.load(source);
     let file = this.files.get(source);
     if (!file) this.files.set(source, (file = source.load()));
@@ -217,37 +225,43 @@ class FontFiles implements FileFonts {
   }
 
   // The parts of a text that one font can show: the chosen one wherever it has the characters.
-  private split(text: string, font: Font, { file }: Chosen): { readonly face: FontFile; readonly from: number; to: number }[] {
+  private split(text: string, font: Font, { source, file }: Chosen): Part[] {
     const plain = PLAIN.test(text);
     let whole = true;
     for (let i = 0; whole && i < text.length; i++) {
       const code = text.charCodeAt(i);
       whole = (plain || code < 0x300) && (file.glyph(code) !== 0 || code < 0x20 || isIgnorable(code));
     }
-    if (whole) return [{ face: file, from: 0, to: text.length }];
-    const parts: { face: FontFile; from: number; to: number }[] = [];
+    if (whole) return [{ source, face: file, from: 0, to: text.length }];
+    const parts: Part[] = [];
     let from = 0;
     for (const char of graphemes(text)) {
       const last = parts.at(-1), to = from + char.length;
-      const face = !char.trim() && last ? last.face
-        : hasAll(file, char) && !wantsPicture(char) ? file : this.standIn(char, font) ?? file;
-      if (last?.face === face) last.to = to;
-      else parts.push({ face, from, to });
+      const own = !char.trim() && last ? last : (!wantsPicture(char) && this.partOf(source, char)) || this.standIn(char, font) || { source, face: file };
+      if (last?.face === own.face) last.to = to;
+      else parts.push({ source: own.source, face: own.face, from, to });
       from = to;
     }
     return parts;
   }
 
+  // The file of a font that has these characters.
+  private partOf(source: FaceSource, char: string): Pick<Part, 'source' | 'face'> | undefined {
+    const file = this.load(source), face = hasAll(file, char) ? file : source.part?.(char);
+    return face && { source, face };
+  }
+
   // The font for characters that the chosen one lacks.
-  private standIn(char: string, font: Font): FontFile | undefined {
+  private standIn(char: string, font: Font): Pick<Part, 'source' | 'face'> | undefined {
     const { family, bold = false, italic = false } = font;
-    if (this.shared && !this.names.isOwn(family)) return this.shared.standIn(char, font);
+    if (this.shared && !this.names.isOwn(font.family)) return this.shared.standIn(char, font);
     const kind = this.names.kindOf(family), key = `${bold ? 1 : 0}${italic ? 1 : 0}${char}${family}`;
     if (this.standIns.has(key)) return this.standIns.get(key);
-    let found: FontFile | undefined;
+    let found: Pick<Part, 'source' | 'face'> | undefined;
     for (const name of [...(this.options.fallbacks ?? []), ...fallbackFamilies(char.codePointAt(0)!, kind, family)]) {
-      const source = this.faceOf(name, bold, italic), file = source && this.load(source);
-      if (file && hasAll(file, char)) { found = file; break; }
+      const source = this.faceOf(name, bold, italic);
+      found = source && this.partOf(source, char);
+      if (found) break;
     }
     this.standIns.set(key, found);
     return found;
@@ -290,16 +304,18 @@ class Embedded {
 
 const wantsPicture = (char: string): boolean => char.includes('\ufe0f') && char.length > 1 && !/^[\d#*]/.test(char);
 
-function hasAll(file: FontFile, char: string): boolean {
-  let all = true;
-  for (const one of char) { const code = one.codePointAt(0)!; if (!file.glyph(code) && !isIgnorable(code)) { all = false; break; } }
-  if (all || char.length === 1) return all;
-  const whole = char.normalize('NFC');                       // it may have the letter with its accent in one
-  return whole.length < char.length && hasAll(file, whole);
+// Whether a font can show characters that belong together, if need be put together or taken apart: š from s and its accent,
+// as browsers do.
+export function hasAll(file: Pick<FaceFile, 'glyph'>, letter: string): boolean {
+  const has = (text: string): boolean => {
+    for (const char of text) { const code = char.codePointAt(0)!; if (!file.glyph(code) && !isIgnorable(code)) return false; }
+    return true;
+  };
+  return has(letter) || (['NFC', 'NFD'] as const).some((form) => { const other = letter.normalize(form); return other !== letter && has(other); });
 }
 
-const averages = new WeakMap<FontFile, number>();
-function averageOf(file: FontFile): number {
+const averages = new WeakMap<FaceFile, number>();
+function averageOf(file: FaceFile): number {
   let average = averages.get(file);
   if (average === undefined) {
     let sum = 0;

@@ -1,19 +1,19 @@
 // What has to follow when something on a slide has changed, whatever command it was. `settled` adds it to the command's
 // operations: text that is to shrink is fitted anew, shapes that grow with their text do, animations go on with the
-// paragraphs they were for, and go with the shapes that go, whose connectors let go of them. Text is fitted only with a
-// `fitting`, which slides/layout makes of the environment that slides are painted in.
+// paragraphs, series and points they were for, and go with the shapes that go, whose connectors let go of them. Text is
+// fitted only with a `fitting`, which slides/layout makes of the environment that slides are painted in.
 import { Draft, drawingAt, everyDrawing, letGo, settle as settleAround } from '../../core/drawing/edit/index.ts';
 import type { Drawing, Shape, TextBody } from '../../core/drawing/model.ts';
 import type { Edit, Path, TextOp } from '../../core/document/op.ts';
 import { entryOf } from '../../core/entries.ts';
 import { equal } from '../../core/equal.ts';
-import { mapOffset } from '../../core/text/delta.ts';
-import { blockStarts, isParagraph, locate, type RichText } from '../../core/text/text.ts';
-import type { Layout, Master, Presentation, TimeNode, Timing } from '../model.ts';
+import type { RichText } from '../../core/text/text.ts';
+import type { Layout, Master, Presentation } from '../model.ts';
 import type { Fitting } from '../layout/index.ts';
 import { bodyOf } from '../resolve/index.ts';
-import { forgetShapes, idsIn, removeAnimations, animationsOf } from './animations.ts';
-import { onSlides, ownerOf, sheetAt } from './context.ts';
+import { followParagraphs, followParts } from './follow.ts';
+import { forgetShapes, idsIn } from './timing-check.ts';
+import { onSlides, sheetAt } from './context.ts';
 
 export function settled<S>(document: Presentation, { ops, selection }: Edit<S>, fitting?: Fitting): Edit<S> {
   if (!ops.length) return { ops, selection };
@@ -31,6 +31,7 @@ export function settled<S>(document: Presentation, { ops, selection }: Edit<S>, 
       forgetShapes(draft, path, new Set(gone));
       letGo(draft, [...path, 'shapes'], new Set(gone), onSlides(draft.document));
     }
+    followParts(draft, path, before, document, fitting);
     if (fitting) fitAll(draft, path, before, fitting);
   }
   return { ops: draft.ops, selection };
@@ -99,39 +100,4 @@ export function fitEverything<S>(document: Presentation, selection: S, fitting: 
     for (const { path, shape } of shapesIn(shapes, ['slides', i, 'shapes'])) if (shape.text) fit(draft, path, fitting);
   }
   return { ops: draft.ops, selection };
-}
-
-// ---- animations of paragraphs ----
-
-// An animation is for paragraphs by their number, which changes when others come and go before them. One whose paragraphs
-// have all been deleted goes.
-function followParagraphs(draft: Draft<Presentation>, { path, delta }: TextOp, before: RichText): void {
-  if (path[2] !== 'shapes') return; // notes are not animated
-  const owner = ownerOf(draft.document, path), sheet = path.slice(0, 2), timing = draft.get<Timing>([...sheet, 'timing']);
-  if (!timing?.root || !owner || owner.drawing.type === 'diagram' || !targets(timing.root, owner.drawing.id)) return;
-  const starts = blockStarts(before), after = draft.get<RichText>(path)!;
-  const now = (index: number, end: boolean): number => {
-    const at = Math.min(index, before.blocks.length - 1), offset = end ? starts[at + 1]! - 1 : starts[at]!;
-    return locate(after, mapOffset(delta, offset, end ? -1 : 1)!).index;
-  };
-  const isGone = (first: number, last: number): boolean => {
-    const from = starts[Math.min(first, before.blocks.length - 1)]!, to = starts[Math.min(last, before.blocks.length - 1) + 1]!;
-    return to > from && mapOffset(delta, from, 1) === mapOffset(delta, to, -1);
-  };
-  const change = (range: readonly [number, number]): readonly [number, number] | undefined => {
-    if (range[0] >= before.blocks.length || isGone(...range)) return undefined;
-    const first = now(range[0], false), last = Math.max(first, now(range[1], true));
-    return isParagraph(after.blocks[first]) ? [first, last] : undefined;
-  };
-  const gone = animationsOf(draft.document, sheet).filter(({ shape, paragraphs }) => shape === owner.drawing.id && paragraphs && !change(paragraphs));
-  if (gone.length) draft.add(...removeAnimations(draft.document, { animations: gone.map((animation) => ({ path: animation.path })) }).ops);
-  const root = draft.get<TimeNode>([...sheet, 'timing', 'root']);
-  if (root) draft.turn([...sheet, 'timing', 'root'], retargeted(root, owner.drawing.id, change));
-}
-
-const targets = (node: TimeNode, shape: string): boolean => (node.target?.shape === shape && node.target.paragraphs !== undefined) || (node.children ?? []).some((child) => targets(child, shape));
-
-function retargeted(node: TimeNode, shape: string, change: (range: readonly [number, number]) => readonly [number, number] | undefined): TimeNode {
-  const { target, children } = node, range = target?.shape === shape && target.paragraphs ? change(target.paragraphs) : undefined;
-  return { ...node, ...(range && { target: { ...target, paragraphs: range } }), ...(children && { children: children.map((child) => retargeted(child, shape, change)) }) };
 }

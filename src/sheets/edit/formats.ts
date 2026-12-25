@@ -9,9 +9,11 @@ import { formatAt, formatOf, formatOver, internFormat, mergeFormat, resolveForma
 import { MAX_COLUMNS, MAX_ROWS, type CellRange, type GridEdit } from '../grid.ts';
 import type { CellFormat, Sheet, Workbook } from '../model.ts';
 import { generalText } from '../number/decimal.ts';
+import { apart } from './ranges.ts';
 import {
-  apart, cellWith, contentOf, PLAIN, putCells, selected, type CellChange, type SheetCommand, type SheetSelection,
+  cellWith, contentOf, PLAIN, putCells, selected, type CellChange, type SheetCommand, type SheetSelection,
 } from './selection.ts';
+import { seen } from './visible.ts';
 
 // What to change about a format. A property that is null is taken away, so that the cell follows its style there.
 type Nullable<T> = { readonly [K in keyof T]?: T[K] | null };
@@ -22,7 +24,7 @@ export type FormatChange = Omit<Nullable<CellFormat>, 'font' | 'borders' | 'alig
 };
 
 export const formatCells = (workbook: Workbook, selection: SheetSelection, change: FormatChange): SheetCommand => {
-  const { index, sheet, ranges } = selected(workbook, selection);
+  const { index, sheet, ranges } = seen(workbook, selection);
   return { ops: restyle(index, sheet, ranges, (format) => changedFormat(format, change), Object.keys(change.font ?? {})), selection };
 };
 
@@ -45,7 +47,7 @@ export function applyStyle(workbook: Workbook, selection: SheetSelection, name: 
     return chain(workbook, selection,
       () => ({ ops: [{ path: ['styles', name], set: made }], selection }), (book) => applyStyle(book, selection, name));
   }
-  const { index, sheet, ranges } = selected(workbook, selection), { styles } = workbook, applies = entryOf(styles, name)?.applies;
+  const { index, sheet, ranges } = seen(workbook, selection), { styles } = workbook, applies = entryOf(styles, name)?.applies;
   const base = styleFormat(styles, name);
   return { ops: restyle(index, sheet, ranges, (format) => {
     if (!applies) return { style: name };
@@ -62,7 +64,7 @@ export function applyStyle(workbook: Workbook, selection: SheetSelection, name: 
 
 // More or fewer decimals. In General it depends on how many there are to see in the active cell.
 export function changeDecimals(workbook: Workbook, selection: SheetSelection, by: 1 | -1): SheetCommand {
-  const { index, sheet, ranges, active } = selected(workbook, selection), value = sheet.grid.cell(active.row, active.column)?.value;
+  const { index, sheet, ranges, active } = seen(workbook, selection), value = sheet.grid.cell(active.row, active.column)?.value;
   const shown = typeof value === 'number' ? generalText(value)?.split('.')[1]?.length ?? 0 : 0;
   return { ops: restyle(index, sheet, ranges, (format) => {
     const { number = 'General' } = resolveFormat(workbook, format);

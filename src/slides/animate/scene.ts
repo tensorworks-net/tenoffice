@@ -16,9 +16,10 @@ import { ownShapes, paintBackground, paintOn } from '../layout/paint.ts';
 import { placeOf, textAt } from '../layout/text.ts';
 import { behind, bodyOf, sheetOf, type Sheet } from '../resolve/index.ts';
 import { remember } from '../resolve/remember.ts';
-import { diagramPoints } from './diagram.ts';
-import { MASKS } from './masks.ts';
-import { AT_REST, isAtRest, stateAt, type Box, type ColorShift, type Look, type ShapeState, type SlideState } from './state.ts';
+import { chartPartBox, paintChartParts, paintPictureParts } from './chart.ts';
+import { diagramPoints, pointBox } from './diagram.ts';
+import { shown } from './shown.ts';
+import { AT_REST, isAtRest, partKey, stateAt, type Box, type ColorShift, type Look, type ShapeState, type SlideState } from './state.ts';
 import { sequencesOf, type Moment, type Pieces, type Sequence } from './timeline.ts';
 
 // The steps of a slide's show: its own first, then those of shapes that play something when they are clicked.
@@ -50,10 +51,21 @@ const shapeOf = (sheet: Sheet, id: string | undefined): Drawing | undefined => s
 
 function boxOf(target: TimeTarget, sheet: Sheet, environment: SlideEnvironment | undefined): Box | undefined {
   const drawing = shapeOf(sheet, target.shape), frame = drawing && placeOf({ drawing }, sheet), range = target.characters ?? target.paragraphs;
+  if (target.part && environment && drawing && frame) return partBox(target, drawing, frame, sheet, environment) ?? frame;
   if (!range || !environment || drawing?.type !== 'shape') return frame;
   const layout = textAt({ drawing }, sheet, environment);
   const box = layout && (target.characters ? lettersBox(layout, target.characters, environment) : paragraphBox(layout, range[0]));
   return box && !isNowhere(box) ? box : frame;
+}
+
+function partBox(target: TimeTarget, drawing: Drawing, { x, y }: Box, sheet: Sheet, environment: SlideEnvironment): Box | undefined {
+  const part = partKey(target) ?? '';
+  if (drawing.type === 'diagram') {
+    const shapes = shapesIn(drawing, environmentFor(sheet, environment)), box = pointBox(shapes, diagramPoints(drawing, shapes, sheet.presentation), part);
+    return box && { x: x + box.x, y: y + box.y, width: box.width, height: box.height };
+  }
+  const box = drawing.type === 'chart' ? chartPartBox(paintOn(sheet, 'slide', drawing, environment), part) : NOWHERE;
+  return isNowhere(box) ? undefined : box;
 }
 
 const paragraphBox = (layout: TextLayout, index: number): Rect => transformRect(layout.matrix, layout.block.parts.filter((part) => part.index === index).flatMap(({ lines, x, y }) => lines.map((line): Rect => {
@@ -102,8 +114,8 @@ function paintMoving(sheet: Sheet, drawing: Drawing, state: ShapeState, environm
   const frame = placeOf({ drawing }, sheet);
   if (!frame || !state.visible) return [];
   const own = restyled(drawing, state), pieces = state.background ?? state.paragraphs ?? state.letters;
-  const show = (scene: Scene, look: Look, box: Box): Scene => shown(recolored(scene, look, contextOf(sheet)), look, box);
-  if (state.parts) return show(paintParts(sheet, own, state.parts, environment), state, frame);
+  const show: typeof shown = (scene, look, box, bounds) => shown(recolored(scene, look, contextOf(sheet)), look, box, bounds);
+  if (state.parts) return show(paintParts(sheet, own, state.parts, environment, show), state, frame);
   if (!pieces || own.type !== 'shape' || own.body?.warp) {
     const only = own.type === 'shape' && own.body?.warp ? Object.values(state.paragraphs ?? {})[0] ?? state.letters?.[0]?.look : undefined; // WordArt is one piece
     return show(paintOn(sheet, 'slide', own, environment).flatMap((item) => (only ? show([item], only, frame) : [item])), state, frame);
@@ -140,45 +152,21 @@ function paintLetters(layout: TextLayout, { from, to }: { readonly from: number;
   return [...(bullet.length ? [{ type: 'group' as const, items: bullet, transform: layout.matrix }] : []), ...(clip.length ? [{ type: 'group' as const, items: paint(false), transform: layout.matrix, clip }] : [])];
 }
 
-// Diagrams shape by shape. A chart grows from left to right by the share of its parts that are there.
-function paintParts(sheet: Sheet, drawing: Drawing, parts: Readonly<Record<string, Look>>, environment: SlideEnvironment): Scene {
+// Diagrams shape by shape, charts by their series and categories.
+function paintParts(sheet: Sheet, drawing: Drawing, parts: Readonly<Record<string, Look>>, environment: SlideEnvironment, show: typeof shown): Scene {
   if (drawing.type === 'diagram') {
     const shapes = shapesIn(drawing, environmentFor(sheet, environment)), points = diagramPoints(drawing, shapes, sheet.presentation), { background: _, drawn: __, ...bare } = drawing;
     const back = parts['bg'] ?? AT_REST, frame = placeOf({ drawing }, sheet)!;
     return [
-      ...(drawing.background ? shown(paintOn(sheet, 'slide', { ...bare, background: drawing.background, shapes: [] }, environment), back, frame) : []),
+      ...(drawing.background ? show(paintOn(sheet, 'slide', { ...bare, background: drawing.background, shapes: [] }, environment), back, frame) : []),
       ...shapes.flatMap((shape, index) => {
-        const look = entryOf(parts, points[index] ?? '') ?? AT_REST, inner = shape.frame ?? frame;
-        return shown(paintOn(sheet, 'slide', { ...bare, shapes: [shape] }, environment), look, { ...inner, x: frame.x + inner.x, y: frame.y + inner.y });
+        const point = points[index] ?? '', look = entryOf(parts, point) ?? AT_REST, inner = pointBox(shapes, points, point) ?? shape.frame ?? frame, box = { ...inner, x: frame.x + inner.x, y: frame.y + inner.y };
+        return show(paintOn(sheet, 'slide', { ...bare, shapes: [shape] }, environment), look, box, inner === shape.frame ? undefined : box);
       }),
     ];
   }
-  const { gridLegend, ...rest } = parts, looks = Object.values(rest), scene = paintOn(sheet, 'slide', drawing, environment);
-  if (gridLegend && !gridLegend.visible) return [];
-  const share = looks.length ? looks.reduce((sum, { visible, opacity }) => sum + (visible ? opacity : 0), 0) / looks.length : 1;
-  return masked(scene, share < 1 ? MASKS.fromLeft(share) : undefined);
-}
-
-function masked(items: Scene, mask: GroupItem['clip']): Scene {
-  if (!mask) return items;
-  const { x, y, width, height } = inflate(sceneBounds(items), 1);
-  return items.length ? [{ type: 'group', items, clip: transformPath(mask, [width, 0, 0, height, x, y]) }] : [];
-}
-
-function shown(items: Scene, look: Look, { x, y, width, height, rotation: own = 0 }: Box & { readonly rotation?: number }): Scene {
-  if (look === AT_REST) return items;
-  if (!look.visible || look.opacity <= 0 || !look.scaleX || !look.scaleY || !items.length) return [];
-  let scene = items;
-  if (look.slide) {
-    const bounds = sceneBounds(items);
-    scene = [{ type: 'group', clip: rectPath(bounds), items: [{ type: 'group', items, transform: translation(look.slide[0] * bounds.width, look.slide[1] * bounds.height) }] }];
-  }
-  for (const mask of look.masks) scene = masked(scene, mask);
-  const middleX = x + width / 2, middleY = y + height / 2, scaled: Matrix = [look.scaleX, 0, 0, look.scaleY, 0, 0];
-  const moves = look.x || look.y || look.rotation || look.scaleX !== 1 || look.scaleY !== 1;
-  if (!moves && look.opacity >= 1) return scene;
-  const turn = [translation(middleX + look.x, middleY + look.y), rotation(look.rotation + own), scaled, rotation(-own), translation(-middleX, -middleY)].reduce(multiply);
-  return [{ type: 'group', items: scene, ...(moves && { transform: turn }), ...(look.opacity < 1 && { opacity: look.opacity }) }];
+  const scene = paintOn(sheet, 'slide', drawing, environment);
+  return drawing.type === 'chart' ? paintChartParts(scene, parts, show) : paintPictureParts(scene, parts);
 }
 
 // ---- colors and fonts ----

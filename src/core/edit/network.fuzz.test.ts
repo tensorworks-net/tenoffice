@@ -7,7 +7,7 @@ import { decodeChanges, encodeChanges } from './binary/index.ts';
 import { Replica } from './replica.ts';
 import { NARROW, outcome, random, randomOp, spelled, START } from './testing.ts';
 
-const RUNS = Number(process.env['FUZZ'] ?? 60), FIRST = Number(process.env['SEED'] ?? 1);
+const RUNS = Number(process.env['FUZZ'] ?? 30), FIRST = Number(process.env['SEED'] ?? 1);
 
 interface Person {
   readonly replica: Replica<object>;

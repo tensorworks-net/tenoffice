@@ -131,7 +131,7 @@ export class Splices {
 
   add(path: Path, ...splices: readonly Splice[]): void {
     const key = JSON.stringify(path), known = this.#texts.get(key);
-    if (known) known.splices.push(...splices);
+    if (known) for (const splice of splices) known.splices.push(splice);
     else this.#texts.set(key, { path, splices: [...splices] });
   }
 

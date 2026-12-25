@@ -4,14 +4,15 @@ import type { CellRange } from '../grid.ts';
 import type { Sheet, Workbook } from '../model.ts';
 import { cutConditions, cutLinks, isWithin, removeComments, removePivots, removeWhere, unmerge } from './attached.ts';
 import { restyle } from './formats.ts';
-import { cellWith, cutsWhole, nothing, putCells, selected, type SheetCommand, type SheetSelection } from './selection.ts';
+import { cellWith, cutsWhole, nothing, putCells, type SheetCommand, type SheetSelection } from './selection.ts';
 import { withTables } from './table-cells.ts';
+import { seen } from './visible.ts';
 
 export type Clearing = 'contents' | 'formats' | 'comments' | 'links' | 'validations' | 'all';
 
 // Nothing happens if only a part of an array formula or a pivot table would go.
 export function clear(workbook: Workbook, selection: SheetSelection, what: Clearing = 'contents'): SheetCommand {
-  const { index, sheet, ranges } = selected(workbook, selection), all = what === 'all';
+  const { index, sheet, ranges } = seen(workbook, selection), all = what === 'all';
   if ((all || what === 'contents') && cutsWhole(sheet, ranges)) return nothing(selection);
   const ops: Op[] = [];
   if (all) ops.push(...removeWhere(index, 'tables', sheet.tables, ({ range }) => isWithin(range, ranges)));

@@ -3,17 +3,11 @@ import type { Op } from '../../core/document/op.ts';
 import { toDelta } from '../../core/text/delta.ts';
 import { edited, markersIn, omit, type Insertion } from '../../core/text/edit/index.ts';
 import { blockStarts, isParagraph, PAGE_BREAK, paragraph, run, type Block } from '../../core/text/text.ts';
-import { control, promptOf } from '../content.ts';
-import type { ControlEnd, ControlStart, WordDocument } from '../model.ts';
+import { control, inGallery, promptOf } from '../content.ts';
+import type { ControlStart, WordDocument } from '../model.ts';
 import { builtInStyle } from './context.ts';
 import { sectionsOf, setSectionProps } from './sections.ts';
 import { wholeOps } from './whole.ts';
-
-// Blocks as a building block of Word's, by the name of the gallery that it is from.
-export const inGallery = (name: string, blocks: readonly Block[]): Block[] => [
-  { type: 'controlStart', block: true, kind: 'gallery', extra: `<w:docPartObj><w:docPartGallery w:val="${name}"/><w:docPartUnique/></w:docPartObj>` } satisfies ControlStart as Block, ...blocks,
-  { type: 'controlEnd', block: true } satisfies ControlEnd as Block,
-];
 
 const isCover = (block: Block | undefined): boolean => block?.type === 'controlStart' && (block as ControlStart).kind === 'gallery' && /"Cover Pages"/.test((block as ControlStart).extra ?? '');
 const coverAt = ({ body }: WordDocument): number => body.blocks.findIndex((block) => !['bookmarkStart', 'bookmarkEnd'].includes(block.type));

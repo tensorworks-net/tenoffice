@@ -1,5 +1,5 @@
 // Paints as fill and stroke styles.
-import type { Rgba } from '../../color.ts';
+import { type Rgba, toHex } from '../../color.ts';
 import { itemBounds, pathBounds, transformRect } from '../bounds.ts';
 import { boxFraction, colorAt, simplified } from '../gradient.ts';
 import { type GradientPaint, IDENTITY, invertMatrix, type Matrix, multiply, type Paint, type PathData, type PathItem, type PatternPaint, type Rect, type Scene, type TextItem, translation } from '../scene.ts';
@@ -9,10 +9,8 @@ import { type Context, matrixOf, type Painter, placed } from './painter.ts';
 
 type Style = string | CanvasGradient | CanvasPattern;
 
-const hex = (value: number): string => Math.round(value).toString(16).padStart(2, '0');
-
-export const cssColor = ([red, green, blue, alpha]: Rgba): string =>
-  (alpha >= 1 ? `#${hex(red)}${hex(green)}${hex(blue)}` : `rgba(${red}, ${green}, ${blue}, ${alpha})`);
+export const cssColor = (color: Rgba): string =>
+  (color[3] >= 1 ? `#${toHex(color)}` : `rgba(${color.join(', ')})`);
 
 // The style to set, or nothing for a gradient with a transform of its own, which canvas styles cannot have.
 export function styleOf(painter: Painter, paint: Paint): Style | undefined {
@@ -42,10 +40,13 @@ export function fillWith(painter: Painter, paint: Paint, rule: CanvasFillRule = 
   if (style) {
     context.fillStyle = style;
     context.fill(rule);
-  } else if (paint.type === 'radial') {        // the path stays where it is when the transform changes under it
+    return;
+  }
+  const simple = simplified(paint);
+  if (simple.type === 'radial') {              // the path stays where it is when the transform changes under it
     context.save();
-    context.transform(...paint.transform ?? IDENTITY);
-    context.fillStyle = radial(context, paint);
+    context.transform(...simple.transform ?? IDENTITY);
+    context.fillStyle = radial(context, simple);
     context.fill(rule);
     context.restore();
   }

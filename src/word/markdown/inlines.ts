@@ -179,7 +179,7 @@ class InlineParser {
   #address(letter: string): boolean {
     const text = this.#text, before = text[this.#at - 1];
     if (letter === '@') return this.#mail();
-    if (letter === ':' || (before !== undefined && !/[\s*_~(]/.test(before))) return false;
+    if (this.#brackets.length > 0 || letter === ':' || (before !== undefined && !/[\s*_~(]/.test(before))) return false;
     PLAIN_ADDRESS.lastIndex = this.#at;
     let found = PLAIN_ADDRESS.exec(text)?.[0];
     if (!found || !DOMAIN.test(found)) return false;

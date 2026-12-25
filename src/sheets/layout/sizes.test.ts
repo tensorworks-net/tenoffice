@@ -1,7 +1,8 @@
 import { expect, test } from 'vitest';
 import { fixedFonts } from '../../core/fonts/fixed-fonts.ts';
 import type { Fonts } from '../../core/fonts/fonts.ts';
-import { columnPixels, columnWidth, digitOf, digitOfUnit, lineSize, paperOf, paperOfLibreOffice, pointsToWidth, usualColumnPixels, widthToPoints } from './sizes.ts';
+import { asInLibreOffice, columnPixels, columnWidth, digitOf, digitOfUnit, lineSize, paperOf, pointsToWidth, usualColumnPixels, widthToPoints } from './sizes.ts';
+import { workbookOf } from './testing.ts';
 
 // Calibri as it is, for the numbers everybody knows from Excel.
 const calibri: Fonts = {
@@ -32,11 +33,10 @@ test('on paper a digit takes whole dots of a printer, and columns are wider in p
   expect(pointsToWidth(widthToPoints(9.140625, digit), digit)).toBe(9.140625);
 });
 
-test('on paper Excel makes rows lower, and LibreOffice columns narrower', () => {
+test('on paper Excel makes rows lower', () => {
   const styles = { Normal: { format: { font: { font: { latin: 'Calibri' }, size: 11 } } } };
   expect(15 * paperOf({ styles }, calibri).rows).toBeCloseTo(121 * (72 / 600));
   expect(paperOf({ styles, columnUnit: 5 }, calibri)).toEqual({ rows: 1, columns: 1 });
-  expect(paperOfLibreOffice({ styles }, calibri)).toEqual({ rows: 1, columns: expect.closeTo((0.75 * 7) / (47 * (72 / 600))) as number });
 });
 
 test('the same baseline whether a font has its room as a gap or in its ascent', () => {
@@ -49,4 +49,10 @@ test('widths that were lengths in the file are not rounded to pixels', () => {
   const digit = digitOfUnit(5.25);
   expect(widthToPoints(100 / 5.25, digit)).toBeCloseTo(100);
   expect(pointsToWidth(100, digit)).toBeCloseTo(100 / 5.25);
+});
+
+test('LibreOffice prints columns of whole twips a digit, and 5 pixels more if nothing is said about them', () => {
+  const { columnUnit, sheets: [sheet] } = asInLibreOffice(workbookOf(), calibri);
+  expect(columnUnit).toBe(111 / 20);
+  expect(sheet!.defaults!.columnWidth! * columnUnit!).toBeCloseTo((8 * 111) / 20 + 3.75);
 });

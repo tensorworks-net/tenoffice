@@ -1,0 +1,79 @@
+// What OpenDocument says of the pages of a presentation besides their shapes, written and read again.
+import { expect, test } from 'vitest';
+import type { Drawing, TextField } from '../../core/drawing/model.ts';
+import { paragraph, plainText, richText } from '../../core/text/text.ts';
+import { createPresentation } from '../create.ts';
+import type { Presentation, Slide } from '../model.ts';
+import { fodp, odp } from './index.ts';
+
+const again = async (presentation: Presentation): Promise<Presentation> => odp.read!(await odp.write!(presentation));
+const BOX = { x: 50, y: 50, width: 400, height: 300 };
+const box = (id: string, words: string, rest: Partial<Extract<Drawing, { type: 'shape' }>> = {}): Drawing => ({ type: 'shape', id, frame: BOX, text: richText(words), ...rest });
+const start = createPresentation(), [first] = start.slides;
+const withSlides = (slides: readonly Partial<Slide>[], rest: Partial<Presentation> = {}): Presentation => ({ ...start, slides: slides.map((slide, i) => ({ ...first!, id: String(256 + i), shapes: [], ...slide })), ...rest });
+
+test('the size of the slides, hidden ones and their names', async () => {
+  const back = await again(withSlides([{ name: 'Start' }, { hidden: true }], { width: 720, height: 540 }));
+  expect([back.width, back.height]).toEqual([720, 540]);
+  expect(back.slides.map(({ hidden }) => hidden ?? false)).toEqual([false, true]);
+  expect(back.slides[0]!.name).toBe('Start');
+});
+
+test('the notes of a slide', async () => {
+  const notes = { shapes: [{ type: 'shape', id: '2', placeholder: { type: 'body', index: 1 }, text: richText('Say this') }] } as Slide['notes'];
+  const back = (await again(withSlides([{ notes: notes! }]))).slides[0]!.notes!;
+  expect(back.shapes.flatMap((shape) => (shape.type === 'shape' && shape.text ? plainText(shape.text) : []))).toContain('Say this');
+});
+
+test('how the next slide comes, and when', async () => {
+  const back = await again(withSlides([{ transition: { type: 'fade', duration: 2, after: 5 } }, { transition: { type: 'push', options: { dir: 'u' }, duration: 1 } }, {}]));
+  expect(back.slides.map(({ transition }) => transition)).toMatchObject([{ type: 'fade', duration: 2, after: 5 }, { type: 'push', options: { dir: 'u' }, duration: 1 }, undefined]);
+});
+
+test('comments with their authors and places', async () => {
+  const comments = [{ id: '1.1', author: '1', date: '2026-01-02T03:04:05', x: 20, y: 30, text: richText('Too small') }];
+  const back = await again(withSlides([{ comments }], { commentAuthors: { 1: { name: 'Ann', initials: 'A' } } })), [comment] = back.slides[0]!.comments!;
+  expect(comment).toMatchObject({ date: '2026-01-02T03:04:05', x: 20, y: 30 });
+  expect(plainText(comment!.text)).toBe('Too small');
+  expect(back.commentAuthors![comment!.author]).toMatchObject({ name: 'Ann' });
+});
+
+test('shows of some of the slides, and how to show', async () => {
+  const back = await again(withSlides([{ name: 'a' }, { name: 'b' }, { name: 'c' }], { customShows: [{ id: '1', name: 'Short', slides: ['258', '256'] }], show: { type: 'kiosk', slides: { show: '1' } } })), ids = back.slides.map(({ id }) => id);
+  expect(back.customShows).toMatchObject([{ name: 'Short', slides: [ids[2], ids[0]] }]);
+  expect(back.show).toEqual({ loop: true, slides: { show: back.customShows![0]!.id } });   // there is no word for a kiosk
+});
+
+test('links to other slides, from shapes and from text, lead there', async () => {
+  const link = { anchor: '257' }, words = { blocks: [paragraph([{ text: 'go', props: { link } }])] };
+  const back = await again(withSlides([{ shapes: [box('2', 'a', { link }), box('3', '', { text: words })] }, {}])), [shape, text] = back.slides[0]!.shapes, next = back.slides[1]!.id;
+  expect(shape).toMatchObject({ link: { anchor: next } });
+  expect(text).toMatchObject({ text: { blocks: [{ content: [{ props: { link: { anchor: next } } }] }] } });
+});
+
+test('footers, dates and numbers that a slide shows', async () => {
+  const edge = (type: string, id: string, index: number, text: Extract<Drawing, { type: 'shape' }>['text']): Drawing => ({ type: 'shape', id, placeholder: { type, index }, text }) as Drawing;
+  const field: TextField = { type: 'field', field: 'slidenum', text: '1' }, number = { blocks: [paragraph([{ embed: field, props: {} }])] };
+  const back = (await again(withSlides([{ shapes: [edge('footer', '2', 11, richText('Our words')), edge('slideNumber', '3', 12, number)] }, {}]))).slides.map(({ shapes }) => shapes);
+  expect(back[0]).toMatchObject([{ placeholder: { type: 'footer' } }, { placeholder: { type: 'slideNumber' } }]);
+  const [footer, page] = back[0]!;
+  expect(footer!.type === 'shape' && plainText(footer!.text!)).toBe('Our words');
+  expect(page).toMatchObject({ text: { blocks: [{ content: [{ embed: { field: 'slidenum' } }] }] } });
+  expect(back[1]).toEqual([]);
+});
+
+test('an effect that a click plays', async () => {
+  const show = { type: 'set', duration: 0.001, fill: 'hold', start: [{ delay: 0 }], target: { shape: '2' }, attribute: ['style.visibility'], to: 'visible' }, fade = { type: 'effect', effect: 'fade', transition: 'in', duration: 0.5, target: { shape: '2' } };
+  const effect = { type: 'parallel', nodeType: 'clickEffect', preset: { class: 'entr', id: 10, subtype: 0 }, fill: 'hold', start: [{ delay: 0 }], children: [show, fade] };
+  const within = (node: object, delay: number | 'indefinite'): object => ({ type: 'parallel', fill: 'hold', start: [{ delay }], children: [node] });
+  const timing = { root: { type: 'parallel', nodeType: 'tmRoot', duration: 'indefinite', restart: 'never', children: [{ type: 'sequence', nodeType: 'mainSeq', duration: 'indefinite', concurrent: true, children: [within(within(effect, 0), 'indefinite')] }] } };
+  const [slide] = (await again(withSlides([{ shapes: [box('2', 'a')], timing } as unknown as Slide]))).slides, id = slide!.shapes[0]!.id;
+  const found: object[] = [], visit = (node: NonNullable<NonNullable<Slide['timing']>['root']>): void => { if (node.preset) found.push(node); node.children?.forEach(visit); };
+  visit(slide!.timing!.root!);
+  expect(found).toMatchObject([{ nodeType: 'clickEffect', preset: { class: 'entr', id: 10 }, children: [{ type: 'set', target: { shape: id }, to: 'visible' }, { type: 'effect', effect: 'fade', transition: 'in', duration: 0.5 }] }]);
+});
+
+test('a file without slides opens with an empty one', async () => {
+  expect((await again(withSlides([]))).slides).toMatchObject([{ shapes: [] }]);
+  expect((await fodp.read!(await fodp.write!(withSlides([])))).width).toBe(960);
+});

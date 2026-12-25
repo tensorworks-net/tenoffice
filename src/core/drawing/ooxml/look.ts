@@ -1,5 +1,5 @@
 // What a shape looks like: the *:spPr of any vocabulary, and the *:style that names the theme's looks for it.
-import type { Frame, ShapeLook, ShapeStyle, StyleReference } from '../model.ts';
+import type { Backdrop, Frame, ShapeLook, ShapeStyle, StyleReference } from '../model.ts';
 import { attribute, child, elements, serialize, xml, type XmlElement, type XmlRaw } from '../../package/xml.ts';
 import { readColor, writeColor } from './color.ts';
 import type { ReadContext, WriteContext } from './context.ts';
@@ -30,6 +30,15 @@ export function writeLook(look: ShapeLook, name: string, context: WriteContext, 
     look.effects && writeEffects(look.effects, context),
     writeScene(look.scene3d));
 }
+
+// What is behind a canvas (wpc:bg and wpc:whole) or a diagram (dgm:bg and dgm:whole).
+export function readBackdrop(behind: XmlElement | undefined, whole: XmlElement | undefined, context: ReadContext): Backdrop {
+  const { fill, effects: below } = readLook(behind, context), { line, effects = below } = readLook(whole, context);
+  return defined<Backdrop>({ fill, line, effects });
+}
+
+export const writeBackdrop = ({ fill, ...rest }: Backdrop, words: 'wpc', context: WriteContext): XmlElement[] =>
+  [writeLook(fill ? { fill } : {}, `${words}:bg`, context), writeLook(rest, `${words}:whole`, context)];
 
 // The camera and lights (a:scene3d) and the depth of the shape (a:sp3d) are kept as XML, one after the other. The styles
 // of diagrams have the same in a namespace of their own.

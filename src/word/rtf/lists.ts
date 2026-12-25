@@ -18,7 +18,8 @@ const LEVELS = 9;
 // `\'06\'00.\'01.\'02.;`: how long it is, and small numbers where the numbers of the levels go.
 function levelText(coded: string): string {
   const length = coded.charCodeAt(0) || 0, text = coded.slice(1, 1 + length);
-  return text.replace(/[\0-\x08]|%/g, (found) => (found === '%' ? '%' : `%${found.charCodeAt(0) + 1}`));
+  // Word's own signs for the two hyphens that lines do not end at like others.
+  return text.replace(/[\0-\x08\x1e\x1f]/g, (found) => (found === '\x1e' ? '\u2011' : found === '\x1f' ? '\u00ad' : `%${found.charCodeAt(0) + 1}`));
 }
 
 function listLevel(reader: Reader, property: Lookup, done: (level: ListLevel) => void): Destination {

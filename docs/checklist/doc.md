@@ -58,7 +58,8 @@ reading and writing (`character.ts`, `paragraph.ts`, `section.ts`, `row.ts`). `[
 
 - [x] Indents, spacing (in points, lines and automatic), tabs that a style has and a paragraph clears, borders, shading, frames and drop caps, East Asian settings
 - [x] Lists (their tab, "list tab", is read as one to the left): definitions with nine levels, their text, picture bullets, single, multilevel and hybrid ones, overrides of start and level, names, levels with styles
-- [x] The automatic numbers of Word 6 and 95 (ANLD) become lists that number the same `[r]`
+- [x] The automatic numbers of Word 6 and 95 (ANLD) become lists that number the same, also with bullets or paragraphs without a number between them, and in headings `[r]`
+- [x] The numbers of 4,000 paragraphs of 700 files are those that LibreOffice counts, but for 40, where the file or its own text says otherwise
 - [-] Old numbering (ANLD) that is left in documents of Word 97 and later without a list: in 500 real files it never says a number
 
 ## Tables (2.4.3, 2.6.3)
@@ -88,7 +89,7 @@ reading and writing (`character.ts`, `paragraph.ts`, `section.ts`, `row.ts`). `[
 - [x] Fonts with their other name, family, pitch, character set and signature, by which a program without the font chooses another one. Embedded ones are not possible in this format
 - [x] Settings of all versions of the DOP that our model has, and the compatibility switches of w:compat; document variables
 - [x] The compatibility switches that newer versions of Word turn on in documents of older ones, by the size of the DOP; counted in the files of the corpus
-- [-] The theme that Word 2007 adds: everything in the text has its color and font as well
+- [~] The theme that Word 2007 adds, with its color map: read, for shapes whose DrawingML names its colors. Not written, as it needs the longer FIB of 2007: shapes get the colors themselves, as the text does; automatic colors of charts are those of the theme that a reader assumes
 
 ## Drawings (2.9.190, 2.9.253, [MS-ODRAW])
 
@@ -97,7 +98,7 @@ reading and writing (`character.ts`, `paragraph.ts`, `section.ts`, `row.ts`). `[
 - [x] Shapes in the line: their field with a drawing in it, and a picture with nothing in it that keeps the room
 - [x] Groups with room around their children, which old groups cannot have: a shape that is not seen keeps it, and is left out again when read
 - [x] Text in shapes, and shapes that share a text
-- [x] OLE objects with their data, picture and program, as package too, in the text and beside it. Those of Microsoft Graph are read as charts as well
+- [x] OLE objects with their data, picture and program, as package too, in the text and beside it, also where Word 95 has the picture only in the object's storage. Those of Microsoft Graph are read as charts as well
 - [x] Documents that are only linked are a LINK field with their picture, as Word has it
 - [~] ActiveX controls: their picture
 - [x] What Word 2007 and later put beside a shape (the DrawingML in metroBlob): effects, themes, newer shapes, also for the shapes in a group

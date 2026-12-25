@@ -19,10 +19,14 @@ export function copier(formula: string, wraps = false): (rows: number, columns: 
   }
   parts.push(text);
   if (parts.length === 1) return () => formula;
-  return (rows, columns) => (rows || columns ? parts.map((part) => (typeof part === 'string' ? part : copiedArea(part, rows, columns, wraps))).join('') : formula);
+  return (rows, columns) =>
+    rows || columns
+      ? parts.map((part) => (typeof part === 'string' ? part : copiedArea(part, rows, columns, wraps))).join('')
+      : formula;
 }
 
-export const copyFormula = (formula: string, rows: number, columns: number, wraps = false): string => copier(formula, wraps)(rows, columns);
+export const copyFormula = (formula: string, rows: number, columns: number, wraps = false): string =>
+  copier(formula, wraps)(rows, columns);
 
 const isRelative = ({ from, to, whole }: Area): boolean =>
   [from, to].some((place) => place && ((whole !== 'columns' && !place.fixedRow) || (whole !== 'rows' && !place.fixedColumn)));

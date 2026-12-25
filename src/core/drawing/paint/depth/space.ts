@@ -6,6 +6,7 @@ import type { Fonts } from '../../../fonts/fonts.ts';
 import { solid, type Item, type Matrix, type Paint, type PathData, type Scene } from '../../../paint/scene.ts';
 import type { Frame } from '../../model.ts';
 import type { PaintEnvironment } from '../environment.ts';
+import { averageColor, mean } from '../fill.ts';
 import { viewOf, type Vector, type View } from './camera.ts';
 import { colorIn, lightingOf, veil, type Lit } from './light.ts';
 import { movePath, seenBy } from './perspective.ts';
@@ -80,16 +81,16 @@ function recolored(item: Item, lit: Lit): Item | undefined {
 function colorOf(items: Scene): Rgba | undefined {
   for (const item of items) {
     const fill = item.type === 'path' || item.type === 'text' ? item.fill : undefined;
-    const found = item.type === 'group' ? colorOf(item.items) : fill?.type === 'solid' ? fill.color : fill && fill.type !== 'pattern' ? mean(fill.stops.map(({ color }) => color)) : undefined;
+    const found = item.type === 'group' ? colorOf(item.items) : fill && averageColor(fill);
     if (found) return found;
   }
   return undefined;
 }
-const mean = (colors: readonly Rgba[]): Rgba | undefined => (colors.length ? [0, 1, 2, 3].map((i) => colors.reduce((sum, color) => sum + color[i]!, 0) / colors.length) as unknown as Rgba : undefined);
 
 // ---- the body ----
 
 const WIRE = 0.75;
+const MANY = 4;                            // as many sides are flat ones, usually
 
 // The scene, which lies on the page, as it is seen in space, with the body that these outlines have behind it. `color` is
 // that of its sides unless they have their own.
@@ -99,6 +100,8 @@ export function inSpace({ depth, view, isTurnedAway, light }: Space, scene: Scen
   if (material === 'legacyWireframe') return outlines.length ? [{ type: 'path', path: wires(outlines, extrusion, view), stroke: { paint: solid(opaque), width: WIRE } }] : scene;
   const sides = extrusion && !view.isStraight ? sidesOf(outlines, extrusion, view) : [], face = view.isStraight ? scene : seenBy(view, scene, fonts, back);
   const items: Item[] = sides.map((side) => paintSide(side, light, opaque));
+  // Where the pieces of a round side meet, something of what is below shows at the edges of pixels: a color like theirs.
+  if (items.length > MANY) items.unshift({ type: 'path', path: sides.flatMap(sidePath), fill: solid(mean(items.map((item) => colorOf([item]) ?? opaque))!) });
   const body: Scene = own[3] < 1 && items.length ? [{ type: 'group', items, opacity: own[3] }] : items;
   if (!contour || !outlines.length) return [...body, ...face];
   const paint = solid(depth.contourColor ? resolveColor(depth.contourColor, colors) : own);

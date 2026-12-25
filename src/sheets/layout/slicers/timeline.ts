@@ -5,7 +5,7 @@ import type { Slicer, SlicerItems } from '../../model.ts';
 import type { Looks } from '../look.ts';
 import { PIXEL } from '../sizes.ts';
 import { filled, polygon } from '../vector.ts';
-import { box, paintPane, textIn } from './pane.ts';
+import { box, paintPane, scrollBar, textIn } from './pane.ts';
 import type { SlicerStyle } from './style.ts';
 
 type Dates = SlicerItems & { readonly from: 'dates' };
@@ -21,12 +21,25 @@ const parts = (day: number): { readonly year: number; readonly month: number; re
 const first = (year: number, month: number): number => Date.UTC(year, month, 1) / DAY;
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-// The width of a period in pixels, how long one is in months, what is written over it, and over the first of several.
-const LEVELS: Readonly<Record<Level, { readonly width: number; readonly months: number; readonly name: (day: number) => string; readonly above: (day: number) => string }>> = {
-  years: { width: 50, months: 12, name: (day) => String(parts(day).year), above: () => '' },
-  quarters: { width: 40, months: 3, name: (day) => `Q${Math.floor(parts(day).month / 3) + 1}`, above: (day) => String(parts(day).year) },
-  months: { width: 36, months: 1, name: (day) => MONTHS[parts(day).month]!.toUpperCase(), above: (day) => String(parts(day).year) },
-  days: { width: 22, months: 0, name: (day) => String(parts(day).date), above: (day) => `${MONTHS[parts(day).month]!.toUpperCase()} ${parts(day).year}` },
+const monthOf = (day: number): string => MONTHS[parts(day).month]!;
+const yearOf = (day: number): string => String(parts(day).year);
+const quarterOf = (day: number): string => `Q${Math.floor(parts(day).month / 3) + 1}`;
+
+interface Period {
+  readonly width: number;                  // in pixels
+  readonly months: number;                 // how long one is; 0: a day
+  readonly name: (day: number) => string;
+  readonly above: (day: number) => string; // over the first of several
+  readonly inWords: (day: number) => string; // where the selection is told
+}
+const LEVELS: Readonly<Record<Level, Period>> = {
+  years: { width: 50, months: 12, name: yearOf, above: () => '', inWords: () => '' },
+  quarters: { width: 40, months: 3, name: quarterOf, above: yearOf, inWords: quarterOf },
+  months: { width: 36, months: 1, name: (day) => monthOf(day).toUpperCase(), above: yearOf, inWords: monthOf },
+  days: {
+    width: 22, months: 0, name: (day) => String(parts(day).date), above: (day) => `${monthOf(day).toUpperCase()} ${yearOf(day)}`,
+    inWords: (day) => `${monthOf(day)} ${parts(day).date}`,
+  },
 };
 
 const begin = (day: number, months: number): number => {
@@ -41,9 +54,8 @@ const next = (day: number, months: number): number => {
 // 'Aug - Oct 2026', and 'All Periods' if nothing is chosen.
 export function selectionText({ level, start, end, chosen }: Dates): string {
   if (!chosen || (chosen.start <= start && chosen.end >= end)) return 'All Periods';
-  const from = dayOf(chosen.start), to = dayOf(chosen.end), a = parts(from), b = parts(to);
-  const name = (day: number): string => (level === 'years' ? '' : level === 'days' ? `${MONTHS[parts(day).month]} ${parts(day).date}` : level === 'quarters' ? LEVELS.quarters.name(day) : MONTHS[parts(day).month]!);
-  const one = name(from), other = name(to);
+  const from = dayOf(chosen.start), to = dayOf(chosen.end), a = parts(from), b = parts(to), { inWords } = LEVELS[level];
+  const one = inWords(from), other = inWords(to);
   if (a.year === b.year) return `${one === other ? one : `${one} - ${other}`} ${a.year}`.trim();
   return `${one} ${a.year} - ${other} ${b.year}`.replace(/ {2,}/g, ' ').trim();
 }
@@ -51,28 +63,37 @@ export function selectionText({ level, start, end, chosen }: Dates): string {
 const REST: Rgba = [217, 217, 217, 1], BLOCK = 20 * PIXEL;
 
 export function paintTimeline(slicer: Slicer, items: Dates, frame: Rect, looks: Looks, style: SlicerStyle): Scene {
-  const { level, start, end, chosen, scroll = chosen?.start ?? start, hides = [] } = items, { width: size, months, name, above } = LEVELS[level];
+  const { level, start, end, chosen, scroll = chosen?.start ?? start, hides = [] } = items, { months, name, above, ...period } = LEVELS[level];
   const { scene, room } = paintPane(slicer, frame, looks, style, chosen !== undefined), { height } = looks.normal, plain = style.text('wholeTable');
-  const accent = style.edge('headerRow', 'bottom') ?? style.fill('headerRow') ?? REST, width = size * PIXEL;
-  let y = room.y;
-  if (!hides.includes('selection')) scene.push(...textIn({ ...room, y, height }, selectionText(items), { paint: solid(accent) }, looks));
+  const accent = style.edge('headerRow', 'bottom') ?? style.fill('headerRow') ?? REST, width = period.width * PIXEL;
+  const top = { ...room, height };
+  if (!hides.includes('selection')) scene.push(...textIn(top, selectionText(items), { paint: solid(accent) }, looks));
   if (!hides.includes('level')) {
-    const arrow = room.x + room.width - 4 * PIXEL, middle = y + height / 2;
-    scene.push(...textIn({ ...room, y, height, width: room.width - 12 * PIXEL }, level.toUpperCase(), plain, looks, 'right'), filled(polygon([arrow - 3, middle - 1.5], [arrow + 3, middle - 1.5], [arrow, middle + 2]), [100, 100, 100, 1]));
+    const x = room.x + room.width - 4 * PIXEL, y = room.y + height / 2, arrow = polygon([x - 3, y - 1.5], [x + 3, y - 1.5], [x, y + 2]);
+    scene.push(...textIn({ ...top, width: room.width - 12 * PIXEL }, level.toUpperCase(), plain, looks, 'right'), filled(arrow, [100, 100, 100, 1]));
   }
-  if (!hides.includes('selection') || !hides.includes('level')) y += height + 3 * PIXEL;
-  const shown: Item[] = [], last = dayOf(end), names = y + (level === 'years' ? 0 : height), blocks = names + height;
+  const groups = room.y + (hides.includes('selection') && hides.includes('level') ? 0 : height + 3 * PIXEL);
+  const names = groups + (level === 'years' ? 0 : height), blocks = names + height;
+
+  const last = dayOf(end), opens = begin(dayOf(scroll), months), shown: Item[] = [];
   let day = begin(Math.max(dayOf(scroll), dayOf(start)), months), group: string | undefined;
-  for (let x = room.x; x < room.x + room.width && day < last; x += width, day = next(day, months)) {
-    const after = next(day, months), over = above(day), isChosen = chosen !== undefined && day <= dayOf(chosen.end) && after > dayOf(chosen.start);
-    if (over !== group && level !== 'years') shown.push(...textIn({ x, y, width: Math.max(width * 3, 60), height }, (group = over), plain, looks));
-    shown.push(...textIn({ x, y: names, width, height }, name(day), plain, looks), ...box({ x, y: blocks, width: width - PIXEL, height: BLOCK }, isChosen ? accent : REST));
+  for (let x = room.x; x < room.x + room.width && day < last; x += width) {
+    const after = next(day, months), isChosen = chosen !== undefined && day <= dayOf(chosen.end) && after > dayOf(chosen.start);
+    if (above(day) !== group && level !== 'years') {
+      group = above(day);
+      shown.push(...textIn({ x, y: groups, width: Math.max(width * 3, 60), height }, group, plain, looks));
+    }
+    shown.push(...textIn({ x, y: names, width, height }, name(day), plain, looks));
+    shown.push(...box({ x, y: blocks, width: width - PIXEL, height: BLOCK }, isChosen ? accent : REST));
+    day = after;
   }
   scene.push({ type: 'group', items: shown, clip: rectPath({ ...room, height: Math.max(0, room.height + 4) }) });
-  if (!hides.includes('scrollbar')) {
-    const bar = { x: room.x, y: room.y + room.height - 8 * PIXEL, width: room.width, height: 10 * PIXEL }, from = dayOf(start), total = Math.max(1, last - from);
-    const at = Math.max(0, Math.min(1, (begin(dayOf(scroll), months) - from) / total)), part = Math.min(1, Math.max(0.08, (day - begin(dayOf(scroll), months)) / total));
-    if (bar.y > blocks + BLOCK) scene.push(...box(bar, [240, 240, 240, 1]), ...box({ ...bar, x: bar.x + Math.min(at, 1 - part) * bar.width, width: part * bar.width }, [205, 205, 205, 1]));
+
+  const track = { ...room, y: room.y + room.height - 8 * PIXEL, height: 10 * PIXEL };
+  if (!hides.includes('scrollbar') && track.y > blocks + BLOCK) {
+    const from = dayOf(start), total = Math.max(1, last - from);
+    const part = Math.min(1, Math.max(0.08, (day - opens) / total)), at = Math.max(0, Math.min(1 - part, (opens - from) / total));
+    scene.push(...scrollBar(track, { x: track.x + at * track.width, width: part * track.width }));
   }
   return scene;
 }

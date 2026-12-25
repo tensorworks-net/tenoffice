@@ -3,6 +3,7 @@ import { type CellRange, MAX_COLUMNS, MAX_ROWS } from '../grid.ts';
 import type { Sheet } from '../model.ts';
 import type { CellSource } from './environment.ts';
 import type { SheetGeometry } from './geometry.ts';
+import { isWithin } from './ranges.ts';
 import { mergeAt, mergesOf } from './view.ts';
 
 export interface Place {
@@ -113,7 +114,7 @@ export function nextInSelection(
   { sheet, geometry }: Pick<Ground, 'sheet' | 'geometry'>, ranges: readonly CellRange[], from: Place, byRow: boolean, back = false,
 ): Place {
   const step = back ? -1 : 1, { rows, columns } = geometry;
-  let at = Math.max(0, ranges.findIndex(({ top, left, bottom, right }) => from.row >= top && from.row <= bottom && from.column >= left && from.column <= right));
+  let at = Math.max(0, ranges.findIndex((range) => isWithin(range, from.row, from.column)));
   let { row, column } = from;
   for (let tries = 0; tries < 10_000; tries++) {
     const { top, left, bottom, right } = ranges[at]!;
