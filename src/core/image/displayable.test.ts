@@ -2,6 +2,7 @@ import { expect, test } from 'vitest';
 import { fixedFonts } from '../fonts/fixed-fonts.ts';
 import { toDisplayable } from './displayable.ts';
 import { decodePng, encodePng } from './png.ts';
+import type { Picture } from './recorder.ts';
 import { dib, emf, little, u16, u32, u8, wmf } from './testing.ts';
 
 const media = (data: Uint8Array, type = '') => ({ type, data });
@@ -25,6 +26,16 @@ test('metafiles become drawings, for which there have to be fonts', async () => 
     expect(await toDisplayable(media(data), fixedFonts())).toMatchObject({ scene: [] });
     expect(await toDisplayable(media(data))).toBeUndefined();
   }
+});
+
+test('large pictures are compressed bit by bit, and those in drawings only once', async () => {
+  const SIZE = 300, noise = Array.from({ length: SIZE * SIZE * 3 }, (_, i) => (i * i) >> 5 & 255), bits = dib(SIZE, SIZE, 24, [], noise);
+  const shown = await pixels(bits);
+  expect([shown.length, ...shown.slice(0, 4)]).toEqual([SIZE * SIZE * 4, ...[2, 1, 0].map((i) => noise[(SIZE - 1) * SIZE * 3 + i]), 255]);
+  const draw = [81, u32(0, 0, 0, 0, 0, 0, 0, 0, SIZE, SIZE, 80, 40, 120, bits.length - 40, 0, 0xcc0020, 50, 50), bits] as const;
+  const picture = await toDisplayable(media(emf(draw, draw)), fixedFonts());
+  expect(picture).toHaveProperty('scene.length', 2);
+  expect(Object.values((picture as Picture).media).map(({ type, data }) => [type, [...decodePng(data).data].join() === shown.join()])).toEqual([['image/png', true]]);
 });
 
 test('EPS is shown by its preview, if it has one', async () => {

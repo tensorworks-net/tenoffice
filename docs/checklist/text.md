@@ -5,6 +5,7 @@ Checked by unit tests beside the code, and on the lab machine by
 - `test/unicode.corpus.ts`: all of Unicode's own tests
 - `test/fonts.corpus.ts`: every font of the lab against HarfBuzz and fontTools; `test/subsets.corpus.ts`: parts of them
 - `test/fonts-agree.corpus.ts`, `test/canvas-fonts.browser.ts`: a canvas in Node and in Chromium against our own reader
+- `test/embedded-fonts.corpus.ts`: every font that comes with a document
 - `test/text.corpus.ts`: paragraphs that each show one thing (`test/text.cases.ts`) against LibreOffice, word by word
 - `test/text-against-word.corpus.ts`: where lines begin against Word's own marks in files it saved
 - `test/text.speed.ts`: 1600 to 4900 paragraphs of some 90 words a second with fonts from files; a keystroke, with drawing and the caret, 0.3 to 0.5 ms (on the lab machine under load)
@@ -15,7 +16,7 @@ Checked by unit tests beside the code, and on the lab machine by
 - [x] Measuring with a canvas: window, worker, Node. Remembers words
 - [~] Whether a browser has a font is found out with Latin letters. One without them has to say its script in its name, as `Noto Sans Thai` does
 - [-] Kerning that a browser refuses: it leaves out a damaged `kern` table (Open Sans 1.10), so text there is wider than in the PDF
-- [x] Reading files: TrueType, OpenType with CFF, collections, WOFF, EOT without compression
+- [x] Reading files: TrueType, OpenType with CFF, collections, WOFF, EOT, also as PowerPoint packs it (MicroType Express, without the programs for hinting)
 - [x] Damaged files: a `FontError`, or the characters and outlines that can be read; never another error, never without end.
   Rules that apply themselves, glyphs made of themselves and the like stop at a limit that no font of the lab reaches
   (`test/fonts.fuzz.ts` damages fonts at random)
@@ -28,7 +29,11 @@ Checked by unit tests beside the code, and on the lab machine by
 - [ ] Tibetan, Javanese and other scripts with rules of their own: letters are set one after the other
 - [x] Outlines as paths; smaller files with some of the glyphs, for PDF
 - [x] Instructions for hinting are left alone: text is placed as if there were none
-- [x] What stands in for missing fonts: same widths, then alike, then the kind by name, by what the document says, by PANOSE
+- [x] What stands in for missing fonts: same widths, then alike, then the kind by name; also for names as programs write them (`Arial Bold`, `OpenSans-Regular`, `Foo;Arial`)
+- [x] What a document says about its fonts (`fontsFor(document, fonts)`): alternatives, and what stands in for those; PANOSE, family, pitch, characters. From docx, doc, rtf, odt, ods, pptx, ppt, xlsx, xlsb, xls and SpreadsheetML
+- [x] A missing font for Chinese, Japanese or Korean becomes what Windows takes for its characters (SimSun, MS Mincho…), also for Latin letters. LibreOffice takes a Latin font for those
+- [x] Fonts that come with a document, from docx, odt, ods, rtf and pptx: used where the font is missing, read when they are needed. Those that may only be looked at do not go into a PDF
+- [ ] Fonts that come with a ppt (`FontEntity` with its data)
 - [x] Heights of lines of 91 fonts of Office, and widths of those that nothing replaces exactly, so that pages end where they do in Word
 - [~] Fonts that were not at hand to measure (SimHei, KaiTi, FangSong, Batang, Gulim…) are taken to be on the same square as SimSun; none for Meiryo, Yu Mincho, MingLiU, and those for Arabic, Hebrew, Thai: the substitute's heights
 - [x] Characters a font lacks come from one for their script, as the fonts beside it have serifs or not

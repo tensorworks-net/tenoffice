@@ -19,6 +19,11 @@ export function checkSize(width: number, height: number): void {
   if (!(width > 0 && height > 0 && width * height <= MOST_PIXELS)) throw new RangeError(`Not the size of a picture: ${width} × ${height}`);
 }
 
+// Each pixel as one number, 0xAABBGGRR, which is much faster to go through than four. What is written there is in the
+// picture, unless it came from somewhere else and lies askew in memory.
+export const pixelsOf = ({ data }: Raster): Int32Array =>
+  (data.byteOffset % 4 ? new Int32Array(data.slice().buffer) : new Int32Array(data.buffer, data.byteOffset, data.length >> 2));
+
 // A part of it. What lies outside stays transparent.
 export function cropRaster(raster: Raster, x: number, y: number, width: number, height: number): Raster {
   if (x === 0 && y === 0 && width === raster.width && height === raster.height) return raster;

@@ -4,11 +4,11 @@ import { fixedFonts } from '../fonts/fixed-fonts.ts';
 import type { Item, Paint, PathItem, TextItem } from '../paint/scene.ts';
 import { playEmf } from './emf.ts';
 import { encodePng } from './png.ts';
-import type { Picture } from './recorder.ts';
+import type { RawPicture } from './recorder.ts';
 import { drawn, emf, emfPlus, f32, flat, little, plusComment, u16, u32, u8, wide, wmf, type Part } from './testing.ts';
 
 type Records = Parameters<typeof emfPlus>;
-const play = (...records: Records): Picture => playEmf(emfPlus(...records), fixedFonts());
+const play = (...records: Records): RawPicture => playEmf(emfPlus(...records), fixedFonts());
 const items = (...records: Records): Item[] => flat(play(...records).scene);
 
 const VERSION = u32(0xdbc01002), RED = 0xffff0000, COLOR = 0x8000;

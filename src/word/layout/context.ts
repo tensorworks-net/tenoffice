@@ -31,6 +31,7 @@ export type Vertical = LayoutOptions['vertical'];
 
 export const emptyMemory = (): Memory => ({ lines: new WeakMap(), widths: new WeakMap(), cells: new WeakMap(), tables: new WeakMap() });
 
+const SMALL = 48;
 const REMEMBERED = 4; // layouts of one paragraph: columns of different widths, the rest of it on the next page
 
 export class Context {
@@ -44,6 +45,7 @@ export class Context {
   readonly tablesFillMargin: boolean;      // tables placed on the page go on to its edge before they are broken
   readonly breaksFloatingTables: boolean;
   readonly textGoesOnBeside: boolean;      // beside a floating table that is broken: else it is on the page with the last of it
+  readonly pageless: boolean;              // see `stretch.ts`
   readonly environment: DrawingEnvironment; // without the text in shapes, which depends on the page
 
   constructor(source: Source, memory: Memory) {
@@ -56,6 +58,7 @@ export class Context {
     this.breakTakesMark = compatibility.splitPgBreakAndParaMark === true;
     this.tableTextLinesUp = this.tablesFillMargin = Number(compatibility.compatibilityMode ?? 12) < 15;
     this.breaksFloatingTables = compatibility.doNotBreakWrappedTables !== true;
+    this.pageless = source.options.pageless !== undefined;
     this.textGoesOnBeside = isOn(compatibility.allowTextAfterFloatingTableBreak);
     const { document: { theme, media }, options, formatter } = source;
     this.environment = { fonts: this.fonts, theme, colors: formatter.sheet.colors, images: (id) => sizeOf(media[id]),
@@ -108,9 +111,10 @@ export class Context {
     return sizeOfObject(this, embed, style, width, facts);
   }
 
-  // A text box that fits itself to its text is as high as that.
-  drawingSize({ drawing }: InlineDrawing, facts: PageFacts): Size {
-    return shapeSize(this, drawing, facts);
+  // A text box that fits itself to its text is as high as that. `room`: how wide it may be where there are no pages. Asked
+  // without a width, for how narrow a column can be, a drawing makes do with little.
+  drawingSize({ drawing }: InlineDrawing, facts: PageFacts, room: number): Size {
+    return shapeSize(this, drawing, facts, this.pageless ? (room > 0 ? room : SMALL) : Infinity);
   }
 
   // What stands between the text and the notes: a line, unless the document has something of its own there.

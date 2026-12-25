@@ -39,14 +39,17 @@ function insets(context: Context, shape: Shape) {
 }
 const turnOf = ({ direction }: TextBody): Turn => TURNS[direction ?? ''] ?? 'across';
 
-export function shapeSize(context: Context, drawing: Drawing, facts: PageFacts): Size {
-  const { width = 0, height = 0 } = drawing.frame ?? {};
-  if (drawing.type !== 'shape' || !drawing.text || drawing.textFlow || drawing.body?.fit?.type !== 'shape'
-    || turnOf(drawing.body) !== 'across') return { width, height };
+// `most`: it may be no wider. Then what has text gets higher instead, and all else keeps its proportions.
+export function shapeSize(context: Context, drawing: Drawing, facts: PageFacts, most = Infinity): Size {
+  const { width: own = 0, height = 0 } = drawing.frame ?? {}, width = Math.min(own, most);
+  if (drawing.type !== 'shape' || !drawing.text) return { width, height: width < own ? (height * width) / own : height };
+  const fits = drawing.body?.fit?.type === 'shape';
+  if (drawing.textFlow || !(fits || width < own) || turnOf(drawing.body ?? {}) !== 'across') return { width, height };
   const { top, right, bottom, left } = insets(context, drawing),
     room = textBox(drawing, { x: 0, y: 0, width, height }, context.environment);
   const { fragment } = context.cell(context.source.story(drawing.text), Math.max(room.width - left - right, 1), facts);
-  return { width, height: fragment.height + top + bottom + (height - room.height) };
+  const needed = fragment.height + top + bottom + (height - room.height);
+  return { width, height: fits ? needed : Math.max(needed, height) };
 }
 
 // The frame of a drawing where it is placed, turned and mirrored as it is.

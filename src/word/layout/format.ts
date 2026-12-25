@@ -83,6 +83,7 @@ export interface PageFacts {
   readonly styled?: ((style: string, last: boolean, number: boolean) => string | undefined) | undefined;
   noteNumber(note: Note): string;
   readonly notesByPage: boolean;           // which depends on the page, for they are counted anew on each
+  readonly endless?: true;                 // there are no pages: fields show what they were saved with
   sizeOf(object: WordEmbed, style: TextStyle, width: number): Extents | undefined; // of one that takes room in the line
 }
 export interface Extents {

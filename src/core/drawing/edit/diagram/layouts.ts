@@ -45,7 +45,7 @@ const bulletColumns: Definition = {
     says('w ch:composite = w', 'w ch:space = w ch:composite * 0.14', 'h des:parTx = primFontSz des:parTx * 0.8', 'primFontSz des:parTx equ 65', 'secFontSz des:desTx = primFontSz des:parTx', 'h des:parTx lte w ch:composite * 0.4', 'h des:desTx = primFontSz des:parTx * 1.22', 'h des:desTx equ'),
     yields('primFontSz des:parTx 5'),
     nodes(
-      box('composite', by('composite'), {}, says('w ch:parTx = w', 'w ch:desTx = w', 't ch:desTx = h ch:parTx'),
+      box('composite', by('composite'), {}, says('w ch:parTx = w', 'w ch:desTx = w', 't ch:desTx = h ch:parTx'), yields('h INF'),
         box('parTx', by('tx'), { label: 'alignNode1', shape: 'rect', shows: 'self', variables: HEADING }, says(...margins(0.56, 0.32)), yields('h INF')),
         box('desTx', by('tx', { stBulletLvl: 1 }), { label: 'alignAccFollowNode1', shape: 'rect', shows: 'des', variables: BULLETS },
           says('primFontSz = secFontSz', 'lMarg = primFontSz * 0.42', 'tMarg = primFontSz * 0.42', 'rMarg = primFontSz * 0.56', 'bMarg = primFontSz * 0.63'), yields('h INF'))),
@@ -88,20 +88,21 @@ const chevrons: Definition = {
   root: () => box('Name0', eitherWay('lin', { linDir: 'fromL', nodeVertAlign: 't' }, { linDir: 'fromR' }), { variables: { dir: undefined, animLvl: 'lvl', resizeHandles: 'exact' } },
     when('cnt des node >= 1', [
       when('cnt ch,ch node,node >= 1',
-        [says('w ch:composite = w', 'h des:parTx = primFontSz des:parTx * 1.5', 'primFontSz des:parTx equ 65', 'secFontSz des:desTx = primFontSz des:parTx', 'h des:desTx = primFontSz des:parTx * 0.5', 'h des:desTx equ'), yields('primFontSz des:parTx 5')],
+        [says('w ch:composite = w', 'w ch:space = -6', 'h des:parTx = primFontSz des:parTx * 1.5', 'primFontSz des:parTx equ 65', 'secFontSz des:desTx = primFontSz des:parTx', 'h des:desTx = primFontSz des:parTx * 0.5', 'h des:desTx equ'), yields('w ch:composite 0', 'primFontSz des:parTx 5')],
         [says('w ch:parTxOnly = w', 'h ch:parTxOnly = w ch:parTxOnly * 0.4', 'w ch:space = w ch:parTxOnly * -0.1', 'primFontSz ch:parTxOnly equ 65')]),
     ]),
     nodes(
       when('cnt root,ch,ch all,node,node >= 1',
-        [box('composite', by('composite'), {}, says('w ch:parTx = w', 'w ch:desTx = w * 0.8', 't ch:desTx = h ch:parTx * 1.125'),
-          chevron('parTx', 'self'),
+        [box('composite', by('composite'), {}, when('var dir = norm', [says(...UNDER)], [says(...UNDER, 'l ch:desTx = w * 0.2')]), yields('h INF'),
+          chevron('parTx', 'self', yields()),
           when(HAS_CHILDREN, [box('desTx', by('tx', { stBulletLvl: 1 }), { label: 'revTx', shape: 'rect', shows: 'des', variables: BULLETS }, says('primFontSz = secFontSz', 'lMarg = 0', 'rMarg = 0', 'tMarg = 0', 'bMarg = 0'), yields('h INF'))]))],
-        [chevron('parTxOnly', 'desOrSelf')]),
-      then(when('cnt root,ch,ch all,node,node >= 1', [box('space', by('sp'), {}, says('w = -6'))], [space('space')])))),
+        [chevron('parTxOnly', 'desOrSelf', SHRINKS)]),
+      then(space('space')))),
 };
-const chevron = (name: string, shows: string): XmlElement => when('var dir = norm',
-  [box(name, by('tx'), { label: 'node1', shape: 'chevron', shows, variables: HEADING }, says('lMarg = primFontSz * 0.315', 'rMarg = primFontSz * 0.105', 'tMarg = primFontSz * 0.105', 'bMarg = primFontSz * 0.105'), SHRINKS)],
-  [box(name, by('tx'), { label: 'node1', shape: 'chevron', turn: 180, shows, variables: HEADING }, says('lMarg = primFontSz * 0.105', 'rMarg = primFontSz * 0.315', 'tMarg = primFontSz * 0.105', 'bMarg = primFontSz * 0.105'), SHRINKS)]);
+const UNDER = ['w ch:parTx = w', 'w ch:desTx = w * 0.8', 't ch:desTx = h ch:parTx * 1.125'];
+const chevron = (name: string, shows: string, rules: XmlElement): XmlElement => when('var dir = norm',
+  [box(name, by('tx'), { label: 'node1', shape: 'chevron', shows, variables: HEADING }, says('lMarg = primFontSz * 0.315', 'rMarg = primFontSz * 0.105', 'tMarg = primFontSz * 0.105', 'bMarg = primFontSz * 0.105'), rules)],
+  [box(name, by('tx'), { label: 'node1', shape: 'chevron', turn: 180, shows, variables: HEADING }, says('lMarg = primFontSz * 0.105', 'rMarg = primFontSz * 0.315', 'tMarg = primFontSz * 0.105', 'bMarg = primFontSz * 0.105'), rules)]);
 
 const LARGE = ['h ch:textNode = h', 'primFontSz ch:textNode equ 65'];
 const alongArrow: Definition = {
@@ -132,12 +133,13 @@ const cycle: Definition = {
     says('w ch@node = w', 'sibSp = w ch@node * 0.5', 'primFontSz ch@node equ 65', 'primFontSz des:connectorText equ 55', 'primFontSz des:connectorText lte primFontSz ch@node'),
     nodes(
       box('node', by('tx', { txAnchorVertCh: 'mid' }), { label: 'node1', shape: 'ellipse', shows: 'desOrSelf', variables: BULLETS }, says('h = w', ...margins(0.1, 0.1)), SHRINKS),
-      when('cnt par,ch doc,node > 1', [thenAround(arrow('sibTrans', ARROW, 'h = w * 0.675', 'connDist', 'begPad = connDist * 0.25', 'endPad = connDist * 0.22'))]))),
+      when('cnt par,ch doc,node > 1', [thenAround(arrow('sibTrans', ARROW, 'h = w * 0.3375', 'connDist', 'begPad = connDist * 0.25', 'endPad = connDist * 0.22'))]))),
 };
 
 const radial: Definition = {
   id: 'radial1', title: 'Basic Radial', category: 'cycle',
-  root: () => box('cycle', eitherWay('cycle', { stAng: 0, spanAng: 360, ctrShpMap: 'fNode' }, { spanAng: -360 }), { variables: { chMax: 1, dir: undefined, animLvl: 'ctr', resizeHandles: 'exact' } },
+  root: () => box('cycle', when('cnt ch,ch node,node = 1', [eitherWay('cycle', { stAng: 90, spanAng: 360, ctrShpMap: 'fNode' }, { stAng: -90 })],
+    [eitherWay('cycle', { stAng: 0, spanAng: 360, ctrShpMap: 'fNode' }, { spanAng: -360 })]), { variables: { chMax: 1, dir: undefined, animLvl: 'ctr', resizeHandles: 'exact' } },
     says('w ch:centerShape = w', 'w ch:node = w ch:centerShape', 'sp = w ch:centerShape * 0.3', 'sibSp = w ch:centerShape * 0.05', 'primFontSz ch:centerShape = 65', 'primFontSz ch:node equ 65', 'primFontSz ch:node lte primFontSz ch:centerShape'),
     each('ch', 'node', { cnt: 1 },
       box('centerShape', by('tx'), { label: 'node0', shape: 'ellipse', shows: 'self', variables: { chMax: 7 } }, says('h = w', ...margins(0.05, 0.05)), SHRINKS),
@@ -180,16 +182,17 @@ const besideText = (hanging: Hanging): readonly XmlElement[] => [says('w ch:root
 const PEOPLE = [again('below'), again('helpers')];
 const tree = (name: string, looks: XmlElement, helpers: readonly XmlElement[], others: readonly XmlElement[]): XmlElement => {
   const aligned = (hanging: Hanging): readonly XmlElement[] => [by('hierRoot', { hierAlign: HANGING[hanging][0] }), ...(hanging === 'l' || hanging === 'r' ? [says('alignOff = 0.25')] : [])];
-  const inRow = (hanging: Hanging): readonly XmlElement[] => [by('hierChild', HANGING[hanging][1])];
+  const inRow = (hanging: Hanging): readonly XmlElement[] => [below(HANGING[hanging][1])];
   const { children, ...node } = box(name, by('composite'), { variables: { hierBranch: 'init' } });
   return {
     ...node, children: [
       ...children.filter((one) => typeof one === 'object' && 'name' in one && one.name === 'dgm:varLst'),
       hung(aligned, lowest('self', aligned)), xml('dgm:shape'), xml('dgm:presOf'), looks,
-      container('others', hung(inRow, lowest('self', inRow)), others), container('assistants', by('hierChild', { linDir: 'fromL', secLinDir: 'fromT' }), helpers),
+      container('others', hung(inRow, lowest('self', inRow)), others), container('assistants', below({ linDir: 'fromL', secLinDir: 'fromT' }), helpers),
     ],
   };
 };
+const below = ({ linDir, ...more }: Readonly<Record<string, string>>): XmlElement => (linDir === 'fromT' ? by('hierChild', { linDir, ...more }) : eitherWay('hierChild', { linDir: 'fromL', ...more }, { linDir: 'fromR' }));
 const container = (name: string, algorithm: XmlElement, content: readonly XmlElement[]): XmlElement => box(name, algorithm, {}, ...content);
 const BENT = { connRout: 'bend', bendPt: 'end', begPts: 'bCtr' }, FROM_TEXT = { ...BENT, srcNode: 'rootConnector' };
 
@@ -207,8 +210,8 @@ const organization: Definition = {
 const card = (level: number): XmlElement => box('composite', by('composite'), {}, says('w ch:background = w * 0.9', 'h ch:background = h * 0.8575', 'w ch:text = w * 0.9', 'h ch:text = h * 0.8575', 'l ch:text = w * 0.1', 't ch:text = h * 0.1425'),
   box('background', by('sp'), { label: `node${level}`, shape: 'roundRect', adjust: { 1: 0.1 }, shows: 'self' }),
   box('text', by('tx'), { label: `fgAcc${level}`, shape: 'roundRect', adjust: { 1: 0.1 }, shows: 'self', variables: { chPref: 3 } }, says(...margins(0.3, 0.3)), SHRINKS));
-const simple = (name: string, align: string, looks: XmlElement, below: readonly XmlElement[]): XmlElement =>
-  box(name, by('hierRoot', { hierAlign: align }), {}, looks, box('hierChild', by('hierChild', { linDir: align === 'tCtrCh' ? 'fromL' : 'fromT' }), {}, ...below));
+const simple = (name: string, align: string, looks: XmlElement, content: readonly XmlElement[]): XmlElement =>
+  box(name, by('hierRoot', { hierAlign: align }), {}, looks, box('hierChild', below({ linDir: align === 'tCtrCh' ? 'fromL' : 'fromT' }), {}, ...content));
 
 const hierarchy: Definition = {
   id: 'hierarchy1', title: 'Hierarchy', category: 'hierarchy',

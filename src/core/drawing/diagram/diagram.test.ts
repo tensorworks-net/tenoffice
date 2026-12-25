@@ -96,6 +96,15 @@ test('where rules name the boxes that may become smaller, only they do', () => {
   expect(frames(layOut(definition, 'A B')).map(([, , width]) => width)).toEqual([150, 150, 100]);
 });
 
+test('a box that grows with its text has room for that inside its outline, so that its letters stay as they are', () => {
+  const grows = rules('type="h" val="INF"'), size = 'type="primFontSz" for="ch" forName="one" op="equ" val="40"', round = '<dgm:shape type="roundRect"/>';
+  const definition = box('column', algorithm('lin', { linDir: 'fromT' }), constraints('type="w" for="ch" forName="one" refType="w"', 'type="h" for="ch" forName="one" val="5"', size), rules('type="primFontSz" for="ch" forName="one" val="5"'),
+    each('ch', 'node', box('one', algorithm('tx'), round, SELF, grows)));
+  const shapes = layOut(definition, 'A B', 400, 300);
+  expect(sizes(shapes)).toEqual([40, 40]);
+  expect(shapes[0]!.frame!.height).toBeGreaterThan(40);
+});
+
 test('boxes of a fixed proportion take no more of a row than that', () => {
   const definition = box('row', algorithm('lin'), constraints('type="w" for="ch" forName="one" refType="w" fact="0.5"', 'type="h" for="ch" forName="one" refType="h"'), each('ch', 'node', box('one', algorithm('composite', { ar: 1 }), text('inner'))));
   expect(frames(layOut(definition, 'A', 400, 100))).toEqual([[150, 0, 100, 100]]);
@@ -227,6 +236,20 @@ const TREE = (() => {
   return box('tree', algorithm('hierChild', { linDir: 'fromL' }), constraints('type="w" for="des" forName="one" refType="w"', 'type="h" for="des" forName="one" refType="w" refFor="des" refForName="one" fact="0.5"', 'type="sp" for="des" refType="h" refFor="des" refForName="one" fact="0.4"', 'type="sibSp" for="des" refType="w" refFor="des" refForName="one" fact="0.2"'),
     each('ch', 'node', level('root', `${group(level('child', ''))}${assistants}`)));
 })();
+
+test('around a box in the middle, lines go from that to each of the others, straight between their outlines', () => {
+  const round = (name: string): string => box(name, algorithm('tx'), '<dgm:shape type="ellipse"/>', SELF), line = box('line', algorithm('conn', { dim: '1D', begSty: 'noArr', endSty: 'noArr' }), constraints('type="begPad"', 'type="endPad"'));
+  const definition = box('circle', algorithm('cycle', { ctrShpMap: 'fNode' }), constraints(...['middle', 'one'].flatMap((name) => ['w', 'h'].map((type) => `type="${type}" for="ch" forName="${name}" val="10"`)), 'type="sp" val="10"'),
+    `<dgm:forEach axis="ch" ptType="node" cnt="1">${round('middle')}${each('ch', 'all', each('self', 'parTrans', line), each('self', 'node', round('one')))}</dgm:forEach>`);
+  const shapes = layOut(definition, 'A(B C D)', 400, 400), middleOf = ({ frame }: Shape): number[] => [frame!.x + frame!.width / 2, frame!.y + frame!.height / 2], lines = shapes.filter((shape) => !words(shape));
+  const [x = 0, y = 0] = middleOf(shapes.find((shape) => words(shape) === 'A')!);
+  expect(lines).toHaveLength(3);
+  // The middle of each is on the way between the two.
+  shapes.filter((shape) => 'BCD'.includes(words(shape)) && words(shape)).forEach((shape, i) => {
+    const [ox = 0, oy = 0] = middleOf(shape), [lx, ly] = middleOf(lines[i]!);
+    isNear(lx, (x + ox) / 2); isNear(ly, (y + oy) / 2);
+  });
+});
 
 test('a box of a tree is above the middle of those below it, and lines go from one to the others', () => {
   const shapes = layOut(TREE, 'A(B C)', 400, 400), of = (name: string): Shape => shapes.find((shape) => words(shape) === name)!, middle = (name: string): number => of(name).frame!.x + of(name).frame!.width / 2;

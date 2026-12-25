@@ -52,6 +52,12 @@ const keepDrawing = (element: XmlElement, { styles }: OdfInput): string =>
 export const styleOf = ({ attributes }: XmlElement, { styles }: Pick<OdfInput, 'styles'>): OdfStyle | undefined =>
   styles.find('presentation', attributes['presentation:style-name']) ?? styles.find('graphic', attributes['draw:style-name']);
 
+// The formatting by hand that all paragraphs of a shape have, below their own.
+export const linesOf = ({ attributes }: XmlElement, { styles }: Pick<OdfInput, 'styles'>): OdfStyle | undefined => {
+  const style = styles.find('paragraph', attributes['draw:text-style-name']);
+  return style?.automatic ? style : undefined;
+};
+
 const ACTIONS: Readonly<Record<string, string>> = {
   'next-page': 'nextslide', 'previous-page': 'previousslide', 'first-page': 'firstslide', 'last-page': 'lastslide', stop: 'endshow',
 };
@@ -196,7 +202,7 @@ function bodyOf({ attributes }: XmlElement, body: TextBody): TextBody {
 
 function readShape(element: XmlElement, { geometry, frame, connector: ends, body: more, wordArt, isLine }: Outline, input: OdfInput): Shape {
   const style = styleOf(element, input), graphic = graphicOf(style, input);
-  const shown = hasText(element) || more ? input.text(element, style, input) : undefined;
+  const shown = hasText(element) || more ? input.text(element, style, input, linesOf(element, input)) : undefined;
   const look = defined<Pick<Shape, 'fill' | 'line' | 'effects'>>({
     fill: isLine ? undefined : fillOf(graphic, input, 'solid'), line: lineOf(graphic, input, 'solid'), effects: readEffects(graphic),
   });
@@ -229,7 +235,7 @@ function readFrameContent(element: XmlElement, input: OdfInput): Drawing | undef
   const table = contents.find(({ name }) => name === 'table:table');
   if (table) return { type: 'table', ...base, table: readDrawingTable(table, frame, input) };
   if (box) {
-    const shown = input.text(box, style, input), grows = !attributes['svg:height'] || box.attributes['fo:min-height'] !== undefined;
+    const shown = input.text(box, style, input, linesOf(element, input)), grows = !attributes['svg:height'] || box.attributes['fo:min-height'] !== undefined;
     // Its lines go on past its width only if that follows them: what fo:wrap-option says is for shapes.
     const { wrap: _, ...said } = shown.body ?? {}, isWide = graphic.attributes['draw:auto-grow-width'] === 'true' || (!attributes['svg:width'] && box.attributes['fo:min-width'] !== undefined);
     return {
@@ -251,7 +257,7 @@ function readFrameContent(element: XmlElement, input: OdfInput): Drawing | undef
   const picture: Picture = { type: 'picture', ...base, frame: { ...frame, ...flips }, image: image ?? { type: 'image' }, ...look };
   if (!written) return picture;
   // A picture with text on it: LibreOffice's shape filled with one.
-  const shown = input.text(written, style, input);
+  const shown = input.text(written, style, input, linesOf(element, input));
   return { type: 'shape', ...base, geometry: { preset: 'rect' }, fill: picture.image, ...(look.line && { line: look.line }), text: shown.text, body: bodyOf(element, shown.body), ...(shown.listStyle && { listStyle: shown.listStyle }) };
 }
 

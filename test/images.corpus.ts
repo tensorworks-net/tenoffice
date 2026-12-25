@@ -23,7 +23,7 @@ const files = all.filter((_, i) => Math.floor((i * number('sample', all.length))
 
 const store = join(root, `results${wanted.map((part) => `-${part.replace(/\W+/g, '_')}`).join('')}.json`);
 
-interface Result { readonly file: string; readonly score: number; readonly time: number; readonly items: number; readonly error?: string }
+interface Result { readonly file: string; readonly score: number; readonly time: number; readonly blocked?: number; readonly items: number; readonly error?: string }
 
 const load = (file: string): Promise<Images> => loadImages({ it: { type: '', data: new Uint8Array(readFileSync(join(root, file))) } }, ['it'], { decode: decodeImage, fonts });
 
@@ -53,13 +53,29 @@ const isBlack = ({ data }: Pixels): boolean => {
   return black > (data.length / 4) * 0.97;
 };
 
+// For how long nothing else had a turn, at worst.
+function watch(): () => number {
+  let last = performance.now(), longest = 0;
+  const turn = (): void => {
+    const now = performance.now();
+    longest = Math.max(longest, now - last);
+    last = now;
+  };
+  const timer = setInterval(turn, 1);
+  return () => {
+    clearInterval(timer);
+    turn();
+    return longest;
+  };
+}
+
 async function measure(file: string): Promise<Result> {
-  const theirs = await reference(file), start = performance.now();
+  const theirs = await reference(file), start = performance.now(), blockedFor = watch();
   try {
-    const images = await load(file), time = performance.now() - start, shown = images.get('it');
-    if (!shown) return { file, time, items: 0, score: theirs ? 0 : -1, error: 'nothing to show' };
+    const images = await load(file), blocked = blockedFor(), time = performance.now() - start, shown = images.get('it');
+    if (!shown) return { file, time, blocked, items: 0, score: theirs ? 0 : -1, error: 'nothing to show' };
     const pixels = theirs && draw(images, theirs.width, theirs.height).context.getImageData(0, 0, theirs.width, theirs.height);
-    return { file, time, items: shown.scene?.length ?? 0, score: pixels ? likeness(pixels, theirs) : -1 };
+    return { file, time, blocked, items: shown.scene?.length ?? 0, score: pixels ? likeness(pixels, theirs) : -1 };
   } catch (error) {
     return { file, time: 0, items: 0, score: theirs ? 0 : -1, error: (error as Error).stack?.split('\n').slice(0, 3).join(' ') };
   }
@@ -83,8 +99,8 @@ const show = ({ file, score, time, items, error }: Result) => console.log(score.
 measured.slice(0, wanted.length ? 200 : 40).forEach(show);
 console.log(`${results.length} files, ${results.length - measured.length} without a reference`);
 for (const error of results.filter(({ error }) => error)) show(error);
-const slowest = results.toSorted((a, b) => b.time - a.time).slice(0, 5);
-console.log('slowest:', slowest.map(({ file, time }) => `${file} ${time.toFixed(0)} ms`).join(', '));
+const most = (by: 'time' | 'blocked') => results.toSorted((a, b) => (b[by] ?? 0) - (a[by] ?? 0)).slice(0, 8).map((result) => `${result.file} ${result[by]?.toFixed(0)} ms`).join(', ');
+console.log(`slowest: ${most('time')}\nblocking the page longest: ${most('blocked')}\n${results.filter(({ blocked = 0 }) => blocked > 50).length} block it for more than 50 ms`);
 for (const kind of new Set(measured.map(({ file }) => file.split('/')[1]!))) {
   const scores = measured.filter(({ file }) => file.includes(`/${kind}/`)).map(({ score }) => score);
   const above = (least: number) => scores.filter((score) => score >= least).length;

@@ -89,7 +89,7 @@ function readWorkbook(file: OdfFile, body: XmlElement, rows: Rows, warn: SheetsI
   const drawn: (() => void)[] = [];       // charts read cells of all sheets
   let drawings = 0;
   const drawing: OdfInput = {
-    file, styles, media, warn, id: () => `drawing${++drawings}`, text: (element, style, own) => readShapeText(element, style, own), cells: (formula) => valuesOf(formula, sheets),
+    file, styles, media, warn, id: () => `drawing${++drawings}`, text: readShapeText, cells: (formula) => valuesOf(formula, sheets),
   };
 
   for (const table of tables) {

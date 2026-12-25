@@ -64,7 +64,7 @@ class PresentationReader {
     const file = this.#file, masters = this.#masters, pages = [...elements(this.#body, 'draw:page')], { media } = this.#book, first = masters.of(pages[0]?.attributes['draw:master-page-name']) ?? this.#newMaster();
     const notesPage = child(first.element, 'presentation:notes'), notes = notesPage && this.#notesGround(first, notesPage, 'notes');
     const handoutPage = child(file.section('styles.xml', 'office:master-styles'), 'style:handout-master'), handout = handoutPage && this.#notesGround(first, handoutPage, 'handout').master;
-    const slides = pages.map((page, i) => this.#slide(page, String(FIRST_SLIDE + i), first, notes)), size = this.#size(first.element), notesSize = notesPage && this.#size(notesPage);
+    const slides = (pages.length ? pages : [xml('draw:page')]).map((page, i) => this.#slide(page, String(FIRST_SLIDE + i), first, notes)), size = this.#size(first.element), notesSize = notesPage && this.#size(notesPage);
     const { authors } = this.#comments, fonts = readFonts(this.#styles.fonts, file, media), shows = readShow(child(this.#body, 'presentation:settings'), this.#ids, slides.map(({ id }) => id));
     const kept = keepParts(file, new Set(Object.values(media.media).map(({ name }) => name ?? '')));
     return {
@@ -94,16 +94,17 @@ class PresentationReader {
   }
 
   #slide(page: XmlElement, id: string, usual: MasterPage, notes: NotesGround | undefined): Slide {
-    const { attributes } = page, master = this.#masters.of(attributes['draw:master-page-name']) ?? usual, { style, look } = pageLook(page, this.#styles), reader = new PageReader(this.#book, this.#styles), all = drawingsOf(page);
+    const { attributes } = page, master = this.#masters.of(attributes['draw:master-page-name']) ?? usual, { style, look } = pageLook(page, this.#styles), number = Number(id) - FIRST_SLIDE + 1, name = attributes['draw:name'], isNamed = name && !/^page\d+$/.test(name);
+    const reader = new PageReader(this.#book, this.#styles, isNamed ? name : `Slide ${number}`), all = drawingsOf(page);
     const classes = all.map((element) => element.attributes['presentation:class'] ?? '').filter(Boolean), layout = this.#masters.layoutOf(master, attributes['presentation:presentation-page-layout-name'], classes);
     const own = readShapes(all, reader, new Places(this.#masters.layouts[layout]!, master)), hidesMaster = look['presentation:background-objects-visible'] === 'false';
     const shapes = reader.joined([...(hidesMaster ? [] : readFooters(page, look, this.#declarations, master.patterns, () => reader.newId())), ...own]);
     const { timing, transition: filter } = readTiming(page, shapes, reader), transition = readTransition(look, this.#styles.merged(style, PAGE), filter?.attributes, reader.input);
     const background = this.#masters.background(page, undefined, this.#styles, reader) ?? (look['presentation:background-visible'] === 'false' ? { fill: { type: 'solid', color: { rgb: 'FFFFFF' } } } as const : undefined);
-    const name = attributes['draw:name'], notesPage = child(page, 'presentation:notes'), notesHere = notesPage && this.#notes(notesPage, notes), comments = this.#comments.read(page);
+    const notesPage = child(page, 'presentation:notes'), notesHere = notesPage && this.#notes(notesPage, notes), comments = this.#comments.read(page);
     const forms = [...elements(page, 'office:forms')].filter((element) => [...elements(element)].length);
     return {
-      id, layout, ...(name && !/^page\d+$/.test(name) && { name }), ...(background && { background }), shapes, ...(transition && { transition }), ...(timing && { timing }),
+      id, layout, ...(isNamed && { name }), ...(background && { background }), shapes, ...(transition && { transition }), ...(timing && { timing }),
       ...(look['presentation:visibility'] === 'hidden' && { hidden: true }), ...(hidesMaster && { showMasterShapes: false }), ...(notesHere && { notes: notesHere }), ...(comments.length && { comments }),
       ...(forms.length && { extra: forms.map((element) => keepElement(element, this.#styles)).join('') }),
     };

@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest';
 import { isParagraph, type Embed, type Paragraph, type RichText } from '../../core/text/text.ts';
+import { frameOf } from '../model.ts';
 import type { FieldStart, InlineDrawing, MathEmbed, Note, Ruby, SectionProps, Table, WordDocument } from '../model.ts';
 import { labelsOf, resolveParagraph, resolveRun } from '../resolve/index.ts';
 import { read as readFile, readFragment } from './read.ts';
@@ -289,4 +290,9 @@ test('the mark of a paragraph that says nothing of itself is not as the style ha
 
 test('an entry of the table of contents over several lines', () => {
   expect(embedIn<Embed & { instruction: string }>('{\\tc {\\v SECTION C\\par\\par BUILDING \\par}}a', 'fieldStart').instruction).toBe('TC "SECTION C BUILDING" \\f C \\l "1"');
+});
+
+test('a paragraph that says nothing of a frame has none, though its style does', () => {
+  const document = read('{\\stylesheet{\\s1\\pvpg\\phmrg\\posy878 banner;}}\\pard\\s1 a\\par\\pard\\s1\\pvpg\\phmrg\\posy878 b\\par'), [one, two] = document.body.blocks.filter(isParagraph);
+  expect([one, two].map((block) => frameOf(resolveParagraph(document, block!.props).props)?.y)).toEqual([undefined, { relativeTo: 'page', offset: 43.9 }]);
 });

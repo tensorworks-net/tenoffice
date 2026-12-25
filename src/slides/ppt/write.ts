@@ -48,7 +48,7 @@ class Bullets {
   readonly #store: ArtPictureStore;
   readonly #numbers = new Map<string, number>();
 
-  constructor(media: Presentation['media']) { this.#store = new ArtPictureStore(media); }
+  constructor(media: Presentation['media'], lost: (type: string) => void) { this.#store = new ArtPictureStore(media, lost); }
 
   number(media: string): number | undefined {
     const known = this.#numbers.get(media), number = known ?? this.#store.add(media);
@@ -67,10 +67,14 @@ class Bullets {
 export async function write(presentation: Presentation, { password, onWarning: warn = () => {} }: WriteOptions = {}): Promise<Uint8Array<ArrayBuffer>> {
   for (const message of lossesOf(presentation)) warn({ message });
   const { media, slides, customShows = [], guides = [], notesGuides = [] } = presentation, parts = new Parts(), numbers = numberSlides(slides), positions = new Map(slides.map(({ id }, i) => [id, i + 1]));
+  const missed = new Set<string>(), lost = (type: string): void => {
+    if (!missed.has(type)) warn({ message: `Pictures of the type ${type} are left out for programs older than PowerPoint 2007` });
+    missed.add(type);
+  };
   const target = (id: string) => (numbers.has(id) ? { number: numbers.get(id)!, position: positions.get(id)! } : undefined);
-  const objects = new ObjectWriter({ parts, media, shows: customShows, slide: target, warn }), bullets = new Bullets(media);
+  const objects = new ObjectWriter({ parts, media, shows: customShows, slide: target, warn }), bullets = new Bullets(media, lost);
   const environment = { fonts: writtenFonts, ...await loadPainters(presentation) }; // charts and diagrams are written as they are drawn
-  const deck: WriteDeck = { environment, objects, pictures: new ArtPictureStore(media), numbers: new ArtNumbers(), fonts: new Fonts(presentation.fonts, media, warn), bullet: (id) => bullets.number(id), warn };
+  const deck: WriteDeck = { environment, objects, pictures: new ArtPictureStore(media, lost), numbers: new ArtNumbers(), fonts: new Fonts(presentation.fonts, media, warn), bullet: (id) => bullets.number(id), warn };
 
   const first = sheetOfMaster(presentation, presentation.masterOrder[0] ?? ''), general = baseOf([first.master?.otherStyle, presentation.defaultText], lookOn(first, deck));
   const masters = writeMasters({ presentation, media, parts, objects, deck, general });

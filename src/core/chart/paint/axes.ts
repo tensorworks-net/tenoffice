@@ -4,7 +4,7 @@ import type { Point } from '../../drawing/geometry/path.ts';
 import type { Rect } from '../../paint/scene.ts';
 import type { CharacterProps } from '../../text/properties.ts';
 import { categoryScale, dateScale, rangeOf, valueScale, type Range, type Scale } from '../scale.ts';
-import { categoryLabels, NO_LABELS, valueLabels, valueTextWidth, type AxisLabels } from './axis-labels.ts';
+import { categoryLabels, NO_LABELS, valueLabels, valueTextWidth, type AxisLabels, type Placement } from './axis-labels.ts';
 import { isFloating, isPercent, isXY, nameOf, type Categories, type PlotView } from './data.ts';
 import { errorSpans, isAcross } from './errors.ts';
 import type { Kit } from './look.ts';
@@ -133,7 +133,7 @@ export function crossing({ crossesAt = 'auto' }: Axis, on: { readonly axis: Axis
 
 const limited = (value: number): number => Math.min(1, Math.max(0, value));
 
-export function axisView(use: AxisUse, uses: readonly AxisUse[], { width, height }: Pick<Rect, 'width' | 'height'>, scales: ReadonlyMap<string, Scale>, kit: Kit): AxisView {
+export function axisView(use: AxisUse, uses: readonly AxisUse[], { width, height, reach }: Pick<Rect, 'width' | 'height'> & { readonly reach?: number }, scales: ReadonlyMap<string, Scale>, kit: Kit): AxisView {
   const { axis, vertical } = use, font = axisFont(axis, kit), scale = scales.get(axis.id)!;
   const on = uses.find((other) => other.axis.id === axis.crosses && other.vertical !== vertical)
     ?? uses.find((other) => other.vertical !== vertical && other.plots.some((plot) => use.plots.includes(plot)));
@@ -142,14 +142,13 @@ export function axisView(use: AxisUse, uses: readonly AxisUse[], { width, height
   // Labels are on the side of the low values, but outside where the axis stands at the other end.
   const outside = line === 1 - low && line !== low ? 1 - low : low;
   const side = position === 'low' ? low : position === 'high' ? 1 - low : outside;
-  const labels = axis.hidden || position === 'none' ? NO_LABELS : labelsOf(use, scale, font, vertical ? height : width, kit);
+  const labels = axis.hidden || position === 'none' ? NO_LABELS : labelsOf(use, scale, { vertical, font, length: vertical ? height : width, ...(!vertical && reach !== undefined && { reach }) }, kit);
   return { ...use, font, scale, labels, ...(on && { on }), line, labelsAt: position === 'nextTo' || position === 'none' ? line : side, outwards: side ? 1 : -1 };
 }
 
 export const axisFont = (axis: Axis, { font, auto }: Kit): CharacterProps => fontOf(font, auto.fonts.axis, axis.font);
 
-function labelsOf(use: AxisUse, scale: Scale, font: CharacterProps, length: number, kit: Kit): AxisLabels {
-  const placement = { vertical: use.vertical, length, font };
+function labelsOf(use: AxisUse, scale: Scale, placement: Placement, kit: Kit): AxisLabels {
   return scale.band === 0 ? valueLabels(use.axis, scale, axisFormat(use), placement, kit) : categoryLabels(use.axis, scale, use.plots[0]!.categories, placement, kit);
 }
 

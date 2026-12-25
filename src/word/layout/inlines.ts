@@ -79,7 +79,7 @@ export function buildInlines(paragraphs: readonly Paragraph[], context: InlineCo
       }
       if (hidden) { inlines.push({ embed, style }); continue; }
       const made = object(embed, style, context, facts, width);
-      if (depends === 'nothing' && (embed.type === 'positionedTab' || (embed.type === 'drawing' && embed.rule !== undefined)
+      if (depends === 'nothing' && (embed.type === 'positionedTab' || (embed.type === 'drawing' && (facts.endless || embed.rule !== undefined))
         || (embed.type === 'footnote' && facts.notesByPage))) depends = 'page';
       inlines.push(made);
     }
@@ -121,7 +121,7 @@ function fieldText(field: FieldStart, context: InlineContext, facts: PageFacts, 
   if (field.form && field.form.type !== 'text') return { text: formText(field.form), replaces: true };
   if (number !== undefined) return { text: number, replaces: true };
   const depends = PAGED[fieldName(field.instruction)];
-  if (!depends || (depends === 'text' && !facts.styled)) return undefined;
+  if (!depends || facts.endless || (depends === 'text' && !facts.styled)) return undefined;
   const text = pageField(field.instruction, facts);
   return { text: text ?? '', replaces: text !== undefined, depends };
 }

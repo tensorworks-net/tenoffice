@@ -2,7 +2,6 @@ import { concat } from '../package/bytes.ts';
 import { expect, test } from 'vitest';
 import { fixedFonts } from '../fonts/fixed-fonts.ts';
 import type { Item, PathItem, TextItem } from '../paint/scene.ts';
-import { decodePng } from './png.ts';
 import { dib, drawn, emf, flat, little, u16, u32, u8, wmf } from './testing.ts';
 import { playWmf } from './wmf.ts';
 
@@ -50,7 +49,7 @@ test('text is in the character set of its font, with places for every byte', () 
 test('a bitmap that is stretched', () => {
   const picture = playWmf(wmf([0xf43, u32(0xcc0020), u16(0, 1, 2, 0, 0, 10, 20, 5, 5), dib(2, 1, 1, [0, 0xffffff], [0x40, 0, 0, 0])]), fixedFonts());
   expect(flat(picture.scene)).toMatchObject([{ type: 'image', bounds: { x: 5, y: 5, width: 20, height: 10 } }]);
-  expect([...decodePng(Object.values(picture.media)[0]!.data).data]).toEqual([0, 0, 0, 255, 255, 255, 255, 255]);
+  expect([...Object.values(picture.media)[0]!.data]).toEqual([0, 0, 0, 255, 255, 255, 255, 255]);
 });
 
 test('an EMF in its comments is played instead', () => {
@@ -82,7 +81,7 @@ test('characters may rise above the ones before them', () => {
 test('patterns of one bit have the colors of the time they are used', () => {
   const used = (style: number): number[] => {
     const { media } = playWmf(wmf([0x142, u16(style, 0), dib(1, 1, 1, [0, 0xffffff], [0x80, 0, 0, 0])], [0x12d, u16(0)], [0x201, u32(0x0000ff)], rectangle(0, 0, 9, 9)), fixedFonts());
-    return [...decodePng(Object.values(media)[0]!.data).data];
+    return [...Object.values(media)[0]!.data];
   };
   expect(used(3)).toEqual([255, 0, 0, 255]);
   expect(used(5)).toEqual([255, 255, 255, 255]);

@@ -1,7 +1,8 @@
 // Masters and layouts. Since 2007 a master in the file has its layouts beside it (roundtrip.ts), but only with their
 // placeholders. For each of them that adds something to the master there is another, "composite" master, on which older
-// programs find all that is behind such a slide, and we what the layout adds. In older files slides have one of a fixed number of arrangements of placeholders: a layout is made for each that is in
-// use. The title master, a second one for title slides alone, becomes the layout of these.
+// programs find all that is behind such a slide, and we what the layout adds. In older files slides have one of a fixed
+// number of arrangements of placeholders: a layout is made for each that is in use. The title master, a second one for
+// title slides alone, becomes the layout of these.
 import type { Drawing, Frame, ListStyle, Placeholder, Shape } from '../../core/drawing/model.ts';
 import type { Theme } from '../../core/drawing/theme.ts';
 import type { ArtProps } from '../../core/ole/art/index.ts';

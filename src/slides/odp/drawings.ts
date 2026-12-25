@@ -38,15 +38,18 @@ export class PageReader {
   readonly ids = new Map<string, string>(); // of the file → ours
   readonly paragraphs = new Map<string, { readonly shape: string; readonly paragraph: number }>();
   readonly #book: Book;
+  readonly #shown: Readonly<Record<string, string>>;
   #next = 2;
   #below: readonly (ListStyle | undefined)[] | undefined;
   #fields: ShapeTextOptions['fields'];
 
-  constructor(book: Book, styles: OdfStyles, texts?: SlideTexts) {
+  // `name`: of the page, which text may show.
+  constructor(book: Book, styles: OdfStyles, name = '') {
     const { file, media, warn, anchor } = book;
     this.#book = book;
-    this.input = { file, styles, media, warn, anchor, id: (element) => this.#id(element), text: (element, style, input) => this.#text(element, style, input), embedded: readFormulaBox };
-    this.texts = texts ?? new SlideTexts(this.input);
+    this.input = { file, styles, media, warn, anchor, id: (element) => this.#id(element), text: (element, style, input, lines) => this.#text(element, style, input, lines), embedded: readFormulaBox };
+    this.texts = new SlideTexts(this.input);
+    this.#shown = { 'text:page-count': String(book.count), 'loext:page-name': name, 'text:page-name': name };
   }
 
   // A shape that is no placeholder.
@@ -95,10 +98,10 @@ export class PageReader {
     return id;
   }
 
-  #text(element: XmlElement, style: OdfStyle | undefined, input: OdfInput): ShapeText {
-    if (input !== this.input) return readShapeText(element, style, input);
-    const { defaultText, count } = this.#book, below = style?.family === 'table-cell' ? [defaultText] : this.#below ?? [defaultText], own = this.#fields;
-    return this.texts.read(element, style, below, (field) => own?.(field) ?? (field.name === 'text:page-count' ? String(count) : undefined));
+  #text(element: XmlElement, style: OdfStyle | undefined, input: OdfInput, lines: OdfStyle | undefined): ShapeText {
+    if (input !== this.input) return readShapeText(element, style, input, lines);
+    const { defaultText } = this.#book, below = style?.family === 'table-cell' ? [defaultText] : this.#below ?? [defaultText], own = this.#fields;
+    return this.texts.read(element, style, below, { lines, fields: (field) => own?.(field) ?? this.#shown[field.name] });
   }
 }
 

@@ -3,7 +3,7 @@
 import type { ListStyle, TextBody, TextField } from '../drawing/model.ts';
 import { equal } from '../equal.ts';
 import { cascadeCharacter, cascadeParagraph } from '../drawing/paint/paragraphs.ts';
-import { elements, isElement, textContent, xml, type XmlElement, type XmlNode } from '../package/xml.ts';
+import { child, elements, isElement, textContent, xml, type XmlElement, type XmlNode } from '../package/xml.ts';
 import type { Bullet, CharacterProps, ParagraphProps } from '../text/properties.ts';
 import { isEmpty, isParagraph, paragraph, type Inline, type Paragraph, type RichText } from '../text/text.ts';
 import { eastAsianProps } from './asian.ts';
@@ -16,7 +16,7 @@ import { InlineReader, lastCharacter, writeText } from './inline.ts';
 import { linkTo } from './links.ts';
 import { graphicOf, readBody } from './look.ts';
 import { readParagraph, writeParagraph } from './paragraph.ts';
-import type { OdfStyle } from './styles.ts';
+import { mergeLayers, type OdfStyle } from './styles.ts';
 import { integer, round } from './values.ts';
 
 // ---- reading ----
@@ -35,11 +35,11 @@ const PARAGRAPH = 'style:paragraph-properties', TEXT = 'style:text-properties';
 const plain = <T extends { readonly extra?: string }>({ extra: _, ...props }: T): Omit<T, 'extra'> => props;
 
 // Formatting that the style of a shape gives its text, for all its levels.
-export function readTextStyle(style: OdfStyle | undefined, input: OdfInput): ListStyle | undefined {
+export function readTextStyle(style: OdfStyle | undefined, input: OdfInput, lines?: OdfStyle): ListStyle | undefined {
   const defaults = input.styles.default('graphic'), layers = style?.family === 'presentation' || style?.family === 'graphic' ? defaults : undefined;
   const merged = (name: string): XmlElement | undefined => {
     const base = layers && [...elements(layers, name)][0], own = input.styles.merged(style, name);
-    return base && own ? { ...own, attributes: { ...base.attributes, ...own.attributes } } : own ?? base;
+    return mergeLayers([base && { ...base, children: [] }, own, lines && child(lines.element, name)]);
   };
   const character = plain(readCharacter(merged(TEXT), characterReader(input))), props = plain(readParagraph(merged(PARAGRAPH)));
   return isEmpty(character) && isEmpty(props) ? undefined : { base: { ...(!isEmpty(props) && { paragraph: props }), ...(!isEmpty(character) && { character }) }, levels: [] };
@@ -153,8 +153,8 @@ const withoutBullet = (block: Paragraph): Paragraph => {
   return { ...block, props: { ...props, bullet: { type: 'none' } } };
 };
 
-export function readShapeText(element: XmlElement, style: OdfStyle | undefined, input: OdfInput): ShapeText {
-  const listStyle = readTextStyle(style, input);
+export function readShapeText(element: XmlElement, style: OdfStyle | undefined, input: OdfInput, lines?: OdfStyle): ShapeText {
+  const listStyle = readTextStyle(style, input, lines);
   const reader = new ShapeTextReader(input, { size: listStyle?.base?.character?.size });
   return { text: reader.read(element), body: bodyOf(style, input), ...(listStyle && { listStyle }) };
 }

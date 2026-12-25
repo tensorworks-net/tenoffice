@@ -39,7 +39,13 @@ they should be against what Word 365 wrote after opening them, 372 pairs of whic
 - [x] Phonetic guides, math (kept as OMML), content parts (ink) with their picture
 - [x] Links to addresses and places, around several runs or paragraphs of a field
 - [x] Bookmarks (also of columns), permissions, smart tags and custom XML
-- [x] `w:altChunk` and sub-documents are kept. `[-]` not read into the text: Word does so, and then saves it as text
+- [x] Files that are put into the text (`w:altChunk`: HTML, MHT, RTF, plain text, Word documents, one within the other) come in where they belong when the
+  file is opened, with their styles, lists, pictures, notes and comments, and are ordinary text from then on (`chunks.ts`). `w:matchSrc` says whose styles
+  count. Fonts, sizes and spacing are what Word 365 made of each kind; RTF without any size is 12 pt here and the document's in Word. What cannot be
+  read stays as it is, with a warning. All 25 files of the corpus that have any
+- [~] Not known of Word, and decided here: the last section of such a file does not count, those before it do; of two bookmarks with one name the first
+  stays; a file at the very end of the text has an empty paragraph after it. What comes in gets new ids each time the file is read
+- [x] Sub-documents are kept. `[-]` not read into the text: they are files of their own
 - [x] What is not known stays where it was, as `raw`
 
 ## Annotations (§17.13)

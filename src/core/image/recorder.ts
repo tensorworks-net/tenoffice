@@ -7,7 +7,7 @@ import { equal } from '../equal.ts';
 import { rectPath, solid, type Item, type ImageItem, type Matrix, type PathCommand, type Paint, type PathItem, type Rect, type Scene } from '../paint/scene.ts';
 import { append, EVERYTHING, intersectAll, isNothing, transformPath, type Clip, type ClipPath } from './clip.ts';
 import { encodePng } from './png.ts';
-import type { Raster } from './raster.ts';
+import { pixelsOf, type Raster } from './raster.ts';
 import { cleaned, compose, COPY, isIdle, operationRaster, rasterOperation, type RasterOperation } from './rop.ts';
 
 // A drawing that stands for a picture: what a metafile turns into.
@@ -49,12 +49,13 @@ const isGradient = (band: Filled, next: Filled): boolean => {
 };
 
 // A number for its pixels, all but certainly not that of any other picture in the file.
-function contentOf({ data }: Raster): string {
+function contentOf(raster: Raster): string {
+  const pixels = pixelsOf(raster);
   let first = 0, second = 0;
-  for (const pixel of new Uint32Array(data.byteOffset % 4 ? data.slice().buffer : data.buffer, data.byteOffset % 4 ? 0 : data.byteOffset, data.length / 4)) {
-    first = Math.imul(first ^ pixel, 0x9e3779b1);
+  for (let i = 0; i < pixels.length; i++) {
+    first = Math.imul(first ^ pixels[i]!, 0x9e3779b1);
     first ^= first >>> 15;
-    second = (Math.imul(second, 31) + pixel) | 0;
+    second = (Math.imul(second, 31) + pixels[i]!) | 0;
   }
   return (first >>> 0).toString(36) + (second >>> 0).toString(36);
 }

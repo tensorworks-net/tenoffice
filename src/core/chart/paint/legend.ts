@@ -103,60 +103,56 @@ export interface LegendBox {
   paint(box: Rect): Scene;
 }
 
-const PADDING = 6, LEAST_PADDING = 1.5;    // the latter where a legend's own size leaves no more
-const LINE_KEY = 2.2;                      // as a multiple of the size of the letters
+const LINE = 19.2, LINE_ROOM = 24;         // the line of a series, and what it takes with the room around it
+const LEAST_PADDING = 1.5;                 // at the sides of a legend beside the plot
 const NEARLY = 1.3;                        // a word that is too long by less sticks out rather than being broken
-const APART = 0.66;                        // of a line's height, between entries
 
 interface Entry {
   readonly label: Label;
   readonly view: LegendEntryView;
   readonly place: number;
-  readonly size: number;                   // of its letters
 }
 
 // `most` is the room there is. A legend with a size of its own is laid out to fill it.
 export function layoutLegend(legend: Legend, plots: readonly PlotView[], all: readonly LegendEntryView[], most: { readonly width: number; readonly height: number }, fixed: boolean, kit: Kit): LegendBox | undefined {
-  const { key: square, keyGap, betweenEntries: between } = kit.auto.measures, base = fontOf(kit.font, kit.auto.fonts.legend, legend.font), beside = legend.position !== 'top' && legend.position !== 'bottom';
+  const { keyLead, key, keyGap, rowGap, betweenEntries } = kit.auto.measures, base = fontOf(kit.font, kit.auto.fonts.legend, legend.font), beside = legend.position !== 'top' && legend.position !== 'bottom';
   const shown = all.map((view, place) => ({ view, place })).filter(({ place }) => !legend.entries?.[place]?.hidden);
   if (!shown.length) return undefined;
-  const shapes = new Set(shown.map(({ view }) => view.keyShape)), size = base.size ?? 10;
-  const keyWidth = size * (shapes.has('line') ? LINE_KEY : shapes.has('marker') ? 0.9 : square), gap = shapes.has('line') ? 1 : size * keyGap;
+  const line = lineHeight(base, kit.environment), lined = shown.some(({ view }) => view.keyShape === 'line');
+  const keyRoom = lined ? LINE_ROOM : (keyLead + key + keyGap) * line, keyWidth = lined ? LINE : key * line, keyAt = lined ? (LINE_ROOM - LINE) / 2 : keyLead * line;
   const texts = shown.map(({ view, place }) => ({ view, place, font: fontOf(base, legend.entries?.[place]?.font) }));
-  const longest = (split: (text: string) => string[]): number =>
-    largest(texts.flatMap(({ view, font }) => split(view.text).map((part) => textWidth(part, font, kit.environment))));
-  const free = most.width - keyWidth - gap, padding = fixed ? Math.min(Math.max((free - longest((text) => [text])) / 2, LEAST_PADDING), PADDING) : PADDING;
-  const room = Math.max(free - 2 * padding, size), word = longest((text) => text.split(/\s+/)), widest = word > room && word < room * NEARLY ? word : room;
-  const listed = texts.map(({ view, place, font }): Entry => ({ view, place, label: layoutLabel(view.text, font, kit.environment, { width: widest, align: 'left' }), size: font.size ?? size }));
+  const room = Math.max(most.width - keyRoom - (beside || fixed ? 2 * LEAST_PADDING : 0), line);
+  const word = largest(texts.flatMap(({ view, font }) => view.text.split(/\s+/).map((part) => textWidth(part, font, kit.environment)))), widest = word > room && word < room * NEARLY ? word : room;
+  const listed = texts.map(({ view, place, font }): Entry => ({ view, place, label: layoutLabel(view.text, font, kit.environment, { width: widest, align: 'left' }) }));
   const entries = beside ? asTheyLie(listed, plots) : listed;
 
-  const line = lineHeight(base, kit.environment), entryWidth = (entry: Entry): number => keyWidth + gap + entry.label.width;
-  const cell = largest(entries.map(entryWidth)), tallest = Math.max(line, largest(entries.map(({ label }) => label.height)));
-  const inner = { width: most.width - 2 * padding, height: most.height };
-  const inOneRow = entries.reduce((sum, entry) => sum + entryWidth(entry) + between, -between);
-  const single = !beside && inOneRow <= inner.width;
-  const across = Math.max(1, Math.floor((inner.width + between) / (cell + between)));
-  // Beside the plot they are in one column, unless a wide box was drawn for them; below it in as few rows as will do.
-  const columns = single ? entries.length : beside ? (fixed ? Math.min(across, Math.ceil(entries.length / Math.max(1, Math.floor(inner.height / tallest)))) : 1) : Math.min(across, entries.length);
-  const rows = Math.ceil(entries.length / columns), usual = tallest + APART * line;
-  const pitch = Math.max(fixed && beside ? Math.min(inner.height / rows, usual * 1.6) : Math.min(usual, inner.height / rows), tallest);
-  const kept = pitch * rows > inner.height + 0.5 ? entries.slice(0, Math.max(1, Math.floor(inner.height / pitch)) * columns) : entries;
-  const total = { width: 2 * padding + (single ? inOneRow : columns * (cell + between) - between), height: Math.ceil(kept.length / columns) * pitch };
+  const entryWidth = ({ label }: Entry): number => keyRoom + label.width, cell = largest(entries.map(entryWidth)), sum = entries.reduce((total, entry) => total + entryWidth(entry), 0);
+  const between = betweenEntries === 'even' ? 0 : betweenEntries, tallest = Math.max(line, largest(entries.map(({ label }) => label.height)));
+  // One row if they fit, and otherwise as few as will do, with columns of the same width. Beside the plot they are in one
+  // column, unless a box was drawn for them that has room for more.
+  const single = !beside && !fixed && sum + (entries.length - 1) * between <= most.width;
+  const across = Math.min(entries.length, Math.max(1, Math.floor((most.width + between) / (cell + between))));
+  const columns = single ? entries.length : beside && !fixed ? 1 : Math.ceil(entries.length / Math.ceil(entries.length / across)), rows = Math.ceil(entries.length / columns);
+  const pitch = Math.max(fixed ? most.height / rows : Math.min(tallest + rowGap, most.height / rows), tallest);
+  const kept = pitch * rows > most.height + 0.5 ? entries.slice(0, Math.max(1, Math.floor(most.height / pitch)) * columns) : entries;
+  const gap = !single ? between : betweenEntries === 'even' ? Math.min(sum / 5, most.width - sum) / (entries.length + 1) : between;
+  const edge = single && betweenEntries === 'even' ? gap : betweenEntries === 'even' && !beside ? 0 : 2 * LEAST_PADDING;
+  const total = { width: 2 * edge + (single ? sum : columns * cell) + (columns - 1) * gap, height: Math.ceil(kept.length / columns) * pitch };
 
   return {
     ...total,
     paint: (box) => {
-      const left = box.x + padding + Math.max(0, (box.width - total.width) / 2), top = box.y + (box.height - total.height) / 2;
-      let x = left;
+      const step = fixed ? box.width / columns : cell + gap, start = fixed ? box.x + (step - cell) / 2 : box.x + (box.width - total.width) / 2 + edge, top = box.y + (box.height - total.height) / 2;
+      let x = start;
       const items = kept.flatMap((entry, i): Item[] => {
-        if (!single) x = left + (i % columns) * (cell + between);
-        const middle = top + (Math.floor(i / columns) + 0.5) * pitch, high = entry.size * square;
+        if (!single) x = start + (i % columns) * step;
+        const middle = top + (Math.floor(i / columns) + 0.5) * pitch, high = key * line;
         const source: ChartElement = { element: 'legendEntry', entry: entry.place };
         const drawn = [
-          ...entry.view.key({ x, y: middle - high / 2, width: keyWidth, height: high }),
-          ...entry.label.paint(x + keyWidth + gap, middle - entry.label.height / 2),
+          ...entry.view.key({ x: x + keyAt, y: middle - high / 2, width: keyWidth, height: high }),
+          ...entry.label.paint(x + keyRoom, middle - entry.label.height / 2),
         ];
-        if (single) x += entryWidth(entry) + between;
+        if (single) x += entryWidth(entry) + gap;
         return tagged(drawn, source);
       });
       return [together([...draw(kit, rectPath(box), combine({}, legend), { box }), ...items], { element: 'legend' })];

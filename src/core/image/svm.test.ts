@@ -2,8 +2,7 @@ import { expect, test } from 'vitest';
 import { fixedFonts } from '../fonts/fixed-fonts.ts';
 import { zlib } from '../package/deflate.ts';
 import type { GradientPaint, ImageItem, Item, PathItem, TextItem } from '../paint/scene.ts';
-import { decodePng } from './png.ts';
-import type { Picture } from './recorder.ts';
+import type { RawPicture } from './recorder.ts';
 import { sniff } from './sniff.ts';
 import { playSvm } from './svm.ts';
 import { dib, drawn, flat, little, u16, u32, u8, wide, type Part } from './testing.ts';
@@ -19,7 +18,7 @@ const mapping = (unit: number, x = 0, y = 0, scale = 1): Part => versioned(1, u1
 // A file of 100 by 100 points, which are its units.
 const svm = (...records: Instruction[]): Uint8Array =>
   little('VCLMTF', versioned(1, u32(0), mapping(POINT), u32(100, 100, records.length)), ...records.map(([type, version, ...parts]) => little(u16(type), versioned(version, ...parts))));
-const play = (...records: Instruction[]): Picture => playSvm(svm(...records), fixedFonts());
+const play = (...records: Instruction[]): RawPicture => playSvm(svm(...records), fixedFonts());
 const items = (...records: Instruction[]): Item[] => flat(play(...records).scene);
 
 const RED = 0xff0000, BLUE = 0x0000ff;
@@ -102,7 +101,7 @@ test('clips are narrowed and moved', () => {
   expect(clip((scene[1] as Item & { type: 'group' }).items[0]!)).toBe('M0 0 L70 0 L70 70 L0 70 Z');
 });
 
-const pixelsOf = ({ media, scene }: Picture): number[] => [...decodePng(media[(flat(scene)[0] as ImageItem).image]!.data).data];
+const pixelsOf = ({ media, scene }: RawPicture): number[] => [...media[(flat(scene)[0] as ImageItem).image]!.data];
 
 test('bitmaps whose pixels are compressed, with a second one for the holes', () => {
   const file = (depth: number, palette: number[], bits: number[]): Part => {

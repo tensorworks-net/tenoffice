@@ -179,8 +179,9 @@ const background: TextCodec = {
   read(attributes, props, context, element) {
     const shading = readShading(attributes['fo:background-color'], element, 'loext:char-background-complex-color');
     if (!shading) return;
-    if (context.drawing) props.highlight = shading.fill!;
-    else props.shading = shading;
+    // No color behind letters is what they have anyway: no style there gives them one.
+    if (!context.drawing) props.shading = shading;
+    else if (!('auto' in shading.fill!)) props.highlight = shading.fill!;
   },
   write({ highlight, shading }, out, context, children) {
     out['fo:background-color'] = writeShading(highlight && !('auto' in highlight) ? { fill: highlight } : shading ?? (highlight && NO_SHADING), (value) => context.rgb(value), 'loext:char-background-complex-color', children);

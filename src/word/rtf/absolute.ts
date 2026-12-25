@@ -21,7 +21,7 @@ export const PARD: ParagraphProps = {
   lineSpacing: { multiple: 1 }, contextualSpacing: false, tabs: [], keepWithNext: false, keepLines: false, pageBreakBefore: false, widowControl: false, suppressLineNumbers: false,
   suppressHyphens: false, borderTop: NO_BORDER, borderBottom: NO_BORDER, borderStart: NO_BORDER, borderEnd: NO_BORDER, borderBetween: NO_BORDER, borderBar: NO_BORDER, shading: { fill: AUTO },
   list: null, outlineLevel: 9, rtl: false, verticalAlign: 'auto', snapToGrid: true, adjustRightIndent: true, wordWrap: true, eastAsianLineBreak: true, hangingPunctuation: true, autoSpaceLatin: true,
-  autoSpaceNumbers: true,
+  autoSpaceNumbers: true, frame: {},
 };
 const BARE_PARAGRAPH: ParagraphProps = { ...PARD, widowControl: true };
 

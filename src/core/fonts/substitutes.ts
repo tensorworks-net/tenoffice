@@ -173,9 +173,10 @@ export const isItself = (family: string, resolved: string): boolean =>
 // Names of vertical fonts have an @ before them.
 export const plain = (family: string): string => family.trim().replace(/^@/, '').toLowerCase();
 
-// What programs write for a font: several in a row ('Arial;Helvetica'), with a remark ('Arial (Body CS)'), with the style
+// What programs write for a font: several in a row ('Arial;Helvetica'), with a remark ('Arial (Body CS)') or features of
+// the font ('Linux Libertine G:smcp', in LibreOffice), with the style
 // ('Arial Bold', 'MyriadPro-Regular') and without the spaces.
-const REMARK = /\s*[(（].*$/,
+const REMARK = /\s*[(（:].*$/,
   STYLES = /(?:[\s-]+(?:regular|normal|medium|light|thin|(?:semi|extra|ultra)?bold|demi|black|heavy|italic|oblique)+)+$/i;
 const LONGEST = 200;                                        // characters: nobody calls a font more than that
 const together = (name: string): string => name.toLowerCase().replace(/[\s-]/g, '');

@@ -8,7 +8,10 @@ const presentation: Presentation = { ...blank, slides: [{ ...blank.slides[0]!, s
 const said = ({ slides }: Presentation): string => slides.flatMap(({ shapes }) => shapes).map((shape) => (shape.type === 'shape' ? shape.text?.blocks ?? [] : [])
   .filter(isParagraph).map(({ content }) => content.map(({ text }) => text).join('')).join()).join();
 
-test.each([...PRESENTATION_FORMATS])('what is written as %s is known by its content', async (format: PresentationFormat) => {
+// OpenDocument has no writer yet. Whoever adds it takes the three out of here.
+const ONLY_READ: ReadonlySet<PresentationFormat> = new Set(['odp', 'otp', 'fodp']);
+
+test.each(PRESENTATION_FORMATS.filter((format) => !ONLY_READ.has(format)))('what is written as %s is known by its content', async (format: PresentationFormat) => {
   expect(said(await read(await write(presentation, format)))).toBe('Hello');
 });
 

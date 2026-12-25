@@ -20,7 +20,7 @@ export interface OdfInput {
   readonly media: OdfMediaReader;
   readonly warn: NonNullable<ReadOptions['onWarning']>;
   readonly id: (element?: XmlElement) => string; // a new id for a drawing
-  readonly text: (element: XmlElement, style: OdfStyle | undefined, input: OdfInput) => ShapeText; // the paragraphs in a shape or cell
+  readonly text: (element: XmlElement, style: OdfStyle | undefined, input: OdfInput, lines?: OdfStyle) => ShapeText; // the paragraphs in a shape or cell; `lines`: a style for all of them (draw:text-style-name)
   readonly cells?: (formula: string) => readonly DataValue[] | undefined; // what cells of the workbook hold, for charts
   readonly anchor?: (name: string) => string; // what a link to a name in the document leads to
   readonly embedded?: (object: XmlElement, input: OdfInput) => Drawing | undefined; // a <draw:object> in a frame that the application has a place for

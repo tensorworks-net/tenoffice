@@ -108,6 +108,25 @@ function fitted(
   cells: TableGrid['cells'], asked: readonly (number | undefined)[], count: number, whole: number | undefined, available: number,
   content: (row: number, cell: number) => ContentWidth,
 ): readonly number[] {
+  const { min, max } = needed(cells, count, content);
+  const wanted = max.map((width, i) => Math.max(asked[i] ?? width, min[i]!));
+  const limit = whole ?? Math.min(sum(wanted), available);
+  return shareOut(wanted, min, asked, limit);
+}
+
+// The edges of a table that is wider than it may be: columns give up what their longest words do not need, and if that is
+// not enough, more.
+export function narrowedEdges({ edges, cells }: TableGrid, limit: number, least: (row: number, cell: number) => number): readonly number[] {
+  const widths = edges.slice(1).map((edge, i) => edge - edges[i]!);
+  const { min } = needed(cells, widths.length, (row, cell) => { const width = least(row, cell); return { min: width, max: width }; });
+  const kept = min.map((width, i) => Math.min(width, widths[i]!)), result = [0];
+  for (const width of scaled(shareOut(widths, kept, widths, limit), limit)) result.push(result.at(-1)! + width);
+  return result;
+}
+
+// How narrow and how wide the columns are that their cells fit into.
+function needed(cells: TableGrid['cells'], count: number, content: (row: number, cell: number) => ContentWidth): { readonly min: readonly number[];
+  readonly max: readonly number[] } {
   const min = new Array<number>(count).fill(0), max = new Array<number>(count).fill(0);
   const wide: (ContentWidth & { column: number; span: number })[] = [];
   for (const [r, row] of cells.entries()) {
@@ -128,9 +147,7 @@ function fitted(
         ? covered[i]! / sum(covered) : 1 / need.span);
     }
   }
-  const wanted = max.map((width, i) => Math.max(asked[i] ?? width, min[i]!));
-  const limit = whole ?? Math.min(sum(wanted), available);
-  return shareOut(wanted, min, asked, limit);
+  return { min, max };
 }
 
 // Brings columns to a total width: makes them wider in proportion, or takes from what each has beyond its minimum.

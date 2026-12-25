@@ -9,7 +9,7 @@ import type { Context } from './context.ts';
 import { rowEdgeWidths } from './borders.ts';
 import { breaksBefore, keepsWithNext, layStory, type Flowed, type Stop } from './flow.ts';
 import type { CellFormat, Edges, PageFacts, TableFormat } from './format.ts';
-import { columnCount, columnEdges, gridCells, tableWidth, type GridCell, type TableGrid } from './grid.ts';
+import { columnCount, columnEdges, gridCells, narrowedEdges, tableWidth, type GridCell, type TableGrid } from './grid.ts';
 import { turnMatrix, turnOf } from './turn.ts';
 import type { CellFragment, CellRest, Cursor, RowFragment, StoryFragment } from './types.ts';
 
@@ -29,20 +29,25 @@ export function measureTable(context: Context, format: TableFormat, available: n
   if (format.props.layout !== 'fixed' && wordsAreBroken(context, format, grid, facts)) {
     grid = { edges: fittedEdges(context, format, room, facts), cells };
   }
+  if (context.pageless && grid.edges.at(-1)! > room) {
+    const least = (row: number, cell: number): number => contentWidth(context, format.rows[row]!.cells[cell]!, facts).min;
+    grid = { edges: narrowedEdges(grid, room, least), cells };
+  }
   const width = grid.edges.at(-1)!, edges = rowEdgeWidths(format, context.source.formatter.sheet.colors);
-  return { format, grid, x: tableLeft(format, available, width, left), width, edges,
+  return { format, grid, x: tableLeft(context, format, available, width, left), width, edges,
     rows: rowHeights(context, format, grid, edges, facts), headerRows: countHeaders(format) };
 }
 
 // Until Word 2010 it was the text in a table that lined up with the text around it, not the borders, which stand out by
 // the margins of the cells. Not so in tables in cells.
-function overhang({ tableTextLinesUp }: Context, { rows, nested }: TableFormat): { readonly left: number; readonly right: number } {
-  const cells = tableTextLinesUp && !nested ? rows[0]?.cells : undefined;
+function overhang({ tableTextLinesUp, pageless }: Context, { rows, nested }: TableFormat): { readonly left: number; readonly right: number } {
+  const cells = tableTextLinesUp && !nested && !pageless ? rows[0]?.cells : undefined;
   return { left: cells?.[0]?.margins.left ?? 0, right: cells?.at(-1)?.margins.right ?? 0 };
 }
 
-function tableLeft({ props, rows }: TableFormat, available: number, width: number, overhang: number): number {
+function tableLeft({ pageless }: Context, { props, rows }: TableFormat, available: number, width: number, overhang: number): number {
   const align = rows[0]?.props.align ?? props.align ?? 'start';
+  if (pageless) return Math.max(0, Math.min(align === 'center' ? (available - width) / 2 : props.indent ?? 0, available - width));
   if (align === 'center') return (available - width) / 2;
   if ((align === 'end') !== (props.rtl === true)) return available - width - (props.rtl ? props.indent ?? 0 : 0);
   if (props.rtl) return 0;
@@ -199,6 +204,7 @@ export interface TableRoom {
   readonly context: Context;
   readonly height: number;
   readonly forced: boolean;                // there is no better place: at least something is put here
+  readonly enough?: number;                // no page ends here, but after so much another piece of the table is begun
   // Makes room for the footnotes of a row that ends at `bottom`. False: there is none.
   readonly takeNotes?: (row: RowFragment, bottom: number, forced: boolean) => boolean;
 }
@@ -212,7 +218,7 @@ export interface LaidTable {
 
 // The rows from a cursor on that go in, or `undefined` if the table should not begin here.
 export function layTable(room: TableRoom): LaidTable | undefined {
-  const { measured, from, facts, context, height: limit, takeNotes } = room;
+  const { measured, from, facts, context, height: limit, takeNotes, enough } = room;
   const { format, grid, edges, headerRows } = measured, count = format.rows.length;
   const start = from.row ?? 0;
   const rests = new Map((from.cells ?? []).map((rest) => [key(rest.row, rest.cell), rest]));
@@ -295,13 +301,14 @@ export function layTable(room: TableRoom): LaidTable | undefined {
     return true;
   };
 
-  const headers = start >= headerRows ? sumOf(measured.rows.slice(0, headerRows)) : 0;
+  const headers = start >= headerRows && enough === undefined ? sumOf(measured.rows.slice(0, headerRows)) : 0;
   if (headers && (start > 0 || from.cells) && headers < limit / 2) {
     for (let row = 0; row < headerRows; row++) place(row, measured.rows[row]!, whole(row, false).cells, { repeated: true });
   }
   const repeated = placed.length;
 
   for (let row = start; row < count; row++) {
+    if (enough !== undefined && row > start && y >= enough && !isMergedAbove(grid, row)) { next = { row }; break; }
     const continued = row === start && from.cells?.some((rest) => rest.row === row) === true;
     const first = placed.length === repeated, forced = first && room.forced, page = !continued && row > 0 && !first
       && breaksBefore(cellFormat(format, row));
@@ -358,6 +365,9 @@ export function layTable(room: TableRoom): LaidTable | undefined {
   if (next && carried.length) next = { ...next, cells: carried };
   return { rows: placed.map(({ rests: _, ...row }) => row), height: y, ...(next && { next }), ...(stop && { stop }) };
 }
+
+// Whether a cell goes on from the row before into this one.
+const isMergedAbove = ({ cells }: TableGrid, row: number): boolean => cells[row]!.some(({ rows }) => !rows);
 
 const key = (row: number, cell: number): string => `${row}/${cell}`;
 const cellFormat = (format: TableFormat, row: number) => format.rows[row]!.cells[0]?.story.format(0) ?? { kind: 'empty' as const };

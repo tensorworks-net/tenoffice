@@ -3,7 +3,7 @@
 // clear it or set it, which is `D & keep ^ flip`. Operations in a row are again one such operation. So the old idioms for
 // pictures with holes (AND with a mask, then OR or XOR with the picture) come out exactly, as a picture with alpha.
 import type { Rgba } from '../color.ts';
-import { checkSize, createRaster, type Raster } from './raster.ts';
+import { checkSize, createRaster, pixelsOf, type Raster } from './raster.ts';
 
 export interface RasterOperation {
   readonly width: number;
@@ -20,23 +20,16 @@ const ALL = 0xffffff;
 export function rasterOperation(rop: number, pattern: number, source?: Raster): RasterOperation {
   const width = source?.width ?? 1, height = source?.height ?? 1;
   const keep = new Uint32Array(width * height), flip = new Uint32Array(width * height);
-  const pixels = source ? new Uint32Array(source.data.buffer, source.data.byteOffset, width * height) : Uint32Array.of(0xff000000);
-  // The four combinations of pattern and source: what they do to a destination of 0, and whether one of 1 differs.
-  const cases = [0, 1, 2, 3].map((i) => {
-    const onZero = (rop >> (2 * i)) & 1, onOne = (rop >> (2 * i + 1)) & 1;
-    return { p: i & 2 ? pattern : ~pattern, s: i & 1 ? 0 : -1, flips: -onZero, keeps: -(onZero ^ onOne) };
-  });
+  const pixels = source ? pixelsOf(source) : Int32Array.of(0xff000000);
+  // What becomes of a destination of 0 and of 1, for the bits of the pattern and one bit of the source.
+  const result = (bit: number, destination: number): number =>
+    (pattern & -((rop >> (4 + 2 * bit + destination)) & 1)) | (~pattern & -((rop >> (2 * bit + destination)) & 1));
+  const flipOn = result(1, 0), flipOff = result(0, 0), keepOn = flipOn ^ result(1, 1), keepOff = flipOff ^ result(0, 1);
   for (let at = 0; at < pixels.length; at++) {
     const pixel = pixels[at]!;
     if (pixel >>> 24 === 0) { keep[at] = ALL; continue; } // a hole in the source itself
-    let kept = 0, flipped = 0;
-    for (const { p, s, flips, keeps } of cases) {
-      const here = p & (pixel ^ s);
-      kept |= here & keeps;
-      flipped |= here & flips;
-    }
-    keep[at] = kept & ALL;
-    flip[at] = flipped & ALL;
+    keep[at] = ((pixel & keepOn) | (~pixel & keepOff)) & ALL;
+    flip[at] = ((pixel & flipOn) | (~pixel & flipOff)) & ALL;
   }
   return { width, height, keep, flip };
 }
@@ -83,10 +76,11 @@ export const cleaned = (operation: RasterOperation): RasterOperation => ({ ...op
 // The picture that looks the same painted over a white page. Where the operation is to darken by a gray, or to leave
 // some pixels alone, it is right over anything.
 export function operationRaster({ width, height, keep, flip }: RasterOperation): Raster {
-  const raster = createRaster(width, height), { data } = raster;
+  const raster = createRaster(width, height), { data } = raster, pixels = pixelsOf(raster);
   for (let at = 0, to = 0; at < keep.length; at++, to += 4) {
     const kept = keep[at]!, onBlack = flip[at]!, onWhite = kept ^ onBlack;
-    if (kept === ALL && onBlack === 0) continue;
+    if (!kept) pixels[at] = onBlack | 0xff000000;
+    if (!kept || (kept === ALL && onBlack === 0)) continue;
     let alpha = 0;
     for (let shift = 0; shift < 24; shift += 8) {
       const difference = ((onWhite >> shift) & 255) - ((onBlack >> shift) & 255);

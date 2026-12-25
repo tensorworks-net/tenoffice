@@ -15,7 +15,7 @@ const CONVERTERS: Readonly<Record<string, (data: Uint8Array, fonts: Fonts | unde
   'image/x-wmf': async (data, fonts) => fonts && inSlices((await import('./wmf.ts')).wmfSteps(data, fonts)),
   'image/x-pict': async (data, fonts) => fonts && inSlices((await import('./pict.ts')).pictSteps(data, fonts)),
   'image/x-svm': async (data, fonts) => fonts && inSlices((await import('./svm.ts')).svmSteps(data, fonts)),
-  'image/tiff': async (data) => (await import('./tiff.ts')).readTiff(data),
+  'image/tiff': async (data) => inSlices((await import('./tiff.ts')).tiffSteps(data)),
   'image/x-pcx': async (data) => (await import('./pcx.ts')).readPcx(data),
   'image/x-tga': async (data) => (await import('./tga.ts')).readTga(data),
   'image/x-eps': async (data) => (await import('./eps.ts')).epsPreview(data),

@@ -1,0 +1,95 @@
+# The binary PowerPoint format (`src/slides/ppt/`)
+
+`.ppt`, `.pps` and `.pot`, which are the same format. [MS-PPT] is the specification for PowerPoint 97 to 2003 and what later versions write for them; its chapters are
+named below. PowerPoint 95 has no public one: its records were worked out from files. Shapes are `docs/checklist/office-art.md`'s. `[r]`: only read, `[w]`: only written.
+
+How it was checked: `test/ppt.corpus.ts` reads every file of the corpus; `test/ppt-against-pptx.corpus.ts` compares what we read with our reading of the .pptx that
+LibreOffice makes of the same file; `test/ppt-write.corpus.ts` writes .ppt and .pptx files as .ppt and reads them again; `test/ppt.fuzz.ts` damages real ones.
+Written files were opened with LibreOffice and compared with the originals by eye. Nothing was opened in PowerPoint itself.
+
+## The file (2.1–2.3)
+
+- [x] Persist directory, with files that were saved incrementally many times; the newest version of each part counts `[r]`. Written whole
+- [x] Documents without their list of parts, or with a damaged one: parts are looked for one after another, with a warning
+- [x] A damaged slide costs that slide; damaged pictures, charts, objects and macros cost themselves. All with a warning
+- [x] Files with a password: RC4 with CryptoAPI, its pictures and properties too `[r]`, 128 bits when written. LibreOffice opens no encrypted .ppt at all, not even
+  PowerPoint's: `msoffcrypto-tool` was the judge of ours, and `test/ppt-write.corpus.ts` opens them again
+- [x] Properties of the file, built-in and custom
+- [x] Macros are kept, also from .ppt to .pptm and back: both have the same compound file. They are encrypted with the rest
+- [~] PowerPoint 95: text with its formatting, masters, schemes, notes, shapes, pictures, tables as shapes `[r]`. Patterns are guessed, and animations, transitions,
+  sounds and the data of embedded documents are not read, for nobody has described them
+- [-] PowerPoint 4 and older: another format altogether. They are refused by name
+- [-] The password that protects against changes, the state of toolbars, mail headers, settings of saving as a web page, broadcasts, lists for merging reviews,
+  slide libraries, tags of add-ins (8 of 263 files): neither read nor kept
+
+## The document (2.4)
+
+- [x] Size of slides and notes, number of the first slide, right to left, titles without footers
+- [x] Slides, their order, hidden ones, names
+- [x] Settings of the show, custom shows (2.6)
+- [x] Guides of slides and notes. In .pptx masters and layouts may have their own, which the writer leaves out with a warning
+- [-] Grid, zoom and which view was open
+- [x] Fonts with their character set, family and pitch, and font files that are in the presentation; those are written packed as PowerPoint has them
+- [~] Default ruler: in 28 of 263 files, all but two of which say what holds without it. Not read
+- [-] Rules for breaking lines in East Asian text (Kinsoku): written as the standard ones
+- [-] Sections, comments' threads, the unused formatting of themes: in newer formats only. The writer says when it leaves something out
+
+## Masters and layouts (2.5)
+
+- [x] Slide masters and title masters; files with several. A title master becomes the layout of title slides
+- [x] Layouts of PowerPoint 2007 and later, which are in the file as DrawingML; what else is on them is taken from the "composite" masters for older programs
+- [x] The 14 fixed arrangements of placeholders of older files become a layout each, where slides use them
+- [x] Written for both: masters and composite masters in the old records, layouts, themes, color maps and text styles beside them
+- [~] The order of a layout's own shapes among its placeholders is lost: the placeholders come last
+- [x] Notes and handout masters
+- [x] Backgrounds, and whether shapes and colors of the master are shown
+- [~] A gradient background whose middle is off the center is flat in LibreOffice, which reads only the kind around the page. Written as PowerPoint has it
+
+## Colors and themes (2.4.17, 2.11)
+
+- [x] Color schemes of eight colors become themes with the map of which color is which, for masters and for slides with their own
+- [x] The theme in the file is preferred when it is there, with its fonts, effects and the overrides of slides
+- [x] Pictures whose colors follow the scheme (2.7.9): the metafile is recolored when read `[r]`
+
+## Text (2.9)
+
+- [x] Characters of one and two bytes, line breaks, fields (slide number, date and time in 13 forms and in one's own, header, footer), special characters
+- [x] All formatting of characters and paragraphs; only what differs from the master is written
+- [x] The styles of masters by kind of text and level, and the document's
+- [x] Rulers: indents by level, tabs
+- [x] Bullets: characters with font, size and color, pictures, automatic numbers in 41 forms (2.9.69)
+- [x] Languages, with spelling and grammar marks left out
+- [x] When DrawingML with blotted-out text is beside a shape, its formatting is joined with the characters of the records, which may have been changed since
+- [~] Fonts for complex scripts and further East Asian ones (extension 10) `[r]`; when written they are in the DrawingML beside the text
+- [~] Formulas: text in one line, as √(x+1), for older versions. PowerPoint 2010 and later find the formula in the DrawingML
+- [-] Bookmarks in text, smart tags
+
+## Shapes (2.7)
+
+- [x] Placeholders of all kinds, with what they take from layout and master, also on notes and handouts
+- [x] Headers and footers: of the document, of notes, of single slides
+- [x] Tables: groups of rectangles and lines become tables with merged cells, borders, fills, and are written as both. Table styles beside them
+- [x] Diagrams (SmartArt): kept from .pptx, with the shapes for older programs
+- [x] Links on shapes and text: to addresses, files, slides, shows, the next and the last one, programs, macros; when clicked or, for shapes, pointed at; tips
+- [~] Links on text when pointed at are not written; sounds of actions neither
+- [x] Embedded documents with their picture and data; linked ones by their picture `[r]`
+- [x] Charts: those of Microsoft Graph and Excel are read into our chart model from the data in the object, and drawn from the picture in the file
+- [~] Charts of a .pptx are written as shapes with their DrawingML beside them. PowerPoint 2007 and later see a chart, older versions and LibreOffice the shapes
+- [~] Controls (ActiveX): their picture `[r]`
+- [-] Ink becomes a picture
+
+## Sound, video, animation (2.4.16, 2.8, 2.10)
+
+- [x] Transitions of the format with direction, speed, sound and time
+- [-] Transitions of newer versions become a fade, with a warning; exact durations are left out
+- [x] Animations since PowerPoint 2002: the whole tree of times, conditions, effects, targets and builds; the newest version of it when written by 2007 and later
+- [~] Animations of PowerPoint 97 and 2000 `[r]`: effect, order, times and text by paragraph become what newer versions make of them. Written files have only the
+  tree, so PowerPoint 97 and 2000 show no animation
+- [x] Sounds in the file (WAV, AIFF), videos and sounds outside of it
+- [~] Videos in a .pptx: PowerPoint 2010 and later find them in the DrawingML; older versions see their picture
+- [-] MP3 and other kinds of sound are left out with a warning: there is no place for them. Tracks of a CD are read as their picture
+
+## Comments (2.5.18)
+
+- [x] Author, initials, date, place and text
+- [~] Answers become comments of their own when written, with a warning

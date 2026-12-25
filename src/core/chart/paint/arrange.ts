@@ -8,13 +8,12 @@ import { nameOf, type PlotView } from './data.ts';
 import { layoutTable, type TableBox } from './data-table.ts';
 import { layoutLegend, legendEntries, type LegendBox } from './legend.ts';
 import type { Kit } from './look.ts';
-import type { Measures } from './measures.ts';
 import { isNewer } from './newer.ts';
 import { scaleLegend } from './regions.ts';
 import { axisTitleFont, chartTitleFont, moved, titleBox, titleRoom, type TitleBox } from './titles.ts';
+import { lineHeight } from './text.ts';
 
 const TABLE_ROW = 19;                      // what the labels it replaces would take
-const AFTER_LABELS = 2;                    // between them and the title
 
 export interface Arrangement {
   readonly title?: { readonly box: TitleBox; readonly at: Rect }; // where it would be if it had no layout of its own
@@ -24,13 +23,13 @@ export interface Arrangement {
 }
 
 export function arrange(plots: readonly PlotView[], kit: Kit): Arrangement {
-  const { chart, width, height, auto: { measures: { titleTop, legendMargin, legendRight } } } = kit;
+  const { chart, width, height, auto: { measures: { titleTop, legendMargin, legendRight, legendWidth } } } = kit;
   let left = 0, top = 0, right = width, bottom = height;
 
   const box = titleOf(plots, kit);
   let title: Arrangement['title'];
   if (box) {
-    const at = { x: along(titleTop, width - titleTop, box.label.width, box.title.align), y: Math.min(titleTop, height * 0.05), width: box.label.width, height: box.label.height };
+    const at = { x: along(titleTop, width - titleTop, box.label.width, box.title.align), y: Math.min(titleTop, height * 0.1), width: box.label.width, height: box.label.height };
     title = { box, at };
     if (!box.title.overlay) top = Math.min(at.y + at.height, height * 0.6);
   }
@@ -38,7 +37,7 @@ export function arrange(plots: readonly PlotView[], kit: Kit): Arrangement {
   const { legend } = chart, given = legend?.layout;
   const position = legend?.position ?? 'right', beside = position !== 'top' && position !== 'bottom';
   const sized = given?.width !== undefined && given.height !== undefined ? moved({ x: 0, y: 0, width: 0, height: 0 }, given, kit) : undefined;
-  const most = sized ?? (beside ? { width: width * 0.45, height: bottom - top - legendMargin } : { width: width - 2 * legendMargin, height: (bottom - top) * 0.4 });
+  const most = sized ?? (beside ? { width: width * 0.45, height: bottom - top - legendMargin } : { width: width * legendWidth, height: (bottom - top) * 0.4 });
   const found = legend && (scaleLegend(legend, plots, kit) ?? layoutLegend(legend, plots, legendEntries(plots, kit), most, sized !== undefined, kit));
   let placed: Arrangement['legend'];
   if (legend && found) {
@@ -116,51 +115,55 @@ export function cartesianPlotArea(plots: readonly PlotView[], arrangement: Arran
   const outer = set ? moved(arrangement.free, layout, kit) : arrangement.free;
   if (set && layout.inner) return plottingIn(outer, plots, kit);
   let inner = within(outer, { left: 30, right: 13, top: 13, bottom: 25 });
-  let plotting = plottingIn(inner, plots, kit);
+  const { margin, slack } = kit.auto.measures, reach = outer.width + (set ? 0 : 2 * (slack - margin));
+  let plotting = plottingIn(inner, plots, kit, reach);
   for (let round = 0; round < 3; round++) {
-    inner = within(outer, marginsOf(plotting, set, arrangement.titled && !set, kit.auto.measures));
-    plotting = plottingIn(inner, plots, kit);
+    inner = within(outer, marginsOf(plotting, set, arrangement.titled && !set, kit));
+    plotting = plottingIn(inner, plots, kit, reach);
   }
   return plotting;
 }
 
-function plottingIn(inner: Rect, plots: readonly PlotView[], kit: Kit): Plotting {
+// `reach` is the width in which the places of labels are judged that stick out at the ends of an axis.
+function plottingIn(inner: Rect, plots: readonly PlotView[], kit: Kit, reach = inner.width): Plotting {
   const { chart } = kit, uses = axisUses(plots);
   const table = chart.dataTable && layoutTable(chart.dataTable, plots.filter(({ plot }) => !plot.horizontal), inner.width, kit);
   const height = inner.height + (table ? table.height - TABLE_ROW : 0); // Excel picks the unit before the table takes its room
   const scales = new Map<string, Scale>(uses.map((use) => [use.axis.id, scaleOf(use, use.vertical ? height : inner.width, axisFont(use.axis, kit), kit)]));
   const axes = uses.map((use): AxisTitleView => {
     const { axis, vertical } = use;
-    const view = axisView(table && use.x && !vertical && axis.labels !== 'none' ? { ...use, axis: { ...axis, labels: 'none' } } : use, uses, inner, scales, kit);
+    const view = axisView(table && use.x && !vertical && axis.labels !== 'none' ? { ...use, axis: { ...axis, labels: 'none' } } : use, uses, { ...inner, reach }, scales, kit);
     const side = vertical ? (view.outwards > 0 ? 'right' : 'left') : view.outwards > 0 ? 'top' : 'bottom';
     const boxed = (one: ChartTitle, words: string): TitleBox | undefined => titleBox(one, words, axisTitleFont(kit), titleRoom(one, vertical, kit), vertical ? -90 : 0, kit);
     const title = !axis.hidden && axis.title && boxed(axis.title, 'Axis Title');
     const units = !axis.hidden && axis.displayUnits?.label && boxed(axis.displayUnits.label, unitName(axis.displayUnits.unit));
     const inside = (view.outwards > 0 ? 1 - view.labelsAt : view.labelsAt) * (vertical ? inner.width : inner.height);
-    const reach = view.labels.room ? view.labels.room + gapOf(view, kit.auto.measures) : 0;
-    return { view, side, labels: Math.max(0, reach - inside), ...(title && { title }), ...(units && { units }) };
+    const taken = view.labels.room ? view.labels.room + gapOf(view, kit) : 0;
+    return { view, side, labels: Math.max(0, taken - inside), ...(title && { title }), ...(units && { units }) };
   });
   return { inner, axes, ...(table && { table }) };
 }
 
 export const unitName = (unit: number | string): string => (typeof unit === 'number' ? `x ${unit}` : unit.replace(/[A-Z]/g, (letter) => ` ${letter.toLowerCase()}`).replace(/^./, (letter) => letter.toUpperCase()));
 
-export const gapOf = ({ vertical, x, axis }: AxisView, { besideAxis, belowAxis }: Measures): number => (vertical ? besideAxis : belowAxis) * (x && axis.labelOffset !== undefined ? 0.5 + axis.labelOffset / 200 : 1);
+export const gapOf = ({ vertical, x, axis, font }: AxisView, { environment, auto: { measures: { besideAxis, belowAxis } } }: Kit): number =>
+  (vertical ? besideAxis : belowAxis) * lineHeight(font, environment) * (x && axis.labelOffset !== undefined ? 0.5 + axis.labelOffset / 200 : 1);
 
 const across = ({ side }: AxisTitleView, box: TitleBox | undefined): number => (!box ? 0 : side === 'left' || side === 'right' ? box.label.width : box.label.height);
 
-function marginsOf({ axes, table }: Plotting, set: boolean, titled: boolean, measures: Measures): Sides {
-  const { margin, belowTitle } = measures, plain = set ? 1 : margin;
+function marginsOf({ axes, table }: Plotting, set: boolean, titled: boolean, { auto: { measures } }: Kit): Sides {
+  const { margin, belowTitle, slack, labelEdge, labelPadding } = measures, plain = set ? 1 : margin;
   const sides: Sides = { left: plain, right: plain, top: set ? 1 : titled ? belowTitle : margin, bottom: plain };
   const widen = (side: keyof Sides, by: number): void => { sides[side] = Math.max(sides[side], by); };
   for (const one of axes) {
     const { side, labels, title, units, view } = one;
-    const titles = (title && !title.title.overlay ? across(one, title) + AFTER_LABELS : 0) + (units ? across(one, units) + AFTER_LABELS : 0);
+    const titles = (title && !title.title.overlay ? across(one, title) + labelPadding : 0) + (units ? across(one, units) + labelPadding : 0);
     const below = side === 'bottom' && table ? table.height : 0;
-    if (labels || titles || below) widen(side, labels + below + titles + (set ? 1 : titles ? measures.axisTitle : measures.labels[side]));
+    if (labels || titles || below) widen(side, labels + below + titles + (set ? 1 : titles ? margin : labelEdge));
     const [start, end] = view.vertical ? (['bottom', 'top'] as const) : (['left', 'right'] as const);
-    if (view.labels.before > 0) widen(start, view.labels.before + (set ? 0 : 3));
-    if (view.labels.after > 0) widen(end, view.labels.after + (set ? 0 : 3));
+    const free = set ? 0 : view.vertical ? margin - slack : margin;
+    if (view.labels.before > 0) widen(start, view.labels.before + free);
+    if (view.labels.after > 0) widen(end, view.labels.after + free);
   }
   if (table) widen('left', table.header + (set ? 0 : margin));
   return sides;
@@ -172,8 +175,8 @@ const EDGE = 2;
 // Where an axis' title and the name of its units go: next to the labels, but inside of the chart. `title.layout` still
 // has to be applied.
 export function titlePlaces(one: AxisTitleView, { inner, table }: Plotting, kit: Kit): { readonly title: readonly [number, number]; readonly units: readonly [number, number] } {
-  const { side, labels, title, units } = one, vertical = side === 'left' || side === 'right';
-  const first = labels + (side === 'bottom' && table ? table.height : 0) + AFTER_LABELS, second = first + (units ? across(one, units) + AFTER_LABELS : 0);
+  const { side, labels, title, units } = one, { labelPadding } = kit.auto.measures, vertical = side === 'left' || side === 'right';
+  const first = labels + (side === 'bottom' && table ? table.height : 0) + labelPadding, second = first + (units ? across(one, units) + labelPadding : 0);
   const at = (box: TitleBox | undefined, distance: number, along: 0.5 | 0 | 1): readonly [number, number] => {
     if (!box) return [0, 0];
     const { width, height } = box.label;

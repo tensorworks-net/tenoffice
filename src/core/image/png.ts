@@ -5,7 +5,7 @@ import { crc32 } from '../package/checksum.ts';
 import { zlib } from '../package/deflate.ts';
 import { unzlib } from '../package/inflate.ts';
 import { isPng, SIGNATURE } from './png-header.ts';
-import { checkSize, createRaster, type Raster } from './raster.ts';
+import { checkSize, createRaster, pixelsOf, type Raster } from './raster.ts';
 import { Reader } from './reader.ts';
 import { atOnce, inSlices, type Steps } from './slices.ts';
 
@@ -41,8 +41,8 @@ const assemble = (header: Uint8Array, compressed: Uint8Array): Uint8Array<ArrayB
   concat([SIGNATURE, chunk('IHDR', header), chunk('IDAT', compressed), chunk('IEND', new Uint8Array(0))]);
 
 // In the smallest layout that holds the picture: a black and white scan takes a bit for each pixel, not four bytes.
-function* rowsOf({ width, height, data }: Raster): Steps<{ header: Uint8Array; rows: Uint8Array<ArrayBuffer> }> {
-  const { type, depth } = layoutOf(data);
+function* rowsOf(raster: Raster): Steps<{ header: Uint8Array; rows: Uint8Array<ArrayBuffer> }> {
+  const { width, height, data } = raster, { type, depth } = yield* layoutOf(raster);
   const channels = CHANNELS[type]!;
   const stride = Math.ceil((width * channels * depth) / 8);
   const rows = new Uint8Array((stride + 1) * height); // each has its filter in front
@@ -62,13 +62,15 @@ function* rowsOf({ width, height, data }: Raster): Steps<{ header: Uint8Array; r
   return { header, rows };
 }
 
-function layoutOf(data: Uint8Array): { type: number; depth: number } {
+function* layoutOf(raster: Raster): Steps<{ type: number; depth: number }> {
+  const pixels = pixelsOf(raster), OPAQUE = 0xff << 24, WHITE = -1;
   let gray = true, twoTone = true;
-  for (let at = 0; at < data.length; at += 4) {
-    if (data[at + 3] !== 255) return { type: RGBA, depth: 8 };
-    const red = data[at]!;
-    if (gray && (red !== data[at + 1] || red !== data[at + 2])) gray = false;
-    if (twoTone && red !== 0 && red !== 255) twoTone = false;
+  for (let at = 0; at < pixels.length; at++) {
+    const pixel = pixels[at]!;
+    if ((at & 0xfffff) === 0xfffff) yield;
+    if (pixel >>> 24 !== 255) return { type: RGBA, depth: 8 };
+    if (gray && (pixel ^ (pixel >> 8)) & 0xffff) gray = false;
+    if (twoTone && pixel !== OPAQUE && pixel !== WHITE) twoTone = false;
   }
   return gray ? { type: GRAY, depth: twoTone ? 1 : 8 } : { type: RGB, depth: 8 };
 }

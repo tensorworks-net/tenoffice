@@ -11,6 +11,7 @@ export interface Surroundings {
   readonly line?: Rect;                    // the one the anchor stands in,
   readonly character?: number;             // and where in it
   readonly mirrored?: boolean;             // the inside is on the right, as on the left page of a book
+  readonly endless?: boolean;              // there is no page: what is placed on one goes where its anchor is, and stays inside
 }
 
 type Stretch = readonly [start: number, length: number];
@@ -60,6 +61,10 @@ export interface Positions {
 
 export function placeAnchored({ x, y }: Positions, size: { readonly width: number; readonly height: number }, at: Surroundings): Rect {
   const left = along(x, HORIZONTAL[x?.relativeTo ?? 'column'](at), size.width, at.mirrored);
+  if (at.endless) return {
+    x: Math.max(at.page.x, Math.min(left, right(at.page) - size.width)),
+    y: Math.max(at.page.y, followsText(y) ? along(y, VERTICAL[y?.relativeTo ?? 'paragraph'](at), size.height) : at.paragraph.y), ...size,
+  };
   let top = along(y, VERTICAL[y?.relativeTo ?? 'paragraph'](at), size.height);
   // What goes with the text is pushed up rather than off the paper. How high a cell will be is not known.
   if (followsText(y) && at.page.height) top = Math.max(Math.min(top, bottom(at.page) - size.height), Math.min(top, at.page.y));

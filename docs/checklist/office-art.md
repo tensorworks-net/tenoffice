@@ -25,12 +25,12 @@ Nothing of this has been opened in Office itself: what is written was checked wi
 - [x] Text in a shape that is upside down stays upright here and turns with it in DrawingML: both ways
 - [x] `closeGroup` `[w]`: the coordinates of a group are what the boxes of its children cover, as in 869 of 871 groups of real files. LibreOffice goes by the boxes alone
 - [x] `fillGroup` `[w]`: a chart or a diagram that becomes a group keeps its own box
-- [-] Positions relative to the parent (2.3.19): in no file of the corpus
+- [-] Positions relative to the parent (2.3.19): in none of the 263 .ppt files looked at
 
 ## Outlines (2.3.6)
 
 - [x] The 202 shape types: presets of DrawingML with their adjustments worked out for the size, or custom geometry where none looks the same
-- [x] Freeforms: vertices, segments with all commands, formulas, adjustments, text rectangles, connection sites, handles, stretching points (limo)
+- [x] Freeforms: vertices, segments with all commands, formulas, adjustments, text rectangles, connection sites, handles; points where the shape stretches (limo) `[r]`
 - [x] Arcs that only say where their points are, also those with numbers too large for two bytes
 - [x] Presets that came with Office 2007 are written as freeforms
 - [~] Handles are read; written ones only come from the type of the shape
@@ -40,7 +40,7 @@ Nothing of this has been opened in Office itself: what is written was checked wi
 
 - [x] Colors: RGB, scheme, system, of another part of the same shape, darker and lighter ones, and the theme's color with its tint (the `…Ext` properties)
 - [x] Solid fills with opacity, all four gradients along a line, around a box, around the shape; focus, several colors, the opacity of both ends
-- [x] A gradient turns with its shape only if `fUseShapeAnchor` says so (as in all 89 filled shapes for which Office says it both ways)
+- [x] A gradient turns with its shape only if `fUseShapeAnchor` says so (as in all 89 shapes for which the DrawingML beside them tells it too)
 - [~] A gradient around a circle is written as one around a box, with the DrawingML beside it
 - [x] Patterns: bitmaps of 8 × 8 are recognized as the presets they come from, in both colors
 - [x] Textures and pictures as fills, with their scale and origin in the middle `[r]`; written without scale and offset
@@ -48,14 +48,14 @@ Nothing of this has been opened in Office itself: what is written was checked wi
 - [-] Gradients in steps or softened (`fillShadeType`): LibreOffice and we draw them as others
 - [x] Lines: width, color, opacity, dashes (named and own), compound lines, joins, caps, ends of six forms in nine sizes
 - [~] Lines with a pattern are lines in their first color
-- [-] Lines different on each side (2.3.9–2.3.12): in no file of the corpus. Tables have lines of their own
+- [-] Lines different on each side (2.3.9–2.3.12): 36 of 263 .ppt files have them, always switched off. Tables have lines of their own
 - [x] What the document says about all its shapes (the Dgg's properties): for .doc and .xls. PowerPoint does not apply them, seen on 430 shapes in 20 files
 
 ## Effects (2.3.13–2.3.16)
 
 - [x] Shadows: offset, color, opacity, softness, scale, slant, which point stays where it is
 - [~] Double and embossed shadows: only the first of the two (34 shapes of 263 files)
-- [-] Perspective of shadows and of shapes (2.3.14): never set to anything in the corpus
+- [-] Perspective of shapes (2.3.14): in none of the 263 .ppt files looked at
 - [~] Extrusions become the legacy cameras, lights and materials of DrawingML, as Office does it, and are written from these. They are kept, but not drawn
 - [-] Glow, reflection, soft edges, bevels: the format has none. They are in the DrawingML beside the shape
 
@@ -90,6 +90,6 @@ Nothing of this has been opened in Office itself: what is written was checked wi
 
 ## Other properties
 
-- [x] Name, description, title, hidden, locks, how a shape is printed in black and white
+- [x] Name, description, hidden, locks, how a shape is printed in black and white. A title is only in the DrawingML beside the shape
 - [~] Scripts, web components, signature lines, names from HTML (2.3.24, 2.3.25): in the table, but not in the model, and so not written again
 - [-] Ink (`pInkData`): becomes the picture of it, unless there is DrawingML beside it

@@ -20,6 +20,7 @@ describe('substitutes', () => {
     ['Arial Bold', 'Liberation Sans'], ['Times New Roman (正文 CS 字体)', 'Liberation Serif'], ['OpenSans-Regular', 'Open Sans'],
     ['TimesNewRoman', 'Liberation Serif'], ['Unheard Of;Courier New', 'Liberation Mono'], ['CALIBRI-BoldItalic', 'Carlito'],
     ['Noto Sans CJK SC Regular', 'Noto Sans CJK SC'], ['Times New Roman', 'Liberation Serif'], ['Light', 'Liberation Sans'],
+    ['Calibri:palt&kern', 'Carlito'],
   ])('%s: %s', (family, expected) => expect(on(LINUX)(family)).toBe(expected));
   test('a font that is there is itself', () => expect(on(['Calibri', 'Carlito'])('Calibri')).toBe('Calibri'));
   test('and one of which nothing is there too', () => expect(on([])('Calibri')).toBe('Calibri'));

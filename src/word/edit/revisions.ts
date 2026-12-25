@@ -188,7 +188,7 @@ function inText(document: WordDocument, path: Path, list: readonly RevisionAt[],
   // the next, for paragraphs that join may join with others that do. So it goes in rounds, each with those that share no
   // paragraph: if every one joins two, that leaves half of them for the next.
   function remove(ranges: readonly TextRange[]): Delta[] {
-    const all = joined(text, ranges), isSimpleOne = all.map(({ from, to }) => isSimple(text, from, to)), deltas: Delta[] = [];
+    const all = withControls(text, joined(text, ranges)), isSimpleOne = all.map(({ from, to }) => isSimple(text, from, to)), deltas: Delta[] = [];
     const go = (splices: readonly Splice[], left: readonly TextRange[]): TextRange[] => {
       const delta = change(splices), after = offsetsAfter(delta);
       deltas.push(delta);
@@ -225,16 +225,32 @@ function removal(text: RichText, { from, to }: TextRange, accept: boolean): { re
   return { splices, kept: stays.map(({ offset, length }) => ({ at: offset, retain: length, props: accept ? { deleted: null, movedFrom: null } : { inserted: null, movedTo: null } })) };
 }
 
+const isPlace = (embed: Embed | undefined): boolean => embed !== undefined && isMarker(embed) && !embed.block;
+
 // The stretches put together that touch, or have nothing but places such as bookmarks between them.
 function joined(text: RichText, ranges: readonly TextRange[]): TextRange[] {
   const result: TextRange[] = [];
   for (const range of ranges.toSorted((a, b) => a.from - b.from || a.to - b.to)) {
     const last = result.at(-1);
-    if (last && (range.from <= last.to || [...piecesIn(text, last.to, range.from)].every(({ embed, props }) => embed && isMarker(embed) && !embed.block && !props.inserted && !props.deleted))) {
+    if (last && (range.from <= last.to || [...piecesIn(text, last.to, range.from)].every(({ embed, props }) => isPlace(embed) && !props.inserted && !props.deleted))) {
       result[result.length - 1] = { ...last, to: Math.max(last.to, range.to) };
     } else result.push(range);
   }
   return result;
+}
+
+// A control around paragraphs goes if all that is in it does.
+function withControls(text: RichText, ranges: readonly TextRange[]): readonly TextRange[] {
+  const found: TextRange[] = [];
+  const past = (at: number): number | undefined =>
+    (found.find(({ from }) => from === at) ?? ranges.findLast(({ from, to }) => from <= at && to > at))?.to ?? (isPlace(embedAt(text, at)) ? at + 1 : undefined);
+  for (const { start, end, embed } of markersIn(text).pairs.toReversed()) { // those within others first
+    if (!embed.block || end === start + 1) continue;
+    let at: number | undefined = start + 1;
+    while (at !== undefined && at < end) at = past(at);
+    if (at !== undefined) found.push({ path: [], from: start, to: end + 1 });
+  }
+  return found.length ? joined(text, [...ranges, ...found]) : ranges;
 }
 
 // Whether these are whole paragraphs at the end of a text, after another. No one deletes the last mark, but sorting may put it elsewhere.

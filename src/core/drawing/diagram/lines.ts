@@ -22,9 +22,12 @@ export function lengthBetween(box: Box): number | undefined {
 }
 
 function placesOf(box: Box): readonly [End, End] | undefined {
-  const { dim, begPts = 'auto', endPts = 'auto' } = box.parameters, ends = endsOf(box);
-  return ends && nearest(pointsOf(ends[0], ends[1], begPts, dim === '1D'), pointsOf(ends[1], ends[0], endPts, dim === '1D'));
+  const { dim, begPts = 'auto', endPts = 'auto' } = box.parameters, ends = endsOf(box), sides = dim === '1D' && !hasCenter(box.parent);
+  return ends && nearest(pointsOf(ends[0], ends[1], begPts, sides), pointsOf(ends[1], ends[0], endPts, sides));
 }
+
+// A circle around its first box: lines go from that to each of the others, like spokes.
+const hasCenter = (box: Box | undefined): boolean => box?.algorithm === 'cycle' && box.parameters['ctrShpMap'] === 'fNode';
 
 export function connect(box: Box): Connection | undefined {
   const { dim = '2D', begSty = 'noArr', endSty = 'arr', connRout = 'stra', bendPt = 'def' } = box.parameters, places = placesOf(box);
@@ -80,7 +83,7 @@ function endsOf(box: Box): readonly [Box, Box] | undefined {
   const to = inside(next, dstNode) ?? (dstNode ? named(parent, dstNode) : undefined) ?? (next && rootOf(next));
   // The line to a group of a tree comes from the box above, and not from another that has the wanted name.
   const above = parent.algorithm === 'hierChild' && parent.parent ? rootOf(parent.parent) : undefined;
-  const before = children.slice(0, here).findLast(isNode) ?? children.findLast(isNode);
+  const before = hasCenter(parent) && box.parameters['dim'] === '1D' ? children.find(isNode) : children.slice(0, here).findLast(isNode) ?? children.findLast(isNode);
   const from = above ? inside(above, srcNode) ?? above : inside(before, srcNode) ?? (srcNode ? named(parent, srcNode) : undefined) ?? before;
   return from && to && from !== to ? [from, to] : undefined;
 }

@@ -99,7 +99,7 @@ export class ArtPictures {
   }
 }
 
-const EXTENSIONS: ReadonlyMap<string, string> = new Map(Object.values(KINDS).map(({ type, extension }) => [type, extension]));
+const EXTENSIONS: ReadonlyMap<string, string> = new Map([...Object.values(KINDS).map(({ type, extension }): [string, string] => [type, extension]), ['application/x-fontdata', 'fntdata']]);
 
 function blipOf(entry: OleRecord, elsewhere: Uint8Array | undefined): OleRecord | undefined {
   if (entry.type !== ENTRY) return KINDS[entry.type] && entry; // some writers leave the entry out

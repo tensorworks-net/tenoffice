@@ -6,7 +6,7 @@ import { cascadeCharacter } from '../../core/drawing/paint/paragraphs.ts';
 import { OFFICE_THEME } from '../../core/drawing/office-theme.ts';
 import type { ColorMap, Theme } from '../../core/drawing/theme.ts';
 import { fillOf, graphicOf } from '../../core/odf/look.ts';
-import { styleOf } from '../../core/odf/shapes.ts';
+import { linesOf, styleOf } from '../../core/odf/shapes.ts';
 import type { OdfStyle, OdfStyles } from '../../core/odf/styles.ts';
 import { bodyOf } from '../../core/odf/text.ts';
 import { readTheme } from '../../core/odf/theme.ts';
@@ -150,7 +150,7 @@ export class Masters {
     return { shapes, text: (edge, fields) => {
       const { element, drawing } = shapes.get(edge)!, key = `${edge} ${JSON.stringify(['header', 'footer', 'date-time'].map((what) => fields({ name: `presentation:${what}`, attributes: {}, children: [] })))}`;
       let found = known.get(key);
-      if (!found) known.set(key, (found = texts.read(child(element, 'draw:text-box') ?? element, styleOf(element, input), [defaultText, drawing.type === 'shape' ? drawing.listStyle : undefined], fields).text));
+      if (!found) known.set(key, (found = texts.read(child(element, 'draw:text-box') ?? element, styleOf(element, input), [defaultText, drawing.type === 'shape' ? drawing.listStyle : undefined], { lines: linesOf(element, input), fields }).text));
       return found;
     } };
   }

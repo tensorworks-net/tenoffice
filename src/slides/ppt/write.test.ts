@@ -1,11 +1,12 @@
 import { expect, test } from 'vitest';
 import type { ChartFrame, Drawing, Fill, Group, Picture, Shape, TableFrame, TextMath } from '../../core/drawing/model.ts';
 import { readZip } from '../../core/package/zip.ts';
+import { writeCfb } from '../../core/package/cfb.ts';
 import { readShapes } from '../../core/ole/art/index.ts';
 import { findRecord, records } from '../../core/ole/records.ts';
 import { embedded, paragraph, richText, type RichText } from '../../core/text/text.ts';
 import { createPresentation } from '../create.ts';
-import type { Presentation, Slide, TimeNode, Timing } from '../model.ts';
+import type { Guide, Presentation, Slide, TimeNode, Timing } from '../model.ts';
 import { openFile } from './file.ts';
 import { read } from './read.ts';
 import { mergeText } from './merge.ts';
@@ -148,6 +149,34 @@ test('notes, comments, transitions and what slides say about themselves', async 
   expect(read.slides[0]!.notes!.shapes[0]).toMatchObject({ placeholder: { type: 'body', index: 1 }, text: richText('Say hello') });
   expect(read.notesMaster?.shapes.length).toBeGreaterThan(2);
   expect(read).toMatchObject({ commentAuthors: { '0': { name: 'Ada', initials: 'A' } }, firstSlideNumber: 3, customShows: [{ name: 'Short', slides: ['256'] }] });
+});
+
+test('a picture of a kind that the format does not have is in the DrawingML, and the writer says so', async () => {
+  const media = { 'a.webp': { type: 'image/webp', data: Uint8Array.from([82, 73, 70, 70]) } }, picture: Picture = { type: 'picture', id: 'p', image: { media: 'a.webp' }, frame: { x: 10, y: 20, width: 30, height: 40 } };
+  const messages: string[] = [], found = read(await write(withSlide({ shapes: [picture, { ...picture, id: 'q' }] }, { media }), { onWarning: ({ message }) => messages.push(message) }));
+  const [shape] = found.slides[0]!.shapes;
+  expect(shape).toMatchObject({ type: 'picture', frame: picture.frame });
+  expect(shape?.type === 'picture' && found.media[shape.image!.media!]).toMatchObject(media['a.webp']);
+  expect(messages).toEqual(['Pictures of the type image/webp are left out for programs older than PowerPoint 2007']);
+});
+
+test('macros stay, whichever format they come from', async () => {
+  const project = { type: 'application/vnd.ms-office.vbaProject', data: writeCfb({ entries: [['PROJECT', new Uint8Array([7])]] }) };
+  const kept = read(await write(withSlide({}, { kept: { format: 'pptx', parts: { '/ppt/macros.bin': project, '/a.xml': { type: 'text/xml', data: new Uint8Array() } } } }))).kept;
+  expect(kept).toEqual({ format: 'ppt', parts: { '/ppt/vbaProject.bin': { ...project, from: expect.objectContaining({ source: '/ppt/presentation.xml', type: 'vbaProject' }) } } });
+});
+
+test('guides, and fonts that are in the file', async () => {
+  const guides: Guide[] = [{ direction: 'horizontal', at: 270 }, { direction: 'vertical', at: 100.5 }], notesGuides: Guide[] = [{ direction: 'vertical', at: 270 }];
+  const media = { 'a.fntdata': { type: 'application/x-fontdata', data: Uint8Array.from([1, 2, 3, 4]) }, 'b.ttf': { type: 'font/ttf', data: Uint8Array.from([5, 6]) } };
+  const messages: string[] = [], file = await write(withSlide({}, {
+    guides, notesGuides, media, fonts: { Handwritten: { charset: '00', family: 'script', pitch: 'variable', embedded: { bold: 'a.fntdata', italic: 'b.ttf' } } },
+  }), { onWarning: ({ message }) => messages.push(message) });
+  const found = read(file), font = found.fonts?.['Handwritten'];
+  expect(found).toMatchObject({ guides, notesGuides });
+  expect(font).toMatchObject({ family: 'script', embedded: { bold: expect.any(String) } });
+  expect(found.media[font!.embedded!.bold!]).toEqual(media['a.fntdata']);
+  expect(messages).toEqual(['The font Handwritten could not be put into the file']); // the damaged one
 });
 
 test('a password is needed to read what was written with one', async () => {

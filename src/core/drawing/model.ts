@@ -97,19 +97,26 @@ export interface TableFrame extends DrawingBase {
   readonly table: DrawingTable;
 }
 
-// SmartArt: the data it is made from is kept, and drawn from the shapes it was last laid out as. Without those it is laid
+// SmartArt: what it says, the program that lays it out with the looks of that, and the shapes that this last came to. Ask
+// `shapesOf` (diagram-shapes.ts) for those: once the diagram has been edited they are no longer what it is, and it is laid
 // out by whoever paints or writes it, see diagram/.
 export interface DiagramFrame extends DrawingBase {
   readonly type: 'diagram';
   readonly shapes?: readonly Drawing[];
-  readonly content?: DiagramContent;       // since it was edited; then there are no `shapes`
+  readonly drawn?: DiagramDrawn;           // what the shapes were made from. Absent: they are right
+  readonly content?: DiagramContent;       // what it says. This counts, and not what the part `data` has of it
   readonly parts: { readonly data?: string; readonly layout?: string; readonly style?: string; readonly colors?: string; readonly drawing?: string }; // ids of the media that hold them
   readonly background?: { readonly fill?: Fill; readonly line?: Line; readonly effects?: Effects };
 }
 
-// What an edited diagram says where that is no longer what its parts do. They are written anew from it.
+export interface DiagramDrawn {
+  readonly size?: { readonly width: number; readonly height: number }; // of the frame, where the file says it there
+  readonly parts: Pick<DiagramFrame['parts'], 'layout' | 'style' | 'colors'>;
+  readonly content: string;                // a digest of it
+}
+
 export interface DiagramContent {
-  readonly points?: readonly DiagramPoint[]; // in the order they are read in. Absent: as in the data
+  readonly points: readonly DiagramPoint[]; // as an outline, in the order they are read in
   readonly reversed?: boolean;             // from right to left
 }
 

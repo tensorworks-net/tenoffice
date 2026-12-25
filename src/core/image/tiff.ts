@@ -7,6 +7,7 @@ import { InflateError, unzlib } from '../package/inflate.ts';
 import { decodeFax } from './fax.ts';
 import { checkSize, createRaster, turnRaster, type Raster } from './raster.ts';
 import { Recorder, type RawPicture } from './recorder.ts';
+import { atOnce, type Steps } from './slices.ts';
 import { readDirectory, resolutionOf, type Directory } from './tiff-directory.ts';
 import { tiffJpeg, type Piece } from './tiff-jpeg.ts';
 import { lzw, packBits } from './unpack.ts';
@@ -37,13 +38,15 @@ export interface Block {
 }
 
 // Pixels, or a JPEG if that is what is inside, or a drawing of several.
-export function readTiff(data: Uint8Array): Raster | Media | RawPicture {
+export const readTiff = (data: Uint8Array): Raster | Media | RawPicture => atOnce(tiffSteps(data));
+
+export function* tiffSteps(data: Uint8Array): Steps<Raster | Media | RawPicture> {
   const directory = mainDirectory(data), layout = readLayout(data, directory);
   if (layout.compression === 6 || layout.compression === 7) {
     const pieces = tiffJpeg(data, directory, layout);
     return pieces.length === 1 ? pieces[0]!.jpeg : mosaic(layout, pieces);
   }
-  return turnRaster(decode(layout, directory, data[0] === 0x49), resolutionOf(directory).orientation ?? 1);
+  return turnRaster(yield* decode(layout, directory, data[0] === 0x49), resolutionOf(directory).orientation ?? 1);
 }
 
 // The first that is not a small copy of another.
@@ -109,7 +112,7 @@ const COMPRESSIONS: Readonly<Record<number, Unpack>> = {
 
 const MIRRORED = Uint8Array.from({ length: 256 }, (_, byte) => [0, 1, 2, 3, 4, 5, 6, 7].reduce((mirrored, bit) => mirrored | (((byte >> bit) & 1) << (7 - bit)), 0));
 
-function decode(layout: Layout, directory: Directory, littleEndian: boolean): Raster {
+function* decode(layout: Layout, directory: Directory, littleEndian: boolean): Steps<Raster> {
   const { width, height, depth, samples, compression, separate, blocks } = layout;
   const unpack = COMPRESSIONS[compression];
   if (!unpack || !((depth >= 1 && depth <= 16) || depth === 32) || samples > 64) throw new RangeError(`TIFF compression ${compression}, ${depth} bits`);
@@ -135,6 +138,7 @@ function decode(layout: Layout, directory: Directory, littleEndian: boolean): Ra
     for (let line = 0; line < Math.min(down, height - y) && line * stride < planes[0]!.length; line++) {
       planes.forEach((bytes, plane) => readSamples(bytes, line * stride, row, plane, separate ? samples : 1, depth, format, littleEndian, indexed));
       paint(row, wide, raster.data, ((y + line) * width + x) * 4);
+      if (line % 16 === 15) yield;
     }
   }
   return raster;

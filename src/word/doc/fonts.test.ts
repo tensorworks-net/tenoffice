@@ -27,3 +27,9 @@ it('keeps which languages a font has', () => {
   const pixels = { charset: '00', family: 'auto', pitch: 'default', extra: '<w:notTrueType/>' } as const;
   expect(readFonts(writeFonts(['Arial', 'Fixedsys'], { Arial: info, Fixedsys: pixels })).map((one) => one.info)).toEqual([info, pixels]);
 });
+
+it('reads names in files from before Unicode in the code page of their font', () => {
+  const names = [[0x88, [0xb2, 0xd3, 0xa9, 0xfa, 0xc5, 0xe9]], [0, [0x43, 0x61, 0x66, 0xe9]]] as const;
+  const entries = names.flatMap(([charset, name]) => [6 + name.length, 0x31, 0x90, 1, charset, 0, ...name, 0]);
+  expect(readFonts(Uint8Array.from([0, 0, ...entries]), 1252).map(({ name }) => name)).toEqual(['細明體', 'Café']);
+});

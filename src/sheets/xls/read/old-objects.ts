@@ -4,10 +4,9 @@
 import type { Chart, ChartShape } from '../../../core/chart/model.ts';
 import type { Color } from '../../../core/color.ts';
 import type {
-  Drawing, Fill, Frame, Geometry, GeometryCommand, Group, Line, LineEnd, Shape, ShapeLook,
+  Drawing, Fill, Frame, Geometry, GeometryCommand, Group, Line, LineEnd, Shape, ShapeLook, TextBody,
 } from '../../../core/drawing/model.ts';
 import { run, type RichText } from '../../../core/text/text.ts';
-import { serialize, xml } from '../../../core/package/xml.ts';
 import type { CellComment, SheetDrawing } from '../../model.ts';
 import { cellName } from '../../refs.ts';
 import { richOf } from '../../xlsx/strings.ts';
@@ -20,7 +19,8 @@ import { attempt, type Context } from './context.ts';
 import {
   artColor, bodyOf, DrawingReader, HORIZONTAL, MOVES, PARTS, alignedText, withText, type DrawingNeeds, type ObjectText,
 } from './drawings.ts';
-import { CONTROLS, KIND, type ReadFormula } from './objects.ts';
+import { controlXml, KIND, readObjectFormula, type ReadFormula } from './objects.ts';
+import { readOldControl } from './old-controls.ts';
 
 const IMAGE_DATA = 0x7f, POINTS = 0xa9;
 const NO_LINE = 0xff, WIDTHS = [0.25, 0.75, 1.5, 2.25];
@@ -30,6 +30,8 @@ const HAS_SHADOW = 2, CLOSED = 0x100, HIDDEN = 0x100, PRINTED = 0x10;
 const ARROWS: readonly LineEnd['type'][] = ['none', 'arrow', 'triangle', 'arrow', 'triangle'];
 const SIZES = ['small', 'medium', 'large'] as const;
 const WHOLE = 16_384;                      // of the width and height that points are on
+const WITH_TEXT: ReadonlySet<number> = new Set([KIND.text, KIND.button, KIND.label, KIND.dialog]);
+const MIDDLE: TextBody = { anchor: 'center' };
 const METAFILE = 2, MACINTOSH = 2, MOST_DEEP = 20;
 
 interface OldObject {
@@ -42,6 +44,7 @@ interface OldObject {
   readonly text?: ObjectText;
   readonly name?: string;
   readonly macro?: string;
+  readonly control?: string;               // XML
   chart?: Chart;
   image?: string;
 }
@@ -88,10 +91,14 @@ export class OldDrawingReader {
       : { fill: this.#fill(reader), line: this.#line(reader) };
     const object = { ...base, look: { ...(fill && { fill }), line } };
     // What there is of name and macro stands behind the settings of the kind
-    const more = (): { name?: string; macro?: string } => {
+    const readName = (): string => {
       const name = nameLength && reader.left ? this.#context.text.short(reader) : '';
       if (nameLength && nameLength % 2 === 0) reader.skip(Math.min(1, reader.left));
-      const macro = macroSize && reader.left >= macroSize ? this.#formula(reader.sub(macroSize), macroSize) : '';
+      return name;
+    };
+    const more = (): { name?: string; macro?: string } => {
+      const name = readName(), part = reader.sub(Math.min(macroSize, reader.left));
+      const macro = macroSize && (isOld ? this.#formula(part, macroSize) : readObjectFormula(part, this.#formula));
       return { ...(name && { name }), ...(macro && { macro }) };
     };
     if (kind === KIND.line) {
@@ -114,7 +121,7 @@ export class OldDrawingReader {
       if (records.following === POINTS && records.move()) {
         this.#objects.push({ ...object, look: { ...object.look, geometry: polygon(records.reader(), isClosed) }, ...parts });
       }
-    } else if (kind === KIND.text || kind === KIND.button) this.#objects.push(this.#text(reader, object, more));
+    } else if (WITH_TEXT.has(kind)) this.#objects.push(this.#text(reader, object, more));
     else if (kind === KIND.picture) {
       reader.skip(isOld ? 14 : 18);
       const picture: OldObject = { ...object, ...more() };
@@ -130,10 +137,10 @@ export class OldDrawingReader {
       const geometry: Geometry = { preset: kind === KIND.oval ? 'ellipse' : roundness ? 'roundRect' : 'rect' };
       const effects = frame & HAS_SHADOW
         ? { effects: { outerShadow: { color: { rgb: '000000' }, distance: 3, direction: 45, blur: 0 } } } : {};
-      this.#objects.push({
-        ...object, look: { ...object.look, geometry, ...effects },
-        ...(kind === KIND.rectangle || kind === KIND.oval ? more() : {}),
-      });
+      const shape: OldObject = { ...object, look: { ...object.look, geometry, ...effects } };
+      const { text, ...parts } = readOldControl(kind, reader, this.#formula, this.#context.text.characters, readName) ?? {};
+      if (text) this.#objects.push({ ...shape, ...parts, text: { text: alignedText(text, [], this.#needs.font), body: MIDDLE } });
+      else this.#objects.push({ ...shape, ...(kind === KIND.rectangle || kind === KIND.oval ? more() : parts) });
     }
   }
 
@@ -198,10 +205,10 @@ export class OldDrawingReader {
         box: { x: from.x, y: from.y, width: Math.max(0, to.x - from.x), height: Math.max(0, to.y - from.y) },
       };
     });
-    const drawings = found.map(({ object: { flags, kind, macro }, drawing, place: { anchor, move } }): SheetDrawing => ({
+    const drawings = found.map(({ object: { flags, kind, macro, control = controlXml(kind, {}) }, drawing, place: { anchor, move } }): SheetDrawing => ({
       anchor, drawing: { ...drawing, frame: { ...drawing.frame!, x: 0, y: 0 } }, ...(move && { move }),
       ...(!(flags & PRINTED) && { printed: false }), ...(macro && { macro }),
-      ...(CONTROLS[kind] && { control: serialize(xml('x14:formControlPr', { objectType: CONTROLS[kind], lockText: true })) }),
+      ...(control && { control }),
     }));
     return {
       drawings,

@@ -1,7 +1,7 @@
 // Windows bitmaps: files (.bmp), and the device independent bitmaps without the file's header that metafiles and binary
 // documents hold. See [MS-WMF] 2.2.2.9 for the format.
 import { CORE, FILE_HEADER, readDibHeader } from './dib-header.ts';
-import { createRaster, type Raster } from './raster.ts';
+import { createRaster, pixelsOf, type Raster } from './raster.ts';
 import { Reader } from './reader.ts';
 
 const RGB = 0, RLE8 = 1, RLE4 = 2, BITFIELDS = 3, JPEG = 4, PNG = 5, ALPHA_BITFIELDS = 6;
@@ -88,53 +88,44 @@ export function readDib(data: Uint8Array, bits?: Uint8Array, options: DibOptions
 }
 
 // Rows are padded to four bytes and go from the bottom up, unless the height was negative. What is missing at the end
-// stays transparent.
-function eachRow({ width, height }: Raster, bits: Uint8Array, depth: number, topDown: boolean, paint: (from: number, to: number, y: number) => void): void {
+// stays transparent. `to` counts pixels: each is written as one number, which is much faster than four.
+function eachRow({ width, height }: Raster, bits: Uint8Array, depth: number, topDown: boolean, paint: (from: number, to: number) => void): void {
   const stride = Math.ceil((width * depth) / 32) * 4;
   for (let row = 0; row < height && (row + 1) * stride <= bits.length + 3; row++) {
-    paint(row * stride, (topDown ? row : height - 1 - row) * width * 4, row);
+    paint(row * stride, (topDown ? row : height - 1 - row) * width);
   }
 }
 
 function indexed(raster: Raster, bits: Uint8Array, depth: number, table: readonly Color[], topDown: boolean): void {
-  const { width, data } = raster, mask = (1 << depth) - 1;
-  const colors = flat(table, 1 << depth);
+  const { width } = raster, pixels = pixelsOf(raster), mask = (1 << depth) - 1;
+  const colors = opaque(table, 1 << depth);
   eachRow(raster, bits, depth, topDown, (from, to) => {
-    for (let x = 0; x < width; x++, to += 4) {
-      const bit = x * depth;
-      const color = ((bits[from + (bit >> 3)]! >> (8 - depth - (bit & 7))) & mask) * 3;
-      data[to] = colors[color]!;
-      data[to + 1] = colors[color + 1]!;
-      data[to + 2] = colors[color + 2]!;
-      data[to + 3] = 255;
-    }
+    for (let bit = 0; bit < width * depth; bit += depth) pixels[to++] = colors[(bits[from + (bit >> 3)]! >> (8 - depth - (bit & 7))) & mask]!;
   });
 }
 
-const flat = (table: readonly Color[], length: number): Uint8Array => {
-  const bytes = new Uint8Array(length * 3);
-  bytes.set(table.slice(0, length).flat());
-  return bytes;
-};
+const pixel = (red: number, green: number, blue: number): number => 0xff000000 | (blue << 16) | (green << 8) | red;
+const opaque = (table: readonly Color[], length: number): Int32Array => Int32Array.from({ length }, (_, i) => pixel(...(table[i] ?? [0, 0, 0] as const)));
 
 function triples(raster: Raster, bits: Uint8Array, topDown: boolean): void {
-  const { width, data } = raster;
+  const { width } = raster, pixels = pixelsOf(raster);
   eachRow(raster, bits, 24, topDown, (from, to) => {
-    for (let x = 0; x < width; x++, from += 3, to += 4) {
-      data[to] = bits[from + 2]!;
-      data[to + 1] = bits[from + 1]!;
-      data[to + 2] = bits[from]!;
-      data[to + 3] = 255;
-    }
+    for (const end = to + width; to < end; from += 3) pixels[to++] = pixel(bits[from + 2]!, bits[from + 1]!, bits[from]!);
   });
 }
 
 function packed(raster: Raster, bits: Uint8Array, depth: 16 | 32, masks: readonly number[], topDown: boolean, premultiplied?: boolean): void {
   const { width, data } = raster, bytes = depth / 8;
+  if (depth === 32 && !premultiplied && !masks[3] && masks[0] === 0xff0000 && masks[1] === 0xff00 && masks[2] === 0xff) {
+    const pixels = pixelsOf(raster);
+    return eachRow(raster, bits, 32, topDown, (from, to) => {
+      for (const end = to + width; to < end; from += 4) pixels[to++] = pixel(bits[from + 2]!, bits[from + 1]!, bits[from]!);
+    });
+  }
   const [red, green, blue, alpha] = [...masks.slice(0, 3), premultiplied && depth === 32 ? 0xff000000 : masks[3]!].map(unpacker);
   let seen = 0; // of alpha: files that promise it and have none are opaque
-  eachRow(raster, bits, depth, topDown, (from, to) => {
-    for (let x = 0; x < width; x++, from += bytes, to += 4) {
+  eachRow(raster, bits, depth, topDown, (from, at) => {
+    for (let x = 0, to = at * 4; x < width; x++, from += bytes, to += 4) {
       const value = bytes === 2 ? bits[from]! | (bits[from + 1]! << 8) : bits[from]! | (bits[from + 1]! << 8) | (bits[from + 2]! << 16) | (bits[from + 3]! << 24);
       data[to] = red!(value);
       data[to + 1] = green!(value);
@@ -163,18 +154,12 @@ export function unmultiply(data: Uint8Array): void {
 
 // Run lengths: a count and a color, or a zero and what to do: end the row (0) or the picture (1), move (2), or take that
 // many pixels as they are, padded to two bytes. What is skipped stays transparent.
-function runs({ width, height, data }: Raster, bits: Uint8Array, nibbles: boolean, table: readonly Color[]): void {
-  const colors = flat(table, 256);
+function runs(raster: Raster, bits: Uint8Array, nibbles: boolean, table: readonly Color[]): void {
+  const { width, height } = raster, colors = opaque(table, 256), painted = pixelsOf(raster);
   const reader = new Reader(bits);
   let x = 0, y = height - 1;
   const paint = (index: number): void => {
-    if (x < width && y >= 0) {
-      const to = (y * width + x) * 4;
-      data[to] = colors[index * 3]!;
-      data[to + 1] = colors[index * 3 + 1]!;
-      data[to + 2] = colors[index * 3 + 2]!;
-      data[to + 3] = 255;
-    }
+    if (x < width && y >= 0) painted[y * width + x] = colors[index]!;
     x++;
   };
   while (reader.left >= 2 && y >= 0) {

@@ -2,8 +2,8 @@ import { expect, test } from 'vitest';
 import { fixedFonts } from '../fonts/fixed-fonts.ts';
 import type { Item, PathItem, TextItem } from '../paint/scene.ts';
 import { playPict } from './pict.ts';
-import { decodePng, encodePng } from './png.ts';
-import type { Picture } from './recorder.ts';
+import { encodePng } from './png.ts';
+import type { RawPicture } from './recorder.ts';
 import { big, drawn, flat, u16, u32, u8, type Part } from './testing.ts';
 
 // A picture of 100 by 100 points. Its instructions are words, and what follows them is padded to words.
@@ -12,7 +12,7 @@ const pict = (...instructions: Instruction[]): Uint8Array => big(u16(0, 0, 0, 10
   const data = big(...parts);
   return big(u16(code), data, new Uint8Array(data.length & 1));
 }), u16(0xff));
-const play = (...instructions: Instruction[]): Picture => playPict(pict(...instructions), fixedFonts());
+const play = (...instructions: Instruction[]): RawPicture => playPict(pict(...instructions), fixedFonts());
 const items = (...instructions: Instruction[]): Item[] => flat(play(...instructions).scene);
 const rect = (left: number, top: number, right: number, bottom: number): Part => u16(top, left, bottom, right);
 const fixed = (value: number): Part => u32(value * 65536);
@@ -63,7 +63,7 @@ test('text in the Symbol font is what the font shows', () => {
   expect(flat(scene)).toMatchObject([{ text: 'Δσ∇' }]);
 });
 
-const pixels = (picture: Picture): number[] => [...decodePng(Object.values(picture.media)[0]!.data).data];
+const pixels = (picture: RawPicture): number[] => [...Object.values(picture.media)[0]!.data];
 test('bitmaps of one bit, of a palette and of whole colors', () => {
   const bits = play([0x90, u16(1), rect(0, 0, 2, 1), rect(0, 0, 2, 1), rect(10, 10, 30, 20), u16(0), u8(0x40)]);
   expect(flat(bits.scene)).toMatchObject([{ type: 'image', bounds: { x: 10, y: 10, width: 20, height: 10 } }]);

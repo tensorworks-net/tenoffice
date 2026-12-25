@@ -24,6 +24,13 @@ describe('what a document says about its fonts', () => {
   });
   test('but our table knows better what is as wide', () =>
     expect(fontsFor(documentWith({ Calibri: { alternative: 'Liberation Mono' } }), all).resolve('Calibri')).toBe('Carlito'));
+  test('for a font of East Asia what Windows takes by its characters, with the measures of that', () => {
+    const fonts = fileFonts(['Liberation Serif', 'Noto Serif CJK SC'].flatMap((family) => readFonts(tinyFont({ family }))));
+    const own = fontsFor(documentWith({ 'STSongti-SC-Regular': { charset: '86' }, Other: { charset: '86', alternative: 'Liberation Serif' } }), fonts);
+    expect(own.resolve('STSongti-SC-Regular')).toBe('Noto Serif CJK SC');
+    expect(own.metrics(at('STSongti-SC-Regular')).ascent).toBe(fonts.metrics(at('SimSun')).ascent);
+    expect(own.metrics(at('Other')).ascent).not.toBe(fonts.metrics(at('SimSun')).ascent);
+  });
   test('nothing said, nothing new', () => {
     expect(fontsFor({ media: {} }, all)).toBe(all);
     expect(fontsFor(documentWith({ Arial: {}, Foo: { family: 'auto', pitch: 'variable', charset: '00', alternative: 'foo' } }), all)).toBe(all);

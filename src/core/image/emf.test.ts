@@ -2,16 +2,15 @@ import { expect, test } from 'vitest';
 import { fixedFonts } from '../fonts/fixed-fonts.ts';
 import type { Fonts } from '../fonts/fonts.ts';
 import { rectPath, type Item, type PathItem, type TextItem } from '../paint/scene.ts';
-import { decodePng } from './png.ts';
 import { playEmf } from './emf.ts';
-import type { Picture } from './recorder.ts';
+import type { RawPicture } from './recorder.ts';
 import { dib, drawn, emf, f32, flat, little, u16, u32, u8, wide, type Part } from './testing.ts';
 
 type Records = Parameters<typeof emf>;
-const play = (...records: Records): Picture => playEmf(emf(...records), fixedFonts());
+const play = (...records: Records): RawPicture => playEmf(emf(...records), fixedFonts());
 const items = (...records: Records): Item[] => flat(play(...records).scene);
 const paths = (...records: Records): string[] => items(...records).map(drawn);
-const pixels = (picture: Picture): number[] => [...decodePng(Object.values(picture.media)[0]!.data).data];
+const pixels = (picture: RawPicture): number[] => [...Object.values(picture.media)[0]!.data];
 
 // Records by name. A brush is made and selected, as is a pen.
 const RED = 0x0000ff, NO_PEN = 0x80000008;

@@ -45,7 +45,7 @@ export function axisLine(view: AxisView, box: Rect, kit: Kit): Item[] {
 export function axisLabels(view: AxisView, box: Rect, kit: Kit): Item[] {
   const { axis, vertical, labels, labelsAt, outwards, font: _ } = view;
   if (!labels.room) return [];
-  const gap = gapOf(view, kit.auto.measures), edge = vertical ? box.x + labelsAt * box.width : box.y + (1 - labelsAt) * box.height;
+  const gap = gapOf(view, kit), edge = vertical ? box.x + labelsAt * box.width : box.y + (1 - labelsAt) * box.height;
   const direction = (vertical ? outwards : -outwards) as 1 | -1; // on the page, where y goes down
   const items = [...labels.paint(edge + direction * gap, direction, vertical ? box.y : box.x, vertical ? box.height : box.width)];
   const look = combine(kit.auto.axis, axis);

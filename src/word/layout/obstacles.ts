@@ -73,6 +73,8 @@ export class Obstacles {
     return this.#inForce.some(({ box }) => overlaps(box, { x, y: top, width, height }));
   }
 
+  reachBelow(y: number): boolean { return this.#inForce.some(({ box }) => bottomOf(box) > y + 0.05); }
+
   free(x: number, width: number, top: number, height: number, empty = false): ReturnType<typeof freeSpans> {
     return freeSpans(this.#inForce, x, width, top, height, empty ? NARROWEST_EMPTY : NARROWEST);
   }

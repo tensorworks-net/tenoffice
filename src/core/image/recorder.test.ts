@@ -1,20 +1,19 @@
 import { expect, test } from 'vitest';
 import { rectPath, solid, type Item, type Matrix, type PathItem } from '../paint/scene.ts';
 import { EVERYTHING, exclude, intersect, NOTHING, union, type Clip } from './clip.ts';
-import { decodePng } from './png.ts';
 import type { Raster } from './raster.ts';
-import { Recorder, type Picture } from './recorder.ts';
+import { Recorder, type RawPicture } from './recorder.ts';
 import { COPY, rasterOperation } from './rop.ts';
 import { drawn, flat } from './testing.ts';
 
 const square = (at: number, size: number, color: readonly [number, number, number, number] = [255, 0, 0, 1]): PathItem => ({ type: 'path', path: rectPath({ x: at, y: at, width: size, height: size }), fill: solid(color) });
 const clipTo = (at: number, size: number): Clip => intersect(EVERYTHING, { path: square(at, size).path, rule: 'nonzero' });
-const record = (draw: (recorder: Recorder) => void): Picture => {
+const record = (draw: (recorder: Recorder) => void): RawPicture => {
   const recorder = new Recorder();
   draw(recorder);
   return recorder.finish(10, 10);
 };
-const pixels = ({ media }: Picture): number[][] => Object.values(media).map(({ data }) => [...decodePng(data).data]);
+const pixels = ({ media }: RawPicture): number[][] => Object.values(media).map(({ data }) => [...data]);
 const raster = (...data: number[]): Raster => ({ width: data.length / 4, height: 1, data: Uint8Array.from(data) });
 const PLACE: Matrix = [10, 0, 0, 10, 0, 0];
 

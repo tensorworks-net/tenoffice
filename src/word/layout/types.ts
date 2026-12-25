@@ -8,6 +8,7 @@ import type { Matrix, Rect } from '../../core/paint/scene.ts';
 import type { ParagraphLayout } from '../../core/text/layout.ts';
 import type { RichText } from '../../core/text/text.ts';
 import type { InlineDrawing, Note } from '../model.ts';
+import type { Above } from './flow.ts';
 import type { PageFacts, PageNumber, ParagraphFormat, TableFormat } from './format.ts';
 import type { TableGrid } from './grid.ts';
 import type { Section } from './sections.ts';
@@ -174,5 +175,6 @@ export interface PageStart {
   readonly lineNumber: number;             // the last one given
   readonly notes: readonly NoteRest[];     // footnotes that did not fit on the page before,
   readonly tables?: readonly Cursor[];     // and floating tables beside which the text goes on
+  readonly above?: Above;                  // without pages: what is right above
   readonly endnotes?: { readonly index: number; readonly from: Cursor }; // the text is done, these are left
 }

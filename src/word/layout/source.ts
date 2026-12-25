@@ -10,7 +10,7 @@ import { solid } from '../../core/paint/scene.ts';
 import type { LayoutInline, LayoutLabel, LayoutParagraph, TextStyle } from '../../core/text/layout.ts';
 import type { CharacterProps, ParagraphProps, Spacing } from '../../core/text/properties.ts';
 import { blockLength, isParagraph, type Block, type Paragraph, type RichText } from '../../core/text/text.ts';
-import { frameOf, type Note, type SectionProps, type Table, type WordDocument } from '../model.ts';
+import { frameOf, type Note, type RowProps, type SectionProps, type Table, type WordDocument } from '../model.ts';
 import {
   formatNumber, labelsOf, plainLinksOf, resolveNumber, resolveParagraph, resolveRun, resolveTable, shadingColor, styleSheet,
   type Label, type Place, type PlainLinks, type ResolvedParagraph, type StyleSheet, type TextLabels,
@@ -20,6 +20,7 @@ import { buildInlines, contentsOf, isChanged, isShown, markedStyle, type Depende
 import { linkedBoxes, type LinkedBox, type LinkedBoxes } from './linked.ts';
 import type { NoteReference } from './notes.ts';
 import { sectionsOf, type Sections } from './sections.ts';
+import { onlySection, roomOf, type Pageless } from './stretch.ts';
 import { verticalOf } from './turn.ts';
 import { within, type Within } from './within.ts';
 
@@ -28,6 +29,7 @@ export interface SourceOptions extends Painters {
   readonly markup: Markup;
   readonly fieldCodes: boolean;
   readonly hyphenate?: LayoutParagraph['hyphenate'];
+  readonly pageless?: Pageless;
 }
 
 export class Source {
@@ -48,12 +50,13 @@ export class Source {
     const sheet = styleSheet(document);
     this.formatter = previous?.formatter.sheet === sheet && previous.options === options ? previous.formatter
       : new Formatter(sheet, options);
-    this.sections = sectionsOf(document);
+    const { pageless } = options;
+    this.sections = pageless ? { list: [onlySection(pageless)], starts: [0, document.body.blocks.length] } : sectionsOf(document);
     // Typing changes no numbers, so they are not counted again after every key.
     const alike = previous && this.formatter === previous.formatter && previous.document.settings === document.settings
       && previous.document.section === document.section
       && countsAlike(previous.document.body.blocks, document.body.blocks);
-    this.#notes = alike ? previous.#notes : new NoteNumbers(document, this.sections);
+    this.#notes = alike ? previous.#notes : new NoteNumbers(document, this.sections, pageless !== undefined);
     this.#labels = alike ? previous.#labels : labelsOf(document, document.body);
     this.body = new TextStory(this.formatter, document.body, { labels: this.#labels, given: this.#givenAt() });
   }
@@ -269,7 +272,8 @@ class Formatter {
   #paragraph(group: readonly Paragraph[], index: number, { place, ownNumber, labels }: Around, around: Grid | undefined,
     links: PlainLinks): ParagraphFormat {
     const last = group.at(-1)!, label = labels?.paragraphs.get(index + group.length - 1), { sheet, options } = this, { document } = sheet;
-    const resolved = resolveParagraph(document, last.props, place), { props } = resolved;
+    const resolved = resolveParagraph(document, last.props, place), { pageless } = options,
+      props = pageless ? narrowed(resolved.props, roomOf(pageless).width) : resolved.props;
     const grid = props.snapToGrid === false ? undefined : around, pitch = around?.pitch;
     const styleOf = (own: CharacterProps): TextStyle | undefined => {
       const { style, props: { hidden } } = resolveRun(document, own, resolved);
@@ -313,6 +317,11 @@ class Formatter {
     };
   }
 
+  // Without pages rows get higher than they were made for, and none may cut off its text.
+  #row(props: RowProps): RowProps {
+    return this.options.pageless && props.height ? { ...props, height: { ...props.height, rule: 'atLeast' } } : props;
+  }
+
   #label(paragraph: Paragraph, { text, picture, level }: Label, resolved: ResolvedParagraph): LayoutLabel {
     const { style } = resolveNumber(this.sheet.document, paragraph.mark, resolved),
       { width = style.size, height = style.size } = level.pictureSize ?? {};
@@ -328,7 +337,7 @@ class Formatter {
     return {
       kind: 'table', table, props: resolved.props, ...(around && { nested: true }),
       rows: resolved.rows.map((row, r) => ({
-        props: isShown(row.props, markup) ? row.props : { ...row.props, hidden: true },
+        props: isShown(row.props, markup) ? this.#row(row.props) : { ...row.props, hidden: true },
         cells: row.cells.map((cell, c): CellFormat => {
           const { margins = {} } = cell.props, gone = row.props.deleted ?? cell.props.deleted, changed = markup === 'all' ? gone
             ?? row.props.inserted ?? cell.props.inserted : undefined;
@@ -423,6 +432,14 @@ function baseOf(
   };
 }
 
+// On a narrow screen indents take a third of the width at most, and nothing leads out of it.
+function narrowed(props: ParagraphProps, width: number): ParagraphProps {
+  const { indentStart = 0, indentEnd = 0, indentFirst = 0, tabs } = props;
+  const share = Math.min(1, width / 3 / Math.max(indentStart + indentEnd, 1)), first = indentFirst * share;
+  return { ...props, indentStart: Math.max(indentStart * share, -first, 0), indentEnd: Math.max(indentEnd * share, 0), indentFirst: first,
+    ...(tabs && { tabs: tabs.map((stop) => (stop.at > width ? { ...stop, at: width } : stop)) }) };
+}
+
 function pick<T extends object, K extends keyof T>(object: T, keys: readonly K[]): Pick<T, K> {
   const result: Partial<T> = {};
   for (const key of keys) if (object[key] !== undefined) result[key] = object[key];
@@ -454,8 +471,9 @@ class NoteNumbers {
   readonly #numbers = new Map<Note, string>();
   readonly #endnotes: NoteReference[][];
 
-  constructor({ body, settings }: WordDocument, { list, starts }: Sections) {
-    const counts = { footnote: 0, endnote: 0 };
+  // `all`: footnotes too stand at the end, before the others.
+  constructor({ body, settings }: WordDocument, { list, starts }: Sections, all: boolean) {
+    const counts = { footnote: 0, endnote: 0 }, footnotes: NoteReference[] = [];
     this.#endnotes = list.map(() => []);
     for (const [s, { props }] of list.entries()) {
       const rules = { footnote: { ...settings.footnotes, ...props.footnotes },
@@ -467,9 +485,11 @@ class NoteNumbers {
         for (const { embed: note, path } of notesIn(body.blocks[block]!)) {
           if (note.mark === undefined) this.#numbers.set(note, formatNumber(++counts[note.type], rules[note.type].format ?? 'decimal'));
           if (note.type === 'endnote') this.#endnotes[at]!.push({ note, place: { block, path } });
+          else if (all) footnotes.push({ note, place: { block, path } });
         }
       }
     }
+    this.#endnotes[0]!.unshift(...footnotes);
   }
 
   numberOf(note: Note): string { return this.#numbers.get(note) ?? note.mark ?? ''; }

@@ -48,6 +48,7 @@ export interface PlacedLabel {
 export interface Placement {
   readonly vertical: boolean;
   readonly length: number;
+  readonly reach?: number;                 // the length they are placed on to see how far they stick out, if not that
   readonly font: CharacterProps;
 }
 
@@ -59,7 +60,7 @@ export function valueLabels(axis: Axis, { ticks, at }: Scale, format: string | u
   const placed = ticks.filter((_, i) => i % step === 0).map((tick): PlacedLabel => ({
     at: at(tick), label: layoutLabel(numberText(tick / factor, format, kit.environment, kit.chart.date1904), font, kit.environment, { stacked: stackingOf(axis) }),
   }));
-  return arranged(placed, angle, vertical, 1, placement.length);
+  return arranged(placed, angle, placement, 1);
 }
 
 export function valueTextWidth(axis: Axis, ticks: readonly number[], format: string | undefined, font: CharacterProps, kit: Kit): number {
@@ -98,7 +99,7 @@ export function categoryLabels(axis: Axis, scale: Scale, categories: Categories,
     const tooHigh = angle === 0 && label.height > MOST_LINES * height;
     placed.push({ at: scale.at(places[i]!), label: tooHigh ? layoutLabel(shortened(texts[i]!, width * MOST_LINES * 0.8, font, kit), font, environment, { align, width }) : label });
   }
-  const labels = arranged(placed, angle, vertical, every, length);
+  const labels = arranged(placed, angle, placement, every);
   const groups = inGroups ? groupsOf(categories, scale, labels.room, placement, kit) : undefined;
   return groups ? { ...labels, groups, room: labels.room + groups.levels.reduce((sum, { room }) => sum + room, 0) } : labels;
 }
@@ -171,16 +172,17 @@ export function shortened(text: string, width: number, font: CharacterProps, { e
 
 // ---- where they go ----
 
-function arranged(placed: readonly PlacedLabel[], angle: number, vertical: boolean, every: number, length: number): AxisLabels {
+function arranged(placed: readonly PlacedLabel[], angle: number, { vertical, length, reach = length }: Placement, every: number): AxisLabels {
   let room = 0, before = 0, after = 0;
   for (const { at, label } of placed) {
     const size = turnedSize(label, angle), slanted = !vertical && angle !== 0 && Math.abs(angle) < 89;
     const [across, along] = vertical ? [size.width, size.height] : [size.height, size.width];
     room = Math.max(room, across);
-    // Slanted labels hang to one side of their place.
-    const back = slanted ? (angle < 0 ? along : 0) : along / 2, forth = slanted ? (angle < 0 ? 0 : along) : along / 2;
-    before = Math.max(before, back - at * length);
-    after = Math.max(after, forth - (1 - at) * length);
+    // Slanted labels hang to one side of their place, and stick out a little on the other.
+    const cos = Math.cos((angle * Math.PI) / 180), long = label.width * cos, high = label.height * cos;
+    const back = slanted ? (angle < 0 ? long : high) : along / 2, forth = slanted ? (angle < 0 ? high : long) : along / 2;
+    before = Math.max(before, back - at * reach);
+    after = Math.max(after, forth - (1 - at) * reach);
   }
   return {
     room, before, after, every, angle, placed,

@@ -89,6 +89,16 @@ test('animations with the shapes they move', async () => {
   expect(written).toContain('<p:bldP spid="7" grpId="0" build="p"/>');
 });
 
+test('an animation of one shape within another names both as the slide does', async () => {
+  const node: TimeNode = { type: 'set', id: '2', duration: 0.001, target: { shape: '7', part: { shape: '8' } }, attribute: ['style.visibility'], to: 'visible' };
+  const presentation = withSlide({ shapes: [box('7'), box('8')], timing: { root: { type: 'parallel', id: '1', duration: 'indefinite', children: [node] } } });
+  expect(await back(presentation)).toEqual(presentation);
+  const file = await parts(presentation), written = xmlOf(file, '/ppt/slides/slide1.xml');
+  expect(written).toContain('<p:spTgt spid="7"><p:subSp spid="8"/></p:spTgt>');
+  file.set('/ppt/slides/slide1.xml', file.type('/ppt/slides/slide1.xml'), written.replace('<p:subSp spid="8"/>', '<p:subSp spid="08"/>'));
+  expect((await pptx.read!(file.write())).slides[0]!.timing).toEqual(presentation.slides[0]!.timing);
+});
+
 test('a sound that plays may be somewhere else', async () => {
   const sound = { url: 'https://example.com/a.wav', name: 'a.wav' }, playing: TimeNode = { type: 'audio', id: '2', media: { volume: 0.8 }, target: { sound } };
   const presentation = withSlide({ timing: { root: { type: 'parallel', id: '1', duration: 'indefinite', children: [playing] } } });

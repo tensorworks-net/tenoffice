@@ -9,7 +9,7 @@ import { draw, type Kit, together } from './look.ts';
 import { angleOf, fontOf, layoutLabel, stackingOf, turned, type Label } from './text.ts';
 import type { CharacterProps } from '../../text/properties.ts';
 
-const PADDING = 1.4;                       // around the text of a title
+const PADDING = 1.5;                       // around the text of a title
 
 export const chartTitleFont = ({ chart, font, auto: { fonts } }: Kit): CharacterProps => fontOf(font, fonts.title, chart.font?.size ? { size: chart.font.size * 1.2 } : undefined);
 export const axisTitleFont = ({ chart, font, auto: { fonts } }: Kit): CharacterProps => fontOf(font, fonts.axisTitle, chart.font?.size ? { size: chart.font.size } : undefined);

@@ -35,11 +35,20 @@ export interface Room {
   readonly obstacles?: Obstacles;          // absent: what floats here stays in here
   readonly notes?: NoteArea;
   readonly tables?: readonly Cursor[];     // floating ones from before that go on here
+  readonly enough?: Enough;                // the view without pages: when to stop, though there is room without end
+}
+// So high at least, or at `known`, a block that another stretch begins with already.
+export interface Enough {
+  readonly height: number;
+  readonly known?: number;
 }
 export interface Above {
   readonly after: number;
-  readonly paragraph?: ParagraphFormat;
+  readonly paragraph?: LowerEdge;
 }
+// What a paragraph means for the one after it.
+export type LowerEdge = Pick<ParagraphFormat, 'style' | 'borders' | 'shading' | 'frame' | 'automaticAfter'> & {
+  readonly props: Pick<ParagraphFormat['props'], 'contextualSpacing' | 'list' | 'indentStart' | 'indentEnd' | 'indentFirst'> };
 
 export interface Flowed {
   readonly reach: number;                  // one beyond the last block that was looked at
@@ -126,6 +135,7 @@ class Flow {
       if (count === 'again') return undefined;
       if (typeof count === 'object') return count;
       index += count;
+      if (index < this.#to && this.#isEnough(index)) return this.#done({ block: index });
     }
     return this.#done();
   }
@@ -149,6 +159,14 @@ class Flow {
       return this.#done({ block: index + (along ? 2 : 1) }, step.stop);
     }
     return 1;
+  }
+
+  #isEnough(index: number): boolean {
+    const { enough } = this.#room;
+    return enough !== undefined && (index === enough.known || this.#y >= enough.height) && this.#nothingBelow(this.#y);
+  }
+  #nothingBelow(y: number): boolean {
+    return !this.#room.obstacles.reachBelow(y) && this.#floats.every((float) => float.y + float.height <= y + TOLERANCE);
   }
 
   // Whether a paragraph is nothing but the mark of a section break. After a page break that goes along with the break:
@@ -207,7 +225,7 @@ class Flow {
   #done(next?: Cursor, stop: Stop = 'full'): Flowed {
     const { x, y, width } = this.#room;
     const last = this.#blocks.at(-1);
-    if (next && last?.type === 'paragraph' && last.joinsBelow) this.#blocks[this.#blocks.length - 1] = { ...last, joinsBelow: false };
+    if (next && !this.#room.enough && last?.type === 'paragraph' && last.joinsBelow) this.#blocks[this.#blocks.length - 1] = { ...last, joinsBelow: false };
     const { after, paragraph } = this.#above;
     const height = this.#y + (next || paragraph?.automaticAfter ? 0 : after), lowest = this.#lowest();
     const fragment: StoryFragment = {
@@ -233,7 +251,8 @@ class Flow {
     let until = breaks && format.floats.length ? context.lines(text, width, 0).lines.find((line) => line.end > offset
       && breaksHere(line))?.end ?? Infinity : Infinity;
     if (this.#occupied && !offset && this.#room.obstacles.unwanted(format.floats.filter((float) => float.offset < until))) return 'over';
-    const joinsAbove = !offset && joined(this.#above.paragraph, format) && this.#blocks.at(-1)?.type === 'paragraph';
+    const isBelow = this.#blocks.length ? this.#blocks.at(-1)!.type === 'paragraph' : this.#room.enough !== undefined;
+    const joinsAbove = !offset && isBelow && joined(this.#above.paragraph, format);
     const following = index + 1 < this.#to ? this.#story.format(index + 1) : undefined;
     const joinsBelow = following?.kind === 'paragraph' && joined(format, following);
     const gap = offset ? 0 : this.#gap(format), top = this.#y + gap;
@@ -351,7 +370,7 @@ class Flow {
     for (const { offset: at, drawing } of floats) {
       const anchor = drawing.anchor!, surroundings = this.#surroundings(paragraph, needsLine(anchor)
         ? this.#lineAt(lines, at, textTop) : {});
-      const own = context.drawingSize(drawing, facts), size = anchoredSize(anchor, own, surroundings);
+      const own = context.drawingSize(drawing, facts, this.#room.width), size = anchoredSize(anchor, own, surroundings);
       let box = placeAnchored(anchor, size, surroundings);
       if (anchor.overlap === false) box = obstacles.clearOf(box, drawing);
       this.#float({ ...box, block: index - this.#from.block, offset: at, z: anchor.z ?? 0, drawing,
@@ -414,7 +433,7 @@ class Flow {
     const inside = (roomWidth: number) =>
       layStory({ context, facts, x: 0, y: 0, width: roomWidth, height: Infinity, spaceAbove: true, framed: true }, this.#story,
       { block: index }, index + count);
-    const own = frame.width ?? Math.min(width, widest(inside(width).fragment));
+    const wide = frame.width ?? Math.min(width, widest(inside(width).fragment)), own = this.#room.enough ? Math.min(wide, width) : wide;
     const { fragment } = inside(own + 0.01), wanted = frame.height;
     const height = wanted?.rule === 'exactly' ? wanted.points : Math.max(fragment.height, wanted?.points ?? 0);
     const surroundings = this.#surroundings({ x, y: y + top, width, height: 0 });
@@ -438,7 +457,7 @@ class Flow {
 
   #table(index: number, format: TableFormat, from: Cursor): Step {
     if (format.props.floating) return this.#floatingTable(index, format, from);
-    const { context, facts, x, y, width, height, notes, obstacles } = this.#room;
+    const { context, facts, x, y, width, height, notes, obstacles, enough } = this.#room;
     const top = this.#y + (this.#started || this.#room.above ? this.#above.after : 0);
     const measured = context.table(format, width, facts);
     // A table does not go around things: it moves beside them, or below.
@@ -454,6 +473,7 @@ class Flow {
     }
     const laid = layTable({
       measured, from, facts, context, height: height - down, forced: !this.#occupied,
+      ...(enough && this.#nothingBelow(down) && { enough: enough.height - down }),
       ...(notes && { takeNotes: (row, bottom, forced) => notes.take(notesOfRow(index, row, format), down + bottom, forced) }),
     });
     if (!laid) return 'over';
@@ -472,7 +492,7 @@ class Flow {
   #floatingTable(index: number, format: TableFormat, from: Cursor): Step {
     const { context, facts, x, y, width, height, notes, obstacles } = this.#room, floating = format.props.floating!;
     const measured = context.table(format, width, facts), begun = from.row !== undefined,
-      inText = (floating.y?.relativeTo ?? 'paragraph') === 'paragraph';
+      inText = (floating.y?.relativeTo ?? 'paragraph') === 'paragraph' || this.#room.enough !== undefined;
     const top = this.#y + (this.#started || this.#room.above ? this.#above.after : 0);
     const surroundings = this.#surroundings({ x, y: y + top, width, height: 0 }), { page } = surroundings;
     const lay = (limit: number, down = 0) => layTable({
@@ -555,7 +575,7 @@ const onlyMark = ({ fragments }: Line): boolean => fragments.every((fragment) =>
 const thickness = (border: ParagraphBorders['top']): number => (isVisible(border) ? thicknessOf(border) + (border.space ?? 0) : 0);
 
 // Paragraphs with the same borders and indents share one box.
-function joined(a: ParagraphFormat | undefined, b: ParagraphFormat): boolean {
+function joined(a: LowerEdge | undefined, b: ParagraphFormat): boolean {
   if (!a?.borders && !a?.shading) return false;
   return equal(a.borders, b.borders) && equal(a.shading, b.shading) && (a.props.indentStart ?? 0) === (b.props.indentStart ?? 0) &&
     (a.props.indentEnd ?? 0) === (b.props.indentEnd ?? 0)

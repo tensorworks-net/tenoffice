@@ -25,13 +25,15 @@ export function sizeOfObject(context: Context, embed: WordEmbed, style: TextStyl
 
 // A rule takes all of the line, wherever in it it is drawn.
 function drawingExtents(context: Context, embed: InlineDrawing, column: number, facts: PageFacts): Extents {
-  const { width, height } = context.drawingSize(embed, facts), { top = 0, right = 0, bottom = 0, left = 0 } = embed.overhang ?? {};
+  const { top = 0, right = 0, bottom = 0, left = 0 } = embed.overhang ?? {},
+    { width, height } = context.drawingSize(embed, facts, column - left - right);
   return { width: embed.rule ? Math.max(column, 0) : width + left + right, ascent: height + top + bottom, descent: 0 };
 }
 
 // Where a drawing is in the room it has in its line.
 export function drawingInLine(context: Context, embed: InlineDrawing, box: Rect, facts: PageFacts): Rect {
-  const { width, height } = context.drawingSize(embed, facts), { left = 0, top = 0 } = embed.overhang ?? {}, { rule } = embed;
+  const { left = 0, top = 0, right = 0 } = embed.overhang ?? {}, { rule } = embed;
+  const { width, height } = context.drawingSize(embed, facts, box.width - left - right);
   if (!rule) return { x: box.x + left, y: box.y + top, width, height };
   const own = rule.percent !== undefined ? box.width * rule.percent : width ? Math.min(width, box.width) : box.width;
   return { x: box.x + (box.width - own) * SHARE[rule.align], y: box.y + top, width: own, height };

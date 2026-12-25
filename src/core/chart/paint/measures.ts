@@ -1,29 +1,34 @@
-// How far apart Office puts the parts of a chart, in points. Measured from pictures of Excel's charts, and for the newer
-// kinds from those that Word saves beside them.
+// How far apart Office puts the parts of a chart, in points or in heights of a line of the text in question. Taken from
+// Excel's own layout of several hundred charts (tools/charts/office.ts), and for the newer kinds measured from the
+// pictures that Word saves beside them.
 export interface Measures {
   readonly titleTop: number;
   readonly titleWidth: number;             // the most it takes of the chart's
   readonly belowTitle: number;             // from there to the plot area
-  readonly margin: number;                 // around a plot area that nothing is next to
-  readonly labels: Readonly<Record<'left' | 'right' | 'top' | 'bottom', number>>; // between an axis' labels and the chart's edge
-  readonly axisTitle: number;              // between an axis' title and the edge
-  readonly besideAxis: number;             // between an axis and its labels, ticks included
+  readonly margin: number;                 // around the plot area with its axes, and between it and the legend
+  readonly slack: number;                  // how far labels beside an upright axis may stick out into that
+  readonly labelEdge: number;              // between an axis' labels and the chart's edge
+  readonly labelPadding: number;           // and between them and the axis' title
+  readonly besideAxis: number;             // lines: between an axis and its labels, ticks included
   readonly belowAxis: number;
   readonly legendMargin: number;
   readonly legendRight: number;
-  readonly key: number;                    // the size of a square in the legend, of that of its letters
-  readonly keyGap: number;                 // and from there to the text
-  readonly betweenEntries: number;
+  readonly legendWidth: number;            // the most a legend above or below the plot takes of the chart's width
+  readonly rowGap: number;                 // between the rows of a legend
+  readonly keyLead: number;                // lines: before a square in the legend, its size, and from there to the text
+  readonly key: number;
+  readonly keyGap: number;
+  readonly betweenEntries: number | 'even'; // 'even': as much as around them, a fifth of what they take themselves
   readonly inset: boolean;                 // whether there is room around the text of a data label
   readonly aboveBar: number;               // between a point and the label over it
 }
 
 export const USUAL: Measures = {
-  titleTop: 9.7, titleWidth: 0.8, belowTitle: 11, margin: 13, labels: { left: 7.2, right: 7.2, top: 6, bottom: 6 }, axisTitle: 13, besideAxis: 9.6, belowAxis: 7,
-  legendMargin: 7, legendRight: 8, key: 0.49, keyGap: 0.23, betweenEntries: 10, inset: true, aboveBar: 1.3,
+  titleTop: 6, titleWidth: 0.8, belowTitle: 11, margin: 11, slack: 6, labelEdge: 6.5, labelPadding: 1.5, besideAxis: 0.76, belowAxis: 0.52,
+  legendMargin: 6, legendRight: 6, legendWidth: 0.9, rowGap: 5.9, keyLead: 0.225, key: 0.45, keyGap: 0.225, betweenEntries: 'even', inset: true, aboveBar: 1.3,
 };
 
 export const NEWER: Measures = {
-  titleTop: 5, titleWidth: 0.92, belowTitle: 6, margin: 6.3, labels: { left: 5.5, right: 5.5, top: 5, bottom: 5 }, axisTitle: 6, besideAxis: 6.3, belowAxis: 7,
-  legendMargin: 7, legendRight: 6, key: 0.67, keyGap: 0.45, betweenEntries: 7.5, inset: false, aboveBar: 0,
+  titleTop: 5, titleWidth: 0.92, belowTitle: 6, margin: 6.3, slack: 3.3, labelEdge: 5.3, labelPadding: 2, besideAxis: 0.57, belowAxis: 0.64,
+  legendMargin: 7, legendRight: 6, legendWidth: 0.95, rowGap: 7.3, keyLead: 0, key: 0.55, keyGap: 0.37, betweenEntries: 7.5, inset: false, aboveBar: 0,
 };

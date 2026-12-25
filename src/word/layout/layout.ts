@@ -13,6 +13,7 @@ import { Context, emptyMemory, type Memory } from './context.ts';
 import type { Markup } from './inlines.ts';
 import { firstPage, layPage, quoteOf } from './pages.ts';
 import { Source, type SourceOptions } from './source.ts';
+import { firstStretch, layStretch, type Pageless } from './stretch.ts';
 import type { Band, Cursor, LaidPage, NotePlace, PageStart, Totals } from './types.ts';
 import type { Painters } from '../../core/drawing/paint/load.ts';
 import { equal } from '../../core/equal.ts';
@@ -22,6 +23,8 @@ export interface WordLayoutOptions extends Painters {
   readonly fonts: Fonts;
   readonly markup?: Markup;                // tracked changes: 'all' (default) shows them
   readonly fieldCodes?: boolean;           // fields show what they are instead of what they say
+  // One column as wide as a window instead of pages: `pages` are then stretches of it, to be put below each other.
+  readonly pageless?: Pageless;
   // Where a word may be divided, for documents that want it. Absent: only where they say so themselves.
   readonly hyphenate?: (word: string, language?: string) => readonly number[];
 }
@@ -74,13 +77,18 @@ export class WordLayout {
   // Makes one more page, or takes it over, or corrects one that says how many there are. False when nothing is left.
   #step(): boolean {
     if (this.complete) return this.#correct();
-    const last = this.#pages.at(-1), start = last ? last.next! : firstPage(this.context.source.sections);
+    const last = this.#pages.at(-1), start = last ? last.next! : this.context.pageless ? firstStretch : firstPage(this.context.source.sections);
     this.#pages.push(this.#takeOver(start) ?? this.#lay(start, this.#pages.length));
     return true;
   }
 
   #lay(start: PageStart, index: number): LaidPage {
-    return ended(layPage(this.context, this.context.source.sections, start, index, this.#totals));
+    const { context } = this, { sections } = context.source;
+    if (context.pageless) {
+      const known = this.#ahead.find((page) => page.start.at.block > start.at.block)?.start.at.block;
+      return layStretch(context, sections.list[0]!, start, index, known);
+    }
+    return ended(layPage(context, sections, start, index, this.#totals));
   }
 
   #takeOver(start: PageStart): LaidPage | undefined {

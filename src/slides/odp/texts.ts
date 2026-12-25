@@ -30,23 +30,30 @@ const BASE = { ...PLAIN, size: 18, color: { theme: 'tx1' } } as const satisfies 
 const automatic = (props: CharacterProps): CharacterProps => (props.color && 'auto' in props.color ? { ...props, color: { theme: 'tx1' } } : props);
 const NO_EXTRA = <T extends { readonly extra?: string }>({ extra: _____, ...props }: T): Omit<T, 'extra'> => props;
 
+export interface TextOptions {
+  readonly lines?: OdfStyle | undefined;
+  readonly fields?: ShapeTextOptions['fields'];
+}
+
 export class SlideTexts {
   readonly #input: OdfInput;
-  readonly #known = new Map<OdfStyle | undefined, FullStyle>();
+  readonly #known = new Map<OdfStyle | undefined, Map<OdfStyle | undefined, FullStyle>>();
 
   constructor(input: OdfInput) {
     this.#input = input;
   }
 
   // All that a style says, with all it is based on and the defaults.
-  full(style: OdfStyle | undefined): FullStyle {
+  full(style: OdfStyle | undefined, lines?: OdfStyle): FullStyle {
     let known = this.#known.get(style);
-    if (!known) this.#known.set(style, (known = this.#read(style)));
-    return known;
+    if (!known) this.#known.set(style, (known = new Map()));
+    let full = known.get(lines);
+    if (!full) known.set(lines, (full = this.#read(style, lines)));
+    return full;
   }
 
-  #read(style: OdfStyle | undefined): FullStyle {
-    const { styles } = this.#input, chain = styles.chain(style), own = chain.filter(({ automatic }) => automatic), named = chain.findLast(({ automatic }) => !automatic);
+  #read(style: OdfStyle | undefined, lines: OdfStyle | undefined): FullStyle {
+    const { styles } = this.#input, chain = styles.chain(style), own = [...chain.filter(({ automatic }) => automatic), ...(lines ? [lines] : [])], named = chain.findLast(({ automatic }) => !automatic);
     const isOutline = named?.family === 'presentation' && OUTLINE.test(named.name), count = isOutline ? LEVELS : 1;
     const defaults = styles.default('graphic'), list = [...styles.properties(style, 'style:graphic-properties')].flatMap((layer) => child(layer, 'text:list-style') ?? []).at(-1);
     const plain: ParagraphProps[] = [], levels = Array.from({ length: count }, (_item, i): Required<TextLevel> => {
@@ -61,9 +68,10 @@ export class SlideTexts {
     return { levels, plain, list };
   }
 
-  // The text in an element. `below` is what it takes its formatting from besides its own style, the weakest first.
-  read(element: XmlElement, style: OdfStyle | undefined, below: readonly (ListStyle | undefined)[], fields?: ShapeTextOptions['fields']): ShapeText {
-    const full = this.full(style), listStyle = relative(full, below), { plain } = full, at = (level: number): ParagraphProps => plain[Math.min(level, plain.length - 1)]!;
+  // The text in an element. `below` is what it takes its formatting from besides its own style, the weakest first, and
+  // `lines` a style of the element for all its paragraphs.
+  read(element: XmlElement, style: OdfStyle | undefined, below: readonly (ListStyle | undefined)[], { lines, fields }: TextOptions = {}): ShapeText {
+    const full = this.full(style, lines), listStyle = relative(full, below), { plain } = full, at = (level: number): ParagraphProps => plain[Math.min(level, plain.length - 1)]!;
     const hasBullets = full.levels.length > 1 || full.levels[0]!.paragraph.bullet?.type !== 'none', { indentStart = 0, indentFirst = 0 } = at(0);
     const reader = new ShapeTextReader(this.#input, {
       size: full.levels[0]!.character.size, list: full.list, indents: at, ...(fields && { fields }), ...(hasBullets && { plain: { indentStart, indentFirst, bullet: { type: 'none' } } }),

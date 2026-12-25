@@ -368,7 +368,8 @@ export interface NoteProps {
 }
 
 // A paragraph that stands where it is told to: drop caps, and what text boxes were before there were any. Paragraphs
-// with equal frames that follow each other share one.
+// with equal frames that follow each other share one. One that says nothing of its place, its size and what goes around it
+// is none: a paragraph with it stands in the text, whatever its style says. `frameOf` goes by that.
 export interface FrameProps {
   readonly dropCap?: 'drop' | 'margin';
   readonly lines?: number;                 // the height of a drop cap
@@ -381,7 +382,10 @@ export interface FrameProps {
   readonly wrap?: 'auto' | 'around' | 'none' | 'notBeside' | 'through' | 'tight';
   readonly locked?: boolean;
 }
-export const frameOf = (props: ParagraphProps): FrameProps | undefined => props.frame as FrameProps | undefined;
+export function frameOf(props: ParagraphProps): FrameProps | undefined {
+  const frame = props.frame as FrameProps | undefined;
+  return frame && (frame.dropCap || frame.width || frame.height || frame.x || frame.y || (frame.wrap ?? 'auto') !== 'auto') ? frame : undefined;
+}
 export const sectionOf = (props: ParagraphProps): SectionProps | undefined => props.section as SectionProps | undefined;
 
 // ---- styles and lists ----

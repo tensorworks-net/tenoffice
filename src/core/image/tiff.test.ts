@@ -4,7 +4,7 @@ import type { Media } from '../document/document.ts';
 import { zlib } from '../package/deflate.ts';
 import { readJpeg, segments } from './jpeg.ts';
 import type { Raster } from './raster.ts';
-import type { Picture } from './recorder.ts';
+import type { RawPicture } from './recorder.ts';
 import { big, flat, little, u16, u32, u8, type Part } from './testing.ts';
 import { readTiff } from './tiff.ts';
 
@@ -110,7 +110,7 @@ test('strips of JPEG become one that starts afresh at each', () => {
 });
 
 test('tiles of JPEG become a drawing, with the tables all of them share', () => {
-  const picture = readTiff(tiff({ 256: 20, 257: 8, 258: 8, 259: 7, 262: 1, 322: 16, 323: 8, 347: big(u8(0xff, 0xd8), table(9), u8(0xff, 0xd9)) }, [jpeg(8, 1), jpeg(8, 2)])) as Picture;
+  const picture = readTiff(tiff({ 256: 20, 257: 8, 258: 8, 259: 7, 262: 1, 322: 16, 323: 8, 347: big(u8(0xff, 0xd8), table(9), u8(0xff, 0xd9)) }, [jpeg(8, 1), jpeg(8, 2)])) as RawPicture;
   expect(flat(picture.scene).map((item) => item.type === 'image' && item.bounds)).toEqual([{ x: 0, y: 0, width: 16, height: 8 }, { x: 16, y: 0, width: 16, height: 8 }]);
   for (const { data } of Object.values(picture.media)) expect([...segments(data)][0]!.body[0]).toBe(9);
 });

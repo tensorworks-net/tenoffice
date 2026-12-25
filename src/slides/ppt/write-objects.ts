@@ -7,7 +7,7 @@ import { isCfb, writeCfb } from '../../core/package/cfb.ts';
 import { zlib } from '../../core/package/deflate.ts';
 import type { Hyperlink } from '../../core/text/properties.ts';
 import type { CustomShow } from '../model.ts';
-import { VBA_PART } from './macros.ts';
+import { macrosOf } from './macros.ts';
 import { T } from './names.ts';
 import { ICON, JUMPS, LINKED_JUMPS, TO } from './objects.ts';
 import type { Parts } from './write-file.ts';
@@ -124,14 +124,9 @@ export class ObjectWriter {
     return id;
   }
 
-  // Macros can stay in the format they come from. In those of another they would have to be written anew.
   macros(kept: OfficeDocument['kept']): Uint8Array | undefined {
-    const macros = kept?.parts[VBA_PART]?.data;
-    if (!macros?.length || !isCfb(macros)) return undefined;
-    if (kept?.format !== 'ppt') {
-      this.#warn('The macros were left out: they are of another file format');
-      return undefined;
-    }
+    const macros = macrosOf(kept);
+    if (!macros) return undefined;
     return writeContainer(T.VbaInfo, [writeRecord(T.VbaInfoAtom, bytes('u4', this.#context.parts.add(compressed(macros)), 1, 2), { version: 2 })], 1);
   }
 
