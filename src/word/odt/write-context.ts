@@ -2,7 +2,7 @@
 import { entryOf } from '../../core/entries.ts';
 import type { OdfTarget } from '../../core/odf/context.ts';
 import { encodeName, isName } from '../../core/odf/values.ts';
-import type { Note, SectionProps, Style, WordDocument } from '../model.ts';
+import type { FrameProps, Note, SectionProps, Style, WordDocument } from '../model.ts';
 import type { ChangeWriter } from './write-changes.ts';
 import type { ListWriter, Numbering } from './write-lists.ts';
 import type { StyleWriter } from './write-styles.ts';
@@ -14,6 +14,7 @@ export interface SharedOutput {
   readonly document: WordDocument;
   readonly fromOdf: boolean;               // the document was read from OpenDocument, whose names are its ids
   readonly names: StyleNames;
+  readonly frames: ReadonlyMap<string, FrameProps>;     // by the styles that put their paragraphs into one
   readonly lists: ListWriter;
   readonly count: (what: string) => number;             // 1, 2, 3…
   readonly uniqueName: (what: string, wanted: string) => string; // the wanted one, unless something has it already

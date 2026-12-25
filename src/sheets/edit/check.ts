@@ -53,10 +53,13 @@ function* faultsOfSheet(workbook: Workbook, index: number): Generator<string> {
     yield thread ? `${comment.cell} has two comments` : `an answer to nothing at ${comment.cell}`;
   }
   for (const [row, column] of wrongArrays(sheet)) yield `the formula in ${cellName(row, column)} fills cells that it cannot fill`;
-  for (const [i, { drawing }] of drawings.entries()) {
-    if (drawing.type === 'chart') for (const fault of faultsOfChart(drawing.chart)) yield `the drawing ${i} ${fault}`;
-    if (drawing.type === 'diagram') for (const fault of faultsOfDiagram(drawing)) yield `the drawing ${i} ${fault}`;
-  }
+  for (const [i, { drawing }] of drawings.entries()) for (const fault of faultsOfDrawing(drawing)) yield `the drawing ${i} ${fault}`;
+}
+
+function* faultsOfDrawing(drawing: Drawing): Generator<string> {
+  if (drawing.type === 'chart') yield* faultsOfChart(drawing.chart);
+  if (drawing.type === 'diagram') yield* faultsOfDiagram(drawing);
+  if (drawing.type === 'group') for (const child of drawing.children) yield* faultsOfDrawing(child);
 }
 
 const CONDITIONAL: readonly Conditional[] = ['conditions', 'validations'];
@@ -309,7 +312,8 @@ function repairComments(draft: Draft<Workbook>, index: number): void {
   }
 }
 
-function repairDrawing(draft: Draft<Workbook>, path: Path, { type }: Drawing): void {
-  if (type === 'chart') repairChart(draft, [...path, 'chart']);
-  if (type === 'diagram') repairDiagram(draft, path);
+function repairDrawing(draft: Draft<Workbook>, path: Path, drawing: Drawing): void {
+  if (drawing.type === 'chart') repairChart(draft, [...path, 'chart']);
+  if (drawing.type === 'diagram') repairDiagram(draft, path);
+  if (drawing.type === 'group') for (const [i, child] of drawing.children.entries()) repairDrawing(draft, [...path, 'children', i], child);
 }

@@ -39,8 +39,10 @@ export interface Shapeable {
   readonly positioning: { readonly table: LookupTable; readonly applier: Positioning } | undefined;
 }
 
-const SUBSTITUTIONS = ['ccmp', 'locl', 'rlig', 'rclt', 'calt', 'clig', 'liga'];
-const POSITIONS = ['abvm', 'blwm', 'curs', 'dist', 'kern', 'mark', 'mkmk'];
+// Features that are applied together. What that means for a font is remembered by these very lists.
+const SUBSTITUTIONS = ['ccmp', 'locl', 'rlig', 'rclt', 'calt', 'clig', 'liga'], POSITIONS = ['abvm', 'blwm', 'curs', 'dist', 'kern', 'mark', 'mkmk'];
+const FIRST = ['ccmp', 'locl'], REQUIRED = ['rlig'], AFTER_JOINING = ['rclt', 'calt', 'clig', 'liga'], AFTER_SYLLABLES = ['rlig', 'rclt', 'calt', 'clig'];
+const FORMS = [['isol'], ['fina'], ['medi'], ['init']];
 
 // Characters that are not seen but may change what is around them.
 export const isIgnorable = (code: number): boolean =>
@@ -59,9 +61,7 @@ function shapeRun(font: Shapeable, text: string, start: number, script: Script,
   { rtl = false, features = [], language }: ShapeOptions): Glyph[] {
   const glyphs = toGlyphs(font, text, start, script, rtl);
   if (script.tags[0] === 'arab' || script.tags[0] === 'hebr') orderMarks(glyphs);
-  const off = new Set(features.filter((name) => name.startsWith('-')).map((name) => name.slice(1)));
-  const wanted = (names: readonly string[]): string[] =>
-    [...names, ...features.filter((name) => !name.startsWith('-') && !names.includes(name))].filter((name) => !off.has(name));
+  const wanted = (names: readonly string[]): readonly string[] => (features.length ? withFeatures(names, features) : names);
 
   const { substitution, positioning } = font, tag = languageTag(language);
   if (substitution) {
@@ -72,12 +72,12 @@ function shapeRun(font: Shapeable, text: string, start: number, script: Script,
     if (script.rules === 'arabic') {
       const forms = joinedForms(glyphs.map(({ code }) => code));
       glyphs.forEach((glyph, i) => { glyph.features = forms[i]; });
-      stage(['ccmp', 'locl'], true);
-      for (const form of JOINED_FORMS) stage([form]);
-      stage(['rlig']);
-      stage(wanted(SUBSTITUTIONS.slice(3)));
+      stage(FIRST, true);
+      for (const form of FORMS) stage(form);
+      stage(REQUIRED);
+      stage(wanted(AFTER_JOINING));
     } else if (script.rules && script.rules !== 'thai') {
-      stage(['locl', 'ccmp'], true);
+      stage(FIRST, true);
       const asked = new Map<string, boolean>();
       const shapers = { indic: shapeIndic, khmer: shapeKhmer, myanmar: shapeMyanmar, universal: shapeUniversal };
       const shaped = shapers[script.rules](glyphs, {
@@ -94,7 +94,7 @@ function shapeRun(font: Shapeable, text: string, start: number, script: Script,
         },
       }, script.tags[0]!);
       glyphs.splice(0, glyphs.length, ...shaped);
-      stage(wanted(['rlig', 'rclt', 'calt', 'clig']));
+      stage(wanted(AFTER_SYLLABLES));
     } else stage(wanted(SUBSTITUTIONS), true);
   }
 
@@ -106,7 +106,7 @@ function shapeRun(font: Shapeable, text: string, start: number, script: Script,
   // The font may move letters after a sign closer by making the sign less than nothing wide, in some scripts.
   const isEarly = script.rules === 'universal' || script.rules === 'myanmar';
   if (isEarly) stand(glyphs, isMark);
-  let kerned = off.has('kern');
+  let kerned = features.includes('-kern');
   if (positioning) {
     const { table, applier } = positioning, found = table.featuresFor(script.tags, tag);
     kerned ||= found.features.has('kern');
@@ -120,6 +120,17 @@ function shapeRun(font: Shapeable, text: string, start: number, script: Script,
   return place(glyphs, rtl);
 }
 
+// Those that go without saying, with those that were asked for, and without those that are not wanted ('-liga').
+function withFeatures(names: readonly string[], features: readonly string[]): readonly string[] {
+  let known = chosen.get(names);
+  if (!known) chosen.set(names, (known = new Map()));
+  const key = features.join();
+  let found = known.get(key);
+  if (!found) known.set(key, (found = [...names, ...features.filter((name) => !name.startsWith('-') && !names.includes(name))].filter((name) => !features.includes(`-${name}`))));
+  return found;
+}
+const chosen = new WeakMap<readonly string[], Map<string, readonly string[]>>();
+
 function stand(glyphs: readonly ShapedGlyph[], isMark: (glyph: ShapedGlyph) => boolean): void {
   for (const glyph of glyphs) if (isMark(glyph)) glyph.advance = 0;
 }
@@ -131,15 +142,14 @@ const KEEP_WIDTHS: ReadonlySet<string | undefined> = new Set(['indic', 'khmer'])
 const FOR_SOME: ReadonlySet<string> = new Set([...JOINED_FORMS, ...SYLLABLE_FORMS]);
 
 type Stage = readonly (readonly [lookup: number, feature: string | undefined])[];
-const stages = new WeakMap<FeatureLookups, Map<string, Stage>>();
+const stages = new WeakMap<FeatureLookups, WeakMap<readonly string[], Stage>>();
 
 function applyStage(found: FeatureLookups, names: readonly string[], withRequired: boolean,
   apply: (index: number, feature: string | undefined) => void): void {
-  const key = `${withRequired}${names.join()}`;
   let known = stages.get(found);
-  if (!known) stages.set(found, (known = new Map()));
-  let stage = known.get(key);
-  if (!stage) known.set(key, (stage = stageOf(found, names, withRequired)));
+  if (!known) stages.set(found, (known = new WeakMap()));
+  let stage = known.get(names);
+  if (!stage) known.set(names, (stage = stageOf(found, names, withRequired)));
   for (const [index, feature] of stage) apply(index, feature);
 }
 
@@ -154,7 +164,15 @@ function stageOf({ required, features }: FeatureLookups, names: readonly string[
 
 // ---- characters ----
 
-const isMarkCode = (code: number): boolean => code >= 0x300 && /\p{M}/u.test(String.fromCodePoint(code));
+const isMarkCode = (code: number): boolean => {
+  if (code < 0x300) return false;
+  let is = marks.get(code);
+  if (is === undefined) marks.set(code, (is = /\p{M}/u.test(String.fromCodePoint(code))));
+  return is;
+};
+const marks = new Map<number, boolean>();
+// Whether a character may become one with the one before it: a mark, or a vowel or an end of a Korean syllable.
+const mayCompose = (code: number): boolean => code >= 0x300 && ((code >= 0x1161 && code < 0x11c3) || isMarkCode(code));
 
 function toGlyphs(font: Shapeable, text: string, start: number, { rules }: Script, rtl: boolean): ShapedGlyph[] {
   const glyphs: ShapedGlyph[] = [];
@@ -179,7 +197,7 @@ function toGlyphs(font: Shapeable, text: string, start: number, { rules }: Scrip
     const split = rules === 'indic' ? splitMatra(code) : rules === 'khmer' ? splitKhmer(code) : rules === 'universal' ? splitVowel(code) : undefined;
     if (split?.every((part) => font.glyph(part))) { for (const part of split) add(part, cluster); continue; }
     // one glyph for a letter and its accent, if there is
-    if (last && code >= 0x300 && !isIgnorable(code) && !(rules === 'indic' && isMarkCode(last.code))) {
+    if (last && mayCompose(code) && !isIgnorable(code) && !(rules === 'indic' && isMarkCode(last.code))) {
       const composed = String.fromCodePoint(last.code, code).normalize('NFC'), whole = composed.codePointAt(0)!;
       if (composed.length === (whole > 0xffff ? 2 : 1) && font.glyph(whole)) {
         const { cluster: first } = glyphs.pop()!;
@@ -213,7 +231,7 @@ const MARK_ORDER: readonly (readonly [first: number, last: number, rank: number]
   [0x654, 0x655, 1], [0x651, 0x651, 2], [0x64b, 0x650, 3], [0x652, 0x652, 4], [0x670, 0x670, 5], [0x610, 0x61a, 6],
   [0x6d6, 0x6dc, 6], [0x6df, 0x6e4, 6], [0x6e7, 0x6e8, 6], [0x6ea, 0x6ed, 6],
 ];
-const orderOf = (code: number): number => MARK_ORDER.find(([first, last]) => code >= first && code <= last)?.[2] ?? 0;
+const orderOf = (code: number): number => (!isMarkCode(code) ? 0 : MARK_ORDER.find(([first, last]) => code >= first && code <= last)?.[2] ?? 0);
 
 function orderMarks(glyphs: ShapedGlyph[]): void {
   for (let i = 1; i < glyphs.length; i++) {

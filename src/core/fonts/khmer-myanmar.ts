@@ -34,7 +34,7 @@ export function shapeKhmer(glyphs: readonly ShapedGlyph[], { apply }: Pick<Sylla
         rest.push(glyph);
       }
     }
-    return finish([...before, ...rest], ['pref', 'blwf', 'abvf', 'pstf', 'cfar'], apply);
+    return finish([...before, ...rest], KHMER_ONE_BY_ONE, apply);
   });
 }
 
@@ -48,7 +48,7 @@ export function shapeMyanmar(glyphs: readonly ShapedGlyph[], { apply }: Pick<Syl
     const [base, ...later] = syllable;
     const vowels = later.filter(({ code }) => MYANMAR_E.has(code)), medials = later.filter(({ code }) => code === MEDIAL_RA);
     const rest = later.filter(({ code }) => !MYANMAR_E.has(code) && code !== MEDIAL_RA);
-    return finish([...vowels, ...medials, ...(base ? [base] : []), ...kinzi, ...rest], ['rphf', 'pref', 'blwf', 'pstf'], apply);
+    return finish([...vowels, ...medials, ...(base ? [base] : []), ...kinzi, ...rest], MYANMAR_ONE_BY_ONE, apply);
   });
 }
 
@@ -61,8 +61,10 @@ function syllables(glyphs: readonly ShapedGlyph[], starts: (index: number) => bo
   return found;
 }
 
-function finish(glyphs: ShapedGlyph[], forms: readonly string[], apply: SyllableShaper['apply']): ShapedGlyph[] {
-  for (const form of forms) apply([form], glyphs);
-  apply(['pres', 'abvs', 'blws', 'psts'], glyphs);
+const FINAL = ['pres', 'abvs', 'blws', 'psts'], KHMER_ONE_BY_ONE = [['pref'], ['blwf'], ['abvf'], ['pstf'], ['cfar']], MYANMAR_ONE_BY_ONE = [['rphf'], ['pref'], ['blwf'], ['pstf']];
+
+function finish(glyphs: ShapedGlyph[], forms: readonly (readonly string[])[], apply: SyllableShaper['apply']): ShapedGlyph[] {
+  for (const form of forms) apply(form, glyphs);
+  apply(FINAL, glyphs);
   return glyphs;
 }

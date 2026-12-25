@@ -39,7 +39,7 @@ test('an optional hyphen is a hyphen like any other', () => { // testOptionalHyp
 });
 
 test('words are divided in paragraphs that ask for it, if it is known where, but none of less than five letters', () => {
-  const lines = (props: ParagraphProps, own = { ...environment, hyphenate: () => [2] }) => layoutParagraph(shapeParagraphs(richText([paragraph('aa bbbb cccccc', props)]), { styles: [asListStyle({ size: 10 })] }, own)[0]!.paragraph,
+  const lines = (props: ParagraphProps, own: DrawingEnvironment = { ...environment, hyphenate: () => [2] }) => layoutParagraph(shapeParagraphs(richText([paragraph('aa bbbb cccccc', props)]), { styles: [asListStyle({ size: 10 })] }, own)[0]!.paragraph,
     { fonts: own.fonts, width: 25 }).lines.map((line) => line.fragments.map((fragment) => ('text' in fragment ? fragment.text : '')).join('').trim());
   expect(lines({ suppressHyphens: false })).toEqual(['aa', 'bbbb', 'cc-', 'cccc']);
   expect([lines({}), lines({ suppressHyphens: false }, environment)]).toEqual([['aa', 'bbbb', 'ccccc', 'c'], ['aa', 'bbbb', 'ccccc', 'c']]);
@@ -510,6 +510,7 @@ test('those who have it read to them hear paragraphs, titles, rows and cells, an
   expect(heard(table({ parts: { firstRow: true, firstColumn: true } }, [['a', 'b'], ['c', 'd']])))
     .toEqual(['Table', 'TR', 'TH', 'P', 'TH', 'P', 'TR', 'TH Row', 'P', 'TD', 'P']);
   const group = (children: Drawing[]): Drawing => ({ type: 'group', id: '9', frame: { x: 0, y: 0, width: 100, height: 100 }, inner: { x: 0, y: 0, width: 100, height: 100 }, description: 'A house', children });
-  expect(heard(group([shape(), shape()]))).toEqual(['Figure A house']);
-  expect(heard(group([shape({ text }), shape()]))).toEqual(['P', 'P']);
+  const box = shape({ fill: { type: 'solid', color: { rgb: 'FF0000' } } });
+  expect(heard(group([box, box]))).toEqual(['Figure A house']);
+  expect(heard(group([shape({ text }), box]))).toEqual(['P', 'P']);
 });

@@ -30,7 +30,7 @@
 
   $effect(() => {
     void page;
-    void web.load().then((isMore) => { if (isMore) ({ fonts } = web); });
+    void web.load().then(() => { ({ fonts } = web); });
   });
 
   function choose(event: MouseEvent & { currentTarget: HTMLElement }): void {

@@ -48,6 +48,32 @@ test('automatic space is none at the edges of a cell and between the items of a 
   expect(spaces).toEqual([['0pt', '14pt'], ['14pt', '0pt'], ['14pt', '0pt']]);
 });
 
+test('what is at the end of a paragraph, a page break, is before the next', async () => {
+  const breaksIn = async (blocks: readonly Block[], compatibility: WordDocument['settings']['compatibility'] = {}) => {
+    const document = createDocument(blocks), root = await written({ ...document, settings: { ...document.settings, compatibility } });
+    return [...all(root, 'text:p')].map((element) => `${styleOf(root, element.attributes['text:style-name'], 'paragraph')['fo:break-before'] === 'page' ? 'break ' : ''}${textContent(element)}`);
+  };
+  expect(await breaksIn([paragraph('a'), paragraph('\f'), paragraph('b')])).toEqual(['a', '', 'break b']);
+  expect(await breaksIn([paragraph('a\f'), paragraph('b')], { splitPgBreakAndParaMark: true })).toEqual(['a', 'break ', 'b']);
+  expect(await breaksIn([paragraph('a\f')])).toEqual(['a', 'break ']);
+  expect(await breaksIn([paragraph('\fa'), paragraph('b')])).toEqual(['break a', 'b']);
+  const table = await written(createDocument([paragraph('a\f'), grid(), paragraph('b')]));
+  expect(styleOf(table, [...all(table, 'table:table')][0]!.attributes['table:style-name'], 'table')['fo:break-before']).toBe('page');
+});
+
+test('a frame that a style puts its paragraphs in is there', async () => {
+  const Envelope = { type: 'paragraph', name: 'Envelope', paragraph: { frame: { width: 100, x: { relativeTo: 'page', align: 'center' } } } }, document = createDocument([paragraph('a', { style: 'Envelope' }), paragraph('b')]);
+  const root = await written({ ...document, styles: { ...document.styles, Envelope } as WordDocument['styles'] });
+  expect([...all(root, 'draw:text-box')].map(textContent)).toEqual(['a']);
+});
+
+test('a drawing in a cell goes by the cell and not by the page', async () => {
+  const shape: Shape = { type: 'shape', id: '1', frame: { x: 0, y: 0, width: 20, height: 9 }, geometry: { preset: 'rect' } };
+  const inCell = paragraph([embed({ type: 'drawing', drawing: shape, anchor: { x: { relativeTo: 'column', offset: 0 }, y: { relativeTo: 'page', offset: 2 }, wrap: 'square' } })]);
+  const root = await written(createDocument([{ ...grid(), rows: [{ props: {}, cells: [{ props: {}, content: { blocks: [inCell] } }] }] } as Table]));
+  expect(styleOf(root, [...all(root, 'draw:custom-shape')][0]!.attributes['draw:style-name'], 'graphic')).toMatchObject({ 'style:vertical-rel': 'page-content', 'style:flow-with-text': 'true' });
+});
+
 test('the spaces of justified lines may shrink from Word 2013 on', async () => {
   const minimum = async (compatibilityMode: string) => {
     const document = createDocument([paragraph('a', { align: 'justify' })]), root = await written({ ...document, settings: { ...document.settings, compatibility: { compatibilityMode } } });

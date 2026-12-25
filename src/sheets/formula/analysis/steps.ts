@@ -5,7 +5,7 @@ import type { Calculation, CellAddress } from '../calculation.ts';
 import { numberText, same, toLogical, toNumber } from '../coerce.ts';
 import { tryParse } from '../parse.ts';
 import { constantText, print } from '../print.ts';
-import { paramAt } from '../signature.ts';
+import { mostArguments, paramAt } from '../signature.ts';
 import { type Area, isCell, isError, Matrix, Reference, type Value } from '../values.ts';
 
 export interface Step {
@@ -83,7 +83,7 @@ class Stepper {
   // What is inside of a LET or a LAMBDA has no value of its own.
   *#arguments({ name = '', args }: CallNode, array: boolean, asPlace: boolean): Generator<Step, void> {
     const known = name.toUpperCase(), definition = known === 'LET' || known === 'LAMBDA' ? undefined : this.#calculation.findFunction(known);
-    if (!definition) return;
+    if (!definition || args.length > mostArguments(definition)) return;
     if (args.some((_, i) => paramAt(definition, i).takes === 'lazy')) return yield* this.#branch(known, args, array, asPlace);
     for (const [i, arg] of args.entries()) {
       const { takes } = paramAt(definition, i);

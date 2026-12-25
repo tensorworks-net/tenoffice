@@ -40,6 +40,40 @@ export function readCoverage(view: DataView, at: number): GlyphSet {
   };
 }
 
+// Which glyphs a lookup may be for, roughly: three sets of 32 by different digits of their numbers. A glyph that is missing in
+// one of them is not among them, which is quick to see, and holds for most.
+export class Digest {
+  private low = 0;
+  private middle = 0;
+  private high = 0;
+  private room = 100_000;                  // a damaged font may have more to say than there are glyphs
+
+  addCoverage(view: DataView, at: number): void {
+    const isList = view.getUint16(at) === 1, count = view.getUint16(at + 2), size = isList ? 2 : 6;
+    if ((this.room -= count) < 0 || at + 4 + count * size > view.byteLength) return this.add(0, 0xffff);
+    for (let i = 0; i < count; i++) {
+      const first = view.getUint16(at + 4 + i * size);
+      this.add(first, isList ? first : view.getUint16(at + 6 + i * size));
+    }
+  }
+
+  private add(first: number, last: number): void {
+    this.low |= digits(first, last);
+    this.middle |= digits(first >> 5, last >> 5);
+    this.high |= digits(first >> 10, last >> 10);
+  }
+
+  has(glyph: number): boolean {
+    return ((this.low >>> (glyph & 31)) & (this.middle >>> ((glyph >> 5) & 31)) & (this.high >>> ((glyph >> 10) & 31)) & 1) !== 0;
+  }
+}
+function digits(first: number, last: number): number {
+  if (last - first >= 31) return -1;
+  let bits = 0;
+  for (let i = first; i <= last; i++) bits |= 1 << (i & 31);
+  return bits;
+}
+
 function searchRanges(view: DataView, at: number, count: number, glyph: number): number {
   let low = 0, high = count - 1;
   while (low <= high) {
@@ -97,6 +131,7 @@ export interface Lookup {
   readonly markSet: number;
   readonly subtables: readonly number[];
   readonly ofGlyph: Map<number, readonly number[]>; // those of them that may do something at a glyph, as far as was asked
+  digest?: Digest;                         // of all glyphs that one of them may do something at, once it was applied
 }
 
 export interface FeatureLookups {
@@ -214,15 +249,15 @@ export abstract class Applier {
     const lookup = this.table.lookup(index);
     if (!lookup.subtables.length) return;
     this.lookup = lookup;
-    const takes = (glyph: ShapedGlyph): boolean => (feature === undefined || glyph.features?.has(feature) === true)
+    const digest = lookup.digest ??= this.digestOf(lookup), takes = (glyph: ShapedGlyph): boolean => (feature === undefined || glyph.features?.has(feature) === true)
       && !this.skips(glyph);
     if (this.backwards.has(lookup.type)) {
-      for (let i = glyphs.length - 1; i >= 0; i--) if (takes(glyphs[i]!)) this.applyLookup(lookup, glyphs, i);
+      for (let i = glyphs.length - 1; i >= 0; i--) if (digest.has(glyphs[i]!.glyph) && takes(glyphs[i]!)) this.applyLookup(lookup, glyphs, i);
       return;
     }
     for (let i = 0; i < glyphs.length; ) {
-      const next = this.subtablesOf(lookup, glyphs[i]!.glyph).length
-        && takes(glyphs[i]!) ? this.applyLookup(lookup, glyphs, i) : -1;
+      const glyph = glyphs[i]!, next = digest.has(glyph.glyph) && this.subtablesOf(lookup, glyph.glyph).length && takes(glyph)
+        ? this.applyLookup(lookup, glyphs, i) : -1;
       i = next > i ? next : i + 1;
     }
   }
@@ -239,17 +274,20 @@ export abstract class Applier {
   // Most lookups have nothing to do with most glyphs. Remembering which is what makes shaping quick.
   private subtablesOf({ type, subtables, ofGlyph }: Lookup, glyph: number): readonly number[] {
     let found = ofGlyph.get(glyph);
-    if (!found) {
-      const { view, context } = this;
-      found = subtables.filter((at) => {
-        // Where it says which glyphs it is for: rules by coverage (format 3) list those before and after, too.
-        const byCoverage = view.getUint16(at) === 3 && (type === context || type === context + 1);
-        const start = !byCoverage ? 2 : type === context ? 6 : 6 + 2 * view.getUint16(at + 2);
-        return this.coverage(at + view.getUint16(at + start))(glyph) >= 0;
-      });
-      ofGlyph.set(glyph, found);
-    }
+    if (!found) ofGlyph.set(glyph, (found = subtables.filter((at) => this.coverage(this.coverageOf(type, at))(glyph) >= 0)));
     return found;
+  }
+
+  private digestOf({ type, subtables }: Lookup): Digest {
+    const digest = new Digest();
+    for (const at of subtables) digest.addCoverage(this.view, this.coverageOf(type, at));
+    return digest;
+  }
+
+  // Where a subtable says which glyphs it is for: rules by coverage (format 3) list those before and after, too.
+  private coverageOf(type: number, at: number): number {
+    const { view, context } = this, byCoverage = view.getUint16(at) === 3 && (type === context || type === context + 1);
+    return at + view.getUint16(at + (!byCoverage ? 2 : type === context ? 6 : 6 + 2 * view.getUint16(at + 2)));
   }
 
   protected coverage(at: number): GlyphSet {

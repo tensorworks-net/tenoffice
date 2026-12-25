@@ -194,8 +194,8 @@ test('guides, and fonts that are in the file', async () => {
   expect(messages).toEqual(['The font Handwritten could not be put into the file']); // the damaged one
 });
 
-test('a paragraph that has no bullet still says which it would be', async () => {
-  const { slides } = await back(withSlide({ shapes: [box('2', { text: richText([paragraph('one', { bullet: { type: 'none', text: '-' } })]) })] })), [shape] = slides[0]!.shapes;
+test('a bullet that is not shown stays as it is', async () => {
+  const { slides } = await back(withSlide({ shapes: [box('2', { text: richText([paragraph('one', { bullet: { text: '-' } })]) })] })), [shape] = slides[0]!.shapes;
   expect(shape).toMatchObject({ text: { blocks: [{ props: { bullet: { text: '-' } } }] } });
 });
 

@@ -47,7 +47,13 @@ export class TextWriter {
     this.#out = [];
     this.#first = first;
     const last = blocks.findLastIndex(({ type }) => type !== 'controlEnd'), ending = blocks[last];
-    this.#blocks(splitBreaks(last > 0 && isParagraph(ending) && isOnlyEnd(ending) ? blocks.filter((block) => block !== ending) : blocks));
+    const { section, inCell, inBox, shared: { document, frames } } = this.#target, breaks = { takesMark: document.settings.compatibility['splitPgBreakAndParaMark'] === true, isBody: Boolean(section && !inCell && !inBox) };
+    const framed = (block: Block): Block => {
+      const frame = isParagraph(block) && block.props.frame === undefined && block.props.style !== undefined && frames.get(block.props.style);
+      return frame ? { ...block, props: { ...block.props, frame } } : block;
+    };
+    const shown = last > 0 && isParagraph(ending) && isOnlyEnd(ending) ? blocks.filter((block) => block !== ending) : blocks;
+    this.#blocks(splitBreaks(frames.size ? shown.map(framed) : shown, breaks));
     if (this.#waiting.length) this.#paragraph([paragraph('', { spaceBefore: 0, spaceAfter: 0 })]);
     this.#between();
     return this.#out;
@@ -322,34 +328,44 @@ export function endOfControl(blocks: readonly Block[], at: number): number {
 
 const startsColumn = ({ content }: Paragraph): boolean => content.find(({ text }) => text !== undefined)?.text?.startsWith(COLUMN_BREAK) ?? false;
 
-// Breaks within a paragraph divide it, for there they are a property of the one after. One at the end is before the next.
-export function splitBreaks(blocks: readonly Block[]): readonly Block[] {
+// Breaks within a paragraph divide it, for there they are a property of the one after. One at the end is before the next, and
+// leaves the end of its own paragraph where it is, unless that is to come along (`takesMark`). After the last in the text of
+// a document (`isBody`) there is another page.
+export function splitBreaks(blocks: readonly Block[], { takesMark = false, isBody = false } = {}): readonly Block[] {
   if (!blocks.some((block) => isParagraph(block) && block.content.some(({ text }) => text !== undefined && /[\f\x0e]/.test(text)))) return blocks;
   const result: Block[] = [];
-  let waiting: 'page' | 'column' | undefined;
+  let waiting: Break | undefined;
   for (const block of blocks) {
     if (!isParagraph(block)) {
+      const table = waiting === 'page' && block.type === 'table' && !(block as Table).props.floating && tableOnNewPage(block as Table);
+      if (table) waiting = undefined;
+      result.push(table || block);
+      continue;
+    }
+    const frame = frameOf(block.props);
+    if (waiting && frame && !frame.dropCap) {
       result.push(block);
       continue;
     }
-    const parts: { readonly before: 'page' | 'column' | undefined; readonly content: Inline[] }[] = [{ before: waiting, content: [] }];
-    waiting = undefined;
+    const parts: { readonly before: Break | undefined; readonly content: Inline[] }[] = [{ before: waiting, content: [] }];
     for (const inline of block.content) {
       if (inline.text === undefined || !/[\f\x0e]/.test(inline.text)) {
         parts.at(-1)!.content.push(inline);
         continue;
       }
       inline.text.split(/([\f\x0e])/).forEach((text) => {
-        if (text === PAGE_BREAK || text === COLUMN_BREAK) {
-          const before = text === PAGE_BREAK ? 'page' : 'column', last = parts.at(-1)!;
-          // Nothing is before it, or only another break of the same place.
-          if (parts.length === 1 && !last.before && last.content.every(({ text: own, embed }) => own === undefined && embed && /(Start|End)$/.test(embed.type))) parts[0] = { before, content: last.content };
-          else parts.push({ before, content: [] });
-        } else if (text) parts.at(-1)!.content.push({ text, props: inline.props });
+        if (text === PAGE_BREAK || text === COLUMN_BREAK) parts.push({ before: text === PAGE_BREAK ? 'page' : 'column', content: [] });
+        else if (text) parts.at(-1)!.content.push({ text, props: inline.props });
       });
     }
-    const last = parts.at(-1)!;
-    if (parts.length > 1 && !last.content.length && !block.props.section) waiting = parts.pop()!.before;
+    waiting = undefined;
+    if (parts.length > 1 && !takesMark && !block.props.section && parts.at(-1)!.content.every(isOnlyMark)) {
+      const { before, content } = parts.pop()!;
+      waiting = before;
+      parts.at(-1)!.content.push(...content);
+    }
+    // One with nothing before it is the paragraph's own.
+    if (parts.length > 1 && !parts[0]!.before && parts[0]!.content.every(isOnlyMark)) parts.splice(0, 2, { before: parts[1]!.before, content: [...parts[0]!.content, ...parts[1]!.content] });
     parts.forEach(({ before, content }, i) => {
       const { section, pageBreakBefore, ...props } = block.props, own: ParagraphProps = i ? { ...props, spaceBefore: 0, indentFirst: 0, list: null } : { ...props, ...(pageBreakBefore !== undefined && { pageBreakBefore }) };
       result.push({
@@ -357,5 +373,14 @@ export function splitBreaks(blocks: readonly Block[]): readonly Block[] {
       });
     });
   }
+  if (waiting === 'page' && isBody) result.push(paragraph('', { pageBreakBefore: true }));
   return result;
+}
+type Break = 'page' | 'column';
+const isOnlyMark = ({ text, embed }: Inline): boolean => text === undefined && embed !== undefined && /(Start|End)$/.test(embed.type);
+// A break before a table is one before the first paragraph in it.
+function tableOnNewPage(table: Table): Table | undefined {
+  const [row, ...rows] = table.rows, [cell, ...cells] = row?.cells ?? [], [first, ...blocks] = cell?.content.blocks ?? [];
+  if (!isParagraph(first)) return undefined;
+  return { ...table, rows: [{ ...row!, cells: [{ ...cell!, content: { blocks: [{ ...first, props: { ...first.props, pageBreakBefore: true } }, ...blocks] } }, ...cells] }, ...rows] };
 }

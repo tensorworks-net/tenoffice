@@ -35,6 +35,7 @@ test.each([
   ['fr-FR', 'VLOOKUP(1,{1.5,TRUE;2,"a"},2,FALSE)', 'RECHERCHEV(1;{1,5\\VRAI;2\\"a"};2;FAUX)'],
   ['fr-FR', 'VAR.P(A:A)+VARP(1:1)+TRIM(A1)+MIRR(A1,1,1)', 'VAR.P.N(A:A)+VAR.P(1:1)+SUPPRESPACE(A1)+TRIM(A1;1;1)'],
   ['de-DE', "SUM(T[[#Headers],[a,b]:[#c'[]])+T[#All]+T[@Preis]+T[[#Data] , [x]]", "SUMME(T[[#Kopfzeilen];[a,b]:[#c'[]])+T[#Alle]+T[@Preis]+T[[#Daten] ; [x]]"],
+  ['de-DE', '#N/A/A1+#DIV/0!/2', '#NV/A1+#DIV/0!/2'],
   ['de-CH', 'SUM(A1:A9,1.5)', 'SUMME(A1:A9,1.5)'],
   ['de-DE', 'MyMacro(1,2)+Summe+A1#', 'MyMacro(1;2)+Summe+A1#'],
 ])('%s: %s', (locale, english, local) => {

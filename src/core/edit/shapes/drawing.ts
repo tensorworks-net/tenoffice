@@ -7,7 +7,7 @@ import type {
 import type { ColorMap, EffectStyle, Theme, ThemeFont } from '../../drawing/theme.ts';
 import type { CharacterProps, ParagraphProps } from '../../text/properties.ts';
 import type { RichText } from '../../text/text.ts';
-import { byType, either, later, listOf, objectOf, oneOf, only, recordOf, TEXT, tupleOf, WORD, XML, type OfType, type Shape } from './shape.ts';
+import { byType, either, ELEMENT, later, listOf, objectOf, oneOf, only, recordOf, TEXT, tupleOf, WORD, XML, type OfType, type Shape } from './shape.ts';
 import { COLOR, COUNT, FONT_LOOKS, LEVEL, LINK, NUMBER } from './text.ts';
 
 // ---- fills and lines ----
@@ -97,7 +97,7 @@ export const BODY = objectOf<TextBody>({}, {
 
 // What stands among the letters in drawings.
 export const EMBEDS = byType<Omit<TextField, 'block'> | { type: 'math'; omml: string; display?: unknown }>({
-  field: objectOf<Omit<TextField, 'type' | 'block'>>({ field: TEXT, text: TEXT }, { id: TEXT }), math: objectOf<{ omml: string; display?: unknown }>({ omml: XML }, { display: either(TEXT, only(true, false)) }),
+  field: objectOf<Omit<TextField, 'type' | 'block'>>({ field: TEXT, text: TEXT }, { id: TEXT }), math: objectOf<{ omml: string; display?: unknown }>({ omml: ELEMENT }, { display: either(TEXT, only(true, false)) }),
 });
 export interface Texts { readonly characters: Shape<CharacterProps>; readonly paragraphs: Shape<ParagraphProps>; readonly text: Shape<RichText> }
 
@@ -146,7 +146,7 @@ export function drawingsOf(texts: Texts, charts: (drawings: Shape<Drawing>) => S
     chart: objectOf<Of<'chart'>>({ ...id, chart }, BASE),
     table: objectOf<Of<'table'>>({ ...id, table }, BASE),
     diagram: objectOf<Of<'diagram'>>({ ...id, parts }, {
-      ...BASE, shapes: list, background: backdrop, drawn: objectOf<DiagramDrawn>({ parts, content: WORD }, { size: objectOf<{ width: number; height: number }>({ width: NUMBER, height: NUMBER }, {}) }),
+      ...BASE, shapes: list, background: backdrop, drawn: objectOf<DiagramDrawn>({ parts, content: TEXT }, { size: objectOf<{ width: number; height: number }>({ width: NUMBER, height: NUMBER }, {}) }),
       content: objectOf<DiagramContent>({ points: listOf(objectOf<DiagramPoint>({ id: TEXT, level: LEVEL, text }, { branch: WORD, look })) }, {}),
     }),
     object: objectOf<Of<'object'>>(id, { ...BASE, program: TEXT, label: TEXT, data: TEXT, url: TEXT, image: IMAGE, instead: plain, look, chart }),

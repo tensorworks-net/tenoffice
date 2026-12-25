@@ -34,8 +34,8 @@ test('files come back in order, and the same files give the same bytes', () => {
 
 test('a stored entry is not compressed, and neither is what cannot be', () => {
   expect(text(archive())).toContain('mimetypea/b');
-  const png = concat(new Uint8Array([0x89, 0x50, 0x4e, 0x47]), bytes(XML));
-  expect(writeZip([{ name: 'a.png', data: png }]).length).toBeGreaterThan(XML.length);
+  const png = [0x89, 0x50, 0x4e, 0x47], mp4 = [0, 0, 0, 24, ...bytes('ftypmp42')], mp3 = [...bytes('ID3'), 4];
+  for (const start of [png, mp4, mp3]) expect(writeZip([{ name: 'a', data: concat(new Uint8Array(start), bytes(XML)) }]).length).toBeGreaterThan(XML.length);
 });
 
 test('what is read shares no memory with the archive', () => {

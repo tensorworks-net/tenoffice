@@ -14,8 +14,8 @@ import { toLength } from '../../core/odf/values.ts';
 import { elements, xml, type XmlElement } from '../../core/package/xml.ts';
 import { isEmpty, isParagraph, type RichText } from '../../core/text/text.ts';
 import { findDiagrams } from '../diagrams.ts';
-import type { BookmarkEnd, BookmarkStart, InlineDrawing, Note, SectionProps, WordDocument } from '../model.ts';
-import { themeFont, type Place } from '../resolve/index.ts';
+import { frameOf, type BookmarkEnd, type BookmarkStart, type FrameProps, type InlineDrawing, type Note, type SectionProps, type WordDocument } from '../model.ts';
+import { styleSheet, themeFont, type Place } from '../resolve/index.ts';
 import { describeFonts } from '../../core/odf/fonts.ts';
 import { writeNotesConfiguration } from './notes.ts';
 import { ChangeWriter } from './write-changes.ts';
@@ -94,7 +94,7 @@ function share(document: WordDocument, fromOdf: boolean): SharedOutput {
   visit(document.body);
   Object.values(document.headers).forEach(visit);
   return {
-    document, fromOdf, names, lists: new ListWriter(document, fromOdf), count, notes, noteIds, noteStyles: anchors, bookmarks, answered: new Set(Object.values(document.comments).flatMap(({ parent }) => parent ?? [])), begun: new Set(), sequences: new Set(), variables: new Map(),
+    document, fromOdf, names, frames: framesOf(document), lists: new ListWriter(document, fromOdf), count, notes, noteIds, noteStyles: anchors, bookmarks, answered: new Set(Object.values(document.comments).flatMap(({ parent }) => parent ?? [])), begun: new Set(), sequences: new Set(), variables: new Map(),
     uniqueName: (what, wanted) => {
       let names_ = taken.get(what), name = wanted;
       if (!names_) taken.set(what, (names_ = new Set()));
@@ -103,6 +103,15 @@ function share(document: WordDocument, fromOdf: boolean): SharedOutput {
       return name;
     },
   };
+}
+
+// OpenDocument has no styles of paragraphs with frames.
+function framesOf(document: WordDocument): ReadonlyMap<string, FrameProps> {
+  const sheet = styleSheet(document);
+  return new Map(Object.keys(document.styles).flatMap((id): [string, FrameProps][] => {
+    const own = sheet.chain(id).findLast(({ paragraph }) => paragraph?.frame)?.paragraph, frame = own && frameOf(own);
+    return frame && !frame.dropCap ? [[id, frame]] : [];
+  }));
 }
 
 const drawingsOf = (document: WordDocument): Drawing[] =>

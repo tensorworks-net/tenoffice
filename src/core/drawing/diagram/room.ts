@@ -1,10 +1,10 @@
 // The outline of a diagram's box and the room that it leaves for text, turned boxes and the arrows between them included.
-import type { Geometry } from '../model.ts';
+import type { Frame, Geometry } from '../model.ts';
 import { child, elements } from '../../package/xml.ts';
 import { resolveGeometry } from '../geometry/shape.ts';
 import { isSideways } from '../geometry/transform.ts';
 import type { DrawingEnvironment } from '../paint/environment.ts';
-import type { Box } from './boxes.ts';
+import { changed, type Box } from './boxes.ts';
 import { connect } from './lines.ts';
 
 type Room = Pick<Box, 'x' | 'y' | 'width' | 'height'>;
@@ -24,8 +24,8 @@ export function geometryOf({ shape, values }: Box): Extract<Geometry, { preset: 
   return { preset: type === 'conn' || type === 'none' ? 'rect' : type, ...(names.length && { adjust }) };
 }
 
-export const turnOf = ({ shape, values, written }: Box): number =>
-  (Number(shape?.attributes['rot'] ?? 0) + (values.get('turn') ?? 0) + Number(written?.settings['custAng'] ?? 0) / 60000) % 360;
+const handTurnOf = ({ written }: Box): number => Number(written?.settings['custAng'] ?? 0) / 60000;
+export const turnOf = (box: Box): number => (Number(box.shape?.attributes['rot'] ?? 0) + (box.values.get('turn') ?? 0) + handTurnOf(box)) % 360;
 // How far its text is turned back: so that it is upright, or at least not upside down where the box goes along a circle.
 // What somebody turned by hand turns the text as well.
 export function textTurnOf({ shape, values, parameters: { autoTxRot = 'upr' } }: Box): number {
@@ -45,8 +45,9 @@ export function roomOf(box: Box, { presets }: DrawingEnvironment): Room {
 
 // An arrow or a line, and the text that stands on it: upright in the room that the arrow has for it.
 export function join(box: Box, { presets }: DrawingEnvironment): void {
-  const connection = connect(box);
-  if (!connection) { delete box.connection; return; }
+  const found = connect(box);
+  if (!found) { delete box.connection; return; }
+  const connection = found.arrow ? { ...found, frame: byHand(found.frame, box) } : found;
   box.connection = connection;
   const { frame: { x, y, width, height, rotation = 0 }, arrow } = connection, angle = (rotation * Math.PI) / 180;
   const room = arrow ? resolveGeometry(arrow, width, height, presets).textRect : { x: 0, y: 0, width, height };
@@ -56,4 +57,10 @@ export function join(box: Box, { presets }: DrawingEnvironment): void {
     [one.width, one.height] = isSideways(rotation) ? [room.height, room.width] : [room.width, room.height];
     [one.x, one.y] = [middleX - one.width / 2, middleY - one.height / 2];
   }
+}
+
+// An arrow that somebody made longer or thicker and turned, about its middle.
+function byHand({ x, y, width, height, rotation = 0 }: Frame, box: Box): Frame {
+  const wide = width * (changed(box, 'custScaleX') ?? 1), high = height * (changed(box, 'custScaleY') ?? 1), turn = (rotation + handTurnOf(box) + 360) % 360;
+  return { x: x + (width - wide) / 2, y: y + (height - high) / 2, width: wide, height: high, ...(turn && { rotation: turn }) };
 }

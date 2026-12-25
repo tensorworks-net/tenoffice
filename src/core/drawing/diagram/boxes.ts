@@ -196,4 +196,7 @@ export const isMoved = (box: Box): boolean => ['custLinFactX', 'custLinFactY', '
 
 // How large a box would be if nobody had made it larger or smaller by hand.
 export const asLaidOut = (box: Box): { readonly width: number; readonly height: number } =>
-  ({ width: box.width / (changed(box, 'custScaleX') || 1), height: box.height / (changed(box, 'custScaleY') || 1) });
+  ({ width: box.width / (scaled(box, 'custScaleX') || 1), height: box.height / (scaled(box, 'custScaleY') || 1) });
+
+// By how much somebody made it larger. An arrow between boxes only becomes longer where it is drawn: they stay in their places.
+export const scaled = (box: Box, name: 'custScaleX' | 'custScaleY'): number => (box.algorithm === 'conn' ? undefined : changed(box, name)) ?? 1;

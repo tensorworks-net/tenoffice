@@ -23,8 +23,18 @@ lists what became less; `pptx.test.ts` has a test for each fault that was found.
 - [x] Text styles of masters and of the presentation; table styles, and which one new tables get
 - [x] Sections; custom shows; guides of slides, layouts, masters and notes
 - [x] Settings of the show: presenter, window, kiosk, loop, which slides, pen color, narration, animation, timings
-- [~] Settings of the view, of printing, of the browser, recent colors: kept as they are, not modeled. The list of slides unfolded in the outline is left out
+- [x] Settings of printing: what, how many slides to a page, in color or gray, hidden ones, frames
+- [~] Settings of the view, of the browser, recent colors: kept as they are, not modeled. The list of slides unfolded in the outline is left out
 - [~] Password against changes (`p:modifyVerifier`), `p:photoAlbum`, `p:kinsoku`: kept, not modeled
+
+## Made from nothing (`create.ts`, `content.ts`, `markdown/`)
+
+Five decks in `examples/slides`, made with the public functions alone, are checked by `test/examples-slides.test.ts` and against the schemas.
+
+- [x] `createPresentation({ slides, theme, master… })`: slides by the name of a layout and what goes into its places, or freely placed; notes, transitions,
+  animations; Office's design of 2023 or one's own colors, fonts, logo and layouts; a template that was read
+- [x] Paragraphs, lists, links, tables, charts, pictures, films and sounds by the same functions as in Word and Sheets
+- [x] From Markdown: headings begin slides, rules too, comments are notes, tables and pictures get slides of their own
 
 ## Slides, layouts, masters, notes
 

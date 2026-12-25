@@ -190,6 +190,7 @@ const sides = (name: string): readonly string[] => ['left', 'right', 'top', 'bot
 const RIVALS: Readonly<Record<string, readonly string[]>> = {
   'fo:color': ['style:use-window-font-color'], 'fo:font-family': ['style:font-name'], 'style:font-family-asian': ['style:font-name-asian'], 'style:font-family-complex': ['style:font-name-complex'],
   'fo:line-height': ['style:line-height-at-least', 'style:line-spacing'], 'style:line-height-at-least': ['fo:line-height', 'style:line-spacing'], 'style:line-spacing': ['fo:line-height', 'style:line-height-at-least'],
+  'fo:font-variant': ['fo:text-transform'], 'fo:text-transform': ['fo:font-variant'],
   'fo:margin': sides('fo:margin'), 'fo:padding': sides('fo:padding'), 'fo:border': sides('fo:border'),
 };
 

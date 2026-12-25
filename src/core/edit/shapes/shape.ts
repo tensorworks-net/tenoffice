@@ -3,6 +3,7 @@
 // false are left out, for nothing goes wrong by them, and so is what no table knows: it may come from a later version.
 import { entryOf, setEntry } from '../../entries.ts';
 import { readKept } from '../../package/kept.ts';
+import { isRichText } from '../../text/text.ts';
 import { isPlainObject } from '../change.ts';
 import type { Place } from '../check.ts';
 
@@ -30,7 +31,9 @@ export const NEVER = shape<never>(() => false); // it cannot be set by itself
 export const between = (low: number, high: number): Shape<number> => shape((value) => typeof value === 'number' && value >= low && value <= high);
 export const only = <const T>(...values: readonly T[]): Shape<T> => shape((value) => values.includes(value as T));
 
-export const XML = shape<string>((value) => typeof value === 'string' && readKept(value) !== undefined); // that is kept, and has to be whole
+// XML that is kept has to be whole: any number of elements, or one.
+export const XML = shape<string>((value) => typeof value === 'string' && readKept(value) !== undefined);
+export const ELEMENT = shape<string>((value) => typeof value === 'string' && readKept(value)?.length === 1);
 
 // ---- of parts ----
 
@@ -57,10 +60,13 @@ export const listOf = <T>(item: Shape<T>): Shape<readonly T[]> => {
   return shape((value) => Array.isArray(value) && value.every(item.is), (key) => (key === '*' ? element : undefined));
 };
 
+// What has `blocks` is a text to everybody, and nothing else.
+const isObject = (value: unknown): value is Readonly<Record<string, unknown>> => isPlainObject(value) && !isRichText(value);
+
 // By any names, or numbers.
 export const recordOf = <T>(item: Shape<T>): Shape<{ readonly [key: string]: T | undefined } | { readonly [key: number]: T | undefined }> => {
   const entry = maybe(item);
-  return shape((value) => isPlainObject(value) && Object.values(value).every(entry.is), () => entry);
+  return shape((value) => isObject(value) && Object.values(value).every(entry.is), () => entry);
 };
 
 type Optional<T> = { [K in keyof T]-?: object extends Pick<T, K> ? K : never }[keyof T];
@@ -74,7 +80,7 @@ export function objectOf<T>(needed: Shapes<Omit<T, Optional<T>>>, others: Shapes
   const parts: Record<string, Shape> = { ...needed as Record<string, Shape> };
   for (const [key, part] of Object.entries(others as Record<string, Shape>)) setEntry(parts, key, maybe(part));
   const entries = Object.entries(parts);
-  return shape((value) => isPlainObject(value) && entries.every(([key, { is }]) => is(entryOf(value as Record<string, unknown>, key))), (key) => entryOf(parts, key));
+  return shape((value) => isObject(value) && entries.every(([key, { is }]) => is(entryOf(value, key))), (key) => entryOf(parts, key));
 }
 
 // One that says what it is by which of the first it has, such as a color: at least one is there, and none can be taken away.
@@ -84,7 +90,7 @@ type Others<T> = T extends unknown ? Optional<T> : never;
 export const oneOf = <T>(first: { readonly [K in Needed<T>]: Shape<Each<T, K>> }, others: { readonly [K in Others<T>]: Shape<Each<T, K>> }): Shape<T> => {
   const needed = Object.entries(first as Record<string, Shape>), parts: Record<string, Shape> = Object.fromEntries([...needed, ...Object.entries(others as Record<string, Shape>)]);
   const entries = Object.entries(parts).map(([key, part]) => [key, maybe(part).is] as const);
-  return shape((value) => isPlainObject(value) && needed.some(([key]) => Object.hasOwn(value, key)) && entries.every(([key, is]) => is(entryOf(value as Record<string, unknown>, key))),
+  return shape((value) => isObject(value) && needed.some(([key]) => Object.hasOwn(value, key)) && entries.every(([key, is]) => is(entryOf(value, key))),
     (key) => (Object.hasOwn(first, key) ? entryOf(parts, key) : Object.hasOwn(others, key) ? maybe(entryOf(parts, key)!) : undefined));
 };
 

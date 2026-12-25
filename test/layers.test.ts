@@ -11,6 +11,7 @@ const LAYERS = [
   ['core/text', 'core/fonts', 'core/paint', 'core/document', 'core/drawing', 'core/chart', 'core/math', 'core/image', 'core/html', 'core/markdown', 'core/access'],
   ['core/odf', 'core/ole', 'core/edit'],
   ['word', 'sheets', 'slides'],
+  ['worker'],
 ];
 const partOf = (file: string) => (file.startsWith('core/') ? (file.split('/').length > 2 ? file.split('/').slice(0, 2).join('/') : 'core') : file.split('/')[0]!);
 const layerOf = (part: string) => (part === 'core' ? 0 : LAYERS.findIndex((layer) => layer.includes(part)));
@@ -31,7 +32,7 @@ test('no part imports a later layer, and no application another', () => {
     if (typeOnly || !target.startsWith('.')) return false;
     const from = partOf(file), to = partOf(relative(source, resolve(source, dirname(file), target)));
     if (!file.includes('/') || from === to) return false;
-    return LAYERS[3]!.includes(to) ? true : layerOf(to) > layerOf(from);
+    return LAYERS[3]!.includes(to) && from !== 'worker' ? true : layerOf(to) > layerOf(from);
   });
   expect(wrong).toEqual([]);
 });

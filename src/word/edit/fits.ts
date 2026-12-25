@@ -3,7 +3,7 @@
 import { chartsOf } from '../../core/edit/shapes/chart.ts';
 import { DOCUMENT, MORE } from '../../core/edit/shapes/document.ts';
 import { COLOR_MAP, drawingsOf, EFFECTS, FILL, INSETS, LINE, THEMED, type Texts } from '../../core/edit/shapes/drawing.ts';
-import { both, byType, either, fitsIn, later, listOf, NEVER, objectOf, only, recordOf, TEXT, tupleOf, WORD, XML, type OfType, type Shape } from '../../core/edit/shapes/shape.ts';
+import { both, byType, either, ELEMENT, fitsIn, later, listOf, NEVER, objectOf, only, recordOf, TEXT, tupleOf, WORD, XML, type OfType, type Shape } from '../../core/edit/shapes/shape.ts';
 import { BORDER, changeOf, charactersOf, COLOR, COUNT, NUMBER, paragraphsOf, REVISION, SHADING, textOf } from '../../core/edit/shapes/text.ts';
 import type { TextField } from '../../core/drawing/model.ts';
 import type {
@@ -84,7 +84,7 @@ const EMBEDS: Shape = byType<Exclude<WordEmbed, { type: 'math' }> | TextField | 
   }),
   fieldStart: objectOf<Of<'fieldStart'>>({ instruction: TEXT }, { code: CONTENT, form: FORM, data: TEXT, extra: XML }), fieldEnd: NOTHING,
   footnote: NOTE, endnote: NOTE, noteMark: NOTHING, bookmarkStart: objectOf<Of<'bookmarkStart'>>({ id: TEXT, name: TEXT }, { columns: COLUMNS }), bookmarkEnd: NAMED, commentStart: NAMED, commentEnd: NAMED,
-  controlStart: CONTROL, controlEnd: NOTHING, math: objectOf<{ omml: string; display?: unknown }>({ omml: XML }, { display: either(WORD, only(true, false)) }),
+  controlStart: CONTROL, controlEnd: NOTHING, math: objectOf<{ omml: string; display?: unknown }>({ omml: ELEMENT }, { display: either(WORD, only(true, false)) }),
   ruby: objectOf<Of<'ruby'>>({ base: CONTENT, text: CONTENT }, { align: WORD, raise: NUMBER, size: NUMBER, baseSize: NUMBER, language: TEXT }),
   positionedTab: objectOf<Of<'positionedTab'>>({ align: WORD, relativeTo: WORD }, { leader: WORD }), clearingBreak: objectOf<{ side: string }>({ side: WORD }, {}), separator: NOTHING,
   moveFromStart: MOVED, moveFromEnd: MOVED, moveToStart: MOVED, moveToEnd: MOVED, permissionStart: objectOf<Of<'permissionStart'>>({ id: TEXT }, { editor: TEXT, group: TEXT, columns: COLUMNS }), permissionEnd: NAMED,
@@ -106,7 +106,7 @@ const PERSON = objectOf<Person>({}, { last: TEXT, first: TEXT, middle: TEXT });
 const SETTINGS = objectOf<Settings>({ defaultTabSize: NUMBER, compatibility: recordOf(either(TEXT, only(true, false))) }, {
   zoom: NUMBER, hyphenation: objectOf<At<Settings, 'hyphenation'>>({}, { zone: NUMBER, consecutive: NUMBER, before: NUMBER, after: NUMBER, word: NUMBER }), footnotes: NOTES, endnotes: NOTES,
   protection: objectOf<At<Settings, 'protection'>>({ type: WORD }, { extra: XML }), colorMap: COLOR_MAP, themeLanguages: objectOf<At<Settings, 'themeLanguages'>>({}, { latin: TEXT, eastAsian: TEXT, complex: TEXT }),
-  decimalSymbol: TEXT, listSeparator: TEXT, lineBreakRules: objectOf<At<Settings, 'lineBreakRules'>>({}, { language: TEXT, notAtStart: TEXT, notAtEnd: TEXT }), characterSpacing: WORD, math: XML, variables: TEXTS,
+  decimalSymbol: TEXT, listSeparator: TEXT, lineBreakRules: objectOf<At<Settings, 'lineBreakRules'>>({}, { language: TEXT, notAtStart: TEXT, notAtEnd: TEXT }), characterSpacing: WORD, math: ELEMENT, variables: TEXTS,
   latentStyles: XML, textRules: WORD, olderSpacing: objectOf<OlderSpacing>({}, { belowCellText: WORD }), extra: XML,
 });
 

@@ -20,6 +20,8 @@ const RULES: Readonly<Record<string, Rules>> = {
 const AROUND: Readonly<Record<number, readonly number[]>> = { 0x1b40: [0x1b3e, 0x1b35], 0x1b41: [0x1b3f, 0x1b35] };
 export const splitVowel = (code: number): readonly number[] | undefined => AROUND[code];
 
+const BASIC = ['nukt', 'akhn', 'rphf', 'pref', 'rkrf', 'abvf', 'blwf', 'half', 'pstf', 'vatu', 'cjct'], FINAL = ['abvs', 'blws', 'haln', 'pres', 'psts'];
+
 export function shapeUniversal(glyphs: readonly ShapedGlyph[], { apply }: Pick<SyllableShaper, 'apply'>, script: string): ShapedGlyph[] {
   const { starts, joiner, before } = entryOf(RULES, script)!, syllables: ShapedGlyph[][] = [];
   for (const [i, glyph] of glyphs.entries()) {
@@ -29,14 +31,14 @@ export function shapeUniversal(glyphs: readonly ShapedGlyph[], { apply }: Pick<S
   }
   return syllables.flatMap((syllable) => {
     for (const glyph of syllable) glyph.features = SYLLABLE_FORMS;
-    apply(['nukt', 'akhn', 'rphf', 'pref', 'rkrf', 'abvf', 'blwf', 'half', 'pstf', 'vatu', 'cjct'], syllable);
+    apply(BASIC, syllable);
     // A letter that has not gone below the one before it stays in the line, and the vowel stands before that one alone.
     for (let i = 1, to = 0; i < syllable.length; i++) {
       const glyph = syllable[i]!;
       if (glyph.code === joiner && !glyph.ligature) to = i + 1;
       else if (before.has(glyph.code) && to < i) { syllable.splice(i, 1); syllable.splice(to, 0, glyph); }
     }
-    apply(['abvs', 'blws', 'haln', 'pres', 'psts'], syllable);
+    apply(FINAL, syllable);
     return syllable;
   });
 }

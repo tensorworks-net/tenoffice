@@ -43,9 +43,11 @@ A module may import from its own layer and those above it in this list. `test/la
 | `core/fonts`, `core/paint` | measuring; scenes and the backends that draw them |
 | `core/document` | operations, what documents share, properties |
 | `core/drawing`, `core/chart`, `core/math`, `core/image` | shapes, themes, charts, equations, metafiles |
+| `core/html`, `core/markdown` | reading HTML and Markdown, for the clipboard and for making documents of them |
 | `core/odf`, `core/ole` | what the OpenDocument formats share; what the binary Office formats share |
 | `core/edit` | the editor, history, collaboration |
 | `word`, `sheets`, `slides` | the applications. None imports another |
+| `worker` | the three in a worker |
 | `index.ts` | opens anything, by loading what it needs |
 
 In each application:
@@ -79,6 +81,8 @@ In each application:
   `core/paint/pages.ts`): what printing the document gives, a page at a time. `tools/render.ts`, `tools/compare` and the
   PDF export ask for nothing else. Whatever else a layout offers (a sheet's grid on the screen, one slide, where the
   caret is) is its own affair.
+- `pages` of slides also gives the pages with notes and handouts of 1, 2, 3, 4, 6 or 9 slides (`{ what: 'handouts', perPage: 6 }`);
+  `presentation.print` is what its author would have.
 - A `Page` is a size and a scene. The scene starts with what is behind everything, the page's color or a slide's
   background; paper that is simply white is left to whoever draws it.
 - Pictures are named by their id in `document.media`. Whoever draws loads them first:
@@ -86,6 +90,8 @@ In each application:
   `toSvg(page, { images })` or `toPdf(pages, { images, fonts })`.
 - The canvas keeps what takes long to draw (shadows, tiles, drawings, large pictures) with the object of the scene that it
   shows. So a layout gives the same item again for what has not changed, and a new one for what has.
+- Where things move (`paintScene(…, { moving: true })`), it keeps every group that stays the same from frame to frame as a
+  picture, and draws that moved, turned, scaled or faded. The frame in which all has come to rest is painted without.
 - Text says how wide layout found it to be, and every backend draws it that wide, so what is drawn never disagrees with
   where the caret is, whichever font a machine has.
 
@@ -220,6 +226,12 @@ entry point of its own, `slides/edit/effects`: `EFFECTS.entrance.fly` goes into 
 and `effectOf(animation.node)` finds the name for one that is there. `pieces` takes a text apart by its paragraphs, a chart by its
 series or categories, SmartArt by its points; `PIECES` says what goes with what, and `settled` keeps them in step when a series or a
 point comes or goes. `slides/animate` plays the tree alone and knows nothing of the names.
+
+**A slide show** is `slides/show`. Its state is plain data that a presenter's window can be sent: which slide, when that began, and
+the clicks since. `next`, `back`, `goTo`, `click` and `tick` give another state for a moment of the application's clock,
+`paintShow(presentation, state, now, environment)` what is to be seen then, `paintNext` what comes with the next click, `pointAt`
+what a click would follow, `restsFor` for how long nothing moves. Nothing happens by itself: an application paints while things
+move, and gives what `playing` says to `Players`, which has an element for each film and sound. `test/app/show.ts` is all of it in 150 lines.
 
 **Charts** are edited by `core/chart/edit`, the same in all three applications. The selection is `{ path, element? }`: which
 chart, and which part of it, as `hitTest` of `core/chart/paint` finds it. A chart has its numbers either in a small workbook

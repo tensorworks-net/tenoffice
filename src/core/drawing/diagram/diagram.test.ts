@@ -239,6 +239,23 @@ test('a box that somebody made wider than its column stands out of it, and the c
   expect(second).toEqual([160, 100, 80, 60]);
 });
 
+test('an arrow that somebody turned or made longer does so about its middle, and the boxes stay in their places', () => { // 0004-pptx.pptx, 0094-pptx.pptx
+  const arrow = box('line', algorithm('conn'), '<dgm:shape type="conn"/>', constraints('type="h" val="5"'));
+  const row = box('row', algorithm('lin'), constraints('type="w" for="ch" forName="one" refType="w"', 'type="w" for="ch" forName="line" refType="w" refFor="ch" refForName="one" fact="0.4"'), each('ch', 'node', text('one'), next(arrow)));
+  const [plain, changed] = [undefined, ['presAssocID="A-s" presName="line" custAng="5400000" custScaleX="150000"']].map((hand) => layOut(row, 'A B', 400, 200, {}, {}, hand));
+  const isArrow = (shape: Shape): boolean => words(shape) === '', middleOf = ({ frame }: Shape): number => frame!.x + frame!.width / 2;
+  const [before, after] = [plain!.find(isArrow)!, changed!.find(isArrow)!];
+  isNear(after.frame!.width, 1.5 * before.frame!.width); isNear(middleOf(after), middleOf(before));
+  expect(after.frame!.rotation).toBe(90);
+  expect(frames(changed!.filter((shape) => !isArrow(shape)))).toEqual(frames(plain!.filter((shape) => !isArrow(shape))));
+});
+
+test('a composite in a row has room for what somebody made larger in it, but only along the row', () => { // GeomLec1.pptx, vList3
+  const group = box('group', algorithm('composite'), constraints('type="h" for="ch" forName="one" refType="h"', 'type="w" for="ch" forName="one" refType="w" fact="0.5"'), text('one'));
+  const column = box('column', algorithm('lin', { linDir: 'fromT' }), constraints('type="h" for="ch" forName="group" refType="h"', 'type="w" for="ch" forName="group" refType="w"'), each('ch', 'node', group));
+  expect(frames(layOut(column, 'A B C', 400, 200, {}, {}, ['presAssocID="B" presName="one" custScaleY="200000" custScaleX="150000"'])).map(([, y, , height]) => [y, height])).toEqual([[0, 50], [50, 100], [150, 50]]);
+});
+
 test('a column in a box of a row gives way by itself, whoever has said how large the spaces in it are', () => { // 60810.pptx, lProcess2
   const inner = box('inner', algorithm('lin', { linDir: 'fromT' }), each('ch', 'node', text('two'), next(box('space', algorithm('sp')))));
   const group = box('group', algorithm('composite'), constraints('type="h" for="des" forName="two" refType="h"'), box('back', algorithm('sp'), RECT), inner);

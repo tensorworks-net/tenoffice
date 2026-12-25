@@ -32,8 +32,9 @@ test('names, and functions with names of their own', async () => {
   expect(await steps('Rate*A2', CELLS, { names: [{ name: 'Rate', formula: 'Sheet1!$A$3' }] })).toEqual(['«Rate»*A2', '3*«A2»', '«3*2»', '6']);
   expect(await steps('LET(x,A2,x*x)+1', CELLS)).toEqual(['«LET(x,A2,x*x)»+1', '«4+1»', '5']);
 });
-test('a constant has no steps, and a long sum many', async () => {
+test('a constant has no steps, a call that cannot be only one, and a long sum many', async () => {
   expect(await steps({ value: 5 })).toEqual(['']);
+  expect(await steps('LEFT(B2,1,A1)', CELLS)).toHaveLength(2);
   expect(await steps(Array(200).fill('A1').join('+'), CELLS)).toHaveLength(400);
 });
 test('nearly nothing is nothing at the end only, as when it is calculated', async () => {

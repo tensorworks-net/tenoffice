@@ -368,7 +368,12 @@ function record(...fields: Field[]): Uint8Array {
   return new Uint8Array(view.buffer);
 }
 
-// Whether trying to compress it would be a waste of time: PNG, JPEG, GIF, zip, gzip.
-const COMPRESSED = [0x89504e47, 0xffd8ffe0, 0xffd8ffe1, 0xffd8ffdb, 0xffd8ffee, 0x47494638, 0x504b0304, 0x1f8b0800];
-const isCompressed = (data: Uint8Array): boolean =>
-  data.length > 4 && COMPRESSED.includes(new DataView(data.buffer, data.byteOffset).getUint32(0));
+// Whether trying to compress it would be a waste of time: PNG, JPEG, GIF, zip, gzip; films and sounds, which are the largest
+// things in files: WebM, Ogg, Windows Media, MP3 with a title, and MP4, which has its name behind a number.
+const COMPRESSED = new Set([0x89504e47, 0xffd8ffe0, 0xffd8ffe1, 0xffd8ffdb, 0xffd8ffee, 0x47494638, 0x504b0304, 0x1f8b0800, 0x1a45dfa3, 0x4f676753, 0x3026b275, 0x49443303, 0x49443304]);
+const FILM = 0x66747970;                   // 'ftyp'
+function isCompressed(data: Uint8Array): boolean {
+  if (data.length < 8) return false;
+  const view = new DataView(data.buffer, data.byteOffset);
+  return COMPRESSED.has(view.getUint32(0)) || view.getUint32(4) === FILM;
+}

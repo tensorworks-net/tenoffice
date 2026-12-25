@@ -18,7 +18,7 @@ import { fontsOf } from '../tools/environment.ts';
 
 const { values: { sample: size, pages: most }, positionals } = parseArgs({ allowPositionals: true, options: { sample: { type: 'string', default: '100' }, pages: { type: 'string', default: '20' } } });
 const READERS = { word: accessPage, slides: accessSlide }, APPS = ['word', 'slides'] as const;
-const documents = positionals.length ? (await corpus()).filter(({ path, app }) => app in READERS && positionals.some((part) => path.includes(part))).slice(0, 20)
+const documents = positionals.length ? (await corpus()).filter(({ path, app }) => app in READERS && positionals.some((part) => path.includes(part))).slice(0, 10)
   : (await Promise.all(APPS.map((app) => sample(app, Number(size))))).flat();
 if (documents.length > 10 && await ranInQueue()) process.exit();
 

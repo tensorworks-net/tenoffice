@@ -34,7 +34,7 @@ everywhere, put fonts on your server and use `webFonts` of `core/fonts/web`.
 import { createDocument, heading, paragraph, run, table, write } from '@tensorworks-net/tenoffice/word';
 
 const offer = createDocument([
-  heading('Twelve oak chairs'),
+  heading(1, 'Twelve oak chairs'),
   paragraph(['They will be ready on ', run('February 26', { bold: true }), '.']),
   table([['Chair', 'Price'], ['With arms', '€ 420'], ['Without', '€ 360']]),
 ]);

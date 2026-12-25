@@ -113,7 +113,7 @@ export function shapeIndic(glyphs: readonly ShapedGlyph[], shaper: SyllableShape
   return result;
 }
 
-const BASIC = ['nukt', 'akhn', 'rphf', 'rkrf', 'pref', 'blwf', 'abvf', 'half', 'pstf', 'vatu', 'cjct'],
+const BASIC = [['nukt'], ['akhn'], ['rphf'], ['rkrf'], ['pref'], ['blwf'], ['abvf'], ['half'], ['pstf'], ['vatu'], ['cjct']], // one after the other
   FINAL = ['init', 'pres', 'abvs', 'blws', 'psts', 'haln'];
 const isJoiner = (letter: Letter | undefined): boolean => letter?.kind === 'J' || letter?.kind === 'Z';
 const isLetter = (letter: Letter | undefined): boolean => letter?.kind === 'C' || letter?.kind === 'V';
@@ -136,7 +136,7 @@ class Syllable {
     this.order(reph);
     this.chooseForms(reph);
     for (const { glyph } of this.letters) glyph.features = this.masks.get(glyph);
-    for (const name of BASIC) this.apply([name]);
+    for (const names of BASIC) this.apply(names);
     this.orderAgain();
     const [first] = this.letters;
     if (first?.place === PRE_MATRA && startsWord) first.glyph.features = new Set(['init']);

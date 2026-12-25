@@ -8,7 +8,7 @@ export interface Limits {
   readonly ratio: number;                  // and how many times as large as the file they may be, once they are over 64 MB
   readonly elements: number;               // of XML or HTML in a part that is read as a whole. The rows of large sheets are not
   readonly depth: number;                  // of elements within elements
-  readonly repeated: number;               // cells of a sheet that are only there because the file says "so many times"
+  readonly repeated: number;               // cells of a sheet that are only there because the file says "so many times". In the tables of a text 20,000 at most
   readonly pixels: number;                 // of a picture
 }
 

@@ -9,7 +9,7 @@ import { xml, type XmlElement, type XmlNode } from '../../core/package/xml.ts';
 import { equal } from '../../core/equal.ts';
 import type { CharacterProps, Hyperlink } from '../../core/text/properties.ts';
 import { isParagraph, type Inline, type RichText } from '../../core/text/text.ts';
-import type { ClearingBreak, Comment, CommentStart, ControlStart, FieldStart, InlineDrawing, MathEmbed, Note, RawEmbed, Ruby, WordEmbed } from '../model.ts';
+import type { Anchor, AnchorPosition, ClearingBreak, Comment, CommentStart, ControlStart, FieldStart, InlineDrawing, MathEmbed, Note, RawEmbed, Ruby, WordEmbed } from '../model.ts';
 import { formatNumber, resolveRun, withLetters } from '../resolve/index.ts';
 import { linkOf } from '../fields/instruction.ts';
 import { inLengths } from '../layout/anchors.ts';
@@ -194,7 +194,7 @@ export class InlineWriter {
   #drawing(given: InlineDrawing, raise?: number): XmlNode[] {
     const { section, inCell } = this.#target, embed = section && !inCell ? inLengths(given, section) : given; // in a cell the shares are the cell's
     const { drawing, anchor, overhang } = embed, margin = anchor && overhang ? keptFree(embed, drawing.frame?.rotation ?? 0) : embed.margin; // there is one distance, for both
-    const { attributes, style, place } = writeAnchor({ ...(anchor && { anchor }), ...(margin && { margin }) }, anchor?.z, raise, drawing.frame?.height);
+    const { attributes, style, place } = writeAnchor({ ...(anchor && { anchor: inCell ? withinCell(anchor, this.#target.shared.fromOdf) : anchor }), ...(margin && { margin }) }, anchor?.z, raise, drawing.frame?.height);
     const element = writeDrawing({ ...withLetters(this.#target.shared.document, drawing), ...(drawing.frame && { frame: { ...drawing.frame, x: place.x, y: place.y } }) }, this.#target, { attributes, style, inFlow: true });
     return element ? [element] : [];
   }
@@ -204,6 +204,13 @@ export class InlineWriter {
     const style = book.style('ruby', [xml('style:ruby-properties', { 'style:ruby-align': align && (entryOf(RUBY, align) ?? 'center'), 'style:ruby-position': 'above' })]);
     return xml('text:ruby', { 'text:style-name': style }, xml('text:ruby-base', null, this.write(inlines(base))), xml('text:ruby-text', { 'text:style-name': above[0] && look.character(above[0].props) }, shownText(above)));
   }
+}
+
+// In a cell Word takes the page and its margins to be the cell's. LibreOffice does if it is told to stay in there.
+function withinCell(anchor: Anchor, fromOdf: boolean): Anchor {
+  if (fromOdf || anchor.inCell === false) return anchor;
+  const own = (position: AnchorPosition): AnchorPosition => (position.relativeTo === 'page' ? { ...position, relativeTo: 'margin' } : position);
+  return { ...anchor, x: own(anchor.x), y: own(anchor.y), inCell: true };
 }
 
 const RUBY: Readonly<Record<string, string>> = { left: 'left', center: 'center', right: 'right', distributeLetter: 'distribute-letter', distributeSpace: 'distribute-space' };

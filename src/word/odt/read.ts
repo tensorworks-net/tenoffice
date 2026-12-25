@@ -1,6 +1,7 @@
 // Reads an OpenDocument text: styles first, then headers and footers with the pages, then the text over them.
 import { DocumentError, type ReadOptions } from '../../core/document/document.ts';
 import { readOdfProperties } from '../../core/document/odf-properties.ts';
+import { limit } from '../../core/limits.ts';
 import { formatCode } from '../../core/odf/data-styles.ts';
 import { drawingIds } from '../../core/odf/context.ts';
 import { readFill } from '../../core/odf/fills.ts';
@@ -53,7 +54,7 @@ export function readFile(file: OdfFile, options: ReadOptions = {}): WordDocument
   };
   const fields = new Set([...declarations(root, 'text:user-field-decls')].map(({ attributes }) => attributes['text:name'] ?? ''));
   const shared: OdtShared = {
-    repeats: { left: MOST_REPEATED }, lists, comments, count, room: () => pages.room, changes: readChanges(changes), ...referencesIn(root), noteStyles: { footnote: noteStyles('footnote'), endnote: noteStyles('endnote') }, onPages: [],
+    repeats: { left: Math.min(MOST_REPEATED, limit('repeated')) }, lists, comments, count, room: () => pages.room, changes: readChanges(changes), ...referencesIn(root), noteStyles: { footnote: noteStyles('footnote'), endnote: noteStyles('endnote') }, onPages: [],
     fields: { format: (style) => formatCode(style, content), isUserField: (name) => fields.has(name) },
   };
   const id = drawingIds(), input = (part: 'content' | 'master'): OdtInput => ({

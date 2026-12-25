@@ -17,9 +17,10 @@
   const editor = untrack(() => editDocument(document));
   editor.selection = select(['body'], 0);
   const options = (): WordLayoutOptions => ({ fonts: web.fonts, hyphenate: web.hyphenate, ...painters });
+  let used = untrack(options);
 
   // A layout grows in place, so what it is made of is kept beside it.
-  let layout = $state.raw(untrack(() => layoutDocument(document, options())));
+  let layout = $state.raw(untrack(() => layoutDocument(document, used)));
   let pages = $state.raw(untrack(() => layout.expected)), selection = $state.raw(editor.selection);
   let scrolled = $state(0), height = $state(0), all: HTMLElement;
 
@@ -31,10 +32,13 @@
     return place && { x, y, height: place.height * scale, angle: place.angle };
   });
 
+  // Pages that are to be seen are made at once.
   function show(next: WordLayout): void {
     next.pageAt(seen.at(-1)?.index ?? 0);
+    caret(next, editor.selection!.focus);
     layout = next;
     pages = [...next.expected];
+    selection = editor.selection!;
   }
 
   const input = wordInput({
@@ -44,18 +48,23 @@
       const { left, top } = all.getBoundingClientRect();
       return stack.at(clientX - left, clientY - top);
     },
-    changed() {
-      if (editor.document !== layout.document) show(layout.update(editor.document));
-      selection = editor.selection!;
-    },
+    changed: () => { show(layout.update(editor.document)); },
   });
 
   $effect(() => {
     const current = layout;
-    // What letters there are is known when they have been laid out, and then their fonts are loaded.
-    return current.finishLater(() => {
-      pages = [...current.expected];
-      if (current.complete) void web.load().then((isMore) => { if (isMore) show(layout.withOptions(options())); });
+    return current.finishLater(() => { pages = [...current.expected]; });
+  });
+  // The fonts for what has been laid out come after it. With them it is laid out again, and is shown when that is as far as this.
+  $effect(() => {
+    void pages;
+    void web.load().then(() => {
+      if (web.fonts === used.fonts && web.hyphenate === used.hyphenate) return;
+      const next = layout.withOptions(used = options()), stop = next.finishLater(() => {
+        if (!next.complete && next.pages.length <= (seen.at(-1)?.index ?? 0)) return;
+        stop();
+        show(next.update(editor.document));
+      });
     });
   });
   $effect(() => { if (at) input.place(at.x, at.y, at.height); });
@@ -66,7 +75,7 @@
     {#each seen as page (page.index)}
       {@const { x, y } = stack.places[page.index]!}
       <div class="place" style:left="{x}px" style:top="{y}px">
-        <Page page={paintPage(layout.context, page)} access={accessPage(layout, page.index)} media={layout.document.media} fonts={web.fonts} {scale}>
+        <Page page={paintPage(layout.context, page)} access={accessPage(layout, page.index)} media={layout.document.media} fonts={layout.context.fonts} {scale}>
           {#each marks.filter((mark) => mark.page === page.index) as { matrix, rects }}
             <div class="marks" style:transform="scale({scale}) matrix({matrix.join()})">
               {#each rects as { x, y, width, height }}<i style:left="{x}px" style:top="{y}px" style:width="{width}px" style:height="{height}px"></i>{/each}

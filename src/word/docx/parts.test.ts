@@ -92,6 +92,11 @@ test('sections with all there is to them, and their headers', () => {
   expect([document.headers[above!.default!], document.headers[above!.first!], document.headers[below!.even!]]).toEqual([headers.a, headers.b, headers.c]);
 });
 
+test('letters closer together on a grid, whichever way a file writes a negative number', () => {
+  const spaceOf = (value: string) => documentOf(`<w:p/><w:sectPr><w:docGrid w:type="linesAndChars" w:linePitch="360" w:charSpace="${value}"/></w:sectPr>`).section.grid;
+  expect([spaceOf('-2048'), spaceOf('4294965248'), spaceOf('2048')].map((grid) => grid!.characterSpace)).toEqual([-0.5, -0.5, 0.5]);
+});
+
 test('colors of a theme that is not there are what the file says besides', () => {
   const fillOf = (parts: Record<string, string>) => (documentOf('<w:p><w:pPr><w:shd w:val="clear" w:color="auto" w:fill="DD8047" w:themeFill="accent2"/></w:pPr></w:p>', parts).body.blocks[0] as Paragraph).props.shading?.fill;
   expect([fillOf({}), fillOf({ theme: '<a:theme/>' })]).toEqual([{ rgb: 'DD8047' }, { theme: 'accent2' }]);

@@ -46,13 +46,15 @@ export class WordLayout {
   #checked = 0;                            // and so many pages are known to say them, if they say any
   #recounts = 0;
   readonly #tables: TablesAhead;
+  readonly #former: readonly LaidPage[];   // of an earlier version none of which can be taken over
 
-  constructor(context: Context, pages: LaidPage[] = [], ahead: LaidPage[] = [], totals?: Totals) {
+  constructor(context: Context, pages: LaidPage[] = [], ahead: LaidPage[] = [], totals?: Totals, former: readonly LaidPage[] = []) {
     this.context = context;
     this.#tables = new TablesAhead(context);
     this.#pages = pages;
     this.#ahead = ahead;
     this.#totals = totals;
+    this.#former = former;
   }
 
   get document(): WordDocument { return this.context.document; }
@@ -60,9 +62,11 @@ export class WordLayout {
   get pages(): readonly LaidPage[] { return this.#pages; }
   // Whether all are there.
   get complete(): boolean { return this.#pages.length > 0 && !this.#pages.at(-1)!.next; }
-  // With those that an earlier version had after them, which mostly come back: for a scroll bar that does not jump while someone
-  // writes.
-  get expected(): readonly LaidPage[] { return this.complete ? this.#pages : [...this.#pages, ...this.#ahead]; }
+  // With those that an earlier version had after them, for a scroll bar that does not jump while someone writes: most come back
+  // as they were, and if all have to be made anew there will be about as many.
+  get expected(): readonly LaidPage[] {
+    return this.complete ? this.#pages : [...this.#pages, ...this.#ahead.length ? this.#ahead : this.#former.slice(this.#pages.length)];
+  }
 
   // A page, once all before it are there; undefined if there are not so many.
   pageAt(index: number): LaidPage | undefined {
@@ -171,7 +175,7 @@ export class WordLayout {
     const source = new Source(document, old.options, old), context = new Context(source, memory);
     const from = old.document.body.blocks, to = document.body.blocks;
     if (source.formatter !== old.formatter || !SHARED.every((part) => document[part] === old.document[part]))
-      return new WordLayout(context, [], [], this.#totals);
+      return new WordLayout(context, [], [], this.#totals, this.expected);
 
     const numbered = !source.countsAs(old), same = (i: number, j: number): boolean => from[i] === to[j]
       && (!numbered || old.stamp(i) === source.stamp(j));
@@ -199,7 +203,7 @@ export class WordLayout {
   // The same document seen in another way.
   withOptions(options: Partial<SourceOptions>): WordLayout {
     return new WordLayout(new Context(new Source(this.document, { ...this.context.source.options, ...options }), options.fonts
-      ? emptyMemory() : this.context.memory as Memory));
+      ? emptyMemory() : this.context.memory as Memory), [], [], undefined, this.expected);
   }
 }
 

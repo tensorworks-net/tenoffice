@@ -16,7 +16,7 @@
 
   $effect(() => {
     void page;
-    void web.load().then((isMore) => { if (isMore) ({ fonts } = web); });
+    void web.load().then(() => { ({ fonts } = web); });
   });
 </script>
 

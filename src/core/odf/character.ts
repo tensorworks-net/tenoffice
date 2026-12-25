@@ -256,9 +256,9 @@ const caps: TextCodec = {
   },
   write({ caps }, out) {
     if (caps === undefined) return;
-    // For LibreOffice they are one property, which the last of them sets.
-    const both = { 'fo:text-transform': caps === 'all' ? 'uppercase' : 'none', 'fo:font-variant': caps === 'small' ? 'small-caps' : 'normal' };
-    for (const name of caps === 'all' ? ['fo:font-variant', 'fo:text-transform'] as const : ['fo:text-transform', 'fo:font-variant'] as const) out[name] = both[name];
+    // For LibreOffice they are one property. If both are said and differ, any of them may hold, depending on how much else is.
+    if (caps !== 'small') out['fo:text-transform'] = caps === 'all' ? 'uppercase' : 'none';
+    if (caps !== 'all') out['fo:font-variant'] = caps === 'small' ? 'small-caps' : 'normal';
   },
 };
 

@@ -106,7 +106,7 @@ export interface Reading {
 const WORD = '[\\p{L}_\\\\][\\p{L}\\p{M}\\p{N}_.\\\\?]*';
 const PARTS = new RegExp(
   `"(?:[^"]|"")*"?|'(?:[^']|'')*'?|(?<sheet>${WORD}!)|(?<name>${WORD}(?=\\())|(?<word>${WORD})?(?<table>\\[(?:'.|[^[\\]']|\\[(?:'.|[^[\\]'])*\\]?)*\\]?)`
-  + `|(?<other>#[\\p{L}\\/0-9_]+[!?]?|${WORD})|(?<mark>[{};,.\\\\])`, 'gu');
+  + `|(?<other>#(?:N/A|DIV/0!|[\\p{L}0-9_]+[!?]?)|${WORD})|(?<mark>[{};,.\\\\])`, 'gu');
 
 export function fromLocal(text: string, locale: string | undefined): Reading {
   const words = wordsOf(locale), comma = hasDecimalComma(locale);

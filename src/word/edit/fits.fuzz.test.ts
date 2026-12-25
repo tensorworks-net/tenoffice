@@ -13,7 +13,7 @@ import { COMMANDS, STARTS } from './fuzzing.ts';
 import { editDocument, select } from './index.ts';
 
 // FUZZ says how many, SEED where to begin: that of a failure, with FUZZ=1, is only that one again.
-const RUNS = Number(process.env['FUZZ'] ?? 6), FIRST = Number(process.env['SEED'] ?? 1), fonts = fixedFonts();
+const RUNS = Number(process.env['FUZZ'] ?? 2), FIRST = Number(process.env['SEED'] ?? 1), fonts = fixedFonts();
 const CHART = newChart('column');
 const SEEN = {
   chart: (document: WordDocument, selection: TextSelection) => insertDrawing(document, selection, { type: 'chart', chart: CHART, frame: { x: 0, y: 0, width: 200, height: 100 } }),

@@ -2,7 +2,7 @@
 // wants to be. What has no room gives way as its rules say: rows become smaller, boxes grow, letters shrink.
 import type { Shape, ShapeStyle } from '../model.ts';
 import type { DrawingEnvironment } from '../paint/environment.ts';
-import { asLaidOut, changed, leaderOf, type Box, type Constraint } from './boxes.ts';
+import { asLaidOut, changed, leaderOf, scaled, type Box, type Constraint } from './boxes.ts';
 import { chosen, constrain, isEquality, lengthOf, refersAcross, rowOf, valueOf, within, yields } from './constraints.ts';
 import { lengthBetween } from './lines.ts';
 import { extentOf, isDown, isSpace, movedAround, place, rowSize, shapeLevels } from './place.ts';
@@ -323,7 +323,7 @@ function resolve(box: Box): void {
   // A space that nobody has given a size takes none.
   if (isSpace(box) && parent?.algorithm !== 'composite') [wide, high] = [values.has('w') ? wide : 0, values.has('h') ? high : 0];
   const said = { w: values.get('w'), h: values.get('h') }, before = { w: wide, h: high };
-  const scaleX = changed(box, 'custScaleX') ?? 1, scaleY = changed(box, 'custScaleY') ?? 1, isFixed = ratio > 0 && wide > 0 && high > 0;
+  const scaleX = scaled(box, 'custScaleX'), scaleY = scaled(box, 'custScaleY'), isFixed = ratio > 0 && wide > 0 && high > 0;
   [wide, high] = [wide * scaleX, high * scaleY];
   delete box.inner;
   if (isFixed) {
@@ -412,7 +412,7 @@ function giveWay(box: Box, taken: { readonly width: number; readonly height: num
     const long = [...all].reduce((sum, one) => sum + one[side], 0);
     if (long <= over) continue;
     // Some may be larger than what is said of all, for what is in them or because somebody made them so. They stay that by as much.
-    const said = Math.min(...givers.map((one) => finite(one.values.get(type)) ?? one[side] / (changed(one, scale) || 1)));
+    const said = Math.min(...givers.map((one) => finite(one.values.get(type)) ?? one[side] / (scaled(one, scale) || 1)));
     for (const one of givers) one.limits.set(type, said * (1 - over / long));
     isEnough = true;
   }
@@ -452,7 +452,7 @@ function measure(box: Box, grows: Growth): void {
       const { width, height } = extentOf(box), down = isDown(box.parent);
       if (!box.inner && !box.fitted) Object.assign(box, { width: Math.min(box.width, width), height: Math.min(box.height, height) });
       // Along the row, what somebody made larger in it has to have room as well.
-      if (box.children.some((one) => (changed(one, down ? 'custScaleY' : 'custScaleX') ?? 1) > 1)) Object.assign(box, down ? { height } : { width });
+      if (box.children.some((one) => scaled(one, down ? 'custScaleY' : 'custScaleX') > 1)) Object.assign(box, down ? { height } : { width });
     }
     // One that is as high as anything until its text says more. One in a circle that has no height is as high as what is in it.
     const isFree = box.height > (top(box).height || Infinity), isUnsaid = box.parent?.algorithm === 'cycle' && !box.values.has('h') && box.children.length > 0;

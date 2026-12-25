@@ -62,7 +62,7 @@ export const SMALL_CAPITALS = 0.8; // the size of small capitals
 // like an optional hyphen, has none.
 const UNSEEN = /^[\u00ad\u061c\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]+$/;
 // Characters that never join with the ones beside them, dashes, quotation marks and arrows too.
-export const PLAIN = /^[\x20-\xac\xae-\u02ff\u0370-\u0482\u2010-\u2027\u2030-\u205e\u20a0-\u20bf\u2100-\u2bff\u3000-\u3029\u3030-\u3098\u4e00-\u9fff\uac00-\ud7a3]*$/;
+export const PLAIN = /^[\x20-\xac\xae-\u02ff\u0370-\u0482\u048a-\u058f\u05d0-\u05ea\u0620-\u064a\u0660-\u066f\u0671-\u06d3\u2010-\u2027\u2030-\u205e\u20a0-\u20bf\u2100-\u2bff\u3000-\u3029\u3030-\u3098\u309b-\u3163\u3165-\u4dbf\u4e00-\u9fff\uac00-\ud7a3\uff01-\uff9d]*$/;
 export function letterCount(text: string): number {
   if (PLAIN.test(text)) return text.length;
   let count = 0;

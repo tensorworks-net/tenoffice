@@ -19,9 +19,10 @@ test('lines by style, type and width', () => {
   expect(read({ 'style:text-line-through-type': 'double' })).toMatchObject({ strike: 'double' });
 });
 
-test('of small capitals and capitals the last holds, and so it is written', () => {
+test('of small capitals and capitals only one is written', () => {
   expect(read({ 'fo:font-variant': 'small-caps', 'fo:text-transform': 'uppercase' })).toMatchObject({ caps: 'all' });
   expect(read(writeCharacter({ caps: 'small' }, writer)!.attributes as Record<string, string>)).toMatchObject({ caps: 'small' });
+  expect((['all', 'small', 'none'] as const).map((caps) => Object.keys(writeCharacter({ caps }, writer)!.attributes))).toEqual([['fo:text-transform'], ['fo:font-variant'], ['fo:text-transform', 'fo:font-variant']]); // one is enough
 });
 
 test('an underline that nobody knows is a plain one', () => {

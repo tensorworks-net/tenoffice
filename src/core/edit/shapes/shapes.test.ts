@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { byType, either, fitsIn, later, listOf, NEVER, objectOf, oneOf, only, recordOf, TEXT, tupleOf, WORD, XML, type Shape } from './shape.ts';
+import { byType, either, ELEMENT, fitsIn, later, listOf, NEVER, objectOf, oneOf, only, recordOf, TEXT, tupleOf, WORD, XML, type Shape } from './shape.ts';
 import { NUMBER } from './text.ts';
 
 interface Leaf { readonly type: 'leaf'; readonly size: number; readonly note?: string }
@@ -48,6 +48,11 @@ test('what no table knows is let through, for it may come from a later version',
   expect(fits(['children', '*', 'shade'], 5)).toBe(true);
 });
 
+test('a text is no object of another kind', () => {
+  const text = { blocks: [] };
+  expect([objectOf<{ readonly note?: string }>({}, { note: TEXT }), recordOf(TEXT)].map((shape) => shape.is(text))).toEqual([false, false]);
+});
+
 test('names that every object knows are not mistaken for its own', () => {
   expect(fits([], JSON.parse('{"type":"constructor"}'))).toBe(false);
   expect(fits(['children', '*', 'constructor'], 5)).toBe(true);
@@ -70,6 +75,7 @@ test('where a word stands for something there may be a new one, but none that ev
 test('XML is whole, and all of it elements', () => {
   const xml = fitsIn(XML);
   for (const good of ['', '<a/>', '<a:b x="1" y=\'"\'><c>text &amp; &#x41;</c></a:b><d/>', '<a>\n</a>\n']) expect(xml([], good), good).toBe(true);
+  expect(['<a/>', '', ' ', '<a/><a/>'].map((value) => fitsIn(ELEMENT)([], value))).toEqual([true, false, false, false]);
   for (const bad of ['<a>', '</a>', '<a></b>', 'text', '<a x=1/>', '<a>&</a>', '<a>\u0000</a>', '<a', '<a x="<"/>', '<!-- -->', '<?a?>']) expect(xml([], bad), bad).toBe(false);
 });
 

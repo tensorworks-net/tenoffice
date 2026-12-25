@@ -6,7 +6,7 @@ import type {
 import type { ColorChange } from '../../color.ts';
 import type { Drawing, ShapeLook } from '../../drawing/model.ts';
 import { BODY, COLOR_MAP, LOOK, PART_THEMED, STYLED, type Texts } from './drawing.ts';
-import { either, listOf, objectOf, only, recordOf, TEXT, WORD, XML, type Shape } from './shape.ts';
+import { either, ELEMENT, listOf, objectOf, only, recordOf, TEXT, WORD, XML, type Shape } from './shape.ts';
 import { COLOR, COUNT, NUMBER } from './text.ts';
 
 const EXTRA = recordOf(XML), PLAIN = { ...LOOK, extra: EXTRA }, SURFACE = objectOf<ChartLook>({}, PLAIN);
@@ -40,7 +40,7 @@ export const chartsOf = ({ characters, paragraphs, text }: Texts) => (drawings: 
     errorBars: listOf(objectOf<ErrorBars>({ type: WORD, amount: WORD }, { ...PLAIN, direction: WORD, value: NUMBER, plus: DATA, minus: DATA })),
     shape: WORD, id: TEXT, owner: NUMBER, axes: NAMES, parentLabels: WORD, subtotals: NUMBERS, quartiles: WORD, bins: objectOf<Bins>({}, { size: NUMBER, count: COUNT, underflow: AUTOMATIC, overflow: AUTOMATIC, closed: WORD }),
     regions: objectOf<Regions>({}, {
-      entities: DATA, colorNames: DATA, labels: WORD, extra: XML,
+      entities: DATA, colorNames: DATA, labels: WORD, extra: ELEMENT,
       colors: listOf(objectOf<Exclude<Regions['colors'], undefined>[number]>({}, { color: COLOR, at: either(WORD, recordOf(NUMBER)) })),
     }),
   });

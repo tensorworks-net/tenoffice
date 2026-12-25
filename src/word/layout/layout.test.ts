@@ -1,4 +1,5 @@
 import { expect, test } from 'vitest';
+import { fixedFonts } from '../../core/fonts/fixed-fonts.ts';
 import { setEquations } from '../../core/math/in-text.ts';
 import { embedded, isParagraph, paragraph, richText, run, type Block } from '../../core/text/text.ts';
 import type { MathEmbed, WordDocument } from '../model.ts';
@@ -200,4 +201,6 @@ test('what is still to be made counts with the pages of the version before, and 
   let told = 0;
   await new Promise<void>((resolve) => { next.finishLater(() => { told++; if (next.complete) resolve(); }, 0); });
   expect([next.pages.length, next.expected.length, told > 1]).toEqual([next.finish().pages.length, next.pages.length, true]);
+  const anew = whole.withOptions({ fonts: fixedFonts() });
+  expect([anew.pages.length, anew.expected.length, anew.pageAt(1)?.index, anew.expected.length]).toEqual([0, count, 1, count]);
 });

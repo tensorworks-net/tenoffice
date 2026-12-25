@@ -1,4 +1,4 @@
-# Showing presentations (`slides/resolve`, `slides/layout`, `slides/animate`)
+# Showing presentations (`slides/resolve`, `slides/layout`, `slides/animate`, `slides/show`)
 
 How we know: `./dev node tools/compare/run.ts slides` lays our pages beside LibreOffice's; `tools/drawing/thumbnails.ts` lays
 first slides beside the thumbnails that PowerPoint itself put in the files, small as they are; heights of text boxes that
@@ -17,11 +17,13 @@ the shapes that PowerPoint saved for it; `test/slides.corpus.ts` paints everythi
 - [~] Backgrounds that are shaded "from the title" (`shadeToTitle`): shaded as if the title were not there
 - [x] Shapes of layout and master behind the slide, unless hidden. Their placeholders are patterns only
 - [x] Notes pages, with the slide in its frame; a master is made up where there is none
-- [ ] Handouts as pages with several slides: their master is read, shown with `paintSheet` and written, not filled with slides
 
 ## Slides as scenes (`layout/`)
 
 - [x] Slides, layouts, masters, notes pages, some shapes alone; hidden slides are left out of `pages`
+- [x] Pages for printing (`pages.ts`): slides with a frame or without, each with its notes, handouts of 1, 2, 3 with lines for notes, 4, 6 and 9, line by
+  line or column by column, on their master and with their own page number; hidden slides if asked for. What the author chose is read and written (`p:prnPr`)
+- [-] An outline to print, and slides in gray: the former is a text, the latter is for whoever prints
 - [x] A shape is painted once and again only when it, or what it takes its looks from, has changed
 - [x] Fields: slide number, date and time in PowerPoint's thirteen ways. Without a `now` the text in the file shows
 - [x] Empty placeholders: their prompts only for those who edit (`prompts`), their fill and line for everyone
@@ -45,12 +47,30 @@ the shapes that PowerPoint saved for it; `test/slides.corpus.ts` paints everythi
 - [x] Paragraph by paragraph, word by word, letter by letter; the shape without its text; SmartArt by its points
 - [x] Charts by series, category or single points, after their axes, each with its effect (`animate/chart.ts`)
 - [~] Lines and areas by category or point: they grow to the last point that is there, whatever the effect. Charts of older kinds, which are pictures, come from left to right
-- [~] Films and sounds: whether one plays and how far it is. Playing them is up to the application
+- [x] Films and sounds: whether one plays and how far it is, by commands, triggers, clicks on their pictures, and with effects (`show/media.ts`)
 - [~] `rand()` is always 0.5, or two paintings of a moment would differ; colors that change by keyframes jump; sheared letters (`xshear`) stay upright
-- [ ] Animations of layouts and masters do not play
+- [x] Animations of the master, then of the layout, then of the slide, their steps in one row (`animate/inherited.ts`). What a pattern's placeholder does the slide's
+  own does, text by the levels of its paragraphs, unless the slide says no (`showMasterPhAnim`). Two decks of the corpus have some, neither with a picture of it
+- [-] The templates by level that PowerPoint writes beside them (`p:tmplLst`): they say the same again, and are kept
 - [x] Transitions: all of 2007 as PowerPoint plays them
 - [~] Those since 2010 that turn, fold or shatter the slide in depth: a flat one that goes the same way
-- [~] Morph: shapes with the same name or id move, grow, turn and change color; text and pictures fade. Not by word or letter
+- [x] Morph: shapes with the same name, id, picture or text move, grow and turn; where they look different one fades into the other. By word or letter each
+  goes from where it was to where it is now, as often as both texts have it
+
+## The show (`show/`)
+
+`./dev node test/show.browser.ts` plays a deck that has everything in Chromium, and any others with the frames counted.
+
+- [x] Forth and back through steps and slides, first, last, by number, the one seen before; hidden slides are passed over but can be gone to
+- [x] A click ends what still moves; a slide that takes no clicks (`advClick="0"`) still takes them for its animations
+- [x] Slides that go on by themselves, once their animations have played; loops, kiosks, a range of slides, a custom show and back from it
+- [x] Links in text, on shapes and on what is behind the slide, to slides, custom shows and the outside; action buttons; what the pointer does by passing over
+- [x] Steps of shapes that are clicked themselves, again and again
+- [x] Black and white screens, pausing with films and sounds standing still
+- [x] Films in their pictures, with their beginning, end and volume, looping; sounds of transitions, of effects, and those that go on for some slides
+- [x] For whoever speaks: the present slide, what the next click brings, the notes, the time
+- [~] Films in other formats than the browser knows (avi, wmv, asf) stay pictures. Links to programs, macros and other files are the application's to refuse
+- [-] Pens and pointers, recording, subtitles: an application's affair
 
 ## Where we go by PowerPoint and not by LibreOffice
 

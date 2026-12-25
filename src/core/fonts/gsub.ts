@@ -1,6 +1,10 @@
 // Substituting glyphs: ligatures, joined forms, small capitals, old style figures. OpenType's GSUB table.
 import { Applier, type ShapedGlyph } from './lookups.ts';
 
+// Faster than spreading, of which Arabic would have a lot: some fonts make a letter and its dots of most letters.
+const copyOf = ({ code, cluster, features, ligature, component, parts, advance, x, y, attached, hangs }: ShapedGlyph, glyph: number): ShapedGlyph =>
+  ({ glyph, code, cluster, features, ligature, component, parts, advance, x, y, attached, hangs });
+
 export class Substitution extends Applier {
   protected override readonly backwards = new Set([8]);
   protected readonly context = 5;
@@ -30,7 +34,9 @@ export class Substitution extends Applier {
   private multiply(at: number, glyphs: ShapedGlyph[], i: number): number {
     const count = this.view.getUint16(at), current = glyphs[i]!;
     if ((this.room -= count) < 0) return i + 1;
-    glyphs.splice(i, 1, ...Array.from({ length: count }, (_, k) => ({ ...current, glyph: this.view.getUint16(at + 2 + 2 * k) })));
+    if (!count) glyphs.splice(i, 1);
+    else current.glyph = this.view.getUint16(at + 2);
+    for (let k = 1; k < count; k++) glyphs.splice(i + k, 0, copyOf(current, this.view.getUint16(at + 2 + 2 * k)));
     return i + count;
   }
 

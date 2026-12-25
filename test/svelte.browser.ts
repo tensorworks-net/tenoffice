@@ -79,7 +79,7 @@ async function copy(app: string): Promise<void> {
   const files = join(place, app === 'kit' ? 'static' : 'public');
   await mkdir(files, { recursive: true });
   const text = 'The quick brown fox jumps over the lazy dog, and nobody minds as long as the lines are filled. ';
-  const book = createDocument(Array.from({ length: 300 }, (_, i) => [heading(`Chapter ${i + 1}`), ...Array.from({ length: 11 }, (_, j) => paragraph(`${i + 1}.${j + 1} ${text.repeat(3 + ((i + j) % 3))}`)),
+  const book = createDocument(Array.from({ length: 300 }, (_, i) => [heading(1, `Chapter ${i + 1}`), ...Array.from({ length: 11 }, (_, j) => paragraph(`${i + 1}.${j + 1} ${text.repeat(3 + ((i + j) % 3))}`)),
     ...(i % 10 ? [] : [table([['Name', 'Number'], ['Fox', String(i)]])])]).flat());
   await Promise.all(Object.entries({ 'letter.docx': write(letter), 'book.docx': write(book), 'sales.xlsx': write(sheetOfSales(50_000)), 'company.pptx': write(company) })
     .map(async ([name, data]) => writeFile(join(files, name), await data)));
@@ -129,7 +129,7 @@ async function use(browser: Browser, app: string, mode: string, address: string)
     await page.goto(`${address}?url=/${file}`);
     await page.waitForSelector('.page canvas', { timeout: 120_000 });
     const milliseconds = Math.round(performance.now() - start), sizes = await Promise.all(loaded);
-    if (isBuilt) said(`       ${name}, ${file}: ${sizes.length} scripts and styles, ${Math.round(sizes.reduce((sum, [, size]) => sum + size, 0) / 1000)} KB compressed, first page after ${milliseconds} ms`);
+    if (isBuilt) said(`       ${name}, ${file}: ${sizes.length} scripts and styles, ${Math.round(sizes.reduce((sum, [, size]) => sum + size, 0) / 1000)} KB compressed, first page after ${milliseconds} ms. The largest: ${sizes.toSorted(([, a], [, b]) => b - a).slice(0, 12).map(([url, size]) => `${url.split('/').at(-1)!.replace(/-[\w-]{8}\./, '.')} ${Math.round(size / 1000)}`).join(', ')}`);
     return { page, milliseconds };
   };
   const picture: Picture = async (page, what) => { if (pictures) await page.screenshot({ path: join(pictures, `${app}-${isBuilt ? 'built' : 'dev'}-${what}.png`) }); };
@@ -210,7 +210,7 @@ async function write300(page: Page, name: string, picture: Picture): Promise<voi
   await picture(page, 'word-selected');
   await page.keyboard.press('Control+c');
   await page.keyboard.press('Control+End');
-  await page.waitForTimeout(500);
+  await page.waitForFunction(() => document.querySelector('.window')!.scrollTop > 300_000, undefined, { timeout: 15_000 }).catch(() => undefined);
   await page.keyboard.press('Control+v');
   await page.waitForTimeout(1000);
   const last = await page.locator('.page').last().textContent() ?? '', low = await page.evaluate(() => document.querySelector('.window')!.scrollTop);

@@ -341,11 +341,11 @@ test('a condition that does not say where it is looks the same to all', () => {
 
 test('names that mean something in JavaScript mean nothing here', () => {
   const anchor = { from: { cell: 'A2', dx: 0, dy: 0 }, to: { cell: 'C5', dx: 0, dy: 0 } };
-  const [ann, bob] = people(workbook([sheet('S', {}, { drawings: [{ anchor, drawing: { type: 'shape' } as never }] })]));
+  const odd = { anchor, move: 'toString', drawing: { type: 'shape' } } as never;
+  const [ann, bob] = people(workbook([sheet('S', {}, { drawings: [odd] })]));
   ann!.commit(structural(ann!.document, { insert: 'rows', at: 0, count: 1 }));
   const drawing = ['sheets', 0, 'drawings', 0];
   bob!.commit([
-    { path: [...drawing, 'move'], set: 'toString' },
     { path: [...drawing, 'constructor'], set: { name: 'A2', valueOf: ['A2'] } },
     { path: ['sheets', 0, 'constructor'], set: { name: { text: 'A2' } } },
     { path: ['sheets', 0, 'constructor', 'name', 'text'], set: 'A3' },

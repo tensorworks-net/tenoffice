@@ -140,6 +140,8 @@ function workbookOf(dice: Dice): NewWorkbook {
   };
 }
 
+const forCharts = (text: string): string => text.replace(/[\u0001\ufffe]/g, ''); // which charts cannot say, though cells can
+
 // But for what files say in another way: fonts, the ids of notes and those by which series of charts find their plots, the
 // order of conditions (those of 2010 are kept apart), formats that say nothing, and the ends of levels without names.
 const plain = ({ kept: _, fonts: _fonts, sheets, ...workbook }: Workbook): unknown =>
@@ -157,8 +159,8 @@ const plain = ({ kept: _, fonts: _fonts, sheets, ...workbook }: Workbook): unkno
         if (key === 'plot' || (key === 'id' && value === 'p0') || value === 'visible') return undefined;
         if (key === 'columns' && Array.isArray(value) && Array.isArray(value[0])) // equal ones side by side are one entry or several
           return (value as [number, number, object][]).flatMap(([at, count, info]) => Array.from({ length: count }, (_, i) => [at + i, info]));
-        if (key === 'levels') return (value as unknown[]).map((level) => JSON.stringify(level).replace(/(,null)+]$/, ']'));
-        if (typeof value === 'string') return value.replace(/[\u0001\ufffe]/g, ''); // which charts cannot say, though cells can
+        if (key === 'levels') return (value as (string | null)[][]).map((level) => level.map((name) => forCharts(name ?? '')).join('|').replace(/\|+$/, ''));
+        if (typeof value === 'string') return forCharts(value);
         return (key === 'font' || key === 'format') && value && !Object.keys(value).length ? undefined : value;
       },
     ).replaceAll('"plots":[{"id":"1",', '"plots":[{'),

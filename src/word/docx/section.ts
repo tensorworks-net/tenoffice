@@ -142,7 +142,7 @@ const pageBorders = property<SectionProps, 'borders'>('borders', (element) => {
 
 const GRIDS = words<'lines' | 'linesAndCharacters' | 'snapToCharacters'>({ lines: 'lines', linesAndChars: 'linesAndCharacters', snapToChars: 'snapToCharacters' });
 const grid = property<SectionProps, 'grid'>('grid', ({ attributes: a }) => {
-  const type = GRIDS.read(a['w:type']), linePitch = measure(a['w:linePitch']), space = integer(a['w:charSpace']);
+  const type = GRIDS.read(a['w:type']), linePitch = measure(a['w:linePitch']), space = (integer(a['w:charSpace']) ?? 0) | 0; // a negative one may be there as 2³² more
   return { ...(type && { type }), ...(linePitch !== undefined && { linePitch }), ...(space && { characterSpace: space / 4096 }) };
 }, ({ type, linePitch, characterSpace }, name) => xml(name, {
   'w:type': GRIDS.write(type), 'w:linePitch': toMeasure(linePitch), 'w:charSpace': characterSpace && Math.round(characterSpace * 4096),
