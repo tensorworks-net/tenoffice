@@ -11,11 +11,13 @@
 #   ./dev <anything else>               run it in the repository directory there
 #
 # Everything is ended after 20 minutes, or TENOFFICE_MINUTES, and may take 4 GB, or TENOFFICE_MEMORY=6G.
-# TENOFFICE_HOST picks the server (default server1; the other is server2), TENOFFICE_TREE another copy of the tree there (default repo).
-# A server that is needed for something else is closed by a file that says why: ~/.cache/tenoffice/closed-server2.
+# TENOFFICE_HOST picks the server (server1 or server2), TENOFFICE_TREE another copy of the tree there (default repo).
+# Without it, tests and checks run on server2, which has more processors. A server that is needed for something else is closed
+# by a file that says why, after the commands that may still run there: ~/.cache/tenoffice/closed-server2 (check test: …).
 set -euo pipefail
 cd "$(dirname "$0")"
-host=${TENOFFICE_HOST:-server1}
+case ${1:-} in check|test) host=server2 ;; *) host=server1 ;; esac
+host=${TENOFFICE_HOST:-$host}
 tree=${TENOFFICE_TREE:-repo}
 mkdir -p ~/.cache/tenoffice
 ssh_options=(-o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=15 -o ControlMaster=auto
@@ -60,7 +62,9 @@ reach() { # for commands that may simply be run again if the server could not be
 closed=~/.cache/tenoffice/closed-$host
 case ${1:-help} in
   help|pull|queue) ;;
-  *) if [ -e "$closed" ]; then echo "NOT RUN: $host is closed for now: $(cat "$closed")" >&2; exit 75; fi ;;
+  *) if [ -e "$closed" ] && [[ " $(cut -d: -f1 "$closed") " != *" $1 "* ]]; then
+      echo "NOT RUN: $host is closed for now, but for $(cat "$closed")" >&2; exit 75
+    fi ;;
 esac
 
 case ${1:-help} in
