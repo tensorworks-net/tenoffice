@@ -127,10 +127,12 @@ async function compared(document: CorpusDocument): Promise<Compared[]> {
       const x = Math.round(place.x * scale), y = Math.round(place.y * scale), width = Math.round(place.width * scale), height = Math.round(place.height * scale);
       const ours = cut(picture, x, y, width, height);
       let best: { left: number; top: number; off: number; page: Pixels } | undefined;
-      for (const other of [number, number - 1, number + 1]) {
+      // In text it is where the lines before it leave it, and there is something to look for.
+      const flows = document.app === 'word';
+      for (const other of flows ? [number, number - 1, number + 1] : [number]) {
         const theirs = other >= 0 ? await referencePicture(document.sha256, other) : undefined;
         if (!theirs) continue;
-        const [left, top, off] = find(ours, theirs, x, y);
+        const [left, top, off] = flows ? find(ours, theirs, x, y) : [x, y, 0];
         if (!best || off < best.off * 0.7) best = { left, top, off, page: theirs };
       }
       if (!best) continue;

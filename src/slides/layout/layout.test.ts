@@ -183,9 +183,6 @@ test('cells of tables are found, and where the table’s lines are', () => {
   expect(moveLine(sheet, { path: inCell(0, 1), offset: 1 }, 1, environment)).toMatchObject({ path: inCell(1, 1), offset: 1 });
   expect(moveLine(sheet, { path: inCell(0, 1), offset: 1 }, -1, environment)).toBeUndefined();
 });
-  expect(tableEdges({ drawing: table }, sheetWith(table), environment)).toEqual({ columns: [10, 60, 210], rows: [20, 60, 100] });
-  expect(caretAt({ drawing: table, cell: { row: 1, column: 0 } }, 1, sheetWith(table), environment)!.from[0]).toBeCloseTo(10 + 7.2 + 9);
-});
 
 test('a place for something is hit anywhere by those who see it', () => {
   const empty = box('2', { placeholder: { type: 'body', index: 1 } });

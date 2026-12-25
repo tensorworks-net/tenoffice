@@ -90,8 +90,9 @@ function groupBounds(group: GroupItem): Rect {
 
 // Of a group with its effects, in its own coordinates.
 export function effectsBounds(group: GroupItem): Rect {
-  const content = contentBounds(group);
-  return (group.effects ?? []).reduce((all, effect) => union(all, effectBounds(effect, content)), content);
+  const { effects = [] } = group, content = contentBounds(group), blurs = effects.filter(({ type }) => type === 'blur');
+  const itself = blurs.reduce((all, effect) => union(all, effectBounds(effect, content)), content); // of which the others are made
+  return effects.reduce((all, effect) => union(all, effectBounds(effect, itself)), itself);
 }
 
 // Of what is in a group, in its own coordinates and without its effects.

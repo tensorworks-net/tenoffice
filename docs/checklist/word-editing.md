@@ -78,7 +78,7 @@ What Word's own commands do, by its ribbon and its keyboard, as functions that g
 - [x] Cells into cells, with rows and columns added
 - [x] In: our own, HTML (`word/html`), RTF, plain text (`fromClipboard`, then `paste`)
 - [~] HTML of Word, Google Docs and spreadsheets: tried with pages made like theirs, not yet with what they really put on a clipboard
-- [x] Out: our own, HTML, plain text, cells with tabs between them (`clipboardWriter`)
+- [x] Out: our own, HTML, RTF, plain text, cells with tabs between them (`clipboardWriter`)
 - [ ] Pictures that HTML only links to, as Word's does to files of its own
 - [ ] Rows pasted as new rows between others
 

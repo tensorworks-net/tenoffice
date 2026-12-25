@@ -253,7 +253,8 @@ class FontFiles implements FileFonts {
 
 function readBorrowed(data: Uint8Array): FontFile | undefined {
   try {
-    return readFonts(data, true)[0];
+    const [font] = readFonts(data, true);
+    return font && [...font.characters()].length ? font : undefined; // a damaged one may be left without any
   } catch (error) {
     if (error instanceof FontError) return undefined;
     throw error;

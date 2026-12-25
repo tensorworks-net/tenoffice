@@ -1,0 +1,14 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { applyAll } from '../src/core/document/op.ts';
+import { createTable, deleteLines, enterText } from '../src/sheets/edit/index.ts';
+import { xlsx } from '../src/sheets/xlsx/index.ts';
+import { LAB } from '../tools/corpus/source.ts';
+const book = await xlsx.read!(readFileSync(join(LAB, 'corpus/poi/test-data/spreadsheet/bug66215.xlsx')), {});
+const i = book.sheets.findIndex(({ name }) => name === 'Tabelle2'), at = (ranges: string, active: string) => ({ path: ['sheets', i], ranges, active });
+let now = book;
+const show = (): void => console.log(JSON.stringify(now.sheets[i]!.tables), JSON.stringify([...now.sheets[i]!.grid.cells()].slice(0, 60)), now.sheets[i]!.merges);
+show();
+const a = deleteLines(now, at('E:E', 'E1'), 'columns'); now = applyAll(now, a.ops); show();
+const b = enterText(now, at('F7:F9', 'F7'), '=SUM(A1:C3)', {}); console.log(JSON.stringify(b)); now = applyAll(now, b.ops); show();
+void createTable;
