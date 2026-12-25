@@ -12,6 +12,7 @@
 #
 # Everything is ended after 20 minutes, or TENOFFICE_MINUTES, and may take 4 GB, or TENOFFICE_MEMORY=6G.
 # TENOFFICE_HOST picks the server (default server1; the other is server2), TENOFFICE_TREE another copy of the tree there (default repo).
+# A server that is needed for something else is closed by a file that says why: ~/.cache/tenoffice/closed-server2.
 set -euo pipefail
 cd "$(dirname "$0")"
 host=${TENOFFICE_HOST:-server1}
@@ -36,7 +37,8 @@ remote() {
   # Everything runs in one slice, which has a limit on each server (~/.config/systemd/user/tenoffice.slice), and has one of
   # its own as well: a script that runs away would slow down everybody else's.
   # The shell there stays until the end (exit), or else ssh would report what was killed as 255, a lost connection.
-  ssh "${ssh_options[@]}" "$host" "cd ~/tenoffice/$tree && export PATH=\$PWD/node_modules/.bin:\$HOME/tenoffice/opt/bin:\$HOME/tenoffice/opt/node/bin:\$HOME/.bun/bin:/usr/local/bin:\$PATH && systemd-run --user --scope --collect --quiet --slice=tenoffice $limits $command; exit \$?" && return
+  # The examples and some tests import the package by its name, which is the sources here.
+  ssh "${ssh_options[@]}" "$host" "cd ~/tenoffice/$tree && export PATH=\$PWD/node_modules/.bin:\$HOME/tenoffice/opt/bin:\$HOME/tenoffice/opt/node/bin:\$HOME/.bun/bin:/usr/local/bin:\$PATH NODE_OPTIONS=--conditions=source && systemd-run --user --scope --collect --quiet --slice=tenoffice $limits $command; exit \$?" && return
   local code=$?
   case $code in 137|143) echo "ENDED before it was done: it took more than ${TENOFFICE_MEMORY:-4G} of memory or ${TENOFFICE_MINUTES:-20} minutes" >&2 ;; esac
   return $code
@@ -54,6 +56,12 @@ reach() { # for commands that may simply be run again if the server could not be
   echo "NOT RUN: $host cannot be reached" >&2
   return 255
 }
+
+closed=~/.cache/tenoffice/closed-$host
+case ${1:-help} in
+  help|pull|queue) ;;
+  *) if [ -e "$closed" ]; then echo "NOT RUN: $host is closed for now: $(cat "$closed")" >&2; exit 75; fi ;;
+esac
 
 case ${1:-help} in
   check)
