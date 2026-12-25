@@ -13,8 +13,8 @@ import type { StyleBook } from '../../core/odf/output.ts';
 import { writeTheme } from '../../core/odf/theme.ts';
 import { encodeName } from '../../core/odf/values.ts';
 import { isElement, xml, type XmlElement } from '../../core/package/xml.ts';
-import type { Background, Layout, SlideBase } from '../model.ts';
-import { backgroundOf, behind, resolveDrawing, sheetAt, sheetOfLayout, sheetOfMaster, stylesOf, type Sheet } from '../resolve/index.ts';
+import type { Background, Layout, Slide, SlideBase } from '../model.ts';
+import { backgroundOf, behind, resolveDrawing, sheetAt, sheetOfLayout, sheetOfMaster, sheetOfNotes, stylesOf, type Sheet } from '../resolve/index.ts';
 import { arrange, isEdge, PAGE_LAYOUT, signature, usualFor, type Edge, type Ground } from './arrangements.ts';
 import { edgesOf, patternText, withStands } from './write-footers.ts';
 import { BODY, idsFor, isEmptyShape, NO_LINE, NONE, PageWriter, useColors, wholeLook, type PageStyles, type Shared } from './write-pages.ts';
@@ -140,29 +140,28 @@ export class MasterWriter {
   // ---- common styles ----
 
   #styles(sheet: Sheet, name: string, display: string, subtitled: string | undefined): PageStyles {
-    const { presentation, out, texts, common } = this.#shared, { master, layout, theme } = sheet, { defaultText, notesMaster } = presentation, called = (what: string) => ({ name: `${name}-${what}`, display: `${display}-${what}` });
+    const { presentation, out, texts, common } = this.#shared, { master, layout, theme } = sheet, { defaultText } = presentation, called = (what: string) => ({ name: `${name}-${what}`, display: `${display}-${what}` });
     const drawings = [...(layout?.shapes ?? []), ...(master?.shapes ?? [])], look = (shape: Shape | undefined, on = sheet): LookOf => wholeLook(shape && resolveDrawing(shape, on), on);
     // In OpenDocument what the shape on a master says of its text is its own, and no slide has it.
     const text = (shape: Shape | undefined, usual: ListStyle | undefined, on = sheet): readonly (ListStyle | undefined)[] => (shape && !(this.#options.fromOdf && usual) ? stylesOf(shape, on, plainLook(resolveDrawing(shape, on), theme).text) : [usual]);
     const add = <T extends { readonly style: unknown; readonly elements: readonly XmlElement[] }>({ style, elements }: T): T['style'] => { common.push(...elements); return style; };
     const title = holderOf(drawings, isTitle), body = mainOf(layout?.shapes ?? []) ?? mainOf(master?.shapes ?? []), on = subtitled === undefined ? undefined : sheetOfLayout(presentation, subtitled), subtitle = on && holderOf(on.layout!.shapes, ({ type }) => type === 'subtitle');
     const target = new PageWriter(this.#shared, sheet, [], { book: out.master, styles: undefined as never }).target;
-    const notesSheet = notesMaster && sheetAt(presentation, ['notesMaster']), notes = notesMaster && holderOf(notesMaster.shapes, ({ type }) => type === 'body');
     const styles = {
       title: add(plainStyle(called('title'), text(title, master?.titleStyle), look(title), texts, out)),
       outline: add(outlineStyles(called('outline'), text(body, master?.bodyStyle), look(body), texts, target)),
       subtitle: subtitle && add(plainStyle(called('subtitle'), text(subtitle, undefined, on), look(subtitle, on), texts, out)),
       edge: add(plainStyle(called('backgroundobjects'), [defaultText, master?.otherStyle], { fill: NONE, line: NO_LINE, body: BODY }, texts, out)),
-      notes: undefined as PageStyles['notes'],
     };
-    if (notesSheet) {
-      useColors(out, notesSheet);
-      styles.notes = add(plainStyle(called('notes'), text(notes, notesMaster.textStyle, notesSheet), look(notes, notesSheet), texts, out));
-      useColors(out, sheet);
-    }
-    return styles;
+    const behindNotes = sheetOfNotes(presentation, NO_SLIDE), { shapes, textStyle } = behindNotes.notesMaster!, notes = holderOf(shapes, ({ type }) => type === 'body');
+    useColors(out, behindNotes);
+    const all = { ...styles, notes: add(plainStyle(called('notes'), text(notes, textStyle, behindNotes), look(notes, behindNotes), texts, out)) };
+    useColors(out, sheet);
+    return all;
   }
 }
+
+const NO_SLIDE: Slide = { id: '', layout: '', shapes: [] };
 
 // The placeholder that the outline of a page is like.
 const mainOf = (drawings: readonly Drawing[]): Shape | undefined => ['object', 'body', undefined].map((wanted) => holderOf(drawings, (placeholder) => isContent(placeholder) && placeholder.type !== 'subtitle' && (!wanted || placeholder.type === wanted))).find(Boolean);

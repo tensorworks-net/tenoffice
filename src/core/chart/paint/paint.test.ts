@@ -347,6 +347,11 @@ describe('every type of plot', () => {
     }
   });
 
+  test('the names of the series in a contour are where the categories end', () => {
+    const contour = painted(chart({ type: 'surface', axes: ['c', 'v', 's'] }, undefined, { axes: deep })), names = boundsOf(contour, { element: 'axis', axis: 's' }), categories = boundsOf(contour, { element: 'axis', axis: 'c' });
+    expect(names.x + names.width / 2).toBeGreaterThan(categories.x + categories.width * 0.8);
+  });
+
   test('and none fails without data, or without room', () => {
     for (const type of ['bar', 'line', 'area', 'pie', 'doughnut', 'ofPie', 'scatter', 'bubble', 'radar', 'stock', 'surface', 'waterfall', 'treemap', 'sunburst', 'histogram', 'paretoLine', 'boxWhisker', 'funnel', 'map'] as const) {
       for (const threeD of [false, true]) {

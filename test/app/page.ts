@@ -52,6 +52,7 @@ async function word(url: string): Promise<object> {
   const opened = await timed('word: open', async () => read(await bytes(url), { name: url })) as WordDocument;
   if (opened.kind !== 'word') return { skipped: opened.kind };
   const [layouts, edits] = await timed('word: load', () => Promise.all([import('@tensorworks-net/tenoffice/word/layout'), import('@tensorworks-net/tenoffice/word/edit')]));
+  const { insertTable } = await timed('word: load tables', () => import('@tensorworks-net/tenoffice/word/edit/tables'));
   const { ann, bob, meet } = pair(() => edits.editDocument(opened));
   const painters = await layouts.loadPainters(ann.document);
   let layout = await timed('word: lay out', () => layouts.layoutDocument(ann.document, { fonts, ...painters }).finish());
@@ -74,7 +75,7 @@ async function word(url: string): Promise<object> {
   const { focus: last } = edits.selectAll(bob.document, edits.select(['body'], 0));
   bob.selection = edits.select(last.path, last.offset);
   run(bob, (document, selection) => edits.typeText(document, selection, 'Bob was here.'));
-  run(bob, (document, selection) => edits.insertTable(document, selection, 2, 3));
+  run(bob, (document, selection) => insertTable(document, selection, 2, 3));
   await timed('word: meet', meet);
   const same = said(ann.document.body) === said(bob.document.body);
   await timed('word: after the other', async () => { await show(); layout.finish(); });

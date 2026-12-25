@@ -37,7 +37,7 @@ export interface NewCell extends Omit<Cell, 'value' | 'formula'> {
 export type RowContent = readonly CellContent[] | NewRow | NewTable;
 
 export interface NewRow extends RowInfo {
-  readonly cells: readonly CellContent[];
+  readonly cells: readonly CellContent[];  // a `format` is for these alone, and for the gaps among them
 }
 
 export interface NewColumn extends ColumnInfo {
@@ -56,7 +56,7 @@ export interface NewTableColumn {
   readonly name: string;
   readonly formula?: string;               // of all its cells: '[@Quantity]*[@Price]'. Relative places are as in the first row
   readonly total?: TotalFunction | { readonly label: string } | { readonly formula: string };
-  readonly format?: CellFormat;
+  readonly format?: CellFormat;            // of all but the header, which is aligned like the others
   readonly headerFormat?: CellFormat;
 }
 
@@ -112,7 +112,7 @@ export class SheetComposer {
     let at = 0;
     for (const column of columns) {
       const { count = 1, ...info }: NewColumn = typeof column === 'number' ? { width: column } : column ?? {};
-      const format = this.#over(undefined, info.format);
+      const format = info.format && this.#over(undefined, info.format);
       if (column !== null) this.grid.columns(at, count, { ...(info.width !== undefined && { custom: true }), ...info, ...(format && { format }) });
       for (let i = 0; i < count; i++) this.#columns[at++] = format;
     }
@@ -125,8 +125,8 @@ export class SheetComposer {
       if (isList(content)) this.#cells(content, row++, column);
       else if ('table' in content) row = this.table(content, row, column);
       else {
-        const { cells, ...info } = content, format = this.#over(undefined, info.format);
-        this.grid.rows(row, 1, { ...(info.height !== undefined && { custom: true }), ...info, ...(format && { format }) });
+        const { cells, format, ...info } = content;
+        if (Object.keys(info).length) this.grid.rows(row, 1, { ...(info.height !== undefined && { custom: true }), ...info });
         this.#cells(cells, row++, column, format);
       }
     }
@@ -134,7 +134,7 @@ export class SheetComposer {
   }
 
   #cells(cells: readonly CellContent[], row: number, column: number, format?: CellFormat): void {
-    for (let i = 0; i < cells.length; i++) column += this.cell(cells[i], row, column, format);
+    for (let i = 0; i < cells.length; i++) column += this.cell(cells[i] ?? (format ? {} : undefined), row, column, format);
   }
 
   // Gives the row after it.
@@ -144,10 +144,11 @@ export class SheetComposer {
     const list = given.map((column): NewTableColumn => (typeof column === 'string' ? { name: column } : column));
     const names = new Set(list.map((column) => column.name.toLowerCase()));
     if (!list.length || names.size < list.length || names.has('')) throw new RangeError(`The columns of table '${name}' need names, and each its own`);
-    const formats = list.map(({ format }) => this.#over(undefined, format)), formulas = list.map(({ formula }) => (formula === undefined ? undefined : plainFormula(formula)));
+    const formats = list.map(({ format }) => format && internFormat(format)), formulas = list.map(({ formula }) => (formula === undefined ? undefined : plainFormula(formula)));
     const copies = formulas.map((formula) => (formula === undefined ? undefined : copier(formula)));
     let row = top;
-    list.forEach((column, i) => this.cell({ value: column.name, ...(column.headerFormat && { format: column.headerFormat }) }, row, left + i));
+    list.forEach(({ name: column, format, headerFormat }, i) =>
+      this.cell({ value: column, ...(headerFormat && { format: headerFormat }) }, row, left + i, format?.align && { align: format.align }));
     row++;
     for (const cells of rows) {
       if (cells.length > list.length) throw new RangeError(`A row of table '${name}' has ${cells.length} cells, for ${list.length} columns`);

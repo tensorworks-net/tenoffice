@@ -55,7 +55,7 @@ function setRule(draft: Draft<unknown>, at: Path, { series, parts, styleSheet }:
 }
 
 // About as many as there will be: that depends on the room for the numbers along the axis, too.
-const MOST_BANDS = 15, USUAL_LINES = 8;
+const MOST_BANDS = 15, USUAL_LINES = 12;
 function bandsIn({ series, axes }: Chart, plot: Plot): number {
   let min = Infinity, max = -Infinity;
   for (const { values } of series) for (const value of values?.values ?? []) if (typeof value === 'number') { min = Math.min(min, value); max = Math.max(max, value); }

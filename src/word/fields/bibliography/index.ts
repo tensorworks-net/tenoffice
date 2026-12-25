@@ -4,7 +4,7 @@ import { insertion, newMark, newParagraph, type Insertion } from '../../../core/
 import type { ParagraphProps } from '../../../core/text/properties.ts';
 import { paragraph, run, type RichText } from '../../../core/text/text.ts';
 import type { Bibliography, Source, Table, TableRow } from '../../model.ts';
-import { columnWidth, styleFor } from '../contents.ts';
+import { columnWidth, styleFor } from '../entries.ts';
 import type { Here } from '../context.ts';
 import { parseInstruction, type Instruction } from '../instruction.ts';
 import type { Survey } from '../survey.ts';

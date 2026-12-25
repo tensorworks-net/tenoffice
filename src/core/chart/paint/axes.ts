@@ -139,8 +139,9 @@ export function axisView(use: AxisUse, uses: readonly AxisUse[], { width, height
   const { axis, vertical } = use, font = axisFont(axis, kit), scale = scales.get(axis.id)!;
   const on = uses.find((other) => other.axis.id === axis.crosses && other.vertical !== vertical)
     ?? uses.find((other) => other.vertical !== vertical && other.plots.some((plot) => use.plots.includes(plot)));
-  const line = crossing(axis, on && { ...on, scale: scales.get(on.axis.id)! });
-  const low = on?.axis.reversed ? 1 : 0, position = axis.labels ?? 'nextTo';
+  const isSeries = axis.type === 'series'; // of a contour: where the categories end
+  const low = Boolean(on?.axis.reversed) === isSeries ? 0 : 1, position = axis.labels ?? 'nextTo';
+  const line = isSeries ? low : crossing(axis, on && { ...on, scale: scales.get(on.axis.id)! });
   // Labels are on the side of the low values, but outside where the axis was put at the other end.
   const outside = line === 1 - low && line !== low && (axis.crossesAt ?? 'auto') !== 'auto' ? 1 - low : low;
   const side = position === 'low' ? low : position === 'high' ? 1 - low : outside;

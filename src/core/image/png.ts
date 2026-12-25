@@ -115,6 +115,7 @@ export interface Png {
   readonly interlaced: boolean;
   readonly palette?: Uint8Array;           // red, green, blue
   readonly transparency?: Uint8Array;      // the alpha of the palette's colors, or the one transparent color, 16 bits a value
+  readonly profile?: Uint8Array;           // of its colors: a name, a zero, another, and the profile, compressed
   readonly data: Uint8Array;               // the rows, filtered and compressed (zlib)
 }
 

@@ -16,7 +16,7 @@ type Same = (a: Fragment, b: Fragment) => boolean;
 
 function paintLine(line: Line, x: number, y: number): Item[] {
   const items: Item[] = [];
-  const { fragments } = line, visible = fragments.filter(({ kind, width }) => width > 0 && kind !== 'break' && kind !== 'mark');
+  const { fragments } = line, visible = fragments.filter((one) => (one.width > 0 || isPiled(one)) && one.kind !== 'break' && one.kind !== 'mark');
   // From the back to the front: what is behind the text, the text with its lines, frames around it.
   for (const group of stretches(visible, ({ style }) => style.background, (a, b) => a.style.background === b.style.background
     && a.y === b.y && a.height === b.height)) {
@@ -48,6 +48,8 @@ const stroked = (path: readonly PathCommand[], stroke: Stroke): Item => ({ type:
 const line = (x1: number, x2: number, y: number): PathCommand[] => [['M', x1, y], ['L', x2, y]];
 
 // The bit of room between scripts does not part them.
+// A letter that lies on the next one takes no room, but is drawn as wide as ever.
+const isPiled = ({ width, spacing = 0 }: Fragment): boolean => !width && spacing < 0;
 const touches: Same = (a, b) => { const gap = b.x - a.x - a.width; return gap > -0.01 && gap < 0.35 * sizeOf(a); };
 
 // Neighbors that have something in common, so that it is drawn in one.
@@ -87,8 +89,8 @@ function content(fragment: Fragment, line: Line, x: number, y: number, fill = fr
   } as const;
   const items: Item[] = fragment.upright ? upright(fragment, common, left, y)
     : [{
-      ...common, x: left, y: baseline, text, width, ...(fragment.rtl && { rtl: true }),
-      ...(fragment.spacing && { spacing: fragment.spacing }),
+      ...common, x: left, y: baseline, text, ...(fragment.rtl && { rtl: true }),
+      ...(isPiled(fragment) ? { width: -fragment.spacing! } : { width, ...(fragment.spacing && { spacing: fragment.spacing }) }),
       ...(fragment.wordSpacing && { wordSpacing: fragment.wordSpacing }),
     }];
   if (style.emphasis && style.emphasis !== 'none' && kind === 'text') items.push(emphasis(fragment, left, y));

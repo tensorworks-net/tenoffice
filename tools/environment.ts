@@ -1,5 +1,6 @@
 // What the library leaves to its surroundings, for scripts and tests in Node on the lab machine: a canvas, and the
 // lab's fonts, with the same replacements for missing families that LibreOffice was given there.
+import { join } from 'node:path';
 import type { OfficeDocument } from '../src/core/document/document.ts';
 import { documentFonts, fontsFor } from '../src/core/fonts/document-fonts.ts';
 import type { FileFonts } from '../src/core/fonts/file-fonts.ts';
@@ -7,12 +8,16 @@ import type { Fonts } from '../src/core/fonts/fonts.ts';
 import type { Context, PaintOptions } from '../src/core/paint/canvas.ts';
 import type { NewCanvas } from '../src/core/paint/canvas/layer.ts';
 import type { DecodeImage } from '../src/core/paint/images.ts';
-import { labFonts, root } from './lab-fonts.ts';
+import { index, labFonts, root } from './lab-fonts.ts';
 
 process.env.DISABLE_SYSTEM_FONTS_LOAD = '1';  // before the package is loaded
 const { createCanvas, GlobalFonts, loadImage } = await import('@napi-rs/canvas');
 
 GlobalFonts.loadFontsFromDir(root);
+// The canvas knows a face by the name of its family alone; "Lato Black" has to be found as such, as in a browser.
+for (const [family, { faces }] of Object.entries(index.families)) {
+  for (const { file, names = [] } of faces) for (const name of names) if (name !== family && !GlobalFonts.has(name)) GlobalFonts.registerFromPath(join(root, file), name);
+}
 
 export const fonts: FileFonts = labFonts();
 

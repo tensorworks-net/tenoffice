@@ -8,7 +8,7 @@ import { edited } from './edit/testing.ts';
 import { data, written } from './testing.ts';
 import type { Chart } from './model.ts';
 import { areaOf, formulaOf, WorkbookFile } from './workbook-cells.ts';
-import { updateWorkbook } from './workbook.ts';
+import { updateWorkbook, withHidden } from './workbook.ts';
 
 const source = {
   categories: data('a', 'b', 'c'),
@@ -132,4 +132,17 @@ test('where the cells of the data are empty, what is new does not go there', () 
   const rows = [[1, 2, 3], [4, 5, 6]].map((values, i) => ({ values: { values, formula: `Sheet1!$A$${i + 1}:$C$${i + 1}` } })), blank = updateWorkbook(newChart('column', { series: [] }), undefined).data;
   const { series } = after((document, selection) => addSeries(document, selection, { name: data('new'), values: data(7, 8, 9) }, 1), { chart: newChart('column', { series: rows }), data: blank, isNew: false }).chart;
   expect(series.map(({ values }) => values!.formula)).toEqual(['Sheet1!$A$1:$C$1', 'Sheet1!$B$3:$D$3', 'Sheet1!$A$2:$C$2']);
+});
+
+test('values of hidden categories come from the workbook', () => {
+  const { chart, data } = updateWorkbook(newChart('column'), undefined), hidden = [1, 3];
+  const read: Chart = { ...chart, hiddenCategories: hidden, series: chart.series.map((one) => ({ ...one, values: { ...one.values!, values: one.values!.values.map((value, i) => (hidden.includes(i) ? null : value)) }, categories: { ...one.categories!, values: one.categories!.values.map((value, i) => (hidden.includes(i) ? null : value)) } })) };
+  expect(withHidden(read, data)).toEqual({ ...chart, hiddenCategories: hidden });
+  expect(withHidden(read, undefined)).toBe(read);
+});
+
+test('a group whose first member is hidden is named there again', () => {
+  const { chart, data } = updateWorkbook(newChart('column', { categories: { values: ['a', 'b', 'c'], levels: [['x', null, 'y']] }, series: [{ values: { values: [1, 2, 3] } }] }), undefined), [one] = chart.series;
+  const read: Chart = { ...chart, hiddenCategories: [0], series: [{ ...one!, categories: { ...one!.categories!, values: [null, 'b', 'c'], levels: [[null, 'x', 'y']] } }] };
+  expect(withHidden(read, data).series[0]!.categories).toEqual(one!.categories);
 });

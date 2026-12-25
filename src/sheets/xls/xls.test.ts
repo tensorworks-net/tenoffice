@@ -330,12 +330,20 @@ test('what does not fit is told', async () => {
     grid.cell(0, 300, { value: 1 });
     grid.cell(70_000, 0, { value: 1 });
     grid.cell(70_001, 0, { value: 1 });
-  }, { merges: ['A1:B1', 'A70000:B70000'] });
-  await xls.write!(workbook, { onWarning: ({ message, where }) => warnings.push(`${where}: ${message}`) });
+  }, {
+    merges: ['A1:B1', 'A70000:B70000'],
+    drawings: [{
+      anchor: { x: 0, y: 0, width: 9, height: 9 },
+      drawing: { type: 'picture', id: '1', image: { type: 'image', media: 'logo' }, frame: { x: 0, y: 0, width: 9, height: 9 } },
+    }],
+  });
+  const media = { logo: { type: 'image/svg+xml', data: new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg"/>') } };
+  await xls.write!({ ...workbook, media }, { onWarning: ({ message, where }) => warnings.push(`${where}: ${message}`) });
   expect(warnings).toEqual([
     'One: Cells beyond row 65,536 or column IV, where this format ends: 3',
     'One: Merges, links, notes, rules, tables and drawings beyond row 65,536 or column IV, where this format ends: 1',
     'One: Formulas that cannot be written in this format, only their results: 2',
+    'One: Pictures of a kind that this format does not have: 1',
   ]);
 });
 

@@ -9,7 +9,7 @@ import { readCfb, readStream, writeCfb } from '../../core/package/cfb.ts';
 import { NO_LIST, type CharacterProps, type ParagraphProps } from '../../core/text/properties.ts';
 import type { Block, Inline, Paragraph, RichText } from '../../core/text/text.ts';
 import { createDocument } from '../create.ts';
-import type { InlineDrawing, Table, TableCell, WordDocument } from '../model.ts';
+import type { BookmarkStart, InlineDrawing, Table, TableCell, WordDocument } from '../model.ts';
 import { MACROS, VBA } from './fib.ts';
 import { doc } from './index.ts';
 import { open } from './open.ts';
@@ -177,6 +177,18 @@ it('has each of the styles that Word knows once, whatever they are called', () =
   const { styles } = createDocument(), twice = { ...styles, A: { type: 'paragraph', name: 'heading 7' }, B: { type: 'paragraph', name: 'Heading 7' } } as WordDocument['styles'];
   const { fib, streams } = open(write(createDocument(text(paragraph('a')), { styles: twice })), {}), [at, length] = fib.parts.get('styles')!;
   expect(readStyleHeads(streams.table.subarray(at, at + length)).heads.flatMap((head) => (head?.style.name.toLowerCase() === 'heading 7' ? [head!.number] : []))).toEqual([7, 0xffe, 0xffe]);
+});
+it('ends the text with a paragraph, also after the end of a section', () => {
+  const { section } = createDocument(), { body } = trip([paragraph('a', { section } as ParagraphProps)]);
+  expect(body.blocks.map((block) => (block as Paragraph).content.length)).toEqual([1, 0]);
+});
+it('cuts long names of bookmarks, also where a link and a field refer to them, and writes each name once', () => {
+  const name = `${'long'.repeat(11)}!`, start = (id: string): Inline => embed({ type: 'bookmarkStart', id, name }), end = (id: string): Inline => embed({ type: 'bookmarkEnd', id });
+  const { content } = trip([paragraph([start('1'), run('a'), end('1'), start('2'), end('2'), run('b', { link: { anchor: name } }), embed({ type: 'fieldStart', instruction: `REF ${name} \\h` }), embed({ type: 'fieldEnd' })])]).body.blocks[0] as Paragraph;
+  const found = content.flatMap((inline) => (inline.embed?.type === 'bookmarkStart' ? [(inline.embed as BookmarkStart).name] : [])), [short = ''] = found;
+  expect([found.length, short.length]).toEqual([1, 40]);
+  expect(JSON.stringify(content)).toContain(`REF ${short} `);
+  expect(JSON.stringify(content)).toMatch(new RegExp(`"anchor":"${short}"|HYPERLINK [^"]*..${short}`));
 });
 it('writes equations in one line', () => {
   const omml = '<m:oMath><m:f><m:num><m:r><m:t>x+y</m:t></m:r></m:num><m:den><m:sSup><m:e><m:r><m:t>z</m:t></m:r></m:e><m:sup><m:r><m:t>2</m:t></m:r></m:sup></m:sSup></m:den></m:f></m:oMath>';

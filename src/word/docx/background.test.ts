@@ -21,7 +21,7 @@ test('gradients', () => {
   const stops = [{ at: 0, color: RED }, { at: 0.25, color: WHITE }, { at: 1, color: BLUE }];
   expect(kept({ type: 'gradient', stops, angle: 45 })).toMatchObject({ type: 'gradient', stops, angle: 45 });
   const spread: Fill = { type: 'gradient', stops: [stops[0]!, stops[2]!], path: 'rect', focus: { left: 0.5, top: 0.25, right: 0.5, bottom: 0.75 } };
-  expect(kept(spread)).toMatchObject({ ...spread, path: expect.stringMatching(/rect|shape/) });
+  expect(kept(spread)).toEqual(spread);
 });
 
 test('patterns and pictures', () => {

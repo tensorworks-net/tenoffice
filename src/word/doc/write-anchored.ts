@@ -1,5 +1,6 @@
 // Writes what is about a stretch of the text: bookmarks, comments and who may edit it. Each is a list of what they are, one
 // of where they begin and one of where they end: the counterpart of anchored.ts ([MS-DOC] 2.8.10, 2.8.12).
+import { crc32 } from '../../core/package/checksum.ts';
 import type { BookmarkStart, Comment, PermissionStart, WordDocument } from '../model.ts';
 import { GROUPS } from './anchored.ts';
 import { Bytes } from './bytes.ts';
@@ -44,9 +45,20 @@ function rangesOf<T extends BookmarkStart | PermissionStart>({ positionOf }: Tar
   });
 }
 
+// Names have at most 40 characters. Longer ones, as other programs have them, are cut off, and told apart by a number.
+const LONGEST_NAME = 40, MOST_BOOKMARKS = 0x3ffb, NAMED = /^(\s*(?:(?:REF|PAGEREF|NOTEREF|GOTOBUTTON)\s+|HYPERLINK\b.*\\l\s+)"?)([^\s"]+)/i;
+const shortName = (name: string): string => (name.length <= LONGEST_NAME ? name : `${name.slice(0, LONGEST_NAME - 9)}_${crc32(new TextEncoder().encode(name)).toString(16).padStart(8, '0')}`);
+// The code of a field that refers to a bookmark, by the name that it has in the file.
+export const withShortName = (instruction: string): string => instruction.replace(NAMED, (_, before: string, name: string) => before + shortName(name));
+
 export function writeBookmarks(target: Target): void {
-  const { writer, put } = target;
-  if (writer.bookmarks.size) put('bookmarkNames', writeStrings(putRanges(target, 'bookmarkStarts', 'bookmarkEnds', rangesOf(target, writer.bookmarks)).map(({ name }) => name)));
+  // Each name stands for one, the first.
+  const { writer, put } = target, names = new Set<string>(), found = rangesOf(target, writer.bookmarks).filter(({ what }) => {
+    const name = shortName(what.name).toLowerCase(), isNew = name !== '' && !names.has(name) && names.size < MOST_BOOKMARKS;
+    names.add(name);
+    return isNew;
+  });
+  if (found.length) put('bookmarkNames', writeStrings(putRanges(target, 'bookmarkStarts', 'bookmarkEnds', found).map(({ name }) => shortName(name))));
 }
 
 export function writePermissions(target: Target): void {

@@ -84,7 +84,8 @@ const lives = new WeakMap<Chart, { readonly parts: readonly ChartData[]; readonl
 
 // Gives the same chart as before while nothing in its cells changes, so that it need not be painted again.
 export function withCells(chart: Chart, context: ChartCells): Chart {
-  const visibleOnly = chart.visibleOnly !== false, parts: ChartData[] = [];
+  // The filter of a chart counts all of its cells, also those in hidden rows.
+  const visibleOnly = chart.visibleOnly !== false && !chart.hiddenCategories?.length, parts: ChartData[] = [];
   const live = (data: ChartData, categories = false): ChartData => {
     const now = dataOf(data, context, visibleOnly, categories);
     parts.push(now);

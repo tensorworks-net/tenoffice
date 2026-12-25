@@ -34,7 +34,7 @@ export interface PageStyles {
   readonly title: NamedStyle;
   readonly outline: NamedStyle;
   readonly subtitle: NamedStyle | undefined;
-  readonly notes: NamedStyle | undefined;
+  readonly notes: NamedStyle;
   readonly edge: NamedStyle;                // headers, footers, dates and numbers
 }
 
@@ -106,7 +106,7 @@ export class PageWriter {
   #styleFor({ placeholder }: Shape): NamedStyle {
     const { styles } = this.#options, { type } = placeholder!;
     if (isEdge(type)) return styles.edge;
-    if (this.#sheet.notesMaster) return styles.notes ?? this.#shared.standard;
+    if (this.#sheet.notesMaster) return styles.notes;
     return type === 'title' || type === 'centeredTitle' ? styles.title : type === 'subtitle' ? styles.subtitle ?? styles.outline : styles.outline;
   }
 

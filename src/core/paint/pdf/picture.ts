@@ -19,7 +19,7 @@ function finenessOf(items: Scene, onlyBehind: boolean): number {
   return Math.max(1, Math.min(4, 6 / Math.min(...blurs)));
 }
 
-export function pictureOf({ file, images, fonts, createCanvas }: Shared, items: Scene, bounds: Rect, onlyBehind: boolean): Ref | undefined {
+export function pictureOf({ file, images, fonts, createCanvas, archive }: Shared, items: Scene, bounds: Rect, onlyBehind: boolean): Ref | undefined {
   if (!createCanvas) return undefined;
   const fineness = finenessOf(items, onlyBehind), scale = fineness * scaleWithin({ width: bounds.width * fineness, height: bounds.height * fineness }, MOST_PIXELS);
   const canvas = createCanvas(scaled(bounds.width, scale), scaled(bounds.height, scale)), context = contextOf(canvas);
@@ -29,5 +29,5 @@ export function pictureOf({ file, images, fonts, createCanvas }: Shared, items: 
   if (onlyBehind) paintBehind(context, items[0] as GroupItem, options);
   else paintScene(context, items, options);
   const { width, height, data } = context.getImageData(0, 0, canvas.width, canvas.height);
-  return addRaster(file, { width, height, data: new Uint8Array(data) });
+  return addRaster(file, { width, height, data: new Uint8Array(data) }, archive);
 }

@@ -61,7 +61,7 @@ export class SlideTexts {
       const common = isOutline ? styles.find('presentation', named.name.replace(/\d$/, String(i + 1))) ?? named : named;
       const layers = [defaults, ...styles.chain(common).map(({ element }) => element), ...own.map(({ element }) => element)];
       const merged = (properties: string): XmlElement | undefined => mergeLayers(layers.map((layer) => child(layer, properties)));
-      const character = inked(NO_EXTRA(readCharacter(merged('style:text-properties'), characterReader(this.#input))), ink), paragraph = { lineHeight: 'fonts' as const, ...NO_EXTRA(readParagraph(merged('style:paragraph-properties'))) };
+      const character = inked({ color: { auto: true }, ...NO_EXTRA(readCharacter(merged('style:text-properties'), characterReader(this.#input))) }, ink), paragraph = { lineHeight: 'fonts' as const, ...NO_EXTRA(readParagraph(merged('style:paragraph-properties'))) };
       plain.push(paragraph);
       const found = isOutline ? readBullet(levelOf(list, i), this.#input) : undefined;
       return { character, paragraph: { ...(found ? withRoom(paragraph, found, this.#input) : paragraph), bullet: found?.bullet ?? { type: 'none' } } };

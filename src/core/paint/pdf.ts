@@ -11,7 +11,7 @@ import { metadata } from './pdf/metadata.ts';
 import { rectangle } from './pdf/paint.ts';
 import { type Heading, Structure } from './pdf/structure.ts';
 import { PdfFonts } from './pdf/text.ts';
-import type { Page } from './scene.ts';
+import type { Page, Scene } from './scene.ts';
 
 export interface PdfOptions {
   readonly images?: Images;
@@ -43,8 +43,8 @@ export function toPdf(pages: Iterable<Page>, { images = new Map(), fonts, proper
   const destinations: [string, PdfValue][] = [];
 
   for (const page of pages) {
-    const { width, height, anchors = {} } = page, ref = file.reserve();
-    const content = new Content(shared, { ref, number: kids.length, height });
+    const { width, height, scene, anchors = {} } = page, ref = file.reserve();
+    const content = new Content(shared, saysAnything(scene) ? { ref, number: kids.length, height } : undefined);
     content.page(page);
     const annotations = content.links.map((link) => {
       const own = file.reserve();
@@ -84,6 +84,8 @@ const byBytes = ([a]: readonly [string, unknown], [b]: readonly [string, unknown
   const [left, right] = [a, b].map((text) => (/^[ -~]*$/.test(text) ? text : `\ufeff${text}`));
   return left! < right! ? -1 : 1;
 };
+
+const saysAnything = (scene: Scene): boolean => scene.some((item) => item.type === 'text' || (item.type === 'group' && (item.tag !== undefined || saysAnything(item.items))));
 
 const PRINTED = 4;                         // flag: without it an annotation is only for the screen
 

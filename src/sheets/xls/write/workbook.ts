@@ -57,8 +57,9 @@ function writeStream(
   const tables = new Map<SheetTable, number>();
   for (const table of sheets.flatMap(({ tables = [] }) => tables)) tables.set(table, tables.size + 1);
   const body = new RecordWriter(), places: SheetTarget['places'] = [], starts: number[] = [];
-  const pictures = new ArtPictureStore(workbook.media), numbers = new ArtNumbers();
-  const kept = new Kept(workbook, (code) => styles.code(code)), headerPictures = new HeaderPictureWriter(workbook.media);
+  const lost = (): void => losses.add('pictures');
+  const pictures = new ArtPictureStore(workbook.media, lost), numbers = new ArtNumbers();
+  const kept = new Kept(workbook, (code) => styles.code(code)), headerPictures = new HeaderPictureWriter(workbook.media, lost);
   const target: SheetTarget = {
     records: body, styles, strings, links, losses, palette, workbook, places, tableNumber: (table) => tables.get(table) ?? 0,
     art: { pictures, numbers }, kept, headerPictures, embed,

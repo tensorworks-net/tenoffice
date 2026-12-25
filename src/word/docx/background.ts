@@ -5,6 +5,7 @@ import { relateMedia, relateUrl } from '../../core/drawing/ooxml/context.ts';
 import { patternBitmap } from '../../core/ole/art/patterns.ts';
 import { VmlReader } from '../../core/ole/vml/index.ts';
 import { child, xml, type XmlElement } from '../../core/package/xml.ts';
+import { omit } from '../../core/text/edit/pieces.ts';
 import type { WordDocument } from '../model.ts';
 import type { ReadContext, WriteContext } from './context.ts';
 import { lineColor, readColor } from './values.ts';
@@ -19,7 +20,7 @@ export function readBackground(element: XmlElement | undefined, context: ReadCon
 
 function readVml(element: XmlElement | undefined, context: ReadContext): Fill | undefined {
   const [found] = element ? new VmlReader(context).read({ name: 'w:pict', attributes: {}, children: [{ ...element, name: 'v:rect' }] }) : [];
-  return found?.drawing.type === 'shape' ? found.drawing.fill : undefined;
+  return found?.drawing.type === 'shape' ? found.drawing.fill && omit(found.drawing.fill, 'rotateWithShape') : undefined; // pages are not turned
 }
 
 export function writeBackground({ background, backgroundFill: fill }: Background, context: WriteContext): XmlElement | undefined {
@@ -49,7 +50,7 @@ function writeVml(fill: Fill, context: WriteContext): { readonly color?: string;
   return {
     color: hex(stops[0]!.color),
     fill: path
-      ? xml('v:fill', { ...common, focusposition: `${left},${top}`, focussize: `${1 - left - right},${1 - top - bottom}`, type: 'gradientRadial' })
+      ? xml('v:fill', { ...common, focusposition: `${left},${top}`, focussize: `${1 - left - right},${1 - top - bottom}`, type: 'gradientRadial' }, path === 'rect' && xml('o:fill', { 'v:ext': 'view', type: 'gradientCenter' }))
       : xml('v:fill', { ...common, angle: turned || undefined, type: 'gradient' }, !scaled && xml('o:fill', { 'v:ext': 'view', type: 'gradientUnscaled' })),
   };
 }

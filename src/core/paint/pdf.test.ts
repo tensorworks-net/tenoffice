@@ -74,7 +74,7 @@ test('a JPEG goes in as it is, a PNG with its own compression', () => {
 test('links lead to addresses and to places in the document', () => {
   const link = (link: object): Scene[number] => ({ type: 'group', items: [], transform: [1, 0, 0, 1, 10, 0], link: { bounds: { x: 0, y: 20, width: 30, height: 10 }, ...link } });
   const text = read([page([link({ url: 'https://example.org/(a)' }), link({ anchor: 'Übersicht' })]), page([], { anchors: { 'Übersicht': [0, 150], a: [0, 0] } })]);
-  expect(text).toContain('/Rect [10 170 40 180]/Border [0 0 0]/A <</S /URI/URI (https://example.org/\\(a\\))>>');
+  expect(text).toContain('/Rect [10 170 40 180]/Border [0 0 0]/F 4/Contents (https://example.org/\\(a\\))/A <</S /URI/URI (https://example.org/\\(a\\))>>');
   expect(text).toContain('/Dest <FEFF00DC006200650072007300690063006800740074>'.replace('0074>', '>'));
   expect(text).toMatch(/\/Dests <<\/Names \[\(a\) \[\d+ 0 R \/XYZ 0 200 null\] <FEFF00DC[^>]*> \[\d+ 0 R \/XYZ 0 50 null\]\]>>/);
 });

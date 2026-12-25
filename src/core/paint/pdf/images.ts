@@ -14,9 +14,11 @@ import { profileIn } from './profile.ts';
 const IMAGE = { Type: name('XObject'), Subtype: name('Image') };
 const GRAY = name('DeviceGray'), RGB = name('DeviceRGB'), CMYK = name('DeviceCMYK');
 
-export function addImage(shared: Pick<Shared, 'file' | 'made' | 'createCanvas'>, { media: { data }, source }: LoadedImage, filters: readonly ImageFilter[]): Ref | undefined {
-  const { file, createCanvas } = shared;
-  if (!filters.length) {
+export function addImage(shared: Pick<Shared, 'file' | 'made' | 'createCanvas' | 'archive'>, { media: { data }, source }: LoadedImage, filters: readonly ImageFilter[]): Ref | undefined {
+  const { file, createCanvas, archive } = shared;
+  // In an archive the amounts of ink have to say what color they are.
+  const isVague = archive && readJpeg(data)?.components === 4 && !profileIn(data, 4);
+  if (!filters.length && !isVague) {
     const spaceOf = (channels: number): PdfValue => colors(shared, data, channels), ready = jpeg(data, spaceOf) ?? png(data, spaceOf);
     if (ready) return file.stream(ready.dictionary, ready.data);
   }
@@ -29,7 +31,7 @@ export function addImage(shared: Pick<Shared, 'file' | 'made' | 'createCanvas'>,
   }
   if (!raster) return undefined;
   filterPixels(raster.data, filters);
-  return addRaster(file, raster);
+  return addRaster(file, raster, archive);
 }
 
 interface Ready {
@@ -77,7 +79,7 @@ function png(data: Uint8Array, spaceOf = (channels: number): PdfValue => (channe
 }
 
 // Colors and alpha are two pictures, the second the mask of the first. PNG has the more compact ways to write both.
-export function addRaster(file: PdfFile, { width, height, data }: Raster): Ref {
+export function addRaster(file: PdfFile, { width, height, data }: Raster, archive?: boolean): Ref {
   const alpha = new Uint8Array(data.length).fill(255);
   let opaque = true;
   for (let at = 0; at < data.length; at += 4) {
@@ -87,7 +89,7 @@ export function addRaster(file: PdfFile, { width, height, data }: Raster): Ref {
   }
   const mask = opaque ? undefined : png(encodePng({ width, height, data: alpha }))!, color = mask && onlyColor(data);
   const picture = png(encodePng(color ? { width: 1, height: 1, data: color } : { width, height, data: data.map((value, i) => (i % 4 === 3 ? 255 : value)) }))!;
-  const more = { Interpolate: true };       // they are only as fine as what is on them needs
+  const more = { Interpolate: archive ? undefined : true }; // they are only as fine as what is on them needs. An archive may not ask for it
   return file.stream({ ...picture.dictionary, ...more, SMask: mask && file.stream({ ...mask.dictionary, ...more }, mask.data) }, picture.data);
 }
 

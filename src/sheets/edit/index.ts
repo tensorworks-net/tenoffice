@@ -10,6 +10,9 @@ export const editWorkbook = <S = unknown>(workbook: Workbook, options: Omit<Edit
 
 export { SharedWorkbook };
 
+// To do what a command says without an editor: `applyAll(workbook, insertLines(workbook, select(0, 'A3'), 'rows').ops)`.
+export { applyAll } from '../../core/document/op.ts';
+
 // ---- cells ----
 
 export { select, type EditContext, type SheetCommand, type SheetSelection } from './selection.ts';

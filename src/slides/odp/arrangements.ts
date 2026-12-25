@@ -46,9 +46,10 @@ const USUAL: readonly Usual[] = [
   { number: 28, type: 'vertTitleAndTx', name: 'Vertical Title, Vertical Text', title: 'vertical_title', contents: [ALL], as: 'vertical_outline' },
   { number: 29, type: 'vertTx', name: 'Title, Vertical Text', contents: [ALL], as: 'vertical_outline' },
 ];
+const TITLE_PLACE = { 'svg:x': '8%', 'svg:y': '5%', 'svg:width': '84%', 'svg:height': '20%' }; // which has to be said, and is not looked at
 const toShare = (value: number): string => `${round(value * 100)}%`;
 const elementOf = ({ number, title, contents = [], as = 'outline' }: Usual): XmlElement => xml(PAGE_LAYOUT, { 'style:name': `AL${number}T0` }, [
-  ...(title === false ? [] : [xml(PLACEHOLDER, { 'presentation:object': title ?? 'title' })]),
+  ...(title === false ? [] : [xml(PLACEHOLDER, { 'presentation:object': title ?? 'title', ...TITLE_PLACE })]),
   ...contents.map(([x, y, width, height]) => xml(PLACEHOLDER, { 'presentation:object': as, 'svg:x': toShare(x), 'svg:y': toShare(y), 'svg:width': toShare(width), 'svg:height': toShare(height) })),
 ]);
 // Every master has the first five: they are what the application offers, whether a slide has them or not.

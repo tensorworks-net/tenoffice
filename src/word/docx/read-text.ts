@@ -255,7 +255,7 @@ export class TextReader {
 
   // `element` says more about the field: a `w:fldSimple`, or the `w:fldChar` that begins one.
   field(instruction: string, props: CharacterProps, element?: XmlElement, result?: () => void): void {
-    this.flow.embed({ type: 'fieldStart', instruction: instruction.trim(), ...(element && fieldState(element)) } as FieldStart, props);
+    this.flow.embed({ type: 'fieldStart', instruction: instruction.trim().replace(/\r\n?|\n/g, '\v'), ...(element && fieldState(element)) } as FieldStart, props);
     result?.();
     this.flow.embed({ type: 'fieldEnd' } as WordEmbed, props);
   }

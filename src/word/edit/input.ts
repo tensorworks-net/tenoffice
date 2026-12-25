@@ -1,0 +1,31 @@
+// What a browser says that somebody wants (core/text/edit/input), as commands on a Word document.
+import type { TextEdit, TextSelection } from '../../core/text/edit/index.ts';
+import type { Input } from '../../core/text/edit/input/index.ts';
+import { parseHex } from '../../core/color.ts';
+import type { WordDocument } from '../model.ts';
+import { clearFormatting, formatParagraphs, formatText, toggleText } from './format.ts';
+import { indentList, toggleList } from './lists.ts';
+import { setLink } from './marks.ts';
+import { backspace, deleteForward, deleteSelection, enter, insertLineBreak } from './text.ts';
+
+// Undefined for what is not a matter of the text: undo and redo are the editor's, what is pasted comes from the event. The end of a line is
+// known to the layout; without it, deleting up to there goes to the end of the paragraph.
+export function doInput(document: WordDocument, selection: TextSelection, input: Input): TextEdit | undefined {
+  switch (input.does) {
+    case 'enter': return enter(document, selection);
+    case 'lineBreak': return insertLineBreak(document, selection);
+    case 'cut': return deleteSelection(document, selection);
+    case 'delete': {
+      if (input.unit === 'selection') return deleteSelection(document, selection);
+      return (input.direction < 0 ? backspace : deleteForward)(document, selection, input.unit === 'line' ? 'paragraph' : input.unit);
+    }
+    case 'toggle': return toggleText(document, selection, input.what);
+    case 'align': return formatParagraphs(document, selection, { align: input.to });
+    case 'list': return toggleList(document, selection, input.kind);
+    case 'indent': return indentList(document, selection, input.direction);
+    case 'clear': return clearFormatting(document, selection);
+    case 'link': return setLink(document, selection, input.value ? { url: input.value } : null);
+    case 'font': return formatText(document, selection, { font: { latin: input.value } });
+    case 'color': case 'highlight': case 'rule': case 'undo': case 'redo': case 'paste': case 'drop': return undefined;
+  }
+}

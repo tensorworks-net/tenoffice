@@ -1,13 +1,14 @@
 // Writes rich text as characters: the counterpart of read-text.ts. What stands in the text gets a character of its own, and
 // is noted down with its position for the tables that the file has for such things.
 import type { CharacterProps, Hyperlink, ParagraphProps } from '../../core/text/properties.ts';
-import { isParagraph, type Embed, type Inline, type RichText } from '../../core/text/text.ts';
+import { isParagraph, type Block, type Embed, type Inline, type RichText } from '../../core/text/text.ts';
 import type { Drawing } from '../../core/drawing/model.ts';
 import { equal } from '../../core/equal.ts';
 import { toLinear } from '../../core/math/linear/write.ts';
 import { equationIn } from '../../core/math/omml.ts';
-import type {
-  BookmarkStart, ClearingBreak, ControlStart, FieldStart, InlineDrawing, MathEmbed, Note, PermissionStart, Ruby, SectionProps, Separator, Table, WordDocument,
+import {
+  sectionOf, type BookmarkStart, type ClearingBreak, type ControlStart, type FieldStart, type InlineDrawing, type MathEmbed, type Note, type PermissionStart, type Ruby, type SectionProps,
+  type Separator, type Table, type WordDocument,
 } from '../model.ts';
 import type { Place as Around } from '../resolve/index.ts';
 import { Bytes } from './bytes.ts';
@@ -22,6 +23,7 @@ import { firstStyle, writeParagraph, type RawParagraph } from './paragraph.ts';
 import { asWritten, sayInTable } from './in-tables.ts';
 import { writeRuby } from './ruby.ts';
 import { Story } from './story.ts';
+import { withShortName } from './write-anchored.ts';
 import { writeTable } from './write-table.ts';
 
 export interface Place {
@@ -156,12 +158,14 @@ export class TextWriter {
   // `depth`: how many tables it is in. `last`: how its last paragraph ends, if it does not as others do. `around`: the cell.
   write(name: StoryName, { blocks }: RichText, depth = 0, last?: () => { readonly mark: string; readonly more: Partial<RawParagraph> }, around?: Around): void {
     const story = this.stories[name], inTable: Partial<RawParagraph> = depth ? { inTable: true, depth } : {};
-    const waiting: Inline[] = [], end = blocks.findLastIndex((block) => isParagraph(block));
+    const waiting: Inline[] = [], end = blocks.findLastIndex((block) => isParagraph(block)), sectionAt = (block: Block | undefined): SectionProps | undefined => (!depth && name === 'main' && isParagraph(block) ? sectionOf(block.props) : undefined);
+    // A text, and a cell, ends with a paragraph, and after the end of a section there is another one.
+    const isUnfinished = end < 0 || blocks.slice(end + 1).some(({ type }) => type === 'table') || sectionAt(blocks[end]) !== undefined;
     blocks.forEach((block, i) => {
       if (isParagraph(block)) {
-        const { props, mark = NONE, content } = around ? sayInTable(this.document, this.#written, block, around) : block, isLast = last !== undefined && i === end && blocks.slice(i + 1).every(({ type }) => type !== 'table');
+        const { props, mark = NONE, content } = around ? sayInTable(this.document, this.#written, block, around) : block, isLast = last !== undefined && i === end && !isUnfinished;
         this.#content(name, [...waiting.splice(0), ...content]);
-        const own = isLast ? last!() : undefined, section = !depth && name === 'main' ? (props as { readonly section?: SectionProps }).section : undefined;
+        const own = isLast ? last!() : undefined, section = sectionAt(block);
         // LibreOffice forgets what a paragraph before a table looks like if its mark is not apart from its text.
         story.put(own?.mark ?? (section ? '\f' : '\r'), this.look(mark), blocks[i + 1]?.type === 'table');
         this.endParagraph(story, props, { ...inTable, ...own?.more });
@@ -172,8 +176,7 @@ export class TextWriter {
       } else waiting.push({ embed: block, props: NONE });
     });
     this.#content(name, waiting.splice(0));
-    // A text, and a cell, ends with a paragraph.
-    if (end < 0 || blocks.slice(end + 1).some(({ type }) => type === 'table')) {
+    if (isUnfinished) {
       const own = last?.();
       story.put(own?.mark ?? '\r');
       this.endParagraph(story, NONE, { ...inTable, ...own?.more });
@@ -242,7 +245,7 @@ export class TextWriter {
       this.#piece(name, code);
       return;
     }
-    const parts = ` ${instruction} `.split(/([\x13-\x15])/);
+    const parts = ` ${withShortName(instruction)} `.split(/([\x13-\x15])/);
     parts.forEach((part, i) => {
       if (part === '\x13') story.beginField(fieldType(parts[i + 1] ?? ''), look);
       else if (part === '\x14') story.separateField(look);

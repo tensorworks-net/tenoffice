@@ -1,6 +1,7 @@
 // The objects a PDF file is made of, and how they are written (ISO 32000-1, chapter 7). Objects that are not streams
 // are packed together in compressed ones, and the table of where everything is is one too, as since PDF 1.5.
 import { concat } from '../../package/bytes.ts';
+import { crc32 } from '../../package/checksum.ts';
 import { zlib } from '../../package/deflate.ts';
 
 // Numbers, booleans, arrays and objects (dictionaries) stand for themselves, strings for text.
@@ -111,6 +112,16 @@ export class PdfFile {
     this.stream({ Type: name('ObjStm'), N: objects.length, First: index.length }, index + body, ref);
   }
 
+  // Twice the same, for the file has not been changed since it was made. Files with the same content have the same.
+  #identity(): PdfValue {
+    let crc = 0;
+    const parts = Array.from({ length: 4 }, () => {
+      for (const part of this.#parts) crc = crc32(part, crc);
+      return crc.toString(16).padStart(8, '0');
+    });
+    return raw(`[<${parts.join('')}> <${parts.join('')}>]`);
+  }
+
   // Everything is in; `trailer` names the catalog and the information.
   finish(trailer: PdfDictionary): Uint8Array<ArrayBuffer> {
     this.#pack();
@@ -125,7 +136,7 @@ export class PdfFile {
       view.setUint32(id * 7 + 1, place.stream ?? place.at);
       view.setUint16(id * 7 + 5, place.stream === undefined ? 0 : place.at);
     }
-    this.stream({ Type: name('XRef'), W: [1, 4, 2], Size: this.#count + 1, ...trailer }, rows, table);
+    this.stream({ Type: name('XRef'), W: [1, 4, 2], Size: this.#count + 1, ID: this.#identity(), ...trailer }, rows, table);
     this.#append(bytes(`startxref\n${start}\n%%EOF\n`));
     return concat(this.#parts);
   }

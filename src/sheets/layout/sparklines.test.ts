@@ -55,6 +55,13 @@ test('charts have the values that are in the cells now, and are the same while t
   expect(live({ cells: { ...input.cells, A3: 7 } }).series[0]!.values!.values).toEqual([1, 7, 3]);
 });
 
+test('hidden rows are left out, but not where the filter of the chart counts the cells', () => {
+  const workbook = workbookOf({ cells: { A2: 1, A3: 2, A4: 3 } }), size = (at: number): number => (at === 2 ? 0 : 10);
+  const live = (one: Chart) => withCells(one, { workbook, sheet: 0, cells: cellsOf(workbook, environment), geometry: () => ({ rows: { size }, columns: { size: () => 10 } }) as never }).series[0]!.values!.values;
+  expect(live(chart)).toEqual([1, 3]);
+  expect(live({ ...chart, hiddenCategories: [2] })).toEqual([1, 2, 3]);
+});
+
 test('names in several columns are groups in groups, also where the file has no values at all', () => {
   const tree: Chart = { ...chart, series: [{ plot: 'p', index: 0, categories: { formula: '_xlchart.v1.0', values: [] }, values: { formula: '_xlchart.v1.1', values: [] } }] };
   const names = [{ name: '_xlchart.v1.0', formula: 'Sheet1!$A$1:$B$3' }, { name: '_xlchart.v1.1', formula: 'Sheet1!$C$1:$C$3' }];

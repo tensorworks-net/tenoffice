@@ -141,7 +141,6 @@ export function setLabels(document: unknown, selection: ChartSelection, change: 
         ownLabel(draft, at, chart, index, point);
         draft.patch([...path, 'points', point], { hidden: undefined, ...orNothing(wanted) });
         if (!SHOWS.some((key) => draft.get([...path, 'points', point, key]))) draft.set([...path, 'points', point, 'showValue'], true);
-        if (!series.labels && !plot.labels) for (const key of SHOWS) draft.set([...path, key], false); // none of the others
         continue;
       }
       if (!series.labels) draft.set(path, inherited ?? looking(chart, { font: { ...SMALL, color: gray(0.75) } }));

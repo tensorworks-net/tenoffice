@@ -11,7 +11,7 @@ import { sectionOf, type WordDocument } from '../model.ts';
 import { withFirstSection } from '../sections.ts';
 import type { FieldFacts, Row } from './context.ts';
 import { namesIn } from './instruction.ts';
-import { length, surveyOf, type FieldPlace } from './survey.ts';
+import { surveyOf, type FieldPlace } from './survey.ts';
 import { runFields } from './update.ts';
 
 // `ask` is for ASK and FILLIN. Without it the answer is what they suggest.
@@ -57,7 +57,7 @@ function splicesFor(document: WordDocument, variables: ReadonlySet<string>, keep
     const { path, text, paragraph: { content, props }, start } = place, offsets = cut.get(text);
     if (!offsets || !content.length || sectionOf(props) || !isParagraph(text.blocks[locate(text, start).index + 1])) continue;
     let at = start;
-    if (content.every((inline) => { const isCut = offsets.has(at); at += inlineLength(inline); return isCut; })) splices.add(path, { at: start, delete: length(place) + 1 });
+    if (content.every((inline) => { const isCut = offsets.has(at); at += inlineLength(inline); return isCut; })) splices.add(path, { at: start, delete: place.end + 1 - start });
   }
   return splices;
 }

@@ -52,7 +52,8 @@ export class HeaderPictureWriter {
   readonly #pictures: ArtPictureStore;
   #isUsed = false;
 
-  constructor(media: Readonly<Record<string, Media>>) { this.#pictures = new ArtPictureStore(media); }
+  // `lost` is told of pictures that the format does not have.
+  constructor(media: Readonly<Record<string, Media>>, lost: () => void) { this.#pictures = new ArtPictureStore(media, lost); }
 
   writeSheet(records: RecordWriter, pictures: Pictures): void {
     const drawings = Object.entries(pictures).map(([name, { media, width, height }]): Picture => ({

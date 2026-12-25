@@ -18,6 +18,7 @@ const LOSSES = {
   formats: 'Looks of cells beyond the 4,000 different ones that this format has room for',
   styles: 'Named styles beyond those 4,000 looks',
   background: 'Pictures behind a sheet of a kind that this format does not have',
+  pictures: 'Pictures of a kind that this format does not have',
   charts: 'Charts of kinds that are newer than this format, written as simpler ones',
   sparklines: 'Groups of sparklines, which this format does not have',
   slicers: 'Slicers, which this format does not have',

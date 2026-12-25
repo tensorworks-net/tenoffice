@@ -6,7 +6,7 @@ import { DocumentError } from '../../../core/error.ts';
 import { isCfb, readCfb, readStream, type CfbStorage } from '../../../core/package/cfb.ts';
 import { openWorkbook, readEncryptedSummary, type Rc4Cipher } from '../../../core/package/crypto/binary.ts';
 import type { CalculationSettings, CellValue, Sheet, Workbook } from '../../model.ts';
-import { noteCellFonts, withFonts } from '../../fonts.ts';
+import { cellFontsOf, noteCellFonts, withFonts } from '../../fonts.ts';
 import { HeaderPictureReader } from '../header-pictures.ts';
 import { FORMAT } from '../kept.ts';
 import { HIDDEN_PROPERTIES } from '../names.ts';
@@ -254,9 +254,10 @@ class WorkbookReader {
     const { styles: own, palette, tableStyles, defaultTableStyle } = this.#styles.finish();
     const styles = Object.assign({}, ...this.#others.map((one) => one.finish().styles), own) as Workbook['styles'];
     const names = this.#links.names(sheets), { externals } = this.#links;
+    const fonts = [this.#styles, ...this.#others].flatMap((one) => one.fonts.map((font) => ({ font })));
     return {
       kind: 'sheets', sheets, names, styles, theme: this.#theme ?? readThemeRecord(undefined), calculation: this.#calculation,
-      ...withFonts(noteCellFonts({}, [this.#styles, ...this.#others].flatMap(({ fonts }) => fonts))), media: this.#pictures.media,
+      ...withFonts(noteCellFonts({}, cellFontsOf(fonts, styles))), media: this.#pictures.media,
       ...(palette && { palette }), ...(tableStyles && { tableStyles }), ...(defaultTableStyle && { defaultTableStyle }),
       ...(externals.length && { externals }),
       ...(active > 0 && { activeSheet: active }), ...(Object.keys(pivotCaches).length && { pivotCaches }),

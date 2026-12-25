@@ -1,10 +1,12 @@
 // Text in PDF: which fonts go into the file, and the operators that show it (ISO 32000-1, chapter 9). With fonts from
 // files the glyphs are placed as shaping has placed them; without, one of the fonts that all readers have stands in.
 import type { FontFace, Fonts, GlyphRun } from '../../fonts/fonts.ts';
+import { transformPath } from '../../drawing/geometry/path.ts';
 import type { TextItem } from '../scene.ts';
 import type { Content } from './content.ts';
 import { EmbeddedFont, hex } from './embedded-font.ts';
 import { name, number, numbers, type PdfFile, type Ref, textString } from './file.ts';
+import { pathOperators } from './paint.ts';
 import { standardFont } from './standard-fonts.ts';
 
 export type TextMode = 0 | 1 | 2 | 3;      // fill, stroke, both, or there but not seen
@@ -16,12 +18,16 @@ const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
 export class PdfFonts {
   readonly source: Fonts | undefined;
   readonly #file: PdfFile;
+  readonly #isArchive: boolean;
   readonly #standard = new Map<string, Ref>();
   readonly #embedded = new Map<FontFace, EmbeddedFont>();
 
-  constructor(file: PdfFile, source: Fonts | undefined) {
+  // In an archive no font may be used that is not in the file, but for text that is not seen.
+  constructor(file: PdfFile, source: Fonts | undefined, isArchive = false) {
+    if (isArchive && !source?.shape) throw new Error('PDF/A has its fonts in it: `fonts` has to be of font files');
     this.#file = file;
     this.source = source;
+    this.#isArchive = isArchive;
   }
 
   // Prepares a text to be shown, perhaps more than once.
@@ -29,7 +35,10 @@ export class PdfFonts {
     const { text, font, rtl, features = [], language, spacing } = item;
     // Letters with space between them are not joined to one.
     const runs = this.source?.shape?.(text, font, { rtl, language, features: spacing ? [...features, '-liga', '-clig'] : features }) ?? [];
-    if (!runs.length || runs.some(({ face }) => !face.measures.embeddable)) return { show: (content, mode) => this.#showStandard(content, item, mode) };
+    if (!runs.length) return { show: (content, mode) => this.#showStandard(content, item, mode) };
+    // Nor may an archive show the box that stands for a character the font has not got.
+    const isForbidden = runs.some(({ face, glyphs }) => !face.measures.embeddable || (this.#isArchive && glyphs.some(({ glyph }) => !glyph)));
+    if (isForbidden) return { show: (content, mode) => { showOutlines(content, item, mode, runs); this.#showStandard(content, item, 3); } };
     const placed = runs.map((run) => ({ run, font: this.#embed(run.face) }));
     return {
       isPicture: placed.some(({ run, font }) => font.inColor && run.glyphs.some(({ glyph, code }) => code > 32 && !run.face.outline(glyph).length)),
@@ -70,6 +79,22 @@ export interface ShownText {
   show(content: Content, mode: TextMode): void;
 }
 
+// The letters of a font that may not be put into files, as paths.
+function showOutlines(content: Content, { x, y, font: { size }, width }: TextItem, mode: TextMode, runs: readonly GlyphRun[]): void {
+  if (mode === 3) return;
+  const natural = runs.reduce((sum, { face, glyphs }) => sum + glyphs.reduce((sum, { advance }) => sum + advance, 0) / face.measures.unitsPerEm, 0) * size;
+  const stretch = stretchTo(width, natural), operator = ['f', 'S', 'B'][mode]!;
+  let pen = x;
+  for (const { face, glyphs, slanted } of runs) {
+    const scale = size / face.measures.unitsPerEm;
+    for (const glyph of glyphs) {
+      const across = scale * stretch, path = transformPath(face.outline(glyph.glyph), [across, 0, slanted ? SLANT * scale : 0, -scale, pen + glyph.x * across, y - glyph.y * scale]);
+      if (path.length) content.add(`${pathOperators(path)} ${operator}`);
+      pen += glyph.advance * across;
+    }
+  }
+}
+
 interface PlacedRun { readonly run: GlyphRun; readonly font: EmbeddedFont }
 
 const stretchTo = (width: number, natural: number): number => (natural > 0 && width > 0 ? width / natural : 1);
@@ -81,7 +106,7 @@ function setText(content: Content, font: Ref, size: number, mode: TextMode, spac
   content.set('word spacing', `${number(wordSpacing)} Tw`);
 }
 
-function showRuns(content: Content, { x, y, text, font: { size }, width, rtl = false, scale = 1, spacing = 0, wordSpacing = 0 }: TextItem, mode: TextMode, placed: readonly PlacedRun[]): void {
+function showRuns(content: Content, { x, y, text, means, font: { size }, width, rtl = false, scale = 1, spacing = 0, wordSpacing = 0 }: TextItem, mode: TextMode, placed: readonly PlacedRun[]): void {
   // Accents stay with their letters when these are spaced.
   const letterStarts = spacing ? new Set(Array.from(graphemes.segment(text), ({ index }) => index)) : undefined;
   const runs = placed.map((place) => ({ ...place, groups: groupsOf(place.run, rtl, letterStarts) }));
@@ -91,7 +116,7 @@ function showRuns(content: Content, { x, y, text, font: { size }, width, rtl = f
   const extra = (letters: string) => ((spacing + (letters === ' ' || letters === '\u00a0' ? wordSpacing : 0)) / scale / size) * 1000;
   const lines = runs.map(({ run, font, groups }) => new Line(run, font, size, rtl, groups.map(({ start, glyphs }) => {
     const letters = text.slice(start, ends.get(start));
-    return { letters, glyphs, extra: extra(letters) };
+    return { letters: means ?? letters, glyphs, extra: extra(letters) };
   })));
   const stretch = stretchTo(width, (lines.reduce((sum, { width }) => sum + width, 0) * size) / 1000);
   let pen = x;

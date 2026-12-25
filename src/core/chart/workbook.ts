@@ -3,7 +3,7 @@
 // done once, however many people changed however much.
 import { get, update, type Path } from '../document/op.ts';
 import { equal } from '../equal.ts';
-import type { Chart, ChartData, DataValue } from './model.ts';
+import type { Chart, ChartData, DataValue, Series } from './model.ts';
 import { mainsOf, nameOfSeries } from './table.ts';
 import { areaOf, formulaOf, WorkbookFile, type Area, type Sheet } from './workbook-cells.ts';
 
@@ -201,4 +201,23 @@ class Grid {
     const columns = Math.max(area.columns, box.line + box.lines - area.column);
     return { ...area, columns, rows: Math.max(area.rows, box.length) };
   }
+}
+
+// ---- hidden categories ----
+
+// A file has the values of those categories only that its filter shows. The others are in the workbook.
+export function withHidden(chart: Chart, workbook: Uint8Array | undefined): Chart {
+  const { hiddenCategories } = chart, file = hiddenCategories && workbook ? WorkbookFile.open(workbook) : undefined;
+  if (!hiddenCategories || !file || file.isNew) return chart;
+  const hidden = new Set(hiddenCategories);
+  const filled = (data: ChartData): ChartData => {
+    const area = areaOf(data.formula), sheet = area && file.sheet(area.sheet), { values, levels = [] } = data;
+    if (!area || !sheet) return data;
+    const isAcross = area.rows !== values.length, cell = (line: number, at: number): DataValue => (isAcross ? sheet.get(area.row + line, area.column + at) : sheet.get(area.row + at, area.column + line));
+    // Groups are named at the first member that is shown, which is another one once all are: so their names are read anew.
+    const names = levels.map((own, i) => own.map((_, at) => cell(levels.length - 1 - i, at)));
+    return { ...data, values: values.map((value, at) => (value === null && hidden.has(at) ? cell(levels.length, at) : value)), ...(levels.length && { levels: names }) };
+  };
+  const series = chart.series.map(({ categories, values, sizes, ...rest }): Series => ({ ...rest, ...(categories && { categories: filled(categories) }), ...(values && { values: filled(values) }), ...(sizes && { sizes: filled(sizes) }) }));
+  return { ...chart, series };
 }

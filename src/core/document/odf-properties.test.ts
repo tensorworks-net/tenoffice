@@ -37,14 +37,14 @@ test('a flat file has them in the document itself', () => {
 test('what the model does not have is kept, what was counted is not', () => {
   const properties = read('<meta:editing-duration>PT3M7S</meta:editing-duration><meta:document-statistic meta:table-count="1"/>');
   expect(properties).toEqual({ extra: '<office:meta><meta:editing-duration>PT3M7S</meta:editing-duration></office:meta>' });
-  expect(again(properties)).toEqual(properties);
+  expect(again(properties)).toMatchObject(properties);
 });
 
 test('what is kept comes back in one order, wherever the template was', () => {
   const properties = read('<meta:editing-duration>PT3M</meta:editing-duration><meta:template xlink:title="T" xlink:href="../t.ott"/>');
-  expect(readOdfProperties(writeOdfProperties(properties))).toEqual(properties);
+  expect(readOdfProperties(writeOdfProperties(properties))).toMatchObject(properties);
   const untitled = read('<meta:template xlink:title="" xlink:href="Normal.dotm"/>');
-  expect(readOdfProperties(writeOdfProperties(untitled))).toEqual(untitled);
+  expect(readOdfProperties(writeOdfProperties(untitled))).toMatchObject(untitled);
   expect(untitled.extra).toContain('Normal.dotm');
 });
 

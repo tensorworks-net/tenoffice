@@ -7,14 +7,15 @@ import type { Note, Table } from '../model.ts';
 import { formatNumber, resolveParagraph } from '../resolve/index.ts';
 import { authoritiesOf } from './authorities.ts';
 import { bibliographyOf, citationOf } from './bibliography/index.ts';
-import { contentsOf, indexOf } from './contents.ts';
+import { contentsOf } from './contents.ts';
 import { isSequence, pageNumber, styleNamed, type Here, type PageOfField } from './context.ts';
 import { evaluate as evaluateFormula, FormulaError, type FormulaContext, type Outcome } from './formula.ts';
 import { parseInstruction, type Comparison, type Instruction, type Operand } from './instruction.ts';
 import { CONTEXTS, paragraphNumber } from './numbers.ts';
 import { addressOf, greetingOf, rowOf, valueOf } from './rows.ts';
 import { dateIn, format, parseNumber, plain, shortDate, type Locale, type Moment, type Value } from './pictures.ts';
-import { copyOf, isBefore, length, textBetween, type BookmarkPlace, type ParagraphPlace, type Survey } from './survey.ts';
+import { indexOf } from './terms.ts';
+import { copyOf, isBefore, textBetween, type BookmarkPlace, type ParagraphPlace, type Survey } from './survey.ts';
 
 export type Result = string | readonly Insertion[];
 type Answer = Value | readonly Insertion[] | undefined;
@@ -257,7 +258,7 @@ function styleReference({ arguments: [name = ''], switches }: Instruction, here:
   const texts = survey.paragraphs.filter(({ part }) => part === 'body'), at = (paragraph: ParagraphPlace): string | undefined => {
     if (id === undefined) return undefined;
     const { props, content } = paragraph.paragraph;
-    if (document.styles[id]!.type === 'paragraph') return resolveParagraph(document, props).style === id ? textBetween(paragraph.text, paragraph.start, paragraph.start + length(paragraph)).trim() : undefined;
+    if (document.styles[id]!.type === 'paragraph') return resolveParagraph(document, props).style === id ? textBetween(paragraph.text, paragraph.start, paragraph.end).trim() : undefined;
     return content.filter(({ text, props: own }) => text !== undefined && own.style === id).map(({ text }) => text).join('') || undefined;
   };
   const found = texts.findLast((paragraph) => paragraph.order < from.order && at(paragraph)) ?? texts.find((paragraph) => paragraph.order > from.order && at(paragraph));

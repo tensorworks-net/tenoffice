@@ -3,6 +3,12 @@
 //
 //   const editor = editDocument(await read(data)), { ops, selection } = typeText(editor.document, select(path, 0), 'Hello');
 //   editor.apply(ops, { selection });
+//
+// This is what there has to be for writing: text and its looks, styles, lists, links, comments, notes, the clipboard, tracked
+// changes. What one opens a menu for is loaded when somebody does, from entry points of their own:
+//   word/edit/tables      tables, and sorting                  word/edit/pages      sections, headers, watermarks, covers
+//   word/edit/objects     pictures, shapes, equations, forms   word/edit/document   outline, statistics, properties, joining
+//   word/edit/fields      fields, captions, contents, index    word/edit/compare    two documents
 import { applyAll } from '../../core/document/op.ts';
 import { Editor, type EditorOptions } from '../../core/edit/editor.ts';
 import type { TextSelection } from '../../core/text/edit/index.ts';
@@ -18,37 +24,17 @@ export * from './cells.ts';
 export * from './check.ts';
 export * from './clipboard/copy.ts';
 export * from './clipboard/exchange.ts';
-export { asFragment, paste, pasteRows, type PasteMode } from './clipboard/paste.ts';
+export { asFragment, paste, type PasteMode } from './clipboard/paste.ts';
 export * from './comments.ts';
-export { compareDocuments, type CompareOptions, type Comparison } from './compare/index.ts';
-export * from './controls.ts';
-export { coverPage, hasCover, setCoverPage } from './cover.ts';
-export * from './drawings.ts';
-export * from './effects.ts';
-export * from './equations.ts';
-export * from './fields.ts';
 export * from './format.ts';
 export * from './input-rules.ts';
 export * from './keys.ts';
-export { joinDocuments } from './join.ts';
 export * from './lists.ts';
 export * from './marks.ts';
 export * from './move.ts';
 export * from './notes.ts';
-export * from './outline.ts';
-export * from './properties.ts';
-export * from './references.ts';
 export * from './revisions.ts';
-export * from './sections.ts';
-export * from './sort.ts';
-export * from './statistics.ts';
 export * from './styles.ts';
-export * from './tables/insert.ts';
-export { joinTables } from './tables/join.ts';
-export * from './tables/look.ts';
-export * from './tables/merge.ts';
-export * from './tables/rows.ts';
-export * from './tables/shift.ts';
 export * from './text.ts';
 export { revisionBy, tracked } from './track.ts';
 export { insertEmbed, insertFragment } from './whole.ts';

@@ -220,12 +220,14 @@ function writeGroup(group: Group, target: OdfTarget, place: Place): XmlElement {
     if (drawing.type === 'group' && drawing.fill?.type === 'group') return { ...drawing, ...(group.fill && { fill: group.fill }) };
     return drawing.type === 'shape' && drawing.fill?.type === 'group' ? { ...drawing, fill: group.fill ?? NOTHING } : drawing;
   };
+  // Its parts are on the layer, and not the group.
+  const { 'draw:layer': layer, ...attributes } = place.attributes ?? {}, inside: Place = { ...(place.parent && { parent: place.parent }), ...(layer && { attributes: { 'draw:layer': layer } }) };
   const children = group.children.map((child) => {
     const frame = child.frame && frameInParent(child.frame, group);
-    return writeDrawing(filled(frame ? { ...child, frame: { ...frame, x: round(frame.x), y: round(frame.y), width: round(frame.width), height: round(frame.height), ...(frame.rotation && { rotation: round(frame.rotation, 3) }) } } : child), target, place.parent ? { parent: place.parent } : {});
+    return writeDrawing(filled(frame ? { ...child, frame: { ...frame, x: round(frame.x), y: round(frame.y), width: round(frame.width), height: round(frame.height), ...(frame.rotation && { rotation: round(frame.rotation, 3) }) } } : child), target, inside);
   });
   const style = Object.keys(place.style ?? {}).length || group.decorative || group.locks?.length ? styleOf(group, target, place, {}) : {};
-  return xml('draw:g', { ...style, ...commonAttributes(group, target, place) }, about(group), eventsOf(group.link, target), children);
+  return xml('draw:g', { ...style, ...commonAttributes(group, target, { ...place, attributes }) }, about(group), eventsOf(group.link, target), children);
 }
 
 // ---- pictures ----

@@ -29,7 +29,7 @@ const { values, positionals: names } = parseArgs({ allowPositionals: true, optio
   app: { type: 'string', default: 'slides' }, every: { type: 'string', default: '1' }, width: { type: 'string', default: '300' }, worst: { type: 'string', default: '48' }, out: { type: 'string', default: '../tmp/thumbnails.jpg' },
 } });
 const root = join(homedir(), 'tenoffice/corpus'), width = Number(values.width), GAP = 4, LABEL = 14, SHARP = 2, PER_SHEET = 24;
-const fonts = labFonts({ likeOffice: true, lineMeasures: 'windows' }); // these pictures have Office's lines, not LibreOffice's
+const fonts = labFonts({ likeOffice: true, lineMeasures: 'windows', substitutes: {} }); // these pictures have Office's lines and fonts, not LibreOffice's
 
 type Drawable = ReturnType<typeof canvas>['canvas'];
 interface Pair {

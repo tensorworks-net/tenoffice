@@ -9,8 +9,9 @@ import { inlineLength, isEmpty, isParagraph, textLength, type RichText } from '.
 import type { Delta } from '../../text/delta.ts';
 import type { Color } from '../../color.ts';
 import type { Rect } from '../../paint/scene.ts';
-import { lineOf, seriesColor } from '../create.ts';
-import type { Chart, ChartShape, ChartTitle, ManualLayout, Marker, Plot, Series } from '../model.ts';
+import { gray, lineOf, seriesColor, SMALL } from '../create.ts';
+import { isNewer } from '../paint/newer.ts';
+import type { Chart, ChartShape, ChartTitle, DataLabels, ManualLayout, Marker, Plot, Series } from '../model.ts';
 import { colorOf, recolored } from './colors.ts';
 import { onChart, orNothing, touched, type Change, type ChartPart, type ChartSelection } from './context.ts';
 import { pathOf } from './elements.ts';
@@ -148,12 +149,15 @@ export function dropFromPoints(draft: Draft<unknown>, points: Path, change: Part
 const takesMarker = (chart: Chart, series: number): boolean => { const plot = plotOf(chart, chart.series[series]); return plot !== undefined && isLined(plot); };
 
 // The label of a point shows what those of its series show, until it is told to show something else.
+const NONE_SHOWN = { showValue: false, showCategory: false, showSeries: false, showPercent: false, showSize: false, showLegendKey: false } satisfies DataLabels;
 const SHOWN = ['showValue', 'showCategory', 'showSeries', 'showPercent', 'showSize', 'showLegendKey', 'showRange', 'separator', 'position', 'format', 'formatLinked'] as const;
 export function ownLabel(draft: Draft<unknown>, at: Path, chart: Chart, series: number, point: number): void {
   const own = chart.series[series], all = own?.labels ?? plotOf(chart, own)?.labels;
   if (!own || own.labels?.points?.[point]) return;
-  if (!own.labels && all) draft.set([...at, 'series', series, 'labels'], all);
+  // Without labels, this is the only one: what is not said to be hidden, Office would show.
+  if (!own.labels) draft.set([...at, 'series', series, 'labels'], all ?? { ...NONE_SHOWN, ...(!chart.plots.some(isNewer) && { font: { ...SMALL, color: gray(0.75) } }) });
   draft.set([...at, 'series', series, 'labels', 'points', point], Object.fromEntries(SHOWN.flatMap((key) => (all?.[key] === undefined ? [] : [[key, all[key]]]))));
+  if (!all) draft.set([...at, 'series', series, 'labels', 'points', point, 'showValue'], true);
 }
 
 // One color for a series or point: of its bars, or of its line and markers. All that is lighter or darker in it goes along.

@@ -45,7 +45,10 @@ const SAMPLES: Readonly<Partial<Record<ChartKind, ChartSource>>> = {
 };
 
 // A chart with a table of its own, for slides and texts. Without data it has something to show, to be typed over.
-export const newChart = (kind: ChartKind, source: ChartSource = SAMPLES[kind] ?? SAMPLE, options: CreateOptions = {}): Chart => ({ ...createChart(kind, source, options), workbook: { edited: true } });
+export function newChart(kind: ChartKind, source?: ChartSource, options: CreateOptions = {}): Chart {
+  const made: Chart = { ...createChart(kind, source ?? SAMPLES[kind] ?? SAMPLE, options), workbook: { edited: true } };
+  return source || kind !== 'waterfall' ? made : { ...made, series: made.series.map((one) => ({ ...one, subtotals: [5] })) }; // it ends with what there is then
+}
 
 // ---- cells ----
 

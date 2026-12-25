@@ -34,7 +34,8 @@ const note = (problem: string, example: string): void => {
 process.on('SIGTERM', () => { report(); process.exit(1); }); // from `timeout`: what there is so far
 
 // Parts may go to other names, and those that were kept may lead to others, by other ids of relationships. In kept XML
-// namespaces may be declared elsewhere. Bookmarks and drawings get numbers of their own where two have the same one.
+// namespaces may be declared elsewhere. Bookmarks and drawings get numbers of their own where two have the same one, and
+// characters that no XML may hold are gone.
 const comparable = ({ media, kept: _, ...document }: WordDocument): unknown => plain({
   ...document, media: Object.fromEntries(Object.entries(media).map(([id, { name: _name, relationships: _relationships, data, ...medium }]) => [id, { ...medium, data: medium.type.endsWith('xml') ? withoutIds(data) : data }])),
 });
@@ -42,7 +43,8 @@ const withoutIds = (data: Uint8Array): string => new TextDecoder().decode(data).
 function plain(value: unknown, key = ''): unknown {
   if (typeof value === 'string') {
     if (key === 'math') return value.split('<').sort().join('<'); // whose order is made to be that of the schema
-    return value === '1970-01-01T00:00:00Z' ? undefined : value.includes('xmlns') ? value.replace(/ xmlns(:\w+)?="[^"]*"/g, '') : value; // where there has to be some date
+    return value === '1970-01-01T00:00:00Z' ? undefined  // where there has to be some date
+      : value.replace(/ xmlns(:\w+)?="[^"]*"/g, '').replace(/(?<=\|)(\/[^"|]*)?\/media\//g, '/media/').replace(/[\0-\x08]/g, '');
   }
   if (typeof value === 'number') return Math.round(value * 1e4) / 1e4;
   if (typeof value !== 'object' || value === null || ArrayBuffer.isView(value)) return value;

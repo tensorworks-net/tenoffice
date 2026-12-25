@@ -90,6 +90,10 @@ describe('painting', () => {
 
   test('text goes on its baseline',
     () => expect(paint([t('one')])).toMatchObject([{ type: 'text', text: 'one', x: 10, y: 28, width: 15 }]));
+  test('letters that lie on one another are as wide as ever', () => {
+    expect(paint([t('ab', { spacing: -400 }), t('c')])).toMatchObject([{ text: 'a', x: 10, width: 5 }, { text: 'b', x: 10, width: 5 }, { text: 'c', x: 10, width: 5 }]);
+    expect(paint([t('ab', { spacing: -400 })])[0]).not.toHaveProperty('spacing');
+  });
   test('an underline goes on through runs of the same style', () => {
     const lines = of(paint([t('one ', { underline: { style: 'single' } }), t('two', { underline: { style: 'single' }, bold: true }),
       t(' x')]), 'path');

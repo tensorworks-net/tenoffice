@@ -25,11 +25,15 @@ const COUNT = 240, ACROSS = 20, SIZE = 24, READERS: Readonly<Record<string, (pdf
 };
 const [only = ''] = process.argv.slice(2), directory = join(homedir(), 'tenoffice/tmp/text/drawn');
 
-// Characters from all over the font, always the same ones.
+// Characters from all over the font, always the same ones. Each has a glyph of its own: where two share one, the PDF has
+// it twice under two numbers, which the whole font does not.
 function sample(font: FontFile): string[] {
-  const all: string[] = [];
+  const all: string[] = [], seen = new Set<number>();
   for (let code = 0x21; code < 0x30000; code++) {
-    if (font.glyph(code) > 0 && (code < 0xd800 || code > 0xf8ff)) all.push(String.fromCodePoint(code));
+    const glyph = font.glyph(code);
+    if (!glyph || seen.has(glyph) || (code >= 0xd800 && code <= 0xf8ff)) continue;
+    seen.add(glyph);
+    all.push(String.fromCodePoint(code));
   }
   return all.length <= COUNT ? all : Array.from({ length: COUNT }, (_, i) => all[Math.floor((i * all.length) / COUNT)]!);
 }

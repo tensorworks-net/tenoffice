@@ -92,6 +92,23 @@ describe('a body', () => {
   });
 });
 
+describe('a body from an old file', () => {
+  const old = placed('legacyObliqueTopRight', body('extrusionH="508000" prstMaterial="legacyMatte"'), 'rig="legacyHarsh3" dir="b"');
+
+  test('has a face in its own color, sides that are all as dark, and no line', () => {
+    const [one, other, face, ...more] = colors(paint(old, RED)) as number[][];
+    expect(face!.every((value, i) => Math.abs(value - BLUE[i]!) <= 3), String(face)).toBe(true);
+    expect([one, more]).toEqual([other, []]);
+    expect(one![0]! / 255).toBeCloseTo(0.6, 1);              // the line gives them its color though it is not drawn
+  });
+
+  test('is seen from ten inches away in perspective', () => {
+    const { at } = viewOf(depthOf('<a:scene3d><a:camera prst="legacyPerspectiveFront"><a:rot lat="0" lon="18000000" rev="0"/></a:camera><a:lightRig rig="legacyFlat3" dir="b"/></a:scene3d>')!, box);
+    const [nearer, farther] = [0, 100].map((x) => at(x, 100, 0)[1] - at(x, 0, 0)[1]).sort((a, b) => b - a) as [number, number], away = 9e6 / 12700, side = 50 * Math.sin(Math.PI / 3);
+    expect([nearer, farther].map(Math.round)).toEqual([(100 * away) / (away - side), (100 * away) / (away + side)].map(Math.round));
+  });
+});
+
 describe('a beveled edge', () => {
   const edges = (props: Partial<Shape>, bevel = '<a:bevelT w="127000" h="127000"/>') => paths(paint(placed('orthographicFront', body('', bevel)), props)).filter(({ fill }) => fill?.type === 'linear');
 

@@ -22,6 +22,7 @@ export interface TextPlace {
 export interface ParagraphPlace extends TextPlace {
   readonly paragraph: Paragraph;
   readonly start: number;                  // its offset in the text
+  readonly end: number;                    // that of its mark
   readonly order: number;                  // of all paragraphs. One within another, as in a text box, comes after it
   readonly section: number;                // counted from 1
   readonly label?: Label;
@@ -82,7 +83,7 @@ class Walk {
         continue;
       }
       const label = labels?.paragraphs.get(index);
-      const here: ParagraphPlace = { path, text, part, ...(cell && { cell }), paragraph: block, start, order: this.survey.paragraphs.length, section: this.#section, ...(label && { label }) };
+      const here: ParagraphPlace = { path, text, part, ...(cell && { cell }), paragraph: block, start, end: starts[index + 1]! - (block.open ? 0 : 1), order: this.survey.paragraphs.length, section: this.#section, ...(label && { label }) };
       this.survey.paragraphs.push(here);
       byBlock.set(index, here);
       let offset = start;
@@ -196,9 +197,6 @@ export function copyOf(text: RichText, from: number, to: number): Insertion[] {
   });
 }
 const COPIED: ReadonlySet<string> = new Set(['table', 'drawing', 'math', 'ruby', 'positionedTab', 'clearingBreak']);
-
-// Without its mark.
-export const length = ({ paragraph, start, text }: ParagraphPlace): number => blockStarts(text)[text.blocks.indexOf(paragraph) + 1]! - start - (paragraph.open ? 0 : 1);
 
 export const isBefore = (a: { readonly at: ParagraphPlace }, offsetA: number, b: { readonly at: ParagraphPlace }, offsetB: number): boolean =>
   a.at.order < b.at.order || (a.at.order === b.at.order && offsetA < offsetB);

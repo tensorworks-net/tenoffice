@@ -49,9 +49,9 @@ test('a photo is shown as it is stored, whichever way the camera was held', asyn
   expect(images.get('a')?.media.data).toEqual(Uint8Array.of(...start, ...end));
 });
 
-test('the colors of a picture are taken as they are stored, whatever screen they were made for', async () => { // its reds came out pink
+test('the profile of a picture stays, but not what else it says about a screen', async () => { // its reds came out pink
   const chunk = (type: string, ...body: number[]): number[] => [0, 0, 0, body.length, ...Buffer.from(type), ...body, 0, 0, 0, 0];
-  const start = [0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10, ...chunk('IHDR', 0, 0, 0, 1)], end = [...chunk('IDAT', 7), ...chunk('gAMA', 9)];
+  const start = [0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10, ...chunk('IHDR', 0, 0, 0, 1), ...chunk('iCCP', 80, 0, 0, 1)], end = [...chunk('IDAT', 7), ...chunk('gAMA', 9)];
   const png = Uint8Array.of(...start, ...chunk('gAMA', 0, 0, 0xd9, 3), ...chunk('cHRM', 1), ...end);
   const images = await loadImages({ a: { type: 'image/png', data: png } }, ['a'], { decode: async ({ length }) => ({ width: length, height: 1 }) as ImageBitmap });
   expect(images.get('a')?.media.data).toEqual(Uint8Array.of(...start, ...end));

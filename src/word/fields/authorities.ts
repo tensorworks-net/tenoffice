@@ -1,6 +1,6 @@
 // Tables of authorities (§17.16.5.67): the cases and statutes that a legal text cites, with the pages it does so on.
 import { insertion, type Insertion } from '../../core/text/edit/pieces.ts';
-import { columnWidth, entryFields, isInside, pagesOf, referenceOf, styleFor, tabs, type Reference } from './contents.ts';
+import { columnWidth, entryFields, isInside, pagesOf, referenceOf, styleFor, tabs, type Reference } from './entries.ts';
 import type { Here } from './context.ts';
 import type { Instruction } from './instruction.ts';
 

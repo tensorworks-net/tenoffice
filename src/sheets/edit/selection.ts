@@ -32,8 +32,9 @@ export interface EditContext {
   readonly now?: Date;                     // absent: that of the computer
 }
 
-export function select(sheet: number, ranges: CellRange | readonly CellRange[], active?: Place): SheetSelection {
-  const all = Array.isArray(ranges) ? ranges as readonly CellRange[] : [ranges as CellRange];
+export function select(sheet: number, ranges: string | CellRange | readonly CellRange[], active?: Place): SheetSelection {
+  const all = typeof ranges === 'string' ? parseRanges(ranges) : 'top' in ranges ? [ranges] : ranges;
+  if (!all.length) throw new RangeError(`No cells: '${String(ranges)}'`);
   const { row, column } = active ?? { row: all[0]!.top, column: all[0]!.left };
   return { path: ['sheets', sheet], ranges: rangesName(all), active: cellName(row, column) };
 }

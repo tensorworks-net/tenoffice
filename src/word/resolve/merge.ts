@@ -1,6 +1,6 @@
 // Putting one level of formatting over another. What an upper level says replaces what is below it, property by property,
 // but for those that are made of parts: fonts, tabs, borders of a table.
-import type { CharacterProps, FontNames, ParagraphProps, TabStop } from '../../core/text/properties.ts';
+import type { CharacterProps, ParagraphProps, TabStop } from '../../core/text/properties.ts';
 import { isEmpty } from '../../core/text/text.ts';
 import type { CellProps, RowProps, TableProps } from '../model.ts';
 
@@ -9,11 +9,8 @@ const NONE = Object.freeze({});
 export function mergeCharacter(below: CharacterProps, above: CharacterProps | undefined): CharacterProps {
   if (!above || isEmpty(above)) return below;
   if (isEmpty(below)) return above;
-  return { ...below, ...above, ...(below.font && above.font && { font: mergeFonts(below.font, above.font) }) };
+  return { ...below, ...above, ...(below.font && above.font && { font: { ...below.font, ...above.font } }) };
 }
-
-// A font for the letters beyond ASCII goes with the one for ASCII, unless it is given itself.
-const mergeFonts = (below: FontNames, above: FontNames): FontNames => ({ ...below, ...above });
 
 // The properties that are switched, not set, by styles (§17.7.3): bold from a character style in a paragraph whose style is
 // bold makes it regular. `initial` is what the document's defaults say.

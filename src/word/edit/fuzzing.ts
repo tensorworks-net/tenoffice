@@ -4,8 +4,15 @@ import { pick, type Dice } from '../../../test/dice.ts';
 import { caret, isCaret, mapSelection, select, textsIn, type TextEdit, type TextSelection } from '../../core/text/edit/index.ts';
 import { embedded, paragraph, richText, run, textLength, type Block, type Embed } from '../../core/text/text.ts';
 import type { ControlStart, FieldStart, Note, WordDocument } from '../model.ts';
-import * as edit from './index.ts';
+import * as whole from './document/index.ts';
+import * as fields from './fields/index.ts';
+import * as writing from './index.ts';
+import * as objects from './objects/index.ts';
+import * as pages from './pages/index.ts';
+import * as tables from './tables/index.ts';
 import { document, table } from './testing.ts';
+
+const edit = { ...writing, ...tables, ...objects, ...fields, ...pages, ...whole };
 
 type Command = (document: WordDocument, selection: TextSelection, roll: Dice) => TextEdit;
 

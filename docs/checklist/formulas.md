@@ -61,7 +61,7 @@ calculating from scratch.
 - [x] Work in slices of some 10 milliseconds, values from before meanwhile. No DOM, and results by value: it runs in a worker as it is
 - [x] Functions are loaded before anything is calculated or linked. Until then values stay as they are
 - [x] Rows, columns and sheets that come, go or move (`changes.ts`, `moves.ts`): all is set up again, in slices, but only formulas for which something changed are calculated
-- [x] 100,000 formulas are calculated again in 0.02 to 0.8 seconds, up to 1.5 seconds on a server busy with other work; 1 to 2 seconds for running totals over 10,000 rows (`SUM($A$1:A1)` filled down)
+- [x] 100,000 formulas are calculated again in 0.02 to 0.8 seconds, up to 2.5 seconds on a server busy with other work; 1 to 2 seconds for running totals over 10,000 rows (`SUM($A$1:A1)` filled down)
 - [ ] More than one worker for one workbook
 
 ## Functions (`functions/`, `numeric/`)

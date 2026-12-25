@@ -1,5 +1,5 @@
-// Formulas: calculating workbooks (`calculate`, or `Calculation` for one that is being edited), and what an editor needs while someone types one. What the functions
-// are called and take is in `tenoffice/sheets/formula/metadata`.
+// Formulas: calculating workbooks (`calculate`, or `Calculation` for one that is being edited), and what an editor needs
+// while someone types one. What the functions are called and take is in `tenoffice/sheets/formula/metadata`.
 import type { Workbook } from '../model.ts';
 import { Calculation, type CellAddress } from './calculation.ts';
 import type { Matrix, Value } from './values.ts';

@@ -4,7 +4,7 @@ import { readSchemes, writeThemeOverride } from '../../drawing/ooxml/theme.ts';
 import { attribute, child, xml, type XmlElement } from '../../package/xml.ts';
 import type { Chart } from '../model.ts';
 import { isNewer } from '../paint/elements.ts';
-import { updateWorkbook } from '../workbook.ts';
+import { updateWorkbook, withHidden } from '../workbook.ts';
 import { WORKBOOK_TYPE } from '../workbook-cells.ts';
 import { isYes } from './codec.ts';
 import { readChartSpace, writeChartSpace } from './chart.ts';
@@ -53,7 +53,7 @@ export function readChart(part: string, from: ReadContext): Chart | undefined {
   const drawn = context.package.relationship(part, attribute(child(root, 'c:userShapes'), 'r:id'))?.target;
   const shapes = drawn === undefined ? [] : readShapes(drawn, context);
   return {
-    ...chart,
+    ...withHidden(chart, workbook?.media === undefined ? undefined : context.media.media[workbook.media]?.data),
     ...(Object.keys(parts).length && { parts }),
     ...(styleSheet && { styleSheet }),
     ...(theme && { theme }),
