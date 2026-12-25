@@ -87,7 +87,8 @@ function unwrapEot(data: Uint8Array, view: DataView): Uint8Array<ArrayBuffer> {
   if (flags & XORED) for (let i = 0; i < font.length; i++) font[i]! ^= 0x50;
   if (!(flags & COMPRESSED)) return font;
   try {
-    return writeSfnt(unpackMtx(font));
+    const tables = unpackMtx(font);
+    return writeSfnt(tables, tables.has('CFF ') ? OPENTYPE : TRUETYPE);
   } catch (error) {
     if (error instanceof RangeError) throw new FontError(`The embedded font is damaged: ${error.message}`);
     throw error;

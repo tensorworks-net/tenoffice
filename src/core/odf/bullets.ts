@@ -14,6 +14,8 @@ export const levelOf = (list: XmlElement | undefined, level: number): XmlElement
   return undefined;
 };
 
+const PICTURE = 0.8;                       // how high one is beside text
+
 // The bullet of a level, and the room for it, which comes on top of the paragraph's own indent.
 export function readBullet(level: XmlElement | undefined, input: Pick<OdfInput, 'file' | 'styles' | 'media'>): { readonly bullet: Bullet; readonly space: number; readonly width: number } | undefined {
   if (!level) return undefined;
@@ -34,7 +36,10 @@ export function readBullet(level: XmlElement | undefined, input: Pick<OdfInput, 
     if (text) bullet = defined<Bullet>({ type: 'character', text, ...common });
   } else if (level.name === 'text:list-level-style-image') {
     const picture = input.media.add(input.file, attributes['xlink:href'], level);
-    if (picture) bullet = defined<Bullet>({ type: 'picture', picture, size: common.size });
+    if (picture) {
+      const height = length(place?.attributes['fo:height']);
+      bullet = defined<Bullet>({ type: 'picture', picture, size: height ? { points: Math.round((height / PICTURE) * 100) / 100 } : common.size });
+    }
   } else if (attributes['style:num-format']) {
     const format = attributes['style:num-format'], before = attributes['style:num-prefix'] ?? '', after = attributes['style:num-suffix'] ?? '';
     const frame = Object.keys(FRAMES).find((name) => FRAMES[name]![0] === before && FRAMES[name]![1] === after) ?? (after ? 'Period' : 'Plain');
@@ -58,8 +63,9 @@ function writeBullet(bullet: Bullet, level: number, { out }: OdfTarget): XmlElem
   });
   const link = bullet.type === 'picture' ? out.media.link(bullet.picture) : undefined;
   if (link) {
+    const points = size && 'points' in size ? size.points : 12 * (size?.relative ?? 1);
     return xml('text:list-level-style-image', { ...common, ...link.attributes }, link.children,
-      xml('style:list-level-properties', { ...place.attributes, 'style:vertical-pos': 'middle', 'style:vertical-rel': 'line', 'fo:width': '9pt', 'fo:height': '9pt' }));
+      xml('style:list-level-properties', { ...place.attributes, 'style:vertical-pos': 'middle', 'style:vertical-rel': 'line', 'fo:width': toLength(points * PICTURE), 'fo:height': toLength(points * PICTURE) }));
   }
   if (bullet.type === 'number') {
     const scheme = bullet.scheme ?? 'arabicPeriod', format = Object.keys(NUMBERS).find((key) => scheme.startsWith(NUMBERS[key]!)) ?? EAST_ASIAN[scheme] ?? '1';
@@ -72,8 +78,11 @@ function writeBullet(bullet: Bullet, level: number, { out }: OdfTarget): XmlElem
   return xml('text:list-level-style-bullet', { ...common, 'text:bullet-char': bullet.text || '•' }, place, look);
 }
 
-// Where the lines of a paragraph are when its list has room for the bullet.
-export function withRoom(props: ParagraphProps, { space, width }: { readonly space: number; readonly width: number }): ParagraphProps {
+const isAbout = (value: number | undefined, other: number): boolean => value !== undefined && Math.abs(value - other) < 1.5;
+
+// Where the lines of a paragraph are when its list has room for the bullet. What OpenOffice 2 wrote says it twice.
+export function withRoom(props: ParagraphProps, { space, width }: { readonly space: number; readonly width: number }, { repeatsRoom = false }: Pick<OdfInput, 'repeatsRoom'> = {}): ParagraphProps {
+  if (repeatsRoom && width && isAbout(props.indentStart, space + width) && isAbout(props.indentFirst, -width)) return props;
   const start = (props.indentStart ?? 0) + space + width, first = (props.indentFirst ?? 0) - width;
   return { ...props, ...((start || props.indentStart !== undefined) && { indentStart: start }), ...((first || props.indentFirst !== undefined) && { indentFirst: first }) };
 }

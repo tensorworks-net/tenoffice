@@ -153,7 +153,8 @@ class FontFiles implements FileFonts {
     if (!text) return scaled(own, size, gap);
     let [ascent = 0, descent = 0] = own;
     for (const { face, from, to } of this.split(text, font, chosen)) {
-      if (face === file || !text.slice(from, to).trim()) continue;
+      const part = text.slice(from, to);
+      if (face === file || !part.trim() || office?.width(part) !== undefined) continue; // what it stands in for has them
       const [up = 0, down = 0] = this.heightsOf(face);
       ascent = Math.max(ascent, up);
       descent = Math.max(descent, down);

@@ -49,8 +49,8 @@ export function readDrawing(element: XmlElement, input: OdfInput): Drawing | und
 const keepDrawing = (element: XmlElement, { styles }: OdfInput): string =>
   keepElement({ ...element, attributes: Object.fromEntries(Object.entries(element.attributes).filter(([name]) => !/^(svg:(x|y|width|height)|draw:(name|id|z-index|transform|display)|xml:id|text:anchor-.*)$/.test(name))) }, styles);
 
-export const styleOf = ({ attributes }: XmlElement, { styles }: Pick<OdfInput, 'styles'>): OdfStyle | undefined =>
-  styles.find('presentation', attributes['presentation:style-name']) ?? styles.find('graphic', attributes['draw:style-name']);
+export const styleOf = ({ attributes }: XmlElement, { styles, usualStyle }: Pick<OdfInput, 'styles' | 'usualStyle'>): OdfStyle | undefined =>
+  styles.find('presentation', attributes['presentation:style-name']) ?? styles.find('graphic', attributes['draw:style-name']) ?? usualStyle;
 
 // The formatting by hand that all paragraphs of a shape have, below their own.
 export const linesOf = ({ attributes }: XmlElement, { styles }: Pick<OdfInput, 'styles'>): OdfStyle | undefined => {
@@ -188,10 +188,11 @@ const OUTLINES: Readonly<Record<string, (element: XmlElement) => Outline>> = {
 // ---- shapes ----
 
 // What a text body has if it says nothing: nothing of that needs to be said, but the room inside, which is none here.
-// Placeholders have the rest from their master.
+// Placeholders have it from their master, and so they say everything.
 const INSETS = [['insetLeft', 7.2], ['insetTop', 3.6], ['insetRight', 7.2], ['insetBottom', 3.6]] as const;
+export const withInsets = (body: TextBody): TextBody => ({ ...Object.fromEntries(INSETS.map(([key]) => [key, 0])), ...body });
 function bodyOf({ attributes }: XmlElement, body: TextBody): TextBody {
-  if (attributes['presentation:class'] !== undefined) return body;
+  if (attributes['presentation:class'] !== undefined) return withInsets(body);
   const { anchor, wrap, fit, ...rest } = body, own: Mutable<TextBody> = rest;
   for (const [key, usual] of INSETS) {
     if (own[key] === undefined) own[key] = 0;

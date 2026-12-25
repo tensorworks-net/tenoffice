@@ -1,6 +1,6 @@
 // An equation as a line of text, in UnicodeMath: x^2/(a+b), √x, ∑_(k=0)^n▒x_k. It is what one types in Word, and what
 // people read who see only the text.
-import { BRACKETS, classOf, plainLetter, styledLetter } from '../characters.ts';
+import { BRACKETS, classOf, markOf, plainLetter, styledLetter } from '../characters.ts';
 import { isHiddenPart, isStructure, type Equation, type MathNode, type MathRun, type Phantom, type Row, type Structure } from '../model.ts';
 import { ABOVE, APPLY, ARRAY, ATOP, BEGIN, BELOW, BORDER, BORDER_FLAGS, BOX, END, FUNCTIONS, GROUPS, LEFT, LINEAR, MATRIX, OF, OVER, OVERBAR, PHANTOMS, RIGHT, SEPARATOR, SKEWED,
   SPECIAL, UNDERBAR } from './signs.ts';
@@ -87,7 +87,7 @@ export function toLinear(source: Equation | Row, { exact = false }: LinearOption
       case 'array': return node.rows.length === 1 && node.fillLine ? all(node.rows[0]!) : `${ARRAY}(${node.rows.map(all).join('@')})`;
       case 'accent': {
         const text = all(node.base);
-        return `${ONE_LETTER.test(text) ? text : `(${text})`}${node.mark ?? '\u0302'}`;
+        return `${ONE_LETTER.test(text) ? text : `(${text})`}${markOf(node.mark ?? '\u0302')}`;
       }
       case 'bar': return `${node.position === 'top' ? OVERBAR : UNDERBAR}${argument(node.base)}`;
       case 'box': return `${BOX}${bracketed(all(node.base))}`;

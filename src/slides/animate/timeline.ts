@@ -24,6 +24,7 @@ export interface Sequence {
 export interface Act {
   readonly node: TimeNode;
   readonly target?: TimeTarget;            // its own, or a letter or word of it
+  readonly among?: readonly TimeTarget[];  // all letters or words of it that take their turns, those too that wait for theirs
   readonly share: number;
   readonly since: number;                  // seconds since it began, however long it is over
 }
@@ -182,7 +183,8 @@ function* leaves(node: TimeNode): Generator<TimeNode> {
 interface Run {
   readonly pieces: Pieces;
   readonly next: number;                   // seconds since the click after the one that began this; -1 before it
-  readonly target?: TimeTarget;            // instead of the nodes' own
+  readonly target?: TimeTarget;            // instead of the nodes' own, one of these
+  readonly among?: readonly TimeTarget[];
   readonly over?: number;                  // seconds since what it is in ended, and time stood still
 }
 
@@ -191,7 +193,7 @@ function* play(node: TimeNode, since: number, run: Run): Generator<Act> {
   const { iterate } = node, parts = iterate && !run.target ? piecesOf(node, run.pieces) : [];
   if (parts.length > 1) {
     const delay = delayOf(node, simpleLength(node, run.pieces));
-    for (const [i, target] of parts.entries()) yield* once(node, since - i * delay, { ...run, target });
+    for (const [i, target] of parts.entries()) yield* once(node, since - i * delay, { ...run, target, among: parts });
   } else {
     yield* once(node, since, run);
   }
@@ -213,7 +215,7 @@ function* once(node: TimeNode, since: number, run: Run): Generator<Act> {
   const at = ownTime(node, over ? active : since, simple);
   if (!isContainer(node)) {
     const target = run.target ? { ...node.target, ...run.target } : node.target;
-    yield { node, share: simple && simple !== Infinity ? at / simple : 1, since: since + (run.over ?? 0), ...(target && { target }) };
+    yield { node, share: simple && simple !== Infinity ? at / simple : 1, since: since + (run.over ?? 0), ...(target && { target }), ...(run.among && { among: run.among }) };
     return;
   }
   const inner = over && since > active ? { ...run, over: (run.over ?? 0) + since - active } : run;

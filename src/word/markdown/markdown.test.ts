@@ -95,7 +95,7 @@ test('front matter says who wrote it', () => {
 test('what is read and written again is the same', async () => {
   for (const source of [
     '# One\n\n## Two *three*\n', 'a **b** *c* ***d*** ~~e~~ `f`\n', '- a\n- b\n  - c\n    1. d\n- e\n', '- a\n\n- b\n\n  c\n', '3. a\n4. b\n', '> a\n>\n> b\n', '```\nx = 1\n\n  y\n```\n', 'a[^1] b\n\n[^1]: note\n',
-    '| a | b |\n| --- | --: |\n| 1 | 2 |\n', 'a\n\n---\n\nb\n', '[a](https://b.org "c") <https://d.org/>\n', 'one\\\ntwo\n', '- [ ] a\n- [x] b\n', 'H<sub>2</sub>O and <u>line</u>\n', '![alt](https://a.org/b.png)\n', '- a\n\n  ```\n  x\n  ```\n\n- b\n', '1. a\n2. b\n\n1) c\n', '- a\n\n  > b\n\n- c\n', '1. a\n\n9) b\n',
+    '| a | b |\n| --- | --: |\n| 1 | 2 |\n', 'a\n\n---\n\nb\n', '[a](https://b.org "c") <https://d.org/>\n', 'one\\\ntwo\n', '- [ ] a\n- [x] b\n', 'H<sub>2</sub>O and <u>line</u>\n', '![alt](https://a.org/b.png)\n', '- a\n\n  ```\n  x\n  ```\n\n- b\n', '1. a\n2. b\n\n1) c\n', '- a\n\n  > b\n\n- c\n', '> a\n>\n> - b\n> - c\n>\n> d\n', '1. a\n\n9) b\n',
   ]) expect(await again(source), source).toBe(source);
 });
 

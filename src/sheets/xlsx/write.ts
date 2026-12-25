@@ -86,6 +86,7 @@ export function writePackage(workbook: Workbook, { type, macros, onWarning }: Wr
         return children.length || !element.children.length ? { ...element, children } : undefined;
       }
       let isWhole = !isLost(element);
+      if (!isWhole) onWarning?.({ message: `Something that leads to no part of the file is left out: ${element.name}`, where: source });
       const restored = restoreElement(element, file, source, (part) => { const now = place(part); if (now === undefined) isWhole = false; return now; });
       return isWhole ? restoreCodes(restored, (code) => styles.code(code)) : undefined;
     };

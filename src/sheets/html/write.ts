@@ -5,11 +5,13 @@ import { resolveColor, toHex, type Color, type ColorContext } from '../../core/c
 import { html, writeHtml as serialize } from '../../core/html/write.ts';
 import type { XmlNode } from '../../core/package/xml.ts';
 import { isParagraph, isRichText, type RichText } from '../../core/text/text.ts';
+import { fromPixels } from '../../core/units.ts';
 import { formatAt } from '../format.ts';
 import type { CellRange } from '../grid.ts';
 import type { CellBorder, CellFont, CellFormat, Scalar, Sheet, Workbook } from '../model.ts';
 import { codeName, formatValue } from '../number/index.ts';
 import { bounds, cellName, intersection, parseCell, parseRange } from '../refs.ts';
+import { COLUMN_UNIT, USUAL_COLUMN } from '../widths.ts';
 
 export interface HtmlWriteOptions {
   readonly sheet?: number;                 // default: all that are visible
@@ -25,8 +27,6 @@ export function writeHtml(workbook: Workbook, options: HtmlWriteOptions = {}): s
   return `<!DOCTYPE html>\n${serialize(html('html', { 'xmlns:x': 'urn:schemas-microsoft-com:office:excel', 'xmlns:o': 'urn:schemas-microsoft-com:office:office' },
     html('head', {}, html('meta', { charset: 'utf-8' }), html('title', {}, title), html('style', {}, looks.css())), html('body', {}, ...body)))}\n`;
 }
-
-const DIGIT = 7, PADDING = 5, DEFAULT_WIDTH = 8.43; // pixels, for the width of columns
 
 function tableOf(workbook: Workbook, sheet: Sheet, looks: Looks, { range: wanted, locale = 'en-US' }: HtmlWriteOptions): XmlNode | undefined {
   const merges = (sheet.merges ?? []).flatMap((name) => parseRange(name) ?? []), said = wanted === undefined ? undefined : parseRange(wanted);
@@ -62,9 +62,9 @@ function tableOf(workbook: Workbook, sheet: Sheet, looks: Looks, { range: wanted
     return [html('td', attributes, ...(pictures.get(cellName(row, column)) ?? []), ...content)];
   };
 
-  const { columnWidth = DEFAULT_WIDTH } = sheet.defaults ?? {};
+  const { columnWidth = USUAL_COLUMN } = sheet.defaults ?? {}, { columnUnit = COLUMN_UNIT } = workbook;
   return html('table', { ...(sheet.view?.rtl && { dir: 'rtl' }) },
-    html('colgroup', {}, ...columns.map((column) => html('col', { style: `width:${Math.round((sheet.grid.column(column)?.width ?? columnWidth) * DIGIT + PADDING)}px` }))),
+    html('colgroup', {}, ...columns.map((column) => html('col', { style: `width:${Math.round(fromPixels((sheet.grid.column(column)?.width ?? columnWidth) * columnUnit))}px` }))),
     html('tbody', {}, ...rows.map((row) => {
       const height = sheet.grid.row(row)?.height;
       return html('tr', { ...(height !== undefined && { style: `height:${height}pt` }) }, ...columns.flatMap((column) => cellAt(row, column)));

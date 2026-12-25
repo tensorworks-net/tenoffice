@@ -4,16 +4,20 @@
 // A camera far away turns, presses together and slants: a matrix can say what becomes of the page's plane. For one that is
 // near, what is nearer is larger too, and only `at` can.
 import type { Point } from '../../geometry/path.ts';
-import { multiply, rotation, translation, type Matrix, type Rect } from '../../../paint/scene.ts';
+import type { Frame } from '../../model.ts';
+import { rotation, type Matrix } from '../../../paint/scene.ts';
 import type { Depth, Turn } from './scene.ts';
 
 export type Vector = readonly [x: number, y: number, z: number];
 
 export interface View {
+  readonly isStraight: boolean;            // nothing is to be seen but the face, as it is
   readonly matrix?: Matrix;                // of the plane z = 0. Absent: no matrix does it
   at(x: number, y: number, z: number): Point;
   toward(x: number, y: number, z: number): Vector; // from there to the viewer, of any length
   onPlane(x: number, y: number): Point;    // the place on the plane z = 0 that is seen here
+  turned(direction: Vector): Vector;       // to the viewer's right, down and near, as the shape would be if it was not rotated
+  upright(direction: Vector): Vector;      // the same of the shape itself
 }
 
 const LEAN = 35.264; // of a cube of which one sees three sides alike
@@ -30,9 +34,8 @@ const TURNS: Readonly<Record<string, Turn>> = {
 };
 const STRAIGHT: Turn = [0, 0, 0];
 
-// How a shape in this box is seen, about its middle; undefined if straight on, where its depth is hidden behind it.
-export function viewOf(depth: Depth | undefined, box: Rect): View | undefined {
-  if (!depth) return undefined;
+// How a shape in this frame is seen, about its middle. It is rotated on the page after the camera has looked at it.
+export function viewOf(depth: Depth, box: Frame): View {
   const { camera, turn = TURNS[camera] ?? STRAIGHT, fieldOfView = FIELD } = depth, isTurned = turn.some((angle) => angle % 360 !== 0);
   const across = /Left/.test(camera) ? -1 : /Right/.test(camera) ? 1 : 0, down = /Top/.test(camera) ? -1 : /Bottom/.test(camera) ? 1 : 0, isAside = across !== 0 || down !== 0;
   if (/^legacyPerspective/.test(camera) && isAside) return view(turn, box, { eye: [across * (box.width / 2 + ASIDE), down * (box.height / 2 + ASIDE), FAR] });
@@ -40,8 +43,7 @@ export function viewOf(depth: Depth | undefined, box: Rect): View | undefined {
     const slant = SLANT / Math.hypot(across, down);
     return view(turn, box, { slant: [-across * slant, -down * slant] });
   }
-  if (!isTurned) return undefined;
-  return view(turn, box, camera.startsWith('perspective') ? { eye: [0, 0, Math.max(box.width, box.height) / 2 / Math.tan((Math.min(170, Math.max(1, fieldOfView)) * Math.PI) / 360)] } : {});
+  return view(turn, box, isTurned && camera.startsWith('perspective') ? { eye: [0, 0, Math.max(box.width, box.height) / 2 / Math.tan((Math.min(170, Math.max(1, fieldOfView)) * Math.PI) / 360)] } : {}, !isTurned);
 }
 
 const FIELD = 45;                          // degrees
@@ -49,31 +51,33 @@ const SLANT = 0.5;                         // how much of the depth an oblique c
 const ASIDE = 98.4, FAR = 708.7;           // where the old cameras stand: that far from a corner of the shape, and in front of it
 
 // `slant`: how far a thing is moved for each point that it is nearer. `eye`: where the viewer is, from the middle of the box.
-function view(turn: Turn, box: Rect, { slant: [slantX, slantY] = [0, 0], eye }: { readonly slant?: Point; readonly eye?: Vector }): View {
-  const [across, down, near] = axes(turn), cx = box.x + box.width / 2, cy = box.y + box.height / 2;
+function view(turn: Turn, box: Frame, { slant: [slantX, slantY] = [0, 0], eye }: { readonly slant?: Point; readonly eye?: Vector }, isStraight = false): View {
+  const [across, down, near] = axes(turn), [cos, sin] = rotation(box.rotation ?? 0), cx = box.x + box.width / 2, cy = box.y + box.height / 2;
+  const rotated = (x: number, y: number): Point => [x * cos - y * sin, x * sin + y * cos], upright = ([x, y, z]: Vector): Vector => [x * cos + y * sin, y * cos - x * sin, z];
+  const own = (x: number, y: number, z: number): Vector => upright([x - cx, y - cy, z]), page = ([x, y, z]: Vector): Vector => [...rotated(x, y), z];
+  const turned = (place: Vector): Vector => [dot(across, place), dot(down, place), dot(near, place)];
   const back = ([x, y, z]: Vector): Vector => sum(scaled(across, x), scaled(down, y), scaled(near, z));
-  const along = back([-slantX, -slantY, 1]), viewer = eye && back(eye);
-  const toward = (x: number, y: number, z: number): Vector => (viewer ? [viewer[0] - x + cx, viewer[1] - y + cy, viewer[2] - z] : along);
-  const matrix: Matrix = [across[0] + slantX * near[0], down[0] + slantY * near[0], across[1] + slantX * near[1], down[1] + slantY * near[1], cx, cy];
+  const along = page(back([-slantX, -slantY, 1])), viewer = eye && back(eye);
+  const at = (x: number, y: number, z: number): Point => {
+    const [u, v, w] = turned(own(x, y, z)), share = eye ? eye[2] / Math.max(eye[2] - w, eye[2] / 20) : 1; // what is behind the viewer is not turned over
+    const [px, py] = eye ? rotated(eye[0] + (u - eye[0]) * share, eye[1] + (v - eye[1]) * share) : rotated(u + slantX * w, v + slantY * w);
+    return [cx + px, cy + py];
+  };
+  const toward = (x: number, y: number, z: number): Vector => (viewer ? page(sum(viewer, scaled(own(x, y, z), -1))) : along);
+  const [ox, oy] = at(0, 0, 0), [ax, ay] = at(1, 0, 0), [bx, by] = at(0, 1, 0);
   return {
-    ...(!eye && { matrix: multiply(matrix, translation(-cx, -cy)) }),
-    at: (x, y, z) => {
-      const place: Vector = [x - cx, y - cy, z], u = dot(across, place), v = dot(down, place), w = dot(near, place);
-      if (!eye) return [cx + u + slantX * w, cy + v + slantY * w];
-      const share = eye[2] / Math.max(eye[2] - w, eye[2] / 20); // what is behind the viewer is not turned over
-      return [cx + eye[0] + (u - eye[0]) * share, cy + eye[1] + (v - eye[1]) * share];
-    },
-    toward,
+    isStraight, ...(!eye && { matrix: [ax - ox, ay - oy, bx - ox, by - oy, ox, oy] }),
+    at, toward, upright, turned: (direction) => turned(upright(direction)),
     onPlane: (x, y) => {
-      const [u, v, w] = back([x - cx, y - cy, 0]), [dx, dy, dz] = toward(u + cx, v + cy, w);
+      const [u, v, w] = page(back(own(x, y, 0))), [dx, dy, dz] = toward(cx + u, cy + v, w);
       return [cx + u - (dx * w) / dz, cy + v - (dy * w) / dz];
     },
   };
 }
 
-// Where the page's directions to the right, down and toward the viewer lie in the shape's space. It is turned about the
+// Where the directions to the viewer's right, down and toward him lie in the shape's space. It is turned about the
 // upright axis, then tilted, and at last turned in the plane, counterclockwise.
-function axes([latitude, longitude, revolution]: Turn): readonly [Vector, Vector, Vector] {
+export function axes([latitude, longitude, revolution]: Turn): readonly [Vector, Vector, Vector] {
   const [cos, sin] = rotation(longitude), [upright, lean] = rotation(latitude), [c, s] = rotation(revolution);
   const across: Vector = [cos, 0, -sin], down: Vector = [lean * sin, upright, lean * cos];
   return [sum(scaled(across, c), scaled(down, s)), sum(scaled(across, -s), scaled(down, c)), [upright * sin, -lean, upright * cos]];

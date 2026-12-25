@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { embedded, PAGE_BREAK, paragraph, richText, run } from '../../core/text/text.ts';
+import { COLUMN_BREAK, embedded, PAGE_BREAK, paragraph, richText, run } from '../../core/text/text.ts';
 import type { CharacterProps } from '../../core/text/properties.ts';
 import type { SectionProps } from '../model.ts';
 import { areasOf } from './areas.ts';
@@ -123,6 +123,15 @@ test('the space above the text after a break is less by the space below the text
   expect(next({})).toEqual([['10,10 a'], ['10,28 b']]);
   expect(next({ contextualSpacing: true })).toEqual([['10,10 a'], ['10,10 b']]);
   expect(next({}, { contextualSpacing: true })).toEqual([['10,10 a'], ['10,40 b']]);
+});
+
+test('columns below other text begin at one height, below the space after it', () => {
+  const texts = (first: object) => bodiesOf(lay(wordDocument([
+    paragraph('a', { spaceAfter: 12, section: SECTION }), paragraph(`b${COLUMN_BREAK}`, first), paragraph('c'),
+  ], { section: { start: 'continuous', columns: { count: 2, gap: 10 } } })));
+  expect(texts({})).toEqual([['10,10 a', '10,32 b', '65,32 c']]);
+  expect(texts({ spaceBefore: 5 })).toEqual([['10,10 a', '10,32 b', '65,32 c']]);
+  expect(texts({ spaceBefore: 20 })).toEqual([['10,10 a', '10,40 b', '65,32 c']]);
 });
 
 test('the mark of a section break after a page break has no page of its own', () => {

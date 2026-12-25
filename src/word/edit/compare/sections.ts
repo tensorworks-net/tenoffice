@@ -1,0 +1,68 @@
+// Sections of two versions put together, with their headers and footers. A section without one of its own has that of the one
+// before: in the first version, in the second, and in what comes of the two.
+import { newId } from '../../../core/document/patch.ts';
+import { equal } from '../../../core/equal.ts';
+import { omit } from '../../../core/text/edit/index.ts';
+import { isEmpty, isParagraph, richText, type RichText } from '../../../core/text/text.ts';
+import { sectionOf, type PageVariants, type SectionProps, type WordDocument } from '../../model.ts';
+
+interface Headers { readonly headers: PageVariants; readonly footers: PageVariants }
+const NONE: Headers = { headers: {}, footers: {} }, VARIANTS = ['default', 'first', 'even'] as const;
+const after = (last: Headers, { headers, footers }: Partial<Headers>): Headers => ({ headers: { ...last.headers, ...headers }, footers: { ...last.footers, ...footers } });
+
+// What each section shows.
+export function headersOf(document: WordDocument): { readonly section: SectionProps; readonly shows: Headers }[] {
+  let last = NONE;
+  const sections = [...document.body.blocks.flatMap((block) => (isParagraph(block) ? (sectionOf(block.props) ?? []) : [])), document.section];
+  return sections.map((section) => ({ section, shows: (last = after(last, section)) }));
+}
+
+export class Sections {
+  readonly headers: Record<string, RichText> = {}; // those put together, by the first's names or, if only the second has them, others
+  readonly #a: WordDocument;
+  readonly #b: WordDocument;
+  readonly #ours: ReturnType<typeof headersOf>; // those still to come
+  readonly #theirs: ReturnType<typeof headersOf>;
+  readonly #mergeTexts: (a: RichText, b: RichText) => RichText;
+  readonly #changed: (a: SectionProps, b: SectionProps) => SectionProps;
+  #last = NONE;                            // what the section shows that came last
+
+  constructor(a: WordDocument, b: WordDocument, mergeTexts: (a: RichText, b: RichText) => RichText, changed: (a: SectionProps, b: SectionProps) => SectionProps) {
+    [this.#a, this.#b, this.#ours, this.#theirs, this.#mergeTexts, this.#changed] = [a, b, headersOf(a), headersOf(b), mergeTexts, changed];
+  }
+
+  // They have to come in their order. One of the first alone stays as it is.
+  gone(section: SectionProps): void {
+    this.#last = after(this.#last, section);
+    next(this.#ours, section);
+  }
+
+  // One of the second, that was another in the first.
+  merge(before: SectionProps | undefined, now: SectionProps): SectionProps {
+    const old = before && next(this.#ours, before), wanted = next(this.#theirs, now);
+    const headers = this.#variants(old?.headers, wanted.headers, now.headers, this.#last.headers), footers = this.#variants(old?.footers, wanted.footers, now.footers, this.#last.footers);
+    this.#last = after(this.#last, { headers, footers });
+    return { ...(before ? this.#changed(layoutOf(before), layoutOf(now)) : layoutOf(now)), ...(!isEmpty(headers) && { headers }), ...(!isEmpty(footers) && { footers }) };
+  }
+
+  #variants(old: PageVariants | undefined, now: PageVariants, own: PageVariants = {}, last: PageVariants): PageVariants {
+    const result: Partial<Record<keyof PageVariants, string>> = {}, { headers } = this, known = this.#a.headers;
+    for (const variant of VARIANTS) {
+      const [name, id, inherited] = [old?.[variant] ?? '', now[variant] ?? '', last[variant] ?? ''], theirs = this.#b.headers[id] ?? richText();
+      const text = old ? this.#mergeTexts(known[name] ?? richText(), theirs) : theirs;
+      if (own[variant] === undefined && equal(text, headers[inherited] ?? known[inherited] ?? richText())) continue;
+      const isFree = (one: string): boolean => one !== '' && (headers[one] ? equal(headers[one], text) : one === name || !known[one]);
+      const as = [name, id].find(isFree) ?? newId('header', known, this.#b.headers, headers);
+      headers[as] = text;
+      result[variant] = as;
+    }
+    return result;
+  }
+}
+
+function next(all: ReturnType<typeof headersOf>, section: SectionProps): Headers {
+  const index = all.findIndex((one) => one.section === section);
+  return index < 0 ? NONE : all.splice(0, index + 1).at(-1)!.shows;
+}
+
+const layoutOf = (section: SectionProps): SectionProps => omit(section, 'headers', 'footers', 'formatChange');

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { capitals, fontRole, graphemes, letterCount } from './characters.ts';
+import { capitals, fontRole, graphemes, letterCount, PLAIN } from './characters.ts';
 import { nextLetter, nextWord, previousLetter, previousWord, wordAt } from './words.ts';
 
 const role = (char: string, hint?: 'eastAsian' | 'complex') => fontRole(char.codePointAt(0)!, hint);
@@ -49,4 +49,12 @@ describe('letters and words', () => {
     expect(wordAt(text, 1)).toEqual([0, 3]);
     expect(wordAt('one  two', 1, true)).toEqual([0, 5]);
   });
+});
+
+test('plain characters stand alone whatever is beside them', () => {
+  const plain = Array.from({ length: 0xffff }, (_, code) => String.fromCharCode(code)).filter((char) => PLAIN.test(char));
+  const segmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+  for (const text of [plain.join(''), plain.toReversed().join('')]) {
+    expect([...segmenter.segment(text)].filter(({ segment }) => segment.length > 1)).toEqual([]);
+  }
 });

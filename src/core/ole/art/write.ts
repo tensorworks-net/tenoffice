@@ -1,6 +1,6 @@
 // From our model to the records of the old drawings: the opposite of read.ts. What these cannot say (looks from the
 // theme, newer shapes, effects) is there in the nearest way they have, and in full in the DrawingML beside it.
-import { resolveColor, type Color, type ColorContext } from '../../color.ts';
+import type { Color, ColorContext } from '../../color.ts';
 import type { Drawing, Fill, Frame, Group } from '../../drawing/model.ts';
 import type { Theme } from '../../drawing/theme.ts';
 import { fromEmu } from '../../units.ts';
@@ -25,7 +25,8 @@ export interface ArtWriteHost {
   replace?(drawing: Drawing): Drawing | undefined;             // what to write instead of tables, charts and the like
   props?(drawing: Drawing): ArtProps | undefined;              // more properties
   readonly theme?: Theme;                                      // for the looks that styles take from it
-  metro?(drawing: Drawing): Drawing;                           // puts DrawingML beside the shapes, and says of what
+  // Puts DrawingML beside the shapes: that of the drawing it gives, or what it has written itself.
+  metro?(drawing: Drawing): Drawing | Uint8Array | undefined;
   // With this only beside those of which the old properties do not say everything: what the numbers of the scheme mean,
   // and whether the application's records say all of a shape's text and, if it is no child, its place.
   readonly enough?: { scheme(index: number): Color | undefined; text(drawing: Drawing, child: boolean): boolean };
@@ -149,11 +150,16 @@ function writeOne(given: Drawing, writing: Writing, child: boolean): Uint8Array 
   const flags = ([child && 'child', frame.flipH && 'flipH', flipV && 'flipV', connector && 'connector', 'anchored', 'typed', drawing.type === 'object' && 'ole'] as const).filter((flag) => flag !== false && flag !== undefined);
   const all = { ...turned, ...props, ...host.props?.(given) };
   const needed = host.metro && !writing.described && !(host.enough?.text(given, child) && isEnough(given, { type, flags, props: all, box: anchor }, host.enough.scheme));
-  const metro = needed && writeMetro(filled(host.metro!(given), writing.groupFill), host.pictures.media);
+  const metro = needed ? metroOf(host, given, (known) => writeMetro(filled(known, writing.groupFill), host.pictures.media, all)) : undefined;
   return writeContainer(SP_CONTAINER, [
     shapeRecord(id, type, flags), ...writeTables({ ...all, ...(metro && { metroBlob: metro }) }),
     child && writeAnchor(anchor), ...host.records(given, anchor, child),
   ]);
+}
+
+function metroOf(host: ArtWriteHost, drawing: Drawing, write: (known: Drawing) => Uint8Array | undefined): Uint8Array | undefined {
+  const known = host.metro?.(drawing);
+  return known instanceof Uint8Array || !known ? known : write(known);
 }
 
 // The DrawingML of a shape stands alone: there is no group around it whose fill it could take.
@@ -163,7 +169,7 @@ const filled = (drawing: Drawing, fill: Fill | undefined): Drawing =>
 // `given` is what is shown as a group, when that is something else.
 function writeGroup(group: Group, given: Drawing, frame: Frame, id: number, writing: Writing, child: boolean): Uint8Array {
   const { host } = writing, { type: _, props } = propertiesOf(group, host), turned = turn(frame, frame.flipV), anchor = toAnchor(frame, turned), { inner } = group;
-  const metro = given.type !== 'group' && host.metro && writeMetro(host.metro(given), host.pictures.media);
+  const metro = given.type !== 'group' ? metroOf(host, given, (known) => writeMetro(known, host.pictures.media)) : undefined;
   const own = writeContainer(SP_CONTAINER, [
     writeRecord(SPGR, bytes('i4', ...sides(inner.width && inner.height ? inner : frame)), { version: 1 }),
     shapeRecord(id, 0, ['group', child && 'child', frame.flipH && 'flipH', frame.flipV && 'flipV', 'anchored']),
@@ -197,5 +203,3 @@ export const rectOf = (frame: Frame): ArtRect => {
   const [left, top, right, bottom] = sides(frame);
   return { left, top, right, bottom };
 };
-
-export const rgbOf = (color: Color, { colors }: Pick<ArtWriteHost, 'colors'>): readonly number[] => resolveColor(color, colors);

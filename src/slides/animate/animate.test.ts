@@ -157,8 +157,24 @@ test('text letter by letter', () => {
   const word: Shape = { ...box, text: richText('ab c') };
   const timing = main(click([0, effect('clickEffect', [appear()], { iterate: { by: 'letter', delay: 0.1 } })]));
   const letters = (seconds: number) => look(timing, 1, seconds, word)!.letters!.map(({ from, look: { visible } }) => [from, visible]);
-  expect(letters(0.15)).toEqual([[0, true], [1, true]]);
+  expect(letters(0.15)).toEqual([[0, true], [1, true], [3, false]]);
   expect(stepsOf(withTiming(timing, word).slides[0]!)[0]!.steps[1]!.seconds).toBeCloseTo(0.201);
+});
+
+test('letters that wait are not there yet, or still there, and in the end the text is as it was', () => {
+  const list: Shape = { ...box, text: richText([paragraph('ab', { bullet: { type: 'character', text: '•' } }), paragraph('cd')]) }, still = paintSlide(withTiming(undefined, list), withTiming(undefined, list).slides[0]!, environment);
+  const byLetter = (target: TimeNode['target'], to: string) => effect('clickEffect', [appear(0, { to, ...(target && { target }) })], { iterate: { by: 'letter', delay: 0.1 } });
+  const whole = withTiming(main(click([0, byLetter({ shape: '2' }, 'visible')]), click([0, byLetter({ shape: '2' }, 'hidden')])), list), slide = whole.slides[0]!;
+  const seen = (all: Presentation, step: number, seconds: number): string => [...items(paintSlideAt(all, all.slides[0]!, step, seconds, environment))].flatMap((item) => (item.type === 'group' && item.clip ? 'letter' : item.type === 'text' && item.text === '•' ? '•' : [])).join(' ');
+  // A paragraph whose letters are all there is painted in one again.
+  expect([seen(whole, 0, 0), seen(whole, 1, 0.05), seen(whole, 1, 0.25)]).toEqual(['', '• letter', '• letter']);
+  expect([seen(whole, 2, 0.05), seen(whole, 2, 0.15), seen(whole, 2, 0.25)]).toEqual(['letter', '', 'letter']);
+  expect(slideAt(whole, slide, 1, 9, environment).shapes['2']!.visible).toBe(true);
+  expect(slideAt(whole, slide, 2, 9, environment).shapes['2']!.visible).toBe(false);
+  expect([...items(paintSlideAt(whole, slide, 1, 9, environment))].filter(({ type }) => type === 'text')).toEqual([...items(still)].filter(({ type }) => type === 'text'));
+
+  const second = withTiming(main(click([0, byLetter({ shape: '2', paragraphs: [1, 1] }, 'visible')])), list);
+  expect([seen(second, 0, 0), seen(second, 1, 0.05)]).toEqual(['•', '• letter']);
 });
 
 test('a shape that plays something when it is clicked', () => {

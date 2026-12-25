@@ -10,7 +10,7 @@ import { categoryText, isPercent, nameOf, valueText, type PointView, type Series
 import { combine, draw, ofLook, segment, tagged, type Kit } from './look.ts';
 import { numberText } from './number.ts';
 import { fillLook, lineLook } from './series-look.ts';
-import { angleOf, fontOf, layoutLabel, turned, type Label } from './text.ts';
+import { angleOf, fontOf, layoutLabel, lineHeight, longestWord, turned, type Label } from './text.ts';
 
 // A point as labels see it: the box it is drawn in, the direction in which its value grows, and where a label goes that
 // does not say.
@@ -27,9 +27,11 @@ export interface PointLabel {
   readonly label: Label;                   // with its insets, turned
 }
 
-const INSETS = { insetLeft: 7.2, insetTop: 3.6, insetRight: 7.2, insetBottom: 3.6 }, NONE = { insetLeft: 0, insetTop: 0, insetRight: 0, insetBottom: 0 };
+export const INSETS = { insetLeft: 3, insetTop: 1.5, insetRight: 3, insetBottom: 1.5 };
+const NONE = { insetLeft: 0, insetTop: 0, insetRight: 0, insetBottom: 0 };
 const CONTENTS = ['showValue', 'showCategory', 'showSeries', 'showPercent', 'showSize', 'showLegendKey', 'showRange'] as const;
 const WIDEST = 0.25, NARROWEST = 60;       // of the chart, and points
+const KEY = { before: 0.293, side: 0.45, room: 1.173 }; // lines: the square of the legend in a label
 
 export const labelsOf = ({ series, plot: { plot } }: SeriesView): DataLabels | undefined => series.labels ?? plot.labels;
 
@@ -59,22 +61,24 @@ function sharedFrame(view: SeriesView, all: DataLabels, kit: Kit): Frame {
   return frame;
 }
 
-// What the label of a point says and how it looks. `share` is its part of the whole, in pies.
-export function pointLabel(view: SeriesView, point: PointView, kit: Kit, share?: number): PointLabel | undefined {
+// What the label of a point says and how it looks. `share` is its part of the whole, in pies; `most` how wide
+// it should be at most, if its words allow that.
+export function pointLabel(view: SeriesView, point: PointView, kit: Kit, share?: number, most?: number): PointLabel | undefined {
   const all = labelsOf(view), single = all?.points?.[point.index];
   if (!all || (single ? single.hidden : all.hidden)) return undefined;
   const { look: merged, inset, width, font } = single ? frameOf(view, all, single, kit) : sharedFrame(view, all, kit);
   const said = saidBy(merged, all, view, point, share, kit);
   if (!said) return undefined;
 
+  const words = most === undefined ? 0 : typeof said === 'string' ? longestWord([said], font, kit.environment) : width;
   const text = layoutLabel(said, font, kit.environment, {
-    width, ...(merged.paragraph && { paragraph: merged.paragraph }), field: (field) => fieldText(field, all, view, point, share, merged, kit),
+    width: Math.min(width, Math.max((most ?? Infinity) - inset.insetLeft - inset.insetRight, words)), ...(merged.paragraph && { paragraph: merged.paragraph }), field: (field) => fieldText(field, all, view, point, share, merged, kit),
   });
-  const size = font.size ?? 10, key = merged.showLegendKey ? size * 0.8 : 0;
+  const line = merged.showLegendKey ? lineHeight(font, kit.environment) : 0, key = KEY.room * line;
   const label: Label = {
     width: text.width + key + inset.insetLeft + inset.insetRight, height: text.height + inset.insetTop + inset.insetBottom,
     paint(x, y) {
-      const left = x + inset.insetLeft, side = size * 0.5, box = { x: left, y: y + (this.height - side) / 2, width: side, height: side };
+      const left = x + inset.insetLeft, side = KEY.side * line, box = { x: left + KEY.before * line, y: y + (this.height - side) / 2, width: side, height: side };
       return [...(key ? keyOf(view, point, box, kit) : []), ...text.paint(left + key, y + inset.insetTop)];
     },
   };
@@ -99,7 +103,7 @@ function saidBy(look: DataLabel, all: DataLabels, view: SeriesView, point: Point
     look.showValue && valueOf(look, view, point, kit), look.showPercent && share !== undefined && percentOf(look, share, kit),
     look.showSize && point.size !== undefined && valueText(view.series.sizes, point.index, look.formatLinked ? undefined : look.format, kit.environment),
   ].filter((part): part is string => typeof part === 'string' && part !== '');
-  return parts.length ? parts.join(look.separator ?? (share === undefined ? ', ' : '\n')) : look.showLegendKey ? ' ' : undefined;
+  return parts.length ? parts.join(look.separator ?? ', ') : look.showLegendKey ? ' ' : undefined;
 }
 
 const rangeText = ({ range }: DataLabels, { index }: PointView): string => String(range?.values[index] ?? '');
@@ -128,12 +132,10 @@ function fieldText({ field, text }: TextField & Embed, all: DataLabels, view: Se
 
 // ---- places ----
 
-const ASIDE = 2.8;                         // between a point and the insets of its label
-
-function placeOf({ box, grows }: Mark, position: LabelPosition, { width, height }: Label, over: number): readonly [x: number, y: number] {
+function placeOf({ box, grows }: Mark, position: LabelPosition, { width, height }: Label, beside: number): readonly [x: number, y: number] {
   const cx = box.x + (box.width - width) / 2, cy = box.y + (box.height - height) / 2;
-  const left = box.x - width - ASIDE, right = box.x + box.width + ASIDE, above = box.y - height - over, below = box.y + box.height + over;
-  const start = box.x, end = box.x + box.width - width, top = box.y, bottom = box.y + box.height - height;
+  const left = box.x - width - beside, right = box.x + box.width + beside, above = box.y - height - beside, below = box.y + box.height + beside;
+  const start = box.x + beside, end = box.x + box.width - width - beside, top = box.y + beside, bottom = box.y + box.height - height - beside;
   switch (position) {
     case 'left': return [left, cy];
     case 'right': return [right, cy];
@@ -152,7 +154,7 @@ export function drawLabels(marks: readonly Mark[], kit: Kit): Item[] {
     if (kit.chart.labelsOverMax === false && mark.point.to > max) return [];
     const found = pointLabel(mark.view, mark.point, kit);
     if (!found) return [];
-    const { label, look } = found, usual = placeOf(mark, look.position ?? mark.usual, label, kit.auto.measures.aboveBar);
+    const { label, look } = found, usual = placeOf(mark, look.position ?? mark.usual, label, kit.auto.measures.besideMark);
     return paintLabel(found, usual, mark, () => [mark.box.x + mark.box.width / 2, mark.box.y + mark.box.height / 2], kit);
   });
 }

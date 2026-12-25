@@ -3,7 +3,7 @@
 import { capture, captureData, type Destination } from './destination.ts';
 import { contentsEntry, fieldCode, fieldData, fieldGroup, fieldResult, formField, indexEntry } from './fields.ts';
 import { authorTable, colorTable, fontTable, info, userProperties, variable } from './header.ts';
-import { listTable, oldNumber, overrideTable } from './lists.ts';
+import { listEntry, oldNumber, overrideEntry } from './lists.ts';
 import { math, mathParagraph, mathSettings } from './math.ts';
 import {
   bookmarkEnd, bookmarkStart, comment, commentEnd, commentPart, commentStart, commentTime, header, moveMark, note, permissionEnd, permissionStart, separator,
@@ -45,8 +45,8 @@ export const DESTINATIONS: Readonly<Record<string, Enter>> = {
   fonttbl: fontTable,
   colortbl: (reader) => colorTable(reader),
   stylesheet: (reader) => styleTable(reader, reader.rawStyles, property),
-  listtable: (reader) => listTable(reader, property),
-  listoverridetable: (reader) => overrideTable(reader, property),
+  // Lists are read where they are: a damaged file may have them outside of their table.
+  ...each('listtable listoverridetable', () => ({ word: () => false })), list: (reader) => listEntry(reader, property), listoverride: (reader) => overrideEntry(reader, property),
   listpicture: (reader) => ({ word: (word) => word === 'shppict', open: () => { reader.takePicture = (media, pictureSize) => { reader.listPictures.push({ picture: media, pictureSize }); }; return undefined; }, close: () => { reader.takePicture = undefined; } }),
   revtbl: authorTable,
   protusertbl: (reader) => ({ word: () => false, open: () => capture((name) => { reader.users.push(name); }) }),

@@ -73,8 +73,8 @@ test('rows, cells and columns of tables', () => {
 });
 
 test('a table that is another one now, and one instead of text', () => {
-  expect(compared([table([['a', 'b']])], [table([['x', 'y', 'z']])])).toBe('[{a|b}]{(¶)}[(x|y|z)]\n');
-  expect(compared('before\ntext\nafter', [paragraph('before'), table([['cell']]), paragraph('after')])).toBe('before\n{text}{¶}[(cell)]after\n');
+  expect(compared([table([['a', 'b']])], [table([['x', 'y', 'z']])])).toBe('[(x|y|z)]{(¶)}[{a|b}]\n');
+  expect(compared('before\ntext\nafter', [paragraph('before'), table([['cell']]), paragraph('after')])).toBe('before\n[(cell)]{text}{¶}after\n');
   expect(compared([paragraph('before'), table([['cell']]), paragraph('after')], 'before\ntext\nafter')).toBe('before\n[{cell}](text)(¶)after\n');
 });
 

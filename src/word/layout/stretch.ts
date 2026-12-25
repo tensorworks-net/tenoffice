@@ -20,25 +20,24 @@ export interface Pageless {
 
 const ENOUGH = 1000;                       // points: about what a window shows
 
-export const roomOf = ({ width, margin = 0 }: Pageless): Pick<Rect, 'x' | 'width'> => ({ x: margin, width: Math.max(width - 2 * margin, 1) });
+export const roomOf = ({ width, margin = 0 }: Pageless): Pick<Rect, 'x' | 'width'> =>
+  ({ x: margin, width: Math.max(width - 2 * margin, 1) });
 
 // All sections as one, which wants nothing.
 export const onlySection = ({ width }: Pageless): Section => {
-  const props: SectionProps = { width, height: 0, marginTop: 0, marginBottom: 0, marginLeft: 0, marginRight: 0, headerDistance: 0, footerDistance: 0 };
+  const props: SectionProps = { width, height: 0, marginTop: 0, marginBottom: 0, marginLeft: 0, marginRight: 0,
+    headerDistance: 0, footerDistance: 0 };
   return { index: 0, props, headers: {}, footers: {} };
 };
 
 export const firstStretch: PageStart = { section: 0, at: { block: 0 }, number: 1, lineNumber: 0, notes: [] };
 
-// `known`: a block that a stretch of an earlier version begins with. Ending there lets the rest be taken over, so this one
-// may become twice as long to get there.
-export function layStretch(context: Context, section: Section, start: PageStart, index: number, known: number | undefined): LaidPage {
+// `known`: the blocks that stretches of an earlier version begin with. Ending before one lets the rest be taken over, so this
+// one may become twice as long to get there, or stay shorter, though not so short that there will be more and more of them.
+export function layStretch(context: Context, section: Section, start: PageStart, index: number, known: ReadonlySet<number>): LaidPage {
   const { source } = context, { width } = section.props, count = context.document.body.blocks.length;
   const { x, width: room } = roomOf(source.options.pageless!), column = { x, y: 0, width: room, height: 0 };
-  const facts: PageFacts = {
-    number: { value: 1, text: '1' }, pages: undefined, section: 1, sectionPages: undefined, notesByPage: false, endless: true,
-    noteNumber: (note) => source.numberOf(note), sizeOf: (...object) => context.sizeOf(...object, facts),
-  };
+  const facts = context.anywhere;
   const page = { index, number: facts.number, section, facts, width, separators: [], lineNumbers: [], notes: [], start };
   const result = (flowed: Flowed | undefined, more: Partial<LaidPage> & Pick<LaidPage, 'height'>): LaidPage => ({
     ...page, body: { ...column, height: more.height }, reach: flowed?.reach ?? start.at.block,
@@ -49,10 +48,12 @@ export function layStretch(context: Context, section: Section, start: PageStart,
     const obstacles = new Obstacles(), above = start.above;
     while (!(flowed = flow({
       context, facts, ...column, height: Infinity, spaceAbove: true, obstacles,
-      enough: known === undefined ? { height: ENOUGH } : { height: 2 * ENOUGH, known },
+      enough: { height: known.size ? 2 * ENOUGH : ENOUGH, least: ENOUGH / 4, known },
       surroundings: { page: { ...column, x: 0, width }, margin: column, column, endless: true }, ...(above && { above }),
     }, source.body, start.at, count))) obstacles.again();
-    if (flowed.next) return result(flowed, { height: flowed.bottom, next: { ...firstStretch, at: flowed.next, above: edgeOf(flowed.above) } });
+    if (flowed.next) {
+      return result(flowed, { height: flowed.bottom, next: { ...firstStretch, at: flowed.next, above: edgeOf(flowed.above) } });
+    }
   }
   const top = flowed?.fragment.height ?? 0;
   if (top >= ENOUGH && source.endnotes(0).length) {
@@ -82,7 +83,8 @@ function layNotes(context: Context, facts: PageFacts, { x, width }: Rect, top: n
 // No more of the paragraph before than the one after it goes by, so that typing in one leaves the other as it is.
 function edgeOf({ after, paragraph }: Above): Above {
   if (!paragraph) return { after };
-  const { style, borders, shading, frame, automaticAfter, props: { contextualSpacing, list, indentStart, indentEnd, indentFirst } } = paragraph;
+  const { style, borders, shading, frame, automaticAfter, props } = paragraph,
+    { contextualSpacing, list, indentStart, indentEnd, indentFirst } = props;
   return { after, paragraph: { style, props: { contextualSpacing, list, indentStart, indentEnd, indentFirst },
     ...(borders && { borders }), ...(shading && { shading }), ...(frame && { frame }), ...(automaticAfter && { automaticAfter }) } };
 }

@@ -53,8 +53,8 @@ export interface Analysis {
   measure(item: Item, start: number, end: number): number;
   measureText(item: Item, text: string): number;
   letterWidths(item: Item, text: string): number[];
-  // How much room the punctuation at the edges of a piece can give up: half its width, unless it has done so already.
-  emptyIn(index: number, piece?: Piece): { readonly before: number; readonly after: number };
+  // How much room the punctuation at the edges of a piece can give up: half its width.
+  emptyIn(piece: Piece): { readonly before: number; readonly after: number };
 }
 
 const OBJECT = '\ufffc', SPACE = 0x20, TAB = 9;
@@ -74,7 +74,7 @@ export const HANGS = /^[、。，．､｡,.]$/;  // punctuation that may stand 
 const SCRIPT_GAP = 0.2;                    // of the size, as in LibreOffice
 // Full-width punctuation is drawn in one half of its square. Between a mark that closes and any other, and between two
 // that open, there is an empty half too much.
-const CLOSES = /[、。，．」』）〕］｝〉》】〗〙〛]/, OPENS = /[「『（〔［｛〈《【〖〘〚]/;
+const CLOSES = /[、。，．」』”’）〕］｝〉》】〗〙〛]/, OPENS = /[「『“‘（〔［｛〈《【〖〘〚]/; // with an empty half after them, or before
 const HALF = 0.5;
 // of the size: what stacked letters on slides have around them, beside and below each other
 const STACKED = 0.2;
@@ -196,7 +196,7 @@ class Analyzer {
       paragraph.inlines.every((inline) => 'text' in inline && !inline.hidden) ? undefined : this.breakClassOf));
     return {
       text: this.text, shown: this.shown, pieces, baseLevel, measure: this.measure, measureText: this.measureText,
-      letterWidths: this.letterWidths, emptyIn: (index, piece) => this.emptyIn(pieces, index, piece),
+      letterWidths: this.letterWidths, emptyIn: this.emptyIn,
       mark: fonts.metrics(settingOf(paragraph.mark).font),
     };
   }
@@ -332,12 +332,10 @@ class Analyzer {
     return pieces;
   }
 
-  // `piece`: a part of the one at the index.
-  private emptyIn(pieces: readonly Piece[], index: number, { item, start, end, gap } = pieces[index]!): ReturnType<Analysis['emptyIn']> {
-    const half = item.eastAsian && item.kind === 'text' ? HALF * item.font.size : 0, next = pieces[index + 1];
-    return { before: half && gap >= 0 && OPENS.test(this.text[start]!) ? half : 0,
-      after: half && !(next && next.gap < 0) && CLOSES.test(this.text[end - 1]!) ? half : 0 };
-  }
+  private readonly emptyIn = ({ item, start, end }: Piece): ReturnType<Analysis['emptyIn']> => {
+    const half = item.eastAsian && item.kind === 'text' ? HALF * item.font.size : 0;
+    return { before: half && OPENS.test(this.text[start]!) ? half : 0, after: half && CLOSES.test(this.text[end - 1]!) ? half : 0 };
+  };
 
   private punctuationMeets(at: number): boolean {
     const before = this.text[at - 1]!, after = this.text[at]!;
@@ -347,10 +345,8 @@ class Analyzer {
   // Between East Asian letters and Latin ones or digits there is some room, if the paragraph wants it.
   private gapBefore(item: Item, at: number): number {
     if (item.part) return item.part.gap ?? 0;
-    const { autoSpaceLatin, autoSpaceNumbers, compressPunctuation, grid } = this.paragraph;
+    const { autoSpaceLatin, autoSpaceNumbers, grid } = this.paragraph;
     if (grid?.characters) return 0;
-    if (compressPunctuation && at && item.eastAsian && item.kind === 'text' && this.punctuationMeets(at))
-      return -HALF * item.font.size;
     if (at !== item.start || !at || item.kind !== 'text' || (!autoSpaceLatin && !autoSpaceNumbers)) return 0;
     const before = this.inlineAt[at - 1]!;
     if (!('text' in before) || before.hidden || item.shows !== undefined) return 0;

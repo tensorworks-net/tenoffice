@@ -17,6 +17,7 @@ import { GridBuilder, MAX_COLUMNS, MAX_ROWS } from '../grid.ts';
 import type { Cell, CellFont, CellFormat, ErrorCode, RowInfo, Sheet, SheetDrawing, Workbook } from '../model.ts';
 import { parseInput } from '../number/index.ts';
 import { cellName, rangeName } from '../refs.ts';
+import { widthOfPoints } from '../widths.ts';
 import { fontOf, formatOfCell, numberCode } from './look.ts';
 
 export interface HtmlReadOptions extends ReadOptions {
@@ -332,14 +333,12 @@ function starts(count: number, things: readonly (readonly [at: number, over: num
   return result;
 }
 
-const PADDING = 3.75, DIGIT = 5.25;        // points, of a column in the usual font: Calibri 11
-
 function measure(maker: SheetMaker, column: number, own: Styled['own']): void {
   const exact = Number(own['mso-width-alt']) / 256, points = cssLength(own.width);
   if (own.display === 'none') maker.widths.set(column, { hidden: true });
   else if (maker.widths.has(column)) return;
   else if (exact > 0) maker.widths.set(column, { width: exact });
-  else if (points && points > PADDING) maker.widths.set(column, { width: Math.round(((points - PADDING) / DIGIT) * 100) / 100 });
+  else if (points) maker.widths.set(column, { width: widthOfPoints(points) });
 }
 
 // ---- text ----

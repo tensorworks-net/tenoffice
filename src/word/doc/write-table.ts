@@ -2,8 +2,8 @@
 // own; a row ends in a paragraph with nothing in it that says how the row and all its cells look ([MS-DOC] 2.4.3).
 import { equal } from '../../core/equal.ts';
 import type { BorderLine, Shading } from '../../core/text/properties.ts';
-import type { CellMargins, CellProps, RowProps, Table, TableProps, TableRow } from '../model.ts';
-import { resolveTable, type ResolvedTable } from '../resolve/index.ts';
+import type { CellMargins, CellProps, RowProps, Table, TableProps, TableRow, WordDocument } from '../model.ts';
+import { resolveTable, type Place as Around, type ResolvedTable } from '../resolve/index.ts';
 import { Bytes } from './bytes.ts';
 import type { WriteContext } from './context.ts';
 import type { Story as StoryName } from './fib.ts';
@@ -24,17 +24,26 @@ const FIT_TEXT = 0x1000, NO_WRAP = 0x2000, HIDE_MARK = 0x4000;
 const SHADINGS = [0xd612, 0xd616, 0xd60c], OWN_SHADINGS = [0xd670, 0xd671, 0xd672], CELLS_OF_SHADING = 22;
 const NO_SHADING = [...Array<number>(8).fill(255), 0, 0]; // it is as the style has it
 
-export function writeTable(writer: TextWriter, name: StoryName, table: Table, depth: number): void {
-  const resolved = resolveTable(writer.document, table);
+export function writeTable(writer: TextWriter, name: StoryName, source: Table, depth: number, around?: Around): void {
+  const table = depth === 1 ? placed(writer.document, source) : source, resolved = resolveTable(writer.document, table, around);
   table.rows.forEach((row, r) => {
     const cells = row.cells.slice(0, MOST_CELLS), story = writer.stories[name], isInner = depth > 1;
     if (!cells.length) return;
     if (cells.length < row.cells.length) writer.context.lost(`Cells after the ${MOST_CELLS}rd of a row`);
-    for (const { content } of cells) writer.write(name, content, depth, () => (isInner ? { mark: '\r', more: { isInnerCell: true } } : { mark: '\x07', more: {} }));
+    cells.forEach(({ content }, c) => writer.write(name, content, depth, () => (isInner ? { mark: '\r', more: { isInnerCell: true } } : { mark: '\x07', more: {} }),
+      resolved.rows[r]!.cells[c]!.place));
     const { inserted, deleted } = row.props, prls = rowPrls(writer, table, { ...row, cells }, resolved, r);
     story.put(isInner ? '\r' : '\x07', writer.look({ ...(inserted && { inserted }), ...(deleted && { deleted }) }));
     writer.endParagraph(story, {}, { inTable: true, isRowEnd: true, depth, ...(isInner && { isInnerCell: true, isInnerRowEnd: true }) }, prls.plain, prls.styled);
   });
+}
+
+// Since Word 2013 a table is placed by its edge, and here by the text in its first cell.
+function placed(document: WordDocument, table: Table): Table {
+  const { compatibilityMode = 12 } = document.settings.compatibility;
+  if (Number(compatibilityMode) < 15) return table;
+  const { indent = 0, cellMargins } = resolveTable(document, table).props;
+  return { ...table, props: { ...table.props, indent: indent + (cellMargins?.start ?? USUAL_MARGIN) } };
 }
 
 // Rows of a table with a style are there twice, as in Word's files: once with all that the style gives them, for programs

@@ -7,7 +7,7 @@ import { RECORD, RecordWriter, writeBof } from '../../core/ole/biff/records.ts';
 import { C } from '../../core/ole/chart/records.ts';
 import { readCfb, readStream, writeCfb } from '../../core/package/cfb.ts';
 import { NO_LIST, type CharacterProps, type ParagraphProps } from '../../core/text/properties.ts';
-import type { Block, Inline, RichText } from '../../core/text/text.ts';
+import type { Block, Inline, Paragraph, RichText } from '../../core/text/text.ts';
 import { createDocument } from '../create.ts';
 import type { InlineDrawing, Table, TableCell, WordDocument } from '../model.ts';
 import { MACROS, VBA } from './fib.ts';
@@ -112,6 +112,23 @@ it('writes tables that have a style twice, for programs that know them and for o
 it('switches capitals off before it switches small ones on, which are one thing to some programs', () => {
   const data = Buffer.from(write(createDocument(text(paragraph([run('a', { caps: 'small' }), run('b', { caps: 'all' }), run('c', { strike: 'single' })])))));
   for (const bytes of [[0x3b, 0x08, 0, 0x3a, 0x08, 1], [0x3a, 0x08, 0, 0x3b, 0x08, 1], [0x53, 0x2a, 0, 0x37, 0x08, 1]]) expect(data.includes(Buffer.from(bytes))).toBe(true);
+});
+it('says where the text of a table begins, for newer documents where its edge is', () => {
+  const start = (compatibilityMode: string): unknown => (trip([table([[cell('a'), cell('b'), cell('c')]])], { settings: { ...createDocument().settings, compatibility: { compatibilityMode } } }).body.blocks[0] as unknown as Table).props.indent;
+  expect([start('15'), start('14')]).toEqual([5.4, undefined]);
+});
+it('keeps what a table style says against the defaults of the document, which go into the styles', () => {
+  const only = paragraph('a'), close: Table = { type: 'table', block: true, props: { style: 'Close' }, columns: [100], rows: [{ props: {}, cells: [{ props: {}, content: text(only, paragraph('b', { spaceAfter: 3 })) }] }] };
+  const { body } = trip([close as unknown as Block, only], {
+    defaults: { character: { size: 10 }, paragraph: { spaceAfter: 8 } },
+    styles: { Normal: { type: 'paragraph', name: 'Normal', default: true }, Close: { type: 'table', name: 'Close', paragraph: { spaceAfter: 0 }, character: { size: 9 } } },
+  }), [grid, below] = body.blocks as unknown as [Table, Paragraph], cell = grid.rows[0]!.cells[0]!.content.blocks as readonly Paragraph[];
+  expect([...cell, below].map(({ props }) => props.spaceAfter)).toEqual([0, 3, undefined]);
+  expect([cell[0]!, below].map(({ content }) => content[0]!.props.size)).toEqual([9, undefined]);
+});
+it('switches automatic space off before a plain number and on after it', () => {
+  const data = Buffer.from(write(createDocument(text(paragraph('a', { spaceBefore: 6 }), paragraph('b', { spaceBefore: 'auto' })))));
+  for (const bytes of [[0x5b, 0x24, 0, 0x13, 0xa4, 120, 0], [0x13, 0xa4, 100, 0, 0x5b, 0x24, 1]]) expect(data.includes(Buffer.from(bytes))).toBe(true);
 });
 it('writes equations in one line', () => {
   const omml = '<m:oMath><m:f><m:num><m:r><m:t>x+y</m:t></m:r></m:num><m:den><m:sSup><m:e><m:r><m:t>z</m:t></m:r></m:e><m:sup><m:r><m:t>2</m:t></m:r></m:sup></m:sSup></m:den></m:f></m:oMath>';

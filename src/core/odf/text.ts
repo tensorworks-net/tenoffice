@@ -53,6 +53,10 @@ export interface ShapeTextOptions {
   readonly plain?: ParagraphProps | undefined; // what a paragraph outside of lists has, in a shape whose style has bullets for the others
 }
 
+// The bullets that LibreOffice gives lists whose style is not known.
+const USUAL_LIST = xml('text:list-style', null, Array.from({ length: 10 }, (_item, i) => xml('text:list-level-style-bullet', { 'text:level': i + 1, 'text:bullet-char': '●' },
+  xml('style:list-level-properties', { 'text:space-before': `${0.6 * i}cm`, 'text:min-label-width': '0.6cm' }), xml('style:text-properties', { 'fo:font-family': 'OpenSymbol', 'style:use-window-font-color': 'true', 'fo:font-size': '45%' }))));
+
 export class ShapeTextReader {
   readonly #input: OdfInput;
   readonly #options: ShapeTextOptions;
@@ -81,7 +85,7 @@ export class ShapeTextReader {
       const { name, attributes } = element;
       if (name === 'text:p' || name === 'text:h') blocks.push(this.#paragraph(element, list));
       else if (name === 'text:list' && depth < 20) {
-        const own = this.#input.styles.named('text:list-style', attributes['text:style-name']) ?? list?.style ?? this.#options.list, level = list ? list.level + 1 : 0;
+        const own = this.#input.styles.named('text:list-style', attributes['text:style-name']) ?? list?.style ?? this.#options.list ?? USUAL_LIST, level = list ? list.level + 1 : 0;
         for (const item of elements(element)) {
           if (item.name !== 'text:list-item' && item.name !== 'text:list-header') continue;
           const first = blocks.length, start = integer(item.attributes['text:start-value']);
@@ -101,7 +105,7 @@ export class ShapeTextReader {
       const found = readBullet(levelOf(list.style, list.level), this.#input);
       if (found) {
         const { indentStart, indentFirst } = this.#options.indents?.(list.level) ?? {};
-        props = withRoom({ ...(indentStart !== undefined && { indentStart }), ...(indentFirst !== undefined && { indentFirst }), ...props }, found);
+        props = withRoom({ ...(indentStart !== undefined && { indentStart }), ...(indentFirst !== undefined && { indentFirst }), ...props }, found, this.#input);
       }
       const bullet: Bullet | undefined = !list.bullet ? { type: 'none' } : list.start !== undefined && found?.bullet.type === 'number' ? { ...found.bullet, start: list.start } : found?.bullet;
       props = { ...props, ...(bullet && { bullet }), ...(list.level && { level: Math.min(list.level, 8) }) };

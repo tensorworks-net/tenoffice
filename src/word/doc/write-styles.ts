@@ -1,10 +1,10 @@
 // Writes the style sheet and the lists: the counterpart of styles.ts and lists.ts ([MS-DOC] 2.9.271 STSH, 2.9.150 LSTF,
 // 2.9.131 LFO). What formatting refers to them by is their place in these tables, which is settled first.
-import type { CharacterProps, ParagraphProps } from '../../core/text/properties.ts';
 import type { List, ListDefinition, ListLevel, Style, StyleCondition, TableCondition, WordDocument } from '../model.ts';
 import { Bytes } from './bytes.ts';
 import { writeCharacter } from './character.ts';
 import type { WriteContext } from './context.ts';
+import { onDefaults } from './in-tables.ts';
 import { writeLatent } from './latent.ts';
 import { writeParagraph } from './paragraph.ts';
 import { newRow, ROW, writeWidth } from './row.ts';
@@ -54,12 +54,11 @@ export function writeStyles(places: readonly (PlacedStyle | undefined)[], { defa
   return to.take();
 }
 
-function writeStyle({ style }: PlacedStyle, istd: number, places: readonly (PlacedStyle | undefined)[], context: WriteContext, standard: { readonly character: CharacterProps; readonly paragraph: ParagraphProps }): Uint8Array {
+function writeStyle({ style }: PlacedStyle, istd: number, places: readonly (PlacedStyle | undefined)[], context: WriteContext, standard: WordDocument['defaults']): Uint8Array {
   const placeOf = (id: string | undefined): number => (id === undefined ? -1 : places.findIndex((place) => place?.id === id)), { type } = style;
   const base = placeOf(style.basedOn), next = placeOf(style.next), linked = placeOf(style.linked), isFirst = type === 'paragraph' && base < 0;
   const number = style.default ? DEFAULTS.find(([, kind]) => kind === type)![0] : (style.custom ? undefined : STYLE_NUMBERS.get(style.name.toLowerCase())) ?? USER_STYLE;
-  const character = isFirst ? { ...standard.character, ...style.character } : style.character ?? {};
-  const paragraph = isFirst ? { ...standard.paragraph, ...style.paragraph } : style.paragraph ?? {};
+  const { character = {}, paragraph = {} } = isFirst ? onDefaults(style, standard) : style;
 
   const paragraphs = new Bytes().u16(istd), characters = new Bytes(), tables = new Bytes();
   writeParagraph(paragraphs, paragraph, context);

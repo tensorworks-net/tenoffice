@@ -39,6 +39,7 @@ const FEW_LETTERS = 32;                    // a power of two
 // they would have to become wider by about twice as much. Found by trying it out in LibreOffice, which imitates Word. No
 // other limits agree better with where Word's own lines begin (test/text-against-word.corpus.ts).
 const MOST_SQUEEZED = 0.25, PREFER_SQUEEZED = 1.9;
+const MOST_TIGHTENED = 2;                  // times what would stay empty. From 1.4 to 4 it makes no difference to Word's lines
 
 export interface FillOptions {
   readonly start: number;
@@ -118,9 +119,9 @@ export class Filler {
         x += width;
         continue;
       }
-      const closer = this.tighten(placed, index, x, tight ?? limit);
+      const closer = tight === undefined ? this.tighten(placed, index, x, limit, start) : undefined;
       if (closer !== undefined) {
-        tight ??= limit;
+        tight = limit;
         limit = closer;
         index--;
         if (previous) x -= piece.gap;
@@ -139,36 +140,42 @@ export class Filler {
     return done({ placed, end: endOf(placed, start), next: { index: pieces.length }, ends: 'paragraph' });
   }
 
-  // Full-width punctuation gives up some of its empty half if a letter more fits into the line for it: Word does so in any
-  // line, justified or not. Where the text then ends, before that is taken from it, or undefined if there is not enough.
-  private tighten(placed: readonly Placed[], index: number, x: number, limit: number): number | undefined {
+  // Full-width punctuation gives up some of its empty half if a letter more fits into the line for it, justified or not.
+  // Where the text then ends, before that is taken from it, or undefined if there is not enough.
+  //
+  // This is how Word seems to do it, going by the 42 places in eight files where it broke such a line
+  // (test/text-against-word.corpus.ts): 25 are right this way, 13 if only punctuation next to other gives up its half, and 5
+  // if a line takes in all it can.
+  private tighten(placed: readonly Placed[], index: number, x: number, limit: number, start: number): number | undefined {
     const { compressPunctuation, grid } = this.paragraph, { pieces } = this.analysis;
     if (!compressPunctuation || grid?.characters) return undefined;
-    let end = x, after = index;
+    let end = x, room = 0, after = index;
     do {
-      end += pieces[after]!.width + (after > index ? pieces[after]!.gap : 0);
+      const piece = pieces[after]!;
+      end += piece.width + (after > index ? piece.gap : 0);
+      room += this.emptyIn(piece);
       after++;
     } while (after < pieces.length && !pieces[after]!.breakBefore && !pieces[after]!.space && pieces[after]!.item.kind === 'text');
-    let room = 0;
-    for (let i = placed.length - 1; i >= 0 && placed[i]!.tab === undefined; i--) room += this.emptyOf(placed[i]!.index, placed[i]!.piece);
-    for (let i = index; i < after; i++) room += this.emptyOf(i);
-    return end - room <= limit + TOLERANCE ? end : undefined;
+    for (let i = placed.length - 1; i >= 0 && !placed[i]!.tab; i--) room += this.emptyIn(placed[i]!.piece);
+    const whole = pieces[index]!.breakBefore ? placed.length : placed.findLastIndex(({ piece }) => piece.breakBefore);
+    const empty = whole > 0 ? limit - endOf(placed.slice(0, whole), start) : 0; // if it goes to the next line
+    return end - limit <= Math.min(room, MOST_TIGHTENED * empty) + TOLERANCE ? end : undefined;
   }
 
-  private emptyOf(index: number, piece?: Piece): number {
-    const { before, after } = this.analysis.emptyIn(index, piece);
+  private emptyIn(piece: Piece): number {
+    const { before, after } = this.analysis.emptyIn(piece);
     return before + after;
   }
 
   // Takes from the punctuation what the text is too long, from each the same part.
   private tightened(filled: Filled, limit: number): Filled {
     const from = filled.placed.findLastIndex(({ tab }) => tab !== undefined) + 1, over = filled.end - limit;
-    let room = 0, moved = 0;
-    for (const { piece, index } of filled.placed.slice(from)) room += this.emptyOf(index, piece);
+    const room = filled.placed.slice(from).reduce((sum, { piece }) => sum + this.emptyIn(piece), 0);
     if (over <= 0 || !room) return filled;
+    let moved = 0;
     const share = Math.min(over / room, 1), placed = filled.placed.map((one, i) => {
       if (i < from) return one;
-      const { before, after } = this.analysis.emptyIn(one.index, one.piece);
+      const { before, after } = this.analysis.emptyIn(one.piece);
       moved += before * share;
       const x = one.x - moved;
       moved += after * share;

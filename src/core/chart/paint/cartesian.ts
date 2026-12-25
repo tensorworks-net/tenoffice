@@ -12,6 +12,7 @@ import { drawLabels, labelsOf, usualPosition, type Mark } from './labels.ts';
 import { inOrder } from './legend.ts';
 import { acrossSeries, bubbleRadius, drawAreas, drawBubbles, drawLines, isIn } from './lines.ts';
 import type { Kit } from './look.ts';
+import { markerSize } from './series-look.ts';
 
 type Drawer = (plot: PlotView, space: Space, kit: Kit) => Item[];
 const DRAWERS: Readonly<Partial<Record<PlotType, Drawer>>> = {
@@ -70,7 +71,7 @@ function marksOf(plot: PlotView, space: Space): Mark[] {
   }
   const radius = type === 'bubble' ? bubbleRadius(plot, space) : undefined;
   return plot.series.flatMap((view) => view.points.flatMap((point): Mark[] => {
-    const [x, y] = space.place(point.at, point.to), r = radius?.(point) ?? 0;
+    const [x, y] = space.place(point.at, point.to), r = radius?.(point) ?? (type === 'area' ? 0 : markerSize(view, point) / 2);
     if (!isIn(space.box, [x, y])) return [];
     const bottom = type === 'area' ? space.place(point.at, stacked ? point.from : space.ground)[1] : y;
     return [{ view, point, grows: 'up', usual: usualPosition(view), box: { x: x - r, y: Math.min(y, bottom) - r, width: 2 * r, height: Math.abs(bottom - y) + 2 * r } }];

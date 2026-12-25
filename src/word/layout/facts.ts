@@ -1,0 +1,62 @@
+// What a page says of itself to what is on it, for the fields that show it.
+import { equal } from '../../core/equal.ts';
+import { plainText } from '../../core/text/text.ts';
+import type { Note, NoteProps } from '../model.ts';
+import { formatNumber } from '../resolve/index.ts';
+import type { Context } from './context.ts';
+import type { PageFacts, PageNumber } from './format.ts';
+import type { Section } from './sections.ts';
+import type { PageStart, Quoted, Totals } from './types.ts';
+
+// The page's own answers to fields, noting whether the number of pages was asked for.
+export class Facts implements PageFacts {
+  readonly number: PageNumber;
+  readonly section: number;
+  readonly notesByPage: boolean;
+  readonly #context: Context;
+  readonly #totals: Totals | undefined;
+  readonly #start: PageStart;
+  readonly #rules: NoteProps;
+  readonly #here: Note[] = [];             // the footnotes seen on this page, where they are counted by page
+  usesTotals = false;
+  readonly quoted: Omit<Quoted, 'text'>[] = [];
+  reached: PageStart | undefined;          // where the text of the page ends, once that is known
+
+  constructor(context: Context, { index, props }: Section, number: PageNumber, totals: Totals | undefined, start: PageStart) {
+    this.#start = start;
+    this.number = number;
+    this.section = index + 1;
+    this.#context = context;
+    this.#totals = totals;
+    this.#rules = { ...context.document.settings.footnotes, ...props.footnotes };
+    this.notesByPage = this.#rules.restart === 'page';
+  }
+
+  // Answered only while headers are laid out. Elsewhere such a field looks back from where it is, and what it found is stored.
+  styled: PageFacts['styled'];
+  readonly quote = (style: string, last: boolean, number: boolean): string | undefined => {
+    const quote = { style, last, number };
+    if (!this.quoted.some((known) => equal(known, quote))) this.quoted.push(quote);
+    return this.reached && quoteOf(this.#context, quote, this.#start.at.block, this.reached);
+  };
+
+  get pages(): number | undefined { this.usesTotals = true; return this.#totals?.pages; }
+  get sectionPages(): number | undefined { this.usesTotals = true; return this.#totals?.sections[this.section - 1]; }
+
+  noteNumber(note: Note): string {
+    if (note.type !== 'footnote' || !this.notesByPage || note.mark !== undefined) return this.#context.source.numberOf(note);
+    if (!this.#here.includes(note)) this.#here.push(note);
+    return formatNumber(this.#here.indexOf(note) + (this.#rules.start ?? 1), this.#rules.format ?? 'decimal');
+  }
+  sizeOf(...object: Parameters<PageFacts['sizeOf']>): ReturnType<PageFacts['sizeOf']> { return this.#context.sizeOf(...object, this); }
+}
+
+// What a page's headers repeat of its text.
+export function quoteOf({ source }: Context, { style, last, number }: Omit<Quoted, 'text'>, from: number, to: PageStart): string
+  | undefined {
+  const all = source.styled(style), end = to.at.block + (to.at.offset || to.at.row ? 1 : 0),
+    before = all.findLastIndex((block) => block < end);
+  const first = all.findIndex((block) => block >= from), block = all[last || first < 0 || all[first]! >= end ? before : first];
+  if (block === undefined) return undefined;
+  return number ? source.labelOf(block) : plainText({ blocks: [source.document.body.blocks[block]!] }).replace(/[\v\f\x0e]/g, ' ').trim();
+}

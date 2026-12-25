@@ -15,8 +15,8 @@ export const drawnFrom = ({ frame, parts: { layout, style, colors }, content }: 
 const known = new WeakMap<DiagramFrame, readonly Drawing[] | undefined>();
 
 // The shapes of a diagram, in its own coordinates. Undefined: there are none, or none that are still right.
-export function shapesOf(diagram: DiagramFrame): readonly Drawing[] | undefined {
-  if (!diagram.shapes?.length || !diagram.drawn) return diagram.shapes?.length ? diagram.shapes : undefined;
+export function drawnShapes(diagram: DiagramFrame): readonly Drawing[] | undefined {
+  if (!diagram.drawn || !diagram.shapes?.length) return diagram.drawn ? undefined : diagram.shapes;
   if (!known.has(diagram)) known.set(diagram, isRight(diagram, diagram.drawn) ? diagram.shapes : undefined);
   return known.get(diagram);
 }

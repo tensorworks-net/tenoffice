@@ -9,6 +9,7 @@ import { equationIn } from '../../core/math/omml.ts';
 import type {
   BookmarkStart, ClearingBreak, ControlStart, FieldStart, InlineDrawing, MathEmbed, Note, PermissionStart, Ruby, SectionProps, Separator, Table, WordDocument,
 } from '../model.ts';
+import type { Place as Around } from '../resolve/index.ts';
 import { Bytes } from './bytes.ts';
 import { writeCharacter, type RawCharacter } from './character.ts';
 import type { WriteContext } from './context.ts';
@@ -18,6 +19,7 @@ import { linkCode } from '../rtf/fields-write.ts';
 import { wrapBinary, writeForm } from './forms.ts';
 import { LONGEST_CHARACTER, LONGEST_PARAGRAPH } from './pages.ts';
 import { firstStyle, writeParagraph, type RawParagraph } from './paragraph.ts';
+import { asWritten, sayInTable } from './in-tables.ts';
 import { writeRuby } from './ruby.ts';
 import { Story } from './story.ts';
 import { writeTable } from './write-table.ts';
@@ -71,11 +73,13 @@ export class TextWriter {
   readonly commentStarts = new Map<string, Place>();
   readonly notes: Readonly<Record<Note['type'], WrittenNote[]>> = { footnote: [], endnote: [] };
   readonly drawings: DrawingsWriter;
+  readonly #written: WordDocument;
   readonly #looks = new WeakMap<CharacterProps, Uint8Array>();
   readonly #same = new Map<string, Uint8Array>();
 
   constructor(document: WordDocument, context: WriteContext, data: Bytes, stories: Readonly<Record<StoryName, Story>>, drawings: DrawingsWriter) {
     this.document = document;
+    this.#written = asWritten(document);
     this.context = context;
     this.data = data;
     this.stories = stories;
@@ -135,13 +139,13 @@ export class TextWriter {
 
   // ---- blocks ----
 
-  // `depth`: how many tables it is in. `last`: how its last paragraph ends, if it does not as others do.
-  write(name: StoryName, { blocks }: RichText, depth = 0, last?: () => { readonly mark: string; readonly more: Partial<RawParagraph> }): void {
+  // `depth`: how many tables it is in. `last`: how its last paragraph ends, if it does not as others do. `around`: the cell.
+  write(name: StoryName, { blocks }: RichText, depth = 0, last?: () => { readonly mark: string; readonly more: Partial<RawParagraph> }, around?: Around): void {
     const story = this.stories[name], inTable: Partial<RawParagraph> = depth ? { inTable: true, depth } : {};
     const waiting: Inline[] = [], end = blocks.findLastIndex((block) => isParagraph(block));
     blocks.forEach((block, i) => {
       if (isParagraph(block)) {
-        const { props, mark = NONE, content } = block, isLast = last !== undefined && i === end && blocks.slice(i + 1).every(({ type }) => type !== 'table');
+        const { props, mark = NONE, content } = around ? sayInTable(this.document, this.#written, block, around) : block, isLast = last !== undefined && i === end && blocks.slice(i + 1).every(({ type }) => type !== 'table');
         this.#content(name, [...waiting.splice(0), ...content]);
         const own = isLast ? last!() : undefined, section = !depth && name === 'main' ? (props as { readonly section?: SectionProps }).section : undefined;
         story.put(own?.mark ?? (section ? '\f' : '\r'), this.look(mark));
@@ -149,7 +153,7 @@ export class TextWriter {
         if (section) this.sections.push({ end: story.length, props: section });
       } else if (block.type === 'table') {
         this.#content(name, waiting.splice(0));
-        writeTable(this, name, block as unknown as Table, depth + 1);
+        writeTable(this, name, block as unknown as Table, depth + 1, around);
       } else waiting.push({ embed: block, props: NONE });
     });
     this.#content(name, waiting.splice(0));

@@ -57,3 +57,9 @@ test('the fields of old forms', () => {
   expect(get(applyAll(box, setFormField(box, path, true)), path)).toMatchObject({ form: { checked: true } });
   expect(shown(applyAll(text, setFormField(text, path, 'abcd')))).toBe('a<fieldStart>abc<fieldEnd>');
 });
+
+test('no control is half in another', () => {
+  const start = document('one\ntwo\nthree'), { document: inner } = done(start, insertControl(start, at(start, 'o[ne\nt]wo'), { kind: 'text' }));
+  expect(insertControl(inner, at(inner, 'w[o', 't]hree'), { kind: 'richText' }).ops).toEqual([]);
+  expect(insertControl(inner, at(inner, 'n[e', 'w]o'), { kind: 'text' }).ops).toEqual([]);
+});

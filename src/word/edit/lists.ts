@@ -7,6 +7,7 @@ import type { Patch } from '../../core/text/delta.ts';
 import { formatParagraphRanges, paragraphsIn, textOf, type ParagraphAt, type TextEdit, type TextRange, type TextSelection } from '../../core/text/edit/index.ts';
 import type { ParagraphProps } from '../../core/text/properties.ts';
 import { isParagraph } from '../../core/text/text.ts';
+import { bulletLevels, numberLevels, outlineLevels } from '../built-in.ts';
 import type { List, ListDefinition, ListLevel, WordDocument } from '../model.ts';
 import { definitionOf, listOf, styleSheet } from '../resolve/index.ts';
 import { rangesOf } from './cells.ts';
@@ -14,30 +15,7 @@ import { builtInStyle, defaultStyle } from './context.ts';
 import { indentParagraphs } from './format.ts';
 import { unlisted } from './text.ts';
 
-// ---- what lists look like ----
-
-const nine = (level: (index: number) => ListLevel): ListLevel[] => Array.from({ length: 9 }, (_, i) => level(i));
-const indent = (index: number, hanging = 18): ParagraphProps => ({ indentStart: 36 * (index + 1), indentFirst: -hanging });
-
-const BULLETS = [{ text: '\uf0b7', font: 'Symbol' }, { text: 'o', font: 'Courier New' }, { text: '\uf0a7', font: 'Wingdings' }];
-const NUMBERS = ['decimal', 'lowerLetter', 'lowerRoman'];
-
-export const bulletLevels = (bullets: readonly { readonly text: string; readonly font?: string }[] = BULLETS): ListLevel[] => nine((i) => {
-  const { text, font } = bullets[i % bullets.length]!;
-  return { start: 1, format: 'bullet', text, align: 'start', paragraph: indent(i), ...(font && { character: { font: { latin: font, other: font, hint: 'eastAsian' } } }) };
-});
-
-// 1. a. i. and so on; `text` has % where the number goes: '%)'.
-export const numberLevels = (formats: readonly string[] = NUMBERS, text = '%.'): ListLevel[] => nine((i) => {
-  const format = formats[i % formats.length]!, roman = format.endsWith('Roman');
-  return { start: 1, format, text: text.replace('%', `%${i + 1}`), align: roman ? 'end' : 'start', paragraph: indent(i, roman ? 9 : 18) };
-});
-
-// 1. 1.1. 1.1.1. and so on
-export const outlineLevels = (): ListLevel[] => nine((i) => ({
-  start: 1, format: 'decimal', text: Array.from({ length: i + 1 }, (_, level) => `%${level + 1}.`).join(''), align: 'start',
-  paragraph: { indentStart: 18 + 21.6 * i, indentFirst: -(18 + 3.6 * i) },
-}));
+export { bulletLevels, numberLevels, outlineLevels };
 
 export type ListKind = 'bullet' | 'number';
 const LEVELS: Readonly<Record<ListKind, () => ListLevel[]>> = { bullet: bulletLevels, number: numberLevels };

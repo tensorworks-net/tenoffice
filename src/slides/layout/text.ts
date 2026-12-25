@@ -6,7 +6,7 @@ import { grownFrame, paintText, shrinkToFit, textLayout, type TextLayout } from 
 import { frameInParent, frameMatrix } from '../../core/drawing/geometry/transform.ts';
 import { multiply, type Matrix, type PathData } from '../../core/paint/scene.ts';
 import { frameOf, resolveDrawing, type Sheet } from '../resolve/index.ts';
-import { Memory } from '../resolve/remember.ts';
+import { Memory, remember } from '../resolve/remember.ts';
 import { environmentFor, isNumbered, type SlideEnvironment } from './environment.ts';
 import { numberOf } from './paint.ts';
 
@@ -55,6 +55,7 @@ export interface TextPlace {
   readonly drawing: Drawing;
   readonly groups?: readonly Drawing[];
   readonly cell?: { readonly row: number; readonly column: number };
+  readonly shown?: true;                   // it is a shape of a diagram, the last of the groups: nothing on the slide is said for it
 }
 
 // Where a drawing is on the slide, whatever groups it is in.
@@ -64,16 +65,18 @@ export function placeOf({ drawing, groups = [] }: TextPlace, sheet: Sheet): Fram
 }
 
 const layouts = new Memory<TextLayout | undefined>();
+// Of a table as a whole: laying out one cell takes all of them.
+export const tableLayout = remember(layoutTable);
 
 // The text laid out as it is painted, with the way from it to the slide. In a group it is scaled as the group is.
 export function textAt(place: TextPlace, sheet: Sheet, environment: SlideEnvironment): TextLayout | undefined {
-  const { drawing, cell } = place, frame = placeOf(place, sheet), own = environmentOf(drawing, sheet, environment);
+  const { drawing, cell, shown } = place, frame = placeOf(place, sheet), own = environmentOf(drawing, sheet, environment);
   if (!frame) return undefined;
   const { x, y, width, height, rotation, flipH, flipV } = frame;
   return layouts.get([drawing, own, cell?.row, cell?.column, x, y, width, height, rotation, flipH, flipV], () => {
-    if (drawing.type === 'shape') return textLayout(resolveDrawing(drawing, sheet), own, frame);
+    if (drawing.type === 'shape') return textLayout(shown ? drawing : resolveDrawing(drawing, sheet), own, frame);
     if (drawing.type !== 'table' || !cell) return undefined;
-    const found = layoutTable(drawing, own).cells.find(({ row, column }) => row === cell.row && column === cell.column)?.text;
+    const found = tableLayout(drawing, own).cells.find(({ row, column }) => row === cell.row && column === cell.column)?.text;
     return found && { ...found, matrix: multiply(tableMatrix(frame), found.matrix) };
   });
 }

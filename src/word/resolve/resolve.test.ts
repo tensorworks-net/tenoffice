@@ -137,3 +137,10 @@ test('tables of a document without a style for them have hardly any margins', ()
   const bare = documentWith({});
   expect(resolveTable(bare, table({}, 1, 1)).rows[0]!.cells[0]!.props.margins).toMatchObject({ start: 0.5, end: 0.5 });
 });
+
+test('runs that say the same share one style, for what is measured is remembered by it', () => {
+  const document = documentWith({}), paragraph = resolveParagraph(document, {});
+  const styleOf = (props: CharacterProps) => resolveRun(document, props, paragraph).style;
+  expect(styleOf({ bold: true, size: 9 })).toBe(styleOf({ bold: true, size: 9 }));
+  expect(styleOf({ bold: true, size: 9 })).not.toBe(styleOf({ bold: true, size: 8 }));
+});

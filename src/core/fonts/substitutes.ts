@@ -137,7 +137,7 @@ function forScript(family: string, { script, kind }: FontHint): readonly [name: 
   return script && OF_SCRIPT[script][kind === 'sans' || (!kind && EAST_ASIAN_SANS.test(family)) ? 'sans' : 'serif'];
 }
 
-const SERIF_NAMES = /roman|serif|garamond|georgia|times|bodoni|baskerville|caslon|century|book|palatino|minion|didot|mincho|明朝|song|宋|ming|batang|바탕|antiqua|slab|rockwell/i;
+const SERIF_NAMES = /roman|serif|garamond|georgia|times|bodoni|baskerville|caslon|century|bookman|book antiqua|schoolbook|palatino|minion|didot|mincho|明朝|song|宋|ming|batang|바탕|antiqua|slab|rockwell/i;
 const MONO_NAMES = /mono|courier|console|consolas|code|typewriter|terminal|fixed/i,
   SCRIPT_NAMES = /script|hand|brush|chancery|calligraph/i, SANS_NAMES = /sans|gothic|grotes/i;
 

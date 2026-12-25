@@ -122,6 +122,10 @@ describe('MicroType Express', () => {
     }
     check(pack(out, out.length, true));
   });
+  test('outlines of the other kind stay as they are', () => {
+    const cff = Uint8Array.of(1, 0, 4, 1), file = writeSfnt(new Map([['CFF ', cff], ['head', new Uint8Array(54)]]), 0x4f54544f);
+    expect([...unpackMtx(pack([...file], file.length)).get('CFF ')!]).toEqual([...cff]);
+  });
   test('damaged ones are refused', () => {
     const data = font(), good = pack([...data], data.length);
     for (const bad of [good.subarray(0, 40), good.subarray(0, 9), pack([{ length: 9000, distance: 9 }], 9000), pack([1, 2, 3], 3),

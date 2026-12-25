@@ -35,7 +35,7 @@ export const asListStyle = (character: CharacterProps): ListStyle => ({ base: { 
 
 export function shapeParagraphs({ blocks }: RichText, options: ParagraphOptions, environment: DrawingEnvironment): BlockParagraph[] {
   const count = numbers();
-  return blocks.filter(isParagraph).map((paragraph) => {
+  const paragraphs = blocks.filter(isParagraph).map((paragraph): BlockParagraph => {
     const level = Math.min(DEEPEST, Math.max(0, Math.trunc(paragraph.props.level ?? 0))), props = cascadeParagraph(options.styles, level, paragraph.props);
     const inherited = cascadeCharacter(options.styles, level);
     const style = (own: CharacterProps | undefined): TextStyle => textStyle(mergeCharacter(inherited, own), options.box, environment);
@@ -46,12 +46,17 @@ export function shapeParagraphs({ blocks }: RichText, options: ParagraphOptions,
     const { inlines, alone = false } = withEquations(content, props, style, options, environment);
     const mark = style(paragraph.mark), label = labelOf(props, level, paragraph, inlines[0]?.style ?? mark, count, environment);
     return {
-      paragraph: layoutProps(alone ? { ...props, indentFirst: 0 } : props, inlines, mark, label),
+      paragraph: layoutProps(alone ? { ...props, indentFirst: 0 } : props, inlines, mark, label, environment.lineHeight),
       ...(props.spaceBefore !== undefined && { before: props.spaceBefore }),
       ...(props.spaceAfter !== undefined && { after: props.spaceAfter }),
     };
   });
+  return environment.paragraphSpace === 'larger' ? paragraphs.map((paragraph, i) => overlapping(paragraph, paragraphs[i - 1]?.after)) : paragraphs;
 }
+
+// Without the part of the space above that the space below the paragraph before already gives.
+const overlapping = (paragraph: BlockParagraph, above: BlockParagraph['after']): BlockParagraph =>
+  (typeof paragraph.before === 'number' && typeof above === 'number' && above > 0 ? { ...paragraph, before: Math.max(0, paragraph.before - above) } : paragraph);
 
 // ---- styles over styles ----
 
@@ -135,9 +140,9 @@ function withEquations(
 
 // ---- paragraphs ----
 
-const layoutProps = (props: ParagraphProps, inlines: readonly LayoutInline[], mark: TextStyle, label: LayoutLabel | undefined): LayoutParagraph => ({
+const layoutProps = (props: ParagraphProps, inlines: readonly LayoutInline[], mark: TextStyle, label: LayoutLabel | undefined, lineHeight: DrawingEnvironment['lineHeight']): LayoutParagraph => ({
   inlines, mark,
-  compatibility: { lineHeight: 'slides' },
+  compatibility: { ...(lineHeight === 'fonts' ? { lineHeight: 'cells', breaks: 'unicode' } as const : { lineHeight: 'slides' } as const) },
   defaultTabSize: props.defaultTabSize ?? DEFAULT_TAB,
   ...(label && { label }),
   ...(props.align && { align: props.align }),
@@ -166,9 +171,11 @@ function numbers(): (level: number, bullet: Bullet | undefined) => number {
   };
 }
 
+const MIDDLE = 0.35;                       // of the size: how far the middle of a line is above the baseline
+
 function labelOf(
   props: ParagraphProps, level: number, { content }: Paragraph, text: TextStyle, count: ReturnType<typeof numbers>,
-  { colors, theme, images }: DrawingEnvironment,
+  { colors, theme, images, lineHeight }: DrawingEnvironment,
 ): LayoutLabel | undefined {
   const { bullet } = props;
   if (!content.length) return undefined;   // no bullet before nothing, and it is not counted
@@ -187,5 +194,8 @@ function labelOf(
   }
   // Of a bullet's text the first character shows: in the drawings of diagrams Office writes most bullets twice.
   const [first = ''] = graphemes(bullet.text ?? '•');
-  return { style, text: bullet.type === 'number' ? bulletNumber(bullet.scheme ?? 'arabicPeriod', number) : first };
+  if (bullet.type === 'number') return { style, text: bulletNumber(bullet.scheme ?? 'arabicPeriod', number) };
+  // LibreOffice has bullets of another size than the text in the middle of the line, and not on the baseline.
+  const raise = lineHeight === 'fonts' ? MIDDLE * (text.size - size) : 0;
+  return { style: raise ? { ...style, shift: { raise, scale: 1, withinLine: true } } : style, text: first };
 }

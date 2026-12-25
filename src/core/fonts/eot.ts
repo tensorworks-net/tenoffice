@@ -1,7 +1,8 @@
 // Embedded OpenType, how fonts are put into files that are no packages (www.w3.org/submissions/EOT): a header with what
 // the font is called and what it looks like, and the font, which may be packed. sfnt.ts takes the font out.
+import type { Media } from '../document/document.ts';
 import { bytes, concat, utf16 } from '../package/bytes.ts';
-import { openFonts, unwrapFont, viewOf } from './sfnt.ts';
+import { FontError, openFonts, unwrapFont, viewOf } from './sfnt.ts';
 import { readNames } from './tables.ts';
 
 export interface EotFont {
@@ -20,6 +21,18 @@ export function* readEots(data: Uint8Array): Generator<EotFont> {
     if (size < HEADER || end > data.length) return;
     yield { bold: view.getUint32(at + WEIGHT_AT, true) >= BOLD, italic: data[at + ITALIC_AT] !== 0, data: unwrapFont(data.subarray(at, end)) };
     at = end;
+  }
+}
+
+export const EOT_FILE = 'application/x-fontdata'; // the type of these files in packages
+
+// A font of a document as PowerPoint takes it, whatever it came as. Undefined if it is damaged.
+export function packedFont({ type, data }: Media): Uint8Array | undefined {
+  try {
+    return type === EOT_FILE ? data : writeEot(data);
+  } catch (error) {
+    if (error instanceof RangeError || error instanceof FontError) return undefined;
+    throw error;
   }
 }
 

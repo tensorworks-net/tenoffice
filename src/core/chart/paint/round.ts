@@ -2,10 +2,9 @@
 import type { Point } from '../../drawing/geometry/path.ts';
 import type { Item, PathCommand, PathData, Rect } from '../../paint/scene.ts';
 import { rectPath } from '../../paint/scene.ts';
-import type { Plot } from '../model.ts';
-import { rangeOf } from '../scale.ts';
+import type { LabelPosition, Plot } from '../model.ts';
 import type { PlotView, PointView, SeriesView } from './data.ts';
-import { labelsOf, leaderLine, paintLabel, pointLabel, type PointLabel } from './labels.ts';
+import { INSETS, labelsOf, leaderLine, paintLabel, pointLabel, type PointLabel } from './labels.ts';
 import { combine, draw, segment, together, type Kit } from './look.ts';
 import { drawPie3 } from './pie3.ts';
 import { fillLook } from './series-look.ts';
@@ -71,26 +70,26 @@ export function drawRound(plot: PlotView, area: Rect, kit: Kit): Item[] {
   if (type === 'ofPie') return drawOfPie(plot, area, kit);
   if (plot.plot.threeD) return drawPie3(plot, area, kit);
   const shown = type === 'pie' ? plot.series.slice(0, 1) : plot.series; // a pie has room for one series
-  const farthest = rangeOf(shown.slice(-1).flatMap((view) => view.points.map((point) => explosionOf(view, point))))?.max ?? 0;
-  const room = Math.min(area.width, area.height) / 2, outside = roomForLabels(shown, room, kit);
-  const outer = Math.max((room - outside) / (1 + farthest), room * 0.2);
+  const room = Math.min(area.width, area.height) / 2, outer = Math.max((room - roomForLabels(shown, room, kit)) / (1 + wayOut(shown)), room * 0.2);
   const hole = type === 'doughnut' ? (outer * Math.min(Math.max(holeSize, 1), 90)) / 100 : 0, ring = (outer - hole) / Math.max(shown.length, 1);
   const slices = shown.flatMap((view, i) => slicesOf(view, view.points, firstAngle, middle, hole + i * ring, hole + (i + 1) * ring, i === shown.length - 1));
   return [...slices.flatMap((slice) => drawSlice(slice, kit)), ...sliceLabels(slices, kit)];
 }
 
-// Labels outside make the pie smaller.
+// How far all slices are from the center, of the radius. Single ones that were taken out leave the others as large as they are.
+export const wayOut = (shown: readonly SeriesView[]): number => Math.max(shown.at(-1)?.series.explosion ?? 0, 0) / 100;
+
+// Labels that are outside, or may be, make the pie smaller; how large they are does not matter. A set size is the pie's.
 export function roomForLabels(shown: readonly SeriesView[], room: number, kit: Kit): number {
-  const [view] = shown;
-  if (!view || view.plot.plot.type === 'doughnut') return 0;
-  const total = totalOf(view.points);
-  let most = 0;
-  for (const point of view.points) {
-    const found = pointLabel(view, point, kit, total ? Math.abs(point.value) / total : 0);
-    if (found?.look.position === 'outsideEnd') most = Math.max(most, Math.min(found.label.height + 2, room * 0.4));
-  }
-  return most;
+  if (kit.chart.plotArea?.layout?.width !== undefined) return 0;
+  const outside = shown.some((view) => labelsOf(view) && view.points.some((point) => {
+    const found = pointLabel(view, point, kit, 1);
+    return found && !INNER.has(found.look.position ?? 'bestFit');
+  }));
+  return outside ? Math.min(room * LABEL_ROOM.part + LABEL_ROOM.more, room / 2) : 0;
 }
+
+const LABEL_ROOM = { part: 1 / 8, more: 1.376 }, INNER: ReadonlySet<LabelPosition> = new Set(['center', 'insideEnd', 'insideBase']);
 
 // ---- labels ----
 
@@ -98,6 +97,7 @@ interface PlacedLabel {
   readonly slice: Slice;
   readonly found: PointLabel;
   readonly outside: boolean;
+  readonly gap: Point;
   readonly angle: number;                  // where the middle of its slice is
   x: number;
   y: number;
@@ -109,17 +109,21 @@ export function sliceLabels(slices: readonly Slice[], kit: Kit): Item[] {
   for (const slice of slices) {
     const found = pointLabel(slice.view, slice.point, kit, slice.share);
     if (!found) continue;
-    const { label, look } = found, angle = (slice.from + slice.to) / 2, ring = slice.inner > 0;
-    const fits = isInside(slice, label.width * 0.8, label.height * 0.7);
-    const wanted = ring ? 'center' : (look.position ?? 'bestFit') === 'bestFit' ? (fits ? 'insideEnd' : 'outsideEnd') : look.position;
-    if (wanted === 'outsideEnd') {
-      const [x, y] = beyond(slice, label, angle);
-      placed.push({ slice, found, outside: true, angle, x, y, turned: 0 });
-      continue;
-    }
-    const middle = ring ? (slice.inner + slice.outer) / 2 : wanted === 'center' ? slice.outer / 2 : slice.outer - reachOf(label, angle);
-    const [x, y] = onSlice(slice, Math.max(middle, slice.outer * 0.3), angle);
-    placed.push({ slice, found, outside: false, angle, x: x - label.width / 2, y: y - label.height / 2, turned: 0 });
+    const { view, point, share, outer, inner } = slice, angle = (slice.from + slice.to) / 2, position = found.look.position ?? 'bestFit';
+    const put = ({ label, look }: PointLabel, middle: number): void => {
+      const [x, y] = onSlice(slice, middle, angle);
+      placed.push({ slice, found: { label, look }, outside: false, gap: TOUCHING, angle, x: x - label.width / 2, y: y - label.height / 2, turned: 0 });
+    };
+    if (inner > 0) put(found, (inner + outer) / 2);
+    else if (position === 'bestFit' || position === 'outsideEnd') {
+      const best = position === 'bestFit', fits = (one: PointLabel | undefined): one is PointLabel => one !== undefined && isInside(slice, one.label, angle);
+      const fitting = best ? [found, pointLabel(view, point, kit, share, found.label.width * HALF)].find(fits) : undefined; // in one line, or else in two
+      if (fitting) put(fitting, farthestIn(slice, fitting.label, angle));
+      else {
+        const gap = best ? TOUCHING : APART, [x, y] = beyond(slice, found.label, angle, gap);
+        placed.push({ slice, found, outside: true, gap, angle, x, y, turned: 0 });
+      }
+    } else put(found, Math.max(position === 'center' ? outer / 2 : outer * (1 - RIM) - reachOf(found.label, angle), outer * 0.3));
   }
   spread(placed.filter(({ outside, found: { look } }) => outside && !look.layout && (look.position ?? 'bestFit') === 'bestFit'), kit);
   return placed.flatMap(({ slice, found, x, y, outside, angle }) => {
@@ -129,10 +133,17 @@ export function sliceLabels(slices: readonly Slice[], kit: Kit): Item[] {
   });
 }
 
-// Where a label is that touches the pie from outside.
-function beyond(slice: Slice, { width, height }: PointLabel['label'], angle: number): Point {
-  const [x, y] = onSlice(slice, slice.outer + 1, angle), [dx, dy] = onCircle([0, 0], 1, angle);
-  return [x + ((dx - 1) * width) / 2, y + ((dy - 1) * height) / 2];
+const HALF = 0.56;                         // of the width of a label, to break its text into two lines
+const RIM = 0.037;                         // of the radius, between the rim and a label inside
+const APART: Point = [0.053, 0.04], TOUCHING: Point = [0, 0]; // and a label outside, across and down
+const TURN = 3.04;                         // how fast labels go aside from the top and the bottom of a pie
+
+// Where a label is that is beside the pie: next to it at the sides, above and below it elsewhere, and between these at the
+// corner that is nearest.
+function beyond(slice: Slice, { width, height }: PointLabel['label'], angle: number, [across, down]: Point): Point {
+  const [x, y] = onSlice(slice, slice.outer, angle), [dx, dy] = onCircle([0, 0], 1, angle);
+  const aside = Math.sign(dx) * Math.min(1, TURN * Math.abs(dx / dy)), over = Math.sign(dy) * Math.min(1, Math.abs(dy / dx));
+  return [x + dx * across * slice.outer + ((aside - 1) * width) / 2, y + dy * down * slice.outer + ((over - 1) * height) / 2];
 }
 
 // Whether the middle of a label is on the pie.
@@ -142,14 +153,25 @@ const isOver = ({ center, outer, squash = 1 }: Slice, { x, y, width, height }: R
 // From the middle of a label to its edge in a direction.
 const reachOf = ({ width, height }: { readonly width: number; readonly height: number }, angle: number): number => {
   const sin = Math.abs(Math.sin(radians(angle))), cos = Math.abs(Math.cos(radians(angle)));
-  return Math.min(sin ? width / 2 / sin : Infinity, cos ? height / 2 / cos : Infinity) + 1;
+  return Math.min(sin ? width / 2 / sin : Infinity, cos ? height / 2 / cos : Infinity);
 };
 
-// Whether a box fits into a slice near its rim.
-function isInside({ outer, from, to }: Slice, width: number, height: number): boolean {
-  if (to - from > 180) return true;
-  const middle = outer - reachOf({ width, height }, (from + to) / 2), half = radians((to - from) / 2);
-  return middle > 0 && 2 * middle * Math.tan(Math.min(half, 1.5)) >= Math.min(Math.hypot(width, height), Math.max(width, height) * 1.1);
+// How far from the center a label may be whose corners all have to be on the pie. NaN if it is larger than that.
+function farthestIn({ outer, squash = 1 }: Slice, { width, height }: PointLabel['label'], angle: number): number {
+  const [dx, dy] = onCircle([0, 0], 1, angle), w = width / 2, h = height / 2 / squash, along = Math.abs(dx) * w + Math.abs(dy) * h;
+  return Math.sqrt(along ** 2 + (outer - 1) ** 2 - w ** 2 - h ** 2) - along;
+}
+
+// Whether the text of a label is within its slice there.
+function isInside(slice: Slice, label: PointLabel['label'], angle: number): boolean {
+  const middle = farthestIn(slice, label, angle), half = (slice.to - slice.from) / 2;
+  if (!(middle > 0)) return false;
+  if (half >= 90) return true;
+  const [x, y] = onCircle([0, 0], middle, angle), w = label.width / 2 - INSETS.insetLeft, h = (label.height / 2 - INSETS.insetTop) / (slice.squash ?? 1);
+  return [[x - w, y - h], [x + w, y - h], [x - w, y + h], [x + w, y + h]].every(([cx, cy]) => {
+    const off = Math.abs(((Math.atan2(cx!, -cy!) * 180) / Math.PI - angle + 540) % 360 - 180);
+    return off <= half + 0.3;
+  });
 }
 
 const STEP = 1, FARTHEST = 60, ROUNDS = 120;  // degrees
@@ -161,7 +183,7 @@ function spread(labels: readonly PlacedLabel[], kit: Kit): void {
   const turn = (one: PlacedLabel, by: number): void => {
     const { label } = one.found;
     one.turned = Math.min(Math.max(one.turned + by, -FARTHEST), FARTHEST);
-    const [x, y] = beyond(one.slice, label, one.angle + one.turned);
+    const [x, y] = beyond(one.slice, label, one.angle + one.turned, one.gap);
     one.x = Math.max(Math.min(x, kit.width - label.width), 0);
     one.y = Math.max(Math.min(y, kit.height - label.height), 0);
   };

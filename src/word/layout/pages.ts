@@ -1,20 +1,18 @@
 // Makes one page: its headers, then the sections on it one below the other, each in its columns, and the notes. What a
 // page comes to depends on nothing but its `PageStart` (and what is in the document from there on), so pages can be made
 // one at a time, and an edit costs no more than the pages it changes.
-import { equal } from '../../core/equal.ts';
 import { invertMatrix, type Rect } from '../../core/paint/scene.ts';
-import { plainText } from '../../core/text/text.ts';
-import type { Note, NoteProps } from '../model.ts';
-import { formatNumber } from '../resolve/index.ts';
+import { TOLERANCE } from './breaks.ts';
 import type { Context, Vertical } from './context.ts';
-import { flow, layStory, type Above, type Flowed, type Stop } from './flow.ts';
-import type { PageFacts, PageNumber } from './format.ts';
+import { Facts, quoteOf } from './facts.ts';
+import { flow, layStory, type Above, type Flowed, type Room, type Stop } from './flow.ts';
+import type { PageFacts } from './format.ts';
 import { numberLines } from './line-numbers.ts';
 import { NoteArea } from './notes.ts';
 import { Obstacles, type Obstacle } from './obstacles.ts';
 import { columnBoxes, continues, marginBox, variantOf, type ColumnBox, type Section, type Sections } from './sections.ts';
 import { turnedRect, turnMatrix, turnOf, verticalOf } from './turn.ts';
-import type { Band, Cursor, HeaderFragment, LaidPage, NoteFragment, NoteRest, PageStart, Quoted, StoryFragment, Totals } from './types.ts';
+import type { Band, Cursor, HeaderFragment, LaidPage, NoteFragment, NoteRest, PageStart, StoryFragment, Totals } from './types.ts';
 
 export const firstPage = ({ list }: Sections): PageStart =>
   ({ section: 0, at: { block: 0 }, fresh: true, hard: true, number: list[0]!.props.pageNumbers?.start ?? 1, lineNumber: 0, notes: [] });
@@ -62,64 +60,11 @@ export function layPage(context: Context, sections: Sections, start: PageStart, 
   return {
     index, number, section, facts, width, height, body, start, ...(turn && { turn }),
     ...(upper && { header: { id: upper.id, content: upper.content } }),
-      ...(lower && { footer: { id: lower.id, content: lower.content } }), ...filled,
+    ...(lower && { footer: { id: lower.id, content: lower.content } }), ...filled,
     ...(facts.quoted.length && { quoted: facts.quoted.map((quote) =>
       ({ ...quote, text: quoteOf(context, quote, start.at.block, facts.reached!) })) }),
     ...(facts.usesTotals && { totals: totals ?? 'unknown' }), ...numberLines(context, filled.bands, start.lineNumber, filled.next),
   };
-}
-
-// The page's own answers to fields, noting whether the number of pages was asked for.
-class Facts implements PageFacts {
-  readonly number: PageNumber;
-  readonly section: number;
-  readonly notesByPage: boolean;
-  readonly #context: Context;
-  readonly #totals: Totals | undefined;
-  readonly #start: PageStart;
-  readonly #rules: NoteProps;
-  readonly #here: Note[] = [];             // the footnotes seen on this page, where they are counted by page
-  usesTotals = false;
-  readonly quoted: Omit<Quoted, 'text'>[] = [];
-  reached: PageStart | undefined;          // where the text of the page ends, once that is known
-
-  constructor(context: Context, { index, props }: Section, number: PageNumber, totals: Totals | undefined, start: PageStart) {
-    this.#start = start;
-    this.number = number;
-    this.section = index + 1;
-    this.#context = context;
-    this.#totals = totals;
-    this.#rules = { ...context.document.settings.footnotes, ...props.footnotes };
-    this.notesByPage = this.#rules.restart === 'page';
-  }
-
-  // Answered only while headers are laid out. Elsewhere such a field looks back from where it is, and what it found is stored.
-  styled: PageFacts['styled'];
-  readonly quote = (style: string, last: boolean, number: boolean): string | undefined => {
-    const quote = { style, last, number };
-    if (!this.quoted.some((known) => equal(known, quote))) this.quoted.push(quote);
-    return this.reached && quoteOf(this.#context, quote, this.#start.at.block, this.reached);
-  };
-
-  get pages(): number | undefined { this.usesTotals = true; return this.#totals?.pages; }
-  get sectionPages(): number | undefined { this.usesTotals = true; return this.#totals?.sections[this.section - 1]; }
-
-  noteNumber(note: Note): string {
-    if (note.type !== 'footnote' || !this.notesByPage || note.mark !== undefined) return this.#context.source.numberOf(note);
-    if (!this.#here.includes(note)) this.#here.push(note);
-    return formatNumber(this.#here.indexOf(note) + (this.#rules.start ?? 1), this.#rules.format ?? 'decimal');
-  }
-  sizeOf(...object: Parameters<PageFacts['sizeOf']>): ReturnType<PageFacts['sizeOf']> { return this.#context.sizeOf(...object, this); }
-}
-
-// What a page's headers repeat of its text.
-export function quoteOf({ source }: Context, { style, last, number }: Omit<Quoted, 'text'>, from: number, to: PageStart): string
-  | undefined {
-  const all = source.styled(style), end = to.at.block + (to.at.offset || to.at.row ? 1 : 0),
-    before = all.findLastIndex((block) => block < end);
-  const first = all.findIndex((block) => block >= from), block = all[last || first < 0 || all[first]! >= end ? before : first];
-  if (block === undefined) return undefined;
-  return number ? source.labelOf(block) : plainText({ blocks: [source.document.body.blocks[block]!] }).replace(/[\v\f\x0e]/g, ' ').trim();
 }
 
 // With what floats in it, for the text of the page to go around.
@@ -147,6 +92,8 @@ interface Columns {
   readonly next?: Cursor;
   readonly stop?: Stop;
 }
+
+type Lead = Pick<Room, 'above' | 'spaceTaken'>; // what the first column has to know of the text above
 
 class PageFiller {
   readonly #context: Context;
@@ -193,7 +140,11 @@ class PageFiller {
       const boxes = columnBoxes(section.props, this.#across(section));
       let last = { column: 0, y: this.#y }, before: Above | undefined, broken = false; // broken: by a page break at its end
       if (at.block < to || this.#rests.length || this.#tables.length) { // notes and tables may go on after the text has ended
-        const laid = this.#columns(section, boxes, at, to, above, goesOn);
+        // The space below the text above goes with it, but for a single column that this text goes on in.
+        if (above && boxes.length > 1) this.#y += above.after;
+        const lead = above ? boxes.length > 1 ? this.#taken(above, at.block) : { above }
+          : this.#bands.length ? undefined : { spaceTaken: start.spaceTaken ?? 0 };
+        const laid = this.#columns(section, boxes, at, to, lead, goesOn);
         if (!laid) return undefined;
         last = this.#settle(section, boxes, laid, goesOn);
         before = laid.flows.at(-1)!.above;
@@ -256,33 +207,32 @@ class PageFiller {
 
   // ---- columns ----
 
-  #columns(section: Section, boxes: readonly ColumnBox[], at: Cursor, to: number, above: Above | undefined,
+  #columns(section: Section, boxes: readonly ColumnBox[], at: Cursor, to: number, lead: Lead | undefined,
     goesOn: boolean): Columns | undefined {
     const height = Math.max(this.#bottom - this.#y, 0);
-    const laid = this.#fillColumns(section, boxes, at, to, above, height);
+    const laid = this.#fillColumns(section, boxes, at, to, lead, height);
     if (!laid || !goesOn || boxes.length === 1 || laid.next || laid.tables.length) return laid;
     if (laid.flows.slice(0, -1).some((flowed) => flowed.stop === 'column')) return laid;
     // The section ends here and another follows below: its columns are made equally long.
-    let low = 0, high = height, best: Columns = laid;
     const total = laid.flows.reduce((sum, flowed) => sum + flowed.bottom, 0);
-    low = total / boxes.length / 2;
-    high = Math.min(height, Math.max(...laid.flows.map((flowed) => flowed.bottom)));
+    const longest = ({ flows }: Columns): number => Math.max(...flows.map((flowed) => flowed.bottom));
+    let best: Columns = laid, low = total / boxes.length / 2, high = Math.min(height, longest(laid));
     while (high - low > 0.5) {
-      const middle = (low + high) / 2, tried = this.#fillColumns(section, boxes, at, to, above, middle);
+      const middle = (low + high) / 2, tried = this.#fillColumns(section, boxes, at, to, lead, middle);
       if (!tried) return undefined;
-      if (tried.next || tried.flows.some((flowed) => flowed.bottom > middle + 0.05)) low = middle;
+      if (tried.next || tried.flows.some((flowed) => flowed.bottom > middle + TOLERANCE)) low = middle;
       else {
         best = tried;
-        high = Math.min(middle, Math.max(...tried.flows.map((flowed) => flowed.bottom)));
+        high = Math.min(middle, longest(tried));
       }
     }
     return best;
   }
 
-  #fillColumns(section: Section, boxes: readonly ColumnBox[], at: Cursor, to: number, above: Above | undefined,
+  #fillColumns(section: Section, boxes: readonly ColumnBox[], at: Cursor, to: number, lead: Lead | undefined,
     height: number): Columns | undefined {
     const flows: Flowed[] = [], areas: NoteArea[] = [], story = this.#context.source.body;
-    const occupied = this.#y > this.#body.y + 0.05;
+    const occupied = this.#y > this.#body.y + TOLERANCE;
     // Tables go on in the first text of the page. If this is not it, they are done already or wait for the next page.
     const waiting = this.#bands.length ? this.#tables : [];
     let from: Cursor | undefined = at, stop: Stop | undefined, tables = this.#bands.length ? [] : this.#tables;
@@ -292,9 +242,8 @@ class PageFiller {
         context: this.#context, facts: this.#facts, x, y: this.#y, width, height, breaks: true, notes, obstacles: this.#obstacles,
         surroundings: { page: this.#asText({ x: 0, y: 0, width: section.props.width, height: section.props.height }),
           margin: this.#body, column: { x, y: this.#body.y, width, height: this.#body.height }, mirrored: this.#mirrored },
-        ...(this.#vertical && { vertical: this.#vertical }), ...(occupied && !i && { occupied }), ...(above && !i && { above }),
+        ...(this.#vertical && { vertical: this.#vertical }), ...(occupied && !i && { occupied }), ...(!i && lead),
         ...((stop ? stop === 'column' : !i && this.#start.hard && !this.#bands.length || occupied) && { spaceAbove: true }),
-        ...(!i && !this.#bands.length && this.#start.spaceTaken && { spaceTaken: this.#start.spaceTaken }),
         ...(tables.length && { tables }),
       }, story, from, to);
       if (!flowed) return undefined;
@@ -310,7 +259,8 @@ class PageFiller {
   }
 
   // Takes over what was laid out, and gives where its text ends.
-  #settle(section: Section, boxes: readonly ColumnBox[], { flows, areas, tables, next }: Columns, goesOn: boolean): { column: number; y: number } {
+  #settle(section: Section, boxes: readonly ColumnBox[], { flows, areas, tables, next }: Columns,
+    goesOn: boolean): { column: number; y: number } {
     const beneath = (section.props.footnotes ?? this.#context.document.settings.footnotes)?.position === 'beneathText';
     const bottom = this.#bottom, height = Math.max(...flows.map(({ fragment }) => fragment.height));
     this.#bands.push({ section, columns: flows.map((flowed) => flowed.fragment), x: boxes[0]!.x, y: this.#y,
@@ -336,7 +286,7 @@ class PageFiller {
   #endnotes(index: number, boxes: readonly ColumnBox[], from: { column: number; y: number },
     begun: PageStart['endnotes']): PageStart['endnotes'] {
     const list = this.#context.source.endnotes(index);
-    let { column, y } = from, at = begun ?? { index: 0, from: { block: 0 } }, occupied = y > this.#body.y + 0.05;
+    let { column, y } = from, at = begun ?? { index: 0, from: { block: 0 } }, occupied = y > this.#body.y + TOLERANCE;
     if (at.index >= list.length) return undefined;
     const separator = this.#context.separator('endnote', begun !== undefined, boxes[column]!.width, this.#facts);
     this.#separators.push({ ...separator, x: boxes[column]!.x, y });

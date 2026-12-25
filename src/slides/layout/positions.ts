@@ -4,16 +4,16 @@
 import { samePath, type Path, type TextPosition } from '../../core/document/op.ts';
 import { frameMatrix } from '../../core/drawing/geometry/transform.ts';
 import type { Drawing, Frame, TableFrame } from '../../core/drawing/model.ts';
-import { layoutTable } from '../../core/drawing/paint/table.ts';
+import { asGroup } from '../../core/drawing/paint/drawing.ts';
 import { intoText, type TextLayout } from '../../core/drawing/paint/text.ts';
 import { transformRect } from '../../core/paint/bounds.ts';
 import { transformPoint, type Matrix, type Rect } from '../../core/paint/scene.ts';
 import type { TextRange } from '../../core/text/edit/index.ts';
 import * as lines from '../../core/text/layout.ts';
 import type { Sheet } from '../resolve/index.ts';
-import type { SlideEnvironment } from './environment.ts';
+import { environmentFor, type SlideEnvironment } from './environment.ts';
 import { ownShapes } from './paint.ts';
-import { environmentOf, placeOf, textAt, type TextPlace } from './text.ts';
+import { environmentOf, placeOf, tableLayout, textAt, type TextPlace } from './text.ts';
 
 // Where two places are the same offset, at the end of a line and the start of the next, `side` says which is meant.
 export interface PlacedPosition extends TextPosition {
@@ -25,14 +25,19 @@ type Position = TextPosition & { readonly side?: -1 | 1 };
 
 export const textPath = (drawing: Path, cell: TextPlace['cell']): Path => [...drawing, ...(cell ? ['table', 'rows', cell.row, 'cells', cell.column] : []), 'text'];
 
-// The drawing of the sheet that a path leads to or into, with the groups around it, and in which cell of it.
-function placeAt(sheet: Sheet, path: Path): TextPlace | undefined {
+// The drawing of the sheet that a path leads to or into, with the groups around it, and in which cell of it. The shapes that
+// a diagram is shown as have paths too, [...diagram, 'shapes', 3, 'text'], and diagram-text.ts says whose texts they show.
+function placeAt(sheet: Sheet, path: Path, environment?: SlideEnvironment): TextPlace | undefined {
   const start = [...sheet.path, 'shapes'], groups: Drawing[] = [];
   if (!samePath(path.slice(0, start.length), start)) return undefined;
   let rest = path.slice(start.length), drawing = ownShapes(sheet)[rest[0] as number];
   for (; drawing?.type === 'group' && rest[1] === 'children'; rest = rest.slice(2)) {
     groups.push(drawing);
     drawing = drawing.children[rest[2] as number];
+  }
+  if (drawing?.type === 'diagram' && rest[1] === 'shapes' && environment) {
+    const around = asGroup(drawing, environmentFor(sheet, environment)), shape = around.children[rest[2] as number];
+    return shape && { drawing: shape, groups: [...groups, around], shown: true };
   }
   const [, part, , row, , column] = rest;
   return drawing && { drawing, ...(groups.length && { groups }), ...(part === 'table' && { cell: { row: row as number, column: column as number } }) };
@@ -41,7 +46,7 @@ function placeAt(sheet: Sheet, path: Path): TextPlace | undefined {
 // The text at a path as it is laid out: `block.parts` are the paragraphs, in which core/math/in-text.ts finds places in
 // equations, and `matrix` leads from there to the slide.
 export function layoutAt(sheet: Sheet, path: Path, environment: SlideEnvironment): TextLayout | undefined {
-  const place = placeAt(sheet, path);
+  const place = placeAt(sheet, path, environment);
   return place && textAt(place, sheet, environment);
 }
 
@@ -63,7 +68,7 @@ export function boundsOf(sheet: Sheet, path: Path): Rect | undefined {
 export function tableEdges(sheet: Sheet, path: Path, environment: SlideEnvironment): { readonly columns: readonly number[]; readonly rows: readonly number[] } | undefined {
   const place = placeAt(sheet, path), frame = place && placeOf(place, sheet);
   if (place?.drawing.type !== 'table' || !frame) return undefined;
-  const { columns, rows } = layoutTable(place.drawing, environmentOf(place.drawing, sheet, environment));
+  const { columns, rows } = tableLayout(place.drawing, environmentOf(place.drawing, sheet, environment));
   return { columns: columns.map((at) => frame.x + at), rows: rows.map((at) => frame.y + at) };
 }
 
@@ -86,7 +91,7 @@ export function caretAt(sheet: Sheet, { path, offset, side = 1 }: Position, envi
 // The place in the text at `path` that is nearest to a point, wherever that is: for dragging a selection out of the text.
 // Which text is at a point says `hitTest`.
 export function offsetAt(sheet: Sheet, path: Path, x: number, y: number, environment: SlideEnvironment): PlacedPosition | undefined {
-  const place = placeAt(sheet, path);
+  const place = placeAt(sheet, path, environment);
   return place && { path, ...nearestOffset(place, x, y, sheet, environment) };
 }
 
@@ -122,7 +127,7 @@ export function lineEdges(sheet: Sheet, { path, offset, side = 1 }: Position, en
 // A line up or down, to the place nearest `x`, which the caller keeps while the arrow is pressed again; from the last line
 // of a cell to the one below. Nothing if there is no such line.
 export function moveLine(sheet: Sheet, { path, offset, side = 1 }: Position, direction: -1 | 1, environment: SlideEnvironment, x?: number): (PlacedPosition & { readonly x: number }) | undefined {
-  const place = placeAt(sheet, path), layout = place && textAt(place, sheet, environment), all = layout ? linesOf(layout) : [], index = lineWith(all, offset, side);
+  const place = placeAt(sheet, path, environment), layout = place && textAt(place, sheet, environment), all = layout ? linesOf(layout) : [], index = lineWith(all, offset, side);
   const { fonts } = environment, here = all[index];
   if (!place || !here) return undefined;
   const goal = x ?? lines.caretAt(here.part.layout, offset - here.part.start, fonts, side).x;

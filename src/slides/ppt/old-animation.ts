@@ -25,16 +25,16 @@ interface Old {
   readonly sound?: Sound | undefined;
 }
 
-const NONE = 0, BY_LEVEL = 2, DEEPEST = 6;
+const NONE = 0, BY_LEVEL = 2, DEEPEST = 6, SHORTEST = 24; // the oldest records end before `pieces`
 
 export function readOldAnimations(page: PageShapes, objects: Objects): Timing | undefined {
   const found = page.shapes.flatMap((shape): Old[] => {
     const record = page.clients.get(shape.id)?.animation, parts = record ? records(record) : [], data = findRecord(parts, T.AnimationInfoAtom)?.data;
-    if (!data || data.length < 26 || data[20] === NONE || data[20]! > 10) return [];
+    if (!data || data.length < SHORTEST || data[20] === NONE || data[20]! > 10) return [];
     const view = new DataView(data.buffer, data.byteOffset), flags = view.getUint16(4, true);
     return [{
       shape, order: view.getInt16(16, true), automatic: (flags & 4) !== 0, delay: Math.max(0, view.getInt32(12, true)) / 1000, backwards: (flags & 1) !== 0,
-      background: (flags & 0x4000) !== 0, build: data[20]!, effect: data[21]!, direction: data[22]!, after: data[23]!, color: view.getUint32(0, true), pieces: data[24]!,
+      background: (flags & 0x4000) !== 0, build: data[20]!, effect: data[21]!, direction: data[22]!, after: data[23]!, color: view.getUint32(0, true), pieces: data[24] ?? 0,
       sound: flags & 0x10 ? objects.sounds.get(view.getUint32(8, true)) : undefined,
     }];
   });
@@ -42,15 +42,15 @@ export function readOldAnimations(page: PageShapes, objects: Objects): Timing | 
   const tree = new Tree(), builds: Build[] = [];
   for (const old of found.sort((a, b) => a.order - b.order)) {
     const shape = old.shape.id, stages = stagesOf(old);
-    if (stages.length > 1 || stages[0]?.paragraphs) {
+    if (stages[0]?.length) {
       const level = old.build - BY_LEVEL + 1;
       builds.push({ type: 'text', shape, group: 0, by: 'p', ...(level > 1 && { level }), ...(old.background && { background: true }), ...(old.backwards && { backwards: true }), ...(old.automatic && { after: old.delay }) });
       if (old.background) tree.add({ ...old, pieces: 0 }, { shape, background: true }, old.automatic);
     } else if (textOf(old.shape).length) builds.push({ type: 'text', shape, group: 0, ...(old.background && { background: true }) });
     for (const [i, stage] of stages.entries()) {
-      stage.together?.forEach((target, k) => tree.add(old, { shape, ...target }, old.automatic || (i === 0 && old.background), k > 0));
-      if (!stage.together) tree.add(old, { shape, ...(stage.paragraphs && { paragraphs: stage.paragraphs }) }, old.automatic);
+      stage.forEach((target, k) => tree.add(old, { shape, ...target }, old.automatic || (i === 0 && old.background), k > 0));
     }
+    if (!stages.length) tree.add(old, { shape }, old.automatic);
   }
   return { root: tree.finish(), ...(builds.length > 0 && { builds }) };
 }
@@ -58,12 +58,11 @@ export function readOldAnimations(page: PageShapes, objects: Objects): Timing | 
 const textOf = (shape: Drawing): readonly number[] =>
   (shape.type === 'shape' ? shape.text?.blocks ?? [] : []).flatMap((block) => (isParagraph(block) ? [block.content.length ? block.props.level ?? 0 : -1] : []));
 
-interface Stage { readonly paragraphs?: readonly [number, number]; readonly together?: readonly TimeTarget[] }
-
-// Which paragraphs come together: one down to a level, with those below that. Empty ones have nothing to show.
-function stagesOf({ shape, build, backwards }: Old): Stage[] {
+// Which paragraphs come together: one down to a level, with those below that. Empty ones have nothing to show. No stages:
+// the shape comes in with all of its text.
+function stagesOf({ shape, build, backwards }: Old): TimeTarget[][] {
   const levels = textOf(shape);
-  if (build < BY_LEVEL || build > DEEPEST || !levels.some((level) => level >= 0)) return [{}];
+  if (build < BY_LEVEL || build > DEEPEST || !levels.some((level) => level >= 0)) return [];
   const deepest = build - BY_LEVEL, stages: TimeTarget[][] = [];
   for (const [i, level] of levels.entries()) {
     if (level < 0) continue;
@@ -71,7 +70,7 @@ function stagesOf({ shape, build, backwards }: Old): Stage[] {
     if (level <= deepest || !stages.length) stages.push([target]);
     else stages.at(-1)!.push(target);
   }
-  return (backwards ? stages.reverse() : stages).map((together) => ({ together }));
+  return backwards ? stages.reverse() : stages;
 }
 
 // ---- the tree ----

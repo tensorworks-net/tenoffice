@@ -21,7 +21,7 @@ import { defined, encodeName, integer, length, round, toBoolean, toLength } from
 const MOST_COLUMNS = 1000, MOST_ROWS = 10_000;
 const GRAPHICS = ['style:graphic-properties', 'loext:graphic-properties'] as const;
 
-function graphicOfCell(style: OdfStyle | undefined, styles: OdfStyles): Graphic {
+export function graphicOfCell(style: OdfStyle | undefined, styles: OdfStyles): Graphic {
   const layers = GRAPHICS.flatMap((name) => styles.properties(style, name, 'table-cell'));
   return {
     attributes: Object.assign({}, ...GRAPHICS.map((name) => styles.attributes(style, name, 'table-cell'))),

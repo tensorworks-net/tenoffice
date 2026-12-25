@@ -105,6 +105,7 @@ export interface LegendBox {
 
 const LINE = 19.2, LINE_ROOM = 24;         // the line of a series, and what it takes with the room around it
 const LEAST_PADDING = 1.5;                 // at the sides of a legend beside the plot
+const CLOSER = 1.5;                        // a legend of several rows above or below the plot is less high by so much than its rows
 const NEARLY = 1.3;                        // a word that is too long by less sticks out rather than being broken
 
 interface Entry {
@@ -133,16 +134,17 @@ export function layoutLegend(legend: Legend, plots: readonly PlotView[], all: re
   const single = !beside && !fixed && sum + (entries.length - 1) * between <= most.width;
   const across = Math.min(entries.length, Math.max(1, Math.floor((most.width + between) / (cell + between))));
   const columns = single ? entries.length : beside && !fixed ? 1 : Math.ceil(entries.length / Math.ceil(entries.length / across)), rows = Math.ceil(entries.length / columns);
+  const closer = beside || fixed || rows === 1 ? 0 : CLOSER;
   const pitch = Math.max(fixed ? most.height / rows : Math.min(tallest + rowGap, most.height / rows), tallest);
   const kept = pitch * rows > most.height + 0.5 ? entries.slice(0, Math.max(1, Math.floor(most.height / pitch)) * columns) : entries;
   const gap = !single ? between : betweenEntries === 'even' ? Math.min(sum / 5, most.width - sum) / (entries.length + 1) : between;
   const edge = single && betweenEntries === 'even' ? gap : betweenEntries === 'even' && !beside ? 0 : 2 * LEAST_PADDING;
-  const total = { width: 2 * edge + (single ? sum : columns * cell) + (columns - 1) * gap, height: Math.ceil(kept.length / columns) * pitch };
+  const total = { width: 2 * edge + (single ? sum : columns * cell) + (columns - 1) * gap, height: Math.ceil(kept.length / columns) * pitch - closer };
 
   return {
     ...total,
     paint: (box) => {
-      const step = fixed ? box.width / columns : cell + gap, start = fixed ? box.x + (step - cell) / 2 : box.x + (box.width - total.width) / 2 + edge, top = box.y + (box.height - total.height) / 2;
+      const step = fixed ? box.width / columns : cell + gap, start = fixed ? box.x + (step - cell) / 2 : box.x + (box.width - total.width) / 2 + edge, top = box.y + (box.height - total.height - closer) / 2;
       let x = start;
       const items = kept.flatMap((entry, i): Item[] => {
         if (!single) x = start + (i % columns) * step;

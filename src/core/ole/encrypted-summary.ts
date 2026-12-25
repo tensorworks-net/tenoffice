@@ -9,7 +9,7 @@ import { bytes, concat, utf16 } from './records.ts';
 const HEAD = 8, STREAM = 1;
 
 // Each stream is encrypted as a block of its own; the list of them, and the place of the list, as block 0.
-export function writeEncryptedSummary(streams: readonly (readonly [name: string, data: Uint8Array])[], cipher: Rc4Cipher): Uint8Array<ArrayBuffer> {
+function writeEncryptedSummary(streams: readonly (readonly [name: string, data: Uint8Array])[], cipher: Rc4Cipher): Uint8Array<ArrayBuffer> {
   const written: Uint8Array[] = [], list: Uint8Array[] = [bytes('u4', streams.length)];
   let at = HEAD;
   for (const [block, [name, data]] of streams.entries()) {

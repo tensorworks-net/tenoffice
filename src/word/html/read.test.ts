@@ -236,6 +236,13 @@ test('an archive has its pictures with it', () => {
   expect(Object.values(document.media).map(({ type }) => type)).toEqual(['image/png']);
 });
 
+test('indents that are columns of a page are left out, those of a hanging line are not', () => {
+  const looks = (style: string): unknown => first(`<p style="${style}">a`).props;
+  expect(looks('margin:0 0 0 400pt')).toEqual({});
+  expect(looks('margin:0 0 0 400pt;text-indent:-390pt')).toEqual({ indentStart: 400, indentFirst: -390 });
+  expect(looks('margin:0 0 0 460pt;text-indent:-20pt')).toEqual({});
+});
+
 test('what is damaged or nested without end is read in time', () => {
   const start = process.threadCpuUsage(); // not the time that passes, for others may be at work
   for (const source of ['', '<', '<table><tr>', '<ul>'.repeat(3000), '<div>'.repeat(5000), '<table><tr><td>'.repeat(300), '<b>'.repeat(3000), '<p>a'.repeat(5000), '<li>'.repeat(2000)]) expect(read(`${source}x`).body.blocks.length).toBeGreaterThan(0);

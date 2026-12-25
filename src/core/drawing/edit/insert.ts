@@ -4,7 +4,7 @@ import type { Color } from '../../color.ts';
 import type { Media } from '../../document/document.ts';
 import type { Edit, Op, Path } from '../../document/op.ts';
 import { paragraph, richText, type RichText } from '../../text/text.ts';
-import type { ChartFrame, Drawing, DrawingTable, Frame, Geometry, LineEnd, Picture, Shape, ShapeStyle, TableFrame } from '../model.ts';
+import type { ChartFrame, DiagramFrame, Drawing, DrawingTable, Frame, Geometry, LineEnd, Picture, Shape, ShapeStyle, TableFrame } from '../model.ts';
 import { refit, settle } from './arrange.ts';
 import { endsOf, lead, route, siteAt, type ConnectorEnd, type SitePlace } from './connect.ts';
 import { Draft } from './draft.ts';
@@ -14,7 +14,7 @@ import { everyPlaced, listAround, placedIn, type DrawingOptions, type DrawingSel
 import { around, fromPage, groupsAround, middle, tidy, type Point } from './transform.ts';
 
 type New<T extends Drawing> = Omit<T, 'id'>;
-export type NewDrawing = New<Shape> | New<Picture> | New<ChartFrame> | New<TableFrame> | New<Extract<Drawing, { type: 'group' }>> | New<Extract<Drawing, { type: 'object' }>>;
+export type NewDrawing = New<Shape> | New<Picture> | New<ChartFrame> | New<TableFrame> | New<Extract<Drawing, { type: 'group' }>> | New<Extract<Drawing, { type: 'object' }>> | New<DiagramFrame>;
 
 // ---- making them ----
 

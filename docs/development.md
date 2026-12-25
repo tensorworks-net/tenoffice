@@ -26,7 +26,8 @@ Node, Vitest and Bun run the TypeScript sources as they are, so there is no buil
   `--all`) and says what got better or worse; `--only <name or hash>` a few; `--show <name or hash> --page 2` makes one
   picture of a page, theirs, ours and both on top of each other. "As good as the same" are documents with every word
   within a point of its place and nothing on the first pages that the other picture does not have ("strange"); "clearly
-  wrong" those that crash, lack a tenth of the words, have half of them on other lines, or look very different.
+  wrong" those that crash, lack a tenth of the words, have half of them on other lines, or whose pages show
+  things that are not there in the other at all, or in another color.
 - A bug found in a real file gets a small test beside the code that fails without the fix. Files from the corpus do not
   go in the repository.
 

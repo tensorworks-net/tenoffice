@@ -184,6 +184,21 @@ test('cells of tables are found, and where the table’s lines are', () => {
   expect(moveLine(sheet, { path: inCell(0, 1), offset: 1 }, -1, environment)).toBeUndefined();
 });
 
+test('a table is laid out once, however many of its cells are asked for', () => { // a calendar of 49 cells took 10 ms for each step of the caret
+  let measured = 0;
+  const fonts = fixedFonts(), counting: SlideEnvironment = { ...environment, fonts: { ...fonts, width: (...asked) => { measured++; return fonts.width(...asked); } } };
+  const numbers = [...Array(6).keys()], sheet = sheetWith({
+    type: 'table', id: '4', frame: { x: 0, y: 0, width: 300, height: 120 },
+    table: { columns: numbers.map((n) => ({ id: `c${n}`, width: 50 })), rows: numbers.map((n) => ({ id: `r${n}`, height: 20, cells: numbers.map((m) => ({ text: richText(`${n}${m}`) })) })) },
+  });
+  const all = (): void => { for (const row of numbers) for (const column of numbers) caretAt(sheet, { path: [...FIRST, 'table', 'rows', row, 'cells', column, 'text'], offset: 0 }, counting); };
+  all();
+  const first = measured;
+  all();
+  expect(first).toBeGreaterThan(0);
+  expect(measured).toBeLessThan(first * 1.2);
+});
+
 test('a place for something is hit anywhere by those who see it', () => {
   const empty = box('2', { placeholder: { type: 'body', index: 1 } });
   expect(hits(200, 150, empty)).toBeUndefined();

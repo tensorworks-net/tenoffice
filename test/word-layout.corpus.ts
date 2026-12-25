@@ -7,17 +7,16 @@
 // metrics, without tracked changes (no file says whether they were shown when Word saved it); --all takes the others too.
 // --marked leaves out files of a single page, --again takes only those that counted the last time. With --edits every file
 // is also edited at random, to check that following an edit gives the same pages as laying the result out anew.
-import { fork } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
-import { equal } from '../src/core/equal.ts';
 import { isZip, readZip } from '../src/core/package/zip.ts';
-import { isParagraph, paragraph, richText, run, type Block, type RichText } from '../src/core/text/text.ts';
-import { layoutDocument, paintPage, type WordLayout, type WordLayoutOptions } from '../src/word/layout/index.ts';
+import { isParagraph, type Block, type RichText } from '../src/core/text/text.ts';
+import { layoutDocument, type WordLayout } from '../src/word/layout/index.ts';
 import { loadPainters } from '../src/core/drawing/paint/load.ts';
 import type { Cursor } from '../src/word/layout/types.ts';
-import type { Table, WordDocument } from '../src/word/model.ts';
+import type { Table } from '../src/word/model.ts';
+import { answer, ask, followsEdits } from './word-layout.common.ts';
 
 interface Options {
   readonly all?: boolean;
@@ -181,49 +180,12 @@ function lengthBefore(block: Block, at: Cursor): number {
   return length;
 }
 
-// ---- following edits ----
-
-// Random edits. After two of three only some pages are asked for, as when somebody types on while the rest is still being laid
-// out; after the third all pages have to look like those of the same document laid out anew.
-function followsEdits(from: WordLayout, options: WordLayoutOptions): string | undefined {
-  let seed = 7, layout = from, done = '';
-  const random = (below: number): number => (seed = (seed * 16807) % 2147483647) % below;
-  for (let i = 0; i < 12; i++) {
-    const { document } = layout, { blocks } = document.body, at = random(blocks.length), block = blocks[at]!,
-      kind = ['type', 'insert', 'remove', 'type'][random(4)]!;
-    let next = blocks;
-    if (kind === 'type' && isParagraph(block)) next = blocks.with(at,
-      { ...block, content: [...block.content, run(' some more words that were typed at the end of it')] });
-    else if (kind === 'insert') next = blocks.toSpliced(at, 0, paragraph('A new paragraph.'));
-    else if (kind === 'remove' && isParagraph(block) && !block.props.section && at < blocks.length - 1) next = blocks.toSpliced(at, 1);
-    const edited: WordDocument = { ...document, body: richText(next) };
-    done += ` ${kind} at ${at} of ${blocks.length},`;
-    layout = layout.update(edited);
-    if (i % 3 < 2) { layout.pageAt(random(from.pages.length)); continue; }
-    layout.finish();
-    const anew = layoutDocument(edited, options).finish();
-    if (anew.pages.length !== layout.pages.length) return `${done} ${layout.pages.length} pages, anew ${anew.pages.length}`;
-    const differs = anew.pages.findIndex((page, p) => !equal(paintPage(anew.context, page), paintPage(layout.context, layout.pages[p]!)));
-    if (differs >= 0) return `${done} page ${differs + 1} differs`;
-  }
-  return undefined;
-}
-
 // ---- all of them ----
 
 const short = (path: string): string => path.replace(/^.*\/corpus\//, '');
 
-// Its message and the first of our files that it went through.
-function described({ name, message, stack = '' }: Error): string {
-  const place = /((?:src|test)\/[^)\s]+)/.exec(stack.split('\n').slice(1).join('\n'))?.[1] ?? '';
-  return `${name}: ${message.slice(0, 120)} ${place}`;
-}
-
 if (process.send) {
-  process.on('message', ({ path, options }: { path: string; options: Options }) => {
-    check(path, options).catch((error: Error): Result => ({ path, error: described(error) })).then((result) => process.send!(result));
-  });
-  process.send('ready');
+  answer(({ path, options }: { path: string; options: Options }) => check(path, options));
 } else {
   const { corpus } = await import('../tools/documents.ts'), { LAB } = await import('../tools/corpus/source.ts');
   const { values, positionals: [wanted = ''] } = parseArgs({ allowPositionals: true,
@@ -236,25 +198,10 @@ if (process.send) {
     documents = documents.filter(({ path }) => known.has(path)); }
   const size = Number(values.sample ?? 1e9);
   if (documents.length > size) documents = documents.toSorted((a, b) => (a.sha256 < b.sha256 ? -1 : 1)).slice(0, size);
-  const waiting = documents.values(), results: Result[] = [];
-  await Promise.all(Array.from({ length: Number(values.jobs ?? 3) }, async () => {
-    let child: ReturnType<typeof fork> | undefined;
-    for (const { path } of waiting) {
-      if (!child) { child = fork(import.meta.filename,
-        { execArgv: ['--max-old-space-size=1500', '--disable-warning=ExperimentalWarning'],
-        stdio: ['ignore', 'ignore', 'ignore', 'ipc'] }); await new Promise((done) => child!.once('message', done)); }
-      const own = child;
-      results.push(await new Promise<Result>((done) => {
-        const end = (result: Result, alive: boolean): void => { clearTimeout(timer); own.removeAllListeners();
-          if (!alive) { own.kill('SIGKILL'); child = undefined; } done({ ...result, path }); };
-        const timer = setTimeout(() => end({ path, error: 'took more than 40 s' }, false), 40_000);
-        own.once('message', (result: Result) => end(result, true)).once('exit', (code, signal) =>
-          end({ path, error: `the process ended with ${signal ?? code}` }, false));
-        own.send({ path: join(LAB, 'corpus', path), options: values });
-      }));
-    }
-    child?.disconnect();
-  }));
+  const results: Result[] = [];
+  await ask(import.meta.filename, documents.map(({ path }) => ({ path: join(LAB, 'corpus', path), options: values as Options })), {
+    jobs: Number(values.jobs ?? 3), seconds: 40,
+  }, ({ path }, result: Result | { error: string }) => results.push({ ...result, path: short(path) }));
   if (!values.again && !wanted && !values.sample) {
     mkdirSync(join(LAB, 'tmp/word-layout'), { recursive: true });
     writeFileSync(kept, JSON.stringify(results.filter(({ pages, error }) => pages !== undefined || error).map(({ path }) => path)));

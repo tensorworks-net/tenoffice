@@ -14,7 +14,6 @@ const LEVELS = ['0', '1', '2', '3', '4', '5', '6', '7'] as const;
 export const EXTENSION = {
   slicers: '{A8765BA9-456A-4DAB-B4F3-ACF838C121DE}', tableSlicers: '{3A4CF648-6AED-40F4-86FF-DC5316D8AED3}',
   ignored: '{01252117-D84E-4E92-8308-4BE1C098FCBB}',
-  protectedRanges: '{FC87AEE6-9EDD-4A0A-B7FB-166176984837}',
 };
 
 // What may be done although the sheet is protected. The attributes say what may not.

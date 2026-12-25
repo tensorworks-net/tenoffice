@@ -2,11 +2,10 @@
 import type { Point } from '../../drawing/geometry/path.ts';
 import { pathBounds } from '../../paint/bounds.ts';
 import type { Item, PathCommand, PathData, Rect } from '../../paint/scene.ts';
-import { rangeOf } from '../scale.ts';
 import type { PlotView } from './data.ts';
 import { polygon } from './lines.ts';
 import { draw, tagged, type Kit } from './look.ts';
-import { arc, explosionOf, onCircle, ringPath, roomForLabels, sliceLabels, slicesOf, type Slice } from './round.ts';
+import { arc, onCircle, ringPath, roomForLabels, sliceLabels, slicesOf, wayOut, type Slice } from './round.ts';
 import { fillLook } from './series-look.ts';
 import { LIGHT, ROUND, shaded } from './solids.ts';
 
@@ -17,7 +16,7 @@ export function drawPie3(plot: PlotView, area: Rect, kit: Kit): Item[] {
   const [series] = plot.series, { rotationX = ELEVATION, rotationY = 0, height = 100 } = kit.chart.view ?? {};
   if (!series) return [];
   const up = (Math.min(Math.max(rotationX, 5), 90) * Math.PI) / 180, squash = Math.sin(up), thick = (HEIGHT * Math.min(Math.max(height, 5), 500) * Math.cos(up)) / 100;
-  const farthest = rangeOf(series.points.map((point) => explosionOf(series, point)))?.max ?? 0;
+  const farthest = wayOut([series]);
   const outside = roomForLabels([series], Math.min(area.width, area.height) / 2, kit), across = area.width / 2 - outside, down = area.height - 2 * outside;
   const radius = Math.max(1, Math.min(across / (1 + farthest), down / (2 * squash * (1 + farthest) + thick))), deep = radius * thick;
   const center: Point = [area.x + area.width / 2, area.y + (area.height - deep) / 2];

@@ -38,7 +38,7 @@ export class StyleTable {
   readonly #fonts: Uint8Array[] = [];
   readonly #codes = new Map<string, number>();
   readonly #xfs: Xf[] = [];
-  readonly #styles: { readonly name: string; readonly style: NamedStyle; readonly xf: number }[] = [];
+  readonly #styles = new Map<string, number>(); // the numbers of their XFs
   readonly #known = {
     fonts: new Map<string, number>(), fontOf: new Map<CellFont, number>(), xfs: new Map<string, number>(),
     xfOf: new Map<CellFormat | undefined, number>(),
@@ -57,29 +57,26 @@ export class StyleTable {
     // Excel has the font of the workbook four times
     for (let i = 0; i < 4; i++) this.#fonts.push(this.#fontRecord(this.normal));
     this.#known.fonts.set(String(this.#fonts[0]), 0);
-    const add = (name: string, style: NamedStyle): void => {
-      const isLevel = (style.builtin === ROW_LEVEL || style.builtin === COLUMN_LEVEL) && style.level !== undefined
-        && style.level < LEVELS;
-      const xf = isLevel ? style.level! * 2 + style.builtin! : name === NORMAL ? 0 : this.#xfs.length;
-      this.#xfs[xf] = this.#styleXf(name, style);
-      this.#styles.push({ name, style, xf });
-    };
     const plain = this.#styleXf(NORMAL, workbook.styles[NORMAL] ?? { format: {} });
     for (let i = 0; i < CELL_DEFAULT; i++) this.#xfs.push(plain);
     this.#xfs.push(this.#cellXf(normal, normal, 0, false));
-    add(NORMAL, workbook.styles[NORMAL] ?? { format: {}, builtin: 0 });
+    this.#styles.set(NORMAL, 0);
     for (const [name, style] of Object.entries(workbook.styles)) {
-      if (name !== NORMAL && this.#xfs.length < MOST_XFS / 2) add(name, style);
+      const { builtin, level = LEVELS } = style;
+      if (name === NORMAL || (builtin !== ROW_LEVEL && builtin !== COLUMN_LEVEL) || level >= LEVELS) continue;
+      this.#styles.set(name, level * 2 + builtin);
+      this.#xfs[level * 2 + builtin] = this.#styleXf(name, style);
     }
     this.#known.xfOf.set(undefined, CELL_DEFAULT);
     this.#known.xfs.set(String(this.#xfs[CELL_DEFAULT]!.data), CELL_DEFAULT);
   }
 
-  font(font: CellFont): number {
+  // That of a cell says all; for others the workbook may know more.
+  font(font: CellFont, isOfCell = false): number {
     const { fontOf, fonts } = this.#known;
     let number = fontOf.get(font);
     if (number !== undefined) return number;
-    const record = this.#fontRecord(font), key = String(record);
+    const record = this.#fontRecord(font, isOfCell ? undefined : this.#workbook.fonts?.[font.font?.latin ?? '']), key = String(record);
     number = fonts.get(key);
     if (number === undefined) {
       const at = this.#fonts.push(record) - 1;
@@ -106,7 +103,7 @@ export class StyleTable {
     let number = xfOf.get(format);
     if (number !== undefined) return number;
     const workbook = this.#workbook, full = resolveFormat(workbook, format), name = format?.style ?? NORMAL;
-    const parent = this.#styles.find((style) => style.name === name)?.xf ?? 0;
+    const parent = this.#style(name) ?? 0;
     const made = this.#cellXf(full, styleFormat(workbook.styles, name), parent, true), key = `${made.data} ${made.additions}`;
     number = xfs.get(key);
     if (number === undefined) {
@@ -117,6 +114,15 @@ export class StyleTable {
     }
     xfOf.set(format, number);
     return number;
+  }
+
+  // Those that cells use come first, for there may not be room for all.
+  #style(name: string): number | undefined {
+    const style = this.#workbook.styles[name];
+    if (!this.#styles.has(name) && style && this.#xfs.length < MOST_XFS) {
+      this.#styles.set(name, this.#xfs.push(this.#styleXf(name, style)) - 1);
+    }
+    return this.#styles.get(name);
   }
 
   // The number of a format that changes others: in table styles and sorting by color.
@@ -130,15 +136,15 @@ export class StyleTable {
 
   // ---- records of their own ----
 
-  #fontRecord(font: CellFont): Uint8Array {
-    const { size = 10, bold, italic, strike, outline, shadow, color, script } = font, name = font.font?.latin || 'Arial';
-    const known = this.#workbook.fonts?.[name], family = font.family ?? Math.max(0, FAMILIES.indexOf(known?.family));
+  #fontRecord(font: CellFont, known?: FontInfo): Uint8Array {
+    const { size = 10, bold, italic, strike, outline, shadow, color, script } = font;
+    const family = font.family ?? Math.max(0, FAMILIES.indexOf(known?.family));
     const charset = font.charset ?? Number.parseInt(known?.charset ?? '0', 16);
     return bytesOf((out) => {
       out.u16(Math.round(Math.min(Math.max(size, 1), MOST_FONT_SIZE) * 20));
       out.u16((italic ? 2 : 0) | (strike && strike !== 'none' ? 8 : 0) | (outline ? 0x10 : 0) | (shadow ? 0x20 : 0));
       out.u16(this.#palette.number(color, AUTOMATIC)).u16(bold ? 700 : 400).u16(Math.max(0, SCRIPTS.indexOf(script ?? 'normal')));
-      writeShort(out.u8(underlineCode(font)).u8(family).u8(charset).u8(0), name.slice(0, 31));
+      writeShort(out.u8(underlineCode(font)).u8(family).u8(charset).u8(0), (font.font?.latin || 'Arial').slice(0, 31));
     });
   }
 
@@ -169,7 +175,7 @@ export class StyleTable {
           palette.number(fill.background, BACKGROUND),
         ];
     const data = bytesOf((out) => {
-      out.u16(this.font(font)).u16(this.code(number)).u16(flags | (locked === false ? 0 : 1) | (formulaHidden ? 2 : 0));
+      out.u16(this.font(font, true)).u16(this.code(number)).u16(flags | (locked === false ? 0 : 1) | (formulaHidden ? 2 : 0));
       out.u8(Math.max(0, HORIZONTAL.indexOf(align.horizontal ?? 'general')) | (align.wrap ? 8 : 0)
         | (VERTICAL.indexOf(align.vertical ?? 'bottom') << 4) | (align.justifyLastLine ? 0x80 : 0));
       out.u8(rotationCode(align.rotation)).u8(Math.min(align.indent ?? 0, 15) | (align.shrink ? 0x10 : 0)
@@ -187,7 +193,8 @@ export class StyleTable {
   // ---- all of them ----
 
   write(records: RecordWriter): void {
-    const xfs = this.#xfs;
+    const xfs = this.#xfs, styles = Object.entries({ [NORMAL]: { format: {}, builtin: 0 }, ...this.#workbook.styles });
+    for (const [name] of styles) if (this.#style(name) === undefined) this.#losses.add('styles');
     for (const font of this.#fonts) records.record(RECORD.Font, (out) => out.bytes(font));
     for (const [code, number] of [...this.#codes].sort(([, a], [, b]) => a - b)) {
       if (number >= FIRST_CODE || LOCAL_CODES.has(number)) {
@@ -205,7 +212,10 @@ export class StyleTable {
     for (const format of this.#tableDifferentials()) {
       future(records, RECORD.DXF, (out) => writeFormatProperties(out.u16(0), format, writePropertyText));
     }
-    for (const { name, style, xf } of this.#styles) this.#writeStyle(records, name, style, xf);
+    for (const [name, style] of styles) {
+      const xf = this.#styles.get(name);
+      if (xf !== undefined) this.#writeStyle(records, name, style, xf);
+    }
     this.#writeTableStyles(records);
   }
 

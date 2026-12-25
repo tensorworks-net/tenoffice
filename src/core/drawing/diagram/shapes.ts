@@ -37,7 +37,7 @@ export function shapesOf({ root, texts }: PlacedBoxes, { colors, style, context 
     const room = roomOf(speaker, environment), isApart = turn !== 0 || caption !== undefined, textTurn = textTurnOf(box);
     const textFrame: Frame = { ...room, x: speaker.x + room.x, y: speaker.y + room.y, ...(textTurn && { rotation: textTurn }) };
     const shape: Shape = {
-      type: 'shape', id: `${id}${box.written?.id ?? `${box.name}/${box.point.id}`}`, frame, geometry: outlineOf(box),
+      type: 'shape', id: idOf(box, id), frame, geometry: outlineOf(box),
       ...named, ...changed, ...(changed.line && { line: { ...named.line, ...changed.line } }),
       ...(text && layOutText(speaker, text, sizesOf(speaker, text))),
       ...(text && isApart && { textFrame }),
@@ -49,6 +49,9 @@ export function shapesOf({ root, texts }: PlacedBoxes, { colors, style, context 
   return shapes.sort((a, b) => a.order - b.order || a.moved - b.moved).map(({ shape }) => shape);
 }
 
+// Of the shape that a box becomes: as in the file's own drawing, if the file has the box.
+export const idOf = ({ written, name, point }: Box, diagram: string): string => `${diagram}${written?.id ?? `${name}/${point.id}`}`;
+
 const NOTHING: ShapeLook = { fill: { type: 'none' }, line: { fill: { type: 'none' } } };
 
 // From the back to the front.
@@ -58,7 +61,7 @@ function* inOrder(box: Box): Generator<Box> {
 }
 
 // A text that stands apart from the shape it belongs to is that shape's text for PowerPoint, and so is that on an arrow.
-function captionsOf(boxes: readonly Box[], hasText: (box: Box) => boolean): ReadonlyMap<Box, Box> {
+export function captionsOf(boxes: readonly Box[], hasText: (box: Box) => boolean): ReadonlyMap<Box, Box> {
   const captions = new Map<Box, Box>(), free = new Set(boxes.filter((box) => hasText(box) && isTrue(box.shape?.attributes['hideGeom'])));
   for (const box of boxes) {
     const { algorithm, texts: [about], shape, connection, parent } = box, { type, hideGeom } = shape?.attributes ?? {};

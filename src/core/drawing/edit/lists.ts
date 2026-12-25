@@ -1,5 +1,6 @@
 // The lists drawings are in: their order from the back to the front, taking them out, doubling them, and groups.
-import type { Drawing, Fill, Group } from '../model.ts';
+import { drawnShapes } from '../diagram-shapes.ts';
+import type { DiagramFrame, Drawing, Fill, Group } from '../model.ts';
 import { frameInParent } from '../geometry/transform.ts';
 import type { Edit, Path } from '../../document/op.ts';
 import { around, refit, settle } from './arrange.ts';
@@ -134,14 +135,16 @@ const asShape = (drawing: Drawing): Drawing => {
   return shape;
 };
 
-// The children take the group's place and look as they did in it. SmartArt becomes a group of the shapes it was drawn as.
-export function ungroup<D>(document: D, selection: DrawingSelection): Edit<DrawingSelection> {
+// The children take the group's place and look as they did in it. SmartArt becomes a group of the shapes it is drawn as:
+// without `shapesOf`, which lays it out, only if it was not edited since a file had them.
+export function ungroup<D>(document: D, selection: DrawingSelection, { shapesOf = (diagram) => drawnShapes(diagram) ?? [] }: { readonly shapesOf?: (diagram: DiagramFrame) => readonly Drawing[] } = {}): Edit<DrawingSelection> {
   const draft = new Draft<unknown>(document), places: Path[] = [];
   for (const { path, drawing } of selectedIn(document, selection).reverse()) {
     const slot = slotOf(path);
     if (!slot) continue;
-    if (drawing.type === 'diagram' && drawing.shapes?.length && drawing.frame && !isLocked(drawing, 'ungroup')) {
-      const { width, height } = drawing.frame, { drawings: children } = copies(drawing.shapes);
+    const shapes = drawing.type === 'diagram' && drawing.frame && !isLocked(drawing, 'ungroup') ? shapesOf(drawing) : [];
+    if (shapes.length && drawing.frame) {
+      const { width, height } = drawing.frame, { drawings: children } = copies(shapes);
       const made: Group = { type: 'group', id: newNumber(), ...(drawing.name && { name: drawing.name }), frame: drawing.frame, inner: { x: 0, y: 0, width, height }, children: children.map(asShape) };
       draft.add({ path: slot.list, at: slot.index, remove: 1, insert: [made] });
       places.push(path);

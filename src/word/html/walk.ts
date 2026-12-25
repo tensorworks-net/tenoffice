@@ -214,6 +214,7 @@ export class PageWalker {
     if (name === 'blockquote') return this.named.use('BlockText');
     if (name === 'caption' || name === 'figcaption') return this.named.use('Caption');
     if (name === 'p') return isQuote ? this.named.use('BlockText') : marginOf(own, 'top') !== undefined && marginOf(own, 'bottom') !== undefined ? '' : this.named.use('NormalWeb');
+    if (name === 'li' && isQuote) return this.named.use('BlockText');
     return name === 'li' || name === 'dt' || name === 'dd' || name === 'td' || name === 'th' ? '' : undefined;
   }
 
@@ -225,16 +226,17 @@ export class PageWalker {
     const inset = (side: 'left' | 'right'): number => {
       if (isItem && side === near) return 0; // see `list`
       const length = (what: string): number => cssLength(own[`${what}-${side}`], { em: size, whole: width }) ?? 0, line = lineOf(own, side), all = length('margin') + length('padding') + (line?.width ?? 0);
-      return Math.round((this.isWords ? all : Math.max(0, all)) * 20) / 20;
+      return Math.round((this.isWords || name === 'li' ? all : Math.max(0, all)) * 20) / 20;
     };
     const quote = name === 'blockquote' ? QUOTE : 0, isKix = /\blst-kix/.test(styled.parent?.element.attributes.class ?? '');
     const isSaid = (side: 'left' | 'right'): boolean => own[`margin-${side}`] !== undefined;
     const start = (before.indentStart ?? 0) + (isKix ? 0 : inset(near) + (isSaid(near) ? 0 : quote)), end = (before.indentEnd ?? 0) + inset(far) + (isSaid(far) ? 0 : quote);
-    // Pages made of columns are not what paragraphs are indented for.
-    if (start + end <= width * 0.7) {
+    // Pages made of columns are not what paragraphs are indented for. Those that Word has written are, and those whose first line hangs.
+    const hang = Math.min(0, props.indentFirst ?? 0);
+    if (this.isWords || start + hang + end <= width * 0.7) {
       if (start || before.indentStart) props.indentStart = start;
       if (end || before.indentEnd) props.indentEnd = end;
-    }
+    } else if (hang) delete props.indentFirst;
     for (const [side, key] of [['top', 'borderTop'], ['bottom', 'borderBottom'], [near, 'borderStart'], [far, 'borderEnd']] as const) {
       const line = lineOf(own, side);
       if (line) { if (line.style === 'none') delete props[key]; else props[key] = line; }
@@ -274,7 +276,7 @@ export class PageWalker {
     const character = this.#character({ ...styled, own: withoutBox(own) }, state.character);
     let countdown = 'reversed' in numbers ? Number.parseInt(numbers.start ?? '', 10) || items.length : undefined;
     for (const node of element.children) {
-      const inner: State = { ...state, styled, character, list, isQuote: false, around: { ...state.around, props: plain } };
+      const inner: State = { ...state, styled, character, list, around: { ...state.around, props: plain } };
       if (typeof node === 'string' || !('name' in node) || node.name !== 'li') { this.#node(node, inner); continue; }
       const item = this.styles.of(node, styled), value = Number.parseInt(node.attributes.value ?? '', 10), number = Number.isNaN(value) ? countdown : value;
       if (item.own.display === 'none' || 'hidden' in node.attributes) continue;

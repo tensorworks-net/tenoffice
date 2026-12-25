@@ -1,0 +1,25 @@
+// Where things are, for the fields that say so: contents, page references, the number of pages.
+//
+//   updateFields(document, { paginate: paginate(fonts) })
+//   updateFields(document, { paginate: (document) => paginationOf((layout = layout.update(document))) })   with a layout there is already
+import type { Fonts } from '../../core/fonts/fonts.ts';
+import type { Pagination } from '../fields/context.ts';
+import type { WordDocument } from '../model.ts';
+import { layoutDocument, type WordLayout } from './layout.ts';
+import { caret } from './positions.ts';
+
+export const paginate = (fonts: Fonts) => (document: WordDocument): Pagination => paginationOf(layoutDocument(document, { fonts }));
+
+// It is finished first if it is not yet.
+export function paginationOf(layout: WordLayout): Pagination {
+  const { pages, context } = layout.finish(), bySection = new Map<number, number>();
+  for (const { section } of pages) bySection.set(section.index, (bySection.get(section.index) ?? 0) + 1);
+  return {
+    pages: pages.length,
+    pageOf(path, offset) {
+      const at = caret(layout, { path, offset })?.page, page = at === undefined ? undefined : pages[at];
+      return page && { index: page.index, value: page.number.value, text: page.number.text, section: page.section.index + 1, sectionPages: bySection.get(page.section.index)! };
+    },
+    noteNumber: (note) => context.source.numberOf(note),
+  };
+}

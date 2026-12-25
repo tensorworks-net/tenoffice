@@ -9,10 +9,13 @@
 import type { Fonts } from '../../core/fonts/fonts.ts';
 import { locate } from '../../core/text/text.ts';
 import type { WordDocument } from '../model.ts';
+import { TablesAhead } from './ahead.ts';
 import { Context, emptyMemory, type Memory } from './context.ts';
 import type { Markup } from './inlines.ts';
-import { firstPage, layPage, quoteOf } from './pages.ts';
-import { Source, type SourceOptions } from './source.ts';
+import { quoteOf } from './facts.ts';
+import type { SourceOptions } from './formatter.ts';
+import { firstPage, layPage } from './pages.ts';
+import { Source } from './source.ts';
 import { firstStretch, layStretch, type Pageless } from './stretch.ts';
 import type { Band, Cursor, LaidPage, NotePlace, PageStart, Totals } from './types.ts';
 import type { Painters } from '../../core/drawing/paint/load.ts';
@@ -42,9 +45,11 @@ export class WordLayout {
   #counted = false;                        // they are,
   #checked = 0;                            // and so many pages are known to say them, if they say any
   #recounts = 0;
+  readonly #tables: TablesAhead;
 
   constructor(context: Context, pages: LaidPage[] = [], ahead: LaidPage[] = [], totals?: Totals) {
     this.context = context;
+    this.#tables = new TablesAhead(context);
     this.#pages = pages;
     this.#ahead = ahead;
     this.#totals = totals;
@@ -65,7 +70,7 @@ export class WordLayout {
   // Goes on for about so many milliseconds, which an application does in its pauses. False when there is nothing left to do.
   advance(milliseconds: number): boolean {
     const end = performance.now() + milliseconds;
-    while (this.#step()) if (performance.now() >= end) return true;
+    while (this.#prepare() || this.#step()) if (performance.now() >= end) return true;
     return false;
   }
 
@@ -77,16 +82,27 @@ export class WordLayout {
   // Makes one more page, or takes it over, or corrects one that says how many there are. False when nothing is left.
   #step(): boolean {
     if (this.complete) return this.#correct();
-    const last = this.#pages.at(-1), start = last ? last.next! : this.context.pageless ? firstStretch : firstPage(this.context.source.sections);
+    const start = this.#start();
     this.#pages.push(this.#takeOver(start) ?? this.#lay(start, this.#pages.length));
     return true;
+  }
+
+  // Where the next page begins.
+  #start(): PageStart {
+    const { pageless, source } = this.context, last = this.#pages.at(-1);
+    return last ? last.next! : pageless ? firstStretch : firstPage(source.sections);
+  }
+
+  // Some of the work for the next page that can be done in pieces. False when there is none.
+  #prepare(): boolean {
+    return !this.complete && this.#tables.step(this.context.source.sections, this.#start());
   }
 
   #lay(start: PageStart, index: number): LaidPage {
     const { context } = this, { sections } = context.source;
     if (context.pageless) {
-      const known = this.#ahead.find((page) => page.start.at.block > start.at.block)?.start.at.block;
-      return layStretch(context, sections.list[0]!, start, index, known);
+      const known = this.#ahead.filter(({ start: { at } }) => at.block > start.at.block && !at.row).map((page) => page.start.at.block);
+      return layStretch(context, sections.list[0]!, start, index, new Set(known));
     }
     return ended(layPage(context, sections, start, index, this.#totals));
   }
@@ -184,7 +200,8 @@ const shiftedStart = (start: PageStart, by: number): PageStart => ({ ...start, a
 
 const shiftedPage = (page: LaidPage, by: number): LaidPage => (!by ? page : {
   ...page, start: shiftedStart(page.start, by), reach: page.reach + by,
-  bands: page.bands.map((band): Band => ({ ...band, columns: band.columns.map((column) => ({ ...column, from: shiftedCursor(column.from, by) })) })),
+  bands: page.bands.map((band): Band => ({ ...band,
+    columns: band.columns.map((column) => ({ ...column, from: shiftedCursor(column.from, by) })) })),
   notes: page.notes.map((note) => ({ ...note, place: shiftedPlace(note.place, by) })),
   ...(page.next && { next: shiftedStart(page.next, by) }),
 });

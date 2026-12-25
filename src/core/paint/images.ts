@@ -10,7 +10,7 @@ export type Images = ReadonlyMap<string, LoadedImage>;
 export interface LoadedImage {
   readonly width: number;                  // in its own pixels or units
   readonly height: number;
-  readonly source?: CanvasImageSource & { readonly width: number; readonly height: number };
+  readonly source?: CanvasImageSource & { readonly width: number; readonly height: number }; // shared by all who load it: not to be closed
   readonly scene?: Scene;                  // instead: a metafile, which is drawn at whatever size it is needed
   readonly media: Media;                   // that a browser can show, or else the metafile
 }

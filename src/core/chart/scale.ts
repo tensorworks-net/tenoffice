@@ -23,7 +23,8 @@ export interface Scale extends Range {
 export type Fits = (ticks: readonly number[]) => boolean;
 
 export interface ValueScaleOptions {
-  readonly fits: Fits;                     // whether the labels of these ticks have room
+  readonly fits: Fits;                     // whether there is room for these ticks
+  readonly overlap?: Fits;                 // whether their labels would lie on each other
   readonly tight?: boolean;                // no room beyond the data: 3-D charts, radars, surfaces
   readonly percent?: boolean;              // shares of a whole: to 100% and no further
 }
@@ -54,6 +55,8 @@ function linearScale(given: Axis, data: Range | undefined, options: ValueScaleOp
       range = rounded(axis, limits, unit);
       if (unit >= limits.max - limits.min || options.fits(multiples(range, unit, axis.min))) break; // a larger one would only waste the space
     }
+    // Excel leaves labels out rather than thinking again: the axis may end between two of them.
+    while (major < range.max - range.min && options.overlap?.(multiples(range, major, axis.min))) major *= 2;
   } else if ((range.max - range.min) / major > MOST_TICKS) major = (range.max - range.min) / MOST_TICKS;
   const minor = axis.minorUnit && axis.minorUnit > 0 && (range.max - range.min) / axis.minorUnit <= MOST_TICKS ? axis.minorUnit : major / 5;
   const { min, max } = range;
@@ -73,11 +76,13 @@ function wanted(axis: Axis, data: Range | undefined, { tight, percent }: ValueSc
     else if (high < 0) high = 0;
     else high = 1;
   }
-  // A twentieth of the range away from zero. Towards it all the way, unless the data is within a sixth of its ends: then half the range.
-  const span = high - low, room = tight || percent ? 0 : span / 20;
+  // Towards zero all the way, unless the data is within a sixth of its ends: then half the range. Away from it a twentieth
+  // of all that is shown, except above nothing but zeros.
+  const span = high - low, isAll = span > Math.max(high, -low) / 6, empty = !data || (data.min === 0 && data.max === 0);
+  const room = tight || percent || empty ? 0 : (Math.max(high, isAll && axis.max === undefined ? 0 : high) - Math.min(low, isAll && axis.min === undefined ? 0 : low)) / 20;
   let min = low, max = high;
-  if (axis.min === undefined) min = low < 0 ? low - room : span > high / 6 ? 0 : Math.max(low - span / 2, 0);
-  if (axis.max === undefined) max = high > 0 ? high + room : span > -low / 6 ? 0 : Math.min(high + span / 2, 0);
+  if (axis.min === undefined) min = low < 0 ? low - room : isAll ? 0 : Math.max(low - span / 2, 0);
+  if (axis.max === undefined) max = high > 0 ? high + room : isAll ? 0 : Math.min(high + span / 2, 0);
   if (max > min) return { min, max };
   // Limits that leave nothing: a set one wins, and the other makes room.
   return axis.min === undefined && axis.max !== undefined ? { min: max - (Math.abs(max) || 1), max } : { min, max: min + (Math.abs(min) || 1) };
@@ -86,7 +91,8 @@ function wanted(axis: Axis, data: Range | undefined, { tight, percent }: ValueSc
 // Automatic limits go out to whole units, set ones stay.
 function rounded(axis: Axis, { min, max }: Range, unit: number): Range {
   const low = axis.min ?? clean(Math.floor(min / unit + 1e-9) * unit);
-  const base = axis.min ?? 0; // units count from a set minimum
+  if (axis.min === undefined && axis.max !== undefined) return { min: clean(axis.max - Math.max(Math.ceil((axis.max - min) / unit - 1e-9), 1) * unit), max: axis.max };
+  const base = axis.min ?? 0; // units count from a limit that is set
   const high = axis.max ?? clean(base + Math.ceil((max - base) / unit - 1e-9) * unit);
   return { min: low, max: high > low ? high : low + unit };
 }
@@ -185,7 +191,7 @@ export interface DateScaleOptions {
 
 const DAYS: Readonly<Record<TimeUnit, number>> = { days: 1, months: 30.4375, years: 365.25 };
 const STEPS: Readonly<Record<TimeUnit, readonly number[]>> = {
-  days: [1, 2, 3, 5, 7, 14], months: [1, 2, 3, 4, 6], years: [1, 2, 5, 10, 20, 25, 50, 100, 200, 500, 1000],
+  days: [1, 2, 7, 14], months: [1, 2, 3, 4, 6], years: [1, 2, 5, 10, 20, 25, 50, 100, 200, 500, 1000],
 };
 const UNITS: readonly TimeUnit[] = ['days', 'months', 'years'];
 

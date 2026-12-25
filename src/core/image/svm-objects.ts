@@ -126,7 +126,7 @@ export function readFont(from: Reader): SvmFont {
   if (version > 1) reader.skip(4 + 6);
   const scaling = version > 3 ? reader.skip(2).i32() : 0;
   // Files from Windows give the width of the average letter, those from elsewhere what it is to the height.
-  const stretch = (scaling || (charset === UNICODE || width === height ? width : 0)) / height;
+  const stretch = height && (scaling || (charset === UNICODE || width === height ? width : 0)) / height;
   return {
     type: 'font', family: family.split(';')[0]!.trim() || 'Arial', height: -Math.abs(height), width, angle, charset, ...(stretch > 0 && { stretch }),
     bold: weight >= SEMIBOLD || /bold/i.test(style), italic: italic > 0 && italic < UNKNOWN, underline: underline > 0, strike: strike > 0,

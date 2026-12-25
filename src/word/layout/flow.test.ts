@@ -137,8 +137,8 @@ test('room between letters of East Asia and Latin ones, unless the paragraph wan
   expect([starts(), starts({ autoSpaceLatin: false })]).toEqual([[0, 22], [0, 20]]);
 });
 
-test('meeting punctuation of East Asia closes up if the document wants it', () => {
-  const width = (characterSpacing: 'none' | 'punctuation') => lay(wordDocument([paragraph('日」「本')], { settings: { characterSpacing } }))
-    .pages[0]!.bands[0]!.columns[0]!.blocks.flatMap((block) => (block.type === 'paragraph' ? [block.layout.lines[0]!.width] : []))[0];
-  expect([width('none'), width('punctuation')]).toEqual([40, 35]);
+test('punctuation of East Asia gives up room for a letter more if the document wants it', () => {
+  const first = (characterSpacing: 'none' | 'punctuation') =>
+    textsOf(lay(wordDocument([paragraph('aa日、本，日本日本日本')], { settings: { characterSpacing } })))[0]![0];
+  expect([first('none'), first('punctuation')]).toEqual(['aa日、本，日本日本', 'aa日、本，日本日本日']);  // that is 102.5 of 100
 });

@@ -49,7 +49,7 @@ alike they are; `test/viewer.browser.ts` does the canvas in Chromium; `test/pdf.
 An application paints on every keystroke, with mostly the same objects in the scene.
 
 - [x] Groups that need a layer (effects, opacity, blending), tiles, box gradients, recolored pictures, drawings, large pictures
-  and masked text are kept as canvases, with the object they show, the scale and the pictures on them. Up to 128 MB, the
+  and gradients, and masked text are kept as canvases, with the object they show, the scale and the pictures on them. Up to 128 MB, the
   longest unused go first
 - [x] They fit again after a move by whole pixels
 - [x] A picture that fills a shape once is drawn without a canvas for its tile

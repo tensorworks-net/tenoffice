@@ -98,7 +98,7 @@ export interface TableFrame extends DrawingBase {
 }
 
 // SmartArt: what it says, the program that lays it out with the looks of that, and the shapes that this last came to. Ask
-// `shapesOf` (diagram-shapes.ts) for those: once the diagram has been edited they are no longer what it is, and it is laid
+// `drawnShapes` (diagram-shapes.ts) for those: once the diagram has been edited they are no longer what it is, and it is laid
 // out by whoever paints or writes it, see diagram/.
 export interface DiagramFrame extends DrawingBase {
   readonly type: 'diagram';

@@ -1,6 +1,6 @@
 // An equation in words, for those who listen to it: "x squared over the end of a plus b". The words are a table, so that an
 // application can bring those of another language.
-import { classOf, plainLetter } from './characters.ts';
+import { classOf, markOf, plainLetter } from './characters.ts';
 import { nameOf } from './linear/symbols.ts';
 import { isHiddenPart, isStructure, nodesIn, type Equation, type MathNode, type MathRun, type Row, type Structure } from './model.ts';
 
@@ -127,7 +127,7 @@ export function toSpeech({ lines }: Equation, words: MathWords = ENGLISH): strin
       }
       case 'matrix': return words.matrix(node.rows.map((row) => row.map(all)));
       case 'array': return node.rows.length === 1 ? all(node.rows[0]!) : words.equations(node.rows.map((row) => all(row)));
-      case 'accent': return `${all(node.base)} ${words.accents[node.mark ?? '\u0302'] ?? node.mark}`;
+      case 'accent': return `${all(node.base)} ${words.accents[markOf(node.mark ?? '\u0302')] ?? node.mark}`;
       case 'bar': return words.bar(all(node.base), node.position === 'top');
       case 'borderBox': return node.strikeHorizontal || node.strikeVertical || node.strikeUp || node.strikeDown ? `${all(node.base)} ${words.crossed}` : all(node.base);
       case 'function': return `${all(node.name)} ${words.of} ${all(node.base)}`;

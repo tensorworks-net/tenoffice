@@ -18,10 +18,20 @@ export function plainLinksOf(document: WordDocument, text: RichText): PlainLinks
   const { styles } = document;
   const found = known.get(text);
   if (found?.styles === styles) return found.links;
-  const ids = Object.keys(styles).filter((id) => styles[id]!.type === 'character' && LINK_STYLES.has(styles[id]!.name.toLowerCase()));
-  const links = findLinks(text, new Set(ids));
+  const links = findLinks(text, linkStylesOf(styles));
   known.set(text, { styles, links });
   return links;
+}
+
+// Remembered, because this is asked for the text of every cell, and some documents have thousands of styles.
+const linkStyles = new WeakMap<WordDocument['styles'], ReadonlySet<string>>();
+function linkStylesOf(styles: WordDocument['styles']): ReadonlySet<string> {
+  let ids = linkStyles.get(styles);
+  if (!ids) {
+    ids = new Set(Object.keys(styles).filter((id) => styles[id]!.type === 'character' && LINK_STYLES.has(styles[id]!.name.toLowerCase())));
+    linkStyles.set(styles, ids);
+  }
+  return ids;
 }
 
 function findLinks({ blocks }: RichText, styles: ReadonlySet<string>): PlainLinks {

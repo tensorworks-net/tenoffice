@@ -4,7 +4,7 @@ import { html } from '../../core/html/write.ts';
 import type { XmlElement, XmlNode } from '../../core/package/xml.ts';
 import { equal } from '../../core/equal.ts';
 import { symbolText } from '../../core/fonts/symbols.ts';
-import type { ParagraphProps } from '../../core/text/properties.ts';
+import type { BorderLine, ParagraphProps } from '../../core/text/properties.ts';
 import { isParagraph, type Block, type Inline, type Paragraph, type RichText } from '../../core/text/text.ts';
 import type { BookmarkStart, InlineDrawing, Table } from '../model.ts';
 import { labelsOf, resolveParagraph, resolveRun, shadingColor, type Label, type Place, type ResolvedParagraph, type TextLabels } from '../resolve/index.ts';
@@ -84,14 +84,14 @@ export class BlockWriter {
     for (let i = 0; i < items.length;) {
       const item = items[i]!, { label, paragraph: { props } } = item, kind = isQuote ? undefined : this.#kind(item);
       if (label && kind !== 'quote') {
-        const list = this.#listFor(item, label, open, close, around), line = this.#paragraph(item, list.around, list.indent);
-        list.items.push({ label, nodes: [line], first: line });
+        const list = this.#listFor(item, label, open, close, around), line = this.#paragraph(item, list.around, list.at = props.indentStart ?? 0);
+        list.items.push({ label, nodes: [line], first: line, shift: list.at - list.indent });
         i++;
         continue;
       }
       const start = (props.indentStart ?? 0) - (kind === 'quote' ? props.indentEnd ?? 0 : 0);
-      close(open.findLastIndex(({ indent }) => Math.abs(indent - start) < 1 && !props.indentFirst) + 1);
-      const list = open.at(-1), nodes = list?.items.at(-1)!.nodes ?? result, css = list?.around ?? around, inset = list?.indent ?? 0;
+      close(open.findLastIndex(({ at }) => Math.abs(at - start) < 1 && !props.indentFirst) + 1);
+      const list = open.at(-1), nodes = list?.items.at(-1)!.nodes ?? result, css = list?.around ?? around, inset = list?.at ?? 0;
       const from = i++;
       if (!kind) { nodes.push(this.#paragraph(item, css, inset)); continue; }
       while (i < items.length && this.#kind(items[i]!) === kind && (kind === 'quote' || !items[i]!.label)) i++;
@@ -126,22 +126,27 @@ export class BlockWriter {
     if (keep >= 0) close(open[keep]!.level === level && isSame(open[keep]!, label) ? keep + 1 : keep);
     const outer = open.at(-1), indent = props.indentStart ?? 0;
     if (outer && outer.level >= level) return outer;
-    const list: OpenList = { level, label, indent, step: indent - (outer?.indent ?? 0), items: [], around: outer?.around ?? around, isRtl: props.rtl ?? false, isLoose: block.props.contextualSpacing === false };
+    const list: OpenList = { level, label, indent, at: indent, step: indent - (outer?.at ?? 0), items: [], around: outer?.around ?? around, isRtl: props.rtl ?? false, isLoose: block.props.contextualSpacing === false };
     open.push(list);
     return list;
   }
 
-  #listElement({ label, items, step, isRtl, isLoose }: OpenList): XmlElement {
+  #listElement({ label, items, indent, step, isRtl, isLoose }: OpenList): XmlElement {
     const { isPlain } = this.#page, { level: { format } } = label, sign = signOf(label), isOrdered = format !== 'bullet' && format !== 'none', first = label.numbers.at(-1) ?? 1, css: Record<string, string> = {}, type = isOrdered ? TYPES[format] : undefined;
     if (!isPlain) {
-      Object.assign(css, { margin: '0', [isRtl ? 'padding-right' : 'padding-left']: points(Math.max(0, step)) });
+      // Numbers hang before the text, and would be cut off where there is not enough room beside it.
+      const room = isOrdered ? Math.max(...items.map(({ label: { text } }) => text.length * LETTER)) - indent : 0;
+      Object.assign(css, { margin: '0', [isRtl ? 'padding-right' : 'padding-left']: points(Math.max(0, step + Math.max(0, room))) });
       if (!isOrdered && sign !== undefined) css['list-style-type'] = sign;
     }
-    const elements = items.map(({ label: own, nodes, first }, i): XmlElement => {
+    const elements = items.map(({ label: own, nodes, first, shift }, i): XmlElement => {
       const number = own.numbers.at(-1) ?? 1, before = i ? items[i - 1]!.label.numbers.at(-1) ?? 1 : first === undefined ? 0 : number - 1, value = isOrdered && number !== before + 1 ? { value: String(number) } : {};
       const isUsual = !isOrdered || isPlain || (type !== undefined && own.text === `${own.text.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '')}.` && !/[.)\s]\S/.test(own.text));
       // An item with one paragraph is that paragraph, unless the lists in it would take over its looks.
-      const only = first && isTight(nodes, first) && !(isPlain && isLoose) && !(nodes.length > 1 && INHERITED.test(first.attributes.style ?? '')), { style: said = '', ...rest } = only ? first.attributes : {}, style = [isUsual ? '' : `list-style-type:'${own.text.replace(/['\\]/g, '\\$&')} '`, only && said !== '' ? said : ''].filter(Boolean).join(';');
+      const only = first && isTight(nodes, first) && !(isPlain && isLoose) && !(nodes.length > 1 && INHERITED.test(first.attributes.style ?? '')), { style: said = '', ...rest } = only ? first.attributes : {};
+      // The number of a heading looks as the heading does.
+      const looks = only ? said : nodes.length === 1 ? (first.attributes.style ?? '').split(';').filter((each) => INHERITED.test(each) && !/^(?:text|white-space)/.test(each)).join(';') : '';
+      const style = [isUsual ? '' : `list-style-type:'${own.text.replace(/['\\]/g, '\\$&')} '`, looks, isPlain || Math.abs(shift) < 0.05 ? '' : `margin-${isRtl ? 'right' : 'left'}:${points(shift)}`].filter(Boolean).join(';');
       return html('li', { ...value, ...rest, ...(style && { style }) }, only ? [...first.children, ...nodes.slice(1)] : nodes);
     });
     return html(isOrdered ? 'ol' : 'ul', { ...(isOrdered && first !== 1 && { start: String(first) }), ...(type && type !== '1' && { type }), ...attributesOf(css) }, elements);
@@ -153,7 +158,8 @@ export class BlockWriter {
   #paragraph({ block, paragraph, before, after, label }: Item, around: Css, inset = 0): XmlElement {
     const page = this.#page, { document, colors, isPlain } = page, { props } = paragraph, name = paragraph.style === undefined ? '' : document.styles[paragraph.style]?.name ?? '';
     const outline = props.outlineLevel ?? 9, heading = /^heading ([1-6])$/i.exec(name)?.[1] ?? (outline < 6 && /^(?:title|toc)/i.test(name) === false ? String(outline + 1) : undefined);
-    if (isRule(block, props)) return html('hr', isPlain ? null : { style: written({ border: 'none', 'border-top': lineText(props.borderBottom!, colors), ...margins(before, 0, after, 0) }) });
+    const rule = ruleOf(block, props);
+    if (rule) return html('hr', isPlain ? null : { style: written({ border: 'none', 'border-top': lineText(rule, colors), ...margins(before, 0, after, 0), ...rule.css }) });
     const tag = heading !== undefined ? `h${heading}` : 'p', role = heading === undefined && outline < 9 && outline > 5 ? { role: 'heading', 'aria-level': String(outline + 1) } : {}, content = page.inline;
     const id = firstBookmark(block, page), inlines = id === undefined ? block.content : block.content.filter(({ embed }) => embed?.type !== 'bookmarkStart' || (embed as BookmarkStart).name !== id);
     if (isPlain) return html(tag, { ...role, ...(id !== undefined && { id }) }, content.write(inlines, paragraph, { around: heading === undefined ? around : { ...around, 'font-weight': 'bold' } }));
@@ -200,12 +206,14 @@ function together(items: readonly Item[]): Item[] {
 
 // ---- lists ----
 
+const LETTER = 5; // points, about as wide as one of a number is
 interface OpenList {
   readonly level: number;
   readonly label: Label;
-  readonly indent: number;                 // of its text
-  readonly step: number;                   // from that of the list around it
-  readonly items: { readonly label: Label; readonly nodes: XmlNode[]; readonly first: XmlElement }[];
+  readonly indent: number;                 // of the text of its first item
+  readonly step: number;                   // from that of the item around it
+  at: number;                              // that of the last item
+  readonly items: { readonly label: Label; readonly nodes: XmlNode[]; readonly first: XmlElement; readonly shift: number }[]; // how much further in than the first one
   readonly around: Css;
   readonly isRtl: boolean;
   readonly isLoose: boolean;               // with space between its items, though the style of lists has none: Markdown's
@@ -254,11 +262,16 @@ function boxCss({ borderTop, borderBottom, borderStart, borderEnd, shading, rtl 
   return { ...sides('border', [top, right, bottom, left]), ...sides('padding', [t, r, b, l]), ...(fill && { 'background-color': `#${toHex(fill).toLowerCase()}` }) };
 }
 
-// A line across the page is an empty paragraph with a border.
-const isRule = ({ content }: Paragraph, { borderTop, borderBottom, borderStart, borderEnd }: ParagraphProps): boolean => {
-  const has = (line: ParagraphProps['borderTop']): boolean => line !== undefined && line.style !== 'none', drawing = content.length === 1 ? content[0]!.embed as InlineDrawing | undefined : undefined;
-  return (!content.length && has(borderBottom) && !has(borderTop) && !has(borderStart) && !has(borderEnd)) || drawing?.rule !== undefined;
-};
+// A line across the page: an empty paragraph with a border below, or a drawing that is nothing but such a line.
+function ruleOf({ content }: Paragraph, { borderTop, borderBottom, borderStart, borderEnd }: ParagraphProps): (BorderLine & { readonly css?: Css }) | undefined {
+  const has = (line: BorderLine | undefined): boolean => line !== undefined && line.style !== 'none';
+  if (!content.length) return has(borderBottom) && !has(borderTop) && !has(borderStart) && !has(borderEnd) ? borderBottom : undefined;
+  const { rule, drawing } = (content.length === 1 && content[0]!.embed?.type === 'drawing' ? content[0]!.embed : {}) as Partial<InlineDrawing>;
+  if (!rule || !drawing) return undefined;
+  const { frame } = drawing, fill = 'fill' in drawing ? drawing.fill : undefined, width = rule.percent ? `${Math.round(rule.percent * 100)}%` : frame?.width ? points(frame.width) : undefined;
+  const css: Css = !width ? NOTHING : { width, ...(rule.align !== 'right' && { 'margin-right': 'auto' }), ...(rule.align !== 'left' && { 'margin-left': 'auto' }) };
+  return { style: 'single', width: frame?.height || 1, ...(fill?.type === 'solid' && { color: fill.color }), css };
+}
 
 // The place that a link leads to can be the paragraph itself.
 function firstBookmark({ content }: Paragraph, page: Page): string | undefined {

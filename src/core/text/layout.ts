@@ -88,7 +88,7 @@ export interface LayoutParagraph {
   readonly wrap?: boolean;                 // false: one line, however long
   readonly eastAsianLineBreak?: boolean;   // default true
   readonly hangingPunctuation?: boolean;
-  readonly compressPunctuation?: boolean;  // full-width punctuation next to other gives up the empty half between them
+  readonly compressPunctuation?: boolean;  // full-width punctuation gives up its empty half if a letter more fits into the line for it
   readonly autoSpaceLatin?: boolean;
   readonly autoSpaceNumbers?: boolean;
   readonly verticalAlign?: 'auto' | 'top' | 'center' | 'baseline' | 'bottom';
@@ -116,7 +116,8 @@ export interface LayoutLabel {
 // Ways in which the applications differ.
 export interface LineCompatibility {
   // How high a line is, and where multiples of it go. 'word' (default): with the font's line gap, multiples add below.
-  // 'slides': multiples move the baseline down. 'cells': whole pixels.
+  // 'slides': the same for every font, and multiples move the baseline down. 'cells': as the font says, without its line
+  // gap, which is how LibreOffice does it on slides too.
   readonly lineHeight?: 'word' | 'slides' | 'cells';
   readonly trailingSpaces?: 'hang' | 'count'; // at the end of a paragraph: outside of its line (default), or part of its width
   readonly breaks?: 'word' | 'unicode';    // after which characters a line may end: see layout/breaks.ts. ODF documents: 'unicode'

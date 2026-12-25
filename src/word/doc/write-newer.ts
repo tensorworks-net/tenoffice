@@ -2,6 +2,7 @@
 // its shape is given it. What a drawing really is stands beside it as DrawingML ([MS-ODRAW] 2.3.4.44, metroBlob), as
 // Word itself does since 2007, which goes by that and not by the shapes.
 import type { Media } from '../../core/document/document.ts';
+import { drawnShapes } from '../../core/drawing/diagram-shapes.ts';
 import { diagramShapes } from '../../core/drawing/diagram/index.ts';
 import type { Drawing, Shape } from '../../core/drawing/model.ts';
 import { writeGraphic } from '../../core/drawing/ooxml/drawing.ts';
@@ -20,7 +21,7 @@ export function asOlder(drawing: Drawing, environment: DrawingEnvironment, media
   }
   if (drawing.type === 'picture' || drawing.type === 'shape' || drawing.type === 'object' || ('image' in drawing && drawing.image)) return drawing;
   const { id, name, title, description, hidden, frame = NOWHERE } = drawing, { width, height } = frame;
-  const children = drawing.type === 'diagram' ? drawing.shapes ?? diagramShapes(drawing, media, environment)
+  const children = drawing.type === 'diagram' ? drawnShapes(drawing) ?? diagramShapes(drawing, media, environment)
     : drawing.type === 'chart' ? sceneShapes(environment.chart?.(drawing.chart, width, height, environment) ?? [], id, environment.fonts) : [];
   const common = { id, ...(name && { name }), ...(title && { title }), ...(description && { description }), ...(hidden && { hidden }), frame };
   if (children.length) return { type: 'group', ...common, inner: { x: 0, y: 0, width, height }, children };

@@ -9,7 +9,7 @@ const kind = (id: string, type: string, main: string, macros: boolean): Format<P
   extensions: [id],
   type,
   read: async (data, options) => (await import('./read.ts')).read(await unlockOoxml(data, options?.password), options),
-  write: async (presentation, options) => lockOoxml((await import('./write.ts')).write(presentation, { type: main, macros }), options?.password),
+  write: async (presentation, options) => lockOoxml((await import('./write.ts')).write(presentation, { type: main, macros, onWarning: options?.onWarning }), options?.password),
   encrypts: true,
 });
 const plain = (id: string, name: string) => kind(id, `application/vnd.openxmlformats-officedocument.presentationml.${name}`,

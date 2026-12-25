@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import type { Chart } from '../../src/core/chart/model.ts';
 import type { Drawing } from '../../src/core/drawing/model.ts';
-import { transformRect } from '../../src/core/paint/bounds.ts';
+import { sceneBounds, transformRect } from '../../src/core/paint/bounds.ts';
 import { readZip } from '../../src/core/package/zip.ts';
 import { IDENTITY, multiply, type Matrix, type Page, type Rect, type Scene } from '../../src/core/paint/scene.ts';
 import { layOut, pdfOf, picturesOf, rasterized } from '../compare/ours.ts';
@@ -55,8 +55,8 @@ function* chartsOn(scene: Scene, outer: Matrix = IDENTITY): Generator<{ readonly
     if (item.type !== 'group') continue;
     const matrix = item.transform ? multiply(outer, item.transform) : outer, drawing = item.source as Drawing | undefined;
     const [inner] = item.items;
-    if (drawing?.type === 'chart' && drawing.frame && inner?.type === 'group' && inner.transform) {
-      const { width, height } = drawing.frame;
+    if (drawing?.type === 'chart' && inner?.type === 'group' && inner.transform) {
+      const { width = 0, height = 0 } = drawing.frame ?? sceneBounds(inner.items.slice(0, 1)) ?? {}; // a sheet's anchor holds it, then its area is first
       yield { chart: drawing.chart, place: transformRect(multiply(matrix, inner.transform), { x: 0, y: 0, width, height }) };
     } else yield* chartsOn(item.items, matrix);
   }
@@ -136,12 +136,11 @@ async function compared(document: CorpusDocument): Promise<Compared[]> {
       const x = Math.round(place.x * scale), y = Math.round(place.y * scale), width = Math.round(place.width * scale), height = Math.round(place.height * scale);
       const ours = cut(picture, x, y, width, height);
       let best: { left: number; top: number; off: number; page: Pixels } | undefined;
-      // In text it is where the lines before it leave it, and there is something to look for.
-      const flows = document.app === 'word';
-      for (const other of flows ? [number, number - 1, number + 1] : [number]) {
+      // In text it is where the lines before it leave it, on a sheet the rows, and there is something to look for.
+      for (const other of document.app === 'word' ? [number, number - 1, number + 1] : [number]) {
         const theirs = other >= 0 ? await referencePicture(document.sha256, other) : undefined;
         if (!theirs || Math.abs(theirs.width / theirs.height - page.width / page.height) > 0.05) continue; // LibreOffice prints sheets that are charts upright
-        const [left, top, off] = flows ? find(ours, theirs, x, y) : [x, y, 0];
+        const [left, top, off] = document.app !== 'slides' ? find(ours, theirs, x, y) : [x, y, 0];
         if (!best || off < best.off * 0.7) best = { left, top, off, page: theirs };
       }
       if (!best) continue;

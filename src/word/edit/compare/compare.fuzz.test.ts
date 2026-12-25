@@ -31,7 +31,7 @@ test(`${RUNS} random pairs`, () => {
     const plain = (document: WordDocument): WordDocument => applyAll(document, acceptRevisions(document, HOME).ops);
     const accepted = plain(both), rejected = applyAll(both, rejectRevisions(both, HOME).ops);
     expect(essence(accepted), `seed ${seed}, accepted`).toEqual(essence(plain(second)));
-    expect(essence(rejected, false), `seed ${seed}, rejected`).toEqual(essence(plain(first), false));
+    expect(essence(rejected), `seed ${seed}, rejected`).toEqual(essence(plain(first)));
     expect(revisionsIn(compareDocuments(first, first, who).document), `seed ${seed}, with itself`).toEqual([]);
   }
 }, 30_000 + 200 * RUNS);

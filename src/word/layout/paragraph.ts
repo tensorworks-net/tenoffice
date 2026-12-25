@@ -1,0 +1,61 @@
+// The properties of a paragraph as its layout wants them, but for its text.
+import type { LayoutLabel, LayoutParagraph, TextStyle } from '../../core/text/layout.ts';
+import type { ParagraphProps, Spacing } from '../../core/text/properties.ts';
+import type { WordDocument } from '../model.ts';
+import type { ParagraphBorders } from './format.ts';
+import type { Grid } from './given.ts';
+
+const EAST_ASIAN = { hangingPunctuation: true, autoSpaceLatin: true, autoSpaceNumbers: true }; // unless the file says otherwise
+const ZONE = 18;                           // so much may stay empty at the end of a line before a word is divided
+
+export function baseOf(
+  props: ParagraphProps, { settings }: WordDocument, mark: TextStyle, label: LayoutLabel | undefined,
+  { pitch = 0, unit }: Grid = {}, hyphenate: LayoutParagraph['hyphenate'],
+): Omit<LayoutParagraph, 'inlines'> {
+  const { compatibility, hyphenation } = settings, modern = Number(compatibility.compatibilityMode ?? 12) >= 15;
+  return {
+    mark,
+    defaultTabSize: settings.defaultTabSize,
+    ...pick(props, ['align', 'rtl', 'indentStart', 'indentEnd', 'indentFirst', 'lineSpacing', 'tabs', 'wordWrap',
+      'eastAsianLineBreak', 'verticalAlign']),
+    ...EAST_ASIAN, ...pick(props, ['hangingPunctuation', 'autoSpaceLatin', 'autoSpaceNumbers']),
+    ...((settings.characterSpacing ?? 'none') !== 'none' && { compressPunctuation: true }),
+    ...(label && { label }),
+    ...((pitch || unit) && { grid: { pitch, ...(unit && { characters: unit }) } }),
+    ...(hyphenate && hyphenation?.auto && !props.suppressHyphens && {
+      hyphenate: hyphenation.caps === false ? butCapitals(hyphenate) : hyphenate,
+      hyphenation: { zone: hyphenation.zone ?? ZONE, ...(hyphenation.consecutive && { consecutive: hyphenation.consecutive }) },
+    }),
+    compatibility: { lineHeight: 'word', shrinkSpaces: settings.shrinkSpaces ?? modern,
+      expandBrokenLines: compatibility.doNotExpandShiftReturn !== true,
+      tabsPastMargin: !modern },
+  };
+}
+
+// On a narrow screen indents take a third of the width at most, and nothing leads out of it.
+export function narrowed(props: ParagraphProps, width: number): ParagraphProps {
+  const { indentStart = 0, indentEnd = 0, indentFirst = 0, tabs } = props;
+  const share = Math.min(1, width / 3 / Math.max(indentStart + indentEnd, 1)), first = indentFirst * share;
+  return { ...props, indentStart: Math.max(indentStart * share, -first, 0), indentEnd: Math.max(indentEnd * share, 0), indentFirst: first,
+    ...(tabs && { tabs: tabs.map((stop) => (stop.at > width ? { ...stop, at: width } : stop)) }) };
+}
+
+function pick<T extends object, K extends keyof T>(object: T, keys: readonly K[]): Pick<T, K> {
+  const result: Partial<T> = {};
+  for (const key of keys) if (object[key] !== undefined) result[key] = object[key];
+  return result as Pick<T, K>;
+}
+
+const butCapitals = (hyphenate: NonNullable<LayoutParagraph['hyphenate']>): typeof hyphenate => (word, language) =>
+  (word === word.toUpperCase() ? [] : hyphenate(word, language));
+
+export const spaceOf = (space: Spacing | undefined, html: number, pitch: number | undefined): number =>
+  space === undefined ? 0 : typeof space === 'number' ? space : space === 'auto' ? html : space.lines * (pitch ?? 12);
+
+export function bordersOf(props: ParagraphProps): ParagraphBorders | undefined {
+  const { borderTop: top, borderBottom: bottom, borderStart, borderEnd, borderBetween: between, borderBar: bar, rtl } = props;
+  const left = rtl ? borderEnd : borderStart, right = rtl ? borderStart : borderEnd;
+  const all = { ...(top && { top }), ...(bottom && { bottom }), ...(left && { left }), ...(right && { right }),
+    ...(between && { between }), ...(bar && { bar }) };
+  return Object.values(all).some((line) => line.style !== 'none' && line.style !== 'nil') ? all : undefined;
+}

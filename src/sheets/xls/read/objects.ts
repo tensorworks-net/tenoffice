@@ -88,7 +88,7 @@ export function readObject(reader: Reader, formula: ReadFormula): SheetObject {
 export type ControlSettings = Record<string, string | number | boolean | undefined>;
 
 const EDIT_KINDS = [undefined, 'integer', 'number', 'reference', 'formula'];
-const SCROLLS: ReadonlySet<number> = new Set([KIND.spinner, KIND.scrollBar, KIND.dropDown, KIND.list]);
+export const SCROLLS: ReadonlySet<number> = new Set([KIND.spinner, KIND.scrollBar, KIND.dropDown, KIND.list]);
 
 export function controlXml(kind: number, settings: ControlSettings): string | undefined {
   const objectType = CONTROLS[kind];

@@ -34,7 +34,9 @@ function words(a: readonly Token[], b: readonly Token[], from: number, to: numbe
   for (const [i, j] of pairAlike(tables.length, otherTables.length, (i, j) => tableLikeness(some[tables[i]!]!.block as Table, others[otherTables[j]!]!.block as Table))) {
     keys[tables[i]!] = otherKeys[otherTables[j]!] = tokenizer.unlikeAny();
   }
-  return withoutChance(align(keys, otherKeys), others.length, (i) => some[i]!.weight, (j) => others[j]!.weight);
+  // Between paragraphs, two are never the same by chance, nor are others less the same because of them.
+  const found = align(keys, otherKeys);
+  return withoutChance(found, others.length, (i) => (some[i]!.block ? (found[i]! < 0 ? 0 : Infinity) : some[i]!.weight), (j) => (others[j]!.block ? 0 : others[j]!.weight));
 }
 
 // ---- what has to go together ----
@@ -80,8 +82,24 @@ function keepPairs(a: readonly Token[], b: readonly Token[], found: Int32Array):
     }
     return any;
   };
-  while (settle(a, own, other, found, part) || settle(b, other, own, back, (j) => back[j]! >= 0 && part(back[j]!)));
+  while (settle(a, own, other, found, part) || settle(b, other, own, back, (j) => back[j]! >= 0 && part(back[j]!)) || breakLines(a, b, back, other, part));
 }
+
+// Around paragraphs, a control of the second is there for whoever rejects it all as well, if anything of the first is in it. There
+// too it cannot begin or end in the middle of a paragraph, so what comes after it in that is not the same.
+function breakLines(a: readonly Token[], b: readonly Token[], back: Int32Array, pairs: ReadonlyMap<number, number>, part: (index: number) => boolean): boolean {
+  let any = false;
+  for (const index of pairs.keys()) {
+    if (!b[index]!.block || back[index]! >= 0) continue;
+    const next = back.subarray(index).find((i) => i >= 0) ?? a.length;
+    if (next === a.length || next === 0 || !isInLine(a[next - 1]!)) continue;
+    for (let i = next; i < a.length && (i === next || isInLine(a[i - 1]!)); i++) any = part(i) || any;
+  }
+  return any;
+}
+
+// Whether a paragraph goes on after it.
+export const isInLine = ({ runs, inline }: Token): boolean => runs !== undefined || inline !== undefined;
 
 // The last paragraph of a text cannot go, unless it goes as a whole, after another that stays.
 function keepLast(a: readonly Token[], b: readonly Token[], found: Int32Array): void {

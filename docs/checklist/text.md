@@ -30,10 +30,9 @@ Checked by unit tests beside the code, and on the lab machine by
 - [x] Outlines as paths; smaller files with some of the glyphs, for PDF
 - [x] Instructions for hinting are left alone: text is placed as if there were none
 - [x] What stands in for missing fonts: same widths, then alike, then the kind by name; also for names as programs write them (`Arial Bold`, `OpenSans-Regular`, `Foo;Arial`)
-- [x] What a document says about its fonts (`fontsFor(document, fonts)`): alternatives, and what stands in for those; PANOSE, family, pitch, characters. From docx, doc, rtf, odt, ods, pptx, ppt, xlsx, xlsb, xls and SpreadsheetML
+- [x] What a document says about its fonts (`fontsFor(document, fonts)`): alternatives, and what stands in for those; PANOSE, family, pitch, characters. From docx, doc, rtf, odt, ods, odp, pptx, ppt, xlsx, xlsb, xls and SpreadsheetML
 - [x] A missing font for Chinese, Japanese or Korean becomes what Windows takes for its characters (SimSun, MS Mincho…), also for Latin letters. LibreOffice takes a Latin font for those
-- [x] Fonts that come with a document, from docx, odt, ods, rtf and pptx: used where the font is missing, read when they are needed. Those that may only be looked at do not go into a PDF
-- [ ] Fonts that come with a ppt (`FontEntity` with its data)
+- [x] Fonts that come with a document, from docx, odt, ods, odp, rtf, pptx and ppt: used where the font is missing, read when they are needed. Those that may only be looked at do not go into a PDF
 - [x] Heights of lines of 91 fonts of Office, and widths of those that nothing replaces exactly, so that pages end where they do in Word
 - [~] Fonts that were not at hand to measure (SimHei, KaiTi, FangSong, Batang, Gulim…) are taken to be on the same square as SimSun; none for Meiryo, Yu Mincho, MingLiU, and those for Arabic, Hebrew, Thai: the substitute's heights
 - [x] Characters a font lacks come from one for their script, as the fonts beside it have serifs or not

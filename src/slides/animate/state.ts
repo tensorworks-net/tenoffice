@@ -58,6 +58,9 @@ export interface StateOptions {
 }
 
 export const AT_REST: Look = { visible: true, opacity: 1, x: 0, y: 0, scaleX: 1, scaleY: 1, rotation: 0, masks: [] };
+// Whether a thing looks as if nothing had been done to it.
+export const isAtRest = ({ visible, opacity, x, y, scaleX, scaleY, rotation, masks, slide, fill, line, text }: Look): boolean => visible && opacity === 1 && !masks.length && !slide && !fill && !line && !text
+  && [x, y, scaleX - 1, scaleY - 1, rotation % 360].every((amount) => Math.abs(amount) < 1e-6);
 
 type Draft = { -readonly [K in keyof Look]: Look[K] } & { path?: readonly [number, number]; center?: { x?: number; y?: number } };
 
@@ -70,15 +73,37 @@ export function stateAt(presentation: Presentation, slide: Slide, moment: Moment
     return found.look;
   };
   for (const target of enteringOf(slide)) for (const one of eachOf(target)) draftOf(one).visible = false;
+  // Where letters or words take their turns each has a look of its own, within that of the whole. Those that wait are there
+  // or not as the whole was.
+  const inTurns = new Map<Draft, { readonly among: readonly TimeTarget[]; readonly keys: ReadonlySet<string> }>();
+  const isThere = (keys: ReadonlySet<string>): boolean => [...keys].some((key) => drafts.get(key)?.look.visible);
+  const takeTurns = (whole: TimeTarget, among: readonly TimeTarget[]): void => {
+    for (const look of eachOf(whole).map(draftOf)) {
+      const before = inTurns.get(look);
+      if (before?.among === among) continue;
+      const wasThere = before ? isThere(before.keys) : look.visible, targets = among.map((piece) => ({ ...whole, ...piece })), keys = new Set(targets.map(keyOf));
+      for (const key of before?.keys ?? []) if (!keys.has(key)) drafts.delete(key);
+      for (const piece of targets) if (!drafts.has(keyOf(piece))) draftOf(piece).visible = wasThere;
+      inTurns.set(look, { among, keys });
+      look.visible = true;
+    }
+  };
   for (const act of actsAt(slide.timing, moment, pieces)) {
-    const { target, node } = act;
+    const { target, node, among } = act;
     if (target?.shape === undefined) continue;
+    if (among && node.target) takeTurns(node.target, among);
     if (node.type === 'command') { const { shape } = target; media[shape] = played(media[shape], node.command?.text ?? '', act.since); continue; }
     for (const one of eachOf(target)) {
-      const box = boxOf(one) ?? { x: 0, y: 0, width: 0, height: 0 };
-      apply(act, draftOf(one), box, presentation);
+      const box = boxOf(one) ?? { x: 0, y: 0, width: 0, height: 0 }, look = draftOf(one);
+      // Shown or hidden as a whole again.
+      if (node.type === 'set' && node.attribute?.includes('style.visibility')) {
+        for (const key of inTurns.get(look)?.keys ?? []) drafts.delete(key);
+        inTurns.delete(look);
+      }
+      apply(act, look, box, presentation);
     }
   }
+  for (const [whole, { keys }] of inTurns) if (!isThere(keys)) whole.visible = false;
   const shapes: Record<string, ShapeState> = {};
   for (const { target, look: { path, center: _, ...look } } of drafts.values()) {
     const done: Look = path ? { ...look, x: look.x + path[0], y: look.y + path[1] } : look;

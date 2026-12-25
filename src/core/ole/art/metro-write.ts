@@ -6,6 +6,7 @@ import { MediaWriter, type WriteContext } from '../../drawing/ooxml/context.ts';
 import { writeDrawing } from '../../drawing/ooxml/drawing.ts';
 import { Package } from '../../package/opc.ts';
 import { writeXml, type XmlElement } from '../../package/xml.ts';
+import type { ArtProps } from './properties.ts';
 
 const RELATIONSHIPS = 'http://schemas.microsoft.com/office/2006/relationships/';
 const KINDS: Partial<Readonly<Record<Drawing['type'] | 'connector', readonly [type: string, part: string]>>> = {
@@ -13,10 +14,10 @@ const KINDS: Partial<Readonly<Record<Drawing['type'] | 'connector', readonly [ty
   table: ['graphicFrameDoc', '/drs/e2oDoc.xml'], chart: ['graphicFrameDoc', '/drs/e2oDoc.xml'], diagram: ['graphicFrameDoc', '/drs/e2oDoc.xml'],
 };
 
-// Undefined where the old properties say all there is, or where nothing is known that would read it.
-export function writeMetro(drawing: Drawing, media: Readonly<Record<string, Media>>): Uint8Array | undefined {
+// Undefined where the old properties say all there is, or where nothing is known that would read it. `props` are these.
+export function writeMetro(drawing: Drawing, media: Readonly<Record<string, Media>>, props?: ArtProps): Uint8Array | undefined {
   const kind = KINDS[drawing.type === 'shape' && drawing.connector ? 'connector' : drawing.type];
-  if (!kind || (drawing.type === 'picture' && isPlain(drawing))) return undefined;
+  if (!kind || (drawing.type === 'picture' && props?.pib !== undefined && isPlain(drawing))) return undefined;
   const [relationship, part] = kind, { link: _, hoverLink: __, ...rest } = drawing; // these are the application's
   const ids = { write: (id: string) => Number(/\d+$/.exec(id)?.[0] ?? 1) % 0x7fffffff || 1 };
   return writePart({ part, relationship, uri: RELATIONSHIPS + relationship }, media, (context) => {

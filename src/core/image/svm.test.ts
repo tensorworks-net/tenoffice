@@ -87,6 +87,7 @@ test('the width of letters: of the average one in files from Windows, to the hei
   expect(scaleOf(10, 1)).toBe(1);
   expect(scaleOf(5, 0xffff)).toBe(0.5);
   expect(scaleOf(8, 0xffff)).toBe(0.8);
+  expect((items(font(0, { width: 5, charset: 0xffff }), [112, 1, u32(5, 50), u32(2), wide('ab'), u16(0, 2)])[0] as TextItem).scale).toBeLessThan(1); // no height to compare with
 });
 
 test('a mapping that counts from the one before', () => {

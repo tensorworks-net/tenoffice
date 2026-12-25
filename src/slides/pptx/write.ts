@@ -1,6 +1,7 @@
 // Writes a PresentationML file. Parts are named and numbered as PowerPoint does; numbers that shapes, slides and layouts had
 // in the file they came from stay where they can.
 import type { Background, Layout, Master, Notes, NotesMaster, Presentation, SlideBase, SlideComment } from '../model.ts';
+import type { Warning } from '../../core/document/document.ts';
 import { writeKeptParts } from '../../core/document/kept.ts';
 import { writeProperties } from '../../core/document/ooxml-properties.ts';
 import type { Drawing } from '../../core/drawing/model.ts';
@@ -20,6 +21,7 @@ import { xml, type XmlElement } from '../../core/package/xml.ts';
 import { writeAttributes } from './attributes.ts';
 import { creationId, isNumbered, writeAuthors, writeComments, writeNumberedAuthors, writeNumberedComments } from './comments.ts';
 import { merge, writeExtensions } from './extra.ts';
+import { writeEmbeddedFonts } from './fonts.ts';
 import { defaultNotesMaster } from '../create.ts';
 import { COMMENTS, HEADER_FOOTER, LAYOUT, LAYOUT_GUIDES, MASTER_GUIDES, NOTES, PRESENTATION_PART, SIZE, SLIDE, TEXT_STYLES } from './names.ts';
 import { NOTES_GUIDES, PRESENTATION, SECTIONS, SLIDE_GUIDES, writeCustomShows, writeGuides, writeSections, writeShow } from './settings.ts';
@@ -34,9 +36,10 @@ const MACROS = 'application/vnd.ms-office.vbaProject';
 export interface WriteOptions {
   readonly type: string;                   // the content type of the presentation: a template's, a show's
   readonly macros: boolean;                // may hold them; without, they are left out
+  readonly onWarning?: ((warning: Warning) => void) | undefined;
 }
 
-export function write(presentation: Presentation, { type, macros }: WriteOptions): Uint8Array<ArrayBuffer> {
+export function write(presentation: Presentation, { type, macros, onWarning }: WriteOptions): Uint8Array<ArrayBuffer> {
   const file = new Package();
   const { slides, layouts, masters, themes } = presentation;
   const notesMaster = presentation.notesMaster ?? (slides.some(({ notes }) => notes) ? defaultNotesMaster(presentation) : undefined);
@@ -161,6 +164,7 @@ export function write(presentation: Presentation, { type, macros }: WriteOptions
     slides.length > 0 && slideList,
     xml('p:sldSz', writeAttributes(presentation, SIZE)),
     xml('p:notesSz', writeAttributes({ width: presentation.notesWidth ?? 540, height: presentation.notesHeight ?? 720 }, SIZE)),
+    writeEmbeddedFonts(context, (name) => onWarning?.({ message: `The font ${name} could not be put into the file` })),
     writeCustomShows(presentation.customShows, context),
     presentation.defaultText && writeListStyle(presentation.defaultText, 'p:defaultTextStyle', context),
     writeExtensions({

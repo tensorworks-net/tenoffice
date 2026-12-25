@@ -17,7 +17,7 @@ import { behind, bodyOf, sheetOf, type Sheet } from '../resolve/index.ts';
 import { remember } from '../resolve/remember.ts';
 import { diagramPoints } from './diagram.ts';
 import { MASKS } from './masks.ts';
-import { AT_REST, stateAt, type Box, type ColorShift, type Look, type ShapeState, type SlideState } from './state.ts';
+import { AT_REST, isAtRest, stateAt, type Box, type ColorShift, type Look, type ShapeState, type SlideState } from './state.ts';
 import { sequencesOf, type Moment, type Pieces, type Sequence } from './timeline.ts';
 
 // The steps of a slide's show: its own first, then those of shapes that play something when they are clicked.
@@ -116,30 +116,36 @@ function paintMoving(sheet: Sheet, drawing: Drawing, state: ShapeState, environm
     const look = paragraphs[index] ?? AT_REST, start = starts[index]!, end = start + blockLength(block), box = paragraphBox(layout, index);
     if (!look.visible) continue;
     const single = letters.filter(({ from }) => from >= start && from < end);
-    const text = single.length ? single.flatMap((letter) => show(paintLetters(layout, letter, environment), letter.look, lettersBox(layout, [letter.from, letter.to], environment)))
+    const text = single.some((letter) => !isAtRest(letter.look)) ? single.flatMap((letter, i) => show(paintLetters(layout, letter, i === 0, environment), letter.look, lettersBox(layout, [letter.from, letter.to], environment)))
       : paintText({ ...layout, block: { ...layout.block, parts } }, body);
     scene.push(...show(text, look, isNowhere(box) ? frame : box));
   }
   return show([{ type: 'group', items: scene, source: { of: 'slide', shape: drawing.id } }], state, frame);
 }
 
-// The lines that some letters stand in, cut off around them. Some letters reach over their own room.
-function paintLetters(layout: TextLayout, { from, to }: { readonly from: number; readonly to: number }, { fonts }: SlideEnvironment): Scene {
+// The lines that some letters stand in, cut off around them. Some letters reach over their own room. The bullet comes and
+// goes with the first of them.
+function paintLetters(layout: TextLayout, { from, to }: { readonly from: number; readonly to: number }, isFirst: boolean, { fonts }: SlideEnvironment): Scene {
   const parts = layout.block.parts.flatMap((part) => {
     const lines = part.lines.filter((line) => part.start + line.start < to && part.start + line.end >= from);
     return lines.length ? [{ ...part, lines }] : [];
   });
+  const paint = (labels: boolean): Scene => {
+    const own = parts.map((part) => ({ ...part, lines: part.lines.map((line) => ({ ...line, fragments: line.fragments.filter(({ kind }) => (kind === 'label') === labels) })) }));
+    return paintText({ ...layout, matrix: [1, 0, 0, 1, 0, 0], block: { ...layout.block, parts: own } });
+  };
   const clip = blockSelectionRects(layout.block, from, to, fonts).flatMap((rect) => rectPath({ ...rect, y: rect.y - rect.height / 4, height: rect.height * 1.5 }));
-  return clip.length ? [{ type: 'group', items: paintText({ ...layout, matrix: [1, 0, 0, 1, 0, 0], block: { ...layout.block, parts } }), transform: layout.matrix, clip }] : [];
+  const bullet = isFirst ? paint(true) : [];
+  return [...(bullet.length ? [{ type: 'group' as const, items: bullet, transform: layout.matrix }] : []), ...(clip.length ? [{ type: 'group' as const, items: paint(false), transform: layout.matrix, clip }] : [])];
 }
 
 // Diagrams shape by shape. A chart grows from left to right by the share of its parts that are there.
 function paintParts(sheet: Sheet, drawing: Drawing, parts: Readonly<Record<string, Look>>, environment: SlideEnvironment): Scene {
   if (drawing.type === 'diagram') {
-    const shapes = shapesIn(drawing, environmentFor(sheet, environment)), points = diagramPoints(drawing, shapes, sheet.presentation), { background: _, ...bare } = drawing;
+    const shapes = shapesIn(drawing, environmentFor(sheet, environment)), points = diagramPoints(drawing, shapes, sheet.presentation), { background: _, drawn: __, ...bare } = drawing;
     const back = parts['bg'] ?? AT_REST, frame = placeOf({ drawing }, sheet)!;
     return [
-      ...(drawing.background ? shown(paintOn(sheet, 'slide', { ...drawing, shapes: [] }, environment), back, frame) : []),
+      ...(drawing.background ? shown(paintOn(sheet, 'slide', { ...bare, background: drawing.background, shapes: [] }, environment), back, frame) : []),
       ...shapes.flatMap((shape, index) => {
         const look = parts[points[index] ?? ''] ?? AT_REST, inner = shape.frame ?? frame;
         return shown(paintOn(sheet, 'slide', { ...bare, shapes: [shape] }, environment), look, { ...inner, x: frame.x + inner.x, y: frame.y + inner.y });

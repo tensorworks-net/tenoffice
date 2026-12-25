@@ -1,9 +1,9 @@
 import { expect, test } from 'vitest';
 import { fixedFonts } from '../../core/fonts/fixed-fonts.ts';
 import { embedded, paragraph, plainText, run, type Block, type Inline } from '../../core/text/text.ts';
-import { wordDocument } from '../layout/testing.ts';
-import { paginate } from './pages.ts';
-import { updateFields } from './update.ts';
+import { wordDocument } from './testing.ts';
+import { paginate } from './pagination.ts';
+import { updateFields } from '../fields/index.ts';
 
 const field = (instruction: string): Inline[] => [embedded({ type: 'fieldStart', instruction } as never), run('?'), embedded({ type: 'fieldEnd' })];
 const heading = (text: string): Block => paragraph([run(text)], { style: 'Heading1', pageBreakBefore: true });

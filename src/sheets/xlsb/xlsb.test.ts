@@ -231,12 +231,14 @@ test('any damage is a refusal or a warning', async () => {
     for (let i = 0; i < 40; i++) {
       grid.cell(i, i % 5, { value: `text ${i}`, ...(i % 3 === 0 && { formula: `SUM(A1:A${i + 1})&"x"` }) });
     }
-  }, { merges: ['A1:B2'] })));
+    grid.cell(50, 0, { value: 5, formula: '[1]There!A1' });
+  }, { merges: ['A1:B2'] }, { externals: [{ target: 'other.xlsx', sheets: [{ name: 'There', cells: { A1: 5, B1: 'x' } }] }] })));
+  const parts = ['workbook', 'worksheets/sheet1', 'styles', 'sharedStrings', 'externalLinks/externalLink1'];
   let seed = 7;
   const next = (most: number): number => (seed = (seed * 48271) % 0x7fffffff) % most;
   for (let round = 0; round < 60; round++) {
     const broken = Package.read(file.write());
-    for (const part of ['/xl/workbook.bin', '/xl/worksheets/sheet1.bin', '/xl/styles.bin', '/xl/sharedStrings.bin']) {
+    for (const part of parts.map((name) => `/xl/${name}.bin`)) {
       const data = broken.data(part)!.slice();
       for (let i = 0; i < 3; i++) data[next(data.length)] = next(256);
       broken.set(part, broken.type(part), round % 4 ? data : data.slice(0, next(data.length)));

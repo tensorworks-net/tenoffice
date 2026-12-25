@@ -67,7 +67,7 @@ export function colorOf(name: ColorName, props: ArtProps, scheme: SchemeColor, d
   return readColor(props[name] ?? DEFAULTS[name], scheme, props, depth) ?? { rgb: '000000' };
 }
 
-export const withChanges = (color: Color, changes: readonly ColorChange[]): Color =>
+const withChanges = (color: Color, changes: readonly ColorChange[]): Color =>
   (changes.length ? { ...color, changes: [...(color.changes ?? []), ...changes] } : color);
 
 export const withOpacity = (color: Color, opacity: number | undefined): Color =>

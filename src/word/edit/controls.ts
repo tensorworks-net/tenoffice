@@ -9,6 +9,7 @@ import type { CharacterProps } from '../../core/text/properties.ts';
 import type { RichText } from '../../core/text/text.ts';
 import type { ControlEnd, ControlStart, ControlSymbol, FieldStart, FormField, WordDocument } from '../model.ts';
 import { selectedCells } from './cells.ts';
+import { isNested } from './check.ts';
 import { builtInStyle } from './context.ts';
 import { surround } from './marks.ts';
 import { whole, wholeOps } from './whole.ts';
@@ -48,12 +49,17 @@ export function insertControl(document: WordDocument, selection: TextSelection, 
   const { path, from, to } = rangeOf(document, selection), text = textOf(document, path), paragraphs = [...paragraphsIn(text, from, to)];
   if (paragraphs.length > 1 && props.kind !== 'text') {
     const first = paragraphs[0]!.start, last = paragraphs.at(-1)!.end;
+    if (cuts(text, first, last)) return { ops: [], selection };
     return {
       ops: edited(path, [{ at: first, insert: [{ insert: { ...start, block: true } }] }, { at: last, insert: [{ insert: { ...end, block: true } }] }]), selection: select(path, from + 1, to + 1),
     };
   }
-  return { ops: surround(document, selection, start, end), selection: select(path, from + 1, to + 1) };
+  return cuts(text, from, to) ? { ops: [], selection } : { ops: surround(document, selection, start, end), selection: select(path, from + 1, to + 1) };
 }
+
+// Whether a control around this stretch would be half in another one, or in a field.
+const cuts = (text: RichText, from: number, to: number): boolean =>
+  markersIn(text).pairs.some(({ start, end, embed }) => isNested(embed) && (start >= from && start < to) !== (end >= from && end < to));
 
 const symbolText = ({ checked, unchecked }: NonNullable<ControlStart['symbols']>, on: boolean): { readonly insert: string; readonly props: CharacterProps } => {
   const { text, font } = on ? checked : unchecked;

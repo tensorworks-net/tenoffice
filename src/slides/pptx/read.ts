@@ -6,8 +6,7 @@ import { Keeper } from '../../core/document/kept.ts';
 import { PROPERTY_RELATIONSHIPS, readProperties } from '../../core/document/ooxml-properties.ts';
 import type { DrawingTableStyle } from '../../core/drawing/model.ts';
 import { readColor } from '../../core/drawing/ooxml/color.ts';
-import { forPart, MediaReader, readTarget, type ReadContext } from '../../core/drawing/ooxml/context.ts';
-import { noteFace } from '../../core/drawing/ooxml/fonts.ts';
+import { forPart, MediaReader, type ReadContext } from '../../core/drawing/ooxml/context.ts';
 import { readControls } from '../../core/drawing/ooxml/controls.ts';
 import { readDrawings } from '../../core/drawing/ooxml/drawing.ts';
 import { readEffects } from '../../core/drawing/ooxml/effects.ts';
@@ -22,6 +21,7 @@ import { child, elements, XmlError, type XmlElement } from '../../core/package/x
 import { attributeNames, flag, readAttributes } from './attributes.ts';
 import { readAuthors, readComments, readNumberedComments } from './comments.ts';
 import { extension, keepLeftover } from './extra.ts';
+import { readEmbeddedFonts } from './fonts.ts';
 import { drawOldDiagrams } from './old-diagrams.ts';
 import { COMMENTS, HEADER_FOOTER, LAYOUT, LAYOUT_GUIDES, MASTER_GUIDES, NOTES, PRESENTATION_PART, SIZE, SLIDE, TEXT_STYLES } from './names.ts';
 import { NOTES_GUIDES, PRESENTATION, readCustomShows, readGuides, readSections, readShow, SECTIONS, SLIDE_GUIDES } from './settings.ts';
@@ -30,7 +30,7 @@ import { readTransition } from './transition.ts';
 
 // Relationships of the presentation that the model has a place for, and some that tell of what was done to the file before.
 const MODELED: ReadonlySet<string> = new Set([
-  'slideMaster', 'slide', 'notesMaster', 'handoutMaster', 'presProps', 'viewProps', 'theme', 'tableStyles', 'commentAuthors', 'authors', 'revisionInfo', 'changesInfo',
+  'slideMaster', 'slide', 'notesMaster', 'handoutMaster', 'presProps', 'viewProps', 'theme', 'tableStyles', 'commentAuthors', 'authors', 'font', 'revisionInfo', 'changesInfo',
 ]);
 const MODELED_BY_FILE: ReadonlySet<string> = new Set(['officeDocument', ...PROPERTY_RELATIONSHIPS, 'origin']); // origin: of signatures, which a change breaks
 const SLIDE_PARTS = /\.presentationml\.(slide|slideLayout|slideMaster|notesSlide|notesMaster|handoutMaster|presProps|viewProps)\+xml$|\.theme\+xml$/;
@@ -196,23 +196,14 @@ export function read(data: Uint8Array, options: ReadOptions = {}): Presentation 
       attributes: [...attributeNames(PRESENTATION), 'conformance'],
       children: {
         'p:sldMasterIdLst': true, 'p:notesMasterIdLst': true, 'p:handoutMasterIdLst': true, 'p:sldIdLst': true, 'p:sldSz': { attributes: ['cx', 'cy'] }, 'p:notesSz': true,
-        'p:custShowLst': true, 'p:defaultTextStyle': true, 'p:extLst': { extensions: [SECTIONS, SLIDE_GUIDES, NOTES_GUIDES] },
+        'p:embeddedFontLst': true, 'p:custShowLst': true, 'p:defaultTextStyle': true, 'p:extLst': { extensions: [SECTIONS, SLIDE_GUIDES, NOTES_GUIDES] },
       },
     }, context),
     show && keepLeftover(show, { children: { 'p:showPr': true } }, forPart(context, showPart!)),
     view && keepLeftover(view, { children: { 'p:outlineViewPr': { children: { 'p:sldLst': true } } } }, forPart(context, viewPart!)),
   ].map((kept) => (kept ? kept.extra ?? '' : '')).join('');
 
-  // The list itself is kept, and leads to the same media.
-  for (const element of elements(child(presentation, 'p:embeddedFontLst'), 'p:embeddedFont')) {
-    const name = child(element, 'p:font')?.attributes['typeface'], embedded: Record<string, string> = {};
-    for (const slot of ['regular', 'bold', 'italic', 'boldItalic']) {
-      const { media: id } = readTarget(child(element, `p:${slot}`)?.attributes['r:id'], context);
-      if (id !== undefined) embedded[slot] = id;
-    }
-    noteFace(child(element, 'p:font'), context);
-    if (name && name !== '__proto__' && Object.keys(embedded).length) fonts[name] = { ...fonts[name], embedded };
-  }
+  readEmbeddedFonts(presentation, fonts, context);
 
   // Last, for much of this is kept by now, with the XML that refers to it
   for (const { id, type, target, external, uri } of file.relationships(source)) {

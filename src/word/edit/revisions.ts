@@ -3,13 +3,14 @@ import { applyAll, type Op, type Path } from '../../core/document/op.ts';
 import { setProps } from '../../core/document/patch.ts';
 import { applyDelta, mapOffset, offsetsAfter, type Delta, type Patch } from '../../core/text/delta.ts';
 import {
-  deletion, deltaOf, difference, isCaret, isMarker, mapSelection, markersIn, piecesIn, select, textOf, textsIn,
+  deletion, deltaOf, difference, isCaret, isMarker, lookOf, mapSelection, markersIn, piecesIn, select, textOf, textsIn,
   type Piece, type Splice, type TextEdit, type TextRange, type TextSelection,
 } from '../../core/text/edit/index.ts';
 import type { CharacterProps, ParagraphProps, Revision } from '../../core/text/properties.ts';
-import { embedAt, isParagraph, locate, textLength, type RichText } from '../../core/text/text.ts';
+import { embedAt, isParagraph, locate, textLength, type Embed, type Paragraph, type RichText } from '../../core/text/text.ts';
 import { gridCells } from '../layout/grid.ts';
 import { sectionOf, type CellProps, type RowProps, type SectionProps, type Table, type TableProps, type WordDocument } from '../model.ts';
+import { isNested } from './check.ts';
 import { cellsIn, rangesOf, selectCells, selectedCells } from './cells.ts';
 import { compare, type Place } from './order.ts';
 import { whole } from './whole.ts';
@@ -188,7 +189,7 @@ function inText(document: WordDocument, path: Path, list: readonly RevisionAt[],
   // the next, for paragraphs that join may join with others that do. So it goes in rounds, each with those that share no
   // paragraph: if every one joins two, that leaves half of them for the next.
   function remove(ranges: readonly TextRange[]): Delta[] {
-    const all = withControls(text, joined(text, ranges)), isSimpleOne = all.map(({ from, to }) => isSimple(text, from, to)), deltas: Delta[] = [];
+    const all = withHolders(text, joined(text, ranges)), isSimpleOne = all.map(({ from, to }) => isSimple(text, from, to)), deltas: Delta[] = [];
     const go = (splices: readonly Splice[], left: readonly TextRange[]): TextRange[] => {
       const delta = change(splices), after = offsetsAfter(delta);
       deltas.push(delta);
@@ -216,16 +217,23 @@ function inText(document: WordDocument, path: Path, list: readonly RevisionAt[],
 
 // What takes out a stretch, and what no longer marks that of it which has to stay, such as the last mark of a text or half of a pair.
 function removal(text: RichText, { from, to }: TextRange, accept: boolean): { readonly splices: readonly Splice[]; readonly kept: readonly Splice[] } {
-  const splices = deletion(text, from, to).filter((splice) => accept || !('retain' in splice)), deleted = new Set(splices.flatMap((splice) => ('delete' in splice ? [splice.at] : [])));
-  if (isLastParagraph(text, from, to) && [...piecesIn(text, from, to - 1)].every(({ offset }) => deleted.has(offset))) {
-    splices.push({ at: to - 1, delete: 1 });
-    deleted.add(to - 1);
+  const splices = deletion(text, from, to, false, true).filter((splice) => accept || !('retain' in splice)), deleted = new Set(splices.flatMap((splice) => ('delete' in splice ? [splice.at] : [])));
+  // Paragraphs at the end of a text go with their marks. If there are places in them, such as where a comment begins, these move
+  // to the end of the paragraph before, whose mark goes in place of the last.
+  const before = beforeLast(text, from, to), left = before ? [...piecesIn(text, before.start, to - 1)].filter(({ offset }) => !deleted.has(offset)) : [];
+  let look: ReturnType<typeof lookOf>;
+  if (before && left.every(({ embed }) => isPlace(embed) && before.end + 1 === before.start)) {
+    const gone = left.length ? before.end : to - 1;
+    if (left.length) look = lookOf(before.paragraph, text.blocks.at(-1) as Paragraph);
+    splices.push({ at: gone, delete: 1 });
+    deleted.add(gone);
   }
   const stays = [...piecesIn(text, from, to)].filter(({ offset, props }) => !deleted.has(offset) && REVISIONS.some((kind) => goes(kind, accept) && props[kind]));
-  return { splices, kept: stays.map(({ offset, length }) => ({ at: offset, retain: length, props: accept ? { deleted: null, movedFrom: null } : { inserted: null, movedTo: null } })) };
+  const settled = accept ? { deleted: null, movedFrom: null } : { inserted: null, movedTo: null };
+  return { splices, kept: stays.map(({ offset, length, mark }) => ({ at: offset, retain: length, ...(mark && offset === to - 1 && look), props: { ...(offset === to - 1 && look?.props), ...settled } })) };
 }
 
-const isPlace = (embed: Embed | undefined): boolean => embed !== undefined && isMarker(embed) && !embed.block;
+const isPlace = (embed: Embed | undefined): boolean => embed !== undefined && isMarker(embed) && !embed.block && !isNested(embed);
 
 // The stretches put together that touch, or have nothing but places such as bookmarks between them.
 function joined(text: RichText, ranges: readonly TextRange[]): TextRange[] {
@@ -239,24 +247,35 @@ function joined(text: RichText, ranges: readonly TextRange[]): TextRange[] {
   return result;
 }
 
-// A control around paragraphs goes if all that is in it does.
-function withControls(text: RichText, ranges: readonly TextRange[]): readonly TextRange[] {
-  const found: TextRange[] = [];
-  const past = (at: number): number | undefined =>
-    (found.find(({ from }) => from === at) ?? ranges.findLast(({ from, to }) => from <= at && to > at))?.to ?? (isPlace(embedAt(text, at)) ? at + 1 : undefined);
+// Bookmarks, comments and controls around paragraphs go if all that is in them does.
+function withHolders(text: RichText, ranges: readonly TextRange[]): readonly TextRange[] {
+  const found = new Map<number, TextRange>();
+  const past = (at: number): number | undefined => {
+    if (found.has(at)) return found.get(at)!.to;
+    let low = 0, high = ranges.length; // the first that begins after it
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if (ranges[middle]!.from <= at) low = middle + 1;
+      else high = middle;
+    }
+    const last = ranges[low - 1];
+    return last && last.to > at ? last.to : isPlace(embedAt(text, at)) ? at + 1 : undefined;
+  };
   for (const { start, end, embed } of markersIn(text).pairs.toReversed()) { // those within others first
-    if (!embed.block || end === start + 1) continue;
+    if (end === start + 1 || (isNested(embed) && !embed.block)) continue;
     let at: number | undefined = start + 1;
     while (at !== undefined && at < end) at = past(at);
-    if (at !== undefined) found.push({ path: [], from: start, to: end + 1 });
+    if (at !== undefined) found.set(start, { path: [], from: start, to: end + 1 });
   }
-  return found.length ? joined(text, [...ranges, ...found]) : ranges;
+  return found.size ? joined(text, [...ranges, ...found.values()]) : ranges;
 }
 
-// Whether these are whole paragraphs at the end of a text, after another. No one deletes the last mark, but sorting may put it elsewhere.
-function isLastParagraph(text: RichText, from: number, to: number): boolean {
-  const { index, offset } = locate(text, from), before = text.blocks[index - 1];
-  return to === textLength(text) && offset === 0 && before !== undefined && isParagraph(before) && isParagraph(text.blocks.at(-1)!);
+// If a stretch goes on to the end of a text, the paragraph before the one it begins in, and where the two end and start. No one deletes the last mark, but sorting
+// may put it elsewhere.
+function beforeLast(text: RichText, from: number, to: number): { readonly paragraph: Paragraph; readonly end: number; readonly start: number } | undefined {
+  if (to !== textLength(text) || !isParagraph(text.blocks.at(-1))) return undefined;
+  const { index, offset } = locate(text, from), before = text.blocks.slice(0, index).findLastIndex((block) => !(isMarker(block) && block.type.endsWith('End'))), paragraph = text.blocks[before];
+  return isParagraph(paragraph) ? { paragraph, end: from - offset - (index - before), start: from - offset } : undefined;
 }
 
 function isSimple(text: RichText, from: number, to: number): boolean {

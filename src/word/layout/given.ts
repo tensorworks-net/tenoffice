@@ -1,0 +1,41 @@
+// What the section a text is in says of the text itself: the document grid its lines and characters stand in, and
+// whether it runs down the page.
+import type { TextStyle } from '../../core/text/layout.ts';
+import type { SectionProps } from '../model.ts';
+
+// What a section says of its text.
+export interface Given {
+  readonly key: string;                    // the same for those that are the same
+  readonly grid?: Grid;
+  readonly upright?: boolean;              // the text runs down, but letters of East Asia do not lie on their side
+}
+// The document grid: how high lines are, and either how much is added to each character or how wide the units are that
+// those of East Asia stand in.
+export interface Grid {
+  readonly pitch?: number;
+  readonly add?: number;
+  readonly unit?: number;
+}
+export const NOTHING_GIVEN: Given = { key: '' };
+export const givesNothing = (): Given => NOTHING_GIVEN;
+export const givenOf = (grid: Grid | undefined, upright: boolean): Given => (grid || upright
+  ? { key: JSON.stringify([grid, upright]), ...(grid && { grid }), ...(upright && { upright }) } : NOTHING_GIVEN);
+
+// `usual`: the size of text in the default style, which the grid's characters are counted in.
+export function gridOf({ grid: { type, linePitch: pitch, characterSpace = 0 } = {} }: SectionProps, usual: number): Grid | undefined {
+  if (!type) return undefined;
+  return { ...(pitch && { pitch }), ...(type === 'linesAndCharacters' && characterSpace && { add: characterSpace }),
+    ...(type === 'snapToCharacters' && { unit: Math.max(usual + characterSpace, 1) }) };
+}
+// In tables lines keep their height, characters do not.
+export const gridInCells = ({ add, unit }: Grid = {}): Grid | undefined =>
+  (add || unit ? { ...(add && { add }), ...(unit && { unit }) } : undefined);
+
+const spaced = new WeakMap<TextStyle, TextStyle>();
+export function inGrid(style: TextStyle, { add }: Grid = {}): TextStyle {
+  if (!add || style.offGrid) return style;
+  const spacing = (style.spacing ?? 0) + add;
+  let result = spaced.get(style);
+  if (result?.spacing !== spacing) spaced.set(style, (result = { ...style, spacing }));
+  return result!;
+}

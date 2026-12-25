@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { classOf, hasLetterForms, isIntegral, plainLetter, plainLetters, styledLetter } from './characters.ts';
+import { classOf, hasLetterForms, isIntegral, markOf, plainLetter, plainLetters, styledLetter } from './characters.ts';
 
 test('letters of an alphabet, also those that Unicode had before it had the others', () => {
   expect([styledLetter('x'), styledLetter('h'), styledLetter('B', 'plain', 'script'), styledLetter('R', 'plain', 'doubleStruck'), styledLetter('π', 'boldItalic'), styledLetter('7', 'bold')])
@@ -13,6 +13,9 @@ test('which letter such a character shows', () => {
   expect(plainLetter('ℎ')).toEqual({ letter: 'h', look: expect.objectContaining({ style: 'italic' }) });
   expect(plainLetter('h')).toBeUndefined();
   expect(plainLetters('𝐟(𝑥)=ℵ')).toBe('f(x)=ℵ');
+});
+test('accents that stand by themselves are those that go over a letter', () => {
+  expect(['˙', '‾', '\u0302'].map(markOf)).toEqual(['\u0307', '\u0305', '\u0302']);
 });
 test('what characters are to each other', () => {
   expect(['x', '+', '=', '(', ']', ',', '∑', '…', ' ', '→', '∞', '𝑥'].map(classOf))

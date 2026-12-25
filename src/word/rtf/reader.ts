@@ -118,7 +118,7 @@ export class Reader implements ReadContext {
 
   // ---- tokens ----
 
-  // Until the end of the file, or of the group that it was called in.
+  // Until the end of the file, which is that of its outermost group: some have other things after it, which nobody is shown.
   run(): void {
     const { scanner } = this;
     for (let token = scanner.next(); token !== END; token = scanner.next()) {
@@ -151,12 +151,13 @@ export class Reader implements ReadContext {
     this.#skip = 0;
     this.#isOptional = false;
     const closed = this.group, outer = this.#groups.pop();
-    if (!outer) return false;              // a brace too many ends the file
+    if (!outer) return false;
     this.group = outer;
     if (closed.own) closed.destination.close?.(closed);
-    if (!this.#groups.length) this.last = closed;
     this.#syncBytes();
-    return true;
+    if (this.#groups.length) return true;
+    this.last = closed;
+    return false;
   }
 
   #text(): void {

@@ -6,6 +6,7 @@ import type { Color } from '../../../core/color.ts';
 import type {
   Drawing, Fill, Frame, Geometry, GeometryCommand, Group, Line, LineEnd, Shape, ShapeLook, TextBody,
 } from '../../../core/drawing/model.ts';
+import type { CharacterProps } from '../../../core/text/properties.ts';
 import { run, type RichText } from '../../../core/text/text.ts';
 import type { CellComment, SheetDrawing } from '../../model.ts';
 import { cellName } from '../../refs.ts';
@@ -19,7 +20,7 @@ import { attempt, type Context } from './context.ts';
 import {
   artColor, bodyOf, DrawingReader, HORIZONTAL, MOVES, PARTS, alignedText, withText, type DrawingNeeds, type ObjectText,
 } from './drawings.ts';
-import { controlXml, KIND, readObjectFormula, type ReadFormula } from './objects.ts';
+import { controlXml, KIND, readObjectFormula, SCROLLS, type ReadFormula } from './objects.ts';
 import { readOldControl } from './old-controls.ts';
 
 const IMAGE_DATA = 0x7f, POINTS = 0xa9;
@@ -31,7 +32,9 @@ const ARROWS: readonly LineEnd['type'][] = ['none', 'arrow', 'triangle', 'arrow'
 const SIZES = ['small', 'medium', 'large'] as const;
 const WHOLE = 16_384;                      // of the width and height that points are on
 const WITH_TEXT: ReadonlySet<number> = new Set([KIND.text, KIND.button, KIND.label, KIND.dialog]);
-const MIDDLE: TextBody = { anchor: 'center' };
+// Controls that show nothing where others are white inside and have a black line
+const UNFILLED: ReadonlySet<number> = new Set([KIND.groupBox, ...SCROLLS]), UNLINED: ReadonlySet<number> = new Set([KIND.label]);
+const MIDDLE: TextBody = { anchor: 'center' }, SYSTEM_FONT: CharacterProps = { font: { latin: 'Tahoma' }, size: 8 };
 const METAFILE = 2, MACINTOSH = 2, MOST_DEEP = 20;
 
 interface OldObject {
@@ -87,8 +90,8 @@ export class OldDrawingReader {
     reader.skip(2);
     const base = { kind, id, flags, place };
     if (kind === KIND.group) return void this.#objects.push({ ...base, look: {}, until: reader.skip(4).u16() });
-    const { fill, line } = kind === KIND.line ? { fill: undefined, line: this.#line(reader) }
-      : { fill: this.#fill(reader), line: this.#line(reader) };
+    const { fill, line } = kind === KIND.line ? { fill: undefined, line: this.#line(reader, kind) }
+      : { fill: this.#fill(reader, kind), line: this.#line(reader, kind) };
     const object = { ...base, look: { ...(fill && { fill }), line } };
     // What there is of name and macro stands behind the settings of the kind
     const readName = (): string => {
@@ -139,7 +142,7 @@ export class OldDrawingReader {
         ? { effects: { outerShadow: { color: { rgb: '000000' }, distance: 3, direction: 45, blur: 0 } } } : {};
       const shape: OldObject = { ...object, look: { ...object.look, geometry, ...effects } };
       const { text, ...parts } = readOldControl(kind, reader, this.#formula, this.#context.text.characters, readName) ?? {};
-      if (text) this.#objects.push({ ...shape, ...parts, text: { text: alignedText(text, [], this.#needs.font), body: MIDDLE } });
+      if (text) this.#objects.push({ ...shape, ...parts, text: { text: alignedText(text, [[0, 0]], () => SYSTEM_FONT), body: MIDDLE } });
       else this.#objects.push({ ...shape, ...(kind === KIND.rectangle || kind === KIND.oval ? more() : parts) });
     }
   }
@@ -147,10 +150,12 @@ export class OldDrawingReader {
   #text(reader: Reader, object: OldObject, more: () => object): OldObject {
     const isOld = this.#context.biff < 5, { text: format } = this.#context, length = reader.skip(2).u16();
     const runBytes = reader.skip(2).u16(), flags = reader.skip(4).u16(), turn = reader.u16();
-    reader.skip(isOld ? 8 : 12);
+    const linkSize = isOld ? 0 : reader.skip(2).u16();
+    reader.skip(8);
     const parts = isOld ? {} : more(), text = format.characters(reader, Math.min(length, reader.left));
     const runs: (readonly [number, number])[] = [];
     if (length % 2 && reader.left) reader.skip(1);
+    const formula = linkSize ? readObjectFormula(reader.sub(Math.min(linkSize, reader.left)), this.#formula) : undefined;
     // the last one only marks the end
     for (let bytes = 0; bytes + 8 < runBytes && reader.left >= 8; bytes += 8) {
       runs.push([reader.u16(), reader.u16()]);
@@ -159,27 +164,27 @@ export class OldDrawingReader {
     const rich: RichText | undefined = text
       ? alignedText(text.replaceAll('\r\n', '\n'), runs, this.#needs.font, HORIZONTAL[(flags >> 1) & 7]) : undefined;
     return {
-      ...object, look: { ...object.look, geometry: { preset: 'rect' } }, text: { text: rich, body: bodyOf(flags, turn) },
-      ...parts,
+      ...object, look: { ...object.look, geometry: { preset: 'rect' } },
+      text: { text: rich, body: bodyOf(flags, turn), ...(formula && { formula }) }, ...parts,
     };
   }
 
   #color(index: number): Color { return artColor(this.#needs.palette)(index) ?? { rgb: '000000' }; }
 
-  #fill(reader: Reader): Fill {
+  #fill(reader: Reader, kind: number): Fill {
     const back = reader.u8(), front = reader.u8(), pattern = reader.u8(), isAutomatic = (reader.u8() & 1) !== 0;
-    if (isAutomatic) return { type: 'solid', color: { rgb: 'FFFFFF' } };
-    if (!pattern) return { type: 'none' };
+    if (isAutomatic && !UNFILLED.has(kind)) return { type: 'solid', color: { rgb: 'FFFFFF' } };
+    if (!pattern || UNFILLED.has(kind)) return { type: 'none' };
     const preset = PATTERNS[pattern - 2];
     return preset ? { type: 'pattern', preset, foreground: this.#color(front), background: this.#color(back) }
       : { type: 'solid', color: this.#color(front) };
   }
 
-  #line(reader: Reader): Line {
+  #line(reader: Reader, kind: number): Line {
     const color = reader.u8(), style = reader.u8(), weight = reader.u8(), isAutomatic = (reader.u8() & 1) !== 0;
     const dash = DASHES[style];
-    if (isAutomatic) return { fill: { type: 'solid', color: { rgb: '000000' } }, width: WIDTHS[1]! };
-    return style === NO_LINE ? { fill: { type: 'none' } }
+    if (isAutomatic && !UNLINED.has(kind)) return { fill: { type: 'solid', color: { rgb: '000000' } }, width: WIDTHS[1]! };
+    return style === NO_LINE || isAutomatic || SCROLLS.has(kind) ? { fill: { type: 'none' } }
       : { fill: { type: 'solid', color: this.#color(color) }, width: WIDTHS[weight] ?? WIDTHS[1]!, ...(dash && { dash }) };
   }
 

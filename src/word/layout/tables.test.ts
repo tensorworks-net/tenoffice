@@ -43,6 +43,13 @@ test('rows go on on the next page, header rows are repeated there', () => {
     ['head', ...rowsOf(3, 9).flat(), 'end']]);
 });
 
+test('a cell merged over several header rows is repeated with them', () => {
+  const header = { header: true }, rows = [{ cells: [{ text: 'both', props: { merge: 'start' } }, 'up'], props: header },
+    { cells: [{ text: '', props: { merge: 'continue' } }, 'down'], props: header }, ...rowsOf(10).map((row) => [...row, ''])] as const;
+  const [, second] = places([table([50, 50], rows), end]);
+  expect(second!.slice(0, 4)).toEqual(['10,10 both', '60,10 up', '60,20 down', '10,30 r8']);
+});
+
 test('header rows go to the next page together, also if there are no others', () => {
   const headers = Array.from({ length: 4 }, (_, i) => ({ cells: [`h${i}`], props: { header: true } })),
     before = paragraph('1\v2\v3\v4\v5\v6\v7');

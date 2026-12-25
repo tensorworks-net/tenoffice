@@ -22,17 +22,18 @@ export function* emfSteps(data: Uint8Array, fonts: Fonts, depth = 0): Steps<RawP
   const header = readEmfHeader(data), { width, height } = header;
   const recorder = new Recorder(data.length);
   const player: Player = { gdi: new Gdi({ ...header, recorder, fonts, depth }), tools: new Map() };
-  let plus: PlusPlayer | undefined;
+  let plus: PlusPlayer | undefined, number = 0;
   for (const { type, reader } of records(data)) {
     if (type === EOF) break;
     try {
-      if (type === COMMENT && reader.left >= 8 && reader.skip(4).u32() === PLUS) {
-        plus ??= new PlusPlayer(player.gdi.target);
-        plus.play(reader);
-      } else if (!plus || plus.leavesToGdi) RECORDS[type]?.(player.gdi, reader, player);
+      const isPlus = type === COMMENT && reader.left >= 8 && reader.skip(4).u32() === PLUS;
+      if (isPlus && number === 1) plus = new PlusPlayer(player.gdi.target); // a recording that starts later is only of a part
+      if (isPlus) plus?.play(reader);
+      else if (!plus || plus.leavesToGdi) RECORDS[type]?.(player.gdi, reader, player);
     } catch (error) {
       if (!(error instanceof RangeError)) throw error; // a damaged record is one thing missing
     }
+    number++;
     yield;
   }
   return recorder.finish(width, height);

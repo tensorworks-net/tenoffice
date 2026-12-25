@@ -21,6 +21,7 @@ import { writeHyperlink } from '../hyperlink.ts';
 import { MOST, RECORD, type RecordWriter } from '../../../core/ole/biff/records.ts';
 import { writeLong } from '../../../core/ole/biff/text.ts';
 import type { LinkTable } from './links.ts';
+import { isTextEnough } from './enough.ts';
 import { asOlder, besideShape } from './newer.ts';
 import type { Palette } from './palette.ts';
 import { sized, writeObject, type ControlParts, type ObjectParts, type PictureParts } from './objects.ts';
@@ -162,12 +163,16 @@ function writeShapes(target: DrawingTarget, placed: readonly Placed[], sheet: nu
       const placed = byDrawing.get(drawing), { kind, filterButton } = placed ?? {}, { link } = drawing;
       if (kind === KIND.note) return NOTE_LOOK;
       if (filterButton) return { fFilled: false, fLine: false, fPrint: false };
-      const beside = placed?.control === undefined ? besideShape(drawing, placed?.place ?? inside, media) : undefined;
       return {
-        ...(beside && { metroBlob: beside }), ...(link && { pihlShape: writeHyperlink(new Writer(), link).copy() }),
+        ...(link && { pihlShape: writeHyperlink(new Writer(), link).copy() }),
         ...(link?.tooltip && { wzTooltip: link.tooltip }),
       };
     },
+    metro: (drawing) => {
+      const { kind, control, place = inside } = byDrawing.get(drawing) ?? {};
+      return kind === undefined && control === undefined ? besideShape(drawing, place, media) : undefined;
+    },
+    enough: { scheme: () => undefined, text: (drawing) => isTextEnough(drawing, palette.has) },
     records: (drawing) => {
       const one = byDrawing.get(drawing), id = objects.length + 1;
       const text = textOf(drawing)

@@ -125,8 +125,8 @@ export function narrowedEdges({ edges, cells }: TableGrid, limit: number, least:
 }
 
 // How narrow and how wide the columns are that their cells fit into.
-function needed(cells: TableGrid['cells'], count: number, content: (row: number, cell: number) => ContentWidth): { readonly min: readonly number[];
-  readonly max: readonly number[] } {
+function needed(cells: TableGrid['cells'], count: number, content: (row: number, cell: number) => ContentWidth):
+  { readonly min: readonly number[]; readonly max: readonly number[] } {
   const min = new Array<number>(count).fill(0), max = new Array<number>(count).fill(0);
   const wide: (ContentWidth & { column: number; span: number })[] = [];
   for (const [r, row] of cells.entries()) {

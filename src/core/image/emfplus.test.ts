@@ -39,6 +39,11 @@ test('the EMF records around it are only played where they are meant to be', () 
   expect(flat(picture.scene).map(drawn)).toEqual(['M0 0 L1 0 L1 1 L0 1 Z', 'M7 7 L8 7 L8 8 L7 8 Z']);
 });
 
+test('GDI+ records that only start later are those of a part, and the EMF records are the picture', () => {
+  const rectangle = [43, u32(5, 5, 6, 6)] as const, noPen = [37, u32(0x80000008)] as const;
+  expect(flat(playEmf(emf(noPen, plusComment(fillRect(0, 0, 1, 1)), rectangle), fixedFonts()).scene).map(drawn)).toEqual(['M5 5 L6 5 L6 6 L5 6 Z']);
+});
+
 test('pens with dashes, and arrows that shorten the line', () => {
   const line: Records[0] = [0x0d, 1, u32(2), f32(0, 50, 80, 50)];
   const [dashed] = items(object(PEN, 1, ...solidPen(2, 0x20, u32(1))), line) as PathItem[];

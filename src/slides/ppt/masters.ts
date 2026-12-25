@@ -62,7 +62,7 @@ export const styleFor = ({ type }: Placeholder, { titleStyle, bodyStyle, otherSt
 export const combined = (under: ListStyle | undefined, over: ListStyle | undefined): ListStyle | undefined => (under && over
   ? { levels: Array.from({ length: Math.max(under.levels.length, over.levels.length) }, (_, level) => overLevel(under.levels[level], over.levels[level])) } : under ?? over);
 
-export const textStylesOf = (styles: Styles, deck: Deck): Required<Pick<Master, 'titleStyle' | 'bodyStyle' | 'otherStyle'>> => ({
+const textStylesOf = (styles: Styles, deck: Deck): Required<Pick<Master, 'titleStyle' | 'bodyStyle' | 'otherStyle'>> => ({
   titleStyle: wholeStyle(TEXT.title, styles, deck.environment, deck.text), bodyStyle: wholeStyle(TEXT.body, styles, deck.environment, deck.text),
   otherStyle: wholeStyle(TEXT.other, styles, deck.environment, deck.text),
 });

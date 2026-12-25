@@ -181,6 +181,7 @@ function readTables(data: Uint8Array): Map<string, Uint8Array> {
     if (tag === 'glyf') glyf = new Input(table);
     if (!LEFT_OUT.has(tag)) tables.set(tag, table);
   }
+  if (tables.has('CFF ')) return tables;      // its outlines are of another kind, and as they were
   const head = tables.get('head'), maxp = tables.get('maxp');
   if (!glyf || !head || !maxp || head.length < 54 || maxp.length < 6) throw new RangeError('The font has no outlines');
 

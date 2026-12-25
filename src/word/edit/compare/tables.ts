@@ -2,6 +2,7 @@
 import { align, pairAlike } from '../../../core/text/edit/index.ts';
 import { richText } from '../../../core/text/text.ts';
 import type { Table, TableCell, TableRow } from '../../model.ts';
+import { gridCells } from '../../layout/grid.ts';
 import { changed, mergeTexts, type Merger } from './merge.ts';
 import { cellKey, cellShape, likeness, rowKey, wordsOf, type Tokenizer } from './tokens.ts';
 
@@ -27,13 +28,13 @@ export function tableLikeness(a: Table, b: Table, tokenizer: Tokenizer): number 
 }
 
 export function mergeTables(merger: Merger, a: Table, b: Table): Table {
-  const { revision } = merger, rows: TableRow[] = [];
+  const { revision } = merger, rows: TableRow[] = [], order = rowsInOrder(a, b, merger.tokenizer);
   const columns = a.columns.length === b.columns.length && !(isPlain(a) && isPlain(b)) ? undefined : inOrder(columnPairs(a, b, merger.tokenizer), a.columns.length, b.columns.length);
   const empty = { props: {}, content: richText() };
   // A row that only one of them has gets a cell for the columns that only the other has.
   const inAll = (row: TableRow, side: 0 | 1, revised: TableCell['props']): readonly TableCell[] =>
     columns?.map((pair) => (pair[side] < 0 ? { ...empty, props: revised } : row.cells[pair[side]]!)) ?? row.cells;
-  for (const [i, j] of inOrder(rowPairs(a, b, merger.tokenizer), a.rows.length, b.rows.length)) {
+  for (const [i, j] of order) {
     const before = a.rows[i], after = b.rows[j];
     if (!before) rows.push({ props: { ...after!.props, inserted: revision }, cells: inAll(after!, 1, { deleted: revision }) });
     else if (!after) rows.push({ props: { ...before.props, deleted: revision }, cells: inAll(before, 0, { inserted: revision }) });
@@ -48,6 +49,25 @@ export function mergeTables(merger: Merger, a: Table, b: Table): Table {
     }
   }
   return { ...b, props: changed(merger, a.props, b.props), columns: columns?.map(([c, d]) => b.columns[d] ?? a.columns[c]!) ?? b.columns, rows };
+}
+
+// Rows that are joined by cells over several of them stay together: what goes or comes in between may not have these cells.
+function rowsInOrder(a: Table, b: Table, tokenizer: Tokenizer): Pairs {
+  let pairs = rowPairs(a, b, tokenizer);
+  const [ours, theirs] = [a, b].map(groups);
+  for (;;) {
+    const order = inOrder(pairs, a.rows.length, b.rows.length), rows = order.map(([i, j]) => b.rows[j] ?? a.rows[i]!), grid = gridCells({ ...b, rows });
+    const broken = order.filter((_, r) => rows[r]!.cells.some(({ props }, c) => props.merge === 'continue' && grid[r]![c]!.rows));
+    const gone = [new Set(broken.map(([i]) => ours![i])), new Set(broken.map(([, j]) => theirs![j]))], left = pairs.filter(([i, j]) => !gone[0]!.has(ours![i]) && !gone[1]!.has(theirs![j]));
+    if (left.length === pairs.length) return order;
+    pairs = left;
+  }
+}
+
+// For each row a number that those have as well that are joined to it.
+function groups({ rows }: Table): number[] {
+  let group = 0;
+  return rows.map(({ cells }) => (cells.some(({ props }) => props.merge === 'continue') ? group : ++group));
 }
 
 // Pairs with those between them that have none: [2, -1] is only in the first, [-1, 3] only in the second.

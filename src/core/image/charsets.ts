@@ -44,6 +44,11 @@ export function decodeBytes(bytes: Uint8Array, charset: number): DecodedText {
 const USUAL = new TextDecoder('macintosh').decode(Uint8Array.from({ length: 95 + 128 }, (_, i) => i + (i < 95 ? 32 : 33))) + 'ŁłŠšŽž¦ÐðÝýÞþ−×¹²³½¼¾₣ĞğİŞşĆćČčđ';
 const OTHER_ORDER = /^(Calibri|Cambria|Candara|Consolas|Constantia|Corbel|Segoe|Aptos)/i;
 
+// Office writes the signs of its formulas that come in several sizes like this. What they are follows from the formulas.
+const MATH = new Map(Object.entries({
+  932: '/', 958: '√', 963: '∑', 1516: '∫', 1731: '⟨⟩', 1735: '⎛⎜⎝⎞⎟⎠⎡⎢⎣⎤⎥⎦⎧⎨⎩⎪⎫⎬⎭', 3415: '/', 3427: '[[[[]]]](((())))', 3452: '⟨⟨⟨⟨⟩⟩⟩⟩', 3495: '√√√', 4666: '()()()()()()()', 4698: '|',
+}).flatMap(([first, signs]) => Array.from(signs, (sign, i) => [Number(first) + i, sign] as const)));
+
 const characters = new WeakMap<object, ReadonlyMap<number, string>>();
 function charactersOf(font: { glyph(code: number): number }): ReadonlyMap<number, string> {
   let known = characters.get(font) as Map<number, string> | undefined;
@@ -60,8 +65,9 @@ function charactersOf(font: { glyph(code: number): number }): ReadonlyMap<number
 // usual order has to do, and what is not in it is left out.
 export function glyphText(glyphs: string, family: string, fonts: Fonts): string {
   const file = fonts.resolve(family) === family ? fonts.file?.({ family, size: 1 }) : undefined, own = file && charactersOf(file);
+  const isMath = family === 'Cambria Math', isUsual = !OTHER_ORDER.test(family);
   return glyphs.replace(/[^]/g, (character) => {
-    const glyph = character.charCodeAt(0);
-    return (own ? own.get(glyph) : OTHER_ORDER.test(family) ? undefined : USUAL[glyph - 3]) ?? ' ';
+    const glyph = character.charCodeAt(0), sign = isMath ? MATH.get(glyph) : undefined;
+    return sign ?? (own ? own.get(glyph) : isUsual ? USUAL[glyph - 3] : undefined) ?? ' ';
   });
 }

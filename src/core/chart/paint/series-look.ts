@@ -2,7 +2,7 @@
 import type { Line, ShapeLook } from '../../drawing/model.ts';
 import type { Item, PathCommand, PathData } from '../../paint/scene.ts';
 import type { Marker, MarkerSymbol, PlotType } from '../model.ts';
-import type { PlotView, SeriesView } from './data.ts';
+import type { PlotView, PointView, SeriesView } from './data.ts';
 import type { ChartElement } from './elements.ts';
 import { combine, draw, type Kit } from './look.ts';
 import { stepOf, STEP_COLORS } from './newer.ts';
@@ -63,6 +63,9 @@ export function markerOf(view: SeriesView, point: number | undefined, kit: Kit):
   if (!marker) markers.set(view, marker = { shared: ownMarker(view, undefined, kit) });
   return marker.shared;
 }
+// How large the marker of a point would be, whether it has one or not.
+export const markerSize = ({ series }: SeriesView, { index }: PointView): number => series.points?.[index]?.marker?.size ?? series.marker?.size ?? AUTOMATIC_SIZE;
+
 const markers = new WeakMap<SeriesView, { readonly shared: MarkerView | undefined }>();
 
 function ownMarker(view: SeriesView, point: number | undefined, kit: Kit): MarkerView | undefined {

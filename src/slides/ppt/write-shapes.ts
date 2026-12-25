@@ -2,6 +2,7 @@
 // all it looks like; what they cannot say is in its DrawingML beside it, which PowerPoint 2007 and later prefer.
 import type { ColorContext } from '../../core/color.ts';
 import type { Warning } from '../../core/document/document.ts';
+import { drawnShapes } from '../../core/drawing/diagram-shapes.ts';
 import type { Drawing, Fill, Frame, Group, Placeholder, Shape } from '../../core/drawing/model.ts';
 import { fontOf, themeFill } from '../../core/drawing/paint/look.ts';
 import { cascadeCharacter } from '../../core/drawing/paint/paragraphs.ts';
@@ -66,7 +67,7 @@ export function writePageShapes(drawings: readonly Drawing[], page: WritePage, d
       const resolved = resolveDrawing(drawing, sheet);
       switch (resolved.type) {
         case 'table': return tableGroup(resolved, environment, cells);
-        case 'diagram': return asGroup(resolved, resolved.shapes ?? environment.diagram?.(resolved, environment) ?? []);
+        case 'diagram': return asGroup(resolved, drawnShapes(resolved) ?? environment.diagram?.(resolved, environment) ?? []);
         case 'chart': {
           const { width = 0, height = 0 } = resolved.frame ?? {};
           return asGroup(resolved, sceneShapes(environment.chart?.(resolved.chart, width, height, environment) ?? [], resolved.id, writtenFonts));

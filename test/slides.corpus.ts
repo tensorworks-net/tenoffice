@@ -7,10 +7,12 @@ import { parseArgs } from 'node:util';
 import { get } from '../src/core/document/op.ts';
 import { DocumentError } from '../src/core/error.ts';
 import type { Scene } from '../src/core/paint/scene.ts';
+import type { Drawing } from '../src/core/drawing/model.ts';
+import type { TimeNode } from '../src/slides/model.ts';
 import * as formats from '../src/slides/pptx/index.ts';
 import { paintPassage, paintSlideAt, slideAt, stepsOf } from '../src/slides/animate/index.ts';
 import {
-  caretAt, hitTest, lineEdges, loadPainters, moveLine, paintLayout, paintMaster, paintNotes, paintSlide, sizeOfSheet, type PlacedPosition, type SlideEnvironment,
+  caretAt, hitTest, lineEdges, loadPainters, moveLine, offsetAt, paintLayout, paintMaster, paintNotes, paintSlide, sizeOfSheet, type PlacedPosition, type SlideEnvironment,
 } from '../src/slides/layout/index.ts';
 import { sheetOf, type Sheet } from '../src/slides/resolve/index.ts';
 import { corpus } from '../tools/documents.ts';
@@ -84,7 +86,9 @@ for (const { path, format } of documents) {
         const hit = hitTest(sheet, ((i % 5) + 0.5) * width / 5, (Math.floor(i / 5) + 0.5) * height / 5, environment);
         if (!hit) continue;
         counts.hits++;
-        if (get(all, hit.path) !== hit.drawing) note('a path that leads elsewhere', what);
+        const there = get(all, hit.path) as Drawing | undefined; // of a diagram one of the shapes that show it is hit
+        if (there !== hit.drawing && there?.type !== 'diagram') note('a path that leads elsewhere', what);
+        if (hit.text && !returns(sheet, hit.text, environment)) note('a click on a caret that leads elsewhere', `${what} ${JSON.stringify(hit.text)}`);
         if (hit.text && !moves(sheet, hit.text, environment)) note('a caret that is nowhere, or lines without end', `${what} ${JSON.stringify(hit.text)}`);
       }
     });
@@ -98,11 +102,33 @@ for (const { path, format } of documents) {
           counts.frames++;
           const moment = trigger === undefined ? [step, at] as const : [0, 0] as const, triggered = trigger === undefined ? undefined : { [trigger]: { step, seconds: at } };
           painted(`${what} step ${step} of ${trigger ?? 'the slide'} at ${at}`, 300, () => paintSlideAt(all, slide, ...moment, environment, triggered));
-          if (step === steps.length - 1 && at === seconds) attempt(what, 300, () => slideAt(all, slide, ...moment, environment, triggered));
+          if (step === steps.length - 1 && at === seconds) attempt(what, 300, () => {
+            const { shapes } = slideAt(all, slide, ...moment, environment, triggered), coming = trigger === undefined ? onlyComing(slide.timing!.root!) : [];
+            for (const { id } of slide.shapes) if (coming.includes(id) && shapes[id]?.visible === false) note('something that enters is not there in the end', `${what} shape ${id}`);
+          });
         }
       }
     }
   }
+}
+
+// The shapes that effects make enter and nothing else happens to.
+function onlyComing(root: TimeNode): string[] {
+  const kinds = new Map<string, Set<string>>();
+  const visit = (node: TimeNode, kind = node.preset?.class): void => {
+    const shape = node.target?.shape;
+    if (shape !== undefined) kinds.set(shape, (kinds.get(shape) ?? new Set()).add(kind ?? 'none'));
+    for (const child of node.children ?? []) visit(child, child.preset?.class ?? kind);
+  };
+  visit(root);
+  return [...kinds].filter(([, found]) => found.size === 1 && found.has('entr')).map(([shape]) => shape);
+}
+
+// Whether a click in the middle of a caret leads to where it stands. Beside letters of two sizes it may be the other side of the place.
+function returns(sheet: Sheet, place: PlacedPosition, environment: SlideEnvironment): boolean {
+  const middle = (at: PlacedPosition | undefined) => { const caret = at && caretAt(sheet, at, environment); return caret && [(caret.from[0] + caret.to[0]) / 2, (caret.from[1] + caret.to[1]) / 2] as const; };
+  const here = middle(place), found = here && offsetAt(sheet, place.path, ...here, environment), there = middle(found);
+  return !!here && !!there && (found!.offset === place.offset || Math.hypot(there[0] - here[0], there[1] - here[1]) < 1);
 }
 
 // Whether the caret is somewhere at a place in a text, and gets from there to the first and the last line.

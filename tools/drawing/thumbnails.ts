@@ -1,26 +1,31 @@
 // Our first slides beside the pictures that PowerPoint itself saved of them in its files: small ones, but the only word we
 // have from it on colors, gradients, effects and WordArt. `./dev long node tools/drawing/thumbnails.ts [part of a path]…
-// [--every 1] [--width 300] [--worst 48] [--out ../tmp/thumbnails.jpg]` says how alike they are, the least first, and draws so
-// many of these pairs, ours on the left, 24 in a picture: thumbnails.jpg, thumbnails-2.jpg… A thumbnail may be older than
-// its file: programs that change a file later leave it as it was.
+// [--app slides] [--every 1] [--width 300] [--worst 48] [--out ../tmp/thumbnails.jpg]` says how alike they are, the least
+// first, and draws so many of these pairs, ours on the left, 24 in a picture: thumbnails.jpg, thumbnails-2.jpg… A thumbnail
+// may be older than its file: programs that change a file later leave it as it was.
+//
+// `--app word` and `--app sheets` do it with the first pages of theirs. There are fewer, but many of them are metafiles,
+// in which every line of text stands where Word has put it.
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { loadImage } from '@napi-rs/canvas';
+import type { Media } from '../../src/core/document/document.ts';
 import { Package } from '../../src/core/package/opc.ts';
 import { textContent } from '../../src/core/package/xml.ts';
 import { isZip } from '../../src/core/package/zip.ts';
 import { paintScene } from '../../src/core/paint/canvas.ts';
 import { imagesIn, loadImages } from '../../src/core/paint/images.ts';
+import type { Page } from '../../src/core/paint/scene.ts';
 import { likeness } from '../compare/pictures.ts';
 import { openDocument, pagesOf } from '../documents.ts';
 import { canvas, decodeImage, newCanvas } from '../environment.ts';
 import { labFonts } from '../lab-fonts.ts';
 
 const { values, positionals: names } = parseArgs({ allowPositionals: true, options: {
-  every: { type: 'string', default: '1' }, width: { type: 'string', default: '300' }, worst: { type: 'string', default: '48' }, out: { type: 'string', default: '../tmp/thumbnails.jpg' },
+  app: { type: 'string', default: 'slides' }, every: { type: 'string', default: '1' }, width: { type: 'string', default: '300' }, worst: { type: 'string', default: '48' }, out: { type: 'string', default: '../tmp/thumbnails.jpg' },
 } });
 const root = join(homedir(), 'tenoffice/corpus'), width = Number(values.width), GAP = 4, LABEL = 14, SHARP = 2, PER_SHEET = 24;
 const fonts = labFonts({ likeOffice: true, lineMeasures: 'windows' }); // these pictures have Office's lines, not LibreOffice's
@@ -32,18 +37,26 @@ interface Pair {
   readonly picture: Uint8Array;            // not the canvas itself: hundreds of them take too much memory
 }
 
-function thumbnailOf(data: Uint8Array): Uint8Array | undefined {
-  const source = Package.read(data), name = source.names.find((part) => /thumbnail\.jpe?g$/i.test(part)), about = source.xml('/docProps/app.xml');
-  return name && textContent(about).includes('Microsoft Office PowerPoint') ? source.data(name) : undefined;
+const FILES: Readonly<Record<string, RegExp>> = {
+  slides: /\.(pptx|potx|ppsx|pptm)$/i, word: /\.(docx|dotx|docm|dotm)$/i, sheets: /\.(xlsx|xltx|xlsm|xltm|xlsb)$/i,
+};
+const OFFICE = /Microsoft (Office |Macintosh )?(PowerPoint|Word|Excel)/;
+
+function thumbnailOf(data: Uint8Array): Media | undefined {
+  const source = Package.read(data), name = source.names.find((part) => /thumbnail\.(jpe?g|[ew]mf)$/i.test(part)), picture = name && source.data(name);
+  return picture && OFFICE.test(textContent(source.xml('/docProps/app.xml'))) ? { type: source.type(name), data: picture } : undefined;
 }
 
-async function firstSlide(data: Uint8Array, name: string): Promise<Drawable | undefined> {
+async function firstPage(data: Uint8Array, name: string): Promise<Drawable | undefined> {
   const opened = await openDocument(data, name), [page] = await pagesOf(opened, { fonts, fileName: basename(name) });
-  if (!page) return undefined;
-  const images = await loadImages(opened.document.media, new Set(imagesIn(page.scene)), { decode: decodeImage, fonts });
-  const scale = (SHARP * width) / page.width, { canvas: sheet, context } = canvas(SHARP * width, Math.round(scale * page.height));
+  return page && painted(page, opened.document.media, SHARP * width);
+}
+
+async function painted({ width, height, scene }: Page, media: Readonly<Record<string, Media>>, across: number): Promise<Drawable> {
+  const images = await loadImages(media, new Set(imagesIn(scene)), { decode: decodeImage, fonts });
+  const scale = across / width, { canvas: sheet, context } = canvas(across, Math.round(scale * height));
   context.scale(scale, scale);
-  paintScene(context, page.scene, { fonts, createCanvas: newCanvas, images });
+  paintScene(context, scene, { fonts, createCanvas: newCanvas, images });
   return sheet;
 }
 
@@ -52,14 +65,15 @@ async function pairOf(name: string): Promise<Pair | undefined> {
   const data = new Uint8Array(readFileSync(join(root, name))), hash = createHash('sha1').update(data).digest('hex');
   if (!isZip(data) || seen.has(hash)) return undefined;
   seen.add(hash);
-  const thumbnail = thumbnailOf(data), ours = thumbnail && await firstSlide(data, name);
+  const thumbnail = thumbnailOf(data), ours = thumbnail && await firstPage(data, name);
   if (!ours) return undefined;
   const height = Math.round(ours.height / SHARP), { canvas: picture, context } = canvas(2 * width + GAP, height + LABEL);
   const put = (image: unknown, x: number) => {
     context.drawImage(image as Parameters<typeof context.drawImage>[0], x, LABEL, width, height);
     return context.getImageData(x, LABEL, width, height);
   };
-  const like = likeness(put(ours, 0), put(await loadImage(Buffer.from(thumbnail)), width + GAP));
+  const page = { width: ours.width, height: ours.height }, scene = [{ type: 'image', image: 'thumbnail', bounds: { x: 0, y: 0, ...page } }] as const;
+  const like = likeness(put(ours, 0), put(await painted({ ...page, scene }, { thumbnail }, ours.width), width + GAP));
   context.fillStyle = 'black';
   context.font = '11px sans-serif';
   context.fillText(`${basename(name)} ${like.toFixed(3)}`, 0, LABEL - 3);
@@ -70,7 +84,7 @@ async function pairOf(name: string): Promise<Pair | undefined> {
 
 const pairs: Pair[] = [];
 const files = readdirSync(root, { recursive: true, encoding: 'utf8' })
-  .filter((name) => /\.(pptx|potx|ppsx|pptm)$/i.test(name) && (!names.length || names.some((some) => name.includes(some))))
+  .filter((name) => FILES[values.app]?.test(name) && (!names.length || names.some((some) => name.includes(some))))
   .sort().filter((_, i) => i % Number(values.every) === 0);
 for (const name of files) {
   try {

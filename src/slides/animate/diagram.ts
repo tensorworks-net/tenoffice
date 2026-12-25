@@ -6,16 +6,15 @@ import type { Presentation } from '../model.ts';
 
 const known = new WeakMap<DiagramFrame, readonly (string | undefined)[]>();
 
-// By the shapes' order. Undefined for one that belongs to no point. Those that this library laid out itself have the
-// point's id behind the diagram's.
+// By the shapes' order. Their ids end with that of a point: of what the layout made, where the file has that, or of what
+// somebody wrote.
 export function diagramPoints(diagram: DiagramFrame, shapes: readonly Drawing[], { media }: Presentation): readonly (string | undefined)[] {
   let points = known.get(diagram);
   if (!points) {
     try {
       const read = (id: string | undefined): XmlElement | undefined => { const data = id === undefined ? undefined : media[id]?.data; return data && parseXml(data); };
       const written = new Map([...elements(child(read(diagram.parts.data), 'dgm:ptLst'), 'dgm:pt')].map((point) => [point.attributes['modelId'], child(point, 'dgm:prSet')?.attributes['presAssocID']]));
-      const own = diagram.parts.drawing === undefined ? shapes.map(({ id }) => id.slice(diagram.id.length + 1)) : [...elements(child(read(diagram.parts.drawing), 'dsp:spTree'), 'dsp:sp')].map(({ attributes: { modelId } }) => modelId);
-      points = own.map((id) => (id === undefined ? undefined : written.get(id) ?? id));
+      points = shapes.map(({ id }) => id.slice(id.lastIndexOf('/') + 1)).map((id) => written.get(id) ?? id);
     } catch {
       points = [];                         // damaged: then nothing is known of its points, and the diagram stands still
     }

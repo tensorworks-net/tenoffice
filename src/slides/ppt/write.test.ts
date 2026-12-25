@@ -152,7 +152,7 @@ test('notes, comments, transitions and what slides say about themselves', async 
 });
 
 test('a picture of a kind that the format does not have is in the DrawingML, and the writer says so', async () => {
-  const media = { 'a.webp': { type: 'image/webp', data: Uint8Array.from([82, 73, 70, 70]) } }, picture: Picture = { type: 'picture', id: 'p', image: { media: 'a.webp' }, frame: { x: 10, y: 20, width: 30, height: 40 } };
+  const media = { 'a.webp': { type: 'image/webp', data: Uint8Array.from([82, 73, 70, 70]) } }, picture: Picture = { type: 'picture', id: 'p', image: { type: 'image', media: 'a.webp' }, frame: { x: 10, y: 20, width: 30, height: 40 } };
   const messages: string[] = [], found = read(await write(withSlide({ shapes: [picture, { ...picture, id: 'q' }] }, { media }), { onWarning: ({ message }) => messages.push(message) }));
   const [shape] = found.slides[0]!.shapes;
   expect(shape).toMatchObject({ type: 'picture', frame: picture.frame });

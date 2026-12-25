@@ -36,7 +36,7 @@ export function lineBox({ ascent, descent }: Extent, { lineSpacing, compatibilit
   const mode = compatibility?.lineHeight ?? 'word';
   let height = ascent + descent;
   const objects = height - text;
-  if (lineSpacing && 'exactly' in lineSpacing) return { height: lineSpacing.exactly, baseline: ABOVE * lineSpacing.exactly };
+  if (lineSpacing && 'exactly' in lineSpacing) return { height: lineSpacing.exactly, baseline: mode === 'cells' ? lineSpacing.exactly - descent : ABOVE * lineSpacing.exactly };
   if (grid && grid.pitch > 0) {
     const pitches = Math.ceil(height / grid.pitch - 0.01) * grid.pitch, extra = pitches - height;
     ascent += extra / 2;
@@ -48,7 +48,7 @@ export function lineBox({ ascent, descent }: Extent, { lineSpacing, compatibilit
     return { height: height + extra, baseline: ascent + extra };
   }
   const { multiple } = lineSpacing;
-  if (mode === 'slides') return { height: height * multiple, baseline: ascent + height * (multiple - 1) };
+  if (mode === 'slides' || (mode === 'cells' && multiple > 1)) return { height: height * multiple, baseline: ascent + height * (multiple - 1) };
   if (objects > 0) return { height: height + text * (multiple - 1), baseline: ascent };
   return { height: height * multiple, baseline: multiple < 1 ? ABOVE * height * multiple : ascent };
 }

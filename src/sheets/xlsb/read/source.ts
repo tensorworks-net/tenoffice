@@ -52,7 +52,9 @@ export function binarySource(warn: (warning: Warning) => void): PartSource {
       if (!first.move()) return undefined;
       isAside = first.type === RECORD.ACBegin || (isAside && first.type !== RECORD.ACEnd);
     } while (isAside || first.type === RECORD.ACEnd);
-    if (first.type === RECORD.BeginSupBook) return readExternalPart(records);
+    if (first.type === RECORD.BeginSupBook) {
+      return readExternalPart(records, () => warn({ message: 'What is known of another workbook is damaged', where: part }));
+    }
     if (first.type === RECORD.BeginPivotCacheRecords) {
       records.move();
       return readRecords(records, columns.get(part) ?? [],

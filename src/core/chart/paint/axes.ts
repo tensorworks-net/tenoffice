@@ -4,7 +4,7 @@ import type { Point } from '../../drawing/geometry/path.ts';
 import type { Rect } from '../../paint/scene.ts';
 import type { CharacterProps } from '../../text/properties.ts';
 import { categoryScale, dateScale, rangeOf, valueScale, type Range, type Scale } from '../scale.ts';
-import { categoryLabels, NO_LABELS, valueLabels, valueTextWidth, type AxisLabels, type Placement } from './axis-labels.ts';
+import { categoryLabels, NO_LABELS, valueLabels, valueTextWidth, type AxisLabels, type Placement, type Spans } from './axis-labels.ts';
 import { isFloating, isPercent, isXY, nameOf, type Categories, type PlotView } from './data.ts';
 import { errorSpans, isAcross } from './errors.ts';
 import type { Kit } from './look.ts';
@@ -57,7 +57,8 @@ export const seriesNames = ({ series }: Pick<PlotView, 'series'>): Categories =>
 const TIGHT: ReadonlySet<PlotType> = new Set<PlotType>(['radar', 'surface']);
 const BANDS: ReadonlySet<PlotType> = new Set<PlotType>(['bar', 'stock', 'waterfall', 'histogram', 'boxWhisker', 'funnel']);
 const MOST_UNITS = 10; // Excel would rather have few lines than all there is room for
-const LEAST_SPACING = 1.02, LEAST_GAP = 0.5; // of the height of a line of text: up and down, and between labels side by side
+const MARGIN_UNITS = 2, UNIT_WIDTH = 3.8;  // what lines keep free of the height, and how far apart they are across: of the size of the letters, whatever the labels say
+const DAYS_APART = 1.2;                    // lines, between the labels of dates
 
 export function valueRange({ plots, x }: AxisUse): Range | undefined {
   return rangeOf(plots.flatMap((plot) => plot.series.flatMap((view) => {
@@ -87,20 +88,21 @@ export function axisFormat({ axis, plots, x }: AxisUse): string | undefined {
   return format === undefined || format === GENERAL ? axis.format ?? format : format; // some files keep the cells' format only here
 }
 
-export function scaleOf(use: AxisUse, length: number, font: CharacterProps, kit: Kit): Scale {
+// `room` is the length of the box around the plot area and its labels, which is what Excel goes by, if there is one.
+export function scaleOf(use: AxisUse, length: number, font: CharacterProps, kit: Kit, room?: number): Scale {
   const { axis, plots, vertical, x } = use, height = lineHeight(font, kit.environment);
   if (!x || axis.type === 'value' || plots.some(({ plot }) => isXY(plot))) {
-    const format = axisFormat(use), angle = angleOf(axis) ?? 0;
+    const format = axisFormat(use), sizeOf = (ticks: readonly number[]): Pick<Rect, 'width' | 'height'> => turnedSize({ width: valueTextWidth(axis, ticks, format, font, kit), height }, angleOf(axis) ?? 0);
     return valueScale(axis, valueRange(use), {
       tight: plots.some(({ plot }) => plot.threeD || TIGHT.has(plot.type)),
       percent: !x && plots.length > 0 && plots.every(({ plot }) => isPercent(plot)),
       fits: (ticks) => {
-        const spacing = length / Math.max(ticks.length - 1, 1);
-        if (ticks.length - 1 > MOST_UNITS) return false;
-        if (axis.labels === 'none' || axis.hidden) return spacing >= height * LEAST_SPACING;
-        const size = turnedSize({ width: valueTextWidth(axis, ticks, format, font, kit), height }, angle);
-        return vertical ? spacing >= size.height * LEAST_SPACING : spacing >= size.width + height * LEAST_GAP;
+        const units = ticks.length - 1;
+        if (units > MOST_UNITS) return false;
+        if (!vertical) return units * UNIT_WIDTH * (font.size ?? 10) <= (room ?? length);
+        return (units + MARGIN_UNITS) * (angleOf(axis) ? sizeOf(ticks).height : height) <= (room ?? length + MARGIN_UNITS * height);
       },
+      overlap: (ticks) => !vertical && !axis.hidden && axis.labels !== 'none' && length / Math.max(ticks.length - 1, 1) < sizeOf(ticks).width,
     });
   }
   const [{ categories }] = plots as [PlotView], count = Math.max(...plots.map((plot) => plot.categories.count));
@@ -108,7 +110,7 @@ export function scaleOf(use: AxisUse, length: number, font: CharacterProps, kit:
   if (categories.dates) {
     return dateScale(axis, {
       dates: categories.dates, between, date1904: kit.chart.date1904 ?? false,
-      fits: (ticks) => ticks.length < 2 || (length * (ticks[1]! - ticks[0]!)) / Math.max(ticks.at(-1)! - ticks[0]!, 1) >= height * 1.1,
+      fits: (ticks) => ticks.length < 2 || (length * (ticks[1]! - ticks[0]!)) / Math.max(ticks.at(-1)! - ticks[0]!, 1) >= height * DAYS_APART,
     });
   }
   return categoryScale(axis, { count, between, ...(axis.tickEvery !== undefined && { every: axis.tickEvery }) });
@@ -133,16 +135,16 @@ export function crossing({ crossesAt = 'auto' }: Axis, on: { readonly axis: Axis
 
 const limited = (value: number): number => Math.min(1, Math.max(0, value));
 
-export function axisView(use: AxisUse, uses: readonly AxisUse[], { width, height, reach }: Pick<Rect, 'width' | 'height'> & { readonly reach?: number }, scales: ReadonlyMap<string, Scale>, kit: Kit): AxisView {
+export function axisView(use: AxisUse, uses: readonly AxisUse[], { width, height }: Pick<Rect, 'width' | 'height'>, spans: Spans | undefined, scales: ReadonlyMap<string, Scale>, kit: Kit): AxisView {
   const { axis, vertical } = use, font = axisFont(axis, kit), scale = scales.get(axis.id)!;
   const on = uses.find((other) => other.axis.id === axis.crosses && other.vertical !== vertical)
     ?? uses.find((other) => other.vertical !== vertical && other.plots.some((plot) => use.plots.includes(plot)));
   const line = crossing(axis, on && { ...on, scale: scales.get(on.axis.id)! });
   const low = on?.axis.reversed ? 1 : 0, position = axis.labels ?? 'nextTo';
-  // Labels are on the side of the low values, but outside where the axis stands at the other end.
-  const outside = line === 1 - low && line !== low ? 1 - low : low;
+  // Labels are on the side of the low values, but outside where the axis was put at the other end.
+  const outside = line === 1 - low && line !== low && (axis.crossesAt ?? 'auto') !== 'auto' ? 1 - low : low;
   const side = position === 'low' ? low : position === 'high' ? 1 - low : outside;
-  const labels = axis.hidden || position === 'none' ? NO_LABELS : labelsOf(use, scale, { vertical, font, length: vertical ? height : width, ...(!vertical && reach !== undefined && { reach }) }, kit);
+  const labels = axis.hidden || position === 'none' ? NO_LABELS : labelsOf(use, scale, { vertical, font, length: vertical ? height : width, ...(!vertical && spans) }, kit);
   return { ...use, font, scale, labels, ...(on && { on }), line, labelsAt: position === 'nextTo' || position === 'none' ? line : side, outwards: side ? 1 : -1 };
 }
 

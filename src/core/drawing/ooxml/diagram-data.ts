@@ -5,6 +5,7 @@ import type { Media } from '../../document/document.ts';
 import { Package } from '../../package/opc.ts';
 import { child, elements, parseXml, xml, type XmlElement } from '../../package/xml.ts';
 import { isParagraph } from '../../text/text.ts';
+import { digestOf } from '../diagram-shapes.ts';
 import type { DiagramContent, DiagramFrame, DiagramPoint, ShapeLook } from '../model.ts';
 import { MediaReader, MediaWriter, type ReadContext, type WriteContext } from './context.ts';
 import { readLook, writeLook } from './look.ts';
@@ -37,13 +38,31 @@ export function openDiagram({ parts }: Pick<DiagramFrame, 'parts'>, media: Reado
       found[key] = root;
     } catch { /* as if it were not there */ }
   }
-  for (const { type, target, ...options } of media[parts.data ?? '']?.relationships ?? []) references.relate(DATA, type, target, options);
-  return { parts: found, read: { ...common, media: new KnownReader(references) }, write: { ...common, media: new KnownWriter(references, media, '') } };
+  const anchors = new Set<string>();       // slides that links lead to
+  for (const { type, target, anchor, ...options } of media[parts.data ?? '']?.relationships ?? []) {
+    references.relate(DATA, type, target, options);
+    if (anchor) anchors.add(target);
+  }
+  return {
+    parts: found, read: { ...common, media: new KnownReader(references), anchor: (part) => (anchors.has(part) ? part : undefined) },
+    write: { ...common, media: new KnownWriter(references, media, ''), part: (anchor) => { anchors.add(anchor); return anchor; } },
+  };
 }
 
-// The data as it is now, whatever was edited.
-export function dataOf(diagram: Pick<DiagramFrame, 'content'>, { parts, read, write }: OpenDiagram): XmlElement | undefined {
-  return diagram.content ? writeData(parts.data, diagram.content, parts, read, write) : parts.data;
+// The data as it is now, whatever was edited: the same element as in the parts if nothing was. `write` is for pictures and
+// links in it.
+export function dataOf({ content, drawn, parts: ids }: Pick<DiagramFrame, 'content' | 'drawn' | 'parts'>, { parts, read, write }: OpenDiagram): XmlElement | undefined {
+  if (!content) return parts.data;
+  const isSameMaking = !drawn || (['layout', 'style', 'colors'] as const).every((key) => drawn.parts[key] === ids[key]);
+  if (parts.data && isSameMaking && digestOf(content) === digestOf(contentIn(parts.data, read))) return parts.data;
+  return writeData(parts.data, content, parts, write);
+}
+
+const contents = new WeakMap<XmlElement, DiagramContent>();
+function contentIn(data: XmlElement, context: ReadContext): DiagramContent {
+  let content = contents.get(data);
+  if (!content) contents.set(data, content = readContent(data, context));
+  return content;
 }
 
 // ---- the outline ----
@@ -88,7 +107,7 @@ const lookIn = (point: XmlElement | undefined, context: ReadContext): ShapeLook 
   return look;
 };
 
-export function readContent(data: XmlElement | undefined, context: ReadContext): Required<Pick<DiagramContent, 'points'>> & DiagramContent {
+export function readContent(data: XmlElement | undefined, context: ReadContext): DiagramContent {
   const all = pointsOf(data), byId = new Map(all.map((point) => [point.attributes['modelId'] ?? '', point])), shown = shownBy(data);
   const boxes = Map.groupBy(all.filter((point) => typeOf(point) === 'pres'), (point) => settingsOf(point)['presAssocID']);
   const below = Map.groupBy(tiesOf(data, 'parOf'), ({ from }) => from), points: DiagramPoint[] = [], seen = new Set<string>();
@@ -144,9 +163,9 @@ const idIn = (part: XmlElement | undefined): string | undefined => part?.attribu
 const kindIn = (part: XmlElement | undefined): string | undefined => child(part, 'dgm:catLst', 'dgm:cat')?.attributes['type'];
 
 function writeData(
-  old: XmlElement | undefined, content: DiagramContent, { layout, style, colors }: OpenDiagram['parts'], read: ReadContext, write: WriteContext,
+  old: XmlElement | undefined, content: DiagramContent, { layout, style, colors }: OpenDiagram['parts'], write: WriteContext,
 ): XmlElement {
-  const before = readContent(old, read), { points = before.points, reversed } = content, all = pointsOf(old), byId = new Map(all.map((point) => [point.attributes['modelId'] ?? '', point]));
+  const { points, reversed } = content, all = pointsOf(old), byId = new Map(all.map((point) => [point.attributes['modelId'] ?? '', point]));
   const root = all.find((point) => typeOf(point) === 'doc') ?? xml('dgm:pt', { modelId: idFor('doc'), type: 'doc' }), rootId = root.attributes['modelId']!;
   const parents = parentsOf(points), ids: string[] = [], orders = new Map<number, number>(), ties = new Map(tiesOf(old, 'parOf').map((tie) => [tie.to, tie]));
   const isSameLayout = (idIn(layout) ?? '') === (settingsOf(root)['loTypeId'] ?? ''), written: XmlElement[] = [], connections: XmlElement[] = [], used = new Set([rootId]);
@@ -170,8 +189,8 @@ function writeData(
     const own = { ...known, name: 'dgm:pt', attributes: { ...attributes, modelId: id, ...(assistant && { type: 'asst' }) }, children: known?.children ?? [] };
     written.push(withParts(
       withSettings(own, isEmpty ? { phldr: '1', phldrT: settingsOf(own)['phldrT'] ?? '[Text]' } : { phldr: undefined }, { hierBranch: branch && FORMER[branch] }),
-      look ? writeLook(look, 'dgm:spPr', write) : EMPTY_LOOK,
-      { ...said, children: [body ?? xml('a:bodyPr'), list ?? xml('a:lstStyle'), ...[...elements(said)].filter(({ name }) => name === 'a:p')] },
+      look ? withoutRaw(writeLook(look, 'dgm:spPr', write)) : EMPTY_LOOK,
+      { ...withoutRaw(said), children: [body ?? xml('a:bodyPr'), list ?? xml('a:lstStyle'), ...[...elements(said)].filter(({ name }) => name === 'a:p')] },
     ));
     const tie = ties.get(id), tieId = tie?.id || idFor(`${id} parOf`), parent = parents[i]!, order = orders.get(parent) ?? 0;
     orders.set(parent, order + 1);
@@ -190,6 +209,11 @@ function writeData(
   }
   const rest = [...elements(old)].filter(({ name }) => name !== 'dgm:ptLst' && name !== 'dgm:cxnLst');
   return { name: 'dgm:dataModel', attributes: old?.attributes ?? {}, children: [xml('dgm:ptLst', null, written), xml('dgm:cxnLst', null, connections), ...(rest.length ? rest : [xml('dgm:bg'), xml('dgm:whole')])] };
+}
+
+// What is kept as XML, as elements: the layout reads what is written here.
+function withoutRaw(element: XmlElement): XmlElement {
+  return { ...element, children: element.children.flatMap((one) => (typeof one !== 'object' ? [one] : 'raw' in one ? parseXml(`<raw>${one.raw}</raw>`).children : [withoutRaw(one)])) };
 }
 
 const onlyGeometry = (look: XmlElement | undefined): XmlElement => xml('dgm:spPr', null, [...elements(look)].filter(({ name }) => /^a:(xfrm|prstGeom|custGeom)$/.test(name)));

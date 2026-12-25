@@ -92,9 +92,9 @@ footer shrink with it. Row heights are those in the file here too.
 - [x] Shapes that show the text of a cell: what it is now, as it is formatted there
 - [x] Form controls (`controls.ts`) of all eleven kinds: state, what is written on them, their fill, the entries of lists out of cells; a
   linked cell goes before the state in the file. In today's flat looks, whatever `noThreeD` says
-- [~] An option button shows the state in the file, not what its linked cell says. Controls in groups are not painted: the model has no
-  settings for them
-- [ ] ActiveX controls: nothing is painted, as the readers do not give them to the model
+- [x] Option buttons: the one of a group is on whose number is in the linked cell
+- [x] ActiveX controls and embedded objects as they looked last, by the picture in the file
+- [ ] Controls in groups: not painted, for the model has no settings for them
 - [ ] Slicers and timelines: nothing is painted. The model keeps their XML
 
 ## In a window (`panes.ts`, `tiles.ts`, `headings.ts`, `hit.ts`, `navigate.ts`, `tooltips.ts`)

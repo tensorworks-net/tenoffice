@@ -9,7 +9,7 @@ import { draw, type Kit, together } from './look.ts';
 import { angleOf, fontOf, layoutLabel, stackingOf, turned, type Label } from './text.ts';
 import type { CharacterProps } from '../../text/properties.ts';
 
-const PADDING = 1.5;                       // around the text of a title
+const BESIDE = 3, ABOVE = 1.5;             // around the text of a title
 
 export const chartTitleFont = ({ chart, font, auto: { fonts } }: Kit): CharacterProps => fontOf(font, fonts.title, chart.font?.size ? { size: chart.font.size * 1.2 } : undefined);
 export const axisTitleFont = ({ chart, font, auto: { fonts } }: Kit): CharacterProps => fontOf(font, fonts.axisTitle, chart.font?.size ? { size: chart.font.size } : undefined);
@@ -27,13 +27,13 @@ export function titleBox(title: ChartTitle, automatic: string, base: CharacterPr
     width, ...(title.paragraph && { paragraph: title.paragraph }), field: (field) => field.text, stacked: stackingOf(title),
   });
   if (!inner.width) return undefined;
-  const padded: Label = { width: inner.width + 2 * PADDING, height: inner.height + 2 * PADDING, paint: (x, y) => inner.paint(x + PADDING, y + PADDING) };
+  const padded: Label = { width: inner.width + 2 * BESIDE, height: inner.height + 2 * ABOVE, paint: (x, y) => inner.paint(x + BESIDE, y + ABOVE) };
   return { title, label: turned(padded, degrees) };
 }
 
 // How long the lines of an axis' title may be: those that lie beside an upright axis soon break.
 export const titleRoom = (title: ChartTitle, vertical: boolean, { width, height }: Kit): number =>
-  (stackingOf(title) || Math.abs(Math.sin(((angleOf(title) ?? (vertical ? -90 : 0)) * Math.PI) / 180)) > 0.5 ? height * 0.8 : width * (vertical ? 0.2 : 0.8));
+  (stackingOf(title) || Math.abs(Math.sin(((angleOf(title) ?? (vertical ? -90 : 0)) * Math.PI) / 180)) > 0.5 ? height * 0.78 : width * (vertical ? 0.2 : 0.8));
 
 const hasText = (text: RichText | undefined): text is RichText =>
   text?.blocks.some((block) => isParagraph(block) && block.content.some((inline) => Boolean(inline.text ?? (inline.embed as (Embed & Partial<TextField>) | undefined)?.text))) ?? false;

@@ -29,9 +29,10 @@ const levels = (range: string | undefined): [number, number] => {
 };
 const within = (level: number, [from, to]: [number, number]): boolean => level >= from && level <= to;
 
+// Without pages an old table stays as it is, but a new one lists at least what there is, and is marked for Word to do the rest.
 export function contentsOf(field: Instruction, here: Here): string | Insertion[] | undefined {
   const { switches } = field, { document, pagination } = here;
-  if (!pagination) return undefined;
+  if (!pagination && !here.place.field.dirty) return undefined;
   const caption = switches.get('c') ?? switches.get('a'), entries = caption ? captions(caption, !switches.has('c'), here) : headings(field, here);
   const chosen = entries.filter(({ at, offset }) => isInside(switches.get('b'), at, offset, here));
   if (!chosen.length) return `No table of ${caption ? 'figures' : 'contents'} entries found.`;
@@ -57,7 +58,7 @@ export function contentsOf(field: Instruction, here: Here): string | Insertion[]
       ...entry.text.map(({ insert, props }) => insertion(typeof insert === 'string' ? tidy(insert, switches) : insert, { ...pick(props), ...look })),
       ...(paged ? [
         insertion(separator + chapter(entry, switches, here), look), insertion({ type: 'fieldStart', instruction: `PAGEREF ${mark} \\h` } as FieldStart, look),
-        insertion(pageNumber(field, pagination.pageOf(entry.at.path, entry.offset), here) ?? '', look), insertion({ type: 'fieldEnd' } as FieldEnd, look),
+        insertion(pageNumber(field, pagination?.pageOf(entry.at.path, entry.offset), here) ?? '', look), insertion({ type: 'fieldEnd' } as FieldEnd, look),
       ] : []),
     ].filter(({ insert }) => insert !== '');
     return [...line, { insert: '\n', paragraph: { style, ...tabs(document, style, width, !!number, level, paged && separator === '\t') } }];

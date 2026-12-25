@@ -15,11 +15,13 @@ export async function inSlices<Result>(steps: Steps<Result>): Promise<Result> {
   for (;;) {
     const { done, value } = steps.next();
     if (done) return value;
-    if (performance.now() >= end) await pause();
+    if (performance.now() >= end) await nextSlice();
   }
 }
 
-async function pause(): Promise<void> {
+// To be called now and then by what is not made of steps. If the slice is not over it goes on at once.
+export async function nextSlice(): Promise<void> {
+  if (performance.now() < end) return;
   await new Promise((resume) => setTimeout(resume));
   end = performance.now() + SLICE;
 }

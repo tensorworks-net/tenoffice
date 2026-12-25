@@ -15,11 +15,11 @@ import { caret, isCaret, paragraphEnd, rangeOf, settle, textOf, type TextEdit, t
 const LASTING = new Set(['bookmarkStart', 'controlStart']);
 
 // What has to be done to take out the text between two offsets. If something else is put there, `filled`, it needs a
-// paragraph to stand in.
-export function deletion(text: RichText, from: number, to: number, filled = false): Splice[] {
+// paragraph to stand in. A field or comment around it goes too when nothing is left in it, unless it is `strict`.
+export function deletion(text: RichText, from: number, to: number, filled = false, strict = false): Splice[] {
   to = Math.min(to, endOf(text));
   if (to <= from) return [];
-  const { kept, emptied } = halves(text, from, to, filled);
+  const { kept, emptied } = halves(text, from, to, filled, strict);
   const starts = blockStarts(text), { index } = locate(text, from), first = text.blocks[index]!;
   const look = isParagraph(first) && anythingBefore(first, from - starts[index]!) ? first : undefined; // it goes on as the one it was
   const splices: Splice[] = [];
@@ -76,7 +76,7 @@ const cannotFollow = (before: Block | undefined, block: Block): boolean =>
   before !== undefined && !isParagraph(before) && (isMarker(before) ? before.type.endsWith('Start') && block.type.endsWith('End') : !isMarker(block));
 
 // Markers in the stretch whose other half is outside stay. If nothing is left between two, both go.
-function halves(text: RichText, from: number, to: number, filled: boolean): { readonly kept: ReadonlySet<number>; readonly emptied: ReadonlySet<number> } {
+function halves(text: RichText, from: number, to: number, filled: boolean, strict: boolean): { readonly kept: ReadonlySet<number>; readonly emptied: ReadonlySet<number> } {
   const kept = new Set<number>(), emptied = new Set<number>();
   const { pairs } = markersIn(text);
   if (!pairs.length) return { kept, emptied };
@@ -93,7 +93,7 @@ function halves(text: RichText, from: number, to: number, filled: boolean): { re
     const startIn = start >= from && start < to, endIn = end >= from && end < to;
     if (startIn && endIn) continue;
     const around = filled && start < from && end >= from; // what is put there is between them
-    if (start >= left && end < right && !around && !LASTING.has(embed.type) && holds(text, Math.max(start + 1, from), Math.min(end, to))) {
+    if (!strict && start >= left && end < right && !around && !LASTING.has(embed.type) && holds(text, Math.max(start + 1, from), Math.min(end, to))) {
       emptied.add(start).add(end);
       continue;
     }

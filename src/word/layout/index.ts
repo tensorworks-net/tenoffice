@@ -6,6 +6,7 @@ import { paintPage } from './paint.ts';
 
 export { loadPainters } from '../../core/drawing/paint/load.ts';
 export { layoutDocument, type WordLayout, type WordLayoutOptions } from './layout.ts';
+export { paginate, paginationOf } from './pagination.ts';
 export { paintPage } from './paint.ts';
 export type { Pageless } from './stretch.ts';
 export { authorColor, type Markup } from './inlines.ts';

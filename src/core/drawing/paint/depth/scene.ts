@@ -10,8 +10,9 @@ export interface Depth {
   readonly camera: string;                 // the name of a preset
   readonly turn?: Turn;                    // instead of the preset's
   readonly fieldOfView?: number;           // degrees
-  readonly light: string;
+  readonly light: string;                  // the name of a preset
   readonly lightFrom: string;              // 't', 'tl'…
+  readonly lightTurn?: Turn;
   readonly extrusion: number;              // points, from the face to the back
   readonly extrusionColor?: Color;
   readonly contour: number;
@@ -42,15 +43,23 @@ function read(text: string): Depth | undefined {
     return undefined;
   }
   const scene = child(root, 'a:scene3d'), solid = child(root, 'a:sp3d'), camera = child(scene, 'a:camera'), light = child(scene, 'a:lightRig');
-  const rotation = child(camera, 'a:rot'), bevel = child(solid, 'a:bevelT'), of = (name: string): number => angle(attribute(rotation, name)) ?? 0;
+  const turn = turnOf(camera), lightTurn = turnOf(light), bevel = child(solid, 'a:bevelT');
   const size = (element: XmlElement | undefined, name: string, usual = 0): number => Math.max(0, length(attribute(element, name)) ?? usual);
   const color = (name: string): Color | undefined => readColor(child(solid, name));
   const extrusionColor = color('a:extrusionClr'), contourColor = color('a:contourClr'), fieldOfView = angle(attribute(camera, 'fov'));
   const edge = bevel && { preset: attribute(bevel, 'prst') ?? 'circle', width: size(bevel, 'w', 6), height: size(bevel, 'h', 6) };
   return {
-    camera: attribute(camera, 'prst') ?? 'orthographicFront', ...(rotation && { turn: [of('lat'), of('lon'), of('rev')] as const }), ...(fieldOfView !== undefined && { fieldOfView }),
-    light: attribute(light, 'rig') ?? 'threePt', lightFrom: attribute(light, 'dir') ?? 't',
+    camera: attribute(camera, 'prst') ?? 'orthographicFront', ...(turn && { turn }), ...(fieldOfView !== undefined && { fieldOfView }),
+    light: attribute(light, 'rig') ?? 'threePt', lightFrom: attribute(light, 'dir') ?? 't', ...(lightTurn && { lightTurn }),
     extrusion: size(solid, 'extrusionH'), ...(extrusionColor && { extrusionColor }), contour: size(solid, 'contourW'), ...(contourColor && { contourColor }),
     material: attribute(solid, 'prstMaterial') ?? 'warmMatte', ...(edge && edge.width > 0 && edge.height > 0 && { bevel: edge }),
   };
 }
+
+function turnOf(element: XmlElement | undefined): Turn | undefined {
+  const turn = child(element, 'a:rot'), of = (name: string): number => angle(attribute(turn, name)) ?? 0;
+  return turn && [of('lat'), of('lon'), of('rev')];
+}
+
+// Whether the shape is a body at all, on which light falls, or as flat as the page.
+export const isSolid = ({ extrusion, contour, bevel }: Depth): boolean => extrusion > 0 || contour > 0 || bevel !== undefined;

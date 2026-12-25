@@ -16,7 +16,7 @@ import type { Extents, PageFacts, Story, TableFormat } from './format.ts';
 import { sizeOfObject } from './objects.ts';
 import { shapeSize, type Size } from './shapes.ts';
 import type { Source } from './source.ts';
-import { measureTable, type MeasuredTable } from './tables.ts';
+import { measuring, type MeasuredTable } from './measure-table.ts';
 import type { StoryFragment } from './types.ts';
 
 export interface Memory {
@@ -100,11 +100,30 @@ export class Context {
   }
 
   table(format: TableFormat, available: number, facts: PageFacts): MeasuredTable {
+    const steps = this.measuring(format, available, facts);
+    for (;;) {
+      const { done, value } = steps.next();
+      if (done) return value;
+    }
+  }
+
+  // The same in steps of a row or so.
+  *measuring(format: TableFormat, available: number, facts: PageFacts): Generator<void, MeasuredTable> {
     const known = this.memory.tables.get(format);
     if (known?.available === available) return known.measured;
-    const measured = measureTable(this, format, available, facts);
+    const measured = yield* measuring(this, format, available, facts);
     this.memory.tables.set(format, { available, measured });
     return measured;
+  }
+
+  // What a page says of itself to what is on it, where it does not matter which page it is.
+  get anywhere(): PageFacts {
+    const facts: PageFacts = {
+      number: { value: 1, text: '1' }, pages: undefined, section: 1, sectionPages: undefined, notesByPage: false,
+      ...(this.pageless && { endless: true }),
+      noteNumber: (note) => this.source.numberOf(note), sizeOf: (...object) => this.sizeOf(...object, facts),
+    };
+    return facts;
   }
 
   sizeOf(embed: WordEmbed, style: TextStyle, width: number, facts: PageFacts): Extents | undefined {

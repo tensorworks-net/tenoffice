@@ -1,10 +1,11 @@
-// How long it takes to lay out a long Word document, to show its first page, and to follow a keystroke:
+// How long it takes to lay out a long Word document, to show its first page, and to follow a keystroke, also while the rest is
+// still being laid out in pieces, and how long the longest of those pieces takes:
 //   ./dev node test/word-layout.speed.ts [pages] [fixed]
 // `fixed` leaves out what measuring real fonts takes, so that only layout itself is seen. Times are those of the processor, for
 // other programs may be running.
 import { fixedFonts } from '../src/core/fonts/fixed-fonts.ts';
 import { embedded, isParagraph, paragraph, richText, run, type Block } from '../src/core/text/text.ts';
-import { layoutDocument, paintPage } from '../src/word/layout/index.ts';
+import { layoutDocument, paintPage, type WordLayout } from '../src/word/layout/index.ts';
 import type { WordDocument } from '../src/word/model.ts';
 
 const WORDS = 'the of and layout page section when lines are broken between two columns a paragraph has more words than its width allows'
@@ -61,6 +62,31 @@ time('first page', () => { const layout = layoutDocument(document, { fonts }); p
 let layout = time('all pages', () => layoutDocument(document, { fonts }).finish());
 console.log(`${layout.pages.length} pages, ${document.body.blocks.length} blocks`);
 time('drawing all of them', () => { for (const page of layout.pages) paintPage(layout.context, page); });
+
+// What an application does: the first page, then the rest in pieces while somebody types on the first page.
+const longest = (what: string, layout: WordLayout): void => {
+  let most = 0;
+  for (let more = true; more;) {
+    const start = clock();
+    more = layout.advance(0);
+    most = Math.max(most, clock() - start);
+  }
+  console.log(`${`the longest piece of ${what}`.padEnd(44)}${most.toFixed(1).padStart(9)} ms`);
+};
+longest('all pages', layoutDocument(document, { fonts }));
+longest('a table of 5000 rows', layoutDocument({ ...document, body: richText([table(5000), paragraph('')]) }, { fonts }));
+{
+  let partly = layoutDocument(document, { fonts }), most = 0;
+  partly.pageAt(0);
+  for (let i = 0; i < 50; i++) {
+    const next = typed(partly.document as WordDocument, 2, `${words(30)} ${'typed'.slice(0, i % 6)}`), start = clock();
+    partly = partly.update(next);
+    paintPage(partly.context, partly.pageAt(0)!);
+    most = Math.max(most, clock() - start);
+    partly.advance(5);
+  }
+  console.log(`${'the longest keystroke with the rest not laid out'.padEnd(44)}${most.toFixed(1).padStart(5)} ms; then ${partly.pages.length} pages were there`);
+}
 
 const KEYSTROKES = 200;
 for (const [name, share] of [['at the start', 0.01], ['in the middle', 0.5], ['at the end', 0.99]] as const) {

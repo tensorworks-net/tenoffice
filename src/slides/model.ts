@@ -31,6 +31,8 @@ export interface Presentation extends OfficeDocument {
   readonly firstSlideNumber?: number;      // default 1
   readonly hideTitleFooters?: boolean;     // slides with the title layout show no date, footer or number
   readonly rtl?: boolean;
+  readonly lineHeight?: 'fonts';           // lines are as high as their fonts say, as in LibreOffice. Default: 1.2 times the size, as in PowerPoint
+  readonly paragraphSpace?: 'larger';      // of the space after a paragraph and that before the next one the larger counts. Default: both
   readonly show?: ShowSettings;
   readonly guides?: readonly Guide[];
   readonly notesGuides?: readonly Guide[];

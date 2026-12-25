@@ -11,6 +11,7 @@ import { GridBuilder } from '../grid.ts';
 import type { ConditionalFormat, Sheet, Workbook } from '../model.ts';
 import { xls } from './index.ts';
 import { keptRecords } from './kept.ts';
+import { shortNames } from './write/workbook.ts';
 import { RECORD, Records } from '../../core/ole/biff/records.ts';
 
 const again = async (workbook: Workbook): Promise<Workbook> =>
@@ -331,4 +332,9 @@ test('what does not fit is told', async () => {
     'One: Merges, links, notes, rules, tables and drawings beyond row 65,536 or column IV, where this format ends: 1',
     'One: Formulas that cannot be written in this format, only their results: 2',
   ]);
+});
+
+test('names of sheets that are too long become short, and stay different', () => {
+  const long = 'A name of more characters than fit';
+  expect(shortNames(['One', long, `${long} too`])).toEqual(['One', 'A name of more characters than ', 'A name of more characters tha~2']);
 });

@@ -14,14 +14,14 @@ const ADVISE = 2, PICTURE = 4, IS_OLE = 8, AS_ICON = 0x20;
 
 type Value = readonly [type: string | undefined, text: string];
 
-export function readExternalPart(records: Records): XmlElement | undefined {
+// A record that is damaged is told, and left out.
+export function readExternalPart(records: Records, damaged: () => void): XmlElement | undefined {
   let root: Building | undefined, book: Building | undefined, kind = WORKBOOK;
   let item: Building | undefined, values: Building | undefined, sheet: Building | undefined, row: Building | undefined, at = 0;
   const sheets: string[] = [];
   const group = (name: string): Building =>
     (book!.children.find((node) => isElement(node) && node.name === name) as Building | undefined) ?? add(book!, name);
-  while (records.move()) {
-    const { type } = records, reader = records.reader();
+  const take = (type: number, reader: Reader): void => {
     if (type === RECORD.BeginSupBook) {
       kind = reader.u16();
       const first = readNullable(reader) ?? '', second = readNullable(reader) ?? '';
@@ -30,7 +30,7 @@ export function readExternalPart(records: Records): XmlElement | undefined {
         ? add(root, 'x:ddeLink', { ddeService: escape(first), ddeTopic: escape(second) })
         : add(root, 'x:oleLink', { 'r:id': first, progId: escape(second) });
     }
-    if (!root || !book) continue;
+    if (!root || !book) return;
     if (type === RECORD.SupTabs) {
       const names = add(book, 'x:sheetNames');
       for (let left = reader.u32(); left > 0; left--) {
@@ -57,8 +57,7 @@ export function readExternalPart(records: Records): XmlElement | undefined {
       }
     } else if (type === RECORD.SupNameValueStart && item) {
       values = add(item, 'x:values', { rows: String(reader.u32()), cols: String(reader.u32()) });
-    } 
-    else if (type === RECORD.ExternTableStart) {
+    } else if (type === RECORD.ExternTableStart) {
       sheet = add(group('x:sheetDataSet'), 'x:sheetData', { sheetId: String(reader.u32()) });
       if (reader.u8() & 1) sheet.attributes['refreshError'] = '1';
     } else if (type === RECORD.ExternRowHdr && sheet) row = add(sheet, 'x:row', { r: String((at = reader.u32()) + 1) });
@@ -69,6 +68,14 @@ export function readExternalPart(records: Records): XmlElement | undefined {
     } else if (type >= RECORD.SupNameNum && type <= RECORD.SupNameBool && values) {
       const [kindOf, text] = readValue([1, 3, 4, 0, 2][type - RECORD.SupNameNum]!, reader) ?? ['nil', ''];
       add(add(values, 'x:value', kindOf ? { t: kindOf } : {}), 'x:val', {}, text);
+    }
+  };
+  while (records.move()) {
+    try {
+      take(records.type, records.reader());
+    } catch (error) {
+      if (!(error instanceof RangeError)) throw error;
+      damaged();
     }
   }
   return root;

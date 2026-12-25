@@ -3,7 +3,9 @@ import type { Group, Shape } from '../../core/drawing/model.ts';
 import { writeRecord } from '../../core/ole/records.ts';
 import { Package } from '../../core/package/opc.ts';
 import { child, elements, parseXml, serialize } from '../../core/package/xml.ts';
-import { richText } from '../../core/text/text.ts';
+import { tinyFont } from '../../../test/tiny-font.ts';
+import { unwrapFont } from '../../core/fonts/sfnt.ts';
+import { paragraph, richText } from '../../core/text/text.ts';
 import { createPresentation } from '../create.ts';
 import type { Presentation, Slide, TimeNode } from '../model.ts';
 import { potx, pptm, pptx } from './index.ts';
@@ -29,6 +31,20 @@ test('the parts and ids that PowerPoint expects', async () => {
   expect(file.related('/ppt/slides/slide1.xml', 'slideLayout')).toBe('/ppt/slideLayouts/slideLayout1.xml');
   expect(file.type('/ppt/presentation.xml')).toBe('application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml');
   expect(Package.read(await potx.write!(blank)).type('/ppt/presentation.xml')).toBe('application/vnd.openxmlformats-officedocument.presentationml.template.main+xml');
+});
+
+test('what is said about fonts, and those that come with it', async () => {
+  const media = { 'font1.fntdata': { type: 'application/x-fontdata', data: Uint8Array.of(1, 2, 3, 4) }, 'a.ttf': { type: 'font/ttf', data: tinyFont({ family: 'Handwritten' }) }, 'b.ttf': { type: 'font/ttf', data: Uint8Array.of(5) } };
+  const fonts = { Handwritten: { charset: '00', family: 'script', pitch: 'variable', embedded: { regular: 'a.ttf', bold: 'font1.fntdata', italic: 'b.ttf' } }, 'Meta Pro': { panose: '020B0504030101020102', charset: 'CC', family: 'swiss', pitch: 'variable' } } as const;
+  const text = richText([paragraph([{ text: 'Text', props: { font: { latin: 'Meta Pro' } } }])]), warnings: string[] = [];
+  const file = await pptx.write!(withSlide({ shapes: [{ ...box('7'), text }] }, { media, fonts }), { onWarning: ({ message }) => warnings.push(message) });
+  const found = await pptx.read!(file), { embedded, ...look } = found.fonts!['Handwritten']!;
+  expect(look).toEqual({ charset: '00', family: 'script', pitch: 'variable' });
+  expect(found.fonts!['Meta Pro']).toEqual(fonts['Meta Pro']);
+  expect(found.media[embedded!.bold!]).toMatchObject({ ...media['font1.fntdata'], name: expect.stringMatching(/^\/ppt\/fonts\/font\d\.fntdata$/) });
+  expect(unwrapFont(found.media[embedded!.regular!]!.data)).toEqual(media['a.ttf'].data); // PowerPoint wants it packed
+  expect([embedded!.italic, warnings]).toEqual([undefined, ['The font Handwritten could not be put into the file']]);
+  expect(await pptx.write!(found)).toEqual(await pptx.write!(await pptx.read!(await pptx.write!(found))));
 });
 
 test('what slides and the presentation say about themselves', async () => {

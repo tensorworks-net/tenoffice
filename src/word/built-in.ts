@@ -1,8 +1,9 @@
 // Styles that Word brings along, by their ids, as they look since 2023. A new document has the first of them; the others
 // are for whoever needs one: a link, a table with lines, a footnote. Word finds its own by the name, so that has to be right.
+// And the levels of the lists that its buttons make.
 import type { Color } from '../core/color.ts';
 import type { BorderLine, CharacterProps, ParagraphProps } from '../core/text/properties.ts';
-import type { Style, TableProps } from './model.ts';
+import type { ListLevel, Style, StyleCondition, TableProps } from './model.ts';
 
 const accent: Color = { theme: 'accent1', changes: [['themeShade', 0xbf / 255]] };
 const gray = (tint: number): Color => ({ theme: 'tx1', changes: [['themeTint', tint / 255]] });
@@ -27,12 +28,21 @@ function heading(level: number, before: number, after: number, look: CharacterPr
     { next: 'Normal', priority: 9, quick: true, ...(level > 1 && { unhideWhenUsed: true }), ...(level > 3 && { hidden: true }) }));
 }
 
-const line = (color: Color, width = 0.5, space = 0): BorderLine => ({ style: 'single', width, space, color });
+const line = (color: Color, width = 0.5, space?: number): BorderLine => ({ style: 'single', width, ...(space !== undefined && { space }), color });
+const single = { spaceAfter: 0, lineSpacing: { multiple: 1 } } as const;
 const margins = { top: 0, start: 5.4, bottom: 0, end: 5.4 };
 const grid = (color: Color): TableProps => {
   const edge = line(color);
   return { borders: { top: edge, start: edge, bottom: edge, end: edge, insideHorizontal: edge, insideVertical: edge } };
 };
+
+const NO_LINE: BorderLine = { style: 'none', width: 0 }, ACCENT: Color = { theme: 'accent1' }, lightGray: Color = { theme: 'bg1', changes: [['themeShade', 0xbf / 255]] };
+
+// Their first and last columns are bold, too.
+const STRONG = { character: { bold: true, boldComplex: true } } as const;
+const tableStyle = (name: string, priority: number, table: TableProps, conditions: Partial<Record<'firstRow' | 'lastRow' | 'oddRows', StyleCondition>>): Style => ({
+  type: 'table', name, basedOn: 'TableNormal', priority, paragraph: single, table: { rowBandSize: 1, columnBandSize: 1, ...table }, conditions: { firstColumn: STRONG, lastColumn: STRONG, ...conditions },
+});
 
 export const TEMPLATE_STYLES: Readonly<Record<string, Style>> = {
   Normal: { type: 'paragraph', name: 'Normal', default: true, quick: true },
@@ -60,7 +70,7 @@ export const TEMPLATE_STYLES: Readonly<Record<string, Style>> = {
   IntenseReference: character('Intense Reference', { bold: true, boldComplex: true, caps: 'small', color: accent, spacing: 0.25 }, { priority: 32, quick: true }),
 };
 
-const small = { size: 10, sizeComplex: 10 }, single = { spaceAfter: 0, lineSpacing: { multiple: 1 } } as const;
+const small = { size: 10, sizeComplex: 10 };
 const contents = (level: number): Style => paragraph(`toc ${level}`, { spaceAfter: 5, ...(level > 1 && { indentStart: 12 * (level - 1) }) }, {}, { next: 'Normal', priority: 39, unhideWhenUsed: true });
 
 export const BUILT_IN_STYLES: Readonly<Record<string, Style>> = {
@@ -96,5 +106,48 @@ export const BUILT_IN_STYLES: Readonly<Record<string, Style>> = {
     { next: 'Normal', priority: 99, hidden: true, unhideWhenUsed: true })])),
   IndexHeading: paragraph('index heading', {}, { bold: true, boldComplex: true }, { next: 'Index1', priority: 99, hidden: true, unhideWhenUsed: true }),
   TableGrid: { type: 'table', name: 'Table Grid', basedOn: 'TableNormal', priority: 39, paragraph: single, table: grid({ auto: true }) },
-  TableGridLight: { type: 'table', name: 'Grid Table Light', basedOn: 'TableNormal', priority: 40, paragraph: single, table: grid({ theme: 'bg1', changes: [['themeShade', 0xbf / 255]] }) },
+  TableGridLight: { type: 'table', name: 'Grid Table Light', basedOn: 'TableNormal', priority: 40, paragraph: single, table: grid(lightGray) },
+  PlainTable1: tableStyle('Plain Table 1', 41, grid(lightGray), {
+    firstRow: STRONG, lastRow: { ...STRONG, cell: { borders: { top: { ...line(lightGray), style: 'double' } } } }, oddRows: { cell: { shading: { fill: { theme: 'bg1', changes: [['themeShade', 0xf2 / 255]] } } } },
+  }),
+  PlainTable2: tableStyle('Plain Table 2', 42, { borders: { top: line(gray(0x80)), bottom: line(gray(0x80)) } }, {
+    firstRow: { ...STRONG, cell: { borders: { bottom: line(gray(0x80)) } } }, lastRow: { ...STRONG, cell: { borders: { top: line(gray(0x80)) } } },
+    oddRows: { cell: { borders: { top: line(gray(0x80)), bottom: line(gray(0x80)) } } },
+  }),
+  GridTable1Light: tableStyle('Grid Table 1 Light', 46, grid(gray(0x66)), {
+    firstRow: { ...STRONG, cell: { borders: { bottom: line(gray(0x99), 1.5) } } }, lastRow: { ...STRONG, cell: { borders: { top: { ...line(gray(0x99), 0.25), style: 'double' } } } },
+  }),
+  'GridTable4-Accent1': tableStyle('Grid Table 4 Accent 1', 49, grid({ theme: 'accent1', changes: [['themeTint', 0x99 / 255]] }), {
+    firstRow: {
+      character: { ...STRONG.character, color: { theme: 'bg1' } },
+      cell: { borders: { top: line(ACCENT), start: line(ACCENT), bottom: line(ACCENT), end: line(ACCENT), insideHorizontal: NO_LINE, insideVertical: NO_LINE }, shading: { fill: ACCENT } },
+    },
+    lastRow: { ...STRONG, cell: { borders: { top: { ...line(ACCENT), style: 'double' } } } },
+    oddRows: { cell: { shading: { fill: { theme: 'accent1', changes: [['themeTint', 0x33 / 255]] } } } },
+  }),
 };
+
+// ---- lists ----
+
+const nine = (level: (index: number) => ListLevel): ListLevel[] => Array.from({ length: 9 }, (_, i) => level(i));
+const indent = (index: number, hanging = 18): ParagraphProps => ({ indentStart: 36 * (index + 1), indentFirst: -hanging });
+
+const BULLETS = [{ text: '\uf0b7', font: 'Symbol' }, { text: 'o', font: 'Courier New' }, { text: '\uf0a7', font: 'Wingdings' }];
+const NUMBERS = ['decimal', 'lowerLetter', 'lowerRoman'];
+
+export const bulletLevels = (bullets: readonly { readonly text: string; readonly font?: string }[] = BULLETS): ListLevel[] => nine((i) => {
+  const { text, font } = bullets[i % bullets.length]!;
+  return { start: 1, format: 'bullet', text, align: 'start', paragraph: indent(i), ...(font && { character: { font: { latin: font, other: font, hint: 'eastAsian' } } }) };
+});
+
+// 1. a. i. and so on; `text` has % where the number goes: '%)'.
+export const numberLevels = (formats: readonly string[] = NUMBERS, text = '%.'): ListLevel[] => nine((i) => {
+  const format = formats[i % formats.length]!, roman = format.endsWith('Roman');
+  return { start: 1, format, text: text.replace('%', `%${i + 1}`), align: roman ? 'end' : 'start', paragraph: indent(i, roman ? 9 : 18) };
+});
+
+// 1. 1.1. 1.1.1. and so on
+export const outlineLevels = (): ListLevel[] => nine((i) => ({
+  start: 1, format: 'decimal', text: Array.from({ length: i + 1 }, (_, level) => `%${level + 1}.`).join(''), align: 'start',
+  paragraph: { indentStart: 18 + 21.6 * i, indentFirst: -(18 + 3.6 * i) },
+}));

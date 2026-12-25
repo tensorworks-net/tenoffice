@@ -2,6 +2,7 @@
 import type { DiagramFrame, Effects, Fill, Frame, Drawing, GradientFill, Group, ImageFill, Line, Shape, ShapeLook } from '../model.ts';
 import { transformRect } from '../../paint/bounds.ts';
 import { invertMatrix, multiply, rectPath, solid, translation, type Effect, type GroupItem, type Item, type Paint, type PathData, type PathItem, type Rect, type Scene } from '../../paint/scene.ts';
+import { drawnShapes } from '../diagram-shapes.ts';
 import { resolveGeometry, type ResolvedGeometry } from '../geometry/shape.ts';
 import { frameInParent, frameMatrix } from '../geometry/transform.ts';
 import { cameraMatrix } from './camera.ts';
@@ -21,7 +22,13 @@ export const paintDrawings = (drawings: readonly Drawing[], environment: Drawing
 
 // Of a diagram, in its own coordinates.
 export const shapesIn = (diagram: DiagramFrame, environment: DrawingEnvironment): readonly Drawing[] =>
-  (diagram.shapes?.length ? diagram.shapes : environment.diagram?.(diagram, environment) ?? []);
+  drawnShapes(diagram) ?? environment.diagram?.(diagram, environment) ?? diagram.shapes ?? []; // the old ones are better than none
+
+// The same as a group, for whoever looks for what is in it.
+export function asGroup(diagram: DiagramFrame, environment: DrawingEnvironment): Group {
+  const { id, frame = { x: 0, y: 0, width: 0, height: 0 } } = diagram, { x, y, width, height } = frame;
+  return { type: 'group', id, frame: { x, y, width, height }, inner: { x: 0, y: 0, width, height }, children: shapesIn(diagram, withOwnText(environment)) };
+}
 
 // `frame` is given where it is not the drawing's own: in text, on a sheet, in a group.
 export function paintDrawing(drawing: Drawing, environment: DrawingEnvironment, place = drawing.frame): Scene {

@@ -281,7 +281,8 @@ function* placesOf(layout: WordLayout, path: Path): Generator<AreaOnPage> {
 
 // Into a shape, to the start of the text that is in it.
 export function enterShape(layout: WordLayout, path: Path): PlacedPosition | undefined {
-  const shape = get(layout.document, path) as Drawing | undefined, boxes = shape?.type === 'shape' ? layout.context.source.linked(shape) : [];
+  const shape = get(layout.document, path) as Drawing | undefined;
+  const boxes = shape?.type === 'shape' ? layout.context.source.linked(shape) : [];
   const part = boxes.findIndex((box) => box.shape === shape), text = [...(boxes[0]?.path ?? path), 'text'];
   const place = [...placesOf(layout, text)].find(({ area }) => part < 0 || area.part === part);
   return place && { path: text, offset: startOf(place.area.fragment), side: 1 };
@@ -293,7 +294,9 @@ const startOf = ({ text, from }: StoryFragment): number => blockStarts(text)[fro
 export function leaveShape(layout: WordLayout, position: TextPosition, direction: -1 | 1, side: -1 | 1 = 1): PlacedPosition | undefined {
   const { part } = find(layout, position, side)?.area ?? {}, boxes = boxesWith(layout, position.path);
   const path = (part === undefined ? undefined : boxes[part]?.path) ?? position.path, at = path.lastIndexOf('drawing') - 1;
-  return at < 0 ? undefined : { path: path.slice(0, at), offset: (path[at] as number) + (direction > 0 ? 1 : 0), side: direction > 0 ? -1 : 1 };
+  if (at < 0) return undefined;
+  const offset = path[at] as number, before: Path = path.slice(0, at);
+  return direction > 0 ? { path: before, offset: offset + 1, side: -1 } : { path: before, offset, side: 1 };
 }
 
 // A page up or down, to the same place on it.

@@ -8,6 +8,7 @@ import { equal } from '../../core/equal.ts';
 import type { Line, ParagraphLayout } from '../../core/text/layout.ts';
 import type { FrameProps } from '../model.ts';
 import { anchoredSize, needsLine, placeAnchored, type Positions, type Surroundings } from './anchors.ts';
+import { breakableAt, breaksBefore, breaksHere, firstLine, keepsWithNext, onlyMark, restIsEmpty, TOLERANCE } from './breaks.ts';
 import type { Context, Vertical } from './context.ts';
 import type { BlockFormat, PageFacts, ParagraphBorders, ParagraphFormat, Story, TableFormat } from './format.ts';
 import type { NoteArea, NoteReference } from './notes.ts';
@@ -37,10 +38,11 @@ export interface Room {
   readonly tables?: readonly Cursor[];     // floating ones from before that go on here
   readonly enough?: Enough;                // the view without pages: when to stop, though there is room without end
 }
-// So high at least, or at `known`, a block that another stretch begins with already.
+// So high at least, or only as high as `least` before one of the blocks that other stretches begin with already.
 export interface Enough {
   readonly height: number;
-  readonly known?: number;
+  readonly least: number;
+  readonly known: ReadonlySet<number>;
 }
 export interface Above {
   readonly after: number;
@@ -61,8 +63,6 @@ export interface Flowed {
   readonly around?: readonly Obstacle[];   // what of it floats and has text beside it
 }
 export type Stop = 'full' | 'page' | 'column';
-
-const TOLERANCE = 0.05; // what is over by less than this fits: files round to a twentieth of a point
 
 // The story, or as much of it as goes in. `undefined`: something that floats was found to take room from text that has
 // been placed already, and the page has to begin again.
@@ -163,7 +163,7 @@ class Flow {
 
   #isEnough(index: number): boolean {
     const { enough } = this.#room;
-    return enough !== undefined && (index === enough.known || this.#y >= enough.height) && this.#nothingBelow(this.#y);
+    return enough !== undefined && this.#y >= (enough.known.has(index) ? enough.least : enough.height) && this.#nothingBelow(this.#y);
   }
   #nothingBelow(y: number): boolean {
     return !this.#room.obstacles.reachBelow(y) && this.#floats.every((float) => float.y + float.height <= y + TOLERANCE);
@@ -189,6 +189,9 @@ class Flow {
   get #occupied(): boolean {
     return this.#started || this.#room.occupied === true || this.#room.tables !== undefined;
   }
+
+  // Where a table or something in a frame begins: below the space after the last paragraph.
+  get #below(): number { return this.#y + (this.#started || this.#room.above ? this.#above.after : 0); }
 
   // ---- breaks ----
 
@@ -225,14 +228,17 @@ class Flow {
   #done(next?: Cursor, stop: Stop = 'full'): Flowed {
     const { x, y, width } = this.#room;
     const last = this.#blocks.at(-1);
-    if (next && !this.#room.enough && last?.type === 'paragraph' && last.joinsBelow) this.#blocks[this.#blocks.length - 1] = { ...last, joinsBelow: false };
+    if (next && !this.#room.enough && last?.type === 'paragraph' && last.joinsBelow) {
+      this.#blocks[this.#blocks.length - 1] = { ...last, joinsBelow: false };
+    }
     const { after, paragraph } = this.#above;
     const height = this.#y + (next || paragraph?.automaticAfter ? 0 : after), lowest = this.#lowest();
     const fragment: StoryFragment = {
       text: this.#story.text, from: this.#from, x, y, width, height: Math.max(height, lowest),
       blocks: this.#blocks, floats: this.#floats,
     };
-    return { fragment, reach: this.#reach, tables: this.#tables, above: this.#above, bottom: Math.max(this.#y, lowest), ...(next && { next, stop }) };
+    return { fragment, reach: this.#reach, tables: this.#tables, above: this.#above, bottom: Math.max(this.#y, lowest),
+      ...(next && { next, stop }) };
   }
 
   // How far down a cell has to reach for what floats in it.
@@ -429,7 +435,7 @@ class Flow {
     let count = 1;
     for (let next; index + count < this.#to && (next = this.#story.format(index + count)).kind === 'paragraph'
       && equal(next.frame, frame); count++);
-    const top = this.#y + (this.#started || this.#room.above ? this.#above.after : 0);
+    const top = this.#below;
     const inside = (roomWidth: number) =>
       layStory({ context, facts, x: 0, y: 0, width: roomWidth, height: Infinity, spaceAbove: true, framed: true }, this.#story,
       { block: index }, index + count);
@@ -458,15 +464,14 @@ class Flow {
   #table(index: number, format: TableFormat, from: Cursor): Step {
     if (format.props.floating) return this.#floatingTable(index, format, from);
     const { context, facts, x, y, width, height, notes, obstacles, enough } = this.#room;
-    const top = this.#y + (this.#started || this.#room.above ? this.#above.after : 0);
+    const top = this.#below;
     const measured = context.table(format, width, facts);
     // A table does not go around things: it moves beside them, or below.
     let left = measured.x, down = top;
-    for (;;) {
-      if (!obstacles.near(x, width, y + down, 1)) break;
+    while (obstacles.near(x, width, y + down, 1)) {
       const { spans, next } = obstacles.free(x, width, y + down, 1);
       const span = spans.find((candidate) => candidate.width >= measured.width - 1);
-      if (span) { left = Math.max(left, Math.min(span.x - x, left + width)); if (span.x - x > left) left = span.x - x; break; }
+      if (span) { left = Math.max(left, span.x - x); break; }
       const lower = next ?? obstacles.nextBelow(x, width, y + down);
       if (lower === undefined) break;
       down = lower - y;
@@ -493,7 +498,7 @@ class Flow {
     const { context, facts, x, y, width, height, notes, obstacles } = this.#room, floating = format.props.floating!;
     const measured = context.table(format, width, facts), begun = from.row !== undefined,
       inText = (floating.y?.relativeTo ?? 'paragraph') === 'paragraph' || this.#room.enough !== undefined;
-    const top = this.#y + (this.#started || this.#room.above ? this.#above.after : 0);
+    const top = this.#below;
     const surroundings = this.#surroundings({ x, y: y + top, width, height: 0 }), { page } = surroundings;
     const lay = (limit: number, down = 0) => layTable({
       measured, from, facts, context, height: limit, forced: !inText || !this.#occupied,
@@ -533,44 +538,6 @@ const notesOfRow = (block: number, row: RowFragment, format: TableFormat): NoteR
 
 const DROP_CAP_SLACK = 2;
 const NARROW = 36; // beside a table that leaves less than this there is no text
-
-export function breaksBefore(format: BlockFormat): boolean {
-  if (format.kind === 'paragraph') return format.props.pageBreakBefore === true && !format.frame;
-  const first = format.kind === 'table' ? format.rows[0]?.cells[0]?.story.format(0) : undefined;
-  return first !== undefined && breaksBefore(first);
-}
-
-export function keepsWithNext(format: BlockFormat): boolean {
-  if (format.kind === 'paragraph') return format.props.keepWithNext === true || format.frame !== undefined;
-  return format.kind === 'table' && format.props.floating !== undefined;
-}
-
-// How many lines may stay when only those before `count` fit: two at least on each side of a break, all or none of a
-// paragraph whose lines are kept together. If there is nothing above to go on without, they stay as they fit.
-function breakableAt(format: ParagraphFormat, total: number, first: number, count: number, continued: boolean, occupied: boolean): number {
-  if (count === total) return count;
-  const { keepLines, widowControl = true } = format.props;
-  if (keepLines && occupied && !continued) return first;
-  if (!widowControl) return count;
-  const kept = Math.min(count, total - 2);
-  if (kept >= first + (continued ? 1 : 2)) return kept;
-  return occupied ? first : Math.max(count, first + 1);
-}
-
-// The line that a cursor points to. A layout from an offset begins there; one of the whole paragraph is used again if
-// a line of it begins there too.
-export function firstLine(layout: ParagraphLayout, offset: number): number {
-  if (!offset) return 0;
-  const index = layout.lines.findIndex((line) => line.start >= offset);
-  return index < 0 ? layout.lines.length - 1 : index;
-}
-
-// After a page break at the end of a paragraph there is only its mark, which stays on the page.
-function restIsEmpty({ lines }: ParagraphLayout, count: number, takesMark: boolean): boolean {
-  return !takesMark && count === lines.length - 1 && onlyMark(lines[count]!);
-}
-const breaksHere = ({ ends }: Line): boolean => ends === 'page' || ends === 'column';
-const onlyMark = ({ fragments }: Line): boolean => fragments.every((fragment) => fragment.kind === 'mark' || !fragment.width);
 
 const thickness = (border: ParagraphBorders['top']): number => (isVisible(border) ? thicknessOf(border) + (border.space ?? 0) : 0);
 

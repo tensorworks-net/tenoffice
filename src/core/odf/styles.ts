@@ -37,7 +37,8 @@ export class OdfStyles {
   }
 
   // What content.xml sees, and what the headers, footers and master pages of styles.xml do.
-  static read(file: OdfFile): { readonly content: OdfStyles; readonly master: OdfStyles } {
+  // `usual`: common styles that hold unless the file has its own of these names.
+  static read(file: OdfFile, usual?: XmlElement): { readonly content: OdfStyles; readonly master: OdfStyles } {
     const common = new Map<string, OdfStyle>(), defaults = new Map<string, XmlElement>(), named = new Map<string, XmlElement>(), fonts = new Map<string, XmlElement>();
     const collect = (parent: XmlElement | undefined, automatic: boolean, into: Map<string, OdfStyle>, own: Map<string, XmlElement>): void => {
       for (const element of elements(parent)) {
@@ -55,6 +56,7 @@ export class OdfStyles {
     };
     const inContent = new Map<string, OdfStyle>(), inStyles = file.isFlat ? inContent : new Map<string, OdfStyle>();
     const namedContent = new Map<string, XmlElement>(), namedStyles = file.isFlat ? namedContent : new Map<string, XmlElement>();
+    collect(usual, false, common, named);
     collect(file.section('styles.xml', 'office:styles'), false, common, named);
     collect(file.section('styles.xml', 'office:automatic-styles'), true, inStyles, namedStyles);
     if (!file.isFlat) {
@@ -140,7 +142,7 @@ export class OdfStyles {
     let known = this.#merged.get(style);
     if (!known) this.#merged.set(style, (known = new Map()));
     let result = known.get(properties);
-    if (!result) known.set(properties, (result = Object.assign({}, start, ...this.chain(style).map(({ element }) => child(element, properties)?.attributes))));
+    if (!result) known.set(properties, (result = overlay([start, ...this.chain(style).map(({ element }) => child(element, properties)?.attributes ?? {})])));
     return result!;
   }
 
@@ -155,6 +157,25 @@ export class OdfStyles {
   }
 }
 
+// Attributes over attributes. Some say the same thing in other words: there what is said above holds, whichever it is.
+export function overlay(layers: readonly Attributes[]): Attributes {
+  const all: Record<string, string> = {};
+  for (const layer of layers) {
+    for (const [name, value] of Object.entries(layer)) {
+      const others = RIVALS[name];
+      if (others) for (const other of others) if (!(other in layer)) delete all[other];
+      all[name] = value;
+    }
+  }
+  return all;
+}
+const sides = (name: string): readonly string[] => ['left', 'right', 'top', 'bottom'].map((side) => `${name}-${side}`);
+const RIVALS: Readonly<Record<string, readonly string[]>> = {
+  'fo:color': ['style:use-window-font-color'], 'fo:font-family': ['style:font-name'], 'style:font-family-asian': ['style:font-name-asian'], 'style:font-family-complex': ['style:font-name-complex'],
+  'fo:line-height': ['style:line-height-at-least', 'style:line-spacing'], 'style:line-height-at-least': ['fo:line-height', 'style:line-spacing'], 'style:line-spacing': ['fo:line-height', 'style:line-height-at-least'],
+  'fo:margin': sides('fo:margin'), 'fo:padding': sides('fo:padding'), 'fo:border': sides('fo:border'),
+};
+
 // Properties over properties, the weakest first, as one element.
 export function mergeLayers(all: readonly (XmlElement | undefined)[]): XmlElement | undefined {
   const layers = all.filter((element) => element !== undefined);
@@ -165,7 +186,7 @@ export function mergeLayers(all: readonly (XmlElement | undefined)[]): XmlElemen
     for (const name of [...children.keys()]) if (name.endsWith('complex-color') && COLORED[name]?.some((attribute) => attribute in layer.attributes)) children.delete(name);
     for (const inner of elements(layer)) children.set(inner.name, inner);
   }
-  return { name: layers[0]!.name, attributes: Object.assign({}, ...layers.map(({ attributes }) => attributes)) as Attributes, children: [...children.values()] };
+  return { name: layers[0]!.name, attributes: overlay(layers.map(({ attributes }) => attributes)), children: [...children.values()] };
 }
 
 const COLORED: Readonly<Record<string, readonly string[]>> = {

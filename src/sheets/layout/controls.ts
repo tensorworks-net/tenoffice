@@ -11,6 +11,7 @@ import { textBlock } from './block.ts';
 import { textAt } from './cell-text.ts';
 import { type ChartCells, placesOf } from './chart-data.ts';
 import type { Looks } from './look.ts';
+import { memoize } from './memo.ts';
 import { PIXEL } from './sizes.ts';
 import { circle, EDGE, filled, framed, outlined, polygon, SIGN, tick } from './vector.ts';
 
@@ -19,6 +20,7 @@ type Settings = Readonly<Record<string, string>>;
 export interface ControlState {
   readonly settings: Settings;
   readonly linked?: Scalar | undefined;    // what its cell holds
+  readonly number?: number | undefined;    // of an option button in its group, from 1
   readonly count: number;                  // of the entries of a list
   readonly first: number;                  // of those that are in sight, from 0
   readonly entries: readonly string[];     // in sight
@@ -28,6 +30,7 @@ const ENTRY = internFormat({ font: { font: { latin: 'Segoe UI' }, size: 8 } });
 const WHITE: Rgba = [255, 255, 255, 1], GRAY: Rgba = [240, 240, 240, 1], CHOSEN: Rgba = [0, 120, 215, 1];
 const MARK = 12 * PIXEL, BUTTON = 16 * PIXEL;
 
+const NONE: readonly SheetDrawing[] = [];
 const known = new WeakMap<SheetDrawing, Settings>();
 
 function settingsOf(item: SheetDrawing): Settings {
@@ -43,16 +46,34 @@ function settingsOf(item: SheetDrawing): Settings {
   return settings;
 }
 
+const isOn = (value: string | undefined): boolean => value === '1' || value === 'true';
 const whole = (value: string | undefined, usual = 0): number => (Number.isFinite(Number(value)) && value ? Math.trunc(Number(value)) : usual);
 // Which entry of a list, from 1.
 const chosen = ({ settings, linked }: Pick<ControlState, 'settings' | 'linked'>): number =>
   (typeof linked === 'number' ? Math.trunc(linked) : whole(settings['sel']));
 
+// Option buttons come in groups, each from a button that says it is the first to the next one that does. The cell that one of
+// them is linked with holds the number of the button that is on.
+const optionsOf = memoize((drawings: readonly SheetDrawing[]): ReadonlyMap<SheetDrawing, { readonly number: number; readonly link: string | undefined }> => {
+  const groups: SheetDrawing[][] = [];
+  for (const item of drawings) {
+    if (item.control === undefined || settingsOf(item)['objectType'] !== 'Radio') continue;
+    if (!groups.length || isOn(settingsOf(item)['firstButton'])) groups.push([]);
+    groups.at(-1)!.push(item);
+  }
+  return new Map(groups.flatMap((group) => {
+    const link = group.map((item) => settingsOf(item)['fmlaLink']).find(Boolean);
+    return group.map((item, i) => [item, { number: i + 1, link }] as const);
+  }));
+});
+
 export function controlState(item: SheetDrawing, height: number, looks: Looks, context: ChartCells): ControlState {
-  const settings = settingsOf(item), { objectType: kind, fmlaLink: link, fmlaRange: range } = settings;
+  const settings = settingsOf(item), { objectType: kind, fmlaRange: range } = settings;
+  const option = kind === 'Radio' ? optionsOf(context.workbook.sheets[context.sheet]?.drawings ?? NONE).get(item) : undefined;
+  const link = option?.link ?? settings['fmlaLink'];
   const cell = link ? placesOf(link, context)?.[0] : undefined;
   const list = range && (kind === 'List' || kind === 'Drop') ? placesOf(range, context)?.[0] : undefined;
-  const state = { settings, linked: cell && context.cells.value(cell.sheet, cell.top, cell.left) };
+  const state = { settings, linked: cell && context.cells.value(cell.sheet, cell.top, cell.left), ...(option && { number: option.number }) };
   if (!list) return { ...state, count: 0, first: 0, entries: [] };
   const { used } = context.workbook.sheets[list.sheet]!.grid;
   const count = Math.max(0, Math.min(list.bottom, used?.bottom ?? -1) - list.top + 1);
@@ -123,8 +144,9 @@ function checkBox(kit: Kit): Item[] {
 }
 
 function radio(kit: Kit): Item[] {
-  const box = markIn(kit.box), x = box.x + MARK / 2, y = box.y + MARK / 2, around = circle(MARK / 2, x, y);
-  const dot = kit.state.settings['checked'] === 'Checked' ? [filled(circle(MARK / 4, x, y), SIGN)] : [];
+  const { state: { settings, linked, number } } = kit, box = markIn(kit.box), x = box.x + MARK / 2, y = box.y + MARK / 2, around = circle(MARK / 2, x, y);
+  const isChosen = typeof linked === 'number' ? Math.trunc(linked) === number : settings['checked'] === 'Checked';
+  const dot = isChosen ? [filled(circle(MARK / 4, x, y), SIGN)] : [];
   return withMark(kit, [filled(around, WHITE), outlined(around, SIGN, PIXEL), ...dot]);
 }
 
@@ -173,8 +195,6 @@ function scroller({ box, state: { settings, linked } }: Kit): Item[] {
   const low = whole(settings['min']), high = whole(settings['max'], 100), value = typeof linked === 'number' ? linked : whole(settings['val']);
   return scrollBar(box, isOn(settings['horiz']), high > low ? (value - low) / (high - low) : 0);
 }
-
-const isOn = (value: string | undefined): boolean => value === '1' || value === 'true';
 
 const KINDS: Readonly<Record<string, (kit: Kit) => Item[]>> = {
   CheckBox: checkBox, Radio: radio, GBox: groupBox, Drop: dropDown, List: listBox, Spin: spinner, Scroll: scroller,

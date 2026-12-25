@@ -1,24 +1,24 @@
 // What is at a point of a slide. As in PowerPoint, a filled shape is hit anywhere inside its outline, one without a fill
 // only near its line or on its text, and shapes in front hide those behind.
 import type { Path } from '../../core/document/op.ts';
-import type { Drawing, TableFrame } from '../../core/drawing/model.ts';
+import type { DiagramFrame, Drawing, TableFrame } from '../../core/drawing/model.ts';
 import { flatten, type Polyline } from '../../core/drawing/geometry/path.ts';
 import { resolveGeometry } from '../../core/drawing/geometry/shape.ts';
 import { frameMatrix } from '../../core/drawing/geometry/transform.ts';
+import { asGroup } from '../../core/drawing/paint/drawing.ts';
 import { resolveLook } from '../../core/drawing/paint/look.ts';
-import { layoutTable } from '../../core/drawing/paint/table.ts';
 import { invertMatrix, transformPoint } from '../../core/paint/scene.ts';
 import { textLength } from '../../core/text/text.ts';
 import { resolveDrawing, type Sheet } from '../resolve/index.ts';
 import { environmentFor, type SlideEnvironment } from './environment.ts';
 import { isEmptyPlaceholder, ownShapes } from './paint.ts';
 import { nearestOffset, textPath, type PlacedPosition } from './positions.ts';
-import { placeOf, tableMatrix, textAt, type TextPlace } from './text.ts';
+import { environmentOf, placeOf, tableLayout, tableMatrix, textAt, type TextPlace } from './text.ts';
 
 export interface Hit extends TextPlace {
   readonly path: Path;                     // of the drawing, for a DrawingSelection: ['slides', 0, 'shapes', 2, 'children', 0]
   readonly part: 'inside' | 'outline' | 'text';
-  readonly text?: PlacedPosition;          // 'text': the nearest place in it, for a TextSelection
+  readonly text?: PlacedPosition;          // 'text': the nearest place in it, for a TextSelection. In a diagram see diagram-text.ts
 }
 
 export interface HitOptions {
@@ -30,8 +30,18 @@ export function hitTest(sheet: Sheet, x: number, y: number, environment: SlideEn
     for (let i = drawings.length - 1; i >= 0; i--) {
       const drawing = drawings[i]!, own = [...path, i];
       if (drawing.hidden) continue;
-      const found = drawing.type === 'group' ? find(drawing.children, [...own, 'children'], [...groups, drawing]) : hit({ drawing, ...(groups.length && { groups }) }, own);
+      const found = drawing.type === 'group' ? find(drawing.children, [...own, 'children'], [...groups, drawing])
+        : (drawing.type === 'diagram' ? inDiagram(drawing, own, groups) : undefined) ?? hit({ drawing, ...(groups.length && { groups }) }, own);
       if (found) return found;
+    }
+    return undefined;
+  };
+  // The diagram itself is what is hit, on one of the shapes that show it.
+  const inDiagram = (diagram: DiagramFrame, path: Path, groups: readonly Drawing[]): Hit | undefined => {
+    const around = asGroup(diagram, environmentFor(sheet, environment));
+    for (let i = around.children.length - 1; i >= 0; i--) {
+      const found = hit({ drawing: around.children[i]!, groups: [...groups, around], shown: true }, [...path, 'shapes', i]);
+      if (found) return { ...found, path };
     }
     return undefined;
   };
@@ -54,7 +64,7 @@ function partAt(place: TextPlace, x: number, y: number, sheet: Sheet, environmen
   if (drawing.type !== 'shape' && drawing.type !== 'picture') return inBox ? 'inside' : undefined;
 
   if (environment.prompts && inBox && isEmptyPlaceholder(drawing)) return drawing.text ? 'text' : 'inside';
-  const resolved = resolveDrawing(drawing, sheet), own = environmentFor(sheet, environment);
+  const resolved = place.shown ? drawing : resolveDrawing(drawing, sheet), own = environmentFor(sheet, environment);
   if (resolved.type === 'shape' && resolved.text && (textLength(resolved.text) > 1 || resolved.textBox || resolved.placeholder) && onText(place, x, y, sheet, environment)) return 'text';
   if (!inBox) return undefined;
   const { paths } = resolveGeometry(resolved.geometry, width, height, environment.presets), lines = paths.map(({ path, fill }) => ({ outline: flatten(path, 0.5), filled: fill !== 'none' }));
@@ -76,7 +86,7 @@ function cellAt(table: TableFrame, place: TextPlace, x: number, y: number, sheet
   const frame = placeOf(place, sheet);
   if (!frame) return undefined;
   const [u, v] = transformPoint(invertMatrix(tableMatrix(frame)), x, y);
-  const found = layoutTable(table, environmentFor(sheet, environment)).cells.find(({ box }) => u >= box.x && v >= box.y && u <= box.x + box.width && v <= box.y + box.height);
+  const found = tableLayout(table, environmentOf(table, sheet, environment)).cells.find(({ box }) => u >= box.x && v >= box.y && u <= box.x + box.width && v <= box.y + box.height);
   return found && { row: found.row, column: found.column };
 }
 

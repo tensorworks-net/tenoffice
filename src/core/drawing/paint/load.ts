@@ -7,6 +7,7 @@ import type { Media, OfficeDocument } from '../../document/document.ts';
 import type { SetEquations } from '../../math/in-text.ts';
 import type { Scene } from '../../paint/scene.ts';
 import { loadPresets, type Presets } from '../geometry/presets.ts';
+import { drawnShapes } from '../diagram-shapes.ts';
 import type { DiagramFrame, Shape } from '../model.ts';
 import type { DrawingEnvironment } from './environment.ts';
 
@@ -72,9 +73,12 @@ function needsOf(value: unknown): number {
   return needs;
 }
 
-function ownNeeds({ type, preset, shapes }: Readonly<Record<string, unknown>>): number {
+const isDiagram = (value: object): value is DiagramFrame => 'type' in value && value.type === 'diagram';
+
+function ownNeeds(value: Readonly<Record<string, unknown>>): number {
+  const { type, preset } = value;
   if (type === 'chart') return CHARTS;
   if (type === 'math') return EQUATIONS;
-  if (type === 'diagram') return Array.isArray(shapes) && shapes.length ? 0 : DIAGRAMS | SHAPES;
+  if (isDiagram(value)) return drawnShapes(value) ? 0 : DIAGRAMS | SHAPES;
   return typeof preset === 'string' && !PLAIN.has(preset) ? SHAPES : 0;
 }

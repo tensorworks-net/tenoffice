@@ -51,7 +51,17 @@ function paintItem(painter: Painter, item: Item): void {
 
 // ---- paths ----
 
+const LARGE = 1 << 16;                     // pixels: to work out so many takes longer than to keep them
+const isLarge = ({ context }: Painter, { width, height }: Rect): boolean => width * height * scaleOf(matrixOf(context)) ** 2 >= LARGE;
+
 function drawPath(painter: Painter, item: PathItem): void {
+  const area = itemBounds(item);
+  if (!item.fill || item.fill.type === 'solid' || !isLarge(painter, area)) return drawPathItself(painter, item);
+  const layer = layerOf(painter, { of: item, shown: [item], area }, (inner) => drawPathItself(inner, item));
+  if (layer) composite(painter.context, layer);
+}
+
+function drawPathItself(painter: Painter, item: PathItem): void {
   const { context } = painter;
   const { path, fill, stroke, rule } = painter.crisp ? crisp(item, matrixOf(context)) : item;
   trace(context, path);
@@ -74,7 +84,6 @@ function drawPath(painter: Painter, item: PathItem): void {
 // ---- pictures ----
 
 const WHOLE: Rect = { x: 0, y: 0, width: 1, height: 1 };
-const LARGE = 1 << 16;                     // pixels: scaling so many takes longer than keeping them
 
 function drawImage(painter: Painter, item: ImageItem): void {
   const { context } = painter, { bounds, crop = WHOLE, opacity = 1, filters = [] } = item, image = painter.images?.get(item.image);
@@ -96,7 +105,7 @@ function drawImage(painter: Painter, item: ImageItem): void {
     context.imageSmoothingQuality = 'high';
     context.drawImage(source, visible.x * width, visible.y * height, visible.width * width, visible.height * height, area.x, area.y, area.width, area.height);
   };
-  if (source && area.width * area.height * scaleOf(matrixOf(context)) ** 2 < LARGE) draw(inside);
+  if (source && !isLarge(inside, area)) draw(inside);
   else {
     const layer = layerOf(inside, { of: source ?? image, as: item.smooth === false ? 'pixels' : '', shown: image.scene ?? [], area }, draw);
     if (layer) composite(context, layer);

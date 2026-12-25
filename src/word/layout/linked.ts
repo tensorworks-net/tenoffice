@@ -15,7 +15,8 @@ export type LinkedBoxes = ReadonlyMap<NonNullable<Shape['textFlow']>, readonly L
 
 export function linkedBoxes({ body, headers }: WordDocument): LinkedBoxes {
   const result = new Map<NonNullable<Shape['textFlow']>, readonly LinkedBox[]>();
-  const texts: (readonly [Path, RichText])[] = [[['body'], body], ...Object.entries(headers).map(([id, text]) => [['headers', id], text] as const)];
+  const inHeaders = Object.entries(headers).map(([id, text]) => [['headers', id], text] as const);
+  const texts: readonly (readonly [Path, RichText])[] = [[['body'], body], ...inHeaders];
   for (const [root, text] of texts) {
     // Copies of boxes have the same names. They come in the order of the text, so those of one copy are found together.
     const found = new Map<string, LinkedBox[][]>();

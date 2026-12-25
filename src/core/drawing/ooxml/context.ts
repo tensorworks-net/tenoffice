@@ -78,11 +78,12 @@ const DIRECTORIES: readonly (readonly [type: RegExp, directory: string])[] = [
   [/^application\/vnd\.(ms-|openxmlformats-officedocument\.(spreadsheetml|wordprocessingml|presentationml)).*(sheet|document|presentation|excel|word|powerpoint|package|main)/, 'embeddings'],
   [/oleObject|^application\/(vnd\.ms-office|octet-stream)/, 'embeddings'],
   [/^application\/inkml/, 'ink'],
+  [/^application\/x-fontdata/, 'fonts'],
 ];
 const EXTENSIONS: Readonly<Record<string, string>> = {
   'image/jpeg': 'jpeg', 'image/svg+xml': 'svg', 'image/x-emf': 'emf', 'image/emf': 'emf', 'image/x-wmf': 'wmf', 'image/wmf': 'wmf', 'image/tiff': 'tiff',
   'image/vnd.ms-photo': 'wdp', 'audio/mpeg': 'mp3', 'audio/x-wav': 'wav', 'audio/wav': 'wav', 'audio/mp4': 'm4a', 'video/quicktime': 'mov',
-  'video/x-ms-wmv': 'wmv', 'video/x-msvideo': 'avi', 'application/inkml+xml': 'xml',
+  'video/x-ms-wmv': 'wmv', 'video/x-msvideo': 'avi', 'application/inkml+xml': 'xml', 'application/x-fontdata': 'fntdata',
 };
 
 // Puts a document's media into a package, each when something first refers to it, under `root` ('/ppt').
@@ -114,7 +115,7 @@ export class MediaWriter {
     const { name: was = '' } = medium; // in a file of the same application it goes where it was
     const directory = was.startsWith(`${this.#root}/`) ? was.slice(0, was.lastIndexOf('/')) : `${this.#root}/${DIRECTORIES.find(([type]) => type.test(medium.type))?.[1] ?? 'media'}`;
     const extension = EXTENSIONS[medium.type] ?? /\.(\w{1,5})$/.exec(id)?.[1] ?? /^\w+\/(?:x-)?(\w{1,5})$/.exec(medium.type)?.[1] ?? 'bin';
-    let name = /^[\w.() -]+\.\w{1,5}$/.test(id) ? id : `image1.${extension}`;
+    let name = /^[\w.() -]+\.\w{1,7}$/.test(id) ? id : `image1.${extension}`;
     const [, stem = 'image', ending = `.${extension}`] = /^(.*?)\d*(\.\w+)$/.exec(name) ?? [];
     for (let i = 2; this.#package.has(`${directory}/${name}`); i++) name = `${stem || 'image'}${i}${ending}`;
     const part = `${directory}/${name}`;

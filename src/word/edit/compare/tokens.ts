@@ -6,7 +6,11 @@ import type { CharacterProps } from '../../../core/text/properties.ts';
 import { sectionOf, type FieldStart, type Table } from '../../model.ts';
 import { isNested } from '../check.ts';
 
-export interface Run { readonly text: string; readonly props: CharacterProps }
+export interface Run {
+  readonly text: string;
+  readonly props: CharacterProps;
+  readonly places?: readonly Embed[];      // right before it
+}
 
 export interface Token {
   readonly key: number;
@@ -15,7 +19,7 @@ export interface Token {
   readonly inline?: { readonly embed: Embed; readonly props: CharacterProps };
   readonly mark?: Paragraph;               // the end of this paragraph
   readonly block?: Embed;                  // a table, or an end of a content control around paragraphs
-  readonly places: readonly Embed[];       // bookmarks, comments and the like right before it, which are not compared
+  readonly places: readonly Embed[];       // bookmarks, comments and the like right before it, which are not compared; those of text are with the runs
 }
 
 export interface Tokens {
@@ -57,47 +61,50 @@ export class Tokenizer {
   #read({ blocks }: RichText): Tokens {
     const all: Token[] = [], stretches: { key: number; from: number; to: number; weight: number }[] = [];
     let places: Embed[] = [];
-    const add = (token: Omit<Token, 'places'>): void => {
-      all.push({ ...token, places });
+    const taken = (): readonly Embed[] => {
+      const result = places;
       places = [];
+      return result;
     };
     for (const block of blocks) {
       const from = all.length;
-      if (isParagraph(block)) this.#paragraph(block, add, (place) => places.push(place));
+      if (isParagraph(block)) this.#paragraph(block, (token) => all.push(token), (place) => places.push(place), taken);
       else if (isPlace(block)) places.push(block);
-      else add({ key: this.number(blockKey(block, this)), weight: block.type === 'table' ? 100 : 20, block });
+      else all.push({ key: this.number(blockKey(block, this)), weight: block.type === 'table' ? 100 : 20, block, places: taken() });
       const its = all.slice(from);
       if (its.length) stretches.push({ key: this.number(`\0${its.map(({ key }) => key).join()}`), from, to: all.length, weight: its.reduce((sum, { weight }) => sum + weight, 0) });
     }
     return { all, blocks: stretches, last: places };
   }
 
-  #paragraph(paragraph: Paragraph, add: (token: Omit<Token, 'places'>) => void, place: (embed: Embed) => void): void {
-    let runs: { text: string; props: CharacterProps }[] = [];
+  #paragraph(paragraph: Paragraph, add: (token: Token) => void, place: (embed: Embed) => void, taken: () => readonly Embed[]): void {
+    let runs: Run[] = [];
     const flush = (): void => {
       let run = 0, into = 0;
       for (const [text] of runs.map((one) => one.text).join('').matchAll(this.#split)) {
         const its: Run[] = [];
         for (let left = text.length; left; ) {
-          const { text: all, props } = runs[run]!, length = Math.min(left, all.length - into);
-          if (length) its.push({ text: all.slice(into, into + length), props });
+          const { text: all, props, places } = runs[run]!, length = Math.min(left, all.length - into);
+          if (length) its.push({ text: all.slice(into, into + length), props, ...(places && !into && { places }) });
           [left, into] = [left - length, into + length];
           if (into === all.length) [run, into] = [run + 1, 0];
         }
-        add({ key: this.number(text), weight: isWord.test(text) ? text.length : 0, runs: its });
+        add({ key: this.number(text), weight: isWord.test(text) ? text.length : 0, runs: its, places: [] });
       }
       runs = [];
     };
     for (const { text, embed, props } of paragraph.content) {
-      if (text !== undefined) runs.push({ text, props });
+      if (text !== undefined) {
+        const places = taken();
+        if (text) runs.push({ text, props, ...(places.length && { places }) });
+      } else if (isPlace(embed!)) place(embed!);
       else {
         flush();
-        if (isPlace(embed!)) place(embed!);
-        else add({ key: this.number(embedKey(embed!)), weight: isMarker(embed!) ? 1 : 8, inline: { embed: embed!, props } });
+        add({ key: this.number(embedKey(embed!)), weight: isMarker(embed!) ? 1 : 8, inline: { embed: embed!, props }, places: taken() });
       }
     }
     flush();
-    add({ key: this.number(sectionOf(paragraph.props) ? '\0section' : '\n'), weight: 1, mark: paragraph });
+    add({ key: this.number(sectionOf(paragraph.props) ? '\0section' : '\n'), weight: 1, mark: paragraph, places: taken() });
   }
 }
 

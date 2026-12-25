@@ -10,10 +10,10 @@ export type Template =
   | { readonly kind: 'fraction'; readonly form?: 'skewed' | 'linear' }
   | { readonly kind: 'script'; readonly before?: boolean }
   | { readonly kind: 'bar'; readonly below?: boolean; readonly double?: boolean }
-  | { readonly kind: 'arrow'; readonly sign: string; readonly below?: boolean }                 // below: what is written there comes first
-  | { readonly kind: 'operator'; readonly sign?: string; readonly stacked?: boolean } // absent: it is among the parts
+  | { readonly kind: 'arrow'; readonly sign: string; readonly below?: boolean } // below: what is written there comes first
+  | { readonly kind: 'operator'; readonly sign?: string; readonly stacked?: boolean } // no sign: it is among the parts
   | { readonly kind: 'group'; readonly sign: string; readonly below?: boolean }
-  | { readonly kind: 'accent'; readonly mark: string; readonly below?: string }       // below: the sign it is there
+  | { readonly kind: 'accent'; readonly mark: string; readonly below?: string } // below: the sign it is there
   | { readonly kind: 'strike' | 'box'; readonly variation: number };
 
 const FENCES = ['⟨⟩', '()', '{}', '[]', '||', '‖‖', '⌊⌋', '⌈⌉'] as const;
@@ -21,7 +21,7 @@ const fence = (pair: string, left: boolean, right: boolean): Template => ({ kind
 const INTEGRALS = ['∫', '∫', '∬', '∭'], CONTOURS = ['∮', '∮', '∯', '∰'];
 const OPERATORS = ['∑', '∏', '∐', '⋃', '⋂'] as const;
 
-// Version 3 has a selector for each form.
+// Versions 2 and 3 have a selector for each form.
 function oldTemplate(selector: number, variation: number): Template | undefined {
   if (selector <= 7) return fence(FENCES[selector]!, variation !== 2, variation !== 1);
   const operator = selector >= 29 && selector <= 38 ? OPERATORS[(selector - 29) >> 1] : undefined;
@@ -117,7 +117,7 @@ type Look = Pick<MathRun, 'style' | 'normal'>;
 
 // How the styles look, unless the user has changed them. Letters of mathematics are italic if nothing is said.
 export const FACES: Readonly<Record<number, Look>> = { 1: { normal: true }, 2: { style: 'plain' }, 5: { style: 'plain' }, 6: { style: 'plain' }, 7: { style: 'bold' }, 8: { style: 'plain' }, 12: { normal: true } };
-export const FUNCTION_FACE = 2, EXPANDING_FACE = 22;
+export const FUNCTION_FACE = 2;
 
 export const lookOfFont = (bold: boolean, italic: boolean): LetterStyle => (bold ? (italic ? 'boldItalic' : 'bold') : italic ? 'italic' : 'plain');
 

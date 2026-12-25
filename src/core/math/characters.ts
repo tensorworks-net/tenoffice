@@ -76,6 +76,13 @@ export const hasLetterForms = (character: string): boolean => letters().forms.ge
 // What the keys of a keyboard stand for in a formula.
 export const TYPED: Readonly<Record<string, string>> = { '-': '−', '*': '∗', "'": '′' };
 
+// Accents that stand by themselves, which some programs write, as the marks that go over a letter.
+const MARKS: Readonly<Record<string, string>> = {
+  '^': '\u0302', 'ˆ': '\u0302', '~': '\u0303', '˜': '\u0303', '¯': '\u0305', '‾': '\u0305', 'ˉ': '\u0305', '˙': '\u0307', '¨': '\u0308', 'ˇ': '\u030c', '´': '\u0301', '`': '\u0300', '˘': '\u0306', '˚': '\u030a',
+  '→': '\u20d7', '←': '\u20d6', '↔': '\u20e1',
+};
+export const markOf = (accent: string): string => MARKS[accent] ?? accent;
+
 // ---- what characters are to each other ----
 
 export type CharacterClass = 'ordinary' | 'operator' | 'binary' | 'relation' | 'open' | 'close' | 'punctuation' | 'inner' | 'space';

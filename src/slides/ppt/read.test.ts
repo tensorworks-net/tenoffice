@@ -1,0 +1,140 @@
+// Presentations as PowerPoint 97 to 2003 left them. They are made by the writer, and then what it adds for PowerPoint 2007
+// and later is taken away: its records get a number that nobody knows.
+import { expect, test } from 'vitest';
+import type { Drawing, Shape, TableFrame } from '../../core/drawing/model.ts';
+import { bytes, concat, findRecord, isContainer, records, writeContainer, writeRecord, type OleRecord } from '../../core/ole/records.ts';
+import { readCfb, readStream, writeCfb } from '../../core/package/cfb.ts';
+import { paragraph, richText } from '../../core/text/text.ts';
+import { createPresentation } from '../create.ts';
+import type { Presentation, TimeNode } from '../model.ts';
+import { T } from './names.ts';
+import type { Objects } from './objects.ts';
+import { readOldAnimations } from './old-animation.ts';
+import { read } from './read.ts';
+import type { PageShapes } from './shapes.ts';
+import { write } from './write.ts';
+
+const MAIN = 'PowerPoint Document', HEADER = 8, UNKNOWN = 2999, METRO = 0x3a9, UNKNOWN_PROPERTY = 0x3b5, TABLES = new Set([0xf00b, 0xf121, 0xf122]);
+const LATER = new Set<number>(Object.entries(T).filter(([name]) => name.startsWith('RoundTrip')).map(([, type]) => type));
+
+// `arrangements` are those of the slides, with the kinds of their placeholders.
+type Arranged = readonly [geometry: number, ...kinds: number[]];
+function asOld(file: Uint8Array, arrangements: readonly Arranged[] = []): Uint8Array {
+  const storage = readCfb(file), main = readStream(storage, MAIN)!, view = new DataView(main.buffer, main.byteOffset, main.length);
+  let slide = 0;
+  const hide = (list: readonly OleRecord[]): void => {
+    for (const record of list) {
+      const start = record.data.byteOffset - main.byteOffset, arranged = record.type === T.Slide && arrangements[slide++];
+      if (arranged) main.set([arranged[0], 0, 0, 0, ...arranged.slice(1)], start + HEADER); // its first record is the SlideAtom
+      if (LATER.has(record.type)) view.setUint16(start - HEADER + 2, UNKNOWN, true);
+      else if (TABLES.has(record.type)) {
+        for (let i = 0; i < record.instance; i++) {
+          const number = view.getUint16(start + i * 6, true);
+          if ((number & 0x3fff) === METRO) view.setUint16(start + i * 6, (number & 0xc000) | UNKNOWN_PROPERTY, true);
+        }
+      } else if (isContainer(record)) hide(records(record));
+    }
+  };
+  hide(records(main));
+  return writeCfb({ entries: [...storage.entries].map(([name, content]) => [name, name === MAIN ? main : content] as const) });
+}
+
+const blank = createPresentation();
+const back = async (presentation: Presentation, arrangements?: readonly Arranged[]): Promise<Presentation> => read(asOld(await write(presentation), arrangements));
+const withShapes = (shapes: readonly Drawing[], changes: Partial<Presentation> = {}): Presentation => ({ ...blank, ...changes, slides: [{ ...blank.slides[0]!, shapes }] });
+
+test('a theme is made of the colors of the scheme and the fonts of the styles', async () => {
+  const [name = ''] = Object.keys(blank.themes), theme = blank.themes[name]!;
+  const colors = { ...theme.colors, dk1: { rgb: '101010' }, lt2: { rgb: 'EEEEDD' }, accent1: { rgb: '123456' }, hlink: { rgb: 'AA0000' } };
+  const found = await back({ ...blank, themes: { [name]: { ...theme, colors, major: { ...theme.major, latin: 'Georgia' }, minor: { ...theme.minor, latin: 'Verdana' } } } });
+  const [read] = Object.values(found.themes);
+  expect(read).toMatchObject({ colors: { dk1: { rgb: '101010' }, lt2: { rgb: 'EEEEDD' }, accent1: { rgb: '123456' }, hlink: { rgb: 'AA0000' } }, major: { latin: 'Georgia' }, minor: { latin: 'Verdana' } });
+});
+
+test('slides have one of the arrangements that there were before layouts', async () => {
+  const TITLE = 13, BODY = 14, CENTERED = 15, SUBTITLE = 16, OBJECT = 19, one = blank.slides[0]!;
+  const wanted: readonly (readonly [type: string, ...Arranged])[] = [['title', 0, CENTERED, SUBTITLE], ['tx', 1, TITLE, BODY], ['obj', 1, TITLE, OBJECT], ['txAndObj', 8, TITLE, BODY, OBJECT], ['blank', 16]];
+  const found = await back({ ...blank, slides: wanted.map(([type]) => ({ ...one, id: type })) }, wanted.map(([, ...arranged]) => arranged));
+  const layouts = found.slides.map(({ layout }) => found.layouts[layout]!);
+  expect(layouts.map(({ type }) => type)).toEqual(wanted.map(([type]) => type));
+  expect(layouts.map(({ shapes }) => shapes.flatMap(({ placeholder }) => (placeholder && !/date|footer|slideNumber/.test(placeholder.type) ? [placeholder.type] : [])))).toEqual([
+    ['centeredTitle', 'subtitle'], ['title', 'body'], ['title', 'object'], ['title', 'body', 'object'], [],
+  ]);
+});
+
+test('cells and lines that are marked as a table are one, with cells that are merged', async () => {
+  const cell = (text: string, more: object = {}) => ({ text: richText([paragraph([{ text, props: {} }])]), ...more });
+  const line = { fill: { type: 'solid', color: { rgb: 'FF0000' } }, width: 3 } as const;
+  const table: TableFrame = {
+    type: 'table', id: '5', frame: { x: 50, y: 60, width: 300, height: 80 }, table: {
+      columns: [{ id: '1', width: 100 }, { id: '2', width: 200 }], rows: [
+        { id: '1', height: 40, cells: [cell('wide', { columnSpan: 2, fill: { type: 'solid', color: { rgb: '00FF00' } } }), cell('', { mergedAcross: true })] },
+        { id: '2', height: 40, cells: [cell('a', { borders: { right: line } }), cell('b', { borders: { left: line } })] },
+      ],
+    },
+  };
+  const [found] = (await back(withShapes([table]))).slides[0]!.shapes;
+  expect(found).toMatchObject({ type: 'table', frame: table.frame, table: { columns: [{ width: 100 }, { width: 200 }], rows: [{ height: 40 }, { height: 40 }] } });
+  const rows = found?.type === 'table' ? found.table.rows : [];
+  expect(rows[0]!.cells[0]).toMatchObject({ columnSpan: 2, fill: { type: 'solid', color: { rgb: '00FF00' } } });
+  expect(rows[1]!.cells.map(({ text }) => text?.blocks.length)).toEqual([1, 1]);
+  expect(rows[1]!.cells[0]!.borders?.right).toMatchObject(line);
+});
+
+test('bullets that PowerPoint 2000 added: numbers and pictures', async () => {
+  const media = { 'dot.png': { type: 'image/png', data: Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10, 1, 2, 3]) } };
+  const numbered = { type: 'number', scheme: 'romanUcPeriod', start: 3 } as const, pictured = { type: 'picture', picture: 'dot.png' } as const;
+  const shape: Shape = {
+    type: 'shape', id: '2', geometry: { preset: 'rect' }, frame: { x: 10, y: 20, width: 200, height: 100 },
+    text: richText([paragraph([{ text: 'third', props: {} }], { bullet: numbered }), paragraph([{ text: 'dot', props: {} }], { bullet: pictured })]),
+  };
+  const found = await back(withShapes([shape], { media })), [read] = found.slides[0]!.shapes, blocks = read?.type === 'shape' ? read.text?.blocks ?? [] : [];
+  const [first, second] = blocks.map((block) => ('content' in block ? block.props.bullet : undefined));
+  expect(first).toMatchObject(numbered);
+  expect(second).toMatchObject({ type: 'picture' });
+  expect(found.media[second!.picture!]?.data).toEqual(media['dot.png'].data);
+});
+
+// ---- animations ----
+
+interface Old { readonly flags?: number; readonly order: number; readonly delay?: number; readonly build?: number; readonly effect: number; readonly direction?: number; readonly after?: number }
+const animated = ({ flags = 0, order, delay = 0, build = 1, effect, direction = 0, after = 0 }: Old): OleRecord => records(writeContainer(T.AnimationInfo, [
+  writeRecord(T.AnimationInfoAtom, concat([bytes('u4 u2 u2 u4 i4 i2 u2', 0xfe0000ff, flags, 0, 0, delay, order, 1), bytes('u1', build, effect, direction, after, 0, 0, 0, 0)]), { version: 1 }),
+]))[0]!;
+const AUTOMATIC = 4, FLY = 12, WIPE = 10, LEVELS = [0, 1, 0];
+const lines: Shape = { type: 'shape', id: 'lines', text: richText(LEVELS.map((level, i) => paragraph([{ text: `line ${i}`, props: {} }], { level }))) };
+const box: Shape = { type: 'shape', id: 'box' };
+
+function timingBy(found: ReadonlyMap<string, OleRecord>, ...shapes: readonly Shape[]) {
+  const nothing = new Map<never, never>(), clients = new Map([...found].map(([id, animation]) => [id, { text: [], animation }]));
+  const page: PageShapes = { shapes, ids: nothing, clients, props: nothing, texts: nothing }, objects: Objects = { links: nothing, embedded: nothing, media: nothing, sounds: nothing };
+  return readOldAnimations(page, objects);
+}
+const timingOf = (...all: readonly (readonly [Shape, Old])[]) => timingBy(new Map(all.map(([{ id }, old]) => [id, animated(old)])), ...all.map(([shape]) => shape));
+const clicksOf = (root: TimeNode | undefined): string[] => (root?.children?.[0]?.children ?? []).map(({ children = [] }) => children.flatMap(({ children: effects = [] }) => effects).map(
+  ({ nodeType, preset, children: [first] = [] }) => `${nodeType} ${preset?.id}/${preset?.subtype} ${first?.target?.shape}${first?.target?.paragraphs ? ` ${first.target.paragraphs.join('-')}` : ''}`).join(', '));
+
+test('shapes that come in as PowerPoint 97 says it: in their order, on clicks or by themselves', () => {
+  const timing = timingOf([box, { order: 2, effect: WIPE, direction: 1, flags: AUTOMATIC, delay: 1500 }], [{ ...box, id: 'first' }, { order: 1, effect: FLY, direction: 2 }]);
+  expect(clicksOf(timing?.root)).toEqual(['clickEffect 2/2 first, afterEffect 22/4 box']);
+  expect(timing?.root?.children?.[0]?.children?.[0]?.children?.[1]?.children?.[0]?.start).toEqual([{ delay: 1.5 }]);
+});
+
+test('text that comes in by paragraphs of a level, with those below them', () => {
+  expect(clicksOf(timingOf([lines, { order: 1, effect: FLY, build: 2 }])?.root)).toEqual(['clickEffect 2/8 lines 0-0, withEffect 2/8 lines 1-1', 'clickEffect 2/8 lines 2-2']);
+  expect(clicksOf(timingOf([lines, { order: 1, effect: FLY, build: 3 }])?.root)).toHaveLength(LEVELS.length);
+  expect(timingOf([lines, { order: 1, effect: FLY, build: 3 }])?.builds).toEqual([{ type: 'text', shape: 'lines', group: 0, by: 'p', level: 2 }]);
+});
+
+test('text of one paragraph that comes in by paragraphs follows its shape, which waits for its click', () => {
+  const BACKGROUND = 0x4000, one = { ...lines, text: richText('one line') };
+  const root = timingOf([box, { order: 1, effect: FLY }], [one, { order: 2, effect: FLY, build: 2, flags: BACKGROUND }])?.root;
+  expect(clicksOf(root)).toEqual(['clickEffect 2/8 box', 'clickEffect 2/8 lines, afterEffect 2/8 lines 0-0']);
+});
+
+test('what is left out of an animation: none, and records that are cut off, but not those of the oldest versions', () => {
+  expect(timingOf([box, { order: 1, effect: FLY, build: 0 }])).toBeUndefined();
+  const whole = findRecord(records(animated({ order: 1, effect: FLY })), T.AnimationInfoAtom)!.data;
+  const cut = (length: number): OleRecord => records(writeContainer(T.AnimationInfo, [writeRecord(T.AnimationInfoAtom, whole.subarray(0, length))]))[0]!;
+  expect([9, 24].map((length) => clicksOf(timingBy(new Map([['box', cut(length)]]), box)?.root))).toEqual([[], ['clickEffect 2/8 box']]);
+});

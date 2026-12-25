@@ -224,7 +224,7 @@ const indentIn = (reader: Reader): number | undefined => { const value = reader.
 
 export type Ruler = readonly PptParagraph[]; // by level
 
-export function readRuler(list: readonly OleRecord[], type: number = T.TextRuler): Ruler | undefined {
+function readRuler(list: readonly OleRecord[], type: number = T.TextRuler): Ruler | undefined {
   const record = list.find((candidate) => candidate.type === type), levels: PptParagraph[] = [];
   if (!record) return undefined;
   let common: ParagraphProps = {};

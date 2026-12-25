@@ -22,6 +22,8 @@ export interface OdfInput {
   readonly id: (element?: XmlElement) => string; // a new id for a drawing
   readonly text: (element: XmlElement, style: OdfStyle | undefined, input: OdfInput, lines?: OdfStyle) => ShapeText; // the paragraphs in a shape or cell; `lines`: a style for all of them (draw:text-style-name)
   readonly cells?: (formula: string) => readonly DataValue[] | undefined; // what cells of the workbook hold, for charts
+  readonly usualStyle?: OdfStyle | undefined; // of drawings that name none
+  readonly repeatsRoom?: boolean;            // paragraphs may say again the room that their list has for bullets
   readonly anchor?: (name: string) => string; // what a link to a name in the document leads to
   readonly embedded?: (object: XmlElement, input: OdfInput) => Drawing | undefined; // a <draw:object> in a frame that the application has a place for
 }

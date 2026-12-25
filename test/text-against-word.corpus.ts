@@ -88,8 +88,8 @@ async function check(path: string): Promise<Outcome[]> {
     const [width = 0] = found.widths, paragraph: LayoutParagraph = values.squeeze === 'no'
       ? { ...found.paragraph, compatibility: { ...found.paragraph.compatibility, shrinkSpaces: false } } : found.paragraph;
     const families = new Set(paragraph.inlines.flatMap(({ style }) =>
-      [style.font.latin, ...(/[^\u0000-\u024f\u2000-\u206f]/.test(before + after)
-      ? [style.font.eastAsian ?? '', style.font.complex ?? ''] : [])]).filter(Boolean));
+      // letters of East Asia are as wide as they are high in any font
+      [style.font.latin, ...(/[\u0590-\u0dff]/.test(before + after) ? [style.font.complex ?? ''] : [])]).filter(Boolean));
     if ([...families].some((family) => !same.has(family.toLowerCase()))) continue;
     const { lines } = layoutParagraph(paragraph, { fonts, width }), text = textOf(paragraph);
     const breaksIn = (wide: number): boolean =>

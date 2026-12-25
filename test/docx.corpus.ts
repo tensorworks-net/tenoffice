@@ -1,7 +1,8 @@
 // Reads every WordprocessingML file in the corpus, writes it and reads it again: `./dev node test/docx.corpus.ts [part of a
-// path] [--out <dir>] [--every <n>] [--from <format>]`. Says how many came back the same and shows the first difference of
-// the others. With --out the written files are kept, for test/docx.validate.py and LibreOffice to look at. With --from doc,
-// rtf, odt… files of that format are read and written as docx, which shows what a docx cannot hold of them.
+// path] [--out <dir>] [--part 0/5] [--from <format>]`. Says how many came back the same and shows the first difference of
+// each of the others. `--part 0/5` takes every fifth, 1/5 those after them. With --out the written files are kept, for
+// test/docx.validate.py and LibreOffice to look at. With --from doc, rtf, odt… files of that format are read and written
+// as docx, which shows what a docx cannot hold of them.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -14,12 +15,14 @@ import * as formats from '../src/word/docx/index.ts';
 import { corpus } from '../tools/documents.ts';
 import { LAB } from '../tools/corpus/source.ts';
 
-const { values: { out, every = '1', from }, positionals: [wanted = ''] } = parseArgs({ allowPositionals: true, options: { out: { type: 'string' }, every: { type: 'string' }, from: { type: 'string' } } });
+const { values: { out, part = '0/1', from }, positionals: [wanted = ''] } = parseArgs({ allowPositionals: true, options: { out: { type: 'string' }, part: { type: 'string' }, from: { type: 'string' } } });
+const [own, parts] = part.split('/').map(Number);
 const documents = (await corpus()).filter(({ format, path, copies = [] }) => (from ? format === from : format in formats) && [path, ...copies].some((name) => name.includes(wanted)))
-  .filter((_, index) => index % Number(every) === 0);
+  .filter((_, index) => index % parts! === own);
 if (out) mkdirSync(out, { recursive: true });
 
 const counts = { files: 0, same: 0, different: 0, refused: 0, crashed: 0, slow: 0, warnings: 0 };
+const differences: string[] = [];
 const problems = new Map<string, { count: number; example: string }>();
 const note = (problem: string, example: string): void => {
   const known = problems.get(problem);
@@ -58,7 +61,7 @@ for (const { path, format, sha256 } of documents) {
     if (equal(before, after)) counts.same++;
     else {
       counts.different++;
-      note(`differs at ${difference(before, after)}`, path);
+      differences.push(`${difference(before, after)}\n    ${path}`);
     }
   } catch (error) {
     if (error instanceof DocumentError) {
@@ -77,6 +80,7 @@ report();
 
 function report(): void {
   console.log(counts);
+  for (const difference of differences) console.log(`differs at ${difference}`);
   for (const [problem, { count, example }] of [...problems].sort((a, b) => b[1].count - a[1].count).slice(0, 60)) console.log(`${count} × ${problem}\n    ${example}`);
 }
 

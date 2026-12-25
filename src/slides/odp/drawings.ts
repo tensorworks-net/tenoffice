@@ -13,6 +13,7 @@ import { elements, type XmlElement } from '../../core/package/xml.ts';
 import { richText } from '../../core/text/text.ts';
 import type { ReadOptions } from '../../core/document/document.ts';
 import { readFormulaBox } from './formulas.ts';
+import { inkIn, type Ink } from './ink.ts';
 import { paragraphsIn, SlideTexts } from './texts.ts';
 
 // What all pages share.
@@ -23,6 +24,7 @@ export interface Book {
   readonly anchor: (name: string) => string; // the id of the slide with a name
   readonly count: number;                  // slides
   readonly defaultText: ListStyle;
+  readonly repeatsRoom: boolean;
 }
 
 // What a placeholder takes its look from, the nearest first, and the formatting of its text, the weakest first.
@@ -35,6 +37,7 @@ const NOTHING: Behind = { drawings: [], styles: [] };
 export class PageReader {
   readonly input: OdfInput;
   readonly texts: SlideTexts;
+  ink: Ink = 'tx1';                         // on the page's background
   readonly ids = new Map<string, string>(); // of the file → ours
   readonly paragraphs = new Map<string, { readonly shape: string; readonly paragraph: number }>();
   readonly #book: Book;
@@ -45,9 +48,9 @@ export class PageReader {
 
   // `name`: of the page, which text may show.
   constructor(book: Book, styles: OdfStyles, name = '') {
-    const { file, media, warn, anchor } = book;
+    const { file, media, warn, anchor, repeatsRoom } = book;
     this.#book = book;
-    this.input = { file, styles, media, warn, anchor, id: (element) => this.#id(element), text: (element, style, input, lines) => this.#text(element, style, input, lines), embedded: readFormulaBox };
+    this.input = { file, styles, media, warn, anchor, repeatsRoom, usualStyle: styles.find('graphic', 'standard'), id: (element) => this.#id(element), text: (element, style, input, lines) => this.#text(element, style, input, lines), embedded: readFormulaBox };
     this.texts = new SlideTexts(this.input);
     this.#shown = { 'text:page-count': String(book.count), 'loext:page-name': name, 'text:page-name': name };
   }
@@ -101,7 +104,7 @@ export class PageReader {
   #text(element: XmlElement, style: OdfStyle | undefined, input: OdfInput, lines: OdfStyle | undefined): ShapeText {
     if (input !== this.input) return readShapeText(element, style, input, lines);
     const { defaultText } = this.#book, below = style?.family === 'table-cell' ? [defaultText] : this.#below ?? [defaultText], own = this.#fields;
-    return this.texts.read(element, style, below, { lines, fields: (field) => own?.(field) ?? this.#shown[field.name] });
+    return this.texts.read(element, style, below, { lines, ink: inkIn(style, input.styles) ?? this.ink, fields: (field) => own?.(field) ?? this.#shown[field.name] });
   }
 }
 
@@ -118,8 +121,9 @@ const LOOK = { fill: NONE, line: { fill: NONE }, effects: {}, geometry: { preset
 // Of what is inherited, that which does not hold is taken back.
 function relativeTo<D extends Drawing>(drawing: D, drawings: readonly Drawing[]): D {
   const from = drawings.filter((one) => one.type === 'shape'), own = { ...drawing } as Record<string, unknown>;
-  if (!from.length) return drawing;
-  const behind = drawings.find(({ frame }) => frame)?.frame;
+  const behind = drawings.find(({ frame }) => frame)?.frame, isTitle = drawing.placeholder?.type === 'title' && drawing.type === 'shape' && !behind;
+  if (isTitle) own['body'] = { anchor: 'top', ...drawing.body }; // else it stands in the middle
+  if (!from.length) return own as unknown as D;
   if (drawing.frame && behind && isSamePlace(drawing.frame, behind)) delete own['frame'];
   if (drawing.type !== 'shape' && drawing.type !== 'picture') return own as unknown as D;
   for (const key of ['fill', 'line', 'effects', 'geometry'] as const) {
@@ -127,7 +131,7 @@ function relativeTo<D extends Drawing>(drawing: D, drawings: readonly Drawing[])
     if (equal(here, there)) delete own[key];
     else own[key] = here;
   }
-  if (drawing.type === 'shape') own['body'] = relativeBody(drawing.body, Object.assign({}, ...from.map(({ body }) => body).reverse()) as TextBody);
+  if (drawing.type === 'shape' && !isTitle) own['body'] = relativeBody(drawing.body, Object.assign({}, ...from.map(({ body }) => body).reverse()) as TextBody);
   return own as unknown as D;
 }
 

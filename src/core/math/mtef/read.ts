@@ -164,8 +164,11 @@ class Converter {
         return [below.length ? { type: 'limit', position: 'below', base: [arrow], limit: below } : arrow];
       }
       case 'operator': {
-        const { sign = plainText(parts.at(-1) ?? []), stacked } = template, limits = { ...(second.length && { sub: second }), ...(third.length && { sup: third }) };
-        if (Array.from(sign).length !== 1) return stacked ? [this.#limit(parts.at(-1)!, second, third), ...main] : [{ type: 'script', base: parts.at(-1)!, ...limits }, ...main];
+        const own = parts.at(-1) ?? [], { sign = plainText(own), stacked } = template, limits = { ...(second.length && { sub: second }), ...(third.length && { sup: third }) };
+        if (Array.from(sign).length !== 1) {
+          if (!limits.sub && !limits.sup) return [...own, ...main];
+          return [stacked ? this.#limit(own, second, third) : { type: 'script', base: own, ...limits }, ...main];
+        }
         return [{ type: 'nary', operator: sign, limits: stacked ? 'stacked' : 'beside', ...(!limits.sub && { hideSub: true }), ...(!limits.sup && { hideSup: true }), sub: [], sup: [], ...limits, base: main }];
       }
       case 'limit': return [this.#limit(main, second, third)];

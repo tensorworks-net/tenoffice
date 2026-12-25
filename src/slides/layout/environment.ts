@@ -24,14 +24,15 @@ const environments = new Memory<DrawingEnvironment>();
 
 // `number` is the slide's, for the drawings that show it.
 export function environmentFor(sheet: Sheet, environment: SlideEnvironment, number?: number): DrawingEnvironment {
-  const { presentation: { defaultText, tableStyles, media }, layout, master, notesMaster, theme, colorMap, slide } = sheet;
+  const { presentation: { defaultText, tableStyles, media, lineHeight, paragraphSpace }, layout, master, notesMaster, theme, colorMap, slide } = sheet;
   const background = backgroundOf(sheet), { width, height } = sizeOfSheet(sheet);
-  const keys = [layout, master, theme, colorMap, background, defaultText, tableStyles, media, width, height, slide === undefined, environment, number];
+  const keys = [layout, master, theme, colorMap, background, defaultText, tableStyles, media, lineHeight, paragraphSpace, width, height, slide === undefined, environment, number];
   return environments.get([notesMaster ?? layout ?? master ?? theme, ...keys], () => {
     const { fonts, now } = environment, fill = background && backgroundFill(background, theme);
     const own: DrawingEnvironment = {
       fonts, theme, colors: { theme: theme.colors, map: colorMap }, images: environment.images ?? ((id) => sizeOf(media[id])),
       ...paintingWith(environment, media, { transparentCharts: true }),
+      ...(lineHeight && { lineHeight }), ...(paragraphSpace && { paragraphSpace }),
       ...(fill && { background: { fill, box: { x: 0, y: 0, width, height } } }),
       tableStyle: (id) => tableStyles[id],
       paragraphs: (text, { drawing, defaults, box, width, colors }) => shapeParagraphs(text, {

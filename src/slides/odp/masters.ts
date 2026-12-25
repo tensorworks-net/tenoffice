@@ -6,7 +6,7 @@ import { cascadeCharacter } from '../../core/drawing/paint/paragraphs.ts';
 import { OFFICE_THEME } from '../../core/drawing/office-theme.ts';
 import type { ColorMap, Theme } from '../../core/drawing/theme.ts';
 import { fillOf, graphicOf } from '../../core/odf/look.ts';
-import { linesOf, styleOf } from '../../core/odf/shapes.ts';
+import { linesOf, styleOf, withInsets } from '../../core/odf/shapes.ts';
 import type { OdfStyle, OdfStyles } from '../../core/odf/styles.ts';
 import { bodyOf } from '../../core/odf/text.ts';
 import { readTheme } from '../../core/odf/theme.ts';
@@ -17,6 +17,7 @@ import type { Background, Layout, Master, NotesMaster } from '../model.ts';
 import { arrange, closest, isEdge, KINDS, signature, STANDARD, type Edge, type Ground } from './arrangements.ts';
 import { drawingsOf, PageReader, relativeBody, type Behind, type Book } from './drawings.ts';
 import { edgeIn, inMaster, pageLook, type Patterns } from './footers.ts';
+import { inkIn, inkOn, type Ink } from './ink.ts';
 import { relative } from './texts.ts';
 
 export const COLOR_MAP: ColorMap = Object.fromEntries([['bg1', 'lt1'], ['tx1', 'dk1'], ['bg2', 'lt2'], ['tx2', 'dk2'], ...['accent1', 'accent2', 'accent3', 'accent4', 'accent5', 'accent6', 'hlink', 'folHlink'].map((slot) => [slot, slot])]);
@@ -27,6 +28,7 @@ export interface MasterPage {
   readonly element: XmlElement;
   readonly master: Mutable<Master>;
   readonly ground: Ground;
+  readonly ink: Ink;
   readonly patterns: Patterns;
   readonly layouts: Map<string, string>;   // by what tells them apart: their ids
 }
@@ -87,9 +89,10 @@ export class Masters {
   #read(element: XmlElement, id: string): MasterPage {
     const { attributes } = element, name = attributes['style:name'] ?? '', reader = new PageReader(this.#book, this.#styles), styles = this.#styles, { texts } = reader, { defaultText } = this.#book;
     const named = (what: string): OdfStyle | undefined => styles.find('presentation', `${name}-${what}`), elements = drawingsOf(element), holds = (kind: string): XmlElement | undefined => elements.find((one) => one.attributes['presentation:class'] === kind);
+    const ink = (reader.ink = inkOn(pageLook(element, styles).look, styles) ?? inkIn(named('background'), styles) ?? 'tx1');
     const styleFor = (what: string, holder: XmlElement | undefined): ListStyle => {
-      const style = named(what) ?? (holder && styleOf(holder, reader.input)), own = relative(texts.full(style), []) ?? { levels: [] };
-      return named(what) || !holder ? own : { levels: levelsOf(texts.read(child(holder, 'draw:text-box') ?? holder, style, []).text, own) };
+      const style = named(what) ?? (holder && styleOf(holder, reader.input)), own = relative(texts.full(style, { ink }), []) ?? { levels: [] };
+      return named(what) || !holder ? own : { levels: levelsOf(texts.read(child(holder, 'draw:text-box') ?? holder, style, [], { ink }).text, own) };
     };
     const titleStyle = styleFor('title', holds('title')), bodyStyle = styleFor('outline1', holds('outline'));
     const shapes: Drawing[] = [], edges = new Map<Edge, { element: XmlElement; drawing: Drawing }>();
@@ -108,16 +111,16 @@ export class Masters {
       if (edge && !edges.has(edge)) edges.set(edge, { element: one, drawing });
     }
     const body = shapes.find((shape) => shape.placeholder?.type === 'body'), title = shapes.find((shape) => shape.placeholder?.type === 'title'), subtitle = named('subtitle');
-    const listStyle = subtitle && relative(texts.full(subtitle), [bodyStyle, body?.type === 'shape' ? body.listStyle : undefined]);
+    const listStyle = subtitle && relative(texts.full(subtitle, { ink }), [bodyStyle, body?.type === 'shape' ? body.listStyle : undefined]);
     const ground: Ground = {
       id, title: title?.frame, contents: body?.frame, edges: [...edges.keys()],
-      looks: subtitle ? { subtitle: { ...(listStyle && { listStyle }), body: relativeBody(bodyOf(subtitle, reader.input), (body?.type === 'shape' && body.body) || {}) } } : {},
+      looks: subtitle ? { subtitle: { ...(listStyle && { listStyle }), body: relativeBody(withInsets(bodyOf(subtitle, reader.input)), (body?.type === 'shape' && body.body) || {}) } } : {},
     };
     const background = this.background(element, named('background'), styles, reader);
     const master: Mutable<Master> = {
       name: attributes['style:display-name'] ?? decodeName(name), theme: this.#theme(element, titleStyle, bodyStyle), colorMap: COLOR_MAP, layouts: [], ...(background && { background }), shapes: reader.joined(shapes), titleStyle, bodyStyle,
     };
-    return { id, element, master, ground, patterns: this.#patterns(edges, reader), layouts: new Map() };
+    return { id, element, master, ground, ink, patterns: this.#patterns(edges, reader), layouts: new Map() };
   }
 
   // Its own, or that of the common style for the backgrounds of a master.
@@ -145,12 +148,12 @@ export class Masters {
   }
 
   // Many pages say the same.
-  #patterns(shapes: Patterns['shapes'], { texts, input }: PageReader): Patterns {
+  #patterns(shapes: Patterns['shapes'], { texts, input, ink }: PageReader): Patterns {
     const known = new Map<string, RichText>(), { defaultText } = this.#book;
     return { shapes, text: (edge, fields) => {
       const { element, drawing } = shapes.get(edge)!, key = `${edge} ${JSON.stringify(['header', 'footer', 'date-time'].map((what) => fields({ name: `presentation:${what}`, attributes: {}, children: [] })))}`;
       let found = known.get(key);
-      if (!found) known.set(key, (found = texts.read(child(element, 'draw:text-box') ?? element, styleOf(element, input), [defaultText, drawing.type === 'shape' ? drawing.listStyle : undefined], { lines: linesOf(element, input), fields }).text));
+      if (!found) known.set(key, (found = texts.read(child(element, 'draw:text-box') ?? element, styleOf(element, input), [defaultText, drawing.type === 'shape' ? drawing.listStyle : undefined], { lines: linesOf(element, input), ink, fields }).text));
       return found;
     } };
   }

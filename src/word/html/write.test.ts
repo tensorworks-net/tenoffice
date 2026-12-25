@@ -1,9 +1,10 @@
 import { expect, test } from 'vitest';
 import { fixedFonts } from '../../core/fonts/fixed-fonts.ts';
 import type { ParagraphProps } from '../../core/text/properties.ts';
-import { isParagraph, type Inline, type Paragraph } from '../../core/text/text.ts';
+import { isParagraph, type Embed, type Inline, type Paragraph } from '../../core/text/text.ts';
 import { createDocument } from '../create.ts';
 import type { Table, WordDocument } from '../model.ts';
+import { resolveParagraph } from '../resolve/index.ts';
 import { read } from './read.ts';
 import { write, writeFragment } from './write.ts';
 
@@ -99,4 +100,22 @@ test('what cannot be written is told', async () => {
   const messages: string[] = [];
   await write({ ...documentOf(paragraph('a')), headers: { h: { blocks: [paragraph('top')] } } }, { onWarning: ({ message }) => messages.push(message) });
   expect(messages.join()).toMatch(/[Hh]eaders/);
+});
+
+test('items that are further in than others take their signs with them, and what follows is in its place', () => {
+  const list = (props: ParagraphProps, level = 0): ParagraphProps => ({ list: { id: '1', level }, ...props }), item = (text: string, indentStart: number, level = 0): Paragraph => paragraph(text, list({ indentStart, indentFirst: -18 }, level));
+  const levels = [0, 1].map(() => ({ start: 1, format: 'bullet', text: '•' })), document: WordDocument = { ...documentOf(item('a', 36), item('b', 18), item('c', 54, 1), paragraph('d', { indentStart: 18 })), listDefinitions: { a: { type: 'hybrid', levels } }, lists: { 1: { definition: 'a' } } };
+  const text = writeFragment(document);
+  expect(text).toMatch(/<ul style="[^"]*padding-left:36pt[^>]*><li[^>]*>a<\/li><li[^>]*margin-left:-18pt[^>]*>/);
+  expect(text).toMatch(/<ul style="[^"]*padding-left:36pt[^>]*><li[^>]*>c<\/li><\/ul><p style="[^"]*margin:0 0 8pt"/);
+  const result = read(text), starts = result.body.blocks.filter(isParagraph).map(({ props }) => resolveParagraph(result, props).props.indentStart);
+  expect(starts).toEqual([36, 18, 54, 18]);
+});
+
+test('a drawing that is a line across the page', async () => {
+  const rule = (more: object, frame: object): Paragraph => paragraph([{ props: {}, embed: { type: 'drawing', rule: { align: 'center', ...more }, drawing: { type: 'shape', id: '1', frame: { x: 0, y: 0, ...frame }, fill: { type: 'solid', color: { rgb: '112233' } } } } as Embed }]);
+  const [all, half] = (await page(documentOf(rule({}, { width: 0, height: 2 }), rule({ percent: 0.5 }, { width: 0, height: 1 })))).match(/<hr[^>]*>/g)!;
+  expect(all).toMatch(/border-top: ?2pt solid #112233/);
+  expect(all).not.toContain('width');
+  expect(half).toMatch(/width: ?50%.*margin-right: ?auto.*margin-left: ?auto/);
 });

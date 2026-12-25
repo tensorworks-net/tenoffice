@@ -23,6 +23,7 @@ test('characters of symbol fonts are in a range of their own', () => {
 test('glyphs are in the order that Apple gave them, but in some fonts', () => {
   expect(glyphText('\u0024\u0044\u0003\u006c\u00b2\u00e4\u1000', 'Arial', fixedFonts())).toBe('Aa ä–Š ');
   expect(glyphText('\u0024\u0003', 'Calibri', fixedFonts())).toBe('  ');
+  expect(glyphText(String.fromCharCode(4666, 3495, 1747, 1753, 5000), 'Cambria Math', fixedFonts())).toBe('(√⎧⎭ ');
 });
 
 test('a font that is here tells itself what its glyphs are', () => {

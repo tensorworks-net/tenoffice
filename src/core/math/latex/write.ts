@@ -1,6 +1,6 @@
 // An equation in LaTeX, with what amsmath and amssymb add to it. All of the structure is there; how wide things are, and the
 // colors, are not.
-import { BRACKETS, classOf, plainLetter } from '../characters.ts';
+import { BRACKETS, classOf, markOf, plainLetter } from '../characters.ts';
 import { isHiddenPart, isStructure, type Equation, type LetterScript, type LetterStyle, type MathNode, type MathRun, type Matrix, type Row, type Structure } from '../model.ts';
 import { accentName, nameOf } from '../linear/symbols.ts';
 import { ARROWS, ENVIRONMENTS, FUNCTION_COMMANDS, LETTERS, OVER_AND_UNDER, SPACE_COMMANDS } from './tables.ts';
@@ -128,7 +128,7 @@ function structure(one: Structure): string {
     case 'matrix': return matrixText(one, 'matrix');
     case 'array': return `\\begin{aligned}${one.rows.map(row).join(' \\\\ ')}\\end{aligned}`;
     case 'accent': {
-      const { mark = '\u0302' } = one, name = accentName(mark), isWide = !isSingle(one.base);
+      const mark = markOf(one.mark ?? '\u0302'), name = accentName(mark), isWide = !isSingle(one.base);
       if (!name) return `\\overset{${mark.replace(/^\p{M}/u, '\u25cc$&')}}${braced(one.base)}`;
       return `\\${isWide && (name === 'hat' || name === 'tilde') ? `wide${name}` : isWide && name === 'vec' ? 'overrightarrow' : isWide && name === 'bar' ? 'overline' : name}${braced(one.base)}`;
     }

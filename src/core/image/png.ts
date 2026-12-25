@@ -7,7 +7,7 @@ import { unzlib } from '../package/inflate.ts';
 import { isPng, SIGNATURE } from './png-header.ts';
 import { checkSize, createRaster, pixelsOf, type Raster } from './raster.ts';
 import { Reader } from './reader.ts';
-import { atOnce, inSlices, type Steps } from './slices.ts';
+import { atOnce, inSlices, nextSlice, type Steps } from './slices.ts';
 
 export { isPng };
 
@@ -30,12 +30,11 @@ export async function encodePngInSlices(raster: Raster): Promise<Uint8Array<Arra
   const compressed = new Response(readable).arrayBuffer(), writer = writable.getWriter();
   for (let at = 0; at < rows.length; at += PART) {
     await writer.write(rows.subarray(at, at + PART));
-    await inSlices(aStep());
+    await nextSlice();
   }
   await writer.close();
   return assemble(header, new Uint8Array(await compressed));
 }
-function* aStep(): Steps<void> { yield; }
 
 const assemble = (header: Uint8Array, compressed: Uint8Array): Uint8Array<ArrayBuffer> =>
   concat([SIGNATURE, chunk('IHDR', header), chunk('IDAT', compressed), chunk('IEND', new Uint8Array(0))]);

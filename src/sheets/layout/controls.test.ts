@@ -32,6 +32,23 @@ test('a linked cell knows better than the file, unless it is empty', () => {
   expect([linked(), linked(true), linked(false), linked(0), linked({ error: '#N/A' })]).toEqual([true, true, false, false, false]);
 });
 
+test('what only another program can show is painted as it looked last, though its shape is hidden', () => {
+  const [item] = leaves(paint({ anchor, drawing: shape({ hidden: true }), image: { type: 'image', media: 'last' } }));
+  expect(item).toMatchObject({ type: 'image', image: 'last' });
+});
+
+test('of a group of option buttons the one is on whose number is in the cell that the first is linked with', () => {
+  const settings = ['firstButton="1" checked="Checked"', '', 'firstButton="1" fmlaLink="$A$1"', 'checked="Checked"', ''];
+  const chosen = (cells: SheetInput['cells']): number[] => {
+    const workbook = workbookOf({ cells, drawings: settings.map((more) => control(`objectType="Radio" ${more}`)) }), sheet = workbook.sheets[0]!;
+    const geometry = geometryOf(workbook, sheet, environment.fonts), placed = drawingsIn(sheet, geometry, { x: 0, y: 0, width: 500, height: 500 });
+    return placed.flatMap((one, i) => (fillsIn(paintDrawings(workbook, 0, [one], geometry, environment)).length > 1 ? [i] : []));
+  };
+  expect(chosen({ A1: 3 })).toEqual([0, 4]);
+  expect(chosen({ A1: 0 })).toEqual([0]);
+  expect(chosen({})).toEqual([0, 3]);      // as the file says
+});
+
 test('lists show the cells of their range, and what is chosen', () => {
   const cells = { B1: 'one', B2: { value: 0.5, format: { number: '0%' } }, B3: 'three' };
   expect(wordsIn(paint(control('objectType="Drop" fmlaRange="$B$1:$B$3" sel="2"'), cells))).toEqual(['50%']);

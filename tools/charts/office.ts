@@ -2,10 +2,10 @@
 // bars and labels, and how it divides axes. The docx4j project had Excel lay out some 640 charts and published the
 // numbers (Apache License 2.0). They are fetched on the first run; only the data is used.
 //
-//   ./dev node tools/charts/office.ts [--most <points>] [--list <measure>] [part of a name]…
+//   ./dev node tools/charts/office.ts [--most <points>] [--list <measure>]… [--sizes] [part of a name]…
 //
 // prints how far off we are by what is measured; with --list the charts that are furthest off in it, or with names all
-// that differs in these by more than --most.
+// that differs in these by more than --most. --sizes adds some 1,800 charts that are others at many sizes.
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -18,7 +18,9 @@ import type { ChartElement } from '../../src/core/chart/paint/elements.ts';
 import { boundsOfElement, elementsIn } from '../../src/core/chart/paint/hit.ts';
 import type { ChartEnvironment } from '../../src/core/chart/paint/environment.ts';
 import { kitOf, layoutChart } from '../../src/core/chart/paint/paint.ts';
+import { union } from '../../src/core/paint/bounds.ts';
 import { chartsIn, type FoundChart } from './find.ts';
+import { paintTitle } from '../../src/core/chart/paint/titles.ts';
 import { chartEnvironment } from './show.ts';
 
 const SOURCE = 'https://github.com/plutext/docx4j.git', FOLDER = 'docx4j-chart-render/src/test/resources/charts/render';
@@ -37,6 +39,7 @@ type Measured = Map<string, number>;       // points, or what axes say, by what 
 
 // ---- Excel's ----
 
+const ROUND = new Set(['pie', 'doughnut']);
 const INSET = 4;                           // what Excel says is counted from here
 interface Box { readonly left: number; readonly top: number; readonly width: number; readonly height: number }
 interface ExcelAxis { readonly type: number; readonly group?: number; readonly minimumScale?: number; readonly maximumScale?: number; readonly majorUnit?: number; readonly tickLabelSpacing?: number; readonly min?: number; readonly max?: number; readonly unit?: number; readonly spacing?: number; readonly scaleType?: number; readonly title?: Box }
@@ -80,7 +83,8 @@ function excels({ plotArea, title, legend, axes, series }: ExcelLayout): Measure
     const [x, y] = slice?.['5'] ?? [], [outerX, outerY] = slice?.['3'] ?? [];
     if (typeof x === 'number' && typeof y === 'number' && typeof outerX === 'number' && typeof outerY === 'number') {
       into.set(`pie ${name} x`, x + INSET).set(`pie ${name} y`, y + INSET).set(`pie ${name} radius`, Math.hypot(outerX - x, outerY - y));
-    } else if (left !== undefined && top !== undefined && width !== undefined && height !== undefined && Math.abs(left) < 5000) {
+    } else if (width === 0) middle(into, `mark ${name}`, point);
+    else if (left !== undefined && top !== undefined && width !== undefined && height !== undefined && Math.abs(left) < 5000) {
       into.set(`bar ${name} left`, left + INSET).set(`bar ${name} right`, left + width + INSET).set(`bar ${name} top`, top + INSET).set(`bar ${name} bottom`, top + height + INSET);
     }
     if (dataLabel) middle(into, `label ${name}`, dataLabel);
@@ -91,39 +95,52 @@ function excels({ plotArea, title, legend, axes, series }: ExcelLayout): Measure
 // ---- ours ----
 
 function ours({ chart }: FoundChart, width: number, height: number, environment: ChartEnvironment): Measured {
-  const into: Measured = new Map(), plots = plotViews(chart), kit = kitOf(chart, width, height, environment), arrangement = arrange(plots, kit);
+  const into: Measured = new Map(), plots = plotViews(chart), kit = kitOf(chart, width, height, environment), arrangement = arrange(plots, kit), named = new Map<string, string>();
   const between = plots.filter((plot) => plot.series.length && isCartesian(plot) && !plot.plot.threeD);
   if (between.length) {
     const { inner, axes } = cartesianPlotArea(between, arrangement, kit);
     into.set('plot left', inner.x).set('plot top', inner.y).set('plot right', inner.x + inner.width).set('plot bottom', inner.y + inner.height);
-    axes.forEach((one) => { axisOf(into, one, between[0]!.categoryAxis?.id === one.view.axis.id || between[0]!.valueAxis?.id === one.view.axis.id ? 1 : 2); });
+    for (const one of axes) {
+      const { view: { axis, x } } = one, name = `axis ${x ? 1 : 2}.${between[0]!.categoryAxis?.id === axis.id || between[0]!.valueAxis?.id === axis.id ? 1 : 2}`;
+      named.set(axis.id, name);
+      axisOf(into, one, name);
+    }
   }
+  const { title } = arrangement, box = title && paintTitle(title.box, title.at.x, title.at.y, { element: 'title' }, kit).box;
+  if (box) into.set('title x', box.x + box.width / 2).set('title y', box.y + box.height / 2);
   const layout = layoutChart(chart, width, height, environment), bounds = (element: ChartElement) => boundsOfElement(layout, element);
-  const center = (name: string, element: ChartElement): void => { const box = bounds(element); if (box) into.set(`${name} x`, box.x + box.width / 2).set(`${name} y`, box.y + box.height / 2); };
+  const center = (name: string, element: ChartElement, over = 0): void => { // text is not in the middle of its line but higher by `over`
+    const box = bounds(element), turned = box && box.height > box.width;
+    if (box) into.set(`${name} x`, box.x + box.width / 2 + (turned ? over : 0)).set(`${name} y`, box.y + box.height / 2 + (turned ? 0 : over));
+  };
+  const round = plots.length === 1 && ROUND.has(plots[0]!.plot.type) && !plots[0]!.series[0]?.series.explosion ? elementsIn(layout).filter(({ element }) => element === 'series').map(bounds) : [];
+  const circle = round.reduce((all, box) => (all && box ? union(all, box) : all ?? box), undefined);
+  if (circle) into.set('pie x', circle.x + circle.width / 2).set('pie y', circle.y + circle.height / 2).set('pie radius', circle.width / 2);
   for (const element of elementsIn(layout)) {
-    if (element.element === 'title' || element.element === 'legend') center(element.element, element);
+    if (element.element === 'legend') center('legend', element);
     if (element.element === 'legendEntry') {
       const box = bounds(element);
       if (box) into.set(`key ${element.entry} left`, box.x).set(`key ${element.entry} y`, box.y + box.height / 2);
     }
-    if (element.element === 'label') center(`label ${element.series}.${element.point}`, element);
+    if (element.element === 'axisTitle') center(`${named.get(element.axis)} title`, element, 0.9);
+    if (element.element === 'label') center(`label ${element.series}.${element.point}`, element, 0.8);
     if (element.element === 'series' && element.point !== undefined) {
       const box = bounds(element), name = `bar ${element.series}.${element.point}`;
+      center(`mark ${element.series}.${element.point}`, element);
       if (box) into.set(`${name} left`, box.x).set(`${name} right`, box.x + box.width).set(`${name} top`, box.y).set(`${name} bottom`, box.y + box.height);
     }
   }
   return into;
 }
 
-function axisOf(into: Measured, { view: { axis, x, scale, labels } }: AxisTitleView, group: number): void {
-  const name = `axis ${x ? 1 : 2}.${group}`;
+function axisOf(into: Measured, { view: { axis, scale, labels } }: AxisTitleView, name: string): void {
   if (scale.band === 0) into.set(`${name} min`, scale.min).set(`${name} max`, scale.max).set(`${name} unit`, scale.major);
   else if (axis.labels !== 'none') into.set(`${name} every`, labels.every);
 }
 
 // ---- both ----
 
-const { values: options, positionals: names } = parseArgs({ allowPositionals: true, options: { most: { type: 'string', default: '1' }, list: { type: 'string' } } });
+const { values: options, positionals: names } = parseArgs({ allowPositionals: true, options: { most: { type: 'string', default: '1' }, sizes: { type: 'boolean' }, list: { type: 'string', multiple: true } } });
 const most = Number(options.most);
 fetched();
 
@@ -134,31 +151,33 @@ const compare = (probe: string, theirs: Measured, our: Measured): void => {
   for (const [what, value] of theirs) { const own = our.get(what); if (own !== undefined) differences.push({ probe, what, theirs: value, ours: own }); }
 };
 for (const file of readdirSync(join(folder, 'excel-layout')).toSorted()) {
-  const probe = file.replace(/(\.sweep)?\.json$/, ''), workbook = join(folder, 'probes', `${probe}.xlsx`);
-  if (!existsSync(workbook) || (names.length && !names.some((name) => probe.includes(name)))) continue;
+  const probe = file.replace(/(\.sweep)?\.json$/, ''), [workbook] = [`${probe}-styled.xlsx`, `${probe}.xlsx`].map((name) => join(folder, 'probes', name)).filter(existsSync);
+  if (!workbook || (file.endsWith('.sweep.json') && !options.sizes) || (names.length && !names.some((name) => probe.includes(name)))) continue;
   const [found] = chartsIn(workbook);
   if (!found) continue;
-  const environment = await chartEnvironment(found);
+  const environment = await chartEnvironment(found), [width, height] = read<ExcelLayout>(join(folder, 'excel-layout', `${probe}.json`)).size;
   if (file.endsWith('.sweep.json')) {
     const { sweep, rows } = read<Sweep>(join(folder, 'excel-layout', file)), isWidth = sweep.startsWith('width');
-    for (const row of rows) compare(`${probe}@${row.size}`, plotOfExcel(new Map(), row, row.axes), ours(found, isWidth ? row.size : found.width, isWidth ? found.height : row.size, environment));
+    for (const row of rows) compare(`${probe}@${row.size}`, plotOfExcel(new Map(), row, row.axes), ours(found, isWidth ? row.size : width, isWidth ? height : row.size, environment));
   } else {
     const layout = read<ExcelLayout>(join(folder, 'excel-layout', file));
-    compare(probe, excels(layout), ours(found, ...layout.size, environment));
+    compare(probe, excels(layout), ours(found, width, height, environment));
   }
 }
 
 const off = ({ ours, theirs, what }: Difference): number => (/(min|max|unit|every)$/.test(what) ? Math.abs(ours - theirs) / Math.max(Math.abs(theirs), Math.abs(ours), 1e-12) * 100 : Math.abs(ours - theirs));
 const kindOf = ({ what }: Difference): string => what.replace(/\d+\.\d+ |(?<=key )\d+ /, '');
 const line = (one: Difference): string => `${one.probe.padEnd(44)} ${one.what.padEnd(18)} Excel ${one.theirs.toFixed(2).padStart(9)}  ours ${one.ours.toFixed(2).padStart(9)}  ${(one.ours - one.theirs).toFixed(2).padStart(8)}`;
-if (options.list) {
+for (const kind of (options.list ?? []).map((name) => name.replaceAll('_', ' '))) {
+  console.log(`\n${kind}`);
   const seen = new Set<string>();
-  for (const one of differences.filter((one) => kindOf(one) === options.list && off(one) > most).toSorted((a, b) => off(b) - off(a))) {
-    if (seen.has(one.probe.replace(/@.*/, ''))) continue;
-    seen.add(one.probe.replace(/@.*/, ''));
-    console.log(line(one));
+  for (const one of differences.filter((one) => kindOf(one) === kind && off(one) > most).toSorted((a, b) => off(b) - off(a))) {
+    const name = one.probe.replace(/@.*/, '');
+    if (!seen.has(name)) console.log(line(one));
+    seen.add(name);
   }
-} else if (names.length) for (const one of differences) if (off(one) > most) console.log(line(one));
+}
+if (!options.list && names.length) for (const one of differences) if (off(one) > most) console.log(line(one));
 console.log('\nhow far off (points; for axes percent)');
 for (const [kind, all] of Map.groupBy(differences, kindOf)) {
   const sorted = all.map(off).toSorted((a, b) => a - b), at = (part: number): string => sorted[Math.min(sorted.length - 1, Math.floor(part * sorted.length))]!.toFixed(2).padStart(8);

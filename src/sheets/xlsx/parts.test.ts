@@ -2,6 +2,7 @@ import { expect, test } from 'vitest';
 import type { CellFormat, PageSetup, Sheet, Workbook } from '../model.ts';
 import { createWorkbook } from '../create.ts';
 import { gridOf } from '../grid.ts';
+import type { Warning } from '../../core/document/document.ts';
 import { Package } from '../../core/package/opc.ts';
 import { xlsx } from './index.ts';
 
@@ -81,4 +82,7 @@ test('kept elements that lead nowhere are not written, nor what is empty without
   const sheet = textOf(await fileOf(bookOf({ extra })), '/xl/worksheets/sheet1.xml');
   expect(sheet).toContain('<phoneticPr fontId="1"/>');
   expect(sheet).not.toContain('control');
+  const warnings: Warning[] = [];
+  await xlsx.write!(bookOf({ extra }), { onWarning: (warning) => warnings.push(warning) });
+  expect(warnings).toEqual([{ message: expect.stringContaining('x:control'), where: '/xl/worksheets/sheet1.xml' }]);
 });

@@ -6,8 +6,9 @@ import { isMarker, omit, type Insertion } from '../../../core/text/edit/index.ts
 import type { CharacterProps, ParagraphProps, Revision } from '../../../core/text/properties.ts';
 import { isRichText, type Embed, type Paragraph, type RichText } from '../../../core/text/text.ts';
 import { equal } from '../../../core/equal.ts';
-import { sectionOf, type SectionProps, type Table } from '../../model.ts';
-import { match, partners } from './match.ts';
+import { sectionOf, type Table } from '../../model.ts';
+import { isInLine, match, partners } from './match.ts';
+import type { Sections } from './sections.ts';
 import { mergeTables, tableLikeness } from './tables.ts';
 import type { Run, Token, Tokenizer } from './tokens.ts';
 
@@ -15,8 +16,7 @@ export interface Merger {
   readonly tokenizer: Tokenizer;
   readonly revision: Revision;
   readonly formatting: boolean;            // whether what only looks different is a change
-  readonly mergeSections: (a: SectionProps | undefined, b: SectionProps) => SectionProps;
-  readonly isKept: (place: Embed) => boolean; // whether a bookmark, comment or the like of the first is not in the second as well
+  readonly sections: Sections;
 }
 
 type Marked = { readonly formatChange?: Revision & { readonly before: object } };
@@ -29,36 +29,45 @@ export function changed<P extends object>({ revision, formatting }: Merger, a: P
 }
 
 export function mergeTexts(merger: Merger, a: RichText, b: RichText): RichText {
-  if (equal(a, b)) return b;
+  return equal(a, b) ? b : mergeAll(merger, a, b);
+}
+
+// Not only when the two differ: sections may have the same headers by name, that say something else.
+export function mergeAll(merger: Merger, a: RichText, b: RichText): RichText {
   const { tokenizer, revision: inserted, revision: deleted } = merger, before = tokenizer.read(a), after = tokenizer.read(b);
   const found = match(before, after, tokenizer, (a, b) => tableLikeness(a, b, tokenizer)), out = new Output(merger);
   // A control around paragraphs of which nothing stays goes with them; of the others there is no telling that they went.
-  const pairs = partners(before.all), isGone = (i: number): boolean => {
+  const pairs = partners(before.all), others = partners(after.all), isGone = (i: number): boolean => {
     const [from, to] = [i, pairs.get(i) ?? i].sort((a, b) => a - b);
     return found.subarray(from, to! + 1).every((j) => j < 0);
   };
-  const places = (embeds: readonly Embed[], isOwn = true): void => {
-    for (const embed of embeds) if (isOwn || merger.isKept(embed)) out.place(embed);
-  };
   let i = 0, j = 0;
+  const come = (end: number): void => {
+    for (; j < end; j++) {
+      after.all[j]!.places.forEach(out.place);
+      out.come(after.all[j]!, inserted);
+    }
+  };
   while (i < before.all.length || j < after.all.length) {
+    const same = found.subarray(i).find((j) => j >= 0) ?? after.all.length;
+    // What goes comes first, unless something new is put between paragraphs: it might get in between two that belong together.
+    if (i === 0 || !isInLine(before.all[i - 1]!)) {
+      let end = after.all.slice(j, same).findLastIndex(({ block }) => block) + j + 1;
+      for (let k = j; k < end; k++) if (after.all[k]!.inline) end = Math.max(end, (others.get(k) ?? -1) + 1);
+      come(end);
+    }
     for (; i < before.all.length && found[i]! < 0; i++) {
       const token = before.all[i]!;
-      places(token.places, false);
+      token.places.forEach(out.place);
       if (token.block?.type !== 'table' && token.block && !isGone(i)) continue;
       out.gone(token, deleted);
     }
-    for (const next = i < before.all.length ? found[i]! : after.all.length; j < next; j++) {
-      places(after.all[j]!.places);
-      out.come(after.all[j]!, inserted);
-    }
+    come(same);
     if (i === before.all.length) break;
-    places(before.all[i]!.places, false);
-    places(after.all[j]!.places);
+    [...before.all[i]!.places, ...after.all[j]!.places].forEach(out.place);
     out.both(before.all[i++]!, after.all[j++]!);
   }
-  places(before.last, false);
-  places(after.last);
+  [...before.last, ...after.last].forEach(out.place);
   return out.text();
 }
 
@@ -85,15 +94,17 @@ class Output {
 
   text = (): RichText => applyDelta({ blocks: [] }, this.#items);
 
-  place(embed: Embed): void {
+  place = (embed: Embed): void => {
     if (embed.block) this.#between(embed);
     else this.#items.push({ insert: embed });
-  }
+  };
 
   gone({ runs, inline, mark, block }: Token, deleted: Revision): void {
     if (runs) this.#runs(runs, { deleted });
     else if (inline) this.#items.push({ insert: inline.embed, props: { ...inline.props, deleted } });
     else if (mark) {
+      const section = sectionOf(mark.props);
+      if (section) this.#merger.sections.gone(section);
       this.#gone.push({ at: this.#items.length, paragraph: mark, isShown: this.#isShown });
       this.#end({ ...mark.mark, deleted }, mark.props);
     } else if (block) this.#between(block.type === 'table' ? withRows(block as Table, { deleted }) : block, false);
@@ -105,18 +116,18 @@ class Output {
     else if (mark) {
       const { props } = mark, section = sectionOf(props);
       this.#stays(mark);
-      this.#end({ ...mark.mark, inserted }, section ? { ...props, section: this.#merger.mergeSections(undefined, section) } : props);
+      this.#end({ ...mark.mark, inserted }, section ? { ...props, section: this.#merger.sections.merge(undefined, section) } : props);
     } else if (block) this.#between(block.type === 'table' ? withRows(block as Table, { inserted }) : block);
     this.#shows(runs !== undefined || (inline !== undefined && !isMarker(inline.embed)));
   }
 
   both(a: Token, b: Token): void {
     const merger = this.#merger;
-    if (a.runs && b.runs) this.#runs(alongside(a.runs, b.runs).map(({ text, before, after }) => ({ text, props: changed(merger, before, after) })));
+    if (a.runs && b.runs) this.#runs(alongside(a.runs, b.runs).map(({ text, before, after, places }) => ({ text, places, props: changed(merger, before, after) })));
     else if (a.inline && b.inline) this.#items.push({ insert: mergeWithin(merger, a.inline.embed, b.inline.embed) as Embed, props: changed(merger, a.inline.props, b.inline.props) });
     else if (a.mark && b.mark) {
       // Joined to one that goes, it will look like that one by itself.
-      const isJoined = this.#stays(b.mark), [before, after] = [sectionOf(a.mark.props), sectionOf(b.mark.props)], section = before && after && { section: merger.mergeSections(before, after) };
+      const isJoined = this.#stays(b.mark), [before, after] = [sectionOf(a.mark.props), sectionOf(b.mark.props)], section = before && after && { section: merger.sections.merge(before, after) };
       if (isJoined) this.#end(a.mark.mark ?? {}, { ...a.mark.props, ...section });
       else this.#end(changed(merger, a.mark.mark ?? {}, b.mark.mark ?? {}), { ...changed(merger, a.mark.props, b.mark.props, 'section'), ...section });
     } else if (a.block && b.block) this.#between(b.block.type === 'table' ? mergeTables(merger, a.block as Table, b.block as Table) : b.block);
@@ -128,7 +139,10 @@ class Output {
   }
 
   #runs(runs: readonly Run[], revision?: CharacterProps): void {
-    for (const { text, props } of runs) this.#items.push({ insert: text, props: revision ? { ...props, ...revision } : props });
+    for (const { text, props, places = [] } of runs) {
+      places.forEach(this.place);
+      this.#items.push({ insert: text, props: revision ? { ...props, ...revision } : props });
+    }
   }
 
   #end(props: CharacterProps, paragraph: ParagraphProps): void {
@@ -169,11 +183,13 @@ const withRows = (table: Table, revision: { readonly inserted: Revision } | { re
   ({ ...table, rows: table.rows.map((row) => ({ ...row, props: { ...row.props, ...revision } })) });
 
 // The same text with the looks it has in both versions.
-function alongside(a: readonly Run[], b: readonly Run[]): { readonly text: string; readonly before: CharacterProps; readonly after: CharacterProps }[] {
-  const result: { text: string; before: CharacterProps; after: CharacterProps }[] = [];
+interface Alongside { readonly text: string; readonly before: CharacterProps; readonly after: CharacterProps; readonly places: readonly Embed[] }
+function alongside(a: readonly Run[], b: readonly Run[]): readonly Alongside[] {
+  const result: Alongside[] = [];
   for (let i = 0, j = 0, into = 0, other = 0; i < a.length && j < b.length; ) {
     const length = Math.min(a[i]!.text.length - into, b[j]!.text.length - other);
-    result.push({ text: b[j]!.text.slice(other, other + length), before: a[i]!.props, after: b[j]!.props });
+    const places = [...(into ? [] : a[i]!.places ?? []), ...(other ? [] : b[j]!.places ?? [])];
+    result.push({ text: b[j]!.text.slice(other, other + length), before: a[i]!.props, after: b[j]!.props, places });
     if ((into += length) === a[i]!.text.length) [i, into] = [i + 1, 0];
     if ((other += length) === b[j]!.text.length) [j, other] = [j + 1, 0];
   }

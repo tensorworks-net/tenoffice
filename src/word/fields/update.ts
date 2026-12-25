@@ -18,7 +18,7 @@ import { surveyOf, textBetween, type FieldPlace } from './survey.ts';
 
 export interface UpdateOptions extends FieldFacts {
   // Lays a document out, for the fields that say something of pages; without it they stay as they are. Called up to three
-  // times, with what the fields before have changed: `paginate` of pages.ts does it.
+  // times, with what the fields before have changed: `paginate` of word/layout does it.
   readonly paginate?: (document: WordDocument) => Pagination;
   readonly which?: (place: FieldPlace) => boolean; // default: all but those that are locked
 }
@@ -84,7 +84,7 @@ function updateRound(document: WordDocument, facts: FieldFacts, pagination: Pagi
       continue;
     }
     replaced.add(place);
-    if (field.dirty) first.push({ path: [...at.path, start, 'dirty'], set: undefined });
+    if (field.dirty && (pagination || !isContents(field.instruction))) first.push({ path: [...at.path, start, 'dirty'], set: undefined });
     if (isSame(place, result)) continue;
     const insert = typeof result === 'string' ? [insertion(result, { ...lookOf(place), ...errorLook(result, field.instruction) })] : result;
     splicesOf(at.path).push({ at: start + 1, delete: end - start - 1 }, { at: start + 1, insert: insert.filter((item) => item.insert !== '') });

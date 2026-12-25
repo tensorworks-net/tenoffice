@@ -68,9 +68,3 @@ const NAMES: Readonly<Record<string, string>> = {
   '18 title body': 'vertTitleAndTx',
 };
 export const layoutType = (geometry: number, kinds: readonly Placeholder['type'][]): string => NAMES[[geometry, ...kinds.slice(1)].join(' ')] ?? arrangementOf(geometry).type;
-export const geometryOf = (type: string | undefined): number | undefined => {
-  const named = Object.keys(NAMES).find((key) => NAMES[key] === type);
-  if (named) return Number.parseInt(named, 10);
-  const found = Object.keys(ARRANGEMENTS).find((key) => ARRANGEMENTS[Number(key)]!.type === type);
-  return found === undefined ? undefined : Number(found);
-};

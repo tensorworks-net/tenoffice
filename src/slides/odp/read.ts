@@ -8,21 +8,31 @@ import { readFonts } from '../../core/odf/fonts.ts';
 import { keepElement } from '../../core/odf/kept.ts';
 import { OdfMediaReader } from '../../core/odf/media.ts';
 import { OdfFile } from '../../core/odf/package.ts';
-import { keepParts } from '../../core/odf/settings.ts';
+import { keepParts, readConfiguration } from '../../core/odf/settings.ts';
 import { OdfStyles } from '../../core/odf/styles.ts';
 import { length, type Mutable } from '../../core/odf/values.ts';
-import { child, elements, serialize, xml, type XmlElement } from '../../core/package/xml.ts';
+import { child, elements, serialize, textContent, xml, type XmlElement } from '../../core/package/xml.ts';
 import type { Layout, Notes, NotesMaster, Presentation, Slide } from '../model.ts';
 import { isEdge, KINDS } from './arrangements.ts';
 import { CommentReader } from './comments.ts';
 import { drawingsOf, PageReader, type Behind, type Book } from './drawings.ts';
 import { pageLook, readDeclarations, readFooters, type Declarations, type Patterns } from './footers.ts';
 import { Masters, type MasterPage } from './masters.ts';
+import { inkOn } from './ink.ts';
 import { readShow } from './show.ts';
 import { isBlank, relative, SlideTexts } from './texts.ts';
 import { readTiming } from './timing.ts';
 import { readTransition } from './transitions.ts';
 
+// Programs whose paragraphs say again the room that their list has for bullets.
+const REPEATING = /OpenOffice|StarOffice|StarSuite|Symphony|NeoOffice|BrOffice/;
+// What shapes look like in LibreOffice in files that have no styles.
+const USUAL_STYLES = xml('office:styles', null, xml('style:style', { 'style:name': 'standard', 'style:family': 'graphic' },
+  xml('style:graphic-properties', {
+    'draw:stroke': 'solid', 'svg:stroke-width': '3pt', 'svg:stroke-color': '#127a02', 'draw:fill': 'solid', 'draw:fill-color': '#18a303', 'draw:textarea-horizontal-align': 'justify',
+    'fo:padding-top': '0.125cm', 'fo:padding-bottom': '0.125cm', 'fo:padding-left': '0.25cm', 'fo:padding-right': '0.25cm', 'fo:wrap-option': 'wrap',
+  }),
+  xml('style:text-properties', { 'style:use-window-font-color': 'true', 'fo:font-family': 'Liberation Sans', 'fo:font-size': '18pt' })));
 const FIRST_SLIDE = 256, PAGE = 'style:drawing-page-properties';
 const [WIDTH, HEIGHT] = [793.7008, 446.4567]; // 28 by 15.75 cm, LibreOffice's own
 
@@ -47,7 +57,7 @@ class PresentationReader {
   readonly #comments = new CommentReader();
 
   constructor(file: OdfFile, body: XmlElement, warn: Book['warn']) {
-    const { content, master } = OdfStyles.read(file), pages = [...elements(body, 'draw:page')], media = new OdfMediaReader();
+    const { content, master } = OdfStyles.read(file, USUAL_STYLES), pages = [...elements(body, 'draw:page')], media = new OdfMediaReader();
     this.#file = file;
     this.#body = body;
     this.#styles = content;
@@ -55,7 +65,7 @@ class PresentationReader {
     this.#ids = new Map(pages.map(({ attributes }, i) => [attributes['draw:name'] || `page${i + 1}`, String(FIRST_SLIDE + i)]).reverse() as [string, string][]);
     const input: OdfInput = { file, styles: master, media, warn, id: () => '', text: () => ({ text: { blocks: [] }, body: {} }) };
     const defaultText: ListStyle = relative(new SlideTexts(input).full(master.find('graphic', 'standard')), []) ?? { levels: [] };
-    this.#book = { file, media, warn, anchor: (name) => this.#ids.get(name) ?? name, count: pages.length, defaultText };
+    this.#book = { file, media, warn, anchor: (name) => this.#ids.get(name) ?? name, count: pages.length, defaultText, repeatsRoom: REPEATING.test(textContent(child(file.section('meta.xml', 'office:meta'), 'meta:generator'))) };
     this.#masters = new Masters([...elements(file.section('styles.xml', 'office:master-styles'), 'style:master-page')], this.#book, master);
     this.#declarations = readDeclarations(body, content);
   }
@@ -70,7 +80,7 @@ class PresentationReader {
     return {
       kind: 'slides', width: size?.width ?? WIDTH, height: size?.height ?? HEIGHT, ...(notesSize && { notesWidth: notesSize.width, notesHeight: notesSize.height }),
       slides, layouts: masters.layouts, masters: Object.fromEntries(masters.pages.map(({ id, master }) => [id, master])), masterOrder: masters.pages.map(({ id }) => id),
-      ...(notes && { notesMaster: notes.master }), ...(handout && { handoutMaster: handout }), themes: masters.themes, defaultText: this.#book.defaultText, tableStyles: {},
+      ...(notes && { notesMaster: notes.master }), ...(handout && { handoutMaster: handout }), themes: masters.themes, defaultText: this.#book.defaultText, tableStyles: {}, lineHeight: 'fonts', ...(readConfiguration(file).get('ParagraphSummation') !== true && { paragraphSpace: 'larger' }),
       ...(Object.keys(authors).length && { commentAuthors: authors }), ...shows, ...(fonts && { fonts }), media: media.media, properties: readOdfProperties(file.section('meta.xml', 'office:meta')),
       ...(size?.margins && { extra: serialize(size.margins) }), ...(kept && { kept }),
     };
@@ -96,6 +106,7 @@ class PresentationReader {
   #slide(page: XmlElement, id: string, usual: MasterPage, notes: NotesGround | undefined): Slide {
     const { attributes } = page, master = this.#masters.of(attributes['draw:master-page-name']) ?? usual, { style, look } = pageLook(page, this.#styles), number = Number(id) - FIRST_SLIDE + 1, name = attributes['draw:name'], isNamed = name && !/^page\d+$/.test(name);
     const reader = new PageReader(this.#book, this.#styles, isNamed ? name : `Slide ${number}`), all = drawingsOf(page);
+    if (look['presentation:background-visible'] !== 'false') reader.ink = inkOn(look, this.#styles) ?? master.ink;
     const classes = all.map((element) => element.attributes['presentation:class'] ?? '').filter(Boolean), layout = this.#masters.layoutOf(master, attributes['presentation:presentation-page-layout-name'], classes);
     const own = readShapes(all, reader, new Places(this.#masters.layouts[layout]!, master)), hidesMaster = look['presentation:background-objects-visible'] === 'false';
     const shapes = reader.joined([...(hidesMaster ? [] : readFooters(page, look, this.#declarations, master.patterns, () => reader.newId())), ...own]);

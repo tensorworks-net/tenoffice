@@ -3,13 +3,12 @@
 import type { ColorContext } from '../../core/color.ts';
 import type { FontInfo, Media, Warning } from '../../core/document/document.ts';
 import type { Theme } from '../../core/drawing/theme.ts';
-import { writeEot } from '../../core/fonts/eot.ts';
+import { packedFont } from '../../core/fonts/eot.ts';
 import { writeLook } from '../../core/fonts/look.ts';
-import { FontError } from '../../core/fonts/sfnt.ts';
 import { bytes, concat, utf16, writeContainer, writeRecord } from '../../core/ole/records.ts';
 import type { CharacterProps, ParagraphProps, Spacing, TabStop } from '../../core/text/properties.ts';
 import { T, units } from './names.ts';
-import { ALIGNMENTS, CF, FACES, FONT_ALIGNS, FONT_FILE, NUMBERINGS, PF, TAB_ALIGNS, writeIndexedColor } from './text-style.ts';
+import { ALIGNMENTS, CF, FACES, FONT_ALIGNS, NUMBERINGS, PF, TAB_ALIGNS, writeIndexedColor } from './text-style.ts';
 
 export type Fields = Readonly<Record<string, number | readonly number[]>>;
 
@@ -41,21 +40,12 @@ export class Fonts {
       const symbols = /^(symbol|webdings|wingdings.*|zapf ?dingbats|mt extra)$/i.test(name);
       const known = Object.hasOwn(this.#known, name) ? this.#known[name] : undefined, { charset, pitchFamily } = writeLook(known ?? (symbols ? SYMBOLS : SWISS));
       const faces = FACES.flatMap((slot, instance) => {
-        const file = this.#media[known?.embedded?.[slot] ?? ''], data = file && packed(file);
+        const file = this.#media[known?.embedded?.[slot] ?? ''], data = file && packedFont(file);
         if (file && !data) this.#warn({ message: `The font ${name} could not be put into the file` });
         return data ? [writeRecord(T.FontData, data, { instance })] : [];
       });
       return [writeRecord(T.FontEntity, concat([face, bytes('u1', charset, 0, TRUETYPE, pitchFamily)]), { instance: number }), ...faces];
     }));
-  }
-}
-
-function packed({ type, data }: Media): Uint8Array | undefined {
-  try {
-    return type === FONT_FILE ? data : writeEot(data);
-  } catch (error) {
-    if (error instanceof RangeError || error instanceof FontError) return undefined;
-    throw error;
   }
 }
 

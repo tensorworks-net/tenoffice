@@ -22,5 +22,5 @@
     "tsBuildInfoFile": "node_modules/.cache/check.tsbuildinfo",
     "noEmit": true
   },
-  "include": ["src", "test", "tools", "vitest.config.ts"]
+  "include": ["src", "examples", "test", "tools", "vitest.config.ts"]
 }

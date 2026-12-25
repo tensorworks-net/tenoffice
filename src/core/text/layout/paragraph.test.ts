@@ -413,15 +413,20 @@ describe('a tab stop beyond the margin', () => {
 describe('East Asian punctuation', () => {
   const eastAsian = (text: string, width = 100, extra: Partial<LayoutParagraph> = {}) =>
     layout(text, width, { compressPunctuation: true, ...extra });
-  test('gives up the empty half beside other punctuation', () => {
-    const result = eastAsian('「日」、「本」');
-    expect(places(result)).toEqual([['「日」', 0], ['、', 25], ['「本」', 30]]);
-    expect(result.lines[0]!.width).toBe(60);
-    expect(eastAsian('「日」、「本」', 100, { compressPunctuation: false }).lines[0]!.width).toBe(70);
+  const ends = (text: string, width: number, extra?: Partial<LayoutParagraph>) => eastAsian(text, width, extra).lines.map(({ end }) => end);
+  test('gives up some of its empty half if a letter more fits for it', () => {
+    expect(ends('日，本「日」本本本', 75)).toEqual([8, 9]);                    // five too long: each of three gives a third
+    const [line] = eastAsian('日，本「日」本本本', 75).lines;
+    expect(line!.width).toBeCloseTo(75);
+    expect(line!.fragments.map(({ x }) => Math.round(x * 100) / 100)).toEqual([0, 18.33, 26.67, 55]);
+    expect(ends('日，本「日」本本本', 75, { compressPunctuation: false })).toEqual([7, 9]);
   });
-  test('so that more fits', () => {
-    expect(eastAsian('日本「日」「本」', 75).lines).toHaveLength(1);
-    expect(eastAsian('日本「日」「本」', 75, { compressPunctuation: false }).lines).toHaveLength(2);
+  test('keeps it if the line is not too long, also beside other punctuation', () => {
+    expect(eastAsian('「日」、「本」').lines[0]!.width).toBe(70);
+  });
+  test('not if the line would be much too long, or has too little to give', () => {
+    expect(ends('日，本「日」本本本', 72)).toEqual([7, 9]);                    // eight too long, and two would stay empty
+    expect(ends('日本本本，日本本本', 74, { hangingPunctuation: false })).toEqual([7, 9]);  // six too long, one gives five
   });
 });
 

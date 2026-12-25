@@ -49,6 +49,7 @@ calculating from scratch.
 
 - [x] What the file has is shown until something changes that a formula depends on, also when functions are loaded. `fullOnLoad` calculates everything
 - [x] An edit calculates what it reaches, in order. A range is one node of the graph, however many cells it has
+- [x] Functions that read on from a range that is too small (`SUMIF(A1:A9,1,B1)`, AVERAGEIF, LOOKUP) follow the cells they read there
 - [x] Branches that are not taken, OFFSET, INDIRECT and ranges found while calculating
 - [x] Spilling: `#SPILL!` where something is in the way, and its end when that goes; what spills because of a spill
 - [~] If two formulas want the same cells, the one calculated first has them. Excel's order can be another
@@ -60,7 +61,7 @@ calculating from scratch.
 - [x] Work in slices of some 10 milliseconds, values from before meanwhile. No DOM, and results by value: it runs in a worker as it is
 - [x] Functions are loaded before anything is calculated or linked. Until then values stay as they are
 - [x] Rows, columns and sheets that come, go or move (`changes.ts`, `moves.ts`): all is set up again, in slices, but only formulas for which something changed are calculated
-- [x] 100,000 formulas are calculated again in 0.02 to 0.7 seconds, 1 to 2 seconds for running totals over 10,000 rows (`SUM($A$1:A1)` filled down)
+- [x] 100,000 formulas are calculated again in 0.02 to 0.8 seconds, up to 1.5 seconds on a server busy with other work; 1 to 2 seconds for running totals over 10,000 rows (`SUM($A$1:A1)` filled down)
 - [ ] More than one worker for one workbook
 
 ## Functions (`functions/`, `numeric/`)

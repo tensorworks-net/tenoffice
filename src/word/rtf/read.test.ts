@@ -248,6 +248,17 @@ test('text without a size is 12 points large', () => {
 
 // ---- damage and pieces ----
 
+test('a list outside of the table of lists is one, and no text', () => {
+  const list = '{\\list{\\listlevel\\levelnfc0{\\leveltext\\\'02\\\'00.;}{\\levelnumbers\\\'01;}}{\\listname one;}\\listid7}{\\listoverride\\listid7\\listoverridecount0\\ls1}', document = read(`${list}\\pard\\ls1 a`);
+  expect(texts(document.body)).toEqual(['a']);
+  expect(labels(document)).toEqual(['1.']);
+});
+
+test('a bullet has no number, though its text has a place for one', () => {
+  const lists = "{\\*\\listtable{\\list{\\listlevel\\levelnfc23{\\leveltext\\'02\\'00-;}{\\levelnumbers\\'01;}}\\listid7}}{\\*\\listoverridetable{\\listoverride\\listid7\\listoverridecount0\\ls1}}";
+  expect(labels(read('\\pard\\ls1 a', lists))).toEqual(['-']);
+});
+
 test('groups that are not known are passed over, if they say so', () => {
   expect(texts(read('a{\\*\\unheardof b{c}}{\\unheardof d}\\unheardof5 e').body)).toEqual(['ade']);
 });
@@ -255,6 +266,7 @@ test('groups that are not known are passed over, if they say so', () => {
 test('what is cut off or closed too often is read as far as it goes', () => {
   expect(texts(readFile(bytes('{\\rtf1 a\\par{\\b b')).body)).toEqual(['a', 'b']);
   expect(texts(readFile(bytes('{\\rtf1 a}}}} b')).body)).toEqual(['a']);
+  expect(texts(readFile(bytes('{\\rtf1 a\\par}\n\x018$ b{\\b c}')).body)).toEqual(['a']);
   expect(() => readFile(bytes('no rtf'))).toThrow('no Rich Text Format');
 });
 

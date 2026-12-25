@@ -38,8 +38,8 @@ test('tables without cells, rows without cells, cells that go on from none', () 
 });
 
 test('a text without an end', () => {
-  expect(mended(createDocument([])).body.blocks).toEqual([paragraph('')]);
-  expect(shown(mended(createDocument([table([['a']])])))).toBe('[a]\n');
+  expect(mended(createDocument({ blocks: [] })).body.blocks).toEqual([paragraph('')]);
+  expect(shown(mended(createDocument({ blocks: [table([['a']])] })))).toBe('[a]\n');
 });
 
 test('headers that are gone, and styles that go around in circles', () => {

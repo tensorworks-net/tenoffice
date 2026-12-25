@@ -97,6 +97,7 @@ describe('measures of the fonts of Office', () => {
     expect(officeFont({ family: 'SimSun' })!.width('中文，a')).toBe(3.5); // not as narrow as its letters
     expect(officeFont({ family: 'Yu Gothic' })!.width('が')).toBe(1);
     expect(officeFont({ family: 'MS UI Gothic' })!.width('が')).toBeUndefined();
+    expect(officeFont({ family: 'MS Gothic' })!.width('\u2612')).toBe(1); // Word's box to check, for which no other font has to make room
     expect(officeFont({ family: 'Verdana' })!.width('中')).toBeUndefined();
     expect(height('DengXian') * 1.3 * 10.5).toBeLessThan(15.6); // the grid of Word's Chinese pages of 44 lines
   });

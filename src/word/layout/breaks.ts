@@ -1,0 +1,45 @@
+// Where text may be broken, and what has to stay together.
+import type { Line, ParagraphLayout } from '../../core/text/layout.ts';
+import type { BlockFormat, ParagraphFormat } from './format.ts';
+
+export const TOLERANCE = 0.05; // what is over by less than this fits: files round to a twentieth of a point
+
+export function breaksBefore(format: BlockFormat): boolean {
+  if (format.kind === 'paragraph') return format.props.pageBreakBefore === true && !format.frame;
+  const first = format.kind === 'table' ? format.rows[0]?.cells[0]?.story.format(0) : undefined;
+  return first !== undefined && breaksBefore(first);
+}
+
+export function keepsWithNext(format: BlockFormat): boolean {
+  if (format.kind === 'paragraph') return format.props.keepWithNext === true || format.frame !== undefined;
+  return format.kind === 'table' && format.props.floating !== undefined;
+}
+
+// How many lines may stay when only those before `count` fit: two at least on each side of a break, all or none of a
+// paragraph whose lines are kept together. If there is nothing above to go on without, they stay as they fit.
+export function breakableAt(format: ParagraphFormat, total: number, first: number, count: number, continued: boolean,
+  occupied: boolean): number {
+  if (count === total) return count;
+  const { keepLines, widowControl = true } = format.props;
+  if (keepLines && occupied && !continued) return first;
+  if (!widowControl) return count;
+  const kept = Math.min(count, total - 2);
+  if (kept >= first + (continued ? 1 : 2)) return kept;
+  return occupied ? first : Math.max(count, first + 1);
+}
+
+// The line that a cursor points to. A layout from an offset begins there; one of the whole paragraph is used again if
+// a line of it begins there too.
+export function firstLine(layout: ParagraphLayout, offset: number): number {
+  if (!offset) return 0;
+  const index = layout.lines.findIndex((line) => line.start >= offset);
+  return index < 0 ? layout.lines.length - 1 : index;
+}
+
+// After a page break at the end of a paragraph there is only its mark, which stays on the page.
+export function restIsEmpty({ lines }: ParagraphLayout, count: number, takesMark: boolean): boolean {
+  return !takesMark && count === lines.length - 1 && onlyMark(lines[count]!);
+}
+
+export const breaksHere = ({ ends }: Line): boolean => ends === 'page' || ends === 'column';
+export const onlyMark = ({ fragments }: Line): boolean => fragments.every((fragment) => fragment.kind === 'mark' || !fragment.width);

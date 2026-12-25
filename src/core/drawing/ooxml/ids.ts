@@ -10,8 +10,9 @@ export class ShapeIds {
   readonly #ids = new Map<XmlElement, string>();
   #free: number;
 
-  // All drawings under `root`. A number that was seen before, and 0, is replaced by one that nothing has.
-  constructor(root: XmlElement, scope = '') {
+  // All drawings under `root`. A number that was seen before, and 0, is replaced by one that nothing has. `names` are for
+  // those that go by another id than that of their properties.
+  constructor(root: XmlElement, scope = '', names: ReadonlyMap<XmlElement, string> = new Map()) {
     this.#scope = scope;
     const found = [...properties(root)];
     const seen = new Set<number>();
@@ -20,7 +21,7 @@ export class ShapeIds {
       let id = numberOf(element);
       if (id === undefined || seen.has(id)) id = ++this.#free;
       seen.add(id);
-      this.#ids.set(element, scope + id);
+      this.#ids.set(element, scope + (names.get(element) ?? id));
     }
   }
 

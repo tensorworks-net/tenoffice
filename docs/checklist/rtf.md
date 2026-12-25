@@ -1,0 +1,112 @@
+# Rich Text Format (`src/word/rtf/`)
+
+After the RTF specification 1.9.1, whose headings are used here. `scanner.ts` cuts a file into tokens, `reader.ts` follows its groups, `words.ts` is the table of
+all destinations, and `settle.ts` turns what a file says of each paragraph and run into differences from styles. Formatting is in tables that are used for reading and
+writing (`character.ts`, `paragraph.ts`, `section.ts`, `table-props.ts`, `settings.ts`). `[r]`: only read, `[w]`: only written.
+
+RTF is absolute: what a paragraph does not say is not what its style says, but what the file has by default. We follow Word in this, where LibreOffice goes by the style
+or by looks of its own for headings.
+
+`readFragment` and `writeFragment` are for the clipboard. How it is tested: `test/rtf.corpus.ts` reads all RTF files of the corpus, writes them again and compares
+(`--round`), does the same with DOCX files (`--from docx`), and compares the pages that LibreOffice makes of both files (`--look`).
+
+## Tokens and characters
+
+- [x] Control words, symbols, groups, `\bin`, hexadecimal data, `\*` destinations that are not known; groups in groups without end; files that are cut off; what comes
+  after the end of the outermost group is not read
+- [x] Character sets: `\ansi`, `\mac`, `\pc`, `\pca`, `\ansicpg`, `\fcharset`, `\cpg`, `\cchs`, also those with two bytes a character, whose second byte may be a brace
+- [x] Unicode: `\u` with `\uc`, `\upr`, and letters beyond the first 65536
+- [x] Symbols of fonts such as Wingdings; Word's special characters (dashes, quotes, spaces, marks of direction, optional breaks)
+- [x] Breaks: lines, also those that clear what is beside them (`\lbr`), pages, columns, sections
+- [-] `\urtf`, `\fromhtml`, `\htmltag`, `\htmlrtf`: Outlook's HTML in RTF is read as the RTF that it is too
+
+## Header
+
+- [x] Font table with character sets, families, alternative names, PANOSE, pitch; theme fonts; code pages of names
+- [x] Fonts in the file (`\fontemb` with Embedded OpenType, packed or not). They are written unpacked
+- [-] Fonts named as files (`\fontfile`), the file table (`\filetbl`): places on another computer's disk
+- [x] Color table with theme colors, tints and shades; the theme and its color mapping
+- [x] Default properties `\defchp`, `\defpap`, `\deff`, `\deflang`, `\deflangfe`
+- [~] `\adeff`, `\adeflang`, `\stshf…`: not read. They matter to text that has no font of its own, in files without `\defchp`
+- [x] Styles: paragraph, character, table (with the parts of a table) and list styles, based on, next, linked, hidden, quick, priority, locked, personal ones for e-mail
+- [-] Keys of styles (`\keycode`), latent styles (`\lsd…`), revision save ids (`\rsid…`): bookkeeping of Word's
+- [x] Lists: simple, multilevel and hybrid, all number formats, picture bullets, overrides of start and format, list styles; lists that are outside of their table
+- [x] Old lists: `\pn` with levels, sections and bullets, `\pntext`, `\listtext` for readers that know no lists `[w]`
+- [-] Paragraph groups (`\pgptbl`): HTML `div`s that Word keeps for itself
+- [x] Tracked changes: inserted, deleted, moved (with author and date), what was changed of characters, paragraphs, sections, tables, rows and cells
+- [-] Changes of old paragraph numbers (`\pnr…`, `\dfr…`), merged and split cells (`\clmrgd…`, `\clsplit…`): the model has no place for them
+- [x] Who may edit what: `\protusertbl`, `\protstart`, `\protend`
+
+## Document
+
+- [x] Properties: title, author, subject, keywords, dates and so on, properties of one's own with their types, variables, template
+- [-] Counts of words and pages, minutes of editing, `\hlinkbase`, `\linkval`: counts are worked out where they are needed
+- [x] Page, margins, gutter, facing and mirrored pages, notes (place, numbers, separators), hyphenation, default tabs, view and zoom, line breaking rules
+- [x] Compatibility options, all those that Word also has in DOCX. Old files say with them how they are to be laid out
+- [x] Protection by kind with the hash of its password; background color, gradient and picture
+- [~] Read as RTF, not kept: book folding, drawing grid, `\linkstyles`, printing options, write reservation, `\revbar`, saved previews and the like (about 80 words)
+- [-] Mail merge (56 words): refers to databases on another computer
+- [-] XML namespaces and custom XML tags: their text stays
+
+## Sections, headers
+
+- [x] Kinds of breaks, columns of equal and different widths, line numbers, page numbers, vertical alignment, page borders, direction, line and character grid, notes of a section
+- [x] Headers and footers of all, first, left and right pages
+- [~] The kind of paper, the side of the gutter: a section of ours has them, RTF only the document
+- [-] Paper trays (`\binfsxn`, `\binsxn`)
+
+## Paragraphs
+
+- [x] Alignment, indents in points and characters, spacing in points, lines and automatic, line spacing, tabs with leaders, absolute tabs (`\ptablnone` …)
+- [x] Keeping together, widows, outline levels, shading and patterns, borders of all kinds, also between paragraphs and beside them
+- [x] Frames with place, size and wrapping, drop caps, East Asian rules, direction. A paragraph without the frame that its style has
+- [-] Direction of text in frames (`\frmtx…`), `\sbys`, `\collapsed`, subdocuments, wrapping close to text boxes (`\txbxtw…`): the model has no place for them
+
+## Tables
+
+- [x] Rows, cells, tables in cells, merged across and down, by `\clmgf`/`\clmrg` and by width alone
+- [x] Widths, height, alignment, padding, space between cells, borders also diagonal ones, shading, direction and alignment of text, repeated headings, rows that may break
+- [x] Table styles with conditional formatting, and which parts of it are used
+- [x] Tables beside text, with their distances; tables where rows have different edges
+- [-] Shading of rows (`\trcbpat`): the model has it for tables and cells only, and Word says it for each cell as well
+
+## Characters
+
+- [x] All of the model that RTF has a word for: 772 words are in our tables, those of paragraphs, sections, tables and the document included
+- [x] Text of other scripts: `\ltrch`, `\rtlch`, `\loch`, `\hich`, `\dbch`, with `\af`, `\afs`, `\ab`, `\ai`, `\alang`
+- [-] The other words for them (`\acaps`, `\aul`, `\astrike` …): Word has one setting for all scripts and writes them for completeness
+- [-] Moving text (`\animtext`), `\protect`
+
+## In the text
+
+- [x] Bookmarks, also over columns; footnotes and endnotes with marks of their own; index and table of contents entries
+- [x] Comments with author, initials, date, range and answers
+- [-] Whether a comment is resolved: RTF cannot say it, of which the writer warns
+- [x] Fields one in the other, with formatting in their code, locked and dirty ones; links; form fields
+- [~] SYMBOL fields become the character that they show; EQ fields that are phonetic guides become these, others stay fields
+- [x] Phonetic guides, two lines in one, horizontal in vertical, fitted text, emphasis marks
+- [x] Pictures: PNG, JPEG, EMF, WMF, DIB, DDB and QuickDraw, cropped and scaled, with looks and descriptions; the older picture beside a newer one; horizontal rules
+- [x] Shapes, groups, connectors, text boxes, WordArt by their Office Art properties, see [office-art.md](office-art.md); old drawing objects (`\do`) `[r]`
+- [x] What Office Art cannot say (theme styles, effects, charts, diagrams) is written as DrawingML beside it, as Word does, and read again. Older programs see a shape or
+  picture that looks alike
+- [x] Objects with their data and picture, linked ones, controls
+- [~] Scaling and cropping of an object (`\objscale…`, `\objcrop…`): taken from its picture
+- [-] Objects that are published on a Macintosh (`\pubauto`), callout details of old drawing objects (`\dpco…`)
+- [x] Equations (`\mmath`) with their formatting, and the settings of all
+
+## Writing
+
+- [x] A document as Word would open it: all characters in ASCII, code pages for older readers beside Unicode
+- [x] Pieces for the clipboard: only the fonts, colors, styles and lists that they need
+- [x] Warnings for what is lost: content controls, custom XML, text effects with colors, ligatures and other choices of OpenType, resolved comments, title and description
+  of tables, hidden rows, languages without a number
+- [~] Embedded objects beside the text: written as their picture
+- [~] The unit of the width of a border that is a picture (`\brdrart`) is not checked with Word
+- [-] Dates of tracked changes have no seconds and are local times, as the format has it
+- [-] Passwords: the format cannot be encrypted
+
+## Different from LibreOffice, on purpose
+
+After the specification and what is known of Word; there was none to try it with. Words for a paragraph that come after its text count (`text\sa180\par`). Headings
+have only the space that the file gives them. Old lists (`\pn`) have numbers. Fonts in the file are used. Lines keep to the grid of `\sectlinegrid`. What a paragraph or
+run does not say is the default of the file, not that of the style's parent.

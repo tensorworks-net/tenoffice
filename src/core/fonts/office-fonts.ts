@@ -21,6 +21,8 @@ const SAMPLE = 'abcdefghijklmnopqrstuvwxyz';
 // What fills the whole square in the fonts of East Asia, however wide their letters are. In the one for Japanese menus
 // only the Chinese characters do.
 const SQUARE = /^[\p{Script=Han}\u3000-\u303f\u3041-\u3096\u30a0-\u30ff\uff01-\uff5e]$/u, HAN = /^\p{Script=Han}$/u;
+// And the boxes to check, which Word takes from these.
+const BOXES = /^[\u2610-\u2612]+$/, WITH_BOXES = new Set(['ms gothic', 'ms mincho']);
 
 // Fonts that were not there to be measured, drawn on the same square as one that was: East Asian fonts of one time are
 // alike in this. The Chinese ones also have letters half as wide as they are high, as that has. Of DengXian, which Word
@@ -55,6 +57,7 @@ function read(name: string, style: number): OfficeFont | undefined {
   const values = (heights || styles[0]!.split('|')[0]!).split(' '), eastAsian = values[8] === 'E';
   const square = name === 'ms ui gothic' ? HAN : SQUARE;
   const width = (text: string): number | undefined => {
+    if (WITH_BOXES.has(name) && BOXES.test(text)) return text.length;
     if (!codes.size) return undefined;
     let sum = 0;
     for (const char of PLAIN.test(text) ? text

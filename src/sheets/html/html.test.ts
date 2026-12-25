@@ -88,6 +88,16 @@ describe('writing', () => {
     expect([...grid.cells()].map(([row, column, { value }]) => [row, column, value])).toEqual([[0, 0, 'a'], [1, 0, 'b']]);
   });
 
+  test('columns stay as wide as they are', () => {
+    const cells = [[0, 0, { value: 'a' }], [0, 1, { value: 'b' }], [0, 2, { value: 'c' }]] as const, columns = [[0, 0, { width: 20 }], [1, 1, { width: 90 / 7 }]] as const;
+    const page = writeHtml(createWorkbook({ sheets: [{ name: 'S', grid: gridOf({ cells: [...cells], columns: [...columns] }) }] }));
+    expect(page.match(/width:\d+px/g)).toEqual(['width:140px', 'width:90px', 'width:64px']);
+    const { grid } = readHtml(page).sheets[0]!;
+    expect([0, 1, 2].map((column) => grid.column(column)?.width)).toEqual([20, expect.closeTo(90 / 7, 3), expect.closeTo(64 / 7, 3)]);
+    // What Excel says of a column of 90 pixels
+    expect(readHtml("<table><col width=90 style='mso-width-source:userset;mso-width-alt:3291;width:68pt'><tr><td>a</table>").sheets[0]!.grid.column(0)?.width).toBeCloseTo(90 / 7, 2);
+  });
+
   test('texts stay texts, with all of their spaces', () => {
     const texts = [' a  b ', 'a\tb', '#N/A', '007', 'x\n  y', 'plain text'];
     const book = createWorkbook({ sheets: [{ name: 'S', grid: gridOf({ cells: texts.map((value, row) => [row, 0, { value }]) }) }] }), page = writeHtml(book);

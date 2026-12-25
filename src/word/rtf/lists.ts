@@ -46,6 +46,7 @@ function listLevel(reader: Reader, property: Lookup, done: (level: ListLevel) =>
     close(group) {
       const { style, ...paragraph } = paragraphOf(group.paragraph, reader), character = characterOf(group.character, reader);
       const font = group.character.fonts?.latin;
+      if (level.format === 'bullet') level.text = level.text.replace(/%[1-9]/g, ''); // some have a place for a number that there is not
       if (level.format === 'bullet' && font !== undefined && reader.symbolFontOf(font) !== undefined) level.text = toSymbols(level.text);
       const shown = picture === undefined ? undefined : reader.listPictures[picture];
       done({ ...level, ...(style !== undefined && { style }), ...shown, ...(Object.keys(paragraph).length && { paragraph }), ...(Object.keys(character).length && { character }) });
@@ -64,17 +65,7 @@ export const toSymbols = (text: string): string => text.replace(/[\x21-\xff]/g, 
 // A list has one level or nine. Those that nothing is known of are written so.
 export const NO_LEVEL: ListLevel = { start: 0, format: 'none', text: '', follow: 'nothing' };
 
-export function listTable(reader: Reader, property: Lookup): Destination {
-  return {
-    word(word) {
-      if (word === 'list') reader.enter(listEntry(reader, property));
-      else return false;
-      return true;
-    },
-  };
-}
-
-function listEntry(reader: Reader, property: Lookup): Destination {
+export function listEntry(reader: Reader, property: Lookup): Destination {
   const levels: ListLevel[] = [], definition: Mutable<Partial<ListDefinition>> = {};
   let id = 0, styled: number | undefined, isSimple = false;
   return {
@@ -103,30 +94,23 @@ function listEntry(reader: Reader, property: Lookup): Destination {
 const hex = (id: number): string => (id >>> 0).toString(16).toUpperCase().padStart(8, '0');
 
 // The lists that paragraphs name by a number.
-export function overrideTable(reader: Reader, property: Lookup): Destination {
+export function overrideEntry(reader: Reader, property: Lookup): Destination {
+  const overrides: Record<number, { readonly start?: number; readonly level?: ListLevel }> = {};
+  let id = 0, number = 0, next = 0;
   return {
-    word(word) {
-      if (word !== 'listoverride') return false;
-      let id = 0, number = 0;
-      const overrides: Record<number, { readonly start?: number; readonly level?: ListLevel }> = {};
-      let next = 0;
-      reader.enter({
-        word(inner, value = 0) {
-          switch (inner) {
-            case 'listid': id = value; break;
-            case 'ls': number = value; break;
-            case 'listoverridecount': break;
-            case 'lfolevel': reader.enter(override(reader, property, next++, overrides)); break;
-            default: return false;
-          }
-          return true;
-        },
-        close() {
-          reader.listNumbers.add(number);
-          reader.overrides.set(number, { list: id, overrides });
-        },
-      });
+    word(word, value = 0) {
+      switch (word) {
+        case 'listid': id = value; break;
+        case 'ls': number = value; break;
+        case 'listoverridecount': break;
+        case 'lfolevel': reader.enter(override(reader, property, next++, overrides)); break;
+        default: return false;
+      }
       return true;
+    },
+    close() {
+      reader.listNumbers.add(number);
+      reader.overrides.set(number, { list: id, overrides });
     },
   };
 }

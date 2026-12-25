@@ -167,7 +167,8 @@ function crossed(outline: NonNullable<Obstacle['outline']>, top: number, bottom:
   for (const [i, low] of heights.slice(0, -1).entries()) {
     const high = heights[i + 1]!, middle = (low + high) / 2;
     if (high <= low) continue;
-    const at = ([[fromX, fromY], [toX, toY]]: (typeof sides)[number], y: number): number => fromX + ((y - fromY) / (toY - fromY)) * (toX - fromX);
+    const at = ([[fromX, fromY], [toX, toY]]: (typeof sides)[number], y: number): number =>
+    fromX + ((y - fromY) / (toY - fromY)) * (toX - fromX);
     const here = sides.filter(([a, b]) => (a[1] < middle) !== (b[1] < middle)).sort((a, b) => at(a, middle) - at(b, middle));
     for (let k = 0; k + 1 < here.length; k += 2) {
       const one = here[k]!, other = here[k + 1]!;

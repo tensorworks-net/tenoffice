@@ -90,7 +90,8 @@ function* childrenOf(context: Context, page: LaidPage, area: TextArea): Generato
     const { content } = text, turned = text.matrix[0] === 0, matrix = multiply(area.matrix, multiply(room.matrix, text.matrix));
     const boxes = context.source.linked(drawing), part = boxes.findIndex(({ shape }) => shape === drawing);
     yield {
-      kind: 'shape', path: [...(boxes[0]?.path ?? path), 'text'], ...(boxes.length && { part }), fragment: content, parent: area, matrix: multiply(matrix, translation(content.x, content.y)),
+      kind: 'shape', path: [...(boxes[0]?.path ?? path), 'text'], ...(boxes.length && { part }), fragment: content, parent: area,
+      matrix: multiply(matrix, translation(content.x, content.y)),
       box: { x: -content.x, y: -content.y, width: turned ? room.height : room.width, height: turned ? room.width : room.height },
     };
   }

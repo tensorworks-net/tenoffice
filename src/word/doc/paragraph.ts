@@ -159,13 +159,12 @@ export const PARAGRAPH: Codecs<RawParagraph> = codecs<RawParagraph>(
   [0x4456, measure('indentStartChars', 100)],
   [0x4457, measure('indentFirstChars', 100)],
   [0x6412, lineSpacing],
-  // Before the plain numbers: LibreOffice goes by the last, whatever it is.
+  [0xa413, property('spaceBefore', (value) => value.u16() / 20, (space) => (typeof space === 'number' ? u16(Math.round(Math.max(0, space) * 20)) : undefined))],
+  [0xa414, property('spaceAfter', (value) => value.u16() / 20, (space) => (typeof space === 'number' ? u16(Math.round(Math.max(0, space) * 20)) : undefined))],
   [0x4458, number('linesBefore', 2)],
   [0x4459, number('linesAfter', 2)],
   [0x245b, flag('autoBefore')],
   [0x245c, flag('autoAfter')],
-  [0xa413, property('spaceBefore', (value) => value.u16() / 20, (space) => (typeof space === 'number' ? u16(Math.round(Math.max(0, space) * 20)) : undefined))],
-  [0xa414, property('spaceAfter', (value) => value.u16() / 20, (space) => (typeof space === 'number' ? u16(Math.round(Math.max(0, space) * 20)) : undefined))],
   [0x8418, number('frameX', 2)],
   [0x8419, number('frameY', 2)],
   [0x841a, number('frameWidth', 2, false)],
@@ -345,17 +344,25 @@ function rawParagraph(props: ParagraphProps, context: WriteContext): RawParagrap
   };
 }
 
+// What a plain number for the space loses to is switched off before it: to some programs the last word about it counts.
+const OVER_SPACE = [[0x4458, 'linesBefore', [0, 0]], [0x4459, 'linesAfter', [0, 0]], [0x245b, 'autoBefore', [0]], [0x245c, 'autoAfter', [0]]] as const;
+function writeRaw(to: Bytes, raw: RawParagraph, context: WriteContext): void {
+  const off = OVER_SPACE.filter(([, key]) => raw[key] === 0 || raw[key] === false);
+  for (const [code, , nothing] of off) writePrl(to, code, nothing);
+  writeProps(to, without(raw, off.map(([, key]) => key)), PARAGRAPH, context);
+}
+
 // All but the style, which stands before the others in a paragraph and is not repeated in a style. `more` is where it is
 // in tables.
 export function writeParagraph(to: Bytes, props: ParagraphProps, context: WriteContext, more: Partial<RawParagraph> = {}): void {
   const { formatChange, ...now } = props;
   if (formatChange) {
-    writeProps(to, rawParagraph(formatChange.before, context), PARAGRAPH, context);
+    writeRaw(to, rawParagraph(formatChange.before, context), context);
     writePrl(to, WALL, [1]);
     const istd = context.style(now.style ?? '');
     writePrl(to, STYLE, u16(istd ?? 0));
   }
-  writeProps(to, { ...rawParagraph(now, context), ...more }, PARAGRAPH, context);
+  writeRaw(to, { ...rawParagraph(now, context), ...more }, context);
   if (formatChange) writePrl(to, CHANGE, writeChange(formatChange, context));
 }
 // The style a paragraph is said to have where it begins: the one it had before a tracked change.

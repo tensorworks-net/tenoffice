@@ -1,6 +1,7 @@
 // What drawings have that is newer than the format. SmartArt is drawn as shapes for it. And beside each shape stands what it
 // really is, as DrawingML ([MS-ODRAW] 2.3.4.44, metroBlob), as Excel itself writes it since 2007.
 import type { Media } from '../../../core/document/document.ts';
+import { drawnShapes } from '../../../core/drawing/diagram-shapes.ts';
 import { diagramShapes } from '../../../core/drawing/diagram/index.ts';
 import type { Drawing } from '../../../core/drawing/model.ts';
 import { writeDrawing } from '../../../core/drawing/ooxml/drawing.ts';
@@ -14,7 +15,7 @@ import { writeSheetDrawings } from '../../xlsx/drawings.ts';
 export function asOlder(drawing: Drawing, media: Readonly<Record<string, Media>>, environment: DrawingEnvironment): Drawing {
   if (drawing.type !== 'diagram') return drawing;
   const { frame = NOWHERE, id, name, title, description, hidden } = drawing, { width, height } = frame;
-  const children = drawing.shapes ?? diagramShapes(drawing, media, environment);
+  const children = drawnShapes(drawing) ?? diagramShapes(drawing, media, environment);
   return {
     type: 'group', id, ...(name && { name }), ...(title && { title }), ...(description && { description }),
     ...(hidden && { hidden }), frame,
