@@ -3,6 +3,7 @@
 // another one, and opened again. Counts by the kind of place what is gone, with the first files it happened in.
 //
 //   ./dev node test/edits-kept.corpus.ts [part of a path] [--every 1] [--from 0] [--formats docx,odt] [--as rtf] [--show 3] [--seconds 60]
+//   --exact: each place by itself, with its text and what it is in
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -17,7 +18,7 @@ const { values, positionals: [wanted = ''] } = parseArgs({
   allowPositionals: true,
   options: {
     every: { type: 'string', default: '1' }, from: { type: 'string', default: '0' }, show: { type: 'string', default: '3' }, seconds: { type: 'string', default: '60' },
-    formats: { type: 'string', default: 'docx,docm,dotx,doc,odt,rtf,pptx,pptm,ppsx,ppt,odp,xlsx,xlsm,xls,xlsb,ods' }, as: { type: 'string' },
+    formats: { type: 'string', default: 'docx,docm,dotx,doc,odt,rtf,pptx,pptm,ppsx,ppt,odp,xlsx,xlsm,xls,xlsb,ods' }, as: { type: 'string' }, exact: { type: 'boolean', default: false },
   },
 });
 
@@ -29,6 +30,12 @@ function placeIn(text: RichText): number | undefined {
 }
 const mark = (i: number): string => `Q${i}Z`;
 const kindOf = (path: readonly (string | number)[]): string => path.map((key, i) => (typeof key === 'number' || ['media', 'headers', 'footers', 'comments'].includes(String(path[i - 1])) ? '*' : key)).join('/');
+
+// The object a text is in, without its long parts.
+function around(document: AnyDocument, path: readonly (string | number)[]): string {
+  const holder = path.slice(0, -1).reduce<unknown>((value, key) => (value as Record<string | number, unknown> | undefined)?.[key], document);
+  return JSON.stringify(holder, (key, value: unknown) => (key === 'text' || key === 'content' ? undefined : typeof value === 'string' ? value.slice(0, 60) : value))?.slice(0, 700) ?? '';
+}
 
 interface Lost { count: number; readonly files: Set<string> }
 const lost = new Map<string, Lost>(), failed = new Map<string, Lost>();
@@ -46,14 +53,16 @@ async function check(file: string, format: string, password?: string): Promise<n
   // From behind: what is in a text is named by where it stands there.
   for (let i = texts.length - 1; i >= 0; i--) {
     const { path, text } = texts[i]!, at = placeIn(text);
-    if (at === undefined) continue;
+    if (at === undefined || path.at(-1) === 'code') continue; // nobody types into the instructions of a field
     document = applyAll(document, typeText(document, caret(path, at), mark(i)).ops);
     typed[i] = kindOf(path);
   }
   const warnings: string[] = [], again = await read(await write(document as never, format as never, { onWarning: ({ message }) => { warnings.push(message); } }), { name: `x.${format}` });
   const said = [...textsIn(again)].map(({ text }) => plainText(text)).join('\n');
   typed.forEach((kind, i) => {
-    if (!said.includes(mark(i))) add(lost, `${format} ${kind}${warnings.length ? `   (warned: ${[...new Set(warnings)].join('; ').slice(0, 90)})` : ''}`, file);
+    if (said.includes(mark(i))) return;
+    if (values.exact) console.log(`${texts[i]!.path.join('/')}: ${JSON.stringify(plainText(texts[i]!.text).slice(0, 70))}\n    in ${around(document, texts[i]!.path)}`);
+    add(lost, `${format} ${kind}${warnings.length ? `   (warned: ${[...new Set(warnings)].join('; ').slice(0, 90)})` : ''}`, file);
   });
   return Object.keys(typed).length;
 }
