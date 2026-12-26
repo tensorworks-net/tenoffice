@@ -16,7 +16,7 @@ import { readExtrusion } from './extrusion.ts';
 import { pictureSize, readGround } from './fills.ts';
 import { parseTransform, readFrame, transformed, unionOf } from './frames.ts';
 import { readFormulaBox } from './formulas.ts';
-import { CORNER_ROOM, fillOf, frameGraphicOf, graphicOf, isTextFrame, lineOf, pastCorners, readEffects, withInsets, withoutUsual, type Graphic } from './look.ts';
+import { CORNER_ROOM, fillOf, frameGraphicOf, type Graphic, graphicOf, isTextFrame, lineOf, pastCorners, readEffects, WASHED_OUT, withInsets, withoutUsual } from './look.ts';
 import { writeZip } from '../package/zip.ts';
 import { pack } from './output.ts';
 import { MIME, type OdfFile } from './package.ts';
@@ -351,9 +351,9 @@ function readChanges(attributes: Attributes): ImageChange[] {
   const changes: ImageChange[] = [], mode = attributes['draw:color-mode'];
   if (mode === 'greyscale') changes.push({ type: 'grayscale' });
   if (mode === 'mono') changes.push({ type: 'threshold', at: 0.5 });
-  if (mode === 'watermark') changes.push({ type: 'luminance', brightness: 0.7, contrast: -0.7 });
   const brightness = percent(attributes['draw:luminance']) ?? 0, contrast = percent(attributes['draw:contrast']) ?? 0;
-  if (brightness || contrast) changes.push({ type: 'luminance', brightness, contrast });
+  if (mode === 'watermark' || (brightness === WASHED_OUT.brightness && contrast === WASHED_OUT.contrast)) changes.push({ type: 'luminance', brightness: 0.7, contrast: -0.7 });
+  else if (brightness || contrast) changes.push({ type: 'luminance', brightness, contrast });
   return changes;
 }
 

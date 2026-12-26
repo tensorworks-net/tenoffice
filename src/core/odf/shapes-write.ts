@@ -26,7 +26,7 @@ import { formulaOf, writeFormula } from './formulas.ts';
 import { unionOf, writeFrame } from './frames.ts';
 import { KEPT_INSIDE, LISTENERS, parseKept, PDF, restoreElement } from './kept.ts';
 import { tellLosses } from './losses.ts';
-import { CORNER_ROOM, pastCorners, writeGraphicStyle } from './look.ts';
+import { CORNER_ROOM, pastCorners, WASHED_OUT, writeGraphicStyle } from './look.ts';
 import { MIME, OdfFile } from './package.ts';
 import { writeParagraph } from './paragraph.ts';
 import { formatPath } from './paths.ts';
@@ -296,10 +296,10 @@ function imageStyle({ crop, opacity, changes, media, svg }: ImageFill, { out }: 
   for (const change of changes ?? []) {
     if (change.type === 'grayscale') style['draw:color-mode'] = 'greyscale';
     else if (change.type === 'threshold') style['draw:color-mode'] = 'mono';
-    else if (change.type === 'luminance' && change.brightness === 0.7 && change.contrast === -0.7) style['draw:color-mode'] = 'watermark';
     else if (change.type === 'luminance') {
-      style['draw:luminance'] = toPercent(change.brightness);
-      style['draw:contrast'] = toPercent(change.contrast);
+      const { brightness, contrast } = change.brightness === 0.7 && change.contrast === -0.7 ? WASHED_OUT : change;
+      style['draw:luminance'] = toPercent(brightness);
+      style['draw:contrast'] = toPercent(contrast);
     }
   }
   return style;

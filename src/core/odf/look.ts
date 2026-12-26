@@ -168,3 +168,8 @@ export function writeGraphicStyle(look: LookOf, output: OdfOutput, more: Readonl
     paragraph: Object.keys(paragraph).length ? xml('style:paragraph-properties', paragraph) : undefined,
   };
 }
+
+// ---- pictures ----
+
+// What 'watermark' does in LibreOffice, and the numbers of what looks the same in Office. PowerPoint does not know the word.
+export const WASHED_OUT = { brightness: 0.5, contrast: -0.7 } as const;

@@ -167,6 +167,9 @@ function checkPptx(read: Read, tell: Tell): void {
 }
 
 function checkOdp(read: Read, tell: Tell): void {
+  for (const [, text] of read(/^content\.xml$/)) for (const [style] of text.matchAll(/<style:style [^>]*style:family="table-cell".*?<\/style:style>/gs)) {
+    if (/:graphic-properties/.test(style) && !/<style:table-cell-properties [^>]*fo:border-top/.test(style)) tell('A cell does not say in its own properties what it looks like, and PowerPoint asks no others', style.slice(0, 200));
+  }
   for (const [name, text] of read(/^(?:content|styles)\.xml$/)) if (/="[^"]*\blog(?:width|height)\b/.test(text)) tell('A formula speaks of logwidth, which only LibreOffice knows', name);
   for (const [, text] of read(/^(?:content|styles)\.xml$/)) {
     for (const [, formula = ''] of text.matchAll(/draw:formula="([^"]*)"/g)) {

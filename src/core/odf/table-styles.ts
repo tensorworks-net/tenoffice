@@ -10,7 +10,7 @@ import { builtInTableStyle } from '../drawing/paint/table-styles.ts';
 import { entryOf, setEntry } from '../entries.ts';
 import { child, elements, xml, type XmlElement } from '../package/xml.ts';
 import type { BorderLine, CharacterProps } from '../text/properties.ts';
-import { fromLine, readBorders, SIDES, toLine, writeBorders } from './borders.ts';
+import { fromLine, parseBorder, readBorders, SIDES, toLine, writeBorders } from './borders.ts';
 import { writeCharacter } from './character.ts';
 import type { OdfInput, OdfTarget } from './context.ts';
 import { writeFill } from './fills.ts';
@@ -19,7 +19,7 @@ import { fillOf, type Graphic } from './look.ts';
 import { fillFrom } from './resolve.ts';
 import type { OdfStyle, OdfStyles } from './styles.ts';
 import { readTextStyle } from './text.ts';
-import { defined, encodeName } from './values.ts';
+import { defined, encodeName, type Attributes } from './values.ts';
 
 type Part = NonNullable<DrawingTableStyle['parts'][TablePart]>;
 type PartText = NonNullable<Part['text']>;
@@ -33,11 +33,23 @@ const PARTS: Readonly<Record<string, TablePart>> = {
 
 const GRAPHICS = ['style:graphic-properties', 'loext:graphic-properties'] as const;
 
+// PowerPoint has nothing else for cells, and where there is more, these only repeat it, with what comes from the table's style.
+const plainOf = (style: OdfStyle | undefined, styles: OdfStyles): Attributes =>
+  (styles.properties(style, 'loext:graphic-properties', 'table-cell').length ? {} : styles.attributes(style, 'style:table-cell-properties', 'table-cell'));
+
+function graphicFrom(plain: Attributes): Attributes {
+  const color = plain['fo:background-color'], anchor = plain['style:vertical-align'];
+  return {
+    ...Object.fromEntries(Object.entries(plain).filter(([name]) => name.startsWith('fo:padding'))),
+    ...(color && (color === 'transparent' ? { 'draw:fill': 'none' } : { 'draw:fill': 'solid', 'draw:fill-color': color })), ...(anchor && { 'draw:textarea-vertical-align': anchor }),
+  };
+}
+
 export function graphicOfCell(style: OdfStyle | undefined, styles: OdfStyles): Graphic {
   const layers = GRAPHICS.flatMap((name) => styles.properties(style, name, 'table-cell'));
   const usual = styles.attributes(undefined, 'style:graphic-properties', 'graphic')['draw:fill-color'];
   return {
-    attributes: Object.assign(usual ? { 'draw:fill-color': usual } : {}, ...GRAPHICS.map((name) => styles.attributes(style, name, 'table-cell'))),
+    attributes: Object.assign(usual ? { 'draw:fill-color': usual } : {}, graphicFrom(plainOf(style, styles)), ...GRAPHICS.map((name) => styles.attributes(style, name, 'table-cell'))),
     themed: (attribute, element) => {
       const layer = layers.findLast(({ attributes }) => entryOf(attributes, attribute) !== undefined);
       return child(layer, element) ? layer : undefined;
@@ -46,8 +58,9 @@ export function graphicOfCell(style: OdfStyle | undefined, styles: OdfStyles): G
 }
 
 export function bordersOf(style: OdfStyle | undefined, { styles }: OdfInput): CellBorders | undefined {
-  const own = (name: string): Partial<Record<(typeof SIDES)[number], BorderLine>> => readBorders(styles.attributes(style, name, 'table-cell'), styles.merged(style, name));
-  const borders = Object.fromEntries(Object.entries({ ...own('style:table-cell-properties'), ...own('style:paragraph-properties') }).map(([side, line]) => [side, toLine(line)]));
+  const plain = plainOf(style, styles), name = 'style:paragraph-properties', across = styles.attributes(style, 'style:table-cell-properties', 'table-cell'), diagonals = { diagonalDown: parseBorder(across['style:diagonal-tl-br']), diagonalUp: parseBorder(across['style:diagonal-bl-tr']) };
+  const lines: Partial<Record<keyof CellBorders, BorderLine>> = defined({ ...readBorders(plain), ...diagonals, ...readBorders(styles.attributes(style, name, 'table-cell'), styles.merged(style, name)) });
+  const borders = Object.fromEntries(Object.entries(lines).map(([side, line]) => [side, toLine(line)]));
   return Object.keys(borders).length ? borders : undefined;
 }
 

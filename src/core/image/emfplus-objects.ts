@@ -1,6 +1,6 @@
 // The objects of EMF+ recordings, [MS-EMFPLUS] 2.2: brushes, pens, paths, regions, pictures, fonts. They are read into
 // what they are; `emfplus.ts` draws with them.
-import type { Rgba } from '../color.ts';
+import { mix, type Rgba } from '../color.ts';
 import type { Media } from '../document/document.ts';
 import { IDENTITY, type Matrix, type PathCommand, type PathData } from '../paint/scene.ts';
 import { unmultiply } from './dib.ts';
@@ -97,8 +97,6 @@ function readStops(reader: Reader, flags: number, from: Rgba, to: Rgba): Blend[]
   }
   return [{ at: 0, color: from }, { at: 1, color: to }];
 }
-
-export const mix = (from: Rgba, to: Rgba, share: number): Rgba => from.map((value, i) => value + (to[i]! - value) * share) as unknown as Rgba;
 
 export const polygon = (corners: readonly Point[]): PathCommand[] => (corners.length ? [...corners.map(([x, y], i): PathCommand => [i ? 'L' : 'M', x, y]), ['Z']] : []);
 

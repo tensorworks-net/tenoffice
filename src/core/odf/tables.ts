@@ -9,6 +9,7 @@ import { elements, isElement, xml, type XmlElement } from '../package/xml.ts';
 import type { CharacterProps } from '../text/properties.ts';
 import { isParagraph, type RichText } from '../text/text.ts';
 import { writeBorders } from './borders.ts';
+import { shownCells } from './cell-look.ts';
 import type { OdfInput, OdfTarget } from './context.ts';
 import { fillOf, INSETS, readBody, withInsets, withoutUsual, writeBody } from './look.ts';
 import { bordersOf, graphicOfCell, linesOf, partAt, partText, some, templateName } from './table-styles.ts';
@@ -135,7 +136,7 @@ function shareBorders(rows: readonly DrawingTableRow[]): readonly DrawingTableRo
 // ---- writing ----
 
 export function writeDrawingTable(frame: TableFrame, target: OdfTarget): XmlElement {
-  const { table } = frame, { book, out } = target, { parts = {} } = table;
+  const { table } = frame, { book, out } = target, { parts = {} } = table, shown = shownCells(table, target);
   const columns = table.columns.map(({ width }) => xml('table:table-column', {
     'table:style-name': book.style('table-column', [xml('style:table-column-properties', { 'style:column-width': toLength(width), 'style:use-optimal-column-width': 'false' })]),
   }));
@@ -144,7 +145,7 @@ export function writeDrawingTable(frame: TableFrame, target: OdfTarget): XmlElem
   }, table.columns.map((_, column) => {
     const cell = cells[column];
     if (!cell) return xml('table:table-cell');
-    const attributes: Record<string, string | undefined> = {}, children: XmlElement[] = [];
+    const { attributes: seen, isMixed } = shown(row, column), attributes: Record<string, string | undefined> = isMixed ? { 'draw:opacity': '100%' } : {}, children: XmlElement[] = [];
     // In a table without a style, a cell that says nothing has the fill of shapes.
     writeFill(cell.fill ?? (table.style ? undefined : { type: 'none' }), attributes, out, children);
     const direction = writeBody({ ...INSETS, ...cell.body }, attributes, children), lines: Record<string, string | undefined> = {};
@@ -152,7 +153,7 @@ export function writeDrawingTable(frame: TableFrame, target: OdfTarget): XmlElem
     // The room inside is that of the graphic properties.
     for (const name of Object.keys(lines)) if (name.startsWith('fo:padding')) delete lines[name];
     const style = book.style('table-cell', [
-      some(xml('loext:graphic-properties', attributes, children)), some(xml('style:paragraph-properties', { ...lines, ...direction })),
+      xml('style:table-cell-properties', seen), some(xml('loext:graphic-properties', attributes, children)), some(xml('style:paragraph-properties', { ...lines, ...direction })),
     ]);
     const text = target.text(cell.text, target, { drawing: frame, cell: { row, column }, defaults: cellText(table, row, column, target) });
     return xml(cell.merged ? 'table:covered-table-cell' : 'table:table-cell', {

@@ -58,3 +58,21 @@ test('the parts of a style that lie on top of each other become whole ones', asy
   expect(looks(back)).toEqual([['111111', true], ['222222', true], ['111111', true]]);
   expect(back.tableStyles['mine']!.parts.firstRow).toMatchObject({ text: { bold: true, italic: true } });
 });
+
+test('what is to be seen of a cell is said for PowerPoint too, which knows neither the style of the table nor what goes for shapes', async () => {
+  const start = createPresentation(), solid = (rgb: string) => ({ type: 'solid', color: { rgb } }) as const, across = { fill: solid('0000FF'), width: 1 };
+  const table: DrawingTable = { columns: [{ id: 'a', width: 100 }], style: 'mine', rows: [{ id: 'r', height: 20, cells: [{ text: richText('r'), borders: { diagonalDown: across } }] }, { id: 's', height: 20, cells: [{ text: richText('s'), fill: { type: 'none' }, body: { anchor: 'center', insetTop: 0 } }] }] };
+  const style: DrawingTableStyle = { name: 'mine', parts: { whole: { fill: { type: 'solid', color: { rgb: '000000', changes: [['alpha', 0.4]] } }, borders: { insideHorizontal: { fill: solid('FF0000'), width: 2 } } } } };
+  const file = await fodp.write!({ ...start, tableStyles: { mine: style }, slides: [{ ...start.slides[0]!, shapes: [{ type: 'table', id: '1', frame: { x: 0, y: 0, width: 100, height: 40 }, table }] }] }) as Uint8Array, text = new TextDecoder().decode(file);
+  const [first, second] = [...text.matchAll(/<style:table-cell-properties ([^>]*)\/>/g)].map(([, found]) => found!);
+  for (const said of ['fo:background-color="#999999"', 'fo:border-top="none"', 'fo:border-bottom="2pt solid #FF0000"', 'style:diagonal-tl-br="1pt solid #0000FF"', 'fo:padding-top="3.6pt"']) expect(first).toContain(said);
+  for (const said of ['fo:background-color="#FFFFFF"', 'fo:border-top="2pt solid #FF0000"', 'style:vertical-align="middle"', 'fo:padding-top="0pt"']) expect(second).toContain(said);
+  const { rows: [{ cells: [cell] }] } = tableIn(await fodp.read!(file)) as unknown as { rows: [{ cells: DrawingTable['rows'][number]['cells'] }] };
+  expect([cell!.fill, Object.keys(cell!.borders ?? {})]).toEqual([undefined, ['diagonalDown']]);
+});
+
+test('and a file of PowerPoint, which has nothing else, is read by that', async () => {
+  const cells = '<style:style style:name="c" style:family="table-cell"><style:table-cell-properties fo:background-color="#ffc000" fo:border-left="2pt solid #ff0000" style:vertical-align="middle" fo:padding-top="0in" fo:padding-bottom="0.05in" fo:padding-left="0.1in" fo:padding-right="0.1in"/></style:style>';
+  const file = new TextDecoder().decode(fileWith('table:template-name="T"')).replace('</office:styles>', `${cells}</office:styles>`).replace('<table:table-cell>', '<table:table-cell table:style-name="c">');
+  expect(tableIn(await fodp.read!(new TextEncoder().encode(file))).rows[0]!.cells[0]).toMatchObject({ fill: { type: 'solid', color: { rgb: 'FFC000' } }, borders: { left: { width: 2 } }, body: { anchor: 'center', insetTop: 0 } });
+});

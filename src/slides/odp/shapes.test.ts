@@ -141,6 +141,11 @@ test('pictures with what is cut off of them, their words and a link', async () =
   expect([left, top, right, bottom].map((value) => Math.round(value * 100) / 100)).toEqual([0.1, 0.2, 0.3, 0]);
 });
 
+test('a washed out picture is said in numbers that PowerPoint knows, and that LibreOffice draws as its own', async () => {
+  const image = { type: 'image', media: 'pixel', changes: [{ type: 'luminance', brightness: 0.7, contrast: -0.7 }] } as const, [back] = await again({ type: 'picture', id: '2', frame: FRAME, image });
+  expect((back as Extract<Drawing, { type: 'picture' }>).image.changes).toEqual(image.changes);
+});
+
 test('tables with cells that span others, fills and borders', async () => {
   const cell = (text: string, more: object = {}): object => ({ text: richText(text), ...more }), line = { fill: { type: 'solid', color: red }, width: 2 };
   const table = { columns: [{ id: 'a', width: 100 }, { id: 'b', width: 60 }], rows: [{ id: 'r', height: 40, cells: [cell('wide', { columns: 2, fill: { type: 'solid', color: green } }), cell('')] }, { id: 's', height: 50, cells: [cell('a', { borders: { bottom: line } }), cell('b')] }] };
