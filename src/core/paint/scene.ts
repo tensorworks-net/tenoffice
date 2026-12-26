@@ -191,6 +191,17 @@ export interface Page {
   readonly scene: Scene;
   readonly anchors?: Readonly<Record<string, readonly [x: number, y: number]>>; // what the `anchor` of links leads to: bookmarks, headings, slides
   readonly access?: AccessNode;            // what is on it, for those who do not see it. Its nodes call the groups of the scene by their tags' ids
+  readonly notes?: readonly Note[];        // what somebody has remarked on it. Not drawn: a PDF has them to be opened
+}
+
+export interface Note {
+  readonly text: string;
+  readonly author?: string;
+  readonly date?: string;                  // ISO 8601
+  readonly x: number;                      // where its sign is: its top left on the page
+  readonly y: number;
+  readonly on?: readonly Rect[];           // or the words that it is about, which are marked instead
+  readonly color?: Rgba;
 }
 
 export const solid = (color: Rgba): Paint => ({ type: 'solid', color });

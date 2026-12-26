@@ -19,6 +19,7 @@ import { functionByName, isOf2007 } from './functions.ts';
 export const WORKBOOK = -2, GONE = -1;     // instead of the number of a sheet
 const OWN = '0';                           // [0]!name is the workbook's, where the sheet has one of its own by that name
 const LOST = '#REF!';                      // the name of one that is gone
+export const LIKE_CELL = '_xlbgnm.';       // what Excel puts before a name of another workbook or program that would be a cell
 
 export interface LinkName {
   readonly name: string;

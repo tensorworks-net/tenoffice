@@ -46,7 +46,7 @@ export function propertiesOf(drawing: Drawing, host: Host, groupFill?: Fill): Ol
     return { type: PICTURE, props: { ...common, ...(drawing.image && imageOf(drawing.image, host)), ...lookOf((drawing.type === 'object' && drawing.look) || {}, host, undefined, { fill: false, line: false }) } };
   }
   if (drawing.type !== 'shape') return { type: RECTANGLE, props: { ...common, fFilled: false, fLine: false } };
-  const art = wordArtOf(drawing, host);
+  const art = drawing.placeholder ? undefined : wordArtOf(drawing, host); // titles are looked for among the ordinary texts
   if (art) return { type: art.type, props: { ...common, ...art.props } };
   const outline = outlineOf(drawing.geometry, drawing);
   return {

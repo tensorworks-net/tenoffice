@@ -117,7 +117,7 @@ function writeBook(records: RecordWriter, { target = '', kind, sheets, names }: 
   });
   for (const { name, formula, sheet } of names) {
     records.record(RECORD.ExternName, (out) => {
-      writeShort(out.u16(0).u16(sheets.findIndex((one) => one.name === sheet) + 1).u16(0), name);
+      writeShort(out.u16(0).u16(sheets.findIndex((one) => one.name === sheet) + 1).u16(0), name.startsWith(LIKE_CELL) ? name.slice(LIKE_CELL.length) : name);
       if (!isProgram) writePlace(out, formula, sheets);
     });
   }

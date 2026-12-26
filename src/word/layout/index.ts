@@ -2,6 +2,7 @@
 import type { Pages } from '../../core/paint/pages.ts';
 import type { WordDocument } from '../model.ts';
 import type { accessPage } from './access/index.ts';
+import type { Live } from './live.ts';
 import { layoutDocument } from './layout.ts';
 import { paintPage } from './paint.ts';
 
@@ -20,11 +21,11 @@ export { commentAnchors, commentRects, drawingAt, drawingsOn, tableEdgeAt, table
 const NO_COMMENTS = { comments: false };     // they are not painted either
 
 // Page by page, except that a page that says how many there are has to wait for the last.
-export const pages: Pages<WordDocument, typeof accessPage> = function* (document, environment) {
+export const pages: Pages<WordDocument, typeof accessPage, Live> = function* (document, environment) {
   const layout = layoutDocument(document, environment);
   for (let i = 0; layout.pageAt(i); i++) {
     if (layout.pages[i]!.totals) layout.finish();
-    const page = paintPage(layout.context, layout.pages[i]!), access = environment.access?.(layout, i, NO_COMMENTS);
+    const painted = paintPage(layout.context, layout.pages[i]!), page = environment.live?.(layout, i, painted) ?? painted, access = environment.access?.(layout, i, NO_COMMENTS);
     yield access ? { ...page, access } : page;
   }
 };

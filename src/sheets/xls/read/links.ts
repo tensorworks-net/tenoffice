@@ -66,6 +66,7 @@ export class LinkReader {
   readonly #context: Context;
   readonly #sheetNames: readonly string[];
   readonly #names: NameRecord[] = [];
+  readonly #taken = new Set<string>();     // names, with their sheet
   readonly #externals: Outer[] = [];
   readonly #books: Book[] = [];            // in the order of their records
   #targets: Target[] = [];
@@ -196,11 +197,13 @@ export class LinkReader {
 
   names(sheets: readonly Pick<Sheet, 'id' | 'name'>[]): DefinedName[] {
     const isOld = this.#context.biff < 5, isBound = isOld && sheets.length > 1; // each sheet was a file once
+    const seen = new Set<string>();        // formulas would only ever find the first of two
     return this.#names.flatMap((record): DefinedName[] => {
       const { name, flags, shortcut, comment, reader } = record, number = isBound ? reader.#home + 1 : record.sheet;
       const sheet = sheets[number - 1]?.id;
       if (!name || name.startsWith(LINK) || (number > 0 && sheet === undefined)) return [];
       if (flags & IS_MACRO && plainName(name) !== name) return []; // a function that is newer than the format
+      if (seen.size === seen.add(scoped(name, sheet)).size) return [];
       const links = reader.links(number - 1);
       const formula = attempt(this.#context, 'The formula of a name is damaged', name, () =>
         inName(record.formula(links), isOld ? sheets[isBound ? reader.#home : 0]?.name : undefined));
@@ -333,6 +336,7 @@ export class LinkReader {
     const sheet = reader.u16();
     let name = text.short(reader.skip(2));
     if (flags & 1 && name.length === 1) name = builtinName(name);
+    else if (book.number !== undefined && parseCell(name)) name = LIKE_CELL + name;
     if (book.kind !== 'outer') return { name };
     const formula = biff === 8 && reader.left > 2 && reader.u16() > 0 ? outerReference(reader, book) : undefined;
     const home = sheet > 0 ? book.sheets[sheet - 1]?.name : undefined;
@@ -346,15 +350,24 @@ export class LinkReader {
     const sheet = biff < 5 ? 0 : reader.skip(2).u16();
     if (biff >= 5) reader.skip(4);
     const given = text.characters(reader, length);
-    // In the wider sheets of today a name such as TAX2024 is a cell. Excel puts a line in front of it too.
     const name = flags & BUILTIN && given.length === 1 ? builtinName(given)
-      : !(flags & IS_MACRO) && parseCell(given) ? `_${given}` : given;
+      : !(flags & IS_MACRO) && parseCell(given) ? this.#notCell(given, sheet) : given;
+    this.#taken.add(scoped(name, sheet));
     return {
       name, sheet, reader: this, flags, shortcut,
       formula: (links) => (size ? this.formula(new Reader(reader.data, reader.at, reader.end), size, links) : ''),
     };
   }
+
+  // In the wider sheets of today a name such as TAX2024 is a cell. Excel puts a line in front of it too, or more of them
+  // if that one is taken.
+  #notCell(name: string, sheet: number): string {
+    do name = `_${name}`; while (this.#taken.has(scoped(name, sheet)));
+    return name;
+  }
 }
+
+const scoped = (name: string, sheet: number | string | undefined): string => `${sheet ?? ''} ${name.toLowerCase()}`;
 
 const OWN: Book = { kind: 'own', sheets: [], names: [] }, SAME: Book = { kind: 'same', sheets: [], names: [] };
 const UNUSED: Book = { kind: 'unused', sheets: [], names: [] };

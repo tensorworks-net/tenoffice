@@ -9,8 +9,9 @@ import { equationIn } from '../../core/math/omml.ts';
 import type { CharacterProps } from '../../core/text/properties.ts';
 import type { Embed } from '../../core/text/text.ts';
 
-// Text along a path is written with the shape, see `propertiesOf`: there it is no text to edit.
-export const isWordArt = ({ body }: Pick<Shape, 'body'>): boolean => body?.warp !== undefined && body.warp.preset !== 'textNoShape';
+// Text along a path is written with the shape, see `propertiesOf`: there it is no text to edit. That of a placeholder is written
+// as if it was straight, for it is the slide's title to older versions and to others, who look for it there.
+export const isWordArt = ({ body, placeholder }: Pick<Shape, 'body' | 'placeholder'>): boolean => !placeholder && body?.warp !== undefined && body.warp.preset !== 'textNoShape';
 
 // Formulas came with PowerPoint 2010. In a line they are as one types them there: x^2/(a+b). Bold letters are letters of
 // their own in it, also if they are so by `props`, what was given to the formula as a whole.

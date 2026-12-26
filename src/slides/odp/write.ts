@@ -17,8 +17,8 @@ import { writeComments } from './comments.ts';
 import { writeShow } from './show.ts';
 import { writeTransition } from './transitions.ts';
 import { edgesOf, Footers } from './write-footers.ts';
-import { fillOfBackground, MasterWriter, pageStyle } from './write-masters.ts';
-import { BODY, idsFor, NO_LINE, NONE, PageWriter, useColors, type Shared } from './write-pages.ts';
+import { MasterWriter, pageStyle } from './write-masters.ts';
+import { BODY, fillOfBackground, idsFor, NO_LINE, NONE, PageWriter, useColors, type Shared } from './write-pages.ts';
 import { plainStyle, TextWriter } from './write-texts.ts';
 import { targetsOf, writeTiming } from './write-timing.ts';
 

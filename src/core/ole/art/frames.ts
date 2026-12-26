@@ -13,7 +13,7 @@ export function toAnchor(frame: Frame, turned: ArtProps): Frame {
   return { ...frame, x: x + (width - height) / 2, y: y + (height - width) / 2, width: height, height: width };
 }
 
-const isWordArt = ({ body }: Shape): boolean => body?.warp !== undefined && body.warp.preset !== 'textNoShape';
+const isWordArt = ({ body, placeholder }: Shape): boolean => !placeholder && body?.warp !== undefined && body.warp.preset !== 'textNoShape';
 
 // Mirrored from top to bottom, a shape takes its text with it in DrawingML, but not in the old drawings, other than those of
 // PowerPoint, which can turn text over by itself as well; for these `over` says whether the old shape is the new one upside

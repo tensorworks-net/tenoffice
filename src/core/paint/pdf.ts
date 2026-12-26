@@ -13,14 +13,14 @@ import { name, type PdfDictionary, PdfFile, type PdfValue, raw, type Ref } from 
 import { Forms } from './pdf/forms.ts';
 import { Pictures, type PictureSize } from './pdf/images.ts';
 import { metadata } from './pdf/metadata.ts';
-import { lookOf as lookOfNote, noteAnnotation, type PdfPage } from './pdf/notes.ts';
+import { lookOf as lookOfNote, noteAnnotation } from './pdf/notes.ts';
 import { addOutline, outlineOf, type OutlineEntry } from './pdf/outline.ts';
 import { rectangle } from './pdf/paint.ts';
 import { Structure, textOf } from './pdf/structure.ts';
 import { PdfFonts } from './pdf/text.ts';
 import { type PdfView, viewEntries } from './pdf/view.ts';
 import { pagesInRange } from './range.ts';
-import type { Scene } from './scene.ts';
+import type { Page, Scene } from './scene.ts';
 
 export interface PdfOptions {
   // what it is made of
@@ -48,7 +48,7 @@ export interface PdfOptions {
   readonly view?: PdfView;                 // what the reader shows first
 }
 
-export function toPdf(pages: Iterable<PdfPage>, options: PdfOptions = {}): Uint8Array<ArrayBuffer> {
+export function toPdf(pages: Iterable<Page>, options: PdfOptions = {}): Uint8Array<ArrayBuffer> {
   const {
     images = new Map(), fonts, createCanvas = offscreen(), onWarning, range, outline, forms: hasForms, pictures, attachments = [], archive, accessible = false,
     password, permissions, view = {},

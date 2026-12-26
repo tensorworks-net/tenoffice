@@ -285,6 +285,17 @@ test('one shape alone, with its picture behind it', () => {
   expect(pictures.media[pictures.add(entry!)!]).toEqual(media['image3.emf']);
   expect(more).toEqual([]);
 });
+test('a metafile that comes from such a file is written with the bytes it came with, but not once it was changed', () => {
+  const first = new ArtPictureStore(media), blipOf = (store: ArtPictureStore): Uint8Array => store.write(0).pictures;
+  first.add('image3.emf');
+  const came = blipOf(first);
+  came.fill(7, 8, 24);                     // its identifier, which nobody checks
+  const pictures = new ArtPictures(), medium = pictures.media[pictures.add(recordAt(came, 0)!)!]!, written = (one: Media): Uint8Array => { const store = new ArtPictureStore({ one }); store.add('one'); return blipOf(store); };
+  expect(medium).toEqual(media['image3.emf']);
+  expect(written(medium)).toEqual(came);
+  expect(written({ ...medium, data: medium.data.slice() }).slice(8, 24)).not.toEqual(came.slice(8, 24));
+});
+
 test('a GIF is kept as PNG, and pictures of a kind that there is no place for are told', () => {
   const gif: Media = { type: 'image/gif', data: Uint8Array.from(atob('R0lGODlhAQABAIAAAP///wAAACwAAAAAAQABAAACAkQBADs='), (character) => character.charCodeAt(0)) }, lost: string[] = [];
   const store = new ArtPictureStore({ gif, svg: { type: 'image/svg+xml', data: new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg"/>') } }, (type) => lost.push(type));

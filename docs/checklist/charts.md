@@ -68,11 +68,12 @@ Where LibreOffice and Excel differ, Excel is followed. The differences that show
 ## Drawing: plots
 
 - [x] Columns and bars: clustered, stacked, 100%; gap, overlap, inverted colors, lines between stacks, pictures (stretched, stacked, scaled)
-- [x] Lines and areas: plain, stacked, 100%; markers of all kinds, smooth lines, drop and high-low lines, up and down bars
+- [x] Lines and areas: plain, stacked, 100%; markers of all kinds, smooth lines, drop and high-low lines, up and down bars; automatic markers grow with the width of
+  the line (7 points at three pixels, 11 at five, 17 at eight, measured in PowerPoint's pictures; not known for thinner lines)
 - [x] Missing values as gaps, zeros, or passed over
 - [x] Pies, exploded or not; doughnuts with several rings; pie of pie and bar of pie, split in all five ways
 - [x] Scatter in its five kinds, bubbles by area or width, negative ones, `[~]` 3-D bubbles are shaded, not lit
-- [x] Radar: lines, markers, filled
+- [x] Radar: lines, markers, filled; as many units on the axis as fit its diameter (known from only two charts of PowerPoint)
 - [x] Stock charts, also with volume
 - [x] Surfaces: contour, wireframe, 3-D, with a legend of the bands
 - [x] Combinations, with second axes

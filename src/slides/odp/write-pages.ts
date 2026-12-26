@@ -2,12 +2,14 @@
 // that it takes from the layout and the master, but for what the common style says that it is based on.
 import type { DiagramFrame, Drawing, DrawingTable, ListStyle, Shape, TextBody } from '../../core/drawing/model.ts';
 import { cascadeParagraph } from '../../core/drawing/paint/paragraphs.ts';
+import type { Theme } from '../../core/drawing/theme.ts';
 import { entryOf } from '../../core/entries.ts';
 import { equal } from '../../core/equal.ts';
 import type { OdfTarget, TextOwner } from '../../core/odf/context.ts';
+import { inkOver, type Ink } from '../../core/odf/ink.ts';
 import type { LookOf } from '../../core/odf/look.ts';
 import type { OdfOutput, StyleBook } from '../../core/odf/output.ts';
-import { plainLook } from '../../core/odf/resolve.ts';
+import { fillFrom, plainLook } from '../../core/odf/resolve.ts';
 import { writeDrawing, type Place } from '../../core/odf/shapes-write.ts';
 import { writeShapeText } from '../../core/odf/text-write.ts';
 import { numberedName, templateName } from '../../core/odf/table-styles.ts';
@@ -15,8 +17,8 @@ import { themeFonts } from '../../core/odf/theme.ts';
 import type { XmlElement } from '../../core/package/xml.ts';
 import type { CharacterProps, ParagraphProps } from '../../core/text/properties.ts';
 import type { RichText } from '../../core/text/text.ts';
-import type { Presentation } from '../model.ts';
-import { resolveDrawing, stylesOf, type Sheet } from '../resolve/index.ts';
+import type { Background, Presentation } from '../model.ts';
+import { backgroundOf, resolveDrawing, stylesOf, type Sheet } from '../resolve/index.ts';
 import { isEdge } from './arrangements.ts';
 import { isBlank } from './texts.ts';
 import type { NamedStyle, TextWriter } from './write-texts.ts';
@@ -45,6 +47,13 @@ export interface PageStyles {
 export const NONE = { type: 'none' } as const, NO_LINE = { fill: NONE } as const;
 export const BODY = { insetLeft: 7.2, insetTop: 3.6, insetRight: 7.2, insetBottom: 3.6, anchor: 'top', wrap: true, fit: NONE } as const satisfies TextBody;
 
+export const fillOfBackground = (background: Background | undefined, theme: Theme): LookOf['fill'] => {
+  if (!background) return undefined;
+  if ('fill' in background) return background.fill;
+  const { index, color } = background.style;
+  return fillFrom(index > 1000 ? theme.backgrounds[index - 1001] : theme.fills[index - 1], color) ?? NONE;
+};
+
 // How a shape looks, with what holds where nothing is said.
 export function wholeLook(shape: Shape | undefined, { theme }: Sheet): Required<Omit<LookOf, 'effects' | 'size'>> & Pick<LookOf, 'effects'> {
   const { fill, line, effects } = shape ? plainLook(shape, theme) : {};
@@ -69,6 +78,7 @@ export class PageWriter {
   readonly #options: PageOptions;
   readonly #parents = new Map<string, NamedStyle>();
   readonly #drawings: ReadonlyMap<string, Drawing>;
+  readonly #ink: Ink;                       // on the page's background
 
   constructor(shared: Shared, sheet: Sheet, drawings: readonly Drawing[], options: PageOptions) {
     const { out, presentation, nameOf } = shared, { ids, book, diagram } = options, { theme } = sheet;
@@ -77,6 +87,7 @@ export class PageWriter {
     this.#options = options;
     this.#drawings = new Map(allOf(drawings).map((drawing) => [drawing.id, drawing]));
     useColors(out, sheet);
+    this.#ink = inkOver(fillOfBackground(backgroundOf(sheet), theme), out.rgb.bind(out)) ?? 'tx1';
     this.target = {
       out, book, theme, idOf: (id) => ids?.get(id), drawing: (id) => this.#drawings.get(id), anchorOf: nameOf, tableStyle: (id) => entryOf(presentation.tableStyles, id), templateOf: (table) => this.#templateOf(table), text: (text, _target, owner) => this.#text(text, owner),
       lineHeight: (shape) => this.#lineHeight(shape), ...(diagram && { diagram }),
@@ -137,11 +148,17 @@ export class PageWriter {
     return [this.#shared.texts.base, ...stylesOf(drawing, this.#sheet, defaults, cell)];
   }
 
+  // What is not known: how the style of a table fills this cell.
+  #inkOf({ drawing, cell }: Pick<TextOwner, 'drawing' | 'cell'>): Ink | undefined {
+    const inTable = drawing.type === 'table' && cell ? drawing.table.rows[cell.row]?.cells[cell.column]?.fill : undefined;
+    if (drawing.type === 'table' && !inTable && drawing.table.style) return undefined;
+    return inkOver(drawing.type === 'shape' ? drawing.fill ?? plainLook(drawing, this.#sheet.theme).fill ?? this.#parent(drawing).look.fill : inTable, this.target.out.rgb.bind(this.target.out)) ?? this.#ink;
+  }
+
   #text(text: RichText, { drawing, cell, defaults }: TextOwner): readonly XmlElement[] {
-    const { texts } = this.#shared, { ids } = this.#options;
-    const styles = this.#stylesOf(drawing, defaults, cell);
-    if (drawing.type !== 'shape') return writeShapeText(text, this.target, { styles, finish: texts.finish });
-    return writeShapeText(text, this.target, { styles, given: this.#parent(drawing).said, finish: texts.finish, ...(ids?.size && { ids: (paragraph) => ids.get(`${drawing.id}/${paragraph}`) }) });
+    const { texts } = this.#shared, { ids } = this.#options, styles = this.#stylesOf(drawing, defaults, cell), ink = this.#inkOf({ drawing, cell }), finish = (props: CharacterProps): CharacterProps => texts.finish(props, ink);
+    if (drawing.type !== 'shape') return writeShapeText(text, this.target, { styles, finish });
+    return writeShapeText(text, this.target, { styles, given: this.#parent(drawing).said, finish, ...(ids?.size && { ids: (paragraph) => ids.get(`${drawing.id}/${paragraph}`) }) });
   }
 }
 
@@ -160,7 +177,8 @@ const OBJECTS: Readonly<Partial<Record<Drawing['type'], string>>> = { picture: '
 // Names for the drawings that connectors are joined to and, by `more`, for whatever else refers to them.
 export function idsFor(drawings: readonly Drawing[], newId: () => string, more: Iterable<string> = []): ReadonlyMap<string, string> {
   const wanted = new Set(more);
-  for (const drawing of allOf(drawings)) if (drawing.type === 'shape') for (const end of [drawing.connector?.start, drawing.connector?.end]) if (end) wanted.add(end.shape);
+  const all = allOf(drawings), known = new Set(all.map(({ id }) => id));
+  for (const drawing of all) if (drawing.type === 'shape') for (const end of [drawing.connector?.start, drawing.connector?.end]) if (end && known.has(end.shape)) wanted.add(end.shape);
   return new Map([...wanted].map((id) => [id, newId()]));
 }
 

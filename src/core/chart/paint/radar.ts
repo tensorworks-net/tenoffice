@@ -30,7 +30,8 @@ export function drawRadar(plots: readonly PlotView[], { free }: Arrangement, kit
   const radius = Math.max(4, inner ? Math.min(area.width, area.height) / 2 : Math.min(area.height / 2 - tall - margin, area.width / 2 - wide - margin));
   const center: Point = [area.x + area.width / 2, area.y + area.height / 2];
 
-  const use: AxisUse = { axis: valueAxis, vertical: true, x: false, plots }, valueFont = axisFont(valueAxis, kit), scale: Scale = scaleOf(use, radius, valueFont, kit);
+  const use: AxisUse = { axis: valueAxis, vertical: true, x: false, plots }, valueFont = axisFont(valueAxis, kit);
+  const scale: Scale = scaleOf(use, radius, valueFont, kit, 2 * radius); // by its two charts in python-pptx, PowerPoint goes by the diameter
   const place = (at: number, value: number): Point => onCircle(center, Math.max(0, scale.at(value)) * radius, (at * 360) / count);
   const items: Item[] = [], look = combine(kit.auto.axis, valueAxis), corners = Array.from({ length: count }, (_, i) => i);
   for (const [name, auto, ticks] of [['minorGridlines', kit.auto.minorGridlines, scale.minorTicks], ['majorGridlines', kit.auto.majorGridlines, scale.ticks]] as const) {

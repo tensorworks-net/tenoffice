@@ -1,25 +1,10 @@
 // What somebody has remarked on a page, as notes that readers open (ISO 32000-1, 12.5.6).
 import type { Rgba } from '../../color.ts';
-import { rectPath, solid, type Page, type PathData, type Rect, type Scene } from '../scene.ts';
+import { rectPath, solid, type Note, type PathData, type Rect, type Scene } from '../scene.ts';
 import { NOWHERE, union } from '../bounds.ts';
 import { rectangle } from './paint.ts';
 import { name, type PdfDictionary, raw, type Ref } from './file.ts';
 import { pdfDate } from './metadata.ts';
-
-// A page with more to it than what is printed.
-export interface PdfPage extends Page {
-  readonly notes?: readonly Note[];
-}
-
-export interface Note {
-  readonly text: string;
-  readonly author?: string;
-  readonly date?: string;                  // ISO 8601
-  readonly x: number;                      // where its sign is: its top left on the page
-  readonly y: number;
-  readonly on?: readonly Rect[];           // or the words that it is about, which are marked instead
-  readonly color?: Rgba;
-}
 
 const YELLOW: Rgba = [255, 220, 100, 1], EDGE: Rgba = [90, 80, 40, 1];
 const SIZE = 16, PRINTED = 4, UPRIGHT = 8 | 16; // stays as it is however the page is enlarged or turned

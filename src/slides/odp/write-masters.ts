@@ -4,23 +4,22 @@
 import type { Drawing, Frame, ListStyle, Placeholder, Shape } from '../../core/drawing/model.ts';
 import { OFFICE_THEME } from '../../core/drawing/office-theme.ts';
 import type { FindDiagram } from '../../core/drawing/ooxml/diagrams.ts';
-import type { Theme } from '../../core/drawing/theme.ts';
 import { entryOf } from '../../core/entries.ts';
 import { equal } from '../../core/equal.ts';
 import { append } from '../../core/lists.ts';
 import type { Size } from '../../core/odf/fills.ts';
 import { parseKept } from '../../core/odf/kept.ts';
 import { writeGraphicStyle, type LookOf } from '../../core/odf/look.ts';
-import { fillFrom, plainLook } from '../../core/odf/resolve.ts';
+import { plainLook } from '../../core/odf/resolve.ts';
 import type { StyleBook } from '../../core/odf/output.ts';
 import { writeTheme } from '../../core/odf/theme.ts';
 import { encodeName } from '../../core/odf/values.ts';
 import { isElement, xml, type XmlElement } from '../../core/package/xml.ts';
-import type { Background, Layout, Slide, SlideBase } from '../model.ts';
+import type { Layout, Slide, SlideBase } from '../model.ts';
 import { backgroundOf, behind, resolveDrawing, sheetAt, sheetOfLayout, sheetOfMaster, sheetOfNotes, stylesOf, type Sheet } from '../resolve/index.ts';
 import { arrange, isEdge, PAGE_LAYOUT, signature, usualFor, type Edge, type Ground } from './arrangements.ts';
 import { edgesOf, patternText, withStands } from './write-footers.ts';
-import { BODY, idsFor, isEmptyShape, NO_LINE, NONE, PageWriter, useColors, wholeLook, type PageStyles, type Shared } from './write-pages.ts';
+import { BODY, fillOfBackground, idsFor, isEmptyShape, NO_LINE, NONE, PageWriter, useColors, wholeLook, type PageStyles, type Shared } from './write-pages.ts';
 import { outlineStyles, plainStyle } from './write-texts.ts';
 
 export interface MasterPage {
@@ -29,13 +28,6 @@ export interface MasterPage {
   readonly edges: ReadonlyMap<Edge, Shape>; // what slides on it can show by saying so
   readonly sheet: Sheet;                   // that they are on
 }
-
-export const fillOfBackground = (background: Background | undefined, theme: Theme): LookOf['fill'] => {
-  if (!background) return undefined;
-  if ('fill' in background) return background.fill;
-  const { index, color } = background.style;
-  return fillFrom(index > 1000 ? theme.backgrounds[index - 1001] : theme.fills[index - 1], color) ?? NONE;
-};
 
 // The style of a page with this background. Nothing at all behind it is white.
 export function pageStyle(fill: LookOf['fill'], more: Readonly<Record<string, string | undefined>>, children: readonly (XmlElement | undefined)[], book: StyleBook, { out }: Shared, size?: Size): string | undefined {

@@ -318,9 +318,18 @@ test('text without a font of its own has that of the theme of its slide, on ever
   expect(read.slides.map((slide) => read.themes[read.masters[read.layouts[slide.layout]!.master]!.theme]!.minor.latin)).toEqual([theme.minor.latin, 'Georgia']);
 });
 
+test('a master may have two bodies, which have places of their own', async () => {
+  const master = blank.masters[0]!, body = master.shapes.find((shape) => shape.type === 'shape' && shape.placeholder?.type === 'body')!;
+  const again = await back({ ...blank, masters: [{ ...master, shapes: [...master.shapes, { ...body, id: '99' }] }] });
+  expect(again.masters[0]!.shapes.filter((shape) => 'placeholder' in shape && shape.placeholder?.type === 'body')).toHaveLength(2);
+});
+
 test('WordArt keeps its text in a placeholder too', async () => {
   const [title] = await shapes({ ...box('2', { text: richText('Arched'), body: { warp: { preset: 'textArchUp' } } }), placeholder: { type: 'centeredTitle' } });
   expect(title).toMatchObject({ placeholder: { type: 'centeredTitle' }, body: { warp: { preset: 'textArchUp' } }, text: { blocks: [{ content: [{ text: 'Arched' }] }] } });
+  // Others find it where titles are.
+  const file = await write(withSlide({ shapes: [{ ...box('2', { text: richText('Arched'), body: { warp: { preset: 'textArchUp' } } }), placeholder: { type: 'title' } }] }));
+  expect(new TextDecoder('latin1').decode(file)).toContain('Arched');
 });
 
 test('a picture keeps what only DrawingML can say, and of a group and of comments it is said that it is lost', async () => {

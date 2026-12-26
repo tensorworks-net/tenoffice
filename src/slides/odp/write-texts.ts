@@ -7,6 +7,7 @@ import { equal } from '../../core/equal.ts';
 import { roomOf, writeLevels, type LevelLook } from '../../core/odf/bullets.ts';
 import { writeCharacter } from '../../core/odf/character.ts';
 import type { OdfTarget } from '../../core/odf/context.ts';
+import type { Ink } from '../../core/odf/ink.ts';
 import type { LookOf } from '../../core/odf/look.ts';
 import { writeGraphicStyle } from '../../core/odf/look.ts';
 import type { OdfOutput } from '../../core/odf/output.ts';
@@ -42,8 +43,11 @@ export class TextWriter {
     return { character, paragraph: { ...paragraph, spaceBefore: points(spaceBefore) ?? 0, spaceAfter: points(spaceAfter) ?? 0 } };
   }
 
-  finish = (props: CharacterProps): CharacterProps =>
-    (this.#automatic && props.color && 'theme' in props.color && (props.color.theme === 'tx1' || props.color.theme === 'bg1') && !props.color.changes ? { ...props, color: { auto: true } } : props);
+  // `ink`: which of the two LibreOffice would choose, where that is known. The other one is a color like all others.
+  finish = (props: CharacterProps, ink?: Ink): CharacterProps => {
+    const color = this.#automatic && props.color && 'theme' in props.color && !props.color.changes ? props.color.theme : undefined;
+    return color === (ink ?? 'tx1') || (!ink && color === 'bg1') ? { ...props, color: { auto: true } } : props;
+  };
 }
 
 // ---- styles with names ----

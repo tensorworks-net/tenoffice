@@ -42,6 +42,11 @@ describe('the units of a value axis', () => {
     expect(values(painted(chart([1, 4.5]), 432, heightFor(10) + 1))).toContain(0.5);
     expect(values(painted(chart([1, 4.5]), 432, heightFor(10) - 1))).not.toContain(0.5);
   });
+  test('of a radar leave them in its diameter', () => {
+    const radar = (height: number): number[] => values(painted(chart([32, 12, 28, 20], { type: 'radar' }), 432, height));
+    expect(radar(6 * LINE + 2 * LINE + 30)).toEqual(expect.arrayContaining([0, 10, 20, 30, 40]));
+    expect(radar(6 * LINE)).not.toContain(10);
+  });
   test('are tenths if there is nothing but zeros', () => {
     expect(values(painted(chart([0, 0]), ...SIZE))).toEqual(expect.arrayContaining([0, 0.1, 0.9, 1]));
   });

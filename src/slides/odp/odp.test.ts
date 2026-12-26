@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import { applyAll } from '../../core/document/op.ts';
 import { insertDiagram, pointPath } from '../../core/drawing/edit/diagram/index.ts';
-import type { Drawing, Shape, TextLevel } from '../../core/drawing/model.ts';
+import type { Drawing, Fill, Shape, TextLevel } from '../../core/drawing/model.ts';
 import { cascadeParagraph } from '../../core/drawing/paint/paragraphs.ts';
 import type { CharacterProps, ParagraphProps } from '../../core/text/properties.ts';
 import { paragraph, plainText, richText, run, type Paragraph } from '../../core/text/text.ts';
@@ -61,6 +61,14 @@ test('East Asian text goes by what the styles say of it, also those of the shape
     .replace('<style:text-properties ', '<style:text-properties fo:font-size="40pt" fo:font-weight="bold" style:font-size-asian="24pt" '));
   const [shape] = (await fodp.read!(new TextEncoder().encode(file))).slides[0]!.shapes, [first] = (shape as Shape).text!.blocks as Paragraph[];
   expect(first!.content).toMatchObject([{ text: 'A ', props: {} }, { text: '가', props: { size: 24, bold: false } }]);
+});
+
+test('black text stays black when what is behind it becomes dark', async () => {
+  const plain = await again(withSlide({ shapes: [{ type: 'shape', id: 's', frame: BOX, text: richText('a') }] })), slide = plain.slides[0]!, dark: Fill = { type: 'solid', color: { rgb: '101010' } };
+  expect((slide.shapes[0] as Shape).text).toEqual(richText('a'));
+  const shapeOf = async (more: Partial<Slide>): Promise<Shape> => (await again({ ...plain, slides: [{ ...slide, ...more }] })).slides[0]!.shapes[0] as Shape;
+  const colorOf = ({ listStyle, text }: Shape): unknown => (text!.blocks[0] as Paragraph).content[0]!.props.color ?? listStyle?.base?.character?.color ?? { theme: 'tx1' };
+  expect([await shapeOf({ background: { fill: dark } }), await shapeOf({ shapes: [{ ...slide.shapes[0] as Shape, fill: dark }] })].map(colorOf)).toEqual([{ theme: 'tx1' }, { theme: 'tx1' }]);
 });
 
 test('what is on a layer that is not shown is hidden', async () => {

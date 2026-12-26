@@ -292,6 +292,15 @@ test('what stands for a shape in older versions covers more than it, and the Dra
   }
 });
 
+test('the same package beside several shapes is read for each, and its pictures are there once', () => {
+  const data = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10, ...new Uint8Array(20)]), known = { type: 'picture', id: '1', frame: { x: 0, y: 0, width: 9, height: 9 }, image: { type: 'image', media: 'a.png' } } as const satisfies Drawing;
+  const metroBlob = writeMetro(known, { 'a.png': { type: 'image/png', data } })!, pictures = new ArtPictures(), one = (id: number, x: number): Uint8Array => shape({ id, type: 75, anchor: [x, 0, 9, 9], props: { metroBlob } });
+  expect(readDrawings(readShapes(drawing(one(1025, 0), one(1026, 50))), host({ pictures }))).toMatchObject([
+    { type: 'picture', id: '1025', frame: { x: 0 }, image: { media: 'image1.png' } }, { type: 'picture', id: '1026', frame: { x: 50 }, image: { media: 'image1.png' } },
+  ]);
+  expect(Object.keys(pictures.media)).toEqual(['image1.png']);
+});
+
 test('of text that is not there nothing is said about how it lies', () => {
   const props = { cdirFont: 2 };
   expect(read({ type: 1, props }, { turnsText: true }).body).toBeUndefined();

@@ -121,7 +121,7 @@ if (documents.length <= 50 || !await ranInQueue()) {
     try {
       const { ours, theirs, lines } = await look(document);
       if (ours === theirs) same++;
-      if (lines.length) console.log(`${document.path}  ${ours} for ${theirs}\n${lines.join('\n')}`);
+      if (ours !== theirs || lines.length) console.log([`${document.path}  ${ours} for ${theirs}`, ...lines].join('\n'));
     } catch (error) {
       failed++;
       console.log(`${document.path}  ${String(error).split('\n')[0]!}`);
