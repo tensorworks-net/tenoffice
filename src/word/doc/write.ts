@@ -16,6 +16,7 @@ import { themeFont } from '../resolve/character.ts';
 import { withPlainLevels } from '../resolve/levels.ts';
 import { definitionOf, styleSheet } from '../resolve/styles.ts';
 import { colorMapData, themeData } from '../rtf/theme.ts';
+import { withNotes } from '../sections.ts';
 import { PICTURE_BULLETS } from './anchored.ts';
 import { Bytes } from './bytes.ts';
 import type { WriteContext } from './context.ts';
@@ -236,11 +237,6 @@ function bulletsOf({ listDefinitions, lists }: WordDocument): readonly Bullet[] 
     else bullets.set(key, { levels: [level], drawing: { type: 'drawing', drawing: { type: 'picture', id: `bullet${bullets.size}`, frame: { x: 0, y: 0, width, height }, image: { type: 'image', media } } } as InlineDrawing });
   }
   return [...bullets.values()];
-}
-
-// How notes are numbered is said by each section.
-function withNotes(section: SectionProps, { footnotes, endnotes }: Settings): SectionProps {
-  return { ...section, ...(footnotes && { footnotes: { ...footnotes, ...section.footnotes } }), ...(endnotes && { endnotes: { ...endnotes, ...section.endnotes } }) };
 }
 
 // ---- headers ----

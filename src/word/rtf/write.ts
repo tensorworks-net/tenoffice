@@ -7,6 +7,7 @@ import { languageId } from '../../core/text/languages.ts';
 import type { RichText } from '../../core/text/text.ts';
 import type { WordDocument } from '../model.ts';
 import { withPlainLevels } from '../resolve/levels.ts';
+import { spreadNotes } from '../sections.ts';
 import { tellLosses } from '../text/losses.ts';
 import { characterChange, completeResolved, completeRun, paragraphDifference, PLAIN } from './absolute.ts';
 import { writeCharacter } from './character.ts';
@@ -21,7 +22,8 @@ import { writeMath, writeMathSettings } from './write-math.ts';
 import { writeHash } from './protection.ts';
 import { PLAIN_PARAGRAPH, TextWriter } from './write-text.ts';
 
-export function write(document: WordDocument, { onWarning }: WriteOptions = {}): Uint8Array<ArrayBuffer> {
+export function write(given: WordDocument, { onWarning }: WriteOptions = {}): Uint8Array<ArrayBuffer> {
+  const document = spreadNotes(given);
   tellLosses(document, onWarning, ['resolved', 'effects', 'openType', 'languages', 'tableTexts', 'hiddenRows', 'pageWords', 'controls', 'unknown', 'parts']);
   return writeFile(document, true, (writer) => writer.text(document.body, { section: document.section }));
 }

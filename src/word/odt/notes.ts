@@ -13,8 +13,8 @@ export type NoteKind = 'footnote' | 'endnote';
 
 export function readNoteProps({ attributes }: XmlElement, kind: NoteKind): NoteProps | undefined {
   const start = integer(attributes['text:start-value']) ?? 0, format = readNumberFormat(attributes['style:num-format']), restart = RESTARTS.read(attributes['text:start-numbering-at']);
-  const props = defined<NoteProps>({
-    position: kind === 'footnote' && attributes['text:footnotes-position'] !== 'page' ? POSITIONS.read(attributes['text:footnotes-position']) : undefined, format: format === (kind === 'footnote' ? 'decimal' : 'lowerRoman') ? undefined : format,
+  const position = POSITIONS.read(attributes['text:footnotes-position']), props = defined<NoteProps>({
+    position: kind === 'footnote' ? (position === 'pageBottom' ? undefined : position) : position === 'sectionEnd' ? position : undefined, format: format === (kind === 'footnote' ? 'decimal' : 'lowerRoman') ? undefined : format,
     start: start ? start + 1 : undefined, restart: restart === 'continuous' ? undefined : restart,
   });
   return Object.keys(props).length ? props : undefined;
@@ -37,5 +37,6 @@ export const writeNotesConfiguration = (kind: NoteKind, props: NoteProps = {}, {
   xml('text:notes-configuration', {
     'text:note-class': kind, 'text:citation-style-name': symbol, 'text:citation-body-style-name': anchor, 'text:default-style-name': text,
     'style:num-format': writeNumberFormat(props.format ?? (kind === 'footnote' ? 'decimal' : 'lowerRoman')), 'text:start-value': (props.start ?? 1) - 1,
+    ...(kind === 'endnote' && props.position === 'sectionEnd' && { 'text:footnotes-position': 'section' }), // for Word, which reads and writes it. The standard has it for footnotes only
     ...(kind === 'footnote' && { 'text:footnotes-position': POSITIONS.write(props.position ?? 'pageBottom'), 'text:start-numbering-at': RESTARTS.write(props.restart ?? 'continuous') }),
   }, notice && plain(notice) ? xml(NOTICE, null, plain(notice)) : undefined);

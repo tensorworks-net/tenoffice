@@ -10,6 +10,7 @@ import { child, decodeXml, elements, type XmlElement } from '../../core/package/
 import type { RichText } from '../../core/text/text.ts';
 import { WORD_THEME } from '../defaults.ts';
 import type { Note, NoteSeparators, SectionProps, WordDocument } from '../model.ts';
+import { gatherNotes } from '../sections.ts';
 import type { Within } from './chunks.ts';
 import { readContext, type DrawingReaders, type ReadContext } from './context.ts';
 import { withDivisions } from './divisions.ts';
@@ -139,7 +140,7 @@ export function readParts(file: Package, options: ReadOptions, drawings: Drawing
     ...(fonts && { fonts }), ...readBackground(child(root, 'w:background'), context), ...(Object.keys(separators).length && { noteSeparators: separators }), ...(sources && { bibliography: sources.bibliography }),
     media: context.media.media, properties, ...(Object.keys(kept).length && { kept: { format: 'docx', parts: kept } }),
   };
-  return { document: withDivisions(document, () => loader.load(file.related(main, 'webSettings'))), hasChunks: shared.hasChunks };
+  return { document: withDivisions(gatherNotes(document), () => loader.load(file.related(main, 'webSettings'))), hasChunks: shared.hasChunks };
 }
 
 const NOTHING: XmlElement = { name: 'w:hdr', attributes: {}, children: [] };

@@ -10,6 +10,7 @@ import { xml } from '../../core/package/xml.ts';
 import type { RichText } from '../../core/text/text.ts';
 import type { Note, WordDocument } from '../model.ts';
 import { withPlainLevels } from '../resolve/levels.ts';
+import { spreadNotes } from '../sections.ts';
 import { writeBackground } from './background.ts';
 import { writeContext, type WriteContext } from './context.ts';
 import { writeFonts } from './fonts.ts';
@@ -33,7 +34,7 @@ export const write = (document: WordDocument, target: Target): Promise<Uint8Arra
 const MACROS = /vbaProject|vbaData|\.macroEnabled|keyMapCustomizations|attachedToolbars/i;
 
 export function writePackage(given: WordDocument, { type, macros, diagram }: Target): Package {
-  const document = withPlainLevels(given), file = new Package();
+  const document = spreadNotes(withPlainLevels(given)), file = new Package();
   const parts = document.kept?.format === 'docx' ? Object.fromEntries(Object.entries(document.kept.parts).filter(([, part]) => macros || !MACROS.test(part.type))) : {};
   const context = writeContext(file, MAIN, document, new Set(Object.keys(parts)), { charts, ...(diagram && { diagram }) });
   file.relate('', 'officeDocument', MAIN);

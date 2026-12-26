@@ -55,7 +55,7 @@ export async function write(given: WordDocument, { kind, flat }: OdtKind, { pass
   const content = target(out.content, true), master = target(out.master, false), { body, masters, grid } = writePages(document, content, master);
 
   const { names, noteStyles, lists } = shared, common = content.look.common(), characterStyle = (id: string | undefined): string | undefined => names.of('character', id);
-  const notes = (['footnote', 'endnote'] as const).map((type) => writeNotesConfiguration(type, settings[`${type}s`] ?? document.section[`${type}s`], { anchor: characterStyle(noteStyles[type].anchor), symbol: characterStyle(noteStyles[type].symbol) }, document.noteSeparators?.[type]?.notice));
+  const notes = (['footnote', 'endnote'] as const).map((type) => writeNotesConfiguration(type, { ...settings[`${type}s`], ...document.section[`${type}s`] }, { anchor: characterStyle(noteStyles[type].anchor), symbol: characterStyle(noteStyles[type].symbol) }, document.noteSeparators?.[type]?.notice));
   const styles = [
     ...(fromOdf && theme === OFFICE_THEME ? [] : [writeTheme(theme, out.rgb.bind(out))]), ...common, ...(grid ? [grid] : []), ...lists.styles(out, out.content, names), ...notes, lineNumbering(document.section),
   ];

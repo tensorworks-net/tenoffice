@@ -23,7 +23,6 @@ export function note(reader: Reader): Destination {
   const text = newStory(reader, (content) => {
     const own = story.numbered ? undefined : story.takeMark(at);
     story.numbered = false;
-    if (type === 'endnote') reader.hasEndnotes = true;
     story.embed({ type, content, ...(own && { mark: own.text }) } as Note, own?.props ?? at);
   }, { note: true });
   return {

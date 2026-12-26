@@ -98,14 +98,12 @@ const EAST_ASIAN_PAGES = new Set([932, 936, 949, 950, 1361]);
 export const isEastAsian = (font: Font | undefined): boolean => font !== undefined && (EAST_ASIAN_PAGES.has(font.codepage) || scriptOfName(font.name) !== undefined);
 
 // `styleFont`: the font for East Asian text that all styles begin with, if the file names one.
-export function settingsOf(raw: Raw, hasEndnotes: boolean, styleFont?: Font): Settings {
+export function settingsOf(raw: Raw, styleFont?: Font): Settings {
   const {
-    page: _, ansiCodepage: _1, defaultFont: _2, defaultLanguage: _3, defaultEastAsian: _4, widowControl: _5, notesAtEnd: _6, tableStyle: _7, defaultTabSize = 36, compatibility: flags, modern, styleFont: number, endnotes, password, protection, ...rest
+    page: _, ansiCodepage: _1, defaultFont: _2, defaultLanguage: _3, defaultEastAsian: _4, widowControl: _5, notesAtEnd: _6, tableStyle: _7, defaultTabSize = 36, compatibility: flags, modern, styleFont: number, password, protection, ...rest
   } = raw;
   const compatibility = compatibilityOf({ ...(flags && { compatibility: flags }), ...(modern && { modern }) }, number === undefined || isEastAsian(styleFont));
-  // Numbers of endnotes are 1, 2, 3 in RTF if it says nothing, and i, ii, iii elsewhere.
-  const { format = 'decimal', ...others } = endnotes ?? {}, said = { ...others, ...(format !== ROMAN && { format }) }, notes = (hasEndnotes || endnotes) && Object.keys(said).length ? { endnotes: said } : {};
-  return { ...rest, ...(protection && { protection: { ...protection, ...(password && { extra: password }) } }), ...notes, defaultTabSize, compatibility, ...(number === undefined && compatibility.balanceSingleByteDoubleByteWidth === true && { averageBlanks: true }) };
+  return { ...rest, ...(protection && { protection: { ...protection, ...(password && { extra: password }) } }), defaultTabSize, compatibility, ...(number === undefined && compatibility.balanceSingleByteDoubleByteWidth === true && { averageBlanks: true }) };
 }
 
 // What the document says holds for sections that say nothing.

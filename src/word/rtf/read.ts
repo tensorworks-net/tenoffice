@@ -6,6 +6,7 @@ import { languageTag } from '../../core/text/languages.ts';
 import type { CharacterProps, ParagraphProps } from '../../core/text/properties.ts';
 import type { RichText } from '../../core/text/text.ts';
 import type { List, ListDefinition, ListLevel, NoteSeparators, WordDocument } from '../model.ts';
+import { gatherNotes } from '../sections.ts';
 import { characterDefaults, complete, completeParagraph, paragraphDefaults, PARD, PLAIN } from './absolute.ts';
 import { buildStyles } from './build-styles.ts';
 import { characterOf } from './character.ts';
@@ -57,7 +58,7 @@ function readFile(data: Uint8Array, options: ReadOptions, isFragment: boolean): 
   const bare: WordDocument = {
     kind: 'word', body: { blocks: [] }, section, headers: {}, styles, defaults: { character, paragraph: paragraphDefaults(baseParagraph) },
     listDefinitions: withStyles(listDefinitions, styles), lists: tidyLists(lists), comments: {},
-    settings: { ...settingsOf(document, reader.hasEndnotes, styleFont), ...(Object.keys(variables).length && { variables }) }, theme: reader.theme ?? OFFICE_THEME,
+    settings: { ...settingsOf(document, styleFont), ...(Object.keys(variables).length && { variables }) }, theme: reader.theme ?? OFFICE_THEME,
     ...(Object.keys(fontInfo).length && { fonts: fontInfo }), ...(background?.color && { background: background.color }), ...(background?.fill && { backgroundFill: background.fill }),
     media: pictures.media, properties: { ...properties, ...(Object.keys(custom).length && { custom }) },
   };
@@ -65,10 +66,10 @@ function readFile(data: Uint8Array, options: ReadOptions, isFragment: boolean): 
   const settler = new Settler(bare, reader, plain, pard, textFlows(reader.chains)), settle = (text: RichText): RichText => settler.text(text);
   const each = <T extends object>(texts: Readonly<Record<string, T>>, change: (value: T) => T): Record<string, T> => Object.fromEntries(Object.entries(texts).map(([id, value]) => [id, change(value)]));
   const separators = each(reader.separators, (parts) => each(parts, settle)) as NoteSeparators;
-  return {
+  return gatherNotes({
     ...bare, body: settle(content), headers: each(reader.stories, settle), comments: each(reader.comments, (comment) => ({ ...comment, content: settle(comment.content) })),
     ...(Object.keys(separators).length && { noteSeparators: separators }),
-  };
+  });
 }
 
 // The theme comes last in a file, though the tables at its start refer to it.

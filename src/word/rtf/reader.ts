@@ -103,7 +103,6 @@ export class Reader implements ReadContext {
   readonly users: string[] = [];           // who may be allowed to change parts of the document
   readonly separators: Record<string, Record<string, RichText>> = {};
   background: { readonly color?: Color; readonly fill?: Fill } | undefined;
-  hasEndnotes = false;
   last: Group | undefined;                 // the one that the whole file is in, when it has ended
   #drawings = 0;
   #markers = 0;
