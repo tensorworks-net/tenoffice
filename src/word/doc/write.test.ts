@@ -244,6 +244,14 @@ it('says when numbers have a format that there is none of', () => {
   write({ ...createDocument(), listDefinitions: { a: { levels } }, lists: { 1: { definition: 'a' } } }, false, { onWarning: ({ message }) => told.push(message) });
   expect(told).toEqual(['Numbers in a format of their own cannot be written in this format']);
 });
+it('writes a style as it is now, and says that a tracked change of it is lost', () => {
+  const told: string[] = [], was = { author: 'A', date: '2020-01-01T00:00:00Z' }, styles = {
+    ...createDocument().styles,
+    S: { type: 'paragraph', name: 'S', basedOn: 'Normal', paragraph: { spaceAfter: 24, formatChange: { ...was, before: { spaceAfter: 8 } } }, character: { bold: true, formatChange: { ...was, before: { italic: true } } } },
+  } as const;
+  const { S } = read(write(createDocument([paragraph('a', { style: 'S' })], { styles }), false, { onWarning: ({ message }) => told.push(message) })).styles;
+  expect([S!.paragraph, S!.character, told]).toEqual([{ spaceAfter: 24 }, { bold: true }, ['What styles were like before a tracked change cannot be written in this format']]);
+});
 it('writes the sides of paragraphs that only their style turns right to left', () => {
   const styles = { ...createDocument().styles, Rtl: { type: 'paragraph', name: 'Rtl', paragraph: { rtl: true } }, More: { type: 'paragraph', name: 'More', basedOn: 'Rtl', paragraph: { indentStart: 20 } } } as const;
   const { body, styles: made } = trip([paragraph('a', { style: 'More', align: 'end' }), paragraph('b', { style: 'Rtl', indentEnd: 10 })], { styles });

@@ -87,14 +87,16 @@ function writeStyle({ style }: PlacedStyle, istd: number, number: number, places
   const placeOf = (id: string | undefined): number => (id === undefined ? -1 : places.findIndex((place) => place?.id === id)), { type } = style;
   const under = placeOf(style.basedOn), base = places[under]?.style.type === type ? under : -1, next = placeOf(style.next), linked = placeOf(style.linked), isFirst = type === 'paragraph' && base < 0;
   const { character = {}, paragraph = {} } = isFirst ? onDefaults(style, standard) : style;
+  // Word has that in a list of its own; what says it in a text would name a style within the style.
+  if (character.formatChange || paragraph.formatChange) context.lost('What styles were like before a tracked change');
 
   const paragraphs = new Bytes().u16(istd), characters = new Bytes(), tables = new Bytes();
   if (type === 'list') {
     // Such a style says nothing but which list it is.
     const list = paragraph.list && context.list(paragraph.list.id);
     if (list !== undefined && list !== null) writePrl(paragraphs, LIST, u16(list));
-  } else writeParagraph(paragraphs, paragraph, context, { isInRtl: base >= 0 && context.isRtl(style.basedOn) });
-  writeCharacter(characters, without(character, ['runIn']), context); // which only a mark may be
+  } else writeParagraph(paragraphs, without(paragraph, ['formatChange']), context, { isInRtl: base >= 0 && context.isRtl(style.basedOn) });
+  writeCharacter(characters, without(character, ['formatChange', 'runIn']), context); // the last only a mark may be
   if (type === 'table') {
     writeTableLook(tables, style, context);
     for (const [condition, look] of Object.entries(style.conditions ?? {}) as [TableCondition, StyleCondition][]) {
