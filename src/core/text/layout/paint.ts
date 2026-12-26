@@ -8,6 +8,7 @@ import type { UnderlineStyle } from '../properties.ts';
 import { isVisible, roomOfBorder, strokeBeside } from '../strokes.ts';
 import { standingOf } from '../unicode/vertical.ts';
 import { familyFor, graphemes } from './characters.ts';
+import { underlines } from './underlines.ts';
 
 // The scene of a paragraph whose top left is at (x, y), or of some of its lines.
 export function paintLines(layout: Pick<ParagraphLayout, 'lines'>, x: number, y: number,
@@ -23,7 +24,7 @@ function paintLine(line: Line, x: number, y: number): Item[] {
   // From the back to the front: what is behind the text, the text with its lines, frames around it.
   for (const group of stretches(visible, ({ style }) => style.background, (a, b) => a.style.background === b.style.background
     && a.y === b.y && a.height === b.height)) {
-    items.push({ type: 'path', path: rectPath(around(group, x, y)), fill: group[0]!.style.background! });
+    items.push({ type: 'path', path: rectPath(isDrawn(group[0]!) ? behindLetters(group, x, y) : around(group, x, y)), fill: group[0]!.style.background! });
   }
   for (const group of stretches(visible, underlineOf, sameUnderline)) items.push(...underline(group, line, x, y));
   const isEmpty = visible.every(isBlank);
@@ -75,6 +76,12 @@ function around(group: readonly Fragment[], x: number, y: number): Rect {
     bottom = Math.max(...group.map((fragment) => fragment.y + fragment.height));
   const first = group[0]!, last = group.at(-1)!;
   return { x: x + first.x, y: y + top, width: last.x + last.width - first.x, height: bottom - top };
+}
+
+// In drawings a color behind letters is as high as their font, and not as the line.
+function behindLetters(group: readonly Fragment[], x: number, y: number): Rect {
+  const place = around(group, x, y), [{ metrics, baseline }] = group as [Fragment];
+  return metrics ? { ...place, y: y + baseline - metrics.ascent, height: metrics.ascent + metrics.descent } : place;
 }
 
 // ---- what is in the line ----
@@ -172,27 +179,11 @@ function emphasis({ style, width, y: top, height, font }: Fragment, left: number
 
 // ---- lines under and through ----
 
-interface Look {
-  readonly weight?: number;                // times the font's own
-  readonly dash?: readonly number[];       // in thicknesses
-  readonly double?: true;
-  readonly wave?: true;
+function underlineOf({ style, style: { underline }, text, kind, hangs }: Fragment): TextStyle['underline'] {
+  if (!underline || hangs || underline.style === 'none') return undefined;
+  return underline.style === 'words' && !isDrawn({ style }) && (kind !== 'text' || !/\S/.test(text ?? '')) ? undefined : underline;
 }
-const DOT = [1, 1], DASH = [4, 2], LONG = [9, 4], DOT_DASH = [4, 2, 1, 2], DOT_DOT_DASH = [4, 2, 1, 2, 1, 2];
-const UNDERLINES: Readonly<Record<Exclude<UnderlineStyle, 'none'>, Look>> = {
-  single: {}, words: {}, double: { double: true }, thick: { weight: 2 },
-  dotted: { dash: DOT }, dottedHeavy: { dash: DOT, weight: 2 }, dash: { dash: DASH }, dashedHeavy: { dash: DASH, weight: 2 },
-  dashLong: { dash: LONG }, dashLongHeavy: { dash: LONG, weight: 2 },
-  dotDash: { dash: DOT_DASH }, dashDotHeavy: { dash: DOT_DASH, weight: 2 }, dotDotDash: { dash: DOT_DOT_DASH },
-  dashDotDotHeavy: { dash: DOT_DOT_DASH, weight: 2 },
-  wave: { wave: true }, wavyHeavy: { wave: true, weight: 2 }, wavyDouble: { wave: true, double: true },
-};
-
-function underlineOf({ style: { underline }, text, kind, hangs }: Fragment): TextStyle['underline'] {
-  if (!underline || hangs || underline.style === 'none' || (underline.style === 'words' && (kind !== 'text' || !/\S/.test(text ?? ''))))
-    return undefined;
-  return underline;
-}
+const isDrawn = ({ style }: Pick<Fragment, 'style'>): boolean => style.lines === 'drawing';
 const paintOf = ({ style }: Fragment): Paint => style.underline?.paint ?? style.fill;
 const sameUnderline: Same = (a, b) => a.style.underline!.style === b.style.underline!.style && a.style.underline!.width === b.style.underline!.width;
 
@@ -204,8 +195,7 @@ const measureOf = (fragment: Fragment, name: keyof typeof DEFAULT): number =>
 
 // One height and strength for the whole stretch, by the largest letters in it, however their fonts and colors change.
 function underline(group: readonly Fragment[], { baseline }: Line, x: number, y: number): Item[] {
-  const { style, width: own } = group[0]!.style.underline!, look = UNDERLINES[style as Exclude<UnderlineStyle, 'none'>] ?? {};
-  const thickness = own ?? Math.max(...group.map((fragment) => measureOf(fragment, 'underlineThickness'))) * (look.weight ?? 1);
+  const { style, width: own } = group[0]!.style.underline!, thickness = own ?? Math.max(...group.map((fragment) => measureOf(fragment, 'underlineThickness')));
   const place = y + Math.max(...group.map((fragment) => Math.max(baseline, fragment.baseline)
     + measureOf(fragment, 'underlinePosition')));
   const items: Item[] = [];
@@ -215,29 +205,14 @@ function underline(group: readonly Fragment[], { baseline }: Line, x: number, y:
     while (end < group.length && paintOf(group[end]!) === paint) end++;
     const to = x + group[end - 1]!.x + group[end - 1]!.width;
     i = end;
-    const stroke: Stroke = { paint, width: thickness,
-      ...(look.dash && { dash: look.dash.map((part) => part * thickness), dashOffset: 0 }) };
-    if (look.wave) {
-      const width = look.double ? thickness * 0.75 : thickness;
-      items.push(stroked(wave(from, to, place, thickness), { paint, width }));
-      if (look.double) items.push(stroked(wave(from, to, place + 2.5 * thickness, thickness), { paint, width }));
-    } else {
-      items.push(stroked(line(from, to, place), stroke));
-      if (look.double) items.push(stroked(line(from, to, place + 2 * thickness), stroke));
-    }
+    items.push(...underlines(style as Exclude<UnderlineStyle, 'none'>, { from, to, y: place, thickness, isOwn: own !== undefined, paint }, isDrawn(group[0]!)));
   }
   return items;
 }
 
-function wave(from: number, to: number, y: number, thickness: number): PathCommand[] {
-  const half = Math.max(1, 2 * thickness), path: PathCommand[] = [['M', from, y]];
-  for (let x = from, up = true; x < to; x += half, up = !up)
-    path.push(['Q', x + half / 2, y + (up ? -half : half), Math.min(to, x + half), y]);
-  return path;
-}
-
+const STRIKE = 0.05; // what most fonts say of their own, and PowerPoint draws
 function strike(group: readonly Fragment[], x: number, y: number): Item[] {
-  const first = group[0]!, last = group.at(-1)!, thickness = measureOf(first, 'underlineThickness'),
+  const first = group[0]!, last = group.at(-1)!, thickness = isDrawn(first) ? STRIKE * sizeOf(first) : measureOf(first, 'underlineThickness'),
     place = y + first.baseline - measureOf(first, 'strikePosition');
   const from = x + first.x, to = x + last.x + last.width, stroke = { paint: first.style.fill, width: thickness };
   if (first.style.strike === 'single') return [stroked(line(from, to, place), stroke)];

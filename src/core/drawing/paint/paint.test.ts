@@ -408,6 +408,8 @@ test('text that is cut off begins at the top, and vertical text at its side', ()
   expect(at({})).toMatchObject({ first: -27, width: undefined });
   expect(at({ verticalOverflow: 'clip' })).toMatchObject({ first: 0, height: 30 });
   expect(at({ verticalOverflow: 'clip', direction: 'rotated90' })).toMatchObject({ width: 30 });
+  const lines = (verticalOverflow: 'clip' | 'overflow') => textLayout(shape({ text, body: { ...insets, verticalOverflow } }, box), environment)!.block.parts.flatMap((part) => part.lines);
+  expect([lines('overflow').length, lines('clip').every(({ height }, i) => (i + 1) * height <= 30)]).toEqual([7, true]);
 });
 
 test('a text with a camera of its own turns about its middle', () => { // measured in PowerPoint's picture of tdf128213
@@ -517,7 +519,16 @@ test('levels and numbers that cannot be do no harm', () => {
 
 test('a picture for a bullet keeps its shape', () => {
   const [first] = shapeParagraphs(richText([paragraph([run('x')], { bullet: { type: 'picture', picture: 'a' } })]), { styles: [asListStyle({ size: 10 })] }, { ...environment, images: () => ({ width: 5, height: 20 }) });
-  expect(first!.paragraph.label).toMatchObject({ width: 2, height: 8 });
+  expect(first!.paragraph.label).toMatchObject({ width: 1.75, height: 7 }); // PowerPoint 2021
+});
+
+test('a bullet stands where the first line or the others begin, whatever is further out, and its text as far in as they differ', () => { // PowerPoint 2021
+  const at = (indentStart: number, indentFirst: number) => {
+    const [first] = shapeParagraphs(richText([paragraph([run('x')], { indentStart, indentFirst, bullet: { type: 'character', text: '•' } })]), { styles: [] }, environment);
+    const { fragments } = layoutParagraph(first!.paragraph, { fonts: environment.fonts, width: 200 }).lines[0]!;
+    return ['•', 'x'].map((text) => fragments.find((fragment) => fragment.text === text)!.x);
+  };
+  expect([at(36, -18), at(0, 36), at(36, 18), at(18, -36)]).toEqual([[18, 36], [0, 36], [36, 54], [0, 36]]);
 });
 
 test('numbers are in the font of their text where that of the bullet has pictures for digits', () => {

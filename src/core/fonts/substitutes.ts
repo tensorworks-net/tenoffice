@@ -23,7 +23,7 @@ export interface SubstituteOptions {
 // Other names of the same font: what Windows has for them, and the names they have in their own language.
 const SAME: Readonly<Record<string, string>> = Object.fromEntries(Object.entries({
   Arial: 'ArialMT, Helvetica, Helv, Helvetica Neue, Arial Unicode MS, Albany, Albany AMT, Arial CE, Arial Cyr, Arial Greek, Arial TUR, Swiss', 'Arial Narrow': 'Helvetica Narrow',
-  'Times New Roman': 'TimesNewRomanPSMT, Times, Tms Rmn, Thorndale, Thorndale AMT, Times New Roman CE, Times New Roman Cyr, Times New Roman Greek, Times New Roman TUR, Roman',
+  'Times New Roman': 'TimesNewRomanPSMT, Times, CG Times, Tms Rmn, Thorndale, Thorndale AMT, Times New Roman CE, Times New Roman Cyr, Times New Roman Greek, Times New Roman TUR, Roman',
   'Courier New': 'Courier, CourierNewPSMT, Cumberland, Cumberland AMT, Courier New CE, Courier New Cyr',
   'Microsoft Sans Serif': 'MS Sans Serif, MS Shell Dlg', Tahoma: 'MS Shell Dlg 2, System',
   'Palatino Linotype': 'Palatino', 'Century Gothic': 'ITC Avant Garde Gothic, AvantGarde',
@@ -74,7 +74,7 @@ const TABLE: Readonly<Record<string, string>> = {
   Consolas: 'Inconsolata, Source Code Pro, Menlo, DejaVu Sans Mono', 'Lucida Console': 'DejaVu Sans Mono, Menlo, Monaco',
   'Lucida Sans Typewriter': 'DejaVu Sans Mono, Menlo', 'Cascadia Code': 'Source Code Pro, Consolas, Menlo',
   'Cascadia Mono': 'Source Code Pro, Consolas, Menlo', Menlo: 'DejaVu Sans Mono, Consolas', Monaco: 'DejaVu Sans Mono, Consolas',
-  'Comic Sans MS': HAND, 'Century Gothic': 'URW Gothic, TeX Gyre Adventor, Montserrat, Futura',
+  'Comic Sans MS': HAND, Univers: ARIMO, 'CG Omega': CARLITO, 'Century Gothic': 'URW Gothic, TeX Gyre Adventor, Montserrat, Futura',
   'Tw Cen MT': 'URW Gothic, TeX Gyre Adventor, Futura',
   'Book Antiqua': 'P052, TeX Gyre Pagella, Palatino Linotype, Palatino', 'Palatino Linotype': 'P052, TeX Gyre Pagella, Palatino, Book Antiqua',
   'Bookman Old Style': 'URW Bookman, TeX Gyre Bonum', 'Century Schoolbook': 'C059, TeX Gyre Schola', Century: 'C059, TeX Gyre Schola, Century Schoolbook',

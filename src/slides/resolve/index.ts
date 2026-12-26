@@ -180,6 +180,9 @@ export const isEmptyPlaceholder = (drawing: Drawing): drawing is Shape & { reado
 
 // ---- text ----
 
+// What titles and contents look like where the styles of their master do not say it: not as the theme has it (PowerPoint 2021).
+const LEFT_OPEN = asListStyle({ color: { rgb: '000000' }, font: { latin: 'Arial' }, size: 18 });
+
 // The list styles that a shape's text takes its formatting from, the weakest first. `defaults` are what the shape's
 // style or the table's says. Text that is in no placeholder follows the presentation's defaults, and that in tables the
 // master's: so say the heights that PowerPoint gave text boxes and rows where the two differ.
@@ -191,7 +194,7 @@ export function stylesOf(drawing: Drawing, sheet: Sheet, defaults: CharacterProp
   const from = ancestorsOf(drawing, sheet), kind = kindOf(from[0]?.placeholder ?? placeholder), below = shapesIn(from).map(({ listStyle }) => listStyle).toReversed();
   // Titles and contents have a style of their own, and take nothing from the defaults that it does not say.
   const of = kind === 'title' ? [master?.titleStyle] : kind === 'content' ? [notesMaster ? notesMaster.textStyle : master?.bodyStyle] : [defaultText, master?.otherStyle];
-  return [...of, asListStyle(defaults), ...below, own];
+  return [...(kind === 'title' || kind === 'content' ? [LEFT_OPEN] : []), ...of, asListStyle(defaults), ...below, own];
 }
 
 // The formatting of a paragraph with these properties of its own, for toolbars and for editing.

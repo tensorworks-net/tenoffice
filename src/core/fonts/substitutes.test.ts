@@ -19,7 +19,7 @@ describe('substitutes', () => {
     ['Whatever Sans Serif', 'Liberation Sans'],
     // as programs write them
     ['Arial Bold', 'Liberation Sans'], ['Times New Roman (正文 CS 字体)', 'Liberation Serif'], ['OpenSans-Regular', 'Open Sans'],
-    ['TimesNewRoman', 'Liberation Serif'], ['Unheard Of;Courier New', 'Liberation Mono'], ['CALIBRI-BoldItalic', 'Carlito'],
+    ['TimesNewRoman', 'Liberation Serif'], ['CG Times', 'Liberation Serif'], ['Univers', 'Liberation Sans'], ['Unheard Of;Courier New', 'Liberation Mono'], ['CALIBRI-BoldItalic', 'Carlito'],
     ['Noto Sans CJK SC Regular', 'Noto Sans CJK SC'], ['Times New Roman', 'Liberation Serif'], ['Light', 'Liberation Sans'],
     ['Calibri:palt&kern', 'Carlito'],
   ])('%s: %s', (family, expected) => expect(on(LINUX)(family)).toBe(expected));

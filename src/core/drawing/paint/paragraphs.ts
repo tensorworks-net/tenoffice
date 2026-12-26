@@ -73,7 +73,7 @@ export function textStyle(props: CharacterProps, box: Rect | undefined, environm
   const underline = isLink && (props.underline ?? 'none') === 'none' ? 'single' : props.underline ?? 'none'; // no "none" helps against that of links, not even their own
   const under = props.underlineColor ?? (props.underlineLine?.fill?.type === 'solid' ? props.underlineLine.fill.color : undefined);
   return {
-    font: themeFonts({ ...FONTS, ...props.font }, theme, props.language), size, fill, ...look,
+    font: themeFonts({ ...FONTS, ...props.font }, theme, props.language), size, fill, lines: 'drawing', ...look,
     ...(props.sizeComplex !== undefined && { sizeComplex: props.sizeComplex }),
     ...(props.bold && { bold: true }),
     ...(props.italic && { italic: true }),
@@ -140,16 +140,20 @@ function withEquations(
 
 // ---- paragraphs ----
 
+// PowerPoint 2021 has a bullet where the first line begins if that is further out than the others, and else where those begin; the text
+// after it is as far from it as the first line is from the others, or beside it if there is no room.
+const labelStart = ({ indentStart = 0, indentFirst = 0 }: ParagraphProps): number => Math.max(0, indentStart + Math.min(0, indentFirst));
+
 const layoutProps = (props: ParagraphProps, inlines: readonly LayoutInline[], mark: TextStyle, label: LayoutLabel | undefined, { hyphenate }: DrawingEnvironment, inChart?: boolean): LayoutParagraph => ({
   inlines, mark,
   compatibility: { ...(props.lineHeight === 'fonts' ? { lineHeight: 'cells', breaks: 'unicode' } as const : { lineHeight: inChart ? 'charts' : 'slides' } as const) },
   defaultTabSize: props.defaultTabSize ?? DEFAULT_TAB,
-  ...(label && { label }),
+  ...(label && { label: props.lineHeight === 'fonts' ? label : { ...label, tab: labelStart(props) + Math.abs(props.indentFirst ?? 0) } }),
   ...(props.align && { align: props.align }),
   ...(props.rtl && { rtl: true }),
   ...(props.indentStart && { indentStart: props.indentStart }),
   ...(props.indentEnd && { indentEnd: props.indentEnd }),
-  ...(props.indentFirst && { indentFirst: Math.max(props.indentFirst, -(props.indentStart ?? 0)) }),
+  ...(props.indentFirst && { indentFirst: label && props.lineHeight !== 'fonts' ? labelStart(props) - (props.indentStart ?? 0) : Math.max(props.indentFirst, -(props.indentStart ?? 0)) }),
   ...(props.lineSpacing && { lineSpacing: props.lineSpacing }),
   ...(props.tabs?.length && { tabs: props.tabs }),
   ...(props.verticalAlign && { verticalAlign: props.verticalAlign }),
@@ -193,7 +197,7 @@ function labelOf(
     ...(bullet.color && bullet.color !== 'text' && { fill: solid(resolveColor(bullet.color, colors)) }),
   };
   if (bullet.type === 'picture') {
-    const own = bullet.picture === undefined ? undefined : images?.(bullet.picture), height = size * 0.8;
+    const own = bullet.picture === undefined ? undefined : images?.(bullet.picture), height = size * (lineHeight === 'fonts' ? 0.8 : 0.7);
     return bullet.picture === undefined ? undefined : { image: bullet.picture, style, width: own?.height ? (height * own.width) / own.height : height, height };
   }
   // Of a bullet's text the first character shows: in the drawings of diagrams Office writes most bullets twice.

@@ -32,6 +32,7 @@ export interface TextStyle {
   readonly stroke?: Stroke;
   readonly underline?: { readonly style: UnderlineStyle; readonly paint?: Paint; readonly width?: number }; // where it is not the font's
   readonly strike?: 'single' | 'double';
+  readonly lines?: 'drawing';               // under, through and behind letters: as Office has them in drawings, and not as in Word
   readonly background?: Paint;             // highlight or shading
   readonly border?: BorderLine & { readonly paint: Paint };
   readonly caps?: 'small' | 'all';

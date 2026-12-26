@@ -34,6 +34,7 @@ describe('a block', () => {
   test('fills columns', () => {
     const result = block([para('aaaa bbbb cccc')], { height: 20, columns: { count: 2, gap: 20 }, width: 60 });
     expect(result.parts.map(({ x, lines }) => [x, lines.length])).toEqual([[0, 2], [40, 1]]);
+    expect(block([para('aaaa bbbb cccc')], { height: 20, columns: { count: 2, gap: 20, rtl: true }, width: 60 }).parts.map(({ x }) => x)).toEqual([40, 0]);
   });
   test('turns text that runs down or up', () => {
     const down = block([para('one two')], { width: 40, height: 80, direction: 'down' }),
@@ -135,6 +136,15 @@ describe('painting', () => {
         /double/i.test(name) ? 2 : 1]);
     }
     expect(of(paint([t('one', { underline: { style: 'none' } })]), 'path')).toEqual([]);
+  });
+  test('in drawings lines are where PowerPoint 2021 has them', () => {
+    const looks = (style: 'single' | 'double' | 'thick' | 'dash' | 'dashedHeavy' | 'words') => of(paint([t('one two', { lines: 'drawing', underline: { style, width: 1 } })]), 'path')
+      .map(({ path, stroke }) => [path[0]![2], stroke!.width, stroke!.dash]);
+    const [[y]] = looks('single') as [[number]];
+    expect([looks('double'), looks('thick'), looks('dash'), looks('dashedHeavy')]).toEqual([
+      [[y - 1.25, 0.5, undefined], [y + 0.25, 0.5, undefined]], [[y - 0.75, 1.5, undefined]], [[y, 1, [3, 2]]], [[y - 0.75, 1.5, [3, 2]]]]);
+    expect(looks('words')).toEqual(looks('single'));
+    expect(of(paint([t('one', { lines: 'drawing', strike: 'single' })]), 'path')[0]!.stroke!.width).toBe(0.5);
   });
   test('a highlight is behind the text, strikes and frames are over it', () => {
     const scene = paint([t('one', { background: solid([1, 1, 0, 1]), strike: 'double',

@@ -84,6 +84,13 @@ test('text takes its formatting from master, layout and shape in turn', () => {
   expect(at('Blank', free).character).toMatchObject({ size: 18, color: { theme: 'lt1' } });
 });
 
+test('what the styles of a master leave open is black, Arial and 18 points in its placeholders', () => { // PowerPoint 2021
+  const [id] = blank.masterOrder as [string], bare: Presentation = { ...blank, masters: { ...blank.masters, [id]: { ...blank.masters[id]!, titleStyle: { levels: [{ character: { size: 30 } }] }, bodyStyle: undefined } } };
+  const look = (shape: Shape) => paragraphOf(shape, { level: 0 }, sheetOf(bare, slideOn('Title and Content', shape))).character;
+  expect(look(holder({ type: 'title' }))).toMatchObject({ size: 30, font: { latin: 'Arial' }, color: { rgb: '000000' } });
+  expect(look(holder({ type: 'object', index: 1 }))).toMatchObject({ size: 18, font: { latin: 'Arial' }, color: { rgb: '000000' } });
+});
+
 test('the presentation’s defaults are for text boxes, not for titles, and in tables the master goes first', () => {
   const master = blank.masterOrder[0]!, defaultText = { levels: [{ character: { italic: true, size: 20 } }] };
   const presentation: Presentation = { ...blank, defaultText, masters: { ...blank.masters, [master]: { ...blank.masters[master]!, otherStyle: { levels: [{ character: { size: 10 } }] } } } };

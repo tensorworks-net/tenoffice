@@ -109,7 +109,7 @@ export function layoutText(
 
   const lay = (align = ANCHORS[body.anchor ?? '']): BlockLayout => layoutBlock(paragraphs!, {
     fonts: environment.fonts, width: Math.max(1, width), ...(height !== undefined && { height }), ...(align && { align }), ...(body.spaceFirstLast && { spaceAround: true }),
-    ...(direction && { direction }), ...(columns > 1 && { columns: { count: columns, gap: columnGap } }),
+    ...(direction && { direction }), ...(columns > 1 && { columns: { count: columns, gap: columnGap, ...(body.columnsRtl && { rtl: true }) } }),
   });
   let block = lay();
   // Where they shrink a text that ends with empty paragraphs, those hang out of the shape.
@@ -117,8 +117,8 @@ export function layoutText(
     const by = Math.min(block.height - lettersHeight(block), block.height - height) * (body.anchor === 'bottom' ? 1 : body.anchor === 'center' ? 0.5 : 0);
     if (by > 0) block = { ...block, parts: block.parts.map((part) => ({ ...part, y: part.y + by })) };
   }
-  // Of a text that is cut off one sees the beginning, wherever it is anchored.
-  if (height !== undefined && isCut(body.verticalOverflow) && needed(body, { block }) > along(body, width, height)) block = lay('top');
+  // Of a text that is cut off one sees the beginning, wherever it is anchored, and only lines that are there as a whole.
+  if (height !== undefined && isCut(body.verticalOverflow) && needed(body, { block }) > along(body, width, height)) block = whole(lay('top'), direction ? width : height);
   if (body.anchorCenter || isNarrow) block = centered(block, direction ? height ?? 0 : width);
   else if (body.anchorSide && wraps && !direction && columns < 2) block = atSide(block, paragraphs, width, body.anchorSide);
   return { block, matrix: multiply(box.matrix, translation(startX, startY)), room, text };
@@ -132,6 +132,12 @@ export function setDown({ block, room, text }: TextLayout, body: TextBody, box: 
   const by = align === 'top' ? 0 : (height - block.height) / (align === 'center' ? 2 : 1);
   return { block: by ? { ...block, parts: block.parts.map((part) => ({ ...part, y: part.y + by })) } : block, matrix: multiply(box.matrix, translation(startX, startY)), room: { ...room, height }, text };
 }
+
+const whole = (block: BlockLayout, room: number): BlockLayout => ({ ...block, parts: block.parts.flatMap((part) => {
+  const lines = part.lines.filter((line) => part.y + line.top + line.height <= room + CLOSE);
+  return lines.length ? [{ ...part, lines }] : [];
+}) });
+const CLOSE = 0.01;
 
 // The text as a whole in the middle, though its lines may start at the left.
 function centered(block: BlockLayout, along: number): BlockLayout {

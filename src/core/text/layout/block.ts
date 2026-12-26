@@ -21,7 +21,7 @@ export interface BlockOptions {
   readonly width: number;                  // of the box, whichever way the text runs
   readonly height?: number;                // absent: as high as the text; needed for alignment, columns and vertical text
   readonly align?: 'top' | 'center' | 'bottom' | 'justify'; // of the text in the height; for vertical text, across its lines
-  readonly columns?: { readonly count: number; readonly gap: number };
+  readonly columns?: { readonly count: number; readonly gap: number; readonly rtl?: boolean };
   readonly spaceAround?: boolean;          // the space before the first paragraph and after the last counts as well
   // 'down' turns the text a quarter clockwise, 'up' the other way. In 'eastAsian' Chinese, Japanese and Korean letters
   // stay upright, in 'stacked' all do. `mongolian`: like 'down', but its lines go from left to right, as in 'stackedLtr'.
@@ -56,7 +56,7 @@ export function layoutBlock(paragraphs: readonly BlockParagraph[], options: Bloc
   const vertical = direction === 'eastAsian' ? direction : direction === 'stacked'
     || direction === 'stackedLtr' ? 'stacked' : undefined;
 
-  const parts: BlockPart[] = [];
+  const parts: BlockPart[] = [], leftOf = (column: number): number => (columns.rtl ? count - 1 - column : column) * (width + columns.gap);
   let column = 0, y = 0, start = 0, gap = 0, highest = 0, widest = 0;
   for (const [index, { paragraph, before, after }] of paragraphs.entries()) {
     const layout = layoutParagraph(paragraph, { fonts, width, ...(vertical && { vertical }) });
@@ -64,7 +64,7 @@ export function layoutBlock(paragraphs: readonly BlockParagraph[], options: Bloc
     if (parts.length ? y > 0 : spaceAround) y += Math.max(gap + own, 0);
     let lines: Line[] = [];
     const finish = (): void => {
-      if (lines.length) parts.push({ index, start, layout, lines, x: column * (width + columns.gap), y: y - lines[0]!.top });
+      if (lines.length) parts.push({ index, start, layout, lines, x: leftOf(column), y: y - lines[0]!.top });
       if (lines.length) y += lines.at(-1)!.top + lines.at(-1)!.height - lines[0]!.top;
       highest = Math.max(highest, y - (onSlides ? lines.at(-1)?.added ?? 0 : 0));
       lines = [];
@@ -75,7 +75,7 @@ export function layoutBlock(paragraphs: readonly BlockParagraph[], options: Bloc
       lines.push(line);
     }
     finish();
-    widest = Math.max(widest, column * (width + columns.gap) + layout.width);
+    widest = Math.max(widest, leftOf(column) + layout.width);
     gap = spaceOf(after, paragraph, fonts);
     start += layout.lines.at(-1)!.end + 1;
   }
