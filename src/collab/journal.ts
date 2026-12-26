@@ -3,18 +3,22 @@
 //
 // If the history is begun anew, the document as it was then has files of its own, under the number of its epoch. The head
 // says which epoch it is, and is written last. So at any moment there is one that is whole.
+import { OPERATIONS } from '../core/edit/change.ts';
 import { crc32 } from '../core/package/checksum.ts';
 import { pack, unpack, type Blobs, type Message } from './message.ts';
 import { joined, type Storage } from './storage.ts';
+import { PROTOCOL } from './words.ts';
 
 export interface Former {
   readonly epoch: number;
   readonly until: number;                  // when it ended, in milliseconds since 1970
 }
 interface Head {
+  readonly by: readonly [protocol: number, operations: number]; // the version of the library that last wrote here
   readonly epoch: number;
   readonly former: readonly Former[];
 }
+const BY = [PROTOCOL, OPERATIONS] as const;
 
 interface First {
   readonly head: object;
@@ -36,13 +40,16 @@ export class Journal {
   static async open(storage: Storage, prefix = ''): Promise<Journal | undefined> {
     const bytes = await storage.read(`${prefix}head`);
     if (!bytes) return undefined;
-    const journal = new Journal(storage, prefix, unpack(bytes).head as unknown as Head);
+    const head = unpack(bytes).head as unknown as Head, isLater = head.by.some((version, i) => version > BY[i]!);
+    if (isLater) throw new Error('What is stored was written by a later version of the library');
+    const journal = new Journal(storage, prefix, head);
+    if (head.by.some((version, i) => version < BY[i]!)) await journal.#write({ ...head, by: BY });
     await journal.#clean();
     return journal;
   }
 
   static async create(storage: Storage, epoch: number, base: Uint8Array, prefix = '', first?: First): Promise<Journal> {
-    const journal = new Journal(storage, prefix, { epoch, former: [] });
+    const journal = new Journal(storage, prefix, { by: BY, epoch, former: [] });
     await journal.begin(epoch, base, first);
     return journal;
   }
@@ -84,10 +91,13 @@ export class Journal {
   async begin(epoch: number, base: Uint8Array, first?: First, former: readonly Former[] = []): Promise<void> {
     await this.#storage.write(this.#name('base', epoch), base);
     await this.#storage.write(this.#name('log', epoch), first ? record(first.head, first.blobs) : new Uint8Array());
-    const head: Head = { epoch, former };
+    await this.#write({ by: BY, epoch, former });
+    await this.#clean();
+  }
+
+  async #write(head: Head): Promise<void> {
     await this.#storage.write(`${this.#prefix}head`, pack(head));
     this.#head = head;
-    await this.#clean();
   }
 
   // Takes away what the head does not know of: an epoch that is over, or one that never began.

@@ -2,7 +2,7 @@ export { Editor, type Copy, type EditorOptions, type Session, type SharedDocumen
 export { editAlone, type AloneOptions } from './alone.ts';
 export type { EditEvent, Editing, EditOptions } from './editing.ts';
 export { Replica, newClient, type Anchor, type PlaceIn } from './replica.ts';
-export type { Change, ChangeOp, ChangeRange, Version } from './change.ts';
+export { OPERATIONS, type Change, type ChangeOp, type ChangeRange, type Version } from './change.ts';
 export type { Place, Refused } from './check.ts';
 export { carryOver } from './carry-over.ts';
 export { compare, markUp, rangesBetween, remember, type Difference, type Moment } from './versions.ts';

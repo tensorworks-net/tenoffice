@@ -5,13 +5,13 @@ import { canvasFonts } from '@tensorworks-net/tenoffice/core/fonts';
 import { PIXELS_PER_POINT, showPage, stackPages, type Scene } from '@tensorworks-net/tenoffice/core/paint';
 import type { WordDocument } from '@tensorworks-net/tenoffice/word';
 import { select } from '@tensorworks-net/tenoffice/word/edit';
-import { isDrawn, placeOf, selectedRects, wordInput, type WordSelection } from '@tensorworks-net/tenoffice/word/input';
+import { isDrawn, placeOf, selectedRects, wordInput, type WordInputOptions, type WordSelection } from '@tensorworks-net/tenoffice/word/input';
 import { layoutDocument, loadPainters, paintPage, type LaidPage } from '@tensorworks-net/tenoffice/word/layout';
 
 const fonts = canvasFonts();
 
-// What comes back puts an end to it.
-export async function showDocument(parent: HTMLElement, editor: Editor<WordDocument, WordSelection>, presence: Presence<WordSelection> | undefined): Promise<() => void> {
+// What comes back puts an end to it. `through` is for changes that are to be tracked.
+export async function showDocument(parent: HTMLElement, editor: Editor<WordDocument, WordSelection>, presence: Presence<WordSelection> | undefined, { through }: Pick<WordInputOptions, 'through'> = {}): Promise<() => void> {
   let layout = layoutDocument(editor.document, { fonts, ...await loadPainters(editor.document) });
   const view = element('div', 'window', parent), all = element('div', 'all', view), pages = element('div', '', all), marks = element('div', '', all);
   const canvases = new Map<number, { readonly page: LaidPage; readonly grips: Scene; readonly canvas: HTMLCanvasElement }>(); // by the number of the page
@@ -65,6 +65,7 @@ export async function showDocument(parent: HTMLElement, editor: Editor<WordDocum
     editor,
     label: 'Document',
     layout: () => layout,
+    ...(through && { through }),
     pointAt({ clientX, clientY }) {
       const { left, top } = all.getBoundingClientRect();
       return stack.at(clientX - left, clientY - top);

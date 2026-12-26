@@ -3,16 +3,18 @@
 // from point to point with their texts, and what somebody changed on single boxes.
 import type { Media } from '../../document/document.ts';
 import { entryOf } from '../../entries.ts';
+import { equal } from '../../equal.ts';
 import { Package } from '../../package/opc.ts';
 import { child, elements, parseXml, writeXml, xml, type XmlElement } from '../../package/xml.ts';
 import { isParagraph, type RichText } from '../../text/text.ts';
 import { idFor, parentsOf } from '../diagram-outline.ts';
 import { digestOf } from '../diagram-shapes.ts';
-import type { DiagramContent, DiagramFrame, DiagramPoint, ShapeLook, ShapeStyle } from '../model.ts';
+import type { DiagramContent, DiagramFrame, DiagramPoint, ShapeLook, ShapeStyle, TextBody } from '../model.ts';
 import { MediaReader, MediaWriter, type ReadContext, type WriteContext } from './context.ts';
 import { changed } from './diagram-text.ts';
 import { readLook, readStyle, writeLook, writeStyle } from './look.ts';
 import { readText, writeText } from './text.ts';
+import { defined } from './values.ts';
 
 // ---- the parts, among the document's media ----
 
@@ -173,13 +175,22 @@ const EMPTY_LOOK = xml('dgm:spPr'), SAYS_NOTHING = xml('dgm:t', null, xml('a:bod
 const idIn = (part: XmlElement | undefined): string | undefined => part?.attributes['uniqueId'] || undefined;
 const kindIn = (part: XmlElement | undefined): string | undefined => child(part, 'dgm:catLst', 'dgm:cat')?.attributes['type'];
 
-// A point that says this. How the text stands is not said in the outline.
+// A point that says this. How the text stands is not said in the outline. `custT` is what makes PowerPoint keep to the sizes that
+// letters were given, instead of finding ones that fit.
 export function withText(point: XmlElement, text: RichText, write: WriteContext): XmlElement {
   const said = writeText({ text }, 'dgm:t', write), [body, list] = ['a:bodyPr', 'a:lstStyle'].map((name) => child(point, 'dgm:t', name)), isEmpty = !text.blocks.some((block) => !isParagraph(block) || block.content.length);
+  const custT = text.blocks.some((block) => isParagraph(block) && block.content.some(({ props }) => props.size !== undefined)) ? '1' : undefined;
   return withParts(
-    /Trans$/.test(typeOf(point)) ? point : withSettings(point, isEmpty ? { phldr: '1', phldrT: settingsOf(point)['phldrT'] ?? '[Text]' } : { phldr: undefined }),
+    withSettings(point, { custT, ...(!/Trans$/.test(typeOf(point)) && (isEmpty ? { phldr: '1', phldrT: settingsOf(point)['phldrT'] ?? '[Text]' } : { phldr: undefined })) }),
     { ...withoutRaw(said), children: [body ?? xml('a:bodyPr'), list ?? xml('a:lstStyle'), ...[...elements(said)].filter(({ name }) => name === 'a:p')] },
   );
+}
+
+// With what was changed of how the text of the shape stands that shows it: that goes before what the layout has for it.
+export function withBody(point: XmlElement, from: TextBody, to: TextBody, read: ReadContext, write: WriteContext): XmlElement {
+  const text = child(point, 'dgm:t') ?? SAYS_NOTHING, names = ([...new Set([...Object.keys(from), ...Object.keys(to)])] as (keyof TextBody)[]).filter((name) => !equal(from[name], to[name]));
+  const body: TextBody = defined({ ...readText(text, read).body, ...Object.fromEntries(names.map((name) => [name, to[name]])) }), written = withoutRaw(writeText({ body }, 'dgm:t', write));
+  return withParts(point, { ...text, children: [...[...elements(written)].filter(({ name }) => name === 'a:bodyPr'), ...[...elements(text)].filter(({ name }) => name !== 'a:bodyPr')] });
 }
 
 // The data with some of its points and boxes changed, by their ids, and all else as it was.

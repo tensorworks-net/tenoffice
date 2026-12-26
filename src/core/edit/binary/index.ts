@@ -1,15 +1,19 @@
 // Changes as bytes, for sending and storing. A change is plain data, but for the bytes of pictures; JSON would do for the
 // rest, but names are written once here, numbers as the difference from the last of their kind, and what a change shares
 // with the one before by the same person is left out. In a stretch that someone typed, a letter takes a byte or three.
+//
+// `FORMAT` is raised when the bytes mean something else. What earlier versions of the library have written has to be read by
+// later ones, for it is what the histories of documents are stored as.
 import { entryOf, setEntry } from '../../entries.ts';
 import type { Change, ChangeOp, ChangeRange, Heard, Version } from '../change.ts';
 import type { Id, IdRange } from '../sequence.ts';
 import { countOf, nextLetter, NOTHING_NEW, typing, writingOf } from '../typing.ts';
+import { fail, Reader, Table, Writer } from './bytes.ts';
 
 const FORMAT = 3;
 
 export function encodeChanges(changes: Iterable<Change>): Uint8Array {
-  const out = new Writer();
+  const out = new ChangeWriter();
   out.byte(FORMAT);
   for (const change of changes) {
     const { client, seq, after, ops, typed = '', heard = [] } = change, person = out.person(client);
@@ -30,8 +34,11 @@ export function encodeChanges(changes: Iterable<Change>): Uint8Array {
   return out.done();
 }
 
-export function decodeChanges(bytes: Uint8Array): Change[] {
-  const from = new Reader(bytes), changes: Change[] = [];
+export const decodeChanges = (bytes: Uint8Array): Change[] => decodeAtMost(Infinity, bytes);
+
+// The same for what comes from strangers: so many things there may be in it. A few bytes can come to a great deal.
+export function decodeAtMost(most: number, bytes: Uint8Array): Change[] {
+  const from = new ChangeReader(bytes, { most }), changes: Change[] = [];
   if (from.byte() !== FORMAT) throw new TypeError('These are not changes in a form that is known here');
   while (!from.isAtEnd) {
     const [client, isNext] = from.client() ?? fail(), person = from.person(client), seq = nextSeq(person.last) + from.int();
@@ -78,8 +85,8 @@ const KINDS: readonly (readonly [own: string, fields: Readonly<Record<string, ke
 ];
 
 interface Field<T> {
-  readonly write: (out: Writer, value: T) => void;
-  readonly read: (from: Reader) => T;
+  readonly write: (out: ChangeWriter, value: T) => void;
+  readonly read: (from: ChangeReader) => T;
 }
 const list = <T>({ write, read }: Field<T>): Field<readonly T[]> => ({
   write(out, items) {
@@ -125,12 +132,6 @@ const FIELDS = {
   }),
 };
 
-const fail = (): never => {
-  throw new TypeError('These changes are damaged');
-};
-
-// ---- bytes ----
-
 // What both sides know of a person: their last change, and how many of whose they know of.
 interface Person {
   last?: Change;
@@ -138,94 +139,10 @@ interface Person {
 }
 const newPerson = (): Person => ({ known: new Map() });
 
-// Things that are written once and then called by number.
-class Table<T> {
-  readonly #numbers: Map<T, number>;
-
-  constructor(known: readonly T[] = []) {
-    this.#numbers = new Map(known.map((item, i) => [item, i]));
-  }
-
-  // The number of something, or of the next one if it is new.
-  number(item: T): number {
-    const known = this.#numbers.get(item);
-    if (known === undefined) this.#numbers.set(item, this.#numbers.size);
-    return known ?? this.#numbers.size - 1;
-  }
-  has(item: T): boolean {
-    return this.#numbers.has(item);
-  }
-}
-
-// Nearly every change has these, so they need not be written. The order is part of the format.
-const NAMES = ['insert', 'props', 'paragraph'], OBJECTS = [['insert'], ['insert', 'props'], ['insert', 'props', 'paragraph']];
-
-const TAGS = { null: 0, false: 1, true: 2, integer: 3, negative: 4, number: 5, string: 6, bytes: 7, array: 8, object: 9, undefined: 10 };
-const LONE_SURROGATE = /\p{Surrogate}/u;
-
-class Writer {
-  #bytes = new Uint8Array(1024);
-  #view = new DataView(this.#bytes.buffer);
-  #length = 0;
-  readonly #encoder = new TextEncoder();
-  readonly #names = new Table(NAMES);
-  readonly #shapes = new Table(OBJECTS.map((keys) => JSON.stringify(keys)));
+class ChangeWriter extends Writer {
   readonly #clients = new Table<number>();
   readonly #people = new Map<number, Person>();
   readonly #counters = new Map<number, number>();
-
-  done(): Uint8Array {
-    return this.#bytes.slice(0, this.#length);
-  }
-
-  #room(count: number): void {
-    if (this.#length + count <= this.#bytes.length) return;
-    const larger = new Uint8Array(Math.max(this.#bytes.length * 2, this.#length + count));
-    larger.set(this.#bytes);
-    this.#bytes = larger;
-    this.#view = new DataView(larger.buffer);
-  }
-
-  byte(value: number): void {
-    this.#room(1);
-    this.#bytes[this.#length++] = value;
-  }
-
-  uint(value: number): void {
-    if (!Number.isSafeInteger(value) || value < 0) throw new RangeError(`${value} is not a number that changes can have here`);
-    for (; value > 127; value = Math.floor(value / 128)) this.byte((value % 128) + 128);
-    this.byte(value);
-  }
-
-  int(value: number): void {
-    this.uint(value < 0 ? -2 * value - 1 : 2 * value);
-  }
-
-  #raw(bytes: Uint8Array): void {
-    this.uint(bytes.length);
-    this.#room(bytes.length);
-    this.#bytes.set(bytes, this.#length);
-    this.#length += bytes.length;
-  }
-
-  // UTF-8 cannot say half a character, which there may be when someone deletes the other half.
-  text(value: string): void {
-    const isBroken = LONE_SURROGATE.test(value);
-    this.byte(isBroken ? 1 : 0);
-    if (!isBroken) return this.#raw(this.#encoder.encode(value));
-    this.uint(value.length);
-    for (let i = 0; i < value.length; i++) this.uint(value.charCodeAt(i));
-  }
-
-  letters(value: string): void {
-    this.#raw(this.#encoder.encode(value));
-  }
-
-  name(value: string): void {
-    const isNew = !this.#names.has(value);
-    this.uint(this.#names.number(value));
-    if (isNew) this.text(value);
-  }
 
   // Someone, and one bit more. 0 stands for no one.
   client(client: number, extra: 0 | 1): void {
@@ -292,119 +209,12 @@ class Writer {
     this.byte(kind);
     for (const [key, type] of Object.entries(KINDS[kind]![1])) (FIELDS[type] as Field<unknown>).write(this, entryOf(fields, key));
   }
-
-  value(value: unknown): void {
-    if (value === null) return this.byte(TAGS.null);
-    switch (typeof value) {
-      case 'undefined': return this.byte(TAGS.undefined);
-      case 'boolean': return this.byte(value ? TAGS.true : TAGS.false);
-      case 'string':
-        this.byte(TAGS.string);
-        return this.name(value);
-      case 'number':
-        if (Number.isSafeInteger(value) && !Object.is(value, -0)) {
-          this.byte(value < 0 ? TAGS.negative : TAGS.integer);
-          return this.uint(Math.abs(value));
-        }
-        this.byte(TAGS.number);
-        this.#room(8);
-        this.#view.setFloat64(this.#length, value);
-        this.#length += 8;
-        return;
-      case 'object':
-        if (value instanceof Uint8Array) {
-          this.byte(TAGS.bytes);
-          return this.#raw(value);
-        }
-        if (Array.isArray(value)) {
-          this.byte(TAGS.array);
-          this.uint(value.length);
-          for (const item of value) this.value(item);
-          return;
-        }
-        return this.#object(value as Readonly<Record<string, unknown>>);
-      default: throw new TypeError(`A ${typeof value} cannot be sent`);
-    }
-  }
-
-  // Many objects have the same keys, so those are written once.
-  #object(value: Readonly<Record<string, unknown>>): void {
-    const keys = Object.keys(value), shape = JSON.stringify(keys), isNew = !this.#shapes.has(shape);
-    this.byte(TAGS.object);
-    this.uint(this.#shapes.number(shape));
-    if (isNew) {
-      this.uint(keys.length);
-      for (const key of keys) this.name(key);
-    }
-    for (const key of keys) this.value(entryOf(value, key));
-  }
 }
 
-class Reader {
-  readonly #bytes: Uint8Array;
-  readonly #view: DataView;
-  #at = 0;
-  readonly #decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
-  readonly #names = [...NAMES];
-  readonly #shapes: (readonly string[])[] = [...OBJECTS];
+class ChangeReader extends Reader {
   readonly #clients: number[] = [];
   readonly #people = new Map<number, Person>();
   readonly #counters = new Map<number, number>();
-
-  constructor(bytes: Uint8Array) {
-    this.#bytes = bytes;
-    this.#view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  }
-
-  get isAtEnd(): boolean {
-    return this.#at >= this.#bytes.length;
-  }
-
-  byte(): number {
-    return this.#bytes[this.#at++] ?? fail();
-  }
-
-  uint(): number {
-    let value = 0;
-    for (let scale = 1; ; scale *= 128) {
-      const byte = this.byte();
-      value += (byte % 128) * scale;
-      if (!Number.isSafeInteger(value)) fail();
-      if (byte < 128) return value;
-    }
-  }
-
-  int(): number {
-    const value = this.uint();
-    return value % 2 ? -(value + 1) / 2 : value / 2;
-  }
-
-  // Of things that take at least a byte each.
-  count(): number {
-    const count = this.uint();
-    return count <= this.#bytes.length - this.#at ? count : fail();
-  }
-
-  #raw(): Uint8Array {
-    const length = this.count();
-    return this.#bytes.subarray(this.#at, (this.#at += length));
-  }
-
-  text(): string {
-    return this.byte()
-      ? Array.from({ length: this.count() }, () => String.fromCharCode(this.uint())).join('')
-      : this.#decoder.decode(this.#raw());
-  }
-
-  letters(): string {
-    return this.#decoder.decode(this.#raw());
-  }
-
-  name(): string {
-    const number = this.uint();
-    if (number === this.#names.length) this.#names.push(this.text());
-    return this.#names[number] ?? fail();
-  }
 
   client(): readonly [client: number, extra: number] | undefined {
     const head = this.uint(), number = Math.floor(head / 2) - 1;
@@ -466,32 +276,21 @@ class Reader {
     }
     return op as ChangeOp;
   }
+}
 
-  value(): unknown {
-    const tag = this.byte();
-    switch (tag) {
-      case TAGS.null: return null;
-      case TAGS.undefined: return undefined;
-      case TAGS.false: return false;
-      case TAGS.true: return true;
-      case TAGS.integer: return this.uint();
-      case TAGS.negative: return -this.uint();
-      case TAGS.string: return this.name();
-      case TAGS.bytes: return this.#raw().slice();
-      case TAGS.array: return Array.from({ length: this.count() }, () => this.value());
-      case TAGS.object: return this.#object();
-      case TAGS.number: {
-        if (this.#at + 8 > this.#bytes.length) fail();
-        this.#at += 8;
-        return this.#view.getFloat64(this.#at - 8);
-      }
-      default: return fail();
-    }
-  }
+// ---- documents ----
 
-  #object(): object {
-    const number = this.uint();
-    if (number === this.#shapes.length) this.#shapes.push(Array.from({ length: this.count() }, () => this.name()));
-    return Object.fromEntries((this.#shapes[number] ?? fail()).map((key) => [key, this.value()])); // which is safe for any key
-  }
+// A whole document, or anything else that is plain data. What is there twice is there twice again and not copied, so that is
+// for whom one trusts.
+export function encodeDocument(document: unknown): Uint8Array {
+  const out = new Writer(true);
+  out.byte(FORMAT);
+  out.value(document);
+  return out.done();
+}
+
+export function decodeDocument(bytes: Uint8Array): unknown {
+  const from = new Reader(bytes, { isShared: true });
+  if (from.byte() !== FORMAT) throw new TypeError('This is not a document in a form that is known here');
+  return from.value();
 }

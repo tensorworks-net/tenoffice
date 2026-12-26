@@ -27,10 +27,10 @@ export function pointsShown(diagram: DiagramFrame, media: Readonly<Record<string
   const source = diagramSource(diagram, media), data = source && readData(source.data), root = data && boxesOf(source.layout, data);
   if (!root) return new Map();
   const boxes: readonly Box[] = [root, ...within(root)], isText = ({ shape, algorithm, texts }: Box): boolean => shape !== undefined && algorithm === 'tx' && texts.length > 0;
-  const captions = captionsOf(boxes, isText, ({ algorithm }) => algorithm === 'conn');
+  const captions = captionsOf(boxes, isText, ({ algorithm }) => algorithm === 'conn'), spoken = new Set(captions.values()); // these are no shapes of their own
   return new Map(boxes.flatMap((box) => {
     const speaker = captions.get(box) ?? box;
-    return isText(speaker) ? [[idOf(box, `${diagram.id}/`), speaker.texts.map(({ id }) => id)] as const] : [];
+    return isText(speaker) && !spoken.has(box) ? [[idOf(box, `${diagram.id}/`), speaker.texts.map(({ id }) => id)] as const] : [];
   }));
 }
 

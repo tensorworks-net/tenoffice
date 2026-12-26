@@ -1,6 +1,6 @@
 // Finds what formulas call by name: sheets, defined names, tables, and the workbooks they link to.
 import type { DefinedName, ExternalBook, SheetTable, Workbook } from '../model.ts';
-import { parseCell, parseRange } from '../refs.ts';
+import { areaName, areaOf, parseCell, parseRange, sameName, type SheetPrefix } from '../refs.ts';
 import type { Node } from './ast.ts';
 import { LostValues, SheetValues } from './cells.ts';
 import { tryParse } from './parse.ts';
@@ -70,18 +70,32 @@ export class Directory {
     return first;
   }
 
-  findName(name: string, sheet: number | undefined, book?: string): FoundName | undefined {
+  // `from`: the sheet that the name is used in, whose own names come first. '[0]!total' is the workbook's all the same.
+  findName(name: string, from: number | undefined, { book, sheet }: SheetPrefix = {}): FoundName | undefined {
     const key = keyOf(name);
     let definition: DefinedName | undefined;
     if (book !== undefined && book !== '0') {
-      const found = this.#book(book)?.names?.find((other) => keyOf(other.name) === key);
+      const all = this.#book(book)?.names?.filter((other) => keyOf(other.name) === key) ?? [];
+      const found = all.find((other) => sameName(other.sheet ?? '', sheet ?? '')) ?? all[0];
       if (found?.formula === undefined) return undefined;
       definition = { name: found.name, formula: inBook(found.formula, book) };
-    } else definition = (sheet === undefined ? undefined : this.#names.get(`${sheet}!${key}`)) ?? this.#names.get(key);
+    } else {
+      const own = sheet !== undefined ? this.sheetIndex(sheet) : book === undefined ? from : undefined;
+      definition = (own === undefined ? undefined : this.#names.get(`${own}!${key}`) ?? this.#filterName(key, own)) ?? this.#names.get(key);
+    }
     if (!definition) return undefined;
     let node = this.#parsed.get(definition);
     if (!node) this.#parsed.set(definition, (node = tryParse(definition.formula) ?? { type: 'error', value: '#NAME?' }));
     return { definition, node };
+  }
+
+  // The name that files have for the range of a filter. In the model it is the filter alone that says it.
+  #filterName(key: string, sheet: number): DefinedName | undefined {
+    const owner = key === '_filterdatabase' ? this.#workbook.sheets[sheet] : undefined, range = parseRange(owner?.filter?.range ?? '');
+    if (!owner || !range) return undefined;
+    const definition = { name: key, formula: areaName(areaOf(range, true, { sheet: owner.name })) };
+    this.#names.set(`${sheet}!${key}`, definition);
+    return definition;
   }
 
   findTable(name: string): FoundTable | undefined {

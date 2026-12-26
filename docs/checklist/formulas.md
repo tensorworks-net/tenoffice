@@ -14,7 +14,8 @@ calculating from scratch.
 - [x] `_xlfn.`, `_xlws.` and `_xlpm.` in front of names are understood. Files are read without them, by the reader
 - [x] R1C1, in INDIRECT and ADDRESS
 - [x] Sums of thousands of terms, functions within functions far deeper than the 64 of Excel. What is nested too deep to be read is refused as wrong, not a crash
-- [ ] Names that mean the sheet they are used in (`!$A$1`), and LibreOffice's names relative to the sheet
+- [x] Names that mean the sheet they are used in (`!$A$1`), and `[0]!Name` for the workbook's where a sheet has one of its own
+- [ ] LibreOffice's names relative to the sheet, but not on the one they are used in
 - [x] Formulas typed and shown in German and French (`locales/`, loaded on request): function names, TRUE and FALSE, errors, parts of tables, separators, decimal commas, the
   separators in arrays. English names are understood there as well. For other languages only the separators
 - [~] 83 of the 580 German names and 97 of the French ones are from knowledge alone, no document at hand has them: PROGNOSE.ETS*, REGEX*, `.N`/`.P` variants and other late ones;
@@ -67,6 +68,8 @@ calculating from scratch.
 - [~] Circles that do not settle depend on the order in a round, which is by rows here. Excel's may give another number
 - [x] What-if tables with one and two inputs, MULTIPLE.OPERATIONS. A table whose input cell was deleted is `#REF!`
 - [x] Volatile functions with every edit; those that count hidden rows when rows are hidden or shown
+- [~] SUBTOTAL and AGGREGATE take all hidden rows of a sheet for filtered ones while a filter on it leaves out something, also those beside the filter. Excel does on two sheets of
+  the one file that shows it, and does not on a third; what decides is not in the file
 - [x] Precision as displayed, also with formats from named styles
 - [x] Work in slices of some 10 milliseconds, values from before meanwhile. No DOM, and results by value: it runs in a worker as it is
 - [x] Functions are loaded before anything is calculated or linked. Until then values stay as they are

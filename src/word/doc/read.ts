@@ -14,6 +14,7 @@ import { AutoNumbers } from './auto-numbers.ts';
 import { Characters, WORD_97, type Dialect } from './characters.ts';
 import type { ReadContext } from './context.ts';
 import { Drawings } from './drawings.ts';
+import { readDrawn } from './drawn.ts';
 import { ASSOCIATED, MACROS, NOBODY, VBA, VERSION_2000, VERSION_2002 } from './fib.ts';
 import { fontDecoder, readFonts } from './fonts.ts';
 import { binaryData, readForm } from './forms.ts';
@@ -60,24 +61,34 @@ export function read(data: Uint8Array, options: ReadOptions = {}): WordDocument 
   // What stands in the text.
   const count = { next: 0 }, bookmarks = readBookmarks(part, count, codepage), commented = readComments(part, starts.comments, lengths.comments, codepage);
   const boxes = (['textBoxes', 'headerTextBoxes'] as const).map((story) => {
-    // What a shape has in it is said there, or here by the shape's number.
-    const { positions, entries } = readPlc(part(story), 22);
-    return { story, positions, shapes: new Map(entries.flatMap((entry, i) => (entry[8] ? [] : [[new Reader(entry, 14).u32(), i]]))) };
+    // What a shape has in it is said there, or here by the shape's number. Before Word 97 they are only in the same order.
+    const { positions, entries } = readPlc(part(story), fib.isWord97 ? 22 : 0);
+    return { story, positions, shapes: new Map(entries.flatMap((entry, i) => (!entry.length || entry[8] ? [] : [[new Reader(entry, 14).u32(), i]]))) };
   });
+  const textIn = (isHeader: boolean, index: number): RichText | undefined => {
+    const { story, positions } = boxes[isHeader ? 1 : 0]!, start = positions[index], end = positions[index + 1];
+    return start === undefined || end === undefined || end > lengths[story] ? undefined : reader.text(starts[story] + start, beforeGuard(characters.text, starts[story] + start, starts[story] + end));
+  };
   const drawings = new Drawings({
     ...streams, group: part('drawings'), shapes: [readPlc(part('shapes'), 26), readPlc(part('headerShapes'), 26)], headersFrom: starts.headers, headersTo: starts.headers + lengths.headers, file, warn,
     textOf: (isHeader, shape) => boxes[isHeader ? 1 : 0]!.shapes.get(shape),
-    text: (isHeader, index) => {
-      const { story, positions } = boxes[isHeader ? 1 : 0]!, start = positions[index], end = positions[index + 1];
-      return start === undefined || end === undefined || end > lengths[story] ? undefined : reader.text(starts[story] + start, beforeGuard(characters.text, starts[story] + start, starts[story] + end));
-    },
+    text: textIn,
   });
+  const drawn = fib.isWord97 ? undefined : readDrawn({
+    main: streams.main, tables: [readPlc(part('drawnObjects'), 6), readPlc(part('headerDrawnObjects'), 6)], text: textIn,
+    host: { pictures: drawings.pictures, scheme: () => undefined, id: () => drawings.newId() },
+  });
+  const shapeAt = (position: number): InlineDrawing | undefined => {
+    if (!drawn) return drawings.floating(position);
+    const isHeader = position >= starts.headers;
+    return position < starts.headers + lengths.headers ? drawn(isHeader, isHeader ? position - starts.headers : position) : undefined;
+  };
   const sections = readSections(readPlc(part('sections'), dialect.sectionSize), streams.main, lengths.main, context, dialect);
   const attached: Attached = {
     marks: marksOf([...bookmarks.ranges, ...commented.ranges, ...readPermissions(part, count), ...readSmartTags(part, characters.text)]),
     sections: new Map(sections.slice(0, -1).map((section) => [section.end - 1, section])),
     notes: readNotes(part, starts, lengths), comments: commented.points, ...readFields(characters.text, starts, fib, part),
-    picture: (at) => drawings.inline(at), shape: (position) => drawings.floating(position), object: (...object) => drawings.object(...object),
+    picture: (at) => drawings.inline(at), shape: shapeAt, object: (...object) => drawings.object(...object),
     form: (at) => { const content = binaryData(streams.data, at); return content && readForm(content, codepageOfLanguage(fib.language)); },
     symbolFont: (number) => context.fonts[number], ...(numbers && { numbers }), ...(bookmarks.pictureBullets && { hidden: bookmarks.pictureBullets }),
     ...(dialect.rawText && { decode: fontDecoder(fonts, fib.isWide) }),

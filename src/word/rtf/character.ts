@@ -14,8 +14,8 @@ import { border, shading, tidyLine, tidyShading } from './values.ts';
 // What the file has said since \plain. Slot 'ltr' is Latin letters of both kinds.
 export interface RawCharacter extends CharacterProps {
   readonly slot?: 'complex' | 'ltr';
-  readonly script?: Script;                // of the text
-  readonly next?: Script;                  // that the next font is for
+  readonly textScript?: Script;
+  readonly fontScript?: Script;            // what the next font is for
   readonly fonts?: Readonly<Partial<Record<Slot, number>>>; // their numbers, for by them the text is decoded
   readonly charset?: number;               // \cchs: that of the text itself, whatever the font has
   readonly isInserted?: boolean;
@@ -66,16 +66,16 @@ function plainFont(props: Raw, value = 0, context: ReadContext): void {
   setFont(props, value, script && !props.slot ? ['latin', 'other', script] : ['latin', 'other'], context);
 }
 const fontOf = (isText: boolean): ReadWord<RawCharacter> => (props, value = 0, context) => {
-  const { slot, next } = props;
-  if (!next && (slot === 'complex' || (!isText && !slot))) { setFont(props, value, ['complex'], context); return; }
-  delete props.next;
-  if (isText) props.script = next;
-  if (next) setFont(props, value, [next], context);
+  const { slot, fontScript } = props;
+  if (!fontScript && (slot === 'complex' || (!isText && !slot))) { setFont(props, value, ['complex'], context); return; }
+  delete props.fontScript;
+  if (isText) props.textScript = fontScript;
+  if (fontScript) setFont(props, value, [fontScript], context);
   else plainFont(props, value, context);
 };
 
 const nextIs = (script: Script): ReadWord<RawCharacter> => (props) => {
-  props.next = script;
+  props.fontScript = script;
   if (props.slot === 'complex') props.slot = 'ltr';
 };
 
@@ -267,7 +267,7 @@ export const revisionOf = (by: number | undefined, at: number | undefined, conte
 // What the file said, in the model's words and with nothing left that says nothing.
 export function characterOf(raw: RawCharacter, context: ReadContext): CharacterProps {
   const {
-    slot: _slot, script: _script, next: _next, fonts: _fonts, charset: _charset, complex, isInserted, insertedBy, insertedAt, isDeleted, deletedBy, deletedAt, moved, movedBy, movedAt, changedBy, changedAt, before,
+    slot: _slot, textScript: _text, fontScript: _font, fonts: _fonts, charset: _charset, complex, isInserted, insertedBy, insertedAt, isDeleted, deletedBy, deletedAt, moved, movedBy, movedAt, changedBy, changedAt, before,
     font, shading: shade, border: line, eastAsianLayout: layout, style, ...rest
   } = raw;
   const { other, ...fonts } = font ?? {};

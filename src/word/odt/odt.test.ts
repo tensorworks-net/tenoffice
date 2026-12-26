@@ -329,3 +329,9 @@ test('drawings in the first paragraph of a section are placed by its text, other
   expect(above(document)).toEqual(['space', undefined, 'space', 'space', 'space']);
   expect(above(await again(document))).toEqual(above(document));
 });
+
+test('a grid that only says how many lines a page has', async () => {
+  const layout = '<style:page-layout style:name="p1"><style:page-layout-properties fo:page-width="500pt" fo:page-height="800pt" fo:margin="50pt" style:layout-grid-mode="line" style:layout-grid-lines="35"/></style:page-layout>';
+  const { section } = await flat('<text:p>x</text:p>', { automatic: layout, masters: '<style:master-page style:name="Standard" style:page-layout-name="p1"/>' });
+  expect(section.grid).toEqual({ type: 'lines', linePitch: 20 });
+});

@@ -187,12 +187,13 @@ class ParagraphLayouter {
   // ---- height ----
 
   private boxOf(segments: readonly Segment[], label: readonly Placement[], first: boolean): Box {
-    let ascent = 0, descent = 0, highest = 0, some = false, upper = 0, lower = 0; // the last two of text alone
+    let ascent = 0, descent = 0, highest = 0, some = false, upper = 0, lower = 0, tallest = NOTHING; // the last three of text alone
     const add = (extent: Extent, raise = 0, text = extent): void => {
       ascent = Math.max(ascent, extent.ascent + raise);
       descent = Math.max(descent, extent.descent - raise);
       upper = Math.max(upper, text.ascent + raise);
       lower = Math.max(lower, text.descent - raise);
+      if (text.ascent + text.descent > tallest.ascent + tallest.descent) tallest = text;
       highest = Math.max(highest, extent.ascent + extent.descent);
       some = true;
     };
@@ -216,7 +217,7 @@ class ParagraphLayouter {
     if (!ON_BASELINE.has(this.paragraph.verticalAlign ?? 'auto')) descent = Math.max(0, highest - ascent);
     const { lineSpacing, ...others } = this.paragraph, isLess = lineSpacing && 'multiple' in lineSpacing && lineSpacing.multiple < 1;
     const rules = isLess && first && this.paragraph.compatibility?.fullFirstLine ? others : this.paragraph;
-    return { ...lineBox({ ascent, descent }, rules, Math.min(upper + lower, ascent + descent)),
+    return { ...lineBox({ ascent, descent }, rules, this.mode === 'word' ? tallest : { ascent: Math.min(upper, ascent), descent: Math.min(lower, descent) }),
       content: { ascent, descent } };
   }
 

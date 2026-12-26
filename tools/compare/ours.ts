@@ -17,20 +17,32 @@ import { type OpenedDocument, pagesOf } from '../documents.ts';
 import { canvas, decodeImage, fonts, fontsOf, newCanvas, paintOptions } from '../environment.ts';
 import type { Pixels } from './pictures.ts';
 import { asInLibreOffice } from './as-in-libreoffice.ts';
+import { labHyphens } from '../fonts/hyphens.ts';
+import { againstWord } from './reference.ts';
+import { heldAt, withPresent } from './moment.ts';
 
 // A page is painted with the fonts it was laid out with, which know what its document says about them.
 const ofPages = new WeakMap<Page, Fonts>();
 export const fontsOfPage = (page: Page | undefined): Fonts => (page && ofPages.get(page)) ?? fonts;
 
+// LibreOffice had no dictionaries in the lab, and so has divided no words.
+let hyphens: ReturnType<typeof labHyphens> | undefined;
+
 interface LayOutOptions extends Pick<PageEnvironment, 'fileName' | 'now'> {
-  readonly likeLibreOffice?: boolean;      // with its rows and columns, which it prints in another size than Excel does
+  readonly likeLibreOffice?: boolean;      // with its rows and columns, which it prints in another size than Excel does, and all that is of today as of `now`
+  readonly random?: number;                // what random numbers are then
   readonly tagged?: boolean;               // the pages say what is on them, for a PDF
 }
 const READERS = { word: accessPage, slides: accessSlide, sheets: undefined };
 
 // Not more than so many pages. Some show the file's name, and LibreOffice was given all files by the same one.
-export async function layOut(opened: OpenedDocument, most: number, { likeLibreOffice, tagged, ...more }: LayOutOptions = {}): Promise<Page[]> {
-  const pages: Page[] = [], own = fontsOf(opened.document), environment = { fonts: own, fileName: `doc.${opened.format}`, ...more };
+export async function layOut(opened: OpenedDocument, most: number, options: LayOutOptions = {}): Promise<Page[]> {
+  const { likeLibreOffice, now, random = 0.1 } = options;
+  return likeLibreOffice && now ? heldAt({ now, random }, async () => laidOut(await withPresent(opened), most, options)) : laidOut(opened, most, options);
+}
+
+async function laidOut(opened: OpenedDocument, most: number, { likeLibreOffice, tagged, random: _, ...more }: LayOutOptions): Promise<Page[]> {
+  const pages: Page[] = [], own = fontsOf(opened.document), environment = { fonts: own, fileName: `doc.${opened.format}`, ...(againstWord() && { hyphenate: (hyphens ??= labHyphens()) }), ...more };
   const like = likeLibreOffice && opened.app === 'sheets', paper = like ? SCREEN : undefined;
   if (like) opened = { ...opened, document: asInLibreOffice(opened.document as Workbook, own, opened.format) };
   for (const page of await pagesOf(opened, { ...environment, paper, access: tagged ? READERS[opened.app] : undefined } as PageEnvironment)) {

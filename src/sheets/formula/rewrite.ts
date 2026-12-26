@@ -1,7 +1,7 @@
 // Formulas written anew for another place: copied to another cell, or in R1C1 and back.
 import { MAX_COLUMNS, MAX_ROWS } from '../grid.ts';
 import { areaName, parseArea, prefixName, r1c1Name, scanPrefix, scanR1C1, type Area, type Place } from '../refs.ts';
-import { tokenize } from './tokens.ts';
+import { rewrite, tokenize } from './tokens.ts';
 
 // A formula ready to be copied: gives what it says so many rows and columns further. What has a $ stays, and a place
 // that would leave the sheet is #REF!, or comes in again on the other side if it `wraps`: so it is in names, conditional
@@ -43,6 +43,10 @@ function copiedArea(area: Area, rows: number, columns: number, wraps: boolean): 
   if (!isInside(from) || (to && !isInside(to))) return `${area.sheet ? prefixName(area.sheet) : ''}#REF!`;
   return areaName({ ...area, from, ...(to && { to }) });
 }
+
+// A place without a sheet in the formula of a name is on the sheet that the name is used in. Excel writes it as '!$A$1'.
+export const inName = (formula: string): string =>
+  rewrite(formula, ({ type, text }) => (type === 'area' && !text.includes('!') ? `!${text}` : text));
 
 interface Origin { readonly row: number; readonly column: number }
 

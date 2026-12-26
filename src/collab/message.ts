@@ -17,10 +17,10 @@ export function pack(head: object, blobs: Blobs = {}): Uint8Array {
   return joined([length, words, ...named.flatMap(([, parts]) => parts)]);
 }
 
-// Throws if it is damaged. What the words say is for the receiver to look at: they may come from anybody.
-export function unpack(message: Uint8Array): Message {
+// Throws if it is damaged, or has too many words. What they say is for the receiver to look at: they may come from anybody.
+export function unpack(message: Uint8Array, longest = Infinity): Message {
   const length = new DataView(message.buffer, message.byteOffset, message.length).getUint32(0);
-  if (length > message.length - 4) throw new TypeError('This is no message, or not all of it');
+  if (length > Math.min(message.length - 4, longest)) throw new TypeError('This is no message, or not all of it, or too much');
   const head: unknown = JSON.parse(new TextDecoder().decode(message.subarray(4, 4 + length)));
   if (!isPlainObject(head)) throw new TypeError('This message says nothing');
   const { sizes = [] } = head as { readonly sizes?: unknown }, blobs = new Map<unknown, Uint8Array[]>();

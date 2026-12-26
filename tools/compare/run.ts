@@ -12,7 +12,8 @@
 //
 // More than a few documents wait for one of the places for long jobs on the server by themselves. What LibreOffice has not
 // rendered yet of a sample is rendered first. Runs of a sample are kept in ~/tenoffice/compare/<app>/, with a contact
-// sheet of the worst, and compared with the one before.
+// sheet of the worst, and compared with the one before. Documents that say the time or something at random have no part in the
+// score (moment.ts).
 import { basename, join } from 'node:path';
 import { parseArgs } from 'node:util';
 import type { CorpusDocument } from '../corpus/index.ts';

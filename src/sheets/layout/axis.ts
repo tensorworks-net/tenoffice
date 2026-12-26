@@ -126,13 +126,19 @@ export class Axis {
   }
 }
 
+// Points. A file can say that a column is 1e300 wide: whatever comes after it would then begin at the same place, and a page have
+// all of it.
+const LARGEST = 100_000;
+const sizeOf = (said: number): number => Math.min(LARGEST, Math.max(0, said)) || 0;
+
 // The stretches come in order and apart from each other. Lines between them are of the `usual` size.
 export function axisOf(count: number, usual: number, stretches: Iterable<readonly [at: number, count: number, size: number]> = []): Axis {
   const from: number[] = [], size: number[] = [];
   const add = (at: number, value: number): void => {
-    if (size.at(-1) === value) return;
+    const known = sizeOf(value);
+    if (size.at(-1) === known) return;
     from.push(at);
-    size.push(value);
+    size.push(known);
   };
   let next = 0;
   for (const [at, length, value] of stretches) {

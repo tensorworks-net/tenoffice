@@ -62,8 +62,19 @@ export class DrawingWriter {
     if (!anchor && plain.type === 'object') return this.#object(plain, out);
     const beside = this.#newer.beside(drawing, this.#looks);
     if (!anchor && plain.type === 'picture' && !plain.geometry && this.#mediumOf(plain.image)) this.#inline(plain, plain.image, out, beside);
-    else this.#shape(plain, { anchor: anchor ?? 'inline', margin, beside }, writer);
+    else if (anchor) this.#shape(plain, { anchor, margin, beside }, writer);
+    else this.#inField(plain, { margin, beside }, writer);
   };
+
+  // As Word does it: a shape in the line is the result of a field, with a picture of nothing after it that keeps its room.
+  #inField(drawing: Drawing, placed: Placed, writer: TextWriter): void {
+    const { out } = writer, { width, height } = turnedBox(drawing.frame ?? { x: 0, y: 0, width: 0, height: 0 });
+    out.add('{\\field\\fldlock{\\*\\fldinst{ SHAPE  \\\\* MERGEFORMAT }}{\\fldrslt{');
+    this.#shape(drawing, { ...placed, anchor: 'inline' }, writer);
+    out.add(`{\\pict{\\*\\picprop\\defshp\\shplid${this.#next++}`);
+    this.#write({ shapeType: 75, fPseudoInline: true, fLockPosition: true, fLockRotation: true }, undefined, out);
+    out.add(`}\\picscalex100\\picscaley100\\picwgoal${twips(width)}\\pichgoal${twips(height)}\\wmetafile8 ${NO_PICTURE}}}}}`);
+  }
 
   // ---- pictures ----
 
@@ -291,6 +302,7 @@ function packageStorage(program: string, data: Uint8Array): Uint8Array {
 
 // ---- where it is ----
 
+const NO_PICTURE = '010009000003' + '0c000000' + '0000' + '03000000' + '0000' + '030000000000'; // a metafile that only ends
 const INLINE = '\\shpbxcolumn\\shpbypara\\shpwr3\\shpwrk0\\shpfblwtxt0\\shpz0';
 const FROM_X: Readonly<Partial<Record<AnchorPosition['relativeTo'], string>>> = { margin: 'shpbxmargin', page: 'shpbxpage', column: 'shpbxcolumn' };
 const FROM_Y: Readonly<Partial<Record<AnchorPosition['relativeTo'], string>>> = { margin: 'shpbymargin', page: 'shpbypage', paragraph: 'shpbypara' };

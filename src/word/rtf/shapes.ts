@@ -7,6 +7,7 @@ import type { Drawing, ObjectFrame } from '../../core/drawing/model.ts';
 import { artArray, kindOf, readColor, readDrawings, readLook, type ArtHost, type ArtProps, type ArtRect, type ArtShape } from '../../core/ole/art/index.ts';
 import { bytes } from '../../core/ole/records.ts';
 import { anchorOf, marginOf } from '../doc/drawings.ts';
+import { newPrimitive, placeDrawn, ROUNDED, type Color, type Primitive } from '../doc/drawn.ts';
 import type { InlineDrawing } from '../model.ts';
 import type { Mutable } from './codec.ts';
 import { capture, captureData, type Destination } from './destination.ts';
@@ -171,8 +172,9 @@ export function shapeGroup(reader: Reader, isGroup: boolean): Destination {
       reader.shape = outer;
       if (outer?.children) outer.children.push(shape);
       else if (!outer) {
-        const drawing = placeShape(shape, reader);
-        if (drawing) story.embed(drawing, at);
+        const drawing = placeShape(shape, reader), field = reader.group.shapeField;
+        if (drawing) story.embed(field ? { type: 'drawing', drawing: drawing.drawing } as InlineDrawing : drawing, at);
+        if (field && drawing) field.isFilled = true;
       }
     },
   };
@@ -260,32 +262,9 @@ export function background(reader: Reader): Destination {
 // ---- drawing objects of Word 6 ----
 
 const PRIMITIVES = { dpline: 20, dprect: 1, dptxbx: 202, dpellipse: 3, dparc: 19, dppolyline: 0, dpgroup: 0, dpcallout: 0 } as const;
-const ROUNDED = 2, POLYLINE = 0;
 const DASHES: Readonly<Record<string, number>> = { dplinesolid: 0, dplinedash: 6, dplinedot: 2, dplinedado: 8, dplinedadodo: 10 };
 const FLOWS: Readonly<Record<string, number>> = { dptxtbrl: 1, dptxbtlr: 2, dptxlrtbv: 4, dptxtbrlv: 5 };
-const CLEAR = 0, SOLID = 1, TRIANGLE = 1;
-// How dark each pattern is, as far as there are only two colors to mix.
-const PATTERNS = [0, 1, 0.05, 0.1, 0.2, 0.25, 0.3, 0.4, 0.5, 0.6, 0.7, 0.75, 0.8, 0.9, 0.5, 0.5, 0.5, 0.5, 0.75, 0.75, 0.25, 0.25, 0.25, 0.25, 0.44, 0.44];
-
-interface Primitive {
-  type: number;
-  x: number; y: number; width: number; height: number;
-  readonly line: [number, number, number];
-  readonly fore: [number, number, number];
-  readonly back: [number, number, number];
-  pattern: number;
-  readonly points: [number, number][];
-  isClosed: boolean;
-  isFilled: boolean;
-  arcFlips: { h: boolean; v: boolean };
-  props: Mutable<ArtProps>;
-  text?: RichText;
-  children?: Primitive[];
-}
-const newPrimitive = (type: number): Primitive => ({
-  type, x: 0, y: 0, width: 0, height: 0, line: [0, 0, 0], fore: [0, 0, 0], back: [255, 255, 255], pattern: SOLID, points: [], isClosed: false, isFilled: false, arcFlips: { h: false, v: false }, props: {},
-});
-
+const TRIANGLE = 1;
 export function drawingObject(reader: Reader): Destination {
   const { story } = reader.group, at = reader.look, top: Primitive[] = [], open: Primitive[] = [];
   let now: Primitive | undefined, across = 2, down = 2, z = 0, isLocked = false;
@@ -294,8 +273,8 @@ export function drawingObject(reader: Reader): Destination {
     (open.at(-1)?.children ?? top).push(now);
     if (isGroup && open.length < DEEPEST) open.push(now);
   };
-  const channel = (color: [number, number, number], letter: string, value: number): void => { color['rgb'.indexOf(letter)] = value & 255; };
-  const gray = (color: [number, number, number], value: number): void => { color.fill(Math.round(255 * (1 - Math.min(200, value) / 200))); };
+  const channel = (color: Color, letter: string, value: number): void => { color['rgb'.indexOf(letter)] = value & 255; };
+  const gray = (color: Color, value: number): void => { color.fill(Math.round(255 * (1 - Math.min(200, value) / 200))); };
   return {
     word(name, value = 0) {
       if (Object.hasOwn(PRIMITIVES, name)) begin(PRIMITIVES[name as keyof typeof PRIMITIVES], name === 'dpgroup' || name === 'dpcallout');
@@ -318,22 +297,14 @@ export function drawingObject(reader: Reader): Destination {
     close() {
       const shape = top[0];
       if (!shape) return;
-      const texts = new Map<ArtShape, RichText>(), art = primitiveToArt(shape, texts);
-      const [drawing] = readDrawings({ shapes: [art], connections: [] }, {
-        ...hostOf(reader), box: () => ({ x: shape.x / 20, y: shape.y / 20, width: shape.width / 20, height: shape.height / 20 }),
-        finish: (made, from) => (texts.has(from) && made.type === 'shape' ? { ...made, text: texts.get(from)! } : made),
-      });
-      if (!drawing) return;
-      // Text goes around a text box and not around lines and the like, which may be below it.
-      const inFront = z < 0x2000 ? 0x4000 : 0, wrap = 3, bits = (across << 1) | (down << 3) | (wrap << 5) | inFront | (isLocked ? 0x8000 : 0);
-      const frame = drawing.frame!, placed = { ...drawing, frame: { ...frame, x: 0, y: 0 } } as Drawing;
-      story.embed({ type: 'drawing', drawing: placed, anchor: anchorOf({}, bits, frame.x, frame.y, z) } as InlineDrawing, at);
+      const drawing = placeDrawn(shape, { across, down, z, isLocked }, hostOf(reader));
+      if (drawing) story.embed(drawing, at);
     },
   };
 }
 
-type Channel = (color: [number, number, number], letter: string, value: number) => void;
-function primitive(now: Primitive, name: string, value: number, channel: Channel, gray: (color: [number, number, number], value: number) => void): boolean {
+type Channel = (color: Color, letter: string, value: number) => void;
+function primitive(now: Primitive, name: string, value: number, channel: Channel, gray: (color: Color, value: number) => void): boolean {
   const color = /^dp(line|fillfg|fillbg)c(?:o([rgb])|([rgb]))$/.exec(name), of = { line: now.line, fillfg: now.fore, fillbg: now.back };
   if (color) {
     channel(of[color[1] as 'line'], color[2] ?? color[3]!, value);
@@ -375,38 +346,4 @@ function primitive(now: Primitive, name: string, value: number, channel: Channel
     }
   }
   return true;
-}
-
-const colorNumber = ([red, green, blue]: readonly [number, number, number]): number => red | (green << 8) | (blue << 16);
-
-function primitiveToArt(from: Primitive, texts: Map<ArtShape, RichText>): ArtShape {
-  const { x, y, width, height, line, fore, back, pattern, points, children, text } = from, flags = new Set<'flipH' | 'flipV'>();
-  const dark = PATTERNS[pattern] ?? 0, mixed = fore.map((value, i) => Math.round(value * dark + back[i]! * (1 - dark))) as [number, number, number];
-  const props: Mutable<ArtProps> = { ...from.props, lineColor: colorNumber(line) };
-  if (from.type === PRIMITIVES.dpline) {
-    props.fFilled = false;
-    const [[x1, y1] = [0, 0], [x2, y2] = [width, height]] = points;
-    if (x2 < x1) flags.add('flipH');
-    if (y2 < y1) flags.add('flipV');
-  } else {
-    props.fFilled = from.isFilled && pattern !== CLEAR || pattern > SOLID;
-    props.fillColor = colorNumber(mixed);
-  }
-  if (from.type === PRIMITIVES.dparc) {
-    if (from.arcFlips.h) flags.add('flipH');
-    if (from.arcFlips.v) flags.add('flipV');
-  }
-  if (from.type === POLYLINE && points.length > 1) {
-    Object.assign(props, {
-      geoLeft: 0, geoTop: 0, geoRight: Math.max(1, width), geoBottom: Math.max(1, height), pVertices: artArray(8, points.map((point) => bytes('i4', ...point))),
-      pSegmentInfo: artArray(2, [0x4000, points.length - 1, ...(from.isClosed ? [0x6001] : []), 0x8000].map((segment) => bytes('u2', segment))), ...(!from.isClosed && { fFilled: false }),
-    });
-  }
-  if (text) props.lTxid = 0;
-  const shape: ArtShape = {
-    id: 0, type: from.type, flags, props, host: [], at: 0, childAnchor: { left: x, top: y, right: x + width, bottom: y + height },
-    ...(children && { children: children.map((child) => primitiveToArt(child, texts)), inner: { left: 0, top: 0, right: width, bottom: height } }),
-  };
-  if (text) texts.set(shape, text);
-  return shape;
 }

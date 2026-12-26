@@ -16,10 +16,10 @@ import { NONE } from './flow.ts';
 import { otherSpaces, StyleSpaces, type OtherSpaces, type Spaces } from './spacing.ts';
 import { integer } from './values.ts';
 
-export type DrawingReaders = typeof import('./read-drawings.ts') & Pick<DrawingReader, 'charts'>;
+export type DrawingReaders = Partial<typeof import('./read-drawings.ts') & typeof import('./read-vml.ts')> & Pick<DrawingReader, 'charts'>;
 
 export interface ReadContext extends DrawingReader {
-  readonly drawings?: DrawingReaders;       // if there are any
+  readonly drawings?: DrawingReaders;       // if there are any, for the kinds that there are
   // The same object for equal properties, so that what is worked out for them is worked out once.
   readonly shared: <P extends object>(props: P) => P;
   // What an element of properties says, read once however many say the same: in most files these are few.

@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { layoutParagraph, type LayoutParagraph } from '../src/core/text/layout.ts';
 import { isZip, readZip } from '../src/core/package/zip.ts';
-import { type Hyphenate, hyphenation } from '../src/core/text/hyphenation.ts';
+import type { Hyphenate } from '../src/core/text/hyphenation.ts';
 import { isParagraph } from '../src/core/text/text.ts';
 import { docx } from '../src/word/docx/index.ts';
 import { layoutDocument } from '../src/word/layout/index.ts';
@@ -19,18 +19,14 @@ import type { ParagraphFragment } from '../src/word/layout/types.ts';
 import { LAB } from '../tools/corpus/source.ts';
 import { corpus } from '../tools/documents.ts';
 import { fonts } from '../tools/environment.ts';
-import { PATTERNS, patternsIn } from '../tools/fonts/hyphens.ts';
+import { labHyphens } from '../tools/fonts/hyphens.ts';
 import { index } from '../tools/lab-fonts.ts';
 
 const { values, positionals: [wanted = ''] } = parseArgs({ allowPositionals: true,
   options: { sample: { type: 'string' }, show: { type: 'string' }, squeeze: { type: 'string' }, seconds: { type: 'string' },
     again: { type: 'boolean' }, hyphens: { type: 'boolean' }, lines: { type: 'boolean' } } });
 // As the application gets them from tools/fonts/pack.ts.
-function patterns(): Hyphenate {
-  const { files, languages } = patternsIn(join(LAB, 'cache/font-pack', PATTERNS.name));
-  return hyphenation(Object.fromEntries(Object.entries(languages).map(([language, file]) => [language, () => ({ patterns: files.get(file)!.toString('utf8') })])));
-}
-const hyphenate = values.hyphens ? patterns() : undefined;
+const hyphenate = values.hyphens ? labHyphens() : undefined;
 const same = new Set([...Object.keys(index.families),
   ...Object.entries(index.aliases).filter(([, { kind }]) => kind === 'metric').map(([name]) => name)].map((name) =>
   name.toLowerCase()));

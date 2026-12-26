@@ -220,6 +220,12 @@ test('comments, with who answers whom', () => {
   expect(partOf(document, '/word/commentsExtended.xml')).toMatch(/w15:paraId="10000001" w15:done="1".*w15:paraId="10001001" w15:paraIdParent="10000001" w15:done="0"/);
 });
 
+test('comments whose text is gone are not written, but answers without a place of their own are', () => {
+  const said = (id: string, parent?: string) => ({ author: id, content: { blocks: [paragraph(id)] }, ...(parent && { parent }) }), comments = { a: said('a'), b: said('b', 'a'), c: said('c'), d: said('d', 'c') };
+  const document = createDocument({ blocks: [paragraph([embedded({ type: 'commentStart', id: 'a' } as WordEmbed), run('x'), embedded({ type: 'commentEnd', id: 'a' } as WordEmbed)])] }, { comments });
+  expect([...partOf(document, '/word/comments.xml').matchAll(/w:author="(.)"/g)].map(([, author]) => author)).toEqual(['a', 'b']);
+});
+
 test('text with a direction set by hand', () => {
   const said = (inner: string): string => plainText(documentOf(p(`<w:dir w:val="rtl">${inner}</w:dir>`)).body);
   expect(said(r('a'))).toBe('\u202ba\u202c');

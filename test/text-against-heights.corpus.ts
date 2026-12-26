@@ -12,14 +12,14 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { isCfb, readCfb, readStream } from '../src/core/package/cfb.ts';
-import { type Hyphenate, hyphenation } from '../src/core/text/hyphenation.ts';
+import type { Hyphenate } from '../src/core/text/hyphenation.ts';
 import type { LayoutParagraph, ParagraphLayout } from '../src/core/text/layout.ts';
 import { layoutDocument } from '../src/word/layout/index.ts';
 import type { WordDocument } from '../src/word/model.ts';
 import { LAB } from '../tools/corpus/source.ts';
 import { corpus, readDocument } from '../tools/documents.ts';
 import { fonts } from '../tools/environment.ts';
-import { PATTERNS, patternsIn } from '../tools/fonts/hyphens.ts';
+import { labHyphens } from '../tools/fonts/hyphens.ts';
 import { index } from '../tools/lab-fonts.ts';
 
 const { values, positionals: [wanted = ''] } = parseArgs({ allowPositionals: true, options: {
@@ -94,10 +94,6 @@ async function find(): Promise<void> {
 // ---- beside ours ----
 
 const same = new Set([...Object.keys(index.families), ...Object.entries(index.aliases).filter(([, { kind }]) => kind === 'metric').map(([name]) => name)].map((name) => name.toLowerCase()));
-function patterns(): Hyphenate {
-  const { files, languages } = patternsIn(join(LAB, 'cache/font-pack', PATTERNS.name));
-  return hyphenation(Object.fromEntries(Object.entries(languages).map(([language, file]) => [language, () => ({ patterns: files.get(file)!.toString('utf8') })])));
-}
 const textOf = ({ inlines }: LayoutParagraph): string => inlines.map((inline) => ('text' in inline ? inline.text : ' ')).join('');
 
 type Ours = ReadonlyMap<string, { readonly layout: ParagraphLayout; readonly width: number }[]>;
@@ -123,7 +119,7 @@ interface Tally { count: number; right: number; more: number; fewer: number }
 
 async function compare(): Promise<void> {
   if (!existsSync(list)) throw new Error('First ./dev long node test/text-against-heights.corpus.ts --find');
-  const hyphenate = values.divide === 'no' ? undefined : patterns(), tally = new Map<string, Tally>(), high = new Map<string, number>();
+  const hyphenate = values.divide === 'no' ? undefined : labHyphens(), tally = new Map<string, Tally>(), high = new Map<string, number>();
   const add = (kind: string, difference: number): void => {
     const one = tally.get(kind) ?? { count: 0, right: 0, more: 0, fewer: 0 };
     tally.set(kind, one);

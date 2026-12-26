@@ -316,7 +316,7 @@ class Flow {
       ...(joinsAbove && { joinsAbove, gapAbove: gap }), ...(joinsBelow && ended && !stop && { joinsBelow }),
     };
     this.#y = bottom;
-    this.#above = { after: format.after, lines: nothing ? 0 : addedBelow(last, format), paragraph: format };
+    this.#above = { after: format.after, lines: nothing ? 0 : last.added ?? 0, paragraph: format };
     if (ended) return { fragment, ...(stop && breaks && { stop }) };
     return { fragment, next: { block: index, offset: lines[count]!.start }, stop: stop ?? 'full' };
   }
@@ -337,7 +337,7 @@ class Flow {
     const after = (alike && before.props.contextualSpacing) || (items && before.automaticAfter) ? 0 : this.#above.after;
     const own = (alike && format.props.contextualSpacing) || (items && format.automaticBefore) ? 0 : format.before;
     if (context.olderSpacing.linesAbove) {
-      const added = Math.max(lines, isEnlarged(format) ? addedBelow(line(), format) : 0);
+      const added = Math.max(lines, line().added ?? 0);
       return (context.addsSpacing ? after + own + added : Math.max(after, own, added)) - lines;
     }
     return context.addsSpacing ? after + own : Math.max(after, own);
@@ -370,12 +370,14 @@ class Flow {
 
   // How many lines go in, up to which one, and what else ends them here. A line with nothing but a page break needs no
   // room, nor does the mark of a section break right after a table: no page is made for them.
+  // What a multiple of the line height adds below the last line on a page need not go in.
   #fit(index: number, format: ParagraphFormat, { layout: { lines }, first, origin }: Lines, continued: boolean, textTop: number,
     below: number): { count: number; stop?: Stop } {
-    const { notes, height, breaks } = this.#room, marks: number[] = [];
+    const { notes, height, breaks, context } = this.#room, marks: number[] = [];
     let count = first;
     for (; count < lines.length; count++) {
-      const line = lines[count]!, bottom = textTop + line.top - origin + line.height + (count === lines.length - 1 ? below : 0);
+      const line = lines[count]!, ended = count === lines.length - 1 ? below : 0;
+      const bottom = textTop + line.top - origin + line.height + (ended || (context.linesHang && !this.#room.isCell ? -(line.added ?? 0) : 0));
       marks.push(notes?.count ?? 0);
       const ending = breaks && breaksHere(line), afterTable = lines.length === 1 && this.#blocks.at(-1)?.type === 'table'
         && format.props.section !== undefined;
@@ -384,7 +386,7 @@ class Flow {
       if (notes && !notes.take(this.#notesOn(index, format, line), bottom, forced)) break;
       if (ending) return { count: count + 1, stop: line.ends as Stop };
     }
-    if (this.#room.context.keepsWordsOnPage && count < lines.length) while (count > first && isDivided(lines[count - 1]!)) count--;
+    if (context.keepsWordsOnPage && count < lines.length) while (count > first && isDivided(lines[count - 1]!)) count--;
     const kept = breakableAt(format, lines.length, first, count, continued, this.#occupied);
     if (kept < count) notes?.back(marks[kept - first]!);
     return { count: kept };
@@ -593,10 +595,6 @@ const lineOf = ({ lines }: ParagraphLayout, offset: number): Line => lines.find(
 // An outline and nothing else, as around text, covers nothing.
 const isHollow = (drawing: Drawing): boolean => drawing.type === 'shape' && drawing.fill?.type === 'none' && !drawing.text;
 
-// The room that a multiple of the line height adds to a line, all of it below the text.
-const isEnlarged = ({ props: { lineSpacing } }: ParagraphFormat): boolean => lineSpacing !== undefined && 'multiple' in lineSpacing && lineSpacing.multiple > 1;
-const addedBelow = ({ height, fragments }: Line, format: ParagraphFormat): number =>
-  (isEnlarged(format) && fragments.length ? Math.max(0, height - Math.max(...fragments.map((fragment) => fragment.y + fragment.height))) : 0);
 const DROP_CAP_SLACK = 2;
 const NARROW = 36; // beside a table that leaves less than this there is no text
 

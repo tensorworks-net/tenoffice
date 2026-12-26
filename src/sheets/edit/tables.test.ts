@@ -143,7 +143,7 @@ describe('changing a table', () => {
 
 describe('names', () => {
   const base = workbook(
-    [sheet('S', { A1: 'North', B1: 'South East', A2: 1, B2: 2, C1: '=Rate*2+T!Rate' }), sheet('T', { A1: '=Rate' })],
+    [sheet('S', { A1: 'North', B1: 'South East', A2: 1, B2: 2, C1: '=Rate*2+T!Rate' }), sheet('T', { A1: '=Rate', B1: '=[0]!Rate' })],
     { names: [{ name: 'Rate', formula: 'S!$A$2' }, { name: 'rate', sheet: 'T', formula: 'T!$A$9' }] },
   );
 
@@ -163,8 +163,8 @@ describe('names', () => {
     const renamed = after(base, changeName(base, at('A1'), 0, { name: 'Tax', comment: 'x' }));
     expect(renamed.names[0]).toEqual({ name: 'Tax', formula: 'S!$A$2', comment: 'x' });
     expect(cellsOf(renamed.sheets[0]!)['C1']).toBe('=Tax*2+T!Rate');
-    expect(cellsOf(renamed.sheets[1]!)['A1']).toBe('=Rate');
-    expect(cellsOf(after(base, changeName(base, at('A1'), 1, { name: 'Own' })).sheets[1]!)['A1']).toBe('=Own');
+    expect(cellsOf(renamed.sheets[1]!)).toMatchObject({ A1: '=Rate', B1: '=[0]!Tax' });
+    expect(cellsOf(after(base, changeName(base, at('A1'), 1, { name: 'Own' })).sheets[1]!)).toMatchObject({ A1: '=Own', B1: '=[0]!Rate' });
   });
   test('from the edges of a list, and gone', () => {
     expect(after(base, namesFromEdges(base, at('A1:B2'), { top: true })).names.slice(2)).toEqual([

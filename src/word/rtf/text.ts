@@ -189,6 +189,7 @@ export function newStory(reader: Reader, done: (content: RichText) => void, opti
   if (story.depth > MOST_TEXTS) { reader.scanner.skipGroup(); return {}; }
   reader.group.story = story;
   reader.group.link = undefined;
+  reader.group.shapeField = undefined;
   // But for a piece, which is within a line.
   if (!options.piece) {
     reader.setCharacter({});

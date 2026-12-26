@@ -7,7 +7,7 @@ import type { Hyperlink } from '../../core/text/properties.ts';
 import { isParagraph, type Embed, type Inline, type RichText } from '../../core/text/text.ts';
 import { sliceText } from '../../core/text/delta.ts';
 import { instructionOf, labelOf } from '../fields/code.ts';
-import type { FieldStart, FormField, Ruby } from '../model.ts';
+import type { FieldStart, FormField, InlineDrawing, Ruby } from '../model.ts';
 import type { RawCharacter } from './character.ts';
 import type { Mutable } from './codec.ts';
 import { capture, captureData, type Destination } from './destination.ts';
@@ -20,7 +20,7 @@ export interface Field {
   isLocked: boolean;
   form?: FormField;
   data?: string;
-  kind?: 'field' | 'link' | 'done';        // done: its result is not needed
+  kind?: 'field' | 'link' | 'shape' | 'done'; // done: its result is not needed
   link?: Hyperlink;
   props?: RawCharacter;                    // of its code
   label?: readonly Inline[];               // what a button shows
@@ -54,6 +54,12 @@ export function fieldCode(reader: Reader): Destination {
   return newStory(reader, (code) => {
     const props = propsOf(code) ?? at, { instruction, code: more } = instructionOf(code, props), here = link ? { ...props, link } : props;
     field.props = here;
+    if (/^SHAPE\b/i.test(instruction)) {
+      const shape = shapeOf(code);
+      if (shape) story.embed(shape, here);
+      field.kind = shape ? 'done' : 'shape';
+      return;
+    }
     if (!more || /^EQ\b/i.test(instruction)) {
       const symbol = symbolOf(instruction, reader), target = symbol ? undefined : linkOf(instruction), ruby = symbol || target ? undefined : rubyOf(code);
       if (symbol) story.text(symbol.text, { ...here, ...symbol.props, ...(symbol.props.font && { font: { ...here.font, ...symbol.props.font } }) });
@@ -79,6 +85,7 @@ export function fieldResult(reader: Reader): Destination | null {
   const field = reader.fieldIn;
   if (field?.kind === 'done') return null;
   if (field?.link) reader.group.link = field.link;
+  if (field?.kind === 'shape') reader.group.shapeField = { isFilled: false };
   reader.fieldIn = undefined;
   return { ...body(reader), close: () => { reader.fieldIn = field; } };
 }
@@ -87,6 +94,13 @@ export const fieldData = (reader: Reader): Destination => captureData((data) => 
 
 // How the code is formatted, where it says something first.
 const propsOf = ({ blocks }: RichText): RawCharacter | undefined => (blocks.flatMap((block) => (isParagraph(block) ? block.content : [])) as readonly Inline[]).find(({ text }) => text?.trim())?.props;
+
+// The field SHAPE is there only to hold a shape in the line, which stands in its code or in its result. The picture after it
+// keeps its room, or shows it in programs that do not know shapes.
+function shapeOf({ blocks }: RichText): InlineDrawing | undefined {
+  const drawing = blocks.flatMap((block) => (isParagraph(block) ? block.content : [])).find(({ embed }) => embed?.type === 'drawing')?.embed as InlineDrawing | undefined;
+  return drawing && ({ type: 'drawing', drawing: drawing.drawing } as InlineDrawing);
+}
 
 // ---- arguments ----
 

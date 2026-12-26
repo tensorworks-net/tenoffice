@@ -88,8 +88,9 @@ function renamed({ names, ...workbook }: Workbook, old: DefinedName, to: string)
   return rewriteFormulas({ ...workbook, names }, (formula, at) => rewrite(formula, ({ type, text }) => {
     if (type !== 'name') return text;
     const prefix = scanPrefix(text, 0), start = prefix?.end ?? 0, called = prefix?.sheet.sheet;
-    if (!sameName(text.slice(start), old.name) || prefix?.sheet.book !== undefined) return text;
-    const seenFrom = called === undefined ? at.sheet : workbook.sheets.findIndex((sheet) => sameName(sheet.name, called));
+    const book = prefix?.sheet.book, isGlobal = book === '0' && called === undefined; // '[0]!' is in front of the workbook's names
+    if (!sameName(text.slice(start), old.name) || (book !== undefined && book !== '0')) return text;
+    const seenFrom = isGlobal ? undefined : called === undefined ? at.sheet : workbook.sheets.findIndex((sheet) => sameName(sheet.name, called));
     const isMeant = own < 0 ? !hides(seenFrom) : seenFrom === own;
     return isMeant ? text.slice(0, start) + to : text;
   }));

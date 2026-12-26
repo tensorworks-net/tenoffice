@@ -75,6 +75,11 @@ test('formulas', async () => {
   expect(formulas.map((_, i) => grid.cell(i, 5)?.formula)).toEqual(formulas);
 });
 
+test('a name that means the sheet it is used in', async () => {
+  const names = [{ name: 'here', formula: 'SUM(!$A$1:$B$2)+One!$A$1' }];
+  expect((await again(book(() => {}, {}, { names }))).names).toMatchObject(names);
+});
+
 test('names that have become cells since, and names that nobody defined', async () => {
   const {
     names,
@@ -223,8 +228,10 @@ test('a drawing stays where it is in rows whose height nobody says', async () =>
   for (const size of [10, 11, 14]) {
     const { sheets: [sheet] } = await again(book(() => {}, { drawings: [{ anchor, drawing }] }, { styles: { Normal: { format: { font: { size } } } } }));
     const { from, to } = sheet!.drawings![0]!.anchor as typeof anchor;
-    expect([from.dy, to.dy].map((dy) => Math.round(dy * 10) / 10)).toEqual([8.8, 10.5]);
-    expect([from.dx, to.dx].map(Math.round)).toEqual([6, 12]);
+    for (const [now, before] of [[from, anchor.from], [to, anchor.to]] as const) {
+      expect(now.dx).toBeCloseTo(before.dx, 0);
+      expect(now.dy).toBeCloseTo(before.dy, 0);
+    }
   }
 });
 

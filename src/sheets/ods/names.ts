@@ -5,6 +5,7 @@ import { parseKept } from '../../core/odf/kept.ts';
 import { child, elements, serialize, xml, type XmlElement } from '../../core/package/xml.ts';
 import type { DefinedName, Sheet } from '../model.ts';
 import { columnName, sameName } from '../refs.ts';
+import { inName } from '../formula/rewrite.ts';
 import type { Books } from './books.ts';
 import { originOf } from './conditions.ts';
 import { movedFormula, toOpenFormula, type FormulaPlace } from './formulas.ts';
@@ -21,7 +22,7 @@ export function readNames(parent: XmlElement | undefined, books: Books, sheet?: 
     const home = parseAddress(baseCell)?.sheet ?? sheet?.name, usable = attributes['table:range-usable-as'];
     // Places are said as the base cell sees them; ours is always the first cell
     const formula = element.name === 'table:named-range' ? toFormula(attributes['table:cell-range-address'])?.replace(/^(?=[$A-Z\d])(?![^!]*!)/i, home === undefined ? '' : `${quoteSheet(home)}!`)
-      : element.name === 'table:named-expression' ? books.formula(attributes['table:expression'] ?? '') : undefined;
+      : element.name === 'table:named-expression' ? inName(books.formula(attributes['table:expression'] ?? '')) : undefined;
     if (formula === undefined) return [];
     const uses = usable && usable !== 'none' && usable !== 'hidden' ? { extra: serialize(xml('table:named-range', { 'table:range-usable-as': usable })) } : {};
     return [{ name, formula: movedFormula(formula, base, FIRST), ...(sheet && { sheet: sheet.id }), ...((attributes['loext:hidden'] === 'true' || usable?.includes('hidden')) && { hidden: true }), ...uses }];

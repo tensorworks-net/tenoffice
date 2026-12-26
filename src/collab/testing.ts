@@ -2,7 +2,6 @@
 import { caret, type TextSelection } from '../core/text/edit/selection.ts';
 import { plainText, richText, type RichText } from '../core/text/text.ts';
 import { pair, type Connection } from './connection.ts';
-import type { Documents } from './documents.ts';
 import { Link, type LinkOptions } from './link.ts';
 import { Room, type RoomOptions } from './room.ts';
 import { joined, type Storage } from './storage.ts';
@@ -10,8 +9,6 @@ import { joined, type Storage } from './storage.ts';
 export interface Page { readonly body: RichText; readonly list: readonly string[] }
 export const START: Page = { body: richText('Hello world'), list: ['a', 'b'] };
 
-export const encode = (page: Page): Uint8Array => new TextEncoder().encode(JSON.stringify(page));
-export const PAGES: Documents<Page, TextSelection> = { open: (bytes) => JSON.parse(new TextDecoder().decode(bytes)) as Page };
 
 // A storage that outlives those who use it. When they are killed, what was about to be written may be there or not, or half.
 export class Disk {
@@ -85,7 +82,7 @@ export class Server {
       const { storage, kill } = this.disk.open();
       this.#kill = kill;
       const room = await Room.open<Page>({
-        ...(PAGES as Documents<Page>), storage, original: () => encode(START), save: encode, every: 5,
+        storage, original: () => START, every: 5,
         refused: (_, refused) => void this.refused.push(...refused.map(({ reason }) => reason)), ...this.#options,
       });
       void room.closed.then(() => { if (this.room === room) this.#opening = this.room = undefined; });
@@ -135,7 +132,7 @@ export class Browser {
     const { storage, kill } = this.disk.open(), own = new Set<Connection>();
     let isGone = false;
     const link = await Link.open<Page, TextSelection>({
-      ...PAGES, storage, every: 5, lost: ({ body }) => void this.lost.push(plainText(body)), ...options,
+      storage, every: 5, lost: ({ body }) => void this.lost.push(plainText(body)), ...options,
       connect: async () => {
         if (this.isOffline || isGone) throw new Error('There is no network');
         const connection = await this.#server.connect(this.#person);

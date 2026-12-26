@@ -2,7 +2,8 @@
 // on by anybody. Each file goes in as it is, for its license is in it, and some of them may only be passed on whole.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { Source } from '../corpus/source.ts';
+import { type Hyphenate, hyphenation } from '../../src/core/text/hyphenation.ts';
+import { LAB, type Source } from '../corpus/source.ts';
 
 const DIRECTORY = 'hyph-utf8/tex/generic/hyph-utf8/patterns/tex';
 export const PATTERNS: Source = { name: 'hyphens', license: 'various', flatten: true, include: [`${DIRECTORY}/hyph-*.tex`],
@@ -32,6 +33,12 @@ export function patternsIn(directory: string): Patterns {
     languages[language] = file;
   }
   return { files, languages, refused };
+}
+
+// The same for scripts in the lab, once `tools/fonts/pack.ts` has fetched them.
+export function labHyphens(): Hyphenate {
+  const { files, languages } = patternsIn(join(LAB, 'cache/font-pack', PATTERNS.name));
+  return hyphenation(Object.fromEntries(Object.entries(languages).map(([language, file]) => [language, () => ({ patterns: files.get(file)!.toString('utf8') })])));
 }
 
 // The comments at the start of a file are a list of entries, of which one is the license; its lines are further to the right.

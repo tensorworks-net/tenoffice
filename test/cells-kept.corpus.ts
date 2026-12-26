@@ -302,11 +302,9 @@ const TRIALS: readonly Trial[] = [
     ]),
     looks: ({ sheets }, { lists }) => ({
       table: sheets[lists]?.tables?.filter(({ name }) => name === 'Kept_table').map(({ range, columns, totals = false, style }) =>
-        ({ range, totals, columns: columns.map(({ name, formula, totalsFunction }) => ({ name, formula, totalsFunction })), style: style?.name, stripes: style?.rowStripes })),
+        ({ range, totals, columns: columns.map(({ name, formula, totalsFunction }) => ({ name, formula: formula && byCells(formula, 2), totalsFunction })), style: style?.name, stripes: style?.rowStripes })),
       // Formulas that name the table may have become ones that name its cells.
-      cells: Object.fromEntries(Object.entries(said(sheets[lists], 'F1:J4')).map(([at, value]) => [at, typeof value !== 'string' ? value : value
-        .replace(/(?:Kept_table\[\[#This Row\],\[Price\]\]|\[@Price\])/g, `$G$${at.slice(1)}`)
-        .replaceAll('Kept_table[Price]', '$G$2:$G$3').replaceAll('Kept_table[Column1]', '$H$2:$H$3')])),
+      cells: Object.fromEntries(Object.entries(said(sheets[lists], 'F1:J4')).map(([at, value]) => [at, typeof value !== 'string' ? value : byCells(value, Number(at.slice(1)))])),
     }),
   }, {
     name: 'chart', said: /chart/i,
@@ -336,6 +334,10 @@ const TRIALS: readonly Trial[] = [
 
 // What is done in sheets of our own, which some formats have no room for.
 const OWN: readonly string[] = ['add, hide and color sheets', ...TRIALS.slice(TRIALS.findIndex(({ name }) => name === 'sort')).map(({ name }) => name)];
+
+// A formula with the cells of our table in place of their names.
+const byCells = (formula: string, row: number): string => formula.replace(/(?:Kept_table\[\[#This Row\],\[Price\]\]|\[@Price\])/g, `$G${row}`)
+  .replaceAll('Kept_table[Price]', '$G$2:$G$3').replaceAll('Kept_table[Column1]', '$H$2:$H$3');
 
 // Of something only what was asked for.
 function only(asked: object, of: object): unknown {

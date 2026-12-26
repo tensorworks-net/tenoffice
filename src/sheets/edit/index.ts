@@ -41,6 +41,7 @@ export { visibleCells } from './visible.ts';
 export { paste, type PasteOptions, type PasteWhat } from './paste.ts';
 export { clipText, pasteText, type PasteTextOptions } from './exchange.ts'; // pages: clipboard/
 export { moveCells, moveLines } from './move.ts';
+export { addSums, sumFor, type SumOptions } from './sums.ts';
 export { fill, fillExtent, fillSeries, fillTo, type FillOptions, type SeriesRule, type Side } from './fill.ts';
 export type { HowToFill, SeriesOptions } from './series.ts';
 

@@ -14,6 +14,11 @@ export interface SheetView {
   readonly environment: SheetEnvironment;
 }
 
+const { right: LAST_COLUMN, bottom: LAST_ROW } = WHOLE_SHEET;
+
+type Move = Extract<Press, { readonly does: 'move' }>;
+export type SheetMove = Partial<Pick<Move, 'does'>> & Pick<Move, 'reach' | 'extend'> & { readonly to: Move['to'] | 'pageLeft' | 'pageRight' };
+
 const ARROWS: Readonly<Partial<Record<string, Direction>>> = { left: 'left', right: 'right', up: 'up', down: 'down' };
 const cell = ({ row, column }: Place): CellRange => ({ top: row, bottom: row, left: column, right: column });
 const around = (a: Place, b: Place): CellRange =>
@@ -26,10 +31,11 @@ const cornerOf = ({ top, bottom, left, right }: CellRange, { row, column }: Plac
 
 // `adds`: what was selected before stays selected too, as with Ctrl and the pointer. Excel does so after Shift+F8.
 export function moveTo(
-  workbook: Workbook, selection: SheetSelection, { to, reach, extend }: Extract<Press, { readonly does: 'move' }>, { window, environment }: SheetView, adds?: SheetSelection,
+  workbook: Workbook, selection: SheetSelection, { to, reach, extend }: SheetMove, { window, environment }: SheetView, adds?: SheetSelection,
 ): SheetSelection {
   const { index, sheet, ranges, active } = selected(workbook, selection), range = ranges.findLast((one) => holds(one, active)) ?? cell(active);
-  const ground: Ground = { sheet, index, geometry: window.geometry, cells: cellsOf(workbook, environment) }, from = extend ? cornerOf(range, active) : active, there = goal(ground, window, from, to, reach !== undefined);
+  const ground: Ground = { sheet, index, geometry: window.geometry, cells: cellsOf(workbook, environment) };
+  const from = extend ? cornerOf(range, active) : active, there = goal(ground, window, from, to, reach !== undefined);
   const next = extend ? select(index, withMerges(sheet, around(active, there)), active) : one(index, sheet, there);
   return adds ? { ...next, ranges: `${adds.ranges} ${next.ranges}` } : next;
 }
@@ -40,13 +46,26 @@ const one = (index: number, sheet: Ground['sheet'], place: Place): SheetSelectio
   return select(index, range, isOne(range) ? place : { row: range.top, column: range.left });
 };
 
-function goal(ground: Ground, { geometry: { rows, columns }, panes }: SheetWindow, from: Place, to: Extract<Press, { readonly does: 'move' }>['to'], far: boolean): Place {
-  const { sheet } = ground, direction = ARROWS[to], { frozenRows = 0, frozenColumns = 0, split } = sheet.view ?? {}, first = split ? { row: 0, column: 0 } : { row: frozenRows, column: frozenColumns };
+function goal(ground: Ground, { geometry: { rows, columns }, panes }: SheetWindow, from: Place, to: SheetMove['to'], far: boolean): Place {
+  const { sheet } = ground, direction = ARROWS[to], { frozenRows = 0, frozenColumns = 0, split } = sheet.view ?? {};
+  const first = split ? { row: 0, column: 0 } : { row: frozenRows, column: frozenColumns };
   if (direction) return (far ? dataEdge : neighbor)(ground, from, direction);
   if (to === 'home') return { row: far ? first.row : from.row, column: columns.visible(first.column) ?? from.column };
   if (to === 'end') return far ? lastCell(sheet) : { row: from.row, column: Math.max(from.column, lastCell(sheet).column) };
-  const { top, bottom } = panes.at(-1)!.cells, step = Math.max(1, bottom - top - 1) * (to === 'pageDown' ? 1 : -1), row = Math.min(rows.count - 1, Math.max(0, from.row + step));
-  return { row: rows.visible(row, Math.sign(step) as 1 | -1) ?? from.row, column: from.column };
+  const { top, bottom, left, right } = panes.at(-1)!.cells, step = to === 'pageDown' || to === 'pageRight' ? 1 : -1;
+  const paged = (axis: typeof rows, at: number, seen: number): number =>
+    axis.visible(Math.min(axis.count - 1, Math.max(0, at + step * Math.max(1, seen - 1))), step) ?? at;
+  return to === 'pageUp' || to === 'pageDown' ? { row: paged(rows, from.row, bottom - top), column: from.column }
+    : { row: from.row, column: paged(columns, from.column, right - left) };
+}
+
+// The end of a selection that moved last while the active cell stayed, which is the one to be seen. Whole rows have none.
+export function endOf(workbook: Workbook, selection: SheetSelection): Place {
+  const { ranges, active } = selected(workbook, selection), range = ranges.findLast((one) => holds(one, active)) ?? cell(active), end = cornerOf(range, active);
+  return {
+    row: range.top === 0 && range.bottom === LAST_ROW ? active.row : end.row,
+    column: range.left === 0 && range.right === LAST_COLUMN ? active.column : end.column,
+  };
 }
 
 // After Enter and Tab: the next cell, around in what is selected if that is several.
@@ -81,7 +100,6 @@ export function pointTo(workbook: Workbook, index: number, hit: SheetHit, { from
   };
   return select(index, [...others, withMerges(sheet, union)], active);
 }
-const { right: LAST_COLUMN, bottom: LAST_ROW } = WHOLE_SHEET;
 const areaIn = (ranges: readonly CellRange[], active: Place, { type }: SheetHit): CellRange => (type === 'heading' ? ranges.findLast((range) => holds(range, active)) ?? cell(active) : cell(active));
 const areaOf = (hit: SheetHit): CellRange | undefined => (hit.type === 'cell' || hit.type === 'checkbox' || hit.type === 'filter' ? cell(hit) : hit.type === 'corner' ? WHOLE_SHEET
   : hit.type !== 'heading' ? undefined

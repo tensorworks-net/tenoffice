@@ -8,6 +8,7 @@ import { OWN_BOOK, plainName, readFormula } from '../../biff/formula/read.ts';
 import type { Reader } from '../../../core/ole/biff/bytes.ts';
 import { prefixName, sameName } from '../../refs.ts';
 import { escape } from '../../xlsx/fields.ts';
+import { inName } from '../../formula/rewrite.ts';
 import { writeFormula } from '../../xlsx/formula.ts';
 import { NONE, readNullable, readSheetId, readText } from '../fields.ts';
 import { nameAt } from '../../biff/pivot-names.ts';
@@ -122,7 +123,7 @@ export class LinkReader {
       .map(({ name, sheet, flags, shortcut, comment, texts: [customMenu, description, help, statusBar], tokens, extra }) => {
       let formula = tokens.left ? LOST : UNKNOWN;                   // a macro has none
       try {
-        if (tokens.left) formula = writeFormula(readFormula(tokens, extra, this.links(sheet ?? -1))) || LOST;
+        if (tokens.left) formula = writeFormula(inName(readFormula(tokens, extra, this.links(sheet ?? -1)))) || LOST;
       } catch (error) {
         if (!(error instanceof RangeError)) throw error;
         damaged(name);

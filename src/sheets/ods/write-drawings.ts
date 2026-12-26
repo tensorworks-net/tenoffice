@@ -1,13 +1,11 @@
 // Drawings and notes → what stands in the cells of a sheet, and what stands on the sheet itself (table:shapes).
-import { entryOf } from '../../core/entries.ts';
 import type { OdfTarget } from '../../core/odf/context.ts';
 import type { Drawing } from '../../core/drawing/model.ts';
 import { quoteSheet } from '../../core/odf/addresses.ts';
 import { writeDrawing } from '../../core/odf/shapes-write.ts';
 import { round, toLength } from '../../core/odf/values.ts';
 import { xml, type XmlElement } from '../../core/package/xml.ts';
-import { plainText, type RichText } from '../../core/text/text.ts';
-import type { CellComment, Sheet, SheetDrawing, Workbook } from '../model.ts';
+import type { Sheet, SheetDrawing, Workbook } from '../model.ts';
 import { parseCell } from '../refs.ts';
 import { writeComment } from './comments.ts';
 import type { CellWriter } from './write-cells.ts';

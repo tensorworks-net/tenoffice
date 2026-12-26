@@ -4,11 +4,11 @@ import type { Drawing } from '../../core/drawing/model.ts';
 import type { Commands, KeyPress, Press } from '../../core/text/edit/input/index.ts';
 import { select } from '../../core/text/edit/index.ts';
 import { embedded, paragraph, plainText, richText, run, type RichText } from '../../core/text/text.ts';
-import { editDocument } from '../edit/index.ts';
+import { deleteSelection, editDocument, typeText } from '../edit/index.ts';
 import { lay, wordDocument } from '../layout/testing.ts';
 import type { Anchor, InlineDrawing, WordDocument } from '../model.ts';
 import { Drawn, wordCommands } from './commands.ts';
-import { onText, type WordSelection } from './selection.ts';
+import { keepsPlace, onText, type WordSelection } from './selection.ts';
 
 const box = (id: string, more: object = {}): Drawing => ({ type: 'shape', id, frame: { x: 0, y: 0, width: 20, height: 20 }, ...more }) as Drawing;
 const floats: Anchor = { x: { relativeTo: 'column', offset: 30 }, y: { relativeTo: 'paragraph', offset: 20 }, wrap: 'none' } as Anchor;
@@ -149,4 +149,17 @@ test('with Ctrl a copy is moved', async () => {
   drag([[45, 35], [50, 40], [55, 45]], { ctrlKey: true });
   expect(editor.selection).toEqual(drawn(SECOND));
   expect([2, 3].map((at) => (get(editor.document, ['body', at]) as InlineDrawing).anchor!.x.offset)).toEqual([30, 40]);
+});
+
+test('when somebody else deletes the drawing that is selected, the caret is where it was', () => {
+  const start = letter(holding(box('1'))), mine = editDocument<WordSelection>(start), other = editDocument(start), changed = keepsPlace(mine);
+  mine.selection = drawn(FIRST);
+  changed();
+  other.apply(typeText(other.document, select(['body'], 0), 'x').ops);
+  other.apply(deleteSelection(other.document, select(['body'], 3, 4)).ops);
+  mine.merge(other.changes(mine.version));
+  expect(plainText(mine.document.body)).toBe('xabcd');
+  expect(mine.selection).toBeUndefined();
+  changed();
+  expect(mine.selection).toEqual(select(['body'], 3));
 });

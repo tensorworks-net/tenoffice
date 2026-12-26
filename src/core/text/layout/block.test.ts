@@ -114,7 +114,7 @@ describe('painting', () => {
   });
   test('it ends with the last word where a line is broken, but not where the paragraph ends', () => {
     for (const more of [{ underline: { style: 'single' } }, { strike: 'single' }] as const)
-      expect(of(paint([t('one two ', more)], 20), 'path').map((line) => ends(line)!.map((command) => command[1]))).toEqual([[10, 25], [10, 30]]);
+      expect(of(paint([t('one two ', more)], 20), 'path').map((line) => ends(line)!.map((command) => command?.[1]))).toEqual([[10, 25], [10, 30]]);
   });
   test('it changes its color with the text and keeps its height', () => {
     const lines = of(paint([t('one', { underline: { style: 'single' } }),

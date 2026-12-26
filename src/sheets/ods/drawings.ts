@@ -1,16 +1,14 @@
-// Drawings and notes of sheets. A drawing stands in a cell and its place counts from there; one with a cell for its end
+// Drawings of sheets. A drawing stands in a cell and its place counts from there; one with a cell for its end
 // is sized with the cells. Those that belong to the sheet and to no cell are in table:shapes.
 import type { OdfInput } from '../../core/odf/context.ts';
 import { DRAWINGS, readDrawing } from '../../core/odf/shapes.ts';
 import { parseAddress } from '../../core/odf/addresses.ts';
 import { length, round } from '../../core/odf/values.ts';
-import { child, elements, textContent, type XmlElement } from '../../core/package/xml.ts';
+import { elements, type XmlElement } from '../../core/package/xml.ts';
 import type { Drawing } from '../../core/drawing/model.ts';
-import { richText, type RichText } from '../../core/text/text.ts';
-import type { CellComment, SheetAnchor, SheetDrawing } from '../model.ts';
+import type { SheetAnchor, SheetDrawing } from '../model.ts';
 import { cellName, parseCell } from '../refs.ts';
 import type { Places } from './places.ts';
-import type { TextReader } from './texts.ts';
 
 const placed = (drawing: Drawing): Drawing => (drawing.frame ? { ...drawing, frame: { ...drawing.frame, x: 0, y: 0 } } as Drawing : drawing);
 

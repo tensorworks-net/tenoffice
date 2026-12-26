@@ -33,7 +33,7 @@ export interface Context {
   readonly workbook: Workbook;
   readonly sheetCount: number;             // without those of other workbooks
   sheetIndex(name: string, book?: string): number | undefined;
-  findName(name: string, sheet: number | undefined, book?: string): { readonly definition: DefinedName; readonly node: Node } | undefined;
+  findName(name: string, from: number | undefined, prefix?: SheetPrefix): { readonly definition: DefinedName; readonly node: Node } | undefined;
   findTable(name: string): { readonly sheet: number; readonly table: SheetTable; readonly area: Area } | undefined;
   tableAt(sheet: number, row: number, column: number): { readonly sheet: number; readonly table: SheetTable; readonly area: Area } | undefined;
   findFunction(name: string): Definition | undefined;
@@ -128,7 +128,7 @@ class Compiler {
         return BRANCHES.has(name) && node.args.some((arg) => this.#isRange(arg, depth));
       }
       case 'name': {
-        const found = depth < 9 ? this.#findName(node.name, node.sheet) : undefined;
+        const found = depth < 9 ? this.#context.findName(node.name, this.#sheet, node.sheet) : undefined;
         return found ? this.#isRange(found.node, depth + 1) : !node.sheet && this.#context.findTable(node.name) !== undefined;
       }
       default: return false;
@@ -207,19 +207,13 @@ class Compiler {
 
   // ---- names ----
 
-  #sheetOf(prefix: SheetPrefix | undefined): number | undefined {
-    return prefix?.sheet === undefined ? this.#sheet : this.#context.sheetIndex(prefix.sheet, prefix.book);
-  }
-  #findName(name: string, prefix: SheetPrefix | undefined): ReturnType<Context['findName']> {
-    return this.#context.findName(name, this.#sheetOf(prefix), prefix?.book);
-  }
-
   #name(name: string, prefix?: SheetPrefix): Run {
     if (!prefix) {
       const local = this.#locals.find((other) => sameText(other, name));
       if (local !== undefined) return (at) => lookUp(at.scope, local);
     }
-    const sheet = this.#sheetOf(prefix), found = this.#findName(name, prefix);
+    const sheet = prefix?.sheet === undefined ? this.#sheet : this.#context.sheetIndex(prefix.sheet, prefix.book);
+    const found = this.#context.findName(name, this.#sheet, prefix);
     if (!found) {
       if (prefix) {
         this.foreign ||= prefix.book !== undefined;

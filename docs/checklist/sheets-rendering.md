@@ -20,6 +20,9 @@ heights and widths that Excel saved, and the scales it saved for sheets fitted t
 
 ## Compared with LibreOffice's pages
 
+These scores are from December 25, 2026. Since the 26th workbooks that change with the time of day or with random numbers are left out,
+and `TODAY()` is the day of the reference, so newer scores are not comparable with them.
+
 - 100 xlsx files, after the comparison took LibreOffice's own widths of columns and words by their lines: 77.7 points of 100 (70.8 before), as
   many pages in 97 %, 23 as good as the same, 51 near, 26 clearly wrong. Of the worst that were looked at most differ for a reason
   below, or because LibreOffice computes a formula anew

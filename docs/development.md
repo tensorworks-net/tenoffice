@@ -29,7 +29,9 @@ Node, Vitest and Bun run the TypeScript sources as they are, so there is no buil
   wrong" those that crash, lack a tenth of the words, have half of them on other lines, or whose pages show
   things that are not there in the other at all, or in another color. Where a word is means where its letters begin on the
   line they stand on. Sheets are laid out with the rows and columns that LibreOffice prints, which are not quite those of
-  Excel.
+  Excel. Since December 26, 2026 (UTC) dates of today (`TODAY()`, date fields) are those of the day the reference was made, and
+  documents whose pages change with the time of day or with random numbers are left out; the summary says how many. Scores
+  from before that are not comparable.
 - **At random** (`*.fuzz.test.ts`): `FUZZ=2000 SEED=1` for more sessions, or for one again, on the server (`./dev bash -c "FUZZ=2000 npx
   vitest run src/core/edit/network.fuzz.test.ts"`, or with `./dev long`).
 - **In browsers** (`test/*.browser.ts`, `./dev node test/equations.browser.ts`): clicking, typing and dragging in Chromium;

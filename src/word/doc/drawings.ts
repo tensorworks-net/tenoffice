@@ -68,7 +68,7 @@ export class Drawings {
   inline(at: number): InlineDrawing | undefined {
     if (!this.#inline.has(at)) this.#inline.set(at, this.#readInline(at));
     const known = this.#inline.get(at);
-    return known && { ...known, drawing: { ...known.drawing, id: this.#newId() } };
+    return known && { ...known, drawing: { ...known.drawing, id: this.newId() } };
   }
 
   #readInline(at: number): InlineDrawing | undefined {
@@ -166,7 +166,7 @@ export class Drawings {
   #host(isHeader: boolean, box: ArtHost['box'], textOf: (shape: ArtShape) => number | undefined = () => undefined): ArtHost {
     return {
       pictures: this.pictures, scheme: () => undefined, box,
-      id: () => this.#newId(),
+      id: () => this.newId(),
       finish: (drawing, shape) => {
         if (drawing.type !== 'shape' && drawing.type !== 'picture') return drawing;
         const chained = shape.props.lTxid ?? idOf(shape), story = chained ? (chained >>> 16) - 1 : textOf(shape), part = (chained ?? 0) & 0xffff;
@@ -179,7 +179,7 @@ export class Drawings {
     };
   }
 
-  #newId(): string {
+  newId(): string {
     let id = this.#ids.size + 1;
     while (this.#ids.has(String(id))) id++;
     this.#ids.add(String(id));
@@ -200,7 +200,7 @@ export class Drawings {
     const drawing = picture?.drawing ?? this.#pictureIn(storage), image = drawing?.type === 'picture' ? drawing.image : undefined;
     const data = this.pictures.put(content, 'object'), chart = CHART.test(program ?? '') ? this.#chart(content.data, drawing?.frame) : undefined;
     const object: ObjectFrame = {
-      type: 'object', id: picture?.drawing.id ?? this.#newId(), ...(drawing?.frame && { frame: drawing.frame }), ...(program && { program }), data,
+      type: 'object', id: picture?.drawing.id ?? this.newId(), ...(drawing?.frame && { frame: drawing.frame }), ...(program && { program }), data,
       ...(info && (info[0] ?? 0) & 0x40 && { icon: true }), ...(image && { image }), ...(chart && shownBy(chart)),
     };
     return { type: 'drawing', ...picture, drawing: object };

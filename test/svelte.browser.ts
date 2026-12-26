@@ -134,7 +134,8 @@ async function use(browser: Browser, app: string, mode: string, address: string)
     await page.goto(`${address}?url=/${file}`);
     await page.waitForSelector('.page canvas', { timeout: 120_000 });
     const milliseconds = Math.round(performance.now() - start), sizes = await Promise.all(loaded);
-    if (isBuilt) said(`       ${name}, ${file}: ${sizes.length} scripts and styles, ${Math.round(sizes.reduce((sum, [, size]) => sum + size, 0) / 1000)} KB compressed, first page after ${milliseconds} ms. The largest: ${sizes.toSorted(([, a], [, b]) => b - a).slice(0, 12).map(([url, size]) => `${url.split('/').at(-1)!.replace(/-[\w-]{8}\./, '.')} ${Math.round(size / 1000)}`).join(', ')}`);
+    if (!isBuilt) said(`       ${name}, ${file}: ${loaded.length} scripts and styles, first page after ${milliseconds} ms`);
+    else said(`       ${name}, ${file}: ${sizes.length} scripts and styles, ${Math.round(sizes.reduce((sum, [, size]) => sum + size, 0) / 1000)} KB compressed, first page after ${milliseconds} ms. The largest: ${sizes.toSorted(([, a], [, b]) => b - a).slice(0, 12).map(([url, size]) => `${url.split('/').at(-1)!.replace(/-[\w-]{8}\./, '.')} ${Math.round(size / 1000)}`).join(', ')}`);
     return { page, milliseconds };
   };
   const picture: Picture = async (page, what) => { if (pictures) await page.screenshot({ path: join(pictures, `${app}-${isBuilt ? 'built' : 'dev'}-${what}.png`) }); };
@@ -266,7 +267,12 @@ async function profiled<T>(page: Page, work: () => Promise<T>): Promise<T> {
 }
 
 async function write300(page: Page, name: string, picture: Picture): Promise<void> {
-  const text = async (): Promise<string> => { await page.waitForTimeout(300); return await page.locator('.page').first().textContent() ?? ''; };
+  const text = async (): Promise<string> => await page.locator('.page').first().textContent() ?? '';
+  const says = async (what: string, words: string, isThere = true): Promise<void> => {
+    await page.waitForFunction(([words, isThere]) => (document.querySelector('.page')?.textContent ?? '').includes(words) === isThere, [words, isThere] as const, { timeout: 10_000 }).catch(() => undefined);
+    const now = await text();
+    check(`${name}: ${what}`, now.includes(words) === isThere, now.slice(0, 60));
+  };
   const devtools = await page.context().newCDPSession(page);
   await page.waitForFunction(() => document.querySelector('.all')!.clientHeight > 300 * 1000, undefined, { timeout: 120_000 });
   await picture(page, 'word');
@@ -280,22 +286,24 @@ async function write300(page: Page, name: string, picture: Picture): Promise<voi
   await page.mouse.click(...at(96, 104));  // before the first letter of the heading
   await page.keyboard.press('Home');
   await page.keyboard.type('Hello ');
-  check(`${name}: a click and typing`, (await text()).includes('Hello Chapter 1'), (await text()).slice(0, 60));
+  await says('a click and typing', 'Hello Chapter 1');
   await page.waitForTimeout(1100);         // what is typed within a second is one step
   for (const composed of ['k', 'か', 'かn', 'かん', '漢字']) await devtools.send('Input.imeSetComposition', { text: composed, selectionStart: composed.length, selectionEnd: composed.length });
   await picture(page, 'word-composing');
   await devtools.send('Input.insertText', { text: '漢字' });
-  check(`${name}: an input method`, (await text()).includes('Hello 漢字Chapter 1'), (await text()).slice(0, 60));
+  await says('an input method', 'Hello 漢字Chapter 1');
   await page.keyboard.press('Control+z');
-  check(`${name}: undo`, (await text()).includes('Hello Chapter 1'), (await text()).slice(0, 60));
+  await says('undo', 'Hello Chapter 1');
   await page.keyboard.press('Control+z');
-  check(`${name}: undo again`, !(await text()).includes('Hello'), (await text()).slice(0, 60));
+  await says('undo again', 'Hello', false);
   await page.keyboard.press('Control+Shift+z');
   await page.keyboard.press('Control+Shift+z');
-  check(`${name}: redo`, (await text()).includes('Hello 漢字Chapter 1'), (await text()).slice(0, 60));
+  await says('redo', 'Hello 漢字Chapter 1');
 
   await movePicture(page, 'word', name, picture);
-  await page.mouse.click(...at(400, 400)); // away from it
+  for (let i = 0; i < 2; i++) await page.keyboard.press('Control+z'); // that it was dragged, and pasted
+  await page.waitForTimeout(700);
+  check(`${name}, word: and all of it is gone again`, await page.locator('.page [role=img]').count() === 0 && (await text()).includes('Hello 漢字Chapter 1'));
 
   await page.mouse.move(...at(150, 200));
   await page.mouse.down();

@@ -88,6 +88,7 @@ export function picture(reader: Reader): Destination {
         if (media !== undefined) taken(media, size);
         return;
       }
+      if (reader.group.shapeField?.isFilled) return;
       const drawing = drawingOf(media, size, info, props, isShape, reader);
       if (drawing) story.embed({ type: 'drawing', drawing: reader.object?.wrap(drawing) ?? drawing } as InlineDrawing, at);
     },
@@ -107,9 +108,10 @@ interface Size { readonly width: number; readonly height: number }
 // As large as it would be with nothing cut off, in points before scaling.
 function goalOf({ kind, width = 0, height = 0, goalWidth, goalHeight }: PictureInfo, content: Uint8Array): Size {
   if (goalWidth && goalHeight) return { width: goalWidth / 20, height: goalHeight / 20 };
-  // Metafiles are measured in hundredths of a millimeter, others in pixels.
+  // Metafiles are measured in hundredths of a millimeter. Others in pixels, but they know themselves how large they are: \\picw may be
+  // the size after \\picscalex, as in the files of Westlaw.
   const isMetafile = kind === 'wmf' || kind === 'emf', found = sniff(content), own = found && naturalSize(found);
-  const points = (given: number, natural = 0): number => (given ? (isMetafile ? (given * 72) / 2540 : (given * TWIPS_PER_PIXEL) / 20) : natural);
+  const points = (given: number, natural = 0): number => (isMetafile && given ? (given * 72) / 2540 : natural || (given * TWIPS_PER_PIXEL) / 20);
   return { width: goalWidth ? goalWidth / 20 : points(width, own?.width), height: goalHeight ? goalHeight / 20 : points(height, own?.height) };
 }
 function sizeOf(info: PictureInfo, content: Uint8Array): Size {

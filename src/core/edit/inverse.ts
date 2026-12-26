@@ -9,7 +9,7 @@ import type { RichText } from '../text/text.ts';
 // Whether there is anything to it. Formatting that finds everything as it wants it counts.
 export function doesSomething(found: unknown, op: Op): boolean {
   if ('set' in op) return !equal(found, op.set);
-  if ('delta' in op) return op.delta.some((item) => ('insert' in item ? item.insert !== '' : 'delete' in item ? item.delete : item.retain && (item.props ?? item.paragraph)));
+  if ('delta' in op) return op.delta.some((item) => ('insert' in item ? item.insert !== '' : 'delete' in item ? item.delete : item.retain && [item.props, item.paragraph].some((all) => Object.keys(all ?? {}).length)));
   if ('move' in op) return op.move !== op.to && op.count > 0;
   return 'edit' in op || op.remove > 0 || op.insert.length > 0;
 }

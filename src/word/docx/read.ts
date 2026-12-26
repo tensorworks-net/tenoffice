@@ -42,14 +42,20 @@ const mainOf = (file: Package): string => file.relationships('').findLast(({ typ
 // ---- drawings ----
 
 const WITH_TEXT: ReadonlySet<string> = new Set(['header', 'footer', 'footnotes', 'endnotes', 'comments']);
-const DRAWINGS = /<(?:[^\s<>/:]+:)?(?:(?:drawing|pict|object)\b|background\b[^<>]*[^/<>]>\s*<[^/])/;
+const DRAWINGS = /<(?:[^\s<>/:]+:)?drawing\b/, OLDER = /<(?:[^\s<>/:]+:)?(?:(?:pict|object)\b|background\b[^<>]*[^/<>]>\s*<[^/])/;
 
 // What reads them, if there are any in the text: names of elements stand in a file as they are, whatever else is escaped.
 export async function drawingsOf(file: Package): Promise<DrawingReaders | undefined> {
   const main = mainOf(file), parts = [main, ...file.relationships(main).flatMap(({ type, target, external }) => (WITH_TEXT.has(type) && !external ? [target] : []))];
-  if (!parts.some((part) => DRAWINGS.test(textOf(file, part)))) return undefined;
-  const [readers, charts] = await Promise.all([import('./read-drawings.ts'), chartsOf(file)]);
-  return { ...readers, ...(charts && { charts }) };
+  const has = { newer: false, older: false };
+  for (const part of parts) {
+    const text = textOf(file, part);
+    has.newer ||= DRAWINGS.test(text);
+    has.older ||= OLDER.test(text);
+  }
+  if (!has.newer && !has.older) return undefined;
+  const [newer, older, charts] = await Promise.all([has.newer ? import('./read-drawings.ts') : undefined, has.older ? import('./read-vml.ts') : undefined, chartsOf(file)]);
+  return { ...newer, ...older, ...(charts && { charts }) };
 }
 
 function textOf(file: Package, part: string): string {
@@ -64,7 +70,7 @@ function textOf(file: Package, part: string): string {
 function readBackground(element: XmlElement | undefined, context: ReadContext): Pick<WordDocument, 'background' | 'backgroundFill'> {
   if (!element) return {};
   const color = readColor({ ...element, attributes: { ...element.attributes, 'w:val': element.attributes['w:color'] ?? '' } }), filled = child(element, 'v:background');
-  const fill = filled && context.drawings?.readBackgroundFill(filled, context);
+  const fill = filled && context.drawings?.readBackgroundFill?.(filled, context);
   return { ...(color && { background: color }), ...(fill && { backgroundFill: fill }) };
 }
 

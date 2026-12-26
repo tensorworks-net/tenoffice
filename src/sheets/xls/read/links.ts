@@ -8,6 +8,7 @@ import { Reader } from '../../../core/ole/biff/bytes.ts';
 import { nameAt } from '../../biff/pivot-names.ts';
 import { OWN_BOOK, plainName, readFormula, type Cell, type Links } from '../../biff/formula/read.ts';
 import { cellError } from '../../../core/ole/biff/values.ts';
+import { inName } from '../../formula/rewrite.ts';
 import { BUILTIN_NAMES } from '../names.ts';
 import { programLink, readPath } from '../paths.ts';
 import { RECORD } from '../../../core/ole/biff/records.ts';
@@ -197,7 +198,7 @@ export class LinkReader {
       const sheet = sheets[number - 1]?.id;
       if (!name || name.startsWith(LINK) || (number > 0 && sheet === undefined)) return [];
       const links = reader.links(number - 1);
-      const formula = attempt(this.#context, 'The formula of a name is damaged', name, () => record.formula(links));
+      const formula = attempt(this.#context, 'The formula of a name is damaged', name, () => inName(record.formula(links)));
       return [{
         name, formula: formula || (formula === undefined || flags & BUILTIN ? LOST : '#NAME?'),
         ...(sheet !== undefined && { sheet }),

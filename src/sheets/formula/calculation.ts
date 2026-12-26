@@ -15,7 +15,7 @@ import { isRichText, plainText } from '../../core/text/text.ts';
 import { formatAt } from '../format.ts';
 import { type CellRange, MAX_COLUMNS, MAX_ROWS } from '../grid.ts';
 import type { CellValue, Scalar, Workbook } from '../model.ts';
-import { parseRange } from '../refs.ts';
+import { parseRange, type SheetPrefix } from '../refs.ts';
 import type { Node } from './ast.ts';
 import { PENDING, type SheetValues } from './cells.ts';
 import { type Changes, type CellEdits, changesOf } from './changes.ts';
@@ -259,8 +259,8 @@ export class Calculation implements Book, Context, WhatIfHost {
   sheetIndex(name: string, book?: string): number | undefined {
     return this.#directory.sheetIndex(name, book);
   }
-  findName(name: string, sheet: number | undefined, book?: string): FoundName | undefined {
-    return this.#directory.findName(name, sheet, book);
+  findName(name: string, from: number | undefined, prefix?: SheetPrefix): FoundName | undefined {
+    return this.#directory.findName(name, from, prefix);
   }
   findTable(name: string): FoundTable | undefined {
     return this.#directory.findTable(name);

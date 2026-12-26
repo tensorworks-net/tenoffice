@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import type { ObjectFrame, Picture } from '../../core/drawing/model.ts';
 import { bytes, concat } from '../../core/ole/records.ts';
-import { isParagraph } from '../../core/text/text.ts';
+import { isParagraph, type Paragraph } from '../../core/text/text.ts';
 import type { InlineDrawing, WordDocument } from '../model.ts';
 import { readOle, writeOle } from './pictures.ts';
 import { read as readFile } from './read.ts';
@@ -90,11 +90,27 @@ test('how far text stays away from a drawing: 9 points at its sides where nothin
   expect(drawingsIn(readFile(write(document)))[0]!.margin).toEqual({ left: 0, top: 0, right: 0, bottom: 0 });
 });
 
+test('a picture that says nothing of its goal is as large as it says itself', () => {
+  const sizeOf = (words: string): unknown => drawingsIn(read(`{\\pict${words}\\pngblip ${PNG}}`))[0]!.drawing.frame;
+  expect(sizeOf('\\picw56\\pich28\\picscalex200\\picscaley200')).toMatchObject({ width: 1.5, height: 1.5 });
+  expect(sizeOf('\\picw56\\pich28\\picwgoal1440\\pichgoal720')).toMatchObject({ width: 72, height: 36 });
+});
+
 test('a shape in the line is there once, without the picture that keeps its room for other programs', () => {
   const property = (name: string, value: string): string => `{\\sp{\\sn ${name}}{\\sv ${value}}}`, inline = property('fPseudoInline', '1');
   const room = `{\\pict{\\*\\picprop\\defshp${property('shapeType', '75')}${inline}}\\picwgoal1440\\pichgoal720\\pngblip ${PNG}}`;
   const shape = `{\\shp{\\*\\shpinst\\shpright1440\\shpbottom720\\shpwr3${property('shapeType', '1')}${inline}}}`;
-  expect(drawingsIn(read(`{\\field{\\*\\fldinst SHAPE \\\\* MERGEFORMAT}{\\fldrslt {${shape}}{${room}}}}`)).map(({ drawing }) => drawing.type)).toEqual(['shape']);
+  // Its picture may say nothing of that, and the shape may stand in the code of the field.
+  const floating = shape.replace(inline, ''), picture = `{\\pict\\picwgoal1440\\pichgoal720\\pngblip ${PNG}}`;
+  for (const [code, result] of [['', shape + room], ['', floating + picture], [shape, picture], [floating, room]] as const) {
+    const document = read(`a{\\field{\\*\\fldinst { SHAPE  \\\\* MERGEFORMAT ${code}}}{\\fldrslt {${result}}}}${picture}`), written = write(document);
+    for (const { body } of [document, readFile(written)]) {
+      const { content } = body.blocks[0] as Paragraph;
+      expect(content.map(({ text, embed }) => text ?? (embed as InlineDrawing).drawing.type)).toEqual(['a', 'shape', 'picture']);
+      expect((content[1]!.embed as InlineDrawing).anchor).toBeUndefined();
+    }
+    expect(new TextDecoder().decode(written)).toMatch(/fldinst\{ SHAPE .*fPseudoInline.*\\pict\{\\\*\\picprop\\defshp.*\\picwgoal1440\\pichgoal720/s);
+  }
   const alone = read(room);
   expect(drawingsIn(alone).map(({ drawing }) => drawing)).toMatchObject([{ type: 'picture', image: { media: Object.keys(alone.media)[0] } }]);
 });

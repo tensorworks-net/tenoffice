@@ -10,6 +10,7 @@ export interface Extent {
 export interface LineBox {
   readonly height: number;
   readonly baseline: number;
+  readonly added?: number;                 // below the text, by a multiple of the line height
 }
 
 type Rules = Pick<LayoutParagraph, 'lineSpacing' | 'compatibility' | 'grid'>;
@@ -30,17 +31,21 @@ export function fontExtent({ ascent, descent, lineGap, wordGap = lineGap, size }
   return mode === 'cells' || mode === 'solid' ? { ascent, descent } : { ascent: ascent + (mode === 'word' ? wordGap : lineGap), descent };
 }
 
-// `text` is how high the text alone is: multiples of the line height do not enlarge the objects in a line.
+// `text` is what multiples of the line height are of, for they do not enlarge the objects in a line: the text alone, and in
+// Word the highest of its fonts. Where a line has several, such as Calibri and Courier New, their largest ascent and descent
+// together are more than that. A multiple of less than one takes its part of the room above the baseline and of that below
+// (all to a hundredth of a point in word-mixed-heights.docx, which there is a PDF of by Word).
 export function lineBox({ ascent, descent }: Extent, { lineSpacing, compatibility, grid }: Rules,
-  text = ascent + descent): LineBox {
+  text: Extent = { ascent, descent }): LineBox {
   const mode = compatibility?.lineHeight ?? 'word';
-  let height = ascent + descent;
-  const objects = height - text;
+  let height = ascent + descent, multiplied = text.ascent + text.descent;
+  const whole = height - multiplied < 0.01;
   if (lineSpacing && 'exactly' in lineSpacing) return { height: lineSpacing.exactly, baseline: mode === 'cells' ? lineSpacing.exactly - descent : ABOVE * lineSpacing.exactly };
   if (grid && grid.pitch > 0) {
     const pitches = Math.ceil(height / grid.pitch - 0.01) * grid.pitch, extra = pitches - height;
     ascent += extra / 2;
     height = pitches;
+    multiplied += extra;
   }
   if (!lineSpacing) return { height, baseline: ascent };
   if ('atLeast' in lineSpacing) {
@@ -49,6 +54,7 @@ export function lineBox({ ascent, descent }: Extent, { lineSpacing, compatibilit
   }
   const { multiple } = lineSpacing;
   if (mode === 'slides' || (mode === 'cells' && multiple > 1)) return { height: height * multiple, baseline: ascent + height * (multiple - 1) };
-  if (objects > 0) return { height: height + text * (multiple - 1), baseline: ascent };
-  return { height: height * multiple, baseline: multiple < 1 ? ABOVE * height * multiple : ascent };
+  const total = height + multiplied * (multiple - 1);
+  if (multiple >= 1) return { height: total, baseline: ascent, ...(multiple > 1 && { added: total - height }) };
+  return { height: total, baseline: mode === 'word' ? ascent - text.ascent * (1 - multiple) : whole ? ABOVE * total : ascent };
 }

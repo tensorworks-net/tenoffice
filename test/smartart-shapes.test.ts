@@ -52,6 +52,19 @@ describe.each(FORMATS)('%s', (_, format, path, made) => {
     expect(textsOf(get(await saved(format, changed), path) as Drawing)).toEqual(['One', 'so', 'Two', 'And three']);
   });
 
+  test('a size of letters, which is said to be chosen, or PowerPoint would find one that fits', async () => {
+    const { after, document } = await at((shapes, all) => ({ path: [...shapes, box(all, 'Two'), 'text'], delta: [{ retain: 3, props: { size: 9 } }] } as Op));
+    const data = new TextDecoder().decode((document as { media: Record<string, { data: Uint8Array }> }).media[(after as DiagramFrame).parts.data!]!.data);
+    expect(data.match(/<dgm:pt [^>]*><dgm:prSet[^>]*custT="1"[^>]*>/g)).toEqual([expect.stringContaining('{Two}')]);
+  });
+
+  test('how its text stands, which stays when the diagram is laid out anew', async () => {
+    const { document } = await at((shapes, all) => ({ path: [...shapes, box(all, 'Two'), 'body', 'anchor'], set: 'bottom' } as Op)), anchors = (one: Drawing): unknown[] => shapesOf(one).filter(({ text }) => text && plainText(text)).map(({ body }) => body?.anchor);
+    expect(anchors(get(document, path) as Drawing)).toEqual(['center', 'bottom', 'center']);
+    const changed = applyAll(document, [{ path: [...path, 'content', 'points', 2, 'text'], delta: [{ insert: 'And t' }, { delete: 1 }] } as Op]);
+    expect(anchors(get(await saved(format, changed), path) as Drawing)).toEqual(['center', 'bottom', 'center']);
+  });
+
   test('a look, which stays when the diagram is laid out anew', async () => {
     const { after, document, before } = await at((shapes, all) => ({ path: [...shapes, box(all, 'Two'), 'fill'], set: { type: 'solid', color: { rgb: 'FF0000' } } } as Op));
     expect([after.type, shapesOf(after)[box(before, 'Two')]!.fill]).toEqual(['diagram', { type: 'solid', color: { rgb: 'FF0000' } }]);

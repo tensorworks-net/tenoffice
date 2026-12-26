@@ -16,6 +16,10 @@ const LONG = 10_000, DEEP = 900, ALL = 1_048_576;
 // Some 400 MB
 const unpacked = (): Uint8Array => odf('spreadsheet', `<table:table table:name="A">${'<table:table-row/>'.repeat(2.2e7)}</table:table>`);
 
+// Every length that a page can give, as no page would.
+const LENGTHS = ['margin', 'padding', 'width', 'height', 'font-size', 'line-height', 'border-width', 'text-indent', 'letter-spacing', 'left', 'top', 'mso-tab-count', 'tab-size', 'column-gap', 'border-spacing', 'vertical-align', 'mso-width-alt', 'mso-height-source'];
+const sized = bytes(`<!DOCTYPE html>${LENGTHS.map((name) => `<div style="border:1px solid;${name}:1e300pt">a<span style="${name}:-1e300">b</span></div><table style="${name}:1e300px"><tr style="${name}:1e300pt"><td style="${name}:1e300em">c</table>`).join('')}`);
+
 const overlapped = (type: string): Uint8Array => overlapping(docx(times(3000, (i) => picture(`m${i}`)), ...Array.from({ length: 3000 }, (_, i): Part =>
   ({ name: `word/media/${1000 + i}.${type}`, id: `m${i}`, data: i === 2999 ? joined(png(9, 9, 8), new Uint8Array(3e7)) : new Uint8Array(1) }))));
 
@@ -66,6 +70,7 @@ export const BOMBS: Readonly<Record<string, readonly [format: string, make: () =
   'rows-grouped': ['xlsx', () => xlsx(`<sheetData>${times(50_000, (i) => `<row r="${i + 1}" outlineLevel="${i % 8}" ht="${i % 50}" customHeight="1"><c t="inlineStr"><is><t>${i}</t></is></c></row>`)}</sheetData>`)],
   'cell-far-away': ['xlsx', () => xlsx(`<sheetData><row r="1"><c r="A1"><v>1</v></c></row><row r="${ALL}"><c r="XFD${ALL}"><v>1</v></c></row></sheetData>`)],
   'columns': ['xlsx', () => xlsx(`<cols>${times(16_384, (i) => `<col min="${i + 1}" max="${i + 1}" width="${i % 200}"/>`)}</cols>${rows(3, (row) => times(16_384, () => `<c><v>${row}</v></c>`))}`)],
+  'sizes': ['xlsx', () => xlsx(`<sheetFormatPr defaultRowHeight="1e300" baseColWidth="1e9"/><cols><col min="1" max="2" width="1e300" customWidth="1"/><col min="3" max="3" width="-1e300"/></cols><sheetData>${times(5, (i) => `<row r="${i + 2}" ht="${['1e300', '-1e300', '1e-300', '2147483647', 'NaN'][i]}" customHeight="1"><c><v>1e308</v></c></row>`)}</sheetData><pageMargins left="1e300" right="-1e300" top="1e300" bottom="0" header="1e300" footer="-1"/><pageSetup scale="4294967295" fitToWidth="4294967295"/>`)],
   'rows-of-nothing': ['xlsx', () => xlsx(`<sheetFormatPr defaultRowHeight="0" zeroHeight="1"/><cols><col min="1" max="16384" width="0" hidden="1"/></cols>${rows(3, () => '<c><v>1</v></c>')}`)],
   'conditions': ['xlsx', () => xlsx(`${rows(3, () => '<c><v>1</v></c>')}${times(5000, (i) => `<conditionalFormatting sqref="A1:XFD${ALL}"><cfRule type="${i % 2 ? 'duplicateValues' : 'expression'}" priority="${i + 1}"><formula>SUM(A:XFD)&gt;${i}</formula></cfRule></conditionalFormatting>`)}`)],
   'formula-nested': ['xlsx', () => formula(nested(LONG, '(', '1', ')'))],
@@ -121,6 +126,9 @@ export const BOMBS: Readonly<Record<string, readonly [format: string, make: () =
   'html-tables': ['html', () => bytes(`<!DOCTYPE html>${nested(400, '<table><tr><td>', 'x', '</td></tr></table>')}`)],
   'html-spans': ['html', () => bytes(`<!DOCTYPE html><table>${`<tr>${'<td colspan=1000 rowspan=65534>x</td>'.repeat(20)}</tr>`.repeat(200)}</table>`)],
   'html-formatting': ['html', () => bytes(`<!DOCTYPE html>${'<b><i><p>'.repeat(20_000)}x`)],
+  'html-numbers': ['html', () => sized],
+  'html-numbers-cells': ['xls', () => sized],
+  'odt-sizes': ['odt', () => odf('text', `<text:p text:style-name="p">x<text:tab/><text:span text:style-name="t">y</text:span></text:p><table:table table:style-name="w"><table:table-column table:style-name="c"/><table:table-row table:style-name="r"><table:table-cell><text:p>x</text:p></table:table-cell></table:table-row></table:table>`, `<style:style style:name="p" style:family="paragraph"><style:paragraph-properties fo:margin-left="1e300cm" fo:margin-right="-1e300cm" fo:margin-top="1e300cm" fo:line-height="1e300%" fo:text-indent="-1e300cm" fo:padding="1e300cm" fo:border="1e300pt solid #ff0000"/></style:style><style:style style:name="t" style:family="text"><style:text-properties fo:font-size="1e300pt" fo:letter-spacing="-1e300pt" style:text-scale="1e300%" style:text-position="1e300% 1e300%"/></style:style><style:style style:name="w" style:family="table"><style:table-properties style:width="1e300cm" fo:margin-left="1e300cm"/></style:style><style:style style:name="c" style:family="table-column"><style:table-column-properties style:column-width="1e300cm"/></style:style><style:style style:name="r" style:family="table-row"><style:table-row-properties style:min-row-height="1e300cm"/></style:style>`)],
   'html-css': ['html', () => bytes(`<!DOCTYPE html><style>${times(3000, (i) => `${'div '.repeat(20)}.a${i}, * * * * :not(p) {color:red;margin:${i}px}`)}</style>${nested(300, '<div>', 'x', '</div>').repeat(20)}`)],
   'markdown-quotes': ['md', () => bytes(`${'> '.repeat(1e5)}x`)],
   'markdown-brackets': ['md', () => bytes(`${'['.repeat(1e5)}x${']'.repeat(1e5)}(y) ${'![['.repeat(3e4)}`)],

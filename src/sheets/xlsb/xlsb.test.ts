@@ -71,14 +71,14 @@ test('formulas', async () => {
     formulas.forEach((formula, i) => grid.cell(i, 5, { value: 0, formula }));
     grid.cell(1, 12, { value: 1, formula: 'Sales[@Price]' });
   }, { tables }, {
-    names: [{ name: 'total', formula: 'One!$A$1' }, ...MINE],
+    names: [{ name: 'total', formula: 'One!$A$1' }, { name: 'here', formula: '!$A$1' }, ...MINE],
     externals: [{ target: 'other.xlsx', sheets: [{ name: 'Sheet1', cells: { A1: 5 } }] }],
   });
   const { sheets: [sheet], names, externals } = await again(workbook);
   expect(formulas.map((_, i) => sheet!.grid.cell(i, 5)?.formula)).toEqual(formulas);
   expect(sheet!.grid.cell(1, 12)?.formula).toBe('Sales[[#This Row],[Price]]');
   expect(names).toMatchObject([
-    { name: 'total', formula: 'One!$A$1' }, ...MINE, { name: 'MyFunction', macro: true, hidden: true },
+    { name: 'total', formula: 'One!$A$1' }, { name: 'here', formula: '!$A$1' }, ...MINE, { name: 'MyFunction', macro: true, hidden: true },
   ]);
   expect(externals).toMatchObject([
     { target: 'other.xlsx', sheets: [{ name: 'Sheet1', cells: { A1: 5 } }, { name: 'Sheet9' }], names: [{ name: 'rate' }] },

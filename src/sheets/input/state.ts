@@ -1,0 +1,82 @@
+// What is going on in a sheet that is not in the workbook: what is being written, dragged and pointed at.
+import { applyAll, type Op } from '../../core/document/op.ts';
+import { PIXELS_PER_POINT } from '../../core/paint/show.ts';
+import type { EditorInputOptions, Pointer } from '../../core/text/edit/input/index.ts';
+import type { EditContext, SheetSelection } from '../edit/selection.ts';
+import { geometryOf } from '../layout/geometry.ts';
+import type { SheetHit } from '../layout/hit.ts';
+import type { Workbook } from '../model.ts';
+import type { SheetDrawings } from './drawings.ts';
+import type { SheetView } from './moving.ts';
+import type { Written } from './picking.ts';
+import { sheetOf, type WorkbookSelection } from './selection.ts';
+
+export interface Editing extends Written {
+  readonly isNew: boolean;                 // it began with typing over the cell, so that the arrows lead out of it
+  readonly picked?: Picked;
+  readonly sheet?: string;                 // the id of the sheet that is looked at for references, if it is not the one of the cell
+}
+
+// The reference that was pointed at last: another takes its place until something is typed.
+export interface Picked {
+  readonly at: number;                     // in the text
+  readonly end: number;
+  readonly cells: SheetSelection;
+}
+
+export interface SheetInputOptions extends EditorInputOptions<Workbook, WorkbookSelection> {
+  readonly view: () => SheetView;          // of the sheet `input.sheet`
+  readonly pointAt: (event: MouseEvent) => readonly [x: number, y: number] | undefined;
+  readonly context?: EditContext;
+  // What the sheet cannot do by itself: open the menu of a filter or a list, follow a link, press a button that is drawn on it. True:
+  // it was that. There is no pointer if it was a key.
+  readonly hit?: (hit: SheetHit, pointer?: Pointer<WorkbookSelection>) => boolean | void;
+  readonly scale?: () => number;           // CSS pixels for a point of the window: what drawings are taken by is as large at any. Default: 96 / 72
+  readonly completes?: boolean;            // what is typed, by what stands in the column already. Default true
+}
+
+export class SheetState {
+  readonly #options: Pick<SheetInputOptions, 'view' | 'scale'>;
+  #loading: Promise<SheetDrawings> | undefined;
+  #tried: { readonly of: Workbook; readonly trying: SheetState['trying']; readonly shown: Workbook } | undefined;
+  editing: Editing | undefined;
+  drawings: SheetDrawings | undefined;     // loaded when there are some, or somebody wants to draw one
+  trying: ((document: Workbook) => readonly Op[]) | undefined; // what comes of dragging if it ends here: the size of a column
+  extends = false;                         // F8: the arrows select as with Shift
+  adding: SheetSelection | undefined;      // Shift+F8: what stays selected beside what is selected next
+  extended: SheetSelection | undefined;    // what was made larger last, for that end of it to be seen
+  tabbed: { readonly column: number; readonly to: SheetSelection } | undefined; // where Tab began, for Enter goes back below that
+  onlyValues = false;                      // Ctrl+Shift+V is on its way
+
+  constructor(options: Pick<SheetInputOptions, 'view' | 'scale'>) { this.#options = options; }
+
+  load(): Promise<SheetDrawings> {
+    const { view, scale = () => PIXELS_PER_POINT } = this.#options;
+    return (this.#loading ??= import('./drawings.ts').then(({ SheetDrawings }) =>
+      (this.drawings = new SheetDrawings(view, () => view().window.zoom * scale()))).catch((problem: unknown) => {
+      this.#loading = undefined;           // without a network the next time tries again
+      throw problem;
+    }));
+  }
+
+  // Which sheet is looked at.
+  sheet({ sheets }: Workbook, selection: WorkbookSelection | undefined): number {
+    const id = this.editing?.sheet, other = id === undefined ? -1 : sheets.findIndex((sheet) => sheet.id === id);
+    return other >= 0 ? other : selection ? sheetOf(selection) : 0;
+  }
+
+  // The workbook as it would be if what is dragged was let go of here.
+  shown(document: Workbook): Workbook {
+    const { trying } = this;
+    if (!trying) return document;
+    if (this.#tried?.of !== document || this.#tried.trying !== trying) this.#tried = { of: document, trying, shown: applyAll(document, trying(document)) };
+    return this.#tried.shown;
+  }
+
+  // For what goes by the sheet of the cell, also while another is looked at.
+  viewOf(document: Workbook, index: number): SheetView {
+    const { window, environment } = this.#options.view();
+    if (this.editing?.sheet === undefined) return { window, environment };
+    return { environment, window: { ...window, geometry: geometryOf(document, document.sheets[index]!, environment.fonts) } };
+  }
+}

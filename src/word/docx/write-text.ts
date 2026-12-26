@@ -23,6 +23,7 @@ import { writeTable } from './write-table.ts';
 // What the text of one part shares with that of the others.
 interface SharedNumbers {
   readonly comments: ReadonlyMap<string, number>;                  // by id: the number each is written with
+  readonly placed: Set<string>;                                    // comments that have their place in the text
   readonly note: ((note: Note) => number) | undefined;             // takes a note in, gives its number. Notes have none
   readonly bookmarks: Set<string>;                                 // names that are taken
 }
@@ -262,6 +263,7 @@ export class TextWriter {
       case 'commentEnd': {
         const id = this.#shared.comments.get(word.id), marker = this.#marker(word);
         if (id === undefined) return { content: [] };
+        this.#shared.placed.add(word.id);
         return { bare: true, content: [...(marker ? [marker] : []), xml('w:r', null, this.#look(props), xml('w:commentReference', { 'w:id': id }))] };
       }
       default: {

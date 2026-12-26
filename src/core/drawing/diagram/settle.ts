@@ -17,7 +17,7 @@ import { resolveGeometry } from '../geometry/shape.ts';
 import { NO_FRAME } from '../geometry/transform.ts';
 import type { DiagramContent, DiagramFrame, Drawing, Frame, Group } from '../model.ts';
 import { withShape } from '../ooxml/diagram-boxes.ts';
-import { openDiagram, openPart, pointsOf, readContent, textOf, withChanges, withText, type OpenDiagram } from '../ooxml/diagram-data.ts';
+import { openDiagram, openPart, pointsOf, readContent, textOf, withBody, withChanges, withText, type OpenDiagram } from '../ooxml/diagram-data.ts';
 import { DRAWN_KEYS, LOOK_KEYS, readDrawn, withShapes, type ShapeChange, type ShapeKey } from '../ooxml/diagram-drawing.ts';
 import { pointsShown } from './showing.ts';
 
@@ -102,12 +102,15 @@ type Change = (point: XmlElement) => XmlElement;
 const NOTHING: RichText = { blocks: [{ type: 'paragraph', props: {}, content: [] }] }, BOX_KEYS: readonly ShapeKey[] = ['frame', 'geometry', 'style', ...LOOK_KEYS];
 
 function sayInData(diagram: DiagramFrame, data: XmlElement, base: DiagramContent, all: readonly ShapeChange[], { read, write }: OpenDiagram, media: AllMedia): Said {
-  const ofText = all.filter(({ keys }) => keys.has('text')), shown = ofText.length ? pointsShown({ ...diagram, content: base }, media) : new Map<string, readonly string[]>();
+  const ofText = all.filter(({ keys }) => keys.has('text') || keys.has('body')), shown = ofText.length ? pointsShown({ ...diagram, content: base }, media) : new Map<string, readonly string[]>();
   const points = new Map(pointsOf(data).map((point) => [point.attributes['modelId'] ?? '', point])), texts = new Map<string, RichText>(), changes = new Map<string, Change>();
   const change = (id: string, next: Change): void => { const before = changes.get(id); changes.set(id, before ? (point) => next(before(point)) : next); };
   let isPart = false;
-  for (const { from, to } of ofText) {
-    const ids = (shown.get(from.id) ?? []).filter((id) => points.has(id)), before = ids.map((id) => texts.get(id) ?? textOf(points.get(id)!, read)), after = spread(before, { from: from.text ?? NOTHING, to: to.text ?? NOTHING });
+  for (const { from, to, keys } of ofText) {
+    const ids = (shown.get(from.id) ?? []).filter((id) => points.has(id));
+    if (keys.has('body') && ids[0] !== undefined) change(ids[0], (point) => withBody(point, from.body ?? {}, to.body ?? {}, read, write)); // the first has the word for all
+    if (!keys.has('text')) continue;
+    const before = ids.map((id) => texts.get(id) ?? textOf(points.get(id)!, read)), after = spread(before, { from: from.text ?? NOTHING, to: to.text ?? NOTHING });
     if (!after) isPart = true;
     after?.forEach((text, i) => { if (text !== before[i]) texts.set(ids[i]!, text); });
   }

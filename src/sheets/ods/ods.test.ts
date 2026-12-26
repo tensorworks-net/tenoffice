@@ -100,10 +100,10 @@ test('the look of a column is that of the cells that name none, and a cell can g
 
 test('formulas with sheets, names, whole columns and external books', async () => {
   const formulas = ["'It''s'!A1+One!$B$2", 'SUM(A:A)', 'total*2', "[1]Sheet1!$A$1", 'IF(A1="x;y",{1,2;3,4},"")', '#REF!+1', 'A1:B2 B1:C3'];
-  const workbook = withGrid((grid) => formulas.forEach((formula, i) => grid.cell(i, 5, { value: 0, formula })), {}, { names: [{ name: 'total', formula: 'One!$A$1:$A$9' }], externals: [{ target: 'other.xlsx', sheets: [{ name: 'Sheet1', cells: { A1: 5 } }] }] as never });
+  const workbook = withGrid((grid) => formulas.forEach((formula, i) => grid.cell(i, 5, { value: 0, formula })), {}, { names: [{ name: 'total', formula: 'One!$A$1:$A$9' }, { name: 'here', formula: 'SUM(!$A$1:$B$2)' }], externals: [{ target: 'other.xlsx', sheets: [{ name: 'Sheet1', cells: { A1: 5 } }] }] as never });
   const book = await again({ ...workbook, sheets: [...workbook.sheets, { ...workbook.sheets[0]!, id: '2', name: "It's" }] });
   expect(cells(book.sheets[0]).map(([, , { formula }]) => formula)).toEqual(formulas);
-  expect(book.names).toEqual([{ name: 'total', formula: 'One!$A$1:$A$9' }]);
+  expect(book.names).toEqual([{ name: 'total', formula: 'One!$A$1:$A$9' }, { name: 'here', formula: 'SUM(!$A$1:$B$2)' }]);
   expect(book.externals?.[0]).toMatchObject({ target: 'other.xlsx' });
 });
 

@@ -3,6 +3,7 @@
 import { chain, type Edit, type Path } from '../../core/document/op.ts';
 import { drawingAt, type DrawingSelection } from '../../core/drawing/edit/places.ts';
 import type { Drawing } from '../../core/drawing/model.ts';
+import type { Editor } from '../../core/edit/editor.ts';
 import { caret, select, textOf, type TextSelection } from '../../core/text/edit/index.ts';
 import type { Command } from '../../core/text/edit/input/index.ts';
 import { textLength } from '../../core/text/text.ts';
@@ -18,6 +19,16 @@ export function textAt(selection: WordSelection, length: 0 | 1 = 0): TextSelecti
   if (!isDrawn(selection)) return selection;
   const path = selection.drawings[0]?.path ?? [], object = path.slice(0, path.lastIndexOf('drawing')), at = object.at(-1);
   return typeof at === 'number' ? select(object.slice(0, -1), at, at + length) : caret(['body'], 0);
+}
+
+// To be called after each change: when somebody else has deleted the drawings that are selected, the caret is where they were.
+export function keepsPlace(editor: Editor<WordDocument, WordSelection>): () => void {
+  let place: unknown;
+  return () => {
+    const { selection } = editor;
+    if (selection && isDrawn(selection)) place = editor.keep(textAt(selection));
+    else if (!selection && place !== undefined) editor.selection = editor.restore(place) ?? caret(['body'], 0);
+  };
 }
 
 // The texts written in shapes, also in those of a group.

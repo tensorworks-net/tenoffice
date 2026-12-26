@@ -107,7 +107,7 @@ reading and writing (`character.ts`, `paragraph.ts`, `section.ts`, `row.ts`). `[
 - [x] What Word 2007 and later put beside a shape (the DrawingML in metroBlob): effects, themes, newer shapes, also for the shapes in a group
 - [x] Charts and diagrams of newer documents are written as shapes, with the chart or diagram itself beside them, as Word does; a chart has the document's theme as its own. No Word was there to open one
 - [~] Ink is written as its picture, if it has one
-- [~] A chart or shape can only be in the main text and in headers. Of those in notes, comments and text boxes (one in fifty documents) the text is written, in the line where the shape was, and all of a picture
+- [~] A chart or shape can only be in the main text and in headers. Of those in notes, comments and text boxes (one in two hundred documents, none of them a doc) the text is written, in the line where the shape was, and all of a picture
 - [x] The color or fill of the pages
 
 ## Writing

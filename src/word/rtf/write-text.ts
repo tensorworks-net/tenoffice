@@ -24,7 +24,7 @@ import { twipsOf } from './codec.ts';
 
 // What \pard means in the files that are written here: they always say it if there is space between scripts.
 export const PLAIN_PARAGRAPH: ParagraphProps = { ...PARD, autoSpaceLatin: false, autoSpaceNumbers: false, adjustRightIndent: false, widowControl: true };
-const SIGNS = /((?:[\uf000-\uf0ff]|[\t\v\f])+)/; // of a symbol font, with what has no look of its own
+const SIGNS = /([\uf000-\uf0ff]+)/;       // of a symbol font
 const EAST_ASIAN = /([\u1100-\u11ff\u2e80-\u9fff\ua960-\ua97f\uac00-\ud7ff\uf900-\ufaff\ufe30-\ufe4f\uff00-\uffef]+)/;
 const MOVES = { moveFromStart: 'mvfmf', moveFromEnd: 'mvfml', moveToStart: 'mvtof', moveToEnd: 'mvtol' } as const;
 const TAB_LEADERS: Readonly<Record<string, string>> = { dot: 'ptabldot', middleDot: 'ptablmdot', hyphen: 'ptablminus', underscore: 'ptabluscore' };

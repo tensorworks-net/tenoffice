@@ -57,7 +57,7 @@ export class TextReader {
     this.context = { ...context, ids: new ShapeIds(root, scope), textBox: (content) => this.text(content) };
     this.shared = shared;
     this.outline = outlineOf(root);
-    this.#picts = context.drawings && new context.drawings.PictReader(this.context, this.outline.shapeTypes);
+    this.#picts = context.drawings?.PictReader && new context.drawings.PictReader(this.context, this.outline.shapeTypes);
     this.#preserve = root.attributes['xml:space'] === 'preserve';
   }
 
@@ -166,7 +166,7 @@ export class TextReader {
   // w:drawing, or VML, in which there may be several.
   drawings(element: XmlElement): InlineDrawing[] {
     if (element.name !== 'w:drawing') return this.#picts?.read(element) ?? [];
-    const drawing = this.context.drawings?.readWordDrawing(element, this.context);
+    const drawing = this.context.drawings?.readWordDrawing?.(element, this.context);
     return drawing ? [drawing] : [];
   }
 
@@ -447,7 +447,7 @@ const CONTENTS: Handlers = {
   },
   'mc:AlternateContent': (reader, element, props) => {
     const { content, understood, fallback: instead, unknown } = chooseContent(element), fallback = innermost(instead);
-    const found = [understood, fallback, unknown].some((choice) => child(choice, 'w:drawing')) && reader.context.drawings?.readAlternative(understood, fallback, unknown, reader.context, (inner) => (DRAWINGS.has(inner.name) ? reader.drawings(inner)[0] : undefined));
+    const found = [understood, fallback, unknown].some((choice) => child(choice, 'w:drawing')) && reader.context.drawings?.readAlternative?.(understood, fallback, unknown, reader.context, (inner) => (DRAWINGS.has(inner.name) ? reader.drawings(inner)[0] : undefined));
     if (found) reader.embed(found, props);
     else reader.contents(content, props);
   },

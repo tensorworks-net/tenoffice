@@ -10,6 +10,7 @@ import { cellName, parseRange, parseRanges, sameName } from '../refs.ts';
 import { pointsOfWidth, USUAL_COLUMN } from '../widths.ts';
 import { writeConditions } from './conditions.ts';
 import { DEFAULT } from './formats.ts';
+import { ALLOWED } from './losses.ts';
 import { gatherBorders } from './merged-borders.ts';
 import { printRanges, TITLES, writeNames } from './names.ts';
 import { Places } from './places.ts';

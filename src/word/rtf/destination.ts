@@ -26,6 +26,7 @@ export interface Group {
   ownsParagraph: boolean;
   story: Story;
   link?: Hyperlink | undefined;            // it is inside of
+  shapeField?: { isFilled: boolean } | undefined; // the result of a SHAPE field, and whether its shape has come
   fallback: number;                        // how many characters stand for a \u in old readers
 }
 

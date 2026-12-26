@@ -20,6 +20,7 @@ export type Variant = keyof PageVariants;
 
 export interface Layout {
   readonly page: Pick<SectionProps, 'width' | 'height' | 'landscape' | 'marginTop' | 'marginBottom' | 'marginLeft' | 'marginRight' | 'gutter' | 'columns' | 'borders' | 'grid' | 'rtl' | 'direction' | 'verticalAlign'>;
+  readonly lines?: number;                 // that a page has room for, if the grid says no more than that, as Word writes it
   readonly format?: string;
   readonly areas: Readonly<Partial<Record<Kind, Attributes>>>;
   readonly usage: string;                  // 'all', 'left', 'right', 'mirrored'
@@ -71,7 +72,7 @@ function readLayout(element: XmlElement | undefined, gutterAtTop: boolean): Layo
     return round((side === (gutterAtTop ? 'top' : 'left') ? -gutter : 0) + (length(attributes[`fo:margin-${side}`] ?? attributes['fo:margin']) ?? USUAL_MARGIN) + all + (length(attributes[`fo:padding-${side}`] ?? attributes['fo:padding']) ?? 0));
   };
   const lines = Object.fromEntries(SIDES.flatMap((side) => (borders[side] && borders[side].style !== 'none' ? [[side, borders[side]]] : [])));
-  const grid = entryOf(GRIDS, attributes['style:layout-grid-mode'] ?? ''), pitch = length(attributes['style:layout-grid-base-height']), ruby = length(attributes['style:layout-grid-ruby-height']) ?? 0;
+  const grid = entryOf(GRIDS, attributes['style:layout-grid-mode'] ?? ''), pitch = length(attributes['style:layout-grid-base-height']), ruby = length(attributes['style:layout-grid-ruby-height']) ?? 0, lines = integer(attributes['style:layout-grid-lines']);
   const writing = attributes['style:writing-mode'], format = attributes['style:num-format'];
   const area = (kind: Kind): Attributes | undefined => child(child(element, `style:${kind}-style`), AREA)?.attributes;
   const kept = Object.fromEntries(Object.entries(attributes).filter(([name]) => !READ.test(name))), children = [...elements(properties)].filter(({ name }) => name !== 'style:columns');
@@ -87,7 +88,7 @@ function readLayout(element: XmlElement | undefined, gutterAtTop: boolean): Layo
       grid: grid && defined({ type: grid, linePitch: pitch === undefined ? undefined : round(pitch + ruby) }), rtl: writing === 'rl-tb' || writing === 'rl' || undefined, direction: writing?.startsWith('tb') ? 'down' : undefined,
       verticalAlign: undefined,
     }),
-    ...(format !== undefined && format !== '1' && { format: readNumberFormat(format)! }), areas: defined({ header: area('header'), footer: area('footer') }), usage: element?.attributes['style:page-usage'] ?? 'all',
+    ...(grid && !pitch && lines && lines > 0 && { lines }), ...(format !== undefined && format !== '1' && { format: readNumberFormat(format)! }), areas: defined({ header: area('header'), footer: area('footer') }), usage: element?.attributes['style:page-usage'] ?? 'all',
     extra: [...(Object.keys(kept).length || children.length ? [xml(LAYOUT, kept, children)] : []), ...looks],
   };
 }
@@ -200,7 +201,7 @@ export class PageBook {
     const main = turns ? right! : next ?? master, laterPages = next && !turns && this.sharesPaper(master, next) ? this.#laterPages(master, next) : undefined;
     // A first page that has what the others have is nothing special: it begins on an even or odd one.
     const same = next !== undefined && !turns && !laterPages && (['header', 'footer'] as const).every((kind) => equal(this.#content(master.stories[kind]), this.#content(main.stories[kind])));
-    const shown = turns || same ? main : master, { page, format, extra } = shown.layout, differs = next !== undefined && !turns && !same;
+    const shown = turns || same ? main : master, { page, lines, format, extra } = shown.layout, differs = next !== undefined && !turns && !same;
     const { attributes } = shown.element, name = xml('style:master-page', { 'style:name': attributes['style:name'] ?? 'Standard', 'style:display-name': attributes['style:display-name'], ...(differs && { 'style:next-style-name': next.name }) });
     const frame = { ...this.#frame(shown), ...(laterPages && { laterPages }) }, variants = (kind: Kind): PageVariants | undefined => {
       const { stories } = main;
@@ -208,9 +209,9 @@ export class PageBook {
       const found = defined<PageVariants>({ default: stories[kind].default, first, even: turns ? left!.stories[kind].default ?? this.empty(left!.name, kind, 'even', frame) : stories[kind].even });
       return Object.values(found).some((id) => !this.#empty.has(id)) ? found : undefined;
     };
-    const headers = variants('header'), footers = variants('footer');
+    const headers = variants('header'), footers = variants('footer'), room = page.direction === 'down' ? page.width - page.marginLeft - page.marginRight : page.height - frame.marginTop - frame.marginBottom;
     return defined<SectionProps>({
-      ...page, ...frame, columns: fitColumns(page.columns, page.width - page.marginLeft - page.marginRight), headers, footers, firstPageDiffers: differs || headers?.first || footers?.first ? true : undefined,
+      ...page, ...frame, ...(lines && room > 0 && { grid: { ...page.grid, linePitch: round(room / lines, 2) } }), columns: fitColumns(page.columns, page.width - page.marginLeft - page.marginRight), headers, footers, firstPageDiffers: differs || headers?.first || footers?.first ? true : undefined,
       pageNumbers: format ? { format } : undefined, extra: serialize(name) + extra.filter((element) => !(element.name === 'style:header-style' && !headers) && !(element.name === 'style:footer-style' && !footers)).map((element) => serialize(element)).join(''),
     });
   }

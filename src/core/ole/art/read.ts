@@ -217,7 +217,7 @@ const LOCKS = {
 const WITHOUT_TEXT = new Set([PICTURE, LINE]);
 
 function describe(shape: ArtShape, props: ArtProps, { id }: Reading): Pick<Drawing, 'id' | 'name' | 'description' | 'hidden' | 'locks'> {
-  const textless = shape.children !== undefined || WITHOUT_TEXT.has(shape.type) || CONNECTORS.has(shape.type);
+  const textless = shape.children !== undefined || WITHOUT_TEXT.has(shape.type) || CONNECTORS.has(shape.type) || shape.flags.has('ole');
   const locks = Object.entries(LOCKS).flatMap(([name, lock]) => (props[name as keyof typeof LOCKS] && !(lock === 'text' && textless) ? [lock] : []));
   return {
     id: id(shape), ...(shape.props.wzName && { name: shape.props.wzName }), ...(shape.props.wzDescription && { description: shape.props.wzDescription }),

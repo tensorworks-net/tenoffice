@@ -71,11 +71,12 @@ export function attacksOn(pattern: RegExp, isThorough: boolean): Attack[] {
   return out;
 }
 
+// Milliseconds of the processor: on the clock whatever takes long is interrupted by all else that runs, and seems to take longer still.
 function timeOf(pattern: RegExp, text: string): number {
-  const start = performance.now();
+  const start = process.threadCpuUsage();
   pattern.lastIndex = 0;
   if (pattern.global) text.replace(pattern, ''); else pattern.test(text);
-  return performance.now() - start;
+  return process.threadCpuUsage(start).user / 1000;
 }
 
 // How many milliseconds 3000 letters take, if that is more than in proportion to their number: 0 for most.

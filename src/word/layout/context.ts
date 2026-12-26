@@ -65,6 +65,7 @@ export class Context {
   readonly rowsLeaveOutMargins: boolean;   // the heights that rows are given
   readonly narrowestGap: number;           // that text goes into, beside what floats
   readonly breaksFloatingTables: boolean;
+  readonly linesHang: boolean;             // what a multiple of the line height adds to a line may be below the page's text
   readonly textGoesOnBeside: boolean;      // beside a floating table that is broken: else it is on the page with the last of it
   readonly keepsWordsOnPage: boolean;      // a line that ends in a divided word is not the last on a page
   readonly pageless: boolean;              // see `stretch.ts`
@@ -83,6 +84,7 @@ export class Context {
     const isOlder = Number(compatibility.compatibilityMode ?? 12) < 15;
     this.tableTextLinesUp = this.tablesFillMargin = this.drawingsLeaveCells = this.rowsLeaveOutMargins = isOlder;
     this.narrowestGap = textRules === 'writer' ? NARROWEST_IN_WRITER : isOlder ? NARROWEST_ONCE : NARROWEST;
+    this.linesHang = textRules !== 'writer';
     this.breaksFloatingTables = compatibility.doNotBreakWrappedTables !== true;
     this.pageless = source.options.pageless !== undefined;
     this.keepsWordsOnPage = isOn(compatibility.useWord2013TrackBottomHyphenation) && !isOn(compatibility.allowHyphenationAtTrackBottom);

@@ -105,8 +105,11 @@ export const commentNumbers = ({ comments }: WordDocument): ReadonlyMap<string, 
 
 const MARK_STYLE = 'annotation reference';
 
-export function writeComments({ comments, styles }: WordDocument, numbers: ReadonlyMap<string, number>, writer: TextWriter): Readonly<Record<'comments' | 'commentsExtended' | 'commentsIds' | 'commentsExtensible', XmlElement>> | undefined {
-  const all = Object.entries(comments);
+// Those that have a place in the text, or answer one that has. The text of others is gone, and Word knows none without.
+export const commentsAt = (comments: WordDocument['comments'], placed: ReadonlySet<string>): readonly (readonly [string, Comment])[] =>
+  Object.entries(comments).filter(([id, { parent }]) => placed.has(id) || (parent !== undefined && placed.has(parent)));
+
+export function writeComments(all: ReturnType<typeof commentsAt>, styles: WordDocument['styles'], numbers: ReadonlyMap<string, number>, writer: TextWriter): Readonly<Record<'comments' | 'commentsExtended' | 'commentsIds' | 'commentsExtensible', XmlElement>> | undefined {
   if (!all.length) return undefined;
   const style = Object.keys(styles).find((id) => entryOf(styles, id)!.name === MARK_STYLE);
   const hex = (value: number): string => value.toString(16).toUpperCase().padStart(8, '0');

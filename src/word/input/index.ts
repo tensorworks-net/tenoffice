@@ -26,7 +26,7 @@ import { caret, type TextEdit } from '../../core/text/edit/index.ts';
 import type { WordDocument } from '../model.ts';
 import { Drawn, wordCommands, type WordInputOptions } from './commands.ts';
 import type { WordShown } from './pointer.ts';
-import { isDrawn, textAt, type WordSelection } from './selection.ts';
+import { isDrawn, keepsPlace, textAt, type WordSelection } from './selection.ts';
 
 export type { WordInputOptions } from './commands.ts';
 export { moveTo, placeOf, pointTo, selectedRects, sideOf, type Moved } from './moving.ts';
@@ -37,9 +37,13 @@ export class WordInput extends EditorInput<WordDocument, WordSelection> {
   readonly #drawn: Drawn;
 
   constructor({ through, ...options }: WordInputOptions) {
-    const drawn = new Drawn(options);
+    const drawn = new Drawn(options), keepPlace = keepsPlace(options.editor);
     super({
       ...options,
+      changed: () => {
+        keepPlace();
+        options.changed?.();
+      },
       ...(through && { through: (document, selection, edit) => (isDrawn(edit.selection) ? edit : through(document, textAt(selection), edit as TextEdit)) }),
     }, wordCommands(options, drawn));
     this.#drawn = drawn;

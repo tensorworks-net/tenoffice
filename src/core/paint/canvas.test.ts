@@ -212,6 +212,17 @@ test('crisp lines have longer dashes as they are wider, so that these stay dashe
   expect(inkAlong(painted([dashed([['M', 0, 0], ['L', 40, 40]])], { crisp: true }), (i) => [i, i])).toBeGreaterThan(1.2 * inkAlong(painted([dashed([['M', 0, 0], ['L', 40, 40]])]), (i) => [i, i]));
 });
 
+test('lines are crisp on layers and in hatches too, but not in a hatch that they would fill', () => {
+  const slanted = (size: number): Item => ({ type: 'path', path: [['M', 0, 0], ['L', size, size]], stroke: { paint: solid(BLACK), width: 0.1 } });
+  const down = (scene: Scene, crisp = true): number => inkAlong(painted(scene, { crisp }), (i) => [20, i]);
+  const faded: Item = { type: 'group', opacity: 0.5, items: [slanted(40), box(30, 0, 5, 5)] };
+  expect(down([faded])).toBeGreaterThan(0.45);
+  expect(down([faded], false)).toBeLessThan(0.15);
+  const hatched = (size: number): Scene => [box(0, 0, 40, 40, { type: 'pattern', tile: [slanted(size)], width: size, height: size })];
+  expect(down(hatched(8))).toBeGreaterThan(3); // five lines
+  expect(down(hatched(2))).toBeLessThan(6);    // twenty
+});
+
 test('a crisp line with a gradient keeps its colors where they are', () => {
   const paint: Paint = { type: 'linear', from: [0, 0], to: [40, 0], stops: [{ at: 0, color: RED }, { at: 0.5, color: RED }, { at: 0.5, color: GREEN }, { at: 1, color: GREEN }] };
   const at = painted([{ type: 'path', path: [['M', 0, 0], ['L', 40, 40]], stroke: { paint, width: 0.2 } }], { crisp: true });

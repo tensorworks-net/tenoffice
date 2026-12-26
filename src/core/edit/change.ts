@@ -5,6 +5,11 @@ import type { DeltaItem, Patch } from '../text/delta.ts';
 import type { ParagraphProps } from '../text/properties.ts';
 import type { Id, IdRange } from './sequence.ts';
 
+// The version of what changes can say. To be raised when there is an operation, or a form of one, that an earlier version of the
+// library would refuse, or when `fits` of any of the three applications takes or refuses something it did not before. Whoever
+// has another number cannot edit together with one who has this (collab/words.ts).
+export const OPERATIONS = 1;
+
 // Names a value in the document: where it was when it came to be, whatever has moved or changed since. It starts from the
 // document itself (''), or from the operation that brought the value in ('@client.counter'), and goes down from there by
 // property ('/slides') and by element ('#3').

@@ -63,7 +63,7 @@ editor.undo();
 
 For keys, the pointer, input methods and the clipboard there are `word/input`, `sheets/input` and `slides/input`, which turn what
 happens in the browser into these commands. [test/svelte/components](test/svelte/components) shows a document of any length and a sheet, both to
-write in, and a slide, each as a component of a hundred lines at most.
+write in, and a slide, each as a component of about a hundred lines.
 
 ## Together
 
@@ -82,7 +82,8 @@ console.log(plainText(ann.document.body), '=', plainText(bob.document.body));   
 ```
 
 Whoever has the same changes has the same document, in whatever order they came. No server has to decide anything.
-[docs/collaboration.md](docs/collaboration.md) says how to keep them and how to show where the others are.
+`collab` has what goes around that: a room on the server, and in every page a link to it that also works offline.
+[docs/collaboration.md](docs/collaboration.md) says how to keep the changes and how to show where the others are.
 
 ## Save
 
@@ -110,25 +111,26 @@ those a browser has to load, compressed, for each alone; what several of them ne
 
 | `@tensorworks-net/tenoffice…` | KB | |
 | --- | --- | --- |
-| (the package itself) | 17 | open, save and show pages of anything; the rest is loaded for what a file turns out to be |
-| `/word`, `/sheets`, `/slides` | 97, 92, 138 | open, make and save one kind of document |
-| `/word/layout` | 114 | pages of a document, and what is where on them |
-| `/word/edit` | 86 | commands on text; those on tables, pictures, fields, pages and versions are in `/word/edit/…` |
-| `/word/input` | 125 | keys, pointer, input methods and clipboard |
-| `/sheets/layout` | 168 | the window of a sheet, and its pages on paper |
-| `/sheets/edit` | 217 | commands on cells, rows, tables, charts and pivot tables |
-| `/sheets/input` | 183 | keys, writing in cells, pointer and clipboard |
-| `/sheets/formula` | 65 | calculates; functions are loaded as they are needed |
-| `/slides/layout` | 100 | slides as pictures, and what is where on them |
-| `/slides/edit` | 102 | commands on slides, designs and animations; those on shapes are in `/core/drawing/edit` |
-| `/slides/input` | 162 | keys, pointer and clipboard on a slide; `/slides/input/overview` for the list of the slides |
-| `/slides/show` | 117 | plays a presentation, with transitions and animations |
+| (the package itself) | 18 | open, save and show pages of anything; the rest is loaded for what a file turns out to be |
+| `/word`, `/sheets`, `/slides` | 92, 88, 134 | open, make and save one kind of document |
+| `/word/layout` | 116 | pages of a document, and what is where on them |
+| `/word/edit` | 89 | commands on text; those on tables, pictures, fields, pages and versions are in `/word/edit/…` |
+| `/word/input` | 130 | keys, pointer, input methods and clipboard |
+| `/sheets/layout` | 148 | the window of a sheet, and its pages on paper |
+| `/sheets/edit` | 224 | commands on cells, rows, tables, charts and pivot tables |
+| `/sheets/input` | 138 | keys, writing in cells, pointer and clipboard |
+| `/sheets/formula` | 66 | calculates; functions are loaded as they are needed |
+| `/slides/layout` | 88 | slides as pictures, and what is where on them |
+| `/slides/edit` | 108 | commands on slides, designs and animations; those on shapes are in `/core/drawing/edit` |
+| `/slides/input` | 163 | keys, pointer and clipboard on a slide; `/slides/input/overview` for the list of the slides |
+| `/slides/show` | 112 | plays a presentation, with transitions and animations |
 | `/worker` | 1 | opens and saves in a worker |
+| `/collab` | 31 | a room for a document on your server, and the link to it in every page |
 | `/core/paint` | 16 | draws pages on a canvas or as SVG |
-| `/core/paint/pdf` | 31 | writes them as PDF |
-| `/core/fonts`, `/core/fonts/web` | 30, 58 | the fonts of the computer, or those of your server |
-| `/core/access` | 10 | what a page says, for screen readers and the browser's search |
-| `/core/edit` | 21 | the editor below the three, for data of your own |
+| `/core/paint/pdf` | 40 | writes them as PDF |
+| `/core/fonts`, `/core/fonts/web` | 34, 39 | the fonts of the computer, or those of your server |
+| `/core/access` | 11 | what a page says, for screen readers and the browser's search |
+| `/core/edit` | 25 | the editor below the three, for data of your own |
 
 Nothing happens on import, and nothing asks for a window or a document before it is used, so all of it can be imported on a
 server and in a worker. In a bundler `import()` makes chunks of the parts that are loaded later.

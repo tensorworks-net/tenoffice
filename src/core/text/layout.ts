@@ -173,6 +173,7 @@ export interface Line {
   readonly top: number;                    // from the paragraph's top
   readonly height: number;
   readonly baseline: number;               // from the line's top
+  readonly added?: number;                 // the part of its height that a multiple of the line height adds below the text
   readonly x: number;                      // where its text starts and how far it goes, without the spaces at its end
   readonly width: number;
   readonly fragments: readonly Fragment[]; // in visual order, left to right

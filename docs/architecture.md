@@ -321,5 +321,5 @@ Svelte can hold them in `$state.raw`, and `Editor.subscribe` follows the store c
 - **In a worker** everything runs, laying out and painting included. `worker` opens and saves there. Documents are laid out on the
   page, because every click asks the layout something.
 
-`test/svelte` has components that do all this, each of a hundred lines at most, and `test/svelte.browser.ts` tries them in an
+`test/svelte` has components that do all this, each of about a hundred lines, and `test/svelte.browser.ts` tries them in an
 application of Vite and one of SvelteKit that have installed the package. What a component would need more lines for is missing here.

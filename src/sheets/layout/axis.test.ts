@@ -58,3 +58,10 @@ test('a copy goes its own way', () => {
   axis.resize(3, 10);
   expect([axis.start(10), copy.start(10)]).toEqual([100, 117]);
 });
+
+test('is of sizes that can be added up, whatever a file says', () => {
+  const axis = axisOf(1000, 10, [[1, 1, 1e300], [3, 1, -50], [5, 1, Number.NaN]]);
+  expect(axis.start(3) - axis.start(2)).toBe(10);
+  expect([3, 5].map((index) => axis.size(index))).toEqual([0, 0]);
+  expect(axis.at(axis.start(4) + 5)).toBe(4);
+});

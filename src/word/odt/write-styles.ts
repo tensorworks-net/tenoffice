@@ -207,7 +207,7 @@ export class StyleWriter {
       const { list, tabs, ...props } = style.paragraph ?? {}, outline = type === 'paragraph' ? props.outlineLevel ?? (fromOdf ? undefined : headingOf(style.name)) : undefined, numbered = type === 'paragraph' ? lists.ofStyle(style, outline) : undefined;
       result.push(xml('style:style', {
         ...kept?.attributes, 'style:name': name, 'style:display-name': shown === name ? undefined : shown, 'style:family': type === 'character' ? 'text' : 'paragraph', 'style:parent-style-name': chained ? names.of(type, style.basedOn) : undefined,
-        'style:next-style-name': type === 'paragraph' ? names.of('paragraph', style.next) : undefined, 'style:linked-style-name': names.of(type === 'paragraph' ? 'character' : 'paragraph', style.linked),
+        'style:next-style-name': type === 'paragraph' ? names.of('paragraph', style.next) : undefined, 'loext:linked-style-name': names.of(type === 'paragraph' ? 'character' : 'paragraph', style.linked),
         'style:default-outline-level': outline === undefined ? undefined : outline < 9 ? outline + 1 : '', ...numbered, 'loext:hidden': style.hidden ? 'true' : undefined,
       },
       type === 'paragraph' && this.#paragraphOf({ ...props, ...this.#together(props, resolveParagraph(document, { style: id })), ...this.#within(props, resolveParagraph(document, { style: id }), chained ? style.basedOn : undefined), ...(tabs && { tabs: this.#tabsOf(id) }) }), this.#text(style.character ?? {}, props.suppressHyphens), kept?.children));

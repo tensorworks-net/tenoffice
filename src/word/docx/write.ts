@@ -12,7 +12,7 @@ import type { Note, WordDocument } from '../model.ts';
 import { writeBackground } from './background.ts';
 import { writeContext, type WriteContext } from './context.ts';
 import { writeFonts } from './fonts.ts';
-import { commentNumbers, firstNote, writeComments, writeNotes } from './notes.ts';
+import { commentNumbers, commentsAt, firstNote, writeComments, writeNotes } from './notes.ts';
 import { writeNumbering } from './numbering.ts';
 import { addPart, MAIN, PARTS, setPart, STORY_TYPES, type PartKind } from './parts.ts';
 import { writeSection } from './section.ts';
@@ -40,9 +40,9 @@ export function writePackage(document: WordDocument, { type, macros, diagram }: 
   if (document.bibliography) writeSources(document.bibliography, file);
 
   // The text first, for that is what the other parts are about. Notes are taken in as they are met.
-  const notes: Record<Note['type'], Note[]> = { footnote: [], endnote: [] }, comments = commentNumbers(document), bookmarks = new Set<string>(), { noteSeparators } = document;
+  const notes: Record<Note['type'], Note[]> = { footnote: [], endnote: [] }, comments = commentNumbers(document), placed = new Set<string>(), bookmarks = new Set<string>(), { noteSeparators } = document;
   const note = (found: Note): number => notes[found.type].push(found) - 1 + firstNote(noteSeparators?.[found.type]);
-  const writerFor = (part: string, inNotes = false) => (texts: readonly RichText[]): TextWriter => new TextWriter(texts, forPart(context, part), { comments, bookmarks, note: inNotes ? undefined : note });
+  const writerFor = (part: string, inNotes = false) => (texts: readonly RichText[]): TextWriter => new TextWriter(texts, forPart(context, part), { comments, placed, bookmarks, note: inNotes ? undefined : note });
   const { body, section } = document;
   const main = writerFor(MAIN)([body]), content = main.text(body);
   const root = xml('w:document', null,
@@ -58,9 +58,6 @@ export function writePackage(document: WordDocument, { type, macros, diagram }: 
     const [kind, id] = [key.slice(0, key.indexOf(':')) as 'header' | 'footer', key.slice(key.indexOf(':') + 1)], text = entryOf(document.headers, id);
     setPart(file, part, STORY_TYPES[kind], xml(kind === 'header' ? 'w:hdr' : 'w:ftr', null, text ? writerFor(part)([text]).text(text) : xml('w:p')));
   }
-  const written = writeComments(document, comments, writerFor(PARTS.comments.name)(Object.values(document.comments).map((comment) => comment.content)));
-  if (written) for (const [key, element] of Object.entries(written)) if (element.children.length) add(PARTS[key as keyof typeof written], () => element);
-
   const separators: Record<Note['type'], readonly number[]> = { footnote: [], endnote: [] };
   for (const type of ['footnote', 'endnote'] as const) {
     if (!notes[type].length && !noteSeparators?.[type]) continue;
@@ -68,6 +65,10 @@ export function writePackage(document: WordDocument, { type, macros, diagram }: 
     separators[type] = all.separators;
     add(kind, () => all.root);
   }
+  const commented = commentsAt(document.comments, placed);
+  const written = writeComments(commented, document.styles, comments, writerFor(PARTS.comments.name)(commented.map(([, comment]) => comment.content)));
+  if (written) for (const [key, element] of Object.entries(written)) if (element.children.length) add(PARTS[key as keyof typeof written], () => element);
+
   add(PARTS.styles, (own) => writeStyles(document, own));
   add(PARTS.numbering, (own) => writeNumbering(document, own));
   add(PARTS.settings, (own) => writeSettings(document, separators, own));

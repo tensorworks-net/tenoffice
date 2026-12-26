@@ -14,36 +14,32 @@ import { corpus } from '../tools/documents.ts';
 
 const TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml', wanted = process.argv.slice(2);
 
+const say = (text: string): void => { process.stdout.write(text.padStart(9)); };
+
+// Each number is said as soon as it is known, for a busy machine may end this before the last.
 async function measure(name: string, data: Uint8Array): Promise<void> {
   const whole = Package.read(data), before = process.cpuUsage(),
     workbook = await readPackage(whole),
-    { user, system } = process.cpuUsage(before), runs = user + system > 1e6 ? 1 : 3,
-    { names } = whole,
-    bytes = names.reduce((sum, part) => sum + (whole.data(part)?.length ?? 0), 0);
-  const isXml = (file: Package, part: string): boolean => /xml$/.test(file.type(part));
-  const phases = {
-    inflate: time(() => {
-      const file = Package.read(data);
-      for (const part of names) file.data(part);
-    }, runs),
-    scan: time(() => {
-      const file = Package.read(data);
-      for (const part of names) if (isXml(file, part)) scanXml(file.text(part), { open() {}, close() {} });
-    }, runs),
-    read: await timeOf(() => readPackage(Package.read(data)), runs),
-    make: time(() => writePackage(workbook, { type: TYPE, macros: true }), runs),
-    write: time(() => writePackage(workbook, { type: TYPE, macros: true }).write(), runs),
-  };
+    first = process.cpuUsage(before).user / 1000, runs = first > 1000 ? 1 : 3,
+    { names } = whole, isXml = (part: string): boolean => /xml$/.test(whole.type(part));
   const cells = workbook.sheets.reduce((sum, { grid }) => { for (const _ of grid.cells()) sum++; return sum; }, 0);
-  console.log(
-    [(data.length / 1e6).toFixed(1), (bytes / 1e6).toFixed(0), cells, ...Object.values(phases).map((ms) => ms.toFixed(0))]
-      .map((text) => String(text).padStart(8))
-      .join(''),
-    ` ${name}`,
-  );
+  say((data.length / 1e6).toFixed(1));
+  say((names.reduce((sum, part) => sum + (whole.data(part)?.length ?? 0), 0) / 1e6).toFixed(0));
+  say(String(cells));
+  const phase = (ms: number): void => say(ms.toFixed(0));
+  const eachPart = (work: (file: Package, part: string) => void) => () => {
+    const file = Package.read(data);
+    for (const part of names) work(file, part);
+  };
+  phase(time(eachPart((file, part) => file.data(part)), runs));
+  phase(time(eachPart((file, part) => { if (isXml(part)) scanXml(file.text(part), { open() {}, close() {} }); }), runs));
+  phase(runs === 1 ? first : Math.min(first, await timeOf(() => readPackage(Package.read(data)), runs - 1)));
+  phase(time(() => writePackage(workbook, { type: TYPE, macros: true }), runs));
+  phase(time(() => writePackage(workbook, { type: TYPE, macros: true }).write(), runs));
+  console.log(` ${name}`);
 }
 
-console.log(['MB', 'inflated', 'cells', 'inflate', '+scan', 'read', 'make', 'write'].map((text) => text.padStart(8)).join(''));
+console.log(['MB', 'inflated', 'cells', 'inflate', '+scan', 'read', 'make', 'write'].map((text) => text.padStart(9)).join(''));
 if (!wanted.length) await measure('100,000 rows', writePackage(sheetOfSales(), { type: TYPE, macros: false }).write());
 const paths = wanted.some((name) => !existsSync(name)) ? (await corpus()).map(({ path }) => path) : [];
 for (const one of wanted) {

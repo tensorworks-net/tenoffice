@@ -181,6 +181,15 @@ test('names, also of one sheet, and with places relative to the cell', async () 
   expect(bench.at('A1', 1)).toBe(3);
 });
 
+test('the name of the workbook where the sheet has one of its own, and the one that files have for the range of a filter', async () => {
+  const names = [{ name: 'Rate', formula: '2' }, { name: 'Rate', formula: '3', sheet: 'Sheet1' }];
+  const bench = await Bench.of([
+    sheetOf('Sheet1', { A1: '=Rate', B1: '=[0]!Rate', C1: '=[0]Sheet1!Rate', D1: '=SUM(Sheet2!_xlnm._FilterDatabase)' }),
+    sheetOf('Sheet2', { A1: 'x', A2: 3, A3: 4, A4: 5 }, { filter: { range: 'A1:A3' } }),
+  ], { names });
+  expect(bench.range('A1', 'D1')).toEqual([[3, 2, 3, 7]]);
+});
+
 test('a name that means the sheet it is used in', async () => {
   const names = [{ name: 'Here', formula: 'SUM(!$A$1:$A$2)' }, { name: 'There', formula: 'SUM(!B1:B2)', sheet: 'Sheet2' }];
   const bench = await Bench.of({ Sheet1: { A1: 1, A2: 2, B1: '=Here' }, Sheet2: { A1: 3, A2: 4, B1: '=Here', C2: '=There', D3: 5 } }, { names });

@@ -51,7 +51,7 @@ function looksAtSeveral(node: Node, sheet: number, context: Context): boolean {
       case 'name': {
         const local = locals.get(part.name.toLowerCase());
         if (local !== undefined && !part.sheet) return local;
-        const found = context.findName(part.name, part.sheet?.sheet === undefined ? sheet : context.sheetIndex(part.sheet.sheet, part.sheet.book), part.sheet?.book);
+        const found = context.findName(part.name, sheet, part.sheet);
         if (!found) return context.findTable(part.name) !== undefined;
         if (names.includes(found.node)) return false;
         names.push(found.node);

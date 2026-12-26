@@ -204,6 +204,7 @@ ${style}--></style></head><body lang=EN-US>${body}</body></html>`;
 test('Word: styles, tabs and spaces', () => {
   const document = read(word('<p class=MsoNormal>a<span style="mso-tab-count:2">      </span>b<span style="mso-spacerun:yes">&nbsp;  </span>c<o:p></o:p></p><p class=Own>d</p><p class=MsoNormal><o:p>&nbsp;</o:p></p>')), [one, two, three] = paragraphs(document.body);
   expect(textOf(one!)).toBe('a\t\tb   c');
+  expect(textOf(paragraphs(read(word('<p>a<span style="mso-tab-count:-1"> </span>b</p>')).body)[0]!)).toBe('a\tb');
   expect([one!.props, two!.props, three!.props]).toEqual([{}, { style: 'MyOwn' }, {}]);
   expect(read(word('<p class=MsoListParagraph>a</p>', 'p.MsoListParagraph { mso-style-name:"List Paragraph\\,Bullet point\\,Tiret"; }')).styles['ListParagraph']!.name).toBe('List Paragraph');
   expect(document.styles['MyOwn']).toMatchObject({ name: 'My Own', character: { size: 14, color: { rgb: 'FF0000' } } });

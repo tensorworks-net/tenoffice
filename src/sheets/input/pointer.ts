@@ -1,0 +1,205 @@
+// What the pointer does on a sheet. Where the button goes down decides what is dragged, and that says what each step on the way is and
+// what comes of it in the end.
+import type { Edit } from '../../core/document/op.ts';
+import type { Pointer } from '../../core/text/edit/input/index.ts';
+import { toggleBoxes } from '../edit/enter.ts';
+import { fillExtent, fillTo } from '../edit/fill.ts';
+import { moveCells } from '../edit/move.ts';
+import { foldGroup, showLevels } from '../edit/outline.ts';
+import { setView } from '../edit/page.ts';
+import { select, selected, type SheetCommand, type SheetSelection } from '../edit/selection.ts';
+import type { CellRange } from '../grid.ts';
+import { sheetHit, type SheetHit } from '../layout/hit.ts';
+import { cellAtPoint, paneAt, toSheet, type SheetWindow } from '../layout/panes.ts';
+import type { Workbook } from '../model.ts';
+import type { Place } from '../refs.ts';
+import { pointTo } from './moving.ts';
+import { isDrawn, sheetOf, type WorkbookSelection } from './selection.ts';
+import { fitTo, sizeTo } from './sizing.ts';
+import type { SheetInputOptions, SheetState } from './state.ts';
+import { stay, type Writing } from './writing.ts';
+
+type Point = readonly [x: number, y: number];
+type Press = Pointer<WorkbookSelection>;
+type Hit<T extends SheetHit['type']> = Extract<SheetHit, { readonly type: T }>;
+type Dragging = (document: Workbook, pointer: Press) => Edit<WorkbookSelection> | undefined; // undefined: nothing new
+
+// What is drawn on the sheet and what is selected of it: commands.ts.
+export interface Beside {
+  readonly point: (document: Workbook, selection: WorkbookSelection | undefined, pointer: Press) => Edit<WorkbookSelection> | undefined;
+  readonly isDrawing: () => boolean;       // something new
+  readonly cellsOf: (selection: WorkbookSelection) => SheetSelection;
+  readonly cursor: (document: Workbook, selection: WorkbookSelection | undefined, event: MouseEvent) => string | undefined;
+}
+
+export function sheetPointer({ view, pointAt, context = {}, hit: ask, editor }: SheetInputOptions, input: SheetState, writing: Writing, beside: Beside) {
+  let dragged: Dragging | undefined;
+
+  const hitAt = (document: Workbook, selection: WorkbookSelection | undefined, event: MouseEvent): SheetHit | undefined => {
+    const point = pointAt(event), { window, environment } = view(), index = input.sheet(document, selection);
+    const own = selection && !isDrawn(selection) && index === sheetOf(selection) ? selected(document, selection) : undefined;
+    return point && sheetHit(document, index, window, ...point, environment, own && { selection: own.ranges, active: own.active });
+  };
+
+  // The cell that the pointer has been dragged to. Beyond the edge of the window it is the next one there, so that the sheet goes along.
+  const cellAt = (event: MouseEvent): Hit<'cell'> | undefined => {
+    const point = pointAt(event), { window } = view(), { cells, geometry, zoom } = window, { rows, columns, rtl } = geometry;
+    if (!point) return undefined;
+    const x = within(point[0], cells.x, cells.x + cells.width - 1), y = within(point[1], cells.y, cells.y + cells.height - 1);
+    const pane = paneAt(window, x, y) ?? window.panes.at(-1)!, at = cellAtPoint(geometry, ...toSheet(pane, zoom, x, y));
+    const next = (axis: typeof rows, line: number, step: number): number => (step ? axis.visible(line + step, step > 0 ? 1 : -1) ?? line : line);
+    return {
+      type: 'cell', pane: pane.name,
+      row: next(rows, at.row, Math.sign(point[1] - y)), column: next(columns, at.column, Math.sign(point[0] - x) * (rtl ? -1 : 1)),
+    };
+  };
+  // What is selected by dragging on from a cell or a heading.
+  const reached = (hit: SheetHit, event: MouseEvent): SheetHit | undefined => {
+    const cell = cellAt(event);
+    return hit.type !== 'heading' ? cell : cell && { type: 'heading', kind: hit.kind, index: hit.kind === 'rows' ? cell.row : cell.column };
+  };
+
+  // While a formula is written that can take a reference, all cells and headings are for that.
+  function pick(document: Workbook, selection: SheetSelection, hit: SheetHit | undefined, { event }: Press): SheetCommand {
+    const { picked } = input.editing!, index = input.sheet(document, selection), isMore = event.ctrlKey || event.metaKey;
+    const from = event.shiftKey && picked && document.sheets[sheetOf(picked.cells)] ? picked.cells : undefined;
+    const cells = hit && pointTo(document, index, hit, from && { from });
+    if (!cells) return stay(selection);
+    dragged = (now, { event: at, phase }) => {
+      const there = phase === 'drag' ? reached(hit, at) : undefined, next = there && pointTo(now, index, there, { from: cells });
+      return next && writing.pick(now, selection, next);
+    };
+    return writing.pick(document, selection, cells, isMore && !from) ?? stay(selection);
+  }
+
+  // The edge of a heading goes along with the pointer, and so does the line between two panes.
+  const pull = (at: (moved: Point) => NonNullable<SheetState['trying']>): Dragging => (document, pointer) => {
+    const { event, phase, down } = pointer, [x, y] = pointAt(event) ?? [0, 0], [fromX, fromY] = pointAt(down) ?? [x, y], { zoom } = view().window;
+    const { selection } = editor, trying = isAway(pointer) ? at([(x - fromX) / zoom, (y - fromY) / zoom]) : undefined;
+    input.trying = phase === 'drag' ? trying : undefined;
+    return selection && { ops: (phase === 'up' && trying?.(document)) || [], selection: { ...selection } };
+  };
+  function size(document: Workbook, selection: SheetSelection, { kind, index }: Hit<'headingEdge'>, clicks: number): SheetCommand {
+    const { window: { geometry }, environment } = view(), { fonts } = environment, edge = { kind, index }, before = geometry[kind].size(index);
+    if (clicks === 2) return { ops: fitTo(document, selection, edge, { ...context, fonts }), selection };
+    dragged = pull(([x, y]) => (now) => sizeTo(now, selection, edge, before + (kind === 'rows' ? y : geometry.rtl ? -x : x), fonts));
+    return stay(selection);
+  }
+  function split(selection: SheetSelection, { x: isX, y: isY }: Hit<'divider'>): SheetCommand {
+    const { divider: { x = 0, y = 0 }, cells, zoom } = view().window, before = [(x - cells.x) / zoom, (y - cells.y) / zoom] as const;
+    dragged = pull(([dx, dy]) => (now) => {
+      const old = now.sheets[sheetOf(selection)]!.view?.split, to = { ...(isX && { x: before[0] + dx }), ...(isY && { y: before[1] + dy }) };
+      const { x: left, y: top } = { ...old, ...to }, next = { ...(left && left > 0 && { x: left }), ...(top && top > 0 && { y: top }) };
+      return setView(now, selection, { split: next.x || next.y ? next : null }).ops;
+    });
+    return stay(selection);
+  }
+
+  // The handle and the edge do something once they are let go of, and until then what will come of it is what is selected.
+  const take = (goal: (document: Workbook, before: SheetSelection, cell: Place) => SheetSelection | undefined, done: (document: Workbook, before: SheetSelection, goal: SheetSelection) => SheetCommand): Dragging =>
+    (document, pointer) => {
+      const before = pointer.before && beside.cellsOf(pointer.before), cell = cellAt(pointer.event);
+      if (!before || !cell) return undefined;
+      const next = isAway(pointer) ? goal(document, before, cell) : undefined;
+      return !next ? stay(before) : pointer.phase === 'up' ? done(document, before, next) : (input.extended = next, stay(next));
+    };
+  const fills = take(
+    (document, before, cell) => { const { index, ranges: [range], active } = selected(document, before); return select(index, filled(range!, cell, view().window), active); },
+    (document, before, goal) => fillTo(document, before, selected(document, goal).ranges[0]!, context),
+  );
+  const moves = (document: Workbook, selection: SheetSelection, down: MouseEvent): Dragging | undefined => {
+    const { ranges: [range] } = selected(document, selection), at = hitAt(document, undefined, down), { top, bottom, left, right } = range!;
+    if (at?.type !== 'cell') return undefined;
+    const held = { row: within(at.row, top, bottom), column: within(at.column, left, right) }; // the edge is half over the cell beside
+    return take((now, before, cell) => {
+      const { index, ranges: [from] } = selected(now, before), rows = cell.row - held.row, columns = cell.column - held.column;
+      if (!from || (!rows && !columns) || from.top + rows < 0 || from.left + columns < 0) return undefined;
+      return select(index, { top: from.top + rows, bottom: from.bottom + rows, left: from.left + columns, right: from.right + columns });
+    }, (now, before, goal) => moveCells(now, before, goal));
+  };
+
+  function down(document: Workbook, all: WorkbookSelection | undefined, pointer: Press): Edit<WorkbookSelection> | undefined {
+    const { event, clicks } = pointer, now = hitAt(document, all, event), selection = all && beside.cellsOf(all), isMore = event.ctrlKey || event.metaKey;
+    dragged = input.trying = input.tabbed = undefined;
+    if (selection && !isDrawn(all) && writing.canPick() && now?.type !== 'headingEdge' && now?.type !== 'divider') return pick(document, selection, now, pointer);
+    // What a selected drawing is taken by may lie beside it, over the cells.
+    const draw = (): Edit<WorkbookSelection> | undefined => {
+      const edit = beside.point(document, all, pointer);
+      if (edit) dragged = (next, moved) => beside.point(next, editor.selection, moved);
+      return edit;
+    };
+    const taken = beside.isDrawing() || (all && isDrawn(all) && now?.type !== 'drawing') ? draw() : undefined;
+    if (taken || !now || ask?.(now, pointer)) return taken;
+    if (now.type === 'drawing') {
+      const next = draw();
+      return next && input.editing && selection ? { ...writing.enter(document, selection, (cells) => cells), selection: next.selection } : next;
+    }
+    const index = input.sheet(document, all);
+    if (selection) switch (now.type) {
+      case 'outline': return foldGroup(document, selection, now.kind, now.group, !now.group.collapsed);
+      case 'level': return showLevels(document, selection, now.kind, now.level);
+      case 'headingEdge': return size(document, selection, now, clicks);
+      case 'divider': return split(selection, now);
+      case 'fillHandle':
+        if (clicks === 2) {
+          const extent = fillExtent(document, selection, context);
+          return extent && fillTo(document, selection, extent, context);
+        }
+        dragged = fills;
+        return stay(selection);
+      case 'selectionEdge': dragged = moves(document, selection, event); return stay(selection);
+      default:
+    }
+    const others = isMore ? selection : input.adding, extending = event.shiftKey || input.extends ? selection : undefined;
+    const next = pointTo(document, index, now, { ...(extending ? { from: extending } : others && { adds: others }) });
+    if (!next) return undefined;
+    const from = extending ?? pointTo(document, index, now)!;
+    dragged = (book, { event: at, phase }) => {
+      const there = phase === 'drag' ? reached(now, at) : undefined;
+      const wider = there && pointTo(book, index, there, { from, ...(others && !extending && { adds: others }) });
+      return wider && { ops: [], selection: (input.extended = wider) };
+    };
+    if (now.type === 'checkbox') return toggleBoxes(document, next);
+    if (clicks === 2 && now.type === 'cell' && !input.editing) return writing.open(document, next);
+    return input.editing && selection ? writing.enter(document, selection, () => next) : { ops: [], selection: next };
+  }
+
+  return {
+    point(document: Workbook, selection: WorkbookSelection | undefined, pointer: Press): Edit<WorkbookSelection> | undefined {
+      if (pointer.phase === 'down') return down(document, selection, pointer);
+      const edit = dragged?.(document, pointer);
+      if (pointer.phase === 'up') dragged = undefined;
+      return edit;
+    },
+    // For CSS.
+    cursor(document: Workbook, selection: WorkbookSelection | undefined, event: MouseEvent): string | undefined {
+      const drawn = selection && isDrawn(selection) ? beside.cursor(document, selection, event) : undefined, now = drawn ? undefined : hitAt(document, selection, event);
+      if (drawn || !now) return drawn;
+      if (now.type === 'drawing') return beside.cursor(document, selection, event) ?? 'move';
+      if (now.type === 'headingEdge') return now.kind === 'rows' ? 'row-resize' : 'col-resize';
+      if (now.type === 'divider') return now.x && now.y ? 'move' : now.x ? 'col-resize' : 'row-resize';
+      if (now.type === 'cell') return now.link && !writing.canPick() ? 'pointer' : 'cell';
+      return CURSORS[now.type] ?? 'default';
+    },
+  };
+}
+
+const CURSORS: Readonly<Partial<Record<SheetHit['type'], string>>> = { fillHandle: 'crosshair', selectionEdge: 'move' };
+
+const within = (value: number, from: number, to: number): number => Math.min(to, Math.max(from, value));
+
+// A hand that clicks is not quite still.
+const isAway = ({ event, down }: Press): boolean => Math.hypot(event.clientX - down.clientX, event.clientY - down.clientY) >= 4;
+
+// What there is to fill when the handle is over a cell: further in one direction, the one in which it is more. Over the range itself
+// that is what remains of it.
+function filled(range: CellRange, { row, column }: Place, { geometry: { rows, columns } }: SheetWindow): CellRange {
+  const { top, bottom, left, right } = range;
+  const down = row > bottom ? rows.end(row) - rows.end(bottom) : row < top ? rows.start(top) - rows.start(row) : 0;
+  const across = column > right ? columns.end(column) - columns.end(right) : column < left ? columns.start(left) - columns.start(column) : 0;
+  if (down || across) {
+    return down >= across ? { ...range, top: Math.min(top, row), bottom: Math.max(bottom, row) }
+      : { ...range, left: Math.min(left, column), right: Math.max(right, column) };
+  }
+  return rows.end(bottom) - rows.end(row) >= columns.end(right) - columns.end(column) ? { ...range, bottom: row } : { ...range, right: column };
+}

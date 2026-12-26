@@ -166,8 +166,18 @@ export class Settler {
       else result.push({ text: inline.text, props });
     }
     // Half of a character that was given in two numbers shows as one that is not known, as LibreOffice does it: no other format can say it.
-    return result.map((inline) => (inline.text === undefined || inline.text.isWellFormed() ? inline : { ...inline, text: inline.text.toWellFormed() }));
+    return result.map(({ text, props, ...rest }) => (text === undefined ? { ...rest, props } : { text: text.isWellFormed() ? text : text.toWellFormed(), props: SIGNS.test(text) ? this.#ofSigns(props) : props })) as readonly Inline[];
   }
+
+  // Signs alone say nothing of the font of letters, and what is typed beside them should be read as letters.
+  #ofSigns(props: CharacterProps): CharacterProps {
+    const { symbol, ...fonts } = props.font ?? {};
+    if (symbol === undefined) return props;
+    let signs = this.#signs.get(props);
+    if (!signs) this.#signs.set(props, (signs = { ...props, font: { ...Object.fromEntries(Object.entries(fonts).filter(([, name]) => name !== symbol)), symbol } }));
+    return signs;
+  }
+  readonly #signs = new Map<CharacterProps, CharacterProps>();
 
   // ---- what stands in the text ----
 
@@ -211,6 +221,7 @@ export class Settler {
 }
 
 // The ends of a comment, a bookmark, a permission: nothing that could be seen.
+const SIGNS = /^[\uf000-\uf0ff]+$/;
 const isMark = ({ type }: Embed): boolean => /(Start|End)$/.test(type) && !type.startsWith('field');
 
 const placeOnly = ({ span, merge, width }: CellProps): CellProps => ({ ...(span && { span }), ...(merge && { merge }), ...(width !== undefined && { width }) });
