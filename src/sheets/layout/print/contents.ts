@@ -103,7 +103,7 @@ export class SheetContents implements ShownPages, Ends {
     const { rows, columns } = this.#geometry, found: Pick<CellRange, 'bottom' | 'right'>[] = this.#added.filter((range) =>
       range.top <= area.bottom && range.bottom >= area.top && range.left <= area.right && range.right >= area.left);
     for (const [row, column, { value, formula, format }] of this.#sheet.grid.cells(area)) {
-      if ((formula !== undefined || (value !== undefined && value !== '') || this.#shows(format)) && rows.size(row) && columns.size(column)) found.push({ bottom: row, right: column });
+      if ((formula !== undefined || value !== undefined || this.#shows(format)) && rows.size(row) && columns.size(column)) found.push({ bottom: row, right: column });
     }
     return found;
   }
@@ -144,7 +144,7 @@ export class SheetContents implements ShownPages, Ends {
       const seen = height > 0 && width > 0 && (shows !== undefined || (value !== undefined && value !== '' && !isMerged(row, column))); // text is wherever it is in the merged cells
       if (seen) this.#rows[row] = this.#columns[column] = 1;
       if (empty && formula === undefined && !isFull && height > 0 && width > 0) empty.empty(row, column, this.#lookSeen(format));
-      if (formula === undefined && (!seen || (empty && !isFull))) return; // a formula counts whatever it gives
+      if (formula === undefined && (empty ? !seen || !isFull : !seen && given === undefined)) return; // a formula counts whatever it gives, and in Excel an empty text
       empty?.content(row, column);
       if (height && row > this.#bottom) this.#bottom = row;
       if (width && column > this.#right) this.#right = column;

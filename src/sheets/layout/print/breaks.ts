@@ -69,8 +69,9 @@ const down: Broken = ({ rows, range, titles, breaks, reach }, { height }, scale,
 const across: Broken = ({ columns, range, titles, breaks }, { width }, scale, own) =>
   breakAxis(columns, range.left, range.right, width / scale, own ? breaks.columns : [], titles.columns);
 
-const atMost = (count: number, list: Iterable<unknown>): boolean => {
-  for (const _ of list) if (--count < 0) return false;
+// Whether everything has room on so many pages. `whole`: one that is longer than a page has none.
+const haveRoom = (count: number, pages: Iterable<PageStretch>, axis: Axis, room: number, whole: boolean): boolean => {
+  for (const { from, to } of pages) if (--count < 0 || (whole && from === to && axis.size(from) > room + SLACK)) return false;
   return true;
 };
 
@@ -81,11 +82,13 @@ export interface Printed {
 }
 
 // The largest whole percentage at which everything takes no more pages than asked for. It never enlarges. `printedAt` is for
-// rows and columns that are a little longer or shorter in one size than in another.
+// rows and columns that are a little longer or shorter in one size than in another, which is so in Excel: there the longest has to
+// have room too.
 export function fittingScale(printed: Printed, { fitWidth = 0, fitHeight = 0 }: Pick<PageSetup, 'fitWidth' | 'fitHeight'>, printedAt?: (scale: number) => Printed): number {
   const fits = (percent: number, { areas, roomAt } = printed): boolean => areas.every((area) => {
-    const room = roomAt(percent / 100), scale = (percent / 100) * (printedAt ? 1 : SPARE);
-    return (!fitWidth || atMost(fitWidth, across(area, room, scale, false))) && (!fitHeight || atMost(fitHeight, down(area, room, scale, false)));
+    const room = roomAt(percent / 100), whole = printedAt !== undefined, scale = (percent / 100) * (whole ? 1 : SPARE);
+    return (!fitWidth || haveRoom(fitWidth, across(area, room, scale, false), area.columns, room.width / scale, whole))
+      && (!fitHeight || haveRoom(fitHeight, down(area, room, scale, false), area.rows, room.height / scale, whole));
   });
   let low = 10, high = 100;
   if (fits(high)) low = high;

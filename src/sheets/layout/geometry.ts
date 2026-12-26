@@ -100,11 +100,11 @@ const makeGeometry = memoize((
 });
 
 // What is on a printed page. What was measured on the screen counts there too.
-export function onPaper(geometry: SheetGeometry, paper: Paper): SheetGeometry {
+export function onPaper(geometry: SheetGeometry, paper: Paper, widest = Infinity): SheetGeometry {
   const { digit } = geometry, { rows, columns, printer } = paper;
   if (rows === 1 && columns === 1 && printer === undefined) return geometry;
   return {
-    ...geometry, rows: geometry.rows.mapped((size) => printed(size, rows, printer)), columns: geometry.columns.mapped((size) => printed(size, columns, printer)), digit: { ...digit, points: digit.points * columns },
+    ...geometry, rows: geometry.rows.mapped((size) => printed(size, rows, printer)), columns: geometry.columns.mapped((size) => Math.min(printed(size, columns, printer), widest)), digit: { ...digit, points: digit.points * columns },
     paper: { rows, columns: digit.exact ? columns : (digit.points * columns) / PIXEL },
   };
 }

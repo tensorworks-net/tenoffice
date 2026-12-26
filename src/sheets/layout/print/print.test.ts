@@ -103,6 +103,16 @@ test('Excel prints empty pages between others, and none after the last with some
   expect(on({}, { E22: ' ' })).toHaveLength(12);
 });
 
+test('a column wider than a page is as wide as that, and only text with nothing beside it goes on', () => { // as asked with 19 workbooks
+  const long = Array.from({ length: 40 }, (_, i) => `w${i}`).join(' '), columns = { A: { width: 100 } };
+  const on = (cells: SheetInput['cells'], page: object = {}) => print({ cells, columns, page }, {}, { ...SCREEN, printer: 1 }).map(({ scene }) => wordsIn(scene));
+  expect(on({ A1: long })).toHaveLength(6);
+  expect(on({ A1: long, B1: 'b' }).map((words) => words.at(-1))).toEqual([long, 'b']);
+  expect(on({ A1: { value: 'right', format: { align: { horizontal: 'right' } } } })).toHaveLength(1);
+  expect(on({ A1: 'a', B1: '' })).toHaveLength(2); // an empty text is something
+  expect([on({ A1: 'a', A12: 'b' }), on({ A1: 'a', A12: 'b' }, { fitWidth: 1, fitHeight: 0 })].map(({ length }) => length)).toEqual([2, 1]); // for it to have room, all are smaller
+});
+
 test('all columns on one page', () => {
   const wide = { cells: { A1: 1, H1: 8 } };
   expect(print(wide)).toHaveLength(3);

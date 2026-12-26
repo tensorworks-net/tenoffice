@@ -33,22 +33,30 @@ const MOST_EMPTY = 10_000;                 // pages, to print empty ones among t
 
 export function layoutOf(workbook: Workbook, index: number, given: PrintEnvironment): PageLayout {
   const { page = {} } = workbook.sheets[index]!, isFitted = page.fitWidth !== undefined || page.fitHeight !== undefined;
-  const at = (scale: number) => { // rows and columns are whole dots of the printer in the size they are printed in
+  const at = (scale: number, isCut = false) => { // rows and columns are whole dots of the printer in the size they are printed in
     const { paper } = given;
-    return planOf(workbook, index, isFitted, paper.printer === undefined ? given : { ...given, paper: { ...paper, printer: scale } });
+    return planOf(workbook, index, isFitted, paper.printer === undefined ? given : { ...given, paper: { ...paper, printer: scale } }, isCut);
   };
   if (!isFitted) {
     const scale = Math.min(4, Math.max(0.1, page.scale || 1)); // files say 0 for nothing
-    return at(scale).laidOut(scale);
+    return at(scale, true).laidOut(scale);
   }
   const plan = at(1), isExcels = given.paper.printer !== undefined, scale = fittingScale(plan, page, isExcels ? at : undefined);
-  return (isExcels ? at(scale) : plan).laidOut(scale);
+  return (isExcels ? at(scale, true) : plan).laidOut(scale);
 }
 
-function planOf(workbook: Workbook, index: number, isFitted: boolean, environment: PrintEnvironment) {
+// `isCut`: columns that are wider than a page are as wide as that, which is what Excel prints of them. Text in them is aligned and
+// broken there, and what has no room goes on beside it.
+function planOf(workbook: Workbook, index: number, isFitted: boolean, environment: PrintEnvironment, isCut: boolean) {
   const sheet = workbook.sheets[index]!, { page = {}, grid: { used } } = sheet, paper = pageSize(page, environment.locale), { width, height } = paper;
-  const chosen = printAreas(workbook, sheet), titles = printTitles(workbook, sheet), rows = new PrintedRows(workbook, index, environment), { geometry } = rows;
-  const emptyPages = printsEmptyPages(workbook, environment), isExcels = environment.paper.printer !== undefined;
+  const chosen = printAreas(workbook, sheet), titles = printTitles(workbook, sheet), { printer } = environment.paper, isExcels = printer !== undefined;
+  const headsOf = (last: number): HeadingSizes => {
+    if (!page.headings) return { width: 0, height: 0 };
+    const { width, height } = headingSizes(workbook, environment.fonts, last), across = isExcels ? geometryOf(workbook, sheet, environment.fonts).digit.points * environment.paper.columns : PIXEL;
+    return { width: (width / PIXEL) * across, height: height * environment.paper.rows };
+  };
+  const widest = isExcels && isCut ? (width - paper.margins.left - paper.margins.right) / printer - headsOf(used?.bottom ?? 0).width : Infinity;
+  const rows = new PrintedRows(workbook, index, environment, widest), { geometry } = rows, emptyPages = printsEmptyPages(workbook, environment);
   const contents = emptyPages && chosen.length && !chosen.some(isEndless) ? undefined : new SheetContents(workbook, index, geometry, environment, rows);
   const ranges = chosen.length ? chosen.flatMap((area) => withEnd(area, contents?.range)) : contents?.range ? [contents.range] : [];
   rows.last = chosen.length ? maxOf(ranges.map(({ bottom }) => bottom), 0) : used?.bottom ?? 0;
@@ -58,8 +66,7 @@ function planOf(workbook: Workbook, index: number, isFitted: boolean, environmen
   if (top > 0 && (sheet.drawings?.some(({ anchor }) => 'x' in anchor) || rows.isHeldAcross(top))) rows.measure(0, top - 1);
 
   // Headings take a little of the room, in proportion.
-  const { width: beside, height: above } = headingSizes(workbook, environment.fonts, maxOf(ranges.map(({ bottom }) => bottom), 0));
-  const heads = page.headings ? { width: (beside / PIXEL) * (isExcels ? geometry.digit.points : PIXEL), height: above * environment.paper.rows } : { width: 0, height: 0 };
+  const heads = headsOf(maxOf(ranges.map(({ bottom }) => bottom), 0));
   const shrinks = isFitted && workbook.dialect === 'opendocument';
   const marginsAt = (scale: number): PageSize['margins'] => (shrinks ? withSmallerHeader(paper.margins, page, scale) : paper.margins);
   const innerAt = (scale: number): Room => {
@@ -118,10 +125,10 @@ export class PrintedRows {
   readonly #held: readonly (readonly [from: number, to: number])[]; // the rows that drawings go across, which make their height
   readonly #next = new Map<number, number>(); // the first row that has not been measured, by where the area begins
 
-  constructor(workbook: Workbook, index: number, environment: PrintEnvironment) {
+  constructor(workbook: Workbook, index: number, environment: PrintEnvironment, widest = Infinity) { // of its columns
     const { paper } = environment, onScreen = { ...environment, paper: SCREEN };
     this.#screen = geometryOf(workbook, workbook.sheets[index]!, environment.fonts);
-    this.geometry = onPaper(this.#screen, paper);
+    this.geometry = onPaper(this.#screen, paper, widest);
     this.#paper = paper;
     this.#measure = (top, bottom) => { measureRows(workbook, index, this.#screen, top, bottom, onScreen); };
     const { grid, drawings = [] } = workbook.sheets[index]!, rowOf = ({ cell }: CellPoint): number => parseCell(cell)?.row ?? 0;
