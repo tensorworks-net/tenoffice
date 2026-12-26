@@ -325,7 +325,8 @@ function writeWordShape(shape: Shape, context: WriteContext, nested: boolean): X
     connector
       ? xml('wps:cNvCnPr', null, writeLocks('a:cxnSpLocks', shape.locks), writeEnds(connector, context))
       : xml('wps:cNvSpPr', { txBox: shape.textBox }, writeLocks('a:spLocks', shape.locks)),
-    writeLook(shape, 'wps:spPr', context, shape.frame ?? NO_FRAME),
+    // Word does not open a document with a shape that has no outline.
+    writeLook({ geometry: { preset: connector ? 'line' : 'rect' }, ...shape }, 'wps:spPr', context, shape.frame ?? NO_FRAME),
     shape.style && writeStyle(shape.style, 'wps:style'),
     textFlow && textFlow.part > 0 ? xml('wps:linkedTxbx', { id: textFlow.id, seq: textFlow.part }) : content && xml('wps:txbx', { id: textFlow?.id }, content),
     writeBody(shape.body ?? {}, 'wps:bodyPr', context));

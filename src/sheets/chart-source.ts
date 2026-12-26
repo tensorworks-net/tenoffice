@@ -25,7 +25,7 @@ export function chartSource(workbook: Workbook, { sheet: index, ranges, kind, by
     return {
       value: plain(found),
       ...(typeof found === 'number' && { text: formatValue(found, number, { date1904 }).text }),
-      ...(number !== undefined && number !== 'General' && { format: number }),
+      ...(number !== undefined && number !== 'General' && typeof found !== 'string' && { format: number }), // a word has none
     };
   }));
   const formula = (top: number, left: number, bottom: number, right: number): string => {

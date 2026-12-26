@@ -140,6 +140,9 @@ export function write(given: WordDocument, isTemplate = false, { password, onWar
     parts.set(part, [table.length, length]);
     table.bytes(content);
   };
+  // First, for these can be at the very start. To Word, the pages of formatting are not there if that is where their list is, and
+  // it does not open the file.
+  put('styles', styles);
   for (const kind of ['characters', 'paragraphs'] as const) {
     const { pages, borders } = writePages(all(kind), TEXT, kind === 'paragraphs'), first = word.align(PAGE).length / PAGE;
     word.bytes(pages);
@@ -150,7 +153,6 @@ export function write(given: WordDocument, isTemplate = false, { password, onWar
 
   // ---- the tables ----
   const total = length + (hasMore ? 1 : 0), positionOf = ({ story, at }: Place): number => starts[story] + at;
-  put('styles', styles);
   put('fonts', writeFonts([...fonts.keys()], document.fonts ?? {}));
   put('fontFiles', writeFontFiles([...fonts.keys()], document.fonts ?? {}, document.media, word, context.lost));
   put('pieces', new Bytes().u8(2).u32(16).u32(0, total).u16(0).u32(TEXT).u16(0).take());

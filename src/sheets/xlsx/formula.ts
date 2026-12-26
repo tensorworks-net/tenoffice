@@ -87,6 +87,8 @@ export function writeFormula(formula: string, table?: string): string {
     }
     if (type === 'name')
       return parameters.has(text.toUpperCase()) ? `_xlpm.${text}` : passed.has(i) ? `_xleta.${text.toUpperCase()}` : text;
+    // Behind the #REF! of a sheet that is gone we have what was looked for there. Excel shows that too, but does not open a file with it.
+    if (type === 'error') return text.startsWith('#REF!') ? '#REF!' : text;
     if (type !== 'table') return text;
     const optional = OPTIONAL.exec(text)?.[1];
     return optional !== undefined && parameters.has(optional.toUpperCase()) ? `_xlop.${optional}` : fullReference(text, table);

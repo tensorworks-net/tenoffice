@@ -21,6 +21,9 @@ import { readLink, writeLink } from './link.ts';
 import { readScene, writeScene } from './scene.ts';
 import { angle, bool, defined, fraction, hundredths, length, localName, number, toAngle, toFraction, toHundredths, toLength, unlessEmpty, words } from './values.ts';
 
+// Of a field that has none, as in old presentations. It may be the same for all, but PowerPoint does not take one of zeros.
+const SOME_ID = '{B6F15528-21DE-4FAA-801E-634DDDAF4B2B}';
+
 export interface ShapeText {
   readonly text: RichText;
   readonly body: TextBody;
@@ -192,7 +195,7 @@ function writeInline({ text, embed, props }: Inline, context: WriteContext): Xml
   }
   if (embed?.type === 'field') {
     const field = embed as TextField;
-    return [formatted('a:fld', { id: field.id ?? '{00000000-0000-0000-0000-000000000000}', type: field.field || undefined }, field.text)];
+    return [formatted('a:fld', { id: field.id ?? SOME_ID, type: field.field || undefined }, field.text)];
   }
   return embed?.type === 'math' ? [xml('a14:m', null, { raw: dressed((embed as TextMath).omml, props) })] : [];
 }

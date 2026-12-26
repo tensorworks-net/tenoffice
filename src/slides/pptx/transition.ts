@@ -30,9 +30,13 @@ const PREFIX: Readonly<Record<string, string>> = Object.fromEntries(Object.entri
 const speed = { read: (text) => ({ slow: 'slow', med: 'medium', fast: 'fast' } as const)[text], write: (value) => (value === 'medium' ? 'med' : value) } satisfies Codec<NonNullable<Transition['speed']>>;
 const ATTRIBUTES: AttributeTable<Transition> = { speed: ['spd', speed], onClick: ['advClick', flag], after: ['advTm', seconds], duration: ['p14:dur', seconds] };
 
+// What these are if nothing is said. PowerPoint does not open a file that leaves it out, though it does with all the others.
+const LEFT = { dir: 'l' }, NEEDED: Readonly<Record<string, Readonly<Record<string, string>>>> = { morph: { option: 'byObject' }, conveyor: LEFT, ferris: LEFT, flip: LEFT, gallery: LEFT, switch: LEFT };
+
 export function readTransition(element: XmlElement, context: ReadContext): Transition {
   const kind = [...elements(element)].find(({ name }) => name !== 'p:sndAc' && !name.endsWith(':extLst'));
-  const { prst, ...options } = kind?.attributes ?? {};
+  const { prst, ...said } = kind?.attributes ?? {}, usual = entryOf(NEEDED, kind?.name.replace(/^.*:/, '') ?? '') ?? {};
+  const options = Object.fromEntries(Object.entries(said).filter(([name, value]) => entryOf(usual, name) !== value));
   const start = child(element, 'p:sndAc', 'p:stSnd'), sound = child(start, 'p:snd');
   const { media } = readTarget(sound?.attributes['r:embed'], context), name = sound?.attributes['name'];
   const extra = keepLeftover(element, { attributes: attributeNames(ATTRIBUTES), children: { 'p:sndAc': true, ...(kind && { [kind.name]: true }) } }, context);
@@ -51,7 +55,7 @@ export function writeTransition(transition: Transition, context: WriteContext): 
   const prefix = entryOf(PREFIX, type) ?? 'p';
   const known = entryOf(entryOf(KINDS, prefix)!, type);
   const allowed = Object.fromEntries(Object.entries(options ?? {}).filter(([name]) => known?.includes(name) || (prefix === 'p15' && name === 'invY')));
-  const kind = known && (prefix === 'p15' ? xml('p15:prstTrans', { prst: type, ...allowed }) : xml(`${prefix}:${type}`, allowed));
+  const kind = known && (prefix === 'p15' ? xml('p15:prstTrans', { prst: type, ...allowed }) : xml(`${prefix}:${type}`, { ...entryOf(NEEDED, type), ...allowed }));
   const sounds = sound && xml('p:sndAc', null, sound === 'stop'
     ? xml('p:endSnd')
     : xml('p:stSnd', { loop: sound.loop || undefined }, xml('p:snd', { 'r:embed': relateMedia(sound.media, context, 'audio'), name: sound.name })));

@@ -65,18 +65,22 @@ export function readData(source: XmlElement, context: ReadContext): FileData | u
 
 const text = (element: XmlElement | undefined): string => element?.children.filter((node) => typeof node === 'string').join('') ?? '';
 
+// Office does not open a file in which a word is among numbers. In its place Excel has a 0, for that is where it draws it; errors may be there.
+const isWord = (value: DataValue): boolean => typeof value === 'string' && !value.startsWith('#');
+const numbered = (values: readonly DataValue[]): readonly DataValue[] => (values.some(isWord) ? values.map((value) => (isWord(value) ? 0 : value)) : values);
+
 const points = (values: readonly DataValue[], formats?: ChartData['formats']): XmlNode[] =>
   values.flatMap((value, idx) => (value === null ? [] : [xml('c:pt', { idx, formatCode: formats?.[idx] }, xml('c:v', null, String(value)))]));
 
 export const isNumeric = (data: ChartData): boolean =>
-  !data.levels && (data.format !== undefined || data.values.some((value) => typeof value === 'number'));
+  !data.levels && !data.values.some(isWord) && (data.format !== undefined || data.values.some((value) => typeof value === 'number'));
 
 export function writeData(data: ChartData, context: WriteContext, numeric = isNumeric(data)): XmlElement {
   const kind = data.levels ? 'multiLvlStr' : numeric ? 'num' : 'str';
   const count = xml('c:ptCount', { val: data.values.length });
   const cache = data.levels
     ? [count, [data.values, ...data.levels].map((level) => xml('c:lvl', null, points(level)))]
-    : [numeric && data.format !== undefined && xml('c:formatCode', null, data.format), count, points(data.values, data.formats)];
+    : [numeric && data.format !== undefined && xml('c:formatCode', null, data.format), count, points(numeric ? numbered(data.values) : data.values, data.formats)];
   if (data.formula === undefined && !data.levels) return xml(`c:${kind}Lit`, null, cache);
   const empty = !data.values.length && data.format === undefined;
   // The schema has extensions last. Excel puts them first, and Excel is who has to read them.

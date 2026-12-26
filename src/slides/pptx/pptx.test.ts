@@ -157,7 +157,8 @@ test('transitions: older kinds plainly, newer ones with a fade for those who do 
   expect(await back(push)).toEqual(push);
   expect(xmlOf(await parts(push), '/ppt/slides/slide1.xml')).toContain('<p:transition spd="slow" advClick="0" advTm="2500"><p:push dir="u"/></p:transition>');
 
-  const morph = withSlide({ transition: { type: 'morph', options: { option: 'byObject' }, duration: 2, speed: 'slow' } });
+  // PowerPoint does not open a file that says only `morph`.
+  const morph = withSlide({ transition: { type: 'morph', duration: 2, speed: 'slow' } });
   expect(await back(morph)).toEqual(morph);
   const written = xmlOf(await parts(morph), '/ppt/slides/slide1.xml');
   expect(written).toContain('<mc:Choice Requires="p159"><p:transition spd="slow" p14:dur="2000"><p159:morph option="byObject"/></p:transition></mc:Choice>');

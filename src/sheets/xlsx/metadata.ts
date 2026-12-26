@@ -3,7 +3,7 @@
 import { attribute, child, elements, xml, type XmlElement } from '../../core/package/xml.ts';
 import { isYes } from './fields.ts';
 
-const DYNAMIC = 'XLDAPR', PROPERTIES = '{BDBB8CDC-FA1E-496E-A857-3C3F30C029C3}';
+const DYNAMIC = 'XLDAPR', PROPERTIES = '{bdbb8cdc-fa1e-496e-a857-3c3f30c029c3}';
 
 export interface Metadata {
   readonly dynamic: ReadonlySet<number>;   // the entries for cells, from 1, that say a formula spills

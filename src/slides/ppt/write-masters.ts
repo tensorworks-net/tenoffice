@@ -14,7 +14,7 @@ import { MASTER } from './placeholders.ts';
 import { LEVELS } from './styles.ts';
 import type { ObjectWriter } from './write-objects.ts';
 import type { Parts } from './write-file.ts';
-import { writeFooterDefaults, writeRoundTripLayout, writeRoundTripMap, writeRoundTripStyles, writeRoundTripTheme, writeRoundTripTiming } from './write-roundtrip.ts';
+import { writeRoundTripLayout, writeRoundTripMap, writeRoundTripStyles, writeRoundTripTheme, writeRoundTripTiming } from './write-roundtrip.ts';
 import { colorsOn, writePageShapes, writeTag, type WriteDeck } from './write-shapes.ts';
 import { characterFields, differing, paragraphFields, writeCharacterFields, writeNineFields, writeParagraphFields, type LevelFields, type StyleLook } from './write-style.ts';
 import { writeShowInfo } from './transition.ts';
@@ -138,7 +138,7 @@ export function writeMasters(context: MasterContext): WrittenMasters {
     });
     const timing = master.timing && writeRoundTripTiming(master.timing, media, { write: (shape) => own.page.shapes.get(shape) ?? 0 });
     const id = add([
-      ...own.before, ...(master.headerFooter ? [writeFooterDefaults(master.headerFooter)] : []), timing,
+      ...own.before, timing,
       ...within.filter(({ layout }) => !addsTo(layout)).map(({ record }) => record), writeRecord(T.RoundTripOriginalMasterId, bytes('u4', number)), nameRecord(sheet),
     ]);
     for (const { id: layoutId, layout, number: instance, record, ids } of within) {

@@ -56,7 +56,10 @@ export function writeStyles(places: readonly (PlacedStyle | undefined)[], docume
   // Word 97 said nothing of the last one, which cannot be left out if more follows.
   const names = [font?.latin, font?.eastAsian, font?.other ?? font?.latin, ...(font?.complex || latent.count ? [font?.complex] : [])];
   const fonts = names.map((name) => context.font(name ?? 'Times New Roman'));
-  to.u16(12 + fonts.length * 2 + latent.data.length, places.length, 18, 1, latent.count, FIRST_FREE, 0, ...fonts).bytes(latent.data);
+  // Two lists of what everything has, both empty. With as many built-in styles as Word has had since 2010 it does not open a file
+  // that leaves them out.
+  const usual = new Uint8Array(latent.count ? 8 : 0);
+  to.u16(12 + fonts.length * 2 + latent.data.length + usual.length, places.length, 18, 1, latent.count, FIRST_FREE, 0, ...fonts).bytes(latent.data).bytes(usual);
   if (places.length === MOST_STYLES) context.lost(`Styles after the ${MOST_STYLES}rd`);
   // Lines of tables are said of all sides at once, also those that another style has. The first of styles that are based on each
   // other in a circle is based on none.

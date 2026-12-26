@@ -74,6 +74,8 @@ export function checkFib({ main, table }: DocStreams, tell: Tell): Fib | undefin
     if (!ELSEWHERE.includes(index) && length && at + length > table.length) tell('A part goes beyond the end of the table stream', index);
   }
   for (const name of NEEDED) if (!place(PART[name])[1]) tell('A part is missing that every file has', name);
+  // [MS-DOC] does not say so, but Word 2021 refuses such a file.
+  for (const name of ['characters', 'paragraphs'] as const) if (!place(PART[name])[0]) tell('The list of the pages of formatting is at the start of the table stream', name);
   for (const [story, ...names] of WITH_TEXT) for (const name of names) {
     if ((lengths[story] > 0) !== (place(PART[name])[1] > 0)) tell('A part is there without its text, or the text without it', name);
   }

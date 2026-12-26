@@ -11,7 +11,7 @@ import {
 import { readFormula, writeFormula } from './formula.ts';
 import { readDifferential, writeDifferential } from './styles.ts';
 
-export const CONDITIONS = '{78C0D931-6437-407D-A8EE-F0AAD7539E65}';
+export const CONDITIONS = '{78C0D931-6437-407d-A8EE-F0AAD7539E65}';
 const SAME_RULE = '{B025F937-C7B1-47D3-B67F-A62EFF666E3E}';
 
 export const COMPARISONS = words<Comparison>([

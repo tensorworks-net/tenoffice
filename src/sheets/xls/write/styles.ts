@@ -218,7 +218,7 @@ export class StyleTable {
       });
     }
     for (const format of this.#tableDifferentials()) {
-      future(records, RECORD.DXF, (out) => writeFormatProperties(out.u16(0), format, writePropertyText));
+      future(records, RECORD.DXF, (out) => writeFormatProperties(out.u16(0), { ...format, number: undefined }, writePropertyText));
     }
     for (const [name, style] of styles) {
       const xf = this.#styles.get(name);
@@ -237,7 +237,10 @@ export class StyleTable {
       out.u8((builtin === undefined ? 0 : 1) | (hidden ? 2 : 0) | (custom ? 4 : 0)).u8(categoryOf(builtin)).u8(builtin ?? 0xff)
         .u8(level ?? 0xff);
       out.u16(name.length).utf16(name);
-      writeFormatProperties(out, format, writePropertyText);
+      // The number format is said by the style itself. Excel does not open a file that says it here again. And a solid fill has its color
+      // in front, as in cells and not as in differentials.
+      const { fill } = format, isSolid = fill?.type === 'pattern' && fill.pattern === 'solid';
+      writeFormatProperties(out, { ...format, number: undefined, ...(isSolid && { fill: { ...fill, color: fill.background, background: fill.color } }) }, writePropertyText);
     });
   }
 

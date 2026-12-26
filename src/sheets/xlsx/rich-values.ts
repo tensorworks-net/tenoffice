@@ -127,7 +127,7 @@ export const RICH_PARTS = {
     prefix: 'xlrvrel',
   },
 } as const;
-const ENTRY = '{3E2802C4-A4D2-4D8B-9148-E3BE6C30E623}', PLACED = 5; // how a picture got into its cell: by hand
+const ENTRY = '{3e2802c4-a4d2-4d8b-9148-e3be6c30e623}', PLACED = 5; // how a picture got into its cell: by hand
 
 export interface RichPartsWritten {
   readonly metadata: XmlElement;

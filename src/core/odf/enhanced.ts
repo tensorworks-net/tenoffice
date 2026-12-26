@@ -232,20 +232,22 @@ function translate(element: XmlElement, size: { readonly width: number; readonly
   const { attributes } = element;
   const inner = list(attributes['drawooo:sub-view-size']).map(Number), [x = 0, y = 0, w = 0, h = 0] = list(attributes['svg:viewBox']).map((text) => number(text) ?? 0);
   const logical = { width: Math.round(size.width * HUNDREDTHS) || 1, height: Math.round(size.height * HUNDREDTHS) || 1 };
-  const box = w && h ? { x, y, width: w, height: h } : { x: 0, y: 0, width: inner[0] || logical.width, height: inner[1] || logical.height };
+  // The path may have a box to itself, and then the other one is for all else.
+  const box = w && h && !(inner[0] && inner[1]) ? { x, y, width: w, height: h } : { x: 0, y: 0, width: inner[0] || logical.width, height: inner[1] || logical.height };
+  const whole = w && h ? { x, y, width: w, height: h } : box;
   const sources = new Map([...elements(element, 'draw:equation')].map(({ attributes: of }) => [of['draw:name'] ?? '', of['draw:formula'] ?? '']));
   const limo = [number(attributes['draw:path-stretchpoint-x']), number(attributes['draw:path-stretchpoint-y'])];
   // Where only the middle is stretched, the far sides are where that puts them.
-  const far = limo.some((at) => at !== undefined) ? { right: 'right', bottom: 'bottom', width: 'width', height: 'height' } : { right: box.x + box.width, bottom: box.y + box.height, width: box.width, height: box.height };
+  const far = limo.some((at) => at !== undefined) ? { right: 'right', bottom: 'bottom', width: 'width', height: 'height' } : { right: whole.x + whole.width, bottom: whole.y + whole.height, width: whole.width, height: whole.height };
   const formulas = new Formulas(sources, {
-    left: box.x, top: box.y, ...far, hasstroke: 1, hasfill: 1, xstretch: limo[0] ?? 0, ystretch: limo[1] ?? 0,
+    left: whole.x, top: whole.y, ...far, hasstroke: 1, hasfill: 1, xstretch: limo[0] ?? 0, ystretch: limo[1] ?? 0,
     logwidth: logical.width, logheight: logical.height,
   });
   const path = readPath(attributes['drawooo:enhanced-path'] ?? attributes['draw:enhanced-path'] ?? '', formulas);
   // Places on the shape are in its own units, also where the path has a box to itself.
   const onShape = (text: string | undefined, i: number): OldValue => {
-    const value = formulas.value(text), [from, to] = i % 2 ? [logical.height, box.height] : [logical.width, box.width];
-    return (w && h) || from === to || value === 0 ? value : typeof value === 'number' ? (value * to) / from : formulas.add('prod', value, to, from);
+    const value = formulas.value(text), [from, to] = i % 2 ? [h || logical.height, box.height] : [w || logical.width, box.width];
+    return from === to || value === 0 ? value : typeof value === 'number' ? (value * to) / from : formulas.add('prod', value, to, from);
   };
   const areas = list(attributes['draw:text-areas']), rect = areas.length >= 4 ? areas.slice(0, 4).map(onShape) as [OldValue, OldValue, OldValue, OldValue] : undefined;
   const points = list(attributes['draw:glue-points']), leaving = list(attributes['draw:glue-point-leaving-directions']);
@@ -296,7 +298,7 @@ export function writeEnhanced(geometry: Geometry | undefined, size: { readonly w
   const adjust = Object.entries(custom.adjust ?? {});
   adjust.forEach(([name], i) => names.set(name, `$${i}`));
   // Presets are the same in any unit. The formulas of other shapes may have lengths in them, which are EMU.
-  const unit = geometry && 'preset' in geometry ? 1 : 360, sized = (formula: string): string => formula.replaceAll('W', unit === 1 ? 'logwidth' : 'logwidth*360').replaceAll('H', unit === 1 ? 'logheight' : 'logheight*360');
+  const unit = geometry && 'preset' in geometry ? 1 : 360, sized = (formula: string): string => formula.replaceAll('W', unit === 1 ? 'width' : 'width*360').replaceAll('H', unit === 1 ? 'height' : 'height*360');
   const equation = (formula: string): string => {
     return /^(-?\d+(\.\d+)?|\?f\d+|\$\d+)$/.test(formula) ? formula : store(formula);
   };
@@ -349,7 +351,9 @@ export function writeEnhanced(geometry: Geometry | undefined, size: { readonly w
     });
   });
   const attributes: Record<string, string | undefined> = {
-    'svg:viewBox': '0 0 0 0', 'draw:type': geometry && 'preset' in geometry ? `ooxml-${geometry.preset}` : 'ooxml-non-primitive',
+    // The size itself, so that `width` in formulas is that. PowerPoint does not know `logwidth`, which LibreOffice has with an empty box,
+    // and shows no slide that says it.
+    'svg:viewBox': `0 0 ${Math.round(size.width * HUNDREDTHS) || 1} ${Math.round(size.height * HUNDREDTHS) || 1}`, 'draw:type': geometry && 'preset' in geometry ? `ooxml-${geometry.preset}` : 'ooxml-non-primitive',
     'draw:mirror-horizontal': flips.flipH ? 'true' : undefined, 'draw:mirror-vertical': flips.flipV ? 'true' : undefined,
     'draw:modifiers': adjust.length ? adjust.map(([, value]) => plain(value)).join(' ') : undefined,
     'draw:text-areas': textRect && [across(textRect.left), down(textRect.top), across(textRect.right), down(textRect.bottom)].join(' '),

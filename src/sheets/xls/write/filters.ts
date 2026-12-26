@@ -190,15 +190,12 @@ function writeTable(
   const type = !header || columns.some(({ totalsLabel, totalsFormula }) => totalsLabel || totalsFormula) ? RECORD.Feature12
     : RECORD.Feature11;
   tied(records, type, range, (out) => {
-    out.u16(5).u8(0).u32(0).u16(1);
-    const size = out.length;
-    writeRange(out.u32(0).u16(0), range);
-    const start = out.length;
+    // The length of what follows is 0 for tables. Excel does not open a file that says it.
+    writeRange(out.u16(5).u8(0).u32(0).u16(1).u32(0).u16(0), range);
     out.u32(0).u32(id).u32(header ? 1 : 0).u32(table.totals ? 1 : 0).u32(columns.length + 1).u32(FIXED_PART).u16(0).u16(0);
     out.u32((filter ? 6 : 0) | (table.totals ? 0x40 : 0) | (0xc << 16)).zeros(FIXED_PART - 32);
     writeLong(out, name).u16(columns.length);
     columns.forEach((_, i) => writeField(out, target, grid, table, i, index));
-    if (type === RECORD.Feature11) out.setU32(size, out.length - start);
   });
   const more = (kind: number, write: (out: Writer) => unknown): void =>
     future(records, RECORD.List12, (out) => write(out.u16(kind).u32(id)));

@@ -38,8 +38,9 @@ export function leftover(element: XmlElement | undefined, known: Known): XmlElem
 }
 
 function withoutExtensions(list: XmlElement, known: readonly string[]): XmlElement | undefined {
+  const names = new Set(known.map((uri) => uri.toUpperCase()));
   const children = [...elements(list)]
-    .filter(({ attributes }) => !known.includes(attributes['uri']?.toUpperCase() ?? ''))
+    .filter(({ attributes }) => !names.has(attributes['uri']?.toUpperCase() ?? ''))
     .map(tidy);
   return children.length ? { ...list, children } : undefined;
 }
@@ -140,9 +141,12 @@ export const sorted = (element: XmlElement): XmlElement => ({
 
 // ---- extensions ----
 
+// Their names are written as Office writes them. It does not open a workbook with some of them in other letters, but files of
+// other programs have them.
+
 export function extension(parent: XmlElement | undefined, uri: string): XmlElement | undefined {
   for (const element of elements(child(parent, 'x:extLst'), 'x:ext'))
-    if (element.attributes['uri']?.toUpperCase() === uri) return element;
+    if (element.attributes['uri']?.toUpperCase() === uri.toUpperCase()) return element;
   return undefined;
 }
 

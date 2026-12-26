@@ -12,11 +12,11 @@ import { writePart } from '../../core/ole/art/index.ts';
 import { bytes, writeRecord } from '../../core/ole/records.ts';
 import { Package } from '../../core/package/opc.ts';
 import { writeXml, xml } from '../../core/package/xml.ts';
-import type { HeaderFooter, Layout, Presentation, Timing } from '../model.ts';
+import type { Layout, Presentation, Timing } from '../model.ts';
 import { writeTiming } from '../pptx/timing.ts';
 import { writeLayoutElement } from '../pptx/write.ts';
 import { T } from './names.ts';
-import { WHICH, type TextStyles } from './roundtrip.ts';
+import type { TextStyles } from './roundtrip.ts';
 
 type Files = Readonly<Record<string, Media>>;
 
@@ -76,6 +76,3 @@ export function writeRoundTripTiming(timing: Timing, media: Files, ids: NonNulla
 
 export const writeRoundTripTableStyles = ({ tableStyles, defaultTableStyle, media }: Presentation): Uint8Array =>
   writeRecord(T.RoundTripTableStyles, writePart({ part: '/tableStyles.xml', type: slides('tableStyles'), relationship: 'tableStyles' }, media, (context) => writeTableStyles(tableStyles, defaultTableStyle, context)));
-
-export const writeFooterDefaults = (shown: HeaderFooter): Uint8Array =>
-  writeRecord(T.RoundTripFooterDefaults, bytes('u1', Object.entries(WHICH).reduce((bits, [name, bit]) => bits | (shown[name as keyof HeaderFooter] === false ? 0 : bit), 0)));

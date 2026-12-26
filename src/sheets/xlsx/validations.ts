@@ -6,7 +6,7 @@ import { COMPARISONS } from './conditions.ts';
 import { flag, plain, readFields, refs, text, textElement, unescape, unless, words, writeFields, type Fields } from './fields.ts';
 import { readFormula, writeFormula } from './formula.ts';
 
-export const VALIDATIONS = '{CCE6A557-97BC-4B89-ADB6-D9C93CAAB3DF}';
+export const VALIDATIONS = '{CCE6A557-97BC-4b89-ADB6-D9C93CAAB3DF}';
 
 const TITLE = 32, MESSAGE = 255;            // characters
 

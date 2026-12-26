@@ -284,6 +284,12 @@ export class TextWriter {
     switch (embed.type) {
       case 'fieldStart': {
         const { instruction, form, ...field } = embed as FieldStart;
+        // Word 2007 added these. In this format it does not know them, and shows nothing for them; it saves them as text itself.
+        if (/^\s*(?:CITATION|BIBLIOGRAPHY)\b/i.test(instruction) && next?.embed?.type !== 'fieldEnd') {
+          this.context.lost('What citations and bibliographies are made from; they are text');
+          story.beginPlainField();
+          return;
+        }
         this.#field(name, instruction, field, props);
         if (form) {
           if ((form.entries?.length ?? 0) > MOST_ENTRIES) this.context.lost(`Entries after the ${MOST_ENTRIES}th of a list to choose from`);

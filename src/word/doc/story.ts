@@ -19,7 +19,7 @@ export class Story {
   readonly characters: Stretch[] = [];     // one after the other, without gaps
   readonly paragraphs: Stretch[] = [];
   readonly fields: { readonly at: number; readonly data: Uint8Array }[] = [];
-  readonly #open: { readonly flags: number; readonly isListed: boolean; hasResult: boolean }[] = [];
+  readonly #open: { readonly flags: number; readonly isListed: boolean; readonly isPlain?: boolean; hasResult: boolean }[] = [];
   readonly #marks = new Map<Uint8Array, Uint8Array>(); // looks, and the same within a field that marks something
   length = 0;
 
@@ -29,7 +29,7 @@ export class Story {
   // is before it, though it looks the same.
   put(text: string, data: Uint8Array = NO_DATA, isApart = false): void {
     if (!text) return;
-    if (this.#open.some(({ isListed }) => !isListed)) data = this.#ofMark(data);
+    if (this.#open.some(({ isListed, isPlain }) => !isListed && !isPlain)) data = this.#ofMark(data);
     this.#texts.push(text);
     this.length += text.length;
     if (!isApart && this.characters.at(-1)?.data === data) this.characters.pop();
@@ -49,6 +49,10 @@ export class Story {
 
   // ---- fields ----
 
+  // Only its result is written, as text.
+  beginPlainField(): void {
+    this.#open.push({ flags: 0, isListed: false, hasResult: true, isPlain: true });
+  }
   // `type`: undefined for a field that is not to be listed.
   beginField(type: number | undefined, data: Uint8Array, { locked, dirty }: { readonly locked?: boolean; readonly dirty?: boolean } = {}): void {
     this.#open.push({ flags: (locked ? LOCKED : 0) | (dirty ? DIRTY : 0) | (this.#open.some(({ isListed }) => isListed) ? NESTED : 0), isListed: type !== undefined, hasResult: false });
@@ -62,7 +66,7 @@ export class Story {
   }
   endField(data: Uint8Array): void {
     const field = this.#open.at(-1);
-    if (field) this.#border(END, field.isListed ? field.flags | (field.hasResult ? HAS_RESULT : 0) : undefined, data);
+    if (field && !field.isPlain) this.#border(END, field.isListed ? field.flags | (field.hasResult ? HAS_RESULT : 0) : undefined, data);
     this.#open.pop();
   }
   get openFields(): number { return this.#open.length; }

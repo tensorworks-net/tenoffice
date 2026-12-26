@@ -22,7 +22,7 @@ import { writeFile, Parts } from './write-file.ts';
 import { baseOf, lookOn, writeMasterStyle, writeMasters, writeMasterText, writeScheme } from './write-masters.ts';
 import { ObjectWriter } from './write-objects.ts';
 import { writeOldAnimations } from './write-old-animation.ts';
-import { writeFooterDefaults, writeRoundTripMap, writeRoundTripOverride, writeRoundTripOwnMap, writeRoundTripStyles, writeRoundTripTableStyles, writeRoundTripTheme, writeRoundTripTiming } from './write-roundtrip.ts';
+import { writeRoundTripMap, writeRoundTripOverride, writeRoundTripOwnMap, writeRoundTripStyles, writeRoundTripTableStyles, writeRoundTripTheme, writeRoundTripTiming } from './write-roundtrip.ts';
 import { colorsOn, writePageShapes, writeTag, type WriteDeck } from './write-shapes.ts';
 import { Fonts } from './write-style.ts';
 import { writeComments } from './comments.ts';
@@ -114,9 +114,10 @@ export async function write(given: Presentation, options: WriteOptions = {}): Pr
       const data = animations?.get(shape.id), number = page.shapes.get(shape.id);
       return number !== undefined && (data || isPlayed(shape)) ? [{ shape: number, data }] : [];
     });
+    // In this order, or PowerPoint does not open the file.
     const added = [
-      ...(timing?.root || timing?.builds?.length ? writeAnimations(timing, { ...animated, shapes: page.shapes, texts: page.texts, old, warn }) : []),
       ...writeComments(comments, presentation.commentAuthors ?? {}),
+      ...(timing?.root || timing?.builds?.length ? writeAnimations(timing, { ...animated, shapes: page.shapes, texts: page.texts, old, warn }) : []),
     ];
     const flags = (slide.showMasterShapes === false ? 0 : OF_MASTER.shapes) | (theme || colorMap ? 0 : OF_MASTER.scheme) | (slide.background ? 0 : OF_MASTER.background);
     return writeContainer(T.Slide, [
@@ -135,12 +136,12 @@ export async function write(given: Presentation, options: WriteOptions = {}): Pr
   }
 
   function writeNotesMaster(master: NotesMaster, kind: 'notesMaster' | 'handoutMaster'): number {
-    const { headerFooter, textStyle } = master;
+    const { textStyle } = master;
     const sheet: Sheet = { presentation, path: [kind], notesMaster: master, theme: entryOf(presentation.themes, master.theme) ?? first.theme, colorMap: master.colorMap };
     const page = writePageShapes(master.shapes, { kind, sheet, base: notesText.base }, deck, master.background satisfies Background | undefined);
     return parts.add(writeContainer(kind === 'notesMaster' ? T.Notes : T.Handout, [
       ...(kind === 'notesMaster' ? [writeRecord(T.NotesAtom, bytes('u4 u2 u2', 0, 0, 0), { version: 1 })] : []), page.drawing, writeScheme(sheet),
-      writeRoundTripTheme(sheet.theme, media), writeRoundTripMap(sheet.colorMap), ...(headerFooter ? [writeFooterDefaults(headerFooter)] : []),
+      writeRoundTripTheme(sheet.theme, media), writeRoundTripMap(sheet.colorMap),
       ...(kind === 'notesMaster' && textStyle ? [writeRoundTripStyles({ bodyStyle: textStyle }, media, T.RoundTripNotesTextStyles)] : []),
     ]));
   }

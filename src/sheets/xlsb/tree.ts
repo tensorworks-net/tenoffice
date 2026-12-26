@@ -126,7 +126,7 @@ function place(frame: Frame, { name: usual, group, uri, as }: Shape, reader: Rea
   const parent = frame.element, name = as?.(frame, reader) ?? usual;
   if (uri !== undefined) {
     const list = childOf(parent, 'x:extLst');
-    const found = [...elements(list, 'x:ext')].find(({ attributes }) => attributes['uri'] === uri);
+    const found = [...elements(list, 'x:ext')].find(({ attributes }) => attributes['uri']?.toUpperCase() === uri.toUpperCase());
     return childOf(found ? (found as Building) : add(list, 'x:ext', { uri }), name);
   }
   return add(group === undefined ? parent : childOf(parent, group), name);

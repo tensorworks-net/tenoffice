@@ -4,7 +4,7 @@ import type { SparklineGroup } from '../model.ts';
 import { flag, isYes, number, readColor, readFields, unless, words, writeColor, writeFields, type Fields } from './fields.ts';
 import { readFormula, writeFormula } from './formula.ts';
 
-export const SPARKLINES = '{05C60535-1F16-4FD2-B633-F4F36F0B64E0}';
+export const SPARKLINES = '{05C60535-1F16-4fd2-B633-F4F36F0B64E0}';
 
 const GROUP: Fields<SparklineGroup> = {
   type: ['type', unless(words(['line', 'column', 'winLoss'], { winLoss: 'stacked' }), 'line')],

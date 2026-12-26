@@ -7,7 +7,7 @@ import {
 } from '../fields.ts';
 import { many, one, type Shape } from '../tree.ts';
 
-const DYNAMIC_ARRAYS = '{BDBB8CDC-FA1E-496E-A857-3C3F30C029C3}', RICH_VALUES = '{3E2802C4-A4D2-4D8B-9148-E3BE6C30E623}';
+const DYNAMIC_ARRAYS = '{bdbb8cdc-fa1e-496e-a857-3c3f30c029c3}', RICH_VALUES = '{3e2802c4-a4d2-4d8b-9148-e3be6c30e623}';
 
 // Each entry says what of which types a cell has.
 const ENTRY: Field = custom(
