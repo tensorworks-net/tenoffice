@@ -133,6 +133,14 @@ test('what is looked at has its values first', async () => {
   await following.backAndForth();
 });
 
+test('what had its value before its turn is told when a formula spills into its range later', async () => {
+  const { edit, value, calculation } = await Following.of({ S: { A2: 7, B10: '=SUM(A4:A8)', D7: '=A2', E7: '=VLOOKUP(C1,B:D,1,FALSE)' } });
+  expect(value('E7')).toBe(0);
+  calculation.sight = () => [{ sheet: 0, top: 6, left: 4, bottom: 6, right: 4 }]; // E7, which finds the 0 of B10, while D7 waits
+  await edit({ put: { A2: '#=SEQUENCE(3)' } });
+  expect([value('B10'), value('E7')]).toEqual([3, '#N/A']);
+});
+
 test('a table that goes', async () => {
   const following = await Following.of({ S: { A1: 'Item', B1: 'Price', B2: 4 }, T: { A9: '=Sales[[#This Row],[Price]]+1', A10: '=SUM(Sales[Price])' } }, {}, {
     tables: [{ id: 't', name: 'Sales', range: 'A1:B2', columns: [{ name: 'Item' }, { name: 'Price' }] }],

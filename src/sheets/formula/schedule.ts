@@ -11,6 +11,7 @@ export class Schedule {
   #ready: Formula[] = [];                  // may be done now; `next` looks again
   #partly: RangeNode[] = [];               // ranges that have dirty cells, or had some
   #round = 1;
+  #early = 0;                              // how many formulas were done before their turn, for they are looked at
   #notes: CellAddress[] | undefined;       // while suspended: cells that have another value
 
   constructor(graph: Graph, onDirty: (formula: Formula) => void) {
@@ -32,14 +33,19 @@ export class Schedule {
     if (!this.#count) [this.#list, this.#partly] = [[], []];
     const list = this.#list, start = list.length;
     this.#add(formula);
-    const user = (one: Formula): void => {
-      one.pending++;
+    const add = (one: Formula): void => {
       if (!one.dirty) this.#add(one);
     };
+    const user = (one: Formula): void => {
+      one.pending++;
+      add(one);
+    };
     const range = (node: RangeNode): void => {
-      if (node.pending++) return;
-      this.#partly.push(node);
-      eachUser(node.users, user);
+      // When it waits already, so do its users, but for those that were done before their turn since it told them.
+      const isFirst = !node.pending++, { early } = node;
+      node.early = this.#early;
+      if (isFirst) this.#partly.push(node);
+      if (isFirst || early !== this.#early) eachUser(node.users, isFirst ? user : add);
     };
     for (let i = start; i < list.length; i++) this.#uses(list[i]!, user, range); // grows
     for (let i = start; i < list.length; i++) if (list[i]!.pending === 0) this.#ready.push(list[i]!);
@@ -67,6 +73,7 @@ export class Schedule {
 
   // The formula has its value.
   complete(formula: Formula): void {
+    if (formula.pending) this.#early++;
     formula.dirty = false;
     this.#count--;
     this.#uses(formula, this.#done, this.#lessPending);

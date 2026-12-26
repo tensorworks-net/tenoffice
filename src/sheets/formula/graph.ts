@@ -81,6 +81,7 @@ export interface RangeNode {
   users: Users;
   pending: number;                         // how many of its cells are still to be calculated
   touched: number;                         // the last round that told its users
+  early: number;                           // of the formulas done before their turn, how many there were when it last marked its users
   next: RangeNode | undefined;             // another with the same hash
 }
 
@@ -101,7 +102,7 @@ class RangeIndex {
   add(area: Area, formula: Formula): void {
     const known = this.find(area);
     if (known) known.users = withUser(known.users, formula);
-    else this.#put({ area, users: formula, pending: 0, touched: 0, next: undefined });
+    else this.#put({ area, users: formula, pending: 0, touched: 0, early: 0, next: undefined });
   }
   #put(node: RangeNode): void {
     const { area } = node, hash = hashOf(area), size = sizeOf(area), count = this.#counts.get(size) ?? 0;
