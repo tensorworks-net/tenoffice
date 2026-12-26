@@ -2,6 +2,7 @@
 // part one is in, the media) with what is Word's own. `forPart` of drawing/ooxml/context.ts gives the one of another part.
 import { resolveColor, toHex, type Color } from '../../core/color.ts';
 import { keepXml, MediaReader, MediaWriter, type ReadContext as DrawingReader, type WriteContext as DrawingWriter } from '../../core/drawing/ooxml/context.ts';
+import { ShapeNumbers } from '../../core/drawing/ooxml/ids.ts';
 import type { DocumentProperties, ReadOptions } from '../../core/document/document.ts';
 import { Keeper, restore } from '../../core/document/kept.ts';
 import { maxOf } from '../../core/lists.ts';
@@ -97,6 +98,7 @@ export function writeContext(file: Package, source: string, document: WordDocume
     rgb: (color) => toHex(resolveColor(color, colors)),
     nextId: () => ++id,
     stories: new Map(),
+    flows: new ShapeNumbers([]),           // in small numbers: Word does not open a document with another id
     listNumber: (list) => lists.get(list) ?? integer(list) ?? 0, // even if there is no such list
     linePitch: type && linePitch ? linePitch : 12,
     spacesBelow: spacesBelow(document),

@@ -319,6 +319,12 @@ test('the version that is understood is taken, and the one that is not is kept b
   expect(embedOf(documentOf(twofold, { image1: new Uint8Array([1]) }), 'drawing')).toMatchObject({ alternative: {}, drawing: { type: 'picture' } });
 });
 
+test('boxes that share a text have a number for it, without which Word opens nothing', () => {
+  const box = (id: string, flow: string, part: number): Inline => embedded({ type: 'drawing', drawing: { type: 'shape', id, frame: { x: 0, y: 0, width: 50, height: 20 }, geometry: { preset: 'rect' }, textFlow: { id: flow, part }, ...(part === 0 && { text: { blocks: [paragraph('in it')] } }) } } as WordEmbed, {});
+  const document = createDocument({ blocks: [paragraph([box('1', 'text0', 0), box('2', 'text0', 1), box('3', 'header0', 0), box('4', 'header0', 1)])] });
+  expect([...bodyOf(document).matchAll(/<wps:(txbx|linkedTxbx) id="([^"]*)"/g)].map(([, name, id]) => [name, id])).toEqual([['txbx', '1'], ['linkedTxbx', '1'], ['txbx', '2'], ['linkedTxbx', '2']]);
+});
+
 test('shapes of strict files, which have other names there', () => {
   const file = fileOf(p(`<w:r><w:drawing><wp:inline><wp:extent cx="127000" cy="127000"/><wp:docPr id="1" name="S"/><a:graphic><a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape">
     <wp:wsp><wp:cNvSpPr txBox="1"/><wp:spPr/><wp:txbx><wne:txbxContent>${p(r('in it'))}</wne:txbxContent></wp:txbx><wp:bodyPr/></wp:wsp></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>`)), main = '/word/document.xml';

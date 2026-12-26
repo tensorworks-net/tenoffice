@@ -102,3 +102,11 @@ test('a command of a path that nobody knows is left out', () => {
   const known = [['moveTo', 0, 0], ['lineTo', 9, 9]];
   expect(writeEnhanced(geometry([...known, ['jumpTo', 1, 1], ['__proto__']]), size, {})).toEqual(writeEnhanced(geometry(known), size, {}));
 });
+
+test('angles as Word 2021 writes them, in 65536ths of a degree', () => { // its smiley: a full circle, which would be 65536 turns
+  const { paths } = resolveGeometry(readEnhanced(xml('draw:enhanced-geometry', { 'svg:viewBox': '0 0 21600 21600', 'draw:enhanced-path': 'U 10800 10800 10800 10800 0 23592960 Z N' }), size).geometry, size.width, size.height, presets);
+  const points = flatten(paths[0]!.path).flatMap((line) => line.points);
+  expect([Math.min(...points.map(([x]) => x)), Math.max(...points.map(([x]) => x))].map(Math.round)).toEqual([0, 300]);
+  const { geometry } = readEnhanced(xml('draw:enhanced-geometry', { 'svg:viewBox': '0 0 21600 21600', 'draw:enhanced-path': 'U 10800 10800 10800 10800 0 23592960 Z N' }), size);
+  expect(JSON.stringify(geometry)).toContain('["arcTo",10800,10800,0,21600000]');
+});

@@ -68,6 +68,10 @@ function checkDocx(read: Read, tell: Tell): void {
   for (const [name, text] of read(/^word\/[^/]*\.xml$/)) checkControls(name, text, tell);
   for (const [name, text] of read(/^word\/[^/]*\.xml$/)) for (const [shape] of text.matchAll(/<wps:spPr(?: [^>]*)?(?:\/>|>.*?<\/wps:spPr>)/gs)) {
     if (!/<a:(?:prst|cust)Geom[ >]/.test(shape)) tell('A shape has no outline', name);
+    for (const [, number = ''] of shape.matchAll(/ (?:x|y|w|h|wR|hR|stAng|swAng)="(-?\d+)"/g)) if (Number(number) !== (Number(number) | 0)) tell('A number of an outline has more than 32 bits', `${name}: ${number}`);
+  }
+  for (const [name, text] of read(/^word\/[^/]*\.xml$/)) for (const [, id = ''] of text.matchAll(/<wps:(?:txbx|linkedTxbx)(?: [^>]*?)? id="([^"]*)"/g)) {
+    if (!/^\d+$/.test(id) || Number(id) > 0xffff) tell('The text of linked boxes has no number', `${name}: ${id}`);
   }
   for (const [name, text] of read(/^word\/[^/]*\.xml$/)) {
     const boxes = text.matchAll(/<w:txbxContent[ >]|<\/w:txbxContent>/g);

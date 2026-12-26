@@ -52,6 +52,8 @@ const REFUSED: Readonly<Record<string, readonly string[]>> = {
   'control.docx': ['A control has something in it that is not for its kind'],
   'dates.docx': ['A date of the properties is none for Office'],
   'everything.docx': ['A shape has no outline'],
+  'linked.docx': ['The text of linked boxes has no number'],
+  'turns.docx': ['A number of an outline has more than 32 bits'],
   'budget.xlsx': ['There are words among the numbers of a chart'],
   'budget.xlsb': ['There are words among the numbers of a chart'],
   'pivots.xlsb': ['A slicer does not say which pivot tables it is for, not even that there are none', 'A slicer has no name in the workbook'],

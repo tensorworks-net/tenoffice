@@ -319,7 +319,7 @@ const withoutMath = (text: RichText): RichText => ({
 
 function writeWordShape(shape: Shape, context: WriteContext, nested: boolean): XmlElement {
   const { connector, text, textFlow } = shape;
-  const content = text && context.textBox?.(text);
+  const content = text && context.textBox?.(text), flow = textFlow && (context.flows?.write(textFlow.id) ?? textFlow.id);
   return xml('wps:wsp', null,
     nested && writeCommon('wps:cNvPr', shape, context),
     connector
@@ -328,7 +328,7 @@ function writeWordShape(shape: Shape, context: WriteContext, nested: boolean): X
     // Word does not open a document with a shape that has no outline.
     writeLook({ geometry: { preset: connector ? 'line' : 'rect' }, ...shape }, 'wps:spPr', context, shape.frame ?? NO_FRAME),
     shape.style && writeStyle(shape.style, 'wps:style'),
-    textFlow && textFlow.part > 0 ? xml('wps:linkedTxbx', { id: textFlow.id, seq: textFlow.part }) : content && xml('wps:txbx', { id: textFlow?.id }, content),
+    textFlow && textFlow.part > 0 ? xml('wps:linkedTxbx', { id: flow, seq: textFlow.part }) : content && xml('wps:txbx', { id: flow }, content),
     writeBody(shape.body ?? {}, 'wps:bodyPr', context));
 }
 

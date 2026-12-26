@@ -170,6 +170,8 @@ const COMMANDS: Readonly<Record<string, OldCommand>> = {
   H: ['shade', 'darken'], I: ['shade', 'darkenLess'], J: ['shade', 'lighten'], K: ['shade', 'lightenLess'],
 };
 
+const MOST_TURNS = 10;                     // what is more has another unit
+
 function readPath(text: string, formulas: Formulas): OldCommand[] {
   const commands: OldCommand[] = [];
   for (const [, letter = '', rest = ''] of text.matchAll(/([A-Z])([^A-Z]*)/g)) {
@@ -179,14 +181,14 @@ function readPath(text: string, formulas: Formulas): OldCommand[] {
       commands.push([...command, ...operands.map((operand) => formulas.value(operand))] as unknown as OldCommand);
       continue;
     }
-    // Angles are degrees clockwise, and end where the old commands have how far to go.
+    // Angles are degrees clockwise, and end where the old commands have how far to go. Word 2021 writes them in the unit of those: a circle is from 0 to 23592960.
     const size = letter === 'G' ? 4 : 6;
     for (let i = 0; i + size <= operands.length; i += size) {
-      const values = operands.slice(i, i + size).map((operand) => formulas.value(operand)), [from, to] = values.slice(-2) as [OldValue, OldValue];
+      const values = operands.slice(i, i + size).map((operand) => formulas.value(operand)), [from, to] = values.slice(-2).map((angle) => (typeof angle === 'number' && Math.abs(angle) > MOST_TURNS * 360 ? angle / FINE : angle)) as [OldValue, OldValue];
       const times = (value: OldValue, by: number): OldValue => (typeof value === 'number' ? value * by : formulas.add('prod', value, by, 1));
       if (letter === 'G') commands.push(['go', ...values.slice(0, 2), times(from, FINE), times(to, FINE)]);
       else {
-        const turn = typeof from === 'number' && typeof to === 'number' ? (to > from ? to - from : to - from + 360)
+        const turn = typeof from === 'number' && typeof to === 'number' ? (to > from ? Math.min(to - from, 360) : to - from + 360)
           : formulas.add('if', formulas.add('sum', to, 0, from), formulas.add('sum', to, 0, from), formulas.add('sum', to, 360, from));
         commands.push([command[0], ...values.slice(0, 4), times(from, -FINE), times(turn, -FINE)]);
       }

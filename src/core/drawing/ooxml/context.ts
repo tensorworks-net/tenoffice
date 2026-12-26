@@ -34,6 +34,7 @@ export interface WriteContext {
   readonly charts?: ChartCodec;                              // where a drawing may be a chart
   readonly fonts?: Readonly<Record<string, FontInfo>>;       // the document's
   readonly ids?: { write(id: string): number };              // numbers for the ids of drawings, see `ShapeNumbers`
+  readonly flows?: { write(id: string): number };            // numbers for texts that go on from box to box, in Word
   readonly part?: (anchor: string) => string | undefined;    // the part that an anchor means, when it is not a place in one
   readonly textBox?: (text: RichText) => XmlElement;         // gives w:txbxContent
   readonly beside?: boolean;                                 // it goes beside the record of an old format, for newer versions
