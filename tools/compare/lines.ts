@@ -2,13 +2,14 @@
 // a point away. Best for the trials whose pages
 // Word itself saved (tools/reference/word.ts): there a line that begins elsewhere is a rule of Word's that we do not know.
 //
-//   ./dev node tools/compare/lines.ts <part of a path, or hash> [pages, such as 3-5] [--word] [--all]
+//   ./dev node tools/compare/lines.ts <part of a path, or hash> [pages, such as 3-5] [--word or --office] [--all]
 import { parseArgs } from 'node:util';
 import { findDocuments, readDocument } from '../documents.ts';
 import type { Word } from './words.ts';
 
-const { values: { word = false, all = false }, positionals: [wanted, range = '1-20'] } = parseArgs({ allowPositionals: true, options: { word: { type: 'boolean' }, all: { type: 'boolean' } } });
-if (word) process.env.AGAINST = 'word';                      // read by what is loaded now
+const { values: { word = false, office = false, all = false }, positionals: [wanted, range = '1-20'] } = parseArgs({ allowPositionals: true,
+  options: { word: { type: 'boolean' }, office: { type: 'boolean' }, all: { type: 'boolean' } } });
+if (word || office) process.env.AGAINST = office ? 'office' : 'word'; // read by what is loaded now
 const { layOut, pdfOf, picturesOf } = await import('./ours.ts'), { wordsInFile, wordsOfPdf } = await import('./pdf-words.ts'), { referenceOf } = await import('./reference.ts');
 
 interface Line { readonly page: number; readonly y: number; readonly x: number; readonly right: number; readonly text: string }
@@ -28,7 +29,7 @@ function linesOf(words: readonly Word[], from: number): Line[] {
 }
 
 const [from = 1, to = from] = range.split('-').map(Number), files = wanted ? await findDocuments(wanted) : [];
-if (!files.length) console.log('usage: ./dev node tools/compare/lines.ts <part of a path, or hash> [pages, such as 3-5] [--word] [--all]');
+if (!files.length) console.log('usage: ./dev node tools/compare/lines.ts <part of a path, or hash> [pages, such as 3-5] [--word or --office] [--all]');
 for (const file of files.slice(0, 5)) {
   if (files.length > 1) console.log(file.path);
   const opened = await readDocument(file), pages = await layOut(opened, to);

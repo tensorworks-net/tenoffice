@@ -157,6 +157,12 @@ test('a frame, and the text beside it', () => {
   expect(places(paragraph('fr', { frame }), paragraph('one two three four'))).toEqual([['10,10 one two three', '10,20 four', '80,10 fr']]);
 });
 
+test('a frame begins a page if it wants that, also after nothing but frames', () => { // as Word 2021 has it; files that Acrobat made are all of these
+  const at = (offset: number, pageBreakBefore = false) => ({ pageBreakBefore, frame: { width: 50, x: { relativeTo: 'page', offset: 10 }, y: { relativeTo: 'page', offset }, wrap: 'around' } }) as const;
+  expect(places(paragraph('one', at(40, true)), paragraph('two', at(60)), paragraph('three', at(40, true)), paragraph('four', at(60, true)), paragraph('last')))
+    .toEqual([['10,40 one', '10,60 two'], ['10,40 three'], ['10,10 last', '10,60 four']]);
+});
+
 test('a frame whose text runs down is as high as its lines are long, and as wide as they are together', () => {
   const frame = { x: { relativeTo: 'column', offset: 0 }, y: { relativeTo: 'paragraph', offset: 0 }, wrap: 'around', height: { points: 45, rule: 'exactly' } } as const;
   const layout = lay(wordDocument([paragraph('one two three', { frame, frameDirection: 'down' }), paragraph('a b')])), [area] = [...areasOf(layout.context, layout.pages[0]!)].filter(({ kind }) => kind === 'frame');

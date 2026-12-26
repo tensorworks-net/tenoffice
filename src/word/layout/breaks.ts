@@ -5,7 +5,7 @@ import type { BlockFormat, ParagraphFormat } from './format.ts';
 export const TOLERANCE = 0.02; // what is over by less than this fits. A twentieth of a point is too much for Word (word-units.docx U7b), and so is 0.028 (word-stops-text3.docx PB7h)
 
 export function breaksBefore(format: BlockFormat): boolean {
-  if (format.kind === 'paragraph') return format.props.pageBreakBefore === true && !format.frame;
+  if (format.kind === 'paragraph') return format.props.pageBreakBefore === true;
   const first = format.kind === 'table' ? format.rows[0]?.cells[0]?.story.format(0) : undefined;
   return first !== undefined && breaksBefore(first);
 }

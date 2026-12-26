@@ -163,9 +163,10 @@ class Flow {
       if (paragraph && style !== undefined && style !== paragraph.style) this.#above = { ...this.#above, paragraph: { ...paragraph, style } };
       return this.#empty();
     }
-    if (format.kind === 'paragraph' && format.frame && this.#leavesText(format.frame)) return this.#frame(index, format, format.frame);
-    if (format.kind === 'paragraph' && (this.#endsCell(index, format) || (this.#blocks.at(-1)?.type === 'paragraph' && this.#endsSection(index, format)))) return 1;
+    const frame = format.kind === 'paragraph' && format.frame && this.#leavesText(format.frame) ? format.frame : undefined;
+    if (!frame && format.kind === 'paragraph' && (this.#endsCell(index, format) || (this.#blocks.at(-1)?.type === 'paragraph' && this.#endsSection(index, format)))) return 1;
     if (this.#breaksBefore(format, from)) return this.#done({ block: index }, 'page');
+    if (format.kind === 'paragraph' && frame) return this.#frame(index, format, frame);
     const step = format.kind === 'table' ? this.#table(index, format, from) : this.#paragraph(index, format, from.offset ?? 0);
     if (step === 'again') return 'again';
     if (step === 'over') return this.#retreat(index);
@@ -255,8 +256,9 @@ class Flow {
 
   // ---- breaks ----
 
+  // Also before a frame, and after nothing but frames: a page of a converted file is often made of them alone.
   #breaksBefore(format: ParagraphFormat | TableFormat, from: Cursor): boolean {
-    if (!this.#room.breaks || !this.#occupied || from.offset || from.row) return false;
+    if (!this.#room.breaks || !(this.#occupied || this.#floats.length) || from.offset || from.row) return false;
     return breaksBefore(format);
   }
 
