@@ -595,7 +595,7 @@ test('a translucent body with beveled edges is shaded as an opaque one', () => {
   const effects = { innerShadow: { color: { rgb: '000000' }, blur: 5, distance: 4, direction: 225 } } as const, fill = { type: 'solid', color: { rgb: 'FF0000', changes: [['alpha', 0.4]] } } as const;
   const items = paint(shape({ fill, effects, scene3d: '<a:sp3d xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:bevelT w="25400"/></a:sp3d>' }));
   const [body] = items.flatMap((item) => (item.type === 'group' ? item.items : [])).flatMap((item) => (item.type === 'group' ? item.items : []));
-  expect(body).toMatchObject({ opacity: 0.4, effects: [{ type: 'innerShadow', blur: 5 }] });
+  expect(body).toMatchObject({ opacity: 0.4, effects: [{ type: 'innerShadow', dx: expect.closeTo(2.83, 2), dy: expect.closeTo(2.83, 2), blur: expect.closeTo(3.33, 2) }] });
   expect(paths(body?.type === 'group' ? body.items : []).every(({ fill }) => fill?.type !== 'solid' || fill.color[3] === 1)).toBe(true);
 });
 

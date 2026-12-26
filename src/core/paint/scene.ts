@@ -176,7 +176,7 @@ export interface Tag {
 
 // Lengths are the group's own. `blur` is a radius as CSS has it, twice the standard deviation. A glow and a soft edge
 // fade over their radius, outwards and inwards. Shadow, glow and reflection lie behind the group; they are those of what
-// the other effects made of it.
+// the other effects made of it. An inner shadow is that of what is around the group, moved by so much.
 export type Effect =
   | { readonly type: 'shadow'; readonly dx: number; readonly dy: number; readonly blur: number; readonly color: Rgba; readonly transform?: Matrix } // the transform skews and scales
   | { readonly type: 'innerShadow'; readonly dx: number; readonly dy: number; readonly blur: number; readonly color: Rgba }

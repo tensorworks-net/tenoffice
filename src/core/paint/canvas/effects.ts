@@ -2,7 +2,7 @@
 // silhouette in one color, and that is what canvas makes of any picture as its shadow, in every browser: the picture
 // itself is drawn far out of sight, and its shadow is moved back.
 import type { Rgba } from '../../color.ts';
-import { effectBounds, effectSource, intersection, transformRect, union } from '../bounds.ts';
+import { effectBounds, effectSource, GLOW, intersection, SOFT_EDGE, transformRect, union } from '../bounds.ts';
 import { type Effect, invertMatrix, type Matrix, multiply, type Rect } from '../scene.ts';
 import { contextOf, type Layer, newLayer, scaled } from './layer.ts';
 import { type Context, matrixOf, type Painter, scaleOf } from './painter.ts';
@@ -125,9 +125,9 @@ function drawShadow(painter: Painter, layer: Layer, { dx, dy, blur, color, trans
 }
 
 function drawGlow(painter: Painter, layer: Layer, { radius, color }: EffectOf<'glow'>, scale: number, area: Rect): void {
-  const { context, createCanvas } = painter, blur = (radius * scale) / 2, most = scaleFor(layer, blur), spread = newLayer(createCanvas, area, undefined, most);
+  const { context, createCanvas } = painter, blur = radius * scale * GLOW.blur, most = scaleFor(layer, blur), spread = newLayer(createCanvas, area, undefined, most);
   if (!spread) return;
-  drawSpread(spread.context, smaller(painter, layer, most), blur);
+  drawSpread(spread.context, smaller(painter, layer, most), radius * scale * GLOW.by);
   context.save();
   context.setTransform(1, 0, 0, 1, 0, 0);
   drawSilhouette(painter, spread, color, blur);
@@ -174,10 +174,10 @@ function softenEdge(painter: Painter, layer: Layer, radius: number): void {
   const outside = complement(painter, layer, 2 * radius, 8);
   const spread = outside && newLayer(painter.createCanvas, { x: x - radius, y: y - radius, width: canvas.width / scale + 2 * radius, height: canvas.height / scale + 2 * radius });
   if (!spread) return;
-  drawSpread(spread.context, outside, radius / 2);
+  drawSpread(spread.context, outside, radius * SOFT_EDGE.by);
   onLayer(layer, () => {
     layer.context.globalCompositeOperation = 'destination-out';
-    castSilhouette(layer.context, spread, BLACK, radius / 2); // exactly, or a trace of what goes is left
+    castSilhouette(layer.context, spread, BLACK, radius * SOFT_EDGE.blur); // exactly, or a trace of what goes is left
   });
 }
 

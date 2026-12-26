@@ -11,6 +11,9 @@ const RADIANS = Math.PI / 180;
 // Points. PowerPoint offers up to 150; a canvas asked for a thousand times that works for minutes.
 const soft = (radius: number): number => Math.min(400, Math.max(0, radius));
 
+// The standard deviation of a shadow or a reflection is a third of its blur, as measured in PowerPoint 2021; that of a scene's half of it.
+const blurOf = (blur: number): number => soft((blur * 2) / 3);
+
 // Behind and around all there is of a shape, its text as well. Some turn with the shape, and are given in its own
 // coordinates; `turning` false asks for the others, which fall the same way however it is turned.
 export function outerEffects({ outerShadow, reflection }: Effects, box: Rect, environment: PaintEnvironment, turning?: boolean): Effect[] {
@@ -18,20 +21,20 @@ export function outerEffects({ outerShadow, reflection }: Effects, box: Rect, en
   if (reflection && wanted(reflection)) effects.push(reflectionEffect(reflection, box));
   if (outerShadow && wanted(outerShadow)) {
     const { dx, dy, transform } = placed(outerShadow, box);
-    effects.push({ type: 'shadow', dx, dy, blur: soft(outerShadow.blur), color: resolveColor(outerShadow.color, environment.colors), ...(transform && { transform }) });
+    effects.push({ type: 'shadow', dx, dy, blur: blurOf(outerShadow.blur), color: resolveColor(outerShadow.color, environment.colors), ...(transform && { transform }) });
   }
   return effects;
 }
 
-// Of the shape only.
+// Of the shape only. Where an inner shadow falls to is the side that it is on: what is around the shape goes the other way.
 export function innerEffects({ innerShadow, glow, softEdge, blur }: Effects, box: Rect, environment: PaintEnvironment): Effect[] {
   const color = (value: Parameters<typeof resolveColor>[0]): Rgba => resolveColor(value, environment.colors);
   const effects: Effect[] = [];
   if (innerShadow) {
     const { dx, dy } = placed(innerShadow, box);
-    effects.push({ type: 'innerShadow', dx, dy, blur: soft(innerShadow.blur), color: color(innerShadow.color) });
+    effects.push({ type: 'innerShadow', dx: -dx, dy: -dy, blur: blurOf(innerShadow.blur), color: color(innerShadow.color) });
   }
-  if (blur?.radius) effects.push({ type: 'blur', radius: soft(blur.radius) });
+  if (blur?.radius) effects.push({ type: 'blur', radius: blurOf(blur.radius) });
   if (softEdge?.radius) effects.push({ type: 'softEdge', radius: soft(softEdge.radius) });
   if (glow?.radius) effects.push({ type: 'glow', radius: soft(glow.radius), color: color(glow.color) });
   return effects;
@@ -50,5 +53,5 @@ export function placed({ distance, direction, scaleX = 1, scaleY = 1, skewX = 0,
 function reflectionEffect(reflection: Reflection, box: Rect): Effect {
   const { dx, dy, transform = translation(0, 0) } = placed(reflection, box);
   const { blur, startAt, endAt, startOpacity, endOpacity } = reflection;
-  return { type: 'reflection', transform: multiply(translation(dx, dy), transform), blur: soft(blur), from: startAt, to: endAt, startOpacity, endOpacity };
+  return { type: 'reflection', transform: multiply(translation(dx, dy), transform), blur: blurOf(blur), from: startAt, to: endAt, startOpacity, endOpacity };
 }

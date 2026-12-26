@@ -83,6 +83,18 @@ test('a soft edge fades inwards and leaves the middle alone', () => {
   expect(at(20, 20)[3]).toBe(255);
 });
 
+// In percent, 3, 6, 9, 12 and 15 points inside the edge of a rectangle whose edge is soft by 10 points, and as far outside of one that
+// glows by 20. PowerPoint 2021 has these.
+test('soft edges and glows fade as those of PowerPoint', () => {
+  const profile = (effect: Effect, x: (at: number) => number): number[] => {
+    const at = painted([{ type: 'group', items: [box(-100, -100, 120, 300)], effects: [effect] }]);
+    return [3, 6, 9, 12, 15].map((away) => Math.round(((at(x(away) - 1, 20)[3]! + at(x(away), 20)[3]!) / 2 / 255) * 100));
+  };
+  const near = (found: readonly number[], wanted: readonly number[]): void => found.forEach((share, i) => expect(Math.abs(share - wanted[i]!), `${found}`).toBeLessThan(4));
+  near(profile({ type: 'softEdge', radius: 10 }, (away) => 20 - away), [4, 18, 50, 82, 96]);
+  near(profile({ type: 'glow', radius: 20, color: BLACK }, (away) => 20 + away), [96, 82, 50, 18, 4]);
+});
+
 test('an inner shadow lies on the edges, and over what is translucent as far as one sees through it', () => { // the titles of the theme Foundry
   const at = (alpha: number) => painted([{ type: 'group', items: [box(0, 0, 40, 40, solid([255, 0, 0, alpha]))], effects: [{ type: 'innerShadow', dx: 5, dy: 0, blur: 0, color: BLACK }] }]);
   expect(at(1)(2, 20)[0]).toBeLessThan(5);

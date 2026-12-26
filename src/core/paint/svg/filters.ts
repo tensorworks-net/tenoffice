@@ -1,6 +1,6 @@
 // Effects on groups, and changes to the colors of pictures, as SVG filters.
 import type { Rgba } from '../../color.ts';
-import { effectBounds, effectSource, inflate, transformRect, union } from '../bounds.ts';
+import { effectBounds, effectSource, GLOW, inflate, SOFT_EDGE, transformRect, union } from '../bounds.ts';
 import { LUMA, luminance } from '../filters.ts';
 import { type Effect, type GradientPaint, IDENTITY, type ImageFilter, type Matrix, multiply, type Rect, translation } from '../scene.ts';
 import { area, type Attributes, color, element, type Element, numbers } from './element.ts';
@@ -62,7 +62,7 @@ export function effectFilters(effects: readonly Effect[], content: Rect): Effect
     if (effect.type === 'innerShadow') {
       next(...silhouette(inverted(result), effect.color, effect, effect.blur / 2), element('feComposite', { operator: 'atop', in2: result }));
     } else if (effect.type === 'softEdge') {
-      next(...blurred([...inverted(result, 8), ...spread(undefined, effect.radius / 2)], effect.radius / 4),
+      next(...blurred([...inverted(result, 8), ...spread(undefined, effect.radius * SOFT_EDGE.by)], (effect.radius * SOFT_EDGE.blur) / 2),
         element('feComposite', { operator: 'out', in: result, in2: 'mask' }));
     }
   }
@@ -90,7 +90,7 @@ const silhouette = (shape: readonly Element[], tint: Rgba, offset: { dx: number;
 
 function copyFor(effect: Effect, content: Rect): Copy[] {
   const region = union(content, effectBounds(effect, content)); // beyond it a filter does not see anything either
-  if (effect.type === 'glow') return [{ look: filter(region, silhouette(spread(undefined, effect.radius / 2), effect.color, undefined, effect.radius / 4)) }];
+  if (effect.type === 'glow') return [{ look: filter(region, silhouette(spread(undefined, effect.radius * GLOW.by), effect.color, undefined, (effect.radius * GLOW.blur) / 2)) }];
   if (effect.type === 'shadow' && !effect.transform) {
     return [{ look: filter(region, silhouette([element('feOffset', { dx: effect.dx, dy: effect.dy })], effect.color, undefined, effect.blur / 2)) }];
   }
