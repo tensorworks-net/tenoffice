@@ -241,7 +241,7 @@ class TableFlow {
   #part(row: number, continued: boolean, room: number, forced: boolean): boolean {
     const { props, cells } = this.#format.rows[row]!, edge = this.#above(row) + this.#foot(row);
     if (props.height?.rule === 'exactly' || ((props.cantSplit || !Number.isFinite(room)) && !forced)) return false;
-    const least = continued ? 0 : givenHeight(this.#room.context, this.#format.rows[row]!, this.#above(row));
+    const least = continued ? 0 : givenHeight(this.#room.context, this.#format.rows[row]!, { above: this.#above(row), last: 0 });
     if (!forced && least > room + TOLERANCE) return false; // at least that much stays together
     const parts: CellContent[] = [], rests: CellRest[] = [], insets = insetsIn(this.#room.context, this.#format, this.#grid, row);
     const turned: number[] = [];               // they do not go on below, and stand in what the others have filled

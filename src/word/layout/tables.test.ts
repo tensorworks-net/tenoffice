@@ -90,6 +90,12 @@ test('a row breaks across pages, unless it is told not to', () => {
     end]))[1]).toEqual(['one two', 'three four', 'five six', 'seven', 'eight', 'end']);
 });
 
+test('the line below a table takes room, also below a last row of an exact height', () => { // asked Word with 80 tables
+  const below = (height: RowProps['height']) => places([table([100], [['a'], { cells: ['b'], props: { height } }], { borders: { bottom: { style: 'single', width: 6 } } }), paragraph('end')])[0];
+  expect(below({ points: 20, rule: 'atLeast' })).toEqual(['10,10 a', '10,20 b', '10,46 end']);
+  expect(below({ points: 20, rule: 'exactly' })).toEqual(['10,10 a', '10,20 b', '10,46 end']);
+});
+
 test('row heights: at least, or exactly', () => {
   const { rows } = tableOf([table([100], [{ cells: ['a'], props: { height: { points: 25, rule: 'atLeast' } } },
     { cells: ['one two three four five six'], props: { height: { points: 12, rule: 'exactly' } } }]), end]);
