@@ -44,26 +44,28 @@ export async function layOut(opened: OpenedDocument, most: number, options: LayO
 }
 
 // Excel lays sheets out on the papers that its printer has, and this one had Letter, Legal, Executive, A5 and B5. A sheet for
-// another is on Letter, but A4 that is not fitted to its pages: that is printed in 92 % (asked with a workbook for each), in whole
-// percents together with the scale of the sheet. And it does not print on the last sixth of an inch of a paper.
+// another is on Letter, but A4 that is not fitted to its pages: what is inside of its margins is made smaller, in whole percents
+// together with the scale of the sheet, to have room inside of the same margins on Letter. It begins at the margin of the short
+// sides and is in the middle between those of the long ones, where what is centered comes a little further (asked with 12
+// workbooks). And it does not print on the last sixth of an inch of a paper.
 const LETTER = { paper: 1, width: undefined, height: undefined } as const, THERE: ReadonlySet<number | undefined> = new Set([1, 5, 7, 11, 13]);
-const A4 = 9, SMALLER = 0.92, SHORT = 595.3 * SMALLER, LONG = 841.9 * SMALLER, BESIDE = 31.9, ABOVE = 4.3, EDGE = 12;
+const A4 = 9, SHORT = [595.3, 612] as const, LONG = [841.9, 792] as const, SPARE = 7, EDGE = 12;
 const onItsPapers = (workbook: Workbook): Workbook => ({
   ...workbook, sheets: workbook.sheets.map((sheet) => {
-    const { page = {} } = sheet, { paper, scale = 1, margins: given = USUAL_MARGINS } = page, inside = (length: number): number => Math.max(EDGE, length);
+    const { page = {} } = sheet, { paper, landscape = false, margins: given = USUAL_MARGINS } = page, inside = (length: number): number => Math.max(EDGE, length);
     const margins = { ...given, left: inside(given.left), right: inside(given.right), top: inside(given.top), bottom: inside(given.bottom) };
-    if (THERE.has(paper)) return { ...sheet, page: { ...page, margins } };
-    if (paper !== A4 || page.fitWidth !== undefined || page.fitHeight !== undefined) return { ...sheet, page: { ...page, ...LETTER, margins } };
-    const { left, right, top, bottom, header, footer } = margins, smaller = { left: left * SMALLER, right: right * SMALLER, top: top * SMALLER, bottom: bottom * SMALLER, header: header * SMALLER, footer: footer * SMALLER };
-    return { ...sheet, page: { ...page, paper: undefined, width: SHORT, height: LONG, scale: Math.floor((scale || 1) * SMALLER * 100 + 1e-6) / 100, margins: smaller } };
+    if (paper !== A4 || page.fitWidth !== undefined || page.fitHeight !== undefined) return { ...sheet, page: { ...page, ...(!THERE.has(paper) && LETTER), margins } };
+    const { left, right, top, bottom } = margins, along = landscape ? left + right : top + bottom;
+    const smaller = (LONG[1] - along - SPARE) / (LONG[0] - along), scale = Math.floor((page.scale || 1) * smaller * 100 + 1e-6) / 100, times = page.scale ? scale / page.scale : scale;
+    const placed = (before: number, after: number, isLong: boolean, isCentered = false): readonly [number, number] => {
+      const [length, there] = isLong ? LONG : SHORT, room = times * (length - before - after), start = isLong ? before : (there + before - after - room) / 2;
+      const at = isCentered ? (start + there - after - room) / 2 : start;
+      return [at, there - at - room];
+    };
+    const [x, beside] = placed(left, right, landscape, page.centerHorizontally), [y, below] = placed(top, bottom, !landscape, page.centerVertically);
+    return { ...sheet, page: { ...page, ...LETTER, scale, margins: { ...margins, left: x, right: beside, top: y, bottom: below } } };
   }),
 });
-function onLetter(page: Page): Page {
-  const isWide = page.width > page.height;
-  if (Math.abs(Math.min(page.width, page.height) - SHORT) > 0.1 || Math.abs(Math.max(page.width, page.height) - LONG) > 0.1) return page;
-  const [width, height, x, y] = isWide ? [792, 612, ABOVE, BESIDE] : [612, 792, BESIDE, ABOVE];
-  return { ...page, width, height, scene: [{ type: 'group', items: page.scene, transform: [1, 0, 0, 1, x, y] }] };
-}
 
 async function laidOut(opened: OpenedDocument, most: number, { likeLibreOffice, tagged, random: _, ...more }: LayOutOptions): Promise<Page[]> {
   const pages: Page[] = [], own = fontsOf(opened.document), environment = { fonts: own, fileName: `doc.${opened.format}`, ...(against() && { hyphenate: (hyphens ??= labHyphens()), locale: 'en-US' }), ...more };
@@ -73,8 +75,7 @@ async function laidOut(opened: OpenedDocument, most: number, { likeLibreOffice, 
   if (likeLibreOffice && opened.app === 'word' && !against()) opened = { ...opened, document: linesAsInLibreOffice(opened.document as WordDocument) };
   // Word makes its PDFs of the content without its markup (tools/office/check.ps1), and so tracked changes are in them as if accepted.
   if (against() && opened.app === 'word') opened = { ...opened, document: withoutMarkup(opened.document as WordDocument) };
-  for (const one of await pagesOf(opened, asThere as PageEnvironment)) {
-    const page = against() && opened.app === 'sheets' ? onLetter(one) : one;
+  for (const page of await pagesOf(opened, asThere as PageEnvironment)) {
     pages.push(page);
     ofPages.set(page, own);
     if (pages.length >= most) break;

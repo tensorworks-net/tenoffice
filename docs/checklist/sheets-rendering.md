@@ -56,6 +56,7 @@ A comparison with LibreOffice's pages finds these again and again. They are mean
 - **Columns wider than a page** are printed as wide as the page. Text in them is aligned and broken there, and goes on over the next pages if nothing is beside it. To fit a sheet, all columns get smaller until the widest has room
 - **Empty pages** are printed between others, but not after the last that has something on it: a fill, a border, a space or a formula is something
 - **Beside text on paper** there is a quarter of a digit of the font of the cell, not of the default font. Lines that are broken may be 3 dots longer than others have room
+- **Rows from elsewhere** (the default height is not that of the default font here) are measured again, but those that are a whole number of our lines high keep that: Excel measured them so, with letters in whole pixels
 - **A row of one line with a text that takes several** is measured again though the file gives it a height, for Excel measures all rows again that nobody set by hand
 - **To fit a sheet to its pages**, Excel keeps room for repeated rows and columns on every page, also on the one they are from
 - **Text at the bottom of a cell** is 1 pt higher in LibreOffice. In 96 thumbnails by Excel it is where it is here

@@ -62,19 +62,22 @@ export const heightRule = (workbook: Workbook, { grid, defaults }: Pick<Sheet, '
   if (!defaults?.rowHeight || Math.abs(defaults.rowHeight - normal.height) < 0.1) return KEPT;
   return (fonts.knows?.(font) ?? fonts.resolve(font.family) === font.family) ? fromElsewhere(normal) : KEPT;
 };
+// Several lines of the default font as they are here: so high was the row where it was measured last, and it would be again. Excel's
+// letters on the screen have whole pixels, so it breaks some lines where we would not.
+const isWhole = (height: number, line = Infinity): boolean => height > 1.5 * line && Math.abs(height / line - Math.round(height / line)) < 1e-3;
 const fromElsewhere = memoize(({ height }: LineSize): HeightRule => ({ again: true, usual: height }));
 
 // Before anything is measured.
 const rowsOf = memoize((infos: Stretches<RowInfo>, defaults: NonNullable<Sheet['defaults']>, normal: LineSize, { usual }: HeightRule): Axis => {
   const { rowHeight = normal.height, custom } = defaults, share = custom ? 1 : (usual ?? rowHeight) / rowHeight, absent = custom ? rowHeight : usual ?? rowHeight;
-  const size = (info: RowInfo): number => (info.hidden ? 0 : info.height === undefined ? usual ?? rowHeight : info.custom ? info.height : info.height * share);
+  const size = (info: RowInfo): number => (info.hidden ? 0 : info.height === undefined ? usual ?? rowHeight : info.custom || isWhole(info.height, usual) ? info.height : info.height * share);
   return axisOf(MAX_ROWS, defaults.zeroHeight ? 0 : absent, infos.map(({ at, count, info }) => [at, count, size(info)] as const));
 });
 
 // Whether a row's height follows its text.
-export const isAutomatic = ({ grid, defaults }: Pick<Sheet, 'grid' | 'defaults'>, row: number, { again, holds }: HeightRule): boolean => {
+export const isAutomatic = ({ grid, defaults }: Pick<Sheet, 'grid' | 'defaults'>, row: number, { again, usual, holds }: HeightRule): boolean => {
   const info = grid.row(row);
-  return !holds && (info ? !info.hidden && (info.height === undefined || (again && !info.custom)) : !defaults?.zeroHeight);
+  return !holds && (info ? !info.hidden && (info.height === undefined || (again && !info.custom && !isWhole(info.height, usual))) : !defaults?.zeroHeight);
 };
 
 // The last geometry of each sheet of a workbook, by its id, for what was measured to be known after an edit.

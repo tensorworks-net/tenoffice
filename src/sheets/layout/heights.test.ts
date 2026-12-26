@@ -99,6 +99,8 @@ test('rows are measured again if they had other heights where the file was saved
   const sheet = (rowHeight: number): SheetInput => ({ cells: { A1: 'a', A2: text, A3: 'a', A5: { value: 'a', format: small } }, rows, defaults: { rowHeight } });
   expect(heightsOf(sheet(12), 6)).toEqual([LINE, 4 * LINE, 36, LINE, 9.75, LINE]); // Excel for the Mac says 12 for Arial 10
   expect(heightsOf(sheet(LINE), 6)).toEqual([12, 36, 36, 24, 9, LINE]);
+  const lines = { cells: { A1: text, A2: text }, rows: { 1: { height: 5 * LINE }, 2: { height: 5.2 * LINE } }, defaults: { rowHeight: 12 } };
+  expect(heightsOf(lines, 2)).toEqual([5 * LINE, 4 * LINE]); // so many lines as they are here were measured as here
 });
 
 test('a row is measured again if the file gives it one line for a text that takes several', () => {
