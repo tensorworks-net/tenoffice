@@ -145,3 +145,13 @@ test('all columns to the last one, of which a filter hides rows, are few cells, 
   expect([...result.sheets[0]!.grid.cells()].length).toBeLessThan(70_000); // it was a million: column A, 14 seconds
   expect(formatCells(hiding(1000), at('B:XFD'), { font: { bold: true } }).ops).toEqual([]);
 });
+
+test('a column but for its last row is the column and that one cell, not a million cells', () => {
+  const book = workbook([sheet('S', { B2: 'x', B1048576: { value: 'last' } })]);
+  const result = after(book, formatCells(book, at('B1:C1048575'), { font: { bold: true } }));
+  expect(looks(result, 'B1', 'B2', 'C1048575', 'B1048576', 'C1048576', 'A1')).toEqual([bold, bold, bold, undefined, undefined, undefined]);
+  expect([...result.sheets[0]!.grid.cells()].length).toBe(3);
+  const wide = after(book, formatCells(book, at('B2:XFC3'), { font: { bold: true } }));
+  expect(looks(wide, 'B2', 'XFC3', 'A2', 'XFD3', 'B1').map((format) => format?.font?.bold)).toEqual([true, true, undefined, undefined, undefined]);
+  expect([...wide.sheets[0]!.grid.cells()].length).toBe(6);
+});

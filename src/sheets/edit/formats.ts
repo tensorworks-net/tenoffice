@@ -178,9 +178,9 @@ export function changedFormat(format: CellFormat | undefined, change: FormatChan
   return Object.keys(result).length ? result : undefined;
 }
 
-// Gives all cells of some ranges another format. Ranges that go to the end of the sheet are changed as columns or rows. As
+// Gives all cells of some ranges another format. Ranges that go over most of the sheet are changed as columns or rows. As
 // a cell that is not there looks like its row or else its column, some then have to be made: those that a row and a
-// column cross in, and those before the range, that are to stay as they are.
+// column cross in, and those beside the range, that are to stay as they are.
 export function restyle(
   index: number, sheet: Sheet, ranges: readonly CellRange[],
   change: (format: CellFormat | undefined) => CellFormat | undefined, fontKeys: readonly string[] = [],
@@ -205,9 +205,9 @@ export function restyle(
     cells.set(row * MAX_COLUMNS + column, [row, column, cellWith(sheet, row, column, value, format) ?? (format ? { format } : null)]);
   };
   const areas = apart(ranges);
-  // `start` is where the range begins in each of the lines; `format` that of a line, `across` that of one that crosses it.
+  // The range goes from `start` to `end` in each of the lines; `format` is that of a line, `across` that of one that crosses it.
   const inLines = (axis: 'rows' | 'columns', range: CellRange, isAll = false): void => {
-    const [first, last, start] = axis === 'rows' ? [range.top, range.bottom, range.left] : [range.left, range.right, range.top];
+    const { top, left, bottom, right } = range, [first, last, start, end] = axis === 'rows' ? [top, bottom, left, right] : [left, right, top, bottom];
     const others = areas.filter((area) => area !== range); // which say themselves how their cells look
     const isRows = axis === 'rows', own = isRows ? grid.rowInfos : grid.columnInfos, crossing = isRows ? grid.columnInfos : grid.rowInfos;
     const makePut = (line: number, cross: number, format: CellFormat | undefined): void => {
@@ -218,10 +218,11 @@ export function restyle(
       const now = next(format);
       if (now !== format) lines[axis].push([from, to - from + 1, { format: now ?? null }]);
       for (const { from: a, to: b, format: across } of isAll ? [] : stretches(crossing, 0, (isRows ? MAX_COLUMNS : MAX_ROWS) - 1)) {
-        if (!across && a >= start) continue;
-        for (let cross = a; cross <= (across ? b : Math.min(b, start - 1)); cross++) {
+        for (let cross = a; cross <= b; cross++) {
+          const isWithin = cross >= start && cross <= end;
+          if (isWithin && !across) { cross = end; continue; } // these look like the line
           // A row's format is above that of a column.
-          const seen = isRows ? format ?? across : across ?? format, after = cross < start ? seen : next(seen);
+          const seen = isRows ? format ?? across : across ?? format, after = isWithin ? next(seen) : seen;
           const without = isRows ? now ?? across : across ?? now;
           if (after !== without) for (let line = from; line <= to; line++) makePut(line, cross, after);
         }
@@ -229,21 +230,20 @@ export function restyle(
     }
   };
   for (const range of areas) {
-    const { top, left, bottom, right } = range, isTall = bottom === MAX_ROWS - 1 && top < MAX_ROWS / 2;
-    const isWide = right === MAX_COLUMNS - 1 && left < MAX_COLUMNS / 2;
-    // To both edges it is columns or rows, whichever leaves fewer cells beside it that have to say how they looked before. If those are
-    // too many for a browser even so, as under a filter that hides a thousand rows, nothing is done rather than a part of it.
-    const [above, before] = [top * widthOf(range), left * heightOf(range)];
-    if (isTall && isWide && Math.min(above, before) > MOST) return [];
-    if (isTall && !(isWide && above > before)) {
-      const isAll = isWide && left === 0 && top === 0;
+    const { top, left, bottom, right } = range, tall = heightOf(range), wide = widthOf(range);
+    // As columns, rows or cells, whichever is the fewest cells: those beside it, that have to say how they looked before, or its own. If
+    // they are too many for a browser even so, as under a filter that hides a thousand rows, nothing is done rather than a part of it.
+    const asColumns = (MAX_ROWS - tall) * wide, asRows = (MAX_COLUMNS - wide) * tall, fewest = Math.min(asColumns, asRows, tall * wide);
+    if (fewest > MOST) return [];
+    if (fewest === asColumns) {
+      const isAll = asRows === 0;
       inLines('columns', range, isAll);
       if (isAll) {
         for (const { from, to, format } of stretches(grid.rowInfos, 0, bottom)) {
           if (format && next(format) !== format) lines.rows.push([from, to - from + 1, { format: next(format) ?? null }]);
         }
       }
-    } else if (isWide) inLines('rows', range);
+    } else if (fewest === asRows) inLines('rows', range);
     else {
       for (let row = top; row <= bottom; row++) {
         for (let column = left; column <= right; column++) {

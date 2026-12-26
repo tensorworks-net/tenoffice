@@ -4,6 +4,7 @@ import { parseRange } from '../refs.ts';
 import { fill, fillExtent, fillSeries, fillTo, type FillOptions, type Side } from './fill.ts';
 import { filterColumn } from './filter.ts';
 import { continued } from './series.ts';
+import type { SheetCommand } from './selection.ts';
 import { after, at, cellsOf, sheet, workbook, type Cells } from './testing.ts';
 
 const date = (value: number): Cell => ({ value, format: { number: 'm/d/yyyy' } });
@@ -131,4 +132,14 @@ test('series by a rule', () => {
   expect(cellsOf(after(column, fill(column, whole)).sheets[0]!)).toEqual({ A1: 1, A2: 1, A3: 1, B3: 'used' });
   const merged = workbook([sheet('S', { A1: 1 }, { merges: ['A2:A3'] })]);
   expect(cellsOf(after(merged, fillSeries(merged, at('A1:A4'), { type: 'linear' })).sheets[0]!)).toEqual({ A1: 1, A2: 2, A4: 4 });
+});
+
+test('a column but for its last row is filled like a whole one, as far as the sheet is used', () => {
+  const book = workbook([sheet('S', { A4: 'end', B1: 5, B1048576: 'last' })]), few = workbook([sheet('S', { A4: 'end', B1: 5 })]), all = at('B1:B1048575');
+  const cells = (book: Workbook, command: SheetCommand): unknown => cellsOf(after(book, command).sheets[0]!);
+  expect(cells(few, fill(few, all))).toEqual({ A4: 'end', B1: 5, B2: 5, B3: 5, B4: 5 });
+  expect(cells(few, fill(few, all, 'up'))).toEqual({ A4: 'end' }); // the first blank one goes upwards
+  expect(fillTo(few, all, parseRange('B1:B1048576')!).ops).toEqual([]);
+  expect(cells(few, fillTo(few, all, parseRange('B1:C1048575')!))).toEqual({ A4: 'end', B1: 5, C1: 5 });
+  expect(cells(book, fillTo(book, all, parseRange('B1')!))).toEqual({ A4: 'end', B1: 5, B1048576: 'last' });
 });

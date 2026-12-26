@@ -11,7 +11,7 @@ import { copy } from './clip.ts';
 import { infoAt, LineEdits } from './lines.ts';
 import { attach, FILL } from './paste.ts';
 import {
-  cellWith, contentOf, cutsWhole, filledPart, heightOf, isCovered, isTooMuch, nothing, putCells, select, selected, usedPart,
+  cellWith, contentOf, cutsWhole, filledPart, heightOf, isCovered, isTooMuch, MOST, nothing, putCells, select, selected, usedPart,
   valuesOf, widthOf, type CellChange, type EditContext, type Place, type SheetCommand, type SheetSelection,
 } from './selection.ts';
 import { continued, later, type DateUnit, type SeriesCell, type SeriesOptions } from './series.ts';
@@ -27,9 +27,9 @@ export function fill(workbook: Workbook, selection: SheetSelection, side: Side =
   const isDown = side === 'down' || side === 'up', isForward = side === 'down' || side === 'right';
   if (!used) return nothing(selection);
   return chain(workbook, selection, ...ranges.map((range) => (book: Workbook) => {
-    // What goes to the end of the sheet is filled as far as that is used. Backwards, the first blank line is like the last.
+    // What goes to the end of the sheet, or nearly, is filled as far as that is used. Backwards, the first blank line is like the last.
     const upTo = (first: number, last: number, limit: number, end: number): number =>
-      (last < limit - 1 ? last : Math.min(last, Math.max(first, end) + (isForward ? 0 : 1)));
+      (last < limit - 1 && last - first < MOST ? last : Math.min(last, Math.max(first, end) + (isForward ? 0 : 1)));
     const { top, left } = range, bottom = upTo(top, range.bottom, MAX_ROWS, used.bottom);
     const right = upTo(left, range.right, MAX_COLUMNS, used.right);
     const [first, last] = isDown ? [top, bottom] : [left, right], isThin = first === last;
@@ -66,11 +66,12 @@ export function fillTo(workbook: Workbook, selection: SheetSelection, to: CellRa
   if (options.only !== 'formats' && cutsWhole(sheet, [area])) return nothing(selection);
 
   const size = isDown ? heightOf(source) : widthOf(source), start = isDown ? source.top : source.left;
+  if (size > MOST) return nothing(selection); // as good as a whole column, behind which there is nothing to fill
   const cells: CellChange[] = [], skips = isFiltered(sheet), copiers = new Map<string, ReturnType<typeof copier>>();
   const [first, last] = isDown ? [area.top, area.bottom] : [area.left, area.right];
   const whole = (isDown ? widthOf(source) : heightOf(source)) === (isDown ? MAX_COLUMNS : MAX_ROWS);
   // Of whole columns and rows, as far as there is anything.
-  const part = whole ? usedPart(sheet, source) : source;
+  const part = whole ? usedPart(sheet, source) : filledPart(sheet, source);
   const lines = !part ? [0, -1] as const : isDown ? [part.left, part.right] as const : [part.top, part.bottom] as const;
   if (part && isTooMuch([{ ...area, ...(isDown ? { left: lines[0], right: lines[1] } : { top: lines[0], bottom: lines[1] }) }])) return nothing(selection);
   const axis = isDown ? 'rows' : 'columns', formats = new LineEdits(axis);

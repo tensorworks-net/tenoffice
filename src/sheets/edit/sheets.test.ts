@@ -193,3 +193,9 @@ test('a scale for printing ends the fitting to pages, which it would not count b
   expect(pageOf(after(fitted, setPage(fitted, on(0), { scale: 0.8 })))).toEqual({ scale: 0.8 });
   expect(setPage(book, on(0), { scale: 0.8 }).ops).toEqual([{ path: ['sheets', 0, 'page'], set: { scale: 0.8 } }]);
 });
+
+test('a chart of whole columns has as many points as there are values, though a cell in the last row has a look', () => {
+  const long = workbook([sheet('S', { A1: 'Sales', A2: 3, A3: 4, B1048576: { format: { font: { bold: true } } } })]);
+  const { ops } = insertChart(long, at('A:B'), 'column', { fonts }), { drawing } = applyAll(long, ops).sheets[0]!.drawings![0]!;
+  expect(drawing).toMatchObject({ type: 'chart', chart: { series: [{ values: { formula: 'S!$A$2:$A$3', values: [3, 4] } }] } });
+});

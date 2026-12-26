@@ -29,6 +29,8 @@ function anyRange(dice: Dice, from: Place = { row: 0, column: 0 }): CellRange {
     case 0: return { top, bottom: top + dice(2), left: 0, right: MAX_COLUMNS - 1 };
     case 1: return { left, right: left + dice(2), top: 0, bottom: MAX_ROWS - 1 };
     case 2: case 3: case 4: case 5: return { top, left, bottom: top, right: left };
+    case 6: return { left, right: left + dice(2), top: dice(2), bottom: MAX_ROWS - 2 }; // whole ones, less a step with Shift
+    case 7: return { top, bottom: top + dice(2), left: dice(2), right: MAX_COLUMNS - 2 };
     default: return { top, left, bottom: top + dice(4), right: left + dice(3) };
   }
 }

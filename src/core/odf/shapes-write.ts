@@ -65,17 +65,17 @@ function write(drawing: Drawing, target: OdfTarget, place: Place): XmlElement | 
   switch (drawing.type) {
     case 'shape': {
       const { fill, line } = plainLook(drawing, target.theme), formula = formulaOf({ ...drawing, ...(fill && { fill }), ...(line && { line }) }, target.textSize?.(drawing));
-      return formula ? frameOf(drawing, target, place, { look: { fill: NOTHING, line: { fill: NOTHING } } }, [writeFormula(formula, target.out)], formula.frame) : writeShape(drawing, target, place);
+      return formula ? frameOf(drawing, target, place, BARE, [writeFormula(formula, target.out)], formula.frame) : writeShape(drawing, target, place);
     }
     case 'picture': return writePicture(drawing, target, place);
     case 'group': return writeGroup(drawing, target, place);
     case 'table': return frameOf(drawing, target, place, {}, [writeDrawingTable(drawing, target)]);
     case 'chart': {
       const { width, height } = drawing.frame ?? EMPTY;
-      return frameOf(drawing, target, place, {}, [target.out.object('chart', writeChart(drawing.chart, { width, height }, target))]);
+      return frameOf(drawing, target, place, BARE, [target.out.object('chart', writeChart(drawing.chart, { width, height }, target))]);
     }
     case 'object': return writeObject(drawing, target, place);
-    case 'ink': return drawing.image && frameOf(drawing, target, place, {}, writeImages(drawing.image, target), pictureOfInk(drawing)?.frame);
+    case 'ink': return drawing.image && frameOf(drawing, target, place, BARE, writeImages(drawing.image, target), pictureOfInk(drawing)?.frame);
     case 'diagram': {
       const shapes = drawnShapes(drawing) ?? target.diagram?.(drawing)?.shapes;
       if (!shapes?.length) return undefined;
@@ -150,6 +150,8 @@ function frameOf(drawing: Drawing, target: OdfTarget, place: Place, styled: Styl
 // ---- shapes ----
 
 const NOTHING = { type: 'none' } as const;
+// Where nothing is said LibreOffice draws its blue line around a frame.
+const BARE: Styled = { look: { fill: NOTHING, line: { fill: NOTHING } } };
 
 export function writeShape(shape: Shape, target: OdfTarget, place: Place): XmlElement | undefined {
   const { geometry, text, connector, placeholder } = shape, frame = shape.frame ?? EMPTY, preset = geometry && 'preset' in geometry ? geometry.preset : undefined;
@@ -344,7 +346,7 @@ function writeObject(object: ObjectFrame, target: OdfTarget, place: Place): XmlE
     return object.instead && writeShape({ ...object.instead, frame }, target, place);
   }
   const { text: _, ...plain } = plainLook(look, target.theme);
-  return frameOf(object, target, place, { look: { fill: NOTHING, line: { fill: NOTHING }, ...plain }, ...(image && { more: imageStyle(image, target) }) }, [inner ?? linked, ...pictures]);
+  return frameOf(object, target, place, { look: { ...BARE.look, ...plain }, ...(image && { more: imageStyle(image, target) }) }, [inner ?? linked, ...pictures]);
 }
 const strip = (attributes: Attributes): Record<string, string> => Object.fromEntries(Object.entries(attributes).filter((entry): entry is [string, string] => entry[1] !== undefined));
 

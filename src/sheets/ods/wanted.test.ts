@@ -1,6 +1,7 @@
 // What Excel 2021 wants of an .ods where the standard leaves it open or LibreOffice has a way of its own: asked of it with one small
 // workbook for each feature (tools/office/features.ts), and taken from what it writes itself. LibreOffice reads all of this too.
 import { expect, test } from 'vitest';
+import type { Chart } from '../../core/chart/model.ts';
 import { createWorkbook, type NewSheet, type NewWorkbook } from '../index.ts';
 import type { Sheet, Workbook } from '../model.ts';
 import { fods } from './index.ts';
@@ -109,4 +110,14 @@ test('what only Excel can run is the picture of how it looked last, not the hidd
   const { drawings } = await read(await xmlOf({ ...rest, media: { dot }, sheets: [{ ...sheet!, drawings: [item] }] }));
   expect(drawings![0]!.drawing).toMatchObject({ type: 'picture', name: 'Button 1' });
   expect(drawings![0]!.drawing.hidden).toBeUndefined();
+});
+
+test('the frame of a chart says that it has no line, for LibreOffice draws a blue one where nothing is said', async () => {
+  const chart: Chart = {
+    plots: [{ type: 'bar', id: 'p', axes: ['x', 'y'] }], series: [{ plot: 'p', index: 0, values: { values: [1, 2] } }],
+    axes: [{ id: 'x', type: 'category', position: 'bottom', crosses: 'y' }, { id: 'y', type: 'value', position: 'left', crosses: 'x' }],
+  }, { sheets: [sheet], ...rest } = book({ rows: [[1]] });
+  const xml = await xmlOf({ ...rest, sheets: [{ ...sheet!, drawings: [{ anchor: { x: 0, y: 0, width: 60, height: 40 }, drawing: { type: 'chart', id: '1', chart } }] }] });
+  const name = /<draw:frame[^>]* draw:style-name="(\w+)"/.exec(xml)?.[1];
+  expect(new RegExp(`<style:style style:name="${name}" [^>]*><style:graphic-properties[^>]* draw:stroke="none"`).test(xml)).toBe(true);
 });

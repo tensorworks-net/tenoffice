@@ -79,8 +79,18 @@ export const widthOf = ({ left, right }: CellRange): number => right - left + 1;
 export const isOneCell = ({ top, left, bottom, right }: CellRange): boolean => top === bottom && left === right;
 
 // A range without the rows and columns after the last one in use: what there is to look at in a selection of whole columns.
-export const usedPart = ({ grid }: Pick<Sheet, 'grid'>, range: CellRange): CellRange | undefined =>
-  grid.used && intersection(range, grid.used);
+export function usedPart({ grid }: Pick<Sheet, 'grid'>, range: CellRange): CellRange | undefined {
+  const part = grid.used && intersection(range, grid.used);
+  if (!part || heightOf(part) * widthOf(part) <= MOST) return part;
+  // The last row may be in use only by how a cell there looks. What is in the cells counts then.
+  let { top: bottom, left: right } = part;
+  for (const [row, column, { value, formula }] of grid.cells(part)) {
+    if (value === undefined && formula === undefined) continue;
+    bottom = Math.max(bottom, row);
+    right = Math.max(right, column);
+  }
+  return { ...part, bottom, right };
+}
 
 // What of a range is worth filling cell by cell: whole columns and rows only as far as the sheet is used.
 export const filledPart = (sheet: Pick<Sheet, 'grid'>, range: CellRange): CellRange | undefined =>
