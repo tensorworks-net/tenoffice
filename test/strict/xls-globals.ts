@@ -30,6 +30,7 @@ export function checkGlobals({ records }: Part, sheets: readonly Part[], tell: T
   for (const [name, from] of [['StyleExt', 18], ['DXF', 14]] as const) for (const { data } of all(name)) {
     for (let at = from + (name === 'StyleExt' ? 2 * u16(data, 16) : 0) + 4, left = u16(data, at - 2); left > 0 && at + 4 <= data.length; left--, at += u16(data, at + 2)) {
       if (NUMBER_FORMATS.has(u16(data, at))) tell('A style says its number format a second time', name);
+      if (u16(data, at) === 0x23 && data[at + 4]! > 5) tell('A style has a font of a family that there is not', data[at + 4]);
     }
   }
   for (const { data } of all('RRTabId')) if (data.length !== 2 * listed.length) tell('The numbers of the sheets are not as many as the sheets', `${data.length / 2} for ${listed.length}`);

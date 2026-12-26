@@ -12,7 +12,7 @@ import {
 } from '../../biff/look.ts';
 import { readProperties } from '../../biff/properties.ts';
 import { checksum } from '../../../core/ole/checksum.ts';
-import { finish, indexedColor, readAdditions, type Look } from '../look.ts';
+import { familyOf, finish, indexedColor, readAdditions, type Look } from '../look.ts';
 import { RECORD } from '../../../core/ole/biff/records.ts';
 import type { Context, Handlers } from './context.ts';
 
@@ -207,7 +207,7 @@ export class StyleReader {
     const color = biff === 2 ? undefined : isOld ? oldColor(reader.u16()) : indexedColor(reader.u16());
     const weight = isOld ? 0 : reader.u16(), script = isOld ? 'normal' : SCRIPTS[reader.u16()] ?? 'normal';
     const line = isOld ? (flags & 4 ? { underline: 'single' as const } : {}) : underlineOf(reader.u8());
-    const family = isOld ? 0 : reader.u8(), charset = isOld ? 0 : reader.u8();
+    const family = isOld ? 0 : familyOf(reader.u8()), charset = isOld ? 0 : reader.u8();
     if (!isOld) reader.skip(1);
     const name = text.short(reader).replace(/\0.*$/s, '');
     return {

@@ -168,7 +168,7 @@ export function writeFormatProperties(
   byte(OUTLINE, font?.outline);
   byte(SHADOW, font?.shadow);
   byte(CHARSET, font?.charset);
-  byte(FAMILY, font?.family);
+  byte(FAMILY, (font?.family ?? 9) > 5 ? undefined : font!.family); // with one that there is not Excel does not open an .xls at all
   const size = font?.size;
   if (size) property(SIZE, () => out.u32(Math.round(size * 20)));
   byte(SCHEME, font?.scheme && SCHEMES.indexOf(font.scheme));

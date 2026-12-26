@@ -6,7 +6,7 @@ import type { Reader, Writer } from '../../core/ole/biff/bytes.ts';
 import {
   HORIZONTAL, LINES, PATTERNS, readRotation, READING_ORDER, rotationCode, SCRIPTS, underlineCode, underlineOf, VERTICAL,
 } from '../biff/look.ts';
-import { finish, indexedColor, readAdditions, writeAdditions, type Look } from './look.ts';
+import { familyOf, finish, indexedColor, readAdditions, writeAdditions, type Look } from './look.ts';
 import { readCharacters, writeCharacters, writeLong } from '../../core/ole/biff/text.ts';
 
 // Bits of properties that are left alone.
@@ -89,7 +89,7 @@ function readFont(reader: Reader): CellFont {
   const length = reader.u8(), names = reader.sub(NAME_ROOM);
   const name = length ? readCharacters(names, Math.min(length, 62), names.u8()) : '';
   const size = reader.i32(), styles = reader.u32(), weight = reader.u16(), script = reader.u16(), line = reader.u8();
-  const family = reader.u8(), charset = reader.u8();
+  const family = familyOf(reader.u8()), charset = reader.u8();
   const color = reader.skip(1).u32(), noStyles = reader.skip(4).u32(), noScript = reader.u32(), noLine = reader.u32();
   const noWeight = reader.u32();
   reader.skip(14);

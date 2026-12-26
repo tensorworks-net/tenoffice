@@ -166,6 +166,12 @@ test('formats, with colors of the theme', async () => {
   expect((await sheetAgain((grid) => grid.cell(0, 0, { value: 1, format }))).grid.cell(0, 0)?.format).toMatchObject(format);
 });
 
+// Access writes 32, and Excel shows such a file. In what is said a second time of a style it refuses all but these few.
+test('the family of a font is as Windows says it in some files, and a style has none that Excel does not know', async () => {
+  const styles = (family: number) => ({ styles: { Normal: { builtin: 0, format: { font: { font: { latin: 'Arial' }, size: 10, family } } } }, sheets: [{ name: 'One', rows: [[1]] }] });
+  const families = async (family: number) => [(await xls.read!(await xls.write!(createWorkbook(styles(family))))).styles.Normal!.format.font?.family, strictXls(await xls.write!(createWorkbook(styles(family))))];
+  expect(await Promise.all([2, 14, 32].map(families))).toEqual([[2, []], [14, []], [2, []]]);
+});
 test('rich text says of each part what it is', async () => {
   const value = richText([paragraph([run('plain '), run('bold', { bold: true })])]);
   const found = (await sheetAgain((grid) => grid.cell(0, 0, { value }))).grid.cell(0, 0)?.value;

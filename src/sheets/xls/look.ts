@@ -27,6 +27,8 @@ export function finish({ format, pattern, front, back, gradient }: Look, isDiffe
   return { ...format, fill: { type: 'pattern', pattern, ...(front && { color: front }), ...(back && { background: back }) } };
 }
 
+// Some programs, as Access, have the family of a font as Windows says it: above four bits for the width of the letters.
+export const familyOf = (said: number): number => (said > 15 ? said >> 4 : said);
 export const indexedColor = (index: number): Color | undefined => (index === AUTOMATIC ? undefined : { indexed: index });
 
 // ---- colors ----
