@@ -1,6 +1,6 @@
 // Statistics on lists of numbers: averages, ranks, how lists go together, regressions. Distributions are elsewhere.
 import type { CellError } from '../../model.ts';
-import { arrayNumbers, type At, dereference, eachValue, firstCell, type Functions, fn, integer, logical, matrix, number, numbers, numbersA, omittable, optional, type Param, raw, sortedNumbers, totals, variadic, variadicAt, present } from '../signature.ts';
+import { arrayNumbers, type At, dereference, eachValue, firstCell, type Functions, fn, integer, list, logical, matrix, number, numbers, numbersA, omittable, optional, type Param, raw, sortedNumbers, totals, variadic, variadicAt, present } from '../signature.ts';
 import { toNumber } from '../coerce.ts';
 import { DIV0, eachPair, isError, Matrix, NA, NUM, REF, Reference, type Result, VALUE, type Value } from '../values.ts';
 import { type Grid, numbersOf, transpose } from './linear.ts';
@@ -8,16 +8,6 @@ import { fit } from './regression.ts';
 import * as series from './series.ts';
 
 const of = (summary: (list: readonly number[]) => Result) => variadic([], numbers, (...lists) => summary(lists.length === 1 ? lists[0]! : lists.flat()));
-// What is one value has to be a number for these, also if it is in a cell.
-const list: Param<number[]> = {
-  ...arrayNumbers,
-  convert: (result, at) => {
-    if (result === undefined) return VALUE;
-    if (typeof result === 'string' || typeof result === 'boolean') return []; // said right there, it is left out
-    const one = result instanceof Reference ? dereference(result, at) : result;
-    return typeof one === 'string' || one === null ? VALUE : arrayNumbers.convert(result, at);
-  },
-};
 const ofLists = (summary: (list: readonly number[]) => Result) => variadic([], list, (...lists) => summary(lists.flat()));
 const ofA = (summary: (list: readonly number[]) => Result) => variadic([], numbersA, (...lists) => summary(lists.flat()));
 const deviation = (sample: boolean) => (list: readonly number[]) => series.deviation(list, sample);
@@ -74,6 +64,8 @@ interface Data { readonly ys: number[]; readonly xs: Grid; readonly variables: n
 
 // The known values, one row for each. Where the ys are a row, the variables are rows too.
 function dataOf(ys: Matrix, xs: Matrix | undefined, logarithmic: boolean): Data | CellError {
+  const fits = !xs || (ys.columns === 1 && xs.rows === ys.rows) || (ys.rows === 1 && xs.columns === ys.columns) || (xs.rows === ys.rows && xs.columns === ys.columns);
+  if (!fits) return REF;
   const known = numbersOf(ys.stored()), given = xs && numbersOf(xs.stored());
   if (isError(known) || isError(given)) return VALUE; // whatever the error was
   let list = known.flat();
@@ -135,7 +127,7 @@ const rank = (average: boolean) => fn([number, sortedNumbers, optional(logical)]
   return before + 1 + (average ? (same - 1) / 2 : 0);
 });
 
-const percentRank = (exclusive: boolean) => fn([sortedNumbers, number, optional(integer)], (sorted, value, digits = 3) => {
+const percentRank = (exclusive: boolean) => fn([sortedNumbers, number, omittable(integer)], (sorted, value, digits = 3) => {
   if (!sorted.length || value < sorted[0]! || value > sorted.at(-1)!) return NA;
   if (digits < 1) return NUM;
   const at = series.countBelow(sorted, value), below = at - 1;
@@ -234,16 +226,15 @@ export const functions: Functions = {
     const cut = Math.floor((list.length * share) / 2 + 1e-12);
     return series.mean(series.ascending(list).slice(cut, list.length - cut));
   }),
-  FREQUENCY: fn([arrayNumbers, matrix], (list, given) => {
+  FREQUENCY: fn([present(arrayNumbers), present(matrix)], (list, given) => {
     const limits: number[] = [];
     for (let row = 0; row < given.rows; row++) {
       for (let column = 0; column < given.columns; column++) {
-        const limit = given.at(row, column) ?? 0; // empty cells are limits of 0, while text is none
-        if (isError(limit)) return limit;
+        const limit = given.at(row, column) ?? 0; // empty cells are limits of 0, while text and errors are none
         if (typeof limit === 'number') limits.push(limit);
       }
     }
-    const bins = given.values.some((value) => value !== null) ? series.ascending(limits) : [0]; // of nothing at all it makes one
+    const bins = limits.length && given.values.some((value) => value !== null) ? series.ascending(limits) : [0]; // of nothing at all it makes one
     const counts = new Array<number>(bins.length + 1).fill(0);
     let bin = 0;
     for (const value of series.ascending(list)) {

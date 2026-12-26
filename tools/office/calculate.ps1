@@ -12,7 +12,15 @@ try {
   foreach ($file in Get-ChildItem $From -Filter *.xlsx | Where-Object { -not (Test-Path "$To\$($_.Name)") }) {
     $began = Get-Date
     try { $book = $excel.Workbooks.Open($file.FullName, 0, $true) } catch { "$($file.Name) refused"; continue }
-    $excel.CalculateFullRebuild(); $book.SaveAs("$To\$($file.Name)", 51); $book.Close($false)
+    # A key pressed anywhere can end a calculation halfway: it is asked for again, and what is not finished is not saved.
+    $excel.CalculationInterruptKey = 0
+    for ($try = 1; $try -le 5; $try++) {
+      $excel.CalculateFullRebuild()
+      for ($i = 0; $i -lt 50 -and $excel.CalculationState -ne 0; $i++) { Start-Sleep -Milliseconds 100 }
+      if ($excel.CalculationState -eq 0) { break }
+    }
+    if ($excel.CalculationState -ne 0) { "$($file.Name) not finished"; $book.Close($false); continue }
+    $book.SaveAs("$To\$($file.Name)", 51); $book.Close($false)
     "$($file.Name) $([int]((Get-Date) - $began).TotalMilliseconds) ms"
   }
 } finally { $excel.Quit(); [void][Runtime.InteropServices.Marshal]::ReleaseComObject($excel); [GC]::Collect() }

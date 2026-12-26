@@ -6,6 +6,8 @@
 //
 // With real Excel in LibreOffice's place, which works on another computer: `--ask <directory>` writes the workbooks for it,
 // tools/office/calculate.ps1 has them calculated there, and `--answers <directory>`, with asked.json beside them and the same `--each`, compares.
+// `--record <file>` adds what Excel gives to test/office/formulas.json, `--most` of each function: only where we give the same, for
+// formulas-excel.test.ts, which sees that it stays so. What differs is known only from here.
 // `--list <file>`: these formulas, one a line, in place of those at random. `--each`: how many formulas in a workbook, of which Excel refuses the whole if it cannot read one.
 //
 // `--format`: what LibreOffice reads, which is how it gets the functions that it does not know by the names in xlsx. `--own` shows
@@ -16,30 +18,24 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
-import { isRichText, plainText } from '../src/core/text/text.ts';
-import { createSheet, createWorkbook } from '../src/sheets/create.ts';
 import { Calculation } from '../src/sheets/formula/calculation.ts';
 import { isReadable } from '../src/sheets/formula/readable.ts';
-import { gridOf } from '../src/sheets/grid.ts';
 import { read, write } from '../src/sheets/index.ts';
-import type { Cell, CellValue, Scalar, Workbook } from '../src/sheets/model.ts';
-import { cellName, columnIndex } from '../src/sheets/refs.ts';
-import { callOf, DATA, formulaOf, FUNCTIONS } from './calls.ts';
+import type { Scalar, Workbook } from '../src/sheets/model.ts';
+import { type Answer, ARRAYS, HEIGHT, plain, same, WIDTH, workbookOf } from './asked.ts';
+import { callOf, formulaOf, FUNCTIONS } from './calls.ts';
 import { dice } from './dice.ts';
 import { ownWay } from './own-ways.ts';
 
 const { values: options } = parseArgs({ options: {
   count: { type: 'string', default: '20000' }, seed: { type: 'string', default: '1' }, function: { type: 'string' }, nested: { type: 'string', default: '0.2' },
-  examples: { type: 'string', default: '3' }, own: { type: 'boolean', default: false }, format: { type: 'string', default: 'xlsx' }, errors: { type: 'boolean', default: false }, json: { type: 'string' }, ask: { type: 'string' }, answers: { type: 'string' }, list: { type: 'string' }, each: { type: 'string', default: '4000' },
+  examples: { type: 'string', default: '3' }, own: { type: 'boolean', default: false }, format: { type: 'string', default: 'xlsx' }, errors: { type: 'boolean', default: false }, json: { type: 'string' }, ask: { type: 'string' }, answers: { type: 'string' }, list: { type: 'string' }, record: { type: 'string' }, most: { type: 'string', default: '8' }, each: { type: 'string', default: '4000' },
 } });
 const count = Number(options.count), names = options.function ? options.function.toUpperCase().split(',') : [...FUNCTIONS.keys()];
 const roll = dice(Number(options.seed));
 
 // ---- the formulas, and the workbook they are in ----
 
-// Each formula has a row of its own, or as many as it may fill if it gives an array.
-const ARRAYS = /^(MINVERSE|MMULT|MUNIT|FREQUENCY|GROWTH|TREND|LINEST|LOGEST|MODE\.MULT|TRANSPOSE|FILTER|SORT|SORTBY|UNIQUE|TAKE|DROP|TOCOL|TOROW|EXPAND|CHOOSECOLS|CHOOSEROWS|HSTACK|VSTACK|WRAPCOLS|WRAPROWS|SEQUENCE|TEXTSPLIT|INDEX|OFFSET)\(/;
-const HEIGHT = 3, WIDTH = 3;
 interface Asked { readonly formula: string; readonly name: string }
 const asked = new Map<string, Asked>();
 if (options.list) for (const formula of readFileSync(options.list, 'utf8').split('\n').filter(Boolean)) asked.set(formula, { formula, name: /^[\w.]*/.exec(formula)![0] || '(operators)' });
@@ -47,18 +43,10 @@ for (let i = 0; !options.list && asked.size < count && i < count * 3; i++) {
   const nested = !options.function && roll(1000) < Number(options.nested) * 1000, name = names[i % names.length]!;
   const formula = nested ? formulaOf(roll) : callOf(name, roll);
   if ((options.ask || options.answers) && !isReadable(formula)) continue; // nor would anybody get it into Excel
+  // A unit matrix as large as a date is too much for Excel, which then leaves the whole workbook half calculated.
+  if (options.ask && /\bMUNIT\((?!\d{1,3}(?:\.\d+)?\))/.test(formula)) continue;
   asked.set(formula, { formula, name: nested ? '(nested)' : name });
 }
-
-const data: [number, number, Cell][] = Object.entries(DATA).flatMap(([letter, column]) => column.flatMap((value, at) =>
-  (value === null ? [] : [[at, columnIndex(letter), typeof value === 'string' && value.startsWith('=') ? { formula: value.slice(1) } : { value }] as [number, number, Cell]])));
-const workbook = (piece: readonly Asked[]): Workbook => {
-  const cells = piece.map(({ formula }, i): [number, number, Cell] => {
-    const at = i * HEIGHT;
-    return [at, 1, ARRAYS.test(formula) ? { formula, array: `${cellName(at, 1)}:${cellName(at + HEIGHT - 1, WIDTH)}` } : { formula }];
-  });
-  return { ...createWorkbook(), sheets: [createSheet('Asked', 'asked', gridOf({ cells })), createSheet('Data', 'data', gridOf({ cells: data }))] };
-};
 
 // ---- both answers ----
 
@@ -87,20 +75,7 @@ async function theirsOf(book: Workbook, seconds: number): Promise<Workbook | und
   return existsSync(join(out, 'asked.xlsx')) ? read(readFileSync(join(out, 'asked.xlsx'))) : undefined;
 }
 
-const plain = (value: CellValue | undefined): Scalar | undefined => (isRichText(value) ? plainText(value) : value);
 const show = (value: Scalar | undefined): string => (typeof value === 'object' ? value.error : typeof value === 'string' ? JSON.stringify(value.length > 70 ? `${value.slice(0, 70)}…` : value) : String(value));
-
-export type Answer = Scalar | undefined;
-const isNothing = (value: Answer): boolean => value === undefined || value === '';
-function same(a: Answer, b: Answer): boolean {
-  if (typeof a === 'number' && typeof b === 'number') return a === b || Math.abs(a - b) <= 1e-9 * Math.max(Math.abs(a), Math.abs(b)) || Math.abs(a - b) < 1e-13;
-  // LibreOffice has other errors than Excel for most things, and in some it matters what is found first.
-  if (typeof a === 'object' && typeof b === 'object') return a.error === b.error || !options.errors;
-  if (typeof a === 'boolean' && typeof b === 'number') return Number(a) === b;
-  if (typeof b === 'boolean' && typeof a === 'number') return Number(b) === a;
-  if (typeof a === 'string' && typeof b === 'string') return a === b || a.replaceAll('\r', '') === b.replaceAll('\r', '');
-  return a === b || (isNothing(a) && isNothing(b));
-}
 
 // ---- the comparison ----
 
@@ -116,6 +91,7 @@ function excelsWay(formula: string, we: Answer, they: Answer): string | undefine
   return undefined;
 }
 
+const agreed: Record<string, unknown> = {};
 interface Tally { right: number; own: number; wrong: number; readonly examples: string[] }
 const tallies = new Map<string, Tally>(), ways = new Map<string, number>(), lines: string[] = [];
 const AT_ONCE = options.ask || options.answers ? Number(options.each) : 1000, FEWEST = 2;           // formulas in a workbook, also after halving one that LibreOffice does not finish
@@ -123,10 +99,10 @@ const endless: string[] = [], refused: number[] = [];
 async function compareAll(piece: readonly Asked[]): Promise<void> {
   if (options.ask) {
     mkdirSync(options.ask, { recursive: true });
-    return writeFileSync(join(options.ask, `asked-${++asking}.xlsx`), await write(workbook(piece), 'xlsx'));
+    return writeFileSync(join(options.ask, `asked-${++asking}.xlsx`), await write(workbookOf(piece.map(({ formula }) => formula)), 'xlsx'));
   }
-  const book = workbook(piece), theirs = await theirsOf(book, piece.length < AT_ONCE / 2 ? 12 : 30);
-  if (!theirs && options.answers) return void refused.push(asking);
+  const book = workbookOf(piece.map(({ formula }) => formula)), theirs = await theirsOf(book, piece.length < AT_ONCE / 2 ? 12 : 30);
+  if (!theirs && options.answers) return void refused.push(asking); // or not finished: calculate.ps1 does not save those
   if (!theirs) {
     const half = piece.length >> 1;
     if (piece.length < FEWEST) return void endless.push(...piece.map(({ formula }) => formula));
@@ -146,8 +122,13 @@ function compare({ formula, name }: Asked, at: number, ours: Calculation, theirs
     a.push(ours.value(0, at + r, 1 + c));
     b.push(plain(theirs.sheets[0]!.grid.cell(at + r, 1 + c)?.value));
   }
-  const other = a.findIndex((value, i) => !same(value, b[i]));
-  if (other < 0) return void tally.right++;
+  const other = a.findIndex((value, i) => !same(value, b[i], options.errors));
+  if (other < 0) {
+    // Not what depends on where it is, nor what is not exact
+    const isKept = tally.right < Number(options.most) && !/\b(?:ROW|COLUMN|CELL|INDIRECT|SHEETS?|FORMULATEXT|INFO|OFFSET|NOW|TODAY|RAND\w*)\(|(?<![!\w$":])\$?[A-Z]{1,3}\$?\d+(?![\w("])/.test(formula);
+    if (isKept) agreed[formula] = isArray ? Array.from({ length: HEIGHT }, (_, r) => b.slice(r * WIDTH, (r + 1) * WIDTH).map((value) => value ?? null)) : b[0] ?? null;
+    return void tally.right++;
+  }
   const way = options.answers ? excelsWay(formula, a[other], b[other]) : ownWay(formula, a[other], b[other]), we = show(a[other]), they = show(b[other]);
   lines.push(JSON.stringify({ name, formula, at: other, we, they, way }));
   if (way) {
@@ -173,3 +154,7 @@ if (endless.length) console.log(`LibreOffice does not come to an end with ${endl
 console.log(`${asked.size} formulas of ${tallies.size} functions, seed ${options.seed}: ${totals.right} agree, ${totals.own} LibreOffice's own ways, ${totals.wrong} differ`);
 if (options.json) writeFileSync(options.json, lines.join('\n'));
 if (refused.length) console.log(`Excel did not open: ${refused.join(' ')}`);
+if (options.record) {
+  const before: Record<string, unknown> = existsSync(options.record) ? JSON.parse(readFileSync(options.record, 'utf8')) : {};
+  writeFileSync(options.record, `{\n${Object.entries({ ...before, ...agreed }).map(([formula, value]) => `${JSON.stringify(formula)}: ${JSON.stringify(value)}`).join(',\n')}\n}\n`);
+}

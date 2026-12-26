@@ -81,8 +81,11 @@ const CODES = new Map(Array.from({ length: 256 }, (_, code) => [windows1252.deco
 
 // The digits before and after the point, however large the number is: 15 that count, and zeros.
 function digitsOf(value: number, decimals: number): [whole: string, fraction?: string] {
-  if (value < 1e15) return value.toFixed(decimals).split('.') as [string, string?];
   const [digits, power] = value.toExponential(14).split('e') as [string, string];
+  if (value < 1e15) {
+    const [whole, fraction] = value.toFixed(Math.min(decimals, 14 - Number(power))).split('.') as [string, string?];
+    return decimals > 0 ? [whole, (fraction ?? '').padEnd(decimals, '0')] : [whole];
+  }
   return [digits.replace('.', '').padEnd(Number(power) + 1, '0'), '0'.repeat(decimals)];
 }
 
@@ -208,7 +211,7 @@ export const functions: Functions = {
   // These do not take a character apart that is two in a text, as MID does.
   LEFT: fn([text, optional(integer)], (source, count = 1) => (count < 0 ? VALUE : DOUBLE.test(source) ? [...source].slice(0, count).join('') : source.slice(0, count))),
   RIGHT: fn([text, optional(integer)], (source, count = 1) => (count < 0 ? VALUE : count === 0 ? '' : DOUBLE.test(source) ? [...source].slice(-count).join('') : source.slice(-count))),
-  MID: fn([text, integer, integer], (source, start, count) => (start < 1 || count < 0 ? VALUE : source.slice(start - 1, start - 1 + count))),
+  MID: fn([text, integer, integer], (source, start, count) => (start < 1 || count < 0 || count >= 2 ** 31 ? VALUE : source.slice(start - 1, start - 1 + count))),
   LENB: fn([text], bytesOf),
   LEFTB: fn([text, optional(integer)], (source, count = 1) => (count < 0 ? VALUE : byteSlice(source, 0, count))),
   RIGHTB: fn([text, optional(integer)], (source, count = 1) => (count < 0 ? VALUE : byteSlice(source, Math.max(0, bytesOf(source) - count), bytesOf(source)))),
@@ -225,7 +228,7 @@ export const functions: Functions = {
     return typeof place === 'number' ? bytesOf(source.slice(0, place - 1)) + 1 : place;
   }),
   REPLACE: fn([text, integer, integer, text], (source, start, count, other) =>
-    (start < 1 || count < 0 ? VALUE : fitting(source.slice(0, start - 1) + other + source.slice(start - 1 + count)))),
+    (start < 1 || count < 0 || start > LONGEST || count > LONGEST ? VALUE : fitting(source.slice(0, start - 1) + other + source.slice(start - 1 + count)))),
   REPLACEB: fn([text, integer, integer, text], (source, start, count, other) =>
     (start < 1 || count < 0 ? VALUE : byteSlice(source, 0, start - 1) + other + byteSlice(source, start - 1 + count, Math.max(start - 1 + count, bytesOf(source))))),
   SUBSTITUTE: fn([text, text, text, optional(noLogical(integer))], (source, old, other, instance) => {

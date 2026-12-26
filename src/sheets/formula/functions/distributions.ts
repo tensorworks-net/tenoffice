@@ -4,7 +4,7 @@ import { solveFor, solveFromZero } from '../numeric/quantile.ts';
 import {
   betaShares, binomialDensity, gamma, gammaShares, logGamma, normalDensity, normalQuantile, normalShare, poissonDensity,
 } from '../numeric/special.ts';
-import { type Functions, fn, logical, matrix, number, numbers, optional, type Param, present } from '../signature.ts';
+import { type Functions, fn, list, logical, matrix, number, numbers, optional, type Param, present } from '../signature.ts';
 import { DIV0, isError, type Matrix, NA, NUM } from '../values.ts';
 import * as series from './series.ts';
 import { pairsOf } from './statistics.ts';
@@ -39,6 +39,7 @@ const logNormalInverse = (p: number, middle = 0, spread = 1): Answer => (p <= 0 
 const exponential = (x: number, rate: number, cumulative: boolean): Answer => (x < 0 || rate <= 0 ? NUM : cumulative ? -Math.expm1(-rate * x) : rate * Math.exp(-rate * x));
 const weibull = (x: number, shape: number, scale: number, cumulative: boolean): Answer => {
   if (x < 0 || shape <= 0 || scale <= 0) return NUM;
+  if (x === 0 && !cumulative) return 0;    // whatever the shape
   const power = (x / scale) ** shape;
   return cumulative ? -Math.expm1(-power) : (shape / scale) * (x / scale) ** (shape - 1) * Math.exp(-power);
 };
@@ -284,7 +285,7 @@ export const functions: Functions = {
   CHIINV: chiInverseAbove,
   'LEGACY.CHIINV': chiInverseAbove,
 
-  'T.DIST': fn([number, integer, logical], (t, freedom, cumulative) => (freedom < 1 ? (cumulative ? NUM : DIV0) : cumulative ? student(t, freedom) : studentDensity(t, freedom))),
+  'T.DIST': fn([number, integer, logical], (t, freedom, cumulative) => (freedom < 1 ? (cumulative || freedom < 0 ? NUM : DIV0) : cumulative ? student(t, freedom) : studentDensity(t, freedom))),
   'T.DIST.RT': fn([number, integer], (t, freedom) => (freedom < 1 ? NUM : student(-t, freedom))),
   'T.DIST.2T': fn([number, integer], (t, freedom) => (freedom < 1 || t < 0 ? NUM : 2 * studentTail(t, freedom))),
   TDIST: studentByTails,
@@ -317,8 +318,8 @@ export const functions: Functions = {
 
   'T.TEST': fn([present(matrix), present(matrix), integer, integer], tTest),
   TTEST: fn([present(matrix), present(matrix), integer, integer], tTest),
-  'F.TEST': fn([present(numbers), present(numbers)], fTest),
-  FTEST: fn([present(numbers), present(numbers)], fTest),
+  'F.TEST': fn([present(list), present(list)], fTest),
+  FTEST: fn([present(list), present(list)], fTest),
   'CHISQ.TEST': fn([matrix, matrix], chiSquareTest),
   CHITEST: fn([matrix, matrix], chiSquareTest),
   'Z.TEST': fn([numbers, number, optional(number)], zTest),

@@ -254,8 +254,8 @@ export const functions: Functions = {
   COTH: real((x) => over(Math.tanh(x))),
   SECH: real((x) => 1 / Math.cosh(x)),
   CSCH: real((x) => over(Math.sinh(x))),
-  ASINH: real(Math.asinh),
-  ACOSH: real(Math.acosh),
+  ASINH: real((x) => (Number.isFinite(x * x) ? Math.asinh(x) : NUM)), // the square is what Excel cannot take
+  ACOSH: real((x) => (Number.isFinite(x * x) ? Math.acosh(x) : NUM)),
   ATANH: real(Math.atanh),
   ACOTH: real((x) => (Math.abs(x) > 1 ? Math.atanh(1 / x) : NUM)),
 
@@ -267,7 +267,7 @@ export const functions: Functions = {
   INT: real(Math.floor),
   MOD: fn([number, number], (x, y) => {
     if (y === 0) return DIV0;
-    if (Math.abs(x / y) >= 2 ** 50) return NUM;
+    if (Math.abs(x / y) >= 1_125_900_000_000) return NUM;
     const rest = x % y;
     return rest !== 0 && rest < 0 !== y < 0 ? rest + y : rest;
   }),

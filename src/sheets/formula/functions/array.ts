@@ -1,7 +1,7 @@
 // Functions that take arrays apart and put them together. Their results spill.
 import type { CellError } from '../../model.ts';
 import { compare, keyText, toLogical } from '../coerce.ts';
-import { any, type Functions, fn, fnAt, integer, logical, matrix, omittable, optional, raw, toMatrix, variadic, variadicAt } from '../signature.ts';
+import { any, type Functions, fn, fnAt, integer, logical, matrix, omittable, optional, present, raw, toMatrix, variadic, variadicAt } from '../signature.ts';
 import { CALC, errorNumber, isError, Matrix, NUM, Reference, VALUE, type Value } from '../values.ts';
 
 // Numbers, then text, FALSE, TRUE, errors by their numbers, and empty cells last, whichever way it goes.
@@ -73,7 +73,7 @@ const wrapped = (byRow: boolean) => fn([matrix, integer, omittable(any)], (value
 });
 
 export const functions: Functions = {
-  FILTER: fn([matrix, matrix, omittable({ ...matrix, errors: true })], (values, include, otherwise) => {
+  FILTER: fn([present(matrix), present(matrix), omittable({ ...matrix, errors: true })], (values, include, otherwise) => {
     const byColumn = include.rows === 1 && include.columns === values.columns && !(include.columns === 1 && values.rows === 1);
     if (!byColumn && !(include.columns === 1 && include.rows === values.rows)) return VALUE;
     const source = turned(values, byColumn), tests = byColumn ? include.transposed() : include;
@@ -103,8 +103,8 @@ export const functions: Functions = {
       const line = toMatrix(args[i], at), order = toMatrix(args[i + 1] ?? 1, at);
       if (isError(line)) return line;
       if (isError(order)) return order;
-      if (line.size !== count || (line.rows > 1 && line.columns > 1) || Math.abs(Number(order.at(0, 0))) !== 1) return VALUE;
-      keys.push({ at: (row) => (line.rows === 1 ? line.at(0, row) : line.at(row, 0)), descending: Number(order.at(0, 0)) < 0 });
+      if ((line.size !== count && line.size !== 1) || (line.rows > 1 && line.columns > 1) || Math.abs(Number(order.at(0, 0))) !== 1) return VALUE;
+      if (line.size > 1) keys.push({ at: (row) => (line.rows === 1 ? line.at(0, row) : line.at(row, 0)), descending: Number(order.at(0, 0)) < 0 });
     }
     return turned(sortedRows(source, keys), byColumn);
   }),

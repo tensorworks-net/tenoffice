@@ -79,7 +79,7 @@ function yieldFor(price: number, priceAt: (yearly: number) => number, guess = 0.
 }
 
 function duration(terms: Terms, rate: number, yearly: number): number {
-  const { count, length, left } = periodOf(terms);
+  const { count, length, passed } = periodOf(terms), left = length - passed; // not the days there are until the next coupon, unlike a price
   const { frequency } = terms;
   const payment = (100 * rate) / frequency, factor = 1 + yearly / frequency;
   let weighted = 0, value = 0;
@@ -151,7 +151,7 @@ const simple = (answer: (years: number, a: number, b: number) => Answer) => fnAt
 // With the interest paid at maturity.
 const atMaturity = (answer: (years: { readonly whole: number; readonly passed: number; readonly left: number }, rate: number, given: number) => Answer) =>
   fnAt([integer, integer, integer, number, number, optional(integer)], (at, settlement, maturity, issue, rate, given, basis = 0) => {
-    if (!isBasis(basis) || !isPlace(issue) || !isPlace(maturity) || issue > settlement || settlement >= maturity || rate < 0 || given < 0) return NUM;
+    if (!isBasis(basis) || !isPlace(issue) || !isPlace(maturity) || issue >= settlement || settlement >= maturity || rate < 0 || given < 0) return NUM;
     const between = (from: number, to: number): number => yearFraction(from, to, basis, at.book.date1904);
     return answer({ whole: between(issue, maturity), passed: between(issue, settlement), left: between(settlement, maturity) }, rate, given);
   });
@@ -175,10 +175,7 @@ export const functions: Functions = toolPak({
   COUPNCD: coupon(({ next }) => next),
   COUPNUM: coupon(({ count }) => count),
   // With the days there are, to the same day of the month: 30 August and half a year is 1 March.
-  COUPDAYS: coupon(({ previous, length }, { frequency, basis, date1904 }) => {
-    const { year, month, day } = fromSerial(previous, date1904);
-    return basis === 1 ? toSerial(year, month + 12 / frequency, day, date1904) - previous : length;
-  }),
+  COUPDAYS: coupon(({ length }) => length),
   COUPDAYBS: coupon(({ passed }) => passed),
   COUPDAYSNC: coupon(({ apart }) => apart),
 

@@ -113,7 +113,7 @@ const count = (at: At, pairs: readonly (Reference | Value)[]): Value => {
 const toTruth = (value: Value): boolean => value === true || (typeof value === 'number' && value !== 0);
 
 function records(at: At, table: Matrix, field: Value, conditions: Matrix, where: Reference, data: Reference): readonly Value[] | CellError {
-  if (table.trimmed().rows < 2) return VALUE;
+  if (table.trimmed().rows < 2 || conditions.rows < 2) return VALUE;
   const heads = table.row(0).map((head) => (head === null ? '' : String(toText(head)).trim()));
   const headed = (name: Value): number => (name === null || isError(name) ? -1 : heads.findIndex((head) => head !== '' && sameText(head, String(toText(name)).trim())));
   const column = field === null ? -1 : typeof field === 'string' ? headed(field) : Math.trunc(Number(field)) - 1;

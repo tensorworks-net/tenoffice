@@ -143,6 +143,11 @@ export const arrayNumbers: Param<number[]> = {
   convert: (result, at) => numbers.convert(result instanceof Reference && result.areas.some((area) => area.left < area.right)
     ? Matrix.column(result.areas.flatMap((area) => at.book.matrix(area).values)) : result, at),
 };
+// The same, but text and truth values said right there are left out as they are in cells.
+export const list: Param<number[]> = {
+  ...arrayNumbers,
+  convert: (result, at) => (result === undefined ? VALUE : typeof result === 'string' || typeof result === 'boolean' ? [] : arrayNumbers.convert(result, at)),
+};
 // As `numbers`, but in ranges text is 0 and TRUE is 1. In arrays Excel leaves out truth values.
 export const numbersA: Param<number[]> = {
   takes: 'range',

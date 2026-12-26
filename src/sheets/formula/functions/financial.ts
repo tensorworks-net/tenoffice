@@ -5,8 +5,8 @@ import { toNumber } from '../coerce.ts';
 import { solveFor } from '../numeric/quantile.ts';
 import { normalShare } from '../numeric/special.ts';
 import { roundTo } from '../shown.ts';
-import { arrayNumbers, type Functions, fn, integer, logical, matrix, number, omittable, optional, text, variadic, toolPak } from '../signature.ts';
-import { DIV0, isError, type Matrix, NUM, VALUE } from '../values.ts';
+import { arrayNumbers, type Functions, fn, integer, list, logical, matrix, number, omittable, optional, present, text, variadic, toolPak } from '../signature.ts';
+import { DIV0, isError, type Matrix, NA, NUM, VALUE } from '../values.ts';
 
 type Answer = number | CellError;
 const MOST_PERIODS = 1_000_000;            // that are gone through one by one
@@ -68,16 +68,18 @@ function findRate(value: (rate: number) => number, guess = 0.1): Answer {
 const presentOf = (rate: number, flows: readonly number[]): number => flows.reduceRight((total, flow) => (total + flow) / (1 + rate), 0);
 
 function datedFlows(flows: Matrix, dates: Matrix): { readonly flows: number[]; readonly years: number[] } | CellError {
-  if (flows.size !== dates.size) return NUM;
   const amounts: number[] = [], days: number[] = [];
-  for (const [i, flow] of flows.values.entries()) {
+  for (const flow of flows.values) {
     if (isError(flow)) return flow;
-    const day = toNumber(dates.values[i] ?? null); // dates can be text here
-    if (isError(day)) return day;
     if (typeof flow !== 'number' && flow !== null) return VALUE;
     amounts.push(flow ?? 0);
+  }
+  for (const date of dates.values) {
+    const day = toNumber(date ?? null);    // dates can be text here
+    if (isError(day)) return day;
     days.push(Math.floor(day));
   }
+  if (flows.size !== dates.size) return NUM;
   if (days[0]! < 0 || days.some((day, i) => day < days[0]! && amounts[i] !== 0)) return NUM; // nothing may come before the first
   return { flows: amounts, years: days.map((day) => (day - days[0]!) / 365) };
 }
@@ -194,7 +196,7 @@ export const functions: Functions = {
     if (!flows.some((flow) => flow > 0) || !flows.some((flow) => flow < 0)) return NUM;
     return findRate((rate) => presentOf(rate, flows) * (1 + rate), guess);
   }),
-  MIRR: fn([arrayNumbers, number, number], (flows, borrowing, investing) => {
+  MIRR: fn([present({ ...list, takes: 'array' }), number, number], (flows, borrowing, investing) => {
     // What is paid as of the first period, what is received as of the last.
     let paid = 0, got = 0;
     flows.forEach((flow, i) => {
@@ -262,13 +264,14 @@ export const functions: Functions = {
     CUMIPMT: cumulated(interest),
     CUMPRINC: cumulated(principal),
     XNPV: fn([number, matrix, matrix], (rate, flows, dates) => {
-      const dated = datedFlows(flows, dates), wrong = flows.toRows().flat().find(isError);
-      if (wrong) return wrong;
-      return rate <= 0 || flows.toRows().flat().some((flow) => typeof flow !== 'number') ? NUM : isError(dated) ? dated : datedValue(rate, dated);
+      const dated = datedFlows(flows, dates);
+      if (isError(dated)) return dated;
+      return rate <= 0 || flows.values.some((flow) => typeof flow !== 'number') ? NUM : datedValue(rate, dated);
     }),
     XIRR: fn([matrix, matrix, optional(number)], (flows, dates, guess) => {
       const dated = datedFlows(flows, dates);
       if (isError(dated)) return dated;
+      if (dated.flows.length < 2) return NA;
       if (!dated.flows.some((flow) => flow > 0) || !dated.flows.some((flow) => flow < 0)) return NUM;
       return findRate((rate) => (rate <= -1 ? NaN : datedValue(rate, dated)), guess);
     }),

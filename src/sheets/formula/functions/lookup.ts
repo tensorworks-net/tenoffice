@@ -19,10 +19,10 @@ function inTable(at: At, value: Value, table: Table, wanted: Value, isSorted: Va
   const sorted = toLogical(isSorted), index = toNumber(wanted, at.book.date1904);
   if (isError(sorted)) return sorted;
   if (isError(wanted)) return wanted;
+  if (isError(index)) return VALUE;        // it is not a number
   const line = lineOf(table, down);
   const place = sorted ? findSorted(line, value) : findExact(line, value, at);
   if (place < 0) return NA;
-  if (isError(index)) return REF;          // it is not a number
   if (index < 1) return VALUE;
   if (index >= (down ? table.columns : table.rows) + 1) return REF;
   return down ? table.at(place, Math.trunc(index) - 1) : table.at(Math.trunc(index) - 1, place);
@@ -119,17 +119,21 @@ const sizeOf = (size: number | undefined): number | undefined => (size === undef
 
 const oneTable = place({ ...look, takes: 'array', convert: (result, at) => (result instanceof Reference && result.areas.length > 1 ? REF : look.convert(result, at)) });
 
+// Where something is looked for cannot be left out. MATCH takes no single value there either, but a single cell.
+const lookIn = { ...look, convert: ((result, at) => (result === undefined || result === null ? VALUE : look.convert(result, at))) as typeof look.convert };
+const lookInCells = { ...look, convert: ((result, at) => (result instanceof Reference || result instanceof Matrix || isError(result ?? null) ? look.convert(result, at) : typeof result === 'string' ? VALUE : NA)) as typeof look.convert };
+
 export const functions: Functions = {
   VLOOKUP: fnAt([any, wide, any, optional(any)], (at, value, table, column, sorted = true) => inTable(at, value, table, column, sorted, true)),
   HLOOKUP: fnAt([any, wide, any, optional(any)], (at, value, table, row, sorted = true) => inTable(at, value, table, row, sorted, false)),
-  MATCH: fnAt([any, look, optional(integer)], (at, value, table, type = 1) => {
+  MATCH: fnAt([any, lookInCells, optional(integer)], (at, value, table, type = 1) => {
     if (isError(value)) return value;
     const line = onlyLine(table);
     if (!line) return NA;
     const place = type === 0 ? findExact(line, value, at) : type < 0 ? findDescending(line, value) : findSorted(line, value);
     return place < 0 ? NA : place + 1;
   }),
-  LOOKUP: fnAt([any, { ...look, takes: 'array' }, optional({ ...look, takes: 'array' })], (at, value, table, results) => {
+  LOOKUP: fnAt([any, { ...lookIn, takes: 'array' }, optional({ ...look, takes: 'array' })], (at, value, table, results) => {
     if (isError(value)) return value;
     const down = table.rows >= table.columns;
     const place = findSorted(lineOf(table, down), value);
@@ -142,12 +146,12 @@ export const functions: Functions = {
     const length = Math.max(heightOf(table), widthOf(table));
     return heightOf(results) === 1 && widthOf(results) > 1 ? beyond(results, 1, length) : beyond(results, length, 1);
   } }),
-  XMATCH: fnAt([any, look, omittable(integer), omittable(integer)], (at, value, table, match, search) => {
+  XMATCH: fnAt([any, lookIn, omittable(integer), omittable(integer)], (at, value, table, match, search) => {
     const line = onlyLine(table);
     const place = line ? placeOf(at, value, line, match, search) : VALUE;
     return typeof place !== 'number' ? place : place < 0 ? NA : place + 1;
   }),
-  XLOOKUP: fnAt([any, look, raw, omittable(raw), omittable(integer), omittable(integer)], (at, value, table, results, otherwise, match, search) => {
+  XLOOKUP: fnAt([any, lookIn, raw, omittable(raw), omittable(integer), omittable(integer)], (at, value, table, results, otherwise, match, search) => {
     const line = onlyLine(table), found = tableOf(results, at);
     if (!line || isError(found)) return VALUE;
     const down = table.columns === 1 && (table.rows > 1 || found.rows === 1);
@@ -175,8 +179,8 @@ export const functions: Functions = {
   TRANSPOSE: fn([matrix], (values) => values.transposed()),
 
   ADDRESS: fn([integer, integer, omittable(integer), omittable(logical), optional(text)], (row, column, kind = 1, a1 = true, sheet) => {
-    if (row < 1 || column < 1 || row > MAX_ROWS || column > MAX_COLUMNS || kind < 1 || kind > 8) return VALUE;
-    const fixedRow = kind % 4 === 1 || kind % 4 === 2, fixedColumn = kind % 2 === 1; // 5 to 8 are the same again
+    if (row < 1 || column < 1 || row > MAX_ROWS || column > MAX_COLUMNS || kind < 1 || kind > 4) return VALUE;
+    const fixedRow = kind <= 2, fixedColumn = kind % 2 === 1;
     const cell = a1
       ? `${fixedColumn ? '$' : ''}${columnName(column - 1)}${fixedRow ? '$' : ''}${row}`
       : `R${fixedRow ? row : `[${row}]`}C${fixedColumn ? column : `[${column}]`}`;

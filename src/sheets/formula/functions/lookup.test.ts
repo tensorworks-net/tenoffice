@@ -22,7 +22,7 @@ test('looking up in what is not sorted', () => check({
 }));
 
 test('the column and the kind of a lookup', () => check({
-  'VLOOKUP("Apple",A2:C6,#N/A,FALSE)': '#N/A', 'VLOOKUP("Apple",A2:C6,"x",FALSE)': '#REF!', 'VLOOKUP("Apple",A2:C6,"2",FALSE)': 25, 'VLOOKUP("Apple",A2:C6,2.9,FALSE)': 25, 'VLOOKUP("Apple",A2:C6,3.9,FALSE)': 0.69,
+  'VLOOKUP("Apple",A2:C6,#N/A,FALSE)': '#N/A', 'VLOOKUP("Apple",A2:C6,"x",FALSE)': '#VALUE!', 'VLOOKUP("Apple",A2:C6,"2",FALSE)': 25, 'VLOOKUP("Apple",A2:C6,2.9,FALSE)': 25, 'VLOOKUP("Apple",A2:C6,3.9,FALSE)': 0.69,
   'VLOOKUP("Apple",A2:C6,2,"1")': '#VALUE!', 'VLOOKUP("Apple",A2:C6,2,"false")': 25, 'VLOOKUP(#NULL!,A2:C6,#N/A,"x")': '#NULL!', 'VLOOKUP("Fig",A2:C6,1/0,FALSE)': '#DIV/0!', 'VLOOKUP("Fig",3,1)': '#N/A', 'VLOOKUP("Fig","x",1)': '#VALUE!', 'VLOOKUP("Fig",A2:C6,0,FALSE)': '#N/A', 'INDEX(A2:C6,2)': '#REF!', 'INDEX(A2:C6,2,)': [['Banana', 38, 0.34]], 'INDEX({1,2;3,4},2)': [[3, 4]],
 }, FRUIT));
 
@@ -36,7 +36,7 @@ test('places', () => check({
   'INDEX(A2:C6,2,3)': 0.34, 'INDEX(A2:C6,0,2)': [[25], [38], [40], [41], [41]], 'INDEX(A2:C6,9,1)': '#REF!', 'INDEX((A1:A2,C1:C3),2,1,2)': 0.69, 'INDEX({1,2;3,4},2,2)': 4, 'SUM(A1:INDEX(B1:B6,3))': 63, 'INDEX(B2:B6,3)': 40,
   'OFFSET(A1,2,1)': 38, 'ROWS(OFFSET(A1,0,0,0.9))': 1, 'ROWS(OFFSET(A1,0,0,2.9))': 2, 'ROWS(OFFSET(A1,0,0,0))': '#REF!', 'SUM(OFFSET(B2,0,0,3,1))': 103, 'SUM(OFFSET(B4,0,0,-2,1))': 78, 'OFFSET(A1,-1,0)': '#REF!', 'INDIRECT("B"&3)': 38, 'INDIRECT("R3C2",FALSE)': 38, 'INDIRECT("nothing")': '#REF!', 'INDIRECT("!B3")': '#REF!', 'SUM(INDIRECT("B2:B4"))': 103,
   'ROW(C7)': 7, 'COLUMN(C7)': 3, 'ROWS(A1:C6)': 6, 'COLUMNS({1,2,3})': 3, 'ROW(A2:A4)': [[2], [3], [4]], 'ROW()': 99, 'AREAS((A1:B2,C1))': 2,
-  'ADDRESS(2,3,3,TRUE,"[Book1]Sheet1")': '[Book1]Sheet1!$C2', 'ADDRESS(2,3)': '$C$2', 'ADDRESS(2,3,2)': 'C$2', 'ADDRESS(2,3,2,FALSE)': 'R2C[3]', 'ADDRESS(2,3,1,FALSE,"[Book1]Sheet1")': "'[Book1]Sheet1'!R2C3", 'ADDRESS(0,1)': '#VALUE!', 'ADDRESS(2,1,5)': '$A$2', 'ADDRESS(2,1,6)': 'A$2', 'ADDRESS(2,1,7)': '$A2', 'ADDRESS(2,1,8,0)': 'R[2]C[1]', 'ADDRESS(2,1,9)': '#VALUE!', 'FORMULATEXT(E1)': '=SUM(B2:B3)', 'FORMULATEXT(A1)': '#N/A',
+  'ADDRESS(2,3,3,TRUE,"[Book1]Sheet1")': '[Book1]Sheet1!$C2', 'ADDRESS(2,3)': '$C$2', 'ADDRESS(2,3,2)': 'C$2', 'ADDRESS(2,3,2,FALSE)': 'R2C[3]', 'ADDRESS(2,3,1,FALSE,"[Book1]Sheet1")': "'[Book1]Sheet1'!R2C3", 'ADDRESS(0,1)': '#VALUE!', 'ADDRESS(2,1,5)': '#VALUE!', 'ADDRESS(2,1,6)': '#VALUE!', 'ADDRESS(2,1,7)': '#VALUE!', 'ADDRESS(2,1,8,0)': '#VALUE!', 'ADDRESS(2,1,9)': '#VALUE!', 'FORMULATEXT(E1)': '=SUM(B2:B3)', 'FORMULATEXT(A1)': '#N/A',
   'TRANSPOSE({1,2;3,4})': [[1, 3], [2, 4]], 'A2:C4 B1:B3': [[25], [38]], 'A1 B2': '#NULL!',
 }, { ...FRUIT, E1: '=SUM(B2:B3)' }));
 
