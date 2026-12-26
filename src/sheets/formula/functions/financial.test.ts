@@ -42,3 +42,25 @@ test('coupons', () => check({
   'COUPDAYBS(DATE(2011,1,25),DATE(2011,11,15),2,1)': 71, 'COUPDAYS(DATE(2011,1,25),DATE(2011,11,15),2,1)': 181, 'COUPDAYSNC(DATE(2011,1,25),DATE(2011,11,15),2,1)': 110, 'COUPNCD(DATE(2011,1,25),DATE(2011,11,15),2,1)': 40678, 'COUPNUM(DATE(2007,1,25),DATE(2008,11,15),2,1)': 4,
   'COUPPCD(DATE(2011,1,25),DATE(2011,11,15),2,1)': 40497, 'COUPNUM(DATE(2008,1,25),DATE(2007,11,15),2)': '#NUM!', 'COUPNUM(DATE(2007,1,25),DATE(2008,11,15),3)': '#NUM!',
 }));
+
+test('days at the end of a month count for bonds as Excel 2021 counts them', () => check({
+  // The days from one coupon to the next lose the end of a month on the way back from maturity, except before one at the end of a month
+  'COUPDAYS(DATE(2021,5,15),DATE(2029,8,31),2,1)': 181, 'COUPDAYS(DATE(2021,8,30),DATE(2029,8,31),2,1)': 184, 'COUPDAYS(DATE(2021,8,31),DATE(2029,8,31),2,1)': 181, 'COUPDAYS(DATE(2021,9,15),DATE(2029,8,31),4,1)': 92,
+  'COUPDAYS(DATE(2021,11,28),DATE(2029,8,31),4,1)': 91, 'COUPDAYS(DATE(2021,11,30),DATE(2029,8,31),4,1)': 90, 'COUPDAYS(DATE(2021,5,30),DATE(2029,5,31),2,1)': 182, 'COUPDAYSNC(DATE(2021,3,8),DATE(2030,8,29),2,0)': 171,
+  // At maturity: what is left is the whole less what has passed, in years of one length
+  'ROUND(PRICEMAT(DATE(2023,12,31),DATE(2031,11,15),DATE(2019,1,1),0.05,0.04),8)': 100, 'ROUND(PRICEMAT(DATE(2023,12,31),DATE(2031,11,15),DATE(2019,1,1),0.05,0.04,1),8)': 100.00327967, 'ROUND(YIELDMAT(DATE(2023,12,31),DATE(2031,11,15),DATE(2019,1,1),0.05,97.5),8)': 0.04340875,
+  // After the last coupon: maturity at the end of a month, a coupon at the end of February, a maturity one day later in the month than the last coupon
+  'ROUND(ODDLPRICE(DATE(2023,12,31),DATE(2031,11,15),DATE(2019,1,1),0.05,0.1,100,2),8)': 66.95027195, 'ROUND(ODDLPRICE(DATE(2023,12,31),DATE(2029,8,31),DATE(2019,2,28),0.05,0.1,100,2),8)': 73.3214268, 'ROUND(ODDLPRICE(DATE(2020,2,29),DATE(2029,8,31),DATE(2018,8,31),0.05,0.1,100,2),8)': 72.16755956,
+  // The first coupon is one of those before maturity
+  'ODDFPRICE(DATE(2019,3,31),DATE(2023,4,17),DATE(2016,5,2),DATE(2020,7,29),0.05,0.1,100,2,1)': '#NUM!', 'ISNUMBER(ODDFPRICE(DATE(2028,8,1),DATE(2030,8,31),DATE(2028,6,1),DATE(2029,2,28),0.05,0.1,100,2))': true, 'ODDFPRICE(DATE(2028,8,1),DATE(2030,8,31),DATE(2028,6,1),DATE(2029,2,27),0.05,0.1,100,2)': '#NUM!',
+  // From the issue to the first payment, and from there in whole periods
+  'ROUND(ACCRINT(DATE(2018,10,24),DATE(2018,12,1),DATE(2020,7,15),0.05,1000,2,2),6)': 86.388889, 'ROUND(ACCRINT(DATE(2018,11,1),DATE(2018,11,30),DATE(2021,4,15),0.05,1000,4,3),6)': 122.773973,
+}));
+
+test('what is written off is rounded only in the first period, and no more than there is', () => check({
+  ...Object.fromEntries([30, 26, 16, 10, 6, 5, 5, 0].map((amount, period) => [`AMORDEGRC(100,DATE(2023,3,15),DATE(2023,12,31),0,${period},0.15,1)`, amount])),
+  ...Object.fromEntries([48, 26, 26, 0].map((amount, period) => [`AMORDEGRC(100,DATE(2023,3,15),DATE(2023,12,31),0,${period},0.4,1)`, amount])),
+  ...Object.fromEntries([10, 41, 0].map((amount, period) => [`AMORDEGRC(100,DATE(2023,3,15),DATE(2023,12,31),90,${period},0.3,1)`, amount])),
+  'AMORDEGRC(100,DATE(2023,3,15),DATE(2023,12,31),97.5,0,0.15,1)': 3, 'AMORDEGRC(100,DATE(2023,3,15),DATE(2023,12,31),97.5,1,0.15,1)': 0, 'AMORDEGRC(100,DATE(2023,3,15),DATE(2023,12,31),0,0,0.5,1)': '#NUM!',
+  'AMORLINC(100,DATE(2023,3,15),DATE(2023,12,31),90,0,0.4)': 10, 'AMORLINC(100,DATE(2023,3,15),DATE(2023,12,31),90,1,0.4)': 0,
+}));

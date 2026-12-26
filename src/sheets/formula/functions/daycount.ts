@@ -25,6 +25,9 @@ export function bondDays(a: DateParts, b: DateParts): number {
   return (b.year - a.year) * 360 + (b.month - a.month) * 30 + second - first;
 }
 
+// How long a period between coupons is: both ends of it may be the end of a month.
+export const periodDays = (a: DateParts, b: DateParts): number => bondDays(a, isLastOfMonth(b) && (b.day === 31 || b.month === 2) ? { ...b, day: 30 } : b);
+
 export function yearFraction(from: number, to: number, basis: Basis, date1904: boolean): number {
   if (from === to) return 0;
   const [start, end] = from < to ? [from, to] : [to, from];
