@@ -55,7 +55,7 @@ class Conversion {
     // Styles: what a document begins with are the fonts.
     const fonts = child(child(root, 'w03:fonts'), 'w03:defaultFonts');
     part('styles', 'w:styles', [
-      ...(fonts ? [xml('w:docDefaults', null, xml('w:rPrDefault', null, xml('w:rPr', null, this.#as(fonts, 'w:rFonts'))))] : []),
+      ...(fonts ? [xml('w:docDefaults', null, xml('w:rPrDefault', null, xml('w:rPr', null, this.#as(fonts, 'w:rFonts'))), xml('w:pPrDefault'))] : []),
       ...this.#all(inside('w03:styles', 'w03:latentStyles', 'w03:style')),
     ]);
     part('numbering', 'w:numbering', this.#all(inside('w03:lists', 'w03:listPicBullet', 'w03:listDef', 'w03:list')));

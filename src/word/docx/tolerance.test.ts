@@ -81,7 +81,10 @@ test('of a damaged part beside the text, what stands before the damage counts', 
 test('without defaults and without a theme there are those of Word', () => {
   const bare = documentOf(p(r('a')));
   expect([bare.defaults, bare.theme]).toEqual([WORD_DEFAULTS, OFFICE_THEME]);
-  expect(documentOf('', { styles: '<w:styles><w:docDefaults/></w:styles>' }).defaults).toEqual({ character: {}, paragraph: {} });
+  const defaults = (inside: string) => documentOf('', { styles: `<w:styles><w:docDefaults>${inside}</w:docDefaults></w:styles>` }).defaults, { character, paragraph } = WORD_DEFAULTS;
+  expect(defaults('')).toEqual(WORD_DEFAULTS); // each that is left out, as Word 2021 has it
+  expect(defaults('<w:rPrDefault/>')).toEqual({ character: {}, paragraph });
+  expect(defaults('<w:pPrDefault/>')).toEqual({ character, paragraph: {} });
 });
 
 test('colors go by names too, and those that make no sense say nothing, or in shading that there is none', () => {

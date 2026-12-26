@@ -48,7 +48,7 @@ const STYLE: Codecs<Style> = {
 };
 
 export function readStyles(root: XmlElement | undefined, context: ReadContext): Pick<WordDocument, 'styles' | 'defaults'> & Pick<Settings, 'latentStyles'> {
-  const styles: Record<string, Style> = {}, defaults = child(root, 'w:docDefaults'), latent = child(root, 'w:latentStyles');
+  const styles: Record<string, Style> = {}, defaults = child(root, 'w:docDefaults'), text = child(defaults, 'w:rPrDefault'), paragraphs = child(defaults, 'w:pPrDefault'), latent = child(root, 'w:latentStyles');
   for (const element of elements(root, 'w:style')) {
     const { 'w:styleId': id, 'w:type': type = 'paragraph', 'w:default': standard, 'w:customStyle': custom } = element.attributes;
     const below = context.spaces.of(child(element, 'w:basedOn')?.attributes['w:val']);
@@ -67,13 +67,14 @@ export function readStyles(root: XmlElement | undefined, context: ReadContext): 
   }
   return {
     styles,
-    // Where a file says nothing at all Word has its own defaults; what is left out of others is as the standard has it.
-    defaults: defaults ? { character: childProps(child(defaults, 'w:rPrDefault') ?? NOTHING, context), paragraph: readParagraphProps(child(defaults, 'w:pPrDefault', 'w:pPr'), { ...context, below: NO_SPACES }) } : WORD_DEFAULTS,
+    // Where a file leaves out one of the two Word has its own; what an empty one leaves out is as the standard has it (asked with 13 files).
+    defaults: {
+      character: text ? childProps(text, context) : WORD_DEFAULTS.character,
+      paragraph: paragraphs ? readParagraphProps(child(paragraphs, 'w:pPr'), { ...context, below: NO_SPACES }) : WORD_DEFAULTS.paragraph,
+    },
     ...(latent && { latentStyles: keepRaw(latent, context) }),
   };
 }
-const NOTHING = xml('w:rPrDefault');
-
 export function writeStyles({ styles, defaults, settings }: WordDocument, context: WriteContext): XmlElement {
   return xml('w:styles', null,
     xml('w:docDefaults', null,
