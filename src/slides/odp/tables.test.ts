@@ -2,7 +2,7 @@
 import { expect, test } from 'vitest';
 import type { DrawingTable, DrawingTableStyle } from '../../core/drawing/model.ts';
 import { cellLook, cellText } from '../../core/drawing/paint/table.ts';
-import { richText } from '../../core/text/text.ts';
+import { isParagraph, richText } from '../../core/text/text.ts';
 import { createPresentation } from '../create.ts';
 import type { Presentation } from '../model.ts';
 import { fodp, odp } from './index.ts';
@@ -75,4 +75,14 @@ test('and a file of PowerPoint, which has nothing else, is read by that', async 
   const cells = '<style:style style:name="c" style:family="table-cell"><style:table-cell-properties fo:background-color="#ffc000" fo:border-left="2pt solid #ff0000" style:vertical-align="middle" fo:padding-top="0in" fo:padding-bottom="0.05in" fo:padding-left="0.1in" fo:padding-right="0.1in"/></style:style>';
   const file = new TextDecoder().decode(fileWith('table:template-name="T"')).replace('</office:styles>', `${cells}</office:styles>`).replace('<table:table-cell>', '<table:table-cell table:style-name="c">');
   expect(tableIn(await fodp.read!(new TextEncoder().encode(file))).rows[0]!.cells[0]).toMatchObject({ fill: { type: 'solid', color: { rgb: 'FFC000' } }, borders: { left: { width: 2 } }, body: { anchor: 'center', insetTop: 0 } });
+});
+
+test('lines in cells are as high as the program that made the table has them, which their style says', async () => {
+  const heightIn = (presentation: Presentation): unknown => tableIn(presentation).rows[0]!.cells[0]!.text?.blocks.find(isParagraph)?.props.lineHeight;
+  const again = async (presentation: Presentation): Promise<Presentation> => odp.read!(await odp.write!(presentation));
+  const table: DrawingTable = { columns: [{ id: 'a', width: 200 }], rows: [{ id: 'r', height: 40, cells: [{ text: richText('A') }] }] }, start = createPresentation();
+  const office: Presentation = { ...start, slides: [{ ...start.slides[0]!, shapes: [{ type: 'table', id: '1', frame: { x: 50, y: 50, width: 200, height: 40 }, table }] }] };
+  expect(heightIn(await again(office))).toBeUndefined(); // as in PowerPoint, which is what holds if nothing is said
+  const other = await fodp.read!(fileWith(''));
+  expect(heightIn(await again(other))).toBe(heightIn(other)); // for which that is the other way
 });

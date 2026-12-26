@@ -56,8 +56,10 @@ export function digitOf(fonts: Fonts, given: Font): Digit {
   return { pixels: whole, points: ((asked(PAPER_DIGITS, font) ?? digitOnPaper(fonts, font)) * DOT) / whole || PIXEL };
 }
 
-// The font that Excel takes for one: its own by another name, and Arial for what Windows does not have.
-const NAMES = new Map([...[SCREEN_LINES, PAPER_LINES].flatMap(Object.keys).map((name) => [name, name] as const), ...Object.entries(SAME_FONTS)].map(([name, family]) => [name.toLowerCase(), family]));
+// The font that Excel takes for one: its own by another name, and Arial for what Windows does not have. The tables leave out those whose
+// lines are as their outlines say. `knows` does not count what has the same widths, as Carlito and Caladea have.
+const AS_DRAWN = ['Calibri', 'Calibri Light', 'Cambria'];
+const NAMES = new Map([...[...[SCREEN_LINES, PAPER_LINES].flatMap(Object.keys), ...AS_DRAWN].map((name) => [name, name] as const), ...Object.entries(SAME_FONTS)].map(([name, family]) => [name.toLowerCase(), family]));
 const onWindows = (fonts: Fonts, font: Font): Font => {
   const family = NAMES.get(font.family.toLowerCase()) ?? (fonts.knows?.(font) === false ? 'Arial' : font.family);
   return family === font.family ? font : { ...font, family };

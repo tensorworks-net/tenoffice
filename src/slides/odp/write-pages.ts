@@ -91,7 +91,7 @@ export class PageWriter {
     this.#ink = inkOver(fillOfBackground(backgroundOf(sheet), theme), out.rgb.bind(out)) ?? 'tx1';
     this.target = {
       out, book, theme, idOf: (id) => ids?.get(id), drawing: (id) => this.#drawings.get(id), anchorOf: nameOf, tableStyle: (id) => entryOf(presentation.tableStyles, id), templateOf: (table) => this.#templateOf(table), text: (text, target, owner) => this.#text(text, target, owner),
-      lineHeight: (shape) => this.#lineHeight(shape), textSize: (shape) => cascadeCharacter(this.#stylesOf(shape, {}), 0).size, ...(diagram && { diagram }), ...(playedAs && { playedAs }),
+      lineHeight: (drawing, cell) => this.#lineHeight(drawing, cell), textSize: (shape) => cascadeCharacter(this.#stylesOf(shape, {}), 0).size, ...(diagram && { diagram }), ...(playedAs && { playedAs }),
     };
   }
 
@@ -140,10 +140,10 @@ export class PageWriter {
   #parent(drawing: Shape): NamedStyle {
     return this.#parents.get(drawing.id) ?? this.#shared.standard;
   }
-  // How high lines are, if that style does not say it.
-  #lineHeight(shape: Shape): ParagraphProps['lineHeight'] {
-    const { lineHeight } = cascadeParagraph(this.#stylesOf(shape, {}), 0, {});
-    return lineHeight === this.#parent(shape).said(0).paragraph.lineHeight ? undefined : lineHeight;
+  // How high lines are, if that style does not say it. Those of cells have none.
+  #lineHeight(drawing: TextOwner['drawing'], cell?: TextOwner['cell']): ParagraphProps['lineHeight'] {
+    const { lineHeight } = cascadeParagraph(this.#stylesOf(drawing, {}, cell), 0, {});
+    return drawing.type === 'shape' && lineHeight === this.#parent(drawing).said(0).paragraph.lineHeight ? undefined : lineHeight;
   }
   #stylesOf(drawing: TextOwner['drawing'], defaults: CharacterProps, cell?: TextOwner['cell']): readonly (ListStyle | undefined)[] {
     return [this.#shared.texts.base, ...stylesOf(drawing, this.#sheet, defaults, cell)];

@@ -152,6 +152,9 @@ export function writeDrawingTable(frame: TableFrame, target: OdfTarget): XmlElem
     writeBorders(linesOf(cell.borders), lines, out.rgb.bind(out));
     // The room inside is that of the graphic properties.
     for (const name of Object.keys(lines)) if (name.startsWith('fo:padding')) delete lines[name];
+    // How high lines are is up to the cell, as it is to a shape.
+    const lineHeight = cell.text?.blocks.find(isParagraph)?.props.lineHeight ?? target.lineHeight?.(frame, { row, column });
+    if (lineHeight === 'size') lines['style:font-independent-line-spacing'] = 'true';
     const style = book.style('table-cell', [
       xml('style:table-cell-properties', seen), some(xml('loext:graphic-properties', attributes, children)), some(xml('style:paragraph-properties', { ...lines, ...direction })),
     ]);

@@ -69,6 +69,8 @@ test('names of fonts are what Windows takes for them', () => {
   expect([dots('Helv', 10), dots('MS Sans Serif', 8), dots('Courier', 10), dots('돋움', 11)]).toEqual([44, 35, 48, 54]);
   const strange: Fonts = { ...calibri, knows: ({ family }) => family !== 'Nobody Has This' };
   expect(lineSize(strange, { family: 'Nobody Has This', size: 12 }).height).toBe(15); // as Arial
+  const standIn: Fonts = { ...calibri, knows: () => false };  // Carlito where there is no Calibri
+  expect([11, 12].map((size) => digitOf(standIn, { family: 'Calibri', size }).pixels)).toEqual([7, 8]);
 });
 
 test('a row on paper is as high as Excel prints it in that default font', () => { // in dots
