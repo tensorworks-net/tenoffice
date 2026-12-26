@@ -414,7 +414,7 @@ class Flow {
   // it. That is less also by a space below that is not there, as between paragraphs of the same style (word-rules2.docx Q1).
   #gap(format: ParagraphFormat, line: () => Line): number {
     const { above, spaceAbove, spaceTaken = 0, context } = this.#room, { paragraph: before, lines = 0, gone = 0 } = this.#above;
-    if (!this.#started && !above) return !context.olderSpacing.noneAtStart && (spaceAbove || (format.props.pageBreakBefore && context.spacesAfterBreaks)) && !format.automaticBefore
+    if (!this.#started && !above) return !context.olderSpacing.noneAtStart && ((spaceAbove && !format.automaticBefore) || (format.props.pageBreakBefore && context.spacesAfterBreaks))
       ? Math.max(format.before - spaceTaken, 0) : 0;
     if (!before) return this.#together(format.before);
     const alike = before.style === format.style, list = format.props.list?.id, items = list !== undefined && before.props.list?.id === list;

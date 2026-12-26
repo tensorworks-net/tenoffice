@@ -52,7 +52,9 @@ interface Remembered {
   readonly format: BlockFormat;
 }
 
-const HTML_SPACE = 14, FIXED_HTML_SPACE = 5; // what "automatic" space above and below is
+// What "automatic" space above and below is. Without HTML's rules Word goes by the number beside it, which is always 5 in what it writes,
+// and that is space as any other: it does not vanish anywhere (asked of Word 2021 in cells, lists and at the top of pages).
+const HTML_SPACE = 14, FIXED_HTML_SPACE = 5;
 const REMEMBERED = 4;
 const EMPTY: BlockFormat = Object.freeze({ kind: 'empty' });
 
@@ -203,7 +205,7 @@ export class Formatter {
       return result;
     };
     const { floats, notes, clears } = contentsOf(group, (own) => !own.hidden && isShown(own, options.markup));
-    const html = document.settings.compatibility.doNotUseHTMLParagraphAutoSpacing === true ? FIXED_HTML_SPACE : HTML_SPACE;
+    const isFixed = document.settings.compatibility.doNotUseHTMLParagraphAutoSpacing === true, html = isFixed ? FIXED_HTML_SPACE : HTML_SPACE;
     const shading = shadingColor(props.shading, sheet.colors), borders = bordersOf(props, document.settings.olderSpacing?.emptySides);
     // What is placed on the page has no place without pages: converted files have every line in such a frame.
     const vertical = ownTurn && verticalOf(props.frameDirection), frame = !framed || (pageless && !framed.dropCap && !followsText(framed.y)) ? undefined
@@ -213,7 +215,7 @@ export class Formatter {
     return {
       kind: 'paragraph', block: group[0]!, props, text, dynamic: () => depends !== 'nothing', style: resolved.style ?? '', floats, notes, clears,
       before: isSame(beside?.before) ? 0 : spaceOf(props.spaceBefore, html, pitch), after: isSame(beside?.after) ? 0 : spaceOf(props.spaceAfter, html, pitch),
-      ...(props.spaceBefore === 'auto' && { automaticBefore: true }), ...(props.spaceAfter === 'auto' && { automaticAfter: true }),
+      ...(!isFixed && props.spaceBefore === 'auto' && { automaticBefore: true }), ...(!isFixed && props.spaceAfter === 'auto' && { automaticAfter: true }),
       ...(shading && { shading: solid(shading) }), ...(borders && { borders }), ...(frame && { frame }), ...(turn && { turn }),
       ...(marksChanges && group.some(hasChanges) && { changed: true }),
     };

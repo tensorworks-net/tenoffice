@@ -39,6 +39,14 @@ test('tables have space above and below them if they say so, which goes together
   expect(topsWith({ doNotUseHTMLParagraphAutoSpacing: true })).toEqual([0, 23, 41]);
 });
 
+test('automatic space vanishes at the edges of cells and pages, but not where it is no more than a number', () => { // asked of Word 2021
+  const auto = { spaceBefore: 'auto', spaceAfter: 'auto' } as const;
+  const tops = (compatibilityMode: string, isFixed = false): (string | undefined)[][] => places([table([50, 50], [[[paragraph('a', auto)], 'b']]), paragraph('c', { ...auto, pageBreakBefore: true })],
+    { section: { height: 100 }, settings: { compatibility: { compatibilityMode, ...(isFixed && { doNotUseHTMLParagraphAutoSpacing: true }) } } });
+  expect([tops('15'), tops('14')]).toEqual([[['10,10 a', '60,10 b'], ['10,10 c']], [['10,10 a', '60,10 b'], ['10,24 c']]]);
+  expect(tops('14', true)).toEqual([['10,15 a', '60,10 b'], ['10,15 c']]);
+});
+
 test('cell margins keep the text off the edge of the cell', () => {
   expect(places([table([50, 50], [['a', 'b']], { cellMargins: { start: 6, end: 6, top: 2, bottom: 3 } }),
     end])).toEqual([['16,12 a', '66,12 b', '10,25 end']]);

@@ -25,6 +25,7 @@ ECMA-376 part 1 §17, as Word does it according to [MS-OI29500], and where those
 ## Paragraphs (§17.3.1)
 
 - [x] Space above and below: the larger of the two between paragraphs, both of them with `doNotUseHTMLParagraphAutoSpacing`; automatic (none between items of a list); in lines; contextual
+- [x] Automatic space vanishes at the edges of cells and at the top of pages, but up to mode 14 not after `pageBreakBefore`. With `doNotUseHTMLParagraphAutoSpacing` it is 5 points everywhere, in lists as well (0794-doc.doc). Word goes by the number beside it then, which we do not keep; it writes 5 itself
 - [x] Space above is dropped at the top of a page, since Word 2013 also after a break; it counts at the start of a section, less the space below the text before it. In older documents it counts after a break too (word-rules.docx P2a, P2b)
 - [ ] `pageBreakBefore` with a space above of 72 points: Word leaves 62 of it, ours nothing (word-probes.docx U7a, U7c, pages 123 and 127)
 - [ ] A line of nothing but large blanks and a page break stays on a full page in Word; ours takes it to a page of its own (word-probes.docx U8a7, page 135)
