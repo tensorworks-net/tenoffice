@@ -294,7 +294,7 @@ class Compiler {
   // ---- operators ----
 
   #unary(operator: '-' | '+' | '@', operand: Node, array: boolean): Run {
-    if (operator === '+') return this.compile(operand, array);
+    if (operator === '+') return array ? this.value(operand, array) : this.compile(operand, array); // N(+A1:A3) is for all of them
     if (operator === '@') {
       this.crosses(operand);
       const run = this.compile(operand, true); // the first of all values, unless they are in a range
@@ -419,7 +419,10 @@ class Compiler {
       if (place && arg.type === 'area') return this.#area(arg, false);
       const run = takes === 'value' ? this.value(arg, array) : this.compile(arg, array || takes === 'array');
       if (reaches) places[i] = this.precedents.slice(count);
-      return !array && takes === 'value' && ONCE.has(name) ? firstValue(run) : run;
+      if (takes !== 'value' || !ONCE.has(name) || isForAll(arg)) return run;
+      if (i === 2 && arg.type === 'array' && name !== 'INDEX') return array ? run : firstValue(run); // SUMPRODUCT(VLOOKUP(1,A1:C9,{2,3}))
+      const first = firstValue(run);
+      return (at: At) => (at.array ? run : first)(at);
     });
     if (reaches) {
       this.named = this.loose = true;
@@ -427,7 +430,9 @@ class Compiler {
       this.precedents.push((sheet, row, column) => reaches(places.map((list) => list.flatMap((locate) => locate(sheet, row, column) ?? [])), workbook)
         .flatMap((area) => (contains(area, sheet, row, column) ? around(area, row, column) : [area])));
     }
-    return caller(definition, params, args);
+    const run = caller(definition, params, args);
+    if (array && CELL_BY_CELL.has(name)) return (at) => run(at.array ? at : { ...at, array: true });
+    return !array && FIRST.has(name) ? firstValue(run) : run;
   }
 
   #apply(callee: Run, argNodes: readonly Node[], array: boolean): Run {
@@ -499,8 +504,17 @@ function lookUp(scope: Scope | undefined, name: string): Result {
 }
 
 const firstValue = (run: Run): Run => (at) => { const result = run(at); return result instanceof Matrix ? result.at(0, 0) : result; };
+const nameOf = (node: Node): string | undefined => (node.type === 'parentheses' ? nameOf(node.inner) : node.type === 'call' ? node.name?.toUpperCase() : undefined);
 // In a formula that is not for arrays, IF goes one way where a single value is wanted, whatever its condition gives:
 // SUM(IF(FREQUENCY(…)>0,1)) counts them all, SUM(IF(FREQUENCY(…)>0,1)*2) the first. Everything else is done for each value.
-const isIf = (node: Node): boolean => (node.type === 'parentheses' ? isIf(node.inner) : node.type === 'call' && node.name?.toUpperCase() === 'IF');
-const ONCE = new Set(['VLOOKUP', 'HLOOKUP']); // the only ones that are not called for each value either: SUM(VLOOKUP(…,{2,3}))
+const isIf = (node: Node): boolean => {
+  const name = nameOf(node);
+  return name === 'IF' || name === 'CHOOSE';
+};
+// Nor are these called for each value there: SUM(VLOOKUP(…,{2,3})). They are with INDEX(…,N(IF(1,{2,3}))), as people know.
+const ONCE = new Set(['VLOOKUP', 'HLOOKUP', 'INDEX', 'XLOOKUP']);
+const isForAll = (node: Node): boolean =>
+  (node.type === 'parentheses' ? isForAll(node.inner) : node.type === 'call' && /^[NT]$/i.test(node.name ?? '') && node.args.length === 1 && nameOf(node.args[0]!) === 'IF');
+const FIRST = new Set(['ROW', 'COLUMN', 'IFERROR', 'IFNA']); // and of these only what takes arrays gets more than the first: SUM(ROW(A1:A3))
+const CELL_BY_CELL = new Set(['ISBLANK', 'ISFORMULA', 'FORMULATEXT', 'TYPE']); // of all cells inside of SUMPRODUCT
 const BRANCHES = new Set(['IF', 'IFS', 'IFERROR', 'IFNA', 'CHOOSE', 'SWITCH']); // they give a range as it is

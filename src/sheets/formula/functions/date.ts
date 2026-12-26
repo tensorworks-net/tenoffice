@@ -2,7 +2,7 @@
 import type { CellError } from '../../model.ts';
 import { daysInMonth, fromSerial, isLeap, LAST_DATE, now, timeOf, toSerial, weekday } from '../dates.ts';
 import { isDateFormat, readNumber } from '../input.ts';
-import { any, type At, dereference, eachValue, type Functions, fnAt, integer, logical, number, omittable, optional, raw, text, toolPak } from '../signature.ts';
+import { any, type At, dereference, eachValue, type Functions, fnAt, integer, logical, number, omittable, optional, type Param, raw, text, toolPak } from '../signature.ts';
 import { toNumber } from '../coerce.ts';
 import { isError, Matrix, NA, NUM, type Result, VALUE, type Value } from '../values.ts';
 import { days360, isBasis, yearFraction } from './daycount.ts';
@@ -163,6 +163,8 @@ function easter(year: number): readonly [month: number, day: number] {
 
 const fraction = (value: number): number => value - Math.floor(value);
 
+const daysOff: Param<Value> = { ...any, refusesRanges: false }; // the only one of theirs that is gone through in a range
+
 export const functions: Functions = {
   DATE: fnAt([integer, integer, integer], (at, year, month, day) => date(year, month, day, at.book.date1904)),
   TIME: fnAt([integer, integer, integer], (_, hours, minutes, seconds) => {
@@ -229,9 +231,9 @@ export const functions: Functions = {
       (!isBasis(basis) || from < 0 || to < 0 ? NUM : yearFraction(Math.floor(from), Math.floor(to), basis, at.book.date1904))),
     WEEKNUM: fnAt([number, optional(integer)], (at, serial, type = 1) => weekNumber(serial, type, at.book.date1904)),
     NETWORKDAYS: fnAt([number, number, omittable(raw), optional(raw)], (at, from, to, off, week) => workdaysBetween(at, from, to, pattern(week, at), off)),
-    'NETWORKDAYS.INTL': fnAt([number, number, omittable(any), omittable(raw)], (at, from, to, free = 1, off) => workdaysBetween(at, from, to, free, off)),
+    'NETWORKDAYS.INTL': fnAt([number, number, omittable(daysOff), omittable(raw)], (at, from, to, free = 1, off) => workdaysBetween(at, from, to, free, off)),
     WORKDAY: fnAt([number, number, omittable(raw)], (at, from, count, off) => workdayAfter(at, from, Math.floor(count), 1, off)),
-    'WORKDAY.INTL': fnAt([number, number, omittable(any), omittable(raw)], (at, from, count, free = 1, off) => (Math.floor(count) === 0 && from >= 0 ? Math.floor(from) : workdayAfter(at, from, Math.floor(count), free, off))),
+    'WORKDAY.INTL': fnAt([number, number, omittable(daysOff), omittable(raw)], (at, from, count, free = 1, off) => (Math.floor(count) === 0 && from >= 0 ? Math.floor(from) : workdayAfter(at, from, Math.floor(count), free, off))),
   }),
 };
 

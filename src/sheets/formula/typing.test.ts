@@ -58,14 +58,16 @@ test('finds the places in a formula, with one color for each', async () => {
 });
 
 test('knows which formulas have to spill', async () => {
-  const { calculation } = await Bench.of([sheetOf('One', { A1: '=SUM(1)', A2: '=SORT(B1:B2)', A3: '=IF(1,2)', A4: '=SUMPRODUCT(1)', A5: '=INDEX(B1:B2,1)', A6: '=ABS(1)' })], {
+  const { calculation } = await Bench.of([sheetOf('One', { A1: '=SUM(1)', A2: '=SORT(B1:B2)', A3: '=IF(1,2)', A4: '=SUMPRODUCT(1)', A5: '=INDEX(B1:B2,1)', A6: '=ABS(1)', A7: '=N(1)' })], {
     names: [{ name: 'List', formula: 'One!$A$1:$A$9' }, { name: 'Rate', formula: 'One!$A$1' }],
   });
   const several = (formula: string) => isForSeveral(formula, 0, calculation);
-  for (const formula of ['A1+1', 'SUM(A1:A9)', 'SUM(List)', 'Rate*2', 'SUMPRODUCT(A1:A9*2)', 'IF(A1>1,SUM(A1:A9),2)', '@A1:A9', 'SUM({1,2}+0', 'LET(x,A1:A9,SUM(x))']) {
+  for (const formula of ['A1+1', 'SUM(A1:A9)', 'SUM(List)', 'Rate*2', 'SUMPRODUCT(A1:A9,B1:B9)', 'IF(A1>1,SUM(A1:A9),2)', 'INDEX(A1:A9,2)', 'SUMPRODUCT(ROW(A1:A9))', 'SUM(IF({1,2},1))', 'XLOOKUP(1,A1:A9,B1:B9)',
+    'OFFSET(A1,1,0)', '@A1:A9', 'SUM({1,2}+0', 'LET(x,A1:A9,SUM(x))']) {
     expect([formula, several(formula)]).toEqual([formula, false]);
   }
-  for (const formula of ['A1:A9', 'A1:A9*2', 'SUM(A1:A9*2)', 'List', 'ABS(A1:A9)', 'SORT(A1:A9)', 'IF(A1:A9>1,1,2)', 'IF(A1>1,A1:A9)', 'A1#', 'INDEX(A1:A9,2)', '{1,2}', 'LET(x,A1:A9,x)']) {
+  for (const formula of ['A1:A9', 'A1:A9*2', 'SUM(A1:A9*2)', 'List', 'ABS(A1:A9)', 'SORT(A1:A9)', 'IF(A1:A9>1,1,2)', 'IF(A1>1,A1:A9)', 'A1#', 'INDEX(A1:A9,B1)', 'SUMPRODUCT(A1:A9*2)', 'SUM(ROW(A1:A9))', 'SUM(IFERROR(1,A1:A9))', 'SUM(N({1,2}))',
+    'SUM(TRANSPOSE(A1:A9))', 'XLOOKUP(1,A1:A9,B1:C9)', 'SWITCH(A1,1,2)', '{1,2}', 'LET(x,A1:A9,x)']) {
     expect([formula, several(formula)]).toEqual([formula, true]);
   }
 });

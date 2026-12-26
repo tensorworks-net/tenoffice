@@ -6,7 +6,8 @@ import { LONGEST_NUMBER, toNumber, toText } from '../coerce.ts';
 import { readNumber } from '../input.ts';
 import { roundTo } from '../shown.ts';
 import {
-  any, type At, eachValue, type Functions, fn, fnAt, integer, logical, matrix, noLogical, number, omittable, optional, range, raw, scalar, text, toMatrix, variadic, variadicAt,
+  any, type At, eachValue, firstCell, type Functions, fn, fnAt, integer, logical, matrix, noLogical, number, omittable, optional, range, raw, scalar, text, toMatrix,
+  variadic, variadicAt,
 } from '../signature.ts';
 import { CALC, isError, Matrix, NA, Reference, type Result, VALUE, type Value } from '../values.ts';
 import { wildcards } from './criteria.ts';
@@ -247,11 +248,7 @@ export const functions: Functions = {
   CLEAN: fn([text], (source) => source.replace(/[\0-\x1f]/g, '')),
   REPT: fn([text, integer], (source, count) => (count < 0 || source.length * count > LONGEST ? VALUE : source.repeat(count))),
   EXACT: fn([text, text], (a, b) => a === b),
-  T: fnAt([raw], (at, result) => {
-    const value = result instanceof Reference ? at.book.read(result.areas[0]!.sheet, result.areas[0]!.top, result.areas[0]!.left) : toMatrix(result, at);
-    const one = value instanceof Matrix ? value.at(0, 0) : value;
-    return typeof one === 'string' || isError(one) ? one : '';
-  }),
+  T: fn([firstCell(any)], (value) => (typeof value === 'string' || isError(value) ? value : '')),
   CHAR: fn([integer], (value) => (value < 1 || value > 255 ? VALUE : windows1252.decode(Uint8Array.of(value)))),
   CODE: fn([text], code),
   UNICHAR: fn([integer], (value) => (value < 1 || value > 0x10ffff ? VALUE : (value >= 0xd800 && value < 0xe000) || value === 0xfffe || value === 0xffff ? NA : String.fromCodePoint(value))),

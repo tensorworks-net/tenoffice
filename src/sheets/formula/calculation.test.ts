@@ -368,6 +368,20 @@ test('in a formula that is not for arrays, all values of an array count, but IF 
   expect(bench.range('B1', 'B10')).toEqual([[2], [2], [3], [12], [3], [6], [3], [7], [4], [7]]);
 });
 
+test('what gives several values in a formula that is for arrays, and what only the first in one that is not', async () => {
+  // [formula, in one that is for arrays, in one that is not], as Excel 2021 has them
+  const cases: [string, unknown, unknown][] = [
+    ['SUM(XLOOKUP(A1:A3,A1:A3,B1:B3))', 60, '#VALUE!'], ['SUM(XLOOKUP({1,3},A1:A3,B1:B3))', 40, 10], ['SUM(INDEX(B1:B3,{1,3}))', 40, 10],
+    ['SUM(INDEX(B1:B3,N(IF(1,{1,3}))))', 40, 40], ['SUMPRODUCT(VLOOKUP(2,A1:B3,{1,2}))', 22, 22], ['SUM(VLOOKUP(2,A1:B3,{1,2}))', 22, 2],
+    ['SUMPRODUCT(N(A1:A3>1))', 2, 2], ['SUM(N({1,2}))', 3, 3], ['SUM(ROW(A1:A3))', 6, 1], ['SUMPRODUCT(ROW(A1:A3))', 6, 6], ['SUM(LARGE(B1:B3,ROW(A1:A2)))', 50, 30],
+    ['SUM(IFERROR({1,2},9))', 3, 1], ['SUM(CHOOSE({1,2},1,3)*1)', 4, 1], ['SUMPRODUCT(--ISBLANK(C1:C3))', 3, 3], ['SUM(OFFSET(B1,{0,1},0))', 30, 10],
+    ['SUBTOTAL(9,OFFSET(B1,{0,1},0))', 10, 10], ['TYPE(A1:A3)', 64, 16], ['SWITCH(2,A1:A3,"y","n")', 'n', '#VALUE!'], ['SUMPRODUCT("a")', 0, 0],
+  ];
+  const cells = Object.fromEntries(cases.flatMap(([formula], i) => [[`E${i * 3 + 10}`, { formula, dynamic: true }], [`G${i * 3 + 10}`, { formula }]]));
+  const bench = await Bench.of({ Sheet1: { A1: 1, A2: 2, A3: 3, B1: 10, B2: 20, B3: 30, ...cells } });
+  expect(cases.map(([formula], i) => [formula, ...bench.range(`E${i * 3 + 10}`, `G${i * 3 + 10}`)[0]!.filter((_, column) => column !== 1)])).toEqual(cases);
+});
+
 test('what is not known of another workbook is empty, or #REF! if that was not found', async () => {
   const bench = await Bench.of({ Sheet1: { A1: '=[1]There!A1', A2: '=[1]There!A2', B1: '=[1]Gone!A1', B2: '=[1]Gone!A2', B3: '=SUM([1]Gone!A1:A2)', B4: '=SUM([1]Gone!A1:A1)' } }, {
     externals: [{ target: 'other.xlsx', sheets: [{ name: 'There', cells: { A1: 5 } }, { name: 'Gone', cells: { A1: 6 }, lost: true }] }],

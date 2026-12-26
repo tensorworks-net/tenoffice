@@ -1,18 +1,29 @@
 // Whether a formula that someone types has to be one that spills (`dynamic` in a cell). Excel makes it one if any part of
 // it may have several values where older versions took one of them, and leaves the others alone: SUM(A1:A9) and A1+1 are
-// saved as they have always been, SUM(A1:A9*2) and SORT(A1:A9) are not.
-import { chain, joinsPlaces, type Node } from './ast.ts';
+// saved as they have always been, SUM(A1:A9*2) and SORT(A1:A9) are not. What is here was measured with 10,000 formulas.
+import { entryOf } from '../../core/entries.ts';
+import { type CallNode, chain, joinsPlaces, type Node } from './ast.ts';
 import { sameText } from './coerce.ts';
 import type { Context } from './compile.ts';
 import { tryParse } from './parse.ts';
-import { paramAt } from './signature.ts';
+import { type Param, paramAt } from './signature.ts';
 
-// These may give arrays or ranges, whatever they are given.
+// What a part of a formula may give. 'rows' are the numbers of ROW and COLUMN: only what takes arrays gets all of them.
+type Kind = 'one' | 'range' | 'array' | 'rows';
+const KINDS: readonly Kind[] = ['one', 'range', 'array', 'rows'];
+const most = (kinds: readonly Kind[]): Kind => KINDS[Math.max(0, ...kinds.map((kind) => KINDS.indexOf(kind)))]!;
+
+// These may give ranges or arrays, whatever they are given.
+const RANGES = new Set(['ANCHORARRAY', 'INDIRECT', 'TRIMRANGE']);
 const ARRAYS = new Set((
-  'ANCHORARRAY BYCOL BYROW CHOOSECOLS CHOOSEROWS DROP EXPAND FILTER FREQUENCY GROUPBY GROWTH HSTACK INDEX INDIRECT LINEST LOGEST MAKEARRAY MAP MINVERSE MMULT '
-  + 'MODE.MULT MUNIT OFFSET PIVOTBY RANDARRAY REDUCE REGEXEXTRACT SCAN SEQUENCE SORT SORTBY TAKE TEXTSPLIT TOCOL TOROW TRANSPOSE TREND TRIMRANGE UNIQUE VSTACK '
-  + 'WRAPCOLS WRAPROWS XLOOKUP'
+  'BYCOL BYROW CHOOSECOLS CHOOSEROWS DROP EXPAND FILTER FREQUENCY GROUPBY GROWTH HSTACK IFS LINEST LOGEST MAKEARRAY MAP MINVERSE MMULT MODE.MULT MUNIT PIVOTBY '
+  + 'RANDARRAY REDUCE REGEXEXTRACT SCAN SEQUENCE SORT SORTBY SWITCH TAKE TEXTSPLIT TOCOL TOROW TRANSPOSE TREND UNIQUE VSTACK WRAPCOLS WRAPROWS'
 ).split(' '));
+// These take a range as it is, and still look at one cell of it.
+const LOOK_AT_ONE: Readonly<Record<string, readonly Kind[]>> = {
+  N: ['array', 'rows'], T: ['array', 'rows'], TYPE: ['range'], ISBLANK: ['range', 'array', 'rows'], ISFORMULA: ['range'], FORMULATEXT: ['range'],
+  TRANSPOSE: ['range'], GETPIVOTDATA: ['array'],
+};
 
 // `context` is a `Calculation`. For functions that it has not loaded yet the answer may be wrong.
 export function isForSeveral(formula: string, sheet: number, context: Context): boolean {
@@ -20,81 +31,111 @@ export function isForSeveral(formula: string, sheet: number, context: Context): 
   return node !== undefined && looksAtSeveral(node, sheet, context);
 }
 
+const inner = (node: Node | undefined): Node | undefined =>
+  (node?.type === 'parentheses' ? inner(node.inner) : node?.type === 'unary' && node.operator === '+' ? inner(node.operand) : node);
+// An argument of INDEX that says one row or column: a number, or what MATCH finds.
+function isOnePlace(node: Node | undefined): boolean {
+  const said = inner(node);
+  return (said?.type === 'number' && said.value !== 0 && Number.isInteger(said.value)) || (said?.type === 'call' && said.name?.toUpperCase() === 'MATCH');
+}
+// A row or a column of cells.
+function isLine(node: Node | undefined): boolean {
+  const said = inner(node);
+  return said?.type === 'area' && said.to !== undefined && (said.from.column === said.to.column || said.from.row === said.to.row);
+}
+const isOne = (node: Node | undefined): boolean => {
+  const said = inner(node);
+  return said?.type === 'number' && said.value === 1;
+};
+
 function looksAtSeveral(node: Node, sheet: number, context: Context): boolean {
   const names: Node[] = [];                // being looked at, for those that mean themselves
   let needed = false;
 
-  // Whether something may have several values.
-  const several = (part: Node, locals: ReadonlyMap<string, boolean>): boolean => {
-    const one = (inner: Node): boolean => {
-      if (several(inner, locals)) needed = true;
-      return false;
+  const kindOf = (part: Node, locals: ReadonlyMap<string, Kind>): Kind => {
+    const one = (inner: Node): Kind => {
+      if (kindOf(inner, locals) !== 'one') needed = true;
+      return 'one';
     };
     switch (part.type) {
-      case 'area': return part.to !== undefined || part.sheet?.last !== undefined;
-      case 'table': return !part.parts.includes('#This Row') || part.to !== undefined || part.from === undefined;
-      case 'array': return part.rows.length > 1 || part.rows[0]!.length > 1;
-      case 'parentheses': return several(part.inner, locals);
-      case 'postfix': return part.operator === '#' || one(part.operand);
+      case 'area': return part.to !== undefined || part.sheet?.last !== undefined ? 'range' : 'one';
+      case 'table': return !part.parts.includes('#This Row') || part.to !== undefined || part.from === undefined ? 'range' : 'one';
+      case 'array': return 'array';
+      case 'parentheses': return kindOf(part.inner, locals);
+      case 'postfix': return part.operator === '#' ? 'range' : one(part.operand);
       case 'unary':
-        if (part.operator === '+') return several(part.operand, locals);
-        if (part.operator === '-') return one(part.operand);
-        several(part.operand, locals);
-        return false;
+        if (part.operator !== '@') return one(part.operand);
+        kindOf(part.operand, locals);
+        return 'one';
       case 'binary': {
-        if (joinsPlaces(part.operator)) return true;
+        if (joinsPlaces(part.operator)) return 'range';
         const { first, operations } = chain(part, ({ operator }) => !joinsPlaces(operator));
         one(first);
         for (const { right } of operations) one(right);
-        return false;
+        return 'one';
       }
       case 'name': {
         const local = locals.get(part.name.toLowerCase());
         if (local !== undefined && !part.sheet) return local;
         const found = context.directory.findName(part.name, sheet, part.sheet);
-        if (!found) return context.directory.findTable(part.name) !== undefined;
-        if (names.includes(found.node)) return false;
+        if (!found) return context.directory.findTable(part.name) !== undefined ? 'range' : 'one';
+        if (names.includes(found.node)) return 'one';
         names.push(found.node);
-        const before = needed, result = several(found.node, new Map());
-        const isSeveral = result || needed; // it is always calculated with all values
+        const before = needed, kind = kindOf(found.node, new Map());
+        const isSeveral = needed && kind === 'one'; // it is always calculated with all values
         needed = before;
         names.pop();
-        return isSeveral;
+        return isSeveral ? 'array' : kind;
       }
       case 'call': return call(part, locals, one);
-      default: return false;
+      default: return 'one';
     }
   };
 
-  const call = (part: Node & { type: 'call' }, locals: ReadonlyMap<string, boolean>, one: (inner: Node) => boolean): boolean => {
-    const name = part.name?.toUpperCase() ?? '';
+  const call = (part: CallNode, locals: ReadonlyMap<string, Kind>, one: (inner: Node) => Kind): Kind => {
+    const name = part.name?.toUpperCase() ?? '', { args } = part;
     if (name === 'LET') {
       const inner = new Map(locals);
-      part.args.forEach((arg, i) => {
-        const value = part.args[i + 1];
-        if (i % 2 === 0 && value && arg.type === 'name') inner.set(arg.name.toLowerCase(), several(value, inner));
+      args.forEach((arg, i) => {
+        const value = args[i + 1];
+        if (i % 2 === 0 && value && arg.type === 'name') inner.set(arg.name.toLowerCase(), kindOf(value, inner));
       });
-      return part.args.length > 0 && several(part.args.at(-1)!, inner);
+      return args.length ? kindOf(args.at(-1)!, inner) : 'one';
     }
-    if (name === 'LAMBDA') return false;
-    if (name === 'SINGLE') return false;
+    if (name === 'LAMBDA' || name === 'SINGLE') return 'one';
     const definition = [...locals.keys()].some((local) => sameText(local, name)) ? undefined : context.findFunction(name);
     if (!definition) {
-      for (const arg of part.args) several(arg, locals);
-      return part.callee !== undefined || locals.has(name.toLowerCase()) || context.directory.findName(name, sheet) !== undefined; // a LAMBDA
+      for (const arg of args) kindOf(arg, locals);
+      needed ||= part.callee !== undefined;
+      return ARRAYS.has(name) || locals.has(name.toLowerCase()) || context.directory.findName(name, sheet) !== undefined ? 'array' : 'one'; // or a LAMBDA
     }
-    let result = ARRAYS.has(name);
-    part.args.forEach((arg, i) => {
-      const { takes } = paramAt(definition, i);
-      if (takes === 'value') one(arg);
-      else if (takes === 'array') {        // for these, older versions calculate with all values as well
-        const before = needed;
-        several(arg, locals);
-        needed = before;
-      } else if (several(arg, locals) && takes === 'lazy') result = true;
-    });
-    return result;
+    const kinds = args.map((arg) => kindOf(arg, locals)), params = args.map((_, i) => paramAt(definition, i));
+    if (kinds.some((kind, i) => asksForOne(name, params[i]!, kind, i))) needed = true;
+    switch (name) {
+      case 'ROW': case 'COLUMN': return kinds[0] === 'range' ? 'rows' : 'one';
+      case 'CELL': needed = true; return 'one';
+      case 'INDEX': {
+        const places = args.slice(1), isEnough = places.length > (kinds[0] === 'range' ? 0 : 1);
+        return kinds[0] === 'one' || (isEnough && places.every(isOnePlace)) ? 'one' : 'range';
+      }
+      case 'OFFSET': return [3, 4].every((i) => (i < args.length ? isOne(args[i]) : kinds[0] === 'one')) ? 'one' : 'range';
+      case 'XLOOKUP': return kinds[3] !== 'range' && (kinds[2] === 'one' || (isLine(args[1]) && isLine(args[2]))) ? 'one' : 'range';
+      case 'IF': case 'CHOOSE': return most(kinds.filter((kind, i) => i > 0 || kind === 'array'));
+      default: return RANGES.has(name) ? 'range' : ARRAYS.has(name) ? 'array' : most(kinds.filter((_, i) => params[i]!.takes === 'lazy'));
+    }
   };
 
-  return several(node, new Map()) || needed;
+  return kindOf(node, new Map()) !== 'one' || needed;
 }
+
+// Whether a function looks at one value of what an argument gives.
+function asksForOne(name: string, { takes, refusesRanges }: Param<unknown>, kind: Kind, at: number): boolean {
+  const looks = entryOf(LOOK_AT_ONE, name);
+  if (looks || kind === 'one' || takes === 'array') return looks?.includes(kind) ?? false;
+  if (takes === 'lazy') return name === 'IFERROR' || name === 'IFNA';
+  if (name === 'AGGREGATE' && at === 3) return kind !== 'range'; // LARGE and its like do so by themselves
+  if (takes === 'range') return kind === 'rows' && name !== 'ROW' && name !== 'COLUMN';
+  if (at === 0 && kind === 'array' && CHOOSING.has(name)) return false; // they go through all of an array by themselves
+  return !(kind === 'range' && refusesRanges);
+}
+const CHOOSING = new Set(['IF', 'CHOOSE', 'SWITCH']);

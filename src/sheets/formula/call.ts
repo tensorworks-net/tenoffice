@@ -7,7 +7,7 @@ import { CALC, isError, Lambda, Matrix, overlay, REF, Reference, type Result, ty
 export type Run = (at: At) => Result;
 
 // Several references where a function was called for each value of an array, as in SUBTOTAL(9,OFFSET(A1,ROW(1:9),0)).
-// Seen as a matrix it has the first value of each.
+// Seen as a matrix it has the first value of each, and that is what those add up that take numbers: SUM(OFFSET(A1,{0,1},0)).
 class References extends Matrix {
   readonly items: readonly Result[];
   constructor(rows: number, columns: number, items: readonly Result[], at: At) {
@@ -47,19 +47,22 @@ export function caller(definition: Definition, params: readonly Param<unknown>[]
       const param = params[i]!;
       if (param.takes === 'lazy') continue;
       const result = (results[i] = args[i]!(at));
-      if (result instanceof Matrix && (isForOne(param) || result instanceof References)) several = true;
+      if (result instanceof Matrix && (isForOne(param) || isForEach(result, param, at))) several = true;
     }
-    return several ? callForEach(params, results, call, at) : call(results, at);
+    return several ? callForEach(params, results, call, at, definition.places === true) : call(results, at);
   };
 }
 
+const isForEach = (result: Matrix, { whole, takes }: Param<unknown>, { array }: At): boolean => result instanceof References && !(whole && (array || takes === 'value'));
 const isForOne = ({ takes, whole, each }: Param<unknown>): boolean => each ?? (takes === 'value' && !whole);
 
 // Calls a function that takes one value for each value of the arrays it was given.
-function callForEach(params: readonly Param<unknown>[], results: readonly Result[], call: (results: readonly Result[], at: At) => Result, at: At): Result {
+function callForEach(
+  params: readonly Param<unknown>[], results: readonly Result[], call: (results: readonly Result[], at: At) => Result, at: At, places: boolean,
+): Result {
   const lifted = results.map((result, i) => {
-    if (!(result instanceof Matrix) || params[i]!.whole) return undefined;
-    return isForOne(params[i]!) || result instanceof References ? result : undefined;
+    if (!(result instanceof Matrix)) return undefined;
+    return isForOne(params[i]!) || isForEach(result, params[i]!, at) ? result : undefined;
   });
   const { rows, columns, height, width, items, rest } = overlay(lifted.filter((matrix) => matrix !== undefined), (row, column) => call(results.map((other, i) => {
     const matrix = lifted[i];
@@ -69,7 +72,7 @@ function callForEach(params: readonly Param<unknown>[], results: readonly Result
     }
     return matrix.spread(row, column);
   }), at));
-  if (height === rows && width === columns && items.some((item) => item instanceof Reference)) return new References(rows, columns, items, at);
+  if (places && height === rows && width === columns && items.some((item) => item instanceof Reference)) return new References(rows, columns, items, at);
   return new Matrix(rows, columns, items.map((item) => one(item, at)), height, width, one(rest, at));
 }
 

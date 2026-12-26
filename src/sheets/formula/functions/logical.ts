@@ -1,6 +1,7 @@
 // Logical functions, and those that choose which of their arguments to look at.
 import type { CellError } from '../../model.ts';
 import { compare, toLogical } from '../coerce.ts';
+import { crossing } from '../operators.ts';
 import { type At, eachValue, type Functions, fn, fnAt, integer, type Lazy, lazy, logical, optional, raw, toMatrix, values, variadicAt } from '../signature.ts';
 import { isError, Lambda, Matrix, NA, Reference, type Result, VALUE, type Value, zip } from '../values.ts';
 
@@ -39,10 +40,12 @@ function choose(at: At, selector: Matrix, branches: readonly (Lazy | undefined)[
     return typeof index === 'number' ? options[index] ?? (index < options.length ? 0 : VALUE) : index;
   });
 }
+// IF(TRUE,A1:A3) is that range, but IFERROR(NA(),A1:A3) only the cell beside the formula.
+const crossed = (result: Result, at: At): Result => (result instanceof Reference && !at.array ? crossing(result, at) : result);
 const given = (branch: Lazy): Result => branch() ?? null; // left out, it is like an empty cell: IF(TRUE,,1)&"a" is "a"
 
 const instead = (replace: (value: Value) => boolean) => fnAt([values, lazy], (at, value, other) => {
-  if (!(value instanceof Matrix)) return replace(value) ? given(other) : value;
+  if (!(value instanceof Matrix)) return replace(value) ? crossed(given(other), at) : value;
   if (!value.values.some(replace) && (value.isFull || !replace(value.rest))) return value;
   return zip([value, asMatrix(given(other) ?? 0, at)], ([one, two]) => (replace(one!) ? two! : one!));
 });
@@ -85,25 +88,17 @@ export const functions: Functions = {
     return next(0);
   }),
   SWITCH: variadicAt([values], lazy, (at, subject, ...args) => {
-    const last = args.length % 2 ? args.at(-1) : undefined;
-    const answer = (value: Value): Lazy | CellError => {
-      if (isError(value)) return value;
-      for (let i = 0; i + 1 < args.length; i += 2) {
-        const option = single(args[i]!(), at);
-        const one = option instanceof Matrix ? option.at(0, 0) : option;
-        if (isError(one)) return one;
-        if (typeof one === typeof value || one === null || value === null ? compare(one, value) === 0 : false) return args[i + 1]!;
+    const isSame = (one: Value, value: Value): boolean => (typeof one === typeof value || one === null || value === null) && compare(one, value) === 0;
+    const next = (i: number): Result => {
+      if (i + 1 >= args.length) return i < args.length ? given(args[i]!) : NA;
+      const option = single(args[i]!(), at);
+      if (subject instanceof Matrix || option instanceof Matrix) {
+        const matches = zip([asMatrix(subject, at), asMatrix(option, at)], ([value, one]) => (isError(value!) ? value : isError(one!) ? one : isSame(one!, value!)));
+        return choose(at, matches, [args[i + 1], () => next(i + 2)], (value) => (isError(value) ? value : value === true ? 0 : 1));
       }
-      return last ?? NA;
+      return isError(option) ? option : isSame(option, subject) ? given(args[i + 1]!) : next(i + 2);
     };
-    if (subject instanceof Matrix) {
-      return subject.map((value) => {
-        const found = answer(value);
-        return typeof found === 'function' ? asMatrix(given(found), at).at(0, 0) : found;
-      });
-    }
-    const found = answer(subject);
-    return typeof found === 'function' ? given(found) : found;
+    return subject instanceof Matrix || !isError(subject) ? next(0) : subject;
   }),
   CHOOSE: variadicAt([values], lazy, (at, index, ...options) => {
     if (index instanceof Matrix) {
@@ -123,9 +118,7 @@ export const functions: Functions = {
 function single(result: Result, at: At): Value | Matrix {
   if (result instanceof Lambda) return VALUE;
   if (!(result instanceof Reference)) return result ?? null;
+  if (!at.array) return crossing(result, at);
   const matrix = asMatrix(result, at);
-  if (matrix.size === 1) return matrix.at(0, 0);
-  if (at.array) return matrix;
-  const area = result.areas[0]!;
-  return area.left === area.right ? matrix.at(at.row - area.top, 0) : matrix.at(0, at.column - area.left);
+  return matrix.size === 1 ? matrix.at(0, 0) : matrix;
 }

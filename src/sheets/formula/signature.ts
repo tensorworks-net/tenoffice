@@ -51,8 +51,9 @@ export interface Param<T> {
   readonly optional?: boolean;
   readonly emptyIsAbsent?: boolean;        // F(a,,b) is as if the second were not there, instead of being 0
   readonly errors?: boolean;               // it wants to see errors
-  readonly whole?: boolean;                // takes one value, but does by itself what an array asks for
+  readonly whole?: boolean;                // goes through all values of an array by itself
   readonly each?: boolean;                 // takes a range as it is, but is called for each value of an array
+  readonly refusesRanges?: boolean;        // in Excel a range of several cells is an error for it
   readonly place?: boolean;                // only where a cell is matters, not what is in it: ROW(A1) does not wait for A1
 }
 export type Lazy = () => Result;
@@ -108,6 +109,7 @@ export const lazy: Param<Lazy> = { takes: 'lazy', convert: () => VALUE };
 // Every number in a range or an array, whatever else is there. Given on its own, text and logical values count too.
 export const numbers: Param<number[]> = {
   takes: 'range',
+  whole: true,
   convert: (result, at) => {
     const list: number[] = [];
     return eachNumber(result, at, (value) => void list.push(value)) ?? list;
@@ -116,6 +118,7 @@ export const numbers: Param<number[]> = {
 // What functions find out about all numbers of an argument. Often a whole column of formulas asks for the same range.
 const known = <T>(what: string, find: (result: Result, at: At) => T | CellError): Param<T> => ({
   takes: 'range',
+  whole: true,
   convert: (result, at) => {
     const area = result instanceof Reference && result.areas.length === 1 ? result.areas[0]! : undefined;
     return (area && areaSize(area) > LARGE ? onceAgain(at, area, what, () => find(result, at)) : undefined) ?? find(result, at);
@@ -140,6 +143,7 @@ export const totals: Param<Totals> = known('totals', (result, at) => {
 // Those of a matrix row by row, for functions to which the order matters.
 export const arrayNumbers: Param<number[]> = {
   takes: 'array',
+  whole: true,
   convert: (result, at) => numbers.convert(result instanceof Reference && result.areas.some((area) => area.left < area.right)
     ? Matrix.column(result.areas.flatMap((area) => at.book.matrix(area).values)) : result, at),
 };
@@ -151,6 +155,7 @@ export const list: Param<number[]> = {
 // As `numbers`, but in ranges text is 0 and TRUE is 1. In arrays Excel leaves out truth values.
 export const numbersA: Param<number[]> = {
   takes: 'range',
+  whole: true,
   convert: (result, at) => {
     if (!(result instanceof Reference || result instanceof Matrix)) return numbers.convert(result, at);
     const list: number[] = [];
@@ -184,20 +189,32 @@ export const noLogical = <T>(param: Param<T>): Param<T> =>
 export const present = <T>(param: Param<T>): Param<T> => ({ ...param, convert: (result, at) => (result === undefined ? VALUE : param.convert(result, at)) });
 
 // Functions that came with the Analysis ToolPak want numbers: a logical value is none, and leaving something out is #N/A
-// unless it need not be there.
+// unless it need not be there. A range of several cells is #VALUE! for them in Excel, even in a formula for arrays, while
+// LibreOffice calculates with all. So do these, but a formula that is typed does not become one for arrays by them.
 export const strict = <T>(param: Param<T>): Param<T> => {
   if (param.convert === logical.convert || param.emptyIsAbsent) return param;
   const { convert } = noLogical(param);
   return { ...param, ...(param.optional && param.emptyIsAbsent === undefined && { emptyIsAbsent: true }), convert: (result, at) => (result === undefined ? NA : convert(result, at)) };
 };
-export const toolPak = (functions: Functions): Functions => Object.fromEntries(Object.entries(functions).map(([name, definition]) =>
-  [name, { ...definition, params: definition.params.map(strict), ...(definition.rest && { rest: definition.rest.map((param) => ({ ...strict(param), emptyIsAbsent: true })) }) }]));
+const refusing = <T>(param: Param<T>): Param<T> => (param.takes === 'value' ? { refusesRanges: true, ...param } : param);
+export const refusingAll = (functions: Functions): Functions => Object.fromEntries(Object.entries(functions).map(([name, definition]) =>
+  [name, { ...definition, params: definition.params.map(refusing) }]));
+export const toolPak = (functions: Functions): Functions => Object.fromEntries(Object.entries(functions).map(([name, { params, rest, ...definition }]) => [name, {
+  ...definition, params: params.map((param) => refusing(strict(param))),
+  ...(rest && { rest: rest.map((param) => ({ ...refusing(strict(param)), emptyIsAbsent: true })) }),
+}]));
 
 export function toMatrix(result: Result, at: At): Matrix | CellError {
   if (result instanceof Matrix) return result;
   if (result instanceof Reference) return result.areas.length === 1 ? at.book.matrix(result.areas[0]!) : VALUE;
   if (result instanceof Lambda) return VALUE;
   return isError(result) ? result : new Matrix(1, 1, [result ?? null]);
+}
+
+// What a function says of each cell of a range, or in a formula that is not for arrays of the first.
+export function forCells(at: At, { top, left, bottom, right }: Area, of: (row: number, column: number) => Value): Value | Matrix {
+  if (!at.array || (top === bottom && left === right)) return of(top, left);
+  return Matrix.build(bottom - top + 1, right - left + 1, (row, column) => of(top + row, left + column));
 }
 
 // The one value of a cell or a matrix of one; a matrix for more.
@@ -263,12 +280,13 @@ export interface Definition {
   readonly run: (...args: never[]) => Result;
   readonly wantsAt?: boolean;              // `run` gets where it is as its first argument
   readonly volatile?: boolean;             // its result may change though nothing it was given did
+  readonly places?: boolean;               // called for each value of an array it gives as many references, where others give values
   readonly position?: boolean;             // it depends on where rows and columns are, or on whether they are hidden
   // What it reads beside what it is given, by the places in each of its arguments.
   readonly reaches?: (args: readonly (readonly Area[])[], workbook: Workbook) => readonly Area[];
 }
 export type Functions = Readonly<Record<string, Definition>>;
-type Options = Pick<Definition, 'volatile' | 'position' | 'reaches'>;
+type Options = Pick<Definition, 'volatile' | 'places' | 'position' | 'reaches'>;
 
 type AnyParams = readonly Param<unknown>[];
 type Values<P extends AnyParams> = { -readonly [K in keyof P]: P[K] extends Param<infer T> ? T : never };

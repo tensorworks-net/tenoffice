@@ -3,7 +3,9 @@ import type { CellError } from '../../model.ts';
 import { besselI, besselJ, besselK, besselY } from '../numeric/bessel.ts';
 import { erf, erfc } from '../numeric/special.ts';
 import { numberText } from '../coerce.ts';
-import { any, type At, dereference, eachValue, type Functions, fn, integer, number, omittable, optional, type Param, raw, text, variadicAt, toolPak } from '../signature.ts';
+import {
+  any, type At, dereference, eachValue, type Functions, fn, integer, number, omittable, optional, type Param, raw, refusingAll, text, toolPak, variadicAt,
+} from '../signature.ts';
 import { isError, NA, NUM, Reference, type Result, VALUE, type Value } from '../values.ts';
 import { findUnit } from './units.ts';
 
@@ -141,14 +143,16 @@ export const functions: Functions = {
   BITLSHIFT: shift(true),
   BITRSHIFT: shift(false),
   CONVERT_OOO: fn([number, text, text], convert),
-  IMTAN: complex((z) => slope(z, Math.cos(z.re), 1)),
-  IMCOT: complex((z) => (size(z) === 0 ? NUM : slope(z, Math.sin(z.re), -1))),
-  IMSEC: complex((z) => over(ONE, cos(z))),
-  IMCSC: complex((z) => (size(z) === 0 ? NUM : over(ONE, sin(z)))),
-  IMSINH: complex(sinh),
-  IMCOSH: complex(cosh),
-  IMSECH: complex((z) => over(ONE, cosh(z))),
-  IMCSCH: complex((z) => (size(z) === 0 ? NUM : over(ONE, sinh(z)))),
+  ...refusingAll({
+    IMTAN: complex((z) => slope(z, Math.cos(z.re), 1)),
+    IMCOT: complex((z) => (size(z) === 0 ? NUM : slope(z, Math.sin(z.re), -1))),
+    IMSEC: complex((z) => over(ONE, cos(z))),
+    IMCSC: complex((z) => (size(z) === 0 ? NUM : over(ONE, sin(z)))),
+    IMSINH: complex(sinh),
+    IMCOSH: complex(cosh),
+    IMSECH: complex((z) => over(ONE, cosh(z))),
+    IMCSCH: complex((z) => (size(z) === 0 ? NUM : over(ONE, sinh(z)))),
+  }),
 
   ...toolPak({
     BIN2DEC: reading(2),

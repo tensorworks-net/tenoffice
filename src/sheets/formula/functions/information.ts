@@ -3,9 +3,12 @@
 import { entryOf } from '../../../core/entries.ts';
 import { toNumber } from '../coerce.ts';
 import { formatAt } from '../../format.ts';
+import { crossing } from '../operators.ts';
 import type { CellFormat } from '../../model.ts';
 import { cellName } from '../../refs.ts';
-import { any, type At, dereference, type Functions, fn, fnAt, integer, number, omittable, optional, raw, reference, text, variadicAt, toolPak } from '../signature.ts';
+import {
+  any, type At, dereference, firstCell, forCells, type Functions, fn, fnAt, integer, number, omittable, optional, raw, reference, text, variadicAt, toolPak,
+} from '../signature.ts';
 import { errorNumber, isError, Lambda, Matrix, NA, NAME, REF, Reference, type Result, VALUE, type Value } from '../values.ts';
 import { pivotData, pivotDataByText, wholePivot } from './pivot.ts';
 
@@ -96,7 +99,7 @@ export const functions: Functions = {
     if (result instanceof Reference && result.areas.length === 1) {
       const value = dereference(result, at);
       if (!(value instanceof Matrix)) return value === null;
-      return at.array ? value.map(test) : value.size > 0 && crossed(result, at) === null;
+      return at.array ? value.map(test) : value.size > 0 && crossing(result, at) === null;
     }
     return result === null || result === undefined;
   }),
@@ -111,20 +114,15 @@ export const functions: Functions = {
   ISOMITTED: fn([raw], (result) => result === undefined),
   ISFORMULA: fnAt([reference], (at, { areas: [area] }) => {
     if (!area) return REF;
-    const test = (row: number, column: number) => at.book.formulaAt(area.sheet, row, column) !== undefined;
-    if (!at.array || (area.top === area.bottom && area.left === area.right)) return test(area.top, area.left);
-    return Matrix.build(area.bottom - area.top + 1, area.right - area.left + 1, (row, column) => test(area.top + row, area.left + column));
+    return forCells(at, area, (row, column) => at.book.formulaAt(area.sheet, row, column) !== undefined);
   }),
-  N: fnAt([raw], (at, result) => {
-    const value = topLeft(result, at);
-    return typeof value === 'number' || isError(value) ? value : value === true ? 1 : 0;
-  }),
+  N: fn([firstCell(any)], (value) => (typeof value === 'number' || isError(value) ? value : value === true ? 1 : 0)),
   NA: fn([], () => NA),
   TYPE: fnAt([raw], (at, result) => {
     if (result instanceof Lambda) return 128;
     const value = dereference(result, at);
-    if (value instanceof Matrix) return 64;
-    return typeof value === 'string' ? 2 : typeof value === 'boolean' ? 4 : isError(value) ? 16 : 1;
+    if (value instanceof Matrix) return at.array || result instanceof Matrix ? 64 : typeOf(crossing(result as Reference, at));
+    return value instanceof Lambda ? 128 : typeOf(value);
   }),
   'ERROR.TYPE': fn([any], (value) => (isError(value) && errorNumber(value)) || NA),
   ERRORTYPE: fn([any], (value) => (isError(value) && LIBREOFFICE_ERRORS[value.error]) || NA),
@@ -155,17 +153,12 @@ export const functions: Functions = {
   }),
 };
 
+const typeOf = (value: Value): number => (typeof value === 'string' ? 2 : typeof value === 'boolean' ? 4 : isError(value) ? 16 : 1);
+
 const topLeft = (result: Result, at: At): Value => {
   if (result instanceof Reference) return at.book.read(result.areas[0]!.sheet, result.areas[0]!.top, result.areas[0]!.left);
   return result instanceof Matrix ? result.at(0, 0) : result instanceof Lambda ? VALUE : result ?? null;
 };
-function crossed({ areas: [area] }: Reference, at: At): Value {
-  if (!area) return NAME;
-  if (area.left === area.right && at.row >= area.top && at.row <= area.bottom) return at.book.read(area.sheet, at.row, area.left);
-  if (area.top === area.bottom && at.column >= area.left && at.column <= area.right) return at.book.read(area.sheet, area.top, at.column);
-  return VALUE;
-}
-
 // How much of each currency was a euro, and how many decimals it had.
 const EURO: Readonly<Record<string, readonly [rate: number, decimals: number]>> = {
   EUR: [1, 2], ATS: [13.7603, 2], BEF: [40.3399, 0], DEM: [1.95583, 2], ESP: [166.386, 0], FIM: [5.94573, 2], FRF: [6.55957, 2], IEP: [0.787564, 2],

@@ -4,7 +4,8 @@ import { areaName, columnName, prefixName, scanR1C1 } from '../../refs.ts';
 import type { CellError } from '../../model.ts';
 import { toLogical, toNumber } from '../coerce.ts';
 import {
-  any, type At, type Functions, fn, fnAt, integer, number, logical, matrix, omittable, optional, type Param, raw, rawArray, reference, text, toMatrix, variadicAt,
+  any, type At, forCells, type Functions, fn, fnAt, integer, number, logical, matrix, omittable, optional, type Param, raw, rawArray, reference, text,
+  toMatrix, variadicAt,
 } from '../signature.ts';
 import { type Area, beyond, heightOf, isError, Matrix, NA, Reference, REF, type Result, VALUE, type Value, widthOf } from '../values.ts';
 import { findByHalving, findDescending, findExact, findNearest, findSorted, type Line, lineOf, scan, type Table, tableOf } from './finding.ts';
@@ -191,8 +192,8 @@ export const functions: Functions = {
     const top = area.top + down + (rows < 0 ? rows + 1 : 0), left = area.left + across + (columns < 0 ? columns + 1 : 0);
     const bottom = top + Math.abs(rows) - 1, right = left + Math.abs(columns) - 1;
     return top < 0 || left < 0 || bottom >= MAX_ROWS || right >= MAX_COLUMNS ? REF : new Reference([{ sheet: area.sheet, top, left, bottom, right }]);
-  }, { volatile: true }),
-  INDIRECT: fnAt([text, optional(logical)], indirect, { volatile: true }),
+  }, { volatile: true, places: true }),
+  INDIRECT: fnAt([text, optional(logical)], indirect, { volatile: true, places: true }),
   // What the first cell would show if the cells after it had the values that follow each.
   'MULTIPLE.OPERATIONS': variadicAt([reference], [reference, any] as readonly Param<Reference | Value>[], (at, target, ...pairs) => {
     const inputs = pairs.filter((_, i) => i % 2 === 0).map((one) => (one instanceof Reference ? one.areas[0] : undefined)).filter((area) => area !== undefined);
@@ -201,8 +202,11 @@ export const functions: Functions = {
     return cell && inputs.length === values.length ? at.book.suppose({ ...cell, row: cell.top, column: cell.left }, inputs, values, at) : VALUE;
   }),
   FORMULATEXT: fnAt([reference], (at, { areas: [area] }) => {
-    const formula = area && at.book.formulaAt(area.sheet, area.top, area.left);
-    return formula === undefined ? NA : `=${formula}`;
+    if (!area) return REF;
+    return forCells(at, area, (row, column) => {
+      const formula = at.book.formulaAt(area.sheet, row, column);
+      return formula === undefined ? NA : `=${formula}`;
+    });
   }, { position: true }),
 };
 
