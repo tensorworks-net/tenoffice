@@ -110,7 +110,7 @@ class PresentationReader {
   #slide(page: XmlElement, id: string, usual: MasterPage, notes: NotesGround | undefined): Slide {
     const { attributes } = page, master = this.#masters.of(attributes['draw:master-page-name']) ?? usual, { style, look } = pageLook(page, this.#styles), number = Number(id) - FIRST_SLIDE + 1, name = attributes['draw:name'], isNamed = name && !/^page\d+$/.test(name);
     const reader = new PageReader(this.#book, this.#styles, isNamed ? name : `Slide ${number}`, master.element.attributes['style:name'], page), all = drawingsOf(page);
-    if (look['presentation:background-visible'] !== 'false') reader.ink = inkOn(look, this.#styles) ?? master.ink;
+    reader.ink = inkOn(look, this.#styles) ?? (look['presentation:background-visible'] === 'false' ? reader.ink : master.ink);
     const classes = all.map((element) => element.attributes['presentation:class'] ?? '').filter(Boolean), layout = this.#masters.layoutOf(master, attributes['presentation:presentation-page-layout-name'], classes);
     const own = readShapes(all, reader, new Places(entryOf(this.#masters.layouts, layout)!, master)), hidesMaster = look['presentation:background-objects-visible'] === 'false';
     const shapes = reader.joined([...(hidesMaster ? [] : readFooters(page, look, this.#declarations, master.patterns, () => reader.newId())), ...own]);

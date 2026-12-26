@@ -169,6 +169,10 @@ function checkOdp(read: Read, tell: Tell): void {
       if (/\b(?:width|height)\b/.test(formula)) tell('A formula speaks of the width or the height, which PowerPoint takes for more than the box: right and bottom are that', formula);
       if (/^\(-?[\d.]+\)$/.test(formula)) tell('A formula is nothing but a number in brackets', formula);
     }
+    for (const [style] of text.matchAll(/<style:style (?:(?!<\/style:style>).)*?presentation:background-objects-visible(?:(?!<\/style:style>).)*/gs)) {
+      if (/ draw:fill="(?!none)/.test(style) && !/parent-style-name="Own_20_background"| presentation:background-visible="false"/.test(style)) tell("A slide has a background and says that its master's is there: PowerPoint shows only that", /style:name="([^"]*)"/.exec(style)?.[1]);
+    }
+    for (const [, angle] of text.matchAll(/ draw:angle="([\d.]+)deg"/g)) if (Number(angle) && Number(angle) % 45 === 0) tell('An angle that can be right for PowerPoint too, which takes the number for tenths of a degree, is not', angle);
     for (const [path] of text.matchAll(/ draw:enhanced-path="[^"]*"/g)) if (/[ "][GHIJK][ "]/.test(path)) tell('A path has commands that only LibreOffice knows', path);
   }
 }

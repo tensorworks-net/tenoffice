@@ -21,6 +21,19 @@ test('the size of the slides, hidden ones and their names', async () => {
   expect(back.slides[0]!.name).toBe('Start');
 });
 
+test('a background of its own is there for PowerPoint, which asks the parent of a style, and for LibreOffice, which does not', async () => {
+  const fill = { type: 'gradient', stops: [{ at: 0, color: { rgb: '002060' } }, { at: 1, color: { rgb: 'FFFFFF' } }], angle: 90, rotateWithShape: false } as const;
+  const file = await odp.write!(withSlides([{ background: { fill } }, {}])), part = (name: string): string => new TextDecoder().decode(readZip(file).get(name)!.read());
+  const [own, other] = [...part('content.xml').matchAll(/<style:style [^>]*style:family="drawing-page".*?<\/style:style>/gs)].map(([style]) => style);
+  expect(own).toContain('style:parent-style-name="Own_20_background"');
+  expect(own).not.toContain('background-visible');
+  expect(other).toContain('presentation:background-visible="true"');
+  expect(part('styles.xml')).toMatch(/style:name="Own_20_background"[^>]*><style:drawing-page-properties presentation:background-visible="false"/);
+  expect(part('styles.xml')).toContain('draw:angle="0grad"'); // from the top down
+  const { slides } = await odp.read!(file);
+  expect(slides.map(({ background }) => background)).toMatchObject([{ fill }, {}].map((one) => ('fill' in one ? one : undefined)));
+});
+
 test('the notes of a slide', async () => {
   const notes = { shapes: [{ type: 'shape', id: '2', placeholder: { type: 'body', index: 1 }, text: richText('Say this') }] } as Slide['notes'];
   const back = (await again(withSlides([{ notes: notes! }]))).slides[0]!.notes!;

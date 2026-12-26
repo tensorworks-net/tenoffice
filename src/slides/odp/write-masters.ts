@@ -29,11 +29,15 @@ export interface MasterPage {
   readonly sheet: Sheet;                   // that they are on
 }
 
+// A page with a background of its own says that the one of its master is not there: PowerPoint, which shows a page's own only then, goes
+// by this common style. LibreOffice shows none at all where that is said, but does not ask the parents of the styles of pages.
+export const OWN_BACKGROUND = xml('style:style', { 'style:name': 'Own_20_background', 'style:display-name': 'Own background', 'style:family': 'drawing-page' }, xml('style:drawing-page-properties', { 'presentation:background-visible': 'false' }));
+
 // The style of a page with this background. Nothing at all behind it is white.
-export function pageStyle(fill: LookOf['fill'], more: Readonly<Record<string, string | undefined>>, children: readonly (XmlElement | undefined)[], book: StyleBook, { out }: Shared, size?: Size): string | undefined {
+export function pageStyle(fill: LookOf['fill'], more: Readonly<Record<string, string | undefined>>, children: readonly (XmlElement | undefined)[], book: StyleBook, { out }: Shared, size?: Size, parent?: string): string | undefined {
   const { graphic } = writeGraphicStyle(fill ? { fill: fill.type === 'none' ? { type: 'solid', color: { rgb: 'FFFFFF' } } : fill, ...(size && { size }) } : {}, out);
   const properties = xml('style:drawing-page-properties', { ...(graphic && { 'draw:background-size': 'border', ...graphic.attributes }), ...more }, graphic?.children, children);
-  return Object.keys(properties.attributes).length ? book.style('drawing-page', [properties]) : undefined;
+  return Object.keys(properties.attributes).length ? book.style('drawing-page', [properties], { parent }) : undefined;
 }
 
 const isTitle = ({ type }: Placeholder): boolean => type === 'title' || type === 'centeredTitle';

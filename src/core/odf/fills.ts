@@ -148,6 +148,10 @@ const isMirrored = (stops: Stops): boolean => stops.length > 2 && stops.length %
   return Math.abs(stop.at + other.at - 1) < 1e-3 && JSON.stringify(stop.color) === JSON.stringify(other.color);
 });
 
+// PowerPoint takes the number for tenths of a degree, whatever stands behind it. Ten times as many grads as degrees are nine turns
+// of the angle, which for all multiples of 45 degrees is the angle itself: these are right for everybody.
+const writeAngle = (degrees: number): string => (degrees % 45 ? `${round(degrees, 3)}deg` : `${degrees * 10}grad`);
+
 function writeGradient(fill: GradientFill, out: Out, output: OdfOutput): void {
   const sorted = fill.stops.length ? fill.stops.toSorted((a, b) => a.at - b.at) : [{ at: 0, color: { rgb: 'FFFFFF' } }];
   const axial = !fill.path && isMirrored(sorted), half = axial ? sorted.slice(0, (sorted.length + 1) / 2) : sorted;
@@ -157,7 +161,7 @@ function writeGradient(fill: GradientFill, out: Out, output: OdfOutput): void {
   const style = fill.path === 'circle' ? 'radial' : fill.path ? 'rectangular' : axial ? 'axial' : 'linear';
   const common = {
     'draw:style': style, ...(fill.path && { 'draw:cx': toPercent(cx), 'draw:cy': toPercent(cy) }),
-    'draw:angle': fill.path ? undefined : `${round((450 - (fill.angle ?? 0)) % 360, 3)}deg`, 'draw:border': '0%',
+    'draw:angle': fill.path ? undefined : writeAngle((450 - (fill.angle ?? 0)) % 360), 'draw:border': '0%',
   };
   const first = ordered[0]!, last = ordered.at(-1)!, simple = ordered.length < 3 && first.at === 0 && (ordered.length === 1 || last.at === 1);
   const hex = (value: Color): string => `#${output.rgb(value).toLowerCase()}`;
