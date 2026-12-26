@@ -410,3 +410,13 @@ test('whole files put into the text stay with it', () => {
   expect(Object.keys(file.kept!.parts)).toEqual(['/word/aFChunk.xml']);
   expect(bodyOf(file)).toMatch(/^<w:altChunk r:id="rId\d+"\/>/);
 });
+
+test('text keeps an eighth of an inch from the sides of what floats if the file does not say how much', () => { // Word 2021, with ten shapes
+  const margin = (kind: 'inline' | 'anchor', said: string) => {
+    const drawing = picture(graphic).replace(/<wp:inline[^>]*>/, `<wp:${kind} ${said}>`).replace('</wp:inline>', `</wp:${kind}>`);
+    return (embedOf(documentOf(p(`<w:r>${drawing}</w:r>`), { image1: new Uint8Array([1]) }), 'drawing') as InlineDrawing).margin;
+  };
+  expect(margin('anchor', '')).toEqual({ top: 0, right: 9, bottom: 0, left: 9 });
+  expect(margin('anchor', 'distL="0" distT="12700"')).toEqual({ top: 1, right: 9, bottom: 0, left: 0 });
+  expect([margin('anchor', 'distL="0" distR="0"'), margin('inline', '')]).toEqual([undefined, undefined]);
+});

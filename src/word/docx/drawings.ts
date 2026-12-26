@@ -14,8 +14,10 @@ import { digest, isUnchanged } from './unchanged.ts';
 
 type Sides = { readonly top: number; readonly right: number; readonly bottom: number; readonly left: number };
 
-const readSides = ({ attributes }: XmlElement, top: string, right: string, bottom: string, left: string, always = false): Sides | undefined => {
-  const sides = { top: length(entryOf(attributes, top)) ?? 0, right: length(entryOf(attributes, right)) ?? 0, bottom: length(entryOf(attributes, bottom)) ?? 0, left: length(entryOf(attributes, left)) ?? 0 };
+// `beside`: how much there is at the left and at the right where nothing is said.
+const readSides = ({ attributes }: XmlElement, top: string, right: string, bottom: string, left: string, { always = false, beside = 0 } = {}): Sides | undefined => {
+  const side = (name: string, missing = 0): number => length(entryOf(attributes, name)) ?? missing;
+  const sides = { top: side(top), right: side(right, beside), bottom: side(bottom), left: side(left, beside) };
   return always || Object.values(sides).some(Boolean) ? sides : undefined;
 };
 
@@ -35,8 +37,8 @@ export function readWordDrawing(element: XmlElement, context: ReadContext): Inli
     type: 'drawing',
     drawing,
     anchor: holder.name === 'wp:anchor' ? readAnchor(holder) : undefined,
-    margin: readSides(holder, 'distT', 'distR', 'distB', 'distL'),
-    overhang: effects && readSides(effects, 't', 'r', 'b', 'l', Boolean(drawing.frame?.rotation)), // of one that is turned none is an answer too
+    margin: readSides(holder, 'distT', 'distR', 'distB', 'distL', { beside: holder.name === 'wp:anchor' ? 9 : 0 }),
+    overhang: effects && readSides(effects, 't', 'r', 'b', 'l', { always: Boolean(drawing.frame?.rotation) }), // of one that is turned none is an answer too
     canvas: child(graphic, 'a:graphicData', 'lc:lockedCanvas') && { xml: keepRaw(graphic, context), of: digest(onCanvas(drawing), true) },
   });
 }
