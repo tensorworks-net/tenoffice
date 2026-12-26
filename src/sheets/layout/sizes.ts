@@ -186,10 +186,14 @@ export const paperOf = ({ styles, theme, columnUnit }: Themed & Pick<Workbook, '
   (columnUnit ? SCREEN : paperOfExcel(styles, theme, fonts));
 
 const paperOfExcel = memoize((styles: Workbook['styles'], theme: Theme, fonts: Fonts): Paper => {
-  const font = onWindows(fonts, normalFont({ styles, theme })), line = asked(PAPER_LINES, font, AROUND) ?? ruleOnPaper(fonts, font);
+  const font = onWindows(fonts, normalFont({ styles, theme })), line = lineOnPaper(fonts, font);
   return { rows: (Math.trunc((100 * line) / Math.round(lineSize(fonts, font).height / PIXEL)) / 100) * (DOT / PIXEL), columns: 1, printer: 1 }; // that Excel counts in hundredths
 });
-// In dots.
+// How high a line is there, in dots.
+export const lineOnPaper = (fonts: Fonts, given: Font): number => {
+  const font = onWindows(fonts, given);
+  return asked(PAPER_LINES, font, AROUND) ?? ruleOnPaper(fonts, font);
+};
 const AROUND = dotsOf(1);                  // above and below the letters
 export function ruleOnPaper(fonts: Fonts, font: Font): number {
   const { ascent, descent, lineGap } = fonts.metrics({ ...font, size: dotsOf(font.size) * DOT });

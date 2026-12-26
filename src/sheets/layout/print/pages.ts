@@ -11,7 +11,7 @@ import { linksIn } from '../extras.ts';
 import { rangeRect, type SheetGeometry } from '../geometry.ts';
 import { type HeadingSizes, INK, paintHeadings } from '../headings.ts';
 import { looksOf } from '../look.ts';
-import { OUTER_LINE, PRINTED_AT, PRINTED_IN_MIDDLE } from '../sizes.ts';
+import { DOT, OUTER_LINE, PRINTED_AT, PRINTED_IN_MIDDLE } from '../sizes.ts';
 import { paintNotes } from '../notes.ts';
 import { ASIDE, tableTag, tagsOf } from './tags.ts';
 import type { PageCells, PageStretch } from './breaks.ts';
@@ -85,7 +85,8 @@ function finish(plan: Plan, number: number, count: () => number | string, workbo
       page: number, pages: count, sheet: sheet.name, file: environment.fileName ?? '', now: environment.now ?? new Date(),
       ...(environment.locale && { locale: environment.locale }), pictures: { ...(l && { left: l }), ...(c && { center: c }), ...(r && { right: r }) },
     };
-    const block = layoutHeader(partsOf(text), Math.max(1, width - left - right) / size, facts, looks, environment.fonts);
+    const block = layoutHeader(partsOf(text), Math.max(1, width - left - right) / size, facts, looks, environment.fonts,
+      environment.paper?.printer === undefined ? {} : { dot: DOT / size, atBottom: where === 'Footer' });
     const y = where === 'Header' ? margins.header : height - margins.footer - block.height * size;
     if (block.scene.length) scene.push({ type: 'group', items: block.scene, transform: [size, 0, 0, size, left, y], tag: ASIDE });
   }

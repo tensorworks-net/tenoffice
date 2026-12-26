@@ -2,11 +2,13 @@
 import type { Color } from '../../../core/color.ts';
 import { entryOf } from '../../../core/entries.ts';
 import type { Fonts } from '../../../core/fonts/fonts.ts';
-import type { Scene } from '../../../core/paint/scene.ts';
+import { maxOf } from '../../../core/lists.ts';
+import type { Item, Scene } from '../../../core/paint/scene.ts';
 import { layoutBlock, paintBlock, type BlockParagraph, type LayoutInline } from '../../../core/text/layout.ts';
 import type { CellFont, HeaderPicture } from '../../model.ts';
 import { formatValue } from '../../number/index.ts';
 import type { Looks } from '../look.ts';
+import { DOT, lineOnPaper, PRINTED_IN_MIDDLE } from '../sizes.ts';
 
 export type Part = 'left' | 'center' | 'right';
 export type HeaderRun = { readonly font: CellFont } & (
@@ -96,11 +98,18 @@ function textOf(run: HeaderRun, facts: HeaderFacts): string {
   }
 }
 
+export interface HeaderOptions {
+  readonly dot?: number;                   // of Excel's printer: lines are as high as there
+  readonly atBottom?: boolean;             // where parts end together that have less lines than others
+}
+const FREE = 8;                            // dots on each side of a single line, but only one beside several (asked with 20 workbooks)
+
 // A header or a footer in a room so wide. The parts may run into each other, as they do on Excel's pages.
 export function layoutHeader(
-  parts: HeaderParts, width: number, facts: HeaderFacts, looks: Looks, fonts: Fonts,
+  parts: HeaderParts, width: number, facts: HeaderFacts, looks: Looks, fonts: Fonts, { dot, atBottom = false }: HeaderOptions = {},
 ): { readonly height: number; readonly scene: Scene } {
   const base = looks.style({});
+  const pitchOf = (line: readonly LayoutInline[]): number => maxOf(line.map((inline) => ('text' in inline ? lineOnPaper(fonts, { ...inline.style, family: inline.style.font.latin }) * DOT : 0)), 0);
   const blocks = (['left', 'center', 'right'] as const).filter((part) => parts[part].length).map((part) => {
     const inlines = parts[part].flatMap((run): LayoutInline[] => {
       const picture = 'field' in run && run.field === 'picture' ? facts.pictures[part] : undefined;
@@ -112,9 +121,24 @@ export function layoutHeader(
       const text = textOf(run, facts);
       return text ? [{ text, style: looks.style(run.font, base) }] : [];
     });
-    return layoutBlock(linesOf(inlines).map((inlines): BlockParagraph => ({ paragraph: { inlines, mark: base, align: part } })), { fonts, width });
+    const lines = linesOf(inlines), scene: Item[] = [];
+    if (dot === undefined) {
+      const block = layoutBlock(lines.map((inlines): BlockParagraph => ({ paragraph: { inlines, mark: base, align: part } })), { fonts, width });
+      return { height: block.height, scene: paintBlock(block) };
+    }
+    const isText = inlines.every((inline) => 'text' in inline), above = isText && lines.length === 1 ? FREE * dot : 0, beside = isText ? (lines.length === 1 ? FREE : 1) * dot : 0;
+    let height = above;
+    for (const inlines of lines) {
+      const block = layoutBlock([{ paragraph: { inlines, mark: base, align: part } }], { fonts, width: Math.max(1, width - 2 * beside) });
+      scene.push(...paintBlock(block, beside + (part === 'center' ? (PRINTED_IN_MIDDLE / DOT) * dot : 0), height));
+      height += Math.max(block.height, pitchOf(inlines));
+    }
+    return { height: height + above, scene };
   });
-  return { height: Math.max(0, ...blocks.map(({ height }) => height)), scene: blocks.flatMap((block) => paintBlock(block)) };
+  const height = maxOf(blocks.map(({ height }) => height), 0);
+  return {
+    height, scene: blocks.flatMap((block): Scene => (atBottom && block.height < height ? [{ type: 'group', items: block.scene, transform: [1, 0, 0, 1, 0, height - block.height] }] : block.scene)),
+  };
 }
 
 // Text is cut into paragraphs where its lines end.

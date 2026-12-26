@@ -103,6 +103,23 @@ test('Excel prints empty pages between others, and none after the last with some
   expect(on({}, { E22: ' ' })).toHaveLength(12);
 });
 
+test('parts of a footer end together on paper, and a single line keeps a little more room than several', () => { // as asked of Excel 2021 with 20 workbooks
+  const dot = 72 / 600, headerFooter = { oddHeader: '&Lone\ntwo&Rend', oddFooter: '&Lfirst\nlast&Rend' }, at: Record<string, [number, number][]> = {};
+  const [page] = print({ cells: { A1: 'a' }, page: { headerFooter } }, {}, { ...SCREEN, printer: 1 });
+  const walk = (scene: Scene, x: number, y: number): void => {
+    for (const item of scene) {
+      if (item.type === 'text') (at[item.text] ??= []).push([x + item.x, y + item.y]);
+      else if (item.type === 'group') walk(item.items, x + (item.transform?.[4] ?? 0), y + (item.transform?.[5] ?? 0));
+    }
+  };
+  walk(page!.scene, 0, 0);
+  const [[left, top], [, second], [, below], [, above]] = [at['one']![0]!, at['two']![0]!, at['last']![0]!, at['end']![0]!];
+  expect(left).toBeCloseTo(MARGINS.left + dot);
+  expect(above - top).toBeCloseTo(8 * dot);
+  expect(below - at['end']![1]![1]).toBeCloseTo(8 * dot);
+  expect(second - top).toBeGreaterThanOrEqual(12);
+});
+
 test('a column wider than a page is as wide as that, and only text with nothing beside it goes on', () => { // as asked with 19 workbooks
   const long = Array.from({ length: 40 }, (_, i) => `w${i}`).join(' '), columns = { A: { width: 100 } };
   const on = (cells: SheetInput['cells'], page: object = {}) => print({ cells, columns, page }, {}, { ...SCREEN, printer: 1 }).map(({ scene }) => wordsIn(scene));

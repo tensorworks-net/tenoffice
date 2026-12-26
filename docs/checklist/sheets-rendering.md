@@ -53,6 +53,7 @@ A comparison with LibreOffice's pages finds these again and again. They are mean
 - **Letters on paper** take whole dots each, in a size of whole dots: a line of Arial 10 is 0.7 % shorter than its letters are. Lines may so end at another word than
   on the screen, in Excel as here (`print/in-dots.ts`). The outline of a printed grid and the lines of printed headings are 8 dots thick in every size
 - **A font of the theme** (`scheme`) is the one that the theme has for Latin letters, whatever name stands beside it: files from Japan and China name one of theirs. Asked with eight fonts, in cells and as the default font
+- **Headers and footers** on paper: lines as high as rows there, the parts of a footer end together, a single line keeps 8 dots free on each side. All to 0.2 pt from Excel in 20 workbooks
 - **Columns wider than a page** are printed as wide as the page. Text in them is aligned and broken there, and goes on over the next pages if nothing is beside it. To fit a sheet, all columns get smaller until the widest has room
 - **Empty pages** are printed between others, but not after the last that has something on it: a fill, a border, a space or a formula is something
 - **Beside text on paper** there is a quarter of a digit of the font of the cell, not of the default font. Lines that are broken may be 3 dots longer than others have room

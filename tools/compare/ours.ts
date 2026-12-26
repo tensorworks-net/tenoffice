@@ -45,8 +45,8 @@ export async function layOut(opened: OpenedDocument, most: number, options: LayO
 
 // Excel lays sheets out on the papers that its printer has, and this one had Letter, Legal, Executive, A5 and B5. A sheet for
 // another is on Letter, but A4 that is not fitted to its pages: what is inside of its margins is made smaller, in whole percents
-// together with the scale of the sheet, to have room inside of the same margins on Letter. It begins at the margin of the short
-// sides and is in the middle between those of the long ones, where what is centered comes a little further (asked with 12
+// and once more so together with the scale of the sheet, to have room inside of the same margins on Letter. It begins at the margin of the short
+// sides and is in the middle between those of the long ones, where what is centered comes a little further (asked with 22
 // workbooks). And it does not print on the last sixth of an inch of a paper.
 const LETTER = { paper: 1, width: undefined, height: undefined } as const, THERE: ReadonlySet<number | undefined> = new Set([1, 5, 7, 11, 13]);
 const A4 = 9, SHORT = [595.3, 612] as const, LONG = [841.9, 792] as const, SPARE = 7, EDGE = 12;
@@ -56,7 +56,7 @@ const onItsPapers = (workbook: Workbook): Workbook => ({
     const margins = { ...given, left: inside(given.left), right: inside(given.right), top: inside(given.top), bottom: inside(given.bottom) };
     if (paper !== A4 || page.fitWidth !== undefined || page.fitHeight !== undefined) return { ...sheet, page: { ...page, ...(!THERE.has(paper) && LETTER), margins } };
     const { left, right, top, bottom } = margins, along = landscape ? left + right : top + bottom;
-    const smaller = (LONG[1] - along - SPARE) / (LONG[0] - along), scale = Math.floor((page.scale || 1) * smaller * 100 + 1e-6) / 100, times = page.scale ? scale / page.scale : scale;
+    const percent = (part: number): number => Math.floor(part * 100 + 1e-6) / 100, times = percent((LONG[1] - along - SPARE) / (LONG[0] - along)), scale = percent((page.scale || 1) * times);
     const placed = (before: number, after: number, isLong: boolean, isCentered = false): readonly [number, number] => {
       const [length, there] = isLong ? LONG : SHORT, room = times * (length - before - after), start = isLong ? before : (there + before - after - room) / 2;
       const at = isCentered ? (start + there - after - room) / 2 : start;
