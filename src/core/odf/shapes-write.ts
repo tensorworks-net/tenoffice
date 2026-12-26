@@ -149,6 +149,8 @@ function frameOf(drawing: Drawing, target: OdfTarget, place: Place, styled: Styl
 
 // ---- shapes ----
 
+const TWIPS = 20; // in a point
+
 const NOTHING = { type: 'none' } as const;
 // Where nothing is said LibreOffice draws its blue line around a frame.
 const BARE: Styled = { look: { fill: NOTHING, line: { fill: NOTHING } } };
@@ -186,7 +188,7 @@ export function writeShape(shape: Shape, target: OdfTarget, place: Place): XmlEl
   if (place.placeholder) target.out.warn('Placeholders that are no rectangles are written as shapes');
   const outline = geometry && 'custom' in geometry ? plainPath(geometry.custom) : undefined;
   if (outline && !depth && !holds && !frame.flipH && !frame.flipV) return around('draw:path', { ...writeFrame(frame), ...outline });
-  const { flipH, flipV } = frame, enhanced = writeEnhanced(geometry ?? { preset: 'rect' }, frame, { ...(flipH && { flipH }), ...(flipV && { flipV }) });
+  const { flipH, flipV } = frame, enhanced = writeEnhanced(geometry ?? { preset: 'rect' }, frame, { ...(flipH && { flipH }), ...(flipV && { flipV }) }, target.inText ? TWIPS : undefined);
   return around('draw:custom-shape', writeFrame(frame), depth ? withAttributes(enhanced, depth.geometry) : enhanced, holds);
 }
 

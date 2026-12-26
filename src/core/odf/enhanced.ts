@@ -303,13 +303,17 @@ const LONE = /^\((-\d+(?:\.\d+)?)\)$/;
 const PAINTS: Readonly<Record<string, string>> = { none: 'F', darken: 'H', darkenLess: 'I', lighten: 'J', lightenLess: 'K' };
 
 // A geometry with its formulas, and beside it the same for this size worked out, for programs that do not know arcs by angles.
-export function writeEnhanced(geometry: Geometry | undefined, size: { readonly width: number; readonly height: number }, flips: { readonly flipH?: boolean; readonly flipV?: boolean }): XmlElement {
+// `perPoint`: how many units a point has. LibreOffice takes those of the place for the text for its own, which are hundredths of a millimeter, but
+// twips in text documents.
+export function writeEnhanced(
+  geometry: Geometry | undefined, size: { readonly width: number; readonly height: number }, flips: { readonly flipH?: boolean; readonly flipV?: boolean }, perPoint = HUNDREDTHS,
+): XmlElement {
   const custom = toCustom(geometry, shapePresets);
   const equations: string[] = [], known = new Map<string, string>(), names = new Map<string, string>();
   const adjust = Object.entries(custom.adjust ?? {});
   adjust.forEach(([name], i) => names.set(name, `$${i}`));
   // Presets are the same in any unit. The formulas of other shapes may have lengths in them, which are EMU.
-  const unit = geometry && 'preset' in geometry ? 1 : 360, sized = (formula: string): string => formula.replaceAll('W', unit === 1 ? 'right' : 'right*360').replaceAll('H', unit === 1 ? 'bottom' : 'bottom*360');
+  const emu = Math.round(12_700 / perPoint), isPreset = geometry !== undefined && 'preset' in geometry, sized = (formula: string): string => formula.replaceAll('W', isPreset ? 'right' : `right*${emu}`).replaceAll('H', isPreset ? 'bottom' : `bottom*${emu}`);
   const equation = (formula: string): string => LONE.exec(formula)?.[1] ?? (/^(-?\d+(\.\d+)?|\?f\d+|\$\d+)$/.test(formula) ? formula : store(formula));
   const store = (formula: string): string => {
     let name = known.get(formula);
@@ -334,8 +338,8 @@ export function writeEnhanced(geometry: Geometry | undefined, size: { readonly w
   }
   const place = (of: Coordinate, box: number | undefined): string => {
     if (box) return typeof of === 'number' ? plain(of) : equation(operand(of));
-    if (typeof of === 'number') return plain(round(of / 360, 3));
-    return Object.hasOwn(NAMES, of) || unit === 1 ? equation(sized(entryOf(NAMES, of) ?? '').replaceAll('*360', '') || operand(of)) : store(`${operand(of)}/360`);
+    if (typeof of === 'number') return plain(round(of / emu, 3));
+    return Object.hasOwn(NAMES, of) || isPreset ? equation(sized(entryOf(NAMES, of) ?? '').replaceAll(`*${emu}`, '') || operand(of)) : store(`${operand(of)}/${emu}`);
   };
   const letters = { moveTo: 'M', lineTo: 'L', cubicTo: 'C', quadTo: 'Q' } as const;
   const path = custom.paths.map(({ commands, fill, stroke, width, height }) => [
@@ -364,22 +368,22 @@ export function writeEnhanced(geometry: Geometry | undefined, size: { readonly w
   const attributes: Record<string, string | undefined> = {
     // The size itself, so that `right` and `bottom` in formulas are that. PowerPoint takes `width` and `height` for much more than the
     // box, and shows no slide that says `logwidth`, which LibreOffice has with an empty box.
-    'svg:viewBox': `0 0 ${Math.round(size.width * HUNDREDTHS) || 1} ${Math.round(size.height * HUNDREDTHS) || 1}`, 'draw:type': geometry && 'preset' in geometry ? `ooxml-${geometry.preset}` : 'ooxml-non-primitive',
+    'svg:viewBox': `0 0 ${Math.round(size.width * perPoint) || 1} ${Math.round(size.height * perPoint) || 1}`, 'draw:type': geometry && 'preset' in geometry ? `ooxml-${geometry.preset}` : 'ooxml-non-primitive',
     'draw:mirror-horizontal': flips.flipH ? 'true' : undefined, 'draw:mirror-vertical': flips.flipV ? 'true' : undefined,
     'draw:modifiers': adjust.length ? adjust.map(([, value]) => plain(value)).join(' ') : undefined,
     'draw:text-areas': textRect && [across(textRect.left), down(textRect.top), across(textRect.right), down(textRect.bottom)].join(' '),
     'draw:glue-points': custom.sites?.length ? custom.sites.map(({ x, y }) => `${across(x)} ${down(y)}`).join(' ') : undefined,
     'draw:glue-point-leaving-directions': sites?.length ? sites.map(({ angle }) => plain(-angle - 90)).join(', ') : undefined,
-    'draw:enhanced-path': isWorkedOut ? workedOut(paths) : simple, 'drawooo:enhanced-path': isWorkedOut || simple !== path ? path : undefined,
-    'drawooo:sub-view-size': boxed ? custom.paths.map(({ width = size.width * HUNDREDTHS, height = size.height * HUNDREDTHS }) => `${Math.round(width)} ${Math.round(height)}`).join(' ') : undefined,
+    'draw:enhanced-path': isWorkedOut ? workedOut(paths, perPoint) : simple, 'drawooo:enhanced-path': isWorkedOut || simple !== path ? path : undefined,
+    'drawooo:sub-view-size': boxed ? custom.paths.map(({ width = size.width * perPoint, height = size.height * perPoint }) => `${Math.round(width)} ${Math.round(height)}`).join(' ') : undefined,
   };
   return xml('draw:enhanced-geometry', attributes, equations.map((formula, i) => xml('draw:equation', { 'draw:name': `f${i}`, 'draw:formula': formula })), handles);
 }
 const plain = (value: number): string => String(round(value, 4));
 
-function workedOut(paths: ResolvedGeometry['paths']): string {
+function workedOut(paths: ResolvedGeometry['paths'], perPoint: number): string {
   return paths.map(({ path, fill, stroke }) => [
-    ...path.map(([letter, ...at]) => (letter === 'Z' ? 'Z' : `${letter} ${at.map((of) => Math.round(of * HUNDREDTHS)).join(' ')}`)), fill === 'none' && 'F', stroke === false && 'S', 'N',
+    ...path.map(([letter, ...at]) => (letter === 'Z' ? 'Z' : `${letter} ${at.map((of) => Math.round(of * perPoint)).join(' ')}`)), fill === 'none' && 'F', stroke === false && 'S', 'N',
   ].filter(Boolean).join(' ')).join(' ');
 }
 

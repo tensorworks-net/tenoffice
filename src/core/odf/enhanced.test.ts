@@ -23,14 +23,20 @@ const distance = (a: ReturnType<typeof outline>, b: ReturnType<typeof outline>):
   return most;
 };
 
-test('every preset, written with its formulas, is the same shape when read without its name', () => {
+test.each([undefined, 20])('every preset, written with its formulas, is the same shape when read without its name (%s units to a point)', (perPoint) => {
   const wrong = Object.keys(PRESET_SHAPES).flatMap((preset) => {
-    const written = writeEnhanced({ preset }, size, {});
+    const written = writeEnhanced({ preset }, size, {}, perPoint);
     const { geometry } = readEnhanced({ ...written, attributes: { ...written.attributes, 'draw:type': 'non-primitive' } }, size);
     const apart = distance(outline({ preset }), outline(geometry));
     return apart < 3 ? [] : [`${preset} ${apart}`];
   });
   expect(wrong).toEqual([]);
+});
+
+test('lengths in the formulas of other shapes are in the units of the box: hundredths of a millimeter, or twips in text documents', () => {
+  const of = (perPoint?: number) => writeEnhanced({ custom: { paths: [{ commands: [['moveTo', 0, 0], ['lineTo', 1_270_000, 'b'], ['close']] }] } }, size, {}, perPoint).attributes;
+  expect([of()['svg:viewBox'], of()['draw:enhanced-path']]).toEqual(['0 0 10583 4233', 'M 0 0 L 3527.778 ?f0 Z N']);
+  expect([of(20)['svg:viewBox'], of(20)['draw:enhanced-path']]).toEqual(['0 0 6000 2400', 'M 0 0 L 2000 ?f0 Z N']);
 });
 
 test('and with its name is the preset again', () => {

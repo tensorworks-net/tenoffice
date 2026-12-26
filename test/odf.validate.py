@@ -58,6 +58,16 @@ def label(name):
     uri, _, local = name.rpartition('}')
     return f"{short.get(uri + '}', '?')}:{local}" if uri else local
 
+# LibreOffice goes by twips in the text of shapes of Office's in a text document, whatever box they are in: `ooxml-rect` with a box of 6996 has room for
+# 6996 twips.
+UNITS = {'pt': 20, 'in': 1440, 'cm': 1440 / 2.54, 'mm': 144 / 2.54}
+def misplaced(root):
+    for shape in root.iter(NS['draw'] + 'custom-shape') if root.find(f'.//{NS["office"]}text') is not None else ():
+        for geometry in shape.iterchildren(NS['draw'] + 'enhanced-geometry'):
+            size, box = re.fullmatch(r'([\d.]+)(pt|in|cm|mm)', shape.get(NS['svg'] + 'width') or ''), (geometry.get(NS['svg'] + 'viewBox') or '').split()
+            if not size or len(box) < 4 or not (geometry.get(NS['draw'] + 'type') or '').startswith('ooxml-') or not geometry.get(NS['draw'] + 'text-areas'): continue
+            if float(box[2]) and abs(float(size[1]) * UNITS[size[2]] - float(box[2])) > 2: yield 'the box of a shape with a place for text is not in twips'
+
 def named(roots, files, base):
     styles, lists, pages, layouts, others = collections.defaultdict(set), set(), set(), set(), set()
     for root in roots:
@@ -75,6 +85,7 @@ def named(roots, files, base):
     ids = set()
     for root in roots:
         if root.find(f'.//{NS["text"]}deletion//{NS["text"]}change') is not None: yield 'a text:deletion in another, over which LibreOffice ends itself'
+        yield from misplaced(root)
         for element in root.iter(etree.Element):
             tag, local = label(element.tag), element.tag.rpartition('}')[2]
             for key, value in element.attrib.items():
