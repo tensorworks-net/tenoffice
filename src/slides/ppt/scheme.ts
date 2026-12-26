@@ -4,7 +4,7 @@
 import { luminance, parseRgb, resolveColor, toHex, type Color } from '../../core/color.ts';
 import { OFFICE_THEME } from '../../core/drawing/office-theme.ts';
 import type { ColorMap, Theme, ThemeFont, ThemeSlot } from '../../core/drawing/theme.ts';
-import { colorOf, type ArtProps } from '../../core/ole/art/index.ts';
+import { colorOf, PATTERN, PICTURE, type ArtProps } from '../../core/ole/art/index.ts';
 import type { OleRecord } from '../../core/ole/records.ts';
 import type { FontNames } from '../../core/text/properties.ts';
 import { SCHEME, T } from './names.ts';
@@ -23,8 +23,13 @@ export function readScheme(list: readonly OleRecord[]): Scheme | undefined {
 export const schemeColor = (index: number): Color | undefined => (SCHEME[index] ? { theme: SCHEME[index] } : undefined);
 
 // The scheme with the color that the background really has, which may be none of its own: that of the fill, or what a gradient begins with.
-export const schemeOn = (background: ArtProps | undefined, scheme: Scheme): Scheme => (background
-  ? [toHex(resolveColor(colorOf('fillColor', background, schemeColor), { theme: colorsOf(scheme), map: mapOf(scheme) })), ...scheme.slice(1)] : scheme);
+// PowerPoint 2021 takes the back color of a pattern, and for a picture that of the scheme, whatever color the fill says besides; not so
+// for a texture (measured by the shadows that it gives to text).
+export function schemeOn(background: ArtProps | undefined, scheme: Scheme): Scheme {
+  if (!background || background.fillType === PICTURE) return scheme;
+  const color = colorOf(background.fillType === PATTERN ? 'fillBackColor' : 'fillColor', background, schemeColor);
+  return [toHex(resolveColor(color, { theme: colorsOf(scheme), map: mapOf(scheme) })), ...scheme.slice(1)];
+}
 
 export const sameScheme = (a: Scheme, b: Scheme | undefined): boolean => a.join() === b?.join();
 

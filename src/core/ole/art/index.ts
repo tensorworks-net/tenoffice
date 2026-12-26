@@ -3,6 +3,7 @@
 // `readDrawings` with an `ArtHost`, the application's part in it, for our model.
 export { ArtPictures, ArtPictureStore } from './blips.ts';
 export { colorOf, readColor, type SchemeColor } from './color.ts';
+export { PATTERN, PICTURE } from './fill.ts';
 export { artArray, kindOf, readProperties, writeProperties, type ArtArray, type ArtProps } from './properties.ts';
 export { openMetro, openPart, type OpenedPart } from './metro.ts';
 export { readDefaults, readDrawings, readLook, readSingle, type ArtHost, type Box } from './read.ts';

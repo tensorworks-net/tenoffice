@@ -2,6 +2,7 @@
 // and later is taken away: its records get a number that nobody knows.
 import { expect, test } from 'vitest';
 import type { Drawing, Placeholder, Shape, TableFrame } from '../../core/drawing/model.ts';
+import { PATTERN, PICTURE } from '../../core/ole/art/index.ts';
 import { bytes, concat, findRecord, isContainer, records, writeContainer, writeRecord, type OleRecord } from '../../core/ole/records.ts';
 import { Reader } from '../../core/image/reader.ts';
 import { readCfb, readStream, writeCfb } from '../../core/package/cfb.ts';
@@ -14,6 +15,7 @@ import { T } from './names.ts';
 import type { Objects } from './objects.ts';
 import { readOldAnimations } from './old-animation.ts';
 import { read } from './read.ts';
+import { DEFAULT_SCHEME, schemeOn } from './scheme.ts';
 import type { PageShapes } from './shapes.ts';
 import { readBody } from './text.ts';
 import { readCharacter, settle } from './text-style.ts';
@@ -174,6 +176,13 @@ test('the shadow of text stands out against the background and the text', async 
   expect(await shadows(on('000066'))).toEqual(colors('000000', 'FFFFFF', '000000'));
   expect(await shadows(on('000000'))).toEqual(colors('FFFFFF', 'FFFFFF', '6871B2')); // that of the scheme's shadows
   expect(await shadows(on('000066'), '000000')).toEqual(colors('FFFFFF', 'FFFFFF', '6871B2')); // the background that is there counts, not the scheme's
+});
+
+test('behind text is the first color of a fill, the back color of a pattern, and that of the scheme for a picture', () => {
+  const scheme = ['000099', ...DEFAULT_SCHEME.slice(1)], [SOLID, TEXTURE] = [0, 2], red = 0x0000ff, green = 0x00ff00; // BBGGRR
+  const behind = (fillType: number): unknown => schemeOn({ fillType, fillColor: red, fillBackColor: green }, scheme)[0];
+  expect([SOLID, PATTERN, TEXTURE, PICTURE].map(behind)).toEqual(['FF0000', '00FF00', 'FF0000', '000099']);
+  expect(schemeOn({ fillType: TEXTURE }, scheme)[0]).toBe('FFFFFF'); // white where it says nothing
 });
 
 test('a bullet has a color of its own only if its flag says so, there or on the level above', () => {
