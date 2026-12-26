@@ -2,6 +2,12 @@
 import { expect, test } from 'vitest';
 import { album } from '../examples/slides/album.ts';
 import { company } from '../examples/slides/company.ts';
+import { layers } from '../examples/slides/effects/layers.ts';
+import { neon } from '../examples/slides/effects/neon.ts';
+import { passages } from '../examples/slides/effects/passages.ts';
+import { planets } from '../examples/slides/effects/planets.ts';
+import { race } from '../examples/slides/effects/race.ts';
+import { zoom } from '../examples/slides/effects/zoom.ts';
 import { pitch } from '../examples/slides/pitch.ts';
 import { report } from '../examples/slides/report.ts';
 import { topics } from '../examples/slides/topics.ts';
@@ -16,7 +22,7 @@ const plain = ({ kept: _, media, themes, notesMaster, ...presentation }: Present
   JSON.parse(JSON.stringify(presentation, (key, value: unknown) => (NAMES.has(key) || (key === 'id' && /^p?\d$/.test(String(value))) ? undefined : value === 'end' ? 'right' : value))),
 ];
 
-test.each(Object.entries({ pitch, report, company, album, topics }))('%s', async (_, deck) => {
+test.each(Object.entries({ pitch, report, company, album, topics, planets, zoom, layers, race, neon, passages }))('%s', async (_, deck) => {
   expect([...validate(deck)]).toEqual([]);
   const again = await read(await write(deck));
   expect(plain(again)).toEqual(plain(deck));

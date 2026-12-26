@@ -10,6 +10,8 @@ export {
 } from './content.ts';
 export { CHART_KINDS, type ChartKind } from '../core/chart/create.ts';
 export { line, shape, textBox, type NewDrawing, type NewShape } from '../core/drawing/edit/insert.ts';
+export type { Drawing, Effects, Fill, Frame, Geometry, GeometryCommand, Line, Picture, Shadow, Shape } from '../core/drawing/model.ts';
+export type { Color } from '../core/color.ts';
 export { pictureFrom } from '../core/drawing/edit/media.ts';
 export { createTheme, type NewTheme } from '../core/drawing/office-theme.ts';
 export { paragraph, run, type Blocks, type Content } from '../core/text/content.ts';

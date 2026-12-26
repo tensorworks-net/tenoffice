@@ -44,6 +44,8 @@ Node, Vitest and Bun run the TypeScript sources as they are, so there is no buil
   of it is in `docs/checklist/converted.md`.
 - **PDFs in other readers** (`test/pdf.corpus.ts`): what qpdf, Poppler and pdf.js find in them, and with `--verapdf` whether they are PDF/A and
   PDF/UA; `node tools/pdf.ts <document> <out.pdf> '{ "forms": true }'` for one, with any options. `test/print.browser.ts` prints documents in browsers.
+- **Shows as films** (`node tools/film.ts deck.pptx film.mp4`, or `sheet.png --stills 1,2.5` to look at some moments): plays a presentation from its
+  file with its transitions and animations, and paints every picture of it. Those of `examples/slides/effects` were made with it.
 - **At random** (`*.fuzz.test.ts`): `FUZZ=2000 SEED=1` for more sessions, or for one again, on the server (`./dev bash -c "FUZZ=2000 npx
   vitest run src/core/edit/network.fuzz.test.ts"`, or with `./dev long`).
 - **In browsers** (`test/*.browser.ts`, `./dev node test/equations.browser.ts`): clicking, typing and dragging in Chromium;
