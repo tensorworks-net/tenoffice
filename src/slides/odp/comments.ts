@@ -1,6 +1,6 @@
 // Comments: an <officeooo:annotation> at a place of the slide ↔ `SlideComment`. Who wrote one is said by name.
 import { entryOf, setEntry } from '../../core/entries.ts';
-import { writeText } from '../../core/odf/inline.ts';
+import { closed, writeText } from '../../core/odf/inline.ts';
 import { length, toLength } from '../../core/odf/values.ts';
 import { child, elements, textContent, xml, type XmlElement } from '../../core/package/xml.ts';
 import { isParagraph, paragraph } from '../../core/text/text.ts';
@@ -47,6 +47,6 @@ export function writeComments(comments: readonly SlideComment[] = [], authors: P
     return xml('officeooo:annotation', {
       'office:name': answered.has(id) ? nameOf(id) : undefined, 'loext:parent-name': parent === undefined ? undefined : nameOf(parent), 'loext:resolved': resolved ? 'true' : undefined,
       'svg:x': toLength(left!), 'svg:y': toLength(top!), 'svg:width': WIDTH, 'svg:height': HEIGHT,
-    }, xml('dc:creator', null, name), initials && xml('meta:creator-initials', null, initials), date && xml('dc:date', null, date.replace(/Z$/, '')), text.blocks.filter(isParagraph).map(({ content }) => xml('text:p', null, content.flatMap(({ text: letters }) => writeText(letters ?? '')))));
+    }, xml('dc:creator', null, name), initials && xml('meta:creator-initials', null, initials), date && xml('dc:date', null, date.replace(/Z$/, '')), text.blocks.filter(isParagraph).map(({ content }) => xml('text:p', null, closed(content.flatMap(({ text: letters }) => writeText(letters ?? ''))))));
   });
 }

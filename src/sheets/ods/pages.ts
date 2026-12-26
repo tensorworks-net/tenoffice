@@ -1,5 +1,6 @@
 // Page styles of sheets: a table's style names a master page (§16.9), which has headers and footers and names a page layout
 // (§16.5) with the paper, the margins and what is printed ↔ a sheet's page setup. Headers are texts with codes in them for us.
+import { closed } from '../../core/odf/inline.ts';
 import type { Color } from '../../core/color.ts';
 import { entryOf } from '../../core/entries.ts';
 import { readCharacter } from '../../core/odf/character.ts';
@@ -264,5 +265,5 @@ function writeRuns(runs: readonly HeaderRun[], book: StyleBook, font: Font): Xml
       });
     } else if (run.field in CODES) add([CODES[run.field]!()], run.font);
   }
-  return lines.map((nodes) => xml('text:p', null, nodes));
+  return lines.map((nodes) => xml('text:p', null, closed(nodes)));
 }

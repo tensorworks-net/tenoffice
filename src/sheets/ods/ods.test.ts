@@ -33,6 +33,13 @@ const find = (root: XmlElement, name: string): XmlElement[] => [...elements(root
 
 // ---- cells ----
 
+test('a space at the end is an element, for the standard leaves others out there, and so does Excel', async () => {
+  const values = ['a ', richText('b  '), 'c \nd', ' '], workbook = withGrid((grid) => { values.forEach((value, row) => { grid.cell(row, 0, { value }); }); }, { page: { headerFooter: { oddHeader: '&Lleft ' } } });
+  const ends = find(await xmlOf(workbook), 'text:p').map(({ children }) => children.at(-1));
+  expect(ends.filter((end) => typeof end === 'string' && end.endsWith(' '))).toEqual([]);
+  expect(cells((await again(workbook)).sheets[0]).map(([, , { value }]) => value)).toEqual(['a ', 'b  ', 'c \nd', ' ']);
+});
+
 test('values of every type', async () => {
   const { sheets: [sheet] } = await read({
     table: `<table:table-row><table:table-cell office:value-type="float" office:value="1.5"><text:p>1,5</text:p></table:table-cell><table:table-cell office:value-type="string"><text:p>a<text:s text:c="2"/>b</text:p><text:p>c</text:p></table:table-cell>

@@ -71,12 +71,13 @@ function onlyPage(workbook: Workbook, index: number | undefined, environment: Pr
   return finish(filled ?? { sheet, size, scale, first: true, paint: () => [] }, 1, () => 1, workbook, environment);
 }
 
+const UNALIGNED = 54;                      // what headers keep free of a page if they do not go by its margins
 function finish(plan: Plan, number: number, count: () => number | string, workbook: Workbook, environment: SheetEnvironment, parts?: PagePart[]): Page {
   const { sheet, size: { width, height, margins }, scale } = plan, { headerFooter = {} } = sheet.page ?? {}, scene: Item[] = [];
   const { differentFirst, differentOddEven, alignWithMargins = true, scaleWithDocument = true, pictures } = headerFooter;
   const kind = differentFirst && plan.first ? 'first' : differentOddEven && number % 2 === 0 ? 'even' : 'odd';
   const looks = looksOf(workbook, environment.fonts), size = scaleWithDocument ? scale : 1;
-  const left = alignWithMargins ? margins.left : 50.4, right = alignWithMargins ? margins.right : 50.4;
+  const left = alignWithMargins ? margins.left : UNALIGNED, right = alignWithMargins ? margins.right : UNALIGNED;
   for (const [where, text] of [['Header', headerFooter[`${kind}Header`]], ['Footer', headerFooter[`${kind}Footer`]]] as const) {
     if (!text) continue;
     const places = `${where[0]}${kind === 'odd' ? '' : kind.toUpperCase()}`, own = (part: string) => entryOf(pictures, `${part}${places}`);

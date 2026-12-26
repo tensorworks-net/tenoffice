@@ -44,7 +44,8 @@ export function asInLibreOffice(workbook: Workbook, fonts: Fonts, format = 'xlsx
 const OLD: ReadonlySet<string> = new Set(['xls', 'xlt']);
 
 // Its headers begin where the file has them and push the cells away, by the height of their lines more than was reckoned for them.
-function withRoom(page: PageSetup, workbook: Workbook, fonts: Fonts): PageSetup {
+function withRoom(given: PageSetup, workbook: Workbook, fonts: Fonts): PageSetup {
+  const page = given.headerFooter ? { ...given, headerFooter: { ...given.headerFooter, alignWithMargins: true } } : given; // which all are there
   const { margins, headerFooter: { oddHeader = '', oddFooter = '' } = {} } = page;
   if (!margins) return page;
   const more = (text: string, room: number): number => {

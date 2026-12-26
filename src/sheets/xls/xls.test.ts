@@ -229,6 +229,12 @@ test('what Excel demands and the model does not', async () => {
   for (const one of [sheet, chart]) expect(one).toMatchObject({ page, tabColor: { rgb: 'FF0000' } });
 });
 
+test('headers align with the margins only if the file says so', async () => { // which files from before 2007 cannot; asked of Excel 2021
+  const headers = [{ oddHeader: '&Lyes' }, { oddHeader: '&Lno', alignWithMargins: false }];
+  const { sheets } = await again(createWorkbook({ sheets: headers.map((headerFooter, i) => ({ name: `S${i}`, page: { headerFooter } })) }));
+  expect(sheets.map(({ page }) => page!.headerFooter)).toEqual(headers);
+});
+
 test('cells beyond what fits are left out', async () => {
   const {
     grid,

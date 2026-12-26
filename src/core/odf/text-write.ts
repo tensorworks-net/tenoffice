@@ -14,7 +14,7 @@ import { writeCharacter } from './character.ts';
 import type { OdfTarget } from './context.ts';
 import { writeDataStyle } from './data-styles.ts';
 import { codeOfField, isTimeField } from './date-fields.ts';
-import { lastCharacter, writeText } from './inline.ts';
+import { closed, lastCharacter, writeText } from './inline.ts';
 import { NumbersWritten } from './numbering.ts';
 import type { OdfOutput } from './output.ts';
 import { withHyphens, writeParagraph } from './paragraph.ts';
@@ -121,7 +121,7 @@ function writeShapeParagraph({ block, index, level, inherited }: Item, props: Pa
   const end = common(whole(block.mark ?? block.content.at(-1)?.props), block.content.map((run) => whole(asLink(run.props)))), { bullet: _, level: __, lineHeight: ___, ...lines } = props;
   const own = over({ ...lines, ...lineSpaces(props, inherited, block) }, below, PLAIN_SHAPE_PARAGRAPH);
   const name = book.style('paragraph', [writeParagraph(own, writer), withHyphens(style(end, said), own)]), id = ids?.(index);
-  return xml('text:p', { 'xml:id': id, 'text:id': id, 'text:style-name': name }, writeInlines(block.content, (own) => book.style('text', [style(whole(asLink(own)), { ...said, ...end, ...(own.link && { color: undefined }) })]), target));
+  return xml('text:p', { 'xml:id': id, 'text:id': id, 'text:style-name': name }, closed(writeInlines(block.content, (own) => book.style('text', [style(whole(asLink(own)), { ...said, ...end, ...(own.link && { color: undefined }) })]), target)));
 }
 
 // Space counted in lines is so much of the size of the text.

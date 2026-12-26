@@ -61,6 +61,8 @@ export function digitOf(fonts: Fonts, given: Font): Digit {
 // lines are as their outlines say. `knows` does not count what has the same widths, as Carlito and Caladea have.
 const AS_DRAWN = ['Calibri', 'Calibri Light', 'Cambria'];
 const NAMES = new Map([...[...[SCREEN_LINES, PAPER_LINES].flatMap(Object.keys), ...AS_DRAWN].map((name) => [name, name] as const), ...Object.entries(SAME_FONTS)].map(([name, family]) => [name.toLowerCase(), family]));
+// Whether we know how high its lines are: those of the font itself, or of the one that Excel takes for it.
+export const isKnown = (fonts: Fonts, font: Font): boolean => NAMES.has(font.family.toLowerCase()) || (fonts.knows?.(font) ?? fonts.resolve(font.family) === font.family);
 const onWindows = (fonts: Fonts, font: Font): Font => {
   const family = NAMES.get(font.family.toLowerCase()) ?? (fonts.knows?.(font) === false ? 'Arial' : font.family);
   return family === font.family ? font : { ...font, family };

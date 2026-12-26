@@ -10,7 +10,7 @@ import { type Axis, axisOf } from './axis.ts';
 import { looksOf } from './look.ts';
 import { memoize } from './memo.ts';
 import { cellRulesOf } from './cell-rules.ts';
-import { type Digit, digitOfUnit, type LineSize, normalFont, type Paper, PIXEL, printed, usualColumnPixels, widthToPoints } from './sizes.ts';
+import { type Digit, digitOfUnit, isKnown, type LineSize, normalFont, type Paper, PIXEL, printed, usualColumnPixels, widthToPoints } from './sizes.ts';
 
 export interface SheetGeometry {
   readonly rows: Axis;
@@ -60,7 +60,7 @@ export const heightRule = (workbook: Workbook, { grid, defaults }: Pick<Sheet, '
   if (measuresAgain !== 'elsewhere') return measuresAgain === 'always' ? AGAIN : KEPT;
   const { normal } = looksOf(workbook, fonts), font = normalFont(workbook);
   if (!defaults?.rowHeight || Math.abs(defaults.rowHeight - normal.height) < 0.1) return KEPT;
-  return (fonts.knows?.(font) ?? fonts.resolve(font.family) === font.family) ? fromElsewhere(normal) : KEPT;
+  return isKnown(fonts, font) ? fromElsewhere(normal) : KEPT;
 };
 // Several lines of the default font as they are here: so high was the row where it was measured last, and it would be again. Excel's
 // letters on the screen have whole pixels, so it breaks some lines where we would not.

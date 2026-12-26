@@ -73,7 +73,7 @@ export const SAME_FONTS: Readonly<Record<string, string>> = {
   'ＭＳ Ｐゴシック': 'MS PGothic', 'ＭＳ ゴシック': 'MS Gothic', 'ＭＳ 明朝': 'MS Mincho', 'ＭＳ Ｐ明朝': 'MS PMincho', '游ゴシック': 'Yu Gothic', 'メイリオ': 'Meiryo',
   '맑은 고딕': 'Malgun Gothic', '굴림': 'Gulim', '굴림체': 'GulimChe', '돋움': 'Dotum', '바탕': 'Batang', '바탕체': 'BatangChe',
   Helv: 'MS Sans Serif', 'Tms Rmn': 'MS Serif', Times: 'Times New Roman', Helvetica: 'Arial', 'Arial MT': 'Arial', 'Arial Cyr': 'Arial', 'Arial CE': 'Arial', 'CG Times': 'Arial',
-  Geneva: 'Arial', Palatino: 'Arial', Monaco: 'Arial', Futura: 'Arial', Optima: 'Arial', 'New York': 'Arial', '明朝': 'Arial',
+  Osaka: 'MS Gothic', Geneva: 'Arial', Palatino: 'Arial', Monaco: 'Arial', Futura: 'Arial', Optima: 'Arial', 'New York': 'Arial', '明朝': 'Arial',
 };
 
 // On paper: the dots of a printer (600 in an inch) that a row takes in a default font of these sizes.

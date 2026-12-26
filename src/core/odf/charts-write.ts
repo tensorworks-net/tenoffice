@@ -21,7 +21,7 @@ import { writeView } from './chart-view.ts';
 import { CLASSES, ERRORS, MORE_SYMBOLS, MOST_CELLS, MOST_ROWS, PIES, POSITIONS, SHAPES, SYMBOLS, TIME_UNITS, TRENDS, UNITS } from './chart-words.ts';
 import type { OdfTarget } from './context.ts';
 import { writeDataStyle } from './data-styles.ts';
-import { writeText } from './inline.ts';
+import { closed, writeText } from './inline.ts';
 import { writeGraphicStyle } from './look.ts';
 import { OdfOutput, StyleBook, type InnerDocument } from './output.ts';
 import { plainLook } from './resolve.ts';
@@ -217,7 +217,7 @@ class ChartWriter {
     const properties: Attributes = { 'chart:auto-position': toBoolean(!placed['svg:x']) };
     // What all of its words are like is the look of the title, for LibreOffice knows no style of a paragraph here.
     const pieces = piecesOf(text), [first] = pieces, isEven = pieces.every(({ props }) => equal(props, first?.props)), look = isEven ? { ...title, font: { ...title.font, ...first?.props } } : title;
-    return xml(name, { ...placed, 'chart:style-name': this.#style(properties, {}, title, { look, base }) }, xml('text:p', null, pieces.length <= 1 ? writeText(first?.text ?? '') : this.#spans(pieces, this.#font(look, base))));
+    return xml(name, { ...placed, 'chart:style-name': this.#style(properties, {}, title, { look, base }) }, xml('text:p', null, pieces.length <= 1 ? closed(writeText(first?.text ?? '')) : this.#spans(pieces, this.#font(look, base))));
   }
 
   #legend(legend: Legend, base: CharacterProps): XmlElement {

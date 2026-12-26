@@ -105,14 +105,14 @@ export function writePage(records: RecordWriter, page: PageSetup): void {
   });
 }
 
-// What Excel 2007 added to headers and footers.
+// What Excel 2007 added to headers and footers. Without it they do not align with the margins.
 export function writeHeaderFooter(records: RecordWriter, { headerFooter }: PageSetup): void {
   if (!headerFooter) return;
   const {
     evenHeader = '', evenFooter = '', firstHeader = '', firstFooter = '', differentOddEven, differentFirst,
     scaleWithDocument = true, alignWithMargins = true,
   } = headerFooter;
-  if (!differentOddEven && !differentFirst && scaleWithDocument && alignWithMargins) return;
+  if (!differentOddEven && !differentFirst && scaleWithDocument && !alignWithMargins) return;
   const texts = [evenHeader, evenFooter, firstHeader, firstFooter].map((text) => text.slice(0, 255));
   future(records, RECORD.HeaderFooter, (out) => {
     out.zeros(16).u16((differentOddEven ? 1 : 0) | (differentFirst ? 2 : 0) | (scaleWithDocument ? 4 : 0)

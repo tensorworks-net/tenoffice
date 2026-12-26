@@ -34,7 +34,9 @@ What they still show otherwise:
 - .ppt in PowerPoint: text has no glow (`neon`). Letter spacing, capitals and highlighting are lost, for they stand in a part whose checksum we do not know.
 - PowerPoint does not draw PICT pictures (`pictures.ppt`), and without a window no table styles of a presentation's own, so those were not compared.
 - Not as in PowerPoint yet: text spread over the line, the corners of outlines of bodies, letters filled with a picture.
-- Real documents were only opened and counted, not looked at.
+- Word documents: 1,051 features one by one in .docx, .doc, .rtf and .odt, and 1,318 documents after random edits: Word 2021 opens all of them. In .docx 964 features are what was meant;
+  of the other 87 most are kinds of controls that Word does not count and descriptions that it reads but does not report.
+- .odt from Word: engraved letters, shadows, kerning and some borders are lost on reading. Hebrew that is typed outside of marked text gets no mark yet, and Word goes by marks.
 
 The last complete run of the suite, on 2026-12-26: all 7,986 tests passed; no type errors. Every commit since the repo is on GitHub had such a run.
 

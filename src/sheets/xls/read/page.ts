@@ -23,7 +23,7 @@ export function pageHandlers(sheet: SheetDraft, context: Context): Handlers & { 
     }
     if (at.length) put(at);
   };
-  let fits = false, fitWidth = 1, fitHeight = 1;
+  let fits = false, fitWidth = 1, fitHeight = 1, isAligned = false; // headers with the margins: before 2007 they never were
   return {
     [RECORD.Header]: text((text) => { if (text) words.oddHeader = text; }),
     [RECORD.Footer]: text((text) => { if (text) words.oddFooter = text; }),
@@ -31,12 +31,13 @@ export function pageHandlers(sheet: SheetDraft, context: Context): Handlers & { 
       const isOwn = reader.skip(12).bytes(16).every((byte) => byte === 0), flags = reader.u16();
       const lengths = [reader.u16(), reader.u16(), reader.u16(), reader.u16()];
       if (!isOwn) return;                  // a custom view's
+      isAligned = (flags & 8) !== 0;
       (['evenHeader', 'evenFooter', 'firstHeader', 'firstFooter'] as const).forEach((name, i) => {
         const text = lengths[i] ? context.text.long(reader) : '';
         if (text) words[name] = text;
       });
       Object.assign(words, flags & 1 && { differentOddEven: true }, flags & 2 && { differentFirst: true },
-        !(flags & 4) && { scaleWithDocument: false }, !(flags & 8) && { alignWithMargins: false });
+        !(flags & 4) && { scaleWithDocument: false });
     },
     [RECORD.LeftMargin]: (reader) => { margins.left = reader.f64() * 72; },
     [RECORD.RightMargin]: (reader) => { margins.right = reader.f64() * 72; },
@@ -73,7 +74,7 @@ export function pageHandlers(sheet: SheetDraft, context: Context): Handlers & { 
       if (!(flags & NOTHING_SET)) Object.assign(page, dpi && { dpi }, copies > 1 && { copies });
     },
     end: () => {
-      if (Object.keys(words).length) page.headerFooter = words;
+      if (Object.keys(words).length) page.headerFooter = { ...words, ...(!isAligned && { alignWithMargins: false }) };
       page.margins = { left: 54, right: 54, top: 72, bottom: 72, header: 36, footer: 36, ...margins }; // which Excel only writes if they are others
       if (fits) Object.assign(page, { fitWidth, fitHeight });
     },

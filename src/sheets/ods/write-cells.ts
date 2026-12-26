@@ -5,7 +5,7 @@ import { entryOf } from '../../core/entries.ts';
 import { serialize, xml, type XmlElement, type XmlNode } from '../../core/package/xml.ts';
 import { escapeAttribute, escapeText } from '../../core/package/xml.ts';
 import type { StyleBook } from '../../core/odf/output.ts';
-import { writeText } from '../../core/odf/inline.ts';
+import { closed, writeText } from '../../core/odf/inline.ts';
 import type { CharacterProps, Hyperlink } from '../../core/text/properties.ts';
 import type { RichText } from '../../core/text/text.ts';
 import { NORMAL } from '../format.ts';
@@ -166,7 +166,7 @@ export class CellWriter {
     }
     // One in another is not allowed
     const whole = typeof text === 'object' && runsOf(text).some(({ props }) => props.link) ? undefined : link;
-    return lines.map((nodes) => xml('text:p', null, linked(whole, nodes)));
+    return lines.map((nodes) => xml('text:p', null, closed(linked(whole, nodes))));
   }
 
   // The cells of a what-if table have no formula of their own. LibreOffice says in each which cell is computed with what in
