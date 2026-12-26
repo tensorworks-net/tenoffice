@@ -142,5 +142,7 @@ test('a picture that is a link', () => {
   const [{ drawing }] = drawingsIn(read(`{\\*\\shppict{\\pict\\picwgoal1440\\pichgoal720\\pngblip ${PNG}}}`)) as [InlineDrawing], link = { url: 'https://a.org/', tooltip: 'tip' };
   const document = read(`{\\*\\shppict{\\pict\\picwgoal1440\\pichgoal720\\pngblip ${PNG}}}`), [paragraph] = document.body.blocks.filter(isParagraph);
   const linked = { ...document, body: { blocks: [{ ...paragraph!, content: [{ embed: { type: 'drawing', drawing: { ...drawing, link } } as InlineDrawing, props: {} }] }] } };
-  expect(drawingsIn(readFile(write(linked)))[0]!.drawing).toMatchObject({ link });
+  const again = readFile(write(linked));
+  expect(drawingsIn(again)[0]!.drawing).toMatchObject({ link });
+  expect(again.body.blocks.filter(isParagraph)[0]!.content[0]!.props.link).toBeUndefined(); // said twice there, as by Word: a field is around it
 });

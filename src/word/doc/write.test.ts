@@ -273,6 +273,7 @@ it('writes who may edit what, and the color of the pages', () => {
     { embed: { type: 'permissionStart', group: 'everyone' } }, { text: 'a' }, { embed: { type: 'permissionEnd' } }, { embed: { type: 'permissionStart', editor: 'x@example.com' } }, { text: 'b' }, { embed: { type: 'permissionEnd' } },
   ]);
   expect(document.background).toEqual({ rgb: 'FFEECC' });
+  expect(trip(['a'], { background: { rgb: 'FFEECC' } }).background).toEqual({ rgb: 'FFEECC' }); // Word says it also where it shows it on the web only
 });
 it('reads who may edit what as Word writes it, with a number of its own in the names', () => {
   const file = write(createDocument(text(paragraph([embed({ type: 'permissionStart', id: '1', group: 'everyone' }), run('a'), embed({ type: 'permissionEnd', id: '1' })])))), at = Buffer.from(file).indexOf(Buffer.from('ffff01000000080000 00ffff0100'.replace(' ', ''), 'hex'));

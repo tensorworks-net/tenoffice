@@ -121,7 +121,7 @@ export function read(data: Uint8Array, options: ReadOptions = {}): WordDocument 
     kind: 'word', body, section: sections.at(-1)!.props, headers, styles, defaults: sheet.defaults, listDefinitions, lists, comments, settings: strictIfSame(settings, styles), theme: theme ?? OFFICE_THEME,
     ...(fonts.length && { fonts: Object.fromEntries(fonts.filter(({ name }) => name).map(({ name, info: known }): [string, FontInfo] => { const embedded = files.get(name); return [name, embedded ? { ...known, embedded } : known]; })) }),
     ...(noteSeparators && { noteSeparators }), media: drawings.pictures.media, properties: { ...associated, ...dates, ...properties },
-    ...(settings.showBackground && drawings.background()), ...(macros && { kept: { format: 'doc', parts: { [MACROS]: { type: VBA, data: writeCfb(macros) } } } }),
+    ...drawings.background(), ...(macros && { kept: { format: 'doc', parts: { [MACROS]: { type: VBA, data: writeCfb(macros) } } } }),
   };
 }
 

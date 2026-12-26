@@ -1,8 +1,10 @@
 // One text of a document as it is read: the body, a header, a note, a text box. Which table a paragraph is in is known only
 // when it ends, for then it says how deep it is: so there is a list of blocks for every depth.
+import { equal } from '../../core/equal.ts';
 import { append } from '../../core/lists.ts';
 import type { ParagraphProps } from '../../core/text/properties.ts';
 import { embedded, isParagraph, paragraph, type Block, type Embed, type Inline, type Paragraph, type RichText } from '../../core/text/text.ts';
+import type { Note } from '../model.ts';
 import type { RawCharacter } from './character.ts';
 import type { ReadContext } from './context.ts';
 import type { RawParagraph } from './paragraph.ts';
@@ -37,6 +39,13 @@ export class Story {
 
   text(text: string, props: RawCharacter): void {
     const content = this.#content, last = content.at(-1);
+    const rest = (last?.embed as Note | undefined)?.mark?.length === 1 && equal(last!.props, props) ? /^\S{1,9}(?<![.,:;])(?=[.,:;]?(?:\s|$))/.exec(text)?.[0] : undefined;
+    if (rest) {
+      const note = last!.embed as Note;
+      content[content.length - 1] = embedded({ ...note, mark: note.mark! + rest } as Note, last!.props);
+      if (rest.length < text.length) this.text(text.slice(rest.length), props);
+      return;
+    }
     if (last?.text !== undefined && last.props === props) content[content.length - 1] = { text: last.text + text, props };
     else content.push({ text, props });
     this.#hasText = true;
@@ -51,12 +60,15 @@ export class Story {
     this.#content.push(embedded(embed, props));
   }
 
-  // The mark of a note, which stands before it: a few characters that look the way the note's anchor does, or are raised.
+  // The mark of a note, which stands before it: a few characters that are raised, or else one, whatever is before that. For
+  // Word it is one always, and the others of a longer mark come after the note, "[{\footnote …}1]": see `text`.
   takeMark(props: RawCharacter): { readonly text: string; readonly props: RawCharacter } {
-    const content = this.#content, last = content.at(-1);
-    if (last?.text === undefined || !/^\S{1,10}$/.test(last.text) || (last.props !== props && (last.props as RawCharacter).script !== 'super')) return { text: '', props };
-    content.pop();
-    return { text: last.text, props: last.props };
+    const content = this.#content, last = content.at(-1), look = last?.props as RawCharacter | undefined;
+    const text = look?.script === 'super' && /^\S{1,10}$/.test(last!.text ?? '') ? last!.text! : equal(look, props) ? /\S$/u.exec(last?.text ?? '')?.[0] : undefined;
+    if (!text) return { text: '', props };
+    const before = last!.text!.slice(0, -text.length);
+    content.splice(-1, 1, ...(before ? [{ text: before, props: look! }] : []));
+    return { text, props: look! };
   }
 
   // Everything since the last paragraph, put before it: the number of a list that is not one.

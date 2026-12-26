@@ -27,20 +27,22 @@ function listLevel(reader: Reader, property: Lookup, done: (level: ListLevel) =>
   reader.setCharacter({});
   reader.setParagraph({});
   return {
-    word(word, value = 0) {
+    word(word, given) {
+      const value = given ?? 0;
       switch (word) {
         case 'levelnfc': case 'levelnfcn': level.format = formatOfNumber(value); break;
         case 'leveljc': case 'leveljcn': if (value) level.align = ALIGN[value] ?? 'start'; else delete level.align; break;
         case 'levelfollow': if (value) level.follow = FOLLOW[value] ?? 'tab'; break;
         case 'levelstartat': level.start = value; break;
-        case 'levelnorestart': if (value) level.restart = 0; break;
-        case 'levellegal': if (value) level.legal = true; break;
+        // Word writes these two without a number.
+        case 'levelnorestart': if (given !== 0) level.restart = 0; break;
+        case 'levellegal': if (given !== 0) level.legal = true; break;
         case 'lvltentative': level.tentative = true; break;
         case 'levelpicture': picture = value; break;
         case 'leveltext': reader.enter(capture((text) => { level.text = levelText(text); }, () => codepageOfLabel(level.format))); break;
         case 'levelnumbers': reader.enter({ word: () => false }); break;
         case 'levelold': case 'levelprev': case 'levelprevspace': case 'levelspace': case 'levelindent': case 'levelpicturenosize': break;
-        default: return property(reader, word, value);
+        default: return property(reader, word, given);
       }
       return true;
     },

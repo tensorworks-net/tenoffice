@@ -55,7 +55,8 @@ function mathRun(reader: Reader, target: Node, property: Lookup, around: RawChar
   const properties: XmlElement[] = [];
   let text = '', look: XmlElement | undefined;
   return {
-    word(word, value = 0) {
+    word(word, given) {
+      const value = given ?? 0;
       switch (word) {
         case 'mscr': if (value) properties.push(xml('m:scr', { 'm:val': SCRIPTS[value] ?? 'roman' })); return true;
         case 'msty': properties.push(xml('m:sty', { 'm:val': STYLES[value] ?? 'i' })); return true;
@@ -64,7 +65,7 @@ function mathRun(reader: Reader, target: Node, property: Lookup, around: RawChar
         case 'maln': properties.push(xml('m:aln')); return true;
         case 'mbrk': properties.push(xml('m:brk', value ? { 'm:alnAt': value } : null)); return true;
         case 'line': text += '\n'; return true;
-        default: return property(reader, word, value);
+        default: return property(reader, word, given);
       }
     },
     text(part) {

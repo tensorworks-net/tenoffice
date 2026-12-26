@@ -57,7 +57,7 @@ const TWIPS_PER_PIXEL = 15, MOST = 1584;   // points: Word's largest page
 
 export function picture(reader: Reader): Destination {
   const info: PictureInfo = { scaleX: 100, scaleY: 100, left: 0, top: 0, right: 0, bottom: 0, bits: 1, stride: 0 }, data = new ByteBuffer(), props: ShapeProperties = {}, { story } = reader.group;
-  const at = reader.look, taken = reader.takePicture;
+  const at = reader.look, plain = reader.useCharacter(), taken = reader.takePicture;
   let isShape = false;
   return {
     data,
@@ -95,7 +95,7 @@ export function picture(reader: Reader): Destination {
       }
       if (reader.group.shapeField?.isFilled) return;
       const drawing = drawingOf(media, size, info, props, isShape, reader);
-      if (drawing) story.embed(withReach({ type: 'drawing', drawing: reader.object?.wrap(drawing) ?? drawing }, reader.theme), at);
+      if (drawing) story.embed(withReach({ type: 'drawing', drawing: reader.object?.wrap(drawing) ?? drawing }, reader.theme), drawing.link ? plain : at); // Word says its link twice: with the field around it
     },
   };
 }

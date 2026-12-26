@@ -237,6 +237,15 @@ test('notes and comments', () => {
   expect(texts(Object.values(document.comments)[0]!.content)).toEqual(['why']);
 });
 
+test('marks of notes as Word writes them: one character is before the note, and what is left of the mark after it', () => {
+  const marks = (body: string) => first(body).content.map(({ text, embed }) => text ?? [(embed as Note).mark]);
+  expect(marks('a*{\\footnote\\pard\\plain n}, b')).toEqual(['a', ['*'], ', b']);
+  expect(marks('word [{\\footnote\\pard\\plain n}1] b')).toEqual(['word ', ['[1]'], ' b']);
+  expect(marks('word{\\super [{\\footnote\\pard\\plain n}1]}, b')).toEqual(['word', ['[1]'], ', b']);
+  expect(marks('word{\\super [1]{\\footnote\\pard\\plain n}}{\\b b}')).toEqual(['word', ['[1]'], 'b']); // as LibreOffice and we have it
+  expect(marks('{\\b word}{\\i{\\footnote\\pard\\plain n}b}')).toEqual(['word', [''], 'b']);
+});
+
 test('a note has no notes and no headers of its own', () => {
   const document = read('a{\\super\\chftn}{\\footnote\\pard\\plain{\\super\\chftn} one{\\super\\chftn}{\\footnote\\ftnalt\\pard\\plain{\\super\\chftn} two\\par three}{\\header gone} four}'), [note] = paragraphs(document.body)[0]!.content.flatMap(({ embed }) => (embed?.type === 'footnote' ? [embed as Note] : []));
   expect([texts(note!.content), document.headers]).toEqual([['<noteMark> one<noteMark> two', 'three four'], {}]);
@@ -311,6 +320,13 @@ test('a section can take back the gutter of the document', () => {
 test('the black behind the numbers of Word 2000 is not there', () => {
   const level = (fill: string): unknown => read('a', `{\\*\\listtable{\\list{\\listlevel\\levelnfc0{\\leveltext\\'02\\'00.;}{\\levelnumbers\\'01;}\\chbrdr\\brdrnone\\chshdng0${fill}}\\listid7}}`).listDefinitions['0']!.levels[0]!.character?.shading;
   expect([level('\\chcfpat1\\chcbpat1'), level('\\chcbpat1')]).toMatchObject([undefined, { fill: { rgb: 'FF0000' } }]);
+});
+
+test('words of a level that have no number, as Word writes them', () => {
+  const level = (words: string) => read('a', `{\\*\\listtable{\\list{\\listlevel\\levelnfc0${words}{\\leveltext\\'02\\'00.;}{\\levelnumbers\\'01;}\\b\\i0}\\listid7}}`).listDefinitions['0']!.levels[0]!;
+  expect(level('\\levellegal\\levelnorestart')).toMatchObject({ legal: true, restart: 0, character: { bold: true, italic: false } });
+  expect(level('\\levellegal0\\levelnorestart0')).not.toHaveProperty('legal');
+  expect(level('\\levellegal0\\levelnorestart0')).not.toHaveProperty('restart');
 });
 
 test('a bullet has no number, though its text has a place for one', () => {
