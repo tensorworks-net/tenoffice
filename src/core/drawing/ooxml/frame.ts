@@ -152,10 +152,11 @@ function tryXml(part: string, context: ReadContext): XmlElement | undefined {
 
 function writeDiagram(diagram: DiagramFrame, context: WriteContext): XmlElement {
   // Without a drawing that is right Office lays it out by itself.
-  const isRight = !isEdited(diagram), made = isRight ? undefined : context.diagram?.(diagram), { drawing: old, ...others } = diagram.parts, parts = isRight ? diagram.parts : others;
+  const isRight = !isEdited(diagram), { drawing: old, ...others } = diagram.parts, parts = isRight ? diagram.parts : others;
   // Copies of a diagram are written with files of their own, as Office does: what the data names is on one slide only.
   for (const media of new Set(Object.values(parts))) context.media.own(media);
   const data = parts.data === undefined ? undefined : context.media.add(parts.data);
+  const made = isRight || data === undefined ? undefined : context.diagram?.(diagram);
   const drawing = made ? writeDiagramDrawing(made, data!, context) : isRight ? relateMedia(old, context, 'diagramDrawing', DIAGRAM_DRAWING) : undefined;
   if (data !== undefined) writeDiagramData(diagram, data, drawing, context, made);
   return xml('dgm:relIds', Object.fromEntries(DIAGRAM_PARTS.map(([key, name, type]) => [name, relateMedia(parts[key], context, type)])));

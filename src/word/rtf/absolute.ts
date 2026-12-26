@@ -65,8 +65,10 @@ function fromStyle(document: WordDocument, style: string | undefined, key: 'inde
 
 // ---- the difference ----
 
+// Of letters. Under these names a paragraph may have anything, for it has no colors but in its shading.
+const COLORS: ReadonlySet<string> = new Set<keyof CharacterProps>(['color', 'highlight', 'underlineColor']);
+const sameColor = (one: unknown, other: unknown): boolean => (isAuto(one as undefined) && isAuto(other as undefined)) || equal(one, other);
 const same = (key: string, one: unknown, other: unknown): boolean => {
-  if (key === 'color' || key === 'highlight' || key === 'underlineColor') return (isAuto(one as undefined) && isAuto(other as undefined)) || equal(one, other);
   if (key === 'shading') return (blank(one) && blank(other)) || equal(one, other);
   return (typeof one === 'number' && typeof other === 'number' && Math.abs(one - other) < 0.001) || equal(one, other);
 };
@@ -85,7 +87,7 @@ export function characterDifference(wanted: CharacterProps, below: CharacterProp
       const font: Record<string, unknown> = {};
       for (const slot in value as FontNames) if (entryOf(value as Record<string, unknown>, slot) !== entryOf(under as Record<string, unknown> | undefined, slot)) setEntry(font, slot, entryOf(value as Record<string, unknown>, slot));
       if (Object.keys(font).length) result[key] = font;
-    } else if (!same(key, value, under)) setEntry(result, key, value);
+    } else if (!(COLORS.has(key) ? sameColor(value, under) : same(key, value, under))) setEntry(result, key, value);
   }
   return result as CharacterProps;
 }

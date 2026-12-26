@@ -67,6 +67,13 @@ describe('pasting', () => {
     expect(cellsOf(after(used, fill(used, at('A:F', 'A1'), 'down')).sheets[0]!)).toEqual(cells);
   });
 
+  test('of more cells than can be gone through only those that have something', () => {
+    const large = workbook([sheet('S', { A1: 1, B900000: 'x', D2: 5, E1048575: 'last' })]);
+    expect(cellsOf(copied(large, at('A1:C1048575'), at('D1')))).toEqual({ A1: 1, B900000: 'x', D1: 1, E900000: 'x' });
+    const wide = workbook([sheet('S', { A1: 1, B900: 'x', AAA2: 5 })]);
+    expect(cellsOf(copied(wide, at('A1:ALM1000'), at('A2000'), { transpose: true }))).toEqual({ A1: 1, B900: 'x', AAA2: 5, A2000: 1, AHP2001: 'x', B2702: 5 });
+  });
+
   test('whole columns come with their widths', () => {
     const grid = book.sheets[0]!.grid.edited({ columns: { width: 20, custom: true }, at: 0, count: 1 });
     const wide = workbook([{ ...book.sheets[0]!, grid }]);

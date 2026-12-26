@@ -407,6 +407,9 @@ test('a diagram that was edited is written with the boxes and the drawing that i
   // Once more, with a point less.
   const less = applyAll(back, removePoints(back, { ...selection, points: [{ path: [...selection.diagram.path, 'content', 'points', 2] }] }).ops), again = await pptx.read!(await pptx.write!(less));
   expect(texts(again.slides[0]!.shapes[0] as DiagramFrame)).toEqual(['Top', 'Left']);
+  // Without its data there is no diagram, but the rest of the presentation is written.
+  const lost = await pptx.read!(await pptx.write!(applyAll(less, [{ path: [...selection.diagram.path, 'parts', 'data'], set: 'gone' }])));
+  expect(lost.slides).toHaveLength(1);
   // And what nobody touched is written as it was.
   const same = Package.read(await pptx.write!(back));
   for (const name of names) expect(new TextDecoder().decode(same.data(name))).toBe(new TextDecoder().decode(written.data(name)));

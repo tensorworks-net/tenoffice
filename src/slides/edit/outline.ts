@@ -93,8 +93,18 @@ function retype(draft: Draft<Presentation>, { path, text }: { readonly path: Pat
   if (delta.length) draft.add({ path, delta });
 }
 
+// This layout, or else one beside it, that has a place for a title and for what is below it.
+function layoutFor(document: Presentation, first: string | undefined, hasBody: boolean): string | undefined {
+  const { layouts, masters, masterOrder } = document, typeOf = (id: string): string | undefined => entryOf(layouts, id)?.type;
+  const others = entryOf(masters, entryOf(layouts, first ?? '')?.master ?? masterOrder[0] ?? '')?.layouts.filter((id) => typeOf(id) !== 'title') ?? [];
+  return [...(first === undefined ? [] : [first]), ...others.filter((id) => typeOf(id) === 'obj'), ...others].find((id) => {
+    const shapes = shapesFor(document, id);
+    return shapes.some(({ placeholder }) => isTitle(placeholder!)) && (!hasBody || shapes.some(isBody));
+  });
+}
+
 function slideFor(document: Presentation, index: number, { title, lines }: Entry): Slide {
-  const layout = nextLayout(document, index - 1) ?? Object.keys(document.layouts)[0] ?? '', body: RichText = { blocks: (lines.length ? lines : [{ text: '', level: 0 }]).map(paragraphOf) };
+  const next = nextLayout(document, index - 1), layout = layoutFor(document, next, lines.length > 0) ?? next ?? Object.keys(document.layouts)[0] ?? '', body: RichText = { blocks: (lines.length ? lines : [{ text: '', level: 0 }]).map(paragraphOf) };
   let written = false;
   const shapes = shapesFor(document, layout).map((shape): Shape => {
     if (isTitle(shape.placeholder!)) return { ...shape, text: { blocks: title.split('\v').map((text) => paragraphOf({ text, level: 0 })) } };
@@ -132,13 +142,14 @@ const textFrom = (items: readonly DeltaItem[]): RichText => {
 };
 
 // A paragraph of a body becomes the title of a slide of its own, which gets what follows it there. What was below the
-// paragraph moves up with it.
+// paragraph moves up with it. Nothing happens where no layout has a place for the title.
 export function splitSlide(document: Presentation, { path, offset }: TextPosition): Edit<TextSelection> {
   const selection = caret(path, offset), known = outlineOf(document)[path[1] as number], body = path[0] === 'slides' ? known?.bodies.find((other) => other.path.join('/') === path.join('/')) : undefined;
   if (!body) return { ops: [], selection };
   const { text } = body, { index } = locate(text, offset), starts = blockStarts(text), start = starts[index]!, end = starts[index + 1]!, length = textLength(text), draft = new Draft(document);
   if (!isParagraph(text.blocks[index])) return { ops: [], selection };
-  const slides = document.slides, at = path[1] as number, layout = slides[at]!.layout, wanted = entryOf(document.layouts, layout)?.type === 'title' ? nextLayout(document, at)! : layout;
+  const at = path[1] as number, { layout } = document.slides[at]!, wanted = layoutFor(document, entryOf(document.layouts, layout)?.type === 'title' ? nextLayout(document, at) : layout, end < length);
+  if (wanted === undefined) return { ops: [], selection };
   let below = true;
   const rest = end < length ? relevel(toDelta(sliceText(text, end, length)), (level) => { below &&= level > 0; return below ? level - 1 : level; }) : [];
   // What is left ends with the paragraph before; if there is none, with an empty one.
@@ -154,7 +165,7 @@ export function splitSlide(document: Presentation, { path, offset }: TextPositio
   });
   bring(draft, at + 1, [{ id: newNumber(), layout: wanted, shapes }]);
   const titled = shapes.findIndex((shape) => isTitle(shape.placeholder!));
-  return { ops: draft.ops, selection: titled < 0 ? selection : caret(['slides', at + 1, 'shapes', titled, 'text'], Math.min(offset, end - 1) - start) };
+  return { ops: draft.ops, selection: caret(['slides', at + 1, 'shapes', titled, 'text'], Math.min(offset, end - 1) - start) };
 }
 
 // The other way: a slide's title goes to the end of the body before it, what was below it one level deeper after it, and

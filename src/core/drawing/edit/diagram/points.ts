@@ -3,7 +3,7 @@
 // Their texts are changed with the commands for texts: each is at [...diagram, 'content', 'points', 3, 'text'].
 import { mapPath, samePath, type Edit, type Path, type TextPosition } from '../../../document/op.ts';
 import { sliceText, toDelta } from '../../../text/delta.ts';
-import { caret, type TextSelection } from '../../../text/edit/index.ts';
+import { caret, settle, type TextSelection } from '../../../text/edit/index.ts';
 import { EMPTY_TEXT, textLength, type RichText } from '../../../text/text.ts';
 import type { DiagramFrame, DiagramPoint, ShapeLook } from '../../model.ts';
 import { Draft } from '../draft.ts';
@@ -196,10 +196,10 @@ export const setPointLook: Command<[look?: { readonly [K in keyof ShapeLook]?: S
 const TEXT = 4;                            // 'content', 'points', index, 'text'
 
 // Enter in the outline: what is after the caret becomes a point of its own, with what was below.
-export function splitPoint<D>(document: D, { path, offset }: TextPosition): Edit<TextSelection> {
+export function splitPoint<D>(document: D, { path, offset: wanted }: TextPosition): Edit<TextSelection> {
   const draft = new Draft<unknown>(document), text = draft.get<RichText>(path), index = path.at(-2) as number, list = path.slice(0, -2), point = draft.get<DiagramPoint>(path.slice(0, -1));
-  if (!text || !point || path.at(-TEXT) !== 'content') return { ops: [], selection: caret(path, offset) };
-  const length = textLength(text), rest = sliceText(text, offset, length);
+  if (!text || !point || path.at(-TEXT) !== 'content') return { ops: [], selection: caret(path, wanted) };
+  const offset = settle(text, wanted) ?? 0, length = textLength(text), rest = sliceText(text, offset, length);
   if (offset < length - 1) draft.add({ path, delta: [...(offset ? [{ retain: offset }] : []), { delete: length - 1 - offset }] });
   const { look, assistant, level } = point;
   draft.insert(list, index + 1, [{ id: newGuid(), level, text: rest, ...(look && { look }), ...(assistant && { assistant }) }]);

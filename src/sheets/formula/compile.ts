@@ -6,7 +6,7 @@
 // with all values. `array` says which, and arguments that take arrays switch it on for what is inside of them.
 import { MAX_COLUMNS, MAX_ROWS } from '../grid.ts';
 import type { DefinedName, Workbook } from '../model.ts';
-import type { Place, SheetPrefix } from '../refs.ts';
+import { type Place, type SheetPrefix, without } from '../refs.ts';
 import { type AreaNode, type BinaryOperator, type CallNode, chain, joinsPlaces, type Node, type TableNode } from './ast.ts';
 import { caller, type Run } from './call.ts';
 import { compare, orNothing, sameText, toNumber, toText } from './coerce.ts';
@@ -16,6 +16,10 @@ import { ARITHMETIC, arithmetic, combine, COMPARISONS, crossing, each } from './
 import { type At, type Definition, dereference, fewestArguments, mostArguments, paramAt, type Scope } from './signature.ts';
 import { tableArea } from './table-area.ts';
 import { type Area, contains, intersect, isError, isTooMuch, Lambda, Matrix, NAME, NULL, NUM, REF, Reference, type Result, span, VALUE, type Value } from './values.ts';
+
+// All of an area but one cell.
+const around = (area: Area, row: number, column: number): Area[] =>
+  without(area, { top: row, left: column, bottom: row, right: column }).map((range) => ({ sheet: area.sheet, ...range }));
 
 // Where a place in a formula is for the cell the formula stands in; undefined if it is off the sheet.
 export type Locate = (sheet: number, row: number, column: number) => readonly Area[] | undefined;
@@ -421,7 +425,7 @@ class Compiler {
       this.named = this.loose = true;
       const { workbook } = this.#context; // as it is now: once it has changed, it is still asked what was used before
       this.precedents.push((sheet, row, column) => reaches(places.map((list) => list.flatMap((locate) => locate(sheet, row, column) ?? [])), workbook)
-        .filter((area) => !contains(area, sheet, row, column)));
+        .flatMap((area) => (contains(area, sheet, row, column) ? around(area, row, column) : [area])));
     }
     return caller(definition, params, args);
   }

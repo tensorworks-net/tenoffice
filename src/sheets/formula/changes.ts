@@ -17,7 +17,7 @@ export interface Changes {
   readonly lines: Lines | undefined;
   readonly isBack: boolean;
   readonly places: boolean;                // names, tables or pivot tables have changed, if only in where they are
-  readonly pivots: boolean;                // if pivot tables have, it is only that
+  readonly alike: boolean;                 // if tables or pivot tables have, it is only that
   readonly hold: boolean;                  // what else there is has not changed, or only its places have
   readonly tables: boolean;                // tables are as they were
   readonly names: boolean;                 // and so are the names of everything: a formula means what it meant
@@ -58,13 +58,14 @@ export function changesOf(before: Workbook, after: Workbook, ops: readonly Op[])
   const [one] = lines, isSimple = !moved || (moved === 1 && one !== undefined && followed.has(one.sheet) && !pushesOff(before, one));
   return {
     touched, moves, layout, anew: !holds || !sheets || !isSimple, lines: one, isBack, places: !names || !tables || !pivots,
-    pivots: pivots || samePivots(before, after), hold, tables, names: hold && names && tables && sheets && pivots && !after.externals?.length,
+    alike: (tables || sameButPlace(before, after, 'tables')) && (pivots || sameButPlace(before, after, 'pivots')), hold, tables, names: hold && names && tables && sheets && pivots && !after.externals?.length,
   };
 }
 
-const samePivots = (before: Workbook, after: Workbook): boolean => before.sheets.length === after.sheets.length && after.sheets.every(({ pivots = [] }, i) => {
-  const old = before.sheets[i]!.pivots ?? [];
-  return pivots === old || (pivots.length === old.length && pivots.every((pivot, j) => pivot === old[j] || equal({ ...pivot, range: '' }, { ...old[j], range: '' })));
+// Whether all tables or pivot tables are the same ones as before, if in other places.
+const sameButPlace = (before: Workbook, after: Workbook, what: 'tables' | 'pivots'): boolean => before.sheets.length === after.sheets.length && after.sheets.every((sheet, i) => {
+  const list = sheet[what] ?? [], old = before.sheets[i]![what] ?? [];
+  return list === old || (list.length === old.length && list.every((one, j) => one === old[j] || equal({ ...one, range: '' }, { ...old[j], range: '' })));
 });
 
 // Whether something is moved past the last row or column.

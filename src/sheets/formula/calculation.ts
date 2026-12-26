@@ -346,7 +346,7 @@ export class Calculation implements Book, Context, WhatIfHost {
   }
 
   // Rows or columns came or went, or names and tables changed. See rearrange.ts.
-  #rearrange({ lines, moves, touched, isBack, places, pivots, hold }: Changes): Formula[] {
+  #rearrange({ lines, moves, touched, isBack, places, alike, hold }: Changes): Formula[] {
     const { sheets } = this.workbook, list: Formula[] = [];
     this.directory = this.#newDirectory(this.directory);
     this.#programs.dropNamed();
@@ -356,7 +356,7 @@ export class Calculation implements Book, Context, WhatIfHost {
       return (from && this.#formulas.in(from.sheet, from.row, from.column)) ?? [];
     }) : []);
     const { anew, calculate } = rearranged(this.#formulas, apart, {
-      lines, isBack, places, hold: hold && pivots,
+      lines, isBack, places, hold: hold && alike,
       programOf: (formula, row, column) => {
         const text = formula.table ? undefined : sheets[formula.sheet]!.grid.cell(row, column)?.formula;
         return text === undefined ? undefined : this.#programs.after(formula.program!, text, { ...formula, row, column });

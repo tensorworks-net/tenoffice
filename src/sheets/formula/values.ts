@@ -111,14 +111,30 @@ export class Matrix {
     return Array.from({ length: this.rows }, (_, row) => this.row(row));
   }
 
-  // The same without what is only `rest` at its end.
+  // The same without what is only `rest` at its end. How much of that is stored says nothing: it is up to what else is in the sheet.
   trimmed(): Matrix {
-    return this.isFull ? this : new Matrix(this.height, this.width, this.values);
+    if (this.isFull) return this;
+    let height = 1, width = 1;
+    for (const [i, value] of this.values.entries()) {
+      if (value === this.rest) continue;
+      height = Math.floor(i / this.width) + 1;
+      width = Math.max(width, i % this.width + 1);
+    }
+    return this.#part(height, width);
   }
   // The same with all its values stored, for functions that look at every one. Of whole columns only what is in use: nobody
   // wants the other million.
   stored(): Matrix {
-    return this.isFull || this.size > MOST_STORED ? this.trimmed() : Matrix.build(this.rows, this.columns, (row, column) => this.at(row, column));
+    const { rows, columns } = this;
+    if (this.isFull) return this;
+    if (this.size <= MOST_STORED) return this.#part(rows, columns);
+    const { rows: height, columns: width } = this.trimmed();
+    if (rows >= columns && height * columns <= MOST_COMPUTED) return this.#part(height, columns);
+    return rows * width <= MOST_COMPUTED ? this.#part(rows, width) : this.#part(height, width);
+  }
+  #part(rows: number, columns: number): Matrix {
+    return rows === this.height && columns === this.width ? new Matrix(rows, columns, this.values)
+      : Matrix.build(rows, columns, (row, column) => this.at(row, column));
   }
 }
 

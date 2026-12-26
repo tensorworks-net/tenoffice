@@ -352,7 +352,9 @@ export const grids = (moved: (grid: ObjectId) => void) => (host: Host): SheetGri
       const areRows = areThere('rows'), areColumns = areThere('columns');
       if ('carry' in op) {
         // Nobody has more than that in a sheet, and it is done row by row.
-        if (rowsCarried(op.carry) > MOST_CARRIED || op.carry.reduce((sum, [rows]) => sum + rows[2], 0) > MAX_ROWS || op.carry.some(([, columns]) => columns[2] > MAX_COLUMNS)) return 'It carries more than there can be';
+        const isTooMuch = op.carry.some(([rows, columns]) => rows[2] > MAX_ROWS || columns[2] > MAX_COLUMNS) ||
+          op.carry.reduce((sum, [rows, columns]) => sum + rows[2] * columns[2], 0) > MAX_ROWS * MAX_COLUMNS;
+        if (isTooMuch || rowsCarried(op.carry) > MOST_CARRIED) return 'It carries more than there can be';
         const areAll = op.carry.every(([rows, columns, toRows, toColumns]) => [rows, toRows].every(areRows) && [columns, toColumns].every(areColumns));
         return areAll ? undefined : 'It carries what is not there';
       }

@@ -132,3 +132,28 @@ test('what is looked at has its values first', async () => {
   expect(value('C3000')).toBe(12_507_500);
   await following.backAndForth();
 });
+
+test('a table that goes', async () => {
+  const following = await Following.of({ S: { A1: 'Item', B1: 'Price', B2: 4 }, T: { A9: '=Sales[[#This Row],[Price]]+1', A10: '=SUM(Sales[Price])' } }, {}, {
+    tables: [{ id: 't', name: 'Sales', range: 'A1:B2', columns: [{ name: 'Item' }, { name: 'Price' }] }],
+  });
+  expect([following.value('T!A9'), following.value('T!A10')]).toEqual(['#VALUE!', 4]);
+  await following.edit({ delete: 'rows', at: 0, count: 2 });
+  expect([following.value('T!A9'), following.value('T!A10')]).toEqual(['#REF!', '#REF!']);
+  await following.backAndForth();
+});
+
+test('a formula within the cells that it adds up', async () => {
+  const { edit, value } = await Following.of({ S: { D1: 5, B1: '=SUMIF(D1:D4,">3",A1:B1)', A3: '=SUMIF(D1:D4,">3",A$1)', A1: 1 } });
+  expect(value('A3')).toBe(1);
+  await edit({ put: { A1: 2, D2: 7, A2: 3 } });
+  expect(value('A3')).toBe(5);
+});
+
+test('whole columns sorted: how far that goes is up to what is in them', async () => {
+  const { edit, value } = await Following.of({ S: { A3: 4, A4: 5, C2: '#=SORT($A:$A)', D1: '=COUNTBLANK($A:$C)' } });
+  expect(['C2', 'C3', 'C4', 'C5', 'C6'].map(value)).toEqual([4, 5, 0, 0, undefined]);
+  await edit({ put: { C1: 1 } });
+  await edit({ put: { D30: 1 } });
+  expect(value('C6')).toBeUndefined();
+});

@@ -2,7 +2,7 @@
 // it is shown has an answer, the workbook stays valid, and all of it can be taken back.
 import { expect, test } from 'vitest';
 import { sessions } from '../../../test/sessions.ts';
-import { get } from '../../core/document/op.ts';
+import { applyAll, get } from '../../core/document/op.ts';
 import { createChart } from '../../core/chart/create.ts';
 import { paintChart } from '../../core/chart/paint/paint.ts';
 import { chartText } from '../../core/chart/paint/texts.ts';
@@ -71,7 +71,8 @@ function place(desk: Desk, dice: Dice): Place {
 
 const others = (dice: Dice) => (document: Workbook): SheetCommand => {
   const { ops, selection } = anyCommand(document, dice).result;
-  return { ops, selection: selection as SheetSelection };
+  // A column that gets a format where all rows have one is a million cells.
+  return { ops: ops.length && isLarge(applyAll(document, ops)) ? [] : ops, selection: selection as SheetSelection };
 };
 
 async function act(desk: Desk, dice: Dice, kept: { clipboard?: Clipboard }): Promise<string> {

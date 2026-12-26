@@ -79,6 +79,13 @@ test('slides are made from an outline', () => {
   expect(outlineText(made)).toBe('One\n\ta\n\t\tb\n\tc\nX\n\ty\n\t\tz\nTwo\n\td\nThree');
 });
 
+test('nothing that was written is lost where the layout has no place for it', () => {
+  const without = (...ids: string[]) => applyAll(deck, ids.map((id) => ({ path: ['layouts', id, 'shapes'], set: [] }))), bare = without(content), path = ['slides', 0, 'shapes', 1, 'text'];
+  expect(outlineText(after(bare, splitSlide(bare, { path, offset: 1 })))).toBe('One\na\n\tb\n\tc\nTwo\n\td\nThree');
+  expect(splitSlide(without(...Object.keys(deck.layouts)), { path, offset: 1 }).ops).toEqual([]);
+  expect(outlineText(after(bare, insertOutline(bare, 1, 'X\n\ty')))).toBe('One\n\ta\n\t\tb\n\tc\nX\n\ty\nTwo\n\td\nThree');
+});
+
 test('a bullet becomes a slide, and a slide bullets', () => {
   const path = ['slides', 0, 'shapes', 1, 'text'], edit = splitSlide(deck, { path, offset: 1 }), split = after(deck, edit);
   expect(outlineText(split)).toBe('One\na\n\tb\n\tc\nTwo\n\td\nThree');

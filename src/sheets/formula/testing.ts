@@ -162,12 +162,15 @@ export class Following {
 
 // The cells of circles, those that two formulas want to fill, and all that depend on them: what these show may be up to who came first.
 function unsureIn({ sheets }: Workbook, calculation: Calculation): Set<string> {
-  const spilling = sheets.flatMap(({ grid }, sheet) => [...grid.cells()].flatMap(([row, column]) => {
+  const formulas = sheets.flatMap(({ grid }, sheet) => [...grid.cells()].flatMap(([row, column]) => {
     const formula = calculation.formulaIn(sheet, row, column);
-    return formula?.kind === 'spill' && formula.row === row && formula.column === column ? [formula] : [];
+    return formula?.row === row && formula.column === column ? [formula] : [];
   }));
+  const spilling = formulas.filter(({ kind }) => kind === 'spill');
   const wants = (formula: Formula): Area => formula.several!.wanted ?? formula.area;
   const queue = [...calculation.circular, ...spilling.filter((one) => spilling.some((other) => other !== one && intersect(wants(one), wants(other))))];
+  // It is not known of these what they look at.
+  if (queue.length) queue.push(...formulas.filter(({ program }) => program!.volatile));
   const found = new Set(queue), cells = new Set<string>();
   for (const { sheet, area: { top, left, bottom, right } } of queue) {
     for (let row = top; row <= bottom; row++) for (let column = left; column <= right; column++) {

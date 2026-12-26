@@ -79,6 +79,9 @@ test('a point is divided in two at the caret, and joined again', () => {
   expect(said(applyAll(divided, joined.ops))).toBe('Alpha >B');
   expect(joined.selection.focus).toMatchObject({ path: [...pointPath(AT, 0), 'text'], offset: 2 });
   expect(said(applyAll(document, splitPoint(document, { path: [...pointPath(AT, 1), 'text'], offset: 1 }).ops))).toBe('Alpha >B >-');
+  // The caret may be behind what others have left of the text.
+  expect(said(applyAll(document, splitPoint(document, { path: [...pointPath(AT, 1), 'text'], offset: 9 }).ops))).toBe('Alpha >B >-');
+  expect(applyAll(document, splitPoint(document, { path: [...pointPath(AT, 1), 'text'], offset: 9 }).ops).shapes[0]!.content!.points[2]!.text).toEqual(richText(''));
 });
 
 test('looks of a point are set one by one, and taken away', () => {

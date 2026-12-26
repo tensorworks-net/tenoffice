@@ -47,6 +47,14 @@ describe('cells', () => {
     expect([cells(before), cells(before, 1)]).toEqual([{ B2: 'x' }, { B2: 'y' }]);
   });
 
+  test('all rows go but the first, after columns came in between', () => {
+    const [ann, bob] = people(workbook([sheet('S', { A1: 'x', B2: 'y' })]));
+    ann!.commit([edit({ insert: 'columns', at: 1, count: 1 }), edit({ insert: 'columns', at: 5, count: 1 })]);
+    ann!.commit([edit({ delete: 'rows', at: 1, count: 2 ** 20 - 1 })]);
+    bob!.commit([put({ B1: 'z' })]);
+    expect(cells(sync(ann!, bob!))).toEqual({ A1: 'x', C1: 'z' });
+  });
+
   test('content and format are apart', () => {
     const bold = { font: { bold: true } };
     const [ann, bob] = people(workbook([sheet('S', { A1: 1 })]));

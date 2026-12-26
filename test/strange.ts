@@ -2,6 +2,7 @@
 // kind but beyond all measure, or what stands somewhere else in it; and elements come, go and move wherever there is a
 // list. For the fuzz tests of what an application lets through (`fits`).
 import type { Op, Path } from '../src/core/document/op.ts';
+import { defined } from '../src/core/entries.ts';
 import { embeds, isRichText, textLength, type RichText } from '../src/core/text/text.ts';
 import { pick, type Dice } from './dice.ts';
 
@@ -49,8 +50,8 @@ function spoiled(value: unknown, places: Places, roll: Dice): unknown {
   const keys = Object.keys(value);
   if (!keys.length) return pick(roll, JUNK);
   const key = pick(roll, keys), inner = spoiled((value as Record<string, unknown>)[key], places, roll);
-  if (Array.isArray(value)) return value.with(Number(key), inner);
-  return { ...value, [key]: inner };
+  if (Array.isArray(value)) return value.with(Number(key), inner ?? null);
+  return defined({ ...value, [key]: inner }); // what is not there cannot be sent either
 }
 
 function looks(text: RichText, places: Places, roll: Dice, path: Path): Op {

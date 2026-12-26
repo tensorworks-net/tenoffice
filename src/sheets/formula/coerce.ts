@@ -3,11 +3,14 @@ import type { CellError } from '../model.ts';
 import { isDateFormat, readNumber } from './input.ts';
 import { isError, VALUE, type Value } from './values.ts';
 
+export const LONGEST_NUMBER = 255;         // as text, spaces and all
+
 export function toNumber(value: Value, date1904 = false): number | CellError {
   switch (typeof value) {
     case 'number': return value;
     case 'boolean': return value ? 1 : 0;
     case 'string': {
+      if (value.length > LONGEST_NUMBER) return VALUE;
       const found = readNumber(value, date1904);
       // ' 10 ' computes as 10, but ' 1/2/2024 ' does not as a date.
       return !found || (isDateFormat(found.format) && value !== value.trim()) ? VALUE : found.value;

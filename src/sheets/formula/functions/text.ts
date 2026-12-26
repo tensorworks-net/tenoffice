@@ -2,7 +2,7 @@
 import type { CellError } from '../../model.ts';
 import { formatValue, isDateCode, parseNumberCode } from '../../number/index.ts';
 import { constantText } from '../print.ts';
-import { toNumber, toText } from '../coerce.ts';
+import { LONGEST_NUMBER, toNumber, toText } from '../coerce.ts';
 import { readNumber } from '../input.ts';
 import { roundTo } from '../shown.ts';
 import {
@@ -14,6 +14,7 @@ import { regex } from './regex.ts';
 
 const LONGEST = 32_767;
 const fitting = (result: string): string | CellError => (result.length > LONGEST ? VALUE : result);
+const joining = (result: string): string | CellError => (result.length > LONGEST ? CALC : result);
 
 // ---- finding ----
 
@@ -90,7 +91,6 @@ function digitsOf(value: number, decimals: number): [whole: string, fraction?: s
 }
 
 const DOUBLE = /[\ud800-\udbff]/;
-const LONGEST_NUMBER = 255;
 function fixed(value: number, digits: number, plain: boolean): string {
   const rounded = roundTo(value, digits);
   const [whole, fraction] = digitsOf(Math.abs(rounded), Math.min(100, Math.max(0, digits)));
@@ -304,7 +304,7 @@ export const functions: Functions = {
       result += (count ? between[(count - 1) % between.length] ?? '' : '') + part;
       count++;
     });
-    return failure ?? (result.length > LONGEST ? CALC : result);
+    return failure ?? joining(result);
   }),
   TEXTBEFORE: beside(true),
   TEXTAFTER: beside(false),
@@ -314,11 +314,12 @@ export const functions: Functions = {
       const lines = split(source, rows, mode === 1, ignoreEmpty).map((line) => split(line, columns, mode === 1, ignoreEmpty));
       return lines.length && lines.some((line) => line.length) ? Matrix.from(lines, padding) : CALC;
     }),
-  VALUETOTEXT: fn([any, omittable(integer)], (value, format = 0) => (format === 1 ? exact(value) : format === 0 ? concise(value) : VALUE)),
+  VALUETOTEXT: fn([any, omittable(integer)], (value, format = 0) => (format === 1 ? joining(exact(value)) : format === 0 ? concise(value) : VALUE)),
   ARRAYTOTEXT: fn([matrix, omittable(integer)], (values, format = 0) => {
-    const { values: all } = values.stored();
-    if (format === 0) return all.map(concise).join(', ');
-    return format === 1 ? `{${values.stored().toRows().map((row) => row.map(exact).join(',')).join(';')}}` : VALUE;
+    if (format !== 0 && format !== 1) return VALUE;
+    if (values.size > LONGEST) return CALC; // there is a comma after each
+    const all = values.stored();
+    return joining(format === 0 ? all.values.map(concise).join(', ') : `{${all.toRows().map((row) => row.map(exact).join(',')).join(';')}}`);
   }),
 
   REGEXTEST: fn([text, text, omittable(integer)], (source, pattern, mode = 0) => {

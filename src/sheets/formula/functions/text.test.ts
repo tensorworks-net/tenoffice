@@ -22,7 +22,8 @@ test('numbers as text and back', () => check({
   'TEXT(1234.567,"$#,##0.00")': '$1,234.57', 'TEXT(0.285,"0.0%")': '28.5%', 'TEXT(4.34,"# ?/?")': '4 1/3', 'TEXT(45000,"yyyy-mm-dd")': '2023-03-15', 'TEXT(-5,"0;(0)")': '(5)', 'TEXT("abc","0")': 'abc',
   'FIXED(1234.567,1)': '1,234.6', 'FIXED(1E+21,1)': '1,000,000,000,000,000,000,000.0', 'FIXED(-123456789012345678,-3,TRUE)': '-123456789012345000', 'PROPER("İSTANBUL 𝒳")': 'İstanbul 𝒳', 'FIXED(1234.567,-1,TRUE)': '1230', 'DOLLAR(-1234.567,2)': '($1,234.57)', 'VALUE("$1,000")': 1000, 'VALUE("12%")': 0.12, 'VALUE("x")': '#VALUE!', 'VALUE("1/2/2024")': 45293,
   'NUMBERVALUE("2.500,27",",",".")': 2500.27, 'NUMBERVALUE("3.5%")': 0.035, 'NUMBERVALUE("9%%")': 0.0009, '1E+21&""': '1E+21', '0.1+0.2&""': '0.3', '1/3&""': '0.333333333333333',
-  'VALUETOTEXT("a",1)': '"a"', 'ARRAYTOTEXT({1,"b";TRUE,2},1)': '{1,"b";TRUE,2}', 'ARRAYTOTEXT({1,"b"})': '1, b',
+  'VALUETOTEXT("a",1)': '"a"', 'ARRAYTOTEXT({1,"b";TRUE,2},1)': '{1,"b";TRUE,2}', 'ARRAYTOTEXT({1,"b"})': '1, b', 'LEN(ARRAYTOTEXT(REPT("a",16382)&{"","1"}))': 32767, 'ARRAYTOTEXT(REPT("a",16382)&{"1","1"})': '#CALC!', 'ARRAYTOTEXT(1:2)': '#CALC!', 'ARRAYTOTEXT(A:A,1)': '#CALC!',
+  'LEN(VALUETOTEXT(REPT("a",32765),1))': 32767, 'VALUETOTEXT(REPT("a",32766),1)': '#CALC!', 'VALUE(REPT("0",254)&"1")': 1, 'VALUE(REPT("0",255)&"1")': '#VALUE!', '(REPT("0",255)&"1")+0': '#VALUE!', 'VALUE("1"&REPT(" ",255))': '#VALUE!',
 }));
 
 test('joining and splitting', () => check({

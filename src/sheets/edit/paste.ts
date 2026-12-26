@@ -216,8 +216,8 @@ function* pastedCells(
   }
 }
 
-// All places of a piece; of whole rows and columns only those with a cell on either side, and of one that goes to the end
-// of the sheet those before the last cell there is.
+// All places of a piece; of whole rows and columns, and where it has more than can be gone through, only those with a cell on
+// either side, and of one that goes to the end of the sheet those before the last cell there is.
 function* placesOf(
   { range, row: down, column: across }: Piece, from: Sheet, target: Sheet, at: Place, transpose: boolean,
 ): Generator<readonly [number, number]> {
@@ -226,19 +226,22 @@ function* placesOf(
     const here = from.grid.used, there = target.grid.used;
     const lastRow = bottom < MAX_ROWS - 1 || transpose ? bottom : Math.max(here?.bottom ?? 0, (there?.bottom ?? 0) - rows);
     const lastColumn = right < MAX_COLUMNS - 1 || transpose ? right : Math.max(here?.right ?? 0, (there?.right ?? 0) - columns);
-    for (let row = top; row <= Math.min(bottom, lastRow); row++) {
-      for (let column = left; column <= Math.min(right, lastColumn); column++) yield [row, column];
+    const used = { top, left, bottom: Math.min(bottom, lastRow), right: Math.min(right, lastColumn) };
+    if (heightOf(used) * widthOf(used) <= MOST) {
+      for (let row = top; row <= used.bottom; row++) for (let column = left; column <= used.right; column++) yield [row, column];
+      return;
     }
-    return;
   }
   const seen = new Set<number>();
-  if (transpose) return;
   for (const [row, column] of from.grid.cells(range)) {
     seen.add(keyOf(row, column));
     yield [row, column];
   }
-  for (const [row, column] of target.grid.cells({ top: top + rows, left: left + columns, bottom: bottom + rows, right: right + columns })) {
-    if (!seen.has(keyOf(row - rows, column - columns))) yield [row - rows, column - columns];
+  const [height, width] = transpose ? [right - left, bottom - top] : [bottom - top, right - left];
+  const first = transpose ? { row: at.row + across, column: at.column + down } : { row: at.row + down, column: at.column + across };
+  for (const [r, c] of target.grid.cells({ top: first.row, left: first.column, bottom: first.row + height, right: first.column + width })) {
+    const [row, column] = transpose ? [top + c - first.column, left + r - first.row] : [top + r - first.row, left + c - first.column];
+    if (!seen.has(keyOf(row, column))) yield [row, column];
   }
 }
 
