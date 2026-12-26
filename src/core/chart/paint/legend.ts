@@ -61,7 +61,7 @@ export const groupsOf = ({ regions }: Series): string[] => [...new Set(regions?.
 
 // Plots that do not list their series.
 const LISTED: Readonly<Partial<Record<PlotType, (plot: PlotView, kit: Kit) => readonly LegendEntryView[]>>> = {
-  surface: (plot, kit) => bandsOf(plot, kit).map(({ name, look, line }) => (plot.plot.wireframe ? lined(name, line, kit) : filled(name, look, kit))),
+  surface: (plot, kit) => bandsOf(plot, kit).map(({ name, look, line }) => filled(name, plot.plot.wireframe ? { ...line, fill: { type: 'none' } } : look, kit)),
   waterfall: ({ series: [view] }, kit) => STEPS.map((name, i) => { // as the first of their kind look
     const point = view?.points.find(({ index }) => stepOf(view.series, index) === i);
     return filled(name, view && point ? fillLook(view, point.index, kit) : kit.auto.filled(i, STEP_COLORS), kit);

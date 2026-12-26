@@ -242,10 +242,10 @@ function drawOfPie(plot: PlotView, room: Rect, kit: Kit): Item[] {
   const area: Rect = { x: room.x + outside, y: room.y + outside, width: room.width - 2 * outside, height: room.height - 2 * outside };
   const { gapWidth = 100, secondSize = 75, second: kind = 'pie', seriesLines } = plot.plot;
   const taken = secondPoints(plot.plot, view.points), gone = new Set(taken), first = view.points.filter((point) => !gone.has(point));
-  const scale = Math.min(Math.max(secondSize, 5), 200) / 100;
-  // First pie, gap, second plot: their widths in radii of the first.
-  const gap = (gapWidth / 100) * scale * 0.8, wide = kind === 'pie' ? 2 * scale : scale, units = 2 + gap + wide;
-  const radius = Math.min(area.width / units, area.height / 2 / Math.max(scale, 1)), left = area.x + (area.width - units * radius) / 2, y = area.y + area.height / 2;
+  // First pie, gap, second plot: their widths in radii of the first. A bar that would be too high is as high as there is room, beside a pie half as high.
+  const isPie = kind === 'pie', gap = (gapWidth / 100) * (isPie ? 1 : 0.5), unitsOf = (scale: number): number => 2 + gap + (isPie ? 2 * scale : scale);
+  const wanted = Math.min(Math.max(secondSize, 5), 200) / 100, isTooHigh = !isPie && wanted > 1 && (area.width / unitsOf(wanted)) * wanted > area.height / 2, scale = isTooHigh ? 2 : wanted;
+  const units = unitsOf(scale), radius = Math.min(area.width / units, area.height / 2 / Math.max(scale, 1)), left = area.x + (area.width - units * radius) / 2, y = area.y + area.height / 2;
   const center: Point = [left + radius, y], small = radius * scale, x = left + radius * (2 + gap);
 
   const sum = totalOf(taken), other: PointView = { index: view.points.length, at: 0, value: sum, from: 0, to: sum, joined: false };
@@ -255,10 +255,10 @@ function drawOfPie(plot: PlotView, room: Rect, kit: Kit): Item[] {
   const labels = sliceLabels(slices.filter(({ point }) => point !== other || labelsOf(view)?.showValue), kit);
   if (!taken.length || !sum) return [...items, ...labels];
 
-  const pieces = slicesOf(view, taken, 0, [x + small, y], 0, small, true).map((slice) => ({ ...slice, share: slice.share * part }));
-  const second: Drawn = kind === 'pie' ? { items: pieces.flatMap((slice) => drawSlice(slice, kit)), labels: sliceLabels(pieces, kit) }
+  const pieces = slicesOf(view, taken, isPie ? 90 + half : 0, [x + small, y], 0, small, true).map((slice) => ({ ...slice, share: slice.share * part }));
+  const second: Drawn = isPie ? { items: pieces.flatMap((slice) => drawSlice(slice, kit)), labels: sliceLabels(pieces, kit) }
     : pile(pieces, { x, y: y - small, width: small, height: 2 * small }, kit);
-  const up = onCircle(center, radius, 90 - half), down = onCircle(center, radius, 90 + half), ends = kind === 'pie' ? x + small : x;
+  const up = onCircle(center, radius, 90 - half), down = onCircle(center, radius, 90 + half), ends = isPie ? x + small : x;
   const lines = [segment(...up, ends, y - small), segment(...down, ends, y + small)];
   const joined = seriesLines && together(lines.flatMap((path) => draw(kit, path, combine(kit.auto.lines, seriesLines), { fill: false })), { element: 'seriesLines', plot: plot.plot.id });
   return [...items, ...second.items, ...(joined ? [joined] : []), ...labels, ...second.labels];

@@ -430,6 +430,16 @@ describe('every type of plot', () => {
     expect(order(18, 23, 59)).toEqual([0, 1, 2]);
   });
 
+  test.each([ // in PowerPoint 2021: where the first pie and the second plot start and end, across
+    ['pie', 100, 75, [31, 244, 350, 509]], ['pie', 200, 75, [31, 205, 378, 509]], ['pie', 100, 25, [31, 304, 441, 509]], ['pie', 100, 200, [31, 168, 236, 509]],
+    ['bar', 100, 75, [44, 322, 392, 496]], ['bar', 500, 75, [31, 213, 441, 509]], ['bar', 100, 50, [61, 340, 409, 479]], ['bar', 100, 110, [114, 253, 287, 426]],
+  ] as const)('a pie and the %s of its smaller slices, %i % apart, of %i %', (second, gapWidth, secondSize, expected) => {
+    const layout = painted(chart({ type: 'ofPie', axes: [], second, gapWidth, secondSize, splitBy: 'position', splitAt: 2 }, [series(0, 'Ann', NAMES, data(2, 1, 1))], { axes: [], noAutoTitle: true }), 500, 300);
+    const [first, ...others] = [boundsOf(layout, { element: 'series', series: 0, point: 0 }), boundsOf(layout, { element: 'series', series: 0, point: 1 }), boundsOf(layout, { element: 'series', series: 0, point: 2 })];
+    const found = [first!.x + 20, Math.max(...others.map(({ x, width }) => x + width)) + 20, Math.min(...others.map(({ x }) => x)) + 20];
+    [expected[0], expected[3], expected[2]].forEach((place, i) => expect(Math.abs(found[i]! - place), `${found} is not ${expected}`).toBeLessThan(1.5));
+  });
+
   test('the names of the series in a contour are where the categories end', () => {
     const contour = painted(chart({ type: 'surface', axes: ['c', 'v', 's'] }, undefined, { axes: deep })), names = boundsOf(contour, { element: 'axis', axis: 's' }), categories = boundsOf(contour, { element: 'axis', axis: 'c' });
     expect(names.x + names.width / 2).toBeGreaterThan(categories.x + categories.width * 0.8);
@@ -443,9 +453,30 @@ describe('every type of plot', () => {
     expect(all.height / all.width).toBeCloseTo(2 / 3, 1);
     const bands = (layout: ChartLayout): string[] => textsIn(layout).filter((text) => /^\d+(\.\d)?-\d+(\.\d)?$/.test(text)).toSorted();
     expect([bands(small), bands(net(1200, 900, [1, 5, 1], [5, 1, 5]))]).toEqual([['0-1', '1-2', '2-3', '3-4', '4-5'], ['0-1', '1-2', '2-3', '3-4', '4-5']]);
-    const highest = [...everyItem(small.scene)].filter((item) => item.type === 'path' && JSON.stringify(item.fill ?? '').includes('255,0,0')).map(itemBounds);
+    const highest = [...everyItem(small.scene)].filter((item) => item.type === 'path' && item.fill?.type === 'solid' && item.fill.color[0] > 2 * item.fill.color[1]).map(itemBounds);
     const isSeen = (x: number, y: number): boolean => highest.some((box) => box.x <= x + 0.5 && box.x + box.width >= x - 0.5 && box.y <= y + 0.5 && box.y + box.height >= y - 0.5);
     expect([0.25, 0.75].map((part) => isSeen(all.x + all.width * part, all.y + all.height / 2))).toEqual([true, true]); // the middle of each cell
+  });
+
+  test('the faces of a surface are lit from over the right shoulder', () => { // as gray ones are in PowerPoint 2021
+    const gray = { fill: { type: 'solid', color: { rgb: '808080' } } } as const, axes = deep.map((axis) => (axis.type === 'value' ? { ...axis, betweenCategories: false, min: 0, max: 10, majorUnit: 10 } : axis));
+    const faces = (threeD: boolean, view: Chart['view'], ...rows: readonly number[][]): number[] => [...everyItem(painted(chart({ type: 'surface', threeD, axes: ['c', 'v', 's'], bands: { 0: gray } }, rows.map((row, i) => series(i, `S${i}`, NAMES, data(...row))), { axes, view })).scene)]
+      .flatMap((item) => (item.type === 'path' && item.fill?.type === 'solid' && item.fill.color[0] === item.fill.color[2] && item.fill.color[0] < 250 ? [item.fill.color[0]] : []));
+    const flat = 128 * (0.392 + 0.747 / Math.sqrt(3)) + 57 / 3 ** 4;
+    expect(faces(false, undefined, [5, 5, 5], [5, 5, 5])).toEqual(Array(4).fill(Math.round(flat)));
+    for (const [threeD, view] of [[false, undefined], [true, { rotationX: 60, rotationY: 0, perspective: 30 }]] as const) {
+      const [rising] = faces(threeD, view, [1, 5, 9], [1, 5, 9]), [falling] = faces(threeD, view, [9, 5, 1], [9, 5, 1]);
+      expect(falling! - rising!, String(threeD)).toBeGreaterThan(50); // what goes down to the right looks into the light
+    }
+  });
+
+  test('the nearer half of each cell of a surface covers the other one', () => {
+    const axes = deep.map((axis) => (axis.type === 'value' ? { ...axis, betweenCategories: false, min: 0, max: 10, majorUnit: 10 } : axis)), plot: Partial<Plot> = { type: 'surface', threeD: true, axes: ['c', 'v', 's'], bands: { 0: { fill: { type: 'solid', color: { rgb: 'FF0000' } } } } };
+    for (const [near, far] of [[[1, 5], [5, 1]], [[5, 1], [1, 5]]] as const) {
+      const cell = painted(chart(plot, [series(0, 'near', NAMES, data(...near)), series(1, 'far', NAMES, data(...far))], { axes, view: { rotationX: 70, rotationY: 0, perspective: 30 } }));
+      const halves = [...everyItem(cell.scene)].filter((item) => item.type === 'path' && item.fill?.type === 'solid' && item.fill.color[0] > 2 * item.fill.color[1]).map((item) => itemBounds(item)).slice(-2);
+      expect(halves[1]!.y + halves[1]!.height, String(near)).toBeGreaterThan(halves[0]!.y + halves[0]!.height + 5);
+    }
   });
 
   test('and none fails without data, or without room', () => {

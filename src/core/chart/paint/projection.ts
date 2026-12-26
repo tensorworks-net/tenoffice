@@ -8,7 +8,15 @@ export type Point3 = readonly [x: number, y: number, z: number];
 export interface Projection {
   readonly size: Point3;                   // of the box
   readonly eye: Point3;                    // the direction to whoever looks
+  readonly lamp: Point3;                   // and to the light, which comes over the right shoulder
   at(point: Point3): Point;
+}
+
+// Both directions, by the angles from which one looks. From straight above, the back is up.
+export function directions(up: number, around: number): Pick<Projection, 'eye' | 'lamp'> {
+  const [sinY, cosY, sinX, cosX] = [Math.sin(around), Math.cos(around), Math.sin(up), Math.cos(up)];
+  const right = [cosY, 0, sinY], top = [-sinY * sinX, cosX, cosY * sinX], eye = [sinY * cosX, sinX, -cosY * cosX];
+  return { eye: eye as unknown as Point3, lamp: eye.map((value, i) => (value + right[i]! + top[i]!) / Math.sqrt(3)) as unknown as Point3 };
 }
 
 export const USUAL_VIEW: View3D = { rotationX: 15, rotationY: 20, rightAngles: true };
@@ -34,10 +42,10 @@ export const shareOfHeight = (places: number, rows: number, count: number): numb
 // box is turned, and seen in perspective.
 export function project(view: View3D, room: Room, slant = Math.sin): Projection {
   const up = radians(view.rotationX ?? 15), around = radians(view.rotationY ?? 20);
-  return view.rightAngles ? oblique(view, slant(Math.min(Math.max(up, 0), Math.PI / 2)), slant(around), room) : turnedView(view, up, around, room);
+  return view.rightAngles ? { ...oblique(view, slant(Math.min(Math.max(up, 0), Math.PI / 2)), slant(around), room), lamp: directions(up, around).lamp } : turnedView(view, up, around, room);
 }
 
-function oblique(view: View3D, above: number, aside: number, room: Room): Projection {
+function oblique(view: View3D, above: number, aside: number, room: Room): Omit<Projection, 'lamp'> {
   const { depth, area } = room, high = shapeOf(view, room);
   let width = area.width / (1 + depth * Math.abs(aside)), tall = area.height - depth * width * above;
   const least = area.height * 0.25;
@@ -71,7 +79,7 @@ const usualShape = (depth: number): number => 1 / (0.95 + 1.5 * depth);
 function turnedView(view: View3D, up: number, around: number, room: Room): Projection {
   const { area, seen = area.height, depth } = room, { perspective = 30 } = view;
   const [sinY, cosY, sinX, cosX] = [Math.sin(around), Math.cos(around), Math.sin(up), Math.cos(up)];
-  const eye: Point3 = [sinY * cosX, sinX, -cosY * cosX];
+  const { eye, lamp } = directions(up, around);
   const high = shapeOf(view, room) ?? usualShape(depth);
   const radius = Math.hypot(1, high, depth) / 2, angle = radians(Math.min(perspective / 2, 100)) / 2; // it has twice the angle of view
   const corners = [0, 1].flatMap((x) => [0, high].flatMap((y) => [0, depth].map((z): Point3 => [x, y, z])));
@@ -111,7 +119,7 @@ function turnedView(view: View3D, up: number, around: number, room: Room): Proje
     down -= middle(now) * page;
   }
   const size: Point3 = [scale * page, high * scale * page, depth * scale * page];
-  return { size, eye, at: (point) => { const [x, y] = flat([point[0] / size[0], point[1] / size[0], point[2] / size[0]]); return [across + x * page, down + y * page]; } };
+  return { size, eye, lamp, at: (point) => { const [x, y] = flat([point[0] / size[0], point[1] / size[0], point[2] / size[0]]); return [across + x * page, down + y * page]; } };
 }
 
 // Positive if the corners go clockwise on the page.
