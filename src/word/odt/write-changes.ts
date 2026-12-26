@@ -14,13 +14,20 @@ export class ChangeWriter {
   readonly #id: () => string;
   readonly #regions: XmlElement[] = [];
   readonly #open = new Map<Kind, { readonly revision: Revision; readonly id: string }>();
+  #isGone = false;
 
   constructor(id: () => string) {
     this.#id = id;
   }
 
+  // Whether what is written is within something deleted. It is all gone then: LibreOffice 26 ends itself over one deletion in another.
+  get isGone(): boolean {
+    return this.#isGone;
+  }
+
   // The marks before something with these properties: for changes that end or begin there.
   enter(props: CharacterProps): XmlElement[] {
+    if (this.#isGone) return [];
     const ends: XmlElement[] = [], starts: XmlElement[] = [];
     for (const [kind, of] of KINDS) {
       const wanted = of(props), open = this.#open.get(kind);
@@ -38,7 +45,12 @@ export class ChangeWriter {
   }
 
   // A place where these paragraphs were. More than one: it ran over their ends.
-  deletion = (revision: Revision, content: readonly XmlElement[]): XmlElement => xml('text:change', { 'text:change-id': this.#region('deletion', revision, content) });
+  deletion(revision: Revision, write: () => readonly XmlElement[]): XmlElement {
+    this.#isGone = true;
+    const content = this.aside(write);
+    this.#isGone = false;
+    return xml('text:change', { 'text:change-id': this.#region('deletion', revision, content) });
+  }
 
   // A text within this one, whose changes are its own.
   aside<T>(write: () => T): T {

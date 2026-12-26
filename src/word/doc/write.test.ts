@@ -112,6 +112,10 @@ it('writes equations in one line', () => {
   const omml = '<m:oMath><m:f><m:num><m:r><m:t>x+y</m:t></m:r></m:num><m:den><m:sSup><m:e><m:r><m:t>z</m:t></m:r></m:e><m:sup><m:r><m:t>2</m:t></m:r></m:sup></m:sSup></m:den></m:f></m:oMath>';
   expect(words(trip([paragraph([run('a '), embed({ type: 'math', omml })])]).body)).toEqual(['a (x+y)/z^2']);
 });
+it('writes no grid that does not say how high its lines are', () => {
+  const { section } = createDocument(), gridOf = (grid: WordDocument['section']['grid']): unknown => read(write(createDocument(text('a'), { section: { ...section, grid } as never }))).section.grid;
+  expect([gridOf({ type: 'lines', linePitch: 18 }), gridOf({ type: 'lines' })]).toEqual([{ type: 'lines', linePitch: 18 }, undefined]);
+});
 it('writes a section first of all as it is, and that it was changed', () => {
   const now = { width: 500, height: 700 }, formatChange = { author: 'Ann', before: { width: 300, height: 400 } }, data = write(createDocument(text('a'), { section: { ...now, formatChange } as never }));
   expect(read(data).section).toMatchObject({ ...now, formatChange: { author: 'Ann' } });

@@ -211,7 +211,8 @@ function rawSection(props: SectionProps): RawSection {
     ...(pageNumbers && { ...(start !== undefined && { pageRestart: true, pageStart: start }), pageFormat: pageNumbers.format ?? 'decimal' }),
     ...(pageNumbers?.chapterStyle && { chapterStyle: pageNumbers.chapterStyle, chapterSeparator: Math.max(0, SEPARATORS.indexOf(pageNumbers.chapterSeparator ?? 'hyphen')) }),
     ...(lineNumbers && { lineEvery: lineNumbers.every, lineRestart: lineNumbers.restart ?? 'page', lineStart: lineNumbers.start ?? 0, lineDistance: lineNumbers.distance ?? 0 }),
-    ...(grid && { gridType: grid.type ?? 'none', ...(grid.linePitch !== undefined && { gridPitch: grid.linePitch }), ...(grid.characterSpace && { gridSpace: grid.characterSpace }) }),
+    // Word has no grid that does not say how high its lines are. That comes from damaged files, and is none in ours either.
+    ...(grid && { gridType: (grid.linePitch && grid.type) || 'none', ...(grid.linePitch !== undefined && { gridPitch: grid.linePitch }), ...(grid.characterSpace && { gridSpace: grid.characterSpace }) }),
     ...(borders && { borderProps: DISPLAYS.indexOf(borders.display ?? 'all') | (borders.behind ? 8 : 0) | (borders.offsetFrom === 'page' ? 32 : 0) }),
     ...(formProtected === false && { unprotected: true }),
   };

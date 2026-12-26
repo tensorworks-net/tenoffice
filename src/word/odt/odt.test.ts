@@ -114,6 +114,17 @@ test('text that was put in and taken out, with who did it', async () => {
   expect(one!.content.map((inline) => [inline.text, inline.props.inserted?.author, inline.props.deleted?.author])).toEqual([['stays ', undefined, undefined], ['new', 'Ann', undefined], ['old', undefined, 'Ann'], [' end', undefined, undefined]]);
 });
 
+test('what is within something deleted is deleted with it: LibreOffice ends itself over one deletion in another', async () => {
+  const ann = { author: 'Ann', date: '2026-01-02T03:04:05' }, bob = { ...ann, author: 'Bob' };
+  const changed = [paragraph([text('a'), text('b', { deleted: bob })], {}, { deleted: bob }), paragraph([text('c', { inserted: bob }), text('d')])];
+  const gone: Table = { type: 'table', block: true, props: {}, columns: [90], rows: [{ props: { deleted: ann }, cells: [{ props: {}, content: { blocks: changed } }] }] }, box = { type: 'drawing', drawing: { type: 'shape', id: '1', frame: { x: 0, y: 0, width: 50, height: 50 }, textBox: true, text: { blocks: changed } } };
+  const document = withBody([gone, paragraph([text('stays'), embed(box, { deleted: ann })])]);
+  const written = new TextDecoder().decode(await fodt.write!(document));
+  expect([written.match(/<text:changed-region/g)?.length, written.match(/<text:change-start/g)]).toEqual([2, null]);
+  const { body: { blocks: [table] } } = await again(document) as unknown as { body: { blocks: readonly Table[] } };
+  expect(table!.rows.map(({ props, cells }) => [props.deleted?.author, plainText(cells[0]!.content)])).toEqual([['Ann', 'ab\ncd']]);
+});
+
 test('text that was taken out of a control leaves the control as it is', async () => {
   const content = [embed({ type: 'controlStart', kind: 'text', alias: 'Name' }), text('a '), text('b ', { deleted: { author: 'Ann', date: '2026-01-02T03:04:05' } }), text('c'), embed({ type: 'controlEnd' }), text(' d')];
   const [one] = paragraphs(await again(withBody([paragraph(content)])));

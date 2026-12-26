@@ -1,7 +1,7 @@
 // The look of a series and of its single points: the point's own, over the series', over the automatic one.
 import type { Line, ShapeLook } from '../../drawing/model.ts';
 import type { Item, PathCommand, PathData } from '../../paint/scene.ts';
-import type { Marker, MarkerShape, MarkerSymbol, PlotType } from '../model.ts';
+import type { Marker, MarkerShape, MarkerSymbol, PlotType, Series } from '../model.ts';
 import { AUTOMATIC_SYMBOLS } from './automatic.ts';
 import type { PlotView, PointView, SeriesView } from './data.ts';
 import type { ChartElement } from './elements.ts';
@@ -14,11 +14,12 @@ export const isRound = ({ plot }: PlotView): boolean => ROUND.has(plot.type);
 // Whether each point has a color of its own.
 export const isVaried = (view: PlotView): boolean => (view.plot.varyColors ?? false) && (isRound(view) || view.series.length === 1);
 
-// Which automatic color a series or point gets, and of how many.
+// Which automatic color a series or point gets, and of how many. A damaged file can say any number for a series, also one below 0.
 export function colorPlace(view: SeriesView, point: number | undefined, { chart }: Kit): readonly [index: number, count: number] {
   if (view.plot.plot.type === 'waterfall') return [point === undefined ? 0 : stepOf(view.series, point), STEP_COLORS];
   if (point !== undefined && isVaried(view.plot)) return [point, view.plot.categories.count];
-  return [view.series.index, Math.max(...chart.series.map(({ index }) => index)) + 1];
+  const placeOf = ({ index }: Series): number => Math.abs(Math.trunc(index));
+  return [placeOf(view.series), Math.max(...chart.series.map(placeOf)) + 1];
 }
 
 const own = ({ series }: SeriesView, point: number | undefined): readonly (ShapeLook | undefined)[] => [series, point === undefined ? undefined : series.points?.[point]];

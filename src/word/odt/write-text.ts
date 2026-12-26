@@ -127,7 +127,7 @@ export class TextWriter {
     }
     // Where the ends of paragraphs were deleted, the rest is one.
     let end = at;
-    while (deletionOf((blocks[end] as Paragraph).mark ?? {}) && isParagraph(blocks[end + 1]) && !frameOf((blocks[end + 1] as Paragraph).props)) end++;
+    while (!this.#target.changes.isGone && deletionOf((blocks[end] as Paragraph).mark ?? {}) && isParagraph(blocks[end + 1]) && !frameOf((blocks[end + 1] as Paragraph).props)) end++;
     this.#beside = [blocks[at - 1], blocks[end + 1]];
     this.#paragraph(blocks.slice(at, end + 1) as Paragraph[]);
     return end + 1;
@@ -192,7 +192,7 @@ export class TextWriter {
     };
     const flushGone = (): void => {
       if (!gone) return;
-      const { like, paragraphs } = gone, embed: Gone = { type: 'gone', write: () => changes.deletion(deletionOf(like)!, changes.aside(() => this.#deleted(paragraphs))) };
+      const { like, paragraphs } = gone, embed: Gone = { type: 'gone', write: () => changes.deletion(deletionOf(like)!, () => this.#deleted(paragraphs)) };
       gone = undefined;
       kept.push({ embed, props: without(like, 'link') });
     };
@@ -205,7 +205,8 @@ export class TextWriter {
       const { content, mark = {} } = block;
       for (let j = 0; j < content.length;) {
         const inline = content[j]!, end = endOf(content, j), part = content.slice(j, end);
-        if (part.every(({ props }) => deletionOf(props))) remove(inline.props, part, block);
+        if (changes.isGone) append(kept, part);
+        else if (part.every(({ props }) => deletionOf(props))) remove(inline.props, part, block);
         else {
           if (inline.text !== undefined || !isMark(inline)) flushGone();
           const left = part.length > 1 ? part.filter(({ props }) => !deletionOf(props)) : part;
@@ -226,7 +227,7 @@ export class TextWriter {
   #deleted(paragraphs: readonly GoneParagraph[]): XmlElement[] {
     const numbering = this.#target.numbering.another(), nest = new ListNest(numbering, this.#listId), out: (XmlElement | undefined)[] = [];
     for (const { block, look, label, content } of paragraphs) {
-      const { name, attributes, list } = this.#kindOf(block, look, numbering, label), element = xml(name, { 'text:style-name': look.style, ...attributes }, this.#inline(content.map((inline) => ({ ...inline, props: unmarked(inline.props) })), look));
+      const { name, attributes, list } = this.#kindOf(block, look, numbering, label), element = xml(name, { 'text:style-name': look.style, ...attributes }, this.#inline(content, look));
       append(out, list ? [nest.add(list, element)] : [nest.end(), element]);
     }
     if (paragraphs.length > 1) this.#target.numbering.passOver(numbering);
@@ -249,10 +250,12 @@ export class TextWriter {
       return;
     }
     this.#between();
-    const written = this.#target.changes.aside(() => writeTable(table, target, this.#place ?? NOWHERE, write, this.#takeFirst()));
-    if (!written) return;
-    const { element } = written;
-    this.#out.push(deleted && table.rows.every(({ props }) => sameRevision(props.deleted, deleted)) ? this.#target.changes.deletion(deleted, [element]) : element);
+    const { changes } = this.#target, make = (): XmlElement[] => {
+      const written = writeTable(table, target, this.#place ?? NOWHERE, write, this.#takeFirst());
+      return written ? [written.element] : [];
+    };
+    const isGone = deleted && !changes.isGone && table.rows.every(({ props }) => sameRevision(props.deleted, deleted));
+    append(this.#out, isGone ? [changes.deletion(deleted, make)] : changes.aside(make));
   }
 
   #frame({ width, height, x, y, marginX = 0, marginY = 0, wrap, direction }: FrameProps & Directed, blocks: readonly Paragraph[]): XmlElement {
@@ -312,7 +315,6 @@ const FLOATING = { 'text:anchor-type': 'paragraph', 'loext:may-break-between-pag
 
 interface GoneParagraph { readonly block: Paragraph; readonly look: WrittenParagraph; readonly label: Label | undefined; readonly content: Inline[] }
 
-const unmarked = <T extends Inline['props']>({ inserted: _, deleted: __, movedFrom: ___, movedTo: ____, formatChange: _____, ...props }: T): Inline['props'] => props;
 const isMark = ({ embed }: Inline): boolean => /^(bookmark|comment|permission)/.test(embed?.type ?? '');
 
 // Behind the inline here, or behind the end of the field that begins with it

@@ -47,7 +47,7 @@ export function drawBoxes(plot: PlotView, space: Space, kit: Kit): Item[] {
         ...(series.meanMarker === false ? [] : draw(kit, cross(x, y(box.mean)), line, { fill: false })),
       ], source);
     });
-    const means = series.meanLine && middles.length > 1 ? draw(kit, middles.map(([mx, my], j) => [j ? 'L' : 'M', mx, my] as const), kit.auto.line(view.series.index, plot.series.length), { fill: false }) : [];
+    const means = series.meanLine && middles.length > 1 ? draw(kit, middles.map(([mx, my], j) => [j ? 'L' : 'M', mx, my] as const), kit.auto.line(...colorPlace(view, undefined, kit)), { fill: false }) : [];
     return [...items, ...tagged(means, { element: 'series', series: view.index })];
   });
 }

@@ -213,6 +213,12 @@ test('the legend takes its room from the plot', () => {
   expect(textsIn(painted(chart({}, undefined, { legend: { entries: { 0: { hidden: true } } } })))).not.toContain('Ann');
 });
 
+test('a series with a number that cannot be has a color all the same', () => {
+  for (const index of [-3, 1.5]) for (const style of [2, 34]) {
+    expect(boundsOfElement(painted(chart({}, [series(index, 'Ann', NAMES, data(1, 2, 3))], { style })), { element: 'series', series: 0 })).toBeDefined();
+  }
+});
+
 test('a hidden series is not drawn, and the others keep their colors', () => {
   const color = (layout: ChartLayout): unknown => [...everyItem(layout.scene)].find((item): item is PathItem => item.type === 'path' && JSON.stringify(item.source) === '{"element":"series","series":1,"point":0}')?.fill;
   const one = painted(chart({}, [{ ...series(0, 'Ann', NAMES, data(1, 2, 3)), hidden: true }, series(1, 'Bob', NAMES, data(5, 15, 25))]));

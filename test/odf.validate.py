@@ -74,6 +74,7 @@ def named(roots, files, base):
             elif tag.startswith('number:') and name: others.add(('number', name))
     ids = set()
     for root in roots:
+        if root.find(f'.//{NS["text"]}deletion//{NS["text"]}change') is not None: yield 'a text:deletion in another, over which LibreOffice ends itself'
         for element in root.iter(etree.Element):
             tag, local = label(element.tag), element.tag.rpartition('}')[2]
             for key, value in element.attrib.items():
