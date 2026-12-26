@@ -3,8 +3,8 @@
 import { blockOf, cellPath, drawingAt, type CellSelection, type LookOptions, type Place } from '../../core/drawing/edit/index.ts';
 import type { DiagramFrame, Drawing, Shape, TableFrame } from '../../core/drawing/model.ts';
 import type { Presets } from '../../core/drawing/geometry/presets.ts';
-import { cascadeCharacter, cascadeParagraph } from '../../core/drawing/paint/paragraphs.ts';
-import { cellText } from '../../core/drawing/paint/table.ts';
+import { cascadeCharacter, cascadeParagraph } from '../../core/drawing/list-style.ts';
+import { cellText } from '../../core/drawing/paint/cell-look.ts';
 import { get, samePath, type Path } from '../../core/document/op.ts';
 import { PLACE } from '../../core/edit/shapes/selection.ts';
 import { listOf, objectOf } from '../../core/edit/shapes/shape.ts';

@@ -2,12 +2,13 @@
 // ends of a line, a click to the nearest letter. In a diagram the layout knows of the shapes that show its texts, and commands of the
 // texts themselves; between the two lead `said` and `laid`.
 import type { TextPosition } from '../../core/document/op.ts';
+import type { PlacedText } from '../../core/math/in-text.ts';
 import { blockOf } from '../../core/drawing/edit/table.ts';
-import { IDENTITY, type Matrix, type Rect } from '../../core/paint/scene.ts';
-import { isCaret, move, paragraphEnd, rangeOf, select, selectAll, textOf, type TextSelection } from '../../core/text/edit/index.ts';
+import { IDENTITY, transformPoint, type Matrix, type Rect } from '../../core/paint/scene.ts';
+import { equationOf, isCaret, move, paragraphEnd, rangeOf, select, selectAll, textOf, type TextSelection } from '../../core/text/edit/index.ts';
 import type { Press } from '../../core/text/edit/input/index.ts';
 import { TEXT } from '../edit/context.ts';
-import { caretAt, lineEdges, moveLine, selectionRects, tableEdges, type SlideCaret, type SlideEnvironment } from '../layout/index.ts';
+import { caretAt, lineEdges, moveLine, placedParagraph, selectionRects, tableEdges, type SlideCaret, type SlideEnvironment } from '../layout/index.ts';
 import type { Sheet } from '../resolve/index.ts';
 import { areCells, cellBeside, cellsOf } from './selection.ts';
 
@@ -63,7 +64,19 @@ export function moveTo(view: SlideView, selection: TextSelection, { to, reach, e
 
 // ---- what to show ----
 
+// The paragraph with an equation in it, as it is laid out, and what of the equation is selected.
+export function paragraphOf(view: SlideView, at: TextPosition): PlacedText | undefined {
+  const { path, offset } = laid(view, at);
+  return placedParagraph(view.sheet, { path, offset }, view.environment);
+}
+function inEquation(view: SlideView, selection: TextSelection) {
+  const at = equationOf(selection), text = at && view.environment.inEquations && paragraphOf(view, at), found = text && view.environment.inEquations!.writtenIn(selection, text);
+  return found && { ...found, matrix: text.matrix };
+}
+
 export function caretOf(view: SlideView, selection: TextSelection): SlideCaret | undefined {
+  const { caret, matrix } = inEquation(view, selection) ?? {};
+  if (caret && matrix) return { from: transformPoint(matrix, caret.x, caret.y), to: transformPoint(matrix, caret.x, caret.y + caret.height) };
   return isCaret(selection) ? caretAt(view.sheet, laid(view, selection.focus), view.environment) : undefined;
 }
 
@@ -77,6 +90,8 @@ export function selectedRects(view: SlideView, selection: TextSelection): { read
     return [{ rects: [{ x: left, y: top, width: right - left, height: bottom - top }], matrix: IDENTITY }];
   }
   if (isCaret(selection)) return [];
+  const inside = inEquation(view, selection);
+  if (inside) return inside.rects.length ? [{ rects: inside.rects, matrix: inside.matrix }] : [];
   return TEXT.ranges(document, selection).flatMap(({ path, from, to }) => {
     const [start, end] = [laid(view, { path, offset: from }), laid(view, { path, offset: to })];
     return selectionRects(sheet, { path: start.path, from: start.offset, to: end.path === start.path || end.path.join() === start.path.join() ? end.offset : start.offset }, environment) ?? [];

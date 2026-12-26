@@ -4,7 +4,8 @@
 import type { Fonts } from '../fonts/fonts.ts';
 import { maxOf, minOf } from '../lists.ts';
 import { union } from '../paint/bounds.ts';
-import type { Rect, Scene } from '../paint/scene.ts';
+import type { Matrix, Rect, Scene } from '../paint/scene.ts';
+import { equationOf, type TextSelection } from '../text/edit/selection.ts';
 import type { Fragment, LayoutInline, ParagraphLayout, TextStyle } from '../text/layout.ts';
 import type { CharacterProps } from '../text/properties.ts';
 import type { Embed } from '../text/text.ts';
@@ -180,4 +181,21 @@ export function equationSelection(layout: Layout, offset: number, { anchor, focu
     }
   }
   return rects;
+}
+
+// ---- for a text that somebody writes in ----
+
+// A paragraph as it is laid out, as slides/layout, word/layout and core/drawing give it.
+export interface PlacedText {
+  readonly start: number;                  // its offset in the text
+  readonly layout: Layout;
+  readonly matrix: Matrix;                 // from there to what points are counted from
+}
+
+// Where the caret is in the equation that somebody writes in, or, of the part that is selected, all of it: in the coordinates of the paragraph.
+export function writtenIn(selection: TextSelection, { start, layout }: Pick<PlacedText, 'start' | 'layout'>): { readonly caret?: Rect; readonly rects: readonly Rect[] } | undefined {
+  const at = equationOf(selection), { equation } = selection;
+  if (!at || !equation) return undefined;
+  const offset = at.offset - start, rects = equationSelection(layout, offset, equation), caret = rects.length ? undefined : equationCaret(layout, { offset, place: equation.focus });
+  return caret || rects.length ? { rects, ...(caret && { caret }) } : undefined; // others have changed it
 }

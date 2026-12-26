@@ -4,7 +4,7 @@ import { provide } from '../../fonts/extras.ts';
 import type { FontFace, Fonts, GlyphRun } from '../../fonts/fonts.ts';
 import { OUTLINES } from '../../fonts/outlines.ts';
 import { subsetFont } from '../../fonts/subset-font.ts';
-import { transformPath } from '../../drawing/geometry/transform.ts';
+import { textOutline } from '../../drawing/paint/glyphs.ts';
 import type { TextItem } from '../scene.ts';
 import type { Content } from './content.ts';
 import { EmbeddedFont, hex, subsetOf } from './embedded-font.ts';
@@ -43,7 +43,7 @@ export class PdfFonts {
     const placed = runs.flatMap((run) => { const font = this.#embed(run.face); return font ? [{ run, font }] : []; });
     // Nor may an archive show the box that stands for a character the font has not got.
     const hasGaps = this.#isArchive && runs.some(({ glyphs }) => glyphs.some(({ glyph }) => !glyph));
-    if (placed.length < runs.length || hasGaps) return { show: (content, mode) => { showOutlines(content, item, mode, runs); this.#showStandard(content, item, 3); } };
+    if (placed.length < runs.length || hasGaps) return { show: (content, mode) => { showOutlines(content, item, mode, this.source!); this.#showStandard(content, item, 3); } };
     return {
       isPicture: placed.some(({ run, font }) => font.inColor && run.glyphs.some(({ glyph, code }) => code > 32 && !run.face.outline(glyph).length)),
       bolder: runs.some(({ bolder }) => bolder),
@@ -88,19 +88,9 @@ export interface ShownText {
 }
 
 // The letters of a font that cannot be in the file, as paths.
-function showOutlines(content: Content, { x, y, font: { size }, width }: TextItem, mode: TextMode, runs: readonly GlyphRun[]): void {
-  if (mode === 3) return;
-  const natural = runs.reduce((sum, { face, glyphs }) => sum + glyphs.reduce((sum, { advance }) => sum + advance, 0) / face.measures.unitsPerEm, 0) * size;
-  const stretch = stretchTo(width, natural), operator = ['f', 'S', 'B'][mode]!;
-  let pen = x;
-  for (const { face, glyphs, slanted } of runs) {
-    const scale = size / face.measures.unitsPerEm;
-    for (const glyph of glyphs) {
-      const across = scale * stretch, path = transformPath(face.outline(glyph.glyph), [across, 0, slanted ? SLANT * scale : 0, -scale, pen + glyph.x * across, y - glyph.y * scale]);
-      if (path.length) content.add(`${pathOperators(path)} ${operator}`);
-      pen += glyph.advance * across;
-    }
-  }
+function showOutlines(content: Content, item: TextItem, mode: TextMode, fonts: Fonts): void {
+  const path = mode === 3 ? [] : textOutline(item, fonts) ?? [];
+  if (path.length) content.add(`${pathOperators(path)} ${['f', 'S', 'B'][mode]}`);
 }
 
 const MARKS = /\p{M}/u, JOINER = '\u200d';

@@ -1,4 +1,6 @@
 import { expect, test } from 'vitest';
+import { fixedFonts } from '../../core/fonts/fixed-fonts.ts';
+import type { Fonts } from '../../core/fonts/fonts.ts';
 import { internFormat } from '../format.ts';
 import { GridBuilder } from '../grid.ts';
 import type { CellFormat, Workbook } from '../model.ts';
@@ -11,9 +13,9 @@ import { viewOf } from './view.ts';
 
 const WRAP: CellFormat = { align: { wrap: true } }, LINE = 12.75;
 const heightsOf = (input: SheetInput, rows = 3, rest: Partial<Workbook> = {}) => heightsIn(workbookOf(input, rest), rows);
-const heightsIn = (workbook: Workbook, rows: number) => {
-  const geometry = geometryOf(workbook, workbook.sheets[0]!, environment.fonts);
-  measureRows(workbook, 0, geometry, 0, rows - 1, environment);
+const heightsIn = (workbook: Workbook, rows: number, by = environment) => {
+  const geometry = geometryOf(workbook, workbook.sheets[0]!, by.fonts);
+  measureRows(workbook, 0, geometry, 0, rows - 1, by);
   return Array.from({ length: rows }, (_, row) => geometry.rows.size(row));
 };
 
@@ -83,7 +85,7 @@ test('where another font stands in for the usual one, a line is as high as the f
 
 test('in an OpenDocument every row is measured again that was not set by hand', () => {
   const text = { value: 'one two three four five', format: WRAP }, large: CellFormat = { font: { size: 20 } };
-  const [small, one, four] = [13.78, 24.43, 46.18]; // lines of 11 and 20 points, in hundredths of a millimeter
+  const [small, one, four] = [13.78, 24.43, 46.23]; // lines of 11 and 20 points, in hundredths of a millimeter
   const heights = (cells: SheetInput['cells'], more: SheetInput = {}, count = 3) =>
     heightsOf({ cells: cells!, ...more }, count, { dialect: 'opendocument' }).map((height) => Math.round(height * 100) / 100);
   const high = { 1: { height: 40 }, 2: { height: 40 }, 3: { height: 40 } };
@@ -92,10 +94,19 @@ test('in an OpenDocument every row is measured again that was not set by hand', 
   expect(heights({ A1: text, A2: { format: large } }, {}, 2)).toEqual([four, one]);
   // The one in the file stays if it takes as many pixels.
   expect(heights({ A1: 'a', A2: 'a', A3: 'a' }, { rows: { 1: { height: 14 }, 2: { height: 14.3 }, 3: { height: 13 } } })).toEqual([13.97, small, small]);
+  expect(heights({ A1: { value: 'a', format: { font: { size: 12 } } } }, { rows: { 1: { height: 15.2496 } } }, 1)).toEqual([15.22]); // 20 pixels to the twip
   expect(heights({ B2: 'end' }, { rows: { 1: { format: large }, 2: { format: { font: { size: 8 } } } } }, 2)).toEqual([one, small]);
   // Of merged cells those count that are in one row only.
   expect(heights({ A1: { value: 'a', format: large }, A2: { value: 'a', format: large }, A3: 'a' }, { merges: ['A1:B1', 'A2:A3'] })).toEqual([one, small, small]);
   expect(heights({ A1: { value: 'a', format: { align: { padding: 2.99 } } } }, {}, 1)[0]! - small).toBeCloseTo(4, 1);
+});
+
+test('in an OpenDocument one line is measured only if it has letters of East Asia and others', () => {
+  const plain = fixedFonts(), fonts: Fonts = { ...plain, families: (text, { family }) => (/\p{Script=Han}/u.test(text) ? [family, 'Tall'] : [family]), metrics: (font) => { const { ascent, ...rest } = plain.metrics(font); return { ...rest, ascent: font.family === 'Tall' ? 2 * ascent : ascent }; } };
+  const format: CellFormat = { font: { font: { latin: 'Low' }, size: 11 } };
+  const [both, asian, latin] = heightsIn(workbookOf({ cells: { A1: { value: '桜 (Sakura)', format }, A2: { value: '桜橋', format }, A3: { value: 'Sakura', format } } }, { dialect: 'opendocument' }), 3, { ...environment, fonts });
+  expect(asian).toBe(latin);
+  expect(both).toBeGreaterThan(1.4 * latin!);
 });
 
 test('in an OpenDocument the letters of cells count that are not there, as far as the program that wrote it has columns', () => {

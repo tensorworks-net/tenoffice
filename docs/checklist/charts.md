@@ -6,8 +6,8 @@ applications and formats; `chartml/` reads and writes it, `paint/` draws it, `cr
 Checked by the tests beside the code; by `test/charts.corpus.ts`, which reads, writes, reads again and paints every chart of the corpus
 at two sizes; by `test/charts.fuzz.ts`, which paints charts made at random; and against Office itself:
 
-- `tools/charts/office.ts` compares with the places that Excel gives the parts of some 600 charts, or 2,400 with other sizes of the same
-  (published by the docx4j project): limits and units of axes are the same in all, titles, legends, plot areas, bars and pies are
+- `tools/charts/office.ts` compares with the places that Excel gives the parts of some 600 charts, or 2,400 with other sizes of the same,
+  and PowerPoint those of twelve, which agree to a twentieth of a point (published by the docx4j project): limits and units of axes are the same in all, titles, legends, plot areas, bars and pies are
   where Excel has them to a tenth of a point in nine of ten, labels of points to one and a half
 - `tools/charts/office-texts.ts` compares where Word and PowerPoint drew the texts of such charts: within 0.6 points in nine of ten
 - `tools/charts/show.ts` draws them beside Excel's pictures (39 charts of XlsxWriter's documentation), the pictures that Word and
@@ -98,6 +98,8 @@ Where LibreOffice and Excel differ, Excel is followed. The differences that show
 - [x] Major and minor gridlines and ticks, for categories halfway between; display units with their label, titles turned or upright
 - [x] Automatic titles of axes and of the chart, moved ones, and those that lie over the plot. Titles of deleted axes are drawn: a
   picture by an old Excel shows one, and today's switches them on and off apart; there was no picture by today's to compare
+- [x] Names of series: "Series1" for one that has none, and nothing where the cell it is in is empty, as Excel itself has it. `[~]` A chart
+  whose only series has such a name is titled "Chart Title", as in LibreOffice; what Excel does then is not known
 
 ## Drawing: the rest
 
@@ -115,8 +117,10 @@ Where LibreOffice and Excel differ, Excel is followed. The differences that show
   `[~]` No picture by Office was found for the dark plot areas of 41–48; LibreOffice draws them the same
 - [x] Shapes on the chart, by the shared `paintDrawing`
 - [x] A hundred thousand points and more: time grows with their number (150,000 columns take about a second, with labels fifteen). A data
-  table is left out where its columns would be narrower than a point. Three series of 5,000 points take 10 to 35 ms after a change as
-  columns, bars, lines, areas, bubbles or points; `[~]` 80 to 350 in three dimensions and in the newer kinds, more in a sunburst or a map
+  table is left out where its columns would be narrower than a point
+- [x] Painted again after a change, a chart of three series of 100 points takes 3 to 30 ms, whatever its kind; one of 1,000 points 5 to 100.
+  Words that look the same are measured once, and a map with two million points on its coasts is laid flat once (then 40 ms, before 1,200).
+  `[~]` Three series of 5,000 points take 10 to 35 ms as columns, bars, lines, areas, bubbles or points, but 100 to 400 in three dimensions
 - [x] Numbers of any size, scales and settings that make no sense: everything has a place, and nothing goes on forever. Numbers count up to
   1E+150, dates up to the year 9999
 - [x] Automatic layout by the rules that Excel's numbers show, see above. `[~]` For 3-D charts, radar charts and pies with a second plot
@@ -146,9 +150,12 @@ is as Excel has it where it saved the same workbook in the old format and in the
 - [x] Embedded charts in another size than they were made in: text and lines are larger or smaller with them
 - [~] The old programs left out labels of axes, broke legends and rounded shares (always to a sum of 100%) in ways that Excel does not have
   any more; here they are drawn as Excel does it today. Viewers show the saved picture of an object until it is edited
-- [~] Colors of embedded charts: of the workbook's own theme, as in Office's pictures of three charts out of four that tell the two apart.
-  In one it is the presentation's; and a graph without colors of its own takes those of its palette, where PowerPoint drew one in the
-  colors of the slide. Seen only when such an object is edited
+- [x] Colors of embedded charts. In a presentation, a graph that is to follow the scheme (`exColorFollow`, so in 71 of 72) has the slide's
+  text, background and six more colors: places 24 to 29 of its palette are both accents, both links, the second background and the
+  second text. The palette says the same in 62 of them; in four presentations where it does not, PowerPoint drew them in the slide's.
+  Charts of Excel have the theme in their workbook. One that names none has that of Excel 2007 in Word and the slide's in PowerPoint
+  (one file of each shows it)
+- [~] The sides of 3-D bars and slices are shaded as Excel does it today; the pictures of Microsoft Graph have darker ones
 - [ ] Charts of Excel 3 and 4, whose records [MS-XLS] leaves out: only size and background are read, with a warning
 
 ## Not here

@@ -78,6 +78,11 @@ test('a skewed shadow is a second use of the group, behind it', () => {
   `);
 });
 
+test('letters with a shadow stay letters, for only the shadow goes through a filter', () => {
+  const letters: Scene = [{ type: 'group', items: [{ type: 'text', x: 0, y: 0, text: 'A', width: 5, font: { family: 'Arial', size: 9 }, fill: solid(RED) }], effects: [{ type: 'shadow', dx: 1, dy: 2, blur: 0, color: [0, 0, 0, 0.5] }] }];
+  expect(svg(letters).split('</defs>\n')[1]).toMatch(/^<use href="#group1" filter="url\(#filter1\)"\/>\n<g id="group1">\n\s*<text [^>]*>A<\/text>\n<\/g>$/);
+});
+
 test('links surround what they are on', () => {
   expect(svg([{ type: 'group', link: { url: 'https://example.org/?a&b', bounds: { x: 0, y: 0, width: 5, height: 5 } }, items: [] }])).toMatchInlineSnapshot(`
     "<a href="https://example.org/?a&amp;b">

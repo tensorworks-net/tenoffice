@@ -7,6 +7,7 @@ import { pages } from './index.ts';
 const environment = { fonts: fixedFonts() };
 const deck = (count: number, more: NewPresentation = {}) => createPresentation({ slides: Array.from({ length: count }, (_, i) => ({ title: `Slide ${i + 1}`, notes: `Say ${i + 1}`, slideNumber: true })), ...more });
 const slidesOn = (scene: Scene): number[][] => scene.filter((item): item is GroupItem => item.type === 'group' && item.transform !== undefined).map(({ transform }) => transform!.map(Math.round)).map(([, , , , x, y]) => [x!, y!]);
+const itemsIn = (scene: Scene): GroupItem[] => scene.flatMap((item) => (item.type === 'group' ? [item, ...itemsIn(item.items)] : []));
 const linesOn = (scene: Scene): number => scene.filter((item) => item.type === 'path' && item.path.length === 2).length;
 
 test('one slide to a page, and those with notes', () => {
@@ -15,6 +16,14 @@ test('one slide to a page, and those with notes', () => {
   expect([[...pages(hidden, environment)].length, [...pages(hidden, environment, { hidden: true })].length]).toEqual([2, 3]);
   const [first] = [...pages(all, environment, { what: 'notes' })], text = JSON.stringify(first!.scene);
   expect([first!.width, first!.height, text.includes('Slide 1'), text.includes('Say 1')]).toEqual([540, 720, true, true]);
+});
+
+test('notes beside the slide, on a page that lies', () => {
+  const bare = deck(1), all = { ...bare, slides: [...bare.slides, { ...bare.slides[0]!, id: 'x', notes: undefined }] as typeof bare.slides };
+  const [page, silent] = [...pages(all, environment, { what: 'notes', beside: true })], [slide] = slidesOn(page!.scene);
+  const said = page!.scene.findLast((item): item is GroupItem => item.type === 'group' && JSON.stringify(item).includes('Say 1'))!, [, , , , left] = itemsIn([said]).find(({ transform }) => transform)!.transform!;
+  expect([page!.width, page!.height]).toEqual([720, 540]);
+  expect([slide![0], left > 360, JSON.stringify(silent!.scene).includes('Click')]).toEqual([36, true, false]);
 });
 
 test('handouts in rows or in columns', () => {

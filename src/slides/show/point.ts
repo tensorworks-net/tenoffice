@@ -57,25 +57,25 @@ function moved(drawing: Drawing, { x, y, scaleX, scaleY, rotation }: ShapeState,
 
 function spotOf(hit: Hit, sheet: Sheet, slide: Slide, x: number, y: number, environment: SlideEnvironment): ShowSpot | undefined {
   const around = [hit.drawing, ...(hit.groups ?? []).toReversed()], find = (kind: 'link' | 'hoverLink'): Hyperlink | undefined => around.find((drawing) => leads(drawing[kind]))?.[kind];
-  const inText = linkInText(hit, sheet, x, y, environment), link = inText ?? find('link'), over = find('hoverLink'), triggers = new Set(stepsOf(sheet.presentation, slide).map(({ trigger }) => trigger));
+  const inText = linkInText(hit, sheet, x, y, environment), link = inText ?? find('link'), over = linkInText(hit, sheet, x, y, environment, 'hoverLink') ?? find('hoverLink'), triggers = new Set(stepsOf(sheet.presentation, slide).map(({ trigger }) => trigger));
   const named = around.map(({ id }) => nameOn(sheet.slide ? 'slide' : sheet.layout ? 'layout' : 'master', id)), plays = inText ? undefined : named.find((name) => triggers.has(name) || isPlayer(slide, name));
   return link || over || plays ? { ...(link && { link }), ...(over && { over }), ...(plays && { shape: plays }) } : undefined;
 }
 const leads = (link: Hyperlink | undefined): boolean => link !== undefined && (link.url !== undefined || link.anchor !== undefined || (link.action !== undefined && !/^ppaction:\/\/(media|noaction)/.test(link.action)));
 
-function linkInText(hit: Hit, sheet: Sheet, x: number, y: number, environment: SlideEnvironment): Hyperlink | undefined {
+function linkInText(hit: Hit, sheet: Sheet, x: number, y: number, environment: SlideEnvironment, kind: 'link' | 'hoverLink' = 'link'): Hyperlink | undefined {
   const layout = hit.part === 'text' ? textAt(hit, sheet, environment) : undefined, text = hit.cell ? cellText(hit) : hit.drawing.type === 'shape' ? hit.drawing.text : undefined;
   if (!layout || !text) return undefined;
   const [u, v] = transformPoint(invertMatrix(layout.matrix), x, y);
-  return linksIn(text).find(({ from, to }) => blockSelectionRects(layout.block, from, to, environment.fonts).some((at) => u >= at.x && u <= at.x + at.width && v >= at.y && v <= at.y + at.height))?.link;
+  return linksIn(text, kind).find(({ from, to }) => blockSelectionRects(layout.block, from, to, environment.fonts).some((at) => u >= at.x && u <= at.x + at.width && v >= at.y && v <= at.y + at.height))?.link;
 }
 const cellText = ({ drawing, cell }: Hit): RichText | undefined => (drawing.type === 'table' && cell ? drawing.table.rows[cell.row]?.cells[cell.column]?.text : undefined);
 
-function linksIn(text: RichText): { readonly link: Hyperlink; readonly from: number; readonly to: number }[] {
+function linksIn(text: RichText, kind: 'link' | 'hoverLink'): { readonly link: Hyperlink; readonly from: number; readonly to: number }[] {
   const starts = blockStarts(text);
   return text.blocks.flatMap((block, i) => {
     let to = starts[i]!;
-    return isParagraph(block) ? block.content.flatMap((inline) => { const from = to, { link } = inline.props; to += inlineLength(inline); return link && leads(link) ? [{ link, from, to }] : []; }) : [];
+    return isParagraph(block) ? block.content.flatMap((inline) => { const from = to, link = inline.props[kind]; to += inlineLength(inline); return link && leads(link) ? [{ link, from, to }] : []; }) : [];
   });
 }
 

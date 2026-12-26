@@ -1,8 +1,9 @@
 // Maps. The shapes of the regions are in the file if Excel saved it. Where they are not, every region is a tile in a
 // grid, with its name, its value and the color it would have on the map.
 import { luminance, resolveColor, toHex, type Color, type Rgba } from '../../color.ts';
+import { pathBounds } from '../../paint/bounds.ts';
 import { rectPath, type Item, type PathCommand, type Rect } from '../../paint/scene.ts';
-import { geographyOf, projectionOf, type Geography, type Place } from '../geography.ts';
+import { flatMapOf, geographyOf, type Geography, type Ring } from '../geography.ts';
 import type { Legend, Regions, Series } from '../model.ts';
 import { rangeOf } from '../scale.ts';
 import { nameOf, valueText, type PlotView, type SeriesView } from './data.ts';
@@ -11,7 +12,7 @@ import { labelsOf } from './labels.ts';
 import type { LegendBox } from './legend.ts';
 import { combine, draw, tagged, together, type Kit } from './look.ts';
 import { numbersOf } from './statistics.ts';
-import { fontOf, layoutLabel, textWidth } from './text.ts';
+import { fontOf, layoutLabel, lineHeight, textWidth } from './text.ts';
 
 export function drawMap({ series: [view] }: PlotView, area: Rect, kit: Kit): Item[] {
   if (!view) return [];
@@ -30,25 +31,23 @@ const saidOf = (view: SeriesView, i: number, kit: Kit): string => {
 const FINEST = 0.3, EDGE = 0.5;            // steps that are not drawn, and the width of the line between regions, in points
 const OWNERS = 5.5;                        // the size of the letters that say whose map it is
 
-function drawRegions(view: SeriesView, { regions, found, projection, attribution, owners }: Geography, area: Rect, kit: Kit): Item[] {
-  const { series } = view, points = new Map<string, number>(), look = looksOf(view, kit);
+function drawRegions(view: SeriesView, geography: Geography, area: Rect, kit: Kit): Item[] {
+  const { found, attribution, owners } = geography, { series } = view, points = new Map<string, number>(), look = looksOf(view, kit);
   for (let i = 0; i < count(series); i++) {
     const id = series.regions?.entities?.values[i] ?? found.get(String(series.categories?.values[i]));
     if (id !== undefined && id !== null) points.set(String(id), i);
   }
-  const every = regions.flatMap(({ rings }) => rings.flat()), project = projectionOf(projection, boundsOf(every));
-  const [west, top, east, bottom] = boundsOf(every.map(project)), scale = Math.min(area.width / (east - west || 1), area.height / (bottom - top || 1));
-  const left = area.x + (area.width - (east - west) * scale) / 2, high = area.y + (area.height - (bottom - top) * scale) / 2;
-  const place = (at: Place): readonly [number, number] => { const [x, y] = project(at); return [left + (x - west) * scale, high + (y - top) * scale]; };
+  const { x, y, width, height, regions } = flatMapOf(geography), scale = Math.min(area.width / (width || 1), area.height / (height || 1));
+  const placing: Placing = { left: area.x + (area.width - width * scale) / 2 - x * scale, top: area.y + (area.height - height * scale) / 2 - y * scale, scale };
 
   const labels: Item[] = [], font = fontOf(kit.font, labelsOf(view)?.font), names = series.regions?.labels ?? (labelsOf(view) ? 'bestFit' : 'none');
   const shapes = regions.flatMap(({ id, rings }) => {
-    const paths = rings.map((ring) => outline(ring.map(place))), point = points.get(id), path = paths.flat();
+    const paths = rings.map((ring) => outline(ring, placing)), point = points.get(id), path = paths.flat();
     const source: ChartElement | undefined = point === undefined ? undefined : { element: 'series', series: view.index, point };
-    if (point !== undefined && names !== 'none') {
-      const largest = paths.reduce((most, one) => (one.length > most.length ? one : most), []), ends = largest.flatMap((command) => (command[0] === 'Z' ? [] : [[command[1], command[2]] as Place]));
-      const [x1, y1, x2, y2] = boundsOf(ends), label = layoutLabel(saidOf(view, point, kit), font, kit.environment, { width: Math.max(area.width / 6, x2 - x1) });
-      if (names === 'all' || (label.width <= x2 - x1 && label.height <= y2 - y1)) labels.push(...tagged(label.paint((x1 + x2 - label.width) / 2, (y1 + y2 - label.height) / 2), { element: 'label', series: view.index, point }));
+    const largest = paths.reduce((most, one) => (one.length > most.length ? one : most), []);
+    if (point !== undefined && names !== 'none' && largest.length) {
+      const box = pathBounds(largest), label = layoutLabel(saidOf(view, point, kit), font, kit.environment, { width: Math.max(area.width / 6, box.width) });
+      if (names === 'all' || (label.width <= box.width && label.height <= box.height)) labels.push(...tagged(label.paint(box.x + (box.width - label.width) / 2, box.y + (box.height - label.height) / 2), { element: 'label', series: view.index, point }));
     }
     return draw(kit, path, look(point), { box: area, ...(source && { source }) });
   });
@@ -56,25 +55,22 @@ function drawRegions(view: SeriesView, { regions, found, projection, attribution
   return [...shapes, ...labels, ...credits.paint(area.x + area.width - credits.width, area.y + area.height - credits.height)];
 }
 
-function boundsOf(places: Iterable<readonly [number, number]>): [number, number, number, number] {
-  const bounds: [number, number, number, number] = [Infinity, Infinity, -Infinity, -Infinity];
-  for (const [x, y] of places) {
-    bounds[0] = Math.min(bounds[0], x);
-    bounds[1] = Math.min(bounds[1], y);
-    bounds[2] = Math.max(bounds[2], x);
-    bounds[3] = Math.max(bounds[3], y);
-  }
-  return bounds;
+interface Placing {                        // where on the page the flat map has its zero, and how large it is there
+  readonly left: number;
+  readonly top: number;
+  readonly scale: number;
 }
 
 // Coasts have thousands of points and islands by the thousand: what would be too small to see is left out.
-function outline(points: readonly (readonly [number, number])[]): PathCommand[] {
-  const path: PathCommand[] = [];
-  let [x, y] = [Infinity, Infinity];
-  for (const [px, py] of points) {
-    if (Math.abs(px - x) < FINEST && Math.abs(py - y) < FINEST) continue;
-    path.push([path.length ? 'L' : 'M', px, py]);
-    [x, y] = [px, py];
+function outline(ring: Ring, { left, top, scale }: Placing): PathCommand[] {
+  const path: PathCommand[] = [], least = FINEST / scale;
+  let x = Infinity, y = Infinity;
+  for (let i = 0; i < ring.length; i += 2) {
+    const px = ring[i]!, py = ring[i + 1]!;
+    if (Math.abs(px - x) < least && Math.abs(py - y) < least) continue;
+    path.push([path.length ? 'L' : 'M', left + px * scale, top + py * scale]);
+    x = px;
+    y = py;
   }
   return path.length < 3 ? [] : [...path, ['Z']];
 }
@@ -89,11 +85,12 @@ function drawTiles(view: SeriesView, area: Rect, kit: Kit): Item[] {
   const width = area.width / columns, height = Math.min(area.height / rows, width), top = area.y + (area.height - rows * height) / 2;
   return Array.from({ length: all }, (_, i) => {
     const box = { x: area.x + (i % columns) * width, y: top + Math.floor(i / columns) * height, width: width - GAP, height: height - GAP };
-    const { fill } = look(i), dark = fill?.type === 'solid' && luminance(resolveColor(fill.color, kit.environment.colors)) < 0.35;
-    const font = fontOf(kit.font, dark ? { color: { theme: 'bg1' } } : undefined, labelsOf(view)?.font), label = layoutLabel(saidOf(view, i, kit), font, kit.environment, { width: box.width - 4 });
+    const own = look(i), { fill } = own, dark = fill?.type === 'solid' && luminance(resolveColor(fill.color, kit.environment.colors)) < 0.35;
+    const font = fontOf(kit.font, dark ? { color: { theme: 'bg1' } } : undefined, labelsOf(view)?.font), said = saidOf(view, i, kit), least = said.split('\n').length * lineHeight(font, kit.environment);
+    const label = least > box.height + 0.1 ? undefined : layoutLabel(said, font, kit.environment, { width: box.width - 4 });
     return tagged([
-      ...draw(kit, rectPath(box), look(i), { box }),
-      ...(label.height <= box.height ? label.paint(box.x + (box.width - label.width) / 2, box.y + (box.height - label.height) / 2) : []),
+      ...draw(kit, rectPath(box), own, { box }),
+      ...(label && label.height <= box.height ? label.paint(box.x + (box.width - label.width) / 2, box.y + (box.height - label.height) / 2) : []),
     ], { element: 'series', series: view.index, point: i });
   }).flat();
 }

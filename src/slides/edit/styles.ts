@@ -1,7 +1,7 @@
 // List styles that say by themselves what a text looks like, for when what was below them is another: the master's styles
 // and the presentation's defaults, which a text comes to when it goes elsewhere.
 import type { ListStyle } from '../../core/drawing/model.ts';
-import { cascadeCharacter, cascadeParagraph } from '../../core/drawing/paint/paragraphs.ts';
+import { cascadeCharacter, cascadeParagraph } from '../../core/drawing/list-style.ts';
 import type { CharacterProps, ParagraphProps } from '../../core/text/properties.ts';
 
 export type Styles = readonly (ListStyle | undefined)[]; // the weakest first

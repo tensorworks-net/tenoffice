@@ -10,6 +10,7 @@ import type { SnapOptions } from '../../core/drawing/edit/snap.ts';
 import { resizeColumn, resizeRow, selectCells } from '../../core/drawing/edit/table.ts';
 import { groupsAround, type Point } from '../../core/drawing/edit/transform.ts';
 import type { Editing } from '../../core/edit/editing.ts';
+import type { Equations } from '../../core/math/edit/insert.ts';
 import type { Rgba } from '../../core/color.ts';
 import { rectPath, solid, translation, type Scene } from '../../core/paint/scene.ts';
 import type { TextSelection } from '../../core/text/edit/index.ts';
@@ -23,7 +24,7 @@ import { chartEnvironmentFor } from '../layout/environment.ts';
 import { fitting, hitTest, offsetAt, sizeOfSheet, tableEdges, type Hit } from '../layout/index.ts';
 import type { Presentation } from '../model.ts';
 import { knobsOf, paintKnobs, type Knob } from './knobs.ts';
-import { laid, said, selectedRects, type SlideView } from './moving.ts';
+import { laid, paragraphOf, said, selectedRects, type SlideView } from './moving.ts';
 import { drawnIn, isDrawn, isText, type PresentationSelection } from './selection.ts';
 
 export interface SlideShown {
@@ -35,6 +36,7 @@ export interface SlidePointerOptions {
   readonly editor: Editing<Presentation, PresentationSelection>;
   readonly view: (document: Presentation) => SlideView | undefined;
   readonly zoom: () => number;
+  readonly equations: Equations;
   readonly snap?: ((document: Presentation) => SnapOptions | undefined) | undefined;
 }
 
@@ -261,7 +263,7 @@ export class SlidePointer {
           this.#carried = { kept: editor.keep(old), from: at, isMoved: false, isHeld: touch === 'hold' };
           return { ops: [], selection: old };
         }
-        const next = selectTo(document, place, clicks, event.shiftKey ? old : undefined);
+        const next = this.#selected(document, place, at, clicks, event.shiftKey ? old : undefined);
         this.#does = 'text';
         this.#begun = editor.keep(event.shiftKey && old ? old : next);
         return { ops: [], selection: next };
@@ -280,8 +282,14 @@ export class SlidePointer {
     this.#carried = phase === 'drag' ? { ...carried, isMoved, to } : undefined;
     if (!text || !isText(text)) return undefined;
     if (phase === 'drag') return { ops: [], selection: { ...text } };
-    if (!isMoved) return carried.isHeld ? { ops: [], selection: text } : to && { ops: [], selection: selectTo(document, to, 1) };
+    if (!isMoved) return carried.isHeld ? { ops: [], selection: text } : to && { ops: [], selection: this.#selected(document, to, at, 1) };
     return to ? dropText(document, text, to, copies) : { ops: [], selection: { ...text } };
+  }
+
+  // A place in an equation, if it is one that is clicked on, or else in the text.
+  #selected(document: Presentation, place: TextSelection['focus'], at: Point, clicks: number, from?: TextSelection): TextSelection {
+    const { view, equations } = this.#options;
+    return equations.now?.point(document, place, at, clicks, (at) => { const own = view(document); return own && paragraphOf(own, at); }, from) ?? selectTo(document, place, clicks, from);
   }
 
   // Where a caret is to be shown for text that is dragged.
@@ -295,7 +303,7 @@ export class SlidePointer {
     const place = isCell ? over.text : offsetAt(view.sheet, laid(view, from.anchor).path, x, y, view.environment);
     if (!place) return undefined;
     const there = said(view, place);
-    return { ops: [], selection: samePath(there.path, from.anchor.path) ? selectTo(document, there, clicks, from) : { anchor: from.anchor, focus: there } };
+    return { ops: [], selection: samePath(there.path, from.anchor.path) ? this.#selected(document, there, [x, y], clicks, from) : { anchor: from.anchor, focus: there } };
   }
 
   #onDrawings(document: Presentation, selection: PresentationSelection | undefined, at: Point, phase: 'down' | 'drag' | 'up', event: MouseEvent): PresentationEdit | undefined {

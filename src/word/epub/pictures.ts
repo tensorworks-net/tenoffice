@@ -21,20 +21,24 @@ export class PictureFiles {
   readonly #media: Readonly<Record<string, Media>>;
   readonly #fonts: Fonts | undefined;
   readonly #files = new Map<string, PictureFile | undefined>(); // by address
+  readonly all: PictureFile[] = [];
+  missing = 0;                             // that could not be turned into anything
 
   constructor(media: Readonly<Record<string, Media>>, fonts: Fonts | undefined) { [this.#media, this.#fonts] = [media, fonts]; }
 
-  async add(address: string): Promise<PictureFile | undefined> {
-    if (!this.#files.has(address)) this.#files.set(address, await this.#make(address.startsWith(IN_DOCUMENT) ? entryOf(this.#media, address.slice(IN_DOCUMENT.length)) : readDataUrl(address)));
-    return this.#files.get(address);
+  async add(address: string): Promise<void> {
+    if (this.#files.has(address)) return;
+    const media = address.startsWith(IN_DOCUMENT) ? entryOf(this.#media, address.slice(IN_DOCUMENT.length)) : readDataUrl(address), file = media && await this.addMedia(media);
+    if (!file) this.missing++;
+    this.#files.set(address, file);
   }
-  async #make(media: Media | undefined): Promise<PictureFile | undefined> {
-    const shown = media && await toDisplayable(media, this.#fonts), extension = shown && 'data' in shown ? entryOf(KINDS, shown.type) : undefined;
+  async addMedia(media: Media): Promise<PictureFile | undefined> {
+    const shown = await toDisplayable(media, this.#fonts), extension = shown && 'data' in shown ? entryOf(KINDS, shown.type) : undefined;
     if (!shown || !('data' in shown) || !extension) return undefined;
-    const same = this.all().find(({ data }) => data === shown.data);
-    return same ?? { name: `images/${this.all().length + 1}.${extension}`, type: shown.type, data: shown.data };
+    const file = { name: `images/${this.all.length + 1}.${extension}`, type: shown.type, data: shown.data };
+    this.all.push(file);
+    return file;
   }
 
   of(address: string | undefined): PictureFile | undefined { return address === undefined ? undefined : this.#files.get(address); }
-  all(): readonly PictureFile[] { return [...new Set([...this.#files.values()].filter((file) => file !== undefined))]; }
 }

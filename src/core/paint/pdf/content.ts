@@ -8,6 +8,7 @@ import type { NewCanvas } from '../canvas/layer.ts';
 import { blendsInside, fadesAsOne } from '../fading.ts';
 import { isOpaque, simplified } from '../gradient.ts';
 import type { Images } from '../images.ts';
+import { boldness } from '../../drawing/paint/glyphs.ts';
 import { type Blend, type Field, type GradientPaint, type GroupItem, IDENTITY, type ImageItem, invertMatrix, type Item, lineOf, type Matrix, multiply, type Page, type Paint, type PathItem, type PatternPaint, type Rect, rectPath, type Scene, type Stroke, type TextItem, transformPoint } from '../scene.ts';
 import type { ArchiveLevel } from './archive.ts';
 import { name, number, numbers, type PdfDictionary, type PdfFile, type Ref, write } from './file.ts';
@@ -246,7 +247,7 @@ export class Content {
     const width = bounds.width / crop.width, height = bounds.height / crop.height, [a, b, c, d] = state.matrix;
     const ref = image.scene
       ? this.#once(`image ${item.image} ${!asOne}`, () => this.#form(image.scene!, { x: 0, y: 0, width: image.width, height: image.height }, asOne))!
-      : this.#shared.pictures.use(item.image, image, filters, width * Math.hypot(a, b), height * Math.hypot(c, d));
+      : this.#shared.pictures.use(image, filters, width * Math.hypot(a, b), height * Math.hypot(c, d));
     const x = bounds.x - crop.x * width, y = bounds.y - crop.y * height;
     this.#within(() => {
       this.#opacity(opacity);
@@ -437,6 +438,3 @@ function* textsIn(scene: Scene): Generator<TextItem> {
     if (item.type === 'group' && item.tag?.role !== 'Artifact') yield* textsIn(item.items);
   }
 }
-
-// How wide the line around letters is that makes up for a missing bold, as a part of their size. Canvases do the same.
-const boldness = (size: number): number => 1 / Math.min(32, Math.max(24, 24 + ((size - 9) / 27) * 8));

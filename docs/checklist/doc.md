@@ -12,6 +12,7 @@ reading and writing (`character.ts`, `paragraph.ts`, `section.ts`, `row.ts`). `[
 - [x] Piece table: pieces of one and two bytes a character, in any order, with their own modifications (Prm), as fast saves leave them `[r]`. Written as one piece
 - [x] Pages of formatting (CHPX, PAPX, BTE), also for text that was saved fast, and `sprmPHugePapx` for what is too long
 - [x] Damaged files: `test/doc.fuzz.ts` damages the streams of real ones at random. They are read or refused, never with a crash or a long wait
+- [x] Speed: half of the 2,300 files are read in 19 ms and written in 25; the slowest take 2.2 s to read (6.7 MB) and 5.7 s to write (136 MB of pictures, packed and told apart by MD5)
 - [x] Files with a password (2.2.6): RC4, RC4 with CryptoAPI, encrypted properties, objects in the Data stream `[r]`. Written with CryptoAPI and a key of 128 bits,
   the best that the format has, which is little today. The macros stay readable: the format encrypts no
   other storage (2.2.6), and Word's own protected file with macros has them so. The writer warns. LibreOffice opens them with the password and
@@ -71,7 +72,7 @@ reading and writing (`character.ts`, `paragraph.ts`, `section.ts`, `row.ts`). `[
 - [x] Borders of tables and cells, diagonal ones, none at all, shading, padding, space between cells, colors of all versions
 - [x] Where a table begins: the format has the edge of a row, the model the text of the first cell of the first row, or since Word 2013 the edge of the table, and in a
   table within a cell the edge of its line. Checked on 27 of Word's tables with padding of their own
-- [x] The padding of cells that files from before Word 2000 only say with the gap between them, and whether a row may break as versions before and since Word 2002 say it
+- [x] The padding of cells that files from before Word 2000 only say with the gap between them, that of the format where a newer document has no styles for tables, and whether a row may break as versions before and since Word 2002 say it
 - [x] Table styles with their conditional formatting and the padding of their cells. Rows of a table with a style are written twice, as Word does: with the style for those that know such styles,
   and with all that it says for the others. What it says of the text that the defaults of the document would undo is written into the cells
 - [x] Columns without a width, as other programs leave them, are written with what a cell asks for or a share of what is left
@@ -104,7 +105,7 @@ reading and writing (`character.ts`, `paragraph.ts`, `section.ts`, `row.ts`). `[
 - [x] Shapes in the line: their field with a drawing in it, and a picture with nothing in it that keeps the room
 - [x] Groups with room around their children, which old groups cannot have: a shape that is not seen keeps it, and is left out again when read
 - [x] Text in shapes, and shapes that share a text
-- [x] OLE objects with their data, picture and program, as package too, in the text and beside it, also where Word 95 has the picture only in the object's storage. Those of Microsoft Graph are read as charts as well
+- [x] OLE objects with their data, picture and program, as package too (also of programs we do not know), in the text and beside it, also where Word 95 has the picture only in the object's storage. Those of Microsoft Graph are read as charts as well
 - [x] Documents that are only linked are a LINK field with their picture, as Word has it
 - [~] ActiveX controls: their picture
 - [x] What Word 2007 and later put beside a shape (the DrawingML in metroBlob): effects, themes, newer shapes, also for the shapes in a group
@@ -130,7 +131,8 @@ that differ clearly were looked at, and the values checked in the file itself.
 ## Writing
 
 - [x] What the format cannot say is told with a warning, once for each kind of thing: equations, content controls, notes outside the main text, charts, resolved comments…
-- [x] The same document gives the same file, except with a password. What was read, written and read again is the same: `test/doc-write.corpus.ts`
+- [x] The same document gives the same file, except with a password. What was read, written and read again is the same: `test/doc-write.corpus.ts`. In about 2,000 files that
+  are not damaged on purpose all that still differs was looked at: other names for the same style or place, defaults that are written out, sizes rounded to twips
 - [x] Its structure is checked against what [MS-DOC], [MS-ODRAW] and [MS-CFB] demand, by code that shares nothing with the reader (`test/strict/`): positions, tables of positions, pieces, pages of
   formatting, values and places of all modifications, ends of cells and rows, styles, lists, notes, fields, bookmarks, drawings, sectors. A rule is there if Word's own files keep it:
   `test/doc-strict.corpus.ts --by Microsoft`, and `--ours` for what we write. Each test of the writer checks its file with it

@@ -8,7 +8,7 @@ import { crc32 } from '../../package/checksum.ts';
 import { filterPixels } from '../filters.ts';
 import { contextOf } from '../canvas/layer.ts';
 import type { LoadedImage } from '../images.ts';
-import type { ImageFilter } from '../scene.ts';
+import { type ImageFilter, imagesIn, type Scene } from '../scene.ts';
 import type { ArchiveLevel } from './archive.ts';
 import type { Shared } from './content.ts';
 import { name, type PdfDictionary, type PdfFile, type PdfValue, raw, type Ref } from './file.ts';
@@ -25,8 +25,19 @@ export interface PictureSize {
   readonly quality?: number;               // of photos, 0–1, as JPEG
 }
 
+// The pictures that are drawn, and so have to be decoded before a page is written: those in what PDF cannot do itself. Of
+// others that happens later, if at all: see `Pictures.finish`.
+export function drawnIn(scene: Scene, found = new Set<string>()): Set<string> {
+  for (const item of scene) {
+    if (item.type === 'group') { if (item.effects?.length) imagesIn(item.items, found); else drawnIn(item.items, found); }
+    else if (item.type !== 'image' || item.filters?.length) imagesIn([item], found);
+  }
+  return found;
+}
+
 // All that is on the pages. They are written at the end, when it is known how large each of them is shown.
 export class Pictures {
+  readonly #kept = new Map<number, LoadedImage[]>(); // by the length of their data
   readonly #used = new Map<string, { readonly ref: Ref; readonly image: LoadedImage; readonly filters: readonly ImageFilter[]; width: number; height: number }>();
   readonly #file: PdfFile;
   readonly #size: PictureSize;
@@ -37,27 +48,38 @@ export class Pictures {
   }
 
   // `width` and `height` are those of the whole picture on the page, in points.
-  use(id: string, image: LoadedImage, filters: readonly ImageFilter[], width: number, height: number): Ref {
-    const key = `${id} ${JSON.stringify(filters)}`, known = this.#used.get(key);
+  use(image: LoadedImage, filters: readonly ImageFilter[], width: number, height: number): Ref {
+    const key = `${this.#keyOf(image)} ${JSON.stringify(filters)}`, known = this.#used.get(key);
     if (!known) this.#used.set(key, { ref: this.#file.reserve(), image, filters, width, height });
     else Object.assign(known, { width: Math.max(known.width, width), height: Math.max(known.height, height) });
     return known?.ref ?? this.#used.get(key)!.ref;
   }
 
-  finish(shared: ForPictures): void {
+  // Some documents have the same picture under many names.
+  #keyOf(image: LoadedImage): string {
+    const { data } = image.media, { length } = data;
+    let alike = this.#kept.get(length);
+    if (!alike) this.#kept.set(length, alike = []);
+    const place = alike.findIndex(({ media }) => media.data === data || data.every((byte, i) => byte === media.data[i]));
+    return `${length} ${place < 0 ? alike.push(image) - 1 : place}`;
+  }
+
+  // Asks for the pixels of those that need them and have not been decoded, one after the other: all at once they may be gigabytes.
+  * finish(shared: ForPictures): Decoding<void> {
     for (const { ref, image, filters, width, height } of this.#used.values()) {
-      const made = pictureFor(shared, image, filters, this.#size, { width, height }) ?? NOTHING;
+      const made = (yield* pictureFor(shared, image, filters, this.#size, { width, height })) ?? NOTHING;
       this.#file.stream(made.dictionary, made.data, ref);
     }
     this.#used.clear();
   }
 }
+export type Decoding<T> = Generator<LoadedImage, T, LoadedImage['source']>;
 type ForPictures = Pick<Shared, 'file' | 'made' | 'createCanvas' | 'archive' | 'isShort'>;
 // One pixel, which is not drawn.
 const NOTHING: Ready = { dictionary: { ...IMAGE, Width: 1, Height: 1, ImageMask: true, BitsPerComponent: 1 }, data: Uint8Array.of(0x80) };
 
-function pictureFor(shared: ForPictures, image: LoadedImage, filters: readonly ImageFilter[], { density = Infinity, quality }: PictureSize, shown: { readonly width: number; readonly height: number }): Ready | undefined {
-  const { file, createCanvas, archive } = shared, { media: { data }, source } = image;
+function* pictureFor(shared: ForPictures, image: LoadedImage, filters: readonly ImageFilter[], { density = Infinity, quality }: PictureSize, shown: { readonly width: number; readonly height: number }): Decoding<Ready | undefined> {
+  const { file, createCanvas, archive } = shared, { data } = image.media;
   const wanted = (density / 72) * Math.max(shown.width / image.width, shown.height / image.height), isLarge = wanted < WORTH;
   // In an archive the amounts of ink have to say what color they are.
   const isVague = archive && readJpeg(data)?.components === 4 && !profileIn(data, 4);
@@ -68,8 +90,9 @@ function pictureFor(shared: ForPictures, image: LoadedImage, filters: readonly I
     if (ready && !isLarge && quality === undefined) return ready;
   }
   let raster = !isLarge && isPng(data) && !(createCanvas && profileIn(data, 3)) ? undamaged(() => decodePng(data)) : undefined;
-  if (!raster && source && createCanvas) {       // which has applied the profile, if there is one
-    const scale = Math.min(1, isLarge ? wanted : 1, Math.sqrt(MOST_PIXELS / (source.width * source.height))), [width, height] = [source.width, source.height].map((size) => Math.max(1, Math.floor(size * scale))) as [number, number];
+  const source = raster || !createCanvas ? undefined : image.source ?? (yield image);
+  if (source && createCanvas) {            // which has applied the profile, if there is one
+    const scale = Math.min(1, isLarge ? wanted : 1, Math.sqrt(MOST_PIXELS / (source.width * source.height))), [width, height] = [source.width, source.height].map((size) => Math.max(1, Math.round(size * scale))) as [number, number];
     const context = contextOf(createCanvas(width, height));
     context.imageSmoothingQuality = 'high';
     context.drawImage(source, 0, 0, width, height);

@@ -60,8 +60,7 @@ export function fittedLine(value: Scalar, look: Look, looks: Looks, room: number
       if (shorter.width <= room) return shorter;
     }
   }
-  const mark = fonts.width('#', look.font);
-  const marks = { ...line.shown, text: '#'.repeat(Math.max(1, Math.floor(room / mark))), pads: undefined, fill: undefined, overflow: true };
+  const marks = { ...line.shown, text: '#'.repeat(looks.rules.hashes(room, fonts.width('#', look.font))), pads: undefined, fill: undefined, overflow: true };
   return makeLine(value, marks as FormattedValue, look, looks);
 }
 

@@ -10,10 +10,13 @@ import { textLayout, type TextLayout } from '../../core/drawing/paint/text.ts';
 import { besideLineIn, caretIn, lineEdgesIn, lineStartsIn, offsetIn, selectedIn, type TextCaret } from '../../core/drawing/paint/text-places.ts';
 import { newGuid } from '../../core/drawing/edit/ids.ts';
 import { writeHtml } from '../../core/html/write.ts';
-import { multiply, rectPath, solid, type Scene } from '../../core/paint/scene.ts';
+import { Equations, insertEquation } from '../../core/math/edit/insert.ts';
+import type { MathChange } from '../../core/math/edit/rows.ts';
+import type { PlacedText } from '../../core/math/in-text.ts';
+import { multiply, rectPath, solid, transformPoint, translation, type Scene } from '../../core/paint/scene.ts';
 import { sliceText } from '../../core/text/delta.ts';
 import {
-  caret, clearFormatting, deleteBackward, deleteForward, deleteSelection, formatParagraphs, formatText, insertFragment, isCaret, move, paragraphEnd, rangeOf, selectAll, selectGap, selectOf, splitParagraph, textOf,
+  caret, clearFormatting, deleteBackward, deleteForward, deleteSelection, equationOf, formatParagraphs, formatText, insertFragment, isCaret, move, paragraphEnd, rangeOf, selectAll, selectGap, selectOf, splitParagraph, textOf,
   toggleText, typeText, type TextContext, type TextEdit, type TextSelection,
 } from '../../core/text/edit/index.ts';
 import { fieldOf, selectTo, typeOver, type Clipboard, type Field, type Input, type Press, type Toggled, type Typing } from '../../core/text/edit/input/index.ts';
@@ -62,6 +65,7 @@ interface Laid extends Pick<TextLayout, 'block' | 'matrix'> {
 
 export class ShapeText {
   readonly #view: () => SheetView;
+  readonly equations = new Equations();
   #column: { readonly x: number; readonly selection: TextSelection } | undefined; // that the caret keeps to from line to line
   #copied: { readonly mark: string; readonly text: RichText } | undefined;
   #inChart: { readonly of: readonly unknown[]; readonly found: ReturnType<ChartText> } | undefined; // the last text there that was laid out
@@ -87,8 +91,20 @@ export class ShapeText {
   }
   get #fonts() { return this.#view().environment.fonts; }
 
+  // The paragraph at a place, in which there may be equations, and what of one is selected.
+  readonly #placing = (document: Workbook) => ({ path, offset }: TextPosition): PlacedText | undefined => {
+    const layout = this.#layoutOf(document, path), part = layout?.block.parts.findLast(({ start }) => start <= offset);
+    return part && { start: part.start, layout: part.layout, matrix: multiply(layout!.matrix, translation(part.x, part.y)) };
+  };
+  #inEquation(document: Workbook, selection: TextSelection) {
+    const at = equationOf(selection), { inEquations } = this.#view().environment, text = at && inEquations && this.#placing(document)(at), found = text && inEquations!.writtenIn(selection, text);
+    return found && { ...found, matrix: text.matrix };
+  }
+
   // Undefined: something is selected.
   caret(document: Workbook, selection: TextSelection): TextCaret | undefined {
+    const { caret, matrix } = this.#inEquation(document, selection) ?? {};
+    if (caret && matrix) return { from: transformPoint(matrix, caret.x, caret.y), to: transformPoint(matrix, caret.x, caret.y + caret.height) };
     const { path, offset, side } = selection.focus as Placed, layout = isCaret(selection) ? this.#layoutOf(document, path) : undefined;
     return layout && caretIn(layout, offset, this.#fonts, side);
   }
@@ -97,12 +113,13 @@ export class ShapeText {
   marks(document: Workbook, selection: TextSelection, [red, green, blue]: readonly number[]): Scene {
     const { path, from, to } = rangeOf(document, selection), layout = from === to ? undefined : this.#layoutOf(document, path);
     if (!layout) return [];
-    const { rects, matrix } = selectedIn(layout, from, to, this.#fonts), fill = solid([red!, green!, blue!, SELECTED]);
+    const { rects, matrix } = this.#inEquation(document, selection) ?? selectedIn(layout, from, to, this.#fonts), fill = solid([red!, green!, blue!, SELECTED]);
     return [{ type: 'group', transform: matrix, items: rects.map((rect) => ({ type: 'path', fill, path: rectPath(rect) })) }];
   }
 
   field(document: Workbook, selection: TextSelection): Field {
-    return fieldOf(document, selection, undefined, (path, from, to) => { const layout = this.#layoutOf(document, path); return layout ? lineStartsIn(layout, from, to) : []; });
+    if (selection.equation || this.#view().environment.inEquations) this.equations.prepare();
+    return this.equations.now?.field(document, selection) ?? fieldOf(document, selection, undefined, (path, from, to) => { const layout = this.#layoutOf(document, path); return layout ? lineStartsIn(layout, from, to) : []; });
   }
 
   // What is in force where somebody writes.
@@ -124,13 +141,13 @@ export class ShapeText {
     return opened && chain<Workbook, TextSelection>(document, opened.selection, () => opened, (now, selection) => ({ ops: [], selection: (at && this.placeAt(now, selection.focus.path, at, clicks)) ?? selection }));
   }
 
-  type(document: Workbook, selection: TextSelection, typing: Typing): TextEdit { return this.#changed(document, selection, (document, selection) => typeOver(document, selection, typing, typeText)); }
+  type(document: Workbook, selection: TextSelection, typing: Typing): TextEdit { return this.#changed(document, selection, (document, selection) => this.equations.type(document, selection, typing) ?? typeOver(document, selection, typing, typeText)); }
 
   write(document: Workbook, selection: TextSelection, text: string): TextEdit { return this.#changed(document, selection, (document, selection) => typeText(document, selection, text.replace(/\r\n?/g, '\n'))); }
 
   // Undefined for what is not up to this.
   input(document: Workbook, selection: TextSelection, input: Input): TextEdit | undefined {
-    const command = this.#commandFor(document, selection, input);
+    const now = this.equations.now, command = now?.within(document, selection) && now.input(document, selection, input) ? (document: Workbook, selection: TextSelection) => now.input(document, selection, input)! : this.#commandFor(document, selection, input);
     return command && this.#changed(document, selection, command);
   }
   #commandFor(document: Workbook, selection: TextSelection, input: Input): TextCommand | undefined {
@@ -150,6 +167,14 @@ export class ShapeText {
     }
   }
 
+  // A new one where somebody writes. In charts there are none.
+  newEquation(document: Workbook, selection: TextSelection): TextEdit | undefined {
+    return selection.focus.path.includes('chart') ? undefined : this.#changed(document, selection, (document, selection) => insertEquation(document, selection, { display: true }));
+  }
+  onEquation(document: Workbook, selection: TextSelection, changes: readonly MathChange[]): TextEdit | undefined {
+    return this.equations.now?.within(document, selection) && this.#changed(document, selection, (document, selection) => this.equations.now!.inEquation(document, selection, changes)!);
+  }
+
   // What only formats is done to all that is written in the shapes that are selected.
   format(document: Workbook, selection: DrawingSelection, input: Input): ShapeEdit | undefined {
     const texts = selection.drawings.flatMap(({ path }) => textsOf(get(document, path) as Drawing | undefined, path)), [first] = texts;
@@ -162,6 +187,8 @@ export class ShapeText {
   // ---- keys ----
 
   press(document: Workbook, selection: TextSelection, press: Press): ShapeEdit | undefined {
+    const inEquation = this.equations.now?.press(document, selection, press, this.#placing(document));
+    if (inEquation) return inEquation;
     switch (press.does) {
       case 'move': return { ops: [], selection: this.#moved(document, selection, press) };
       case 'tab': return press.back ? { ops: [], selection } : this.write(document, selection, '\t');
@@ -188,7 +215,8 @@ export class ShapeText {
         // The keys show where, not whether that is forwards.
         const isAhead = (to === 'right') !== (this.caret(document, caret(path, focus.offset))?.rtl ?? false);
         if (reach === 'end') return go(this.#edges(document, focus)?.[isAhead ? 'end' : 'start']);
-        return move(document, selection, reach ? 'word' : 'letter', isAhead ? 1 : -1, extend);
+        const next = move(document, selection, reach ? 'word' : 'letter', isAhead ? 1 : -1, extend);
+        return (!reach && !extend && this.equations.now?.entered(document, selection, next)) || next;
       }
       case 'home': case 'end': return go(reach ? end(to === 'end') : this.#edges(document, focus)?.[to === 'end' ? 'end' : 'start']);
       case 'up': case 'down': {
@@ -209,13 +237,16 @@ export class ShapeText {
     const layout = this.#layoutOf(document, path);
     if (!layout || (from && !samePath(from.focus.path, path))) return undefined;
     const { offset: found, side } = offsetIn(layout, x, y, this.#fonts), offset = Math.min(found, textLength(textOf(document, path)) - (path.includes('chart') ? 1 : 0)); // an empty title shows what it would be called
-    return selectTo(document, { path, offset, ...(side === -1 && { side }) }, clicks, from);
+    const place: Placed = { path, offset, ...(side === -1 && { side }) };
+    return this.equations.now?.point(document, place, [x, y], clicks, this.#placing(document), from) ?? selectTo(document, place, clicks, from);
   }
 
   // ---- the clipboard ----
 
   copy(document: Workbook, selection: TextSelection): Clipboard | undefined {
     if (isCaret(selection)) return undefined;
+    const inEquation = this.equations.now?.copy(document, selection);
+    if (inEquation) return inEquation;
     const { path, from, to } = rangeOf(document, selection), text = sliceText(textOf(document, path), from, to), context = this.#context(selection), { theme } = document;
     const nodes = textNodes(text, {
       theme, colors: drawingEnvironment(document, this.#view().environment).colors ?? {},
@@ -227,6 +258,7 @@ export class ShapeText {
 
   // Letters that were copied in a shape look as they did, others as those where they go.
   paste(document: Workbook, selection: TextSelection, clipboard: Clipboard): TextEdit {
+    if (this.equations.now?.within(document, selection)) return this.#changed(document, selection, (document, selection) => this.equations.now!.paste(document, selection, clipboard['text/plain'] ?? '')!);
     const own = this.#copied && clipboard['text/html']?.includes(this.#copied.mark) ? this.#copied.text : undefined;
     return own ? this.#changed(document, selection, (document, selection) => insertFragment(document, selection, own)) : this.write(document, selection, (clipboard['text/plain'] ?? '').replace(/\r?\n$/, ''));
   }

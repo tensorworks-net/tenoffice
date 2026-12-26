@@ -70,6 +70,17 @@ test('only what changed is painted again', () => {
   expect(paintShapes(before, slideOf(before), ['3'], environment)).toEqual([second]);
 });
 
+test('a shape that was only moved is what it was, moved, unless it shows what is behind it', () => {
+  const shape = box('2', { fill: red, text: richText('Here') }), before = withShapes(shape), moved = (one: Shape): Shape => ({ ...one, frame: { ...one.frame!, x: 130, y: 90 } });
+  const [was] = paint(before).slice(-1) as [GroupItem], [is] = paint(withShapes(moved(shape))).slice(-1) as [GroupItem];
+  expect([is.items === was.items, is.transform]).toEqual([true, [1, 0, 0, 1, 30, -10]]);
+  const [larger] = paint(withShapes({ ...shape, frame: { ...shape.frame!, width: 201 } })).slice(-1) as [GroupItem];
+  expect([larger.items === was.items, larger.transform]).toEqual([false, undefined]);
+  const window = box('3', { backgroundFill: true, geometry: { preset: 'ellipse' } });
+  paint(withShapes(window));
+  expect((paint(withShapes(moved(window))).at(-1) as GroupItem).transform).toBeUndefined();
+});
+
 test('the background stays the same item while shapes change', () => {
   const [before] = paint(withShapes(box('2', { fill: red }))), [after] = paint(withShapes(box('2')));
   expect(before!.source).toBe('background');

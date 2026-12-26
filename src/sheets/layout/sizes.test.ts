@@ -1,7 +1,8 @@
 import { expect, test } from 'vitest';
 import { fixedFonts } from '../../core/fonts/fixed-fonts.ts';
 import type { Fonts } from '../../core/fonts/fonts.ts';
-import { columnPixels, columnWidth, digitOf, digitOfUnit, lineSize, paperOf, pointsToWidth, usualColumnPixels, widthToPoints } from './sizes.ts';
+import { columnPixels, columnWidth, digitIn, digitOf, digitOfUnit, lineSize, paperOf, pointsToWidth, usualColumnPixels, widthToPoints } from './sizes.ts';
+import { workbookOf } from './testing.ts';
 
 // Calibri as it is, for the numbers everybody knows from Excel.
 const calibri: Fonts = {
@@ -19,6 +20,17 @@ test('a column of the usual width is 64 pixels', () => {
 
 test('widths in files are pixels', () => {
   for (const digit of [5, 7, 8, 9]) for (let pixels = 0; pixels < 400; pixels++) expect(columnPixels(columnWidth(pixels, digit), digit)).toBe(pixels);
+});
+
+test('of a default font that is not here the widths in the file tell how wide a digit is', () => {
+  const digitFor = (pixels: number, digit: number, size: number): number => {
+    const styles = { Normal: { format: { font: { font: { latin: 'Cordia New' }, size } } } };
+    const columns = Object.fromEntries([8, 40, 101, 134].slice(0, pixels).map((width, i) => ['ABCD'[i]!, { width: columnWidth(width, digit) }]));
+    return digitIn({ ...workbookOf({ columns }), styles }, calibri).pixels;
+  };
+  expect(digitFor(4, 7, 16)).toBe(7);                      // 11 as measured here
+  expect(digitFor(2, 7, 16)).toBe(11);                     // that may be chance
+  expect([digitFor(4, 6, 10), digitFor(4, 9, 10)]).toEqual([7, 7]); // from another screen
 });
 
 test('rows are as high as Excel makes them for Calibri', () => {

@@ -1,10 +1,12 @@
-// Effects: the a:effectLst of a shape, a text or a theme. An a:effectDag, the general form that nothing but old files
-// has, is kept as it is.
+// Effects: the a:effectLst of a shape, a text or a theme. An a:effectDag, the general form that nothing but old files has,
+// may combine effects in any way. Of each kind that is in it the first is read, and as long as nobody changes them it is
+// written as it was.
 import { BLACK, toHex } from '../../color.ts';
 import { entryOf } from '../../entries.ts';
+import { equal } from '../../equal.ts';
 import type { Effects, Reflection, Shadow } from '../model.ts';
 import { readKept } from '../../package/kept.ts';
-import { attribute, child, xml, type XmlElement } from '../../package/xml.ts';
+import { attribute, child, elements, xml, type XmlElement } from '../../package/xml.ts';
 import type { Blend } from '../../paint/scene.ts';
 import { readColor, writeColor } from './color.ts';
 import { keepXml, restoreXml, type ReadContext, type WriteContext } from './context.ts';
@@ -19,11 +21,20 @@ export function readEffects(parent: XmlElement | undefined, context: ReadContext
   const list = child(parent, 'a:effectLst');
   if (!list) {
     const graph = child(parent, 'a:effectDag');
-    return graph && { extra: keepXml(graph, context) };
+    return graph && { ...readGraph(graph), extra: keepXml(graph, context) };
   }
+  const over = child(list, 'a:fillOverlay'), second = over && readFill(over, context);
+  return defined<Effects>({
+    ...readAlone(list),
+    overlay: second && defined({ fill: second, blend: entryOf(BLENDS, attribute(over, 'blend') ?? '') }),
+    extra: leftover(list, context),
+  });
+}
+
+// Those that need nothing but what is written there.
+function readAlone(list: XmlElement): Effects {
   const outer = child(list, 'a:outerShdw') ?? child(list, 'a:prstShdw'), inner = child(list, 'a:innerShdw');
   const glow = child(list, 'a:glow'), soft = child(list, 'a:softEdge'), blur = child(list, 'a:blur'), reflection = child(list, 'a:reflection');
-  const over = child(list, 'a:fillOverlay'), second = over && readFill(over, context);
   return defined<Effects>({
     outerShadow: outer && readShadow(outer),
     innerShadow: inner && readShadow(inner),
@@ -31,9 +42,12 @@ export function readEffects(parent: XmlElement | undefined, context: ReadContext
     softEdge: soft && { radius: length(attribute(soft, 'rad')) ?? 0 },
     blur: blur && defined({ radius: length(attribute(blur, 'rad')) ?? 0, grow: bool(attribute(blur, 'grow')) }),
     reflection: reflection && readReflection(reflection),
-    overlay: second && defined({ fill: second, blend: entryOf(BLENDS, attribute(over, 'blend') ?? '') }),
-    extra: leftover(list, context),
   });
+}
+
+function readGraph(graph: XmlElement): Effects {
+  const parts = (element: XmlElement): XmlElement[] => [...elements(element)].flatMap((part) => (part.name === 'a:cont' ? parts(part) : [part]));
+  return readAlone({ name: 'a:effectLst', attributes: {}, children: parts(graph) });
 }
 
 const readShadow = (element: XmlElement): Shadow => defined<Shadow>({
@@ -66,8 +80,8 @@ const readReflection = (element: XmlElement): Reflection => defined<Reflection>(
 });
 
 export function writeEffects(effects: Effects, context: WriteContext): XmlElement {
-  const graph = effects.extra?.startsWith('<a:effectDag') && readKept(restoreXml(effects.extra, context))?.[0];
-  if (graph) return graph;
+  const graph = effects.extra?.startsWith('<a:effectDag') ? readKept(restoreXml(effects.extra, context))?.[0] : undefined, { extra: _, ...drawn } = effects;
+  if (graph && equal(drawn, readGraph(graph))) return graph;
   const { blur, glow, innerShadow, outerShadow, overlay, reflection, softEdge } = effects;
   return withExtra(xml('a:effectLst', null,
     blur && xml('a:blur', { rad: toLength(blur.radius), grow: blur.grow }),

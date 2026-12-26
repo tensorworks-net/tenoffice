@@ -3,11 +3,13 @@ import type { DiagramFrame, Effects, Fill, Frame, Drawing, GradientFill, Group, 
 import { withEditedCharts } from '../object-charts.ts';
 import { resolveColor, type Rgba } from '../../color.ts';
 import { equal } from '../../equal.ts';
-import { sceneBounds, transformRect } from '../../paint/bounds.ts';
+import { inflate, sceneBounds, transformRect } from '../../paint/bounds.ts';
 import { invertMatrix, multiply, rectPath, solid, translation, type Effect, type GroupItem, type Item, type Paint, type PathData, type PathItem, type Rect, type Scene } from '../../paint/scene.ts';
 import { drawingTag } from '../../paint/tags.ts';
 import { plainText, textLength } from '../../text/text.ts';
 import { drawnShapes } from '../diagram-shapes.ts';
+import { outset } from '../geometry/path.ts';
+import { DEFAULT_LINE_WIDTH } from '../geometry/reach.ts';
 import { resolveGeometry, type ResolvedGeometry } from '../geometry/shape.ts';
 import { frameInParent, frameMatrix, NO_FRAME, transformPath } from '../geometry/transform.ts';
 import { innerEffects, outerEffects } from './effects.ts';
@@ -146,11 +148,12 @@ const BACKGROUND: Fill = { type: 'group' };  // found in `environment.background
 function paintLook(look: ShapeLook, frame: Frame, environment: DrawingEnvironment, image?: ImageFill, text?: () => Scene): Scene {
   const box: Rect = { x: 0, y: 0, width: frame.width, height: frame.height }, matrix = frameMatrix(frame);
   const geometry = resolveGeometry(look.geometry, frame.width, frame.height, environment.presets), resolved = resolveLook(look, environment);
-  const { effects, line, scene3d } = resolved, space = environment.space?.(scene3d, frame), written = space?.isTurnedAway && space.depth.extrusion ? [] : text?.() ?? [];
-  const edges = geometry.paths.filter((path) => path.fill !== 'none').map(({ path }) => path);
+  const { effects, line, scene3d } = resolved, space = environment.space?.(scene3d, frame);
+  const around = image && !space?.isSolid ? beyondPicture(geometry, line) : geometry, reach = around === geometry ? box : inflate(box, half(line)), written = space?.isTurnedAway && space.depth.extrusion ? [] : text?.() ?? [];
+  const edges = around.paths.filter((path) => path.fill !== 'none').map(({ path }) => path);
   let items = present([...fillItems(look, geometry, resolved, frame, box, environment), ...(image ? [pictureItem(image, look, geometry, box, environment)] : [])]);
   if (effects?.value.overlay && items.length) items = [{ type: 'group', items: [...items, ...overlaid(effects.value.overlay, geometry, frame, box, effects.environment)] }];
-  const outlined = items.length ? edges : [], drawn = space?.isOld ? [] : outlines(line, geometry, box, frame);
+  const outlined = items.length ? edges : [], drawn = space?.isOld ? [] : outlines(line, around, reach, frame);
   let inner = effects ? innerEffects(effects.value, box, effects.environment) : [];
   // The shadow inside is on the fill, and the line on top of it is as light as ever.
   const shadows = items.length ? inner.filter(({ type }) => type === 'innerShadow') : [];
@@ -165,12 +168,18 @@ function paintLook(look: ShapeLook, frame: Frame, environment: DrawingEnvironmen
   if (inner.length && items.length) items = [{ type: 'group', items, effects: inner }];
   let all: Scene = [...(items.length ? [{ type: 'group', items, transform: matrix } as const] : []), ...written];
   if (!all.length) return all;
-  const turning = effects ? outerEffects(effects.value, box, effects.environment, true) : [];
+  const turning = effects ? outerEffects(effects.value, reach, effects.environment, true) : [];
   if (turning.length) all = [{ type: 'group', items: [{ type: 'group', items: all, transform: invertMatrix(matrix) }], transform: matrix, effects: turning }];
   if (space) all = space.place(all, outlined.map((path) => transformPath(path, matrix)), lineColor(line), environment);
-  const upright = effects ? outerEffects(effects.value, space ? sceneBounds(all) : transformRect(matrix, box), effects.environment, false) : [];
+  const upright = effects ? outerEffects(effects.value, space ? sceneBounds(all) : transformRect(matrix, reach), effects.environment, false) : [];
   return upright.length ? [{ type: 'group', items: all, effects: upright }] : all;
 }
+
+// The line around a picture is all outside of it: a thick one does not show in PowerPoint's thumbnail of a picture as large as
+// the slide, and Word leaves as much room for it (wp:effectExtent) as it is wide. That of a body is half inside, as around shapes.
+const half = (line: ResolvedLook['line']): number => (line?.value.fill && line.value.fill.type !== 'none' ? (line.value.width ?? DEFAULT_LINE_WIDTH) / 2 : 0);
+const beyondPicture = (geometry: ResolvedGeometry, line: ResolvedLook['line']): ResolvedGeometry =>
+  (half(line) ? { ...geometry, paths: geometry.paths.map((path) => ({ ...path, path: outset(path.path, half(line)) })) } : geometry);
 
 // The sides of a body have it where they have none of their own.
 const lineColor = (line: ResolvedLook['line']): Rgba | undefined => (line?.value.fill?.type === 'solid' ? resolveColor(line.value.fill.color, line.environment.colors) : undefined);

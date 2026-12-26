@@ -27,7 +27,7 @@ export interface EditorOptions<D = unknown> {
 // as the references of a workbook, puts its own around one: sheets/edit/shared.ts.
 export type SharedDocument<D> = Pick<
   Replica<D>,
-  'client' | 'document' | 'version' | 'changes' | 'commit' | 'toggle' | 'merge' | 'acknowledge' | 'incomplete' | 'anchor' | 'place' | 'find' | 'inside'
+  'client' | 'document' | 'version' | 'changes' | 'commit' | 'undo' | 'toggle' | 'merge' | 'acknowledge' | 'incomplete' | 'anchor' | 'place' | 'find' | 'inside'
 > & { at(version: Version): SharedDocument<D> };
 
 // A document to be looked at, together with how it came about: what versions.ts compares.
@@ -42,7 +42,7 @@ export interface Session {
   readonly done: readonly SavedStep[];
   readonly undone: readonly SavedStep[];
 }
-type SavedStep = Pick<Step, 'changes' | 'before' | 'after'>;
+type SavedStep = Pick<Step, 'changes' | 'before' | 'after' | 'instead'>;
 
 export class Editor<D, S = unknown> extends Editing<D, S> {
   readonly #replica: SharedDocument<D>;
@@ -62,7 +62,7 @@ export class Editor<D, S = unknown> extends Editing<D, S> {
     if (!session || session.epoch !== epoch) return;
     // Under another number, one's steps are those of somebody else.
     const { version, client: own } = replica;
-    const isMine = ({ changes }: SavedStep): boolean => changes.every(([whose, seq, count]) =>
+    const isMine = ({ changes, instead = [] }: SavedStep): boolean => [...changes, ...instead].every(([whose, seq, count]) =>
       seq + count - 1 <= (version[whose] ?? 0) && (whose === own || (mayUndo?.(own, whose) ?? false)));
     const taken = (steps: readonly SavedStep[]): Step[] => steps.filter(isMine).map((step) => ({ ...step, time: -Infinity }));
     this.done.push(...taken(session.done));
@@ -71,7 +71,7 @@ export class Editor<D, S = unknown> extends Editing<D, S> {
 
   get session(): Session {
     const { client, version } = this.#replica;
-    const saved = (steps: readonly Step[]): SavedStep[] => steps.map(({ changes, before, after }) => ({ changes, before, after }));
+    const saved = (steps: readonly Step[]): SavedStep[] => steps.map(({ changes, before, after, instead }) => ({ changes, before, after, ...(instead && { instead }) }));
     return {
       client, ...(this.#epoch !== undefined && { epoch: this.#epoch }), made: version[client] ?? 0,
       done: saved(this.done), undone: saved(this.undone),
@@ -92,9 +92,10 @@ export class Editor<D, S = unknown> extends Editing<D, S> {
   }
 
   // Undoes changes of anyone, as far as `mayUndo` allows it, as one step that can itself be undone. For the version of
-  // yesterday that is everything since: `rangesBetween(yesterday, editor.version)`.
+  // yesterday that is everything since: `rangesBetween(yesterday, editor.version)`. What others have gone on with stays.
   revert(changes: readonly ChangeRange[]): void {
-    this.take('edit', () => this.#replica.toggle(undoable(changes, this.#replica), true));
+    const { history } = this.#replica.inside;
+    this.take('edit', () => this.#replica.undo(undoable(changes, this.#replica).flatMap((range) => history.each(range))));
   }
 
   // The changes that someone who has those of `since` is missing. They are plain data.

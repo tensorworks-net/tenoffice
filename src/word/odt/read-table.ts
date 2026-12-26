@@ -3,6 +3,7 @@ import { readBorders, readPadding } from '../../core/odf/borders.ts';
 import { readShading } from '../../core/odf/shading.ts';
 import type { OdfStyle } from '../../core/odf/styles.ts';
 import { defined, integer, length, percent, round, words, type Attributes, type Mutable } from '../../core/odf/values.ts';
+import { isHollow } from '../../core/odf/codec.ts';
 import { child, elements, serialize, textContent, xml, type XmlElement } from '../../core/package/xml.ts';
 import type { Shading } from '../../core/text/properties.ts';
 import { isParagraph, richText, type RichText } from '../../core/text/text.ts';
@@ -16,9 +17,9 @@ export const VERTICAL = words<NonNullable<CellProps['verticalAlign']>>({ top: 't
 export const DIRECTIONS = words<TextDirection>({ 'tb-rl': 'down', 'bt-lr': 'up' });
 
 const except = (attributes: Attributes, known: RegExp): Attributes => Object.fromEntries(Object.entries(attributes).filter(([name]) => !known.test(name) && !name.startsWith('xmlns')));
-const keep = (name: string, attributes: Attributes, known: RegExp): string => {
-  const rest = except(attributes, known);
-  return Object.keys(rest).length ? serialize(xml(name, rest)) : '';
+const keep = (name: string, attributes: Attributes, known: RegExp, of?: XmlElement): string => {
+  const rest = except(attributes, known), pictures = [...elements(of, 'style:background-image')].filter((image) => !isHollow(image));
+  return Object.keys(rest).length || pictures.length ? serialize(xml(name, rest, pictures)) : '';
 };
 
 function* columnsOf(parent: XmlElement): Generator<XmlElement> {
@@ -81,8 +82,8 @@ function fitted(widths: readonly number[], shares: readonly number[], total: num
 
 const KNOWN_TABLE = /^(style:(width|rel-width|page-number|writing-mode)|table:align|fo_?:(margin-left|margin-top|margin-bottom|break-before|break-after|background-color))$/;
 // Lines of neighbors come together for us, and stay by themselves here if nothing is said.
-const besides = ({ 'table:border-model': model = 'separating', ...look }: Attributes): string =>
-  keep('style:table-properties', model === 'collapsing' ? look : { ...look, 'table:border-model': model }, KNOWN_TABLE);
+const besides = ({ 'table:border-model': model = 'separating', ...look }: Attributes, properties: XmlElement | undefined): string =>
+  keep('style:table-properties', model === 'collapsing' ? look : { ...look, 'table:border-model': model }, KNOWN_TABLE, properties);
 
 function tableProps(element: XmlElement, look: Attributes, style: OdfStyle | undefined): TableProps {
   const { attributes } = element, width = length(look['style:width']), relative = percent(look['style:rel-width']), align = look['table:align'], margin = length(look['fo:margin-left'] ?? look['fo_:margin-left']);
@@ -93,7 +94,7 @@ function tableProps(element: XmlElement, look: Attributes, style: OdfStyle | und
     indent: margin && side !== 'center' && side !== 'end' ? margin : undefined, layout: 'fixed', cellMargins: { top: 0, start: 0, bottom: 0, end: 0 },
     shading: properties && shadingOf(look['fo:background-color'], properties, 'loext:background-complex-color'), rtl: look['style:writing-mode'] === 'rl-tb' || undefined,
     title: textContent(child(element, 'table:title')) || undefined, description: textContent(child(element, 'table:desc')) || undefined,
-    extra: `${keep('table:table', attributes, /^(table:style-name|xml:id)$/)}${besides(look)}` || undefined,
+    extra: `${keep('table:table', attributes, /^(table:style-name|xml:id)$/)}${besides(look, properties)}` || undefined,
   });
 }
 
@@ -159,7 +160,7 @@ function cellProps(cell: XmlElement, column: number, { columns, usual, input: { 
     down, props: defined<CellProps>({
       width: width ? round(width) : undefined, span: span > 1 ? span : undefined, merge: down > 1 ? 'start' : undefined, borders: Object.keys(borders).length ? borders : undefined, margins: Object.keys(sides).length ? sides : undefined,
       shading: element && shadingOf(look['fo:background-color'], element, 'loext:background-complex-color'), verticalAlign: look['style:vertical-align'] === 'top' ? undefined : VERTICAL.read(look['style:vertical-align']), direction: DIRECTIONS.read(look['loext:writing-mode'] ?? look['style:writing-mode']),
-      noWrap: look['fo:wrap-option'] === 'no-wrap' || undefined, extra: `${keep('table:table-cell', attributes, NUMBERS.has(attributes['office:value-type'] ?? '') && !attributes['office:value'] ? WITHOUT_VALUE : SPANS)}${keep('style:table-cell-properties', look, KNOWN_CELL)}` || undefined,
+      noWrap: look['fo:wrap-option'] === 'no-wrap' || undefined, extra: `${keep('table:table-cell', attributes, NUMBERS.has(attributes['office:value-type'] ?? '') && !attributes['office:value'] ? WITHOUT_VALUE : SPANS)}${keep('style:table-cell-properties', look, KNOWN_CELL, element)}` || undefined,
     }),
   };
 }

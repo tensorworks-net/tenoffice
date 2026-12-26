@@ -73,7 +73,7 @@ const showsOne = ({ plot: { type } }: PlotView): boolean => type === 'pie' || ty
 // A chart that shows a single, named series is titled with that name unless it was told not to be. Pies show one only.
 function titleOf(plots: readonly PlotView[], kit: Kit): TitleBox | undefined {
   const { chart, width } = kit, series = plots.flatMap((plot) => (showsOne(plot) ? plot.series.slice(0, 1) : plot.series)), [only] = series;
-  const named = series.length === 1 && only!.series.name ? nameOf(only!.series) : undefined, newer = plots.some(({ plot }) => isNewer(plot));
+  const named = (series.length === 1 && only!.series.name && nameOf(only!.series)) || undefined, newer = plots.some(({ plot }) => isNewer(plot));
   if (!chart.title && (chart.noAutoTitle || named === undefined || newer)) return undefined;
   return titleBox(chart.title ?? {}, (newer ? undefined : named) ?? 'Chart Title', chartTitleFont(kit), width * kit.auto.measures.titleWidth, 0, kit);
 }

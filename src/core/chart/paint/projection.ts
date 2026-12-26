@@ -69,8 +69,11 @@ function turnedView({ height, perspective = 30 }: View3D, up: number, around: nu
 
 // Positive if the corners go clockwise on the page.
 export function turning(points: readonly Point[]): number {
-  let sum = 0;
-  points.forEach(([x, y], i) => { const [u, v] = points[(i + 1) % points.length]!; sum += x * v - u * y; });
+  let sum = 0, before = points.at(-1);
+  for (const point of points) {
+    if (before) sum += before[0] * point[1] - point[0] * before[1];
+    before = point;
+  }
   return sum;
 }
 

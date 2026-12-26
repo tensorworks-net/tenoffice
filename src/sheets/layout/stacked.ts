@@ -3,6 +3,7 @@
 import type { Item, Scene } from '../../core/paint/scene.ts';
 import { graphemes } from '../../core/text/layout/characters.ts';
 import type { Look, Looks } from './look.ts';
+import { EAST_ASIAN } from './sizes.ts';
 
 interface Column {
   readonly letters: readonly string[];
@@ -16,7 +17,6 @@ export interface StackedText {
   readonly height: number;
 }
 
-const EAST_ASIAN = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Bopomofo}]/u;
 
 export function stackedText(text: string, look: Look, { fonts }: Looks, height: number): StackedText {
   const { font, line: { height: step } } = look, most = look.wrap ? Math.max(1, Math.floor(height / step + 0.01)) : Infinity;

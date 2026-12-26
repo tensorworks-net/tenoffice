@@ -1,37 +1,35 @@
 // The grid of a sheet in a replica (core/edit/replica.ts). Rows and columns are sequences, whose elements have nothing in
 // them but their properties, such as a height. Cells are registers named by the identities of their row and column, so a
 // value lands in its cell whoever inserts rows above it. The content of a cell and each property of its format are values
-// of their own: someone can make a cell bold while others type in it and give it a color.
+// of their own: someone can make a cell bold while others type in it and give it a color. What is in a cell can be carried to
+// another (places.ts), and is known by where it was at first: that is the row and column of a register.
 //
 // Cells whose row or column is deleted (or both, which may come back in either order) wait outside of the grid.
 import { get, type EditOp, type Op } from '../../core/document/op.ts';
-import { propertyId, type CellChange, type ChangeOp, type ObjectId } from '../../core/edit/change.ts';
+import { propertyId, type CarryOp, type CellChange, type ChangeOp, type ObjectId } from '../../core/edit/change.ts';
 import type { Elements, Piece, Step } from '../../core/edit/elements.ts';
-import type { Grids, Host } from '../../core/edit/grids.ts';
+import type { CellPlace, Grids, Host } from '../../core/edit/grids.ts';
 import type { Applied } from '../../core/edit/history.ts';
-import { BASE, type Id, type Run } from '../../core/edit/sequence.ts';
+import { BASE, type Id, type IdRange, type Run } from '../../core/edit/sequence.ts';
 import { addEntry, ENDLESS, inForce, START, type CellsOp, type Entry } from '../../core/edit/state.ts';
 import { entryOf, setEntry } from '../../core/entries.ts';
 import { equal } from '../../core/equal.ts';
 import { patch } from '../../core/text/delta.ts';
 import { isEmpty } from '../../core/text/text.ts';
 import { internFormat } from '../format.ts';
-import { Grid, gridOf, MAX_COLUMNS, MAX_ROWS, placesOf, whereOf, WHOLE_SHEET, type GridData, type GridEdit } from '../grid.ts';
+import { Grid, gridOf, MAX_COLUMNS, MAX_ROWS, placesOf, whereOf, WHOLE_SHEET, type Carried, type GridData, type GridEdit } from '../grid.ts';
 import type { Cell, CellFormat, Sheet } from '../model.ts';
 import { cut, type Stretches } from '../stretches.ts';
 import { Axis, axisOf } from './axis.ts';
 import { fitsCell } from './fits.ts';
 import { LineEdits } from './lines.ts';
+import { Carries, cellsOf, idOf, keyOf, together, type Key, type Places } from './places.ts';
 import { PLAIN } from './selection.ts';
 
 type What = 'rows' | 'columns';
-type Key = number | string;                // of a row or column: its index in the beginning, or 'client.counter'
 
 const LIMITS = { rows: MAX_ROWS, columns: MAX_COLUMNS };
 const NONE = Object.freeze({});
-
-const keyOf = ([client, counter]: Id): Key => (client === BASE ? counter : `${client}.${counter}`);
-const idOf = (key: Key): Id => (typeof key === 'number' ? [BASE, key] : (key.split('.').map(Number) as unknown as Id));
 
 interface CellRegister {
   readonly row: Id;
@@ -58,7 +56,8 @@ class Table<T> {                           // by row and column
 
 interface State {
   readonly registers: Table<CellRegister>; // of the cells that someone has changed
-  readonly outside: Table<Cell>;
+  readonly carries: Carries;
+  readonly outside: Table<Cell>;           // by where they would be
   readonly touched: Set<CellRegister>;     // the grid does not show what is in force yet
 }
 
@@ -82,7 +81,7 @@ export const grids = (moved: (grid: ObjectId) => void) => (host: Host): Grids =>
   const states = new Map<ObjectId, State>();
   const stateOf = (grid: ObjectId): State => {
     let state = states.get(grid);
-    if (!state) states.set(grid, (state = { registers: new Table(), outside: new Table(), touched: new Set() }));
+    if (!state) states.set(grid, (state = { registers: new Table(), carries: new Carries(), outside: new Table(), touched: new Set() }));
     return state;
   };
   const gridAt = (id: ObjectId): unknown => {
@@ -194,11 +193,54 @@ export const grids = (moved: (grid: ObjectId) => void) => (host: Host): Grids =>
   // ---- cells ----
 
   const presentIn = (grid: ObjectId): ((row: Id, column: Id) => Cell | undefined) => {
-    const value = gridAt(grid) as Grid, rows = axis(grid, 'rows'), columns = axis(grid, 'columns'), { outside } = stateOf(grid);
-    return (row, column) => {
-      const at = indexOf(rows, row, 'rows'), from = indexOf(columns, column, 'columns');
+    const value = gridAt(grid) as Grid, rows = axis(grid, 'rows'), columns = axis(grid, 'columns'), { outside, carries } = stateOf(grid);
+    return (...home) => {
+      const [row, column] = carries.shownAt(home), at = indexOf(rows, row, 'rows'), from = indexOf(columns, column, 'columns');
       return at === undefined || from === undefined ? outside.get(row, column) : value.cell(at, from);
     };
+  };
+
+  // Where a content is in the grid now, if it is.
+  const placeOf = (grid: ObjectId, rowId: Id, columnId: Id): CellPlace | undefined => {
+    const [rowNow, columnNow] = stateOf(grid).carries.now.placeOf([rowId, columnId]);
+    const row = indexOf(axis(grid, 'rows'), rowNow, 'rows'), column = indexOf(axis(grid, 'columns'), columnNow, 'columns');
+    return row === undefined || column === undefined ? undefined : { row, column };
+  };
+
+  // Where in rows or columns that somebody has brought in there is something from elsewhere now, of what was carried.
+  const carriedInto = function* ({ object, carry }: CarryOp): Generator<readonly [Id, Id]> {
+    const { now } = stateOf(object).carries, value = gridAt(object) as Grid;
+    for (const { home, place } of cellsOf(carry, now)) {
+      const isNew = place.some((id, i) => id[0] !== BASE && keyOf(id) !== keyOf(home[i]!)), at = isNew ? placeOf(object, ...home) : undefined;
+      if (at && value.cell(at.row, at.column)) yield place;
+    }
+  };
+
+  // Puts what has been carried elsewhere there.
+  const carryAll = (grid: ObjectId, { carries, outside }: State): void => {
+    const since = carries.take();
+    if (!since) return;
+    const value = gridAt(grid) as Grid, rows = axis(grid, 'rows'), columns = axis(grid, 'columns'), cells = new Map<string, [number, number, Cell | null]>();
+    const put = (row: Id, column: Id, cell: Cell | undefined): void => {
+      const at = indexOf(rows, row, 'rows'), from = indexOf(columns, column, 'columns');
+      if (at === undefined || from === undefined) outside.set(row, column, cell);
+      else cells.set(`${at} ${from}`, [at, from, cell ?? null]);
+    };
+    const gone: [row: Id, column: Id][] = [], come: [row: Id, column: Id, cell: Cell][] = [];
+    for (const key of since.rows()) {
+      const row = idOf(key), at = indexOf(rows, row, 'rows');
+      const here = at === undefined ? [] : Array.from(value.cells({ ...WHOLE_SHEET, top: at, bottom: at }), ([, from, cell]) =>
+        [columns ? columns.idAt(from) : [BASE, from] as Id, cell] as const);
+      for (const [column, cell] of [...here, ...Array.from(outside.rows.get(key) ?? [], ([from, cell]) => [idOf(from), cell] as const)]) {
+        const [toRow, toColumn] = since.placeOf([row, column]);
+        if (keyOf(toRow) === key && keyOf(toColumn) === keyOf(column)) continue;
+        gone.push([row, column]);
+        come.push([toRow, toColumn, cell]);
+      }
+    }
+    for (const place of gone) put(...place, undefined);
+    for (const place of come) put(...place);
+    if (cells.size) host.apply(host.locate(grid), { path: [], edit: { cells: [...cells.values()] } satisfies GridEdit });
   };
 
   return {
@@ -210,7 +252,11 @@ export const grids = (moved: (grid: ObjectId) => void) => (host: Host): Grids =>
     *translate(grid, op: EditOp): Generator<ChangeOp> {
       const edit = op.edit as GridEdit;
       if ('cells' in edit) {
-        const cells = changesOf(gridAt(grid) as Grid, edit.cells, axis(grid, 'rows'), axis(grid, 'columns'));
+        const value = gridAt(grid) as Grid, rows = axis(grid, 'rows'), columns = axis(grid, 'columns'), { carries } = stateOf(grid);
+        const { carried } = edit;
+        if (carried) yield { object: grid, carry: carriedIn(carried, carries.now, rows, columns) };
+        const cells = carried ? changesOf(withAll(value, edit.cells, carried), rows, columns, carries.now, carriedFrom(value, carried))
+          : changesOf(edit.cells, rows, columns, carries.now, { before: (row, column) => value.cell(row, column) });
         if (cells.length) yield { object: grid, cells };
         return;
       }
@@ -227,8 +273,10 @@ export const grids = (moved: (grid: ObjectId) => void) => (host: Host): Grids =>
       else yield { object, format: sequence.endsOf(places), props: 'rows' in edit ? edit.rows : edit.columns };
     },
 
-    write(by: Applied, id: Id, op: CellsOp): void {
-      const { registers, touched } = stateOf(op.object), present = presentIn(op.object);
+    write(by: Applied, id: Id, op: CellsOp | CarryOp): void {
+      const { registers, touched, carries } = stateOf(op.object);
+      if ('carry' in op) return carries.add(by, id, op);
+      const present = presentIn(op.object);
       for (const [row, column, changes] of op.cells) {
         let register = registers.get(row, column);
         if (!register) registers.set(row, column, (register = { row, column, parts: new Map() }));
@@ -243,29 +291,51 @@ export const grids = (moved: (grid: ObjectId) => void) => (host: Host): Grids =>
       }
     },
 
-    settle(op: CellsOp): void {
-      const { registers, touched } = stateOf(op.object);
+    settle(op: CellsOp | CarryOp): void {
+      const { registers, touched, carries } = stateOf(op.object);
+      if ('carry' in op) return carries.settle(op);
       for (const [row, column] of op.cells) touched.add(registers.get(row, column)!);
     },
 
-    misfit({ object, cells }: CellsOp): string | undefined {
+    *written(by: Applied, op: CellsOp | CarryOp) {
+      const { registers } = stateOf(op.object);
+      if ('carry' in op) return yield* carriedInto(op);
+      for (const [row, column, { content }] of op.cells) {
+        if (content && placeOf(op.object, row, column) && inForce(registers.get(row, column)!.parts.get('content')!).by === by) yield [row, column] as const;
+      }
+    },
+
+    misfit(op: CellsOp | CarryOp): string | undefined {
+      const { object } = op;
       const isThere = (what: What): ((id: Id) => boolean) => {
         const order = host.orderIfAny(propertyId(object, what));
         return order ? (id) => order.sequence.has([...id, 1]) : (id) => id[0] === BASE && id[1] < ENDLESS;
       };
-      const isRow = isThere('rows'), isColumn = isThere('columns'), areThere = cells.every(([row, column]) => isRow(row) && isColumn(column));
-      if (!areThere) return 'It is about cells that are not there';
-      const isWrong = cells.some(([, , parts]) => Object.entries(parts).some(([part, value]) => value !== null && !fitsCell(part, value)));
+      const isRow = isThere('rows'), isColumn = isThere('columns');
+      if ('carry' in op) {
+        const areAll = ([client, first, length]: IdRange, isOne: (id: Id) => boolean): boolean => {
+          for (let i = 0; i < length; i++) if (!isOne([client, first + i])) return false;
+          return true;
+        };
+        // Nobody has more than that in a sheet, and it is done row by row.
+        if (op.carry.reduce((sum, [rows]) => sum + rows[2], 0) > MAX_ROWS || op.carry.some(([, columns]) => columns[2] > MAX_COLUMNS)) return 'It carries more than there can be';
+        const areThere = op.carry.every(([rows, columns, toRows, toColumns]) => areAll(rows, isRow) && areAll(toRows, isRow) && areAll(columns, isColumn) && areAll(toColumns, isColumn));
+        return areThere ? undefined : 'It carries what is not there';
+      }
+      if (!op.cells.every(([row, column]) => isRow(row) && isColumn(column))) return 'It is about cells that are not there';
+      const isWrong = op.cells.some(([, , parts]) => Object.entries(parts).some(([part, value]) => value !== null && !fitsCell(part, value)));
       return isWrong ? 'It puts something into a cell that does not belong there' : undefined;
     },
 
     update(): void {
-      for (const [grid, { outside, touched }] of states) {
+      for (const [grid, state] of states) {
+        carryAll(grid, state);
+        const { outside, touched, carries } = state;
         if (!touched.size) continue;
         const value = gridAt(grid) as Grid, rows = axis(grid, 'rows'), columns = axis(grid, 'columns');
         const cells: [number, number, Cell | null][] = [];
-        for (const { row, column, parts } of touched) {
-          const at = indexOf(rows, row, 'rows'), from = indexOf(columns, column, 'columns'), isShown = at !== undefined && from !== undefined;
+        for (const { parts, ...home } of touched) {
+          const [row, column] = carries.now.placeOf([home.row, home.column]), at = indexOf(rows, row, 'rows'), from = indexOf(columns, column, 'columns'), isShown = at !== undefined && from !== undefined;
           const old = isShown ? value.cell(at, from) : outside.get(row, column);
           const cell = cellOf({
             ...partsOf(old), ...Object.fromEntries(Array.from(parts, ([part, entries]) => [part, inForce(entries).value])),
@@ -284,10 +354,7 @@ export const grids = (moved: (grid: ObjectId) => void) => (host: Host): Grids =>
         for (const cells of registers.rows.values()) for (const cell of cells.values()) yield { grid, ...cell };
       }
     },
-    placeOf(grid, row, column) {
-      const at = indexOf(axis(grid, 'rows'), row, 'rows'), from = indexOf(axis(grid, 'columns'), column, 'columns');
-      return at === undefined || from === undefined ? undefined : { row: at, column: from };
-    },
+    placeOf,
 
     // A sheet as plain data, and back.
     pack: (item) => (isSheet(item) && item.grid instanceof Grid ? { ...item, grid: item.grid.toJSON() } : item),
@@ -307,9 +374,75 @@ function unpacked({ cells = [], rows = [], columns = [] }: GridData): Grid {
   });
 }
 
-// What is new about some cells.
+type Cells = Extract<GridEdit, { cells: unknown }>['cells'];
+type Before = (row: number, column: number) => Cell | undefined;
+
+// What is in the cells once something has been carried from one to another.
+function carriedFrom(grid: Grid, carried: readonly Carried[]): { readonly before: Before; readonly isCarried: (row: number, column: number) => boolean } {
+  const byRow = new Map<number, Carried[]>();
+  for (const one of carried) {
+    for (let row = one.to.row; row <= one.to.row + one.from.bottom - one.from.top; row++) {
+      const all = byRow.get(row);
+      if (all) all.push(one);
+      else byRow.set(row, [one]);
+    }
+  }
+  const comeTo = (row: number, column: number): Carried | undefined =>
+    byRow.get(row)?.find(({ from, to }) => column >= to.column && column <= to.column + from.right - from.left);
+  return {
+    before: (row, column) => {
+      const one = comeTo(row, column);
+      return one ? grid.cell(row - one.to.row + one.from.top, column - one.to.column + one.from.left) : grid.cell(row, column);
+    },
+    isCarried: (row, column) => comeTo(row, column) !== undefined,
+  };
+}
+
+// An edit says nothing of a cell that is to be as the one was that is there now. But it is another one that comes there.
+function withAll(grid: Grid, cells: Cells, carried: readonly Carried[]): Cells {
+  const all = new Map(cells.map((cell) => [cell[0] * MAX_COLUMNS + cell[1], cell]));
+  const add = (row: number, column: number): void => {
+    const key = row * MAX_COLUMNS + column;
+    if (!all.has(key)) all.set(key, [row, column, grid.cell(row, column) ?? null]);
+  };
+  for (const { from, to } of carried) {
+    const [down, right] = [to.row - from.top, to.column - from.left];
+    for (const [row, column] of grid.cells(from)) add(row + down, column + right);
+    for (const [row, column] of grid.cells({ top: from.top + down, bottom: from.bottom + down, left: from.left + right, right: from.right + right })) add(row, column);
+  }
+  return [...all.values()];
+}
+
+function carriedIn(carried: readonly Carried[], now: Places, rows: Axis | undefined, columns: Axis | undefined): CarryOp['carry'] {
+  const id = (axis: Axis | undefined, index: number): Id => (axis ? axis.idAt(index) : [BASE, index]);
+  return together(function* () {
+    for (const { from, to } of carried) {
+      const across: { readonly from: Id; readonly to: Id; length: number }[] = [];
+      for (let i = 0; i <= from.right - from.left; i++) {
+        const [a, b] = [id(columns, from.left + i), id(columns, to.column + i)], last = across.at(-1);
+        if (last && isNext(last.from, a, last.length) && isNext(last.to, b, last.length)) last.length++;
+        else across.push({ from: a, to: b, length: 1 });
+      }
+      for (let i = 0; i <= from.bottom - from.top; i++) {
+        const [row, toRow] = [id(rows, from.top + i), id(rows, to.row + i)];
+        for (const { from: [client, first], to: [toClient, toFirst], length } of across) {
+          for (let done = 0; done < length; ) {
+            const { cell, length: count } = now.look('place', [row, [client, first + done]], length - done);
+            yield { home: cell, place: [toRow, [toClient, toFirst + done]], length: count };
+            done += count;
+          }
+        }
+      }
+    }
+  }());
+}
+const isNext = ([client, counter]: Id, [other, next]: Id, by: number): boolean => client === other && counter + by === next;
+
+// What is new about some cells. A formula says where it is by what it refers to. So whoever carries some says all of them, or another
+// one who does so at the same time could decide about a few.
 function changesOf(
-  grid: Grid, cells: Extract<GridEdit, { cells: unknown }>['cells'], rows: Axis | undefined, columns: Axis | undefined,
+  cells: Cells, rows: Axis | undefined, columns: Axis | undefined, now: Places,
+  { before, isCarried }: { readonly before: Before; readonly isCarried?: (row: number, column: number) => boolean },
 ): CellChange[] {
   const last = new Map<number, (typeof cells)[number]>(); // if a cell is there twice
   for (const cell of cells) if (cell[0] < MAX_ROWS && cell[1] < MAX_COLUMNS) last.set(cell[0] * MAX_COLUMNS + cell[1], cell);
@@ -320,16 +453,16 @@ function changesOf(
     return found;
   };
   for (const [row, column, cell] of last.values()) {
-    const old = grid.cell(row, column);
-    if (old === cell) continue;
-    const before = partsOf(old), after = partsOf(cell);
+    const old = before(row, column), isSaid = cell?.formula !== undefined && isCarried?.(row, column) === true;
+    if (old === cell && !isSaid) continue;
+    const parts = partsOf(old), after = partsOf(cell);
     const changes: Record<string, unknown> = {};
-    for (const part in before) if (entryOf(after, part) === undefined) setEntry(changes, part, null);
+    for (const part in parts) if (entryOf(after, part) === undefined) setEntry(changes, part, null);
     for (const part in after) {
-      const now = entryOf(after, part);
-      if (!equal(entryOf(before, part), now)) setEntry(changes, part, now ?? null);
+      const value = entryOf(after, part);
+      if (!equal(entryOf(parts, part), value) || (isSaid && part === 'content')) setEntry(changes, part, value ?? null);
     }
-    if (!isEmpty(changes)) result.push([id(rows, ids[0], row), id(columns, ids[1], column), changes]);
+    if (!isEmpty(changes)) result.push([...now.homeOf([id(rows, ids[0], row), id(columns, ids[1], column)]), changes]);
   }
   return result;
 }

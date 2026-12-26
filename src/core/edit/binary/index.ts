@@ -5,7 +5,7 @@
 // `FORMAT` is raised when the bytes mean something else. What earlier versions of the library have written has to be read by
 // later ones, for it is what the histories of documents are stored as.
 import { entryOf, setEntry } from '../../entries.ts';
-import type { Change, ChangeOp, ChangeRange, Heard, Version } from '../change.ts';
+import type { CarryOp, Change, ChangeOp, ChangeRange, Heard, Version } from '../change.ts';
 import type { Id, IdRange } from '../sequence.ts';
 import { countOf, nextLetter, NOTHING_NEW, typing, writingOf } from '../typing.ts';
 import { fail, Reader, Table, Writer } from './bytes.ts';
@@ -83,6 +83,7 @@ const KINDS: readonly (readonly [own: string, fields: Readonly<Record<string, ke
   ['move', { ...GAP, move: 'ranges' }],
   ['format', { object: 'name', format: 'ids', props: 'value', paragraph: 'value' }],
   ['undo', { undo: 'changes', off: 'value' }],
+  ['carry', { object: 'name', carry: 'carried' }],
 ];
 
 interface Field<T> {
@@ -98,22 +99,29 @@ const list = <T>({ write, read }: Field<T>): Field<readonly T[]> => ({
 });
 const ID: Field<Id | null> = { write: (out, id) => out.id(id), read: (from) => from.id() };
 const SOME_ID: Field<Id> = { write: (out, id) => out.id(id), read: (from) => from.id() ?? fail() };
+const RANGE: Field<IdRange> = {
+  write(out, [client, counter, length]) {
+    out.id([client, counter], length);
+    out.uint(length);
+  },
+  read(from) {
+    const [client, counter] = from.id() ?? fail(), length = from.uint();
+    from.skipIds(client, length);
+    return [client, counter, length];
+  },
+};
 const FIELDS = {
   name: { write: (out, value) => out.name(value), read: (from) => from.name() } satisfies Field<string>,
   number: { write: (out, value) => out.uint(value), read: (from) => from.uint() } satisfies Field<number>,
   value: { write: (out, value) => out.value(value), read: (from) => from.value() } satisfies Field<unknown>,
   id: ID,
   ids: list(SOME_ID),
-  ranges: list<IdRange>({
-    write(out, [client, counter, length]) {
-      out.id([client, counter], length);
-      out.uint(length);
+  ranges: list(RANGE),
+  carried: list<CarryOp['carry'][number]>({
+    write(out, ranges) {
+      for (const range of ranges) RANGE.write(out, range);
     },
-    read(from) {
-      const [client, counter] = from.id() ?? fail(), length = from.uint();
-      from.skipIds(client, length);
-      return [client, counter, length];
-    },
+    read: (from) => [RANGE.read(from), RANGE.read(from), RANGE.read(from), RANGE.read(from)],
   }),
   changes: list<ChangeRange>({
     write(out, [client, seq, count]) {

@@ -27,10 +27,10 @@ export const changeOf = <T>(of: () => Shape<T>): Shape<Revision & { readonly bef
 // What a drawing's shapes are is in drawing.ts, which needs those of text itself.
 export const charactersOf = (fill: Shape<Fill>, line: Shape<Line>, effects: Shape<Effects>): Shape<CharacterProps> => {
   const characters: Shape<CharacterProps> = objectOf<CharacterProps>({}, {
-    style: TEXT, font: FONT, size: NUMBER, sizeComplex: NUMBER, underline: WORD, underlineColor: COLOR, strike: WORD, color: COLOR, fill, outline: either(line, only(true)), effects,
+    style: TEXT, font: FONT, size: NUMBER, sizeComplex: NUMBER, underline: WORD, underlineColor: COLOR, underlineLine: line, strike: WORD, color: COLOR, fill, outline: either(line, only(true)), effects,
     highlight: COLOR, shading: SHADING, border: BORDER, caps: WORD, script: WORD, raise: NUMBER, baseline: NUMBER, spacing: NUMBER, scale: NUMBER, kerning: NUMBER, ligatures: WORD, numberForm: WORD,
     numberSpacing: WORD, stylisticSets: listOf(NUMBER), fitText: objectOf<{ width: number; id?: string }>({ width: NUMBER }, { id: TEXT }), eastAsianLayout: objectOf<EastAsianLayout>({}, { id: TEXT, combine: WORD }),
-    emphasis: WORD, language: TEXT, languageEastAsian: TEXT, languageComplex: TEXT, link: LINK, inserted: REVISION, deleted: REVISION, movedFrom: REVISION, movedTo: REVISION,
+    emphasis: WORD, language: TEXT, languageEastAsian: TEXT, languageComplex: TEXT, link: LINK, hoverLink: LINK, inserted: REVISION, deleted: REVISION, movedFrom: REVISION, movedTo: REVISION,
     formatChange: changeOf(() => characters), extra: XML,
   });
   return characters;

@@ -70,13 +70,18 @@ no code with the reader and that Office's own files keep to (`test/strict/art.ts
 
 - [x] Insets, anchor, centering, wrapping, direction, text turned by a quarter, shapes that grow with their text
 - [x] WordArt: text, font, size, bold and italic, alignment, spacing, warps with their adjustments. Its look is that of its letters
+- [x] WordArt that fills its box with whole lines, also when it has DrawingML beside it, which does not say so
+- [x] WordArt that is a title or another placeholder: an ordinary one in the old records, or LibreOffice shows none of it; the letters' look is in the DrawingML `[w]`
 - [~] WordArt that stretches, shrinks or is set tight (`gtextFStretch`, `gtextFBestFit`, `gtextFTight`): shown as the warp has it. Compared with LibreOffice on few files
 
 ## Pictures (2.2.20–2.2.32, 2.3.23)
 
 - [x] PNG, JPEG (RGB and CMYK), DIB, TIFF, EMF, WMF and PICT with their compression, in the file or in a stream of their own, or in the property itself
 - [x] WMF with the header that files need, and without it when written; the size that a metafile is meant to be shown in
-- [x] GIF is written as PNG, for there is no place for it. For pictures of other kinds (SVG, WebP) the host is told
+- [x] GIF is written as PNG, for there is no place for it. StarOffice's own metafiles (SVM, the pictures of embedded objects in 22 of 270 .odp) are drawn anew as EMF
+  (`scene-emf.ts`), which Office and LibreOffice show `[w]`. For pictures of other kinds (SVG, WebP) the host is told
+- [~] In such an EMF a fade is made of 48 stripes, and what lets the background through is mixed with white, for the format has neither `[w]`
+- [x] A picture that nobody has touched is written with the very bytes it came with, packed as it was
 - [x] Each picture is written once, with its checksum and how often it is used
 - [x] Crop, brightness, contrast, gray, black and white, a transparent color (one of the picture as it is in the file), recoloring with one color
 - [x] Links to pictures (`pibName`)

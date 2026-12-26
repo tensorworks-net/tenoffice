@@ -76,15 +76,16 @@ export function picture(reader: Reader): Destination {
       return true;
     },
     close() {
-      const content = data.take(), rule = ruleOf(props), media = content.length && !rule ? addPicture(content, info, reader) : undefined;
+      const content = data.take(), rule = ruleOf(props);
       if (rule) {
         const { height, width = 0, ...line } = rule, drawing = drawingOf(undefined, { width, height }, info, props, true, reader);
         if (drawing) story.embed({ type: 'drawing', drawing, rule: line } as InlineDrawing, at);
         return;
       }
-      if (media === undefined && !isShape) return;
       // The room of a shape that stands in the line, for programs that do not know it: right after the shape itself.
       if (isShape && Number(props.fPseudoInline ?? 0) && story.last?.type === 'drawing' && !(story.last as InlineDrawing).anchor) return;
+      const media = content.length ? addPicture(content, info, reader) : undefined;
+      if (media === undefined && !isShape) return;
       const size = sizeOf(info, content);
       if (taken) {
         if (media !== undefined) taken(media, size);

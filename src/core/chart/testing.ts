@@ -1,4 +1,5 @@
 // What the tests of charts share.
+import { toBase64 } from '../base64.ts';
 import { fixedFonts } from '../fonts/fixed-fonts.ts';
 import { MediaReader, MediaWriter } from '../drawing/ooxml/context.ts';
 import type { Media } from '../document/document.ts';
@@ -58,3 +59,9 @@ export function* everyItem(scene: Scene): Generator<Item> {
   }
 }
 export const textsIn = (layout: ChartLayout): string[] => [...everyItem(layout.scene)].filter((item): item is TextItem => item.type === 'text').map(({ text }) => text);
+
+// Deflated data in one stored block that is not marked as the last, as Excel leaves that of maps.
+export const stored = (text: string): string => {
+  const bytes = new TextEncoder().encode(text), { length } = bytes;
+  return toBase64(Uint8Array.of(0, length & 255, length >> 8, ~length & 255, (~length >> 8) & 255, ...bytes));
+};

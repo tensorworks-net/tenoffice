@@ -2,7 +2,7 @@
 import type { Editor } from '../../core/edit/editor.ts';
 import { applyAll, get, type Edit } from '../../core/document/op.ts';
 import type { Point } from '../../core/drawing/edit/transform.ts';
-import type { Clipboard, Commands, KeyPress, Pointer, Press } from '../../core/text/edit/input/index.ts';
+import type { Clipboard, KeyPress, Pointer, Press } from '../../core/text/edit/input/index.ts';
 import { plainText, type RichText } from '../../core/text/text.ts';
 import { editPresentation } from '../edit/index.ts';
 import { settled } from '../edit/settle.ts';
@@ -17,7 +17,7 @@ const UP = { shiftKey: false, ctrlKey: false, altKey: false, metaKey: false };
 export class Person {
   readonly editor: Editor<Presentation, PresentationSelection>;
   readonly desk: Desk;
-  readonly commands: Required<Commands<Presentation, PresentationSelection>>;
+  readonly commands: Required<ReturnType<typeof slideCommands>>;
   readonly environment: SlideEnvironment;
   readonly #start: Presentation;
 
@@ -30,7 +30,7 @@ export class Person {
       editor: this.editor, sheet: () => ['slides', 0], environment: () => environment, zoom: () => 1, pointAt: ({ clientX, clientY }) => [clientX, clientY], snap: () => undefined, ...more,
     };
     this.desk = new Desk(options);
-    this.commands = slideCommands(options, this.desk) as Required<Commands<Presentation, PresentationSelection>>;
+    this.commands = slideCommands(options, this.desk) as Required<ReturnType<typeof slideCommands>>;
   }
 
   get document(): Presentation { return this.editor.document; }

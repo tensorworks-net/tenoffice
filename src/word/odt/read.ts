@@ -5,14 +5,14 @@ import { limit } from '../../core/limits.ts';
 import { formatCode } from '../../core/odf/data-styles.ts';
 import { drawingIds } from '../../core/odf/context.ts';
 import { controlsIn } from '../../core/odf/controls.ts';
-import { readFill } from '../../core/odf/fills.ts';
 import { OdfMediaReader } from '../../core/odf/media.ts';
 import { OdfFile, onlyOnce } from '../../core/odf/package.ts';
 import { keepParts, readConfiguration, readView } from '../../core/odf/settings.ts';
 import { OdfStyles } from '../../core/odf/styles.ts';
 import { readTheme } from '../../core/odf/theme.ts';
-import { color, defined, integer, length } from '../../core/odf/values.ts';
+import { defined, integer, length } from '../../core/odf/values.ts';
 import { child, elements, isElement, xml, type XmlElement } from '../../core/package/xml.ts';
+import { equal } from '../../core/equal.ts';
 import { LEAST_WORD } from '../../core/text/hyphenation.ts';
 import { isParagraph, type Block, type Embed, type Paragraph } from '../../core/text/text.ts';
 import { parseInstruction, updateFields } from '../fields/index.ts';
@@ -23,7 +23,7 @@ import { readFonts } from '../../core/odf/fonts.ts';
 import { sequenceMark } from './fields.ts';
 import { ListBook } from './lists.ts';
 import { readNoteProps, type NoteKind } from './notes.ts';
-import { PageBook, PageFlow, readLineNumbers, separateHeaders, type Variant } from './pages.ts';
+import { NOTHING, PageBook, PageFlow, readLineNumbers, separateHeaders, type Variant } from './pages.ts';
 import { closeComments } from './read-inline.ts';
 import { TextReader } from './read-text.ts';
 import { StyleReader, TEXT } from './styles.ts';
@@ -65,26 +65,26 @@ export function readFile(file: OdfFile, options: ReadOptions = {}): WordDocument
   });
 
   const theme = readTheme(content.default('loext:theme')), only = { styles, defaults, listDefinitions: {}, lists: {}, settings: { compatibility: { compatibilityMode: '15' } }, theme } as unknown as WordDocument;
-  const pages = new PageBook(file, master, only, (element, area) => new TextReader(input('master'), { area }).read(element), configuration.get('GutterAtTop') === true);
+  const pages = new PageBook(input('master'), only, (element, area) => new TextReader(input('master'), { area }).read(element), configuration.get('GutterAtTop') === true);
   let flow: PageFlow | undefined;
   const text = new TextReader(input('content'), { flow: (blocks) => (flow = new PageFlow(pages, blocks, configuration.get('TreatSingleColumnBreakAsPageBreak') === true)) }).read(root);
   const last = flow!.finish(), { sections } = flow!, even: readonly Variant[] = pages.hasLeft(sections) ? ['even'] : [], before = { header: new Set(even), footer: new Set(even) }, lineNumbers = readLineNumbers(file);
-  const complete = new Map(sections.map((section) => [section, { ...separateHeaders(pages, section, before), ...(lineNumbers && { lineNumbers }) }]));
+  // Word has one background for all pages, so that of the first ones is the document's.
+  const ground = sections[0]?.background, backgroundOf = ({ background = NOTHING }: SectionProps): Pick<SectionProps, 'background'> => (equal(background, ground ? { fill: ground.fill } : NOTHING) ? {} : { background });
+  const complete = new Map(sections.map(({ background: _, ...section }, i) => [sections[i]!, { ...separateHeaders(pages, section, before), ...backgroundOf(sections[i]!), ...(lineNumbers && { lineNumbers }) }]));
   const blocks = placeOnPages(text.blocks, shared.onPages).map((block) => {
     const section = isParagraph(block) ? complete.get(block.props.section as SectionProps) : undefined;
     return section && isParagraph(block) ? { ...block, props: { ...block.props, section } } : block;
   });
 
   const variables = Object.fromEntries([...declarations(root, 'text:user-field-decls')].map(({ attributes }) => [attributes['text:name'] ?? '', attributes['office:string-value'] ?? attributes['office:value'] ?? attributes['office:date-value'] ?? attributes['office:boolean-value'] ?? '']));
-  const layout = pages.master(pages.first).layout, page = layout.extra.find(({ name }) => name === 'style:page-layout-properties'), background = page && color(page.attributes['fo:background-color']);
-  const fill = page && page.attributes['draw:fill'] !== undefined && page.attributes['draw:fill'] !== 'none' && page.attributes['draw:fill'] !== 'solid' ? readFill(page.attributes, page, input('master')) : undefined;
   // The room between two paragraphs is that of both, not the larger one's.
   const addsSpacing = configuration.get('AddParaTableSpacing') !== false;
   const settings: Settings = defined<Settings>({
     defaultTabSize: length(child(content.default('paragraph'), 'style:paragraph-properties')?.attributes['style:tab-stop-distance']) ?? 35.45,
     evenAndOddHeaders: pages.hasLeft(sections) || undefined, mirrorMargins: pages.isMirrored() || undefined, gutterAtTop: configuration.get('GutterAtTop') === true || undefined,
     trackChanges: changes && changes.attributes['text:track-changes'] !== 'false' ? true : undefined, hidesChanges: readView(file).get('ShowRedlineChanges') === false || undefined, zoom: zoomOf(readView(file).get('ZoomFactor')),
-    hyphenation, footnotes: noteProps(notes, 'footnote'), endnotes: noteProps(notes, 'endnote'), showBackground: background || fill ? true : undefined,
+    hyphenation, footnotes: noteProps(notes, 'footnote'), endnotes: noteProps(notes, 'endnote'), showBackground: ground ? true : undefined,
     shrinkSpaces: configuration.get('JustifyLinesWithShrinking') === true, textRules: 'writer',
     olderSpacing: olderSpacing(configuration), plainEastAsianLines: configuration.get('MsWordCompGridMetrics') === true ? 'inGrid' : true, // files that were a docx once have it
     variables: Object.keys(variables).length ? variables : undefined, compatibility: { compatibilityMode: '15', ...(addsSpacing && { doNotUseHTMLParagraphAutoSpacing: true }), ...(isSolid(configuration, file.isFlat) && { noLeading: true }) },
@@ -98,7 +98,7 @@ export function readFile(file: OdfFile, options: ReadOptions = {}): WordDocument
   if (left.length) warn({ message: `Page styles that no page has are left out: ${left.join(', ')}`, where: 'styles.xml' });
   return filled({
     kind: 'word', body: closeComments({ blocks }), section: complete.get(last)!, headers: Object.fromEntries(Object.entries(pages.headers).filter(([id]) => used.has(id))), styles, defaults: runsLeft ? { ...defaults, paragraph: { ...defaults.paragraph, rtl: true } } : defaults, ...lists.result(), comments, settings, theme, media: media.media, properties,
-    ...(fonts && { fonts }), ...(background && !('auto' in background) && { background }), ...(fill && { backgroundFill: fill }), ...(kept && { kept }),
+    ...(fonts && { fonts }), ...(ground && (ground.fill.type === 'solid' ? { background: ground.fill.color } : { backgroundFill: ground.fill })), ...(kept && { kept }),
   }, shared.empty);
 }
 

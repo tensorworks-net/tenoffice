@@ -54,8 +54,14 @@ function toPlanes(data: Uint8Array | Uint8ClampedArray, width: number, height: n
   for (let y = 0, to = 0; y < unit; y++) {
     const row = Math.min(height - 1, top + y) * width;
     for (let x = 0; x < unit; x++, to++) {
-      const at = (row + Math.min(width - 1, left + x)) * 4, alpha = data[at + 3]! / 255, paper = 255 * (1 - alpha);
-      const r = data[at]! * alpha + paper, g = data[at + 1]! * alpha + paper, b = data[at + 2]! * alpha + paper;
+      const at = (row + (left + x < width ? left + x : width - 1)) * 4, alpha = data[at + 3]!;
+      let r = data[at]!, g = data[at + 1]!, b = data[at + 2]!;
+      if (alpha !== 255) {
+        const part = alpha / 255, paper = 255 - alpha;
+        r = r * part + paper;
+        g = g * part + paper;
+        b = b * part + paper;
+      }
       light[to] = 0.299 * r + 0.587 * g + 0.114 * b - 128;
       blue[to] = -0.168736 * r - 0.331264 * g + 0.5 * b;
       red[to] = 0.5 * r - 0.418688 * g - 0.081312 * b;
@@ -77,19 +83,19 @@ function halve(plane: Float64Array, step: number, block: Float64Array): void {
 const STEPS = [1, 1.387039845, 1.306562965, 1.175875602, 1, 0.785694958, 0.5411961, 0.275899379];
 
 function transform(block: Float64Array, start: number, step: number): void {
-  const at = (i: number): number => start + i * step;
-  const s07 = block[at(0)]! + block[at(7)]!, d07 = block[at(0)]! - block[at(7)]!, s16 = block[at(1)]! + block[at(6)]!, d16 = block[at(1)]! - block[at(6)]!;
-  const s25 = block[at(2)]! + block[at(5)]!, d25 = block[at(2)]! - block[at(5)]!, s34 = block[at(3)]! + block[at(4)]!, d34 = block[at(3)]! - block[at(4)]!;
+  const i1 = start + step, i2 = i1 + step, i3 = i2 + step, i4 = i3 + step, i5 = i4 + step, i6 = i5 + step, i7 = i6 + step;
+  const s07 = block[start]! + block[i7]!, d07 = block[start]! - block[i7]!, s16 = block[i1]! + block[i6]!, d16 = block[i1]! - block[i6]!;
+  const s25 = block[i2]! + block[i5]!, d25 = block[i2]! - block[i5]!, s34 = block[i3]! + block[i4]!, d34 = block[i3]! - block[i4]!;
   const even = s07 + s34, evenRest = s07 - s34, odd = s16 + s25, turned = (s16 - s25 + evenRest) * 0.707106781;
-  block[at(0)] = even + odd;
-  block[at(4)] = even - odd;
-  block[at(2)] = evenRest + turned;
-  block[at(6)] = evenRest - turned;
+  block[start] = even + odd;
+  block[i4] = even - odd;
+  block[i2] = evenRest + turned;
+  block[i6] = evenRest - turned;
   const a = d34 + d25, b = d25 + d16, c = d16 + d07, z5 = (a - c) * 0.382683433, z2 = 0.5411961 * a + z5, z4 = 1.306562965 * c + z5, z3 = b * 0.707106781;
-  block[at(5)] = d07 - z3 + z2;
-  block[at(3)] = d07 - z3 - z2;
-  block[at(1)] = d07 + z3 + z4;
-  block[at(7)] = d07 + z3 - z4;
+  block[i5] = d07 - z3 + z2;
+  block[i3] = d07 - z3 - z2;
+  block[i1] = d07 + z3 + z4;
+  block[i7] = d07 + z3 - z4;
 }
 
 // Gives its average, for the next one of its kind is written as the difference from that.
@@ -100,8 +106,9 @@ function writeBlock(block: Float64Array, divisors: Float64Array, before: number,
   out.value(ofAverage, 0, average - before);
   let zeros = 0;
   for (let i = 1; i < 64; i++) {
-    const at = ZIGZAG[i]!, value = Math.round(block[at]! * divisors[at]!);
-    if (!value) { zeros++; continue; }
+    const at = ZIGZAG[i]!, exact = block[at]! * divisors[at]!;
+    if (exact < 0.5 && exact >= -0.5) { zeros++; continue; } // most of them
+    const value = Math.round(exact);
     for (; zeros > 15; zeros -= 16) out.code(ofRest, 0xf0);
     out.value(ofRest, zeros, value);
     zeros = 0;

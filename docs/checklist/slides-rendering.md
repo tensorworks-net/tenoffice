@@ -68,13 +68,18 @@ of them (`read(data, { first: 1 })`) in 1.2 s. Nothing in them stands out; next 
 
 ## The show (`show/`)
 
-`./dev node test/show.browser.ts` plays a deck that has everything in Chromium, and any others with the frames counted. On a server
-without a graphics card nine of ten animated decks came to 48 to 60 frames a second (of three of them the first three slides),
-also texts of 100 and 200 letters with shadows and reflections, each letter flying in by itself. Half of the frames of a deck are
-made and painted in 2 to 6 ms, one in a hundred takes 20 to 80 ms.
+`./dev node test/show.browser.ts` plays a deck that has everything in Chromium, and any others with the frames counted and the clicks
+timed. Ten decks with transitions, on a busy server without a graphics card, 3 s after each slide or step before the next click: 56 to
+60 frames a second in the nine that move. The longest wait for a frame was 22 to 30 ms in five of them, 41, 56 and 60 ms in
+three (on one or two slides of each), and 130 ms in `transition_no_orientation.pptx`. But for that one, every click was answered within
+66 ms, the first ones too.
 
-- [ ] Transitions without a halt at their beginning: the first frame, for which a canvas paints both slides anew, takes 110 to 140 ms
-  in the tenth deck (`BetterSlideTransitions.pptx`), and a transition of half a second has 33 frames a second because of that
+- [x] Transitions without a halt at their beginning: what the next click needs is painted before (`rehearse`), a slide at rest is one picture before, during
+  and after a transition, and the clock of a click runs from its first frame
+- [ ] From a slide that still moves to the next one, by a click or by itself: nothing is prepared then, for that would halt the movement. Where
+  pictures are costly this takes long: 160 to 370 ms in `transition_no_orientation.pptx`, whose titles have blurred reflections. Its slides never
+  come to rest: they move for 25 to 28 seconds and are to go on after 15
+- [x] Large soft glows and shadows are blurred on a small canvas and drawn large, which is not seen
 - [x] Forth and back through steps and slides, first, last, by number, the one seen before; hidden slides are passed over but can be gone to
 - [x] A click ends what still moves; a slide that takes no clicks (`advClick="0"`) still takes them for its animations
 - [x] Slides that go on by themselves, once their animations have played; loops, kiosks, a range of slides, a custom show and back from it
@@ -82,8 +87,7 @@ made and painted in 2 to 6 ms, one in a hundred takes 20 to 80 ms.
 - [x] Steps of shapes that are clicked themselves, again and again
 - [x] Black and white screens, pausing with films and sounds standing still
 - [x] Films in their pictures, with their beginning, end and volume, looping; sounds of transitions, of effects, and those that go on for some slides
-- [x] What the next click needs can be painted beforehand, out of sight (`rehearse`), as soon as nothing moves any more (`isSettled`); the clock of a click runs from
-  its first frame (`test/app/show.ts` does both)
+- [x] How an application does that is in `test/app/show.ts`: it rehearses as soon as nothing moves any more (`isSettled`)
 - [x] For whoever speaks: the present slide, what the next click brings, the notes, the time, how many slides and steps there are (`progressOf`), a spot of light to point with (`point`)
 - [x] A second window needs nothing but the state, which is plain data: `test/show.browser.ts` has two that follow each other, through steps, black screens and pointing
 - [~] Films in other formats than the browser knows (avi, wmv, asf) stay pictures. Links to programs, macros and other files are the application's to refuse

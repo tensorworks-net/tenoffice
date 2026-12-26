@@ -10,6 +10,8 @@ import type { PlaceIn } from './replica.ts';
 export interface Subject<D> {
   readonly document: D;
   commit(ops: Iterable<Op>): Made;         // all of them or, with an error, none
+  // `instead`: what others have gone on with has stayed, and these changes took back the rest, if there was any.
+  undo(steps: readonly (readonly ChangeRange[])[]): Made & { readonly instead?: readonly ChangeRange[] };
   toggle(changes: readonly ChangeRange[], off: boolean): Made;
   anchor(place: PlaceIn): unknown;         // a place, to be found again after changes
   place(anchor: unknown): PlaceIn | undefined;
@@ -37,6 +39,7 @@ export interface Step {
   readonly before: unknown;              // selections, kept
   after: unknown;
   readonly join?: string;
+  readonly instead?: readonly ChangeRange[]; // of one that is undone: to do it again is to switch these off
   time: number;
 }
 
@@ -114,15 +117,19 @@ export class Editing<D, S = unknown> {
   }
 
   #move(from: Step[], to: Step[], origin: 'undo' | 'redo'): void {
-    const off = origin === 'undo', before = this.document;
-    let step = from.pop();
-    while (step && this.#subject.inside?.history.areAll(step.changes, off)) step = from.pop(); // someone else has done that
-    if (!step) return;
-    const { ops } = this.#subject.toggle(step.changes, off);
-    step.time = -Infinity;
-    to.push(step);
-    this.#selection = restore(off ? step.before : step.after, this.#subject);
-    this.#tell(before, ops, origin);
+    const subject = this.#subject, before = this.document;
+    // Others may have done that already, or have deleted or overwritten it all, or gone on with it. Then there is nothing to be
+    // seen of it, and it is the turn of the one before.
+    for (let last; (last = from.pop()); ) {
+      const { instead, ...step } = last, isUndo = origin === 'undo';
+      if (subject.inside?.history.areAll(instead ?? step.changes, isUndo || instead !== undefined)) continue;
+      const made: ReturnType<Subject<D>['undo']> = isUndo ? subject.undo([step.changes]) : subject.toggle(instead ?? step.changes, instead !== undefined);
+      if (made.instead?.length === 0) continue;
+      to.push({ ...step, ...(made.instead && { instead: made.instead }), time: -Infinity });
+      if (!made.ops.length) continue;
+      this.#selection = restore(isUndo ? step.before : step.after, subject);
+      return this.#tell(before, made.ops, origin);
+    }
   }
 
   // What happens to the document in another way, while the selection stays where it is. With `changes` it is a step.

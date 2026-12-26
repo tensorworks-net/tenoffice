@@ -44,6 +44,7 @@ export const either = <P, R, W>(name: string, key: KeysOf<P, boolean>, yes: stri
 
 export interface Noise {
   readonly names: ReadonlySet<string>;     // never worth keeping
+  readonly hollow?: ReadonlySet<string>;   // children: not when there is nothing in them
   readonly usual: Readonly<Record<string, readonly string[]>>; // not when they say this: it is so without them, or a property has it
 }
 
@@ -59,10 +60,12 @@ export function readProps<P extends { readonly extra?: string }, R, W>(element: 
     if (known.has(name) || noise.names.has(name) || name.startsWith('xmlns') || entryOf(noise.usual, name)?.includes(entryOf(attributes, name)!)) continue;
     setEntry(rest ??= {}, name, entryOf(attributes, name)!);
   }
-  const children = [...elements(element)].filter(({ name }) => !known.has(name) && !noise.names.has(name));
+  const children = [...elements(element)].filter((inner) => !known.has(inner.name) && !noise.names.has(inner.name) && !(noise.hollow?.has(inner.name) && isHollow(inner)));
   if (rest || children.length) props.extra = serialize(xml(element.name, rest, children));
   return props;
 }
+
+export const isHollow = ({ attributes, children }: XmlElement): boolean => !children.length && !Object.keys(attributes).length;
 
 // An element with these properties, or nothing if they say nothing that it could say.
 export function writeProps<P extends { readonly extra?: string }, R, W>(name: string, props: P | undefined, codecs: Codecs<P, R, W>, context: W): XmlElement | undefined {

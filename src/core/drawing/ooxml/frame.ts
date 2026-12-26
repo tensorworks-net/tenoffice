@@ -185,6 +185,8 @@ function writeDiagramData(diagram: DiagramFrame, part: string, drawing: string |
 
 // ---- embedded objects ----
 
+const FOLLOWS: Readonly<Record<string, ObjectFrame['follows']>> = { full: 'scheme', textAndBackground: 'text' };
+
 function readObject(element: XmlElement, context: ReadContext): Omit<ObjectFrame, 'type' | 'id'> {
   const target = readTarget(attribute(element, 'r:id'), context);
   const picture = child(element, 'p:pic'), fill = child(picture, 'p:blipFill');
@@ -196,6 +198,7 @@ function readObject(element: XmlElement, context: ReadContext): Omit<ObjectFrame
     data: target.media,
     url: target.url,
     icon: bool(attribute(element, 'showAsIcon')) || undefined,
+    follows: entryOf(FOLLOWS, attribute(child(element, 'p:embed'), 'followColorScheme') ?? 'none'),
     image: fill ? readImageFill(fill, context) : legacyPicture(attribute(element, 'spid'), context).image,
     look: unlessEmpty(rest),
   });
@@ -220,7 +223,7 @@ function writeObject(object: ObjectFrame, context: WriteContext): XmlElement {
   const type = embedded !== undefined && /openxmlformats|ms-(excel|word|powerpoint)\..*macroEnabled/.test(context.package.type(embedded)) ? 'package' : 'oleObject';
   const id = relateMedia(object.data, context, type) ?? relateUrl(object.url, context, 'oleObject');
   return xml('p:oleObj', { name: object.label ?? '', showAsIcon: object.icon, 'r:id': id, imgW: toLength(frame.width), imgH: toLength(frame.height), progId: object.program },
-    object.url !== undefined && object.data === undefined ? xml('p:link', { updateAutomatic: 1 }) : xml('p:embed'),
+    object.url !== undefined && object.data === undefined ? xml('p:link', { updateAutomatic: 1 }) : xml('p:embed', { followColorScheme: Object.keys(FOLLOWS).find((key) => FOLLOWS[key] === object.follows) }),
     object.image && xml('p:pic', null,
       xml('p:nvPicPr', null, xml('p:cNvPr', { id: 0, name: '' }), xml('p:cNvPicPr'), xml('p:nvPr')),
       writeImageFill(object.image, 'p:blipFill', context),

@@ -13,7 +13,7 @@ import { linkOf } from '../fields/instruction.ts';
 import { formatNumber, resolveParagraph, resolveRun, styleSheet } from '../resolve/index.ts';
 import { tellLosses } from '../text/losses.ts';
 import { embedsIn, textsIn } from '../walk.ts';
-import { BlockWriter } from './write-blocks.ts';
+import { BlockWriter, TYPES } from './write-blocks.ts';
 import { InlineWriter } from './write-inline.ts';
 import { characterCss, inheritedCss, points, written, type Css } from './write-look.ts';
 import { PictureWriter } from './write-pictures.ts';
@@ -58,9 +58,12 @@ export class Page {
     this.#notes.push({ note, number });
     return html('sup', null, html('a', { href: `#${name}`, id: `${name}ref`, role: 'doc-noteref' }, note.mark || sign));
   }
+  #formatOf(type: Note['type']): string {
+    const { settings: { footnotes, endnotes } } = this.document;
+    return (type === 'footnote' ? footnotes : endnotes)?.format ?? (type === 'footnote' ? 'decimal' : 'lowerRoman');
+  }
   #nameOf({ type }: Note, number: number): { readonly name: string; readonly sign: string } {
-    const { settings } = this.document, format = (type === 'footnote' ? settings.footnotes : settings.endnotes)?.format ?? (type === 'footnote' ? 'decimal' : 'lowerRoman');
-    return { name: `${type}${number}`, sign: formatNumber(number, format) };
+    return { name: `${type}${number}`, sign: formatNumber(number, this.#formatOf(type)) };
   }
 
   // Those that were called since they were last asked for: a book has them at the end of each chapter.
@@ -74,9 +77,11 @@ export class Page {
     }
     this.#notes.length = 0;
     return (['footnote', 'endnote'] as const).flatMap((kind) => (items[kind].length ? [html('section', { class: `${kind}s`, role: 'doc-endnotes', 'aria-label': kind === 'footnote' ? 'Footnotes' : 'Endnotes' }, html('hr'),
-      html('ol', first[kind] > 1 ? { start: String(first[kind]) } : null, items[kind]))] : []));
+      html('ol', { type: usualType(this.#formatOf(kind)), start: first[kind] > 1 ? String(first[kind]) : undefined }, items[kind]))] : []));
   }
 }
+
+const usualType = (format: string): string | undefined => (format === 'decimal' ? undefined : entryOf(TYPES, format));
 
 // ---- pages and pieces ----
 

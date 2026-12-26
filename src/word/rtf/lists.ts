@@ -1,17 +1,16 @@
-// Lists: the table of definitions, the table of lists that are made from them, and the way it was before Word 97, when each
-// paragraph said all there was to say about its number.
+// Lists: the table of definitions, and the table of lists that are made from them.
 import { entryOf, setEntry } from '../../core/entries.ts';
 import { equal } from '../../core/equal.ts';
 import type { List, ListDefinition, ListLevel } from '../model.ts';
 import { characterOf } from './character.ts';
 import type { Mutable } from './codec.ts';
 import { paragraphOf } from './paragraph.ts';
-import { capture, type Destination, type Group } from './destination.ts';
+import { capture, type Destination } from './destination.ts';
 import type { Lookup, Reader } from './reader.ts';
-import { formatOfNumber, NOTE_FORMATS } from './values.ts';
+import { formatOfNumber } from './values.ts';
 
-const BULLET = 'bullet', ALIGN = ['start', 'center', 'end'] as const, FOLLOW = ['tab', 'space', 'nothing'] as const;
-const LEVELS = 9;
+export const BULLET = 'bullet', LEVELS = 9;
+const ALIGN = ['start', 'center', 'end'] as const, FOLLOW = ['tab', 'space', 'nothing'] as const;
 
 // ---- levels ----
 
@@ -59,7 +58,7 @@ function listLevel(reader: Reader, property: Lookup, done: (level: ListLevel) =>
 }
 
 // Bullets are single bytes, whatever the document's code page.
-const codepageOfLabel = (format: string | undefined): number | undefined => (format === BULLET ? 1252 : undefined);
+export const codepageOfLabel = (format: string | undefined): number | undefined => (format === BULLET ? 1252 : undefined);
 
 // A bullet from a font of symbols, whose letters have codes of their own.
 export const toSymbols = (text: string): string => text.replace(/[\x21-\xff]/g, (letter) => String.fromCharCode(0xf000 + letter.charCodeAt(0)));
@@ -113,7 +112,6 @@ export function overrideEntry(reader: Reader, property: Lookup): Destination {
       return true;
     },
     close() {
-      reader.listNumbers.add(number);
       reader.overrides.set(number, { list: id, overrides });
     },
   };
@@ -139,119 +137,6 @@ function override(reader: Reader, property: Lookup, index: number, overrides: Re
   };
 }
 
-// ---- before Word 97 ----
-
-// What {\*\pn says of the number of a paragraph.
-export interface OldNumber {
-  readonly level: number;                  // 1–9 in an outline, 10 for a plain numbered paragraph
-  readonly isBullet?: boolean;
-  readonly format: string;
-  readonly before: string;
-  readonly after: string;
-  readonly start: number;
-  readonly align?: 'center' | 'end';
-  readonly includes?: boolean;             // the numbers of the levels above
-  readonly restarts?: boolean;             // only the section does
-  readonly character: Group['character'];
-}
-const OLD_FORMATS: Readonly<Record<string, string>> = {
-  pncard: 'cardinalText', pndec: 'decimal', pnucltr: 'upperLetter', pnucrm: 'upperRoman', pnlcltr: 'lowerLetter', pnlcrm: 'lowerRoman', pnord: 'ordinal', pnordt: 'ordinalText',
-  pnaiu: 'aiueoFullWidth', pnaiud: 'aiueo', pnaiueo: 'aiueoFullWidth', pnaiueod: 'aiueo', pniroha: 'irohaFullWidth', pnirohad: 'iroha', pnbidia: 'hebrew1', pnbidib: 'hebrew2',
-  ...Object.fromEntries(Object.entries(NOTE_FORMATS).filter(([ending]) => ending.length > 3).map(([ending, format]) => [`pn${ending}`, format])),
-};
-const OLD_LOOK = /^pn(f|fs|cf|b|i|caps|scaps|strike|ul\w*)$/; // of the number, under the names of the words for text
-const SIMPLE = 10, OUTLINE = 11;
-
-// `done` is told null for a paragraph that shows no number while its list goes on.
-export function oldNumber(reader: Reader, done: (number: OldNumber | null) => void, property: Lookup): Destination {
-  const number: Mutable<OldNumber> = { level: SIMPLE, format: '', before: '', after: '', start: 1, character: {} };
-  let isNone = false;
-  reader.setCharacter({});
-  return {
-    word(word, value) {
-      switch (word) {
-        case 'pnlvlblt': number.isBullet = true; number.format = BULLET; number.level = OUTLINE; break;
-        case 'pnlvlbody': number.level = SIMPLE; break;
-        case 'pnlvlcont': isNone = true; break;
-        case 'pnlvl': number.level = Math.min(LEVELS, Math.max(1, value ?? 1)); break;
-        case 'pntxtb': reader.enter(capture((text) => { number.before = text; }, () => codepageOfLabel(number.format))); break;
-        case 'pntxta': reader.enter(capture((text) => { number.after = text; }, () => codepageOfLabel(number.format))); break;
-        case 'pnstart': number.start = value ?? 1; break;
-        case 'pnqc': number.align = 'center'; break;
-        case 'pnqr': number.align = 'end'; break;
-        case 'pnprev': number.includes = true; break;
-        case 'pnrestart': number.restarts = true; break;
-        default: {
-          const look = OLD_LOOK.exec(word)?.[1];
-          if (look) return property(reader, look, value);
-          if (!entryOf(OLD_FORMATS, word)) return false;
-          number.format = entryOf(OLD_FORMATS, word)!;
-        }
-      }
-      return true;
-    },
-    // Some leave the kind of number out where the bullet is said as if it were what is after one.
-    close: (group) => done(isNone ? null : { ...number, format: number.format || (/[^\s\w().,:;\-]/.test(number.before + number.after) ? 'none' : 'decimal'), character: group.character }),
-  };
-}
-// Makes lists of them, as the paragraphs come: the same number in a row is the same list.
-export class OldLists {
-  readonly #reader: Reader;
-  readonly #bullets = new Map<string, string>();
-  #last: { readonly key: string; readonly id: string } | undefined;
-  #outline: { readonly id: string; readonly levels: ListLevel[] } | undefined;
-  #count = 0;
-
-  constructor(reader: Reader) {
-    this.#reader = reader;
-  }
-
-  // The list of the next paragraph, which may have none.
-  list(number: OldNumber | null | undefined): { readonly id: string; readonly level: number } | undefined {
-    if (!number) {
-      if (number === undefined) this.#last = undefined;
-      return undefined;
-    }
-    if (number.level <= LEVELS) return this.#outlined(number);
-    const { start: _, restarts: _1, ...rest } = number, key = JSON.stringify(rest);
-    if (number.isBullet) {
-      let id = this.#bullets.get(key);
-      if (id === undefined) this.#bullets.set(key, (id = this.#add([this.#level(number, 0)], 'hybrid')));
-      return { id, level: 0 };
-    }
-    if (this.#last?.key !== key) this.#last = { key, id: this.#add([this.#level(number, 0)], 'single') };
-    return { id: this.#last.id, level: 0 };
-  }
-
-  #outlined(number: OldNumber): { readonly id: string; readonly level: number } {
-    const index = number.level - 1;
-    if (!this.#outline) {
-      const levels: ListLevel[] = [];
-      this.#outline = { id: this.#add(levels, 'multi'), levels };
-    }
-    const { levels, id } = this.#outline;
-    while (levels.length <= index) levels.push({ format: 'decimal', text: `%${levels.length + 1}.` });
-    levels[index] = this.#level(number, index);
-    return { id, level: index };
-  }
-
-  #level({ format, before, after, start, align, includes, character }: OldNumber, index: number): ListLevel {
-    const above = includes ? Array.from({ length: index }, (_, i) => `%${i + 1}.`).join('') : '';
-    const props = characterOf(character, this.#reader), isBullet = format === BULLET, isSymbol = character.fonts?.latin !== undefined && this.#reader.symbolFontOf(character.fonts.latin) !== undefined;
-    return {
-      format, text: isBullet ? (isSymbol ? toSymbols(before) : before) || '•' : `${before}${above}%${index + 1}${after}`, ...(!isBullet && { start }), ...(align && { align }),
-      ...(Object.keys(props).length && { character: props }),
-    };
-  }
-
-  #add(levels: ListLevel[], type: ListDefinition['type']): string {
-    const { listDefinitions, lists } = this.#reader, id = `pn${++this.#count}`;
-    setEntry(listDefinitions, id, { ...(type && { type }), levels });
-    setEntry(lists, id, { definition: id });
-    return id;
-  }
-}
-
 // ---- what comes of the tables ----
 
 export function buildLists(reader: Reader): void {
@@ -263,7 +148,6 @@ export function buildLists(reader: Reader): void {
   for (const [number, { list, overrides: own }] of overrides) {
     const definition = ids.get(list);
     if (definition !== undefined) setEntry(lists, String(number), { definition, ...(Object.keys(own).length && { overrides: own }) } satisfies List);
-    else reader.listNumbers.delete(number); // of a definition that is not there
   }
 }
 

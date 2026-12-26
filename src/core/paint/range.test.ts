@@ -16,4 +16,6 @@ test('pages behind the last one that is wanted are not made', () => {
   const pages = function* () { while (made < 100) yield ++made; };
   expect([...pagesInRange(pages(), '2, 4')]).toEqual([2, 4]);
   expect(made).toBe(4);
+  expect(() => [...pagesInRange([1, 2], '3-')]).toThrow('There are no pages 3-');
+  expect([...pagesInRange([])]).toEqual([]);
 });

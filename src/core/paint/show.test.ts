@@ -1,6 +1,6 @@
 import { createCanvas } from '@napi-rs/canvas';
-import { expect, test } from 'vitest';
-import { type Page, solid } from './scene.ts';
+import { expect, test, vi } from 'vitest';
+import { type Item, type Page, rectPath, solid, translation } from './scene.ts';
 import { showPage } from './show.ts';
 
 const canvasOf = (): { canvas: HTMLCanvasElement; calls: string[] } => {
@@ -44,4 +44,27 @@ test('thin lines are full pixels in a page to work on, and pale in a small one, 
   };
   expect(await inkAt(1)).toBeGreaterThan(0.9);
   expect(await inkAt(0.4)).toBeLessThan(0.1);
+});
+
+test('what is drawn in haste, beside its place by a part of a pixel, is put right when nothing follows', async () => {
+  vi.useFakeTimers();
+  vi.stubGlobal('OffscreenCanvas', function (width: number, height: number) { return createCanvas(width, height); });
+  try {
+    const many = Array.from({ length: 300 }, (_, i): Item => ({ type: 'group', items: [{ type: 'path', path: rectPath({ x: i % 40, y: i % 37, width: 9, height: 9 }), fill: solid([i % 256, 0, 0, 1]) }] }));
+    const at = (x: number): Page => page(60, 60, many.map((item) => ({ ...item, transform: translation(x, 0) }) as Item)), canvas = createCanvas(1, 1) as unknown as HTMLCanvasElement, options = { scale: 1, density: 1 };
+    const pixels = (shown: HTMLCanvasElement): number[] => [...shown.getContext('2d')!.getImageData(0, 0, 60, 60).data];
+    const fresh = async (x: number): Promise<number[]> => { const other = createCanvas(1, 1) as unknown as HTMLCanvasElement; await showPage(other, at(x), options); return pixels(other); };
+    const now = vi.spyOn(performance, 'now');
+    let time = 0;
+    now.mockImplementation(() => (time += 10));  // so slow a computer
+    for (const x of [0, 1, 2, 5, 9.5]) await showPage(canvas, at(x), options);
+    const hasty = pixels(canvas);
+    await vi.advanceTimersByTimeAsync(1000);
+    const [exact, rested, wanted] = [await fresh(9.5), pixels(canvas), await fresh(10)], far = (one: number[], other: number[]): number => Math.max(...one.map((value, i) => Math.abs(value - other[i]!)));
+    expect([far(hasty, wanted) < 4, far(rested, exact) < 4, far(hasty, exact) < 4]).toEqual([true, true, false]);
+  } finally {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  }
 });

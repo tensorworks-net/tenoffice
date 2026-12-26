@@ -8,7 +8,7 @@ import type { PaintEnvironment } from './environment.ts';
 import { fillPaint } from './fill.ts';
 
 // Dash, gap, dash, gap…, as multiples of the line's width.
-const DASHES: Readonly<Record<string, readonly number[]>> = {
+export const DASHES: Readonly<Record<string, readonly number[]>> = {
   dot: [1, 3], dash: [4, 3], lgDash: [8, 3], dashDot: [4, 3, 1, 3], lgDashDot: [8, 3, 1, 3], lgDashDotDot: [8, 3, 1, 3, 1, 3],
   sysDash: [3, 1], sysDot: [1, 1], sysDashDot: [3, 1, 1, 1], sysDashDotDot: [3, 1, 1, 1, 1, 1],
 };

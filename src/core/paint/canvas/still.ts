@@ -28,43 +28,58 @@ const MOST = 3;                            // so many canvases as large as the p
 const ROOM = 2;                            // and so much larger one may be, or what is moved into the page would not be on it
 
 export function paintAfter(painter: Painter, given: Scene, before: Shown | undefined, paint: Paint, slow = SLOW): Shown {
-  const begin = performance.now(), scene = before ? asBefore(given, before.scene) : given, inside = new Map<number, Shown>();
+  const scene = before ? asBefore(given, before.scene) : given, inside = new Map<number, Shown>();
   const isAgain = before?.isRough === true && scene.length === before.scene.length && scene.every((item, i) => item === before.scene[i]);
-  const isSlow = before !== undefined && (isAgain || before.took > slow);
-  let still = isAgain ? [] : before?.still ?? [], parts = partsOf(scene, still), isRough = false;
+  const old = before?.still ?? [];
+  let parts = partsOf(scene, old), isRough = false, took = 0;
+  const isSlow = before !== undefined && (before.took > slow || parts.filter(({ piece }) => piece).length < old.length);
   if (isSlow) {
     const there = new Set(before.scene), shiftAt = (i: number): Shift | undefined => (mayStand(scene[i]!, painter.images) ? there.has(scene[i]!) ? HERE : shiftOf(scene[i]!, before.scene[i]) : undefined);
-    const drawn = parts.flatMap(({ from, items, piece }) => (piece ? [] : items.map((_, i) => from + i)));
-    if (drawn.filter(shiftAt).length * 2 > drawn.length) parts = partsOf(scene, still = stillIn(scene, shiftAt, still));
+    const drawn = parts.flatMap(({ from, items, piece }) => (piece ? [] : items.map((item, i) => ({ size: sizeOf(item), stays: shiftAt(from + i) }))));
+    // Most of it, by their number or by what there is to draw.
+    if ([1, 0].some((least) => sum(drawn.map(({ size, stays }) => (stays ? 1 : -1) * (least || size))) > 0)) parts = partsOf(scene, stillIn(scene, shiftAt, parts, old));
   }
+  if (isAgain) parts = parts.map((part) => (part.piece && part.by && !isWhole(offset(painter, part.by)) ? { from: part.from, items: part.items, piece: pieceOf(part.items) } : part));
   for (const { from, items, piece, by = HERE } of parts) {
     if (piece) {
       const layer = layerOf(painter, { of: piece.items, as: 'still', shown: piece.items, area: piece.area, room: ROOM }, (inner) => { paint(inner, piece.items); }), isHere = !by[0] && !by[1];
       if (layer ? isHere || layer.isWhole : isHere) {
-        const [a, b, c, d] = matrixOf(painter.context), x = a * by[0] + c * by[1], y = b * by[0] + d * by[1];
-        isRough ||= Math.max(Math.abs(x - Math.round(x)), Math.abs(y - Math.round(y))) > EXACT;
-        if (layer) composite(painter.context, { ...layer, x: layer.x + Math.round(x), y: layer.y + Math.round(y) });
+        const at = offset(painter, by), [x, y] = at.map(Math.round);
+        isRough ||= !isWhole(at);
+        if (layer) composite(painter.context, { ...layer, x: layer.x + x!, y: layer.y + y! });
         continue;
       }
     }
+    const begin = performance.now();
     for (const [i, item] of items.entries()) {
-      const at = from + i, old = before?.scene[at], known = before?.inside.get(at);
-      if (!isGroup(item) || !isGroup(old) || !(known ?? (isSlow && item !== old)) || !equal(item.transform, old.transform)) paint(painter, [item]);
+      const at = from + i, was = before?.scene[at], known = before?.inside.get(at);
+      if (!isGroup(item) || !isGroup(was) || !(known ?? (isSlow && item !== was)) || !equal(item.transform, was.transform)) paint(painter, [item]);
       else {
         paint(painter, [item], (inner, items) => {
-          const shown = paintAfter(inner, items, known ?? { scene: old.items, still: [], inside: new Map(), took: 0, isRough: false }, paint, slow);
+          const shown = paintAfter(inner, items, known ?? { scene: was.items, still: [], inside: new Map(), took: 0, isRough: false }, paint, slow);
           inside.set(at, shown);
           isRough ||= shown.isRough;
         });
       }
     }
+    took += performance.now() - begin;
   }
-  return { scene, still, inside, took: performance.now() - begin, isRough };
+  return { scene, still: parts.flatMap(({ piece }) => piece ?? []), inside, took, isRough };
 }
 const HERE: Shift = [0, 0], EXACT = 0.01;  // pixels
+// In pixels of the canvas.
+function offset({ context }: Painter, [x, y]: Shift): Shift {
+  const [a, b, c, d] = matrixOf(context);
+  return [a * x + c * y, b * x + d * y];
+}
+const isWhole = (offset: Shift): boolean => offset.every((value) => Math.abs(value - Math.round(value)) <= EXACT);
+const pieceOf = (items: Scene): Piece => ({ items, area: sceneBounds(items) });
+const sum = (values: readonly number[]): number => values.reduce((all, value) => all + value, 0);
+// About how much there is to draw.
+const sizeOf = (item: Item): number => (isGroup(item) ? sum(item.items.map((inner) => (inner.type === 'path' ? inner.path.length / 5 : 1))) : 1);
 
 // What a group looks like besides its items. The rest says what is shown, not how.
-type Look = Exclude<keyof GroupItem, 'type' | 'items' | 'tag' | 'link' | 'field' | 'source'>;
+type Look = Exclude<keyof GroupItem, 'type' | 'items' | 'tag' | 'link' | 'field' | 'source' | 'isLasting'>;
 const LOOKS = Object.keys({ transform: 0, clip: 0, clipRule: 0, opacity: 0, effects: 0, blend: 0 } satisfies Record<Look, 0>) as Look[];
 const isGroup = (item: Item | undefined): item is GroupItem => item?.type === 'group';
 
@@ -108,17 +123,27 @@ function partsOf(scene: Scene, still: readonly Piece[]): Part[] {
   return parts;
 }
 
-// The largest pieces that stay as they are, or are moved as one. One that there was before is the same object, and so has its canvas.
-function stillIn(scene: Scene, shiftAt: (at: number) => Shift | undefined, before: readonly Piece[]): readonly Piece[] {
-  const runs: Item[][] = [];
+// The largest pieces that stay as they are, or are moved as one. Those that there are remain, for to draw them anew takes time, unless
+// longer ones would have much more on them.
+function stillIn(scene: Scene, shiftAt: (at: number) => Shift | undefined, parts: readonly Part[], before: readonly Piece[]): readonly Piece[] {
+  const all = largest(runsIn(scene, 0, shiftAt)), some = largest(parts.flatMap(({ from, items, piece }) => (piece ? [{ from, items, piece }] : runsIn(items, from, shiftAt))));
+  return (sizeOfAll(all) > MORE * sizeOfAll(some) ? all : some).map(({ items, piece }) => piece ?? before.find((known) => shiftOfAll(items, known.items)) ?? pieceOf(items));
+}
+const MORE = 1.1;
+
+type Run = Pick<Part, 'from' | 'items' | 'piece'>;
+// A background stays when all that is on it is moved.
+function runsIn(items: Scene, from: number, shiftAt: (at: number) => Shift | undefined): Run[] {
+  const runs: { from: number; items: Item[] }[] = [];
   let last: Shift | undefined;
-  for (const [i, item] of scene.entries()) {
-    const shift = shiftAt(i);
-    if (shift && last && isSame(shift, last)) runs.at(-1)!.push(item);
-    else if (shift) runs.push([item]);
+  for (const [i, item] of items.entries()) {
+    const shift = shiftAt(from + i);
+    if (shift && last && isSame(shift, last) && !(from + i === 1 && !isGroup(items[0]))) runs.at(-1)!.items.push(item);
+    else if (shift) runs.push({ from: from + i, items: [item] });
     last = shift;
   }
-  const size = (items: Scene): number => items.reduce((sum, item) => sum + (isGroup(item) ? item.items.length : 1), 0), sizes = new Map(runs.map((items) => [items, size(items)]));
-  const largest = new Set([...runs].sort((a, b) => sizes.get(b)! - sizes.get(a)!).slice(0, MOST));
-  return runs.filter((items) => largest.has(items)).map((items) => before.find((known) => shiftOfAll(items, known.items)) ?? { items, area: sceneBounds(items) });
+  return runs;
 }
+const sizeOfAll = (runs: readonly Run[]): number => sum(runs.flatMap(({ items }) => items.map(sizeOf)));
+const largest = (runs: readonly Run[]): readonly Run[] =>
+  runs.map((run) => ({ run, size: sizeOfAll([run]) })).sort((a, b) => b.size - a.size).slice(0, MOST).map(({ run }) => run).sort((a, b) => a.from - b.from);

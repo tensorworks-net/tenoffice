@@ -16,9 +16,9 @@ type Mutable<T> = { -readonly [K in keyof T]: T[K] };
 export function numberCode(text: string | undefined): string | undefined {
   if (!text) return undefined;
   const code = namedCode(
-    unquote(text.replace(/\\([0-9a-f]{4})/gi, (_, digits: string) => String.fromCharCode(Number.parseInt(digits, 16)))).trim(),
+    unquote(text.trim().replace(/\\([0-9a-f]{4})/gi, (_, digits: string) => String.fromCharCode(Number.parseInt(digits, 16)))),
   );
-  return /^(?:general|)$/i.test(code) ? undefined : code;
+  return /^\s*(?:general|)\s*$/i.test(code) ? undefined : code;
 }
 
 // ---- fonts ----
@@ -126,7 +126,8 @@ function readFormat(styled: Styled, hasBreaks: boolean): CellFormat {
 
 // A page says of every cell what is usual in the workbook that it becomes: its font, and the side on which such a value
 // stands anyway. The cell then has no font and no side of its own.
-const PLAIN: CellFont = { font: { latin: 'Calibri' }, size: 11, color: { rgb: '000000' }, bold: false, italic: false };
+export const USUAL_FONT: CellFont = { font: { latin: 'Calibri' }, size: 11, color: { rgb: '000000' } };
+const PLAIN: CellFont = { ...USUAL_FONT, bold: false, italic: false };
 const sideOf = (value: CellValue | undefined): 'left' | 'center' | 'right' | 'none' =>
   value === undefined ? 'none' : typeof value === 'number' ? 'right' : typeof value === 'string' || isRichText(value) ? 'left' : 'center';
 const plainer = Object.fromEntries(['left', 'center', 'right', 'none'].map((side) => [side, new WeakMap<CellFormat, CellFormat>()]));

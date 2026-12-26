@@ -56,6 +56,7 @@ export class DrawingPointer<D> {
   #over: Point | undefined;                // where it would go next
   #mode: Mode | undefined;
   #last: { readonly of: readonly unknown[]; readonly dragged: Dragged } | undefined;
+  #grips: { readonly document: D; readonly selection: DrawingSelection; readonly tolerance: number; readonly grips: Grips } | undefined; // for a thousand that are selected
   #begun: { readonly document: D; readonly selection: DrawingSelection; readonly made: unknown } | undefined; // what a drag begins with
   #places: { readonly document: D; readonly key: string; readonly found: readonly Place[] } | undefined; // while something is dragged
 
@@ -125,7 +126,12 @@ export class DrawingPointer<D> {
   }
 
   // What is to be drawn around the selected drawings.
-  grips(document: D, selection: DrawingSelection | undefined): Grips { return gripsOf(document, selection ?? NONE, this.#how(document)); }
+  grips(document: D, selection: DrawingSelection = NONE): Grips {
+    const how = this.#how(document), { tolerance, mode, matrix } = how;
+    if (mode || matrix) return gripsOf(document, selection, how); // which have more to say than is in the document
+    if (this.#grips?.document !== document || this.#grips.selection !== selection || this.#grips.tolerance !== tolerance) this.#grips = { document, selection, tolerance, grips: gripsOf(document, selection, how) };
+    return this.#grips.grips;
+  }
 
   // For CSS, wherever the pointer is. Undefined: over no drawing.
   cursor(document: D, selection: DrawingSelection | undefined, at: Point): string | undefined {
@@ -139,7 +145,7 @@ export class DrawingPointer<D> {
 
   // Undefined: what is there is a drawing, or nothing.
   gripAt(document: D, selection: DrawingSelection, at: Point): Grip | undefined {
-    const how = this.#how(document), found = gripAt(gripsOf(document, selection, how), at, how.tolerance);
+    const how = this.#how(document), found = gripAt(this.grips(document, selection), at, how.tolerance);
     if (found || !how.mode?.gripAt) return found;
     const [first] = selection.drawings.length === 1 ? placedIn(document, selection, how) : [];
     return first && how.mode.gripAt(first, into(how, first.path)(at), how);
@@ -169,7 +175,7 @@ export class DrawingPointer<D> {
     if (phase === 'drag') return { ops: [], selection: now };
     const { what, from, wasSelected } = taken;
     if (what.does === 'draw' && !what.tool.stays) this.#tool = undefined;
-    if (isMoved || what.does === 'draw') return drag(document, now, what, from, at, held, this.#how(document)).edit;
+    if (isMoved || what.does === 'draw') return drag(document, now, what, from, at, held, this.#dragging(document, now)).edit;
     return { ops: [], selection: what.does === 'move' && wasSelected ? this.#clickedAgain(document, now, at, adds) : now };
   }
 
@@ -241,9 +247,14 @@ export class DrawingPointer<D> {
     return phase === 'up' ? pinching(document, now, from, to, how).edit : { ops: [], selection: { ...now } };
   }
 
-  #begin<T>(document: D, selection: DrawingSelection, make: () => T): T {
-    if (this.#begun?.document !== document || this.#begun.selection !== selection) this.#begun = { document, selection, made: make() };
-    return this.#begun.made as T;
+  #dragging(document: D, selection: DrawingSelection): DragOptions<D> {
+    return {
+      ...this.#how(document),
+      begun: <T>(make: () => T): T => {
+        if (this.#begun?.document !== document || this.#begun.selection !== selection) this.#begun = { document, selection, made: make() };
+        return this.#begun.made as T;
+      },
+    };
   }
 
   // What it would come to if it were let go of now. Undefined: nothing is being dragged.
@@ -254,7 +265,7 @@ export class DrawingPointer<D> {
     const of = [document, selection, taken ?? pinched, points, this.#over];
     if (!this.#last || of.some((one, i) => one !== this.#last!.of[i])) {
       const dragged = pinched ? pinching(document, selection ?? NONE, pinched.from, pinched.to, this.#how(document)) : tool ? this.#drawn(document, selection ?? NONE, tool, [...points, ...(this.#over ? [this.#over] : [])])
-        : drag(document, selection ?? NONE, taken!.what, taken!.from, taken!.to, taken!.held, { ...this.#how(document), begun: (make) => this.#begin(document, selection ?? NONE, make) });
+        : drag(document, selection ?? NONE, taken!.what, taken!.from, taken!.to, taken!.held, this.#dragging(document, selection ?? NONE));
       this.#last = { of, dragged };
     }
     return this.#last.dragged;

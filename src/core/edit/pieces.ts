@@ -3,13 +3,13 @@
 // gets them. So whoever makes it makes several, between which others have their turn. All of them are one step to undo.
 //
 // How long something takes is estimated, and only from what is in it, or the same edit would not always be the same changes.
-import type { Change, ChangeOp, ChangeRange, Insertion } from './change.ts';
+import type { CarryOp, Change, ChangeOp, ChangeRange, Insertion } from './change.ts';
 import type { History } from './history.ts';
 import type { Id, IdRange } from './sequence.ts';
 
-// What a change may weigh. A cell is 1, and so many are taken in and passed on in about 20 ms (test/huge.speed.ts).
-export const PIECE = 2000;
-const LETTERS = 100, THINGS = 10, FORMATTED = 20; // that weigh as much as a cell; and how much it is to format some letters
+// What a change may weigh. A cell is 1, and so many are taken in and passed on in about 10 ms (test/huge.speed.ts).
+export const PIECE = 1000;
+const LETTERS = 100, THINGS = 10, FORMATTED = 20, CARRIED = 5; // that weigh as much as a cell; and how much it is to format some letters, or to carry what is in a row
 
 // The values in a value: every number, text, list and object.
 function thingsIn(value: unknown): number {
@@ -21,11 +21,14 @@ function thingsIn(value: unknown): number {
 const weightOfValue = (value: unknown): number => 1 + thingsIn(value) / THINGS;
 const weightOfItem = ({ insert }: Insertion): number => (typeof insert === 'string' ? 1 + insert.length / LETTERS : weightOfValue(insert));
 const weightOfRange = ([, , length]: IdRange): number => 1 + length / LETTERS;
+type Carried = CarryOp['carry'][number];
+const weightOfCarried = ([[, , rows]]: Carried): number => rows * CARRIED;
 const sum = <T>(items: readonly T[], weigh: (item: T) => number): number => items.reduce((sum, item) => sum + weigh(item), 0);
 
 // What it is to undo something is found by looking at what is undone: `undoingsOf`.
 export function weightOf(op: ChangeOp): number {
   if ('cells' in op) return op.cells.length;
+  if ('carry' in op) return sum(op.carry, weightOfCarried);
   if ('write' in op) return 1 + sum(op.write, weightOfItem);
   if ('insert' in op) return 1 + sum(op.insert, weightOfValue);
   if ('delete' in op) return 1 + sum(op.delete, weightOfRange);
@@ -39,6 +42,7 @@ export function weightOf(op: ChangeOp): number {
 export function* piecesOf(op: ChangeOp, [client, counter]: Id, most: number): Generator<ChangeOp> {
   if (weightOf(op) <= most) yield op;
   else if ('cells' in op) for (const cells of parts(op.cells, most, () => 1)) yield { ...op, cells };
+  else if ('carry' in op) for (const carry of parts(op.carry.flatMap((some) => fewerRows(some, most)), most, weightOfCarried)) yield { ...op, carry };
   else if ('delete' in op) for (const ranges of parts(op.delete, most, weightOfRange)) yield { ...op, delete: ranges };
   else if ('format' in op) {
     const pairs = Array.from({ length: op.format.length / 2 }, (_, i) => op.format.slice(2 * i, 2 * i + 2));
@@ -71,6 +75,13 @@ function* parts<T>(items: readonly T[], most: number, weigh: (item: T) => number
     weight += own;
   }
   if (part.length) yield part;
+}
+
+// Cells of many rows that are carried elsewhere.
+function fewerRows(some: Carried, weight: number): Carried[] {
+  const [rows, columns, toRows, toColumns] = some, most = Math.max(Math.floor(weight / CARRIED), 1);
+  const part = ([client, first, length]: IdRange, from: number): IdRange => [client, first + from, Math.min(most, length - from)];
+  return Array.from({ length: Math.ceil(rows[2] / most) }, (_, i) => [part(rows, i * most), columns, part(toRows, i * most), toColumns]);
 }
 
 // A very long text in one look. What are two halves of one letter stay together.

@@ -71,7 +71,8 @@ function litLine(space: Space, items: readonly Item[], matrix: Matrix): Item[] {
 }
 
 const GRAY: Rgba = [128, 128, 128, 1];
-const relative = ({ share, shine }: Lit, { share: usual }: Lit): Lit => ({ share: share / Math.max(0.05, usual), shine });
+// What an edge has more or less of than the face, whose own light is there already.
+const relative = ({ share, shine }: Lit, { share: usual, shine: there }: Lit): Lit => ({ share: share / Math.max(0.05, usual), shine: Math.max(0, (shine - there) / Math.max(0.05, 1 - there)) });
 
 const paintIn = (paint: Paint, lit: Lit): Paint => {
   if (paint.type === 'pattern') return paint;

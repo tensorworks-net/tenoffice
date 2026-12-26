@@ -10,6 +10,7 @@ import { readZip } from '../../core/package/zip.ts';
 import { writeCfb } from '../../core/package/cfb.ts';
 import { readShapes } from '../../core/ole/art/index.ts';
 import { findRecord, records } from '../../core/ole/records.ts';
+import type { CharacterProps } from '../../core/text/properties.ts';
 import { embedded, paragraph, richText, type RichText } from '../../core/text/text.ts';
 import { createPresentation } from '../create.ts';
 import { sheetOf, stylesOf } from '../resolve/index.ts';
@@ -19,6 +20,7 @@ import { read } from './read.ts';
 import { mergeText } from './merge.ts';
 import { T } from './names.ts';
 import { write } from './write.ts';
+import { characterFields, Fonts, type StyleLook } from './write-style.ts';
 
 const blank = createPresentation();
 const withSlide = (changes: Partial<Slide>, others: Partial<Presentation> = {}): Presentation => ({ ...blank, ...others, slides: [{ ...blank.slides[0]!, ...changes }] });
@@ -155,6 +157,20 @@ test('links lead to pages, slides and other places in the show', async () => {
   expect(text.text!.blocks[0]).toMatchObject({ content: [{ text: 'Second', props: { link: { anchor: '300' } } }] });
 });
 
+test('letters with a pattern or only an outline have the color of that in older versions', () => {
+  const look: StyleLook = { theme: Object.values(blank.themes)[0]!, colors: {}, fonts: new Fonts(), bullet: () => undefined };
+  const colorOf = (props: CharacterProps) => (Number(characterFields({ color: { rgb: '0000FF' }, ...props }, look)['color']) & 0xffffff).toString(16).padStart(6, '0'); // blue, green, red
+  expect(colorOf({ fill: { type: 'pattern', preset: 'pct50', foreground: { rgb: 'FF0000' }, background: { rgb: 'FFFFFF' } } })).toBe('0000ff');
+  expect(colorOf({ fill: { type: 'none' }, outline: { fill: { type: 'solid', color: { rgb: '00FF00' } } } })).toBe('00ff00');
+  expect(colorOf({ outline: { fill: { type: 'solid', color: { rgb: '00FF00' } } } })).toBe('ff0000');
+});
+
+test('a link in the color of its text stays so', async () => {
+  const props = { color: { rgb: 'FFFFFF' }, link: { url: 'https://example.org/', color: 'text' } } as const;
+  const [found] = await shapes(box('2', { text: richText([paragraph([{ text: 'there', props }, { text: ' or not', props: {} }])]) }));
+  expect(found).toMatchObject({ text: { blocks: [{ content: [{ text: 'there', props }, { text: ' or not' }] }] } });
+});
+
 test('notes, comments, transitions and what slides say about themselves', async () => {
   const slide: Partial<Slide> = {
     name: 'First', hidden: true, transition: { type: 'push', options: { dir: 'u' }, speed: 'slow', after: 2.5, onClick: false },
@@ -177,6 +193,17 @@ test('a picture of a kind that the format does not have is in the DrawingML, and
   expect(messages).toEqual(['Pictures of the type image/webp are left out for programs older than PowerPoint 2007']);
 });
 
+test('what StarOffice drew of an embedded object becomes a metafile that Office knows', async () => {
+  // A red box, 100 by 100 points.
+  const u8 = (...values: number[]): number[] => values, u16 = (value: number): number[] => [value & 255, value >> 8], u32 = (...values: number[]): number[] => values.flatMap((value) => [value & 255, (value >> 8) & 255, (value >> 16) & 255, value >>> 24]);
+  const block = (...parts: number[][]): number[] => [...u16(1), ...u32(parts.flat().length), ...parts.flat()], mapping = block(u16(8), u32(0, 0, 1, 1, 1, 1), u8(1));
+  const data = Uint8Array.from([...new TextEncoder().encode('VCLMTF'), ...block(u32(0), mapping, u32(100, 100, 2)), ...u16(133), ...block(u32(0xff0000), u8(1)), ...u16(103), ...block(u32(10, 20, 30, 40))]);
+  const object: ObjectFrame = { type: 'object', id: '2', frame, program: 'opendocument.text', data: 'inside', image: { type: 'image', media: 'drawn' } };
+  const inside = { type: 'application/vnd.oasis.opendocument.text', data: writeCfb({ entries: [['Contents', new Uint8Array(9)]] }) };
+  const { slides, media } = await back(withSlide({ shapes: [object] }, { media: { inside, drawn: { type: 'image/x-svm', data } } })), [found] = slides[0]!.shapes, id = found?.type === 'object' ? found.image?.media : undefined;
+  expect(media[id!]).toMatchObject({ type: 'image/x-emf' });
+});
+
 test('embedded documents keep their data, their program and what it calls them', async () => {
   const workbook = Uint8Array.from([0x50, 0x4b, 3, 4, 9, 8, 7]), equation = writeCfb({ entries: [['Equation Native', Uint8Array.from([1, 2, 3])]] });
   const media = {
@@ -185,10 +212,10 @@ test('embedded documents keep their data, their program and what it calls them',
   };
   const object = (id: string, more: Partial<ObjectFrame>): ObjectFrame => ({ type: 'object', id, name: `Object ${id}`, frame, image: { type: 'image', media: 'shown.png' }, ...more });
   const again = await back(withSlide({ shapes: [
-    object('2', { program: 'Excel.Sheet.12', label: 'Arkusz', data: 'sheet.xlsx', icon: true }), object('3', { program: 'Equation.3', data: 'formula.bin' }), object('4', { program: 'Some.Thing', label: 'Thing', data: 'formula.bin' }),
+    object('2', { program: 'Excel.Sheet.12', label: 'Arkusz', data: 'sheet.xlsx', icon: true, follows: 'scheme' }), object('3', { program: 'Equation.3', data: 'formula.bin' }), object('4', { program: 'Some.Thing', label: 'Thing', data: 'formula.bin' }),
   ] }, { media }));
-  const found = again.slides[0]!.shapes.flatMap((shape) => (shape.type === 'object' ? [[shape.program, shape.label, shape.icon, again.media[shape.data!]?.data]] : []));
-  expect(found).toEqual([['Excel.Sheet.12', 'Arkusz', true, workbook], ['Equation.3', 'Equation', undefined, equation], ['Some.Thing', 'Thing', undefined, equation]]);
+  const found = again.slides[0]!.shapes.flatMap((shape) => (shape.type === 'object' ? [[shape.program, shape.label, shape.icon, shape.follows, again.media[shape.data!]?.data]] : []));
+  expect(found).toEqual([['Excel.Sheet.12', 'Arkusz', true, 'scheme', workbook], ['Equation.3', 'Equation', undefined, undefined, equation], ['Some.Thing', 'Thing', undefined, undefined, equation]]);
 });
 
 test('an embedded chart keeps its data until somebody edits it, and is a chart of its own then', async () => {

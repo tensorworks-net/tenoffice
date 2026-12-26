@@ -113,7 +113,7 @@ export function writeBorders(
   };
   const lines = SIDES.map((side) => borders[side]);
   sided(`${prefix}:border`, lines.map((line) => line && formatBorder(line, rgb)));
-  sided(`${prefix}:padding`, lines.map((line) => (line && line.style !== 'none' ? toLength(line.space ?? 0) : line?.space === undefined ? undefined : toLength(line.space))));
+  sided(`${prefix}:padding`, lines.map((line) => line && toLength(line.space ?? 0)));
   sided('style:border-line-width', lines.map((line) => line && formatWidths(line)));
   if (children) {
     SIDES.forEach((side, i) => {

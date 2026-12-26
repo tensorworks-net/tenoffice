@@ -3,8 +3,8 @@
 import type { Color, ThemeColorName } from '../../core/color.ts';
 import { drawnFrom, drawnShapes } from '../../core/drawing/diagram-shapes.ts';
 import type { Drawing, DrawingTableStyle, ShapeLook, StyleReference, TableFrame } from '../../core/drawing/model.ts';
-import { cascadeCharacter } from '../../core/drawing/paint/paragraphs.ts';
-import { cellText } from '../../core/drawing/paint/table.ts';
+import { cascadeCharacter } from '../../core/drawing/list-style.ts';
+import { cellText } from '../../core/drawing/paint/cell-look.ts';
 import type { Theme, ThemeSlot } from '../../core/drawing/theme.ts';
 import { entryOf, setEntry } from '../../core/entries.ts';
 import type { CharacterProps } from '../../core/text/properties.ts';

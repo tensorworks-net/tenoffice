@@ -13,7 +13,7 @@ test('units', () => check({
 }));
 
 test('complex numbers', () => check({
-  'COMPLEX(3,4)': '3+4i', 'COMPLEX(0,1,"j")': 'j', 'COMPLEX(1,0)': '1', 'COMPLEX(1,1,"k")': '#VALUE!', 'IMABS("5+12i")': 13, 'IMREAL("6-9i")': 6, 'IMAGINARY("-j")': -1, 'IMARGUMENT("3+4i")': 0.9272952180016122, 'IMSUM("3+4i","5-3i")': '8+i',
+  'COMPLEX(3,4)': '3+4i', 'COMPLEX(0,1,"j")': 'j', 'COMPLEX(1,0)': '1', 'COMPLEX(1,1,"k")': '#VALUE!', 'IMABS("5+12i")': 13, 'IMREAL("6-9i")': 6, 'IMAGINARY("-j")': -1, 'IMSUM(" - 1,000 + 14 i ",0)': '-1000+14i', 'IMREAL("1.5e+2-i")': 150, 'IMAGINARY("1 -i")': -1, 'IMREAL("1 - i")': '#NUM!', 'IMREAL("1 1")': '#NUM!', 'IMREAL("1,1")': '#NUM!', 'IMREAL("")': '#NUM!', 'IMREAL("3I")': '#NUM!', 'IMREAL("1i2")': '#NUM!', 'IMARGUMENT("3+4i")': 0.9272952180016122, 'IMSUM("3+4i","5-3i")': '8+i',
   'IMSUB("13+4i","5+3i")': '8+i', 'IMPRODUCT("3+4i","5-3i")': '27+11i', 'IMDIV("-238+240i","10+24i")': '5+12i', 'IMCONJUGATE("3+4i")': '3-4i', 'IMABS("x")': '#NUM!', 'IMPOWER("2+3i",3)': '-46+9.00000000000001i', 'IMSQRT("-4")': '1.22464679914735E-16+2i', 'IMDIV("1","0")': '#NUM!',
   'IMTAN("5+12j")': '-4.10750577733132E-11+1.00000000006335j', 'IMCOT("0")': '#NUM!',
 }));

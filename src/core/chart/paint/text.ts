@@ -24,13 +24,20 @@ export const EMPTY: Label = { width: 0, height: 0, paint: () => [] };
 export const fontOf = (...layers: readonly (CharacterProps | undefined)[]): CharacterProps =>
   cascadeCharacter(layers.map((layer) => layer && asListStyle(layer)), 0);
 
-const styles = new WeakMap<Environment, WeakMap<CharacterProps, TextStyle>>();
+const styles = new WeakMap<Environment, { readonly of: WeakMap<CharacterProps, TextStyle>; readonly saying: Map<string, TextStyle> }>();
 
+// Fonts that say the same share a style, and with it all that is measured of it once: every entry of a legend and every
+// part of a sunburst has a font made for it.
 export function styleOf(font: CharacterProps, environment: Environment): TextStyle {
   let known = styles.get(environment);
-  if (!known) styles.set(environment, known = new WeakMap());
-  let style = known.get(font);
-  if (!style) known.set(font, style = textStyle(font, undefined, environment));
+  if (!known) styles.set(environment, known = { of: new WeakMap(), saying: new Map() });
+  let style = known.of.get(font);
+  if (!style) {
+    const said = JSON.stringify(font);
+    style = known.saying.get(said) ?? textStyle(font, undefined, environment);
+    known.saying.set(said, style);
+    known.of.set(font, style);
+  }
   return style;
 }
 

@@ -1,6 +1,7 @@
 // Draws the scenes of test/scenes.ts with each backend, for looking at: canvas, SVG in Chromium; PDF in Poppler, in MuPDF.
+// And, with canvas alone, what the galleries of core/drawing/edit/gallery offer.
 //
-//   ./dev long node tools/gallery.ts [scene…]     → ~/tenoffice/tmp/paint/gallery-<scene>.png
+//   ./dev long node tools/gallery.ts [scene or gallery…]     → ~/tenoffice/tmp/paint/gallery-<scene>.png
 import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -9,10 +10,13 @@ import { type Canvas, type Image, loadImage } from '@napi-rs/canvas';
 import { paintScene } from '../src/core/paint/canvas.ts';
 import { toPdf } from '../src/core/paint/pdf.ts';
 import { toSvg } from '../src/core/paint/svg.ts';
+import { imagesIn, loadImages } from '../src/core/paint/images.ts';
 import { sceneImages, SCENES } from '../test/scenes.ts';
 import { openBrowser } from './browser.ts';
 import { likeness } from './compare/pictures.ts';
-import { canvas, decodeImage, fonts, newCanvas, paintOptions } from './environment.ts';
+import { pagesOf } from './documents.ts';
+import { galleries } from './drawing/galleries.ts';
+import { canvas, decodeImage, fonts, fontsOf, newCanvas, paintOptions } from './environment.ts';
 
 const SCALE = 2;
 const out = join(homedir(), 'tenoffice/tmp/paint');
@@ -20,9 +24,21 @@ mkdirSync(out, { recursive: true });
 
 const images = await sceneImages({ decode: decodeImage });
 const chosen = process.argv.slice(2);
-const browser = await openBrowser();
-for (const [name, page] of Object.entries(SCENES)) {
+
+const { presentation, names } = await galleries(), own = fontsOf(presentation);
+for (const [i, page] of [...await pagesOf({ app: 'slides', format: 'pptx', document: presentation, warnings: [] }, { fonts: own })].entries()) {
+  const name = names[i]!;
   if (chosen.length && !chosen.includes(name)) continue;
+  const sheet = canvas(page.width * SCALE, page.height * SCALE);
+  sheet.context.scale(SCALE, SCALE);
+  paintScene(sheet.context, page.scene, { ...paintOptions, fonts: own, images: await loadImages(presentation.media, imagesIn(page.scene), { decode: decodeImage }) });
+  writeFileSync(join(out, `gallery-${name}.png`), sheet.canvas.toBuffer('image/png'));
+}
+
+const wanted = Object.entries(SCENES).filter(([name]) => !chosen.length || chosen.includes(name));
+if (!wanted.length) process.exit();
+const browser = await openBrowser();
+for (const [name, page] of wanted) {
   const width = page.width * SCALE, height = page.height * SCALE;
   const { canvas: ours, context } = canvas(width, height);
   context.scale(SCALE, SCALE);

@@ -1,5 +1,5 @@
-// Measures our charts against Office's own layout of the same charts: where Excel puts the plot area, titles, legends,
-// bars and labels, and how it divides axes.
+// Measures our charts against Office's own layout of the same charts: where Excel, and for a few PowerPoint (.pptx), puts
+// the plot area, titles, legends, bars and labels, and how it divides axes.
 //
 //   ./dev node tools/charts/office.ts [--most <points>] [--list <measure>]… [--sizes] [part of a name]…
 //
@@ -25,12 +25,13 @@ type Measured = Map<string, number>;       // points, or what axes say, by what 
 
 // ---- Excel's ----
 
-const INSET = 4;                           // what Excel says is counted from here
+const INSET = 4;                           // what Office says is counted from here, but for points in PowerPoint
 interface Box { readonly left: number; readonly top: number; readonly width: number; readonly height: number }
 interface ExcelAxis { readonly type: number; readonly group?: number; readonly minimumScale?: number; readonly maximumScale?: number; readonly majorUnit?: number; readonly tickLabelSpacing?: number; readonly min?: number; readonly max?: number; readonly unit?: number; readonly spacing?: number; readonly scaleType?: number; readonly title?: Box }
 interface ExcelPlot { readonly insideLeft: number; readonly insideTop: number; readonly insideWidth: number; readonly insideHeight: number }
 interface ExcelPoint extends Partial<Box> { readonly slice?: Readonly<Record<string, readonly [number | null, number | null]>>; readonly dataLabel?: Partial<Box> }
 interface ExcelLayout {
+  readonly app?: string;
   readonly size: readonly [number, number];
   readonly plotArea?: ExcelPlot;
   readonly title?: Box;
@@ -40,9 +41,9 @@ interface ExcelLayout {
 }
 interface Sweep { readonly sweep: string; readonly rows: readonly (ExcelPlot & { readonly size: number; readonly axes?: readonly ExcelAxis[] })[] }
 
-const middle = (into: Measured, name: string, { left, top, width, height }: Partial<Box>): void => {
+const middle = (into: Measured, name: string, { left, top, width, height }: Partial<Box>, inset = INSET): void => {
   if (left === undefined || top === undefined || width === undefined || height === undefined) return;
-  into.set(`${name} x`, left + width / 2 + INSET).set(`${name} y`, top + height / 2 + INSET);
+  into.set(`${name} x`, left + width / 2 + inset).set(`${name} y`, top + height / 2 + inset);
 };
 
 function plotOfExcel(into: Measured, { insideLeft, insideTop, insideWidth, insideHeight }: ExcelPlot, axes: readonly ExcelAxis[] = []): Measured {
@@ -55,8 +56,8 @@ function plotOfExcel(into: Measured, { insideLeft, insideTop, insideWidth, insid
   return into;
 }
 
-function excels({ plotArea, title, legend, axes, series }: ExcelLayout): Measured {
-  const into: Measured = new Map();
+function excels({ app, plotArea, title, legend, axes, series }: ExcelLayout): Measured {
+  const into: Measured = new Map(), inset = app === 'powerpoint' ? 0 : INSET;
   if (plotArea) plotOfExcel(into, plotArea, axes);
   if (title) middle(into, 'title', title);
   if (legend) {
@@ -67,10 +68,10 @@ function excels({ plotArea, title, legend, axes, series }: ExcelLayout): Measure
     const { slice, dataLabel, left, top, width, height } = point, name = `${s}.${p}`;
     const [x, y] = slice?.['5'] ?? [], [outerX, outerY] = slice?.['3'] ?? [];
     if (typeof x === 'number' && typeof y === 'number' && typeof outerX === 'number' && typeof outerY === 'number') {
-      into.set(`pie ${name} x`, x + INSET).set(`pie ${name} y`, y + INSET).set(`pie ${name} radius`, Math.hypot(outerX - x, outerY - y));
-    } else if (width === 0) middle(into, `mark ${name}`, point);
+      into.set(`pie ${name} x`, x + inset).set(`pie ${name} y`, y + inset).set(`pie ${name} radius`, Math.hypot(outerX - x, outerY - y));
+    } else if (width === 0) middle(into, `mark ${name}`, point, inset);
     else if (left !== undefined && top !== undefined && width !== undefined && height !== undefined && Math.abs(left) < 5000) {
-      into.set(`bar ${name} left`, left + INSET).set(`bar ${name} right`, left + width + INSET).set(`bar ${name} top`, top + INSET).set(`bar ${name} bottom`, top + height + INSET);
+      into.set(`bar ${name} left`, left + inset).set(`bar ${name} right`, left + width + inset).set(`bar ${name} top`, top + inset).set(`bar ${name} bottom`, top + height + inset);
     }
     if (dataLabel) middle(into, `label ${name}`, dataLabel);
   }));
@@ -142,24 +143,26 @@ const differences: Difference[] = [];
 const compare = (probe: string, theirs: Measured, our: Measured): void => {
   for (const [what, value] of theirs) { const own = our.get(what); if (own !== undefined) differences.push({ probe, what, theirs: value, ours: own }); }
 };
-for (const file of readdirSync(join(folder, 'excel-layout')).toSorted()) {
-  const probe = file.replace(/(\.sweep)?\.json$/, ''), [workbook] = [`${probe}-styled.xlsx`, `${probe}.xlsx`].map((name) => join(folder, 'probes', name)).filter(existsSync);
-  if (!workbook || (file.endsWith('.sweep.json') && !options.sizes) || (names.length && !names.some((name) => probe.includes(name)))) continue;
-  const [found] = chartsIn(workbook);
+const APPS = { 'excel-layout': 'xlsx', 'powerpoint-layout': 'pptx' };
+for (const [layouts, format] of Object.entries(APPS)) for (const file of readdirSync(join(folder, layouts)).toSorted()) {
+  const name = file.replace(/(\.sweep)?\.json$/, ''), probe = format === 'xlsx' ? name : `${name}.${format}`;
+  const [document] = [`${name}-styled.${format}`, `${name}.${format}`].map((one) => join(folder, 'probes', one)).filter(existsSync);
+  if (!document || (file.endsWith('.sweep.json') && !options.sizes) || (names.length && !names.some((part) => probe.includes(part)))) continue;
+  const [found] = chartsIn(document);
   if (!found) continue;
-  const environment = await chartEnvironment(found), [width, height] = readJson<ExcelLayout>(join(folder, 'excel-layout', `${probe}.json`)).size;
+  const environment = await chartEnvironment(found), [width, height] = readJson<ExcelLayout>(join(folder, layouts, `${name}.json`)).size;
   if (file.endsWith('.sweep.json')) {
-    const { sweep, rows } = readJson<Sweep>(join(folder, 'excel-layout', file)), isWidth = sweep.startsWith('width');
+    const { sweep, rows } = readJson<Sweep>(join(folder, layouts, file)), isWidth = sweep.startsWith('width');
     for (const row of rows) compare(`${probe}@${row.size}`, plotOfExcel(new Map(), row, row.axes), ours(found, isWidth ? row.size : width, isWidth ? height : row.size, environment));
   } else {
-    const layout = readJson<ExcelLayout>(join(folder, 'excel-layout', file));
+    const layout = readJson<ExcelLayout>(join(folder, layouts, file));
     compare(probe, excels(layout), ours(found, width, height, environment));
   }
 }
 
 const off = ({ ours, theirs, what }: Difference): number => (/(min|max|unit|every)$/.test(what) ? Math.abs(ours - theirs) / Math.max(Math.abs(theirs), Math.abs(ours), 1e-12) * 100 : Math.abs(ours - theirs));
 const kindOf = ({ what }: Difference): string => what.replace(/\d+\.\d+ |(?<=key )\d+ /, '');
-const line = (one: Difference): string => `${one.probe.padEnd(44)} ${one.what.padEnd(18)} Excel ${one.theirs.toFixed(2).padStart(9)}  ours ${one.ours.toFixed(2).padStart(9)}  ${(one.ours - one.theirs).toFixed(2).padStart(8)}`;
+const line = (one: Difference): string => `${one.probe.padEnd(44)} ${one.what.padEnd(18)} Office ${one.theirs.toFixed(2).padStart(9)}  ours ${one.ours.toFixed(2).padStart(9)}  ${(one.ours - one.theirs).toFixed(2).padStart(8)}`;
 for (const kind of (options.list ?? []).map((name) => name.replaceAll('_', ' '))) {
   console.log(`\n${kind}`);
   const seen = new Set<string>();

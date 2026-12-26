@@ -1,17 +1,16 @@
 // Sections → page styles. A run of sections that share their pages is one master page (§16.9), which the first paragraph
 // on it names; those among them with columns of their own are sections of the text. What sections do not say in Word they
 // have from the one before.
-import type { Color } from '../../core/color.ts';
 import { entryOf } from '../../core/entries.ts';
 import { equal } from '../../core/equal.ts';
 import { SIDES, writeBorders, type Side } from '../../core/odf/borders.ts';
-import { writeFill } from '../../core/odf/fills.ts';
+import { writeGround } from '../../core/odf/fills.ts';
 import { parseKept, restoreElement } from '../../core/odf/kept.ts';
-import { color, decodeName, encodeName, round, toLength } from '../../core/odf/values.ts';
+import { decodeName, defined, encodeName, round, toLength } from '../../core/odf/values.ts';
 import { child, elements, isElement, xml, type XmlElement } from '../../core/package/xml.ts';
 import type { BorderLine } from '../../core/text/properties.ts';
 import { isParagraph, PAGE_BREAK, type Block, type Paragraph, type RichText } from '../../core/text/text.ts';
-import type { HeaderRoom, PageVariants, SectionProps, WordDocument } from '../model.ts';
+import type { ControlStart, HeaderRoom, PageVariants, SectionProps, WordDocument } from '../model.ts';
 import { resolveParagraph } from '../resolve/index.ts';
 import { writeNumberFormat } from './numbers.ts';
 import type { OdtTarget } from './write-context.ts';
@@ -89,18 +88,49 @@ function pagesOf(document: WordDocument): Pages[] {
 const beginsPage = (document: WordDocument, block: Extract<Block, { type: 'paragraph' }>): boolean =>
   resolveParagraph(document, block.props).props.pageBreakBefore === true || (block.content.find(({ text }) => text !== undefined)?.text?.startsWith(PAGE_BREAK) ?? false);
 
+// Pages are written one after the other, so a control that goes over several begins anew in each. An index does not, for it
+// could not be told from another one: it ends where its first pages do.
+interface OpenControl { readonly start: ControlStart; begun: boolean; written: boolean }
+class Controls {
+  readonly #open: OpenControl[] = [];
+
+  within(blocks: readonly Block[]): readonly Block[] {
+    if (!this.#open.length && !blocks.some(({ type }) => type === 'controlStart')) return blocks;
+    const out: Block[] = [], end = (control: OpenControl | undefined): void => {
+      if (control && !control.written) return;
+      if (control && out.at(-1) === (control.start as Block)) out.pop(); // nothing of it is on these pages
+      else {
+        out.push(CONTROL_END);
+        if (control) control.begun = true;
+      }
+    };
+    for (const control of this.#open) {
+      control.written = !control.begun || control.start.kind !== 'gallery';
+      if (control.written) out.push(control.start as Block);
+    }
+    for (const block of blocks) {
+      if (block.type === 'controlStart') this.#open.push({ start: block as unknown as ControlStart, begun: false, written: true });
+      if (block.type === 'controlEnd') end(this.#open.pop());
+      else out.push(block);
+    }
+    for (const control of this.#open.toReversed()) end(control);
+    return out;
+  }
+}
+const CONTROL_END = { type: 'controlEnd', block: true } as unknown as Block;
+
 // ---- writing ----
 
 export interface WrittenPages { readonly body: readonly XmlElement[]; readonly masters: readonly XmlElement[] }
 
 export function writePages(document: WordDocument, target: OdtTarget, master: OdtTarget): WrittenPages {
-  const masters = new MasterWriter(document, master), all = pagesOf(document);
+  const masters = new MasterWriter(document, master), all = pagesOf(document), controls = new Controls();
   const body = all.flatMap(({ like, parts }, i) => {
     const { props } = like, columns = pageColumns(parts), name = masters.write({ ...like, props: { ...props, columns } as SectionProps }, usageOf(props.start)), number = props.pageNumbers?.start, room = roomOf(props);
     let first: FirstBlock | undefined = i || name !== 'Standard' || number !== undefined ? { attributes: { 'style:master-page-name': name }, paragraph: { 'style:page-number': number === undefined ? (i ? 'auto' : undefined) : String(number) } } : undefined;
     return parts.flatMap((part) => {
       const shell = shellOf(part.props), own = part.props.columns, inner = own?.widths?.[0]?.width ?? (own ? (roomOf(part.props) - (own.count - 1) * own.gap) / own.count : roomOf(part.props));
-      const elements = new TextWriter({ ...target, room: inner, section: part.props }).write(part.blocks, part.props.start === 'nextColumn' && part !== like && !first ? { paragraph: { 'fo:break-before': 'column' } } : first);
+      const elements = new TextWriter({ ...target, room: inner, section: part.props }).write(controls.within(part.blocks), part.props.start === 'nextColumn' && part !== like && !first ? { paragraph: { 'fo:break-before': 'column' } } : first);
       if (elements.length) first = undefined;
       const [start, end] = [round(part.props.marginLeft - props.marginLeft, 2), round(part.props.marginRight - props.marginRight, 2)];
       return shell || !equal(own, columns) || start || end ? [writeSection(part.props, shell, { start, end }, room, elements, target)] : elements;
@@ -151,13 +181,10 @@ class MasterWriter {
   readonly #target: OdtTarget;
   readonly #masters: Master[] = [];
   readonly #stories = new Map<string, XmlElement>(); // what is written: a thousand sections can have the same header
-  readonly #background: Color | undefined; // of the first pages in the file it was read from
 
   constructor(document: WordDocument, target: OdtTarget) {
     this.#document = document;
     this.#target = target;
-    const first = document.body.blocks.find((block) => isParagraph(block) && block.props.section) as Paragraph | undefined, { extra = '' } = (first?.props.section as SectionProps | undefined) ?? document.section;
-    this.#background = color(parseKept(extra).find(({ name }) => name === LAYOUT)?.attributes['fo:background-color']);
   }
 
   // The name of the page style that a section begins with. The first page may have to be a left or right one: if those after
@@ -229,10 +256,9 @@ class MasterWriter {
       if (line && thick) lines[side] = { ...line, space: padding };
     }
     if (Object.keys(lines).length) writeBorders(lines, attributes, out.rgb.bind(out), (element) => children.push(element));
-    // Pages may have different ones in OpenDocument, which holds as long as nobody changed that of the document.
-    const isKept = own !== undefined && equal(background, this.#background);
-    if (!isKept && background && !('auto' in background)) attributes['fo:background-color'] = `#${out.rgb(background).toLowerCase()}`;
-    if (!isKept && backgroundFill) writeFill(backgroundFill, attributes, out, children);
+    const ground = props.background ?? { fill: backgroundFill ?? (background && !('auto' in background) ? { type: 'solid', color: background } : { type: 'none' }) };
+    writeGround(ground.fill, attributes, out, children, { width, height });
+    if (ground.withinMargins) out.warn('Backgrounds of pages go to the edges of the paper, and no longer only to the margins');
     if (!own && !kept.length && !children.some((node) => node.name === 'style:footnote-sep')) children.push(FOOTNOTE_LINE);
     const properties = xml(LAYOUT, {
       ...attributes, 'fo:page-width': toLength(width), 'fo:page-height': toLength(height), 'style:print-orientation': landscape ? 'landscape' : 'portrait', 'style:num-format': writeNumberFormat(pageNumbers?.format), 'loext:margin-gutter': gutter ? toLength(gutter) : undefined,
@@ -241,9 +267,11 @@ class MasterWriter {
     const area = (kind: Kind, margin: number, distance: number, own: HeaderRoom | undefined): XmlElement => {
       const look = child(kept.find((element) => element.name === `style:${kind}-style`), AREA), room = Math.max(round(Math.abs(margin) - distance), 0), toText = kind === 'header' ? 'fo:margin-bottom' : 'fo:margin-top';
       if (!Object.keys(stories[kind]).length) return xml(`style:${kind}-style`);
-      if (own && look && equal(readRoom(kind, look.attributes), own)) return xml(`style:${kind}-style`, null, look); // as it was
+      const { fill, ...space } = own ?? {}, fillIn: Record<string, string | undefined> = {}, inside: XmlElement[] = [];
+      writeGround(fill, fillIn, out, inside);
+      if (own && look && equal(readRoom(kind, look.attributes), space)) return xml(`style:${kind}-style`, null, { ...look, attributes: { ...look.attributes, ...defined(fillIn) }, children: [...inside, ...look.children] }); // as it was
       return xml(`style:${kind}-style`, null, xml(AREA, { ...look?.attributes, ...(own ? { [own.exact ? 'svg:height' : 'fo:min-height']: toLength(own.least), [toText]: toLength(own.gap) } : margin < 0 ? { 'svg:height': toLength(room), [toText]: '0pt' }
-        : { 'fo:min-height': toLength(room), [toText]: toLength(Math.max(0, room - GAP)), 'style:dynamic-spacing': 'true' }) }, look?.children));
+        : { 'fo:min-height': toLength(room), [toText]: toLength(Math.max(0, room - GAP)), 'style:dynamic-spacing': 'true' }), ...fillIn }, inside, look?.children));
     };
     return xml('style:page-layout', { 'style:name': name, 'style:page-usage': usage ?? (settings.mirrorMargins ? 'mirrored' : undefined) }, properties, area('header', marginTop, headerDistance, headerRoom), area('footer', marginBottom, footerDistance, footerRoom));
   }

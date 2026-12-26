@@ -16,14 +16,19 @@ export interface PartText {
   readonly matrix: Matrix;                 // from the block to the chart
 }
 interface Noted extends Pick<PartText, 'said' | 'font' | 'block'> { readonly x: number; readonly y: number }
-const notes = new WeakMap<Item, Noted>();
+const notes = new WeakMap<Item, Noted>(), fonts = new WeakMap<RichText, CharacterProps>();
 
 // The label as it is painted there, remembered with the first of its items.
 export function painted(label: Label, x: number, y: number, said: string | RichText, font: CharacterProps): Scene {
   const items = label.paint(x, y);
   if (items[0]) notes.set(items[0], { said, font, x, y, ...(label.block && { block: label.block }) });
+  if (typeof said !== 'string') fonts.set(said, font);
   return items;
 }
+
+// What the letters of such a text looked like where it was painted last, if they say nothing themselves: for commands that know of no
+// layout. Undefined: nobody has seen it yet.
+export const fontOfText = (text: RichText): CharacterProps | undefined => fonts.get(text);
 
 // For an item that takes the place of another one.
 export function sameText<T extends Item>(item: T, before: Item): T {

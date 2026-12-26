@@ -183,7 +183,8 @@ const RAISED = { super: 0.3, sub: -0.25, normal: 0 } as const, SMALLEST = 1, DEF
 export function characterFields(props: CharacterProps, look: StyleLook): Fields {
   const { theme, fonts } = look, { font = {}, size = DEFAULT_SIZE, fill, effects, script = 'normal' } = props;
   const latin = fontName(font.latin ?? '+mn-lt', theme) ?? 'Arial', eastAsian = fontName(font.eastAsian, theme), symbol = fontName(font.symbol, theme);
-  const filled = fill?.type === 'solid' ? fill.color : fill?.type === 'gradient' ? fill.stops[0]?.color : undefined;
+  const outline = typeof props.outline === 'object' && props.outline.fill?.type === 'solid' ? props.outline.fill.color : undefined; // all that is seen of letters without a fill
+  const filled = fill?.type === 'solid' ? fill.color : fill?.type === 'gradient' ? fill.stops[0]?.color : fill?.type === 'pattern' ? fill.foreground : fill?.type === 'none' ? outline : undefined;
   return {
     bold: props.bold ? 1 : 0, italic: props.italic ? 1 : 0, underline: (props.underline ?? 'none') === 'none' ? 0 : 1, shadow: props.shadow || effects?.outerShadow ? 1 : 0, emboss: props.emboss ? 1 : 0,
     font: fonts.number(latin), ...(eastAsian && { eastAsianFont: fonts.number(eastAsian) }), ...(symbol && { symbolFont: fonts.number(symbol) }),

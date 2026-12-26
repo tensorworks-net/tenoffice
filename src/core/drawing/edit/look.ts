@@ -28,7 +28,7 @@ type Looking = Extract<Drawing, ShapeLook & { readonly type: 'shape' | 'picture'
 const hasLook = (drawing: Drawing): drawing is Looking => drawing.type === 'shape' || drawing.type === 'picture';
 
 // The selected shapes and pictures, those in selected groups too.
-function* lookingIn(drawings: readonly { readonly path: Path; readonly drawing: Drawing }[]): Generator<{ readonly path: Path; readonly drawing: Looking }> {
+export function* lookingIn(drawings: readonly { readonly path: Path; readonly drawing: Drawing }[]): Generator<{ readonly path: Path; readonly drawing: Looking }> {
   for (const { path, drawing } of drawings) {
     if (hasLook(drawing)) yield { path, drawing };
     else if (drawing.type === 'group') yield* lookingIn(drawing.children.map((child, i) => ({ path: [...path, 'children', i], drawing: child })));
@@ -67,7 +67,7 @@ export function setGeometry<D>(document: D, selection: DrawingSelection, geometr
 }
 
 // Nothing is written on lines from one shape to another.
-const takesText = (drawing: Drawing): drawing is Shape => drawing.type === 'shape' && !drawing.connector;
+export const takesText = (drawing: Drawing): drawing is Shape => drawing.type === 'shape' && !drawing.connector;
 
 // Insets, anchor, columns, direction, how the text is fitted: the box that text is in.
 export function setBody<D>(document: D, selection: DrawingSelection, change: Patch<TextBody>): Edit<DrawingSelection> {
@@ -100,7 +100,7 @@ export interface Format {
 const LOOK = ['fill', 'line', 'effects', 'style', 'scene3d'] as const;
 const BODY = ['anchor', 'anchorCenter', 'insetLeft', 'insetTop', 'insetRight', 'insetBottom'] as const;
 // These are about what is written, not about how it looks.
-const OF_CONTENT: ReadonlySet<string> = new Set(['link', 'language', 'languageEastAsian', 'languageComplex', 'noProof', 'level', 'extra']);
+const OF_CONTENT: ReadonlySet<string> = new Set(['link', 'hoverLink', 'language', 'languageEastAsian', 'languageComplex', 'noProof', 'level', 'extra']);
 
 const pick = <T extends object, K extends keyof T>(from: T, keys: readonly K[]): Pick<T, K> =>
   Object.fromEntries(keys.flatMap((key) => (from[key] === undefined ? [] : [[key, from[key]]]))) as Pick<T, K>;

@@ -13,10 +13,10 @@ const NAMESPACES = ['office', 'table', 'text', 'style', 'draw', 'form', 'script'
   + ' xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0" xmlns:svg="urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0" xmlns:number="urn:oasis:names:tc:opendocument:xmlns:datastyle:1.0"'
   + ' xmlns:calcext="urn:org:documentfoundation:names:experimental:calc:xmlns:calcext:1.0" xmlns:of="urn:oasis:names:tc:opendocument:xmlns:of:1.2" xmlns:xlink="http://www.w3.org/1999/xlink" xmlns:dc="http://purl.org/dc/elements/1.1/"';
 
-interface Parts { readonly table?: string; readonly after?: string; readonly before?: string; readonly styles?: string; readonly automatic?: string; readonly settings?: string }
+interface Parts { readonly table?: string; readonly after?: string; readonly before?: string; readonly styles?: string; readonly automatic?: string; readonly master?: string; readonly settings?: string }
 
-const flat = ({ table = '', after = '', before = '', styles = '', automatic = '', settings = '' }: Parts): Uint8Array => new TextEncoder().encode(
-  `<office:document ${NAMESPACES} office:version="1.3" office:mimetype="application/vnd.oasis.opendocument.spreadsheet">${settings}<office:styles>${styles}</office:styles><office:automatic-styles>${automatic}</office:automatic-styles>`
+const flat = ({ table = '', after = '', before = '', styles = '', automatic = '', master, settings = '' }: Parts): Uint8Array => new TextEncoder().encode(
+  `<office:document ${NAMESPACES} office:version="1.3" office:mimetype="application/vnd.oasis.opendocument.spreadsheet">${settings}<office:styles>${styles}</office:styles><office:automatic-styles>${automatic}</office:automatic-styles>${master ? `<office:master-styles>${master}</office:master-styles>` : ''}`
   + `<office:body><office:spreadsheet>${before}<table:table table:name="One">${table}</table:table>${after}</office:spreadsheet></office:body></office:document>`);
 
 const read = async (parts: Parts): Promise<Workbook> => fods.read!(flat(parts));
@@ -68,6 +68,14 @@ test('text with several looks in one cell', async () => {
   const value = richText([{ type: 'paragraph', props: {}, content: [{ text: 'plain ', props: {} }, { text: 'bold', props: { bold: true } }] }]);
   const { sheets: [sheet] } = await again(withGrid((grid) => grid.cell(0, 0, { value })));
   expect(cells(sheet)[0]![2].value).toMatchObject({ blocks: [{ content: [{ text: 'plain ' }, { text: 'bold', props: { bold: true } }] }] });
+});
+
+test('parts of a text have looks that cells do not have, and are links', async () => {
+  const looks = { spacing: 5, emphasis: 'dot', caps: 'small', underline: 'words', underlineColor: { rgb: 'FF0000' } } as const;
+  const value = richText([{ type: 'paragraph', props: {}, content: [{ text: 'look ', props: looks }, { text: 'here', props: { link: { url: 'https://a.example/' } } }, { text: ' or ', props: {} }, { text: 'there', props: { bold: true, link: { url: 'https://b.example/' } } }] }]);
+  const { sheets: [sheet] } = await again(withGrid((grid) => grid.cell(0, 0, { value })));
+  expect(cells(sheet)[0]![2].value).toEqual(value);
+  expect(sheet!.links).toEqual([{ range: 'A1', link: { url: 'https://a.example/' } }]);
 });
 
 test('repeated cells and rows are not written out nor read one by one', async () => {
@@ -173,6 +181,24 @@ test('the area of a header is written as it was, or so that its text is where it
   const page = { ...before!.page!, margins: { ...before!.page!.margins!, top: 100 } }, moved = { ...workbook, sheets: [{ ...before!, page }] };
   expect(await area(moved)).not.toHaveProperty('fo:background-color');
   expect((await again(moved)).sheets[0]!.page).toMatchObject({ margins: page.margins });
+});
+
+test('a control that is not to be printed', async () => {
+  const button = (id: string, more: string): string => `<form:button form:id="${id}" form:label="${id}" ${more}/>`, shape = (id: string): string => `<draw:control draw:control="${id}" svg:width="2cm" svg:height="1cm"/>`;
+  const { sheets: [sheet] } = await read({ table: `<office:forms><form:form>${button('a', '')}${button('b', 'form:printable="false"')}</form:form></office:forms><table:shapes>${shape('a')}${shape('b')}</table:shapes>` });
+  expect(sheet!.drawings!.map(({ printed }) => printed)).toEqual([undefined, false]);
+});
+
+test('empty headers take no room unless they are said to have some', async () => {
+  const topOf = async (area: string): Promise<number | undefined> => {
+    const { sheets: [sheet] } = await read({
+      table: '', automatic: `<style:page-layout style:name="p"><style:page-layout-properties fo:margin="50pt"/><style:header-style>${area}</style:header-style></style:page-layout>`,
+      master: '<style:master-page style:name="Default" style:page-layout-name="p"><style:header/></style:master-page>',
+    });
+    return sheet!.page!.margins!.top;
+  };
+  expect(await topOf('')).toBe(50);
+  expect(await topOf('<style:header-footer-properties fo:min-height="20pt"/>')).toBeCloseTo(70);
 });
 
 test('a sheet that is not to be printed', async () => {
@@ -305,6 +331,16 @@ test('what the format has no way to say is told', async () => {
   told.length = 0;
   await ods.write!(withGrid((grid) => grid.cell(0, 0, { value: 'a' }), { protection: { allowed: ['insertRows'] } }), { onWarning: ({ message }) => { told.push(message); } });
   expect(told).toEqual([]);
+});
+
+test('that a comment has colors of its own is said, for they are not kept', async () => {
+  const style = (name: string, look: string): string => `<style:style style:name="${name}" style:family="graphic"><style:graphic-properties ${look}/></style:style>`, note = (name: string): string => `<table:table-cell><office:annotation draw:style-name="${name}"><text:p>a</text:p></office:annotation></table:table-cell>`;
+  const said = async (look: string): Promise<number> => {
+    let count = 0;
+    await fods.read!(flat({ automatic: style('n', look), table: `<table:table-row>${note('n')}${note('n')}</table:table-row>` }), { onWarning: () => { count++; } });
+    return count;
+  };
+  expect([await said('draw:fill-color="#ffffe1"'), await said(''), await said('draw:fill="solid" draw:fill-color="#33cccc"'), await said('draw:fill="gradient"')]).toEqual([0, 0, 1, 1]);
 });
 
 test('comments, links, frozen panes', async () => {

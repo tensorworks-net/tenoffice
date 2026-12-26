@@ -79,6 +79,7 @@ export interface CharacterProps {
   readonly italicComplex?: boolean;
   readonly underline?: UnderlineStyle;
   readonly underlineColor?: Color;
+  readonly underlineLine?: Line;         // slides: what the line under it is drawn with. Its color loses to `underlineColor`
   readonly strike?: 'none' | 'single' | 'double';
   readonly color?: Color;
   readonly fill?: Fill;                  // slides and shapes: text filled like a shape, when it is more than a color
@@ -116,6 +117,7 @@ export interface CharacterProps {
   readonly languageComplex?: string;
   readonly noProof?: boolean;
   readonly link?: Hyperlink;
+  readonly hoverLink?: Hyperlink;        // slides: followed as soon as the pointer is on it in a show
   readonly inserted?: Revision;          // tracked changes
   readonly deleted?: Revision;
   readonly movedFrom?: Revision;

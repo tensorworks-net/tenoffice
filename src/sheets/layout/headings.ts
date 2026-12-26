@@ -10,7 +10,7 @@ import type { SheetEnvironment } from './environment.ts';
 import { frameOf, type Span } from './frame.ts';
 import type { SheetGeometry } from './geometry.ts';
 import { looksOf } from './look.ts';
-import { digitOf, lineSize, normalFont, PIXEL } from './sizes.ts';
+import { lineSize, normalFont, PIXEL } from './sizes.ts';
 
 export interface HeadingSizes {
   readonly width: number;                  // of the row numbers
@@ -20,7 +20,7 @@ export interface HeadingSizes {
 // As wide as the longest number down to a row, and as three digits at least: 26 pixels with Calibri 11.
 export function headingSizes(workbook: Workbook, fonts: Fonts, lastRow: number): HeadingSizes {
   const font = normalFont(workbook), digits = Math.max(3, String(lastRow + 1).length);
-  return { width: (digits * digitOf(fonts, font).pixels + 5) * PIXEL, height: lineSize(fonts, font).height };
+  return { width: (digits * looksOf(workbook, fonts).digit.pixels + 5) * PIXEL, height: lineSize(fonts, font).height };
 }
 
 export type HeadingState = 'plain' | 'active' | 'selected'; // `active`: has a selected cell. `selected`: all of it is

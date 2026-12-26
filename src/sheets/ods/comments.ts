@@ -1,6 +1,7 @@
 // Notes on cells, and comments that people answer. The file has a note for either; since version 26 LibreOffice adds to it who
 // said what in a thread. The text of the note then is all of it, for those who do not know threads.
 import { entryOf } from '../../core/entries.ts';
+import type { OdfInput } from '../../core/odf/context.ts';
 import { keptPart } from '../../core/odf/settings.ts';
 import { length, toLength } from '../../core/odf/values.ts';
 import { child, elements, textContent, xml, type XmlElement } from '../../core/package/xml.ts';
@@ -13,6 +14,12 @@ import type { CellWriter } from './write-cells.ts';
 
 const USUAL_NOTE = { font: { latin: 'Liberation Sans' }, size: 10 };
 const textOf = (text: string): RichText => ({ blocks: text.split('\n').flatMap((line) => richText(line).blocks) });
+
+// Whether its window has other colors than the yellow ones that programs give to all.
+export function hasOwnLook({ attributes }: XmlElement, { styles }: Pick<OdfInput, 'styles'>): boolean {
+  const { 'draw:fill': fill = 'solid', 'draw:fill-color': color = '' } = styles.attributes(styles.find('graphic', attributes['draw:style-name']), 'style:graphic-properties');
+  return fill !== 'solid' || !/^(#ffff[c-f].)?$/i.test(color);
+}
 
 export function readComments(element: XmlElement, at: { readonly row: number; readonly column: number }, texts: TextReader, places: Places, id: string): CellComment[] {
   const { attributes } = element, cell = cellName(at.row, at.column), thread = child(element, 'loext:threaded-comment');

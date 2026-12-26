@@ -2,6 +2,7 @@
 // is. `outcome` knows nothing of how a replica works. It goes through all changes from the first to the last, letter by
 // letter and without anything to make it quick, and must come to the same as every replica did in whatever order.
 import { applyAll, type Op, type Path } from '../document/op.ts';
+import { equal } from '../equal.ts';
 import { toDelta, type DeltaItem } from '../text/delta.ts';
 import { embeds, isRichText, paragraph, richText, run, textLength, type RichText } from '../text/text.ts';
 import { bornId, elementId, isPlainObject, opLength, propertyId, type Change, type ObjectId, type Version } from './change.ts';
@@ -243,10 +244,14 @@ interface Deed {
 }
 interface Value { readonly id: Id; readonly by: Deed; readonly value: unknown }
 // A place in a sequence: of an element, or one that an element has been moved to.
-interface Slot { readonly id: Id; readonly left: Id | null; readonly right: Id | null; readonly by?: Deed; readonly value: unknown; readonly moves?: Id }
+interface Slot { readonly id: Id; readonly left: Id | null; readonly right: Id | null; readonly by?: Deed; readonly value: unknown; readonly moves?: Id; readonly around?: Around }
+// What a letter has got from its neighbors, for each property: how it was before the formatting, and that.
+type Around = ReadonlyMap<string, { readonly birth: unknown; readonly formats: readonly Format[] }>;
 interface Format { readonly id: Id; readonly by: Deed; readonly from: Id; readonly to: Id; readonly props: object; readonly paragraph: object }
 interface Elements { readonly slots: Slot[]; readonly moves: Slot[]; readonly deleted: { readonly id: Id; readonly by: Deed }[]; readonly formats: Format[] }
 
+type Kind = 'props' | 'paragraph';
+const valueOf = (look: object | undefined, key: string): unknown => (look as Readonly<Record<string, unknown>> | undefined)?.[key] ?? null;
 const isId = (a: Id | null, b: Id | null): boolean => a?.[0] === b?.[0] && a?.[1] === b?.[1];
 const isOn = ({ by }: { readonly by?: Deed }): boolean => !by?.off;
 // All are gone through from the first change to the last, so the latest of several is the one that came last.
@@ -293,6 +298,32 @@ export function outcome(start: unknown, changes: Iterable<Change>): unknown {
     slots.splice(place, 0, slot);
   };
 
+  // How a letter was before anyone formatted it, and what was said of it after that, on or off, the latest at the end.
+  const saidOf = ({ slots, formats }: Elements, slot: Slot, kind: Kind, key: string): { readonly birth: unknown; readonly formats: readonly Format[] } => {
+    const at = (id: Id): number => slots.findIndex((other) => isId(other.id, id)), place = at(slot.id), around = slot.around?.get(`${kind}.${key}`);
+    const isOver = (format: Format): boolean => at(format.from) <= place && place <= at(format.to) && !isBehind(slot, format);
+    return {
+      birth: around ? around.birth : valueOf((slot.value as Letter)[kind], key),
+      formats: formats.filter((format) => key in format[kind] && (around?.formats.includes(format) || isOver(format))),
+    };
+  };
+  // What someone writes between two letters that were formatted, looking as they do, goes the way of these.
+  const lookAround = (elements: Elements, after: Id, before: Id, letter: Letter, { knows, change: { client } }: Deed): Around => {
+    const result = new Map<string, { birth: unknown; formats: readonly Format[] }>(), [left, right] = [after, before].map((id) => elements.slots.find((slot) => isId(slot.id, id))!) as [Slot, Slot];
+    for (const kind of ['props', 'paragraph'] as const) for (const key of new Set(elements.formats.flatMap((format) => Object.keys(format[kind])))) {
+      if (kind === 'paragraph' && letter.insert !== '\n') continue;
+      const { birth, formats } = saidOf(elements, left, kind, key), others = saidOf(elements, right, kind, key).formats;
+      const isKnown = ({ change }: Deed): boolean => change.client === client || (knows[change.client] ?? 0) >= change.seq;
+      const wasOn = (deed: Deed): boolean => !(latest(deed.switches.filter((one) => isKnown(one.by) && wasOn(one.by)))?.off ?? false);
+      const both = formats.filter((format) => others.includes(format) && isKnown(format.by)), seen = latest(both.filter(({ by }) => wasOn(by)));
+      if (seen && equal(valueOf(seen[kind], key), valueOf(letter[kind], key))) result.set(`${kind}.${key}`, { birth, formats: both });
+    }
+    return result;
+  };
+  // Whether someone typed this knowing of the formatting: then it looks as they wanted it.
+  const isBehind = ({ id, by }: Slot, format: Format): boolean =>
+    by !== undefined && (id[0] === format.id[0] ? id[1] > format.id[1] : (by.knows[format.id[0]] ?? 0) >= format.by.change.seq);
+
   for (const change of singles(changes)) {
     const by: Deed = { change, knows: change.knows, switches: [], off: false };
     deeds.set(`${change.client}.${change.seq}`, by);
@@ -312,13 +343,14 @@ export function outcome(start: unknown, changes: Iterable<Change>): unknown {
       } else if ('format' in op) {
         const { formats } = elementsOf(op.object), { format: ends, props = {}, paragraph = {} } = op;
         for (let i = 0; i < ends.length; i += 2) formats.push({ id, by, from: ends[i]!, to: ends[i + 1]!, props, paragraph });
-      } else if (!('cells' in op)) {
+      } else if (!('cells' in op || 'carry' in op)) {
         const { slots, moves } = elementsOf(op.object), moved = 'move' in op ? op.move.flatMap(([client, first, length]) => Array.from({ length }, (_, i): Id => [client, first + i])) : undefined;
         const values = moved ?? ('insert' in op ? op.insert : 'write' in op ? lettersOf(op.write) : []);
         for (const [i, value] of values.entries()) {
           const own: Id = [change.client, id[1] + i], left: Id | null = i ? [change.client, own[1] - 1] : op.after;
           if (!moved) beginnings.set(bornId(own), 'write' in op ? (value as Letter).insert : value);
-          const slot: Slot = { id: own, left, right: op.before, by, value, ...(moved && { moves: moved[i]! }) };
+          const around = 'write' in op && op.after && op.before ? lookAround(elementsOf(op.object), op.after, op.before, value as Letter, by) : undefined;
+          const slot: Slot = { id: own, left, right: op.before, by, value, ...(moved && { moves: moved[i]! }), ...(around && { around }) };
           integrate(slots, slot);
           if (moved) moves.push(slot);
         }
@@ -357,24 +389,18 @@ export function outcome(start: unknown, changes: Iterable<Change>): unknown {
   });
 
   const lettersRead = (object: ObjectId, elements: Elements): unknown[] => shownIn(elements).map((slot) => {
-    const at = (id: Id): number => elements.slots.findIndex((other) => isId(other.id, id)), place = at(slot.id), { insert, props, paragraph } = slot.value as Letter;
-    const over = elements.formats.filter((format) => isOn(format) && at(format.from) <= place && place <= at(format.to) && !isBehind(slot, format));
-    const look = (own: object | undefined, kind: 'props' | 'paragraph'): object => {
-      const result = { ...own } as Record<string, unknown>;
-      for (const key of new Set(over.flatMap((format) => Object.keys(format[kind])))) {
-        const value = (latest(over.filter((format) => key in format[kind]))![kind] as Record<string, unknown>)[key];
-        if (value === null || value === undefined) delete result[key];
-        else result[key] = value;
+    const { insert, props, paragraph } = slot.value as Letter;
+    const look = (own: object | undefined, kind: Kind): object => {
+      const result: Record<string, unknown> = {}, keys = [own ?? {}, ...elements.formats.map((format) => format[kind])].flatMap(Object.keys);
+      for (const key of new Set(keys)) {
+        const { birth, formats } = saidOf(elements, slot, kind, key), last = latest(formats.filter(isOn)), value = last ? valueOf(last[kind], key) : birth;
+        if (value !== null) result[key] = value;
       }
       return result;
     };
     const isMark = insert === '\n', isBlock = typeof insert === 'object' && insert.block === true;
     return { insert: typeof insert === 'object' ? read(elementId(object, slot.id), insert) : insert, props: isBlock ? {} : look(props, 'props'), paragraph: isMark ? look(paragraph, 'paragraph') : {} };
   });
-  // Whether someone typed this knowing of the formatting: then it looks as they wanted it.
-  const isBehind = ({ id, by }: Slot, format: Format): boolean =>
-    by !== undefined && (id[0] === format.id[0] ? id[1] > format.id[1] : (by.knows[format.id[0]] ?? 0) >= format.by.change.seq);
-
   return read('', start);
 }
 

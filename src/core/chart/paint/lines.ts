@@ -59,7 +59,7 @@ export function drawAreas(plot: PlotView, space: Space, kit: Kit): Item[] {
   });
 }
 
-export const polygon = (points: readonly Point[]): PathCommand[] => (points.length ? [...points.map((point, i): PathCommand => [i ? 'L' : 'M', ...point]), ['Z']] : []);
+export const polygon = (points: readonly Point[]): PathCommand[] => (points.length ? [...points.map(([x, y], i): PathCommand => [i ? 'L' : 'M', x, y]), ['Z']] : []);
 
 export function boundsOf(points: readonly Point[]): Rect {
   let [left, top] = points[0] ?? [0, 0], [right, bottom] = [left, top];

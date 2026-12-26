@@ -18,7 +18,7 @@ export interface LookNeeds {
   readonly usualFont?: CharacterProps | undefined;             // where a text names none, if that is not the chart's
   readonly art: Pick<ArtHost, 'pictures' | 'scheme'>;
   readonly color: (index: number) => Color | undefined;        // of the palette
-  // for a chart in another document: its text's color and background, which take the place of the window's
+  // for a chart in another document: its text's color and background, which take the place of the window's, and its scheme
   readonly window?: (index: number) => Color | undefined;
   readonly newer?: ReadContext | undefined;                    // if what newer versions say beside the records counts
 }
@@ -33,11 +33,10 @@ export const hexColor = (value: number): Color => ({ rgb: hex(value) });
 
 // Colors are given twice, as what they were and as a number, which for those of the window says more. The two agree in all
 // files of Excel's; other programs leave the first black and mean the second.
-const WINDOW_TEXT = 77, WINDOW_NEUTRAL = 79, FIRST_COLOR = 8, LAST_COLOR = 63;
+const WINDOW_NEUTRAL = 79, FIRST_COLOR = 8, LAST_COLOR = 63;
 type ColorNeeds = Pick<LookNeeds, 'window' | 'color'>;
 export function colorOf(rgb: number, index: number, needs?: ColorNeeds): Color {
-  if (index >= WINDOW_TEXT && index <= WINDOW_NEUTRAL) return needs?.window?.(index) ?? hexColor(rgb);
-  return (rgb === 0 && index >= FIRST_COLOR && index <= LAST_COLOR ? needs?.color(index) : undefined) ?? hexColor(rgb);
+  return needs?.window?.(index) ?? (rgb === 0 && index >= FIRST_COLOR && index <= LAST_COLOR ? needs?.color(index) : undefined) ?? hexColor(rgb);
 }
 
 // "Automatic" means other things than today: thin black lines around white, and what is drawn from data has thicker ones, in

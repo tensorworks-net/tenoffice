@@ -162,6 +162,15 @@ test('a title of spaces takes its room', () => {
   expect(top({ title: { text: richText('Sales') } })).toBeGreaterThan(top({ noAutoTitle: true }));
 });
 
+test('a name from an empty cell is empty, and no name is a number', () => {
+  const { name: _, ...unnamed } = series(0, '', NAMES, data(1, 2, 3)), empty: Series = { ...unnamed, name: data(null) };
+  const said = (one: Series, more: Partial<Chart> = { title: {} }): string[] => textsIn(painted(chart({}, [one], { legend: {}, ...more })));
+  expect(said(unnamed)).toEqual(expect.arrayContaining(['Chart Title', 'Series1']));
+  expect(said(empty)).toContain('Chart Title');
+  expect(said(empty)).not.toContain('Series1');
+  expect(said(empty, {})).not.toContain('Chart Title');
+});
+
 test('a pie is titled by the one series it shows', () => {
   expect(textsIn(painted(chart({ type: 'pie' }, undefined, { axes: [] })))).toContain('Ann');
   expect(textsIn(painted(chart({ type: 'pie' }, undefined, { axes: [], title: {} })))).not.toContain('Chart Title');

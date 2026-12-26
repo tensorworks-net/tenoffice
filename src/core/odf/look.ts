@@ -3,6 +3,7 @@ import type { Effects, Fill, Line, Shadow, TextBody } from '../drawing/model.ts'
 import { entryOf } from '../entries.ts';
 import { child, xml, type XmlElement } from '../package/xml.ts';
 import { readShadow } from './borders.ts';
+import { isHollow } from './codec.ts';
 import type { OdfInput } from './context.ts';
 import { readFill, writeFill, type Size } from './fills.ts';
 import { readLine, writeLine } from './lines.ts';
@@ -16,6 +17,7 @@ const GRAPHIC = 'style:graphic-properties';
 export interface Graphic {
   readonly attributes: Attributes;
   readonly themed: (attribute: string, element: string) => XmlElement | undefined; // where the theme color of an attribute is
+  readonly image?: XmlElement;             // behind a frame, in files of older programs
 }
 
 export function graphicOf(style: OdfStyle | undefined, input: Pick<OdfInput, 'styles'>, family = style?.family ?? 'graphic'): Graphic {
@@ -29,8 +31,9 @@ export const frameGraphicOf = (style: OdfStyle | undefined, { styles }: Pick<Odf
   graphic(styles.merged(style, GRAPHIC)?.attributes ?? {}, styles.chain(style).flatMap(({ element }) => child(element, GRAPHIC) ?? []));
 
 function graphic(attributes: Attributes, layers: readonly XmlElement[]): Graphic {
+  const image = layers.flatMap((layer) => child(layer, 'style:background-image') ?? []).at(-1);
   return {
-    attributes,
+    attributes, ...(image && !isHollow(image) && { image }),
     themed: (attribute, element) => {
       const layer = layers.findLast(({ attributes }) => entryOf(attributes, attribute) !== undefined);
       return child(layer, element) ? layer : undefined;

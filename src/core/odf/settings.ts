@@ -51,7 +51,7 @@ export function writeSettings(own: Readonly<Record<string, SettingValue | undefi
 // ---- kept ----
 
 const encode = (element: XmlElement): KeptPart => ({ type: 'text/xml', data: new TextEncoder().encode(serialize(element)) });
-const DROPPED = /^(content|styles|meta|settings)\.xml$|^mimetype$|^META-INF\/|^(Thumbnails|Pictures|ObjectReplacements|Media)\/|^layout-cache$|^(Object|Obj)\b|\/$/;
+const DROPPED = /^(content|styles|meta|settings)\.xml$|^mimetype$|^META-INF\/|^(Thumbnails|ObjectReplacements|Media)\/|^layout-cache$|^(Object|Obj)\b|\/$/;
 // Of the parts named above; they are not written again, but whoever saves the document is told
 const SIGNATURES = /^META-INF\/\w*signatures\.xml$/;
 // LibreOffice's list of the RDF files says of each document that it has a content and styles. Others say more.
@@ -59,7 +59,8 @@ const isUsualRdf = (text: string): boolean =>
   [...text.matchAll(/<([\w.-]+:)?([\w.-]+)|\brdf:(?:resource|about)="([^"]*)"/g)].every(([, , name, about]) => (name === undefined ? /^$|^(content|styles)\.xml$|#(Document|ContentFile|StylesFile)$/.test(about ?? '') : /^(RDF|Description|type|hasPart)$/.test(name)));
 const isKept = (name: string, file: OdfFile): boolean => (name === 'manifest.rdf' ? !isUsualRdf(decodeXml(file.data(name) ?? new Uint8Array())) : SIGNATURES.test(name) || !DROPPED.test(name));
 
-// What of the file has no place in the model. Elements of the document itself have names that begin with 'office:'.
+// What of the file has no place in the model. Pictures that are none of ours may be behind a paragraph or in some other thing
+// that is only kept: whether anything still names them, the writer looks. Elements of the document itself have names that begin with 'office:'.
 export function keepParts(file: OdfFile, used: ReadonlySet<string>, more: Readonly<Record<string, XmlElement | undefined>> = {}): OfficeDocument['kept'] {
   const parts: Record<string, KeptPart> = {};
   for (const name of file.isFlat ? [] : file.names) {

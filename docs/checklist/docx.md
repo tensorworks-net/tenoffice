@@ -140,7 +140,7 @@ Time of the processor on a server that was busy with other work, so rather less 
 - [x] All values of ST_NumberFormat, and custom formats
 - [x] Levels, restarts, starts and overrides, legal numbering, lists by style, lists that share a definition
 - [x] Lists that begin again in each section (`w15:restartNumberingAfterBreak`)
-- [x] Paragraphs whose mark is deleted do not count; the numbers go through tables and content controls
+- [x] Paragraphs whose mark is deleted do not count, nor do those that are only the end of a section (five RTF files of Word show it); the numbers go through tables and content controls
 - [x] After an edit that changes nothing about the lists the numbers are carried over (10,000 paragraphs: 1 ms); otherwise the text is counted again (50 ms)
 - [x] `LISTNUM` in the lists of the document or its own three, by the examples of the standard; `AUTONUM`, `AUTONUMLGL` and `AUTONUMOUT` by headings.
   Word saves no result for these, so the layout shows what `labelsOf` says

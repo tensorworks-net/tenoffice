@@ -3,14 +3,14 @@ import { chain, type Op } from '../../core/document/op.ts';
 import { formatOf } from '../format.ts';
 import { compareText } from '../formula/coerce.ts';
 import { copier } from '../formula/rewrite.ts';
-import type { CellRange } from '../grid.ts';
+import type { Carried, CellRange } from '../grid.ts';
 import type { CellFormat, Scalar, Sheet, SortState, Workbook } from '../model.ts';
 import { cellName, contains, intersection, parseCell, parseRange, rangeName } from '../refs.ts';
 import { colorsIn, colorsOf, hexOf, type CellColors } from './colors.ts';
 import { hasMerges } from './merges.ts';
 import { regionOf } from './region.ts';
 import {
-  wholesIn, cellWith, contentOf, isIn, isOneCell, nothing, putCells, select, selected, usedPart, valuesOf, type CellChange,
+  carrying, wholesIn, cellWith, contentOf, isIn, isOneCell, nothing, putCells, select, selected, usedPart, valuesOf, type CellChange,
   type EditContext, type SheetCommand, type SheetSelection,
 } from './selection.ts';
 import { tablesOf } from './table-cells.ts';
@@ -163,7 +163,7 @@ export function movedLines(
     const target = cell && isIn(range, cell.row, cell.column) ? to.get(byColumn ? cell.column : cell.row) : undefined;
     return target === undefined ? undefined : byColumn ? cellName(cell!.row, target) : cellName(target, cell!.column);
   };
-  const ops = putCells(index, sheet, cells);
+  const ops = carrying(putCells(index, sheet, cells), carried(range, lines, sorted, byColumn));
   for (const [i, { range: at }] of (sheet.links ?? []).entries()) {
     if (place(at)) ops.push({ path: ['sheets', index, 'links', i, 'range'], set: place(at) });
   }
@@ -173,6 +173,15 @@ export function movedLines(
     if (box) ops.push({ path: ['sheets', index, 'comments', i, 'box'], set: undefined });
   }
   return ops;
+}
+
+// Where each line goes. Those that go nowhere, as they are to be removed, go to where nothing comes.
+function carried(range: CellRange, lines: readonly number[], sorted: readonly number[], byColumn: boolean): Carried[] {
+  const isFrom = new Set(sorted), isTo = new Set(lines);
+  const from = [...sorted, ...lines.filter((line) => !isFrom.has(line))], to = [...lines, ...sorted.filter((line) => !isTo.has(line))];
+  return from.map((line, i) => (byColumn
+    ? { from: { ...range, left: line, right: line }, to: { row: range.top, column: to[i]! } }
+    : { from: { ...range, top: line, bottom: line }, to: { row: to[i]!, column: range.left } }));
 }
 
 // How it was sorted is kept with the table, the filter or the sheet, for the dialog and the arrows on the buttons.

@@ -5,7 +5,7 @@ import { equal } from '../../core/equal.ts';
 import type { Fonts } from '../../core/fonts/fonts.ts';
 import { NORMAL } from '../format.ts';
 import type { Calculation } from '../formula/calculation.ts';
-import { type CellRange, type Grid, type GridEdit, MAX_COLUMNS, MAX_ROWS } from '../grid.ts';
+import { type Carried, type CellRange, type Grid, type GridEdit, MAX_COLUMNS, MAX_ROWS } from '../grid.ts';
 import { cellsOf, type CellSource } from '../layout/environment.ts';
 import { memoize } from '../layout/memo.ts';
 import { mergeAt } from '../layout/merges.ts';
@@ -130,6 +130,10 @@ export function putCells(index: number, { grid }: Pick<Sheet, 'grid'>, changes: 
   const cells = withoutSpilled(grid, Array.from(changes).filter(isNew));
   return cells.length ? [{ path: ['sheets', index, 'grid'], edit: { cells } satisfies GridEdit }] : [];
 }
+
+// The same, and where what is in the cells was before.
+export const carrying = (ops: readonly Op[], carried: readonly Carried[]): Op[] =>
+  ops.map((op) => ('edit' in op ? { ...op, edit: { ...op.edit as GridEdit, carried } } : op));
 
 // The cells that a formula spills into have its results from when the file was saved, and only the `array` of the formula says
 // that nobody typed them. So they go when the formula does; and when something else comes among them, the formula is as if it

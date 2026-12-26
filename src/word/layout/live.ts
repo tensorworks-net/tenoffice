@@ -10,7 +10,7 @@ import { LINE_BREAK, plainText, textLength, type RichText } from '../../core/tex
 import { CHECKED, UNCHECKED } from '../defaults.ts';
 import type { Comment, ControlStart, ControlSymbol, FieldStart, FormField, WordDocument } from '../model.ts';
 import { textBetween } from '../fields/survey.ts';
-import { authorColor } from './inlines.ts';
+import { authorColor, chosen } from './inlines.ts';
 import type { WordLayout } from './layout.ts';
 import { commentAnchors, commentRects } from './hits.ts';
 import { type PlacedRects, selectionRects } from './positions.ts';
@@ -65,7 +65,7 @@ function placesOf(layout: WordLayout): [number, FieldPlace][] {
     for (const { start, end, embed } of markersIn(text).pairs) {
       if (embed.type === 'controlStart') add(path, start + 1, end, controlField(document, embed as ControlStart, text, start + 1, end), (embed as ControlStart).symbols ?? { checked: CHECKED, unchecked: UNCHECKED });
       const { form } = embed as FieldStart;
-      if (embed.type === 'fieldStart' && form) add(path, form.type === 'checkbox' ? start : start + 1, end, formField(form, text, start + 1, end));
+      if (embed.type === 'fieldStart' && form) add(path, form.type === 'text' ? start + 1 : start, end, formField(form, text, start + 1, end));
     }
     if (path.at(-3) !== 'cells') continue;
     const cell = path.slice(0, -1).reduce<unknown>((value, key) => (value as Record<string | number, unknown> | undefined)?.[key], { ...document }) as { readonly props?: { readonly controls?: { readonly start?: readonly ControlStart[] } } } | undefined;
@@ -92,12 +92,13 @@ function controlField(document: WordDocument, control: ControlStart, text: RichT
 }
 const hasMore = (text: RichText, from: number, to: number): boolean => textBetween(text, from, to).includes('\ufffc') || markersIn(text).pairs.some(({ start, end, embed }) => start >= from && end < to && (embed.type === 'controlStart' || embed.type === 'fieldStart'));
 
-function formField({ type, name, enabled, checked, default: usual, entries = [], maxLength, input }: FormField, text: RichText, from: number, to: number): Unplaced | undefined {
+function formField(form: FormField, text: RichText, from: number, to: number): Unplaced | undefined {
+  const { type, name, enabled, checked, default: usual, entries = [], maxLength, input } = form;
   if (enabled === false || input === 'calculated') return undefined;
   const title = { kind: type === 'dropdown' ? 'choice' : type, name: name ?? '', ...(name && { label: name }) } as const;
   if (type === 'checkbox') return { ...title, checked: checked ?? usual === true };
-  const value = textBetween(text, from, to).trim();
-  return { ...title, value, ...(type === 'dropdown' ? { choices: entries.map((text) => ({ text })) } : { longest: maxLength || undefined }) };
+  if (type === 'dropdown') return { ...title, value: chosen(form), choices: entries.map((text) => ({ text })) };
+  return { ...title, value: textBetween(text, from, to).trim(), ...(maxLength && { longest: maxLength }) };
 }
 
 // A box is a letter, of which there are two, or it is drawn, with a cross in it.

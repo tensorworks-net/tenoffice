@@ -6,7 +6,7 @@ import { writeBorders } from '../../core/odf/borders.ts';
 import { keptElement } from '../../core/odf/codec.ts';
 import { writeShading } from '../../core/odf/shading.ts';
 import { round, toLength, toPercent } from '../../core/odf/values.ts';
-import { xml, type XmlElement } from '../../core/package/xml.ts';
+import { elements, xml, type XmlElement } from '../../core/package/xml.ts';
 import type { Shading } from '../../core/text/properties.ts';
 import { isEmpty, isParagraph, type RichText } from '../../core/text/text.ts';
 import type { CellMargins, CellProps, Table, TableBorders, TableWidth } from '../model.ts';
@@ -132,7 +132,7 @@ function writeRow({ props }: ResolvedRow, grid: readonly (readonly GridCell[])[]
 const lines = ({ top, bottom, start, end }: TableBorders): Parameters<typeof writeBorders>[0] => ({ ...(top && { top }), ...(bottom && { bottom }), ...(start && { left: start }), ...(end && { right: end }) });
 
 function cellStyle({ borders = {}, margins = {}, shading, verticalAlign, direction, noWrap, extra }: CellProps, around: Shading | undefined, own: CellMargins | undefined, { out, book }: OdtTarget): string | undefined {
-  const attributes: Record<string, string | undefined> = { ...keptElement(extra, 'style:table-cell-properties')?.attributes }, children: XmlElement[] = [], rgb = out.rgb.bind(out);
+  const kept = keptElement(extra, 'style:table-cell-properties'), attributes: Record<string, string | undefined> = { ...kept?.attributes }, children: XmlElement[] = [...elements(kept)], rgb = out.rgb.bind(out);
   writeBorders(lines(borders), attributes, rgb, (element) => children.push(element));
   for (const name in attributes) if (name.startsWith('fo:padding')) delete attributes[name]; // the room inside is the cell's
   const side = (key: keyof CellMargins): string | undefined => (margins[key] || own?.[key] !== undefined ? toLength(margins[key] ?? 0) : undefined), sides: Attributes = { top: side('top'), right: side('end'), bottom: side('bottom'), left: side('start') }, [one, ...others] = Object.values(sides);

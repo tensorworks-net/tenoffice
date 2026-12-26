@@ -4,10 +4,17 @@ import { entryOf } from '../../core/entries.ts';
 import type { BorderLine, Shading } from '../../core/text/properties.ts';
 import { NUMBER_FORMATS as FORMATS, PICTURES } from '../doc/values.ts';
 import { twipsOf, type Codec, type Mutable, type ReadWord } from './codec.ts';
+import type { AnchorPosition } from '../model.ts';
 import type { Side, WriteContext } from './context.ts';
 
 export const AUTO: Color = { auto: true };
 export const isAuto = (color: Color | undefined): boolean => !color || 'auto' in color;
+
+// ---- places ----
+
+// Of a frame or a table: left and so on, or how far from there. The last that is said counts.
+export const placed = ({ relativeTo, ...now }: Partial<AnchorPosition> = {}, said: Partial<AnchorPosition>, usual: AnchorPosition['relativeTo']): AnchorPosition =>
+  ({ relativeTo: relativeTo ?? usual, ...(said.relativeTo && now), ...said });
 
 // ---- borders ----
 

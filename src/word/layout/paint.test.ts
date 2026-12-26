@@ -16,6 +16,13 @@ const boxes = (scene: Scene) => flat(scene).filter((item) => item.type === 'path
   return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
 });
 
+test('a section has a background of its own, behind all of the page or within the margins', () => {
+  const fill = { type: 'solid', color: { rgb: '00ff00' } } as const, page = { width: 100, height: 200, marginTop: 10, marginBottom: 20, marginLeft: 5, marginRight: 15 };
+  const first = (background: object | undefined): number[] | undefined => boxes(scenes([paragraph('a')], { background: { rgb: 'ff0000' }, section: { ...page, ...(background && { background: { fill, ...background } }) } })[0]!)[0];
+  expect([first(undefined), first({}), first({ withinMargins: true })]).toEqual([[0, 0, 100, 200], [0, 0, 100, 200], [5, 10, 85, 180]]);
+  expect(first({ fill: { type: 'none' } })).toBeUndefined();
+});
+
 test('paragraphs with the same borders share one box, with others they do not', () => {
   const props = { borderTop: line, borderBottom: line, borderStart: line, borderEnd: line, spaceAfter: 4 };
   const together = boxes(scenes([paragraph('a', props), paragraph('b', props)])[0]!);

@@ -72,6 +72,8 @@ export interface RenderOptions {
   imagePages?: number;
   /** Pages whose words are kept. */
   textPages?: number;
+  /** Whether the values of spreadsheets are exported as well, which takes two conversions more. */
+  values?: boolean;
   /** Milliseconds of processor time for one conversion. */
   timeout?: number;
   /** How many times that it may take by the clock. */
@@ -90,6 +92,7 @@ export const DEFAULTS = {
   dpi: 96,
   imagePages: 20,
   textPages: 200,
+  values: true,
   timeout: 90_000,
   patience: 15,
   memory: 6 * 2 ** 30,
@@ -372,7 +375,7 @@ export async function render(document: CorpusDocument, worker: Worker, version: 
     fonts: [...new Set(names)].sort(),
   };
   if (images.code !== 0) more.error = `pdftoppm ${describe(images)}`;
-  if (document.app === 'sheets') {
+  if (document.app === 'sheets' && settings.values) {
     const values = await exportSheets(worker, input, false, join(work, 'out/values'));
     const shown = await exportSheets(worker, input, true, join(work, 'out/shown'));
     more.sheets = values.sheets;

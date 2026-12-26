@@ -27,10 +27,11 @@ import { Names } from './names.ts';
 import { PIECE, piecesOf, undoingsOf, weightOf } from './pieces.ts';
 import { BASE, type Id, type IdRange, type Sequence } from './sequence.ts';
 import {
-  addEntry, birthOf, byState, elementOf, inForce, Marks, sequenceOf, slotOf, START, unshownFormats, whereShown, withFormat, withUnshown,
+  addEntry, birthOf, byState, elementOf, inForce, lookAround, Marks, sequenceOf, slotOf, START, unshownFormats, whereShown, withFormat, withUnshown,
   type DeleteOp, type Entry, type FormatOp, type Holder, type InsertOp, type ItemRun, type Mark, type NextStates,
   type Order, type Register, type RunState, type SetOp, type SlotOp,
 } from './state.ts';
+import { takingBack } from './taking-back.ts';
 import { translate, type Source } from './translate.ts';
 import { typing, writingOf } from './typing.ts';
 
@@ -56,6 +57,11 @@ export interface ReplicaOptions {
 export interface Made {
   readonly changes: readonly Change[];
   readonly ops: readonly Op[];
+}
+
+// `instead`: if something of it has stayed. To do it all again is to switch these off, and there are none if everything has.
+export interface Undone extends Made {
+  readonly instead?: readonly ChangeRange[];
 }
 
 export interface Inside {
@@ -159,10 +165,22 @@ export class Replica<D> {
     }));
   }
 
-  // Switches changes off or back on.
+  // Undoes some steps, each of which was done at once, but for what others have gone on with (taking-back.ts).
+  undo(steps: readonly (readonly ChangeRange[])[]): Undone {
+    const { off, rest, isAll } = takingBack(steps, this.inside, (object) => this.find(object)), made = this.#switch(off, true, rest);
+    return { ...made, ...(!isAll && { instead: made.changes.map(({ client, seq }): ChangeRange => [client, seq, 1]) }) };
+  }
+
+  // Switches changes off or back on, whatever others have built on them.
   toggle(changes: readonly ChangeRange[], off: boolean): Made {
+    return this.#switch(changes, off);
+  }
+
+  #switch(changes: readonly ChangeRange[], off: boolean, others: readonly ChangeOp[] = []): Made {
     return this.#whole(() => this.#record((perform) => {
-      for (const undo of [...undoingsOf(changes, this.#history, this.#piece)]) perform({ undo, off }, this.#piece);
+      const pieces = [...undoingsOf(changes, this.#history, this.#piece)];
+      for (const undo of off ? pieces.reverse() : pieces) perform({ undo, off }, this.#piece); // the last one first, as it was not there yet
+      for (const op of others) perform(op);
       this.#update();
     }));
   }
@@ -424,7 +442,7 @@ export class Replica<D> {
   #perform(by: Applied, id: Id, op: ChangeOp): void {
     if ('undo' in op) for (const changed of this.#history.switch(by, op)) this.#settleAll(changed);
     else if ('key' in op) this.#set(by, id, op);
-    else if ('cells' in op) this.#grids!.write(by, id, op);
+    else if ('cells' in op || 'carry' in op) this.#grids!.write(by, id, op);
     else {
       const order = this.#order(op.object);
       this.#behind.add(order);
@@ -465,11 +483,25 @@ export class Replica<D> {
       : elements.blank!(op.add);
     order.insertions++;
     sequence.touch(run);
+    if (op.after && op.before) this.#blend(order, run, sequence.find(op.after).run.state, sequence.find(op.before).run.state);
     // Formatting by people who did not know of these elements yet, of a stretch they now stand in.
     const marks = this.#newMarks(order, client), place = marks.length ? sequence.orderOf([client, counter]) : 0;
     for (const mark of marks) if (isWithin(sequence, mark.op.format, place)) {
       const content = this.#contentOf(order);
       for (const part of [...sequence.covering([client, counter, opLength(op)])]) this.#addFormat(order, part, mark, content(part));
+    }
+  }
+
+  // Gives what is written the look of what is around it, as `lookAround` has it.
+  #blend({ sequence, elements }: Order, run: ItemRun, left: RunState | undefined, right: RunState | undefined): void {
+    if (!left?.formats || !right?.formats) return;
+    const history = this.#history, { client } = run;
+    const isKnown = (by: Applied): boolean => by.client === client || by.seq <= history.knownTo(client, by.client);
+    for (const piece of elements.pieces(run.value)) {
+      const part = run;
+      if (piece.length < part.length) run = sequence.split(part, piece.length);
+      part.state = lookAround(left, right, piece, isKnown);
+      if (part.state && part.state !== left) history.remember(client, part.state.formats!.size);
     }
   }
 
@@ -561,7 +593,7 @@ export class Replica<D> {
     for (const [i, op] of target.ops.entries()) {
       if ('undo' in op) continue;
       if ('key' in op) this.#settle(op.object, op.key, this.#registers.get(propertyId(op.object, op.key))!);
-      else if ('cells' in op) this.#grids!.settle(op);
+      else if ('cells' in op || 'carry' in op) this.#grids!.settle(op);
       else {
         const order = this.#order(op.object), { sequence, moved } = order;
         this.#behind.add(order);

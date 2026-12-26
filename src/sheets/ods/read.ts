@@ -27,7 +27,7 @@ import { COLUMN_UNIT } from '../widths.ts';
 import { Books, EXTERNAL } from './books.ts';
 import { readConditions, readMaps } from './conditions.ts';
 import { readDatabases } from './databases.ts';
-import { readComments, readPeople } from './comments.ts';
+import { hasOwnLook, readComments, readPeople } from './comments.ts';
 import { isDrawing, readSheetDrawing } from './drawings.ts';
 import { FormatReader, sheetColor } from './formats.ts';
 import { ALLOWED } from './losses.ts';
@@ -133,6 +133,7 @@ function readWorkbook(file: OdfFile, body: XmlElement, rows: Rows, warn: SheetsI
         if (shape) shapes.push({ z: integer(element.attributes['draw:z-index']) ?? 0, shape });
       };
       for (const { element, row, column } of reader.held) {
+        if (element.name === 'office:annotation' && hasOwnLook(element, input)) warn({ message: 'The windows of all comments are yellow; colors of their own are left out', where: 'office:annotation' });
         if (element.name === 'office:annotation') comments.push(...readComments(element, { row, column }, texts, places, `note${comments.length + 1}`));
         else add(element, { row, column });
       }

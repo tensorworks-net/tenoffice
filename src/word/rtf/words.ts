@@ -4,11 +4,12 @@ import { entryOf } from '../../core/entries.ts';
 import { capture, captureData, type Destination } from './destination.ts';
 import { contentsEntry, fieldCode, fieldData, fieldGroup, fieldResult, formField, indexEntry } from './fields.ts';
 import { authorTable, colorTable, fontTable, info, userProperties, variable } from './header.ts';
-import { listEntry, oldNumber, overrideEntry } from './lists.ts';
+import { listEntry, overrideEntry } from './lists.ts';
 import { math, mathParagraph, mathSettings } from './math.ts';
 import {
   bookmarkEnd, bookmarkStart, comment, commentEnd, commentPart, commentStart, commentTime, header, moveMark, note, permissionEnd, permissionStart, separator,
 } from './notes.ts';
+import { oldNumber } from './old-lists.ts';
 import { objectGroup, picture } from './pictures.ts';
 import { readHash } from './protection.ts';
 import type { Reader } from './reader.ts';

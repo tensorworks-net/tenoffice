@@ -2,15 +2,18 @@
 // its size and margins (style:page-layout) with a header and a footer, and says which one the page after has. Word has
 // sections of the text, each with its page layout and headers.
 import { entryOf, setEntry } from '../../core/entries.ts';
+import type { Fill } from '../../core/drawing/model.ts';
 import { equal } from '../../core/equal.ts';
 import { readBorders, SIDES, type Side } from '../../core/odf/borders.ts';
+import type { OdfInput } from '../../core/odf/context.ts';
+import { isGround, readGround } from '../../core/odf/fills.ts';
 import { parseKept } from '../../core/odf/kept.ts';
 import type { OdfFile } from '../../core/odf/package.ts';
 import type { OdfStyles } from '../../core/odf/styles.ts';
 import { boolean, defined, integer, length, round, type Attributes, type Mutable } from '../../core/odf/values.ts';
 import { child, elements, serialize, textContent, xml, type XmlElement } from '../../core/package/xml.ts';
 import { isParagraph, paragraph, type Block, type Paragraph, type RichText } from '../../core/text/text.ts';
-import type { HeaderRoom, PageMargins, PageVariants, SectionProps, WordDocument } from '../model.ts';
+import type { HeaderRoom, PageBackground, PageMargins, PageVariants, SectionProps, WordDocument } from '../model.ts';
 import type { Area } from './anchors.ts';
 import { heightOf, readRoom, roomWith, type Kind } from './areas.ts';
 import { END } from './ends.ts';
@@ -23,7 +26,8 @@ export interface Layout {
   readonly page: Pick<SectionProps, 'width' | 'height' | 'landscape' | 'marginTop' | 'marginBottom' | 'marginLeft' | 'marginRight' | 'gutter' | 'columns' | 'borders' | 'grid' | 'rtl' | 'direction' | 'verticalAlign'>;
   readonly lines?: number;                 // that a page has room for, if the grid says no more than that, as Word writes it
   readonly format?: string;
-  readonly areas: Readonly<Partial<Record<Kind, Attributes>>>;
+  readonly background?: PageBackground;
+  readonly areas: Readonly<Partial<Record<Kind, { readonly attributes: Attributes; readonly fill?: Fill }>>>;
   readonly usage: string;                  // 'all', 'left', 'right', 'mirrored'
   readonly extra: readonly XmlElement[];
 }
@@ -62,7 +66,7 @@ const GRIDS: Readonly<Record<string, NonNullable<SectionProps['grid']>['type']>>
 
 const USUAL_MARGIN = 56.7;                 // where a page does not say, as LibreOffice has it: 2 cm
 
-function readLayout(element: XmlElement | undefined, gutterAtTop: boolean): Layout {
+function readLayout(element: XmlElement | undefined, gutterAtTop: boolean, input: OdfInput): Layout {
   const properties = child(element, LAYOUT), attributes: Attributes = Object.fromEntries(Object.entries(properties?.attributes ?? {}).map(([name, value]) => [name.replace(/^fo_:/, 'fo:'), value]));
   const width = length(attributes['fo:page-width']) ?? A4.width, height = length(attributes['fo:page-height']) ?? A4.height, borders = readBorders(attributes);
   // Word counts margins up to the text, so the borders and the room inside them are part of these.
@@ -75,11 +79,15 @@ function readLayout(element: XmlElement | undefined, gutterAtTop: boolean): Layo
   const lines = Object.fromEntries(SIDES.flatMap((side) => (borders[side] && borders[side].style !== 'none' ? [[side, borders[side]]] : [])));
   const grid = entryOf(GRIDS, attributes['style:layout-grid-mode'] ?? ''), pitch = length(attributes['style:layout-grid-base-height']), ruby = length(attributes['style:layout-grid-ruby-height']) ?? 0, count = integer(attributes['style:layout-grid-lines']);
   const writing = attributes['style:writing-mode'], format = attributes['style:num-format'];
-  const area = (kind: Kind): Attributes | undefined => child(child(element, `style:${kind}-style`), AREA)?.attributes;
-  const kept = Object.fromEntries(Object.entries(attributes).filter(([name]) => !READ.test(name))), children = [...elements(properties)].filter(({ name }) => name !== 'style:columns');
+  const area = (kind: Kind): Layout['areas'][Kind] => {
+    const own = child(child(element, `style:${kind}-style`), AREA), fill = own && readGround(own, input);
+    return own && { attributes: own.attributes, ...(fill && { fill }) };
+  };
+  const fill = properties && readGround({ ...properties, attributes }, input, { width, height });
+  const kept = Object.fromEntries(Object.entries(attributes).filter(([name]) => !READ.test(name) && !isGround(name))), children = [...elements(properties)].filter(({ name }) => name !== 'style:columns' && !isGround(name));
   const looks = (['header', 'footer'] as const).flatMap((kind) => {
-    const rest = Object.fromEntries(Object.entries(area(kind) ?? {}).filter(([name]) => !name.startsWith('draw:')));
-    const inner = [...elements(child(child(element, `style:${kind}-style`), AREA))];
+    const rest = Object.fromEntries(Object.entries(area(kind)?.attributes ?? {}).filter(([name]) => !isGround(name)));
+    const inner = [...elements(child(child(element, `style:${kind}-style`), AREA))].filter(({ name }) => !isGround(name));
     return Object.keys(rest).length || inner.length ? [xml(`style:${kind}-style`, null, xml(AREA, rest, inner))] : [];
   });
   return {
@@ -89,9 +97,15 @@ function readLayout(element: XmlElement | undefined, gutterAtTop: boolean): Layo
       grid: grid && defined({ type: grid, linePitch: pitch === undefined ? undefined : round(pitch + ruby) }), rtl: writing === 'rl-tb' || writing === 'rl' || undefined, direction: writing?.startsWith('tb') ? 'down' : undefined,
       verticalAlign: undefined,
     }),
-    ...(grid && !pitch && count && count > 0 && { lines: count }), ...(format !== undefined && format !== '1' && { format: readNumberFormat(format)! }), areas: defined({ header: area('header'), footer: area('footer') }), usage: element?.attributes['style:page-usage'] ?? 'all',
+    ...(grid && !pitch && count && count > 0 && { lines: count }), ...(format !== undefined && format !== '1' && { format: readNumberFormat(format)! }), areas: defined({ header: area('header'), footer: area('footer') }), ...(fill && { background: { fill, ...(isWithinMargins(input.file.generator) && { withinMargins: true }) } }), usage: element?.attributes['style:page-usage'] ?? 'all',
     extra: [...(Object.keys(kept).length || children.length ? [xml(LAYOUT, kept, children)] : []), ...looks],
   };
+}
+
+// That is how it was in OpenOffice, and in LibreOffice up to 6.2.
+function isWithinMargins(generator: string): boolean {
+  const [, version = '0'] = /^(?:LibreOffice|Collabora)\D*(\d+\.\d+)/.exec(generator) ?? [];
+  return /office\.?(org)?_project\//i.test(generator) && parseFloat(version) < 6.3;
 }
 
 const ELEMENTS: Readonly<Record<Kind, readonly (readonly [Variant, string])[]>> = {
@@ -112,6 +126,7 @@ export class PageBook {
   readonly #file: OdfFile;
   readonly #styles: OdfStyles;
   readonly #story: StoryReader;
+  readonly #input: OdfInput;
   readonly #masters = new Map<string, MasterPage>();
   readonly #looks: WordDocument;
   readonly #gutterAtTop: boolean;
@@ -119,8 +134,10 @@ export class PageBook {
   readonly #empty = new Set<string>();     // ids of stories with nothing in them
 
   // `looks`: a document with the styles, for how high a text is.
-  constructor(file: OdfFile, styles: OdfStyles, looks: WordDocument, story: StoryReader, gutterAtTop = false) {
+  constructor(input: OdfInput, looks: WordDocument, story: StoryReader, gutterAtTop = false) {
+    const { file, styles } = input;
     this.#gutterAtTop = gutterAtTop;
+    this.#input = input;
     this.#file = file;
     this.#looks = looks;
     this.#styles = styles;
@@ -135,7 +152,7 @@ export class PageBook {
   get room(): number {
     return roomOn(this.#layoutOf(this.#elements.get(this.first)).page);
   }
-  #layoutOf = (element: XmlElement | undefined): Layout => readLayout(this.#styles.named('style:page-layout', element?.attributes['style:page-layout-name']), this.#gutterAtTop);
+  #layoutOf = (element: XmlElement | undefined): Layout => readLayout(this.#styles.named('style:page-layout', element?.attributes['style:page-layout-name']), this.#gutterAtTop, this.#input);
   has = (name: string): boolean => this.#elements.has(name);
 
   master(name: string): MasterPage {
@@ -152,7 +169,7 @@ export class PageBook {
   #read(name: string, element: XmlElement = xml('style:master-page')): MasterPage {
     const stories: Record<Kind, Mutable<PageVariants>> = { header: {}, footer: {} }, layout = this.#layoutOf(element);
     for (const kind of ['header', 'footer'] as const) {
-      const { least: height } = readRoom(kind, layout.areas[kind]), { page } = layout, area = { top: kind === 'header' ? page.marginTop : round(page.height - page.marginBottom - height), height };
+      const { least: height } = readRoom(kind, layout.areas[kind]?.attributes), { page } = layout, area = { top: kind === 'header' ? page.marginTop : round(page.height - page.marginBottom - height), height };
       for (const [variant, tag] of ELEMENTS[kind]) {
         const own = child(element, tag);
         if (!own || own.attributes['style:display'] === 'false') continue;
@@ -186,7 +203,7 @@ export class PageBook {
   // The size of a page and where the text begins on it: below the header, which stands at the margin.
   #frame({ layout: { page, areas }, stories }: MasterPage): PageMargins {
     const area = (kind: Kind, margin: number): readonly [margin: number, distance: number, room?: HeaderRoom] => {
-      const ids = Object.values(stories[kind]) as string[], room = readRoom(kind, areas[kind]);
+      const ids = Object.values(stories[kind]) as string[], { attributes, fill } = areas[kind] ?? {}, room: HeaderRoom = { ...readRoom(kind, attributes), ...(fill && { fill }) };
       return ids.length ? [round((margin + roomWith(room, ids.map((id) => entryOf(this.headers, id)!), this.#looks)) * (room.exact ? -1 : 1), 2), margin, room] : [margin, round(Math.max(0, Math.min(margin - this.#lineHeight(kind), INCH / 2)), 2)];
     };
     const [marginTop, headerDistance, headerRoom] = area('header', page.marginTop), [marginBottom, footerDistance, footerRoom] = area('footer', page.marginBottom);
@@ -197,7 +214,8 @@ export class PageBook {
     const [one, other] = [this.#frame(first), this.#frame(next)], [own, theirs] = [first, next].map(({ layout }) => layout.extra.map((element) => serialize(element)).join(''));
     const later: PageMargins = { ...other, ...(one.headerRoom && !other.headerRoom && { headerRoom: { least: round(Math.abs(other.marginTop) - other.headerDistance), gap: 0 } }), ...(one.footerRoom && !other.footerRoom && { footerRoom: { least: round(Math.abs(other.marginBottom) - other.footerDistance), gap: 0 } }) };
     const margins = Object.fromEntries(Object.entries(later).filter(([key, value]) => !equal(value, one[key as keyof PageMargins])));
-    return Object.keys(margins).length ? { ...margins, ...(own !== theirs && { extra: theirs! }) } : undefined;
+    const looks = !equal(first.layout.background, next.layout.background) && { background: next.layout.background ?? NOTHING };
+    return looks || Object.keys(margins).length ? { ...margins, ...looks, ...(own !== theirs && { extra: theirs! }) } : undefined;
   }
 
   // The section that a run of pages is, which begins with this master page: a first page and those after it, or left and
@@ -208,7 +226,7 @@ export class PageBook {
     const main = turns ? right! : next ?? master, laterPages = next && !turns && this.sharesPaper(master, next) ? this.#laterPages(master, next) : undefined;
     // A first page that has what the others have is nothing special: it begins on an even or odd one.
     const same = next !== undefined && !turns && !laterPages && (['header', 'footer'] as const).every((kind) => equal(this.#content(master.stories[kind]), this.#content(main.stories[kind])));
-    const shown = turns || same ? main : master, { page, lines, format, extra } = shown.layout, differs = next !== undefined && !turns && !same;
+    const shown = turns || same ? main : master, { page, lines, format, background, extra } = shown.layout, differs = next !== undefined && !turns && !same;
     const { attributes } = shown.element, name = xml('style:master-page', { 'style:name': attributes['style:name'] ?? 'Standard', 'style:display-name': attributes['style:display-name'], ...(differs && { 'style:next-style-name': next.name }) });
     const frame = { ...this.#frame(shown), ...(laterPages && { laterPages }) }, variants = (kind: Kind): PageVariants | undefined => {
       const { stories } = main;
@@ -219,7 +237,7 @@ export class PageBook {
     const headers = variants('header'), footers = variants('footer'), room = page.direction === 'down' ? page.width - page.marginLeft - page.marginRight : page.height - Math.abs(frame.marginTop) - Math.abs(frame.marginBottom);
     return defined<SectionProps>({
       ...page, ...frame, ...(lines && room > 0 && { grid: { ...page.grid, linePitch: round(room / lines, 2) } }), columns: fitColumns(page.columns, page.width - page.marginLeft - page.marginRight), headers, footers, firstPageDiffers: differs || headers?.first || footers?.first ? true : undefined,
-      pageNumbers: format ? { format } : undefined, extra: serialize(name) + extra.filter((element) => !(element.name === 'style:header-style' && !headers) && !(element.name === 'style:footer-style' && !footers)).map((element) => serialize(element)).join(''),
+      background, pageNumbers: format ? { format } : undefined, extra: serialize(name) + extra.filter((element) => !(element.name === 'style:header-style' && !headers) && !(element.name === 'style:footer-style' && !footers)).map((element) => serialize(element)).join(''),
     });
   }
   #content = (variants: PageVariants): readonly (RichText | undefined)[] => [variants.default, variants.first, variants.even].map((id) => (id === undefined ? undefined : entryOf(this.headers, id)));
@@ -235,6 +253,7 @@ export class PageBook {
   }
 }
 
+export const NOTHING: PageBackground = { fill: { type: 'none' } };
 const roomOn = ({ width, marginLeft, marginRight }: Pick<SectionProps, 'width' | 'marginLeft' | 'marginRight'>): number => round(width - marginLeft - marginRight);
 
 // ---- the flow of the text over the pages ----

@@ -104,8 +104,7 @@ class Compiler {
       return (at) => at.book.read(at.sheet, wrap(fixedRow ? row : at.row + row, MAX_ROWS), wrap(fixedColumn ? column : at.column + column, MAX_COLUMNS));
     }
     if (!array) this.crosses(node);
-    const run = this.compile(node, array);
-    if (!array && givesArray(node)) return firstValue(run);
+    const all = this.compile(node, array), run = !array && isIf(node) ? firstValue(all) : all;
     if (node.type === 'number' || node.type === 'text' || node.type === 'logical' || node.type === 'array' || node.type === 'missing') return run;
     return array
       ? (at) => { const result = run(at); return result instanceof Reference ? dereference(result, at) : result; }
@@ -463,10 +462,9 @@ function lookUp(scope: Scope | undefined, name: string): Result {
   return NAME;
 }
 
-// Where a single value is wanted, as in SUM(FREQUENCY(…)*2), only the first of these counts in a formula that is not for
-// arrays. That of an array that is written out, or of a function called for each value of one, they all do.
-const ARRAYS = new Set(['FREQUENCY', 'TRANSPOSE', 'MMULT', 'MINVERSE', 'MUNIT', 'LINEST', 'LOGEST', 'TREND', 'GROWTH', 'MODE.MULT']);
 const firstValue = (run: Run): Run => (at) => { const result = run(at); return result instanceof Matrix ? result.at(0, 0) : result; };
-const givesArray = (node: Node): boolean => (node.type === 'parentheses' ? givesArray(node.inner) : node.type === 'call' && ARRAYS.has((node.name ?? '').toUpperCase()));
+// In a formula that is not for arrays, IF goes one way where a single value is wanted, whatever its condition gives:
+// SUM(IF(FREQUENCY(…)>0,1)) counts them all, SUM(IF(FREQUENCY(…)>0,1)*2) the first. Everything else is done for each value.
+const isIf = (node: Node): boolean => (node.type === 'parentheses' ? isIf(node.inner) : node.type === 'call' && node.name?.toUpperCase() === 'IF');
 const ONCE = new Set(['VLOOKUP', 'HLOOKUP']); // the only ones that are not called for each value either: SUM(VLOOKUP(…,{2,3}))
 const BRANCHES = new Set(['IF', 'IFS', 'IFERROR', 'IFNA', 'CHOOSE', 'SWITCH']); // they give a range as it is

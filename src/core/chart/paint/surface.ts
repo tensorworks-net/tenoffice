@@ -83,7 +83,7 @@ const drawFilled = (cells: Cells, bands: readonly Band[], net: Net, light: (tria
     const lit = light(triangle), values = triangle.map(({ value }) => value), low = Math.min(...values), high = Math.max(...values), last = bands.length - 1;
     return bands.flatMap((band, i) => {
       if ((band.to < low && i < last) || (band.from > high && i > 0)) return [];
-      const above = i ? cut(triangle, band.from, true, net) : triangle, part = i < last ? cut(above, band.to, false, net) : above;
+      const above = i && band.from > low ? cut(triangle, band.from, true, net) : triangle, part = i < last && band.to < high ? cut(above, band.to, false, net) : above;
       return part.length ? drawFace(kit, part.map(({ at }) => at), seamless(band.look), lit) : [];
     });
   }));

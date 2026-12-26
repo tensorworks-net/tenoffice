@@ -212,6 +212,13 @@ it('writes embedded documents, old and new, with their picture', () => {
   expect(document.media[made[1]!.data]!.data).toEqual(new Uint8Array([80, 75, 3, 4]));
   expect(document.media[made[0]!.image.media]!.data).toEqual(PIXEL);
 });
+it('writes files of Office since 2007 as what they are, also of a program that is not known', () => {
+  const office = 'application/vnd.openxmlformats-officedocument', kinds = [['PowerPoint.Slide.12', `${office}.presentationml.slide`], ['Excel.SheetMacroEnabled.12', 'application/vnd.ms-excel.sheet.macroEnabled.12'], ['Some.Program', `${office}.package`]] as const;
+  const objects = kinds.map(([program], i) => embed({ type: 'drawing', drawing: { type: 'object', id: `${i}`, frame: { x: 0, y: 0, width: 40, height: 30 }, program, data: `d${i}`, image: { type: 'image', media: 'p' } } }));
+  const document = trip([paragraph(objects)], { media: { ...(media as object), ...Object.fromEntries(kinds.map(([, type], i) => [`d${i}`, { type, data: new Uint8Array([80, 75, 3, i]) }])) } as never });
+  const made = inlines(document).map((own) => (own.embed as unknown as { drawing: { program: string; data: string } }).drawing);
+  expect(made.map(({ program, data }) => [program, document.media[data]!.type])).toEqual(kinds);
+});
 it('writes embedded documents beside the text as pictures whose text they are', () => {
   const old = writeCfb({ entries: [['Workbook', new Uint8Array([1, 2, 3])]] }), frame = { x: 0, y: 0, width: 40, height: 30 };
   const drawing = { type: 'object', id: '1', frame, program: 'Excel.Sheet.8', data: 'o', image: { type: 'image', media: 'p' } }, anchor = { x: { relativeTo: 'page', offset: 100 }, y: { relativeTo: 'paragraph', offset: 20 }, wrap: 'square' };

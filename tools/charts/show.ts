@@ -65,12 +65,13 @@ export function presentation(charts: readonly FoundChart[], written: boolean): U
   target.relate(master, 'theme', theme);
   target.set(layout, `${TYPE}slideLayout+xml`, `<p:sldLayout xmlns:p="${P}" xmlns:a="${A}" xmlns:r="${R}" type="blank"><p:cSld><p:spTree>${TREE}</p:spTree></p:cSld></p:sldLayout>`);
   target.relate(layout, 'slideMaster', master);
-  const copied = new Map<string, string>();
+  const copied = new Map<Package, Map<string, string>>();       // files name their parts alike: each has a directory
   const copy = (from: Package, part: string): string => {
-    const known = copied.get(part);
+    const names = copied.get(from) ?? new Map<string, string>(), known = names.get(part);
     if (known) return known;
-    const name = part.replace(/^\/[^/]+/, '/ppt');
-    copied.set(part, name);
+    copied.set(from, names);
+    const name = part.replace(/^\/[^/]+/, `/ppt/${[...copied.keys()].indexOf(from) + 1}`);
+    names.set(part, name);
     target.set(name, from.type(part), from.data(part)!);
     for (const { id, type, target: to, external } of from.relationships(part)) {
       if (external) target.relate(name, type, to, { id, external }); else if (from.has(to)) target.relate(name, type, copy(from, to), { id });

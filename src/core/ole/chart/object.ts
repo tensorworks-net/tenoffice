@@ -3,7 +3,7 @@
 import type { Chart, ChartData, DataValue } from '../../chart/model.ts';
 import { INDEXED_COLORS } from '../../color-names.ts';
 import type { Color } from '../../color.ts';
-import type { Theme } from '../../drawing/theme.ts';
+import type { ColorMap, Theme } from '../../drawing/theme.ts';
 import type { CharacterProps } from '../../text/properties.ts';
 import { isCfb, readCfb, readStream } from '../../package/cfb.ts';
 import { recordAt } from '../records.ts';
@@ -23,7 +23,15 @@ export interface Around {
   readonly media?: ArtPictures;            // where those of the chart go
   readonly text?: Color;                   // what is automatic has the colors of the document
   readonly background?: Color;
+  readonly follows?: boolean;              // Graph's colors for the scheme of a presentation are the document's
+  readonly sharesTheme?: boolean;          // a workbook that says nothing of a theme has the document's, and not that of Excel 2007
 }
+
+// Where Graph has the colors of the scheme: those that areas take first. (So in 62 of 71 graphs of presentations; in the others
+// the scheme was changed later, and PowerPoint shows them in the new one.)
+const SCHEME: Readonly<Record<number, Color>> = {
+  24: { theme: 'accent1' }, 25: { theme: 'accent2' }, 26: { theme: 'hlink' }, 27: { theme: 'folHlink' }, 28: { theme: 'bg2' }, 29: { theme: 'tx2' },
+};
 
 // With the size it was made in: shown in another one, its text and all is smaller or larger, as in a picture.
 export function readChartObject(file: Uint8Array, around: Around = {}): SizedChart | undefined {
@@ -33,7 +41,7 @@ export function readChartObject(file: Uint8Array, around: Around = {}): SizedCha
   const records = new Records(stream);
   if (!records.move() || !isBof(records.number)) return undefined;
   const biff: Biff = records.reader().u16() < 0x600 ? 5 : 8, book = readBook(records, biff, stream), { sheets } = book;
-  // A graph is one more stream of records behind the first; a workbook says where each of its sheets begins.
+  // A workbook says where each of its sheets begins. So do most graphs; in others it is one more stream of records behind the first.
   if (!sheets.length) return readChart(records, book, around);
   const order = [sheets[book.active], ...sheets.filter((sheet) => sheet?.isChart), ...sheets];
   for (const sheet of order) {
@@ -43,14 +51,15 @@ export function readChartObject(file: Uint8Array, around: Around = {}): SizedCha
   return undefined;
 }
 
-const CHARTS: ReadonlySet<number> = new Set([CHART, 0x8000]); // the latter by Microsoft Graph
+const GRAPH = 0x8000, CHARTS: ReadonlySet<number> = new Set([CHART, GRAPH]); // the latter by Microsoft Graph
+const kindOf = ({ view, at, end }: Records): number => (end - at >= 4 ? view.getUint16(at + 2, true) : 0); // of the sheet that a BOF begins
 
 // Where a chart begins: the sheet itself, or the first one drawn in it.
 function chartIn(stream: Uint8Array, start: number): number | undefined {
   const records = new Records(stream, start);
   for (let depth = 0, at = start; records.move(); at = records.next) {
     if (isBof(records.number)) {
-      if (records.end - records.at >= 4 && CHARTS.has(records.view.getUint16(records.at + 2, true))) return at;
+      if (CHARTS.has(kindOf(records))) return at;
       depth++;
     } else if (records.type === RECORD.EOF && --depth <= 0) return undefined;
   }
@@ -71,7 +80,7 @@ interface Book {
   readonly references: readonly (readonly [first: number, last: number])[]; // the sheets that formulas name by a number
   readonly active: number;
   readonly pictures: readonly Uint8Array[];
-  readonly theme: Theme;
+  readonly theme: Theme | undefined;
 }
 
 const CHART_SHEET = 2, BOLD = 550, FIRST_COLOR = 8, MOST_COLORS = 56;
@@ -90,7 +99,7 @@ function readBook(records: Records, biff: Biff, stream: Uint8Array): Book {
   let text = biff === 8 ? UNICODE : inCodePage(1252), palette = INDEXED_COLORS, active = 0;
   const fonts: CharacterProps[] = [], formats: number[] = [], codes = new Map(Object.entries(CODES).map(([id, code]) => [Number(id), code]));
   const sheets: Book['sheets'][number][] = [], references: Book['references'][number][] = [], pictures: Uint8Array[] = [];
-  let theme = THEME_OF_2007;
+  let theme: Theme | undefined;
   const readers: Readonly<Record<number, (reader: Reader) => void>> = {
     [RECORD.CodePage]: (reader) => { if (biff < 8) text = inCodePage(reader.u16()); },
     [RECORD.Font]: (reader) => fonts.push(readFont(reader, text)),
@@ -150,13 +159,19 @@ const WINDOW: Readonly<Record<number, string>> = {
   64: '000000', 65: 'FFFFFF', 77: '000000', 78: 'FFFFFF', 79: '000000', 80: 'FFFFE1', 81: '000000',
 }, AUTOMATIC = 77;
 
-function readChart(records: Records, book: Book, { media, text: textColor, background }: Around): SizedChart | undefined {
+// How a workbook means the colors of its theme, whatever a slide around it does with its own.
+const USUAL: ColorMap = { bg1: 'lt1', tx1: 'dk1', bg2: 'lt2', tx2: 'dk2' };
+
+function readChart(records: Records, book: Book, { media, text: textColor, background, follows, sharesTheme }: Around): SizedChart | undefined {
   const { biff, text, fonts, codes, pictures: parts } = book, group = parts.length ? recordAt(joined(parts), 0) : undefined;
   const sheet = new Datasheet(text, codes);
+  records.move();                          // to the beginning of its own records
+  const isGraph = kindOf(records) === GRAPH;
   let window = WINDOW, { palette } = book;
   // What Graph draws is made for the document it is in. Excel knows nothing of that.
-  const outside = (index: number): Color | undefined => (index < AUTOMATIC || index > AUTOMATIC + 2 ? undefined
-    : (book.sheets.length ? undefined : index === AUTOMATIC + 1 ? background : textColor) ?? (window === WINDOW ? undefined : scheme(index)));
+  const theme = book.theme ?? (sharesTheme ? undefined : THEME_OF_2007);
+  const outside = (index: number): Color | undefined => (index < AUTOMATIC || index > AUTOMATIC + 2 ? (isGraph && follows ? SCHEME[index] : undefined)
+    : (!isGraph ? undefined : index === AUTOMATIC + 1 ? background : textColor) ?? (window === WINDOW ? undefined : scheme(index)));
   const scheme = (index: number): Color | undefined => {
     const rgb = palette[index] ?? window[index];
     return rgb === undefined ? undefined : { rgb };
@@ -182,7 +197,6 @@ function readChart(records: Records, book: Book, { media, text: textColor, backg
     },
     sheet: (of, at) => sheet.data(of, at), window: outside,
   };
-  records.move();                          // to the beginning of its own records
   const isNewer = savedByNewer(records), reader = new ChartReader({ biff, text }, { ...needs, isNewer }), drawn = new ArtRecords();
   while (records.move() && records.type !== RECORD.EOF) {
     if (isBof(records.number)) records.leave();
@@ -195,7 +209,7 @@ function readChart(records: Records, book: Book, { media, text: textColor, backg
   const found = finished(reader);
   let shapes: Chart['shapes'];
   attempt(() => { shapes = found && readChartShapes(drawn, found.width, found.height, needs.art); });
-  return found && { ...found, chart: { ...found.chart, ...(isNewer && { theme: book.theme }), ...(shapes?.length && { shapes }) } };
+  return found && { ...found, chart: { ...found.chart, ...(isNewer && theme && { theme, colorMap: USUAL }), ...(shapes?.length && { shapes }) } };
 }
 
 // What the colors of a window were for the document around: its text, its background, and that of automatic lines, which

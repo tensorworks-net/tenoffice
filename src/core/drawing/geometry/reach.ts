@@ -11,7 +11,7 @@ export interface Reach {
   readonly left: number;
 }
 
-export const DEFAULT_LINE_WIDTH = 0.75;    // of lines that do not say it; half of it is outside of the box
+export const DEFAULT_LINE_WIDTH = 0.75;    // of lines that do not say it; half of it is outside of the box, all of it around a picture
 
 export const turnedBox = ({ width, height, rotation: degrees }: Frame): Rect =>
   (degrees ? transformRect(rotation(degrees, width / 2, height / 2), { x: 0, y: 0, width, height }) : { x: 0, y: 0, width, height });

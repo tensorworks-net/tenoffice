@@ -1,6 +1,6 @@
 // Drawings that are dragged somewhere else. What does not change on the way is found out at the beginning: with a thousand of them
 // there is no time for it in every frame, nor for the edit, which nobody needs before they are let go of.
-import { apply, get, type Path } from '../../../document/op.ts';
+import { apply, get, type Op, type Path } from '../../../document/op.ts';
 import { union } from '../../../paint/bounds.ts';
 import type { Rect } from '../../../paint/scene.ts';
 import type { Drawing } from '../../model.ts';
@@ -60,12 +60,19 @@ function areAlone(document: unknown, list: Path, placed: readonly Placed[], opti
   return !draft.ops.length;                // or they are not where they should be already
 }
 
-// The document with all of them moved, at once instead of by an edit.
-function moved<D>(document: D, list: Path, placed: readonly Placed[], [dx, dy]: Point): D {
+const movedTo = ({ frame }: Placed, [dx, dy]: Point): Point => [wholeUnits(frame.x + dx), wholeUnits(frame.y + dy)];
+
+// What `move` would say, and the document that this leads to, each at once.
+const opsOf = (placed: readonly Placed[], by: Point): readonly Op[] => placed.flatMap((one): Op[] => {
+  const { path, drawing: { frame } } = one, [x, y] = movedTo(one, by);
+  if (!frame) return [{ path: [...path, 'frame'], set: tidy({ ...one.frame, x, y }) }];
+  return [...(x === wholeUnits(frame.x) ? [] : [{ path: [...path, 'frame', 'x'], set: x }]), ...(y === wholeUnits(frame.y) ? [] : [{ path: [...path, 'frame', 'y'], set: y }])];
+});
+function moved<D>(document: D, list: Path, placed: readonly Placed[], by: Point): D {
   const drawings = [...get(document, list) as readonly Drawing[]];
-  for (const { path, drawing, frame } of placed) {
-    const to = { x: wholeUnits(frame.x + dx), y: wholeUnits(frame.y + dy) };
-    drawings[path.at(-1) as number] = { ...drawing, frame: drawing.frame ? { ...drawing.frame, ...to } : tidy({ ...frame, ...to }) };
+  for (const one of placed) {
+    const { path, drawing, frame } = one, [x, y] = movedTo(one, by);
+    drawings[path.at(-1) as number] = { ...drawing, frame: drawing.frame ? { ...drawing.frame, x, y } : tidy({ ...frame, x, y }) };
   }
   return apply(document, { path: list, set: drawings });
 }
@@ -82,6 +89,5 @@ export function moving<D>(document: D, selection: DrawingSelection, by: Point, {
   const inside = into(options, placed[0]!.path), own = minus(inside([x, y]), inside([0, 0])), seen = near && { lines: near.lines, gaps: near.gaps };
   if (copies) return { edit: options.duplicate?.(document, selection, [x, y]) ?? duplicate(document, selection, { ...options, by: own }), ...seen };
   if (!standsAlone) return { edit: options.move?.(document, selection, [x, y]) ?? move(document, selection, own, options), ...seen };
-  let edit: Dragged['edit'] | undefined;
-  return { get edit() { return (edit ??= move(document, selection, own, options)); }, moved: { document: moved(document, options.list!, placed, own), by: [x, y] }, ...seen };
+  return { get edit() { return { ops: opsOf(placed, own), selection }; }, moved: { document: moved(document, options.list!, placed, own), by: [x, y] }, ...seen };
 }

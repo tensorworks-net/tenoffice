@@ -16,7 +16,7 @@ const LOCKS = '@noGrp @noSelect @noRot @noChangeAspect @noMove @noResize @noEdit
 const PARAGRAPH = '@marL @marR @lvl @indent @algn @defTabSz @rtl @eaLnBrk @fontAlgn @latinLnBrk @hangingPunct lnSpc spcBef spcAft '
   + 'buClrTx buClr buSzTx buSzPct buSzPts buFontTx buFont buNone buAutoNum buChar buBlip tabLst';
 const CHARACTERS = `@lang @altLang @sz @b @i @u @strike @kern @cap @spc @baseline @noProof @dirty @err @smtClean @smtId @bmk ln ${FILLS} ${EFFECTS} highlight `
-  + 'uLnTx uLn uFillTx uFill latin ea cs sym >hlinkClick';
+  + 'uLnTx uLn uFillTx uFill latin ea cs sym >hlinkClick >hlinkMouseOver';
 
 // What the model has of each element: '@name' an attribute, 'name' a child with all that is in it, '>name' a child that
 // is looked into. An element that is not here is not understood at all.
@@ -50,7 +50,7 @@ const UNDERSTOOD: Readonly<Record<string, string>> = {
   cNvGraphicFramePr: '>graphicFrameLocks',
   spLocks: LOCKS, cxnSpLocks: LOCKS, picLocks: LOCKS, grpSpLocks: LOCKS, graphicFrameLocks: LOCKS,
   nvPr: 'ph audioFile videoFile wavAudioFile quickTimeFile >extLst',
-  hlinkClick: LINK, hlinkHover: LINK,
+  hlinkClick: LINK, hlinkHover: LINK, hlinkMouseOver: LINK,
   spPr: `@bwMode xfrm custGeom prstGeom ${FILLS} ln ${EFFECTS} scene3d sp3d`,
   grpSpPr: `@bwMode xfrm ${FILLS} ${EFFECTS}`,
   extLst: '',

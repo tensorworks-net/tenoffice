@@ -9,7 +9,8 @@ or by looks of its own for headings.
 
 `readFragment` and `writeFragment` are for the clipboard. How it is tested: `test/rtf.corpus.ts` reads all RTF files of the corpus, writes them again and compares
 (`--round`), does the same with DOCX files (`--from docx`), and compares the pages that LibreOffice makes of both files (`--look`). `test/edits-kept.corpus.ts` types into every text
-and looks for it after saving. `test/word-texts.fuzz.ts` damages real files at random. Files that Word saved say how many pages it made (`\nofpages`): of 154 files we make
+and looks for it after saving. `test/rtf-numbers.ts` compares the numbers of lists with those that the files have saved: 3285 are the same, 60 are not.
+`test/word-texts.fuzz.ts` damages real files at random. Files that Word saved say how many pages it made (`\nofpages`): of 154 files we make
 as many in 121, LibreOffice in 118.
 
 ## Tokens and characters
@@ -34,7 +35,9 @@ as many in 121, LibreOffice in 118.
 - [-] Keys of styles (`\keycode`), latent styles (`\lsd…`), revision save ids (`\rsid…`): bookkeeping of Word's
 - [x] Lists: simple, multilevel and hybrid, all number formats, picture bullets, overrides of start and format, list styles; lists that are outside of their table
 - [-] A level that begins again only after a certain other one (`w:lvlRestart`): RTF knows only whether it does (`\levelnorestart`)
-- [x] Old lists: `\pn` with levels, sections and bullets, `\pntext`, `\listtext` for readers that know no lists `[w]`
+- [x] Old lists: `\pn` with levels and bullets. What no word says, where a count begins again and whether the numbers above are shown, is taken from
+  `\pntext`. A list that has no definition is numbered this way too, or has the number that was saved as text
+- [x] `\listtext` for readers that know no lists `[w]`
 - [-] Paragraph groups (`\pgptbl`): HTML `div`s that Word keeps for itself
 - [x] Tracked changes: inserted, deleted, moved (with author and date), what was changed of characters, paragraphs, sections, tables, rows and cells
 - [-] Changes of old paragraph numbers (`\pnr…`, `\dfr…`), merged and split cells (`\clmrgd…`, `\clsplit…`): the model has no place for them

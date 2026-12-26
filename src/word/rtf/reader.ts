@@ -13,8 +13,9 @@ import type { Mutable } from './codec.ts';
 import type { Font, ReadContext, Side } from './context.ts';
 import type { Color } from '../../core/color.ts';
 import type { Field } from './fields.ts';
-import { OldLists, type RawList, type RawOverride } from './lists.ts';
+import type { RawList, RawOverride } from './lists.ts';
 import type { PendingComment } from './notes.ts';
+import { OldLists } from './old-lists.ts';
 import type { RawParagraph } from './paragraph.ts';
 import { ByteBuffer, CLOSE, END, HEX, OPEN, Scanner, SYMBOL, TEXT, WORD } from './scanner.ts';
 import type { Destination, Group } from './destination.ts';
@@ -46,7 +47,6 @@ export class Reader implements ReadContext {
   readonly colors: Color[] = [];
   readonly styleIds = new Map<string, string>(); // by type and number
   readonly authors: string[] = [];
-  readonly listNumbers = new Set<number>();
   document: Mutable<RawDocument> = { ...NEW_DOCUMENT };
   readonly lists: Record<string, List> = {};
   readonly listDefinitions: Record<string, ListDefinition> = {};
@@ -315,7 +315,8 @@ export class Reader implements ReadContext {
   font(number: number): Font | undefined { return this.fonts.get(number); }
   style(number: number, type: Style['type'] = 'paragraph'): string | undefined { return this.styleIds.get(`${type} ${number}`); }
   author(number: number): string | undefined { return this.authors[number]; }
-  hasList(number: number): boolean { return this.listNumbers.has(number); }
+  // 0 is none, and one whose definition is missing is none either.
+  hasList(number: number | undefined): number is number { return !!number && this.rawLists.has(this.overrides.get(number)?.list ?? NaN); }
 
   // ---- ids ----
 

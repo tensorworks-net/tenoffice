@@ -17,7 +17,7 @@ import type { RichText } from '../../core/text/text.ts';
 import type { InlineDrawing, WordDocument } from '../model.ts';
 import { withLetters } from '../resolve/index.ts';
 import { Bytes } from './bytes.ts';
-import { ACROSS, AT_X, AT_Y, DOWN, lineOf, polygonOf, SIDES, SIZES_X, SIZES_Y, TO_X, TO_Y, WRAPS } from './drawings.ts';
+import { ACROSS, AT_X, AT_Y, DOWN, lineOf, PACKAGE, PACKAGES, polygonOf, SIDES, SIZES_X, SIZES_Y, TO_X, TO_Y, WRAPS } from './drawings.ts';
 import type { Story } from './fib.ts';
 import { writePlc } from './plc.ts';
 import { readBorder80, writeBorder80 } from './values.ts';
@@ -105,7 +105,7 @@ export class DrawingWriter implements DrawingsWriter {
 
   object(drawing: Drawing): { readonly number: number; readonly program: string } | undefined {
     if (drawing.type !== 'object' || !drawing.data || !drawing.frame) return undefined;
-    const storage = storageOf(entryOf(this.#document.media, drawing.data)), { program = 'Package', icon } = drawing;
+    const { program = 'Package', icon } = drawing, media = entryOf(this.#document.media, drawing.data), storage = media && storageOf(media, program);
     if (!storage) return undefined;
     const number = FIRST_OBJECT + this.objects.size, entries = new Map(storage.entries), object = { ...storage, entries };
     if (!entries.has(OBJECT_INFO)) entries.set(OBJECT_INFO, new Bytes().u16(icon ? ICON : 0, METAFILE, 0).take());
@@ -213,21 +213,17 @@ export class DrawingWriter implements DrawingsWriter {
 const embedded = (drawing: Drawing): RichText => ({ blocks: [{ type: 'paragraph', props: {}, content: [{ embed: { type: 'drawing', drawing } as InlineDrawing, props: {} }] }] });
 
 const FIRST_OBJECT = 1000000001, OBJECT_INFO = '\x03ObjInfo', ICON = 0x40, METAFILE = 3;
-// Those of Office since 2007 are packages, which are in a stream of a storage with the class of the program.
-const CLASSES: readonly (readonly [type: RegExp, clsid: string])[] = [
-  [/spreadsheetml/, '00020830-0000-0000-C000-000000000046'], [/wordprocessingml/, 'F4754C9B-64F5-4B40-8AF4-679732AC0607'], [/presentationml/, 'CF4F55F4-8F87-4D47-80BB-5808164BB3F8'],
-];
-function storageOf(media: Media | undefined): CfbSource | undefined {
-  if (!media) return undefined;
-  if (isCfb(media.data)) {
+function storageOf({ type, data }: Media, program: string): CfbSource | undefined {
+  if (isCfb(data)) {
     try {
-      return readCfb(media.data);
+      return readCfb(data);
     } catch {
       return undefined; // damaged: the picture is what remains
     }
   }
-  const clsid = CLASSES.find(([type]) => type.test(media.type))?.[1];
-  return clsid === undefined ? undefined : { clsid, entries: [['Package', media.data]] };
+  // Those of Office since 2007 are packages, which are in a stream of a storage with the class of the program.
+  const [, , clsid] = PACKAGES.find(([name]) => program.startsWith(name)) ?? PACKAGES.find(([, known]) => known === type) ?? [];
+  return clsid === undefined && type !== PACKAGE ? undefined : { clsid, entries: [['Package', data]] };
 }
 
 // Objects, and what is newer than the format, show their picture.

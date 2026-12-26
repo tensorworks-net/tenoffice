@@ -81,8 +81,9 @@ export class PageReader {
     const said = percent(attributes['style:scale-to']), scale = said !== undefined && said > 0 ? said : 1, kept: string[] = [];
     const [header, footer] = (['header', 'footer'] as const).map((kind): Place => {
       const edge = margin(kind === 'header' ? 'top' : 'bottom'), hasText = texts !== undefined && Object.keys(texts).some((key) => key.toLowerCase().endsWith(kind));
-      if (!isShown(child(master, `style:${kind}`))) return { text: Math.min(edge, USUAL_EDGE), cells: edge };
-      const area = child(layout, `style:${kind}-style`), own = child(area, AREA)?.attributes, height = textHeight(texts, kind, this.#usual.size), place = placeOf(kind, own ?? (area && NO_AREA), edge, height, scale);
+      const area = child(layout, `style:${kind}-style`), own = child(area, AREA)?.attributes;
+      if (!isShown(child(master, `style:${kind}`)) || (!own && !hasText)) return { text: Math.min(edge, USUAL_EDGE), cells: edge };
+      const height = textHeight(texts, kind, this.#usual.size), place = placeOf(kind, own ?? (area && NO_AREA), edge, height, scale);
       // Only what the place does not tell
       if (own && !isSameArea(areaFor(kind, place, height, scale).attributes, own)) kept.push(writeXml(xml(`style:${kind}-style`, null, xml(AREA, own))));
       return hasText ? place : { ...place, text: Math.min(place.cells, USUAL_EDGE) };

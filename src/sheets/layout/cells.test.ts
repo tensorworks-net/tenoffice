@@ -1,4 +1,5 @@
 import { expect, test } from 'vitest';
+import { richText } from '../../core/text/text.ts';
 import type { CellFormat } from '../model.ts';
 import { parseRange } from '../refs.ts';
 import { paintCells, type PaintOptions } from './cells.ts';
@@ -36,6 +37,8 @@ test('a number that does not fit is written with fewer digits, or as #', () => {
   expect(wordsIn(paint({ cells: { A1: 0.123456789 } }))).toEqual(['0.123457']);
   expect(wordsIn(paint({ cells: { A1: 123456789012 } }))).toEqual(['1.23E+11']);
   expect(wordsIn(paint({ cells: { A1: { value: 1e9, format: { number: '#,##0.00' } } } }))).toEqual(['########']);
+  const open = workbookOf({ cells: { A1: { value: 1e9, format: { number: '#,##0.00' } } } }, { dialect: 'opendocument' });
+  expect(wordsIn(paintCells(open, 0, parseRange('A1')!, environment, PAPER))).toEqual(['###']);
 });
 
 test('merged cells show the first of them over all their room', () => {
@@ -100,4 +103,14 @@ test('a slanted cell leans into the cells beside it, which may be painted withou
   expect(fillsIn(paint(input, 'E1:E1'))).toEqual([]);
   const [upright] = fillsIn(paint({ cells: { A1: { value: 'ab', format } }, rows }, 'B1:B1')); // without a border
   expect(upright!.box.width).toBeCloseTo(COLUMN);
+});
+
+const BLUE = { type: 'solid', color: [0, 0, 128, 1] };
+test('links in OpenDocument workbooks look like links: the whole text of a cell, or the part that is one', () => {
+  const part = richText([{ type: 'paragraph', props: {}, content: [{ text: 'press ', props: {} }, { text: 'here', props: { link: { url: 'https://a.example/' } } }] }]);
+  const sheet = { cells: { A1: 'all', A2: part, A3: { formula: 'HYPERLINK("b")', value: 'b' }, A4: 'none' }, links: ['A1', 'A2'].map((range) => ({ range, link: { url: 'https://a.example/' } })) };
+  const blue = (dialect?: 'opendocument') => leaves(paintCells(workbookOf(sheet, { ...(dialect && { dialect }) }), 0, parseRange('A1:A4')!, environment, PAPER))
+    .flatMap((item) => (item.type === 'text' && JSON.stringify(item.fill) === JSON.stringify(BLUE) ? [item.text] : []));
+  expect(blue('opendocument')).toEqual(['all', 'here', 'b']);
+  expect(blue()).toEqual([]);
 });

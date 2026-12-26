@@ -5,6 +5,7 @@ import { equal } from '../../equal.ts';
 import { CONNECTORS } from '../../drawing/geometry/old-shapes.ts';
 import { isSideways } from '../../drawing/geometry/transform.ts';
 import type { Connector, Drawing, Frame, Group, Picture, Shape, ShapeLook } from '../../drawing/model.ts';
+import { isParagraph } from '../../text/text.ts';
 import { findRecord, records, type OleRecord } from '../records.ts';
 import type { ArtPictures } from './blips.ts';
 import { readDepth } from './depth.ts';
@@ -121,9 +122,15 @@ function readOne(shape: ArtShape, box: Box | undefined, reading: Reading, within
   const { host } = reading, props = allProperties(shape, host);
   const frame = box && toFrame(box, shape, props);
   const known = !host.plain && shape.props.metroBlob ? readMetro(shape.props.metroBlob, host.pictures) : within;
-  const drawing = known && known.type !== 'group' ? withKnown(known, shape, known.frame ? frame : readShape(shape, frame, props, reading).frame, reading)
+  const drawing = known && known.type !== 'group' ? withKnown(withLines(known, shape.props), shape, known.frame ? frame : readShape(shape, frame, props, reading).frame, reading)
     : shape.children ? readGroup(shape, frame, props, reading, known?.type === 'group' ? known : undefined) : readShape(shape, frame, props, reading);
   return host.finish ? host.finish(drawing, drawing.type === 'shape' && shape.children ? withTextOf(shape, shape.children) : shape, known) : drawing;
+}
+
+// DrawingML has no word for WordArt whose form is filled by whole lines. The old properties beside it say so.
+function withLines(known: Drawing, { gtextUNICODE, gtextFShrinkFit }: ArtProps): Drawing {
+  if (known.type !== 'shape' || !known.body?.warp || !known.text || gtextUNICODE === undefined || gtextFShrinkFit !== false) return known;
+  return { ...known, body: { ...known.body, fullLines: true }, text: { blocks: known.text.blocks.map((block) => (isParagraph(block) ? { ...block, props: { ...block.props, lineHeight: 'fonts' } } : block)) } };
 }
 
 // A shape that older versions could not draw is a group for them, of a picture of it and a text box with its text.

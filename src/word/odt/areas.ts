@@ -2,7 +2,7 @@
 // need, but Word has to be told where the text begins: so it is worked out here how high they are, about.
 import { entryOf } from '../../core/entries.ts';
 import { readBorders, roomIn } from '../../core/odf/borders.ts';
-import { color, length, round, type Attributes } from '../../core/odf/values.ts';
+import { length, round, type Attributes } from '../../core/odf/values.ts';
 import type { ParagraphProps } from '../../core/text/properties.ts';
 import { isParagraph, type Paragraph, type RichText } from '../../core/text/text.ts';
 import type { HeaderRoom, Table, WordDocument, WordEmbed } from '../model.ts';
@@ -47,12 +47,12 @@ const lastSpace = ({ blocks }: RichText, document: WordDocument): number => {
 };
 
 // What style:header-footer-properties says.
-export function readRoom(kind: Kind, attributes: Attributes | undefined): HeaderRoom {
+export function readRoom(kind: Kind, attributes: Attributes | undefined): Omit<HeaderRoom, 'fill'> {
   const own = (name: string): number | undefined => length(entryOf(attributes, name) ?? entryOf(attributes, name.replace('fo:', 'fo_:'))), fixed = own('svg:height'), least = own('fo:min-height') ?? 0;
   // The room between it and the text is part of the height, and of what grows in it if it may.
   const dynamic = attributes?.['style:dynamic-spacing'] === 'true', gap = dynamic ? 0 : own(kind === 'header' ? 'fo:margin-bottom' : 'fo:margin-top') ?? 0;
-  const borders = readBorders(attributes ?? {}, undefined, true), fill = color(attributes?.['fo:background-color']);
-  return { least: round(fixed ?? least), gap: round(gap), ...(fixed !== undefined && { exact: true }), ...(Object.keys(borders).length && { borders }), ...(fill && { fill }) };
+  const borders = readBorders(attributes ?? {}, undefined, true);
+  return { least: round(fixed ?? least), gap: round(gap), ...(fixed !== undefined && { exact: true }), ...(Object.keys(borders).length && { borders }) };
 }
 
 // How much that is with one of these headers in it, about.

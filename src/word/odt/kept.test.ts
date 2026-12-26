@@ -1,6 +1,6 @@
 // What the model has no place for: it is still in the file after it was saved, or whoever opens or saves it is told.
 import { expect, test } from 'vitest';
-import type { ObjectFrame, Picture } from '../../core/drawing/model.ts';
+import type { ObjectFrame, Picture, Shape } from '../../core/drawing/model.ts';
 import { readZip, writeZip } from '../../core/package/zip.ts';
 import { paragraph, plainText } from '../../core/text/text.ts';
 import { createDocument } from '../create.ts';
@@ -60,6 +60,55 @@ test('the picture of a button is shown and stays in the file', async () => {
   const document = await odt.read!(file), saved = readZip(await odt.write!(document));
   expect((drawingIn(document) as ObjectFrame).instead).toMatchObject({ fill: { type: 'image' } });
   expect([saved.has('Pictures/b.png'), new TextDecoder().decode(saved.get('content.xml')!.read())]).toEqual([true, expect.stringContaining('form:image-data="Pictures/b.png"')]);
+});
+
+test('pictures behind paragraphs and cells stay, and those that nothing names do not', async () => {
+  const behind = (family: string, name: string): string => `<style:style style:name="${name}" style:family="${family}"><style:${family}-properties><style:background-image xlink:href="Pictures/${name}.png"/></style:${family}-properties></style:style>`;
+  const file = withParts(await odt.write!(createDocument([paragraph('a')])), {
+    'content.xml': content(`<office:text><text:p text:style-name="p">a</text:p><table:table><table:table-column/><table:table-row><table:table-cell table:style-name="c"><text:p>b</text:p></table:table-cell></table:table-row></table:table></office:text>`)
+      .replace('<office:body>', `<office:automatic-styles>${behind('paragraph', 'p')}${behind('table-cell', 'c')}</office:automatic-styles><office:body>`),
+    'Pictures/p.png': 'p', 'Pictures/c.png': 'c', 'Pictures/other.png': 'other',
+  });
+  const saved = readZip(await odt.write!(await odt.read!(file))), written = new TextDecoder().decode(saved.get('content.xml')!.read());
+  expect([...written.matchAll(/<style:background-image xlink:href="([^"]*)"/g)].map(([, name]) => name).sort()).toEqual(['Pictures/c.png', 'Pictures/p.png']);
+  expect([...saved.keys()].filter((name) => name.startsWith('Pictures/')).sort()).toEqual(['Pictures/c.png', 'Pictures/p.png']);
+});
+
+test('a picture behind the text of a frame, as older programs say it, is its fill', async () => {
+  const file = withParts(await odt.write!(createDocument([paragraph('a')])), {
+    'content.xml': content('<office:text><text:p><draw:frame draw:style-name="f" svg:width="90pt" svg:height="60pt"><draw:text-box><text:p>in it</text:p></draw:text-box></draw:frame></text:p></office:text>')
+      .replace('<office:body>', '<office:automatic-styles><style:style style:name="f" style:family="graphic"><style:graphic-properties><style:background-image xlink:href="Pictures/b.png" style:repeat="stretch"/></style:graphic-properties></style:style></office:automatic-styles><office:body>'),
+    'Pictures/b.png': 'b',
+  });
+  const document = await odt.read!(file), saved = await odt.write!(document);
+  for (const { media, body } of [document, await odt.read!(saved)]) {
+    const { fill } = drawingIn({ media, body } as WordDocument) as Shape;
+    expect([fill?.type, fill?.type === 'image' && media[fill.media!]?.name]).toEqual(['image', 'Pictures/b.png']);
+  }
+});
+
+test('a section that begins or ends on pages of another kind stays around its paragraphs', async () => {
+  const text = (body: string): string => `<office:text>${body}</office:text>`, section = (inner: string): string => `<text:section text:name="S" text:protected="true">${inner}</text:section>`, p = (word: string, style = 'Standard'): string => `<text:p text:style-name="${style}">${word}</text:p>`;
+  const written = async (body: string): Promise<readonly string[]> => {
+    const file = withParts(await odt.write!(createDocument([paragraph('a')])), {
+      'content.xml': content(text(body)).replace('<office:body>', '<office:automatic-styles><style:style style:name="N" style:family="paragraph" style:master-page-name="Other"/></office:automatic-styles><office:body>'),
+      'styles.xml': `<office:document-styles ${NAMESPACES} xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0"><office:automatic-styles><style:page-layout style:name="p"><style:page-layout-properties fo:page-width="300pt" fo:page-height="300pt"/></style:page-layout><style:page-layout style:name="q"><style:page-layout-properties fo:page-width="200pt" fo:page-height="200pt"/></style:page-layout></office:automatic-styles><office:master-styles><style:master-page style:name="Standard" style:page-layout-name="p"/><style:master-page style:name="Other" style:page-layout-name="q"/></office:master-styles></office:document-styles>`,
+    });
+    const saved = new TextDecoder().decode(readZip(await odt.write!(await odt.read!(file))).get('content.xml')!.read());
+    return [...saved.matchAll(/<text:section [^>]*>|<\/text:section>|<text:p[^>]*>([^<]*)<|<text:p[^>]*\/>/g)].map(([tag, word]) => (word !== undefined ? word : tag.startsWith('</') ? ')' : tag.startsWith('<text:p') ? '-' : '('));
+  };
+  expect(await written(p('a') + section(p('b', 'N') + p('c')) + p('d'))).toEqual(['a', '(', 'b', 'c', ')', 'd']);
+  expect(await written(p('a') + section(p('b') + p('c', 'N')) + p('d'))).toEqual(['a', '(', 'b', ')', '(', 'c', ')', 'd']); // two, for pages are written one after the other
+  expect(await written(p('a') + section(p('b')) + p('c', 'N'))).toEqual(['a', '(', 'b', ')', 'c']);
+});
+
+test('a picture that is as wide as its frame keeps the width that it has there', async () => {
+  const file = withParts(await odt.write!(createDocument([paragraph('a')])), {
+    'content.xml': content('<office:text><text:p><draw:frame svg:width="90pt" svg:height="60pt"><draw:text-box><text:p><draw:frame text:anchor-type="paragraph" style:rel-width="100%" svg:width="90pt" svg:height="30pt"><draw:image xlink:href="Pictures/b.png"/></draw:frame></text:p></draw:text-box></draw:frame></text:p></office:text>'),
+    'Pictures/b.png': 'b',
+  });
+  const written = new TextDecoder().decode(readZip(await odt.write!(await odt.read!(file))).get('content.xml')!.read());
+  expect(/<draw:frame [^>]*rel-width="100%"[^>]*>/.exec(written)?.[0]).toContain('svg:width="90pt"');
 });
 
 test('of a picture in two forms the one that can be drawn is shown, and both stay', async () => {

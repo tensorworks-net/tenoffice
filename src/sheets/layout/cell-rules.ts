@@ -2,7 +2,7 @@
 // LibreOffice, which measures every row again that was not set by hand, whatever height the file has for it.
 import type { CellFont, Workbook } from '../model.ts';
 import { indentStep } from '../ods/indent.ts';
-import { cut, HUNDREDTH, lineSize, type LineSizes, openLineSize, paddingPixels, PIXEL } from './sizes.ts';
+import { cut, EAST_ASIAN, HUNDREDTH, lineSize, type LineSizes, openLineSize, paddingPixels, PIXEL } from './sizes.ts';
 
 export interface Room {                    // points that are kept free
   readonly before: number;                 // on the left of text
@@ -13,12 +13,15 @@ export interface Room {                    // points that are kept free
 export interface CellRules {
   readonly line: LineSizes;
   readonly measuresAgain: boolean;         // heights in the file are only what was measured last
+  readonly link?: CellFont;                // how links look, whatever their cells say
   readonly needed: number;                 // how much of a line has to have room for it to be shown, in the middle and at the bottom of a cell
   empty(size: number): number;             // the height of a row with nothing in it but formats with letters of a size, if it is measured again
   settled(height: number, inFile: number): number; // what becomes of a height that was measured
   room(padding: number | undefined, digit: number): Room; // `digit`: the pixels one of the default font takes
   indentStep(normal: CellFont | undefined, space: number): number; // `space`: how wide one is in the default font
   forNumber(width: number): number;        // how wide a number may be in a column: into the room at its sides
+  hashes(room: number, width: number): number; // how many there are instead of a number that has no room, each so wide
+  isMeasured(text: string): boolean;       // whether that counts how high the letters of one line are, or only their size
   // The height of a row with one line in letters of a size, with several that are so high together, and with turned text.
   single(size: number, line: number, room: Room): number;
   several(lines: number, room: Room): number;
@@ -33,32 +36,39 @@ const EXCEL: CellRules = {
   room: (_padding, digit) => ({ before: paddingPixels(digit) * PIXEL, after: (paddingPixels(digit) + 1) * PIXEL, above: 0 }),
   indentStep: (_normal, space) => 3 * space,
   forNumber: (width) => width - 2 * PIXEL,
+  hashes: (room, width) => Math.max(1, Math.floor(room / width)),
+  isMeasured: () => false,                 // or always, which comes to the same
   single: (_size, line) => line,
   several: (lines) => lines,
   turned: (height) => Math.ceil((height + 2 * PIXEL) / PIXEL) * PIXEL,
 };
 
-// Measured in LibreOffice 26.8. A single line is not measured there: its row only depends on the size of its letters. Lengths
+// Measured in LibreOffice 26.8. A single line is not measured there: its row only depends on the size of its letters, unless
+// these are of East Asia and others together. Lengths
 // are whole twips when they are added up, and whole hundredths of a millimeter in the end.
+const LETTER = /[!-\u02af\p{Script=Latin}\p{Script=Greek}\p{Script=Cyrillic}]/u;
 const PADDING = 0.35 * (72 / 25.4);
 const TWIP = 1 / 20;
 const withPadding = (height: number, { above }: Room): number => cut(height + 2 * (above - PADDING), HUNDREDTH);
+const onScreen = (height: number): number => Math.trunc((Math.round(height / TWIP) * TWIP) / PIXEL + 1e-6);
 const single = (size: number): number => cut(1.18 * size, TWIP) + 0.85;
 const OPEN_DOCUMENT: CellRules = {
-  line: openLineSize, measuresAgain: true, needed: 0,
+  line: openLineSize, measuresAgain: true, needed: 0, link: { color: { rgb: '000080' }, underline: 'single' },
   empty: (size) => cut(Math.max(12.8, single(size)), HUNDREDTH),
   // It stays as it was if that makes no difference on the screen.
-  settled: (height, inFile) => (Math.trunc(height / PIXEL) === Math.trunc(inFile / PIXEL) ? cut(Math.round(inFile / TWIP) * TWIP, HUNDREDTH) : height),
+  settled: (height, inFile) => (onScreen(height) === onScreen(inFile) ? cut(Math.round(inFile / TWIP) * TWIP, HUNDREDTH) : height),
   room: (padding = PADDING) => ({ before: padding, after: padding, above: padding }),
   indentStep: (normal) => indentStep(normal),
   forNumber: (width) => width,
+  hashes: () => 3,
+  isMeasured: (text) => EAST_ASIAN.test(text) && LETTER.test(text),
   single: (size, _line, room) => withPadding(single(size), room),
-  several: (lines, room) => withPadding(lines + 1.43, room),
-  turned: (height, room) => withPadding(height + 1.43, room),
+  several: (lines, room) => withPadding(lines + 1.46, room),
+  turned: (height, room) => withPadding(height + 1.46, room),
 };
 
 // Where widths are lengths they have been measured without the pixels that Excel adds.
-const EXCEL_IN_LENGTHS: CellRules = { ...EXCEL, forNumber: OPEN_DOCUMENT.forNumber };
+const EXCEL_IN_LENGTHS: CellRules = { ...EXCEL, forNumber: OPEN_DOCUMENT.forNumber, hashes: OPEN_DOCUMENT.hashes };
 
 export const cellRulesOf = ({ dialect, columnUnit }: Pick<Workbook, 'dialect' | 'columnUnit'>): CellRules =>
   (dialect === 'opendocument' ? OPEN_DOCUMENT : columnUnit ? EXCEL_IN_LENGTHS : EXCEL);

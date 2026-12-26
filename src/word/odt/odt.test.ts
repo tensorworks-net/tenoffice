@@ -5,7 +5,7 @@ import type { CharacterProps, ParagraphProps } from '../../core/text/properties.
 import { readZip, writeZip } from '../../core/package/zip.ts';
 import { COLUMN_BREAK, isParagraph, paragraph, plainText, richText, type Block, type Embed, type Inline, type Paragraph, type RichText } from '../../core/text/text.ts';
 import { createDocument } from '../create.ts';
-import type { InlineDrawing, Table, TableCell, WordDocument } from '../model.ts';
+import type { InlineDrawing, SectionProps, Table, TableCell, WordDocument } from '../model.ts';
 import { fodt, odt } from './index.ts';
 
 const again = async (document: WordDocument): Promise<WordDocument> => odt.read!(await odt.write!(document));
@@ -294,13 +294,28 @@ test('a first page with other margins than those after it', async () => {
   expect((await again(document)).section).toEqual(document.section);
 });
 
+test('each page style has its own background, and the document that of the first', async () => {
+  const page = (name: string, attributes: string, inner = ''): string => `<style:page-layout style:name="${name}"><style:page-layout-properties fo:page-width="200pt" fo:page-height="300pt" fo:margin="20pt" ${attributes}>${inner}</style:page-layout-properties></style:page-layout>`;
+  const master = (name: string, next = ''): string => `<style:master-page style:name="${name}" style:page-layout-name="${name}"${next && ` style:next-style-name="${next}"`}/>`, on = (name: string): string => `<text:p text:style-name="${name}">a</text:p>`;
+  const start = (name: string): string => `<style:style style:name="${name}" style:family="paragraph" style:master-page-name="${name}"/>`;
+  const picture = '<style:background-image style:repeat="no-repeat" style:position="bottom right"><office:binary-data>iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==</office:binary-data></style:background-image>';
+  const pages = page('First', 'fo:background-color="#ff0000"') + page('Later', '') + page('Third', 'fo:background-color="transparent"', picture), masters = master('First', 'Later') + master('Later') + master('Third');
+  const read = async (generator: string): Promise<WordDocument> => flat(on('First') + on('Third') + '<text:p>b</text:p>', { before: `<office:meta><meta:generator>${generator}</meta:generator></office:meta>`, automatic: pages + start('First') + start('Third'), masters });
+  const document = await read('LibreOffice/7.5.7.2$Linux_X86_64 LibreOffice_project/1'), groundsOf = ({ body, section }: WordDocument) => [(body.blocks[0] as Paragraph).props.section as SectionProps, section].map(({ background, laterPages }) => ({ background, later: laterPages?.background }));
+  expect(document).toMatchObject({ background: { rgb: 'FF0000' }, settings: { showBackground: true } });
+  expect(groundsOf(document)).toMatchObject([{ background: undefined, later: { fill: { type: 'none' } } }, { background: { fill: { type: 'image', stretch: { right: 0, bottom: 0 } } }, later: undefined }]);
+  expect(groundsOf(await again(document))).toEqual(groundsOf(document));
+  // Before LibreOffice 6.3 it went to the margins only.
+  expect(groundsOf(await read('OpenOffice.org/3.3$Win32 OpenOffice.org_project/330m20$Build-9567'))).toMatchObject([{ background: { fill: { type: 'solid' }, withinMargins: true } }, { background: { withinMargins: true } }]);
+});
+
 test('the borders of a header and the number of a note in a hanging line', async () => {
   const pages = '<style:page-layout style:name="p"><style:page-layout-properties fo:margin="50pt"/><style:header-style><style:header-footer-properties fo:min-height="20pt" fo:border-bottom="1pt solid #ff0000" fo:padding="2pt" fo:background-color="#00ff00"/></style:header-style></style:page-layout>';
   const note = '<text:note text:id="ftn1" text:note-class="footnote"><text:note-citation>1</text:note-citation><text:note-body><text:p text:style-name="Hung">Said</text:p></text:note-body></text:note>';
   const document = await flat(`<text:p>b${note}</text:p>`, { automatic: pages, styles: '<style:style style:name="Hung" style:family="paragraph"><style:paragraph-properties fo:margin-left="17pt" fo:text-indent="-17pt"/></style:style>',
     masters: '<style:master-page style:name="Standard" style:page-layout-name="p"><style:header><text:p>a</text:p></style:header></style:master-page>' });
   const noteIn = ({ body }: WordDocument) => plainText((embedsIn(body.blocks[0])[0] as unknown as { content: RichText }).content);
-  expect(document.section.headerRoom).toMatchObject({ least: 20, gap: 0, fill: { rgb: '00FF00' }, borders: { bottom: { style: 'single', width: 1, color: { rgb: 'FF0000' }, space: 2 }, left: { style: 'none', space: 2 } } });
+  expect(document.section.headerRoom).toMatchObject({ least: 20, gap: 0, fill: { type: 'solid', color: { rgb: '00FF00' } }, borders: { bottom: { style: 'single', width: 1, color: { rgb: 'FF0000' }, space: 2 }, left: { style: 'none', space: 2 } } });
   expect(noteIn(document)).toMatch(/\tSaid$/);
   const back = await again(document);
   expect([back.section, noteIn(back)]).toEqual([document.section, noteIn(document)]);
@@ -394,6 +409,19 @@ test('a grid that only says how many lines a page has', async () => {
   const layout = '<style:page-layout style:name="p1"><style:page-layout-properties fo:page-width="500pt" fo:page-height="800pt" fo:margin="50pt" style:layout-grid-mode="line" style:layout-grid-lines="35"/></style:page-layout>';
   const { section } = await flat('<text:p>x</text:p>', { automatic: layout, masters: '<style:master-page style:name="Standard" style:page-layout-name="p1"/>' });
   expect(section.grid).toEqual({ type: 'lines', linePitch: 20 });
+});
+
+test('a style without borders has none of the room that the style it is based on has for its own', async () => {
+  const styles = { Boxed: { type: 'paragraph', name: 'Boxed', paragraph: { borderTop: { style: 'single', width: 1, space: 8 } } }, Plain: { type: 'paragraph', name: 'Plain', basedOn: 'Boxed', paragraph: { borderTop: { style: 'none', width: 0 } } } } as const, start = withBody([paragraph('a', { style: 'Plain' })]);
+  const back = await again({ ...start, styles: { ...start.styles, ...styles } });
+  expect(back.styles['Plain']!.paragraph!.borderTop).toMatchObject({ style: 'none' });
+  expect(back.styles['Plain']!.paragraph!.borderTop!.space ?? 0).toBe(0);
+});
+
+test('a section with a condition is hidden only if it says that this hides it, and if it was true', async () => {
+  const hides = async (attributes: string): Promise<boolean> => (await flat(`<text:section text:name="S" ${attributes}><text:p>a</text:p></text:section>`)).body.blocks.filter(isParagraph).some(({ content }) => content.some(({ text = '', props }) => text === 'a' && props.hidden === true));
+  const condition = 'text:condition="ooow:true"', was = 'text:is-hidden="true"';
+  expect([await hides('text:display="none"'), await hides(`text:display="condition" ${condition} ${was}`), await hides(`text:display="condition" ${condition}`), await hides(`${condition} ${was}`)]).toEqual([true, true, false, false]);
 });
 
 test('what is hidden is on no page, whatever page it asks for', async () => {

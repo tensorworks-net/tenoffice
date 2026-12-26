@@ -13,8 +13,9 @@ export type HtmlElement = XmlElement;
 export const parseHtml = (source: string): HtmlElement => parsePage(source).root;
 
 // Also whether browsers show it the way they did before there were standards, as a page without a doctype.
-export function parsePage(source: string): { readonly root: HtmlElement; readonly quirks: boolean } {
-  const builder = new TreeBuilder();
+// `isXml`: it is written as XML, as in books, where <a id="x"/> ends where it begins.
+export function parsePage(source: string, isXml = false): { readonly root: HtmlElement; readonly quirks: boolean } {
+  const builder = new TreeBuilder(isXml);
   scanHtml(source, builder);
   return { root: builder.html, quirks: builder.quirks };
 }
@@ -67,8 +68,10 @@ class TreeBuilder implements HtmlHandler {
   #inBody = false;
   quirks = true;                           // no doctype, as in all of Word's HTML: a table may be in a paragraph
   #skipNewline = false;
+  readonly #isXml: boolean;
 
-  constructor() {
+  constructor(isXml: boolean) {
+    this.#isXml = isXml;
     this.#append(this.html, this.#head);
     this.#append(this.html, this.#body);
   }
@@ -107,6 +110,11 @@ class TreeBuilder implements HtmlHandler {
       }
       while (this.foreign) this.#open.pop();
       name = lower;
+    }
+    if (this.#isXml && selfClosing && !VOID.has(name)) {
+      this.open(name, attributes, false);
+      this.close(name);
+      return undefined;
     }
     if (name === 'html' || name === 'body') {
       const element = name === 'html' ? this.html : this.#body;

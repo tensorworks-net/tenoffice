@@ -147,6 +147,7 @@ export interface ObjectFrame extends DrawingBase {
   readonly data?: string;                  // id of the media
   readonly url?: string;                   // if linked
   readonly icon?: boolean;
+  readonly follows?: 'scheme' | 'text';    // the colors of the slide that its program is to take: all, or those of text and background
   readonly image?: ImageFill;
   readonly instead?: Shape;                // what is shown for one that is not known, where that is no picture
   readonly look?: ShapeLook;               // around the picture

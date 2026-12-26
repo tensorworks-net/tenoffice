@@ -4,12 +4,13 @@ import { createHash } from 'node:crypto';
 import { readdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, join } from 'node:path';
+import { loadImage } from '@napi-rs/canvas';
 import type { Media } from '../../src/core/document/document.ts';
 import type { Fonts } from '../../src/core/fonts/fonts.ts';
+import { toDisplayable } from '../../src/core/image/displayable.ts';
 import { isCfb, readCfb, readStream } from '../../src/core/package/cfb.ts';
 import { Package } from '../../src/core/package/opc.ts';
 import { textContent } from '../../src/core/package/xml.ts';
-import { pathBounds } from '../../src/core/paint/bounds.ts';
 import { paintScene, type PaintOptions } from '../../src/core/paint/canvas.ts';
 import { imagesIn, loadImages } from '../../src/core/paint/images.ts';
 import type { Page, Scene } from '../../src/core/paint/scene.ts';
@@ -86,12 +87,46 @@ export function isPlain({ width: across, height, data }: { readonly width: numbe
   return true;
 }
 
-// Word ends the metafile of a page with a hairline around all of it, which is not of the document. Ours would lack it, and
-// on a page with little on it that is most of the difference.
-export function withoutFrame<T extends { readonly width: number; readonly height: number; readonly scene: Scene }>(picture: T): T {
-  const { width, height, scene } = picture, at = scene.findLastIndex((item) => {
-    const bounds = item.type === 'path' && !item.fill && item.stroke ? pathBounds(item.path) : undefined, near = (a: number, b: number): boolean => Math.abs(a - b) < 0.01 * height;
-    return bounds !== undefined && near(bounds.x, 0) && near(bounds.y, 0) && near(bounds.width, width) && near(bounds.height, height);
-  });
-  return at < 0 || at < scene.length - 3 ? picture : { ...picture, scene: scene.toSpliced(at, 1) };
+// The picture in the file as large as ours, and what is drawn in it if it is a metafile.
+export async function officePicture(thumbnail: Media, { width, height }: { readonly width: number; readonly height: number }, own: Fonts, app: string): Promise<{ readonly picture: Drawable; readonly scene?: Scene }> {
+  const shown = await toDisplayable(thumbnail, own), drawn = shown && 'scene' in shown ? shown : undefined;
+  const picture = drawn ? await painted(drawn, drawn.media, width, own)
+    : await painted({ width, height, scene: [{ type: 'image', image: 'thumbnail', bounds: { x: 0, y: 0, width, height } }] }, { thumbnail }, width, own);
+  if (/^(word|doc)$/.test(app)) withoutFrame(picture);
+  return { ...(drawn && { scene: drawn.scene }), picture };
+}
+
+// Word draws a line around the page, which is not of the document: a hairline in metafiles, a few pixels in others. Ours lacks
+// it, and on a page with little on it that would be most of the difference. What goes on inward is a page's own color.
+function withoutFrame(picture: Drawable): void {
+  const { width, height } = picture, context = picture.getContext('2d'), reach = Math.ceil(0.015 * height);
+  const sides = [
+    (i: number, wide = 1) => [0, i, width, wide], (i: number, wide = 1) => [0, height - i - wide, width, wide],
+    (i: number, wide = 1) => [i, 0, wide, height], (i: number, wide = 1) => [width - i - wide, 0, wide, height],
+  ] as const;
+  const isLine = (side: typeof sides[number], i: number): boolean => {
+    const { data } = context.getImageData(...side(i) as [number, number, number, number]);
+    let dark = 0;
+    for (let k = 0; k < data.length; k += 4) if (data[k]! + data[k + 1]! + data[k + 2]! < 3 * 245) dark++;
+    return dark > 0.9 * data.length / 4;
+  };
+  const depths = sides.map((side) => Array.from({ length: reach }, (_, i) => i).findLastIndex((i) => isLine(side, i)));
+  if (depths.filter((depth) => depth >= 0).length < 2 || depths.includes(reach - 1)) return;
+  context.resetTransform(); // painting has left its scale
+  context.fillStyle = 'white';
+  sides.forEach((side, i) => { if (depths[i]! >= 0) context.fillRect(...side(0, depths[i]! + 2) as [number, number, number, number]); });
+}
+
+// Ours as PowerPoint makes a thumbnail: the slide as it is on a screen, at 96 pixels to the inch, each pixel the average of
+// what falls on it, stored as a JPEG. Drawn in the small size at once, lines are much too strong.
+export async function asThumbnail(page: Page, media: Readonly<Record<string, Media>>, own: Fonts, { width, height }: { readonly width: number; readonly height: number }, quality: number): Promise<Media> {
+  const times = Math.max(1, Math.round(page.width * 96 / 72 / width)), large = await painted(page, media, times * width, own);
+  const { data } = large.getContext('2d').getImageData(0, 0, large.width, large.height), { canvas: small, context } = canvas(width, height), result = context.createImageData(width, height);
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) for (let k = 0; k < 4; k++) {
+    let sum = 0;
+    for (let v = 0; v < times; v++) for (let u = 0; u < times; u++) sum += data[4 * (Math.min(large.height - 1, y * times + v) * large.width + x * times + u) + k]!;
+    result.data[4 * (y * width + x) + k] = sum / times ** 2;
+  }
+  context.putImageData(result, 0, 0);
+  return { type: 'image/jpeg', data: new Uint8Array(small.toBuffer('image/jpeg', quality)) };
 }

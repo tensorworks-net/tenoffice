@@ -76,11 +76,12 @@ const field = (instruction: string): Action => (reader) => {
 // Everything about the paragraph that ends here. It has the number of a list of old if it says so.
 function paragraphHere(reader: Reader): ReturnType<Reader['useParagraph']> {
   const paragraph = reader.useParagraph(), { story, numbering } = { story: reader.group.story, numbering: paragraph.numbering };
-  const isListed = numbering !== undefined || (paragraph.listNumber !== undefined && paragraph.listNumber !== 0 && reader.hasList(paragraph.listNumber));
-  if (!isListed && reader.number) story.prepend(reader.number);
+  const isListed = reader.hasList(paragraph.listNumber);
+  if (!isListed && numbering === undefined && reader.number) story.prepend(reader.number);
+  const saved = (reader.number ?? []).map(({ text = '' }) => text).join('').split('\t')[0]!.trim();
   reader.number = undefined;
-  const list = reader.oldLists.list(numbering);
-  return list && !paragraph.listNumber ? { ...paragraph, list } : paragraph;
+  const list = isListed ? undefined : reader.oldLists.next(numbering, saved);
+  return list ? { ...paragraph, list } : paragraph;
 }
 
 const say = (character: string): Action => (reader) => reader.group.story.text(character, reader.look);

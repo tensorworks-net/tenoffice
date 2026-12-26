@@ -22,6 +22,7 @@ export interface LoadedImage {
 export interface LoadOptions {
   readonly decode?: DecodeImage;           // where there is no browser to do it
   readonly fonts?: Fonts;                  // for the text in metafiles, which are not loaded without
+  readonly later?: boolean;                // those that say how large they are come without `source`: see `decoded`
 }
 export type DecodeImage = (data: Uint8Array, type: string) => Promise<LoadedImage['source']>;
 
@@ -42,8 +43,11 @@ export async function loadImages(media: Readonly<Record<string, Media>>, ids: It
   return images;
 }
 
+// The pixels of a picture that was loaded without.
+export const decoded = async ({ media }: LoadedImage, { decode }: LoadOptions = {}): Promise<LoadedImage['source']> => (await loadedOf(media, { decode }))?.source;
+
 const loadedOf = (media: Media, options: LoadOptions): Promise<Loaded | undefined> =>
-  known(media, `${numberOf(options.decode)} ${numberOf(options.fonts)}`, async (weigh) => {
+  known(media, `${numberOf(options.decode)} ${numberOf(options.fonts)} ${options.later}`, async (weigh) => {
     try {
       const { loadImage } = await import('./load-image.ts'), loaded = await loadImage(media, options);
       if (loaded?.source) weigh(loaded.width * loaded.height);

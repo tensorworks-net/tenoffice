@@ -4,7 +4,7 @@
 import { resolveColor, toHex, type Color, type ColorContext } from '../color.ts';
 import type { KeptPart, Media, WriteOptions } from '../document/document.ts';
 import { entryOf } from '../entries.ts';
-import { serialize, writeXml, writeXmlPieces, xml, type XmlElement, type XmlNode } from '../package/xml.ts';
+import { elements, serialize, writeXml, writeXmlPieces, xml, type XmlElement, type XmlNode } from '../package/xml.ts';
 import { lockOdf } from '../package/unlock.ts';
 import { packText, writeZip, type PackedFile, type ZipFile } from '../package/zip.ts';
 import { writeFontFace } from './character.ts';
@@ -189,11 +189,24 @@ export class OdfOutput {
       for (const [name, { type: kind_, data }] of own) files.push({ name: `${path}/${name}`, type: kind_, data });
       return [{ path: `${path}/`, type }, ...inner.map((one) => ({ path: `${path}/${one.path}`, type: one.type }))];
     });
-    const names = new Set(files.map(({ name }) => name));
-    for (const [name, { type, data }] of Object.entries(kept)) if (!names.has(name) && !name.startsWith('office:') && name !== 'mimetype') files.push({ name, type, data });
+    const names = new Set(files.map(({ name }) => name)), others = Object.entries(kept).filter(([name]) => !names.has(name) && !name.startsWith('office:') && name !== 'mimetype');
+    const named = others.some(([name]) => PICTURE.test(name)) ? namedIn([content, common, ...this.master.elements, masters]) : undefined;
+    for (const [name, { type, data }] of others) if (!PICTURE.test(name) || named?.has(name)) files.push({ name, type, data });
     const all = pack(MIME + kind, files, directories);
     return writeZip(password ? await lockOdf(all.filter((file): file is ZipFile => 'data' in file), password) : all);
   }
+}
+
+const PICTURE = /^Pictures\//;
+// The files that anything in these elements refers to
+function namedIn(roots: readonly XmlElement[]): ReadonlySet<string> {
+  const found = new Set<string>(), left = [...roots];
+  for (let element = left.pop(); element; element = left.pop()) {
+    const href = element.attributes['xlink:href'];
+    if (href) found.add(href.replace(/^\.\//, ''));
+    for (const inner of elements(element)) left.push(inner);
+  }
+  return found;
 }
 
 // All files of a package: its type first, readable without unpacking, and the list of its files last.

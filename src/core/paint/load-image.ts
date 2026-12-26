@@ -15,9 +15,11 @@ export async function loadImage(original: Media, options: LoadOptions): Promise<
     const { width, height, scene, media } = shown;
     return { width, height, scene, media: original, inside: await loadImages(media, Object.keys(media), options) };
   }
-  const isDrawn = shown.type === 'image/svg+xml', { width = 1, height = 1 } = isDrawn ? {} : sniff(shown.data) ?? {};
+  const isDrawn = shown.type === 'image/svg+xml', { width = 0, height = 0 } = isDrawn ? {} : sniff(shown.data) ?? {};
   if (width * height > limit('pixels')) return undefined; // which a kilobyte can say
-  const data = isDrawn ? withSvgSize(shown.data) : asOfficeReads(shown.data), source = await (options.decode ?? decodeInBrowser)(data, shown.type);
+  const data = isDrawn ? withSvgSize(shown.data) : asOfficeReads(shown.data);
+  if (options.later && width && height) return { width, height, media: { ...shown, data } };
+  const source = await (options.decode ?? decodeInBrowser)(data, shown.type);
   return source && { width: source.width, height: source.height, source, media: { ...shown, data } };
 }
 

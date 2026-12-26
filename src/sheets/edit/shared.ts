@@ -11,7 +11,7 @@ import {
 } from '../../core/edit/change.ts';
 import type { Refused } from '../../core/edit/check.ts';
 import type { SharedDocument } from '../../core/edit/editor.ts';
-import { Replica, type Anchor, type Inside, type Made, type PlaceIn, type ReplicaOptions } from '../../core/edit/replica.ts';
+import { Replica, type Anchor, type Inside, type Made, type PlaceIn, type ReplicaOptions, type Undone } from '../../core/edit/replica.ts';
 import { sheetName } from '../create.ts';
 import { Grid, type GridEdit } from '../grid.ts';
 import type { Cell, Sheet, Workbook } from '../model.ts';
@@ -103,6 +103,11 @@ export class SharedWorkbook implements SharedDocument<Workbook> {
       this.#shown = before;
       throw error;
     }
+  }
+
+  undo(steps: readonly (readonly ChangeRange[])[]): Undone {
+    const { ops, ...undone } = this.#replica.undo(steps);
+    return { ...undone, ops: this.#follow(ops) };
   }
 
   toggle(ranges: readonly ChangeRange[], off: boolean): Made {
@@ -224,7 +229,7 @@ export class SharedWorkbook implements SharedDocument<Workbook> {
     const edit = op.edit as GridEdit;
     if (!('cells' in edit)) return op;
     const seen = get(this.#shown, path) as Grid, own = get(this.#replica.document, path) as Grid;
-    return { path, edit: { cells: edit.cells.map(([row, column, cell]) => {
+    return { path, edit: { ...edit, cells: edit.cells.map(([row, column, cell]) => {
       if (!cell || !hasReferences(cell)) return [row, column, cell] as const;
       const before = seen.cell(row, column), kept = own.cell(row, column);
       if (before && cell.formula === before.formula && cell.array === before.array && cell.table === before.table) {

@@ -1,6 +1,7 @@
 // What is selected in rich text, wherever it is in a document.
 import { get, mapPosition, samePath, type Edit, type Op, type Path, type TextPosition } from '../../document/op.ts';
 import type { Patch } from '../delta.ts';
+import type { MathSelection } from '../../math/caret.ts';
 import type { CharacterProps } from '../properties.ts';
 import { blockLength, blockStarts, isParagraph, isRichText, locate, textLength, type BlockPosition, type RichText } from '../text.ts';
 
@@ -10,6 +11,7 @@ export interface TextSelection {
   readonly anchor: TextPosition;
   readonly focus: TextPosition;
   readonly pending?: Patch<CharacterProps>; // formatting chosen at a caret, for what is typed next
+  readonly equation?: MathSelection;       // one equation is selected, as a whole; and in it this is, or the caret is there (core/math/edit/writing.ts)
 }
 export type TextEdit = Edit<TextSelection>;
 
@@ -24,6 +26,10 @@ export const select = (path: Path, from: number, to = from): TextSelection => ({
 export const selectOf = ({ path, from, to }: TextRange): TextSelection => select(path, from, to);
 
 export const isCaret = ({ anchor, focus }: TextSelection): boolean => anchor.offset === focus.offset && samePath(anchor.path, focus.path);
+
+// Where the equation begins that somebody writes in.
+export const equationOf = ({ anchor, focus, equation }: TextSelection): TextPosition | undefined =>
+  (equation && focus.offset === anchor.offset + 1 && samePath(anchor.path, focus.path) ? anchor : undefined);
 
 export function textOf(document: unknown, path: Path): RichText {
   const text = get(document, path);

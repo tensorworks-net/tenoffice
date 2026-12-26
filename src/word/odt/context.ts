@@ -34,5 +34,5 @@ export interface OdtInput extends OdfInput {
 
 export const NO_PROPS: CharacterProps = Object.freeze({});
 
-// Whether a section is
-export const isHidden = (attributes: Readonly<Record<string, string | undefined>>): boolean => attributes['text:display'] === 'none' || attributes['text:is-hidden'] === 'true';
+// Whether a section is: always, or because of a condition that was true when it was saved, but not if it only has the condition.
+export const isHidden = ({ 'text:display': display, 'text:is-hidden': hidden }: Readonly<Record<string, string | undefined>>): boolean => display === 'none' || (display === 'condition' && hidden === 'true');

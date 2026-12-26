@@ -56,6 +56,10 @@ class Alone<D> implements Subject<D> {
     return { changes: [{ client: 1, seq: this.#last.push(done) }], ops: all };
   }
 
+  undo(steps: readonly (readonly ChangeRange[])[]): ReturnType<Subject<D>['undo']> {
+    return this.toggle(steps.flat(), true);
+  }
+
   toggle(changes: readonly ChangeRange[], off: boolean): ReturnType<Subject<D>['toggle']> {
     const which = changes.flatMap(([, first, count]) => Array.from({ length: count }, (_, i) => first + i - 1));
     const ops = (off ? which.reverse() : which).flatMap((i) => {

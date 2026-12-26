@@ -33,7 +33,7 @@ const isWord = (value: Scalar | undefined): value is string => typeof value === 
 // Slanted words are where they touch the lower edge, but words on their side are on the other one: so the pictures of Excel at
 // `textRotation` in the standard (ECMA-376, 18.8.1).
 export function sideOf({ value, look }: Pick<CellView, 'value' | 'look'>): Side {
-  const { horizontal, rotation, rtl } = look;
+  const { horizontal, rotation, rtl, format } = look;
   if (horizontal === 'left' || horizontal === 'right') return horizontal;
   if (horizontal === 'fill') return 'left';
   if (horizontal === 'justify') return (rtl ?? (isWord(value) && readsRightToLeft(value))) ? 'right' : 'left';
@@ -41,7 +41,7 @@ export function sideOf({ value, look }: Pick<CellView, 'value' | 'look'>): Side 
   if (rotation === 'stacked') return 'center';
   if (rotation !== 0 && isWord(value)) return rotation === 90 || (rotation < 0 && rotation !== -90) ? 'right' : 'left';
   if (isWord(value)) return (rtl ?? readsRightToLeft(value)) ? 'right' : 'left';
-  return typeof value === 'number' ? 'right' : 'center';
+  return typeof value !== 'number' ? 'center' : format.number === '@' ? 'left' : 'right'; // a number in the format of texts stands like one
 }
 
 type Spread = 'justify' | 'distributed';
@@ -250,7 +250,11 @@ export function neededHeight(cell: CellView, width: number, looks: Looks, option
   const { look, value } = cell, { rotation } = look;
   const isPlain = !richOf(cell) && !cell.sounds, isLine = isPlain && !look.wrap && rotation === 0 && !keepsBreaks(cell, options);
   const { rules } = looks, { room: around } = look, single = rules.single(look.text.size, look.line.height, around);
-  if (value === undefined || value === '' || isLine) return single;
+  if (value === undefined || value === '') return single;
+  if (isPlain && rotation === 0 && isWord(value) && rules.isMeasured(value)) {
+    return Math.max(single, rules.several(blockOf(value, look, looks, look.wrap ? { width: Math.max(1, width - around.before - around.after) } : {}).height, around));
+  }
+  if (isLine) return single;
   const side = sideOf(cell), room = Math.max(1, width - around.before - around.after - (side === 'center' ? 0 : look.indent));
   if (rotation === 'stacked') {
     return rules.several(stackedText(lineOf(value, look, looks, options).shown.text, look, looks, Infinity).height, around);

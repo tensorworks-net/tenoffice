@@ -91,8 +91,7 @@ test('a font that is too damaged to be taken apart does not keep the PDF from be
 test('the letters of a font that may not be embedded are drawn as paths, over text to find', () => {
   const guarded = { ...face, measures: { ...face.measures, embeddable: false }, outline: () => [['M', 0, 0], ['L', 100, 0], ['Z']] } as unknown as FontFace;
   const operators = drawn('ab', [glyph(1, 0), glyph(2, 1)], {}, { face: guarded });
-  expect(operators).toContain('0 0 m 1 0 l h f');
-  expect(operators).toContain('5 0 m 6 0 l h f');
+  expect(operators).toContain('0 0 m 1 0 l h 5 0 m 6 0 l h f');
   expect(operators).toContain('3 Tr');
 });
 

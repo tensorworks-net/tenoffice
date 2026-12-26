@@ -14,17 +14,18 @@ import { effectFilters, pictureFilter } from './svg/filters.ts';
 
 export interface SvgOptions {
   readonly images?: Images;
-  readonly href?: (image: string) => string | undefined; // what to write for a picture; default its data
+  readonly href?: (image: string) => string | undefined; // what to write for a picture. Default, and if it gives nothing: its data, if it is in `images`
   readonly fonts?: FontNames;
   readonly idPrefix?: string;                  // when several are put in one HTML page
+  readonly style?: string;                     // CSS to go into it, such as the fonts it needs
+  readonly size?: { readonly width: number; readonly height: number }; // in CSS pixels. Default: as large as the page
 }
 
 export function toSvg({ width, height, scene }: Page, options: SvgOptions = {}): string {
-  const writer = new Writer(options);
-  const content = writer.scene(scene);
+  const writer = new Writer(options), { style, size } = options, content = writer.scene(scene), defs = [...style ? [element('style', {}, style)] : [], ...Array.from(writer.defs.values(), ({ element }) => element)];
   return lines(element('svg', {
-    xmlns: 'http://www.w3.org/2000/svg', width: `${number(width)}pt`, height: `${number(height)}pt`, viewBox: numbers(0, 0, width, height),
-  }, [...writer.defs.size ? [element('defs', {}, [...writer.defs.values()].map(({ element }) => element))] : [], ...content]));
+    xmlns: 'http://www.w3.org/2000/svg', width: size ? size.width : `${number(width)}pt`, height: size ? size.height : `${number(height)}pt`, viewBox: numbers(0, 0, width, height),
+  }, [...defs.length ? [element('defs', {}, defs)] : [], ...content]));
 }
 
 const LETTERS = { M: 'M', L: 'L', C: 'C', Q: 'Q', Z: 'Z' } as const;
@@ -196,8 +197,8 @@ class Writer {
   }
 
   private href(id: string): string | undefined {
-    const { href, images } = this.options;
-    if (href) return href(id);
+    const { href, images } = this.options, own = href?.(id);
+    if (href && (own !== undefined || !images?.has(id))) return own;
     const media = images?.get(id)?.media;
     return media && `data:${media.type};base64,${toBase64(media.data)}`;
   }
@@ -234,10 +235,10 @@ class Writer {
     const { filter, copies } = effectFilters(effects, bounds);
     if (filter) content = [element('g', { filter: this.define('filter', filter) }, content)];
     if (!copies.length) return content;
-    // Shadows and reflections that turn or skew the group are drawn from a second use of it.
+    // Shadows, glows and reflections are drawn from more uses of it.
     const id = this.id('group');
     return [...copies.map(({ transform, look, blur, fade }) => {
-      let copy = element('use', { href: `#${id}`, transform: matrix(transform), filter: look && this.define('filter', look) });
+      let copy = element('use', { href: `#${id}`, transform: transform && matrix(transform), filter: look && this.define('filter', look) });
       if (fade) copy = element('g', { mask: this.define('mask', element('mask', { ...area(fade.bounds), maskUnits: 'userSpaceOnUse' }, [element('rect', { ...area(fade.bounds), fill: this.gradient(fade.paint) })])) }, [copy]);
       return blur ? element('g', { filter: this.define('filter', blur) }, [copy]) : copy;
     }), element('g', { id }, content)];

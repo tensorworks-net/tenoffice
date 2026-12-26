@@ -23,23 +23,24 @@ const OPERATORS: Readonly<Record<string, (order: number) => boolean>> = {
   '<': (order) => order < 0, '<=': (order) => order <= 0, '>': (order) => order > 0, '>=': (order) => order >= 0,
 };
 
-// `begins`: text without an operator is only the beginning of what is looked for, as in tables of criteria.
-export function criterion(wanted: Value, date1904 = false, begins = false): Criterion {
+// `inTable`: in a table of criteria, as DSUM has them, text without an operator is only the beginning of what is looked for,
+// and "=TRUE" is that text.
+export function criterion(wanted: Value, date1904 = false, inTable = false): Criterion {
   if (wanted === null) return equalTo(0);
   if (typeof wanted !== 'string') return equalTo(wanted);
   const [, operator = '', operand = ''] = wanted.match(/^(<=|>=|<>|=|<|>)?(.*)$/s)!;
   if (operand === '') {
     if (operator === '=') return { test: (value) => value === null };
     if (operator === '<>') return { test: (value) => value !== null };
-    if (operator === '') return { test: begins ? (value) => typeof value === 'string' : (value) => value === null || value === '' };
+    if (operator === '') return { test: inTable ? (value) => typeof value === 'string' : (value) => value === null || value === '' };
   }
   const order = entryOf(OPERATORS, operator);
   if (order && operand === '') return { test: () => false };
-  const target = constantOf(operand, date1904);
+  const target = inTable && /^(?:true|false)$/i.test(operand) ? operand : constantOf(operand, date1904);
   if (order) return { test: (value) => typeof value === typeof target && !isError(value) && value !== null && order(compare(value, target)) };
   // "=5" finds the text "5" too, but "<>5" does not leave it out.
   if (operator === '<>' && typeof target === 'number') return { test: (value) => typeof value !== 'number' || compare(value, target) !== 0 };
-  const equal = typeof target === 'string' ? textEqualTo(target, begins && operator === '') : equalTo(target);
+  const equal = typeof target === 'string' ? textEqualTo(target, inTable && operator === '') : equalTo(target);
   return operator === '<>' ? { test: (value) => !equal.test(value) } : equal;
 }
 

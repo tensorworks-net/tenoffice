@@ -2,7 +2,7 @@
 // and formatting from the layout and the master, text formatting through the list styles, colors through the color map.
 import type { Drawing, Frame, Group, ListStyle, Placeholder, Shape, ShapeLook, ShapeStyle, TextBody, TextLevel } from '../../core/drawing/model.ts';
 import type { TextOwner } from '../../core/drawing/paint/environment.ts';
-import { asListStyle, cascadeCharacter, cascadeParagraph } from '../../core/drawing/paint/paragraphs.ts';
+import { asListStyle, cascadeCharacter, cascadeParagraph } from '../../core/drawing/list-style.ts';
 import { fontOf } from '../../core/drawing/paint/look.ts';
 import { OFFICE_THEME } from '../../core/drawing/office-theme.ts';
 import type { ColorMap, Theme } from '../../core/drawing/theme.ts';

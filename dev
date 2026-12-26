@@ -112,7 +112,11 @@ case ${1:-help} in
   test) shift; sync; short vitest run "$@" ;;
   install) # node_modules is beside the trees, which share it by a link
     sync; remote bash -c 'cp package.json package-lock.json ~/tenoffice/ && npm install --prefix ~/tenoffice --no-audit --no-fund && cp ~/tenoffice/package-lock.json .'; retry rsync -az -e "ssh ${ssh_options[*]}" "$host:tenoffice/$tree/package-lock.json" ./ ;;
-  pull) retry rsync -az -e "ssh ${ssh_options[*]}" "$host:$2" "${3:-.}" ;;
+  pull)
+    # Without a path rsync would bring the whole home directory, keys included.
+    [[ ${2:-} =~ ^/?[^/~.]+/.*[^/.]$ ]] && [[ $2 != *..* ]] || { echo "NOT COPIED: ./dev pull needs the path of a file or directory below ~/tenoffice, not '${2:-}'" >&2; exit 2; }
+    case $2 in tenoffice/*|/home/tw/tenoffice/*|/dev/shm/tenoffice/*) ;; *) echo "NOT COPIED: '$2' is not in ~/tenoffice" >&2; exit 2 ;; esac
+    retry rsync -az -e "ssh ${ssh_options[*]}" "$host:$2" "${3:-.}" ;;
   help) sed -n '2,/^set/p' "$0" | sed '$d; s/^# \{0,1\}//' ;;
   long) shift; sync; queued "$@" ;;
   small) shift; host=${TENOFFICE_HOST:-$(shorter)}; echo "on $host" >&2; sync; queued env TENOFFICE_SMALL=1 "$@" ;;

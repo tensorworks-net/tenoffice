@@ -43,8 +43,8 @@ export interface GlyphRun {
 
 export type { MadeGlyph } from './font-file.ts';
 
-// A font file (font-file.ts), as far as PDF needs it. The same object each time, for it stands for the font in the file.
-export type FontFace = Pick<FontFile, 'kind' | 'names' | 'measures' | 'glyphCount' | 'advance' | 'outline' | 'subset' | 'table'>;
+// A font file (font-file.ts), as far as PDF and SVG need it. The same object each time, for it stands for the font in the file.
+export type FontFace = Pick<FontFile, 'kind' | 'names' | 'measures' | 'glyphCount' | 'glyph' | 'advance' | 'outline' | 'subset' | 'table'>;
 
 export interface TextOptions {
   readonly rtl?: boolean;

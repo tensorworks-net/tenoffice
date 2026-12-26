@@ -210,3 +210,23 @@ test('a command of a path that nobody knows is left out', () => { // what a stra
   const written = (commands: unknown[]): string => serialize(writeGeometry({ custom: { paths: [{ width: 9, height: 9, commands }] } } as unknown as Geometry)), known = [['moveTo', 0, 0], ['lineTo', 9, 9]];
   expect(written([...known, ['jumpTo', 1, 1], ['__proto__']])).toBe(written(known));
 });
+
+test('an underline with a line of its own, and what is followed when it is pointed at', () => {
+  const props = same('<a:rPr u="sng"><a:uLn w="38100"><a:solidFill><a:srgbClr val="FF0000"/></a:solidFill></a:uLn><a:hlinkMouseOver r:id="" action="ppaction://hlinkshowjump?jump=nextslide"/></a:rPr>',
+    readCharacterProps, (value, context) => writeCharacterProps(value, 'a:rPr', context));
+  expect(props).toEqual({ underline: 'single', underlineLine: { width: 3, fill: { type: 'solid', color: { rgb: 'FF0000' } } }, hoverLink: { action: 'nextslide' } });
+});
+
+test('what a cell says in the words of a shape is kept beside what it says in its own', () => {
+  const xml = '<a:tbl><a:tblPr><a:tableStyleId>{5940675A-B579-460E-94D1-54222C63F5DA}</a:tableStyleId></a:tblPr><a:tblGrid/><a:tr h="0"><a:tc><a:txBody>'
+    + '<a:bodyPr numCol="2"><a:normAutofit/></a:bodyPr><a:lstStyle/><a:p/></a:txBody><a:tcPr anchor="ctr"/></a:tc></a:tr></a:tbl>', { read, write } = contexts(), table = readTable(element(xml), read);
+  expect(table.rows[0]!.cells[0]!.body).toEqual({ anchor: 'center' });
+  expect(serialize(writeTable(table, write)).replace(/<a:extLst>.*?<\/a:extLst>/, '')).toBe(xml);
+});
+
+test('a graph of effects is read as a list of them, and written as it was until one is changed', () => {
+  const graph = '<a:effectDag type="tree"><a:cont type="sib"><a:effect ref="fillLine"/><a:glow rad="25400"><a:srgbClr val="FF0000"/></a:glow></a:cont><a:cont><a:softEdge rad="12700"/></a:cont></a:effectDag>';
+  const effects = same(`<x>${graph}</x>`, readEffects, (value, context) => ({ name: 'x', attributes: {}, children: [writeEffects(value!, context)] }));
+  expect(effects).toEqual({ glow: { radius: 2, color: { rgb: 'FF0000' } }, softEdge: { radius: 1 }, extra: graph });
+  expect(serialize(writeEffects({ ...effects, softEdge: { radius: 2 } }, contexts().write))).toMatch(/^<a:effectLst><a:glow .*<a:softEdge rad="25400"\/><\/a:effectLst>$/);
+});

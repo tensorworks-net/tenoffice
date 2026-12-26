@@ -1,56 +1,14 @@
 import { expect, test } from 'vitest';
-import { get, type Path } from '../../core/document/op.ts';
+import { get } from '../../core/document/op.ts';
 import type { Drawing } from '../../core/drawing/model.ts';
-import type { Commands, KeyPress, Press } from '../../core/text/edit/input/index.ts';
 import { select } from '../../core/text/edit/index.ts';
-import { embedded, paragraph, plainText, richText, run, type RichText } from '../../core/text/text.ts';
+import { paragraph, plainText, richText, run } from '../../core/text/text.ts';
 import { deleteSelection, editDocument, typeText } from '../edit/index.ts';
-import { lay, wordDocument } from '../layout/testing.ts';
-import type { Anchor, InlineDrawing, WordDocument } from '../model.ts';
-import { Drawn, wordCommands } from './commands.ts';
+import { wordDocument } from '../layout/testing.ts';
+import type { InlineDrawing, WordDocument } from '../model.ts';
 import { keepsPlace, onText, type WordSelection } from './selection.ts';
+import { box, drawn, FIRST, floats, holding, letter, SECOND, sit } from './testing.ts';
 
-const box = (id: string, more: object = {}): Drawing => ({ type: 'shape', id, frame: { x: 0, y: 0, width: 20, height: 20 }, ...more }) as Drawing;
-const floats: Anchor = { x: { relativeTo: 'column', offset: 30 }, y: { relativeTo: 'paragraph', offset: 20 }, wrap: 'none' } as Anchor;
-const holding = (drawing: Drawing, anchor?: Anchor) => embedded({ type: 'drawing', drawing, ...(anchor && { anchor }) } as InlineDrawing);
-const letter = (...drawings: readonly ReturnType<typeof holding>[]): WordDocument => wordDocument([paragraph([run('ab'), ...drawings, run('cd')])]);
-const drawn = (...paths: Path[]): WordSelection => ({ drawings: paths.map((path) => ({ path })) });
-const FIRST: Path = ['body', 2, 'drawing'], SECOND: Path = ['body', 3, 'drawing'];
-
-// Somebody at a document: each call does what a key would, and what comes of it is kept.
-async function sit(document: WordDocument, selection: WordSelection) {
-  const editor = editDocument<WordSelection>(document);
-  editor.selection = selection;
-  let layout = lay(document);
-  const options = { editor, layout: () => layout, pointAt: ({ clientX, clientY }: MouseEvent) => ({ page: 0, x: clientX, y: clientY }), zoom: () => 1 }, drawn = new Drawn(options);
-  const commands = wordCommands(options, drawn) as Required<Commands<WordDocument, WordSelection>>;
-  const done = (edit: ReturnType<typeof commands.press>): boolean => {
-    if (!edit) return false;
-    if (edit.ops.length) editor.apply(edit.ops, { selection: edit.selection });
-    else editor.selection = edit.selection;
-    layout = layout.update(editor.document).finish();
-    return true;
-  };
-  await drawn.load();
-  return {
-    editor, done, commands,
-    // From one place to others, and let go of at the last.
-    drag(places: readonly (readonly [x: number, y: number])[], { clicks = 1, ...keys }: { readonly clicks?: number; readonly shiftKey?: boolean; readonly ctrlKey?: boolean } = {}) {
-      const eventAt = ([clientX, clientY]: readonly [number, number]) => ({ shiftKey: false, ctrlKey: false, metaKey: false, altKey: false, clientX, clientY, ...keys }) as MouseEvent;
-      const down = eventAt(places[0]!), before = editor.selection, tell = (place: readonly [number, number], phase: 'down' | 'drag' | 'up') => { done(commands.point(editor.document, editor.selection!, { event: eventAt(place), phase, clicks, down, before })); };
-      tell(places[0]!, 'down');
-      for (const place of places.slice(1)) tell(place, 'drag');
-      tell(places.at(-1)!, 'up');
-    },
-    shown: () => drawn.pointer!.shown(editor.document, editor.selection!),
-    press: (...presses: readonly (Press | Press['does'])[]) => presses.map((press) => done(commands.press(editor.document, editor.selection!, (typeof press === 'string' ? { does: press } : press) as Press))).at(-1),
-    key: (event: Partial<KeyPress>) => done(commands.key(editor.document, editor.selection!, event as KeyPress)),
-    type: (text: string) => done(commands.type(editor.document, editor.selection!, { from: 0, to: 0, text, select: [0, 0] })),
-    input: (input: Parameters<typeof commands.input>[2]) => done(commands.input(editor.document, editor.selection!, input)),
-    drawing: (path: Path = FIRST) => get(editor.document, path) as Drawing & { readonly text?: RichText },
-    said: () => plainText(editor.document.body),
-  };
-}
 const ARROW = { does: 'move', to: 'right', extend: false } as const;
 
 test('from the text to its drawings and back', async () => {

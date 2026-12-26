@@ -39,17 +39,31 @@ export function matrixOf(context: Context): Matrix {
 // How many device pixels there are to a unit, more or less, if the transform is not uniform.
 export const scaleOf = ([a, b, c, d]: Matrix): number => Math.sqrt(Math.abs(a * d - b * c));
 
-export function trace(context: Context, path: PathData): void {
+// To fill a path or to clip by it no part of it needs to be closed, and Chromium looks at the whole path again for each that is: ten
+// thousand in one, as the parts of a map, take a second.
+export function trace(context: Context, path: PathData, isForLines = false): void {
   context.beginPath();
-  for (const command of path) {
+  for (const [i, command] of path.entries()) {
     switch (command[0]) {
       case 'M': context.moveTo(command[1], command[2]); break;
       case 'L': context.lineTo(command[1], command[2]); break;
       case 'C': context.bezierCurveTo(command[1], command[2], command[3], command[4], command[5], command[6]); break;
       case 'Q': context.quadraticCurveTo(command[1], command[2], command[3], command[4]); break;
-      case 'Z': context.closePath(); break;
+      case 'Z': if (isForLines || (path[i + 1]?.[0] ?? 'M') !== 'M') context.closePath(); break;
     }
   }
+}
+
+// So the lines around them are drawn some at a time, where nobody sees it.
+const LONG = 500;                          // commands
+export function* inParts(path: PathData): Generator<PathData> {
+  let from = 0;
+  for (let i = LONG; i < path.length; i++) {
+    if (path[i]![0] !== 'M' || i - from < LONG) continue;
+    yield path.slice(from, i);
+    from = i;
+  }
+  yield from ? path.slice(from) : path;
 }
 
 // What draws a line, in pixels: how wide it is along `angle`, and across that.

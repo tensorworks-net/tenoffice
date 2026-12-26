@@ -1,9 +1,10 @@
 // What a replica remembers of what people did to properties and sequences: who did it, in what order it counts, and what
 // of it is in force.
 import { entryOf, setEntry } from '../entries.ts';
+import { equal } from '../equal.ts';
 import type { ChangeOp, ObjectId } from './change.ts';
 import type { Elements, Formatting, Piece as Look } from './elements.ts';
-import { isLater as isLaterChange, type Applied } from './history.ts';
+import { isLater as isLaterChange, wasOff, type Applied } from './history.ts';
 import { BASE, Sequence, type Id, type Run } from './sequence.ts';
 
 // Somewhere a value is: the document, or what is kept of a hidden or overruled part of it.
@@ -141,6 +142,24 @@ export function withFormat(state: RunState | undefined, look: Look, { by, id, op
     formats.set(key, entries);
   }
   return { ...state, formats, unshown: [...(state?.unshown ?? []), ...keys] };
+}
+
+// What somebody writes in the middle of something formatted, looking the same: they have not said that it should look like that, it
+// just does there. So it goes the way of what is around it when the formatting is undone. `left` and `right` are the neighbors.
+export function lookAround(left: RunState | undefined, right: RunState | undefined, look: Look, isKnown: (by: Applied) => boolean): RunState | undefined {
+  const formats = new Map<string, readonly Entry[]>(), unshown: string[] = [];
+  for (const [key, entries] of right?.formats ? left?.formats ?? [] : []) {
+    const others = right!.formats!.get(key) ?? [], value = valueIn(look, key) ?? null, looksLike = (entry: Entry): boolean => equal(entry.value ?? null, value);
+    const both = entries.filter(({ by, id }) => !by || (isKnown(by) && others.some((other) => other.id[0] === id[0] && other.id[1] === id[1])));
+    const seen = both.findLast(({ by }) => !by || !wasOff(by, isKnown))!; // by whoever writes
+    if (!seen.by || !looksLike(seen) || (key.startsWith('¶') && !look.paragraph)) continue;
+    formats.set(key, both.length < entries.length ? both : entries);
+    if (!looksLike(inForce(both))) unshown.push(key); // somebody has undone it meanwhile
+  }
+  if (!formats.size) return undefined;
+  // One letter after another has the same, so they can be one run.
+  const isSame = !unshown.length && Object.keys(left!).length === 1 && formats.size === left!.formats!.size && [...formats].every(([key, entries]) => left!.formats!.get(key) === entries);
+  return isSame ? left : { formats, ...(unshown.length && { unshown }) };
 }
 
 // Gives the formatting in force that the document does not show yet of one run after another, which is shown from then on.

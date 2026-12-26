@@ -14,6 +14,9 @@ const KNOWN: ReadonlySet<string> = new Set(`tdf104201 arc-validiert reference-de
   custgeom-overlapping-contours custgeom-placeholder tdf120028 powerpoint_run_hyperlink pptx_chart template
   AsposeChartModified par-known-styles sty-behav-props`.split(/\s+/));
 
+// Templates of Office 2007 whose pictures have bars for the words that are to be typed.
+const BARS = /^(Equity|Median|Oriel|Origin|Urban)(Fax|Letter|Report|Resume)_TP/;
+
 const letters = (text: string): string => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
 const count = (text: string): number => text.match(/[\p{L}\p{N}]+/gu)?.length ?? 0;
 
@@ -70,6 +73,7 @@ interface Seen {
 // In what the file does not fit what Office said of it; undefined if it fits.
 export function changeOf({ name, source, later = [], document, page, picture, isBlank }: Seen): string | undefined {
   if (KNOWN.has(name)) return 'known';
+  if (BARS.test(name)) return 'bars instead of words';
   if (later.length) return `${later.length} parts are younger, as ${later[0]}`;
   if (isBlank) return 'a blank picture'; // most often of the template that a program filled in
   if (picture) {

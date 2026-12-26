@@ -5,6 +5,7 @@ import type { DocumentProperties } from '../../core/document/document.ts';
 import type { Color } from '../../core/color.ts';
 import type { Patch } from '../../core/text/delta.ts';
 import type { Settings, WordDocument } from '../model.ts';
+import { withoutBackgrounds } from './sections.ts';
 
 type Custom = NonNullable<DocumentProperties['custom']>;
 
@@ -12,8 +13,9 @@ export const setProperties = (document: WordDocument, { custom, ...change }: Pat
   ...setProps<DocumentProperties>(document, ['properties'], change), ...(custom ? setProps<Custom>(document, ['properties', 'custom'], custom) : []),
 ];
 export const setSettings = (document: WordDocument, change: Patch<Settings>): Op[] => setProps<Settings>(document, ['settings'], change);
+// Of all pages, those too that had a background of their own.
 export const setPageColor = (document: WordDocument, color: Color | null): Op[] =>
-  [...setProps<WordDocument>(document, [], { background: color, backgroundFill: null }), ...setSettings(document, { showBackground: color ? true : null })];
+  [...setProps<WordDocument>(document, [], { background: color, backgroundFill: null }), ...setSettings(document, { showBackground: color ? true : null }), ...withoutBackgrounds(document)];
 
 // When it was last saved, and by whom, for whoever is about to write it.
 export const stampProperties = (document: WordDocument, author: string, now = new Date()): Op[] => {

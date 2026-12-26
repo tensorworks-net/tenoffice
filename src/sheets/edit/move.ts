@@ -1,5 +1,6 @@
 // Cells, rows and columns that go somewhere else. Whatever refers to them follows.
 import { applyAll, chain, type Op } from '../../core/document/op.ts';
+import { isEmpty } from '../../core/text/text.ts';
 import { MAX_COLUMNS, MAX_ROWS, type CellRange } from '../grid.ts';
 import type { Workbook } from '../model.ts';
 import { contains, intersection, parseRange } from '../refs.ts';
@@ -9,7 +10,7 @@ import { copy } from './clip.ts';
 import { infoAt, LineEdits, linesOf, wholeLines, type Axis } from './lines.ts';
 import { attach } from './paste.ts';
 import {
-  heightOf, nothing, putCells, select, selected, unspill, wholesIn, widthOf, type CellChange, type SheetCommand,
+  carrying, heightOf, nothing, putCells, select, selected, unspill, wholesIn, widthOf, type CellChange, type SheetCommand,
   type SheetSelection,
 } from './selection.ts';
 import { deleteLines, insertLines } from './structure.ts';
@@ -52,6 +53,11 @@ export function moveCells(workbook: Workbook, selection: SheetSelection, to: She
     put.set(key(r + row - range.top, c + column - range.left), [r + row - range.top, c + column - range.left, cell]);
   }
   const cells = [...putCells(index, sheet, taken.values()), ...putCells(target, other, put.values())];
+  // Where nothing was is an even exchange.
+  const bottom = Math.min(range.bottom, Math.max(sheet.grid.used?.bottom ?? 0, range.top)), used = { ...range, bottom };
+  const isExchange = isHere && !intersection(range, area) && [...other.grid.cells(area)].every(([, , { format, ...content }]) => isEmpty(content));
+  const carried = [{ from: used, to: area }, { from: { ...area, bottom: area.top + bottom - range.top }, to: range }]
+    .map(({ from, to }) => ({ from, to: { row: to.top, column: to.left } }));
   const edit = { move: range, to: { row, column, ...(!isHere && { sheet: other.id }) } };
   const clip = isHere ? undefined : copy(workbook, selection)!;
   const attached = { merges: true, conditions: true, validations: true, links: true, comments: true };
@@ -63,7 +69,7 @@ export function moveCells(workbook: Workbook, selection: SheetSelection, to: She
       const links = other.links?.map((link) => (goes(link.range) ? { ...link, range: '' } : link)) ?? [];
       return { ops: [...unmerge(target, { ...other, merges }, [area]), ...cutLinks(target, { ...other, links }, [area])], selection };
     },
-    (book) => ({ ops: [...cells, ...shiftReferences(book, sheet.id, edit), ...widthsOf(workbook, index, target, range, area)], selection }),
+    (book) => ({ ops: [...isExchange ? carrying(cells, carried) : cells, ...shiftReferences(book, sheet.id, edit), ...widthsOf(workbook, index, target, range, area)], selection }),
     // In another sheet, what is attached to the cells is new.
     (book) => ({ ops: clip ? attach(book, target, clip, [{ row, column }], [area], attached) : [], selection }),
     ({ sheets: { [target]: now } }) =>

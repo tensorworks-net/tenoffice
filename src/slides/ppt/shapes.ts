@@ -145,7 +145,7 @@ function finish(drawn: Drawing, shape: ArtShape, client: Client, page: Page, dec
   }
   if (drawn.type === 'object' && client.object !== undefined) {
     const object = objects.embedded.get(client.object), chart = object && chartOf(object, drawn.frame, deck);
-    return { ...recolored({ ...drawn, ...(!drawn.data && object?.data && { data: object.data }), ...(chart && { chart }) }, client, page), ...common };
+    return { ...recolored({ ...drawn, ...(!drawn.data && object?.data && { data: object.data }), ...(object?.follows && { follows: object.follows }), ...(chart && { chart }) }, client, page), ...common };
   }
   return { ...drawn, ...common };
 }
@@ -276,10 +276,10 @@ function leftOpen({ levels }: ListStyle, { blocks }: RichText): ListStyle | unde
 
 const CHART = /^(Excel|MSGraph)\.Chart/;
 
-function chartOf({ program = '', storage }: EmbeddedObject, frame: Frame | undefined, { pictures, warn }: Deck): Chart | undefined {
+function chartOf({ program = '', storage, follows }: EmbeddedObject, frame: Frame | undefined, { pictures, warn }: Deck): Chart | undefined {
   if (!storage || !CHART.test(program)) return undefined;
   try {
-    const found = readChartObject(storage, { media: pictures, text: { theme: 'tx1' }, background: { theme: 'bg1' } });
+    const found = readChartObject(storage, { media: pictures, text: { theme: 'tx1' }, background: { theme: 'bg1' }, follows: follows === 'scheme', sharesTheme: true });
     return found && (frame ? fitChart(found, frame) : found.chart);
   } catch (error) {
     if (!(error instanceof Error)) throw error;
@@ -310,7 +310,7 @@ function showing(drawn: Shape | Picture, number: number, deck: Deck): Drawing {
   const chart = chartOf(object, drawn.frame, deck), shown = image.media !== undefined || image.url !== undefined;
   if (chart && !shown) return { ...rest, type: 'chart', chart };
   return {
-    ...rest, type: 'object', ...(object.program && { program: object.program }), ...(object.label && { label: object.label }), ...(object.data && { data: object.data }), ...(object.icon && { icon: true }),
+    ...rest, type: 'object', ...(object.program && { program: object.program }), ...(object.label && { label: object.label }), ...(object.data && { data: object.data }), ...(object.icon && { icon: true }), ...(object.follows && { follows: object.follows }),
     ...(shown && { image }), ...(Object.keys(look).length && { look }), ...(chart && { chart }),
   } satisfies ObjectFrame;
 }

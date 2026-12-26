@@ -1,7 +1,7 @@
 // What keys and the pointer do to the drawings on a sheet, by the commands of core/drawing/edit, which `editDrawings` shows them to as
 // plain drawings with frames. This is loaded when there are drawings.
 import type { ChartSelection } from '../../core/chart/edit/context.ts';
-import type { PartEditing } from '../../core/chart/edit/pointer/index.ts';
+import { type ChartCommand, SelectedChart } from '../../core/chart/edit/pointer/selected.ts';
 import { applyAll, chain, samePath, type Edit, type Path } from '../../core/document/op.ts';
 import { drawingsIn, nextDrawing } from '../../core/drawing/edit/keys.ts';
 import { insertPicture } from '../../core/drawing/edit/insert.ts';
@@ -42,7 +42,6 @@ type Drawn = Exclude<WorkbookSelection, SheetSelection>;
 type Touch = Pointer<unknown>['touch'];
 type DrawnPress = DrawingPress & { readonly clicks: number; readonly touch?: Touch };
 type Pair = readonly [Point, Point];
-export type ChartCommand = (document: Workbook, chart: ChartSelection) => Edit<ChartSelection> | undefined;
 const BLUE = [38, 110, 230, 1] as const, FINGER = 1.6; // times as large is what a finger takes drawings by
 
 const drawnIn = (selection: Drawn | undefined): DrawingSelection => (!selection ? NONE : isText(selection) ? shapeOf(selection) : selection);
@@ -69,23 +68,31 @@ export class SheetDrawings {
   readonly #options: DrawnOptions;
   readonly text: ShapeText;                // what is done in a shape that somebody writes in
   readonly pointer: DrawingPointer<Page>;  // for tools that draw something new, and to edit the points of a shape or the crop of a picture
+  readonly charts: SelectedChart<Workbook>; // the one that is selected, and its parts
   #index = 0;                              // the sheet that this is about
   #down: { readonly does: 'write'; readonly from: unknown } | { readonly does: 'drag'; readonly opens: boolean } | undefined; // while the button is. `opens`: a click goes into the text
-  #charts: Promise<typeof import('./charts.ts') | void> | undefined;
-  #partEditing: typeof PartEditing | undefined; // loaded when a chart is selected
-  #parts: PartEditing | undefined;         // of the chart that is
   #isFinger = false;                       // was the last thing that did something here
   #copied: Copied | undefined;
   #last: { readonly of: readonly unknown[]; readonly shown: SheetShown | undefined } | undefined;
 
   constructor(options: DrawnOptions) {
-    const { view, zoom } = this.#options = options;
+    const { view, zoom, editor } = this.#options = options;
     this.text = new ShapeText(view);
     this.pointer = new DrawingPointer<Page>({
       hit: (page, at) => this.#hit(page, at),
       list: () => LIST,
       options: () => { const { presets } = view().environment; return presets ? { presets } : {}; },
       tolerance: () => (this.#isFinger ? 12 : 5) / zoom(),
+    });
+    this.charts = new SelectedChart<Workbook>({
+      pointer: this.pointer,
+      environment: () => chartEnvironmentFor(editor.document, view().environment),
+      shown: (chart) => withCells(chart, cellsFor(editor.document, this.#index, undefined, view().environment)),
+      placed: (document, { drawings: [own] }) => {
+        const found = own && placed(document, own.path, view().environment);
+        return found && { path: own.path, ...found };
+      },
+      gripAt: (document, selection, at) => this.#gripAt(document, selection, at),
     });
   }
 
@@ -121,42 +128,11 @@ export class SheetDrawings {
 
   // ---- charts ----
 
-  // The chart that is all that is selected, or in which somebody writes, with the part of it that is.
-  chart(document: Workbook, selection: Drawn | undefined): ChartSelection | undefined {
-    const { drawings: [only, ...more] } = drawnIn(selection);
-    if (!only || more.length || drawingOf(document, only.path)?.type !== 'chart') return undefined;
-    return this.#partsOf(document, selection)?.within(document, drawnIn(selection)) ?? { path: only.path };
-  }
-  onChart(document: Workbook, selection: Drawn, command: ChartCommand): Edit<Drawn> | undefined {
-    const chart = this.chart(document, selection), edit = chart && command(document, chart);
-    if (!edit) return undefined;
-    this.#parts?.select(applyAll(document, edit.ops), edit.selection);
-    return { ops: edit.ops, selection: { ...selection } };
-  }
-
-  // Its parts can be chosen as long as it is selected, unless something else is edited.
-  #partsOf(document: Workbook, selection: Drawn | undefined): PartEditing | undefined {
-    const { pointer } = this, { drawings: [only, ...more] } = drawnIn(selection), isChart = only !== undefined && !more.length && drawingOf(document, only.path)?.type === 'chart';
-    if (isChart && !pointer.mode && this.#partEditing) pointer.edit(this.#parts = this.#newParts(this.#partEditing));
-    else if (isChart) void this.loadCharts();
-    else if (this.#parts) {
-      if (pointer.mode === this.#parts) pointer.edit(undefined);
-      this.#parts = undefined;
-    }
-    return pointer.mode === this.#parts ? this.#parts : undefined;
-  }
-  loadCharts(): Promise<unknown> {
-    return (this.#charts ??= import('./charts.ts').then(({ PartEditing }) => { this.#partEditing = PartEditing; }).catch(() => { this.#charts = undefined; }));
-  }
-  #newParts(Parts: typeof PartEditing): PartEditing {
-    const { editor, view } = this.#options;
-    return new Parts(() => chartEnvironmentFor(editor.document, view().environment), (chart) => withCells(chart, cellsFor(editor.document, this.#index, undefined, view().environment)));
-  }
-
-  // Whether the selected part of a chart is at a point, and has a text to write in.
-  #isOnWritten(document: Workbook, selection: Drawn | undefined, at: Point): boolean {
-    const parts = this.#partsOf(document, selection), [own] = drawnIn(selection).drawings, found = parts && own && placed(document, own.path, this.#view().environment);
-    return found !== undefined && parts!.isOnText({ path: own!.path, ...found }, this.#gripAt(document, drawnIn(selection), at));
+  // With the part of it that is selected.
+  chart(document: Workbook, selection: Drawn | undefined): ChartSelection | undefined { return this.charts.chart(document, drawnIn(selection)); }
+  onChart(document: Workbook, selection: Drawn, command: ChartCommand<Workbook>): Edit<Drawn> | undefined {
+    const edit = this.charts.run(document, drawnIn(selection), command);
+    return edit && { ops: edit.ops, selection: { ...selection } };
   }
 
   // ---- keys ----
@@ -164,10 +140,9 @@ export class SheetDrawings {
   // Into the text of what is selected: of a shape, or of the title or label that is chosen in a chart, all of which is selected then.
   // `at`: where the pointer is.
   open(document: Workbook, selection: Drawn, at?: Point, clicks = 1): TextEdit | undefined {
-    const parts = this.#partsOf(document, selection), own = drawnIn(selection), found = parts && placed(document, own.drawings[0]!.path, this.#view().environment);
-    if (!found) return this.text.open(document, own, at, clicks);
-    const opened = parts!.open(document, own, found.frame);
-    return opened && chain<Workbook, TextSelection>(document, opened.selection, () => opened, (now, selection) =>
+    const own = drawnIn(selection), opened = this.charts.open(document, own);
+    if (!opened) return this.text.open(document, own, at, clicks);
+    return chain<Workbook, TextSelection>(document, opened.selection, () => opened, (now, selection) =>
       ({ ops: [], selection: (at && this.text.placeAt(now, selection.focus.path, at, clicks)) ?? selection }));
   }
 
@@ -184,8 +159,7 @@ export class SheetDrawings {
   }
 
   press(document: Workbook, selection: DrawingSelection, press: Press): DrawingEdit | undefined {
-    const parts = this.#partsOf(document, selection), found = parts && placed(document, selection.drawings[0]!.path, this.#view().environment);
-    const inChart = found && parts!.press(document, selection, press, found.frame);
+    const inChart = this.charts.press(document, selection, press);
     if (inChart) return inChart;
     return this.#on(selection).#edit(document, selection, (page, own) => {
       if (press.does === 'delete') return remove(page, own);
@@ -203,13 +177,7 @@ export class SheetDrawings {
   }
 
   // What Escape does first. False: nothing is being dragged, drawn or edited.
-  cancel(): boolean {
-    const { pointer } = this, { mode } = pointer, isParts = mode !== undefined && mode === this.#parts;
-    if (isParts) pointer.edit(undefined);  // there is nothing in that to be called off
-    const isCalledOff = pointer.cancel();
-    if (isParts) pointer.edit(mode);
-    return isCalledOff;
-  }
+  cancel(): boolean { return this.charts.cancel(); }
   // Something else has come between: what was being dragged stays where it was. The tool, or what is edited, remains.
   leave(): boolean {
     this.#down = undefined;
@@ -242,8 +210,8 @@ export class SheetDrawings {
   }
 
   #pressed(document: Workbook, selection: Drawn | undefined, press: DrawnPress): Edit<Drawn> | undefined {
-    const { at, event, clicks, touch } = press, { editor } = this.#options, own = drawnIn(selection), parts = this.#partsOf(document, selection);
-    const isBusy = this.pointer.tool !== undefined || (this.pointer.mode !== undefined && !parts), isOnPart = !isBusy && this.#isOnWritten(document, selection, at);
+    const { at, event, clicks, touch } = press, { editor } = this.#options, own = drawnIn(selection), parts = this.charts.parts(document, own);
+    const isBusy = this.pointer.tool !== undefined || (this.pointer.mode !== undefined && !parts), isOnPart = !isBusy && this.charts.isOnText(document, own, at);
     const [path, on] = isBusy || (this.#gripAt(document, own, at) && !(isOnPart && selection && isText(selection))) ? [] : this.#under(document, at), adds = event.ctrlKey || event.metaKey || event.shiftKey;
     const isAlone = path !== undefined && own.drawings.length === 1 && samePath(own.drawings[0]!.path, path), old = selection && isText(selection) && isAlone ? selection : undefined;
     const drawing = path && drawingOf(document, path), isLetters = on === 'text' && drawing?.type === 'shape' && drawing.textBox === true;
@@ -289,12 +257,19 @@ export class SheetDrawings {
     return this.#edit(document, drawnIn(selection), (page, own) => this.pointer.dragged(page, own)?.edit);
   }
 
+  // Where the mouse is while no button is held. True: what is shown is another now.
+  over(at: Point): boolean {
+    const isNew = this.pointer.over(at);
+    if (isNew) this.#last = undefined;
+    return isNew;
+  }
+
   // What is selected goes along with a finger, and so does what it can be taken by. All else scrolls, also the text that one writes in.
   grabs(document: Workbook, index: number, selection: Drawn | undefined, at: Point): boolean {
     const own = drawnIn(selection);
     this.#index = index;
     this.#isFinger = true;
-    this.#partsOf(document, selection);
+    this.charts.parts(document, drawnIn(selection));
     if (this.pointer.tool || this.#gripAt(document, own, at)) return true;
     const [path] = selection && !isText(selection) ? this.#under(document, at) : [], mine = path && own.drawings.find((one) => one.path.every((key, i) => key === path[i]));
     const drawing = mine && drawingOf(document, mine.path);
@@ -320,7 +295,7 @@ export class SheetDrawings {
 
   // What is to be drawn over the sheet. `dragged`: where they would be.
   marks(document: Workbook, selection: Drawn, dragged: SheetShown | undefined, { color = BLUE, ...look }: GripLook): Scene {
-    this.#partsOf(document, selection);
+    this.charts.parts(document, drawnIn(selection));
     const how = { zoom: this.#zoom(), color, ...(this.#isFinger && { size: FINGER }), ...look }, now = dragged ?? { document, selection }, letters = isText(now.selection) ? this.text.marks(now.document, now.selection, color) : [];
     let grips: Scene = [];
     this.#edit(document, drawnIn(selection), (page, own) => {
@@ -344,7 +319,7 @@ export class SheetDrawings {
     let cursor: string | undefined;
     this.#index = index;
     if (this.#down?.does === 'write') return 'text';
-    this.#partsOf(document, selection);
+    this.charts.parts(document, drawnIn(selection));
     const own = drawnIn(selection), isGrip = this.#gripAt(document, own, at), [path, on] = isGrip || this.pointer.tool ? [] : this.#under(document, at), drawing = path && drawingOf(document, path);
     if (on === 'text' && drawing?.type === 'shape' && (drawing.textBox || (selection && isText(selection) && samePath(own.drawings[0]!.path, path!)))) return 'text';
     this.#edit(document, own, (page, own) => { cursor = this.pointer.cursor(page, own, at); return undefined; });

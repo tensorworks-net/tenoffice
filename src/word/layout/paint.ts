@@ -6,6 +6,7 @@ import { IDENTITY, multiply, rectPath, solid, transformPoint, translation, type 
   type Scene, type Tag } from '../../core/paint/scene.ts';
 import { cellTag, noteTag, paragraphTag, rowTag, tableTag } from '../../core/paint/tags.ts';
 import { paintLines } from '../../core/text/layout.ts';
+import type { Fill } from '../../core/drawing/model.ts';
 import type { BorderLine, ParagraphProps } from '../../core/text/properties.ts';
 import type { HeaderRoom, SectionProps, WordEmbed } from '../model.ts';
 import type { Context } from './context.ts';
@@ -174,32 +175,42 @@ class Painter implements DrawingPainter {
   // ---- the page itself ----
 
   #background(): Scene {
-    const { background, backgroundFill } = this.context.document, { width, height } = this.#page, box = { x: 0, y: 0, width, height };
-    const color = background ? { type: 'path', path: rectPath(box), fill: solid(resolveColor(background, this.#colors)) } as const
-      : undefined;
-    const item = (backgroundFill && this.context.drawings?.fillItem(rectPath(box), backgroundFill, box, this.context.environment)) ?? color;
+    const { background, backgroundFill } = this.context.document, { width, height, section: { props } } = this.#page, box = { x: 0, y: 0, width, height };
+    if (props.background) return this.#filled(props.background.withinMargins ? this.#withinMargins(props) : box, props.background.fill);
+    const filled = this.#filled(box, backgroundFill);
+    return filled.length || !background ? filled : this.#filled(box, { type: 'solid', color: background });
+  }
+  #filled(box: Rect, fill: Fill | undefined): Scene {
+    const item = fill?.type === 'solid' ? { type: 'path', path: rectPath(box), fill: solid(resolveColor(fill.color, this.#colors)) } as const
+      : fill && fill.type !== 'none' ? this.context.drawings?.fillItem(rectPath(box), fill, box, this.context.environment) : undefined;
     return item ? [{ type: 'group', items: [item], tag: { role: 'Artifact' } }] : [];
   }
 
   // Borders and the fill of a header.
   #boxed(box: Rect | undefined, { borders = {}, fill }: Partial<HeaderRoom> = {}): Scene {
     if (!box) return [];
-    const items = [...(fill ? [{ type: 'path', path: rectPath(box), fill: solid(resolveColor(fill, this.#colors)) } as const] : []), ...this.#lines(borders, box.x, box.y, box.x + box.width, box.y + box.height)];
-    return items.length ? [{ type: 'group', items, tag: { role: 'Artifact' } }] : [];
+    const items = this.#lines(borders, box.x, box.y, box.x + box.width, box.y + box.height);
+    return [...this.#filled(box, fill), ...(items.length ? [{ type: 'group', items, tag: { role: 'Artifact' } } as const] : [])];
   }
 
-  #pageBorders({ borders, headerDistance, footerDistance }: SectionProps): Scene {
-    const { width, height, turn, start, header, footer } = this.#page, first = start.fresh === true, body = turn
-      ? turnedRect(turn, this.#page.body) : this.#page.body;
-    if (!borders || (borders.display === 'first' && !first) || (borders.display === 'notFirst' && first)) return [];
-    const { top, bottom, left, right, offsetFrom = 'text' } = borders;
-    // Measured from the page's edge inwards, or from the text (headers and footers included) outwards.
+  // The text with its header and footer, and borders as far away from it as they say.
+  #withinMargins({ borders = {}, headerDistance, footerDistance }: SectionProps): Rect {
+    const { height, turn, header, footer } = this.#page, body = turn ? turnedRect(turn, this.#page.body) : this.#page.body, { top, bottom, left, right } = borders;
     const out = (line: BorderLine | undefined): number => (line ? (line.space ?? 0) + thicknessOf(line) : 0);
     const upper = header ? Math.min(headerDistance, body.y) : body.y, lower = footer
       ? Math.max(height - footerDistance, body.y + body.height) : body.y + body.height;
+    return { x: body.x - out(left), y: upper - out(top), width: body.width + out(left) + out(right), height: lower + out(bottom) - upper + out(top) };
+  }
+
+  #pageBorders(props: SectionProps): Scene {
+    const { borders } = props, { width, height, start } = this.#page, first = start.fresh === true;
+    if (!borders || (borders.display === 'first' && !first) || (borders.display === 'notFirst' && first)) return [];
+    const { top, bottom, left, right, offsetFrom = 'text' } = borders;
+    // Measured from the page's edge inwards, or from the text (headers and footers included) outwards.
+    const around = this.#withinMargins(props);
     const [x1, y1, x2, y2] = offsetFrom === 'page'
       ? [left?.space ?? 0, top?.space ?? 0, width - (right?.space ?? 0), height - (bottom?.space ?? 0)]
-      : [body.x - out(left), upper - out(top), body.x + body.width + out(right), lower + out(bottom)];
+      : [around.x, around.y, around.x + around.width, around.y + around.height];
     const items = this.#lines(borders, x1, y1, x2, y2);
     return items.length ? [{ type: 'group', items, tag: { role: 'Artifact' } }] : [];
   }

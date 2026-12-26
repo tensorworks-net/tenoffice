@@ -21,6 +21,7 @@ import type { ChartSelection } from '../../core/chart/edit/context.ts';
 import type { ChartCommand } from '../../core/chart/edit/pointer/selected.ts';
 import type { DrawingPointer, GripLook } from '../../core/drawing/edit/pointer/index.ts';
 import type { Editing } from '../../core/edit/editing.ts';
+import type { EquationCommands } from '../../core/math/edit/insert.ts';
 import type { Scene } from '../../core/paint/scene.ts';
 import type { Command } from '../../core/text/edit/input/index.ts';
 import type { Point } from '../../core/drawing/edit/transform.ts';
@@ -42,13 +43,15 @@ export { areCells, cellsOf, drawnIn, isDrawn, isText, onCells, onDrawn, onText, 
 
 const NOTHING: PresentationSelection = { drawings: [] };
 
-export class SlideInput extends PastingInput {
+export class SlideInput extends PastingInput implements EquationCommands<Presentation, PresentationSelection> {
   readonly #editor: Editing<Presentation, PresentationSelection>;
   readonly #desk: Desk;
   #now: SlideShown | undefined;
+  readonly newEquation: EquationCommands<Presentation, PresentationSelection>['newEquation']; // where nobody writes, in a text box of its own
+  readonly onEquation: EquationCommands<Presentation, PresentationSelection>['onEquation'];
 
   constructor(options: SlideInputOptions) {
-    const desk = new Desk(options), { editor, through, changed } = options;
+    const desk = new Desk(options), { editor, through, changed } = options, commands = slideCommands(options, desk);
     super({
       ...options,
       changed: () => {
@@ -56,7 +59,8 @@ export class SlideInput extends PastingInput {
         changed?.();
       },
       through: (document, selection, edit) => settled(document, through?.(document, selection, edit) ?? edit, fitting(options.environment())),
-    }, slideCommands(options, desk));
+    }, commands);
+    ({ newEquation: this.newEquation, onEquation: this.onEquation } = commands);
     editor.selection ??= NOTHING;
     this.#editor = editor;
     this.#desk = desk;

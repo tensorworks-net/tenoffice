@@ -1,10 +1,12 @@
 // What there is to see in the cells of an area: values, merged cells, and formats with all that has a say in them. From
 // the bottom up these are the usual style, tables and pivot tables, the cell's own format, and conditional formats.
+import { isParagraph } from '../../core/text/text.ts';
 import { mergeFormat, internFormat } from '../format.ts';
 import type { CellRange } from '../grid.ts';
-import type { CellFormat, CellPicture, CellValue, Scalar, Sheet, Workbook } from '../model.ts';
+import type { Cell, CellFormat, CellPicture, CellValue, Scalar, Sheet, Workbook } from '../model.ts';
 import { type CellConditions, conditionsIn } from './conditions/rules.ts';
 import { cellsOf, type SheetEnvironment } from './environment.ts';
+import { linksIn } from './extras.ts';
 import type { LineOptions } from './line.ts';
 import { type Look, type Looks, looksOf } from './look.ts';
 import { mergeAt, mergesOf } from './merges.ts';
@@ -37,12 +39,19 @@ const MOST_LETTERS = 32_767;               // that a cell of Excel can have. In 
 const lineOptions = ({ calculation, dialect }: Workbook, { locale }: SheetEnvironment): LineOptions =>
   ({ ...(locale && { locale }), ...(calculation.date1904 && { date1904: true }), ...(dialect === 'opendocument' && { keepsBreaks: true }) });
 
+// Whether parts of a text are links, and so not all of it.
+const hasLinks = (value: CellValue | undefined): boolean => 
+  typeof value === 'object' && 'blocks' in value && value.blocks.some((block) => isParagraph(block) && block.content.some(({ props }) => props.link));
+
 export function viewOf(workbook: Workbook, index: number, area: CellRange, environment: SheetEnvironment): AreaView {
   const sheet = workbook.sheets[index]!, { grid, view = {} } = sheet, cells = cellsOf(workbook, environment);
   const looks = looksOf(workbook, environment.fonts, environment.paper);
   const inTables = tableFormats(workbook, sheet), inPivots = pivotFormats(workbook, sheet);
   const conditions = conditionsIn(workbook, index, area, environment);
   const merges = mergesOf(sheet).in(area).map(({ value }) => value);
+  const { link } = looks.rules, links = link && sheet.links?.length ? linksIn(sheet) : undefined;
+  const isLink = (row: number, column: number, { formula, value }: Cell): boolean =>
+    (formula === undefined ? !!links?.at(row, column).length && !hasLinks(value) : /^HYPERLINK\(/i.test(formula));
   const at = (row: number, column: number): CellView => {
     const cell = grid.cell(row, column);
     const own: CellFormat | undefined = cell ? cell.format : grid.row(row)?.format ?? grid.column(column)?.format;
@@ -52,8 +61,9 @@ export function viewOf(workbook: Workbook, index: number, area: CellRange, envir
     // To the calculation a picture is an error; a formula may also have come to something else since.
     const isLong = typeof all === 'string' && all.length > MOST_LETTERS, value = isLong ? all.slice(0, MOST_LETTERS) : all;
     const picture = typeof value === 'object' ? cell?.picture : undefined;
+    const formats = [format, found?.format, link && cell && isLink(row, column, cell) ? { font: link } : undefined].filter((one) => one !== undefined);
     return {
-      row, column, value: picture ? undefined : value, ...(picture && { picture }), look: looks.of(found?.format ? internFormat(mergeFormat(format, found.format)) : format),
+      row, column, value: picture ? undefined : value, ...(picture && { picture }), look: looks.of(formats.length > 1 ? internFormat(formats.reduce(mergeFormat)) : format),
       ...(cell?.value !== undefined && cell.formula === undefined && !isLong && { source: cell.value }), ...(found && { conditions: found }),
       ...(cell?.phonetic && cell.extra && value === actual && { sounds: cell.extra }),
     };

@@ -69,6 +69,7 @@ test('animations of shapes that are gone, or of nothing, are not written', async
     back(withSlide({ shapes: [box('7')], timing: { root: { type: 'parallel', id: '1', children }, builds: [{ type: 'text', shape: '9', group: 0 }] } }));
   expect((await written(behavior('2', '9'), behavior('3'), behavior('4', '7'))).slides[0]!.timing).toEqual({ root: { type: 'parallel', id: '1', children: [behavior('4', '7')] } });
   expect((await written(behavior('2', '9'))).slides[0]!.timing).toBeUndefined();
+  expect((await back(withSlide({ timing: {} }))).slides[0]!.timing).toEqual({}); // as in files
 });
 
 test('table styles with names get ids of the form that PowerPoint knows, the same wherever they are named', async () => {
@@ -431,8 +432,8 @@ test('cells keep list styles of their own, and objects what their program calls 
     columns: [{ id: '1', width: 100 }], rows: [{ id: '1', height: 20, cells: [{ text: richText('x'), listStyle: { levels: [{ paragraph: { align: 'center' }, character: { size: 30, bold: true } }] } }] }],
   } };
   const media = { 'a.bin': { type: 'application/vnd.openxmlformats-officedocument.oleObject', data: Uint8Array.of(1) } };
-  const object: Drawing = { type: 'object', id: '8', name: 'Object 8', frame: { x: 0, y: 50, width: 100, height: 20 }, program: 'Excel.Sheet.8', label: 'Worksheet', data: 'a.bin' };
+  const object: Drawing = { type: 'object', id: '8', name: 'Object 8', frame: { x: 0, y: 50, width: 100, height: 20 }, program: 'Excel.Sheet.8', label: 'Worksheet', data: 'a.bin', follows: 'scheme' };
   const [cells, sheet] = (await back(withSlide({ shapes: [table, object] }, { media }))).slides[0]!.shapes;
   expect(cells).toMatchObject({ table: { rows: [{ cells: [{ listStyle: { levels: [{ paragraph: { align: 'center' }, character: { size: 30, bold: true } }] } }] }] } });
-  expect(sheet).toMatchObject({ name: 'Object 8', label: 'Worksheet' });
+  expect(sheet).toMatchObject({ name: 'Object 8', label: 'Worksheet', follows: 'scheme' });
 });

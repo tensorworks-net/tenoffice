@@ -49,5 +49,21 @@ test('LibreOffice gives a header more room by what its lines are higher than the
 test('LibreOffice measures only the first rows of an OpenDocument', () => {
   const book = workbookOf({ cells: { A1: 1, A300: 2 }, rows: { 250: { height: 30 } } }), [sheet] = book.sheets;
   const { grid } = asInLibreOffice({ ...book, columnUnit: 6, dialect: 'opendocument', sheets: [{ ...sheet!, defaults: { rowHeight: 15 } }] }, calibri).sheets[0]!;
-  expect([200, 201, 249, 299].map((row) => grid.row(row))).toEqual([undefined, { height: 15, custom: true }, { height: 30, custom: true }, { height: 15, custom: true }]);
+  expect([200, 201, 249, 299].map((row) => Math.round(grid.row(row)!.height!))).toEqual([14, 15, 30, 15]);
+});
+
+test('LibreOffice sets rows of an OpenDocument that are alike together, if one of them looks different', () => {
+  const heights = (last: number) => {
+    const book = { ...workbookOf({ cells: { A1: 1, A2: 2, A3: 3 }, rows: { 1: { height: 14.2 }, 2: { height: 14.2 }, 3: { height: last } } }), columnUnit: 6, dialect: 'opendocument' } as const, { grid } = asInLibreOffice(book, calibri).sheets[0]!;
+    return [0, 1, 2].map((row) => Math.round(grid.row(row)!.height! * 10) / 10);
+  };
+  expect(heights(14)).toEqual([14.2, 14.2, 14]);           // all of them 18 pixels, as if they were measured
+  expect(heights(20)).toEqual([13.8, 13.8, 13.8]);
+});
+
+test('LibreOffice measures rows of an xlsx again that were not set by hand, but none gets lower than usual', () => {
+  const rows = { 1: { height: 60 }, 2: { height: 60, custom: true }, 3: { height: 60 } }, cells = { A1: 'one', A2: 'two', A3: { value: 'large', format: { font: { size: 30 } } } };
+  const heights = (format: string) => { const { grid } = asInLibreOffice(workbookOf({ rows, cells, defaults: { rowHeight: 20 } }), calibri, format).sheets[0]!; return [0, 1, 2].map((row) => Math.round(grid.row(row)!.height!)); };
+  expect(heights('xlsx')).toEqual([19, 60, 36]);         // whole pixels
+  expect(heights('xls')).toEqual([60, 60, 60]);
 });

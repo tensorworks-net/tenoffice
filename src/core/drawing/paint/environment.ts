@@ -38,6 +38,7 @@ export interface DrawingEnvironment extends PaintEnvironment {
   readonly chartText?: ChartText;          // where the texts in that scene are, for who writes in them
   readonly diagram?: (diagram: DiagramFrame, environment: DrawingEnvironment) => readonly Shape[]; // of one whose file has no drawing of it: see ../diagram/
   readonly equations?: SetEquations;       // in the text of shapes. Absent: their letters in a line
+  readonly inEquations?: typeof import('../../math/in-text.ts'); // where a place in one is, for whoever writes there
   readonly tables?: TablePainter;          // absent: nothing is where a table is
   readonly warp?: (shape: Shape, frame: Frame, environment: DrawingEnvironment) => Scene | undefined; // WordArt. Absent: it stands in lines
   readonly space?: SpaceOf;                // absent: all is as flat as the page

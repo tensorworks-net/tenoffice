@@ -55,6 +55,12 @@ test('a style may name the list, and a paragraph another level of it', () => {
   expect(numbers(blocks, { a: { definition: 'legal' } }, { styles })).toEqual(['1.', '1.1', undefined, undefined]);
 });
 
+test('the end of a section alone has no number', () => {
+  const end = (...content: Inline[]): Block => ({ type: 'paragraph', props: { list: { id: 'a', level: 0 }, section: {} }, content }) as Paragraph;
+  const blocks = [at('a', 0), end(), at('a', 0), end(embedded({ type: 'bookmarkStart' })), end(run('x')), at('a', 0)];
+  expect(numbers(blocks, { a: { definition: 'legal' } })).toEqual(['1.', undefined, '2.', undefined, '3.', '4.']);
+});
+
 test('a list may begin again in every section', () => {
   const end = (id: string): Block => paragraph('x', { list: { id, level: 0 }, section: {} });
   const lists = { a: { definition: 'sections' }, b: { definition: 'legal' } };

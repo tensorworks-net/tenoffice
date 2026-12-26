@@ -1,11 +1,11 @@
 // Tables on slides (a:tbl), and the styles they refer to (a:tblStyleLst).
 import { entryOf } from '../../entries.ts';
 import type { CellBorders, DrawingTable, DrawingTableCell, DrawingTableRow, DrawingTableStyle, StyleReference, TablePart, TextBody } from '../model.ts';
-import { attribute, child, elements, textContent, xml, type XmlElement } from '../../package/xml.ts';
+import { attribute, child, elements, isElement, textContent, xml, type XmlElement } from '../../package/xml.ts';
 import { EMPTY_TEXT } from '../../text/text.ts';
 import type { FontNames } from '../../text/properties.ts';
 import { readColor, writeColor } from './color.ts';
-import type { ReadContext, WriteContext } from './context.ts';
+import { keepXml, type ReadContext, type WriteContext } from './context.ts';
 import { readEffects, writeEffects } from './effects.ts';
 import { leftover, withExtra } from './extra.ts';
 import { readFill, writeFill } from './fill.ts';
@@ -101,8 +101,14 @@ function readCell(element: XmlElement, context: ReadContext): DrawingTableCell {
     rowSpan: spans('rowSpan'),
     columnSpan: spans('gridSpan'),
     merged: across && down ? 'both' : across ? 'across' : down ? 'down' : undefined,
-    extra: leftover(properties, context),
+    extra: (leftover(properties, context) ?? '') + keptBody(text, context) || undefined,
   });
+}
+
+// What a:bodyPr says of a cell's text, where a:tcPr has the last word: nothing of it is seen, but it is not lost.
+function keptBody(text: XmlElement | undefined, context: ReadContext): string {
+  const body = child(text, 'a:bodyPr');
+  return body && ([...elements(body)].length || Object.keys(body.attributes).length) ? keepXml(body, context) : '';
 }
 
 export function writeTable(table: DrawingTable, context: WriteContext): XmlElement {
@@ -137,10 +143,10 @@ const writeRow = ({ id, height, cells }: DrawingTableRow, context: WriteContext)
   xml('a:tr', { h: toLength(height) }, cells.map((cell) => writeCell(cell, context)), writeIdentifier('{0D108BD9-81ED-4DB2-BD59-A6C34878D82A}', 'a16:rowId', id));
 
 function writeCell(cell: DrawingTableCell, context: WriteContext): XmlElement {
-  const body = writeBody(cell.body ?? {}, 'a:bodyPr', context).attributes;
+  const body = writeBody(cell.body ?? {}, 'a:bodyPr', context).attributes, text = writeText({ text: cell.text, listStyle: cell.listStyle }, 'a:txBody', context);
   const { rowSpan, columnSpan, merged } = cell;
   return xml('a:tc', { rowSpan, gridSpan: columnSpan, hMerge: merged && merged !== 'down' ? true : undefined, vMerge: merged && merged !== 'across' ? true : undefined },
-    writeText({ text: cell.text, listStyle: cell.listStyle }, 'a:txBody', context),
+    { ...text, children: text.children.map((node) => (isElement(node) && node.name === 'a:bodyPr' ? withExtra(node, cell.extra, context) : node)) },
     withExtra(xml('a:tcPr', Object.fromEntries(CELL_BODY.map(([name, as]) => [name, body[as]])),
       [...BORDERS].map(([name, side]) => cell.borders?.[side] && writeLine(cell.borders[side], name, context)),
       cell.fill && writeFill(cell.fill, context)), cell.extra, context));

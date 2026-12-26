@@ -350,7 +350,11 @@ export interface HeaderRoom {
   readonly gap: number;
   readonly exact?: boolean;                // it never becomes higher
   readonly borders?: Partial<Record<'top' | 'bottom' | 'left' | 'right', BorderLine>>; // around it, within that height, with `space` inside them
-  readonly fill?: Color;
+  readonly fill?: Fill;
+}
+export interface PageBackground {
+  readonly fill: Fill;
+  readonly withinMargins?: boolean;        // from the header to the footer, and not to the edges of the paper
 }
 export type PageMargins = Pick<SectionProps, 'marginTop' | 'marginBottom' | 'marginLeft' | 'marginRight' | 'headerDistance' | 'footerDistance' | 'headerRoom' | 'footerRoom'>;
 export interface SectionProps {
@@ -377,7 +381,8 @@ export interface SectionProps {
   readonly headers?: PageVariants;         // absent ones are those of the section before
   readonly footers?: PageVariants;
   readonly firstPageDiffers?: boolean;     // the 'first' header and footer are used
-  readonly laterPages?: Partial<PageMargins> & { readonly extra?: string }; // of all but the first, where they have other margins. Only OpenDocument knows that
+  readonly background?: PageBackground;    // of its pages, where it is not that of the document. Only OpenDocument has more than one
+  readonly laterPages?: Partial<PageMargins> & Pick<SectionProps, 'background' | 'extra'>; // of all but the first, where they have other margins. Only OpenDocument knows that
   readonly pageNumbers?: { readonly start?: number; readonly format?: string; readonly chapterStyle?: number; readonly chapterSeparator?: string };
   readonly lineNumbers?: { readonly every: number; readonly start?: number; readonly distance?: number; readonly restart?: 'page' | 'section' | 'continuous' };
   readonly verticalAlign?: 'top' | 'center' | 'justify' | 'bottom';

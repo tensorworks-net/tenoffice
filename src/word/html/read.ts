@@ -1,7 +1,7 @@
 // Reads a page: a file, what the clipboard has, or an MHT archive. walk.ts makes text of it that says everything about
 // itself; settle.ts leaves out what its styles say anyway.
 import type { ReadOptions } from '../../core/document/document.ts';
-import { openPage } from '../../core/html/page.ts';
+import { openPage, type HtmlPage } from '../../core/html/page.ts';
 import { propertiesOf } from '../../core/html/properties.ts';
 import { child, elements, type XmlElement } from '../../core/package/xml.ts';
 import type { CharacterProps, ParagraphProps } from '../../core/text/properties.ts';
@@ -17,8 +17,10 @@ export type ReadHtmlOptions = ReadOptions;
 const SERIF = 'Times New Roman';
 const DEFAULTS: CharacterProps = { font: { latin: SERIF, other: SERIF, eastAsian: SERIF, complex: SERIF }, size: 12, sizeComplex: 12 };
 
-export function read(source: string | Uint8Array, _options: ReadHtmlOptions = {}): WordDocument {
-  const page = openPage(source, ['supportFields']), { root } = page, walker = new PageWalker(page, isFromWord(root)), { styles, named, sections } = walker;
+export const read = (source: string | Uint8Array, _options: ReadHtmlOptions = {}): WordDocument => readPage(openPage(source, ['supportFields']));
+
+export function readPage(page: HtmlPage): WordDocument {
+  const { root } = page, walker = new PageWalker(page, isFromWord(root)), { styles, named, sections } = walker;
   const html = styles.of(root), body = styles.of(child(root, 'body') ?? root, html), language = languageOf(root.attributes.lang ?? root.attributes['xml:lang'] ?? body.element.attributes.lang);
 
   // What the page says of itself as a whole is its usual style.

@@ -8,10 +8,12 @@ import type { Presentation, PrintSettings, Slide } from '../model.ts';
 import { frameOf, sheetOf, sheetOfHandouts, sheetOfNotes, type Sheet } from '../resolve/index.ts';
 import type { accessSlide } from './access/index.ts';
 import type { Live } from './live.ts';
+import { sheetWithNotesBeside } from './beside.ts';
 import { sizeOfSheet } from './environment.ts';
 import { paintSheet, slideIn } from './paint.ts';
 
 export interface PagesOptions extends PrintSettings {
+  readonly beside?: boolean;               // notes: beside the slide on a page that lies. Default: below it
   readonly down?: boolean;                 // handouts: one slide below the other, then the next column. Default: line by line
 }
 
@@ -20,11 +22,11 @@ const ON_THE_SLIDE = { notes: false, comments: false };
 
 // The slides alone unless something else is asked for: `presentation.print` is what its author would have. An outline, and
 // anything but color, is for whoever prints.
-export function* pages(presentation: Presentation, environment: PageEnvironment & { readonly access?: typeof accessSlide; readonly live?: Live }, { what = 'slides', perPage = 6, hidden = false, framed = what === 'handouts', down = false }: PagesOptions = {}): Generator<Page> {
+export function* pages(presentation: Presentation, environment: PageEnvironment & { readonly access?: typeof accessSlide; readonly live?: Live }, { what = 'slides', perPage = 6, hidden = false, framed = what === 'handouts', down = false, beside = false }: PagesOptions = {}): Generator<Page> {
   const slides = presentation.slides.filter((slide) => hidden || !slide.hidden);
   if (what === 'handouts') return yield* handouts(presentation, slides, environment, { perPage, framed, down });
   for (const slide of slides) {
-    const sheet = what === 'notes' ? sheetOfNotes(presentation, slide) : sheetOf(presentation, slide), { width, height } = sizeOfSheet(sheet), scene = paintSheet(sheet, environment);
+    const sheet = what === 'notes' ? (beside ? sheetWithNotesBeside : sheetOfNotes)(presentation, slide) : sheetOf(presentation, slide), { width, height } = sizeOfSheet(sheet), scene = paintSheet(sheet, environment);
     const access = what === 'slides' ? environment.access?.(presentation, slide, environment, ON_THE_SLIDE) : undefined;
     const page: Page = { width, height, scene: framed && what !== 'notes' ? [...scene, frame({ x: 0, y: 0, width, height })] : scene, anchors: { [slide.id]: [0, 0] }, ...(access && { access }) };
     yield (what === 'slides' && environment.live?.(presentation, slide, page)) || page;

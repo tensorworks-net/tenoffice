@@ -52,6 +52,23 @@ export function digitOf(fonts: Fonts, font: Font): Digit {
   return { pixels: whole, points: (Math.round(width * dotsOf(font.size)) * DOT) / whole || PIXEL };
 }
 
+// The default font may not be here, and the digits of what stands in for it be much wider: those of Thai fonts are small. But widths
+// in files are whole pixels, and with enough of them there is only one digit that all go with. One that differs less is that
+// of another screen: a file from a Mac has Arial 10 with 6, and one from a screen with more dots with 9.
+const NARROW = 0.82;
+export const digitIn = ({ styles, sheets }: Pick<Workbook, 'styles' | 'sheets'>, fonts: Fonts): Digit => digitWith(measuredDigit(styles, fonts), savedWidths(sheets));
+
+const measuredDigit = memoize((styles: Workbook['styles'], fonts: Fonts): Digit => digitOf(fonts, normalFont({ styles })));
+const savedWidths = memoize((sheets: Workbook['sheets']): readonly number[] =>
+  [...new Set(sheets.flatMap(({ grid }) => grid.columnInfos.map(({ info: { width = 0 } }) => width % 1)))].filter(Boolean));
+const digitWith = memoize((measured: Digit, widths: readonly number[]): Digit => {
+  if (widths.length < 3) return measured;
+  for (let digit = 5; digit < NARROW * measured.pixels; digit++) {
+    if (widths.every((width) => Math.trunc((Math.round(width * digit) / digit) * 256) === width * 256)) return { pixels: digit, points: PIXEL };
+  }
+  return measured;
+});
+
 // ECMA-376 part 1, 18.3.1.13: from what files say to pixels and back.
 export const columnPixels = (width: number, digit: number): number => Math.trunc(((256 * width + Math.trunc(128 / digit)) / 256) * digit);
 export const columnWidth = (pixels: number, digit: number): number => Math.trunc((pixels / digit) * 256) / 256;
@@ -99,14 +116,17 @@ const LINES: Readonly<Record<string, Readonly<Record<number, readonly [number, n
   'MS PGothic': { 15: [18, 18] }, 'ＭＳ Ｐゴシック': { 15: [18, 18] },
 };
 
-export type LineSizes = (fonts: Fonts, font: Font) => LineSize;
+// `text`: what is in the line, or in the part of it that has the font.
+export type LineSizes = (fonts: Fonts, font: Font, text?: string) => LineSize;
 
-function remembered(make: (fonts: Fonts, font: Font, em: number) => LineSize): LineSizes {
+export const EAST_ASIAN = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Bopomofo}]/u;
+
+function remembered(make: (fonts: Fonts, font: Font, em: number, isAsian: boolean) => LineSize): LineSizes {
   const sizesOf = memoize((_fonts: Fonts) => new Map<string, LineSize>());
-  return (fonts, font) => {
-    const sizes = sizesOf(fonts), key = `${font.family}|${font.size}|${font.bold}|${font.italic}`;
+  return (fonts, font, text) => {
+    const isAsian = text !== undefined && EAST_ASIAN.test(text), sizes = sizesOf(fonts), key = `${font.family}|${font.size}|${font.bold}|${font.italic}|${isAsian}`;
     let size = sizes.get(key);
-    if (!size) sizes.set(key, (size = make(fonts, font, fromPixels(font.size))));
+    if (!size) sizes.set(key, (size = make(fonts, font, fromPixels(font.size), isAsian)));
     return size;
   };
 }
@@ -126,12 +146,14 @@ export const lineSize = remembered((fonts, font, size) => {
   return { ascent: pixels(height - below), height: pixels(height) };
 });
 
-// The same in LibreOffice: only what the letters take, in pixels that are a little smaller.
-export const openLineSize = remembered((fonts, font, em) => {
-  const { up, down } = reach(fonts, font, em);
+// The same in LibreOffice: only what the letters take, without a gap that the font asks for, in pixels that are a little smaller.
+// Fonts that stand in for others count with what they have themselves.
+export const openLineSize = remembered((fonts, font, em, isAsian) => {
+  const family = (isAsian && fonts.families?.('漢', font).at(-1)) || font.family;
+  const { ascent, descent } = fonts.metrics({ ...font, family, size: Math.round(em) }), up = Math.round(ascent), down = Math.round(descent);
   return { ascent: up * OPEN_PIXEL, height: (up + down) * OPEN_PIXEL };
 });
-const OPEN_PIXEL = 0.7465;                 // points, measured
+const OPEN_PIXEL = 0.7467;                 // points, measured
 
 // ---- on paper ----
 

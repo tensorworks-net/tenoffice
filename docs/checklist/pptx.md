@@ -6,6 +6,13 @@ writes and reads again every file of the corpus and compares the two; with `--ou
 `test/pptx.validate.py`, which checks each part against the schemas; `test/pptx-losses.corpus.ts` compares the XML itself and
 lists what became less; `pptx.test.ts` has a test for each fault that was found.
 
+Whether PowerPoint would open a written file without asking to repair it, `./dev small node test/pptx-strict.corpus.ts` tries to
+say without PowerPoint: it saves decks as pptx, checks every part against the schemas (`test/pptx.validate.py`) and what no schema
+says (`test/pptx.rules.py`: unique ids, targets that exist, content types, ids of masters and layouts that do not collide, sections
+that name every slide once), and leaves out what the original had already. Of 1,000 decks (500 pptx, 300 ppt, 200 odp) 3 were
+refused when they were read, none crashed, and 996 have no complaint. The one that is left has a link that its original
+has too, which is encrypted, so that the checker cannot see that. No version of PowerPoint has opened them.
+
 ## Files
 
 - [x] pptx, pptm, potx, potm, ppsx, ppsm: read and written, and one saved as another. They differ in the type of the main part
@@ -61,7 +68,7 @@ Five decks in `examples/slides`, made with the public functions alone, are check
 - [~] Ink as a target (`p:inkTgt`): read as the shape that it is, and written as one
 - [x] Builds of text, diagrams, charts and objects
 - [x] Presets with class, number and variant
-- [x] Bounces at the end (`p14:bounceEnd`), written as PowerPoint does, with all of it once more without them for older versions. What else 2010 added is kept
+- [x] Bounces at the end (`p14:bounceEnd`, and `p14:presetBounceEnd` on the effect they belong to), written as PowerPoint does, with all of it once more without them for older versions. What else 2010 added is kept
 
 ## Comments (`comments.ts`)
 
@@ -69,6 +76,17 @@ Five decks in `examples/slides`, made with the public functions alone, are check
 - [x] The present kind (`p188`): threads, resolved ones, what they are about: a shape, some of its text, the slide
 - [x] Authors with accounts, both kinds of lists. Each comment is written as the kind it came as
 - [~] Reactions, tasks and history of present comments: kept, not modeled
+
+## What PowerPoint would ask to repair (`allowed.ts`, `../timing.ts`)
+
+A presentation may hold what a file of PowerPoint may not. It is put right when it is written, not when it is read.
+
+- [x] A master and an empty layout where there is none, and every slide with a layout
+- [x] Slides from one to 56 inches wide and high
+- [x] One title on a slide: further ones become text boxes that look the same. No file that PowerPoint saved has two
+- [x] Animations of shapes that are not there, and such without a target, are left out
+- [x] Ids of table styles are GUIDs; sizes of bullets from 25 to 400 %; objects without data or link are written as their pictures
+- [~] Two contents for one place of the layout: PowerPoint saves that itself, and it is left as it is
 
 ## What is lost or changed
 

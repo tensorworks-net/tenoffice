@@ -37,8 +37,9 @@ function mergeContent(blotted: readonly Inline[], written: readonly Inline[]): I
   return from.next() ? undefined : result;
 }
 
-// Links in the DrawingML lead to parts that are not with it.
-const withLink = ({ link: _, ...props }: CharacterProps, link: Hyperlink | undefined): CharacterProps => (link ? { ...props, link } : props);
+// Links in the DrawingML lead to parts that are not with it. But only there is it said that one has the color of its text.
+const withLink = ({ link: under, ...props }: CharacterProps, link: Hyperlink | undefined): CharacterProps =>
+  (link ? { ...props, link: under?.color ? { ...link, color: under.color } : link } : props);
 
 // Runs that look the same are one.
 export function add(result: Inline[], text: string, props: CharacterProps): void {

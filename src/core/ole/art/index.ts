@@ -14,10 +14,11 @@ export {
 // To write: one `ArtPictureStore` and one `ArtNumbers` for the document, `writeDrawings` with an `ArtWriteHost` for each
 // drawing, and `writeGroupContainer` when all are done.
 export { ArtNumbers, rectOf, writeDrawings, writeGroupContainer, writeSingle, type ArtWriteHost, type WrittenDrawing } from './write.ts';
-export { fillOf, lineOf, propertiesOf } from './properties-of.ts';
+export { fillOf, lineOf, NO_CENTER, propertiesOf } from './properties-of.ts';
 // For what these formats have no shapes for, such as charts: how it was painted, as shapes, with the measures of Office's fonts.
 export { writtenFonts } from './measures.ts';
 export { sceneShapes } from './scene.ts';
+export { drawnMedia, sceneEmf } from './scene-emf.ts';
 export { withColor, withoutStyle, withoutTheme } from './themed.ts';
 export { writeMetro, writePart, type SmallPackage } from './metro-write.ts';
 export { isEnough } from './enough.ts';

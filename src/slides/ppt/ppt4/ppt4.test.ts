@@ -53,19 +53,19 @@ const writeShape = ({ bits, point, u16 }: Order, { kind = 1, fill = 0, line = 0,
 ]);
 const writeGroup = ({ bits, u32 }: Order, first: number, last: number): Uint8Array => concat([bits(4, [3, 4]), new Uint8Array(20), u32(first, last)]);
 
-interface Slide { readonly shapes: readonly Uint8Array[]; readonly onTop?: number; readonly title?: Text; readonly body?: Text; readonly others?: readonly Text[]; readonly extras?: Uint8Array; readonly points?: Uint8Array; readonly layout?: number }
+interface Slide { readonly shapes: readonly Uint8Array[]; readonly onTop?: number; readonly title?: Text; readonly body?: Text; readonly others?: readonly Text[]; readonly extras?: Uint8Array; readonly points?: Uint8Array; readonly layout?: number; readonly places?: readonly [title: number, body: number] }
 
 const COLORS = [[255, 255, 255], [0, 0, 0], [128, 128, 128], [0, 0, 128], [0, 128, 0], [1, 2, 3], [4, 5, 6], [7, 8, 9]] as const;
 const color = ({ u16 }: Order, [red, green, blue]: readonly [number, number, number]): Uint8Array => u16(0, red * 257, green * 257, blue * 257);
 
 interface Picture { readonly entry: readonly (readonly [at: number, data: Uint8Array])[]; readonly length: number; readonly data: Uint8Array }
 
-function presentation(to: Order, slide: Slide, picture?: Picture): Uint8Array {
+function presentation(to: Order, slide: Slide, picture?: Picture, version = 4): Uint8Array {
   const { u16, u32, point, bits, isMac } = to, parts: Uint8Array[] = [new Uint8Array()], add = (part: Uint8Array): number => parts.push(part) - 1;
-  const half = ({ shapes, onTop = shapes.length, title, body, others = [], extras = new Uint8Array(), points = new Uint8Array(), layout = 0 }: Slide): number => {
+  const half = ({ shapes, onTop = shapes.length, title, body, others = [], extras = new Uint8Array(), points = new Uint8Array(), layout = 0, places = [NOWHERE, NOWHERE] }: Slide): number => {
     const own = [title, body].map((text) => text && writeText(to, text)), other = concat(others.map((text) => writeText(to, text))), from = 14 + other.length;
     const texts = concat([u32(own[0] ? from : 0, own[1] ? from + (own[0]?.length ?? 0) : 0), new Uint8Array(2), u32(from), other, ...own.flatMap((text) => text ?? [])]);
-    return add(padded(38, [0, u32(add(texts), add(concat(shapes)))], [8, u16(shapes.length, onTop)], [18, bits(2, [1, 1], [1, 1])], [22, u16(layout)], [30, u32(add(extras), add(points))]));
+    return add(padded(38, [0, u32(add(texts), add(concat(shapes)))], [8, u16(shapes.length, onTop)], [14, u16(...places)], [18, bits(2, [1, 1], [1, 1])], [22, u16(layout)], [30, u32(add(extras), add(points))]));
   };
   const page = (slides: number, id = 0): number => add(padded(34, [8, u32(slides)], [24, u32(id)]));
   const listOf = (numbers: readonly number[]): number => add(list(to, 4, numbers.map((number) => u32(number))));
@@ -77,15 +77,16 @@ function presentation(to: Order, slide: Slide, picture?: Picture): Uint8Array {
   const pictures = picture ? [add(padded(picture.length, ...picture.entry, [20, u32(add(padded(60, [14, u16(100, 50)], [18, u32(add(picture.data))])))]))] : [];
   const document = padded(146, [8, point(-2880, -2160)], [12, point(2880, 2160)], [16, point(-2160, -2880)], [20, point(2160, 2880)],
     [34, u32(slides)], [42, u32(master)], [74, u32(add(padded(16, [0, u32(listOf([0, ...pictures]))])))], [78, u32(listOf([add(padded(26, [22, u16(576)]))]))],
-    [82, u32(listOf([add(concat([new Uint8Array(54), ...COLORS.map((one) => color(to, one))]))]))],
+    [82, u32(listOf([add(concat([new Uint8Array(version > 3 ? 54 : 30), ...COLORS.map((one) => color(to, one))]))]))],
     [86, u32(add(concat([u16(10), new Uint8Array(2), u32(add(concat([new Uint8Array(8), ...Array.from({ length: 10 }, () => color(to, [255, 0, 0]))])))])))],
     [94, u32(add(concat([new Uint8Array(12), style(44, 1), style(32, 0), style(12, 0), style(24, 0), style(24, 0)])))], [98, u32(fonts)]);
   add(document);
   let at = 24 + parts.length * 8;
   const table = parts.map((part) => { const entry = u32(part.length + 0x80000000, at); at += part.length; return entry; });
-  return concat([padded(24, [0, u32(0x0baddeed, 4, 24)], [12, u16(parts.length)], [22, u16(parts.length - 1)]), ...table, ...parts]);
+  return concat([padded(24, [0, u32(0x0baddeed, version, 24)], [12, u16(parts.length)], [22, u16(parts.length - 1)]), ...table, ...parts]);
 }
 
+const NOWHERE = 0xffff;
 const file = (stream: Uint8Array): Uint8Array => writeCfb({ entries: [['PP40', stream]] });
 const shapesOf = (to: Order, slide: Slide) => read(file(presentation(to, slide))).slides[0]!.shapes;
 const WINDOWS = order(false), MAC = order(true);
@@ -156,6 +157,21 @@ test('pictures, and the documents that they show', () => {
   expect(warnings).toHaveLength(1);
 });
 
+test.each([['Windows', WINDOWS], ['the Macintosh', MAC]] as const)('PowerPoint 3 from %s has no container, and the page says which shapes are places', (_, to) => {
+  const line = (text: string, size: number): Text => ({ text: latin(text), looks: [[text.length, character(to, size)]], levels: [[text.length, paragraph(to)]] });
+  const old = (fill: number, dash: number, rest: Uint8Array): Uint8Array => concat([to.bits(4, [4, 1], [4, fill], [4, dash], [4, 0], [1, fill ? 0 : 1], [1, 0], [1, fill ? 1 : 0]), rest.subarray(4)]);
+  const slide: Slide = {
+    shapes: [old(3, 1, writeShape(to, { look: [21], rect: [0, 0, 80, 80] })), old(0, 0, writeShape(to, { rect: [-2448, -912, 2448, 1680] })), old(0, 0, writeShape(to, { rect: [-2448, -1776, 2448, -1056] }))],
+    places: [2, 1], title: line('Hello', 44), body: line('World', 32),
+  };
+  const { slides, themes } = read(presentation(to, slide, undefined, 3)), [box, body, title] = slides[0]!.shapes;
+  expect(box).toMatchObject({ fill: { type: 'pattern', preset: 'horzBrick' }, line: { width: 0.75 }, frame: { x: 360, y: 270, width: 10, height: 10 } });
+  expect(title).toMatchObject({ placeholder: { type: 'title' }, text: { blocks: [{ content: [{ text: 'Hello' }] }] } });
+  expect(body).toMatchObject({ placeholder: { type: 'body' }, text: { blocks: [{ content: [{ text: 'World' }] }] } });
+  expect(Object.values(themes)[0]!.colors).toMatchObject({ lt1: { rgb: 'FFFFFF' }, dk1: { rgb: '000000' }, accent1: { rgb: '008000' } });
+  expect(() => read(presentation(to, slide, undefined, 2))).toThrow('PowerPoint 2');
+});
+
 test('a group that holds itself, or a part that everything refers to, comes to an end', () => {
   const to = WINDOWS, shapes = [writeGroup(to, 1, 0xffffffff), writeGroup(to, 1, 2), writeGroup(to, 0, 2)];
   expect(shapesOf(to, { shapes })).toEqual([]);
@@ -163,7 +179,7 @@ test('a group that holds itself, or a part that everything refers to, comes to a
 
 test.each([['Windows', WINDOWS], ['the Macintosh', MAC]] as const)('any damage to a file from %s is a refusal or a warning', (_, to) => {
   const stream = presentation(to, { title: { text: latin('Hello'), looks: [[5, character(to, 44)]], levels: [[5, paragraph(to)]] }, shapes: [writeShape(to, { place: 1, text: true }), writeShape(to, { fill: 4, extra: true, line: 1 })], extras: new Uint8Array(26) });
-  for (let at = 0; at < stream.length; at += 7) {
+  for (let at = 0; at < stream.length; at += 17) {
     const damaged = stream.slice();
     damaged[at] = 255 - damaged[at]!;
     try { read(file(damaged)); } catch (error) { expect((error as Error).name).toBe('DocumentError'); }

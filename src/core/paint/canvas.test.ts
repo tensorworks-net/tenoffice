@@ -160,6 +160,32 @@ test('a large picture that is shown in two crops is remembered as two', () => {
   expect([painted(half(0), { images })(20, 20), painted(half(0.5), { images })(20, 20)]).toEqual([[255, 0, 0, 255], [0, 128, 0, 255]]);
 });
 
+test('a path of many parts looks like all of them, and only for lines are they closed, not all in one', () => {
+  const corners = Array.from({ length: 400 }, (_, i) => [(i % 20) * 5 + 1, Math.floor(i / 20) * 5 + 1] as const), context = createCanvas(100, 100).getContext('2d') as unknown as Context;
+  const part = ([x, y]: readonly [number, number]): PathData => [['M', x, y], ['L', x + 3, y], ['L', x + 1.5, y + 3], ['Z']], look = { fill: solid(RED), stroke: { paint: solid([0, 0, 255, 1]), width: 0.7 } };
+  const most = { begun: 0, closed: 0 }, spied = new Proxy(context, {
+    get: (target, name) => {
+      const value: unknown = Reflect.get(target, name);
+      if (typeof value !== 'function') return value;
+      return (...values: unknown[]) => {
+        if (name === 'beginPath') most.begun = 0;
+        if (name === 'closePath') most.closed = Math.max(most.closed, ++most.begun);
+        return Reflect.apply(value, target, values) as unknown;
+      };
+    },
+    set: (target, name, value) => Reflect.set(target, name, value),
+  });
+  const pixels = ({ data }: ImageData): number[] => [...data];
+  const paint = (scene: Scene): number[] => { context.clearRect(0, 0, 100, 100); paintScene(spied, scene, { createCanvas: newCanvas }); return pixels(context.getImageData(0, 0, 100, 100)); };
+  const apart = paint(corners.map((corner): Item => ({ type: 'path', path: part(corner), ...look })));
+  most.closed = 0;
+  expect(paint([{ type: 'path', path: corners.flatMap(part), ...look }]).every((value, i) => Math.abs(value - apart[i]!) < 9)).toBe(true); // corners are rounded in another way
+  expect(most.closed).toBeLessThan(200);
+  most.closed = 0;
+  paint([{ type: 'path', path: corners.flatMap(part), fill: solid(RED) }]);
+  expect(most.closed).toBe(0);
+});
+
 test('letters and their outline may have the same paint', () => {
   const paint: Paint = { type: 'pattern', width: 4, height: 4, tile: [box(0, 0, 4, 4)] };
   const text: Item = { type: 'text', x: 5, y: 30, text: 'I', width: 60, font: { family: 'sans-serif', size: 30 }, fill: paint, stroke: { paint, width: 1 } };

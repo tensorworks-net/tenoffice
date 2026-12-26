@@ -9,7 +9,9 @@ const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
 
 // The letters where they are in the scene, or undefined if the fonts have no outlines to give.
 export function textOutline({ text, font, x, y, width, rtl, features, language, spacing = 0, wordSpacing = 0, scale = 1 }: TextItem, fonts: Fonts): PathData | undefined {
-  const runs = fonts.shape?.(text, font, { ...(rtl && { rtl }), ...(features && { features }), ...(language && { language }) });
+  // Letters with space between them are not joined to one.
+  const wanted = spacing ? [...features ?? [], '-liga', '-clig'] : features;
+  const runs = fonts.shape?.(text, font, { ...(rtl && { rtl }), ...(wanted && { features: wanted }), ...(language && { language }) });
   if (!runs?.length) return undefined;
   const starts = spacing ? new Set(Array.from(graphemes.segment(text), ({ index }) => index)) : undefined;
   const placed: { readonly outline: PathData; readonly at: number; readonly by: Matrix }[] = [];
@@ -27,6 +29,9 @@ export function textOutline({ text, font, x, y, width, rtl, features, language, 
   for (const { outline, at, by } of placed) for (const command of transformPath(outline, multiply([stretch, 0, 0, 1, x + at * stretch, y], by))) path.push(command);
   return path;
 }
+
+// How wide the line around letters is that makes up for a missing bold, as a part of their size. Canvases do the same.
+export const boldness = (size: number): number => 1 / Math.min(32, Math.max(24, 24 + ((size - 9) / 27) * 8));
 
 // The outlines of all letters in what is painted, each run's by itself: nothing for fonts that do not come from files.
 export const textOutlines = (scene: Scene, fonts: Fonts): PathData[] => outlinesOf(scene, (item) => (item.type === 'text' && item.fill ? textOutline(item, fonts) : undefined));

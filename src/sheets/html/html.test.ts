@@ -231,6 +231,7 @@ test('notes come back from what is written', () => {
   const comments = [
     { id: 'note1', cell: 'A1', author: '<Ann>', text: text('one\ntwo') },
     { id: 'note2', cell: 'C1', text: text('-->') },
+    { id: 'note3', cell: 'E4', text: text('beside nothing') },
   ];
   const written = writeHtml(createWorkbook({ sheets: [{ name: 'S', rows: [['x', null, 3]], comments }] }));
   expect(sheetOf(written).comments).toEqual(comments);
@@ -263,4 +264,27 @@ test('a sheet that begins further down keeps its places, so that its formulas st
   expect([...sheetOf(written).grid.cells()].map(([row, column, cell]) => [row, column, cell])).toEqual([[2, 2, { value: 1 }], [3, 2, { value: 2, formula: 'C3+1' }]]);
   const far = createWorkbook({ sheets: [{ name: 'S', cells: { A500000: 1 } }] });
   expect(writeHtml(far).match(/<tr/g)).toHaveLength(1);
+});
+
+test('words that look as usual are not set apart from their cell', () => {
+  const cell = (inside: string) => sheetOf(`<table><tr><td>${inside}</table>`).grid.cell(0, 0);
+  expect(cell('a <span style="color:#000000">b</span> <font face="Calibri">c</font>')).toEqual({ value: 'a b c' });
+  expect(cell('a <b>b</b>')).toMatchObject({ value: { blocks: [{ content: [{ text: 'a ' }, { text: 'b', props: { bold: true } }] }] } });
+});
+
+test('a number format may end with the space that is as wide as another sign', () => {
+  const number = '_(@_ ', written = writeHtml(createWorkbook({ sheets: [{ name: 'S', rows: [[{ value: 'a', format: { number } }]] }] }));
+  expect(sheetOf(written).grid.cell(0, 0)?.format).toEqual({ number });
+});
+
+test('what a format puts around a text, or hides, is not taken for the text', () => {
+  const rows = [['"sales "@', ';;;', '_(@_)'].map((number) => ({ value: 'Tea', format: { number } }))];
+  const written = writeHtml(createWorkbook({ sheets: [{ name: 'S', rows }] }));
+  expect(written).toContain('>sales Tea<');
+  expect([...sheetOf(written).grid.cells()].map(([, , cell]) => cell)).toEqual(rows[0]);
+});
+
+test('a cell with nothing in it can have a link', () => {
+  const links = [{ range: 'B1', link: { url: 'https://example.com/' } }];
+  expect(sheetOf(writeHtml(createWorkbook({ sheets: [{ name: 'S', rows: [['a', null, 'b']], links }] }))).links).toEqual(links);
 });

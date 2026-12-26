@@ -35,7 +35,7 @@ export async function show({ file, page, output, height }: Task & { type: 'show'
   return `${output}${trouble && `\n${trouble}`}${known ? '' : '\nThere is no reference to compare with'}`;
 }
 
-function sideBySide(pictures: readonly { readonly caption: string; readonly picture: Pixels }[], height: number): Buffer {
+export function sideBySide(pictures: readonly { readonly caption: string; readonly picture: Pixels }[], height: number): Buffer {
   const tallest = Math.max(...pictures.map(({ picture }) => picture.height)), scale = Math.min(1, height / tallest);
   const width = pictures.reduce((sum, { picture }) => sum + Math.round(picture.width * scale) + GAP, GAP);
   const sheet = createCanvas(width, Math.round(tallest * scale) + CAPTION + GAP);

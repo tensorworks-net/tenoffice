@@ -308,15 +308,16 @@ const FONTS = [['a:latin', 'latin'], ['a:ea', 'eastAsian'], ['a:cs', 'complex'],
 export function readCharacterProps(element: XmlElement | undefined, context: ReadContext): CharacterProps {
   if (!element) return NONE;
   const get = (name: string): string | undefined => attribute(element, name);
-  const fill = readFill(element, context), line = child(element, 'a:ln'), link = child(element, 'a:hlinkClick');
-  const underline = readFill(child(element, 'a:uFill'), context) ?? readFill(child(element, 'a:uLn'), context);
+  const fill = readFill(element, context), line = child(element, 'a:ln'), link = child(element, 'a:hlinkClick'), over = child(element, 'a:hlinkMouseOver');
+  const under = readFill(child(element, 'a:uFill'), context), underLine = child(element, 'a:uLn');
   return defined<CharacterProps>({
     font: element.children.length ? readFonts(element, context) : undefined,
     size: hundredths(get('sz')),
     bold: bool(get('b')),
     italic: bool(get('i')),
     underline: UNDERLINE.read(get('u')),
-    underlineColor: underline?.type === 'solid' ? underline.color : undefined,
+    underlineColor: under?.type === 'solid' ? under.color : undefined,
+    underlineLine: underLine && unlessEmpty(readLine(underLine, context)),
     strike: STRIKE.read(get('strike')),
     color: fill?.type === 'solid' ? fill.color : undefined,
     fill: fill?.type === 'solid' ? undefined : fill,
@@ -331,6 +332,7 @@ export function readCharacterProps(element: XmlElement | undefined, context: Rea
     languageEastAsian: get('altLang') || undefined,
     noProof: bool(get('noProof')),
     link: link && readLink(link, context),
+    hoverLink: over && readLink(over, context),
     extra: leftover({ ...element, name: 'a:rPr' }, context),
   });
 }
@@ -353,8 +355,10 @@ export function writeCharacterProps(props: CharacterProps, name: string, context
     props.fill ? writeFill(props.fill, context) : props.color && !('auto' in props.color) && xml('a:solidFill', null, writeColor(props.color)),
     props.effects && writeEffects(props.effects, context),
     props.highlight && xml('a:highlight', null, writeColor(props.highlight)),
+    props.underlineLine && writeLine(props.underlineLine, 'a:uLn', context),
     props.underlineColor && xml('a:uFill', null, xml('a:solidFill', null, writeColor(props.underlineColor))),
     FONTS.map(([element, role]) => props.font?.[role] !== undefined && writeFace(element, props.font[role]!, props.font.looks?.[role])),
-    props.link && writeLink(props.link, 'a:hlinkClick', context));
+    props.link && writeLink(props.link, 'a:hlinkClick', context),
+    props.hoverLink && writeLink(props.hoverLink, 'a:hlinkMouseOver', context));
   return { ...withExtra(written, props.extra, context), name };
 }

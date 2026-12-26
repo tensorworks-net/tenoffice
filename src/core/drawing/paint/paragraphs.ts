@@ -2,7 +2,7 @@
 // and theme fonts looked up. For slides, sheets and charts; Word has styles of its own.
 import { resolveColor, type Color } from '../../color.ts';
 import { entryOf } from '../../entries.ts';
-import { mergeCharacter, mergeParagraph } from '../list-style.ts';
+import { cascadeCharacter, cascadeParagraph, mergeCharacter } from '../list-style.ts';
 import type { Line, ListStyle, TextField, TextMath } from '../model.ts';
 import { themeFace, type ThemeFont } from '../theme.ts';
 import type { EquationsSet } from '../../math/in-text.ts';
@@ -11,12 +11,14 @@ import { equationLetters } from '../../math/letters.ts';
 import { solid, type Paint, type Rect } from '../../paint/scene.ts';
 import { LEAST_WORD } from '../../text/hyphenation.ts';
 import type { BlockParagraph, LayoutInline, LayoutLabel, LayoutParagraph, TextStyle } from '../../text/layout.ts';
-import type { Bullet, CharacterProps, FontNames, ParagraphProps } from '../../text/properties.ts';
+import type { Bullet, CharacterProps, FontNames, Hyperlink, ParagraphProps } from '../../text/properties.ts';
 import { graphemes } from '../../text/layout/characters.ts';
 import { isEmpty, isParagraph, OPTIONAL_HYPHEN, type Embed, type Inline, type Paragraph, type RichText } from '../../text/text.ts';
 import type { DrawingEnvironment } from './environment.ts';
 import { letterLook } from './letters.ts';
 import { bulletNumber } from './numbering.ts';
+
+export { asListStyle, cascadeCharacter, cascadeParagraph } from '../list-style.ts';
 
 export interface ParagraphOptions {
   readonly styles: readonly (ListStyle | undefined)[]; // the weakest first
@@ -30,9 +32,6 @@ const DEEPEST = 9;                         // level, in OpenDocument; PowerPoint
 const DEFAULT_SIZE = 18, DEFAULT_TAB = 72, FONTS: FontNames = { latin: '+mn-lt', eastAsian: '+mn-ea', complex: '+mn-cs' };
 const DEFAULT_COLOR: Color = { theme: 'tx1' };
 const RAISED_SCALE = 2 / 3;                // of superscripts and subscripts
-
-// Defaults that a shape's style or a table's style gives, as a list style to put among the others.
-export const asListStyle = (character: CharacterProps): ListStyle => ({ base: { character }, levels: [] });
 
 export function shapeParagraphs({ blocks }: RichText, options: ParagraphOptions, environment: DrawingEnvironment): BlockParagraph[] {
   const count = numbers();
@@ -59,25 +58,19 @@ export function shapeParagraphs({ blocks }: RichText, options: ParagraphOptions,
 const overlapping = (paragraph: BlockParagraph, above: BlockParagraph['after']): BlockParagraph =>
   (typeof paragraph.before === 'number' && typeof above === 'number' && above > 0 ? { ...paragraph, before: Math.max(0, paragraph.before - above) } : paragraph);
 
-// ---- styles over styles ----
-
-export function cascadeCharacter(styles: readonly (ListStyle | undefined)[], level: number): CharacterProps {
-  return styles.reduce<CharacterProps>((props, style) => mergeCharacter(mergeCharacter(props, style?.base?.character), style?.levels[level]?.character), {});
-}
-
-export function cascadeParagraph(styles: readonly (ListStyle | undefined)[], level: number, own: ParagraphProps): ParagraphProps {
-  return mergeParagraph(styles.reduce<ParagraphProps>((props, style) => mergeParagraph(mergeParagraph(props, style?.base?.paragraph), style?.levels[level]?.paragraph), {}), own);
-}
-
 // ---- characters ----
+
+// What is left where a link was taken away. PowerPoint draws such text like any other, as its thumbnails show.
+const leadsNowhere = ({ url, anchor, action }: Hyperlink): boolean => url === undefined && anchor === undefined && action === 'ppaction://noaction';
 
 export function textStyle(props: CharacterProps, box: Rect | undefined, environment: DrawingEnvironment): TextStyle {
   const { colors, theme } = environment, color = (value: Color): Paint => solid(resolveColor(value, colors));
-  const size = props.size ?? DEFAULT_SIZE;
+  const size = props.size ?? DEFAULT_SIZE, isLink = props.link !== undefined && !leadsNowhere(props.link);
   const outline = props.outline === true ? { fill: { type: 'solid', color: props.color ?? DEFAULT_COLOR } } as const satisfies Line : props.outline;
-  const { fill: own, ...look } = letterLook({ ...props, outline }, box, environment), fill = own ?? color(props.link && props.link.color !== 'text' ? { theme: 'hlink' } : props.color ?? DEFAULT_COLOR);
+  const { fill: own, ...look } = letterLook({ ...props, outline }, box, environment), fill = own ?? color(isLink && props.link?.color !== 'text' ? { theme: 'hlink' } : props.color ?? DEFAULT_COLOR);
   const raised = props.baseline ?? (props.script === 'super' ? 0.3 : props.script === 'sub' ? -0.25 : 0);
-  const underline = props.link && (props.underline ?? 'none') === 'none' ? 'single' : props.underline ?? 'none'; // no "none" helps against that of links, not even their own
+  const underline = isLink && (props.underline ?? 'none') === 'none' ? 'single' : props.underline ?? 'none'; // no "none" helps against that of links, not even their own
+  const under = props.underlineColor ?? (props.underlineLine?.fill?.type === 'solid' ? props.underlineLine.fill.color : undefined);
   return {
     font: themeFonts({ ...FONTS, ...props.font }, theme, props.language), size, fill, ...look,
     ...(props.sizeComplex !== undefined && { sizeComplex: props.sizeComplex }),
@@ -85,7 +78,7 @@ export function textStyle(props: CharacterProps, box: Rect | undefined, environm
     ...(props.italic && { italic: true }),
     ...(props.boldComplex !== undefined && { boldComplex: props.boldComplex }),
     ...(props.italicComplex !== undefined && { italicComplex: props.italicComplex }),
-    ...(underline !== 'none' && { underline: { style: underline, ...(props.underlineColor && { paint: color(props.underlineColor) }) } }),
+    ...(underline !== 'none' && { underline: { style: underline, ...(under && { paint: color(under) }), ...(props.underlineLine?.width && { width: props.underlineLine.width }) } }),
     ...(props.strike && props.strike !== 'none' && { strike: props.strike }),
     ...(props.highlight && { background: color(props.highlight) }),
     ...(props.caps && props.caps !== 'none' && { caps: props.caps }),

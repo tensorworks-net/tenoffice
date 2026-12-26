@@ -18,6 +18,8 @@
 // What is selected is cells (`areCells`), drawings (`isDrawn`) or text in one of them (`isText`; `input.caret` is the line that blinks
 // there). Commands of sheets/edit for buttons are for cells: `onCells(command)`.
 import type { ChartSelection } from '../../core/chart/edit/context.ts';
+import type { EquationCommands } from '../../core/math/edit/insert.ts';
+import type { ChartCommand } from '../../core/chart/edit/pointer/selected.ts';
 import type { GripLook } from '../../core/drawing/edit/pointer/index.ts';
 import type { Editing as Edited } from '../../core/edit/editing.ts';
 import type { TextCaret } from '../../core/drawing/paint/text-places.ts';
@@ -27,7 +29,7 @@ import { select, selected, type SheetSelection } from '../edit/selection.ts';
 import type { Workbook } from '../model.ts';
 import type { Place } from '../refs.ts';
 import { sheetCommands } from './commands.ts';
-import type { ChartCommand, SheetDrawings, SheetShown } from './drawings.ts';
+import type { SheetDrawings, SheetShown } from './drawings.ts';
 import { endOf } from './moving.ts';
 import type { Written } from './picking.ts';
 import { paintPlaces, writtenPlaces, type WrittenPlace } from './places.ts';
@@ -35,8 +37,8 @@ import { areCells, isText, type WorkbookSelection } from './selection.ts';
 import { SheetState, type Editing, type SheetInputOptions } from './state.ts';
 import { writingIn, type Writing } from './writing.ts';
 
+export type { ChartCommand } from '../../core/chart/edit/pointer/selected.ts';
 export { moveOn, moveTo, pointTo, selectLines, selectMore, type SheetView } from './moving.ts';
-export type { ChartCommand } from './drawings.ts';
 export type { WrittenPlace } from './places.ts';
 export { areCells, isDrawn, isText, sheetOf, type WorkbookSelection } from './selection.ts';
 export type { Editing, SheetInputOptions } from './state.ts';
@@ -50,7 +52,9 @@ export interface WorkbookShown {
   readonly selection: WorkbookSelection;
 }
 
-export class SheetInput extends EditorInput<Workbook, WorkbookSelection> {
+export class SheetInput extends EditorInput<Workbook, WorkbookSelection> implements EquationCommands<Workbook, WorkbookSelection> {
+  readonly newEquation: EquationCommands<Workbook, WorkbookSelection>['newEquation']; // in the text of a shape
+  readonly onEquation: EquationCommands<Workbook, WorkbookSelection>['onEquation'];
   readonly #state: SheetState;
   readonly #options: SheetInputOptions;
   readonly #writing: Writing;
@@ -65,6 +69,7 @@ export class SheetInput extends EditorInput<Workbook, WorkbookSelection> {
     this.#options = options;
     this.#writing = writing;
     this.#cursor = commands.cursor;
+    ({ newEquation: this.newEquation, onEquation: this.onEquation } = commands);
   }
 
   get #editor(): Edited<Workbook, WorkbookSelection> { return this.#options.editor; }
@@ -126,7 +131,7 @@ export class SheetInput extends EditorInput<Workbook, WorkbookSelection> {
   // The chart that is selected, with the part of it that was clicked, if one was: `{ path, element }`, as core/chart/edit wants it.
   get chart(): ChartSelection | undefined { return this.#state.drawings?.chart(this.#editor.document, this.#drawn); }
   // Commands for buttons on that: `input.run(input.onChart((document, chart) => setLegend(document, chart, { position: 'right' })))`.
-  onChart(command: ChartCommand): Command<Workbook, WorkbookSelection> {
+  onChart(command: ChartCommand<Workbook>): Command<Workbook, WorkbookSelection> {
     return (document, selection) => (areCells(selection) ? undefined : this.#state.drawings?.onChart(document, selection, command));
   }
 

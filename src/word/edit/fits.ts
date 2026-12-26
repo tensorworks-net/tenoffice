@@ -8,7 +8,7 @@ import { BORDER, changeOf, charactersOf, COLOR, COUNT, INTEGER, NUMBER, paragrap
 import type { TextField } from '../../core/drawing/model.ts';
 import type {
   Anchor, AnchorPosition, Bibliography, CellMargins, CellProps, Comment, Controls, ControlStart, ControlSymbol, DrawingSource, FormField, FrameProps, InlineDrawing, List, ListDefinition, ListLevel,
-  HeaderRoom, NoteProps, NoteSeparator, NoteSeparators, OlderSpacing, PageVariants, Person, RowProps, SectionProps, Settings, Source, Style, StyleCondition, TableBorders, TableCell, TableProps, TableRow, TableWidth, WordDocument,
+  HeaderRoom, NoteProps, NoteSeparator, NoteSeparators, OlderSpacing, PageBackground, PageVariants, Person, RowProps, SectionProps, Settings, Source, Style, StyleCondition, TableBorders, TableCell, TableProps, TableRow, TableWidth, WordDocument,
   WordEmbed,
 } from '../model.ts';
 
@@ -26,13 +26,13 @@ const HEIGHT = objectOf<At<FrameProps, 'height'>>({ points: NUMBER, rule: WORD }
 const FRAMED = objectOf<FrameProps>({}, { dropCap: WORD, lines: COUNT, width: NUMBER, height: HEIGHT, x: PLACE, y: PLACE, marginX: NUMBER, marginY: NUMBER, wrap: WORD });
 const VARIANTS = objectOf<PageVariants>({}, { default: TEXT, first: TEXT, even: TEXT });
 const NOTES = objectOf<NoteProps>({}, { position: WORD, format: WORD, start: INTEGER, restart: WORD });
-const ROOM = objectOf<HeaderRoom>({ least: NUMBER, gap: NUMBER }, { borders: objectOf<At<HeaderRoom, 'borders'>>({}, { top: BORDER, bottom: BORDER, left: BORDER, right: BORDER }), fill: COLOR });
+const ROOM = objectOf<HeaderRoom>({ least: NUMBER, gap: NUMBER }, { borders: objectOf<At<HeaderRoom, 'borders'>>({}, { top: BORDER, bottom: BORDER, left: BORDER, right: BORDER }), fill: FILL }), GROUND = objectOf<PageBackground>({ fill: FILL }, {});
 const SECTION: Shape<SectionProps> = objectOf<SectionProps>({
   width: NUMBER, height: NUMBER, marginTop: NUMBER, marginBottom: NUMBER, marginLeft: NUMBER, marginRight: NUMBER, headerDistance: NUMBER, footerDistance: NUMBER,
 }, {
   start: WORD, gutter: NUMBER, gutterSide: WORD, headers: VARIANTS, footers: VARIANTS, verticalAlign: WORD, footnotes: NOTES, endnotes: NOTES, direction: WORD, paper: NUMBER, extra: XML,
-  laterPages: objectOf<At<SectionProps, 'laterPages'>>({}, { marginTop: NUMBER, marginBottom: NUMBER, marginLeft: NUMBER, marginRight: NUMBER, headerDistance: NUMBER, footerDistance: NUMBER, headerRoom: ROOM, footerRoom: ROOM, extra: XML }),
-  headerRoom: ROOM, footerRoom: ROOM,
+  laterPages: objectOf<At<SectionProps, 'laterPages'>>({}, { marginTop: NUMBER, marginBottom: NUMBER, marginLeft: NUMBER, marginRight: NUMBER, headerDistance: NUMBER, footerDistance: NUMBER, headerRoom: ROOM, footerRoom: ROOM, background: GROUND, extra: XML }),
+  headerRoom: ROOM, footerRoom: ROOM, background: GROUND,
   columns: objectOf<At<SectionProps, 'columns'>>({ count: COUNT, gap: NUMBER }, { widths: listOf(objectOf<{ width: number; gap: number }>({ width: NUMBER, gap: NUMBER }, {})) }),
   pageNumbers: objectOf<At<SectionProps, 'pageNumbers'>>({}, { start: INTEGER, format: WORD, chapterStyle: INTEGER, chapterSeparator: WORD }),
   noteColumns: COUNT, lineNumbers: objectOf<At<SectionProps, 'lineNumbers'>>({ every: COUNT }, { start: INTEGER, distance: NUMBER, restart: WORD }),

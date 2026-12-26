@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { fixedFonts } from './core/fonts/fixed-fonts.ts';
-import { readable } from './core/paint/pdf/testing.ts';
+import { latin, readable } from './core/paint/pdf/testing.ts';
 import { read, write } from './index.ts';
 import { createPresentation } from './slides/index.ts';
 import { createWorkbook } from './sheets/index.ts';
@@ -48,5 +48,12 @@ test('any document is saved as a PDF, with what it says of itself', async () => 
     expect(pdf).toContain('/Title (Chairs)');
     expect(pdf.match(/\/Type \/Page\b/g)).toHaveLength(1);
   }
-  await expect(write(documents[0]!, 'pdf', { fonts, password: 'secret' } as never)).rejects.toThrow('cannot have a password');
+});
+
+test('a PDF has what is asked for: a password, some of the pages, another title', async () => {
+  const fonts = fixedFonts(), document = createDocument('Hello');
+  const locked = latin(await write(document, 'pdf', { fonts, password: 'secret' }));
+  expect([locked.includes('/Filter /Standard'), locked.includes('/Type /Page')]).toEqual([true, false]);
+  expect(readable(await write(document, 'pdf', { fonts, title: 'Tables', language: 'en' }))).toMatch(/\/Lang \(en\)[^]*\/Title \(Tables\)/);
+  await expect(write(document, 'pdf', { fonts, range: '7-' })).rejects.toThrow('no pages 7-');
 });

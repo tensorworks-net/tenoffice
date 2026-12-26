@@ -31,8 +31,8 @@ export interface Result {
 
 // LibreOffice has the text of these up to 2.5 points higher in its cells, whose borders are where ours are. In the thumbnails
 // that Excel made (WMF), it stands where we have it.
-const HIGHER = ['xls', 'xlt'];
-const FORGIVING = 5;                       // steps, some seven points in all
+export const HIGHER: readonly string[] = ['xls', 'xlt'];
+export const FORGIVING = 5;                // steps, some seven points in all
 
 // Milliseconds of computing so far. The clock would say more about what else the machine is doing.
 const computed = (): number => { const { user, system } = process.cpuUsage(); return (user + system) / 1000; };
@@ -105,8 +105,8 @@ export function verdictOf({ status, pages = 0, expectedPages = 0, size, text, st
   return Math.max(0, ...amiss) > 0.3 || (words && (words.missing > 0.1 || words.extra > 0.1 || words.line < 0.5)) ? 'wrong' : 'near';
 }
 
-const round = (value: number, digits: number): number => Math.round(value * 10 ** digits) / 10 ** digits;
-const rounded = (text: TextResult): TextResult =>
+export const round = (value: number, digits: number): number => Math.round(value * 10 ** digits) / 10 ** digits;
+export const rounded = (text: TextResult): TextResult =>
   Object.fromEntries(Object.entries(text).map(([name, value]) => [name, typeof value === 'number' ? round(value, 4) : value])) as unknown as TextResult;
 
 // The message and the place in our code it comes from: enough to tell one bug from another.

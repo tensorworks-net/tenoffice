@@ -134,7 +134,7 @@ const plain = (book: Workbook): unknown => JSON.parse(JSON.stringify(book));
 async function begin(): Promise<Desk> {
   const desk = sit(START, 'A2', { painters: { charts: paintChart, chartText } });
   await desk.input.drawings();
-  await desk.writing.drawings!.loadCharts();
+  await desk.writing.drawings!.charts.load();
   desk.focus();
   return desk;
 }

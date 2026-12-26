@@ -41,19 +41,23 @@ export interface Side {
 }
 
 const ROUND = 0.8;                         // the cosine of the angle up to which neighbors are taken for a curve
+// Which way a round side faces where two pieces of it meet. A straight one that goes over into a curve is the longer, and stays even.
+const between = (one: Vector, length: number, next: Vector, nextLength: number): Vector =>
+  (dot(one, next) < ROUND ? one : unit([one[0] * length + next[0] * nextLength, one[1] * length + next[1] * nextLength, 0]));
+const lengthsOf = (points: readonly Point[]): number[] => points.map((point, i) => distance(point, points[(i + 1) % points.length]!));
 
 // The outlines are at z = 0 and the body goes back from there.
 export function sidesOf(outlines: readonly PathData[], extrusion: number, view: View): Side[] {
   const found: (Side & { readonly away: number })[] = [];
   for (const { line: { points }, side } of outlines.flatMap(rimsOf)) {
     const seen = points.map(([x, y]) => [view.at(x, y, 0), view.at(x, y, -extrusion)] as const), count = points.length;
-    const normals = points.map((point, i) => outward(point, points[(i + 1) % count]!, side)), round = (one: Vector, next: Vector): Vector => (dot(one, next) < ROUND ? one : unit([one[0] + next[0], one[1] + next[1], 0]));
+    const normals = points.map((point, i) => outward(point, points[(i + 1) % count]!, side)), lengths = lengthsOf(points);
     for (const [i, [x, y]] of points.entries()) {
       const next = (i + 1) % count, [endX, endY] = points[next]!, normal = normals[i]!;
       const middle: Vector = [(x + endX) / 2, (y + endY) / 2, -extrusion / 2], toward = view.toward(...middle);
       if (!(dot(normal, toward) > 0)) continue;
       const [a, b] = seen[i]!, [c, d] = seen[next]!;
-      found.push({ corners: [a, c, d, b], normals: [round(normal, normals.at(i - 1)!), round(normal, normals[next]!)], toward, away: view.away(...middle) });
+      found.push({ corners: [a, c, d, b], normals: [between(normal, lengths[i]!, normals.at(i - 1)!, lengths.at(i - 1)!), between(normal, lengths[i]!, normals[next]!, lengths[next]!)], toward, away: view.away(...middle) });
     }
   }
   return found.sort((one, other) => other.away - one.away);
@@ -97,6 +101,8 @@ const PROFILES: Readonly<Record<string, readonly number[]>> = {
   coolSlant: [63, 63, 20, 20, 20], cross: [80, 10, 0, 60, 10], divot: [80, 0, -60, -20, 0], riblet: [70, 0, -60, 60, 0], hardEdge: [80, 80, 10, 5, 0], artDeco: [60, 15, 60, 15, 60],
 };
 const STEPS = 4;
+// Pieces of a round edge are no longer than the light on them stays nearly the same, but not of less than a point.
+const TURN = (4 * Math.PI) / 180, SHORTEST = 1;
 const MANY = 1500;                         // edges, beyond which nobody waits for them
 
 // The lean at a distance from the outside, given as a share of the width of the bevel.
@@ -121,15 +127,23 @@ export function bevelItems(
   const items = rims.flatMap(({ line: { points }, side }) => {
     const beside = (by: number): Point[] => (by ? offsetPolyline({ points, closed: true }, by * side).flatMap((command) => (command[0] === 'Z' ? [] : [command.slice(1) as unknown as Point])) : [...points]);
     const outer = beside(-line / 2), inner = beside(wide - line / 2);
-    return points.map((point, i): Item => {
-      const next = (i + 1) % points.length, [nx, ny] = outward(point, points[next]!, side), [x, y] = outer[i]!;
-      const [px, py] = [matrix[0] * nx + matrix[2] * ny, matrix[1] * nx + matrix[3] * ny];
-      const stops = leans.map((lean, step) => {
-        const lit = light([px * Math.sin(lean), py * Math.sin(lean), Math.cos(lean)]);
-        return { at: step / STEPS, color: isPlain ? colorIn(lit, color) : veil(lit, color) };
+    const normals = points.map((point, i) => outward(point, points[(i + 1) % points.length]!, side)), lengths = lengthsOf(points);
+    return points.flatMap((_, i): Item[] => {
+      const next = (i + 1) % points.length, meeting = (other: number): Vector => between(normals[i]!, lengths[i]!, normals.at(other)!, lengths.at(other)!), [start, end] = [meeting(i - 1), meeting(next)];
+      const count = Math.max(1, Math.min(Math.ceil(Math.acos(Math.min(1, dot(start, end))) / TURN), Math.ceil(distance(outer[i]!, outer[next]!) / SHORTEST)));
+      const on = (line: readonly Point[], at: number): Point => [line[i]![0] + (line[next]![0] - line[i]![0]) * at, line[i]![1] + (line[next]![1] - line[i]![1]) * at];
+      return Array.from({ length: count }, (_, part): Item => {
+        const from = part / count, to = (part + 1) / count, at = (from + to) / 2, [x, y] = on(outer, from);
+        const [nx, ny] = count > 1 ? unit([start[0] + (end[0] - start[0]) * at, start[1] + (end[1] - start[1]) * at, 0]) : normals[i]!;
+        const [px, py] = [matrix[0] * nx + matrix[2] * ny, matrix[1] * nx + matrix[3] * ny];
+        const stops = leans.map((lean, step) => {
+          const lit = light([px * Math.sin(lean), py * Math.sin(lean), Math.cos(lean)]);
+          return { at: step / STEPS, color: isPlain ? colorIn(lit, color) : veil(lit, color) };
+        });
+        const paint: GradientPaint = { type: 'linear', from: [x, y], to: [x - nx * wide, y - ny * wide], stops };
+        const path: PathData = [['M', x, y], ['L', ...on(outer, to)], ['L', ...on(inner, to)], ['L', ...on(inner, from)], ['Z']];
+        return { type: 'path', path, fill: paint, ...(isPlain && { stroke: { paint, width: EDGE_SEAM, join: 'round' } }) };
       });
-      const paint: GradientPaint = { type: 'linear', from: [x, y], to: [x - nx * wide, y - ny * wide], stops };
-      return { type: 'path', path: [['M', ...outer[i]!], ['L', ...outer[next]!], ['L', ...inner[next]!], ['L', ...inner[i]!], ['Z']], fill: paint, ...(isPlain && { stroke: { paint, width: EDGE_SEAM, join: 'round' } }) };
     });
   });
   return isLine ? items : [{ type: 'group', items, clip: outline }];

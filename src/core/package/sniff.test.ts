@@ -17,7 +17,7 @@ test('OOXML packages, by the type of their main part', () => {
   expect(sniff(types('ms-excel.sheet.macroEnabled.main'), 'x.docx')).toEqual({ format: 'xlsm', app: 'sheets' });
   expect(kind(zip({ '[Content_Types].xml': '<Types><Default Extension="bin" ContentType="application/vnd.ms-excel.sheet.binary.macroEnabled.main"/></Types>' }))).toBe('xlsb');
   expect(kind(zip({ 'xl/workbook.xml': '<x/>' }))).toBe('xlsx');
-  expect(kind(zip({ 'readme.txt': 'x' }))).toBeUndefined();
+  expect(kind(zip({ 'readme.txt': 'x' }))).toBe('archive');
   const damaged = zip({ '[Content_Types].xml': '<Types>'.repeat(20), 'ppt/presentation.xml': '<x/>' });
   expect(kind(damaged.fill(0xff, 49, 60))).toBe('pptx');
 });
@@ -36,7 +36,7 @@ test('compound files, by their streams', () => {
   expect(sniff(cfb({ Workbook: Uint8Array.of(9, 8, 0, 0, 0x2f, 0, 0, 0, 0x60, 0, 0, 0) }))).toEqual({ format: 'xlt', app: 'sheets', encrypted: true });
   expect(kind(cfb({ 'PowerPoint Document': bytes('x') }))).toBe('ppt');
   expect(kind(cfb({ 'PowerPoint Document': bytes('x') }), 'show.PPS')).toBe('pps');
-  expect(kind(cfb({ VisioDocument: bytes('x') }))).toBeUndefined();
+  expect(kind(cfb({ Something: bytes('x') }))).toBeUndefined();
 });
 
 test('an OOXML file with a password hides which it is, but for its name', () => {
@@ -50,6 +50,7 @@ test('an OOXML file with a password hides which it is, but for its name', () => 
 test('files from before there were containers', () => {
   expect(kind(Uint8Array.from({ length: 40 }, (_, i) => [0xdb, 0xa5][i] ?? 0))).toBe('doc');
   expect(kind(Uint8Array.from({ length: 40 }, (_, i) => [0x09, 0x04, 0x06][i] ?? 0))).toBe('xls');
+  for (const sign of [[0xed, 0xde, 0xad, 0x0b], [0x0b, 0xad, 0xde, 0xed]]) expect(kind(Uint8Array.from({ length: 40 }, (_, i) => sign[i] ?? 0))).toBe('ppt');
   expect(kind(Uint8Array.from({ length: 80 }, (_, i) => [3, 99, 12, 31, 1, 0, 0, 0, 65, 0][i] ?? (i === 64 ? 13 : 0)))).toBe('dbf');
 });
 
@@ -100,4 +101,26 @@ test('without loading what tells the others apart, if it is a package', async ()
   for (const data of [zip({ 'xl/workbook.xml': '<x/>' }), zip({ 'readme.txt': 'x' }), cfb({ WordDocument: new Uint8Array(40) }), bytes('{\\rtf1'), bytes('PK\x03\x04 is no package'), bytes('')]) {
     expect(await sniffFile(data, 'a.csv')).toEqual(sniff(data, 'a.csv'));
   }
+});
+
+test('what is known and cannot be opened is called by its name', () => {
+  const noun = (data: Uint8Array | string, name?: string) => { const found = sniff(typeof data === 'string' ? bytes(data) : data, name); return found?.app ? undefined : found?.noun; };
+  const binary = (start: string) => Uint8Array.from({ length: 300 }, (_, i) => (i < start.length ? start.charCodeAt(i) : 0));
+  expect(noun('%PDF-1.7\n')).toBe('a PDF');
+  expect(noun('%!PS-Adobe-3.0\n%%Title: x\n')).toBe('a PostScript document');
+  expect(noun(cfb({ VisioDocument: bytes('x') }), 'plan.doc')).toBe('a Visio drawing');
+  expect(noun(cfb({ CONTENTS: bytes('CHNKWKS and more') }))).toBe('a Microsoft Works document');
+  expect(noun(zip({ '[Content_Types].xml': '<Types><Override ContentType="application/vnd.ms-visio.drawing.main+xml"/></Types>' }))).toBe('a Visio drawing');
+  expect(noun(zip({ mimetype: 'application/vnd.oasis.opendocument.graphics' }))).toBe('an OpenDocument drawing');
+  expect(noun(zip({ 'Index/Document.iwa': '', 'Index/CalculationEngine.iwa': '' }), 'x.pages')).toBe('a Pages document');
+  expect(noun(binary('\xffWPC\x10'))).toBe('a WordPerfect document');
+  expect(noun(binary('\x89PNG\r\n\x1a\n'), 'scan.docx')).toBe('a picture');
+  expect(noun('<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg"/>')).toBe('an SVG drawing');
+  expect(noun('MZ is what they said, and it is text.\n')).toBeUndefined();
+  expect(kind('MZ is what they said, and it is text.\n')).toBe('txt');
+});
+
+test('books, by their type or what leads to their parts', () => {
+  expect(sniff(zip({ mimetype: 'application/epub+zip' }))).toEqual({ format: 'epub', app: 'word' });
+  expect(kind(zip({ 'META-INF/container.xml': '<container><rootfiles><rootfile media-type="application/oebps-package+xml"/></rootfiles></container>' }))).toBe('epub');
 });

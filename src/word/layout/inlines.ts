@@ -152,7 +152,7 @@ const PAGED: Readonly<Record<string, Dependence>> = { PAGE: 'page', SECTION: 'pa
   STYLEREF: 'text' };
 const RANK: Readonly<Record<Dependence, number>> = { nothing: 0, page: 1, totals: 2, text: 3 };
 
-const chosen = ({ selected, default: initial, entries = [] }: FormField): string => entries[selected ?? (typeof initial === 'number' ? initial : 0)] ?? '';
+export const chosen = ({ selected, default: initial, entries = [] }: FormField): string => entries[selected ?? (typeof initial === 'number' ? initial : 0)] ?? '';
 
 // The box of a form, as large as the letters or as the field says, and with some room at both sides. It is not a letter of
 // a font, and does not make its line higher: so Word's own pictures show it (LegacyForms.docx, 0935-docx.docx).

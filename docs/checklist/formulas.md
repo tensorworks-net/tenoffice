@@ -44,7 +44,7 @@ calculating from scratch.
 - [x] Functions declare what they take. That decides about conversion, single values and arrays, counts of arguments and what is calculated only if it is needed
 - [x] Implicit intersection in formulas of before arrays spilled, array formulas, formulas that spill
 - [x] Formulas filled down share one program, and so do cells that all have the same text
-- [x] In formulas that are neither for arrays nor spill, one value counts of what FREQUENCY, TRANSPOSE, MMULT, LINEST and their like give (`SUM(IF(FREQUENCY(…),1))`), and VLOOKUP looks up
+- [x] In formulas that are neither for arrays nor spill, all values of an array count (`COUNT(ABS(FREQUENCY(…)))`), but IF goes one way where a single value is wanted (`SUM(IF(FREQUENCY(…),1)*2)`), and VLOOKUP looks up
   once (`SUM(VLOOKUP(…,{2,3}))`), as in Excel's files
 - [x] Whole columns and rows compute with what is in use. An array may have 8 million computed values and 33 million read ones, more is `#NUM!`
 - [x] Names: of the workbook and of a sheet, relative ones, names for constants and for lambdas
@@ -88,7 +88,8 @@ calculating from scratch.
   LibreOffice calculated, dates in the order of another country, columns that almost depend on others, digits of TAN next to its poles, RATE where Excel gives up
 - [x] Where versions of Excel differ, the current one counts: a text in `AND(1,"x")` is passed over, up to 2013 it was `#VALUE!`
 - [x] Logic, information, math, trigonometry, text, dates and times, databases, lookup, engineering
-- [x] Conditions of databases that are formulas, also with headings used like names (`=Age>14`)
+- [x] Conditions of databases that are formulas, also with headings used like names (`=Age>14`). `=TRUE` as text is text there, unlike in COUNTIF
+- [ ] `~~` finds nothing in conditions of databases, which is a mistake of Excel's. Here it finds `~`, as everywhere
 - [x] Arrays: FILTER, SORT, SORTBY, UNIQUE, TAKE, DROP, HSTACK, VSTACK, WRAPROWS, TOCOL, EXPAND, TRIMRANGE, SEQUENCE, RANDARRAY, GROUPBY, PIVOTBY
 - [x] LAMBDA and what goes with it: MAP, REDUCE, SCAN, BYROW, BYCOL, MAKEARRAY. Functions without parentheses count as one (`BYROW(A1:B2,SUM)`)
 - [x] Distributions and their inverses to about 12 digits, where Excel has fewer digits as well

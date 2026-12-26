@@ -36,7 +36,7 @@ test('places', () => check({
   'INDEX(A2:C6,2,3)': 0.34, 'INDEX(A2:C6,0,2)': [[25], [38], [40], [41], [41]], 'INDEX(A2:C6,9,1)': '#REF!', 'INDEX((A1:A2,C1:C3),2,1,2)': 0.69, 'INDEX({1,2;3,4},2,2)': 4, 'SUM(A1:INDEX(B1:B6,3))': 63, 'INDEX(B2:B6,3)': 40,
   'OFFSET(A1,2,1)': 38, 'ROWS(OFFSET(A1,0,0,0.9))': 1, 'ROWS(OFFSET(A1,0,0,2.9))': 2, 'ROWS(OFFSET(A1,0,0,0))': '#REF!', 'SUM(OFFSET(B2,0,0,3,1))': 103, 'SUM(OFFSET(B4,0,0,-2,1))': 78, 'OFFSET(A1,-1,0)': '#REF!', 'INDIRECT("B"&3)': 38, 'INDIRECT("R3C2",FALSE)': 38, 'INDIRECT("nothing")': '#REF!', 'INDIRECT("!B3")': '#REF!', 'SUM(INDIRECT("B2:B4"))': 103,
   'ROW(C7)': 7, 'COLUMN(C7)': 3, 'ROWS(A1:C6)': 6, 'COLUMNS({1,2,3})': 3, 'ROW(A2:A4)': [[2], [3], [4]], 'ROW()': 99, 'AREAS((A1:B2,C1))': 2,
-  'ADDRESS(2,3,3,TRUE,"[Book1]Sheet1")': '[Book1]Sheet1!$C2', 'ADDRESS(2,3)': '$C$2', 'ADDRESS(2,3,2)': 'C$2', 'ADDRESS(2,3,2,FALSE)': 'R2C[3]', 'ADDRESS(2,3,1,FALSE,"[Book1]Sheet1")': "'[Book1]Sheet1'!R2C3", 'ADDRESS(0,1)': '#VALUE!', 'FORMULATEXT(E1)': '=SUM(B2:B3)', 'FORMULATEXT(A1)': '#N/A',
+  'ADDRESS(2,3,3,TRUE,"[Book1]Sheet1")': '[Book1]Sheet1!$C2', 'ADDRESS(2,3)': '$C$2', 'ADDRESS(2,3,2)': 'C$2', 'ADDRESS(2,3,2,FALSE)': 'R2C[3]', 'ADDRESS(2,3,1,FALSE,"[Book1]Sheet1")': "'[Book1]Sheet1'!R2C3", 'ADDRESS(0,1)': '#VALUE!', 'ADDRESS(2,1,5)': '$A$2', 'ADDRESS(2,1,6)': 'A$2', 'ADDRESS(2,1,7)': '$A2', 'ADDRESS(2,1,8,0)': 'R[2]C[1]', 'ADDRESS(2,1,9)': '#VALUE!', 'FORMULATEXT(E1)': '=SUM(B2:B3)', 'FORMULATEXT(A1)': '#N/A',
   'TRANSPOSE({1,2;3,4})': [[1, 3], [2, 4]], 'A2:C4 B1:B3': [[25], [38]], 'A1 B2': '#NULL!',
 }, { ...FRUIT, E1: '=SUM(B2:B3)' }));
 
@@ -62,6 +62,10 @@ test('formulas as conditions of databases', () => check({
 test('empty cells and empty text in databases', () => check({
   'DGET(A1:B5,"Two",D1:D2)': 'found', 'DGET(A1:B5,"Two",E1:E2)': '#VALUE!', 'DCOUNTA(A1:B5,"One",F1:F2)': 1,
 }, { A1: 'One', B1: 'Two', A2: 'a', A3: 'a', B3: 'found', A4: 'a', A5: 'b', D1: 'One', D2: 'a', E1: 'One', E2: 'b', F1: 'Two', F2: '=""' }));
+
+test('TRUE as a condition of databases, and as text', () => check({
+  'DGET(A1:B3,"Name",D1:D2)': 'b', 'DGET(A1:B3,"Name",E1:E2)': '#VALUE!', 'COUNTIF(B1:B3,"=TRUE")': 1,
+}, { A1: 'Name', B1: 'Ready', A2: 'a', B2: false, A3: 'b', B3: true, D1: 'Ready', D2: true, E1: 'Ready', E2: '="=TRUE"' }));
 
 const PIVOT = {
   A1: 'Sum of Sales', B1: 'Quarter', A2: 'Region', B2: 'Q1', C2: 'Q2', D2: 'Grand Total', A3: 'North', B3: 1, C3: 2, D3: 3, A4: 'New York', B4: 4, C4: 5, D4: 9, A5: 'Grand Total', B5: 5, C5: 7, D5: 12, E5: '=GETPIVOTDATA("Sales",A1)',

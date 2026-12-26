@@ -175,10 +175,8 @@ export function valueText(data: ChartData | undefined, index: number, format: st
   return typeof value === 'string' ? value : numberText(value, format ?? data!.formats?.[index] ?? data!.format, environment, date1904);
 }
 
-export const nameOf = ({ name, index }: Series): string => {
-  const text = name?.values.filter((value) => value !== null).join(' ');
-  return text ? text : `Series${index + 1}`;
-};
+// A name from cells that are empty is one: only series that were given none are numbered.
+export const nameOf = ({ name, index }: Series): string => (name?.values.length ? name.values.filter((value) => value !== null).join(' ') : `Series${index + 1}`);
 
 // The name of a category, and before it those of the groups it is in.
 export function categoryText(categories: Categories, index: number, axis: Axis | undefined, environment: Formatter, date1904?: boolean): string {

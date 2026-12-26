@@ -48,7 +48,7 @@ try {
     await work();
     await page.waitForTimeout(50);
     const noted = await ask<Noted>('noted()'), pair = (all: readonly number[]): string => `${at(all, 0.5)} ${at(all, 0.95)}`;
-    const result = after ? JSON.stringify(await after()) : '';
+    const result = `${noted.drawn.filter((took) => took > 34).length} of ${noted.drawn.length} longer than 34 ${noted.drawn.map((took, i) => (took > 34 ? `${i}:${took.toFixed(0)}` : '')).filter(Boolean).join(' ')} ${after ? JSON.stringify(await after()) : ''}`;
     console.log(`${what.padEnd(44)}${pair(noted.handled)}  ${pair(noted.drawn)}  ${pair(noted.listed)}  ${pair(noted.late)}  ${pair(noted.frames)} ${at(noted.frames, 1)}  ${result}`);
     await page.waitForTimeout(400);        // what was put down half a pixel beside its place is put right
     const [differs, most] = await ask<readonly [number, number]>('differs()');

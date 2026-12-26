@@ -24,9 +24,9 @@ export const TOO_MUCH = 'has something in it that is too long or too deep';
 
 export async function openFile<D extends OfficeDocument, Id extends string>({ noun, formats, readAs = {} }: Files<D, Id>, data: Uint8Array, options: OpenOptions = {}): Promise<D> {
   // If the content does not say what it is, its name may: the reader for that will tell what is wrong with it.
-  const found = (await sniffFile(data, options.name))?.format ?? extensionOf(options.name ?? '');
+  const known = await sniffFile(data, options.name), found = known?.format ?? extensionOf(options.name ?? '');
   const load = entryOf(formats, entryOf(readAs, found) ?? found);
-  if (!load) throw new DocumentError('unsupported', found ? `This is no ${noun}, but ${found}` : `This is no ${noun}`);
+  if (!load) throw new DocumentError('unsupported', found ? `This is no ${noun}, but ${known?.noun ?? found}` : `This is no ${noun}`);
   const { id, read } = await load();
   if (!read) throw new DocumentError('unsupported', `Files of the format ${id} cannot be read`);
   try {

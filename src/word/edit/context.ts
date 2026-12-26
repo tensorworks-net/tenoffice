@@ -1,7 +1,10 @@
 // What Word's styles make of text, for the commands that all applications share.
 import { get, type Op, type Path } from '../../core/document/op.ts';
 import { entryOf } from '../../core/entries.ts';
+import { fontOfText } from '../../core/chart/paint/texts.ts';
 import { equal } from '../../core/equal.ts';
+import { isRichText } from '../../core/text/text.ts';
+import type { CharacterProps } from '../../core/text/properties.ts';
 import type { TextContext } from '../../core/text/edit/index.ts';
 import { BUILT_IN_STYLES } from '../built-in.ts';
 import type { Style, Table, WordDocument } from '../model.ts';
@@ -22,10 +25,17 @@ export function placeAt(document: WordDocument, path: Path): Place | undefined {
   return place;
 }
 
+// The titles and labels of charts know nothing of the document's styles: they look as the chart says.
+function fontInChart(document: WordDocument, path: Path): CharacterProps | undefined {
+  const text = path.includes('chart') ? get(document, path) : undefined;
+  return isRichText(text) ? fontOfText(text) : undefined;
+}
+
 export const WORD: TextContext<WordDocument> = {
   ranges: rangesOf,
-  paragraph: (document, path, paragraph) => resolveParagraph(document, paragraph.props, placeAt(document, path)).props,
-  character: (document, path, paragraph, props) => resolveCharacter(document, props, resolveParagraph(document, paragraph.props, placeAt(document, path))),
+  paragraph: (document, path, paragraph) => (path.includes('chart') ? { align: 'center', ...paragraph.props } : resolveParagraph(document, paragraph.props, placeAt(document, path)).props),
+  character: (document, path, paragraph, props) => (path.includes('chart') ? { ...fontInChart(document, path), ...props }
+    : resolveCharacter(document, props, resolveParagraph(document, paragraph.props, placeAt(document, path)))),
 };
 
 export const defaultStyle = (document: WordDocument): string | undefined => styleSheet(document).paragraphStyle;

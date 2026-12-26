@@ -6,7 +6,7 @@ import { writeDate } from '../doc/values.ts';
 import type { AnchorPosition, CellProps, RowProps, TableBorders, TableProps, TableWidth, TextDirection } from '../model.ts';
 import { flag, oneOf, reading, twipsOf, wordsOf, writeProps, type Codec, type Mutable, type ReadWord } from './codec.ts';
 import type { Slot, WriteContext } from './context.ts';
-import { innerSide, shading, writeLine } from './values.ts';
+import { innerSide, placed, shading, writeLine } from './values.ts';
 
 interface Measure { readonly value?: number; readonly unit?: number }
 type Edge = 'top' | 'bottom' | 'start' | 'end';
@@ -114,7 +114,7 @@ const floating = (change: (floating: Mutable<Floating>, value: number) => void):
   table.floating = now;
 });
 const place = (axis: 'x' | 'y', change: (value: number) => Partial<AnchorPosition>): ReadWord<RawRow> => floating((now, value) => {
-  now[axis] = { relativeTo: axis === 'x' ? 'column' : 'margin', ...now[axis], ...change(value) };
+  now[axis] = placed(now[axis], change(value), axis === 'x' ? 'column' : 'margin');
 });
 const FROM_X = { tphcol: 'column', tphmrg: 'margin', tphpg: 'page' } as const, FROM_Y = { tpvmrg: 'margin', tpvpara: 'paragraph', tpvpg: 'page' } as const;
 const AT_X = { tposxl: 'left', tposxc: 'center', tposxr: 'right', tposxi: 'inside', tposxo: 'outside' } as const;

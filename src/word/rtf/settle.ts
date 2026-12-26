@@ -75,7 +75,7 @@ export class Settler {
   #said(raw: RawParagraph, place: Place): { readonly said: ParagraphProps; readonly below: Known } {
     const { style, list: made, section, ...props } = paragraphOf(raw, this.#reader), { listNumber, listLevel = 0 } = raw;
     const own = style === undefined || style === this.#defaultStyle ? undefined : style;
-    const list = made ?? (listNumber && this.#reader.hasList(listNumber) ? { id: String(listNumber), level: Math.min(8, Math.max(0, listLevel)) } : null);
+    const list = made ?? (this.#reader.hasList(listNumber) ? { id: String(listNumber), level: Math.min(8, Math.max(0, listLevel)) } : null);
     // A list that the style has already is not the paragraph's own.
     const styled = this.#below(place, own, undefined), inherits = equal(styled.paragraph.list ?? null, list);
     return { said: { ...(own !== undefined && { style: own }), ...props, list, ...(section !== undefined && { section }) }, below: inherits ? styled : this.#below(place, own, list) };
@@ -236,7 +236,7 @@ function withoutKnown(props: TableProps, known: TableProps, keys: readonly (keyo
       const left = sides(value as object, known[key] as object | undefined);
       if (left) Object.assign(result, key === 'borders' ? { borders: left } : { cellMargins: left });
       else delete result[key];
-    } else if (equal(value, known[key])) delete result[key];
+    } else if (equal(value, known[key] ?? (key === 'indent' ? 0 : undefined))) delete result[key];
   }
   return result;
 }

@@ -207,8 +207,9 @@ const VERTICAL = words<NonNullable<ParagraphProps['verticalAlign']>>({ auto: 'au
 const NOISE: Noise = {
   names: new Set([
     'fo:margin', 'style:page-number', 'fo:break-after', 'style:drop-cap', 'style:list-level', 'text:enable-numbering', 'loext:contextual-spacing', 'loext:tab-stop-distance', 'style:default-outline-level',
-    'fo:hyphenation-ladder-count', 'fo:hyphenation-keep', 'loext:hyphenation-keep-type', 'loext:hyphenation-keep-line', 'text:relative-tab-stop-position', 'loext:text-indent', 'style:background-image',
+    'fo:hyphenation-ladder-count', 'fo:hyphenation-keep', 'loext:hyphenation-keep-type', 'loext:hyphenation-keep-line', 'text:relative-tab-stop-position', 'loext:text-indent',
   ]),
+  hollow: new Set(['style:background-image']),
   usual: {
     'style:join-border': ['true'], 'style:auto-text-indent': ['false'], 'text:line-number': ['0'], 'style:register-true': ['false'],
     'fo:background-transparency': ['0%'], 'style:writing-mode-automatic': ['false', 'true'], 'loext:paragraph-composer': ['false'], 'fo:break-before': ['column'],

@@ -359,13 +359,13 @@ test('a formula that cannot be read keeps the result in the file', async () => {
   expect(bench.range('B1', 'C1')).toEqual([['#NAME?', '#NAME?']]);
 });
 
-test('in a formula that is not for arrays, one value counts of what a function gives, but all of an array that is written out', async () => {
+test('in a formula that is not for arrays, all values of an array count, but IF goes one way where a single value is wanted', async () => {
   const cells = { A1: 2, A2: 2, A3: 4 }, counted = 'SUM(IF(FREQUENCY(A1:A3,A1:A3)>0,1))';
   const bench = await Bench.of({ Sheet1: {
     ...cells, B1: `=${counted}`, B2: { formula: counted, array: 'B2' }, B3: '=SUM(FREQUENCY(A1:A3,A1:A3))', B4: '=SUM({1,2,3}*2)', B5: '=SUM(COUNTIF(A1:A3,{2,4})*1)', B6: '=SUMPRODUCT(FREQUENCY(A1:A3,A1:A3)*2)',
-    B7: '=SUM(VLOOKUP(2,{2,3,4},{2,3}))', B8: '=SUMPRODUCT(VLOOKUP(2,{2,3,4},{2,3}))',
+    B7: '=SUM(VLOOKUP(2,{2,3,4},{2,3}))', B8: '=SUMPRODUCT(VLOOKUP(2,{2,3,4},{2,3}))', B9: '=COUNT(ABS(FREQUENCY(A1:A3,A1:A3)))', B10: '=SUM(ABS(IF(FREQUENCY(A1:A3,A1:A3)>0,1))+FREQUENCY(A1:A3,A1:A3))',
   } });
-  expect(bench.range('B1', 'B8')).toEqual([[1], [2], [3], [12], [3], [6], [3], [7]]);
+  expect(bench.range('B1', 'B10')).toEqual([[2], [2], [3], [12], [3], [6], [3], [7], [4], [7]]);
 });
 
 test('what is not known of another workbook is empty, or #REF! if that was not found', async () => {

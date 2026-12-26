@@ -197,7 +197,7 @@ export class InlineWriter {
   // ---- drawings ----
 
   #drawing(given: InlineDrawing, raise?: number): XmlNode[] {
-    const { section, inCell } = this.#target, embed = section && !inCell ? inLengths(given, section) : given; // in a cell the shares are the cell's
+    const { section, inCell, inBox } = this.#target, embed = section && !inCell && !inBox ? inLengths(given, section) : given; // in a cell or a box the shares are of that
     const { drawing, anchor, overhang } = embed, margin = anchor && overhang ? keptFree(embed, drawing.frame?.rotation ?? 0) : embed.margin; // there is one distance, for both
     const { attributes, style, place } = writeAnchor({ ...(anchor && { anchor: inCell ? withinCell(anchor, this.#target.shared.fromOdf) : anchor }), ...(margin && { margin }) }, anchor?.z, { raise, height: drawing.frame?.height, fromOdf: this.#target.shared.fromOdf });
     const element = writeDrawing({ ...withLetters(this.#target.shared.document, drawing), ...(drawing.frame && { frame: { ...drawing.frame, x: place.x, y: place.y } }) }, this.#target, { attributes, style, inFlow: true });

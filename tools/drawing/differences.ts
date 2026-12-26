@@ -5,10 +5,11 @@
 // PowerPoint's and stored as a JPEG of the same quality, so that what is left is our doing; and ours with that thumbnail of
 // itself, which is the most that the first number can be. What is lost in the second is told by what our slide has in that
 // place, and how much of it has nothing like it a pixel or two to the side. --middle takes so many around the median.
+// Metafiles, as Word has them, are of any size: ours is compared with them as it is.
 import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { loadImage } from '@napi-rs/canvas';
 import type { Media } from '../../src/core/document/document.ts';
@@ -21,7 +22,7 @@ import { rectPath, type Item, type Paint, type Rect, type Scene } from '../../sr
 import { likeness, losses, type Pixels } from '../compare/pictures.ts';
 import { canvas } from '../environment.ts';
 import { changeOf, writtenLater } from './changed.ts';
-import { filesOf, firstPage, isPlain, painted, root, thumbnailOf, type Drawable } from './pairs.ts';
+import { asThumbnail, filesOf, firstPage, isPlain, officePicture, painted, root, thumbnailOf, type Drawable } from './pairs.ts';
 
 // What can be in a place, the first of them if it is several.
 const KINDS = ['line', 'text', 'text in a twin', 'text in another font', 'effect', 'metafile', 'photograph', 'pattern', 'gradient', 'solid', 'nothing'] as const;
@@ -107,23 +108,20 @@ async function measure(name: string): Promise<Result | undefined> {
   const data = new Uint8Array(readFileSync(join(root, name))), hash = createHash('sha1').update(data).digest('hex');
   if ((!isZip(data) && !isCfb(data)) || seen.has(hash)) return undefined;
   seen.add(hash);
-  const thumbnail = thumbnailOf(data), first = thumbnail && /jpe?g/i.test(thumbnail.type) ? await firstPage(data, name, SHARP * WIDTH) : undefined;
+  const thumbnail = thumbnailOf(data), first = thumbnail && await firstPage(data, name, SHARP * WIDTH);
   if (!thumbnail || !first) return undefined;
-  const { ours, document, page, fonts } = first, height = Math.round(ours.height / SHARP), size = { width: ours.width, height: ours.height };
-  const { context } = canvas(WIDTH, height);
+  const { ours, document, page, size, fonts } = first, height = Math.round(ours.height / SHARP), { context } = canvas(WIDTH, height);
   const pixels = (image: Drawable): Pixels => {
     context.drawImage(image as unknown as Parameters<typeof context.drawImage>[0], 0, 0, WIDTH, height);
     return context.getImageData(0, 0, WIDTH, height);
   };
-  // As thumbnails.ts shows one.
-  const shown = async (media: Media): Promise<Pixels> =>
-    pixels(await painted({ ...size, scene: [{ type: 'image', image: 'thumbnail', bounds: { x: 0, y: 0, ...size } }] }, { thumbnail: media }, ours.width, fonts));
-  const here = pixels(ours), theirs = await shown(thumbnail), { width: across } = await loadImage(thumbnail.data);
-  if (changeOf({ name: name.replace(/^.*\/|\.\w+$/g, ''), document, page, isBlank: isPlain(theirs) && !isPlain(here), ...(isZip(data) && { source: Package.read(data), later: writtenLater(data) }) })) return undefined;
-  const small = await painted({ ...first.size, scene: page }, document.media, across, fonts, { crisp: true });
-  const made = await shown({ type: 'image/jpeg', data: new Uint8Array(small.toBuffer('image/jpeg', qualityOf(thumbnail.data))) });
+  const office = await officePicture(thumbnail, ours, fonts, values.app), here = pixels(ours), theirs = pixels(office.picture);
+  const isBlank = isPlain(theirs) && !isPlain(here), about = isZip(data) && { source: Package.read(data), later: writtenLater(data) };
+  if (changeOf({ name: basename(name).replace(/\.\w+$/, ''), document, page, isBlank, ...about, ...(office.scene && { picture: office.scene }) })) return undefined;
+  const made = office.scene ? here
+    : pixels((await officePicture(await asThumbnail({ ...size, scene: page }, document.media, fonts, await loadImage(thumbnail.data), qualityOf(thumbnail.data)), ours, fonts, values.app)).picture);
 
-  const kinds = kindsIn(pixels(await painted({ ...first.size, scene: byKind(page, fonts, document.media) }, {}, WIDTH, fonts)));
+  const kinds = kindsIn(pixels(await painted({ ...size, scene: byKind(page, fonts, document.media) }, {}, WIDTH, fonts)));
   const { lost, strange, all } = losses(made, theirs), sums = new Map<Kind, [number, number]>();
   for (let i = 0; i < lost.length; i++) {
     const kind = KINDS[kinds[i]!]!, sum = sums.get(kind) ?? [0, 0];

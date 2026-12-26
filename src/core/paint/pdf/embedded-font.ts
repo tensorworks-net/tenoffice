@@ -49,7 +49,9 @@ export class EmbeddedFont {
 
   // The code for these glyphs where they stand for this text. Of those with other advances the first one's counts.
   code(character: Character): number {
-    const { parts, text } = character, key = `${text}\0${parts.map(({ glyph, x, y }) => `${glyph} ${x} ${y}`)}`;
+    const { parts, text } = character, [{ glyph }] = parts as [MadeGlyph['parts'][number]], usual = this.#characters.get(glyph);
+    if (usual?.text === text && isItself(glyph, parts) && isItself(glyph, usual.parts)) return glyph; // nearly always
+    const key = `${text}\0${parts.map(({ glyph, x, y }) => `${glyph} ${x} ${y}`)}`;
     const known = this.#codes.get(key);
     if (known !== undefined) return known;
     let code = parts.length === 1 ? parts[0]!.glyph : this.#next();
@@ -112,6 +114,8 @@ export class EmbeddedFont {
     return raw(`[${widths.map((value) => (typeof value === 'number' ? value : `[${value.map(number).join(' ')}]`)).join(' ')}]`);
   }
 }
+
+const isItself = (glyph: number, parts: MadeGlyph['parts']): boolean => parts.length === 1 && parts[0]!.glyph === glyph && !parts[0]!.x && !parts[0]!.y;
 
 // Undefined for a font that is too damaged, as those in documents may be.
 export function subsetOf(face: FontFace, glyphs: readonly number[], made?: ReadonlyMap<number, MadeGlyph>): Uint8Array | undefined {

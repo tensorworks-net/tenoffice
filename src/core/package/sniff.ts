@@ -7,15 +7,21 @@ import { DocumentError } from '../error.ts';
 import { isCfb, isEncryptedOoxml, readCfb, readStream, type CfbStorage } from './cfb.ts';
 import { byMark, decode, withoutMark } from './encoding.ts';
 import { APPS, extensionOf, found, isOoxml, mainType, ODF_TYPES, odfType, sniffZip, type FileFormat, type Sniffed } from './kinds.ts';
+import { otherBytes, otherCompound, OTHERS, otherText, otherXml, otherZip, type OtherFormat } from './others.ts';
 import { isZip } from './zip.ts';
 
 export { appOf, extensionOf, type App, type FileFormat, type Sniffed } from './kinds.ts';
+export type { OtherFormat };
 
-// Undefined for what is none of these. `name` is the file's, if it has one.
+const other = (format: OtherFormat | undefined): Sniffed | undefined => format && { format, noun: OTHERS[format] };
+
+// Undefined for what is unknown. What is known and cannot be opened has no `app`, but a `noun`. `name` is the file's, if it has one.
 export function sniff(data: Uint8Array, name = ''): Sniffed | undefined {
   const extension = extensionOf(name);
   try {
-    return (isZip(data) ? sniffZip(data) : isCfb(data) ? sniffCfb(readCfb(data), extension) : sniffBytes(data)) ?? sniffText(data, extension);
+    if (isZip(data)) return sniffZip(data) ?? other(otherZip(data, extension));
+    if (isCfb(data)) return sniffCfb(readCfb(data), extension);
+    return sniffBytes(data) ?? sniffText(data, extension) ?? other(otherBytes(data));
   } catch (error) {
     if (error instanceof DocumentError) return undefined;
     throw error;
@@ -37,7 +43,7 @@ function sniffCfb(root: CfbStorage, extension: string): Sniffed | undefined {
   }
   if (readStream(root, 'PP40', 0)) return found('ppt'); // PowerPoint 4
   const workbook = readStream(root, 'Workbook', 4096) ?? readStream(root, 'Book', 4096);
-  return workbook && sniffWorkbook(workbook);
+  return workbook ? sniffWorkbook(workbook) : other(otherCompound(root));
 }
 
 // What matters is in the first few records.
@@ -97,7 +103,6 @@ function skipProlog(text: string): string {
 // In this order: the first that fits.
 const TEXTS: readonly (readonly [test: RegExp, format: FileFormat])[] = [
   [/^\{\\u?rtf/, 'rtf'],
-  [/^.{0,1000}?%PDF-\d/s, 'pdf'],
   [/^ID;P/, 'slk'],
   [/^TABLE[ \t]*\r?\n[ \t]*0[ \t]*,[ \t]*1[ \t]*\r?\n/i, 'dif'],
   [/^(?:[\w-]+:.*(?:\r?\n[ \t].*)*\r?\n)*?(?:MIME-Version:|Content-Type:\s*multipart\/related)/i, 'mht'],
@@ -106,8 +111,8 @@ const TEXTS: readonly (readonly [test: RegExp, format: FileFormat])[] = [
 
 function sniffText(data: Uint8Array, extension: string): Sniffed | undefined {
   const text = decodeStart(data), named = entryOf(TEXT_NAMES, extension);
-  const content = skipProlog(text), xml = sniffXml(content);
-  if (xml) return xml;
+  const content = skipProlog(text), known = sniffXml(content) ?? other(otherText(text));
+  if (known) return known;
   const format = TEXTS.find(([test]) => test.test(content))?.[1];
   // Excel's web pages, and those that programs pass off as workbooks.
   const isSheet = (): boolean => /^xl/.test(extension) || /urn:schemas-microsoft-com:office:excel|Excel\.Sheet/.test(text);
@@ -124,7 +129,7 @@ const FLAT: Partial<Record<FileFormat, FileFormat>> = { odt: 'fodt', ott: 'fodt'
 function sniffXml(text: string): Sniffed | undefined {
   const root = /^<(?:[\w.-]+:)?([\w.-]+)([^>]*)/.exec(skipProlog(text.replace(/^<!DOCTYPE[^>[]*(?:\[[^\]]*\]\s*)?>/i, '')));
   if (!root) return undefined;
-  const [, name, attributes = ''] = root;
+  const [, name = '', attributes = ''] = root;
   if (name === 'document' && attributes.includes('urn:oasis:names:tc:opendocument:xmlns:office:1.0')) {
     const body = /<office:(text|spreadsheet|presentation)\b/.exec(text)?.[1] ?? '';
     const format = odfType(attributes) ?? entryOf(ODF_TYPES, body);
@@ -132,7 +137,7 @@ function sniffXml(text: string): Sniffed | undefined {
   }
   if (name === 'Workbook' && attributes.includes('urn:schemas-microsoft-com:office:spreadsheet')) return found('xml-excel2003');
   if (name === 'wordDocument' && attributes.includes('http://schemas.microsoft.com/office/word/2003/wordml')) return found('xml-word2003');
-  if (name !== 'package' || !attributes.includes('http://schemas.microsoft.com/office/2006/xmlPackage')) return undefined;
+  if (name !== 'package' || !attributes.includes('http://schemas.microsoft.com/office/2006/xmlPackage')) return other(otherXml(name, attributes));
   const app = APPS[mainType(text) ?? 'docx'];
   return found(app === 'sheets' ? 'flat-xlsx' : app === 'slides' ? 'flat-pptx' : 'flat-docx');
 }

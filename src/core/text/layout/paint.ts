@@ -194,7 +194,7 @@ function underlineOf({ style: { underline }, text, kind, hangs }: Fragment): Tex
   return underline;
 }
 const paintOf = ({ style }: Fragment): Paint => style.underline?.paint ?? style.fill;
-const sameUnderline: Same = (a, b) => a.style.underline!.style === b.style.underline!.style;
+const sameUnderline: Same = (a, b) => a.style.underline!.style === b.style.underline!.style && a.style.underline!.width === b.style.underline!.width;
 
 const DEFAULT: Pick<FontMetrics, 'underlinePosition' | 'underlineThickness' | 'strikePosition'> = {
   underlinePosition: 0.11, underlineThickness: 0.06, strikePosition: 0.26,
@@ -204,8 +204,8 @@ const measureOf = (fragment: Fragment, name: keyof typeof DEFAULT): number =>
 
 // One height and strength for the whole stretch, by the largest letters in it, however their fonts and colors change.
 function underline(group: readonly Fragment[], { baseline }: Line, x: number, y: number): Item[] {
-  const look = UNDERLINES[group[0]!.style.underline!.style as Exclude<UnderlineStyle, 'none'>] ?? {};
-  const thickness = Math.max(...group.map((fragment) => measureOf(fragment, 'underlineThickness'))) * (look.weight ?? 1);
+  const { style, width: own } = group[0]!.style.underline!, look = UNDERLINES[style as Exclude<UnderlineStyle, 'none'>] ?? {};
+  const thickness = own ?? Math.max(...group.map((fragment) => measureOf(fragment, 'underlineThickness'))) * (look.weight ?? 1);
   const place = y + Math.max(...group.map((fragment) => Math.max(baseline, fragment.baseline)
     + measureOf(fragment, 'underlinePosition')));
   const items: Item[] = [];

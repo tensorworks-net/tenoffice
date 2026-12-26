@@ -4,9 +4,9 @@ import type { Alignment, LineSpacing, ParagraphProps, Shading, Spacing, TabStop 
 import type { AnchorPosition, FrameProps } from '../model.ts';
 import { flag, oneOf, pair, reading, twipsOf, wordsOf, writeProps, type Codec, type Mutable, type ReadWord } from './codec.ts';
 import { revisionOf } from './character.ts';
-import type { OldNumber } from './lists.ts';
+import type { OldNumber } from './old-lists.ts';
 import type { ReadContext, WriteContext } from './context.ts';
-import { border, shading, tidyLine, tidyShading } from './values.ts';
+import { border, placed, shading, tidyLine, tidyShading } from './values.ts';
 import { writeDate } from '../doc/values.ts';
 
 // What the file has said since \pard. Lengths that are only right together are kept as they come, in twips.
@@ -27,7 +27,7 @@ export interface RawParagraph extends ParagraphProps {
   readonly changedBy?: number;
   readonly changedAt?: number;
   readonly was?: RawParagraph;
-  readonly numbering?: OldNumber | null;   // which lists.ts makes a list of
+  readonly numbering?: OldNumber | null;   // which old-lists.ts makes a list of
 }
 type Raw = Mutable<RawParagraph>;
 
@@ -99,7 +99,7 @@ const inFrame = (change: (frame: Mutable<FrameProps>, value: number) => void): R
   props.frame = frame;
 };
 const place = (side: 'x' | 'y', change: (value: number) => Partial<AnchorPosition>): ReadWord<RawParagraph> => inFrame((frame, value) => {
-  frame[side] = { relativeTo: side === 'x' ? 'column' : 'margin', ...frame[side], ...change(value) };
+  frame[side] = placed(frame[side], change(value), side === 'x' ? 'column' : 'margin');
 });
 const each = <T>(table: Readonly<Record<string, T>>, read: (value: T) => ReadWord<RawParagraph>): Record<string, ReadWord<RawParagraph>> =>
   Object.fromEntries(Object.entries(table).map(([word, value]) => [word, read(value)]));

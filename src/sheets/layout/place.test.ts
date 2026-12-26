@@ -21,6 +21,7 @@ test('sides, and indents from them', () => {
   expect(x('ab', { horizontal: 'left', indent: 2 }) - left).toBeCloseTo(right - x('ab', { horizontal: 'right', indent: 2 }));
   expect(x('ab', { horizontal: 'left', indent: 2 })).toBeGreaterThan(left + 10);
   expect(x(true, {})).toBeCloseTo((COLUMN - 4 * LETTER) / 2, 0);
+  expect(textsIn(paint(12, { number: '@' }))[0]!.x).toBe(left);
 });
 
 test('a step of an indent in an OpenDocument is 10 points', () => {

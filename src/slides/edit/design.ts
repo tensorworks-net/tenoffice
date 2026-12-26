@@ -1,11 +1,12 @@
 // What slides stand on: backgrounds, the theme's colors and fonts, masters and their layouts. What is drawn on a layout or
 // a master is edited like what is on a slide: only the path is another.
 import { Draft, newGuid, newNumber, type DrawingSelection } from '../../core/drawing/edit/index.ts';
-import type { Drawing, Fill, Frame, Placeholder, Shape, TextField } from '../../core/drawing/model.ts';
-import type { Theme, ThemeSlot } from '../../core/drawing/theme.ts';
+import type { Drawing, Fill, Frame, Placeholder, Shape, StyleReference, TextField } from '../../core/drawing/model.ts';
+import type { ColorMap, Theme, ThemeSlot } from '../../core/drawing/theme.ts';
 import { newId } from '../../core/document/patch.ts';
 import type { Edit } from '../../core/document/op.ts';
 import { entryOf } from '../../core/entries.ts';
+import { equal } from '../../core/equal.ts';
 import { embedded, paragraph, richText, type RichText } from '../../core/text/text.ts';
 import type { Background, HeaderFooter, Layout, Master, Presentation } from '../model.ts';
 import { slidesIn, type SlideSelection } from './context.ts';
@@ -32,6 +33,22 @@ export function setBackground(document: Presentation, selection: SlideSelection,
   return { ops: draft.ops, selection };
 }
 export const backgroundFrom = (fill: Fill): Background => ({ fill });
+
+// One of the theme's own, light or dark (`BACKGROUND_STYLES` in core/drawing/edit/gallery), with the colors that can be read on it.
+export function setBackgroundStyle(document: Presentation, selection: SlideSelection, { style, colorMap }: { readonly style: StyleReference; readonly colorMap: ColorMap }, all = false): Edit<SlideSelection> {
+  const draft = new Draft(document);
+  draft.add(setBackground(document, selection, { style }, all).ops);
+  if (all) {
+    for (const id of document.masterOrder) if (entryOf(document.masters, id)) draft.patch(['masters', id, 'colorMap'], colorMap);
+    for (const path of [...Object.keys(document.layouts).map((id) => ['layouts', id]), ...document.slides.map((_, index) => ['slides', index])]) draft.set([...path, 'colorMap'], undefined);
+  } else {
+    for (const { path, slide } of slidesIn(document, selection)) {
+      const layout = entryOf(document.layouts, slide.layout), inherited = layout?.colorMap ?? (layout && entryOf(document.masters, layout.master)?.colorMap), wanted = { ...inherited, ...colorMap };
+      draft.set([...path, 'colorMap'], equal(wanted, inherited) ? undefined : wanted);
+    }
+  }
+  return { ops: draft.ops, selection };
+}
 
 // ---- themes ----
 

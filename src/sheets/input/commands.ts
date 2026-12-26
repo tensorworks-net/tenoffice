@@ -1,6 +1,7 @@
 // What keys, typing, the pointer and the clipboard do to a workbook, as commands without a browser in them: those for cells, and those
 // for the drawings that lie on them.
-import type { Edit } from '../../core/document/op.ts';
+import { chain, type Edit } from '../../core/document/op.ts';
+import { isEquationKey, type EquationCommands } from '../../core/math/edit/insert.ts';
 import type { Command, Commands, Input, Press } from '../../core/text/edit/input/index.ts';
 import { clear } from '../edit/clear.ts';
 import { toggleFont } from '../edit/formats.ts';
@@ -19,7 +20,7 @@ const FONTS: ReadonlySet<string> = new Set(['bold', 'italic', 'underline', 'stri
 export function sheetCommands(
   options: SheetInputOptions, input: SheetState, writing: Writing = writingIn(options, input),
   later: (command: Command<Workbook, WorkbookSelection>) => void = () => {}, // does it once all is loaded that the pointer needs
-): Commands<Workbook, WorkbookSelection> & Pick<ReturnType<Actions['sheetPointer']>, 'cursor'> {
+): Commands<Workbook, WorkbookSelection> & EquationCommands<Workbook, WorkbookSelection> & Pick<ReturnType<Actions['sheetPointer']>, 'cursor'> {
   const { editor, view } = options;
   let parts: ReturnType<typeof partsOf> | undefined;
   const partsOf = ({ cellClipboard, sheetKeys, sheetPointer }: Actions) => ({
@@ -105,9 +106,13 @@ export function sheetCommands(
   function pressDrawn(document: Workbook, selection: Drawn, key: Press): Edit<WorkbookSelection> | undefined {
     const { drawings } = input;
     if (isText(selection)) return drawings?.text.press(document, selection, key);
-    const opened = key.does === 'edit' || key.does === 'enter' ? drawings?.finish(document, sheetOf(selection), selection) ?? drawings?.open(document, selection) : undefined; // to write in it, or into the group
+    const opened = key.does === 'edit' || key.does === 'enter' ? drawings?.open(document, selection) : undefined; // to write in it, or into the group
     return opened ?? drawn(drawings?.press(document, selection, key), selection) ?? (key.does === 'escape' ? { ops: [], selection: cellsOf(selection) } : undefined);
   }
+
+  // Enter ends what is being drawn from click to click, whatever is selected.
+  const finish = (document: Workbook, selection: WorkbookSelection): Edit<WorkbookSelection> | undefined =>
+    drawn(input.drawings?.finish(document, input.sheet(document, selection), own(selection)), selection);
 
   const beside: Beside = {
     cellsOf,
@@ -118,14 +123,26 @@ export function sheetCommands(
     cursor: (document, selection, at) => input.drawings?.cursor(document, input.sheet(document, selection), own(selection), at),
   };
 
+  // In the shape that somebody writes in, or that is selected.
+  const newEquation = (document: Workbook, selection: WorkbookSelection): Edit<WorkbookSelection> | undefined => {
+    const { drawings } = input, into = isText(selection) ? { ops: [], selection } : isDrawn(selection) ? drawings?.open(document, selection) : undefined;
+    return drawings && into && chain<Workbook, WorkbookSelection>(document, into.selection, () => into, (document, selection) => (isText(selection) && drawings.text.newEquation(document, selection)) || { ops: [], selection });
+  };
+
   // While drawings are selected the keys are for them, or for the text in one of them.
   return {
+    newEquation,
+    onEquation: (...changes) => (document, selection) => (isText(selection) ? input.drawings?.text.onEquation(document, selection, changes) : undefined),
     point(document, selection, pointer) {
       if (input.isReady(document)) return actions()!.pointer.point(document, selection, pointer);
       later((document, selection) => actions()!.pointer.point(document, selection, pointer));
       return undefined;
     },
     cursor: (document, selection, event) => actions()?.pointer.cursor(document, selection, event),
+    over(_document, _selection, event) {
+      const { drawings } = input, { pointer } = actions() ?? {};
+      return drawings !== undefined && pointer !== undefined && drawings.over(pointer.placeAt(event));
+    },
     grabs: (document, selection, event) => actions()?.pointer.grabs(document, selection, event) ?? false,
     pinch(document, selection, { phase, from, to }) {
       const { drawings } = input, { pointer } = actions() ?? {}, at = ([a, b]: typeof from) => [pointer!.placeAt(a), pointer!.placeAt(b)] as const;
@@ -140,9 +157,11 @@ export function sheetCommands(
       return (isText(selection) ? input.drawings?.text.field(document, selection) : areCells(selection) ? input.editing : undefined) ?? NOTHING;
     },
     type: (document, selection, typing) => (areCells(selection) ? writing.type(document, selection, typing) : input.drawings?.type(document, selection, typing)),
-    input: (document, selection, what) => (areCells(selection) ? enter(document, selection, what) : inputDrawn(document, selection, what)),
+    input: (document, selection, what) => (what.does === 'enter' ? finish(document, selection) : undefined) ?? (areCells(selection) ? enter(document, selection, what) : inputDrawn(document, selection, what)),
     key(document, selection, event) {
       if (areCells(selection)) return actions()?.key(document, selection, event);
+      if (event.altKey) input.drawings?.text.equations.prepare(); // for what comes next may be =
+      if (isEquationKey(event)) return newEquation(document, selection);
       return isDrawn(selection) ? input.drawings?.turn(document, selection, event) : undefined;
     },
     press(document, selection, key) {

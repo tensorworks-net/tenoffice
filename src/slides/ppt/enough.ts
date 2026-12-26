@@ -63,6 +63,6 @@ export function isTextEnough(drawing: Drawing, child: boolean): boolean {
     if (!isParagraph(block)) return false;
     const { props, content, mark = {}, ...rest } = block;
     return Object.keys(rest).length === 1 && passes(props, PARAGRAPH) && passes(mark, CHARACTER)
-      && content.every((inline) => (inline.embed ? isMark(inline.embed) : !/[\r\n\f\x0e]/.test(inline.text ?? '')) && passes(inline.props, CHARACTER));
+      && content.every((inline) => (inline.embed ? isMark(inline.embed) : !/[\r\n\f\x0e]/.test(inline.text ?? '')) && passes(inline.props, CHARACTER) && !inline.props.link?.color);
   });
 }

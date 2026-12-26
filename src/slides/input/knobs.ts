@@ -3,7 +3,7 @@ import type { Rgba } from '../../core/color.ts';
 import type { Point } from '../../core/drawing/edit/transform.ts';
 import { paintKnob } from '../../core/drawing/edit/pointer/index.ts';
 import type { Scene } from '../../core/paint/scene.ts';
-import { isCaret, rangeOf, select, type TextSelection } from '../../core/text/edit/index.ts';
+import { equationOf, isCaret, rangeOf, select, type TextSelection } from '../../core/text/edit/index.ts';
 import type { Presentation } from '../model.ts';
 import { caretAt } from '../layout/index.ts';
 import { laid, type SlideView } from './moving.ts';
@@ -17,7 +17,7 @@ export interface Knob {
 const RADIUS = 7;                          // pixels
 
 export function knobsOf(view: SlideView, document: Presentation, selection: TextSelection, zoom: number): Knob[] {
-  if (isCaret(selection) || areCells(selection)) return [];
+  if (isCaret(selection) || areCells(selection) || equationOf(selection)) return [];
   const { path, from, to } = rangeOf(document, selection);
   return ([[to, from, 1], [from, to, -1]] as const).flatMap(([anchor, focus, side]) => {
     const caret = caretAt(view.sheet, laid(view, { path, offset: focus, side } as TextSelection['focus']), view.environment);

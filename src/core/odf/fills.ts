@@ -45,9 +45,32 @@ export function readFill(attributes: Attributes, element: XmlElement | undefined
     const behind = attributes['draw:fill-hatch-solid'] === 'true' ? withOpacity(plain(), opacity) : { rgb: 'FFFFFF', changes: [['alpha', 0]] } as const;
     return { type: 'pattern', preset: patternOf(hatch?.attributes ?? {}), foreground: withOpacity(color(hatch?.attributes['draw:color']) ?? { rgb: '000000' }, opacity), background: behind };
   }
-  if (type === 'bitmap') return readBitmap(attributes, opacity, input, size);
+  const image = type === 'bitmap' ? input.styles.named('draw:fill-image', attributes['draw:fill-image-name']) : undefined;
+  if (image) return readBitmap(image, attributes, opacity, input, size);
   return undefined;
 }
+
+// What is behind a page or a header: a fill as shapes have it or, in files of older programs, a color and a picture.
+export function readGround({ attributes, children }: Pick<XmlElement, 'attributes' | 'children'>, input: OdfInput, size?: Size): Fill | undefined {
+  const element = { name: '', attributes, children };
+  if (attributes['draw:fill'] !== undefined) return some(readFill(attributes, element, input, undefined, size));
+  const image = child(element, GROUND_IMAGE), [down = '', across = ''] = (image?.attributes['style:position'] ?? '').split(' '), side = [down, across].filter((word) => word && word !== 'center').join('-');
+  const picture = image && readBitmap(image, { 'style:repeat': image.attributes['style:repeat'] ?? 'repeat', 'draw:fill-image-ref-point': side || (down ? 'center' : 'top-left') }, percent(image.attributes['draw:opacity']), input, size);
+  if (picture) return picture;
+  const plain = color(attributes['fo:background-color']);
+  return plain && !('auto' in plain) ? { type: 'solid', color: plain } : undefined;
+}
+const GROUND_IMAGE = 'style:background-image', some = (fill: Fill | undefined): Fill | undefined => (fill?.type === 'none' ? undefined : fill);
+
+// Older programs get what they know of it.
+export function writeGround(fill: Fill | undefined, out: Out, output: OdfOutput, children: XmlElement[], size?: Size): void {
+  if (fill?.type === 'solid') out['fo:background-color'] = `#${output.rgb(fill.color).toLowerCase()}`;
+  if (fill && fill.type !== 'none' && !(fill.type === 'solid' && 'rgb' in fill.color && !fill.color.changes)) writeFill(fill, out, output, children, size);
+  const link = fill?.type === 'image' ? output.media.link(fill.media, fill.url) : undefined;
+  if (link) children.unshift(xml(GROUND_IMAGE, { ...link.attributes, 'style:repeat': out['style:repeat'] }, link.children));
+}
+// All that these two look after
+export const isGround = (name: string): boolean => /^draw:|^fo:background-color$|^style:(background-image|repeat)$|^loext:fill-/.test(name);
 
 // ---- gradients ----
 
@@ -166,11 +189,10 @@ const SHARES: Readonly<Record<Align, { readonly x: number; readonly y: number }>
   tl: { x: 0, y: 0 }, t: { x: 0.5, y: 0 }, tr: { x: 1, y: 0 }, l: { x: 0, y: 0.5 }, ctr: { x: 0.5, y: 0.5 }, r: { x: 1, y: 0.5 }, bl: { x: 0, y: 1 }, b: { x: 0.5, y: 1 }, br: { x: 1, y: 1 },
 };
 
-function readBitmap(attributes: Attributes, opacity: number | undefined, input: OdfInput, size: Size | undefined): Fill | undefined {
-  const image = input.styles.named('draw:fill-image', attributes['draw:fill-image-name']);
-  const data = image && attributes['style:repeat'] !== 'stretch' ? input.media.data(input.file, image.attributes['xlink:href'], image) : undefined, pattern = data && patternIn(data);
+function readBitmap(image: XmlElement, attributes: Attributes, opacity: number | undefined, input: OdfInput, size: Size | undefined): Fill | undefined {
+  const data = attributes['style:repeat'] !== 'stretch' ? input.media.data(input.file, image.attributes['xlink:href'], image) : undefined, pattern = data && patternIn(data);
   if (pattern) return { ...pattern, foreground: withOpacity(pattern.foreground, opacity), background: withOpacity(pattern.background, opacity) };
-  const media = image && input.media.add(input.file, image.attributes['xlink:href'], image);
+  const media = input.media.add(input.file, image.attributes['xlink:href'], image);
   if (!media) return undefined;
   const more = { ...(opacity !== undefined && opacity < 1 && { opacity }) };
   if (attributes['style:repeat'] === 'stretch') return { type: 'image', media, ...more };
@@ -238,7 +260,7 @@ function writeBitmap(fill: ImageFill, out: Out, output: OdfOutput, size: Size | 
 // the middle.
 function placeOf(crop: Insets = NO_INSETS, stretch: Insets = NO_INSETS, { width, height }: Size): Out | undefined {
   const along = (room: number, before: number, after: number, cutBefore: number, cutAfter: number): { readonly start: number; readonly length: number; readonly free: number } => {
-    const length = room * Math.max(0.01, 1 - before - after) / Math.max(0.01, 1 - cutBefore - cutAfter), start = room * before - cutBefore * length;
+    const length = room * Math.max(1e-4, 1 - before - after) / Math.max(1e-4, 1 - cutBefore - cutAfter), start = room * before - cutBefore * length;
     return { start, length, free: room - start - length };
   };
   const x = along(width, stretch.left, stretch.right, crop.left, crop.right), y = along(height, stretch.top, stretch.bottom, crop.top, crop.bottom), ends = [x.start, x.free, y.start, y.free];

@@ -17,7 +17,7 @@ export function reachOf(drawing: Drawing, theme: Pick<Theme, 'lines' | 'effects'
   const { frame, style, effects = theme?.effects[(style?.effect?.index ?? 0) - 1], line = theme?.lines[(style?.line?.index ?? 0) - 1] } = drawing as Drawing & ShapeLook;
   const { outerShadow, glow, reflection } = effects ?? {};
   if (!frame || !(frame.rotation || outerShadow || glow?.radius || reflection)) return undefined;
-  const from = lyingBox(frame), box = turnedBox(frame), half = line?.fill && line.fill.type !== 'none' ? (line.width ?? DEFAULT_LINE_WIDTH) / 2 : 0;
+  const from = lyingBox(frame), box = turnedBox(frame), half = line?.fill && line.fill.type !== 'none' ? (line.width ?? DEFAULT_LINE_WIDTH) / (drawing.type === 'picture' && !/bevelT|extrusionH/.test(drawing.scene3d ?? '') ? 1 : 2) : 0; // all of a flat picture's is outside
   let all: Rect = box;
   const add = (rect: Rect, by: number): void => { all = union(all, inflate(rect, by + half)); };
   if (glow?.radius) add(box, glow.radius);

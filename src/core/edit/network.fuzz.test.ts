@@ -49,7 +49,7 @@ test.each([['a document with something of everything', START], ['one in which al
         const { version } = replica, whose = me === people[0] ? Number(Object.keys(version)[dice(Object.keys(version).length)] ?? 0) : replica.client;
         if (!version[whose]) continue;
         const seq = 1 + dice(version[whose]), count = 1 + dice(Math.min(version[whose] - seq + 1, 8)), before = replica.document;
-        const { changes, ops } = replica.toggle([[whose, seq, count]], dice(3) > 0);
+        const { changes, ops } = dice(3) ? replica.toggle([[whose, seq, count]], dice(3) > 0) : replica.undo([[[whose, seq, count]]]);
         expect(applyAll(before, ops), `${where}: what undoing says`).toEqual(replica.document);
         tellAll(me, changes);
       } else if (action === 9 && !me.away) me.away = 3 + dice(12);

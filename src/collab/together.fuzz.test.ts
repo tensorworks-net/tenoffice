@@ -1,9 +1,9 @@
 // People who write while everything goes wrong: the server is killed, pages disappear, networks are gone for a while, the
 // history is begun anew. In the end everybody has the same, nothing that was said to be saved is missing, nothing that was
-// kept in a browser is missing, and nothing is there twice.
+// kept in a browser is missing, nothing is there twice, and what was pasted at once is there as a whole.
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { Link } from './link.ts';
-import { Browser, Disk, Server, textOf, write, type Page } from './testing.ts';
+import { Browser, Disk, inSmallPieces, Server, textOf, write, type Page } from './testing.ts';
 import type { TextSelection } from '../core/text/edit/selection.ts';
 
 const RUNS = Number(process.env['FUZZ'] ?? 12), FIRST = Number(process.env['SEED'] ?? 1);
@@ -28,12 +28,17 @@ interface Open { readonly link: Link<Page, TextSelection>; readonly kill: () => 
 async function session(seed: number): Promise<void> {
   const random = dice(seed), below = (count: number): number => Math.floor(random() * count), pick = <T>(all: readonly T[]): T => all[below(all.length)]!;
   vi.spyOn(Math, 'random').mockImplementation(random);
-  const server = new Server({ every: pick([0, 5, 50]), longest: pick([20, 1e6]) }, new Disk(random));
+  // Some have work to do that takes long, so it is done in portions.
+  const documents = inSmallPieces<TextSelection>(pick([1, 2, 2000])), slowness = pick([0, 0, 8]), clock = performance.now.bind(performance);
+  let worked = 0;
+  if (slowness) vi.spyOn(performance, 'now').mockImplementation(() => clock() + (worked += below(slowness)));
+  const server = new Server({ ...documents, every: pick([0, 5, 50]), longest: pick([20, 1e6]) }, new Disk(random));
   const browsers = ['ann', 'bob', 'carl'].map((person) => new Browser(server, person));
   const pages: Open[] = [], undone = new Set<string>(), safe = new Set<string>(), written = new Map<Link<Page, TextSelection>, Set<string>>();
+  const pasted: string[][] = [];
   let words = 0;
   const open = async (browser: Browser): Promise<void> => {
-    const page = await browser.page();
+    const page = await browser.page(documents);
     pages.push({ ...page, browser });
     written.set(page.link, new Set());
   };
@@ -63,7 +68,12 @@ async function session(seed: number): Promise<void> {
         for (const word of wordsIn(text)) if (!textOf(link.editor).includes(word)) undone.add(word);
       }
       else if (random() < 0.1) link.editor!.apply({ path: ['list'], at: 0, remove: 0, insert: [word] });
-      else {
+      else if (random() < 0.1) {
+        const all = [word, ...Array.from({ length: 20 + below(40) }, () => `<${++words}>`)];
+        link.editor!.apply({ path: ['body'], delta: [...(at ? [{ retain: at }] : []), ...all.map((insert, i) => ({ insert, props: { size: 10 + i } }))] });
+        pasted.push(all);
+        for (const word of all) written.get(link)!.add(word);
+      } else {
         write(link, at, word);
         written.get(link)!.add(word);
       }
@@ -108,7 +118,8 @@ async function session(seed: number): Promise<void> {
   const [text] = texts;
   const missing = [...safe].filter((word) => !text!.includes(word) && !undone.has(word));
   const twice = wordsIn(text!).filter((word, i, all) => all.indexOf(word) !== i);
-  expect({ missing, twice }).toEqual({ missing: [], twice: [] });
+  const torn = pasted.filter((all) => new Set(all.map((word) => text!.includes(word))).size > 1);
+  expect({ missing, twice, torn }).toEqual({ missing: [], twice: [], torn: [] });
 
   // And that is what is in the storage.
   server.kill();
@@ -122,6 +133,7 @@ async function session(seed: number): Promise<void> {
 test(`${RUNS} sessions in which everything goes wrong`, { timeout: 600_000 }, async () => {
   for (let seed = FIRST; seed < FIRST + RUNS; seed++) {
     vi.clearAllTimers(); // of those before, whose pages would go on for ever
+    vi.restoreAllMocks();
     try {
       await session(seed);
     } catch (error) {

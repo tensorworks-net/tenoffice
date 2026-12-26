@@ -21,6 +21,12 @@ export function textAt(selection: WordSelection, length: 0 | 1 = 0): TextSelecti
   return typeof at === 'number' ? select(object.slice(0, -1), at, at + length) : caret(['body'], 0);
 }
 
+// The chart that somebody writes in, in a title or a label. It is selected too, with that part of it.
+export function chartAround({ focus: { path } }: TextSelection): DrawingSelection | undefined {
+  const at = path.lastIndexOf('chart');
+  return at < 0 ? undefined : { drawings: [{ path: path.slice(0, at) }] };
+}
+
 // To be called after each change: when somebody else has deleted the drawings that are selected, the caret is where they were.
 export function keepsPlace(editor: Editing<WordDocument, WordSelection>): () => void {
   let place: unknown;
@@ -36,10 +42,11 @@ const textsOf = (drawing: Drawing | undefined, path: Path): Path[] => (drawing?.
   : drawing?.type === 'shape' && drawing.text ? [[...path, 'text']] : []);
 
 // A command on text for a button: `input.run(onText((document, selection) => insertTable(document, selection, 2, 3)))`. While drawings
-// are selected it does nothing, or, if it is one that only formats, it is done to all that is written in them: `onText(…, true)`.
+// are selected, or somebody writes in a chart, it does nothing, or, if it is one that only formats, it is done to all that is written in
+// them, or to that: `onText(…, true)`.
 export const onText = (command: Command<WordDocument, TextSelection>, formats = false): Command<WordDocument, WordSelection> => (document, selection) => {
+  if (!formats && (isDrawn(selection) || chartAround(selection))) return undefined;
   if (!isDrawn(selection)) return command(document, selection);
-  if (!formats) return undefined;
   const texts = selection.drawings.flatMap(({ path }) => textsOf(drawingAt(document, path), path));
   // One without any text stands in a paragraph all the same, which can be centered.
   const all = texts.length ? texts.map((path) => select(path, 0, textLength(textOf(document, path)))) : [textAt(selection, 1)];

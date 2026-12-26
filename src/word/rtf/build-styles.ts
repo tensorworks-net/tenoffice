@@ -57,7 +57,7 @@ const canonical = (name: string, id: string): string => name || id;
 
 function paragraphSaid(raw: RawStyle, reader: Reader): ParagraphProps {
   const { listNumber, listLevel = 0 } = raw.paragraph, { style: _, ...props } = paragraphOf(raw.paragraph, reader);
-  return { ...props, ...(listNumber && reader.hasList(listNumber) && { list: { id: String(listNumber), level: Math.min(8, Math.max(0, listLevel)) } }) };
+  return { ...props, ...(reader.hasList(listNumber) && { list: { id: String(listNumber), level: Math.min(8, Math.max(0, listLevel)) } }) };
 }
 
 type Built = Full & { readonly full: Full };
@@ -96,9 +96,9 @@ function tableStyle(said: Full, below: Full, plain: CharacterProps, pard: Paragr
 const stated = <P extends object>(said: P, different: P): P => Object.fromEntries(Object.entries(different).filter(([key]) => entryOf(said as Record<string, unknown>, key) !== undefined)) as P;
 
 function tableParts(raw: RawStyle, reader: Reader): Pick<Style, 'table' | 'row' | 'cell'> {
-  const { cellMargins, layout: _, indent: _1, ...rest } = tableProps(raw.row, 0), { row } = raw.row, { width: _2, borders, ...cell } = cellProps(raw.cell, 0, 1, reader), { padding, gap } = raw.row;
+  const { cellMargins, layout: _, indent, ...rest } = tableProps(raw.row, 0), { row } = raw.row, { width: _2, borders, ...cell } = cellProps(raw.cell, 0, 1, reader), { padding, gap } = raw.row;
   // Lines around and between the cells are the table's.
-  const lines = borders ?? rest.borders, table: TableProps = { ...rest, ...(padding || gap ? { cellMargins: cellMargins! } : {}), ...(lines && { borders: lines }) }, { align, ...own } = row;
+  const lines = borders ?? rest.borders, table: TableProps = { ...rest, ...(raw.row.indent && indent && { indent }), ...(padding || gap ? { cellMargins: cellMargins! } : {}), ...(lines && { borders: lines }) }, { align, ...own } = row;
   return {
     ...((Object.keys(table).length || align) && { table: { ...table, ...(align && align !== 'start' && { align }) } }), ...(Object.keys(own).length && { row: own }), ...(Object.keys(cell).length && { cell }),
   };

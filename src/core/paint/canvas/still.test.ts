@@ -25,6 +25,8 @@ function show(...scenes: readonly Scene[]) {
 }
 const directly = (scene: Scene): Uint8ClampedArray => { const painter = painterOf(); paint(painter, scene); return pixels(painter); };
 
+const difference = (is: Uint8ClampedArray, expected: Uint8ClampedArray): number => is.reduce((most, value, i) => Math.max(most, Math.abs(value - expected[i]!)), 0);
+
 test('what stays is drawn once, below the change and above it', () => {
   const below = [box(0, 0), box(5, 5, 90)], above = [box(20, 10, 180), box(25, 12)];
   const scenes = [0, 1, 2, 3, 4].map((x) => [...below, box(10 + x, 8, 250), ...above]);
@@ -60,11 +62,36 @@ test('whatever changes, it looks as if all had been drawn anew', () => {
     for (let i = 0; i < 8; i++) {
       const at = dice(scene.length), [from, more] = [dice(4), dice(3)];
       const group = scene.findIndex((item) => item.type === 'group' && item.items.length > 1), own = scene[group];
-      if (own?.type === 'group' && dice(2)) scene = scene.with(group, { ...own, items: own.items.with(dice(own.items.length), one()) });
+      if (dice(3) === 0) scene = scene.map((item, j): Item => (item.type === 'group' && j >= at && j < at + 5 ? { ...item, transform: [1, 0, 0, 1, (item.transform?.[4] ?? 0) + from, (item.transform?.[5] ?? 0) - more] } : item));
+      else if (own?.type === 'group' && dice(2)) scene = scene.with(group, { ...own, items: own.items.with(dice(own.items.length), one()) });
       else scene = from === 0 ? scene.toSpliced(at, more, one()) : from === 1 ? [...scene.slice(at), ...scene.slice(0, at)] : scene.with(i % 4, one());
       scenes.push(scene);
     }
     const { painter } = show(...scenes), [is, expected] = [pixels(painter), directly(scene)];
-    expect(is.reduce((most, value, i) => Math.max(most, Math.abs(value - expected[i]!)), 0), `seed ${seed}`).toBeLessThanOrEqual(3); // rounded once more where it is half transparent
+    expect(difference(is, expected), `seed ${seed}`).toBeLessThanOrEqual(3); // rounded once more where it is half transparent
   }
+});
+
+test('what is moved together goes as one, and half a pixel beside its place only until it rests', () => {
+  const many = Array.from({ length: 30 }, (_, i) => box((i * 7) % 45, (i * 11) % 28, i * 8)), behind: Item = { type: 'path', path: rectPath({ x: 0, y: 0, width: 60, height: 40 }), fill: solid([0, 0, 90, 1]) };
+  const at = (x: number, y: number): Scene => [behind, ...many.map((item): Item => (item.type === 'group' ? { ...item, transform: [1, 0, 0, 1, x, y] } : item)), box(1, 1)];
+  const whole = [at(0, 0), at(0, 0), at(3, 1), at(6, 2), at(-4, 5)], half = at(2.5, 3.25);
+  // Nothing is drawn directly, not even the one behind and the one above. A layer laid over another rounds a color by one or two.
+  const looks = (scenes: readonly Scene[], like: Scene, anew = 0): void => {
+    const { drawn, painter } = show(...scenes);
+    expect(drawn).toBe(anew);
+    expect(difference(pixels(painter), directly(like))).toBeLessThanOrEqual(3);
+  };
+  looks(whole, at(-4, 5));
+  looks([...whole, half], at(3, 3));
+  looks([...whole, half, half], half, many.length);
+  looks([...whole, half, half, at(3.5, 3.25)], at(3.5, 3.25));
+});
+
+test('some of many are moved, over and under others', () => {
+  const all = Array.from({ length: 24 }, (_, i) => box((i * 5) % 45, (i * 13) % 28, i * 10));
+  const moved = (x: number): Scene => all.map((item, i): Item => (i >= 8 && i < 16 && item.type === 'group' ? { ...item, transform: [1, 0, 0, 1, x, -x] } : item));
+  const { drawn, painter } = show(moved(0), moved(1), moved(2), moved(3), moved(-5));
+  expect(drawn).toBe(0);
+  expect(difference(pixels(painter), directly(moved(-5)))).toBeLessThanOrEqual(3);
 });

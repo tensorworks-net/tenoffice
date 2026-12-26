@@ -20,7 +20,7 @@ import type { Cell, CellComment, CellFont, CellFormat, CellValue, RowInfo, Sheet
 import { parseInput } from '../number/index.ts';
 import { cellName, rangeName } from '../refs.ts';
 import { widthOfPoints } from '../widths.ts';
-import { fontOf, formatOfCell, withoutUsual } from './look.ts';
+import { fontOf, formatOfCell, USUAL_FONT, withoutUsual } from './look.ts';
 import { statedValue } from './stated.ts';
 import { tidy, linesOf, differences } from './text.ts';
 
@@ -161,19 +161,24 @@ class SheetMaker {
     cells.set(column, cell);
   }
 
+  // A cell that shows nothing may hold something all the same.
+  putWordless(row: number, column: number, cell: Styled): void {
+    this.put(row, column, this.#cell([], cell.element.attributes, formatOfCell(cell, false), row, column));
+  }
+
   // What is in an element, from top to bottom: texts and tables. In a cell, paragraphs stay together as lines of one text.
   boxesIn(around: Styled, inCell: boolean): Box[] {
     const boxes: Box[] = [];
     let words = NO_WORDS(), needsBreak = false, hasText = false, block = around;
     const end = (): void => {
       const text = tidy(words.runs);
-      if (text.length || words.pictures.length || words.notes.length) boxes.push(this.#text({ ...words, runs: text }, block));
+      if (text.length || words.pictures.length || words.notes.length || (inCell && words.links.length)) boxes.push(this.#text({ ...words, runs: text }, block));
       words = NO_WORDS();
       needsBreak = hasText = false;
     };
     const say = (text: string, styled: Styled): void => {
       if (!text) return;
-      const props = styled === around ? {} : differences(fontOf(styled), fontOf(around));
+      const props = styled === around ? {} : differences(fontOf(styled), { ...USUAL_FONT, ...fontOf(around) });
       if (/\S/.test(text)) {
         if (needsBreak && hasText) words.runs.push({ text: '\n', props: {} });
         needsBreak = false;
@@ -469,8 +474,7 @@ class TableBox implements Box {
         }
       }
       if (!boxes.length) {
-        const format = withoutUsual(formatOfCell(styled, false));
-        maker.put(at, across, { ...(Object.keys(format).length && { format }) });
+        maker.putWordless(at, across, styled);
       }
       let next = at;
       for (const box of boxes) {

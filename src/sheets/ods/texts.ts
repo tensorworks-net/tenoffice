@@ -12,6 +12,7 @@ import type { Inline, RichText } from '../../core/text/text.ts';
 import type { CellFont } from '../model.ts';
 import { richOf } from '../xlsx/strings.ts';
 import { cellFont } from './formats.ts';
+import { linkOf } from './links.ts';
 
 const NONE: CharacterProps = {};
 const MOST_SPACES = 32_767, MOST_KNOWN = 2 ** 16;
@@ -56,8 +57,9 @@ export class TextReader {
         else if (name === 'text:line-break') runs.push({ text: '\n', props });
         else if (name === 'text:span') visit(inner, this.#span(attributes['text:style-name'], props, font));
         else if (name === 'text:a') {
-          links.push({ href: own(attributes['xlink:href'] ?? ''), ...(attributes['office:title'] && { title: own(attributes['office:title']) }) });
-          visit(inner, props);
+          const href = own(attributes['xlink:href'] ?? ''), title = attributes['office:title'] && own(attributes['office:title']);
+          links.push({ href, ...(title && { title }) });
+          visit(inner, href ? { ...props, link: linkOf(href, title) } : props);
         } else if (name === 'text:ruby') { for (const base of inner.children) if (isElement(base) && base.name === 'text:ruby-base') visit(base, props); }
         else if (!/^(office:annotation|draw:|dr3d:|text:note$)/.test(name)) visit(inner, props);
       }
@@ -73,7 +75,10 @@ export class TextReader {
     };
     blocks(element);
     if (!paragraphs) return undefined;
-    const [link] = links, isPlain = runs.every(({ props }) => props === NONE);
+    const [link] = links;
+    // A link that is all of the text is the cell's
+    if (links.length === 1 && runs.every(({ props }) => props.link)) for (const [i, { text, props: { link: _, ...props } }] of runs.entries()) runs[i] = { text, props: Object.keys(props).length ? props : NONE };
+    const isPlain = runs.every(({ props }) => props === NONE);
     return { value: isPlain ? runs.map(({ text }) => text).join('') : richOf(runs), ...(link?.href && { link }) };
   }
 
@@ -81,11 +86,21 @@ export class TextReader {
   #span(name: string | undefined, around: CharacterProps, font: CellFont): CharacterProps {
     if (!name) return around;
     let own = this.#spans.get(name);
-    if (!own) this.#spans.set(name, (own = cellFont(readCharacter(this.#styles.merged(this.#styles.find('text', name), 'style:text-properties'), characterReader({ styles: this.#styles }, undefined, false))) as CharacterProps | undefined ?? NONE));
+    if (!own) this.#spans.set(name, (own = lookOf(readCharacter(this.#styles.merged(this.#styles.find('text', name), 'style:text-properties'), characterReader({ styles: this.#styles }, undefined, false)))));
     const all = around === NONE ? own : { ...around, ...own };
     const entries = Object.entries(all).filter(([key, value]) => (key === 'font' ? all.font?.latin !== font.font?.latin : !equal(value, font[key as keyof CellFont] ?? entryOf(USUAL, key))));
     return entries.length === Object.keys(all).length ? all : entries.length ? Object.fromEntries(entries) : NONE;
   }
+}
+
+// Parts of a text can have more than cells.
+function lookOf(props: CharacterProps): CharacterProps {
+  const { spacing, emphasis, caps, underlineColor } = props;
+  const all = {
+    ...cellFont(props) as CharacterProps | undefined, ...(spacing && { spacing }), ...(emphasis && { emphasis }), ...(caps && caps !== 'none' && { caps }),
+    ...(underlineColor && { underlineColor }),
+  };
+  return Object.keys(all).length ? all : NONE;
 }
 
 const USUAL: Readonly<Record<string, unknown>> = { bold: false, italic: false, underline: 'none', strike: 'none', script: 'normal', shadow: false, outline: false, color: { auto: true } };

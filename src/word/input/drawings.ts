@@ -36,9 +36,9 @@ export function firstDrawing(document: WordDocument, { focus }: TextSelection): 
   return next ? { drawings: [{ path: next }] } : nextDrawing(document, undefined, all);
 }
 
-// Out of the text of a shape: the shape is selected.
+// Out of the text of a shape or a chart: that is selected.
 export function shapeAround({ focus: { path } }: TextSelection): DrawingSelection | undefined {
-  const at = path.lastIndexOf('drawing'), text = path.indexOf('text', at);
+  const at = path.lastIndexOf('drawing'), text = path.findIndex((key, i) => i > at && (key === 'text' || key === 'chart'));
   return at < 0 || text < 0 ? undefined : { drawings: [{ path: path.slice(0, text) }] };
 }
 

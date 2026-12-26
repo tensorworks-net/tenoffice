@@ -20,11 +20,10 @@ import type { CorpusDocument } from '../corpus/index.ts';
 import { LAB } from '../corpus/source.ts';
 import { writtenIn } from '../corpus/scripts.ts';
 import { type App, APPS, corpus, findDocuments } from '../documents.ts';
-import { renderAll } from '../reference/render.ts';
 import type { Result } from './measure.ts';
 import { type PoolOptions, runTasks } from './pool.ts';
 import { ranInQueue } from './queue.ts';
-import { againstWord, hasReference } from './reference.ts';
+import { hasReference, withReferences } from './reference.ts';
 import { contactSheet, details, keep, measureNow, previous, summary, worstPage } from './report.ts';
 import { sample, varied } from './sample.ts';
 
@@ -44,15 +43,6 @@ async function measureAll(documents: readonly CorpusDocument[], { pictures, prog
     progress?.(results.length, documents.length);
   });
   return results.sort((a, b) => a.score - b.score || a.path.localeCompare(b.path));
-}
-
-// Has LibreOffice render those it has not rendered yet, and gives those that it could.
-async function withReferences(documents: readonly CorpusDocument[]): Promise<CorpusDocument[]> {
-  const missing = againstWord() ? [] : documents.filter(({ sha256 }) => !hasReference(sha256));
-  if (missing.length) await renderAll(missing, { corpus: join(LAB, 'corpus'), output: join(LAB, 'reference'), temporary: join(LAB, 'tmp'), jobs: 2, log: console.log });
-  const rendered = documents.filter(({ sha256 }) => hasReference(sha256));
-  if (rendered.length < documents.length) console.log(`${documents.length - rendered.length} of ${documents.length} have no reference to compare with`);
-  return rendered;
 }
 
 // A few documents are measured at once; more are a long job.

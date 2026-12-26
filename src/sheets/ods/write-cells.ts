@@ -35,6 +35,11 @@ function shownAs(code: string | undefined): Shown {
   return { code, kind: parseNumberCode(code).sections[0]?.parts.some((part) => part.type === 'percent') ? 'percentage' : 'float' };
 }
 
+const linked = (link: Hyperlink | undefined, nodes: readonly XmlNode[]): readonly XmlNode[] => {
+  const href = link && hrefOf(link);
+  return href && nodes.length ? [xml('text:a', { 'xlink:href': href, 'xlink:type': 'simple', 'office:title': link.tooltip }, nodes)] : nodes;
+};
+
 export interface CellTarget {
   readonly workbook: Workbook;
   readonly sheet: number;
@@ -126,16 +131,17 @@ export class CellWriter {
   // A text with its lines as paragraphs.
   paragraphs(text: string | RichText, link?: Hyperlink): XmlElement[] {
     const lines: XmlNode[][] = [[]];
-    for (const { text: run, props } of typeof text === 'string' ? [{ text, props: {} as CharacterProps }] : runsOf(text)) {
+    for (const { text: run, props: { link: own, ...props } } of typeof text === 'string' ? [{ text, props: {} as CharacterProps }] : runsOf(text)) {
       const style = Object.keys(props).length ? this.#target.book.style('text', [this.#target.formats.text(props)]) : undefined;
       run.split(/\r\n|\r|\n/).forEach((line, i) => {
         if (i) lines.push([]);
         const nodes = writeText(line);
-        if (nodes.length) lines.at(-1)!.push(...(style ? [xml('text:span', { 'text:style-name': style }, nodes)] : nodes));
+        if (nodes.length) lines.at(-1)!.push(...linked(own, style ? [xml('text:span', { 'text:style-name': style }, nodes)] : nodes));
       });
     }
-    const href = link && hrefOf(link);
-    return lines.map((nodes) => xml('text:p', null, href ? xml('text:a', { 'xlink:href': href, 'xlink:type': 'simple', 'office:title': link.tooltip }, nodes) : nodes));
+    // One in another is not allowed
+    const whole = typeof text === 'object' && runsOf(text).some(({ props }) => props.link) ? undefined : link;
+    return lines.map((nodes) => xml('text:p', null, linked(whole, nodes)));
   }
 
   // The cells of a what-if table have no formula of their own. LibreOffice says in each which cell is computed with what in

@@ -13,7 +13,8 @@ type Options = Readonly<Record<string, string>>;
 type Passage = (share: number, before: Scene, after: Scene, size: Size) => Scene;
 
 const SECONDS = { fast: 0.5, medium: 0.75, slow: 1 } as const;
-export const transitionSeconds = ({ type, duration, speed = 'fast' }: Transition): number => duration ?? (type === 'cut' || type === 'none' ? 0 : SECONDS[speed]);
+// Files give durations to slides that come without a transition, too: those say nothing.
+export const transitionSeconds = ({ type, duration, speed = 'fast' }: Transition): number => (type === 'none' ? 0 : duration ?? (type === 'cut' ? 0 : SECONDS[speed]));
 
 export function paintTransition({ type, options = {} }: Transition, share: number, before: Scene, after: Scene, size: Size): Scene {
   if (share <= 0) return before;

@@ -275,6 +275,12 @@ export class ArtPictureStore {
 const TYPES: ReadonlyMap<string, readonly [record: number, Kind]> = new Map(Object.entries(KINDS).map(([record, kind]) => [kind.type, [Number(record), kind] as const]).reverse() as [string, [number, Kind]][]);
 const SAME: Readonly<Record<string, string>> = { 'image/emf': 'image/x-emf', 'image/wmf': 'image/x-wmf', 'image/jpg': 'image/jpeg', 'image/pjpeg': 'image/jpeg', 'image/x-bmp': 'image/bmp', 'image/pict': 'image/x-pict' };
 
+// Whether the format has pictures of this kind.
+export function hasPlace({ type, data }: Media): boolean {
+  const found = sniff(data)?.type ?? type;
+  return found === 'image/gif' || [found, type].some((one) => TYPES.has(entryOf(SAME, one) ?? one));
+}
+
 function writeBlip({ type, data }: Media): { readonly blip: Uint8Array; readonly uid: Uint8Array; readonly number: number } | undefined {
   const stored = STORED.get(data), as = stored?.record && KINDS[stored.record.type];
   if (stored?.record && as?.type === type) return { blip: writeRecord(stored.record.type, stored.record.data, { instance: stored.record.instance }), uid: stored.uid, number: as.number };

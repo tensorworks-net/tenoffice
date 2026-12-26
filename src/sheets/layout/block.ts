@@ -68,9 +68,9 @@ function paragraphsOf(text: string | RichText, base: Look['text'], looks: Looks)
 // A line with the height Excel gives it, by the largest font in it, and moved to the right.
 function asInCells(line: Line, top: number, right: number, look: Look, looks: Looks): Line {
   let above = 0, below = 0;
-  for (const { font, style, kind } of line.fragments) {
+  for (const { font, style, kind, text } of line.fragments) {
     if (kind !== 'text' || !font) continue;
-    const { ascent, height } = looks.line({ ...font, size: style.size });
+    const { ascent, height } = looks.line({ ...font, size: style.size }, text);
     above = Math.max(above, ascent);
     below = Math.max(below, height - ascent);
   }

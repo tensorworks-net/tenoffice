@@ -1,7 +1,10 @@
 // A world for tests: a server that can be killed, a network that can be cut, pages that disappear in the middle of a word.
+import { Editor } from '../core/edit/editor.ts';
+import { Replica } from '../core/edit/replica.ts';
 import { caret, type TextSelection } from '../core/text/edit/selection.ts';
 import { plainText, richText, type RichText } from '../core/text/text.ts';
 import { pair, type Connection } from './connection.ts';
+import type { Documents } from './documents.ts';
 import { Link, type LinkOptions } from './link.ts';
 import { Room, type RoomOptions } from './room.ts';
 import { joined, type Storage } from './storage.ts';
@@ -9,6 +12,10 @@ import { joined, type Storage } from './storage.ts';
 export interface Page { readonly body: RichText; readonly list: readonly string[] }
 export const START: Page = { body: richText('Hello world'), list: ['a', 'b'] };
 
+// With this, whatever is more than a word or two is as much as 300 pages: several changes.
+export const inSmallPieces = <S>(piece: number): Documents<Page, S> => ({
+  edit: (document, options) => new Editor<Page, S>(document, { ...options, shared: (document, options) => new Replica(document, { ...options, piece }) }),
+});
 
 // A storage that outlives those who use it. When they are killed, what was about to be written may be there or not, or half.
 export class Disk {

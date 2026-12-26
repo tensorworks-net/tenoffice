@@ -208,8 +208,8 @@ export class Drawings {
     const { file, data: stream } = this.#sources, storage = file && (findStorage(file, `ObjectPool/_${number}`) ?? lockedObject(stream, number, this.pictures.room));
     if (!storage) return undefined;
     const program = /^\w+\s+([^\s\\]\S*)/.exec(instruction)?.[1], info = readStream(storage, '\x03ObjInfo'), embedded = readStream(storage, 'Package');
-    const type = Object.entries(PACKAGES).find(([name]) => program?.startsWith(name))?.[1];
-    const content = embedded && hasStream(storage, 'Package') ? { type: type ?? 'application/vnd.openxmlformats-officedocument.package', data: embedded }
+    const type = PACKAGES.find(([name, , clsid]) => (program === undefined ? storage.clsid === clsid : program.startsWith(name)))?.[1];
+    const content = embedded && hasStream(storage, 'Package') ? { type: type ?? PACKAGE, data: embedded }
       : { type: 'application/vnd.openxmlformats-officedocument.oleObject', data: writeCfb(storage) };
     const drawing = picture?.drawing ?? this.#pictureIn(storage), image = drawing?.type === 'picture' ? drawing.image : undefined;
     const data = this.pictures.put(content, 'object'), chart = CHART.test(program ?? '') ? this.#chart(content.data, drawing?.frame) : undefined;
@@ -265,10 +265,22 @@ interface Placed {
 }
 
 const CHART = /^(MSGraph|Excel)\.Chart\b/i;
-const PACKAGES = {
-  'Excel.Sheet': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'Word.Document': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-  'PowerPoint.Show': 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
-};
+// Documents of Office since 2007 are packages in the storage of an object, which has the class of their program. The first
+// that a program begins with counts.
+const OPEN = 'application/vnd.openxmlformats-officedocument';
+export const PACKAGES: readonly (readonly [program: string, type: string, clsid: string])[] = [
+  ['Excel.SheetBinary', 'application/vnd.ms-excel.sheet.binary.macroEnabled.12', '00020833-0000-0000-c000-000000000046'],
+  ['Excel.SheetMacro', 'application/vnd.ms-excel.sheet.macroEnabled.12', '00020832-0000-0000-c000-000000000046'],
+  ['Excel.Sheet', `${OPEN}.spreadsheetml.sheet`, '00020830-0000-0000-c000-000000000046'],
+  ['Word.DocumentMacro', 'application/vnd.ms-word.document.macroEnabled.12', '18a06b6b-2f3f-4e2b-a611-52be631b2d22'],
+  ['Word.Document', `${OPEN}.wordprocessingml.document`, 'f4754c9b-64f5-4b40-8af4-679732ac0607'],
+  ['PowerPoint.SlideMacro', 'application/vnd.ms-powerpoint.slide.macroEnabled.12', '3c18eae4-bc25-4134-b7df-1eca1337dddc'],
+  ['PowerPoint.Slide', `${OPEN}.presentationml.slide`, '048eb43e-2059-422f-95e0-557da96038af'],
+  ['PowerPoint.ShowMacro', 'application/vnd.ms-powerpoint.presentation.macroEnabled.12', 'dc020317-e6e2-4a62-b9fa-b3efe16626f4'],
+  ['PowerPoint.Show', `${OPEN}.presentationml.presentation`, 'cf4f55f4-8f87-4d47-80bb-5808164bb3f8'],
+];
+// One of a program that is not known.
+export const PACKAGE = `${OPEN}.package`;
 
 // The text box of a shape is said in its properties, or in a record of Word's.
 function idOf({ host }: ArtShape): number | undefined {

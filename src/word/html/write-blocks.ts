@@ -256,7 +256,7 @@ function isSame({ label: { list, level }, items }: OpenList, label: Label): bool
   return list === label.list || (equal(level, label.level) && (level.format === 'bullet' || label.numbers.at(-1) === (items.at(-1)?.label.numbers.at(-1) ?? 0) + 1));
 }
 
-const TYPES: Readonly<Record<string, string>> = { decimal: '1', lowerLetter: 'a', upperLetter: 'A', lowerRoman: 'i', upperRoman: 'I' };
+export const TYPES: Readonly<Record<string, string>> = { decimal: '1', lowerLetter: 'a', upperLetter: 'A', lowerRoman: 'i', upperRoman: 'I' };
 const SHAPES: Readonly<Record<string, string>> = { '•': 'disc', '●': 'disc', '\u00b7': 'disc', '': 'none', '▪': 'square', '■': 'square', o: 'circle', '○': 'circle', '◦': 'circle' };
 function signOf({ text, level: { character }, picture }: Label): string | undefined {
   const sign = symbolText(character?.font?.symbol ?? character?.font?.latin ?? '', text);

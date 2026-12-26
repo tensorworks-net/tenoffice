@@ -1,6 +1,7 @@
 // What a presentation has besides text and shapes (MS-PPT 2.10 and 2.4.16): embedded documents, controls, links, videos
 // and sounds. They are in lists of the document; shapes and texts refer to them by number.
 import type { Media, Warning } from '../../core/document/document.ts';
+import type { ObjectFrame } from '../../core/drawing/model.ts';
 import { urlOf } from '../../core/ole/addresses.ts';
 import { ArtPictures } from '../../core/ole/art/index.ts';
 import { findRecord, records, type OleRecord } from '../../core/ole/records.ts';
@@ -17,6 +18,7 @@ export interface EmbeddedObject {
   readonly data?: string;                  // id of the media
   readonly storage?: Uint8Array;           // the compound file it is, for charts
   readonly icon?: boolean;
+  readonly follows?: ObjectFrame['follows'];
   readonly linked?: boolean;
 }
 
@@ -135,7 +137,7 @@ export function readAction(interactive: OleRecord, { links }: Objects, places: P
 
 // ---- embedded documents ----
 
-export const ICON = 4;
+export const ICON = 4, FOLLOWS = [undefined, 'scheme', 'text'] as const; // by the number (exColorFollow)
 const OLE = 'application/vnd.openxmlformats-officedocument.oleObject';
 // Programs whose files are compound files themselves, so that what is embedded is such a file.
 const DOCUMENTS: readonly (readonly [program: RegExp, type: string, extension: string])[] = [
@@ -157,6 +159,7 @@ export function readStorage(record: OleRecord | undefined, room = new Room()): U
 
 function readEmbedded(type: number, parts: readonly OleRecord[], atom: OleRecord, file: PptFile, pictures: ArtPictures, warn: (warning: Warning) => void): EmbeddedObject {
   const program = stringAt(parts, 2), label = stringAt(parts, 1);
+  const follows = FOLLOWS[findRecord(parts, T.ExOleEmbedAtom)?.data[0] ?? 0];
   let storage: Uint8Array | undefined, medium: Media | undefined;
   try {
     storage = readStorage(file.part(u32(atom, 16), T.ExOleObjStg), pictures.room);
@@ -167,7 +170,7 @@ function readEmbedded(type: number, parts: readonly OleRecord[], atom: OleRecord
   }
   return {
     ...(program && { program }), ...(label && { label }), ...(medium && { data: pictures.put(medium, 'oleObject') }), ...(storage && { storage }),
-    ...(u32(atom, 0) === ICON && { icon: true }), ...(type === T.ExOleLink && { linked: true }),
+    ...(u32(atom, 0) === ICON && { icon: true }), ...(follows && { follows }), ...(type === T.ExOleLink && { linked: true }),
   };
 }
 

@@ -7,22 +7,26 @@ import { appOf, extensionOf, sniffFile } from './core/package/kinds.ts';
 import { unlockOoxml } from './core/package/unlock.ts';
 import type { Fonts } from './core/fonts/fonts.ts';
 import type { Page } from './core/paint/scene.ts';
+import type { Hyphenate } from './core/text/hyphenation.ts';
 import type { Workbook, WorkbookFormat, WorkbookWriteOptions } from './sheets/index.ts';
 import type { Presentation, PresentationFormat } from './slides/index.ts';
 import type { WordDocument, WordFormat } from './word/index.ts';
+import type { PrintDocumentOptions } from './print.ts';
 import type { WritePdfOptions } from './write-pdf.ts';
+import type { WritePictureOptions } from './write-picture.ts';
 
 // For files from strangers: see docs/architecture.md
 export { LIMITS, setLimits, type Limits } from './core/limits.ts';
 export { safeLink } from './core/links.ts';
 export { sniff } from './core/package/sniff.ts';
 export { DocumentError };
-export type { OpenOptions, Presentation, PresentationFormat, SavedAs, WordDocument, WordFormat, Workbook, WorkbookFormat, WorkbookWriteOptions, WriteOptions, WritePdfOptions };
+export type { OpenOptions, Presentation, PresentationFormat, PrintDocumentOptions, SavedAs, WordDocument, WordFormat, Workbook, WorkbookFormat, WorkbookWriteOptions, WriteOptions, WritePdfOptions, WritePictureOptions };
 
 export type AnyDocument = WordDocument | Workbook | Presentation; // `kind` tells which
 
 export interface PagesOptions {
   readonly fonts: Fonts;
+  readonly hyphenate?: Hyphenate;          // where words may be divided, as `webFonts` knows it. Absent: nowhere
   readonly now?: Date;                     // for fields and functions that say what day it is
   readonly fileName?: string;              // for fields that say it
 }
@@ -42,7 +46,7 @@ export async function read(data: Uint8Array, options: OpenOptions = {}): Promise
     found = await sniffFile(data, name);
   }
   const app = found?.app ?? appOf(extensionOf(name));
-  if (!app) throw new DocumentError('unsupported', found ? `Files of the format ${found.format} cannot be opened` : 'This is no office document');
+  if (!app) throw new DocumentError('unsupported', found ? `This is ${found.noun ?? `a file of the format ${found.format}`}, which cannot be opened` : 'This is no office document');
   return (await APPS[app]()).read(data, options);
 }
 
@@ -62,6 +66,12 @@ export async function write(document: AnyDocument, format?: string, options?: Wr
 // The formats that a document can be written in, for somebody to choose from: `id` is what `write` wants, and the first of `extensions`
 // is for the name of the file.
 export const formatsOf = async ({ kind }: AnyDocument): Promise<readonly SavedAs[]> => (await APPS[kind]()).savedAs();
+
+// Opens the browser's dialog for printing, with each page on a sheet of its own.
+export const print = async (document: AnyDocument, options: PrintDocumentOptions): Promise<void> => (await import('./print.ts')).printDocument(document, options);
+
+// A picture of a page, or of some of the drawings in it: PNG, JPEG, WebP or SVG.
+export const picture = async (document: AnyDocument, options: WritePictureOptions): Promise<Uint8Array<ArrayBuffer>> => (await import('./write-picture.ts')).writePicture(document, options);
 
 // The pages of a document as they would be printed, or its slides: to be looked at with core/paint. They are made when they
 // are asked for. Whoever edits, or scrolls through a sheet, uses the layout of the application.

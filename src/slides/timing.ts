@@ -8,8 +8,9 @@ const GROUPS: ReadonlySet<TimeNode['type']> = new Set(['parallel', 'sequence', '
 
 // Animations can outlive the shapes that they were for, and other programs save some that are for nothing. Then they end here,
 // with all that has nothing left to do.
-export function livingTiming({ root, builds, ...rest }: Timing, shapes: Shapes): Timing | undefined {
-  const tree = root && withoutGone(root, shapes), left = builds?.filter(({ shape }) => shapes.has(shape));
+export function livingTiming(timing: Timing, shapes: Shapes): Timing | undefined {
+  const { root, builds, ...rest } = timing, tree = root && withoutGone(root, shapes), left = builds?.filter(({ shape }) => shapes.has(shape));
+  if (tree === root && left?.length === builds?.length) return timing;
   return tree || left?.length ? { ...rest, ...(tree && { root: tree }), ...(left?.length && { builds: left }) } : undefined;
 }
 

@@ -4,7 +4,7 @@ import type { DocumentProperties, Warning } from '../document/document.ts';
 import { DocumentError } from '../error.ts';
 import type { Fonts } from '../fonts/fonts.ts';
 import { type NewCanvas, offscreen } from './canvas/layer.ts';
-import type { Images } from './images.ts';
+import type { Images, LoadedImage } from './images.ts';
 import { listed, makeRegular, undescribed } from './pdf/accessible.ts';
 import { type ArchiveLevel, outputIntent } from './pdf/archive.ts';
 import { addAttachment, type Attachment } from './pdf/attachments.ts';
@@ -12,7 +12,7 @@ import { Content, type Link, lookOf, type Shared, spoken } from './pdf/content.t
 import { newCipher, type Permissions } from './pdf/encrypt.ts';
 import { name, type PdfDictionary, PdfFile, type PdfValue, raw, type Ref } from './pdf/file.ts';
 import { Forms } from './pdf/forms.ts';
-import { Pictures, type PictureSize } from './pdf/images.ts';
+import { type Decoding, Pictures, type PictureSize } from './pdf/images.ts';
 import { metadata } from './pdf/metadata.ts';
 import { lookOf as lookOfNote, noteAnnotation } from './pdf/notes.ts';
 import { addOutline, outlineOf, type OutlineEntry } from './pdf/outline.ts';
@@ -50,6 +50,21 @@ export interface PdfOptions {
 }
 
 export function toPdf(pages: Iterable<Page>, options: PdfOptions = {}): Uint8Array<ArrayBuffer> {
+  const steps = writing(pages, options);
+  let step = steps.next();
+  while (!step.done) step = steps.next(); // it does without
+  return step.value;
+}
+
+// The same with pictures that were loaded without their pixels: `decoded` gets those that it cannot do without.
+export async function toPdfDecoding(pages: Iterable<Page>, options: PdfOptions, decoded: (image: LoadedImage) => Promise<LoadedImage['source']>): Promise<Uint8Array<ArrayBuffer>> {
+  const steps = writing(pages, options);
+  let step = steps.next();
+  while (!step.done) step = steps.next(await decoded(step.value));
+  return step.value;
+}
+
+function* writing(pages: Iterable<Page>, options: PdfOptions): Decoding<Uint8Array<ArrayBuffer>> {
   const {
     images = new Map(), fonts, createCanvas = offscreen(), onWarning, range, outline, forms: hasForms, pictures, attachments = [], archive, accessible = false,
     password, permissions, view = {},
@@ -89,9 +104,14 @@ export function toPdf(pages: Iterable<Page>, options: PdfOptions = {}): Uint8Arr
     kids.push(ref);
     heights.push(height);
   }
-  if (range && !kids.length) throw new RangeError(`There are no pages ${range}`);
 
-  shared.pictures.finish(shared);
+  if (!kids.length) {                      // which readers take for a damaged file
+    onWarning?.({ message: 'There is nothing to print: the page is empty' });
+    kids.push(file.add({ Type: name('Page'), Parent: root, MediaBox: [0, 0, ...PAPER], Resources: {} }));
+    heights.push(PAPER[1]);
+  }
+
+  yield* shared.pictures.finish(shared);
   shared.fonts.finish();
   file.add({ Type: name('Pages'), Kids: kids, Count: kids.length }, root);
 
@@ -130,6 +150,7 @@ export function toPdf(pages: Iterable<Page>, options: PdfOptions = {}): Uint8Arr
 }
 
 const UPRIGHT = [1, 0, 0, -1, 0, 0] as const; // pages count from the top
+const PAPER = [595.28, 841.89] as const;   // A4
 
 // Names are looked up by halving, in the order of their bytes: what is not ASCII is written with a mark in front.
 const byBytes = ([a]: readonly [string, unknown], [b]: readonly [string, unknown]): number => {

@@ -161,6 +161,12 @@ export function offsetPolyline({ points, closed }: Polyline, by: number): PathDa
   return closed ? [...out, ['Z']] : out;
 }
 
+// Outlines moved outward: whichever way the first of them goes round, its left or right is that for the holes in it too.
+export function outset(path: PathData, by: number): PathData {
+  const lines = flatten(path, 0.05), side = areaOf(lines[0]?.points ?? []) < 0 ? by : -by;
+  return lines.flatMap((line) => offsetPolyline(line, side));
+}
+
 // ---- where a point is ----
 
 // Whether a point is inside, by the nonzero rule unless another is asked for. Open subpaths count as closed.

@@ -19,7 +19,7 @@ export { PIECES, type Pieces, type PiecesBy } from './pieces.ts';
 export { lengthOf, type Trigger } from './timing.ts';
 export { isSlideSelection, onSlides, ownerOf, selectSlides, sheetAt, slidesIn, TEXT, textOfAll, textsOf, textsOfCells, textsOfDrawings, type SlideSelection, type SlideText } from './context.ts';
 export {
-  addLayout, backgroundFrom, duplicateLayout, duplicateMaster, insertPlaceholder, mastersOf, moveLayout, removeLayout, removeMaster, renameLayout, renameMaster, setBackground, setHeaderFooterDefaults, setPlaceholders,
+  addLayout, backgroundFrom, duplicateLayout, duplicateMaster, insertPlaceholder, mastersOf, moveLayout, removeLayout, removeMaster, renameLayout, renameMaster, setBackground, setBackgroundStyle, setHeaderFooterDefaults, setPlaceholders,
   setTheme, usesOf, type ThemeChange,
 } from './design.ts';
 export { duplicateDrawings, insertDrawing, insertMedia, insertPictureOn, released, removeDrawings } from './drawings.ts';

@@ -3,7 +3,7 @@
 // on those it builds on, never on what others did meanwhile, which not everybody has at the same time.
 import { entryOf } from '../entries.ts';
 import { isRichText, type Block, type Embed, type Inline, type Paragraph } from '../text/text.ts';
-import { birthOf, isObjectId, isPlainObject, opLength, type Change, type ChangeOp, type ObjectId, type Version } from './change.ts';
+import { birthOf, isObjectId, isPlainObject, opLength, type CarryOp, type Change, type ChangeOp, type ObjectId, type Version } from './change.ts';
 import type { History } from './history.ts';
 import { BASE, type Id, type IdRange } from './sequence.ts';
 import type { CellsOp, ItemRun, Order } from './state.ts';
@@ -99,6 +99,7 @@ const INSERTION: Shape = [
 const isPairs: Test = (value) => isSome(isId)(value) && (value as readonly unknown[]).length % 2 === 0;
 const isChangeRange: Test = (value) => Array.isArray(value) && value.length === 3 && [value[0], value[1], value[2]].every(isCount);
 const isCellChange: Test = (value) => Array.isArray(value) && value.length === 3 && isId(value[0]) && isId(value[1]) && isRecord(value[2]);
+const isCarried: Test = (value) => Array.isArray(value) && value.length === 4 && isEach(value, isRange) && value[0][2] === value[2][2] && value[1][2] === value[3][2];
 const isName: Test = (value) => isObjectId(value) && (value.length < DEEPEST || value.split(/[/#]/).length < DEEPEST);
 const OBJECT = ['object', isName] as const, GAP = [OBJECT, ['after', isIdOrEnd], ['before', isIdOrEnd]] as const;
 // What an operation has besides, by the property that only this kind has.
@@ -110,6 +111,7 @@ const SHAPES: readonly (readonly [own: string, test: Test, others: Shape])[] = [
   ['delete', isSome(isRange), [OBJECT]],
   ['format', isPairs, [OBJECT, ['props', isMaybe(isLook)], ['paragraph', isMaybe(isLook)]]],
   ['cells', isSome(isCellChange), [OBJECT]],
+  ['carry', isSome(isCarried), [OBJECT]],
   ['key', isString, [OBJECT, ['set', (value) => isData(value)]]],
   ['undo', isSome(isChangeRange), [['off', (value) => typeof value === 'boolean']]],
 ];
@@ -177,7 +179,7 @@ export interface Past {
   kindOf(object: ObjectId): Kind | undefined;                          // undefined if nobody has ever brought it in
   isInText(object: ObjectId): boolean;                                 // it stands there among the letters
   order(object: ObjectId): Order;
-  misfitCells(op: CellsOp): string | undefined;
+  misfitCells(op: CellsOp | CarryOp): string | undefined;
   placeOf(object: ObjectId): Place;
   fits(place: Place, value: unknown): boolean;                         // what the application says to it
   mayUndo(who: number, whose: number): boolean;                        // and to that
@@ -185,7 +187,7 @@ export interface Past {
 
 const GOES_INTO: readonly (readonly [own: string, kinds: readonly Kind[]])[] = [
   ['write', ['text']], ['insert', ['list', 'nothing']], ['add', ['rows']], ['move', ['list']], ['delete', ['text', 'list', 'rows']],
-  ['format', ['text', 'rows']], ['cells', ['grid']], ['key', ['object', 'text']],
+  ['format', ['text', 'rows']], ['cells', ['grid']], ['carry', ['grid']], ['key', ['object', 'text']],
 ];
 
 // Whether a change that is not malformed says what its maker could say, knowing what they did. Everything it builds on is
@@ -235,6 +237,11 @@ export function misfitOp(op: ChangeOp, first: number, change: Change, past: Past
   if ('cells' in op) {
     if (op.cells.some(([row, column]) => !knows(row) || !knows(column))) return 'It is about cells that whoever made it could not know of';
     return op.cells.some(([row, column]) => isYetToCome(row) || isYetToCome(column)) ? undefined : past.misfitCells(op);
+  }
+  if ('carry' in op) {
+    const lasts = op.carry.flatMap((ranges) => ranges.map(([other, counter, length]): Id => [other, counter + length - 1]));
+    if (!lasts.every(knows)) return 'It is about cells that whoever made it could not know of';
+    return lasts.some(isYetToCome) ? undefined : past.misfitCells(op);
   }
   const { sequence, elements } = past.order(op.object);
   // Some of a range, or all, may be what the change brings in itself.

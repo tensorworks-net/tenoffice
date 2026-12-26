@@ -421,6 +421,12 @@ test('links are underlined, whatever their text and its styles say', () => {
   expect([underline(), underline('none'), underline('double')].map((inline) => 'style' in inline && inline.style.underline)).toEqual([{ style: 'single' }, { style: 'single' }, { style: 'double' }]);
 });
 
+test('text whose link does nothing looks like any other', () => {
+  const [inline] = shapeParagraphs(richText([paragraph([run('x', { color: { rgb: '00FF00' }, link: { action: 'ppaction://noaction' } })])]), { styles: [] }, environment)[0]!.paragraph.inlines;
+  expect(inline).toMatchObject({ style: { fill: solid([0, 255, 0, 1]) } });
+  expect(inline).not.toHaveProperty('style.underline');
+});
+
 test('links have their own color, or that of the text', () => {
   const link = (color?: 'text') => shapeParagraphs(richText([paragraph([run('x', { color: { rgb: 'FF0000' }, link: { url: 'https://example.com', ...(color && { color }) } })])]), { styles: [] }, environment)[0]!.paragraph.inlines[0]!;
   expect([link(), link('text')].map((inline) => 'style' in inline && inline.style.fill)).toEqual([solid(resolveColor({ theme: 'hlink' }, environment.colors)), solid([255, 0, 0, 1])]);
@@ -573,4 +579,12 @@ test('those who have it read to them hear paragraphs, titles, rows and cells, an
   const box = shape({ fill: { type: 'solid', color: { rgb: 'FF0000' } } });
   expect(heard(group([box, box]))).toEqual(['Figure A house']);
   expect(heard(group([shape({ text }), box]))).toEqual(['P', 'P']);
+});
+
+test('the line around a picture is outside of it, that of a shape on its edge', () => { // PowerPoint's thumbnail of 115982.pptx shows nothing of one that is 18 points wide
+  const look = { frame: { x: 0, y: 0, width: 60, height: 40 }, line: { width: 10, fill: { type: 'solid', color: { rgb: '000000' } } } } as const;
+  const all = (items: Scene): Item[] => items.flatMap((item) => (item.type === 'group' ? all(item.items) : item));
+  const lineOf = (drawing: Drawing) => paths(all(paintDrawing(drawing, environment))).filter(({ stroke }) => stroke).map(({ path }) => pathBounds(path));
+  expect(lineOf({ type: 'picture', id: '1', image: { type: 'image', media: 'a' }, ...look })).toEqual([{ x: -5, y: -5, width: 70, height: 50 }]);
+  expect(lineOf({ type: 'shape', id: '1', ...look })).toEqual([{ x: 0, y: 0, width: 60, height: 40 }]);
 });

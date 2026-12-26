@@ -18,12 +18,13 @@ export function pageRange(text: string): PageRange {
   return { has: (page) => parts.some(([first, last]) => page >= first && page <= last), last: Math.max(...parts.map(([, last]) => last)) };
 }
 
-// Those of the pages. Any after the last one that is wanted are not even made.
+// Those of the pages. Any after the last one that is wanted are not even made. That there is none is an error, for nobody wants that.
 export function* pagesInRange<T>(pages: Iterable<T>, text = ''): Generator<T> {
   const range = pageRange(text);
-  let number = 0;
+  let number = 0, found = !text;
   for (const page of pages) {
-    if (range.has(++number)) yield page;
-    if (number >= range.last) return;
+    if (range.has(++number)) { found = true; yield page; }
+    if (number >= range.last) break;
   }
+  if (!found) throw new RangeError(`There are no pages ${text}`);
 }

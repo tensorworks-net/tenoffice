@@ -39,12 +39,12 @@ function choose(at: At, selector: Matrix, branches: readonly (Lazy | undefined)[
     return typeof index === 'number' ? options[index] ?? (index < options.length ? 0 : VALUE) : index;
   });
 }
-const given = (branch: Lazy): Result => branch() ?? 0;
+const given = (branch: Lazy): Result => branch() ?? null; // left out, it is like an empty cell: IF(TRUE,,1)&"a" is "a"
 
 const instead = (replace: (value: Value) => boolean) => fnAt([values, lazy], (at, value, other) => {
   if (!(value instanceof Matrix)) return replace(value) ? given(other) : value;
   if (!value.values.some(replace) && (value.isFull || !replace(value.rest))) return value;
-  return zip([value, asMatrix(given(other), at)], ([one, two]) => (replace(one!) ? two! : one!));
+  return zip([value, asMatrix(given(other) ?? 0, at)], ([one, two]) => (replace(one!) ? two! : one!));
 });
 
 export const functions: Functions = {

@@ -17,10 +17,9 @@ import { isCfb } from '../../src/core/package/cfb.ts';
 import { Package } from '../../src/core/package/opc.ts';
 import { isZip } from '../../src/core/package/zip.ts';
 import { likeness } from '../compare/pictures.ts';
-import { toDisplayable } from '../../src/core/image/displayable.ts';
 import { canvas } from '../environment.ts';
 import { changeOf, writtenLater } from './changed.ts';
-import { filesOf, firstPage, isPlain, painted, root, thumbnailOf, withoutFrame } from './pairs.ts';
+import { filesOf, firstPage, isPlain, officePicture, root, thumbnailOf } from './pairs.ts';
 
 const { values, positionals: names } = parseArgs({ allowPositionals: true, options: {
   app: { type: 'string', default: 'slides' }, every: { type: 'string', default: '1' }, from: { type: 'string', default: '0' }, minutes: { type: 'string', default: '15' }, width: { type: 'string', default: '300' }, worst: { type: 'string', default: '48' }, changed: { type: 'boolean' }, out: { type: 'string', default: '../tmp/thumbnails.jpg' },
@@ -42,16 +41,14 @@ async function pairOf(name: string): Promise<Pair | undefined> {
   seen.add(hash);
   const thumbnail = thumbnailOf(data), first = thumbnail && await firstPage(data, name, SHARP * width);
   if (!first) return undefined;
-  const { ours, document, page, fonts } = first, shown = await toDisplayable(thumbnail, fonts), metafile = shown && 'scene' in shown ? withoutFrame(shown) : undefined;
+  const { ours, document, page, fonts } = first, { picture: office, scene: metafile } = await officePicture(thumbnail, ours, fonts, values.app);
   const height = Math.round(ours.height / SHARP), { canvas: picture, context } = canvas(2 * width + GAP, height + LABEL);
   const put = (image: unknown, x: number) => {
     context.drawImage(image as Parameters<typeof context.drawImage>[0], x, LABEL, width, height);
     return context.getImageData(x, LABEL, width, height);
   };
-  const size = { width: ours.width, height: ours.height }, scene = [{ type: 'image', image: 'thumbnail', bounds: { x: 0, y: 0, ...size } }] as const;
-  const office = metafile ? await painted(metafile, metafile.media, ours.width, fonts) : await painted({ ...size, scene }, { thumbnail }, ours.width, fonts);
   const [here, theirs] = [put(ours, 0), put(office, width + GAP)], isBlank = isPlain(theirs) && !isPlain(here);
-  const change = changeOf({ name: basename(name).replace(/\.\w+$/, ''), document, page, isBlank, ...(isZip(data) && { source: Package.read(data), later: writtenLater(data) }), ...(metafile && { picture: metafile.scene }) });
+  const change = changeOf({ name: basename(name).replace(/\.\w+$/, ''), document, page, isBlank, ...(isZip(data) && { source: Package.read(data), later: writtenLater(data) }), ...(metafile && { picture: metafile }) });
   const like = likeness(here, theirs);
   context.fillStyle = 'black';
   context.font = '11px sans-serif';

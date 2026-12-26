@@ -1,7 +1,7 @@
 // The texts on a page and where each is: columns of the body, cells, headers, notes, frames, text in shapes. With them
 // go paths, which say where in the document a text is. Everything that finds its way between points on a page and
 // positions in the document (positions.ts, hits.ts) starts from these.
-import type { Path } from '../../core/document/op.ts';
+import { samePath, type Path } from '../../core/document/op.ts';
 import { frameInParent, frameMatrix } from '../../core/drawing/geometry/transform.ts';
 import type { Drawing, Frame } from '../../core/drawing/model.ts';
 import { IDENTITY, multiply, translation, type Matrix, type Rect } from '../../core/paint/scene.ts';
@@ -11,11 +11,11 @@ import type { Context } from './context.ts';
 import { drawingInLine } from './objects.ts';
 import { framed, shapeText, type Size } from './shapes.ts';
 import { cellMatrix } from './tables.ts';
-import type { FloatFragment, LaidPage, StoryFragment, TableFragment } from './types.ts';
+import { START, type FloatFragment, type LaidPage, type ParagraphFragment, type StoryFragment, type TableFragment } from './types.ts';
 import { inBlock } from './within.ts';
 
 export interface TextArea {
-  readonly kind: 'body' | 'header' | 'footer' | 'note' | 'cell' | 'frame' | 'shape';
+  readonly kind: 'body' | 'header' | 'footer' | 'note' | 'cell' | 'frame' | 'shape' | 'chart';
   readonly path: Path;                     // of the text. Boxes that are linked share that of the first,
   readonly part?: number;                  // and this is which of them it is
   readonly fragment: StoryFragment;        // the part of it that is here
@@ -97,6 +97,34 @@ export function shapeArea(context: Context, page: LaidPage, { drawing, path, fra
     kind: 'shape', path: [...(boxes[0]?.path ?? path), 'text'], ...(boxes.length && { part }), fragment: content, parent: area,
     matrix: multiply(matrix, translation(content.x, content.y)),
     box: { x: -content.x, y: -content.y, width: turned ? room.height : room.width, height: turned ? room.width : room.height },
+  };
+}
+
+// All places of a text on a page. The titles and labels of a chart are not among `areasOf`, for no click leads into them before they are
+// selected: only who has such a path already asks for one.
+export function* areasWith(context: Context, page: LaidPage, path: Path): Generator<TextArea> {
+  const at = path.lastIndexOf('chart'), own = path.slice(0, at);
+  for (const area of areasOf(context, page)) {
+    if (at < 0) { if (samePath(area.path, path)) yield area; continue; }
+    if (area.path.length >= at || !area.path.every((key, i) => key === path[i])) continue;
+    for (const place of drawingsOf(context, page, area)) {
+      const found = samePath(place.path, own) ? chartArea(context, place, path) : undefined;
+      if (found) yield found;
+    }
+  }
+}
+
+function chartArea({ environment, source }: Context, { drawing, frame: { width, height }, matrix, area }: DrawingArea, path: Path): TextArea | undefined {
+  const chart = drawing.type === 'chart' || drawing.type === 'object' ? drawing.chart : undefined, scene = chart && environment.chart?.(chart, width, height, environment);
+  const { text, block, matrix: inside } = (scene && environment.chartText?.(chart, path.slice(path.lastIndexOf('chart') + 1), scene)) ?? {};
+  if (!text || !block || !inside) return undefined;
+  const story = source.story(text), blocks = block.parts.flatMap(({ index, layout, lines, x, y }): ParagraphFragment | [] => {
+    const format = story.format(index), first = layout.lines.indexOf(lines[0]!), { top, height } = lines.at(-1)!;
+    return format.kind === 'paragraph' ? { type: 'paragraph', format, layout, first, last: first + lines.length, textTop: lines[0]!.top, x, y, width: block.width, height: top + height } : [];
+  });
+  return {
+    kind: 'chart', path, parent: area, matrix: multiply(matrix, block.transform ? multiply(inside, block.transform) : inside), box: { x: 0, y: 0, width: block.width, height: block.height },
+    fragment: { text, from: START, blocks, floats: [], x: 0, y: 0, width: block.width, height: block.height },
   };
 }
 

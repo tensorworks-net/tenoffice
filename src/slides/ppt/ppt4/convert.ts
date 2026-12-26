@@ -134,7 +134,10 @@ function sheetOf(sheet: Part, deck: Deck, kind: Kind): OldRecord[] {
 
 // In the first four bytes of a shape, by version: where the bits begin that say something, and how many there are. PowerPoint 3
 // has a half byte for each; which one is for shadows is not known.
-const BITS = { 4: { type: [0, 3], fill: [3, 3], dash: [6, 4], shadow: [10, 2] }, 3: { type: [0, 4], fill: [4, 4], dash: [8, 4], shadow: [0, 0] } } as const;
+type Bits = readonly [first: number, count: number];
+const BITS: Readonly<Record<3 | 4, Readonly<Record<'type' | 'fill' | 'dash' | 'shadow', Bits>>>> = {
+  4: { type: [0, 3], fill: [3, 3], dash: [6, 4], shadow: [10, 2] }, 3: { type: [0, 4], fill: [4, 4], dash: [8, 4], shadow: [0, 0] },
+};
 const SHAPE = 32, EXTRA = 26, TYPE = { line: 0, shape: 1, freeform: 2, arc: 3, group: 4 } as const, RECTANGLE = -3;
 const FILL = { none: 0, solid: 1, behind: 2, pattern: 3, shade: 4 } as const, FILLED = 1, DEEPEST = 30;
 // The same by their numbers in PowerPoint 95. Dashes begin with two kinds of dots; shades with horizontal bands, as the
@@ -176,7 +179,8 @@ function shapesOf(sheet: Part, shapes: Part, deck: Deck, kind: Kind): OldRecord[
     const looks = record(O.Look, look({
       ...(dash && { line: { dash: DASHES[dash] ?? 0, style: Math.max(0, style - 1), color: colorOf(deck, stroke) } }), fill: FILLS[fill] ?? 0, color: colorOf(deck, fore), other: colorOf(deck, back),
       // In seven steps to white, or to black if it is below zero, which is the other way round later.
-      ...(isShade ? { first: SHADES[pattern >> 4] ?? pattern >> 4, second: pattern & 15, shade: Math.max(-STEPS, Math.min(STEPS, -(extra?.i16(10) ?? 0))) } : { first: pattern }),
+      // The numbers of patterns are one higher than later: LibreOffice shows bricks for 21.
+      ...(isShade ? { first: SHADES[pattern >> 4] ?? pattern >> 4, second: pattern & 15, shade: Math.max(-STEPS, Math.min(STEPS, -(extra?.i16(10) ?? 0))) } : { first: fill === FILL.pattern ? pattern - 1 : pattern }),
       ...(shadow && { shadow: { kind: shadow, color: colorOf(deck, shade), x, y } }), angle: turns * QUARTER,
     }));
     let text: OldRecord | undefined;

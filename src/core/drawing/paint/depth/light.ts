@@ -23,7 +23,10 @@ const RIGS: Readonly<Record<string, Rig>> = {
   threePt: { ambient: 0, lights: [[[-0.32, -0.76, 0.56], 0.97], [[0.23, 0.66, 0.72], 0.71, 0.34], [[-0.27, 0.52, -0.81], 1.17]] },
   twoPt: { ambient: 0.21, lights: [[[-0.43, 0.58, 0.69], 0.89], [[0.15, -0.96, 0.24], 0.68]] },
   harsh: { ambient: 0.44, lights: [[[-0.86, -0.33, 0.38], 1.01], [[-0.5, 0.81, -0.3], 0.52]] },
-  contrasting: { ambient: 0.7, lights: [[[-0.98, 0, 0.2], 0.5], [[0.98, 0, 0.2], 0.5]] }, // after a single picture, of a box
+  // After a few pictures each: a face in the first keeps its color in metal as in warm matte, and in the last is lighter than that.
+  contrasting: { ambient: 0.36, lights: [[[-0.945, 0, 0.327], 0.985], [[0.945, 0, 0.327], 0.985]] },
+  balanced: { ambient: 0, lights: [[[-0.32, -0.76, 0.56], 0.88], [[0.23, 0.66, 0.72], 0.65, 0.34], [[-0.27, 0.52, -0.81], 1.06]] },
+  glow: { ambient: 0.5, lights: [[[0, -0.5, 0.866], 0.6]] },
   flat: { ambient: 1, lights: [] },
   // Those of old files, whose names have a number after them. With their material a face is as bright as its color is, or
   // nearly. After the previews that old versions of PowerPoint left in their files; "normal" has not been seen.

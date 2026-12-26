@@ -9,7 +9,7 @@ import { invertMatrix, multiply, transformPoint, translation, type Matrix, type 
 import { caretAt, endOf, lineAt, offsetAt, selectionRects as rectsOf, type Line, type ParagraphLayout } from '../../core/text/layout.ts';
 import { blockStarts, locate } from '../../core/text/text.ts';
 import type { Note } from '../model.ts';
-import { areasOf, cellsOf, rootsOf, tablesOf, type TextArea } from './areas.ts';
+import { areasOf, areasWith, cellsOf, rootsOf, tablesOf, type TextArea } from './areas.ts';
 import type { WordLayout } from './layout.ts';
 import type { LinkedBox } from './linked.ts';
 import type { LaidPage, ParagraphFragment, StoryFragment } from './types.ts';
@@ -47,6 +47,12 @@ export function positionAt(layout: WordLayout, page: number, x: number, y: numbe
   const hit = all.findLast((area) => distance(area, x, y) === 0);
   const roots = all.filter((area) => !area.parent && (part || area.kind === 'body'));
   const area = hit ?? nearest(roots, x, y);
+  return area && positionIn(layout, area, ...toArea(area, x, y));
+}
+
+// The nearest one in a text that somebody writes in already: that of a title in a chart, say, which `positionAt` does not lead to.
+export function positionWithin(layout: WordLayout, path: Path, page: number, x: number, y: number): PlacedPosition | undefined {
+  const laid = layout.pageAt(page), area = laid && nearest([...areasWith(layout.context, laid, path)], x, y);
   return area && positionIn(layout, area, ...toArea(area, x, y));
 }
 
@@ -125,8 +131,7 @@ const topOf = (paragraph: ParagraphFragment): number => paragraph.y + paragraph.
 // `page`: which one to look at first, for a header is on many.
 function find(layout: WordLayout, { path, offset }: TextPosition, side: -1 | 1, preferred?: number, pages: Iterable<LaidPage> = pagesWith(layout, path, offset, preferred)): Found | undefined {
   for (const page of pages) {
-    for (const area of areasOf(layout.context, page)) {
-      if (!samePath(area.path, path)) continue;
+    for (const area of areasWith(layout.context, page, path)) {
       const paragraph = paragraphAt(area, offset, side);
       if (paragraph) return { page, area, ...paragraph };
     }
@@ -198,8 +203,7 @@ export function selectionRects(layout: WordLayout, path: Path, from: number, to:
   pages: Iterable<LaidPage> = pagesBetween(layout, path, from, to)): PlacedRects[] {
   const found: PlacedRects[] = [];
   for (const page of pages) {
-    for (const { path: own, fragment, matrix } of areasOf(layout.context, page)) {
-      if (!samePath(own, path)) continue;
+    for (const { fragment, matrix } of areasWith(layout.context, page, path)) {
       const starts = blockStarts(fragment.text), rects: Rect[] = [];
       for (const [i, block] of fragment.blocks.entries()) {
         const start = starts[fragment.from.block + i]!;
@@ -243,8 +247,7 @@ export function lineEdges(layout: WordLayout, position: TextPosition, side: -1 |
 export function lineStarts(layout: WordLayout, path: Path, from: number, to: number): number[] {
   const found = new Set<number>();         // a header is on many pages
   for (const page of pagesBetween(layout, path, from, to)) {
-    for (const { path: own, fragment: { text, from: { block }, blocks } } of areasOf(layout.context, page)) {
-      if (!samePath(own, path)) continue;
+    for (const { fragment: { text, from: { block }, blocks } } of areasWith(layout.context, page, path)) {
       const starts = blockStarts(text);
       for (const [i, paragraph] of blocks.entries()) {
         const start = starts[block + i]!;
@@ -308,7 +311,7 @@ function beyond(layout: WordLayout, { area, page }: AreaOnPage, direction: -1 | 
 // Everywhere a text is.
 function* placesOf(layout: WordLayout, path: Path): Generator<AreaOnPage> {
   for (const page of pagesWith(layout, path, 0)) {
-    for (const area of areasOf(layout.context, page)) if (samePath(area.path, path)) yield { area, page };
+    for (const area of areasWith(layout.context, page, path)) yield { area, page };
   }
 }
 

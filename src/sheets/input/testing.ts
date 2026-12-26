@@ -76,6 +76,7 @@ export function sit(sheets: SheetProps | readonly SheetProps[] = {}, at = 'A1', 
       tell(places.at(-1)!, 'up');
     },
     middle,
+    over: ([clientX, clientY]: readonly [number, number]) => commands.over(editor.document, editor.selection, { clientX, clientY } as MouseEvent), // with no button held
     grabs: ([clientX, clientY]: readonly [number, number]) => commands.grabs(editor.document, editor.selection, { clientX, clientY } as MouseEvent), // by a finger
     pinch(from: readonly (readonly [number, number])[], to: readonly (readonly [number, number])[]): boolean {
       const pair = (places: typeof from) => places.map(([clientX, clientY]) => ({ clientX, clientY })) as unknown as readonly [MouseEvent, MouseEvent];

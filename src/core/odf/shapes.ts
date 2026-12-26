@@ -13,7 +13,7 @@ import type { OdfInput, ShapeText } from './context.ts';
 import { shownAs } from './controls.ts';
 import { readEnhanced } from './enhanced.ts';
 import { readExtrusion } from './extrusion.ts';
-import { pictureSize } from './fills.ts';
+import { pictureSize, readGround } from './fills.ts';
 import { parseTransform, readFrame, transformed, unionOf } from './frames.ts';
 import { readFormulaBox } from './formulas.ts';
 import { CORNER_ROOM, fillOf, frameGraphicOf, graphicOf, isTextFrame, lineOf, pastCorners, readEffects, withInsets, withoutUsual, type Graphic } from './look.ts';
@@ -290,12 +290,12 @@ function readFrameContent(element: XmlElement, input: OdfInput): Drawing | undef
 // Frames in text have borders, padding and a background where shapes have an outline and a fill.
 function frameLook(graphic: Graphic, input: OdfInput, inText: boolean, frame: Frame): Pick<Shape, 'fill' | 'line' | 'effects'> {
   const { attributes } = graphic, sides = Object.values(readBorders(attributes)), border = sides.find(({ style }) => style !== 'none');
-  const drawn = lineOf(graphic, input) ?? NONE_LINE, background = attributes['fo:background-color'], behind = color(background);
+  const drawn = lineOf(graphic, input) ?? NONE_LINE, background = attributes['fo:background-color'], behind = color(background), { image } = graphic;
   const line = inText || (sides.length && (attributes['draw:stroke'] === undefined || border))
     ? border ? toLine(border) : NONE_LINE
     : drawn;
   const clear = percent(attributes['style:background-transparency']) ?? 0;
-  const fill = attributes['draw:fill'] !== undefined ? fillOf(graphic, input, undefined, frame) : behind && clear < 1 ? { type: 'solid', color: withOpacity(behind, round(1 - clear, 4)) } as const : NONE;
+  const fill = attributes['draw:fill'] !== undefined ? fillOf(graphic, input, undefined, frame) : image ? readGround({ attributes, children: [image] }, input, frame) ?? NONE : behind && clear < 1 ? { type: 'solid', color: withOpacity(behind, round(1 - clear, 4)) } as const : NONE;
   return defined<Pick<Shape, 'fill' | 'line' | 'effects'>>({ fill, line, effects: readEffects(graphic) });
 }
 const NONE_LINE = { fill: NONE } as const, NO_LOOK = { fill: NONE, line: NONE_LINE } as const;

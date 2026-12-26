@@ -37,10 +37,10 @@ function pictureElements(change: ImageFilter): Element[] {
 
 export interface EffectFilters {
   readonly filter?: Element;               // for the group itself
-  readonly copies: readonly Copy[];        // more drawings of the group, behind it
+  readonly copies: readonly Copy[];        // more drawings of the group, behind it: what goes through a filter is pixels when it is printed
 }
 interface Copy {
-  readonly transform: Matrix;
+  readonly transform?: Matrix;
   readonly look?: Element;                 // the filter on the copy itself
   readonly fade?: { readonly bounds: Rect; readonly paint: Exclude<GradientPaint, { type: 'box' }> }; // what of it can be seen
   readonly blur?: Element;                 // the filter on it once it is in place
@@ -51,7 +51,7 @@ const INSIDE: readonly Effect['type'][] = ['innerShadow', 'softEdge']; // these 
 // `content` is what the group covers.
 export function effectFilters(effects: readonly Effect[], content: Rect): EffectFilters {
   const copies = effects.flatMap((effect) => copyFor(effect, content));
-  const [inner, behind]: [Element[], Element[]] = [[], []];
+  const inner: Element[] = [];
   let result = 'SourceGraphic';            // what the effects so far have made of the group
   const next = (...elements: Element[]) => {
     result = `content${inner.length + 1}`;
@@ -67,23 +67,8 @@ export function effectFilters(effects: readonly Effect[], content: Rect): Effect
     }
   }
   for (const effect of effects) if (effect.type === 'blur') next(element('feGaussianBlur', { in: result, stdDeviation: effect.radius / 2 }));
-  const names: string[] = [];
-  for (const effect of effects) {
-    const name = `behind${names.length + 1}`;
-    let shadow: Element[];
-    if (effect.type === 'glow') {
-      shadow = silhouette(spread(result, effect.radius / 2), effect.color, undefined, effect.radius / 4);
-    } else if (effect.type === 'shadow' && !effect.transform) {
-      shadow = silhouette([element('feOffset', { in: result, dx: effect.dx, dy: effect.dy })], effect.color, undefined, effect.blur / 2);
-    } else continue;
-    names.push(name);
-    const last = shadow.pop()!;
-    behind.push(...shadow, element(last.name, { ...last.attributes, result: name }));
-  }
-  if (names.length) behind.push(element('feMerge', {}, [...names, result].map((name) => element('feMergeNode', { in: name }))));
-  const all = [...inner, ...behind];
   const region = effects.reduce((all, effect) => union(all, INSIDE.includes(effect.type) ? effectSource(effect, content) : effectBounds(effect, content)), content);
-  return { copies, filter: all.length ? filter(region, all) : undefined };
+  return { copies, filter: inner.length ? filter(region, inner) : undefined };
 }
 
 // Grows a shape on all sides alike, for which feMorphology would grow it into a square: a blur has faded to 0.159 one
@@ -104,6 +89,11 @@ const silhouette = (shape: readonly Element[], tint: Rgba, offset: { dx: number;
 ];
 
 function copyFor(effect: Effect, content: Rect): Copy[] {
+  const region = union(content, effectBounds(effect, content)); // beyond it a filter does not see anything either
+  if (effect.type === 'glow') return [{ look: filter(region, silhouette(spread(undefined, effect.radius / 2), effect.color, undefined, effect.radius / 4)) }];
+  if (effect.type === 'shadow' && !effect.transform) {
+    return [{ look: filter(region, silhouette([element('feOffset', { dx: effect.dx, dy: effect.dy })], effect.color, undefined, effect.blur / 2)) }];
+  }
   if (effect.type === 'shadow' && effect.transform) {
     const transform = multiply(translation(effect.dx, effect.dy), effect.transform);
     const look = filter(inflate(content, 1), [element('feFlood', color('flood-color', effect.color, 'flood-opacity')), element('feComposite', { operator: 'in', in2: 'SourceAlpha' })]);

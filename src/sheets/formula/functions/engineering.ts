@@ -46,18 +46,18 @@ const shift = (left: boolean) => fn([number, integer], (value, count) => {
 
 interface Complex { readonly re: number; readonly im: number; readonly unit?: 'i' | 'j' }
 
-const COMPLEX = /^([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?)?(?:([+-](?:(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?)?)([ij]))?$/i;
+// Excel reads the numbers in it as it does others, with spaces behind their signs and with thousands: "1 - 1,000 i". A sign
+// of its own has to be next to the i.
+const NUMBER = String.raw`(?:\d+(?:\.\d*)?|\d{1,3}(?:,\d{3})+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?`;
+const COMPLEX = new RegExp(String.raw`^(?:([+-]?\s*${NUMBER})\s*(?=[+-]|$))?(?:([+-]?(?:\s*${NUMBER}\s*)?)([ij]))?$`);
+const partOf = (text: string): number => Number(/\d/.test(text) ? text.replace(/[\s,]/g, '') : `${text}1`);
 function readComplex(value: Value): Complex | CellError {
   if (typeof value === 'number') return { re: value, im: 0 };
   if (value === null) return { re: 0, im: 0 };
   if (typeof value !== 'string') return isError(value) ? value : VALUE;
-  // '3i' could be read as 3 and a missing part.
-  const alone = value.match(/^([+-]?(?:\d+(?:\.\d*)?|\.\d+)?(?:e[+-]?\d+)?)([ij])$/);
-  const [, re, im, unit] = alone ? ['', undefined, alone[1], alone[2]] : value.match(COMPLEX) ?? [];
-  if (re === undefined && unit === undefined) return NUM;
-  if (re !== undefined && im !== undefined && !/^[+-]/.test(im)) return NUM;
-  const size = im === undefined ? 0 : im === '' || im === '+' ? 1 : im === '-' ? -1 : Number(im);
-  return { re: Number(re ?? 0), im: size, ...(unit && { unit: unit as 'i' | 'j' }) };
+  const [, re, im, unit] = value.trim().match(COMPLEX) ?? [];
+  if (re === undefined && im === undefined) return NUM;
+  return { re: partOf(re ?? '0'), im: partOf(im ?? '0'), ...(unit && { unit: unit as 'i' | 'j' }) };
 }
 function writeComplex({ re, im, unit = 'i' }: Complex): string | CellError {
   if (!Number.isFinite(re) || !Number.isFinite(im)) return NUM;

@@ -15,13 +15,16 @@ Written is ODF 1.3 with LibreOffice's extensions in their own namespaces, for th
   where that is known: values of old kinds (`fo_:` names, inches without units, `style:enable-numbering`), defaults that depend on the program
 - [x] Files with a password: AES-256 with Argon2id or PBKDF2, the older AES and Blowfish kinds, and LibreOffice's encrypted package in a package. Saved with one as well
 - [-] Flat files have no passwords, by the standard
-- [-] Digital signatures: any change breaks them, so they are left out
+- [-] Digital signatures: any change breaks them, so they are left out, and that is said when it is saved
 - [x] Properties: title, subject, keywords, description, people, dates, statistics, template, custom ones of every kind (`core/document/odf-properties.ts`)
 - [x] Settings of the application are kept; those that change the layout are known and count (see below). The state of the window and of the printer goes
 - [x] Form controls (`office:forms`, §13) are shown as what they look like (`core/odf/controls.ts`): fields with what is in them, lists, buttons, check boxes, options, labels. Formats that do
   not know them get that shape
-- [~] They cannot be filled in here; a list shows what is chosen, a grid its box, a picture button no picture
-- [x] Macros, forms, toolbars, event listeners of the document and RDF metadata are kept as they are. Thumbnails and the layout cache are left out, as they would be out of date
+- [~] They cannot be filled in here; a list shows what is chosen, a grid its box
+- [x] Macros, dialogs, forms, toolbars, event listeners of the document and of shapes, and documents in documents (also those in them) are kept as they are
+- [x] What a package loses when it is saved, looked at in files of all three kinds: thumbnails, previews of tables, the layout cache and LibreOffice's pictures of charts
+  and formulas, which would be out of date; empty entries of `Configurations2`; `manifest.rdf` where it only names the parts; pictures that nothing names or only a fill that nothing has
+- [~] RDF metadata: `manifest.rdf` and the files that it names are kept; the marks around text that they speak of (`text:meta`) are left out, and that is said
 - [x] Fonts: `office:font-face-decls` with generic families and pitches; fonts in the file are read and written
 - [x] Damaged files: what can be read is, with a warning. Endless repeats, groups in groups and styles based on each other have limits
 
@@ -66,7 +69,8 @@ Written is ODF 1.3 with LibreOffice's extensions in their own namespaces, for th
 - [~] `text:bibliography-configuration` is not read, only kept
 - [x] Content controls, drop-down fields and the form fields of old Word files; formulas (MathML ↔ OMML) in the line and by themselves
 - [x] Hidden sections (what is in them has no say in pages and columns), sections with columns, protection, links to other files; conditional paragraph styles
-- [~] Sections with a background or indents: the background is kept, not painted
+- [x] Sections and their conditions: hidden is one that says so, or whose condition says so and was true when it was saved
+- [~] Sections with a background or indents: the background is kept, not painted. So are pictures behind paragraphs and cells (`style:background-image`)
 
 ## Text documents: pages (§16.5, §16.9)
 
@@ -75,9 +79,10 @@ Written is ODF 1.3 with LibreOffice's extensions in their own namespaces, for th
 - [x] Headers are as high as what is in them, at least as high as they say, with the gap to the text that they say; or of a fixed height (`svg:height`)
 - [~] What does not fit in a header of a fixed height is not cut off
 - [~] A first page of another size, or with other columns, is a section of its own: text that runs on from it does not change to the second by itself
-- [-] Page styles that no page uses are left out
+- [-] Page styles that no page uses are left out; which ones is said when the file is opened
 - [x] Borders and colors of the areas of headers and footers, with the room inside them
-- [~] Gradients and pictures behind headers and footers are kept, not painted. The background of the page is that of the first page for all
+- [x] Backgrounds of pages and of the areas of headers and footers: colors, gradients, hatches and pictures, tiled, stretched or in a corner, also as older files say it (`style:background-image`); each page style its own
+- [~] In files of OpenOffice, and of LibreOffice before 6.3, they go to the margins only. They are shown so, but what is written goes to the edges of the paper, for the format has no word for it; that is said
 - [-] What notes say when they go on on the next page (`text:note-continuation-notice-…`)
 - [x] What changes the layout in the settings counts: how spaces between paragraphs add up, space at the top of pages and in cells, tab stops, also beyond the margin, lines of older documents, the last paragraph of a cell when it is empty, room within borders,
   numbers that look like the end of their paragraph, what a multiple of the line height adds at borders and at the end of pages, where drawings are counted from, justified lines that may shrink
@@ -95,7 +100,8 @@ Written is ODF 1.3 with LibreOffice's extensions in their own namespaces, for th
   height; in the area of the text, of the header or of the footer if they are to stay with their text (`style:flow-with-text`)
 - [x] Drawings that stand in the line go below the baseline as far as they say
 - [~] Whether a drawing is anchored to a paragraph or to a character in it is not known afterwards. Text frames that run on into another (`draw:chain-next-name`) do not, and columns in frames are one
-- [-] Image maps. `[~]` Contours (`draw:contour-polygon`, 3 files of 2,578): text goes around the outline of the shape itself, not around that of the file
+- [~] Image maps are kept, but a click does not follow them. Contours (`draw:contour-polygon`, 3 files of 2,578) are kept: text goes around the outline of the shape itself, not around that of the file
+- [x] Pictures in several forms (a PDF and a PNG of it): the first that can be drawn is shown, all are kept
 - [~] Frames that are anchored to a page stand on the page that the file's own breaks give
 - [-] Applets and frames with web pages: a box, with the element kept
 
@@ -112,10 +118,10 @@ Written is ODF 1.3 with LibreOffice's extensions in their own namespaces, for th
 - [~] Rules about averages with standard deviations, and icons in reverse order: written as the nearest that there is
 - [x] Names (of the workbook and of sheets), print ranges, repeated rows and columns, database ranges with filters and sort order, tables, validations with messages, sparklines
 - [x] Page styles with headers and footers, scaling, order, grid, centering; sheets with different ones
-- [x] Comments with their place and look, drawings and charts on cells, sizes that go with the cells; views: frozen and split panes, zoom, grid, tabs with colors, hidden sheets
+- [x] Comments with their place and the look of their text, drawings and charts on cells, sizes that go with the cells; views: frozen and split panes, zoom, grid, tabs with colors, hidden sheets
 - [~] Pivot tables: the cells are there, and the definitions are kept as they are, so they go on to be ones in OpenDocument and are none in other formats
 - [~] Protection of sheets: what is allowed is read and written; password hashes that only Excel knows are left out
-- [-] Tracked changes, scenarios, arrows of the detective, consolidation, areas linked to other files: kept where they are elements of the document, else left out
+- [-] Tracked changes, arrows of the detective, areas linked to other files, colors of the windows of comments: left out, and that is said when the file is opened. Scenarios and consolidation are kept where they are elements of the document
 - [x] Answers to comments, who wrote them and whether they are resolved (`loext:threaded-comment`, `loext:persons`); other programs find them as text in the comment
 - [x] What a workbook has and OpenDocument has no words for is said when it is saved (`sheets/ods/losses.ts`): table styles, formulas of table columns, filters by days or icons, slicers,
   passwords that only Excel knows, protected ranges, pictures behind sheets
@@ -127,14 +133,16 @@ Written is ODF 1.3 with LibreOffice's extensions in their own namespaces, for th
 - [x] Headers, footers, dates and numbers, on the master and by slide; those with a look or a place of their own on a slide keep both
 - [~] Dates have the formats that LibreOffice knows for them
 - [x] Transitions, with those of PowerPoint that LibreOffice has names for, times and sounds. `[~]` Sounds are left out of flat files
-- [x] Animations: entrances, exits, emphasis, motion paths, text by paragraph, word or letter, triggers, repeats, sounds, media; presets keep their names
+- [x] Animations: entrances, exits, emphasis, motion paths, text by paragraph, word or letter, triggers, repeats, sounds, media; presets keep their names; what becomes of a
+  shape after its effect (hidden, or in another color)
 - [~] `smil:keySplines`, filters of times, and the old `presentation:animations` of OpenOffice 1: not played
 - [x] Tables with styles (`table:table-template`), merged cells and borders. `[~]` Styles have one part for a cell: looks at the corners and the outer lines of a style come out nearly. A style that goes by the theme is written once for each theme that it is used with
 - [x] Pictures with cropping, tiles and mirroring, and changes of color, video and sound with their settings, links and actions, comments, custom shows, how the show runs
 - [x] Text in shapes: columns, autofit, vertical text, insets, bullets, hyphenation, automatic color by what is behind it; fitted and curved text (Fontwork)
 - [~] Hanging paragraphs in lists of LibreOffice's kind, equations within a line of text (written as linear text), counts of pages and names as fields: text
-- [-] Named graphic styles: shapes get what they say. User layers and guides are lost
+- [-] Named graphic styles: shapes get what they say. Layers of the user are left out, and that is said; what is on a hidden one is hidden. Guides and glue points of the user's own are lost
 - [-] Handout pages are kept, not shown
+- [x] Text for East Asian scripts has the size, weight and slant that all levels of styles say for it
 - [x] What a presentation has and OpenDocument has no words for is said when it is saved (`core/odf/losses.ts`, `slides/odp`): sections, slides that do not go on at a click, transitions without a name here,
   letters on top of each other, tiles that are mirrored, links for the mouse above a shape
 - [-] Arrangements of placeholders and styles of tables that nothing uses are left out; masters are not
@@ -153,7 +161,7 @@ Written is ODF 1.3 with LibreOffice's extensions in their own namespaces, for th
 - [x] Charts of files before OpenOffice 3, whose series are only said by a range
 - [~] Not taken over: `chart:symbol-image`, `chart:mean-value`, steps between points, `chart:group-bars-per-axis`, series without a name where LibreOffice makes one up; axes with 'auto' whose
   dates are texts; a subtitle is a second line of the title
-- [-] Series and categories that the filter of a chart hides, bars between lines, titles over the plot area: left out, and said when it is saved
+- [-] Series and categories that the filter of a chart hides, bars between lines, titles over the plot area, round corners, shadows, and the kinds that Office has had since 2016 (written as columns): said when it is saved
 - [x] Formulas: MathML, and the StarMath text beside it that LibreOffice wants
 
 ## Where we differ from LibreOffice, on purpose

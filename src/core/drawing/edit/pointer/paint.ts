@@ -41,7 +41,10 @@ export function paintGrips({ outlines, grips }: Grips, dragged?: Dragged, { zoom
   const isShown = ({ does }: Grip): boolean => !dragged || does === 'end' || does === 'point' || does === 'crop'; // the others would only hide what comes of it
   const { box, lines = [], gaps = [], sites = [] } = dragged ?? {}, shown = grips.filter(({ grip }) => isShown(grip));
   return [
-    ...outlines.map(({ corners: [first, ...rest], isGroup }) => draw([['M', ...first!], ...rest.map((corner) => ['L', ...corner] as const), ['Z']], { stroke: stroke(color, isGroup ? { dash } : {}) })),
+    ...[true, false].flatMap((dashed) => {
+      const path = outlines.filter(({ isGroup = false }) => isGroup === dashed).flatMap(({ corners: [first, ...rest] }): PathData => [['M', ...first!], ...rest.map((corner) => ['L', ...corner] as const), ['Z']]);
+      return path.length ? draw(path, { stroke: stroke(color, dashed ? { dash } : {}) }) : [];
+    }),
     ...shown.flatMap(({ at, from }) => (from ? draw(line(from, at), { stroke: stroke(color) }) : [])),
     ...shown.flatMap(({ grip, at, isHeld }) => {
       const [form, radius, fill] = LOOKS[grip.does], isControl = grip.does === 'point' && grip.side;

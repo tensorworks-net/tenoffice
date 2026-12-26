@@ -30,7 +30,7 @@ async function begin() {
     return [cells.x + 120 + x + width / 2, cells.y + 10 + y + height / 2];
   };
   desk.drag([[desk.view().window.cells.x + 124, desk.view().window.cells.y + 14]]);
-  await desk.writing.drawings!.loadCharts();
+  await desk.writing.drawings!.charts.load();
   return { ...desk, drawings, chart, middle, layout, click: (element: ChartElement, clicks = 1) => { desk.drag([middle(element)], { clicks }); } };
 }
 

@@ -322,14 +322,15 @@ export class TextWriter {
   #table(table: Table, place: Place, depth: number, labels: readonly (readonly (TextLabels | undefined)[])[] | undefined): void {
     const { out, numbers } = this, resolved = resolveTable(this.document, table, place), inner = depth + 1, count = table.rows.length;
     const widths = table.columns.map((width) => twipsOf(width)), modern = Number(this.document.settings.compatibility['compatibilityMode'] ?? 0) >= 15;
-    const define = ({ props: { indent: said, cellMargins: { start: margin = 0, end: other = 0 } = {} }, rows }: ResolvedTable, r: number, change = ''): string => {
+    const define = ({ props: { indent = 0, cellMargins: { start: margin = 0, end: other = 0 } = {} }, rows }: ResolvedTable, r: number, change = ''): string => {
       const { props, table: { width: total, ...whole }, cells } = rows[r]!;
-      // Since Word 2013 the edge of a table is where its text was before. No RTF says so.
-      const indent = said ?? 0, edge = twipsOf(modern ? indent : indent - margin), gap = Math.round((twipsOf(margin) + twipsOf(other)) / 2);
+      // Since Word 2013 the edge of a table is where its text was before. No RTF says so. LibreOffice needs the indent as well as the edge,
+      // or else it takes the margin away twice.
+      const edge = twipsOf(modern ? indent : indent - margin), gap = Math.round((twipsOf(margin) + twipsOf(other)) / 2);
       let at = props.columnsBefore ?? 0, right = edge + sum(widths, 0, at);
       return `\\trowd \\irow${r}\\irowband${r}${r === count - 1 ? '\\lastrow' : ''}\\trgaph${gap}\\trleft${right}`
         // LibreOffice makes a table in a cell as wide as the cell if it says that its width is automatic. Not to say it means the same.
-        + writeRowProps(props, { ...whole, ...(total && (inner === 1 || total !== 'auto') && { width: total }), ...((modern || said !== undefined) && { indent: modern ? indent + margin : indent }) }, numbers) + change
+        + writeRowProps(props, { ...whole, ...(total && (inner === 1 || total !== 'auto') && { width: total }), indent: modern ? indent + margin : indent }, numbers) + change
         + cells.map(({ props: cell }) => {
           const span = cell.span ?? 1, width = sum(widths, at, at + span) || (typeof cell.width === 'number' ? twipsOf(cell.width) : 0) || span * EMPTY_COLUMN;
           at += span;

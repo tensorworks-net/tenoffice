@@ -63,6 +63,14 @@ export function setSectionProps(document: WordDocument, selection: TextSelection
 const SIZES = /^(width|height|margin|headerDistance|footerDistance)/;
 const takenBack = (props: SectionProps): Patch<SectionProps> => Object.fromEntries((['laterPages', 'headerRoom', 'footerRoom'] as const).filter((key) => props[key]).map((key) => [key, null]));
 
+// All pages have what the document says.
+export const withoutBackgrounds = (document: WordDocument): Op[] => sectionsOf(document).flatMap((section): Op[] => {
+  const { background, laterPages } = section.props;
+  if (!background && !laterPages?.background) return [];
+  const { background: _, ...later } = laterPages ?? {};
+  return change(document, section, { background: null, ...(laterPages && { laterPages: Object.keys(later).length ? later : null }) });
+});
+
 // On its side, or back: the margins turn with the page.
 export const setOrientation = (document: WordDocument, selection: TextSelection, landscape: boolean, scope?: 'selection' | 'onward' | 'document'): TextEdit =>
   setSectionProps(document, selection, ({ width, height, marginTop, marginBottom, marginLeft, marginRight }) => (width > height === landscape ? { landscape: landscape || null } : {

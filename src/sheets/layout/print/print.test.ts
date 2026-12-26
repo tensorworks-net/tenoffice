@@ -4,9 +4,11 @@ import { axisOf } from '../axis.ts';
 import { COLUMN, environment, fillsIn, leaves, type SheetInput, textsIn, wordsIn, workbookOf } from '../testing.ts';
 import { breakAxis } from './breaks.ts';
 import { parseHeader } from './header-footer.ts';
+import { livePage } from './live.ts';
 import { pages } from './pages.ts';
 import { type Paper, SCREEN } from '../sizes.ts';
-import type { Scene, Tag } from '../../../core/paint/scene.ts';
+import type { Field, Scene, Tag } from '../../../core/paint/scene.ts';
+import { richText } from '../../../core/text/text.ts';
 import type { CellFormat, Workbook } from '../../model.ts';
 
 const MARGINS = { left: 10, right: 10, top: 10, bottom: 10, header: 0, footer: 0 };
@@ -194,4 +196,12 @@ test('cells are a table that goes on from page to page', () => {
     [{ role: 'TR', id: 'sheet sheet1 row 3', continued: true }, [[{ role: 'TD' }, []]]],
   ]) as unknown]]);
   expect(second!.map((entry) => (entry as [Tag])[0].role)).toEqual(['Artifact', 'Table']);
+});
+
+test('on a page for a PDF, cells to tick can be ticked and comments are notes', () => {
+  const sheet: SheetInput = { cells: { A1: { value: true, format: { checkbox: true } }, B2: 'x' }, page: PAPER, comments: [{ id: '1', cell: 'B2', author: 'Ann', text: richText('Why?') }, { id: '2', cell: 'B2', author: 'Bob', text: richText('So'), parent: '1' }] };
+  const [page] = [...pages(workbookOf(sheet), { ...environment, live: livePage({ fields: true, notes: true }) })];
+  const field = page!.scene.flatMap(function find(item): Field[] { return item.type === 'group' ? [...(item.field ? [item.field] : []), ...item.items.flatMap(find)] : []; });
+  expect(field).toMatchObject([{ kind: 'checkbox', name: 'Sheet1 A1', checked: true, other: [{ type: 'group' }] }]);
+  expect(page!.notes).toMatchObject([{ author: 'Ann', text: 'Why?\n\nBob: So' }]);
 });

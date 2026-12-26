@@ -1,6 +1,7 @@
 // HTML as text, from the same elements that xml.ts builds. It must do no harm in a page, whatever the document says: links that
 // would run something are left out here, for all who write HTML, and text that goes into CSS comes through `cssString`.
 import { entryOf } from '../entries.ts';
+import { DocumentError } from '../error.ts';
 import { safeLink, safeSource } from '../links.ts';
 import { append } from '../lists.ts';
 import { xml, type XmlNode } from '../package/xml.ts';
@@ -9,10 +10,12 @@ import { VOID } from './parse.ts';
 export const html = xml;
 
 const VERBATIM = new Set(['style', 'script']);
+const LONGEST = 2 ** 28;                    // texts in browsers cannot be much longer
 
 export function writeHtml(node: XmlNode): string {
   const out: string[] = [];
   write(node, out);
+  if (out.reduce((sum, { length }) => sum + length, 0) > LONGEST) throw new DocumentError('unsupported', 'It is too much for one page');
   return out.join('');
 }
 

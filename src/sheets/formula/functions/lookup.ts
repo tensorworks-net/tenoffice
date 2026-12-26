@@ -171,8 +171,8 @@ export const functions: Functions = {
   TRANSPOSE: fn([matrix], (values) => values.transposed()),
 
   ADDRESS: fn([integer, integer, omittable(integer), omittable(logical), optional(text)], (row, column, kind = 1, a1 = true, sheet) => {
-    if (row < 1 || column < 1 || row > MAX_ROWS || column > MAX_COLUMNS || kind < 1 || kind > 4) return VALUE;
-    const fixedRow = kind === 1 || kind === 2, fixedColumn = kind === 1 || kind === 3;
+    if (row < 1 || column < 1 || row > MAX_ROWS || column > MAX_COLUMNS || kind < 1 || kind > 8) return VALUE;
+    const fixedRow = kind % 4 === 1 || kind % 4 === 2, fixedColumn = kind % 2 === 1; // 5 to 8 are the same again
     const cell = a1
       ? `${fixedColumn ? '$' : ''}${columnName(column - 1)}${fixedRow ? '$' : ''}${row}`
       : `R${fixedRow ? row : `[${row}]`}C${fixedColumn ? column : `[${column}]`}`;

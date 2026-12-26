@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { readDepth } from './depth.ts';
-import type { Coordinate, Drawing, Frame, Group, Shape } from '../../drawing/model.ts';
+import type { Coordinate, Drawing, Frame, Group, Insets, Shape } from '../../drawing/model.ts';
 import { frameInParent } from '../../drawing/geometry/transform.ts';
 import { paragraph, richText, run } from '../../text/text.ts';
 import { fromEmu } from '../../units.ts';
@@ -10,7 +10,8 @@ import { bitsOfPattern, patternBitmap, presetOfPattern } from './patterns.ts';
 import { readDrawings, type ArtHost } from './read.ts';
 import { readShape, readShapes } from './shapes.ts';
 import { closeGroup, fillGroup } from './frames.ts';
-import { bodyOf, fillOf } from './properties-of.ts';
+import { DASHES } from './line.ts';
+import { bodyOf, fillOf, lineOf, NO_CENTER } from './properties-of.ts';
 import { withoutTheme } from './themed.ts';
 import { ArtNumbers, writeDrawings, writeGroupContainer, writeSingle, type ArtWriteHost } from './write.ts';
 import { writeGraphic } from '../../drawing/ooxml/drawing.ts';
@@ -57,6 +58,22 @@ const full: Shape = {
 
 test('a shape is read as it was written', () => {
   expect(again([full]).drawings).toEqual([full]);
+});
+
+test('a large fade around a point is written as one that LibreOffice shows', () => {
+  const typeOf = (focus: Insets, width?: number) => {
+    const { fillType, fillAngle } = fillOf({ type: 'gradient', path: 'circle', focus, stops: [{ at: 0, color: { rgb: '000000' } }, { at: 1, color: { rgb: 'FFFFFF' } }] }, { pictures: new ArtPictureStore({}), colors: {} }, width);
+    return fillAngle === undefined ? [fillType] : [fillType, fillAngle];
+  };
+  const middle = { left: 0.5, top: 0.5, right: 0.5, bottom: 0.5 }, above = { left: 0.5, top: 0, right: 0.5, bottom: 1 }, corner = { left: 1, top: 1, right: 0, bottom: 0 };
+  expect([typeOf(middle), typeOf(corner, 700)]).toEqual([[5], [5]]);
+  expect([typeOf(middle, 960), typeOf(above, 960), typeOf(corner, NO_CENTER)]).toEqual([[6], [7, 0], [7, 225]]); // down, and to the upper left
+});
+
+test("dashes of one's own have the nearest known ones beside them, for programs that read only these", () => {
+  const dashing = (dash: readonly number[]) => lineOf({ fill: { type: 'solid', color: { rgb: '000000' } }, dash }, { pictures: new ArtPictureStore({}), colors: {} });
+  expect(dashing([3, 7])).toMatchObject({ lineDashing: DASHES.indexOf('dash'), lineDashStyle: { count: 2 } });
+  expect([[1, 1], [9, 3, 1, 3], [1, 2, 3, 4, 5]].map((dash) => dashing(dash).lineDashing)).toEqual([DASHES.indexOf('sysDot'), DASHES.indexOf('lgDashDot'), DASHES.indexOf('dash')]);
 });
 
 test('the depth of old shapes comes back', () => {
@@ -222,6 +239,13 @@ test('WordArt is written as WordArt', () => {
   const text = richText([paragraph([run('Hello', { size: 40, bold: true, color: { rgb: 'FF0000' }, font: { latin: 'Impact', eastAsian: 'Impact' } })], { align: 'center' })]);
   const [found] = again([{ type: 'shape', id: '1025', frame: FRAME, text, body: { warp: { preset: 'textArchUp' } } }]).drawings as Shape[];
   expect(found).toMatchObject({ text, body: { warp: { preset: 'textArchUp' } }, line: { fill: { type: 'none' } } });
+});
+
+test('WordArt filled by whole lines stays so, though DrawingML cannot say it', () => {
+  const text = richText([paragraph([run('Hello', { size: 40 })], { align: 'center', lineHeight: 'fonts' })]), body = { warp: { preset: 'textPlain' }, fromWordArt: true, fullLines: true } as const;
+  const both = (fullLines: boolean) => again([{ type: 'shape', id: '1025', frame: FRAME, text, body: { ...body, fullLines } }], { metro: (drawing) => drawing, plain: false }).drawings[0];
+  expect(both(true)).toMatchObject({ body, text: { blocks: [{ props: { lineHeight: 'fonts' } }] } });
+  expect((both(false) as Shape).body?.fullLines).toBeUndefined();
 });
 
 test('connectors keep their ends', () => {

@@ -8,7 +8,7 @@ import type { Id, IdRange } from './sequence.ts';
 // The version of what changes can say. To be raised when there is an operation, or a form of one, that an earlier version of the
 // library would refuse, or when `fits` of any of the three applications takes or refuses something it did not before. Whoever
 // has another number cannot edit together with one who has this (collab/words.ts).
-export const OPERATIONS = 1;
+export const OPERATIONS = 2;
 
 // Names a value in the document: where it was when it came to be, whatever has moved or changed since. It starts from the
 // document itself (''), or from the operation that brought the value in ('@client.counter'), and goes down from there by
@@ -28,7 +28,15 @@ export type ChangeOp =
     readonly props?: Patch<object>; readonly paragraph?: Patch<ParagraphProps>,
   }
   | { readonly object: ObjectId; readonly cells: readonly CellChange[] }
+  | CarryOp
   | { readonly undo: readonly ChangeRange[]; readonly off: boolean }; // changes made before: switched off, or on again
+
+// What is in some cells of a grid is to be in others, as after sorting: rows and columns where the contents were at first, and where
+// they go. A content is known by where it was at first, in `cells` as well, whatever has been carried where since.
+export interface CarryOp {
+  readonly object: ObjectId;
+  readonly carry: readonly (readonly [rows: IdRange, columns: IdRange, toRows: IdRange, toColumns: IdRange])[];
+}
 
 // So many changes of someone, from one on.
 export type ChangeRange = readonly [client: number, seq: number, count: number];
@@ -40,7 +48,7 @@ interface Gap {
   readonly before: Id | null;
 }
 
-// A cell of a grid by its row and column, and what is new about it: each of the parts it is made of (for a sheet its
+// A cell of a grid by its row and column (for contents that have been carried elsewhere, those where they were at first), and what is new about it: each of the parts it is made of (for a sheet its
 // content and the properties of its format) is a value for itself. Null takes one away.
 export type CellChange = readonly [row: Id, column: Id, parts: Readonly<Record<string, unknown>>];
 

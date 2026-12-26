@@ -6,7 +6,7 @@ import { loadDiagrams, settleDiagrams } from '../../core/drawing/ooxml/diagrams.
 import { loadPainters } from '../../core/drawing/paint/load.ts';
 import { cascadeCharacter } from '../../core/drawing/paint/paragraphs.ts';
 import { entryOf } from '../../core/entries.ts';
-import { ArtNumbers, ArtPictureStore, writeGroupContainer, writtenFonts } from '../../core/ole/art/index.ts';
+import { ArtNumbers, ArtPictureStore, drawnMedia, writeGroupContainer, writtenFonts } from '../../core/ole/art/index.ts';
 import { bytes, concat, recordAt, utf16, writeContainer, writeRecord } from '../../core/ole/records.ts';
 import { languageId } from '../../core/text/languages.ts';
 import type { Background, NotesMaster, Presentation, Slide } from '../model.ts';
@@ -72,7 +72,7 @@ class Bullets {
 }
 
 export async function write(given: Presentation, options: WriteOptions = {}): Promise<Uint8Array<ArrayBuffer>> {
-  const { password, onWarning: warn = () => {} } = options, presentation = await settleDiagrams(given, options);
+  const { password, onWarning: warn = () => {} } = options, settled = await settleDiagrams(given, options), presentation = { ...settled, media: await drawnMedia(settled.media, writtenFonts) };
   for (const message of lossesOf(presentation)) warn({ message });
   const { media, slides, customShows = [], guides = [], notesGuides = [] } = presentation, parts = new Parts(), numbers = numberSlides(slides), positions = new Map(slides.map(({ id }, i) => [id, i + 1]));
   const missed = new Set<string>(), lost = (type: string): void => {
@@ -113,7 +113,7 @@ export async function write(given: Presentation, options: WriteOptions = {}): Pr
       return number !== undefined && (data || isPlayed(shape)) ? [{ shape: number, data }] : [];
     });
     const added = [
-      ...(timing ? writeAnimations(timing, { ...animated, shapes: page.shapes, texts: page.texts, old, warn }) : []),
+      ...(timing?.root || timing?.builds?.length ? writeAnimations(timing, { ...animated, shapes: page.shapes, texts: page.texts, old, warn }) : []),
       ...writeComments(comments, presentation.commentAuthors ?? {}),
     ];
     const flags = (slide.showMasterShapes === false ? 0 : OF_MASTER.shapes) | (theme || colorMap ? 0 : OF_MASTER.scheme) | (slide.background ? 0 : OF_MASTER.background);

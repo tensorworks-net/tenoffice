@@ -12,7 +12,7 @@ import type { CellBorder, CellFont, CellFormat, Sheet, Workbook } from '../model
 import { type FillPaint, fillPaintOf } from './fills.ts';
 import { memoize } from './memo.ts';
 import { type CellRules, cellRulesOf, type Room } from './cell-rules.ts';
-import { type Digit, digitOf, type LineSize, normalFont, type Paper, SCREEN, fontOf } from './sizes.ts';
+import { type Digit, digitIn, type LineSize, normalFont, type Paper, SCREEN, fontOf } from './sizes.ts';
 import type { TextLine } from './line.ts';
 
 export interface Look {
@@ -50,28 +50,28 @@ export interface Looks {
   readonly digit: Digit;                   // of the default font
   readonly normal: LineSize;
   readonly rules: CellRules;
-  line(font: Font): LineSize;
+  line(font: Font, text?: string): LineSize;
   of(format: CellFormat): Look;            // a resolved one: see `resolved`
   resolved(format: CellFormat | undefined, under?: CellFormat): CellFormat; // `under` is what a table gives, which the cell's own format goes over
   style(font: CellFont | CharacterProps, base?: TextStyle): TextStyle;
 }
 
 export const looksOf = (workbook: Workbook, fonts: Fonts, paper: Paper = SCREEN): Looks =>
-  makeLooks(fonts, workbook.styles, workbook.theme, workbook.palette ?? NO_PALETTE, cellRulesOf(workbook), paper);
+  makeLooks(fonts, workbook.styles, workbook.theme, workbook.palette ?? NO_PALETTE, cellRulesOf(workbook), paper, digitIn(workbook, fonts));
 
 const NO_PALETTE: readonly string[] = [];
 const NOTHING: CellFormat = internFormat({});
 
 const makeLooks = memoize((
-  fonts: Fonts, styles: Workbook['styles'], theme: Theme, palette: readonly string[], rules: CellRules, { rows }: Paper,
+  fonts: Fonts, styles: Workbook['styles'], theme: Theme, palette: readonly string[], rules: CellRules, { rows }: Paper, digit: Digit,
 ): Looks => {
   const colors: ColorContext = { theme: theme.colors, ...(palette.length && { palette }) };
-  const font = normalFont({ styles }), digit = digitOf(fonts, font), space = pixels(Math.round(fonts.width(' ', font) / pixels(1)));
+  const font = normalFont({ styles }), space = pixels(Math.round(fonts.width(' ', font) / pixels(1)));
   const step = rules.indentStep(styles[NORMAL]?.format.font, space);
   const looks = new Map<CellFormat, Look>(), normal = styleFormat(styles);
   const paints = new Map<string, Paint>();
-  const line = (font: Font): LineSize => {
-    const size = rules.line(fonts, font);
+  const line = (font: Font, text?: string): LineSize => {
+    const size = rules.line(fonts, font, text);
     return rows === 1 ? size : { ascent: size.ascent * rows, height: size.height * rows };
   };
 
@@ -81,14 +81,16 @@ const makeLooks = memoize((
     if (!paint) paints.set(key, (paint = solid(rgba)));
     return paint;
   };
-  const style = (props: CellFont | CharacterProps, base?: TextStyle): TextStyle => {
+  const style = (own: CellFont | CharacterProps, base?: TextStyle): TextStyle => {
+    const props = 'link' in own && own.link ? { ...own, ...rules.link } : own as CharacterProps;
     const size = props.size ?? base?.size ?? font.size;
     const family = props.font?.latin ?? props.font?.eastAsian ?? base?.font.latin ?? font.family;
     const underline = props.underline ?? base?.underline?.style, strike = props.strike ?? base?.strike, script = props.script;
     return {
       font: { ...(props.font ?? base?.font), latin: family }, size, fill: props.color || !base ? paintOf(props.color) : base.fill,
       ...((props.bold ?? base?.bold) && { bold: true }), ...((props.italic ?? base?.italic) && { italic: true }),
-      ...(underline && underline !== 'none' && { underline: { style: underline } }), ...(strike && strike !== 'none' && { strike }),
+      ...(underline && underline !== 'none' && { underline: { style: underline, ...(props.underlineColor && { paint: paintOf(props.underlineColor) }) } }), ...(strike && strike !== 'none' && { strike }),
+      ...(props.spacing && { spacing: props.spacing }), ...(props.emphasis && { emphasis: props.emphasis }), ...(props.caps && props.caps !== 'none' && { caps: props.caps }),
       ...(script === undefined ? base?.shift && { shift: base.shift } : script !== 'normal' && { shift: SHIFTS[script](size) }),
     };
   };

@@ -330,6 +330,19 @@ export class History {
     for (let next = seq, entry; next < seq + count && (entry = this.of(client, next)); next = entry.seq + entry.count) yield entry;
   }
 
+  // A range in as many as there are entries.
+  each([client, first, count]: ChangeRange): ChangeRange[][] {
+    return Array.from(this.within([client, first, count]), ({ seq, count: length }): ChangeRange[] => {
+      const from = Math.max(seq, first);
+      return [[client, from, Math.min(seq + length, first + count) - from]];
+    });
+  }
+
+  // The entries that came here from some moment on: `at` of an entry.
+  *since(at: number): Generator<Applied> {
+    for (const { entries } of this.#people.values()) for (let i = lastWhere(entries, (entry) => entry.at < at) + 1; i < entries.length; i++) yield entries[i]!;
+  }
+
   // The entry that an id is from, and the operation of it.
   appliedOf([client, counter]: Id): Applied | undefined {
     const entries = this.#people.get(client)?.entries;
@@ -393,6 +406,10 @@ export const newsOf = (after: Version): Heard[] =>
 // Of two changes that did not know of each other it is anyone's guess, as long as all guess the same.
 export const isLater = (a: Applied, b: Applied): boolean =>
   (a.time - b.time || a.client - b.client || a.seq - b.seq) > 0;
+
+// Whether it was undone, for somebody who knew only some of what has been said about that.
+export const wasOff = ({ switches = [] }: Applied, isKnown: (by: Applied) => boolean): boolean =>
+  switches.findLast(({ by }) => isKnown(by) && !wasOff(by, isKnown))?.off ?? false;
 
 // How many changes somebody knew, their own included.
 const allKnownTo = ({ index, knows, known }: Pick<Person, 'index' | 'knows' | 'known'>): number => knows.sum - countIn(knows, index) + known;

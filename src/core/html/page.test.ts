@@ -73,3 +73,8 @@ test('writing', () => {
   expect(writeHtml(xml('p', { title: 'a "b" <c>', hidden: '' }, 'x\u00a0& <y>', xml('br'), xml('img', { alt: '' }), xml('style', null, 'a > b {}')))).toBe(
     '<p title="a &quot;b&quot; &lt;c&gt;" hidden>x&nbsp;&amp; &lt;y&gt;<br><img alt=""><style>a > b {}</style></p>');
 });
+
+test('what is too much for one text is said to be', () => {
+  const raw = 'x'.repeat(2 ** 20);
+  expect(() => writeHtml({ name: 'p', attributes: {}, children: Array.from({ length: 300 }, () => ({ raw })) })).toThrow('too much for one page');
+});

@@ -1,6 +1,7 @@
 // The numbers and bullets of a text's lists, in the order of the document. Every list definition has a counter for each of
 // its nine levels, which the lists made from it share; a list that says where to start does so when it is first met.
 import { entryOf } from '../../core/entries.ts';
+import { isMarker } from '../../core/text/edit/markers.ts';
 import { isParagraph, type Block, type Paragraph, type RichText } from '../../core/text/text.ts';
 import { sectionOf, type ListDefinition, type ListLevel, type Table, type TableRow, type WordDocument } from '../model.ts';
 import { formatNumber } from './number-format.ts';
@@ -95,9 +96,12 @@ const hasLists = (document: WordDocument, table: Table): boolean =>
 const countsIn = (document: WordDocument, row: TableRow): boolean =>
   row.cells.some(({ content }) => counting(document, content.blocks, 0, content.blocks.length).length > 0);
 
-// The list a paragraph counts in. None if there is nothing to be seen of it.
-const countedList = (document: WordDocument, { props, mark, content }: Paragraph): ReturnType<typeof listOf> =>
-  (mark?.hidden && content.every((inline) => inline.props.hidden) ? undefined : listOf(document, props));
+// The list a paragraph counts in. None if there is nothing to be seen of it, or if it is only the end of a section: Word saves
+// such numbers in RTF as if they were the first, and the next one goes on as if there were none (742508.rtf, 821331.rtf).
+const countedList = (document: WordDocument, { props, mark, content }: Paragraph): ReturnType<typeof listOf> => {
+  const isUnseen = (mark?.hidden && content.every((inline) => inline.props.hidden)) || (sectionOf(props) && content.every(({ embed }) => embed && isMarker(embed) && embed.type !== 'fieldStart'));
+  return isUnseen ? undefined : listOf(document, props);
+};
 
 // ---- counting ----
 

@@ -1,5 +1,8 @@
 // Which style an element of a page has: what the style sheets, its attributes and its `style` say, in the order of CSS's
 // cascade, and what it takes over from around it. Nothing is made up: what nobody said is not there.
+//
+// Within the body there may be whole pages again, <html> with a head and a body, as the chapters of a book. The style sheets of each are only
+// for what is in it.
 import { entryOf, setEntry } from '../entries.ts';
 import { type XmlElement, elements, isElement, textContent } from '../package/xml.ts';
 import { parseDeclarations, parseSheet, type AtRule, type Declaration, type Rule, type Selector, type SelectorTest, type Sheet } from './css.ts';
@@ -15,6 +18,7 @@ export interface Styled {
   readonly size: number;                   // of its font, in points
   readonly names: ReadonlySet<string>;     // of the element and all around it
   readonly look: Look;
+  readonly page?: XmlElement;              // the <html> around it, if that is one within the page
 }
 
 // What elements of one name have in common of which the same was said, inside others that have theirs in common: the cells of
@@ -38,36 +42,58 @@ export const QUIRKS = `
 table { font-weight: normal; font-style: normal; font-variant: normal; font-size: 12pt; line-height: normal; white-space: normal; text-align: start }`;
 
 interface Placed { readonly rule: Rule; readonly order: number }
+type Placing = Map<string, Placed[]>;      // by what the last part of the selector asks for
 
 export class Styles {
   readonly at: readonly AtRule[];
-  readonly #byKey = new Map<string, Placed[]>(); // by what the last part of the selector asks for
+  readonly #defaults: Placing;
+  readonly #sheets: Placing;
+  readonly #pages = new Map<XmlElement, Placing>(); // the sheets of the pages within the page
+  readonly #known = new Map<string, Placing>(); // those by their text: chapters mostly have the same
+  #order = 0;
   readonly #inline = new Map<string, readonly Declaration[]>();
   readonly #outermost = new Map<string, Look>();
   #left = MOST_APPLIED;
 
   // `defaults` is a style sheet for what elements mean without one.
   constructor(root: XmlElement, defaults = '') {
-    const sheets: Sheet[] = [parseSheet(defaults), ...[...sheetsIn(root)].map(parseSheet)];
-    let order = -sheets[0]!.rules.length;    // the defaults are weaker than anything
+    const usual = parseSheet(defaults), sheets = [...sheetsIn(root)].map(parseSheet);
+    this.#order = -usual.rules.length;       // the defaults are weaker than anything
+    this.#defaults = this.#placed([usual]);
+    this.#sheets = this.#placed(sheets);
+    this.at = [usual, ...sheets].flatMap(({ at }) => at);
+  }
+
+  #placed(sheets: readonly Sheet[]): Placing {
+    const result: Placing = new Map();
     for (const { rules } of sheets) for (const rule of rules) {
       const { id, classes: [name], tag } = rule.selector;
-      const key = id ? `#${id}` : name !== undefined ? `.${name}` : tag ?? '*', list = this.#byKey.get(key);
-      if (list) list.push({ rule, order });
-      else this.#byKey.set(key, [{ rule, order }]);
-      order++;
+      const key = id ? `#${id}` : name !== undefined ? `.${name}` : tag ?? '*', list = result.get(key), placed = { rule, order: this.#order++ };
+      if (list) list.push(placed);
+      else result.set(key, [placed]);
     }
-    this.at = sheets.flatMap(({ at }) => at);
+    return result;
+  }
+  #sheetsOf(page: XmlElement | undefined): Placing {
+    if (!page) return this.#sheets;
+    let found = this.#pages.get(page);
+    if (!found) {
+      const texts = [...sheetsIn(page)], key = texts.join('\n');
+      found = this.#known.get(key) ?? this.#placed(texts.map(parseSheet));
+      this.#known.set(key, found);
+      this.#pages.set(page, found);
+    }
+    return found;
   }
 
   of(element: XmlElement, parent?: Styled): Styled {
-    const rules = this.#rulesFor(element, parent), hints = hintsOf(element, parent?.element), { style = '' } = element.attributes;
+    const page = parent && element.name === 'html' ? element : parent?.page, rules = this.#rulesFor(element, parent, page), hints = hintsOf(element, parent?.element), { style = '' } = element.attributes;
     const isAsMade = !parent || (parent.look.style === parent.style && parent.look.size === parent.size);
     const known = !isAsMade ? new Map<string, Look>() : parent ? parent.look.inside : this.#outermost;
     const key = `${element.name}\n${rules.map(({ order }) => order).join()}\n${hints.length ? JSON.stringify(hints) : ''}\n${style}`;
     let look = known.get(key);
     if (!look) known.set(key, (look = this.#look(element.name, this.#inOrder(rules, hints, style), parent)));
-    return { element, ...(parent && { parent }), own: look.own, style: look.style, size: look.size, names: look.names, look };
+    return { element, ...(parent && { parent }), own: look.own, style: look.style, size: look.size, names: look.names, look, ...(page && { page }) };
   }
 
   #look(element: string, declarations: readonly Declaration[], parent: Styled | undefined): Look {
@@ -101,10 +127,10 @@ export class Styles {
     return { own, style, size, names, inside: new Map() };
   }
 
-  #rulesFor(element: XmlElement, parent: Styled | undefined): Placed[] {
-    const { id, class: names } = element.attributes, found: Placed[] = [];
+  #rulesFor(element: XmlElement, parent: Styled | undefined, page: XmlElement | undefined): Placed[] {
+    const { id, class: names } = element.attributes, found: Placed[] = [], sheets = [this.#defaults, this.#sheetsOf(page)];
     const look = (key: string): void => {
-      for (const entry of this.#byKey.get(key) ?? []) if (this.#left > 0 && matches(entry.rule.selector, element, parent)) { found.push(entry); this.#left--; }
+      for (const sheet of sheets) for (const entry of sheet.get(key) ?? []) if (this.#left > 0 && matches(entry.rule.selector, element, parent)) { found.push(entry); this.#left--; }
     };
     look('*');
     look(element.name);
@@ -136,6 +162,7 @@ export class Styles {
 
 function* sheetsIn(element: XmlElement): Generator<string> {
   for (const inner of elements(element)) {
+    if (inner.name === 'html') continue;
     if (inner.name !== 'style') yield* sheetsIn(inner);
     else if (!/print/i.test(inner.attributes.media ?? '')) yield textContent(inner);
   }

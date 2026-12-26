@@ -129,6 +129,25 @@ test('a paragraph without a number between those of an old list, whose place is 
   expect(labels(document)).toEqual(['1.', undefined, undefined, '2.']);
 });
 
+test('old numbers count as the file shows them', () => {
+  const pn = (level: string, words: string): string => `{\\*\\pn\\pnlvl${level}${words}}`;
+  const of = (...pairs: readonly (readonly [number: string, saved: string])[]): unknown => labels(read(pairs.map(([number, saved]) => `${saved && `{\\pntext ${saved}\\tab}`}\\pard${number}x\\par`).join('')));
+  const [A, one, point] = [pn('1', '\\pnucltr\\pnstart1{\\pntxta .}'), pn('2', '\\pndec\\pnstart2{\\pntxta )}'), pn('2', '\\pndec\\pnstart1{\\pntxtb .}')];
+  expect(of([A, 'A.'], [one, '2)'], [one, '3)'], [A, 'B.'], [one, '1)'], [one, '2)'], [A, 'A.'])).toEqual(['A.', '2)', '3)', 'B.', '1)', '2)', 'A.']);
+  // Whether the number above is shown as well.
+  const [plain, under] = [pn('1', '\\pndec\\pnstart1'), pn('2', '\\pnprev1\\pnucltr\\pnstart1{\\pntxta .}')];
+  expect(of([plain, '1'], [point, '1.1'], [point, '1.2'], [plain, '2'], [under, 'A.'], [under, 'B.'])).toEqual(['1', '1.1', '1.2', '2', 'A.', 'B.']);
+  // As the words have it, where the file shows nothing: another start is another list, and so is another look.
+  const from = (start: number): string => pn('1', `\\pndec\\pnstart${start}{\\pntxta .}`);
+  expect(of([from(6), ''], [from(6), ''], [from(10), ''], [A, ''], [one, ''], [under, ''], [A, ''])).toEqual(['6.', '7.', '10.', 'A.', '2)', 'A.A.', 'B.']);
+  expect(of([pn('10', '\\pndec\\pnstart1{\\pntxta .}'), ''], [pn('11', "{\\pntxtb \\'95}"), ''])).toEqual(['1.', '•']);
+});
+
+test('a paragraph in a list that is not there has its old number, or the one that was saved', () => {
+  const document = read('{\\pntext 1.\\tab}\\pard{\\*\\pn\\pnlvlbody\\pndec\\pnstart1{\\pntxta .}}\\ls3 a\\par{\\listtext 7.\\tab}\\pard\\ls4 b\\par', '{\\*\\listoverridetable{\\listoverride\\listid9\\ls4}}');
+  expect([labels(document), texts(document.body)]).toEqual([['1.', undefined], ['a', '7.\tb']]);
+});
+
 test('an old list that does not say what kind of number it has', () => {
   expect(labels(read("\\pard{\\*\\pn\\pnlvl1\\pnstart1{\\pntxta \\'95}}a\\par"))).toEqual(['•']);
   expect(labels(read('\\pard{\\*\\pn\\pnlvl1\\pnstart2\\pnuldash{\\pntxta .}}a\\par'))).toEqual(['2.']);
@@ -354,9 +373,13 @@ test('the text of a button has a look of its own, or that of the field', () => {
   expect(start('GOTOBUTTON Here {\\b click}')).toMatchObject({ instruction: 'GOTOBUTTON Here click', code: { blocks: [{ content: [{ text: 'GOTOBUTTON Here ' }, { text: 'click', props: { bold: true } }] }] } });
 });
 
-test('a table that is not indented is not one that says nothing', () => {
-  const indent = (words: string): unknown => (tableIn(`\\trowd\\trgaph100${words}\\cellx1000\\pard\\intbl a\\cell\\row\\pard b`) as Table).props.indent;
-  expect(['\\trleft-100', '\\trleft-100\\tblind0\\tblindtype3', '\\trleft0', '\\trleft0\\tblind200\\tblindtype3'].map(indent)).toEqual([undefined, 0, 5, 10]);
+test('where a table begins, with or without a style that says it otherwise', () => {
+  const styles = (indent: string): string => `{\\stylesheet{\\s0 Normal;}{\\*\\ts11\\tsrowd\\trpaddl100\\trpaddfl3\\trpaddr100\\trpaddfr3${indent} Normal Table;}}`;
+  const indents = (header?: string): unknown[] => ['\\trleft-100', '\\trleft-100\\tblind0\\tblindtype3', '\\trleft0', '\\trleft0\\tblind200\\tblindtype3']
+    .map((words) => (read(`\\trowd\\ts11\\trgaph100${words}\\cellx1000\\pard\\intbl a\\cell\\row\\pard b`, header).body.blocks[0] as Table).props.indent);
+  expect(indents(styles(''))).toEqual([undefined, undefined, 5, 10]);
+  expect(indents(styles('\\tblind200\\tblindtype3'))).toEqual([0, 0, 5, undefined]);
+  expect(indents()).toEqual([0, 0, 5, 10]); // tables of a document without any style for them begin a little further in
 });
 
 test('runs of blanks are widened, but not in files of Word 2002 and later', () => {
@@ -371,6 +394,11 @@ test('the mark of a paragraph that says nothing of itself is not as the style ha
 
 test('an entry of the table of contents over several lines', () => {
   expect(embedIn<Embed & { instruction: string }>('{\\tc {\\v SECTION C\\par\\par BUILDING \\par}}a', 'fieldStart').instruction).toBe('TC "SECTION C BUILDING" \\f C \\l "1"');
+});
+
+test('the place of a frame is the last that is said', () => {
+  const x = (words: string): unknown => (paragraphs(read(`\\pard${words}\\absw2000 a\\par`).body)[0]!.props as { readonly frame?: { readonly x?: unknown } }).frame?.x;
+  expect(['\\posxl\\posx70\\phmrg', '\\phmrg\\posx70\\posxc', '\\posx70'].map(x)).toEqual([{ relativeTo: 'margin', offset: 3.5 }, { relativeTo: 'margin', align: 'center' }, { relativeTo: 'column', offset: 3.5 }]);
 });
 
 test('a paragraph that says nothing of a frame has none, though its style does', () => {

@@ -53,13 +53,11 @@ async function formatCalled(name: string): Promise<Format<Workbook>> {
 const formats = new Map<string, Format<Workbook>>();
 for (const name of names) formats.set(name, await formatCalled(name));
 const as = values.as === undefined ? undefined : await formatCalled(values.as);
+// By size first: then a part of the smaller ones is the same files on a server that has no others.
 const documents = (await corpus())
   .filter(({ format, path, copies = [] }) => formats.has(format) && [path, ...copies].some((name) => name.includes(wanted)))
-  .filter(
-    ({ path }, i) =>
-      i % (shards * Number(values.every)) === shard - 1 &&
-      isOfSize(statSync(join(LAB, 'corpus', path)).size),
-  )
+  .filter(({ path }) => isOfSize(statSync(join(LAB, 'corpus', path)).size))
+  .filter((_, i) => i % (shards * Number(values.every)) === shard - 1)
   .slice(Number(values.skip));
 if (!documents.length) throw new Error(`The corpus has nothing like this in ${values.formats}`);
 if (values.out) mkdirSync(values.out, { recursive: true });

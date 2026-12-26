@@ -1,15 +1,18 @@
 // Drawings in a Word document under the pointer: core/drawing/edit/pointer does it, on pages. Its points are counted as if the pages were
 // stacked without gaps, for a drag may lead from one to the next.
+import type { ChartSelection } from '../../core/chart/edit/context.ts';
+import { type ChartCommand, SelectedChart } from '../../core/chart/edit/pointer/selected.ts';
+import type { ChartEnvironment } from '../../core/chart/paint/environment.ts';
 import { applyAll, chain, get, samePath, type Edit, type Path } from '../../core/document/op.ts';
 import type { NewDrawing } from '../../core/drawing/edit/insert.ts';
 import { duplicate } from '../../core/drawing/edit/lists.ts';
 import { DrawingPointer, paintGrips, type Dragged, type GripLook } from '../../core/drawing/edit/pointer/index.ts';
-import { isLocked, type DrawingSelection } from '../../core/drawing/edit/places.ts';
+import { isLocked, placedIn, type DrawingSelection } from '../../core/drawing/edit/places.ts';
 import { groupsAround, type Point } from '../../core/drawing/edit/transform.ts';
 import type { Drawing } from '../../core/drawing/model.ts';
 import { multiply, type Matrix, type Scene } from '../../core/paint/scene.ts';
 import type { PagePoint } from '../../core/paint/stack.ts';
-import { caret } from '../../core/text/edit/index.ts';
+import { caret, type TextEdit, type TextSelection } from '../../core/text/edit/index.ts';
 import type { Pointer } from '../../core/text/edit/input/index.ts';
 import { inText, insertDrawing, moveDrawing, moveObject } from '../edit/drawings.ts';
 import { drawingAt } from '../layout/hits.ts';
@@ -17,23 +20,33 @@ import type { WordLayout } from '../layout/layout.ts';
 import { positionAt } from '../layout/positions.ts';
 import type { InlineDrawing, WordDocument } from '../model.ts';
 import { moveDrawings, writeIn } from './drawings.ts';
-import { areaOf } from './moving.ts';
-import { isDrawn, textAt, type WordSelection } from './selection.ts';
+import type { WordInputOptions } from './commands.ts';
+import { areaOf, pointTo } from './moving.ts';
+import { chartAround, isDrawn, textAt, type WordSelection } from './selection.ts';
 
 export interface WordShown {
   readonly document: WordDocument;
   readonly selection: WordSelection;
 }
 
+const REACH = 5, FINGER = 12;              // pixels: how near is on a grip, for a mouse and for a finger
+const LARGE = 1.6;                         // times: what a finger takes drawings by
+
 export class WordPointer {
+  readonly #options: Pick<WordInputOptions, 'layout' | 'editor'>;
   readonly #layout: () => WordLayout;
   readonly #zoom: () => number;
   readonly drawings: DrawingPointer<WordDocument>; // for tools that draw something new, and to edit the points of a shape or the crop of a picture
+  readonly charts: SelectedChart<WordDocument>; // the one that is selected, and its parts
+  #isFinger = false;                       // the last that has gone down was one
+  #writes: { readonly path: Path; readonly from: unknown } | undefined; // while the button is down in a text of a chart that somebody writes in
+  #opens = false;                          // the text of the part of a chart that was pressed on, unless it is dragged
   #own: WordLayout | undefined;            // of the document as it is while the application shows what it would be
   #at: PagePoint = { page: 0, x: 0, y: 0 };
   #last: { readonly of: Dragged; readonly shown: WordShown } | undefined;
 
-  constructor(layout: () => WordLayout, zoom: () => number) {
+  constructor(options: Pick<WordInputOptions, 'layout' | 'editor'>, zoom: () => number) {
+    const { layout } = this.#options = options;
     this.#layout = layout;
     this.#zoom = zoom;
     this.drawings = new DrawingPointer<WordDocument>({
@@ -43,7 +56,13 @@ export class WordPointer {
       duplicate: (document, selection, by) => this.#duplicate(this.#layoutOf(document), selection, by),
       insert: (document, drawing) => this.#insert(this.#layoutOf(document), drawing),
       options: () => { const { presets } = layout().context.environment; return presets ? { presets } : {}; },
-      tolerance: () => 5 / zoom(),
+      tolerance: () => (this.#isFinger ? FINGER : REACH) / zoom(),
+    });
+    this.charts = new SelectedChart<WordDocument>({
+      pointer: this.drawings,
+      environment: () => clear(layout().context.environment),
+      placed: (document, selection) => placedIn(document, selection, {})[0],
+      gripAt: (document, selection, at) => this.drawings.gripAt(document, selection, at),
     });
   }
 
@@ -128,23 +147,69 @@ export class WordPointer {
   // ---- for the input ----
 
   // Undefined: it is about the text.
-  point(document: WordDocument, selection: WordSelection | undefined, { event, phase, clicks }: Pointer<WordSelection>, place: PagePoint | undefined): Edit<WordSelection> | undefined {
+  point(document: WordDocument, selection: WordSelection | undefined, { event, phase, clicks, touch }: Pointer<WordSelection>, place: PagePoint | undefined): Edit<WordSelection> | undefined {
     this.#at = place ?? this.#at;
-    if (phase === 'down') this.#own = undefined;
     const drawings = drawnIn(selection), at = this.#piled(this.#at), layout = this.#layoutOf(document);
+    if (phase === 'down') {
+      this.#own = undefined;
+      this.#isFinger = touch !== undefined;
+      this.#writes = undefined;
+      const parts = this.charts.parts(document, drawings ?? NONE), isOnText = !this.drawings.tool && parts !== undefined && this.charts.isOnText(document, drawings!, at);
+      this.#opens = isOnText && selection !== undefined && isDrawn(selection) && touch !== 'hold';
+      if (isOnText && selection && !isDrawn(selection)) return this.#writeAt(layout, selection, clicks, event.shiftKey);
+    } else if (this.#writes) return phase === 'drag' ? this.#writeOn(layout, clicks) : undefined;
     if (phase === 'down' && clicks === 2 && drawings?.drawings.length === 1) {
       const into = samePath(this.#hit(layout, at).at(-1) ?? [], drawings.drawings[0]!.path) ? writeIn(layout, drawings) : undefined;
       if (into) return into;
     }
-    const edit = this.drawings.point(document, drawings, { at, phase, event });
+    const opens = phase === 'up' && this.#opens && drawings !== undefined && !this.drawings.dragged(document, drawings), edit = this.drawings.point(document, drawings, { at, phase, event });
+    const opened = opens ? this.open(document, drawings) : undefined;
+    if (opened) return chain<WordDocument, WordSelection>(document, opened.selection, () => opened, (now) => ({ ops: [], selection: this.#pointTo(this.#layoutOf(now), opened.selection.focus.path, clicks) ?? opened.selection }));
     return edit && this.#settled(document, selection, edit);
+  }
+
+  // ---- charts ----
+
+  chart(document: WordDocument, selection: WordSelection | undefined): ChartSelection | undefined { return this.charts.chart(document, drawnIn(selection) ?? NONE); }
+  onChart(document: WordDocument, selection: WordSelection, command: ChartCommand<WordDocument>): Edit<WordSelection> | undefined {
+    const edit = this.charts.run(document, drawnIn(selection) ?? NONE, command);
+    return edit && { ops: edit.ops, selection: { ...selection } };
+  }
+
+  // Into the title or label that is selected, all of which is selected then.
+  open(document: WordDocument, selection: DrawingSelection): TextEdit | undefined { return this.charts.open(document, selection); }
+
+  #pointTo(layout: WordLayout, path: Path, clicks: number, from?: TextSelection): TextSelection | undefined { return pointTo(layout, this.#at, clicks, from, path); }
+  #writeAt(layout: WordLayout, now: TextSelection, clicks: number, extends_: boolean): Edit<WordSelection> | undefined {
+    const { path } = now.focus, next = this.#pointTo(layout, path, clicks, extends_ ? now : undefined);
+    if (next) this.#writes = { path, from: this.#options.editor.keep(extends_ ? now : next) };
+    return next && { ops: [], selection: next };
+  }
+  #writeOn(layout: WordLayout, clicks: number): Edit<WordSelection> | undefined {
+    const { path, from } = this.#writes!, begun = this.#options.editor.restore(from), next = begun && !isDrawn(begun) ? this.#pointTo(layout, path, clicks, begun) : undefined;
+    return next && { ops: [], selection: next };
+  }
+
+  // What Enter does first, with a tool that goes from click to click.
+  finish(document: WordDocument, selection: WordSelection): Edit<WordSelection> | undefined {
+    const edit = this.drawings.finish(document, drawnIn(selection));
+    return edit && this.#settled(document, selection, edit);
+  }
+
+  // Where the mouse is while no button is held. True: what is shown is another now.
+  over(place: PagePoint | undefined): boolean {
+    this.#at = place ?? this.#at;
+    return this.drawings.over(place && this.#piled(place));
   }
 
   // What is selected goes along with a finger, and so do its grips and a tool that draws. All else scrolls.
   grabs(document: WordDocument, selection: WordSelection | undefined, place: PagePoint | undefined): boolean {
+    this.#isFinger = true;
     const own = drawnIn(selection), at = place && this.#piled(place);
+    this.charts.parts(document, own ?? NONE);
     if (!at || (!own && !this.drawings.tool)) return false;
     if (this.drawings.tool || this.drawings.gripAt(document, own!, at)) return true;
+    if (!isDrawn(selection!)) return false; // the text that one writes in scrolls
     const path = this.#hit(this.#layoutOf(document), at).at(-1);
     return own!.drawings.some((one) => path && one.path.every((key, i) => key === path[i]) && !isLocked(get(document, one.path) as Drawing, 'move'));
   }
@@ -159,6 +224,7 @@ export class WordPointer {
   // In a text a drawing has no place of its own; and if none is selected any more, there is a caret.
   #settled(document: WordDocument, before: WordSelection | undefined, edit: Edit<DrawingSelection>): Edit<WordSelection> {
     const { ops, selection } = edit.ops.length ? inText(document, edit.selection, () => edit) : edit;
+    if (before && !isDrawn(before) && this.drawings.isBusy && samePath(chartAround(before)?.drawings[0]?.path ?? [], selection.drawings[0]?.path ?? [])) return { ops, selection: { ...before } }; // who sizes a chart goes on writing in it
     return { ops, selection: selection.drawings.length || !before ? selection : textAt(before) };
   }
 
@@ -176,15 +242,29 @@ export class WordPointer {
 
   // What is to be drawn over a page.
   marks({ document, selection }: WordShown, page: number, dragged: WordShown | undefined, look: GripLook): Scene {
-    if (!isDrawn(selection)) return [];
-    const layout = this.#layoutOf(document), own = { drawings: selection.drawings.filter(({ path }) => areaOf(layout, path.slice(0, path.lastIndexOf('drawing') + 1), page)?.page === page) };
+    const drawings = drawnIn(selection);
+    this.charts.parts(document, drawings ?? NONE);
+    if (!drawings) return [];
+    const layout = this.#layoutOf(document), own = { drawings: drawings.drawings.filter(({ path }) => areaOf(layout, path.slice(0, path.lastIndexOf('drawing') + 1), page)?.page === page) };
     if (!own.drawings.length) return [];
-    return [{ type: 'group', transform: [1, 0, 0, 1, 0, -this.#top(page)], items: paintGrips(this.drawings.grips(document, own), dragged && { edit: { ops: [], selection: own } }, { zoom: this.#zoom(), ...look }) }];
+    return [{ type: 'group', transform: [1, 0, 0, 1, 0, -this.#top(page)], items: paintGrips(this.drawings.grips(document, own), dragged && { edit: { ops: [], selection: own } }, { zoom: this.#zoom(), ...(this.#isFinger && { size: LARGE }), ...look }) }];
   }
 
   cursor(document: WordDocument, selection: WordSelection | undefined, place: PagePoint): string | undefined {
-    return this.drawings.cursor(document, drawnIn(selection), this.#piled(place));
+    const own = drawnIn(selection), at = this.#piled(place), parts = this.charts.parts(document, own ?? NONE);
+    if (this.#writes || (parts && own && selection && !isDrawn(selection) && !this.drawings.tool && this.charts.isOnText(document, own, at))) return 'text';
+    return this.drawings.cursor(document, own, at);
   }
 }
 
-const drawnIn = (selection: WordSelection | undefined): DrawingSelection | undefined => (selection && isDrawn(selection) ? selection : undefined);
+const NONE: DrawingSelection = { drawings: [] };
+// A chart that somebody writes in is selected as well.
+const drawnIn = (selection: WordSelection | undefined): DrawingSelection | undefined => selection && (isDrawn(selection) ? selection : chartAround(selection));
+
+// As charts are painted in a Word document, on nothing.
+const clears = new WeakMap<ChartEnvironment, ChartEnvironment>();
+function clear(environment: ChartEnvironment): ChartEnvironment {
+  let found = clears.get(environment);
+  if (!found) clears.set(environment, found = { ...environment, transparentCharts: true });
+  return found;
+}

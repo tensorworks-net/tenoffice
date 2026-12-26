@@ -93,7 +93,7 @@ function randomCommand(book: Workbook, dice: Dice): Op[] {
   if (!sheets.length) return [{ path: ['sheets'], at: 0, remove: 0, insert: [sheet(`N${++named}`)] }];
   const index = dice(sheets.length), home = sheets[index]!, path = ['sheets', index];
   const shifted = (ops: Op[], edit: SheetEdit): Op[] => [...ops, ...shiftReferences(book, home.id, edit)];
-  switch (dice(15)) {
+  switch (dice(17)) {
     case 0: case 1: case 2: {
       const what = dice(2) ? 'rows' as const : 'columns' as const, at = dice(what === 'rows' ? 11 : 7), count = 1 + dice(3);
       const edit = dice(2) ? { insert: what } : { delete: what };
@@ -118,6 +118,24 @@ function randomCommand(book: Workbook, dice: Dice): Op[] {
         ];
       });
       return [{ path: [...path, 'grid'], edit: { cells } satisfies GridEdit }];
+    }
+    case 15: case 16: {
+      // Rows or columns of a range change places, as when it is sorted.
+      const top = dice(8), left = dice(5), range = { top, left, bottom: top + 1 + dice(3), right: left + 1 + dice(2) }, byColumn = !dice(4);
+      const [first, last] = byColumn ? [range.left, range.right] : [range.top, range.bottom];
+      const lines = Array.from({ length: last - first + 1 }, (_, i) => first + i), from = lines.toSorted(() => dice(3) - 1);
+      const cells: [number, number, Cell | null][] = [];
+      for (const [i, line] of lines.entries()) {
+        for (let row = range.top; row <= range.bottom; row++) for (let column = range.left; column <= range.right; column++) {
+          if ((byColumn ? column : row) !== line) continue;
+          const old = byColumn ? home.grid.cell(row, from[i]!) : home.grid.cell(from[i]!, column);
+          cells.push([row, column, old ? { ...old, ...(old.formula !== undefined && dice(2) && { formula: randomFormula(dice, sheets, home) }) } : null]);
+        }
+      }
+      const carried = lines.map((line, i) => (byColumn
+        ? { from: { ...range, left: from[i]!, right: from[i]! }, to: { row: range.top, column: line } }
+        : { from: { ...range, top: from[i]!, bottom: from[i]! }, to: { row: line, column: range.left } }));
+      return [{ path: [...path, 'grid'], edit: { cells, carried } satisfies GridEdit }];
     }
     case 7: return [{
       path: [...path, 'grid'],

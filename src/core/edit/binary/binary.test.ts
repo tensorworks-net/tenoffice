@@ -31,6 +31,7 @@ test('rows and cells', () => {
   const object = '/sheets#0/grid', change: Change = { client: 5, seq: 1, after: {}, ops: [
     { object: `${object}/rows`, after: [0, 3], before: [0, 4], add: 2 },
     { object, cells: [[[5, 1], [0, 3], { content: { value: 1 } }], [[5, 2], [0, 3], { content: null, format: { bold: true } }]] },
+    { object, carry: [[[0, 7, 1], [0, 0, 16_384], [5, 1, 1], [0, 0, 16_384]], [[5, 1, 1], [0, 0, 16_384], [0, 7, 1], [0, 0, 16_384]]] },
     { object: `${object}/rows`, delete: [[0, 1, 3], [5, 1, 1]] },
     { object: `${object}/rows`, format: [[0, 0], [0, 1_048_575]], props: { height: 20 } },
   ] };

@@ -71,7 +71,8 @@ function tableOf(
     said = wanted === undefined ? undefined : parseRange(wanted);
   const pictures = picturesOf(workbook, sheet),
     used = sheet.grid.used,
-    all = bounds([...(used ? [used] : []), ...around, ...[...pictures.keys()].flatMap((cell) => parseRange(cell) ?? [])]);
+    beside = [...pictures.keys(), ...(sheet.comments ?? []).map(({ cell }) => cell)], // also at cells with nothing in them
+    all = bounds([...(used ? [used] : []), ...around, ...beside.flatMap((cell) => parseRange(cell) ?? [])]);
   // Without a range the table begins at A1, or what formulas say of cells would be wrong when it is read again; but not if
   // there is nothing for thousands of rows.
   const fromStart = all && { ...all, top: all.top < MOST_ROWS ? 0 : all.top, left: all.left < MOST_COLUMNS ? 0 : all.left };
@@ -222,7 +223,8 @@ function holds(value: Scalar | undefined, text: string): Record<string, string> 
   if (typeof value === 'boolean') return { 'x:bool': String(value).toUpperCase() };
   if (typeof value === 'object') return { 'x:err': value.error };
   if (value === undefined) return {};
-  if (value.split('\n').some((line) => SPACES.test(line))) return { 'x:str': value };
+  // Its format may put words around it, or hide it
+  if (value !== text || value.split('\n').some((line) => SPACES.test(line))) return { 'x:str': value };
   return /^[-+=\d.$(@'#]|^(?:true|false)$/i.test(value) ? { 'x:str': '' } : {}; // else it might be taken for a number
 }
 

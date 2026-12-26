@@ -24,6 +24,9 @@ test('what paints drawings at all is for the documents of Word and the sheets th
   expect(await loaded([{ type: 'drawing', drawing: shape('rect') }])).toEqual(['drawings']);
   expect(await loaded({ backgroundFill: { type: 'gradient', stops: [] } })).toEqual(['drawings']);
   expect(await loaded([{ ...shape('rect'), backgroundFill: true }])).toEqual([]);
+  const page = (type: string) => ({ background: { fill: { type } } });
+  expect(await loaded({ section: page('solid') })).toEqual([]);
+  for (const section of [page('image'), { laterPages: page('gradient') }, { headerRoom: { fill: { type: 'pattern' } } }]) expect(await loaded([{ props: { section } }])).toEqual(['drawings']);
   expect(await loaded([{ type: 'table', table: { rows: [] } }])).toEqual(['tables']);
   expect(await loaded([{ type: 'table', rows: [] }])).toEqual([]);
 });

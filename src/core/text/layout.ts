@@ -27,7 +27,7 @@ export interface TextStyle {
   // instead of `fill` for the letters, where it begins anew with each line, as gradients do
   readonly fillAt?: (place: Rect) => Paint;
   readonly stroke?: Stroke;
-  readonly underline?: { readonly style: UnderlineStyle; readonly paint?: Paint };
+  readonly underline?: { readonly style: UnderlineStyle; readonly paint?: Paint; readonly width?: number }; // where it is not the font's
   readonly strike?: 'single' | 'double';
   readonly background?: Paint;             // highlight or shading
   readonly border?: BorderLine & { readonly paint: Paint };

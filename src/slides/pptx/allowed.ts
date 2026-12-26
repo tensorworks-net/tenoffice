@@ -2,7 +2,7 @@
 // programs have such things; what PowerPoint itself has made passes as it is.
 import { mapDrawings } from '../../core/drawing/edit/ids.ts';
 import type { ListStyle, Shape } from '../../core/drawing/model.ts';
-import { cascadeCharacter, cascadeParagraph } from '../../core/drawing/paint/paragraphs.ts';
+import { cascadeCharacter, cascadeParagraph } from '../../core/drawing/list-style.ts';
 import { entryOf } from '../../core/entries.ts';
 import { COLOR_MAP, DEFAULT_THEME } from '../blank.ts';
 import type { Presentation, Slide } from '../model.ts';

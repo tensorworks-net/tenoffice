@@ -1,5 +1,6 @@
 // What keys, typing, the pointer and the clipboard do to a presentation, as commands without a browser in them.
-import { chain, get, type Path } from '../../core/document/op.ts';
+import { chain, get, type Path, type TextPosition } from '../../core/document/op.ts';
+import { textBox } from '../../core/drawing/edit/insert.ts';
 import { drawingsIn, nextDrawing } from '../../core/drawing/edit/keys.ts';
 import { group, ungroup } from '../../core/drawing/edit/lists.ts';
 import { drawingAt, type DrawingSelection } from '../../core/drawing/edit/places.ts';
@@ -8,18 +9,19 @@ import type { SnapOptions } from '../../core/drawing/edit/snap.ts';
 import { cellPath } from '../../core/drawing/edit/table.ts';
 import type { Point } from '../../core/drawing/edit/transform.ts';
 import type { DiagramFrame, Drawing } from '../../core/drawing/model.ts';
+import { Equations, insertEquation, isEquationKey, type EquationCommands } from '../../core/math/edit/insert.ts';
 import { asGroup } from '../../core/drawing/paint/drawing.ts';
 import { PIXELS_PER_POINT } from '../../core/paint/show.ts';
 import { caret, deleteSelection, isCaret, selectAll, selectOf, typeText, type TextSelection } from '../../core/text/edit/index.ts';
 import { fieldOf, isMac, typeOver, type EditorInputOptions, type Input, type KeyPress, type Press } from '../../core/text/edit/input/index.ts';
 import { onSlides, sheetAt, TEXT, textsOfDrawings } from '../edit/context.ts';
-import { duplicateDrawings, removeDrawings } from '../edit/drawings.ts';
+import { duplicateDrawings, insertDrawing, removeDrawings } from '../edit/drawings.ts';
 import { inputRule, type InputRule } from '../edit/input-rules.ts';
 import { onTexts, openText } from '../edit/text.ts';
 import { environmentFor } from '../layout/environment.ts';
-import { inCharts, lineEdges, lineStarts, type SlideEnvironment } from '../layout/index.ts';
+import { inCharts, lineEdges, lineStarts, sizeOfSheet, type SlideEnvironment } from '../layout/index.ts';
 import type { Presentation } from '../model.ts';
-import { laid, moveTo, type SlideView } from './moving.ts';
+import { laid, moveTo, paragraphOf, type SlideView } from './moving.ts';
 import type { SlideCommands } from './pasting.ts';
 import { SlidePointer } from './pointer.ts';
 import { areCells, drawnIn, isDrawn, isText, type PresentationSelection } from './selection.ts';
@@ -40,6 +42,7 @@ type PresentationEdit = ReturnType<Required<SlideCommands>['press']>;
 export class Desk {
   readonly #options: SlideInputOptions;
   readonly pointer: SlidePointer;
+  readonly equations = new Equations();
   diagrams: Diagrams | undefined;
   clipboard: typeof import('./clipboard.ts') | undefined;
   #diagrams: Promise<void> | undefined;
@@ -48,7 +51,7 @@ export class Desk {
   constructor(options: SlideInputOptions) {
     this.#options = options;
     const { editor, zoom = () => PIXELS_PER_POINT, snap } = options;
-    this.pointer = new SlidePointer({ editor, zoom, view: (document) => this.view(document), ...(snap && { snap }) });
+    this.pointer = new SlidePointer({ editor, zoom, equations: this.equations, view: (document) => this.view(document), ...(snap && { snap }) });
   }
 
   view(document: Presentation): SlideView | undefined {
@@ -74,7 +77,7 @@ export class Desk {
 
 const NO_TEXT = { text: '', from: 0, to: 0 } as const, NOT_WRITING = { ...NO_TEXT, quiet: true } as const;
 
-export function slideCommands({ editor, pointAt, rules }: Pick<SlideInputOptions, 'editor' | 'pointAt' | 'rules'>, desk: Desk): SlideCommands {
+export function slideCommands({ editor, pointAt, rules }: Pick<SlideInputOptions, 'editor' | 'pointAt' | 'rules'>, desk: Desk): SlideCommands & EquationCommands<Presentation, PresentationSelection> {
   const { pointer } = desk, to = (selection: PresentationSelection | undefined) => selection && { ops: [], selection };
   let column: { readonly x?: number; readonly selection: TextSelection } | undefined; // that the caret keeps to from line to line
 
@@ -83,6 +86,8 @@ export function slideCommands({ editor, pointAt, rules }: Pick<SlideInputOptions
     if (view && isText(selection) && selection.focus.path.includes('chart')) return inCharts(view.environment);
     return view?.diagrams && first && drawingAt(document, first.path)?.type === 'diagram' ? view.diagrams.inDiagrams(view.environment) : TEXT;
   };
+
+  const placing = (document: Presentation) => (at: TextPosition) => { const view = desk.view(document); return view && paragraphOf(view, at); };
 
   // To the end of what is written in a shape, into the first cell of a table, to the first point of a diagram.
   const open = (document: Presentation, selection: DrawingSelection): PresentationEdit => {
@@ -103,11 +108,16 @@ export function slideCommands({ editor, pointAt, rules }: Pick<SlideInputOptions
       if (isDrawn(selection)) pointer.charts.parts(document, selection); // which loads what they take
       if (!isText(selection)) return NOT_WRITING;
       if (areCells(selection)) return NO_TEXT;
+      if (selection.equation || view?.environment.inEquations) desk.equations.prepare();
+      const inEquation = desk.equations.now?.field(document, selection);
+      if (inEquation) return inEquation;
       const linesOf = (path: Path, from: number, to: number): readonly number[] => (view ? lineStarts(view.sheet, path, from, to, view.environment) : []);
       const isShownAsIs = view && laid(view, selection.focus).path === selection.focus.path; // but in a diagram
       return fieldOf(document, selection, undefined, isShownAsIs ? linesOf : undefined);
     },
     type(document, selection, typing) {
+      const inEquation = isText(selection) ? desk.equations.type(document, selection, typing) : undefined;
+      if (inEquation) return inEquation;
       if (isText(selection)) return areCells(selection) ? (typing.text ? write(document, selection, typing.text) : undefined) : typeOver(document, selection, typing, typeText);
       const opened = isDrawn(selection) && typing.text ? open(document, selection) : undefined;
       return opened && chain<Presentation, PresentationSelection>(document, opened.selection, () => opened, (document, selection) => (isText(selection) ? write(document, selection, typing.text) : { ops: [], selection }));
@@ -117,6 +127,8 @@ export function slideCommands({ editor, pointAt, rules }: Pick<SlideInputOptions
       const made = input.does === 'enter' ? pointer.finish(document, selection) : undefined;
       if (made) return made;
       if (!isText(selection)) return isDrawn(selection) ? inputDrawn(document, selection, input) : undefined;
+      const inEquation = desk.equations.now?.input(document, selection, input);
+      if (inEquation) return inEquation;
       const context = contextOf(document, selection);
       if (input.does !== 'delete' || input.unit !== 'line' || !isCaret(selection)) return doInput(document, selection, input, context, desk.diagrams);
       const view = desk.view(document), { path, offset } = selection.focus, edges = view && lineEdges(view.sheet, laid(view, selection.focus), view.environment), edge = input.direction < 0 ? edges?.start : edges?.end;
@@ -124,6 +136,8 @@ export function slideCommands({ editor, pointAt, rules }: Pick<SlideInputOptions
       return deleteSelection(document, selectOf({ path, from: Math.min(offset, edge.offset), to: Math.max(offset, edge.offset) }));
     },
     key(document, selection, event) {
+      if (event.altKey) desk.equations.prepare(); // for what comes next may be =
+      if (isEquationKey(event)) return newEquation(document, selection);
       if (!isDrawn(selection) || !selection.drawings.length) return undefined;
       return turnDrawings(document, selection, event, optionsOf(document)) ?? shortcut(document, selection, event);
     },
@@ -138,9 +152,26 @@ export function slideCommands({ editor, pointAt, rules }: Pick<SlideInputOptions
     grabs: (document, selection, at) => pointer.grabs(document, selection, pointAt(at)),
     pinch: (document, selection, { phase, from, to }) => pointer.pinch(document, selection, phase, from.map(pointAt), to.map(pointAt)),
     cancel: (_, selection) => (pointer.leave() ? to(selection && { ...selection }) : undefined),
-    copy: (document, selection) => desk.clipboard?.copied(document, selection, desk.view(document)!.environment, editor),
-    paste: async (clipboard, files, look) => (await desk.loadClipboard()).pasted(clipboard, files, () => desk.list(), editor, look),
+    copy: (document, selection) => (isText(selection) ? desk.equations.now?.copy(document, selection) : undefined) ?? desk.clipboard?.copied(document, selection, desk.view(document)!.environment, editor),
+    newEquation,
+    onEquation: (...changes) => (document, selection) => (isText(selection) ? desk.equations.now?.inEquation(document, selection, changes) : undefined),
+    async paste(clipboard, files, look) {
+      const command = await (await desk.loadClipboard()).pasted(clipboard, files, () => desk.list(), editor, look);
+      return (document, selection) => (isText(selection) ? desk.equations.now?.paste(document, selection, clipboard['text/plain'] ?? '') : undefined) ?? command?.(document, selection);
+    },
   };
+
+  // Where somebody writes, in the shape that is selected, or else in a text box of its own. In charts and diagrams there are none.
+  function newEquation(document: Presentation, selection: PresentationSelection): PresentationEdit {
+    const view = desk.view(document), list = desk.list(), insert = (document: Presentation, selection: PresentationSelection) => (isText(selection) ? insertEquation(document, selection, { display: true }) : { ops: [], selection });
+    if (!view || !list) return undefined;
+    const { type } = drawingAt(document, drawnIn(document, selection).drawings[0]?.path ?? []) ?? {};
+    if (isText(selection)) return areCells(selection) || type === 'chart' || type === 'diagram' ? undefined : insert(document, selection);
+    const into = type === 'shape' && isDrawn(selection) ? open(document, selection) : undefined, { width, height } = sizeOfSheet(view.sheet), size = { width: 240, height: 40 };
+    if (into) return chain<Presentation, PresentationSelection>(document, into.selection, () => into, insert);
+    return chain<Presentation, PresentationSelection>(document, selection, (document) => insertDrawing(document, list, textBox({ x: (width - size.width) / 2, y: (height - size.height) / 2, ...size })),
+      (document, selection) => (isDrawn(selection) ? open(document, selection) : undefined) ?? { ops: [], selection }, insert);
+  }
 
   // A diagram that has been edited is drawn anew, and becomes the shapes that one sees.
   function shownBy(document: Presentation, diagram: DiagramFrame): readonly Drawing[] {
@@ -153,11 +184,14 @@ export function slideCommands({ editor, pointAt, rules }: Pick<SlideInputOptions
   // ---- text ----
 
   function pressText(document: Presentation, selection: TextSelection, press: Press): PresentationEdit {
+    const inEquation = desk.equations.now?.press(document, selection, press, placing(document));
+    if (inEquation) return inEquation;
     switch (press.does) {
       case 'move': {
         const view = desk.view(document), next = view && moveTo(view, selection, press, column?.selection === selection ? column.x : undefined);
         column = next;
-        return to(next?.selection);
+        const isStep = (press.to === 'left' || press.to === 'right') && !press.reach && !press.extend;
+        return to((isStep && next && desk.equations.now?.entered(document, selection, next.selection)) || next?.selection);
       }
       case 'tab': return tab(document, selection, press.back, contextOf(document, selection), desk.diagrams);
       case 'enter': return press.held === 'command' ? nextText(document, selection) : undefined;

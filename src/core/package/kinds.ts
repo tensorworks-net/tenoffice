@@ -4,6 +4,7 @@
 // As little as possible is read: the directory of the package and a small part of it.
 import { entryOf } from '../entries.ts';
 import { DocumentError } from '../error.ts';
+import type { OtherFormat } from './others.ts';
 import { isZip, readZip, type ZipEntry } from './zip.ts';
 
 export type App = 'word' | 'sheets' | 'slides';
@@ -12,19 +13,20 @@ export type App = 'word' | 'sheets' | 'slides';
 // OOXML packages written as one XML file. `ooxml` has a password, and only behind that can be seen what it is.
 export const APPS = {
   docx: 'word', docm: 'word', dotx: 'word', dotm: 'word', doc: 'word', dot: 'word', rtf: 'word', odt: 'word', ott: 'word', fodt: 'word',
-  'xml-word2003': 'word', 'flat-docx': 'word', html: 'word', mht: 'word', md: 'word', txt: 'word',
+  'xml-word2003': 'word', 'flat-docx': 'word', html: 'word', mht: 'word', epub: 'word', md: 'word', txt: 'word',
   xlsx: 'sheets', xlsm: 'sheets', xltx: 'sheets', xltm: 'sheets', xlsb: 'sheets', xls: 'sheets', xlt: 'sheets', ods: 'sheets', ots: 'sheets', fods: 'sheets',
   'xml-excel2003': 'sheets', 'flat-xlsx': 'sheets', csv: 'sheets', tsv: 'sheets', slk: 'sheets', dif: 'sheets', dbf: 'sheets',
   pptx: 'slides', pptm: 'slides', potx: 'slides', potm: 'slides', ppsx: 'slides', ppsm: 'slides', ppt: 'slides', pot: 'slides', pps: 'slides',
   odp: 'slides', otp: 'slides', fodp: 'slides', 'flat-pptx': 'slides',
-  odg: undefined, pdf: undefined, ooxml: undefined,
+  ooxml: undefined,
 } as const satisfies Record<string, App | undefined>;
 
 export type FileFormat = keyof typeof APPS;
 
 export interface Sniffed {
-  readonly format: FileFormat;
+  readonly format: FileFormat | OtherFormat;
   readonly app?: App;
+  readonly noun?: string;                  // 'a Visio drawing', of what is known but cannot be opened
   readonly encrypted?: boolean; // it takes a password
 }
 
@@ -60,7 +62,7 @@ const MAIN_PARTS: Readonly<Record<string, FileFormat>> = {
 
 export const ODF_TYPES: Readonly<Record<string, FileFormat>> = {
   text: 'odt', 'text-template': 'ott', 'text-master': 'odt', 'text-web': 'odt', spreadsheet: 'ods', 'spreadsheet-template': 'ots',
-  presentation: 'odp', 'presentation-template': 'otp', graphics: 'odg', 'graphics-template': 'odg',
+  presentation: 'odp', 'presentation-template': 'otp',
 };
 
 export function mainType(text: string): FileFormat | undefined {
@@ -87,8 +89,9 @@ export function sniffZip(data: Uint8Array): Sniffed | undefined {
   const part = (name: string): ZipEntry | undefined => entries.get(names.get(name) ?? '');
 
   const manifest = part('meta-inf/manifest.xml'), described = text(manifest);
-  const odf = odfType(text(part('mimetype'))) ?? odfType(described);
+  const mimetype = text(part('mimetype')), odf = odfType(mimetype) ?? odfType(described);
   if (odf) return found(odf, described.includes('encryption-data') ? { encrypted: true } : {});
+  if (/^\s*application\/epub\+zip/.test(mimetype) || text(part('meta-inf/container.xml')).includes('application/oebps-package+xml')) return found('epub');
   const main = Object.keys(MAIN_PARTS).find((name) => names.has(name)) ?? '';
   const format = mainType(text(part('[content_types].xml'))) ?? entryOf(MAIN_PARTS, main);
   return format && found(format);

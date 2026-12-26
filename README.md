@@ -111,7 +111,7 @@ those a browser has to load, compressed, for each alone; what several of them ne
 | `@tensorworks-net/tenoffice…` | KB | |
 | --- | --- | --- |
 | (the package itself) | 18 | open, save and show pages of anything; the rest is loaded for what a file turns out to be |
-| `/word`, `/sheets`, `/slides` | 92, 88, 141 | open, make and save one kind of document |
+| `/word`, `/sheets`, `/slides` | 92, 88, 82 | open, make and save one kind of document |
 | `/word/layout` | 116 | pages of a document, and what is where on them |
 | `/word/edit` | 104 | commands on text; those on tables, pictures, fields, pages and versions are in `/word/edit/…` |
 | `/word/input` | 146 | keys, pointer, input methods and clipboard |

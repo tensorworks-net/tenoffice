@@ -6,12 +6,13 @@ import { PRESET_SHAPES } from '../../drawing/geometry/preset-shapes.ts';
 import { parseDefinition } from '../../drawing/geometry/presets.ts';
 import { resolveGeometry } from '../../drawing/geometry/shape.ts';
 import { writeOldShape, writeOldWarp } from '../../drawing/geometry/old-shapes.ts';
-import type { Drawing, Effects, Fill, Geometry, ImageFill, Line, LineEnd, Shape, TextBody } from '../../drawing/model.ts';
+import type { Drawing, Effects, Fill, Frame, Geometry, ImageFill, Line, LineEnd, Shape, TextBody } from '../../drawing/model.ts';
 import { isParagraph } from '../../text/text.ts';
 import { fromEmu } from '../../units.ts';
 import { pathOf } from '../addresses.ts';
 import { bytes, concat } from '../records.ts';
 import { ADJUSTMENTS, artArray, type ArtProps } from './properties.ts';
+import { DASHES as DASH_LENGTHS } from '../../drawing/paint/line.ts';
 import { ALIGNS, CAPS, COMPOUNDS, DASHES, END_SIZES, ENDS, JOINS, PATTERN_LINE } from './line.ts';
 import { writeDepth } from './depth.ts';
 import { BACKGROUND, PATTERN, PICTURE as PICTURE_FILL, SHADE, SHADE_CENTER, SHADE_SCALE, SHADE_SHAPE, SOLID, TEXTURE } from './fill.ts';
@@ -155,12 +156,12 @@ function writePath(path: PathData, point: (x: number, y: number) => void, segmen
 
 // ---- looks ----
 
-type Look = { readonly fill?: Fill; readonly line?: Line; readonly effects?: Effects; readonly scene3d?: string; readonly blackWhite?: string; readonly backgroundFill?: boolean };
+type Look = { readonly fill?: Fill; readonly line?: Line; readonly effects?: Effects; readonly scene3d?: string; readonly blackWhite?: string; readonly backgroundFill?: boolean; readonly frame?: Frame | undefined };
 
-function lookOf({ fill, line, effects, scene3d, blackWhite, backgroundFill }: Look, host: Host, groupFill: Fill | undefined, usual: { readonly fill: boolean; readonly line: boolean }): ArtProps {
+function lookOf({ fill, line, effects, scene3d, blackWhite, backgroundFill, frame }: Look, host: Host, groupFill: Fill | undefined, usual: { readonly fill: boolean; readonly line: boolean }): ArtProps {
   const mode = blackWhite === undefined ? -1 : BLACK_WHITE.indexOf(blackWhite), actual = fill?.type === 'group' ? groupFill : fill;
   return {
-    ...(actual ? fillOf(actual, host) : { fFilled: usual.fill }), ...(backgroundFill && { fFilled: true, fillType: BACKGROUND }),
+    ...(actual ? fillOf(actual, host, frame?.width) : { fFilled: usual.fill }), ...(backgroundFill && { fFilled: true, fillType: BACKGROUND }),
     ...(line ? lineOf(line, host) : { fLine: usual.line }),
     ...(effects?.outerShadow ? shadowOf(effects.outerShadow, host) : { fShadow: false }), ...writeDepth(scene3d, (color) => valueOf(color, host)), ...(mode >= 0 && { bWMode: mode }),
   };
@@ -187,7 +188,20 @@ function valueOf(color: Color, host: Host): number {
 
 const opacityOf = (color: Color, host: Host): number => resolveColor(color, host.colors)[3];
 
-export function fillOf(fill: Fill, host: Host): ArtProps {
+// LibreOffice draws no fade around a point on what is wider than that, and none at all as a background. There it gets one
+// around the shape, or for a point at the side one away from there. Office has the exact one in the DrawingML beside it.
+const WIDEST_CENTER = 800, ASIDE = 0.25;
+export const NO_CENTER = Infinity;
+
+function aroundPoint(fill: Extract<Fill, { type: 'gradient' }>, width: number): ArtProps {
+  const { left = 0.5, top = 0.5, right = 0.5, bottom = 0.5 } = fill.focus ?? {}, x = (right - left) / 2, y = (bottom - top) / 2; // from the point to the middle
+  if (width > WIDEST_CENTER && Math.max(Math.abs(x), Math.abs(y)) > ASIDE) return { fillType: SHADE_SCALE, fillAngle: shadeAngle((Math.atan2(y, x) * 180) / Math.PI) };
+  return { fillType: fill.path === 'shape' || width > WIDEST_CENTER ? SHADE_SHAPE : SHADE_CENTER, fillToLeft: left, fillToTop: top, fillToRight: 1 - right, fillToBottom: 1 - bottom };
+}
+
+const shadeAngle = (angle: number): number => (((90 - angle) % 360) + 360) % 360;
+
+export function fillOf(fill: Fill, host: Host, width = 0): ArtProps {
   switch (fill.type) {
     case 'none':
     case 'group': return { fFilled: false }; // of a group without a fill, else `lookOf` has it
@@ -208,7 +222,6 @@ export function fillOf(fill: Fill, host: Host): ArtProps {
     }
     case 'gradient': {
       const { stops, focus } = folded([...fill.stops].sort((a, b) => a.at - b.at)), first = stops[0]?.color ?? { rgb: 'FFFFFF' }, last = stops.at(-1)?.color ?? first;
-      const { left = 0.5, top = 0.5, right = 0.5, bottom = 0.5 } = fill.focus ?? {};
       return {
         fFilled: true, fillFocus: focus, ...colorOf('fillColor', first, host), ...colorOf('fillBackColor', last, host),
         ...opacity('fillOpacity', first, host), ...opacity('fillBackOpacity', last, host),
@@ -216,8 +229,8 @@ export function fillOf(fill: Fill, host: Host): ArtProps {
           fillShadeColors: artArray(8, stops.map(({ at, color }) => bytes('u4', valueOf(color, host), Math.round(at * 65536)))),
         }),
         ...(fill.path
-          ? { fillType: fill.path === 'shape' ? SHADE_SHAPE : SHADE_CENTER, fillToLeft: left, fillToTop: top, fillToRight: 1 - right, fillToBottom: 1 - bottom }
-          : { fillType: fill.scaled ? SHADE_SCALE : SHADE, fillAngle: (((90 - (fill.angle ?? 0)) % 360) + 360) % 360 }),
+          ? aroundPoint(fill, width)
+          : { fillType: fill.scaled ? SHADE_SCALE : SHADE, fillAngle: shadeAngle(fill.angle ?? 0) }),
         fUseShapeAnchor: fill.rotateWithShape ?? true,
       };
     }
@@ -256,10 +269,21 @@ export function lineOf(line: Line, host: Host): ArtProps {
     fLine: true, ...colorOf('lineColor', color, host), ...opacity('lineOpacity', color, host), lineWidth: fromEmu(width),
     ...(fill.type === 'pattern' && pattern && { lineType: PATTERN_LINE, lineFillBlip: pattern, ...colorOf('lineBackColor', fill.background, host) }),
     ...(typeof dash === 'string' && dash !== 'solid' && { lineDashing: placeOf(DASHES, dash, 0) }),
-    ...(Array.isArray(dash) && dash.length && { lineDashStyle: artArray(4, dash.map((length) => bytes('u4', Math.max(1, Math.round(length))))) }),
+    ...(Array.isArray(dash) && dash.length && { lineDashing: nearestDash(dash), lineDashStyle: artArray(4, dash.map((length) => bytes('u4', Math.max(1, Math.round(length))))) }),
     ...(cap && { lineEndCapStyle: placeOf(CAPS, cap, 2) }), ...(join && { lineJoinStyle: placeOf(JOINS, join, 2) }), ...(join === 'miter' && miterLimit !== undefined && { lineMiterLimit: miterLimit }),
     ...(compound && { lineStyle: placeOf(COMPOUNDS, compound, 0) }), ...(align === 'inside' && { fInsetPen: true }), ...endOf('Start', head), ...endOf('End', tail),
   };
+}
+
+// Dashes of one's own win over a preset where both are said, but LibreOffice knows only presets.
+function nearestDash(dash: readonly number[]): number {
+  const distances = DASHES.map((name) => {
+    const lengths = entryOf(DASH_LENGTHS, name);
+    if (lengths?.length !== dash.length) return Infinity;
+    return lengths.reduce((sum, length, i) => sum + Math.abs(Math.log(length / Math.max(0.1, dash[i]!))), 0);
+  });
+  const least = Math.min(...distances);
+  return least < Infinity ? distances.indexOf(least) : DASHES.indexOf('dash');
 }
 
 const endOf = (side: 'Start' | 'End', end: LineEnd | undefined): ArtProps => (!end || end.type === 'none' ? {} : {

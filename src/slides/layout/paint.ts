@@ -35,10 +35,11 @@ export function paintShapes(presentation: Presentation, slide: Slide, ids: reado
 }
 
 export function paintSheet(sheet: Sheet, environment: SlideEnvironment): Scene {
+  const own = environmentFor(sheet, environment), hasNoNotes = sheet.notesMaster && sheet.slide && !sheet.notes;
   return [
     ...paintBackground(sheet, environment),
-    ...behind(sheet).flatMap(({ of, shapes }) => shapes.flatMap((shape) => paintOn(sheet, of, shape, environment))),
-    ...ownShapes(sheet).flatMap((shape) => paintOn(sheet, 'slide', shape, environment)),
+    ...behind(sheet).flatMap(({ of, shapes }) => shapes.flatMap((shape) => paintOn(sheet, of, shape, environment, own))),
+    ...ownShapes(sheet).flatMap((shape) => (hasNoNotes && shape.placeholder?.type === 'body' ? [] : paintOn(sheet, 'slide', shape, environment, own))), // the master's text only says what to do
   ];
 }
 
@@ -56,30 +57,39 @@ const backgroundIn = remember((own: DrawingEnvironment): Scene => {
 // ---- drawings ----
 
 // A drawing of the sheet, or of what it stands on, as one item that says which it is.
-export function paintOn(sheet: Sheet, of: DrawingSource['of'], drawing: Drawing, environment: SlideEnvironment): Item[] {
+export function paintOn(sheet: Sheet, of: DrawingSource['of'], drawing: Drawing, environment: SlideEnvironment, own = environmentFor(sheet, environment)): Item[] {
   if (drawing.hidden) return [];
   if (sheet.notesMaster && drawing.placeholder?.type === 'slideImage') return slideImage(sheet, drawing, environment);
+  const known = of === 'slide' ? asBefore(drawing, own) : undefined;
+  if (known) return known.items.length ? [known] : [];
   const seen = of === 'slide' ? visible(drawing, sheet, environment) : drawing;
   if (!seen) return [];
   const number = isNumbered(seen) ? sheet.page ?? (sheet.slide && numberOf(sheet.presentation, sheet.slide)) : undefined;
-  const item = painted(seen, environmentFor(sheet, environment, number), of, sheet);
+  const item = painted(seen, number === undefined ? own : environmentFor(sheet, environment, number), of, sheet);
   return item.items.length ? [item] : [];
 }
 
 const paintings = new Memory<GroupItem>(); // one for the slide itself, its thumbnail, a show
 const painted = (drawing: Drawing, environment: DrawingEnvironment, of: DrawingSource['of'], sheet: Sheet): GroupItem => paintings.get([drawing, environment, of], () => {
-  if (of !== 'slide') return { type: 'group', items: paintDrawing(resolveDrawing(drawing, sheet), environment), source: { of, shape: drawing.id }, tag: { role: 'Artifact' } }; // on every slide, and so of none
-  const core = coreOf(drawing), known = core && standing.get(core)?.get(drawing.id), shift = known?.environment === environment ? shiftOf(known.drawing, drawing) : undefined;
-  if (shift) return { ...known!.item, transform: translation(...shift) };
-  const source: DrawingSource = { of, shape: drawing.id }, item: GroupItem = { type: 'group', items: paintDrawing(resolveDrawing(drawing, sheet), environment), source };
-  if (core && !showsBackground(drawing)) {
+  const source: DrawingSource = { of, shape: drawing.id };
+  const item: GroupItem = { type: 'group', items: paintDrawing(resolveDrawing(drawing, sheet), environment), source, ...(of !== 'slide' && { tag: { role: 'Artifact' } }) }; // on every slide, and so of none
+  const core = of === 'slide' && !showsBackground(drawing) ? coreOf(drawing) : undefined;
+  if (core) {
     if (!standing.has(core)) standing.set(core, new Map());
     standing.get(core)!.set(drawing.id, { drawing, environment, item });
   }
   return item;
 });
-// Where each was painted last: one that has only been moved since is that, moved.
+
+// Where each was painted last. One that has only been moved since is that, moved.
 const standing = new WeakMap<object, Map<string, { readonly drawing: Drawing; readonly environment: DrawingEnvironment; readonly item: GroupItem }>>();
+function asBefore(drawing: Drawing, environment: DrawingEnvironment): GroupItem | undefined {
+  const core = coreOf(drawing), known = core && standing.get(core)?.get(drawing.id);
+  if (known?.environment !== environment) return undefined;
+  if (known.drawing === drawing) return known.item;
+  const shift = shiftOf(known.drawing, drawing);
+  return shift && { ...known.item, transform: translation(...shift) };
+}
 
 // An empty placeholder is a place to put something, which nobody but its author sees; a fill or line it has all see.
 function visible(drawing: Drawing, sheet: Sheet, { prompts }: SlideEnvironment): Drawing | undefined {
