@@ -36,9 +36,36 @@ function checkChartParts(read: Read, tell: Tell): void {
   }
 }
 
+// A day since 1601, with a time to the second and a zone that is not too far away.
+const isDate = (text: string): boolean => /^\d{4}(?:-\d\d(?:-\d\d(?:T(?:[01]\d|2[0-3]):\d\d:\d\d(?:\.\d+)?(?:Z|\+(?:0\d|1[0-3]):\d\d|-(?:0\d|1[012]):\d\d)?)?)?)?$/.test(text) && text >= '1601';
+function checkDates(read: Read, tell: Tell): void {
+  for (const [name, text] of read(/^docProps\/(?:core|custom)\.xml$/)) for (const [, , date = ''] of text.matchAll(/<(dcterms:\w+|cp:lastPrinted|vt:filetime)(?: [^>]*)?>([^<]*)</g)) {
+    if (!isDate(date)) tell('A date of the properties is none for Office', `${name}: ${date}`);
+  }
+}
+
 // ---- Word ----
 
+// A control says by an element what it is for, and what may not be in it then.
+const IN_BOXES = ['w:sdt', 'w:tbl', 'w:tr', 'w:drawing', 'w:pict', 'w:object', 'w:footnoteReference', 'w:endnoteReference', 'w:commentReference'];
+const IN_TEXT = [...IN_BOXES, 'w:hyperlink', 'w:fldChar', 'w:fldSimple', 'w:ptab', 'w:ruby', 'w:sym', 'w:separator', 'w:continuationSeparator', 'w:annotationRef', 'w:footnoteRef', 'w:endnoteRef', 'm:e', 'm:num'];
+const LIMITS: readonly (readonly [kind: RegExp, names: readonly string[]])[] = [
+  [/<w:(?:text|dropDownList|comboBox|date)[ />]/, IN_TEXT], [/<w14:checkbox[ />]/, IN_BOXES], [/<w:picture[ />]/, [...IN_TEXT.filter((name) => name !== 'w:drawing'), 'wp:anchor', 'w:t']],
+];
+function checkControls(name: string, text: string, tell: Tell): void {
+  const open: { readonly limits: readonly string[]; paragraphs: number }[] = [];
+  for (const { 0: tag, index } of text.matchAll(/<\/w:sdt>|<[wm]p?:\w+(?=[ />])/g)) {
+    const element = tag.slice(1);
+    if (tag === '</w:sdt>') { open.pop(); continue; }
+    if (open.some(({ limits }) => limits.includes(element))) tell('A control has something in it that is not for its kind', `${name}: ${element}`);
+    const inner = open.at(-1);
+    if (element === 'w:p' && inner?.limits.length && ++inner.paragraphs > 1) tell('A control for a text of one line has several paragraphs', name);
+    if (element === 'w:sdt') { const about = text.slice(index, text.indexOf('<w:sdtContent', index)); open.push({ limits: LIMITS.find(([kind]) => kind.test(about))?.[1] ?? [], paragraphs: 0 }); }
+  }
+}
+
 function checkDocx(read: Read, tell: Tell): void {
+  for (const [name, text] of read(/^word\/[^/]*\.xml$/)) checkControls(name, text, tell);
   for (const [name, text] of read(/^word\/[^/]*\.xml$/)) for (const [shape] of text.matchAll(/<wps:spPr(?: [^>]*)?(?:\/>|>.*?<\/wps:spPr>)/gs)) {
     if (!/<a:(?:prst|cust)Geom[ >]/.test(shape)) tell('A shape has no outline', name);
   }
@@ -144,6 +171,7 @@ export function strictPackage(data: Uint8Array): Problem[] {
   // Each rule once, with the first example.
   const tell: Tell = (rule, detail) => { if (!found.has(rule)) found.set(rule, { rule, ...(detail !== undefined && { detail }) }); };
   const read: Read = (names) => [...parts].flatMap(([name, entry]) => (names.test(name) ? [[name, decoder.decode(entry.read())] as const] : []));
+  checkDates(read, tell);
   checkCharts(read, tell);
   checkChartParts(read, tell);
   if (parts.has('word/document.xml')) checkDocx(read, tell);

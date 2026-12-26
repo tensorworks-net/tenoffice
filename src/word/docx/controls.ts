@@ -1,6 +1,6 @@
 // Content controls: w:sdtPr (§17.5.2) with Microsoft's additions (w14, w15), and the properties of custom XML and smart tags.
 import { entryOf } from '../../core/entries.ts';
-import { child, elements, xml, type XmlElement } from '../../core/package/xml.ts';
+import { child, elements, serialize, xml, type XmlElement } from '../../core/package/xml.ts';
 import type { ControlStart, ControlSymbol } from '../model.ts';
 import { fill, store } from './bindings.ts';
 import { readCharacter, writeCharacter } from './character.ts';
@@ -51,7 +51,7 @@ const date: Codec<Control> = {
       ...(when && { value: when }), ...(format !== undefined && { format }), ...(language && { language }), ...(calendar && { calendar }), ...(stored && stored !== 'dateTime' && { stored }),
     };
   },
-  write: ({ kind, date: { value: when, format, language, calendar, stored } = {} }, name) => (kind === 'date' ? xml(name, { 'w:fullDate': when && fullDate(when) },
+  write: ({ kind, date: { value: when, format, language, calendar, stored } = {} }, name) => (kind === 'date' ? xml(name, { 'w:fullDate': when && isDate(fullDate(when)) ? fullDate(when) : undefined },
     format !== undefined && xml('w:dateFormat', { 'w:val': format }), language && xml('w:lid', { 'w:val': language }),
     xml('w:storeMappedDataAs', { 'w:val': stored ?? 'dateTime' }), calendar && xml('w:calendar', { 'w:val': calendar })) : undefined),
 };
@@ -148,7 +148,21 @@ function readProperties(element: XmlElement, context: ReadContext): Control {
   return { ...props, type: 'controlStart', kind: props.kind ?? 'richText' };
 }
 
-// Around `content`. The order of the elements in w:sdtPr is free, but Word wants the kind last.
+// What Word refuses a whole document for when it is in a control of this kind: they are for plain text in one paragraph, a box to tick, which may
+// be a symbol or a field, and one picture that stands in the line.
+const NOT_IN_BOXES = 'w:sdt|w:tbl|w:tr|w:drawing|w:pict|w:object|w:footnoteReference|w:endnoteReference|w:commentReference';
+const NOT_IN_PICTURES = 'w:hyperlink|w:fldChar|w:fldSimple|w:ptab|w:ruby|w:sym|w:separator|w:continuationSeparator|w:annotationRef|w:footnoteRef|w:endnoteRef|m:e|m:num';
+const elementsOf = (names: string): RegExp => new RegExp(`<(?:${names})[ />]`, 'g'), PARAGRAPHS = elementsOf('w:p'), DRAWINGS = elementsOf('w:drawing');
+const box = elementsOf(NOT_IN_BOXES), plain = elementsOf(`${NOT_IN_BOXES}|${NOT_IN_PICTURES}`), picture = elementsOf(`${NOT_IN_BOXES.replace('w:drawing', 'wp:anchor')}|${NOT_IN_PICTURES}|w:t|w:delText|w:br|m:t`);
+const REFUSED: Readonly<Partial<Record<Control['kind'], RegExp>>> = { text: plain, dropdown: plain, comboBox: plain, date: plain, checkbox: box, picture };
+
+function suits({ kind }: Control, content: readonly XmlElement[]): boolean {
+  const refused = REFUSED[kind], text = refused ? serialize(xml('w:sdtContent', null, content)) : '', count = (what: RegExp): number => text.match(what)?.length ?? 0;
+  return !refused || (count(refused) === 0 && count(PARAGRAPHS) < 2 && count(DRAWINGS) < 2);
+}
+
+// Around `content`. The order of the elements in w:sdtPr is free, but Word wants the kind last. One with more in it than its kind allows, as
+// editing may leave it, is for rich text.
 export function writeControl(control: Control, content: readonly XmlElement[], context: WriteContext): XmlElement {
   const { kind, element, extra } = control;
   if (kind === 'customXml' || kind === 'smartTag') {
@@ -156,6 +170,7 @@ export function writeControl(control: Control, content: readonly XmlElement[], c
     return xml(name, { 'w:uri': element?.uri, 'w:element': element?.name ?? 'tag' }, props.length > 0 && xml(`${name}Pr`, null, props), content);
   }
   store(control, content, context.stores);
-  return xml('w:sdt', null, xml('w:sdtPr', null, writeChildren(control, CONTROL, context)), xml('w:sdtContent', null, content));
+  const fitting: Control = suits(control, content) ? control : { ...control, kind: 'richText' };
+  return xml('w:sdt', null, xml('w:sdtPr', null, writeChildren(fitting, CONTROL, context)), xml('w:sdtContent', null, content));
 }
 

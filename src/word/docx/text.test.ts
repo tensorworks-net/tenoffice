@@ -153,6 +153,20 @@ test('content controls around blocks and in lines', () => {
   expect(embedOf(document, 'controlStart')).toEqual({ type: 'controlStart', kind: 'text', alias: 'Name', id: '12' });
 });
 
+// Word 2021 says that a file is corrupted in which it is otherwise.
+test('a control with more in it than its kind allows is one for rich text', () => {
+  const control = (kind: string, content: string): string => `<w:sdt><w:sdtPr><w:id w:val="12"/>${kind}</w:sdtPr><w:sdtContent>${content}</w:sdtContent></w:sdt>`, inLine = (kind: string, content: string): string => bodyOf(documentOf(p(control(kind, content))));
+  const text = '<w:text/>', check = '<w14:checkbox><w14:checked w14:val="1"/></w14:checkbox>', symbol = '<w:r><w:sym w:font="Wingdings" w:char="F0FE"/></w:r>', page = `${char('begin')}${code('PAGE')}${char('separate')}${r('1')}${char('end')}`;
+  const math = (content: string): string => `<m:oMath>${content}</m:oMath>`, letter = '<m:r><m:t>x</m:t></m:r>', shape = '<w:r><w:pict><v:rect style="width:50pt;height:20pt"/></w:pict></w:r>';
+  for (const content of [page, control('', r('a')), symbol, shape, math(`<m:rad><m:e>${letter}</m:e></m:rad>`)]) expect(inLine(text, content)).not.toContain(`${text}</w:sdtPr>`);
+  for (const content of [r('a'), '', math(letter)]) expect(inLine(text, content)).toContain(text);
+  for (const content of [symbol, page]) expect(inLine(check, content)).toContain('w14:checkbox');
+  expect(inLine(check, shape)).not.toContain('w14:checkbox');
+  expect(inLine('<w:picture/>', r('a'))).toBe(p(control('', r('a'))));
+  expect(bodyOf(documentOf(control(text, p(r('a')))))).toContain(text);
+  expect(bodyOf(documentOf(control(text, p(r('a')) + p(r('b')))))).not.toContain(text);
+});
+
 test('a control that has lost its other half is not written', () => {
   const document = documentOf(p(r('a')));
   const text = { blocks: [{ type: 'paragraph', props: {}, content: [{ embed: { type: 'controlEnd' }, props: {} }, { text: 'a', props: {} }, { embed: { type: 'controlStart', kind: 'text' }, props: {} }, { embed: { type: 'fieldEnd' }, props: {} }] }] } as RichText;

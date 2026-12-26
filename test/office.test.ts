@@ -49,6 +49,8 @@ const REFUSED: Readonly<Record<string, readonly string[]>> = {
   'thick.doc': ['A modification has a value that it may not have'],
   'permission.doc': ['Who may edit something is not said as Word does'],
   'letter.doc': ['The list of the pages of formatting is at the start of the table stream'],
+  'control.docx': ['A control has something in it that is not for its kind'],
+  'dates.docx': ['A date of the properties is none for Office'],
   'everything.docx': ['A shape has no outline'],
   'budget.xlsx': ['There are words among the numbers of a chart'],
   'budget.xlsb': ['There are words among the numbers of a chart'],
