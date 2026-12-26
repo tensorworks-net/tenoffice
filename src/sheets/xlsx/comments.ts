@@ -5,13 +5,13 @@ import {
 } from '../../core/package/xml.ts';
 import { fromPixels, pixels } from '../../core/units.ts';
 import { plainText, richText, type RichText } from '../../core/text/text.ts';
-import type { CellComment, SheetAnchor } from '../model.ts';
+import type { CellComment, SheetAnchor, Workbook } from '../model.ts';
 import { cellName, parseCell } from '../refs.ts';
 import { keepText, leftover, mergeExtra, tidy } from './extra.ts';
 import { escape, isYes, unescape } from './fields.ts';
 import { readText, writeText } from './strings.ts';
 
-const THREAD = 'tc=';
+const THREAD = 'tc=', UNKNOWN = 'Author'; // as Office calls who has no name
 const GUID = /^\{[\dA-F]{8}(?:-[\dA-F]{4}){3}-[\dA-F]{12}\}$/i;
 
 interface NoteBox {
@@ -109,6 +109,36 @@ export function readThreads(root: XmlElement): CellComment[] {
       ...keepText(rest),
     };
   });
+}
+
+// The same for the same text, for what is written twice to be alike.
+function guidOf(text: string): string {
+  if (GUID.test(text)) return text;
+  const hex = [0, 1, 2, 3].map((part) => {
+    let hash = 0x811c9dc5 ^ part;
+    for (let i = 0; i < text.length; i++) hash = Math.imul(hash ^ text.charCodeAt(i), 0x01000193);
+    return (hash >>> 0).toString(16).padStart(8, '0');
+  }).join('').toUpperCase();
+  return `{${[hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join('-')}}`;
+}
+
+// Excel does not open a file with a thread whose id, or whose author's, is no GUID, nor one by somebody who is not among the people.
+// Comments from other files, and people with the ids of a program, are given what it wants.
+export function withPeople(workbook: Workbook): Workbook {
+  const people = new Map(Object.entries(workbook.people ?? {}).map(([id, name]) => [guidOf(id), name]));
+  const sheets = workbook.sheets.map((sheet) => {
+    if (!sheet.comments?.some(({ threaded }) => threaded)) return sheet;
+    const idOf = (id: string): string => guidOf(GUID.test(id) ? id : `${sheet.id}/${id}`); // elsewhere they count on each sheet
+    const comments = sheet.comments.map((comment) => {
+      const { id, author = '', parent, threaded } = comment;
+      if (!threaded) return comment;
+      const person = guidOf(author);
+      if (!people.has(person)) people.set(person, author || UNKNOWN);
+      return { ...comment, id: idOf(id), author: person, ...(parent !== undefined && { parent: idOf(parent) }) };
+    });
+    return { ...sheet, comments };
+  });
+  return people.size ? { ...workbook, sheets, people: Object.fromEntries(people) } : workbook;
 }
 
 export const writeThreads = (comments: readonly CellComment[]): XmlElement =>

@@ -164,3 +164,11 @@ test('data in whole columns is where Excel looks for it', async () => {
   expect(Object.values(pivotCaches!)[0]!.source).toBe('Data!A:B');
   expect(values).toEqual(['Row Labels', 'Sum of Price', 'North', 1, 'South', 2, '(blank)', 'Grand Total', 3]);
 });
+
+test('values in the rows say so, or Excel does not open the file', async () => {
+  const rootOf = async (wanted: Omit<NewPivot, 'source'>): Promise<string> => /<pivotTableDefinition[^>]*>/.exec(textOf(await fileOf(await made(wanted)), TABLE))![0];
+  const values = ['Price', { field: 'Price', function: 'count' }] as const;
+  expect(await rootOf({ rows: ['Region', { values: true }], values })).toMatch(/ dataOnRows="1"(?!.* dataPosition)/);
+  expect(await rootOf({ rows: [{ values: true }, 'Region'], values })).toMatch(/ dataOnRows="1" dataPosition="0"/);
+  expect(await rootOf({ rows: ['Region'], values })).not.toMatch(/dataOnRows|dataPosition/);
+});

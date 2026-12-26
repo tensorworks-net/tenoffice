@@ -128,8 +128,9 @@ export function writeTable(
   table: SheetTable, id: number,
   differential: (format: CellFormat) => number,
   extra?: XmlElement,
+  tables?: ReadonlySet<string>, // the names of all, see `tableNames`
 ): XmlElement {
-  const kept = child(extra, 'x:table'),
+  const place = { table: table.name, tables }, kept = child(extra, 'x:table'),
     keptColumns = [...elements(child(kept, 'x:tableColumns'), 'x:tableColumn')];
   const ids = idsOf(table, keptColumns);
   const columns = table.columns.map((column, i) => {
@@ -142,8 +143,8 @@ export function writeTable(
     const element = xml(
       'x:tableColumn',
       { id: ids[i], ...writeFields(column, COLUMN), ...Object.fromEntries(numbers) },
-      formula !== undefined && xml('x:calculatedColumnFormula', null, escape(writeReadable(formula, table.name))),
-      totalsFormula !== undefined && xml('x:totalsRowFormula', null, escape(writeReadable(totalsFormula, table.name))),
+      formula !== undefined && xml('x:calculatedColumnFormula', null, escape(writeReadable(formula, place))),
+      totalsFormula !== undefined && xml('x:totalsRowFormula', null, escape(writeReadable(totalsFormula, place))),
     );
     return rest ? mergeExtra(element, { name: 'extra', attributes: {}, children: [rest] }) : element;
   });

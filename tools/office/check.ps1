@@ -2,11 +2,13 @@
 # mended, what is in them, and as a PDF or pictures how they look. Nothing is saved back, macros are off, links are not followed.
 # With -Record it also says every text, value and place, and saves each document in its own format to <To>\saved: what record.ts makes
 # the files in test/office of, which stand in for Office where there is none.
+# With -As xlsx it saves each as that instead, so that kept.ts can say what Excel has found in a file of any kind. With -Via xls it first
+# turns each into that kind by itself, and then opens what came of it: what is lost on this way the kind of file cannot hold.
 #
-#   powershell.exe -NoProfile -ExecutionPolicy Bypass -File check.ps1 -App word -From <directory> -To <directory> [-Match edited-*] [-Look or -Pdf] [-Record]
+#   powershell.exe -NoProfile -ExecutionPolicy Bypass -File check.ps1 -App word -From <directory> -To <directory> [-Match 'edited-*,single-*'] [-Look or -Pdf] [-Record] [-As xlsx] [-Via xls]
 #
 # One line of JSON for each document goes to <To>\<App>.jsonl at once, so that nothing is lost if a program has to be ended.
-param([Parameter(Mandatory)][ValidateSet('word', 'excel', 'powerpoint')][string]$App, [Parameter(Mandatory)][string]$From, [Parameter(Mandatory)][string]$To, [string]$Match = '*', [switch]$Look, [switch]$Pdf, [switch]$Record, [int]$Width = 960)
+param([Parameter(Mandatory)][ValidateSet('word', 'excel', 'powerpoint')][string]$App, [Parameter(Mandatory)][string]$From, [Parameter(Mandatory)][string]$To, [string]$Match = '*', [switch]$Look, [switch]$Pdf, [switch]$Record, [string]$As, [string]$Via, [int]$Width = 960)
 $ErrorActionPreference = 'Stop'
 $kinds = @{ word = 'docx', 'doc', 'rtf', 'odt'; excel = 'xlsx', 'xlsb', 'xls', 'ods'; powerpoint = 'pptx', 'ppt', 'odp' }[$App]
 $process = @{ word = 'winword'; excel = 'excel'; powerpoint = 'powerpnt' }[$App]
@@ -15,9 +17,10 @@ $out = Join-Path $To "$App.jsonl"
 # Somebody who works in the program is not to be disturbed: PowerPoint would even be the same one.
 if (Get-Process $process -ErrorAction SilentlyContinue) { throw "$process is in use" }
 $done = @{}; if (Test-Path $out) { Get-Content $out | ForEach-Object { $done[($_ | ConvertFrom-Json).name] = $true } }
-$files = Get-ChildItem $From -File | Where-Object { $_.Name -like $Match -and $kinds -contains $_.Extension.TrimStart('.') -and -not $done[$_.Name] } | Sort-Object { $kinds.IndexOf($_.Extension.TrimStart('.')) }, Name
+function Test-Match([string]$name) { [bool]($Match.Split(',') | Where-Object { $name -like $_ }) } # several, with commas
+$files = Get-ChildItem $From -File | Where-Object { (Test-Match $_.Name) -and $kinds -contains $_.Extension.TrimStart('.') -and -not $done[$_.Name] } | Sort-Object { $kinds.IndexOf($_.Extension.TrimStart('.')) }, Name
 $no = 0; $yes = -1
-$saved = Join-Path $To 'saved'; if ($Record) { New-Item -ItemType Directory -Force $saved | Out-Null }
+$saved = Join-Path $To 'saved'; if ($Record -or $As) { New-Item -ItemType Directory -Force $saved | Out-Null }
 $format = @{ docx = 12; doc = 0; rtf = 6; odt = 23; xlsx = 51; xlsb = 50; xls = 56; ods = 60; pptx = 24; ppt = 1; odp = 35 }
 $failures = @{ -2146826288 = '#NULL!'; -2146826281 = '#DIV/0!'; -2146826273 = '#VALUE!'; -2146826265 = '#REF!'; -2146826259 = '#NAME?'; -2146826252 = '#NUM!'; -2146826246 = '#N/A' }
 function Get-Values($sheet) {                           # by rows, from A1; not of sheets with a lot of data
@@ -58,15 +61,25 @@ try {
           $document.Close(0)
         }
         'excel' {
-          $document = $program.Workbooks.Open($file.FullName, 0, $true, [Type]::Missing, 'none', 'none', $true)
+          $from = $file.FullName
+          if ($Via) {
+            $document = $program.Workbooks.Open($from, 0, $true, [Type]::Missing, 'none', 'none', $true); $from = "$target.$Via"
+            $document.CheckCompatibility = $false; $document.SaveAs($from, $format[$Via]); $document.Close($false); $document = $null
+          }
+          $document = $program.Workbooks.Open($from, 0, $true, [Type]::Missing, 'none', 'none', $true)
           $about.opened = $true; $about.caption = $program.ActiveWindow.Caption; $about.sheets = $document.Sheets.Count; $about.charts = 0; $about.pivots = 0; $about.slicers = $document.SlicerCaches.Count
+          foreach ($what in 'conditions', 'tables', 'links', 'comments', 'shapes', 'sparklines', 'checked') { $about[$what] = 0 }; $about.names = $document.Names.Count
           # All values of a sheet at once: asked one by one, a cell takes a hundredth of a second.
           $before = @{}; $wrong = New-Object System.Collections.Generic.List[string]; $about.formulas = 0; $about.different = 0
           foreach ($sheet in $document.Worksheets) {
             $about.charts += $sheet.ChartObjects().Count; $about.pivots += $sheet.PivotTables().Count
+            $about.conditions += $sheet.Cells.FormatConditions.Count; $about.tables += $sheet.ListObjects.Count; $about.links += $sheet.Hyperlinks.Count; $about.comments += $sheet.Comments.Count
+            $about.shapes += $sheet.Shapes.Count; $about.sparklines += $sheet.Cells.SparklineGroups.Count; try { $about.checked += $sheet.Cells.SpecialCells(-4174).CountLarge } catch { }
             try { $about.formulas += $sheet.UsedRange.SpecialCells(-4123).CountLarge } catch { continue }
             if ($sheet.UsedRange.CountLarge -gt 1 -and $sheet.UsedRange.CountLarge -le 100000) { $before[$sheet.Name] = $sheet.UsedRange.Value2 }
           }
+          # As it is, before anything is calculated or refreshed.
+          if ($As) { $document.CheckCompatibility = $false; $document.SaveAs((Join-Path $saved "$($file.Name).$As"), $format[$As]) }
           $program.CalculateFull()
           if ($Record) { $about.values = [ordered]@{}; foreach ($sheet in $document.Worksheets) { $about.values[$sheet.Name] = Get-Values $sheet } }
           foreach ($sheet in $document.Worksheets) {

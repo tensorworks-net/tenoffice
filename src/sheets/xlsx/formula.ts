@@ -5,6 +5,7 @@ import { entryOf } from '../../core/entries.ts';
 import { isKnownFunction } from '../formula/functions/index.ts';
 import { original, readable } from '../formula/readable.ts';
 import { tokenize, type Token } from '../formula/tokens.ts';
+import type { Workbook } from '../model.ts';
 import { parseArea } from '../refs.ts';
 import { fullReference } from '../tables.ts';
 
@@ -73,12 +74,29 @@ export function readFormula(source: string): string {
 }
 
 // The same for one that Excel may not be able to read, which would keep it from opening the file: `onUnreadable` hears of it.
-export const writeReadable = (formula: string, table?: string, onUnreadable?: (formula: string) => void, macros = false): string =>
-  writeFormula(readable(formula, onUnreadable, macros), table);
+export const writeReadable = (
+  formula: string, { onUnreadable, macros = false, ...place }: FormulaPlace & {
+    readonly onUnreadable?: (formula: string) => void;
+    readonly macros?: boolean | undefined; // whether it may have functions of macro sheets
+  } = {},
+): string => writeFormula(readable(formula, onUnreadable, macros), place);
 
-// From the model to a file. `table` is the one the formula's cell is in, for [@Column].
-export function writeFormula(formula: string, table?: string): string {
-  if (!/[#@[]/.test(formula) && !(formula.match(/(?<![A-Z\d.])[A-Z][A-Z\d.]*(?=\()/gi) ?? []).some((name) => isLate(name.toUpperCase())))
+export interface FormulaPlace {
+  readonly table?: string | undefined;     // the one that the formula's cell is in, for [@Column]
+  readonly tables?: ReadonlySet<string> | undefined; // see `tableNames`
+}
+
+// The names of all tables, in capitals.
+export const tableNames = ({ sheets }: Pick<Workbook, 'sheets'>): ReadonlySet<string> =>
+  new Set(sheets.flatMap(({ tables = [] }) => tables.map(({ name }) => name.toUpperCase())));
+
+// Words that may be the name of a table with nothing behind it.
+const ALONE = /[\p{L}_\\][\p{L}\p{N}_.\\]*(?![\p{L}\p{N}_.\\[(!'])/gu;
+
+// From the model to a file.
+export function writeFormula(formula: string, { table, tables }: FormulaPlace = {}): string {
+  const isTable = (name: string): boolean => tables !== undefined && tables.has(name.toUpperCase());
+  if (!/[#@[]/.test(formula) && !(tables?.size && formula.match(ALONE)?.some(isTable)) && !(formula.match(/(?<![A-Z\d.])[A-Z][A-Z\d.]*(?=\()/gi) ?? []).some((name) => isLate(name.toUpperCase())))
     return formula;
   const tokens = tokenize(formula);
   const parameters = parametersOf(tokens), passed = passedFunctions(tokens);
@@ -93,8 +111,10 @@ export function writeFormula(formula: string, table?: string): string {
             ? `_xlfn._xlws.${name}`
             : text;
     }
+    // A table's name alone is said with brackets: Excel shows #NAME? for ROWS(Sales) in a file.
     if (type === 'name')
-      return parameters.has(text.toUpperCase()) ? `_xlpm.${text}` : passed.has(i) ? `_xleta.${text.toUpperCase()}` : text;
+      return parameters.has(text.toUpperCase()) ? `_xlpm.${text}` : passed.has(i) ? `_xleta.${text.toUpperCase()}`
+        : isTable(text) ? `${text}[]` : text;
     // Behind the #REF! of a sheet that is gone we have what was looked for there. Excel shows that too, but does not open a file with it.
     if (type === 'error') return text.startsWith('#REF!') ? '#REF!' : text;
     if (type !== 'table') return text;

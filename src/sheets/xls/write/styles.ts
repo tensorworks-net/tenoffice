@@ -143,15 +143,16 @@ export class StyleTable {
 
   // ---- records of their own ----
 
+  // A font without a size or a name has those of the usual one, as Excel takes it.
   #fontRecord(font: CellFont, known?: FontInfo): Uint8Array {
-    const { size = 10, bold, italic, strike, outline, shadow, color, script } = font;
+    const { size = this.normal.size ?? 10, bold, italic, strike, outline, shadow, color, script } = font;
     const family = font.family ?? Math.max(0, FAMILIES.indexOf(known?.family));
     const charset = font.charset ?? Number.parseInt(known?.charset ?? '0', 16);
     return bytesOf((out) => {
       out.u16(Math.round(Math.min(Math.max(size, 1), MOST_FONT_SIZE) * 20));
       out.u16((italic ? 2 : 0) | (strike && strike !== 'none' ? 8 : 0) | (outline ? 0x10 : 0) | (shadow ? 0x20 : 0));
       out.u16(this.#palette.number(color, AUTOMATIC)).u16(bold ? 700 : 400).u16(Math.max(0, SCRIPTS.indexOf(script ?? 'normal')));
-      writeShort(out.u8(underlineCode(font)).u8(family).u8(charset).u8(0), (font.font?.latin || 'Arial').slice(0, 31));
+      writeShort(out.u8(underlineCode(font)).u8(family).u8(charset).u8(0), (font.font?.latin || this.normal.font?.latin || 'Arial').slice(0, 31));
     });
   }
 

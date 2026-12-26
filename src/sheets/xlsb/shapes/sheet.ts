@@ -71,7 +71,7 @@ const PAGE: readonly Shape[] = [
     u32('paperSize', { usual: 1 }), u32('scale', { usual: 100 }), u32('horizontalDpi', { usual: 600 }),
     u32('verticalDpi', { usual: 600 }), u32('copies', { usual: 1 }),
     i32('firstPageNumber', { usual: 1 }), u32('fitToWidth', { usual: 1 }), u32('fitToHeight', { usual: 1 }),
-    flags(2, [1, 'pageOrder', ['downThenOver', 'overThenDown']], orientation, 'blackAndWhite', 'draft', notes, noOrientation,
+    flags(2, [1, 'pageOrder', ['downThenOver', 'overThenDown']], orientation, 1, 'blackAndWhite', 'draft', notes, noOrientation,
       'useFirstPageNumber', notesAtEnd,
       [2, 'errors', ['displayed', 'blank', 'dash', 'NA']]),
     rel(),
@@ -98,6 +98,13 @@ const PANE_CELL: Field = {
   },
 };
 
+// Frozen without having been split before has both bits, though the specification forbids that. Excel takes the second alone for a split.
+const PANE_STATES = ['split', 'frozenSplit', 'frozen', 'frozen'];
+const FROZEN: BitField = {
+  bits: 2, read: (value, to) => { if (value) setAttribute(to, 'state', PANE_STATES[value]!); },
+  write: (from) => Math.max(0, PANE_STATES.lastIndexOf(getAttribute(from, 'state') ?? 'split')),
+};
+
 const VIEWS: readonly Shape[] = [
   many(133, 134, 'x:sheetViews'),
   many(139, 140, 'x:sheetViews', [], { inside: 'x:chartsheet' }),
@@ -115,7 +122,7 @@ const VIEWS: readonly Shape[] = [
   }),
   one(151, 'x:pane', [
     f64('xSplit', { usual: 0 }), f64('ySplit', { usual: 0 }), PANE_CELL, word('u32', 'activePane', PANES, 'topLeft'),
-    flags(1, [2, 'state', ['split', 'frozenSplit', 'frozen']]),
+    flags(1, FROZEN),
   ]),
   one(152, 'x:selection',
     [word('u32', 'pane', PANES, 'topLeft'), cell('activeCell', 'A1'), u32('activeCellId', { usual: 0 }), ranges()]),

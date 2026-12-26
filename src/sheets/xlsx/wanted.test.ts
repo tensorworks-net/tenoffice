@@ -1,13 +1,44 @@
 // What Excel 2021 wants of a file beyond what the documents say: without it the file is not opened, or something is shown otherwise.
+// Asked of it with one small workbook for each feature (tools/office/features.ts).
 import { expect, test } from 'vitest';
 import { Package } from '../../core/package/opc.ts';
-import { createWorkbook, read, write, type NewSheet, type Workbook } from '../index.ts';
+import { richText } from '../../core/text/text.ts';
+import { createWorkbook, read, write, type CellComment, type NewSheet, type Workbook } from '../index.ts';
 
 const book = (sheet: Omit<NewSheet, 'name'>, more: Partial<Workbook> = {}): Workbook =>
   ({ ...createWorkbook({ sheets: [{ name: 'S', ...sheet }] }), ...more });
 const partOf = async (workbook: Workbook, part: string): Promise<string> =>
   new TextDecoder().decode(Package.read(await write(workbook)).data(part));
 const SHEET = '/xl/worksheets/sheet1.xml';
+
+test('the colors of a data bar are those that its attributes speak of, in that order, and the axis has one', async () => {
+  const colorsOf = async (more: object): Promise<string[]> => {
+    const bar = { type: 'bar', color: { rgb: '4472C4' }, min: { type: 'min' }, max: { type: 'max' }, ...more } as never;
+    const text = await partOf(book({ rows: [[1], [2]], conditions: [{ ranges: 'A1:A2', rule: bar }] }), SHEET);
+    return [...text.split('<x14:dataBar')[1]!.matchAll(/<x14:(\w+Color) rgb="FF(\w+)"/g)].map(([, name, rgb]) => `${name} ${rgb}`);
+  };
+  expect(await colorsOf({ axis: { position: 'automatic' } })).toEqual(['axisColor 000000']);
+  expect(await colorsOf({ axis: { position: 'none' } })).toEqual([]);
+  expect(await colorsOf({
+    border: { rgb: 'C00000' }, negative: { fill: { rgb: 'FF0000' }, border: { rgb: '00B050' } }, axis: { position: 'middle', color: { rgb: '123456' } },
+  })).toEqual(['borderColor C00000', 'negativeFillColor FF0000', 'negativeBorderColor 00B050', 'axisColor 123456']);
+});
+
+test('threads and who wrote them have GUIDs, and all who did are among the people', async () => {
+  const said = (id: string, more: Partial<CellComment>): CellComment => ({ id, cell: 'A1', text: richText(id), threaded: true, ...more });
+  const own = '{0A1B2C3D-0000-4000-8000-000000000001}', comments = [
+    said('c1', { author: 'Ada' }), said('c2', { author: 'user 7', parent: 'c1' }), said('c3', { cell: 'B1' }), said(own, { cell: 'C1', author: own }),
+  ];
+  const workbook = book({ rows: [[1]], comments }, { people: { 'user 7': 'Grace', [own]: 'Edsger' } });
+  const { people = {}, sheets: [sheet] } = await read(await write(workbook)), found = sheet!.comments!;
+  const ids = [...Object.keys(people), ...found.map(({ id }) => id)];
+  expect(ids.filter((id) => !/^\{[\dA-F]{8}(-[\dA-F]{4}){3}-[\dA-F]{12}\}$/.test(id))).toEqual([]);
+  expect(found.map(({ author }) => people[author!])).toEqual(['Ada', 'Grace', 'Author', 'Edsger']);
+  expect(found[1]!.parent).toBe(found[0]!.id);
+  expect(new Set(found.map(({ id }) => id)).size).toBe(4);
+  expect(found[3]).toMatchObject({ id: own, author: own });
+  expect(await partOf(workbook, '/xl/threadedComments/threadedComment1.xml')).toBe(await partOf(workbook, '/xl/threadedComments/threadedComment1.xml'));
+});
 
 test('a height for all rows that somebody chose says so, or Excel measures the default font', async () => {
   const withDefaults = (defaults: NonNullable<Workbook['sheets'][number]['defaults']>): Workbook => book({ rows: [[1]], defaults });
@@ -19,4 +50,15 @@ test('a height for all rows that somebody chose says so, or Excel measures the d
     expect((await read(await write(chosen, format))).sheets[0]!.defaults, format).toMatchObject({ rowHeight: 24, custom: true });
     expect((await read(await write(usual, format))).sheets[0]!.defaults, format).not.toHaveProperty('custom');
   }
+});
+
+test('the name of a table alone has brackets in the formulas of a file', async () => {
+  const workbook = createWorkbook({
+    names: { All: 'Fruit' },
+    sheets: [{
+      name: 'S', cells: { A1: { table: 'Fruit', columns: ['N'], rows: [[1], [2]] }, D1: { formula: 'ROWS(fruit)+Fruits+LEN("Fruit")' }, D2: { formula: 'SUM(Fruit[N])' } },
+    }],
+  });
+  expect([...(await partOf(workbook, SHEET)).matchAll(/<f>(.*?)<\/f>/g)].map(([, text]) => text)).toEqual(['ROWS(fruit[])+Fruits+LEN("Fruit")', 'SUM(Fruit[N])']);
+  expect(await partOf(workbook, '/xl/workbook.xml')).toContain('>Fruit[]</definedName>');
 });

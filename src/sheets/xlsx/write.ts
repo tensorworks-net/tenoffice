@@ -18,11 +18,11 @@ import { resolveFormat, styleFormat } from '../format.ts';
 import { areaName, areaOf, parseRange } from '../refs.ts';
 import { writeRows, type CellSource } from './cells.ts';
 import { BAGS, writeBags } from './checkboxes.ts';
-import { writePeople } from './comments.ts';
+import { withPeople, writePeople } from './comments.ts';
 import { mergeExtra, parseExtra, sorted, writeExtensions } from './extra.ts';
 import { writeExternal } from './externals.ts';
 import { escape, escapeInline, writeFields } from './fields.ts';
-import { writeReadable } from './formula.ts';
+import { tableNames, writeReadable } from './formula.ts';
 import { withDynamic } from './metadata.ts';
 import { picturesInCells } from './read.ts';
 import { RICH_PARTS, RichValues } from './rich-values.ts';
@@ -90,11 +90,11 @@ export const write = async (workbook: Workbook, options: WriteOptions): Promise<
 const MACROS = /^application\/vnd\.ms-(?:office\.vbaProject|office\.vbaProjectSignature|word\.vbaData)/;
 
 export async function writePackage(
-  workbook: Workbook,
+  given: Workbook,
   { type, macros, onWarning, diagram }: WriteOptions,
   target: PartTarget = XML_TARGET,
 ): Promise<Package> {
-  const file = new Package(),
+  const workbook = withPeople(given), file = new Package(),
     { extension } = target,
     workbookPart = WORKBOOK.replace(/xml$/, extension),
     { sheets } = workbook;
@@ -213,6 +213,7 @@ export async function writePackage(
     },
     dynamicIndex: () => (dynamic ??= withDynamic(keptMetadata)).index,
     keepsMetadata: metadataPart !== undefined,
+    tables: tableNames(workbook),
     onUnreadable,
     onLongText: (length) =>
       onWarning?.({ message: `A text of ${length} characters was cut: Excel has room for 32,767 in a cell` }),
@@ -405,7 +406,8 @@ function keptParts(
 }
 
 // `macros`: whether formulas may have the functions of macro sheets, as GET.CELL.
-export function writeNames({ names, sheets }: Workbook, macros: boolean, onUnreadable?: (formula: string) => void): XmlElement[] {
+export function writeNames(workbook: Workbook, macros: boolean, onUnreadable: (formula: string) => void = () => {}): XmlElement[] {
+  const { names, sheets } = workbook, tables = tableNames(workbook);
   const places = new Map(sheets.map(({ id }, i) => [id, i]));
   const filters = sheets.flatMap(({ id, name, filter }): DefinedName[] => {
     const range = filter && parseRange(filter.range);
@@ -421,7 +423,7 @@ export function writeNames({ names, sheets }: Workbook, macros: boolean, onUnrea
         xml(
           'x:definedName',
           { ...writeFields(name, NAME), localSheetId, ...(macro && !extra && { xlm: true }) },
-          escape(writeReadable(formula, undefined, onUnreadable, macros)),
+          escape(writeReadable(formula, { tables, onUnreadable, macros })),
         ),
         extra,
       ),

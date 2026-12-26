@@ -193,6 +193,7 @@ function readBar(element: XmlElement, prefix: string): DataBar {
 
 // ---- writing ----
 
+const BLACK: Color = { rgb: '000000' };
 const NEW_ICONS = new Set(['3Stars', '3Triangles', '5Boxes']);
 const isNew = ({ rule }: ConditionalFormat): boolean =>
   rule.type === 'icons' && (rule.custom !== undefined || NEW_ICONS.has(rule.set));
@@ -339,6 +340,8 @@ function writeLooks(rule: ConditionalRule, prefix: 'x' | 'x14'): XmlElement | un
   if (rule.type !== 'bar') return undefined;
   const { min, max, color, border, negative, axis } = rule;
   if (prefix === 'x') return xml('x:dataBar', writeFields(rule, BAR), threshold(min), threshold(max), writeColor(color));
+  // Excel takes the colors one after the other for what the attributes say there is: that of the bar is in the rule of Excel 2007, and
+  // would be taken here for that of the border or the axis. The axis has to have one.
   return xml(
     'x14:dataBar',
     {
@@ -346,15 +349,14 @@ function writeLooks(rule: ConditionalRule, prefix: 'x' | 'x14'): XmlElement | un
       ...writeFields(rule, BAR_2010),
       ...(border && { border: true }),
       ...(!negative?.fill && { negativeBarColorSameAsPositive: true }),
-      ...(negative?.border && { negativeBarBorderColorSameAsPositive: false }),
+      ...(border && negative?.border && { negativeBarBorderColorSameAsPositive: false }),
       ...(axis && axis.position !== 'automatic' && { axisPosition: axis.position }),
     },
     threshold(min),
     threshold(max),
-    writeColor(color, 'x14:fillColor'),
     writeColor(border, 'x14:borderColor'),
     writeColor(negative?.fill, 'x14:negativeFillColor'),
-    writeColor(negative?.border, 'x14:negativeBorderColor'),
-    writeColor(axis?.color, 'x14:axisColor'),
+    border && writeColor(negative?.border, 'x14:negativeBorderColor'),
+    axis?.position !== 'none' && writeColor(axis?.color ?? BLACK, 'x14:axisColor'),
   );
 }

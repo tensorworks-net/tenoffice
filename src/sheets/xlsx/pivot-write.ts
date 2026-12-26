@@ -60,7 +60,7 @@ function comparable({ name: _, range: _range, style: _style, xml: _xml, fields =
 
 const KNOWN_ATTRIBUTES = new Set([
   ...attributesOf(OPTIONS),
-  'indent', 'outline', 'outlineData', 'compact', 'compactData', 'showMissing',
+  'indent', 'outline', 'outlineData', 'compact', 'compactData', 'showMissing', 'dataOnRows', 'dataPosition',
 ]);
 const FIELD_ATTRIBUTES = new Set([
   ...attributesOf(FIELD),
@@ -164,6 +164,7 @@ class TableWriter {
         ...(layouts.some(Boolean) && { compact: '0' }),
         ...(dataLayout !== 'tabular' && { outlineData: '1' }),
         ...(dataLayout && { compactData: '0' }),
+        ...this.#dataPlace(rowFields, across),
         ...(empty === undefined && root && attribute(root, 'showMissing') === '0' && { showMissing: '0' }),
       },
       xml('x:location', { ref: pivot.range, ...this.#location(across, body) }),
@@ -193,6 +194,14 @@ class TableWriter {
       kept('x:colHierarchiesUsage'),
       withExtension(root, EXTENSIONS.table, 'hideValuesRow', valuesRow ? undefined : '1'),
     );
+  }
+
+  // Where the names of the data are, said once more: without it Excel does not open a file that has them among the rows.
+  #dataPlace(rows: readonly number[], columns: readonly number[]): Record<string, string | number | undefined> {
+    const isInRows = rows.includes(VALUES), axis = isInRows ? rows : columns, at = axis.indexOf(VALUES);
+    // With one kind of data there are no names, but where they would be is kept.
+    if (at < 0) return { dataOnRows: attribute(this.#root, 'dataOnRows'), dataPosition: attribute(this.#root, 'dataPosition') };
+    return { ...(isInRows && { dataOnRows: '1' }), ...(at < axis.length - 1 && { dataPosition: at }) };
   }
 
   #location(columns: readonly number[], body: PivotBody | undefined): Record<string, number | undefined> {

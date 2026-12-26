@@ -153,7 +153,7 @@ const THRESHOLD: Field = custom(
     const { tokens, extra } = value === undefined || isNumber ? NO_TOKENS : book.writeFormula(unescape(value));
     const isIcon = from.parent?.element.name === 'x:iconSet';
     out.u32(Math.max(1, (THRESHOLDS as readonly unknown[]).indexOf(type))).f64(isNumber ? Number(value) : 0).u32(isIcon ? 1 : 0)
-      .u32(getAttribute(from, 'gte') === '0' ? 0 : 1).u32(tokens.length);
+      .u32(isIcon && getAttribute(from, 'gte') !== '0' ? 1 : 0).u32(tokens.length);
     if (tokens.length) out.u32(tokens.length).bytes(tokens).u32(extra.length).bytes(extra);
   },
 );
@@ -171,8 +171,21 @@ const THRESHOLD_14: Field = custom(
     const value = formulaOf(from.element, 'xm:f'), type = getAttribute(from, 'type') ?? 'num';
     const isIcon = from.parent?.element.name === 'x14:iconSet';
     out.u32(Math.max(1, (THRESHOLDS as readonly unknown[]).indexOf(type))).f64(isPlainNumber(value) ? Number(value) : 0)
-      .u32(isIcon ? 1 : 0).u32(getAttribute(from, 'gte') === '0' ? 0 : 1);
+      .u32(isIcon ? 1 : 0).u32(isIcon && getAttribute(from, 'gte') !== '0' ? 1 : 0);
     out.u32(value ? book.writeFormula(value).tokens.length : 0);
+  },
+);
+
+// An icon of a rule that has its own: none at all has no set and no number.
+const ICON: Field = custom(
+  (reader, to) => {
+    const set = ICON_SETS_14[reader.u32()], icon = reader.u32();
+    setAttribute(to, 'iconSet', set ?? 'NoIcons');
+    setAttribute(to, 'iconId', String(set ? icon : 0));
+  },
+  (out, from) => {
+    const set = (ICON_SETS_14 as readonly unknown[]).indexOf(getAttribute(from, 'iconSet'));
+    out.u32(set < 0 ? NONE : set).u32(set < 0 ? NONE : attributeNumber(from, 'iconId'));
   },
 );
 
@@ -209,7 +222,7 @@ const BAR: readonly Field[] = [
 export const CONDITION_SHAPES: readonly Shape[] = [
   many(461, 462, 'x:conditionalFormatting', [count('x:cfRule'), yes('u32', 'pivot'), ranges()]),
   many(463, 464, 'x:cfRule', [RULE]),
-  many(465, 466, 'x:iconSet', [word('u32', 'iconSet', ICON_SETS, '3TrafficLights1'), flags(2, 1, '+showValue', 'reverse')]),
+  many(465, 466, 'x:iconSet', [word('u32', 'iconSet', ICON_SETS, '3TrafficLights1'), flags(2, 1, '-showValue', 'reverse')]),
   many(467, 468, 'x:dataBar', [u8('minLength', { usual: 10 }), u8('maxLength', { usual: 90 }), yes('u8', 'showValue', true)]),
   many(469, 470, 'x:colorScale'),
   one(471, 'x:cfvo', [THRESHOLD]),
@@ -226,10 +239,10 @@ export const CONDITION_SHAPES: readonly Shape[] = [
   many(1048, 1049, 'x14:cfRule', [header({ formulas: ['xm:f'] }), RULE_14]),
   many(1051, 1156, 'x14:dataBar', [skip(4), ...BAR]),
   many(1052, 1155, 'x14:iconSet',
-    [skip(4), word('u32', 'iconSet', ICON_SETS_14, '3TrafficLights1'), flags(2, 'custom', '+showValue', 'reverse')]),
+    [skip(4), word('u32', 'iconSet', ICON_SETS_14, '3TrafficLights1'), flags(2, 'custom', '-showValue', 'reverse')]),
   many(1157, 1158, 'x14:colorScale', [skip(4)]),
   one(1050, 'x14:cfvo', [header({ formulas: ['xm:f'] }), THRESHOLD_14]),
-  one(1112, 'x14:cfIcon', [skip(4), word('u32', 'iconSet', ICON_SETS_14), u32('iconId')]),
+  one(1112, 'x14:cfIcon', [skip(4), ICON]),
   ...BAR_COLORS.map((name) =>
     one(1055, name, [skip(4), ownColor], {
       inside: 'x14:dataBar', as: nextColor, when: ({ parent }) => parent !== undefined && hasColor(parent, name),

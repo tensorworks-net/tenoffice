@@ -9,6 +9,7 @@ import type { TokenClass } from '../../biff/functions.ts';
 import type { Workbook } from '../../model.ts';
 import type { CellSource } from '../../xlsx/cells.ts';
 import { escape, readColor } from '../../xlsx/fields.ts';
+import { sorted } from '../../xlsx/extra.ts';
 import { TYPES } from '../../xlsx/names.ts';
 import { writeText } from '../../xlsx/strings.ts';
 import type { PartTarget, SharedString } from '../../xlsx/write.ts';
@@ -151,7 +152,7 @@ export function binaryTarget(workbook: Workbook, warn: (warning: Warning) => voi
             where: workbook.sheets[sheet]?.name ?? part,
           }),
       }, source);
-      later(file, part, entryOf(BINARY, type) ?? type, tree(element, bookOf(sheet, part), records.out.copy()));
+      later(file, part, entryOf(BINARY, type) ?? type, tree(withMargins(element), bookOf(sheet, part), records.out.copy()));
     },
     strings(file, part, type, strings: readonly SharedString[], count) {
       later(file, part, entryOf(BINARY, type) ?? type, (records) => {
@@ -171,6 +172,11 @@ export function binaryTarget(workbook: Workbook, warn: (warning: Warning) => voi
     },
   };
 }
+
+// Excel does not open a file in which what came after Excel 2007 is directly behind the conditional formats. It writes margins always.
+const USUAL_MARGINS = xml('x:pageMargins', { left: 0.7, right: 0.7, top: 0.75, bottom: 0.75, header: 0.3, footer: 0.3 });
+const withMargins = (sheet: XmlElement): XmlElement =>
+  (child(sheet, 'x:extLst') && !child(sheet, 'x:pageMargins') ? sorted({ ...sheet, children: [...sheet.children, USUAL_MARGINS] }) : sheet);
 
 const never = (): never => { throw new Error('This is for reading'); };
 
@@ -195,11 +201,17 @@ const whole = (font: XmlElement, usual: XmlElement | undefined): XmlElement => {
 const extensionOf = (styles: XmlElement | undefined): XmlElement | undefined =>
   [...elements(child(styles, 'x:extLst'), 'x:ext')].find(({ attributes: { uri = '' } }) => uri.toUpperCase() === LOOKS_URI.toUpperCase());
 
+// In an .xlsx a font without a name or a size has those of the first one. Excel does not open an .xlsb with such a font.
+const withFont = (font: XmlElement, first: XmlElement): XmlElement => {
+  const missing = ['x:sz', 'x:name'].flatMap((name) => (child(font, name) ? [] : child(first, name) ?? []));
+  return missing.length ? { ...font, children: [...font.children, ...missing] } : font;
+};
+
 function withLists(root: XmlElement, fonts: readonly XmlElement[], looks: readonly XmlElement[]): XmlElement {
   const old = child(root, 'x:extLst'), extension = extensionOf(root);
   const children = root.children.map((node) =>
     (isElement(node) && node.name === 'x:fonts'
-      ? { ...node, attributes: { ...node.attributes, count: String(fonts.length) }, children: fonts } : node));
+      ? { ...node, attributes: { ...node.attributes, count: String(fonts.length) }, children: fonts.map((font) => withFont(font, fonts[0]!)) } : node));
   if (!looks.length) return { ...root, children };
   const list = xml('x:ext', { uri: LOOKS_URI },
     xml(LOOKS_14, { count: looks.length }, looks.map((look) => ({ ...look, name: 'x14:dxf' }))));

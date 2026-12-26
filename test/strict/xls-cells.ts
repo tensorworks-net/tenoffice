@@ -60,6 +60,13 @@ export function checkCells(sheet: Part, globals: Globals, tell: Tell): void {
     if (name === 'Formula') checkFormula(records, i, starts, users, tell);
   }
   for (const [key, cell] of users) if (!starts.has(key)) tell('A cell shares a formula that there is not', `${cell} to ${key}`);
+  // Excel ends at once where a cell of an array does not say which one it is in, be it empty.
+  const sharing = new Map(users.map(([key, cell]) => [cell, key]));
+  for (const { data } of records.filter(({ name }) => name === 'Array')) {
+    const [top, bottom, left, right] = [u16(data), u16(data, 2), data[4]!, data[5]!], key = `${top}, ${left}`, missing: string[] = [];
+    for (let r = top; r <= bottom; r++) for (let c = left; c <= right; c++) if (sharing.get(`${r}, ${c}`) !== key) missing.push(`${r}, ${c}`);
+    if (missing.length) tell('A cell of an array has no formula, or that of another', `${missing.length} of the array at ${key}, first ${missing[0]}`);
+  }
   if (dimensions && last >= 0) {
     const { data } = dimensions;
     if (u32(data) > first || u32(data, 4) <= last || u16(data, 8) > left || u16(data, 10) <= right) tell('A cell is outside of what the sheet says', `${first} to ${last}, ${left} to ${right} for ${[u32(data), u32(data, 4), u16(data, 8), u16(data, 10)]}`);

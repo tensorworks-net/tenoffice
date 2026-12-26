@@ -31,7 +31,7 @@ test.each([
 });
 
 test('columns of the same row are named in full', () => {
-  expect(writeFormula('[@Price]*T[@[Tax rate]]+SUM([Price])', 'Sales')).toBe(
+  expect(writeFormula('[@Price]*T[@[Tax rate]]+SUM([Price])', { table: 'Sales' })).toBe(
     'Sales[[#This Row],[Price]]*T[[#This Row],[Tax rate]]+SUM([Price])',
   );
 });
@@ -66,7 +66,7 @@ test.each([
   ['FACT()'], ['ROW((SUM(1),C1:C2))'], ['COUNTIF({1,2},">1")'], ['COUNTIF(A1:A3*2,1)'], ['RANK(1,{1,2})'], ['SUMIFS(A:A,B:B)'], ['IFS(1,2,3)'], ['1E+309'], ['{1,2;3}'],
   ['STYLE("Good")'], ['1+zoom(1)'], ['GET.CELL(38,A1)'], ['SORTBY(A1:A3,B1:B3,1,C1:C3)'], ['GETPIVOTDATA("a",A1,"b")'], ['LET(1,1,1)'], ['LET(A1,1,A1)'], ['LET(x,1,x,2,x)'], ['SUM(1'], ['SUM(FACT(),"say ""hi""")'],
 ])('Excel would not open a file with %s, so that is a text in it, and a formula here again', (formula) => {
-  const told: string[] = [], file = writeReadable(formula, undefined, (what) => told.push(what));
+  const told: string[] = [], file = writeReadable(formula, { onUnreadable: (what) => told.push(what) });
   expect(file).toMatch(/^_xludf\.DUMMYFUNCTION\("/);
   expect(told).toEqual([formula]);
   expect(readFormula(file)).toBe(formula);

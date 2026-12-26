@@ -10,6 +10,8 @@ const grid = new GridBuilder();
 grid.cell(0, 0, { value: 'A text' });
 grid.cell(0, 1, { value: 2 });
 grid.cell(40, 1, { formula: 'B1*2', value: 4 });
+grid.cell(50, 0, { formula: 'A1:B1', array: 'A51:C51', value: 1 });
+grid.cell(50, 1, { value: 77 });
 const good = await xls.write!(createWorkbook({ sheets: [{ name: 'One', grid: grid.build() }, { name: 'Two' }] }));
 // The same file with some bytes of the workbook changed: those that stand there now, and those that are to.
 const changed = (before: readonly number[], after: readonly number[]): string[] => {
@@ -32,4 +34,9 @@ it('finds a record that is missing', () => {
 });
 it('finds a cell with a look or a string that is not there', () => {
   expect(changed([0xfd, 0, 10, 0, 0, 0, 0, 0, 15, 0, 0], [0xfd, 0, 10, 0, 0, 0, 0, 0, 99, 0, 7])).toEqual(['A look is not there, or that of a style: a cell', 'A cell has a string that there is not']);
+});
+it('finds a cell that lies in an array and has no part in it', () => {
+  // The last formula record, that of C51, belongs to another cell, and then to no array.
+  const last = [6, 0, 27, 0, 50, 0, 2, 0];
+  expect(changed(last, [...last.slice(0, 6), 3, 0])).toEqual(expect.arrayContaining(['A cell of an array has no formula, or that of another']));
 });

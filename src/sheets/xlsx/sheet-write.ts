@@ -106,7 +106,7 @@ export function writeSheet(sheet: Sheet, context: SheetWriteContext): void | Pro
       tablePart(id, target.extension),
       'table',
       TYPES.table,
-      writeTable(table, id, differential, restore(table.extra, tablePart(id, target.extension))),
+      writeTable(table, id, differential, restore(table.extra, tablePart(id, target.extension)), context.cells.tables),
     );
   });
   for (const pivot of sheet.pivots ?? []) {

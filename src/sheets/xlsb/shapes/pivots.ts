@@ -313,10 +313,10 @@ const RUN: Field = custom(
 );
 const run = (name: string): Shape => more(191, 192, name, [RUN], { only: 'reading' });
 
-// The names of fields that a formula uses.
+// The names of fields that a formula uses. Whatever the function is for, it is 1 in all files, and Excel does not open one with another.
 const NAME_SHAPES: readonly Shape[] = [
   many(253, 254, NAMES, [count('name')]),
-  many(255, 256, 'name', [i32('field'), u8('function', { none: 0xff }), flags(1, 'isMissing', 7)]),
+  many(255, 256, 'name', [i32('field'), u8('function', { usual: 1 }), flags(1, 'isMissing', 7)]),
   many(257, 258, 'pairs', [count('pair')]),
   many(259, 260, 'pair', [flags(1, 'isPosition', 'isRelative', 6), u32('field'), i32('item')]),
 ];
