@@ -12,6 +12,7 @@ import { buildStyles } from './build-styles.ts';
 import { characterOf } from './character.ts';
 import { buildLists } from './lists.ts';
 import { answers } from './notes.ts';
+import { withNumbers } from './page-number.ts';
 import { paragraphOf } from './paragraph.ts';
 import { Reader } from './reader.ts';
 import { isEastAsian, settingsOf } from './settings.ts';
@@ -67,7 +68,7 @@ function readFile(data: Uint8Array, options: ReadOptions, isFragment: boolean): 
   const each = <T extends object>(texts: Readonly<Record<string, T>>, change: (value: T) => T): Record<string, T> => Object.fromEntries(Object.entries(texts).map(([id, value]) => [id, change(value)]));
   const separators = each(reader.separators, (parts) => each(parts, settle)) as NoteSeparators;
   return gatherNotes({
-    ...bare, body: settle(content), headers: each(reader.stories, settle), comments: each(reader.comments, (comment) => ({ ...comment, content: settle(comment.content) })),
+    ...bare, body: settle(content), headers: withNumbers(each(reader.stories, settle), reader.numbered), comments: each(reader.comments, (comment) => ({ ...comment, content: settle(comment.content) })),
     ...(Object.keys(separators).length && { noteSeparators: separators }),
   });
 }

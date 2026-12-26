@@ -58,6 +58,7 @@ as many in 121, LibreOffice in 118.
 ## Sections, headers
 
 - [x] Kinds of breaks, columns of equal and different widths, line numbers, page numbers, vertical alignment, page borders, direction, line and character grid, notes of a section
+- [x] The number of the page at a place of its own (`\pgnx`, `\pgny`, in 206 of 2150 files): a frame in the header, as Word makes it
 - [x] A file that ends with `\sect` has no other section after it: the one that ends there is the last, with its headers (350387.rtf)
 - [x] Headers and footers of all, first, left and right pages; of one that is given twice the last counts, and one in a note or a shape is none
 - [~] The kind of paper, the side of the gutter: a section of ours has them, RTF only the document

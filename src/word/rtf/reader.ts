@@ -21,6 +21,7 @@ import { ByteBuffer, CLOSE, END, HEX, OPEN, Scanner, SYMBOL, TEXT, WORD } from '
 import type { Destination, Group } from './destination.ts';
 import { RtfPictures, type ObjectHere } from './pictures.ts';
 import type { RawShape } from './shapes.ts';
+import type { NumberPlace } from './page-number.ts';
 import type { RawSection } from './section.ts';
 import { NEW_DOCUMENT, type RawDocument } from './settings.ts';
 import type { Story } from './story.ts';
@@ -74,6 +75,8 @@ export class Reader implements ReadContext {
   section: Mutable<Partial<RawSection>> = {};
   headers: PageVariants = {};
   footers: PageVariants = {};
+  numberPlaces: readonly NumberPlace[] = []; // that hold until a section has a header of its own
+  readonly numbered = new Map<string, readonly NumberPlace[]>(); // the headers with such a number
   side: Side | undefined;
   inNote = false;
   nested = false;                          // in the definition of a row in a cell

@@ -15,6 +15,7 @@ const textOf = ({ content }: Paragraph): string => content.map(({ text, embed })
 const texts = (text: RichText): string[] => paragraphs(text).map(textOf);
 const first = (body: string, header?: string): Paragraph => paragraphs(read(body, header).body)[0]!;
 const props = (body: string): unknown => first(`\\pard\\plain ${body}`).content[0]!.props;
+const sectionsOf = ({ body, section }: WordDocument): SectionProps[] => [...paragraphs(body).flatMap(({ props }) => (props.section ? [props.section as SectionProps] : [])), section];
 const embedIn = <T extends Embed>(body: string, type: string): T => first(body).content.find(({ embed }) => embed?.type === type)!.embed as T;
 
 // ---- characters ----
@@ -316,6 +317,15 @@ test('a section that ends with the file is the last one', () => { // 350387.rtf,
   const { body: { blocks }, section, headers } = read('{\\sectd\\marglsxn720{\\header top\\par}a\\par b\\sect }');
   expect([section.marginLeft, texts(headers[section.headers!.default!]!)]).toEqual([36, ['top']]);
   expect(blocks.map((block) => isParagraph(block) && [plainText({ blocks: [block] }), block.props.section])).toEqual([['a', undefined], ['b', undefined]]);
+});
+
+test('the number of the page at a place of its own is a frame in the header', () => { // asked of Word 2021
+  const document = read('\\sectd\\pgndec\\pgnx6120\\pgny15120 a\\sect\\sectd b\\sect\\sectd\\pgnx2000 c\\sect c\\sect\\sectd{\\header Own\\par}d\\sect\\sectd\\pgnx0\\pgny0 e\\sect\\sectd\\pgny1000{\\header Last\\par}f');
+  const shown = sectionsOf(document).map(({ headers }) => headers && paragraphs(document.headers[headers.default!]!).map(({ props, content }) => {
+    const { width, x, y } = frameOf(props) ?? {};
+    return width === undefined ? content.map(({ text }) => text).join('') : [(x as { offset: number }).offset + width, (y as { offset: number }).offset];
+  }));
+  expect(shown).toEqual([[[306, 756]], undefined, [[512, 36], [306, 756]], [[512, 36], [306, 756]], ['Own'], undefined, [[576, 50], 'Last']]);
 });
 
 test('a section can take back the gutter of the document', () => {

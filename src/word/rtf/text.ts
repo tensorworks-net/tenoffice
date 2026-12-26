@@ -5,6 +5,7 @@ import type { ClearingBreak, PositionedTab, Separator } from '../model.ts';
 import { CHARACTER_WORDS } from './character.ts';
 import type { ReadWord } from './codec.ts';
 import type { Destination } from './destination.ts';
+import { placeNumber } from './page-number.ts';
 import { PARAGRAPH_WORDS } from './paragraph.ts';
 import type { Lookup, Reader } from './reader.ts';
 import { SECTION_WORDS, sectionOf, type RawSection } from './section.ts';
@@ -94,7 +95,9 @@ function endSection(reader: Reader): void {
   story.endParagraph({ ...props, section: takeSection(reader) }, reader.useCharacter(), 0);
 }
 export function takeSection(reader: Reader): ReturnType<typeof sectionOf> {
-  const { page } = reader.document, section = sectionOf({ ...page, ...reader.section }, reader.headers, reader.footers, reader);
+  const raw = { ...reader.document.page, ...reader.section };
+  placeNumber(reader, raw);
+  const section = sectionOf(raw, reader.headers, reader.footers, reader);
   [reader.headers, reader.footers] = [{}, {}];
   return section;
 }

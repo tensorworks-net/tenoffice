@@ -18,6 +18,8 @@ export interface RawSection extends SectionProps {
   readonly separator?: boolean;
   readonly firstPage?: number;             // \pgnstarts, which only counts with \pgnrestart
   readonly restart?: boolean;
+  readonly numberX?: number;               // where the number of the page is: page-number.ts
+  readonly numberY?: number;
   readonly changedBy?: number;
   readonly changedAt?: number;
   readonly was?: RawSection;
@@ -144,6 +146,7 @@ const CODECS: readonly Codec<RawSection>[] = [
   {
     words: {
       pgnstarts: (props, value) => { props.firstPage = value; }, pgnrestart: (props) => { props.restart = true; }, pgncont: (props) => { props.restart = false; },
+      pgnx: (props, value = 0) => { props.numberX = value / 20; }, pgny: (props, value = 0) => { props.numberY = value / 20; },
       ...Object.fromEntries(Object.entries(PAGE_FORMATS).map(([ending, format]) => [`pgn${ending}`, numbers(() => ({ format }))])),
       pgnhn: (props, value) => { if (value) numbers((chapterStyle) => ({ chapterStyle }))(props, value, undefined as never); },
       ...Object.fromEntries(Object.entries(SEPARATORS).map(([ending, chapterSeparator]) => [`pgnhn${ending}`, numbers(() => ({ chapterSeparator }))])),
@@ -182,7 +185,7 @@ export const FLOWS: readonly (TextDirection | undefined)[] = ['horizontal', 'dow
 export const SECTION_WORDS: ReadonlyMap<string, ReadWord<RawSection>> = wordsOf(CODECS);
 
 export function sectionOf(raw: RawSection, headers: PageVariants, footers: PageVariants, context: ReadContext): SectionProps {
-  const { column: _, widths, count = 1, gap = COLUMN_GAP, separator, firstPage, restart, changedBy, changedAt, was, pageNumbers, lineNumbers, borders, grid: lattice, landscape, gutter, direction, ...rest } = raw;
+  const { column: _, numberX: _1, numberY: _2, widths, count = 1, gap = COLUMN_GAP, separator, firstPage, restart, changedBy, changedAt, was, pageNumbers, lineNumbers, borders, grid: lattice, landscape, gutter, direction, ...rest } = raw;
   const number = restart ? { ...pageNumbers, start: firstPage ?? 1 } : pageNumbers;
   const differ = widths && widths.length >= count && count > 1 && widths.every(({ width }) => width !== undefined);
   return {
