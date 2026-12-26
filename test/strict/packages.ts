@@ -1,7 +1,7 @@
 // What Word, Excel and PowerPoint do not open, or show wrong, in files that are packages of XML or records, though no specification
 // says anything about it. Each rule was found with a file that they refused (test/office/refused).
 import { readZip } from '../../src/core/package/zip.ts';
-import { parseRange } from '../../src/sheets/refs.ts';
+import { parseRange, rangeName } from '../../src/sheets/refs.ts';
 
 export interface Problem { readonly rule: string; readonly detail?: string }
 type Tell = (rule: string, detail?: string) => void;
@@ -105,6 +105,25 @@ function checkDocx(read: Read, tell: Tell): void {
 const EXTENSIONS = ['{bdbb8cdc-fa1e-496e-a857-3c3f30c029c3}', '{3e2802c4-a4d2-4d8b-9148-e3be6c30e623}', '{78C0D931-6437-407d-A8EE-F0AAD7539E65}', '{05C60535-1F16-4fd2-B633-F4F36F0B64E0}', '{CCE6A557-97BC-4b89-ADB6-D9C93CAAB3DF}'];
 const USUAL = new Map(EXTENSIONS.map((id) => [id.toLowerCase(), id]));
 
+function checkTables(read: Read, tell: Tell): void {
+  const areas = read(/^xl\/workbook\.xml$/).flatMap(([, text]) => [...text.matchAll(/<definedName ([^>]*)>([^<]*)</g)])
+    .map(([, head = '', area = '']) => [attribute(` ${head}`, 'name')!.toLowerCase(), area.replace(/^.*!/, '').replaceAll('$', '')] as const);
+  for (const [part, text] of read(/^xl\/tables\/[^/]*\.xml$/)) {
+    const [head] = /<(?:\w+:)?table [^>]*>/.exec(text) ?? [''], totals = Number(attribute(head, 'totalsRowCount') ?? 0);
+    if (totals && /^(?:0|false)$/.test(attribute(head, 'totalsRowShown') ?? '')) tell('A table has totals and says that it never had any, and Excel does not open the file', part);
+    if (attribute(head, 'tableType') !== 'queryTable') continue;
+    const [[, links = ''] = []] = read(/^xl\/tables\/_rels\//).filter(([name]) => name === part.replace(/([^/]*)$/, '_rels/$1.rels'));
+    const target = /queryTables\/[^"]*/.exec(links)?.[0], [[, query = ''] = []] = target === undefined ? [] : read(/^xl\/queryTables\//).filter(([name]) => name === `xl/${target}`);
+    const pairs = (tag: RegExp, id: string, other: string): string[] => [...text.matchAll(tag), ...query.matchAll(tag)].map(([one]) => `${attribute(one, id)} ${attribute(one, other)}`);
+    const columns = pairs(/<(?:\w+:)?tableColumn [^>]*>/g, 'id', 'queryTableFieldId'), fields = pairs(/<(?:\w+:)?queryTableField [^>]*>/g, 'tableColumnId', 'id');
+    const [, left = '0'] = / unboundColumnsLeft="(\d+)"/.exec(query) ?? [], [, right = '0'] = / unboundColumnsRight="(\d+)"/.exec(query) ?? [], area = parseRange(attribute(head, 'ref') ?? '');
+    const name = attribute(/<(?:\w+:)?queryTable [^>]*>/.exec(query)?.[0] ?? '', 'name')?.replaceAll(' ', '_').toLowerCase();
+    const wanted = area && rangeName({ top: area.top, bottom: area.bottom - totals, left: area.left + Number(left), right: area.right - Number(right) });
+    if (columns.join() !== fields.join()) tell('The columns of a table are not the fields of its query', `${part}: ${columns.join()} and ${fields.join()}`);
+    if (!areas.some(([one, own]) => one === name && own === wanted)) tell('No name stands for what a query fills of a table', `${part}: ${name}`);
+  }
+}
+
 function checkXlsx(read: Read, tell: Tell): void {
   const names = new Set(read(/^xl\/workbook\.xml$/).flatMap(([, text]) => [...text.matchAll(/<definedName [^>]*>/g)].map(([tag]) => attribute(tag, 'name'))));
   for (const [part, text] of read(/^xl\/(?:slicerCaches|timelineCaches)\/[^/]*\.xml$/)) {
@@ -112,6 +131,7 @@ function checkXlsx(read: Read, tell: Tell): void {
     if (name !== undefined && !names.has(name)) tell('A slicer has no name in the workbook', `${part}: ${name}`);
     if (/ pivotCacheId="0"/.test(text)) tell('A slicer has the pivot cache 0, and Excel does not open the file', part);
   }
+  checkTables(read, tell);
   for (const [part, text] of read(/^xl\/pivotCache\/pivotCacheDefinition[^/]*\.xml$/)) {
     for (const [, head = '', items = ''] of text.matchAll(/<(?:\w+:)?sharedItems( [^>]*[^/>])>([^]*?)<\/(?:\w+:)?sharedItems>/g)) {
       const is = (name: string): boolean => /^(?:1|true)$/.test(attribute(head, name) ?? ''), isNo = (name: string): boolean => /^(?:0|false)$/.test(attribute(head, name) ?? '');

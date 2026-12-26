@@ -44,15 +44,16 @@ export class LinkWriter {
     return this.registry.formula(text, sheet, options);
   }
 
-  // Records for the names. Their formulas are written now, for they may add to the lists. `all` has some at the end that no
-  // formula knows: those of slicers, without which Excel does not open the workbook.
+  // Records for the names. Their formulas are written now, for they may add to the lists. `all` are those of the finished workbook: some may
+  // stand for something else by now, and there are more that no formula knows, as those of slicers, without which Excel does not open it.
   names(all: readonly XmlElement[], failed: (name: string) => void): (records: RecordWriter) => void {
-    const { names } = this.registry, written: ((records: RecordWriter) => void)[] = [];
+    const { names } = this.registry, written: ((records: RecordWriter) => void)[] = [], left = new Map(all.map((one) => [keyOf(one), one]));
     for (let i = 0; i < names.length; i++) {
       const element = this.#elements[i];
-      written.push(element ? this.#name(element, failed) : added(names[i]!));
+      written.push(element ? this.#name(left.get(keyOf(element)) ?? element, failed) : added(names[i]!));
+      if (element) left.delete(keyOf(element));
     }
-    for (const element of all.slice(this.#elements.length)) written.push(this.#name(element, failed));
+    for (const element of left.values()) written.push(this.#name(element, failed));
     return (records) => { for (const write of written) write(records); };
   }
 
@@ -67,10 +68,10 @@ export class LinkWriter {
     const tokens = isMacro && text === NAME_ERROR ? { tokens: NOTHING, extra: NOTHING }
       : this.formula(text, sheet ?? Math.max(0, this.#sheets.length ? 0 : -1), { as: 'R' });
     if (!tokens) failed(own);
-    const flags = kinds | (isYes(hidden) ? HIDDEN : 0) | (/^_xlnm\./i.test(own) ? BUILTIN : 0);
+    const flags = kinds | (isYes(hidden) ? HIDDEN : 0) | (PREFIX.test(own) ? BUILTIN : 0);
     const texts = isMacro ? [customMenu, description, help, statusBar] : [];
     return (records) => records.record(RECORD.Name, (out) => {
-      writeText(out.u32(flags).u8(shortcut).u32(sheet ?? NONE), own);
+      writeText(out.u32(flags).u8(shortcut).u32(sheet ?? NONE), own.replace(PREFIX, ''));
       const { tokens: content, extra } = tokens ?? { tokens: LOST, extra: NOTHING };
       out.u32(content.length).bytes(content).u32(extra.length).bytes(extra);
       for (const one of [comment, ...texts]) writeNullable(out, one === undefined ? undefined : unescape(one));
@@ -91,6 +92,9 @@ export class LinkWriter {
     records.record(RECORD.EndExternals);
   }
 }
+
+const PREFIX = /^_xlnm\./i;                // of the names that Excel itself gives, which have a bit for it here
+const keyOf = ({ attributes: { name = '', localSheetId = '' } }: XmlElement): string => `${localSheetId}!${name}`;
 
 // A function without a number, and what is not defined at all.
 const added = ({ name, macro, isFuture }: LinkName) => (records: RecordWriter): void => records.record(RECORD.Name, (out) => {

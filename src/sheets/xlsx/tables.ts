@@ -159,7 +159,8 @@ export function writeTable(
     ),
   );
   if (!kept) return element;
-  const { name = element.attributes['name']! } = kept.attributes; // a name that differs from what is shown
+  // A name that differs from what is shown. And Excel, which says of each table that it never had totals, does not open one that has them and says so.
+  const { name = element.attributes['name']!, totalsRowShown, ...others } = kept.attributes;
   return mergeExtra(
     { ...element, attributes: { ...element.attributes, name } },
     {
@@ -168,6 +169,7 @@ export function writeTable(
       children: [
         {
           ...kept,
+          attributes: { ...others, ...(!table.totals && totalsRowShown !== undefined && { totalsRowShown }) },
           children: kept.children.filter(
             (node) => typeof node !== 'object' || !('name' in node) || node.name !== 'x:tableColumns',
           ),

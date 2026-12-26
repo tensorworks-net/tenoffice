@@ -3,8 +3,8 @@ import { SPARKLINES } from '../../xlsx/sparklines.ts';
 import { TOTALS } from '../../biff/rules.ts';
 import { escape, isYes, unescape } from '../../xlsx/fields.ts';
 import {
-  color, count, custom, f64, flags, formulaOf, getAttribute, header, NONE, nullable, range, readNullable, readParsed,
-  setAttribute, skip, u32, word, writeNullable, writeParsed,
+  bits, color, count, custom, f64, flags, formulaOf, getAttribute, header, ifAny, NONE, nullable, range, readNullable, readParsed,
+  setAttribute, skip, text, u16, u32, word, writeNullable, writeParsed,
   writeText, type BitField, type Field,
 } from '../fields.ts';
 import { many, one, type Shape } from '../tree.ts';
@@ -78,6 +78,30 @@ export const TABLE_SHAPES: readonly Shape[] = [
   one(1111, 'x14:table', [skip(4), nullable('altText'), nullable('altTextSummary')], { uri: TEXTS }),
   // Cells that are bound to a place in XML, each as a table of one cell
   many(341, 342, 'x:singleXmlCells'),
+];
+
+// The query that fills a table or a range.
+const SORT_AND_FILTER: BitField = { // the same as of the rest of the layout, each for itself
+  bits: 2, read() {}, write: (from) => (isYes(getAttribute(from, 'preserveSortFilterLayout') ?? '1') ? 3 : 0),
+};
+export const QUERY_SHAPES: readonly Shape[] = [
+  many(447, 448, 'x:queryTable', [
+    flags(4, '+headers', 'rowNumbers', 'disableRefresh', '+backgroundRefresh', 'firstBackgroundRefresh', 'refreshOnLoad',
+      [2, 'growShrinkType', ['insertClear', 'insertDelete', 'overwriteClear'], 'insertDelete'], 'fillFormulas', [1, 'removeDataOnSave', ['1', '0'], '0'], 'disableEdit',
+      '+preserveFormatting', '+adjustColumnWidth', 'intermediate', 'applyNumberFormats', 'applyFontFormats', 'applyAlignmentFormats', 'applyBorderFormats',
+      'applyPatternFormats', 'applyWidthHeightFormats', '!'), // the last has no meaning, but Excel sets it
+    u16('autoFormatId'), u32('connectionId'), text('name'),
+  ]),
+  many(449, 450, 'x:queryTableRefresh', [
+    flags(2, '+preserveSortFilterLayout', SORT_AND_FILTER, 'fieldIdWrapped', '+headersInLastRefresh', bits(5, 'minimumVersion', 0)),
+    u32('nextId'), u16('unboundColumnsLeft', { usual: 0 }), u16('unboundColumnsRight', { usual: 0 }),
+  ]),
+  many(455, 456, 'x:queryTableFields', [count('x:queryTableField')]),
+  many(457, 458, 'x:queryTableField', [
+    flags(4, '-dataBound', 'fillFormulas', 'rowNumbers', 'clipped', '?name'), u32('id'), u32('tableColumnId', { usual: 0 }), ifAny('name', text('name')),
+  ]),
+  many(451, 452, 'x:queryTableDeletedFields', [count('x:deletedField')]),
+  many(453, 454, 'x:deletedField', [text('name')]),
 ];
 
 // ---- sparklines ----

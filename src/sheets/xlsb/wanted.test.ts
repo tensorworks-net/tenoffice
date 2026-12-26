@@ -72,3 +72,15 @@ test('every font has a name and a size: those of the usual one, if it does not s
   expect(fonts.length).toBeGreaterThan(1);
   for (const [, data] of fonts) expect([data.slice(0, 4), data.slice(-14)]).toEqual(['dc00', Buffer.from('Calibri', 'utf16le').toString('hex').slice(-14)]);
 });
+
+test('names that Excel itself gives have a bit, and no prefix', async () => {
+  const workbook = book({ printArea: 'A1:A2', filter: { range: 'A1:A2' } });
+  const names = (await recordsOf(workbook, '/xl/workbook.bin')).filter(([type]) => type === 39).map(([, data]) => {
+    const record = Buffer.from(data, 'hex');
+    return [record.readUInt32LE(0), record.toString('utf16le', 13, 13 + 2 * record.readUInt32LE(9))];
+  });
+  expect(names).toEqual([[0x20, 'Print_Area'], [0x21, '_FilterDatabase']]);
+  const back = await xlsb.read!(await xlsb.write!(workbook));
+  expect(back.names.map(({ name }) => name)).toEqual(['_xlnm.Print_Area']);
+  expect(back.sheets[0]!.filter).toMatchObject({ range: 'A1:A2' });
+});

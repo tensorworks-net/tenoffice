@@ -26,12 +26,13 @@ import { tableNames, writeReadable } from './formula.ts';
 import { withDynamic } from './metadata.ts';
 import { picturesInCells } from './read.ts';
 import { RICH_PARTS, RichValues } from './rich-values.ts';
-import { cachePart, PEOPLE_URI, SHEETS, sheetPart, TYPES, WORKBOOK } from './names.ts';
+import { cachePart, PEOPLE_URI, SHEETS, sheetPart, tablePart, TYPES, WORKBOOK } from './names.ts';
 import { withHiddenRest } from '../hidden-rest.ts';
 import { restoreCodes, restoreFonts } from './codes.ts';
 import { completed, writePivotCache } from './pivot-cache-write.ts';
 import { CALCULATION, FILTER_NAME, NAME, PROTECTION } from './read.ts';
 import { writeSheet } from './sheet-write.ts';
+import { withQueries } from './queries.ts';
 import { slicerWriter } from './slicers-write.ts';
 import { completeText, withFontIds, writeText } from './strings.ts';
 import { StyleWriter } from './styles.ts';
@@ -94,34 +95,39 @@ export async function writePackage(
   { type, macros, onWarning, diagram }: WriteOptions,
   target: PartTarget = XML_TARGET,
 ): Promise<Package> {
-  const workbook = withPeople(given), file = new Package(),
+  const whole = withPeople(given), file = new Package(),
     { extension } = target,
-    workbookPart = WORKBOOK.replace(/xml$/, extension),
-    { sheets } = workbook;
+    workbookPart = WORKBOOK.replace(/xml$/, extension);
   file.set(workbookPart, type, '');
 
   // The names of all parts, for what is kept may refer to any
-  const numbers = numbered(sheets.map(({ id }) => id)),
-    cacheKeys = Object.keys(workbook.pivotCaches ?? {}),
+  const numbers = numbered(whole.sheets.map(({ id }) => id)),
+    cacheKeys = Object.keys(whole.pivotCaches ?? {}),
     cacheNumbers = numbered(cacheKeys, 0);
   const partOf = ({ id, type: kind = 'worksheet' }: Sheet): string => sheetPart(kind, numbers.get(id)!, extension);
   const names = new Map([
     [WORKBOOK, workbookPart],
-    ...sheets.map((sheet) => [sheetPart(sheet.type ?? 'worksheet', sheet.id), partOf(sheet)] as const),
+    ...whole.sheets.map((sheet) => [sheetPart(sheet.type ?? 'worksheet', sheet.id), partOf(sheet)] as const),
     ...cacheKeys.map((key) => [cachePart(key), cachePart(cacheNumbers.get(key)!, extension)] as const),
   ]);
-  const tableNumbers = numbered(sheets.flatMap(({ tables = [] }) => tables.map(({ id }) => id)));
+  const tableNumbers = numbered(whole.sheets.flatMap(({ tables = [] }) => tables.map(({ id }) => id)));
   for (const [id, number] of tableNumbers) names.set(`/xl/tables/table${id}.xml`, `/xl/tables/table${number}.${extension}`);
 
-  const kept = keptParts(workbook, extension, macros, onWarning),
-    media = new MediaWriter(file, workbook.media, '/xl');
+  const kept = keptParts(whole, extension, macros, onWarning),
+    media = new MediaWriter(file, whole.media, '/xl');
   const place = (part: string): string | undefined => names.get(part) ?? (Object.hasOwn(kept, part) ? part : media.place(part));
   const drawing: WriteContext = {
     package: file, source: workbookPart, media, place, charts,
-    ...(workbook.fonts && { fonts: workbook.fonts }),
+    ...(whole.fonts && { fonts: whole.fonts }),
     ...(diagram && { diagram }),
   };
   writeKeptParts(kept, file, place); // first, so that their relationships keep their ids
+  const queryOf = (table: string): string | undefined => file.relationships(place(tablePart(table))!).find(({ type: kind }) => kind === 'queryTable')?.target;
+  const workbook = withQueries(whole, {
+    of(table) { const part = queryOf(table); return part === undefined ? undefined : target.read(file, part); },
+    put(table, query) { const part = queryOf(table)!; target.put(file, part, file.type(part), query); },
+    drop(table) { file.delete(queryOf(table) ?? ''); file.delete(place(tablePart(table))!); }, // which is not written yet, but leads to the query
+  }), { sheets } = workbook;
 
   // Kept XML without what leads to parts that are gone, or that the file never had: Office repairs a file that refers to nothing
   const isLost = (element: XmlElement): boolean =>

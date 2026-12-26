@@ -37,7 +37,7 @@ interface OuterBook {
 }
 interface Table { readonly name: string; readonly columns: readonly string[] }
 
-const HIDDEN = 1, FUTURE = 0x20000;
+const HIDDEN = 1, BUILTIN = 0x20, FUTURE = 0x20000;
 
 export class LinkReader {
   readonly #file: Package;
@@ -234,7 +234,8 @@ const ROWS: Readonly<Record<number, readonly string[]>> = {
 const NOTHING = (records: Records): Reader => records.reader().sub(0);
 
 function readName(reader: Reader): Name {
-  const flags = reader.u32(), shortcut = reader.u8(), sheet = reader.u32(), name = readText(reader);
+  const flags = reader.u32(), shortcut = reader.u8(), sheet = reader.u32(), own = readText(reader);
+  const name = flags & BUILTIN && !/^_xlnm\./i.test(own) ? `_xlnm.${own}` : own;
   const tokens = reader.sub(reader.u32()), extra = reader.sub(reader.u32());
   const rest = (): string | undefined => (reader.left >= 4 ? readNullable(reader) : undefined);
   const comment = rest(), isMacro = (flags & IS_MACRO) !== 0, texts = isMacro ? [rest(), rest(), rest(), rest()] : [];

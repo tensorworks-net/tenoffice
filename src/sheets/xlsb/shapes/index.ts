@@ -6,7 +6,7 @@ import { CONDITION_SHAPES, FILTER_SHAPES, VALIDATION_SHAPES } from './rules.ts';
 import { SHEET } from './sheet.ts';
 import { SLICER_CACHE_SHAPES, SLICER_SHAPES } from './slicers.ts';
 import { COMMENT_SHAPES, STRING_SHAPES, STYLE_SHAPES } from './styles.ts';
-import { SPARKLINE_SHAPES, TABLE_SHAPES } from './tables.ts';
+import { QUERY_SHAPES, SPARKLINE_SHAPES, TABLE_SHAPES } from './tables.ts';
 import { WORKBOOK } from './workbook.ts';
 
 // What newer versions say for themselves, smart tags, and what was published to the web.
@@ -14,7 +14,7 @@ const SKIPPED = [[37, 38], [554, 555], [594, 595]] as const;
 
 const PARTS: readonly (readonly Shape[])[] = [
   WORKBOOK, STYLE_SHAPES, [...SHEET, ...CONDITION_SHAPES, ...VALIDATION_SHAPES, ...FILTER_SHAPES, ...SPARKLINE_SHAPES],
-  STRING_SHAPES, COMMENT_SHAPES, [...TABLE_SHAPES, ...FILTER_SHAPES], METADATA_SHAPES,
+  STRING_SHAPES, COMMENT_SHAPES, [...TABLE_SHAPES, ...FILTER_SHAPES], [...QUERY_SHAPES, ...FILTER_SHAPES], METADATA_SHAPES,
   [...PIVOT_TABLE_SHAPES, ...FILTER_SHAPES], PIVOT_CACHE_SHAPES,
   SLICER_CACHE_SHAPES, SLICER_SHAPES,
 ];

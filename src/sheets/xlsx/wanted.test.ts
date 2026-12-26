@@ -8,6 +8,7 @@ import { createWorkbook, read, write, type CellComment, type NewSheet, type Work
 import type { PivotCache, PivotValue } from '../model.ts';
 import { select } from '../edit/selection.ts';
 import { insertSlicers } from '../edit/slicers.ts';
+import { toggleTotals } from '../edit/tables.ts';
 import { calculate } from '../formula/index.ts';
 import { environment } from '../layout/testing.ts';
 
@@ -95,4 +96,13 @@ test('a field of a pivot cache tells the kinds of all its items, also of those t
   expect(await headOf([null])).toBe(`<sharedItems containsString="0" containsBlank="1" ${whole} count="3">`);
   expect(await headOf(['old'])).toBe(`<sharedItems containsMixedTypes="1" ${whole} count="3">`);
   expect(await headOf([1.5])).toBe(`<sharedItems containsSemiMixedTypes="0" containsString="0" ${number} minValue="1" maxValue="2" count="3">`);
+});
+
+test('a table with totals does not say any more that it never had them', async () => {
+  const table = { table: 'Fruit', columns: ['N'], rows: [[1], [2]] } as const, made = book({ rows: [table] });
+  const extra = '<x:table totalsRowShown="0"/>', withExtra = { ...made, sheets: made.sheets.map((sheet) => ({ ...sheet, tables: sheet.tables!.map((one) => ({ ...one, extra })) })) };
+  expect(await partOf(withExtra, '/xl/tables/table1.xml')).toContain('totalsRowShown="0"');
+  const now = await partOf(applyAll(withExtra, toggleTotals(withExtra, select(0, 'A1')).ops), '/xl/tables/table1.xml');
+  expect(now).toContain('totalsRowCount="1"');
+  expect(now).not.toContain('totalsRowShown');
 });
