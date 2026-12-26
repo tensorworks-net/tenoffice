@@ -42,6 +42,7 @@ const LONGEST_WORD = 150;                  // that a dictionary is asked about
 // would have to become wider by twice as much without it. In distributed lines, where the letters move apart as well, each
 // letter counts for a seventh of a space. These are the limits in some 300 trial lines that Word itself has laid out
 // (tools/reference/word.ts: word-justify, word-justify2).
+const WORD_PERFECT = 0.0375;               // of the text: how much too long a line may be there (between 3.7 and 3.8 %, with 3 to 13 words in 4 fonts)
 const MOST_SQUEEZED = 0.25, PREFER_SQUEEZED = 2, LETTER_SHARE = 1 / 7;
 const SQUEEZED: ReadonlySet<LayoutParagraph['align']> = new Set(['justify', 'justifyLow', 'distribute', 'thaiDistribute']);
 // These two leave more room between words than there would have to be, in parts of the size. Between 0.23 and 0.3 for the one
@@ -230,6 +231,10 @@ export class Filler {
   private squeeze(placed: readonly Placed[], index: number, x: number, limit: number, { start, mayHyphenate = true }: FillOptions): number | undefined {
     const { compatibility, align, grid } = this.paragraph, { pieces } = this.analysis, piece = pieces[index]!;
     if (!compatibility?.shrinkSpaces || grid?.characters || !SQUEEZED.has(align)) return undefined;
+    if (compatibility.shrinkSpaces === 'wordPerfect') {
+      const { end } = this.wordAt(index, x);
+      return placed.some(({ piece: { space } }) => space) && end - limit <= WORD_PERFECT * (end - start) + TOLERANCE ? end : undefined;
+    }
     let spaces = 0, count = 0, letters = 0, last = 0;
     for (const { piece: { space, item, start: from, end }, width, tab } of placed) {
       if (item.eastAsian || (tab && (tab.align ?? 'start') !== 'start')) return undefined;

@@ -61,7 +61,7 @@ export function baseOf(
     }),
     compatibility: { lineHeight: compatibility.noLeading === true ? 'solid' : settings.plainEastAsianLines === true || (line && settings.plainEastAsianLines) ? 'writer' : 'word',
       ...(settings.olderSpacing?.fullFirstLines && { fullFirstLine: true }),
-      ...(settings.textRules === 'writer' ? { breaks: 'unicode', gapBesideHangul: false } : { gapOfLettersBefore: true }), ...(plain && { stretchesEastAsian: false }), shrinkSpaces: settings.shrinkSpaces ?? modern,
+      ...(settings.textRules === 'writer' ? { breaks: 'unicode', gapBesideHangul: false } : { gapOfLettersBefore: true }), ...(plain && { stretchesEastAsian: false }), shrinkSpaces: settings.shrinkSpaces ?? (modern || (compatibility.wpJustification === true && 'wordPerfect')),
       expandBrokenLines: compatibility.doNotExpandShiftReturn !== true,
       tabsPastMargin: settings.textRules === 'writer' ? settings.olderSpacing?.tabsPastMargin === true : !modern, wordTabs: settings.textRules !== 'writer', wordBlanks: settings.textRules !== 'writer',
       ...(settings.tabsFromIndent && { tabsFromIndent: true }), ...(settings.textRules === 'writer' && !settings.olderSpacing?.tabsBreakLines && { tabsFillLine: true }), ...(balanceSpaces && { balanceSpaces }), ...(tight && { breaks: 'spaces', spacesGiveWay: true }) },

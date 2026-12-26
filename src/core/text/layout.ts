@@ -155,7 +155,8 @@ export interface LineCompatibility {
   readonly gapOfLettersBefore?: boolean;
   readonly stretchesEastAsian?: boolean;   // justified lines have room between East Asian letters too, not only in spaces: unless false
   readonly gapBesideHangul?: boolean;      // `autoSpaceLatin` and `autoSpaceNumbers` are also for Korean: Word unless told otherwise
-  readonly shrinkSpaces?: boolean;         // justified lines may squeeze their spaces to take in one more word (Word 2013 on)
+  // Justified lines may squeeze their spaces to take in one more word: as Word does from 2013 on, or as in documents that came from WordPerfect.
+  readonly shrinkSpaces?: boolean | 'wordPerfect';
   // Spaces give way for one more word, however the line is aligned, until they are half as wide as letters of their font are on average, or a quarter
   // of its size if they are balanced as `half`. If balanced as `average`, only those between letters that are all as wide do. Word up to 2010.
   readonly spacesGiveWay?: boolean;

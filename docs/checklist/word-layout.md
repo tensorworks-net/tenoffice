@@ -43,6 +43,7 @@ ECMA-376 part 1 §17, as Word does it according to [MS-OI29500], and where those
 - [x] Spaces beside another one, beside a letter of East Asia, where a line begins and after a tab are widened (`balanceSingleByteDoubleByteWidth`): to half of such a letter if the document's own font for East Asian text (`docDefaults`, `\stshfdbch`) is made for that, otherwise not at all; in RTF that names no such font to the average width of the letters in the font (`xAvgCharWidth`). Not a single one before a tab, nor one that does not break. Asked of Word 2021 in 30 documents, 349 lines: 343 end where Word's do.
 - [x] All spaces of text in small capitals are as small as its small letters, also after capitals and digits (Word 2021, 54 lines of 54)
 - [x] Boxes that can be ticked in forms
+- [x] Justified lines as in WordPerfect (`wpJustification`, up to mode 14): one more word comes in if the text is then no more than 3.75% too long (asked with 3 to 13 words in 4 fonts; 004142.doc)
 - [~] The word that hyphenation would divide at the bottom of a page: with `useWord2013TrackBottomHyphenation` its whole line goes to the next page, as Word 2013 has it. Word 2016 takes only the word there, which is not done
 - [-] `usePrinterMetrics`: widths and heights would be those of a printer that is not known (in the one file seen, 12.0 instead of 11.5 for a line of Arial 10)
 - [x] Borders and shading, joined for equal neighbors, with a line between, the bar

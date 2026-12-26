@@ -672,6 +672,11 @@ describe('justified lines that squeeze their spaces', () => {
     const line = (align: LayoutParagraph['align']) => texts(words(100, 'aaaa bbb cccc dddd eeee ffff', { align }))[0];
     expect([line('justify'), line('justifyMedium'), line('justifyHigh')]).toEqual(['aaaa bbb cccc dddd', 'aaaa bbb cccc dddd', 'aaaa bbb cccc']);
   });
+  test('as in WordPerfect, for all that is no more than 3.75 % too long', () => { // asked of Word 2021
+    const line = (width: number, align?: LayoutParagraph['align']) => words(width, undefined, { compatibility: { shrinkSpaces: 'wordPerfect' }, ...(align && { align }) }).lines[0]!;
+    expect([line(115.5).end, line(115.4).end, line(115.5, 'start').end]).toEqual([25, 20, 20]); // it needs 120
+    expect(line(115.5).width).toBeCloseTo(115.5);
+  });
   test('nor in a line that is aligned otherwise', () => {
     expect(words(115, undefined, { align: 'start' }).lines[0]!.end).toBe(20);
     expect(words(115, undefined, { compatibility: {} }).lines[0]!.end).toBe(20);
