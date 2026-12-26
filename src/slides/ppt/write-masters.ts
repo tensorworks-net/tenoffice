@@ -15,7 +15,7 @@ import { LEVELS } from './styles.ts';
 import type { ObjectWriter } from './write-objects.ts';
 import type { Parts } from './write-file.ts';
 import { writeRoundTripLayout, writeRoundTripMap, writeRoundTripStyles, writeRoundTripTheme, writeRoundTripTiming } from './write-roundtrip.ts';
-import { colorsOn, writePageShapes, writeTag, type WriteDeck } from './write-shapes.ts';
+import { colorsOn, writePageShapes, writeTags, type WriteDeck } from './write-shapes.ts';
 import { characterFields, differing, paragraphFields, writeCharacterFields, writeNineFields, writeParagraphFields, type LevelFields, type StyleLook } from './write-style.ts';
 import { writeShowInfo } from './transition.ts';
 
@@ -128,7 +128,7 @@ export function writeMasters(context: MasterContext): WrittenMasters {
       const page = writePageShapes(shapes, { kind: 'master', sheet: of, base: text.base }, deck, backgroundOf(of));
       const show = writeShowInfo(of.layout?.transition ?? master.transition, false, (sound, name) => objects.sound(sound, name));
       return {
-        page, before: [MASTER_ATOM, writeScheme(of, IN_LIST), ...text.records, writeRoundTripStyles(master, media), show, page.drawing, writeScheme(of), ...(text.nine.length ? [writeTag(9, text.nine)] : []),
+        page, before: [MASTER_ATOM, writeScheme(of, IN_LIST), ...text.records, writeRoundTripStyles(master, media), show, page.drawing, writeScheme(of), ...writeTags({ 9: text.nine }),
           writeRoundTripTheme(of.theme, media), writeRoundTripMap(of.colorMap)],
       };
     };

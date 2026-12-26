@@ -134,7 +134,7 @@ export function writePageShapes(given: readonly Drawing[], page: WritePage, deck
     return [
       ...(object === undefined ? [] : [writeRecord(T.ExObjRef, bytes('u4', object))]), ...(comes ? [writeContainer(T.AnimationInfo, [writeRecord(T.AnimationInfoAtom, comes, { version: 1 })])] : []),
       ...[link && objects.action(link), hoverLink && objects.action(hoverLink, 'hover')].filter((record) => record !== undefined),
-      ...(known?.[0] ? [known[0]] : []), ...(nine ? [writeTag(9, [nine])] : []), ...(number === undefined ? [] : [writeRecord(T.RoundTripShapeId, bytes('u4', number))]), ...(known?.[1] ? [known[1]] : []),
+      ...(known?.[0] ? [known[0]] : []), ...writeTags({ 9: nine ? [nine] : [] }), ...(number === undefined ? [] : [writeRecord(T.RoundTripShapeId, bytes('u4', number))]), ...(known?.[1] ? [known[1]] : []),
     ];
   }
 
@@ -270,6 +270,9 @@ function leftOpen({ fill, line, effects }: Picture, { fill: filled, line: lined,
 const fillOfBackground = (background: Background, { theme }: Sheet): Fill | undefined =>
   ('fill' in background ? background.fill : withColor(themeFill(background.style, { theme }), background.style.color));
 
-export const writeTag = (version: number, content: readonly Uint8Array[]): Uint8Array => writeContainer(T.ProgTags, [
-  writeContainer(T.ProgBinaryTag, [writeRecord(T.String, utf16(`___PPT${version}`)), writeRecord(T.BinaryTagData, [...content])]),
-]);
+// What later versions added to a record, all of it in one container: PowerPoint does not open a file that has two of them in one place.
+export function writeTags(added: Readonly<Record<number, readonly Uint8Array[]>>): Uint8Array[] {
+  const tags = Object.entries(added).filter(([, content]) => content.length).map(([version, content]) =>
+    writeContainer(T.ProgBinaryTag, [writeRecord(T.String, utf16(`___PPT${version}`)), writeRecord(T.BinaryTagData, [...content])]));
+  return tags.length ? [writeContainer(T.ProgTags, tags)] : [];
+}

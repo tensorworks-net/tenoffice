@@ -23,7 +23,7 @@ import { baseOf, lookOn, writeMasterStyle, writeMasters, writeMasterText, writeS
 import { ObjectWriter } from './write-objects.ts';
 import { writeOldAnimations } from './write-old-animation.ts';
 import { writeRoundTripMap, writeRoundTripOverride, writeRoundTripOwnMap, writeRoundTripStyles, writeRoundTripTableStyles, writeRoundTripTheme, writeRoundTripTiming } from './write-roundtrip.ts';
-import { colorsOn, writePageShapes, writeTag, type WriteDeck } from './write-shapes.ts';
+import { colorsOn, writePageShapes, writeTags, type WriteDeck } from './write-shapes.ts';
 import { Fonts } from './write-style.ts';
 import { writeComments } from './comments.ts';
 import { T, TEXT, units } from './names.ts';
@@ -123,7 +123,7 @@ export async function write(given: Presentation, options: WriteOptions = {}): Pr
     return writeContainer(T.Slide, [
       writeRecord(T.SlideAtom, bytes('u4 u4 u4 u4 u4 u2 u2', ANY_LAYOUT, 0, 0, under?.master ?? masters.listed[0]!.id, notesId, flags, 0), { version: 2 }),
       writeShowInfo(transition, hidden, (sound, named) => objects.sound(sound, named)), page.drawing, writeScheme(sheet), ...(name ? [writeRecord(T.String, utf16(name), { instance: SLIDE_NAME })] : []),
-      ...(added.length ? [writeTag(10, added)] : []), ...(theme ? [writeRoundTripOverride(theme, media)] : []), ...(colorMap ? [writeRoundTripOwnMap(colorMap)] : []),
+      ...writeTags({ 10: added }), ...(theme ? [writeRoundTripOverride(theme, media)] : []), ...(colorMap ? [writeRoundTripOwnMap(colorMap)] : []),
       ...(timing && isBeyondTree(timing, page.texts) ? [writeRoundTripTiming(withBoxIds(timing, shapes, page.diagram), media, { write: (shape) => page.shapes.get(shape) ?? 0 })] : []), under?.reference,
     ]);
   }
@@ -156,7 +156,7 @@ export async function write(given: Presentation, options: WriteOptions = {}): Pr
     writeDocumentAtom(presentation, notesPart, handoutPart), objects.list(), writeEnvironment(deck.fonts, writeMasterStyle(TEXT.other, general), languagesOf(presentation)), objects.sounds(),
     writeContainer(T.DrawingGroup, [container]), writeList(LISTS.masters, masters.listed),
     writeContainer(T.List, [macros, ...(guides.length ? [writeGuides(guides, GUIDES_OF.slides)] : []), ...(notesGuides.length ? [writeGuides(notesGuides, GUIDES_OF.notes)] : []),
-      ...(nine.length ? [writeTag(9, nine)] : []), writeTag(12, [writeRecord(T.RoundTripDocFlags, bytes('u1', 0))])]),
+      ...writeTags({ 9: nine, 12: [writeRecord(T.RoundTripDocFlags, bytes('u1', 0))] })]),
     writeFooters(3), writeFooters(4), writeList(LISTS.slides, written), ...(notes.length ? [writeList(LISTS.notes, notes)] : []),
     ...(presentation.show ? [writeShow(presentation.show, customShows, colorsOn(first))] : []), ...(customShows.length ? [writeCustomShows(customShows, (id) => numbers.get(id))] : []),
     ...(Object.keys(presentation.tableStyles).length || presentation.defaultTableStyle ? [writeRoundTripTableStyles(presentation)] : []), writeRecord(T.EndDocument, new Uint8Array()),

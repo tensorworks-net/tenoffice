@@ -2,7 +2,7 @@
 // and real documents after random edits. Those have no macros, no objects and nothing that they would load from elsewhere,
 // for they are opened on somebody's own computer.
 //
-//   ./dev light node --conditions=source tools/office/samples.ts <directory> [--edited 6 (of each format)] [--steps 12] [--seed 1] [--only edited|made] [--changed]
+//   ./dev light node --conditions=source tools/office/samples.ts <directory> [--edited 6 (of each format)] [--steps 12] [--seed 1] [--only edited|made] [--changed] [--trace <id>]
 //
 // --changed: only the examples that are written otherwise than when Office last opened them (test/office/seen). Whether Office still
 // opens those no test can say.
@@ -29,7 +29,7 @@ import { fonts } from '../environment.ts';
 import * as examples from './examples.ts';
 
 const { values, positionals: [target] } = parseArgs({ allowPositionals: true, options: {
-  edited: { type: 'string', default: '6' }, steps: { type: 'string', default: '12' }, seed: { type: 'string', default: '1' }, only: { type: 'string', default: '' }, changed: { type: 'boolean', default: false },
+  edited: { type: 'string', default: '6' }, steps: { type: 'string', default: '12' }, seed: { type: 'string', default: '1' }, only: { type: 'string', default: '' }, trace: { type: 'string', default: '' }, changed: { type: 'boolean', default: false },
 } });
 if (!target) throw new Error('node tools/office/samples.ts <directory>');
 mkdirSync(target, { recursive: true });
@@ -58,7 +58,7 @@ const RISKY = /vbaProject|activeX|oleObject|embeddings\/|externalLink|attachedTe
 const isHarmless = (data: Uint8Array): boolean => !RISKY.test(Buffer.from(data).toString('latin1')) && !RISKY.test(Buffer.from(data).toString('utf16le'));
 const HOME: TextSelection = { anchor: { path: ['body'], offset: 0 }, focus: { path: ['body'], offset: 0 } };
 
-async function edited(app: 'word' | 'sheets' | 'slides', format: string, data: Uint8Array, name: string, i: number): Promise<{ readonly plain: Uint8Array; readonly data: Uint8Array; readonly done: string }> {
+async function edited(app: 'word' | 'sheets' | 'slides', format: string, data: Uint8Array, name: string, i: number, onState?: (label: string, write: () => Promise<Uint8Array>) => Promise<void>): Promise<{ readonly plain: Uint8Array; readonly data: Uint8Array; readonly done: string }> {
   const done: string[] = [];
   if (app === 'word') {
     const read = await word.read(data, { name }), roll = dice(seed * 1000 + i), names = Object.keys(COMMANDS), who = { author: 'A', date: '2026-01-01T00:00:00Z' };
@@ -67,19 +67,36 @@ async function edited(app: 'word' | 'sheets' | 'slides', format: string, data: U
       const command = step % 2 ? names[roll(names.length)]! : 'anywhere', edit = COMMANDS[command]!(document, selection, roll), recorded = i % 2 ? tracked(document, selection, edit, who) : edit;
       document = applyAll(document, recorded.ops);
       ({ selection } = recorded);
-      if (recorded.ops.length) done.push(command);
+      if (!recorded.ops.length) continue;
+      done.push(command);
+      const state = document;
+      await onState?.(command, () => word.write(state, format as word.WordFormat));
     }
     return { plain: await word.write(read, format as word.WordFormat), data: await word.write(document, format as word.WordFormat), done: done.join(' ') };
   }
   if (app === 'sheets') {
     const read = await sheets.read(data, { name }), roll = random(seed * 1000 + i);
     let book = applyAll(read, repairWorkbook(read));
-    for (let step = 0; step < steps; step++) { const { label, result } = anyCommand(book, roll); if (result.ops.length) { book = applyAll(book, result.ops); done.push(label); } }
+    for (let step = 0; step < steps; step++) {
+      const { label, result } = anyCommand(book, roll);
+      if (!result.ops.length) continue;
+      book = applyAll(book, result.ops);
+      done.push(label);
+      const state = book;
+      await onState?.(label, () => sheets.write(state, format as sheets.WorkbookFormat));
+    }
     return { plain: await sheets.write(read, format as sheets.WorkbookFormat), data: await sheets.write(book, format as sheets.WorkbookFormat), done: done.join(', ') };
   }
   const read = await slides.read(data, { name }), roll = dice(seed * 1000 + i);
   let deck = applyAll(read, repairSlides(read));
-  for (let step = 0; step < steps; step++) { const made = randomEdit(deck, roll, { fonts }); if (made?.edit.ops.length) { deck = applyAll(deck, made.edit.ops); done.push(made.detail ? `${made.name}.${made.detail}` : made.name); } }
+  for (let step = 0; step < steps; step++) {
+    const made = randomEdit(deck, roll, { fonts });
+    if (!made?.edit.ops.length) continue;
+    deck = applyAll(deck, made.edit.ops);
+    const label = made.detail ? `${made.name}.${made.detail}` : made.name, state = deck;
+    done.push(label);
+    await onState?.(label, () => slides.write(state, format as slides.PresentationFormat));
+  }
   return { plain: await slides.write(read, format as slides.PresentationFormat), data: await slides.write(deck, format as slides.PresentationFormat), done: done.join(' ') };
 }
 
@@ -90,8 +107,12 @@ if (values.only !== 'made') for (const [app, formats] of [['word', ['docx', 'doc
     const { path, sha256 } = all[at]!, id = sha256.slice(0, 8), source = new Uint8Array(readFileSync(join(LAB, 'corpus', path)));
     if (!isHarmless(source)) continue;
     try {
-      const { plain, data, done } = await edited(app, format, source, path, made);
+      // With --trace <id> only that one is saved, but as it is after each edit: to find the one that does harm.
+      const isTraced = values.trace !== '' && id.startsWith(values.trace);
+      let state = 0;
+      const { plain, data, done } = await edited(app, format, source, path, made, isTraced ? async (label, write) => save(`state-${id}-${String(++state).padStart(3, '0')}.${format}`, await write(), label) : undefined);
       if (!isHarmless(data)) continue;
+      if (values.trace && !isTraced) { made++; continue; }
       save(`edited-${id}.${format}`, data, `${path}: ${done}`);
       save(`plain-${id}.${format}`, plain, path);
       made++;

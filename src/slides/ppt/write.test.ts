@@ -179,6 +179,13 @@ test('a chart is drawn with shapes for older versions, and so are formulas in a 
   expect(Buffer.from(slide!.data).includes(Buffer.from('√(x+1)', 'utf16le'))).toBe(true);
 });
 
+// PowerPoint 2021 calls the file corrupted otherwise.
+test('what a link says when the mouse is over it is with all else that later versions added', async () => {
+  const data = await write(withSlide({ shapes: [box('2', { link: { url: 'https://example.org/', tooltip: 'There' } })] })), list = findRecord(records(findRecord(records(openFile(data, {}).document), T.List)!), T.ProgTags);
+  expect(strictFile(data)).toEqual([]);
+  expect(list && records(list).filter(({ type }) => type === T.ProgBinaryTag)).toHaveLength(2);
+});
+
 test('links lead to pages, slides and other places in the show', async () => {
   const link = (action: object, text: string): RichText => richText([paragraph([{ text, props: { link: action } }])]);
   const second: Slide = { ...blank.slides[0]!, id: '300', shapes: [] };

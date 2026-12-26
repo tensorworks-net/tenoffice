@@ -33,7 +33,7 @@ const child = (record: ArtRecord | undefined, type: number, instance?: number): 
 
 // ---- the parts and where they are ----
 
-const LEAVES = new Set<number>([PPT.tableStyles]);
+const LEAVES = new Set<number>([PPT.tableStyles]), PROGRAM_TAGS = 5000;
 const PARTS = new Set<number>([PPT.document, PPT.slide, PPT.notes, PPT.master, PPT.handout, PPT.oleData]);
 
 function checkFile(user: Uint8Array, main: Uint8Array, pictures: Uint8Array | undefined, tell: Tell): void {
@@ -65,9 +65,16 @@ function checkFile(user: Uint8Array, main: Uint8Array, pictures: Uint8Array | un
     if (!PARTS.has(type) && type !== PPT.macros) { tell('What the list of parts names is no part', `${type}, number ${id}`); continue; }
     const [part] = artRecords(main.subarray(at, at + HEAD + u32(main, at + 4)), tell, `part ${id}`, LEAVES);
     if (part) parts.set(id, part);
+    if (part) checkAdded(part, tell);
   }
   if (parts.get(document)?.type !== PPT.document) { tell('There is no document'); return; }
   new Checker(parts, parts.get(document)!, pictures, tell).check();
+}
+
+// PowerPoint calls a file corrupted in which what later versions added to a record is in two containers.
+function checkAdded(record: ArtRecord, tell: Tell): void {
+  if (children(record, PROGRAM_TAGS).length > 1) tell('What later versions added is in more than one container', record.type);
+  for (const one of record.children) checkAdded(one, tell);
 }
 
 // ---- the DrawingML beside a shape: [MS-OI29500] 3.1.4 ----
@@ -242,7 +249,7 @@ class Checker {
       if (record.type === PPT.visualShape && record.data.length >= 20 && u32(record.data) <= 1 && !ids.has(u32(record.data, 8))) this.#tell('An animation moves a shape that is not there', u32(record.data, 8));
       record.children.forEach(go);
     };
-    for (const tag of children(child(page, PPT.list) ?? child(page, 5000), PPT.tag)) for (const { data } of children(tag, PPT.tagData)) {
+    for (const tag of children(child(page, PPT.list) ?? child(page, PROGRAM_TAGS), PPT.tag)) for (const { data } of children(tag, PPT.tagData)) {
       const added = artRecords(data, this.#tell, 'what a later version added');
       added.forEach(go);
       // These two PowerPoint does not open, though no specification says so: see test/office.test.ts.
