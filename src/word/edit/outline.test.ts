@@ -50,6 +50,9 @@ test('paragraphs change places with the one before or after them, rows with rows
   const marker = (type: string): Block => ({ type, block: true, id: '1' } as unknown as Block), held = document([marker('controlStart'), paragraph('in'), marker('controlEnd'), paragraph('after')]);
   const moved = done(held, moveParagraphs(held, select(['body'], 1, 6), -1));
   expect([moved.text, moved.selection.focus.offset]).toEqual(['in\nafter\n<controlStart>\n\n<controlEnd>', 4]);
+  // Text that has lost its mark to others does not run into what comes after that end.
+  const torn = document([{ ...paragraph('out'), open: true }, marker('controlStart'), paragraph('in'), marker('controlEnd'), paragraph('after')]);
+  expect(done(torn, moveParagraphs(torn, select(['body'], 0, 5), 1)).text).toBe('<controlStart>\n\n<controlEnd>\nout\nin\nafter');
   const cells = document([table([['a'], ['b'], ['c']])]);
   expect(done(cells, moveParagraphs(cells, at(cells, 'a|'), 1)).text).toBe('[b / a / c]\n');
 });

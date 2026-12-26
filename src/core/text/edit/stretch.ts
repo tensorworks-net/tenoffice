@@ -20,6 +20,13 @@ export function moveStretch(text: RichText, from: number, to: number, at: number
   const stay = markersIn(text).pairs.flatMap(({ start, end }) => (isIn(start) === isIn(end) ? [] : [isIn(start) ? start : end])).sort((a, b) => a - b);
   const parts = [...stay, to].map((end, i) => ({ start: i ? stay[i - 1]! + 1 : from, end })).filter(({ start, end }) => end > start);
   if (!parts.length) return undefined;
+  // What a marker that stays has parted comes together, and text without a mark there would be one with what comes after it.
+  const torn = stay.filter((place) => place > from && isUnmarkedEnd(text, place));
+  if (torn.length) {
+    const delta = deltaOf(torn.map((at) => ({ at, insert: [{ insert: '\n' }] }))), now = (offset: number): number => mapOffset(delta, offset, 1)!;
+    const moved = moveStretch(applyDelta(text, delta), now(from), now(to), now(at));
+    return moved && { steps: [{ delta }, ...moved.steps], placeOf: (offset) => moved.placeOf(now(offset)) };
+  }
   // Two tables next to each other would be one, and text without a mark one with what comes after it.
   const starts = blockStarts(text), before = (offset: number): Block | undefined => (offset ? text.blocks[locate(text, offset - 1).index] : undefined), after = (offset: number): Block | undefined => text.blocks[starts.indexOf(offset)];
   const mark: Insertion = { insert: '\n' }, first = isUnmarkedEnd(text, at) || (isObject(before(at)) && isObject(after(from))), last = isUnmarkedEnd(text, to) || (isObject(before(to)) && isObject(after(at)));

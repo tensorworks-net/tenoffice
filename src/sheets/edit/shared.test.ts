@@ -37,6 +37,16 @@ describe('cells', () => {
     expect(cells(sync(ann!, bob!))).toEqual({ C4: 'y', D5: 'z' });
   });
 
+  test('what is written after sorting is with its row once that is undone, also for who hears of it all at once', () => {
+    const [ann, bob] = people(workbook([sheet('S', { A1: 'a', A2: 'b' })])), row = (at: number) => ({ top: at, left: 0, bottom: at, right: 1 });
+    const carried = [{ from: row(0), to: { row: 1, column: 0 } }, { from: row(1), to: { row: 0, column: 0 } }];
+    ann!.commit([edit({ cells: [[0, 0, { value: 'b' }], [1, 0, { value: 'a' }]], carried })]);
+    ann!.commit([put({ B1: '=C1*2' })]);
+    expect(cells(ann!.document)).toEqual({ A1: 'b', A2: 'a', B1: '=C1*2' });
+    ann!.toggle([[ann!.client, 1, 1]], true);
+    expect(cells(sync(ann!, bob!))).toEqual({ A1: 'a', A2: 'b', B2: '=C2*2' });
+  });
+
   test('rows and columns of several sheets that come and go at once', () => {
     const [ann, bob] = people(workbook([sheet('S', { B2: 'x' }), sheet('T', { B2: 'y' })]));
     ann!.commit([edit({ insert: 'rows', at: 0, count: 1 }), edit({ insert: 'rows', at: 0, count: 1 }, 1), edit({ insert: 'columns', at: 0, count: 1 })]);

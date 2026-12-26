@@ -5,6 +5,7 @@
 // which it is now. So it does not matter by what way it came there, and it is as it was when it comes back.
 import { BASE, type Id } from '../../core/edit/sequence.ts';
 import { withReferences } from '../formula/references.ts';
+import type { Cell } from '../model.ts';
 import { MARK, pack, REFERENCE, unpack, type CanonicalArea, type Coordinate, type Corner } from './marks.ts';
 
 export type CellId = readonly [row: Id, column: Id];
@@ -19,6 +20,9 @@ const isId = (value: unknown): value is Id => Array.isArray(value) && value.leng
 const isAt = (at: Coordinate, [client, counter]: Id): boolean =>
   (typeof at === 'number' ? client === BASE && at === counter : typeof at !== 'string' && at[0] === client && at[1] === counter);
 export const isSameCell = ([row, column]: CellId, [otherRow, otherColumn]: CellId): boolean => isAt(row, otherRow) && isAt(column, otherColumn);
+
+// Whether a formula has to be read before it can be shown, though nothing has moved.
+export const isNoted = (cell: Cell | undefined): boolean => cell?.formula?.startsWith(NOTE) ?? false;
 
 // The text without the note.
 export function read(text: string): { readonly text: string; readonly way?: Way } {

@@ -24,7 +24,7 @@ import { Axis, axisOf } from './axis.ts';
 import { fitsCell } from './fits.ts';
 import { LineEdits } from './lines.ts';
 import { Carries, idOf, keyOf, placesNow, rowsCarried, together, type Key, type Places } from './places.ts';
-import { carriedText, isSameCell, seenFrom, type CellId } from './carried.ts';
+import { carriedText, isNoted, isSameCell, seenFrom, type CellId } from './carried.ts';
 import { PLAIN } from './selection.ts';
 
 type What = 'rows' | 'columns';
@@ -378,7 +378,7 @@ export const grids = (moved: (grid: ObjectId) => void) => (host: Host): SheetGri
           });
           const cell = parts.has('content') ? carriedCell(now, [home.row, home.column], [row, column]) : now;
           if (equal(cell, old)) continue;
-          if (cell !== now) moved(grid); // for it says so
+          if (cell !== now || isNoted(cell)) moved(grid); // for it says so
           if (isShown) cells.push([at, from, cell ?? null]);
           else outside.set(row, column, cell);
         }
