@@ -7,7 +7,7 @@ import { createChart } from '../../core/chart/create.ts';
 import { asListStyle, cascadeCharacter } from '../../core/drawing/paint/paragraphs.ts';
 import { shownBy } from '../../core/drawing/object-charts.ts';
 import { readZip } from '../../core/package/zip.ts';
-import { readCfb, writeCfb } from '../../core/package/cfb.ts';
+import { readCfb, readStream, writeCfb, type CfbStream } from '../../core/package/cfb.ts';
 import { readShapes } from '../../core/ole/art/index.ts';
 import { findRecord, records } from '../../core/ole/records.ts';
 import type { CharacterProps } from '../../core/text/properties.ts';
@@ -266,6 +266,17 @@ test('embedded documents keep their data, their program and what it calls them',
   ] }, { media }));
   const found = again.slides[0]!.shapes.flatMap((shape) => (shape.type === 'object' ? [[shape.program, shape.label, shape.icon, shape.follows, again.media[shape.data!]?.data]] : []));
   expect(found).toEqual([['Excel.Sheet.12', 'Arkusz', true, 'scheme', workbook], ['Equation.3', 'Equation', undefined, undefined, equation], ['Some.Thing', 'Thing', undefined, undefined, equation]]);
+});
+
+test('an embedded document whose checksum is wrong is packed anew', async () => {
+  const data = writeCfb({ entries: [['Equation Native', new Uint8Array(100).fill(7)]] }), media = { ...blank.media, object: { type: 'application/vnd.openxmlformats-officedocument.oleObject', data } };
+  const file = readCfb(await write(withSlide({ shapes: [{ type: 'object', id: '2', frame, program: 'Equation.3', data: 'object' }] }, { media }))), main = readStream(file, MAIN)!.slice();
+  const packed = records(main).find(({ type }) => type === T.ExOleObjStg)!.data;
+  main.fill(0, packed.byteOffset + packed.length - 4, packed.byteOffset + packed.length);
+  const broken = writeCfb({ ...file, entries: [...file.entries].map(([name, entry]) => [name, name === MAIN ? main : (entry as CfbStream).read()] as const) }), again = await read(broken);
+  expect(strictFile(broken).map(({ rule }) => rule)).toEqual(['An embedded object cannot be unpacked']);
+  expect(again.media[(again.slides[0]!.shapes[0] as ObjectFrame).data!]!.data).toEqual(data);
+  expect(strictFile(await write(again))).toEqual([]);
 });
 
 test('an embedded chart keeps its data until somebody edits it, and is a chart of its own then', async () => {

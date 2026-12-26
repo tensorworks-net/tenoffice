@@ -6,6 +6,7 @@ import { urlOf } from '../../core/ole/addresses.ts';
 import { ArtPictures } from '../../core/ole/art/index.ts';
 import { findRecord, records, type OleRecord } from '../../core/ole/records.ts';
 import { isCfb, readCfb, readStream } from '../../core/package/cfb.ts';
+import { adler32 } from '../../core/package/checksum.ts';
 import { Room } from '../../core/package/room.ts';
 import type { Hyperlink } from '../../core/text/properties.ts';
 import type { PptFile } from './file.ts';
@@ -161,6 +162,11 @@ export function readStorage(record: OleRecord | undefined, room = new Room()): U
 // the time of saving.
 const PACKED = new WeakMap<Uint8Array, Uint8Array>();
 export const packedAs = (data: Uint8Array): Uint8Array | undefined => PACKED.get(data);
+// Not if its length or its checksum at the end is wrong: PowerPoint calls the whole file corrupted then. That of 487 in 500 is right.
+const isSound = (record: OleRecord, storage: Uint8Array): boolean => {
+  const { instance, data } = record;
+  return instance === 1 && storage.length === u32(record, 0) && adler32(storage) === new DataView(data.buffer, data.byteOffset).getUint32(data.length - 4);
+};
 
 function readEmbedded(type: number, parts: readonly OleRecord[], atom: OleRecord, file: PptFile, pictures: ArtPictures, warn: (warning: Warning) => void): EmbeddedObject {
   const program = stringAt(parts, 2), label = stringAt(parts, 1);
@@ -170,7 +176,7 @@ function readEmbedded(type: number, parts: readonly OleRecord[], atom: OleRecord
     const record = file.part(u32(atom, 16), T.ExOleObjStg);
     storage = readStorage(record, pictures.room);
     if (storage) medium = mediumOf(storage, program);
-    if (medium && record?.instance === 1 && storage?.length === u32(record, 0)) PACKED.set(medium.data, record.data.slice());
+    if (medium && storage && record && isSound(record, storage)) PACKED.set(medium.data, record.data.slice());
   } catch (error) {
     if (!(error instanceof Error)) throw error;
     warn({ message: `An embedded object could not be read: ${error.message}` });

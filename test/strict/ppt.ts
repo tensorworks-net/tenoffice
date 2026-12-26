@@ -1,6 +1,7 @@
 // Whether a PowerPoint file is as [MS-PPT] demands, for want of PowerPoint: what it would refuse, LibreOffice and our own
 // reader often forgive. It shares no code with the library's reader but what takes the streams out of the file. What
 // PowerPoint's own files do not keep to is not asked for here; test/ppt-strict.corpus.ts finds out.
+import { inflateSync } from 'node:zlib';
 import { readCfb, readStream } from '../../src/core/package/cfb.ts';
 import { readZip } from '../../src/core/package/zip.ts';
 import { ART, artRecords, checkDrawing, checkGroup, options, type ArtGroup, type ArtRecord, type ArtShape, type Tell } from './art.ts';
@@ -67,9 +68,18 @@ function checkFile(user: Uint8Array, main: Uint8Array, pictures: Uint8Array | un
     const [part] = artRecords(main.subarray(at, at + HEAD + u32(main, at + 4)), tell, `part ${id}`, LEAVES);
     if (part) parts.set(id, part);
     if (part) checkAdded(part, tell);
+    if (part?.type === PPT.oleData && part.instance === 1) checkPacked(part, tell);
   }
   if (parts.get(document)?.type !== PPT.document) { tell('There is no document'); return; }
   new Checker(parts, parts.get(document)!, pictures, tell).check();
+}
+
+// It calls a file corrupted in which an embedded object is packed with a wrong checksum.
+function checkPacked({ data }: ArtRecord, tell: Tell): void {
+  try {
+    const { length } = inflateSync(data.subarray(4));
+    if (length !== u32(data)) tell('An embedded object has another length than it says', `${length} for ${u32(data)}`);
+  } catch (error) { tell('An embedded object cannot be unpacked', String(error)); }
 }
 
 // PowerPoint calls a file corrupted in which what later versions added to a record is in two containers.

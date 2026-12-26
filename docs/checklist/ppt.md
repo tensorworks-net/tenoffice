@@ -29,6 +29,8 @@ which records in which order, of what size and with what marks (`src/slides/ppt/
   is read instead, and from which the numbers of the next line are known
 - [x] PowerPoint 95: transitions, how shapes and paragraphs come in, embedded documents `[r]`. No file has a sound or a slide that goes on by itself, so how these are said is
   not known. Where LibreOffice draws these files otherwise (no bullets, titles at the top of their box), PowerPoint's own thumbnails are as ours
+- [x] An embedded object is written as it was packed only if its checksum is right, else packed anew: PowerPoint 2021 calls the whole file corrupted for a wrong one
+  (2 of 500 in the corpus, both in a test file of Tika)
 - [~] PowerPoint 4 and 3, another format altogether, worked out from the three files and the one that there are: slides, masters, notes, schemes, text with its
   formatting, bullets, shapes, patterns, shades, shadows, pictures, embedded documents `[r]`. They are taken for PowerPoint 95 from there on. Those of version 4 look
   like their own thumbnails; there is none for version 3. Not read: tabs, transitions, builds, outline and handout masters, lines with a pattern
