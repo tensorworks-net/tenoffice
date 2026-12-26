@@ -1,5 +1,5 @@
-// The checksum over the XF records (MS-OSHARED 2.4.3). The additions to them that came with Excel 2007 are good only as
-// long as it is right: a program that changes the formats and does not know of the additions leaves the old ones behind.
+// The checksum of MS-OSHARED 2.4.3. What Excel 2007 and later add to the records of xls is good only as long as the one over
+// those records is right: a program that changes them and does not know of the additions leaves the old ones behind.
 const POLYNOMIAL = 0xaf;
 const TABLE = Int32Array.from({ length: 256 }, (_, index) => {
   let value = index << 24;

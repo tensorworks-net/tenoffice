@@ -147,15 +147,25 @@ export function placeText(cell: CellView, box: Rect, looks: Looks, options: Line
   const width = fills ? Math.max(room, content.width) : content.width;
   const over = Math.max(0, width - room);
   const x = box.x + (side === 'left' ? left : side === 'right' ? box.width - right - width : left + (room - width) / 2);
-  const isText = isWord(value), y = box.y + topOf(look, box.height, height);
+  const isText = isWord(value), seen = seenOf(content, box.height, looks), y = box.y + topOf(look, box.height, seen.height);
   const spread = isSpread(look.vertical) ? roomBetween(content, box.height) : 0, top = spread ? box.y : y;
   return {
-    x, y: top, width, height: spread ? box.height : height, scene: draw(content, looks, x, top, room, spread), content, spread,
+    x, y: top, width, height: spread ? box.height : height, scene: draw(seen, looks, x, top, room, spread), content, spread,
     overflows: over > 0 && isText && !look.wrap && !look.shrink,
   };
 }
 
-// How far down in a box something of a height begins. What is higher than its cell shows its beginning.
+// Text that is higher than its cell shows its beginning: as many lines as have room, and these are what is aligned.
+function seenOf(content: Content, whole: number, { rules: { needed } }: Looks): Content {
+  const { vertical } = content.look;
+  if (!('block' in content) || content.height <= whole || (vertical !== 'bottom' && vertical !== 'center')) return content;
+  const { block, block: { lines } } = content, count = Math.max(1, lines.findLastIndex(({ top, height }) => top + needed * height < whole) + 1);
+  if (count === lines.length) return content;
+  const last = lines[count - 1]!, height = last.top + last.height;
+  return { ...content, height, block: { ...block, height, lines: lines.slice(0, count) } };
+}
+
+// How far down in a box something of a height begins.
 function topOf({ vertical, room: { above } }: Look, whole: number, height: number): number {
   const spare = whole - height;
   if (vertical === 'bottom') return spare - above;

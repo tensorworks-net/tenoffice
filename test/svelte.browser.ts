@@ -1,5 +1,6 @@
-// The package as others get it: packed, installed in an application of Svelte and Vite and one of SvelteKit (test/svelte), and
-// used there: types, chunks, on the server, while developing and built. Then the applications are used, in Chromium.
+// The package as others get it: packed, installed in an application of Svelte and Vite (examples/svelte) and one of SvelteKit
+// (test/svelte/kit, with the same components), and used there: types, chunks, on the server, while developing and built. Then the
+// applications are used, in Chromium.
 //
 //   ./dev light node test/svelte.browser.ts                   everything
 //   ./dev light node test/svelte.browser.ts --steps build,built     some of the steps, with what the last run has left; this one takes seconds
@@ -9,7 +10,7 @@
 //
 // Works in ~/tenoffice/tmp/svelte. Neither the applications nor what they install are dependencies of ours.
 import { type ChildProcess, spawn, spawnSync } from 'node:child_process';
-import { cp, mkdir, readdir, rm, symlink, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -26,6 +27,7 @@ import { book } from './book.ts';
 const { values: { only, steps = 'pack,install,copy,types,build,built,dev', files: kinds = 'word,sheet,slide', pictures, fonts = join(homedir(), 'tenoffice/font-pack'), profile } } = parseArgs({ options: { profile: { type: 'boolean' }, only: { type: 'string' }, steps: { type: 'string' }, files: { type: 'string' }, pictures: { type: 'string' }, fonts: { type: 'string' } } });
 const has = (step: string): boolean => steps.split(',').includes(step), uses = (kind: string): boolean => kinds.split(',').includes(kind);
 const HERE = import.meta.dirname, ROOT = join(HERE, '..'), WORK = join(homedir(), 'tenoffice/tmp/svelte'), PACKAGE = '@tensorworks-net/tenoffice';
+const SOURCES: Readonly<Record<string, string>> = { vite: join(ROOT, 'examples/svelte'), kit: join(HERE, 'svelte/kit') };
 const { NODE_OPTIONS: _, ...env } = process.env;  // the condition `source` is only for our own tree
 const apps = ['vite', 'kit'].filter((app) => !only || app === only);
 
@@ -67,7 +69,7 @@ async function install(app: string): Promise<void> {
   const place = join(WORK, app);
   await mkdir(place, { recursive: true });
   for (const name of await readdir(place)) if (name !== 'node_modules') await rm(join(place, name), { recursive: true }); // what an earlier run has left
-  await cp(join(HERE, 'svelte', app, 'package.json'), join(place, 'package.json'));
+  await cp(join(SOURCES[app]!, 'package.json'), join(place, 'package.json'));
   await rm(join(place, 'node_modules', PACKAGE), { recursive: true, force: true });
   const before = failed;
   run(place, 'npm', ['install', '--no-audit', '--no-fund', '--prefer-offline', await archive()]);
@@ -76,8 +78,9 @@ async function install(app: string): Promise<void> {
 
 async function copy(app: string): Promise<void> {
   const place = join(WORK, app);
-  await cp(join(HERE, 'svelte', app), place, { recursive: true, filter: (path) => !path.endsWith('package.json') });
-  await cp(join(HERE, 'svelte/components'), join(place, 'src/components'), { recursive: true });
+  await cp(SOURCES[app]!, place, { recursive: true, filter: (path) => !/package\.json$|node_modules/.test(path) });
+  await cp(join(SOURCES['vite']!, 'src/components'), join(place, 'src/components'), { recursive: true });
+  if (app === 'vite') await writeFile(join(place, 'tsconfig.json'), (await readFile(join(place, 'tsconfig.json'), 'utf8')).replace('"customConditions": ["source"], ', '')); // which are not in the package
   const files = join(place, app === 'kit' ? 'static' : 'public');
   await mkdir(files, { recursive: true });
   await Promise.all(Object.entries({ 'letter.docx': write(letter), 'book.docx': write(book(300)), 'sales.xlsx': write(sheetOfSales(50_000)), 'company.pptx': write(company) })

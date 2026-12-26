@@ -5,9 +5,8 @@ import type { DrawingSelection } from '../../core/drawing/edit/places.ts';
 import type { Command, Commands, Input, Press } from '../../core/text/edit/input/index.ts';
 import { clear } from '../edit/clear.ts';
 import { toggleFont } from '../edit/formats.ts';
-import { select, type SheetCommand, type SheetSelection } from '../edit/selection.ts';
+import { select, selected, type SheetCommand, type SheetSelection } from '../edit/selection.ts';
 import type { Workbook } from '../model.ts';
-import type { CopiedDrawings } from './drawings.ts';
 import { moveTo, selectMore } from './moving.ts';
 import type { Beside } from './pointer.ts';
 import { isDrawn, sheetOf, type WorkbookSelection } from './selection.ts';
@@ -77,7 +76,7 @@ export function sheetCommands(
   // ---- drawings ----
 
   // The cells to go back to from the drawings, kept through what others change meanwhile.
-  let left: unknown, copied: { readonly html: string; readonly drawings: CopiedDrawings } | undefined;
+  let left: unknown;
   const leave = <S extends WorkbookSelection>(cells: WorkbookSelection | undefined, next: S): S => {
     if (cells && !isDrawn(cells)) left = editor.keep(cells);
     return next;
@@ -131,14 +130,17 @@ export function sheetCommands(
     },
     copy(document, selection) {
       if (!isDrawn(selection)) return actions()?.clipboard.copy(document, selection);
-      if (!input.drawings) return undefined;
-      // Others can make nothing of this.
-      copied = { html: `<meta name="tenoffice-drawings" content="${crypto.randomUUID()}">`, drawings: input.drawings.copy(document, selection) };
-      return { 'text/html': copied.html };
+      return input.drawings?.copy(document, selection);
     },
     async paste(all, files) {
-      const picture = files.find(({ type }) => type.startsWith('image/')), page = all['text/html'], again = copied && page?.includes(copied.html) ? copied.drawings : undefined;
-      if (again) return (document, selection) => drawn(input.drawings!.paste(document, sheetOf(selection), again), selection);
+      const picture = files.find(({ type }) => type.startsWith('image/')), page = all['text/html'], clip = await (await import('../../core/edit/clipboard.ts')).drawingsFrom(all);
+      if (clip && !input.editing) {
+        const drawings = await input.load();
+        return (document, selection) => {
+          const index = sheetOf(selection), isBeside = isDrawn(selection) && drawings.isBeside(clip, index);
+          return drawn(drawings.paste(document, index, isBeside ? undefined : selected(document, cellsOf(selection)).active, clip), selection);
+        };
+      }
       if (picture && !page && !all['text/plain']) {
         const drawings = await input.load(), data = new Uint8Array(await picture.arrayBuffer());
         return (document, selection) => drawn(drawings.putPicture(document, cellsOf(selection), data, picture.type, picture.name), selection);

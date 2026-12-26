@@ -13,6 +13,7 @@ import { frameOf, type Anchor, type ControlStart, type FrameProps, type Position
 import { resolveParagraph, type Place } from '../resolve/index.ts';
 import { frameStyle } from '../../core/odf/shapes-write.ts';
 import { writeAnchor } from './anchors.ts';
+import { isHidden } from './context.ts';
 import { dropCapOf } from './drop-caps.ts';
 import { deletionOf, sameRevision } from './write-changes.ts';
 import { isOnlyEnd } from './ends.ts';
@@ -279,8 +280,11 @@ export class TextWriter {
       this.#blocks(inner);
       return end + 1;
     }
-    const { attributes, children } = kept ? restoreElement(control.extra, this.#target.book)! : xml('text:section'), content = this.#within(inner), locked = control.lock === 'content' || control.lock === 'both';
+    const { attributes, children } = kept ? restoreElement(control.extra, this.#target.book)! : xml('text:section'), first = this.#first;
+    if (isHidden(attributes)) this.#first = undefined;                                        // what is not shown begins no page
+    const content = this.#within(inner), locked = control.lock === 'content' || control.lock === 'both';
     this.#out.push(xml('text:section', { ...attributes, 'text:name': this.#target.shared.uniqueName('section', control.alias ?? 'Section'), 'text:protected': locked ? 'true' : undefined }, children, content.length ? content : xml('text:p')));
+    if (isHidden(attributes)) this.#first = first;
     return end + 1;
   }
 

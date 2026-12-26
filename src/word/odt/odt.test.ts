@@ -350,6 +350,14 @@ test('what is hidden is on no page, whatever page it asks for', async () => {
   expect(body.blocks.filter(isParagraph).map(({ props }) => props.section)).toEqual([undefined, undefined]);
 });
 
+test('what is typed into the header of a page is there again, also if something hidden stands before it', async () => {
+  const styles = '<style:style style:name="P" style:family="paragraph" style:master-page-name="First"/>', header = '<style:header><text:p>all</text:p></style:header>';
+  const masters = `<style:master-page style:name="First" style:page-layout-name="p" style:next-style-name="Standard"/><style:master-page style:name="Standard" style:page-layout-name="p">${header}</style:master-page>`;
+  const document = await flat('<text:section text:name="S" text:display="none"><text:p>a</text:p></text:section><text:p text:style-name="P">b</text:p><text:p>c</text:p>', { automatic: styles, masters });
+  const { section, headers } = await again({ ...document, headers: { ...document.headers, 'empty:First-header-first': richText('typed') } });
+  expect(plainText(headers[section.headers!.first!]!)).toBe('typed');
+});
+
 test('a hidden section hides its tables, too', async () => {
   const document = await flat('<text:section text:name="S" text:display="none"><table:table><table:table-column/><table:table-row><table:table-cell><text:p>a</text:p></table:table-cell></table:table-row></table:table></text:section><text:p>b</text:p>');
   const tables = ({ body }: WordDocument) => body.blocks.filter((block) => block.type === 'table') as unknown as Table[];
@@ -387,4 +395,13 @@ test('a list that names no style has bullets', async () => {
   expect(paragraphs(document).map(({ props }) => props.list)).toEqual([{ id: 'List', level: 0 }, { id: 'List', level: 1 }]);
   expect(document.listDefinitions['List']!.levels[1]).toMatchObject({ format: 'bullet', text: '•', paragraph: { indentStart: 54, indentFirst: -18 } });
   expect((await again(document)).listDefinitions).toEqual(document.listDefinitions);
+});
+
+test('form controls are drawn, and written as they were', async () => {
+  const forms = '<office:forms><form:form form:name="F"><form:checkbox form:id="c1" form:label="Yes" form:current-state="checked"/></form:form></office:forms>'.replaceAll('<office:forms>', '<office:forms xmlns:form="urn:oasis:names:tc:opendocument:xmlns:form:1.0">');
+  const document = await flat(`${forms}<text:p>a<draw:control text:anchor-type="as-char" svg:width="80pt" svg:height="12pt" draw:control="c1"/></text:p>`), back = await again(document);
+  for (const one of [document, back]) {
+    const [{ drawing }] = embedsIn(paragraphs(one)[0]) as [InlineDrawing];
+    expect(drawing.type === 'object' && drawing.instead?.text && plainText(drawing.instead.text)).toBe('☒ Yes');
+  }
 });

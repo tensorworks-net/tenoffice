@@ -16,7 +16,7 @@ import { maxOf } from '../core/lists.ts';
 import type { CharacterProps, FontNames, Hyperlink, ParagraphProps } from '../core/text/properties.ts';
 import { inlinesOf, paragraph, run, textOf, type Blocks, type Content } from '../core/text/content.ts';
 import { embedded, isParagraph, type Block, type Inline, type Paragraph } from '../core/text/text.ts';
-import { CHECKED, UNCHECKED } from './defaults.ts';
+import { CHECKED, promptOf, symbolProps, UNCHECKED } from './defaults.ts';
 import type {
   Anchor, CellProps, ControlEnd, ControlStart, ControlSymbol, Note, RowProps, SectionProps, Table, TableCell, TableProps, TableRow, WordEmbed,
 } from './model.ts';
@@ -185,12 +185,6 @@ export const cell = (content: Blocks = '', props: CellProps = {}): TableCell => 
 const isCell = (content: Blocks | TableCell): content is TableCell => typeof content === 'object' && 'content' in content && !('type' in content);
 
 // ---- forms ----
-
-const PROMPTS: Readonly<Partial<Record<ControlStart['kind'], string>>> = {
-  dropdown: 'Choose an item.', comboBox: 'Choose an item.', date: 'Click or tap to enter a date.',
-};
-export const promptOf = (kind: ControlStart['kind']): string => PROMPTS[kind] ?? 'Click or tap here to enter text.';
-export const symbolProps = ({ font }: ControlSymbol): CharacterProps => (font ? { font: { latin: font, other: font, eastAsian: font, hint: 'eastAsian' } } : {});
 
 // A place to fill in, a content control. Without content it shows a prompt that goes when something is entered.
 export function control(kind: ControlStart['kind'], props: Partial<Omit<ControlStart, 'type' | 'kind'>> = {}, content?: Content): Inline[] {

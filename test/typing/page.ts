@@ -1,6 +1,6 @@
 // The page of test/typing.browser.ts: a long document in the view of examples/together, and somebody else who writes in it.
 import { decodeChanges, encodeChanges } from '@tensorworks-net/tenoffice/core/edit/binary';
-import type { Op } from '@tensorworks-net/tenoffice/core/document';
+import type { Op } from '@tensorworks-net/tenoffice/core/edit';
 import { canvasFonts } from '@tensorworks-net/tenoffice/core/fonts';
 import { stackPages } from '@tensorworks-net/tenoffice/core/paint';
 import { textsIn, type TextSelection } from '@tensorworks-net/tenoffice/core/text/edit';

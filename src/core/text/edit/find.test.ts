@@ -25,6 +25,10 @@ describe('finding', () => {
     expect(found('ab\n', { text: 'x*', regex: true })).toEqual([]);
     expect(() => found('ab\n', { text: '(', regex: true })).toThrow(SyntaxError);
   });
+  test('not in what is only shown instead of an object', () => {
+    const shape = (text: string) => ({ type: 'shape', text: richText(text) });
+    expect(find({ shapes: [{ type: 'object', instead: shape('ab') }, shape('ab')] }, { text: 'ab' }, PLAIN).map(({ path }) => path)).toEqual([['shapes', 1, 'text']]);
+  });
   test('formatting, with text or without', () => {
     expect(found('ab*ab*\n*c*d\n', { text: 'ab', character: { bold: true } })).toEqual([[2, 4]]);
     expect(found('ab*ab*\n*c*d\n', { character: { bold: true } })).toEqual([[2, 4], [5, 6]]);

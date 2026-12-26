@@ -84,7 +84,7 @@ export function table(rows: number, columns: number, frame: Omit<Frame, 'height'
 // ---- putting them in ----
 
 // Into the list at a path, in front of what is there or at a place in the order. Frames are those on the page.
-export function insert<D>(document: D, list: Path, drawings: readonly NewDrawing[], at?: number): Edit<DrawingSelection> {
+export function insert<D>(document: D, list: Path, drawings: readonly (NewDrawing | Drawing)[], at?: number): Edit<DrawingSelection> {
   const draft = new Draft<unknown>(document), there = draft.get<readonly Drawing[]>(list) ?? [], index = Math.min(at ?? there.length, there.length);
   let number = there.reduce((most, { name }) => Math.max(most, Number(/ (\d{1,6})$/.exec(name ?? '')?.[1] ?? 0)), 0);
   const made = copies(drawings.map((drawing): Drawing => {

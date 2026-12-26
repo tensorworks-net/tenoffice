@@ -164,15 +164,18 @@ class FontFiles implements FileFonts {
     const { file, office } = chosen, own = office ? office.heights : this.heightsOf(file),
       gap = !(office ?? file.measures).eastAsian ? 0 : this.options.lineMeasures === 'hhea' ? 0.27 : EAST_ASIAN_GAP;
     if (!text || this.options.lineMeasures === 'hhea') return scaled(own, size, gap);
-    let [ascent = 0, descent = 0] = own;
+    let ascent = 0, descent = 0, some = false;
     for (const { source, face, from, to } of this.split(text, font, chosen)) {
-      const part = text.slice(from, to);
-      if (source === chosen.source || !part.trim() || (hasLetters(part) && chosen.letters?.()?.has(part)) || office?.width(part) !== undefined) continue; // what it stands in for has them
-      const square = gap ? 0 : EAST_ASIAN_GAP / 2, [up = 0, down = 0] = face.measures.eastAsian ? [SQUARE + square, 1 - SQUARE + square] : this.heightsOf(face);
+      const part = text.slice(from, to), letters = hasLetters(part) ? chosen.letters?.() : undefined, other = letters?.borrowedFrom(part);
+      if (!part.trim()) continue;
+      const isOwn = other === undefined && (source === chosen.source || letters?.has(part) || office?.width(part) !== undefined); // what it stands in for has them
+      const square = gap ? 0 : EAST_ASIAN_GAP / 2, [up = 0, down = 0] = (other !== undefined && officeFont({ ...font, family: other })?.heights)
+        || (isOwn ? own : face.measures.eastAsian ? [SQUARE + square, 1 - SQUARE + square] : this.heightsOf(face));
       ascent = Math.max(ascent, up);
       descent = Math.max(descent, down);
+      some = true;
     }
-    return scaled([ascent, descent, ...own.slice(2)], size, gap);
+    return scaled(some ? [ascent, descent, ...own.slice(2)] : own, size, gap);
   }
 
   private heightsOf(file: FaceFile): number[] {

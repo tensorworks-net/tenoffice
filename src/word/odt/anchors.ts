@@ -83,6 +83,9 @@ const HEIGHT_RELATIONS: Readonly<Partial<Record<Relation, string>>> = { margin: 
 // The margins above and below are places that LibreOffice has added.
 const MARGINS: Readonly<Partial<Record<Relation, string>>> = { topMargin: 'page-content-top', bottomMargin: 'page-content-bottom', insideMargin: 'page-content-top', outsideMargin: 'page-content-bottom' };
 
+// Unlike Word, Writer aligns a drawing with its margins, and has them in a line as well.
+const NO_MARGIN = { top: 0, right: 0, bottom: 0, left: 0 };
+
 export interface WrittenAnchor {
   readonly attributes: Readonly<Record<string, string | undefined>>; // of the drawing
   readonly style: Readonly<Record<string, string | undefined>>;      // for its graphic properties
@@ -90,7 +93,8 @@ export interface WrittenAnchor {
 }
 
 // `raise` and `height` are of a drawing in the line.
-export function writeAnchor({ anchor, margin }: Pick<InlineDrawing, 'anchor' | 'margin'>, z: number | undefined, { raise = 0, height: tall = 0, fromOdf }: { readonly raise?: number | undefined; readonly height?: number | undefined; readonly fromOdf: boolean }): WrittenAnchor {
+export function writeAnchor({ anchor, margin: given }: Pick<InlineDrawing, 'anchor' | 'margin'>, z: number | undefined, { raise = 0, height: tall = 0, fromOdf }: { readonly raise?: number | undefined; readonly height?: number | undefined; readonly fromOdf: boolean }): WrittenAnchor {
+  const margin = given && !fromOdf ? { ...given, ...(anchor ? { ...(anchor.x.align && { [anchor.x.align]: 0 }), ...(anchor.y.align && { [anchor.y.align]: 0 }) } : NO_MARGIN) } : given;
   const room = { 'fo:margin-top': margin?.top, 'fo:margin-right': margin?.right, 'fo:margin-bottom': margin?.bottom, 'fo:margin-left': margin?.left };
   const margins = margin ? Object.fromEntries(Object.entries(room).map(([name, value]) => [name, toLength(value ?? 0)])) : {};
   if (!anchor) {

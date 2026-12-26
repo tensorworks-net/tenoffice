@@ -11,7 +11,7 @@ import {
   underlineOf, VERTICAL,
 } from '../../biff/look.ts';
 import { readProperties } from '../../biff/properties.ts';
-import { checksum } from '../checksum.ts';
+import { checksum } from '../../../core/ole/checksum.ts';
 import { finish, indexedColor, readAdditions, type Look } from '../look.ts';
 import { RECORD } from '../../../core/ole/biff/records.ts';
 import type { Context, Handlers } from './context.ts';

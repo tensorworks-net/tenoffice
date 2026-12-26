@@ -2,8 +2,9 @@
 import { applyAll, get, samePath, type Op } from '../../core/document/op.ts';
 import { pick, type Dice } from '../../../test/dice.ts';
 import { caret, isCaret, mapSelection, select, textsIn, type TextEdit, type TextSelection } from '../../core/text/edit/index.ts';
+import { Editor } from '../../core/edit/editor.ts';
 import { equal } from '../../core/equal.ts';
-import { embedded, isParagraph, locate, paragraph, richText, run, textLength, type Block, type Embed, type Inline, type Paragraph, type RichText } from '../../core/text/text.ts';
+import { embedded, isParagraph, isRichText, locate, paragraph, richText, run, textLength, type Block, type Embed, type Inline, type Paragraph, type RichText } from '../../core/text/text.ts';
 import type { ControlStart, FieldStart, Note, Ruby, Table, WordDocument } from '../model.ts';
 import * as whole from './document/index.ts';
 import * as fields from './fields/index.ts';
@@ -11,7 +12,10 @@ import * as writing from './index.ts';
 import * as objects from './objects/index.ts';
 import * as pages from './pages/index.ts';
 import * as tables from './tables/index.ts';
-import { document, table } from './testing.ts';
+import { validate } from './check.ts';
+import { fits } from './fits.ts';
+import { document, shown, table } from './testing.ts';
+import { tracked } from './track.ts';
 
 const edit = { ...writing, ...tables, ...objects, ...fields, ...pages, ...whole };
 
@@ -45,6 +49,16 @@ export const STARTS: readonly (() => WordDocument)[] = [
   ]),
 ];
 
+// One of everything that a selection can begin or end in, or go over.
+export const everything = (): WordDocument => document([
+  paragraph([run('before '), inline('footnote', { content: { blocks: [paragraph([inline('noteMark'), run(' the note')])] } } satisfies Partial<Note>), run(' it '), run('unseen', { hidden: true }), run(' and on')]),
+  table([[{ text: 'wide', props: { span: 2 } }, 'c'], [{ text: 'tall', props: { merge: 'start' } }, 'e', { blocks: [paragraph('deep'), table([['in one', 'in two']]), paragraph('below')] }], [{ props: { merge: 'continue' } }, 'h', 'last']]),
+  paragraph([run('fill '), inline('controlStart', { kind: 'text', id: '7' } satisfies Partial<ControlStart>), run('this in'), inline('controlEnd'), run(' or '), inline('controlStart', { kind: 'richText', id: '8', placeholder: true } satisfies Partial<ControlStart>),
+    run('choose', { style: 'PlaceholderText' }), inline('controlEnd'), run(' page '), inline('fieldStart', { instruction: 'PAGE' } satisfies Partial<FieldStart>), run('3'), inline('fieldEnd'), run('.')]),
+  block('controlStart', { kind: 'richText', id: '9' } satisfies Partial<ControlStart>), paragraph('around'), table([['held']]), paragraph('it'), block('controlEnd'),
+  paragraph([run('shape '), inline('drawing', { drawing: { type: 'shape', id: '1', frame: { x: 0, y: 0, width: 20, height: 20 }, text: richText('written') } }), run(' after')]),
+], { headers: { h: richText('header') }, section: { ...document('').section, headers: { default: 'h' } } });
+
 // As several people may leave them: with text that has no mark of its own before a table, or at the end of a body or a cell.
 export const LEFT: readonly (() => WordDocument)[] = [
   () => document([line('One two').blocks[0]!, table([['a', 'b'], ['c', 'd']]), paragraph('three')]),
@@ -64,9 +78,13 @@ const only = (command: (document: WordDocument, selection: TextSelection, roll: 
 };
 const UNITS = ['letter', 'word', 'paragraph', 'text'] as const;
 
-// Somewhere in any of the texts; now and then from one cell to another.
+// Somewhere in any of the texts; now and then from one cell to another, or from any text into any other.
 const anywhere: Command = (document, _, roll) => {
-  const all = [...textsIn(document)], { path, text } = pick(roll, all), at = (): number => roll(textLength(text) + 1), other = path.at(-3) === 'cells' && roll(2) === 0 ? pick(roll, all) : undefined;
+  const all = [...textsIn(document)].filter(({ path }) => path[0] !== 'styles'), { path, text } = pick(roll, all), at = (): number => roll(textLength(text) + 1), other = path.at(-3) === 'cells' && roll(2) === 0 ? pick(roll, all) : undefined;
+  if (roll(8) === 0) {
+    const [a, b] = [pick(roll, all), pick(roll, all)].map(({ path, text }) => ({ path, offset: roll(textLength(text) + 1) }));
+    return still({ anchor: a!, focus: b! });
+  }
   if (other && other.path.length === path.length && samePath(other.path.slice(0, -5), path.slice(0, -5))) return still({ anchor: { path, offset: at() }, focus: { path: other.path, offset: 0 } });
   return still(roll(2) ? caret(path, at()) : select(path, at(), at()));
 };
@@ -175,6 +193,36 @@ export const COMMANDS: Readonly<Record<string, Command>> = {
   },
 };
 
+// ---- whether all is well ----
+
+export const problems = (document: WordDocument): string[] => validate(document).map(({ message, path }) => `${message} at ${path.join('/')}`);
+export const isThere = (document: WordDocument, { anchor, focus }: TextSelection): boolean => [anchor, focus].every(({ path, offset }) => {
+  const text = get(document, path);
+  return isRichText(text) && offset >= 0 && offset <= textLength(text);
+});
+export const told = ({ anchor, focus }: TextSelection): string => `${anchor.path.join('/')}:${anchor.offset} to ${focus.path.join('/')}:${focus.offset}`;
+
+// What is wrong with a command at a selection: done, undone, recorded as a change, and that accepted and rejected.
+export function wrongWith(name: string, document: WordDocument, selection: TextSelection, roll: Dice): string[] {
+  const wrong: string[] = [], check = (what: string, value: WordDocument, at?: TextSelection): WordDocument => {
+    wrong.push(...problems(value).map((problem) => `${what}: ${problem} in ${JSON.stringify(shown(value))}`), ...(at && !isThere(value, at) ? [`${what}: nothing at ${told(at)}`] : []));
+    return value;
+  };
+  try {
+    const command = COMMANDS[name]!(document, selection, roll), recorded = tracked(document, selection, command, { author: 'A', date: '2024-01-01T00:00:00Z' }), editor = new Editor<WordDocument, TextSelection>(document, { fits });
+    const meant = check('done', applyAll(document, command.ops), command.selection), after = check('recorded', applyAll(document, recorded.ops), recorded.selection);
+    editor.apply(command.ops);
+    if (!equal(editor.document, meant)) wrong.push('an editor makes something else of it');
+    editor.undo();
+    // Files stay, for others may use them by now.
+    if (!equal({ ...editor.document, media: document.media }, document)) wrong.push('undone, it is not what it was');
+    if (recorded === command) return wrong;
+    const [accepted, rejected] = [edit.acceptRevisions, edit.rejectRevisions].map((settle) => check(settle.name, applyAll(after, settle(after, recorded.selection).ops))) as [WordDocument, WordDocument];
+    wrong.push(...misrecorded(name, selection, { before: document, meant, accepted, rejected }));
+  } catch (error) { wrong.push(String((error as Error).stack).split('\n').slice(0, 6).join(' ')); }
+  return wrong;
+}
+
 // ---- what a document says, and what it looks like ----
 
 // How one document differs from another, by an example, or not at all. Loosely: empty paragraphs do not count.
@@ -213,10 +261,10 @@ function looksIn(block: Block): string {
   if (!isParagraph(block)) return block.type === 'table' ? JSON.stringify({ ...block, rows: (block as Table).rows.map(({ props, cells }) => [props, cells.map(({ props }) => props)]) }) : signOf(block);
   let line = '';
   const inlines = inlinesOf(block);
-  for (const [i, { text, embed, props }] of inlines.entries()) line += (text ?? signOf(embed!)) + (text !== undefined && inlines[i + 1]?.text !== undefined && equal(inlines[i + 1]!.props, props) ? '' : told(props));
-  return `${line}¶${told(block.mark ?? {})}${told(block.props)}`;
+  for (const [i, { text, embed, props }] of inlines.entries()) line += (text ?? signOf(embed!)) + (text !== undefined && inlines[i + 1]?.text !== undefined && equal(inlines[i + 1]!.props, props) ? '' : listed(props));
+  return `${line}¶${listed(block.mark ?? {})}${listed(block.props)}`;
 }
-const told = (props: object): string => { const all = Object.entries(props).sort(([a], [b]) => (a < b ? -1 : 1)); return all.length ? JSON.stringify(Object.fromEntries(all)) : ''; };
+const listed = (props: object): string => { const all = Object.entries(props).sort(([a], [b]) => (a < b ? -1 : 1)); return all.length ? JSON.stringify(Object.fromEntries(all)) : ''; };
 
 // ---- what tracked changes come to ----
 

@@ -39,10 +39,37 @@ export function writeLetters(font: Pick<FontFile, 'glyph' | 'shape' | 'measures'
   return new Set(found).size === 1 ? found[0]! : written.join('');
 }
 
+// How much closer letters of Arabic stand to the next one than their widths say, or how much narrower the sign is that both
+// have together: next to nothing in most fonts, but it makes text in Calibri 5% shorter (word-stops-arabic-kerning). There
+// is a row for each letter, joined with the one before it or not, and a column for each, joined with the next or not. The
+// same ones are written once: first which row and which column is whose, then the rows, a digit for each 1/128 of the size.
+const PLACES = [...LETTERS].flatMap((letter) => [[letter, false], [letter, true]] as const);
+const STEP = 16, NONE = 8;
+const LEADS = /[^ءادروةےں]/;
+export function writePairs(font: Pick<FontFile, 'glyph' | 'shape' | 'measures'>): string {
+  const width = (text: string): number => (2048 * font.shape(text, { rtl: true }).reduce((sum, { advance }) => sum + advance, 0)) / font.measures.unitsPerEm;
+  const rows = PLACES.map(([a, before]) => PLACES.map(([b, after]) => {
+    if ((a === LAM && b === ALEF) || (before && a === 'ء') || (after && !LEADS.test(b)) || !font.glyph(a.codePointAt(0)!) || !font.glyph(b.codePointAt(0)!)) return DIGITS[NONE]!;
+    const joined = LEADS.test(a) && b !== 'ء' ? JOINER : '', first = (before ? JOINER : '') + a, second = b + (after ? JOINER : '');
+    return DIGITS[Math.max(0, Math.min(63, NONE - Math.round((width(first + second) - width(first + joined) - width(joined + second)) / STEP)))]!;
+  }));
+  const kinds = rows.map((row) => row.join('')), different = [...new Set(kinds)];
+  if (different.length === 1) return '';
+  const columns = PLACES.map((_, i) => different.map((row) => row[i]).join('')), few = [...new Set(columns)];
+  return kinds.map((row) => DIGITS[different.indexOf(row)]).join('') + columns.map((column) => DIGITS[few.indexOf(column)]).join('')
+    + DIGITS[few.length] + different.map((_, row) => few.map((column) => column[row]).join('')).join('');
+}
+
 // Those of one style of a font.
 export class Letters {
   private readonly data: Readonly<Partial<Record<Lettering, string>>>;
-  constructor(data: Readonly<Partial<Record<Lettering, string>>>) { this.data = data; }
+  private readonly borrowed: Readonly<Partial<Record<Lettering, string>>>;
+  private readonly pairs: string | undefined;
+  constructor(data: Readonly<Partial<Record<Lettering, string>>>, borrowed: Readonly<Partial<Record<Lettering, string>>> = {}, pairs?: string) {
+    this.data = data;
+    this.borrowed = borrowed;
+    this.pairs = pairs;
+  }
 
   // In parts of the size. Undefined if the font does not have all of them, or it is text of another script.
   width(text: string): number | undefined {
@@ -50,15 +77,17 @@ export class Letters {
     if (!name || !data) return undefined;
     const at = (i: number): number => { const from = data.length === 2 ? 0 : 2 * i; return (DIGITS.indexOf(data[from]!) << 6) | DIGITS.indexOf(data[from + 1]!); };
     const chars = Array.from(text), forms = name === 'arabic' ? joinedForms(chars.map((char) => char.codePointAt(0)!)) : [];
-    let sum = 0, lam = false;
+    let sum = 0, lam = false, last = -1;                        // the row of the letter before
     for (const [i, char] of chars.entries()) {
       if (NO_ROOM.test(char)) continue;
       const single = placeOf[name].get(name !== 'arabic' ? char : DIGIT.test(char) ? '٠' : PERSIAN_DIGIT.test(char) ? '۰' : char);
-      let one = single === undefined ? 0 : at(single);
+      let one = single === undefined ? 0 : at(single), row = -1;
       if (single === undefined && name === 'arabic') {
         const like = LIKE.get(char) ?? char, letter = LETTERS.indexOf(like), form = FORM.get([...(forms[i] ?? [])][0] ?? '') ?? 0, first = SINGLE.arabic.length;
         if (letter < 0) return undefined;
         one = at(first + 4 * letter + form);
+        row = 2 * letter + (form === 1 || form === 2 ? 1 : 0);
+        if (last >= 0) sum += this.between(last, 2 * letter + (form >= 2 ? 1 : 0));
         if (lam && like === ALEF) {                               // the pair instead of the lam that was counted
           const before = FORM.get([...(forms[this.lamBefore(chars, i)] ?? [])][0] ?? '') ?? 0, joined = before === 2;
           sum -= at(first + 4 * LETTERS.indexOf(LAM) + before);
@@ -68,11 +97,20 @@ export class Letters {
       } else lam = false;
       if (!one) return undefined;
       sum += one;
+      last = row;
     }
     return sum / 2048;
   }
+  private between(row: number, column: number): number {
+    const { pairs } = this, count = PLACES.length;
+    if (!pairs) return 0;
+    const digit = (i: number): number => DIGITS.indexOf(pairs[i]!);
+    return STEP * (NONE - digit(2 * count + 1 + digit(row) * digit(2 * count) + digit(count + column)));
+  }
   // Whether the font has the script of a text, and so is as high with it as without.
   has(text: string): boolean { const name = letteringOf(text); return name !== undefined && this.data[name] !== undefined; }
+  // The font that Office shows these letters in if this one lacks them: a line of them is as high as that one's.
+  borrowedFrom(text: string): string | undefined { const name = letteringOf(text); return name && this.borrowed[name]; }
   private lamBefore(chars: readonly string[], from: number): number {
     let i = from - 1;
     while (i > 0 && NO_ROOM.test(chars[i]!)) i--;
@@ -82,8 +120,9 @@ export class Letters {
 
 const known = new Map<string, Letters | undefined>();
 
-// The letters of a font of Office. For those that lack a script, Office takes another font: these are in Arial and in Times
-// New Roman. `isSerif` says which one a font is like.
+// The letters of a font of Office. For those that lack a script, Office takes another font: Hebrew and Arabic are in Arial and
+// in Times New Roman, and `isSerif` says which one a font is like, Thai is in Tahoma (word-stops-thai and word-stops-arabic
+// in tools/reference/word.ts).
 export function lettersOf({ family, bold = false, italic = false }: Pick<Font, 'family' | 'bold' | 'italic'>, isSerif: boolean): Letters | undefined {
   const name = family.toLowerCase(), key = `${bold ? 1 : 0}${italic ? 2 : 0}${isSerif ? 's' : ''}${name}`;
   if (!known.has(key)) {
@@ -92,8 +131,14 @@ export function lettersOf({ family, bold = false, italic = false }: Pick<Font, '
       const styles = (entryOf(OFFICE_LETTERS, from) ?? '').split('/').map((style) => style.split('|')[script]);
       return [(bold ? 1 : 0) + (italic ? 2 : 0), bold ? 1 : 0, 0].map((style) => styles[style]).find(Boolean);
     };
-    const all = LETTERINGS.map((script, i) => [script, find(name, i) ?? find(isSerif ? 'times new roman' : 'arial', i)] as const);
-    known.set(key, new Letters(Object.fromEntries(all.filter(([, data]) => data))));
+    const all: Partial<Record<Lettering, string>> = {}, borrowed: Partial<Record<Lettering, string>> = {};
+    for (const [i, script] of LETTERINGS.entries()) {
+      const own = find(name, i), other = own ? name : script === 'thai' ? 'tahoma' : isSerif ? 'times new roman' : 'arial', data = own ?? find(other, i);
+      if (!data) continue;
+      all[script] = data;
+      if (!own) borrowed[script] = other;
+    }
+    known.set(key, new Letters(all, borrowed, find(borrowed.arabic ?? name, LETTERINGS.length)));
   }
   return known.get(key);
 }

@@ -23,6 +23,11 @@ test('reads dates and times', () => {
   for (const [text, expected] of Object.entries(cases)) expect([text, read(text)]).toEqual([text, expected]);
 });
 
+test('two digits behind a month are a year where the month has no such day', () => {
+  const cases: Record<string, unknown> = { 'Jan-00': [36526, 'mmm-yy'], 'Feb-30': [10990, 'mmm-yy'], 'Mar 45': [16497, 'mmm-yy'], 'Jan-0': undefined };
+  for (const [text, expected] of Object.entries(cases)) expect([text, read(text)]).toEqual([text, expected]);
+});
+
 test('leaves text alone', () => {
   for (const text of ['', ' ', 'abc', '1 2', '1,23', '2/30/2024', '13/13/2024', '1:75', '1-2-3-4', '1/2/103', '1.2.3', '(5', '1/0', '5 apples', '--5', '$', '%', 'Marching 5']) expect([text, readNumber(text)]).toEqual([text, undefined]);
 });

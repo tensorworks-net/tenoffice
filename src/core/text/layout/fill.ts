@@ -3,7 +3,7 @@
 // the right in a paragraph that runs right to left.
 import type { TabStop } from '../properties.ts';
 import type { LayoutParagraph } from '../layout.ts';
-import { breakKind, HANGS, type Analysis, type Item, type Piece } from './analyze.ts';
+import { breakKind, HANGS, hangs as hangsAtEnd, type Analysis, type Item, type Piece } from './analyze.ts';
 import { graphemes } from './characters.ts';
 
 // What a line starts with: a piece, or what is left of one that was divided.
@@ -130,7 +130,7 @@ export class Filler {
       const width = piece.width + (previous?.item === item ? piece.join : 0);
       if (previous) x += piece.gap;
       if (unit && previous && previous.item.eastAsian !== item.eastAsian) x = start + Math.ceil((x - start) / unit - 0.01) * unit;
-      if (piece.space || item.kind === 'mark' || x + width + this.roomAfter(index) <= limit - between * item.style.size + TOLERANCE) {
+      if (piece.space || item.kind === 'mark' || x + width + spaceThatStays(pieces[index + 1]) <= limit - between * item.style.size + TOLERANCE) {
         if (piece.space && kept) between += kept;
         placed.push({ piece, index, x, width });
         x += width;
@@ -158,13 +158,6 @@ export class Filler {
       return done(this.breakLine(placed, piece, index, x, limit, options));
     }
     return done({ placed, end: endOf(placed, start), next: { index: pieces.length }, ends: 'paragraph' });
-  }
-
-  // In a paragraph that runs left to right, Word gives the space after a right-to-left word room at the end of a line, too
-  // (word-stops-rtl-ends in tools/reference/word.ts).
-  private roomAfter(index: number): number {
-    const next = this.analysis.pieces[index + 1];
-    return next?.space && next.item.level % 2 && !this.analysis.baseLevel && this.paragraph.compatibility?.breaks !== 'unicode' ? next.width : 0;
   }
 
   // Full-width punctuation gives up some of its empty half if a letter more fits into the line for it, justified or not.
@@ -460,6 +453,8 @@ export class Filler {
   }
 }
 
+const spaceThatStays = (after: Piece | undefined): number => (after?.stays ? after.width : 0);
+
 // Where the word that goes on with a piece begins among what is placed: 0 or less if the line has no other.
 const wordStart = (placed: readonly Placed[], { breakBefore }: Piece): number =>
   (breakBefore ? placed.length : placed.findLastIndex(({ piece }) => piece.breakBefore));
@@ -508,7 +503,7 @@ function centered(placed: readonly Placed[], unit: number, start: number, after:
 function endOf(placed: readonly Placed[], start: number): number {
   for (let i = placed.length - 1; i >= 0; i--) {
     const { piece, x, width, hangs } = placed[i]!;
-    if (!piece.space && !hangs && piece.item.kind !== 'mark' && piece.item.kind !== 'break') return x + width;
+    if (!hangsAtEnd(piece) && !hangs && piece.item.kind !== 'mark' && piece.item.kind !== 'break') return x + width;
   }
   return start;
 }

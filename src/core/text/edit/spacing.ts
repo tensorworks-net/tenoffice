@@ -1,10 +1,10 @@
 // The spaces between words that are taken out, moved or put in: whoever takes "two" out of "one two three" means "one three",
 // and whoever puts "two" behind "one" means "one two". Only for whole words; part of one is taken as it is.
 import { chain } from '../../document/op.ts';
-import { isParagraph, type RichText } from '../text.ts';
+import { isParagraph, locate, type RichText } from '../text.ts';
 import { lettersOf, MARKER, OBJECT } from './letters.ts';
 import { edited, insertion, newText, type Insertion } from './pieces.ts';
-import { blockAt, isCaret, rangeOf, select, textOf, type TextEdit, type TextSelection } from './selection.ts';
+import { blockAt, isCaret, paragraphEnd, rangeOf, select, textOf, type TextEdit, type TextSelection } from './selection.ts';
 import { propsAt } from './type.ts';
 
 const LETTER = String.raw`[\p{L}\p{M}\p{N}_]`, CLOSING = String.raw`[.,;:!?\u2026%)\]}\u00bb\u201d\u2019]`; // these stand right behind a word, with a space behind them
@@ -62,11 +62,14 @@ export function selectGap(document: unknown, selection: TextSelection): TextSele
   return all.from !== from || all.to !== to ? select(path, all.from, all.to) : selection;
 }
 
-// What typing takes the place of: the space behind a word, which a double click selects with it, stays.
-export function withoutSpace(document: unknown, selection: TextSelection): TextSelection {
+// What typing takes the place of. The space behind a word stays, and so does the end of a whole paragraph: a second and a third click
+// select them too.
+export function typedOver(document: unknown, selection: TextSelection): TextSelection {
   if (isCaret(selection)) return selection;
-  const { path, from, to } = rangeOf(document, selection), text = textOf(document, path), { inside = '', after = '' } = look(text, from, to) ?? {};
-  return /[^ ] $/.test(inside) && /^[^ ]/.test(after) && isSpace(text, to - 1) && isWords(text, from, to - 1) ? { ...selection, ...select(path, from, to - 1) } : selection;
+  const { path, from, to } = rangeOf(document, selection), text = textOf(document, path), { inside = '', after = '' } = look(text, from, to) ?? {}, first = locate(text, from), last = locate(text, to - 1);
+  const isWord = /[^ ] $/.test(inside) && /^[^ ]/.test(after) && isSpace(text, to - 1) && isWords(text, from, to - 1);
+  const isParagraphs = to - from > 1 && first.offset === 0 && isParagraph(text.blocks[last.index]) && to - 1 === paragraphEnd(text, last.index);
+  return isWord || isParagraphs ? { ...selection, ...select(path, from, to - 1) } : selection;
 }
 
 // Puts words in place of what is selected, with the spaces they need: `put` does it, with `keep` letters of them after `skip`.

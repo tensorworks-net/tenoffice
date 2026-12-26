@@ -9,6 +9,7 @@ import { resolveGeometry } from '../src/core/drawing/geometry/shape.ts';
 import { frameInParent, frameMatrix, transformPath } from '../src/core/drawing/geometry/transform.ts';
 import type { Drawing, Effects, Fill, Frame, Geometry, ImageFill, Line, ListStyle, ShapeLook, TableFrame, TextBody, TextField, TextMath } from '../src/core/drawing/model.ts';
 import { cascadeCharacter, cascadeParagraph } from '../src/core/drawing/paint/paragraphs.ts';
+import { shapesIn } from '../src/core/drawing/paint/drawing.ts';
 import { lineStroke } from '../src/core/drawing/paint/line.ts';
 import { cellLook, cellText, layoutTable } from '../src/core/drawing/paint/table.ts';
 import { entryOf } from '../src/core/entries.ts';
@@ -19,6 +20,7 @@ import { equationIn } from '../src/core/math/omml.ts';
 import { plainLook } from '../src/core/odf/resolve.ts';
 import type { CharacterProps, Hyperlink, ParagraphProps } from '../src/core/text/properties.ts';
 import { isParagraph, type Embed, type RichText } from '../src/core/text/text.ts';
+import { partBox, shapeNames } from '../src/slides/animate/diagram.ts';
 import { animationsOf } from '../src/slides/edit/index.ts';
 import { effectOf } from '../src/slides/edit/effects/index.ts';
 import { backgroundFill, environmentFor, type SlideEnvironment } from '../src/slides/layout/environment.ts';
@@ -64,7 +66,7 @@ function factsOfSheet(document: Presentation, path: readonly (string | number)[]
       const effect = effectOf(node);
       return {
         effect: node.preset && `${node.preset.class} ${node.preset.id} ${node.preset.subtype ?? 0}`, name: effect && `${effect.key} ${effect.direction ?? ''}`, trigger, delay, time, shape: placeIn(shapes, shape),
-        paragraphs, part: part && JSON.stringify(part, (key, value: unknown) => (value === -3 ? undefined : value)), clicked: placeIn(shapes, clicked), repeat: node.repeat, letters: node.iterate, does: parts(node), after: node.children?.flatMap(({ followers = [] }) => followers.map(({ type: kind }) => kind)),
+        paragraphs, part: part && look.part(shapes.find(({ id }) => id === shape), part), clicked: placeIn(shapes, clicked), repeat: node.repeat, letters: node.iterate, does: parts(node), after: node.children?.flatMap(({ followers = [] }) => followers.map(({ type: kind }) => kind)),
       };
     }),
   };
@@ -147,6 +149,13 @@ class Looks {
     }
   }
 
+  // Of a chart what it is called, of SmartArt where it is, for its shapes have other names in every file.
+  part(own: Drawing | undefined, part: object): unknown {
+    if (own?.type !== 'diagram' || !('diagram' in part)) return JSON.stringify(part, (_, value: unknown) => (value === -3 ? undefined : value));
+    const shapes = shapesIn(own, environmentFor(this.#sheet, this.#environment)), box = partBox(shapes, shapeNames(own, shapes, this.#sheet.presentation), String(part.diagram));
+    return box && { x: box.x, y: box.y, width: box.width, height: box.height };
+  }
+
   link(link: Hyperlink | undefined): Facts | undefined {
     const at = link?.anchor === undefined ? undefined : this.#sheet.presentation.slides.findIndex(({ id }) => id === link.anchor);
     return link && { url: link.url, slide: at === -1 ? link.anchor : at, action: link.action, tooltip: link.tooltip };
@@ -191,6 +200,7 @@ class Looks {
   }
   // Any part of the model with its colors and media looked up, and without what only a file is interested in.
   plain(value: unknown): unknown {
+    if (typeof value === 'string') return value.replace(/ xmlns:\w+="[^"]*"/g, ''); // 3D is kept as it is written
     if (typeof value !== 'object' || value === null) return value;
     if (Array.isArray(value)) return value.map((one) => this.plain(one));
     if (['rgb', 'theme', 'preset', 'system'].some((key) => key in value) && Object.keys(value).every((key) => ['rgb', 'theme', 'preset', 'system', 'changes'].includes(key))) return this.color(value as Color);

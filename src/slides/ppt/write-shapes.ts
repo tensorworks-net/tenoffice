@@ -42,6 +42,7 @@ export interface WritePage {
   readonly sheet: Sheet;
   base(kind: number, level: number): LevelFields;              // what the text has from the master by itself
   layoutNumber?(placeholder: Placeholder): number | undefined; // of the placeholder on the layout
+  readonly animations?: ReadonlyMap<string, Uint8Array>;       // how shapes come in, for old versions
 }
 
 export interface WrittenPage {
@@ -108,9 +109,10 @@ export function writePageShapes(given: readonly Drawing[], page: WritePage, deck
   function clientData(drawing: Drawing, nine: Uint8Array | undefined): Uint8Array[] {
     const { placeholder, link, hoverLink } = drawing, { objects } = deck;
     const object = drawing.type === 'object' ? objects.object(drawing) : drawing.type === 'picture' && drawing.media ? objects.playback(drawing.media) : undefined;
-    const known = placeholder && placeholderAtom(placeholder), number = placeholder && page.layoutNumber?.(placeholder);
+    const known = placeholder && placeholderAtom(placeholder), number = placeholder && page.layoutNumber?.(placeholder), comes = page.animations?.get(drawing.id);
     return [
-      ...(object === undefined ? [] : [writeRecord(T.ExObjRef, bytes('u4', object))]), ...[link && objects.action(link), hoverLink && objects.action(hoverLink, 'hover')].filter((record) => record !== undefined),
+      ...(object === undefined ? [] : [writeRecord(T.ExObjRef, bytes('u4', object))]), ...(comes ? [writeContainer(T.AnimationInfo, [writeRecord(T.AnimationInfoAtom, comes, { version: 1 })])] : []),
+      ...[link && objects.action(link), hoverLink && objects.action(hoverLink, 'hover')].filter((record) => record !== undefined),
       ...(known?.[0] ? [known[0]] : []), ...(nine ? [writeTag(9, [nine])] : []), ...(number === undefined ? [] : [writeRecord(T.RoundTripShapeId, bytes('u4', number))]), ...(known?.[1] ? [known[1]] : []),
     ];
   }

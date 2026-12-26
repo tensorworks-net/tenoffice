@@ -28,7 +28,7 @@ export { explicit } from './explicit.ts';
 export { fits } from './fits.ts';
 export { footersOf, setFooters, setNotesFooters, type FooterChange } from './footers.ts';
 export { notesOf } from '../resolve/index.ts';
-export { CAPITALS, INPUT_RULES, inputRule, replacing, type InputRule } from './input-rules.ts';
+export { CAPITALS, EMPHASIS, INPUT_RULES, inputRule, replacing, type InputRule } from './input-rules.ts';
 export { notesPath, openNotes, removeNotes, setNotes } from './notes.ts';
 export { insertOutline, joinSlide, outlineOf, outlineText, setOutline, slidesFromOutline, splitSlide, type OutlineSlide } from './outline.ts';
 export { areWords, copyText, dropText, pasteIntoText, pastePicture, pasteText } from './paste-in.ts';

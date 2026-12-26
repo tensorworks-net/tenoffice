@@ -45,6 +45,8 @@ A comparison with LibreOffice's pages finds these again and again. They are mean
 - **Row heights in the file** hold even if `customHeight` is not set. LibreOffice measures such rows again
 - **A sheet without `defaultRowHeight`** has rows as high as its default font needs. LibreOffice takes 12.8 pt
 - **`showZeros="0"`** holds in print too; **`applyFill`, `applyAlignment`…** say nothing about whether the cell's own format counts
+- **Text higher than its cell**, in the middle or at the bottom, shows its first lines, and only those that have room: in a thumbnail by Excel a
+  row of 1¼ lines has one, where a single line would be. LibreOffice also shows one that is cut, and so do we for OpenDocument files
 - **Orientation** holds even with `usePrinterDefaults`
 - **Printed grid lines** end at cells with a fill, as on the screen: [Microsoft says](https://support.microsoft.com/en-us/Excel/show-or-hide-gridlines-on-a-worksheet) that
   one has to take the fill away to see or print them. LibreOffice prints them over it

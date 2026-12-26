@@ -10,7 +10,7 @@ import type { Presentation } from '../model.ts';
 import { ownerOf, TEXT } from './context.ts';
 import { toggleBullets } from './text.ts';
 
-export { CAPITALS, replacing } from '../../core/text/edit/index.ts';
+export { CAPITALS, EMPHASIS, replacing } from '../../core/text/edit/index.ts';
 export type InputRule = Rule<Presentation>;
 
 // What the first rule makes of it, if there is one.

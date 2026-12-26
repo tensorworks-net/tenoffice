@@ -20,7 +20,7 @@ import { ChangeReader } from './changes.ts';
 import { withDropCap } from './drop-caps.ts';
 import { END as LAST } from './ends.ts';
 import { placeEquations, readInline } from './read-inline.ts';
-import type { OdtInput } from './context.ts';
+import { isHidden, type OdtInput } from './context.ts';
 import { readColumns, type PageFlow } from './pages.ts';
 import { OUTLINE, USUAL_LIST, type ListRun } from './lists.ts';
 import { readTable } from './read-table.ts';
@@ -251,7 +251,7 @@ export class TextReader {
   // One with columns is a section in Word too. Others are a content control around their paragraphs.
   #section(element: XmlElement, list: ListPlace | undefined): void {
     const { styles } = this.input, { attributes } = element, style = styles.find('section', attributes['text:style-name']), columns = readColumns(child(child(style?.element, 'style:section-properties'), 'style:columns'));
-    const hidden = attributes['text:display'] === 'none' || attributes['text:is-hidden'] === 'true', shell = keepElement({ ...element, children: [...elements(element, 'text:section-source')] }, styles, COLUMNS);
+    const hidden = isHidden(attributes), shell = keepElement({ ...element, children: [...elements(element, 'text:section-source')] }, styles, COLUMNS);
     if (hidden) this.#hidden++;
     this.#startsSection = true;
     if (columns && this.#flow && !list && !hidden) {

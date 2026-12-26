@@ -10,11 +10,11 @@
 //   --folder: the presentations in a folder instead of the corpus
 //   --exact: each difference by itself, with its file and place, what was expected and what is there
 //   --more: also of what is lost without a command, but became more by it
-import { createHash } from 'node:crypto';
-import { readdirSync, readFileSync } from 'node:fs';
-import { extname, join, relative } from 'node:path';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { setImmediate } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
+import { diagramShapes } from '../src/core/drawing/diagram/index.ts';
 import { loadPresets } from '../src/core/drawing/geometry/presets.ts';
 import { applyAll } from '../src/core/document/op.ts';
 import { DocumentError } from '../src/core/error.ts';
@@ -27,6 +27,7 @@ import type { Presentation } from '../src/slides/model.ts';
 import { LAB } from '../tools/corpus/source.ts';
 import { corpus } from '../tools/documents.ts';
 import { dice } from './dice.ts';
+import { filesIn } from './folder.ts';
 import { differencesIn, factsOf, kindOf, type Difference } from './slides-facts.ts';
 
 const { values, positionals: [wanted = ''] } = parseArgs({
@@ -37,7 +38,7 @@ const { values, positionals: [wanted = ''] } = parseArgs({
     folder: { type: 'string', default: '' }, own: { type: 'boolean', default: false }, exact: { type: 'boolean', default: false }, more: { type: 'boolean', default: false },
   },
 });
-const environment = { fonts: fixedFonts(), presets: await loadPresets() };
+const environment = { fonts: fixedFonts(), presets: await loadPresets(), diagrams: diagramShapes };
 const chosen = COMMAND_NAMES.filter((name) => !values.only || values.only.split(',').some((part) => (part.endsWith('.') ? name === part.slice(0, -1) : name.includes(part))));
 const ways = values.as.split(',') as PresentationFormat[], end = performance.now() + Number(values.minutes) * 60_000;
 
@@ -133,12 +134,6 @@ function trimmed(document: Presentation): Presentation | undefined {
 }
 
 // ---- running ----
-
-const filesIn = (folder: string): Pick<Awaited<ReturnType<typeof corpus>>[number], 'path' | 'format' | 'sha256' | 'flags'>[] =>
-  readdirSync(folder, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile()).map(({ parentPath, name }) => {
-    const path = relative(folder, join(parentPath, name));
-    return { path, format: extname(name).slice(1).toLowerCase(), sha256: createHash('sha256').update(path).digest('hex'), flags: [] };
-  });
 
 let files = 0, leftOut = 0;
 if (values.own) {

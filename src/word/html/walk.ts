@@ -75,7 +75,9 @@ export class PageWalker {
     this.sections = new Sections(this.styles.at, root, resource);
     const collect = (element: XmlElement): void => {
       for (const inner of elements(element)) {
-        const { href, id } = inner.attributes;
+        const { href, id, class: names } = inner.attributes;
+        // For browsers Word says with a class of its own where no space is, between paragraphs of the same style.
+        if (isWords && names?.includes('CxSp')) (inner.attributes as Record<string, string>).class = names.replace(/CxSp(?:First|Middle|Last)\b/, '');
         if (id?.startsWith('docs-internal-guid')) this.#isDocs = true;
         if (href?.startsWith('#')) this.#called.add(nameOfLink(href));
         collect(inner);
@@ -345,7 +347,7 @@ export class PageWalker {
     if (!isBelow) captioned();
     const from = flow.blocks.length, width = Math.max(STEP, state.width - start - (props.indentEnd ?? 0)), isMoved = styled.parent?.style['text-align']?.startsWith('-') ?? false; // the table, and not what is in it
     const table = readTable(styled, {
-      styles: this.styles, width, isRtl: props.rtl ?? false,
+      styles: this.styles, width, isWords: this.isWords, isRtl: props.rtl ?? false,
       styleOf: (table) => { const id = this.named.word(table); return id !== undefined && entryOf(this.named.styles, id)?.type === 'table' ? id : undefined; },
       content: (cell, width, row) => this.#cell(cell, row, state, width, isMoved),
     });

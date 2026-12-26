@@ -7,16 +7,22 @@ import { remove } from '../../core/drawing/edit/lists.ts';
 import { pictureFrom } from '../../core/drawing/edit/media.ts';
 import { drawingAt as drawingOf, type DrawingSelection } from '../../core/drawing/edit/places.ts';
 import { DrawingPointer, paintGrips, type GripLook } from '../../core/drawing/edit/pointer/index.ts';
+import { Draft } from '../../core/drawing/edit/draft.ts';
 import { pressDrawings, turnDrawings } from '../../core/drawing/edit/press.ts';
-import type { Point } from '../../core/drawing/edit/transform.ts';
-import type { Drawing } from '../../core/drawing/model.ts';
+import { boundsOf, type Point } from '../../core/drawing/edit/transform.ts';
+import type { Drawing, Frame } from '../../core/drawing/model.ts';
+import { bringDrawings, type DrawingClip } from '../../core/edit/clipboard.ts';
+import { union } from '../../core/paint/bounds.ts';
 import type { Scene } from '../../core/paint/scene.ts';
-import type { KeyPress, Press } from '../../core/text/edit/input/index.ts';
+import type { Clipboard, KeyPress, Press } from '../../core/text/edit/input/index.ts';
+import { copyDrawings } from '../edit/clipboard/drawings.ts';
 import { editDrawings, insertDrawings } from '../edit/drawings.ts';
 import { selected, type SheetSelection } from '../edit/selection.ts';
-import { cellRect } from '../layout/geometry.ts';
+import { frameOfDrawing } from '../layout/anchors.ts';
+import { cellRect, geometryOf } from '../layout/geometry.ts';
 import { drawingAt } from '../layout/hit.ts';
-import type { Workbook } from '../model.ts';
+import type { SheetDrawing, Workbook } from '../model.ts';
+import type { Place } from '../refs.ts';
 import type { SheetView } from './moving.ts';
 import { sheetOf } from './selection.ts';
 
@@ -29,12 +35,20 @@ export interface SheetShown {
   readonly selection: DrawingSelection;
 }
 
+interface Copied {
+  readonly clip: DrawingClip;
+  readonly sheet: number;
+  readonly items: readonly SheetDrawing[];
+  readonly frames: readonly Frame[];
+}
+
 export class SheetDrawings {
   readonly #view: () => SheetView;
   readonly #zoom: () => number;
   readonly pointer: DrawingPointer<Page>;  // for tools that draw something new, and to edit the points of a shape or the crop of a picture
   #index = 0;                              // the sheet that this is about
   #isDown = false;                         // the button, on a drawing
+  #copied: Copied | undefined;
   #last: { readonly of: readonly unknown[]; readonly shown: SheetShown | undefined } | undefined;
 
   constructor(view: () => SheetView, zoom: () => number) {
@@ -134,16 +148,34 @@ export class SheetDrawings {
 
   // ---- the clipboard ----
 
-  // Drawings of this workbook, as they were when they were copied: beside where they were then, or there on another sheet.
-  paste(document: Workbook, index: number, { sheet, drawings }: CopiedDrawings): DrawingEdit {
-    const { fonts } = this.#view().environment, by = sheet === index ? ASIDE : 0;
-    return insertDrawings(document, index, drawings.map((drawing) => ({ ...drawing, frame: { ...drawing.frame!, x: drawing.frame!.x + by, y: drawing.frame!.y + by } }) as Parameters<typeof insertDrawings>[2][number]), fonts);
+  // Loaded with the drawings, for a copy event does not wait.
+  copy(document: Workbook, selection: DrawingSelection): Clipboard {
+    const { environment } = this.#view(), index = sheetOf(selection), { drawings = [] } = document.sheets[index]!;
+    const items = [...new Set(selection.drawings.map(({ path }) => path[3] as number))].sort((a, b) => a - b).flatMap((i) => drawings[i] ?? []);
+    const { clip, clipboard } = copyDrawings(document, index, items, environment);
+    const geometry = geometryOf(document, document.sheets[index]!, environment.fonts);
+    this.#copied = items.some(({ slicer }) => slicer) ? undefined : { clip, sheet: index, items, frames: items.map((item) => frameOfDrawing(item, geometry)) }; // a slicer is only pasted as a picture
+    return clipboard;
   }
-  copy(document: Workbook, selection: DrawingSelection): CopiedDrawings {
-    let drawings: readonly Drawing[] = [];
-    this.#on(selection).#edit(document, selection, (page, own) => { drawings = own.drawings.flatMap(({ path }) => drawingOf(page, path.slice(0, 2)) ?? []); return undefined; });
-    return { sheet: this.#index, drawings: [...new Set(drawings)] };
+
+  // At a cell, or without one beside where they were copied. Those of this workbook are as they were, with all that they do here.
+  paste(document: Workbook, index: number, at: Place | undefined, clip: DrawingClip): DrawingEdit {
+    const { fonts } = this.#view().environment, own = this.#copied?.clip === clip ? this.#copied : undefined, draft = new Draft<Workbook>(document), geometry = geometryOf(document, document.sheets[index]!, fonts);
+    const drawings = own ? own.items.map(({ drawing }, i) => ({ ...drawing, frame: own.frames[i]! })) : bringDrawings(draft, clip);
+    const box = drawings.map(({ frame }) => boundsOf(frame!)).reduce(union), there = (document.sheets[index]!.drawings ?? []).map((item) => boundsOf(frameOfDrawing(item, geometry)));
+    let by = 0;
+    if (!at) do by += ASIDE; while (there.some(({ x, y }) => Math.abs(box.x + by - x) < 1 && Math.abs(box.y + by - y) < 1)); // a copy that was put in before
+    const { x, y } = at ? cellRect(geometry, at.row, at.column) : { x: box.x + by, y: box.y + by };
+    this.#index = index;
+    const { ops, selection } = insertDrawings(draft.document, index, drawings.map((drawing) => ({ ...drawing, frame: { ...drawing.frame!, x: drawing.frame!.x + x - box.x, y: drawing.frame!.y + y - box.y } })), fonts);
+    draft.add(ops);
+    for (const [i, { path }] of selection.drawings.entries()) {
+      const { drawing: _, anchor: __, ...more } = own?.items[i] ?? {};
+      draft.patch(path.slice(0, 4), more);
+    }
+    return { ops: draft.ops, selection };
   }
+  isBeside(clip: DrawingClip, index: number): boolean { return this.#copied?.clip === clip && this.#copied.sheet === index; }
 
   // A picture from a file, with its corner at the active cell.
   putPicture(document: Workbook, selection: SheetSelection, data: Uint8Array, type: string, name: string): DrawingEdit | undefined {
@@ -155,9 +187,4 @@ export class SheetDrawings {
       return insertPicture(page, LIST, media, { x, y, width: rect.width / zoom, height: rect.height / zoom }, { at: [x + width / 2, y + height / 2] });
     });
   }
-}
-
-export interface CopiedDrawings {
-  readonly sheet: number;
-  readonly drawings: readonly Drawing[];
 }

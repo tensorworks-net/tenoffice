@@ -1,7 +1,7 @@
 // Opening and saving workbooks, each format loaded when it is first needed. This is all of `tenoffice/sheets` that somebody needs who
 // only opens a file, so it is by itself: `tenoffice` loads this and not what workbooks are made with.
 import type { Format, WriteOptions } from '../core/document/document.ts';
-import { openFile, saveFile, type OpenOptions } from '../core/document/files.ts';
+import { openFile, saveFile, writtenBy, type OpenOptions, type SavedAs } from '../core/document/files.ts';
 import { EMPTY_GRID } from './grid.ts';
 import type { Workbook } from './model.ts';
 
@@ -30,6 +30,8 @@ const FILES = {
   noun: 'workbook', formats: FORMATS,
   readAs: { ooxml: 'xlsx', xlt: 'xls', mht: 'html', txt: 'tsv', tab: 'tsv' },
 } as const;
+
+export const savedAs = (): Promise<readonly SavedAs[]> => writtenBy(FILES);
 
 // Everybody may count on a sheet being there. Where none is, or none is left of a damaged file, there is an empty one.
 export async function read(data: Uint8Array, options?: OpenOptions): Promise<Workbook> {

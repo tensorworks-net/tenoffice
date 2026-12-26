@@ -1,28 +1,30 @@
 <script lang="ts">
   // A sheet that is scrolled and written in. The browser scrolls an element as large as the sheet, and the canvas stays in sight.
   import { untrack } from 'svelte';
+  import type { Editing } from '@tensorworks-net/tenoffice/core/edit';
   import type { WebFonts } from '@tensorworks-net/tenoffice/core/fonts/web';
   import { PIXELS_PER_POINT, type Scene } from '@tensorworks-net/tenoffice/core/paint';
   import { parseCell, parseRanges, type Workbook } from '@tensorworks-net/tenoffice/sheets';
-  import { editWorkbook, select, type SheetSelection } from '@tensorworks-net/tenoffice/sheets/edit';
+  import { select, type SheetSelection } from '@tensorworks-net/tenoffice/sheets/edit';
   import type { Calculation } from '@tensorworks-net/tenoffice/sheets/formula';
   import { isDrawn, sheetInput, sheetOf, type SheetInput, type WorkbookSelection } from '@tensorworks-net/tenoffice/sheets/input';
   import { cellRect, extentOf, geometryOf, loadPainters, needsPainters, paintWindow, scrollAt, SheetTiles, visibleParts, windowOf, type Painters, type SheetEnvironment } from '@tensorworks-net/tenoffice/sheets/layout';
   import Page from './Page.svelte';
+  import Tabs from './Tabs.svelte';
 
-  interface Props { document: Workbook; web: WebFonts; environment: SheetEnvironment & { cells: Calculation }; index?: number; scale?: number }
-  const { document, web, environment, index: first = 0, scale = PIXELS_PER_POINT }: Props = $props();
+  interface Props { editor: Editing<Workbook, WorkbookSelection>; web: WebFonts; environment: SheetEnvironment & { cells: Calculation }; scale?: number }
+  const { editor, web, environment, scale = PIXELS_PER_POINT }: Props = $props();
 
-  const editor = untrack(() => editWorkbook<WorkbookSelection>(document)), { cells } = untrack(() => environment);
-  editor.selection = untrack(() => select(first, 'A1'));
-  let workbook = $state.raw(editor.document), selection = $state.raw<WorkbookSelection>(editor.selection!), marks = $state.raw<Scene>([]), editing = $state.raw<SheetInput['editing']>();
-  let index = $state(untrack(() => first)), inSight = $state.raw<SheetInput['cell']>(), cursor = $state<string>();
+  const { cells } = untrack(() => environment), first = select(0, 'A1');
+  untrack(() => { editor.selection ??= first; });
+  let workbook = $state.raw(untrack(() => editor.document)), selection = $state.raw<WorkbookSelection>(first), marks = $state.raw<Scene>([]), editing = $state.raw<SheetInput['editing']>();
+  let index = $state(0), inSight = $state.raw<SheetInput['cell']>(), cursor = $state<string>();
   let fonts = $state.raw(untrack(() => web.fonts)), painters = $state.raw<Painters>({}), painted = $state.raw({ tiles: new SheetTiles() });
-  let width = $state(0), height = $state(0), x = $state(0), y = $state(0), seen: HTMLElement, field = $state.raw<HTMLElement>();
+  let width = $state(0), height = $state(0), x = $state(0), y = $state(0), scroller: HTMLElement, seen: HTMLElement, field = $state.raw<HTMLElement>();
 
   const sheet = $derived(workbook.sheets[index]!), now = $derived({ ...environment, ...painters, fonts });
   const window = $derived(windowOf(workbook, index, scrollAt(geometryOf(workbook, sheet, fonts), sheet, x / scale, y / scale), { width: width / scale, height: height / scale }, now));
-  let chosen = $state.raw<SheetSelection>(editor.selection); // cells, which are kept in sight while drawings are selected
+  let chosen = $state.raw<SheetSelection>(first); // cells, which are kept in sight while drawings are selected
   const active = $derived(parseCell(chosen.active)!), cell = $derived({ top: active.row, bottom: active.row, left: active.column, right: active.column });
 
   const input = sheetInput({
@@ -69,7 +71,8 @@
   });
 </script>
 
-<div class="window" bind:clientWidth={width} bind:clientHeight={height} onscroll={({ currentTarget }) => { ({ scrollLeft: x, scrollTop: y } = currentTarget); }}>
+<div class="sheet">
+<div class="window" bind:this={scroller} bind:clientWidth={width} bind:clientHeight={height} onscroll={({ currentTarget }) => { ({ scrollLeft: x, scrollTop: y } = currentTarget); }}>
   <div class="all" style:cursor onmousemove={(event) => { cursor = input.cursor(event); }} role="presentation" style:width="{extent.width * scale}px" style:height="{extent.height * scale}px" {@attach (all) => { const stop = input.listen(all); field = input.field; return stop; }}>
     <div class="seen" bind:this={seen}>
       <Page {page} {access} {follow} media={workbook.media} {fonts} {scale}>
@@ -80,8 +83,11 @@
     </div>
   </div>
 </div>
+<Tabs names={workbook.sheets.map(({ name }) => name)} {index} choose={(index) => { input.show(index); scroller.scrollTo(0, 0); }} />
+</div>
 
 <style>
+  .sheet { display: grid; grid-template-rows: minmax(0, 1fr) auto; }
   .window { overflow: auto; }
   .all { position: relative; }
   .seen { position: sticky; top: 0; left: 0; width: fit-content; }

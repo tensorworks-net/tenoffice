@@ -149,6 +149,7 @@ export interface LineCompatibility {
   readonly tabsFillLine?: boolean;         // a tab to a stop beyond the end of the line takes the rest of it, and only what follows goes on in the next: Writer
   // Tabs as Word has them: a word that does not fit behind one takes it along to the next line.
   readonly wordTabs?: boolean;
+  readonly wordBlanks?: boolean;           // in a paragraph that runs right to left, spaces after English words run with them if the words are not marked `rtl`
   readonly balanceSpaces?: boolean;        // a space beside a letter of East Asia is half as wide as such a letter
 }
 

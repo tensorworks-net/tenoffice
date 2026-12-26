@@ -5,6 +5,7 @@ import { entryOf } from '../../core/entries.ts';
 import { split, wordsOf } from '../../core/html/css.ts';
 import type { Style } from '../../core/html/style.ts';
 import { cssColor, cssFonts, cssLength, cssPercent, isTransparent, unquote } from '../../core/html/values.ts';
+import { languageId, languageTag } from '../../core/text/languages.ts';
 import type { Alignment, BorderLine, CharacterProps, LineSpacing, ParagraphProps, Shading, Spacing, TabStop, UnderlineStyle } from '../../core/text/properties.ts';
 
 export type Mutable<T> = { -readonly [K in keyof T]: T[K] };
@@ -128,7 +129,9 @@ function underline(own: Style, around: CharacterProps, props: Mutable<CharacterP
 
 export function languageOf(tag: string | undefined): CharacterProps {
   if (!tag || !/^[a-z]{2,3}(?:-[a-z0-9]+)*$/i.test(tag)) return {};
-  return COMPLEX.test(tag) ? { languageComplex: tag } : EAST_ASIAN.test(tag) ? { languageEastAsian: tag } : { language: tag };
+  // 'EN-GB' of Word is en-GB, and its 'PL' pl-PL.
+  const id = languageId(tag), known = id === undefined ? undefined : languageTag(id), isKnown = tag.toLowerCase() === known?.toLowerCase() || /^[A-Z]+$/.test(tag), language = isKnown && known !== undefined ? known : tag;
+  return COMPLEX.test(language) ? { languageComplex: language } : EAST_ASIAN.test(language) ? { languageEastAsian: language } : { language };
 }
 
 // ---- borders ----
@@ -141,11 +144,19 @@ const LINE_STYLES: Readonly<Record<string, string>> = {
 };
 const WIDTHS: Readonly<Record<string, number>> = { thin: 0.75, medium: 2.25, thick: 3.75 };
 export type CssSide = 'top' | 'right' | 'bottom' | 'left';
+// '1.0pt 4.0pt', from the top on around.
+export function sidesOf(text: string | undefined): Readonly<Record<CssSide, number>> | undefined {
+  const [top, right = top, bottom = top, left = right] = text?.trim().split(/\s+/).map((part) => cssLength(part)) ?? [];
+  return top === undefined ? undefined : { top, right: right!, bottom: bottom!, left: left! };
+}
 
 // Word gives browsers lines that they can draw, and its own beside them.
 export function lineOf(own: Style, side: CssSide): BorderLine | undefined {
   const mso = own[`mso-border-${side}-alt`] ?? own['mso-border-alt'], style = own[`border-${side}-style`];
-  if (mso !== undefined) return wordsLine(mso);
+  if (mso !== undefined) {
+    const line = wordsLine(mso), space = sidesOf(own['mso-padding-alt'])?.[side] ?? cssLength(own[`padding-${side}`]);
+    return { ...line, ...(space && line.style !== 'none' && { space: Math.min(31, Math.round(space)) }) };
+  }
   if (style === undefined) return undefined;
   const kind = entryOf(LINE_STYLES, style.toLowerCase()) ?? 'single', text = own[`border-${side}-width`] ?? 'medium', width = entryOf(WIDTHS, text) ?? cssLength(text) ?? 0.75, color = colorOf(own[`border-${side}-color`]);
   if (kind === 'none' || width <= 0) return { style: 'none', width: 0 };
@@ -200,6 +211,7 @@ export function paragraphOf(own: Style, isRtl = false): ParagraphProps {
   if (isAvoided(own['page-break-after'] ?? own['break-after'])) props.keepWithNext = true;
   if (isAvoided(own['page-break-inside'] ?? own['break-inside'])) props.keepLines = true;
   if (own['mso-pagination'] !== undefined) props.widowControl = own['mso-pagination'].includes('widow-orphan');
+  if (own['mso-pagination']?.includes('lines-together')) props.keepLines = true;
   if (own['mso-add-space'] !== undefined) props.contextualSpacing = true;
   const outline = /^level(\d)$/.exec(own['mso-outline-level'] ?? '')?.[1], tabs = tabsOf(own['tab-stops']);
   if (outline) props.outlineLevel = Number(outline) - 1;

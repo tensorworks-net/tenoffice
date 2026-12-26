@@ -159,12 +159,12 @@ const WORD_FORMATS: Readonly<Record<string, string>> = {
 };
 function wordLevel(own: Style, level: number): ListLevel {
   const format = entryOf(WORD_FORMATS, own['mso-level-number-format'] ?? '') ?? 'decimal', text = own['mso-level-text'], start = cssLength(own['margin-left']), first = cssLength(own['text-indent']), font = fontOf(own['font-family']);
-  const suffix = own['mso-level-suffix'], align = own['mso-level-number-position'], size = cssLength(own['font-size']) ?? 12, { size: _, sizeComplex: _1, ...character } = characterOf(own, size, {});
+  const suffix = own['mso-level-suffix'], tab = cssLength(own['mso-level-tab-stop']), align = own['mso-level-number-position'], size = cssLength(own['font-size']) ?? 12, { size: _, sizeComplex: _1, ...character } = characterOf(own, size, {});
   const written = text === undefined ? (format === 'bullet' ? '\uf0b7' : `%${level + 1}.`) : unquote(text).replace(/\\(.)/g, '$1');
   return {
     start: Number.parseInt(own['mso-level-start-at'] ?? '1', 10) || 0, format, text: format === 'bullet' && font && isSymbolFont(font) ? toSymbols(written) : written,
     ...(suffix === 'space' ? { follow: 'space' } : suffix === 'none' ? { follow: 'nothing' } : {}), ...(align === 'center' ? { align } : align === 'right' ? { align: 'end' } : {}),
-    ...(own['mso-level-legal-format'] === 'yes' && { legal: true }), paragraph: { indentStart: start ?? STEP * (level + 1), indentFirst: first ?? -HANG },
+    ...(own['mso-level-legal-format'] === 'yes' && { legal: true }), paragraph: { indentStart: start ?? STEP * (level + 1), indentFirst: first ?? -HANG, ...(tab !== undefined && { tabs: [{ at: tab }] }) },
     ...(Object.keys(character).length || own['font-size'] ? { character: { ...character, ...(own['font-size'] && { size, sizeComplex: size }) } } : {}),
   };
 }

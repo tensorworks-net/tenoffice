@@ -13,6 +13,7 @@ export interface Room {                    // points that are kept free
 export interface CellRules {
   readonly line: LineSizes;
   readonly measuresAgain: boolean;         // heights in the file are only what was measured last
+  readonly needed: number;                 // how much of a line has to have room for it to be shown, in the middle and at the bottom of a cell
   empty(size: number): number;             // the height of a row with nothing in it but formats with letters of a size, if it is measured again
   settled(height: number, inFile: number): number; // what becomes of a height that was measured
   room(padding: number | undefined, digit: number): Room; // `digit`: the pixels one of the default font takes
@@ -26,7 +27,7 @@ export interface CellRules {
 
 // The line of the grid takes another pixel on the right.
 const EXCEL: CellRules = {
-  line: lineSize, measuresAgain: false,
+  line: lineSize, measuresAgain: false, needed: 0.75, // a thumbnail by Excel leaves out one with a quarter
   empty: () => 0,
   settled: (height) => height,
   room: (_padding, digit) => ({ before: paddingPixels(digit) * PIXEL, after: (paddingPixels(digit) + 1) * PIXEL, above: 0 }),
@@ -44,7 +45,7 @@ const TWIP = 1 / 20;
 const withPadding = (height: number, { above }: Room): number => cut(height + 2 * (above - PADDING), HUNDREDTH);
 const single = (size: number): number => cut(1.18 * size, TWIP) + 0.85;
 const OPEN_DOCUMENT: CellRules = {
-  line: openLineSize, measuresAgain: true,
+  line: openLineSize, measuresAgain: true, needed: 0,
   empty: (size) => cut(Math.max(12.8, single(size)), HUNDREDTH),
   // It stays as it was if that makes no difference on the screen.
   settled: (height, inFile) => (Math.trunc(height / PIXEL) === Math.trunc(inFile / PIXEL) ? cut(Math.round(inFile / TWIP) * TWIP, HUNDREDTH) : height),

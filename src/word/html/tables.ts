@@ -9,7 +9,7 @@ import { elements, type XmlElement } from '../../core/package/xml.ts';
 import type { BorderLine } from '../../core/text/properties.ts';
 import type { RichText } from '../../core/text/text.ts';
 import type { CellMargins, CellProps, RowProps, Table, TableBorders, TableCell, TableProps, TableWidth } from '../model.ts';
-import { groundOf, lineOf, paragraphOf, type CssSide, type Mutable } from './look.ts';
+import { groundOf, lineOf, paragraphOf, sidesOf, type CssSide, type Mutable } from './look.ts';
 
 const MOST_COLUMNS = 63, NARROWEST = 6, CELL_PADDING = 0.75;
 
@@ -28,12 +28,13 @@ interface Row {
 export interface TableContext {
   readonly styles: Styles;
   readonly width: number;                  // that there is
+  readonly isWords: boolean;               // widths of cells are from border to border, as Word has them
   readonly isRtl: boolean;
   content(cell: Styled, width: number, row: Styled): RichText;
   styleOf(table: Styled): string | undefined;
 }
 
-export function readTable(table: Styled, { styles, width: room, isRtl, content, styleOf }: TableContext): Table | undefined {
+export function readTable(table: Styled, { styles, width: room, isWords, isRtl, content, styleOf }: TableContext): Table | undefined {
   const rows: Row[] = [], columns: (number | { readonly percent: number } | undefined)[] = [], taken: number[] = []; // for how many rows more each column is covered
   const collectColumns = (parent: Styled): void => {
     for (const element of elements(parent.element)) {
@@ -76,7 +77,7 @@ export function readTable(table: Styled, { styles, width: room, isRtl, content, 
 
   const total = maxOf(rows.flatMap(({ cells }) => cells.map(({ from, span }) => from + span)), 1);
   const { own, element } = table, wanted = widthOf(own), points = typeof wanted === 'number' ? Math.min(wanted, room * 3) : wanted && typeof wanted === 'object' ? wanted.percent * room : undefined;
-  const { widths, isSaid } = widthsOf(rows, columns, total, points, room);
+  const { widths, isSaid } = widthsOf(rows, columns, total, points, room, isWords);
 
   // Cells that go down, by the column they begin in.
   const going = new Map<number, { readonly cell: Cell; left: number }>(), padding = count(element, 'cellpadding', -1), ownLines = tableLines(table);
@@ -150,11 +151,11 @@ const widthOf = (own: Style): Exclude<TableWidth, 'auto'> | undefined => {
 // ---- how wide the columns are ----
 
 // What the columns and the cells say, narrow cells first; what nobody says is shared out by how much text there is.
-function widthsOf(rows: readonly Row[], said: readonly (number | { readonly percent: number } | undefined)[], total: number, wanted: number | undefined, room: number): { readonly widths: number[]; readonly isSaid: boolean } {
+function widthsOf(rows: readonly Row[], said: readonly (number | { readonly percent: number } | undefined)[], total: number, wanted: number | undefined, room: number, isWords: boolean): { readonly widths: number[]; readonly isSaid: boolean } {
   const whole = wanted ?? room, widths: (number | undefined)[] = Array.from({ length: total }, (_, i) => { const own = said[i]; return own === undefined ? undefined : typeof own === 'number' ? own : own.percent * whole; });
   const cells = rows.flatMap((row) => row.cells).sort((a, b) => a.span - b.span);
   for (const { styled, from, span } of cells) {
-    const own = widthOf(styled.own), points = own === undefined ? undefined : typeof own === 'number' ? own + (styled.own['box-sizing'] === 'border-box' ? 0 : inside(styled.own)) : own.percent * whole;
+    const own = widthOf(styled.own), points = own === undefined ? undefined : typeof own === 'number' ? own + (isWords || styled.own['box-sizing'] === 'border-box' ? 0 : inside(styled.own)) : own.percent * whole;
     if (points === undefined) continue;
     const open = Array.from({ length: span }, (_, i) => from + i).filter((i) => widths[i] === undefined), known = widths.slice(from, from + span).reduce<number>((sum, each) => sum + (each ?? 0), 0);
     for (const i of open) widths[i] = Math.max(NARROWEST, (points - known) / open.length);
@@ -227,10 +228,7 @@ function tableLines({ element: { attributes }, own }: Styled): TableBorders | un
   return Object.keys(borders).length ? borders : undefined;
 }
 
-function wordMargins(text: string | undefined): CellMargins | undefined {
-  const [top, right = top, bottom = top, left = right] = text?.trim().split(/\s+/).map((part) => cssLength(part)) ?? [];
-  return top === undefined ? undefined : { top, bottom: bottom!, start: left!, end: right! };
-}
+const wordMargins = (text: string | undefined): CellMargins | undefined => { const sides = sidesOf(text); return sides && { top: sides.top, bottom: sides.bottom, start: sides.left, end: sides.right }; };
 
 // By its margins, its `align`, or because it stands in something that moves its blocks aside.
 function alignOf({ own, element: { attributes }, parent }: Styled, rtl: boolean): TableProps['align'] | undefined {

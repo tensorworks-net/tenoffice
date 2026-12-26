@@ -33,3 +33,6 @@ export interface OdtInput extends OdfInput {
 }
 
 export const NO_PROPS: CharacterProps = Object.freeze({});
+
+// Whether a section is
+export const isHidden = (attributes: Readonly<Record<string, string | undefined>>): boolean => attributes['text:display'] === 'none' || attributes['text:is-hidden'] === 'true';

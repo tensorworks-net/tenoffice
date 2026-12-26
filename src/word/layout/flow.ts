@@ -52,6 +52,7 @@ export interface Enough {
 }
 export interface Above {
   readonly after: number;
+  readonly gone?: number;                  // space that is not there, though the space above what follows is less by it
   readonly lines?: number;                 // what a multiple of the line height has added below the last line: part of that line's height
   readonly paragraph?: LowerEdge;
 }
@@ -154,7 +155,7 @@ class Flow {
       obstacles: this.#room.obstacles.count, tables: this.#tables.length });
     if (format.kind === 'empty') return this.#empty();
     if (format.kind === 'paragraph' && format.frame && this.#leavesText(format.frame)) return this.#frame(index, format, format.frame);
-    if (format.kind === 'paragraph' && this.#endsCell(index, format)) return 1;
+    if (format.kind === 'paragraph' && (this.#endsCell(index, format) || (this.#blocks.at(-1)?.type === 'paragraph' && this.#endsSection(index, format)))) return 1;
     if (this.#breaksBefore(format, from)) return this.#done({ block: index }, 'page');
     const step = format.kind === 'table' ? this.#table(index, format, from) : this.#paragraph(index, format, from.offset ?? 0);
     if (step === 'again') return 'again';
@@ -163,7 +164,7 @@ class Flow {
     this.#started = true;
     if (step.next) return this.#done(step.next, step.stop);
     if (step.stop) {
-      const along = step.stop === 'page' && index + 1 < this.#to && this.#endsSection(index + 1);
+      const along = step.stop === 'page' && index + 1 < this.#to && this.#endsSection(index + 1, this.#story.format(index + 1));
       return this.#done({ block: index + (along ? 2 : 1) }, step.stop);
     }
     return 1;
@@ -178,11 +179,17 @@ class Flow {
     return !this.#room.obstacles.reachBelow(y) && this.#floats.every((float) => float.y + float.height <= y + TOLERANCE);
   }
 
-  // Whether a paragraph is nothing but the mark of a section break. After a page break that goes along with the break:
-  // it is on the same page, and takes up nothing but the space below it.
-  #endsSection(index: number): boolean {
-    const format = this.#story.format(index);
-    return format.kind === 'paragraph' && format.props.section !== undefined && !format.frame && this.#withoutRoom(format, format.after);
+  // Whether a paragraph is nothing but the mark of a section break. That takes no room and has no borders: only the space
+  // below what is above it is there (word-balance2.docx, word-stops-text.docx PB2). It is on the same page as a page break
+  // before it. But after a table, and as all there is of a section, it is a line like any other (word-header-columns.docx).
+  #endsSection(index: number, format: BlockFormat): boolean {
+    if (format.kind !== 'paragraph' || !format.props.section || format.frame || this.#room.context.document.settings.textRules === 'writer') return false;
+    const before = index ? this.#story.format(index - 1) : undefined;
+    if (before?.kind !== 'paragraph' || before.props.section) return false;
+    const { paragraph, after } = this.#above, below = paragraph?.props.contextualSpacing && paragraph.style === format.style ? 0 : after;
+    if (!this.#withoutRoom(format, below)) return false;
+    this.#above = { after: 0, gone: format.after, paragraph: { style: format.style, props: {} } };
+    return true;
   }
 
   // The paragraph that every cell has to end with takes no room after a table (word-nested-tables.docx, word-stops-tables.docx RW2).
@@ -190,15 +197,17 @@ class Flow {
     const { isCell, context: { document: { settings } } } = this.#room, { length } = this.#story.text.blocks;
     if (!isCell || !index || index !== length - 1 || settings.textRules === 'writer') return false;
     const before = this.#story.format(index - 1);
-    return before.kind === 'table' && !before.props.floating && this.#withoutRoom(format, 0);
+    if (before.kind !== 'table' || before.props.floating || !this.#withoutRoom(format)) return false;
+    this.#above = { after: 0, paragraph: format };
+    return true;
   }
 
   // Places a paragraph without any height if there is nothing in it.
-  #withoutRoom(format: ParagraphFormat, after: number): boolean {
+  #withoutRoom(format: ParagraphFormat, below = 0): boolean {
     const { context, facts, width } = this.#room, text = format.text(facts, width), layout = context.lines(text, width, 0);
     if (layout.lines.length > 1 || text.label || format.floats.length || !onlyMark(layout.lines[0]!)) return false;
+    this.#y += below;
     this.#blocks.push({ type: 'paragraph', format, layout, first: 0, last: 1, x: 0, y: this.#y, width, height: 0, textTop: 0 });
-    this.#above = { after, paragraph: format };
     return true;
   }
 
@@ -357,15 +366,17 @@ class Flow {
     return this.#room.context.addsSpacing ? after + before : Math.max(after, before);
   }
 
-  // The space between the paragraph before and this one.
+  // The space between the paragraph before and this one: that below the one before, and what that above this one is more than
+  // it. That is less also by a space below that is not there, as between paragraphs of the same style (word-rules2.docx Q1).
   #gap(format: ParagraphFormat, line: () => Line): number {
-    const { above, spaceAbove, spaceTaken = 0, context } = this.#room, { paragraph: before, lines = 0 } = this.#above;
+    const { above, spaceAbove, spaceTaken = 0, context } = this.#room, { paragraph: before, lines = 0, gone = 0 } = this.#above;
     if (!this.#started && !above) return !context.olderSpacing.noneAtStart && (spaceAbove || format.props.pageBreakBefore) && !format.automaticBefore
       ? Math.max(format.before - spaceTaken, 0) : 0;
     if (!before) return this.#together(format.before);
     const alike = before.style === format.style, list = format.props.list?.id, items = list !== undefined && before.props.list?.id === list;
-    const after = (alike && before.props.contextualSpacing) || (items && before.automaticAfter) ? 0 : this.#above.after;
-    const own = (alike && format.props.contextualSpacing) || (items && format.automaticBefore) ? 0 : format.before;
+    const below = items && before.automaticAfter ? 0 : this.#above.after + gone, after = alike && before.props.contextualSpacing ? 0 : below - gone;
+    const less = context.addsSpacing ? 0 : below - after;
+    const own = (alike && format.props.contextualSpacing) || (items && format.automaticBefore) ? 0 : Math.max(format.before - less, 0);
     if (context.olderSpacing.linesAbove) {
       const added = Math.max(lines, addedTo(line(), format));
       return (context.addsSpacing ? after + own + added : Math.max(after, own, added)) - lines;

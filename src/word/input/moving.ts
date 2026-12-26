@@ -4,7 +4,8 @@ import { samePath, type Path, type TextPosition } from '../../core/document/op.t
 import { transformPoint } from '../../core/paint/scene.ts';
 import type { PagePoint } from '../../core/paint/stack.ts';
 import { selectTo, type Press } from '../../core/text/edit/input/index.ts';
-import { isCaret, rangeOf, type TextRange, type TextSelection } from '../../core/text/edit/index.ts';
+import { isCaret, paragraphEnd, rangeOf, textOf, type TextRange, type TextSelection } from '../../core/text/edit/index.ts';
+import { isParagraph, locate } from '../../core/text/text.ts';
 import { rangesOf } from '../edit/cells.ts';
 import { endsOf, move } from '../edit/move.ts';
 import { caret, lineEdges, moveLine, movePage, positionAt, selectionRects, type PlacedRects } from '../layout/positions.ts';
@@ -12,6 +13,7 @@ import type { DrawingArea } from '../layout/areas.ts';
 import { drawingsOn } from '../layout/hits.ts';
 import type { WordLayout } from '../layout/layout.ts';
 import type { LaidPage } from '../layout/types.ts';
+import type { WordDocument } from '../model.ts';
 import { isDrawn, textAt, type WordSelection } from './selection.ts';
 
 // A selection of which it is known at the end of which line its caret is, where a line ends and another begins.
@@ -56,7 +58,17 @@ export function pointTo(layout: WordLayout, { page, x, y }: PagePoint, clicks = 
   const place = positionAt(layout, page, x, y);
   if (!place) return undefined;
   const { path, offset, side } = place, there: Placed = { path, offset, ...(side === -1 && { side }) };
-  return selectTo(layout.document, there, clicks, from);
+  const selection = selectTo(layout.document, there, clicks, from);
+  return from && clicks === 1 ? withEnd(layout.document, selection) : selection;
+}
+
+// Whoever drags over all letters of a paragraph means its end too, and with it how it looks.
+function withEnd(document: WordDocument, selection: TextSelection): TextSelection {
+  if (isCaret(selection) || !samePath(selection.anchor.path, selection.focus.path)) return selection;
+  const { path, from, to } = rangeOf(document, selection), text = textOf(document, path), { index, offset } = locate(text, to), block = text.blocks[index];
+  if (!isParagraph(block) || !offset || block.open || to - offset < from || to !== paragraphEnd(text, index) || !isParagraph(text.blocks[index + 1])) return selection;
+  const end = { path, offset: to + 1 };
+  return selection.anchor.offset === to ? { anchor: end, focus: selection.focus } : { anchor: selection.anchor, focus: end };
 }
 
 // Everything that is selected, page by page, or only what is on some of the pages. Nothing for a caret and for drawings, which have `marks`.

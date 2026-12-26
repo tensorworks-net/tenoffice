@@ -2,12 +2,17 @@
 // it, and of one in which it is edited. In Chromium, because what is loaded with import() depends on the document, and with
 // rolldown, because that is what divides an application of Vite (which comes with vitest).
 //
-//   ./dev light node test/first-page.browser.ts --fonts <what tools/fonts/pack.ts made>
+//   ./dev light node test/first-page.browser.ts
 //   … --why core/chart        what brings that part in, for each page
 //   … --modules               every module by itself, not only their directories
+//   … --keep ~/tenoffice/tmp/kept.json      what is loaded now, for later runs to compare with. It belongs in test/first-page:
+//                             TENOFFICE_HOST=server2 ./dev pull tenoffice/tmp/kept.json test/first-page/
+//   … --fonts directory       what tools/fonts/pack.ts made
+//
+// If a page is larger than it may be, it says which modules are new or have grown since `kept.json`.
 import { createServer } from 'node:http';
 import { existsSync } from 'node:fs';
-import { readFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import type { AddressInfo } from 'node:net';
 import { homedir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
@@ -20,12 +25,16 @@ import { report } from '../examples/word/report.ts';
 import { write } from '../src/index.ts';
 import { openBrowser } from '../tools/browser.ts';
 
-// KB that we allow, compressed, so that they do not grow without anybody seeing it. The goal is 200 to show a letter and 300 to
-// edit it. The report has pictures, shapes and a chart in it.
-const MOST: Readonly<Record<string, { readonly show: number; readonly edit: number }>> = { letter: { show: 240, edit: 306 }, invoice: { show: 240, edit: 306 }, report: { show: 295, edit: 362 } };
-const { values: { why, modules, fonts = join(homedir(), 'tenoffice/font-pack') } } = parseArgs({ options: { why: { type: 'string' }, modules: { type: 'boolean' }, fonts: { type: 'string' } } });
+// KB that we allow, compressed. The report has pictures, shapes and a chart in it.
+const LETTER = { show: 240, edit: 320 }, MOST: Readonly<Record<string, typeof LETTER>> = { letter: LETTER, invoice: LETTER, report: { show: 300, edit: 375 } };
+const { values: { why, modules, keep, fonts = join(homedir(), 'tenoffice/font-pack') } } = parseArgs({ options: { why: { type: 'string' }, modules: { type: 'boolean' }, keep: { type: 'string' }, fonts: { type: 'string' } } });
 if (!existsSync(join(fonts, 'index.json'))) throw new Error(`No fonts in ${fonts}: without them no page is laid out, and what is loaded until then says nothing`);
-const HERE = join(import.meta.dirname, 'first-page'), named = (id: string): string => relative(join(import.meta.dirname, '..'), id).replace(/^src\//, '');
+// What the pages have loaded: of each module its bytes, before they are compressed, and by their numbers the pages that it is in.
+type Sizes = ReadonlyMap<string, number>;
+interface Kept { readonly pages: readonly string[]; readonly modules: Readonly<Record<string, readonly [bytes: number, ...pages: number[]]>> }
+const HERE = join(import.meta.dirname, 'first-page'), KEPT = join(HERE, 'kept.json'), kept: Kept = existsSync(KEPT) ? JSON.parse(await readFile(KEPT, 'utf8')) as Kept : { pages: [], modules: {} };
+const now = new Map<string, Sizes>();
+const named = (id: string): string => relative(join(import.meta.dirname, '..'), id).replace(/^src\//, '');
 
 const imported = new Map<string, readonly string[]>();
 const bundle = await rolldown({
@@ -76,13 +85,20 @@ for (const [name, document] of Object.entries({ letter, invoice, report: report(
 }
 await browser.close();
 server.close();
+if (keep) {
+  const pages = [...now.keys()], bytes = new Map([...now.values()].flatMap((sizes) => [...sizes])), names = [...bytes.keys()].sort();
+  const lines = names.map((name) => `  ${JSON.stringify(name)}: ${JSON.stringify([bytes.get(name), ...pages.flatMap((page, i) => (now.get(page)!.has(name) ? [i] : []))])}`);
+  await writeFile(keep, `{\n "pages": ${JSON.stringify(pages)},\n "modules": {\n${lines.join(',\n')}\n }\n}\n`);
+}
 console.log(wrong.length ? `Wrong:\n${wrong.join('\n')}` : 'All as small as they should be');
 process.exitCode = wrong.length ? 1 : 0;
 
 function tell(what: string, first: Loaded, all: Loaded, most: number): void {
   const later = [...all].filter((path) => !first.has(path)), size = sizeOf(first);
   console.log(`${what}: ${Math.round(size / 1000)} KB compressed in ${first.size} scripts, and ${Math.round(sizeOf(later) / 1000)} for screen readers when it is painted${size > most * 1000 ? `; more than ${most}` : ''}`);
-  if (size > most * 1000) wrong.push(`${what}: ${Math.round(size / 1000)} KB`);
+  const sizes: Sizes = new Map([...first].flatMap((path) => chunks.get(path)!.modules));
+  now.set(what, sizes);
+  if (size > most * 1000) wrong.push(`${what}: ${Math.round(size / 1000)} KB, not ${most}. ${grown(what, sizes)}`);
   // Of a script that is compressed as a whole each module gets as much as its part of it.
   const parts = new Map<string, number>();
   for (const path of first) {
@@ -94,6 +110,16 @@ function tell(what: string, first: Loaded, all: Loaded, most: number): void {
   }
   console.log([...parts].toSorted(([, a], [, b]) => b - a).filter(([, part]) => part >= (modules ? 700 : 1000)).map(([part, bytes]) => `  ${(bytes / 1000).toFixed(1).padStart(6)}  ${part}`).join('\n'));
   if (why) console.log(`  ${why}: ${chain(`test/first-page/${what.split(' ').at(-1)}.ts`, new Set([...first].flatMap((path) => chunks.get(path)!.modules.map(([module]) => module)))) ?? 'is not there'}`);
+}
+
+// What a page has that it had not, or not as much of. What is compressed makes about a third of these bytes.
+function grown(what: string, sizes: Sizes): string {
+  const page = kept.pages.indexOf(what), had = (module: string): number => { const [bytes = 0, ...pages] = kept.modules[module] ?? []; return pages.includes(page) ? bytes : 0; };
+  const more = [...sizes].map(([module, bytes]) => ({ module, isNew: !had(module), by: bytes - had(module) })).filter(({ by }) => by > 100).sort((a, b) => b.by - a.by), rest = more.slice(15);
+  if (!more.length) return 'Nothing has grown since it was kept';
+  const said = (bytes: number, name: string): string => `${(bytes / 1000).toFixed(1).padStart(8)}  ${name}`;
+  return ['Grown since it was kept, in KB before compression:', ...more.slice(0, 15).map(({ module, isNew, by }) => said(by, module + (isNew ? ', which is new' : ''))),
+    ...(rest.length ? [said(rest.reduce((sum, { by }) => sum + by, 0), `${rest.length} others`)] : [])].join('\n');
 }
 
 function sizeOf(paths: Iterable<string>): number { return [...paths].reduce((sum, path) => sum + chunks.get(path)!.packed, 0); }

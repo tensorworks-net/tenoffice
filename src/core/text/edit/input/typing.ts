@@ -8,7 +8,7 @@ import { blockStarts, isParagraph, locate, textLength, type Block, type RichText
 import { BLOCK, lettersOf, MARKER, OBJECT } from '../letters.ts';
 import { isMarker } from '../markers.ts';
 import { rangeOf, textOf, type TextEdit, type TextSelection } from '../selection.ts';
-import { withoutSpace } from '../spacing.ts';
+import { typedOver } from '../spacing.ts';
 import { typeText } from '../type.ts';
 
 // The text around a selection as somebody sees it who can only see letters: a paragraph ends in \n, objects are \ufffc.
@@ -26,7 +26,7 @@ const MOST = 200;                          // that may be selected to be shown. 
 
 // `linesOf` gives the offsets where lines begin on the page, between two others.
 export function fieldOf(document: unknown, selection: TextSelection, reach = REACH, linesOf?: (path: Path, from: number, to: number) => readonly number[]): Field {
-  const { path, from, to } = rangeOf(document, withoutSpace(document, selection)), text = textOf(document, path), [first, last] = [edgeAt(text, from, -reach), edgeAt(text, to, reach)];
+  const { path, from, to } = rangeOf(document, typedOver(document, selection)), text = textOf(document, path), [first, last] = [edgeAt(text, from, -reach), edgeAt(text, to, reach)];
   const before = seen(text, first, from), isFar = to - from > MOST, selected = isFar ? OBJECT : seen(text, from, to), field = before + selected + seen(text, to, last);
   const lines = linesOf?.(path, first, last).flatMap((offset) => {
     const isBehind = isFar && offset >= to, at = isFar && offset > from && offset < to ? 0 : isBehind ? before.length + 1 + seen(text, to, offset).length : seen(text, first, offset).length;
@@ -91,7 +91,7 @@ export const isNothing = ({ from, to, text, select }: Typing): boolean => from =
 export function typeOver<D>(document: D, selection: TextSelection, { from, to, text, select }: Typing, type: (document: D, selection: TextSelection, text: string) => TextEdit = typeText): TextEdit {
   return chain<D, TextSelection>(document, selection,
     (document, selection) => {
-      const range = rangeOf(document, selection), isSame = from === 0 && to === 0, over = text.trim() ? withoutSpace(document, selection) : selection, at = isSame ? over : ends(document, over, from, to);
+      const range = rangeOf(document, selection), isSame = from === 0 && to === 0, over = text.trim() ? typedOver(document, selection) : selection, at = isSame ? over : ends(document, over, from, to);
       return isSame && !text && (range.from === range.to || select[0] !== select[1]) ? { ops: [], selection } : type(document, at, text);
     },
     (document, after) => ({ ops: [], selection: select[0] === 0 && select[1] === 0 ? after : { ...ends(document, after, select[0], select[1]) } }));

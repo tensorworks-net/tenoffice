@@ -1,0 +1,13 @@
+{
+  "name": "tenoffice-in-svelte",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "npm install --no-audit --no-fund --no-package-lock && vite --open",
+    "dev": "vite",
+    "build": "vite build",
+    "check": "svelte-check --tsconfig ./tsconfig.json"
+  },
+  "dependencies": { "@tensorworks-net/tenoffice": "file:../.." },
+  "devDependencies": { "@sveltejs/vite-plugin-svelte": "*", "svelte": "^5.63.0", "svelte-check": "*", "typescript": "^5", "vite": "^8.4.6" }
+}

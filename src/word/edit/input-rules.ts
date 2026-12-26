@@ -10,7 +10,7 @@ import { bulletLevels, listAt, numberLevels, toggleList } from './lists.ts';
 import { linkAt, setLink } from './marks.ts';
 import { typeText } from './text.ts';
 
-export { CAPITALS, replacing } from '../../core/text/edit/index.ts';
+export { CAPITALS, EMPHASIS, replacing } from '../../core/text/edit/index.ts';
 export type Typed = Any<WordDocument>;
 export type InputRule = Rule<WordDocument>;
 

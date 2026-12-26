@@ -9,7 +9,7 @@ import {
 import type { Patch } from '../../core/text/delta.ts';
 import { NO_LIST, type ParagraphProps } from '../../core/text/properties.ts';
 import { COLUMN_BREAK, embedAt, LINE_BREAK, PAGE_BREAK, textLength, type RichText } from '../../core/text/text.ts';
-import { promptOf } from '../content.ts';
+import { promptOf } from '../defaults.ts';
 import { fieldName } from '../fields/instruction.ts';
 import type { ControlStart, FieldStart, WordDocument } from '../model.ts';
 import { listOf } from '../resolve/paragraph.ts';

@@ -3,7 +3,7 @@ import type { TextSelection } from '../../core/text/edit/index.ts';
 import { paragraph, run, type Paragraph } from '../../core/text/text.ts';
 import type { WordDocument } from '../model.ts';
 import { definitionOf } from '../resolve/index.ts';
-import { CAPITALS, INPUT_RULES, inputRule, replacing, type InputRule } from './input-rules.ts';
+import { CAPITALS, EMPHASIS, INPUT_RULES, inputRule, replacing, type InputRule } from './input-rules.ts';
 import { listAt } from './lists.ts';
 import { done, document, shown } from './testing.ts';
 import { enter, typeText } from './text.ts';
@@ -82,4 +82,10 @@ test('words in place of others', () => {
   const rules = [replacing({ teh: 'the', dont: 'don\u2019t', tbd: 'to be done' })];
   expect(shown(type('Teh cat, teh dog. I dont. Tbd ', undefined, rules).document)).toBe('The cat, the dog. I don\u2019t. To be done ');
   expect(shown(type('constructor steh ', undefined, rules).document)).toBe('constructor steh ');
+});
+
+test('stars and lines around words, for those who want them', () => {
+  const looks = (letters: string) => (type(letters, undefined, EMPHASIS).document.body.blocks[0] as Paragraph).content.map(({ text, props: { bold, italic } }) => `${text}${bold ? '!' : ''}${italic ? '/' : ''}`);
+  expect(looks('a *b c* d')).toEqual(['a ', 'b c!', ' d']);
+  expect(looks('_a_ snake_case_x 2*3*4 * b *')).toEqual(['a/', ' snake_case_x 2*3*4 * b *']);
 });

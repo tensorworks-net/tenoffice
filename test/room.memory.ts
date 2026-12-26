@@ -65,6 +65,7 @@ for (const [name, way] of Object.entries(WAYS)) {
   };
   near.onclose = () => { isFull = true; answered(0); }; // whoever goes on when there is no room left has to go
   room.join(far, { person: 'eve' });
+  room.join(pair()[1], { person: 'bob' }); // while somebody else is here the history is not begun anew
   near.send(pack({ hello: { speaks: speaks({}), version: {} } }));
   while (!epoch) await pause(5);
   let editor: Editor<Page> | undefined = new Editor<Page>(START, { epoch, client });

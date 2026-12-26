@@ -1,0 +1,8 @@
+{
+  "compilerOptions": {
+    "target": "ES2024", "module": "ESNext", "moduleResolution": "bundler", "customConditions": ["source"], "allowImportingTsExtensions": true,
+    "lib": ["ES2024", "DOM", "DOM.Iterable"], "types": ["svelte", "vite/client"],
+    "strict": true, "verbatimModuleSyntax": true, "skipLibCheck": false, "noEmit": true
+  },
+  "include": ["src"]
+}

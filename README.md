@@ -90,17 +90,14 @@ Whoever has the same changes has the same document, in whatever order they came.
 ## Save
 
 ```ts
-import { pagesOf, write } from '@tensorworks-net/tenoffice';
+import { write } from '@tensorworks-net/tenoffice';
 import { fileFonts, readFonts } from '@tensorworks-net/tenoffice/core/fonts/files';
-import { imagesIn, loadImages } from '@tensorworks-net/tenoffice/core/paint';
-import { toPdf } from '@tensorworks-net/tenoffice/core/paint/pdf';
 import { createWorkbook } from '@tensorworks-net/tenoffice/sheets';
 
 const orders = createWorkbook({ sheets: [{ name: 'Orders', rows: [['Chair', 12, 420], ['Table', 1, 1900]] }] });
 const xlsx: Uint8Array = await write(orders, 'xlsx');
 const font = await fetch('/fonts/Carlito-Regular.ttf'), fonts = fileFonts(readFonts(new Uint8Array(await font.arrayBuffer())));
-const pages = [...await pagesOf(orders, { fonts })];
-const pdf: Uint8Array = toPdf(pages, { fonts, images: await loadImages(orders.media, pages.flatMap(({ scene }) => [...imagesIn(scene)])) });
+const pdf: Uint8Array = await write(orders, 'pdf', { fonts });
 ```
 
 A large file takes seconds to open. `worker` does it beside the page: `serve()` in a worker of yours, and on the page

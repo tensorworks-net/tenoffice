@@ -96,7 +96,7 @@ export function setAnchoring(
   };
 }
 
-export const insertDrawings = (workbook: Workbook, index: number, drawings: readonly NewDrawing[], fonts: Fonts): Edit<DrawingSelection> =>
+export const insertDrawings = (workbook: Workbook, index: number, drawings: readonly (NewDrawing | Drawing)[], fonts: Fonts): Edit<DrawingSelection> =>
   editDrawings(workbook, index, { drawings: [] }, fonts, (page, _, list) => insert(page, list, drawings));
 
 // ---- charts ----

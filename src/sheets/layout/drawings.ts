@@ -53,7 +53,7 @@ export const drawingsRect = ({ drawings = [] }: Sheet, box: Rect): PlacedDrawing
 // ---- painting ----
 
 const USUAL: CharacterProps = { font: { latin: '+mn-lt', eastAsian: '+mn-ea', complex: '+mn-cs' }, size: 11, color: { theme: 'dk1' } };
-const FORMAT_TEXTS = asListStyle(USUAL);
+export const FORMAT_TEXTS = asListStyle(USUAL); // what texts in shapes look like where nothing says so
 
 export const drawingEnvironment = (workbook: Workbook, environment: SheetEnvironment): DrawingEnvironment =>
   makeEnvironment(workbook.theme, workbook.media, looksOf(workbook, environment.fonts).colors, environment);
@@ -96,15 +96,17 @@ export function formatterFor(locale: string | undefined): FormatNumber {
   return format;
 }
 
+// Where the drawings of a sheet get what they show of cells.
+export const cellsFor = (workbook: Workbook, index: number, geometry: SheetGeometry | undefined, environment: SheetEnvironment): ChartCells => ({
+  workbook, sheet: index, cells: cellsOf(workbook, environment), ...(environment.locale && { locale: environment.locale }),
+  geometry: (sheet) => (sheet === index && geometry ? geometry : geometryOf(workbook, workbook.sheets[sheet]!, environment.fonts)),
+});
+
 // The same scene as before if nothing has changed. `geometry` tells which rows and columns charts leave out.
 export function paintDrawings(
   workbook: Workbook, index: number, drawings: readonly PlacedDrawing[], geometry: SheetGeometry | undefined, environment: SheetEnvironment,
 ): Scene {
-  const { drawings: painter } = environment, by = drawingEnvironment(workbook, environment), locale = environment.locale && { locale: environment.locale };
-  const context: ChartCells = {
-    workbook, sheet: index, cells: cellsOf(workbook, environment), ...locale,
-    geometry: (sheet) => (sheet === index && geometry ? geometry : geometryOf(workbook, workbook.sheets[sheet]!, environment.fonts)),
-  };
+  const { drawings: painter } = environment, by = drawingEnvironment(workbook, environment), context = cellsFor(workbook, index, geometry, environment);
   const formatNumber = formatterFor(environment.locale);
   const looks = looksOf(workbook, environment.fonts);
   return drawings.flatMap(({ item, frame }) => {

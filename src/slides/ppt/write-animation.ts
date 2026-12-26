@@ -1,11 +1,12 @@
 // The animations of a slide as the records that PowerPoint has had for them since 2002: the opposite of animation.ts.
-// PowerPoint 2000 and before had others, for each shape; these are not written.
+// What PowerPoint 2000 and before have is in write-old-animation.ts.
 import { resolveColor, type ColorContext } from '../../core/color.ts';
 import type { Warning } from '../../core/document/document.ts';
 import { bytes, concat, utf16, writeContainer, writeRecord } from '../../core/ole/records.ts';
 import { readKept as elementsKept } from '../../core/package/kept.ts';
 import { child, type XmlElement } from '../../core/package/xml.ts';
 import type { Build, TimeCondition, TimeNode, TimeTarget, TimeValue, Timing } from '../model.ts';
+import { animationHash, type OldRecord } from './animation-hash.ts';
 import { SCHEME, T } from './names.ts';
 import {
   ADDITIVE, BEHAVIORS, CHART_BUILDS, CHART_STEPS, CHILDREN, CLASSES, COMMANDS, DIAGRAM_BUILDS, EVENTS, FILLS, FOLLOWS, ITERATES, KIND, MODIFIER, NODE_TYPES, numberOf, OF, OF_BEHAVIOR,
@@ -17,6 +18,7 @@ export interface AnimationContext {
   readonly texts: ReadonlyMap<string, readonly number[]>;      // where the paragraphs of their texts end
   readonly colors: ColorContext;
   sound(media: string, name?: string): number;
+  readonly old: readonly OldRecord[];                          // what is written for old versions
   readonly warn: (warning: Warning) => void;
 }
 interface Context extends AnimationContext { readonly nodes: ReadonlyMap<string, number> }
@@ -34,13 +36,26 @@ function numbersOf(root: TimeNode): Map<string, number> {
   return numbers;
 }
 
-// Goes with what later versions have added to the slide. The first number would be a hash of the older records for
-// animations, by which PowerPoint sees whether an old version has changed them: without any of these it is 0.
+// Goes with what later versions have added to the slide.
 export function writeAnimations(timing: Timing | undefined, given: AnimationContext): Uint8Array[] {
-  const { root, builds = [] } = timing ?? {}, context: Context = { ...given, nodes: root ? numbersOf(root) : new Map() };
+  const { shapes, old } = given, root = timing?.root && withoutGone(timing.root, shapes), builds = timing?.builds?.filter(({ shape }) => shapes.has(shape)) ?? [];
+  const context: Context = { ...given, nodes: root ? numbersOf(root) : new Map() };
   return root || builds.length ? [
-    writeRecord(T.HashCode, bytes('u4', 0)), ...(root ? [writeNode(root, context)] : []), writeContainer(T.BuildList, builds.flatMap((build) => writeBuild(build, context) ?? [])),
+    writeRecord(T.HashCode, bytes('u4', animationHash(old))), ...(root ? [writeNode(root, context)] : []), writeContainer(T.BuildList, builds.flatMap((build) => writeBuild(build, context) ?? [])),
   ] : [];
+}
+
+// Animations can outlive the shapes that they were for. Then they end here, with all that has nothing left to do.
+function withoutGone(node: TimeNode, shapes: AnimationContext['shapes']): TimeNode | undefined {
+  const isGone = (target: TimeTarget | undefined): boolean => target?.shape !== undefined && !shapes.has(target.shape);
+  if (isGone(node.target) || node.start?.some(({ target }) => isGone(target))) return undefined;
+  const kept = (list: readonly TimeNode[]): readonly TimeNode[] => {
+    const left = list.map((child) => withoutGone(child, shapes));
+    return left.every((child, i) => child === list[i]) ? list : left.filter((child) => child !== undefined);
+  };
+  const { children, followers } = node, left = children && kept(children), after = followers && kept(followers);
+  if (left === children && after === followers) return node;
+  return left?.length || !children?.length ? { ...node, ...(left && { children: left }), ...(after && { followers: after }) } : undefined;
 }
 
 const EVER = -1;
@@ -113,13 +128,7 @@ function writeCondition({ event, delay, target, node, children }: TimeCondition,
   return [writeRecord(TM.Condition, bytes('i4', of, happens, id, time(delay))), ...(target ? [writeTarget(target, context)] : [])];
 }
 
-// Animations outlive the shapes that they were for: then they lead to none here as well.
-function numberOfShape(id: string, { shapes }: Context): number {
-  const known = shapes.get(id), own = Number(/\d{1,9}$/.exec(id)?.[0] ?? 0);
-  return known ?? ([...shapes.values()].includes(own) ? 0 : own);
-}
-
-const NO_SOUND = 0;
+const NO_SOUND = 0, NO_SHAPE = 0;
 
 // `whole` is what a target is that has no parts: a shape, or one that is played.
 function writeTarget(target: TimeTarget, context: Context, whole: number = TARGET.shape): Uint8Array {
@@ -129,7 +138,7 @@ function writeTarget(target: TimeTarget, context: Context, whole: number = TARGE
     if (sound.media === undefined) context.warn({ message: 'A sound of an animation was left out: a .ppt file has no place for one that is somewhere else' });
     return visual(TARGET.audio, OF_SOUND, sound.media === undefined ? NO_SOUND : context.sound(sound.media, sound.name));
   }
-  const id = shape === undefined ? undefined : numberOfShape(shape, context);
+  const id = shape === undefined ? undefined : context.shapes.get(shape) ?? NO_SHAPE;
   if (id === undefined) return writeContainer(TM.Target, [writeRecord(T.VisualPage, bytes('u4', 1))]);
   if (background) return visual(TARGET.background, OF_SHAPE, id);
   if (characters) return visual(TARGET.text, OF_SHAPE, id, ...characters);
@@ -230,7 +239,7 @@ function variant(instance: number, value: string | number | boolean, float = fal
 const BUILD = { text: 1, chart: 2, diagram: 3 } as const;
 
 function writeBuild({ type, shape, group, by, level, background, backwards, after, expanded }: Build, context: Context): Uint8Array | undefined {
-  const id = numberOfShape(shape, context);
+  const id = context.shapes.get(shape);
   if (id === undefined || type === 'graphic') return undefined;
   const common = writeRecord(T.Build, bytes('u4 u4 u4 u1 u1 u2', BUILD[type], group, id, 1, expanded ? 1 : 0, 0));
   if (type === 'text') {

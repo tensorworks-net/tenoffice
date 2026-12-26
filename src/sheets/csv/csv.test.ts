@@ -95,6 +95,13 @@ test('a file with tabs is taken apart at tabs, whatever else is in it', () => {
   expect(findDelimiter('id\twhere\twhat\n1\trow 1, column 1\n2\trow 1, column 2\n', '\t')).toBe('\t');
 });
 
+test('a number of more digits than are kept comes back as a number', () => {
+  const workbook = createWorkbook({ sheets: [{ name: 'A', rows: [[47213211002947600000, 1e15, -123456789012345680]] }] });
+  expect(writeCsv(workbook)).toBe('4.72132110029476E+19,1E+15,-1.23456789012346E+17\r\n');
+  expect(writeCsv(workbook, { values: 'full' })).toBe('4.72132110029476E+19,1E+15,-1.2345678901234568E+17\r\n');
+  expect(values(readCsv(writeCsv(workbook))).map(([, , value]) => value)).toEqual([4.72132110029476e19, 1e15, -1.23456789012346e17]);
+});
+
 test('there is no negative zero', () => {
   for (const column of [0, 1, 2]) expect(Object.is(readCsv('-0,-0.0,-0%').sheets[0]!.grid.cell(0, column)?.value, 0)).toBe(true);
 });

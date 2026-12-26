@@ -1,4 +1,6 @@
 import { expect, test } from 'vitest';
+import { fixedFonts } from './core/fonts/fixed-fonts.ts';
+import { readable } from './core/paint/pdf/testing.ts';
 import { read, write } from './index.ts';
 import { createPresentation } from './slides/index.ts';
 import { createWorkbook } from './sheets/index.ts';
@@ -31,4 +33,20 @@ test('what is no office document is refused, and a damaged one is said to be dam
   await expect(read(text('%PDF-1.7'))).rejects.toMatchObject({ reason: 'unsupported' });
   await expect(read(new Uint8Array([1, 2, 3, 0, 255]))).rejects.toMatchObject({ reason: 'unsupported' });
   await expect(read(new Uint8Array([1, 2, 3, 0, 255]), { name: 'x.docx' })).rejects.toMatchObject({ reason: 'damaged' });
+});
+
+test('any document is saved as a PDF, with what it says of itself', async () => {
+  const fonts = fixedFonts(), title = 'Chairs';
+  const documents = [
+    { ...createDocument('Hello'), properties: { title } },
+    { ...createWorkbook({ sheets: [{ name: 'Orders', rows: [['Hello']] }] }), properties: { title } },
+    { ...createPresentation(), properties: { title } },
+  ];
+  for (const document of documents) {
+    const pdf = readable(await write(document, 'pdf', { fonts }));
+    expect(pdf).toMatch(/^%PDF-/);
+    expect(pdf).toContain('/Title (Chairs)');
+    expect(pdf.match(/\/Type \/Page\b/g)).toHaveLength(1);
+  }
+  await expect(write(documents[0]!, 'pdf', { fonts, password: 'secret' } as never)).rejects.toThrow('cannot have a password');
 });

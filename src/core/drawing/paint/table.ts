@@ -30,6 +30,10 @@ const edges = (sizes: readonly number[]): number[] => {
   return found;
 };
 
+// Before 2007 PowerPoint measured letters in whole 576ths of an inch, and has words on one line that miss it by one of them. It
+// changes nothing in the tables of later versions (tools/drawing/table-rows.ts).
+const SPARE = 0.15;
+
 export function layoutTable(frame: TableFrame, environment: DrawingEnvironment): TableLayout {
   const { table } = frame, across = edges(table.columns.map(({ width }) => width)), total = across.at(-1)!;
   const heights = table.rows.map(({ height }) => height);
@@ -40,9 +44,14 @@ export function layoutTable(frame: TableFrame, environment: DrawingEnvironment):
     const width = across[lastColumn]! - across[column]!, left = table.rtl ? total - across[lastColumn]! : across[column]!;
     return [{ row, column, cell, lastRow, left, width, defaults: cellText(table, row, column, environment) }];
   }));
-  const texts = places.map(({ row, column, cell, defaults, width }) => textOf(cell, { drawing: frame, cell: { row, column }, defaults }, width, environment));
+  const texts = places.map(({ row, column, cell, defaults, width }) => textOf(cell, { drawing: frame, cell: { row, column }, defaults }, width + SPARE, environment));
 
-  // Rows are at least as high as they say. What a cell over several rows needs beyond them, the last one gets.
+  // Rows are at least as high as they say, and PowerPoint writes into the frame how high all of them were. If that is no more
+  // than they say, it had room for every text. Before 2007 it counted lines, spacing and insets in whole 576ths of an inch, so
+  // that some seem to need a trace more here: up to half of one for each line, as 1000 rows of its tables have it
+  // (tools/drawing/table-rows.ts). What a cell over several rows needs beyond them, the last one gets.
+  const hadRoom = frame.frame !== undefined && Math.abs(frame.frame.height - heights.reduce((sum, height) => sum + height, 0)) < 0.1;
+  const trace = (need: number): number => (hadRoom ? 0.2 + 0.0075 * need : 0.01);
   const needs = places.map(({ cell: { body = {} } }, i) => {
     if (body.direction && body.direction !== 'horizontal') return 0;
     return (texts[i]?.block.height ?? 0) + (body.insetTop ?? 3.6) + (body.insetBottom ?? 3.6);
@@ -51,14 +60,14 @@ export function layoutTable(frame: TableFrame, environment: DrawingEnvironment):
     for (const [i, { row, lastRow }] of places.entries()) {
       if ((lastRow === row + 1) !== single) continue;
       const have = heights.slice(row, lastRow).reduce((sum, height) => sum + height, 0);
-      if (needs[i]! > have + 0.01) heights[lastRow - 1]! += needs[i]! - have;
+      if (needs[i]! > have + trace(needs[i]!)) heights[lastRow - 1]! += needs[i]! - have;
     }
   }
   const down = edges(heights);
   return {
     columns: across, rows: down,
     cells: places.map(({ row, column, cell: { text: content, body = {} }, lastRow, left, width, defaults }, i) => {
-      const y = down[row]!, height = down[lastRow]! - y, room = { width, height, matrix: translation(left, y) }, natural = texts[i];
+      const y = down[row]!, height = down[lastRow]! - y, room = { width: width + SPARE, height, matrix: translation(left, y) }, natural = texts[i];
       const text = natural && (setDown(natural, body, room) ?? layoutText(content, body, room, { drawing: frame, cell: { row, column }, defaults }, environment));
       return { row, column, box: { x: left, y, width, height }, ...(text && { text }) };
     }),

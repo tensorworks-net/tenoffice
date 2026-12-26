@@ -11,10 +11,12 @@ import type { Background, NotesMaster, Presentation, Slide } from '../model.ts';
 import { defaultNotesMaster } from '../blank.ts';
 import { backgroundOf, sheetOf, sheetOfMaster, sheetOfNotes, type Sheet } from '../resolve/index.ts';
 import { lossesOf } from './losses.ts';
+import { isPlayed, type OldRecord } from './animation-hash.ts';
 import { writeAnimations } from './write-animation.ts';
 import { writeFile, Parts } from './write-file.ts';
 import { baseOf, lookOn, writeMasterStyle, writeMasters, writeMasterText, writeScheme } from './write-masters.ts';
 import { ObjectWriter } from './write-objects.ts';
+import { writeOldAnimations } from './write-old-animation.ts';
 import { writeFooterDefaults, writeRoundTripMap, writeRoundTripOverride, writeRoundTripOwnMap, writeRoundTripStyles, writeRoundTripTableStyles, writeRoundTripTheme } from './write-roundtrip.ts';
 import { colorsOn, writePageShapes, writeTag, type WriteDeck } from './write-shapes.ts';
 import { Fonts } from './write-style.ts';
@@ -91,12 +93,17 @@ export async function write(presentation: Presentation, { password, onWarning: w
   });
 
   function writeSlide(slide: Slide, notesId: number): Uint8Array {
-    const sheet = sheetOf(presentation, slide), under = masters.layouts.get(slide.layout), { comments = [], theme, colorMap, transition, hidden, name } = slide;
-    const page = writePageShapes(slide.shapes, {
-      kind: 'slide', sheet, base: (under?.text ?? notesText).base, ...(under && { layoutNumber: (placeholder) => under.number(placeholder) }),
+    const sheet = sheetOf(presentation, slide), under = masters.layouts.get(slide.layout), { comments = [], theme, colorMap, transition, hidden, name, timing, shapes } = slide;
+    const animated = { colors: colorsOn(sheet), sound: (sound: string, named?: string) => objects.sound(sound, named) }, animations = timing ? writeOldAnimations(timing, shapes, animated) : undefined;
+    const page = writePageShapes(shapes, {
+      kind: 'slide', sheet, base: (under?.text ?? notesText).base, ...(under && { layoutNumber: (placeholder) => under.number(placeholder) }), ...(animations && { animations }),
     }, deck, backgroundOf(sheet));
+    const old = shapes.flatMap((shape): OldRecord[] => {
+      const data = animations?.get(shape.id), number = page.shapes.get(shape.id);
+      return number !== undefined && (data || isPlayed(shape)) ? [{ shape: number, data }] : [];
+    });
     const added = [
-      ...writeAnimations(slide.timing, { shapes: page.shapes, texts: page.texts, colors: colorsOn(sheet), sound: (sound, named) => objects.sound(sound, named), warn }),
+      ...writeAnimations(timing, { ...animated, shapes: page.shapes, texts: page.texts, old, warn }),
       ...writeComments(comments, presentation.commentAuthors ?? {}),
     ];
     const flags = (slide.showMasterShapes === false ? 0 : OF_MASTER.shapes) | (theme || colorMap ? 0 : OF_MASTER.scheme) | (slide.background ? 0 : OF_MASTER.background);

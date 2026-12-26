@@ -39,6 +39,18 @@ test('top, center and bottom', () => {
   expect(y('bottom') - y('top')).toBeCloseTo(60 - 12.75, 0);
 });
 
+test('of text that is higher than its cell as many lines are shown as have room, and those are aligned', () => {
+  const shown = (height: number, vertical: CellAlign['vertical'], dialect?: 'opendocument') => {
+    const workbook = { ...workbookOf({ cells: { A1: { value: 'one\ntwo\nthree', format: { align: { wrap: true, ...(vertical && { vertical }) } } } }, rows: { 1: { height } } }), ...(dialect && { dialect }) };
+    return textsIn(paintCells(workbook, 0, { top: 0, left: 0, bottom: 0, right: 0 }, environment, { gridLines: false }));
+  };
+  const single = (height: number, vertical: CellAlign['vertical']): number => aligned('one', { ...(vertical && { vertical }) }, { rows: { 1: { height } } })[0]!.y;
+  for (const vertical of ['bottom', 'center'] as const) expect(shown(18, vertical), vertical).toMatchObject([{ text: 'one', y: single(18, vertical) }]);
+  expect(shown(28, 'bottom').map(({ text }) => text)).toEqual(['one', 'two']);
+  expect(shown(18, 'top').map(({ text }) => text)).toEqual(['one', 'two', 'three']); // the rest is cut off
+  expect(shown(18, 'bottom', 'opendocument').map(({ text }) => text)).toEqual(['one', 'two']);
+});
+
 test('shrunk to fit: smaller, and no wider than the cell', () => {
   const [text] = leaves(paint('x'.repeat(20), { align: { shrink: true } }));
   const { matrix: [scale] } = text!, size = text!.type === 'text' ? text!.font.size * scale : 0;

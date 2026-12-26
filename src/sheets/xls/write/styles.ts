@@ -12,7 +12,7 @@ import {
   underlineCode, VERTICAL,
 } from '../../biff/look.ts';
 import { writeFormatProperties } from '../../biff/properties.ts';
-import { checksum } from '../checksum.ts';
+import { checksum } from '../../../core/ole/checksum.ts';
 import { writeAdditions } from '../look.ts';
 import { RECORD, type RecordWriter } from '../../../core/ole/biff/records.ts';
 import { writeLong, writeShort } from '../../../core/ole/biff/text.ts';

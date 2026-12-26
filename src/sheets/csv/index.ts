@@ -122,7 +122,9 @@ export function writeCsv(
       const code = values === 'full' ? undefined : formatAt(workbook, from, at, across).number;
       if (code !== undefined && code !== 'General') return quoted(formatValue(value, code, { locale, date1904 }).text, delimiter, alone);
       if (Number.isInteger(value) && Math.abs(value) < 1e15) return String(value);
-      const text = String(values === 'full' ? value : Number(value.toPrecision(15)));
+      const kept = values === 'full' ? value : Number(value.toPrecision(15));
+      // More than 15 digits in a row would be read as the number of a card or an account, which is text.
+      const text = Math.abs(kept) < 1e15 ? String(kept) : kept.toExponential();
       return quoted(text.replace('e', 'E').replace('.', decimal), delimiter, alone);
     }
     const text =

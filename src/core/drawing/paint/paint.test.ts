@@ -170,6 +170,16 @@ test('rows grow with their text', () => {
   expect(cells).toHaveLength(4);
 });
 
+test('a trace that a text needs beyond its row is a matter of rounding, if the frame says that no row had to grow', () => {
+  const heights = (row: number, frame: number): number[] => { // a line of 10 points needs 12 of its own and 7.2 around it
+    const { table: { rows, ...rest }, ...others } = table({}, [['a', 'b'], ['c', 'd']]);
+    return [...layoutTable({ ...others, frame: { x: 0, y: 0, width: 100, height: frame }, table: { ...rest, rows: rows.map((one) => ({ ...one, height: row })) } }, environment).rows].map((at) => Math.round(at * 100) / 100);
+  };
+  expect(heights(19, 38)).toEqual([0, 19, 38]);         // as in the tables of PowerPoint 2003
+  expect(heights(19, 38.4)).toEqual([0, 19.2, 38.4]);   // in 0041-pptx.pptx rows of a centimeter grow by half a point each
+  expect(heights(15, 30)).toEqual([0, 19.2, 38.4]);     // or somebody has written more into it
+});
+
 test('the built-in styles are there without being in the file', () => {
   expect(builtInTableStyles().size).toBe(74);
   const styled = table({ style: DEFAULT_TABLE_STYLE, parts: { firstRow: true, bandedRows: true } });

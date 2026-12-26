@@ -14,15 +14,20 @@ test('letters are as wide as in the fonts of Office', () => {
   expect(width('Tahoma', 'ภาษาไทย')).toBe(4.1411);
   expect(width('Times New Roman', 'السلام', { bold: true })).toBe(1.9609);
 });
+test('letters of Arabic stand closer in some fonts, or share a sign', () => {
+  // shaped: 0.655, 0.667, 0.463, 0.624
+  expect(['في', 'لى', 'را', 'رة'].map((text) => width('Calibri', text))).toEqual([0.6572, 0.666, 0.4673, 0.624]);
+  expect(width('Arial', 'را')).toBe(Math.round((width('Arial', 'ر')! + width('Arial', 'ا')!) * 1e4) / 1e4);
+});
 test('marks take no room, and letters are joined over them', () => expect(width('Arial', 'שָׁלוֹם')).toBe(width('Arial', 'שלום')));
 test('slanted ones that a font does not have are as wide as its upright ones', () => {
   expect(width('Arial', 'السلام', { italic: true })).toBe(width('Arial', 'السلام'));
   expect(width('Arial', 'السلام', { bold: true, italic: true })).toBe(width('Arial', 'السلام', { bold: true }));
 });
-test('a font without a script takes them from Arial or Times New Roman', () => {
+test('a font without a script takes them from Arial or Times New Roman, Thai from Tahoma', () => {
   expect(width('Garamond', 'שלום', {}, true)).toBe(width('Times New Roman', 'שלום'));
   expect(width('Verdana', 'שלום')).toBe(width('Arial', 'שלום'));
-  expect(width('Garamond', 'ภาษา')).toBeUndefined();
+  expect(width('Garamond', 'ภาษา', {}, true)).toBe(width('Tahoma', 'ภาษา'));
 });
 
 test('text in a font that stands in is as wide and as high as it would be', () => {
@@ -30,5 +35,8 @@ test('text in a font that stands in is as wide and as high as it would be', () =
   expect(fonts.width('שלום', arial)).toBeCloseTo(20.024);
   expect(fonts.width('A שלום V', arial)).toBeCloseTo(fonts.width('A ', arial) + 20.024 + fonts.width(' V', arial));
   expect(fonts.metrics(arial, 'שלום')).toEqual(fonts.metrics(arial));
+  const { ascent, descent } = fonts.metrics({ family: 'Tahoma', size: 10 });
+  expect(fonts.metrics(arial, 'ภาษา')).toMatchObject({ ascent, descent });
+  expect(fonts.metrics(arial, ' ')).toEqual(fonts.metrics(arial));
   expect(fonts.width('שלום', { family: 'Unheard Of', size: 10 })).toBeCloseTo(20); // not known: its own sign for what is missing
 });

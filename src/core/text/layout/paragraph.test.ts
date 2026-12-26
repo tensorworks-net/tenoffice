@@ -247,6 +247,12 @@ describe('found by comparing with LibreOffice', () => {
     expect(layoutParagraph(para('a', { compatibility: { lineHeight: 'cells' }, label }), { fonts, width: 100 }).lines[0]).toMatchObject({ height: 10 });
     expect(layoutParagraph(para('a', { label }), { fonts, width: 100 }).lines[0]).toMatchObject({ height: 40 });
   });
+  test('nor do several fonts in it make it higher, though they divide it differently', () => { // as in 214550.pptx
+    const shares = { ...fonts, metrics: (font: Parameters<typeof fonts.metrics>[0]) => ({ ...fonts.metrics(font), ascent: font.family === 'Low' ? 6 : 9, descent: font.family === 'Low' ? 4 : 1 }) };
+    const inlines = ['High', 'Low'].map((latin) => ({ text: 'a', style: { ...style, font: { latin } } })), high = (lineHeight: 'slides' | 'cells') =>
+      layoutParagraph({ ...para('', { compatibility: { lineHeight } }), inlines }, { fonts: shares, width: 100 }).height;
+    expect([high('slides'), high('cells')]).toEqual([12, 13]);
+  });
   test('superscript and subscript make no line of a slide higher', () => {
     const inlines = [{ text: 'a', style }, { text: '2', style: { ...style, shift: { raise: -2.5, scale: 0.7 } } }, { text: '3', style: { ...style, shift: { raise: 3, scale: 0.7 } } }];
     const [line] = layoutParagraph({ ...para('', { compatibility: { lineHeight: 'slides' } }), inlines }, { fonts, width: 100 }).lines;
@@ -286,8 +292,15 @@ describe('between scripts', () => {
 
 test('the space after a right-to-left word takes room at the end of a line that runs left to right, as in Word', () => {
   const text = 'ab \u05d0\u05d1\u05d2 \u05d0\u05d1\u05d2 \u05d0\u05d1\u05d2', fits = (width: number, more = {}) => layout(text, width, more).lines[0]!.fragments.map((one) => one.text).join('');
-  const lengths = [58, 56, 54].map((width) => [fits(width), fits(width, { compatibility: { breaks: 'unicode' } }), fits(width, { direction: 'rtl' })].map((one) => one.trim().length));
-  expect(lengths).toEqual([[10, 10, 10], [6, 10, 10], [6, 6, 6]]);
+  const lengths = [56, 54].map((width) => [fits(width), fits(width, { compatibility: { breaks: 'unicode' } }), fits(width, { rtl: true })].map((one) => one.trim().length));
+  expect(lengths).toEqual([[10, 10, 10], [6, 10, 10]]);
+});
+
+test('spaces in a run that is not marked as right to left stay with its English words, as in Word', () => {
+  const inlines = [{ text: 'ab ', style }, { text: '\u05d0\u05d1 ', style: { ...style, rtl: true } }, { text: '\u05d2', style: { ...style, rtl: true } }];
+  const shown = (wordBlanks: boolean) => layout(inlines, 100, { rtl: true, compatibility: { wordBlanks } }).lines[0]!.fragments.map(({ text, x }) => [text, x]);
+  expect(shown(false)).toEqual([['\u05d2', 65], ['\u05d0\u05d1 ', 70], [' ', 85], ['ab', 90]]);
+  expect(shown(true)).toEqual([['\u05d2', 65], ['\u05d0\u05d1 ', 70], ['ab ', 85]]);
 });
 
 test('small capitals are of the size the style says, and blanks among them too then', () => {

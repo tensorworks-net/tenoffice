@@ -87,10 +87,10 @@ function layNotes(context: Context, facts: PageFacts, { x, width }: Rect, top: n
 }
 
 // No more of the paragraph before than the one after it goes by, so that typing in one leaves the other as it is.
-function edgeOf({ after, paragraph }: Above): Above {
+function edgeOf({ after, gone, paragraph }: Above): Above {
   if (!paragraph) return { after };
   const { style, borders, shading, frame, automaticAfter, props } = paragraph,
     { contextualSpacing, list, indentStart, indentEnd, indentFirst } = props;
-  return { after, paragraph: { style, props: { contextualSpacing, list, indentStart, indentEnd, indentFirst },
+  return { after, ...(gone && { gone }), paragraph: { style, props: { contextualSpacing, list, indentStart, indentEnd, indentFirst },
     ...(borders && { borders }), ...(shading && { shading }), ...(frame && { frame }), ...(automaticAfter && { automaticAfter }) } };
 }

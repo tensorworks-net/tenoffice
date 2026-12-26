@@ -77,9 +77,11 @@ test('white is a color where something around has another', () => {
 
 test('Word: borders stand outside of the text, and what begins at the margin does so against its style', () => {
   const page = (body: string): Paragraph => first(`<html xmlns:w="urn:schemas-microsoft-com:office:word"><head><meta name=ProgId content=Word.Document><style>p.MsoListParagraph {mso-style-name:"List Paragraph"; margin-left:36.0pt}</style></head><body>${body}`);
-  const { props } = page("<div style='mso-element:para-border-div;border:solid windowtext 1.0pt;padding:1.0pt 4.0pt 1.0pt 4.0pt;margin-left:18.0pt'><p class=MsoNormal style='border:none;mso-border-alt:solid windowtext .5pt;padding:0cm'>a");
-  expect([props.indentStart, props.indentEnd, props.borderStart?.width]).toEqual([18, undefined, 0.5]);
+  const { props } = page("<div style='mso-element:para-border-div;border:solid windowtext 1.0pt;padding:1.0pt 4.0pt 1.0pt 4.0pt;margin-left:18.0pt'><p class=MsoNormal style='border:none;mso-border-alt:solid windowtext .5pt;padding:0cm;mso-padding-alt:1.0pt 4.0pt 1.0pt 4.0pt'>a");
+  expect([props.indentStart, props.indentEnd, props.borderStart]).toEqual([18, undefined, { style: 'single', width: 0.5, space: 4 }]);
   expect(page("<p class=MsoListParagraph style='margin-left:0cm'>a").props).toEqual({ style: 'ListParagraph', indentStart: 0 });
+  const columns = (before: string): unknown => tableIn(read(`${before}<table><tr><td width=100 style='width:75.0pt;padding:0cm 5.4pt 0cm 5.4pt'>a<td style='width:50.0pt;padding:0cm'>b</table>`)).columns;
+  expect([columns('<html xmlns:w="urn:schemas-microsoft-com:office:word"><meta name=ProgId content=Word.Document>'), columns('')]).toEqual([[75, 50], [85.8, 50]]);
 });
 
 test('misnested elements and hidden ones', () => {
@@ -234,6 +236,14 @@ test('Word: styles, tabs and spaces', () => {
   expect(document.styles['MyOwn']).toMatchObject({ name: 'My Own', character: { size: 14, color: { rgb: 'FF0000' } } });
   expect(resolveRun(document, {}, resolveParagraph(document, {})).props).toMatchObject({ size: 11, font: { latin: 'Calibri' } });
   expect(three!.content).toEqual([]);
+});
+
+test('Word: what its styles say goes for paragraphs without space between, and lines are kept together', () => {
+  const document = read(`<html xmlns:w="urn:schemas-microsoft-com:office:word"><head><meta name=ProgId content=Word.Document><style>p.MsoListParagraph {mso-style-name:"List Paragraph"; margin-bottom:8.0pt; mso-add-space:auto}
+    p.MsoListParagraphCxSpFirst {mso-style-name:"List Paragraph"; mso-style-type:export-only; margin-bottom:0cm; mso-add-space:auto}</style></head><body><p class=MsoListParagraphCxSpFirst style='mso-add-space:auto;mso-pagination:widow-orphan lines-together'><span lang=PL>a</span><span lang=EN-GB>b`);
+  const { props, content } = paragraphs(document.body)[0]!;
+  expect([props, document.styles.ListParagraph?.paragraph]).toEqual([{ style: 'ListParagraph', keepLines: true }, { spaceAfter: 8, contextualSpacing: true }]);
+  expect(content.map(({ props }) => props.language)).toEqual(['pl-PL', 'en-GB']);
 });
 
 test('Word: lists, whose signs are text for others', () => {

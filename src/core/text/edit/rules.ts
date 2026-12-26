@@ -7,7 +7,7 @@ import { isParagraph, type Paragraph } from '../text.ts';
 import type { TextContext } from './context.ts';
 import { formatText, formattingOf } from './format.ts';
 import { lettersOf } from './letters.ts';
-import { paragraphsIn } from './pieces.ts';
+import { edited, paragraphsIn } from './pieces.ts';
 import { isCaret, mapSelection, select, textOf, type TextEdit, type TextRange, type TextSelection } from './selection.ts';
 import { typeText } from './type.ts';
 
@@ -136,12 +136,22 @@ export const LETTER_RULES: readonly LetterRule[] = [
 ];
 
 // Sentences begin with a capital, words have but one, and English says I. For those who want it, after the others:
-// `[...LETTER_RULES, ...CAPITALS, replacing({ teh: 'the' })]`.
+// `[...LETTER_RULES, ...CAPITALS, ...EMPHASIS, replacing({ teh: 'the' })]`.
 export const CAPITALS: readonly LetterRule[] = [
   { name: 'sentences', typed: /[\s.,;:!?]/, match: /(^|(?:[^\s.\p{N}]{2,20}[.!?]|[^\s.][!?])["'\u201d\u2019)\u00bb]{0,9}(?=\s))\s*["'\u201c\u2018(\u00ab]?(\p{Ll})[\p{Ll}\p{M}'\u2019]*[\s,;:!?]$/u, apply: capital },
   { name: 'two capitals', typed: /[\s.,;:!?]/, match: /(?<![\p{L}\p{N}])\p{Lu}(\p{Lu})(?!s[^\p{Ll}])\p{Ll}+[\s.,;:!?]$/u, apply: (typed) => exchange(typed, 1, 1, typed.match[1]!.toLowerCase()) },
   { name: 'I', typed: /[\s'\u2019]/, match: /(?<=^|[\s"\u201c\u2018(])i[\s'\u2019]$/, apply: (typed) => (/^en\b/i.test(languageOf(typed)) ? exchange(typed, 0, 1, 'I') : undefined) },
 ];
+
+// *bold* and _italic_ as they are written where there is only plain text. For those who want it, as in Word.
+export const EMPHASIS: readonly LetterRule[] = [{
+  name: 'emphasis', typed: /[*_]/, match: /(?<![\p{L}\p{N}*_])([*_])(?=[^\s*_])[^*_]*(?<=\S)\1$/u,
+  apply({ document, selection, range: { path, from, to }, match: [, sign], hands }) {
+    const change = sign === '*' ? { bold: true } : { italic: true }, plain = sign === '*' ? { bold: null, boldComplex: null } : { italic: null, italicComplex: null };
+    const { ops } = hands.formatText(document, select(path, from + 1, to - 1), change);
+    return { ops: [...ops, ...edited(path, [{ at: from, delete: 1 }, { at: to - 1, delete: 1 }])], selection: { ...select(path, to - 2), pending: { ...selection.pending, ...plain } } };
+  },
+}];
 
 // Words to be put in place of others. Written with a capital they come with one.
 export const replacing = (words: Readonly<Record<string, string>>): LetterRule => ({

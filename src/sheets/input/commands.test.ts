@@ -1,7 +1,11 @@
 import { expect, test, vi } from 'vitest';
 import { select } from '../edit/selection.ts';
 import { insertLines } from '../edit/structure.ts';
-import type { SheetDrawing } from '../model.ts';
+import type { DrawingSelection } from '../../core/drawing/edit/places.ts';
+import { frameOfDrawing } from '../layout/anchors.ts';
+import { geometryOf } from '../layout/geometry.ts';
+import { COLUMN, environment } from '../layout/testing.ts';
+import type { SheetDrawing, Workbook } from '../model.ts';
 import type { WorkbookSelection } from './selection.ts';
 import { sit } from './testing.ts';
 
@@ -167,4 +171,39 @@ test('a drawing is copied, also where text was copied elsewhere since', async ()
   expect(chosen()).toEqual(drawn(2));
   await paste({ 'text/plain': 'x', 'text/html': '<b>x</b>' });
   expect(drawings()).toHaveLength(3);
+});
+
+const placeOf = ({ document, selection }: { readonly document: Workbook; readonly selection: WorkbookSelection | undefined }) => {
+  const { path } = (selection as DrawingSelection).drawings[0]!, [, sheet, , item] = path as [string, number, string, number], { sheets } = document;
+  const { x, y } = frameOfDrawing(sheets[sheet]!.drawings![item]!, geometryOf(document, sheets[sheet]!, environment.fonts));
+  return [Math.round(x), Math.round(y)];
+};
+
+test('a copy lies beside the drawing it is of, one more beside that, and where a cell is selected there', async () => {
+  const { press, copy, paste, editor } = await sitWithDrawings();
+  press({ does: 'drawings' });
+  const clipboard = copy();
+  await paste(clipboard);
+  expect(placeOf(editor)).toEqual([112, 62]);
+  await paste(clipboard);
+  expect(placeOf(editor)).toEqual([124, 74]);
+  editor.selection = select(0, 'B3');
+  await paste(clipboard);
+  expect(placeOf(editor)).toEqual([Math.round(COLUMN), 26]);
+});
+
+test('drawings of another document come with their files, and to another workbook without what they did in theirs', async () => {
+  const one = await sitWithDrawings(), other = await sitWithDrawings(), { editor } = one;
+  editor.apply([
+    { path: ['media', 'a.png'], set: { type: 'image/png', data: new Uint8Array([1]) } }, { path: ['sheets', 0, 'drawings', 0, 'macro'], set: 'Refresh' },
+    { path: ['sheets', 0, 'drawings', 0, 'drawing', 'fill'], set: { type: 'image', media: 'a.png' } },
+  ]);
+  one.press({ does: 'drawings' });
+  const clipboard = one.copy();
+  await one.paste(clipboard);
+  expect(editor.document.sheets[0]!.drawings![2]).toMatchObject({ macro: 'Refresh' });
+  await other.paste(clipboard);
+  const { media, sheets } = other.editor.document, made = sheets[0]!.drawings![2]!, { fill } = made.drawing as { readonly fill?: { readonly media?: string } };
+  expect([made.macro, media[fill?.media ?? '']?.type]).toEqual([undefined, 'image/png']);
+  expect(other.chosen()).toEqual(drawn(2));
 });

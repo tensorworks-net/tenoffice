@@ -46,10 +46,14 @@ export interface Piece {
   readonly join: number;                  // kerning with the piece before, if that is on the same line
   // room to the piece before, if that is on the same line: between scripts. Punctuation may be closer: less than 0
   readonly gap: number;
-  readonly space: boolean;                // only spaces: hangs at the end of a line
+  readonly space: boolean;                // only spaces: hangs at the end of a line,
+  readonly stays?: true;                  // for which it has to have room all the same
   readonly breakBefore: boolean;          // a line may end before it,
   readonly breakLate: boolean;            // or only if it can end nowhere else
 }
+
+// Whether a piece hangs out of a line that ends with it.
+export const hangs = ({ space, stays, item }: Piece): boolean => space && !(stays && item.style.rtl);
 
 export interface Analysis {
   readonly text: string;                  // as in the document, U+FFFC for every object
@@ -178,8 +182,16 @@ class Analyzer {
       return 'width' in inline ? bidiClassOf(0xfffc) : 'tab' in inline ? bidiClassOf(TAB) : BOUNDARY_NEUTRAL;
     }
     if (inline.hidden) return BOUNDARY_NEUTRAL;
-    return inline.style.rtl ? classInRightToLeft(this.text, index) : bidiClassOf(code);
+    if (inline.style.rtl) return classInRightToLeft(this.text, index);
+    return code === SPACE && this.paragraph.rtl && this.paragraph.compatibility?.wordBlanks && this.isAfterLatin(index) ? L : bidiClassOf(code);
   };
+
+  // Whether what stands before the spaces at a place, in the same run, runs left to right (word-stops-rtl-ends).
+  private isAfterLatin(index: number): boolean {
+    let before = index - 1;
+    while (before >= 0 && this.text.charCodeAt(before) === SPACE) before--;
+    return before >= 0 && this.inlineAt[before] === this.inlineAt[index] && bidiClassOf(this.text.charCodeAt(before)) === L;
+  }
 
   private readonly breakClassOf = (code: number, index: number): number => {
     const inline = this.inlineAt[index]!;
@@ -236,7 +248,7 @@ class Analyzer {
         start = i + 1;
         continue;
       }
-      let now = forced ?? (style.font.symbol && isSign(code) ? 'symbol' : fontRole(code, style.font.hint)), nowSmall = smallCaps && (shown[i] !== text[i] || (small && code === SPACE && style.smallCapitals !== undefined));
+      let now = forced ?? (style.font.symbol && isSign(code) ? 'symbol' : fontRole(code, style.font.hint)), nowSmall: boolean = smallCaps && (shown[i] !== text[i] || (small && code === SPACE && style.smallCapitals !== undefined));
       if (i > start && code >= 0x300) {                       // a mark stays with the letter it belongs to
         const type = lineBreakClassOf(code);
         if (type === MARK || type === JOINER || text[i - 1] === '\u200d') {
@@ -345,6 +357,12 @@ class Analyzer {
     }
   }
 
+  // In a paragraph that runs left to right, Word wants room for the spaces after a right-to-left word at the end of a line,
+  // and leaves those of a run marked so where they are (word-stops-rtl-ends in tools/reference/word.ts).
+  private staysAtEnd({ level }: Item): boolean {
+    return level % 2 === 1 && !this.paragraph.rtl && this.paragraph.compatibility?.breaks !== 'unicode';
+  }
+
   private cut(breaks: Uint8Array): Piece[] {
     const pieces: Piece[] = [];
     let last: Item | undefined;
@@ -353,7 +371,7 @@ class Analyzer {
       let start = item.start, space = false;
       const add = (end: number): void => {
         const join = start > item.start && !item.upright ? this.kern(item, start, pairs) : 0;
-        pieces.push({ item, start, end, space, join, gap: this.gapBefore(item, start, last), width: this.measure(item, start, end),
+        pieces.push({ item, start, end, space, ...(space && this.staysAtEnd(item) && { stays: true }), join, gap: this.gapBefore(item, start, last), width: this.measure(item, start, end),
           breakBefore: start > 0 && (!Number.isInteger(start) || (breaks[start] !== 0 && breaks[start] !== LATE_BREAK)),
           breakLate: breaks[start] === LATE_BREAK });
         start = end;

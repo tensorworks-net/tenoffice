@@ -45,6 +45,15 @@ test('dragging by words goes both ways and keeps the word that it began with', (
   expect(letters(pointTo(layout, { page: 0, x: 12, y: 14 }, 2, begun)!)).toEqual([8, 0]);
 });
 
+test('dragging over all letters of a paragraph takes its end too, unless it is the last before something else', () => {
+  const lines = lay(wordDocument(['one', 'two', '', 'four'].map((text) => paragraph(text)))), from = (offset: number, line: number, x: number) => {
+    const { anchor, focus } = pointTo(lines, { page: 0, x, y: 14 + 10 * line }, 1, at(offset))!;
+    return [anchor.offset, focus.offset];
+  };
+  expect([from(4, 1, 100), from(0, 1, 100), from(5, 1, 100)]).toEqual([[4, 8], [0, 8], [5, 7]]);
+  expect([from(7, 1, 0), from(7, 1, 16), from(9, 3, 100)]).toEqual([[8, 4], [7, 5], [9, 13]]);
+});
+
 test('from one cell to another cells are selected, and their texts are marked', () => {
   const cell = (row: number, column: number) => ['body', 40, 'rows', row, 'cells', column, 'content'], selection = { anchor: { path: cell(0, 0), offset: 0 }, focus: { path: cell(1, 1), offset: 1 } };
   expect(selectedRects(layout, selection).flatMap(({ rects }) => rects)).toHaveLength(4);

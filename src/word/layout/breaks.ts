@@ -41,9 +41,10 @@ export function firstLine(layout: ParagraphLayout, offset: number): number {
   return index < 0 ? layout.lines.length - 1 : index;
 }
 
-// After a page break at the end of a paragraph there is only its mark, which stays on the page.
+// After a page break at the end of a paragraph there is only its mark, which stays on the page. After a column break it
+// is a line of its own in the next column (word-balance.docx W1).
 export function restIsEmpty({ lines }: ParagraphLayout, count: number, takesMark: boolean): boolean {
-  return !takesMark && count === lines.length - 1 && onlyMark(lines[count]!);
+  return !takesMark && count === lines.length - 1 && lines[count - 1]?.ends !== 'column' && onlyMark(lines[count]!);
 }
 
 // With a hyphen that is not in the text.

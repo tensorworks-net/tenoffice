@@ -54,7 +54,7 @@ describe('text', () => {
     me.doubleClick(letter(me, [0], 5));
     expect(me.selected).toBe('0: 4-8');
     me.type('x');
-    expect(me.text(0)).toBe('one xthree');
+    expect(me.text(0)).toBe('one x three');
   });
 
   test('selected text is dragged elsewhere, with Ctrl a copy of it, and a click in it only places the caret', () => {

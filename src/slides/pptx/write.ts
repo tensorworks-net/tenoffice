@@ -57,7 +57,8 @@ export function write(presentation: Presentation, { type, macros, onWarning, dia
   const layoutParts = new Map([...masterParts.keys()].flatMap((id) => entryOf(masters, id)!.layouts).filter((id) => entryOf(layouts, id)).map((id, i) => [id, `/ppt/slideLayouts/slideLayout${i + 1}.xml`]));
   const slideNumbers = numbers(slideParts.keys(), 256, 2 ** 31), masterNumbers = numbers([...masterParts.keys(), ...layoutParts.keys()], 2 ** 31, 2 ** 32);
 
-  const kept = Object.fromEntries(Object.entries(presentation.kept?.parts ?? {}).filter(([, part]) => macros || part.type !== MACROS));
+  // Of what was kept of a file of another format only macros can be in this one.
+  const isOurs = presentation.kept?.format === 'pptx', kept = Object.fromEntries(Object.entries(presentation.kept?.parts ?? {}).filter(([, { type }]) => (type === MACROS ? macros : isOurs)));
   const place = (part: string): string | undefined => (Object.hasOwn(kept, part) || part === PRESENTATION_PART ? part : undefined);
   const part = (anchor: string): string | undefined => slideParts.get(anchor);
   const context: WriteContext = { package: file, source: PRESENTATION_PART, charts, ...(presentation.fonts && { fonts: presentation.fonts }), media: new MediaWriter(file, presentation.media, '/ppt', part), place, part };

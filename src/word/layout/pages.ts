@@ -188,11 +188,11 @@ class PageFiller {
 
   // After a break the space above the text on the next page is less by the space below the text before the break, and
   // there is none between paragraphs that want none between them.
-  #taken({ after, paragraph }: Above, next: number): Pick<PageStart, 'spaceTaken'> | undefined {
+  #taken({ after, gone = 0, paragraph }: Above, next: number): Pick<PageStart, 'spaceTaken'> | undefined {
     const format = next < this.#context.document.body.blocks.length ? this.#context.source.body.format(next) : undefined;
     if (format?.kind !== 'paragraph' || !format.before || !this.#context.countsAcrossBreaks) return undefined;
     const alike = paragraph?.style === format.style, taken = alike && format.props.contextualSpacing ? format.before : alike
-      && paragraph.props.contextualSpacing ? 0 : after;
+      && paragraph.props.contextualSpacing ? 0 : after + gone;
     return taken ? { spaceTaken: Math.min(taken, format.before) } : undefined;
   }
 
@@ -274,7 +274,7 @@ class PageFiller {
   #settle(section: Section, boxes: readonly ColumnBox[], { flows, areas, tables, next }: Columns,
     goesOn: boolean): { column: number; y: number } {
     const beneath = (section.props.footnotes ?? this.#context.document.settings.footnotes)?.position === 'beneathText';
-    const bottom = this.#bottom, height = heightOf({ flows });
+    const bottom = this.#bottom, height = this.#context.spacesColumns ? heightOf({ flows }) : reachOf(flows);
     this.#bands.push({ section, columns: flows.map((flowed) => flowed.fragment), x: boxes[0]!.x, y: this.#y,
       width: boxes.at(-1)!.x + boxes.at(-1)!.width - boxes[0]!.x, height });
     const rests: NoteRest[] = [];
@@ -341,6 +341,9 @@ class PageFiller {
 }
 
 const heightOf = ({ flows }: Pick<Columns, 'flows'>): number => Math.max(...flows.map(({ fragment }) => fragment.height));
+// With the space below the last paragraph of any column, also where the text goes on in the next (word-balance.docx W2b).
+const reachOf = (flows: Columns['flows']): number => Math.max(...flows.map(({ fragment, next, above }) =>
+  fragment.height + (next && next.offset === undefined && next.row === undefined ? above.after : 0)));
 const moved = (band: Band, by: number): Band =>
   ({ ...band, y: band.y + by, columns: band.columns.map((column) => ({ ...column, y: column.y + by })) });
 

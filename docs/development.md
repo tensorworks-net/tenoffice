@@ -20,6 +20,8 @@ Node, Vitest and Bun run the TypeScript sources as they are, so there is no buil
   template string, a document from the model's helpers. A test says one thing about behavior in its name.
 - **Corpus** (`test/*.corpus.ts`, `./dev node test/<name>.corpus.ts`): run over thousands of real files in `~/tenoffice/corpus`
   on the server, see `tools/corpus/README.md`. They count and compare, and keep their last result to show what got worse.
+  All 47,579 are on server1. server2 has those up to 500 KB, which are 94 % of them, and its queue is shorter:
+  `./dev small node test/<name>.corpus.ts --every 20`. For the largest files, or for all of them, use server1.
 - **Reference renderings**: LibreOffice's rendering of the corpus is in `~/tenoffice/reference`, see
   `tools/reference/README.md`. `tools/compare` renders with tenoffice and measures the difference:
   `./dev node tools/compare/run.ts word` takes the same varied 100 documents each time (`--sample 300`, `--format docx`,

@@ -100,7 +100,7 @@ test('in a grid that characters snap to those of East Asia have a unit each, and
   expect(piecesOf('\u4e2d'.repeat(10), section)).toEqual([`1.25 ${'\u4e2d'.repeat(8)} +2.5`, `1.25 ${'\u4e2d'.repeat(2)} +2.5`]);
   // letters with room between them take as many as they need, other text that goes on in the next line has no middle
   expect(piecesOf('\u4e2d\u6587', section, { spacing: 3 })).toEqual(['6 \u4e2d\u6587 +15']);
-  expect(piecesOf('\u4e2dabcd efghij klmno', section)).toEqual(['1.25 \u4e2d +2.5', '12.5 abcd efghij +0', '6.25 klmno +0']);
+  expect(piecesOf('\u4e2dabcd efghij klmnopqr', section)).toEqual(['1.25 \u4e2d +2.5', '12.5 abcd efghij +0', '5 klmnopqr +0']);
 });
 
 test('sections side by side with columns of their own, one of them starting in the next column', () => {
@@ -148,9 +148,9 @@ test('columns below other text begin at one height, below the space after it', (
   const texts = (first: object) => bodiesOf(lay(wordDocument([
     paragraph('a', { spaceAfter: 12, section: SECTION }), paragraph(`b${COLUMN_BREAK}`, first), paragraph('c'),
   ], { section: { start: 'continuous', columns: { count: 2, gap: 10 } } })));
-  expect(texts({})).toEqual([['10,10 a', '10,32 b', '65,32 c']]);
-  expect(texts({ spaceBefore: 5 })).toEqual([['10,10 a', '10,32 b', '65,32 c']]);
-  expect(texts({ spaceBefore: 20 })).toEqual([['10,10 a', '10,40 b', '65,32 c']]);
+  expect(texts({})).toEqual([['10,10 a', '10,32 b', '65,32', '65,42 c']]); // the mark after the break is a line of its own
+  expect(texts({ spaceBefore: 5 })).toEqual([['10,10 a', '10,32 b', '65,32', '65,42 c']]);
+  expect(texts({ spaceBefore: 20 })).toEqual([['10,10 a', '10,40 b', '65,32', '65,42 c']]);
 });
 
 // LibreOffice 26.8 does the same with a section of two columns.
@@ -168,6 +168,22 @@ test('the mark of a section break after a page break has no page of its own', ()
     paragraph('b', { spaceBefore: 30 })], { section: { ...(start && { start }) } })));
   expect(texts()).toEqual([['10,10 a', '10,20'], ['10,20 b']]);
   expect(texts('continuous')).toEqual(texts());
+});
+
+// word-balance2.docx S7, word-contextual.docx X1 and word-stops-text.docx PB2b, by Word's own PDFs.
+test('the mark of a section break takes no room: the spaces above and below it are both there, but its own', () => {
+  const texts = (own: object, next: object = {}) => bodiesOf(lay(wordDocument([paragraph('a', { spaceAfter: 6 }),
+    paragraph('', { section: SECTION, ...own }), paragraph('b', next)], { section: { start: 'continuous' } })))[0];
+  expect(texts({}, { spaceBefore: 12 })).toEqual(['10,10 a', '10,26', '10,38 b']);
+  expect(texts({ spaceBefore: 30, spaceAfter: 5 }, { spaceBefore: 12 })).toEqual(['10,10 a', '10,26', '10,33 b']);
+  expect(bodiesOf(lay(wordDocument([paragraph('a', { section: SECTION }), paragraph('', { section: { ...SECTION, start: 'continuous' } }),
+    paragraph('b')], { section: { start: 'continuous' } })))[0]).toEqual(['10,10 a', '10,20', '10,30 b']);
+});
+
+test('the section below columns begins below the space after the last paragraph in any of them', () => {
+  const columns: SectionProps = { ...SECTION, start: 'continuous', columns: { count: 2, gap: 10 } };
+  expect(bodiesOf(lay(wordDocument([paragraph('a', { spaceAfter: 7 }), paragraph('b', { section: columns }), paragraph('c')],
+    { section: { start: 'continuous' } })))[0]).toEqual(['10,10 a', '65,10 b', '10,27 c']);
 });
 
 test('the mark of a section break after a table that fills the page takes no page of its own', () => {

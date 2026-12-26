@@ -1,28 +1,30 @@
 <script lang="ts">
   // A Word document to read and to write in. Only the pages in sight are drawn, and those after them are laid out in the
-  // pauses.
+  // pauses. In a window as narrow as a phone it has no pages, but lines as long as there is room for.
   import { untrack } from 'svelte';
   import type { WebFonts } from '@tensorworks-net/tenoffice/core/fonts/web';
   import { PIXELS_PER_POINT, stackPages } from '@tensorworks-net/tenoffice/core/paint';
+  import type { Editing } from '@tensorworks-net/tenoffice/core/edit';
   import type { WordDocument } from '@tensorworks-net/tenoffice/word';
-  import { editDocument, select } from '@tensorworks-net/tenoffice/word/edit';
+  import { select } from '@tensorworks-net/tenoffice/word/edit';
   import { isDrawn, placeOf, selectedRects, wordInput, type WordSelection } from '@tensorworks-net/tenoffice/word/input';
-  import { layoutDocument, loadPainters, needsPainters, paintPage, type LaidPage, type WordLayout, type WordLayoutOptions } from '@tensorworks-net/tenoffice/word/layout';
+  import { layoutDocument, loadPainters, needsPainters, paintPage, type LaidPage, type Painters, type WordLayout, type WordLayoutOptions } from '@tensorworks-net/tenoffice/word/layout';
   import Page from './Page.svelte';
 
-  interface Props { document: WordDocument; web: WebFonts; painters: Omit<WordLayoutOptions, 'fonts'>; scale?: number }
-  const { document, web, painters: first, scale = PIXELS_PER_POINT }: Props = $props();
+  interface Props { editor: Editing<WordDocument, WordSelection>; web: WebFonts; painters: Painters; scale?: number }
+  const { editor, web, painters: first, scale = PIXELS_PER_POINT }: Props = $props();
+  const NARROW = 600, MARGIN = 12;
 
-  const editor = untrack(() => editDocument<WordSelection>(document));
-  editor.selection = select(['body'], 0);
-  let painters = untrack(() => first), used = untrack(() => ({ fonts: web.fonts, hyphenate: web.hyphenate, painters }));
+  untrack(() => { editor.selection ??= select(['body'], 0); });
+  let used = $state.raw<WordLayoutOptions>(untrack(() => ({ fonts: web.fonts, hyphenate: web.hyphenate, ...first })));
 
   // A layout grows in place, so what it is made of is kept beside it.
-  let layout = $state.raw(untrack(() => layoutDocument(document, { ...used, ...painters })));
-  let pages = $state.raw(untrack(() => layout.expected)), selection = $state.raw<WordSelection>(editor.selection);
-  let scrolled = $state(0), height = $state(0), all: HTMLElement;
+  let layout = $state.raw(untrack(() => layoutDocument(editor.document, used)));
+  let pages = $state.raw(untrack(() => layout.expected)), selection = $state.raw(untrack(() => editor.selection!));
+  let scrolled = $state(0), width = $state(0), height = $state(0), all: HTMLElement;
 
-  const stack = $derived(stackPages(pages, { scale }));
+  const pageless = $derived(width && width < NARROW ? { width: width / scale, margin: MARGIN } : undefined);
+  const stack = $derived(stackPages(pages, { scale, gap: used.pageless ? 0 : 16 }));
   const seen = $derived(stack.seen(scrolled, scrolled + height).flatMap((i) => layout.pageAt(i) ?? []));
   const marks = $derived(selectedRects(layout, selection, seen));
   const at = $derived.by(() => {
@@ -62,12 +64,13 @@
   });
   // The fonts for what has been laid out come after it, and so does what paints a chart that was pasted. With them it is laid
   // out again, and is shown when that is as far as this.
-  async function load(): Promise<void> {
-    if (needsPainters(editor.document, painters)) painters = await loadPainters(editor.document);
+  async function load(pageless: WordLayoutOptions['pageless']): Promise<void> {
+    const painters = needsPainters(editor.document, used) ? await loadPainters(editor.document) : {};
     await web.load();
-    if (web.fonts === used.fonts && web.hyphenate === used.hyphenate && painters === used.painters) return;
-    used = { fonts: web.fonts, hyphenate: web.hyphenate, painters };
-    const next = layout.withOptions({ ...used, ...painters }), stop = next.finishLater(() => {
+    const options = { ...used, ...painters, fonts: web.fonts, hyphenate: web.hyphenate, pageless };
+    if (Object.entries(options).every(([name, value]) => used[name as keyof typeof used] === value)) return;
+    used = options;
+    const next = layout.withOptions(options), stop = next.finishLater(() => {
       if (!next.complete && next.pages.length <= (seen.at(-1)?.index ?? 0)) return;
       stop();
       show(next.update(editor.document));
@@ -75,12 +78,12 @@
   }
   $effect(() => {
     void [pages, seen]; // painting asks for fonts as well
-    void load();
+    void load(pageless);
   });
   $effect(() => { if (at) input.place(at.x, at.y, at.height); });
 </script>
 
-<div class="window" bind:clientHeight={height} onscroll={({ currentTarget }) => { scrolled = currentTarget.scrollTop; }}>
+<div class="window" bind:clientWidth={width} bind:clientHeight={height} onscroll={({ currentTarget }) => { scrolled = currentTarget.scrollTop; }}>
   <div class="all" bind:this={all} style:width="{stack.width}px" style:height="{stack.height}px" {@attach input.listen}>
     {#each seen as page (page.index)}
       <div class="place" style:left="{stack.places[page.index]!.x}px" style:top="{stack.places[page.index]!.y}px">

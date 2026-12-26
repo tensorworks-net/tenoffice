@@ -5,7 +5,7 @@ import { entryOf } from '../core/entries.ts';
 import { append } from '../core/lists.ts';
 import { markersIn, settle, Splices, textOf as textAt, textsIn } from '../core/text/edit/index.ts';
 import { LINE_BREAK, textLength, type RichText } from '../core/text/text.ts';
-import { promptOf } from './content.ts';
+import { promptOf } from './defaults.ts';
 import { builtInStyle } from './edit/context.ts';
 import { fillControl, fillField, placeOf, tickControl, type ControlPlace, type Filling } from './edit/controls.ts';
 import { wholeOps } from './edit/whole.ts';

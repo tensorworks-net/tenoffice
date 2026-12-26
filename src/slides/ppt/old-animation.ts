@@ -4,6 +4,7 @@ import type { Drawing } from '../../core/drawing/model.ts';
 import { findRecord, records } from '../../core/ole/records.ts';
 import { isParagraph } from '../../core/text/text.ts';
 import type { Build, TimeNode, TimeTarget, Timing } from '../model.ts';
+import type { Client } from './client.ts';
 import { T } from './names.ts';
 import type { Objects, Sound } from './objects.ts';
 import type { PageShapes } from './shapes.ts';
@@ -27,9 +28,11 @@ interface Old {
 
 const NONE = 0, BY_LEVEL = 2, DEEPEST = 6, SHORTEST = 24; // the oldest records end before `pieces`
 
+export const readOldRecord = (client: Client | undefined): Uint8Array | undefined => client?.animation && findRecord(records(client.animation), T.AnimationInfoAtom)?.data;
+
 export function readOldAnimations(page: PageShapes, objects: Objects): Timing | undefined {
   const found = page.shapes.flatMap((shape): Old[] => {
-    const record = page.clients.get(shape.id)?.animation, parts = record ? records(record) : [], data = findRecord(parts, T.AnimationInfoAtom)?.data;
+    const data = readOldRecord(page.clients.get(shape.id));
     if (!data || data.length < SHORTEST || data[20] === NONE || data[20]! > 10) return [];
     const view = new DataView(data.buffer, data.byteOffset), flags = view.getUint16(4, true);
     return [{
@@ -226,3 +229,19 @@ const EFFECTS: Readonly<Record<number, (direction: number) => Effect>> = {
   26: (direction) => { const spokes = [1, 2, 3, 4, 8].includes(direction) ? direction : 1; return { id: 21, subtype: spokes, length: 2, parts: [show(`wheel(${spokes})`)] }; },
   27: plain(6, 'circle(out)', 32),
 };
+
+// The other way: the old numbers of what later versions have, as PowerPoint writes them. What moves shapes comes before
+// what moves slides and looks the same; for fading, which only slides had, there is none.
+const UP_TO = (count: number): number[] => Array.from({ length: count }, (_, i) => i);
+const KNOWN: readonly (readonly [effect: number, directions: readonly number[]])[] = [
+  [0, [0]], [12, UP_TO(16 + GROWING.length)], [10, UP_TO(4)], [2, UP_TO(2)], [3, UP_TO(2)], [5, [0]], [8, UP_TO(2)], [9, [4, 5, 6, 7]], [11, UP_TO(2)], [13, UP_TO(4)], [14, [0]],
+  [1, [0]], [17, [0]], [18, [0]], [19, [0]], [26, [1, 2, 3, 4, 8]], [27, [0]],
+];
+const nameOf = (id: number, subtype = 0): string => `${id}.${subtype}`;
+const OLD_NUMBERS: ReadonlyMap<string, readonly [effect: number, direction: number]> = new Map(KNOWN.flatMap(([effect, directions]) => directions.map((direction) => {
+  const { id, subtype } = EFFECTS[effect]!(direction);
+  return [nameOf(id, subtype), [effect, direction]] as const;
+})));
+
+// Without a number of its own an effect becomes one of just being there.
+export const oldNumberOf = ({ id, subtype }: NonNullable<TimeNode['preset']>): readonly [effect: number, direction: number] => OLD_NUMBERS.get(nameOf(id, subtype)) ?? [0, 0];

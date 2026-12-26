@@ -35,6 +35,13 @@ test('a word that was selected with the space behind it leaves that', () => {
   expect(keyed(text, select([], 7, 8), ['', 'x|']).said).toBe('one twox|three');
 });
 
+test('a whole paragraph that was selected with its end leaves that', () => {
+  const text = { blocks: ['one', 'two', '', 'three'].map((said) => paragraph(said)) };
+  expect(keyed(text, select([], 4, 8), ['', 'x|']).said).toBe('one\nx|\n\nthree');
+  expect(keyed(text, select([], 0, 8), ['', 'x|']).said).toBe('x|\n\nthree');
+  expect(keyed(text, select([], 5, 8), ['', 'x|']).said).toBe('one\ntx|\nthree');
+});
+
 test('an accent and the letter it is for', () => {
   expect(keyed(words, caret([], 12), ['', '\u00b4|'], ['\u00b4', '\u00e9|']).said).toBe('one helo\ntwo\u00e9|');
 });

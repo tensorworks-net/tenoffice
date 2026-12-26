@@ -45,7 +45,7 @@ function nameOfClass(names: string | undefined): string | undefined {
   if (!name) return undefined;
   const numbered = /^Mso(Heading|Toc|Index)(\d)$/.exec(name);
   if (numbered) return `${numbered[1]!.toLowerCase()} ${numbered[2]}`;
-  return entryOf(CLASSES, name) ?? name.replace(/CxSp(?:First|Middle|Last)$/, '').slice(3).replace(/(?<=[a-z])(?=[A-Z\d])/g, ' ');
+  return entryOf(CLASSES, name) ?? name.slice(3).replace(/(?<=[a-z])(?=[A-Z\d])/g, ' ');
 }
 
 export class NamedStyles {

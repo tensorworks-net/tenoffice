@@ -8,9 +8,9 @@ import { Editor } from '../../core/edit/editor.ts';
 import { caret, isCaret, select, settle, textOf, textsIn, type TextSelection } from '../../core/text/edit/index.ts';
 import { textLength } from '../../core/text/text.ts';
 import type { WordDocument } from '../model.ts';
-import { repair, validate } from './check.ts';
+import { repair } from './check.ts';
 import { fits } from './fits.ts';
-import { COMMANDS, LEFT, misrecorded, STARTS } from './fuzzing.ts';
+import { COMMANDS, everything, isThere, LEFT, problems, STARTS, told, wrongWith } from './fuzzing.ts';
 import { acceptRevisions, rejectRevisions, revisionsAt, revisionsIn } from './revisions.ts';
 import { shown } from './testing.ts';
 import { tracked } from './track.ts';
@@ -26,12 +26,6 @@ const start = (document: WordDocument, client?: number): Editing => {
   editor.selection = HOME;
   return editor;
 };
-const problems = (document: WordDocument): string[] => validate(document).map(({ message, path }) => `${message} at ${path.join('/')}`);
-const isThere = (document: WordDocument, { anchor, focus }: TextSelection): boolean => [anchor, focus].every(({ path, offset }) => {
-  const text = [...textsIn(document)].find((one) => samePath(one.path, path))?.text;
-  return text !== undefined && offset >= 0 && offset <= textLength(text);
-});
-const told = ({ anchor, focus }: TextSelection): string => `${anchor.path.join('/')}:${anchor.offset} to ${focus.path.join('/')}:${focus.offset}`;
 
 function step(editor: Editing, roll: Dice, seed: number, at: number): { readonly name: string; readonly label: string; readonly edit: ReturnType<(typeof COMMANDS)[string]> } {
   // A selection in something that others have deleted is gone.
@@ -90,24 +84,10 @@ test(`${RUNS * 10} commands on what several people have left`, () => {
   }
 }, TIME);
 
-test(`${RUNS} random changes, tracked`, () => {
-  const who = { author: 'A', date: '2024-01-01T00:00:00Z' };
+test(`${RUNS * 5} random changes, undone and tracked`, () => {
   for (let seed = FIRST; seed < FIRST + RUNS * 5; seed++) {
-    const roll = dice(seed), document = pick(roll, STARTS)(), editor = start(document);
-    editor.apply([], { selection: COMMANDS['anywhere']!(document, editor.selection!, roll).selection });
-    const { name, label, edit } = step(editor, roll, seed, 0);
-    let recorded: typeof edit, after: WordDocument;
-    try {
-      recorded = tracked(document, editor.selection!, edit, who);
-      after = applyAll(document, recorded.ops);
-    } catch (error) { throw new Error(label, { cause: error }); }
-    expect(problems(after), `${label}, tracked: ${JSON.stringify(shown(after))}`).toEqual([]);
-    expect(isThere(after, recorded.selection), `${label}, tracked: caret at ${told(recorded.selection)} of ${JSON.stringify(shown(after))}`).toBe(true);
-    const accepted = applyAll(after, acceptRevisions(after, recorded.selection).ops), rejected = applyAll(after, rejectRevisions(after, recorded.selection).ops);
-    const meant = applyAll(document, edit.ops);
-    if (recorded !== edit) expect(misrecorded(name, editor.selection!, { before: document, meant, accepted, rejected }), label).toEqual([]);
-    expect(problems(accepted), `${label}, accepted`).toEqual([]);
-    expect(problems(rejected), `${label}, rejected`).toEqual([]);
+    const roll = dice(seed), document = pick(roll, [...STARTS, everything])(), { selection } = COMMANDS['anywhere']!(document, HOME, roll), name = pick(roll, Object.keys(COMMANDS));
+    expect(wrongWith(name, document, selection, roll), `seed ${seed}: ${name} at ${told(selection)} of ${JSON.stringify(shown(document))}`).toEqual([]);
   }
 }, TIME);
 

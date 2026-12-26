@@ -173,6 +173,12 @@ test('macros stay in files that may have them and are left out of others', async
   const presentation: Presentation = { ...blank, kept: { format: 'pptx', parts: { '/ppt/vbaProject.bin': macros } } };
   expect((await pptm.read!(await pptm.write!(presentation))).kept).toEqual(presentation.kept);
   expect((await back(presentation)).kept).toBeUndefined();
+  expect((await pptm.read!(await pptm.write!({ ...presentation, kept: { ...presentation.kept!, format: 'ppt' } }))).kept).toEqual(presentation.kept);
+});
+
+test('what was kept of a file of another format is no part of this one', async () => {
+  const kept = { format: 'odf', parts: { 'office:settings': { type: 'text/xml', data: new TextEncoder().encode('<office:settings/>') } } };
+  expect((await parts({ ...blank, kept })).names).toEqual((await parts(blank)).names);
 });
 
 test('a slide keeps what the model does not know, in its place', async () => {

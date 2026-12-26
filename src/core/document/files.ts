@@ -15,6 +15,11 @@ export interface Files<D extends OfficeDocument, Id extends string> {
   readonly readAs?: Readonly<Record<string, Id>>; // files that go by another name
 }
 
+// What a document can be saved as, for a list to choose from.
+export type SavedAs = Pick<Format<OfficeDocument>, 'id' | 'extensions' | 'type' | 'encrypts'>;
+export const writtenBy = async <D extends OfficeDocument>({ formats }: Files<D, string>): Promise<readonly SavedAs[]> =>
+  (await Promise.all(Object.values(formats).map((load) => load()))).filter(({ write }) => write);
+
 export const TOO_MUCH = 'has something in it that is too long or too deep';
 
 export async function openFile<D extends OfficeDocument, Id extends string>({ noun, formats, readAs = {} }: Files<D, Id>, data: Uint8Array, options: OpenOptions = {}): Promise<D> {

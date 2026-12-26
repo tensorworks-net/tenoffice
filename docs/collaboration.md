@@ -413,6 +413,20 @@ For two people who type into a document of 150,000 characters and hear of each o
 | opening a history of 100,000 letters | 0.2 to 0.5 s, or 0.03 s if they were written apart |
 | memory for each letter in the history | 40 bytes, or 1 |
 
+A million changes that twenty people made in a hundred days, words here and there in a document of 2000 paragraphs, some of them
+made bold, with a thousand client numbers (`test/room.speed.ts`). That is twice as long as a room lets it get:
+
+| | time of the processor | memory |
+| --- | --- | --- |
+| stored, as they came in and after the room was closed | | 4.6 MB, 1.4 MB |
+| the server opens the room | 2.0 s | 50 MB |
+| somebody comes in: both sides | 2.6 s | 60 MB in the page |
+| which versions there were: about a thousand | 0.06 s | 1 MB |
+| the document as it was yesterday, or fifty days ago | 1.9 s, 0.8 s | 22 MB while one looks at it, 10 MB |
+| what is different since then, and by whom | 0.15 s | 1 MB |
+| going back to yesterday, or fifty days | 0.1 s, 0.3 s | |
+| an epoch that is over, fetched and opened: both sides | 2.7 s | 57 MB in the page, none in the room afterwards |
+
 So it is worth beginning anew once a history has a million letters, or some hundred thousand changes of other kinds, which
 take 0.02 ms each to open. How long things take grows with how much there is to do, also when several people write thousands
 of times at the very same place. `test/edit.speed.ts` measures it. A server without a room should still limit how much one

@@ -5,7 +5,7 @@ import { symbolText } from '../../fonts/symbols.ts';
 import type { Fragment, LayoutOptions, LayoutParagraph, Line, ParagraphLayout } from '../layout.ts';
 import type { TabStop } from '../properties.ts';
 import { visualOrder } from '../unicode/bidi.ts';
-import { analyze, hasEmphasis, type Analysis, type Item, type Piece } from './analyze.ts';
+import { analyze, hangs as hangsAtEnd, hasEmphasis, type Analysis, type Item, type Piece } from './analyze.ts';
 import { Filler, TOLERANCE, type Cursor, type Filled, type Placed } from './fill.ts';
 import { fontExtent, isWords, lineBox, type Extent, type LineBox } from './height.ts';
 import { graphemes, letterCount } from './characters.ts';
@@ -195,7 +195,7 @@ class ParagraphLayouter {
   // ---- height ----
 
   private boxOf(segments: readonly Segment[], label: readonly Placement[], first: boolean): Box {
-    let ascent = 0, descent = 0, highest = 0, some = false, upper = 0, lower = 0, tallest = NOTHING; // the last three of text alone
+    let ascent = 0, descent = 0, highest = 0, some = false, isText = true, upper = 0, lower = 0, tallest = NOTHING; // the last three of text alone
     const add = (extent: Extent, raise = 0, text = extent, textRaise = raise): void => {
       ascent = Math.max(ascent, extent.ascent + raise);
       descent = Math.max(descent, extent.descent - raise);
@@ -213,6 +213,7 @@ class ParagraphLayouter {
         if (item === last || item.kind === 'mark' || (inWord && isBetween(piece))) continue;
         last = item;
         const extent = extentOf(item, this.mode), { shift } = item.style;
+        if (item.kind === 'object') isText = false;
         if (item.kind === 'object') add(extent, raiseOf(item, extent), fontExtent(item.metrics, this.mode), 0);
         // On slides superscript and subscript leave the line as high as it was: PowerPoint's boxes are no higher for them.
         else if (shift && this.mode === 'slides') add({ ascent: extent.ascent / shift.scale, descent: extent.descent / shift.scale });
@@ -222,8 +223,9 @@ class ParagraphLayouter {
     if (!some) add(fontExtent((inWord && this.breakOf(segments)) || this.analysis.mark, this.mode));
     // A bullet that is larger than the text only makes its line higher in Word and Writer.
     if (this.mode !== 'slides' && this.mode !== 'cells') for (const { extent, part } of label) if (extent !== NOTHING) add(extent, part.raise);
-    // Letters that do not stand on one baseline need only as much room as the highest of them.
-    if (!ON_BASELINE.has(this.paragraph.verticalAlign ?? 'auto')) descent = Math.max(0, highest - ascent);
+    // Letters that do not stand on one baseline need only as much room as the highest of them. On slides they never need more,
+    // though each font divides it differently: the tables that PowerPoint made higher for their text say so (table-rows.ts).
+    if (!ON_BASELINE.has(this.paragraph.verticalAlign ?? 'auto') || (isText && this.mode === 'slides')) descent = Math.max(0, highest - ascent);
     const { lineSpacing, ...others } = this.paragraph, isLess = lineSpacing && 'multiple' in lineSpacing && lineSpacing.multiple < 1;
     const rules = isLess && first && this.paragraph.compatibility?.fullFirstLine ? others : this.paragraph;
     return { ...lineBox({ ascent, descent }, rules, inWord ? tallest : { ascent: Math.min(upper, ascent), descent: Math.min(lower, descent) }),
@@ -452,7 +454,7 @@ const countSpaces = (text: string): number => {
 
 // What does not count for the height of a line in Word, whatever its size: blanks, tabs and the break at its end.
 const isBetween = ({ item, space }: Piece): boolean => space || item.kind === 'tab' || item.kind === 'break';
-const isBlank = ({ piece }: Placed): boolean => piece.space || piece.item.kind === 'mark' || piece.item.kind === 'break';
+const isBlank = ({ piece }: Placed): boolean => hangsAtEnd(piece) || piece.item.kind === 'mark' || piece.item.kind === 'break';
 
 function extentOf(item: Item, mode: Parameters<typeof fontExtent>[1]): Extent {
   const { inline, part = inline } = item;

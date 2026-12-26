@@ -5,6 +5,8 @@
 #   ./dev test [vitest arguments]       run the tests, e.g. ./dev test src/word
 #   ./dev node tools/x.ts [arguments]   run a script (test/*.corpus.ts, and what has a --sample: as a long job)
 #   ./dev long <command>                run it as a long job: with low priority, when one of the few places for them is free
+#   ./dev small <command>               a long job on server2, which has the documents up to 500 KB (94 % of the corpus): much
+#                                       less of a wait than server1, so use it for samples, and server1 for all or the largest
 #   ./dev light <command>               run it on server2: for what needs no documents of the corpus and writes less than 1 GB
 #   ./dev queue                         what is running and waiting
 #   ./dev install                       after a change to package.json; brings the lockfile back
@@ -20,7 +22,7 @@ cd "$(dirname "$0")"
 # Whether a server may not be used for this command now.
 is_closed() { [ -e ~/.cache/tenoffice/closed-"$1" ] && [[ " $(cut -d: -f1 ~/.cache/tenoffice/closed-"$1") " != *" $2 "* ]]; }
 host=server1
-case ${1:-} in check|test|light) is_closed server2 "$1" || host=server2 ;; esac
+case ${1:-} in check|test|light|small) is_closed server2 "$1" || host=server2 ;; esac
 host=${TENOFFICE_HOST:-$host}
 tree=${TENOFFICE_TREE:-repo}
 mkdir -p ~/.cache/tenoffice
@@ -104,7 +106,7 @@ case ${1:-help} in
     sync; remote bash -c 'cp package.json package-lock.json ~/tenoffice/ && npm install --prefix ~/tenoffice --no-audit --no-fund && cp ~/tenoffice/package-lock.json .'; retry rsync -az -e "ssh ${ssh_options[*]}" "$host:tenoffice/$tree/package-lock.json" ./ ;;
   pull) retry rsync -az -e "ssh ${ssh_options[*]}" "$host:$2" "${3:-.}" ;;
   help) sed -n '2,/^set/p' "$0" | sed '$d; s/^# \{0,1\}//' ;;
-  long) shift; sync; queued "$@" ;;
+  long|small) shift; sync; queued "$@" ;;
   light) shift; sync; short "$@" ;;
   queue) sync; remote tools/queue.sh ;;
   node) sync; case ${*:2} in *.corpus.ts*|*--sample*) queued "$@" ;; *) remote "$@" ;; esac ;;

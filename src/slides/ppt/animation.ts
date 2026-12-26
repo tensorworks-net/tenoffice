@@ -5,9 +5,10 @@ import { Reader } from '../../core/image/reader.ts';
 import { findRecord, readUtf16, records, type OleRecord } from '../../core/ole/records.ts';
 import { serialize, xml, type XmlElement } from '../../core/package/xml.ts';
 import type { Build, TimeCondition, TimeNode, TimeTarget, TimeValue, Timing } from '../model.ts';
+import { animationHash, isAnimated, isPlayed, type OldRecord } from './animation-hash.ts';
 import { T } from './names.ts';
 import type { Objects } from './objects.ts';
-import { readOldAnimations } from './old-animation.ts';
+import { readOldAnimations, readOldRecord } from './old-animation.ts';
 import type { PageShapes } from './shapes.ts';
 import { schemeColor } from './text-style.ts';
 import {
@@ -26,6 +27,7 @@ interface Context {
 
 export function readAnimations(added: readonly OleRecord[], page: PageShapes, objects: Objects): Timing | undefined {
   const tree = findRecord(added, TM.Tree), list = findRecord(added, T.BuildList), context: Context = { page, objects, last: 0 };
+  if (isStale(readerOf(added, T.HashCode, 4)?.u32(), page)) return readOldAnimations(page, objects);
   try {
     const root = tree && readNode(tree, context), builds = list ? records(list).flatMap((build) => readBuild(build, context) ?? []) : [];
     // A slide without animations has a tree too, of nothing.
@@ -34,6 +36,18 @@ export function readAnimations(added: readonly OleRecord[], page: PageShapes, ob
     if (!(error instanceof RangeError)) throw error; // of damaged data, or of nodes in nodes without end
   }
   return readOldAnimations(page, objects);
+}
+
+// An old version has changed the animations after a later one had written the tree. PowerPoint does not look at it then.
+function isStale(hash: number | undefined, { shapes, ids, clients }: PageShapes): boolean {
+  if (hash === undefined) return false;
+  const numbers = new Map([...ids].map(([number, id]) => [id, number])), records: OldRecord[] = [], played: OldRecord[] = [];
+  for (const shape of shapes) {
+    const data = readOldRecord(clients.get(shape.id)), number = numbers.get(shape.id) ?? 0;
+    if (data && isAnimated(data)) records.push({ shape: number, data });
+    else if (isPlayed(shape)) played.push({ shape: number });
+  }
+  return animationHash(records) !== hash && animationHash([...records, ...played]) !== hash;
 }
 
 const readerOf = (list: readonly OleRecord[], type: number, size: number): Reader | undefined => {
