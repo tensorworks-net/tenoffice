@@ -52,7 +52,8 @@ What they still show otherwise:
 
 Random sessions on 2026-12-26: 613,688 good ones over 24 files, 11,000 damaged files (one crash, corrected), 10,000 merges, random edits of 598 real files.
 
-The last complete run of the suite, on 2026-12-26: all of the 8,290 tests passed; no type errors. Every commit since the repo is on GitHub had such a run.
+The last complete run of the suite, on 2026-12-26: all 8,298 tests passed; no type errors. Every push since the repo is on GitHub had such a run, but in that of `c5db60c3` a
+process was killed on the busy server and two tests did not run; they passed in the next.
 
 ## Known faults
 
