@@ -10,6 +10,7 @@ import { isParagraph, isRichText, plainText, type RichText } from '../../core/te
 import { fromPixels } from '../../core/units.ts';
 import { formatAt } from '../format.ts';
 import type { CellRange } from '../grid.ts';
+import { asItLooked } from '../looked.ts';
 import type { CellBorder, CellComment, CellFont, CellFormat, Scalar, Sheet, Workbook } from '../model.ts';
 import { formatValue, isDateCode } from '../number/index.ts';
 import { RangeIndex } from '../layout/ranges.ts';
@@ -261,7 +262,8 @@ function holdsForOthers(value: Scalar | undefined, code = 'General', isUnclear =
 
 function picturesOf(workbook: Workbook, sheet: Sheet): Map<string, XmlNode[]> {
   const found = new Map<string, XmlNode[]>();
-  for (const { anchor, drawing } of sheet.drawings ?? []) {
+  for (const item of sheet.drawings ?? []) {
+    const { anchor } = item, drawing = asItLooked(item);
     const media =
         drawing.type === 'picture' && drawing.image.media !== undefined
           ? entryOf(workbook.media, drawing.image.media)

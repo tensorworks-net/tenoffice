@@ -11,6 +11,7 @@ import {
 import { writeRecord } from '../../../core/ole/records.ts';
 import { parseXml } from '../../../core/package/xml.ts';
 import { isParagraph, type RichText } from '../../../core/text/text.ts';
+import { asItLooked, isFormControl } from '../../looked.ts';
 import type { CellFont, CellPoint, Sheet, SheetAnchor, SheetDrawing, Workbook } from '../../model.ts';
 import { parseCell, parseRange } from '../../refs.ts';
 import { notesOf } from '../../xlsx/comments.ts';
@@ -62,17 +63,16 @@ const NOTE_LOOK: ArtProps = {
 export function writeSheetDrawings(target: DrawingTarget, sheet: Sheet, index: number, between: () => void): void {
   const { records, styles } = target, { drawings = [], comments = [], filter } = sheet;
   const axes = sheetAxes(sheet.grid, sheet.defaults, styles.normal);
-  const placed: Placed[] = drawings.map(({ anchor, drawing: given, move, image, ...rest }) => {
-    // What only xlsx and xlsb can run is here the picture of how it looked last, where a hidden shape stands for it there
-    const { id, name, frame: own } = given, drawing: Drawing = !image || rest.control ? given
-      : { type: 'picture', id, image, ...(name !== undefined && { name }), ...(own && { frame: own }) };
+  const placed: Placed[] = drawings.map((item) => {
+    const { anchor, drawing: given, move, image: _, control, ...rest } = item, isForm = isFormControl(control);
+    const drawing = isForm ? given : asItLooked(item);
     const { from, to } = corners(anchor, axes), start = axes.place(from), end = axes.place(to);
     const frame: Frame = {
       ...drawing.frame, x: 0, y: 0, width: drawing.frame?.width || end.x - start.x,
       height: drawing.frame?.height || end.y - start.y,
     };
     return {
-      ...rest, place: anchor, drawing: { ...drawing, frame },
+      ...rest, ...(isForm && { control }), place: anchor, drawing: { ...drawing, frame },
       anchor: anchorBytes(MOVES[move ?? ('to' in anchor ? 'twoCell' : 'from' in anchor ? 'oneCell' : 'absolute')], from, to,
         axes),
     };

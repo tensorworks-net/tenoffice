@@ -472,10 +472,10 @@ test('a chart that is not to be titled with the name of its series says so, as E
   expect(await chartAgain(one)).toMatchObject({ noAutoTitle: true });
 });
 
-test('an embedded object of newer files is the picture of how it looked last', async () => {
+test.each([['an embedded object', undefined], ['an ActiveX control', '<ax:ocx ax:classid="{D7053240-CE69-11CD-A777-00DD01143C57}"/>']])('%s of newer files is the picture of how it looked last', async (_, control) => {
   const drawing = { type: 'shape', id: '7', name: 'Object 1', hidden: true, geometry: { preset: 'rect' } } as const;
   const { sheets: [sheet], media } = await again(book(() => {}, {
-    drawings: [{ anchor: { x: 0, y: 0, width: 60, height: 40 }, drawing, image: { type: 'image', media: 'dot' } }],
+    drawings: [{ anchor: { x: 0, y: 0, width: 60, height: 40 }, drawing, image: { type: 'image', media: 'dot' }, ...(control && { control }) }],
   }, { media: { dot: PIXEL } }));
   const [found] = sheet!.drawings!;
   expect(found!.drawing).toMatchObject({ type: 'picture', name: 'Object 1' });

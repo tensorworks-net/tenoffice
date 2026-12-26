@@ -8,6 +8,7 @@ import { writeDrawing } from '../../core/odf/shapes-write.ts';
 import { round, toLength } from '../../core/odf/values.ts';
 import { xml, type XmlElement } from '../../core/package/xml.ts';
 import { sizeIn } from '../layout/cell-pictures.ts';
+import { asItLooked } from '../looked.ts';
 import type { Cell, Sheet, SheetDrawing, Workbook } from '../model.ts';
 import { cellName, parseCell, parseRange } from '../refs.ts';
 import { writeComment } from './comments.ts';
@@ -36,7 +37,7 @@ export function writeDrawings(sheet: Sheet, workbook: Workbook, target: OdfTarge
     const things = at(comment.cell);
     if (things && !things.before.length) things.before.push(writeComment(comment, answers.get(comment.id) ?? [], workbook, places, cells));
   }
-  const drawings = [...(sheet.drawings ?? []), ...cellPictures(sheet, workbook, places)];
+  const drawings = [...(sheet.drawings ?? []).map((one) => ({ ...one, drawing: asItLooked(one) })), ...cellPictures(sheet, workbook, places)];
   if (drawings.length > (sheet.drawings?.length ?? 0)) target.out.warn('Pictures in cells are written as pictures that lie over them');
   drawings.forEach((one, i) => {
     const { anchor } = one, element = writeDrawing(placed(one, places), target, { attributes: aboutPlace(one, sheet, i) });

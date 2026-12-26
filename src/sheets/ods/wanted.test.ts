@@ -102,3 +102,11 @@ test('raised text of a whole cell is said of the text as well, for a cell of Lib
   const { grid } = await read(xml);
   expect([0, 1, 2, 3].map((row) => grid.cell(row, 0))).toEqual([0, 1, 2, 3].map((row) => workbook.sheets[0]!.grid.cell(row, 0)));
 });
+
+test('what only Excel can run is the picture of how it looked last, not the hidden shape that stands for it there', async () => {
+  const drawing = { type: 'shape', id: '7', name: 'Button 1', hidden: true, geometry: { preset: 'rect' } } as const, dot = { type: 'image/png', data: new Uint8Array([137, 80, 78, 71]) };
+  const { sheets: [sheet], ...rest } = book({}), item = { anchor: { x: 0, y: 0, width: 60, height: 40 }, drawing, image: { type: 'image', media: 'dot' }, control: '<ax:ocx/>' } as const;
+  const { drawings } = await read(await xmlOf({ ...rest, media: { dot }, sheets: [{ ...sheet!, drawings: [item] }] }));
+  expect(drawings![0]!.drawing).toMatchObject({ type: 'picture', name: 'Button 1' });
+  expect(drawings![0]!.drawing.hidden).toBeUndefined();
+});
