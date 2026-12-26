@@ -138,7 +138,7 @@ class ChartWriter {
       'chart:japanese-candle-stick': stock ? toBoolean(Boolean(stock.upDownBars)) : undefined,
     };
     const place = layout && !layout.inner ? this.#place(layout) : {}, region = layout?.inner ? xml('chart:coordinate-region', this.#place(layout)) : undefined;
-    const base = { size: chart.font?.size ?? 10 }, titled = this.#title(chart.title ?? this.#automaticTitle(), { bold: true, size: chart.font?.size ? round(chart.font.size * 1.2, 1) : 18 });
+    const base = { size: chart.font?.size ?? 10 }, named = this.#named(plots), titled = this.#title(chart.title ?? (named && !chart.noAutoTitle ? {} : undefined), named || 'Chart Title', { bold: true, size: chart.font?.size ? round(chart.font.size * 1.2, 1) : 18 });
     const axes = this.#axes(plots), series = chart.series.filter(({ hidden }) => !hidden).map((one) => this.#series(one, plots.find(({ id }) => id === one.plot) ?? main, primaryOf(chart, plots)));
     const wall = this.#style({}, threeD ? this.#auto.walls : this.#auto.plotArea, threeD ? chart.backWall : chart.plotArea);
     const area = xml('chart:plot-area', { 'chart:style-name': this.#style(properties, undefined, undefined), ...(region ? this.#place(layout!) : place), ...(threeD && writeView(chart.view ?? {}, PIES.has(type))) }, region, axes, series,
@@ -179,15 +179,16 @@ class ChartWriter {
   }
 
   // A chart with one series is titled with its name.
-  #automaticTitle(): ChartTitle | undefined {
-    const { noAutoTitle, series } = this.#chart, name = series[0]?.name?.values[0];
-    return noAutoTitle !== false || series.length !== 1 || typeof name !== 'string' ? undefined : { text: { blocks: [paragraph([{ text: name, props: {} }])] } };
+  // The series that a chart is titled with if it shows no other, unless it was told not to be. Pies show one only.
+  #named(plots: readonly Plot[]): string | undefined {
+    const { series } = this.#chart, isAlone = series.length === 1 || (plots.length === 1 && (plots[0]!.type === 'pie' || plots[0]!.type === 'ofPie')), name = isAlone ? series[0]?.name?.values[0] : undefined;
+    return name === undefined || name === null || plots.some(({ type }) => NEW.has(type)) ? undefined : String(name);
   }
 
-  #title(title: ChartTitle | undefined, base: CharacterProps, name = 'chart:title'): XmlElement | undefined {
-    if (!title) return undefined;
-    const text = title.text ?? (title.source ? { blocks: [paragraph([{ text: title.source.values.filter((value) => value !== null).join(' '), props: {} }])] } : undefined);
-    if (!text) return undefined;
+  // `automatic`: what one says that has a look, but no words of its own
+  #title(title: ChartTitle | undefined, automatic: string, base: CharacterProps, name = 'chart:title'): XmlElement | undefined {
+    if (title === undefined) return undefined;
+    const own = title.text?.blocks.some((block) => isParagraph(block) && block.content.some(({ text: words, embed }) => words || embed)) ? title.text : undefined, words = own ? '' : title.source?.values.filter((value) => value !== null).join(' ') || automatic, text = own ?? { blocks: [paragraph([{ text: words, props: {} }])] };
     const placed = title.layout?.x !== undefined && title.layout.xEdge ? this.#place({ x: title.layout.x, y: title.layout.y ?? 0 }) : {};
     const properties: Attributes = { 'chart:auto-position': toBoolean(!placed['svg:x']) };
     // There is one paragraph: LibreOffice reads others as if they went on in its line.
@@ -248,7 +249,7 @@ class ChartWriter {
     return xml('chart:axis', {
       'chart:dimension': dimension, 'chart:name': name, 'chart:style-name': this.#style(properties, this.#auto.axis, axis, { look: axis, base: { size: this.#chart.font?.size ?? 10 } }, { format }),
       'chartooo:axis-type': dimension === 'x' && axis.type !== 'value' ? (axis.type === 'date' ? 'date' : axis.auto ? 'auto' : 'text') : undefined,
-    }, this.#title(axis.title, { bold: true, size: this.#chart.font?.size ?? 10 }), dates && xml('chartooo:date-scale', {
+    }, this.#title(axis.title, 'Axis Title', { bold: true, size: this.#chart.font?.size ?? 10 }), dates && xml('chartooo:date-scale', {
       'chart:base-time-unit': TIME_UNITS.write(axis.baseTimeUnit), 'chart:major-interval-value': text(axis.majorUnit), 'chart:major-interval-unit': TIME_UNITS.write(axis.majorTimeUnit),
       'chart:minor-interval-value': text(axis.minorUnit), 'chart:minor-interval-unit': TIME_UNITS.write(axis.minorTimeUnit),
     }), categories && xml('chart:categories', { 'table:cell-range-address': categories }), grid('major', axis.majorGridlines), grid('minor', axis.minorGridlines));
@@ -291,7 +292,8 @@ class ChartWriter {
   }
 
   #points(series: Series, plot: Plot, isLine: boolean): XmlElement[] {
-    const { length } = series.values?.values ?? [], pie = PIES.has(plot.type), varied = plot.varyColors === true && (pie || this.#chart.series.filter((one) => one.plot === plot.id).length === 1);
+    // The amounts may be in the cells of a sheet only
+    const length = Math.max(series.values?.values.length ?? 0, ...[series.points, series.labels?.points].flatMap((points) => Object.keys(points ?? {}).map((i) => Number(i) + 1))), pie = PIES.has(plot.type), varied = plot.varyColors === true && (pie || this.#chart.series.filter((one) => one.plot === plot.id).length === 1);
     const elements = Array.from({ length: Math.min(length, MOST_ROWS) }, (_, i): XmlElement => {
       const point: DataPoint | undefined = series.points?.[i], labels = series.labels?.points?.[i];
       if (!point && !varied && !labels) return xml('chart:data-point');

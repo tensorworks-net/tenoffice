@@ -111,7 +111,8 @@ export interface LayoutParagraph {
   // Word's document grid. Lines are as many pitches high as they need. With `characters` lines are divided into units of that
   // width: a letter of East Asia stands in the middle of one, other text in the middle of as many as it needs, and indents
   // and tabs lead to the next one. With `fills` the units are as much wider as it takes for whole ones to fill the lines.
-  readonly grid?: { readonly pitch: number; readonly characters?: number; readonly fills?: boolean };
+  // `above`: the part of a pitch that is left to ruby in OpenDocument, below the text if less than zero.
+  readonly grid?: { readonly pitch: number; readonly above?: number; readonly characters?: number; readonly fills?: boolean };
   readonly hyphenate?: (word: string, language?: string) => readonly number[]; // where a word may be broken
   // Words are left whole if less than `zone` stays empty at the end of the line then (Word has 18 points unless told
   // otherwise), and after so many lines in a row that end with a broken word. At least so many letters stay before a hyphen

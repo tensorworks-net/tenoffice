@@ -109,6 +109,8 @@ function shade(style: string, color: Rgba, inward: Inward): Rgba {
   return (inward === 'down' || inward === 'right') === (style === 'outset') ? lighter(color, 2 / 3) : color;
 }
 
-// Page borders may also be made of little pictures (apples, hearts…), which the file only names.
+// Page borders may also be made of little pictures (apples, hearts…), which the file only names (core/drawing/border-art). Their
+// width is that of a picture.
+export const isArt = (style: string): boolean => !drawnStyle(style) && style !== 'none' && style !== 'nil';
 export const drawnStyle = (style: string): boolean => Object.hasOwn(STYLES, style) || Object.hasOwn(DASHES, style) || PLAIN.has(style);
 const PLAIN: ReadonlySet<string> = new Set(['single', 'thick', 'wave', 'doubleWave', 'outset', 'inset']);

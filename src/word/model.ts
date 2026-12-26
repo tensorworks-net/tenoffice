@@ -393,7 +393,11 @@ export interface SectionProps {
   readonly footnotes?: NoteProps;
   readonly noteColumns?: number;           // of the footnotes; absent: as many as the text
   readonly endnotes?: NoteProps;
-  readonly grid?: { readonly type?: 'lines' | 'linesAndCharacters' | 'snapToCharacters'; readonly linePitch?: number; readonly characterSpace?: number };
+  // `lines` and `ruby` are OpenDocument's: how many lines a page has at most, which stand in the middle of its height then, and the
+  // part of the pitch above a line that is left to ruby (below it if less than zero).
+  readonly grid?: {
+    readonly type?: 'lines' | 'linesAndCharacters' | 'snapToCharacters'; readonly linePitch?: number; readonly characterSpace?: number; readonly lines?: number; readonly ruby?: number;
+  };
   readonly direction?: TextDirection;
   readonly rtl?: boolean;
   readonly formProtected?: boolean;

@@ -22,7 +22,7 @@ export interface Part {
 export interface Contents {
   readonly parts: readonly Part[];
   readonly said: Counts;                   // 'styles w:style > w:name', 'styles w:name@w:val'
-  readonly values: ReadonlyMap<string, Counts>; // of the attributes
+  readonly values: ReadonlyMap<string, Counts>; // of the attributes, and the texts of elements, or that they are empty
   readonly elements: ReadonlySet<string>;  // 'styles w:style'
   readonly dangling: readonly string[];    // what names a part that is not there
 }
@@ -45,18 +45,24 @@ class Teller {
     for (let next = left.pop(); next; next = left.pop()) {
       const [element, above] = next, { name, attributes } = element;
       if (IDLE_ELEMENTS.test(name)) continue;
-      add(this.said, `${kind} ${above ? `${above} > ` : ''}${name}`);
+      const own = `${kind} ${above ? `${above} > ` : ''}${name}`, [first] = element.children, text = !element.children.length && !Object.keys(attributes).length ? 'empty' : typeof first === 'string' && first.trim() ? first : undefined;
+      add(this.said, own);
+      if (text) this.#value(own, text);
       this.elements.add(`${kind} ${name}`);
       for (const [attribute, value] of Object.entries(attributes)) {
         if (IDLE.test(attribute)) continue;
-        const key = `${kind} ${name}@${attribute}`, values = this.values.get(key) ?? new Map<string, number>(), brief = value.slice(0, 30);
+        const key = `${kind} ${name}@${attribute}`;
         add(this.said, key);
-        add(values, values.has(brief) || values.size < 200 ? brief : '…');
-        this.values.set(key, values);
+        this.#value(key, value);
       }
       seen(element, above);
       for (const inner of elements(element)) left.push([inner, name]);
     }
+  }
+  #value(of: string, value: string): void {
+    const values = this.values.get(of) ?? new Map<string, number>(), brief = value.slice(0, 30);
+    add(values, values.has(brief) || values.size < 200 ? brief : '…');
+    this.values.set(of, values);
   }
 }
 
@@ -85,7 +91,7 @@ function ofOoxml(data: Uint8Array): Contents {
       sources.push(target);
     }
   }
-  const parts = file.names.map((name): Part => {
+  const parts = file.names.filter((name) => !name.endsWith('.rels')).map((name): Part => {
     const bytes = file.data(name)!;
     return { name, kind: kinds.get(name) ?? withoutNumbers(name), isXml: /\.(xml|vml)$/i.test(name), size: bytes.length, hash: hashOf(bytes), by: [...by.get(name) ?? ['nothing']] };
   });

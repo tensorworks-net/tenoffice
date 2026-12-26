@@ -3,7 +3,7 @@
 //
 //   ./dev node test/pdf.corpus.ts [word|sheets|slides] [--sample 100] [--only <part of a name>] [--verapdf]
 //
-// `--verapdf`: each as PDF/UA-1 and PDF/A-3a by veraPDF, which is only on server1.
+// `--verapdf`: each as PDF/UA-1 and PDF/A-3a by veraPDF, which is not on every server.
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -15,7 +15,7 @@ import { LAB } from '../tools/corpus/source.ts';
 import { varied } from '../tools/compare/sample.ts';
 import { pdfOf, seenByPdfJs } from '../tools/pdf.ts';
 
-const { values, positionals } = parseArgs({ allowPositionals: true, options: { sample: { type: 'string', default: '60' }, only: { type: 'string' }, verapdf: { type: 'boolean', default: false } } });
+const { values, positionals } = parseArgs({ allowPositionals: true, options: { sample: { type: 'string' }, only: { type: 'string' }, verapdf: { type: 'boolean', default: false } } });
 const apps = positionals.length ? positionals as App[] : APPS, room = join(LAB, `tmp/pdf-${process.pid}`), file = join(room, 'one.pdf');
 for (const folder of ['ua1', '3a']) mkdirSync(join(room, folder), { recursive: true });
 
@@ -110,7 +110,7 @@ try {
   if (!existsSync(join(homedir(), 'tenoffice/opt/pdfjs')) && !values.verapdf) console.log('pdf.js is not here: only half of it is looked at');
   for (const app of apps) {
     const all = (await corpus()).filter((one) => one.app === app && existsSync(join(LAB, 'corpus', one.path)) && (!values.only || one.path.includes(values.only)));
-    for (const { path, password } of values.only ? all : varied(all).slice(0, Number(values.sample))) {
+    for (const { path, password } of values.only && !values.sample ? all : varied(all).slice(0, Number(values.sample ?? 60))) {
       try {
         const { document } = await readDocument({ path: join(LAB, 'corpus', path), password });
         await look(path, document as AnyDocument);

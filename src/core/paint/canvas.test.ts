@@ -346,6 +346,16 @@ test('a thing that moves is painted once, and from then on drawn where it is', (
   expect(at(5, 5)[3]).toBe(0);
 });
 
+test('what a rectangle cuts out of a picture is drawn without a clip, and nothing else', () => {
+  const thing: Item = { type: 'group', items: [box(0, 0, 20, 40), box(20, 0, 20, 40, solid(GREEN))] };
+  const strip = (x: number, to: number, more: Scene = []): Item => ({ type: 'group', items: [thing, ...more], clip: rectPath({ x, y: 4, width: 10, height: 10 }), transform: translation(to - x, 0) });
+  const scene = [strip(25, 0), strip(5, 20, [box(5, 4, 4, 10, solid(BLACK))])], { made, at } = frames([scene, scene, scene]);
+  expect(made).toBe(0);
+  expect([at(5, 8), at(15, 8)[3], at(22, 8), at(27, 8), at(35, 8)[3], at(5, 2)[3], at(5, 20)[3]]).toEqual([[0, 128, 0, 255], 0, [0, 0, 0, 255], [255, 0, 0, 255], 0, 0, 0]);
+  // What reaches out of it is cut.
+  expect(frames([0, 1, 2].map(() => [strip(5, 20, [box(0, 0, 40, 40, solid(BLACK))])])).at(35, 8)[3]).toBe(0);
+});
+
 test('what is large goes from pixel to pixel, what is small also between them', () => {
   const [large, small] = [30, 10].map((size) => {
     const thing: Item = { type: 'group', items: [box(0, 0, size, size)] };

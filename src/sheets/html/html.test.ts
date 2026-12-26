@@ -288,3 +288,10 @@ test('a cell with nothing in it can have a link', () => {
   const links = [{ range: 'B1', link: { url: 'https://example.com/' } }];
   expect(sheetOf(writeHtml(createWorkbook({ sheets: [{ name: 'S', rows: [['a', null, 'b']], links }] }))).links).toEqual(links);
 });
+
+test('a cell far to the right does not push the rows below it out of the page', () => {
+  const warnings: string[] = [], cells = { A1: 'a', XFD1: 'far', A200: 'b', B200: 'c' };
+  const written = writeHtml(createWorkbook({ sheets: [{ name: 'S', cells }] }), { onWarning: ({ message }) => warnings.push(message) });
+  expect(valuesOf(written)).toEqual([[0, 0, 'a'], [0, 16_383, 'far'], [199, 0, 'b'], [199, 1, 'c']]);
+  expect(warnings).toEqual([]);
+});

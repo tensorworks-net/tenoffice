@@ -138,10 +138,10 @@ test('a frame, and the text beside it', () => {
 
 test('a frame whose text runs down is as high as its lines are long, and as wide as they are together', () => {
   const frame = { x: { relativeTo: 'column', offset: 0 }, y: { relativeTo: 'paragraph', offset: 0 }, wrap: 'around', height: { points: 45, rule: 'exactly' } } as const;
-  const layout = lay(wordDocument([paragraph('one two three', { frame, frameDirection: 'down' }), paragraph('a b')])), [area] = areasOf(layout.context, layout.pages[0]!).filter(({ kind }) => kind === 'frame');
+  const layout = lay(wordDocument([paragraph('one two three', { frame, frameDirection: 'down' }), paragraph('a b')])), [area] = [...areasOf(layout.context, layout.pages[0]!)].filter(({ kind }) => kind === 'frame');
   expect(area!.fragment.blocks.flatMap((block) => (block.type === 'paragraph' ? [[block.last - block.first, block.height]] : []))).toEqual([[2, 20]]);
   expect([area!.matrix, area!.box]).toEqual([[0, 1, -1, 0, 30, 10], { x: 0, y: 0, width: 45, height: 20 }]);
-  expect(places(paragraph('one two three', { frame, frameDirection: 'up' }), paragraph('a b'))[0]).toEqual([]);
+  expect(places(paragraph('one two three', { frame, frameDirection: 'up' }), paragraph('a b'))[0]).toEqual(['30,10 a b', '10,10 one two', '10,20 three']);
 });
 
 test('a drop cap stands beside the first lines of the text', () => {

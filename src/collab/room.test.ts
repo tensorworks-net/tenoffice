@@ -111,22 +111,86 @@ test('messages that are none end the connection and nothing else', async () => {
   expect([ann.state.isOpen, ann.heard.flatMap(({ signs = [] }) => signs)]).toEqual([true, []]);
 });
 
-test('who sends too much at once is asked to wait, and who sends what is too big has to go', async () => {
-  const { room } = await open({ limits: { atOnce: 50_000, perSecond: 1000, message: 3000 } }), eve = await join(room, { person: 'eve' });
+test('who sends too much at once is asked to wait, and who sends what is too big is told that nobody takes it', async () => {
+  const { room } = await open({ limits: { atOnce: 14_000, perSecond: 1000, message: 3000 } }), eve = await join(room, { person: 'eve' });
   const editor = eve.editor(3000);
   for (let i = 0; i < 20; i++) {
     editor.apply(list(`${i}`));
     await eve.send(editor.changes({ 3000: i }));
   }
   const waits = eve.heard.flatMap(({ wait = [] }) => wait), stored = eve.heard.findLast(({ stored }) => stored)!.stored![0]![1];
-  expect([stored > 5, stored < 15, waits.length > 0, waits.every((time) => time > 0 && time <= 50_000)]).toEqual([true, true, true, true]);
+  expect([stored > 5, stored < 15, waits.length > 0, waits.every((time) => time > 0 && time <= 14_000)]).toEqual([true, true, true, true]);
   expect(room.document.list).toHaveLength(2 + stored);
   for (let i = 0; i < 5; i++) { await wait(10_000); await eve.say({}); }
   await eve.send(editor.changes({ 3000: stored }));
   expect(room.document.list).toHaveLength(22);
   eve.near.send(new Uint8Array(3001));
   await wait(20);
-  expect(eve.state.isOpen).toBe(false);
+  expect(eve.heard.at(-1)!.refused).toEqual([[0, 0, 'It is more than there may be in one message']]);
+});
+
+// ---- somebody who does a lot at once ----
+
+// Each look at the clock takes a while, so others have their turn after each change.
+async function pasting() {
+  let time = 0;
+  vi.spyOn(performance, 'now').mockImplementation(() => (time += 15));
+  const storage = memoryStorage(), { room } = await open({ storage });
+  const [ann, bob, cathy] = [await join(room, { person: 'ann' }), await join(room, { person: 'bob' }), await join(room, { person: 'cathy' })];
+  const editor = bob.editor(3000);
+  for (let i = 0; i < 40; i++) editor.apply(list(`${i}`));
+  const letters = ann.editor(2000);
+  letters.apply(PUT);
+  bob.near.send(pack({}, { changes: [encodeChanges(editor.changes())] }));
+  const heardOf = (): number[] => [...new Set(cathy.came.map(({ client }) => client))];
+  return { room, storage, ann, bob, cathy, editor, letters, heardOf, isHalf: () => room.document.list.length > 2 && room.document.list.length < 42 };
+}
+afterEach(() => void vi.restoreAllMocks());
+
+test('while a room takes in a lot of one person it takes and tells what others write, and nobody sees half of it', async () => {
+  const { ann, letters, cathy, heardOf, isHalf } = await pasting();
+  await vi.advanceTimersByTimeAsync(5);
+  ann.near.send(pack({}, { changes: [encodeChanges(letters.changes())] }));
+  await vi.advanceTimersByTimeAsync(10);
+  expect([isHalf(), heardOf()]).toEqual([true, [2000]]);
+  await wait();
+  expect([heardOf(), cathy.came.length]).toEqual([[2000, 3000], 41]);
+});
+
+test('who wants to make a file of the document waits until all of it is there', async () => {
+  const { room, isHalf } = await pasting();
+  await vi.advanceTimersByTimeAsync(5);
+  expect(isHalf()).toBe(true);
+  let length = 0;
+  void room.settle().then(() => { length = room.document.list.length; });
+  await wait();
+  expect(length).toBe(42);
+});
+
+test('what the server writes meanwhile goes out behind it, for it builds on what is there', async () => {
+  const { room, cathy } = await pasting();
+  await vi.advanceTimersByTimeAsync(5);
+  room.editor.apply(PUT);
+  await vi.advanceTimersByTimeAsync(10);
+  expect(cathy.came).toEqual([]);
+  await wait();
+  expect(cathy.came.map(({ client }) => client).slice(-1)).toEqual([1]);
+  expect(cathy.came).toHaveLength(41);
+});
+
+test('if they are gone before the end, or the server is, there is all of it or nothing', async () => {
+  const { room, bob, isHalf, storage } = await pasting();
+  // What a server finds that starts again now.
+  const found = async (): Promise<number> => {
+    const copy = memoryStorage();
+    for (const name of await storage.names()) await copy.write(name, (await storage.read(name))!);
+    return (await open({ storage: copy })).room.document.list.length;
+  };
+  await vi.advanceTimersByTimeAsync(5);
+  expect([isHalf(), await found()]).toEqual([true, 2]);
+  bob.near.close();
+  await wait();
+  expect([room.document.list.length, await found()]).toEqual([42, 42]);
 });
 
 test('who is too slow gets nothing for a while, and then all of it once', async () => {

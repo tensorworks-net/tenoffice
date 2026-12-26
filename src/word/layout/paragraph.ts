@@ -20,7 +20,7 @@ const ZONE = 18;
 
 export function baseOf(
   props: ParagraphProps, { settings, defaults }: WordDocument, mark: TextStyle, label: LayoutLabel | undefined,
-  { pitch = 0, line = pitch, unit, fills }: Grid = {}, hyphenate: LayoutParagraph['hyphenate'],
+  { pitch = 0, line = pitch, above, unit, fills }: Grid = {}, hyphenate: LayoutParagraph['hyphenate'],
 ): Omit<LayoutParagraph, 'inlines'> {
   const { compatibility, hyphenation, lineBreakRules } = settings, modern = !isOlder(settings), plain = isPlain(settings);
   return {
@@ -34,7 +34,7 @@ export function baseOf(
     ...(!plain && (settings.characterSpacing ?? 'none') !== 'none' && /^(zh|ja|ko)/i.test(defaults.character.languageEastAsian ?? 'zh')
       && { compressPunctuation: true }),
     ...(label && { label }),
-    ...((pitch || unit) && { grid: { pitch, ...(unit && { characters: unit, ...(fills && { fills }) }) } }),
+    ...((pitch || unit) && { grid: { pitch, ...(above && { above }), ...(unit && { characters: unit, ...(fills && { fills }) }) } }),
     ...(hyphenate && hyphenation?.auto && !props.suppressHyphens && {
       hyphenate: hyphenation.caps === false ? butCapitals(hyphenate) : hyphenate,
       hyphenation: hyphensOf(hyphenation, settings.textRules === 'writer' ? hyphenation.zone ?? 0 : modern ? 0 : hyphenation.zone ?? ZONE, settings.textRules === 'writer'),

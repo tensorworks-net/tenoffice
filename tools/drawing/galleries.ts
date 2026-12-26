@@ -3,7 +3,9 @@
 //
 //   ./dev light node tools/drawing/galleries.ts [~/tenoffice/tmp/galleries.pptx]
 import { writeFileSync } from 'node:fs';
+import { paintBorderArt } from '../../src/core/drawing/border-art/index.ts';
 import { table } from '../../src/core/drawing/edit/index.ts';
+import { borderChoices } from '../../src/core/drawing/edit/gallery/index.ts';
 import {
   BACKGROUND_STYLES, COLOR_SCHEMES, FONT_SCHEMES, LETTER_STYLES, LINE_STYLES, PICTURE_STYLES, setLetterStyle, setPictureStyle, setShapeStyle, SHAPE_STYLES, tableStyles,
 } from '../../src/core/drawing/edit/gallery/index.ts';
@@ -12,9 +14,10 @@ import { setTableStyle } from '../../src/core/drawing/edit/table.ts';
 import type { DrawingSelection } from '../../src/core/drawing/edit/places.ts';
 import type { Frame } from '../../src/core/drawing/model.ts';
 import { applyAll, type Edit } from '../../src/core/document/op.ts';
+import { paintScene } from '../../src/core/paint/canvas.ts';
 import { setBackgroundStyle } from '../../src/slides/edit/design.ts';
 import { bullets, createPresentation, paragraph, run, write, type Presentation } from '../../src/slides/index.ts';
-import { canvas } from '../environment.ts';
+import { canvas, paintOptions } from '../environment.ts';
 
 const WIDTH = 960, HEIGHT = 540, MARGIN = 20;
 
@@ -53,6 +56,22 @@ function sheet(document: Presentation, slide: number, samples: readonly Sample[]
     if (name) put(textBox({ ...frame, y: frame.y + height + 1, height: room }, [paragraph(run(name, { size }), { align: 'center' })], { body: { wrap: true, insetLeft: 0, insetTop: 0, insetRight: 0, insetBottom: 0, fit: { type: 'none' } } }));
   }
   return now;
+}
+
+// The borders of pages that are made of little pictures, around small pages with their names.
+export function borderSheet(scale: number): Buffer {
+  const choices = borderChoices(), across = 15, width = 104, height = 80, { canvas: sheet, context } = canvas(across * width * scale, Math.ceil(choices.length / across) * height * scale);
+  context.scale(scale, scale);
+  context.fillStyle = '#fff';
+  context.fillRect(0, 0, sheet.width, sheet.height);
+  for (const [i, { name, style }] of choices.entries()) {
+    const side = { style, size: 16, color: [0, 0, 0, 1] as const }, x = (i % across) * width + 4, y = Math.floor(i / across) * height + 4;
+    paintScene(context, paintBorderArt({ top: side, left: side, right: side, bottom: side }, { x, y, width: width - 10, height: height - 16 }), paintOptions);
+    context.fillStyle = '#000';
+    context.font = '6px sans-serif';
+    context.fillText(name, x + 18, y + 34);
+  }
+  return sheet.toBuffer('image/png');
 }
 
 const NAMES = ['shape-styles', 'line-styles', 'picture-styles', 'letter-styles', 'table-styles', 'colors', 'fonts'] as const;

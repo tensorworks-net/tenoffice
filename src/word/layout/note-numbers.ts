@@ -38,6 +38,7 @@ export class NoteNumbers {
     this.#endnotes[0] = [...footnotes, ...this.#endnotes[0]!];
   }
 
+  get hasFootnotes(): boolean { return [...this.#sections.keys()].some(({ type }) => type === 'footnote'); }
   numberOf(note: Note): string { return note.mark ?? this.#numbers.get(note) ?? ''; }
   // The section it stands in.
   sectionOf(note: Note): number { return this.#sections.get(note) ?? 0; }

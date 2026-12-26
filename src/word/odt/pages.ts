@@ -42,7 +42,7 @@ export interface MasterPage {
 const A4 = { width: 595.3, height: 841.9 }, INCH = 72;
 
 // What stays in `extra`: the names say which of them the writer has from the section itself.
-const READ = /^(draw:.*|fo_?:(page-(width|height)|margin(-\w+)?|border.*|padding.*)|style:(print-orientation|num-format|writing-mode|footnote-max-height|layout-grid-(mode|base-height|base-width|lines|ruby-height|snap-to-characters)|border-line-width.*)|loext:margin-gutter)$/;
+const READ = /^(draw:.*|fo_?:(page-(width|height)|margin(-\w+)?|border.*|padding.*)|style:(print-orientation|num-format|writing-mode|footnote-max-height|layout-grid-(mode|base-height|base-width|lines|ruby-(height|below)|snap-to-characters)|border-line-width.*)|loext:margin-gutter)$/;
 
 export function readColumns(element: XmlElement | undefined): SectionProps['columns'] {
   const count = integer(element?.attributes['fo:column-count']) ?? 1, gap = length(element?.attributes['fo:column-gap']) ?? 0;
@@ -94,7 +94,8 @@ function readLayout(element: XmlElement | undefined, gutterAtTop: boolean, input
     page: defined<Layout['page']>({
       width, height, landscape: attributes['style:print-orientation'] === 'landscape' || undefined, marginTop: edge('top'), marginBottom: edge('bottom'), marginLeft: edge('left'), marginRight: edge('right'),
       gutter: gutter || undefined, columns: readColumns(child(properties, 'style:columns')), borders: Object.keys(lines).length ? { ...lines, offsetFrom: 'text' } : undefined,
-      grid: grid && defined({ type: grid, linePitch: pitch === undefined ? undefined : round(pitch + ruby) }), rtl: writing === 'rl-tb' || writing === 'rl' || undefined, direction: writing?.startsWith('tb') ? 'down' : undefined,
+      grid: grid && defined({ type: grid, linePitch: pitch === undefined ? undefined : round(pitch + ruby),
+        lines: pitch && count && count > 0 ? count : undefined, ruby: pitch && ruby ? (attributes['style:layout-grid-ruby-below'] === 'true' ? -ruby : ruby) : undefined }), rtl: writing === 'rl-tb' || writing === 'rl' || undefined, direction: writing?.startsWith('tb') ? 'down' : undefined,
       verticalAlign: undefined,
     }),
     ...(grid && !pitch && count && count > 0 && { lines: count }), ...(format !== undefined && format !== '1' && { format: readNumberFormat(format)! }), areas: defined({ header: area('header'), footer: area('footer') }), ...(fill && { background: { fill, ...(isWithinMargins(input.file.generator) && { withinMargins: true }) } }), usage: element?.attributes['style:page-usage'] ?? 'all',

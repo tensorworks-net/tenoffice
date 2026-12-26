@@ -47,7 +47,7 @@ export function paintWarped(shape: Shape, frame: Frame, environment: DrawingEnvi
     const bends = following ? along(tracks[band]!, here, fromWordArt) : between(tracks[band * 2]!, tracks[band * 2 + 1] ?? tracks[band * 2]!, bounds);
     here.forEach(({ letters }, i) => {
       const bend = typeof bends === 'function' ? bends : bends[i]!;
-      items.push(...withEffects(letters.map(({ items: made, effects }) => ({ items: made(bend, step), effects }))));
+      items.push(...withEffects(letters.map(({ items: made, effects }) => ({ items: made(bend, step, bounds), effects }))));
     });
   }
   return items.length ? standing({ type: 'group', items, transform: matrix }, { x: 0, y: 0, width, height }, shape.body!, environment) : undefined;
@@ -57,7 +57,7 @@ export function paintWarped(shape: Shape, frame: Frame, environment: DrawingEnvi
 
 interface Letters {
   readonly bounds: Rect;                   // of what is seen of them
-  readonly items: (bend: Bend, step: number) => readonly Item[];
+  readonly items: (bend: Bend, step: number, all: Rect) => readonly Item[];
   readonly effects: TextStyle['effects'];
 }
 
@@ -89,19 +89,24 @@ function linesOf(block: BlockLayout, room: Rect, environment: DrawingEnvironment
   return written;
 }
 
-// `fill` is for outlines, which take their color from where they come to be; letters take theirs along.
+// `fill` is for outlines, which take their color from where they come to be; letters bring theirs, by their place in all of the text.
 function lettersIn(scene: Scene, fonts: Fonts, style: TextStyle, fill: Paint): Letters[] {
   const { effects } = style;
   return scene.flatMap((item): Letters[] => {
     if (item.type === 'group') return lettersIn(item.items, fonts, style, fill);
     if (item.type === 'image') return [];
     const path = item.type === 'path' ? item.path : textOutline(item, fonts), { stroke } = item;
-    if (!path) return /\S/.test((item as TextItem).text) ? [{ bounds: inkOf(item as TextItem, fonts), effects, items: (bend) => lettersOf(item as TextItem, fonts).flatMap((letter) => movedLetter(letter, bend)) }] : [];
+    if (!path) return /\S/.test((item as TextItem).text) ? [lettersAsTheyAre(item as TextItem, fonts, style)] : [];
     if (!path.length) return [];
     const drawn = item.type === 'path' ? item : { type: 'path', ...(item.fill && { fill }), ...(stroke && { stroke }) } as const;
     return [{ bounds: pathBounds(path), effects, items: (bend, step) => [{ ...drawn, path: bent(path, bend, step) }] }];
   });
 }
+
+const lettersAsTheyAre = (text: TextItem, fonts: Fonts, { fillAt, effects }: TextStyle): Letters => ({
+  bounds: inkOf(text, fonts), effects,
+  items: (bend, _, all) => lettersOf(fillAt && text.fill ? { ...text, fill: fillAt(all) } : text, fonts).flatMap((letter) => movedLetter(letter, bend, fonts)),
+});
 
 // Letters of one look throw one shadow, from where they are now.
 function withEffects(letters: readonly { readonly items: readonly Item[]; readonly effects: Letters['effects'] }[]): Item[] {

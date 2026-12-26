@@ -3,7 +3,7 @@ import { entryOf } from '../../core/entries.ts';
 import type { Alignment, CharacterProps, LineSpacing, ParagraphProps, TabStop } from '../../core/text/properties.ts';
 import { fromTwips } from '../../core/units.ts';
 import { child, elements, xml, type XmlElement } from '../../core/package/xml.ts';
-import type { AnchorPosition, FrameProps } from '../model.ts';
+import { frameOf, type AnchorPosition, type FrameProps } from '../model.ts';
 import { readMark, writeMark } from './character.ts';
 import {
   flag, ignored, isOn, optionalOn, property, readProps, single, text, value, word, words, writeProps, type Codec, type Codecs, type Mutable, type Words,
@@ -145,6 +145,12 @@ export function readFramePosition(anchor: string | undefined, align: string | un
   return { relativeTo: anchors.read(anchor) ?? none, ...(aligned ? { align: aligned } : at !== undefined && { offset: at }) };
 }
 
+// What Word writes where a style has a frame and the paragraph none. As in .doc, a frame whose numbers are all 0 is none;
+// Pages writes one like that into the defaults of every document.
+const NO_FRAME = {
+  'w:w': 0, 'w:hSpace': 0, 'w:wrap': 'auto', 'w:vAnchor': 'margin', 'w:hAnchor': 'text', 'w:xAlign': 'left', 'w:yAlign': 'inline',
+};
+
 // Without an anchor Word goes by the text, not by the page as the standard has it ([MS-OI29500] 2.1.48).
 const frame = property<ParagraphProps, 'frame'>('frame', ({ attributes: a }): FrameProps => {
   const dropCap = a['w:dropCap'] === 'drop' || a['w:dropCap'] === 'margin' ? a['w:dropCap'] : undefined;
@@ -152,6 +158,9 @@ const frame = property<ParagraphProps, 'frame'>('frame', ({ attributes: a }): Fr
   const marginX = measure(a['w:hSpace']), marginY = measure(a['w:vSpace']), wrap = WRAPS.read(a['w:wrap']);
   const x = readFramePosition(a['w:hAnchor'], a['w:xAlign'], a['w:x'], FRAME_ANCHORS_X, FRAME_ALIGN_X, 'column');
   const y = readFramePosition(a['w:vAnchor'], a['w:yAlign'], a['w:y'], FRAME_ANCHORS_Y, FRAME_ALIGN_Y, 'paragraph');
+  const inText = a['w:yAlign'] === 'inline' || (!y?.align && !y?.offset && (a['w:vAnchor'] ?? 'margin') === 'margin');
+  const atStart = !x || (x.relativeTo === 'column' && !x.offset && (x.align ?? 'left') === 'left');
+  if (inText && atStart && !dropCap && !width && !height && (wrap ?? 'auto') === 'auto') return { wrap: 'auto' };
   return {
     ...(dropCap && { dropCap }),
     ...(lines !== undefined && { lines }),
@@ -166,6 +175,7 @@ const frame = property<ParagraphProps, 'frame'>('frame', ({ attributes: a }): Fr
   };
 }, (props, name) => {
   const { dropCap, lines, width, height, x, y, marginX, marginY, wrap, locked } = props as FrameProps;
+  if (!frameOf({ frame: props })) return xml(name, NO_FRAME);
   return xml(name, {
     'w:dropCap': dropCap,
     'w:lines': lines,

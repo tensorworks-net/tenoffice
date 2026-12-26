@@ -22,7 +22,7 @@ import type { OdtInput, OdtShared } from './context.ts';
 import { readFonts } from '../../core/odf/fonts.ts';
 import { sequenceMark } from './fields.ts';
 import { ListBook } from './lists.ts';
-import { readNoteProps, type NoteKind } from './notes.ts';
+import { readNoteProps, readNotices, type NoteKind } from './notes.ts';
 import { NOTHING, PageBook, PageFlow, readLineNumbers, separateHeaders, type Variant } from './pages.ts';
 import { closeComments } from './read-inline.ts';
 import { TextReader } from './read-text.ts';
@@ -89,6 +89,7 @@ export function readFile(file: OdfFile, options: ReadOptions = {}): WordDocument
     olderSpacing: olderSpacing(configuration), plainEastAsianLines: configuration.get('MsWordCompGridMetrics') === true ? 'inGrid' : true, // files that were a docx once have it
     variables: Object.keys(variables).length ? variables : undefined, compatibility: { compatibilityMode: '15', ...(addsSpacing && { doNotUseHTMLParagraphAutoSpacing: true }), ...(isSolid(configuration, file.isFlat) && { noLeading: true }) },
   });
+  const notices = readNotices(notes);
   const used = new Set([...complete.values()].flatMap(({ headers = {}, footers = {} }) => [...Object.values(headers), ...Object.values(footers)]));
   const properties = readOdfProperties(file.section('meta.xml', 'office:meta')), fonts = readFonts(content.fonts, file, media);
   const kept = keepParts(file, new Set(Object.values(media.media).map(({ name }) => name ?? '')), { 'office:forms': child(root, 'office:forms'), 'office:declarations': declared(root) });
@@ -98,7 +99,7 @@ export function readFile(file: OdfFile, options: ReadOptions = {}): WordDocument
   if (left.length) warn({ message: `Page styles that no page has are left out: ${left.join(', ')}`, where: 'styles.xml' });
   return filled({
     kind: 'word', body: closeComments({ blocks }), section: complete.get(last)!, headers: Object.fromEntries(Object.entries(pages.headers).filter(([id]) => used.has(id))), styles, defaults: runsLeft ? { ...defaults, paragraph: { ...defaults.paragraph, rtl: true } } : defaults, ...lists.result(), comments, settings, theme, media: media.media, properties,
-    ...(fonts && { fonts }), ...(ground && (ground.fill.type === 'solid' ? { background: ground.fill.color } : { backgroundFill: ground.fill })), ...(kept && { kept }),
+    ...(fonts && { fonts }), ...(notices && { noteSeparators: notices }), ...(ground && (ground.fill.type === 'solid' ? { background: ground.fill.color } : { backgroundFill: ground.fill })), ...(kept && { kept }),
   }, shared.empty);
 }
 

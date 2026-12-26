@@ -37,7 +37,7 @@ export function readPage(page: HtmlPage): WordDocument {
 
   const settler = new Settler(bare), settle = (text: RichText): RichText => settler.text(text);
   return {
-    ...bare, body: settle(content), headers: Object.fromEntries(Object.entries(headers).map(([id, text]) => [id, settle(text)])),
+    ...bare, ...(bare.background && { settings: { ...bare.settings, showBackground: true } }), body: settle(content), headers: Object.fromEntries(Object.entries(headers).map(([id, text]) => [id, settle(text)])),
     comments: Object.fromEntries(Object.entries(comments).map(([id, comment]) => [id, { ...comment, content: settle(comment.content) }])),
   };
 }

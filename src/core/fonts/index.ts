@@ -10,3 +10,4 @@ export { addDocumentFonts, documentFonts, type DocumentFonts, type EmbeddedFace,
 export type { FaceSet } from './faces.ts';
 export type { FontMetrics, Fonts, TextOptions } from './fonts.ts';
 export type { FontHint, FontKind, SubstituteOptions } from './substitutes.ts';
+export { fontsUsed, type UsedFont } from './used.ts';

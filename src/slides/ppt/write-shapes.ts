@@ -9,7 +9,7 @@ import { forOffice } from '../../core/drawing/object-charts.ts';
 import type { FindDiagram, LayOut } from '../../core/drawing/ooxml/diagrams.ts';
 import { fontOf, themeFill } from '../../core/drawing/paint/look.ts';
 import { cascadeCharacter } from '../../core/drawing/list-style.ts';
-import { grownFrame } from '../../core/drawing/paint/text.ts';
+import { textLayout } from '../../core/drawing/paint/text.ts';
 import { CLIENT_ANCHOR, CLIENT_DATA, CLIENT_TEXT, closeGroup, fillGroup, fillOf, NO_CENTER, sceneShapes, withColor, writeDrawings, writePart, writtenFonts, type ArtNumbers, type ArtPictureStore, type ArtWriteHost } from '../../core/ole/art/index.ts';
 import { bytes, utf16, writeContainer, writeRecord } from '../../core/ole/records.ts';
 import type { CharacterProps } from '../../core/text/properties.ts';
@@ -94,7 +94,7 @@ export function writePageShapes(given: readonly Drawing[], page: WritePage, deck
         default: return resolved;
       }
     },
-    props: (drawing) => (drawing.type === 'table' ? tableProps(drawing) : isLoose(resolveDrawing(drawing, sheet), environment) ? { fFitShapeToText: false } : undefined),
+    props: (drawing) => (drawing.type === 'table' ? tableProps(drawing) : isLoose(resolveDrawing(drawing, sheet), sheet, environment) ? { fFitShapeToText: false } : undefined),
     metro: blotted, enough: { scheme: schemeColor, text: (drawing, child) => isTextEnough(drawing, child) && !(drawing.type === 'shape' && shrinking(bodyOf(drawing, sheet))) && (theme.minor.latin === deck.plainFont || !leavesFont(drawing)) },
     records: (drawing, frame, child) => {
       const written = textOf(drawing), data = clientData(drawing, written?.nine);
@@ -193,12 +193,17 @@ function withFont(drawing: Drawing, latin: string, sheet: Sheet): Drawing {
 
 // A shape that is to fit its text and is far larger, as other programs write them. PowerPoint leaves it so until the text is
 // changed, but LibreOffice would shrink it at once: that it is to fit is only in the DrawingML then.
-function isLoose(drawing: Drawing, environment: DrawingEnvironment): boolean {
+function isLoose(drawing: Drawing, sheet: Sheet, environment: DrawingEnvironment): boolean {
   if (drawing.type !== 'shape' || drawing.body?.fit?.type !== 'shape' || drawing.body.warp || !drawing.frame || isEmpty(drawing.text)) return false;
-  const { frame } = drawing, fitting = grownFrame(drawing, environment)!, isOnSide = (drawing.body.direction ?? 'horizontal') !== 'horizontal';
-  return isOnSide ? frame.width > fitting.width * LOOSE + LEAST : frame.height > fitting.height * LOOSE + LEAST;
+  const along = (drawing.body.direction ?? 'horizontal') === 'horizontal' ? 'height' : 'width', styles = stylesOf(drawing, sheet, {});
+  const least = (drawing.text?.blocks ?? []).reduce((sum, block) => // a line of each paragraph: most boxes have no more room than that, and need no closer look
+    sum + (isParagraph(block) ? LINE * (block.content[0]?.props.size ?? block.mark?.size ?? cascadeCharacter(styles, block.props.level ?? 0).size ?? 0) : 0), 0);
+  const layout = drawing.frame[along] > least * (1 + LOOSE) + LEAST ? textLayout(drawing, environment) : undefined;
+  if (!layout) return false;
+  const spare = layout.room[along] - layout.block[along];
+  return spare > (drawing.frame[along] - spare) * LOOSE + LEAST;
 }
-const LOOSE = 1.2, LEAST = 6;               // the fonts here are not quite those of the program that wrote it
+const LOOSE = 0.2, LEAST = 6, LINE = 1.2;               // the fonts here are not quite those of the program that wrote it
 
 // Whether the theme decides what the text is written in.
 const leavesFont = (drawing: Drawing): boolean =>

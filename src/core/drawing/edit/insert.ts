@@ -29,12 +29,12 @@ const LINE_STYLE: ShapeStyle = { line: { index: 1, color: accent }, fill: { inde
 // What people call the common ones; the others are named after the preset.
 const NAMES: Readonly<Record<string, string>> = {
   rect: 'Rectangle', roundRect: 'Rounded Rectangle', ellipse: 'Oval', triangle: 'Triangle', rtTriangle: 'Right Triangle', line: 'Straight Connector', straightConnector1: 'Straight Arrow Connector',
-  bentConnector3: 'Elbow Connector', curvedConnector3: 'Curved Connector', wedgeRectCallout: 'Speech Bubble', cloud: 'Cloud', rightArrow: 'Right Arrow', star5: 'Star',
+  bentConnector: 'Elbow Connector', curvedConnector: 'Curved Connector', wedgeRectCallout: 'Speech Bubble', cloud: 'Cloud', rightArrow: 'Right Arrow', star5: 'Star',
 };
 export const nameOf = (geometry: Geometry | undefined): string => {
   if (!geometry || !('preset' in geometry)) return geometry ? 'Freeform' : 'Rectangle';
-  const words = geometry.preset.replace(/([a-z])([A-Z0-9])/g, '$1 $2');
-  return entryOf(NAMES, geometry.preset) ?? words[0]!.toUpperCase() + words.slice(1);
+  const { preset } = geometry, words = preset.replace(/([a-z])([A-Z0-9])/g, '$1 $2');
+  return entryOf(NAMES, preset) ?? entryOf(NAMES, preset.replace(/\d$/, '')) ?? words[0]!.toUpperCase() + words.slice(1);
 };
 
 export type NewShape = Partial<Omit<Shape, 'id' | 'text'>> & { readonly text?: Blocks };
@@ -83,14 +83,23 @@ export function table(rows: number, columns: number, frame: Omit<Frame, 'height'
 
 // ---- putting them in ----
 
+// What another one among these is to be called: what it is and the next number. A copy of 'Oval 3' has a number of its own.
+export function namesIn(there: readonly Drawing[]): (drawing: NewDrawing | Drawing) => string {
+  const used = new Set(there.map(({ name }) => name));
+  let number = there.reduce((most, { name }) => Math.max(most, Number(/ (\d{1,6})$/.exec(name ?? '')?.[1] ?? 0)), 0);
+  return (drawing) => {
+    const { name } = drawing, [, base, old] = /^(.*?)(?: (\d+))?$/s.exec(name ?? (drawing.type === 'shape' ? nameOf(drawing.geometry) : drawing.type === 'group' ? 'Group' : 'Object'))!;
+    if (name !== undefined && old !== undefined && !used.has(name)) return name;
+    return `${name === undefined && old !== undefined ? `${base} ${old}` : base} ${++number}`;
+  };
+}
+
 // Into the list at a path, in front of what is there or at a place in the order. Frames are those on the page.
 export function insert<D>(document: D, list: Path, drawings: readonly (NewDrawing | Drawing)[], at?: number): Edit<DrawingSelection> {
   const draft = new Draft<unknown>(document), there = draft.get<readonly Drawing[]>(list) ?? [], index = Math.min(at ?? there.length, there.length);
-  let number = there.reduce((most, { name }) => Math.max(most, Number(/ (\d{1,6})$/.exec(name ?? '')?.[1] ?? 0)), 0);
-  const made = copies(drawings.map((drawing): Drawing => {
-    const name = drawing.name ?? (drawing.type === 'shape' ? nameOf(drawing.geometry) : drawing.type === 'group' ? 'Group' : 'Object');
+  const naming = namesIn(there), made = copies(drawings.map((drawing): Drawing => {
     const frame = drawing.frame && tidy(fromPage(document, [...list, index], drawing.frame));
-    return { ...drawing, id: newNumber(), name: / \d+$/.test(name) ? name : `${name} ${++number}`, ...(frame && { frame }) } as Drawing;
+    return { ...drawing, id: newNumber(), name: naming(drawing), ...(frame && { frame }) } as Drawing;
   })).drawings;
   draft.insert(list, index, made);
   settle(draft, made.map((_, i) => [...list, index + i]), {});

@@ -8,7 +8,7 @@ import { readCsv } from '../csv/index.ts';
 import { internFormat, mergeFormat, NORMAL } from '../format.ts';
 import { fromR1C1, toR1C1 } from '../formula/rewrite.ts';
 import { GridBuilder, MAX_COLUMNS, MAX_ROWS } from '../grid.ts';
-import type { Cell, CellFont, CellFormat, CellValue, ColumnInfo, DefinedName, ErrorCode, Sheet, Workbook } from '../model.ts';
+import type { Cell, CellFont, CellFormat, CellValue, ColumnInfo, DefinedName, ErrorCode, RowInfo, Sheet, Workbook } from '../model.ts';
 import { cellName, rangeName } from '../refs.ts';
 import { ALIGN, BESIDE, BLACK, COLOR_BASE, TWIPS, USUAL_WIDTH } from './common.ts';
 import { decodeText } from './text.ts';
@@ -50,7 +50,7 @@ const isGeneral = (code: string | undefined): boolean => code === undefined || /
 class Reader {
   readonly #grid = new GridBuilder();
   readonly #cells = new Map<number, Mutable<Cell>>();
-  readonly #ofRows = new Map<number, CellFormat>(); // for cells that say nothing of their own, as those of columns
+  readonly #ofRows = new Map<number, RowInfo>(); // with formats for cells that say nothing of their own, as those of columns
   readonly #ofColumns = new Map<number, CellFormat>();
   readonly #widths: (readonly [at: number, count: number, info: ColumnInfo])[] = [];
   readonly #defaults: Mutable<NonNullable<Sheet['defaults']>> = {};
@@ -144,23 +144,28 @@ class Reader {
     if (isUsual && height) this.#defaults.rowHeight = height;
     if (!isGeneral(number)) format = { ...format, number: number! };
     const shared = Object.keys(format).length ? internFormat(format) : undefined;
-    if (forRow >= 0 && (shared || height !== undefined)) {
-      this.#grid.rows(forRow, 1, {
+    const isSaid = shared !== undefined || fields.some(([letter]) => letter === 'F' || letter === 'P');
+    if (forRow >= 0 && (isSaid || height !== undefined)) {
+      this.#ofRows.set(forRow, {
+        ...this.#ofRows.get(forRow),
         ...(height ? { height, custom: true } : height === 0 && { hidden: true }),
-        ...(shared && { format: shared }),
+        ...(isSaid && { format: shared ?? PLAIN }),
       });
-      if (shared) this.#ofRows.set(forRow, shared);
     } else if (forColumn >= 0 && shared) {
       this.#ofColumns.set(forColumn, shared);
-    } else if (isPlaced && (shared || fields.some(([letter]) => letter === 'F' || letter === 'P')))
+    } else if (isPlaced && isSaid)
       this.#cellAt(this.#row, this.#column).format = shared ?? PLAIN;
   }
 
   workbook(): Workbook {
     const grid = this.#grid, ofColumns = new Map(this.#ofColumns);
+    for (const [row, { format, ...size }] of [...this.#ofRows].sort(([a], [b]) => a - b)) {
+      const isWorthSaying = format && (format !== PLAIN || ofColumns.size); // a plain row, in columns that are not
+      if (isWorthSaying || Object.keys(size).length) grid.rows(row, 1, { ...size, ...(isWorthSaying && { format }) });
+    }
     for (const [key, { format, ...cell }] of this.#cells) {
       const row = Math.floor(key / MAX_COLUMNS), column = key % MAX_COLUMNS,
-        around = this.#ofRows.get(row) ?? ofColumns.get(column),
+        around = this.#ofRows.get(row)?.format ?? ofColumns.get(column),
         own = format ?? around ?? (cell.value === undefined ? undefined : this.#usual);
       grid.cell(row, column, own && Object.keys(own).length ? { ...cell, format: internFormat(own) } : cell);
     }
@@ -230,7 +235,14 @@ function readStyle(value: string, fonts: readonly CellFormat[]): CellFormat {
     ...(has('L') && { left: line }),
     ...(has('R') && { right: line }),
   };
-  const own: CellFont = { ...Object.fromEntries(base), ...(has('D') && { bold: true }), ...(has('I') && { italic: true }) };
+  // A font of the list is all there is to say: what the usual font has beside is not in it
+  const isNamed = fonts[Number(font) - 1] !== undefined, named = fonts[Number(font) - 1]?.font;
+  const without: CellFont = {
+    ...(isNamed && usual.bold && !named?.bold && { bold: false }),
+    ...(isNamed && usual.italic && !named?.italic && { italic: false }),
+    ...(isNamed && usual.underline && !named?.underline && { underline: 'none' as const }),
+  };
+  const own: CellFont = { ...Object.fromEntries(base), ...without, ...(has('D') && { bold: true }), ...(has('I') && { italic: true }) };
   return {
     ...(Object.keys(own).length && { font: own }),
     ...(Object.keys(borders).length && { borders }),

@@ -6,7 +6,7 @@ const ABSOLUTE = /^(?:border(?!-spacing)|font-family$|list-style-type$)/; // lin
 
 // Lengths in points as shares of the size of the text of the book.
 function relative(name: string, value: string, size: number): string {
-  return ABSOLUTE.test(name) ? value : value.replace(/(?<![\w.])(-?\d*\.?\d+)pt\b/g, (_, number: string) => `${Math.round((Number(number) / size) * 1000) / 1000}rem`);
+  return ABSOLUTE.test(name) ? value : value.replace(/(?<![\w.])(-?(?:\d+(?:\.\d+)?|\.\d+))pt\b/g, (_, number: string) => `${Math.round((Number(number) / size) * 1000) / 1000}rem`);
 }
 
 export const declarations = (style: string, size: number): string => parseDeclarations(style)

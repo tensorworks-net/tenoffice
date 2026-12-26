@@ -9,7 +9,8 @@ import type { Id, IdRange } from './sequence.ts';
 
 // What a change may weigh. A cell is 1, and so many are taken in and passed on in about 10 ms (test/huge.speed.ts).
 export const PIECE = 1000;
-const LETTERS = 100, THINGS = 10, FORMATTED = 20, CARRIED = 5; // that weigh as much as a cell; and how much it is to format some letters, or to carry what is in a row
+const LETTERS = 100, THINGS = 10, FORMATTED = 20; // that weigh as much as a cell; and how much it is to format some letters
+const CARRIED = 4, WIDEST = 1000;        // so many cells of a row that are carried elsewhere weigh as much; and more are hardly ever filled
 
 // The values in a value: every number, text, list and object.
 function thingsIn(value: unknown): number {
@@ -24,7 +25,8 @@ const weightOfRange = ([, , length]: IdRange): number => 1 + length / LETTERS;
 type Carried = CarryOp['carry'][number];
 // What is to be where it was at first is mostly there already.
 const weightOfCarried = ([rows, columns, toRows, toColumns]: Carried): number =>
-  (rows[0] === toRows[0] && rows[1] === toRows[1] && columns[0] === toColumns[0] && columns[1] === toColumns[1] ? 1 : rows[2] * CARRIED);
+  (rows[0] === toRows[0] && rows[1] === toRows[1] && columns[0] === toColumns[0] && columns[1] === toColumns[1] ? 1 : rows[2] * rowOf(columns));
+const rowOf = ([, , length]: IdRange): number => 1 + Math.min(length, WIDEST) / CARRIED;
 const sum = <T>(items: readonly T[], weigh: (item: T) => number): number => items.reduce((sum, item) => sum + weigh(item), 0);
 
 // What it is to undo something is found by looking at what is undone: `undoingsOf`.
@@ -81,7 +83,7 @@ function* parts<T>(items: readonly T[], most: number, weigh: (item: T) => number
 
 // Cells of many rows that are carried elsewhere.
 function fewerRows(some: Carried, weight: number): Carried[] {
-  const [rows, columns, toRows, toColumns] = some, most = Math.max(Math.floor(weight / CARRIED), 1);
+  const [rows, columns, toRows, toColumns] = some, most = Math.max(Math.floor(weight / rowOf(columns)), 1);
   if (weightOfCarried(some) <= weight) return [some];
   const part = ([client, first, length]: IdRange, from: number): IdRange => [client, first + from, Math.min(most, length - from)];
   return Array.from({ length: Math.ceil(rows[2] / most) }, (_, i) => [part(rows, i * most), columns, part(toRows, i * most), toColumns]);

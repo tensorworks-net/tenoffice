@@ -108,7 +108,7 @@ export class SlidePointer {
 
   #hit(document: Presentation, [x, y]: Point): Hit | undefined {
     const view = this.#options.view(document);
-    return view && hitTest(view.sheet, x, y, view.environment, { tolerance: (this.#reach * 3) / 5 });
+    return view && hitTest(view.sheet, x, y, view.environment, { tolerance: (this.#reach * 3) / 5, prompts: true });
   }
 
   // ---- what is there ----

@@ -30,7 +30,7 @@ export interface ChartLayout {
   readonly legend?: Rect;                  // its box, which is larger than what is drawn in it
 }
 
-const ROUNDING = 8;
+const ROUNDING = 10;
 
 // What a chart was painted with last, and what came of it.
 interface Painted {

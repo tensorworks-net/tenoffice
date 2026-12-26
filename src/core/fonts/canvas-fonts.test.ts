@@ -25,7 +25,7 @@ class FakeContext {
     const kerning = this.fontKerning === 'none' ? 0 : -0.01 * text.length;
     return { width: Number(size) * ([...text].reduce((sum, letter) => sum + widthOf(letter), 0) + kerning)
       + parseFloat(this.letterSpacing) * text.length, fontBoundingBoxAscent: 900, fontBoundingBoxDescent: 300,
-      actualBoundingBoxAscent: 500 };
+      actualBoundingBoxAscent: 500, actualBoundingBoxDescent: 100 };
   }
 }
 const make = (options?: CanvasFontsOptions) => {
@@ -34,6 +34,10 @@ const make = (options?: CanvasFontsOptions) => {
 };
 
 describe('fonts of a canvas', () => {
+  test('tells how much of its line a text fills', () => {
+    expect(make().fonts.ink!('x', { family: 'Carlito', size: 20 })).toEqual({ above: 10, below: 2 });
+  });
+
   test('finds out which families there are, also after measuring in another mode', () => {
     const { fonts } = make();
     fonts.width('text', { family: 'Carlito', size: 10 }, { features: ['-liga', '-kern'] });

@@ -8,6 +8,7 @@ import type { Chart } from '../../chart/model.ts';
 import type { Media, OfficeDocument } from '../../document/document.ts';
 import type { SetEquations } from '../../math/in-text.ts';
 import { rectPath, solid, type Rect, type Scene } from '../../paint/scene.ts';
+import { isArt } from '../../text/strokes.ts';
 import type { Presets } from '../geometry/presets.ts';
 import { drawnShapes } from '../diagram-shapes.ts';
 import type { DiagramFrame, Drawing, ObjectFrame, Shape, ShapeStyle } from '../model.ts';
@@ -34,10 +35,11 @@ export interface Painters {
   readonly warp?: DrawingEnvironment['warp']; // absent: WordArt is text in lines
   readonly space?: DrawingEnvironment['space']; // absent: what stands in space is flat
   readonly sizeOf?: SizeOf;                // of pictures in points. Absent: tiles are an inch wide and high, bullets and what is stacked in charts square
+  readonly borderArt?: typeof import('../border-art/index.ts'); // of the pages of Word documents. Absent: there are none where they are made of pictures
   readonly letters?: LetterLook;           // for the text of Word documents. Absent: letters are plain, without fills, outlines and effects like those of shapes
 }
 
-const DRAWINGS = 1, SHAPES = 2, TABLES = 4, CHARTS = 8, DIAGRAMS = 16, EQUATIONS = 32, WARPS = 64, SPACE = 128, PICTURES = 1 << 15, LETTERS = 1 << 14, DRAWN = 1 << 16; // the last: diagrams with shapes from a file
+const DRAWINGS = 1, SHAPES = 2, TABLES = 4, CHARTS = 8, DIAGRAMS = 16, EQUATIONS = 32, WARPS = 64, SPACE = 128, PICTURES = 1 << 15, LETTERS = 1 << 14, DRAWN = 1 << 16, BORDERS = 1 << 17; // the last: diagrams with shapes from a file
 const PARTS: { readonly [Name in keyof Painters]-?: readonly [need: number, load: () => Promise<NonNullable<Painters[Name]>>] } = {
   drawings: [DRAWINGS, () => import('./index.ts')],
   presets: [SHAPES, async () => (await import('../geometry/presets.ts')).loadPresets()],
@@ -50,6 +52,7 @@ const PARTS: { readonly [Name in keyof Painters]-?: readonly [need: number, load
   warp: [WARPS, async () => (await import('./warp.ts')).paintWarped],
   space: [SPACE, async () => (await import('./depth/space.ts')).spaceOf],
   sizeOf: [PICTURES, async () => (await import('../edit/media.ts')).sizeOf],
+  borderArt: [BORDERS, () => import('../border-art/index.ts')],
   letters: [LETTERS, async () => (await import('./letters.ts')).letterLook],
 };
 const NAMES = Object.keys(PARTS) as (keyof Painters)[];
@@ -180,6 +183,10 @@ const hasGround = (section: unknown): boolean => {
   return [background, headerRoom, footerRoom, laterPages?.background].some((ground) => ground?.fill?.type !== undefined && ground.fill.type !== 'solid' && ground.fill.type !== 'none');
 };
 
+// Whether they have borders of a style that is not one of lines.
+const hasBorderArt = (section: unknown): boolean => typeof section === 'object' && section !== null && 'borders' in section && typeof section.borders === 'object' && section.borders !== null
+  && Object.values(section.borders).some((side: unknown) => typeof side === 'object' && side !== null && 'style' in side && isArt(String(side.style)));
+
 function ownNeeds(value: Readonly<Record<string, unknown>>): number {
   const { type, preset, drawing, table, warp, scene3d, style, effects, backgroundFill, props, mark, character, section = (props as Readonly<Record<string, unknown>> | null | undefined)?.section } = value;
   if (type === 'chart') return CHARTS;
@@ -192,6 +199,7 @@ function ownNeeds(value: Readonly<Record<string, unknown>>): number {
     | (type === 'table' && typeof table === 'object' ? TABLES : 0)
     | (typeof warp === 'object' ? WARPS : 0)
     | (typeof scene3d === 'string' ? SPACE : 0)
+    | (hasBorderArt(section) ? BORDERS : 0)
     | (isLit(props) || isLit(mark) || isLit(character) ? LETTERS : 0)
     | (USED[(style as ShapeStyle | undefined)?.effect?.index ?? 0] ?? 0);
 }

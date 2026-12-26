@@ -12,7 +12,7 @@
 // Whoever is let in may still be a stranger with bad intentions. They cannot do anything in the name of somebody else, nor
 // disturb what the others do, nor make the room grow beyond their share (limits.ts).
 import { encodeChanges, readChanges } from '../core/edit/binary/index.ts';
-import { opLength, type Change, type Version } from '../core/edit/change.ts';
+import type { Change, Version } from '../core/edit/change.ts';
 import type { Refused } from '../core/edit/check.ts';
 import type { Editor } from '../core/edit/editor.ts';
 import type { History } from '../core/edit/history.ts';
@@ -26,7 +26,7 @@ import type { Connection } from './connection.ts';
 import { editorOf, packDocument, People, SERVER, unpackDocument, type Documents, type Owners } from './documents.ts';
 import { eraOf, marksIn, readLog, type Log, type RecordHead, type StoredEra } from './eras.ts';
 import { Journal, type Former } from './journal.ts';
-import { Allowances, LIMITS, sizeOf, type Limits } from './limits.ts';
+import { Allowances, costOf, LIMITS, type Limits } from './limits.ts';
 import { pack, unpack, type Blobs } from './message.ts';
 import { Moments } from './moments.ts';
 import { inPortions } from './portions.ts';
@@ -301,7 +301,7 @@ export class Room<D> {
   async #receive(seat: Seat, message: Uint8Array): Promise<void> {
     const { person } = seat, limits = { ...LIMITS, ...this.#options.limits };
     seat.heard = performance.now();
-    if (message.length > limits.message) return this.#close(seat);
+    if (message.length > limits.message) return seat.isIn ? this.#refuseAll(seat, 'It is more than there may be in one message') : this.#close(seat);
     const wait = this.#allowances.take(person, message.length);
     if (wait) return seat.isIn ? this.#say(seat, { wait }) : this.#close(seat);
     const { head, parts } = unpack(message, WORDS), { hello, sign, ask } = fromGuest(head);
@@ -316,7 +316,7 @@ export class Room<D> {
       return this.#serve(seat, async () => { await this.#answer(seat, ask); seat.isAsking = false; });
     }
     const changes = parts('changes');
-    if (changes.length) await this.#serve(seat, () => this.#take(seat, changes, message.length));
+    if (changes.length) await this.#serve(seat, () => this.#take(seat, changes));
     if (isSign(sign) && message.length < SIGN && this.#seats.has(seat) && this.#mayUse(seat, sign.client)) this.#show(seat, sign);
   }
 
@@ -418,19 +418,17 @@ export class Room<D> {
 
   // Takes in what somebody has done, between two portions of which others have their turn. Nobody hears of the first before the
   // last is in, and it is stored as a whole, or a table might be found half sorted. So it goes on to the end if they are gone.
-  async #take(seat: Seat, parts: readonly Uint8Array[], sent: number): Promise<void> {
+  async #take(seat: Seat, parts: readonly Uint8Array[]): Promise<void> {
     const { person } = seat, { things } = { ...LIMITS, ...this.#options.limits }, wait = this.#allowances.take(person, 0);
     if (!seat.isIn) return;
     if (wait) return this.#say(seat, { wait }); // there was more before it, which has kept the room busy
     const taken: Uint8Array[] = [], counts = new Map<number, number>();
     function* changes() { for (const part of parts) yield* readChanges(part, things); }
-    let cost = -sent;                      // which has been counted
     const work = inPortions(changes(), (portion) => {
-      for (const change of portion) cost += costOf(change);
       const news = this.#takePortion(seat, portion, counts);
       if (news.length) taken.push(encodeChanges(news));
       return seat.isIn;
-    }).then((spent) => this.#allowances.charge(person, Math.max(0, cost) + BUSY * spent)).finally(() => {
+    }).then((spent) => this.#allowances.charge(person, BUSY * spent)).finally(() => {
       this.#taking.delete(done);
       this.#batch.push({ seat, counts, changes: taken });
       this.#takeOwn();
@@ -441,8 +439,13 @@ export class Room<D> {
       await work;
     } catch (error) {
       if (!(error instanceof RangeError)) throw error;
-      this.#refuse(seat, [{ change: { client: 0, seq: 0, after: {}, ops: [] }, reason: error.message }]);
+      this.#refuseAll(seat, error.message);
     }
+  }
+
+  // What cannot even be read.
+  #refuseAll(seat: Seat, reason: string): void {
+    this.#refuse(seat, [{ change: { client: 0, seq: 0, after: {}, ops: [] }, reason }]);
   }
 
   // Returns what is new of it.
@@ -596,8 +599,3 @@ export class Room<D> {
     }
   }
 }
-
-// What a change takes of the memory at most, whatever is in it (test/room.memory.ts). Of letters that are typed one behind the
-// other only the first is a change by itself. Whatever is moved in a list gets another place, each for itself.
-const costOf = ({ ops, typed = '', heard = [] }: Change): number =>
-  1500 + sizeOf(ops) + 50 * typed.length + 150 * heard.length + ops.reduce((sum, op) => sum + ('move' in op ? 700 * opLength(op) : 0), 0);

@@ -2,7 +2,7 @@ import { expect, test } from 'vitest';
 import type { Chart, View3D } from '../chart/model.ts';
 import { namespaces } from '../package/namespaces.ts';
 import { parseXml, serialize, xml } from '../package/xml.ts';
-import { paragraph, richText, run } from '../text/text.ts';
+import { isParagraph, paragraph, richText, run } from '../text/text.ts';
 import { readView, writeView } from './chart-view.ts';
 import { readChart } from './charts.ts';
 import { writeChart } from './charts-write.ts';
@@ -133,4 +133,12 @@ test('a point that only has another label looks like its series', () => {
   const back = again(barChart({}, { line: { fill: { type: 'solid', color: { rgb: '00FF00' } }, width: 1 }, labels: { showValue: true, points: { 1: { hidden: true } } } }));
   expect(back.series[0]).toMatchObject({ line: { fill: { color: { rgb: '00FF00' } } } });
   expect(back.series[0]!.points?.[1]).toBeUndefined();
+});
+
+test('a title without words says what it does in the chart: the name of the only series, or what stands for one', () => {
+  const words = (chart: Chart): (string | undefined)[] => [chart.title, chart.axes[1]?.title].map((title) => title?.text?.blocks.map((block) => (isParagraph(block) ? block.content.map(({ text }) => text).join('') : '')).join());
+  const [bar, two] = [barChart({}), barChart({ title: { font: { size: 14 } } })], [only] = bar.series;
+  expect(words(again(bar))).toEqual(['S', undefined]);
+  expect(words(again(barChart({ noAutoTitle: true })))).toEqual([undefined, undefined]);
+  expect(words(again({ ...two, series: [only!, { ...only!, index: 1 }], axes: bar.axes.map((axis) => ({ ...axis, title: {} })) }))).toEqual(['Chart Title', 'Axis Title']);
 });

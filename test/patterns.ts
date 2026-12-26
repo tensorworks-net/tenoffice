@@ -2,55 +2,16 @@
 // a pattern busy for minutes. Each pattern in the sources gets texts that are made from itself, with a piece of them repeated,
 // and has to be done with them in time. It finds what grows with the square of the length, and what doubles with every letter.
 //
+// `test/patterns.test.ts` does the same with a few texts for each and is quick; this one thinks of more.
+//
 //   ./dev small node test/patterns.ts [file or directory …] [--each 1000]     milliseconds for each pattern
-import { readdirSync, readFileSync, statSync } from 'node:fs';
-import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import vm from 'node:vm';
+import { patternsOf } from '../tools/fuzz/patterns.ts';
 import { dice, pick } from './dice.ts';
 
 const { values, positionals } = parseArgs({ allowPositionals: true, options: { each: { type: 'string', default: '1000' } } });
 const LONG = 60_000, FEW = 28, TOO_LONG = 400, SLOW = 120, roll = dice(5);
-
-function* filesIn(path: string): Generator<string> {
-  if (statSync(path).isDirectory()) for (const name of readdirSync(path)) yield* filesIn(join(path, name));
-  else if (/\.ts$/.test(path) && !/\.test\.ts$/.test(path)) yield path;
-}
-
-// ---- the patterns of a file ----
-
-interface Found { readonly line: number; readonly source: string; readonly flags: string }
-
-// Whether a slash begins a pattern is seen from what stands before it.
-function* patternsIn(code: string): Generator<Found> {
-  let last = '\n';
-  for (let i = 0; i < code.length;) {
-    const sign = code[i]!;
-    if (code.startsWith('//', i)) { i = code.indexOf('\n', i); if (i < 0) return; continue; }
-    if (code.startsWith('/*', i)) { i = code.indexOf('*/', i) + 2; continue; }
-    if (sign === "'" || sign === '"') {
-      for (i++; i < code.length && code[i] !== sign; i++) if (code[i] === '\\') i++;
-      i++; last = 'a';
-      continue;
-    }
-    if (sign === '/' && /[(,=:[!&|?{};>\n]|return/.test(last)) {
-      const start = i++;
-      for (let inClass = false; i < code.length && (inClass || code[i] !== '/'); i++) {
-        if (code[i] === '\\') i++;
-        else if (code[i] === '[') inClass = true;
-        else if (code[i] === ']') inClass = false;
-      }
-      const source = code.slice(start + 1, i++), flags = /^[a-z]*/.exec(code.slice(i, i + 8))![0];
-      i += flags.length; last = 'a';
-      if (!source.includes('\n')) yield { line: code.slice(0, start).split('\n').length, source, flags };
-      continue;
-    }
-    const word = /^\w+/.exec(code.slice(i, i + 80))?.[0];
-    if (word) last = word === 'return' ? word : 'a';
-    else if (!/\s/.test(sign)) last = sign === '`' ? 'a' : sign;
-    i += word?.length ?? 1;
-  }
-}
 
 // ---- a text that a pattern might match ----
 
@@ -127,7 +88,7 @@ function timeOf(pattern: RegExp, text: string): number {
   return performance.now() - start;
 }
 
-function slowestOf({ source, flags }: Found): string | undefined {
+function slowestOf({ source, flags }: RegExp): string | undefined {
   const isSticky = flags.includes('y'), pattern = new RegExp(isSticky ? `^(?:${source})` : source, flags.replace(isSticky ? /[yg]/g : '', '')), end = performance.now() + Number(values.each);
   for (let round = 0; round < 100 && performance.now() < end; round++) {
     const text = new Sampler(source).choice();
@@ -144,14 +105,12 @@ function slowestOf({ source, flags }: Found): string | undefined {
   return undefined;
 }
 
-let count = 0, slow = 0;
-for (const root of positionals.length ? positionals : ['src']) for (const file of filesIn(root)) for (const found of patternsIn(readFileSync(file, 'utf8'))) {
-  if (!/[*+]|\{\d+,\}/.test(found.source)) continue;
-  count++;
-  let text: string | undefined;
-  try { text = slowestOf(found); } catch (error) { console.log(`${file}:${found.line}  not tried: ${(error as Error).message}`); continue; }
-  if (text === undefined) continue;
+const patterns = patternsOf((path) => !positionals.length || positionals.some((part) => path.startsWith(part))).filter(({ pattern }) => /[*+]|\{\d+,\}/.test(pattern.source));
+let slow = 0;
+for (const { pattern, text, places } of patterns) {
+  const worst = slowestOf(pattern);
+  if (worst === undefined) continue;
   slow++;
-  console.log(`${file}:${found.line}  /${found.source}/${found.flags}\n    ${text.slice(0, 300)}`);
+  console.log(`${places.join(' ')}  ${text}\n    ${worst.slice(0, 300)}`);
 }
-console.log(`${count} patterns, ${slow} slow`);
+console.log(`${patterns.length} patterns, ${slow} slow`);

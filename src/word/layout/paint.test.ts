@@ -1,4 +1,5 @@
 import { expect, test } from 'vitest';
+import * as borderArt from '../../core/drawing/border-art/index.ts';
 import type { Item, Scene, Tag } from '../../core/paint/scene.ts';
 import { embedded, paragraph, richText, run, type Block, type Inline } from '../../core/text/text.ts';
 import { paintPage } from './paint.ts';
@@ -18,9 +19,9 @@ const boxes = (scene: Scene) => flat(scene).filter((item) => item.type === 'path
 
 test('a section has a background of its own, behind all of the page or within the margins', () => {
   const fill = { type: 'solid', color: { rgb: '00ff00' } } as const, page = { width: 100, height: 200, marginTop: 10, marginBottom: 20, marginLeft: 5, marginRight: 15 };
-  const first = (background: object | undefined): number[] | undefined => boxes(scenes([paragraph('a')], { background: { rgb: 'ff0000' }, section: { ...page, ...(background && { background: { fill, ...background } }) } })[0]!)[0];
+  const first = (background: object | undefined, showBackground = true): number[] | undefined => boxes(scenes([paragraph('a')], { background: { rgb: 'ff0000' }, settings: { defaultTabSize: 36, compatibility: {}, showBackground }, section: { ...page, ...(background && { background: { fill, ...background } }) } })[0]!)[0];
   expect([first(undefined), first({}), first({ withinMargins: true })]).toEqual([[0, 0, 100, 200], [0, 0, 100, 200], [5, 10, 85, 180]]);
-  expect(first({ fill: { type: 'none' } })).toBeUndefined();
+  expect([first({ fill: { type: 'none' } }), first(undefined, false)]).toEqual([undefined, undefined]); // which Word has on the web only
 });
 
 test('paragraphs with the same borders share one box, with others they do not', () => {
@@ -133,6 +134,14 @@ test('page borders at a distance from the page or the text, on the pages they ar
   expect(outer({ offsetFrom: 'page' })).toEqual([[4, 4, 116, 116], [4, 4, 116, 116]]);
   expect(outer({ offsetFrom: 'text', display: 'first' })).toEqual([[5, 5, 115, 115], []]);
   expect(outer({ offsetFrom: 'page', display: 'notFirst' })).toEqual([[], [4, 4, 116, 116]]);
+});
+
+test('page borders made of pictures are drawn by what was loaded for them, and stay away without', () => {
+  const side = { style: 'hearts', width: 10, space: 4, color: { rgb: 'ff0000' } }, borders = { top: side, bottom: side, left: side, right: side, offsetFrom: 'page' } as const;
+  const drawn = (options: object) => { const layout = lay(wordDocument([paragraph('a')], { section: { borders } }), options); return boxes(paintPage(layout.context, layout.pages[0]!).scene); };
+  const all = drawn({ borderArt }), [left, top, right, bottom] = [0, 1, 2, 3].map((k) => (k < 2 ? Math.min : Math.max)(...all.map((box) => box[k]!)));
+  expect([left! > 4, left! < 6, top! < 6, right! > 114 && right! < 116, bottom! > 112 && bottom! < 116]).toEqual([true, true, true, true, true]);
+  expect(drawn({})).toEqual([]);
 });
 
 test('a row of fixed height cuts its text off, and a hidden row is not there if its text is hidden as well', () => { // AcademicLetter_TP10067035.dotx

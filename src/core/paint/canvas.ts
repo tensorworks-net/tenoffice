@@ -11,7 +11,7 @@ import { applyEffects } from './canvas/effects.ts';
 import { filteredImage } from './canvas/filters.ts';
 import { composite, createLayer, layerOf } from './canvas/layer.ts';
 import { type Context, inParts, matrixOf, type Painter, type PaintOptions, placed, scaleOf, strokeWith, trace } from './canvas/painter.ts';
-import { drawSprite, isOnePicture } from './canvas/sprites.ts';
+import { cutThemselves, drawSprite, isOnePicture } from './canvas/sprites.ts';
 import { paintAfter, type Shown } from './canvas/still.ts';
 import { fillWith, styleOf, withMask } from './canvas/style.ts';
 import { drawText } from './canvas/text.ts';
@@ -132,6 +132,11 @@ function drawGroup(painter: Painter, group: GroupItem, onlyBehind = false, conte
   const { items, transform, opacity = 1, effects = [], blend } = group;
   if (opacity <= 0) return;
   context.save();
+  if (painter.isUncut) {
+    trace(context, rectPath(painter.visible));
+    context.clip();
+    painter = { ...painter, isUncut: false };
+  }
   const inside = transform ? placed(painter, transform) : painter;
   if (effects.length || blend || blendsInside(items) || (opacity < 1 && !fadesAsOne(items) && !isOnePicture(painter, items))) {
     const layer = layerOf(inside, { of: group, as: onlyBehind ? 'behind' : '', shown: items, area: effectsBounds(group), isCostly: effects.length > 0 }, (inner) => {
@@ -150,11 +155,13 @@ function drawGroup(painter: Painter, group: GroupItem, onlyBehind = false, conte
 
 function drawItems(painter: Painter, group: GroupItem, contents: Contents = paint): void {
   const { context, visible } = painter, { items, clip, clipRule } = group;
-  if (clip) {
+  if (!clip) return contents(painter, items);
+  const area = contentBounds(group), isUncut = cutThemselves(painter, items, clip, area);
+  if (!isUncut) {
     trace(context, clip);
     context.clip(clipRule);
   }
-  contents(clip ? { ...painter, visible: intersection(visible, contentBounds(group)) } : painter, items);
+  contents({ ...painter, visible: intersection(visible, area), isUncut }, items);
 }
 
 function drawWithEffects(painter: Painter, group: GroupItem, effects: readonly Effect[], onlyBehind: boolean): void {

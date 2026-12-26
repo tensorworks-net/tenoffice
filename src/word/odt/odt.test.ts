@@ -133,6 +133,13 @@ test('pictures in the line and beside the text', async () => {
   expect(Object.values(back.media)[0]!.data).toEqual(data);
 });
 
+test('paragraphs in a frame are in a text box, and run down or up there too', async () => {
+  const at = { relativeTo: 'page', offset: 30 }, frame = { width: 50, height: { points: 80, rule: 'exactly' }, x: at, y: at, wrap: 'around' };
+  const back = await again(withBody((['down', 'up', undefined] as const).flatMap((frameDirection) => [paragraph('in it', { frame, ...(frameDirection && { frameDirection }) }), paragraph('x')])));
+  const shapes = paragraphs(back).flatMap(embedsIn).map((embed) => (embed as InlineDrawing).drawing as Shape);
+  expect(shapes.map(({ body, frame: { width, height } = { width: 0, height: 0 } }) => [body?.direction, width, height])).toEqual([['eastAsian', 50, 80], ['rotated270', 50, 80], [undefined, 50, 80]]);
+});
+
 test('drawings in the margins above and below stay there', async () => {
   const at = (relativeTo: 'topMargin' | 'bottomMargin'): InlineDrawing => ({ type: 'drawing', drawing: { type: 'shape', id: relativeTo, frame: { x: 0, y: 0, width: 50, height: 30 }, geometry: { preset: 'rect' } }, anchor: { x: { relativeTo: 'column', offset: 0 }, y: { relativeTo, align: 'center' }, wrap: 'none' } });
   const back = await again(withBody([paragraph([embed(at('topMargin')), embed(at('bottomMargin'))])]));
@@ -409,6 +416,14 @@ test('a grid that only says how many lines a page has', async () => {
   const layout = '<style:page-layout style:name="p1"><style:page-layout-properties fo:page-width="500pt" fo:page-height="800pt" fo:margin="50pt" style:layout-grid-mode="line" style:layout-grid-lines="35"/></style:page-layout>';
   const { section } = await flat('<text:p>x</text:p>', { automatic: layout, masters: '<style:master-page style:name="Standard" style:page-layout-name="p1"/>' });
   expect(section.grid).toEqual({ type: 'lines', linePitch: 20 });
+});
+
+test('a grid with room for ruby, and fewer lines than fit', async () => {
+  const layout = (more: string) => `<style:page-layout style:name="p1"><style:page-layout-properties fo:margin="50pt" style:layout-grid-mode="line" style:layout-grid-lines="12" style:layout-grid-base-height="20pt" style:layout-grid-ruby-height="5pt" ${more}/></style:page-layout>`;
+  for (const [more, ruby] of [['', 5], ['style:layout-grid-ruby-below="true"', -5]] as const) {
+    const document = await flat('<text:p>x</text:p>', { automatic: layout(more), masters: '<style:master-page style:name="Standard" style:page-layout-name="p1"/>' });
+    expect([document.section.grid, (await again(document)).section.grid]).toEqual(Array.from({ length: 2 }, () => ({ type: 'lines', linePitch: 25, lines: 12, ruby })));
+  }
 });
 
 test('a style without borders has none of the room that the style it is based on has for its own', async () => {

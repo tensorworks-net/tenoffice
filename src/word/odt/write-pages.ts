@@ -256,13 +256,15 @@ class MasterWriter {
       if (line && thick) lines[side] = { ...line, space: padding };
     }
     if (Object.keys(lines).length) writeBorders(lines, attributes, out.rgb.bind(out), (element) => children.push(element));
-    const ground = props.background ?? { fill: backgroundFill ?? (background && !('auto' in background) ? { type: 'solid', color: background } : { type: 'none' }) };
+    const ground = props.background ?? { fill: (settings.showBackground && (backgroundFill ?? (background && !('auto' in background) ? { type: 'solid', color: background } : undefined))) || { type: 'none' } };
     writeGround(ground.fill, attributes, out, children, { width, height });
     if (ground.withinMargins) out.warn('Backgrounds of pages go to the edges of the paper, and no longer only to the margins');
     if (!own && !kept.length && !children.some((node) => node.name === 'style:footnote-sep')) children.push(FOOTNOTE_LINE);
     const properties = xml(LAYOUT, {
       ...attributes, 'fo:page-width': toLength(width), 'fo:page-height': toLength(height), 'style:print-orientation': landscape ? 'landscape' : 'portrait', 'style:num-format': writeNumberFormat(pageNumbers?.format), 'loext:margin-gutter': gutter ? toLength(gutter) : undefined,
-      'style:writing-mode': direction === 'down' ? 'tb-rl' : rtl ? 'rl-tb' : attributes['style:writing-mode'], ...(grid?.type && { 'style:layout-grid-mode': grid.type === 'lines' ? 'line' : 'both', 'style:layout-grid-base-height': grid.linePitch ? toLength(grid.linePitch) : undefined, 'style:layout-grid-ruby-height': '0pt' }),
+      'style:writing-mode': direction === 'down' ? 'tb-rl' : rtl ? 'rl-tb' : attributes['style:writing-mode'], ...(grid?.type && { 'style:layout-grid-mode': grid.type === 'lines' ? 'line' : 'both', 'style:layout-grid-lines': grid.lines === undefined ? undefined : `${grid.lines}`,
+        'style:layout-grid-base-height': grid.linePitch ? toLength(grid.linePitch - Math.abs(grid.ruby ?? 0)) : undefined, 'style:layout-grid-ruby-height': toLength(Math.abs(grid.ruby ?? 0)),
+        'style:layout-grid-ruby-below': grid.ruby && grid.ruby < 0 ? 'true' : undefined }),
     }, children.filter((node) => node.name === 'style:background-image'), writeColumns(props.columns, roomOf(props)), children.filter((node) => node.name !== 'style:background-image'));
     const area = (kind: Kind, margin: number, distance: number, own: HeaderRoom | undefined): XmlElement => {
       const look = child(kept.find((element) => element.name === `style:${kind}-style`), AREA), room = Math.max(round(Math.abs(margin) - distance), 0), toText = kind === 'header' ? 'fo:margin-bottom' : 'fo:margin-top';

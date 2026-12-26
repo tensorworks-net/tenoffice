@@ -33,6 +33,7 @@ things are stored:
 | `journal.ts`, `message.ts` | how a document and its changes are stored, and what is sent |
 | `words.ts` | what a room and a link say to each other, and which versions of the library understand each other |
 | `documents.ts`, `limits.ts` | how a document is stored, and who may undo what; how much one person may send and bring in |
+| `portions.ts` | taking in a great deal without holding up the others |
 | `moments.ts`, `eras.ts` | which versions there were, and looking at them |
 | `seats.ts` | what each page keeps in the storage of a browser |
 | `carry.ts` | what was written by somebody who was away while the history was begun anew, once or several times |
@@ -297,14 +298,18 @@ Whoever was let in may still send anything. `hostile.test.ts` has what we could 
 - **Nobody acts for somebody else.** A client number belongs to whom it was first seen with, also if that was only in a sign.
 - **Nobody keeps the others from working.** What somebody sends and brings in, what is fetched for them and the time it takes are
   taken from an allowance that grows again (`atOnce`, `perSecond`). Whoever has used it up is told to wait, and `Link` does.
-  After a fifth of a second it is the turn of others.
+  What comes from one person is taken in a few changes at a time, 20 ms or one change, and then it is the turn of others.
+- **No change is large.** What a command does to more than a thousand cells, pieces of text or items is several changes
+  (`pieces.ts`), and a room refuses one that should have been. A message may have 64 MB (`message`) and a change three million values
+  (`things`); whoever sends more is told that it is refused, and `Link` sets it aside for the application (`lost`).
 - **There is an end to the memory.** What the changes of one person take is counted, too high rather than too low, and there is no more
-  than `inAll` of it, 256 MB. So a room takes no more than twice the document, that for each person who is ever let in, and what is
-  in a message while it is looked at. Once somebody has used half of it the history is begun anew when nobody is there, and it
-  counts from zero.
+  than `inAll` of it, 512 MB: 200,000 cells are about half of that. So a room takes no more than twice the document, that for each
+  person who is ever let in, and what is in a message while it is looked at. Once somebody has used half of it the history is begun
+  anew when nobody is there, and it counts from zero.
 
-The one thing that is left is a single change that is large and laborious, which can keep a room busy for some seconds. Only a
-process of its own helps against that.
+One thing is left: a change that somebody has forged, so that it looks right and fails halfway, makes the room do the whole history
+once more, two seconds for a million changes. It counts against them, so they can do it about every ten seconds. Only a process for
+each room helps the other rooms against that.
 
 The other way round, a page looks at all that a server says before it does anything with it. If it makes no sense, it connects
 again; if it does not go with what is here, it asks for everything anew. What was written here is the last to go: it counts as
@@ -420,9 +425,9 @@ begun anew: take the document as it is, choose a new `epoch` (any number that no
 with that document and it and with new client numbers. What was deleted is gone then, and nothing from before can be undone.
 
 Whoever was away and still has the old document cannot do harm: their changes are refused, for they do not know the new
-epoch. To bring over what they did, someone has to have kept the old history. `carryOver(late, old, fresh)` makes one change
-of it for the new one: `old` is a replica with the old history, `fresh` one of the document that was written out. If the old
-history is gone, so are changes that nobody had heard of.
+epoch. To bring over what they did, someone has to have kept the old history. `carryOver(late, old, fresh)` makes changes for the
+new one of it, one step to undo: `old` is a replica with the old history, `fresh` one of the document that was written out. If the
+old history is gone, so are changes that nobody had heard of. Rows that they had sorted come over as cells with other contents.
 
 ## What a page has to load
 

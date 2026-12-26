@@ -24,7 +24,7 @@ import { Axis, axisOf } from './axis.ts';
 import { fitsCell } from './fits.ts';
 import { LineEdits } from './lines.ts';
 import { Carries, cellsOf, idOf, keyOf, together, type Key, type Places } from './places.ts';
-import { carriedText, seenFrom, type CellId } from './carried.ts';
+import { carriedText, isSameCell, seenFrom, type CellId } from './carried.ts';
 import { PLAIN } from './selection.ts';
 
 type What = 'rows' | 'columns';
@@ -221,27 +221,34 @@ export const grids = (moved: (grid: ObjectId) => void) => (host: Host): Grids =>
   const carryAll = (grid: ObjectId, { carries, outside }: State): void => {
     const since = carries.take();
     if (!since) return;
-    const value = gridAt(grid) as Grid, rows = axis(grid, 'rows'), columns = axis(grid, 'columns'), cells = new Map<string, [number, number, Cell | null]>();
-    const put = (row: Id, column: Id, cell: Cell | undefined): void => {
-      const at = indexOf(rows, row, 'rows'), from = indexOf(columns, column, 'columns');
+    const value = gridAt(grid) as Grid, rows = axis(grid, 'rows'), columns = axis(grid, 'columns'), cells = new Map<number, [number, number, Cell | null]>();
+    const put = (row: Id, at: number | undefined, column: Id, cell: Cell | undefined): void => {
+      const from = at === undefined ? undefined : indexOf(columns, column, 'columns');
       if (at === undefined || from === undefined) outside.set(row, column, cell);
-      else cells.set(`${at} ${from}`, [at, from, cell ?? null]);
+      else cells.set(at * MAX_COLUMNS + from, [at, from, cell ?? null]);
     };
-    const gone: [row: Id, column: Id][] = [], come: [row: Id, column: Id, cell: Cell][] = [];
+    const come: (readonly [row: Id, at: number | undefined, column: Id, cell: Cell])[] = [];
+    let hasFormulas = false;
     for (const key of since.rows()) {
       const row = idOf(key), at = indexOf(rows, row, 'rows');
-      const here = at === undefined ? [] : Array.from(value.cells({ ...WHOLE_SHEET, top: at, bottom: at }), ([, from, cell]) =>
-        [columns ? columns.idAt(from) : [BASE, from] as Id, cell] as const);
+      const here = at === undefined ? [] : Array.from(value.cells({ ...WHOLE_SHEET, top: at, bottom: at }), ([, from, cell]) => [idIn(columns, from), cell] as const);
+      // Where the cells beside the last one go as well.
+      let first: Id = [BASE, 0], length = 0, to: CellId = [row, first], toAt = at;
       for (const [column, cell] of [...here, ...Array.from(outside.rows.get(key) ?? [], ([from, cell]) => [idOf(from), cell] as const)]) {
-        const [toRow, toColumn] = since.placeOf([row, column]);
-        if (keyOf(toRow) === key && keyOf(toColumn) === keyOf(column)) continue;
-        gone.push([row, column]);
-        come.push([toRow, toColumn, carriedCell(cell, [row, column], [toRow, toColumn])!]);
+        if (column[0] !== first[0] || column[1] < first[1] || column[1] >= first[1] + length) {
+          first = column;
+          ({ cell: to, length } = since.look('home', [row, column], MAX_COLUMNS));
+          toAt = indexOf(rows, to[0], 'rows');
+        }
+        const toColumn: Id = [to[1][0], to[1][1] + column[1] - first[1]];
+        if (isSameCell([row, column], [to[0], toColumn])) continue;
+        put(row, at, column, undefined);
+        come.push([to[0], toAt, toColumn, carriedCell(cell, [row, column], [to[0], toColumn])]);
+        hasFormulas ||= cell.formula !== undefined;
       }
     }
-    for (const place of gone) put(...place, undefined);
     for (const place of come) put(...place);
-    if (come.some(([, , { formula }]) => formula !== undefined)) moved(grid);
+    if (hasFormulas) moved(grid);
     if (cells.size) host.apply(host.locate(grid), { path: [], edit: { cells: [...cells.values()] } satisfies GridEdit });
   };
 

@@ -22,6 +22,10 @@ export function colorPlace(view: SeriesView, point: number | undefined, { chart 
 
 const own = ({ series }: SeriesView, point: number | undefined): readonly (ShapeLook | undefined)[] => [series, point === undefined ? undefined : series.points?.[point]];
 
+// What Office draws around white bars that would have no line.
+const OUTLINE: Line = { width: 0.75, fill: { type: 'solid', color: { rgb: '000000' } } };
+const isSeen = (line: Line | undefined): boolean => line?.fill !== undefined && line.fill.type !== 'none';
+
 const BETWEEN_BINS: Line = { width: 0.75, fill: { type: 'solid', color: { theme: 'bg1' } } };
 
 // Most points look like their series: those share one look.
@@ -40,7 +44,8 @@ function ownFill(view: SeriesView, point: number | undefined, kit: Kit, negative
   const { series } = view, single = point === undefined ? undefined : series.points?.[point];
   if (!negative || !(single?.invertIfNegative ?? series.invertIfNegative)) return look;
   if (look.fill && look.fill.type !== 'solid') return look;
-  return { ...look, fill: { type: 'solid', color: single?.invertedColor ?? series.invertedColor ?? { rgb: 'FFFFFF' } } };
+  const color = single?.invertedColor ?? series.invertedColor;
+  return { ...look, fill: { type: 'solid', color: color ?? { rgb: 'FFFFFF' } }, ...(!color && !isSeen(look.line) && { line: OUTLINE }) };
 }
 
 export const lineLook = (view: SeriesView, point: number | undefined, kit: Kit): ShapeLook =>

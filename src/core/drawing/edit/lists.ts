@@ -7,6 +7,7 @@ import { around, refit, settle } from './arrange.ts';
 import { isConnector } from './connect.ts';
 import { Draft } from './draft.ts';
 import { copies, everyDrawing, newNumber } from './ids.ts';
+import { namesIn } from './insert.ts';
 import { drawingAt, everyPlaced, isLocked, listAround, ownFrame, selectedIn, slotOf, type DrawingOptions, type DrawingSelection } from './places.ts';
 import { groupsAround, tidy, type Point } from './transform.ts';
 
@@ -93,9 +94,9 @@ export function duplicate<D>(document: D, selection: DrawingSelection, options: 
   const { by: [dx, dy] = [18, 18] } = options, draft = new Draft<unknown>(document);
   const drawings: { path: Path }[] = [], all = new Map<string, string>();
   for (const { list, indexes } of byList(document, selection)) {
-    const originals = indexes.flatMap((index): Drawing[] => {
+    const naming = namesIn(draft.get<readonly Drawing[]>(list) ?? []), originals = indexes.flatMap((index): Drawing[] => {
       const path = [...list, index], drawing = drawingAt(document, path), frame = drawing && ownFrame(drawing, path, options);
-      return drawing ? [frame ? { ...drawing, frame: tidy({ ...frame, x: frame.x + dx, y: frame.y + dy }) } : drawing] : [];
+      return drawing ? [{ ...drawing, ...(drawing.name && { name: naming(drawing) }), ...(frame && { frame: tidy({ ...frame, x: frame.x + dx, y: frame.y + dy }) }) }] : [];
     });
     const copied = copies(originals), at = draft.get<readonly unknown[]>(list)!.length;
     draft.insert(list, at, copied.drawings);

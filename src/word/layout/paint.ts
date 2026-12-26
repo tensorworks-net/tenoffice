@@ -6,6 +6,7 @@ import { IDENTITY, multiply, rectPath, solid, transformPoint, translation, type 
   type Scene, type Tag } from '../../core/paint/scene.ts';
 import { cellTag, noteTag, paragraphTag, rowTag, tableTag } from '../../core/paint/tags.ts';
 import { paintLines } from '../../core/text/layout.ts';
+import type { ArtSide } from '../../core/drawing/border-art/index.ts';
 import type { Fill } from '../../core/drawing/model.ts';
 import type { BorderLine, ParagraphProps } from '../../core/text/properties.ts';
 import type { HeaderRoom, SectionProps, WordEmbed } from '../model.ts';
@@ -14,7 +15,7 @@ import { paintObject, paintPlaced, type DrawingPainter } from './drawings.ts';
 import type { ParagraphFormat } from './format.ts';
 import { paintBorders, paintShading } from './paint-table.ts';
 import { shadowOf } from './paragraph.ts';
-import { drawnStyle, isVisible, roomOfBorder, strokeBeside, strokeSide, thicknessOf } from '../../core/text/strokes.ts';
+import { drawnStyle, isArt, isVisible, roomOfBorder, strokeBeside, strokeSide, thicknessOf } from '../../core/text/strokes.ts';
 import { cellMatrix } from './tables.ts';
 import { turnedRect, turnMatrix } from './turn.ts';
 import { isBegun, isRowBegun, isTableBegun, type CellFragment, type FloatFragment, type LaidPage, type ParagraphFragment, type StoryFragment, type TableFragment } from './types.ts';
@@ -176,8 +177,9 @@ class Painter implements DrawingPainter {
   // ---- the page itself ----
 
   #background(): Scene {
-    const { background, backgroundFill } = this.context.document, { width, height, section: { props } } = this.#page, box = { x: 0, y: 0, width, height };
+    const { background, backgroundFill, settings } = this.context.document, { width, height, section: { props } } = this.#page, box = { x: 0, y: 0, width, height };
     if (props.background) return this.#filled(props.background.withinMargins ? this.#withinMargins(props) : box, props.background.fill);
+    if (!settings.showBackground) return []; // Word has it on the web only
     const filled = this.#filled(box, backgroundFill);
     return filled.length || !background ? filled : this.#filled(box, { type: 'solid', color: background });
   }
@@ -212,8 +214,17 @@ class Painter implements DrawingPainter {
     const [x1, y1, x2, y2] = offsetFrom === 'page'
       ? [left?.space ?? 0, top?.space ?? 0, width - (right?.space ?? 0), height - (bottom?.space ?? 0)]
       : [around.x, around.y, around.x + around.width, around.y + around.height];
-    const items = this.#lines(borders, x1, y1, x2, y2);
+    const items = [...this.#lines(borders, x1, y1, x2, y2), ...this.#pictures(borders, { x: x1, y: y1, width: x2 - x1, height: y2 - y1 })];
     return items.length ? [{ type: 'group', items, tag: { role: 'Artifact' } }] : [];
+  }
+
+  // Those made of little pictures, if what draws them was loaded.
+  #pictures(borders: NonNullable<SectionProps['borders']>, rect: Rect): Item[] {
+    const { borderArt } = this.context.source.options;
+    if (!borderArt) return [];
+    const side = (line: BorderLine | undefined): ArtSide | undefined =>
+      (line && isArt(line.style) ? { style: line.style, size: line.width, color: resolveColor(line.color ?? { auto: true }, this.#colors) } : undefined);
+    return borderArt.paintBorderArt({ top: side(borders.top), right: side(borders.right), bottom: side(borders.bottom), left: side(borders.left) }, rect);
   }
 
   #lines({ top, bottom, left, right }: NonNullable<HeaderRoom['borders']>, x1: number, y1: number, x2: number, y2: number): Item[] {

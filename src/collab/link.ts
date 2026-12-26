@@ -428,8 +428,10 @@ export class Link<D, S = unknown> {
     const parts: Uint8Array[] = [];
     let size = 0;
     await inPortions(unsentOf(epoch), (portion) => {
-      parts.push(encodeChanges(portion));
-      return (size += parts.at(-1)!.length) < MUCH;
+      const part = encodeChanges(portion);
+      if (size && size + part.length > 2 * MUCH) return false; // a film goes by itself
+      parts.push(part);
+      return (size += part.length) < MUCH;
     });
     if (this.#connection === connection) this.#send({}, { changes: parts });
   }

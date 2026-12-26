@@ -220,7 +220,7 @@ export function legacyPicture(id: string | undefined, context: ReadContext): Pic
 function writeObject(object: ObjectFrame, context: WriteContext): XmlElement {
   const frame = object.frame ?? NO_FRAME;
   const embedded = object.data === undefined ? undefined : context.media.add(object.data);
-  const type = embedded !== undefined && /openxmlformats|ms-(excel|word|powerpoint)\..*macroEnabled/.test(context.package.type(embedded)) ? 'package' : 'oleObject';
+  const type = embedded !== undefined && /openxmlformats|^application\/vnd\.ms-(?:excel|word|powerpoint)\..*macroEnabled/.test(context.package.type(embedded)) ? 'package' : 'oleObject';
   const id = relateMedia(object.data, context, type) ?? relateUrl(object.url, context, 'oleObject');
   return xml('p:oleObj', { name: object.label ?? '', showAsIcon: object.icon, 'r:id': id, imgW: toLength(frame.width), imgH: toLength(frame.height), progId: object.program },
     object.url !== undefined && object.data === undefined ? xml('p:link', { updateAutomatic: 1 }) : xml('p:embed', { followColorScheme: Object.entries(FOLLOWS).find(([, follows]) => follows === object.follows)?.[0] }),

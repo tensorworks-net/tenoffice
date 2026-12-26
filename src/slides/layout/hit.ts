@@ -23,9 +23,10 @@ export interface Hit extends TextPlace {
 
 export interface HitOptions {
   readonly tolerance?: number;             // how near is on a line, in points: less when zoomed in. Default 3
+  readonly prompts?: boolean;              // empty placeholders are hit anywhere, as with those of the environment, also if they are not painted
 }
 
-export function hitTest(sheet: Sheet, x: number, y: number, environment: SlideEnvironment, { tolerance = 3 }: HitOptions = {}): Hit | undefined {
+export function hitTest(sheet: Sheet, x: number, y: number, environment: SlideEnvironment, { tolerance = 3, prompts = environment.prompts ?? false }: HitOptions = {}): Hit | undefined {
   const find = (drawings: readonly Drawing[], path: Path, groups: readonly Drawing[]): Hit | undefined => {
     for (let i = drawings.length - 1; i >= 0; i--) {
       const drawing = drawings[i]!, own = [...path, i];
@@ -46,7 +47,7 @@ export function hitTest(sheet: Sheet, x: number, y: number, environment: SlideEn
     return undefined;
   };
   const hit = (place: TextPlace, path: Path): Hit | undefined => {
-    const { drawing } = place, part = partAt(place, x, y, sheet, environment, tolerance);
+    const { drawing } = place, part = partAt(place, x, y, sheet, environment, tolerance, prompts);
     if (!part) return undefined;
     const cell = drawing.type === 'table' ? cellAt(drawing, place, x, y, sheet, environment) : undefined, whole = { ...place, ...(cell && { cell }) };
     if (part !== 'text' && !cell) return { ...whole, path, part };
@@ -55,7 +56,7 @@ export function hitTest(sheet: Sheet, x: number, y: number, environment: SlideEn
   return find(ownShapes(sheet), [...sheet.path, 'shapes'], []);
 }
 
-function partAt(place: TextPlace, x: number, y: number, sheet: Sheet, environment: SlideEnvironment, tolerance: number): Hit['part'] | undefined {
+function partAt(place: TextPlace, x: number, y: number, sheet: Sheet, environment: SlideEnvironment, tolerance: number, prompts: boolean): Hit['part'] | undefined {
   const { drawing } = place, frame = placeOf(place, sheet);
   if (!frame) return undefined;
   const [u, v] = transformPoint(invertMatrix(frameMatrix(frame)), x, y), { width, height } = frame;
@@ -63,7 +64,7 @@ function partAt(place: TextPlace, x: number, y: number, sheet: Sheet, environmen
   if (drawing.type === 'table') return inBox ? 'inside' : undefined;
   if (drawing.type !== 'shape' && drawing.type !== 'picture') return inBox ? 'inside' : undefined;
 
-  if (environment.prompts && inBox && isEmptyPlaceholder(drawing)) return drawing.text ? 'text' : 'inside';
+  if (prompts && inBox && isEmptyPlaceholder(drawing)) return drawing.text ? 'text' : 'inside';
   const resolved = place.shown ? drawing : resolveDrawing(drawing, sheet), own = environmentFor(sheet, environment);
   if (resolved.type === 'shape' && resolved.text && (textLength(resolved.text) > 1 || resolved.textBox || resolved.placeholder) && onText(place, x, y, sheet, environment)) return 'text';
   if (!inBox) return undefined;

@@ -18,7 +18,7 @@ export function numberCode(text: string | undefined): string | undefined {
   const code = namedCode(
     unquote(text.trim().replace(/\\([0-9a-f]{4})/gi, (_, digits: string) => String.fromCharCode(Number.parseInt(digits, 16)))),
   );
-  return /^\s*(?:general|)\s*$/i.test(code) ? undefined : code;
+  return /^(?:general)?$/i.test(code.trim()) ? undefined : code;
 }
 
 // ---- fonts ----

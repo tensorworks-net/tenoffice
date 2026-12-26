@@ -45,7 +45,7 @@ export interface NumberPattern { readonly before: string; readonly integer: stri
 // '#,##0.00' with what is around it. Apple's programs put a number where one of these letters of theirs is: \ue421 is the text of a cell.
 export function numberPattern(pattern: string): NumberPattern {
   const text = (part: string): string => part.replace(/'((?:[^']|'')*)'?/g, (all, inside: string) => (all === "''" ? "'" : inside.replaceAll("''", "'")));
-  const outside = pattern.replace(/'(?:[^']|'')*'?/g, (part) => '\0'.repeat(part.length)), at = outside.search(/[#0.,]*[#0]/);
+  const outside = pattern.replace(/'(?:[^']|'')*'?/g, (part) => '\0'.repeat(part.length)), at = outside.search(/(?<![#0.,])[#0.,]*[#0]/);
   if (at < 0) return { before: text(pattern), integer: '', fraction: '', after: '' };
   const [, integer = '', fraction = ''] = /^([#0,]*)(?:\.([#0]*))?/.exec(outside.slice(at)) ?? [], end = at + integer.length + (outside[at + integer.length] === '.' ? 1 + fraction.length : 0);
   return { before: text(pattern.slice(0, at)), integer, fraction, after: text(pattern.slice(end)) };

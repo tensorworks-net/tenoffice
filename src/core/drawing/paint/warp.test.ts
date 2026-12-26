@@ -2,8 +2,8 @@
 import { expect, test } from 'vitest';
 import { fixedFonts } from '../../fonts/fixed-fonts.ts';
 import type { FontFace, Fonts } from '../../fonts/fonts.ts';
-import { pathBounds, union, NOWHERE } from '../../paint/bounds.ts';
-import type { Item, Rect, Scene } from '../../paint/scene.ts';
+import { pathBounds, transformRect, union, NOWHERE } from '../../paint/bounds.ts';
+import { transformPoint, type Item, type Rect, type Scene } from '../../paint/scene.ts';
 import type { CharacterProps, ParagraphProps } from '../../text/properties.ts';
 import { paragraph, richText, run } from '../../text/text.ts';
 import { loadPresets } from '../geometry/presets.ts';
@@ -25,13 +25,13 @@ const environment: DrawingEnvironment = {
 };
 
 const NONE: TextBody = { insetLeft: 0, insetTop: 0, insetRight: 0, insetBottom: 0 };
-function wordArt(lines: readonly string[], body: TextBody, { props = {}, align, insets = NONE }: { props?: CharacterProps; align?: ParagraphProps['align']; insets?: TextBody } = {}): Item[] {
+function wordArt(lines: readonly string[], body: TextBody, { props = {}, align, insets = NONE, own = environment }: { props?: CharacterProps; align?: ParagraphProps['align']; insets?: TextBody; own?: DrawingEnvironment } = {}): Item[] {
   const shape: Shape = {
     type: 'shape', id: '1', frame: { x: 0, y: 0, width: 200, height: 100 }, text: richText(lines.map((line) => paragraph([run(line, props)], { ...(align && { align }) }))),
     body: { ...insets, ...body },
   };
   const flat = (scene: Scene): Item[] => scene.flatMap((item) => (item.type === 'group' ? [item, ...flat(item.items)] : [item]));
-  return flat(paintDrawing(shape, environment));
+  return flat(paintDrawing(shape, own));
 }
 const boxes = (items: readonly Item[]): Rect[] => items.flatMap((item) => (item.type === 'path' ? [pathBounds(item.path)] : []));
 const middle = ({ x, y, width, height }: Rect): number[] => [Math.round(x + width / 2), Math.round(y + height / 2)];
@@ -111,4 +111,38 @@ test('a gradient goes over all of a bent text, and begins anew with each line of
     ((item.type === 'path' || item.type === 'text') && item.fill?.type === 'linear' ? [[item.fill.from[1], item.fill.to[1]].map((value) => Math.round(value) + 0)] : []));
   expect(ranges({ warp: { preset: 'textPlain' } })).toEqual([[0, 100], [0, 100]]);
   expect(ranges({})).toEqual([[0, 12], [12, 24]]);
+});
+
+// ---- fonts that have no outlines to give ----
+
+const bare: DrawingEnvironment = { ...environment, fonts: { ...fixedFonts(), ink: (_, { size }) => ({ above: size / 2, below: 0 }) } }; // the same squares
+const groups = (items: readonly Item[]) => items.flatMap((item) => (item.type === 'group' && item.items[0]?.type === 'text' && item.transform ? [{ ...item, text: item.items[0] }] : []));
+const cornersOf = (items: readonly Item[]): number[] => {
+  const all = groups(items).map(({ transform, text }) => transformRect(transform!, { x: text.x, y: text.y - text.font.size / 2, width: text.width, height: text.font.size / 2 })).reduce(union, NOWHERE);
+  return [all.x, all.y, all.x + all.width, all.y + all.height].map(Math.round);
+};
+
+test('letters without an outline are stretched into the form, one by one', () => {
+  const items = wordArt(['ab c'], { warp: { preset: 'textPlain' } }, { own: bare });
+  expect(groups(items).map(({ text }) => text.text)).toEqual(['a', 'b', 'c']);
+  expect([cornersOf(items), items.some(({ type }) => type === 'path')]).toEqual([[0, 0, 200, 100], false]);
+});
+
+test('they walk along a line where their outlines would', () => {
+  for (const preset of ['textArchUp', 'textArchDown', 'textCircle']) {
+    const outlines = boxes(wordArt(['abc'], { warp: { preset } }, { align: 'center' })).map(middle), letters = groups(wordArt(['abc'], { warp: { preset } }, { align: 'center', own: bare }));
+    const own = letters.map(({ transform, text }) => transformPoint(transform!, text.x + text.width / 2, text.y - text.font.size / 4)), ends = [own[0]!, own.at(-1)!];
+    expect([preset, letters.length >= 3]).toEqual([preset, true]);
+    const [x, y] = [0, 1].map((k) => (ends[0]![k]! + ends[1]![k]!) / 2);
+    expect(Math.hypot(x! - outlines[0]![0]!, y! - outlines[0]![1]!)).toBeLessThan(3);
+  }
+});
+
+test('a letter that is bent much is put together of pieces, and its line stays as wide as it was', () => {
+  const outline = { width: 2, fill: { type: 'solid', color: { rgb: 'FF0000' } } } as const;
+  const [first, ...others] = groups(wordArt(['a'], { warp: { preset: 'textInflate' } }, { own: bare, props: { outline } }));
+  expect([others.length > 2, others.every(({ clip }) => clip !== undefined)]).toEqual([true, true]);
+  const [a, b, c, d] = first!.transform!;
+  expect(first!.text.stroke!.width * Math.sqrt(a * d - b * c)).toBeGreaterThan(1.2);
+  expect(first!.text.stroke!.width * Math.sqrt(a * d - b * c)).toBeLessThan(2.6);
 });

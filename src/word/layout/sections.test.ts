@@ -6,6 +6,7 @@ import { areasOf } from './areas.ts';
 import { paintPage } from './paint.ts';
 import { caret, positionAt } from './positions.ts';
 import { columnBoxes, marginBox } from './sections.ts';
+import type { WordLayout } from './layout.ts';
 import { bodiesOf, lay, linesOf, SECTION, textsOf, wordDocument, type Parts } from './testing.ts';
 
 const settings = { defaultTabSize: 36, compatibility: {} };
@@ -90,6 +91,17 @@ const piecesOf = (text: string, section: Partial<SectionProps>, props?: Characte
   lay(wordDocument([paragraph([run(text, props)])], { section })).pages[0]!.bands[0]!.columns[0]!.blocks.flatMap((block) =>
     (block.type === 'paragraph' ? block.layout.lines : []).flatMap(({ fragments }) => fragments.filter(({ text }) => text?.trim())
       .map(({ x, text, spacing = 0 }) => `${x} ${text!.trim()} +${spacing}`)));
+
+test('the lines of a grid of OpenDocument stand in the middle of the page, with room for ruby above them', () => {
+  const pagesOf = (grid: object, settings: object = {}) => lay(wordDocument([paragraph('a'), paragraph('b'), paragraph('c')],
+    { section: { grid: { type: 'lines', linePitch: 20, ...grid } }, settings: { plainEastAsianLines: true, ...settings } }));
+  const pages = (...given: Parameters<typeof pagesOf>) => bodiesOf(pagesOf(...given));
+  const firstLine = (layout: WordLayout) => { const [block] = layout.pages[0]!.bands[0]!.columns[0]!.blocks; return block?.type === 'paragraph' ? block.layout.lines[0]!.baseline : NaN; };
+  const whole = [['10,10 a', '10,30 b', '10,50 c']], baselineOf = (grid: object) => firstLine(pagesOf(grid));
+  expect([pages({ lines: 9 }), pages({ lines: 2 })]).toEqual([whole, [['10,40 a', '10,60 b'], ['10,40 c']]]);
+  expect(baselineOf({ lines: 9, ruby: 6 }) - baselineOf({ lines: 9 })).toBe(3);
+  expect(pages({ lines: 2 }, { plainEastAsianLines: 'inGrid' })).toEqual(whole);
+});
 
 test('a grid of lines and characters adds to every character, unless the text does not want it', () => {
   const section = { grid: { type: 'linesAndCharacters', characterSpace: 5 } } as const;

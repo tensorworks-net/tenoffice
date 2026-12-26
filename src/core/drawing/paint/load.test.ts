@@ -106,3 +106,9 @@ test('a Word style for tables is no table on a slide', async () => {
   const letter = { kind: 'word', body: { blocks: [] }, styles: { TableGrid: { type: 'table', name: 'Table Grid', table: { spacing: 1 } } } } as never;
   expect(await loadPainters(letter)).toEqual({});
 });
+
+test('borders of pages that are made of pictures are found in the sections', async () => {
+  const section = (style: string) => ({ borders: { top: { style, width: 12 }, offsetFrom: 'page' } });
+  expect([await loaded({ section: section('single') }), await loaded({ section: section('none') })]).toEqual([[], []]);
+  expect([await loaded({ section: section('apples') }), await loaded([{ props: { section: section('apples') } }])]).toEqual([['borderArt'], ['borderArt']]);
+});

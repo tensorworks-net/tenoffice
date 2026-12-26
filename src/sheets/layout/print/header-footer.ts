@@ -71,7 +71,7 @@ const colorOf = (code: string): Color => {
 
 export interface HeaderFacts {
   readonly page: number;
-  readonly pages: () => number;            // counted only if someone asks
+  readonly pages: () => number | string;   // counted only if someone asks
   readonly sheet: string;
   readonly file: string;
   readonly now: Date;
@@ -87,7 +87,7 @@ function textOf(run: HeaderRun, facts: HeaderFacts): string {
   const { now, locale } = facts;
   switch (run.field) {
     case 'page': return String(facts.page + (run.add ?? 0));
-    case 'pages': return String(facts.pages() + (run.add ?? 0));
+    case 'pages': { const pages = facts.pages(); return typeof pages === 'number' ? String(pages + (run.add ?? 0)) : pages; }
     case 'date': return formatValue(serial(now), 'm/d/yyyy', { ...(locale && { locale }) }).text;
     case 'time': return `${now.getHours() % 12 || 12}:${two(now.getMinutes())} ${now.getHours() < 12 ? 'AM' : 'PM'}`;
     case 'path': case 'picture': return '';

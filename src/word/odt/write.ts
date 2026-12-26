@@ -17,6 +17,7 @@ import { findDiagrams } from '../diagrams.ts';
 import { frameOf, type BookmarkEnd, type BookmarkStart, type FrameProps, type InlineDrawing, type Note, type SectionProps, type WordDocument } from '../model.ts';
 import { styleSheet, themeFont, type Place } from '../resolve/index.ts';
 import { describeFonts } from '../../core/odf/fonts.ts';
+import { tellLosses } from './losses.ts';
 import { writeNotesConfiguration } from './notes.ts';
 import { ChangeWriter } from './write-changes.ts';
 import { StyleNames, type NoteId, type OdtTarget, type SharedOutput } from './write-context.ts';
@@ -35,6 +36,7 @@ export async function write(document: WordDocument, { kind, flat }: OdtKind, { p
   }));
   const out = new OdfOutput({ media, colors: { theme: theme.colors, ...(map && { map }) }, themeFonts: fonts, flat, onWarning });
   describeFonts(document.fonts, out);
+  tellLosses(document, fromOdf, (message) => { out.warn(message); });
 
   const shared = share(document, fromOdf), idOf = joinedIds(drawingsOf(document)), diagram = await findDiagrams(document);
   const target = (book: StyleBook, inText: boolean): OdtTarget => {
@@ -51,7 +53,7 @@ export async function write(document: WordDocument, { kind, flat }: OdtKind, { p
   const content = target(out.content, true), master = target(out.master, false), { body, masters } = writePages(document, content, master);
 
   const { names, noteStyles, lists } = shared, common = content.look.common(), characterStyle = (id: string | undefined): string | undefined => names.of('character', id);
-  const notes = (['footnote', 'endnote'] as const).map((type) => writeNotesConfiguration(type, settings[`${type}s`] ?? document.section[`${type}s`], { anchor: characterStyle(noteStyles[type].anchor), symbol: characterStyle(noteStyles[type].symbol) }));
+  const notes = (['footnote', 'endnote'] as const).map((type) => writeNotesConfiguration(type, settings[`${type}s`] ?? document.section[`${type}s`], { anchor: characterStyle(noteStyles[type].anchor), symbol: characterStyle(noteStyles[type].symbol) }, document.noteSeparators?.[type]?.notice));
   const styles = [
     ...(fromOdf && theme === OFFICE_THEME ? [] : [writeTheme(theme, out.rgb.bind(out))]), ...common, ...lists.styles(out, out.content, names), ...notes, lineNumbering(document.section),
   ];

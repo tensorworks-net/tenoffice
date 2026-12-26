@@ -1,7 +1,7 @@
 // Browsers on the lab machine, seeing the lab's fonts and no others.
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { type Browser, chromium, firefox, type Page, webkit } from 'playwright';
+import { type Browser, chromium, firefox, type LaunchOptions, type Page, webkit } from 'playwright';
 import type { Pixels } from './compare/pictures.ts';
 
 const BROWSERS = { chromium, firefox, webkit };
@@ -14,10 +14,11 @@ const LAB = join(homedir(), 'tenoffice');
 // And Playwright turns off the color profiles of pictures, which everybody else's Firefox goes by.
 const AS_USUAL = { 'security.sandbox.content.read_path_whitelist': `${LAB}/fonts/,${LAB}/cache/fontconfig/`, 'gfx.color_management.mode': 2 };
 
-export const openBrowser = (name: BrowserName = 'chromium'): Promise<Browser> => BROWSERS[name].launch({
+export const launchOptions = (name: BrowserName): LaunchOptions => ({
   env: { ...process.env, FONTCONFIG_FILE: join(LAB, 'fonts.conf') },
   ...(name === 'chromium' && { args: ['--font-render-hinting=none'] }), ...(name === 'firefox' && { firefoxUserPrefs: AS_USUAL }),
 });
+export const openBrowser = (name: BrowserName = 'chromium'): Promise<Browser> => BROWSERS[name].launch(launchOptions(name));
 
 // What is on the first canvas of a page, as on white paper.
 export async function pixelsOf(tab: Page): Promise<Pixels> {

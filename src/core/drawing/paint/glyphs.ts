@@ -52,12 +52,9 @@ export function lettersOf(item: TextItem, fonts: Fonts): TextItem[] {
   });
 }
 
-const TALL = /[^\sacegm-su-xyz\u00b5\u0131.,:;\-_~\u2010-\u2015\u2026]/u, LOW = /[gjpqyQ,;()[\]{}|_/\\ç\u0370-\u03ff\u0400-\u04ff\u0590-\u0dff]/u, WIDE = /[\u1100-\u11ff\u2e80-\u9fff\uac00-\ud7af\uf900-\ufaff]/u, MARKED = /[\u00c0-\u00dc]/u;
-
-// About what of its line a text fills with ink, as outlines would tell exactly.
+// What of its line a text fills with ink, or about that if the fonts cannot tell.
 export function inkOf({ text, font, x, y, width }: TextItem, fonts: Fonts): Rect {
-  const { ascent, descent, xHeight, capHeight } = fonts.metrics(font, text), { size } = font;
-  const above = WIDE.test(text) ? 0.86 * size : MARKED.test(text) ? ascent : TALL.test(text) ? capHeight : xHeight, below = WIDE.test(text) ? 0.1 * size : LOW.test(text) ? descent * 0.9 : 0;
+  const { capHeight, descent } = fonts.metrics(font, text), { above, below } = fonts.ink?.(text, font) ?? { above: capHeight, below: /[gjpqy]/.test(text) ? descent : 0 };
   return { x, y: y - above, width, height: above + below };
 }
 

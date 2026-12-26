@@ -26,7 +26,7 @@ it('writes the same document the same way', () => {
 });
 it('writes formatting of characters and paragraphs', () => {
   const look: CharacterProps = { bold: true, italic: false, size: 13.5, color: { rgb: '336699' }, underline: 'wave', font: { latin: 'Arial' }, script: 'super' };
-  const layout: ParagraphProps = { align: 'center', indentStart: 36, indentFirst: -18, spaceBefore: 6, spaceAfter: 12, keepWithNext: true, tabs: [{ at: 72, align: 'end' }] };
+  const layout: ParagraphProps = { align: 'center', indentStart: 36, indentFirst: -18, spaceBefore: 6, spaceAfter: 12, keepWithNext: true, frameDirection: 'up', tabs: [{ at: 72, align: 'end' }] };
   const { body } = trip([paragraph([run('a', look), run('b')], layout), 'c']);
   expect(body.blocks[0]).toMatchObject({ props: layout, content: [{ text: 'a', props: look }, { text: 'b' }] });
   expect(body.blocks[1]).toMatchObject({ props: {} });

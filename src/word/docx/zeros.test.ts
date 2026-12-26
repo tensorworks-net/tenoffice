@@ -1,7 +1,7 @@
 // A property that is 0 or off is not the same as none: it takes away what a style or a list says. So each comes back as it was.
 import { expect, test } from 'vitest';
 import type { Paragraph } from '../../core/text/text.ts';
-import type { Table } from '../model.ts';
+import { frameOf, type Table } from '../model.ts';
 import { bodyOf, documentOf } from './testing.ts';
 
 const OFF = '="0"/>';
@@ -19,6 +19,20 @@ test('of paragraphs', () => {
     '<w:ind w:left="360" w:firstLineChars="0" w:firstLine="0"/>', '<w:spacing w:before="0" w:after="0"/>', '<w:numPr><w:numId w:val="0"/></w:numPr>',
     '<w:pBdr><w:top w:val="none"/></w:pBdr>', '<w:shd w:val="clear" w:color="auto" w:fill="auto"/>', '<w:tabs><w:tab w:val="clear" w:pos="0"/></w:tabs>',
   ], inParagraph)).toBe('');
+});
+
+test('a frame of which all is 0 is none, whatever the style says, and is written as Word writes it', () => {
+  const none = '<w:framePr w:w="0" w:hSpace="0" w:wrap="auto" w:vAnchor="margin" w:hAnchor="text" w:xAlign="left" w:yAlign="inline"/>';
+  const pages = '<w:framePr w:anchorLock="0" w:w="0" w:h="0" w:vSpace="0" w:hSpace="0" w:xAlign="left" w:y="0" w:hRule="exact" w:vAnchor="margin"/>';
+  for (const frame of [none, pages, '<w:framePr w:hSpace="0" w:wrap="auto" w:hAnchor="text" w:xAlign="left" w:yAlign="inline"/>', '<w:framePr w:hSpace="0"/>']) {
+    const document = documentOf(inParagraph(frame)), { props } = document.body.blocks[0] as Paragraph;
+    expect(frameOf(props), frame).toBeUndefined();
+    expect(props.frame, frame).toBeDefined();
+    expect(bodyOf(document)).toBe(inParagraph(none));
+  }
+  for (const frame of ['<w:framePr w:w="600"/>', '<w:framePr w:wrap="around"/>', '<w:framePr w:hAnchor="page" w:xAlign="left"/>', '<w:framePr w:vAnchor="page" w:y="0"/>', '<w:framePr w:x="20"/>', '<w:framePr w:yAlign="top"/>', '<w:framePr w:dropCap="drop" w:lines="3"/>']) {
+    expect(frameOf((documentOf(inParagraph(frame)).body.blocks[0] as Paragraph).props), frame).toBeDefined();
+  }
 });
 
 test('of runs', () => {

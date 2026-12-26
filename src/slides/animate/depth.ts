@@ -118,10 +118,10 @@ const shutters = (isUpright: boolean): Passage => (share, before, after, size) =
   return inside(size, [...before, ...shade(page(size), 1 - share / 2), ...sheet({ show: after, to: 0.5, spot: leaf }, isUpright, size), ...sheet({ show: after, from: 0.5, spot: mirrored(leaf) }, isUpright, size)]);
 };
 
-// It falls on its back, faster and faster.
+// It falls on its back, faster and faster, and out of sight.
 const fall: Passage = (share, before, after, size) => {
   const turn = (PI / 2) * share * share;
-  return inside(size, [...after, ...sheet({ show: before, spot: (v) => ({ at: 1 - (1 - v) * cos(turn), away: (1 - v) * sin(turn), light: 1 - share / 2 }) }, false, size)]);
+  return inside(size, [...after, ...sheet({ show: before, spot: (v) => ({ at: 1 + 0.3 * share ** 4 - (1 - v) * cos(turn), away: (1 - v) * sin(turn), light: 1 - share / 2 }) }, false, size)]);
 };
 
 // ---- paper and cloth ----
@@ -251,7 +251,7 @@ const breaking = (look: (own: number, piece: Piece, size: Size) => Look): Passag
   inside(size, [...after, ...splinters(size).flatMap((piece) => placed(before, piece, look(share, piece, size)))]);
 const fracture = breaking((share, { x, y, i }, { width, height }) => {
   const own = within(share * 1.35 - 0.35 * chance(i + 1000)), out = own * own;
-  return { x: (x - width / 2) * out * 0.8, y: (y - height / 2) * out * 0.5 + height * 1.2 * out, degrees: (chance(i) - 0.5) * 300 * own, wide: (1 + out) * cos(own * 4 * chance(i + 300)), high: 1 + out };
+  return { x: (x - width / 2) * out * 0.8, y: (y - height / 2) * out * 0.5 + height * 1.6 * out, degrees: (chance(i) - 0.5) * 300 * own, wide: (1 + out) * cos(own * 4 * chance(i + 300)), high: 1 + out };
 });
 // Crumpled to a ball, which is thrown away.
 const crush = breaking((share, { x, y, i }, { width, height }) => {
@@ -262,13 +262,13 @@ const crush = breaking((share, { x, y, i }, { width, height }) => {
 // A drop has fallen on the slide: the new one is behind the first wave.
 const ripple: Passage = (share, before, after, size) => {
   const { width, height } = size, x = width / 2, y = height / 2, most = Math.hypot(x, y), front = share * most * 1.35, WAVES = 14, wide = (0.35 * most) / WAVES;
-  const ring = (radius: number): PathData => polygon(Array.from({ length: 48 }, (_, i) => [x + radius * cos((i * PI) / 24), y + radius * sin((i * PI) / 24)] as const));
+  const circle = (radius: number): PathData => (radius > 0 ? polygon(Array.from({ length: 48 }, (_, i) => [x + radius * cos((i * PI) / 24), y + radius * sin((i * PI) / 24)] as const)) : []);
   return inside(size, [
-    ...before, group(after, { clip: ring(max(0, front)) }),
+    ...before, group(after, { clip: circle(front - WAVES * wide) }),
     ...Array.from({ length: WAVES }, (_, i): Item => {
       const at = front - i * wide, grow = 1 + 0.05 * sin((i / WAVES) * 4 * PI) * (1 - i / WAVES) * (1 - share);
-      return group(after, { clip: at > 0 ? ring(at / grow) : [], transform: about(x, y, 0, grow, grow) });
-    }),
+      return group(after, { clip: [...circle(at / grow), ...circle((at - wide - 1) / grow)], clipRule: 'evenodd', transform: about(x, y, 0, grow, grow) });
+    }).reverse(),
   ]);
 };
 // Slides hang on a wheel, upright all the way.

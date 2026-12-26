@@ -353,6 +353,22 @@ test('a pen writes stroke after stroke, a highlighter over them, and an eraser t
   expect(hand.pointer.tool).toBeUndefined();
 });
 
+test('copies made one after the other are as far apart as the first was put from the original, and have names of their own', () => {
+  const hand = new Hand({ shapes: [box('a', frame(100, 100), { name: 'Oval 3' }), box('b', frame(100, 200))] });
+  const again = (): void => { const edit = hand.pointer.duplicate(hand.page, hand.selection!); hand.page = applyAll(hand.page, edit.ops); hand.selection = edit.selection; };
+  hand.click([150, 125]);
+  hand.drag([150, 125], [280, 125], { ctrlKey: true });
+  again();
+  again();
+  expect(hand.page.shapes.map(({ name, frame }) => [name, frame!.x, frame!.y])).toEqual([['Oval 3', 100, 100], ['b', 100, 200], ['Oval 4', 230, 100], ['Oval 5', 360, 100], ['Oval 6', 490, 100]]);
+  hand.click([150, 225]);
+  again();
+  expect(hand.page.shapes.at(-1)!.frame).toMatchObject({ x: 118, y: 218 });
+  hand.drag([160, 240], [160, 340]);
+  again();
+  expect(hand.page.shapes.at(-1)!.frame).toMatchObject({ x: 136, y: 436 });
+});
+
 test('what the hand draws is a smooth line of few points, and closed where it comes back to the beginning', () => {
   const by = (along: (share: number) => At, count = 200): { readonly shape: Shape; readonly points: number } => {
     const hand = new Hand({ shapes: [] }), way = Array.from({ length: count + 1 }, (_, i) => along(i / count));

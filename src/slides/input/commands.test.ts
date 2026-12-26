@@ -352,6 +352,15 @@ test('one writes in a diagram as it is shown', async () => {
   expect(me.selected).toBe('0.content.points.2: 0');
   me.input({ does: 'delete', unit: 'letter', direction: -1 });
   expect(me.selected).toBe('0.content.points.1: 1');
+  me.press({ does: 'move', to: 'up', extend: false });
+  expect(me.selected).toMatch(/^0\.content\.points\.0: /);
+  me.press({ does: 'move', to: 'end', extend: false });
+  me.press({ does: 'move', to: 'right', extend: false });
+  expect(me.selected).toBe('0.content.points.1: 0');
+  me.press({ does: 'move', to: 'left', extend: false });
+  expect(me.selected).toBe('0.content.points.0: 3');
+  me.press({ does: 'move', to: 'down', extend: false });
+  expect(me.selected).toMatch(/^0\.content\.points\.1: /);
   me.press({ does: 'escape' });
   expect(me.key('g', { ctrlKey: true, shiftKey: true })).toBe(true);
   const [made] = me.document.slides[0]!.shapes as readonly Group[];

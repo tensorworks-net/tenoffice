@@ -1,5 +1,5 @@
 // The looks that a person picks from Office's galleries, by name: styles for shapes, lines, pictures and letters, table styles,
-// and what a theme is made of. For an interface to show, and to apply with the commands below; to be loaded when a gallery is
+// borders of pages, and what a theme is made of. For an interface to show, and to apply with the commands below; to be loaded when a gallery is
 // opened. A picture of each: `./dev light node tools/gallery.ts picture-styles` (tools/drawing/galleries.ts).
 import type { Edit } from '../../../document/op.ts';
 import type { CharacterProps } from '../../../text/properties.ts';
@@ -14,6 +14,7 @@ import type { LetterChoice, LetterLooks } from './letters.ts';
 import type { PictureChoice } from './pictures.ts';
 import { endsOnly, type ShapeChoice } from './shapes.ts';
 
+export { artBorders, borderChoices, type BorderChoice } from './borders.ts';
 export type { Choice } from './choice.ts';
 export { LETTER_STYLES, type LetterChoice, type LetterLooks } from './letters.ts';
 export { PICTURE_STYLES, type PictureChoice } from './pictures.ts';

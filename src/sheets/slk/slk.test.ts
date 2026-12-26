@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { createWorkbook } from '../create.ts';
-import { NORMAL } from '../format.ts';
+import { formatAt, NORMAL } from '../format.ts';
 import { gridOf } from '../grid.ts';
 import { readSlk, writeSlk } from './index.ts';
 
@@ -97,5 +97,24 @@ test('black text where the usual one is red', () => {
     { font: { color: { indexed: 8 } } },
     undefined,
   ]);
+  expect(readSlk(writeSlk(first))).toEqual(first);
+});
+
+test('a cell that is not bold where the usual font is', () => {
+  const first = readSlk(
+      ['ID;PWXL;N;E', 'P;PGeneral', 'P;FArial;M200;SBI', 'P;EArial;M200;SI', 'F;SM2;Y1;X1', 'C;K1', 'C;X2;K2', 'E'].join('\r\n'),
+    ),
+    [sheet] = first.sheets;
+  expect([sheet!.grid.cell(0, 0)?.format, sheet!.grid.cell(0, 1)?.format]).toEqual([{ font: { bold: false } }, undefined]);
+  expect(readSlk(writeSlk(first))).toEqual(first);
+});
+
+test('a plain row in a column that is not', () => {
+  const first = readSlk(
+      ['ID;PWXL;N;E', 'P;PGeneral', 'P;P0.00', 'F;P1;FG0G;C1', 'F;P0;FG0G;M600;R2', 'C;Y1;X1;K1', 'C;Y2;K2', 'E'].join('\r\n'),
+    ),
+    { grid } = first.sheets[0]!;
+  expect([formatAt(first, first.sheets[0]!, 0, 0).number, formatAt(first, first.sheets[0]!, 1, 0).number]).toEqual(['0.00', undefined]);
+  expect(grid.row(1)?.height).toBe(30);
   expect(readSlk(writeSlk(first))).toEqual(first);
 });

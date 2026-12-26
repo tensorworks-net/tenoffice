@@ -7,11 +7,12 @@
 //
 // While the button is held the document stays as it is, and `dragged` says what it would become. What is let go of is one
 // edit, so undo takes it back at once and others get it as a whole. There is no DOM in this.
-import { samePath, type Edit, type Path } from '../../../document/op.ts';
+import { applyAll, samePath, type Edit, type Path } from '../../../document/op.ts';
 import type { Drawing } from '../../model.ts';
 import type { Matrix } from '../../../paint/scene.ts';
 import { isMac } from '../../../text/edit/input/keys.ts';
-import { drawingAt, isLocked, placedIn, type DrawingOptions, type DrawingSelection } from '../places.ts';
+import { duplicate } from '../lists.ts';
+import { drawingAt, isLocked, ownFrame, placedIn, type DrawingOptions, type DrawingSelection } from '../places.ts';
 import type { SnapOptions } from '../snap.ts';
 import { groupsAround, type Point } from '../transform.ts';
 import { drag, inSteps, pinching, type Dragged, type DragOptions, type Pair, type Taken, type Tool } from './drag.ts';
@@ -58,6 +59,7 @@ export class DrawingPointer<D> {
   #mode: Mode | undefined;
   #last: { readonly of: readonly unknown[]; readonly dragged: Dragged } | undefined;
   #grips: { readonly document: D; readonly selection: DrawingSelection; readonly tolerance: number; readonly grips: Grips } | undefined; // for a thousand that are selected
+  #copied: { readonly id: string; readonly from: Point } | undefined; // the last copy, and where what it is of stood
   #begun: { readonly document: D; readonly selection: DrawingSelection; readonly made: unknown } | undefined; // what a drag begins with
   #places: { readonly document: D; readonly key: string; readonly found: readonly Place[] } | undefined; // while something is dragged
 
@@ -177,8 +179,25 @@ export class DrawingPointer<D> {
     if (phase === 'drag') return { ops: [], selection: now };
     const { what, from, wasSelected } = taken;
     if (what.does === 'draw' && !what.tool.stays) this.#tool = undefined;
-    if (isMoved || what.does === 'draw') return drag(document, now, what, from, at, held, this.#dragging(document, now)).edit;
+    if (isMoved || what.does === 'draw') {
+      const { edit } = drag(document, now, what, from, at, held, this.#dragging(document, now));
+      if (what.does === 'move' && held.copies) this.#copy(document, now, edit);
+      return edit;
+    }
     return { ops: [], selection: what.does === 'move' && wasSelected ? this.#clickedAgain(document, now, at, adds) : now };
+  }
+
+  // What Ctrl+D does. Whoever has put the last copy somewhere gets the next one as far from that.
+  duplicate(document: D, selection: DrawingSelection): Edit<DrawingSelection> {
+    const how = this.#how(document), place = selection.drawings[0]?.path, first = place && drawingAt(document, place), frame = first && ownFrame(first, place, how), last = this.#copied;
+    const by: Point | undefined = frame && first.id === last?.id ? [frame.x - last.from[0], frame.y - last.from[1]] : undefined;
+    return this.#copy(document, selection, (by && how.duplicate?.(document, selection, by)) ?? duplicate(document, selection, { ...how, ...(by && { by }) }));
+  }
+  #copy(document: D, selection: DrawingSelection, edit: Edit<DrawingSelection>): Edit<DrawingSelection> {
+    const [from, to] = [selection.drawings[0]?.path, edit.selection.drawings[0]?.path], old = from && drawingAt(document, from), made = to && drawingAt(applyAll(document, edit.ops), to);
+    const frame = old && ownFrame(old, from, this.#how(document));
+    this.#copied = frame && made ? { id: made.id, from: [frame.x, frame.y] } : undefined;
+    return edit;
   }
 
   // The next point goes where it is let go of. Before that it follows the hand.

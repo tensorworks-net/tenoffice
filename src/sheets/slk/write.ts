@@ -4,6 +4,7 @@ import { INDEXED_COLORS } from '../../core/color-names.ts';
 import { entryOf } from '../../core/entries.ts';
 import { isRichText, plainText } from '../../core/text/text.ts';
 import { formatAt, NORMAL, resolveFormat } from '../format.ts';
+import { MAX_COLUMNS } from '../grid.ts';
 import { toR1C1 } from '../formula/rewrite.ts';
 import type { CellFont, CellFormat, Workbook } from '../model.ts';
 import { ALIGN, BESIDE, BLACK, COLOR_BASE, TWIPS, USUAL_WIDTH } from './common.ts';
@@ -43,8 +44,10 @@ export function writeSlk(workbook: Workbook, index = workbook.activeSheet ?? 0):
     return `${encodeText(font?.latin ?? '')};M${Math.round(size * TWIPS)}${letters && `;S${letters}`}${place > BLACK || usualPlace > BLACK ? `;L${place + COLOR_BASE}` : ''}`;
   };
   const fonts = [describe(usual)];
-  const isOwn = (font: CellFont): boolean =>
-    describe({ ...font, bold: false, italic: false }) !== describe({ ...usual, bold: false, italic: false });
+  // Letters can add bold and italic to the usual font, but take neither away
+  const named = (font: CellFont): string =>
+    describe({ ...font, ...(!usual.bold && { bold: false }), ...(!usual.italic && { italic: false }) });
+  const isOwn = (font: CellFont): boolean => named(font) !== named(usual);
   const look = memoized(({ number = 'General', font = {}, align, borders = {}, fill }: CellFormat): string => {
     const horizontal = Object.keys(ALIGN).find((letter) => entryOf(ALIGN, letter) === align?.horizontal) ?? 'G',
       own = isOwn(font) && describe(font),
@@ -84,7 +87,7 @@ export function writeSlk(workbook: Workbook, index = workbook.activeSheet ?? 0):
   }
   // The format has no way to say something of many rows or columns at once, but for widths
   const each = (at: number, count: number, record: (number: number) => string): string[] =>
-    Array.from({ length: Math.min(count, 10_000) }, (_, i) => record(at + i + 1));
+    Array.from({ length: Math.min(count, MAX_COLUMNS) }, (_, i) => record(at + i + 1));
   const heights = rows.flatMap(([at, count, { height, hidden, format }]) =>
     height === undefined && !hidden && !format
       ? []

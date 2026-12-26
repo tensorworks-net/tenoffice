@@ -132,6 +132,7 @@ export class Source {
   }
 
   numberOf(note: Note): string { return this.#notes.numberOf(note); }
+  get hasFootnotes(): boolean { return this.#notes.hasFootnotes; }
 
   // Those that come after the last section, or after a section that has its own at its end.
   endnotes(section: number): readonly NoteReference[] { return this.#notes.endnotesAfter(section); }

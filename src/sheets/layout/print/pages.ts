@@ -47,7 +47,7 @@ export function* pages(workbook: Workbook, given: SheetEnvironment & { readonly 
     if (!known) plans.set(index, (known = planSheet(workbook, index, environment)));
     return known;
   };
-  const count = (): number => printed.reduce((sum, index) => sum + lengthOf(plansOf(index)), 0);
+  const count = (): number | string => environment.pageCount ?? printed.reduce((sum, index) => sum + lengthOf(plansOf(index)), 0);
   let number = 0;
   // There is always a page: nothing can be made of none.
   if (!printed.some((index) => !isEmpty(plansOf(index)))) return yield emptyPage(workbook.sheets[printed[0] ?? 0], workbook, environment);
@@ -66,7 +66,7 @@ function emptyPage(sheet: Sheet | undefined, workbook: Workbook, environment: Sh
   return sheet ? finish({ sheet, size, scale: 1, first: true, paint: () => [] }, 1, () => 1, workbook, environment) : { width, height, scene: [] };
 }
 
-function finish(plan: Plan, number: number, count: () => number, workbook: Workbook, environment: SheetEnvironment, parts?: PagePart[]): Page {
+function finish(plan: Plan, number: number, count: () => number | string, workbook: Workbook, environment: SheetEnvironment, parts?: PagePart[]): Page {
   const { sheet, size: { width, height, margins }, scale } = plan, { headerFooter = {} } = sheet.page ?? {}, scene: Item[] = [];
   const { differentFirst, differentOddEven, alignWithMargins = true, scaleWithDocument = true, pictures } = headerFooter;
   const kind = differentFirst && plan.first ? 'first' : differentOddEven && number % 2 === 0 ? 'even' : 'odd';

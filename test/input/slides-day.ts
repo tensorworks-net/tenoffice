@@ -4,7 +4,7 @@ import { newChart, setCells, setLegend, tableOf, type ChartSelection } from '@te
 import {
   align, distribute, group, insertColumns, insertRows, pictureFrom, reorder, setCellFill, setLook, shape, table, textBox, ungroup, type DrawingSelection,
 } from '@tensorworks-net/tenoffice/core/drawing/edit';
-import { DIAGRAM_LAYOUTS, insertDiagram, pointsOfText } from '@tensorworks-net/tenoffice/core/drawing/edit/diagram';
+import { DIAGRAM_LAYOUTS, insertDiagram } from '@tensorworks-net/tenoffice/core/drawing/edit/diagram';
 import { cropping, eraser, highlighter, pen, PointEditing, pointByPoint, scribble } from '@tensorworks-net/tenoffice/core/drawing/edit/pointer/modes';
 import { canvasFonts } from '@tensorworks-net/tenoffice/core/fonts';
 import { showPage } from '@tensorworks-net/tenoffice/core/paint';
@@ -22,7 +22,7 @@ import { fitting, loadPainters, needsPainters, paintSlide, type SlideEnvironment
 
 type Do = Command<Presentation, PresentationSelection>;
 
-document.head.insertAdjacentHTML('beforeend', `<style>
+document.body.insertAdjacentHTML('beforeend', `<style>
   body { margin: 0; font: 13px sans-serif; background: #ddd }
   #bar { position: fixed; inset: 0 0 auto 0; height: 84px; background: white; overflow: hidden }
   #bar button, #bar select { font: 12px sans-serif; height: 22px; margin: 2px 0 2px 2px; padding: 0 4px }
@@ -39,25 +39,31 @@ const notes = find<HTMLTextAreaElement>('textarea'), data = find('#data');
 
 const HIGH = 88, SMALL = 128;              // pixels: a slide in the list with its margin, and how wide it is there
 const fonts = canvasFonts(new OffscreenCanvas(1, 1).getContext('2d')!);
-let editor = editPresentation<PresentationSelection>(createPresentation({ slides: [{ layout: 'Title Slide' }] })), index = 0, isTheList = false;
+let editor = editPresentation<PresentationSelection>(createPresentation()), index = 0, isTheList = false;
 let environment: SlideEnvironment = { fonts, ...await loadPainters(editor.document) }, frame = 0, loading: Promise<void> | undefined, stop = (): void => {};
 let input = slideInput(options()), overview = overviewInput(listOptions());
 
 // ---- what is seen ----
+
+// On the slide to work on empty places say what they are for.
+let prompted: { readonly of: SlideEnvironment; readonly environment: SlideEnvironment } | undefined;
+function prompting(): SlideEnvironment {
+  if (prompted?.of !== environment) prompted = { of: environment, environment: { ...environment, prompts: true } };
+  return prompted.environment;
+}
 
 const zoom = (): number => { const { width, height } = editor.document; return Math.min((innerWidth - 200) / width, (innerHeight - 180) / height); };
 const later = (): void => { frame ||= requestAnimationFrame(show); };
 
 function show(): void {
   frame = 0;
-  const { selection } = editor;
-  if (selection && 'slides' in selection) index = (selection.slides.at(-1)?.path[1] as number | undefined) ?? index;
+  follow();
   index = Math.max(0, Math.min(index, editor.document.slides.length - 1));
   const { document: shown } = input.shown, slide = shown.slides[index], scale = zoom(), { caret } = input;
   if (!loading && needsPainters(shown, environment)) {
     loading = loadPainters(shown).then((painters) => { environment = { ...environment, ...painters }; loading = undefined; later(); });
   }
-  if (slide) void showPage(canvas, { width: shown.width, height: shown.height, scene: [...paintSlide(shown, slide, environment), ...input.marks()] }, { scale, fonts, media: shown.media });
+  if (slide) void showPage(canvas, { width: shown.width, height: shown.height, scene: [...paintSlide(shown, slide, prompting()), ...input.marks()] }, { scale, fonts, media: shown.media });
   mark.hidden = !caret;
   if (caret) {
     const { from: [x, y], to: [right, bottom] } = caret;
@@ -69,7 +75,14 @@ function show(): void {
   showData();
 }
 
+// The one to work on is the last that was chosen.
+function follow(): void {
+  const { selection } = editor;
+  if (selection && 'slides' in selection) index = (selection.slides.at(-1)?.path[1] as number | undefined) ?? index;
+}
+
 const small = new Map<string, { readonly canvas: HTMLCanvasElement; of?: readonly unknown[] }>(), line = rows.appendChild(document.createElement('hr'));
+let seen = 0;                              // the one that the list was last scrolled to
 function showList(): void {
   const { document: shown } = editor, { slides, masters, layouts, themes } = shown, gone = new Set(small.keys()), { chosen, goal } = overview;
   rows.style.height = `${slides.length * HIGH}px`;
@@ -80,10 +93,12 @@ function showList(): void {
     own.canvas.style.top = `${i * HIGH + 8}px`;
     own.canvas.className = i === index || chosen.includes(i) ? 'chosen' : '';
     const of = [slide, masters, layouts, themes, environment, i, shown.width];
+    if (i === index && seen !== index) own.canvas.scrollIntoView({ block: 'nearest' });
     if (own.of?.every((one, j) => one === of[j])) return;
     own.of = of;
     void showPage(own.canvas, { width: shown.width, height: shown.height, scene: paintSlide(shown, slide, environment) }, { scale: Math.min(SMALL / shown.width, (HIGH - 16) / shown.height), fonts, media: shown.media });
   });
+  seen = index;
   for (const id of gone) { small.get(id)!.canvas.remove(); small.delete(id); }
   line.hidden = goal === undefined;
   line.style.top = `${(goal ?? 0) * HIGH}px`;
@@ -120,7 +135,7 @@ function options(): Parameters<typeof slideInput>[0] {
   return {
     editor, label: 'Slide', zoom, changed: later,
     sheet: () => (editor.document.slides.length ? ['slides', index] : undefined),
-    environment: () => environment,
+    environment: prompting,
     pointAt: ({ clientX, clientY }) => { const { left, top } = stage.getBoundingClientRect(), scale = zoom(); return [(clientX - left) / scale, (clientY - top) / scale]; },
   };
 }
@@ -214,14 +229,14 @@ const BUTTONS: Readonly<Record<string, () => unknown>> = {
   Open: async () => { const file = await chooseFile('.pptx,.odp,.ppt'); start(await read(new Uint8Array(await file.arrayBuffer()))); app.opened++; },
 };
 const CHOICES: Readonly<Record<string, { readonly all: readonly string[]; readonly does: (what: string) => unknown }>> = {
-  'New slide': { all: Object.values(editor.document.layouts).map(({ name = '' }) => name), does: (name) => { run((document) => addSlide(document, selectSlides(index), { ...(layoutNamed(name) && { layout: layoutNamed(name)! }) })); input.run(() => ({ ops: [], selection: { drawings: [] } })); input.focus(); } },
+  'New slide': { all: Object.values(editor.document.layouts).map(({ name = '' }) => name), does: (name) => { run((document) => addSlide(document, selectSlides(index), { ...(layoutNamed(name) && { layout: layoutNamed(name)! }) })); follow(); input.run(() => ({ ops: [], selection: { drawings: [] } })); input.focus(); } },
   Design: { all: Object.keys(THEMES), does: (name) => { const theme = THEMES[name as 'Harbor']; if (theme) run(onSlide((document, slides) => setTheme(document, slides, theme))); } },
   Shape: { all: SHAPES, does: (preset) => { draw({ make: (frame) => shape(preset, frame) }); } },
   Shapes: { all: SHAPES, does: (preset) => { draw({ make: (frame) => shape(preset, frame), stays: true }); } },
   Chart: { all: ['column', 'bar', 'line', 'pie', 'doughnut', 'scatter'], does: (kind) => { input.run((document) => insertDrawing(document, list_(), { type: 'chart', name: 'Chart', chart: newChart(kind as 'column') } as never)); } },
   SmartArt: { all: DIAGRAM_LAYOUTS.map(({ title }) => title), does: (title) => {
     const { width, height } = editor.document, frame = { x: width * 0.07, y: height * 0.27, width: width * 0.86, height: height * 0.63 }, { id } = DIAGRAM_LAYOUTS.find((one) => one.title === title)!;
-    input.run((document) => { const { ops, selection: { diagram } } = insertDiagram(document, list_(), frame, { layout: id }, pointsOfText({ blocks: [] })); return { ops, selection: { drawings: [diagram] } }; });
+    input.run((document) => { const { ops, selection: { diagram } } = insertDiagram(document, list_(), frame, { layout: id }); return { ops, selection: { drawings: [diagram] } }; });
   } },
   Fill: { all: ['none', ...COLORS], does: (color) => {
     const fill = color === 'none' ? { type: 'none' } as const : solid(color as 'accent1');
@@ -268,8 +283,9 @@ const app = {
   get document(): Presentation { return editor.document; },
   get selection(): unknown { return editor.selection; },
   get index(): number { return index; },
+  part: (): unknown => input.chart?.element,
   get isReady(): boolean { return !frame && !loading && !needsPainters(editor.document, environment); },
-  zoom, start: (): void => { start(createPresentation({ slides: [{ layout: 'Title Slide' }] })); },
+  zoom, start: (): void => { start(createPresentation()); },
   // The frames of what is on the slide with its name and text, on the page.
   seen: () => (editor.document.slides[index]?.shapes ?? []).map((drawing) => {
     const { x = 0, y = 0, width = 0, height = 0 } = drawing.frame ?? {};

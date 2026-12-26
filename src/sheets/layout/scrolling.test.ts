@@ -28,3 +28,11 @@ test('there is room beyond the contents, but no million rows of it', () => {
   expect(height).toBeGreaterThan(ROW * 500 + 200);
   expect(height).toBeLessThan(ROW * 600);
 });
+
+test('zoomed, the window goes over the sheet more slowly, and the element is larger', () => {
+  const { sheet, geometry, window } = open({ cells: { A500: 1 }, view: { frozenRows: 2 } }), scroll = scrollAt(geometry, sheet, 0, ROW * 100, 2);
+  expect(scroll).toMatchObject({ row: 52, dy: 0 });
+  expect(scrolledTo(geometry, sheet, scroll, 2)).toEqual({ x: 0, y: ROW * 100 });
+  const plain = extentOf(sheet, window), zoomed = extentOf(sheet, { ...window, zoom: 2 });
+  expect(zoomed.height - window.cells.y).toBeCloseTo(2 * (plain.height - window.cells.y));
+});

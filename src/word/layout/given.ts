@@ -15,6 +15,7 @@ export interface Given {
 // those of East Asia stand in.
 export interface Grid {
   readonly pitch?: number;
+  readonly above?: number;                 // the part of it that is left to ruby, below the line if less than zero
   readonly line?: number;                  // what space given in lines is counted in, where lines do not keep to the pitch
   readonly add?: number;
   readonly unit?: number;
@@ -26,9 +27,9 @@ export const givenOf = (grid: Grid | undefined, upright: boolean, turn: Turn | u
   ? { key: JSON.stringify([grid, upright, turn]), ...(grid && { grid }), ...(upright && { upright }), ...(turn && { turn }) } : NOTHING_GIVEN);
 
 // `usual`: the size of text in the default style, which the grid's characters are counted in.
-export function gridOf({ grid: { type, linePitch: pitch, characterSpace = 0 } = {} }: SectionProps, usual: number): Grid | undefined {
+export function gridOf({ grid: { type, linePitch: pitch, characterSpace = 0, ruby = 0 } = {} }: SectionProps, usual: number): Grid | undefined {
   if (!type) return undefined;
-  return { ...(pitch && { pitch }), ...(type === 'linesAndCharacters' && characterSpace && { add: characterSpace }),
+  return { ...(pitch && { pitch }), ...(pitch && ruby && { above: ruby }), ...(type === 'linesAndCharacters' && characterSpace && { add: characterSpace }),
     ...(type === 'snapToCharacters' && { unit: Math.max(usual + characterSpace, 1), fills: true }) };
 }
 // In tables lines keep their height, characters do not.

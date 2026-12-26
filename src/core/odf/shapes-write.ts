@@ -338,7 +338,10 @@ function writeObject(object: ObjectFrame, target: OdfTarget, place: Place): XmlE
   const medium = data === undefined ? undefined : out.media.get(data), pictures = image ? writeImages(image, target) : [];
   const inner = medium && (medium.type.startsWith(MIME) && !out.flat ? unpacked(medium.type, medium.data, target) : out.embed(data!));
   const linked = !inner && url ? xml('draw:object', { 'xlink:href': url, 'xlink:type': 'simple', 'xlink:show': 'embed', 'xlink:actuate': 'onLoad' }) : undefined;
-  if (!inner && !linked && !pictures.length) return undefined;
+  if (!inner && !linked && !pictures.length) {
+    out.warn('What is not known here, such as slicers, is left out of the drawings, or the shape that stands for it is written');
+    return object.instead && writeShape({ ...object.instead, frame }, target, place);
+  }
   const { text: _, ...plain } = plainLook(look, target.theme);
   return frameOf(object, target, place, { look: { fill: NOTHING, line: { fill: NOTHING }, ...plain }, ...(image && { more: imageStyle(image, target) }) }, [inner ?? linked, ...pictures]);
 }

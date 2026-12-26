@@ -10,7 +10,7 @@ import type { Press } from '../../core/text/edit/input/index.ts';
 import { TEXT } from '../edit/context.ts';
 import { caretAt, lineEdges, moveLine, placedParagraph, selectionRects, tableEdges, type SlideCaret, type SlideEnvironment } from '../layout/index.ts';
 import type { Sheet } from '../resolve/index.ts';
-import { areCells, cellBeside, cellsOf } from './selection.ts';
+import { areCells, cellBeside, cellsOf, pointBeside } from './selection.ts';
 
 export interface SlideView {
   readonly sheet: Sheet;                   // `sheetAt(presentation, ['slides', 3])`
@@ -45,7 +45,9 @@ export function moveTo(view: SlideView, selection: TextSelection, { to, reach, e
       const isAhead = (to === 'right') !== (caretAt(sheet, laid(view, focus), environment)?.rtl ?? false);
       if (reach === 'end') return go(edges?.[isAhead ? 'end' : 'start']);
       const next = move(document, areCells(selection) ? select(focus.path, focus.offset) : selection, reach ? 'word' : 'letter', isAhead ? 1 : -1, extend);
-      const isStuck = next.focus.offset === focus.offset && (extend || isCaret(selection)), beside = isStuck ? cellBeside(document, selection, isAhead ? 1 : -1) : undefined;
+      const isStuck = next.focus.offset === focus.offset && (extend || isCaret(selection)), by = isAhead ? 1 : -1, beside = isStuck ? cellBeside(document, selection, by) : undefined;
+      const point = isStuck && !extend ? pointBeside(document, selection, by) : undefined;
+      if (point) return go(point);
       if (!beside) return { selection: extend ? { anchor: selection.anchor, focus: next.focus } : next };
       return go(isAhead ? beside.focus : selectAll(document, beside).focus);
     }
@@ -56,7 +58,7 @@ export function moveTo(view: SlideView, selection: TextSelection, { to, reach, e
       if (reach) return { selection: move(document, selection, 'paragraph', direction, extend) };
       let from = focus;
       if (!extend && !isCaret(selection) && !areCells(selection)) { const range = rangeOf(document, selection); from = { path: range.path, offset: direction < 0 ? range.from : range.to }; }
-      return go(moveLine(sheet, laid(view, from), direction, environment, x) ?? edges?.[direction > 0 ? 'end' : 'start']); // on the last line to its end
+      return go(moveLine(sheet, laid(view, from), direction, environment, x) ?? (extend ? undefined : pointBeside(document, selection, direction)) ?? edges?.[direction > 0 ? 'end' : 'start']); // on the last line to its end
     }
     default: return undefined;
   }

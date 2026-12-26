@@ -1,10 +1,11 @@
 // What is selected in a presentation: text, drawings, or, in the overview, slides. A selection of text from one cell of a
 // table to another is one of those cells and of all between them.
-import { get, samePath, type Edit } from '../../core/document/op.ts';
+import { get, samePath, type Edit, type TextPosition } from '../../core/document/op.ts';
 import { drawingAt, type DrawingSelection } from '../../core/drawing/edit/places.ts';
 import { cellPath, selectCells, type CellSelection } from '../../core/drawing/edit/table.ts';
-import { caret, type TextContext, type TextEdit, type TextSelection } from '../../core/text/edit/index.ts';
+import { caret, paragraphEnd, type TextContext, type TextEdit, type TextSelection } from '../../core/text/edit/index.ts';
 import type { Command } from '../../core/text/edit/input/index.ts';
+import { isRichText } from '../../core/text/text.ts';
 import { ownerOf, TEXT, textsOfDrawings, type SlideSelection } from '../edit/context.ts';
 import { onTexts } from '../edit/text.ts';
 import type { Presentation } from '../model.ts';
@@ -59,7 +60,14 @@ export const onCells = (command: (document: Presentation, selection: CellSelecti
   return edit && { ops: edit.ops, selection: edit.selection === cells || !isText(selection) ? selection : textOfCells(edit.selection) };
 };
 
-// ---- from cell to cell ----
+// ---- from cell to cell, and from point to point ----
+
+// In a diagram the text after the one that somebody writes in, at its beginning, or the one before, at its end. Undefined: there is none.
+export function pointBeside(document: Presentation, { focus: { path } }: TextSelection, by: 1 | -1): TextPosition | undefined {
+  if (path.at(-4) !== 'content' || path.at(-3) !== 'points') return undefined;
+  const beside = [...path.slice(0, -2), (path.at(-2) as number) + by, 'text'], text = (path.at(-2) as number) + by < 0 ? undefined : get(document, beside);
+  return isRichText(text) ? { path: beside, offset: by > 0 ? 0 : paragraphEnd(text, text.blocks.length - 1) } : undefined;
+}
 
 // The cell after the one with the caret in it, row by row, or the one before. Undefined: there is none.
 export function cellBeside(document: Presentation, { focus }: TextSelection, by: 1 | -1): TextSelection | undefined {

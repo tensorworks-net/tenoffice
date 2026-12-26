@@ -241,7 +241,7 @@ export function slideCommands({ editor, pointAt, rules }: Pick<SlideInputOptions
   function shortcut(document: Presentation, selection: DrawingSelection, { key, shiftKey, ctrlKey, altKey, metaKey }: KeyPress): PresentationEdit {
     if (altKey || !(isMac() ? metaKey && !ctrlKey : ctrlKey && !metaKey)) return undefined;
     const letter = key.toLowerCase();
-    if (letter === 'd' && !shiftKey) return duplicateDrawings(document, selection);
+    if (letter === 'd' && !shiftKey) return pointer.drawings.duplicate(document, selection);
     return letter === 'g' ? (shiftKey ? ungroup(document, selection, { shapesOf: (diagram) => shownBy(document, diagram) }) : group(document, selection, optionsOf(document))) : undefined;
   }
 }

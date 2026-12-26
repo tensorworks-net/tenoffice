@@ -1,7 +1,7 @@
 // Where Office puts the parts of a chart. The numbers are Excel's own (tools/charts/office.ts), as far as they do not
 // depend on the widths of letters.
 import { describe, expect, test } from 'vitest';
-import type { Rect } from '../../paint/scene.ts';
+import type { Paint, Rect } from '../../paint/scene.ts';
 import type { Chart, DataLabels, Plot, Series } from '../model.ts';
 import { data, everyItem, painted, series, textsIn } from '../testing.ts';
 import type { ChartElement } from './elements.ts';
@@ -94,6 +94,19 @@ describe('a legend beside the plot', () => {
     expect(corner.plot.y - corner.all.y - corner.all.height).toBeCloseTo(5, 1);
     expect(bottom(beside) - bottom(corner)).toBeCloseTo(6, 5);
   });
+});
+
+test('the lines in a legend are longer the thicker they are', () => {
+  const boxFor = (width: number): Rect => box(painted(chart([], { type: 'line', grouping: 'standard' }, { series: named(1).map((one) => ({ ...one, line: { width } })), legend: { position: 'right', font: { size: 9 } } }), ...SIZE), { element: 'legend' });
+  expect(boxFor(3.5).width - boxFor(2.25).width).toBeCloseTo(2 * (15.75 - 12), 5);
+});
+
+test('inverted bars are white with a black outline, or have the color that the file gives', () => {
+  const colorOf = (paint: Paint | undefined): unknown => (paint?.type === 'solid' ? paint.color.slice(0, 3) : undefined);
+  const negative = (more: Partial<Series>): unknown => [...everyItem(painted(chart([], {}, { series: [{ ...series(0, 'Ann', NAMES, data(-2)), invertIfNegative: true, ...more }] }), ...SIZE).scene)]
+    .flatMap((item) => (item.type === 'path' && (item.source as ChartElement | undefined)?.element === 'series' ? [{ fill: colorOf(item.fill), line: colorOf(item.stroke?.paint) }] : []))[0];
+  expect(negative({})).toEqual({ fill: [255, 255, 255], line: [0, 0, 0] });
+  expect(negative({ invertedColor: { rgb: 'FF0000' } })).toEqual({ fill: [255, 0, 0], line: undefined });
 });
 
 describe('a pie', () => {

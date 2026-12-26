@@ -5,7 +5,7 @@
 //   const input = slideInput({
 //     editor,
 //     sheet: () => ['slides', index],
-//     environment: () => environment,
+//     environment: () => environment,                                // for the slide to say what goes where: { ...environment, prompts: true }
 //     pointAt: (event) => [x, y],                                    // in points, from the corner of the slide
 //     changed() {
 //       …                                   // paint `input.shown.document`, `input.marks()` over it, and a caret at `input.caret`

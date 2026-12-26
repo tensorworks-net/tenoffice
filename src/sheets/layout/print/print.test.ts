@@ -2,11 +2,13 @@ import { expect, test } from 'vitest';
 import { internFormat } from '../../format.ts';
 import { axisOf } from '../axis.ts';
 import { COLUMN, environment, fillsIn, leaves, type SheetInput, textsIn, wordsIn, workbookOf } from '../testing.ts';
+import { geometryOf } from '../geometry.ts';
 import { breakAxis } from './breaks.ts';
 import { parseHeader } from './header-footer.ts';
 import { livePage } from './live.ts';
 import { pages } from './pages.ts';
 import { type Paper, SCREEN } from '../sizes.ts';
+import type { Fonts } from '../../../core/fonts/fonts.ts';
 import type { Field, Scene, Tag } from '../../../core/paint/scene.ts';
 import { richText } from '../../../core/text/text.ts';
 import type { CellFormat, Workbook } from '../../model.ts';
@@ -128,6 +130,35 @@ test('drawings are printed wherever they are, also where there are no cells', ()
   expect(print(at(20, 20))).toHaveLength(1);
   expect(print({ ...at(20, 120), cells: { A1: 1 } }).map(({ scene }) => scene.length > 0)).toEqual([true, true]);
   expect(print({ ...at(20, 20), view: { rtl: true } })[0]!.scene).not.toEqual([]);
+});
+
+test('the first page is there before the rows of the others are measured, and without the number of pages if that may come later', () => {
+  const rows = 3000, wrap = internFormat({ align: { wrap: true } }), cells = Object.fromEntries(Array.from({ length: rows }, (_, i) => [`A${i + 1}`, { value: `row ${i}`, format: wrap }]));
+  const book = workbookOf({ cells, page: { ...PAPER, margins: { ...MARGINS, bottom: 30 }, headerFooter: { oddFooter: '&P of &N' } } }), measured = new Set<string>();
+  const fonts: Fonts = { ...environment.fonts, width: (text, ...rest) => { measured.add(text); return environment.fonts.width(text, ...rest); } };
+  const first = (more: object) => { measured.clear(); return wordsIn(pages(book, { ...environment, fonts, paper: SCREEN, ...more }).next().value!.scene).join(' '); };
+  expect(first({ pageCount: '?' })).toMatch(/^1  of  \?/);
+  expect(measured.size).toBeLessThan(100);
+  expect(first({})).toMatch(/^1  of  500 /);
+});
+
+test('rows above what is printed count for where a drawing lies that is not held by cells', () => {
+  const drawing = { id: '1', type: 'shape', geometry: { preset: 'rect' }, fill: { type: 'solid', color: { rgb: '123456' } }, line: { fill: { type: 'none' } } } as const;
+  const book = workbookOf({
+    cells: { A1: { value: 'one\ntwo\nthree\nfour', format: { align: { wrap: true } } }, A2: 'printed' }, page: PAPER, drawings: [{ anchor: { x: 0, y: 100, width: 10, height: 10 }, drawing }],
+  }, { names: [{ name: '_xlnm.Print_Area', formula: 'Sheet1!$A$2:$A$9', sheet: 'sheet1' }] });
+  const [page] = pages(book, { ...environment, paper: SCREEN }), { rows } = geometryOf(book, book.sheets[0]!, environment.fonts);
+  const at = leaves(page!.scene).flatMap((item) => (item.type === 'path' && item.fill ? [item.matrix[5]] : []));
+  expect(rows.size(0)).toBeGreaterThan(40);
+  expect(at).toEqual([expect.closeTo(MARGINS.top + 100 - rows.size(0))]);
+});
+
+test('a drawing that goes on over many pages has its height on the first of them', () => {
+  const drawing = { id: '1', type: 'shape', geometry: { preset: 'rect' }, fill: { type: 'solid', color: { rgb: '123456' } }, line: { fill: { type: 'none' } } } as const;
+  const cells = Object.fromEntries(Array.from({ length: 200 }, (_, i) => [`A${i + 1}`, { value: 'one\ntwo', format: { align: { wrap: true } } }]));
+  const heights = print({ cells, drawings: [{ anchor: { from: { cell: 'A1', dx: 0, dy: 0 }, to: { cell: 'B200', dx: 0, dy: 0 } }, drawing }] }).flatMap(({ scene }) => fillsIn(scene).map(({ box }) => box.height));
+  expect(heights.length).toBeGreaterThan(20);
+  expect(new Set(heights).size).toBe(1);
 });
 
 test('a drawing that is not printed asks for no page, nor makes the sheet smaller', () => {

@@ -35,7 +35,7 @@ async function open<D, S>(name: string, kind: Kind<D, S>): Promise<Open> {
   });
   return {
     type: kind.type, closed: room.closed, join: (...guest) => room.join(...guest), get guests() { return room.guests; },
-    close: () => room.close(), file: () => kind.write(room.document),
+    close: () => room.close(), file: async () => { await room.settle(); return kind.write(room.document); },
   };
 }
 const KINDS: Readonly<Record<string, (name: string) => Promise<Open>>> = {

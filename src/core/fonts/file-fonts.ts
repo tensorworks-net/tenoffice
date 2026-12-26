@@ -45,7 +45,7 @@ export interface FileFontsOptions extends SubstituteOptions {
   readonly fallbacks?: readonly string[] | ((codePoint: number) => readonly string[]);
 }
 
-export interface FileFonts extends Required<Fonts> {
+export interface FileFonts extends Required<Omit<Fonts, 'ink'>> { // outlines tell more
   with(own: DocumentFonts): FileFonts;
 }
 

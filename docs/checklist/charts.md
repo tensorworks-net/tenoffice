@@ -109,7 +109,8 @@ Where LibreOffice and Excel differ, Excel is followed. The differences that show
   A label that was moved counts from the place beside the pie, and takes no room from it if those of its series are inside
 - [x] Trendlines: linear, exponential, logarithmic, polynomial, power, moving average; carried on, through a point, with equation and R²
 - [x] Error bars: fixed, percentage, standard deviation, standard error, custom; x and y; with or without caps
-- [x] Legend at all sides, moved and sized; columns as many as fit; hidden entries; trendlines; the points of varied plots
+- [x] Legend at all sides, moved and sized; columns as many as fit; hidden entries; trendlines; the points of varied plots; the lines in
+  it are longer the thicker they are
 - [x] A legend at the top right begins below the title and takes the room beside the plot and above it. LibreOffice puts it beside the title
 - [x] Data table, with keys and borders, also below 3-D charts
 - [x] Fills, lines, shadows and glows, rounded corners, text with several formats: by the shared drawing and text layers

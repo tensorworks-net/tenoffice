@@ -9,7 +9,7 @@ import { MediaReader, MediaWriter } from '../../ooxml/context.ts';
 import { readLook, writeLook } from '../../ooxml/look.ts';
 import { readCharacterProps, writeCharacterProps } from '../../ooxml/text.ts';
 import {
-  BACKGROUND_STYLES, COLOR_SCHEMES, FONT_SCHEMES, LETTER_STYLES, LINE_STYLES, PICTURE_STYLES, setLetterStyle, setPictureStyle, setShapeStyle, SHAPE_STYLES, tableStyles,
+  artBorders, BACKGROUND_STYLES, borderChoices, COLOR_SCHEMES, FONT_SCHEMES, LETTER_STYLES, LINE_STYLES, PICTURE_STYLES, setLetterStyle, setPictureStyle, setShapeStyle, SHAPE_STYLES, tableStyles,
 } from './index.ts';
 
 const frame = { x: 0, y: 0, width: 10, height: 10 }, red = { type: 'solid', color: { rgb: 'FF0000' } } as const;
@@ -58,4 +58,13 @@ test('what the styles say is the same in a file', () => {
     const xml = writeCharacterProps(character, 'a:rPr', write);
     expect([name, serialize(writeCharacterProps(readCharacterProps(again(xml), read), 'a:rPr', write))]).toEqual([name, serialize(xml)]);
   }
+});
+
+test('the borders of pages have names, and go all around a page', () => {
+  const choices = borderChoices(), roses = choices.find(({ style }) => style === 'flowersRedRose')!;
+  expect([choices.length, roses.name, roses.takesColor, new Set(choices.map(({ name }) => name)).size]).toEqual([171, 'Flowers Red Rose', false, 171]);
+  expect(['stars3d', 'pumpkin1', 'xIllusions', 'balloons3Colors'].map((style) => choices.find((choice) => choice.style === style)!.name)).toEqual(['Stars 3D', 'Pumpkin 1', 'X Illusions', 'Balloons 3 Colors']);
+  const black = choices.find(({ style }) => style === 'starsBlack')!, { top, left, offsetFrom } = artBorders(black, { size: 99, color: { rgb: 'FF0000' } });
+  expect([top, left, offsetFrom]).toEqual([{ style: 'starsBlack', width: 31, space: 24, color: { rgb: 'FF0000' } }, top, 'page']);
+  expect(artBorders(roses, { color: { rgb: 'FF0000' } }).top.color).toBeUndefined();
 });

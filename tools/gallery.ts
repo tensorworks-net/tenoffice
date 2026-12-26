@@ -15,7 +15,7 @@ import { sceneImages, SCENES } from '../test/scenes.ts';
 import { openBrowser } from './browser.ts';
 import { likeness } from './compare/pictures.ts';
 import { pagesOf } from './documents.ts';
-import { galleries } from './drawing/galleries.ts';
+import { borderSheet, galleries } from './drawing/galleries.ts';
 import { canvas, decodeImage, fonts, fontsOf, newCanvas, paintOptions } from './environment.ts';
 
 const SCALE = 2;
@@ -34,6 +34,8 @@ for (const [i, page] of [...await pagesOf({ app: 'slides', format: 'pptx', docum
   paintScene(sheet.context, page.scene, { ...paintOptions, fonts: own, images: await loadImages(presentation.media, imagesIn(page.scene), { decode: decodeImage }) });
   writeFileSync(join(out, `gallery-${name}.png`), sheet.canvas.toBuffer('image/png'));
 }
+
+if (!chosen.length || chosen.includes('borders')) writeFileSync(join(out, 'gallery-borders.png'), borderSheet(SCALE));
 
 const wanted = Object.entries(SCENES).filter(([name]) => !chosen.length || chosen.includes(name));
 if (!wanted.length) process.exit();

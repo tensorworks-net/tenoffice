@@ -9,6 +9,7 @@ import type { XmlNode } from '../../core/package/xml.ts';
 import { isParagraph, isRichText, type RichText } from '../../core/text/text.ts';
 import { fromPixels } from '../../core/units.ts';
 import { formatAt } from '../format.ts';
+import type { CellRange } from '../grid.ts';
 import type { CellBorder, CellComment, CellFont, CellFormat, Scalar, Sheet, Workbook } from '../model.ts';
 import { codeName, formatValue } from '../number/index.ts';
 import { RangeIndex } from '../layout/ranges.ts';
@@ -80,7 +81,13 @@ function tableOf(
   if (!area) return undefined;
   const columns = shown(area.left, area.right, (at) => sheet.grid.column(at)?.hidden),
     every = shown(area.top, area.bottom, (at) => sheet.grid.row(at)?.hidden),
-    rows = every.slice(0, Math.max(1, Math.floor(MOST_CELLS / Math.max(1, columns.length))));
+    isLarge = columns.length * every.length > MOST_CELLS,
+    ends = isLarge ? lastColumns(sheet, [...around, ...beside.flatMap((cell) => parseRange(cell) ?? [])]) : undefined;
+  // In a large sheet a row ends with its last cell, or one cell far to the right would leave no room for the rows below.
+  const columnsOf = (row: number): readonly number[] => (ends ? columns.slice(0, place(columns, (ends.get(row) ?? -1) + 1)) : columns);
+  let room = MOST_CELLS;
+  const full = isLarge ? every.findIndex((row) => (room -= columnsOf(row).length + 1) < 0) : -1,
+    rows = full < 0 ? every : every.slice(0, Math.max(1, full));
   if (rows.length < every.length) onWarning?.({ message: `Only ${rows.length} rows of a sheet are written`, where: sheet.name });
   const merged = new RangeIndex(
     merges.map((merge) => ({
@@ -150,7 +157,7 @@ function tableOf(
         return html(
           'tr',
           { ...(height !== undefined && { style: `height:${height}pt` }) },
-          columns.flatMap((column) => cellAt(row, column)),
+          columnsOf(row).flatMap((column) => cellAt(row, column)),
         );
       }),
     ),
@@ -177,6 +184,15 @@ function noteOf({ cell, author, text }: CellComment, number: number, looks: Look
     { raw: vml },
     html('div', { 'v:shape': shape, 'class': 'shape' }, ...looks.rich(text, undefined)),
   );
+}
+
+// The last column of each row with something in it, or in one of the ranges.
+function lastColumns({ grid }: Sheet, ranges: readonly CellRange[]): ReadonlyMap<number, number> {
+  const last = new Map<number, number>();
+  const reach = (row: number, column: number): void => { if (column > (last.get(row) ?? -1)) last.set(row, column); };
+  for (const [row, column] of grid.cells()) reach(row, column);
+  for (const { top, bottom, right } of ranges) for (let row = top; row <= bottom; row++) reach(row, right);
+  return last;
 }
 
 // The first of the numbers from one to another, and how many of them there are.

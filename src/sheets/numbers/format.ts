@@ -49,7 +49,10 @@ function customCode(format: Message): string | undefined {
   return `${isPercent ? literal(before.replace('%', '')) + (before.includes('%') ? '%' : '') : literal(before)}${grouped ? withGroups(whole) : whole || '#'}${places && `.${places}`}`
     + `${Number.isInteger(thousands) && thousands > 0 ? ','.repeat(thousands) : ''}${isPercent && after.includes('%') ? `%${literal(after.replace('%', ''))}` : literal(after)}`;
 }
-const withGroups = (digits: string): string => digits.padStart(4, '#').replace(/\B(?=(?:.{3})+$)/g, ',');
+function withGroups(digits: string): string {
+  const all = digits.padStart(4, '#');
+  return all.slice(0, all.length % 3 || 3) + all.slice(all.length % 3 || 3).replace(/.{3}/g, ',$&');
+}
 
 // ---- dates ----
 

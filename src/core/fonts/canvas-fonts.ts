@@ -170,6 +170,12 @@ export function canvasFonts(context: Context = new OffscreenCanvas(1, 1).getCont
         face.measures ??= measuresOf(font, face, resolve(font.family), fileOf(font));
         return scaled(face.measures.heights, font.size, face.measures.eastAsian ? EAST_ASIAN_GAP : 0);
       },
+      ink(text, font) {
+        setMode([], false);
+        setFont(faceOf(font).css);
+        const { actualBoundingBoxAscent: above = 0, actualBoundingBoxDescent: below = 0 } = context.measureText(text);
+        return { above: (above * font.size) / SIZE, below: (below * font.size) / SIZE };
+      },
       with(document: DocumentFonts): Fonts {
         if (shared) return forAll.with!(document);
         let made = ofDocuments.get(document);

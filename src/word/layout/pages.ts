@@ -3,7 +3,7 @@
 // one at a time, and an edit costs no more than the pages it changes.
 import { entryOf } from '../../core/entries.ts';
 import { invertMatrix, type Rect } from '../../core/paint/scene.ts';
-import type { HeaderRoom } from '../model.ts';
+import type { HeaderRoom, SectionProps } from '../model.ts';
 import { thicknessOf } from '../../core/text/strokes.ts';
 import { TOLERANCE } from './breaks.ts';
 import type { Context, Vertical } from './context.ts';
@@ -51,7 +51,7 @@ export function layPage(context: Context, sections: Sections, start: PageStart, 
   const lowest = props.footerRoom ? height - props.footerDistance - roomOf(props.footerRoom, footer?.height ?? 0) : footer && props.marginBottom >= 0 ? Math.min(margins.y + margins.height, footer.content.y) : margins.y + margins.height;
   const turn = turnOf(props.direction) && turnMatrix(turnOf(props.direction), width, height), asText = (rect: Rect): Rect =>
     (turn ? turnedRect(invertMatrix(turn), rect) : rect);
-  const body = asText({ x: margins.x, y: top, width: margins.width, height: Math.max(lowest - top, 1) });
+  const body = inGrid(asText({ x: margins.x, y: top, width: margins.width, height: Math.max(lowest - top, 1) }), props, context);
 
   const around = [header, footer].flatMap((laid) => laid?.around ?? []);
   const obstacles = new Obstacles(turn ? around.map(({ owner, box }) => ({ owner, box: asText(box), wrap: 'square' })) : around);
@@ -69,6 +69,15 @@ export function layPage(context: Context, sections: Sections, start: PageStart, 
       ({ ...quote, text: quoteOf(context, quote, start.at.block, facts.reached!) })) }),
     ...(facts.usesTotals && { totals: totals ?? 'unknown' }), ...numberLines(context, filled.bands, start.lineNumber, filled.next),
   };
+}
+
+// Pages of OpenDocument have as many lines as their grid says, 20 if it does not, in the middle of the room for them unless
+// there are footnotes, which need that below them.
+const USUAL_LINES = 20;
+function inGrid(body: Rect, { grid: { type, linePitch: pitch, lines = USUAL_LINES } = {} }: SectionProps, { document, source }: Context): Rect {
+  if (!type || !pitch || document.settings.plainEastAsianLines !== true || body.height < pitch || source.hasFootnotes) return body;
+  const height = Math.min(lines, Math.floor(body.height / pitch + 0.001)) * pitch;
+  return { ...body, y: body.y + (body.height - height) / 2, height };
 }
 
 const roomOf = ({ least, gap, exact }: HeaderRoom, content: number): number => (exact ? least : Math.max(least, content + gap));

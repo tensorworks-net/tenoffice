@@ -52,8 +52,9 @@ export function lineBox({ ascent, descent }: Extent, { lineSpacing, compatibilit
   if (lineSpacing && 'exactly' in lineSpacing) return { height: lineSpacing.exactly, baseline: mode === 'cells' ? lineSpacing.exactly - descent : ABOVE * lineSpacing.exactly };
   if (grid && grid.pitch > 0) {
     const pitches = Math.ceil(height / grid.pitch - ROUNDED) * grid.pitch, extra = pitches - height;
-    ascent += extra / 2;
-    below = extra / 2;
+    const above = (extra + (grid.above ?? 0)) / 2;
+    ascent += above;
+    below = extra - above;
     height = pitches;
     multiplied += extra;
   }

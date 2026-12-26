@@ -2,7 +2,8 @@
 // breaks. The pages come as they are asked for, and rows are only measured as far down as that needs.
 import { maxOf } from '../../../core/lists.ts';
 import type { CellRange } from '../../grid.ts';
-import type { PageSetup, Workbook } from '../../model.ts';
+import type { CellPoint, PageSetup, Workbook } from '../../model.ts';
+import { parseCell } from '../../refs.ts';
 import type { SheetEnvironment } from '../environment.ts';
 import { geometryOf, onPaper, type SheetGeometry } from '../geometry.ts';
 import { type HeadingSizes, headingSizes } from '../headings.ts';
@@ -36,6 +37,9 @@ export function layoutOf(workbook: Workbook, index: number, environment: PrintEn
   const ranges = chosen.length ? chosen.flatMap((area) => withEnd(area, contents?.range)) : contents?.range ? [contents.range] : [];
   rows.last = chosen.length ? maxOf(ranges.map(({ bottom }) => bottom), 0) : used?.bottom ?? 0;
   if (titles.rows) rows.measure(...titles.rows);
+  // Where a drawing lies that is not held by cells, or how high one is that begins above, depends on rows that are not printed.
+  const top = maxOf(ranges.map((range) => range.top), 0);
+  if (top > 0 && (sheet.drawings?.some(({ anchor }) => 'x' in anchor) || rows.isHeldAcross(top))) rows.measure(0, top - 1);
 
   // Headings take a little of the room, in proportion.
   const { width: beside, height: above } = headingSizes(workbook, environment.fonts, maxOf(ranges.map(({ bottom }) => bottom), 0));
@@ -79,6 +83,7 @@ export class PrintedRows {
   last = 0;                                // that is printed
   readonly #screen: SheetGeometry;
   readonly #measure: (top: number, bottom: number) => void;
+  readonly #held: readonly (readonly [from: number, to: number])[]; // the rows that drawings go across, which make their height
   readonly #next = new Map<number, number>(); // the first row that has not been measured, by where the area begins
 
   constructor(workbook: Workbook, index: number, environment: PrintEnvironment) {
@@ -86,7 +91,13 @@ export class PrintedRows {
     this.#screen = geometryOf(workbook, workbook.sheets[index]!, environment.fonts);
     this.geometry = onPaper(this.#screen, paper);
     this.#measure = (top, bottom) => { measureRows(workbook, index, this.#screen, top, bottom, onScreen); };
-    this.last = workbook.sheets[index]!.grid.used?.bottom ?? 0;
+    const { grid, drawings = [] } = workbook.sheets[index]!, rowOf = ({ cell }: CellPoint): number => parseCell(cell)?.row ?? 0;
+    this.last = grid.used?.bottom ?? 0;
+    this.#held = drawings.flatMap(({ anchor }) => ('to' in anchor ? [[rowOf(anchor.from), rowOf(anchor.to)] as const] : []));
+  }
+
+  isHeldAcross(row: number): boolean {
+    return this.#held.some(([from, to]) => from < row && to >= row);
   }
 
   measure(top: number, bottom: number): void {
@@ -95,11 +106,11 @@ export class PrintedRows {
     if (rows !== this.#screen.rows) for (let row = top; row <= bottom; row++) rows.resize(row, this.#screen.rows.size(row) * paper!.rows);
   }
 
-  // Measures from one row on until a place on the paper is reached.
+  // Measures from one row on until a place on the paper is reached, and the drawings that begin above it end.
   reach(from: number, place: number): void {
     const { rows } = this.geometry;
     let next = this.#next.get(from) ?? from;
-    while (next <= this.last && rows.start(next) <= place) {
+    while (next <= this.last && (rows.start(next) <= place || this.isHeldAcross(next))) {
       const to = Math.min(this.last, Math.max(next + AT_ONCE - 1, rows.at(place)));
       this.measure(next, to);
       next = to + 1;

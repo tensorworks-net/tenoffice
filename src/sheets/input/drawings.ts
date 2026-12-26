@@ -18,6 +18,7 @@ import { bringDrawings, type DrawingClip } from '../../core/edit/clipboard.ts';
 import { union } from '../../core/paint/bounds.ts';
 import type { Scene } from '../../core/paint/scene.ts';
 import type { Clipboard, KeyPress, Pointer, Press, Typing } from '../../core/text/edit/input/index.ts';
+import { isMac } from '../../core/text/edit/input/keys.ts';
 import type { TextEdit, TextSelection } from '../../core/text/edit/index.ts';
 import { copyDrawings } from '../edit/clipboard/drawings.ts';
 import { editDrawings, insertDrawings } from '../edit/drawings.ts';
@@ -36,6 +37,7 @@ import { placed, shapeOf, ShapeText } from './shape-text.ts';
 
 type DrawingEdit = Edit<DrawingSelection>;
 type Page = Workbook & { readonly drawings: readonly Drawing[] };
+const isDouble = ({ key, shiftKey, altKey, ctrlKey, metaKey }: KeyPress): boolean => key.toLowerCase() === 'd' && !shiftKey && !altKey && (isMac() ? metaKey && !ctrlKey : ctrlKey && !metaKey);
 const NONE: DrawingSelection = { drawings: [] }, LIST: Path = ['drawings'], ASIDE = 12; // points that a copy is beside what it is of
 
 type Drawn = Exclude<WorkbookSelection, SheetSelection>;
@@ -184,7 +186,7 @@ export class SheetDrawings {
     return this.pointer.isBusy && this.pointer.cancel();
   }
 
-  turn(document: Workbook, selection: DrawingSelection, event: KeyPress): DrawingEdit | undefined { return this.#on(selection).#edit(document, selection, (page, own) => turnDrawings(page, own, event)); }
+  turn(document: Workbook, selection: DrawingSelection, event: KeyPress): DrawingEdit | undefined { return this.#on(selection).#edit(document, selection, (page, own) => (isDouble(event) ? this.pointer.duplicate(page, own) : turnDrawings(page, own, event))); }
 
   // ---- the pointer ----
 
