@@ -93,7 +93,8 @@ export function sniffZip(data: Uint8Array): Sniffed | undefined {
   if (odf) return found(odf, described.includes('encryption-data') ? { encrypted: true } : {});
   if (/^\s*application\/epub\+zip/.test(mimetype) || text(part('meta-inf/container.xml')).includes('application/oebps-package+xml')) return found('epub');
   const main = Object.keys(MAIN_PARTS).find((name) => names.has(name)) ?? '';
-  const format = mainType(text(part('[content_types].xml'))) ?? entryOf(MAIN_PARTS, main);
+  // What a part is comes before what files are by their extension: some writers of xlsx say there that .bin is a binary workbook.
+  const types = text(part('[content_types].xml')), format = mainType(types.replace(/<(?:\w+:)?Default\b[^<>]*>/g, '')) ?? mainType(types) ?? entryOf(MAIN_PARTS, main);
   return format && found(format);
 }
 

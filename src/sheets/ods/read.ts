@@ -12,7 +12,7 @@ import { readFonts } from '../../core/odf/fonts.ts';
 import { keepElement } from '../../core/odf/kept.ts';
 import { OdfMediaReader } from '../../core/odf/media.ts';
 import { OdfFile, type OdfPieces, onlyOnce } from '../../core/odf/package.ts';
-import { keepParts } from '../../core/odf/settings.ts';
+import { keepParts, readConfiguration } from '../../core/odf/settings.ts';
 import { OdfStyles } from '../../core/odf/styles.ts';
 import { readShapeText } from '../../core/odf/text.ts';
 import { readTheme } from '../../core/odf/theme.ts';
@@ -159,7 +159,7 @@ function readWorkbook(file: OdfFile, body: XmlElement, rows: Rows, warn: SheetsI
   const { active } = views, activeSheet = sheets.findIndex(({ name }) => name === active), externals = books.result();
   const fonts = readFonts(styles.fonts, file, media), kept = keepParts(file, new Set(Object.values(media.media).map(({ name }) => name ?? '')), { 'office:declarations': readKept(body) });
   return {
-    kind: 'sheets', sheets, names: allNames, columnUnit: COLUMN_UNIT, dialect: 'opendocument', styles: formats.styles, theme: readTheme(styles.default('loext:theme')), calculation: readCalculation(child(body, 'table:calculation-settings')), ...(fonts && { fonts }), media: media.media,
+    kind: 'sheets', sheets, names: allNames, columnUnit: COLUMN_UNIT, dialect: 'opendocument', styles: formats.styles, theme: readTheme(styles.default('loext:theme')), calculation: { ...readCalculation(child(body, 'table:calculation-settings'), styles.default('table-cell')), ...(readConfiguration(file).get('AutoCalculate') === false && { mode: 'manual' }) }, ...(fonts && { fonts }), media: media.media,
     properties: readOdfProperties(file.section('meta.xml', 'office:meta')), ...(externals.length && { externals }), ...(people && { people }), ...(activeSheet > 0 && { activeSheet }),
     ...(body.attributes['table:structure-protected'] === 'true' && { protection: { structure: true, ...keyOf(body) } }), ...(kept && { kept }),
   };
@@ -199,7 +199,7 @@ function readPivots(parent: XmlElement | undefined): ReadonlyMap<string, readonl
 
 // ---- parts of the workbook ----
 
-function readCalculation(element: XmlElement | undefined): CalculationSettings {
+function readCalculation(element: XmlElement | undefined, usual: XmlElement | undefined): CalculationSettings {
   const { attributes = {} } = element ?? {}, iteration = child(element, 'table:iteration')?.attributes, result: Mutable<CalculationSettings> = {};
   if (child(element, 'table:null-date')?.attributes['table:date-value']?.startsWith('1904-01-01')) result.date1904 = true;
   if (iteration?.['table:status'] === 'enable') result.iterate = true;
@@ -207,6 +207,8 @@ function readCalculation(element: XmlElement | undefined): CalculationSettings {
   if (steps !== undefined && steps !== 100) result.maxIterations = steps;
   if (change !== undefined && change !== 0.001) result.maxChange = change;
   if (attributes['table:precision-as-shown'] === 'true') result.precisionAsDisplayed = true;
+  const decimals = integer(child(usual, 'style:table-cell-properties')?.attributes['style:decimal-places']);
+  if (decimals !== undefined && decimals >= 0) result.decimals = decimals;
   return result;
 }
 

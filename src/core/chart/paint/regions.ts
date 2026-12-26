@@ -1,18 +1,21 @@
 // Maps. The shapes of the regions are in the file if Excel saved it. Where they are not, every region is a tile in a
-// grid, with its name, its value and the color it would have on the map.
+// grid, with its name, its value and the color it would have on the map. This is loaded only for documents with maps, and
+// what they need is unpacked beforehand (core/drawing/paint/load.ts).
 import { luminance, resolveColor, toHex, type Color, type Rgba } from '../../color.ts';
 import { pathBounds } from '../../paint/bounds.ts';
 import { rectPath, type Item, type PathCommand, type Rect } from '../../paint/scene.ts';
-import { flatMapOf, geographyOf, type Geography, type Ring } from '../geography.ts';
+import { geographyOf, type Geography, type Ring } from '../geography.ts';
 import type { Legend, Regions, Series } from '../model.ts';
 import { rangeOf } from '../scale.ts';
 import { nameOf, valueText, type PlotView, type SeriesView } from './data.ts';
 import type { ChartElement } from './elements.ts';
 import { labelsOf } from './labels.ts';
-import type { LegendBox } from './legend.ts';
+import { groupsOf, type LegendBox } from './legend.ts';
 import { combine, draw, tagged, together, type Kit } from './look.ts';
 import { numbersOf } from './statistics.ts';
 import { fontOf, layoutLabel, lineHeight, textWidth } from './text.ts';
+
+export { prepareGeography } from '../geography.ts';
 
 export function drawMap({ series: [view] }: PlotView, area: Rect, kit: Kit): Item[] {
   if (!view) return [];
@@ -32,12 +35,12 @@ const FINEST = 0.3, EDGE = 0.5;            // steps that are not drawn, and the 
 const OWNERS = 5.5;                        // the size of the letters that say whose map it is
 
 function drawRegions(view: SeriesView, geography: Geography, area: Rect, kit: Kit): Item[] {
-  const { found, attribution, owners } = geography, { series } = view, points = new Map<string, number>(), look = looksOf(view, kit);
+  const { found, attribution, owners, regions, x, y, width, height } = geography, { series } = view, points = new Map<string, number>(), look = looksOf(view, kit);
   for (let i = 0; i < count(series); i++) {
     const id = series.regions?.entities?.values[i] ?? found.get(String(series.categories?.values[i]));
     if (id !== undefined && id !== null) points.set(String(id), i);
   }
-  const { x, y, width, height, regions } = flatMapOf(geography), scale = Math.min(area.width / (width || 1), area.height / (height || 1));
+  const scale = Math.min(area.width / (width || 1), area.height / (height || 1));
   const placing: Placing = { left: area.x + (area.width - width * scale) / 2 - x * scale, top: area.y + (area.height - height * scale) / 2 - y * scale, scale };
 
   const labels: Item[] = [], font = fontOf(kit.font, labelsOf(view)?.font), names = series.regions?.labels ?? (labelsOf(view) ? 'bestFit' : 'none');
@@ -55,7 +58,7 @@ function drawRegions(view: SeriesView, geography: Geography, area: Rect, kit: Ki
   return [...shapes, ...labels, ...credits.paint(area.x + area.width - credits.width, area.y + area.height - credits.height)];
 }
 
-interface Placing {                        // where on the page the flat map has its zero, and how large it is there
+interface Placing {                        // where on the page the map has its zero, and how large it is there
   readonly left: number;
   readonly top: number;
   readonly scale: number;
@@ -103,7 +106,6 @@ const MIDDLE: Color = { theme: 'accent1', changes: [['lumMod', 0.6], ['lumOff', 
 const HIGH: Color = { theme: 'accent1', changes: [['lumMod', 0.75]] };
 
 const isGrouped = ({ regions }: Series): boolean => regions?.colorNames !== undefined;
-export const groupsOf = ({ regions }: Series): string[] => [...new Set(regions?.colorNames?.values.flatMap((name) => (name === null ? [] : [String(name)])))];
 
 function looksOf({ series }: SeriesView, kit: Kit): (point: number | undefined) => ReturnType<typeof combine> {
   const groups = groupsOf(series), color = scaleOf(series, kit)?.color;

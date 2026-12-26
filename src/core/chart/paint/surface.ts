@@ -4,7 +4,7 @@ import type { Point } from '../../drawing/geometry/path.ts';
 import type { ShapeLook } from '../../drawing/model.ts';
 import type { Item } from '../../paint/scene.ts';
 import type { Scale } from '../scale.ts';
-import { cartesianPlotArea, type Arrangement } from './arrange.ts';
+import type { Arrangement } from './arrange.ts';
 import { axisFont, axisFormat, scaleOf, type AxisUse } from './axes.ts';
 import { axisLabels, axisLine, axisTitles, gridlines, plotBackground } from './axis-paint.ts';
 import type { Cube } from './cube.ts';
@@ -28,7 +28,7 @@ const useOf = (plot: PlotView): AxisUse | undefined => plot.valueAxis && { axis:
 // The bands are listed in the legend, whose size decides how large the plot is: so their scale does not depend on that.
 export const surfaceScale = (plot: PlotView, kit: Kit): Scale | undefined => {
   const use = useOf(plot);
-  return use && scaleOf(use, kit.height * 0.6, axisFont(use.axis, kit), kit);
+  return use && kit.rules.scaleOf(use, kit.height * 0.6, axisFont(use.axis, kit), kit);
 };
 
 export function bandsOf(plot: PlotView, kit: Kit): Band[] {
@@ -139,7 +139,7 @@ export function drawSurface(plot: PlotView, cube: Cube, kit: Kit): Item[] {
 
 export function drawContour(plot: PlotView, arrangement: Arrangement, kit: Kit): Item[] {
   if (!plot.categoryAxis) return [];
-  const plotting = cartesianPlotArea([plot], arrangement, kit), { inner, axes } = plotting, bands = bandsOf(plot, kit), rows = plot.series.length;
+  const plotting = kit.rules.cartesianPlotArea([plot], arrangement, kit), { inner, axes } = plotting, bands = bandsOf(plot, kit), rows = plot.series.length;
   const across = axes.find(({ view }) => !view.vertical)!.view.scale, up = axes.find(({ view }) => view.vertical)?.view.scale;
   const net: Net = (category, row) => [inner.x + across.at(category) * inner.width, inner.y + (1 - (up ? up.at(row) : rows > 1 ? row / (rows - 1) : 0.5)) * inner.height];
   const cells = cellsOf(plot, net, true, true);

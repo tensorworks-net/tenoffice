@@ -24,7 +24,7 @@ export class ListWriter {
   readonly document: WordDocument;
   readonly #fromOdf: boolean;
   readonly #looks = new Map<string, Look>();            // by definition, or by the list that changes it
-  readonly #ids: ReadonlyMap<ListDefinition, string>;
+  readonly #ids: Map<ListDefinition, string>;
   readonly #names = new Set<string>([OUTLINE]);
   readonly #common = new Set<Look>();                   // used by styles, or on master pages
   readonly #inText = new Set<Look>();
@@ -61,7 +61,7 @@ export class ListWriter {
 
   look(list: string | undefined): Look | undefined {
     if (!list || list === NO_LIST.id && !(list in this.document.lists)) return undefined;
-    const definition = definitionOf(this.document, list), id = definition && this.#ids.get(definition), look = id === undefined ? undefined : this.#looks.get(id);
+    const definition = definitionOf(this.document, list), id = definition && this.#idOf(definition), look = id === undefined ? undefined : this.#looks.get(id);
     const { overrides = {} } = entryOf(this.document.lists, list) ?? {};
     if (!look || !Object.values(overrides).some(({ level }) => level)) return look;
     const key = `${id} ${list}`;
@@ -74,6 +74,15 @@ export class ListWriter {
       this.#looks.set(key, (own = { name: this.#nameOf(`${look.name}_${list}`), definition: { ...look.definition, levels }, outline: false, counts: look.counts }));
     }
     return own;
+  }
+  // Word has definitions for lists that the document says nothing of. Here they need one, too.
+  #idOf(definition: ListDefinition): string {
+    const known = this.#ids.get(definition);
+    if (known !== undefined) return known;
+    const id = `own ${this.#ids.size}`;
+    this.#ids.set(definition, id);
+    this.#looks.set(id, { name: this.#nameOf('List'), definition, outline: false, counts: id });
+    return id;
   }
   use(look: Look, inText: boolean): void {
     (inText ? this.#inText : this.#common).add(look);
@@ -161,7 +170,7 @@ export class Numbering {
     const isSame = (others: readonly number[], until: number): boolean => numbers.every((number, at) => at > until || number === others[at] || !counted(at));
     const goesOn = after(known?.numbers ?? []), anew = after([]);
     // Bullets need not go on: each list of them is one by itself.
-    const isOther = known !== undefined && known.list !== list.id && !counted(level) && isSame(anew, level - 1);
+    const isOther = known !== undefined && known.list !== list.id && level === 0 && !counted(0);
     const fresh = !known || (!look.outline && (isOther || (!isSame(goesOn, level) && (isSame(anew, level) || (!isSame(goesOn, level - 1) && isSame(anew, level - 1))))));
     const start = isSame(fresh ? anew : goesOn, level) ? undefined : numbers[level]!;
     this.#runs.set(look.counts, { ...(known?.id !== undefined && { id: known.id }), list: list.id, numbers });

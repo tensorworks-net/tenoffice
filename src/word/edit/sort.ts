@@ -1,8 +1,7 @@
 // Sorting the rows of a table, or paragraphs.
-import { applyAll, type Op, type Path } from '../../core/document/op.ts';
-import { longestRise } from '../../core/lists.ts';
-import { sliceText, toDelta } from '../../core/text/delta.ts';
-import { edited, isMarker, mapSelection, paragraphsIn, select, textOf, type Insertion, type TextEdit, type TextSelection } from '../../core/text/edit/index.ts';
+import { applyAll, type Op } from '../../core/document/op.ts';
+import { rearranging, type Move, type Stretch } from '../../core/document/rearranging.ts';
+import { isMarker, mapSelection, paragraphsIn, select, textOf, type TextEdit, type TextSelection } from '../../core/text/edit/index.ts';
 import { isParagraph, plainText } from '../../core/text/text.ts';
 import type { WordDocument } from '../model.ts';
 import { rangesOf, selectCells, selectedCells } from './cells.ts';
@@ -30,7 +29,8 @@ export function sort(document: WordDocument, selection: TextSelection, keys: rea
     const cell = grid[first + r]!.findIndex((place) => column >= place.column && column < place.column + place.span);
     return cell < 0 ? '' : plainText(row.cells[cell]!.content);
   }));
-  const ops = moves([...path, 'rows'], first, order(values, keys, options));
+  const sorted = order(values, keys, options), rowAt = (i: number): Stretch => [i, 1];
+  const ops = rearranging(values.map((_, i) => rowAt(i)), sorted.map(rowAt)).map((move): Op => ({ path: [...path, 'rows'], ...behind(first, move) }));
   // Selected cells are the same places afterwards, with others in them. What is selected otherwise goes with its row.
   const areCells = cells.several && [selection.anchor, selection.focus].every((end) => end.path.length > path.length);
   return { ops, selection: (areCells && selectCells(applyAll(document, ops), path, rect)) || mapSelection(selection, ops) };
@@ -44,19 +44,13 @@ function sortParagraphs(document: WordDocument, selection: TextSelection, keys: 
   const fixed = all.some(({ paragraph, index }, i) => paragraph.open || paragraph.props.section !== undefined || paragraph.content.some(({ embed }) => embed && isMarker(embed)) || index !== all[0]!.index + i);
   if (all.length < 2 || fixed || !isParagraph(text.blocks[all.at(-1)!.index])) return { ops: [], selection };
   const values = all.map(({ paragraph }) => keys.map(({ column = 0 }) => plainText({ blocks: [paragraph] }).split('\t')[column] ?? ''));
-  const sorted = order(values, keys, options), stay = longestRise(sorted);
-  // Those that keep their order stay; the others are taken out and put in where they belong.
-  const start = all[0]!.start, end = all.at(-1)!.end, gone = sorted.filter((_, i) => !stay.has(i));
-  const insertions = new Map<number, Insertion[]>();
-  let at = start;
-  for (const [i, index] of sorted.entries()) {
-    const { start: from, end: to } = all[index]!;
-    if (stay.has(i)) at = to;
-    else insertions.set(at, [...(insertions.get(at) ?? []), ...(toDelta(sliceText(text, from, to)) as Insertion[])]);
-  }
-  const ops = edited(path, [...[...insertions].map(([at, insert]) => ({ at, insert })), ...gone.map((index) => ({ at: all[index]!.start, delete: all[index]!.end - all[index]!.start }))]);
+  const start = all[0]!.start, end = all.at(-1)!.end, sorted = order(values, keys, options).map((i) => all[i]!);
+  const placeOf = ({ start, end }: { readonly start: number; readonly end: number }): Stretch => [start, end - start];
+  const ops = rearranging(all.map(placeOf), sorted.map(placeOf)).map((move): Op => ({ path, ...behind(start, move) }));
   return { ops, selection: ops.length ? select(path, start, end - 1) : selection };
 }
+
+const behind = (first: number, { move, count, to }: Move): Move => ({ move: first + move, count, to: first + to });
 
 // ---- in which order ----
 
@@ -91,19 +85,4 @@ function order(values: readonly (readonly string[])[], keys: readonly SortKey[],
     }
     return a - b;
   });
-}
-
-// The fewest moves that put a list in this order: all but the longest run of those that are in order already.
-export function moves(path: Path, first: number, sorted: readonly number[]): Op[] {
-  const stay = longestRise(sorted), now = sorted.map((_, i) => i), ops: Op[] = [];
-  // From the front on, everything before `i` is in place as far as the order goes.
-  for (const [i, item] of sorted.entries()) {
-    if (stay.has(i)) continue;
-    const from = now.indexOf(item);
-    now.splice(from, 1);
-    const to = i === 0 ? 0 : now.indexOf(sorted[i - 1]!) + 1;
-    now.splice(to, 0, item);
-    if (from !== to) ops.push({ path, move: first + from, count: 1, to: first + to });
-  }
-  return ops;
 }

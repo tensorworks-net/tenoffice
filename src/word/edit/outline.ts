@@ -1,8 +1,8 @@
 // The headings of a document and what is under each: to show, to move as a whole, to put on another level. To delete or to copy
 // a chapter, select it: `select(['body'], from, to)`. And moving paragraphs up and down.
-import type { Op, Path, TextPosition } from '../../core/document/op.ts';
+import type { Op } from '../../core/document/op.ts';
 import { entryOf } from '../../core/entries.ts';
-import { formatParagraphRanges, mapSelection, moveStretch, paragraphsIn, rangeOf, textOf, type TextEdit, type TextSelection } from '../../core/text/edit/index.ts';
+import { formatParagraphRanges, paragraphsIn, rangeOf, textOf, type TextEdit, type TextSelection } from '../../core/text/edit/index.ts';
 import { blockStarts, isParagraph, textLength, type Paragraph } from '../../core/text/text.ts';
 import { textBetween } from '../fields/survey.ts';
 import type { WordDocument } from '../model.ts';
@@ -11,7 +11,7 @@ import { selectedCells } from './cells.ts';
 import { builtInStyle } from './context.ts';
 import { moveRows } from './tables/rows.ts';
 import { nothing } from './text.ts';
-import { whole } from './whole.ts';
+import { moveStretch } from './whole.ts';
 
 export interface Chapter {
   readonly level: number;                  // 1 to 9
@@ -50,7 +50,7 @@ export const chapterAt = (document: WordDocument, { focus: { path, offset } }: T
 
 // Puts a chapter with all that is in it before another one, or at the end of the body.
 export const moveChapter = (document: WordDocument, selection: TextSelection, { from, to }: Chapter, before: Chapter | undefined): TextEdit =>
-  move(document, selection, ['body'], from, to, before?.from ?? textLength(document.body));
+  moveStretch(document, selection, ['body'], from, to, before?.from ?? textLength(document.body));
 
 // Headings a level up or down: those that are selected, or that of the chapter one is in; `within` with all chapters in them.
 export function shiftHeadings(document: WordDocument, selection: TextSelection, by: -1 | 1, within = false): TextEdit {
@@ -77,19 +77,5 @@ export function moveParagraphs(document: WordDocument, selection: TextSelection,
   const { path, from, to } = rangeOf(document, selection), text = textOf(document, path), starts = blockStarts(text), all = [...paragraphsIn(text, from, to)];
   const first = all[0]?.index, last = all.at(-1)?.index;
   if (first === undefined || last === undefined || (direction < 0 ? !first : last === text.blocks.length - 1)) return nothing(selection);
-  return move(document, selection, path, starts[first]!, starts[last + 1]!, direction < 0 ? starts[first - 1]! : starts[last + 2]!);
-}
-
-function move(document: WordDocument, selection: TextSelection, path: Path, from: number, to: number, at: number): TextEdit {
-  const moved = moveStretch(textOf(document, path), from, to, at);
-  if (!moved) return nothing(selection);
-  const ops = moved.deltas.map((delta): Op => ({ path, delta })), mapped = mapSelection(selection, ops, document);
-  // What was in it goes along.
-  const follow = (place: TextPosition, other: TextPosition): TextPosition => {
-    const nested = place.path.length > path.length, offset = nested ? (place.path[path.length] as number) : place.offset;
-    if (!path.every((key, i) => key === place.path[i]) || offset < from || offset >= to) return other;
-    const now = moved.placeOf(offset);
-    return nested ? { ...place, path: [...path, now, ...place.path.slice(path.length + 1)] } : { ...place, offset: now };
-  };
-  return whole(document, { ops, selection: { ...mapped, anchor: follow(selection.anchor, mapped.anchor), focus: follow(selection.focus, mapped.focus) } });
+  return moveStretch(document, selection, path, starts[first]!, starts[last + 1]!, direction < 0 ? starts[first - 1]! : starts[last + 2]!);
 }

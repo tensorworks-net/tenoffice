@@ -3,7 +3,7 @@
 // Here all of it is about elements of the page by their ids; ours are numbers for shapes and for paragraphs in them.
 import type { Drawing } from '../../core/drawing/model.ts';
 import { entryOf } from '../../core/entries.ts';
-import type { OdfInput } from '../../core/odf/context.ts';
+import type { OdfInput, PlayedAs } from '../../core/odf/context.ts';
 import { color, defined, number, round, words } from '../../core/odf/values.ts';
 import { child, elements, serialize, xml, type XmlElement } from '../../core/package/xml.ts';
 import type { Build, TimeCondition, TimeNode, TimeTarget, TimeValue, Timing } from '../model.ts';
@@ -37,6 +37,18 @@ export interface PageAnimations {
 }
 
 export function readTiming(page: XmlElement, drawings: readonly Drawing[], reader: PageReader): PageAnimations {
+  const { timing, ...rest } = readAnimations(page, drawings, reader), root: TimeNode = timing?.root ?? { type: 'parallel', id: '1', duration: 'indefinite', restart: 'never', nodeType: 'tmRoot' }, players = playersOf(drawings, reader.played, lastId(root));
+  return players.length ? { ...rest, timing: { ...timing, root: { ...root, children: [...root.children ?? [], ...players] } } } : { ...(timing && { timing }), ...rest };
+}
+
+// How films and sounds are played, if not once and as loud as they are: ours say that beside the sequences.
+const playersOf = (drawings: readonly Drawing[], played: ReadonlyMap<string, PlayedAs>, last: number): readonly TimeNode[] => allOf(drawings).flatMap((drawing): readonly TimeNode[] => {
+  const media = drawing.type === 'picture' ? drawing.media : undefined, { loop, ...how } = played.get(drawing.id) ?? {};
+  return media && (loop || Object.keys(how).length) ? [{ type: media.kind, fill: 'hold', start: [{ delay: 'indefinite' }], ...(loop && { repeat: 'indefinite' }), target: { shape: drawing.id }, media: how }] : [];
+}).map((node, i) => ({ ...node, id: String(last + 1 + i) }));
+const lastId = ({ id, children = [], followers = [] }: TimeNode): number => Math.max(Number(id) || 0, ...[...children, ...followers].map(lastId));
+
+function readAnimations(page: XmlElement, drawings: readonly Drawing[], reader: PageReader): PageAnimations {
   const root = [...elements(page, 'anim:par')].find(({ attributes }) => attributes[NODE_TYPE] === NODES) ?? child(page, 'anim:par');
   if (!root) return {};
   const own = [page.attributes['draw:id'], page.attributes['xml:id']].filter((id) => id !== undefined), isOwn = ({ name, attributes }: XmlElement): boolean => name === 'anim:par' && /\.begin$/.test(attributes['smil:begin'] ?? '') && own.includes(attributes['smil:begin']!.slice(0, -6));

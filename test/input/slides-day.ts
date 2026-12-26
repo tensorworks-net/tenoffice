@@ -273,9 +273,9 @@ for (const [name, { all, does }] of Object.entries(CHOICES)) {
 
 // ---- for the test: what a person sees, and how long it took ----
 
-const slow: { readonly what: string; readonly ms: number }[] = [];
+const slow: { readonly what: string; readonly ms: number; readonly own: number }[] = []; // until it was seen, and how much of it was ours
 new PerformanceObserver((entries) => {
-  for (const { name, duration } of entries.getEntries()) if (name !== 'pointerenter' && name !== 'pointerover' && name !== 'mouseover') slow.push({ what: name, ms: Math.round(duration) });
+  for (const { name, duration, processingStart, processingEnd } of entries.getEntries() as PerformanceEventTiming[]) if (!/^(?:pointer|mouse)(?:enter|over|out|leave)$/.test(name)) slow.push({ what: name, ms: Math.round(duration), own: Math.round(processingEnd - processingStart) });
 }).observe({ type: 'event', durationThreshold: 100 } as PerformanceObserverInit);
 
 const app = {

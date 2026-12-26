@@ -42,7 +42,7 @@ export function styleOf(font: CharacterProps, environment: Environment): TextSty
 }
 
 // Lines in charts are 1.2207 times the size of their letters apart, whatever the font: a little more than on slides.
-const SPACING = { multiple: 1.2207 / 1.2 } as const;
+const SPACING = { multiple: 1.2207 / 1.2 } as const, OWN_LINES = { lineHeight: 'fonts' } as const;
 
 const UNLIMITED = 1e5;                     // points: layout does its sums with it, which infinity would spoil
 
@@ -64,8 +64,8 @@ export function layoutLabel(text: string | RichText, font: CharacterProps, envir
   if (simple && simple.width <= width) return simple;
   const { fonts } = environment;
   const paragraphs = typeof text === 'string'
-    ? plain(text, styleOf(font, environment), { ...paragraph, align: paragraph?.align ?? align })
-    : shapeParagraphs(text, { styles: [{ base: { character: font, paragraph: { align, lineSpacing: SPACING, ...paragraph } }, levels: [] }], ...(field && { field }) }, environment);
+    ? plain(text, styleOf(font, environment), { ...paragraph, align: paragraph?.align ?? align }, environment)
+    : shapeParagraphs(text, { styles: [{ base: { character: font, paragraph: { align, ...(environment.ownLines ? OWN_LINES : { lineSpacing: SPACING }), ...paragraph } }, levels: [] }], ...(field && { field }) }, environment);
   if (stacked) {
     const { width: across, height } = layoutBlock(paragraphs.map(toLeft), { fonts, width: UNLIMITED, height: width, direction: stacked });
     const block = layoutBlock(paragraphs, { fonts, width: across, height, direction: stacked });
@@ -81,10 +81,11 @@ export function layoutLabel(text: string | RichText, font: CharacterProps, envir
 // have thousands of them.
 const SIMPLE = /^[!-~]+(?: [!-~]+)*$/, SAMPLE = 'Ab 0';
 
-function likeOthers(text: string, style: TextStyle, { fonts }: Environment): Label | undefined {
+function likeOthers(text: string, style: TextStyle, environment: Environment): Label | undefined {
+  const { fonts } = environment;
   let sample = samples.get(style);
   if (!sample) {
-    const block = layoutBlock(plain(SAMPLE, style, {}), { fonts, width: UNLIMITED }), [item, ...more] = paintBlock(block);
+    const block = layoutBlock(plain(SAMPLE, style, {}, environment), { fonts, width: UNLIMITED }), [item, ...more] = paintBlock(block);
     const usable = item?.type === 'text' && !more.length && item.text === SAMPLE && item.fill?.type === 'solid' && !item.stroke && !item.spacing && !item.scale;
     samples.set(style, sample = { height: block.height, ...(usable && { item }) });
   }
@@ -95,8 +96,8 @@ function likeOthers(text: string, style: TextStyle, { fonts }: Environment): Lab
 }
 const samples = new WeakMap<TextStyle, { readonly height: number; readonly item?: TextItem }>(); // a style belongs to one environment
 
-const plain = (text: string, style: TextStyle, { align }: ParagraphProps): BlockParagraph[] => text.split('\n').map((line) => ({
-  paragraph: { inlines: [{ text: line, style }], mark: style, compatibility: { lineHeight: 'slides' }, lineSpacing: SPACING, ...(align && { align }) },
+const plain = (text: string, style: TextStyle, { align }: ParagraphProps, { ownLines }: Environment): BlockParagraph[] => text.split('\n').map((line) => ({
+  paragraph: { inlines: [{ text: line, style }], mark: style, ...(ownLines ? { compatibility: { lineHeight: 'cells' } } : { compatibility: { lineHeight: 'slides' }, lineSpacing: SPACING }), ...(align && { align }) },
 }));
 
 const toLeft = ({ paragraph: { align: _, ...paragraph }, ...rest }: BlockParagraph): BlockParagraph => ({ ...rest, paragraph });
@@ -112,9 +113,9 @@ export const longestWord = (texts: readonly string[], font: CharacterProps, envi
   maxOf(texts.flatMap((text) => text.split(/\s+/)).map((word) => textWidth(word, font, environment)), 0);
 
 export function lineHeight(font: CharacterProps, environment: Environment): number {
-  const { font: { latin }, size, bold } = styleOf(font, environment);
-  const { ascent, descent } = fontExtent(environment.fonts.metrics({ family: latin, size, ...(bold && { bold }) }), 'slides');
-  return (ascent + descent) * SPACING.multiple;
+  const { font: { latin }, size, bold } = styleOf(font, environment), { ownLines } = environment;
+  const { ascent, descent } = fontExtent(environment.fonts.metrics({ family: latin, size, ...(bold && { bold }) }), ownLines ? 'cells' : 'slides');
+  return (ascent + descent) * (ownLines ? 1 : SPACING.multiple);
 }
 
 // ---- turned text ----

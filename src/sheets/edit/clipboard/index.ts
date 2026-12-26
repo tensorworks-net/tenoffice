@@ -5,6 +5,7 @@ import { readHtml } from '../../html/read.ts';
 import { writeHtml } from '../../html/write.ts';
 import type { Workbook } from '../../model.ts';
 import { bounds, parseRange, rangeName } from '../../refs.ts';
+import { withPictures } from './pictures.ts';
 import { copy, type CellClip } from '../clip.ts';
 import { alone } from '../exchange.ts';
 import { paste, type PasteWhat } from '../paste.ts';
@@ -18,8 +19,8 @@ export function pasteHtml(
   workbook: Workbook, selection: SheetSelection, page: string,
   { locale, what = 'page' }: Pick<EditContext, 'locale'> & { readonly what?: PasteWhat } = {},
 ): SheetCommand {
-  const source = readHtml(page, { ...(locale && { locale }) }), { grid, merges = [] } = source.sheets[0]!;
-  const area = bounds([...(grid.used ? [grid.used] : []), ...merges.flatMap((merge) => parseRange(merge) ?? [])]);
+  const source = readHtml(page, { isPasted: true, ...(locale && { locale }) }), { grid, merges = [], drawings = [] } = source.sheets[0]!;
+  const area = bounds([...drawings.flatMap(({ anchor }) => ('from' in anchor && parseRange(anchor.from.cell)) || []), ...(grid.used ? [grid.used] : []), ...merges.flatMap((merge) => parseRange(merge) ?? [])]);
   const clip = area && copy(source, { path: ['sheets', 0], ranges: rangeName({ ...area, top: 0, left: 0 }), active: 'A1' });
-  return clip ? paste(workbook, selection, clip, { what }) : nothing(selection);
+  return clip ? withPictures(workbook, paste(workbook, selection, clip, { what }), source) : nothing(selection);
 }

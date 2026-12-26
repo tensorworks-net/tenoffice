@@ -287,6 +287,8 @@ export function outcome(start: unknown, changes: Iterable<Change>): unknown {
     }
     return elements;
   };
+  // What one person puts between the same two is in the order in which it was done.
+  const isEarlier = ([client, counter]: Id, other: Id): boolean => client < other[0] || (client === other[0] && counter < other[1]);
   // The rule of YATA as Joseph Gentle has it, for one element.
   const integrate = (slots: Slot[], slot: Slot): void => {
     const at = (id: Id | null, none: number): number => (id ? slots.findIndex((other) => isId(other.id, id)) : none);
@@ -296,7 +298,7 @@ export function outcome(start: unknown, changes: Iterable<Change>): unknown {
       if (!isScanning) place = i;
       if (i === right) break;
       const other = slots[i]!, theirLeft = at(other.left, -1), theirRight = at(other.right, slots.length);
-      if (theirLeft < left || (theirLeft === left && theirRight === right && slot.id[0] <= other.id[0])) break;
+      if (theirLeft < left || (theirLeft === left && theirRight === right && isEarlier(slot.id, other.id))) break;
       if (theirLeft === left) isScanning = theirRight < right;
     }
     slots.splice(place, 0, slot);

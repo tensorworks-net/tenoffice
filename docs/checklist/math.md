@@ -53,6 +53,9 @@ Cambria Math itself was not at hand: the measures of Word's PDFs were taken over
 - [x] Tracked changes, as Word has them in files: letters and structures that go stay and are marked, new ones are signed (`tracking`), and `word/edit` lists, accepts and
   rejects them (`revisions.ts`)
 - [-] How letters look is not recorded: Word does not either
+- [x] Written where they stand in a text of Word, on a slide, in a shape or in a cell of a table (`insert.ts`, `writing.ts`): Alt+=, signs and structures built as one types, the caret in and
+  out at either end, a selection within, deleting, undo in steps. A point or comma between digits builds nothing: `10/9.81 ` is one fraction
+- [ ] In a cell of a sheet there are none, as in Excel; and with nothing but cells selected no box is made for a new one, which Excel does
 - [ ] A selection does not go from the text of the document into part of an equation: the equation is in it as a whole, as in Word
 
 ## Text

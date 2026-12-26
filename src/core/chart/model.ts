@@ -41,6 +41,7 @@ export interface Chart extends TextLook {           // the text's look here is t
   readonly parts?: { readonly style?: string; readonly colors?: string }; // ids of the media that hold them (cs:chartStyle, cs:colorStyle)
   readonly styleSheet?: StyleSheet;                 // what these say. Only read, and only for the newer kinds: the others repeat it in their own looks
   readonly pivot?: { readonly name: string; readonly format: number; readonly extra?: string };
+  readonly rules?: 'libreOffice';                   // who says where its parts go. Absent: Excel, but for charts of OpenDocument, where it is LibreOffice
   readonly extra?: Extra;
 }
 
@@ -373,12 +374,19 @@ export interface Axis extends ChartLook, TextLook {
   readonly labelAlign?: 'center' | 'left' | 'right';
   readonly labelOffset?: number;                    // percent of the usual distance
   readonly labelEvery?: number;                     // Absent: as many as fit
+  readonly labelFit?: LabelFit;                     // OpenDocument only
   readonly tickEvery?: number;
   readonly singleLevel?: boolean;                   // the outer levels of the categories in front of the names, not as groups below them
   readonly baseTimeUnit?: TimeUnit;
   readonly majorTimeUnit?: TimeUnit;
   readonly minorTimeUnit?: TimeUnit;
   readonly gapWidth?: number;                       // the newer kinds: as a multiple of a bar's width
+}
+// What may be done with names that are too long to lie beside each other.
+export interface LabelFit {
+  readonly breaks?: boolean;                        // into lines
+  readonly overlaps?: boolean;                      // they may lie on each other, and none is left out
+  readonly staggered?: 'even' | 'odd' | 'auto';     // in two rows: which of them are farther away, or only if they do not fit into one
 }
 export type TickMark = 'none' | 'inside' | 'outside' | 'cross';
 export type TimeUnit = 'days' | 'months' | 'years';

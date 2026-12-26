@@ -3,14 +3,13 @@
 import type { Rect } from '../../paint/scene.ts';
 import type { ChartTitle, Legend, ManualLayout } from '../model.ts';
 import type { Scale } from '../scale.ts';
-import { axisUses, axisView, scaleOf, axisFont, type AxisView } from './axes.ts';
+import { axisUses, axisView, axisFont, type AxisView } from './axes.ts';
 import type { Spans } from './axis-labels.ts';
 import { nameOf, type PlotView } from './data.ts';
 import { layoutTable, type TableBox } from './data-table.ts';
 import { isNewer } from './elements.ts';
 import { layoutLegend, legendEntries, type LegendBox } from './legend.ts';
 import type { Kit } from './look.ts';
-import { scaleLegend } from './regions.ts';
 import { axisTitleFont, chartTitleFont, moved, titleBox, titleRoom, type TitleBox } from './titles.ts';
 import { lineHeight } from './text.ts';
 
@@ -39,7 +38,7 @@ export function arrange(plots: readonly PlotView[], kit: Kit): Arrangement {
   const position = legend?.position ?? 'right', beside = position !== 'top' && position !== 'bottom';
   const sized = given?.width !== undefined && given.height !== undefined ? moved({ x: 0, y: 0, width: 0, height: 0 }, given, kit) : undefined;
   const most = beside ? { width: width * 0.45, height: bottom - top - legendMargin } : { width: width * legendWidth, height: (bottom - top) * 0.4 };
-  const scale = legend && scaleLegend(legend, plots, kit), found = legend && (scale ?? layoutLegend(legend, plots, entries, most, false, kit));
+  const scale = legend && kit.environment.maps?.scaleLegend(legend, plots, kit), found = legend && (scale ?? layoutLegend(legend, plots, entries, most, false, kit));
   let placed: Arrangement['legend'];
   if (legend && found) {
     const at: Rect = {
@@ -71,7 +70,7 @@ const along = (from: number, to: number, size: number, align: Legend['align'] = 
 const showsOne = ({ plot: { type } }: PlotView): boolean => type === 'pie' || type === 'ofPie';
 
 // A chart that shows a single, named series is titled with that name unless it was told not to be. Pies show one only.
-function titleOf(plots: readonly PlotView[], kit: Kit): TitleBox | undefined {
+export function titleOf(plots: readonly PlotView[], kit: Kit): TitleBox | undefined {
   const { chart, width } = kit, series = plots.flatMap((plot) => (showsOne(plot) ? plot.series.slice(0, 1) : plot.series)), [only] = series;
   const named = (series.length === 1 && only!.series.name && nameOf(only!.series)) || undefined, newer = plots.some(({ plot }) => isNewer(plot));
   if (!chart.title && (chart.noAutoTitle || named === undefined || newer)) return undefined;
@@ -80,7 +79,7 @@ function titleOf(plots: readonly PlotView[], kit: Kit): TitleBox | undefined {
 
 // ---- plot areas ----
 
-type Sides = Record<'left' | 'right' | 'top' | 'bottom', number>;
+export type Sides = Record<'left' | 'right' | 'top' | 'bottom', number>;
 
 // The plot area of round plots: all there is but a margin.
 export function plainPlotArea({ free, titled }: Arrangement, kit: Kit): Rect {
@@ -136,12 +135,12 @@ export function cartesianPlotArea(plots: readonly PlotView[], arrangement: Arran
 }
 
 // `room` is the plot area with its labels.
-function plottingIn(inner: Rect, plots: readonly PlotView[], kit: Kit, room?: Rect, spans?: Spans): Plotting {
+export function plottingIn(inner: Rect, plots: readonly PlotView[], kit: Kit, room?: Rect, spans?: Spans): Plotting {
   const { chart } = kit, uses = axisUses(plots);
   const table = chart.dataTable && layoutTable(chart.dataTable, plots.filter(({ plot }) => !plot.horizontal), inner.width, kit);
   const scales = new Map<string, Scale>(uses.map((use) => {
     const side = use.vertical ? 'height' : 'width';
-    return [use.axis.id, scaleOf(use, inner[side], axisFont(use.axis, kit), kit, room?.[side])];
+    return [use.axis.id, kit.rules.scaleOf(use, inner[side], axisFont(use.axis, kit), kit, room?.[side])];
   }));
   const axes = uses.map((use): AxisTitleView => {
     const { axis, vertical } = use;
@@ -159,8 +158,8 @@ function plottingIn(inner: Rect, plots: readonly PlotView[], kit: Kit, room?: Re
 
 export const unitName = (unit: number | string): string => (typeof unit === 'number' ? `x ${unit}` : unit.replace(/[A-Z]/g, (letter) => ` ${letter.toLowerCase()}`).replace(/^./, (letter) => letter.toUpperCase()));
 
-export const gapOf = ({ vertical, x, axis, font }: AxisView, { environment, auto: { measures: { besideAxis, belowAxis } } }: Kit): number =>
-  (vertical ? besideAxis : belowAxis) * lineHeight(font, environment) * (x && axis.labelOffset !== undefined ? 0.5 + axis.labelOffset / 200 : 1);
+export const gapOf = ({ vertical, x, axis, font, labels: { gap } }: AxisView, { environment, auto: { measures: { besideAxis, belowAxis } } }: Kit): number =>
+  gap ?? (vertical ? besideAxis : belowAxis) * lineHeight(font, environment) * (x && axis.labelOffset !== undefined ? 0.5 + axis.labelOffset / 200 : 1);
 
 const across = ({ side }: AxisTitleView, box: TitleBox | undefined): number => (!box ? 0 : side === 'left' || side === 'right' ? box.label.width : box.label.height);
 

@@ -55,3 +55,12 @@ test('what one scrolls to next is painted ahead, a tile at a time', () => {
   tiles.refresh();
   expect(ahead()).toBe(true);
 });
+
+test('the headings are the same items too, until their looks change', () => {
+  const { headings } = new SheetTiles(), workbook = workbookOf({ cells: { A1: 1 } }), geometry = geometryOf(workbook, workbook.sheets[0]!, environment.fonts);
+  const rows = (last: number, active = -1) => headings.paint('rows', workbook, geometry, 5, last, environment, { size: 20, states: (row) => (row === active ? 'active' : 'plain') });
+  const before = rows(30);
+  expect(before).toHaveLength(2);
+  expect(rows(40).map((item, i) => item === before[i])).toEqual([true, true, false]);
+  expect(rows(40, 20).map((item, i) => item === before[i])).toEqual([true, false, false]);
+});

@@ -2,9 +2,11 @@
 // a file, so the reference has them of the day it was made, and our pages get them of the same day. No two programs agree on the
 // time of day and on random numbers: documents whose pages change with these are left out of a sample's score.
 import { mock } from 'node:test';
+import type { Drawing } from '../../src/core/drawing/model.ts';
 import type { Page } from '../../src/core/paint/scene.ts';
 import { calculate } from '../../src/sheets/formula/index.ts';
 import type { Workbook } from '../../src/sheets/model.ts';
+import type { Presentation } from '../../src/slides/model.ts';
 import { updateFields } from '../../src/word/fields/index.ts';
 import { fieldName } from '../../src/word/fields/instruction.ts';
 import type { WordDocument } from '../../src/word/model.ts';
@@ -50,9 +52,15 @@ function isVolatile({ sheets, names = [] }: Workbook): boolean {
 export function mayChange({ app, document }: OpenedDocument): boolean {
   const said = (value: unknown): string => JSON.stringify(value, (key, part: unknown) => (key === 'media' ? undefined : part));
   if (app === 'word') return /"instruction":"[^"]*\b(DATE|TIME)\b/i.test(said(document));
-  if (app === 'slides') return /"field":"datetime/.test(said(document));
+  if (app === 'slides') return /"field":"datetime/.test(said(shown(document as Presentation)));
   const workbook = document as Workbook, others = said({ ...workbook, sheets: workbook.sheets.map(({ grid: _, ...sheet }) => sheet) });
   return isVolatile(workbook) || VOLATILE.test(others) || /&T/i.test(others);
+}
+
+// What pages of slides show of them: not the notes, and of layouts and masters not the placeholders, which only say where a date would be.
+function shown({ slides, layouts, masters }: Presentation): readonly Drawing[] {
+  const behind = [...Object.values(layouts), ...Object.values(masters)].flatMap(({ shapes }) => shapes.filter(({ placeholder }) => !placeholder));
+  return [...slides.flatMap(({ shapes }) => shapes), ...behind];
 }
 
 // Another time of the same day, and other random numbers than usual.

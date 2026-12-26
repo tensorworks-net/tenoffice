@@ -9,7 +9,8 @@
 // of two people who move the same paragraph the later one has their way, and it is there once. But it does not take what
 // has been moved by itself out of the middle of its stretch: who moves a chapter does not bring back the paragraph that
 // somebody else has moved out of it. And if two put each into the other, the later move is not done, or both would be nowhere.
-import { longestRise } from '../lists.ts';
+
+import type { Stretch } from '../document/rearranging.ts';
 
 // A move, by how many elements of the sequence come before it: before the stretch, up to its end, and up to and with the place
 // it goes to.
@@ -43,40 +44,71 @@ export function arranged(moves: readonly Shift[]): Arrangement {
     const inner = held.get(goesTo.get(segment) ?? NaN) ?? [];
     for (let i = inner.length - 1; i >= 0; i--) left.push(inner[i]!);
   }
-  return { cuts, order, holders };
+  return without(cuts, order, holders);
 }
 
-// ---- from one arrangement to another ----
+// Without the cuts that make no difference, such as those of moves that others have come after.
+function without(cuts: readonly number[], order: readonly number[], holders: readonly number[]): Arrangement {
+  const next = new Map(order.map((segment, i) => [segment, order[i + 1]]));
+  const isNeeded = (segment: number): boolean => next.get(segment - 1) !== segment || holders[segment - 1] !== holders[segment];
+  const numbers: number[] = [];            // what each segment that begins behind such a cut is now
+  let count = 0;
+  for (let segment = 0; segment < holders.length; segment++) if (!segment || isNeeded(segment)) numbers[segment] = count++;
+  return {
+    cuts: cuts.filter((_, i) => numbers[i + 1] !== undefined), order: order.flatMap((segment) => numbers[segment] ?? []),
+    holders: holders.filter((_, segment) => numbers[segment] !== undefined),
+  };
+}
 
-// Elements in a row, by how many come before them in the sequence.
-export type Stretch = readonly [at: number, count: number];
-export interface Move { readonly move: number; readonly count: number; readonly to: number }
+// Where the segments are now that so many elements come before each cut, of all and of the visible ones. An index counts visible
+// elements as they are shown.
+export class Segments {
+  readonly visible: readonly Stretch[];    // the visible ones in the sequence, as they are shown
+  readonly #order: readonly number[];
+  readonly #begins: readonly { readonly all: number; readonly visible: number }[];
+  readonly #shown: readonly number[];      // the index at which each begins
+  readonly #ranks: readonly number[];      // which it is of those that are shown
 
-// The fewest moves by which what is shown as `before` comes to be shown as `after`, one after the other.
-export function rearranging(before: readonly Stretch[], after: readonly Stretch[]): Move[] {
-  const ends = [...new Set([...before, ...after].flatMap(([at, count]) => [at, at + count]))].sort((a, b) => a - b);
-  const pieceAt = new Map(ends.map((end, i) => [end, i])), lengthOf = (piece: number): number => ends[piece + 1]! - ends[piece]!;
-  const pieces = (all: readonly Stretch[]): number[] => all.flatMap(([at, count]) => {
-    const first = pieceAt.get(at)!;
-    return Array.from({ length: pieceAt.get(at + count)! - first }, (_, i) => first + i);
-  });
-  const old = pieces(before), was = new Map(old.map((piece, i) => [piece, i]));
-  // Those that come one after the other both times are one.
-  const units: { readonly was: number; count: number; last: number }[] = [];
-  for (const piece of pieces(after)) {
-    const at = was.get(piece)!, unit = units.at(-1);
-    if (unit?.last === at - 1) [unit.last, unit.count] = [at, unit.count + lengthOf(piece)];
-    else units.push({ was: at, count: lengthOf(piece), last: at });
+  constructor(order: readonly number[], cuts: readonly { readonly all: number; readonly visible: number }[], length: number) {
+    const begins = [{ all: 0, visible: 0 }, ...cuts], shown: number[] = [], ranks: number[] = [];
+    let sum = 0;
+    this.visible = order.map((segment, rank) => {
+      const from = begins[segment]!.visible, count = (begins[segment + 1]?.visible ?? length) - from;
+      [shown[segment], ranks[segment]] = [sum, rank];
+      sum += count;
+      return [from, count];
+    });
+    [this.#order, this.#begins, this.#shown, this.#ranks] = [order, begins, shown, ranks];
   }
-  const stay = longestRise(units.map((unit) => unit.was)), now = units.toSorted((a, b) => a.was - b.was), moves: Move[] = [];
-  const offsetOf = (index: number): number => now.slice(0, index).reduce((sum, { count }) => sum + count, 0);
-  for (const [i, unit] of units.entries()) {
-    if (stay.has(i)) continue;
-    const from = now.indexOf(unit), move = offsetOf(from);
-    now.splice(from, 1);
-    const index = i ? now.indexOf(units[i - 1]!) + 1 : 0, to = offsetOf(index);
-    now.splice(index, 0, unit);
-    if (move !== to) moves.push({ move, count: unit.count, to });
+
+  // Where something is shown that has so many elements before it in the sequence, and so many visible ones.
+  shownAt(all: number, visible: number): { readonly index: number; readonly rank: number } {
+    const segment = lastThat(this.#begins.length, (i) => this.#begins[i]!.all <= all);
+    return { index: this.#shown[segment]! + visible - this.#begins[segment]!.visible, rank: this.#ranks[segment]! };
   }
-  return moves;
+
+  // Of elements that are shown in a row those that are in a row in the sequence, by how many visible ones come before them there.
+  stretches(index: number, count: number): { readonly at: number; readonly count: number; readonly segment: number }[] {
+    const result: { at: number; count: number; segment: number }[] = [];
+    for (let rank = lastThat(this.#order.length, (i) => this.#shown[this.#order[i]!]! <= index); count > 0 && rank < this.#order.length; rank++) {
+      const segment = this.#order[rank]!, [from, all] = this.visible[rank]!, skip = index - this.#shown[segment]!, some = Math.min(count, all - skip);
+      if (some <= 0) continue;
+      result.push({ at: from + skip, count: some, segment });
+      index += some;
+      count -= some;
+    }
+    if (count > 0) throw new RangeError('There are not that many elements');
+    return result;
+  }
+}
+
+// Of so many, which begin with some that are so, and the first of which always is.
+function lastThat(count: number, isSo: (index: number) => boolean): number {
+  let low = 0, high = count;
+  while (high - low > 1) {
+    const middle = (low + high) >> 1;
+    if (isSo(middle)) low = middle;
+    else high = middle;
+  }
+  return low;
 }

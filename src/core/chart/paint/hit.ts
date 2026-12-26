@@ -3,6 +3,7 @@ import { distanceTo, flatten, isInside, type Point } from '../../drawing/geometr
 import { itemBounds, NOWHERE, isNowhere, transformRect, union } from '../../paint/bounds.ts';
 import { IDENTITY, invertMatrix, multiply, transformPoint, type GroupItem, type Item, type Matrix, type Paint, type Rect } from '../../paint/scene.ts';
 import { equal } from '../../equal.ts';
+import type { ChartPart } from '../touch/parts.ts';
 import { boxOf, elementOf, type ChartElement } from './elements.ts';
 import type { ChartLayout } from './paint.ts';
 
@@ -37,9 +38,10 @@ const isSeen = (paint: Paint): boolean => paint.type !== 'solid' || paint.color[
 const isIn = ({ x, y, width, height }: Rect, [px, py]: Point): boolean => px >= x && py >= y && px <= x + width && py <= y + height;
 
 // The box around everything that was drawn for a part, or its own if it has one. All of a series is asked for without a `point`.
-export function boundsOfElement({ scene, legend }: ChartLayout, element: ChartElement): Rect | undefined {
+export function boundsOfElement({ scene, legend }: ChartLayout, element: ChartPart): Rect | undefined {
   if (element.element === 'legend') return legend;
-  const wanted = (own: ChartElement): boolean => equal(own, element) || (own.element === 'series' && element.element === 'series' && element.point === undefined && own.series === element.series);
+  const wanted = (own: ChartElement): boolean => equal(own, element) || (own.element === 'series' && element.element === 'series' && element.point === undefined && own.series === element.series)
+    || (own.element === 'label' && element.element === 'labels' && own.series === element.series);
   const around = (items: readonly Item[], matrix: Matrix): Rect => items.reduce((bounds, item) => {
     const own = elementOf(item);
     if (own && wanted(own)) return union(bounds, transformRect(matrix, boxOf(item) ?? itemBounds(item)));

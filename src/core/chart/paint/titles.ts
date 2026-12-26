@@ -10,8 +10,6 @@ import { angleOf, fontOf, layoutLabel, stackingOf, turned, type Label } from './
 import { painted } from './texts.ts';
 import type { CharacterProps } from '../../text/properties.ts';
 
-const BESIDE = 3, ABOVE = 2, BELOW = 1;     // around the text of a title
-
 export const chartTitleFont = ({ chart, font, auto: { fonts } }: Kit): CharacterProps => fontOf(font, fonts.title, chart.font?.size ? { size: chart.font.size * 1.2 } : undefined);
 export const axisTitleFont = ({ chart, font, auto: { fonts } }: Kit): CharacterProps => fontOf(font, fonts.axisTitle, chart.font?.size ? { size: chart.font.size } : undefined);
 
@@ -29,7 +27,7 @@ export function titleBox(title: ChartTitle, automatic: string, base: CharacterPr
   const font = fontOf(base, title.font), inner = layoutLabel(text, font, kit.environment, {
     width, ...(title.paragraph && { paragraph: title.paragraph }), field: (field) => field.text, stacked: stackingOf(title),
   });
-  const padded: Label = { width: inner.width + 2 * BESIDE, height: inner.height + ABOVE + BELOW, paint: (x, y) => painted(inner, x + BESIDE, y + ABOVE, words, font) };
+  const [beside, above, below] = kit.auto.measures.titlePadding, padded: Label = { width: inner.width + 2 * beside, height: inner.height + above + below, paint: (x, y) => painted(inner, x + beside, y + above, words, font) };
   return { title, label: turned(padded, degrees) };
 }
 

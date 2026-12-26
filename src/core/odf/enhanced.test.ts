@@ -63,6 +63,13 @@ test('formulas are worked out as they are written', () => {
   expect(at('atan2(1,1)*1000')).toBe(785.4);
 });
 
+test('where only the middle of a shape is stretched, its far sides are at its sides', () => { // SteelDesign.otp
+  const element = parseXml(`<draw:enhanced-geometry xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" xmlns:svg="urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0" svg:viewBox="0 0 1000 1000"
+    draw:path-stretchpoint-x="500" draw:path-stretchpoint-y="500" draw:modifiers="100" draw:enhanced-path="M ?f0 0 L ?f1 0 N"><draw:equation draw:name="f0" draw:formula="right-$0"/><draw:equation draw:name="f1" draw:formula="right"/></draw:enhanced-geometry>`);
+  const { path } = resolveGeometry(readEnhanced(element, { width: 200, height: 100 }).geometry, 200, 100, presets).paths[0]!;
+  expect(path.map(([, x]) => x)).toEqual([190, 200]);
+});
+
 test('handles that turn about a point: their angles are degrees', () => {
   const { geometry } = readEnhanced(parseXml(`<draw:enhanced-geometry xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" xmlns:svg="urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0"
     svg:viewBox="0 0 21600 21600" draw:modifiers="90 5400" draw:enhanced-path="M $1 $0 L 0 0 N"><draw:handle draw:handle-position="$1 $0" draw:handle-polar="10800 10800" draw:handle-radius-range-minimum="0" draw:handle-radius-range-maximum="10800"/></draw:enhanced-geometry>`), size);

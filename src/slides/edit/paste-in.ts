@@ -30,11 +30,15 @@ function heightOf({ blocks }: RichText, width: number): number {
   return height;
 }
 
+// Rows are as high as what is in them needs.
+const heightOfTable = ({ columns, rows }: TableFrame['table']): number => rows.reduce((sum, { height, cells }) => sum + Math.max(height, ...cells.map(({ text, merged, rowSpan = 1, columnSpan = 1 }, i) =>
+  (merged || rowSpan > 1 ? 0 : heightOf(text, columns.slice(i, i + columnSpan).reduce((wide, { width }) => wide + width, 0))))), 0);
+
 // Plain text in a box of its own, about a point or in the middle.
 export const pasteText = (document: Presentation, list: Path, text: string, options: { readonly at?: Point } = {}): Edit<DrawingSelection> =>
   insert(document, list, stacked(document, [{ text: richText(text.replace(/\r\n?/g, '\n').replace(/(?<!\n)\n+$/, '').replace(/[\x00-\x08\x0c\x0e-\x1f]/g, '')) }], options.at));
 
-export type Item = { readonly text: RichText } | { readonly table: TableFrame['table'] } | { readonly media: string; readonly width: number; readonly height: number; readonly description?: string };
+export type Item = { readonly text: RichText } | { readonly table: TableFrame['table'] } | { readonly media: string | undefined; readonly linked?: string; readonly width: number; readonly height: number; readonly description?: string };
 
 // One below the other, together in the middle of the slide or about a point.
 export function stacked({ width: wide, height: high }: Presentation, items: readonly Item[], at?: Point): NewDrawing[] {
@@ -47,10 +51,10 @@ export function stacked({ width: wide, height: high }: Presentation, items: read
     if ('table' in item) {
       const total = item.table.columns.reduce((sum, column) => sum + column.width, 0), scale = Math.min(1, (wide * 0.9) / Math.max(1, total));
       const table = { style: DEFAULT_TABLE_STYLE, ...item.table, columns: item.table.columns.map((column) => ({ ...column, width: column.width * scale })) };
-      return { type: 'table', name: 'Table', locks: ['group'], frame: { x: 0, y: 0, width: total * scale, height: table.rows.reduce((sum, row) => sum + row.height, 0) }, table };
+      return { type: 'table', name: 'Table', locks: ['group'], frame: { x: 0, y: 0, width: total * scale, height: heightOfTable(table) }, table };
     }
     const scale = Math.min(1, (wide * 0.9) / item.width, (high * 0.9) / item.height);
-    return picture(item.media, { x: 0, y: 0, width: item.width * scale, height: item.height * scale }, item.description ? { description: item.description } : {});
+    return picture(item.media ?? '', { x: 0, y: 0, width: item.width * scale, height: item.height * scale }, { ...(item.description && { description: item.description }), ...(item.media === undefined && { image: { type: 'image', url: item.linked! } }) });
   });
   const width = Math.max(0, ...sized.map(({ frame }) => frame!.width)), height = sized.reduce((sum, { frame }) => sum + frame!.height + GAP, -GAP);
   const x = at ? at[0] - width / 2 : (wide - width) / 2;

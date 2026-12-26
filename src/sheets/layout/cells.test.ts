@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { richText } from '../../core/text/text.ts';
-import type { CellFormat } from '../model.ts';
+import type { CellFormat, Workbook } from '../model.ts';
 import { parseRange } from '../refs.ts';
 import { paintCells, type PaintOptions } from './cells.ts';
 import { COLUMN, environment, fillsIn, leaves, type SheetInput, textsIn, wordsIn, workbookOf } from './testing.ts';
@@ -39,6 +39,15 @@ test('a number that does not fit is written with fewer digits, or as #', () => {
   expect(wordsIn(paint({ cells: { A1: { value: 1e9, format: { number: '#,##0.00' } } } }))).toEqual(['########']);
   const open = workbookOf({ cells: { A1: { value: 1e9, format: { number: '#,##0.00' } } } }, { dialect: 'opendocument' });
   expect(wordsIn(paintCells(open, 0, parseRange('A1')!, environment, PAPER))).toEqual(['###']);
+});
+
+test('in an OpenDocument a number has all the digits that there is room for between the sides of its cell, or as many decimals as the file says', () => {
+  const shown = (value: number, width: number, rest: Partial<Workbook> = { dialect: 'opendocument' }) =>
+    wordsIn(paintCells(workbookOf({ cells: { A1: value }, columns: { A: { width } } }, rest), 0, parseRange('A1')!, environment, PAPER)).join();
+  expect([shown(1 / 3, 20), shown(1 / 3, 20, {})]).toEqual(['0.333333333333333', '0.333333333']);
+  expect([shown(-643.7177803, 20), shown(-643.7177803, 20, { dialect: 'opendocument', calculation: { decimals: 2 } })]).toEqual(['-643.7177803', '-643.72']);
+  // Nine characters are as wide as the whole column.
+  expect([shown(559048.18, 9.3), shown(559048.18, 9.3, {}), shown(559048.18, 11)]).toEqual(['559048.2', '559048.18', '559048.18']);
 });
 
 test('merged cells show the first of them over all their room', () => {

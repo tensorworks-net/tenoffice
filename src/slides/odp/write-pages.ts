@@ -67,6 +67,7 @@ export interface PageOptions {
   readonly styles: PageStyles;
   readonly ids?: ReadonlyMap<string, string>; // of drawings, 'shape', and of paragraphs in them, 'shape/2', that others refer to
   readonly layer?: string;
+  readonly playedAs?: OdfTarget['playedAs'];
   readonly number?: number;                // of the slide that a page of notes shows
   readonly diagram?: ((diagram: DiagramFrame) => { readonly shapes: readonly Drawing[] } | undefined) | undefined;
 }
@@ -81,7 +82,7 @@ export class PageWriter {
   readonly #ink: Ink;                       // on the page's background
 
   constructor(shared: Shared, sheet: Sheet, drawings: readonly Drawing[], options: PageOptions) {
-    const { out, presentation, nameOf } = shared, { ids, book, diagram } = options, { theme } = sheet;
+    const { out, presentation, nameOf } = shared, { ids, book, diagram, playedAs } = options, { theme } = sheet;
     this.#shared = shared;
     this.#sheet = sheet;
     this.#options = options;
@@ -89,8 +90,8 @@ export class PageWriter {
     useColors(out, sheet);
     this.#ink = inkOver(fillOfBackground(backgroundOf(sheet), theme), out.rgb.bind(out)) ?? 'tx1';
     this.target = {
-      out, book, theme, idOf: (id) => ids?.get(id), drawing: (id) => this.#drawings.get(id), anchorOf: nameOf, tableStyle: (id) => entryOf(presentation.tableStyles, id), templateOf: (table) => this.#templateOf(table), text: (text, _target, owner) => this.#text(text, owner),
-      lineHeight: (shape) => this.#lineHeight(shape), textSize: (shape) => cascadeCharacter(this.#stylesOf(shape, {}), 0).size, ...(diagram && { diagram }),
+      out, book, theme, idOf: (id) => ids?.get(id), drawing: (id) => this.#drawings.get(id), anchorOf: nameOf, tableStyle: (id) => entryOf(presentation.tableStyles, id), templateOf: (table) => this.#templateOf(table), text: (text, target, owner) => this.#text(text, target, owner),
+      lineHeight: (shape) => this.#lineHeight(shape), textSize: (shape) => cascadeCharacter(this.#stylesOf(shape, {}), 0).size, ...(diagram && { diagram }), ...(playedAs && { playedAs }),
     };
   }
 
@@ -155,10 +156,11 @@ export class PageWriter {
     return inkOver(drawing.type === 'shape' ? drawing.fill ?? plainLook(drawing, this.#sheet.theme).fill ?? this.#parent(drawing).look.fill : inTable, this.target.out.rgb.bind(this.target.out)) ?? this.#ink;
   }
 
-  #text(text: RichText, { drawing, cell, defaults }: TextOwner): readonly XmlElement[] {
+  // `target` is a chart's own file for the shapes in it, which knows no common styles.
+  #text(text: RichText, target: OdfTarget, { drawing, cell, defaults }: TextOwner): readonly XmlElement[] {
     const { texts } = this.#shared, { ids } = this.#options, styles = this.#stylesOf(drawing, defaults, cell), ink = this.#inkOf({ drawing, cell }), finish = (props: CharacterProps): CharacterProps => texts.finish(props, ink);
-    if (drawing.type !== 'shape') return writeShapeText(text, this.target, { styles, finish });
-    return writeShapeText(text, this.target, { styles, given: this.#parent(drawing).said, finish, ...(ids?.size && { ids: (paragraph) => ids.get(`${drawing.id}/${paragraph}`) }) });
+    if (drawing.type !== 'shape' || target.book !== this.target.book) return writeShapeText(text, target, { styles, finish });
+    return writeShapeText(text, target, { styles, given: this.#parent(drawing).said, finish, ...(ids?.size && { ids: (paragraph) => ids.get(`${drawing.id}/${paragraph}`) }) });
   }
 }
 

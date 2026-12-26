@@ -413,6 +413,38 @@ async function oldRecords(presentation: Presentation): Promise<Presentation> {
   return read(file);
 }
 
+const wordsOf = ({ table }: TableFrame): string[][] => table.rows.map(({ cells }) => cells.map(({ text }) => JSON.stringify(text).match(/"text":"(\w+)"/)?.[1] ?? ''));
+
+test('the first column of a table from right to left is the one on the right, with and without its DrawingML', async () => {
+  const table: TableFrame = {
+    type: 'table', id: '2', frame: { x: 72, y: 72, width: 200, height: 30 },
+    table: { rtl: true, columns: [{ id: '1', width: 120 }, { id: '2', width: 80 }], rows: [{ id: '1', height: 30, cells: [{ text: richText('First') }, { text: richText('Second') }] }] },
+  };
+  const given = withSlide({ shapes: [table] });
+  for (const presentation of [await back(given), await oldRecords(given)]) {
+    const [read] = presentation.slides[0]!.shapes as [TableFrame];
+    expect([read.table.rtl, read.table.columns.map(({ width }) => width), wordsOf(read)]).toEqual([true, [120, 80], [['First', 'Second']]]);
+  }
+});
+
+test('columns and rows that no cell begins at are kept: the cells of older versions do not show them', async () => {
+  const cell = (text: string, more: object = {}) => ({ text: richText(text), ...more });
+  const [across, down, both] = (['across', 'down', 'both'] as const).map((merged) => cell('', { merged }));
+  const style = '{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}', columns = [80, 80, 40].map((width, i) => ({ id: String(i), width }));
+  const table: TableFrame = {
+    type: 'table', id: '2', frame: { x: 72, y: 72, width: 200, height: 90 },
+    table: {
+      style, columns, rows: [
+        { id: '1', height: 30, cells: [cell('Wide', { columnSpan: 2, rowSpan: 2 }), across!, cell('Tall', { rowSpan: 2 })] },
+        { id: '2', height: 30, cells: [down!, both!, down!] },
+        { id: '3', height: 30, cells: [cell('Below', { columnSpan: 2 }), across!, cell('Last')] },
+      ],
+    },
+  };
+  const [read] = (await back(withSlide({ shapes: [table] }))).slides[0]!.shapes as [TableFrame];
+  expect([read.table.style, read.table.columns.map(({ width }) => width), wordsOf(read)]).toEqual([style, [80, 80, 40], [['Wide', '', 'Tall'], ['', '', ''], ['Below', '', 'Last']]]);
+});
+
 test('text that is shrunk to fit has the sizes that come of it in the old records, and its own beside them', async () => {
   const given = box('2', {
     body: { fit: { type: 'text', scale: 0.85, spacing: 0.8 } },
@@ -472,4 +504,24 @@ test('the old records of a formula look like the formula: bold, and of its size'
   const formula = embedded({ type: 'math', omml: '<m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><m:r><a:rPr sz="3000" b="1"/><m:t>x+1</m:t></m:r></m:oMath>' } as TextMath);
   const old = (await oldRecords(withSlide({ shapes: [box('2', { text: richText([paragraph([formula])]) })] }))).slides[0]!.shapes[0] as Shape;
   expect(old.text!.blocks).toMatchObject([{ content: [{ text: 'x+1', props: { bold: true, size: 30 } }] }]);
+});
+
+test('of paragraphs with indents and tabs of their own, older versions get those of most of them, and the tabs that are used', async () => {
+  const text = richText([
+    paragraph('Heading', { tabs: [{ at: 300 }] }), paragraph('one', { indentStart: 27, indentFirst: -27 }), paragraph('two\t2', { indentStart: 27, indentFirst: -27, tabs: [{ at: 100 }] }),
+  ]);
+  const old = (await oldRecords(withSlide({ shapes: [box('2', { text })] }))).slides[0]!.shapes[0] as Shape, [kept] = await shapes(box('2', { text }));
+  expect(old.listStyle?.levels[0]?.paragraph).toMatchObject({ indentStart: 27, indentFirst: -27, tabs: [{ at: 100 }] });
+  const [heading, one, two] = (kept as Shape).text!.blocks as Paragraph[];
+  expect([heading!.props.tabs, one!.props.indentStart, two!.props.tabs]).toEqual([[{ at: 300 }], 27, [{ at: 100 }]]);
+});
+
+test('the picture of an embedded document names it', async () => {
+  const media = { 'formula.bin': { type: 'application/vnd.openxmlformats-officedocument.oleObject', data: writeCfb({ entries: [['Equation Native', Uint8Array.from([1, 2, 3])]] }) }, 'shown.png': { type: 'image/png', data: PIXEL } };
+  const object = (id: string): ObjectFrame => ({ type: 'object', id, frame, program: 'Equation.3', data: 'formula.bin', image: { type: 'image', media: 'shown.png' } });
+  const file = await write(withSlide({ shapes: [object('2'), object('3')] }, { media })), slide = records(openFile(file, {}).stream(MAIN)!).find(({ type }) => type === T.Slide)!;
+  const shapes = readShapes(records(findRecord(records(slide), T.Drawing)!)[0]!).shapes;
+  const named = shapes.map(({ host }) => findRecord(host.flatMap((record) => records(record)), T.ExObjRef)?.data[0]);
+  expect(named).toEqual([1, 2]);
+  expect(shapes.map(({ props }) => props.pictureId)).toEqual(named);
 });

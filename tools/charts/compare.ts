@@ -1,206 +1,106 @@
-// The charts of real documents beside LibreOffice's, cut out of the pages and the most different ones first:
-// `./dev long node tools/charts/compare.ts slides --sample 60 --format pptx` or `… compare.ts 069fef140890`.
-// Where a chart is on the page does not count, for that is not up to the chart.
-import { mkdirSync, writeFileSync } from 'node:fs';
+// The charts of real documents beside the pictures of them that Office left in the file, or else LibreOffice's pages, the
+// most different ones first:
+//
+//   ./dev small node tools/charts/compare.ts [docx|slides…]… [part of a path|hash]… [--sample 100 | --all] [--by Office|LibreOffice]
+// [--kind bar] [--worst 40] [--each 8] [--without part of a path]… [--name charts] [--jobs 3] [--texts] [--like]
+// [--written pptx|odp] [--more]
+//
+// → ~/tenoffice/tmp/charts/<name>-1.png…: theirs, ours, and one over the other, and <name>.jsonl with all that was measured. That grows
+// while it runs: --more goes on where a job was ended, and when nothing is left it only sorts and draws again what is known.
+// --texts prints what only one of the two has written, which finds scales, formats and names that differ; --like sorts by how much
+// is in the same place, and not by what is not there at all. With --written LibreOffice draws both: the charts as they are, and as we write them.
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
-import type { Chart } from '../../src/core/chart/model.ts';
-import type { Drawing } from '../../src/core/drawing/model.ts';
-import { intersection, pathBounds, sceneBounds, transformRect } from '../../src/core/paint/bounds.ts';
-import { IDENTITY, multiply, type Matrix, type Page, type Rect, type Scene } from '../../src/core/paint/scene.ts';
-import { layOut, pdfOf, picturesOf, rasterized } from '../compare/ours.ts';
-import { overlay, strangeness, type Pixels } from '../compare/pictures.ts';
+import { loadImage } from '@napi-rs/canvas';
+import { runTasks } from '../compare/pool.ts';
 import { ranInQueue } from '../compare/queue.ts';
-import { hasReference, readReference, referencePicture } from '../compare/reference.ts';
+import { hasReference, withReferences } from '../compare/reference.ts';
 import { varied } from '../compare/sample.ts';
 import type { CorpusDocument } from '../corpus/index.ts';
 import { LAB } from '../corpus/source.ts';
-import { renderAll } from '../reference/render.ts';
-import { type App, APPS, corpus, readDocument } from '../documents.ts';
-import { canvas, newCanvas } from '../environment.ts';
+import { corpus } from '../documents.ts';
+import { canvas } from '../environment.ts';
 import { mayHaveCharts } from './find.ts';
+import { isAlone, type ChartPair } from './pairs.ts';
 
-const PAGES = 6, MOST_CHARTS = 3, STEP = 8, MISSING = 0.9;
-const fileOf = ({ sha256, path, password }: CorpusDocument) => ({ sha256, password, path: join(LAB, 'corpus', path) });
+interface Compared extends ChartPair { readonly path: string; readonly format: string }
+interface Done { readonly of: readonly string[]; readonly pairs: readonly Compared[] } // of a batch of documents, and all that were found in them
 
-interface Compared {
-  readonly document: CorpusDocument;
-  readonly page: number;
-  readonly kinds: string;
-  readonly strange: number;                // see tools/compare/pictures.ts
-  readonly theirs: Pixels;
-  readonly ours: Pixels;
-}
+const { values, positionals } = parseArgs({ allowPositionals: true, options: {
+  sample: { type: 'string', default: '100' }, all: { type: 'boolean' }, by: { type: 'string' }, kind: { type: 'string' }, worst: { type: 'string', default: '40' }, each: { type: 'string', default: '8' },
+  name: { type: 'string', default: 'charts' }, without: { type: 'string', multiple: true, default: [] }, jobs: { type: 'string', default: '3' }, written: { type: 'string' }, texts: { type: 'boolean' }, like: { type: 'boolean' }, more: { type: 'boolean' },
+} });
+const known = (await corpus()).filter(({ flags }) => !flags.length), directory = join(LAB, 'tmp/charts'), pictures = join(directory, values.name);
+const kinds = new Set(known.flatMap(({ app, format }) => [app as string, format])), wanted = positionals.filter((one) => kinds.has(one)), names = positionals.filter((one) => !kinds.has(one)), FEW = 5;
 
-// Has LibreOffice render those that it has not rendered yet.
-async function rendered(documents: readonly CorpusDocument[]): Promise<CorpusDocument[]> {
-  const missing = documents.filter(({ sha256 }) => !hasReference(sha256));
-  if (missing.length) await renderAll(missing, { corpus: join(LAB, 'corpus'), output: join(LAB, 'reference'), temporary: join(LAB, 'tmp'), jobs: 3, log: () => {} });
-  return documents.filter(({ sha256 }) => hasReference(sha256));
-}
-
-// Those that are on the page as a whole: what a sheet's page cuts off may be cut off elsewhere in LibreOffice's.
-function* chartsOn(scene: Scene, outer: Matrix = IDENTITY, seen?: Rect): Generator<{ readonly chart: Chart; readonly place: Rect }> {
-  for (const item of scene) {
-    if (item.type !== 'group') continue;
-    const matrix = item.transform ? multiply(outer, item.transform) : outer, drawing = item.source as Drawing | undefined;
-    const [inner] = item.items;
-    if (drawing?.type === 'chart' && inner?.type === 'group' && inner.transform) {
-      const { width = 0, height = 0 } = drawing.frame ?? sceneBounds(inner.items.slice(0, 1)) ?? {}; // a sheet's anchor holds it, then its area is first
-      const place = transformRect(multiply(matrix, inner.transform), { x: 0, y: 0, width, height }), left = seen ? intersection(seen, place) : place;
-      if (left.width > place.width - 3 && left.height > place.height - 3) yield { chart: drawing.chart, place };
-    } else {
-      const own = item.clip && transformRect(matrix, pathBounds(item.clip));
-      yield* chartsOn(item.items, matrix, own && seen ? intersection(own, seen) : own ?? seen);
-    }
+function chosen(): CorpusDocument[] {
+  const all = known.filter(({ app, format, path }) => (!wanted.length || wanted.includes(app) || wanted.includes(format)) && !values.without.some((part) => path.includes(part)));
+  if (names.length) return all.filter(({ path, sha256 }) => names.some((name) => path.includes(name) || sha256.startsWith(name)));
+  const found: CorpusDocument[] = [], most = values.all ? Infinity : Number(values.sample);
+  for (const document of varied(all)) {
+    if (found.length >= most) break;
+    try { if (mayHaveCharts(document.path)) found.push(document); } catch { /* a damaged file, or one that is not on this server */ }
   }
+  return found;
 }
 
-function cut({ width, height, data }: Pixels, x: number, y: number, across: number, down: number): Pixels {
-  const result = new Uint8ClampedArray(across * down * 4).fill(255);
-  const from = Math.max(0, -x), to = Math.min(across, width - x);
-  for (let row = Math.max(0, -y); row < Math.min(down, height - y); row++) {
-    if (to > from) result.set(data.subarray(((y + row) * width + x + from) * 4, ((y + row) * width + x + to) * 4), (row * across + from) * 4);
-  }
-  return { width: across, height: down, data: result };
+const BATCH = 16;                          // documents whose charts LibreOffice gets in one file
+
+if ((names.length && names.length <= FEW) || !await ranInQueue()) {
+  const documents = chosen(), journal = join(directory, `${values.name}.jsonl`), byHash = new Map(documents.map((one) => [one.sha256, one]));
+  if (!values.more) for (const old of [journal, pictures]) rmSync(old, { recursive: true, force: true });
+  mkdirSync(directory, { recursive: true });
+  const known: Done[] = existsSync(journal) ? readFileSync(journal, 'utf8').trim().split('\n').map((line) => JSON.parse(line) as Done) : [], done = new Set(known.flatMap(({ of }) => of));
+  const left = documents.filter(({ sha256 }) => !done.has(sha256));
+  // Those of older formats are looked for on its pages. With --all only on those that are there already.
+  if (!values.all) await withReferences(left.filter(({ format, sha256 }) => !isAlone(format) && !hasReference(sha256)));
+  const add = (of: readonly CorpusDocument[], pairs: readonly ChartPair[]): void => {
+    const one: Done = { of: of.map(({ sha256 }) => sha256), pairs: pairs.map((pair) => ({ ...pair, path: byHash.get(pair.sha256)!.path, format: byHash.get(pair.sha256)!.format })) };
+    known.push(one);
+    appendFileSync(journal, `${JSON.stringify(one)}\n`);
+  };
+  const run = async (batches: readonly (readonly CorpusDocument[])[]): Promise<void> => {
+    const again: CorpusDocument[] = [], tasks = batches.map((some) => ({ type: 'charts' as const, files: some.map(({ sha256, path, password }) => ({ sha256, password, path: join(LAB, 'corpus', path) })), output: pictures, ...(values.written && { written: values.written as 'pptx' }) }));
+    await runTasks(tasks, { jobs: Number(values.jobs), timeout: 60_000 * Math.max(1, batches[0]?.length ?? 0) }, (task, answer) => {
+      if (task.type !== 'charts') return;
+      const of = task.files.map(({ sha256 }) => byHash.get(sha256)!);
+      if (typeof answer !== 'string') add(of, answer as ChartPair[]);
+      else if (of.length > 1) again.push(...of);                 // to know which of them it was
+      else add(of, [{ sha256: of[0]!.sha256, kinds: '', by: 'nobody', strange: 4, like: 0, trouble: answer }]);
+    });
+    if (again.length) await run(again.map((one) => [one]));
+  };
+  await run(Array.from({ length: Math.ceil(left.length / BATCH) }, (_, i) => left.slice(i * BATCH, (i + 1) * BATCH)));
+  await report(known.flatMap(({ pairs }) => pairs), documents.length);
 }
 
-// In gray, and as many times smaller.
-function smaller({ width, height, data }: Pixels, times: number): Gray {
-  const across = Math.floor(width / times), down = Math.floor(height / times), result = new Float32Array(across * down);
-  for (let y = 0; y < down * times; y++) {
-    for (let x = 0; x < across * times; x++) {
-      const at = (y * width + x) * 4;
-      result[Math.floor(y / times) * across + Math.floor(x / times)]! += (data[at]! + data[at + 1]! + data[at + 2]!) / (3 * times * times);
-    }
+async function report(all: readonly Compared[], documents: number): Promise<void> {
+  const pairs = all.filter(({ by, kinds }) => (!values.by || by === values.by || by === 'nobody') && (!values.kind || kinds.includes(values.kind)));
+  pairs.sort((a, b) => (values.like ? a.like - b.like : b.strange - a.strange));
+  for (const { strange, like, sha256, page, part, kinds, path, by, trouble, missing = [], added = [] } of pairs) {
+    if (values.texts && !missing.length && !added.length) continue;
+    console.log(`${strange.toFixed(3)} ${like.toFixed(3)} ${sha256.slice(0, 12)} ${page === undefined ? '' : `p${page} `}${kinds} ${by} ${path}${part ? `#${part.split('/').at(-1)}` : ''}${trouble ? `: ${trouble}` : ''}${values.texts ? `\n    theirs: ${missing.join(' | ')}\n    ours:   ${added.join(' | ')}` : ''}`);
   }
-  return { width: across, height: down, data: result };
-}
-interface Gray { readonly width: number; readonly height: number; readonly data: Float32Array }
-
-// How different the picture is from the page there, as a part of all that is on either: 0 is the same and 1 nothing in
-// common. So paper without anything on it is no better a place than one with something else.
-function difference(picture: Gray, page: Gray, left: number, top: number, step: number): number {
-  let sum = 0, all = 1;
-  for (let y = 0; y < picture.height; y += step) {
-    for (let x = 0; x < picture.width; x += step) {
-      const px = left + x, py = top + y, here = 255 - picture.data[y * picture.width + x]!;
-      const there = px >= 0 && py >= 0 && px < page.width && py < page.height ? 255 - page.data[py * page.width + px]! : 0;
-      sum += Math.abs(here - there);
-      all += here + there;
-    }
+  const shown = pairs.filter(({ picture }) => picture).slice(0, Number(values.worst)), each = Number(values.each);
+  for (let sheet = 0; sheet * each < shown.length; sheet++) writeFileSync(join(directory, `${values.name}-${sheet + 1}.png`), await stacked(shown.slice(sheet * each, (sheet + 1) * each)));
+  for (const [by, some] of Map.groupBy(pairs, (pair) => pair.by)) {
+    const mean = (of: (pair: Compared) => number): string => (some.reduce((sum, pair) => sum + of(pair), 0) / some.length).toFixed(3);
+    console.log(`${by}: ${some.length} charts${by === 'nobody' ? '' : `, strange ${mean(({ strange }) => strange)}, alike ${mean(({ like }) => like)}`}`);
   }
-  return sum / all;
+  console.log(`${documents} documents, ${new Set(all.map(({ sha256 }) => sha256)).size} with charts; ${directory}/${values.name}-1.png`);
 }
 
-// Where on the page the picture is most likely to be: looked for in small ones of both, and then closer around the best
-// place. How much is different there comes with it.
-function find(picture: Pixels, page: Pixels, x: number, y: number): readonly [number, number, number] {
-  const small = smaller(picture, STEP), all = smaller(page, STEP), expected = [Math.round(x / STEP), Math.round(y / STEP)] as const;
-  // Where it should be, unless another place is clearly better.
-  let best: [number, number, number] = [...expected, difference(small, all, ...expected, 1) * 0.8];
-  for (let top = -2; top + small.height <= all.height + 2; top++) {
-    for (let left = -2; left + small.width <= all.width + 2; left++) {
-      const found = difference(small, all, left, top, 1);
-      if (found < best[2]) best = [left, top, found];
-    }
-  }
-  const [aroundX, aroundY] = best, fine = smaller(picture, 1), around = smaller(page, 1);
-  best = [aroundX * STEP, aroundY * STEP, Infinity];
-  for (let top = aroundY * STEP - STEP; top <= aroundY * STEP + STEP; top++) {
-    for (let left = aroundX * STEP - STEP; left <= aroundX * STEP + STEP; left++) {
-      const found = difference(fine, around, left, top, 3);
-      if (found < best[2]) best = [left, top, found];
-    }
-  }
-  return best;
-}
-
-const kindsOf = (chart: Chart): string => [...new Set(chart.plots.map(({ type }) => (chart.view ? `${type} 3-D` : type)))].join(', ');
-
-async function compared(document: CorpusDocument): Promise<Compared[]> {
-  const opened = await readDocument(fileOf(document)), { meta } = await readReference(document.sha256), dpi = meta.dpi ?? 96, scale = dpi / 72;
-  const pages: readonly Page[] = await layOut(opened, PAGES, { now: new Date(meta.rendered) });
-  const result: Compared[] = [], different = new Set<Chart>();
-  for (const [number, page] of pages.entries()) {
-    const charts = [...chartsOn(page.scene)].filter(({ chart, place }) => place.width > 40 && place.height > 40 && !different.has(chart));
-    if (!charts.length || result.length >= MOST_CHARTS) continue;
-    const [picture] = await rasterized(pdfOf([page], await picturesOf(opened, [page]), { createCanvas: newCanvas }), dpi);
-    if (!picture) continue;
-    for (const { chart, place } of charts.slice(0, MOST_CHARTS - result.length)) {
-      different.add(chart);
-      const x = Math.round(place.x * scale), y = Math.round(place.y * scale), width = Math.round(place.width * scale), height = Math.round(place.height * scale);
-      const ours = cut(picture, x, y, width, height);
-      let best: { left: number; top: number; off: number; page: Pixels } | undefined;
-      // In text it is where the lines before it leave it, on a sheet the rows, and there is something to look for.
-      for (const other of document.app === 'slides' ? [number] : [number, number - 1, number + 1]) {
-        const theirs = other >= 0 ? await referencePicture(document.sha256, other) : undefined;
-        if (!theirs || Math.abs(theirs.width / theirs.height - page.width / page.height) > 0.05) continue; // LibreOffice prints sheets that are charts upright
-        const [left, top, off] = document.app !== 'slides' ? find(ours, theirs, x, y) : [x, y, 0];
-        if (!best || off < best.off * 0.7) best = { left, top, off, page: theirs };
-      }
-      if (!best || best.off > MISSING) {
-        console.log(`${document.sha256.slice(0, 12)} p${number + 1} ${kindsOf(chart)}: not found in LibreOffice's (${best?.off.toFixed(2) ?? 'no such page'})`);
-        continue;
-      }
-      const theirs = cut(best.page, best.left, best.top, width, height);
-      result.push({ document, page: number, kinds: kindsOf(chart), strange: strangeness(ours, theirs), theirs, ours });
-    }
-  }
-  return result;
-}
-
-// Each in a row: LibreOffice's, ours, and one over the other.
-function drawn(some: readonly Compared[], widest: number): Buffer {
-  const rows = some.map((one) => ({ one, scale: Math.min(1, widest / one.ours.width) }));
-  const { canvas: sheet, context } = canvas((widest + 6) * 3, rows.reduce((sum, { one, scale }) => sum + one.ours.height * scale + 18, 0), '#ddd');
+async function stacked(pairs: readonly Compared[]): Promise<Buffer> {
+  const loaded = await Promise.all(pairs.map(async (pair) => ({ pair, image: await loadImage(readFileSync(pair.picture!)) }))), CAPTION = 18;
+  const { canvas: sheet, context } = canvas(Math.max(...loaded.map(({ image }) => image.width)), loaded.reduce((sum, { image }) => sum + image.height + CAPTION, 0), '#ddd');
   let y = 0;
-  for (const { one, scale } of rows) {
+  for (const { pair: { strange, like, sha256, page, part, kinds, by, path }, image } of loaded) {
     context.fillStyle = '#a00';
     context.font = '11px "Liberation Sans"';
-    context.fillText(`${(one.strange * 100).toFixed(0)}  ${one.document.sha256.slice(0, 12)} p${one.page + 1}  ${one.kinds}  ${one.document.path}`, 2, y + 11);
-    for (const [i, picture] of [one.theirs, one.ours, overlay(one.ours, one.theirs)].entries()) {
-      const { canvas: own, context: inner } = canvas(picture.width, picture.height);
-      const data = inner.createImageData(picture.width, picture.height);
-      data.data.set(picture.data);
-      inner.putImageData(data, 0, 0);
-      sheet.getContext('2d').drawImage(own, i * (widest + 6), y + 14, picture.width * scale, picture.height * scale);
-    }
-    y += one.ours.height * scale + 18;
+    context.fillText(`${strange.toFixed(2)} ${like.toFixed(2)}  ${sha256.slice(0, 12)}${page === undefined ? '' : ` p${page}`}  ${kinds}  ${by}  ${path}${part ? `#${part.split('/').at(-1)}` : ''}`, 2, y + 11);
+    sheet.getContext('2d').drawImage(image, 0, y + CAPTION - 4);
+    y += image.height + CAPTION;
   }
   return sheet.toBuffer('image/png');
-}
-
-const { values, positionals } = parseArgs({
-  allowPositionals: true,
-  options: { sample: { type: 'string', default: '60' }, format: { type: 'string', multiple: true }, each: { type: 'string', default: '8' }, sheets: { type: 'string', default: '4' }, width: { type: 'string', default: '420' }, name: { type: 'string' } },
-});
-const app = APPS.find((one) => one === positionals[0]), wanted = positionals.filter((one) => one !== app);
-if (wanted.length <= 5 && !app || !await ranInQueue()) {
-  const all = await corpus(), found: Compared[] = [], size = Number(values.sample);
-  let documents = all.filter((document) => wanted.some((part) => document.sha256.startsWith(part) || document.path.includes(part)));
-  if (!wanted.length) {
-    documents = [];
-    for (const document of varied(all.filter((one) => one.app === (app as App) && one.flags.length === 0 && (!values.format || values.format.includes(one.format))))) {
-      if (documents.length >= size) break;
-      try { if (mayHaveCharts(document.path)) documents.push(document); } catch { /* a damaged file */ }
-    }
-  }
-  documents = await rendered(documents);
-  for (const document of documents) {
-    try {
-      found.push(...await compared(document));
-    } catch (error) {
-      console.log(`${document.sha256.slice(0, 12)} ${document.path}: ${String(error).split('\n')[0]}`);
-    }
-  }
-  found.sort((a, b) => b.strange - a.strange);
-  const directory = join(LAB, 'tmp/charts/compare'), name = values.name ?? app ?? 'some', each = Number(values.each);
-  mkdirSync(directory, { recursive: true });
-  for (const { strange, document, page, kinds } of found) console.log(`${(strange * 100).toFixed(1).padStart(5)} ${document.sha256.slice(0, 12)} p${page + 1} ${kinds.padEnd(16)} ${document.path}`);
-  for (let sheet = 0; sheet < Number(values.sheets) && sheet * each < found.length; sheet++) {
-    writeFileSync(join(directory, `${name}-${sheet + 1}.png`), drawn(found.slice(sheet * each, (sheet + 1) * each), Number(values.width)));
-  }
-  const mean = found.reduce((sum, { strange }) => sum + strange, 0) / found.length;
-  console.log(`${documents.length} documents, ${new Set(found.map(({ document }) => document)).size} with charts, ${found.length} charts, mean ${(mean * 100).toFixed(1)}; ${directory}/${name}-1.png`);
 }

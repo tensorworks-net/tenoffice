@@ -2,13 +2,13 @@
 import type { Item } from '../../paint/scene.ts';
 import type { PlotType } from '../model.ts';
 import { axisLabels, axisLine, axisTitles, gridlines, plotBackground } from './axis-paint.ts';
-import { cartesianPlotArea, type Arrangement } from './arrange.ts';
+import type { Arrangement } from './arrange.ts';
 import { drawBoxes, drawWaterfall } from './newer-plots.ts';
 import { groundOf, spaceOf, type AxisView, type Space } from './axes.ts';
 import { BARS, barsOf, drawBars } from './bars.ts';
 import { isStackedPlot, type PlotView, type SeriesView } from './data.ts';
 import { drawErrorBars, drawTrendlines } from './extras.ts';
-import { drawLabels, labelsOf, usualPosition, type Mark } from './labels.ts';
+import { drawLabels, labelsOf, type Mark } from './labels.ts';
 import { inOrder } from './legend.ts';
 import { acrossSeries, bubbleRadius, drawAreas, drawBubbles, drawLines, isIn } from './lines.ts';
 import type { Kit } from './look.ts';
@@ -23,7 +23,7 @@ const DRAWERS: Readonly<Partial<Record<PlotType, Drawer>>> = {
 export const isCartesian = ({ plot }: PlotView): boolean => DRAWERS[plot.type] !== undefined;
 
 export function drawCartesian(plots: readonly PlotView[], arrangement: Arrangement, kit: Kit): Item[] {
-  const usable = plots.filter(({ categoryAxis, valueAxis }) => categoryAxis && valueAxis), plotting = cartesianPlotArea(usable, arrangement, kit), { inner, axes, table } = plotting;
+  const usable = plots.filter(({ categoryAxis, valueAxis }) => categoryAxis && valueAxis), plotting = kit.rules.cartesianPlotArea(usable, arrangement, kit), { inner, axes, table } = plotting;
   const views = new Map<string, AxisView>(axes.map(({ view }) => [view.axis.id, view]));
   // Plots on second axes are drawn above the others.
   const [main] = usable, first = usable.filter((plot) => plot.valueAxis === main?.valueAxis), second = usable.filter((plot) => plot.valueAxis !== main?.valueAxis);
@@ -62,7 +62,7 @@ function offsetsOf(plot: PlotView, space: Space): Map<SeriesView, number> {
 
 function marksOf(plot: PlotView, space: Space, kit: Kit): Mark[] {
   if (!plot.series.some(labelsOf)) return [];
-  const { type } = plot.plot, stacked = isStackedPlot(plot.plot);
+  const { type } = plot.plot, { usualPosition } = kit.rules, stacked = isStackedPlot(plot.plot);
   if (BARS.has(type)) {
     return barsOf(plot, space).map(({ view, point, box }): Mark => ({
       view, point, box, usual: usualPosition(view),

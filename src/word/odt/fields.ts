@@ -70,13 +70,13 @@ export const sequenceMark = (name: string, format: string): string => `${name}${
 
 // ---- conditions ----
 
-const CONDITION = /^\s*(?:ooow:\s*)?(\[?[\p{L}_][\p{L}\p{N}_. ]*?\]?)\s*(==|!=|<=|>=|<|>|=|\bEQ\b|\bNEQ\b|\bL\b|\bG\b|\bLEQ\b|\bGEQ\b)\s*(.*?)\s*$/iu;
+const CONDITION = /^(?:ooow:\s*)?(\[?[\p{L}_][\p{L}\p{N}_.\s]*?(?:\]\s*)?)(==|!=|<=|>=|<|>|=|\bEQ\b|\bNEQ\b|\bL\b|\bG\b|\bLEQ\b|\bGEQ\b)(.*)$/isu;
 const OPERATORS: Readonly<Record<string, string>> = { '==': '=', EQ: '=', '!=': '<>', NEQ: '<>', L: '<', G: '>', LEQ: '<=', GEQ: '>=' };
 
 function condition(text: string | undefined, { isUserField }: FieldSource): string | undefined {
-  const [, left, operator, right] = CONDITION.exec(text ?? '') ?? [];
+  const [, left, operator, right] = CONDITION.exec(text?.trim() ?? '') ?? [];
   if (!left || !operator || right === undefined || /[()|&]/.test(right)) return undefined;
-  const name = left.replace(/^\[|\]$/g, '').trim(), value = right.replace(/^"|"$/g, '');
+  const name = left.trim().replace(/^\[|\]$/g, '').trim(), value = right.trim().replace(/^"|"$/g, '');
   return `\x13 ${isUserField(name) ? 'DOCVARIABLE' : 'REF'} ${word(name)} \x14\x15 ${entryOf(OPERATORS, operator.toUpperCase()) ?? operator} ${argument(value)}`;
 }
 

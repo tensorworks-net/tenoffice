@@ -5,6 +5,7 @@ import type { ColorContext } from '../../core/color.ts';
 import { resolveColor, toHex } from '../../core/color.ts';
 import { entryOf } from '../../core/entries.ts';
 import { parseKept } from '../../core/odf/kept.ts';
+import type { PlayedAs } from '../../core/odf/context.ts';
 import type { OdfOutput } from '../../core/odf/output.ts';
 import { round, toPercent } from '../../core/odf/values.ts';
 import { xml, type XmlElement } from '../../core/package/xml.ts';
@@ -43,6 +44,11 @@ export function targetsOf({ root }: Timing, drawings: readonly Drawing[]): Itera
   };
   if (root) visit(root);
   return found;
+}
+
+export function playersIn(timing: Timing | undefined): (drawing: string) => PlayedAs | undefined {
+  const nodes = new Map(timing?.root?.children?.flatMap((node) => ((node.type === 'video' || node.type === 'audio') && node.target?.shape !== undefined ? [[node.target.shape, node] as const] : [])));
+  return (drawing) => { const node = nodes.get(drawing); return node && { loop: node.repeat === 'indefinite', ...node.media }; };
 }
 
 // ---- the tree ----
@@ -87,7 +93,7 @@ class TimingWriter {
     this.#colors = target.out.colors;
   }
 
-  // The media that a page has are nodes of the root too: here they are drawings that play by themselves.
+  // How films and sounds are played is a node of the root too: here their frames say it.
   root(node: TimeNode): readonly XmlElement[] {
     this.#nameNodes(node, undefined);
     return (node.children ?? []).filter(({ type }) => type === 'sequence').flatMap((sequence) => this.#sequence(sequence));

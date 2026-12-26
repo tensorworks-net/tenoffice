@@ -3,7 +3,7 @@ import type { ParagraphProps, Spacing } from '../../core/text/properties.ts';
 import { isParagraph } from '../../core/text/text.ts';
 import { paragraph } from '../content.ts';
 import { createDocument } from '../create.ts';
-import { bodyOf, documentOf, readPackage, written } from './testing.ts';
+import { bodyOf, documentOf, partOf, readPackage, written } from './testing.ts';
 
 const STYLES = `<w:styles><w:docDefaults><w:pPrDefault><w:pPr><w:spacing w:after="160"/></w:pPr></w:pPrDefault></w:docDefaults>
   <w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:pPr><w:spacing w:before="40"/></w:pPr></w:style>
@@ -42,4 +42,17 @@ test('what is written means the same whatever the style has', () => {
   expect(Object.keys(styles).map((id) => back.styles[id]!.paragraph)).toEqual(Object.values(styles).map(({ paragraph: props }) => props));
   // Nothing more is said than there is a reason for.
   expect(bodyOf({ ...start, body: { blocks: [paragraph('', { spaceBefore: 6 })] } })).toContain('<w:spacing w:before="120"/>');
+});
+
+// LibreOffice draws lists without any space where it is said that it is not automatic.
+test('automatic space is switched off only on the side where the styles have it', () => {
+  const start = createDocument(), styles = {
+    ...start.styles, Web: { type: 'paragraph', name: 'Web', paragraph: { spaceAfter: 'auto' } }, Child: { type: 'paragraph', name: 'Child', basedOn: 'Web', paragraph: { spaceAfter: 6 } },
+    Other: { type: 'paragraph', name: 'Other', paragraph: { spaceAfter: 6 } },
+  } as const;
+  const space = { spaceBefore: 6, spaceAfter: 6 }, document = { ...start, styles, body: { blocks: [paragraph('', space), ...['Web', 'Child', 'Other'].map((style) => paragraph('', { style, ...space }))] } };
+  const said = (part: string): string[] => partOf(document, part).match(/<w:spacing [^>]*w:after="120"[^>]*>/g)!;
+  const plain = '<w:spacing w:before="120" w:after="120"/>', off = '<w:spacing w:before="120" w:after="120" w:afterAutospacing="0"/>';
+  expect(said('/word/document.xml')).toEqual([plain, off, plain, plain]);
+  expect(said('/word/styles.xml')).toEqual(['<w:spacing w:after="120" w:afterAutospacing="0"/>', '<w:spacing w:after="120"/>']);
 });

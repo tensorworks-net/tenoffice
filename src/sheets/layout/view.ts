@@ -22,6 +22,7 @@ export interface CellView {
   readonly sounds?: string;                // how a text is pronounced, if that is shown, as the file has it
   readonly look: Look;
   readonly conditions?: CellConditions;
+  readonly isLink?: boolean;               // the whole text is one, in a sheet that shows it
 }
 
 export interface AreaView {
@@ -37,7 +38,7 @@ export interface AreaView {
 const MOST_LETTERS = 32_767;               // that a cell of Excel can have. In files of other kinds there may be more
 
 const lineOptions = ({ calculation, dialect }: Workbook, { locale }: SheetEnvironment): LineOptions =>
-  ({ ...(locale && { locale }), ...(calculation.date1904 && { date1904: true }), ...(dialect === 'opendocument' && { keepsBreaks: true }) });
+  ({ ...(locale && { locale }), ...(calculation.date1904 && { date1904: true }), ...(calculation.decimals !== undefined && { decimals: calculation.decimals }), ...(dialect === 'opendocument' && { keepsBreaks: true }) });
 
 // Whether parts of a text are links, and so not all of it.
 const hasLinks = (value: CellValue | undefined): boolean => 
@@ -61,10 +62,11 @@ export function viewOf(workbook: Workbook, index: number, area: CellRange, envir
     // To the calculation a picture is an error; a formula may also have come to something else since.
     const isLong = typeof all === 'string' && all.length > MOST_LETTERS, value = isLong ? all.slice(0, MOST_LETTERS) : all;
     const picture = typeof value === 'object' ? cell?.picture : undefined;
-    const formats = [format, found?.format, link && cell && isLink(row, column, cell) ? { font: link } : undefined].filter((one) => one !== undefined);
+    const leads = link !== undefined && cell !== undefined && isLink(row, column, cell);
+    const formats = [format, found?.format, leads ? { font: link } : undefined].filter((one) => one !== undefined);
     return {
       row, column, value: picture ? undefined : value, ...(picture && { picture }), look: looks.of(formats.length > 1 ? internFormat(formats.reduce(mergeFormat)) : format),
-      ...(cell?.value !== undefined && cell.formula === undefined && !isLong && { source: cell.value }), ...(found && { conditions: found }),
+      ...(cell?.value !== undefined && cell.formula === undefined && !isLong && { source: cell.value }), ...(found && { conditions: found }), ...(leads && { isLink: true }),
       ...(cell?.phonetic && cell.extra && value === actual && { sounds: cell.extra }),
     };
   };

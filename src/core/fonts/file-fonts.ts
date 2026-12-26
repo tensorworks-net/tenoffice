@@ -9,7 +9,6 @@ import type { FontFace, FontMetrics, Fonts, GlyphRun, TextOptions } from './font
 import { KnownWidths, type WordWidths } from './known-widths.ts';
 import type { LineMeasure } from './tables.ts';
 import { officeFont } from './office-fonts.ts';
-import { officeWidth } from './office-pairs.ts';
 import { extra } from './extras.ts';
 import { hasLetters, widthWith } from './letterings.ts';
 import type { Letters } from './office-letters.ts';
@@ -86,7 +85,8 @@ const MOST_LETTERS = 20_000;
 type Shown = Pick<Part, 'source' | 'face'>;
 
 // Latin letters that a font may join with the next one, and all that the next one may be.
-const JOINING = 'fFtTcsgjQ', LETTERS = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ', MAY_JOIN = /[fFtTcsgjQ][a-zA-Z]/;
+const JOINING = 'fFtTcsgjQ', LETTERS = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ';
+export const MAY_JOIN = /[fFtTcsgjQ][a-zA-Z]/;
 const WITH_ACCENT = /[\u00c0-\u024f\u1e00-\u1fff]/, WITH_ACCENTS = new RegExp(WITH_ACCENT, 'g');
 
 // A part of a text in the font that has its characters.
@@ -142,8 +142,7 @@ class FontFiles implements FileFonts {
 
   width(text: string, font: Font, options?: TextOptions): number { return this.known.width(text, font, options); }
   private readonly known = new KnownWidths((font) => this.choose(font)?.words, (text, font, options) => {
-    const chosen = this.choose(font)!, { letters, ratio } = chosen, { office: like } = chosen,
-      widthOf = (part: string): number | undefined => like && officeWidth(like, like.font, part, options.features);
+    const chosen = this.choose(font)!, { letters, ratio } = chosen, widthOf = (part: string): number | undefined => (options.features?.includes('smcp') ? undefined : chosen.office?.width(part, options.features));
     const known = letters && hasLetters(text) ? letters() : undefined;
     const office = widthOf(text) ?? (known ? widthWith(known, text, (part) => widthOf(part) ?? this.measure(part, font, options) * ratio) : undefined);
     if (office === undefined) return this.measure(text, font, options) * ratio;

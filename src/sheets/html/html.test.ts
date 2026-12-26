@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { paragraph, plainText } from '../../core/text/text.ts';
+import { paragraph, plainText, richText } from '../../core/text/text.ts';
 import { createWorkbook } from '../create.ts';
 import { gridOf, type GridData } from '../grid.ts';
 import type { Sheet } from '../model.ts';
@@ -294,4 +294,18 @@ test('a cell far to the right does not push the rows below it out of the page', 
   const written = writeHtml(createWorkbook({ sheets: [{ name: 'S', cells }] }), { onWarning: ({ message }) => warnings.push(message) });
   expect(valuesOf(written)).toEqual([[0, 0, 'a'], [0, 16_383, 'far'], [199, 0, 'b'], [199, 1, 'c']]);
   expect(warnings).toEqual([]);
+});
+
+test('a text of several looks keeps its spaces, and stays a text if it looks like a number', () => {
+  const mixed = (first: string, second: string) =>
+      richText([paragraph([{ text: first, props: { bold: true } }, { text: second, props: {} }])]),
+    texts = [mixed(' two', '  words '), mixed('1', '/2')];
+  const written = writeHtml(createWorkbook({ sheets: [{ name: 'S', rows: [texts.map((value) => ({ value }))] }] }));
+  expect([...sheetOf(written).grid.cells()].map(([, , { value }]) => value)).toEqual(texts);
+});
+
+test('cells that hold only space are not empty', () => {
+  const cells = [' ', '\xa0', '\n', 'a\n'].map((value) => ({ value }));
+  expect([...sheetOf(writeHtml(createWorkbook({ sheets: [{ name: 'S', rows: [cells] }] }))).grid.cells()].map(([, , { value }]) => value))
+    .toEqual([' ', '\xa0', '\n', 'a\n']);
 });

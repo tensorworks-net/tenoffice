@@ -2,8 +2,8 @@
 import { DocumentError } from './core/error.ts';
 import { around, only, pictureOf, type PictureOptions } from './core/paint/picture/index.ts';
 import type { Page } from './core/paint/scene.ts';
-import type { AnyDocument } from './index.ts';
-import { environmentFor, imagesOn, pagesToPrint, type PrintedOptions } from './printed.ts';
+import type { AnyDocument, PagesOptions } from './index.ts';
+import { environmentFor, pagesToPrint, printed, type PrintedOptions } from './printed.ts';
 
 export interface WritePictureOptions extends Omit<PrintedOptions, 'range'>, Omit<PictureOptions, 'images' | 'fonts'> {
   readonly page?: number;                  // from 1, of those that are printed. Default the first
@@ -12,12 +12,17 @@ export interface WritePictureOptions extends Omit<PrintedOptions, 'range'>, Omit
 }
 
 export async function writePicture(document: AnyDocument, options: WritePictureOptions): Promise<Uint8Array<ArrayBuffer>> {
-  const { drawings, page: number = 1 } = options, page = drawings ? await pageOf(document, new Set(drawings), options) : (await pagesToPrint(document, { ...options, range: String(number) }))[0];
+  const { drawings, page: number = 1 } = options;
+  const { pages: [page], images, fonts } = await printed(document, options, async (options) => {
+    if (!drawings) return pagesToPrint(document, { ...options, range: String(number) });
+    const page = await pageOf(document, new Set(drawings), options);
+    return page ? [page] : [];
+  }, options.type !== 'svg');
   if (!page) throw new DocumentError('unsupported', 'There is nothing to see of these drawings');
-  return pictureOf(page, { ...(drawings && { paper: false }), ...options, images: await imagesOn([page], document, options, options.type !== 'svg') });
+  return pictureOf(page, { ...(drawings && { paper: false }), ...options, images, fonts });
 }
 
-async function pageOf(document: AnyDocument, ids: ReadonlySet<string>, options: WritePictureOptions): Promise<Page | undefined> {
+async function pageOf(document: AnyDocument, ids: ReadonlySet<string>, options: WritePictureOptions & PagesOptions): Promise<Page | undefined> {
   const environment = await environmentFor(document, options);
   // What a drawing is painted for is itself, or on a slide what says which it is.
   const isWanted = (source: unknown): boolean => { const { id, shape = id } = (source ?? {}) as { readonly id?: string; readonly shape?: string }; return shape !== undefined && ids.has(shape); };

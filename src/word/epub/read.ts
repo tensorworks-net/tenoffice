@@ -66,7 +66,7 @@ function resourceOf(book: Book, url: string): Resource | undefined {
 // ---- style sheets ----
 
 function stylesOf(book: Book, { path }: BookFile, root: XmlElement): string {
-  const sheet = (path: string, depth: number): string => book.text(path).replace(/@import\s+(?:url\(\s*)?["']?([^"')\s;]+)["']?\s*\)?[^;]*;/gi, (_, href: string) => {
+  const sheet = (path: string, depth: number): string => book.text(path).replace(/@import\s+(?:url\(\s*)?["']?([^"')\s;]+)(?=["')\s;])[^;]*;/gi, (_, href: string) => {
     const place = depth < MOST_IMPORTED ? placeOf(href, path) : undefined;
     return place ? sheet(place.path, depth + 1) : '';
   });

@@ -42,7 +42,8 @@ Node, Vitest and Bun run the TypeScript sources as they are, so there is no buil
 - **At random** (`*.fuzz.test.ts`): `FUZZ=2000 SEED=1` for more sessions, or for one again, on the server (`./dev bash -c "FUZZ=2000 npx
   vitest run src/core/edit/network.fuzz.test.ts"`, or with `./dev long`).
 - **In browsers** (`test/*.browser.ts`, `./dev node test/equations.browser.ts`): clicking, typing and dragging in Chromium;
-  `--pictures <directory>` to look at.
+  `--pictures <directory>` to look at. `test/slides-day.browser.ts [pitch, lesson or poster]` makes whole presentations as a person does, and saves and opens
+  them; look at its pictures when input or painting has changed, for much of what it finds no single test would (`--browser firefox` or `webkit`).
 - A bug found in a real file gets a small test beside the code that fails without the fix. Files from the corpus do not
   go in the repository.
 

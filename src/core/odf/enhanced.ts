@@ -235,8 +235,10 @@ function translate(element: XmlElement, size: { readonly width: number; readonly
   const box = w && h ? { x, y, width: w, height: h } : { x: 0, y: 0, width: inner[0] || logical.width, height: inner[1] || logical.height };
   const sources = new Map([...elements(element, 'draw:equation')].map(({ attributes: of }) => [of['draw:name'] ?? '', of['draw:formula'] ?? '']));
   const limo = [number(attributes['draw:path-stretchpoint-x']), number(attributes['draw:path-stretchpoint-y'])];
+  // Where only the middle is stretched, the far sides are where that puts them.
+  const far = limo.some((at) => at !== undefined) ? { right: 'right', bottom: 'bottom', width: 'width', height: 'height' } : { right: box.x + box.width, bottom: box.y + box.height, width: box.width, height: box.height };
   const formulas = new Formulas(sources, {
-    left: box.x, top: box.y, right: box.x + box.width, bottom: box.y + box.height, width: box.width, height: box.height, hasstroke: 1, hasfill: 1, xstretch: limo[0] ?? 0, ystretch: limo[1] ?? 0,
+    left: box.x, top: box.y, ...far, hasstroke: 1, hasfill: 1, xstretch: limo[0] ?? 0, ystretch: limo[1] ?? 0,
     logwidth: logical.width, logheight: logical.height,
   });
   const path = readPath(attributes['drawooo:enhanced-path'] ?? attributes['draw:enhanced-path'] ?? '', formulas);

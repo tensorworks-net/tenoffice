@@ -4,6 +4,8 @@ import { newChart, setLegend } from '@tensorworks-net/tenoffice/core/chart/edit'
 import { canvasFonts } from '@tensorworks-net/tenoffice/core/fonts';
 import { setLook, shape, table, textBox, type DrawingSelection } from '@tensorworks-net/tenoffice/core/drawing/edit';
 import { cropping, PointEditing, pointByPoint, scribble } from '@tensorworks-net/tenoffice/core/drawing/edit/pointer/modes';
+import { equationIn } from '@tensorworks-net/tenoffice/core/math';
+import { toLinear } from '@tensorworks-net/tenoffice/core/math/linear';
 import { showPage } from '@tensorworks-net/tenoffice/core/paint';
 import { createPresentation, plainText, type Presentation } from '@tensorworks-net/tenoffice/slides';
 import { editPresentation, insertDrawing, toggleText } from '@tensorworks-net/tenoffice/slides/edit';
@@ -101,6 +103,11 @@ const app = {
   insertTable(): void { now.input.run((document) => insertDrawing(document, ['slides', now.index, 'shapes'], table(2, 2, { x: 50, y: 50, width: 300, height: 80 }))); },
   legendOnTop(): void { now.input.run(now.input.onChart((document, chart) => setLegend(document, chart, { position: 'top' }))); },
   part: () => now.input.chart?.element ?? null,
+  // What is written in the first shape, equations as one types them.
+  words(): string {
+    const [first] = shapes();
+    return first?.type === 'shape' && first.text ? plainText(first.text, (embed) => (embed.type === 'math' ? toLinear(equationIn(embed as unknown as { omml: string })) : '')).trimEnd() : '';
+  },
   title(): unknown { const [chart] = shapes(); return (chart?.type === 'chart' && chart.chart.title?.text && plainText(chart.chart.title.text)) || null; },
   legend(): unknown { const [chart] = shapes(); return (chart?.type === 'chart' && chart.chart.legend?.position) || null; },
   // The kinds of the drawings with where they are, and their text.

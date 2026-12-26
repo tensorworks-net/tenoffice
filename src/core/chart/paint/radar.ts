@@ -1,12 +1,12 @@
 // Radar charts: an axis for each category, all from one middle.
 import type { Point } from '../../drawing/geometry/path.ts';
 import type { Item, Rect } from '../../paint/scene.ts';
-import { rangeOf, type Scale } from '../scale.ts';
+import { largest, type Scale } from '../scale.ts';
 import type { Arrangement } from './arrange.ts';
-import { axisFont, axisFormat, scaleOf, type AxisUse } from './axes.ts';
+import { axisFont, axisFormat, type AxisUse } from './axes.ts';
 import { curve, type Knot } from './curves.ts';
 import { categoryText, type PlotView, type SeriesView } from './data.ts';
-import { drawLabels, usualPosition, type Mark } from './labels.ts';
+import { drawLabels, type Mark } from './labels.ts';
 import { boundsOf, polygon, seriesLine, seriesMarkers } from './lines.ts';
 import { combine, draw, segment, together, type Kit } from './look.ts';
 import { numberText } from './number.ts';
@@ -15,23 +15,33 @@ import { fillLook, lineLook } from './series-look.ts';
 import { layoutLabel, type Label } from './text.ts';
 import { moved } from './titles.ts';
 
+export interface Circle {
+  readonly center: Point;
+  readonly radius: number;
+  readonly besideAxis: number;             // from there to the values' labels
+  beyond(name: Label, degrees: number): Point; // where the name of a corner goes: its top left
+}
+
 const MARGIN = 6, FROM_AXIS = 9.6;
 
-export function drawRadar(plots: readonly PlotView[], { free }: Arrangement, kit: Kit): Item[] {
+export function circleFor(names: readonly Label[], { free }: Arrangement, kit: Kit): Circle {
+  const layout = kit.chart.plotArea?.layout, set = layout?.width !== undefined && layout.height !== undefined, area = set ? moved(free, layout, kit) : free;
+  const tall = largest(names.map(({ height }) => height)) + 1, wide = largest(names.map(({ width }) => width)) + 2, margin = set ? 0 : MARGIN;
+  const radius = Math.max(4, set && layout.inner ? Math.min(area.width, area.height) / 2 : Math.min(area.height / 2 - tall - margin, area.width / 2 - wide - margin));
+  const center: Point = [area.x + area.width / 2, area.y + area.height / 2];
+  return { center, radius, besideAxis: FROM_AXIS, beyond: (name, degrees) => atCorner(name, onCircle(center, radius, degrees), degrees) };
+}
+
+export function drawRadar(plots: readonly PlotView[], arrangement: Arrangement, kit: Kit): Item[] {
   const [first] = plots, count = Math.max(...plots.map(({ categories }) => categories.count));
   if (!first?.valueAxis || !count) return [];
-  const { categoryAxis, valueAxis } = first, { environment, chart: { date1904, plotArea } } = kit;
+  const { categoryAxis, valueAxis } = first, { environment, chart: { date1904 } } = kit;
   const font = categoryAxis ? axisFont(categoryAxis, kit) : kit.font, named = categoryAxis?.labels !== 'none' && !categoryAxis?.hidden;
   const names = Array.from({ length: named ? count : 0 }, (_, i) => layoutLabel(categoryText(first.categories, i, categoryAxis, environment, date1904), font, environment, { width: kit.width * 0.2 }));
 
-  const set = plotArea?.layout?.width !== undefined && plotArea.layout.height !== undefined, area = set ? moved(free, plotArea.layout, kit) : free;
-  const tall = (rangeOf(names.map(({ height }) => height))?.max ?? 0) + 1, wide = (rangeOf(names.map(({ width }) => width))?.max ?? 0) + 2;
-  const margin = set ? 0 : MARGIN, inner = set && plotArea.layout?.inner;
-  const radius = Math.max(4, inner ? Math.min(area.width, area.height) / 2 : Math.min(area.height / 2 - tall - margin, area.width / 2 - wide - margin));
-  const center: Point = [area.x + area.width / 2, area.y + area.height / 2];
-
+  const { center, radius, beyond, besideAxis } = kit.rules.circleFor(names, arrangement, kit);
   const use: AxisUse = { axis: valueAxis, vertical: true, x: false, plots }, valueFont = axisFont(valueAxis, kit);
-  const scale: Scale = scaleOf(use, radius, valueFont, kit, 2 * radius); // by its two charts in python-pptx, PowerPoint goes by the diameter
+  const scale: Scale = kit.rules.scaleOf(use, radius, valueFont, kit, 2 * radius); // by its two charts in python-pptx, PowerPoint goes by the diameter
   const place = (at: number, value: number): Point => onCircle(center, Math.max(0, scale.at(value)) * radius, (at * 360) / count);
   const items: Item[] = [], look = combine(kit.auto.axis, valueAxis), corners = Array.from({ length: count }, (_, i) => i);
   for (const [name, auto, ticks] of [['minorGridlines', kit.auto.minorGridlines, scale.minorTicks], ['majorGridlines', kit.auto.majorGridlines, scale.ticks]] as const) {
@@ -56,7 +66,7 @@ export function drawRadar(plots: readonly PlotView[], { free }: Arrangement, kit
     }
     for (const point of view.points) {
       const [x, y] = place(point.at, point.to);
-      marks.push({ view, point, box: { x, y, width: 0, height: 0 }, grows: 'up', usual: usualPosition(view) });
+      marks.push({ view, point, box: { x, y, width: 0, height: 0 }, grows: 'up', usual: kit.rules.usualPosition(view) });
     }
   }
 
@@ -67,11 +77,11 @@ export function drawRadar(plots: readonly PlotView[], { free }: Arrangement, kit
     const format = axisFormat(use);
     for (const tick of scale.ticks) {
       const label = layoutLabel(numberText(tick, format, environment, date1904), valueFont, environment), [x, y] = place(0, tick);
-      labels.push(...label.paint(x - FROM_AXIS - label.width, y - label.height / 2));
+      labels.push(...label.paint(x - besideAxis - label.width, y - label.height / 2));
     }
   }
   if (labels.length) items.push(together(labels, { element: 'axis', axis: valueAxis.id }));
-  const around = names.flatMap((label, i) => atCorner(label, onCircle(center, radius, (i * 360) / count), (i * 360) / count));
+  const around = names.flatMap((label, i) => label.paint(...beyond(label, (i * 360) / count)));
   if (around.length && categoryAxis) items.push(together(around, { element: 'axis', axis: categoryAxis.id }));
   return [...items, ...drawLabels(marks, kit)];
 }
@@ -84,8 +94,8 @@ function closing(view: SeriesView, knots: readonly Knot[], kit: Kit): Item[] {
 }
 
 // Just outside of a corner, on the side it points to.
-function atCorner(label: Label, [x, y]: Point, degrees: number): Item[] {
+function atCorner(label: Label, [x, y]: Point, degrees: number): Point {
   const angle = (degrees * Math.PI) / 180, across = Math.sin(angle), down = -Math.cos(angle);
   const dx = Math.abs(across) < 0.01 ? 0 : Math.sign(across), dy = Math.abs(down) > 0.95 ? Math.sign(down) : down * 0.5;
-  return [...label.paint(x + dx * (label.width / 2 + 2) - label.width / 2, y + dy * (label.height / 2 + 1) - label.height / 2)];
+  return [x + dx * (label.width / 2 + 2) - label.width / 2, y + dy * (label.height / 2 + 1) - label.height / 2];
 }

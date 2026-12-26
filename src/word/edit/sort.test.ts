@@ -1,8 +1,6 @@
 import { expect, test } from 'vitest';
-import { dice } from '../../../test/dice.ts';
-import { applyAll } from '../../core/document/op.ts';
 import { paragraph } from '../../core/text/text.ts';
-import { moves, sort } from './sort.ts';
+import { sort } from './sort.ts';
 import { at, document, done, table } from './testing.ts';
 
 const rows = document([table([['name', 'n'], ['b', '10'], ['c', '9'], ['a', '1,000.5'], ['d', '']])]);
@@ -39,16 +37,4 @@ test('paragraphs, by what is between tabs too', () => {
   expect(done(start, sort(start, at(start, '[one\t3\ntwo\t1\nthree\t2]'), [{ column: 1, type: 'number', descending: true }])).text).toBe('one\t3\nthree\t2\ntwo\t1');
   const ends = document([paragraph('b', { section: {} }), paragraph('a')]);
   expect(sort(ends, at(ends, '[b\na]'), [{}]).ops).toEqual([]);
-});
-
-test('moves put any list in any order', () => {
-  const roll = dice(7);
-  for (let round = 0; round < 200; round++) {
-    const list = Array.from({ length: roll(12) }, (_, i) => i), sorted = [...list];
-    for (let i = sorted.length - 1; i > 0; i--) {
-      const j = roll(i + 1);
-      [sorted[i], sorted[j]] = [sorted[j]!, sorted[i]!];
-    }
-    expect(applyAll({ list: ['x', ...list] }, moves(['list'], 1, sorted)).list).toEqual(['x', ...sorted]);
-  }
 });

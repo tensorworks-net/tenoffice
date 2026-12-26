@@ -75,13 +75,14 @@ which records in which order, of what size and with what marks (`src/slides/ppt/
 - [x] Characters of one and two bytes, line breaks, fields (slide number, date and time in 13 forms and in one's own, header, footer; whether a date is today's is said once for all slides or by the slide), special characters
 - [x] All formatting of characters and paragraphs; only what differs from the master is written
 - [x] The styles of masters by kind of text and level, and the document's
-- [x] Rulers: indents by level, tabs
+- [x] Rulers: indents by level, tabs. They are the shape's: where paragraphs differ, older versions get the indents of most of them and the tabs that are used, and the
+  DrawingML has them all `[w]`
 - [x] Bullets: characters with font, size and color, each only where a flag says that the bullet does not go by the text; pictures, automatic numbers in 41 forms (2.9.69)
 - [x] Shadows of text, in the colors that PowerPoint gives them when it makes a .pptx: by how light the background and the text are
 - [x] Languages, with spelling and grammar marks left out
 - [x] Text that is shrunk to fit: the sizes and line spacing that come of it are in the old records, as PowerPoint writes them, and what it was in the DrawingML `[w]`.
   LibreOffice may shrink the text of placeholders once more, also in PowerPoint's own files
-- [x] Lines of OpenDocument, which are as high as the font and not 1.2 times its size: the difference becomes line spacing in whole percents (`office-lines.ts`) `[w]`
+- [x] Lines of OpenDocument, which are as high as the font and not 1.2 times its size: the difference becomes line spacing in whole percents (`src/slides/office-lines.ts`) `[w]`
 - [x] Letters with a pattern or without a fill: older versions see the nearest color, newer ones all of it in the DrawingML `[w]`
 - [x] When DrawingML with blotted-out text is beside a shape, its formatting is joined with the characters of the records, which may have been changed since
 - [~] Fonts for complex scripts and further East Asian ones (extension 10) `[r]`; when written they are in the DrawingML beside the text
@@ -94,6 +95,8 @@ which records in which order, of what size and with what marks (`src/slides/ppt/
 - [x] Placeholders of all kinds, with what they take from layout and master, also on notes and handouts
 - [x] Headers and footers: of the document, of notes, of single slides, with what the master's own text says around the marks; the footer of the master where no one says what is shown
 - [x] Tables: groups of rectangles and lines become tables with merged cells, borders, fills, and are written as both. Table styles beside them
+- [x] Tables from right to left: their first column is the rectangles on the right. Only one file of the corpus has such a table (`complex_100p.ppt`), and its cells are empty
+- [x] Edges inside of merged cells that no other cell begins at: older versions have no such row or column, the DrawingML beside them does, and is believed `[r]`
 - [~] Rows of tables are written as high as the text needs, if that is surely more than the file says. 6 of 295 tables of old files have another height when they are
   saved and read again: two whose text never had room in their rows (scaled as a whole), one without its font, three with large empty cells `[w]`
 - [x] Diagrams (SmartArt): kept from .pptx, with the shapes for older programs, also after their text was edited in these shapes
@@ -101,7 +104,8 @@ which records in which order, of what size and with what marks (`src/slides/ppt/
 - [x] Links that do nothing (230 on text) look like ordinary text, as in PowerPoint's thumbnails; links in the color of their text keep it `[w]`
 - [x] Paths of files: plain in this format, addresses (`file:///C:\My%20files\x.avi`) in the model and in packages, where Office takes a raw space for damage `[r]` `[w]`
 - [-] Links on text when pointed at, sounds of actions: no .ppt of 451 has either. The model has no place for them, and .pptx loses them too
-- [x] Embedded documents with their picture, data, program and what that calls them; linked ones by their picture `[r]`. One that nobody changed is written as it was, packed
+- [x] Embedded documents with their picture, data, program and what that calls them; linked ones by their picture `[r]`. One that nobody changed is written as it was, packed.
+  The picture names its document, or LibreOffice sees nothing but a picture (`pictureId`, in 2554 of 2577 of PowerPoint's own) `[w]`
 - [x] Pictures that one can see through: older versions have no such thing and see a shape filled with the picture; a small crop is lost to them `[w]`
 - [x] Boxes that are to fit their text and are far larger, as other programs write them: only the DrawingML says that they are to fit, or LibreOffice shrinks them `[w]`
 - [x] Charts: those of Microsoft Graph and Excel are read into our chart model from the data in the object, and drawn from the picture in the file

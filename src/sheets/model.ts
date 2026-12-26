@@ -39,6 +39,7 @@ export interface CalculationSettings {
   readonly maxIterations?: number;
   readonly maxChange?: number;
   readonly precisionAsDisplayed?: boolean;
+  readonly decimals?: number;              // that numbers show at most in the format General, as OpenDocument files say. Absent: as many as there is room for
   readonly fullOnLoad?: boolean;
 }
 

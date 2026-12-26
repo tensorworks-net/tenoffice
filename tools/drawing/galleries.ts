@@ -4,6 +4,7 @@
 //   ./dev light node tools/drawing/galleries.ts [~/tenoffice/tmp/galleries.pptx]
 import { writeFileSync } from 'node:fs';
 import { paintBorderArt } from '../../src/core/drawing/border-art/index.ts';
+import { DIAGRAM_STYLES, insertDiagram, pointsOfText, type DiagramChoice } from '../../src/core/drawing/edit/diagram/index.ts';
 import { table } from '../../src/core/drawing/edit/index.ts';
 import { borderChoices } from '../../src/core/drawing/edit/gallery/index.ts';
 import {
@@ -35,7 +36,8 @@ function photograph(): Uint8Array {
 
 type Command = (document: Presentation, selection: DrawingSelection) => Edit<unknown>;
 interface Sample {
-  readonly drawing: NewDrawing | ((frame: Frame) => NewDrawing);
+  readonly drawing?: NewDrawing | ((frame: Frame) => NewDrawing);
+  readonly diagram?: DiagramChoice;        // instead
   readonly name?: string;
   readonly command?: Command;
 }
@@ -49,10 +51,11 @@ function sheet(document: Presentation, slide: number, samples: readonly Sample[]
     now = applyAll(now, ops);
     return selection;
   };
-  for (const [i, { drawing, name, command }] of samples.entries()) {
+  for (const [i, { drawing, diagram, name, command }] of samples.entries()) {
     const frame = { x: MARGIN + (i % across) * (width + gap), y: MARGIN + Math.floor(i / across) * (height + room + gap), width, height };
-    const selection = put(typeof drawing === 'function' ? drawing(frame) : drawing);
-    if (command) now = applyAll(now, command(now, selection).ops);
+    if (diagram) now = applyAll(now, insertDiagram(now, list, frame, diagram, pointsOfText({ blocks: ['One', 'Two', 'Three'].map((text) => paragraph(text)) })).ops);
+    const selection = drawing && put(typeof drawing === 'function' ? drawing(frame) : drawing);
+    if (selection && command) now = applyAll(now, command(now, selection).ops);
     if (name) put(textBox({ ...frame, y: frame.y + height + 1, height: room }, [paragraph(run(name, { size }), { align: 'center' })], { body: { wrap: true, insetLeft: 0, insetTop: 0, insetRight: 0, insetBottom: 0, fit: { type: 'none' } } }));
   }
   return now;
@@ -74,7 +77,7 @@ export function borderSheet(scale: number): Buffer {
   return sheet.toBuffer('image/png');
 }
 
-const NAMES = ['shape-styles', 'line-styles', 'picture-styles', 'letter-styles', 'table-styles', 'colors', 'fonts'] as const;
+const NAMES = ['shape-styles', 'line-styles', 'picture-styles', 'letter-styles', 'table-styles', 'diagram-styles', 'colors', 'fonts'] as const;
 
 export async function galleries(): Promise<{ readonly presentation: Presentation; readonly names: readonly string[] }> {
   const media = { photo: { type: 'image/png', data: photograph() } }, blank = { layout: 'Blank' };
@@ -99,6 +102,7 @@ export async function galleries(): Promise<{ readonly presentation: Presentation
       },
       command: (document, { drawings: [first] }) => setTableStyle(document, first!, { style: id }),
     })), { size: 4, room: 10, gap: 10 }],
+    'diagram-styles': [4, DIAGRAM_STYLES.map(({ id, title }) => ({ name: title, diagram: { layout: 'pyramid2', style: id, colors: 'colorful1' } })), { size: 8 }],
     colors: [4, COLOR_SCHEMES.map(({ name, change: { colors } }) => ({
       name, drawing: ({ x, y, width, height }) => ({
         type: 'group', frame: { x, y, width, height }, inner: { x, y, width, height },

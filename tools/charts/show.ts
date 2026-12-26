@@ -5,14 +5,14 @@
 // → ~/tenoffice/tmp/charts/<out name>-1.png… With --written LibreOffice gets the charts as this library writes them;
 // with --saved the pictures are those that Office saved in the file, which it does for the newer kinds. For the file `new` there is a chart of every kind that can be created,
 // for `edited` one for each of a number of commands.
-import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { loadImage } from '@napi-rs/canvas';
 import { isExtended, writeChart } from '../../src/core/chart/chartml/part.ts';
 import type { ChartEnvironment } from '../../src/core/chart/paint/environment.ts';
 import { paintChart } from '../../src/core/chart/paint/paint.ts';
+import * as maps from '../../src/core/chart/paint/regions.ts';
 import { OFFICE_THEME } from '../../src/core/drawing/office-theme.ts';
 import { MediaWriter } from '../../src/core/drawing/ooxml/context.ts';
 import { writeTheme } from '../../src/core/drawing/ooxml/theme.ts';
@@ -21,20 +21,21 @@ import { paintScene } from '../../src/core/paint/canvas.ts';
 import { imagesIn, loadImages } from '../../src/core/paint/images.ts';
 import { formatValue } from '../../src/sheets/number/index.ts';
 import { canvas, decodeImage, fonts, paintOptions } from '../environment.ts';
+import { drawnDeck } from './decks.ts';
 import { chartsIn, type FoundChart } from './find.ts';
 import { edits } from './edits.ts';
 import { gallery } from './gallery.ts';
 
-const SCALE = 1.5, SOFFICE = 'soffice';
+const SCALE = 1.5;
 const out = join(homedir(), 'tenoffice/tmp/charts');
 mkdirSync(out, { recursive: true });
 
 export type DrawnChart = Pick<FoundChart, 'chart' | 'width' | 'height' | 'theme' | 'media' | 'transparent'>;
 
-export async function chartEnvironment({ theme, media, transparent }: DrawnChart): Promise<ChartEnvironment> {
-  const everything = await loadImages(media, Object.keys(media).filter((id) => media[id]!.type.startsWith('image/')), { decode: decodeImage, fonts });
+export async function chartEnvironment({ chart, theme, media, transparent }: DrawnChart): Promise<ChartEnvironment> {
+  const said = JSON.stringify(chart), everything = await loadImages(media, Object.keys(media).filter((id) => media[id]!.type.startsWith('image/') && said.includes(JSON.stringify(id))), { decode: decodeImage, fonts });
   return {
-    fonts, transparentCharts: transparent, ...(theme && { theme, colors: { theme: theme.colors } }),
+    fonts, maps, transparentCharts: transparent, ...(theme && { theme, colors: { theme: theme.colors } }),
     images: (id) => { const image = everything.get(id); return image && { width: image.width * 0.75, height: image.height * 0.75 }; },
     formatNumber: (value, format, date1904) => formatValue(value, format, { ...(date1904 && { date1904 }) }).text,
   };
@@ -94,20 +95,7 @@ export function presentation(charts: readonly FoundChart[], written: boolean): U
 }
 
 // LibreOffice's picture of each, at the scale.
-export async function theirs(charts: readonly FoundChart[], written: boolean, scale = SCALE) {
-  const directory = mkdtempSync(join(out, 'lo-'));
-  try {
-    writeFileSync(join(directory, 'charts.pptx'), presentation(charts, written));
-    execFileSync('timeout', ['300', SOFFICE, '--headless', `-env:UserInstallation=file://${directory}/profile`, '--convert-to', 'pdf', '--outdir', directory, join(directory, 'charts.pptx')], { stdio: 'ignore' });
-    execFileSync('pdftoppm', ['-png', '-r', String(72 * scale), join(directory, 'charts.pdf'), join(directory, 'page')]);
-    const digits = String(charts.length).length;
-    return await Promise.all(charts.map((_, i) => loadImage(readFileSync(join(directory, `page-${String(i + 1).padStart(digits, '0')}.png`))).catch(() => undefined)));
-  } catch {
-    return charts.map(() => undefined);
-  } finally {
-    rmSync(directory, { recursive: true, force: true });
-  }
-}
+export const theirs = (charts: readonly FoundChart[], written: boolean, scale = SCALE) => drawnDeck(presentation(charts, written), 'pptx', charts.length, scale);
 
 if (process.argv[1] === import.meta.filename) {
   const given = process.argv.slice(2), alone = given.includes('--alone'), written = given.includes('--written'), saved = given.includes('--saved'), at = given.indexOf('--each');

@@ -27,6 +27,20 @@ test('nothing below a long stretch counts but content', () => {
   expect(endOf(['red', 100], ['x', 1], ['blue', 2])).toBe(102);
 });
 
+test('cells that are not there look as their column does', () => {
+  const lastOf = (column: string | undefined, plain?: string): number => {
+    const cells = new EmptyCells(() => column);
+    cells.content(0, 0);
+    cells.empty(40, 0, 'red');
+    cells.empty(60, 0, plain);
+    return [...cells.ends()][0]![0];
+  };
+  expect(lastOf(undefined)).toBe(40);
+  expect(lastOf('red')).toBe(59);            // all alike but for one, and then to the end of the sheet
+  expect(lastOf('red', 'red')).toBe(0);
+  expect(lastOf('blue')).toBe(59);
+});
+
 test('looks one after the other are each of their own length', () => {
   expect(endOf(['x', 1], ['red', 60], ['blue', 60])).toBe(120);
 });

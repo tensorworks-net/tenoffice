@@ -36,7 +36,7 @@ it('writes tables that have a style twice, for programs that know them and for o
 });
 it('says where the text of a table begins, for newer documents where its edge is', () => {
   const start = (compatibilityMode: string): unknown => (trip([table([[cell('a'), cell('b'), cell('c')]])], { settings: { ...createDocument().settings, compatibility: { compatibilityMode } } }).body.blocks[0] as unknown as Table).props.indent;
-  expect([start('15'), start('14')]).toEqual([5.4, undefined]);
+  expect([start('15'), start('14')]).toEqual([5.4, 0]);
 });
 it('keeps what a table style says against the defaults of the document, which go into the styles', () => {
   const only = paragraph('a'), close: Table = { type: 'table', block: true, props: { style: 'Close' }, columns: [100], rows: [{ props: {}, cells: [{ props: {}, content: text(only, paragraph('b', { spaceAfter: 3 })) }] }] };
@@ -46,6 +46,10 @@ it('keeps what a table style says against the defaults of the document, which go
   }), [grid, below] = body.blocks as unknown as [Table, Paragraph], cell = grid.rows[0]!.cells[0]!.content.blocks as readonly Paragraph[];
   expect([...cell, below].map(({ props }) => props.spaceAfter)).toEqual([0, 3, undefined]);
   expect([cell[0]!, below].map(({ content }) => content[0]!.props.size)).toEqual([9, undefined]);
+});
+it('asks for the size of Normal in tables unless a table style has its own', () => {
+  const styled = (character: object): unknown => trip(['a'], { styles: { ...createDocument().styles, Dense: { type: 'table', name: 'Dense', conditions: { firstRow: { character } } } } }).settings.compatibility['overrideTableStyleFontSizeAndJustification'];
+  expect([styled({ bold: true }), styled({ size: 9 })]).toEqual(['1', undefined]);
 });
 it('writes where tables begin, whatever says how far their text is from the edge', () => {
   const styles = { ...createDocument().styles, Tight: { type: 'table', name: 'Tight', table: { cellMargins: { start: 0, end: 0 } } } } as const;

@@ -8,7 +8,7 @@ import { sideOf } from './place.ts';
 export interface Size { readonly width: number; readonly height: number }
 
 // `own` is the size of the picture itself, if that is known.
-function sizeIn(box: Rect, { size = 'fit' }: { readonly size?: CellPicture['size'] | 'fit' }, own: Size | undefined): Size {
+export function sizeIn(box: Rect, { size = 'fit' }: { readonly size?: CellPicture['size'] | 'fit' }, own: Size | undefined): Size {
   if (typeof size === 'object') return size;
   if (!own || size === 'fill') return box;
   if (size === 'original') return own;

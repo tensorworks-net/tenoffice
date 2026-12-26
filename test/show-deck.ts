@@ -8,7 +8,7 @@ import { animate, bullets, createPresentation, link, paragraph, picture, picture
 import { EFFECTS } from '../src/slides/edit/effects/index.ts';
 
 // A tone of so many seconds.
-function tone(seconds: number): Media {
+export function tone(seconds: number): Media {
   const rate = 8000, count = rate * seconds, data = new Uint8Array(44 + count), view = new DataView(data.buffer), text = (at: number, said: string): void => { data.set(new TextEncoder().encode(said), at); };
   text(0, 'RIFF'); text(8, 'WAVEfmt '); text(36, 'data');
   view.setUint32(4, 36 + count, true); view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, 1, true);

@@ -1,6 +1,7 @@
 // What a show looks like at a moment, and what comes with the next click.
+import { everyDrawing } from '../../core/drawing/edit/ids.ts';
 import { rectPath, solid, type PathItem, type Scene } from '../../core/paint/scene.ts';
-import type { Drawing } from '../../core/drawing/model.ts';
+import type { Rgba } from '../../core/color.ts';
 import { chance } from '../animate/chance.ts';
 import { paintPassage, paintStill } from '../animate/passage.ts';
 import { paintState, stateOf, stepsOf } from '../animate/scene.ts';
@@ -10,17 +11,26 @@ import type { SlideEnvironment } from '../layout/environment.ts';
 import { paintSlide } from '../layout/paint.ts';
 import type { Presentation, Slide } from '../model.ts';
 import { remember } from '../resolve/remember.ts';
-import { playing } from './media.ts';
+import { playing, withFilms, type Playing } from './media.ts';
 import { arrivalOf, currentSlide, momentOf, next, passageOf, stepsOfSlide, timeOf, type ShowPointer, type ShowState } from './state.ts';
 
 export function paintShow(presentation: Presentation, state: ShowState, now: number, environment: SlideEnvironment): Scene {
   const slide = currentSlide(presentation, state), time = timeOf(state, now);
-  if (!slide || state.screen) return [{ type: 'path', path: rectPath({ x: 0, y: 0, width: presentation.width, height: presentation.height }), fill: solid(state.screen === 'white' ? [255, 255, 255, 1] : [0, 0, 0, 1]) }];
-  const transition = passageOf(presentation, state, slide), since = time - state.began, shown = withFilms(slide, filmsOn(presentation, state, time));
-  const scene = transition && since < transitionSeconds(transition)
+  if (!slide || state.screen) return [filled(presentation, state.screen === 'white' ? [255, 255, 255, 1] : [0, 0, 0, 1])];
+  const transition = passageOf(presentation, state, slide), since = time - state.began, films = playing(presentation, state, time), shown = withFilms(slide, films), large = films.find(({ fullScreen }) => fullScreen);
+  const scene = large ? fullScreen(presentation, shown, large) : transition && since < transitionSeconds(transition)
     ? paintPassage(presentation, presentation.slides.find(({ id }) => id === state.from?.slide), transition.type === 'random' ? passingBy(shown, KINDS[Math.floor(chance(state.seed) * KINDS.length)]!) : shown, since, environment, state.from?.step)
     : paintNow(presentation, shown, state, time, environment);
   return state.pointer ? [...scene, light(state.pointer, presentation.height / 40)] : scene;
+}
+
+const filled = ({ width, height }: Presentation, color: Rgba): PathItem => ({ type: 'path', path: rectPath({ x: 0, y: 0, width, height }), fill: solid(color) });
+
+// A film as large as the slide allows, for as long as it plays.
+function fullScreen(presentation: Presentation, slide: Slide, { shape, media, url }: Playing): Scene {
+  const own = [...everyDrawing(slide.shapes)].find(({ id }) => id === shape), { width, height } = own?.frame ?? presentation, scale = Math.min(presentation.width / width, presentation.height / height);
+  const box = { width: width * scale, height: height * scale };
+  return [filled(presentation, [0, 0, 0, 1]), { type: 'image', image: media ?? url!, bounds: { x: (presentation.width - box.width) / 2, y: (presentation.height - box.height) / 2, ...box } }];
 }
 
 // The kinds among which a random transition is one: those that every PowerPoint has known.
@@ -83,23 +93,3 @@ export function* rehearse(presentation: Presentation, state: ShowState, environm
   }
   yield* frames(begins, stepsOfSlide(presentation, slide)[momentOf(presentation, after, begins).step]?.seconds ?? 0);
 }
-
-// ---- films ----
-
-// Films that have begun are to be seen instead of the pictures that stand for them. The image has the id of the film's
-// media then, and whoever paints has its present picture under that (see players.ts).
-const filmsOn = (presentation: Presentation, state: ShowState, now: number): string =>
-  playing(presentation, state, now).flatMap(({ kind, shape, media, url }) => (kind === 'video' && shape !== undefined ? [`${shape} ${media ?? url}`] : [])).join('\n');
-
-const withFilms = remember((slide: Slide, films: string): Slide => {
-  if (!films) return slide;
-  const by = new Map(films.split('\n').map((film) => [film.slice(0, film.indexOf(' ')), film.slice(film.indexOf(' ') + 1)]));
-  const filmed = (drawing: Drawing): Drawing => {
-    const film = by.get(drawing.id);
-    if (drawing.type === 'group') return { ...drawing, children: drawing.children.map(filmed) };
-    if (film === undefined || drawing.type !== 'picture') return drawing;
-    const { crop: _, svg: __, changes: ___, ...image } = drawing.image;
-    return { ...drawing, image: { ...image, media: film } };
-  };
-  return { ...slide, shapes: slide.shapes.map((drawing) => (drawing.type === 'group' || by.has(drawing.id) ? filmed(drawing) : drawing)) };
-});

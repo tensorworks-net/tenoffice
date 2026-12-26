@@ -83,9 +83,9 @@ class Sampler {
 const context = vm.createContext({}) as { pattern?: RegExp; text?: string }, attempt = new vm.Script('text.match(pattern)');
 function timeOf(pattern: RegExp, text: string): number {
   Object.assign(context, { pattern, text });
-  const start = performance.now();
-  try { attempt.runInContext(context, { timeout: TOO_LONG }); } catch { return TOO_LONG; }
-  return performance.now() - start;
+  const start = process.threadCpuUsage(); // for the processor has something else to do as well
+  try { attempt.runInContext(context, { timeout: 8 * TOO_LONG }); } catch { /* the time that it had counts */ }
+  return process.threadCpuUsage(start).user / 1000;
 }
 
 function slowestOf({ source, flags }: RegExp): string | undefined {
@@ -96,9 +96,9 @@ function slowestOf({ source, flags }: RegExp): string | undefined {
     for (let i = 0; i < 8; i++) {
       const from = roll(text.length), to = Math.min(text.length, from + 1 + roll(12)), piece = text.slice(from, to);
       for (const after of ['\u0001', '', text.slice(to)]) for (const times of [FEW, Math.ceil(LONG / piece.length)]) {
-        const long = text.slice(0, from) + piece.repeat(times) + after;
-        // Twice, for the processor may have had something else to do.
-        if (timeOf(pattern, long) > SLOW && timeOf(pattern, long) > SLOW) return `${JSON.stringify(text.slice(0, from))}, ${JSON.stringify(piece)} ${times} times, ${JSON.stringify(after)}`;
+        const long = (times: number): string => text.slice(0, from) + piece.repeat(times) + after, time = timeOf(pattern, long(times));
+        // What takes half as long for half of the text is only thorough.
+        if (time > SLOW && timeOf(pattern, long(times)) > SLOW && (time > TOO_LONG || times === FEW || time > 3 * timeOf(pattern, long(times / 2)))) return `${JSON.stringify(text.slice(0, from))}, ${JSON.stringify(piece)} ${times} times, ${JSON.stringify(after)}`;
       }
     }
   }

@@ -15,8 +15,8 @@ import { build } from 'esbuild';
 import { type BrowserContext, chromium, firefox } from 'playwright';
 import { webFonts } from '../src/core/fonts/web/index.ts';
 import { printable } from '../src/core/paint/print/index.ts';
-import { pagesOf, read } from '../src/index.ts';
-import { imagesOn, pagesToPrint } from '../src/printed.ts';
+import { read } from '../src/index.ts';
+import { pagesToPrint, printed } from '../src/printed.ts';
 import { writePdf } from '../src/write-pdf.ts';
 import { type Pixels, strangeness } from '../tools/compare/pictures.ts';
 import { findDocuments } from '../tools/documents.ts';
@@ -29,12 +29,11 @@ mkdirSync(room, { recursive: true });
 // ---- the page that prints ----
 
 const { outputFiles } = await build({ stdin: { contents: `
-  import { pagesOf, print, read } from ${JSON.stringify(join(import.meta.dirname, '../src/index.ts'))};
+  import { print, read } from ${JSON.stringify(join(import.meta.dirname, '../src/index.ts'))};
   import { webFonts } from ${JSON.stringify(join(import.meta.dirname, '../src/core/fonts/web/index.ts'))};
   globalThis.printFile = async (name) => {
-    const file = await read(new Uint8Array(await (await fetch('/file')).arrayBuffer()), { name }), web = await webFonts('/fonts/', { faces: false }), now = new Date(${NOW});
-    do for (const page of await pagesOf(file, { fonts: web.fonts, now })); while (await web.load());
-    await print(file, { fonts: web.fonts, title: '${TITLE}', now });
+    const file = await read(new Uint8Array(await (await fetch('/file')).arrayBuffer()), { name }), fonts = await webFonts('/fonts/', { faces: false });
+    await print(file, { fonts, title: '${TITLE}', now: new Date(${NOW}) });
     return { title: document.title, frames: document.querySelectorAll('iframe').length };
   };`, resolveDir: import.meta.dirname, loader: 'ts' }, bundle: true, splitting: true, format: 'esm', outdir: '/', write: false });
 let file: Uint8Array = new Uint8Array();
@@ -66,7 +65,7 @@ function open(name: 'chromium' | 'firefox', profile: string, out: string): Promi
   return chromium.launchPersistentContext(profile, { headless: false, env, args: ['--kiosk-printing', '--font-render-hinting=none'], ignoreDefaultArgs: ['--disable-extensions', '--disable-component-extensions-with-background-pages'] });
 }
 
-async function printed(name: 'chromium' | 'firefox', document: string, out: string): Promise<string> {
+async function printedBy(name: 'chromium' | 'firefox', document: string, out: string): Promise<string> {
   const profile = join(room, `profile-${name}`), context = await open(name, profile, out), errors: string[] = [];
   try {
     const tab = await context.newPage();
@@ -118,9 +117,8 @@ try {
     const [found] = await findDocuments(name);
     if (!found) { console.log(`There is no ${name}`); continue; }
     file = new Uint8Array(readFileSync(found.path));
-    const document = await read(file, { name: found.path }), web = await webFonts(async (path) => new Uint8Array(readFileSync(join(PACK, path))), { faces: false }), now = new Date(NOW), ours = join(room, 'ours.pdf');
-    do for (const _ of await pagesOf(document, { fonts: web.fonts, now })); while (await web.load());
-    const { fonts } = web, given = { fonts, now, decode: decodeImage, createCanvas: newCanvas };
+    const document = await read(file, { name: found.path }), ours = join(room, 'ours.pdf');
+    const given = { fonts: await webFonts(async (path) => new Uint8Array(readFileSync(join(PACK, path))), { faces: false }), now: new Date(NOW), decode: decodeImage, createCanvas: newCanvas };
     writeFileSync(ours, await writePdf(document, given));
     console.log(`== ${basename(found.path)}`);
     for (const browser of values.browser) {
@@ -128,10 +126,10 @@ try {
       rmSync(out, { force: true });
       let wrong = '';
       if (browser === 'webkit') {
-        const pages = await pagesToPrint(document, given), images = await imagesOn(pages, document, given), html = join(room, 'printable.html');
+        const { pages, images, fonts } = await printed(document, given, (given) => pagesToPrint(document, given)), html = join(room, 'printable.html');
         writeFileSync(html, printable(pages, { images, fonts, isOneSize: true, title: TITLE, createCanvas: newCanvas }));
         try { execFileSync('/usr/bin/python3', ['-I', join(import.meta.dirname, '../tools/webkit-print.py'), html, out], { env, stdio: 'ignore', timeout: 90_000 }); } catch (error) { wrong = String(error).slice(0, 200); }
-      } else wrong = await printed(browser as 'chromium' | 'firefox', basename(found.path), out);
+      } else wrong = await printedBy(browser as 'chromium' | 'firefox', basename(found.path), out);
       console.log(`${browser.padEnd(9)}${wrong && `${wrong}; `}${await compared(out, ours, browser !== 'chromium')}`);
     }
   }

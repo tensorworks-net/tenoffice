@@ -4,6 +4,25 @@ Shapes, pictures, tables and their text, shared by slides, sheets and Word (`cor
 part 4 for VML. Where the standard is silent, what counts is what PowerPoint draws: measured in the thumbnails that it saves in its files. "Kept" means written back
 as it was, without being drawn. Editing is in `drawing/edit/`, charts in `core/chart/`, the binary form in `core/ole/art/`.
 
+How alike (`tools/drawing/differences.ts`, the ink that both pictures share): 1,080 decks 0.846 with PowerPoint's thumbnails, the 100 in the middle 0.875. In a sample of 219, and in the
+100 in its middle, by what is lost there:
+
+| | all 219 | the middle 100 | whose it is |
+|---|---|---|---|
+| our picture as it is | 0.842 | 0.866 | |
+| ours made as small, and a JPEG like theirs | 0.868 | 0.884 | |
+| the most there can be: our picture with its own thumbnail | 0.927 | 0.924 | the thumbnail's: its size, JPEG |
+| lost on text in Carlito, Liberation… for Calibri, Arial… | 0.047 | 0.031 | the lab's fonts: letters as wide, of another shape |
+| lost on text in fonts that nothing here is like | 0.032 | 0.045 | the lab's |
+| lost on areas, their edges and thin lines on them | 0.034 | 0.023 | the thumbnail's: no line is thinner there than a pixel, and edges blur |
+| gradients, effects, metafiles, photographs, patterns, other text and lines | 0.021 | 0.016 | mixed: most is moved by less than two pixels |
+| of all these, what has nothing like it two pixels around | 0.016 | 0.006 | what can be ours |
+
+So without the fonts and the thumbnail's own the middle would be alike to 0.99, if what is only moved is theirs too: no shift is common to them. Some fifty were looked at one by
+one, first those of the middle, then those with most that has nothing like it. Ours were the end of a chart's axis and the camera of a diagram, which are corrected, and these, which are
+not: the way between two colors of a gradient (below), the size of a 3-D chart (`Chart_3D (Column).pptx`), and SVG pictures that name the theme's colors (`PresCameo.pptx`).
+Word's metafiles (163 documents, without the frame that Word draws around the page): 0.821, the middle 0.847; 0.978 would be the most.
+
 ## Color (`core/color.ts`, `ooxml/color.ts`)
 
 - [x] Theme colors through the color map, the placeholder color, preset names (all 140 and their dark/light twins), system colors, RGB, HSL, scRGB
@@ -44,7 +63,7 @@ One reader for `p:`, `xdr:`, `cdr:`, `dsp:`, `wps:`, `wpg:`, `wpc:` and `pic:`; 
   Where files have PowerPoint's own shapes to compare with, 90 % of the boxes in 160 diagrams are where PowerPoint has them and 88 % of the texts have its size.
   What differs without a fault of ours: drawings that were stretched, are older than their data or their frame, or were saved by other programs. What is ours: letters
   that we measure otherwise, which moves what goes by them (`process1`, `orgChart1`), headers of `hList1` that somebody made taller, and how far boxes of `radial2`
-  go sideways that somebody widened. A camera for the whole diagram (`dgm:spPr` of the document's point) is not used
+  go sideways that somebody widened
 - [x] What is changed on the single shapes of SmartArt, and not on its outline, is in the file: texts, how they stand and sizes chosen for their
   letters (`custT`) go to the points, looks, places, sizes and turns to the boxes, and
   the saved drawing says the same (`diagram/settle.ts`; `test/smartart-shapes.test.ts` in docx, pptx, xlsx and xlsb, `test/smartart-shapes.corpus.ts` with real files).
@@ -88,6 +107,8 @@ Checked by rendering all presets, at their defaults and with every handle at bot
 - [x] Solid fills, with the theme's look and its color
 - [x] Gradients, linear (also `scaled`), circular from any focus, rectangular and along the shape's box; turning with the shape or not. Measured in PowerPoint's pictures:
   two colors, there or there and back, mix light, eased at both ends; three and more mix evenly by their numbers
+- [~] In three files of 2010 and later (`WaveFormTheme`, `GradientStyleExample`, `Theme.pptx`) two colors meet in the middle otherwise, by up to 20 of 255. What decides it
+  was not found
 - [~] `path="shape"` follows the outline of the shape, by what the standard says: no thumbnail of PowerPoint has one to compare with. With translucent colors, on
   lines and on text it is drawn as rectangles
 - [x] A gradient over a part of the shape (`a:tileRect`) is repeated, or mirrored (`flip`)
@@ -102,9 +123,13 @@ Checked by rendering all presets, at their defaults and with every handle at bot
 - [-] Another direction for a reflection to fade in than downward (`fadeDir`): in no file, and nothing in PowerPoint's window sets it
 - [x] Groups: fills and effects of the whole, mirrored and turned
 - [x] 3D (`paint/depth/`), measured in PowerPoint's thumbnails: the 62 cameras, those with a perspective too (what is nearer is larger, letters and pictures
-  included); extrusions in their color, contours, bevels above; materials by how much they shine; the light rigs `threePt`, `twoPt`, `harsh`, `contrasting`, `balanced`, `glow` and
-  `flat` with their direction and turning. For shapes, lines, pictures and text, WordArt too. Old files (`legacy…`) have the slant that new versions of PowerPoint give
+  included); extrusions in their color, contours, bevels above; materials by how much they shine; the light rigs `threePt`, `twoPt`, `harsh`, `contrasting`, `balanced`, `glow`,
+  `morning` and `flat` with their direction and turning. For shapes, lines, pictures and text, WordArt too. Old files (`legacy…`) have the slant that new versions of PowerPoint give
   them, their two lights, and no lines around their bodies
+- [x] What stands in space together (`paint/depth/stage.ts`): the members of a group that has a camera (`Group.scene3d`), and the shapes of a diagram before the camera of its
+  style or the one that somebody chose for it (Flat, Sunset and Bird's Eye Scene; how near it is, is fitted to the only two thumbnails that tell, `Preservation.pptx` and
+  `autoshape-case001.pptx`: the corners are 3 and 4 points from PowerPoint's on average, the farthest 6). They are hit where they are seen. The one group of the corpus with a camera
+  (`393622.pptx`, an oblique one) has members without depth, so how PowerPoint shows such a group is not proven. `zoom` counts. In .ppt, .odp and .doc files each shape has only what it says itself
 - [~] The lights of old bodies (.doc, .ppt, VML) shine from above or below, as Office has them since 2007: older versions had them wherever the file says, which
   their dialogs could not set (`tdf145700_3D_*.doc`)
 - [~] The other light rigs count as `threePt`, and `legacyNormal` is a guess: no thumbnail shows them. So are the profiles of bevels but `circle` and `relaxedInset`

@@ -1,5 +1,5 @@
 // What drawings have that OpenDocument has no way to say. Whoever saves them is told what the file will not have.
-import type { Drawing, Effects, Fill, ImageFill } from '../drawing/model.ts';
+import type { Drawing, Effects, Fill, ImageFill, Line } from '../drawing/model.ts';
 import { depthOf } from '../drawing/paint/depth/scene.ts';
 import { isParagraph, type RichText } from '../text/text.ts';
 import type { OdfTarget } from './context.ts';
@@ -8,6 +8,8 @@ const pictureOf = (drawing: Drawing): ImageFill | undefined => (drawing.type ===
 const lookOf = (drawing: Drawing) => (drawing.type === 'shape' || drawing.type === 'picture' ? drawing : undefined);
 const isMore = ({ innerShadow, blur, reflection, overlay }: Effects): boolean => Boolean(innerShadow || blur || reflection || overlay);
 const isPlain = (fill: Fill | undefined): boolean => !fill || fill.type === 'solid' || fill.type === 'none' || fill.type === 'group';
+
+const isSeen = (line: Line | undefined): boolean => line?.fill !== undefined && line.fill.type !== 'none';
 
 const textsOf = (drawing: Drawing): readonly RichText[] =>
   (drawing.type === 'table' ? drawing.table.rows.flatMap(({ cells }) => cells.map(({ text }) => text)) : drawing.type === 'shape' && drawing.text ? [drawing.text] : []);
@@ -23,6 +25,7 @@ const OF_DRAWINGS: readonly (readonly [what: string, has: (drawing: Drawing) => 
   ['Tiles of pictures that are mirrored in turns are written all alike', (drawing) => (pictureOf(drawing)?.tile?.flip ?? 'none') !== 'none'],
   ['Text that stays upright in a turned shape is written turned with it', (drawing) => Boolean(drawing.type === 'shape' && drawing.body?.upright && drawing.frame?.rotation && drawing.text)],
   ['Letters that stand on top of each other are turned, as in other text that runs down', (drawing) => drawing.type === 'shape' && Boolean(drawing.text && drawing.body?.direction?.startsWith('stacked'))],
+  ['Lines across the cells of tables in drawings are left out', (drawing) => drawing.type === 'table' && drawing.table.rows.some(({ cells }) => cells.some(({ borders }) => isSeen(borders?.diagonalDown) || isSeen(borders?.diagonalUp)))],
   ['SmartArt is written as a group of shapes', ({ type }) => type === 'diagram'],
   ['Gradients, patterns, glows and reflections of letters are left out', (drawing) => textsOf(drawing).some(({ blocks }) => blocks.some((block) => isParagraph(block) &&
     block.content.some(({ props: { fill, effects } }) => !isPlain(fill) || (effects && (effects.glow || isMore(effects))))))],

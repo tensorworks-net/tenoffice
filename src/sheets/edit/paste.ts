@@ -26,6 +26,7 @@ import {
 } from './selection.ts';
 import { followPaste, freeTableName, tablesOf } from './table-cells.ts';
 import { seen } from './visible.ts';
+import { USUAL_COLUMN } from '../widths.ts';
 
 export interface Parts {
   readonly content?: 'formulas' | 'values';
@@ -95,7 +96,7 @@ export function paste(workbook: Workbook, selection: SheetSelection, clip: CellC
       ops: spread ? restyle(index, sheet, areas, () => cellFormat(workbook, clip, clip.rows[0]![0], clip.columns[0]![0])) : [],
       selection,
     }),
-    () => ({ ops: places.flatMap((place) => linesFor(index, clip, place, parts, whole)), selection }),
+    () => ({ ops: places.flatMap((place) => linesFor(index, sheet, clip, place, parts, whole)), selection }),
     (book) => {
       const cells = new Map<number, CellChange>();
       for (const place of places) {
@@ -274,8 +275,14 @@ function turned(formula: string, from: Place, to: Place): string {
 
 // ---- rows and columns ----
 
+// What a page needs, without saying so, only makes columns wider that nobody has given a width.
+function isNarrower({ grid, defaults }: Sheet, at: number, width: number): boolean {
+  const own = grid.column(at);
+  return !own?.custom && (own?.width ?? defaults?.columnWidth ?? USUAL_COLUMN) < width;
+}
+
 // Widths are pasted when asked for, and with whole columns, as heights are with whole rows.
-function linesFor(index: number, clip: CellClip, at: Place, parts: Parts, whole: 'rows' | 'columns' | undefined): Op[] {
+function linesFor(index: number, target: Sheet, clip: CellClip, at: Place, parts: Parts, whole: 'rows' | 'columns' | undefined): Op[] {
   const { grid } = clip.workbook.sheets[clip.sheet]!, widths = new LineEdits('columns'), heights = new LineEdits('rows');
   const isAll = whole !== undefined && parts.content === 'formulas' && parts.format === 'all';
   const sizes = parts.widths !== false;    // filling leaves them
@@ -284,7 +291,7 @@ function linesFor(index: number, clip: CellClip, at: Place, parts: Parts, whole:
     for (const [first, last] of clip.columns) {
       for (let column = first; column <= last; column++, to++) {
         const { width, custom, format } = grid.column(column) ?? {}, size = sizes && { width: width ?? null, custom: custom ?? null };
-        if (parts.widths === 'given' && width === undefined) continue;
+        if (parts.widths === 'given' && (width === undefined || (!custom && !isNarrower(target, to, width)))) continue;
         widths.add(to, 1, { ...size, ...(isAll && { format: format ?? null }) });
       }
     }

@@ -250,7 +250,7 @@ export function neededHeight(cell: CellView, width: number, looks: Looks, option
   const { look, value } = cell, { rotation } = look;
   const isPlain = !richOf(cell) && !cell.sounds, isLine = isPlain && !look.wrap && rotation === 0 && !keepsBreaks(cell, options);
   const { rules } = looks, { room: around } = look, single = rules.single(look.text.size, look.line.height, around);
-  if (value === undefined || value === '') return single;
+  if (value === undefined || value === '' || (cell.isLink && rotation === 0)) return single; // LibreOffice takes a link for one line, and cuts its others off
   if (isPlain && rotation === 0 && isWord(value) && rules.isMeasured(value)) {
     return Math.max(single, rules.several(blockOf(value, look, looks, look.wrap ? { width: Math.max(1, width - around.before - around.after) } : {}).height, around));
   }

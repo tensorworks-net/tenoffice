@@ -2,6 +2,7 @@
 import type { Format } from '../../core/document/document.ts';
 import { DocumentError } from '../../core/error.ts';
 import { decodeFile } from '../../core/package/encoding.ts';
+import { joined } from '../../core/text/joined.ts';
 import { isRichText, plainText } from '../../core/text/text.ts';
 import { createWorkbook, sheetName } from '../create.ts';
 import { GridBuilder } from '../grid.ts';
@@ -21,7 +22,7 @@ export function readDif(data: Uint8Array | string): Workbook {
   }
   let row = -1, column = 0;
   while (at + 1 < lines.length) {
-    const [, type, number = ''] = /^\s*(-?\d+)\s*,\s*(.*?)\s*$/.exec(lines[at]!) ?? [];
+    const [, type, number = ''] = /^(-?\d+)\s*,\s*(.*)$/.exec(lines[at]!.trim()) ?? [];
     let text = lines[at + 1]!;
     at += 2;
     if (type === undefined) {
@@ -79,7 +80,7 @@ export function writeDif(workbook: Workbook, index = workbook.activeSheet ?? 0):
       else lines.push('0,0', value.error === '#N/A' ? 'NA' : 'ERROR');
     }
   }
-  return [...lines, '-1,0', 'EOD', ''].join('\r\n');
+  return joined([...lines, '-1,0', 'EOD', ''], '\r\n');
 }
 
 export const dif: Format<Workbook> = {

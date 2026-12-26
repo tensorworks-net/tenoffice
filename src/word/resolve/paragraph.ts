@@ -8,6 +8,7 @@ import { NO_LIST, type CharacterProps, type ParagraphProps } from '../../core/te
 import type { ListLevel, WordDocument } from '../model.ts';
 import { mergeCharacter, mergeParagraph, NONE, toggleCharacter } from './merge.ts';
 import { shadingColor } from './color.ts';
+import { STRICT } from './strict.ts';
 import { isOlder, isOn, styleSheet, type StyleSheet } from './styles.ts';
 
 // Where a text stands, as far as that changes its looks: in a cell, or on something dark. `resolveTable` gives those of its
@@ -119,7 +120,7 @@ function levelOfStyle(sheet: StyleSheet, list: string, styles: WordDocument['sty
 
 // Unless a document asks to be treated by the book, some of what Normal says does not count against a table style: a size of
 // 11 or 12 points, and alignment to the left ([MS-DOCX] 2.3.1).
-const isStrict = ({ document }: StyleSheet): boolean => isOn(document.settings.compatibility['overrideTableStyleFontSizeAndJustification']);
+const isStrict = ({ document }: StyleSheet): boolean => isOn(document.settings.compatibility[STRICT]);
 // And a table style's own size of 10 points counts for nothing, as word-table-formats.docx CF4 shows: that is what Word has
 // where nobody says a size.
 const countsSize = (sheet: StyleSheet, { table, character }: Place): boolean => !table || character?.size !== 10 || isStrict(sheet);

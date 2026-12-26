@@ -1,6 +1,6 @@
 // Paragraph properties, w:pPr (§17.3.1.26).
 import { entryOf } from '../../core/entries.ts';
-import type { Alignment, CharacterProps, LineSpacing, ParagraphProps, TabStop } from '../../core/text/properties.ts';
+import type { Alignment, CharacterProps, LineSpacing, ParagraphProps, Spacing, TabStop } from '../../core/text/properties.ts';
 import { fromTwips } from '../../core/units.ts';
 import { child, elements, xml, type XmlElement } from '../../core/package/xml.ts';
 import { frameOf, type AnchorPosition, type FrameProps } from '../model.ts';
@@ -11,7 +11,7 @@ import {
 import type { ReadContext, WriteContext } from './context.ts';
 import { NONE } from './flow.ts';
 import { readSection, TEXT_DIRECTIONS, writeSection } from './section.ts';
-import { readSpaces, writeSpace } from './spacing.ts';
+import { readSpaces, type Side, writeSpace } from './spacing.ts';
 import { formatChange, integer, measure, readBorder, readShading, toMeasure, writeBorder, writeShading } from './values.ts';
 
 // Word means the side a paragraph starts from when it says "left", so in right-to-left paragraphs that is the right.
@@ -43,11 +43,12 @@ const list: Codec<ParagraphProps> = {
 const spacing: Codec<ParagraphProps> = {
   read({ attributes: a }, props) {     // the space before and after is read below, when the style is known
     const line = measure(a['w:line']), rule = a['w:lineRule'] ?? 'auto';
-    if (line) props.lineSpacing = readLine(line, rule);
+    if (line || (line === 0 && rule === 'atLeast')) props.lineSpacing = readLine(line, rule);
   },
-  write({ spaceBefore, spaceAfter, lineSpacing }, name, context) {
+  write({ spaceBefore, spaceAfter, lineSpacing, style }, name, { basedOn = style, spacesBelow, linePitch }) {
     if (spaceBefore === undefined && spaceAfter === undefined && !lineSpacing) return undefined;
-    return xml(name, { ...writeSpace('before', spaceBefore, context), ...writeSpace('after', spaceAfter, context), ...(lineSpacing && writeLine(lineSpacing)) });
+    const space = (side: Side, value: Spacing | undefined): Record<string, number> => writeSpace(side, value, spacesBelow(side, basedOn), linePitch);
+    return xml(name, { ...space('before', spaceBefore), ...space('after', spaceAfter), ...(lineSpacing && writeLine(lineSpacing)) });
   },
 };
 

@@ -19,8 +19,8 @@ const measured = (font: Font) => {
 const NARROW = [[/narrow|condensed/i, 0.82], [/^calibri/i, 0.91], [/^cambria/i, 1.06]] as const, LATIN = 0x250;
 
 export const writtenFonts: Fonts = {
-  width(text, font) {
-    const known = measured(font), whole = known.width(text);
+  width(text, font, options) {
+    const known = measured(font), whole = known.width(text, options?.features);
     if (whole !== undefined) return whole * font.size;
     const standard = standardFont(font), scale = NARROW.find(([name]) => name.test(font.family))?.[1] ?? 1;
     let sum = 0;

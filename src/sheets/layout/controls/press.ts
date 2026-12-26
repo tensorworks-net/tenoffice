@@ -108,7 +108,7 @@ export function controlChange(workbook: Workbook, index: number, item: SheetDraw
   const { drawings = [] } = workbook.sheets[index]!, controls: { item: number; control: string }[] = [], kind = settingsOf(item)['objectType'] ?? '';
   const set = (one: SheetDrawing, settings: Readonly<Record<string, string | undefined>>): void => {
     const root = parseXml(one.control!), { attributes } = root;
-    if (Object.entries(settings).every(([name, now]) => attributes[name] === now)) return;
+    if (Object.entries(settings).every(([name, now]) => entryOf(attributes, name) === now)) return;
     const all = Object.entries({ ...attributes, ...settings }).filter((entry): entry is [string, string] => entry[1] !== undefined);
     controls.push({ item: drawings.indexOf(one), control: serialize({ ...root, attributes: Object.fromEntries(all) }) });
   };

@@ -8,8 +8,9 @@ import type { Axis, Chart, ChartData, ChartLook, ChartTitle, DataLabel, DataLabe
 import type { Line, ShapeLook, TextField } from '../drawing/model.ts';
 import { OFFICE_THEME } from '../drawing/office-theme.ts';
 import { entryOf } from '../entries.ts';
+import { equal } from '../equal.ts';
 import { xml, type XmlElement } from '../package/xml.ts';
-import type { CharacterProps } from '../text/properties.ts';
+import type { CharacterProps, FontNames } from '../text/properties.ts';
 import { isParagraph, paragraph, type RichText } from '../text/text.ts';
 import { toAddresses } from './addresses.ts';
 import { writeCharacter } from './character.ts';
@@ -18,22 +19,24 @@ import { writeView } from './chart-view.ts';
 import { AUTOMATIC, CLASSES, ERRORS, MOST_CELLS, MOST_ROWS, PIES, POSITIONS, SHAPES, SYMBOLS, TIME_UNITS, TRENDS, UNITS } from './chart-words.ts';
 import type { OdfTarget } from './context.ts';
 import { writeDataStyle } from './data-styles.ts';
+import { writeText } from './inline.ts';
 import { writeGraphicStyle } from './look.ts';
 import { OdfOutput, StyleBook, type InnerDocument } from './output.ts';
 import { plainLook } from './resolve.ts';
 import { writeDrawing } from './shapes-write.ts';
-import { writeShapeText } from './text-write.ts';
 import { defined, round, toBoolean, toLength, toPercent } from './values.ts';
 
 type Attributes = Record<string, string | undefined>;
 interface Size { readonly width: number; readonly height: number }
+const BODY: FontNames = { latin: '+mn-lt', eastAsian: '+mn-ea', complex: '+mn-cs' }; // of the theme, which charts are written in unless they say otherwise
 
 // What a filter hides is not in the file: there is no word for it.
 export function writeChart(chart: Chart, size: Size, target: OdfTarget): InnerDocument {
   if (!target.inSheets && (chart.hiddenCategories?.length || chart.series.some(({ hidden }) => hidden))) target.out.warn('What the filter of a chart hides is left out, with its data');
   if (chart.plots.some(({ type, upDownBars }) => upDownBars && type !== 'stock')) target.out.warn('Bars between the lines of a chart are left out');
+  if (chart.plots.some(({ type, highLowLines: lines }) => lines && lines.line?.fill?.type !== 'none' && type !== 'stock')) target.out.warn('Lines from the highest to the lowest value of a chart are left out');
   if (chart.roundedCorners) target.out.warn('Charts have no round corners in this format');
-  if (chart.series.some(({ effects }) => effects)) target.out.warn('Shadows and glows in charts are left out');
+  if (chart.series.some(({ effects }) => Object.keys(effects ?? {}).length > 0)) target.out.warn('Shadows and glows in charts are left out');
   if (chart.title?.overlay) target.out.warn('Titles that lie over the plot area of a chart are written as others, which make room');
   return new ChartWriter(withoutHidden(chart), size, target).write();
 }
@@ -79,13 +82,14 @@ class ChartWriter {
     const shown = automaticLook || look ? defined<ShapeLook>({ fill: own.fill ?? base?.fill, line: line ?? (automaticLook && NO_LINE), effects: own.effects }) : {};
     const { graphic } = writeGraphicStyle(shown, this.#out), rotation = text?.look?.body?.rotation;
     if (rotation !== undefined && rotation !== -1000) properties['style:rotation-angle'] = String(round((360 - rotation) % 360, 2));
-    const font = text && { ...this.#chart.font, ...text.base, ...text.look?.font, color: text.look?.font?.color ?? this.#chart.font?.color ?? this.#auto.text };
+    const font = text && this.#font(text.look, text.base);
     const data = more.format === undefined || more.format === '' ? undefined : this.#book.add('N', (name) => writeDataStyle(more.format!, name));
     const given = Object.values(properties).some((value) => value !== undefined) || Boolean(more.children?.length);
     return this.#book.style('chart', [
       given && xml('style:chart-properties', properties, more.children ?? []), graphic, font && this.#character(font),
     ], { 'style:data-style-name': data });
   }
+  #font = (look: TextLook | undefined, base: CharacterProps): CharacterProps => ({ font: BODY, ...this.#chart.font, ...base, ...look?.font, color: look?.font?.color ?? this.#chart.font?.color ?? this.#auto.text });
   #character(props: CharacterProps): XmlElement | undefined {
     return writeCharacter(props, { font: (family) => this.#out.font(family), rgb: this.#out.rgb.bind(this.#out) });
   }
@@ -191,9 +195,9 @@ class ChartWriter {
     const own = title.text?.blocks.some((block) => isParagraph(block) && block.content.some(({ text: words, embed }) => words || embed)) ? title.text : undefined, words = own ? '' : title.source?.values.filter((value) => value !== null).join(' ') || automatic, text = own ?? { blocks: [paragraph([{ text: words, props: {} }])] };
     const placed = title.layout?.x !== undefined && title.layout.xEdge ? this.#place({ x: title.layout.x, y: title.layout.y ?? 0 }) : {};
     const properties: Attributes = { 'chart:auto-position': toBoolean(!placed['svg:x']) };
-    // There is one paragraph: LibreOffice reads others as if they went on in its line.
-    const [first, ...others] = writeShapeText(text, this.#inside, { styles: [] }).filter((element) => element.name === 'text:p');
-    return xml(name, { ...placed, 'chart:style-name': this.#style(properties, {}, title, { look: title, base }) }, first && { ...first, children: [first, ...others].flatMap(({ children }, i) => (i ? [xml('text:line-break'), ...children] : children)) });
+    // What all of its words are like is the look of the title, for LibreOffice knows no style of a paragraph here.
+    const pieces = piecesOf(text), [first] = pieces, isEven = pieces.every(({ props }) => equal(props, first?.props)), look = isEven ? { ...title, font: { ...title.font, ...first?.props } } : title;
+    return xml(name, { ...placed, 'chart:style-name': this.#style(properties, {}, title, { look, base }) }, xml('text:p', null, pieces.length <= 1 ? writeText(first?.text ?? '') : this.#spans(pieces, this.#font(look, base))));
   }
 
   #legend(legend: Legend, base: CharacterProps): XmlElement {
@@ -295,13 +299,13 @@ class ChartWriter {
     // The amounts may be in the cells of a sheet only
     const length = Math.max(series.values?.values.length ?? 0, ...[series.points, series.labels?.points].flatMap((points) => Object.keys(points ?? {}).map((i) => Number(i) + 1))), pie = PIES.has(plot.type), varied = plot.varyColors === true && (pie || this.#chart.series.filter((one) => one.plot === plot.id).length === 1);
     const elements = Array.from({ length: Math.min(length, MOST_ROWS) }, (_, i): XmlElement => {
-      const point: DataPoint | undefined = series.points?.[i], labels = series.labels?.points?.[i];
+      const point: DataPoint | undefined = series.points?.[i], labels = series.labels?.points?.[i] ?? (series.labels?.showRange ? {} : undefined), words = this.#words(series, i);
       if (!point && !varied && !labels) return xml('chart:data-point');
-      const look: ChartLook = varied ? (isLine ? this.#auto.line(i, length) : this.#auto.filled(i, length, plot.threeD)) : {}, shown = labels && this.#labels({ ...series.labels, ...labels }, pie), marker = point?.marker && this.#marker({ ...series.marker, ...point.marker }, plot, series, length);
+      const look: ChartLook = varied ? (isLine ? this.#auto.line(i, length) : this.#auto.filled(i, length, plot.threeD)) : {}, shown = labels && this.#labels({ ...series.labels, ...labels }, pie, words !== undefined), marker = point?.marker && this.#marker({ ...series.marker, ...point.marker }, plot, series, length);
       const { extra: __, ...own } = point ?? {}, { x, y, xEdge } = labels?.layout ?? {};
       const style = this.#style({ ...marker?.properties, 'chart:pie-offset': pie ? text(point?.explosion) : undefined, ...(labels?.hidden ? NO_LABEL : shown?.properties) }, varied ? look : undefined,
         defined<ChartLook>({ fill: isLine ? point?.marker?.fill ?? own.fill ?? (varied ? look.line?.fill : undefined) : own.fill ?? (varied ? series.fill : undefined), line: own.line ?? (varied ? series.line : undefined), effects: own.effects }), shown && { look: shown.text, base: { size: this.#chart.font?.size ?? 10 } }, { format: shown?.format, ...(shown && { children: shown.children }) });
-      return xml('chart:data-point', { 'chart:style-name': style, ...((x || y) && !xEdge && { 'loext:custom-label-pos-x': String(x ?? 0), 'loext:custom-label-pos-y': String(y ?? 0) }) }, labels?.text && !labels.hidden && xml('chart:data-label', null, this.#labelText(labels.text, series, i)));
+      return xml('chart:data-point', { 'chart:style-name': style, ...((x || y) && !xEdge && { 'loext:custom-label-pos-x': String(x ?? 0), 'loext:custom-label-pos-y': String(y ?? 0) }) }, words && xml('chart:data-label', null, this.#labelText(words, series, i, shown?.text)));
     });
     const points: { readonly key: string; readonly element: XmlElement; count: number }[] = [];
     for (const element of elements) {
@@ -312,18 +316,26 @@ class ChartWriter {
     return points.map(({ element, count }) => (count > 1 ? { ...element, attributes: { ...element.attributes, 'chart:repeated': String(count) } } : element));
   }
 
-  // LibreOffice wants each piece of it in a span, and new lines alone in one.
-  #labelText({ blocks }: RichText, series: Series, index: number): XmlElement {
-    const known: Readonly<Record<string, DataValue | undefined>> = { VALUE: series.values?.values[index], YVALUE: series.values?.values[index], XVALUE: series.categories?.values[index], CATEGORYNAME: series.categories?.values[index], SERIESNAME: series.name?.values[0] };
-    const spans = blocks.filter(isParagraph).flatMap(({ content }, i) => [
-      ...(i ? [xml('text:span', null, '\n')] : []),
-      ...content.flatMap((inline) => {
-        const { field = '', text = '' } = inline as Partial<TextField>, said = String((Object.hasOwn(known, field) ? entryOf(known, field) : undefined) ?? text), font = 'props' in inline ? this.#character(inline.props) : undefined;
-        const style = font && this.#book.style('text', [font]);
-        return said.split(/(\v)/).filter(Boolean).map((part) => (part === '\v' ? xml('text:span', null, '\n') : xml('text:span', { 'text:style-name': style }, part)));
-      }),
-    ]);
-    return xml('text:p', null, spans);
+  // What a label says that no word of the format stands for: its own text, or that of a cell.
+  #words({ labels, name, categories, values }: Series, index: number): RichText | undefined {
+    const { points, range, ...all } = labels ?? {}, own = points?.[index];
+    if ((own ?? all).hidden) return undefined;
+    if (own?.text?.blocks.some((block) => isParagraph(block) && block.content.length > 0)) return own.text;
+    const look = own && (['showRange', 'showSeries', 'showCategory', 'showValue'] as const).some((key) => own[key] !== undefined) ? own : { ...all, ...own }, linked = own?.source?.values.find((value) => value !== null);
+    const said = linked !== undefined ? [linked] : look.showRange ? [range?.values[index], look.showSeries && name?.values[0], look.showCategory && categories?.values[index], look.showValue && values?.values[index]] : [];
+    const text = said.filter((part) => part !== undefined && part !== null && part !== false).join(look.separator ?? ', ');
+    return text ? { blocks: [paragraph([{ text, props: {} }])] } : undefined;
+  }
+
+  #labelText(text: RichText, series: Series, index: number, look: TextLook | undefined): XmlElement {
+    const { values, categories, name, labels } = series, known: Readonly<Record<string, ChartData | undefined>> = { VALUE: values, YVALUE: values, XVALUE: categories, CATEGORYNAME: categories, CELLRANGE: labels?.range };
+    const pieces = piecesOf(text, (field) => (field === 'SERIESNAME' ? name?.values[0] : entryOf(known, field)?.values[index]));
+    return xml('text:p', null, this.#spans(pieces, this.#font(look, { size: this.#chart.font?.size ?? 10 })));
+  }
+
+  // LibreOffice wants each piece of it in a span whose style says all that its letters are like.
+  #spans(pieces: readonly Piece[], font: CharacterProps): XmlElement[] {
+    return pieces.map(({ text, props }) => text === '\n' ? xml('text:line-break') : xml('text:span', { 'text:style-name': this.#book.style('text', [this.#character({ ...font, ...props })]) }, text));
   }
 
   #marker(marker: Marker | undefined, plot: Plot, series: Series, count: number): { readonly properties: Attributes; readonly fill?: ChartLook['fill'] } {
@@ -335,10 +347,10 @@ class ChartWriter {
     return { properties: { 'chart:symbol-type': 'named-symbol', 'chart:symbol-name': SYMBOLS.write(symbol), 'chart:symbol-width': size, 'chart:symbol-height': size }, ...(fill && { fill }) };
   }
 
-  #labels(labels: DataLabel | undefined, pie: boolean): { readonly properties: Attributes; readonly children: readonly XmlElement[]; readonly text: TextLook; readonly format: string | undefined } | undefined {
+  #labels(labels: DataLabel | undefined, pie: boolean, hasWords = false): { readonly properties: Attributes; readonly children: readonly XmlElement[]; readonly text: TextLook; readonly format: string | undefined } | undefined {
     if (!labels || labels.hidden) return undefined;
     const { showValue, showPercent, showCategory, showSeries, showLegendKey, separator, position, format, formatLinked } = labels;
-    if (!showValue && !showPercent && !showCategory && !showSeries) return undefined;
+    if (!showValue && !showPercent && !showCategory && !showSeries && !hasWords) return undefined;
     const between = separator ?? (pie ? '\n' : ', ');
     return {
       properties: {
@@ -358,6 +370,25 @@ class ChartWriter {
   }
 }
 const text = (value: number | undefined): string | undefined => (value === undefined ? undefined : String(value));
+
+// The words of a title or a label, cut where the letters change. '\n' alone is a new line.
+interface Piece { readonly text: string; readonly props: CharacterProps }
+function piecesOf({ blocks }: RichText, valueOf: (field: string) => DataValue | undefined = () => undefined): Piece[] {
+  const pieces: Piece[] = [];
+  const add = (words: string, props: CharacterProps): void => {
+    const last = pieces.at(-1);
+    if (last && last.text !== '\n' && words !== '\n' && equal(last.props, props)) pieces[pieces.length - 1] = { text: last.text + words, props };
+    else if (words) pieces.push({ text: words, props });
+  };
+  for (const [i, { content }] of blocks.filter(isParagraph).entries()) {
+    if (i) add('\n', pieces.at(-1)?.props ?? content[0]?.props ?? {});
+    for (const { text: own, embed, props } of content) {
+      const field = embed?.type === 'field' ? (embed as TextField) : undefined, said = own ?? (field ? String(valueOf(field.field) ?? field.text) : '');
+      for (const part of said.split(/(\v)/)) add(part === '\v' ? '\n' : part, props);
+    }
+  }
+  return pieces;
+}
 
 // Categories in groups are in one cell: as a list of the names of the groups that begin with it and its own, and together.
 function inGroups(values: readonly DataValue[], levels: readonly (readonly DataValue[])[]): (row: number) => XmlElement {

@@ -4,22 +4,21 @@ import { entryOf } from '../entries.ts';
 import type { Font } from '../paint/scene.ts';
 import type { FontFile } from './font-file.ts';
 import { extra } from './extras.ts';
+import { baseLetter, DIGITS, WIDTH_CHARACTERS } from './office-characters.ts';
 import { OFFICE_DATA } from './office-data.ts';
+import { kerningOf } from './office-pairs.ts';
 
 // All in parts of the font's size, as in `FontMetrics`.
 export interface OfficeFont {
   // ascent, descent, line gap, underline position and thickness, strike position, x-height, capital height
   readonly heights: readonly number[];
   readonly eastAsian: boolean;
-  // undefined: not known, for fonts that have a replacement with the same widths, or for other scripts
-  width(text: string): number | undefined;
+  // undefined: not known, for fonts that have a replacement with the same widths, or for other scripts. Kerned but for '-kern'
+  width(text: string, features?: readonly string[]): number | undefined;
   readonly average: number | undefined;    // of the small letters
 }
 
-// The characters of which widths are kept. Letters with accents are as wide as those without.
-export const WIDTH_CHARACTERS = `${Array.from({ length: 95 }, (_, i) => String.fromCharCode(32 + i)).join('')}\u2013\u2014\u2018\u2019\u201c\u201d\u2022\u2026\u20ac\u00a3\u00a7\u00a9\u00ab\u00ae\u00b0\u00b7\u00bb\u00d7\u00df\u00e6\u00f8\u0131\u2122`;
-export const DIGITS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
-const ACCENTS = /[\u0300-\u036f]/g, PLAIN = /^[\x20-\x7e]*$/;
+const PLAIN = /^[\x20-\x7e]*$/;
 const SAMPLE = 'abcdefghijklmnopqrstuvwxyz';
 // What fills the whole square in the fonts of East Asia, however wide their letters are. In the one for Japanese menus
 // only the Chinese characters do.
@@ -47,7 +46,6 @@ export function writeWidths(font: Pick<FontFile, 'glyph' | 'advance'>, scale = 1
   const isOne = values.every((value) => value === values[0]);
   return (isOne ? values.slice(0, 1) : values).map((value) => DIGITS[value >> 6]! + DIGITS[value & 63]!).join('');
 }
-export const baseLetter = (text: string): string => text.normalize('NFD').replace(ACCENTS, '').normalize('NFC').replaceAll('\u00a0', ' ');
 export const isSquare = (char: string): boolean => SQUARE.test(char) || HANGUL.test(char);
 
 const known = new Map<string, OfficeFont | undefined>();
@@ -80,7 +78,7 @@ function read(name: string, style: number): OfficeFont | undefined {
   const [heights, widths = ''] = part.split('|'), codes = readWidths(widths, 1 / 2048);
   const values = (heights || styles[0]!.split('|')[0]!).split(' '), eastAsian = values[8] === 'E';
   const square = name === 'ms ui gothic' ? HAN : SQUARE;
-  const width = (text: string): number | undefined => {
+  const width = (text: string, features?: readonly string[]): number | undefined => {
     if (WITH_BOXES.has(name) && BOXES.test(text)) return text.length;
     if (!codes.size) return undefined;
     let sum = 0;
@@ -89,9 +87,9 @@ function read(name: string, style: number): OfficeFont | undefined {
       if (!one) return undefined;
       sum += one;
     }
-    return sum;
+    return text.length < 2 || features?.includes('-kern') ? sum : sum - (kerningOf({ family: name, bold: (style & 1) > 0, italic: style > 1 })?.(text) ?? 0);
   };
-  const sample = width(SAMPLE);
+  const sample = width(SAMPLE, ['-kern']);
   return { heights: values.slice(0, 8).map((value) => Number(value) / 10000), eastAsian, width, average: sample
     && sample / SAMPLE.length };
 }

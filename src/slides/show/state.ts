@@ -6,7 +6,7 @@ import type { ShowSettings, Presentation, Slide, Transition } from '../model.ts'
 import { stepsOf } from '../animate/scene.ts';
 import { transitionSeconds } from '../animate/transition.ts';
 import type { Moment, Progress, Sequence, Step } from '../animate/timeline.ts';
-import { soundsAfter, type Sound } from './media.ts';
+import { bookmarksIn, soundsAfter, type Reached, type Sound } from './media.ts';
 
 export interface ShowState {
   readonly slide?: string;                 // its id. Absent at the end, where the screen is black
@@ -27,7 +27,7 @@ export interface ShowPointer { readonly x: number; readonly y: number } // on th
 // Each began the next step: of the slide's own animations, or of those that a click on a shape plays.
 export interface ShowClick {
   readonly at: number;
-  readonly shape?: string;
+  readonly shape?: string;                 // its id, or a bookmark that its film got to (see animate/timeline.ts)
 }
 interface Left {
   readonly slide: string;
@@ -184,14 +184,17 @@ export function tick(presentation: Presentation, state: ShowState, now: number):
     result = next(presentation, result, isShort ? now : due);
     if (isShort) break;
   }
-  return result;
+  const reached = bookmarksIn(presentation, result, now).filter((mark) => mark.at <= now && !isPassed(result, mark));
+  return reached.length ? { ...result, clicks: [...result.clicks, ...reached.map(({ at, trigger }) => ({ at, shape: trigger }))] } : result;
 }
+// A film that is stopped and goes on gets to what is behind that for the first time.
+const isPassed = ({ clicks }: ShowState, { trigger, at }: Reached): boolean => clicks.some((click) => click.shape === trigger && Math.abs(click.at - at) < 1e-3);
 
 // How many seconds the screen stays as it is: 0 while anything moves, Infinity until somebody does something.
 export function restsFor(presentation: Presentation, state: ShowState, now: number): number {
   if (state.paused !== undefined || !currentSlide(presentation, state)) return Infinity;
   const isOver = isSettled(presentation, state, now) && !present(presentation, state, now).some(({ steps, step }) => steps.some(({ endless }, i) => endless && i <= step));
-  return isOver ? Math.max(0, dueAt(presentation, state) - now) : 0;
+  return isOver ? Math.max(0, Math.min(dueAt(presentation, state), ...bookmarksIn(presentation, state, now).flatMap((mark) => (isPassed(state, mark) ? [] : [mark.at]))) - now) : 0;
 }
 
 // Whether all has come to rest but what goes on without an end. Then there is time to prepare what comes next (`rehearse`).

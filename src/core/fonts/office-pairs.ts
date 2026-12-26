@@ -5,7 +5,7 @@ import { entryOf } from '../entries.ts';
 import type { Font } from '../paint/scene.ts';
 import { extra } from './extras.ts';
 import type { FontFile } from './font-file.ts';
-import { baseLetter, DIGITS, type OfficeFont, WIDTH_CHARACTERS } from './office-fonts.ts';
+import { baseLetter, DIGITS, WIDTH_CHARACTERS } from './office-characters.ts';
 import { OFFICE_PAIRS } from './office-pairs-data.ts';
 
 export const PAIRED = Array.from(WIDTH_CHARACTERS).filter((char) => /[\p{L}\p{N} .,;:'’‘“”"()/&!?–—-]/u.test(char)).join('');
@@ -62,13 +62,6 @@ export function kerningOf({ family, bold = false, italic = false }: Pick<Font, '
     known.set(key, data?.startsWith('=') ? kerningOf({ family: data.slice(1), bold, italic }) : data ? readKerning(data) : undefined);
   }
   return known.get(key);
-}
-
-// How wide a text is in a font of Office, if its letters are known, in parts of the size.
-export function officeWidth(office: OfficeFont, font: Pick<Font, 'family' | 'bold' | 'italic'>, text: string, features: readonly string[] = []): number | undefined {
-  if (features.includes('smcp')) return undefined;
-  const width = office.width(text);
-  return width === undefined || text.length < 2 || features.includes('-kern') ? width : width - (kerningOf(font)?.(text) ?? 0);
 }
 
 export function readKerning(data: string): Closer {

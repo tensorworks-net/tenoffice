@@ -2,6 +2,7 @@
 // Excel brought; tables become their cells.
 import type { DocumentProperties } from '../../core/document/document.ts';
 import { escapeAttribute, escapeText, serialize, writeXml, xml, type XmlElement } from '../../core/package/xml.ts';
+import { joined } from '../../core/text/joined.ts';
 import { isRichText } from '../../core/text/text.ts';
 import { toR1C1 } from '../formula/rewrite.ts';
 import { formatAt, internFormat } from '../format.ts';
@@ -116,7 +117,7 @@ function sheetOf(workbook: Workbook, sheet: Sheet, styles: StyleWriter, isActive
         'ss:DefaultRowHeight': defaults?.rowHeight,
       },
       columnsOf(sheet, styles),
-      { raw: rowsOf(workbook, sheet, styles).join('') },
+      { raw: joined(rowsOf(workbook, sheet, styles)) },
     ),
     writeOptions(sheet, isActive),
     writeBreaks(page),

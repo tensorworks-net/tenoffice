@@ -16,6 +16,7 @@ test('every kind of change comes back as it was', () => {
     { path: ['list'], at: 1, remove: 1, insert: ['x', { y: [null, true, false, -3, 0.1, 1e300, ''] }] },
     { path: ['list'], move: 0, count: 1, to: 2 },
   ]);
+  other.commit([{ path: ['text'], move: 1, count: 2, to: 0 }, { path: ['text'], move: 0, count: 1, to: 3 }]);
   other.commit([{ path: ['more', 'x'], set: undefined }, { path: ['more', '__proto__'], set: 1 }]);
   me.merge(other.changes());
   me.toggle([[me.client, 1, 1]], true);

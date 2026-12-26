@@ -329,7 +329,11 @@ Svelte can hold them in `$state.raw`, and `Editor.subscribe` follows the store c
   one step, and others see one change. Fingers and pens come the same way: `core/text/edit/input/touch.ts` tells a tap, a drag and two fingers apart, the
   commands say with `grabs` what a finger takes along, and all else scrolls. `input.marks` is what they are taken by, as a scene to paint on top. `input.drawings()` is the pointer itself:
   `draw(tool)` makes the next drag draw something, or with `pointByPoint` the next clicks; `edit(mode)` shows the points of a shape or the crop of a picture. The rarer tools and modes are in
-  `core/drawing/edit/pointer/modes`, to be loaded when they are wanted.
+  `core/drawing/edit/pointer/modes`, to be loaded when they are wanted: pens and an eraser are among them.
+- **Equations** are written where they stand: a selection says with `equation` where in one the caret is, and `Equations` of `core/math/edit/insert.ts` does what is typed there for all
+  three inputs. `input.run(input.newEquation)` begins one, and `input.run(input.onEquation(insertStructure(…)))` is for a button on the one that is written in.
+- **In order.** Pasting and the first equation take a moment, for something is read or loaded. `Commands.ready` says what somebody who writes at a place has to wait for, and until then
+  keys wait in the order in which they were pressed (`core/text/edit/input/order.ts`). The pointer does not: it is aimed at what can be seen.
 - **For those who do not see it** the canvas says nothing. `…/layout/access` makes of a page a tree of plain data (headings, lists, tables,
   descriptions, equations in words, and where each is on the page and in the document), and the `AccessLayer` of `core/access` keeps
   unseen elements of it above the canvas, touching only what has changed: for screen readers that wander about, fingers, the browser's

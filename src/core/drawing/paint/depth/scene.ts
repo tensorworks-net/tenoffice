@@ -2,13 +2,14 @@
 import type { Color } from '../../../color.ts';
 import { attribute, child, parseXml, type XmlElement } from '../../../package/xml.ts';
 import { readColor } from '../../ooxml/color.ts';
-import { angle, length } from '../../ooxml/values.ts';
+import { angle, fraction, length } from '../../ooxml/values.ts';
 
 export type Turn = readonly [latitude: number, longitude: number, revolution: number]; // degrees
 
 export interface Depth {
   readonly camera: string;                 // the name of a preset
   readonly turn?: Turn;                    // instead of the preset's
+  readonly zoom: number;
   readonly fieldOfView?: number;           // degrees
   readonly light: string;                  // the name of a preset
   readonly lightFrom: string;              // 't', 'tl'…
@@ -51,7 +52,7 @@ function read(text: string): Depth | undefined {
   const extrusionColor = color('a:extrusionClr'), contourColor = color('a:contourClr'), fieldOfView = angle(attribute(camera, 'fov'));
   const edge = bevel && { preset: attribute(bevel, 'prst') ?? 'circle', width: size(bevel, 'w', 6), height: size(bevel, 'h', 6) };
   return {
-    camera: attribute(camera, 'prst') ?? 'orthographicFront', ...(turn && { turn }), ...(fieldOfView !== undefined && { fieldOfView }),
+    camera: attribute(camera, 'prst') ?? 'orthographicFront', ...(turn && { turn }), zoom: Math.min(10, Math.max(0.01, fraction(attribute(camera, 'zoom')) ?? 1)), ...(fieldOfView !== undefined && { fieldOfView }),
     light: attribute(light, 'rig') ?? 'threePt', lightFrom: attribute(light, 'dir') ?? 't', ...(lightTurn && { lightTurn }),
     height: length(attribute(solid, 'z')) ?? 0, extrusion: size(solid, 'extrusionH'), ...(extrusionColor && { extrusionColor }), contour: size(solid, 'contourW'), ...(contourColor && { contourColor }),
     material: attribute(solid, 'prstMaterial') ?? 'warmMatte', ...(edge && edge.width > 0 && edge.height > 0 && { bevel: edge }),

@@ -1,10 +1,10 @@
 import { expect, test } from 'vitest';
-import type { Drawing, Shape, TableFrame } from '../../core/drawing/model.ts';
-import { writtenFonts } from '../../core/ole/art/index.ts';
-import type { ParagraphProps } from '../../core/text/properties.ts';
-import { isParagraph, paragraph, richText } from '../../core/text/text.ts';
-import { createPresentation } from '../create.ts';
-import type { Presentation } from '../model.ts';
+import type { Drawing, Shape, TableFrame } from '../core/drawing/model.ts';
+import { writtenFonts } from '../core/ole/art/index.ts';
+import type { ParagraphProps } from '../core/text/properties.ts';
+import { isParagraph, paragraph, richText } from '../core/text/text.ts';
+import { createPresentation } from './create.ts';
+import type { Presentation } from './model.ts';
 import { withOfficeLines } from './office-lines.ts';
 
 const frame = { x: 0, y: 0, width: 100, height: 100 };
@@ -24,6 +24,8 @@ test('lines as high as their font become a part of the 1.2 times the size that P
   expect(spacingOf(box('Calibri'))).toEqual({ multiple: 0.83 });
   expect(spacingOf(box('Arial'))).toEqual({ multiple: 0.93 });
   expect(spacingOf(box('Arial', { lineSpacing: { multiple: 2 } }))).toEqual({ multiple: 1.86 });
+  const japanese = (eastAsian: string): Shape => box('Arial', {}, { text: richText([paragraph([{ text: '構造', props: { font: { latin: 'Arial', eastAsian }, size: 20 } }])]) });
+  expect([spacingOf(japanese('Segoe UI')), spacingOf(japanese('MS Gothic'))]).toEqual([{ multiple: 1.21 }, { multiple: 0.83 }]); // the first has no such letters
 });
 
 test('lines of a given height, WordArt and presentations of Office stay as they are', () => {
@@ -41,4 +43,9 @@ test('cells, notes and the styles of masters have them too', () => {
   const { slides, masters } = withOfficeLines(presentation, writtenFonts), inside = { blocks: [{ props: { lineSpacing: { multiple: 0.83 } } }] };
   expect(slides[0]).toMatchObject({ shapes: [{ table: { rows: [{ cells: [{ text: inside }] }] } }], notes: { shapes: [{ text: inside }] } });
   expect(masters[id!]!.bodyStyle!.levels[0]!.paragraph!.lineSpacing).toEqual({ multiple: 0.83 });
+});
+
+test('a shape that came from another presentation brings its lines along', () => {
+  const office = presenting(box('Calibri', { lineHeight: 'fonts' }), undefined), plain: Presentation = { ...office, defaultText: { levels: [] } };
+  expect(withOfficeLines(plain, writtenFonts).slides[0]!.shapes).toMatchObject([{ text: { blocks: [{ props: { lineSpacing: { multiple: 0.83 } } }] } }]);
 });

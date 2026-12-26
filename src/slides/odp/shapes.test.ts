@@ -2,7 +2,7 @@
 import { describe, expect, test } from 'vitest';
 import type { Drawing, Fill, Shape, ShapeLook } from '../../core/drawing/model.ts';
 import { encodePng } from '../../core/image/png.ts';
-import { paragraph, plainText, richText, run } from '../../core/text/text.ts';
+import { paragraph, plainText, richText, run, type Paragraph } from '../../core/text/text.ts';
 import { createPresentation } from '../create.ts';
 import type { Presentation } from '../model.ts';
 import { odp } from './index.ts';
@@ -79,6 +79,12 @@ test('lines with dashes, ends and corners', async () => {
   const back = (await lookOf({ geometry: { preset: 'line' }, line: { ...line, dash: [4, 3] } })).line;
   expect(back).toMatchObject(line);
   expect(back!.dash).toEqual([4, 3]);
+});
+
+test('letters that cast a shadow', async () => {
+  const text = { blocks: [paragraph([{ text: 'a', props: { effects: { outerShadow: { color: { rgb: '000000' }, blur: 3, distance: 3, direction: 45 } } } }, { text: 'b', props: {} }])] };
+  const [back] = await again(shape({ text }));
+  expect(((back as Shape).text!.blocks[0] as Paragraph).content).toMatchObject([{ text: 'a', props: { shadow: true } }, { text: 'b', props: {} }]);
 });
 
 test('shadows, glow and soft edges', async () => {

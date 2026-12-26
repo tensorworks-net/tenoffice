@@ -21,21 +21,3 @@ export function minOf(values: Iterable<number>, ceiling = Infinity): number {
   for (const value of values) least = Math.min(least, value);
   return least;
 }
-
-// The places in a list of a longest part of it that rises.
-export function longestRise(list: readonly number[]): ReadonlySet<number> {
-  const ends: number[] = [], before: number[] = []; // the places where the best rise of each length ends
-  for (const [i, value] of list.entries()) {
-    let low = 0, high = ends.length;
-    while (low < high) {
-      const middle = (low + high) >> 1;
-      if (list[ends[middle]!]! < value) low = middle + 1;
-      else high = middle;
-    }
-    before[i] = low ? ends[low - 1]! : -1;
-    ends[low] = i;
-  }
-  const places = new Set<number>();
-  for (let i = ends.at(-1) ?? -1; i >= 0; i = before[i]!) places.add(i);
-  return places;
-}

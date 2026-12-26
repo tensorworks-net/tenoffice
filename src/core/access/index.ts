@@ -16,4 +16,4 @@ export { AccessLayer, type AccessLayerOptions } from './layer.ts';
 export { Announcer, announceThing, contextChange } from './announce.ts';
 export { nodesIn, positionOf, textIn, trailTo, type AccessLook, type AccessNode, type AccessRole, type Trail, type Turn } from './tree.ts';
 export { describeChart, describeDrawing } from './describe.ts';
-export { ENGLISH, type AccessWords, type ChartWords, type ContextWords, type Thing } from './words.ts';
+export { ENGLISH, type AccessWords, type ChartPartWords, type ChartWords, type ContextWords, type Thing } from './words.ts';

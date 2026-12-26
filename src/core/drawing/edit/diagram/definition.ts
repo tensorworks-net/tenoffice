@@ -87,13 +87,14 @@ export interface Definition {
   readonly id: string;
   readonly title: string;
   readonly category: string;
+  readonly urn?: string;                   // of the year that it came in. Default: that of the first
   readonly root: () => XmlElement;
 }
 
 const URN = 'urn:microsoft.com/office/officeart/2005/8/';
 
-export function writeDefinition({ id, title, category, root }: Definition): Uint8Array {
+export function writeDefinition({ id, title, category, urn = URN, root }: Definition): Uint8Array {
   count = 0;
-  return new TextEncoder().encode(writeXml(xml('dgm:layoutDef', { uniqueId: `${URN}layout/${id}` },
+  return new TextEncoder().encode(writeXml(xml('dgm:layoutDef', { uniqueId: `${urn}layout/${id}` },
     xml('dgm:title', { val: title }), xml('dgm:desc', { val: '' }), xml('dgm:catLst', null, xml('dgm:cat', { type: category, pri: 1000 })), root())));
 }

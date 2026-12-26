@@ -2,6 +2,7 @@
 import { parseRgb, resolveColor, type Rgba } from '../../core/color.ts';
 import { INDEXED_COLORS } from '../../core/color-names.ts';
 import { entryOf } from '../../core/entries.ts';
+import { joined } from '../../core/text/joined.ts';
 import { isRichText, plainText } from '../../core/text/text.ts';
 import { formatAt, NORMAL, resolveFormat } from '../format.ts';
 import { MAX_COLUMNS } from '../grid.ts';
@@ -69,11 +70,14 @@ export function writeSlk(workbook: Workbook, index = workbook.activeSheet ?? 0):
   const plain = look({}), rows = [...(sheet?.grid.rows() ?? [])], columns = [...(sheet?.grid.columns() ?? [])];
   let last = -1;
   for (const [row, column, cell] of sheet?.grid.cells() ?? []) {
-    const place = `${row === last ? '' : `;Y${row + 1}`};X${column + 1}`,
-      own = look(formatAt(workbook, sheet!, row, column)),
+    const place = (): string => {
+      const text = `${row === last ? '' : `;Y${row + 1}`};X${column + 1}`;
+      last = row; // only now that it is said: a row can begin with cells of which there is nothing to say
+      return text;
+    };
+    const own = look(formatAt(workbook, sheet!, row, column)),
       around = sheet!.grid.row(row)?.format ?? sheet!.grid.column(column)?.format;
-    last = row;
-    if (own !== (around ? look(resolveFormat(workbook, around)) : plain)) cells.push(`F${own}${place}`);
+    if (own !== (around ? look(resolveFormat(workbook, around)) : plain)) cells.push(`F${own}${place()}`);
     const { value, formula, array } = cell, text = isRichText(value) ? plainText(value) : value;
     const shown =
       text === undefined
@@ -83,7 +87,7 @@ export function writeSlk(workbook: Workbook, index = workbook.activeSheet ?? 0):
           : `;K${typeof text === 'object' ? text.error : typeof text === 'boolean' ? String(text).toUpperCase() : text}`;
     const source =
       formula === undefined ? '' : `;${array === undefined ? 'E' : 'M'}${encodeText(toR1C1(formula, { row, column }))}`;
-    if (shown || source) cells.push(`C${place}${shown}${source}`);
+    if (shown || source) cells.push(`C${place()}${shown}${source}`);
   }
   // The format has no way to say something of many rows or columns at once, but for widths
   const each = (at: number, count: number, record: (number: number) => string): string[] =>
@@ -112,7 +116,7 @@ export function writeSlk(workbook: Workbook, index = workbook.activeSheet ?? 0):
     names = workbook.names
       .filter((name) => !name.hidden && !name.name.startsWith('_xlnm.'))
       .map(({ name, formula }) => `NN;N${encodeText(name)};E${encodeText(toR1C1(formula, { row: 0, column: 0 }))}`);
-  return [
+  const lines = [
     'ID;PWXL;N;E',
     ...codes.map((code) => `P;P${encodeText(code)}`),
     ...fonts.map((font, i) => `P;${i ? 'E' : 'F'}${font}`),
@@ -124,5 +128,6 @@ export function writeSlk(workbook: Workbook, index = workbook.activeSheet ?? 0):
     ...names,
     ...cells,
     'E', '',
-  ].join('\r\n');
+  ];
+  return joined(lines, '\r\n');
 }

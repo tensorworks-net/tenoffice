@@ -20,7 +20,7 @@ const PATTERNS: Readonly<Record<string, number>> = { gray125: 0.125, gray0625: 0
 const DOUBLE = '0.51pt 0.74pt 0.51pt'; // the lines of a double border and the room between them
 
 export class FormatWriter {
-  readonly #workbook: Pick<Workbook, 'styles'>;
+  readonly #workbook: Pick<Workbook, 'styles' | 'calculation'>;
   readonly #out: OdfOutput;
   readonly #common = new StyleBook('C');   // data styles that common styles name
   readonly #cells = new Map<CellFormat, string>();
@@ -28,7 +28,7 @@ export class FormatWriter {
   readonly #normal: CellFont;
   readonly #rgb: (color: Color) => string;
 
-  constructor(workbook: Pick<Workbook, 'styles'>, out: OdfOutput) {
+  constructor(workbook: Pick<Workbook, 'styles' | 'calculation'>, out: OdfOutput) {
     this.#workbook = workbook;
     this.#out = out;
     this.#rgb = out.rgb.bind(out);
@@ -71,7 +71,8 @@ export class FormatWriter {
       }, this.#properties(format));
     });
     const first = xml('style:style', { 'style:name': DEFAULT, 'style:family': FAMILY, 'style:data-style-name': this.#code(normal.number, this.#common) }, this.#properties(normal));
-    return [xml('style:default-style', { 'style:family': FAMILY }, usual), ...this.#common.elements, first, ...named, ...[...this.#conditions.values()].map(({ element }) => element)];
+    const { decimals } = this.#workbook.calculation, cells = decimals !== undefined && xml('style:table-cell-properties', { 'style:decimal-places': decimals });
+    return [xml('style:default-style', { 'style:family': FAMILY }, cells, usual), ...this.#common.elements, first, ...named, ...[...this.#conditions.values()].map(({ element }) => element)];
   }
 
   #code(number: string | undefined, book: StyleBook): string | undefined {
@@ -129,6 +130,7 @@ export class FormatWriter {
     if (horizontal) {
       cell['style:text-align-source'] = horizontal === 'general' ? 'value-type' : 'fix';
       cell['style:repeat-content'] = horizontal === 'fill' ? 'true' : 'false';
+      if (horizontal === 'centerContinuous') this.#out.warn('Text in the middle of several cells is written in the middle of its own');
       if (horizontal !== 'general') paragraph['fo:text-align'] = horizontal === 'centerContinuous' ? 'center' : horizontal === 'distributed' ? 'justify' : HORIZONTAL.write(horizontal) ?? 'start';
       if (horizontal === 'distributed') paragraph['css3t:text-justify'] = 'distribute';
       else if (horizontal === 'justify') paragraph['css3t:text-justify'] = 'auto';

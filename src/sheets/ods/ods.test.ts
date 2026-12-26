@@ -189,6 +189,14 @@ test('a control that is not to be printed', async () => {
   expect(sheet!.drawings!.map(({ printed }) => printed)).toEqual([undefined, false]);
 });
 
+test('how many decimals numbers have where nothing else is said', async () => {
+  const styles = '<style:default-style style:family="table-cell"><style:table-cell-properties style:decimal-places="2"/></style:default-style>';
+  const workbook = await read({ styles, table: '<table:table-row><table:table-cell office:value-type="float" office:value="1.2345"/></table:table-row>' });
+  expect(workbook.calculation.decimals).toBe(2);
+  expect((await again(workbook)).calculation).toEqual(workbook.calculation);
+  expect((await again({ ...workbook, calculation: { mode: 'manual' } })).calculation).toEqual({ mode: 'manual' }); // it counts when it is told to
+});
+
 test('open comments are printed where they are', async () => {
   const cell = (display: string): string => `<table:table-row><table:table-cell><office:annotation ${display}><text:p>a</text:p></office:annotation></table:table-cell></table:table-row>`;
   expect((await read({ table: cell('office:display="true"') })).sheets[0]!.page?.comments).toBe('asDisplayed');
@@ -345,6 +353,31 @@ test('what the format has no way to say is told', async () => {
   told.length = 0;
   await ods.write!(withGrid((grid) => grid.cell(0, 0, { value: 'a' }), { protection: { allowed: ['insertRows'] } }), { onWarning: ({ message }) => { told.push(message); } });
   expect(told).toEqual([]);
+});
+
+test('charts in cells, with what they mark', async () => {
+  const sparklines = [{ type: 'line' as const, lines: [{ source: 'One!B1:D1', cell: 'A1' }], show: ['markers', 'high', 'axis'] as const, empty: 'gap' as const }];
+  expect((await again(withGrid((grid) => grid.cell(0, 1, { value: 1 }), { sparklines }))).sheets[0]!.sparklines).toMatchObject(sparklines);
+});
+
+test('drawings that are not sized with the cells, or do not move with them', async () => {
+  const anchor = { from: { cell: 'B2', dx: 0, dy: 0 }, to: { cell: 'C4', dx: 0, dy: 0 } }, shape = (id: string): Drawing => ({ type: 'shape', id, geometry: { preset: 'rect' } });
+  const drawings = [{ anchor, drawing: shape('1') }, { anchor, drawing: shape('2'), move: 'oneCell' as const }, { anchor, drawing: shape('3'), move: 'absolute' as const }];
+  const back = (await again(withGrid((grid) => grid.cell(0, 0, { value: 1 }), { drawings }))).sheets[0]!.drawings!.map((one) => Object.keys(one.anchor));
+  expect(back).toEqual([['from', 'to'], ['from', 'width', 'height'], ['x', 'y', 'width', 'height']]);
+});
+
+test('a picture that is the value of a cell lies over it', async () => {
+  const media = { m: { type: 'image/png', data: new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]) } };
+  const { sheets: [sheet] } = await again(withGrid((grid) => grid.cell(1, 1, { value: { error: '#VALUE!' }, picture: { media: 'm', text: 'A cat', size: { width: 20, height: 10 } } }), {}, { media }));
+  expect(sheet!.grid.cell(1, 1)?.value).toBeUndefined();
+  expect(sheet!.drawings).toMatchObject([{ anchor: { from: { cell: 'B2', dy: 5 }, width: 20, height: 10 }, drawing: { type: 'picture', description: 'A cat' } }]);
+});
+
+test('text in the middle of several cells is told, for it has only its own', async () => {
+  const told: string[] = [];
+  await ods.write!(withGrid((grid) => grid.cell(0, 0, { value: 'a', format: { align: { horizontal: 'centerContinuous' } } })), { onWarning: ({ message }) => { told.push(message); } });
+  expect(told).toEqual(['Text in the middle of several cells is written in the middle of its own']);
 });
 
 test('that a comment has colors of its own is said, for they are not kept', async () => {

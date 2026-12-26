@@ -17,7 +17,8 @@ export type ReadHtmlOptions = ReadOptions;
 const SERIF = 'Times New Roman';
 const DEFAULTS: CharacterProps = { font: { latin: SERIF, other: SERIF, eastAsian: SERIF, complex: SERIF }, size: 12, sizeComplex: 12 };
 
-export const read = (source: string | Uint8Array, _options: ReadHtmlOptions = {}): WordDocument => readPage(openPage(source, ['supportFields']));
+export const CONDITIONS = ['supportFields'];
+export const read = (source: string | Uint8Array, _options: ReadHtmlOptions = {}): WordDocument => readPage(openPage(source, CONDITIONS));
 
 export function readPage(page: HtmlPage): WordDocument {
   const { root } = page, walker = new PageWalker(page, isFromWord(root)), { styles, named, sections } = walker;

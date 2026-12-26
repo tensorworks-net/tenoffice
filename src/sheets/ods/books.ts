@@ -9,7 +9,7 @@ import { fromOpenFormula } from '../formula/openformula.ts';
 
 // The table's name: 'file:///x.ods'#Sheet1
 export const EXTERNAL = /^'((?:[^']|'')*)'#\$?(.*)$/s;
-const IN_FORMULA = /"[^"]*"|(?<!')'((?:[^'[]|'')*)\[((?:[^'\]]|'')+)\]((?:[^']|'')*)'!|(?<![\w\]])\[([^\]'"]{1,1000})\]([^\]'"!,;()\s]*)!/g;
+const IN_FORMULA = /"[^"]*"|(?<!')'((?:[^'[]|'')*)\[((?:[^'\]]|'')+)\]((?:[^']|'')*)'!|(?<![\w\]])\[([^[\]'"]{1,1000})\]([^\]'"!,;()\s]*)!/g;
 
 export class Books {
   readonly #found = new Map<string, { readonly number: number; readonly sheets: { readonly name: string; readonly cells: Record<string, Scalar> }[] }>();

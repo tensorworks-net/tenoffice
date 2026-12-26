@@ -16,7 +16,7 @@ test('of paragraphs', () => {
     ...flags('keepNext keepLines pageBreakBefore widowControl suppressLineNumbers suppressAutoHyphens kinsoku wordWrap overflowPunct topLinePunct autoSpaceDE autoSpaceDN bidi adjustRightInd '
       + 'snapToGrid contextualSpacing mirrorIndents suppressOverlap outlineLvl'),
     ...['leftChars', 'left', 'rightChars', 'right', 'firstLineChars', 'firstLine'].map((name) => `<w:ind w:${name}${OFF}`),
-    '<w:ind w:left="360" w:firstLineChars="0" w:firstLine="0"/>', '<w:spacing w:before="0" w:after="0"/>', '<w:numPr><w:numId w:val="0"/></w:numPr>',
+    '<w:ind w:left="360" w:firstLineChars="0" w:firstLine="0"/>', '<w:spacing w:before="0" w:after="0"/>', '<w:spacing w:line="0" w:lineRule="atLeast"/>', '<w:numPr><w:numId w:val="0"/></w:numPr>',
     '<w:pBdr><w:top w:val="none"/></w:pBdr>', '<w:shd w:val="clear" w:color="auto" w:fill="auto"/>', '<w:tabs><w:tab w:val="clear" w:pos="0"/></w:tabs>',
   ], inParagraph)).toBe('');
 });

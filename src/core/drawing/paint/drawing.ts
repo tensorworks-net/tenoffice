@@ -30,8 +30,8 @@ export const shapesIn = (diagram: DiagramFrame, environment: DrawingEnvironment)
 
 // The same as a group, for whoever looks for what is in it.
 export function asGroup(diagram: DiagramFrame, environment: DrawingEnvironment): Group {
-  const { id, frame = NO_FRAME } = diagram, { x, y, width, height } = frame;
-  return { type: 'group', id, frame: { x, y, width, height }, inner: { x: 0, y: 0, width, height }, children: shapesIn(diagram, withOwnText(environment)) };
+  const { id, frame = NO_FRAME } = diagram, { x, y, width, height } = frame, inner = { x: 0, y: 0, width, height }, stage = environment.stageOf?.(diagram, inner);
+  return { type: 'group', id, frame: { x, y, width, height }, inner, children: shapesIn(diagram, withOwnText(environment)), ...(stage && { scene3d: stage.scene3d }) };
 }
 
 // `frame` is given where it is not the drawing's own: in text, on a sheet, in a group.
@@ -58,14 +58,15 @@ const BESIDE = new Set<string | undefined>(['date', 'footer', 'header', 'slideNu
 
 function contentOf(drawing: Drawing, environment: DrawingEnvironment, frame: Frame): Scene {
   const { width, height } = frame;
-  const at = (items: Scene): Scene => (items.length ? [{ type: 'group', items, transform: frameMatrix(frame) }] : []);
+  const onStage = (items: Scene): Scene => (environment.stage && items.length ? environment.space?.(undefined, frame, environment.stage)?.place(items, [], undefined, environment) ?? items : items);
+  const at = (items: Scene): Scene => (items.length ? onStage([{ type: 'group', items, transform: frameMatrix(frame) }]) : []);
   const pictured = (image: ImageFill | undefined, look: ShapeLook = {}): Scene => (image ? paintLook(look, frame, environment, image) : []);
   switch (drawing.type) {
     case 'shape': return paintShape(drawing, frame, environment);
     case 'picture': return [...(isDark(drawing) ? at([{ type: 'path', path: rectPath({ x: 0, y: 0, width, height }), fill: solid([67, 67, 67, 1]) }]) : []), ...pictured(drawing.image, drawing)];
     case 'group': return paintGroup(drawing, frame, environment);
     case 'chart': return at(environment.chart?.(drawing.chart, width, height, environment) ?? []);
-    case 'table': return environment.tables?.paintTable(drawing, environment, frame) ?? [];
+    case 'table': return onStage(environment.tables?.paintTable(drawing, environment, frame) ?? []);
     case 'object': return drawing.instead ? paintShape(drawing.instead, frame, environment) : pictured(drawing.image, drawing.look);
     case 'ink': {
       const item = drawing.image && imageItem(drawing.image, { x: 0, y: 0, width, height }, environment);
@@ -73,7 +74,8 @@ function contentOf(drawing: Drawing, environment: DrawingEnvironment, frame: Fra
     }
     case 'diagram': {
       const behind = drawing.background ? paintLook(drawing.background, frame, environment) : [];
-      const inside = withOwnText(environment), shapes = paintDrawings(shapesIn(drawing, inside), inside);
+      const own = withOwnText(environment), stage = environment.stageOf?.(drawing, { x: 0, y: 0, width, height }), inside = stage ? { ...own, stage } : own;
+      const shapes = paintDrawings(shapesIn(drawing, inside), inside);
       return [...behind, ...(shapes.length ? [{ type: 'group', items: shapes, transform: translation(frame.x, frame.y) } as const] : [])];
     }
   }
@@ -99,11 +101,17 @@ const USUAL_TEXT = asListStyle({ font: { latin: '+mn-lt', eastAsian: '+mn-ea', c
 
 // Children are painted where they would be without the group: a mirrored group must not mirror their text.
 function paintGroup(group: Group, frame: Frame, environment: DrawingEnvironment): Scene {
-  const { effects, inner, children } = group, own = inGroup(group, frame, environment);
+  const { effects, inner, children } = group, own = inGroup(group, frame, onStageOf(group, frame, environment));
   const items = children.flatMap((child) => (child.frame ? paintChild(child, own, frameInParent(child.frame, { frame, inner })) : []));
   const outer = effects && items.length ? [...innerEffects(effects, frame, environment), ...outerEffects(effects, frame, environment)] : [];
   const seen: Scene = outer.length ? [{ type: 'group', items, effects: outer }] : items;
   return group.background ? [...paintLook(group.background, frame, environment), ...seen] : seen;
+}
+
+// The outermost group that has a camera is what all in it is seen with.
+export function onStageOf(group: Group, frame: Frame, environment: DrawingEnvironment): DrawingEnvironment {
+  const stage = group.scene3d && !environment.stage ? environment.stageOf?.(group, frame) : undefined;
+  return stage ? { ...environment, stage } : environment;
 }
 
 // What the children of a group are painted with, the same for all without a fill to share.
@@ -151,7 +159,7 @@ const BACKGROUND: Fill = { type: 'group' };  // found in `environment.background
 function paintLook(look: ShapeLook, frame: Frame, environment: DrawingEnvironment, image?: ImageFill, text?: () => Scene): Scene {
   const box: Rect = { x: 0, y: 0, width: frame.width, height: frame.height }, matrix = frameMatrix(frame);
   const geometry = resolveGeometry(look.geometry, frame.width, frame.height, environment.presets), resolved = resolveLook(look, environment);
-  const { effects, line, scene3d } = resolved, space = environment.space?.(scene3d, frame);
+  const { effects, line, scene3d } = resolved, space = environment.space?.(scene3d, frame, environment.stage);
   const around = image && !space?.isSolid ? beyondPicture(geometry, line) : geometry, reach = around === geometry ? box : inflate(box, half(line)), written = space?.isTurnedAway && space.depth.extrusion ? [] : text?.() ?? [];
   const edges = around.paths.filter((path) => path.fill !== 'none').map(({ path }) => path);
   let items = present([...fillItems(look, geometry, resolved, frame, box, environment), ...(image ? [pictureItem(image, look, geometry, box, environment)] : [])]);

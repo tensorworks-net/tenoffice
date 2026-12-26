@@ -44,7 +44,7 @@ test('a selection has a frame that is open where it goes on, and a handle where 
 });
 
 test('frozen panes do not scroll', () => {
-  const { text } = show({ cells: { A1: 'title', A30: 'low' }, view: { frozenRows: 1 } }, { row: 29, column: 0 });
+  const { text } = show({ cells: { A1: 'title', A90: 'low' }, view: { frozenRows: 1 } }, { row: 89, column: 0 });
   expect(text('title')![1]).toBeLessThan(text('low')![1]);
-  expect([text('1') !== undefined, text('30') !== undefined, text('5')]).toEqual([true, true, undefined]);
+  expect([text('1') !== undefined, text('90') !== undefined, text('50')]).toEqual([true, true, undefined]);
 });

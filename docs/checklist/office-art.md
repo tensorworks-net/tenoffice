@@ -50,7 +50,7 @@ no code with the reader and that Office's own files keep to (`test/strict/art.ts
   LibreOffice draws it white `[w]`
 - [x] A fade of more than two colors has the two beside the list that come closest to all of it: LibreOffice reads no list, not even in PowerPoint's own files `[w]`
 - [x] Patterns: bitmaps of 8 × 8 are recognized as the presets they come from, in both colors
-- [x] Textures and pictures as fills, with their scale and origin in the middle `[r]`; written without scale and offset
+- [x] Textures and pictures as fills, with their scale; the origin in the middle `[r]`. An offset is only in the DrawingML
 - [x] Fill of the group for its children
 - [x] Shapes filled with what is behind the slide (`fillType` 9), as `backgroundFill`; their own color stays for tables and for documents without such a background
 - [-] Gradients in steps or softened (`fillShadeType`): LibreOffice and we draw them as others

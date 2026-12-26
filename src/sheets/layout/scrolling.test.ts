@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { windowOf } from './panes.ts';
-import { extentOf, scrollAt, scrolledTo } from './scrolling.ts';
+import { extentOf, scrollAt, scrolledTo, ScrollTrack } from './scrolling.ts';
 import { COLUMN, environment, type SheetInput, workbookOf } from './testing.ts';
 
 const ROW = 12.75;
@@ -35,4 +35,24 @@ test('zoomed, the window goes over the sheet more slowly, and the element is lar
   expect(scrolledTo(geometry, sheet, scroll, 2)).toEqual({ x: 0, y: ROW * 100 });
   const plain = extentOf(sheet, window), zoomed = extentOf(sheet, { ...window, zoom: 2 });
   expect(zoomed.height - window.cells.y).toBeCloseTo(2 * (plain.height - window.cells.y));
+});
+
+test('an element that cannot be as long as its sheet stands for all of it, and small steps are as large as ever', () => {
+  const track = new ScrollTrack(), whole = 32_000_000, length = track.length(whole), seen = 600;
+  expect(length).toBeLessThan(13_000_000); // 17 million pixels
+  expect(track.at(300)).toBe(300);
+  expect(track.at(length - seen)).toBe(whole - seen);
+  expect(track.at(length / 2)).toBeCloseTo(whole / 2);
+  expect([track.at(length / 2 + 100), track.at(length / 2 + 90)]).toEqual([whole / 2 + 100, whole / 2 + 90]);
+  const settled = track.settled();
+  expect(settled - length / 2).toBeGreaterThan(10);
+  expect(settled - length / 2).toBeLessThan(30);
+  expect(track.at(Math.round(settled))).toBe(whole / 2 + 90); // screens have no fractions of pixels
+  expect(track.at(track.to(20_000_000))).toBe(20_000_000);
+  expect(track.at(0)).toBe(0);
+});
+
+test('one that can be goes along with it', () => {
+  const track = new ScrollTrack();
+  expect([track.length(9000), track.at(6000.25), track.settled(), track.to(20)]).toEqual([9000, 6000.25, 6000.25, 20]);
 });

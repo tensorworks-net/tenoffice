@@ -62,10 +62,10 @@ export function outlineOfWord(document: WordDocument): string {
 export function outlineOfSheet(workbook: Workbook): string {
   const sheet = workbook.sheets[0]!, { grid, merges = [], links = [], drawings = [] } = sheet, lines: string[] = [];
   for (const [row, column, { value }] of grid.cells()) {
-    const name = cellName(row, column), format = formatAt(workbook, sheet, row, column), { bold, italic } = format.font ?? {};
-    const text = isRichText(value) ? value.blocks.filter(isParagraph).map(({ content }) => lineOf(content, (props) => props)).join('\\\n') : lineOf([{ text: formatValue(value, format.number).text.replaceAll('\n', '\v'), props: { ...(bold && { bold }), ...(italic && { italic }) } }], (props) => props), link = links.find(({ range }) => { const area = parseRange(range); return area?.top === row && area.left === column; })?.link;
+    const name = cellName(row, column), format = formatAt(workbook, sheet, row, column), font = (format.font ?? {}) as CharacterProps;
+    const text = isRichText(value) ? value.blocks.filter(isParagraph).map(({ content }) => lineOf(content, (props) => ({ ...font, ...props }))).join('\\\n') : lineOf([{ text: formatValue(value, format.number).text.replaceAll('\n', '\v'), props: font }], (props) => props), link = links.find(({ range }) => { const area = parseRange(range); return area?.top === row && area.left === column; })?.link;
     const merge = merges.map((range) => parseRange(range)!).find(({ top, left }) => top === row && left === column);
-    if (text || merge) lines.push(`${name}: ${link ? `[${text}](${link.url ?? `#${link.anchor}`})` : text}${merge ? spanOf(merge.right - merge.left + 1, merge.bottom - merge.top + 1) : ''}`);
+    if (text || merge) lines.push(`${name}: ${'  '.repeat(format.align?.indent ?? 0)}${link ? `[${text}](${link.url ?? `#${link.anchor}`})` : text}${merge ? spanOf(merge.right - merge.left + 1, merge.bottom - merge.top + 1) : ''}`);
   }
   return [...lines, ...drawings.map(({ drawing }) => pictureOf(drawing))].join('\n');
 }
@@ -78,13 +78,13 @@ export function outlineOfSlide({ slides: [slide] }: Presentation): string {
 
 // Numbers go on where the paragraphs of a level follow each other, with nothing but deeper ones between them.
 function textOnSlide({ blocks }: RichText): string {
-  const counts: number[] = [];
+  const counts: { readonly kind: string; value: number }[] = [];
   return blocks.filter(isParagraph).map(({ content, props: { bullet, level = 0 } }) => {
-    counts.length = Math.min(counts.length, level + 1);
-    if (bullet?.type !== 'number') counts.length = Math.min(counts.length, level);
-    else counts[level] = counts[level] === undefined ? bullet.start ?? 1 : counts[level] + 1;
-    const sign = bullet?.type === 'number' ? bulletNumber(bullet.scheme!, counts[level]!) : bullet?.type === 'character' ? bullet.text : undefined;
-    return `${sign ? `${'  '.repeat(level)}${sign} ` : ''}${lineOf(content, (props) => props)}`;
+    const kind = `${bullet?.scheme} ${bullet?.start}`, before = counts[level];
+    counts.length = Math.min(counts.length, level);
+    if (bullet?.type === 'number') counts[level] = { kind, value: before?.kind === kind ? before.value + 1 : bullet.start ?? 1 };
+    const sign = bullet?.type === 'number' ? bulletNumber(bullet.scheme!, counts[level]!.value) : bullet?.type === 'character' ? bullet.text : undefined;
+    return `${'  '.repeat(level)}${sign ? `${sign} ` : ''}${lineOf(content, (props) => props)}`;
   }).join('\n');
 }
 

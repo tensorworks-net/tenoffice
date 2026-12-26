@@ -4,19 +4,21 @@
 import type { Edit, Op } from '../src/core/document/op.ts';
 import type { Editor } from '../src/core/edit/editor.ts';
 
+export type Findings = Readonly<Record<string, readonly string[]>>;
+
 // What people do in an application. How often is said by the first number.
 export interface Trade<D> {
   readonly original: () => D;
   readonly edit: (document: D, options: { readonly epoch: number; readonly client: number }) => Editor<D>;
   readonly habits: Readonly<Record<string, readonly [often: number, act: (person: Person<D>) => void]>>;
-  // What is not as anybody has made it, by what is wrong with it. `all` are the people, who know what they did.
-  readonly odd: (document: D, all: readonly Person<D>[]) => Readonly<Record<string, readonly string[]>>;
+  readonly things: (document: D) => Iterable<string>; // by the names that `thing` gave them, with something more
+  // What is not as anybody has made it, by what is wrong with it.
+  readonly odd: (document: D) => Findings;
 }
 
 export class Person<D> {
   readonly name: string;
   readonly editor: Editor<D>;
-  readonly notes = new Map<string, string>(); // what is worth knowing afterwards
   edits = 0;
   #seed: number;
   #things = 0;
@@ -36,7 +38,7 @@ export class Person<D> {
 
   pick<T>(all: readonly T[]): T | undefined { return all[this.roll(all.length)]; }
 
-  // The name of the next thing that they make, as nobody else has any.
+  // The name of the next thing that they make, which nobody else has.
   thing(): string { return `${this.name}${++this.#things}`; }
 
   do({ ops }: Pick<Edit<unknown>, 'ops'>): void {
@@ -44,14 +46,20 @@ export class Person<D> {
     this.editor.apply(ops as Op[]);
     this.edits++;
   }
+
+  undo(): void {
+    if (!this.editor.canUndo) return;
+    this.editor.undo();
+    this.edits++;
+  }
 }
 
 export interface Meeting<D> {
-  readonly document: D;                    // that everybody has afterwards
+  readonly original: D;
   readonly alone: D;                       // what the one on the plane had, and the others
   readonly together: D;
-  readonly people: readonly Person<D>[];
-  readonly ann: Person<D>;
+  readonly document: D;                    // that everybody has afterwards
+  readonly ann: Editor<D>;
   readonly room: Editor<D>;
 }
 export interface Days { readonly alone: number; readonly together: number; readonly others?: number; readonly seed?: number }
@@ -84,11 +92,30 @@ export function apart<D>({ original, edit, habits }: Trade<D>, { alone, together
 }
 
 export function meet<D>(trade: Trade<D>, days: Days): Meeting<D> {
-  const { ann, team, room } = apart(trade, days), alone = ann.document, together = room.document;
-  const theirs = room.changes(ann.editor.version);
-  room.merge(ann.editor.changes(room.version));
-  ann.editor.merge(theirs);
-  return { document: room.document, alone, together, people: [ann, ...team], ann, room };
+  const { ann: { editor: ann }, room } = apart(trade, days), alone = ann.document, together = room.document;
+  const theirs = room.changes(ann.version);
+  room.merge(ann.changes(room.version));
+  ann.merge(theirs);
+  ann.reunite({});
+  room.merge(ann.changes(room.version));
+  return { original: trade.original(), alone, together, document: room.document, ann, room };
+}
+
+// What nobody would call right in what has come of it. What everyone who knew something has left there is there, once, and nothing is that
+// somebody has taken away. Not what was like that before they met.
+export function findings<D>({ things, odd }: Trade<D>, { original, alone, together, document }: Meeting<D>): Findings {
+  const all = [...things(document)], now = new Set(all), [first, one, other] = [original, alone, together].map((side) => new Set(things(side))) as [Set<string>, Set<string>, Set<string>];
+  const before = new Set([alone, together].flatMap((side) => Object.entries(odd(side)).flatMap(([what, found]) => found.map((one) => `${what} ${one}`))));
+  // Something may be in something else, such as a shape on a slide: `s4/bob12`. It goes with that.
+  const isDeleted = (thing: string): boolean => first.has(thing) && !(one.has(thing) && other.has(thing)), around = (thing: string): string => thing.split('/')[0]!;
+  const gone = [...new Set([...one, ...other])].filter((thing) => !now.has(thing) && !isDeleted(thing));
+  return {
+    'there twice': twice(all),
+    'gone, and nobody has deleted it': gone.filter((thing) => around(thing) === thing || now.has(around(thing))),
+    'gone with what it was in, which the others have deleted': gone.filter((thing) => around(thing) !== thing && !now.has(around(thing))),
+    'there, and somebody has deleted it': [...now].filter(isDeleted),
+    ...Object.fromEntries(Object.entries(odd(document)).map(([what, found]) => [what, found.filter((one) => !before.has(`${what} ${one}`))])),
+  };
 }
 
 // ---- words that can be told apart ----

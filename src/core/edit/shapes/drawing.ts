@@ -142,8 +142,8 @@ export function drawingsOf(texts: Texts, charts: (drawings: Shape<Drawing>) => S
         media: TEXT, url: TEXT, start: NUMBER, end: NUMBER, fadeIn: NUMBER, fadeOut: NUMBER, bookmarks: listOf(objectOf<{ name: string; at: number }>({ name: TEXT, at: NUMBER }, {})), extra: XML,
       }),
     }),
-    group: objectOf<Of<'group'>>({ ...id, inner: FRAME, children: list }, { ...BASE, fill: FILL, effects: EFFECTS, background: backdrop }),
-    chart: objectOf<Of<'chart'>>({ ...id, chart }, BASE),
+    group: objectOf<Of<'group'>>({ ...id, inner: FRAME, children: list }, { ...BASE, fill: FILL, effects: EFFECTS, scene3d: XML, background: backdrop }),
+    chart: objectOf<Of<'chart'>>({ ...id, chart }, { ...BASE, standIn: objectOf<Exclude<Of<'chart'>['standIn'], undefined>>({ image: IMAGE, of: TEXT }, {}) }),
     table: objectOf<Of<'table'>>({ ...id, table }, BASE),
     diagram: objectOf<Of<'diagram'>>({ ...id, parts }, {
       ...BASE, shapes: list, background: backdrop, drawn: objectOf<DiagramDrawn>({ parts, content: TEXT }, { shapes: TEXT, size: objectOf<{ width: number; height: number }>({ width: NUMBER, height: NUMBER }, {}) }),

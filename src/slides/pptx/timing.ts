@@ -164,10 +164,12 @@ function readTimeTarget(element: XmlElement | undefined, context: ReadContext): 
       return { sound: { ...found, ...(name && { name }) } };
     }
     const shape = target.attributes['spid'];
-    if (shape !== undefined) return { shape: shapeId(shape, context), ...readTargetPart(elements(target)[0], context) };
+    if (shape !== undefined) return { shape: shapeId(shape, context), ...(target.name === BOOKMARK ? { bookmark: target.attributes['bmkName'] ?? '' } : readTargetPart(elements(target)[0], context)) };
   }
   return undefined;
 }
+
+const BOOKMARK = 'p14:bmkTgt';
 
 function readTargetPart(element: XmlElement | undefined, context: ReadContext): TimeTarget {
   const inner = elements(element)[0];
@@ -254,11 +256,14 @@ export function writeTiming(timing: Timing, context: WriteContext): XmlElement {
 }
 
 // What came with PowerPoint 2010 is for those who know it, and all others find the same without it: as PowerPoint writes it.
+// What waits for a bookmark in a film waits for a click on the film there.
 export function forEverybody(timing: XmlElement): XmlElement {
   const plain = withoutNews(timing);
   return plain === timing ? timing : xml('mc:AlternateContent', null, xml('mc:Choice', { Requires: 'p14' }, timing), xml('mc:Fallback', null, plain));
 }
 function withoutNews(element: XmlElement): XmlElement {
+  const bookmark = element.name === 'p:cond' ? child(child(element, 'p:tgtEl'), BOOKMARK) : undefined;
+  if (bookmark) return xml('p:cond', { ...element.attributes, evt: 'onClick' }, xml('p:tgtEl', null, xml('p:spTgt', { spid: bookmark.attributes['spid'] })));
   const kept = Object.entries(element.attributes).filter(([name]) => !name.startsWith('p14:')), children = element.children.map((node) => (isElement(node) ? withoutNews(node) : node));
   const isSame = kept.length === Object.keys(element.attributes).length && children.every((node, i) => node === element.children[i]);
   return isSame ? element : { ...element, attributes: Object.fromEntries(kept), children };
@@ -335,6 +340,7 @@ function writeTarget(target: TimeTarget | undefined, context: WriteContext): Xml
     return xml('p:tgtEl', null, xml('p:sndTgt', { 'r:embed': id ?? '', name }));
   }
   if (target.shape === undefined) return xml('p:tgtEl', null, xml('p:sldTgt'));
+  if (target.bookmark !== undefined) return xml('p:tgtEl', null, xml(BOOKMARK, { spid: shapeNumber(target.shape, context), bmkName: target.bookmark }));
   return xml('p:tgtEl', null, xml('p:spTgt', { spid: shapeNumber(target.shape, context) }, writeTargetPart(target, context)));
 }
 

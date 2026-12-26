@@ -2,14 +2,13 @@
 import type { ShapeLook } from '../../drawing/model.ts';
 import type { CharacterProps } from '../../text/properties.ts';
 import { rectPath, type Item, type Rect, type Scene } from '../../paint/scene.ts';
-import type { Legend, PlotType } from '../model.ts';
+import type { Legend, PlotType, Series } from '../model.ts';
 import { categoryText, isStackedPlot, nameOf, type PlotView, type SeriesView } from './data.ts';
 import { largest } from '../scale.ts';
 import { placeInOrder, type ChartElement } from './elements.ts';
 import { combine, draw, segment, tagged, together, type Kit } from './look.ts';
 import { topLooks } from './hierarchy.ts';
 import { stepOf, STEP_COLORS, STEPS } from './newer.ts';
-import { groupsOf } from './regions.ts';
 import { drawMarker, fillLook, isVaried, lineLook, markerOf } from './series-look.ts';
 import { fontOf, layoutLabel, lineHeight, textWidth, type Label } from './text.ts';
 import { bandsOf } from './surface.ts';
@@ -19,6 +18,7 @@ export interface LegendEntryView {
   readonly text: string;
   readonly key: (box: Rect) => readonly Item[]; // draws into the box
   readonly lineWidth?: number;             // where the key is a line
+  readonly dashed?: boolean;
   readonly plot?: string;                  // that it lists something of; none for trendlines
 }
 
@@ -33,17 +33,18 @@ function seriesKey(view: SeriesView, point: number | undefined, kit: Kit): Pick<
   }
   const line = lineLook(view, point, kit), marker = markerOf(view, point, kit), lineSeen = line.line?.fill?.type !== 'none';
   return {
-    ...(lineSeen && { lineWidth: widthOf(line) }),
+    ...(lineSeen && { lineWidth: widthOf(line) }), ...(isDashed(line) && { dashed: true }),
     key: (box) => {
       const y = box.y + box.height / 2;
       return [
         ...(lineSeen ? draw(kit, segment(box.x, y, box.x + box.width, y), line, { fill: false }) : []),
-        ...(marker ? drawMarker(kit, marker, box.x + box.width / 2, y) : []),
+        ...(marker ? drawMarker(kit, kit.auto.measures.markersInKeys === 'even' ? { ...marker, size: box.height } : marker, box.x + box.width / 2, y) : []),
       ];
     },
   };
 }
 
+const isDashed = ({ line }: ShapeLook): boolean => line?.dash !== undefined && line.dash !== 'solid';
 const widthOf = ({ line }: ShapeLook): number => line?.width ?? 0.75;
 
 const withoutEffects = ({ fill, line, style }: ShapeLook): ShapeLook => ({
@@ -51,9 +52,12 @@ const withoutEffects = ({ fill, line, style }: ShapeLook): ShapeLook => ({
 });
 
 const filled = (text: string, look: ShapeLook, kit: Kit): LegendEntryView => ({ text, key: (box) => draw(kit, rectPath(box), withoutEffects(look), { box }) });
-const lined = (text: string, look: ShapeLook, kit: Kit): LegendEntryView => ({ text, lineWidth: widthOf(look), key: ({ x, y, width, height }) => draw(kit, segment(x, y + height / 2, x + width, y + height / 2), look, { fill: false }) });
+const lined = (text: string, look: ShapeLook, kit: Kit): LegendEntryView => ({ text, lineWidth: widthOf(look), ...(isDashed(look) && { dashed: true }), key: ({ x, y, width, height }) => draw(kit, segment(x, y + height / 2, x + width, y + height / 2), look, { fill: false }) });
 
 const branchEntries = ({ series: [view] }: PlotView, kit: Kit): LegendEntryView[] => (view ? topLooks(view, kit).map(({ name, look }) => filled(name, look, kit)) : []);
+
+// The names that a map has colors for, instead of amounts
+export const groupsOf = ({ regions }: Series): string[] => [...new Set(regions?.colorNames?.values.flatMap((name) => (name === null ? [] : [String(name)])))];
 
 // Plots that do not list their series.
 const LISTED: Readonly<Partial<Record<PlotType, (plot: PlotView, kit: Kit) => readonly LegendEntryView[]>>> = {
@@ -90,7 +94,7 @@ export function legendEntries(plots: readonly PlotView[], kit: Kit): LegendEntry
 // Listed from top to bottom, series that pile up are shown the way they do.
 const isUpsideDown = ({ plot, categoryAxis }: PlotView): boolean => plot.type === 'surface' || (plot.type === 'bar' && plot.horizontal ? !isStackedPlot(plot) && !categoryAxis?.reversed : isStackedPlot(plot));
 
-function asTheyLie(entries: readonly Entry[], plots: readonly PlotView[]): readonly Entry[] {
+export function asTheyLie(entries: readonly Entry[], plots: readonly PlotView[]): readonly Entry[] {
   const turned = new Set<string | undefined>(plots.filter(isUpsideDown).map(({ plot }) => plot.id));
   if (!turned.size) return entries;
   return [...new Set(entries.map(({ view }) => view.plot))].flatMap((plot) => {
@@ -111,7 +115,7 @@ const CLOSER = 1.5;                        // a legend of several rows above or 
 const NEARLY = 1.3;                        // a word that is too long by less sticks out rather than being broken
 const CROWDED = 1.05;                      // and a row in a box moves together rather than losing an entry
 
-interface Entry {
+export interface Entry {
   readonly label: Label;
   readonly view: LegendEntryView;
   readonly place: number;

@@ -69,7 +69,7 @@ export function boxOf(slice: Slice): Rect {
   return boundsOf(angles.flatMap((angle) => [onSlice(slice, inner, angle), onSlice(slice, outer, angle)]));
 }
 
-const drawSlice = (slice: Slice, kit: Kit): Item[] => {
+export const drawSlice = (slice: Slice, kit: Kit): Item[] => {
   const { view, point, center, inner, outer, from, to } = slice;
   return draw(kit, ringPath(center, inner, outer, from, to), fillLook(view, point.index, kit), { box: boxOf(slice), source: { element: 'series', series: view.index, point: point.index } });
 };

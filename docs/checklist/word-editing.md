@@ -98,6 +98,10 @@ Firefox and WebKit.
 - [x] Composition (Japanese, dead keys) stays in the field until it is done, and is one step to undo
 - [x] Enter, deleting by word or line, bold and so on, undo, cut as what they are (`inputOf`, `doInput`)
 - [x] Drag and drop of the selection, moving or copying (`drop`)
+- [x] Drawings by the same pointer as on slides (`word/input`): drawn from corner to corner, point by point or by hand, pen, highlighter and eraser, the points of a shape, the crop of a
+  picture, the parts and titles of a chart, and equations written in. `test/word-input.browser.ts` does it in Chromium, Firefox and WebKit
+- [x] What is typed while a paste is read or something is loaded comes after it (`order.ts`)
+- [x] Tabs in a text of several lines: Chromium types beside a `<span>` that has one and not into it, so the lines of the field are none
 - [~] Keyboards of phones: tested as the events that Android's send, not on a phone
 - [-] The EditContext API: only Chromium has it, and the field does the same everywhere
 - [x] The field is what a screen reader hears of typing and moving: the paragraphs around the caret in the lines of the page (`Field.lines`), with a name (`label`). More in `access.md`
@@ -219,4 +223,4 @@ Not there:
 - [ ] Combined characters, two lines in one: by `formatText` with `eastAsianLayout`, without a command of its own
 - [-] Galleries of cover pages, headers, quick parts: Word's templates. What is in one is a document that can be pasted
 - [-] Envelopes and labels: documents like others, of a certain page size; `mailMerge` fills them
-- [-] Ink, dictation, proofing, translation, macros, master documents
+- [-] Dictation, proofing, translation, macros, master documents

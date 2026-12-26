@@ -6,17 +6,21 @@ import {
   animate, bullets, createPresentation, link, paragraph, picture, pictureFrom, run, shape, type NewPresentation, type NewSlide, type Presentation,
 } from '../index.ts';
 import { EFFECTS } from '../edit/effects/index.ts';
+import type { Picture, Shape } from '../../core/drawing/model.ts';
+import { slideAt } from '../animate/index.ts';
 import type { TimeNode } from '../model.ts';
 import { frameOf, sheetOf } from '../resolve/index.ts';
 import {
-  back, blank, click, currentSlide, goTo, isSettled, next, paintNext, paintShow, pause, playing, point, pointAt, progressOf, rehearse, restsFor, resume, startShow, tick, type ShowState,
+  back, blank, click, currentSlide, goTo, isSettled, next, paintNext, paintShow, pause, playing, playingBeside, point, pointAt, progressOf, rehearse, restsFor, resume, startShow, tick, withFilms, type ShowState,
 } from './index.ts';
+import { momentOf } from './state.ts';
 
 const environment = { fonts: fixedFonts() };
 const deck = (slides: readonly NewSlide[], more: NewPresentation = {}): Presentation => createPresentation({ slides: slides.map((slide, i) => ({ name: 'abcdef'[i]!, ...slide })), ...more });
 const at = (presentation: Presentation, state: ShowState): string | undefined => currentSlide(presentation, state)?.name;
 const fading = (items: readonly string[]): NewSlide => ({ title: 'T', content: animate(bullets(items), { effect: EFFECTS.entrance.fade, pieces: { by: 'paragraph' }, duration: 1 }) });
 const BOX = { x: 100, y: 100, width: 100, height: 100 }, WIDE = pictureFrom(encodePng({ width: 4, height: 2, data: new Uint8Array(32).fill(90) }));
+const flat = (scene: Scene): Item[] => scene.flatMap((item) => (item.type === 'group' ? [item, ...flat(item.items)] : [item]));
 const texts = (presentation: Presentation, state: ShowState, now: number): string => JSON.stringify(paintShow(presentation, state, now, environment));
 
 test('clicks go through the animations and then on, back takes them away again', () => {
@@ -137,6 +141,47 @@ test('films start and stop when they are clicked, and are seen instead of their 
   expect(playing(all, state, 9)).toMatchObject([{ at: 4, isPaused: true }]);
   expect(playing(all, click(all, state, spot, 10), 11)).toMatchObject([{ at: 5, isPaused: false }]);
   expect(playing(all, blank(click(all, state, spot, 10), 'black', 12), 20)).toMatchObject([{ at: 6, isPaused: true }]);
+});
+
+test('what waits for a bookmark in a film begins there, by itself, and once for each time the film gets there', () => {
+  const film = { type: 'video/mp4', data: Uint8Array.of(1) }, all = deck([{ title: 'A', content: [picture(WIDE, { frame: BOX, plays: film }), shape('rect', BOX, { name: 'Late' })] }]), slide = all.slides[0]!;
+  const [title, player, late] = slide.shapes as [Shape, Picture, Shape], shapes = [title, { ...player, media: { ...player.media!, start: 1, bookmarks: [{ name: 'There', at: 4 }] } }, late];
+  const appear: TimeNode = { type: 'set', duration: 0.001, fill: 'hold', attribute: ['style.visibility'], to: 'visible', target: { shape: late.id } };
+  const sequence: TimeNode = {
+    type: 'sequence', nodeType: 'interactiveSeq', start: [{ event: 'onMediaBookmark', delay: 0, target: { shape: player.id, bookmark: 'There' } }],
+    children: [{ type: 'parallel', fill: 'hold', start: [{ delay: 0 }], children: [appear] }],
+  };
+  const own: Presentation = { ...all, slides: [{ ...slide, shapes, timing: { root: { type: 'parallel', nodeType: 'tmRoot', children: [sequence] } } }] }, clicked = { shape: player.id };
+  let state = click(own, tick(own, startShow(own, 0), 1), clicked, 2);
+  expect([restsFor(own, state, 3), tick(own, state, 4.9)]).toEqual([2, state]);      // from the second on, the fourth is there after three
+  state = click(own, state, clicked, 4);                                             // stands after two of them,
+  expect([restsFor(own, state, 50), tick(own, state, 50)]).toEqual([Infinity, state]);
+  state = tick(own, click(own, state, clicked, 60), 61.5);                           // and has one to go
+  expect(state.clicks.at(-1)).toEqual({ at: 61, shape: `${player.id} There` });
+  expect(tick(own, state, 99)).toBe(state);
+  const isThere = (seconds: number, one = state): boolean => slideAt(own, own.slides[0]!, 0, 0, environment, momentOf(own, one, seconds).triggered).shapes[late.id]?.visible ?? true;
+  expect([isThere(1, startShow(own, 0)), isThere(62)]).toEqual([false, true]);
+});
+
+test('a film is as large as the screen, or not to be seen, if its slide says so', () => {
+  const INSIDE = { x: 0, y: 0, width: 100, height: 50 };
+  const film = { type: 'video/mp4', data: Uint8Array.of(1) }, all = deck([{ title: 'A', content: [picture(WIDE, { frame: BOX, plays: film })] }]), slide = all.slides[0]!, id = slide.shapes[1]!.id;
+  const withMedia = (media: TimeNode['media'], length?: number): Presentation => ({ ...all, slides: [{ ...slide, timing: { root: { type: 'parallel', nodeType: 'tmRoot', children: [
+    { type: 'video', duration: 'indefinite', target: { shape: id }, media: media! },
+    ...(length ? [{ type: 'command', duration: length, command: { type: 'call', text: 'playFrom(0.0)' }, target: { shape: id } } as const] : []),
+  ] } } }] });
+  const large = withMedia({ fullScreen: true }, 5), hidden = withMedia({ showWhenStopped: false }), pictures = (own: Presentation, state: ShowState, now: number) => flat(paintShow(own, state, now, environment)).flatMap((item) => (item.type === 'image' ? [item.bounds] : []));
+  expect([pictures(large, startShow(large, 0), 1), pictures(large, startShow(large, 0), 6)]).toEqual([[{ x: 0, y: 30, width: 960, height: 480 }], [INSIDE]]);
+  expect([pictures(hidden, startShow(hidden, 0), 1), pictures(hidden, click(hidden, startShow(hidden, 0), { shape: id }, 1), 2)]).toEqual([[], [INSIDE]]);
+});
+
+test('beside a show, a film plays when it is clicked on', () => {
+  const film = { type: 'video/mp4', data: Uint8Array.of(1) }, all = deck([{ title: 'A', content: [picture(WIDE, { frame: BOX, plays: film })] }]), slide = all.slides[0]!, shape = slide.shapes[1]!.id;
+  expect(playingBeside(slide, [], 9)).toEqual([]);
+  const now = playingBeside(slide, [{ at: 1, shape }], 4);
+  expect(now).toMatchObject([{ kind: 'video', at: 3, isPaused: false }]);
+  expect((withFilms(slide, now).shapes[1] as Picture).image.media).toBe(now[0]!.media);
+  expect(playingBeside(slide, [{ at: 1, shape }, { at: 4, shape }], 9)).toMatchObject([{ at: 3, isPaused: true }]);
 });
 
 test('sounds of transitions go on until the next', () => {

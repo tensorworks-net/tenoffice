@@ -4,7 +4,7 @@
 import { entryOf } from '../../core/entries.ts';
 import { equal } from '../../core/equal.ts';
 import type { Drawing, Frame, ListStyle, Placeholder, Shape, ShapeLook, TextBody } from '../../core/drawing/model.ts';
-import type { OdfInput, ShapeText } from '../../core/odf/context.ts';
+import type { OdfInput, PlayedAs, ShapeText } from '../../core/odf/context.ts';
 import { controlsIn } from '../../core/odf/controls.ts';
 import type { OdfMediaReader } from '../../core/odf/media.ts';
 import type { OdfFile } from '../../core/odf/package.ts';
@@ -42,6 +42,7 @@ export class PageReader {
   readonly texts: SlideTexts;
   ink: Ink = 'tx1';                         // on the page's background
   readonly ids = new Map<string, string>(); // of the file → ours
+  readonly played = new Map<string, PlayedAs>(); // the films and sounds on the page
   readonly paragraphs = new Map<string, { readonly shape: string; readonly paragraph: number }>();
   readonly #book: Book;
   readonly #shown: Readonly<Record<string, string>>;
@@ -54,7 +55,7 @@ export class PageReader {
   constructor(book: Book, styles: OdfStyles, name = '', master = '', page?: XmlElement) {
     const { file, media, warn, anchor, asksForNumbers, hiddenLayers } = book;
     this.#book = book;
-    this.input = { file, styles, media, warn, anchor, asksForNumbers, hiddenLayers, controls: controlsIn(page), usualStyle: (placeholder) => styles.find('presentation', placeholder && `${master}-${placeholder === 'outline' ? 'outline1' : placeholder}`) ?? styles.find('graphic', 'standard'), id: (element) => this.#id(element), text: (element, style, input) => this.#text(element, style, input) };
+    this.input = { plays: (drawing, how) => { this.played.set(drawing, how); }, file, styles, media, warn, anchor, asksForNumbers, hiddenLayers, controls: controlsIn(page), usualStyle: (placeholder) => styles.find('presentation', placeholder && `${master}-${placeholder === 'outline' ? 'outline1' : placeholder}`) ?? styles.find('graphic', 'standard'), id: (element) => this.#id(element), text: (element, style, input) => this.#text(element, style, input) };
     const known = book.texts.get(styles);
     this.texts = known ?? new SlideTexts(this.input);
     if (!known) book.texts.set(styles, this.texts);

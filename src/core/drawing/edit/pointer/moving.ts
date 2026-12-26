@@ -81,8 +81,9 @@ export function moving<D>(document: D, selection: DrawingSelection, by: Point, {
   const make = (): Start | undefined => start(document, selection, options), begun = options.begun?.(make) ?? make();
   if (!begun) return { edit: { ops: [], selection } };
   const { placed, box, beside, standsAlone } = begun, isAcross = Math.abs(by[0]) >= Math.abs(by[1]), every = [0, 0.5, 1];
+  const guides = (): readonly Rect[] => (copies ? [...beside(), box, ...placed.map((one) => boxOf(one, options))] : beside()); // what is copied stays where it is
   let [x, y]: Point = straight ? (isAcross ? [by[0], 0] : [0, by[1]]) : by;
-  const near = options.snap && !free ? snap({ ...box, x: box.x + x, y: box.y + y }, beside(), {
+  const near = options.snap && !free ? snap({ ...box, x: box.x + x, y: box.y + y }, guides(), {
     tolerance: options.tolerance, ...options.snap, ...(straight && { edges: isAcross ? { x: every, y: [] } : { x: [], y: every } }),
   }) : undefined;
   if (near) [x, y] = [x + near.dx, y + near.dy];

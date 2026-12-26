@@ -11,6 +11,7 @@ const WIDTHS: Readonly<Record<string,
 class FakeContext {
   calls = 0;
   loaded: Readonly<Record<string, number>> = {};
+  joins = false;                             // t and i, whatever is asked for, as Firefox and WebKit do
   font = '';
   letterSpacing = '0px';
   fontKerning = 'auto';
@@ -23,7 +24,8 @@ class FakeContext {
     const names = families.split(', ').map((name) => name.replace(/^(['"])(.*)\1$/, '$2')).filter((name) => name in all);
     const widthOf = (letter: string) => all[names.find((name) => name !== THAI || /[\u0e00-\u0e7f]/.test(letter))!]!;
     const kerning = this.fontKerning === 'none' ? 0 : -0.01 * text.length;
-    return { width: Number(size) * ([...text].reduce((sum, letter) => sum + widthOf(letter), 0) + kerning)
+    const joined = this.joins ? -0.1 * text.split('ti').length + 0.1 : 0;
+    return { width: Number(size) * ([...text].reduce((sum, letter) => sum + widthOf(letter), 0) + kerning + joined)
       + parseFloat(this.letterSpacing) * text.length, fontBoundingBoxAscent: 900, fontBoundingBoxDescent: 300,
       actualBoundingBoxAscent: 500, actualBoundingBoxDescent: 100 };
   }
@@ -53,6 +55,20 @@ describe('fonts of a canvas', () => {
     expect(context.calls).toBe(calls);
     expect(fonts.width('word', { family: 'Calibri', size: 10 }, { features: ['-kern'] })).toBeCloseTo(20);
   });
+  test('letters that a browser joins against our will are measured and written apart', () => {
+    const { context, fonts } = make(), font = { family: 'Carlito', size: 10 }, features = ['-liga', '-clig', '-kern'];
+    context.joins = true;
+    expect(fonts.width('titanic action', font, { features })).toBeCloseTo(14 * 5);
+    expect(fonts.width('ti', font, { features: ['-kern'] })).toBeCloseTo(9);      // it may
+    expect(fonts.written!('titanic action', font, { features })).toBe('t\u200citanic act\u200cion');
+    expect(fonts.written!('titanic', font)).toBe('titanic');
+    expect(make().fonts.written!('titanic', font, { features })).toBe('titanic');
+  });
+  test('a hyphen where no line ends is one like all others', () => {
+    const { fonts } = make(), font = { family: 'Carlito', size: 10 };
+    expect(fonts.width('a\u2011b', font)).toBe(fonts.width('a-b', font));
+    expect(fonts.written!('a\u2011b', font)).toBe('a-b');
+  });
   test('gives a font of Office its own heights and widths, whatever stands in for it', () => {
     const { fonts } = make(), { ascent, descent, lineGap } = fonts.metrics({ family: 'Calibri', size: 100 });
     expect(ascent + descent + lineGap).toBeCloseTo(122.07, 1);
@@ -70,5 +86,7 @@ describe('fonts of a canvas', () => {
     expect(word('Brought')).toBeCloseTo(32);
   });
   test('else the heights the canvas tells',
-    () => expect(make().fonts.metrics({ family: 'Unknown', size: 10 })).toMatchObject({ ascent: 9, descent: 3, xHeight: 5 }));
+    () => expect(make().fonts.metrics({ family: 'Unknown', size: 10 })).toMatchObject({ ascent: 9, descent: 3, lineGap: 0, xHeight: 5 }));
+  test('and the room between lines, which it does not tell, of the fonts that documents of LibreOffice are in',
+    () => expect(make({ isThere: () => true }).fonts.metrics({ family: 'Liberation Serif', size: 100 }).lineGap).toBeCloseTo(4.25));
 });

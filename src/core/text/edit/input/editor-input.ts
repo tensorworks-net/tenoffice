@@ -9,6 +9,7 @@
 // The element is only needed for listening, so all else can be made where there is no browser.
 import type { Editing } from '../../../edit/editing.ts';
 import type { Edit } from '../../../document/op.ts';
+import type { LoadPicture } from '../../../html/pictures.ts';
 import { listenToClipboard, type Clipboard } from './clipboard.ts';
 import { pressOf, type KeyPress, type Press } from './keys.ts';
 import type { Input } from './kinds.ts';
@@ -65,6 +66,8 @@ export interface EditorInputOptions<D, S> {
   // What every edit goes through before it is done: `tracked` in Word, `settled` on slides.
   readonly through?: (document: D, selection: S, edit: Edit<S>) => Edit<S>;
   readonly menu?: (at: MouseEvent) => void; // a finger or a pen was held down there, and what is there is selected now
+  // Fetches a picture that a page only has the address of, when that is pasted. Absent: such pictures are not fetched, and nobody hears of it.
+  readonly picture?: LoadPicture;
   readonly pinched?: (pinching: Pinching) => void; // by two fingers that no command wants: the page is to be zoomed. Absent: the browser does that
 }
 
@@ -167,7 +170,9 @@ export class EditorInput<D, S> {
       copy: () => (editor.selection === undefined ? undefined : commands.copy?.(editor.document, editor.selection)),
       cut: () => { this.#do({ does: 'cut' }); },
       paste: (clipboard, files) => {
-        const pasting = commands.paste?.(clipboard, files); // which has to look at the files at once
+        const { picture } = this.#options, html = clipboard['text/html'];
+        const pasting = picture && html && commands.paste ? import('../../../html/pictures.ts').then(async ({ withPictures }) => commands.paste!({ ...clipboard, 'text/html': await withPictures(html, picture) }, files))
+          : commands.paste?.(clipboard, files); // which has to look at the files at once
         this.#order.do(() => pasting?.then((command) => command && this.run(command)));
       },
     }, signal);

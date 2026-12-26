@@ -72,13 +72,21 @@ function partsOf(cell: Cell | null | undefined): Parts {
   return !isEmpty(content) ? { ...format, content } : { ...(format && isEmpty(format) ? PLAIN : format) };
 }
 
-function cellOf({ content, ...format }: Parts): Cell | undefined {
+export function cellOf({ content, ...format }: Parts): Cell | undefined {
   const hasFormat = Object.values(format).some((value) => value !== undefined);
   return content || hasFormat ? { ...(content as Cell | undefined), ...(hasFormat && { format: internFormat(format) }) } : undefined;
 }
 
+// What is only known here of a grid, and not in every document.
+export interface SheetGrids extends Grids {
+  changed(): Iterable<ObjectId>;           // those in which somebody has written or carried something
+  carries(grid: ObjectId): Carries;
+  waiting(grid: ObjectId): Iterable<readonly [place: CellId, cell: Cell]>; // in deleted rows or columns
+  contentOf(grid: ObjectId, home: CellId): Cell | undefined;               // wherever it is
+}
+
 // `moved` hears of every grid whose rows or columns come or go, those of deleted sheets too.
-export const grids = (moved: (grid: ObjectId) => void) => (host: Host): Grids => {
+export const grids = (moved: (grid: ObjectId) => void) => (host: Host): SheetGrids => {
   const states = new Map<ObjectId, State>();
   const stateOf = (grid: ObjectId): State => {
     let state = states.get(grid);
@@ -370,6 +378,12 @@ export const grids = (moved: (grid: ObjectId) => void) => (host: Host): Grids =>
       }
     },
     placeOf,
+    changed: () => states.keys(),
+    carries: (grid) => stateOf(grid).carries,
+    *waiting(grid) {
+      for (const [row, cells] of stateOf(grid).outside.rows) for (const [column, cell] of cells) yield [[idOf(row), idOf(column)], cell];
+    },
+    contentOf: (grid, home) => presentIn(grid)(...home),
 
     // A sheet as plain data, and back.
     pack: (item) => (isSheet(item) && item.grid instanceof Grid ? { ...item, grid: item.grid.toJSON() } : item),

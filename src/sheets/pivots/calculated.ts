@@ -9,7 +9,7 @@ import { itemKey } from './values.ts';
 export type CalculateFormula = (formula: string) => Scalar;
 
 const NAME =
-  /("(?:[^"]|"")*")|(?:'((?:[^']|'')+)'|([\p{L}_\\][\p{L}\p{N}_.\\]*))(?:\s*\[\s*(?:'((?:[^']|'')+)'|([^\][]*?))\s*\])?(?![\p{L}\p{N}_.\\]|\s*\()/gu;
+  /("(?:[^"]|"")*")|(?:'((?:[^']|'')+)'|([\p{L}_\\][\p{L}\p{N}_.\\]*))(?:\s*\[(?:\s*'((?:[^']|'')+)'\s*|([^\][]*))\])?(?![\p{L}\p{N}_.\\]|\s*\()/gu;
 const DEEPEST = 20;                        // fields of fields: they may go in circles
 const MOST = 200_000;                      // records that are made for calculated items
 
@@ -95,7 +95,7 @@ export function withCalculatedItems(
                   (all: string, string?: string, quoted?: string, bare?: string, inner?: string, bareInner?: string) => {
                     if (string !== undefined) return all;
                     const isField = inner !== undefined || bareInner !== undefined,
-                      key = itemKey(isField ? plain(inner, bareInner) : plain(quoted, bare)),
+                      key = itemKey(isField ? plain(inner, bareInner?.trim()) : plain(quoted, bare)),
                       before = made.get(key);
                     if (before !== undefined && key !== itemKey(item)) {
                       const record = start + before + i,

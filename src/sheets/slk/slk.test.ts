@@ -118,3 +118,10 @@ test('a plain row in a column that is not', () => {
   expect(grid.row(1)?.height).toBe(30);
   expect(readSlk(writeSlk(first))).toEqual(first);
 });
+
+test('a row that begins with a cell of which there is nothing to say stays where it is', () => {
+  const workbook = createWorkbook({ sheets: [{ name: 'S', rows: [['a', 'b'], [{ format: {} }, 'c', 'd']] }] });
+  expect([...readSlk(writeSlk(workbook)).sheets[0]!.grid.cells()].map(([row, column, { value }]) => [row, column, value])).toEqual([
+    [0, 0, 'a'], [0, 1, 'b'], [1, 1, 'c'], [1, 2, 'd'],
+  ]);
+});

@@ -20,7 +20,7 @@ const DRAWINGS = listOf(drawingsOf(TEXTS, chartsOf(TEXTS))), LIST_STYLE = listSt
 
 const MOMENT = either(NUMBER, only('indefinite')), PAIR = listOf(COUNT) as Shape<readonly [number, number]>;
 const TARGET = objectOf<TimeTarget>({}, {
-  shape: TEXT, paragraphs: PAIR, characters: PAIR, sound: objectOf<At<TimeTarget, 'sound'>>({}, { media: TEXT, url: TEXT, name: TEXT }),
+  shape: TEXT, bookmark: TEXT, paragraphs: PAIR, characters: PAIR, sound: objectOf<At<TimeTarget, 'sound'>>({}, { media: TEXT, url: TEXT, name: TEXT }),
   part: objectOf<{ diagram?: string; shape?: string; step?: string; series?: number; category?: number }>({}, { diagram: TEXT, shape: TEXT, step: TEXT, series: INTEGER, category: INTEGER }), // of charts, -3 is what is around them
 });
 const CONDITION = objectOf<TimeCondition>({}, { event: TEXT, delay: MOMENT, target: TARGET, node: TEXT, children: WORD }), CONDITIONS = listOf(CONDITION);

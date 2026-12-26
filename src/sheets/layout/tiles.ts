@@ -8,6 +8,7 @@ import { paintCells, type PaintOptions } from './cells.ts';
 import type { SheetEnvironment } from './environment.ts';
 import { frameOf } from './frame.ts';
 import type { SheetGeometry } from './geometry.ts';
+import { HeadingTiles } from './heading-tiles.ts';
 import { measureRows } from './heights.ts';
 import { PIXEL } from './sizes.ts';
 
@@ -41,6 +42,7 @@ function sizeAt(pixel = PIXEL): TileSize {
 const SIDES = [[1, 0], [-1, 0], [0, 1], [0, -1]] as const; // where one scrolls to: mostly down
 
 export class SheetTiles {
+  readonly headings = new HeadingTiles();  // beside them
   readonly #kept = new Map<string, Kept>();
   #version = 0;
   #turn = 0;

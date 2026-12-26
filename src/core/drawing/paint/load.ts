@@ -4,7 +4,7 @@
 import { entryOf } from '../../entries.ts';
 import type { ChartEnvironment } from '../../chart/paint/environment.ts';
 import type { ChartText } from '../../chart/paint/texts.ts';
-import type { Chart } from '../../chart/model.ts';
+import type { Chart, Regions } from '../../chart/model.ts';
 import type { Media, OfficeDocument } from '../../document/document.ts';
 import type { SetEquations } from '../../math/in-text.ts';
 import { rectPath, solid, type Rect, type Scene } from '../../paint/scene.ts';
@@ -28,29 +28,35 @@ export interface Painters {
   readonly presets?: Presets;              // absent: shapes are rectangles
   readonly tables?: DrawingEnvironment['tables']; // on slides. Absent: nothing is where one is
   readonly charts?: PaintChart;            // absent: nothing is where a chart is
+  readonly libreOffice?: ChartEnvironment['libreOffice']; // absent: charts of OpenDocument are laid out like those of Excel
+  readonly maps?: ChartEnvironment['maps']; // absent: nothing is where the map of a chart is
   readonly chartText?: ChartText;          // absent: nobody can write in the titles and labels of a chart
   readonly diagrams?: LayOutDiagram;       // for those without a drawing in the file, as from Office 2007. Absent: they are not shown
   readonly equations?: SetEquations;       // absent: their letters in a line
   readonly inEquations?: typeof import('../../math/in-text.ts'); // where a place in one is, for whoever writes there. Absent: nobody can
   readonly warp?: DrawingEnvironment['warp']; // absent: WordArt is text in lines
   readonly space?: DrawingEnvironment['space']; // absent: what stands in space is flat
+  readonly stageOf?: typeof import('./depth/stage.ts').stageOf;
   readonly sizeOf?: SizeOf;                // of pictures in points. Absent: tiles are an inch wide and high, bullets and what is stacked in charts square
   readonly borderArt?: typeof import('../border-art/index.ts'); // of the pages of Word documents. Absent: there are none where they are made of pictures
   readonly letters?: LetterLook;           // for the text of Word documents. Absent: letters are plain, without fills, outlines and effects like those of shapes
 }
 
-const DRAWINGS = 1, SHAPES = 2, TABLES = 4, CHARTS = 8, DIAGRAMS = 16, EQUATIONS = 32, WARPS = 64, SPACE = 128, PICTURES = 1 << 15, LETTERS = 1 << 14, DRAWN = 1 << 16, BORDERS = 1 << 17; // the last: diagrams with shapes from a file
+const DRAWINGS = 1, SHAPES = 2, TABLES = 4, CHARTS = 8, DIAGRAMS = 16, EQUATIONS = 32, WARPS = 64, SPACE = 128, PICTURES = 1 << 15, LETTERS = 1 << 14, DRAWN = 1 << 16, BORDERS = 1 << 17, MAPS = 1 << 18, IN_ODF = 1 << 19; // the last: diagrams with shapes from a file
 const PARTS: { readonly [Name in keyof Painters]-?: readonly [need: number, load: () => Promise<NonNullable<Painters[Name]>>] } = {
   drawings: [DRAWINGS, () => import('./index.ts')],
   presets: [SHAPES, async () => (await import('../geometry/presets.ts')).loadPresets()],
   tables: [TABLES, () => import('./table.ts')],
   charts: [CHARTS, async () => (await import('../../chart/paint/paint.ts')).paintChart],
+  libreOffice: [IN_ODF, () => import('../../chart/paint/libreoffice/index.ts')],
+  maps: [MAPS, () => import('../../chart/paint/regions.ts')],
   chartText: [CHARTS, async () => (await import('../../chart/paint/texts.ts')).chartText],
   diagrams: [DIAGRAMS, async () => (await import('../diagram/index.ts')).diagramShapes],
   equations: [EQUATIONS, async () => (await import('../../math/in-text.ts')).setEquations],
   inEquations: [EQUATIONS, () => import('../../math/in-text.ts')],
   warp: [WARPS, async () => (await import('./warp.ts')).paintWarped],
   space: [SPACE, async () => (await import('./depth/space.ts')).spaceOf],
+  stageOf: [SPACE, async () => (await import('./depth/stage.ts')).stageOf],
   sizeOf: [PICTURES, async () => (await import('../edit/media.ts')).sizeOf],
   borderArt: [BORDERS, () => import('../border-art/index.ts')],
   letters: [LETTERS, async () => (await import('./letters.ts')).letterLook],
@@ -59,8 +65,8 @@ const NAMES = Object.keys(PARTS) as (keyof Painters)[];
 
 const loaded = new Map<number, Promise<Painters>>(), ALL = NAMES.reduce((all, name) => all | PARTS[name][0], 0);
 
-// The same object for all documents that need the same.
-export function loadPainters(document: OfficeDocument): Promise<Painters> {
+// The same object for all documents that need the same. Maps have megabytes of coasts, which are unpacked now.
+export async function loadPainters(document: OfficeDocument): Promise<Painters> {
   const needs = needsOf(document) & ALL;
   let painters = loaded.get(needs);
   if (!painters) {
@@ -69,6 +75,8 @@ export function loadPainters(document: OfficeDocument): Promise<Painters> {
     painters.catch(() => { loaded.delete(needs); }); // without a network: another time there may be one
     loaded.set(needs, painters);
   }
+  const { maps } = await painters;
+  if (maps) await Promise.all(Array.from(mapsIn(document), maps.prepareGeography));
   return painters;
 }
 
@@ -89,12 +97,13 @@ export const needsDiagrams = (document: OfficeDocument): boolean => (needsOf(doc
 // none on slides and in Word documents, and a white one in sheets. A diagram is laid out again when it says something else
 // or has another size, not when it was only moved.
 export function paintingWith(
-  { presets, charts, chartText, diagrams, equations, inEquations, tables, warp, space }: Painters, media: Readonly<Record<string, Media>>, { transparentCharts = false } = {},
-): Pick<DrawingEnvironment, 'presets' | 'chart' | 'chartText' | 'diagram' | 'equations' | 'inEquations' | 'tables' | 'warp' | 'space'> {
+  { presets, charts, libreOffice, maps, chartText, diagrams, equations, inEquations, tables, warp, space, stageOf }: Painters, media: Readonly<Record<string, Media>>, { transparentCharts = false } = {},
+): Pick<DrawingEnvironment, 'presets' | 'chart' | 'chartText' | 'diagram' | 'equations' | 'inEquations' | 'tables' | 'warp' | 'space' | 'stageOf'> {
   const laidOut = new WeakMap<object, { readonly of: DiagramFrame; readonly shapes: readonly Shape[] }>();
   return {
     ...(presets && { presets }), ...(equations && { equations }), ...(inEquations && { inEquations }), ...(tables && { tables }), ...(warp && { warp }), ...(space && { space }),
-    ...(charts && { chart: (chart, width, height, environment) => charts(chart, width, height, { ...environment, transparentCharts }) }),
+    ...(stageOf && { stageOf: (drawing, box) => stageOf(drawing, box, media) }),
+    ...(charts && { chart: (chart, width, height, environment) => charts(chart, width, height, { ...environment, ...(libreOffice && { libreOffice }), ...(maps && { maps }), transparentCharts }) }),
     ...(chartText && { chartText }),
     ...(diagrams && { diagram: (diagram, environment) => {
       const key = diagram.content ?? diagram.parts, known = laidOut.get(key);
@@ -120,21 +129,22 @@ const ELSEWHERE = new Set(['frame', 'media', 'kept', 'grid', 'extra', 'props', '
 const USED = [0, 1 << 8, 1 << 9, 1 << 10], DEEP = 3; // as many bits further on it is said that the theme's stands in space
 
 function needsOf(document: OfficeDocument): number {
-  const own = needsIn(document) | (hasPictures(document.media) ? PICTURES : 0), needs = own & DIAGRAMS ? own | needsOfLooks(document.media) : own;
+  const own = needsIn(document) | (hasPictures(document.media) ? PICTURES : 0), needs = own & (DIAGRAMS | DRAWN) ? own | needsOfLooks(document.media, (own & DIAGRAMS) !== 0) : own;
   return USED.some((bit) => needs & bit && needs & (bit << DEEP)) ? needs | SPACE : needs;
 }
 
-// What the boxes of a diagram that is still to be laid out will look like is in a part of the file: bodies with edges, or seen from the side.
-function needsOfLooks(media: Readonly<Record<string, Media>> = {}): number {
+// What the boxes of a diagram that is still to be laid out will look like is in a part of the file: bodies with edges, or seen
+// from the side. Of one that has its shapes only the camera is there, if it has one for all of them.
+function needsOfLooks(media: Readonly<Record<string, Media>> = {}, isNew: boolean): number {
   let needs = looks.get(media);
-  if (needs === undefined) {
-    const styles = Object.values(media).flatMap(({ type, data }) => (type.includes('diagramStyle') ? new TextDecoder().decode(data) : []));
-    needs = styles.reduce((sum, style) => [...style.matchAll(/<a:effectRef idx="([1-3])"/g)].reduce((all, [, index]) => all | USED[Number(index)]!, sum) | (/<a:(?:bevel|rot )|\sextrusionH=/.test(style) ? SPACE : 0), 0);
-    looks.set(media, needs);
+  if (!needs) {
+    const parts = Object.values(media).filter(({ type }) => /diagram(?:Style|Data)/.test(type)).map(({ data }) => new TextDecoder().decode(data)), drawn = parts.some((part) => TURNED.test(part)) ? SPACE : 0;
+    looks.set(media, needs = { drawn, made: parts.reduce((sum, part) => [...part.matchAll(/<a:effectRef idx="([1-3])"/g)].reduce((all, [, index]) => all | USED[Number(index)]!, sum) | (/<a:(?:bevel|rot )|\sextrusionH=/.test(part) ? SPACE : 0), drawn) });
   }
-  return needs;
+  return isNew ? needs.made : needs.drawn;
 }
-const looks = new WeakMap<object, number>();
+const TURNED = /:camera\b[^>]*(?:\bprst="(?!orthographicFront")|[^/]>)/;
+const looks = new WeakMap<object, { readonly drawn: number; readonly made: number }>();
 const hasPictures = (media: Readonly<Record<string, Media>> = {}): boolean => Object.values(media).some(({ type }) => type.startsWith('image/'));
 
 const known = new WeakMap<object, number>();
@@ -157,6 +167,15 @@ function needsIn(value: unknown): number {
   return needs;
 }
 
+// Only what has one in it is looked at.
+function* mapsIn(value: unknown): Generator<Regions> {
+  if (typeof value !== 'object' || value === null || !(needsIn(value) & MAPS)) return;
+  if (isChart(value)) for (const { regions } of value.chart.series) { if (regions) yield regions; }
+  else for (const [key, inner] of Object.entries(value)) if (!ELSEWHERE.has(key)) yield* mapsIn(inner);
+}
+
+const isChart = (value: object): value is { readonly chart: Chart } => 'type' in value && (value.type === 'chart' || value.type === 'object') && 'chart' in value;
+const needsOfChart = ({ plots, rules }: Partial<Chart>): number => CHARTS | (plots?.some(({ type }) => type === 'map') ? MAPS : 0) | (rules === 'libreOffice' ? IN_ODF : 0);
 const isDiagram = (value: object): value is DiagramFrame => 'type' in value && value.type === 'diagram';
 const isObject = (value: object): value is ObjectFrame => 'type' in value && value.type === 'object';
 
@@ -189,9 +208,9 @@ const hasBorderArt = (section: unknown): boolean => typeof section === 'object' 
 
 function ownNeeds(value: Readonly<Record<string, unknown>>): number {
   const { type, preset, drawing, table, warp, scene3d, style, effects, backgroundFill, props, mark, character, section = (props as Readonly<Record<string, unknown>> | null | undefined)?.section } = value;
-  if (type === 'chart') return CHARTS;
+  if (type === 'chart') return value.chart ? needsOfChart(value.chart) : 0; // a placeholder for one has none
   if (type === 'math') return EQUATIONS;
-  if (isObject(value) && value.chart) return withEditedCharts(value) === value ? 0 : CHARTS; // its picture, until it was edited
+  if (isObject(value) && value.chart) return withEditedCharts(value) === value ? 0 : needsOfChart(value.chart); // its picture, until it was edited
   if (Array.isArray(effects)) return effects.reduce<number>((sum, effect: Theme['effects'][number], i) => (effect.scene3d ? sum | (USED[i + 1] ?? 0) << DEEP : sum), 0);
   return (isDiagram(value) ? (drawnShapes(value) ? 0 : DIAGRAMS | SHAPES) | (value.shapes?.length && value.parts ? DRAWN : 0) : 0)
     | (typeof preset === 'string' && !PLAIN.has(preset) ? SHAPES : 0)

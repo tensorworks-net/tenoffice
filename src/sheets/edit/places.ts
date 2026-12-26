@@ -14,7 +14,7 @@ export const keyOf = ([client, counter]: Id): Key => (client === BASE ? counter 
 export const idOf = (key: Key): Id => (typeof key === 'number' ? [BASE, key] : (key.split('.').map(Number) as unknown as Id));
 
 // Cells beside each other in a row, by the first of them.
-interface Stretch {
+export interface Stretch {
   readonly home: CellId;
   readonly place: CellId;
   readonly length: number;
@@ -159,10 +159,30 @@ export class Carries {
     this.#backTo(this.#all.findIndex((one) => one.op === op));
   }
 
-  // Where in the document something is at the moment.
+  // What has been carried, as far as it has not been undone.
+  *all(): Generator<{ readonly by: Applied; readonly op: CarryOp }> {
+    for (const one of this.#all) if (!one.by.off) yield one;
+  }
+
+  // Where in the document something is at the moment. That does not change before `take`, whatever has been carried since: what is
+  // exchanged is so in both. So nothing has to be done for it, and thousands of changes among sorted rows are taken in at once.
   shownAt(home: CellId): CellId {
-    this.#catchUp();
     return this.#since.homeOf(this.#now.placeOf(home));
+  }
+
+  // The row in which something would be that is in a cell now, if nobody had deleted any.
+  stood(cell: CellId): Id {
+    this.#catchUp();
+    const [, [client, counter]] = cell, isIn = ([row, [whose, first]]: CellId, length: number): boolean =>
+      isSame(row, at) && whose === client && counter >= first && counter < first + length;
+    let [at] = cell;
+    for (let i = this.#all.length - 1; this.#all[i]?.op.goes; i--) {
+      for (const [a, b, length] of this.#all[i]!.swaps?.toReversed() ?? []) {
+        if (isIn(a, length)) [at] = b;
+        else if (isIn(b, length)) [at] = a;
+      }
+    }
+    return at;
   }
 
   // Where what is in the document is to go. From then on it is there.
@@ -219,6 +239,9 @@ function* stretchesOf(carry: CarryOp['carry'], now?: Places): Generator<Stretch>
     }
   }
 }
+
+// Row by row, which contents were carried to where.
+export const rowsOf = (carry: CarryOp['carry']): Generator<Stretch> => stretchesOf(carry);
 
 // Where each content that was carried is now.
 export function* cellsOf(carry: CarryOp['carry'], now: Places): Generator<{ readonly home: CellId; readonly place: CellId }> {

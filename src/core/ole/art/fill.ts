@@ -15,7 +15,8 @@ export interface LookContext {
 
 export const SOLID = 0, PATTERN = 1, TEXTURE = 2, PICTURE = 3, SHADE = 4, SHADE_CENTER = 5, SHADE_SHAPE = 6, SHADE_SCALE = 7, SHADE_TITLE = 8, BACKGROUND = 9;
 const SHADES: ReadonlySet<number> = new Set([SHADE, SHADE_CENTER, SHADE_SHAPE, SHADE_SCALE, SHADE_TITLE]);
-const EMU = 1, PIXELS = 2; // units of sizes
+export const EMU = 1;                      // units of sizes
+const PIXELS = 2;
 
 export function readFill(props: ArtProps, context: LookContext): Fill {
   const { scheme, pictures } = context, { fillType: type = SOLID } = props;

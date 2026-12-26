@@ -10,7 +10,7 @@ import type { BlockParagraph } from '../../text/layout.ts';
 import type { CharacterProps } from '../../text/properties.ts';
 import type { RichText } from '../../text/text.ts';
 import type { Presets } from '../geometry/presets.ts';
-import type { DiagramFrame, DrawingTableStyle, Fill, Frame, Shape, TableFrame } from '../model.ts';
+import type { DiagramFrame, DrawingTableStyle, Fill, Frame, Group, Shape, TableFrame } from '../model.ts';
 import type { Theme } from '../theme.ts';
 import type { SpaceOf } from './depth/space.ts';
 
@@ -42,6 +42,8 @@ export interface DrawingEnvironment extends PaintEnvironment {
   readonly tables?: TablePainter;          // absent: nothing is where a table is
   readonly warp?: (shape: Shape, frame: Frame, environment: DrawingEnvironment) => Scene | undefined; // WordArt. Absent: it stands in lines
   readonly space?: SpaceOf;                // absent: all is as flat as the page
+  readonly stageOf?: (drawing: Group | DiagramFrame, box: Frame) => Stage | undefined; // absent: everything stands by itself
+  readonly stage?: Stage;                  // of the group or diagram being painted: set on the way
   readonly paragraphSpace?: 'larger';      // see `Presentation.paragraphSpace`
   readonly background?: SharedFill;        // the slide's, for shapes that are filled with it
   readonly group?: SharedFill;             // that of the group being painted: set on the way
@@ -60,6 +62,12 @@ export interface TextOwner {
 
 export const withPlaceholder = <E extends PaintEnvironment>(environment: E, placeholder: Rgba | undefined): E =>
   (placeholder ? { ...environment, colors: { ...environment.colors, placeholder } } : environment);
+
+// What things that stand in space together have in common: one camera and one light, which go by the middle of this box.
+export interface Stage {
+  readonly scene3d: string;
+  readonly box: Frame;                     // in the coordinates of what is being painted
+}
 
 // A fill that spans more than the shape it is seen in: a group's, or a slide's background. The box is in the
 // coordinates of what is being painted, turned by `rotation` about its middle.

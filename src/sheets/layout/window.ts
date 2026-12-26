@@ -6,7 +6,7 @@ import type { Sheet, Workbook } from '../model.ts';
 import type { PaintOptions } from './cells.ts';
 import { drawingsIn, paintDrawings } from './drawings.ts';
 import type { SheetEnvironment } from './environment.ts';
-import { type HeadingColors, type HeadingState, paintColumnHeadings, paintLevelButtons, paintOutline, paintRowHeadings } from './headings.ts';
+import { type HeadingColors, type HeadingState, paintLevelButtons, paintOutline } from './headings.ts';
 import { fillHandleRect } from './hit.ts';
 import { paintNotes } from './notes.ts';
 import { paintActive, paintBackground } from './overlay.ts';
@@ -86,7 +86,7 @@ function paintDividers({ divider: { x, y }, cells, frozen }: SheetWindow): Scene
 // ---- beside the cells ----
 
 function paintMargins(workbook: Workbook, index: number, window: SheetWindow, across: number, environment: SheetEnvironment, options: WindowPaintOptions): Scene {
-  const { geometry, zoom, panes, headings, outline, cells } = window, { rtl } = geometry, sheet = workbook.sheets[index]!, { selection = [], headings: colors = {} } = options;
+  const { geometry, zoom, panes, headings, outline, cells } = window, { rtl } = geometry, sheet = workbook.sheets[index]!, { tiles = new SheetTiles(), selection = [], headings: colors = {} } = options;
   const pixel = PIXEL / zoom, beside = rtl ? cells.width : outline.width, strip = rtl ? across - outline.width : 0, items: Item[] = [];
   const statesOf = (from: 'top' | 'left', to: 'bottom' | 'right', start: 'top' | 'left', end: 'bottom' | 'right') => (at: number): HeadingState => {
     const over = selection.filter((range) => range[from] <= at && at <= range[to]);
@@ -98,12 +98,12 @@ function paintMargins(workbook: Workbook, index: number, window: SheetWindow, ac
     const x = rect.x - scroll.x * zoom, y = rect.y - scroll.y * zoom, columns = [seen.left, seen.right] as const, rows = [seen.top, seen.bottom] as const;
     if (rect.y === cells.y) {
       if (headings.height) items.push(placed({ x: rect.x, y: outline.height, width: rect.width, height: headings.height }, [zoom, 0, 0, zoom, x, outline.height],
-        paintColumnHeadings(workbook, geometry, ...columns, environment, { pixel, colors, size: headings.height / zoom, states: statesOf('left', 'right', 'top', 'bottom') })));
+        tiles.headings.paint('columns', workbook, geometry, ...columns, environment, { pixel, colors, size: headings.height / zoom, states: statesOf('left', 'right', 'top', 'bottom') })));
       if (outline.height) items.push(placed({ x: rect.x, y: 0, width: rect.width, height: outline.height }, [zoom, 0, 0, zoom, x, 0], paintOutline(sheet, geometry, 'columns', ...columns)));
     }
     if (rtl ? Math.abs(rect.x + rect.width - cells.x - cells.width) < 0.01 : rect.x === cells.x) {
       if (headings.width) items.push(placed({ x: beside, y: rect.y, width: headings.width, height: rect.height }, [zoom, 0, 0, zoom, beside, y],
-        paintRowHeadings(workbook, geometry, ...rows, environment, { pixel, colors, size: headings.width / zoom, states: statesOf('top', 'bottom', 'left', 'right') })));
+        tiles.headings.paint('rows', workbook, geometry, ...rows, environment, { pixel, colors, size: headings.width / zoom, states: statesOf('top', 'bottom', 'left', 'right') })));
       if (outline.width) items.push(placed({ x: strip, y: rect.y, width: outline.width, height: rect.height }, [zoom, 0, 0, zoom, strip, y], mirrored(paintOutline(sheet, geometry, 'rows', ...rows))));
     }
   }

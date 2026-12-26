@@ -52,7 +52,7 @@ const UNDERSTOOD: Readonly<Record<string, string>> = {
   nvPr: 'ph audioFile videoFile wavAudioFile quickTimeFile >extLst',
   hlinkClick: LINK, hlinkHover: LINK, hlinkMouseOver: LINK,
   spPr: `@bwMode xfrm custGeom prstGeom ${FILLS} ln ${EFFECTS} scene3d sp3d`,
-  grpSpPr: `@bwMode xfrm ${FILLS} ${EFFECTS}`,
+  grpSpPr: `@bwMode xfrm ${FILLS} ${EFFECTS} scene3d`,
   extLst: '',
   theme: '@name themeElements',
 

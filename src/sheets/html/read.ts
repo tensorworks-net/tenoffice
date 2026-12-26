@@ -6,7 +6,9 @@ import { naturalSize, sniff } from '../../core/image/sniff.ts';
 import type { Media, ReadOptions } from '../../core/document/document.ts';
 import type { Hyperlink } from '../../core/text/properties.ts';
 import { openPage, type HtmlPage } from '../../core/html/page.ts';
+import { withoutGround } from '../../core/html/ground.ts';
 import { propertiesOf } from '../../core/html/properties.ts';
+import { isSlideSign, isWordSign } from '../../core/html/signs.ts';
 import { Styles, type Look, type Styled } from '../../core/html/style.ts';
 import { cssLength } from '../../core/html/values.ts';
 import { elements, isElement, textContent, type XmlElement } from '../../core/package/xml.ts';
@@ -19,14 +21,15 @@ import { GridBuilder, MAX_COLUMNS, MAX_ROWS } from '../grid.ts';
 import type { Cell, CellComment, CellFont, CellFormat, CellValue, RowInfo, Sheet, SheetDrawing, Workbook } from '../model.ts';
 import { parseInput } from '../number/index.ts';
 import { cellName, rangeName } from '../refs.ts';
-import { widthOfPoints } from '../widths.ts';
+import { USUAL_COLUMN, widthOfPoints } from '../widths.ts';
 import { fontOf, formatOfCell, USUAL_FONT, withoutUsual } from './look.ts';
 import { statedValue } from './stated.ts';
-import { tidy, linesOf, differences } from './text.ts';
+import { differences, KEPT, linesOf, spacedAs, tidy } from './text.ts';
 
 export interface HtmlReadOptions extends ReadOptions {
   readonly name?: string;                  // of the sheet
   readonly locale?: string;                // how numbers and dates are written. Default 'en-US'
+  readonly isPasted?: boolean;             // only a piece of a page: without the colors that the page has for its text as such
 }
 
 const DEFAULTS =
@@ -36,7 +39,7 @@ const DEFAULTS =
 const NOTES = ['gte mso 9'];               // Excel says there who wrote a note
 
 export function readHtml(source: string | Uint8Array, options: HtmlReadOptions = {}): Workbook {
-  const page = openPage(source, NOTES), media: Record<string, Media> = {}, sheets: Sheet[] = [];
+  const opened = openPage(source, NOTES), page = options.isPasted ? { ...opened, root: withoutGround(opened.root) } : opened, media: Record<string, Media> = {}, sheets: Sheet[] = [];
   const add = (from: HtmlPage, name: string): void => {
     sheets.push(
       new SheetMaker(from, media, options).make(
@@ -96,12 +99,36 @@ const MOST_COLUMNS = 1000, MOST_ROWS = 65_534; // that a cell may span, as in br
 
 interface Picture { readonly element: XmlElement; readonly styled: Styled }
 interface Words { runs: Inline[]; links: Hyperlink[]; pictures: Picture[]; notes: string[] }
+const USUAL_LINE = 15, HIGHEST = 409;      // points: of a row
+const WIDEST = 45;                         // digits: that columns get for what is in them
+// What stands in the middle of a page is not in the middle of its first column.
+const aside = ({ align: { horizontal: _, ...align } = {}, ...format }: CellFormat): CellFormat => ({ ...format, ...(Object.keys(align).length && { align }) });
 const NO_WORDS = (): Words => ({ runs: [], links: [], pictures: [], notes: [] });
+
+// Before a paragraph of a list Office writes its sign and blanks as far as the text. A number is worth a place in the cell, a dot is not.
+function numberOf(sign: XmlElement): string {
+  const text = textContent(sign).trim();
+  return /^\(?(?:\d[\w.)-]*|[a-zA-Z]{1,8}[.)])$/.test(text) ? `${text} ` : '';
+}
+
+// How far in an item of a list is: lists in lists have an indent, as there is nothing else to tell them by.
+function listLevel(block: Styled): number {
+  const [, level] = /\blevel([1-9])/.exec(block.own['mso-list'] ?? '') ?? [];
+  if (level) return Number(level) - 1;
+  let lists = 0;
+  for (let at: Styled | undefined = block; at; at = at.parent) {
+    const told = at.element.attributes['data-aria-level']; // of Word on the web, which has a list for each item
+    if (told) return (Number.parseInt(told, 10) || 1) - 1;
+    if (/^(?:[ou]l|menu|dir)$/.test(at.element.name)) lists++;
+  }
+  return Math.max(0, lists - 1);
+}
 
 class SheetMaker {
   readonly cells = new Map<number, Map<number, Cell>>();
   readonly rows = new Map<number, RowInfo>();
   readonly widths = new Map<number, { readonly width?: number; readonly hidden?: boolean }>();
+  readonly #needed = new Map<number, number>(); // the widths that columns of tables want of which the page says nothing
   readonly merges: string[] = [];
   readonly links: NonNullable<Sheet['links']>[number][] = [];
   readonly drawings: SheetDrawing[] = [];
@@ -129,6 +156,7 @@ class SheetMaker {
     for (const [at, info] of [...this.rows].sort(([a], [b]) => a - b)) if (at < MAX_ROWS) grid.rows(at, 1, info);
     for (const [at, info] of [...this.widths].sort(([a], [b]) => a - b))
       if (at < MAX_COLUMNS) grid.columns(at, 1, info.hidden ? { hidden: true } : { width: info.width!, custom: true });
+    for (const [at, width] of this.#needed) if (at < MAX_COLUMNS && width > USUAL_COLUMN && !this.widths.has(at)) grid.columns(at, 1, { width });
     for (const [at, cells] of [...this.cells].sort(([a], [b]) => a - b))
       for (const [across, cell] of [...cells].sort(([a], [b]) => a - b)) grid.cell(at, across, cell);
     return createSheet(name, id, grid.build(), {
@@ -161,6 +189,14 @@ class SheetMaker {
     cells.set(column, cell);
   }
 
+  // A browser makes the columns of a table as wide as what is in them, up to a point: from there on it breaks the lines.
+  // Gives whether it does.
+  fit(column: number, text: string, { size = 11, bold }: CellFont = {}): boolean {
+    const letters = maxOf(text.split('\n').map((line) => line.length), 0), width = Math.round((letters * (size / 11) * (bold ? 1.1 : 1) + 1.5) * 10) / 10;
+    this.#needed.set(column, Math.max(this.#needed.get(column) ?? 0, Math.min(width, WIDEST)));
+    return width > WIDEST;
+  }
+
   // A cell that shows nothing may hold something all the same.
   putWordless(row: number, column: number, cell: Styled): void {
     this.put(row, column, this.#cell([], cell.element.attributes, formatOfCell(cell, false), row, column));
@@ -169,7 +205,7 @@ class SheetMaker {
   // What is in an element, from top to bottom: texts and tables. In a cell, paragraphs stay together as lines of one text.
   boxesIn(around: Styled, inCell: boolean): Box[] {
     const boxes: Box[] = [];
-    let words = NO_WORDS(), needsBreak = false, hasText = false, block = around;
+    let words = NO_WORDS(), needsBreak = false, hasText = false, block = around, link: Hyperlink | undefined;
     const end = (): void => {
       const text = tidy(words.runs);
       if (text.length || words.pictures.length || words.notes.length || (inCell && words.links.length)) boxes.push(this.#text({ ...words, runs: text }, block));
@@ -183,6 +219,7 @@ class SheetMaker {
         if (needsBreak && hasText) words.runs.push({ text: '\n', props: {} });
         needsBreak = false;
         hasText = true;
+        if (link && !words.links.includes(link)) words.links.push(link);
       }
       words.runs.push({ text, props });
     };
@@ -190,8 +227,15 @@ class SheetMaker {
       for (const child of styled.element.children) {
         if (typeof child === 'string') {
           const space = styled.style['white-space'] ?? '';
+          if (/^(?:pre$|pre-wrap|break-spaces)/.test(space)) { // code: a line for each row
+            child.replace(/\r\n?/g, '\n').split('\n').forEach((line, i) => {
+              if (i && !inCell) end(); else if (i) say('\n', styled);
+              say(line.replaceAll(' ', KEPT), styled);
+            });
+            continue;
+          }
           say(
-            /^pre/.test(space)
+            space === 'pre-line'
               ? child
               : /yes/.test(styled.own['mso-spacerun'] ?? '')
                 ? child.replaceAll('\xa0', ' ')
@@ -207,6 +251,7 @@ class SheetMaker {
           continue;
         }
         if (inner.own.display === 'none') continue;
+        if (isWordSign(inner.own) || isSlideSign(inner.own)) { say(numberOf(child), inner); continue; }
         if (child.name === 'a' && /^#_mso(?:com|anchor)_\d/.test(child.attributes.href ?? '')) {
           words.notes.push(child.attributes.href!);
           continue;
@@ -221,7 +266,9 @@ class SheetMaker {
           continue;
         }
         if (child.name === 'input') {
-          if (!/hidden|password|file/i.test(child.attributes.type ?? '')) say(child.attributes.value ?? '', inner);
+          const { type = '', value = '', checked } = child.attributes;
+          if (/^checkbox$/i.test(type)) say(checked === undefined ? '☐' : '☒', inner);
+          else if (!/hidden|password|file/i.test(type)) say(value, inner);
           continue;
         }
         if (child.name === 'table') {
@@ -229,14 +276,12 @@ class SheetMaker {
           append(boxes, this.#table(inner));
           continue;
         }
-        const link = child.name === 'a' ? child.attributes.href : undefined,
-          isBlock = BLOCKS.has(child.name);
-        if (link && !/^javascript:/i.test(link))
-          words.links.push(
-            link.startsWith('#')
-              ? { anchor: decode(link.slice(1)) }
-              : { url: link, ...(child.attributes.title && { tooltip: child.attributes.title }) },
-          );
+        const to = child.name === 'a' ? child.attributes.href : undefined, before = link,
+          isBlock = BLOCKS.has(child.name) && !/^inline/.test(inner.own.display ?? '');
+        if (to && !/^javascript:/i.test(to)) {
+          link = to.startsWith('#') ? { anchor: decode(to.slice(1)) } : { url: to, ...(child.attributes.title && { tooltip: child.attributes.title }) };
+          words.links.push(link);
+        }
         if (isBlock) {
           if (inCell) needsBreak = true;
           else {
@@ -245,6 +290,7 @@ class SheetMaker {
           }
         }
         walk(inner);
+        link = before;
         if (isBlock) {
           if (inCell) needsBreak = true;
           else {
@@ -263,11 +309,13 @@ class SheetMaker {
     return {
       width: 1, height: 1, runs: words.runs,
       place(row, column, maker, cell) {
-        const hasBreaks = words.runs.some(({ text }) => text!.includes('\n')), { element } = cell ?? block;
-        maker.put(row, column, maker.#cell(words.runs, element.attributes, formatOfCell(cell ?? block, hasBreaks), row, column));
+        const { element } = cell ?? block, text = words.runs.map((run) => run.text).join('');
+        const isBroken = cell !== undefined && element.attributes.colspan === undefined && maker.fit(column, text, fontOf(cell)) && !maker.widths.has(column) && !/^(?:nowrap|pre)$/.test(cell.style['white-space'] ?? '');
+        const format = cell ? formatOfCell(cell, isBroken || text.includes('\n')) : aside(formatOfCell(block, false)), indent = cell ? 0 : listLevel(block);
+        maker.put(row, column, maker.#cell(words.runs, element.attributes, indent ? { ...format, align: { ...format.align, horizontal: 'left', indent } } : format, row, column));
         if (words.links[0] && row < MAX_ROWS && column < MAX_COLUMNS)
           maker.links.push({ range: cellName(row, column), link: words.links[0] });
-        for (const picture of words.pictures) maker.#picture(picture, row, column);
+        if (words.pictures.length) maker.#pictures(words.pictures, row, column, text ? text.split('\n').length : 0);
         for (const note of words.notes) if (row < MAX_ROWS && column < MAX_COLUMNS) maker.notes.set(note, cellName(row, column));
       },
     };
@@ -281,20 +329,33 @@ class SheetMaker {
       const said = code ?? extra, all = withoutUsual(said === format.number ? format : { ...format, ...(said !== undefined && { number: said }) }, value);
       return { ...(value !== undefined && { value }), ...(Object.keys(all).length && { format: all }) };
     };
-    if (value !== undefined || formula !== undefined) return { ...full(value), ...(formula !== undefined && { formula }) };
-    if (!plain) return full();
-    if (!text.includes('\n') && code !== '@') {
+    const known = typeof value === 'string' && formula === undefined ? spacedAs(runs, value) : undefined;
+    if (!known && (value !== undefined || formula !== undefined))
+      return { ...full(value), ...(formula !== undefined && { formula }) };
+    if (!known && !plain) return full();
+    if (!known && !text.includes('\n') && code !== '@') {
       const typed = parseInput(plain, { locale: this.#options.locale ?? 'en-US' });
       if (typed.value !== undefined && typeof typed.value !== 'string') return full(typed.value, typed.number);
     }
-    const isRich = runs.some(({ props }) => !equal(props, runs[0]!.props));
-    if (isRich) return full({ blocks: linesOf(runs) });
-    const [first] = runs, font = first!.props as CellFont; // all of it looks other than the cell: then the cell does
+    const own = known ?? runs, [first] = own;
+    if (own.some(({ props }) => !equal(props, first!.props))) return full({ blocks: linesOf(own) });
+    const font = first!.props as CellFont; // all of it looks other than the cell: then the cell does
     if (Object.keys(font).length) format = { ...format, font: { ...format.font, ...font } };
-    return full(text);
+    return full(known ? value : text);
   }
 
-  #picture({ element, styled }: Picture, row: number, column: number): void {
+  // Beside each other, with the lines of the cell below them.
+  #pictures(pictures: readonly Picture[], row: number, column: number, lines: number): void {
+    let across = 0, height = 0;
+    for (const picture of pictures) {
+      const size = this.#picture(picture, row, column, across);
+      if (size) [across, height] = [across + size.width, Math.max(height, size.height)];
+    }
+    const known = this.rows.get(row), needed = Math.min(height + lines * USUAL_LINE, HIGHEST);
+    if (height && needed > (known?.height ?? USUAL_LINE)) this.rows.set(row, { ...known, height: needed });
+  }
+
+  #picture({ element, styled }: Picture, row: number, column: number, dx: number): { readonly width: number; readonly height: number } | undefined {
     const { src = '', alt } = element.attributes,
       resource = this.#page.resource(src),
       info = resource && sniff(resource.data),
@@ -303,7 +364,7 @@ class SheetMaker {
       ratio = natural && natural.width > 0 ? natural.height / natural.width : 1;
     const width = said.width ?? (said.height !== undefined ? said.height / ratio : (natural?.width ?? 0)),
       height = said.height ?? width * ratio;
-    if (!src || width <= 1 || height <= 1 || (!resource && !/^https?:/i.test(src))) return; // also the dots that count readers
+    if (!src || width <= 1 || height <= 1 || (!resource && !/^https?:/i.test(src))) return undefined; // also the dots that count readers
     let id: string | undefined;
     if (resource) {
       id =
@@ -312,7 +373,7 @@ class SheetMaker {
       setEntry(this.#media, id, { type: info?.type ?? resource.type, data: resource.data });
     }
     this.drawings.push({
-      anchor: { from: { cell: cellName(row, column), dx: 0, dy: 0 }, width, height },
+      anchor: { from: { cell: cellName(row, column), dx, dy: 0 }, width, height },
       move: 'oneCell',
       drawing: {
         type: 'picture',
@@ -323,6 +384,7 @@ class SheetMaker {
         image: { type: 'image', ...(id ? { media: id } : { url: src }) },
       },
     });
+    return { width, height };
   }
 
   // ---- tables ----

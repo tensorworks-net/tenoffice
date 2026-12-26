@@ -1,38 +1,55 @@
 // Lines of OpenDocument are as high as their fonts are; those of PowerPoint are 1.2 times the size, whatever the font. A
 // presentation from there says so (`lineHeight: 'fonts'`), for which PowerPoint has no word: here the difference becomes a
-// part of the line spacing, so that lines stay where they are.
-import { cascadeCharacter, cascadeParagraph, mergeCharacter } from '../../core/drawing/list-style.ts';
-import type { Drawing, ListStyle, TextLevel } from '../../core/drawing/model.ts';
-import type { Theme } from '../../core/drawing/theme.ts';
-import type { Fonts } from '../../core/fonts/fonts.ts';
-import type { CharacterProps, LineSpacing, ParagraphProps } from '../../core/text/properties.ts';
-import { isParagraph, type Paragraph, type RichText } from '../../core/text/text.ts';
-import { isWide } from '../../core/text/unicode/line-break.ts';
-import type { Master, Presentation, SlideBase } from '../model.ts';
-import { sheetOf, sheetOfLayout, sheetOfMaster, sheetOfNotes, stylesOf, type Sheet } from '../resolve/index.ts';
-import { fontName } from './write-style.ts';
+// part of the line spacing, so that lines stay where they are. For the writers of Office's formats.
+import { cascadeCharacter, cascadeParagraph, mergeCharacter } from '../core/drawing/list-style.ts';
+import type { Drawing, ListStyle, TextLevel } from '../core/drawing/model.ts';
+import { themeFonts } from '../core/drawing/paint/paragraphs.ts';
+import type { Theme } from '../core/drawing/theme.ts';
+import type { Fonts } from '../core/fonts/fonts.ts';
+import type { CharacterProps, LineSpacing, ParagraphProps } from '../core/text/properties.ts';
+import { isParagraph, type Paragraph, type RichText } from '../core/text/text.ts';
+import { isWide } from '../core/text/unicode/line-break.ts';
+import type { Master, Presentation, SlideBase } from './model.ts';
+import { sheetOf, sheetOfLayout, sheetOfMaster, sheetOfNotes, stylesOf, type Sheet } from './resolve/index.ts';
 
-const OFFICE = 1.2, DEFAULT_SIZE = 18, USUAL = 'Arial', PERCENT = 100;
+const OFFICE = 1.2, DEFAULT_SIZE = 18, USUAL = 'Arial';
 
 // Above and below the baseline, of a size of 1: of fonts that Office does not come with, and of those whose room between
 // lines is a part of what is known of them elsewhere, which OpenDocument's lines leave out.
-const HEIGHTS: readonly (readonly [name: RegExp, ascent: number, descent: number])[] = [
-  [/^(calibri|carlito|candara|corbel|constantia)\b/i, 0.75, 0.25], [/^(dejavu|bitstream vera|droid sans)\b/i, 0.928, 0.236], [/^(open sans|noto (sans|serif)(?! cjk))\b/i, 1.069, 0.293],
-  [/^(noto (sans|serif) cjk|source han)\b/i, 1.16, 0.288], [/^(liberation serif|thorndale)\b/i, 0.891, 0.216], [/^(liberation mono|cumberland)\b/i, 0.833, 0.3],
+type Heights = readonly [ascent: number, descent: number];
+const HEIGHTS: readonly (readonly [name: RegExp, heights: Heights])[] = [
+  [/^(calibri|carlito|candara|corbel|constantia)\b/i, [0.75, 0.25]], [/^(dejavu|bitstream vera|droid sans)\b/i, [0.928, 0.236]], [/^(open sans|noto (sans|serif)(?! cjk))\b/i, [1.069, 0.293]],
+  [/^(noto (sans|serif) cjk|source han)\b/i, [1.16, 0.288]], [/^(liberation serif|thorndale)\b/i, [0.891, 0.216]], [/^(liberation mono|cumberland)\b/i, [0.833, 0.3]],
 ];
+// Texts of East Asia often name a font that has none of their letters, such as Segoe UI. Then they are shown in one like Noto Sans CJK.
+const EAST_ASIAN = /^(ms |microsoft (yahei|jhenghei)|simsun|nsimsun|simhei|kaiti|fangsong|dengxian|p?mingliu|meiryo|yu |malgun|batang|gulim|dotum|gungsuh|noto (sans|serif) cjk|source han)/i;
+const OTHER_EAST_ASIAN: Heights = [1.16, 0.288];
 
 type Styles = readonly (ListStyle | undefined)[];
 
-export function withOfficeLines(presentation: Presentation, fonts: Fonts): Presentation {
-  if (cascadeParagraph([presentation.defaultText], 0, {}).lineHeight !== 'fonts') return presentation;
+// Whether anything does: the whole presentation, or what was brought into it from another one.
+function goesByFonts({ defaultText, masters, layouts, slides }: Presentation): boolean {
+  const says = (style: ListStyle | undefined): boolean => style !== undefined && [style.base, ...style.levels].some((level) => level?.paragraph?.lineHeight === 'fonts');
+  const inText = (text: RichText | undefined): boolean => text?.blocks.some((block) => isParagraph(block) && block.props.lineHeight === 'fonts') ?? false;
+  const inDrawing = (drawing: Drawing): boolean => (drawing.type === 'group' ? drawing.children.some(inDrawing) : drawing.type === 'shape' ? says(drawing.listStyle) || inText(drawing.text)
+    : drawing.type === 'table' && drawing.table.rows.some(({ cells }) => cells.some((cell) => says(cell.listStyle) || inText(cell.text))));
+  const on = (page: SlideBase | undefined): boolean => page?.shapes.some(inDrawing) ?? false;
+  return says(defaultText) || Object.values(masters).some((master) => says(master.titleStyle) || says(master.bodyStyle) || says(master.otherStyle) || on(master))
+    || Object.values(layouts).some(on) || slides.some((slide) => on(slide) || on(slide.notes));
+}
+
+// `parts`: how finely the format can say line spacing, by default in whole percents.
+export function withOfficeLines(presentation: Presentation, fonts: Fonts, parts = 100): Presentation {
+  if (!goesByFonts(presentation)) return presentation;
 
   // How high a line of these texts is by its fonts, as a part of what PowerPoint makes it.
   function share(runs: readonly { readonly text: string; readonly props: CharacterProps }[], theme: Theme): number {
     let ascent = 0, descent = 0, largest = 0;
     for (const { text, props: { font, size = DEFAULT_SIZE, bold, italic } } of runs) {
-      const latin = fontName(font?.latin ?? '+mn-lt', theme) ?? USUAL, wide = [...text].some((character) => isWide(character.codePointAt(0)!));
-      const family = (wide && fontName(font?.eastAsian, theme)) || latin, known = HEIGHTS.find(([name]) => name.test(family));
-      const metrics = known ? { ascent: known[1] * size, descent: known[2] * size } : fonts.metrics({ family, size, ...(bold && { bold }), ...(italic && { italic }) });
+      const { latin = USUAL, eastAsian } = themeFonts({ latin: '+mn-lt', ...font }, theme) ?? {}, wide = [...text].some((character) => isWide(character.codePointAt(0)!));
+      const family = (wide && eastAsian) || latin;
+      const known = wide && !EAST_ASIAN.test(family) ? OTHER_EAST_ASIAN : HEIGHTS.find(([name]) => name.test(family))?.[1];
+      const metrics = known ? { ascent: known[0] * size, descent: known[1] * size } : fonts.metrics({ family, size, ...(bold && { bold }), ...(italic && { italic }) });
       [ascent, descent, largest] = [Math.max(ascent, metrics.ascent), Math.max(descent, metrics.descent), Math.max(largest, size)];
     }
     return largest > 0 ? (ascent + descent) / (OFFICE * largest) : 1;
@@ -41,7 +58,7 @@ export function withOfficeLines(presentation: Presentation, fonts: Fonts): Prese
   // Undefined if there is nothing to change. Lengths are the same in both.
   function spacing({ lineHeight, lineSpacing }: ParagraphProps, part: number): LineSpacing | undefined {
     if (lineHeight !== 'fonts' || (lineSpacing && !('multiple' in lineSpacing))) return undefined;
-    const before = lineSpacing?.multiple ?? 1, multiple = Math.round(before * part * PERCENT) / PERCENT; // the format has whole percents
+    const before = lineSpacing?.multiple ?? 1, multiple = Math.round(before * part * parts) / parts;
     return multiple === before ? undefined : { multiple };
   }
 

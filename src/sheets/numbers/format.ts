@@ -32,7 +32,7 @@ export function codeOf(cell: PackedCell, format: Message | undefined): string | 
 }
 
 // As many as the number has: up to ten, beyond which there is only what computers add.
-const ownDecimals = (value: number): number => (Number.isInteger(value) ? 0 : (/\.(\d*?)0*$/.exec(Math.abs(value).toFixed(10))?.[1] ?? '').length);
+const ownDecimals = (value: number): number => (Number.isInteger(value) ? 0 : (Math.abs(value).toFixed(10).split('.')[1] ?? '').replace(/(?<!0)0+$/, '').length);
 
 const NEGATIVE: Readonly<Record<number, (code: string) => string>> = { 1: (code) => `${code};[Red]${code}`, 2: (code) => `${code};(${code})`, 3: (code) => `${code};[Red](${code})` };
 const withNegatives = (code: string, format: Message): string => NEGATIVE[format.number(4) ?? 0]?.(code) ?? code;

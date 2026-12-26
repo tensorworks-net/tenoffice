@@ -11,6 +11,7 @@ import type { Chart } from '../model.ts';
 import type { Automatic } from './automatic.ts';
 import type { ChartElement } from './elements.ts';
 import type { Environment } from './environment.ts';
+import type { Rules } from './rules.ts';
 import { sameText } from './texts.ts';
 
 // What the parts of a chart share while it is being painted.
@@ -18,6 +19,7 @@ export interface Kit {
   readonly chart: Chart;
   readonly environment: Environment;
   readonly auto: Automatic;
+  readonly rules: Rules;
   readonly font: CharacterProps;           // of all text in the chart that does not say otherwise
   readonly width: number;
   readonly height: number;

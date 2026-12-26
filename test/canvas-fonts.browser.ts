@@ -61,6 +61,7 @@ const embedded = documents.map(({ fonts = {}, media }) => {
 const PAGE = `
 import { documentFonts, fontsFor } from ${JSON.stringify(join(import.meta.dirname, '../src/core/fonts/document-fonts.ts'))};
 import { canvasFonts } from ${JSON.stringify(join(import.meta.dirname, '../src/core/fonts/canvas-fonts.ts'))};
+import { loadExtra } from ${JSON.stringify(join(import.meta.dirname, '../src/core/fonts/extras.ts'))};
 globalThis.measure = async (faces, jobs) => {
   const set = globalThis.fonts ?? document.fonts;
   await Promise.all(faces.map(async ({ family, url, weight, italic }) => { const face = new FontFace(family, 'url(' + url + ')', { weight: String(weight), style: italic ? 'italic' : 'normal' }); await face.load(); set.add(face); }));
@@ -82,6 +83,7 @@ globalThis.measureEmbedded = async (documents) => {
       ])),
     };
     const refused = [];
+    await loadExtra('unpack');           // as addDocumentFonts does
     for (const faces of documentFonts(opened).embedded.values()) for (const { family, data, weight, style } of faces) {
       try { document.fonts.add(await new FontFace(family, data, { weight, style }).load()); } catch (error) { refused.push(family + ' ' + weight + ': ' + error); }
     }

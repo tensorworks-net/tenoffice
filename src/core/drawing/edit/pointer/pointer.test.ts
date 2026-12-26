@@ -172,6 +172,12 @@ describe('moving', () => {
     expect(new Hand(two, options).drag([150, 120], [347, 120], { altKey: true }).frame()).toMatchObject({ x: 297 });
   });
 
+  test('a copy is aligned with what it is a copy of', () => {
+    const options = { snap: () => ({ within: { x: 0, y: 0, width: 306, height: 600 } }) }; // whose middle is 3 beside that of the first
+    expect(new Hand(two, options).drag([150, 120], [150, 320], { ctrlKey: true }).page.shapes[2]!.frame).toMatchObject({ x: 100, y: 300 });
+    expect(new Hand(two, options).drag([150, 120], [150, 320]).frame()).toMatchObject({ x: 103 });
+  });
+
   test('Escape calls it off, whatever the hand does then', () => {
     const hand = new Hand(two);
     hand.tell([150, 120], 'down');

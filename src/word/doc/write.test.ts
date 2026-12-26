@@ -173,6 +173,9 @@ it('reads a height of lines below nothing as an exact one, even where it is said
   data[at + 4] = 1;
   expect(read(data).body.blocks[0]).toMatchObject({ props: { lineSpacing: { exactly: 14 } } });
 });
+it('keeps that lines are at least 0 high, which is not to say nothing where the style has another height', () => {
+  expect(read(write(createDocument(text(paragraph('a', { lineSpacing: { atLeast: 0 } }))))).body.blocks[0]).toMatchObject({ props: { lineSpacing: { atLeast: 0 } } });
+});
 it('leaves the distance of line numbers to who shows them where Word does', () => {
   const { section } = createDocument(), data = write(createDocument(text(paragraph('a')), { section: { ...section, lineNumbers: { every: 1, distance: 10 } } })), distance = (): number | undefined => read(data).section.lineNumbers?.distance;
   expect(distance()).toBe(10);

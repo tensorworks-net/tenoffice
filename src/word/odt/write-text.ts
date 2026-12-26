@@ -20,7 +20,7 @@ import { isOnlyEnd } from './ends.ts';
 import { DIRECTIONS } from './read-table.ts';
 import type { OdtTarget } from './write-context.ts';
 import { findIndex, writeIndex } from './write-indexes.ts';
-import { InlineWriter, without } from './write-inline.ts';
+import { InlineWriter, without, type Gone } from './write-inline.ts';
 import { ListNest, type ListPlace, type Numbering } from './write-lists.ts';
 import type { ParagraphExtras, WrittenParagraph } from './write-styles.ts';
 import { writeTable } from './write-table.ts';
@@ -155,7 +155,7 @@ export class TextWriter {
 
   // Whether it is a heading, and the list it has to be in: numbers of headings need none.
   #kindOf(block: Paragraph, { resolved }: WrittenParagraph, numbering: Numbering, label: Label | undefined): { readonly name: string; readonly attributes: Record<string, string | number | undefined>; readonly list: ListPlace | undefined } {
-    const { shared: { lists, document } } = this.#target, level = block.props.outlineLevel ?? resolved.props.outlineLevel, list = numbering.place(resolved.props.list, label), heading = level !== undefined && level < 9, attributes: Record<string, string | number | undefined> = {};
+    const { shared: { lists, document } } = this.#target, level = block.props.outlineLevel ?? resolved.props.outlineLevel, list = numbering.place(resolved.props.list, label), heading = level !== undefined && level >= 0 && level < 9, attributes: Record<string, string | number | undefined> = {};
     let listed = list !== undefined;
     if (heading) {
       attributes['text:outline-level'] = level + 1;
@@ -164,7 +164,7 @@ export class TextWriter {
         const usual = resolveParagraph(document, resolved.style === undefined ? {} : { style: resolved.style }).props.list;
         listed = !(usual?.level === level && lists.look(usual.id) === list.look);
         if (!listed && list.start !== undefined) Object.assign(attributes, { 'text:restart-numbering': 'true', 'text:start-value': list.start });
-      } else if (!list && (lists.numbersHeadings(level) || block.props.list === null)) attributes['text:is-list-header'] = 'true';
+      } else if (!list && (lists.numbersHeadings(level) || block.props.list === null || (resolved.props.list && !label))) attributes['text:is-list-header'] = 'true';
     }
     return { name: heading ? 'text:h' : 'text:p', attributes, list: listed ? list : undefined };
   }
@@ -191,12 +191,11 @@ export class TextWriter {
     };
     const flushGone = (): void => {
       if (!gone) return;
-      const { like, paragraphs } = gone;
+      const { like, paragraphs } = gone, embed: Gone = { type: 'gone', write: () => changes.deletion(deletionOf(like)!, changes.aside(() => this.#deleted(paragraphs))) };
       gone = undefined;
-      nodes.push(...changes.enter(like), changes.deletion(deletionOf(like)!, changes.aside(() => this.#deleted(paragraphs))));
+      kept.push({ embed, props: without(like, 'link') });
     };
     const remove = (props: Inline['props'], inlines: readonly Inline[], block: Paragraph): void => {
-      flushKept();
       if (gone && !(sameRevision(deletionOf(gone.like), deletionOf(props)) && sameRevision(gone.like.inserted, props.inserted))) flushGone();
       gone ??= { like: props, paragraphs: [{ block, look, label: labels[chain.indexOf(block)], content: [] }] };
       append(gone.paragraphs.at(-1)!.content, inlines);
@@ -208,12 +207,15 @@ export class TextWriter {
         if (part.every(({ props }) => deletionOf(props))) remove(inline.props, part, block);
         else {
           if (inline.text !== undefined || !isMark(inline)) flushGone();
-          append(kept, part.length > 1 ? part.filter(({ props }) => !deletionOf(props)) : part);
+          const left = part.length > 1 ? part.filter(({ props }) => !deletionOf(props)) : part;
+          if (left.length < part.length) this.#target.out.warn('What was deleted within a field is left out');
+          append(kept, left);
         }
         j = end;
       }
       if (i === chain.length - 1) break;
       remove(mark, [], block);
+      flushKept();
       look = looks[i + 1]!;
       gone!.paragraphs.push({ block: chain[i + 1]!, look, label: labels[i + 1], content: [] });
     }

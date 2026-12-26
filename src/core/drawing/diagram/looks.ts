@@ -5,7 +5,8 @@ import { child, elements, type XmlElement } from '../../package/xml.ts';
 import type { ShapeLook, ShapeStyle } from '../model.ts';
 import { readColors } from '../ooxml/color.ts';
 import { readStyle } from '../ooxml/look.ts';
-import { readScene } from '../ooxml/scene.ts';
+import { readDepth, readScene, readStage } from '../ooxml/scene.ts';
+import { isTurned } from '../paint/depth/stage.ts';
 
 export interface Looks {
   // For the box with this label that is the index-th of `count`.
@@ -18,13 +19,13 @@ const OTHERWISE = 'node1';                 // the label of what has none, or one
 export function readLooks(colors: XmlElement | undefined, styles: XmlElement | undefined, context: ColorContext | undefined): Looks {
   const byName = (element: XmlElement | undefined): Map<string, XmlElement> =>
     new Map([...elements(element, 'dgm:styleLbl')].map((one) => [one.attributes['name'] ?? '', one]));
-  const colorsOf = byName(colors), stylesOf = byName(styles);
+  const colorsOf = byName(colors), stylesOf = byName(styles), depthIn = isTurned(readStage(styles)) ? readDepth : readScene; // before one camera none has its own
   return {
     letters: (label, index, count) => colorAt(child(colorsOf.get(label), 'dgm:txFillClrLst'), index, count, context),
     of(label, index, count) {
       const own = colorsOf.get(label) ?? colorsOf.get(OTHERWISE), look = stylesOf.get(label) ?? stylesOf.get(OTHERWISE);
       const pick = (name: string): Color | undefined => colorAt(child(own, name), index, count, context);
-      const { line, fill, effect, font } = readStyle(child(look, 'dgm:style')) ?? {}, scene3d = readScene(look);
+      const { line, fill, effect, font } = readStyle(child(look, 'dgm:style')) ?? {}, scene3d = depthIn(look);
       const colored = <T extends object>(reference: T | undefined, color: Color | undefined): T | undefined =>
         (reference && color ? { ...reference, color } : reference);
       const style: ShapeStyle = {

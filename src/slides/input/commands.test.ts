@@ -300,6 +300,27 @@ describe('tables', () => {
     expect(me.selected).toBe('0[1,0]: 1');
   });
 
+  test('its frame is as high as its rows are with their texts, and is sized from there', () => {
+    const me = at(on(grid(2, 2))), rows = (): readonly number[] => (me.document.slides[0]!.shapes[0] as TableFrame).table.rows.map(({ height }) => height), frame = () => me.document.slides[0]!.shapes[0]!.frame!;
+    me.click(cell(0, 0));
+    me.type('one\ntwo\nthree');
+    const { height } = frame(), first = height - 40;
+    expect([rows(), first > 60]).toEqual([[40, 40], true]);
+    me.drag([[250, 100 + first], [250, 110 + first]]);
+    expect([rows()[0], frame().height]).toEqual([expect.closeTo(first + 10), expect.closeTo(height + 10)]);
+    me.editor.undo();
+    me.editor.selection = { drawings: [{ path: ['slides', 0, 'shapes', 0] }] };
+    me.drag([[frame().x + frame().width / 2, 100 + height], [frame().x + frame().width / 2, 200 + height]]);
+    expect(frame().height).toBeCloseTo(height + 100);
+    expect(rows()[0]! + rows()[1]!).toBeCloseTo(height + 100);
+    expect(rows()[0]! / rows()[1]!).toBeCloseTo(first / 40);
+    me.editor.undo();
+    me.click(cell(0, 0));
+    me.press({ does: 'all' });
+    me.input({ does: 'delete', unit: 'letter', direction: -1 });
+    expect([rows(), frame().height]).toEqual([[40, 40], 80]);
+  });
+
   test('dragging from cell to cell selects cells, which are emptied and formatted together', () => {
     const me = at(on(grid(2, 2)));
     me.click(cell(0, 0));
@@ -460,6 +481,7 @@ describe('in a chart', () => {
     me.type('Weeks');
     expect([plainText(shownIn(me).axes[0]!.title!.text!), me.selected]).toEqual(['Weeks', '0.chart.axes.0.title: 5']);
     me.press({ does: 'escape' });
+    me.click(middleOf(me, label)); // all labels of the series, and then this one
     me.click(middleOf(me, label));
     me.press({ does: 'edit' });
     expect(me.selected).toBe('0.chart.series.0.labels.points.1: 0-3');

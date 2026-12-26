@@ -1,6 +1,5 @@
 // A lesson: equations in texts, in boxes of their own and in the cells of a table, a video, a chart and marks by hand.
 import type { Hand, Point } from '../slides-day.browser.ts';
-import { summaryOf } from './summary.ts';
 
 // Two seconds of a stone that falls, recorded by the browser itself.
 const film = async (me: Hand): Promise<{ readonly name: string; readonly mimeType: string; readonly buffer: Buffer }> => {
@@ -28,10 +27,7 @@ const film = async (me: Hand): Promise<{ readonly name: string; readonly mimeTyp
 };
 
 export async function lesson(me: Hand): Promise<void> {
-  const heading: Point = [480, 60], says = async (what: string, ...lines: readonly string[]): Promise<void> => {
-    const all = summaryOf(await me.document());
-    for (const line of lines) await me.check(`${what}: ${line}`, true, all.some((one) => one.includes(line)));
-  };
+  const heading: Point = [480, 60];
 
   // 1: the title
   await me.choose('Design', 'School');
@@ -60,7 +56,7 @@ export async function lesson(me: Hand): Promise<void> {
   await me.keys('ArrowRight');
   await me.type(', a parabola');
   await me.picture('02-words');
-  await says('the equations are among the words', 'it falls at [9.81 m/s]', 'So its speed is [v=g*t]', 'And the way [');
+  await me.says('the equations are among the words', 'it falls at [9.81 m/s]', 'So its speed is [v=g*t]', 'And the way [');
   await me.slow('writing equations among words');
 
   // 3: a derivation, each step in a box of its own; the third is a copy of the second, changed
@@ -89,8 +85,9 @@ export async function lesson(me: Hand): Promise<void> {
   await me.drag([500, 150], [500, 250], 'Control');
   await me.keys('Control+d');
   await me.keys('Escape');
-  for (const [i, text] of ['solved for the time', 'or summed up over all of it'].entries()) {
-    await me.click([560, 268 + 100 * i], 3);
+  for (const text of ['or summed up over all of it', 'solved for the time']) {
+    const next = (await me.seen()).findLast((seen) => seen.text === 'What we know')!;
+    await me.click([next.x + 40, next.y + next.height / 2], 3);
     await me.type(text);
     await me.keys('Escape', 'Escape');
   }
@@ -101,14 +98,17 @@ export async function lesson(me: Hand): Promise<void> {
   await me.click(heading);
   await me.type('See for yourself');
   await me.keys('Escape', 'Escape');
-  await me.file('Video', await film(me));
-  const video = ({ type }: { type: string }): boolean => type === 'picture';
-  await me.page.waitForFunction(`app.seen().some(({ type }) => type === 'picture')`);
-  let own = await me.find(video);
-  await me.drag([own.x + 1, own.y + 1], [own.x + own.width * 0.25, own.y + own.height * 0.25]);
-  own = await me.find(video);
-  await me.drag([own.x + own.width / 2, own.y + own.height / 2], [480, 320]);
-  await me.keys('Escape');
+  if (await me.page.evaluate(`typeof MediaRecorder === 'undefined'`)) console.log('lesson: without a video, for this browser cannot make one');
+  else {
+    await me.file('Video', await film(me));
+    const video = ({ type }: { type: string }): boolean => type === 'picture';
+    await me.page.waitForFunction(`app.seen().some(({ type }) => type === 'picture')`);
+    let own = await me.find(video);
+    await me.drag([own.x + 1, own.y + 1], [own.x + own.width * 0.25, own.y + own.height * 0.25]);
+    own = await me.find(video);
+    await me.drag([own.x + own.width / 2, own.y + own.height / 2], [480, 320]);
+    await me.keys('Escape');
+  }
   await me.picture('04-video');
   await me.slow('putting in the video');
 
@@ -129,7 +129,7 @@ export async function lesson(me: Hand): Promise<void> {
     if (!cell.startsWith('=v')) await me.keys('Tab');
   }
   await me.picture('05-table');
-  await says('the cells have equations', '5 m | [t=√(10/9.81)] | ', '45 m |  | [v=√(2g*s)]');
+  await me.says('the cells have equations', '5 m | [t=√(10/9.81)] | ', '45 m |  | [v=√(2g*s)]');
   await me.slow('writing equations in cells');
 
   // 6: a chart of the way, drawn on by hand
@@ -148,8 +148,9 @@ export async function lesson(me: Hand): Promise<void> {
   }
   await me.button('Data');
   const plot = await me.find(({ type }) => type === 'chart');
-  await me.click([plot.x + plot.width / 2, plot.y + plot.height * 0.93]); // the legend, then what it says of the third series
-  await me.keys('Escape');
+  await me.click([plot.x + plot.width * 0.85, plot.y + plot.height * 0.757]); // the last point of the third series, which is not wanted
+  await me.check('the third series is clicked', { element: 'series', series: 2 }, await me.page.evaluate('app.part()'));
+  await me.keys('Delete', 'Escape');
   await me.button('Pen');
   await me.hand([[600, 200], [660, 230], [720, 240], [780, 220]]);
   await me.hand([[760, 214], [782, 220], [770, 240]]);

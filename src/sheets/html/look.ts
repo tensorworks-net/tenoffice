@@ -111,7 +111,7 @@ function readFormat(styled: Styled, hasBreaks: boolean): CellFormat {
     font = fontOf(styled),
     fill = fillOf(styled),
     borders = bordersOf(own),
-    align = alignOf(style, own, hasBreaks);
+    align = alignOf(style, own, hasBreaks, /^t[dh]$/.test(styled.element.name));
   const protection = own['mso-protection'] ?? '';
   return {
     ...(number !== undefined && { number }),
@@ -213,7 +213,7 @@ function bordersOf(own: Style): CellBorders | undefined {
   return Object.keys(borders).length ? borders : undefined;
 }
 
-function alignOf(style: Style, own: Style, hasBreaks: boolean): CellAlign | undefined {
+function alignOf(style: Style, own: Style, hasBreaks: boolean, isCell: boolean): CellAlign | undefined {
   const align: Mutable<CellAlign> = {},
     rotation = Number.parseFloat(own['mso-rotate'] ?? ''),
     indent = Number.parseFloat(own['mso-char-indent-count'] ?? '');
@@ -221,7 +221,7 @@ function alignOf(style: Style, own: Style, hasBreaks: boolean): CellAlign | unde
     vertical = entryOf(VERTICAL, own['vertical-align']?.toLowerCase() ?? '');
   if (horizontal) align.horizontal = horizontal;
   if (vertical && vertical !== 'bottom') align.vertical = vertical;
-  if (hasBreaks || own['white-space'] === 'normal') align.wrap = true;
+  if (hasBreaks || (isCell && own['white-space'] === 'normal')) align.wrap = true;
   if (own['mso-text-control'] === 'shrinktofit') align.shrink = true;
   if (rotation) align.rotation = Math.max(-90, Math.min(90, rotation));
   else if (own['layout-flow'] === 'vertical') align.rotation = 'stacked';

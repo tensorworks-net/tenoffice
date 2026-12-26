@@ -11,15 +11,20 @@ import {
 } from '../../core/edit/change.ts';
 import type { Refused } from '../../core/edit/check.ts';
 import type { SharedDocument } from '../../core/edit/editor.ts';
+import { sidesFrom } from '../../core/edit/reuniting.ts';
 import { Replica, type Anchor, type Inside, type Made, type PlaceIn, type ReplicaOptions, type Undone } from '../../core/edit/replica.ts';
+import type { CellPlace } from '../../core/edit/grids.ts';
+import { BASE, type Id, type Sequence } from '../../core/edit/sequence.ts';
 import { sheetName } from '../create.ts';
 import { Grid, type GridEdit } from '../grid.ts';
 import type { Cell, Sheet, Workbook } from '../model.ts';
 import { axisOf } from './axis.ts';
 import { canonical, leadsElsewhere, LOST, shown, type Axes, type Kind, type Structure, type Where } from './canonical.ts';
-import { grids } from './cells.ts';
+import { grids, type SheetGrids } from './cells.ts';
 import { fits } from './fits.ts';
 import { countingAt, originAt, textsIn } from './texts.ts';
+import { reuniting } from './apart.ts';
+import { carriedText, type CellId } from './carried.ts';
 
 type Reading = (text: string, kind: Kind, where: Where, path: Path) => string;
 
@@ -28,6 +33,7 @@ const SHEETS: Path = ['sheets'];
 export class SharedWorkbook implements SharedDocument<Workbook> {
   readonly #replica: Replica<Workbook>;    // its document is the canonical one
   readonly #began: Workbook;
+  #grids: SheetGrids | undefined;
   readonly #options: Omit<ReplicaOptions, 'grids'>;
   readonly #original: Originals;
   readonly #moved = new Set<ObjectId>();   // sheets whose rows or columns have come or gone since `#structure` was made
@@ -42,7 +48,7 @@ export class SharedWorkbook implements SharedDocument<Workbook> {
     this.#replica = new Replica(workbook, {
       ...own,
       fits: (place, value) => fits(place, value) && (own.fits?.(place, value) ?? true),
-      grids: grids((grid) => this.#moved.add(grid.slice(0, -'/grid'.length))),
+      grids: (host) => (this.#grids = grids((grid) => this.#moved.add(grid.slice(0, -'/grid'.length)))(host)),
     });
     this.#began = workbook;
     this.#options = own;
@@ -123,6 +129,32 @@ export class SharedWorkbook implements SharedDocument<Workbook> {
       this.#isRearranged ||= this.#replica.changes(version).some((change) => change.ops.some(rearranges));
       return { ops: this.#follow(ops), refused };
     });
+  }
+
+  // For who comes back after working without hearing of the others (apart.ts): `known` is what both sides had, `own` are the numbers with
+  // which one has written since.
+  reunite(known: Version, own: readonly number[] = [this.client]): Made {
+    const axis = (grid: ObjectId, what: string): Sequence<unknown> | undefined => this.#replica.sequence(propertyId(grid, what));
+    const idIn = (grid: ObjectId, what: string, index: number): Id => axis(grid, what)?.idAt(index) ?? [BASE, index];
+    const idAt = (grid: ObjectId, { row, column }: CellPlace): CellId => [idIn(grid, 'rows', row), idIn(grid, 'columns', column)];
+    return this.commit(reuniting({
+      grids: this.#grids!, idAt,
+      sideOf: sidesFrom(known, own),
+      at: (grid, what, id) => {
+        const sequence = axis(grid, what);
+        if (!sequence) return { index: id[1], isThere: true };
+        const { run, offset } = sequence.find(id);
+        return { index: sequence.indexOf(run) + (run.visible ? offset : 0), isThere: run.visible };
+      },
+      sheet: (grid) => {
+        const path = this.find(grid)?.slice(0, 2);
+        return path && { path, sheet: get(this.#shown, path) as Sheet };
+      },
+      moved: (grid, cell, from, place) => {
+        const sheet = grid.slice(0, -'/grid'.length), to = idAt(grid, place);
+        return inCell(cell, (text, kind) => this.#show(kind === 'formula' ? carriedText(text, from, to) : text, kind, { sheet }));
+      },
+    }));
   }
 
   acknowledge(): Change {

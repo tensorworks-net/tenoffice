@@ -152,7 +152,7 @@ function readChildren(element: XmlElement, context: ReadContext): Drawing[] {
 
 function readGroup(element: XmlElement, context: ReadContext, outer?: XmlElement): Group {
   const look = inner(element, 'grpSpPr'), transform = child(look, 'a:xfrm');
-  const { fill, effects } = readLook(look, context), canvas = element.name === 'wpc:wpc';
+  const { fill, effects, scene3d } = readLook(look, context), canvas = element.name === 'wpc:wpc';
   const frame = readFrame(transform);
   return defined<Group>({
     type: 'group',
@@ -161,6 +161,7 @@ function readGroup(element: XmlElement, context: ReadContext, outer?: XmlElement
     inner: readInnerFrame(transform) ?? { x: 0, y: 0, width: frame?.width ?? 0, height: frame?.height ?? 0 },
     fill,
     effects,
+    scene3d,
     children: readChildren(element, context),
     background: canvas ? readBackdrop(child(element, 'wpc:bg'), child(element, 'wpc:whole'), context) : undefined,
     extra: leftover(element, context),
@@ -291,8 +292,8 @@ function writePicture(picture: Picture, words: 'p' | 'xdr' | 'cdr' | 'pic', cont
     picture.style && words !== 'pic' && writeStyle(picture.style, `${words}:style`));
 }
 
-function writeGroupLook({ frame, inner: box, fill, effects }: Group, name: string, context: WriteContext): XmlElement {
-  const look = writeLook({ ...(fill && { fill }), ...(effects && { effects }) }, name, context);
+function writeGroupLook({ frame, inner: box, fill, effects, scene3d }: Group, name: string, context: WriteContext): XmlElement {
+  const look = writeLook({ ...(fill && { fill }), ...(effects && { effects }), ...(scene3d && { scene3d }) }, name, context);
   return { ...look, children: [...(frame ? [writeFrame(frame, 'a:xfrm', box)] : []), ...look.children] };
 }
 

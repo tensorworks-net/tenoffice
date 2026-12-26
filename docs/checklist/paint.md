@@ -65,6 +65,8 @@ An application paints on every keystroke, with mostly the same objects in the sc
   its own below and above what changes (`paintNext`, which `showPage` uses): of 2,000 shapes one is dragged at the cost of one. So it is inside a
   group of which a part changes, such as a table in one cell of which somebody writes
 - [x] An object that layout makes anew counts as the one before at its place if it looks the same (`paintNext`)
+- [x] What is painted again wherever it goes (`GroupItem.isLasting`), as the tiles of a sheet that is scrolled, has a picture of its own, if there is
+  enough on it (`canvas/lasting.ts`). None is made of what flies past, nor for a first painting, which is there sooner without
 - [~] But not for `paintScene`, which knows of no picture before: there its shadows and blurs are worked out again
 
 ## PDF (ISO 32000-1)
@@ -102,12 +104,16 @@ An application paints on every keystroke, with mostly the same objects in the sc
 - [x] Tables with the scope of their heads and what their cells span (14.8.5.7), also those of printed sheets
 - [~] Without that an item of a list is a paragraph that begins with its number or bullet
 - [x] The language of the document and of what is in another (14.9.2); the title in the window's title bar
-- [x] PDF/A-2 and, with files inside, PDF/A-3, levels a, b and u (`archive`; ISO 19005-2 and -3). It needs `fonts` from files. VERA3A
-- [~] PDF/UA-1 (`accessible`; ISO 14289-1): levels of headings are made regular, rows equally long, notes and fields are in the tree. VERAUA
+- [x] PDF/A-2 and, with files inside, PDF/A-3, levels a, b and u (`archive`; ISO 19005-2 and -3). It needs `fonts` from files.
+  veraPDF passes level 3a for the first five pages of all of 537 documents, 100 of them with comments, 84 with controls
+- [~] PDF/UA-1 (`accessible`; ISO 14289-1): levels of headings are made regular, rows equally long, notes and fields are in the tree.
+  veraPDF passes all of the same 537 documents but those with pictures that nobody has described (76) and one with a link that had no text
   What only a person can say is told to `onWarning`, with the pages: pictures without a description, no language, no title. Then the file
   does not claim to be PDF/UA. Whether descriptions, order and headings are good ones nobody has checked by hand
 
-How long it takes, on a busy server: SPEED
+How long it takes, on a busy server: 438 pages of text with headings in 5 s, 1.1 MB, with one part of each font in the file, and 200 MB of memory for it. 200 slides with
+a photo of two million pixels on each in 1 s, 18 MB, with 80 MB for it, for photos are not decoded; the same photo under 200 names is there once
+(0.2 MB). Making the photos smaller takes 0.1 s for each, one after the other.
 
 ## Printing (`print/`)
 
@@ -118,7 +124,8 @@ How long it takes, on a busy server: SPEED
 - [x] Nothing of the browser's around it: no margins, date or address
 - [x] The fonts come along, only the glyphs that are needed, so what is printed has the same letters as the canvas
 - [x] Afterwards the frame, the addresses of the pictures and the title are as before
-- [x] Chromium: each sheet as large as its page, also of several sizes and turned. PRINTCHROMIUM
+- [x] Chromium: each sheet as large as its page, also of several sizes and turned. In 18 documents of all applications
+  nothing is where it should not be, but for shadows (1.8 % of one page)
 - [~] Firefox: the sheets have the size of the paper that is chosen, and pages of another size are made smaller to fit, or turned
 - [~] Safari has one size of paper for all, so pages that lie among standing ones are turned. Tried with WebKitGTK, which is Safari's engine but not its
   dialog; and nobody has tried an iPhone
@@ -130,7 +137,9 @@ How long it takes, on a busy server: SPEED
 
 - [x] PNG, JPEG and SVG everywhere; WebP where the canvas can write it (not in Safari)
 - [x] As wide or high as wanted, or at a density, which is noted in PNG and JPEG; with paper of any color, or none
-- [x] SVG with its fonts inside, as many glyphs as it needs, or with its letters as shapes, or with only the names of the fonts. PICTURES
+- [x] SVG with its fonts inside, as many glyphs as it needs, or with its letters as shapes, or with only the names of the fonts.
+  In Chromium, Firefox and WebKit without any of the fonts the first pages of 30 documents and 7 scenes differ from our PNG in 0.2 % of their area, with fonts
+  and with shapes. The one above 2 % has borders thinner than a pixel, which are a whole pixel in a PNG as on the screen
 - [~] Small capitals that a font does not have are drawn by the browser, but are left as small letters where they are shapes
 - [x] Emoji are pictures in both, for their fonts are large and not known to all programs
 - [x] One larger than any canvas is made in strips

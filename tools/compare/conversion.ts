@@ -21,15 +21,19 @@ export interface Conversion {
 
 const write = writeAny as (document: AnyDocument, format: string, options: { onWarning: (warning: { message: string }) => void }) => Promise<Uint8Array>;
 
+// LibreOffice makes the rows of these files whole pixels, as Excel does, if they say that they are of Excel, and those of all
+// others as high as is said. So a book that comes from another format is not to say so here, or no row is where it was.
+const EXCELS = ['xlsx', 'xlsm', 'xlsb'];
+const withoutProgram = (document: AnyDocument): AnyDocument => ({ ...document, properties: { ...document.properties, application: undefined } }) as AnyDocument;
+
 // Reads it and writes it to `output`.
-export async function convert({ file, to, output }: Task & { type: 'convert' }): Promise<Conversion> {
+export async function convert({ file, format, to, output }: Task & { type: 'convert' }): Promise<Conversion> {
   try {
     const start = performance.now(), opened = await readDocument(file), between = performance.now(), document = opened.document as AnyDocument;
     if (document.kind === 'slides' && !document.slides.length) return { status: 'empty' };
-    // A date in a layout is only the place for one. LibreOffice may have drawn the original on another day.
-    if (mayChange(document.kind === 'slides' ? { ...opened, document: { ...document, layouts: {}, masters: {} } } : opened)) return { status: 'changing' };
+    if (mayChange(opened)) return { status: 'changing' };
     const warnings = new Set(opened.warnings.map(({ message }) => `reading: ${message}`));
-    await writeFile(output, await write(document, to, { onWarning: ({ message }) => warnings.add(message) }));
+    await writeFile(output, await write(EXCELS.includes(to) && !EXCELS.includes(format) ? withoutProgram(document) : document, to, { onWarning: ({ message }) => warnings.add(message) }));
     return { status: 'ok', warnings: [...warnings].slice(0, 20), time: { read: Math.round(between - start), write: Math.round(performance.now() - between) } };
   } catch (error) {
     return { status: error instanceof NotThere ? 'missing' : 'crashed', error: describe(error) };
@@ -72,10 +76,14 @@ export async function compareConverted({ sha256, path, format, to, among }: Conv
   return { ...result, score: scoreOf(result) };
 }
 
-// One page as a picture: of the original, of what we wrote, and one over the other.
-export async function besides({ sha256, format, to, among }: Converted, page: number, height: number): Promise<Buffer | undefined> {
-  const [theirs, our] = await Promise.all([referencePicture(sha256, page), referencePicture(sha256, page, among)]);
-  const pictures = Object.entries({ [`the original, ${format}`]: theirs, [`ours, ${to}`]: our, 'blue: only in the original, orange: only in ours': theirs && our && overlay(our, theirs) });
+// One page as a picture: of the original, of what we wrote, one over the other, and of what somebody else wrote.
+export async function besides(ours: Converted, page: number, height: number, control?: Converted, whose = ''): Promise<Buffer | undefined> {
+  const { sha256, format, to } = ours;
+  const [theirs, our, own] = await Promise.all([referencePicture(sha256, page), referencePicture(sha256, page, ours.among), control && referencePicture(sha256, page, control.among)]);
+  const pictures = Object.entries({
+    [`the original, ${format}`]: theirs, [`ours, ${to}`]: our, 'blue: only in the original, orange: only in ours': theirs && our && overlay(our, theirs),
+    [`${whose}, ${to}`]: own,
+  });
   const there = pictures.flatMap(([caption, picture]) => (picture ? [{ caption, picture }] : []));
   return there.length ? sideBySide(there, height) : undefined;
 }

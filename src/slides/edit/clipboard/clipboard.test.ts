@@ -41,7 +41,7 @@ test('paragraphs, breaks and white space as a browser shows them', () => {
 });
 
 test('lists, also those that Word writes as paragraphs', () => {
-  expect(read(textOfHtml('<ul><li>a<ul><li>b</li></ul></li><li><p>c</p><p>d</p></li></ul><ol start=3><li>e</ol>'))).toBe('* a\n  * b\n* c\nd\n1 e');
+  expect(read(textOfHtml('<ul><li>a<ul><li>b</li></ul></li><li><p>c</p><p>d</p></li></ul><ol start=3><li>e</ol>'))).toBe('* a\n  * b\n* c\n- d\n1 e');
   expect(textOfHtml('<ol type=a start=3><li>e</ol>').blocks[0]).toMatchObject({ props: { bullet: { scheme: 'alphaLcPeriod', start: 3 }, indentStart: 22.5, indentFirst: -22.5 } });
   const word = "<p style='mso-list:l0 level2 lfo1'><![if !supportLists]><span style='mso-list:Ignore'>b)<span>&nbsp;&nbsp;</span></span><![endif]>text</p>";
   expect(textOfHtml(word).blocks[0]).toMatchObject({ props: { level: 1, bullet: { type: 'number', scheme: 'alphaLcParenR' } }, content: [{ text: 'text' }] });

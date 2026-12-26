@@ -4,9 +4,9 @@
 //     In their own format: the parts of the package that are gone, by kind, with the elements that named them; what names a part
 //     that is not there; then the elements (with what they are in) and attributes that a file had and has no longer, inside the
 //     parts that stayed, with the values they had. Not every one is a loss: some say what is so anyway. `--fewer` also lists what
-//     a file has less often than before.
+//     a file has less often than before. And words that nothing in the file has any more, whether a reader saw them or not.
 //   ./dev small node test/losses.corpus.ts docx,xlsx,pptx --as odt,ods,odp
-//     In another format, each in that at the same place: the properties of our model that a document had and has no longer when what was written is read again, and
+//     In another format, each in that at the same place: the properties of our model that a document had and has no longer when what was written is read again, with their values, and
 //     words that are missing, and in text documents the numbers of lists that are others. "silent": in so many of these files `onWarning` said nothing at all. Beside it the message that goes
 //     with the loss most often, if there is one. A loss may also be the reader's of the other format.
 //   Both: which files failed, whether they were refused with a reason, and all warnings.
@@ -88,7 +88,7 @@ for (const [at, format] of formats.split(',').entries()) {
       if (values.as) {
         const again = await read(saved, { name: `a.${as}` }), [before, after] = [featuresOf(document), featuresOf(again)];
         const isGone = (what: string): boolean => what !== '' && !after.said.has(what);
-        for (const [what, n] of before.said) if (isGone(what) && !(what.includes('=') && isGone(what.slice(0, what.indexOf('=')))) && ![...before.within.get(what)!].every(isGone)) report.lose('the document no longer says', what, path, { times: n, warnings });
+        for (const [what, n] of before.said) if (isGone(what) && !(what.includes('=') && isGone(what.slice(0, what.indexOf('=')))) && ![...before.within.get(what)!].every(isGone)) report.lose('the document no longer says', what, path, { times: n, warnings, about: before.values.get(what) });
         const words = [...before.words].map(([word, n]) => [word, n - (after.words.get(word) ?? 0)] as const).filter(([, n]) => n > 0);
         if (words.length) report.lose('text', 'words are missing', path, { times: words.reduce((sum, [, n]) => sum + n, 0), warnings, about: words });
         if (document.kind === 'word' && again.kind === 'word') {
@@ -102,6 +102,8 @@ for (const [at, format] of formats.split(',').entries()) {
       if (password) continue;              // what is in there cannot be looked at from here
       const [before, after] = [contentsOf(data, format), contentsOf(saved, as)], kinds = new Set(after.parts.map(({ kind }) => kind));
       for (const { kind, by, name, size } of partsGone(before, after)) for (const who of by) report.lose('parts that are gone', `${kind} ← ${who}`, path, { warnings, about: [[`${name.split('/').at(-1)!.replace(/\d+/g, '#')} ${size >= 1024 ? `${Math.round(size / 1024)} KB` : `${size} bytes`}`, 1]] });
+      const words = [...before.words].filter((word) => !after.words.has(word));
+      if (words.length) report.lose('text', 'words are missing', path, { times: words.length, warnings, about: words.map((word) => [word, 1] as const) });
       for (const what of new Set(after.dangling)) if (!before.dangling.includes(what)) report.lose('names a part that is not there', what, path, { warnings });
       for (const [what, n] of before.said) {
         const now = after.said.get(what) ?? 0;

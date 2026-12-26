@@ -9,11 +9,12 @@
 // "The Art of the Fugue" by Weidner and Kleppmann). Every element hangs on one of the two that it was put between: on the
 // one after it if that was itself put right after the one before it, else on the one before it. That makes a tree, in which
 // only those that hang on the same side of the same element have to be compared, however much is around them.
-
+//
 // Stretches of a text can be shown elsewhere than where they are (arrangement.ts). An index always counts elements as they are
 // shown; the order of runs is that of the sequence.
 
-import { arranged, rearranging, type Arrangement, type Move, type Shift, type Stretch } from './arrangement.ts';
+import { rearranging, type Move, type Stretch } from '../document/rearranging.ts';
+import { arranged, Segments, type Arrangement, type Shift } from './arrangement.ts';
 import { ByCounter } from './by-counter.ts';
 
 export type Id = readonly [client: number, counter: number];
@@ -55,20 +56,12 @@ export interface Moved {
   readonly after: Id | null;
   readonly last: Id;
 }
-// Where the segments of an arrangement are now, by how many elements come before each: of all, of the visible ones, and as they are
-// shown.
-interface Measured {
-  readonly revision: number;
-  readonly all: readonly number[];
-  readonly visible: readonly number[];
-  readonly shown: readonly number[];
-  readonly counts: readonly number[];      // of visible elements
-  readonly ranks: readonly number[];       // which of the segments it is, as they are shown
-}
+
 interface Arranged extends Arrangement {
+  readonly moved: readonly Moved[];
   readonly ids: readonly (Id | null)[];    // what is right before each cut
   readonly names: ReadonlySet<string>;
-  now?: Measured;
+  now?: { readonly revision: number; readonly segments: Segments };
 }
 
 const CHUNK = 64;              // runs in one at least before it is divided
@@ -125,7 +118,7 @@ export class Sequence<S> {
   // The visible element at an index.
   at(index: number): Place<S> {
     if (!this.#arranged) return this.#at(index);
-    const [stretch] = this.#stretches(index, 1);
+    const [stretch] = this.#segments.stretches(index, 1);
     if (!stretch) throw new RangeError('There is no such element');
     return this.#at(stretch.at);
   }
@@ -162,7 +155,7 @@ export class Sequence<S> {
   // How many visible elements come before a run, as they are shown.
   indexOf(run: Run<S>): number {
     const index = this.#before(run, (item) => item.visible, seen);
-    return this.#arranged ? this.#shownAt(this.#before(run, (item) => item.length, (item) => item.length), index).index : index;
+    return this.#arranged ? this.#segments.shownAt(this.#before(run, (item) => item.length, (item) => item.length), index).index : index;
   }
 
   // The same, looked for from the last place on, for who asks for one after the other.
@@ -228,7 +221,8 @@ export class Sequence<S> {
 
   // What an element inserted before the visible one at `index` stands between.
   gapAt(index: number): { readonly after: Id | null; readonly before: Id | null } {
-    if (!index) return this.#beginning(this.#arranged?.order[0]);
+    // If a stretch from the very beginning is shown elsewhere, nothing can come before it, and what is shown first is what follows.
+    if (!index) return this.#beginning(this.#arranged?.order[this.#arranged.ids[0] ? 0 : 1]);
     const { run, offset } = this.at(index - 1);
     const after: Id = [run.client, run.counter + offset];
     if (offset + 1 < run.length) return { after, before: [run.client, run.counter + offset + 1] };
@@ -247,12 +241,12 @@ export class Sequence<S> {
   // The ids of visible elements, as few ranges as they make. `stands` says for which run another one stands.
   idsAt(index: number, count: number, stands = (run: Run<S>): Run<S> => run): IdRange[] {
     if (!this.#arranged) return this.#idsAt(index, count, stands);
-    return this.#stretches(index, count).flatMap(({ at, count }) => this.#idsAt(at, count, stands));
+    return this.#segments.stretches(index, count).flatMap(({ at, count }) => this.#idsAt(at, count, stands));
   }
 
   #idsAt(index: number, count: number, stands: (run: Run<S>) => Run<S>): IdRange[] {
     const ranges: [number, number, number][] = [];
-    let place: Place<S> | undefined = count ? this.at(index) : undefined;
+    let place: Place<S> | undefined = count ? this.#at(index) : undefined;
     while (place && count > 0) {
       const { run, offset }: Place<S> = place;
       if (run.visible) {
@@ -303,7 +297,8 @@ export class Sequence<S> {
   }
 
   // Of two that hang on the same side of the same element. Any rule would do that is the same for all; with this one, what
-  // two people write from the end to the beginning is not mixed either.
+  // two people write from the end to the beginning is not mixed either. The places of a stretch that is moved in several parts stand
+  // between the same two, and stay in the order in which they come.
   #isBefore(a: Run<S>, b: Run<S>): boolean {
     if (sameId(a.right, b.right)) return a.client < b.client;
     return !a.right || (b.right !== null && this.orderOf(a.right) > this.orderOf(b.right));
@@ -355,7 +350,7 @@ export class Sequence<S> {
     for (const [index, count] of stretches) {
       if (index <= last || count < 1) throw new RangeError('It is before the last one');
       last = index + count - 1;
-      if (this.#arranged) for (const { at, count: some } of this.#stretches(index, count)) all.push([at, some]);
+      if (this.#arranged) for (const { at, count: some } of this.#segments.stretches(index, count)) all.push([at, some]);
       else all.push([index, count]);
     }
     const idAt = (index: number): Id => idIn(this.#at(index));
@@ -374,7 +369,7 @@ export class Sequence<S> {
       if (chunk.touched) {
         let index = start, order = before;
         for (const run of chunk.runs) {
-          if (run.touched) result.push({ run, ...(this.#arranged ? this.#shownAt(order, index) : { index, rank: 0 }) });
+          if (run.touched) result.push({ run, ...(this.#arranged ? this.#segments.shownAt(order, index) : { index, rank: 0 }) });
           if (run.visible) index += run.length;
           order += run.length;
           run.touched = false;
@@ -387,15 +382,30 @@ export class Sequence<S> {
     return this.#arranged ? result.sort((a, b) => a.rank - b.rank) : result;
   }
 
-  // All runs as they are shown.
-  *shown(): Generator<Run<S>> {
-    if (!this.#arranged) return yield* this.runs();
+  // All runs as they are shown, with the places by which they come to be there: that behind which a run is shown, if it has been moved,
+  // that behind which this one is, and so on.
+  *shown(): Generator<{ readonly run: Run<S>; readonly places: readonly Id[] }> {
+    if (!this.#arranged) {
+      for (const run of this.runs()) yield { run, places: [] };
+      return;
+    }
     const { order, ids } = this.#arranged;
     for (const segment of order) {
+      const places = this.#placesOf(segment);
       const before = segment ? ids[segment - 1]! : null, last = ids[segment] && this.find(ids[segment]).run;
       if (last === null) continue;         // the cut is at the very beginning
-      for (let run = this.next(before ? this.find(before).run : undefined); run; run = run === last ? undefined : this.next(run)) yield run;
+      for (let run = this.next(before ? this.find(before).run : undefined); run; run = run === last ? undefined : this.next(run)) yield { run, places };
     }
+  }
+
+  #placesOf(segment: number): readonly Id[] {
+    const { holders, moved, ids } = this.#arranged!, places: Id[] = [];
+    for (let holder; (holder = holders[segment]!) >= 0; ) {
+      const { place } = moved[holder]!;
+      places.push(place);
+      segment = ids.findIndex((id) => sameId(id, place)); // which ends with the place
+    }
+    return places;
   }
 
   // All runs in order.
@@ -461,7 +471,7 @@ export class Sequence<S> {
   // Shows these where they have been moved to, the latest at the end, and all others where they are. Returns how what is visible comes to
   // be shown like that.
   arrange(moved: readonly Moved[]): Move[] {
-    const before = this.#visibleStretches();
+    const before = this.#stretchesShown;
     this.revision++;
     this.#near = undefined;
     this.#arranged = undefined;
@@ -470,16 +480,16 @@ export class Sequence<S> {
       const shifts = moved.map((_, i): Shift => ({ from: offsets[3 * i]!, to: offsets[3 * i + 1]!, place: offsets[3 * i + 2]! }));
       const arrangement = arranged(shifts), idOf = new Map(offsets.map((offset, i) => [offset, all[i]!]));
       const ids = arrangement.cuts.map((cut) => idOf.get(cut)!);
-      this.#arranged = { ...arrangement, ids, names: new Set(ids.map((id) => id && nameOf(id)).filter((name) => name !== null)) };
+      this.#arranged = { ...arrangement, moved, ids, names: new Set(ids.map((id) => id && nameOf(id)).filter((name) => name !== null)) };
     }
-    return rearranging(before, this.#visibleStretches());
+    return rearranging(before, this.#stretchesShown);
   }
 
   // How a stretch of visible elements can be named so that all that is in it goes along: what comes before each part of it in the
   // sequence, and its last element.
   partsOf(index: number, count: number): Pick<Moved, 'after' | 'last'>[] {
     const parts: { readonly holder: number; readonly at: number; last: number }[] = [];
-    for (const { at, count: some, segment } of this.#arranged ? this.#stretches(index, count) : [{ at: index, count, segment: 0 }]) {
+    for (const { at, count: some, segment } of this.#arranged ? this.#segments.stretches(index, count) : [{ at: index, count, segment: 0 }]) {
       const holder = this.#arranged?.holders[segment] ?? -1, last = at + some - 1, around = parts.findLastIndex((part) => part.holder === holder);
       // What is between two parts of the same has its place there, and goes along with it.
       if (around < 0) parts.push({ holder, at, last });
@@ -514,55 +524,16 @@ export class Sequence<S> {
     });
   }
 
-  get #now(): Measured {
-    const arrangement = this.#arranged!;
-    if (arrangement.now?.revision === this.revision) return arrangement.now;
-    const cuts = [{ all: 0, visible: 0 }, ...this.#measure(arrangement.ids)], { length } = this, shown: number[] = [], ranks: number[] = [];
-    const counts = cuts.map(({ visible }, i) => (cuts[i + 1]?.visible ?? length) - visible);
-    let sum = 0;
-    for (const [rank, segment] of arrangement.order.entries()) {
-      [shown[segment], ranks[segment]] = [sum, rank];
-      sum += counts[segment]!;
-    }
-    return (arrangement.now = { revision: this.revision, all: cuts.map(({ all }) => all), visible: cuts.map(({ visible }) => visible), shown, counts, ranks });
+  // What is visible, as it is shown.
+  get #stretchesShown(): readonly Stretch[] {
+    return this.#arranged ? this.#segments.visible : [[0, this.length]];
   }
 
-  // Where something is shown that has so many elements before it in the sequence, and so many visible ones.
-  #shownAt(order: number, index: number): { readonly index: number; readonly rank: number } {
-    const { all, visible, shown, ranks } = this.#now;
-    let low = 0, high = all.length;        // the last segment that does not begin after it
-    while (high - low > 1) {
-      const middle = (low + high) >> 1;
-      if (all[middle]! <= order) low = middle;
-      else high = middle;
-    }
-    return { index: shown[low]! + index - visible[low]!, rank: ranks[low]! };
-  }
-
-  // Of elements that are shown in a row those that are in a row in the sequence, by how many visible ones come before them there.
-  #stretches(index: number, count: number): { readonly at: number; readonly count: number; readonly segment: number }[] {
-    const { order } = this.#arranged!, { visible, shown, counts } = this.#now, result: { at: number; count: number; segment: number }[] = [];
-    let low = 0, high = order.length;
-    while (high - low > 1) {
-      const middle = (low + high) >> 1;
-      if (shown[order[middle]!]! <= index) low = middle;
-      else high = middle;
-    }
-    for (; count > 0 && low < order.length; low++) {
-      const segment = order[low]!, skip = index - shown[segment]!, some = Math.min(count, counts[segment]! - skip);
-      if (some <= 0) continue;
-      result.push({ at: visible[segment]! + skip, count: some, segment });
-      index += some;
-      count -= some;
-    }
-    if (count > 0) throw new RangeError('There are not that many elements');
-    return result;
-  }
-
-  #visibleStretches(): Stretch[] {
-    if (!this.#arranged) return [[0, this.length]];
-    const { visible, counts } = this.#now;
-    return this.#arranged.order.map((segment): Stretch => [visible[segment]!, counts[segment]!]);
+  // The segments as they are now.
+  get #segments(): Segments {
+    const arranged = this.#arranged!;
+    if (arranged.now?.revision !== this.revision) arranged.now = { revision: this.revision, segments: new Segments(arranged.order, this.#measure(arranged.ids), this.length) };
+    return arranged.now.segments;
   }
 
   // ---- runs ----

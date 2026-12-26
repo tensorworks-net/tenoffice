@@ -224,6 +224,7 @@ export interface TimeCondition {
 export interface TimeTarget {
   readonly slide?: true;
   readonly shape?: string;
+  readonly bookmark?: string;              // a place in the film or sound that the shape plays: what waits for it begins there
   readonly background?: true;              // the shape without its text
   readonly paragraphs?: readonly [first: number, last: number];
   readonly characters?: readonly [first: number, last: number];

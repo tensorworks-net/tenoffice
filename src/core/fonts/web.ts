@@ -16,7 +16,9 @@ import { addFace, facesHere, type FaceSet } from './faces.ts';
 import { fileFonts, type FaceFile, type FaceSource, type FileFonts, type FileFontsOptions, hasAll, hasWhole } from './file-fonts.ts';
 import { type FontFile, type Glyph, readFonts } from './font-file.ts';
 import { type HyphenationPatterns, type Hyphenate, hyphenation } from '../text/hyphenation.ts';
-import { baseLetter, isSquare, readWidths } from './office-fonts.ts';
+import { baseLetter } from './office-characters.ts';
+import { isSquare, readWidths } from './office-fonts.ts';
+import { type Closer, kerningOf } from './office-pairs.ts';
 import { type CharacterSet, type FaceStyle, fileOf, type FontPack, hyphensFile, type PackedFace, readSets, readSlices, slicesFile, unicodeRange } from './pack.ts';
 import { hasSyllables } from './scripts.ts';
 import type { Measures } from './tables.ts';
@@ -149,6 +151,9 @@ interface Part {
   font?: FontFile | undefined;
 }
 
+// Fonts that have the letters of one of Office as close as that one.
+const MADE_AFTER: Readonly<Record<string, string>> = { Carlito: 'calibri', 'Liberation Sans': 'arial', 'Liberation Serif': 'times new roman' };
+
 class Face implements FaceSource {
   readonly families: readonly [string];
   readonly weight: number;
@@ -171,7 +176,10 @@ class Face implements FaceSource {
     this.sliced = cut && { name: cut[0], sketch: this.sketchOf(shared.sets[cut[1]]!) };
   }
 
-  private sketchOf(characters: CharacterSet): Sketch { return new Sketch(this.packed, characters, this.shared.proportions); }
+  private sketchOf(characters: CharacterSet): Sketch {
+    const like = entryOf(MADE_AFTER, this.families[0]);
+    return new Sketch(this.packed, characters, this.shared.proportions, like ? kerningOf({ family: like, bold: this.weight > 400, italic: this.italic }) : undefined);
+  }
   private partOf(name: string, characters: CharacterSet, slice?: number): Part {
     return { face: this, path: fileOf(this.shared.pack, this.families[0], this.style, name, slice), characters, sketch: this.sketchOf(characters) };
   }
@@ -242,8 +250,10 @@ class Sketch implements FaceFile {
   private readonly widths: ReadonlyMap<string, number>;
   private readonly average: number;
   private readonly proportions: ReadonlyMap<string, number>;
+  private readonly closer: Closer | undefined;
 
-  constructor([, measures, widths]: PackedFace, characters: CharacterSet, proportions: ReadonlyMap<string, number>) {
+  constructor([, measures, widths]: PackedFace, characters: CharacterSet, proportions: ReadonlyMap<string, number>, closer?: Closer) {
+    this.closer = closer;
     this.measures = readMeasures(measures);
     this.characters = characters;
     this.widths = typeof widths === 'string' ? readWidths(widths, 1) : NO_WIDTHS;
@@ -260,12 +270,15 @@ class Sketch implements FaceFile {
     return isSquare(char) ? this.measures.unitsPerEm : this.average * (this.proportions.get(char) ?? 1.1);
   };
 
-  shape(text: string, options?: { readonly rtl?: boolean }): Glyph[] {
+  shape(text: string, options?: { readonly rtl?: boolean; readonly features?: readonly string[] }): Glyph[] {
     this.needed(text);
+    const closer = options?.features?.includes('-kern') ? undefined : this.closer;
     let cluster = 0;
     const glyphs = Array.from(text, (char): Glyph => {
-      const code = char.codePointAt(0)!, glyph = { glyph: code, code, advance: this.advance(code), x: 0, y: 0, cluster };
-      cluster += char.length;
+      const code = char.codePointAt(0)!, next = cluster + char.length;
+      const between = closer && next < text.length ? closer(char + String.fromCodePoint(text.codePointAt(next)!)) * this.measures.unitsPerEm : 0;
+      const glyph = { glyph: code, code, advance: this.advance(code) - between, x: 0, y: 0, cluster };
+      cluster = next;
       return glyph;
     });
     return options?.rtl ? glyphs.reverse() : glyphs;

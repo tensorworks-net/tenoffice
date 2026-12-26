@@ -111,6 +111,32 @@ test('text shrinks until it fits, or the shape grows', () => {
   expect(grown.y + grown.height).toBeCloseTo(50);
   expect(textLayout(long, environment, grown)!.block.height).toBeLessThan(grown.height - 7.2);
 });
+test('where a file does not say how far, text shrinks in the steps of LibreOffice, and empty paragraphs at its end need no room', () => {
+  const open = (words: string, height: number, body = {}): Shape => shape({ text: richText(words), body: { ...body, fit: { type: 'text', isOpen: true }, insetTop: 0, insetBottom: 0 } }, { height });
+  const sizes = (drawing: Shape) => textLayout(drawing, environment)!.block.parts.flatMap(({ lines }) => lines.flatMap(({ fragments }) => fragments.flatMap((one) => ('style' in one ? one.style.size : []))));
+  const full = textLayout(shape({ text: richText('a\nb\nc') }), environment)!.block.height;
+  expect(sizes(open('a\nb\nc', full))).toEqual([10, 10, 10]);
+  expect(sizes(open('a\nb\nc', full * 0.91))).toEqual([10, 10, 10]);   // only the lines are closer together
+  expect(sizes(open('a\nb\nc', full * 0.86))).toEqual([9, 9, 9]);
+  expect(sizes(open('a\nb\nc', full * 0.1))).toEqual([3, 3, 3]);
+  expect(sizes(open('a\n\n', full / 3 + 0.1))[0]).toBe(10);
+  const { block, room } = textLayout(open('a\n\n', full / 3 + 0.1, { anchor: 'bottom' }), environment)!;
+  expect(block.parts[0]!.y + block.height / 3).toBeCloseTo(room.height, 0);
+});
+
+test('a block of text at a side is as wide as its longest line', () => {
+  const text = richText([paragraph('aaaaaaaa', { align: 'center' }), paragraph('aa', { align: 'center' }), paragraph('aa', { align: 'right' }), paragraph('aa')]);
+  const starts = (anchorSide?: 'left' | 'right') => textLayout(shape({ text, body: { insetLeft: 0, insetRight: 0, ...(anchorSide && { anchorSide }) } }), environment)!.block.parts.map(({ x, lines: [line] }) => Math.round(x + line!.x));
+  const [wide, narrow, right, left] = starts() as [number, number, number, number], free = 2 * wide;
+  expect(starts('left')).toEqual([0, narrow - free / 2, right - free, left]);
+  expect(starts('right')).toEqual([free, narrow + free / 2, right, left + free]);
+});
+
+test('a film without a picture is dark, a sound shows nothing', () => {
+  const player = (kind: 'video' | 'audio') => paths(paint({ type: 'picture', id: '1', frame: { x: 0, y: 0, width: 10, height: 10 }, image: { type: 'image' }, media: { kind, media: 'm' } })).map(colorOf);
+  expect([player('video'), player('audio')]).toEqual([[[67, 67, 67, 1]], []]);
+});
+
 test('a shape grows to the height that PowerPoint gives it', () => { // which files have as 369332 and 646331 EMU
   const paragraphs: DrawingEnvironment['paragraphs'] = (text, { box }) => shapeParagraphs(text, { styles: [asListStyle({ size: 18 })], box }, environment)
     .map(({ paragraph, ...rest }) => ({ ...rest, paragraph: { ...paragraph, compatibility: { lineHeight: 'slides' } } }));

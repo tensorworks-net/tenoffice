@@ -12,7 +12,7 @@ export {
   type ShowClick, type ShowOptions, type ShowPlace, type ShowPointer, type ShowProgress, type ShowState,
 } from './state.ts';
 export { click, follow, pointAt, type ShowSpot } from './point.ts';
-export { playing, type Playing, type Sound } from './media.ts';
+export { playing, playingBeside, withFilms, type Playing, type Sound } from './media.ts';
 export { paintNext, paintShow, rehearse } from './paint.ts';
 export { notesOf } from '../resolve/index.ts';
 export { Players } from './players.ts';

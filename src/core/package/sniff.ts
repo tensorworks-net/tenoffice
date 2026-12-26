@@ -142,7 +142,7 @@ function sniffXml(text: string): Sniffed | undefined {
   return found(app === 'sheets' ? 'flat-xlsx' : app === 'slides' ? 'flat-pptx' : 'flat-docx');
 }
 
-const MARKDOWN = /^(?:#{1,6} \S|```|[-*] \[[ x]\] |\|? *:?-{3,}:? *\|)|\[[^\]\n]{1,200}\]\([^)\s]+\)|^(?:={3,}|-{3,})$/m;
+const MARKDOWN = /^(?:#{1,6} \S|```|[-*] \[[ x]\] |\|? *:?-{3,}:? *\|)|\[[^\]\n]{1,200}\]\([^)\s]{1,300}\)|^(?:={3,}|-{3,})$/m;
 
 // A table if its first lines have the same number of separators, some at least.
 function guessText(text: string): FileFormat {

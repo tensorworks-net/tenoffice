@@ -2,7 +2,7 @@
 // defaults and theme are the same objects, so an edit of the text costs nothing here.
 import { entryOf } from '../../core/entries.ts';
 import type { CharacterProps, ParagraphProps } from '../../core/text/properties.ts';
-import type { ColorContext } from '../../core/color.ts';
+import { resolveColor, type ColorContext, type Rgba } from '../../core/color.ts';
 import { isEmpty } from '../../core/text/text.ts';
 import type { List, ListDefinition, ListLevel, Settings, Style, StyleCondition, TableCondition, WordDocument } from '../model.ts';
 import { mergeCell, mergeCharacter, mergeParagraph, mergeRow, mergeTable, NONE } from './merge.ts';
@@ -16,6 +16,7 @@ export const isOn = (setting: string | boolean | undefined): boolean => setting 
 export interface StyleSheet {
   readonly document: WordDocument;         // of which only what is not text is used
   readonly colors: ColorContext;
+  readonly page: Rgba | undefined;         // the color that all pages have, if it is shown
   readonly paragraphStyle: string | undefined;                 // the default one, 'Normal'
   readonly tableStyle: string | undefined;
   // The style and those it is based on, the most basic first.
@@ -33,7 +34,7 @@ export interface TableStyle extends StyleCondition {
 
 const sheets = new WeakMap<WordDocument['styles'], StyleSheet>();
 const DEEPEST = 100;                       // styles based on each other. Word itself allows some ten
-const PARTS = ['defaults', 'theme', 'lists', 'listDefinitions', 'settings', 'fonts'] as const;
+const PARTS = ['defaults', 'theme', 'lists', 'listDefinitions', 'settings', 'fonts', 'background'] as const;
 
 export function styleSheet(document: WordDocument): StyleSheet {
   const known = sheets.get(document.styles);
@@ -44,7 +45,7 @@ export function styleSheet(document: WordDocument): StyleSheet {
 }
 
 function makeSheet(document: WordDocument): StyleSheet {
-  const { styles, theme, settings } = document;
+  const { styles, theme, settings, background } = document, colors: ColorContext = { theme: theme.colors, ...(settings.colorMap && { map: settings.colorMap }) };
   const defaultOf = (type: Style['type']): string | undefined => Object.keys(styles).findLast((id) => entryOf(styles, id)!.type === type && entryOf(styles, id)!.default);
   const chains = new Map<string, readonly Style[]>(), characters = new Map<string, CharacterProps>(), tables = new Map<string, TableStyle>();
   const levels = new Map<string, ListLevel | undefined>();
@@ -67,7 +68,7 @@ function makeSheet(document: WordDocument): StyleSheet {
 
   return {
     document,
-    colors: { theme: theme.colors, ...(settings.colorMap && { map: settings.colorMap }) },
+    colors, page: settings.showBackground && background && !('auto' in background) ? resolveColor(background, colors) : undefined,
     paragraphStyle: defaultOf('paragraph'),
     tableStyle: defaultOf('table'),
     chain,

@@ -11,6 +11,7 @@ import type { CellRange } from '../grid.ts';
 import type { AutoFilter, Comparison, DefinedName, FilterColumn, Sheet, SheetTable, SortState } from '../model.ts';
 import { areaName, areaOf, intersection, parseRange, rangeName } from '../refs.ts';
 import { addressOf, COMPARISONS } from './conditions.ts';
+import { hasButtons } from './losses.ts';
 
 type Of<T extends FilterColumn['type']> = Extract<FilterColumn, { readonly type: T }>;
 
@@ -104,10 +105,10 @@ export function readDatabases(parent: XmlElement | undefined, sheets: readonly P
     if (!range || place.sheet === undefined || !sheets.some((sheet) => sheet.name === place.sheet)) continue;
     let own = result.get(place.sheet);
     if (!own) result.set(place.sheet, (own = {}));
-    const hasButtons = attributes['table:display-filter-buttons'] === 'true', hasHeader = attributes['table:contains-header'] !== 'false';
+    const shows = attributes['table:display-filter-buttons'] === 'true', hasHeader = attributes['table:contains-header'] !== 'false';
     const filter = readFilter(element, range, hasHeader);
     if (!name || ANONYMOUS.test(name)) {
-      if ((hasButtons || filter.columns) && !own.filter) own.filter = filter;
+      if ((shows || filter.columns) && !own.filter) own.filter = filter;
       else {
         const sort = readSort(child(element, 'table:sort'), range, hasHeader, false);
         if (sort) own.sort ??= sort;
@@ -121,7 +122,7 @@ export function readDatabases(parent: XmlElement | undefined, sheets: readonly P
       const { sort, ...plain } = filter;
       (own.tables ??= []).push({
         id: String(++count), name, range: rangeName(range), ...(!hasHeader && { header: false }), ...(hasTotals && { totals: true }), columns: headers.map((header, i) => ({ name: hasHeader ? header : `Column${i + 1}` })),
-        ...((hasButtons || plain.columns) && hasHeader && { filter: { ...plain, range: rangeName(hasTotals ? { ...range, bottom: range.bottom - 1 } : range) } }), ...(sort && { sort }), ...rest(element),
+        ...((shows || plain.columns) && hasHeader && { filter: { ...plain, range: rangeName(hasTotals ? { ...range, bottom: range.bottom - 1 } : range) } }), ...(sort && { sort }), ...rest(element),
       });
     } else names.push({ name: asName(name), formula: areaName(areaOf(range, true, { sheet: place.sheet })), extra: serialize(element) });
   }
@@ -182,12 +183,12 @@ export function writeDatabases(sheets: readonly Sheet[], names: readonly Defined
       ...tables.flatMap((table): XmlElement[] => {
         const at = parseRange(table.range), [kept] = table.extra ? parseKept(table.extra).filter(({ name: kind }) => kind === 'table:database-range') : [];
         return at ? [xml('table:database-range', {
-          'table:name': table.name, 'table:target-range-address': addressOf(at, name), 'table:contains-header': table.header === false ? 'false' : undefined, 'table:display-filter-buttons': table.filter ? 'true' : undefined,
+          'table:name': table.name, 'table:target-range-address': addressOf(at, name), 'table:contains-header': table.header === false ? 'false' : undefined, 'table:display-filter-buttons': table.filter && hasButtons(table.filter) ? 'true' : undefined,
           'calcext:contains-footer': table.totals ? 'true' : undefined, ...kept?.attributes,
         }, arranged([...(kept?.children.filter(isElement) ?? []), writeFilter(table.filter, rgb), writeSort(table.sort ?? table.filter?.sort, at)]))] : [];
       }),
       ...(range && (filter || sort) ? [xml('table:database-range', {
-        'table:name': `${FILTER}${index}`, 'table:target-range-address': addressOf(range, name), 'table:contains-header': hasHeader ? undefined : 'false', 'table:display-filter-buttons': filter ? 'true' : undefined,
+        'table:name': `${FILTER}${index}`, 'table:target-range-address': addressOf(range, name), 'table:contains-header': hasHeader ? undefined : 'false', 'table:display-filter-buttons': filter && hasButtons(filter) ? 'true' : undefined,
       }, writeFilter(filter, rgb), writeSort(order, range))] : []),
     ];
   });

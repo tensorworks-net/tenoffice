@@ -9,7 +9,7 @@ import { child, elements, isElement, serialize, textContent, xml, type XmlElemen
 import type { Hyperlink } from '../text/properties.ts';
 import { readBorders, readPadding, toLine } from './borders.ts';
 import { readChart } from './charts.ts';
-import type { OdfInput, ShapeText } from './context.ts';
+import type { OdfInput, PlayedAs, ShapeText } from './context.ts';
 import { shownAs } from './controls.ts';
 import { readEnhanced } from './enhanced.ts';
 import { readExtrusion } from './extrusion.ts';
@@ -26,7 +26,7 @@ import { geometryOf, parsePath, parsePoints } from './paths.ts';
 import type { OdfStyle, OdfStyles } from './styles.ts';
 import { readDrawingTable } from './tables.ts';
 import { hasText } from './text.ts';
-import { angle, color, defined, integer, length, percent, round, withOpacity, type Attributes, type Mutable } from './values.ts';
+import { angle, color, defined, integer, length, number, percent, round, withOpacity, type Attributes, type Mutable } from './values.ts';
 
 export const DRAWINGS: ReadonlySet<string> = new Set([
   'draw:frame', 'draw:custom-shape', 'draw:rect', 'draw:ellipse', 'draw:circle', 'draw:line', 'draw:connector', 'draw:polyline', 'draw:polygon', 'draw:path', 'draw:regular-polygon', 'draw:g', 'draw:caption',
@@ -221,13 +221,19 @@ function textOf(shape: XmlElement, element: XmlElement, style: OdfStyle | undefi
 export const holdsText = ({ name }: XmlElement, style: OdfStyle | undefined, styles: OdfStyles): boolean =>
   name === 'draw:custom-shape' && styles.chain(style).some((one) => !one.automatic && one.name === 'Frame');
 
-// OpenOffice before 3.4 wrote of its new shapes that text wraps in them where it does not.
-const SAYS_THE_OPPOSITE = /OpenOffice\.org_project\/(6[48]|3[0-3])\dm/;
+// Whether text goes on in another line where the shape ends. It never does in the shapes of before 2005. OpenOffice 2, and 3
+// at first, says the opposite, and those before 3.4 say nothing where it does not.
+function wrapIn(element: XmlElement, said: boolean | undefined, generator: string): boolean | undefined {
+  if (element.name !== 'draw:custom-shape') return false;
+  const [, version, build] = /_project\/(\d\d\d)m\d+\$Build-(\d+)/.exec(generator)?.map(Number) ?? [];
+  if (version === undefined || version >= 700 || (version >= 340 && version < 640)) return said;
+  return version >= 640 || (version === 300 && build! < 9316) ? said === false : said === true;
+}
 
 function readShape(element: XmlElement, { geometry, frame, connector: ends, body: more, wordArt, depth, isLine }: Outline, input: OdfInput): Shape {
   const style = styleOf(element, input), graphic = graphicOf(style, input);
   const said = hasText(element) || more ? textOf(element, element, style, input, frame.width) : undefined;
-  const shown = said && element.name === 'draw:custom-shape' && SAYS_THE_OPPOSITE.test(input.file.generator) ? { ...said, body: { ...said.body, wrap: said.body?.wrap === false } } : said;
+  const wrap = said && wrapIn(element, said.body?.wrap, input.file.generator), { wrap: _, ...body } = said?.body ?? {}, shown = said && { ...said, body: { ...body, ...(wrap !== undefined && { wrap }) } };
   const look = defined<Pick<Shape, 'fill' | 'line' | 'effects'>>({
     fill: isLine ? undefined : fillOf(graphic, input, 'solid', frame), line: lineOf(graphic, input, 'solid'), effects: readEffects(graphic),
   }), scene3d = depth && readExtrusion(depth, graphic.attributes, look.fill);
@@ -280,12 +286,16 @@ function readFrameContent(element: XmlElement, input: OdfInput): Drawing | undef
   const image = readImage(images, frame, graphic, input);
   if (plugin) {
     const playback = readPlayback(plugin, input);
-    if (playback) return { type: 'picture', ...base, image: image ?? { type: 'image' }, media: playback };
+    if (playback) {
+      input.plays?.(base.id, readPlayedAs(plugin));
+      return { type: 'picture', ...base, image: image ?? { type: 'image' }, media: playback };
+    }
   }
-  if (!images.length) return contents.some(({ name }) => /^draw:(applet|floating-frame|plugin)$/.test(name)) ? { type: 'object', ...base, extra: keepDrawing(element, input) } : { type: 'shape', ...base, textBox: true, geometry: { preset: 'rect' }, ...look };
-  const written = images.find((inner) => hasText(inner));
   // The usual fill and line of shapes are not for a picture that is not there.
-  const picture: Picture = { type: 'picture', ...base, image: image ?? { type: 'image' }, ...(style || image?.media ? look : NO_LOOK) };
+  const bare = Object.keys(graphicOf(styleOf(element, { styles: input.styles }), input).attributes).length ? look : NO_LOOK;
+  if (!images.length) return contents.some(({ name }) => /^draw:(applet|floating-frame|plugin)$/.test(name)) ? { type: 'object', ...base, extra: keepDrawing(element, input) } : { type: 'shape', ...base, textBox: true, geometry: { preset: 'rect' }, ...bare };
+  const written = images.find((inner) => hasText(inner));
+  const picture: Picture = { type: 'picture', ...base, image: image ?? { type: 'image' }, ...(image?.media ? look : bare) };
   if (!written) return picture;
   // A picture with text on it: LibreOffice's shape filled with one.
   const shown = textOf(element, written, style, input);
@@ -350,6 +360,12 @@ function readPlayback(plugin: XmlElement, input: OdfInput): MediaPlayback | unde
   const href = plugin.attributes['xlink:href'], id = input.media.add(input.file, href), name = id ? entryOf(input.media.media, id)!.type : href ?? '';
   if (!href) return undefined;
   return { kind: /^audio|\.(mp3|wav|ogg|m4a|aac|flac|wma|aiff?|mid)$/i.test(name) ? 'audio' : 'video', ...(id ? { media: id } : { url: href }) };
+}
+
+// Volumes are decibels: 0 is all of it.
+function readPlayedAs(plugin: XmlElement): PlayedAs {
+  const said = new Map([...elements(plugin, 'draw:param')].map(({ attributes }) => [attributes['draw:name'], attributes['draw:value']])), decibels = number(said.get('VolumeDB')) ?? 0;
+  return { ...(said.get('Loop') === 'true' && { loop: true }), ...(said.get('Mute') === 'true' && { muted: true }), ...(decibels < 0 && { volume: round(10 ** (decibels / 20), 2) }) };
 }
 
 // ---- documents in documents ----

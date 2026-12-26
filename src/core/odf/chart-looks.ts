@@ -1,7 +1,8 @@
 // Small changes to the looks and the texts of charts, where the model and OpenDocument have them in different places.
 import type { ChartLook } from '../chart/model.ts';
 import { isElement, textContent, xml, type XmlElement, type XmlNode } from '../package/xml.ts';
-import { isParagraph, type RichText } from '../text/text.ts';
+import { equal } from '../equal.ts';
+import { isParagraph, type Inline, type RichText } from '../text/text.ts';
 import type { Color } from '../color.ts';
 import type { CharacterProps } from '../text/properties.ts';
 import { color, defined, length, opacityOf, percent, toLength, toPercent, withOpacity, type Attributes } from './values.ts';
@@ -16,6 +17,20 @@ export const opaque = (fill: ChartLook['fill']): ChartLook['fill'] => {
 // What the runs of a text have where they say nothing
 export const withFont = ({ blocks }: RichText, font: CharacterProps | undefined): RichText => ({
   blocks: blocks.map((block) => (isParagraph(block) ? { ...block, content: block.content.map((inline) => ('props' in inline ? { ...inline, props: { ...font, ...inline.props } } : inline)) } : block)),
+});
+
+// The text of something with a font of its own, without what its letters say of that once more.
+export const withoutFont = ({ blocks }: RichText, font: CharacterProps | undefined): RichText => ({
+  blocks: blocks.map((block) => {
+    if (!isParagraph(block)) return block;
+    const content: Inline[] = [];
+    for (const inline of block.content) {
+      const props = Object.fromEntries(Object.entries(inline.props).filter(([key, value]) => !equal(value, font?.[key as keyof CharacterProps]))), last = content.at(-1);
+      if (last?.text !== undefined && inline.text !== undefined && equal(last.props, props)) content[content.length - 1] = { text: last.text + inline.text, props };
+      else content.push({ ...inline, props });
+    }
+    return { ...block, content };
+  }),
 });
 
 // What a label says instead of its amount. LibreOffice has each part in a span, and new lines as such in one of their own.

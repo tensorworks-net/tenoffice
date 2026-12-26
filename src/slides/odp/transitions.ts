@@ -14,7 +14,8 @@ type Options = NonNullable<Transition['options']>;
 interface Kind { readonly type: string; readonly options?: Options }
 interface Named { readonly name: string; readonly color?: string } // 'type subtype reverse'
 
-const FROM = [['Left', 'l'], ['Right', 'r'], ['Bottom', 'u'], ['Top', 'd'], ['BottomRight', 'lu'], ['BottomLeft', 'ru'], ['TopRight', 'ld'], ['TopLeft', 'rd']] as const;
+// Where the slide comes from, and where it goes
+const FROM = [['Left', 'r'], ['Right', 'l'], ['Bottom', 'u'], ['Top', 'd'], ['BottomRight', 'lu'], ['BottomLeft', 'ru'], ['TopRight', 'ld'], ['TopLeft', 'rd']] as const;
 const BLADES = [['oneBlade', '1'], ['twoBladeVertical', '2'], ['threeBlade', '3'], ['fourBlade', '4'], ['eightBlade', '8']] as const;
 
 const TABLE: readonly (readonly [Named, Kind])[] = [
@@ -45,6 +46,11 @@ const TABLE: readonly (readonly [Named, Kind])[] = [
 // What else means one of them: old files, and other subtypes that differ in little.
 const ALIKE: Readonly<Record<string, Kind>> = {
   'ellipseWipe horizontal': { type: 'circle' }, 'ellipseWipe vertical': { type: 'circle' }, 'fade': { type: 'fade' }, 'fade fadeToColor': { type: 'fade', options: { thruBlk: '1' } }, 'fade fadeFromColor': { type: 'fade', options: { thruBlk: '1' } },
+  'clockWipe clockwiseTwelve': { type: 'wheel', options: { spokes: '1' } }, 'clockWipe clockwiseTwelve reverse': { type: 'wheelReverse', options: { spokes: '1' } },
+  // Those that LibreOffice draws in depth
+  'miscShapeWipe topToBottom': { type: 'flip' }, 'miscShapeWipe bottomRight': { type: 'switch' }, 'miscShapeWipe topLeft': { type: 'circle' }, 'miscShapeWipe circle': { type: 'circle' }, 'miscShapeWipe across': { type: 'checker', options: { dir: 'horz' } },
+  'miscShapeWipe bottomLeft': { type: 'blinds', options: { dir: 'vert' } }, 'miscShapeWipe topCenter': { type: 'blinds', options: { dir: 'horz' } }, 'miscShapeWipe fanOutHorizontal': { type: 'blinds', options: { dir: 'horz' } },
+  'miscShapeWipe rightCenter': { type: 'dissolve' }, 'miscShapeWipe bottomCenter': { type: 'dissolve' },
   'zoom': { type: 'zoom', options: { dir: 'in' } }, 'fourBoxWipe cornersIn': { type: 'plus' }, 'pinWheelWipe twoBladeHorizontal': { type: 'wheel', options: { spokes: '2' } },
 };
 const keyOf = ({ type, options = {} }: Kind): string => `${type} ${Object.entries(options).sort().map((entry) => entry.join('=')).join(' ')}`;
@@ -63,7 +69,7 @@ const PROPERTIES = 'style:drawing-page-properties';
 // animations say.
 export function readTransition(style: Attributes, properties: XmlElement | undefined, filter: Attributes | undefined, input: OdfInput): Transition | undefined {
   const look = { ...(style['smil:type'] === undefined && Object.fromEntries(NAMES.flatMap((name) => (filter?.[name] === undefined ? [] : [[name, filter[name]]])))), ...style }, seconds = readTime(filter?.['smil:dur']);
-  const [type, subtype, direction, color] = NAMES.map((name) => look[name]), old = look['presentation:transition-style'];
+  const [type, subtype, direction, color] = NAMES.map((name, i) => (i === 3 ? look[name]?.toLowerCase() : look[name])), old = look['presentation:transition-style'];
   const name = [type, subtype, direction === 'reverse' && 'reverse'].filter(Boolean).join(' '), known = type ? BY_NAME.get(name) ?? BY_NAME.get(`${name} ${color ?? '#000000'}`) ?? entryOf(ALIKE, name) : readOld(old);
   const kind: Kind = known ?? (type || (old && old !== 'none') ? { type: 'fade' } : { type: 'none' });
   const speed = SPEEDS.get(look['presentation:transition-speed'] ?? '');
@@ -80,13 +86,13 @@ export function readTransition(style: Attributes, properties: XmlElement | undef
 }
 const SPEEDS = new Map([['slow', 'slow'], ['medium', 'medium'], ['fast', 'fast']] as const) as ReadonlyMap<string, NonNullable<Transition['speed']>>;
 
-const SIDES: Readonly<Record<string, string>> = { left: 'l', right: 'r', top: 'd', bottom: 'u', upperleft: 'rd', upperright: 'ld', lowerleft: 'ru', lowerright: 'lu' };
+const SIDES: Readonly<Record<string, string>> = { left: 'r', right: 'l', top: 'd', bottom: 'u', upperleft: 'rd', upperright: 'ld', lowerleft: 'ru', lowerright: 'lu' };
 const OPPOSITE: Readonly<Record<string, string>> = { l: 'r', r: 'l', u: 'd', d: 'u' };
 
 // The names of before SMIL: 'fade-from-left', 'move-from-top', 'open-vertical'…
 function readOld(name = 'none'): Kind | undefined {
   const [, what, side] = /^(fade|move|uncover-to|uncover|roll|stretch)-(?:from-)?(.+)$/.exec(name) ?? [], dir = entryOf(SIDES, side ?? '');
-  if (dir) return what === 'move' || what === 'stretch' ? { type: 'cover', options: { dir } } : what?.startsWith('uncover') ? { type: 'pull', options: { dir: entryOf(OPPOSITE, dir) ?? dir } } : dir.length > 1 ? { type: 'strips', options: { dir } } : { type: 'wipe', options: { dir: entryOf(OPPOSITE, dir) ?? dir } };
+  if (dir) return what === 'move' || what === 'stretch' ? { type: 'cover', options: { dir } } : what?.startsWith('uncover') ? { type: 'pull', options: { dir: name.startsWith('uncover-to') ? dir.replace(/./g, (one) => entryOf(OPPOSITE, one)!) : dir } } : dir.length > 1 ? { type: 'strips', options: { dir } } : { type: 'wipe', options: { dir: entryOf(OPPOSITE, dir) ?? dir } };
   return entryOf(OLD, name);
 }
 const OLD: Readonly<Record<string, Kind>> = {

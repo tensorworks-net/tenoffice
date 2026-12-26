@@ -6,7 +6,7 @@ import { entryOf } from '../../core/entries.ts';
 import { bytes, concat, utf16, writeRecord } from '../../core/ole/records.ts';
 import { languageId } from '../../core/text/languages.ts';
 import type { CharacterProps, Hyperlink } from '../../core/text/properties.ts';
-import { isParagraph, paragraph, type Embed, type RichText } from '../../core/text/text.ts';
+import { isParagraph, paragraph, type Embed, type Paragraph, type RichText } from '../../core/text/text.ts';
 import { lookOf, plainOf } from './plain.ts';
 import { T } from './names.ts';
 import { LEVELS } from './styles.ts';
@@ -51,14 +51,14 @@ const NOTHING = bytes('u4', 0);
 
 export function writeText(text: RichText, look: TextLook): WrittenText {
   const { kind, styles, pattern } = look, paragraphs = new Spans(), runs = new Spans(), languages = new Spans(), levels = new Spans(), ends: number[] = [];
-  const marks: Uint8Array[] = [], links: Uint8Array[] = [], ruler: (Fields | undefined)[] = [], nines: { readonly key: string; readonly data: Uint8Array }[] = [];
+  const marks: Uint8Array[] = [], links: Uint8Array[] = [], indented = new Indented(), nines: { readonly key: string; readonly data: Uint8Array }[] = [];
   let characters = '';
   for (const [i, block] of (text.blocks.some(isParagraph) ? text.blocks : [paragraph()]).entries()) {
     if (!isParagraph(block)) continue;
     if (i > 0) characters += '\r';
     const own = block.props.level ?? 0, level = Math.min(own, LEVELS - 1), base = look.base(level), from = characters.length;
     const fields = paragraphFields(cascadeParagraph(styles, own, block.props), look), says = ownFields(block.props), changed = Object.entries(needed(fields.paragraph, base.paragraph, says));
-    ruler[level] ??= Object.fromEntries(changed.filter(([name]) => RULED.has(name)));
+    indented.add(level, Object.fromEntries(changed.filter(([name]) => RULED.has(name))), block);
     const nine = writeNineFields(needed(fields.nine, base.nine, says));
     if (nines.at(-1)?.key !== nine.join()) nines.push({ key: nine.join(), data: nine });
     const turn = (nines.length - 1) % TURNS;
@@ -86,9 +86,9 @@ export function writeText(text: RichText, look: TextLook): WrittenText {
   // Levels that no paragraph has now, but the shape says something of.
   for (const [level, says] of (look.own?.levels ?? []).slice(0, LEVELS).entries()) {
     const { paragraph: fields } = paragraphFields(cascadeParagraph(styles, level, {}), look);
-    if (says.paragraph) ruler[level] ??= Object.fromEntries(Object.entries(needed(fields, look.base(level).paragraph, ownFields(says.paragraph))).filter(([name]) => RULED.has(name)));
+    if (says.paragraph) indented.levels[level] ??= Object.fromEntries(Object.entries(needed(fields, look.base(level).paragraph, ownFields(says.paragraph))).filter(([name]) => RULED.has(name)));
   }
-  const narrow = /^[\x00-\x7f\xa0-\xff]*$/.test(characters), indents = writeRuler(ruler);
+  const narrow = /^[\x00-\x7f\xa0-\xff]*$/.test(characters), indents = writeRuler(indented.levels, indented.tabbed);
   return {
     records: [
       writeRecord(T.TextHeader, bytes('u4', kind)),
@@ -122,10 +122,29 @@ function writeLanguage({ language, languageEastAsian }: CharacterProps): Uint8Ar
 
 // ---- the ruler ----
 
+// All paragraphs of a level share their indents, and all of the shape their tabs. Where they differ, which only the DrawingML can
+// say, each level gets the indents that most of them have, and the tabs are those of the first one with a tab in it.
+class Indented {
+  readonly levels: (Fields | undefined)[] = [];
+  tabbed: Fields | undefined;
+  readonly #counts: Map<string, number>[] = [];
+  readonly #most: number[] = [];
+
+  add(level: number, ruled: Fields, { content }: Paragraph): void {
+    if (!this.tabbed && content.some(({ text }) => text?.includes('\t'))) this.tabbed = ruled;
+    const { tabStops: _, ...indents } = ruled, key = JSON.stringify(indents), counts = (this.#counts[level] ??= new Map());
+    const count = (counts.get(key) ?? 0) + (content.length ? 1 : 0);
+    counts.set(key, count);
+    if (this.levels[level] && count <= (this.#most[level] ?? 0)) return;
+    this.levels[level] = ruled;
+    this.#most[level] = count;
+  }
+}
+
 const TAB_SIZE = 1, TABS = 4, MARGIN = 8, INDENT = 0x100;
 
-export function writeRuler(levels: readonly (Fields | undefined)[]): Uint8Array | undefined {
-  const first = (name: string) => entryOf(levels.find((level) => entryOf(level, name) !== undefined), name), size = first('defaultTabSize'), tabs = first('tabStops'), parts: Uint8Array[] = [];
+export function writeRuler(levels: readonly (Fields | undefined)[], tabbed?: Fields): Uint8Array | undefined {
+  const first = (name: string) => entryOf(levels.find((level) => entryOf(level, name) !== undefined), name), size = first('defaultTabSize'), tabs = tabbed ? tabbed['tabStops'] : first('tabStops'), parts: Uint8Array[] = [];
   let mask = 0;
   const add = (bit: number, value: number | readonly number[] | undefined): void => {
     if (value === undefined) return;

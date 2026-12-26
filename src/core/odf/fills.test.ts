@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest';
 import type { GradientFill } from '../drawing/model.ts';
+import { encodePng } from '../image/png.ts';
 import { parseXml, xml } from '../package/xml.ts';
 import type { OdfInput } from './context.ts';
 import { readFill } from './fills.ts';
@@ -17,6 +18,14 @@ const clear = (rgb: string, share: number) => ({ rgb, changes: [['alpha', share]
 
 test('a gradient with the opacity of another one', () => {
   expect(looks(gradient('<draw:opacity draw:name="O" draw:style="linear" draw:start="100%" draw:end="50%" draw:angle="0"/>'))).toEqual([[0, { rgb: '000000' }], [1, clear('FFFFFF', 0.5)]]);
+});
+
+test('a picture that is said to be as large as the shape is there once', () => {
+  const file = OdfFile.flat(xml('office:document', null)), data = encodePng({ width: 4, height: 4, data: new Uint8Array(64) });
+  const input = { file, styles: { named: () => xml('draw:fill-image', { 'xlink:href': 'a.png' }) }, media: { add: () => 'a', data: () => undefined, media: { a: { type: 'image/png', data } } } } as unknown as OdfInput;
+  const fill = (width: string) => readFill({ 'draw:fill': 'bitmap', 'draw:fill-image-name': 'a', 'draw:fill-image-width': width, 'draw:fill-image-height': width }, undefined, input, undefined, { width: 200, height: 100 });
+  expect(fill('100%')).toEqual({ type: 'image', media: 'a', crop: { left: 0, top: 0, right: 0, bottom: 0 } });
+  expect(fill('50%')).toMatchObject({ tile: { scaleX: 33.333, scaleY: 16.667 } });
 });
 
 test('an opacity that goes the other way counts from the other end', () => {

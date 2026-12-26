@@ -294,6 +294,17 @@ test("ink's picture for older versions may be larger than the ink, and stays so"
   expect(embedOf(document, 'drawing')).toMatchObject({ drawing: { type: 'ink', frame: { width: 10, height: 20 }, image: { stretch: { left: -0.5, right: -0.5, top: expect.closeTo(-0.1), bottom: expect.closeTo(-0.1) } } } });
 });
 
+test('a chart that older programs do not know keeps its picture for them until it is changed', () => {
+  const inline = '<w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="127000" cy="254000"/><wp:docPr id="1" name="Chart 1"/><a:graphic><a:graphicData uri="http://schemas.microsoft.com/office/drawing/2014/chartex"><cx:chart xmlns:cx="http://schemas.microsoft.com/office/drawing/2014/chartex" r:id="chartEx"/></a:graphicData></a:graphic></wp:inline></w:drawing>';
+  const chartEx = '<cx:chartSpace xmlns:cx="http://schemas.microsoft.com/office/drawing/2014/chartex"><cx:chart><cx:plotArea><cx:plotAreaRegion><cx:series layoutId="funnel"/></cx:plotAreaRegion></cx:plotArea></cx:chart></cx:chartSpace>';
+  const document = documentOf(p(`<w:r><mc:AlternateContent><mc:Choice Requires="cx2">${inline}</mc:Choice><mc:Fallback>${picture(graphic)}</mc:Fallback></mc:AlternateContent></w:r>`), { image1: new Uint8Array([1]), chartEx });
+  const embed = embedOf(document, 'drawing'), { drawing } = embed;
+  if (drawing.type !== 'chart') throw new Error('no chart');
+  expect(bodyOf(document)).toMatch(/<mc:Choice Requires="cx\d"><w:drawing>.*<cx:chart .*<mc:Fallback><w:drawing>.*<pic:pic>/);
+  const edited: InlineDrawing = { ...embed, drawing: { ...drawing, chart: { ...drawing.chart, plots: [{ id: '1', type: 'waterfall' }] } } };
+  expect(bodyOf({ ...document, body: { blocks: [paragraph([embedded(edited)])] } })).not.toContain('<mc:Fallback>');
+});
+
 test('an empty control has a paragraph to write in', () => {
   const document = documentOf(`<w:sdt><w:sdtPr/></w:sdt>${p(r('x'))}`);
   expect(document.body.blocks.map(({ type }) => type)).toEqual(['controlStart', 'paragraph', 'controlEnd', 'paragraph']);

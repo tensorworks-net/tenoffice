@@ -10,6 +10,7 @@ import {
   type NewValidation, type NewWorkbook, type Workbook,
 } from './index.ts';
 import type { CellBorder, ConditionalRule, Threshold } from './model.ts';
+import { lostValue } from './testing.ts';
 
 const RUNS = Number(process.env['FUZZ'] ?? 40), FIRST = Number(process.env['SEED'] ?? 1);
 
@@ -274,7 +275,9 @@ test.each([
 ] as const)('what is read from a file as %s comes back from the next', async (format, what, options) => {
   const name = `a.${format === 'xml-excel2003' ? 'xml' : format}`;
   for (let seed = FIRST; seed < FIRST + RUNS; seed++) {
-    const once = await read(await write(createWorkbook(workbookOf(random(seed))), format, options), { name });
+    const book = createWorkbook(workbookOf(random(seed))), file = await write(book, format, options), once = await read(file, { name });
+    const plain = format === 'csv' ? await read(file, { name, types: 'text' }) : once; // where 100% is a text, and 1/2 no day
+    expect(lostValue(book, plain, format), `seed ${seed}`).toBeUndefined();
     expect(what(await read(await write(once, format, options), { name })), `seed ${seed}`).toEqual(what(once));
   }
 }, 10_000 + 1_000 * RUNS);

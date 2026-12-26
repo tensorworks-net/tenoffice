@@ -2,7 +2,7 @@ import { expect, test } from 'vitest';
 import type { Chart, View3D } from '../chart/model.ts';
 import { namespaces } from '../package/namespaces.ts';
 import { parseXml, serialize, xml } from '../package/xml.ts';
-import { isParagraph, paragraph, richText, run } from '../text/text.ts';
+import { embedded, isParagraph, paragraph, plainText, richText, run, type Inline } from '../text/text.ts';
 import { readView, writeView } from './chart-view.ts';
 import { readChart } from './charts.ts';
 import { writeChart } from './charts-write.ts';
@@ -44,6 +44,15 @@ test('the table of a chart can have another name', () => {
 
 test('a chart that says nothing of its background has one in sheets only', () => { // shp-inline-shape-access.docx
   expect([false, true].map((inSheets) => again(barChart({}), inSheets).area)).toMatchObject([{ fill: { type: 'none' }, line: { fill: { type: 'none' } } }, { fill: { type: 'solid' }, line: { fill: { type: 'solid' } } }]);
+});
+
+test('its letters are those of the theme that it comes from', () => {
+  const written = (themeFonts: Record<string, string>): string => {
+    const out = new OdfOutput({ media: {}, themeFonts }), target: OdfTarget = { out, book: new StyleBook(), text: () => [], idOf: () => undefined };
+    return serialize(xml('office:document', null, [...(writeChart(barChart({}), { width: 400, height: 200 }, target).content.children)]));
+  };
+  expect(written({ '+mn-lt': 'Verdana' })).toContain('style:font-name="Verdana"');
+  expect(written({})).not.toContain('style:font-name=');
 });
 
 test('the axis of the amounts says which way a pie goes around, and the other one does not', () => {
@@ -115,6 +124,20 @@ test('labels of points come back with their own words, places and boxes', () => 
   expect(back).toMatchObject({ showValue: true, separator: '\n', fill: { type: 'solid', color: { rgb: 'FFFF00' } }, points: { 0: { layout: { x: 0.1, y: -0.05 } }, 1: { showValue: false } } });
   const [first] = back.points![0]!.text!.blocks;
   expect(first).toMatchObject({ content: [{ text: '78', props: { bold: true } }, { text: '\vBulgaria' }] });
+});
+
+test('labels with the words of cells, in a range or for one alone, have these words', () => {
+  const field = { type: 'field', field: 'CELLRANGE', text: '[CELLRANGE]' }, range = { formula: 'One!A1:A2', values: ['north', 'south'] };
+  const words = (labels: object): (string | undefined)[] => [0, 1].map((i) => { const text = again(barChart({}, { labels })).series[0]!.labels?.points?.[i]?.text; return text && plainText(text); });
+  expect(words({ range, showRange: true })).toEqual(['north', 'south']);
+  expect(words({ range, points: { 1: { text: richText([paragraph([embedded(field)])]) } } })).toEqual([undefined, 'south']);
+  expect(words({ points: { 0: { source: { formula: 'One!C1', values: ['ten'] }, showValue: true } } })).toEqual(['ten', undefined]);
+});
+
+test('a title has the letters of its words, in each of its lines', () => {
+  const red = { italic: true, color: { rgb: 'FF0000' } }, titled = (...lines: Inline[]) => again(barChart({ title: { font: { size: 14 }, text: richText([paragraph(lines)]) } })).title!;
+  expect(titled(run('All', red))).toMatchObject({ font: { size: 14, ...red }, text: { blocks: [{ content: [{ text: 'All', props: {} }] }] } });
+  expect(titled(run('One', red), run('\vtwo'))).toMatchObject({ font: { size: 14 }, text: { blocks: [{ content: [{ text: 'One', props: red }, { text: '\vtwo' }] }] } });
 });
 
 test('steps of dates, units and entries that the legend leaves out come back', () => {

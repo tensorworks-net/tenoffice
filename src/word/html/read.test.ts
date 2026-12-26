@@ -253,7 +253,25 @@ test('Word: lists, whose signs are text for others', () => {
   expect(texts(source)).toEqual(['a', 'b', 'c']);
   expect(signs(source)).toEqual(['\uf0b7', '1)', '2)']);
   // Without the definitions, the signs say what kind of list it is.
-  expect(signs(word(item('l0 level1 lfo1', 'b.', 'a')))).toEqual(['a.']);
+  expect(signs(word(item('l0 level1 lfo1', 'b.', 'a')))).toEqual(['b.']);
+});
+
+test('Word: numbers are those that were seen, though only a part of the list was copied or it began anew', () => {
+  const list = '@list l0:level1 { mso-level-text:"%1\\."; } @list l0:level2 { mso-level-text:"%1\\.%2"; }';
+  const all = (items: string, sheet = list) => signs(word(items.split(' ').map((sign) => `<p style='mso-list:l0 level${sign.split('.').filter(Boolean).length} lfo1'><span style='mso-list:Ignore'>${sign}<span>&nbsp; </span></span>a</p>`).join(''), sheet));
+  for (const signs of ['3. 4. 5.', '2.3 2.4 3. 3.1', '1. 2. 1. 2.', '1. 1.1 2. 2.4 2.5 3. 3.1']) {
+    expect(all(signs)).toEqual(signs.split(' '));
+    expect(all(signs, '')).toEqual(signs.split(' '));
+  }
+  expect(all('4.2.1 4.2.2 4.3', '')).toEqual(['4.2.1', '4.2.2', '4.3']);
+  expect(signs(word('<ol start=3><li style="mso-list:l0 level1 lfo1">a</li><li style="mso-list:l0 level1 lfo1">b</li></ol>'))).toEqual(['3.', '4.']);
+});
+
+test('Word: a number has the color that it had, and bullets without their fonts are what they are in them', () => {
+  const [one] = paragraphs(read(word("<p style='mso-list:l0 level1 lfo1'><b><span style='color:#C00000'><span style='mso-list:Ignore'>1.</span></span></b><span style='color:#C00000'>a</span></p>")).body);
+  expect(one!.mark).toMatchObject({ color: { rgb: 'C00000' }, bold: true });
+  const levels = Object.values(read(word("<p style='mso-list:l0 level3 lfo1'><span style='mso-list:Ignore'>§</span>a</p>")).listDefinitions)[0]!.levels;
+  expect(levels[2]).toMatchObject({ text: '\uf0a7', character: { font: { latin: 'Wingdings' } } });
 });
 
 test('Word: items of lists at the margin, and signs that are set to the right, of which it says twice where the first line begins', () => {

@@ -14,7 +14,7 @@ import type { OdfOutput } from '../../core/odf/output.ts';
 import { defined, integer, length, round, toLength, words } from '../../core/odf/values.ts';
 import { isEmpty } from '../../core/text/text.ts';
 import type { List, ListDefinition, ListLevel } from '../model.ts';
-import { readNumberFormat, writeNumberFormat } from './numbers.ts';
+import { isCustom, readNumberFormat, writeNumberFormat } from './numbers.ts';
 
 export const OUTLINE = 'Outline';          // the definition of the numbers of headings, text:outline-style
 
@@ -59,7 +59,8 @@ function readLevel(element: XmlElement, source: ListSource): LevelPlace {
   const format = readNumberFormat(attributes['style:num-format']) ?? 'none', shown = Math.max(1, Math.min(integer(attributes['text:display-levels']) ?? 1, level + 1)), begin = integer(attributes['text:start-value']);
   const numbers = format === 'none' ? '' : Array.from({ length: shown }, (__, i) => `%${level - shown + 2 + i}`).join('.');
   const text = attributes['loext:num-list-format']?.replace(/%(\d+)%/g, '%$1') ?? `${attributes['style:num-prefix'] ?? ''}${numbers}${attributes['style:num-suffix'] ?? ''}`;
-  return { added, level: { ...common, format, text, start: begin ?? 1 } };
+  const example = attributes['style:num-format'], custom = isCustom(example);
+  return { added, level: { ...common, format: custom ? 'custom' : format, ...(custom && { customFormat: example }), text, start: begin ?? 1 } };
 }
 
 // A list of the file, which may go on in several elements. It becomes a list of the document with its first number, and
@@ -79,6 +80,7 @@ export class ListBook {
   readonly #byId = new Map<string, ListRun>();          // by xml:id
   readonly #counts = new Map<string, number>();
   readonly #looks = new Map<string, string>();          // definitions that lists look like, if it is not the one they count with
+  readonly #first = new Map<string, number>();          // the level that a list begins with
   readonly #goingOn = new Set<string>();                // lists whose other levels go on where they were
   readonly #last = new Map<string, ListRun>();          // the last one of a definition
 
@@ -161,8 +163,9 @@ export class ListBook {
     const list = (run.list ??= this.fresh(run.definition)), { overrides, definition } = entryOf(this.lists, list)!;
     this.#needed.add(definition);
     if (!overrides || this.#goingOn.has(list) || level in overrides || Object.keys(overrides).some((one) => Number(one) < level)) return list;
-    const { format, start } = entryOf(this.definitions, definition)?.levels[level] ?? {};
-    if (format && format !== 'bullet') overrides[level] = { start: start ?? 1 };
+    const { format, start = 1 } = entryOf(this.definitions, definition)?.levels[level] ?? {}, first = this.#first.get(list) ?? level;
+    this.#first.set(list, first);
+    if (format && format !== 'bullet') overrides[level] = { start: level < first ? start + 1 : start }; // numbers below one that was never there have counted it
     return list;
   }
 
@@ -214,7 +217,7 @@ function writeLevel(level: ListLevel, index: number, outline: boolean, out: OdfO
   // The parts before and after the numbers, for programs that do not know the pattern.
   const [, before = '', numbers = '', after = ''] = /^([^%]*)((?:%\d.*%\d|%\d)?)(.*)$/s.exec(level.text) ?? [], shown = (numbers.match(/%\d/g) ?? []).length;
   return xml(kind, {
-    ...common, 'loext:num-list-format': level.text.replace(/%(\d+)/g, '%$1%'), 'style:num-prefix': before || undefined, 'style:num-suffix': after || undefined, 'style:num-format': shown ? writeNumberFormat(level.format) : '',
+    ...common, 'loext:num-list-format': level.text.replace(/%(\d+)/g, '%$1%'), 'style:num-prefix': before || undefined, 'style:num-suffix': after || undefined, 'style:num-format': !shown ? '' : level.format === 'custom' && isCustom(level.customFormat) ? level.customFormat : writeNumberFormat(level.format),
     'text:start-value': (level.start ?? 0) !== 1 ? level.start ?? 0 : undefined, 'text:display-levels': shown > 1 ? Math.min(shown, index + 1) : undefined,
   }, place, writeCharacter(look, writer));
 }

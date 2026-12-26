@@ -21,7 +21,7 @@ export function epsPreview(data: Uint8Array): Media | Raster | undefined {
 function bitmap(data: Uint8Array): Raster | undefined {
   let text = '';
   for (let at = 0; at < Math.min(data.length, 1 << 22); at += 4096) text += ascii(data, at, 4096);
-  const [, size, digits] = /%%BeginPreview:([ \d]+)[\r\n]+([^]*?)%%EndPreview/.exec(text) ?? [];
+  const [, size, digits] = /%%BeginPreview:([ \d]+)[\r\n]([^]*?)%%EndPreview/.exec(text) ?? [];
   if (!size || !digits) return undefined;
   const [width = 0, height = 0, depth = 1] = size.trim().split(/\s+/).map(Number);
   if (![1, 2, 4, 8].includes(depth)) return undefined;

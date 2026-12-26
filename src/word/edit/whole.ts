@@ -1,8 +1,8 @@
 // What a deletion takes with it elsewhere in the document. The headers of a section that ends no more are those of the text
 // it was; and of a pair of markers in two texts, such as a bookmark around several cells, one half goes with the other.
-import { applyAll, type Op } from '../../core/document/op.ts';
+import { applyAll, type Op, type Path, type TextPosition } from '../../core/document/op.ts';
 import * as core from '../../core/text/edit/index.ts';
-import { mapSelection, piecesIn, select, textsIn, type TextEdit, type TextSelection } from '../../core/text/edit/index.ts';
+import { mapSelection, piecesIn, select, textOf, textsIn, type TextEdit, type TextSelection } from '../../core/text/edit/index.ts';
 import type { CharacterProps } from '../../core/text/properties.ts';
 import { embeds, isParagraph, type Embed, type RichText } from '../../core/text/text.ts';
 import type { WordDocument } from '../model.ts';
@@ -11,7 +11,7 @@ import { markerKey, removeMarkers } from './marks.ts';
 import { headersKept } from './sections.ts';
 
 export function whole(document: WordDocument, edit: TextEdit): TextEdit {
-  if (!edit.ops.some(takesAway)) return edit;
+  if (!edit.ops.some((op) => 'move' in op || takesAway(op))) return edit;
   const complete = { ...edit, ops: [...headersKept(document, edit.ops), ...edit.ops] }, gone = new Set<string>();
   const after = applyAll(document, complete.ops, (value, op) => { if (takesAway(op)) for (const key of markersTaken(value, op)) gone.add(key); });
   if (!gone.size) return complete;
@@ -63,4 +63,19 @@ export const insertEmbed = (document: WordDocument, selection: TextSelection, em
 export function insertFragment(document: WordDocument, selection: TextSelection, fragment: RichText): TextEdit {
   const inserted = isInLine(document, selection.focus.path) ? { blocks: fragment.blocks.filter(isParagraph) } : fragment;
   return whole(document, core.insertFragment(document, selection, inserted));
+}
+
+// Puts what is between two offsets of a text before a third, where a paragraph begins or something that stands between paragraphs.
+export function moveStretch(document: WordDocument, selection: TextSelection, path: Path, from: number, to: number, at: number): TextEdit {
+  const moved = core.moveStretch(textOf(document, path), from, to, at);
+  if (!moved) return { ops: [], selection };
+  const ops = moved.steps.map((step): Op => ({ path, ...step })), mapped = mapSelection(selection, ops, document);
+  // What was in it goes along.
+  const follow = (place: TextPosition, other: TextPosition): TextPosition => {
+    const nested = place.path.length > path.length, offset = nested ? (place.path[path.length] as number) : place.offset;
+    if (!path.every((key, i) => key === place.path[i]) || offset < from || offset >= to) return other;
+    const now = moved.placeOf(offset);
+    return nested ? { ...place, path: [...path, now, ...place.path.slice(path.length + 1)] } : { ...place, offset: now };
+  };
+  return whole(document, { ops, selection: { ...mapped, anchor: follow(selection.anchor, mapped.anchor), focus: follow(selection.focus, mapped.focus) } });
 }

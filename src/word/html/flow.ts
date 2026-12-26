@@ -96,7 +96,9 @@ export class Flow {
     if (this.#hasText || isLine) {
       this.#trim();
       const last = this.#content.at(-1);
-      if (last?.text?.endsWith('\v') && (!isLine || (last.text === '\v' && this.#content.length === 1))) {
+      // A blank after the last word is how pages keep one that nobody sees.
+      if (/[^\s\u00a0]\u00a0$/.test(last?.text ?? '') && !last!.props.underline) last!.text = last!.text!.slice(0, -1);
+      if (last?.text?.endsWith('\v')) {
         last.text = last.text.slice(0, -1);
         if (!last.text) this.#content.pop();
       }

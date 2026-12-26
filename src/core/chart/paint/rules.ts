@@ -1,0 +1,32 @@
+// What decides how large the parts of a chart are and where they go. Excel's rules are for all charts but those of OpenDocument,
+// which are laid out as LibreOffice does it (libreoffice/, loaded for them only).
+import type { Item, Rect } from '../../paint/scene.ts';
+import type { CharacterProps } from '../../text/properties.ts';
+import type { LabelPosition } from '../model.ts';
+import type { Scale } from '../scale.ts';
+import { arrange, cartesianPlotArea, plainPlotArea, titlePlaces, type Arrangement, type AxisTitleView, type Plotting } from './arrange.ts';
+import { labelsOf, scaleOf, type AxisUse } from './axes.ts';
+import type { AxisLabels, Placement } from './axis-labels.ts';
+import type { PlotView, SeriesView } from './data.ts';
+import { usualPosition } from './labels.ts';
+import type { Kit } from './look.ts';
+import type { Measures } from './measures.ts';
+import { circleFor, type Circle } from './radar.ts';
+import { drawRound } from './round.ts';
+import type { Label } from './text.ts';
+
+export interface Rules {
+  readonly measures?: Measures;            // absent: those of the chart's kind
+  readonly ownLines?: boolean;             // lines are as high as their font says, not the same for all fonts
+  arrange(plots: readonly PlotView[], kit: Kit): Arrangement;
+  cartesianPlotArea(plots: readonly PlotView[], arrangement: Arrangement, kit: Kit): Plotting;
+  plainPlotArea(arrangement: Arrangement, kit: Kit): Rect;
+  titlePlaces(one: AxisTitleView, plotting: Plotting, kit: Kit): Readonly<Record<'title' | 'units', readonly [number, number]>>;
+  scaleOf(use: AxisUse, length: number, font: CharacterProps, kit: Kit, room?: number): Scale;
+  labelsOf(use: AxisUse, scale: Scale, placement: Placement, kit: Kit): AxisLabels;
+  usualPosition(view: SeriesView): LabelPosition; // of data labels
+  circleFor(names: readonly Label[], arrangement: Arrangement, kit: Kit): Circle; // of a radar chart
+  drawRound(plot: PlotView, area: Rect, kit: Kit): Item[];
+}
+
+export const EXCEL: Rules = { arrange, cartesianPlotArea, plainPlotArea, titlePlaces, scaleOf, labelsOf, usualPosition, circleFor, drawRound };

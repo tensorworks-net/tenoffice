@@ -1,0 +1,70 @@
+import { expect, test } from 'vitest';
+import { namespaces } from '../../core/package/namespaces.ts';
+import { paragraph, type Block, type Embed } from '../../core/text/text.ts';
+import { createDocument } from '../create.ts';
+import type { ListLevel, Note, WordDocument } from '../model.ts';
+import { labelsOf } from '../resolve/index.ts';
+import { fodt } from './index.ts';
+
+const encoder = new TextEncoder(), PREFIXES = ['office', 'style', 'text'].map((prefix) => `xmlns:${prefix}="${namespaces[prefix as keyof typeof namespaces]}"`).join(' ');
+const styleNamed = (name: string, suffix: string): string =>
+  `<text:list-style style:name="${name}">${[1, 2].map((level) => `<text:list-level-style-number text:level="${level}" style:num-format="1" style:num-suffix="${suffix}" text:display-levels="${level}"/>`).join('')}</text:list-style>`;
+const open = async (body: string): Promise<WordDocument> => await fodt.read!(encoder.encode(`<office:document ${PREFIXES} office:version="1.3" office:mimetype="application/vnd.oasis.opendocument.text"><office:automatic-styles>${
+  styleNamed('A', ')')}${styleNamed('B', ']')}</office:automatic-styles><office:body><office:text>${body}</office:text></office:body></office:document>`)) as WordDocument;
+const numbers = (document: WordDocument): readonly string[] => [...labelsOf(document, document.body).paragraphs.values()].map(({ text }) => text);
+const again = async (document: WordDocument): Promise<WordDocument> => await fodt.read!(await fodt.write!(document)) as WordDocument;
+
+const list = (items: string, attributes: string): string => `<text:list ${attributes}>${items}</text:list>`;
+const item = (inside = '<text:p>a</text:p>', start?: number): string => `<text:list-item${start === undefined ? '' : ` text:start-value="${start}"`}>${inside}</text:list-item>`;
+const below = (items: string): string => `<text:list>${items}</text:list>`;
+
+// As LibreOffice has them in its export of text
+test('a list goes on after one of another style, with its own looks', async () => {
+  const document = await open(list(item() + item(), 'xml:id="a" text:style-name="A"') + list(item(below(item()) ) + item(), 'xml:id="b" text:style-name="B" text:continue-list="a"') + list(item(), 'text:style-name="A" text:continue-list="b"'));
+  expect(numbers(document)).toEqual(['1)', '2)', '2.1]', '3]', '4)']);
+  expect(numbers(await again(document))).toEqual(['1)', '2)', '2.1]', '3]', '4)']);
+});
+
+test('a number set by hand is that of its level only, and none if the item has no text', async () => {
+  expect(numbers(await open(list(item() + item(`<text:p>a</text:p>${below(item(undefined, 4))}`) + item(), 'text:style-name="A"')))).toEqual(['1)', '2)', '2.4)', '3)']);
+  expect(numbers(await open(list(item() + item(below(item()), 7) + item(), 'text:style-name="A"')))).toEqual(['1)', '1.1)', '2)']);
+});
+
+test('a list that begins on a level below has counted the one above', async () => {
+  const document = await open(list(item(), 'text:style-name="A"') + list(item(below(item() + item())) + item(), 'text:style-name="A"'));
+  expect(numbers(document).slice(-1)).toEqual(['2)']);
+});
+
+const level = (text: string, more: Partial<ListLevel> = {}): ListLevel => ({ format: 'decimal', text, start: 1, ...more });
+const LISTS = {
+  listDefinitions: { d: { type: 'multi', levels: [level('%1.'), level('%1.%2.', { restart: 0 })] } },
+  lists: { first: { definition: 'd' }, same: { definition: 'd' }, look: { definition: 'd', overrides: { 0: { level: level('(%1)') } } }, anew: { definition: 'd', overrides: { 0: { start: 1 } } } },
+} as const satisfies Partial<WordDocument>;
+const at = (id: string, below = 0, more: object = {}): Block => paragraph('a', { list: { id, level: below }, ...more });
+
+test('numbers stay what they are in Word, however the lists share them', async () => {
+  const { section } = createDocument(''), end = paragraph('', { list: { id: 'first', level: 0 }, section });
+  const cases: readonly (readonly [readonly Block[], readonly string[]])[] = [
+    [[at('first'), at('same'), at('look'), at('first')], ['1.', '2.', '(3)', '4.']],
+    [[at('first'), at('first'), at('anew'), at('anew'), at('first')], ['1.', '2.', '1.', '2.', '3.']],
+    [[at('first'), at('first', 1), at('first'), at('first', 1)], ['1.', '1.1.', '2.', '2.2.']], // the level below goes on
+    [[at('first'), end, at('first')], ['1.', '2.']], // what is only the end of a section has none
+  ];
+  for (const [blocks, expected] of cases) {
+    const document = createDocument([...blocks, paragraph('')], LISTS);
+    expect([numbers(document), numbers(await again(document))]).toEqual([expected, expected]);
+  }
+});
+
+test('numbers by an example of them, and lists that only Word knows', async () => {
+  const custom = { listDefinitions: { d: { type: 'multi', levels: [level('%1.', { format: 'custom', customFormat: 'α, β, γ, ...' })] } }, lists: { first: { definition: 'd' } } } as const satisfies Partial<WordDocument>;
+  expect(numbers(await again(createDocument([at('first'), at('first'), paragraph('')], custom)))).toEqual(['α.', 'β.']);
+  expect(numbers(await again(createDocument([at('1'), at('1'), paragraph('')], { lists: {}, listDefinitions: {} })))).toEqual(['1.', '2.']);
+});
+
+test('a note counts by itself', async () => {
+  const note: Embed = { type: 'footnote', content: { blocks: [at('first'), at('first')] } } as Note, noted = paragraph([{ text: 'a', props: {} }, { embed: note, props: {} }], { list: { id: 'first', level: 0 } });
+  const document = await again(createDocument([noted, at('first'), paragraph('')], LISTS)), [first] = document.body.blocks as readonly ReturnType<typeof paragraph>[];
+  const content = (first!.content.find(({ embed }) => embed?.type === 'footnote')!.embed as Note).content;
+  expect([numbers(document), [...labelsOf(document, content).paragraphs.values()].map(({ text }) => text)]).toEqual([['1.', '2.'], ['1.', '2.']]);
+});

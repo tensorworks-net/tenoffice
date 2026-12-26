@@ -500,7 +500,7 @@ export class Link<D, S = unknown> {
 
   // Changes, and how much of one's own is stored. False if that does not go with what is here.
   async #takeIn(epoch: Epoch<D, S>, { stored = [], people = [], welcome }: FromRoom, parts: readonly Uint8Array[]): Promise<boolean> {
-    const { editor, own } = epoch, isOver = (): boolean => this.#epoch !== epoch || this.#isClosed;
+    const { editor, own } = epoch, isOver = (): boolean => this.#epoch !== epoch || this.#isClosed, known = inBoth(epoch), wasAway = welcome && this.#unsaved() > 0;
     if (stored.some(([client, count]) => !own.includes(client) && count < (this.#asked[client] ?? 0))) return false; // it has lost them
     epoch.people.addAll(people);
     if (!welcome && this.#confirm(epoch, stored)) this.#sent = undefined;
@@ -518,6 +518,7 @@ export class Link<D, S = unknown> {
     }
     if (isOver()) return true;
     if (welcome) this.#confirm(epoch, stored); // some of it may only have come now
+    if (wasAway && !isRefused) editor.reunite(known, own);
     this.#keepLater();
     return !isRefused && (this.#intakes > 0 || !editor.incomplete);
   }
@@ -560,13 +561,14 @@ export class Link<D, S = unknown> {
     let lost = late.length && !isSame && !pasts.length ? GONE : undefined;
     if (late.length && pasts.length) {
       try {
-        editor.apply(carry(this.#options, pasts, late, this.#me));
+        editor.apply(carry(this.#options, pasts, late, inBoth(old!), this.#me));
       } catch (error) {
         lost = error instanceof Error ? error.message : String(error);
       }
     }
     if (editor.merge(changes).length || editor.incomplete) throw new TypeError('The room has changes that make no sense');
     if (isSame && (editor.merge(late).length || editor.incomplete)) lost = GONE;
+    if (late.length && lost === undefined) editor.reunite(isSame ? inBoth(old) : {}, own);
     if (lost !== undefined) await this.#setAside(old!, lost);
     // One is where one was, if that can be found.
     const was = old?.editor.selection;
@@ -646,9 +648,10 @@ export class Link<D, S = unknown> {
   }
 }
 
-// What was written here and is not in the room. All else has come from there.
-const unsentOf = <D, S>({ editor, own, stored }: Epoch<D, S>): Change[] =>
-  editor.changes({ ...editor.version, ...Object.fromEntries(own.map((client) => [client, stored.get(client) ?? 0])) });
+// What is here and in the room. All that was not written here has come from there.
+const inBoth = <D, S>({ editor, own, stored }: Epoch<D, S>): Version =>
+  ({ ...editor.version, ...Object.fromEntries(own.map((client) => [client, stored.get(client) ?? 0])) });
+const unsentOf = <D, S>(epoch: Epoch<D, S>): Change[] => epoch.editor.changes(inBoth(epoch));
 
 // A room that has changes with the numbers of this page says so, or somebody is making them up. They would be in the way of what
 // was written here.

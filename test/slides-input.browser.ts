@@ -77,6 +77,19 @@ try {
   await drag(at(120, 115), at(215, 115));
   await check('and is dragged behind the other', 'slide Hello', `shapes()[0].split(': ')[1]`);
 
+  // ---- what is typed while something else is still being loaded or read ----
+  await ask(`open('blank')`);
+  await ask('draw()');
+  await drag(at(100, 100), at(400, 160));
+  await press('Alt+=');
+  await keyboard.type('a/2 +b');
+  await press('ArrowRight');
+  await keyboard.type(' is it');
+  await check('an equation is begun, and written in at once', 'a/2+b is it', 'words()');
+  await press('Control+a', 'Control+c', 'End', 'Control+v');
+  await keyboard.type(' too');
+  await check('what is typed right after pasting comes after it', 'a/2+b is ita/2+b is it too', 'words()');
+
   // ---- shapes ----
   await ask(`open('shapes')`);
   await drag(at(200, 150), at(260, 170));

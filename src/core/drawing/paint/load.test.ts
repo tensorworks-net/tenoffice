@@ -33,10 +33,19 @@ test('what paints drawings at all is for the documents of Word and the sheets th
 
 test('what stands in space needs a camera, also if the theme puts it there, but not if nothing has that style', async () => {
   const scene3d = '<a:scene3d/>', theme = { effects: [{}, {}, { scene3d }] }, styled = (index: number) => ({ ...shape('rect'), style: { effect: { index } } });
-  expect(await loaded([{ ...shape('rect'), scene3d }])).toEqual(['space']);
-  expect(await loaded([{ ...shape('rect'), body: { scene3d } }])).toEqual(['space']);
-  expect(await loaded({ theme, shapes: [styled(3)] })).toEqual(['space']);
+  expect(await loaded([{ ...shape('rect'), scene3d }])).toEqual(['space', 'stageOf']);
+  expect(await loaded([{ ...shape('rect'), body: { scene3d } }])).toEqual(['space', 'stageOf']);
+  expect(await loaded({ theme, shapes: [styled(3)] })).toEqual(['space', 'stageOf']);
   expect(await loaded({ theme, shapes: [styled(0), styled(2)] })).toEqual([]);
+});
+
+test('a drawing of a diagram needs a camera if the style has one for all of it', async () => {
+  const styled = (camera: string) => ({
+    content: [{ type: 'diagram', parts: { style: 's' }, shapes: [shape('rect')] }],
+    media: { s: { type: 'application/vnd.openxmlformats-officedocument.drawingml.diagramStyle+xml', data: new TextEncoder().encode(`<dgm:styleDef><dgm:scene3d>${camera}</dgm:scene3d></dgm:styleDef>`) } },
+  }) as unknown as OfficeDocument;
+  expect(Object.keys(await loadPainters(styled('<a:camera prst="orthographicFront"/>')))).toEqual([]);
+  expect(Object.keys(await loadPainters(styled('<a:camera prst="perspectiveRelaxed" zoom="92000"/>')))).toEqual(['space', 'stageOf']);
 });
 
 test('it is known at once whether an edit has brought in something new', async () => {
@@ -53,12 +62,22 @@ test('charts are found in groups, and diagrams need shapes of all kinds unless t
   expect(await loaded([{ type: 'diagram', shapes: [shape('rect')] }])).toEqual([]);
 });
 
+test('a placeholder for a chart is not one', async () => {
+  expect(await loaded([{ ...shape('rect'), placeholder: { type: 'chart' } }])).toEqual([]);
+});
+
+test('maps come with charts that are some, and what they need is unpacked by then', async () => {
+  const series = [{ regions: { extra: '<cx:geography/>' } }], map = { type: 'chart', chart: { plots: [{ type: 'map' }], series } };
+  expect(await loaded([map])).toEqual(['chartText', 'charts', 'maps']);
+  expect(await loaded([{ type: 'chart', chart: { plots: [{ type: 'bar' }] } }])).toEqual(['chartText', 'charts']);
+});
+
 test('a diagram that is to be laid out needs a camera if the boxes of its style have edges', async () => {
   const style = (inside: string) => ({ type: 'application/vnd.openxmlformats-officedocument.drawingml.diagramStyle+xml', data: new TextEncoder().encode(`<dgm:styleDef>${inside}</dgm:styleDef>`) });
   const of = async (inside: string, more = {}): Promise<string[]> => Object.keys(await loadPainters({ ...made([{ type: 'diagram', ...more }]), media: { 1: style(inside) } })).sort();
   const flat = '<dgm:scene3d><a:camera prst="orthographicFront"/><a:lightRig rig="threePt" dir="t"/></dgm:scene3d><dgm:sp3d/>', solid = '<dgm:sp3d prstMaterial="plastic"><a:bevelT w="50800"/></dgm:sp3d>';
   expect(await of(flat)).toEqual(['diagrams', 'presets']);
-  expect(await of(solid)).toEqual(['diagrams', 'presets', 'space']);
+  expect(await of(solid)).toEqual(['diagrams', 'presets', 'space', 'stageOf']);
   expect(await of(solid, { shapes: [shape('rect')] })).toEqual([]);
 });
 

@@ -3,7 +3,7 @@
 //
 // What the command thinks is gone but is not is a gap in its idea of the document. Everything it says afterwards is about
 // places in a text, or a table's rows, without these gaps, and is moved past them.
-import { apply, get, mapPath, samePath, type MoveOp, type Op, type Path, type SetOp, type TextOp } from '../../core/document/op.ts';
+import { apply, get, inLetters, mapPath, samePath, type MoveOp, type Op, type Path, type SetOp, type TextOp } from '../../core/document/op.ts';
 import { equal } from '../../core/equal.ts';
 import { applyDelta, mapOffset, offsetsAfter, patch, toDelta, type DeltaItem, type Patch } from '../../core/text/delta.ts';
 import { blockAt, deltaOf, edited, insertedLength, isCaret, isMarker, markersIn, newMark, omit, piecesIn, textOf, type Insertion, type Piece, type Splice, type TextEdit, type TextSelection } from '../../core/text/edit/index.ts';
@@ -89,7 +89,7 @@ class AllGaps {
 }
 
 export function tracked(document: WordDocument, selection: TextSelection, edit: TextEdit, revision: Revision): TextEdit {
-  const { selection: after } = edit, prompt = edit.ops.findIndex((op) => 'set' in op && op.set === true && op.path.at(-1) === 'placeholder'), ops = prompt < 0 ? edit.ops : edit.ops.slice(0, prompt);
+  const { selection: after } = edit, all = inLetters(document, edit.ops), prompt = all.findIndex((op) => 'set' in op && op.set === true && op.path.at(-1) === 'placeholder'), ops = prompt < 0 ? all : all.slice(0, prompt);
   if (edit.untracked || !isTrackable(ops)) return edit;
   const tracker = new Tracker(document, revision), extra = headersKept(document, ops); // the ends of sections stay for now
   for (const op of ops) if (!extra.some((other) => equal(op, other))) tracker.add(op);

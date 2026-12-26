@@ -2,7 +2,7 @@
 // have them in other widths: Hebrew is 7% wider in Liberation Sans than in Arial, and Arabic comes from quite another font.
 import { entryOf } from '../entries.ts';
 import type { Font } from '../paint/scene.ts';
-import { DIGITS } from './office-fonts.ts';
+import { DIGITS } from './office-characters.ts';
 import { OFFICE_LETTERS } from './office-letter-data.ts';
 import { type Lettering, LETTERINGS } from './letterings.ts';
 import type { FontFile } from './font-file.ts';

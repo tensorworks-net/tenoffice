@@ -90,6 +90,18 @@ try {
   await press('Control+Backspace', 'Control+Backspace');
   await lined('words over the ends of lines', '|four', ['four\n']);
 
+  await open('one two\tthree\t', 14, 14, 8);
+  await keyboard.type('xyz');
+  await check('after a tab at the end of the second line', 'one two\tthree\txyz|');
+  await open('one two\tthree four', 8, 8, 8);
+  await keyboard.type('xyz');
+  await check('and after one at the end of the first', 'one two\txyz|three four');
+  await open('one\ttwo three', 4, 4, 8);
+  await keyboard.type('xyz');
+  await press('Backspace', 'ArrowLeft', 'ArrowLeft', 'ArrowLeft');
+  await keyboard.type('ab');
+  await check('on both sides of one', 'oneab|\txytwo three');
+
   // ---- the clipboard ----
   const rich = [paragraph([run('A '), run('bold', { bold: true, boldComplex: true }), run(' word')]), table([['x', 'y'], ['1', '2']]), paragraph('end')];
   await open(rich, 0);

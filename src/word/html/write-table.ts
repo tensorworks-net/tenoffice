@@ -50,7 +50,7 @@ export function writeTable(page: Page, table: Table, place: Place, labels: reado
     ...(align === 'center' ? { margin: '0 auto' } : align === 'end' ? { [isRtl ? 'margin-right' : 'margin-left']: 'auto' } : indent && { [isRtl ? 'margin-right' : 'margin-left']: points(indent) }), ...(shading && { 'background-color': `#${toHex(shading).toLowerCase()}` }),
   };
   return html(
-    'table', attributes({ dir: isRtl && 'rtl', 'aria-label': props.title || undefined, summary: props.description || undefined }, css),
+    'table', attributes({ ...page.named(table.props.style), dir: isRtl && 'rtl', 'aria-label': props.title || undefined, summary: props.description || undefined }, css),
     !isPlain && count && total > 0 ? html('colgroup', null, table.columns.map((width) => html('col', { style: `width:${points(width)}` }))) : undefined,
     headers ? html('thead', null, elements.slice(0, headers)) : undefined, html('tbody', null, elements.slice(headers)),
   );

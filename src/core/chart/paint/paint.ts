@@ -3,7 +3,7 @@
 import { rectPath, type Item, type PathData, type Rect, type Scene } from '../../paint/scene.ts';
 import { entriesInto, shownCategories, withoutHidden } from '../filter.ts';
 import type { Chart, PlotType } from '../model.ts';
-import { arrange, plainPlotArea } from './arrange.ts';
+import type { Arrangement } from './arrange.ts';
 import { automatic, modern } from './automatic.ts';
 import { isContour } from './axes.ts';
 import { drawCartesian, isCartesian } from './cartesian.ts';
@@ -13,9 +13,8 @@ import { boxOf, elementOf, inBox, isNewer, type ChartElement } from './elements.
 import { environmentOf, type ChartEnvironment } from './environment.ts';
 import { drawSunburst, drawTreemap } from './hierarchy.ts';
 import { combine, draw, type Kit } from './look.ts';
-import { drawMap } from './regions.ts';
 import { drawRadar } from './radar.ts';
-import { drawRound } from './round.ts';
+import { EXCEL } from './rules.ts';
 import { isRound } from './series-look.ts';
 import { drawContour } from './surface.ts';
 import { drawShapes } from './shapes.ts';
@@ -55,7 +54,7 @@ export function paintChart(chart: Chart, width: number, height: number, environm
 }
 
 // All that the chart itself asks for. Shapes drawn on it may use everything there is.
-const ASKED = ['fonts', 'theme', 'formatNumber', 'transparentCharts'] as const satisfies readonly (keyof ChartEnvironment)[];
+const ASKED = ['fonts', 'theme', 'formatNumber', 'libreOffice', 'maps', 'transparentCharts'] as const satisfies readonly (keyof ChartEnvironment)[];
 
 function looksTheSame({ shapes }: Chart, { environment, pictures }: Painted, now: ChartEnvironment): boolean {
   const { colors: before, images: _, ...rest } = environment, { colors, images, ...others } = now;
@@ -67,8 +66,9 @@ const isSame = <T extends object>(a: T, b: T): boolean => [...new Set([...Object
 
 // What everything in a chart is drawn with.
 export function kitOf(chart: Chart, width: number, height: number, given: ChartEnvironment): Kit {
-  const environment = environmentOf(chart, given), auto = chart.plots.some(isNewer) ? modern(given.transparentCharts, chart.styleSheet) : automatic(chart.style, environment.theme, given.transparentCharts);
-  return { chart, environment, auto, width, height, font: fontOf({ ...auto.fonts.all, color: auto.text }, chart.font) };
+  const rules = (chart.rules === 'libreOffice' && given.libreOffice?.LIBREOFFICE) || EXCEL, { measures, ownLines } = rules, environment = { ...environmentOf(chart, given), ...(ownLines && { ownLines }) };
+  const usual = chart.plots.some(isNewer) ? modern(given.transparentCharts, chart.styleSheet) : automatic(chart.style, environment.theme, given.transparentCharts), auto = measures ? { ...usual, measures } : usual;
+  return { chart, environment, auto, rules, width, height, font: fontOf({ ...auto.fonts.all, color: auto.text }, chart.font) };
 }
 
 export function layoutChart(chart: Chart, width: number, height: number, given: ChartEnvironment): ChartLayout {
@@ -76,7 +76,7 @@ export function layoutChart(chart: Chart, width: number, height: number, given: 
   const left = shownCategories(chart);
   if (left) return filtered(chart, left, (shown) => layoutChart(shown, width, height, given));
   const kit = kitOf(chart, width, height, given), { auto } = kit;
-  const plots = plotViews(chart), arrangement = arrange(plots, kit), { title, legend } = arrangement;
+  const plots = plotViews(chart), arrangement = kit.rules.arrange(plots, kit), { title, legend } = arrangement;
   const area: Rect = { x: 0, y: 0, width, height };
   return {
     width, height, ...(legend && { legend: legend.at }),
@@ -105,11 +105,11 @@ function filtered(chart: Chart, left: readonly number[], drawn: (shown: Chart) =
 }
 
 // Those that need no axes and fill the plot area.
-const WHOLE: Readonly<Partial<Record<PlotType, (plot: PlotView, area: Rect, kit: Kit) => Item[]>>> = { treemap: drawTreemap, sunburst: drawSunburst, map: drawMap };
+const WHOLE: Readonly<Partial<Record<PlotType, (plot: PlotView, area: Rect, kit: Kit) => Item[]>>> = { treemap: drawTreemap, sunburst: drawSunburst, map: (plot, area, kit) => kit.environment.maps?.drawMap(plot, area, kit) ?? [] };
 
-function drawPlots(plots: readonly PlotView[], arrangement: ReturnType<typeof arrange>, kit: Kit): Item[] {
+function drawPlots(plots: readonly PlotView[], arrangement: Arrangement, kit: Kit): Item[] {
   const shown = plots.filter(({ series }) => series.length > 0), cubes = shown.filter(isCube);
-  const between = shown.filter((plot) => isCartesian(plot) && !isCube(plot)), radars = shown.filter(({ plot }) => plot.type === 'radar');
+  const { plainPlotArea, drawRound } = kit.rules, between = shown.filter((plot) => isCartesian(plot) && !isCube(plot)), radars = shown.filter(({ plot }) => plot.type === 'radar');
   return [
     ...(cubes.length ? drawCube(cubes, arrangement, kit) : []),
     ...shown.flatMap((plot) => WHOLE[plot.plot.type]?.(plot, plainPlotArea(arrangement, kit), kit) ?? []),

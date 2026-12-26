@@ -13,7 +13,7 @@ import { writeDefinition } from '../src/core/drawing/edit/diagram/definition.ts'
 import {
   addPoint, DIAGRAM_COLORS, DIAGRAM_LAYOUTS, DIAGRAM_STYLES, demote, movePoints, pointPath, promote, removePoints, setColors, setLayout, setReversed, setStyle, type DiagramSelection,
 } from '../src/core/drawing/edit/diagram/index.ts';
-import { LAYOUTS } from '../src/core/drawing/edit/diagram/layouts.ts';
+import { LAYOUTS } from '../src/core/drawing/edit/diagram/layouts/index.ts';
 import { applyAll, get } from '../src/core/document/op.ts';
 import type { Edit, Path } from '../src/core/document/op.ts';
 import type { DrawingEnvironment } from '../src/core/drawing/paint/environment.ts';

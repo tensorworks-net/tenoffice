@@ -28,10 +28,18 @@ export interface OdfInput {
   readonly controls?: Controls;            // what the form controls among the drawings are
   readonly hiddenLayers?: ReadonlySet<string>; // of drawings
   readonly depth?: number;                 // of groups in groups around what is read
+  readonly plays?: (drawing: string, how: PlayedAs) => void; // told how a film or sound is played. Slides have that in their animations
   readonly bareShapes?: boolean;           // those that name no common style have no room around their text, as in sheets
   readonly framesText?: boolean;           // frames are those of a text document: they have borders, not strokes, and nothing from the default style of drawings
   readonly asksForNumbers?: boolean;       // OpenOffice 2: paragraphs in lists only have bullets and numbers if text:enable-numbering is true
   readonly anchor?: (name: string) => string; // what a link to a name in the document leads to
+}
+
+// What the frame of a film or sound says about playing it.
+export interface PlayedAs {
+  readonly loop?: boolean;
+  readonly muted?: boolean;
+  readonly volume?: number;                // 0 to 1. Absent: 1
 }
 
 // Whose text it is, and what it takes from the style of the shape: its font and color.
@@ -50,6 +58,7 @@ export interface OdfTarget {
   readonly tableStyle?: (id: string) => DrawingTableStyle | undefined;
   readonly templateOf?: (table: DrawingTable) => string | undefined; // what the style of a table is called where it is written; else as `templateName` says
   readonly idOf: (id: string) => string | undefined; // the xml:id by which other elements refer to a drawing, if any do
+  readonly playedAs?: (drawing: string) => PlayedAs | undefined;
   readonly drawing?: (id: string) => Drawing | undefined; // one that a connector is joined to
   readonly diagram?: ((diagram: DiagramFrame) => { readonly shapes: readonly Drawing[] } | undefined) | undefined; // one that was edited, as it is now
   readonly anchorOf?: (anchor: string) => string; // what a link to a place in the document says: slides go by their names

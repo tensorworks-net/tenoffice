@@ -3,6 +3,7 @@
 import { fromBase64 } from '../base64.ts';
 import { append } from '../lists.ts';
 import { byMark, decode, decodeFile } from '../package/encoding.ts';
+import { hasBoxes, withBoxes } from './boxes.ts';
 import { parsePage, type HtmlElement } from './parse.ts';
 
 export interface Resource {
@@ -56,7 +57,7 @@ function pageOf(text: string, parts: readonly Part[], base?: string): HtmlPage {
   const byName = new Map<string, Part>();
   for (const part of parts) for (const name of [part.id && `cid:${part.id}`, part.location]) if (name) byName.set(name.toLowerCase(), part);
   return {
-    root,
+    root: hasBoxes(text) ? withBoxes(root) : root,
     // A piece on the clipboard has no doctype either, whatever the page had that it was taken from.
     quirks: quirks && /<(?:html|head|body)\b/i.test(text) && !text.includes('<!--StartFragment'),
     resource(url) {

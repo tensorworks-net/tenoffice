@@ -289,10 +289,10 @@ export class PageFlow {
   }
 
   // Before a paragraph or table is added: ends the section if a new one begins there. What it says is left to do. What is
-  // hidden is on no page.
+  // hidden is on no page. OpenOffice says the number 0 also where no page begins, and there it is none.
   enter(breaks: Breaks, isHidden: boolean): 'page' | 'column' | undefined {
     if (isHidden) return undefined;
-    const { masterPage, pageNumber: said } = breaks, number = said && said > 0 ? said : undefined, before = breaks.breakBefore === 'auto' ? undefined : breaks.breakBefore, kind = before ?? this.#after;
+    const { masterPage, pageNumber: said } = breaks, number = said !== undefined && said >= (masterPage ? 0 : 1) ? said : undefined, before = breaks.breakBefore === 'auto' ? undefined : breaks.breakBefore, kind = before ?? this.#after;
     this.#after = breaks.breakAfter === 'auto' ? undefined : breaks.breakAfter;
     const known = masterPage && this.#book.has(masterPage) ? masterPage : undefined;
     if (!this.#master) {

@@ -83,19 +83,19 @@ export function tableProps({ table, anchors, x, y, gap, isLogical }: RawRow, { i
   return props;
 }
 
-// `edge`: where the leftmost of its rows begins. Older files say no more than that.
-export function withIndent(props: TableProps, { cells: [cell], gap }: RawRow, edge: number, { hasTableStyles = false }: Pick<ReadContext, 'hasTableStyles'>, isInner = false): TableProps {
+// `edge`: where the leftmost of its rows begins. Older files say no more than that. An indent of 0 is said as well, since
+// LibreOffice has others for tables of docx files that say none, also of Word's own.
+export function withIndent(props: TableProps, { cells: [cell], gap }: RawRow, edge: number, isInner = false): TableProps {
   if (props.indent !== undefined) return props;
   const inset = insetOf(props.style && !props.cellMargins ? { ...props, cellMargins: { start: gap / 20 } } : props, cell, isInner);
-  const indent = props.align ? 0 : Math.round(edge + inset * 20) / 20;
-  return indent || !hasTableStyles ? { ...props, indent } : props;
+  return { ...props, indent: props.align ? 0 : Math.round(edge + inset * 20) / 20 };
 }
 
 function makeTable(reader: TextReader, flow: Flow, list: readonly Row[], depth: number): Table {
   const edges = list.map(({ raw, cells }) => edgesOf(raw, cells.length));
   // Positions in the grid of all edges, in twips from the left.
   const grid = [...new Set(edges.flat())].sort((a, b) => a - b), column = new Map(grid.map((edge, i) => [edge, i]));
-  const first = withIndent(list[0]!.props, list[0]!.raw, grid[0]!, list[0]!.parts.context, depth > 1);
+  const first = withIndent(list[0]!.props, list[0]!.raw, grid[0]!, depth > 1);
   const waiting = new Flow();
   const rowsOfTable = list.map(({ raw, props, parts, cells }, i): TableRow => {
     const own = edges[i]!, made: TableCell[] = [], left = column.get(own[0]!)!, right = grid.length - 1 - column.get(own.at(-1)!)!;

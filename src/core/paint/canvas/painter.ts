@@ -3,6 +3,7 @@ import type { FontNames } from '../../fonts/css.ts';
 import { transformRect } from '../bounds.ts';
 import type { Images } from '../images.ts';
 import { invertMatrix, lineOf, type Matrix, type PathData, type Rect, type Stroke } from '../scene.ts';
+import type { Lasting } from './lasting.ts';
 import type { NewCanvas } from './layer.ts';
 
 export type Context = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
@@ -23,7 +24,7 @@ export interface Painter extends PaintOptions {
   readonly createCanvas: NewCanvas;
   readonly base: Matrix;                   // of the scene itself, whatever moves in it
   readonly isKept?: boolean;               // all that is drawn: then its parts need not be
-  readonly spent?: { time: number };       // milliseconds, on pictures that are kept for the next time
+  readonly lasting?: Lasting;              // what this painting has to do with those before and after it
   readonly isUncut?: boolean;              // `visible` is where a clip ends that has not been set: whoever draws keeps to it
 }
 

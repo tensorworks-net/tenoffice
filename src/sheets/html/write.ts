@@ -6,7 +6,7 @@ import type { WriteOptions } from '../../core/document/document.ts';
 import { entryOf } from '../../core/entries.ts';
 import { cssString, escapeHtml, html, writeHtml as serialize } from '../../core/html/write.ts';
 import type { XmlNode } from '../../core/package/xml.ts';
-import { isParagraph, isRichText, type RichText } from '../../core/text/text.ts';
+import { isParagraph, isRichText, plainText, type RichText } from '../../core/text/text.ts';
 import { fromPixels } from '../../core/units.ts';
 import { formatAt } from '../format.ts';
 import type { CellRange } from '../grid.ts';
@@ -128,7 +128,7 @@ function tableOf(
         ...(span.columns.count > 1 && { colspan: String(span.columns.count) }),
         ...(span.rows.count > 1 && { rowspan: String(span.rows.count) }),
       }),
-      ...holds(isRich ? undefined : value, text),
+      ...(isRich ? holds(plainText(value), plainText(value)) : holds(value, text)),
       ...(cell?.formula !== undefined && { 'x:fmla': `=${cell.formula}` }),
     };
     const called = (commented.get(cellName(row, column)) ?? []).map((note) => callOf(notes.push(note)));
@@ -240,7 +240,7 @@ function holds(value: Scalar | undefined, text: string): Record<string, string> 
   if (typeof value === 'object') return { 'x:err': value.error };
   if (value === undefined) return {};
   // Its format may put words around it, or hide it
-  if (value !== text || value.split('\n').some((line) => SPACES.test(line))) return { 'x:str': value };
+  if (value !== text || /^\s|\s$/.test(value) || value.split('\n').some((line) => SPACES.test(line))) return { 'x:str': value };
   return /^[-+=\d.$(@'#]|^(?:true|false)$/i.test(value) ? { 'x:str': '' } : {}; // else it might be taken for a number
 }
 

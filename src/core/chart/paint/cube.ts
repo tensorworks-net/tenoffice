@@ -8,8 +8,8 @@ import type { CharacterProps } from '../../text/properties.ts';
 import type { Axis, ChartTitle, TickMark } from '../model.ts';
 import { categoryScale, largest, type Scale } from '../scale.ts';
 import { unitName, within, type Arrangement } from './arrange.ts';
-import { categoryLabels, NO_LABELS, valueLabels, type AxisLabels } from './axis-labels.ts';
-import { axisFont, axisFormat, axisUses, crossing, groundOf, places, scaleOf, seriesNames, spaceOf, tickReach, type AxisUse, type Space } from './axes.ts';
+import { categoryLabels, NO_LABELS, type AxisLabels } from './axis-labels.ts';
+import { axisFont, axisUses, crossing, groundOf, places, seriesNames, spaceOf, tickReach, type AxisUse, type Space } from './axes.ts';
 import { slots } from './bars.ts';
 import { isStackedPlot, type Categories, type PlotView, type SeriesView } from './data.ts';
 import { layoutTable, type TableBox } from './data-table.ts';
@@ -116,7 +116,7 @@ function tableBelow(projection: Projection, front: number, plots: readonly PlotV
 function cubeIn(area: Rect, plots: readonly PlotView[], kit: Kit): Cube {
   const uses = axisUses(plots), [first] = plots as [PlotView, ...PlotView[]], view = kit.chart.view ?? USUAL_VIEW;
   const category = uses.find(({ x }) => x)!, lying = category.vertical;
-  const guess = scaleOf(category, lying ? area.height : area.width, axisFont(category.axis, kit), kit);
+  const guess = kit.rules.scaleOf(category, lying ? area.height : area.width, axisFont(category.axis, kit), kit);
   const rows = rowsOf(plots), surface = first.plot.type === 'surface', deep = surface ? Math.max(rows.length - 1, 1) : rows.length;
   const length = lying ? Math.min(area.height / area.width, 1) : 1;
   const depth = Math.min(Math.max(deep * length * rowDepth(rows, guess.band, view.depth ?? 100), SHALLOWEST), DEEPEST);
@@ -126,7 +126,7 @@ function cubeIn(area: Rect, plots: readonly PlotView[], kit: Kit): Cube {
   const lengths = { x: edge([0, 0, 0], [width, 0, 0]), y: edge([0, 0, 0], [0, height, 0]) };
   const scales = new Map(uses.map((use) => { // the lines that a flat chart has beside its axis have to be on it here, as in PowerPoint's pictures
     const long = use.vertical ? lengths.y : lengths.x;
-    return [use.axis.id, (surface && !use.x && surfaceScale(first, kit)) || scaleOf(use, long, axisFont(use.axis, kit), kit, long)];
+    return [use.axis.id, (surface && !use.x && surfaceScale(first, kit)) || kit.rules.scaleOf(use, long, axisFont(use.axis, kit), kit, long)];
   }));
   const spaces = new Map(plots.map((plot) => {
     const value = scales.get(plot.valueAxis!.id)!;
@@ -174,9 +174,8 @@ function depthForLabels([x1, y1]: Point, [x2, y2]: Point, { data }: Categories, 
 }
 
 function labelsOf(use: AxisUse, scale: Scale, length: number, font: CharacterProps, kit: Kit): AxisLabels {
-  const { axis, vertical } = use, placement = { vertical, length, font };
-  if (axis.hidden || axis.labels === 'none') return NO_LABELS;
-  return scale.band === 0 ? valueLabels(axis, scale, axisFormat(use), placement, kit) : categoryLabels(axis, scale, use.plots[0]!.categories, placement, kit);
+  const { axis, vertical } = use;
+  return axis.hidden || axis.labels === 'none' ? NO_LABELS : kit.rules.labelsOf(use, scale, { vertical, length, font }, kit);
 }
 
 // ---- walls ----

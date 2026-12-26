@@ -67,7 +67,7 @@ export function readProperties(reader: Reader, text: (reader: Reader) => string)
     [WRAP]: (value) => align({ wrap: value.u8() !== 0 }),
     [JUSTIFY_LAST]: (value) => align({ justifyLastLine: value.u8() !== 0 }),
     [SHRINK]: (value) => align({ shrink: value.u8() !== 0 }),
-    [NAME]: (value) => font({ font: { latin: text(value).replace(/\0+$/, '') } }),
+    [NAME]: (value) => font({ font: { latin: text(value).replace(/(?<!\0)\0+$/, '') } }),
     [WEIGHT]: (value) => font({ bold: value.u16() > 550 }),
     [UNDERLINE]: (value) => font({ underline: 'none', ...underlineOf(value.u16()) }),
     [SCRIPT]: (value) => font({ script: SCRIPTS[value.u16()] ?? 'normal' }),

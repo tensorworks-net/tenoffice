@@ -4,7 +4,7 @@ import type { ColorContext } from '../../core/color.ts';
 import type { Warning } from '../../core/document/document.ts';
 import type { DrawingEnvironment } from '../../core/drawing/paint/environment.ts';
 import { drawnShapes } from '../../core/drawing/diagram-shapes.ts';
-import type { Drawing, Fill, Frame, Group, Placeholder, Shape } from '../../core/drawing/model.ts';
+import type { Drawing, Fill, Frame, Group, ObjectFrame, Placeholder, Shape } from '../../core/drawing/model.ts';
 import { forOffice } from '../../core/drawing/object-charts.ts';
 import type { FindDiagram, LayOut } from '../../core/drawing/ooxml/diagrams.ts';
 import { fontOf, themeFill } from '../../core/drawing/paint/look.ts';
@@ -94,7 +94,7 @@ export function writePageShapes(given: readonly Drawing[], page: WritePage, deck
         default: return resolved;
       }
     },
-    props: (drawing) => (drawing.type === 'table' ? tableProps(drawing) : isLoose(resolveDrawing(drawing, sheet), sheet, environment) ? { fFitShapeToText: false } : undefined),
+    props: (drawing) => (drawing.type === 'table' ? tableProps(drawing) : drawing.type === 'object' ? { pictureId: objectOf(drawing) } : isLoose(resolveDrawing(drawing, sheet), sheet, environment) ? { fFitShapeToText: false } : undefined),
     metro: blotted, enough: { scheme: schemeColor, text: (drawing, child) => isTextEnough(drawing, child) && !(drawing.type === 'shape' && shrinking(bodyOf(drawing, sheet))) && (theme.minor.latin === deck.plainFont || !leavesFont(drawing)) },
     records: (drawing, frame, child) => {
       const written = textOf(drawing), data = clientData(drawing, written?.nine);
@@ -104,11 +104,18 @@ export function writePageShapes(given: readonly Drawing[], page: WritePage, deck
     },
   };
 
+  // The number of an embedded document, which the picture names as well: without it LibreOffice sees nothing but a picture.
+  const numbered = new Map<ObjectFrame, number | undefined>();
+  function objectOf(drawing: ObjectFrame): number | undefined {
+    if (!numbered.has(drawing)) numbered.set(drawing, deck.objects.object(drawing));
+    return numbered.get(drawing);
+  }
+
   function textOf(drawing: Drawing): WrittenText | undefined {
     if (drawing.type !== 'shape' || (drawing.placeholder ? !drawing.text && drawing.placeholder.type === 'slideImage' : isEmpty(drawing.text) && !(drawing.text && drawing.listStyle)) || isWordArt(drawing)) return undefined;
     const of = kindOf(drawing.placeholder, page), font = resolveDrawing(drawing, sheet).style?.font;
     const cell = cells.get(drawing), defaults = cell ?? (font ? { ...fontOf(font.role), ...(font.color && { color: font.color }) } : {});
-    const styles = cell ? [...stylesOf(TABLE, sheet, defaults), drawing.listStyle] : stylesOf(drawing, sheet, defaults), fit = shrinking(bodyOf(drawing, sheet)), text = drawing.text ?? richText();
+    const styles = cell ? [...stylesOf(TABLE, sheet, defaults), drawing.listStyle] : stylesOf(drawing, sheet, defaults), fit = onMaster ? undefined : shrinking(bodyOf(drawing, sheet)), text = drawing.text ?? richText();
     const written = writeText(fit ? shrunkText(text, fit, styles) : text, {
       kind: of, theme, colors, fonts: deck.fonts, bullet: deck.bullet, link: (link) => deck.objects.action(link), base: (level) => page.base(of, level), own: drawing.listStyle, language: cascadeCharacter([sheet.presentation.defaultText], 0).language,
       styles, pattern: onMaster && (of === TEXT.title || of === TEXT.body || of === TEXT.notes),
@@ -120,7 +127,7 @@ export function writePageShapes(given: readonly Drawing[], page: WritePage, deck
   // In the order that PowerPoint has.
   function clientData(drawing: Drawing, nine: Uint8Array | undefined): Uint8Array[] {
     const { placeholder, link, hoverLink } = drawing, { objects } = deck;
-    const object = drawing.type === 'object' ? objects.object(drawing) : drawing.type === 'picture' && drawing.media ? objects.playback(drawing.media) : undefined;
+    const object = drawing.type === 'object' ? objectOf(drawing) : drawing.type === 'picture' && drawing.media ? objects.playback(drawing.media) : undefined;
     const known = placeholder && placeholderAtom(placeholder), number = placeholder && page.layoutNumber?.(placeholder), comes = page.animations?.get(drawing.id);
     return [
       ...(object === undefined ? [] : [writeRecord(T.ExObjRef, bytes('u4', object))]), ...(comes ? [writeContainer(T.AnimationInfo, [writeRecord(T.AnimationInfoAtom, comes, { version: 1 })])] : []),

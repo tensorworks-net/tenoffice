@@ -30,7 +30,7 @@ export class SlideShow {
   private constructor(deck: Presentation, environment: SlideEnvironment, isSpeaker: boolean) {
     this.#deck = deck;
     this.#environment = environment;
-    this.#players = new show.Players({ isMuted: isSpeaker });
+    this.#players = new show.Players({ isMuted: isSpeaker, onPicture: () => this.#next() });
     this.state = show.startShow(deck, now());
     for (const canvas of [this.#screen, this.#hidden]) Object.assign(canvas, { width: 1920, height: Math.round(1920 * deck.height / deck.width) });
     this.#screen.onclick = (event) => this.click(...this.#place(event));

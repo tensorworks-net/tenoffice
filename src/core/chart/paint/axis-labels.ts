@@ -11,6 +11,7 @@ import { angleOf, layoutLabel, lineHeight, longestWord, paintTurned, stackingOf,
 
 export interface AxisLabels {
   readonly room: number;                   // across the axis, without the gap to it
+  readonly gap?: number;                   // that, if it does not go by the size of the letters
   readonly before: number;                 // how far they stick out at the axis' start and at its end
   readonly after: number;
   readonly every: number;                  // of the categories, one in so many has a label
@@ -112,7 +113,7 @@ export function categoryLabels(axis: Axis, scale: Scale, categories: Categories,
   return groups ? { ...labels, groups, room: labels.room + groups.levels.reduce((sum, { room }) => sum + room, 0) } : labels;
 }
 
-const dateFormat = (axis: Axis, { data }: Categories): string => (axis.formatLinked || !axis.format ? data?.format ?? axis.format ?? 'm/d/yyyy' : axis.format);
+export const dateFormat = (axis: Axis, { data }: Categories): string => (axis.formatLinked || !axis.format ? data?.format ?? axis.format ?? 'm/d/yyyy' : axis.format);
 
 const sampled = (texts: readonly string[]): readonly string[] => {
   if (texts.length <= 300) return texts;
@@ -177,7 +178,7 @@ export function shortened(text: string, width: number, font: CharacterProps, { e
 
 // ---- where they go ----
 
-function arranged(placed: readonly PlacedLabel[], angle: number, { vertical, length, reach = length }: Placement, every: number): AxisLabels {
+export function arranged(placed: readonly PlacedLabel[], angle: number, { vertical, length, reach = length }: Placement, every: number): AxisLabels {
   let room = 0, before = 0, after = 0;
   for (const { at, label } of placed) {
     const size = turnedSize(label, angle), slanted = !vertical && angle !== 0 && Math.abs(angle) < 89;
@@ -207,7 +208,7 @@ function arranged(placed: readonly PlacedLabel[], angle: number, { vertical, len
 
 // ---- groups ----
 
-function groupsOf({ data, count }: Categories, scale: Scale, inner: number, { length, font }: Placement, kit: Kit): GroupedLabels | undefined {
+export function groupsOf({ data, count }: Categories, scale: Scale, inner: number, { length, font }: Placement, kit: Kit): GroupedLabels | undefined {
   if (!data?.levels?.length) return undefined;
   const height = lineHeight(font, kit.environment), half = scale.band / 2;
   let offset = inner;

@@ -1,0 +1,8 @@
+// How the numbers of Office's fonts are written: the characters of which something is known, and digits of six bits.
+
+// The characters of which widths are kept. Letters with accents are as wide as those without.
+export const WIDTH_CHARACTERS = `${Array.from({ length: 95 }, (_, i) => String.fromCharCode(32 + i)).join('')}\u2013\u2014\u2018\u2019\u201c\u201d\u2022\u2026\u20ac\u00a3\u00a7\u00a9\u00ab\u00ae\u00b0\u00b7\u00bb\u00d7\u00df\u00e6\u00f8\u0131\u2122`;
+export const DIGITS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+
+const ACCENTS = /[\u0300-\u036f]/g;
+export const baseLetter = (text: string): string => text.normalize('NFD').replace(ACCENTS, '').normalize('NFC').replaceAll('\u00a0', ' ');

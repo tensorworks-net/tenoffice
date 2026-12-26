@@ -10,5 +10,8 @@ const FORMATS = words<string>({
   '¹, ², ³, ...': 'decimal', '*, †, ‡, §, **, ††, ...': 'chicago',
 });
 
+// Zeros before a number, and Greek letters, which LibreOffice does not know: Word has them as 'custom', by the same kind of example.
+export const isCustom = (text: string | undefined): text is string => /^(0{2,}1|α|Α),/.test(text ?? '');
+
 export const readNumberFormat = (text: string | undefined): string | undefined => (text === undefined ? undefined : FORMATS.read(text) ?? 'decimal');
 export const writeNumberFormat = (format: string | undefined): string => (format === undefined ? '1' : FORMATS.write(format) ?? '1');

@@ -362,3 +362,10 @@ test('a picture is found by its number, also by one whose upper half is full of 
   expect([pictures.id(1), pictures.id(0xffff0001)]).toEqual([expect.any(String), pictures.id(1)]);
   expect([pictures.id(2), pictures.id(0xffff0002)]).toEqual([undefined, undefined]);
 });
+
+test('a texture says how large it is where its picture is shown larger or smaller', () => {
+  const png = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='), (character) => character.charCodeAt(0));
+  const host = () => ({ pictures: new ArtPictureStore({ 'image1.png': { type: 'image/png', data: png } }), colors: {} });
+  expect(fillOf({ type: 'image', media: 'image1.png', tile: { scaleX: 0.5, scaleY: 2 } }, host())).toMatchObject({ fillDztype: 1, fillWidth: 4763, fillHeight: 19050 }); // of 0.75 points
+  expect(fillOf({ type: 'image', media: 'image1.png', tile: {} }, host())).not.toHaveProperty('fillWidth');
+});

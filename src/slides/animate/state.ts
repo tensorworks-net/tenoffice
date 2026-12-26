@@ -56,6 +56,7 @@ export interface SlideState {
 export interface MediaState {
   readonly playing: boolean;
   readonly at: number;                     // seconds into it
+  readonly since?: number;                 // seconds that it has been playing without a stop
   readonly length?: number;                // of all of it, if the file says so
 }
 
@@ -213,9 +214,9 @@ function apply(act: Act, look: Draft, box: Box, presentation: Presentation): voi
       return;
     }
     case 'scale': {
-      const { from, to, by } = node, end = pointOf(to) ?? pointOf(by) ?? [1, 1], [x, y] = between(pointOf(from) ?? [1, 1], end, share);
-      look.scaleX *= x;
-      look.scaleY *= y;
+      // `to` is a size whatever it was before, `by` so many times what it was
+      const { from, to, by } = node, now = [look.scaleX, look.scaleY] as const, end = pointOf(to), [x, y] = between(pointOf(from) ?? (end ? now : [1, 1]), end ?? pointOf(by) ?? [1, 1], share);
+      [look.scaleX, look.scaleY] = end ? [x, y] : [now[0] * x, now[1] * y];
       return;
     }
     case 'color': {
@@ -359,7 +360,7 @@ function filterBy({ effect = '', transition = 'in', settings }: TimeNode, share:
 
 function played(before: MediaState = { playing: false, at: 0 }, { command, duration }: TimeNode, since: number): MediaState {
   const [, name, from = ''] = /^(\w+)\(?([\d.]*)/.exec(command?.text ?? '') ?? [], length = name === 'playFrom' && typeof duration === 'number' && duration > 0.1 ? duration : before.length;
-  const play = (at: number): MediaState => ({ playing: true, at: at + since, ...(length !== undefined && { length }) }), stand = (at: number): MediaState => ({ ...before, playing: false, at });
+  const play = (at: number): MediaState => ({ playing: true, at: at + since, since, ...(length !== undefined && { length }) }), stand = (at: number): MediaState => ({ playing: false, at, ...(before.length !== undefined && { length: before.length }) });
   switch (name) {
     case 'playFrom': return play(Number(from) || 0);
     case 'play': case 'resume': return before.playing ? before : play(before.at);

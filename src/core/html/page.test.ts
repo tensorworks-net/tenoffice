@@ -76,5 +76,5 @@ test('writing', () => {
 
 test('what is too much for one text is said to be', () => {
   const raw = 'x'.repeat(2 ** 20);
-  expect(() => writeHtml({ name: 'p', attributes: {}, children: Array.from({ length: 300 }, () => ({ raw })) })).toThrow('too much for one page');
+  expect(() => writeHtml({ name: 'p', attributes: {}, children: Array.from({ length: 300 }, () => ({ raw })) })).toThrow('too much for a file');
 });

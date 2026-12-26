@@ -71,7 +71,7 @@ export async function write(workbook: Workbook, { kind, flat }: OdsKind, { passw
     pivots.length > 0 && xml('table:data-pilot-tables', null, pivots), kept('table:consolidation'), kept('table:dde-links'), kept('calcext:data-mappings'));
 
   return out.write({
-    kind, meta: writeOdfProperties(workbook.properties), settings: writeSettings({}, keptPart(workbook, 'office:settings'), writeViews(workbook)), body, master: masters,
+    kind, meta: writeOdfProperties(workbook.properties), settings: writeSettings({ AutoCalculate: workbook.calculation.mode !== 'manual' }, keptPart(workbook, 'office:settings'), writeViews(workbook)), body, master: masters,
     styles: [...(fromOdf && theme === OFFICE_THEME ? [] : [writeTheme(theme, rgb)]), ...formats.common()], ...scriptsOf(workbook),
   }, keptParts(workbook, (message) => { out.warn(message); }), password);
 }

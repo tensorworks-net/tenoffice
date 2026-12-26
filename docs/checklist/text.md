@@ -8,9 +8,11 @@ Checked by unit tests beside the code, and on the lab machine by
 - `test/shaping.reference.ts`: words of 11 scripts against HarfBuzz
 - `test/font-pack.test.ts`, `test/web-fonts.browser.ts`, `test/web-fonts.corpus.ts`: the tool that makes fonts for the web, what Chromium draws with them, and what documents load
 - `test/fonts-agree.corpus.ts`, `test/canvas-fonts.browser.ts`: a canvas in Node and in Chromium against our own reader
+- `test/canvas-lines.browser.ts`: whether the lines of 130 Word documents begin in Chromium, Firefox and WebKit, by their own fonts, where they do with the same fonts from files; `test/slow-line.browser.ts`: when a document can be read over a slow line
 - `test/embedded-fonts.corpus.ts`: every font that comes with a document
 - `test/text.corpus.ts`: paragraphs that each show one thing (`test/text.cases.ts`) against LibreOffice, word by word
-- `test/text-against-word.corpus.ts`: where lines begin against Word's own marks in files it saved: 17 of 23 of those within paragraphs of East Asian text
+- `test/text-against-word.corpus.ts`: where lines begin against Word's own marks in files it saved: 610 of 649 within paragraphs do (17 of 23 with East Asian text). Of the 39 others 23 would not begin there if our letters were 2% wider or narrower either, so the mark is older than the text or made by hand; text measured in dots of a printer, as old versions of Word did, comes nowhere nearer
+- Over all lines of Word's 240 PDFs that end elsewhere no rule for Latin text was found wrong but one: kerning in fonts that something else stands in for. The rest is Arabic widths, fonts that the lab does not have, East Asian text, formulas, and what floats
 - `tools/compare/run.ts --word` and `tools/compare/lines.ts --word`: some 240 trial documents against the PDFs that Word itself made of them, page by page and line by line. They were saved by Word for Mac, which takes the heights of lines from other numbers of a font than Word for Windows in a few (Corbel 1.207 of the size for 1.221, Book Antiqua 1.206 for 1.243): ours are those of Windows
 - `tools/corpus/scripts.ts`: which documents of the corpus are written in what, and have ruby, emphasis marks, grids or vertical text; `tools/compare/run.ts --written arabic` compares those with LibreOffice. Of 44,649 up to 500 KB: Chinese 128, Japanese 63, Khmer 52, Korean 28, Arabic 15, Hebrew 13, Thai 6, Persian 5, Ethiopic 1, none in a script of India or in Urdu; 355 have vertical text (141 of them .ppt, whose masters have some), 42 ruby, 24 emphasis marks, 722 a grid
 - `test/text.speed.ts`: 1600 to 4900 paragraphs of some 90 words a second with fonts from files; a keystroke, with drawing and the caret, 0.3 to 0.5 ms (on the lab machine under load)
@@ -47,6 +49,8 @@ Checked by unit tests beside the code, and on the lab machine by
 - [x] Written again: to docx, ODF, ppt and pptx (there as Embedded OpenType, which PowerPoint wants). [-] Those that PowerPoint packed do not go into ODF
 - [x] The look of a font in DrawingML (`panose`, `pitchFamily`, `charset`) stays with the place that said it, in its own numbers; where nothing was said, nothing is written
 - [x] Heights of lines of 91 fonts of Office, and widths of those that nothing replaces exactly, so that pages end where they do in Word
+- [x] Pairs of letters that stand closer (To, AV), for fonts of Office that something else stands in for: 28 fonts, 2 KB on a page for Aptos, Calibri, Arial and Times New Roman, 17 more when another is asked for. Word kerns every document made with its template of 2023, and text is 0.2 to 1.2% shorter by it. The free fonts with the same widths have the same pairs, but for Selawik, which has none
+- [x] Which fonts a document uses, how much of it is in each, and what stands in for those that are not there (`fontsUsed`), so that a person can be told. A font that came with the document goes before any that stands in
 - [~] Fonts that were not at hand to measure (SimHei, KaiTi, FangSong, Batang, Gulim…) are taken to be on the same square as SimSun; none for Meiryo, Yu Mincho, MingLiU, and those for Arabic, Hebrew, Thai: the substitute's heights
 - [x] Characters a font lacks come from one for their script, as the fonts beside it have serifs or not; those for private use, which mean something in their own font only, are not looked for in others
 - [x] Symbol, Wingdings 1 to 3, Webdings, Marlett: private codes to Unicode when the font is missing
@@ -62,6 +66,7 @@ An application puts a directory on its server that `tools/fonts/pack.ts` makes o
 - [x] Ligatures that Office does not show are off in WebKit too, which does not turn them off for letter spacing (`Fonts.written`)
 - [x] WOFF, not WOFF2, which is a fifth to a quarter smaller (26 KB for 33 of Carlito, whole features) but needs a decoder for PDF; leaving out hinting saves more (52 to 33 KB) and nobody's screen needs it
 - [x] Layout before the fonts are there, with the measures in the index: widths of the letters for those that replace Office's most used ones, an average for others. It costs 2.4 KB of the index. In 28 documents of the corpus the lines of the first page kept their text when the fonts came, but for 4% of them in ODT; in 42 of 57 nothing moved at all, and in the others text that is centered or in charts moved by a few points
+- [x] Over a line of 4 Mbit/s with 50 ms each way (`test/slow-line.browser.ts`) a letter in Calibri can be read after 1.7 s, in a font of the browser, and is in Carlito after 2.0 s, without a line that moves: the pairs of letters of Calibri, Arial, Times New Roman and Aptos are known from the start. Loaded are 280 KB of scripts, 18 of the list of fonts and 52 of Carlito, regular and bold. Before the scripts are there nothing can be read
 - [x] 57 documents of the corpus look as with the whole fonts, and load 25 KB in the middle (ODT 16, PPT 90; the most was 205)
 - [x] Licenses: each font says its own (OFL, Apache, Bitstream Vera, GUST), with their texts in `LICENSES.txt`. Left out is what is under GPL, LGPL or IPA's (URW's, Culmus's, IPA's, Liberation Sans Narrow, OpenSymbol); other fonts take their place, TeX Gyre for URW's. A font whose name is reserved has another one inside
 - [-] Forms of letters that Office does not offer (`aalt`, `dnom`, `case`…), and emoji, which are the system's: a font of them is 10 MB
@@ -83,7 +88,7 @@ An application puts a directory on its server that `tools/fonts/pack.ts` makes o
 - [x] Word's `autoHyphenation`: how many lines in a row, capitals, `suppressAutoHyphens`, text without proofing (`noProof`) whole; the zone, but not from Word 2013's mode on, which has none; the same from ODT and to it
 - [~] Words are divided where Word divides them, but for a few that its dictionary knows better than TeX's patterns ("simulta-neously", "admin-istration", "unbelieva-bly" in Word's own PDFs). Only 15 .docx of the corpus have hyphens and marks of pages; where a word is divided at such a mark, the patterns allow it there too. Of 419 paragraphs in .doc files that want hyphens 408 have as many lines as Word says
 - [~] In Word 2003's mode 16 of the 25 divided words at the ends of pages of one Russian document are divided at the same place, and 21 if a line had 2 points more. Why is not known, and there is no second document to tell
-- [x] ODT: least letters before and after a hyphen, and of the word, as the document says. 19 documents were compared with LibreOffice; in a German report 160 of 167 divided words end the same lines. [ ] `no-last-word` is not kept to
+- [x] ODT: least letters before and after a hyphen, and of the word, as the document says. 19 documents were compared with LibreOffice; in a German report 160 of 167 divided words end the same lines. The last word of a paragraph stays whole where `no-last-word` says so
 - [-] PowerPoint has no automatic hyphenation
 - [x] Impress has (`fo:hyphenate`), read, laid out as there and written: in 14 templates in 7 languages the lines are the same as in LibreOffice
 
@@ -94,7 +99,7 @@ An application puts a directory on its server that `tools/fonts/pack.ts` makes o
 - [x] Indents, first line, hanging, negative; labels of lists with tab, space or nothing after them, aligned about their place, in the direction of the paragraph and in the font of their letters
 - [x] Line heights: single, multiple, at least, exactly; as in Word, PowerPoint (1.2 times the size, whatever the font) and Excel; more room in fonts of East Asia. Letters that a font lacks do not make a line higher in LibreOffice; in Word they take the room of MS Mincho or Tahoma
 - [x] The document grid: lines, and characters (`linesAndChars`, `snapToChars`)
-- [ ] A grid in OpenDocument: LibreOffice centers its lines on the page if they leave room, and lowers each by half of the height for ruby. Only six of its own test files have one
+- [x] A grid in OpenDocument, as measured in LibreOffice with 18 trials: a page has at most as many lines as it says, in the middle of its height, or at the top if there are footnotes; with `MsWordCompGridMetrics` as many as fit. Height for ruby lowers the text by half of it. [ ] Rows of tables that snap to the grid, and letters in squares (`base-width` with mode `both`)
 - [x] Alignment: start, end, center, justified, distributed, Thai; lines that end in a break. [ ] In distributed Japanese text Word lets the mark that ends a line stand half in the margin
 - [x] Justified lines that squeeze their spaces for one more word, or more of a divided one (Word 2013), by the measure of Word's own PDFs
 - [x] Kashida in justified Arabic (`lowKashida`…): the spaces are stretched, more of them from medium on, as in Word's PDFs. [-] The strokes themselves, which LibreOffice makes longer
@@ -110,7 +115,8 @@ An application puts a directory on its server that `tools/fonts/pack.ts` makes o
 - [x] Lines with text of both directions; paragraphs from right to left; signs and spaces go the way that `w:rtl` says; letters of one word join though it is in several runs
 - [~] The result of a field that stands for one character (`shows`) is not broken across lines
 - [x] Text that runs down, with letters of East Asia or all upright, and signs in the forms or places they have there
-- [ ] Pictures in such text stay upright in Word, and what floats is placed on the page as it is seen (VD1c, VD1d in Word's PDF of `word-stops-east-asian.docx`); ours turn with the text. No document of the corpus but that has any
+- [x] Pictures in such text stay upright, in the line and floating, placed on the page as it is seen (VD1c, VD1d in Word's PDF of `word-stops-east-asian.docx`)
+- [x] A frame whose text runs down or up (`w:textDirection` of its paragraphs, `writing-mode` of a text box in ODT): its height is the length of the lines. From and to docx, doc, rtf and odt
 - [x] Ruby above its word, below or beside it (OpenDocument), as wide as Word makes it; one longer than a line goes on in the next, as in LibreOffice
 - [x] Two lines in one, with brackets, and horizontal text within vertical (`w:eastAsianLayout`). That the letters of the two lines are half as large is assumed, not measured
 - [x] Fitting text to a width (`w:fitText`), also over several runs

@@ -8,12 +8,12 @@ import { entryOf } from '../../core/entries.ts';
 import { child, elements, type XmlElement } from '../../core/package/xml.ts';
 import type { ParagraphProps, Spacing } from '../../core/text/properties.ts';
 import { fromTwips } from '../../core/units.ts';
-import type { WordDocument } from '../model.ts';
+import type { Style, WordDocument } from '../model.ts';
+import { styleSheet } from '../resolve/styles.ts';
 import { isOn, single } from './codec.ts';
-import type { WriteContext } from './context.ts';
 import { integer, measure } from './values.ts';
 
-type Side = 'before' | 'after';
+export type Side = 'before' | 'after';
 interface Space { readonly points?: number; readonly hundredths?: number; readonly isAuto?: boolean }
 export type Spaces = Readonly<Record<Side, Space>>;
 
@@ -79,20 +79,23 @@ function spacingOf(own: Space, below: Space): Spacing | undefined {
   return isAuto ? 'auto' : hundredths ? { lines: hundredths / 100 } : points;
 }
 
-// What the styles may have is switched off, as Word does it, so that nobody has to know which of them wins.
-export function writeSpace(side: Side, space: Spacing | undefined, { linePitch, stylesHave }: WriteContext): Record<string, number> {
+// What the styles have on this side is switched off, or else it would win. Only there, though Word knows no difference:
+// LibreOffice takes all space from a list where automatic space is switched off.
+export function writeSpace(side: Side, space: Spacing | undefined, below: readonly (Spacing | undefined)[], linePitch: number): Record<string, number> {
   if (space === undefined) return {};
   if (space === 'auto') return { [`w:${side}`]: 100, [`w:${side}Autospacing`]: 1 };
-  const isAuto = stylesHave.autoSpace && { [`w:${side}Autospacing`]: 0 };
-  if (typeof space === 'number') return { [`w:${side}`]: fromTwips(space), ...(stylesHave.spaceInLines && { [`w:${side}Lines`]: 0 }), ...isAuto };
+  const isAuto = below.includes('auto') && { [`w:${side}Autospacing`]: 0 };
+  if (typeof space === 'number') return { [`w:${side}`]: fromTwips(space), ...(below.some((one) => typeof one === 'object') && { [`w:${side}Lines`]: 0 }), ...isAuto };
   // Along with the lines go the points they come to, for applications that do not count in lines.
   return { [`w:${side}Lines`]: Math.round(space.lines * 100), [`w:${side}`]: fromTwips(space.lines * linePitch), ...isAuto };
 }
 
-// Whether there is anything to be switched off.
-export interface OtherSpaces { readonly autoSpace: boolean; readonly spaceInLines: boolean }
-export function otherSpaces({ defaults, styles }: WordDocument): OtherSpaces {
-  const spaces = [defaults, ...Object.values(styles).flatMap((style) => [style, ...Object.values(style.conditions ?? {})])]
-    .flatMap(({ paragraph }) => [paragraph?.spaceBefore, paragraph?.spaceAfter]);
-  return { autoSpace: spaces.includes('auto'), spaceInLines: spaces.some((space) => typeof space === 'object') };
+// The spaces that a paragraph of a style has on one side if it says none itself: from its styles or the defaults, and from
+// any style for tables, since it may stand in one.
+export type SpacesBelow = (side: Side, style: string | undefined) => readonly (Spacing | undefined)[];
+export function spacesBelow(document: WordDocument): SpacesBelow {
+  const { chain, paragraphStyle } = styleSheet(document), { defaults, styles } = document;
+  const of = ({ paragraph }: Pick<Style, 'paragraph'>, side: Side): Spacing | undefined => paragraph?.[side === 'before' ? 'spaceBefore' : 'spaceAfter'];
+  const inTables = Object.values(styles).filter(({ type }) => type === 'table').flatMap((style) => [style, ...Object.values(style.conditions ?? {})]);
+  return (side, style = paragraphStyle) => [...inTables, chain(style).findLast((one) => of(one, side) !== undefined) ?? defaults].map((one) => of(one, side));
 }

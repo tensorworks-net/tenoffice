@@ -125,7 +125,7 @@ function readBracket(text: string, section: Partial<Mutable<Section>>, parts: Pa
   else if (/^dbnum[123]$/.test(lower)) section.chinese = Number(lower[5]) as 1;
   else if (/^natnum[1-8]$/.test(lower)) section.native = Number(lower[6]);
   else if (/^\$-x-sys(?:date|time)$/.test(lower)) section.language = lower.endsWith('date') ? 0xf800 : 0xf400;
-  else if (/^\$.*-[a-z]{2,3}(?:-[a-z\d]{1,8})+(?:,[\da-f]+)?$/.test(lower) && readTag(text, section, parts)) return;
+  else if (/^\$.*-[a-z]{2,3}(?:-[a-z\d]{1,8}){1,4}(?:,[\da-f]+)?$/.test(lower) && readTag(text, section, parts)) return;
   else if (text[0] === '$') {
     // [$€-407]: a currency, a language and what goes with it
     const dash = text.lastIndexOf('-'),
@@ -141,7 +141,7 @@ function readBracket(text: string, section: Partial<Mutable<Section>>, parts: Pa
 
 // Later versions of Excel name languages, with the numbers of a calendar and of digits behind them: [$-th-TH,D07]
 function readTag(text: string, section: Partial<Mutable<Section>>, parts: Part[]): boolean {
-  const [, currency = '', tag = '', option = ''] = /^\$(.*?)-([a-z]{2,3}(?:-[a-z\d]{1,8})+)(?:,([\da-f]+))?$/i.exec(text) ?? [],
+  const [, currency = '', tag = '', option = ''] = /^\$(.*?)-([a-z]{2,3}(?:-[a-z\d]{1,8}){1,4})(?:,([\da-f]+))?$/i.exec(text) ?? [],
     language = languageId(tag),
     numbers = parseInt(option || '0', 16);
   if (language === undefined) return false;

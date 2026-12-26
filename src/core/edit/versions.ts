@@ -158,6 +158,7 @@ interface Placed {
   readonly isKnown: boolean;               // it had come in, though it may have been deleted
   readonly index?: number;                 // if it was there
   readonly slot?: Id;                      // another one if it has been moved
+  readonly places?: readonly Id[] | undefined; // of a text: by which it is shown where it is
   readonly formats?: Values | undefined;
 }
 
@@ -167,10 +168,10 @@ function places(order: Order | undefined, length: number): (id: Id, most: number
       ? { count: most, isKnown: client === BASE }
       : { count: Math.min(most, length - counter), isKnown: true, index: counter, slot: [client, counter] });
   }
-  const { sequence } = order, indexes = new Map<Run<unknown>, number>();
+  const { sequence } = order, shownAt = new Map<Run<unknown>, { readonly index: number; readonly places: readonly Id[] }>();
   let index = 0;
-  for (const run of sequence.shown()) {
-    indexes.set(run, index);
+  for (const { run, places } of sequence.shown()) {
+    shownAt.set(run, { index, places });
     if (run.visible) index += run.length;
   }
   return ([client, counter], most) => {
@@ -178,14 +179,21 @@ function places(order: Order | undefined, length: number): (id: Id, most: number
     const { run, offset } = sequence.find([client, counter]), shown = whereShown(run);
     return {
       count: Math.min(most, run.length - offset), isKnown: true, formats: run.state?.formats,
-      ...(shown && { index: indexes.get(shown)! + offset, slot: [shown.client, shown.counter + offset] }),
+      ...(shown && { index: shownAt.get(shown)!.index + offset, slot: [shown.client, shown.counter + offset], places: shownAt.get(shown)!.places }),
     };
   };
 }
 
 function* stretches({ sequence }: Order, wherePlaced: ReturnType<typeof places>, history: History, who: Who): Generator<Stretch> {
   let index = 0;
-  for (const run of sequence.shown()) {
+  // By whom a stretch of text has come to another place: who moved the outermost of what it is in that is not where it was, or took such
+  // a move back.
+  const mover = (now: readonly Id[], then: readonly Id[] = []): number | undefined => {
+    const i = [...now, ...then].findIndex((_, i) => !isSame(now.at(-1 - i), then.at(-1 - i)) && (now.at(-1 - i) ?? then.at(-1 - i)));
+    const [to, from] = [now, then].map((places) => places.at(-1 - i)).map((place) => place && history.appliedOf(place));
+    return i < 0 ? undefined : who([to], [to, from]);
+  };
+  for (const { run, places } of sequence.shown()) {
     const element = elementOf(run), { deletedBy = [], formats, slots = [] } = element.state ?? {};
     for (let offset = 0, count: number; offset < run.length; offset += count) {
       const id: Id = [element.client, element.counter + offset], placed = wherePlaced(id, run.length - offset);
@@ -196,7 +204,7 @@ function* stretches({ sequence }: Order, wherePlaced: ReturnType<typeof places>,
         const by = placed.isKnown ? who([], presence) : element.client;
         if (by !== undefined) yield { kind: 'added', at, count, by };
       } else if (run.visible) {
-        const by = isInPlace ? undefined : who([inForce(slots).by], slots.map(({ by }) => by));
+        const by = isInPlace ? mover(places, placed.places) : who([inForce(slots).by], slots.map(({ by }) => by));
         if (by !== undefined) yield { kind: 'moved', at, count, by };
         for (const [by, keys] of byPerson(formats, placed.formats, who)) {
           const before = formattingOf(keys.map((key) => [key, valueBefore(key, formats!.get(key)!, placed.formats)]));
@@ -224,7 +232,7 @@ function joined(all: Iterable<Stretch>): Stretch[] {
   return result;
 }
 
-const isSame = (a: Id | undefined, b: Id): boolean => a !== undefined && a[0] === b[0] && a[1] === b[1];
+const isSame = (a: Id | undefined, b: Id | undefined): boolean => a !== undefined && b !== undefined && a[0] === b[0] && a[1] === b[1];
 
 // ---- showing it ----
 

@@ -23,6 +23,7 @@ const TWINS: ReadonlySet<string> = new Set(Object.entries({
   'times new roman': 'liberation serif, tinos, nimbus roman, tex gyre termes', 'courier new': 'liberation mono, cousine, nimbus mono ps, tex gyre cursor',
   georgia: 'gelasio', 'segoe ui': 'selawik', 'segoe ui light': 'selawik light', 'segoe ui semibold': 'selawik semibold', 'segoe ui semilight': 'selawik semilight',
 }).flatMap(([name, others]) => others.split(', ').map((other) => `${name}/${other}`)));
+const PLAIN = ['-kern', '-liga', '-clig'];
 const MOST_LETTERS = 60;                   // that are compared
 
 interface Seen { readonly font: Font; letters: number; readonly some: Set<string> }
@@ -60,6 +61,6 @@ function look(scene: Scene, seen: Map<string, Seen>): void {
 }
 
 function isAsWide(font: Font, letters: string, fonts: Fonts): boolean {
-  const width = officeFont(font)?.width(letters);
-  return width !== undefined && Math.abs(fonts.width(letters, font) - width) < 0.001 * width;
+  const width = officeFont(font)?.width(letters, PLAIN);
+  return width !== undefined && Math.abs(fonts.width(letters, font, { features: PLAIN }) - width) < 0.001 * width;
 }

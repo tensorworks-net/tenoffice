@@ -82,7 +82,7 @@ export function writeStyles({ styles, defaults, settings }: WordDocument, contex
     Object.entries(styles).map(([id, style]) => {
       const { type, default: standard, custom, conditions = {} } = style;
       return xml('w:style', { 'w:type': type === 'list' ? 'numbering' : type, 'w:default': standard, 'w:customStyle': custom, 'w:styleId': id },
-        writeChildren(style, STYLE, context, CONDITIONS.entries.flatMap(([word, kind]) => {
+        writeChildren(style, STYLE, { ...context, basedOn: style.basedOn }, CONDITIONS.entries.flatMap(([word, kind]) => {
           const condition = conditions[kind] as Mutable<Style> | undefined;
           return condition ? [xml('w:tblStylePr', { 'w:type': word }, writeChildren(condition, LOOKS, context))] : [];
         })));

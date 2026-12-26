@@ -291,7 +291,7 @@ function readValue(
 
 function readDate(text: string, date1904: boolean): number | string {
   const [, year, month, day, hours = 0, minutes = 0, seconds = 0] =
-    /^(?:(\d+)-(\d+)-(\d+))?(?:T?(\d+):(\d+)(?::([\d.]+))?)?Z?$/.exec(text.trim()) ?? [text];
+    /^(?:(\d{1,6})-(\d{1,2})-(\d{1,2}))?(?:T?(\d+):(\d+)(?::([\d.]+))?)?Z?$/.exec(text.trim()) ?? [text];
   if (year === undefined && !hours && !minutes && !seconds) return own(text);
   return (
     (year === undefined ? 0 : toSerial(Number(year), Number(month), Number(day), date1904)) +

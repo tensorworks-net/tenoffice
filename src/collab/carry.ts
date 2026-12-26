@@ -2,7 +2,7 @@
 // that is no more, and is done to each that came after it, as it was when it began: for those who were there, it is as if it
 // had happened at the same time as what they did. So it goes through every epoch that is over, up to the present one.
 import type { Op } from '../core/document/op.ts';
-import type { Change } from '../core/edit/change.ts';
+import type { Change, Version } from '../core/edit/change.ts';
 import { newClient } from '../core/edit/replica.ts';
 import { editorOf, type Documents, type People } from './documents.ts';
 
@@ -15,8 +15,8 @@ export interface Past<D> {
 }
 
 // The operations that do to the end of the last epoch, which the present one began with, what `late` did in the first. Throws
-// if something cannot be done any more.
-export function carry<D, S>(documents: Documents<D, S>, pasts: readonly Past<D>[], late: readonly Change[], person: string): Op[] {
+// if something cannot be done any more. `known` is what they had of the first when they wrote it.
+export function carry<D, S>(documents: Documents<D, S>, pasts: readonly Past<D>[], late: readonly Change[], known: Version, person: string): Op[] {
   let changes = late, ops: Op[] = [];
   for (const [i, { epoch, original, people, changes: all }] of pasts.entries()) {
     const client = newClient();
@@ -31,6 +31,7 @@ export function carry<D, S>(documents: Documents<D, S>, pasts: readonly Past<D>[
     old.on((event) => ops.push(...event.ops));
     const [refused] = old.merge(changes);
     if (refused) throw new TypeError(refused.reason);
+    old.reunite(i ? {} : known, [...new Set(changes.map(({ client }) => client))]);
     if (!ops.length) break;
   }
   return ops;

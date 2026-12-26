@@ -36,6 +36,14 @@ describe('cameras', () => {
     }
   });
 
+  it('make all of it smaller about the middle if they are zoomed out', () => {
+    for (const camera of ['prst="orthographicFront" ', 'prst="perspectiveLeft" ']) {
+      const { at, onPlane } = seen(`${camera}zoom="80000">`), [x, y] = seen(`${camera}>`).at(120, 60, 5);
+      expect(near(at(120, 60, 5), [200 + 0.8 * (x - 200), 100 + 0.8 * (y - 100)]), camera).toBe(true);
+      expect(near(onPlane(...at(130, 80, 0)), [130, 80]), camera).toBe(true);
+    }
+  });
+
   it('face a side that is turned to them', () => {
     const { toward } = seen('prst="isometricLeftDown">');
     expect(toward(0, 0, 0)[2] > 0).toBe(true);

@@ -179,7 +179,7 @@ export class BlockWriter {
     };
     const nodes = content.write(inlines, paragraph, { around: { ...usual, ...own } });
     // A paragraph without anything in it would have no height.
-    return html(tag, { ...role, ...(id !== undefined && { id }), ...(props.rtl && { dir: 'rtl' }), ...attributesOf(css) }, nodes.length ? nodes : html('br'));
+    return html(tag, { ...page.named(heading === undefined ? paragraph.style : undefined), ...role, ...(id !== undefined && { id }), ...(props.rtl && { dir: 'rtl' }), ...attributesOf(css) }, nodes.length ? nodes : html('br'));
   }
 
   // A paragraph has the look that most of its text has: fewer words need elements for theirs, and lines, which are no lower
@@ -203,7 +203,7 @@ export class BlockWriter {
   #cell(content: RichText, place: Place, labels: TextLabels | undefined, own: Css, around: Css): CellText {
     const { isPlain } = this.#page, nodes = this.text(content, place, labels, { ...around, ...own }), [only] = nodes;
     if (nodes.length === 1 && typeof only === 'object' && 'name' in only && only.name === 'p' && !('role' in only.attributes)) {
-      const { style: _, ...rest } = only.attributes, css = Object.fromEntries(entriesOf(only));
+      const { style: _, class: _1, ...rest } = only.attributes, css = Object.fromEntries(entriesOf(only));
       const { margin, ...said } = css, isBare = isPlain || (margin === '0' && !Object.keys(said).some((name) => /^(?:margin|border|padding|background|page-break)/.test(name)));
       if (isBare && !Object.keys(rest).length) return { css: said, ...(isPlain && alignOf(this.#page, content, place, own === HEADER)), nodes: only.children.length === 1 && isBreak(only.children[0]) ? [] : only.children };
     }

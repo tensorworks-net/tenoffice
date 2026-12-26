@@ -9,7 +9,7 @@ import { readFonts } from '../../core/odf/fonts.ts';
 import { keepElement } from '../../core/odf/kept.ts';
 import { OdfMediaReader } from '../../core/odf/media.ts';
 import { OdfFile, onlyOnce } from '../../core/odf/package.ts';
-import { keepParts, readConfiguration } from '../../core/odf/settings.ts';
+import { keepParts, readConfiguration, readView } from '../../core/odf/settings.ts';
 import { OdfStyles } from '../../core/odf/styles.ts';
 import { readTableStyles } from '../../core/odf/table-styles.ts';
 import type { Mutable } from '../../core/odf/values.ts';
@@ -19,6 +19,7 @@ import { isEdge, KINDS } from './arrangements.ts';
 import { CommentReader } from './comments.ts';
 import { drawingsOf, PageReader, type Behind, type Book } from './drawings.ts';
 import { pageLook, readDeclarations, readFooters, type Declarations, type Patterns } from './footers.ts';
+import { readGuides } from './guides.ts';
 import { Masters, pageSize, type MasterPage } from './masters.ts';
 import { onMaster } from '../resolve/index.ts';
 import { inkOn } from '../../core/odf/ink.ts';
@@ -91,7 +92,7 @@ class PresentationReader {
       kind: 'slides', width: size?.width ?? WIDTH, height: size?.height ?? HEIGHT, ...(notesSize && { notesWidth: notesSize.width, notesHeight: notesSize.height }),
       slides, layouts: masters.layouts, masters: Object.fromEntries(masters.pages.map(({ id, master }) => [id, master])), masterOrder: masters.pages.map(({ id }) => id),
       ...(notes && { notesMaster: notes.master }), ...(handout && { handoutMaster: handout }), themes: masters.themes, defaultText: this.#book.defaultText, tableStyles: readTableStyles(new Set([...slides, ...masters.pages.map(({ master }) => master)].flatMap(({ shapes }) => templatesOf(shapes))), this.#input), ...(readConfiguration(file).get('ParagraphSummation') !== true && { paragraphSpace: 'larger' }),
-      ...(Object.keys(authors).length && { commentAuthors: authors }), ...shows, ...(fonts && { fonts }), media: media.media, properties: readOdfProperties(file.section('meta.xml', 'office:meta')),
+      ...(Object.keys(authors).length && { commentAuthors: authors }), ...shows, ...readGuides(readView(file)), ...(fonts && { fonts }), media: media.media, properties: readOdfProperties(file.section('meta.xml', 'office:meta')),
       ...(size?.margins && { extra: serialize(size.margins) }), ...(kept && { kept }),
     };
   }

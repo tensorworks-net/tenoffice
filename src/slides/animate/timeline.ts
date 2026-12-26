@@ -2,7 +2,7 @@
 // side or one after the other, each with its own beginning, length, repetition and pace. What a person sees of it are steps:
 // what plays by itself, then one step for every click; and for some shapes steps of their own, when they are clicked.
 import { entryOf } from '../../core/entries.ts';
-import type { TimeNode, TimeTarget, Timing } from '../model.ts';
+import type { TimeCondition, TimeNode, TimeTarget, Timing } from '../model.ts';
 import { remember } from '../resolve/remember.ts';
 
 // How far a sequence is: `seconds` after the click that began `step`. 0 is what plays before the first click.
@@ -110,13 +110,20 @@ const plan = remember((root: TimeNode): readonly Plan[] => {
   const children = isContainer(root) && root.nodeType !== 'mainSeq' ? root.children ?? [] : [root], alone: Entry[] = [], result: Plan[] = [];
   let main: readonly (readonly Entry[])[] = [[]];
   for (const node of children) {
-    const trigger = node.start?.find(({ event, target }) => event === 'onClick' && target?.shape !== undefined)?.target?.shape;
+    const trigger = node.start?.map(triggerOf).find((one) => one !== undefined);
     if (trigger !== undefined) result.push({ trigger, steps: stepsIn(node, true) });
     else if (node.type === 'sequence') main = stepsIn(node, false);
     else if (!isMedia(node)) alone.push({ node, begin: beginOf(node) });
   }
   return [{ steps: [[...alone.filter(({ begin }) => begin !== Infinity), ...main[0]!], ...main.slice(1)] }, ...result];
 });
+
+// What begins it: a click on a shape, by its id, or a bookmark in what it plays.
+export const bookmarkOf = (shape: string, name: string): string => `${shape} ${name}`;
+function triggerOf({ event, target }: TimeCondition): string | undefined {
+  if (target?.shape === undefined) return undefined;
+  return target.bookmark !== undefined ? bookmarkOf(target.shape, target.bookmark) : event === 'onClick' ? target.shape : undefined;
+}
 
 // A child that waits for ever waits for a click, unless it begins with the sequence.
 function stepsIn(sequence: TimeNode, triggered: boolean): Entry[][] {

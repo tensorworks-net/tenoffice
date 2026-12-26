@@ -69,6 +69,7 @@ const laid = new WeakMap<RichText, { readonly environment: DrawingEnvironment; r
 interface Fit {
   readonly scale: number;                  // of the letters
   readonly spacing: number;                // 1 less what is taken off the space between lines
+  readonly isTheirs?: boolean;             // as LibreOffice does it: letters in whole points, and room between paragraphs shrinks like that between lines
 }
 const fitOf = (body: TextBody | undefined): Fit => (body?.fit?.type === 'text' ? { scale: body.fit.scale ?? 1, spacing: body.fit.spacing ?? 1 } : { scale: 1, spacing: 1 });
 
@@ -111,6 +112,11 @@ export function layoutText(
     ...(direction && { direction }), ...(columns > 1 && { columns: { count: columns, gap: columnGap } }),
   });
   let block = lay();
+  // Where they shrink a text that ends with empty paragraphs, those hang out of the shape.
+  if (body.fit?.type === 'text' && body.fit.isOpen && height !== undefined && !block.transform && block.height > height) {
+    const by = Math.min(block.height - lettersHeight(block), block.height - height) * (body.anchor === 'bottom' ? 1 : body.anchor === 'center' ? 0.5 : 0);
+    if (by > 0) block = { ...block, parts: block.parts.map((part) => ({ ...part, y: part.y + by })) };
+  }
   // Of a text that is cut off one sees the beginning, wherever it is anchored.
   if (height !== undefined && isCut(body.verticalOverflow) && needed(body, { block }) > along(body, width, height)) block = lay('top');
   if (body.anchorCenter || isNarrow) block = centered(block, direction ? height ?? 0 : width);
@@ -197,15 +203,15 @@ const withoutLines = (items: Scene): Item[] => items.map((item) => {
 // ---- fitting text into a shape ----
 
 function shrink({ paragraph, before, after }: BlockParagraph, fit: Fit): BlockParagraph {
-  const { scale } = fit;
+  const { scale, spacing: share, isTheirs } = fit, sized = (size: number): number => (isTheirs ? Math.max(1, Math.round(size * scale)) : size * scale);
   const styles = new Map<TextStyle, TextStyle>();
   const style = (own: TextStyle): TextStyle => {
     let smaller = styles.get(own);
     if (!smaller) {
       const { sizeComplex, shift, stroke, spacing } = own;
       styles.set(own, smaller = {
-        ...own, size: own.size * scale,
-        ...(sizeComplex !== undefined && { sizeComplex: sizeComplex * scale }), ...(shift && { shift: { ...shift, raise: shift.raise * scale } }),
+        ...own, size: sized(own.size),
+        ...(sizeComplex !== undefined && { sizeComplex: sized(sizeComplex) }), ...(shift && { shift: { ...shift, raise: shift.raise * scale } }),
         ...(stroke && { stroke: { ...stroke, width: stroke.width * scale } }), ...(spacing && { spacing: spacing * scale }),
       });
     }
@@ -230,8 +236,8 @@ function shrink({ paragraph, before, after }: BlockParagraph, fit: Fit): BlockPa
       } }),
       lineSpacing: closer(lineSpacing, fit),
     },
-    ...(before !== undefined && { before: smallerSpace(before, scale) }),
-    ...(after !== undefined && { after: smallerSpace(after, scale) }),
+    ...(before !== undefined && { before: smallerSpace(before, isTheirs ? share : scale) }),
+    ...(after !== undefined && { after: smallerSpace(after, isTheirs ? share : scale) }),
   };
 }
 
@@ -247,15 +253,29 @@ const STEPS: readonly Fit[] = [
   { scale: 1, spacing: 1 }, { scale: 1, spacing: 0.9 }, { scale: 0.925, spacing: 1 }, { scale: 0.925, spacing: 0.9 }, { scale: 0.925, spacing: 0.8 }, { scale: 0.85, spacing: 0.9 },
   ...[0.85, 0.775, 0.7, 0.625, 0.55, 0.475, 0.4, 0.325, 0.25].map((scale) => ({ scale, spacing: 0.8 })),
 ];
+// And those LibreOffice takes
+const THEIR_STEPS: readonly Fit[] = [
+  { scale: 1, spacing: 1 }, ...[1, 0.925, 0.85].map((scale) => ({ scale, spacing: 0.9, isTheirs: true })),
+  ...[0.85, 0.775, 0.7, 0.625, 0.55, 0.475, 0.4, 0.325, 0.25].map((scale) => ({ scale, spacing: 0.8, isTheirs: true })),
+];
 const TITLE_STEPS: readonly Fit[] = [{ scale: 1, spacing: 1 }, { scale: 0.9, spacing: 1 }];
 
 // How much the text has to be shrunk to stay inside its shape: what `body.fit` stores.
 export function shrinkToFit(shape: Shape, environment: DrawingEnvironment, frame = shape.frame): Fit {
-  const steps = /title/i.test(shape.placeholder?.type ?? '') && shape.placeholder?.type !== 'subtitle' ? TITLE_STEPS : STEPS;
+  const isOpen = shape.body?.fit?.type === 'text' && shape.body.fit.isOpen;
+  const steps = isOpen ? THEIR_STEPS : /title/i.test(shape.placeholder?.type ?? '') && shape.placeholder?.type !== 'subtitle' ? TITLE_STEPS : STEPS;
   return steps.find((fit) => {
     const layout = textLayout(shape, environment, frame, fit);
-    return !layout || needed(shape.body, layout) <= along(shape.body, layout.room.width, layout.room.height) + 0.5;
+    if (!layout) return true;
+    const { room } = layout, least = along(shape.body, room.width, room.height) + 0.5;
+    return needed(shape.body, layout) <= least || (isOpen === true && lettersHeight(layout.block) <= least);
   }) ?? steps.at(-1)!;
+}
+
+// LibreOffice, from whose files that is, does not make room for empty paragraphs at the end.
+function lettersHeight({ parts, transform }: BlockLayout): number {
+  const last = parts.findLast(({ lines }) => lines.some(({ width }) => width > 0)), line = last?.lines.at(-1);
+  return transform ? Infinity : last && line ? last.y + line.top + line.height - Math.min(0, parts[0]!.y) : 0;
 }
 
 const isVertical = (body: TextBody | undefined): boolean => DIRECTIONS[body?.direction ?? ''] !== undefined;

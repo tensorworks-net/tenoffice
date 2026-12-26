@@ -83,7 +83,7 @@ export function mediaOf(value: unknown, { media }: Presentation): Set<string> {
 
 // ---- kept XML ----
 
-const REFERENCE = /(?:\br:\w+|\bo:relid)="([^"]*\|[^"]*)"/g;
+const REFERENCE = /(?:\br:\w+|\bo:relid)="([^"|]*\|[^"]*)"/g;
 const partsIn = (xml: string): string[] => [...xml.matchAll(REFERENCE)].flatMap(([, text]) => { const found = parseReference(text!); return found && !found.external ? found.target : []; });
 
 // The XML with the parts it leads to under their new names. An element that is only there to lead to one goes with it.

@@ -22,8 +22,10 @@ const inCell = ({ wrap: _, fit: __, ...body }: TextBody = {}): { readonly body?:
 
 const isLine = ({ geometry }: Shape): boolean => geometry !== undefined && 'preset' in geometry && geometry.preset === 'line';
 
+// The first column of a table from right to left is the one on the right: such a table is read as in a mirror.
 export function readTable(group: Group, rtl: boolean): DrawingTable | undefined {
-  const shapes = group.children.filter((child): child is Shape & { readonly frame: Frame } => child.type === 'shape' && child.frame !== undefined);
+  const shapes = group.children.filter((child): child is Shape & { readonly frame: Frame } => child.type === 'shape' && child.frame !== undefined)
+    .map((shape) => (rtl ? { ...shape, frame: { ...shape.frame, x: -shape.frame.x - shape.frame.width } } : shape));
   const cells = shapes.filter((shape) => !isLine(shape)), lines = shapes.filter(isLine);
   const xs = edges(cells.flatMap(({ frame }) => [frame.x, frame.x + frame.width])), ys = edges(cells.flatMap(({ frame }) => [frame.y, frame.y + frame.height]));
   const [width, height] = [xs.length - 1, ys.length - 1];
@@ -74,13 +76,29 @@ function withStyle(text: RichText, style: ListStyle | undefined): RichText {
   };
 }
 
+// The edges that a cell begins or ends at. The others are inside of merged cells, and rectangles say nothing of them.
+function seen({ rows, columns }: DrawingTable): { readonly rows: readonly number[]; readonly columns: readonly number[] } {
+  const down = new Set<number>(), across = new Set<number>();
+  for (const [row, { cells }] of rows.entries()) {
+    for (const [column, { merged, rowSpan = 1, columnSpan = 1 }] of cells.entries()) {
+      if (merged || column >= columns.length) continue;
+      for (const edge of [row, Math.min(rows.length, row + rowSpan)]) down.add(edge);
+      for (const edge of [column, Math.min(columns.length, column + columnSpan)]) across.add(edge);
+    }
+  }
+  const sorted = (edges: Set<number>): number[] => [...edges].sort((a, b) => a - b);
+  return { rows: sorted(down), columns: sorted(across) };
+}
+
 // The table as DrawingML has it, with the text from the cells' shapes.
 export function mergeTable(blotted: DrawingTable, written: DrawingTable | undefined): DrawingTable {
-  if (!written || written.rows.length !== blotted.rows.length || written.columns.length !== blotted.columns.length) return written ?? blotted;
+  if (!written) return blotted;
+  const { rows, columns } = seen(blotted);
+  if (written.rows.length !== rows.length - 1 || written.columns.length !== columns.length - 1) return written;
   return {
     ...blotted,
     rows: blotted.rows.map((row, i) => ({
-      ...row, cells: row.cells.map((cell, j) => (cell.merged ? cell : textOf(cell, written.rows[i]!.cells[j]))),
+      ...row, cells: row.cells.map((cell, j) => (cell.merged ? cell : textOf(cell, written.rows[rows.indexOf(i)]?.cells[columns.indexOf(j)]))),
     })),
   };
 }

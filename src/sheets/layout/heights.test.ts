@@ -37,6 +37,13 @@ test('text is left unmeasured only if it cannot be higher than what the row has'
   }
 });
 
+test('in an OpenDocument a cell that is a link and nothing else is one line high', () => {
+  const cell = { value: 'one two three four five', format: WRAP }, links = [{ range: 'A1', link: { url: 'https://example.org' } }];
+  expect(heightsOf({ cells: { A1: cell }, links }, 1, { dialect: 'opendocument' })[0]).toBeLessThan(2 * LINE);
+  expect(heightsOf({ cells: { A1: cell }, links }, 1)[0]).toBeGreaterThan(2 * LINE);
+  expect(heightsOf({ cells: { A1: cell } }, 1, { dialect: 'opendocument' })[0]).toBeGreaterThan(2 * LINE);
+});
+
 test('merged cells do not make their row higher', () => {
   expect(heightsOf({ cells: { A1: { value: 'one two three four five', format: WRAP } }, merges: ['A1:A2'] })[0]).toBe(LINE);
 });

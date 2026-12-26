@@ -10,7 +10,7 @@ import { isEmpty, type RichText } from '../text/text.ts';
 import { parseAddress, splitAddresses, toFormula } from './addresses.ts';
 import { columnOf, sourcesOf, type ChartSources } from './chart-sources.ts';
 import { readCharacter } from './character.ts';
-import { labelBox, labelText, opaque, withFont } from './chart-looks.ts';
+import { labelBox, labelText, opaque, withFont, withoutFont } from './chart-looks.ts';
 import { readView } from './chart-view.ts';
 import { AUTOMATIC, CLASSES, ERRORS, MOST_CELLS, MOST_ROWS, PIES, POSITIONS, SHAPES, SYMBOLS, TIME_UNITS, TRENDS, UNITS } from './chart-words.ts';
 import type { OdfInput } from './context.ts';
@@ -144,10 +144,10 @@ class ChartReader {
 
   #title(element: XmlElement | undefined, usual: CharacterProps, below?: XmlElement): ChartTitle | undefined {
     if (!element) return undefined;
-    const address = element.attributes['table:cell-range'], own: RichText = new ShapeTextReader(this.#input).read(element);
+    const address = element.attributes['table:cell-range'], { font, ...rest } = this.#text(element, usual), own = withoutFont(new ShapeTextReader(this.#input).read(labelText(element) ?? element), font);
     // The model has no second title. It is more lines of the first.
     const text = below ? { blocks: [...own.blocks, ...withFont(new ShapeTextReader(this.#input).read(below), this.#text(below, SUBTITLE).font).blocks] } : own;
-    return defined<ChartTitle>({ text, source: address ? this.#data(address) : undefined, layout: this.#layout(element), ...this.#look(element), ...this.#text(element, usual) });
+    return defined<ChartTitle>({ text, source: address ? this.#data(address) : undefined, layout: this.#layout(element), ...this.#look(element), ...rest, font });
   }
 
   // ---- data ----
@@ -404,8 +404,8 @@ class ChartReader {
 
   #pointLabel(point: XmlElement): DataLabel | undefined {
     const [x, y] = ['x', 'y'].map((axis) => number(point.attributes[`loext:custom-label-pos-${axis}`]) ?? 0), text = labelText(child(point, 'chart:data-label'));
-    const label = defined<DataLabel>({
-      ...this.#labels(point), layout: x || y ? { x: round(x!, 5), y: round(y!, 5) } : undefined, text: text && new ShapeTextReader(this.#input).read(text),
+    const look = this.#labels(point), label = defined<DataLabel>({
+      ...look, layout: x || y ? { x: round(x!, 5), y: round(y!, 5) } : undefined, text: text && withoutFont(new ShapeTextReader(this.#input).read(text), look?.font),
     });
     return isEmpty(label) ? undefined : label;
   }

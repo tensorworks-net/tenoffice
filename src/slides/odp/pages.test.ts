@@ -95,3 +95,23 @@ test('a file without slides opens with an empty one', async () => {
   expect((await again(withSlides([]))).slides).toMatchObject([{ shapes: [] }]);
   expect((await fodp.read!(await fodp.write!(withSlides([])))).width).toBe(960);
 });
+
+// As LibreOffice's own list of transitions has them (share/config/soffice.cfg/simpress/transitions.xml)
+test('transitions go where LibreOffice lets them go', async () => {
+  const said = [
+    'type="slideWipe" smil:subtype="fromLeft"', 'type="slideWipe" smil:subtype="fromRight" smil:direction="reverse"', 'type="pushWipe" smil:subtype="fromBottom"', 'type="slideWipe" smil:subtype="fromTopRight"',
+    'type="fade" smil:subtype="fadeOverColor" smil:fadeColor="#FFFFFF"', 'type="clockWipe" smil:subtype="clockwiseTwelve" smil:direction="reverse"', 'type="miscShapeWipe" smil:subtype="topToBottom"',
+  ];
+  const styles = said.map((one, i) => `<style:style style:name="p${i}" style:family="drawing-page"><style:drawing-page-properties smil:${one}/></style:style>`), pages = said.map((_, i) => `<draw:page draw:style-name="p${i}" draw:master-page-name="M"/>`);
+  const names = ['office', 'style', 'draw:drawing', 'presentation', 'smil:smil-compatible'].map((name) => name.split(':')).map(([prefix, name = prefix]) => `xmlns:${prefix}="urn:oasis:names:tc:opendocument:xmlns:${name}:1.0"`).join(' ');
+  const { slides } = await fodp.read!(new TextEncoder().encode(`<office:document ${names} office:mimetype="application/vnd.oasis.opendocument.presentation" office:version="1.3"><office:automatic-styles>${styles.join('')}</office:automatic-styles>
+    <office:master-styles><style:master-page style:name="M"/></office:master-styles><office:body><office:presentation>${pages.join('')}</office:presentation></office:body></office:document>`));
+  expect(slides.map(({ transition: { type, options } = { type: 'none' } }) => [type, ...Object.values(options ?? {})].join(' '))).toEqual(['cover r', 'pull l', 'push u', 'cover ld', 'flash', 'wheelReverse 1', 'flip']);
+});
+
+test('how films are played: again and again, silent, or not as loud as they are', async () => {
+  const film = (id: string): Drawing => ({ type: 'picture', id, frame: BOX, image: { type: 'image' }, media: { kind: 'video', media: 'film' } }), plays = (id: string, more: Partial<TimeNode>): TimeNode => ({ type: 'video', target: { shape: id }, media: {}, ...more });
+  const presentation = withSlides([{ shapes: ['1', '2', '3', '4'].map(film), timing: { root: { type: 'parallel', nodeType: 'tmRoot', children: [plays('1', { repeat: 'indefinite' }), plays('2', { media: { muted: true } }), plays('3', { media: { volume: 0.5 } }), plays('4', {})] } } }], { media: { film: { type: 'video/mp4', data: Uint8Array.of(1) } } });
+  const [{ shapes, timing } = first!] = (await again(presentation)).slides, own = timing!.root!.children!;
+  expect(own.map(({ target, repeat, media }) => [shapes.findIndex(({ id }) => id === target!.shape), repeat, media])).toEqual([[0, 'indefinite', {}], [1, undefined, { muted: true }], [2, undefined, { volume: 0.5 }]]);
+});

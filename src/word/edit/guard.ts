@@ -1,7 +1,7 @@
 // What may not be changed: what is in a content control that is locked, the control itself, and in a protected document all but
 // the places that are there to be filled in. Where tracked changes are what a document is protected for, all may be done, and it is
 // for the application to record it.
-import { apply, type Edit, type Op, type Path } from '../../core/document/op.ts';
+import { apply, inLetters, type Edit, type Op, type Path } from '../../core/document/op.ts';
 import { markersIn, piecesIn, rangeOf, textsIn, type Pair, type TextSelection } from '../../core/text/edit/index.ts';
 import type { DeltaItem } from '../../core/text/delta.ts';
 import { embedAt, isRichText, textLength, type RichText } from '../../core/text/text.ts';
@@ -24,9 +24,10 @@ export function canEdit(document: WordDocument, selection: TextSelection): boole
 }
 
 // Whether all of it may be done. What is not in a text always may, such as a style, or ending the protection.
-export function mayDo(document: WordDocument, ops: readonly Op[]): boolean {
+export function mayDo(document: WordDocument, edits: readonly Op[]): boolean {
   const protection = protectionOf(document);
-  if (!protection && ops.length > 1 && !hasLocks(document)) return true;
+  if (!protection && edits.length > 1 && !hasLocks(document)) return true;
+  const ops = inLetters(document, edits);
   for (const [i, op] of ops.entries()) {
     const changes = 'delta' in op ? (text: RichText) => changesIn(text, op.delta) : (text: RichText) => [{ from: 0, to: textLength(text), deletes: true }];
     if (!isFree(document, op.path, changes, protection, 'set' in op)) return false;

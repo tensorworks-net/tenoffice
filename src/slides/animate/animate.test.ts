@@ -115,6 +115,9 @@ test('emphasis: growing, turning there and back, a color', () => {
   const grow: TimeNode = { type: 'scale', duration: 2, fill: 'hold', target, by: { x: 1.5, y: 1.5 } };
   expect(look(single(grow), 1, 1)).toMatchObject({ scaleX: 1.25, scaleY: 1.25 });
   expect(look(single(grow), 1, 9)).toMatchObject({ scaleX: 1.5 });
+  const { by: _, ...scale } = grow, flat = { x: 1, y: 0.1 }, large = { x: 1.2, y: 1.5 }; // to a size, whatever it was: PowerPoint's and LibreOffice's 'Blast'
+  const blast = single({ ...scale, duration: 1, from: { x: 1, y: 1 }, to: flat }, { ...scale, duration: 1, start: [{ delay: 1 }], from: flat, to: large }, { ...scale, duration: 1, start: [{ delay: 3 }], to: large });
+  expect([1, 2, 3.5].map((seconds) => look(blast, 1, seconds)!.scaleY)).toEqual([0.1, 1.5, 1.5]);
   const teeter: TimeNode = { type: 'rotate', duration: 1, fill: 'hold', target, by: 10, autoReverse: true, repeat: 2 };
   expect([0.5, 1, 1.5, 2, 3, 4, 9].map((seconds) => look(single(teeter), 1, seconds)!.rotation)).toEqual([5, 10, 5, 0, 10, 0, 0]);
   const color: TimeNode = { type: 'color', duration: 1, fill: 'hold', target, attribute: ['fillcolor'], to: { color: { rgb: '0000FF' } } };
@@ -195,7 +198,7 @@ test('a shape that plays something when it is clicked', () => {
 test('films play by command', () => {
   const play = (text: string): TimeNode => effect('clickEffect', [{ type: 'command', command: { type: 'call', text }, duration: 0.001, fill: 'hold', target }]);
   const all = withTiming(main(click([0, play('playFrom(2.0)')]), click([0, play('togglePause')]))), slide = all.slides[0]!;
-  expect(slideAt(all, slide, 1, 3).media).toEqual({ 2: { playing: true, at: 5 } });
+  expect(slideAt(all, slide, 1, 3).media).toEqual({ 2: { playing: true, at: 5, since: 3 } });
   expect(slideAt(all, slide, 2, 3).media['2']).toMatchObject({ playing: false });
 });
 

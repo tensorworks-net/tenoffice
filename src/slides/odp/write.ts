@@ -14,18 +14,20 @@ import { findDiagrams } from '../pptx/diagrams.ts';
 import type { Presentation, Slide, Transition } from '../model.ts';
 import { sheetAt, sheetOf, sheetOfMaster, sheetOfNotes } from '../resolve/index.ts';
 import { writeComments } from './comments.ts';
+import { writeGuides } from './guides.ts';
+import { tellLosses } from './losses.ts';
 import { writeShow } from './show.ts';
 import { writeTransition } from './transitions.ts';
 import { edgesOf, Footers } from './write-footers.ts';
 import { MasterWriter, pageStyle } from './write-masters.ts';
 import { BODY, fillOfBackground, idsFor, NO_LINE, NONE, PageWriter, useColors, type Shared } from './write-pages.ts';
 import { plainStyle, TextWriter } from './write-texts.ts';
-import { targetsOf, writeTiming } from './write-timing.ts';
+import { playersIn, targetsOf, writeTiming } from './write-timing.ts';
 
 export interface OdpKind { readonly kind: string; readonly flat: boolean } // 'presentation', 'presentation-template'
 
 export async function write(presentation: Presentation, { kind, flat }: OdpKind, { password, onWarning }: WriteOptions = {}): Promise<Uint8Array<ArrayBuffer>> {
-  const { media, slides, masterOrder, defaultText, sections } = presentation, fromOdf = presentation.kept?.format === 'odf', out = new OdfOutput({ media, flat, onWarning }), texts = new TextWriter(fromOdf);
+  const { media, slides, masterOrder, defaultText } = presentation, fromOdf = presentation.kept?.format === 'odf', out = new OdfOutput({ media, flat, onWarning }), texts = new TextWriter(fromOdf);
   const first = sheetOfMaster(presentation, masterOrder[0] ?? ''), names = namesFor(slides), common: XmlElement[] = [], diagrams = await findDiagrams(presentation);
   let count = 0;
   useColors(out, first);
@@ -34,11 +36,11 @@ export async function write(presentation: Presentation, { kind, flat }: OdpKind,
   const shared: Shared = { presentation, out, texts, standard: standard.style, tableStyles: new Map(), nameOf: (id) => names.get(id) ?? id, newId: () => `id${++count}`, common };
   const masters = new MasterWriter(shared, { sizes: pageLayouts(presentation, out), diagrams, fromOdf }), writer = new SlideWriter(shared, masters, diagrams, fromOdf);
   const pages = slides.map((slide, i) => writer.write(slide, i + 1)), handout = masters.handout();
-  if (sections?.length) out.warn('Sections of slides are left out');
+  tellLosses(presentation, (message) => { out.warn(message); });
 
   const tableStyles = [...shared.tableStyles].flatMap(([name, { id, sheet }]) => writeTableStyle(id, name, new PageWriter(shared, sheet, [], { book: out.master, styles: masters.styles }).target));
   return out.write({
-    kind, meta: writeOdfProperties(presentation.properties), ...scriptsOf(presentation), settings: writeSettings({ ParagraphSummation: presentation.paragraphSpace !== 'larger' }, keptPart(presentation, 'office:settings')),
+    kind, meta: writeOdfProperties(presentation.properties), ...scriptsOf(presentation), settings: writeSettings({ ParagraphSummation: presentation.paragraphSpace !== 'larger' }, keptPart(presentation, 'office:settings'), writeGuides(presentation)),
     styles: [xml('style:default-style', { 'style:family': 'graphic' }), ...standard.elements, ...[...Map.groupBy([...common, ...tableStyles], ({ name }) => name).values()].flat()], master: [layers(), handout, ...masters.pages].filter((element) => element !== undefined),
     body: xml('office:presentation', null, writer.footers.declarations, pages, writeShow(presentation, shared.nameOf)),
   }, keptParts(presentation, (message) => { out.warn(message); }), password);
@@ -89,7 +91,7 @@ class SlideWriter {
   write(slide: Slide, number: number): XmlElement {
     const { presentation, out, nameOf, newId } = this.#shared, { page: master, arrangement } = this.#masters.of(slide.layout), sheet = sheetOf(presentation, slide), { transition, timing, hidden, showMasterShapes } = slide;
     const footers = this.footers.page(slide.shapes, sheet, showMasterShapes === false ? new Map() : master.edges, master.sheet, this.#fromOdf), ids = idsFor(footers.own, newId, timing ? targetsOf(timing, footers.own) : []);
-    const writer = new PageWriter(this.#shared, sheet, footers.own, { book: out.content, styles: master.styles, ids, diagram: this.#diagrams?.(slide) }), shapes = footers.own.map((drawing) => writer.write(drawing));
+    const writer = new PageWriter(this.#shared, sheet, footers.own, { book: out.content, styles: master.styles, ids, diagram: this.#diagrams?.(slide), playedAs: playersIn(timing) }), shapes = footers.own.map((drawing) => writer.write(drawing));
     const page = newId(), animations = writeTiming(timing, transition, { out, page, drawings: footers.own, ids, newId });
     const style = pageStyle(fillOfBackground(slide.background, sheet.theme), {
       'presentation:background-visible': 'true', 'presentation:background-objects-visible': showMasterShapes === false ? 'false' : 'true', ...footers.look, 'presentation:visibility': hidden ? 'hidden' : undefined, ...(transition && writeTransition(transition, (message) => out.warn(message))),

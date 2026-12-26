@@ -166,6 +166,6 @@ const saysAnything = (scene: Scene): boolean => scene.some((item) => item.type =
 const PRINTED = 4;                         // flag: without it an annotation is only for the screen
 
 const linkAnnotation = ({ bounds, url, anchor, element }: Link, number?: number): PdfDictionary => ({
-  Type: name('Annot'), Subtype: name('Link'), Rect: rectangle(bounds), Border: [0, 0, 0], F: PRINTED, StructParent: number, Contents: url ?? ((element && textOf(element)) || undefined),
+  Type: name('Annot'), Subtype: name('Link'), Rect: rectangle(bounds), Border: [0, 0, 0], F: PRINTED, StructParent: number, Contents: url || (element && textOf(element)) || anchor,
   ...url === undefined ? { Dest: anchor } : { A: { S: name('URI'), URI: url } },
 });

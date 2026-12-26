@@ -188,7 +188,7 @@ export function sheetCommands(
           return drawn(drawings.paste(document, index, isBeside ? undefined : selected(document, cellsOf(selection)).active, clip), selection);
         };
       }
-      if (picture && !page && !all['text/plain'] && !input.editing) {
+      if (picture && (page ? await isPicture(page) : !all['text/plain']) && !input.editing) {
         const drawings = await input.load(), data = new Uint8Array(await picture.arrayBuffer());
         return (document, selection) => drawn(drawings.putPicture(document, cellsOf(selection), data, picture.type, picture.name), selection);
       }
@@ -198,3 +198,6 @@ export function sheetCommands(
     },
   };
 }
+
+// Beside a picture that is copied in a browser there is a page that only shows it.
+const isPicture = async (html: string | undefined): Promise<boolean> => !html || (await import('../../core/html/pictures.ts')).isOnlyPicture(html);

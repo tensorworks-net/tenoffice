@@ -4,6 +4,7 @@ import { entryOf, setEntry } from '../../core/entries.ts';
 import type { XmlElement } from '../../core/package/xml.ts';
 import type { AtRule } from '../../core/html/css.ts';
 import type { Style } from '../../core/html/style.ts';
+import type { WrittenSign } from '../../core/html/signs.ts';
 import { cssLength, unquote } from '../../core/html/values.ts';
 import { equal } from '../../core/equal.ts';
 import { isSymbolFont } from '../../core/fonts/symbols.ts';
@@ -48,6 +49,9 @@ export interface OpenList {
   readonly isOrdered: boolean;
   readonly start?: number;                 // said, but not used yet
 }
+
+// Either the sign that Word wrote before a paragraph, or a list of HTML around it, with the number if the page says one.
+interface SeenItem extends Partial<WrittenSign> { readonly look?: ListLevel; readonly value?: number | undefined }
 
 export class Lists {
   readonly definitions: Record<string, Mutable<ListDefinition>> = {};
@@ -123,8 +127,8 @@ export class Lists {
   // ---- Word's ----
 
   // `mso-list: l0 level1 lfo1`: the list lfo1 is made from the definition l0, of which the style sheet has the levels. On
-  // the clipboard of some programs only what Word shows of the number is left, `sign`.
-  word(text: string, sign: string, font: string | undefined): { readonly id: string; readonly level: number } | undefined {
+  // the clipboard of some programs only what is seen of the number is left.
+  word(text: string, { sign = '', font, look: usual, value }: SeenItem = {}): { readonly id: string; readonly level: number } | undefined {
     const [, definition, depth, use] = /^\s*(l\d+)\s+level(\d)(?:\s+(lfo\d+))?/.exec(text) ?? [];
     if (!definition) return undefined;
     const name = `${definition} ${use ?? ''}`, level = Math.min(LEVELS, Math.max(1, Number(depth))) - 1;
@@ -132,34 +136,37 @@ export class Lists {
     if (id === undefined) {
       const known = this.#levelsOf(definition);
       id = this.#add(known.some(Boolean) ? Array.from({ length: LEVELS }, (_, i) => known[i] ?? number(i)) : Array.from({ length: LEVELS }, (_, i) => number(i)));
-      if (known.some(Boolean)) this.#claimed.set(id, new Set([0, 1, 2, 3, 4, 5, 6, 7, 8]));
+      this.#claimed.set(id, new Set(known.flatMap((look, i) => (look ? [i] : []))));
       this.#named.set(name, id);
     }
     if (!this.#claimed.get(id)!.has(level)) {
-      const { look, above } = guessed(sign, font, level);
-      this.#claim(id, level, look);
-      for (const [i, format] of above.entries()) this.#claim(id, level - above.length + i, number(level - above.length + i, format));
+      const look = sign || !usual ? guess(sign, font, level) : { ...usual, text: usual.text.replace(/%\d/, `%${level + 1}`) };
+      this.#claim(id, level, { ...look, start: entryOf(this.definitions, entryOf(this.lists, id)!.definition)!.levels[level]!.start }); // an item below may have said it
     }
-    const counted = this.#counted(id, level, sign.replace(/\s+/g, ''));
+    const counted = this.#counted(id, level, sign.replace(/\s+/g, ''), value);
     if (counted !== id) this.#named.set(name, counted);
     return { id: counted, level };
   }
 
   // The number is to be the one that was seen, though only a part of the list was copied, or it had begun anew there.
-  #counted(id: string, level: number, sign: string): string {
-    const { definition: name, overrides } = entryOf(this.lists, id)!, definition = entryOf(this.definitions, name)!, counts = [...this.#counts.get(name) ?? []];
-    const usual = counts[level] === undefined ? overrides?.[level]?.start ?? definition.levels[level]!.start ?? 1 : counts[level] + 1, seen = numbersIn(sign, definition.levels, level), own = seen.get(level) ?? usual;
-    for (const [at, value] of seen) if (at < level && counts[at] === undefined) { definition.levels = definition.levels.with(at, { ...definition.levels[at]!, start: value }); counts[at] = value; }
+  #counted(id: string, level: number, sign: string, value?: number): string {
+    const { definition: name, overrides } = entryOf(this.lists, id)!, definition = entryOf(this.definitions, name)!, claimed = this.#claimed.get(id)!, before = this.#counts.get(name), counts = [...before ?? []];
+    const usual = counts[level] === undefined ? overrides?.[level]?.start ?? definition.levels[level]!.start ?? 1 : counts[level] + 1, seen = numbersIn(sign, definition.levels, level, claimed), own = seen.get(level)?.value ?? value ?? usual;
+    for (const [at, { value, format }] of seen) {
+      if (at >= level || counts[at] !== undefined) continue;
+      definition.levels = definition.levels.with(at, { ...definition.levels[at]!, format, start: value });
+      counts[at] = value;
+    }
     for (let at = 0; at < level; at++) counts[at] ??= definition.levels[at]!.start ?? 1;
     this.#counts.set(name, [...counts.slice(0, level), own]);
     if (own === usual) return id;
-    if (counts.length > level || overrides) return this.restart({ id, level, isOrdered: true }, own).id;
+    if (before) return this.restart({ id, level, isOrdered: true }, own).id;
     setEntry(this.lists, id, { definition: name, overrides: { [level]: { start: own } } });
     return id;
   }
 
   // PowerPoint's: `kind` is 'bullet', or 'numbullet3,1' with the number that it begins with. Numbers of a kind go on until one begins again.
-  slide(kind: string, sign: string, font: string | undefined, size: number | undefined): { readonly id: string; readonly level: number } {
+  slide({ kind = '', sign, font, size }: WrittenSign): { readonly id: string; readonly level: number } {
     const isNumber = kind.startsWith('num'), name = `${size} ${isNumber ? kind : `${kind} ${sign} ${font}`}`, start = Number(kind.split(',')[1] ?? 1), level = guess(sign, font, 0, start);
     const look = { ...level, start, ...(size && { character: { ...level.character, size, sizeComplex: size } }) };
     let id = this.#named.get(name);
@@ -193,15 +200,16 @@ function wordLevel(own: Style, level: number): ListLevel {
 }
 const toSymbols = (text: string): string => text.replace(/[\x21-\xff]/g, (letter) => String.fromCharCode(0xf000 + letter.charCodeAt(0)));
 
-// Which number of which level a sign shows, if it is written as the level has it: '2.c' for '%1.%2'.
-function numbersIn(sign: string, levels: readonly ListLevel[], level: number): Map<number, number> {
-  const found = new Map<number, number>(), { text, format, legal } = levels[level]!;
+// Which number of which level a sign shows, if it is written as the level has it: '2.c' for '%1.%2'. How levels above are written that
+// nothing else is known of is seen from it as well.
+function numbersIn(sign: string, levels: readonly ListLevel[], level: number, known: ReadonlySet<number>): Map<number, { readonly value: number; readonly format: string }> {
+  const found = new Map<number, { readonly value: number; readonly format: string }>(), { text, format, legal } = levels[level]!;
   if (!sign || format === 'bullet' || format === 'none') return found;
   const places = [...text.matchAll(/%([1-9])/g)].map(([, at]) => Number(at) - 1), pattern = text.replace(/\s+/g, '').split(/%[1-9]/).map((part) => part.replace(/[^\p{L}\p{N}]/gu, '\\$&')).join('([\\p{L}\\p{N}\\p{M}]{1,20}?)');
-  const numbers = new RegExp(`^${pattern}$`, 'u').exec(sign)?.slice(1) ?? [];
-  for (const [i, piece] of numbers.entries()) {
-    const at = places[i]!, own = legal ? 'decimal' : levels[at]!.format, value = /^\d+$/.test(piece) ? Number(piece) : ONE_TO_MOST.find((value) => plainNumber(value, own) === piece);
-    if (value !== undefined && plainNumber(value, own) === piece) found.set(at, value);
+  for (const [i, piece] of (new RegExp(`^${pattern}$`, 'u').exec(sign)?.slice(1) ?? []).entries()) {
+    const at = places[i]!, usual = levels[at]!.format, own = known.has(at) ? usual : formatOf(piece) ?? usual, shown = legal ? 'decimal' : own;
+    const value = /^\d+$/.test(piece) ? Number(piece) : ONE_TO_MOST.find((value) => plainNumber(value, shown) === piece);
+    if (value !== undefined && plainNumber(value, shown) === piece) found.set(at, { value, format: own });
   }
   return found;
 }
@@ -228,21 +236,17 @@ function formatOf(piece: string): string | undefined {
 }
 
 // The level that has this sign: '1.', '(b)', 'Article 2', '第三章'. `value` is the number that is in it, if that is known.
-const guess = (sign: string, font: string | undefined, level: number, value?: number): ListLevel => guessed(sign, font, level, value).look;
-// And the formats of the levels right above it, whose numbers '2.1.' shows as well.
-function guessed(sign: string, font: string | undefined, level: number, value?: number): { readonly look: ListLevel; readonly above: readonly string[] } {
-  const text = sign.replace(/\s+/g, ' ').trim(), pieces = text.match(PIECES) ?? [], shape = (own: Parameters<typeof bullet>[1]) => ({ look: bullet(level, own), above: [] });
-  if (font !== undefined && isSymbolFont(font)) return shape({ text: toSymbols(text), font });
-  if (!text) return shape(BULLETS[0]);
-  if (!pieces.length || text === 'o') return shape(entryOf(WITHOUT_FONT, text) ?? { text });
+function guess(sign: string, font: string | undefined, level: number, value?: number): ListLevel {
+  const text = sign.replace(/\s+/g, ' ').trim(), pieces = text.match(PIECES) ?? [];
+  if (font !== undefined && isSymbolFont(font)) return bullet(level, { text: toSymbols(text), font });
+  if (!text) return bullet(level, BULLETS[0]);
+  if (!pieces.length || text === 'o') return bullet(level, entryOf(WITHOUT_FONT, text) ?? { text });
   const formats = pieces.map(formatOf), last = formats.findLastIndex(Boolean), said = value === undefined ? -1 : formats.findLastIndex((format, i) => format && plainNumber(value, format) === pieces[i]), own = said < 0 ? last : said;
+  // '2.1.' has the number of the level above, if there is one.
   const above = level ? [...formats.keys()].filter((i) => i < own && formats[i]).slice(-level) : [], first = level - above.length + 1;
   let i = -1;
-  return {
-    look: { ...number(level, formats[own] ?? 'none'), text: text.replace(PIECES, (piece) => {
-      i++;
-      return i === own ? `%${level + 1}` : above.includes(i) ? `%${first + above.indexOf(i)}` : piece;
-    }) },
-    above: above.map((i) => formats[i]!),
-  };
+  return { ...number(level, formats[own] ?? 'none'), text: text.replace(PIECES, (piece) => {
+    i++;
+    return i === own ? `%${level + 1}` : above.includes(i) ? `%${first + above.indexOf(i)}` : piece;
+  }) };
 }

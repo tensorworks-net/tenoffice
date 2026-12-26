@@ -85,6 +85,7 @@ export interface Group extends DrawingBase, Pick<ShapeLook, 'fill' | 'effects'> 
   readonly type: 'group';
   readonly inner: Frame;                   // the box of the inner coordinates that fills `frame`
   readonly children: readonly Drawing[];
+  readonly scene3d?: string;               // as in ShapeLook, but only the camera and the lights: all children stand before them together
   readonly background?: Backdrop;          // of a canvas in Word, {} if nothing is to be seen of it. Absent: a plain group
 }
 
@@ -98,6 +99,7 @@ export interface Backdrop {
 export interface ChartFrame extends DrawingBase {
   readonly type: 'chart';
   readonly chart: Chart;
+  readonly standIn?: { readonly image: ImageFill; readonly of: string }; // its picture for programs that do not know charts of its kind, and a digest of the chart when it was made
 }
 
 export interface TableFrame extends DrawingBase {

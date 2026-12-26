@@ -262,6 +262,18 @@ const caps: TextCodec = {
   },
 };
 
+// There is one kind of shadow, which that of letters on slides becomes as well.
+const shadow: TextCodec = {
+  names: ['fo:text-shadow'],
+  read(attributes, props) {
+    if (attributes['fo:text-shadow'] !== undefined) props.shadow = attributes['fo:text-shadow'] !== 'none';
+  },
+  write({ shadow: own, effects }, out) {
+    const casts = own ?? (effects && effects.outerShadow !== undefined);
+    if (casts !== undefined) out['fo:text-shadow'] = casts ? '1pt 1pt' : 'none';
+  },
+};
+
 const relief: TextCodec = {
   names: ['style:font-relief'],
   read(attributes, props) {
@@ -312,7 +324,7 @@ const CODECS: readonly TextCodec[] = [
   style('font-weight', 'bold', 'boldComplex', isBold, 'bold'),
   property('fo:letter-spacing', 'spacing', (text) => (text === 'normal' ? 0 : length(text)), (value) => (value ? toLength(value) : 'normal')),
   relief,
-  property('fo:text-shadow', 'shadow', (text) => text !== 'none', (value) => (value ? '1pt 1pt' : 'none')),
+  shadow,
   underline,
   property('style:letter-kerning', 'kerning', (text) => (text === 'true' ? 1 : 0), (value) => (value ? 'true' : 'false')),
   percentOf('style:text-scale', 'scale'),

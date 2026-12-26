@@ -5,7 +5,7 @@ import { resolveColor, type Rgba } from '../../../color.ts';
 import type { Fonts } from '../../../fonts/fonts.ts';
 import { solid, type Item, type Matrix, type Paint, type PathData, type Scene } from '../../../paint/scene.ts';
 import type { Frame } from '../../model.ts';
-import type { PaintEnvironment } from '../environment.ts';
+import type { PaintEnvironment, Stage } from '../environment.ts';
 import { averageColor, mean } from '../fill.ts';
 import { viewOf, type Vector, type View } from './camera.ts';
 import { colorIn, lightingOf, veil, type Lit } from './light.ts';
@@ -32,11 +32,11 @@ export interface Space {
 type Seen = Pick<PaintEnvironment, 'colors'> & { readonly fonts: Fonts };
 export type SpaceOf = typeof spaceOf;
 
-// Undefined for what is as flat as the page.
-export function spaceOf(scene3d: string | undefined, frame: Frame): Space | undefined {
-  const depth = depthOf(scene3d);
+// Undefined for what is as flat as the page. On a stage only the depth and the height are a shape's own.
+export function spaceOf(scene3d: string | undefined, frame: Frame, stage?: Stage): Space | undefined {
+  const depth = depthOf(stage ? stage.scene3d + (scene3d ?? '') : scene3d);
   if (!depth) return undefined;
-  const view = viewOf(depth, frame);
+  const view = stage ? viewOf(depth, stage.box, true) : viewOf(depth, frame);
   if (view.isStraight && !isSolid(depth)) return undefined;
   const lighting = lightingOf(depth, view), middle = view.toward(frame.x + frame.width / 2, frame.y + frame.height / 2, 0);
   const space: Space = {

@@ -77,9 +77,11 @@ function wanted(axis: Axis, data: Range | undefined, { tight, percent }: ValueSc
     else high = 1;
   }
   // Towards zero all the way, unless the data is within a sixth of its ends: then half the range. Away from it a twentieth
-  // of all that is shown, except above nothing but zeros.
+  // of all that is shown (Format-Axis/Data/Template.pptx: from 47.5 to 48.9 the axis goes on to 49.5), except above nothing but zeros.
   const span = high - low, isAll = span > Math.max(high, -low) / 6, empty = !data || (data.min === 0 && data.max === 0);
-  const room = tight || percent || empty ? 0 : (Math.max(high, isAll && axis.max === undefined ? 0 : high) - Math.min(low, isAll && axis.min === undefined ? 0 : low)) / 20;
+  const beyond = (end: number, set: number | undefined): number => (set !== undefined ? 0 : isAll ? Math.abs(end) : Math.min(span / 2, Math.abs(end)));
+  const shown = low > 0 ? span + beyond(low, axis.min) : high < 0 ? span + beyond(high, axis.max) : span;
+  const room = tight || percent || empty ? 0 : shown / 20;
   let min = low, max = high;
   if (axis.min === undefined) min = low < 0 ? low - room : isAll ? 0 : Math.max(low - span / 2, 0);
   if (axis.max === undefined) max = high > 0 ? high + room : isAll ? 0 : Math.min(high + span / 2, 0);
@@ -97,20 +99,20 @@ function rounded(axis: Axis, { min, max }: Range, unit: number): Range {
   return { min: low, max: high > low ? high : low + unit };
 }
 
-function* units(from: number): Generator<number> {
+export function* units(from: number): Generator<number> {
   let power = 10 ** Math.floor(Math.log10(from || 1));
   for (let i = 0; i < 40; i++, power *= 10) for (const step of [1, 2, 5]) if (step * power >= from) yield clean(step * power);
 }
 
-function multiples({ min, max }: Range, unit: number, setMin: number | undefined): number[] {
+export function multiples({ min, max }: Range, unit: number, setMin: number | undefined): number[] {
   const start = setMin ?? clean(Math.ceil(min / unit - 1e-9) * unit);
   const count = Math.min(MOST_TICKS * 10, Math.floor((max - start) / unit + 1e-6));
   return Array.from({ length: count + 1 }, (_, i) => clean(start + i * unit));
 }
 
-const clean = (value: number): number => (value === 0 ? 0 : Number(value.toPrecision(13)));
+export const clean = (value: number): number => (value === 0 ? 0 : Number(value.toPrecision(13)));
 
-const placed = (axis: Axis, part: (value: number) => number) => (axis.reversed ? (value: number) => 1 - part(value) : part);
+export const placed = (axis: Axis, part: (value: number) => number) => (axis.reversed ? (value: number) => 1 - part(value) : part);
 
 function logScale(axis: Axis, data: Range | undefined, options: ValueScaleOptions, base: number): Scale {
   const log = (value: number): number => Math.log(value) / Math.log(base);

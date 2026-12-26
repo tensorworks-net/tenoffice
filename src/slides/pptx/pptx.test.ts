@@ -203,6 +203,20 @@ test('an animation of one shape within another names both as the slide does', as
   expect((await pptx.read!(file.write())).slides[0]!.timing).toEqual(presentation.slides[0]!.timing);
 });
 
+test('what waits for a bookmark in a film waits for a click on it in what is older', async () => {
+  const film: Drawing = { type: 'picture', id: '7', name: 'Film', frame: { x: 0, y: 0, width: 10, height: 10 }, image: { type: 'image', media: 'ppt/media/still.png' }, media: { kind: 'video', media: 'ppt/media/film.mp4', bookmarks: [{ name: 'There', at: 4 }] } };
+  const waits: TimeNode = { type: 'sequence', id: '2', nodeType: 'interactiveSeq', start: [{ event: 'onMediaBookmark', delay: 0, target: { shape: '7', bookmark: 'There' } }], children: [
+    { type: 'set', id: '3', duration: 0.001, target: { shape: '8' }, attribute: ['style.visibility'], to: 'visible' },
+  ] };
+  const presentation = withSlide({ shapes: [film, box('8')], timing: { root: { type: 'parallel', id: '1', duration: 'indefinite', children: [waits] } } }, {
+    media: { 'ppt/media/still.png': { type: 'image/png', data: Uint8Array.of(1) }, 'ppt/media/film.mp4': { type: 'video/mp4', data: Uint8Array.of(2) } },
+  });
+  expect((await back(presentation)).slides[0]!.timing).toEqual(presentation.slides[0]!.timing);
+  const written = xmlOf(await parts(presentation), '/ppt/slides/slide1.xml'), [, choice, fallback] = /<mc:Choice Requires="p14">(<p:timing>.*)<\/mc:Choice><mc:Fallback>(<p:timing>.*)<\/mc:Fallback>/.exec(written)!;
+  expect(choice).toContain('<p:cond evt="onMediaBookmark" delay="0"><p:tgtEl><p14:bmkTgt spid="7" bmkName="There"/></p:tgtEl></p:cond>');
+  expect(fallback).toContain('<p:cond evt="onClick" delay="0"><p:tgtEl><p:spTgt spid="7"/></p:tgtEl></p:cond>');
+});
+
 test('a sound that plays may be somewhere else', async () => {
   const sound = { url: 'https://example.com/a.wav', name: 'a.wav' }, playing: TimeNode = { type: 'audio', id: '2', media: { volume: 0.8 }, target: { sound } };
   const presentation = withSlide({ timing: { root: { type: 'parallel', id: '1', duration: 'indefinite', children: [playing] } } });

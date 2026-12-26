@@ -27,7 +27,7 @@ export interface EditorOptions<D = unknown> {
 // as the references of a workbook, puts its own around one: sheets/edit/shared.ts.
 export type SharedDocument<D> = Pick<
   Replica<D>,
-  'client' | 'document' | 'version' | 'changes' | 'commit' | 'undo' | 'toggle' | 'merge' | 'acknowledge' | 'incomplete' | 'anchor' | 'place' | 'find' | 'inside'
+  'client' | 'document' | 'version' | 'changes' | 'commit' | 'undo' | 'toggle' | 'merge' | 'acknowledge' | 'reunite' | 'incomplete' | 'anchor' | 'place' | 'find' | 'inside'
 > & { at(version: Version): SharedDocument<D> };
 
 // A document to be looked at, together with how it came about: what versions.ts compares.
@@ -89,6 +89,13 @@ export class Editor<D, S = unknown> extends Editing<D, S> {
   // The document at another version, to be looked at, or as it is, which goes on changing.
   at(version?: Version): Copy<D> {
     return version ? this.#replica.at(version) : this.#replica;
+  }
+
+  // For who has worked without hearing of the others, once their changes are here: puts right what each side could not know of the other, such as
+  // rows in which both have written their next entries. `known` is the version that both had, and `own` are the numbers with which one has
+  // written since. One step to undo. `Link` does it.
+  reunite(known: Version, own: readonly number[] = [this.client]): void {
+    this.take('edit', () => this.#replica.reunite(known, own));
   }
 
   // Undoes changes of anyone, as far as `mayUndo` allows it, as one step that can itself be undone. For the version of

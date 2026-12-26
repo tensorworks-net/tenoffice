@@ -20,6 +20,9 @@ export interface CellRules {
   room(padding: number | undefined, digit: number): Room; // `digit`: the pixels one of the default font takes
   indentStep(normal: CellFont | undefined, space: number): number; // `space`: how wide one is in the default font
   forNumber(width: number): number;        // how wide a number may be in a column: into the room at its sides
+  forGeneral(width: number, sides: Room): number; // and how much of that one in the format General fills, which has fewer digits then
+  characters(room: number, digit: number, point: number, sign: number): number; // that it may have there, without its sign
+  readonly mostCharacters: number;         // and however much room there is
   hashes(room: number, width: number): number; // how many there are instead of a number that has no room, each so wide
   isMeasured(text: string): boolean;       // whether that counts how high the letters of one line are, or only their size
   // The height of a row with one line in letters of a size, with several that are so high together, and with turned text.
@@ -36,6 +39,9 @@ const EXCEL: CellRules = {
   room: (_padding, digit) => ({ before: paddingPixels(digit) * PIXEL, after: (paddingPixels(digit) + 1) * PIXEL, above: 0 }),
   indentStep: (_normal, space) => 3 * space,
   forNumber: (width) => width - 2 * PIXEL,
+  forGeneral: (width) => width,
+  characters: (room, digit) => Math.floor(room / digit), // each counts as a digit
+  mostCharacters: 11,
   hashes: (room, width) => Math.max(1, Math.floor(room / width)),
   isMeasured: () => false,                 // or always, which comes to the same
   single: (_size, line) => line,
@@ -60,6 +66,9 @@ const OPEN_DOCUMENT: CellRules = {
   room: (padding = PADDING) => ({ before: padding, after: padding, above: padding }),
   indentStep: (normal) => indentStep(normal),
   forNumber: (width) => width,
+  forGeneral: (width, { before, after }) => width - before - after,
+  characters: (room, digit, point, sign) => Math.floor((room - point - sign) / digit) + 1,
+  mostCharacters: 17,
   hashes: () => 3,
   isMeasured: (text) => EAST_ASIAN.test(text) && LETTER.test(text),
   single: (size, _line, room) => withPadding(single(size), room),
@@ -68,7 +77,8 @@ const OPEN_DOCUMENT: CellRules = {
 };
 
 // Where widths are lengths they have been measured without the pixels that Excel adds.
-const EXCEL_IN_LENGTHS: CellRules = { ...EXCEL, forNumber: OPEN_DOCUMENT.forNumber, hashes: OPEN_DOCUMENT.hashes };
+const { forNumber, forGeneral, characters, mostCharacters, hashes } = OPEN_DOCUMENT;
+const EXCEL_IN_LENGTHS: CellRules = { ...EXCEL, forNumber, forGeneral, characters, mostCharacters, hashes };
 
 export const cellRulesOf = ({ dialect, columnUnit }: Pick<Workbook, 'dialect' | 'columnUnit'>): CellRules =>
   (dialect === 'opendocument' ? OPEN_DOCUMENT : columnUnit ? EXCEL_IN_LENGTHS : EXCEL);

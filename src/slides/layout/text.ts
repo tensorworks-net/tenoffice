@@ -43,7 +43,7 @@ export interface Fitting {
   readonly presets?: SlideEnvironment['presets'];
   readonly text: (shape: Shape, sheet: Sheet) => Fit;
   readonly shape: (shape: Shape, sheet: Sheet) => Frame;
-  readonly rows?: (table: TableFrame, sheet: Sheet) => readonly number[]; // where the rows of a table begin and the last ends, grown to take in their texts
+  readonly rows?: (table: TableFrame, sheet: Sheet) => readonly number[]; // where the rows of a table begin and the last ends, grown to take in their texts; none before tables can be painted
   readonly diagram?: (diagram: DiagramFrame, sheet: Sheet) => readonly Drawing[]; // SmartArt as it is drawn now, also if it has been edited
 }
 export const fitting = (environment: SlideEnvironment): Fitting => ({

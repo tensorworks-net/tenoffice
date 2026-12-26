@@ -60,6 +60,7 @@ Time of the processor on a server that was busy with other work, so rather less 
 - [x] Paragraphs with all of `w:pPr`: indents (also in characters), spacing (also in lines), tabs, borders, shading, frames and drop caps, outline level…
 - [x] Runs with all of `w:rPr`: fonts by script, hint, sizes, colors with theme and tint, underlines, highlight, borders, East Asian layout, languages…
 - [x] Automatic space that a paragraph only switches off: it has the points of its style (`docx/spacing.ts`)
+- [x] Automatic space is switched off only where the paragraph's own styles have it on that side, since LibreOffice then draws lists without any space (0196-docx.docx)
 - [x] Word 2010's effects (`w14`): glow, shadow, reflection, outline, fill, 3-D, ligatures, number forms and spacing, stylistic sets
 - [x] Breaks of all kinds, tabs, positioned tabs, soft and hard hyphens, symbols with their font
 - [x] Text with its direction set by hand (`w:dir`, `w:bdo`), as the characters that mean the same
@@ -116,10 +117,11 @@ Time of the processor on a server that was busy with other work, so rather less 
 - [x] VML (`w:pict`, `w:object`): shapes, text boxes, groups, WordArt, lines across the column, and their place. Compared with the DrawingML twins that
   many files have beside them
 - [x] VML that has not been changed is written as it was; changed shapes become DrawingML, and changed objects new VML
+- [x] The picture that Word puts beside a chart of the newer kinds (`cx:chart`) for programs that do not know them, until the chart is changed (`standIn`)
 - [-] The copy in VML that Word puts beside each new shape (`mc:Fallback`), for Word 2007 alone: it is read where nothing better is there, but not written
 - [x] ActiveX controls and movies are kept with their picture
 - [x] Page backgrounds: colors, gradients, patterns, pictures
-- [~] A few details of drawings that nothing here has a name for (3-D scenes in groups…) are kept as XML, not modeled
+- [~] A few details of drawings that nothing here has a name for are kept as XML, not modeled
 
 ## The cascade (`resolve`, §17.7.2)
 

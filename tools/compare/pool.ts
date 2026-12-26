@@ -9,7 +9,8 @@ export type Task =
   | { readonly type: 'measure'; readonly file: DocumentFile & { readonly sha256: string }; readonly path: string; readonly format: string; readonly pictures: number }
   | { readonly type: 'show'; readonly file: DocumentFile; readonly page: number; readonly output: string; readonly height: number }
   | { readonly type: 'pdf'; readonly file: DocumentFile; readonly path: string; readonly output: string }
-  | { readonly type: 'convert'; readonly file: DocumentFile & { readonly sha256: string }; readonly to: string; readonly output: string };
+  | { readonly type: 'charts'; readonly files: readonly (DocumentFile & { readonly sha256: string })[]; readonly output: string; readonly written?: 'pptx' | 'odp' } // each chart beside a picture of it
+  | { readonly type: 'convert'; readonly file: DocumentFile & { readonly sha256: string }; readonly format: string; readonly to: string; readonly output: string };
 
 export interface PoolOptions {
   readonly jobs: number;

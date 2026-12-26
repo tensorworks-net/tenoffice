@@ -9,13 +9,14 @@ import { writeOldShape, writeOldWarp } from '../../drawing/geometry/old-shapes.t
 import type { Drawing, Effects, Fill, Frame, Geometry, ImageFill, Line, LineEnd, Shape, TextBody } from '../../drawing/model.ts';
 import { isParagraph } from '../../text/text.ts';
 import { fromEmu } from '../../units.ts';
+import { sniff } from '../../image/sniff.ts';
 import { pathOf } from '../addresses.ts';
 import { bytes, concat } from '../records.ts';
 import { ADJUSTMENTS, artArray, type ArtProps } from './properties.ts';
 import { DASHES as DASH_LENGTHS } from '../../drawing/paint/line.ts';
 import { ALIGNS, CAPS, COMPOUNDS, DASHES, END_SIZES, ENDS, JOINS, PATTERN_LINE } from './line.ts';
 import { writeDepth } from './depth.ts';
-import { BACKGROUND, PATTERN, PICTURE as PICTURE_FILL, SHADE, SHADE_CENTER, SHADE_SCALE, SHADE_SHAPE, SOLID, TEXTURE } from './fill.ts';
+import { BACKGROUND, EMU, PATTERN, PICTURE as PICTURE_FILL, SHADE, SHADE_CENTER, SHADE_SCALE, SHADE_SHAPE, SOLID, TEXTURE } from './fill.ts';
 import { patternBitmap } from './patterns.ts';
 import type { ArtWriteHost } from './write.ts';
 
@@ -228,7 +229,7 @@ export function fillOf(fill: Fill, host: Host, width = 0): ArtProps {
       const media = host.pictures.add(fill.media);
       return media === undefined ? { fFilled: false } : {
         fFilled: true, fillType: fill.tile ? TEXTURE : PICTURE_FILL, fillBlip: media, ...(fill.opacity !== undefined && { fillOpacity: fill.opacity }),
-        fUseShapeAnchor: fill.rotateWithShape ?? true,
+        ...(fill.tile && tileSize(fill, entryOf(host.pictures.media, fill.media ?? '')?.data)), fUseShapeAnchor: fill.rotateWithShape ?? true,
       };
     }
     case 'gradient': {
@@ -247,6 +248,14 @@ export function fillOf(fill: Fill, host: Host, width = 0): ArtProps {
       };
     }
   }
+}
+
+// A texture that is not as large as its picture.
+function tileSize({ tile: { scaleX = 1, scaleY = 1 } = {} }: ImageFill, data: Uint8Array | undefined): ArtProps {
+  const info = scaleX === 1 && scaleY === 1 ? undefined : data && sniff(data);
+  if (!info?.width || !info.height) return {};
+  const [across, down] = info.dpi ?? [96, 96], size = (pixels: number, dpi: number, scale: number): number => Math.round((pixels / dpi) * 72 * scale * 12700);
+  return { fillDztype: EMU, fillWidth: size(info.width, across, scaleX), fillHeight: size(info.height, down, scaleY) };
 }
 
 type Stop = Extract<Fill, { type: 'gradient' }>['stops'][number];

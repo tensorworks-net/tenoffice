@@ -64,10 +64,10 @@ const SMALL_CAPITALS = 0.8;
 const inHalves = (size: number): number => Math.max(1, Math.ceil(size * 2 - 0.5)) / 2;
 
 function toTextStyle(sheet: StyleSheet, props: CharacterProps, behind?: Rgba, letters?: LetterLook): TextStyle {
-  const { colors, document } = sheet;
+  const { colors, document, page } = sheet;
   const shading = shadingColor(props.shading, colors);
   const highlight = props.highlight && !('auto' in props.highlight) ? resolveColor(props.highlight, colors) : undefined;
-  const automatic = isDark(shading ?? behind) ? WHITE : BLACK;
+  const automatic = isDark(shading ?? behind ?? page) ? WHITE : BLACK;
   const colorOf = (color: Color | undefined): Rgba => (!color || 'auto' in color ? automatic : resolveColor(color, colors)), paint = (color: Color | undefined): Paint => solid(colorOf(color));
   const size = props.size ?? 10, sizeComplex = props.sizeComplex ?? size;
   const features = featuresOf(props);

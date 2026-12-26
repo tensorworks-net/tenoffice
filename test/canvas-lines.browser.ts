@@ -94,7 +94,10 @@ for (const name of values.browser.filter(isBrowser)) {
         if (other?.at === at && Math.abs(other.height - height) > 0.02) tally(heights, `${lines.lines[j]!.words[0]?.font.family} ${(other.height / height).toFixed(3)}`);
       }
       const first = lines.lines.find(({ at }) => !starts.has(at));
-      if (first) wrong.push(`${String(lines.lines.length - kept).padStart(5)} of ${lines.lines.length} lines  ${path.replace(`${LAB}/corpus/`, '')}: “${first.words.map(({ text }) => text).join('').slice(0, 50)}” in ${first.words[0]?.font.family}`);
+      const at = first ? lines.lines.indexOf(first) : 0, near = first ? lines.lines.slice(Math.max(0, at - 1), at + 1).flatMap(({ words: each }) => each) : [];
+      const there = near.length ? await tab.evaluate(([place, list]) => (globalThis as unknown as { lines: Page }).lines.measure(place, list), [i, near] as const) : [];
+      const why = near.flatMap(({ text, font, options: how }, w) => { const width = fonts.width(text, font, how); return Math.abs(there[w]! - width) > 0.02 ? [`“${text.slice(0, 40)}” ${there[w]!.toFixed(2)} for ${width.toFixed(2)}`] : []; });
+      if (first) wrong.push(`${String(lines.lines.length - kept).padStart(5)} of ${lines.lines.length} lines  ${path.replace(`${LAB}/corpus/`, '')}: “${first.words.map(({ text }) => text).join('').slice(0, 50)}” in ${first.words[0]?.font.family}; ${why.slice(0, 3).join(', ')}`);
     } catch (error) {
       console.log(`${name} fails with ${path}: ${String(error).split('\n')[0]!.slice(0, 160)}`);
       await tab.close().catch(() => {});

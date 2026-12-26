@@ -57,6 +57,9 @@ describe('refused are', () => {
     ['formatting something twice', { object: '/body', format: [[0, 0], [0, 1], [0, 1], [0, 2]], props: { bold: true } }],
     ['formatting to nowhere', { object: '/body', format: [[0, 0], [0, 1], [0, 2]], props: { bold: true } }],
     ['going to where nothing is', { object: '/list', after: [0, 9], before: null, insert: [1] }],
+    ['moving a stretch that ends before it begins', { object: '/body', after: null, before: [0, 0], bring: [[0, 2], [0, 1]] }],
+    ['moving a stretch to nowhere', { object: '/body', after: [0, 99], before: null, bring: [[0, 0], [0, 1]] }],
+    ['moving a stretch of a list', { object: '/list', after: null, before: [0, 0], bring: [[0, 0], [0, 1]] }],
     ['letters for a list', { object: '/list', after: null, before: [0, 0], write: [{ insert: 'x' }] }],
     ['half of a text', { object: '/body', key: 'blocks', set: [] }],
     ['the inside of a text', { object: '/body/blocks', delete: [[0, 0, 1]] }],
@@ -83,6 +86,7 @@ describe('what is wrong with later operations is seen before the first is done:'
     ['it is formatted elsewhere', [insert, { object: '/body', format: [[2, 1], [0, 1]], props: { bold: true } }]],
     ['it goes behind what came elsewhere', [write, { ...insert, after: [2, 2] }]],
     ['a place is no element', [{ object: '/list', move: [[0, 0, 1]], after: [0, 1], before: null }, { object: '/list', delete: [[2, 1, 1]] }]],
+    ['nor is that of a stretch of text', [{ object: '/body', after: null, before: [0, 0], bring: [[0, 0], [0, 1]] }, { object: '/body', delete: [[2, 1, 1]] }]],
   ])('%s', (_, ops) => {
     expect(reason(by(2, ops))).toMatch(/^(?!.*Error)/);
   });

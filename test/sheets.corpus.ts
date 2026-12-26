@@ -5,17 +5,20 @@
 // Says how many came back the same, and shows the first difference of the others. With --out the written files are kept,
 // for LibreOffice, openpyxl and test/xlsx.validate.py to look at. --read only reads. With --as each is first
 // written in that format, and this is what is looked at: the corpus has no workbooks in HTML. --log tells of each file and finding
+// (and whether the first file has every value of the workbook where it was)
 // as it goes, --below leaves out larger files and --above smaller ones (server2 has those up to 0.5), --skip the first ones.
 import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { setImmediate } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
 import { DocumentError } from '../src/core/error.ts';
-import type { Format } from '../src/core/document/document.ts';
+import type { Format, ReadOptions, WriteOptions } from '../src/core/document/document.ts';
 import { equal } from '../src/core/equal.ts';
+import type { CsvReadOptions, CsvWriteOptions } from '../src/sheets/csv/index.ts';
 import { Grid } from '../src/sheets/grid.ts';
 import type { Workbook } from '../src/sheets/model.ts';
 import { cellName } from '../src/sheets/refs.ts';
+import { lostValue } from '../src/sheets/testing.ts';
 import { corpus } from '../tools/documents.ts';
 import { LAB } from '../tools/corpus/source.ts';
 
@@ -52,6 +55,8 @@ async function formatCalled(name: string): Promise<Format<Workbook>> {
 }
 const formats = new Map<string, Format<Workbook>>();
 for (const name of names) formats.set(name, await formatCalled(name));
+// Of csv: numbers as they are, not as they look, and texts that look like numbers
+const FULL: WriteOptions = { values: 'full' } as CsvWriteOptions, TEXTS: ReadOptions = { types: 'text' } as CsvReadOptions;
 const as = values.as === undefined ? undefined : await formatCalled(values.as);
 // By size first: then a part of the smaller ones is the same files on a server that has no others.
 const documents = (await corpus())
@@ -117,7 +122,8 @@ for (const { path, format, sha256, password, flags } of documents) {
     start = performance.now();
   try {
     let data: Uint8Array = readFileSync(join(LAB, 'corpus', path));
-    if (as) data = await as.write!(await own.read!(data, { ...secret }));
+    const original = as && (await own.read!(data, { ...secret }));
+    if (original) data = await as!.write!(original, FULL);
     counts.megabytes += data.length / 1e6;
     const first = await file.read!(data, {
       ...(!as && secret),
@@ -126,12 +132,14 @@ for (const { path, format, sha256, password, flags } of documents) {
         note(`warning: ${message.replace(/\d+/g, '#')}`, `${path} ${where ?? ''}`);
       },
     });
-    const reading = performance.now() - start;
+    const reading = performance.now() - start, isText = /^[ct]sv$/.test(values.as ?? ''),
+      lost = original && lostValue(original, isText ? await file.read!(data, TEXTS) : first, values.as!);
+    if (lost) note(`lost: ${lost}`, path);
     counts.seconds += reading / 1000;
     let writing = 0;
     if (!values.read) {
       const begun = performance.now(),
-        written = await file.write!(first);
+        written = await file.write!(first, as && FULL);
       writing = performance.now() - begun;
       if (values.out)
         writeFileSync(

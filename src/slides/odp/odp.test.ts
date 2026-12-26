@@ -43,6 +43,25 @@ test('the style of a table comes back if a table has it', async () => {
   expect(back.tableStyles['mine']!.parts.firstRow).toMatchObject({ fill: red });
 });
 
+test('layouts without slides stay, and guides', async () => {
+  const start = createPresentation(), [id] = start.masterOrder, master = start.masters[id!]!, logo: Drawing = { type: 'shape', id: '9', frame: BOX, text: richText('Our logo') };
+  const own = { ...start, masters: { [id!]: { ...master, layouts: [...master.layouts, 'mine'] } }, layouts: { ...start.layouts, mine: { ...start.layouts[master.layouts[0]!]!, name: 'Mine', shapes: [logo] } }, guides: [
+    { direction: 'horizontal', at: start.height / 2 }, { direction: 'vertical', at: 72 }, { direction: 'horizontal', at: 144, userDrawn: true }] } as const satisfies Presentation;
+  const { layouts, masters, guides } = await again(own);
+  expect(Object.values(masters).filter(({ name }) => name === 'Mine')).toHaveLength(1);
+  expect(JSON.stringify([layouts, masters])).toContain('Our logo');
+  expect(guides).toEqual([{ direction: 'vertical', at: 72, userDrawn: true }, { direction: 'horizontal', at: 144, userDrawn: true }]); // not PowerPoint's own in the middle
+});
+
+test('what OpenDocument has no way to say is told', async () => {
+  const start = createPresentation(), [id] = Object.keys(start.layouts), layout = start.layouts[id!]!, warnings: string[] = [], onWarning = ({ message }: { readonly message: string }): void => void warnings.push(message);
+  await odp.write!(start, { onWarning });
+  expect(warnings).toEqual([]);
+  const asks: Shape = { type: 'shape', id: '9', placeholder: { type: 'body', index: 9, customPrompt: true }, text: richText('Who are you?') };
+  await odp.write!({ ...start, firstSlideNumber: 5, layouts: { ...start.layouts, [id!]: { ...layout, shapes: [...layout.shapes, asks] } } }, { onWarning });
+  expect(warnings).toEqual(['Slides are counted from 1', 'What placeholders ask for in words of the presentation\'s own is left out']);
+});
+
 test('one style of tables looks as the theme of each slide has it', async () => {
   const start = createPresentation(), [first] = start.masterOrder, master = start.masters[first!]!, theme = start.themes[master.theme]!, layout = start.layouts[master.layouts[0]!]!;
   const table: Drawing = { type: 'table', id: '1', frame: BOX, table: { columns: [{ id: 'a', width: 200 }], rows: [{ id: 'r', height: 40, cells: [{ text: richText('A') }] }], style: 'mine', parts: { firstRow: true } } };
@@ -188,6 +207,34 @@ test('links have the color of the text around them if that has one, and a line o
 test('links of other formats keep the color of the theme and their line', async () => {
   const text = richText([paragraph([{ text: 'a link', props: { link: { url: 'https://example.com/' } } }])]);
   expect(runsOf(await again(withSlide({ shapes: [{ type: 'shape', id: '1', frame: BOX, text }] })))).toMatchObject([{ props: { color: { theme: 'hlink' }, underline: 'single', link: { url: 'https://example.com/' } } }]);
+});
+
+const firstShape = ({ slides: [slide] }: Presentation): Shape => slide!.shapes[0] as Shape;
+const styled = (graphic: string, element: string, shapes = `<draw:${element} draw:style-name="G" svg:width="5cm" svg:height="2cm" svg:x="1cm" svg:y="1cm"><text:p>One</text:p></draw:${element}>`): readonly [string, string] =>
+  [`<style:style style:name="G" style:family="graphic"><style:graphic-properties ${graphic}/></style:style>`, shapes];
+
+test('text goes on in another line where the version that wrote it means that, and never in the shapes of before 2005', async () => {
+  const wrapOf = async (project: string, said = '', element = 'custom-shape') => firstShape(await fodp.read!(file(...styled(said, element), `OpenOffice.org/3.0$Unix OpenOffice.org_project/${project}`))).body?.wrap ?? true;
+  const all = (project: string) => Promise.all(['', 'fo:wrap-option="wrap"', 'fo:wrap-option="no-wrap"'].map((said) => wrapOf(project, said)));
+  expect([await all('680m7$Build-9044'), await all('300m1$Build-9300')]).toEqual([[false, false, true], [false, false, true]]);
+  expect([await all('300m9$Build-9358'), await all('330m20$Build-9567'), await all('340m1$Build-9590')]).toEqual([[false, true, false], [false, true, false], [true, true, false]]);
+  expect(await wrapOf('340m1$Build-9590', 'fo:wrap-option="wrap"', 'rect')).toBe(false);
+});
+
+test('how far a text shrinks is found out where the file does not say it', async () => {
+  const fitOf = async (more: string) => firstShape(await fodp.read!(file(...styled(`style:shrink-to-fit="true" ${more}`, 'rect')))).body?.fit;
+  expect(await fitOf('')).toEqual({ type: 'text', isOpen: true });
+  expect(await fitOf('draw:fit-to-size-font-scale="62.5%"')).toEqual({ type: 'text', scale: 0.625 });
+});
+
+test('an outline in another is a hole, a picture that is not there has no look, and an empty last line is as high as the break before it', async () => {
+  const [path, picture, text] = (await fodp.read!(file('<style:style style:name="T" style:family="text"><style:text-properties fo:font-size="7pt"/></style:style>', `
+    <draw:path svg:width="5cm" svg:height="5cm" svg:x="0cm" svg:y="0cm" svg:viewBox="0 0 10 10" svg:d="M0 0h10v10h-10zM2 2h6v6h-6z"/>
+    <draw:frame svg:width="5cm" svg:height="5cm" svg:x="0cm" svg:y="0cm"><draw:image xlink:href="https://example.com/a.png"/></draw:frame>
+    <draw:rect svg:width="5cm" svg:height="5cm" svg:x="0cm" svg:y="0cm"><text:p>One<text:span text:style-name="T"><text:line-break/></text:span></text:p></draw:rect>`))).slides[0]!.shapes;
+  expect(path).toMatchObject({ geometry: { custom: { paths: [{ rule: 'evenodd' }] } } });
+  expect(picture).toMatchObject({ type: 'picture', fill: { type: 'none' }, line: { fill: { type: 'none' } } });
+  expect(text).toMatchObject({ text: { blocks: [{ mark: { size: 7 } }] } });
 });
 
 test('files of OpenOffice 2 have bullets only where a paragraph asks for them, others where none refuses', async () => {

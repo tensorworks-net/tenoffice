@@ -114,6 +114,8 @@ export function customGeometry(outline: OldOutline): CustomGeometry {
   const names: Readonly<Record<string, () => Coordinate>> = {
     width: () => width,
     height: () => height,
+    right: () => box.x + width,
+    bottom: () => box.y + height,
     xcenter: () => box.x + width / 2,
     ycenter: () => box.y + height / 2,
     xlimo: () => outline.limo?.[0] ?? 0,

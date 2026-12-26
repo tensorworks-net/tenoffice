@@ -28,6 +28,7 @@ export interface LineOptions {
   readonly locale?: string;
   readonly date1904?: boolean;
   readonly keepsBreaks?: boolean;          // line breaks are seen without wrapping too
+  readonly decimals?: number;              // of numbers in the format General, at most
 }
 
 const MOST_LINES = 20_000;                 // remembered for a look
@@ -36,32 +37,40 @@ const MOST_LINES = 20_000;                 // remembered for a look
 const SIMPLE = /^[\x20-\u02ff\u0370-\u0482\u048a-\u052f\u1e00-\u1eff\u2010-\u2027\u2030-\u205e\u20a0-\u20bf\u2122\u2212]*$/;
 
 export function lineOf(value: Scalar, look: Look, looks: Looks, options: LineOptions = {}): TextLine {
-  const key = typeof value === 'object' ? `\0${value.error}` : value, way = `${options.date1904 ? 1904 : 1900}${options.locale ?? ''}`;
+  const key = typeof value === 'object' ? `\0${value.error}` : value, way = `${options.date1904 ? 1904 : 1900}${options.decimals ?? ''}${options.locale ?? ''}`;
   let known = look.lines.get(way);
   if (!known) look.lines.set(way, (known = new Map()));
   let line = known.get(key);
   if (!line) {
     if (known.size > MOST_LINES) known.clear();
-    known.set(key, (line = makeLine(value, formatValue(value, look.code, options), look, looks)));
+    known.set(key, (line = makeLine(value, written(value, look, options, looks.rules.mostCharacters), look, looks)));
   }
   return line;
 }
 
 // A number that has to fit into some width: with fewer digits if its format is General, otherwise as #####.
 export function fittedLine(value: Scalar, look: Look, looks: Looks, room: number, options: LineOptions = {}): TextLine {
-  const line = lineOf(value, look, looks, options), { fonts } = looks;
-  if (line.kind === 'text' || (line.width <= room && !line.shown.overflow)) return line;
-  if (typeof value === 'number' && look.code === 'General' && !line.shown.overflow) {
-    const most = Math.min(line.shown.text.length, Math.floor(room / fonts.width('0', look.font))); // Excel counts every character as a digit
-    for (let width = most; width > 0; width--) {
-      const shown = formatValue(value, 'General', { ...options, width });
+  const line = lineOf(value, look, looks, options), { fonts, rules } = looks, widthOf = (text: string): number => fonts.width(text, look.font);
+  const isGeneral = typeof value === 'number' && look.code === 'General', own = isGeneral ? rules.forGeneral(room, look.room) : room;
+  if (line.kind === 'text' || (line.width <= own && !line.shown.overflow)) return line;
+  if (isGeneral && !line.shown.overflow) {
+    const most = rules.characters(own, widthOf('0'), widthOf('.'), value < 0 ? widthOf('-') : 0);
+    for (let width = Math.min(line.shown.text.length, most); width > 0; width--) {
+      const shown = written(value, look, options, width);
       if (shown.overflow) break;
       const shorter = makeLine(value, shown, look, looks);
-      if (shorter.width <= room) return shorter;
+      if (shorter.width <= own) return shorter;
     }
   }
-  const marks = { ...line.shown, text: '#'.repeat(looks.rules.hashes(room, fonts.width('#', look.font))), pads: undefined, fill: undefined, overflow: true };
+  const marks = { ...line.shown, text: '#'.repeat(rules.hashes(room, widthOf('#'))), pads: undefined, fill: undefined, overflow: true };
   return makeLine(value, marks as FormattedValue, look, looks);
+}
+
+// `characters`: at most so many if the format is General.
+function written(value: Scalar, { code }: Look, { decimals, ...options }: LineOptions, characters: number): FormattedValue {
+  if (code !== 'General' || typeof value !== 'number') return formatValue(value, code, options);
+  const shown = decimals === undefined || Math.abs(value) >= 1e15 ? value : Number(value.toFixed(Math.min(100, decimals)));
+  return formatValue(shown, code, { ...options, width: characters });
 }
 
 export const plainLine = (text: string, look: Look, looks: Looks): TextLine => makeLine(text, { text }, look, looks);

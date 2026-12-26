@@ -5,10 +5,11 @@ import { Draft } from '../../drawing/edit/draft.ts';
 import type { ChartFrame, ObjectFrame } from '../../drawing/model.ts';
 import { countOf as categoriesOf } from '../filter.ts';
 import type { Chart, Series } from '../model.ts';
-import { isNewer, type ChartElement } from '../paint/elements.ts';
+import { isNewer } from '../paint/elements.ts';
+import type { ChartPart } from '../touch/parts.ts';
 import { pathOf } from './elements.ts';
 
-export type ChartPart = ChartElement | { readonly element: 'labels'; readonly series: number }; // all labels of a series, which nothing is drawn for
+export type { ChartPart };
 export interface ChartSelection {
   readonly path: Path;
   readonly element?: ChartPart;                     // absent: all of the chart

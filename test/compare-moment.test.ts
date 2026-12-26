@@ -2,6 +2,8 @@
 import { expect, test } from 'vitest';
 import { embedded, paragraph, run } from '../src/core/text/text.ts';
 import { wordsIn, workbookOf } from '../src/sheets/layout/testing.ts';
+import { createPresentation } from '../src/slides/create.ts';
+import type { Presentation } from '../src/slides/model.ts';
 import { createDocument } from '../src/word/create.ts';
 import type { FieldStart } from '../src/word/model.ts';
 import { summary } from '../tools/compare/report.ts';
@@ -33,6 +35,12 @@ test('only pages that change with the time of day or with random numbers are lef
   for (const opened of [sheet({ A1: 'TODAY()' }), sheet({ A1: 'RANDBETWEEN(3,3)' }), letter('DATE \\@ "d MMMM"')]) changing.push(await isChanging(opened));
   for (const opened of [sheet({ A1: 'RAND()' }), sheet({ A1: 'HOUR(B9)', B9: 'NOW()' }), letter('TIME \\@ "HH:mm"')]) changing.push(await isChanging(opened));
   expect(changing).toEqual([false, false, false, true, true, true]);
+});
+
+test('the place for a date that a layout has does not change a slide without one', () => {
+  const document = createPresentation({ date: { field: 'datetime1' } }), opened = { app: 'slides', format: 'pptx', warnings: [], document } as const;
+  expect(mayChange(opened)).toBe(true);
+  expect(mayChange({ ...opened, document: { ...document, slides: document.slides.map((slide) => ({ ...slide, shapes: [] })) } as Presentation })).toBe(false);
 });
 
 test('the summary counts and names them, and they have no part in the score', () => {

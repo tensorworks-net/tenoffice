@@ -101,6 +101,7 @@ const pdf: Uint8Array = await write(orders, 'pdf', { fonts });
 ```
 
 A PDF can have a password, fields to fill in, comments, files inside, or only some of the pages: `WritePdfOptions` has a line on each.
+Its `fonts` may also be what `webFonts` gives, and then those that are needed are loaded.
 `print(orders, { fonts })` opens the browser's dialog, with every page on a sheet of its size. `picture(orders, { fonts, type: 'svg' })`
 gives the first page as PNG, JPEG, WebP or SVG, and with `drawings: [id]` a chart or some shapes.
 

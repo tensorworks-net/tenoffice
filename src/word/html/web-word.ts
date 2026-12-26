@@ -26,7 +26,7 @@ export interface WebItem {
 }
 
 export function webItem({ attributes }: XmlElement): WebItem | undefined {
-  const list = attributes['data-listid'], known = parse(attributes['data-list-defn-props']);
+  const list = attributes['data-listid'], signed = attributes['data-leveltext'], known = parse(attributes['data-list-defn-props']) ?? (signed !== undefined && { [IS_BULLET]: /%\d/.test(signed) ? 0 : 1 });
   if (!list || !known) return undefined;
   const level = Math.min(8, Math.max(0, numberIn(known, LEVEL) ?? Number.parseInt(attributes['data-aria-level'] ?? '1', 10) - 1)) || 0, isBullet = known[IS_BULLET] === 1, signs = known[SIGNS], font = known[FONT], align = known[ALIGN];
   const format = isBullet ? 'bullet' : formatOfNumber(Array.isArray(signs) ? Number(signs[1]) : 0), text = String(known[TEXT] ?? attributes['data-leveltext'] ?? (isBullet ? '\u2022' : `%${level + 1}.`));

@@ -1,6 +1,7 @@
 // What a document has that a format has no way to say. Formats of text know much less than a document does, so whoever saves
 // one in them is told what the file will not have, each kind of thing once.
 import type { Warning } from '../../core/document/document.ts';
+import { entryOf } from '../../core/entries.ts';
 import { languageId } from '../../core/text/languages.ts';
 import type { CharacterProps } from '../../core/text/properties.ts';
 import { isParagraph, type RichText } from '../../core/text/text.ts';
@@ -14,6 +15,7 @@ interface Found {
   readonly tables: ReadonlySet<string>;    // what tables and rows say of themselves
   readonly languages: ReadonlySet<string>;
   readonly sections: readonly SectionProps[]; // but the last
+  readonly isHidden: boolean;              // some of its text
 }
 
 const some = (value: object): boolean => Object.keys(value).length > 0;
@@ -21,6 +23,7 @@ const LOSSES = {
   comments: ['Comments', ({ document }) => some(document.comments)],
   resolved: ['Which comments are resolved', ({ document }) => Object.values(document.comments).some(({ resolved }) => resolved)],
   headers: ['Headers and footers', ({ document }) => some(document.headers)],
+  hidden: ['Hidden text', ({ isHidden }) => isHidden],
   sections: ['The page layout of sections but the last', ({ sections }) => sections.length > 0],
   revisions: ['Tracked changes', ({ props }) => ['inserted', 'deleted', 'movedFrom', 'movedTo', 'formatChange'].some((name) => props.has(name))],
   formatChanges: ['Tracked changes of formatting', ({ props }) => props.has('formatChange')],
@@ -50,6 +53,7 @@ export function tellLosses(document: WordDocument, onWarning: ((warning: Warning
 
 function survey(document: WordDocument): Found {
   const embeds = new Set<string>(), props = new Set<string>(), tables = new Set<string>(), languages = new Set<string>(), sections: SectionProps[] = [];
+  let isHidden = false;
   const say = (own: object | undefined, names = props): void => { for (const name in own) names.add(name); };
   const visit = (outer: RichText): void => {
     for (const { blocks } of textsIn(outer)) {
@@ -62,8 +66,9 @@ function survey(document: WordDocument): Found {
         if (block.props.section) sections.push(block.props.section as SectionProps);
         say(block.props);
         say(block.mark);
-        for (const { embed, props } of block.content) {
+        for (const { text, embed, props } of block.content) {
           say(props);
+          isHidden ||= !!text && hides(document, props, block.props.style);
           for (const tag of languagesOf(props)) languages.add(tag);
           if (!embed) continue;
           embeds.add(embed.type);
@@ -74,7 +79,17 @@ function survey(document: WordDocument): Found {
     }
   };
   for (const text of [document.body, ...Object.values(document.headers), ...Object.values(document.comments).map(({ content }) => content)]) visit(text);
-  return { document, embeds, props, tables, languages, sections };
+  return { document, embeds, props, tables, languages, sections, isHidden };
 }
+
+// Said by the text itself, or else by its style, or that of its paragraph.
+function hides({ styles }: WordDocument, { hidden, style }: CharacterProps, paragraph: string | undefined): boolean {
+  const says = (id: string | undefined, depth = 0): boolean | undefined => {
+    const own = id === undefined || depth > DEEPEST ? undefined : entryOf(styles, id);
+    return own && (own.character?.hidden ?? says(own.basedOn, depth + 1));
+  };
+  return hidden ?? says(style) ?? says(paragraph) ?? false;
+}
+const DEEPEST = 20;                        // styles that are based on each other
 
 const languagesOf = ({ language, languageEastAsian, languageComplex }: CharacterProps): readonly string[] => [language, languageEastAsian, languageComplex].filter((tag) => tag !== undefined);

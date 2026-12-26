@@ -52,6 +52,17 @@ A comparison with LibreOffice's pages finds these again and again. They are mean
 - **Orientation** holds even with `usePrinterDefaults`
 - **Printed grid lines** end at cells with a fill, as on the screen: [Microsoft says](https://support.microsoft.com/en-us/Excel/show-or-hide-gridlines-on-a-worksheet) that
   one has to take the fill away to see or print them. LibreOffice prints them over it
+- **Pages without anything** between the first cell and the last are printed by Excel, blank, as
+  [Microsoft says](https://learn.microsoft.com/en-us/troubleshoot/microsoft-365-apps/excel/blank-pages-unexpectedly-printed), and so they are here. LibreOffice
+  leaves them out, and so do we for OpenDocument files; the comparison leaves them out too (`SheetEnvironment.emptyPages`)
+- **Numbers in the format `@`** are on the left, booleans in the middle, and an underline of accounting is as wide as the cell
+- **Digits.** The widths of columns that Excel saved are whole pixels only for a digit of so many: that is taken for the default font's where another
+  font stands in for it
+- **Rows higher than 409.5 pt** do not exist in Excel, whatever the file says; in LibreOffice they do
+- **Vertically centered text** that is higher than its cell loses its last lines; in LibreOffice the first and the last
+- **Notes** are printed only if the page setup says so. LibreOffice prints those that are open
+- **Dialog sheets and macro sheets** are printed; LibreOffice shows macro sheets with results instead of formulas
+- **A formula of more than 8,192 characters** and functions that LibreOffice does not know show what the file has saved
 - **A sheet that is a chart** fills its page up to the margins, which is how large Excel says it is in old files. LibreOffice's is smaller
 - **Text beside the edge of a cell** has 2 pixels of room on the left and 3 on the right
 - **Manual page breaks** do not count when a sheet is fitted to pages
@@ -61,9 +72,15 @@ A comparison with LibreOffice's pages finds these again and again. They are mean
 OpenDocument files are shown by the rules of OpenDocument (`Workbook.dialect`), and not by Excel's: widths of columns are the lengths in the
 file, a line break shows without wrapping, `TRUE` is 1 in conditions, the thinnest line has no gaps, the lines around merged cells are those of
 the first of them, a sheet can say that it is not to be printed (if all do, all are), and empty cells that look alike for 84 rows or more are how
-the rest of a column is, and are not printed for their own sake (`empty-cells.ts`). Where a sheet is fitted to pages, the areas of its header and
+the rest of a column is, and are not printed for their own sake (`empty-cells.ts`); cells that are not there have the look of their column. Where a sheet is fitted to pages, the areas of its header and
 footer shrink with it.
 
+- [x] What else is LibreOffice's way in these files: a number that does not fit is always `###`; one in the format General has all the digits that there
+  is room for, and at most the decimals that the usual style of the file says; links are navy and underlined; open notes are printed where they are;
+  controls that are not to be printed are not; text boxes that name no common style have no room around their text; a cell that is a link and
+  nothing else is one line high
+- [~] LibreOffice shows headers and footers only if the page style has properties for them. We show their text anyway
+- [~] Dates that go by the language of the system (`number:automatic-order`) are in the order that the file has them in
 - [x] Heights of rows in OpenDocument (`cell-rules.ts`): the file's hold for rows set by hand only. All others are measured as LibreOffice does:
   a line of 1.18 of the letters' size, at least 12.8 pt for a row without text; the letters of cells that are not there count; a height
   that takes as many pixels as before stays. In 57 of 71 files compared the rows agree to 0.15 % over a page
@@ -155,7 +172,11 @@ footer shrink with it.
   paints those around the window one by one, for the time that is left in a frame
 - [x] Lines are whole pixels thick and on whole pixels at any zoom and resolution, from tile to tile without gaps: looked at from 25 % to
   400 %, with 1.33, 1.5 and 2 pixels to a point, frozen, from right to left, with hidden rows and outlines
+- [x] A tile is the same item for as long as it looks the same (`isLasting`), and so are the headings in groups (`heading-tiles.ts`): a canvas keeps
+  a picture of each. At 50 % a tile has four times the cells, at 200 % a quarter
 - [x] Headings with their states, outline symbols and buttons of the levels, all as scenes of their own
+- [x] Sheets longer than an element of a browser can be (`ScrollTrack`): a million rows at 200 % are 42 million pixels, and Firefox has 17.9, Chromium 33.6.
+  The bar reaches the last row, and small steps are as large as ever
 - [x] What is at a point: cell, link, note, filter button, list, checkbox, fill handle, edge of the selection, drawing, heading, the line
   between two, corner, outline, level, divider
 - [x] The parts of a range in each pane, with the edges that can be seen
@@ -177,10 +198,11 @@ footer shrink with it.
 - [x] Macro sheets that are not hidden, with their formulas, as worksheets are
 - [x] Dialog sheets are printed as they are drawn, without cells
 - [x] Without a print area (`contents.ts`): up to the last cell that shows something, also what text, merged cells and drawings reach. Pages
-  without anything are left out, without painting them: one cell at the end of the sheet costs nothing
-- [~] Every row of a sheet is measured before its first page is there, to know how many pages there are. That is quick unless tens of
-  thousands of wrapped cells come without the heights of their rows: 67,000 with long web addresses took 18 s, before words were divided in
-  half the time. What is left of a word is still measured anew for each line. A million rows of plain numbers take 82 s
+  without anything are found without painting them
+- [x] The first page is there without the other rows being measured (`later.ts`, `plan.ts`): of 50,000 rows after 0.3 to 0.6 s on the busy server, wrapped, fitted to
+  a width or plain, where it took 2.4 s before, and each further page in 6 to 70 ms. Pages made one by one were the same as those with all rows
+  measured before in 130 workbooks each of xlsx, xls and ods
+- [~] Only a header with the number of pages needs all of them: `pageCount: '?'` shows a mark there until it is known, and 0.3 s are not 1.5 s
 
 ## Speed
 

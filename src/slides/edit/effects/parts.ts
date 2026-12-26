@@ -51,5 +51,6 @@ function backward(node: TimeNode, whole: number): TimeNode {
   };
 }
 
-// What comes in is seen from the start, what goes out is gone at the end.
-export const leaving = (duration: number, parts: readonly TimeNode[]): TimeNode[] => [...parts.filter((part) => part !== appearing).map((part) => backward(part, duration)).reverse(), goneAfter(duration)];
+// What comes in is seen from the start, what goes out is gone at the end. The parts stay in their order: of two at the same
+// time the later one counts, backwards too.
+export const leaving = (duration: number, parts: readonly TimeNode[]): TimeNode[] => [...parts.filter((part) => part !== appearing).map((part) => backward(part, duration)), goneAfter(duration)];

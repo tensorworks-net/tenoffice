@@ -13,7 +13,7 @@ import { newGuid } from '../ids.ts';
 import { addMedia } from '../media.ts';
 import { ownFrame, slotOf, type DrawingOptions, type DrawingSelection } from '../places.ts';
 import { writeDefinition } from './definition.ts';
-import { LAYOUTS } from './layouts.ts';
+import { LAYOUTS } from './layouts/index.ts';
 import { COLORS, STYLES, writeColors, writeStyle, type LookChoice } from './looks.ts';
 import { diagramIn, pointPath, type DiagramSelection } from './points.ts';
 

@@ -60,16 +60,17 @@ export async function fromClipboard(data: Clipboard, mode?: PasteMode): Promise<
   const isWords = html !== undefined && programOf(html) === 'word';
   if (rtf && (!html || isWords)) return (await import('../../rtf/read.ts')).readFragment(bytesOf(rtf));
   if (!html) return text;
-  const read = (await import('../../html/read.ts')).read(html);
+  const [{ CONDITIONS, readPage }, { openPage }, { withoutGround }] = await Promise.all([import('../../html/read.ts'), import('../../../core/html/page.ts'), import('../../../core/html/ground.ts')]);
+  const page = openPage(html, CONDITIONS), read = readPage({ ...page, root: withoutGround(page.root, { isOffice: programOf(html) !== undefined, keepsCode: true }) });
   return asFragment(isWords ? read : { ...read, body: spaced(read.body, read.styles['Normal']?.paragraph) }, isEnded(html));
 }
 
-// Cells stay as close as they are elsewhere, though paragraphs here may have room between them: Word does so as well.
+// What stands close on a page stays so, though paragraphs here may have room between them: Word does so as well.
 const spaced = (text: RichText, normal: ParagraphProps | undefined, isCell = false): RichText => ({
   ...text,
   blocks: text.blocks.map((block) => {
     if (block.type === 'table') return { ...block, rows: (block as Table).rows.map((row) => ({ ...row, cells: row.cells.map((cell) => ({ ...cell, content: spaced(cell.content, normal, true) })) })) };
-    return isCell && isParagraph(block) && block.props.style === undefined ? { ...block, props: { ...CLOSE, ...normal, ...block.props } } : block;
+    return isParagraph(block) && block.props.style === undefined ? { ...block, props: { ...(isCell ? CLOSE : NEAR), ...(isCell && normal), ...block.props } } : block;
   }),
 });
-const CLOSE: ParagraphProps = { spaceBefore: 0, spaceAfter: 0, lineSpacing: { multiple: 1 } };
+const NEAR: ParagraphProps = { spaceBefore: 0, spaceAfter: 0 }, CLOSE: ParagraphProps = { ...NEAR, lineSpacing: { multiple: 1 } };

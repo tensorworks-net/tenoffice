@@ -37,7 +37,7 @@ export function writeSparklines(groups: readonly SparklineGroup[] = [], sheet: s
     const { type, lines, weight = 0.75, colors = {}, show = [], empty = 'zero', rtl, min, max } = group, shown = COLORS.flatMap((part) => (colors[part] ? [[part, colors[part]] as const] : []));
     const limit = (end: 'min' | 'max', value: SparklineGroup['min']): Record<string, string | number> => ({ [`calcext:${end}-axis-type`]: typeof value === 'number' ? 'custom' : value ?? 'individual', ...(typeof value === 'number' && { [`calcext:manual-${end}`]: value }) });
     return xml('calcext:sparkline-group', {
-      'calcext:id': id(i), 'calcext:type': TYPES.write(type), 'calcext:line-width': toLength(weight), 'calcext:display-empty-cells-as': empty, ...Object.fromEntries(show.map((what) => [`calcext:${SHOWN[what]}`, true])),
+      'calcext:id': id(i), 'calcext:type': TYPES.write(type), 'calcext:line-width': toLength(weight), 'calcext:display-empty-cells-as': empty, ...Object.fromEntries(show.map((what) => [`calcext:${SHOWN[what]}`, 'true'])),
       ...limit('min', min), ...limit('max', max), 'calcext:right-to-left': rtl ? 'true' : undefined, ...Object.fromEntries(shown.map(([part, own]) => [`calcext:color-${part}`, `#${rgb(own).toLowerCase()}`])),
     }, shown.map(([part, own]) => writeComplexColor(own, `calcext:sparkline-${part}-complex-color`)),
     xml('calcext:sparklines', null, lines.map(({ source, cell }) => xml('calcext:sparkline', { 'calcext:cell-address': toAddresses(cell, sheet), 'calcext:data-range': toAddresses(source, sheet) }))));

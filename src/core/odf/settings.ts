@@ -29,7 +29,7 @@ export function readView(file: OdfFile): ReadonlyMap<string, SettingValue> {
 export const viewEntry = (file: OdfFile): XmlElement | undefined => child([...elements(itemsOf(file, VIEW), 'config:config-item-map-indexed')][0], 'config:config-item-map-entry');
 
 // Printers are those of whoever saved it. The last ones are read from the document, and written by what it says then.
-const FORGOTTEN = /^(Printer(Setup|Name)|Rsid(Root)?|TabsRelativeToIndent$|GutterAtTop$|ParagraphSummation$)/;
+const FORGOTTEN = /^(Printer(Setup|Name)|Rsid(Root)?|TabsRelativeToIndent$|GutterAtTop$|ParagraphSummation$|AutoCalculate$)/;
 // The key that protects tracked changes, and where the letters of a series have their addresses: often none
 const OFTEN_EMPTY = /^(RedlineProtectionKey|CurrentDatabase)/;
 const isWorthKeeping = (item: XmlElement): boolean => {

@@ -16,6 +16,8 @@ test('OOXML packages, by the type of their main part', () => {
   expect(kind(types('openxmlformats-officedocument.presentationml.slideshow.main'))).toBe('ppsx');
   expect(sniff(types('ms-excel.sheet.macroEnabled.main'), 'x.docx')).toEqual({ format: 'xlsm', app: 'sheets' });
   expect(kind(zip({ '[Content_Types].xml': '<Types><Default Extension="bin" ContentType="application/vnd.ms-excel.sheet.binary.macroEnabled.main"/></Types>' }))).toBe('xlsb');
+  expect(kind(zip({ '[Content_Types].xml': '<Types><Default Extension="bin" ContentType="application/vnd.ms-excel.sheet.binary.macroEnabled.main"/>'
+    + '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/></Types>' }))).toBe('xlsx');
   expect(kind(zip({ 'xl/workbook.xml': '<x/>' }))).toBe('xlsx');
   expect(kind(zip({ 'readme.txt': 'x' }))).toBe('archive');
   const damaged = zip({ '[Content_Types].xml': '<Types>'.repeat(20), 'ppt/presentation.xml': '<x/>' });

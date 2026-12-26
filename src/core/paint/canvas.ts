@@ -9,7 +9,7 @@ import { blendsInside, fadesAsOne } from './fading.ts';
 import { crisp } from './canvas/crisp.ts';
 import { applyEffects } from './canvas/effects.ts';
 import { filteredImage } from './canvas/filters.ts';
-import { drawLasting } from './canvas/lasting.ts';
+import { drawLasting, newPainting } from './canvas/lasting.ts';
 import { composite, createLayer, layerOf } from './canvas/layer.ts';
 import { type Context, inParts, matrixOf, type Painter, type PaintOptions, placed, scaleOf, strokeWith, trace } from './canvas/painter.ts';
 import { cutThemselves, drawSprite, isOnePicture } from './canvas/sprites.ts';
@@ -41,7 +41,7 @@ function painterOf(context: Context, options: PaintOptions): Painter {
     visible: options.visible ? intersection(options.visible, visible) : visible,
     createCanvas: options.createCanvas ?? ((width, height) => new OffscreenCanvas(width, height)),
     base: matrixOf(context),
-    spent: { time: 0 },
+    lasting: newPainting(context),
   };
 }
 

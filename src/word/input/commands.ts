@@ -182,7 +182,7 @@ export function wordCommands({ editor, layout, pointAt, recording }: WordInputOp
 
   async function pasted(clipboard: Clipboard, files: readonly File[]): Promise<Command<WordDocument, WordSelection> | undefined> {
     const picture = files.find(({ type }) => type.startsWith('image/'));
-    if (picture && !clipboard['text/html'] && !clipboard['text/rtf']) {
+    if (picture && !clipboard['text/rtf'] && await isPicture(clipboard['text/html'])) {
       const [{ insertPicture }, { pictureFrom }] = await Promise.all([import('../edit/objects/index.ts'), import('../../core/drawing/edit/media.ts')]);
       const media = pictureFrom(new Uint8Array(await picture.arrayBuffer()), picture.type, picture.name);
       return (document, selection) => insertPicture(document, textAt(selection), media);
@@ -200,3 +200,6 @@ export function wordCommands({ editor, layout, pointAt, recording }: WordInputOp
     };
   }
 }
+
+// Beside a picture that is copied in a browser there is a page that only shows it.
+const isPicture = async (html: string | undefined): Promise<boolean> => !html || (await import('../../core/html/pictures.ts')).isOnlyPicture(html);

@@ -348,12 +348,18 @@ test('a thing that moves is painted once, and from then on drawn where it is', (
 
 test('a group that will be there again is drawn once on a canvas of its own, and copied wherever it is moved', () => {
   const tile: Item = { type: 'group', items: [box(0, 0, 10, 10), box(5, 0, 10, 10, solid(GREEN))], clip: rectPath({ x: 0, y: 0, width: 12, height: 8 }), isLasting: true };
-  const at = (x: number) => moved(tile, x), still = { moving: false };
-  expect(frames([at(0)], still).made).toBe(0); // one that passes by gets none
-  expect(frames([at(2)], still).made).toBe(1);
-  const { made, at: pixel } = frames([at(20.1)], still);
+  const still = { moving: false }, at = (x: number) => moved(tile, x);
+  expect(frames([at(0)], still).made).toBe(0); // the first painting is there sooner without
+  const { made, at: pixel } = frames([at(0), at(2), at(20.1)], still);
   expect(made).toBe(0);
   expect([pixel(21, 2), pixel(30, 2), pixel(33, 2)[3], pixel(21, 9)[3]]).toEqual([[255, 0, 0, 255], [0, 128, 0, 255], 0, 0]);
+});
+
+test('a new one gets its picture at once if the paintings before had something in common, and none while they have not', () => {
+  const tiles = Array.from({ length: 6 }, (): Item => ({ type: 'group', items: [box(0, 0, 10, 10), box(5, 0, 10, 10, solid(GREEN))], isLasting: true })), still = { moving: false };
+  const madeIn = (...scenes: readonly (readonly number[])[]): number => frames(scenes.map((of) => of.map((i) => ({ type: 'group', transform: translation(i, 0), items: [tiles[i]!] }))), still).made;
+  expect(madeIn([0], [1], [2])).toBe(0);
+  expect(madeIn([3], [3], [3, 4, 5])).toBe(2);
 });
 
 test('one with hardly anything on it, or larger than the canvas, is always drawn anew', () => {

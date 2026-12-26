@@ -56,7 +56,7 @@ export const chartsOf = ({ characters, paragraphs, text }: Texts) => (drawings: 
     legend: objectOf<Legend>({}, { ...labelled, position: WORD, align: WORD, layout: LAYOUT, entries: byNumber(objectOf<LegendEntry>({}, { ...letters, extra: EXTRA })) }),
     dataTable: objectOf<DataTable>({}, labelled), view: objectOf<View3D>({}, { rotationX: NUMBER, rotationY: NUMBER, perspective: NUMBER, height: NUMBER, depth: NUMBER }), colorMap: COLOR_MAP,
     workbook: objectOf<ChartWorkbook>({}, { media: TEXT, url: TEXT, dropped: NAMES }), shapes: listOf(objectOf<ChartShape>({ from: pair, drawing: drawings }, { to: pair, size: pair })), theme: PART_THEMED,
-    parts: recordOf(TEXT), pivot: objectOf<Exclude<Chart['pivot'], undefined>>({ name: TEXT, format: NUMBER }, { extra: XML }), extra: EXTRA,
+    parts: recordOf(TEXT), pivot: objectOf<Exclude<Chart['pivot'], undefined>>({ name: TEXT, format: NUMBER }, { extra: XML }), rules: only('libreOffice'), extra: EXTRA,
     styleSheet: objectOf<StyleSheet>({
       looks: recordOf(objectOf<ChartLook & TextLook & Pick<ShapeLook, 'style'>>({}, { ...STYLED, ...letters, extra: EXTRA })), colors: listOf(COLOR),
       variations: listOf(listOf(listOf(either(NUMBER, TEXT)))),

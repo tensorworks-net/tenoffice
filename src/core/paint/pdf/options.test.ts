@@ -139,6 +139,8 @@ test('what can be opened is in the tree, also a link in a header, and a note say
   const { text } = told([page([tagged('Artifact', link), tagged('P', said('A'))], { notes: [{ x: 5, y: 5, text: '' }] })]);
   expect([count(text, /\/S \/Link/g), count(text, /\/Subtype \/Link[^\n]*\/StructParent \d/g), count(text, /\/Contents <FEFF2026>/g)]).toEqual([1, 1, 1]);
   expect(read([page([tagged('Artifact', link), tagged('P', said('A'))])])).not.toMatch(/\/S \/Link/);
+  const picture: Item = { type: 'group', items: box, link: { anchor: 'top', bounds: { x: 0, y: 0, width: 9, height: 9 } } };
+  expect(told([page([picture])]).text).toMatch(/\/Subtype \/Link[^\n]*\/Contents \(top\)/);
 });
 
 test('no level of headings is left out, and rows of tables are of one length', () => {

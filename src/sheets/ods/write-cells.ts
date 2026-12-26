@@ -69,7 +69,7 @@ export class CellWriter {
   }
 
   cell(cell: Cell, row: number, column: number): { readonly attributes: string; readonly content: string } {
-    const { value, formula, array } = cell, link = this.#target.links.size ? this.#target.links.get(cellName(row, column)) : undefined, table = this.#dataTable(cell, row, column);
+    const { formula, array } = cell, value = cell.picture && formula === undefined ? undefined : cell.value, link = this.#target.links.size ? this.#target.links.get(cellName(row, column)) : undefined, table = this.#dataTable(cell, row, column);
     let attributes = '', content = '';
     if (formula !== undefined || table) attributes += ` table:formula="${escapeAttribute(table ?? toOpenFormula(formula!, { ...this.#place, row, column }))}"`;
     const range = array === undefined ? undefined : parseRange(array);

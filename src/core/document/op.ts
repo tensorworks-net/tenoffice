@@ -93,6 +93,16 @@ function perform(value: unknown, op: Op): unknown {
   return op.remove || op.insert.length ? spliced(list, op.at, op.remove, op.insert) : value; // which may be no list yet
 }
 
+// The same without moves of text, for who has to know which letters come and which go.
+export function inLetters(document: unknown, ops: readonly Op[]): readonly Op[] {
+  if (!ops.some((op) => 'move' in op)) return ops;
+  return ops.map((op) => {
+    const text = 'move' in op ? get(document, op.path) : undefined;
+    document = apply(document, op);
+    return 'move' in op && isRichText(text) ? { path: op.path, delta: moving(text, op.move, op.count, op.to) } : op;
+  });
+}
+
 // One after the other. Those in a row that are about the same part, such as a table, go into it together, so that what is
 // around it is made anew only once. `before` is shown what each operation finds at its path.
 export const applyAll = <T>(document: T, ops: readonly Op[], before?: (value: unknown, op: Op) => void): T => performAll(document, ops, 0, before) as T;

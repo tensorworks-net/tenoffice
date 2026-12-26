@@ -316,8 +316,9 @@ function writePicture(picture: Picture, target: OdfTarget, place: Place): XmlEle
   if (media) {
     const medium = media.media === undefined ? undefined : target.out.media.link(media.media, undefined, 'Media'), href = medium?.attributes['xlink:href'] ?? media.url;
     if (href) {
+      const { loop = false, muted = false, volume = 1 } = target.playedAs?.(id) ?? {}, decibels = Math.round(20 * Math.log10(Math.min(1, Math.max(0.001, volume))));
       content.unshift(xml('draw:plugin', { 'xlink:href': href, 'xlink:type': 'simple', 'xlink:show': 'embed', 'xlink:actuate': 'onLoad', 'draw:mime-type': 'application/vnd.sun.star.media' },
-        Object.entries({ Loop: 'false', Mute: 'false', VolumeDB: '0', Zoom: 'fit' }).map(([param, value]) => xml('draw:param', { 'draw:name': param, 'draw:value': value }))));
+        Object.entries({ Loop: String(loop), Mute: String(muted), VolumeDB: String(decibels), Zoom: 'fit' }).map(([param, value]) => xml('draw:param', { 'draw:name': param, 'draw:value': value }))));
     }
   }
   const border = target.inText && look.line ? fromLine(look.line) : undefined, { line, ...others } = look;

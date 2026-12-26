@@ -17,7 +17,7 @@ export interface WriteMarkdownOptions extends WriteOptions {
 }
 
 export async function write(document: WordDocument, { picture, frontMatter = false, onWarning }: WriteMarkdownOptions = {}): Promise<Uint8Array<ArrayBuffer>> {
-  tellLosses(document, onWarning, ['looks', 'shapes', 'objects', 'comments', 'headers', 'sections', 'formatChanges', 'controls', 'fields', 'unknown', 'parts']);
+  tellLosses(document, onWarning, ['looks', 'shapes', 'objects', 'hidden', 'comments', 'headers', 'sections', 'formatChanges', 'controls', 'fields', 'unknown', 'parts']);
   const nodes = await plainNodes(document, { linked: true, formulas: 'latex', ...(picture && { picture }), ...(onWarning && { onWarning }) });
   return new TextEncoder().encode((frontMatter ? writeFrontMatter(document.properties) : '') + toMarkdown(nodes));
 }

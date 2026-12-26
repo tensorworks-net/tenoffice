@@ -4,7 +4,7 @@
 // fitted only with a `fitting`, which slides/layout makes of the environment that slides are painted in.
 import { Draft, drawingAt, everyDrawing, letGo, settle as settleAround } from '../../core/drawing/edit/index.ts';
 import type { Drawing, Shape, TableFrame, TextBody } from '../../core/drawing/model.ts';
-import type { Edit, Path, TextOp } from '../../core/document/op.ts';
+import { inLetters, type Edit, type Path, type TextOp } from '../../core/document/op.ts';
 import { entryOf } from '../../core/entries.ts';
 import { equal } from '../../core/equal.ts';
 import type { RichText } from '../../core/text/text.ts';
@@ -18,7 +18,7 @@ import { onSlides, sheetAt } from './context.ts';
 export function settled<S>(document: Presentation, { ops, selection }: Edit<S>, fitting?: Fitting): Edit<S> {
   if (!ops.length) return { ops, selection };
   const draft = new Draft(document);
-  for (const op of ops) {
+  for (const op of inLetters(document, ops)) {
     const text = 'delta' in op ? draft.get<RichText>(op.path) : undefined;
     draft.add(op);
     if (text) followParagraphs(draft, op as TextOp, text);
@@ -94,23 +94,28 @@ export function fit(draft: Draft<Presentation>, path: Path, fitting: Fitting): b
   return true;
 }
 
-// The frame of a table is as high as its rows are with their texts in them, whose own heights are the least that they have. A table
-// that has been sized to more than that shares it out among its rows.
+// The frame of a table is as high as its rows are with their texts in them, whose own heights are the least that they have.
 function fitTable(draft: Draft<Presentation>, path: Path, before: Drawing | undefined, fitting: Fitting): boolean {
-  const table = drawingAt(draft.document, path), sheet = sheetAt(draft.document, path), wanted = table?.frame?.height;
-  if (table?.type !== 'table' || !sheet || wanted === undefined || !fitting.rows) return false;
-  if (before?.type === 'table' && before.table === table.table && before.frame?.height === wanted) return false;
-  const rows = fitting.rows(table, sheet), height = rows.at(-1)!;
-  if (Math.abs(wanted - height) < 0.05) return false;
-  if (before?.frame && before.frame.height !== wanted && wanted > height) {
-    for (const [i, row] of table.table.rows.entries()) {
-      const share = ((rows[i + 1]! - rows[i]!) * wanted) / height;
-      if (Math.abs(share - row.height) > 0.05) draft.set([...path, 'table', 'rows', i, 'height'], share);
-    }
-    return false;
+  const table = drawingAt(draft.document, path), sheet = sheetAt(draft.document, path);
+  if (table?.type !== 'table' || !table.frame || !sheet || !fitting.rows) return false;
+  if (before?.type === 'table') {
+    if (before.table === table.table && before.frame?.height === table.frame.height) return false;
+    const by = sizedBy(before, table), old = by && fitting.rows(before, sheet);
+    if (by && old) table.table.rows.forEach(({ height }, i) => { // which was sized as it was seen
+      const share = (old[i + 1]! - old[i]!) * by;
+      if (Math.abs(share - height) > 0.05) draft.set([...path, 'table', 'rows', i, 'height'], share);
+    });
   }
+  const height = fitting.rows(drawingAt(draft.document, path) as TableFrame, sheet).at(-1);
+  if (!height || Math.abs(table.frame.height - height) < 0.05) return false;
   draft.set([...path, 'frame', 'height'], height);
   return true;
+}
+
+// How much higher the whole table was made: its rows have become so along with the frame, all alike.
+function sizedBy({ frame, table: { rows } }: TableFrame, now: TableFrame): number | undefined {
+  const by = now.frame!.height / (frame?.height ?? 0);
+  return by !== 1 && rows.length === now.table.rows.length && rows.every(({ height }, i) => Math.abs(height * by - now.table.rows[i]!.height) < 0.01) ? by : undefined;
 }
 
 // All text on the slides fitted anew: after another theme, another size.

@@ -19,6 +19,7 @@ test('starts half the range below the data when that is within a sixth of its ma
   expect(limits({ min: 83, max: 100 })).toEqual([0, 120, 20]);
   expect(limits({ min: 90, max: 100 })).toEqual([84, 102, 2]);
   expect(limits({ min: 95, max: 100 })).toEqual([92, 101, 1]);
+  expect(limits({ min: 47.5, max: 48.9 }, {}, 7)).toEqual([46.5, 49.5, 0.5]); // the room above counts what is below, too
 });
 
 test('mirrors the rules for negative data and goes both ways for mixed data', () => {

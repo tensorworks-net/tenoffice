@@ -6,17 +6,20 @@ import { newNumber, pictureFrom } from '../../../core/drawing/edit/index.ts';
 import type { DrawingTable, DrawingTableCell } from '../../../core/drawing/model.ts';
 import { entryOf } from '../../../core/entries.ts';
 import { openPage, type Resource } from '../../../core/html/page.ts';
+import { isSlideSign, isWordSign } from '../../../core/html/signs.ts';
 import { Styles, type Styled } from '../../../core/html/style.ts';
 import { cssColor, cssFonts, cssLength } from '../../../core/html/values.ts';
 import { maxOf } from '../../../core/lists.ts';
 import { elements, isElement, textContent, type XmlElement } from '../../../core/package/xml.ts';
-import type { Bullet, CharacterProps, FontNames, Hyperlink, ParagraphProps } from '../../../core/text/properties.ts';
+import type { CharacterProps, FontNames, Hyperlink, ParagraphProps } from '../../../core/text/properties.ts';
 import { isParagraph, paragraph, type Inline, type Paragraph, type RichText } from '../../../core/text/text.ts';
+import { ListReader, officeItem, slideItem, type Item } from './lists.ts';
 
 export type HtmlPiece =
   | { readonly text: RichText }
   | { readonly table: DrawingTable }
-  | { readonly picture: Media; readonly width?: number; readonly height?: number; readonly description?: string };
+  | { readonly picture: Media; readonly width?: number; readonly height?: number; readonly description?: string }
+  | { readonly linked: string; readonly width: number; readonly height: number; readonly description?: string }; // a picture that is elsewhere
 
 export interface HtmlOptions {
   readonly looks?: boolean;                // also fonts, sizes, colors and alignment. Without: what is bold or a link, and lists
@@ -31,9 +34,8 @@ const DEFAULTS = 'b,strong,th,h1,h2,h3,h4,h5,h6{font-weight:bold}i,em,cite,var,d
   + 'ol{list-style-type:decimal}ul,menu,dir{list-style-type:disc}';
 const BLOCKS = new Set('address article aside blockquote body center dd details dialog dir div dl dt fieldset figcaption figure footer form h1 h2 h3 h4 h5 h6 header hr html li main menu nav ol p pre section summary ul table tbody thead tfoot tr td th caption'.split(' '));
 const UNSEEN = new Set('head script style title template noscript object iframe select input button textarea svg math audio video canvas'.split(' '));
-const NUMBERS: Readonly<Record<string, string>> = { decimal: 'arabicPeriod', 'lower-alpha': 'alphaLcPeriod', 'lower-latin': 'alphaLcPeriod', 'upper-alpha': 'alphaUcPeriod', 'upper-latin': 'alphaUcPeriod', 'lower-roman': 'romanLcPeriod', 'upper-roman': 'romanUcPeriod' };
-const SIGNS: Readonly<Record<string, string>> = { disc: '•', circle: '○', square: '▪' };
 export const HANG = 22.5;
+const USUAL_SIZE = 18;                     // of text in tables on slides
 
 export function piecesOfHtml(source: string | Uint8Array, options?: HtmlOptions): HtmlPiece[] {
   const { root, piecesOf } = openPieces(source, options);
@@ -58,34 +60,48 @@ const inOneLine = ({ blocks }: RichText): Inline[] => blocks.filter(isParagraph)
 interface Around {
   readonly link?: Hyperlink;
   readonly depth: number;                  // of lists
-  readonly item?: { readonly level: number; readonly bullet: Bullet }; // until its first paragraph has it
+  readonly item?: Item | undefined;
+}
+
+const OUTSIDE: Around = { depth: 0 };
+interface ReaderOptions extends HtmlOptions {
+  readonly isWordless?: boolean;           // there is no text but what stands for pictures
 }
 
 class Reader {
   readonly #styles: Styles;
-  readonly #options: HtmlOptions;
+  readonly #options: ReaderOptions;
   readonly #pieces: HtmlPiece[] = [];
   #paragraphs: Paragraph[] = [];
   #line: Inline[] = [];
   #space: CharacterProps | undefined;      // white space seen, with its looks, that is written if something comes after it
   #props: ParagraphProps = {};
+  #sign: Inline | undefined;               // text before the first letter
+  #item: Item | undefined;                 // that the paragraph is the first of
+  readonly #used = new WeakSet<Item>();    // those that have had it
+  readonly #lists = new ListReader();
+  #office: (Item | undefined)[] = [];      // the last item of each level
 
-  constructor(styles: Styles, options: HtmlOptions) {
+  constructor(styles: Styles, options: ReaderOptions) {
     this.#styles = styles;
     this.#options = options;
   }
 
   read(root: XmlElement, parent?: Styled): HtmlPiece[] {
-    this.#element(root, parent, { depth: 0 });
+    this.#element(root, parent, OUTSIDE);
     this.#endText();
     return this.#pieces;
   }
 
   #endParagraph(): void {
     const last = this.#line.at(-1);
-    if (last?.text?.endsWith('\v')) this.#line[this.#line.length - 1] = { ...last, text: last.text.slice(0, -1) }; // a break at the end only ends the line
+    if (/[\v\xa0]$/.test(last?.text ?? '') && !last!.props.underline) this.#line[this.#line.length - 1] = { ...last!, text: last!.text!.replace(/(?<!\xa0)\xa0+$|\v$/, '') }; // a break at the end only ends the line, and a blank there nobody sees
     const content = this.#line.filter(({ text }) => text);
-    if (this.#line.length) this.#paragraphs.push(paragraph(content, this.#props));
+    if (this.#line.length) {
+      this.#paragraphs.push(paragraph(content, this.#props));
+      if (this.#item) { this.#used.add(this.#item); this.#props = this.#inItem(this.#props); }
+      this.#item = undefined;
+    }
     this.#line = [];
     this.#space = undefined;
   }
@@ -94,12 +110,14 @@ class Reader {
     this.#endParagraph();
     while (this.#paragraphs.at(-1)?.content.length === 0) this.#paragraphs.pop();
     while (this.#paragraphs[0]?.content.length === 0) this.#paragraphs.shift();
-    if (this.#paragraphs.length) this.#pieces.push({ text: { blocks: this.#paragraphs } });
+    if (this.#paragraphs.length) this.#pieces.push({ text: { blocks: this.#lists.counted(this.#paragraphs) } });
     this.#paragraphs = [];
   }
 
   #write(text: string, props: CharacterProps): void {
     if (!text) return;
+    if (this.#sign && !this.#line.length) this.#line.push(this.#sign);
+    this.#sign = undefined;
     const last = this.#line.at(-1);
     if (last && sameProps(last.props, props)) this.#line[this.#line.length - 1] = { ...last, text: last.text! + text };
     else this.#line.push({ text, props });
@@ -110,17 +128,19 @@ class Reader {
     if (/^(?:pre|break-spaces)/.test(styled.style['white-space'] ?? '')) return this.#write(text.replace(/\r\n?|\n/g, '\v'), props);
     const words = text.replace(/[ \t\r\n]+/g, ' ');
     if (words.startsWith(' ') && this.#line.length) this.#space ??= props;
-    if (!words.trim()) return;
-    if (this.#space && !this.#line.at(-1)?.text?.endsWith('\v')) this.#write(' ', this.#space);
-    this.#write(words.trim(), props);
+    if (!words || words === ' ') return;
+    if (this.#space && !/[\t\v]$/.test(this.#line.at(-1)?.text ?? '')) this.#write(' ', this.#space);
+    this.#write(words.replace(/^ | $/g, ''), props);
     this.#space = words.endsWith(' ') ? props : undefined;
   }
 
   #element(element: XmlElement, parent: Styled | undefined, around: Around): void {
     const { name } = element;
+    if (name === 'input' && element.attributes.type?.toLowerCase() === 'checkbox') { this.#write(element.attributes.checked === undefined ? '☐' : '☒', {}); this.#space = {}; return; }
     if (UNSEEN.has(name)) return;
     const styled = this.#styles.of(element, parent), { own, style } = styled;
-    if (own.display === 'none' || /ignore/i.test(own['mso-list'] ?? '') || style.visibility === 'hidden') return;
+    if (own.display === 'none' || isWordSign(own) || isSlideSign(own) || style.visibility === 'hidden') return;
+    if (name === 'br' && element.attributes.class === 'Apple-interchange-newline') return;
     if (name === 'br') { this.#space = undefined; this.#write('\v', this.#look(styled, around)); return; }
     if (name === 'img') return this.#picture(element, styled);
     if (name === 'table' && isTable(element)) return this.#table(element, styled);
@@ -129,30 +149,40 @@ class Reader {
     let next = around;
     if (name === 'a' && element.attributes.href && !/^\s*(?:#|javascript:|vbscript:|data:)/i.test(element.attributes.href)) next = { ...next, link: { url: element.attributes.href, ...(element.attributes.title && { tooltip: element.attributes.title }) } };
     if (isList) next = { ...next, depth: around.depth + 1 };
-    if (name === 'li') next = { ...next, item: { level: Math.min(8, Math.max(0, around.depth - 1)), bullet: bulletOf(styled) } };
-    const office = /\blevel(\d)/.exec(own['mso-list'] ?? '');
-    if (office) next = { ...next, item: { level: Number(office[1]) - 1, bullet: officeBullet(element) } };
+    if (name === 'li') next = { ...next, item: this.#lists.item(styled, around.depth) };
+    const office = name === 'li' ? null : /\blevel([1-9])/.exec(own['mso-list'] ?? '');
+    if (office) {
+      const level = Number(office[1]) - 1, item = officeItem(element, level, this.#office[level]);
+      this.#office = [...this.#office.slice(0, level), item];
+      next = { ...next, item };
+    }
     if (isBlock) {
       this.#endParagraph();
-      this.#props = this.#paragraphProps(styled, next);
+      if (!next.item) next = { ...next, item: slideItem(element, (cssLength(own['margin-left']) ?? 0) + (cssLength(own['text-indent']) ?? 0)) };
+      this.#begin(styled, next);
     }
-    let first = true;
     for (const node of element.children) {
       if (typeof node === 'string') this.#text(node, styled, next);
       else if (isElement(node)) {
         const count = this.#paragraphs.length;
         this.#element(node, styled, next);
-        if (isBlock && this.#paragraphs.length > count && !this.#line.length) {
-          // Behind something inside of it the block goes on, but its bullet stands only once.
-          if (first && next.item) { next = { ...next, item: undefined } as Around; first = false; }
-          this.#props = this.#paragraphProps(styled, next);
-        }
+        if (isBlock && this.#paragraphs.length > count && !this.#line.length) this.#begin(styled, next);
       }
     }
     if (!isBlock) return;
     if (!this.#line.length && name === 'p' && !element.children.length) this.#line.push({ text: '', props: {} });
     this.#endParagraph();
   }
+
+  // Of a paragraph, though nothing may come of it.
+  #begin(styled: Styled, around: Around): void {
+    const { item } = around, isUsed = item && this.#used.has(item), props = this.#paragraphProps(styled, around);
+    this.#props = isUsed ? this.#inItem(props) : props;
+    this.#item = isUsed ? undefined : item;
+    this.#sign = this.#item?.text ? { text: `${this.#item.text}\t`, props: this.#look(styled, around) } : undefined;
+  }
+  // Behind something in an item it goes on, but its sign stands only once.
+  #inItem(props: ParagraphProps): ParagraphProps { return { ...props, bullet: { type: 'none' }, indentFirst: 0 }; }
 
   #look(styled: Styled, { link }: Around): CharacterProps {
     const { style, own } = styled, props: Mutable<CharacterProps> = {}, weight = style['font-weight'] ?? '';
@@ -180,7 +210,9 @@ class Reader {
     const props: Mutable<ParagraphProps> = {}, rtl = style.direction === 'rtl', align = style['text-align']?.replace('-webkit-', '') ?? '';
     if (item) {
       if (item.level) props.level = item.level;
-      Object.assign(props, { bullet: item.bullet, indentStart: HANG * (item.level + 1), indentFirst: -HANG });
+      const hang = item.text ? Math.max(HANG, item.text.length * 11) : HANG;
+      Object.assign(props, { bullet: item.bullet ?? { type: 'none' }, indentStart: HANG * item.level + hang, indentFirst: -hang });
+      this.#lists.says(props, item);
     }
     // Said in any case, for text on slides may be centered by default.
     if (this.#options.looks || (this.#options.code && align)) props.align = isSide(align) ? align : (align === 'end') === rtl ? 'left' : 'right';
@@ -190,22 +222,26 @@ class Reader {
 
   #picture({ attributes: { src, alt, width, height } }: XmlElement, { own }: Styled): void {
     const found = src ? this.#options.resource?.(src) : undefined, wide = cssLength(own.width ?? width), high = cssLength(own.height ?? height);
-    if (!found) { if (alt) this.#write(alt, {}); return; }
+    if (!found && !(src && /^https?:/i.test(src) && wide && high && wide > 1 && high > 1)) { if (alt && this.#options.isWordless !== false) this.#write(alt, {}); return; }
     this.#endText();
+    if (!found) { this.#pieces.push({ linked: src!, width: wide!, height: high!, ...(alt && { description: alt }) }); return; }
     this.#pieces.push({ picture: pictureFrom(found.data, found.type), ...(wide && { width: wide }), ...(high && { height: high }), ...(alt && { description: alt }) });
   }
 
   // ---- tables ----
 
   #table(element: XmlElement, styled: Styled): void {
+    for (const caption of elements(element)) if (caption.name === 'caption') this.#element(caption, styled, OUTSIDE);
     this.#endText();
     const rows = [...rowsOf(element, styled, this.#styles)], cells: (DrawingTableCell | undefined)[][] = rows.map(() => []), widths: number[] = [];
+    let size: number | undefined;
     for (const [r, row] of rows.entries()) {
       let column = 0;
       for (const cell of elements(row.element)) {
         if (cell.name !== 'td' && cell.name !== 'th') continue;
         while (cells[r]![column]) column++;
         const own = this.#styles.of(cell, row), wide = Math.min(1000, Math.max(1, Number.parseInt(cell.attributes.colspan ?? '1', 10) || 1)), high = Math.max(1, Math.min(rows.length - r, Number.parseInt(cell.attributes.rowspan ?? '1', 10) || 1));
+        size ??= this.#sizeIn(own);
         const width = cssLength(own.own.width ?? cell.attributes.width);
         if (width && wide === 1) widths[column] = Math.max(widths[column] ?? 0, width);
         for (let i = 0; i < high; i++) for (let j = 0; j < wide; j++) {
@@ -218,14 +254,24 @@ class Reader {
     const count = maxOf(cells.map((row) => row.length), 0);
     if (!count) return;
     const known = widths.filter(Boolean), usual = known.length ? known.reduce((sum, width) => sum + width, 0) / known.length : 100, isHead = rows[0]!.element.children.some((cell) => isElement(cell) && cell.name === 'th');
+    const larger = this.#options.looks || !size ? 1 : Math.max(1, USUAL_SIZE / size); // room for text that has the size of the slide
     this.#pieces.push({ table: {
-      parts: { firstRow: isHead, bandedRows: true }, columns: Array.from({ length: count }, (_, i) => ({ id: newNumber(), width: widths[i] || usual })),
+      parts: { firstRow: isHead, bandedRows: true }, columns: Array.from({ length: count }, (_, i) => ({ id: newNumber(), width: (widths[i] || usual) * larger })),
       rows: cells.map((row, r) => ({ id: newNumber(), height: cssLength(rows[r]!.own.height ?? rows[r]!.element.attributes.height) ?? 20, cells: Array.from({ length: count }, (_, i) => row[i] ?? { text: EMPTY }) })),
     } });
   }
 
+  // Of the first letters.
+  #sizeIn(styled: Styled): number | undefined {
+    for (const node of styled.element.children) {
+      const size = typeof node === 'string' ? (/[^\s\xa0]/.test(node) ? styled.size : undefined) : isElement(node) && !UNSEEN.has(node.name) ? this.#sizeIn(this.#styles.of(node, styled)) : undefined;
+      if (size) return size;
+    }
+    return undefined;
+  }
+
   #cell(element: XmlElement, styled: Styled, row: Styled): DrawingTableCell {
-    const inner = new Reader(this.#styles, { ...this.#options, resource: () => undefined }).read(element, row);
+    const inner = new Reader(this.#styles, { ...this.#options, resource: () => undefined, isWordless: !/[^\s\xa0]/.test(textContent(element)) }).read(element, row);
     const blocks = inner.flatMap((piece): readonly Paragraph[] => ('text' in piece ? piece.text.blocks.filter(isParagraph) : 'table' in piece ? piece.table.rows.map(({ cells }) => paragraph(cells.flatMap(({ text }, i): Inline[] => [...(i ? [{ text: ' ', props: {} }] : []), ...inOneLine(text)]))) : []));
     const text: RichText = blocks.length ? { blocks } : EMPTY;
     if (!this.#options.looks) return { text };
@@ -251,22 +297,4 @@ function* rowsOf(element: XmlElement, styled: Styled, styles: Styles): Generator
     if (inner.name === 'tr') yield styles.of(inner, styled);
     else if (/^t(?:head|body|foot)$/.test(inner.name)) yield* rowsOf(inner, styles.of(inner, styled), styles);
   }
-}
-
-function bulletOf({ style, element, parent }: Styled): Bullet {
-  const type = style['list-style-type'] ?? 'disc', scheme = entryOf(NUMBERS, type);
-  if (type === 'none') return { type: 'none' };
-  const start = Number.parseInt(parent?.element.attributes.start ?? '', 10), value = Number.parseInt(element.attributes.value ?? '', 10), from = Number.isNaN(value) ? start : value;
-  return scheme ? { type: 'number', scheme, ...(from > 1 && { start: from }) } : { type: 'character', text: entryOf(SIGNS, type) ?? '•', font: 'Arial' };
-}
-
-// The sign that Office writes in front of a paragraph says what kind of list it is.
-function officeBullet(element: XmlElement): Bullet {
-  let sign = '';
-  const look = (inner: XmlElement): void => { for (const part of elements(inner)) { if (/mso-list:\s*ignore/i.test(part.attributes.style ?? '')) sign ||= textContent(part).trim(); else look(part); } };
-  look(element);
-  const [, open, number, close] = /^(\(?)([0-9]+|[a-z]+|[A-Z]+)([.)])$/.exec(sign) ?? [];
-  if (!number) return { type: 'character', text: /^[\x21-\x7e]?$|[\uf000-\uf0ff]/.test(sign) ? '•' : sign[0]!, font: 'Arial' };
-  const kind = /\d/.test(number) ? 'arabic' : /^[ivxl]+$/.test(number) ? 'romanLc' : /^[IVXL]+$/.test(number) ? 'romanUc' : /[a-z]/.test(number) ? 'alphaLc' : 'alphaUc';
-  return { type: 'number', scheme: `${kind}${open ? 'ParenBoth' : close === ')' ? 'ParenR' : 'Period'}` };
 }

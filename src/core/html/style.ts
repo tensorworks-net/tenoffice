@@ -105,7 +105,7 @@ export class Styles {
     for (const { name, value } of declarations) {
       if (name.startsWith('--')) continue;
       const known = value.includes('var(') ? substitute(value, style) : value;
-      if (known !== undefined) for (const [part, said] of expand(name, known)) setEntry(own, part, said);
+      if (known !== undefined) for (const [part, said] of expand(name, known)) if (part !== 'text-align' || said !== 'general') setEntry(own, part, said); // which only Excel knows, and an attribute may say more
     }
 
     const around = parent?.size ?? 12;
@@ -269,7 +269,8 @@ function siblingsIn(parent: XmlElement): Siblings {
 // ---- attributes that say what CSS says now ----
 
 const say = (name: string) => (value: string): Declaration[] => (value.trim() ? [{ name, value: value.trim() }] : []);
-const size = (name: string) => (value: string): Declaration[] => (/^\s*\d+(?:\.\d+)?%?\s*$/.test(value) ? [{ name, value: value.includes('%') ? value.trim() : `${value.trim()}px` }] : []);
+// What stands behind the number is of no interest: '20.5px' and even '20pt' are 20 pixels.
+const size = (name: string) => (value: string): Declaration[] => { const [, number, unit] = /^\s*(\d+(?:\.\d+)?)(%?)/.exec(value) ?? []; return number === undefined ? [] : [{ name, value: `${number}${unit || 'px'}` }]; };
 const FONT_SIZES = ['7.5pt', '10pt', '12pt', '13.5pt', '18pt', '24pt', '36pt'];
 const LIST_TYPES: Readonly<Record<string, string>> = { 1: 'decimal', a: 'lower-alpha', A: 'upper-alpha', i: 'lower-roman', I: 'upper-roman' };
 

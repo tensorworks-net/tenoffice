@@ -1,10 +1,11 @@
 // Where a drawing stands in the text: wp:inline, as a letter does, or wp:anchor, at a place of its own with the text going
 // around it (§20.4.2). What the drawing is comes from core/drawing/ooxml.
 import { readGraphic, writeGraphic } from '../../core/drawing/ooxml/drawing.ts';
+import { digestOf } from '../../core/drawing/diagram-shapes.ts';
 import { requiredBy } from '../../core/drawing/ooxml/frame.ts';
 import { bool, defined, fraction, length, toFraction, toLength } from '../../core/drawing/ooxml/values.ts';
 import { reachingAround } from '../../core/drawing/ink.ts';
-import type { Drawing } from '../../core/drawing/model.ts';
+import type { Drawing, ImageFill } from '../../core/drawing/model.ts';
 import { entryOf } from '../../core/entries.ts';
 import { attribute, child, elements, isElement, textContent, xml, type XmlElement } from '../../core/package/xml.ts';
 import type { Anchor, AnchorPosition, InlineDrawing } from '../model.ts';
@@ -101,21 +102,23 @@ function readPolygon(element: XmlElement | undefined): Anchor['wrapPolygon'] {
   return points.length > 2 ? points : undefined;
 }
 
-// What is in mc:AlternateContent of a run, if it is a drawing. Ink has its picture in the fallback, and what comes from
-// a program that is newer than this library is kept beside the picture that stands in for it.
+// What is in mc:AlternateContent of a run, if it is a drawing. Ink and the newer charts have their picture in the fallback,
+// and what comes from a program that is newer than this library is kept beside the picture that stands in for it.
 export function readAlternative(chosen: XmlElement | undefined, fallback: XmlElement | undefined, unknown: XmlElement | undefined, context: ReadContext, read: (element: XmlElement) => InlineDrawing | undefined): InlineDrawing | undefined {
   const of = (choice: XmlElement | undefined): InlineDrawing | undefined => {
     const element = [...elements(choice)][0];
     return element && read(element);
   };
   const found = of(chosen);
-  if (found && found.drawing.type !== 'ink') return found;
-  const instead = of(fallback);
-  if (found?.drawing.type === 'ink') {
-    if (instead?.drawing.type !== 'picture') return found;
-    const { image, frame } = instead.drawing;
-    return { ...found, drawing: { ...found.drawing, image: { ...image, ...reachingAround(frame, found.drawing.frame) } } };
+  if (found) {
+    const { drawing } = found;
+    if (drawing.type !== 'ink' && drawing.type !== 'chart') return found;
+    const instead = of(fallback)?.drawing;
+    if (instead?.type !== 'picture') return found;
+    const { image, frame } = instead;
+    return { ...found, drawing: drawing.type === 'ink' ? { ...drawing, image: { ...image, ...reachingAround(frame, drawing.frame) } } : { ...drawing, standIn: { image, of: digestOf(drawing.chart) } } };
   }
+  const instead = of(fallback);
   return instead && unknown ? { ...instead, alternative: { xml: keepRaw(unknown, context), of: digest(instead, true) } } : instead;
 }
 
@@ -144,14 +147,18 @@ export function writeWordDrawing(embed: InlineDrawing, context: WriteContext): X
   return withAlternatives(xml('w:drawing', null, holder), drawing, context);
 }
 
-// Shapes and groups came with Word 2010, which reads them only as one of two versions. Ink has a picture for the others.
+// The picture of a drawing for the programs that do not know its kind, unless it is older than the drawing.
+const pictureOf = (drawing: Drawing): ImageFill | undefined => (drawing.type === 'ink' || drawing.type === 'object' ? drawing.image
+  : drawing.type === 'chart' && drawing.standIn?.of === digestOf(drawing.chart) ? drawing.standIn.image : undefined);
+
+// Shapes and groups came with Word 2010, which reads them only as one of two versions.
 function withAlternatives(written: XmlElement, drawing: Drawing, context: WriteContext): XmlElement {
   const content = child(written.children.find(isElement), 'a:graphic', 'a:graphicData')?.children.find(isElement);
   const prefix = content?.name.slice(0, content.name.indexOf(':'));
   const needs = content?.name === 'wpc:wpc' || prefix === 'wps' || prefix === 'wpg' ? prefix
     : prefix === 'w14' ? 'wpi' : requiredBy(xml('graphicFrame', null, child(written.children.find(isElement), 'a:graphic')));
   if (!needs) return written;
-  const image = drawing.type === 'ink' || drawing.type === 'object' ? drawing.image : undefined;
+  const image = pictureOf(drawing);
   const instead = image && writeWordDrawing({ type: 'drawing', drawing: { type: 'picture', id: drawing.id, name: drawing.name ?? '', ...(drawing.frame && { frame: drawing.frame }), image } }, context);
   return xml('mc:AlternateContent', null, xml('mc:Choice', { Requires: needs }, written), instead && xml('mc:Fallback', null, instead));
 }

@@ -42,6 +42,21 @@ export interface ChartWords {
   readonly along: (first: string, last: string, count: number) => string;
   readonly between: (series: string, lowest: string, highest: string) => string;
   readonly empty: string;
+  readonly parts: ChartPartWords;
+}
+
+// For the parts of a chart, under the pointer or reached with the arrow keys: core/chart/touch.
+export interface ChartPartWords extends Readonly<Record<'chart' | 'plotArea' | 'title' | 'legend' | 'legendEntry' | 'dataTable' | 'floor' | 'sideWall' | 'backWall' | 'axis' | 'shape'
+  | 'dropLines' | 'highLowLines' | 'upBars' | 'downBars' | 'seriesLines', string>> {
+  readonly axisOf: (direction: 'horizontal' | 'vertical' | 'depth', type: 'category' | 'value' | 'series', isSecond: boolean) => string;
+  readonly ofAxis: Readonly<Record<'axisTitle' | 'axisUnits' | 'majorGridlines' | 'minorGridlines', (axis: string) => string>>;
+  readonly point: (series: string, category: string) => string;
+  readonly range: (lowest: string, highest: string) => string;
+  readonly share: (value: string, percent: string) => string;
+  readonly xy: (x: string, y: string) => string;
+  readonly sized: (point: string, size: string) => string;
+  readonly labels: (series: string) => string;
+  readonly errorBars: (series: string) => string;
 }
 
 // For what changes around the caret, see announce.ts.
@@ -79,6 +94,7 @@ export interface GridWords {
 }
 
 const of = (what: string) => (author: string): string => (author ? `${what} by ${author}` : what);
+const capital = (text: string): string => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
 const joined = (parts: readonly string[]): string => (parts.length < 2 ? parts.join('') : `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}`);
 
 // From the one for the lowest values up.
@@ -130,6 +146,19 @@ export const ENGLISH: AccessWords = {
     along: (first, last, count) => (count > 1 ? `${first} to ${last}` : first),
     between: (series, lowest, highest) => (lowest === highest ? `${series}: ${lowest}` : `${series}: from ${lowest} to ${highest}`),
     empty: 'without data',
+    parts: {
+      chart: 'Chart area', plotArea: 'Plot area', title: 'Chart title', legend: 'Legend', legendEntry: 'Legend entry', dataTable: 'Data table', floor: 'Floor', sideWall: 'Side wall', backWall: 'Back wall', axis: 'Axis', shape: 'Shape',
+      dropLines: 'Drop lines', highLowLines: 'High-low lines', upBars: 'Up bars', downBars: 'Down bars', seriesLines: 'Series lines',
+      axisOf: (direction, type, isSecond) => capital(`${isSecond ? 'secondary ' : ''}${direction} (${type}) axis`),
+      ofAxis: { axisTitle: (axis) => `${axis} title`, axisUnits: (axis) => `${axis} units`, majorGridlines: (axis) => `${axis} major gridlines`, minorGridlines: (axis) => `${axis} minor gridlines` },
+      point: (series, category) => (category ? `${series}, ${category}` : series),
+      range: (lowest, highest) => (lowest === highest ? lowest : `from ${lowest} to ${highest}`),
+      share: (value, percent) => `${value} (${percent})`,
+      xy: (x, y) => `(${x}, ${y})`,
+      sized: (point, size) => `${point}, size ${size}`,
+      labels: (series) => `Labels of ${series}`,
+      errorBars: (series) => `Error bars of ${series}`,
+    },
   },
   context: {
     heading: (level) => `heading level ${level}`,

@@ -5,6 +5,8 @@
 //   ./dev node test/scroll.browser.ts <files, or paths in the corpus> [--zoom 0.5,1,2] [--frozen] [--phone] [--runs 3] [--picture directory]
 //                                                              [--profile down]    which functions take the time of scrolling so, or of the first screen (open)
 //                                                              [--each]            every frame, all of it and its script
+//                                                              [--rtl]             from right to left
+//                                                              [--plain]           without a picture of every tile, for comparison
 //
 // Frames come as fast as they are painted (Chromium does not wait for the screen), so what is measured is what each of them
 // costs: script, drawing and putting it on the screen; `processor` is what all processes have worked for it. There is no graphics processor on the server; with one it is quicker.
@@ -21,13 +23,13 @@ import { LAB } from '../tools/corpus/source.ts';
 import type * as app from './app/scroll.ts';
 
 const { values, positionals } = parseArgs({ allowPositionals: true, options: {
-  zoom: { type: 'string', default: '1' }, frozen: { type: 'boolean' }, phone: { type: 'boolean' }, runs: { type: 'string', default: '3' }, frames: { type: 'string', default: '60' }, picture: { type: 'string' }, profile: { type: 'string' }, each: { type: 'boolean' }, rows: { type: 'string', default: '1048576' },
+  zoom: { type: 'string', default: '1' }, frozen: { type: 'boolean' }, plain: { type: 'boolean' }, rtl: { type: 'boolean' }, phone: { type: 'boolean' }, runs: { type: 'string', default: '3' }, frames: { type: 'string', default: '60' }, picture: { type: 'string' }, profile: { type: 'string' }, each: { type: 'boolean' }, rows: { type: 'string', default: '1048576' },
 } });
 const { outputFiles } = await build({
   entryPoints: { app: join(import.meta.dirname, 'app/scroll.ts') }, bundle: true, splitting: true, minify: !values.profile, write: false, format: 'esm', platform: 'browser', target: 'es2023', outdir: '/', conditions: ['source'], logLevel: 'error',
 });
 const files = new Map<string, Uint8Array>(outputFiles.map(({ path, contents }) => [path, contents]));
-const STYLE = 'body { margin: 0; overflow: hidden } body > div { width: 100vw; height: 100vh; overflow: auto } div > div { position: relative } canvas { position: sticky; top: 0; left: 0; display: block }';
+const STYLE = 'body { margin: 0; overflow: hidden } body > div { width: 100vw; height: 100vh; overflow: auto } div > div { position: relative } canvas { position: sticky; top: 0; left: 0; right: 0; display: block }';
 const server = createServer(({ url = '/' }, response) => {
   const file = files.get(url);
   response.setHeader('content-type', url.endsWith('.js') ? 'text/javascript' : file ? 'application/octet-stream' : 'text/html');
@@ -38,13 +40,14 @@ await new Promise((done) => server.once('listening', done));
 declare global { var Scrolled: typeof app.Scrolled; var sheet: app.Scrolled; }
 const options = launchOptions('chromium'), browser = await chromium.launch({ ...options, args: [...options.args ?? [], '--disable-frame-rate-limit', '--disable-gpu-vsync'] });
 const screen = values.phone ? { viewport: { width: 390, height: 844 }, deviceScaleFactor: 3 } : { viewport: { width: 1440, height: 810 }, deviceScaleFactor: 1 };
-const frozen = values.frozen ? { view: { frozenRows: 2, frozenColumns: 1 } } : {};
+const view = { ...(values.frozen && { frozenRows: 2, frozenColumns: 1 }), ...(values.rtl && { rtl: true }) };
 
 // Milliseconds that all processes of the browser have worked: what there would be to wait for at most if nothing else ran here.
 const system = await browser.newBrowserCDPSession(), worked = async (): Promise<number> => (await system.send('SystemInfo.getProcessInfo')).processInfo.reduce((sum, { cpuTime }) => sum + cpuTime * 1000, 0);
 
-// The ways of scrolling, in pixels a frame: as a wheel does, as fast as a finger throws it, and sideways.
-const WAYS = { down: [0, 60], fast: [0, 900], across: [40, 0] } as const;
+// The ways of scrolling, in pixels a frame: as a wheel does, as fast as a finger can throw it, sideways, and as when the bar is
+// dragged, where nothing of one frame is in the next.
+const WAYS = { down: [0, 60], fast: [0, 240], across: [40, 0], drag: [0, 900] } as const;
 interface Run { readonly processor: Readonly<Record<string, number>>; readonly opened: app.Opened; readonly ways: Readonly<Record<keyof typeof WAYS, readonly app.Frame[]>>; readonly end: number }
 
 async function run(name: string, zoom: number, isLast: boolean): Promise<Run> {
@@ -57,7 +60,7 @@ async function run(name: string, zoom: number, isLast: boolean): Promise<Run> {
     const opened = await watched('open', () => page.evaluate(async (given) => {
       globalThis.sheet = new Scrolled();
       return sheet.open(new Uint8Array(await (await fetch('/book')).arrayBuffer()), given);
-    }, { zoom, ...frozen }));
+    }, { zoom, view, ...(values.plain && { isPlain: true }) }));
     const ways = {} as Record<keyof typeof WAYS, readonly app.Frame[]>, processor: Record<string, number> = {};
     for (const [way, [x, y]] of Object.entries(WAYS)) {
       const before = await worked();
@@ -81,10 +84,21 @@ async function profiled(page: Page): Promise<<T>(name: string, run: () => Promis
     await client.send('Profiler.enable');
     await client.send('Profiler.setSamplingInterval', { interval: 100 });
     await client.send('Profiler.start');
-    const result = await run(), { profile: { nodes, samples = [], timeDeltas = [] } } = await client.send('Profiler.stop'), own = new Map<number, number>(), sums = new Map<string, number>();
+    const result = await run(), { profile: { nodes, samples = [], timeDeltas = [] } } = await client.send('Profiler.stop'), own = new Map<number, number>(), all = new Map(nodes.map((node) => [node.id, node]));
     samples.forEach((id, i) => own.set(id, (own.get(id) ?? 0) + (timeDeltas[i] ?? 0) / 1000));
-    for (const { id, callFrame: { functionName, lineNumber } } of nodes) { const key = `${functionName || '(no name)'}:${lineNumber}`; sums.set(key, (sums.get(key) ?? 0) + (own.get(id) ?? 0)); }
-    for (const [key, time] of [...sums].sort((a, b) => b[1] - a[1]).slice(0, 25)) console.log(`${time.toFixed(0).padStart(7)} ms  ${key}`);
+    // Of each function, what it took itself and with all that it called.
+    const sums = new Map<string, { self: number; whole: number }>();
+    const visit = (id: number, above: ReadonlySet<string>): number => {
+      const { callFrame: { functionName, lineNumber }, children = [] } = all.get(id)!, key = `${functionName || '(no name)'}:${lineNumber}`, self = own.get(id) ?? 0;
+      const whole = children.reduce((sum, child) => sum + visit(child, new Set([...above, key])), self), sum = sums.get(key) ?? { self: 0, whole: 0 };
+      sums.set(key, { self: sum.self + self, whole: sum.whole + (above.has(key) ? 0 : whole) });
+      return whole;
+    };
+    visit(nodes[0]!.id, new Set());
+    for (const by of ['self', 'whole'] as const) {
+      console.log(`${name}, ${by === 'self' ? 'itself' : 'with all that it calls'}:`);
+      for (const [key, sum] of [...sums].sort(([, a], [, b]) => b[by] - a[by]).slice(0, 25)) console.log(`${sum[by].toFixed(0).padStart(7)} ms  ${key}`);
+    }
     return result;
   };
 }

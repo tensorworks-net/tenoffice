@@ -3,6 +3,8 @@
 import { entryOf, setEntry } from '../../core/entries.ts';
 import type { HtmlPage } from '../../core/html/page.ts';
 import { QUIRKS, Styles, type Styled } from '../../core/html/style.ts';
+import { boxOf } from '../../core/html/boxes.ts';
+import { isSlideSign, isWordSign, slideSign, wordSign } from '../../core/html/signs.ts';
 import { cssLength } from '../../core/html/values.ts';
 import { fromLatex } from '../../core/math/latex/index.ts';
 import { fromMathML } from '../../core/math/mathml/index.ts';
@@ -138,7 +140,7 @@ export class PageWalker {
     }
     const styled = this.styles.of(node, state.styled), { own } = styled;
     if ((own.display === 'none' || 'hidden' in node.attributes) && own['mso-hide'] !== 'all') return;
-    if (/^ignore$/i.test(own['mso-list'] ?? '') || isWebMark(node) || /\b(?:katex-html|MathJax_Preview)\b/.test(node.attributes.class ?? '') || SLIDE_SIGN.test(own['mso-special-format'] ?? '')) return;
+    if (isWordSign(own) || isWebMark(node) || /\b(?:katex-html|MathJax_Preview)\b/.test(node.attributes.class ?? '') || isSlideSign(own)) return;
     const mso = own['mso-element'];
     if (mso?.startsWith('field-')) { this.#fields.mark(mso, this.flow); return; }
     if (mso === 'header' || mso === 'footer' || mso === 'comment-list' || mso === 'comment') return;
@@ -240,6 +242,9 @@ export class PageWalker {
     if (/^h[1-6]$/.test(name)) return this.named.use(`Heading${name[1]}`);
     if (attributes.role === 'heading' && /^[1-9]$/.test(attributes['aria-level'] ?? '')) return this.named.use(`Heading${attributes['aria-level']}`);
     if (PREFORMATTED.has(name)) return this.named.use('HTMLPreformatted');
+    // One that stands in the line makes one of what is around it, as on Wikipedia.
+    const [first] = name === 'div' ? elements(styled.element) : [], title = /^h([1-6])$/.exec(first?.name ?? '')?.[1];
+    if (title && INLINE_DISPLAY.test(this.styles.of(first!, styled).own.display ?? '')) return this.named.use(`Heading${title}`);
     if (name === 'blockquote') return this.named.use('BlockText');
     if (name === 'caption' || name === 'figcaption') return this.named.use('Caption');
     if (name === 'p') return isQuote ? this.named.use('BlockText') : marginOf(own, 'top') !== undefined && marginOf(own, 'bottom') !== undefined ? '' : this.named.use('NormalWeb');
@@ -285,31 +290,19 @@ export class PageWalker {
 
   #wordList({ element, own }: Styled): ParagraphProps['list'] | undefined {
     const said = own['mso-list'];
-    if (own['mso-line-break-override'] !== undefined) return this.#slideList(element);
-    if (said === undefined || element.name === 'li' || LISTS.has(element.name)) return undefined;
+    if (element.name === 'li' || LISTS.has(element.name)) return undefined;
+    if (said === undefined) { const sign = slideSign(element); return sign && this.lists.slide(sign); }
     if (/^none$/i.test(said)) return undefined;
-    const { sign, font } = signOf(element);
-    return this.lists.word(said, sign, font);
+    return this.lists.word(said, wordSign(element));
   }
 
   // In Word a number looks like the mark of its paragraph.
   #lookOfSign(styled: Styled, character: CharacterProps): CharacterProps | undefined {
     for (const inner of elements(styled.element)) {
       const own = this.styles.of(inner, styled), look = this.#character(own, character);
-      if (/ignore/i.test(own.own['mso-list'] ?? '')) return { ...character, ...Object.fromEntries((['color', 'bold', 'italic'] as const).filter((key) => look[key] !== undefined).map((key) => [key, look[key]])) };
+      if (isWordSign(own.own)) return { ...character, ...Object.fromEntries((['color', 'bold', 'italic'] as const).filter((key) => look[key] !== undefined).map((key) => [key, look[key]])) };
       const found = this.#lookOfSign(own, look);
       if (found) return found;
-    }
-    return undefined;
-  }
-
-  // A paragraph of PowerPoint, of which the first letters are its sign.
-  #slideList(element: XmlElement): ParagraphProps['list'] | undefined {
-    let size: number | undefined;
-    for (let inner = [...elements(element)][0]; inner; inner = [...elements(inner)][0]) {
-      const { style = '' } = inner.attributes, kind = /mso-special-format:\s*"?((?:num)?bullet[^;"]*)/i.exec(style)?.[1];
-      size = cssLength(/(?:^|;)\s*font-size:([^;]+)/i.exec(style)?.[1]?.trim() ?? '') ?? size;
-      if (kind) return this.lists.slide(kind.replace('\\', ''), textContent(inner).trim(), fontIn(style), size);
     }
     return undefined;
   }
@@ -320,7 +313,7 @@ export class PageWalker {
     const { element, own } = styled, { flow } = this, isOrdered = element.name === 'ol', level = state.list ? state.list.level + 1 : 0;
     const items = [...elements(element, 'li')], first = items[0] && this.styles.of(items[0], styled), type = first?.own['list-style-type'] ?? own['list-style-type'];
     // Without signs, it is only text one below the other.
-    if (type === 'none' && !items.some(({ attributes }) => /mso-list/.test(attributes.style ?? '')) && !/\blst-kix/.test(element.attributes.class ?? '')) { this.block(styled, state); return; }
+    if (type === 'none' && !items.some((item) => /mso-list/.test(item.attributes.style ?? '') || boxOf(item)) && !/\blst-kix/.test(element.attributes.class ?? '')) { this.block(styled, state); return; }
     flow.end(state.around.item?.used === false);
     const from = flow.blocks.length, props = this.#inside(styled, state), { pageBreakBefore: _, style: _1, ...plain } = props, numbers = element.attributes;
     // Its text is as far in as the page says, with room for the number before it.
@@ -339,7 +332,7 @@ export class PageWalker {
       if (item.own.display === 'none' || 'hidden' in node.attributes) continue;
       if (number !== undefined && isOrdered && !web) list = this.lists.restart(list, number);
       if (countdown !== undefined) countdown = (number ?? countdown) - 1;
-      const said = item.own['mso-list'], onWeb = webItem(node), word = said !== undefined ? this.lists.word(said, '', undefined) : onWeb && this.lists.web(onWeb), { id, level } = word ?? list;
+      const said = item.own['mso-list'], onWeb = webItem(node), word = said !== undefined ? this.lists.word(said, { look, value: isOrdered ? number ?? (node === items[0] && numbers.start ? Number.parseInt(numbers.start, 10) || undefined : undefined) : undefined }) : onWeb && this.lists.web(onWeb), { id, level } = word ?? list;
       const place = { id, level, indent: this.lists.indentOf({ id, level }), used: false };
       this.block(item, { ...inner, list: { ...list, id, level }, around: { ...inner.around, item: place } });
     }
@@ -587,22 +580,6 @@ const revisionOf = ({ cite = '', datetime }: XmlElement['attributes']): { readon
 };
 const decodeURIComponent_ = (text: string): string => { try { return decodeURIComponent(text); } catch { return text; } };
 
-const SLIDE_SIGN = /^"?(?:num)?bullet/i;
-const fontIn = (style: string): string | undefined => /(?:^|;)\s*font-family:\s*"?([^";,]+)/i.exec(style)?.[1]?.trim();
-
-// Word has the number of a list as text in the paragraph, for those that know no lists: '1.', or '·' in Symbol.
-function signOf(element: XmlElement): { readonly sign: string; readonly font: string | undefined } {
-  const find = (outer: XmlElement, font: string | undefined): { readonly sign: string; readonly font: string | undefined } | undefined => {
-    for (const inner of elements(outer)) {
-      const style = inner.attributes.style ?? '', own = fontIn(style) ?? font;
-      if (/mso-list:\s*ignore/i.test(style)) return { sign: textContent(inner), font: own };
-      const found = find(inner, own);
-      if (found) return found;
-    }
-    return undefined;
-  };
-  return find(element, undefined) ?? { sign: '', font: undefined };
-}
 
 // Two tables one after the other would become one in Word.
 function apart(blocks: readonly Block[]): Block[] {

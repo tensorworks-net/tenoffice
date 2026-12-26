@@ -53,10 +53,15 @@ class Hand {
       await this.page.keyboard.type(line, { delay: 2 });
     }
   }
-  async click(at: Point, count = 1): Promise<void> { await this.page.mouse.click(...this.on(at), { clickCount: count }); }
+  // Who points at something has seen it. Keys do not wait.
+  async click(at: Point, count = 1): Promise<void> {
+    await this.still();
+    await this.page.mouse.click(...this.on(at), { clickCount: count });
+  }
   async drag(from: Point, to: Point, held?: 'Control' | 'Shift' | 'Alt'): Promise<void> { await this.hand([from, [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2], to], held); }
   async hand(way: readonly Point[], held?: 'Control' | 'Shift' | 'Alt'): Promise<void> {
     const { mouse, keyboard } = this.page, [first, ...rest] = way.map((at) => this.on(at));
+    await this.still();
     await mouse.move(...first!);
     if (held) await keyboard.down(held);
     await mouse.down();
@@ -85,6 +90,11 @@ class Hand {
   }
   async middle(what: string | ((seen: Seen) => boolean)): Promise<Point> { const { x, y, width, height } = await this.find(what); return [x + width / 2, y + height / 2]; }
 
+  // That these are among the lines that a deck is told in (./slides-day/summary.ts).
+  async says(what: string, ...lines: readonly string[]): Promise<void> {
+    const all = summaryOf(await this.document());
+    for (const line of lines) await this.check(`${what}: ${line}`, true, all.some((one) => one.includes(line)));
+  }
   async check(what: string, wanted: unknown, is: unknown): Promise<void> {
     const same = JSON.stringify(is) === JSON.stringify(wanted);
     if (!same) wrong(`${this.deck}: ${what}\n  wanted ${JSON.stringify(wanted)}\n  is     ${JSON.stringify(is)}`);
@@ -95,8 +105,8 @@ class Hand {
     if (pictures) await this.page.screenshot({ path: join(pictures, `${this.deck}-${name}.png`) });
   }
   async slow(while_: string): Promise<void> {
-    const slow = await this.page.evaluate<{ what: string; ms: number }[]>('app.slow()');
-    if (slow.length) console.log(`  slow while ${while_}:`, slow.sort((a, b) => b.ms - a.ms).slice(0, 5).map(({ what, ms }) => `${what} ${ms} ms`).join(', '));
+    const slow = await this.page.evaluate<{ what: string; ms: number; own: number }[]>('app.slow()');
+    if (slow.length) console.log(`  slow while ${while_}:`, slow.sort((a, b) => b.ms - a.ms).slice(0, 5).map(({ what, ms, own }) => `${what} ${ms} ms (${own} its own)`).join(', '));
   }
 }
 

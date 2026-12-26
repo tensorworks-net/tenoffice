@@ -9,7 +9,15 @@ import type { Table, WordDocument } from '../src/word/model.ts';
 import { labelsOf, type TextLabels } from '../src/word/resolve/index.ts';
 
 export type Counts = Map<string, number>;
+type Values = Map<string, Counts>;
 export const add = (counts: Counts, key: string, times = 1): void => void counts.set(key, (counts.get(key) ?? 0) + times);
+
+// Not all of them, for some have a value of their own for each thing
+const note = (all: Values, of: string, value: string): void => {
+  const values = all.get(of) ?? new Map<string, number>(), brief = value.slice(0, 30);
+  add(values, values.has(brief) || values.size < 200 ? brief : '…');
+  all.set(of, values);
+};
 
 // ---- packages ----
 
@@ -28,6 +36,7 @@ export interface Contents {
   readonly values: ReadonlyMap<string, Counts>; // of the attributes, and the texts of elements, or that they are empty
   readonly elements: ReadonlySet<string>;  // 'styles w:style'
   readonly dangling: readonly string[];    // what names a part that is not there
+  readonly words: ReadonlySet<string>;     // of its texts, also where our readers do not look
 }
 
 const hashOf = (data: Uint8Array): string => createHash('sha1').update(data).digest('hex');
@@ -38,9 +47,16 @@ const IDLE = /^(xmlns|mc:|w:rsid|w14:(paraId|textId)|xr\d*:|xsi:)/;
 // The same as elements, and what a program has counted
 const IDLE_ELEMENTS = /^(w:rsid|w1[45]:docId$|ep:(Pages|Words|Characters|CharactersWithSpaces|Lines|Paragraphs|Slides|Notes|HiddenSlides|MMClips|TotalTime|AppVersion|HyperlinksChanged|LinksUpToDate|SharedDoc|ScaleCrop|DocSecurity)$)/;
 
+// Texts for people: what they are in, for a word may be cut between runs, and what has them. Of values in cells only the
+// words count, for numbers are also places in lists.
+const LINES = /^([wa]:p|m:oMath|x:(si|is|text|v)|c:v|cx:pt|xltc:text|text:[ph])$/, TEXTS = /^([wamx]:t|w:delText|[xc]:v|cx:pt|xltc:text|text:.*)$/;
+const GAP = /^(w:(tab|br|cr)|a:br|text:(tab|s|line-break))$/;
+const lineOf = ({ name: own, children }: XmlElement): string => children.map((child) => (typeof child === 'string' ? TEXTS.test(own) ? child : '' : !('name' in child) ? '' : LINES.test(child.name) || GAP.test(child.name) ? ' ' : lineOf(child))).join('');
+
 class Teller {
+  readonly words = new Set<string>();
   readonly said: Counts = new Map();
-  readonly values = new Map<string, Counts>();
+  readonly values: Values = new Map();
   readonly elements = new Set<string>();
 
   tell(root: XmlElement, kind: string, seen: (element: XmlElement, above: string) => void = () => {}): void {
@@ -51,6 +67,7 @@ class Teller {
       const own = `${kind} ${above ? `${above} > ` : ''}${name}`, [first] = element.children, text = !element.children.length && !Object.keys(attributes).length ? 'empty' : typeof first === 'string' && first.trim() ? first : undefined;
       add(this.said, own);
       if (text) this.#value(own, text);
+      if (LINES.test(name)) for (const [word] of lineOf(element).matchAll(/\p{L}{2,}/gu)) this.words.add(word);
       this.elements.add(`${kind} ${name}`);
       for (const [attribute, value] of Object.entries(attributes)) {
         if (IDLE.test(attribute)) continue;
@@ -62,11 +79,7 @@ class Teller {
       for (const inner of elements(element)) left.push([inner, name]);
     }
   }
-  #value(of: string, value: string): void {
-    const values = this.values.get(of) ?? new Map<string, number>(), brief = value.slice(0, 30);
-    add(values, values.has(brief) || values.size < 200 ? brief : '…');
-    this.values.set(of, values);
-  }
+  #value = (of: string, value: string): void => note(this.values, of, value);
 }
 
 // Of the ways in which something is said for programs of different ages, the newest.
@@ -98,7 +111,7 @@ function ofOoxml(data: Uint8Array): Contents {
     const bytes = file.data(name)!;
     return { name, kind: kinds.get(name) ?? withoutNumbers(name), isXml: /\.(xml|vml)$/i.test(name), size: bytes.length, hash: hashOf(bytes), by: [...by.get(name) ?? ['nothing']] };
   });
-  return { parts, said: teller.said, values: teller.values, elements: teller.elements, dangling };
+  return { parts, said: teller.said, values: teller.values, elements: teller.elements, words: teller.words, dangling };
 }
 
 const TEXT = /\.(xml|rdf)$/;
@@ -127,7 +140,7 @@ function ofOdf(data: Uint8Array): Contents {
     const bytes = entry.read();
     return { name, kind: withoutNumbers(name), isXml: TEXT.test(name), size: bytes.length, hash: hashOf(bytes), by: [...by.get(name) ?? ['nothing']] };
   });
-  return { parts, said: teller.said, values: teller.values, elements: teller.elements, dangling };
+  return { parts, said: teller.said, values: teller.values, elements: teller.elements, words: teller.words, dangling };
 }
 
 export const contentsOf = (data: Uint8Array, format: string): Contents => (/^od[tsp]$|^ot[tsp]$/.test(format) ? ofOdf(data) : ofOoxml(data));
@@ -156,14 +169,23 @@ const NAMES = new Set(['basedOn', 'next', 'linked', 'style', 'latin', 'eastAsian
 const RECORDS = new Set(['styles', 'lists', 'listDefinitions', 'headers', 'comments', 'footnotes', 'endnotes', 'fonts', 'masters', 'layouts', 'variables', 'custom', 'overrides', 'tableStyles', 'people']);
 
 // What a document says of what, and its words: 'paragraph.props.align=center'. `within` is what each of these was in.
-export interface Features { readonly said: Counts; readonly words: Counts; readonly within: ReadonlyMap<string, ReadonlySet<string>> }
+export interface Features { readonly said: Counts; readonly values: ReadonlyMap<string, Counts>; readonly words: Counts; readonly within: ReadonlyMap<string, ReadonlySet<string>> }
 
 export function featuresOf(document: object): Features {
-  const said: Counts = new Map(), words: Counts = new Map(), within = new Map<string, Set<string>>();
+  const said: Counts = new Map(), words: Counts = new Map(), within = new Map<string, Set<string>>(), values: Values = new Map();
   const say = (what: string, above: string): void => {
     add(said, what);
     const known = within.get(what);
     if (known) known.add(above); else within.set(what, new Set([above]));
+  };
+  let countsWords = true;
+  // What placeholders of masters and layouts say only prompts for text, in the words of the program that made them.
+  const visitMaster = (shapes: unknown, owner: string, above: string): void => {
+    for (const shape of shapes as readonly { readonly placeholder?: { readonly customPrompt?: boolean } }[]) {
+      countsWords = !shape.placeholder || shape.placeholder.customPrompt === true;
+      visit(shape, owner, above);
+    }
+    countsWords = true;
   };
   const visit = (value: unknown, owner: string, above = ''): void => {
     if (typeof value !== 'object' || value === null || ArrayBuffer.isView(value)) return;
@@ -180,15 +202,17 @@ export function featuresOf(document: object): Features {
       if (RECORDS.has(key) && typeof inner === 'object' && inner && !Array.isArray(inner)) { for (const item of Object.values(inner)) visit(item, key, above); continue; }
       // Of runs all together, for where one ends is no matter
       const text = key === 'value' && typeof inner === 'string' ? inner : key === 'content' && Array.isArray(inner) ? inner.map((run: { readonly text?: string }) => run.text ?? '\n').join('') : '';
-      for (const word of text.match(/[\p{L}\p{N}]+/gu) ?? []) add(words, word);
+      if (countsWords) for (const word of text.match(/[\p{L}\p{N}]+/gu) ?? []) add(words, word);
       const what = `${name}.${key}`;
       if (key !== 'type') say(what, above);
+      if (typeof inner !== 'object') note(values, what, typeof inner === 'number' ? String(Math.round(inner * 100) / 100) : String(inner));
       if (typeof inner === 'boolean' || (typeof inner === 'string' && /^[a-zA-Z]{1,24}$/.test(inner) && key !== 'text' && !NAMES.has(key))) say(`${what}=${inner}`, above);
-      visit(inner, UNNAMED.has(key) ? `${name.split('.')[0]}.${key}` : key, key === 'type' ? above : what);
+      if (key === 'shapes' && ('layouts' in value || 'master' in value || /Master$/.test(owner))) visitMaster(inner, key, what);
+      else visit(inner, UNNAMED.has(key) ? `${name.split('.')[0]}.${key}` : key, key === 'type' ? above : what);
     }
   };
   visit(document, 'document');
-  return { said, words, within };
+  return { said, values, words, within };
 }
 
 // The paragraphs of a text document that have a number, each with it, in the order of the text: '1.2) What they say'.

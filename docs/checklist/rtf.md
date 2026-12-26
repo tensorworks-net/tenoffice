@@ -112,7 +112,8 @@ as many in 121, LibreOffice in 118.
 - [x] Pieces for the clipboard: only the fonts, colors, styles and lists that they need
 - [x] Warnings for what is lost: content controls, custom XML, text effects such as a glow, ligatures and other choices of OpenType, resolved comments, title and description
   of tables, hidden rows, languages without a number, page numbers as words
-- [~] The unit of the width of a border that is a picture (`\brdrart`) is not checked with Word
+- [~] Borders that are pictures (`\brdrart`): the unit of their width is not checked with Word, nor are their numbers, which are taken to be those of .doc files. In Word's object
+  model (`WdPageBorderArt`) they have another order; no RTF file of the corpus has one
 - [-] Dates of tracked changes have no seconds and are local times, as the format has it
 - [-] Passwords: the format cannot be encrypted
 

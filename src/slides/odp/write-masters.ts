@@ -55,15 +55,16 @@ export class MasterWriter {
   readonly #names = new Set<string>();
   readonly #arrangements = new Map<string, string>(); // names by what tells them apart
 
-  // Of the layouts those are written that slides stand on.
+  // All layouts are written, for the next slide may stand on any, but of mere arrangements only those that slides have.
   constructor(shared: Shared, options: MasterOptions) {
-    const { presentation } = shared, { masters, layouts, masterOrder, slides } = presentation, used = [...new Set(slides.map(({ layout }) => layout))];
+    const { presentation } = shared, { masters, layouts, masterOrder, slides } = presentation, used = new Set(slides.map(({ layout }) => layout));
     this.#shared = shared;
     this.#options = options;
     for (const id of masterOrder) {
       const master = entryOf(masters, id);
       if (!master) continue;
-      const own = used.filter((layout) => entryOf(layouts, layout)?.master === id), ground = groundOf(id, master.shapes), arranged = own.filter((layout) => isArranged(entryOf(layouts, layout)!, ground));
+      const ground = groundOf(id, master.shapes), all = [...new Set([...master.layouts, ...used])].filter((layout) => entryOf(layouts, layout)?.master === id), arrangements = all.filter((layout) => isArranged(entryOf(layouts, layout)!, ground));
+      const arranged = arrangements.filter((layout) => used.has(layout)), own = all.filter((layout) => used.has(layout) || !arrangements.includes(layout));
       if (arranged.length || !own.length) {
         const subtitled = [...arranged, ...master.layouts].find((id) => { const layout = entryOf(layouts, id); return layout && saysSubtitle(layout) && isArranged(layout, ground); }), page = this.#page(sheetOfMaster(presentation, id), master.name, subtitled);
         for (const layout of arranged) this.#byLayout.set(layout, { page, arrangement: this.#arrangement(parseKept(entryOf(layouts, layout)!.extra!)[0]!) });

@@ -24,6 +24,9 @@ import { isFloating, type WrittenParagraph } from './write-styles.ts';
 
 export type StoryWriter = (text: RichText, target: OdtTarget) => XmlElement[];
 
+// Where text was deleted, which may be within a control.
+export interface Gone { readonly type: 'gone'; readonly write: () => XmlElement }
+
 export class InlineWriter {
   readonly #target: OdtTarget;
   readonly #look: WrittenParagraph;
@@ -82,11 +85,12 @@ export class InlineWriter {
   // ---- everything else ----
 
   // Returns where to go on: what a start and an end stand around is written with them.
-  #embed(embed: WordEmbed, props: CharacterProps, content: readonly Inline[], at: number, nodes: XmlNode[]): number {
+  #embed(embed: WordEmbed | Gone, props: CharacterProps, content: readonly Inline[], at: number, nodes: XmlNode[]): number {
     const { shared, marks } = this.#target, next = at + 1;
     switch (embed.type) {
       case 'fieldStart': return this.#field(embed as FieldStart, props, content, at, nodes);
       case 'controlStart': return this.#control(embed as ControlStart, content, at, nodes);
+      case 'gone': nodes.push((embed as Gone).write()); return next;
       case 'fieldEnd':
         if (marks.open > 0) {
           marks.open--;

@@ -89,7 +89,7 @@ export async function pasted(clipboard: Clipboard, files: readonly File[], list:
   const shared = await drawingsFrom(clipboard);
   if (shared) return (document) => onSlide(document, list(), (list) => pasteShared(document, list, shared));
   const pictures = files.filter(({ type }) => type.startsWith('image/'));
-  if (pictures.length && (!html || isPicture(html))) return ofPictures(await Promise.all(pictures.map(async (file) => pictureFrom(new Uint8Array(await file.arrayBuffer()), file.type, file.name))), list);
+  if (pictures.length && (!html || await isPicture(html))) return ofPictures(await Promise.all(pictures.map(async (file) => pictureFrom(new Uint8Array(await file.arrayBuffer()), file.type, file.name))), list);
   if (html) return (document, selection) => ofHtml(document, selection, html, list(), { looks });
   return ofPlain(text, list);
 }
@@ -107,7 +107,7 @@ function looking({ blocks }: RichText, html: string): RichText {
 const onSlide = <T>(document: Presentation, list: Path | undefined, paste: (list: Path) => T): T | undefined => (list && get(document, list) ? paste(list) : undefined);
 
 // A picture out of a browser comes with a page that only says where it was from.
-const isPicture = (html: string): boolean => piecesOfHtml(html).every((piece) => 'picture' in piece);
+const isPicture = async (html: string): Promise<boolean> => (await import('../../core/html/pictures.ts')).isOnlyPicture(html);
 
 const ofPictures = (pictures: readonly Media[], list: () => Path | undefined): PresentationCommand => (document, selection) => onSlide(document, list(), (list) =>
   chain<Presentation, PresentationSelection>(document, selection, ...pictures.map((media) => (document: Presentation, selection: PresentationSelection) =>

@@ -1,8 +1,8 @@
 // Comma-separated values and its kin. The file says nothing of itself: neither its encoding, nor its delimiter, nor what
 // is a number; all of that is found out, unless the options say it.
 import type { Format, ReadOptions, WriteOptions } from '../../core/document/document.ts';
-import { DocumentError } from '../../core/error.ts';
 import { decode, decodeFile } from '../../core/package/encoding.ts';
+import { joined } from '../../core/text/joined.ts';
 import { plainText, isRichText } from '../../core/text/text.ts';
 import { createWorkbook, namedByFile, sheetName } from '../create.ts';
 import { formatAt, internFormat } from '../format.ts';
@@ -146,14 +146,11 @@ export function writeCsv(
     line += fieldOf(value, at, across);
   }
   lines.push(line + rest(column));
-  if (lines.reduce((sum, { length }) => sum + length + lineEnd.length, 1) > LONGEST)
-    throw new DocumentError('unsupported', 'The cells are too far apart for a text file');
-  const text = lines.join(lineEnd) + lineEnd;
+  const text = joined([...lines, ''], lineEnd);
   // eslint-disable-next-line no-control-regex
   return ((mark ?? /[^\0-\x7f]/.test(text)) ? '\ufeff' : '') + text;
 }
 
-const LONGEST = 2 ** 28;                    // texts in browsers cannot be much longer
 const MOST_FIELDS = 2 ** 25;                // two cells in opposite corners of a sheet have 17 billion between them
 // Excel looks behind spaces and knows the wide signs of East Asia. A number is no formula, though it may begin like one.
 const FORMULA = /^\s*[=@＝＠]|^\s*[+\-＋－](?![\d.,()\s+/-]*$)|^[\t\r]/;

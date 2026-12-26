@@ -107,6 +107,12 @@ test('text that was put in and taken out, with who did it', async () => {
   expect(one!.content.map((inline) => [inline.text, inline.props.inserted?.author, inline.props.deleted?.author])).toEqual([['stays ', undefined, undefined], ['new', 'Ann', undefined], ['old', undefined, 'Ann'], [' end', undefined, undefined]]);
 });
 
+test('text that was taken out of a control leaves the control as it is', async () => {
+  const content = [embed({ type: 'controlStart', kind: 'text', alias: 'Name' }), text('a '), text('b ', { deleted: { author: 'Ann', date: '2026-01-02T03:04:05' } }), text('c'), embed({ type: 'controlEnd' }), text(' d')];
+  const [one] = paragraphs(await again(withBody([paragraph(content)])));
+  expect(one!.content.map(({ text: own, embed: other, props }) => [own ?? other?.type, props.deleted?.author])).toEqual([['controlStart', undefined], ['a ', undefined], ['b ', 'Ann'], ['c', undefined], ['controlEnd', undefined], [' d', undefined]]);
+});
+
 test('changes in a header, which has a list of them for itself', async () => {
   const revision = { author: 'Ann', date: '2026-01-02T03:04:05' }, document = createDocument('text'), headers = { h: { blocks: [paragraph([text('old', { deleted: revision }), text('new', { inserted: revision })])] } };
   const back = await again({ ...document, headers, section: { ...document.section, headers: { default: 'h' } } }), [one] = back.headers[back.section.headers!.default!]!.blocks as Paragraph[];
@@ -120,6 +126,11 @@ test('sections with other pages, columns and headers', async () => {
   expect(there).toMatchObject({ width: 842, height: 595, marginLeft: 50, columns: { count: 2, gap: 20, separator: true } });
   expect(plainText(back.headers[there.headers!.default!]!)).toBe('On top');
   expect([back.section.width, back.section.columns?.count ?? 1]).toEqual([section.width, 1]);
+});
+
+test('pages counted from zero', async () => {
+  const document = createDocument('a');
+  expect((await again({ ...document, section: { ...document.section, pageNumbers: { start: 0 } } })).section.pageNumbers).toEqual({ start: 0 });
 });
 
 test('pictures in the line and beside the text', async () => {

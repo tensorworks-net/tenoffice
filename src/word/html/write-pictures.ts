@@ -33,6 +33,7 @@ export class PictureWriter {
   readonly #text: (text: RichText) => XmlNode[];
   readonly #address: ((id: string, media: Media) => string) | undefined;
   readonly #isLinked: boolean;
+  isInPage = false;                        // some of them, with their data
   missing = 0;                             // pictures for which there was only their description
   linked = 0;                              // and that are elsewhere
 
@@ -91,6 +92,7 @@ export class PictureWriter {
     // Whoever is asked for a picture knows who is reading what, and when. Our reader and many scripts know `data-src`.
     const isElsewhere = url !== undefined && !this.#isLinked && !this.#painted.has(drawing) && url === image?.url;
     if (isElsewhere) this.linked++;
+    this.isInPage ||= url?.startsWith('data:') ?? false;
     return [html('img', {
       ...(url !== undefined && { [isElsewhere ? 'data-src' : 'src']: url }), alt: decorative ? '' : description ?? title ?? '', ...(title && title !== description && { title }),
       ...(width > 0 && height > 0 && { width: String(Math.max(1, Math.round(width / PIXEL))), height: String(Math.max(1, Math.round(height / PIXEL))) }), ...(Object.keys(css).length && { style: written(css) }),

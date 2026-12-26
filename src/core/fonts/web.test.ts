@@ -50,6 +50,12 @@ test('text is as wide before its font is there as after, and only that font is l
   expect(await web.load()).toBe(false);
 });
 
+test('letters are as close before the font is there', async () => {
+  const web = await webFonts(read, { faces: set }), apart = { features: ['-kern'] };
+  expect(web.fonts.width('AV', calibri, apart) - web.fonts.width('AV', calibri)).toBeCloseTo(0.39, 1); // as in Calibri
+  expect(web.fonts.shape('AV', calibri)[0]!.glyphs.map(({ advance }) => advance)).toEqual([expect.closeTo(661, -1), 700]);
+});
+
 test('of files that include each other the larger is loaded alone, and serves for both', async () => {
   const web = await webFonts(read, { faces: set });
   web.fonts.width('AÁ', calibri);

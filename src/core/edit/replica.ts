@@ -31,6 +31,7 @@ import {
   type DeleteOp, type Entry, type FormatOp, type Holder, type InsertOp, type ItemRun, type Mark, type NextStates,
   type Order, type Register, type RunState, type SetOp, type SlotOp,
 } from './state.ts';
+import { paragraphsAgain, sidesFrom } from './reuniting.ts';
 import { takingBack } from './taking-back.ts';
 import { translate, type Source } from './translate.ts';
 import { typing, writingOf } from './typing.ts';
@@ -163,6 +164,13 @@ export class Replica<D> {
         this.#update();
       }
     }));
+  }
+
+  // For who comes back after working without hearing of the others (reuniting.ts): `known` is what both sides had, `own` are the numbers with
+  // which one has written since.
+  reunite(known: Version, own: readonly number[] = [this.client]): Made {
+    const { inside } = this;
+    return this.commit(paragraphsAgain({ inside, sideOf: sidesFrom(known, own), document: () => this.document, find: (object) => this.find(object) }));
   }
 
   // Undoes some steps, each of which was done at once, but for what others have gone on with (taking-back.ts).

@@ -17,7 +17,11 @@ with `fitting(environment)` of `slides/layout` it also fits text.
 - [x] Delete: groups left empty go, connectors let go of what is gone, animations and comments forget it
 - [x] Charts: put in, placed and deleted; everything else about them is in charts-editing.md
 - [x] SmartArt, from nothing or from a text; see below
-- [ ] Objects of other programs, equations, 3D models and ink: kept, placed and copied, not made
+- [x] Equations: written among the words of any text, or with nothing selected in a box of their own that is as large as they are; see below
+- [x] Ink: a pen and a highlighter that write stroke by stroke, and an eraser that takes strokes away (`pointer/modes`). A stroke is a freeform with round ends,
+  so every program shows it, and all commands for shapes are for it
+- [~] Of pens how hard they are pressed is not kept. Ink that PowerPoint made is placed, copied and deleted as a whole; its single strokes are not erased
+- [ ] Objects of other programs and 3D models: kept, placed and copied, not made
 - [-] Icons, stock pictures, screenshots: for the application to get, and then pictures
 
 ## Place, size, order
@@ -46,6 +50,8 @@ with `fitting(environment)` of `slides/layout` it also fits text.
 ## Tables
 
 - [x] Rows and columns: insert, delete, move, also where cells are merged across them; widths, heights, all the same
+- [x] The height of a row is the least that it has, and its text makes it higher; the frame is as high as all of them are, as PowerPoint writes it. So a table that is sized or
+  whose rows are moved goes by what is seen (`Fitting.rows`)
 - [x] Merge, split, take apart; whole rows, columns and tables selected with all of every merged cell
 - [x] Fill, borders by side, diagonals, margins, anchor, direction of text; table styles with their options, and clearing
 - [x] Pasting a table from HTML as one
@@ -70,8 +76,9 @@ with `fitting(environment)` of `slides/layout` it also fits text.
 
 - [x] Texts edited in place or as an outline: Enter and Backspace make and join points; found and replaced with all others
 - [x] Points added after, before, above, below, as an assistant; removed alone or with what is below; promoted, demoted, moved, dragged
-- [x] 17 layouts of our own making, laid out as PowerPoint does; all 38 sets of colors; 12 of the 14 styles
-- [ ] The other layouts of PowerPoint's gallery: laid out and kept if a file has them, but not to be chosen
+- [x] 25 layouts of our own making (`diagram/layouts`), laid out as PowerPoint does; all 38 sets of colors; 12 of the 14 styles
+- [~] PowerPoint's gallery has about 150. The 25 are 53 of 100 diagrams in real files (530 in 275 of 22,674 files, December 2026); each of the others is 2 to 4 of 100 at most, the
+  most common of them those with pictures in them. If a file has one it is laid out and kept, but it is not to be chosen
 - [-] "Brick Scene" and "Metallic Scene": no file that we have says what is in them
 - [x] Right to left, how branches of an organization chart hang, looks of single points, all changes reset
 - [x] From a text to a diagram and back; to shapes
@@ -127,6 +134,7 @@ with `fitting(environment)` of `slides/layout` it also fits text.
 - [x] Drawing shapes, text boxes, lines and connectors, from corner to corner or with a click, one or several; by hand (`scribble`)
 - [x] From click to click, corners or a curve (`pointByPoint`): closed by a click on the first point, ended with a double click or Enter
 - [x] The parts of a chart: a click takes a series, the next one a point; title, legend, plot area, labels and shapes dragged and sized; the arrows from part to part (`core/chart/edit/pointer`)
+- [x] Ctrl+D again puts the next copy as far away as the last one was moved, and what is copied by dragging is aligned with what it is a copy of
 - [x] The points of a shape and their curves, the crop of a picture and the picture behind it (`pointer/modes`)
 - [x] Cursors, turned with the drawing; the grips as a scene, as large at every zoom
 - [x] Two fingers size, move and turn what is selected (`pinch`); one is told to `point` as a mouse is
@@ -136,7 +144,11 @@ with `fitting(environment)` of `slides/layout` it also fits text.
 - [x] The caret by the pointer and by keys, line by line, from cell to cell; words, paragraphs; text, cells or drawings selected
 - [x] Typing into a selected shape, Enter, F2 or a double click to go into its text, Escape out of it, Ctrl+Enter to the next placeholder
 - [x] Tab: the next cell, with a new row at the end; deeper in a list; Backspace takes the bullet first
-- [x] SmartArt written in as it is shown: each text is that of its point, Enter makes a new one
+- [x] SmartArt written in as it is shown: each text is that of its point, Enter makes a new one, and the arrows lead from point to point
+- [x] Empty placeholders are clicked into wherever they are, also if their prompts are not painted
+- [x] Equations: `input.newEquation` or Alt+=; what is typed is built as one goes, the keys and the pointer go into it and out again, buttons for structures and signs work
+  through `input.onEquation`. The same in Word and in the shapes of sheets (`core/math/edit/insert.ts`)
+- [x] What is typed right after pasting, or while the editor for equations is being loaded, waits and comes in its order (`core/text/edit/input/order.ts`)
 - [x] Arrows, Tab, Delete, Ctrl+D, Ctrl+G and the others for drawings; edges of rows and columns
 - [x] Lists from `* `, `- `, `1. `, `a)`, `(i) `, but not in titles, and the corrections that Word has (`input-rules.ts`)
 - [x] Copy, cut and paste of text, cells, drawings and slides, of our own and of other programs, pictures too; cells into cells, the table growing
@@ -152,6 +164,9 @@ with `fitting(environment)` of `slides/layout` it also fits text.
   WebKit with touches made by hand, and not on a phone
 - [x] Words that are dragged, cut or pasted bring and take their spaces along (`core/text/edit/spacing.ts`)
 - [x] `input.fuzz.test.ts` has random hands work on random presentations while others change them; `test/slides-input.browser.ts` does it in Chromium, Firefox and WebKit
+- [x] `test/slides-day.browser.ts` is a day's work with keys, pointer and clipboard alone, in all three: a pitch of twelve slides, a lesson with equations and a video, and a poster of 61
+  shapes, made from nothing, saved as `.pptx`, `.odp` and `.ppt` and opened again. All slides were looked at in all formats. In `.pptx` they come back exactly; in the others equations among
+  words become letters, SmartArt in `.odp` a group of shapes, and in `.ppt` transitions one of three speeds
 
 ## Speed
 

@@ -14,6 +14,7 @@ export function pasteHtml(document: Presentation, list: Path, source: string | U
   if (!first) return none;
   if (pieces.length === 1 && 'picture' in first) return insertPictureOn(document, list, first.picture, { ...(at && { at }), ...(first.description && { description: first.description }) });
   const draft = new Draft(document), items = pieces.flatMap((piece): Item[] => {
+    if ('linked' in piece) return [{ ...piece, media: undefined }];
     if (!('picture' in piece)) return [piece];
     const { width = 0, height = 0 } = sizeOf(piece.picture) ?? { width: piece.width ?? 0, height: piece.height ?? 0 }, wide = piece.width ?? (piece.height && height ? (width * piece.height) / height : width), high = piece.height ?? (piece.width && width ? (height * piece.width) / width : height);
     return wide > 0 && high > 0 ? [{ media: addMedia(draft, piece.picture), width: wide, height: high, ...(piece.description && { description: piece.description }) }] : [];

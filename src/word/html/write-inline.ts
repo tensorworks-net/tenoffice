@@ -5,6 +5,7 @@ import { html } from '../../core/html/write.ts';
 import { symbolText } from '../../core/fonts/symbols.ts';
 import { safeLink } from '../../core/links.ts';
 import { toLatex } from '../../core/math/latex/index.ts';
+import { toLinear } from '../../core/math/linear/write.ts';
 import { toMathML } from '../../core/math/mathml/index.ts';
 import { equationIn } from '../../core/math/omml.ts';
 import { isElement, parseXml, type XmlElement, type XmlNode } from '../../core/package/xml.ts';
@@ -94,8 +95,8 @@ export class InlineWriter {
       ...(href !== undefined && around['color'] !== undefined && { color: around['color'] }),
     }, around, USUAL_TEXT);
     const lines: Css = isPlain ? {} : underlineCss(props, colors), behind: Css = isPlain ? {} : behindCss(props, colors), language: Css = props.language !== undefined && own.language !== undefined && own.language !== this.#page.language ? { lang: own.language } : {};
-    const all = { ...language, ...(style.rtl && around['direction'] !== 'rtl' && { dir: 'rtl' }), ...styled({ ...look, ...(code && !isPlain && fontOfCode(css)), ...behind }) };
-    if (code || Object.keys(all).length) result.push(wrapper(code ? 'code' : 'span', all));
+    const all = { ...this.#page.named(isPlain ? undefined : props.style), ...language, ...(style.rtl && around['direction'] !== 'rtl' && { dir: 'rtl' }), ...styled({ ...look, ...(code && !isPlain && fontOfCode(css)), ...behind }) };
+    if (code || Object.keys(all).some((name) => name !== 'class')) result.push(wrapper(code ? 'code' : 'span', all));
     if (isBold && !isBoldAround) result.push(wrapper('strong'));
     if (isItalic && !isItalicAround) result.push(wrapper('em'));
     if (isUnderlined && href === undefined) result.push(wrapper('u', styled(lines)));
@@ -112,7 +113,7 @@ export class InlineWriter {
     switch (embed.type) {
       case 'drawing': return page.pictures.inline(embed as InlineDrawing);
       case 'footnote': case 'endnote': return [page.note(embed as Note)];
-      case 'math': return page.isLatex ? latexOf(embed as MathEmbed) : mathOf(embed as MathEmbed);
+      case 'math': return FORMULAS[page.formulas](embed as MathEmbed);
       case 'ruby': {
         const { base, text } = embed as Ruby, inner = ({ blocks }: RichText): XmlNode[] => blocks.flatMap((block) => (isParagraph(block) ? this.write(block.content.map(({ props, ...piece }) => ({ ...piece, props: unsized(props) })), paragraph, options) : []));
         return [html('ruby', null, inner(base), html('rp', null, '('), html('rt', null, inner(text)), html('rp', null, ')'))];
@@ -147,6 +148,8 @@ function latexOf({ omml, display }: MathEmbed): XmlNode[] {
   const latex = toLatex(equationIn({ omml })).trim();
   return latex ? [html('span', { class: `math ${display ? 'display' : 'inline'}` }, display ? `\\[${latex}\\]` : `\\(${latex}\\)`)] : [];
 }
+
+const FORMULAS = { mathml: mathOf, latex: latexOf, text: (embed: MathEmbed): XmlNode[] => [toLinear(equationIn(embed))].filter(Boolean) };
 
 // ---- elements around several pieces ----
 

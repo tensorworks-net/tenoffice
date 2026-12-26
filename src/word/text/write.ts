@@ -22,7 +22,7 @@ export interface WriteTextOptions extends WriteOptions {
 const WIDTH = 96, INDENT = 4, NARROWEST = 3, NOWHERE: Place = {};
 
 export function write(document: WordDocument, { lineEnd = '\n', encoding = 'utf-8', mark = encoding === 'utf-16le', width = WIDTH, onWarning }: WriteTextOptions = {}): Uint8Array<ArrayBuffer> {
-  tellLosses(document, onWarning, ['looks', 'pictures', 'shapes', 'objects', 'comments', 'headers', 'sections', 'revisions', 'controls', 'fields', 'parts']);
+  tellLosses(document, onWarning, ['looks', 'pictures', 'shapes', 'objects', 'hidden', 'comments', 'headers', 'sections', 'revisions', 'controls', 'fields', 'parts']);
   const text = `${mark ? '\ufeff' : ''}${plainLines(document, document.body, width).join(lineEnd)}${lineEnd}`;
   if (encoding === 'utf-8') return new TextEncoder().encode(text);
   const units = new Uint8Array(text.length * 2), view = new DataView(units.buffer);

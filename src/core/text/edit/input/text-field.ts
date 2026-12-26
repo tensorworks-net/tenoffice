@@ -13,9 +13,9 @@ export interface TextFieldOptions {
 
 const NOTHING: Field = { text: '', from: 0, to: 0 }, NO_LINES: readonly number[] = [];
 
+// No <span>: one with a tab in it Chromium takes for its own, which it types beside and not into.
 function lineOf(text: string, page: Document): HTMLElement {
-  const line = page.createElement('span');
-  line.style.display = 'block';
+  const line = page.createElement('div');
   line.append(text);
   return line;
 }

@@ -31,6 +31,7 @@ import type { ChartPart, ChartSelection } from '../context.ts';
 import { pathOf } from '../elements.ts';
 import { placePart, removePart } from '../format.ts';
 import { nextPart, ownerOf, stepPart } from '../keys.ts';
+import { clicked } from '../../touch/parts.ts';
 import { isWritten, openPart } from '../text.ts';
 
 const SIZED: ReadonlySet<ChartPart['element']> = new Set(['legend', 'plotArea', 'shape'] as const);
@@ -94,7 +95,7 @@ export class PartEditing implements Mode {
 
   readonly outline: Mode['outline'] = ({ drawing, frame }) => {
     const part = this.#partOf(drawing), shown = chartOf(drawing);
-    return part && shown && boundsOf(this.#layout(shown, frame), part);
+    return part && shown && boundsOfElement(this.#layout(shown, frame), part);
   };
 
   readonly grips: Mode['grips'] = (placed, options) => {
@@ -107,10 +108,7 @@ export class PartEditing implements Mode {
   readonly gripAt: Mode['gripAt'] = ({ drawing, frame }, at, { tolerance }) => {
     const shown = chartOf(drawing), found = shown && hitTest(this.#layout(shown, frame), ...local(frame, at), tolerance);
     if (!found || found.element === 'chart') return undefined;
-    const now = this.#partOf(drawing), owner = ownerOf(found), isWithin = now && equal(ownerOf(now), owner);
-    // The titles of an axis, trendlines and all else that is not one of many are taken at once.
-    const part = isWithin || !(found.element === 'series' || found.element === 'legendEntry') ? found : owner;
-    return { does: 'part', part };
+    return { does: 'part', part: clicked(found, this.#partOf(drawing)) };
   };
 
   // Whether that is the selected part, and a text to write in: a title or a label.
@@ -131,7 +129,7 @@ export class PartEditing implements Mode {
   readonly drag: Mode['drag'] = (document, selection, { path, drawing, frame }, grip, from, to) => {
     const shown = chartOf(drawing);
     if (!shown || grip.does !== 'part') return { ops: [], selection };
-    const element = grip.part.element === 'legendEntry' ? ownerOf(grip.part) : grip.part, layout = this.#layout(shown, frame), box = boundsOf(layout, element);
+    const element = grip.part.element === 'legendEntry' ? ownerOf(grip.part) : grip.part, layout = this.#layout(shown, frame), box = boundsOfElement(layout, element);
     if (element !== grip.part) this.#keep(drawing, element); // who pulls at an entry pulls the legend, and has it afterwards
     const [x, y] = local(frame, from), [toX, toY] = local(frame, to);
     return { ops: box ? placePart(document, { path, element }, box, pulled(box, grip, [toX - x, toY - y]), layout).ops : [], selection };
@@ -162,8 +160,6 @@ export class PartEditing implements Mode {
     return to(nextPart(elementsIn(layout).filter((part) => part.element !== 'chart'), element, press.to));
   }
 }
-
-const boundsOf = (layout: ChartLayout, part: ChartPart): Rect | undefined => (part.element === 'labels' ? undefined : boundsOfElement(layout, part));
 
 // By a handle its side goes along, or else all of it.
 function pulled({ x, y, width, height }: Rect, { handle }: Extract<Grip, { readonly does: 'part' }>, [dx, dy]: Point): Rect {

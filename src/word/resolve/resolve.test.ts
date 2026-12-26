@@ -67,6 +67,9 @@ test('text without a color of its own is white on black', () => {
   const document = documentWith({}), dark = { fill: { rgb: '000000' } } as const;
   expect(look(document, {}).style.fill).not.toEqual(look(document, { shading: dark }).style.fill);
   expect(look(document, {}, { shading: dark }).style.fill).toEqual(look(document, { shading: dark }).style.fill);
+  const onPage = (showBackground: boolean): WordDocument => ({ ...document, background: dark.fill, settings: { ...document.settings, showBackground } });
+  expect(look(onPage(true), {}).style.fill).toEqual(look(document, { shading: dark }).style.fill);
+  expect(look(onPage(false), {}).style.fill).toEqual(look(document, {}).style.fill);
 });
 
 // ---- lists ----

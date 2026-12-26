@@ -8,6 +8,7 @@ import { resolveGeometry, resolveHandles, type ResolvedHandle } from '../geometr
 import { frameInParent, frameMatrix } from '../geometry/transform.ts';
 import type { DrawingEnvironment } from './environment.ts';
 import { DEFAULT_LINE_WIDTH } from '../geometry/reach.ts';
+import { onStageOf } from './drawing.ts';
 import { resolveLook } from './look.ts';
 import { textBox } from './text.ts';
 
@@ -31,13 +32,14 @@ export function hitTest(drawings: readonly Drawing[], x: number, y: number, envi
 function hitDrawing(drawing: Drawing, frame: Frame, x: number, y: number, environment: DrawingEnvironment, tolerance: number): readonly Hit[] {
   if (drawing.hidden) return [];
   if (drawing.type === 'group') {
+    const own = onStageOf(drawing, frame, environment);
     for (const child of drawing.children.toReversed()) {
-      const hit = child.frame && hitDrawing(child, frameInParent(child.frame, { frame, inner: drawing.inner }), x, y, environment, tolerance);
+      const hit = child.frame && hitDrawing(child, frameInParent(child.frame, { frame, inner: drawing.inner }), x, y, own, tolerance);
       if (hit?.length) return [{ drawing, frame, on: hit[0]!.on }, ...hit];
     }
     return [];
   }
-  const space = drawing.type === 'shape' || drawing.type === 'picture' ? environment.space?.(drawing.scene3d, frame) : undefined; // only the face can be hit, not the body behind it
+  const scene3d = drawing.type === 'shape' || drawing.type === 'picture' ? drawing.scene3d : undefined, space = environment.space?.(scene3d, frame, environment.stage); // only the face can be hit, not the body behind it
   const onPage = space?.view.onPlane(x, y) ?? [x, y] as const, point = transformPoint(invertMatrix(frameMatrix(frame)), ...onPage), { width, height } = frame;
   const on = drawing.type === 'shape' ? hitShape(drawing, frame, point, onPage, environment, tolerance) : inside({ x: 0, y: 0, width, height }, point) ? 'fill' : undefined;
   return on ? [{ drawing, frame, on }] : [];

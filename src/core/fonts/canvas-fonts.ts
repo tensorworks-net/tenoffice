@@ -1,15 +1,17 @@
 // `Fonts` that measures with a canvas, and so with the fonts the browser has: the computer's and those the page loaded.
 // Works in a window, in a worker (OffscreenCanvas), and in Node with a canvas package. The canvas is set up as the
 // painter sets it up, so that what is drawn is as wide as what was measured.
+import { entryOf } from '../entries.ts';
 import type { Font } from '../paint/scene.ts';
 import { cssName } from './css.ts';
 import type { DocumentFonts, EmbeddedFace } from './document-fonts.ts';
 import type { FontFile } from './font-file.ts';
 import type { FontMetrics, Fonts } from './fonts.ts';
-import { EAST_ASIAN_GAP, heightsOf, scaled } from './file-fonts.ts';
+import { EAST_ASIAN_GAP, heightsOf, MAY_JOIN, scaled } from './file-fonts.ts';
 import { KnownWidths, type WordWidths } from './known-widths.ts';
 import { provide } from './extras.ts';
 import { OFFICE_DATA_MORE } from './office-data-more.ts';
+import { OFFICE_PAIRS_MORE } from './office-pairs-more.ts';
 import { officeFont, type OfficeFont } from './office-fonts.ts';
 import { hasLetters, widthWith } from './letterings.ts';
 import { type Letters, lettersOf } from './office-letters.ts';
@@ -40,13 +42,19 @@ const PROBES: readonly (readonly [RegExp, string])[] = [
   [/sinhala/i, 'කඛ'], [/tibetan/i, 'ཀཁ'], [/georgian/i, 'აბ'], [/armenian/i, 'աբ'], [/ethiopic/i, 'አቡ'],
   [/symbol|ding|emoji|icon|awesome|marlett|math|music/i, '\uf041\uf04a\uf0b7☎✈♠∑😀𝄞'],
 ];
+// The room between lines of the usual fonts of Linux that have any, in which most documents of LibreOffice are written.
+const GAPS: Readonly<Record<string, number>> = { 'liberation sans': 0.0327, arimo: 0.0327, 'liberation serif': 0.0425, tinos: 0.0425, opensymbol: 0.15, 'stix two text': 0.25 };
 const NO_LIGATURES = '0.0001px';
+// Firefox and WebKit join some letters all the same. Those that a font may join, and a sample to ask whether it joins any.
+const PAIRS = /[fFtTcsgjQ](?=([a-zA-Z]))/g, SAMPLE = 'ffifflfjftttti', APART = ['-kern', '-liga', '-clig'], NEARLY = 0.5;
+// A hyphen where no line ends, which few fonts have: WebKit takes it from another one.
+const FIRM_HYPHEN = /\u2011/g;
 // families for whom nothing else says so
 const EAST_ASIAN = /CJK|hiragino|pingfang|songti|heiti|kaiti|source han|\b(SC|TC|JP|KR|HK)$|[\u3040-\u30ff\u4e00-\u9fff\uac00-\ud7a3]/i;
 
 // The context is for this alone: one of a canvas that nobody draws on. A browser has one without being given it.
 export function canvasFonts(context: Context = new OffscreenCanvas(1, 1).getContext('2d')!, options: CanvasFontsOptions = {}): Fonts {
-  provide({ office: OFFICE_DATA_MORE });
+  provide({ office: OFFICE_DATA_MORE, pairs: OFFICE_PAIRS_MORE });
   const files = new Map<string, FontFile[]>();
   for (const file of options.files ?? []) for (const name of new Set([...file.families, file.names.typographicFamily]))
     files.set(name.toLowerCase(), [...(files.get(name.toLowerCase()) ?? []), file]);
@@ -88,11 +96,12 @@ export function canvasFonts(context: Context = new OffscreenCanvas(1, 1).getCont
     readonly office: ReturnType<typeof officeFont>;
     readonly letters: Letters | undefined;
     ratio: number | undefined;
+    joined: Map<string, number> | false | undefined; // by how much the pairs that it joins are narrower
     readonly words: WordWidths;
     measures: Heights | undefined;
   }
   const measure = (face: Face, text: string, features: readonly string[], rtl: boolean): number => {
-    const own = features.includes('smcp') ? undefined : face.office?.width(text);
+    const own = features.includes('smcp') ? undefined : face.office?.width(text, features);
     if (own !== undefined) return own;
     if (face.letters && hasLetters(text)) return widthWith(face.letters, text, (part) => measure({ ...face, letters: undefined }, part, features, rtl));
     if (face.ratio === undefined) {
@@ -102,10 +111,30 @@ export function canvasFonts(context: Context = new OffscreenCanvas(1, 1).getCont
         : 1;
     }
     setMode(features, rtl);
-    return (measured(face.css, text) * face.ratio) / SIZE;
+    const width = measured(face.css, text) + (features.includes('-liga') ? lostIn(face, text) : 0);
+    return (width * face.ratio) / SIZE;
   };
 
-  // What a canvas knows of a font: how high it is, not how far apart its lines are.
+  // How much narrower a text is because letters were joined in it that should not be.
+  const lostIn = (face: Face, text: string): number => {
+    if (face.joined === false || !MAY_JOIN.test(text)) return 0;
+    setMode(APART, false);
+    const lostBy = (letters: string): number => {
+      const lost = [...letters].reduce((sum, letter) => sum + measured(face.css, letter), 0) - measured(face.css, letters);
+      return Math.abs(lost) > NEARLY ? lost : 0;
+    };
+    if (face.joined === undefined) face.joined = lostBy(SAMPLE) ? new Map() : false;
+    if (!face.joined) return 0;
+    let sum = 0;
+    for (const [first, next] of text.matchAll(PAIRS)) {
+      const pair = first + next!;
+      if (!face.joined.has(pair)) face.joined.set(pair, lostBy(pair));
+      sum += face.joined.get(pair)!;
+    }
+    return sum;
+  };
+
+  // What a canvas knows of a font: how high it is, not how far apart its lines are, which for most is the same.
   const measuresOf = (font: Font, face: Face, resolved: string, file: Pick<FontFile, 'measures'> | undefined): Heights => {
     if (face.office) return face.office;
     if (file) return { heights: heightsOf(file), eastAsian: file.measures.eastAsian };
@@ -116,7 +145,7 @@ export function canvasFonts(context: Context = new OffscreenCanvas(1, 1).getCont
     const x = context.measureText('x'), capital = context.measureText('H');
     const ascent = x.fontBoundingBoxAscent / SIZE || 0.9, descent = x.fontBoundingBoxDescent / SIZE || 0.22,
       xHeight = x.actualBoundingBoxAscent / SIZE || 0.5;
-    return { heights: [ascent, descent, 0, 0.11, 0.05, xHeight / 2, xHeight, capital.actualBoundingBoxAscent / SIZE || 0.7],
+    return { heights: [ascent, descent, entryOf(GAPS, resolved.toLowerCase()) ?? 0, 0.11, 0.05, xHeight / 2, xHeight, capital.actualBoundingBoxAscent / SIZE || 0.7],
       eastAsian: EAST_ASIAN.test(resolved) };
   };
 
@@ -144,7 +173,7 @@ export function canvasFonts(context: Context = new OffscreenCanvas(1, 1).getCont
         const css = `${italic ? 'italic ' : ''}${bold ? 'bold ' : ''}${SIZE}px ${cssName(resolve(family))}, sans-serif`;
         const measured = !names.isItself(family) && options.likeOffice !== false ? { ...font, family: names.measuredAs(family) } : undefined;
         const office = measured && officeFont(measured), letters = office && lettersOf(measured, names.kindOf(family) === 'serif');
-        faces.set(key, (face = { css, office, letters, ratio: undefined, words: new Map(), measures: undefined }));
+        faces.set(key, (face = { css, office, letters, ratio: undefined, joined: undefined, words: new Map(), measures: undefined }));
       }
       return face;
     };
@@ -159,12 +188,17 @@ export function canvasFonts(context: Context = new OffscreenCanvas(1, 1).getCont
         ?? listed(font);
     };
 
-    const known = new KnownWidths((font) => faceOf(font).words, (text, font, { features = [], rtl = false }) => measure(faceOf(font), text, features, rtl));
+    const known = new KnownWidths((font) => faceOf(font).words, (text, font, { features = [], rtl = false }) => measure(faceOf(font), text.replace(FIRM_HYPHEN, '-'), features, rtl));
     const ofDocuments = new WeakMap<DocumentFonts, Fonts>();
     const fonts: Fonts = {
       resolve,
       file: listed,
       width: (text, font, options) => known.width(text, font, options),
+      written(text, font, { features = [] } = {}) {
+        const face = faceOf(font), plain = text.replace(FIRM_HYPHEN, '-');
+        if (!features.includes('-liga') || !lostIn(face, plain)) return plain;
+        return plain.replace(PAIRS, (first, next: string) => (face.joined && face.joined.get(first + next) ? `${first}\u200c` : first));
+      },
       metrics(font: Font): FontMetrics {
         const face = faceOf(font);
         face.measures ??= measuresOf(font, face, resolve(font.family), fileOf(font));

@@ -145,13 +145,13 @@ export function axisView(use: AxisUse, uses: readonly AxisUse[], { width, height
   // Labels are on the side of the low values, but outside where the axis was put at the other end.
   const outside = line === 1 - low && line !== low && (axis.crossesAt ?? 'auto') !== 'auto' ? 1 - low : low;
   const side = position === 'low' ? low : position === 'high' ? 1 - low : outside;
-  const labels = axis.hidden || position === 'none' ? NO_LABELS : labelsOf(use, scale, { vertical, font, length: vertical ? height : width, ...(!vertical && spans) }, kit);
+  const labels = axis.hidden || position === 'none' ? NO_LABELS : kit.rules.labelsOf(use, scale, { vertical, font, length: vertical ? height : width, ...(!vertical && spans) }, kit);
   return { ...use, font, scale, labels, ...(on && { on }), line, labelsAt: position === 'nextTo' || position === 'none' ? line : side, outwards: side ? 1 : -1 };
 }
 
 export const axisFont = (axis: Axis, { font, auto }: Kit): CharacterProps => fontOf(font, auto.fonts.axis, axis.font);
 
-function labelsOf(use: AxisUse, scale: Scale, placement: Placement, kit: Kit): AxisLabels {
+export function labelsOf(use: AxisUse, scale: Scale, placement: Placement, kit: Kit): AxisLabels {
   return scale.band === 0 ? valueLabels(use.axis, scale, axisFormat(use), placement, kit) : categoryLabels(use.axis, scale, use.plots[0]!.categories, placement, kit);
 }
 

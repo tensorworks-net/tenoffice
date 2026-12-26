@@ -49,6 +49,26 @@ test('what was written, deleted, formatted, set and moved, and by whom', () => {
   ]);
 });
 
+test('a stretch of text that was moved is told as that, by whoever saw to it that it is there', () => {
+  const ann = open(1), bob = open(2);
+  bob.apply({ path: ['body'], move: 4, count: 4, to: 0 });
+  meet(ann, bob);
+  const { version } = ann;
+  ann.apply({ path: ['body'], move: 14, count: 5, to: 0 });
+  ann.apply(write(2, { insert: 'x' }));
+  meet(ann, bob);
+  expect(plainText(bob.document.body)).toBe('foxur\ntwo one three');
+  expect(compare(bob.at(version), bob.at())).toEqual([
+    { kind: 'moved', path: ['body'], by: 1, at: 0, count: 2 }, { kind: 'added', path: ['body'], by: 1, at: 2, count: 1 }, { kind: 'moved', path: ['body'], by: 1, at: 3, count: 3 },
+  ]);
+  bob.undo();
+  ann.undo();
+  ann.undo();
+  meet(ann, bob);
+  expect(plainText(bob.document.body)).toBe('one two three\nfour');
+  expect(compare(bob.at(version), bob.at())).toEqual([{ kind: 'moved', path: ['body'], by: 2, at: 4, count: 4 }]);
+});
+
 test('what is undone is as if it had not been, and who undid something from before is the one who changed it', () => {
   const ann = open(1), judge = open(OWNER);
   ann.apply(write(0, { insert: 'A' }));

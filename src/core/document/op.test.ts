@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
-import { embedded, paragraph, plainText, richText, run, type RichText } from '../text/text.ts';
-import { apply, applyAll, get, mapPath, mapPosition, type Op } from './op.ts';
+import { embedAt, embedded, paragraph, plainText, richText, run, textLength, type RichText } from '../text/text.ts';
+import { apply, applyAll, get, inLetters, mapPath, mapPosition, type Op } from './op.ts';
 
 const cell = (text: string) => ({ content: richText(text) });
 const document = {
@@ -110,4 +110,23 @@ test('positions move with their text', () => {
   expect(mapPosition(at, { path: CELL, delta: [{ insert: 'xx' }] })).toEqual({ path: CELL, offset: 4 });
   expect(mapPosition(at, { path: ['body'], delta: [{ insert: 'x' }] })).toEqual({ path: CELL.with(1, 4), offset: 2 });
   expect(mapPosition(at, { path: ['title'], set: 'y' })).toBe(at);
+});
+
+test('a stretch of a text is moved, with what is in it', () => {
+  const [ab, table, last] = document.body.blocks, op: Op = { path: ['body'], move: 3, count: 1, to: 0 };
+  const { body } = apply(document, op);
+  expect(body.blocks).toEqual([table, ab, last]);
+  expect(body.blocks[0]).toBe(table);
+  expect(apply(document, { path: ['body'], move: 1, count: 1, to: 1 })).toBe(document);
+  for (const [move, count, to] of [[0, 1, 7], [5, 3, 0], [-1, 1, 0]] as const) expect(() => apply(document, { path: ['body'], move, count, to })).toThrow(RangeError);
+  // A cell of the table is found again, and so is every place.
+  expect(mapPath(CELL, op)).toEqual(CELL.with(1, 0));
+  for (let offset = 0; offset < textLength(document.body); offset++) {
+    const now = mapPosition({ path: ['body'], offset }, op)!, before = embedAt(document.body, offset);
+    if (before) expect(embedAt(body, now.offset)).toBe(before);
+  }
+  // Who has to know which letters come and go is told.
+  const told = inLetters(document, [op, { path: ['title'], set: 'y' }]);
+  expect(told.map((one) => Object.keys(one))).toEqual([['path', 'delta'], ['path', 'set']]);
+  expect(applyAll(document, told)).toEqual({ ...document, title: 'y', body });
 });

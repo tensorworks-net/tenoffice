@@ -4,6 +4,7 @@
 // A fill alone makes a sheet longer, but no page worth printing.
 import { maxOf, minOf } from '../../../core/lists.ts';
 import type { Rect, Scene } from '../../../core/paint/scene.ts';
+import { isRichText, type RichText } from '../../../core/text/text.ts';
 import { type CellRange, MAX_COLUMNS, MAX_ROWS, WHOLE_SHEET } from '../../grid.ts';
 import type { Cell, CellFormat, CellValue, ConditionalRule, RowInfo, Sheet, SheetDrawing, Workbook } from '../../model.ts';
 import { parseCell, parseRanges } from '../../refs.ts';
@@ -13,7 +14,7 @@ import { cellsOf, type SheetEnvironment } from '../environment.ts';
 import { columnAt, rangeRect, type SheetGeometry } from '../geometry.ts';
 import { charactersWidth, lineOf } from '../line.ts';
 import type { Look } from '../look.ts';
-import { placeText, sideOf } from '../place.ts';
+import { neededWidth, placeText, sideOf } from '../place.ts';
 import { RangeIndex } from '../ranges.ts';
 import { PIXEL } from '../sizes.ts';
 import { mergesOf } from '../merges.ts';
@@ -107,10 +108,10 @@ export class SheetContents implements ShownPages {
 
   #addCells(): void {
     const { grid } = this.#sheet, { rows, columns } = this.#geometry, cells = cellsOf(this.#workbook, this.#environment), { isMerged } = this.#view;
-    const empty = printsEmptyPages(this.#workbook, this.#environment) ? undefined : new EmptyCells(), last = grid.used?.right ?? 0;
+    const empty = printsEmptyPages(this.#workbook, this.#environment) ? undefined : new EmptyCells((column) => this.#lookSeen(grid.column(column)?.format)), last = grid.used?.right ?? 0;
     const widths = Float64Array.from({ length: last + 1 }, (_, column) => columns.size(column));
     // A text waits for the cell after it. Between two that are not empty it goes nowhere, which is so for most of them.
-    let text = '', textRow = -1, textColumn = -1, isHeld = false, fullRow = -1, fullColumn = -1, line = -1, height = 0;
+    let text: string | RichText = '', textRow = -1, textColumn = -1, isHeld = false, fullRow = -1, fullColumn = -1, line = -1, height = 0;
     const place = (held: boolean): void => {
       if (textRow >= 0 && !(isHeld && held)) this.#addText(textRow, textColumn, text, last);
       textRow = -1;
@@ -124,14 +125,14 @@ export class SheetContents implements ShownPages {
       const value = formula === undefined ? given : cells.value(this.#index, row, column), shows = this.#shows(format);
       const seen = height > 0 && width > 0 && (shows !== undefined || (value !== undefined && value !== '' && !isMerged(row, column))); // text is wherever it is in the merged cells
       if (seen) this.#rows[row] = this.#columns[column] = 1;
-      if (!seen && formula === undefined) return; // a formula counts whatever it gives
-      if (empty && formula === undefined && !isFull) return empty.empty(row, column, this.#lookOf(format));
+      if (empty && formula === undefined && !isFull && height > 0 && width > 0) empty.empty(row, column, this.#lookSeen(format));
+      if (formula === undefined && (!seen || (empty && !isFull))) return; // a formula counts whatever it gives
       empty?.content(row, column);
       if (height && row > this.#bottom) this.#bottom = row;
       if (width && column > this.#right) this.#right = column;
       const spilled = formula !== undefined && grid.cell(row, column)?.dynamic ? cells.filled(this.#index, row, column) : undefined;
       if (spilled) this.#add(this.#perhaps, spilled);
-      if (typeof value === 'string' && seen) [text, textRow, textColumn, isHeld] = [value, row, column, follows && this.#lies(format)];
+      if (seen && (typeof value === 'string' || isRichText(value))) [text, textRow, textColumn, isHeld] = [value, row, column, follows && this.#lies(format)];
     });
     place(false);
     for (const [row, column] of empty?.ends() ?? []) {
@@ -141,7 +142,7 @@ export class SheetContents implements ShownPages {
   }
 
   // The text of a cell where it goes over others.
-  #addText(row: number, column: number, value: string, last: number): void {
+  #addText(row: number, column: number, value: string | RichText, last: number): void {
     const { look } = this.#view.at(row, column), line = { top: row, bottom: row };
     if (look.rotation !== 0) return this.#mark(this.#perhaps, { ...line, left: column - LEANING, right: column + LEANING });
     if (look.horizontal === 'centerContinuous') return this.#mark(this.#perhaps, { ...line, left: column, right: last });
@@ -151,8 +152,8 @@ export class SheetContents implements ShownPages {
   }
 
   // The first and the last column that a text covers.
-  #reachOf(row: number, column: number, value: string, look: Look): readonly [number, number] {
-    const { looks, options, isEmpty, isMerged } = this.#view, { columns, rtl } = this.#geometry, side = sideOf({ value, look });
+  #reachOf(row: number, column: number, text: string | RichText, look: Look): readonly [number, number] {
+    const { looks, options, isEmpty, isMerged } = this.#view, { columns, rtl } = this.#geometry, { value } = this.#view.at(row, column), side = sideOf({ value, look });
     const isFree = (at: number): boolean => at >= 0 && at < MAX_COLUMNS && isEmpty(row, at) && !isMerged(row, at);
     const goesOn = side !== (rtl ? 'left' : 'right') && isFree(column + 1), goesBack = side !== (rtl ? 'right' : 'left') && isFree(column - 1);
     if (!goesOn && !goesBack) return [column, column];
@@ -163,10 +164,11 @@ export class SheetContents implements ShownPages {
       if (goesBack) while (columns.start(from) > columns.start(column) - over && isFree(from - 1)) from--;
       return [from, to];
     };
+    if (typeof text !== 'string') return covered(neededWidth(this.#view.at(row, column), looks, options) - look.indent);
     // It is measured to the point only if the column that it ends in depends on that.
-    const rough = charactersWidth(value, look, looks.fonts), least = covered(0.9 * rough), most = covered(1.1 * rough);
-    const isClear = value.length > LONG || (least[0] === most[0] && least[1] === most[1]);
-    return covered(isClear ? rough : lineOf(value, look, looks, options).width);
+    const rough = charactersWidth(text, look, looks.fonts), least = covered(0.9 * rough), most = covered(1.1 * rough);
+    const isClear = text.length > LONG || (least[0] === most[0] && least[1] === most[1]);
+    return covered(isClear ? rough : lineOf(text, look, looks, options).width);
   }
 
   // Of merged cells what is filled counts, or else where the text is: whole columns may be merged.
@@ -218,6 +220,9 @@ export class SheetContents implements ShownPages {
       this.#lying.set(format, (does = rotation === 0 && horizontal !== 'centerContinuous'));
     }
     return does;
+  }
+  #lookSeen(format: CellFormat | undefined): string | undefined {
+    return this.#shows(format) && this.#lookOf(format);
   }
   // The same for formats that look the same in an empty cell.
   #lookOf(format: CellFormat | undefined): string {
