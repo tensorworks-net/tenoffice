@@ -64,14 +64,23 @@ export function readBookmarks(part: PartOf, count: { next: number }, codepage?: 
 
 export const GROUPS: Readonly<Record<number, string>> = { 0xffff: 'everyone', 0xfffe: 'administrators', 0xfffd: 'contributors', 0xfffc: 'owners', 0xfffb: 'editors' };
 
+// Strings whose count is a long one, with eight bytes each that begin with the number of a group or a user. Word puts a number of its own into
+// the string; it may be empty.
+function readWhom(names: Uint8Array | undefined): number[] {
+  const all: number[] = [];
+  if (names && names.length > 8) for (let at = 8; at + 2 < names.length; at += 8) {
+    at += 2 + (names[at]! | (names[at + 1]! << 8)) * 2;
+    if (at + 8 <= names.length) all.push(names[at]! | (names[at + 1]! << 8));
+  }
+  return all;
+}
+
 export function readPermissions(part: PartOf, count: { next: number }): Range[] {
-  const info = part('permissionNames'), users = readStrings(part('permissionUsers')).texts;
-  if (!info || info.length < 8) return [];
-  // A list of strings whose count is a long one, and which are all empty but for the eight bytes that go with each.
+  const users = readStrings(part('permissionUsers')).texts, whom = readWhom(part('permissionNames'));
   return rangesOf(readPlc(part('permissionStarts'), 6), readPlc(part('permissionEnds'), 0), 4).flatMap(({ start, end, bits }, i) => {
-    const at = 8 + i * 10 + 2;
-    if (at + 2 > info.length) return [];
-    const user = info[at]! | (info[at + 1]! << 8), id = String(count.next++), group = GROUPS[user], editor = users[user - 1];
+    const user = whom[i];
+    if (user === undefined) return [];
+    const id = String(count.next++), group = GROUPS[user], editor = users[user - 1];
     return [{ start, end, open: { type: 'permissionStart', id, ...(group ? { group } : editor && { editor }), ...columnsOf(bits) } as PermissionStart, close: { type: 'permissionEnd', id } as PermissionEnd }];
   });
 }

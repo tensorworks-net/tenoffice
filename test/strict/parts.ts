@@ -148,6 +148,15 @@ export function checkParts(streams: DocStreams, fib: Fib, text: TextOf, tell: Te
   bookmarks('bookmarks', named.length, 'bookmarkStarts', 'bookmarkEnds', text.length, false);
   bookmarks('ranges of comments', rangeNames.extras.length, 'commentRangeStarts', 'commentRangeEnds', lengths.main, true);
 
+  // ---- who may edit what ----
+  // Strings with eight bytes each, of which the second two are always 1 in files from Word, which does not open one with another number.
+  const editors = fib.part('permissionNames');
+  for (let i = 0, at = 8; i < (editors.length ? u32(editors, 2) : 0); i++) {
+    at += 2 + u16(editors, at) * 2;
+    if (u16(editors, at + 2) !== 1) tell('Who may edit something is not said as Word does', u16(editors, at + 2));
+    at += 8;
+  }
+
   // ---- fonts, authors, strings about the document ----
   const associated = strings(fib.part('associated'), 'associated', 0, tell).texts;
   if (associated.length !== 18) tell('There are not 18 strings about the document', associated.length);

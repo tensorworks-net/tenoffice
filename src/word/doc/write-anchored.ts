@@ -72,7 +72,7 @@ export function writePermissions(target: Target): void {
     return users.indexOf(editor) + 1;
   };
   const all = putRanges(target, 'permissionStarts', 'permissionEnds', rangesOf(target, writer.permissions), target.total, true), names = new Bytes().u16(0xffff).u32(all.length).u16(8);
-  for (const permission of all) names.u16(0, numberOf(permission), 0, 0, 0);
+  for (const permission of all) names.u16(0, numberOf(permission), 1, 0, 0); // without the 1 Word does not open the file
   put('permissionNames', names.take());
   put('permissionUsers', writeStrings(users));
 }

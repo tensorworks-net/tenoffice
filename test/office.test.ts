@@ -47,6 +47,7 @@ const texts = documents(), books = workbooks(), decks = presentations();
 const REFUSED: Readonly<Record<string, readonly string[]>> = {
   'list.doc': ['There is something between the levels of the lists and their uses'],
   'thick.doc': ['A modification has a value that it may not have'],
+  'permission.doc': ['Who may edit something is not said as Word does'],
   'letter.doc': ['The list of the pages of formatting is at the start of the table stream'],
   'everything.docx': ['A shape has no outline'],
   'budget.xlsx': ['There are words among the numbers of a chart'],

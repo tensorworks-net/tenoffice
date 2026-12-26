@@ -6,6 +6,7 @@ import { NO_LIST, type CharacterProps, type ParagraphProps } from '../../core/te
 import type { Block, Inline, Paragraph, RichText } from '../../core/text/text.ts';
 import { createDocument } from '../create.ts';
 import type { BookmarkStart, ListLevel, WordDocument } from '../model.ts';
+import { readPermissions } from './anchored.ts';
 import { MACROS, VBA } from './fib.ts';
 import { doc } from './index.ts';
 import { open } from './open.ts';
@@ -265,6 +266,12 @@ it('writes who may edit what, and the color of the pages', () => {
     { embed: { type: 'permissionStart', group: 'everyone' } }, { text: 'a' }, { embed: { type: 'permissionEnd' } }, { embed: { type: 'permissionStart', editor: 'x@example.com' } }, { text: 'b' }, { embed: { type: 'permissionEnd' } },
   ]);
   expect(document.background).toEqual({ rgb: 'FFEECC' });
+});
+it('reads who may edit what as Word writes it, with a number of its own in the names', () => {
+  const file = write(createDocument(text(paragraph([embed({ type: 'permissionStart', id: '1', group: 'everyone' }), run('a'), embed({ type: 'permissionEnd', id: '1' })])))), at = Buffer.from(file).indexOf(Buffer.from('ffff01000000080000 00ffff0100'.replace(' ', ''), 'hex'));
+  expect(at).toBeGreaterThan(0);
+  const whom = { permissionNames: Uint8Array.from([0xff, 0xff, 1, 0, 0, 0, 8, 0, 2, 0, 0xa0, 0x18, 0xf7, 0x5c, 0xff, 0xff, 1, 0, 0, 0, 0, 0]), permissionStarts: Uint8Array.from([2, 0, 0, 0, 13, 0, 0, 0, 0, 0, 0, 0, 0, 0]), permissionEnds: Uint8Array.from([8, 0, 0, 0, 13, 0, 0, 0]) } as Partial<Record<string, Uint8Array>>;
+  expect(readPermissions((part) => whom[part], { next: 1 })).toMatchObject([{ start: 2, end: 8, open: { group: 'everyone' } }]);
 });
 it('writes the fonts of the theme by the names they have there', () => {
   const { defaults } = trip(['a'], { defaults: { character: { font: { latin: '+mn-lt' } }, paragraph: {} } });
