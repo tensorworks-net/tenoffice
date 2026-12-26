@@ -57,6 +57,11 @@ test('formulas that nobody has worked out are said to be missing where only resu
   expect(said).toEqual(['Formulas of which only the results are written: 1', '1 formulas have no result yet and are left empty: see calculate']);
 });
 
+test('no file is read with merged cells that overlap, which Excel would not open again as .xlsx', async () => {
+  const book = createWorkbook({ sheets: [{ name: 'One', merges: ['C1:D3', 'B2:C2', 'A5:B5', 'A5:E5'] }] });
+  for (const format of ['xls', 'xlsx', 'xlsb', 'ods'] as const) expect((await read(await write(book, format)))!.sheets[0]!.merges, format).toEqual(['C1:D3', 'A5:B5']);
+});
+
 test('a format that has only the values of one sheet says once what it leaves out, and nothing if that is nothing', async () => {
   const said = async (sheets: readonly NewSheet[], format: WorkbookFormat): Promise<string[]> => {
     const messages: string[] = [];

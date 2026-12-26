@@ -5,6 +5,7 @@ import { ShapeIds } from '../../core/drawing/ooxml/ids.ts';
 import { entryOf, setEntry } from '../../core/entries.ts';
 import type { Hyperlink } from '../../core/text/properties.ts';
 import { attribute, child, decodeXml, elements, type XmlElement } from '../../core/package/xml.ts';
+import { soundMerges } from '../edit/ranges.ts';
 import { EMPTY_GRID, GridBuilder } from '../grid.ts';
 import type { CellComment, CellFormat, PivotCacheField, PivotTable, Sheet, SheetTable, SlicerItems } from '../model.ts';
 import type { CellSink } from './cells.ts';
@@ -93,9 +94,7 @@ export function readSheet(basics: Basics, part: string, context: SheetContext): 
     defaults = readDefaults(root),
     protection = readProtection(root),
     protectedRanges = readProtectedRanges(root);
-  const merges = [...elements(child(root, 'x:mergeCells'), 'x:mergeCell')].flatMap(({ attributes: { ref } }) =>
-    ref ? [refs.read(ref)] : [],
-  );
+  const merges = soundMerges([...elements(child(root, 'x:mergeCells'), 'x:mergeCell')].flatMap(({ attributes: { ref } }) => (ref ? [refs.read(ref)] : [])));
   const conditions = readConditions(root, extension(root, CONDITIONS), differentials),
     validations = readValidations(root, extension(root, VALIDATIONS));
   const filter = readFilter(root, differentials),

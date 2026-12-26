@@ -2,7 +2,7 @@
 // by side, so they are gone through from top to bottom or from left to right, and each is compared only with those that are beside it.
 import { append } from '../../core/lists.ts';
 import type { CellRange } from '../grid.ts';
-import { intersection, without } from '../refs.ts';
+import { intersection, parseRange, without } from '../refs.ts';
 
 // For each range which of some others it shares cells with, by their index, the topmost first.
 export function meeting(ranges: readonly CellRange[], others: readonly CellRange[]): number[][] {
@@ -19,6 +19,24 @@ export function meeting(ranges: readonly CellRange[], others: readonly CellRange
     if (isAcross) found[i]!.sort((a, b) => others[a]!.top - others[b]!.top);
   }
   return found;
+}
+
+// Which ranges cannot stay, for they cannot be read or an earlier one that stays has some of their cells.
+export function late(texts: readonly string[], isWrong: (range: CellRange) => boolean = () => false): number[] {
+  const ranges = texts.map(parseRange), there = ranges.flatMap((range, i) => (range ? [{ range, i }] : []));
+  const areas = there.map(({ range }) => range), gone = new Set(ranges.flatMap((range, i) => (range && !isWrong(range) ? [] : [i])));
+  for (const [k, found] of meeting(areas, areas).entries()) {
+    const { i } = there[k]!;
+    if (found.some((other) => there[other]!.i < i && !gone.has(there[other]!.i))) gone.add(i);
+  }
+  return [...gone].sort((a, b) => a - b);
+}
+
+// Merged cells as Excel has them: where some share cells the first stays. It does so with those of .xls and .ods; an .xlsx or .xlsb in
+// which they do it does not open at all (measured with Excel 2021).
+export function soundMerges(merges: readonly string[]): readonly string[] {
+  const gone = new Set(late(merges));
+  return gone.size ? merges.filter((_, i) => !gone.has(i)) : merges;
 }
 
 // The parts of a range that are in no other: from [B1:B9, A5:C5] the second gives A5 and C5.

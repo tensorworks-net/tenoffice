@@ -13,6 +13,7 @@ import type {
   CalculationSettings, Cell, CellComment, CellFormat, CellValue, ColumnInfo, DefinedName, ErrorCode, RowInfo, Sheet, SheetView,
   Workbook,
 } from '../model.ts';
+import { soundMerges } from '../edit/ranges.ts';
 import { cellName, rangeName } from '../refs.ts';
 import { widthOfPoints } from '../widths.ts';
 import { readFormula } from '../xlsx/formula.ts';
@@ -148,7 +149,7 @@ class SheetReader {
       ...(tabColor && { tabColor }),
       ...(Object.keys(defaults).length && { defaults }),
       ...(Object.keys(full).length && { view: full }),
-      ...(this.#merges.length && { merges: this.#merges }),
+      ...(this.#merges.length && { merges: soundMerges(this.#merges) }),
       ...(conditions.length && { conditions }),
       ...(validations.length && { validations }),
       ...(filter && { filter }),

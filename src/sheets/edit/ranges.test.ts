@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import type { CellRange } from '../grid.ts';
 import { parseRanges, rangesName } from '../refs.ts';
-import { apart, cutOut, joined, meeting } from './ranges.ts';
+import { apart, cutOut, joined, meeting, soundMerges } from './ranges.ts';
 import { random } from './testing.ts';
 
 const does = (what: (...lists: readonly CellRange[][]) => CellRange[], ...lists: readonly string[]): string =>
@@ -12,6 +12,10 @@ test('ranges apart, joined and cut', () => {
   expect(does(joined, 'A1 A2:A3 B1:B3')).toBe('A1:B3');
   expect(does(cutOut, 'A1:A9 C1', 'A8 A2:B3')).toBe('A1 A4:A7 A9 C1');
   expect(meeting(parseRanges('A1:A9 C1 A8'), parseRanges('A8 A2:B3'))).toEqual([[1, 0], [], [0]]);
+});
+
+test('of merged cells that share some the first stay', () => {
+  expect([['A5:B5', 'A5:E5'], ['A5:E5', 'A5:B5'], ['B2:D4', 'C3:E5', 'E5:F6'], ['H1:I2', 'H1:I2']].map(soundMerges)).toEqual([['A5:B5'], ['A5:E5'], ['B2:D4', 'E5:F6'], ['H1:I2']]);
 });
 
 test('thousands of ranges, one below the other or side by side, are not each compared with all', () => {

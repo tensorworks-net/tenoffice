@@ -21,6 +21,7 @@ import { child, elements, isElement, serialize, xml, type XmlElement } from '../
 import type { CalculationSettings, CellComment, DefinedName, PivotTable, Sheet, SheetDrawing, SheetView, Workbook } from '../model.ts';
 import { NORMAL } from '../format.ts';
 import { GridBuilder } from '../grid.ts';
+import { soundMerges } from '../edit/ranges.ts';
 import { parseArea, parseRange, rangeName, rangeOf } from '../refs.ts';
 import { plainValue } from '../xlsx/strings.ts';
 import { COLUMN_UNIT } from '../widths.ts';
@@ -110,7 +111,7 @@ function readWorkbook(file: OdfFile, body: XmlElement, rows: Rows, warn: SheetsI
     if (tab) sheet.tabColor = sheetColor(tab);
     const view: SheetView = { ...views.of(name), ...(look['style:writing-mode']?.startsWith('rl') && { rtl: true }) };
     if (Object.keys(view).length) sheet.view = view;
-    if (reader.merges.length) sheet.merges = reader.merges;
+    if (reader.merges.length) sheet.merges = soundMerges(reader.merges);
     const links = [...reader.links, ...[...reader.linked].flatMap(([style, cells]) => cells.ranges().map((range) => ({ range: rangeName(range), link: formats.link(style)! })))];
     if (links.length) sheet.links = links;
     const conditions = readConditions(table, formats);

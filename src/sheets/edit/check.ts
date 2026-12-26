@@ -11,7 +11,7 @@ import type { Cell, CellComment, Sheet, Workbook } from '../model.ts';
 import { cellName, contains, intersection, parseRange, parseRanges, rangeName, sameName } from '../refs.ts';
 import { renameInFormula } from '../shift.ts';
 import { cutConditions, meets, replaceItems, setRanges, type Conditional } from './attached.ts';
-import { apart, cutOut, meeting } from './ranges.ts';
+import { apart, cutOut, late, meeting } from './ranges.ts';
 import { heightOf, isIn, isOneCell, putCells, widthOf, type CellChange } from './selection.ts';
 import { withRows } from './structure.ts';
 import { followTables, freeTableName, rewriteFormulas, tablesOf } from './table-cells.ts';
@@ -82,17 +82,6 @@ function again(list: readonly string[]): number[] {
 
 // Whether two of some ranges share cells.
 const overlap = (ranges: readonly CellRange[]): boolean => ranges.length > 1 && meeting(ranges, ranges).some((found) => found.length > 1);
-
-// Which ranges cannot stay, for they cannot be read or an earlier one that stays has some of their cells.
-function late(texts: readonly string[], isWrong: (range: CellRange) => boolean = () => false): number[] {
-  const ranges = texts.map(parseRange), there = ranges.flatMap((range, i) => (range ? [{ range, i }] : []));
-  const areas = there.map(({ range }) => range), gone = new Set(ranges.flatMap((range, i) => (range && !isWrong(range) ? [] : [i])));
-  for (const [k, found] of meeting(areas, areas).entries()) {
-    const { i } = there[k]!;
-    if (found.some((other) => there[other]!.i < i && !gone.has(there[other]!.i))) gone.add(i);
-  }
-  return [...gone].sort((a, b) => a - b);
-}
 
 const wrongTables = ({ tables = [] }: Sheet): number[] => (tables.length ? late(tables.map(({ range }) => range)) : []);
 

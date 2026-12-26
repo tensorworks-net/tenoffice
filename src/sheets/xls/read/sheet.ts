@@ -3,6 +3,7 @@ import { setEntry } from '../../../core/entries.ts';
 import { GridBuilder } from '../../grid.ts';
 import type { KeptPart } from '../../../core/document/document.ts';
 import type { AutoFilter, CellFormat, CellValue, PivotCache, Sheet } from '../../model.ts';
+import { soundMerges } from '../../edit/ranges.ts';
 import { parseRange, rangeName } from '../../refs.ts';
 import type { Reader } from '../../../core/ole/biff/bytes.ts';
 import { readBackground } from '../bitmap.ts';
@@ -138,7 +139,7 @@ function contentHandlers(sheet: SheetDraft): Handlers & { readonly end: () => vo
       if (link && text) link.link = { ...link.link, tooltip: text };
     },
     end: () => {
-      if (merges.length) sheet.merges = merges;
+      if (merges.length) sheet.merges = soundMerges(merges);
       if (links.length) sheet.links = links;
     },
   };

@@ -165,7 +165,7 @@ function checkObjects({ records, charts }: Part, art: ArtGroup | undefined, know
     if (name !== 'Note') continue;
     const id = u16(data, 6), author = u16(data, 8);
     if (kinds.get(id) !== NOTE) tell('A note has no object', id); else if (!withText.has(id)) tell('A note has no text', id);
-    if (author < 1 || author > 54) tell('The author of a note has a name of another length than is allowed', author);
+    if (author > 54) tell('The author of a note has a name of another length than is allowed', author); // Excel 2021 writes 0 where there is none
   }
   if (!parts.length) return;
   const shapes = checkArt(parts, art, known, tell), has = (shape: ArtShape, type: number): boolean => shape.record.children.some((one) => one.type === type);

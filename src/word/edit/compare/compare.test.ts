@@ -7,6 +7,7 @@ import { validate } from '../check.ts';
 import { acceptRevisions, rejectRevisions } from '../revisions.ts';
 import { document, shown, table } from '../testing.ts';
 import { compareDocuments, type CompareOptions } from './index.ts';
+import { headersOf } from './sections.ts';
 
 const HOME: TextSelection = select(['body'], 0), who = { author: 'Ann' };
 
@@ -103,6 +104,16 @@ test('sections, headers and lists that have other ids', () => {
   const definition = { levels: [{ format: 'decimal', text: '%1.' }] }, item = (id: string) => [paragraph('item', { list: { id, level: 0 } })];
   const same = compareDocuments(document(item('1'), { lists: { 1: { definition: 'd' } }, listDefinitions: { d: definition } }), document(item('7'), { lists: { 7: { definition: 'e' } }, listDefinitions: { e: definition } }), who);
   expect(told(same.document.body.blocks)).toBe('item\n');
+});
+
+test('a section keeps its header when the one before, that had it as well, comes or goes', () => {
+  const { section } = document(''), h1 = { blocks: [paragraph('top')] }, own = { ...section, headers: { default: 'h1' } };
+  const one = document([paragraph('one', { section: own }), paragraph('two')], { headers: { h1 } }), more = document([paragraph('new', { section: own }), paragraph('one', { section }), paragraph('two')], { headers: { h1 } });
+  const shown = (document: WordDocument): unknown => headersOf(document).map(({ shows }) => document.headers[shows.headers.default ?? '']);
+  for (const [first, second] of [[one, more], [more, one]] as const) {
+    const { document: both } = compareDocuments(first, second, who);
+    expect([both, applyAll(both, acceptRevisions(both, HOME).ops), applyAll(both, rejectRevisions(both, HOME).ops)].map(shown)).toEqual([[h1, h1, h1], shown(second), shown(first)]);
+  }
 });
 
 test('a control that comes around paragraphs of which the last has gone', () => {

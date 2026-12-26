@@ -40,6 +40,19 @@ def as_seen(root):
         if element is not root and etree.QName(element).namespace in ignored and element.getparent() is not None: element.getparent().remove(element)
     return root
 
+# Whether two areas of merged cells share any: Excel does not open such a file. From top to bottom, each beside those that have not ended.
+def share_cells(refs):
+    column = lambda letters: sum((ord(letter) - 64) * 26 ** i for i, letter in enumerate(reversed(letters)))
+    areas, there = [], []
+    for ref in refs:
+        ends = [(int(row), column(letters)) for letters, row in re.findall(r'([A-Z]+)([0-9]+)', ref)]
+        if ends: areas.append((*ends[0], *ends[-1]))
+    for top, left, bottom, right in sorted(areas):
+        there = [area for area in there if area[2] >= top]
+        if any(area[1] <= right and area[3] >= left for area in there): return True
+        there.append((top, left, bottom, right))
+    return False
+
 def problems(path):
     archive = zipfile.ZipFile(path)
     names = {name.lower(): name for name in archive.namelist()}
@@ -76,6 +89,7 @@ def problems(path):
             if element.tag == X + 'c':
                 if int(element.get('s') or 0) >= max(formats, 1): yield 'c@s is too large', name
                 if element.get('t') == 's' and int(element.findtext(X + 'v') or 0) >= texts: yield 'the text of a cell is not there', name
+        if share_cells([one.get('ref', '') for one in root.iter(X + 'mergeCell')]): yield 'merged cells overlap', name
         if root.tag == X + 'table': tables[root.get('id')] += 1; tables[(root.get('displayName') or '').lower()] += 1
         if schema and not schema.validate(as_seen(root)):
             for error in schema.error_log:
