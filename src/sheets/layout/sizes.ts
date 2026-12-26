@@ -212,12 +212,12 @@ export const EDGES = 10 * DOT;
 // How thick its lines are around the grid and between headings, in every size.
 export const OUTER_LINE = 8 * DOT;
 
-// The room beside text there, as on the screen a quarter of a digit, but in whole dots. All to a tenth of a dot on the left in 60
-// workbooks with other fonts, each in three sizes; on the right and in the middle it goes with how Excel rounds letters. Lines that
-// are broken may be longer: all but half a digit and 5.5 dots of the column (asked with words of all lengths in 12 workbooks).
-export function printedRoom({ pixels, points }: Digit, scale: number): { readonly before: number; readonly after: number; readonly middle: number; readonly longer: number } {
-  const dot = DOT / scale, digit = (pixels * points) / dot, quarter = Math.ceil(digit / 4 - 1e-6);
-  return { before: (quarter + 3.5) * dot, after: (quarter + 4.5) * dot, middle: 3.7 * dot, longer: (2 * quarter + 2.5 - digit / 2) * dot };
+// The room beside text there: a quarter of a digit of the cell's own font, in whole dots. All to a tenth of a dot on the left in 74
+// workbooks with other fonts, in three sizes; on the right and in the middle it goes with how Excel rounds letters. Lines that are
+// broken may be 3 dots longer, asked with words of all lengths. `fonts`: as the printer has them (print/in-dots.ts).
+export function printedRoom(fonts: Fonts, font: Font, scale: number): { readonly before: number; readonly after: number; readonly middle: number; readonly longer: number } {
+  const dot = DOT / scale, quarter = Math.ceil((digitWidth(fonts, font) * font.size) / dot / 4 - 1e-6);
+  return { before: (quarter + 3.5) * dot, after: (quarter + 4.5) * dot, middle: 3.7 * dot, longer: 3 * dot };
 }
 
 // So many whole units.

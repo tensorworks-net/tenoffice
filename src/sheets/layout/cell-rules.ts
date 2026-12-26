@@ -3,7 +3,7 @@
 import type { TextStyle } from '../../core/text/layout.ts';
 import type { CellFont, Workbook } from '../model.ts';
 import { indentStep } from '../ods/indent.ts';
-import { cut, type Digit, EAST_ASIAN, HUNDREDTH, lineSize, type LineSizes, openLineSize, paddingPixels, PIXEL, printedRoom } from './sizes.ts';
+import { cut, type Digit, EAST_ASIAN, HUNDREDTH, lineSize, type LineSizes, openLineSize, paddingPixels, PIXEL } from './sizes.ts';
 
 export interface Room {                    // points that are kept free
   readonly before: number;                 // on the left of text
@@ -23,7 +23,7 @@ export interface CellRules {
   readonly needed: number;                 // how much of a line has to have room for it to be shown, in the middle and at the bottom of a cell
   empty(size: number): number;             // the height of a row with nothing in it but formats with letters of a size, if it is measured again
   settled(height: number, inFile: number): number; // what becomes of a height that was measured
-  room(padding: number | undefined, digit: Digit, scale: number | undefined): Room; // `digit`: of the default font; `scale`: how large it is printed
+  room(padding: number | undefined, digit: Digit, printed?: Omit<Room, 'above'>): Room; // `digit`: of the default font; `printed`: if Excel prints it
   indentStep(normal: CellFont | undefined, space: number): number; // `space`: how wide one is in the default font
   forNumber(width: number): number;        // how wide a number may be in a column: into the room at its sides
   forGeneral(width: number, sides: Room): number; // and how much of that one in the format General fills, which has fewer digits then
@@ -44,9 +44,7 @@ const EXCEL: CellRules = {
   measuresAgain: 'elsewhere', needed: 0.5, // a quarter is not enough by a thumbnail of Excel; more is our guess, for fonts that are a little lower here
   empty: () => 0,
   settled: (height) => height,
-  room: (_padding, digit, scale) => ({
-    ...(scale === undefined ? { before: paddingPixels(digit.pixels) * PIXEL, after: (paddingPixels(digit.pixels) + 1) * PIXEL } : printedRoom(digit, scale)), above: 0,
-  }),
+  room: (_padding, { pixels }, printed = { before: paddingPixels(pixels) * PIXEL, after: (paddingPixels(pixels) + 1) * PIXEL }) => ({ ...printed, above: 0 }),
   indentStep: (_normal, space) => 3 * space,
   forNumber: (width) => width - 2 * PIXEL,
   forGeneral: (width) => width,

@@ -14,7 +14,7 @@ import { type FillPaint, fillPaintOf } from './fills.ts';
 import { memoize } from './memo.ts';
 import { type CellRules, cellRulesOf, type Room } from './cell-rules.ts';
 import { inDots } from './print/in-dots.ts';
-import { type Digit, digitIn, type LineSize, normalFont, type Paper, SCREEN, fontOf } from './sizes.ts';
+import { type Digit, digitIn, type LineSize, normalFont, type Paper, printedRoom, SCREEN, fontOf } from './sizes.ts';
 import type { TextLine } from './line.ts';
 
 export interface Look {
@@ -70,7 +70,7 @@ const makeLooks = memoize((
 ): Looks => {
   const colors: ColorContext = { theme: theme.colors, ...(palette.length && { palette }) };
   const font = normalFont({ styles }), space = pixels(Math.round(fonts.width(' ', font) / pixels(1)));
-  const step = rules.indentStep(styles[NORMAL]?.format.font, space);
+  const letters = printer === undefined ? fonts : inDots(fonts, printer), step = rules.indentStep(styles[NORMAL]?.format.font, space);
   const looks = new Map<CellFormat, Look>(), normal = styleFormat(styles);
   const paints = new Map<string, Paint>();
   const line = (font: Font, text?: string): LineSize => {
@@ -113,7 +113,7 @@ const makeLooks = memoize((
       format, code: format.number ?? 'General', text, font: text.shift ? { ...own, size: own.size * text.shift.scale } : own, options: settingOf(text).options, line: line(own),
       fill: fillPaintOf(format.fill, colors), borders: Object.keys(all).length ? all : undefined,
       horizontal, vertical, wrap: breaks, shrink: align.shrink === true && !breaks,
-      rotation, room: rules.room(align.padding, digit, printer), indent: (align.indent ?? 0) * step,
+      rotation, room: rules.room(align.padding, digit, printer === undefined ? undefined : printedRoom(letters, own, printer)), indent: (align.indent ?? 0) * step,
       rtl: align.readingOrder === 'rtl' ? true : align.readingOrder === 'ltr' ? false : undefined,
       lines: new Map(),
     };
@@ -126,7 +126,7 @@ const makeLooks = memoize((
     internFormat(mergeFormat(under === NOTHING ? normal : mergeFormat(normal, under), owns(format))));
 
   return {
-    colors, fonts: printer === undefined ? fonts : inDots(fonts, printer), digit, normal: line(font), rules, line, style,
+    colors, fonts: letters, digit, normal: line(font), rules, line, style,
     resolved: (format = NOTHING, under = NOTHING) => resolved(format, under),
     of(format) {
       let look = looks.get(format);

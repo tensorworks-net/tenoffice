@@ -2,6 +2,7 @@ import { expect, test } from 'vitest';
 import { fixedFonts } from '../../core/fonts/fixed-fonts.ts';
 import type { Fonts } from '../../core/fonts/fonts.ts';
 import { columnPixels, columnWidth, digitIn, digitOf, digitOfUnit, lineSize, paperOf, pointsToWidth, printedRoom, usualColumnPixels, widthToPoints } from './sizes.ts';
+import { inDots } from './print/in-dots.ts';
 import { workbookOf } from './testing.ts';
 
 // Calibri as it is, for the numbers everybody knows from Excel.
@@ -80,8 +81,9 @@ test('a row on paper is as high as Excel prints it in that default font', () => 
 });
 
 test('the room beside text on paper is a quarter of a digit in whole dots, and what does not grow with the sheet', () => {
-  const digit = digitOf(calibri, { family: 'Calibri', size: 11 }), dots = (scale: number) => Object.values(printedRoom(digit, scale)).map((length) => Math.round((length * scale * 600) / 7.2) / 10);
-  expect([1, 0.5, 1.5].map(dots)).toEqual([[15.5, 16.5, 3.7, 3], [9.5, 10.5, 3.7, 2.7], [21.5, 22.5, 3.7, 3.3]]);
+  const dots = (scale: number, size = 11) => Object.values(printedRoom(inDots(calibri, scale), { family: 'Calibri', size }, scale)).map((length) => Math.round((length * scale * 600) / 7.2) / 10);
+  expect([1, 0.5, 1.5].map((scale) => dots(scale))).toEqual([[15.5, 16.5, 3.7, 3], [9.5, 10.5, 3.7, 3], [21.5, 22.5, 3.7, 3]]);
+  expect([dots(1, 8)[0], dots(1, 20)[0], dots(0.6, 8)[0], dots(0.6, 20)[0]]).toEqual([12.5, 25.5, 8.5, 16.5]); // of cells in other sizes
 });
 
 test('the same baseline whether a font has its room as a gap or in its ascent', () => {
