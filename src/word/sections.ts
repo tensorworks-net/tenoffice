@@ -44,3 +44,11 @@ export function gatherNotes(document: WordDocument): WordDocument {
     return { ...rest, ...Object.fromEntries(KINDS.flatMap((kind) => (section[kind] && !common.includes(kind) ? [[kind, section[kind]]] : []))) };
   });
 }
+
+// How far from the text the numbers of lines stand: what the section says, or what Word has if it does not, which 0 means as well in its files
+const BESIDE = 18, BESIDE_COLUMNS = 9;
+
+export function besideLines({ lineNumbers, columns }: SectionProps, { textRules }: Settings): number {
+  const usual = (columns?.count ?? 1) > 1 ? BESIDE_COLUMNS : BESIDE, said = lineNumbers?.distance;
+  return textRules === 'writer' ? said ?? usual : said || usual;
+}
