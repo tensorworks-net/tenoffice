@@ -1,7 +1,7 @@
 // The shapes of a slide, a master or a page of notes, with their text, their links and what they show.
 import type { ArtHost, ArtProps, ArtShape } from '../../core/ole/art/index.ts';
 import type { Warning } from '../../core/document/document.ts';
-import { ArtPictures, openMetro, readDrawings, readLook, readShapes, type ArtDrawing } from '../../core/ole/art/index.ts';
+import { ArtPictures, openMetro, readBackground as readBackgroundShape, readDrawings, readLook, readShapes, type ArtDrawing } from '../../core/ole/art/index.ts';
 import { fitChart, readChartObject } from '../../core/ole/chart/object.ts';
 import { findRecord, records, type OleRecord } from '../../core/ole/records.ts';
 import type { Chart } from '../../core/chart/model.ts';
@@ -19,11 +19,11 @@ import { readAction, type EmbeddedObject, type Objects, type Places } from './ob
 import { recolor, recolorChart } from './recolor.ts';
 import { NOWHERE } from './placeholders.ts';
 import { isWordArt } from './plain.ts';
-import type { Scheme } from './scheme.ts';
+import { schemeColor, schemeOn, type Scheme } from './scheme.ts';
 import { asListStyle, difference, levelsOf, type Alike, type Styles } from './styles.ts';
 import { mergeTable, readTable } from './tables.ts';
 import { readBody, saysMore, type Body, type Ruler } from './text.ts';
-import { NO_LEVEL, overLevel, overPpt, schemeColor, settle, type PptLevel, type StyleContext } from './text-style.ts';
+import { NO_LEVEL, overLevel, overPpt, settle, type PptLevel, type StyleContext } from './text-style.ts';
 
 // What holds in all of the presentation.
 export interface Deck {
@@ -42,6 +42,7 @@ export interface Page {
   readonly kind: 'slide' | 'layout' | 'master' | 'notes' | 'notesMaster' | 'handoutMaster';
   readonly styles: Styles;                 // of the master
   readonly scheme: Scheme;
+  readonly behind?: ArtProps | undefined;  // the background, where it is not the page's own
   readonly footers?: Footers | undefined;
   readonly number?: number;
   // The outline: for each text that a shape takes from there its records, and the formatting that later versions add.
@@ -72,9 +73,15 @@ export interface PageShapes {
 
 const NOTHING: ArtDrawing = { shapes: [], connections: [] };
 
-export function readPageShapes(list: readonly OleRecord[], page: Page, deck: Deck): PageShapes {
-  const drawing = findRecord(list, T.Drawing), container = drawing && records(drawing)[0];
+const drawingOf = (list: readonly OleRecord[]): OleRecord | undefined => { const drawing = findRecord(list, T.Drawing); return drawing && records(drawing)[0]; };
+
+// What a page has behind its shapes, for what has to be known before them.
+export const behindOf = (list: readonly OleRecord[]): ArtProps | undefined => { const drawing = drawingOf(list); return drawing && readBackgroundShape(drawing)?.props; };
+
+export function readPageShapes(list: readonly OleRecord[], given: Page, deck: Deck): PageShapes {
+  const container = drawingOf(list);
   const art = container ? readShapes(container, deck.warn) : NOTHING;
+  const page: Page = { ...given, behind: given.behind ?? art.background?.props };
   const ids = new Map<number, string>(), clients = new Map<ArtShape, Client>(), byId = new Map<string, Client>(), props = new Map<number, ArtProps>(), texts = new Map<string, Body>();
   const clientOf = (shape: ArtShape): Client => {
     let client = clients.get(shape);
@@ -188,7 +195,7 @@ function bodyOf(client: Client, page: Page, deck: Deck, stylesOf: StylesOf): Bod
   const from = outline?.records.length ? [...client.text.filter(({ type }) => type === T.TextRuler), ...outline.records] : client.text;
   return readBody(from, {
     ...deck.style, nine: client.nine ?? outline?.nine, ten: client.ten ?? outline?.ten, level: (kind, level) => stylesOf(kind)[level] ?? NO_LEVEL,
-    link: (record) => readAction(record, deck.objects, deck.places), mark: (mark) => markText(mark, page.footers, page.number), scheme: page.scheme,
+    link: (record) => readAction(record, deck.objects, deck.places), mark: (mark) => markText(mark, page.footers, page.number), scheme: schemeOn(page.behind, page.scheme),
     damaged: () => deck.warn({ message: `The formatting of a text is damaged${page.kind === 'slide' && page.number !== undefined ? ` on slide ${page.number}` : ''}` }),
   });
 }
@@ -206,7 +213,7 @@ function readText(drawn: Shape, client: Client, placeholder: Placeholder | undef
   texts.set(drawn.id, body);
   const merged = drawn.text && mergeText(drawn.text, body.text);
   if (merged) return { ...drawn, text: merged };
-  const alike = placeholder && page.alike, style = drawn.listStyle ?? styleOf(stylesOf(body.kind), page.scheme, body.ruler, placeholder ? page.inherited?.(placeholder) : deck.defaultText, alike);
+  const alike = placeholder && page.alike, style = drawn.listStyle ?? styleOf(stylesOf(body.kind), schemeOn(page.behind, page.scheme), body.ruler, placeholder ? page.inherited?.(placeholder) : deck.defaultText, alike);
   const listStyle = alike && !drawn.listStyle ? style && leftOpen(style, body.text) : style;
   const read: Shape = { ...drawn, text: body.text, ...(listStyle && { listStyle }) };
   return placeholder && isPattern(placeholder, page) && !drawn.listStyle ? asPattern(read) : read;

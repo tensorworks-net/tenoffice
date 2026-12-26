@@ -2,12 +2,12 @@
 // (`ArtPictures`) and what holds for all shapes (`readDefaults`), then for each drawing `readShapes` for its records and
 // `readDrawings` with an `ArtHost`, the application's part in it, for our model.
 export { ArtPictures, ArtPictureStore } from './blips.ts';
-export { readColor, type SchemeColor } from './color.ts';
+export { colorOf, readColor, type SchemeColor } from './color.ts';
 export { artArray, kindOf, readProperties, writeProperties, type ArtArray, type ArtProps } from './properties.ts';
 export { openMetro, openPart, type OpenedPart } from './metro.ts';
 export { readDefaults, readDrawings, readLook, readSingle, type ArtHost, type Box } from './read.ts';
 export {
-  allShapes, CLIENT_ANCHOR, CLIENT_DATA, CLIENT_TEXT, DG_CONTAINER, DGG_CONTAINER, readGroup, readShape, readShapes, SP_CONTAINER, SPGR_CONTAINER,
+  allShapes, CLIENT_ANCHOR, CLIENT_DATA, CLIENT_TEXT, DG_CONTAINER, DGG_CONTAINER, readBackground, readGroup, readShape, readShapes, SP_CONTAINER, SPGR_CONTAINER,
   type ArtDrawing, type ArtRect, type ArtShape,
 } from './shapes.ts';
 

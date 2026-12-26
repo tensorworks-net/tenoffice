@@ -4,13 +4,14 @@
 import type { CharacterProps, Hyperlink } from '../../core/text/properties.ts';
 import { inlineLength, isParagraph, type Inline, type Paragraph, type RichText } from '../../core/text/text.ts';
 import { plainOf } from './plain.ts';
+import { isTextShadow } from './text-shadow.ts';
 
 export function mergeText(blotted: RichText, written: RichText): RichText | undefined {
   const over = written.blocks.filter(isParagraph), under = blotted.blocks.filter(isParagraph);
   if (over.length !== under.length) return undefined;
   const blocks = under.flatMap((block, i): Paragraph[] => {
     const content = mergeContent(block.content, over[i]!.content);
-    return content ? [{ ...block, content }] : [];
+    return content ? [{ ...block, ...(block.mark && { mark: withShadow(block.mark, over[i]!.mark) }), content }] : [];
   });
   return blocks.length === under.length ? { blocks } : undefined;
 }
@@ -29,7 +30,7 @@ function mergeContent(blotted: readonly Inline[], written: readonly Inline[]): I
     const pieces = from.take(text?.length ?? 0);
     if (!pieces) return undefined;
     for (const piece of pieces) {
-      const looks = withLink(props, piece.props.link);
+      const looks = withShadow(withLink(props, piece.props.link), piece.props);
       if (piece.embed) result.push({ embed: piece.embed, props: looks });
       else add(result, piece.text ?? '', looks);
     }
@@ -40,6 +41,10 @@ function mergeContent(blotted: readonly Inline[], written: readonly Inline[]): I
 // Links in the DrawingML lead to parts that are not with it. But only there is it said that one has the color of its text.
 const withLink = ({ link: under, ...props }: CharacterProps, link: Hyperlink | undefined): CharacterProps =>
   (link ? { ...props, link: under?.color ? { ...link, color: under.color } : link } : props);
+
+// The shadow of the records has its color from the background that there is now, whatever was right when the DrawingML was made.
+const withShadow = ({ effects, ...props }: CharacterProps, written: CharacterProps | undefined): CharacterProps =>
+  (!effects || !isTextShadow(effects) ? { ...props, ...(effects && { effects }) } : { ...props, ...(written?.effects && { effects: written.effects }) });
 
 // Runs that look the same are one.
 export function add(result: Inline[], text: string, props: CharacterProps): void {

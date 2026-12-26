@@ -66,7 +66,7 @@ export function read(data: Uint8Array, options: ReadOptions = {}): Presentation 
     const own = readAtom(list), under = masters.layoutOf(list, own), layout = entryOf(masters.layouts, under?.id ?? ''), master = entryOf(masters.masters, layout?.master ?? '');
     const scheme = (own.ownScheme && readScheme(list)) || under?.master.scheme || DEFAULT_SCHEME, slideFooters = readFooters(findRecord(list, T.HeadersFooters)) ?? footers;
     const used = new Set<Drawing>(), page: Page = {
-      kind: 'slide', styles: under?.master.styles ?? new Map(), scheme, footers: slideFooters, number, outline: texts.map((of, i): OutlineText => ({ records: of, ...outline.get(`${id} ${i}`) })),
+      kind: 'slide', styles: under?.master.styles ?? new Map(), scheme, behind: own.masterBackground ? under?.behind : undefined, footers: slideFooters, number, outline: texts.map((of, i): OutlineText => ({ records: of, ...outline.get(`${id} ${i}`) })),
       place: (placed) => ({ ...withoutIndex(placed.known ?? placed.kind), ...placeOnLayout(placed, layout, used) }),
       ...(master && { inherited: (placeholder) => {
         const there = textShape(layout?.shapes, placeholder), below = onMaster(there?.placeholder ?? placeholder, master.shapes);

@@ -157,16 +157,23 @@ test('what is left out of an animation: none, and records that are cut off, but 
 });
 
 test('the shadow of text stands out against the background and the text', async () => {
-  const [name = ''] = Object.keys(blank.themes), theme = blank.themes[name]!, dark = { ...theme, colors: { ...theme.colors, lt1: { rgb: '000066' }, dk1: { rgb: 'FFFFFF' } } };
+  const [name = ''] = Object.keys(blank.themes), theme = blank.themes[name]!, on = (back: string): Partial<Presentation> => ({
+    themes: { [name]: { ...theme, colors: { ...theme.colors, lt1: { rgb: back }, dk1: { rgb: 'FFFFFF' }, lt2: { rgb: '6871B2' } } } },
+  });
   const effects = { outerShadow: { color: { rgb: '000000' }, blur: 3, distance: 3, direction: 45, align: 'tl' } };
   const runs = ['CC0000', '000000', 'FFFFFF'].map((rgb) => run(rgb, { effects, color: { rgb } }));
-  const shadows = async (changes: Partial<Presentation>): Promise<unknown> => {
-    const [shape] = (await back(withShapes([{ type: 'shape', id: '2', frame: { x: 0, y: 0, width: 100, height: 50 }, text: richText([paragraph(runs)]) }], changes))).slides[0]!.shapes;
+  const shadows = async (changes: Partial<Presentation>, background?: string): Promise<unknown> => {
+    const made = withShapes([{ type: 'shape', id: '2', frame: { x: 0, y: 0, width: 100, height: 50 }, text: richText([paragraph(runs)]) }], changes);
+    const slides = made.slides.map((slide) => ({ ...slide, ...(background && { background: { fill: { type: 'solid', color: { rgb: background } } } as const }) }));
+    const [shape] = (await back({ ...made, slides })).slides[0]!.shapes;
     const paragraphs = shape?.type === 'shape' ? shape.text?.blocks.filter(isParagraph) ?? [] : [];
     return paragraphs.flatMap(({ content }) => content.map(({ props }) => props.effects?.outerShadow?.color));
   };
-  expect(await shadows({})).toEqual([{ rgb: 'C0C0C0' }, { rgb: 'C0C0C0' }, { rgb: '000000' }]);
-  expect(await shadows({ themes: { [name]: dark } })).toEqual([{ rgb: '000000' }, { rgb: 'FFFFFF' }, { rgb: '000000' }]);
+  const colors = (...of: string[]): unknown => of.map((rgb) => ({ rgb }));
+  expect(await shadows({})).toEqual(colors('C0C0C0', 'C0C0C0', 'C0C0C0'));
+  expect(await shadows(on('000066'))).toEqual(colors('000000', 'FFFFFF', '000000'));
+  expect(await shadows(on('000000'))).toEqual(colors('FFFFFF', 'FFFFFF', '6871B2')); // that of the scheme's shadows
+  expect(await shadows(on('000066'), '000000')).toEqual(colors('FFFFFF', 'FFFFFF', '6871B2')); // the background that is there counts, not the scheme's
 });
 
 test('a bullet has a color of its own only if its flag says so, there or on the level above', () => {

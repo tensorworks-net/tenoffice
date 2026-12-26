@@ -1,9 +1,10 @@
 // The eight colors of a slide before there were themes (SlideSchemeColorSchemeAtom, MS-PPT 2.4.17): background, text,
 // shadows, titles, fills and three accents, of which the last two became those of links. A theme is made of them, and
 // the map that says which of its colors mean which.
-import { luminance, parseRgb } from '../../core/color.ts';
+import { luminance, parseRgb, resolveColor, toHex, type Color } from '../../core/color.ts';
 import { OFFICE_THEME } from '../../core/drawing/office-theme.ts';
 import type { ColorMap, Theme, ThemeFont, ThemeSlot } from '../../core/drawing/theme.ts';
+import { colorOf, type ArtProps } from '../../core/ole/art/index.ts';
 import type { OleRecord } from '../../core/ole/records.ts';
 import type { FontNames } from '../../core/text/properties.ts';
 import { SCHEME, T } from './names.ts';
@@ -18,6 +19,12 @@ export function readScheme(list: readonly OleRecord[]): Scheme | undefined {
   if (!record || record.data.length < COLORS * 4) return undefined;
   return Array.from({ length: COLORS }, (_, i) => Array.from(record.data.subarray(i * 4, i * 4 + 3), (value) => value.toString(16).toUpperCase().padStart(2, '0')).join(''));
 }
+
+export const schemeColor = (index: number): Color | undefined => (SCHEME[index] ? { theme: SCHEME[index] } : undefined);
+
+// The scheme with the color that the background really has, which may be none of its own: that of the fill, or what a gradient begins with.
+export const schemeOn = (background: ArtProps | undefined, scheme: Scheme): Scheme => (background
+  ? [toHex(resolveColor(colorOf('fillColor', background, schemeColor), { theme: colorsOf(scheme), map: mapOf(scheme) })), ...scheme.slice(1)] : scheme);
 
 export const sameScheme = (a: Scheme, b: Scheme | undefined): boolean => a.join() === b?.join();
 

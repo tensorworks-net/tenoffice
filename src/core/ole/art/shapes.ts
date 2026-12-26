@@ -41,8 +41,7 @@ export function readShapes(container: OleRecord | Uint8Array, warn?: (warning: W
   const drawing = container instanceof Uint8Array ? recordAt(container, 0) : container;
   const found = drawing ? records(drawing) : [];
   const patriarch = findRecord(found, SPGR_CONTAINER);
-  const rest = found.filter(({ type }) => type === SP_CONTAINER).map((record) => readShape(record));
-  const background = rest.find(({ flags }) => flags.has('background'));
+  const rest = found.filter(({ type }) => type === SP_CONTAINER).map((record) => readShape(record)), background = rest.find(isBackground);
   const top = patriarch && readGroup(patriarch, 0, warn);
   const loose = rest.filter((shape) => shape !== background && !shape.flags.has('patriarch') && !shape.flags.has('deleted'));
   const solver = findRecord(found, SOLVER_CONTAINER);
@@ -52,6 +51,11 @@ export function readShapes(container: OleRecord | Uint8Array, warn?: (warning: W
     connections: solver ? records(solver).flatMap(readConnection) : [],
   };
 }
+
+const isBackground = ({ flags }: ArtShape): boolean => flags.has('background');
+
+// That of a drawing alone, without its shapes.
+export const readBackground = (drawing: OleRecord): ArtShape | undefined => records(drawing).filter(({ type }) => type === SP_CONTAINER).map((record) => readShape(record)).find(isBackground);
 
 // The first shape in the container is the group itself.
 export function readGroup(container: OleRecord, depth = 0, warn?: (warning: Warning) => void): ArtShape | undefined {

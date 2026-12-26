@@ -10,7 +10,7 @@ import { T } from './names.ts';
 import type { Objects } from './objects.ts';
 import { readOldAnimations, readOldRecord } from './old-animation.ts';
 import type { PageShapes } from './shapes.ts';
-import { schemeColor } from './text-style.ts';
+import { schemeColor } from './scheme.ts';
 import {
   ADDITIVE, BEHAVIORS, CHART_BUILDS, CHART_STEPS, CHILDREN, CLASSES, COMMANDS, DIAGRAM_BUILDS, EVENTS, FILLS, FOLLOWS, ITERATES, KIND, MODIFIER, NODE_TYPES, OF, OF_BEHAVIOR,
   OF_NODE, OF_SOUND, RESTARTS, STEPS, TARGET, TEXT_BUILDS, TM, VALUE_TYPES, WHEN, type Behavior,

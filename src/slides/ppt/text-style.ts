@@ -11,6 +11,7 @@ import { readUtf16, type OleRecord } from '../../core/ole/records.ts';
 import type { Alignment, Bullet, CharacterProps, FontLook, FontLooks, FontNames, LineSpacing, ParagraphProps, Spacing, TabStop } from '../../core/text/properties.ts';
 import { languageTag } from '../../core/text/languages.ts';
 import { points, SCHEME, T, UNITS } from './names.ts';
+import { schemeColor } from './scheme.ts';
 import { TEXT_SHADOW } from './text-shadow.ts';
 
 // A font of the document's list. Its look goes with each name, as in a .pptx, where other programs look for it.
@@ -84,8 +85,6 @@ export const CF = {
 
 const RGB = 0xfe;
 const hex = (value: number): string => value.toString(16).toUpperCase().padStart(2, '0');
-
-export const schemeColor = (index: number): Color | undefined => (SCHEME[index] ? { theme: SCHEME[index] } : undefined);
 
 // A color as text, comments and animations have it: RGB, or its number in the scheme (ColorIndexStruct, 2.12.2).
 export function readIndexedColor(value: number): Color | undefined {
