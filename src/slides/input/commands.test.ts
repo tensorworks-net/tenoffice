@@ -362,7 +362,7 @@ describe('in a chart', () => {
     const frame = { x: 100, y: 100, width: 400, height: 300 }, me = at(on({ type: 'chart', id: 'c', frame, chart: newChart('column') }, box('2', 600, 100, 'one two')));
     me.click([300, 150]);
     me.commands.field(me.document, me.selection);
-    await me.desk.loadCharts();
+    await me.desk.pointer.charts.load();
     return me;
   };
   const chart = (me: Person): ChartSelection | undefined => me.desk.pointer.chart(me.document, me.selection);
@@ -413,7 +413,7 @@ describe('in a chart', () => {
     expect(id).toBe(page.shapes[0]!.chart.axes[0]!.id);
     me.click([110, 110]);
     me.commands.field(me.document, me.selection);
-    await me.desk.loadCharts();
+    await me.desk.pointer.charts.load();
     return me;
   };
   const withCharts: SlideEnvironment = { ...environment, charts: paintChart, chartText };

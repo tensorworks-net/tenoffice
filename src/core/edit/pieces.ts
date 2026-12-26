@@ -7,9 +7,9 @@ import type { Change, ChangeOp, ChangeRange, Insertion } from './change.ts';
 import type { History } from './history.ts';
 import type { Id, IdRange } from './sequence.ts';
 
-// What a change may weigh. A cell is 1, and so many are taken in and passed on in about 20 ms.
+// What a change may weigh. A cell is 1, and so many are taken in and passed on in about 20 ms (test/huge.speed.ts).
 export const PIECE = 2000;
-const LETTERS = 100, THINGS = 10, FORMATTED = 10; // that weigh as much as a cell; and how much it is to format some letters
+const LETTERS = 100, THINGS = 10, FORMATTED = 20; // that weigh as much as a cell; and how much it is to format some letters
 
 // The values in a value: every number, text, list and object.
 function thingsIn(value: unknown): number {
@@ -26,9 +26,9 @@ const sum = <T>(items: readonly T[], weigh: (item: T) => number): number => item
 // What it is to undo something is found by looking at what is undone: `undoingsOf`.
 export function weightOf(op: ChangeOp): number {
   if ('cells' in op) return op.cells.length;
-  if ('write' in op) return sum(op.write, weightOfItem);
-  if ('insert' in op) return sum(op.insert, weightOfValue);
-  if ('delete' in op) return sum(op.delete, weightOfRange);
+  if ('write' in op) return 1 + sum(op.write, weightOfItem);
+  if ('insert' in op) return 1 + sum(op.insert, weightOfValue);
+  if ('delete' in op) return 1 + sum(op.delete, weightOfRange);
   if ('format' in op) return (op.format.length / 2) * FORMATTED;
   if ('move' in op) return sum(op.move, ([, , length]) => length);
   return 'key' in op ? weightOfValue(op.set) : 1;

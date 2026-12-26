@@ -6,7 +6,7 @@ import { parseArea, parseCell, parseRange, sameName } from '../../refs.ts';
 import { parseExtra } from '../../xlsx/extra.ts';
 import { writeFormula as fileFormula } from '../../xlsx/formula.ts';
 import type { Writer } from '../../../core/ole/biff/bytes.ts';
-import { LinkRegistry, type LinkName, type OuterBook } from '../../biff/links.ts';
+import { LIKE_CELL, LinkRegistry, type LinkName, type OuterBook } from '../../biff/links.ts';
 import { IS_MACRO, nameBits, NEWER_FUNCTION, OF_VISUAL_BASIC, XLS_NAMES } from '../../biff/macro-names.ts';
 import { placeOf } from '../../biff/pivot-names.ts';
 import type { Tokens, WriteFormulaOptions } from '../../biff/formula/write.ts';

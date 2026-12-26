@@ -92,7 +92,8 @@ Checked by rendering all presets, at their defaults and with every handle at bot
 - [x] Circular gradients whose focus has a size or is outside of the circle, as ellipses; if a color is translucent, only the middle of the focus counts
 - [x] The 54 patterns, which never turn with the shape. 48 compared with PowerPoint by their density, the bits of a few taken from Word
 - [x] Pictures as fills: stretched with insets, tiled with offset, scale, alignment and mirroring, turning or not
-- [x] Dashes, caps, joins; double, triple and thick-thin lines; lines inside the edge; ends of six forms in nine sizes, scaled as Office does with thin lines
+- [x] Dashes, caps, joins; double, triple and thick-thin lines; lines inside the edge; ends of six forms in nine sizes, scaled as Office does with thin lines; lines too thin to
+  be seen (under 0.1 pt) as thin as the device can
 - [x] Compound lines with arrowheads: the lines end where the head begins
 - [x] Shadows (with scale, skew, anchor; turning with the shape or not), glow, soft edges, blur, reflections, inner shadows (under the shape's line; over what is
   translucent as well, as in PowerPoint, but not over bodies with bevels)

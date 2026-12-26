@@ -70,9 +70,7 @@ function start(presentation: Presentation) {
       return clientX < 100 && at >= 0 && at < editor.document.slides.length ? { index: at, isBehind: clientY % HIGH > HIGH / 2 } : undefined;
     },
   });
-  const over = (event: MouseEvent): void => { if (input.drawings().over(pointAt(event))) show(); };
-  all.addEventListener('mousemove', over);
-  const stops = [() => { all.removeEventListener('mousemove', over); }, input.listen(all), overview.listen(list), editor.on(show)];
+  const stops = [input.listen(all), overview.listen(list), editor.on(show)];
   show();
   input.focus();
   return { editor, input, overview, stop: () => { for (const stop of stops) stop(); }, get index() { return index; }, get loading() { return loading; } };

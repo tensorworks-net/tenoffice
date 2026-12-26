@@ -4,6 +4,7 @@ import { expect, test } from 'vitest';
 import { strictFile } from '../../../test/strict/ppt.ts';
 import type { ChartFrame, Drawing, Fill, Group, ObjectFrame, Picture, Shape, TableFrame, TextMath } from '../../core/drawing/model.ts';
 import { createChart } from '../../core/chart/create.ts';
+import { asListStyle, cascadeCharacter } from '../../core/drawing/paint/paragraphs.ts';
 import { shownBy } from '../../core/drawing/object-charts.ts';
 import { readZip } from '../../core/package/zip.ts';
 import { writeCfb } from '../../core/package/cfb.ts';
@@ -11,6 +12,7 @@ import { readShapes } from '../../core/ole/art/index.ts';
 import { findRecord, records } from '../../core/ole/records.ts';
 import { embedded, paragraph, richText, type RichText } from '../../core/text/text.ts';
 import { createPresentation } from '../create.ts';
+import { sheetOf, stylesOf } from '../resolve/index.ts';
 import type { Guide, Master, Presentation, Slide, TimeNode, Timing } from '../model.ts';
 import { openFile } from './file.ts';
 import { read } from './read.ts';
@@ -318,10 +320,26 @@ test('text without a font of its own has that of the theme of its slide, on ever
   expect(read.slides.map((slide) => read.themes[read.masters[read.layouts[slide.layout]!.master]!.theme]!.minor.latin)).toEqual([theme.minor.latin, 'Georgia']);
 });
 
+test('a font that all text is said to have is stated where the slide\'s theme has another', async () => {
+  const [id = ''] = blank.masterOrder, master = blank.masters[id]!, theme = blank.themes[master.theme]!, layout = blank.slides[0]!.layout, plain = [box('2', { text: richText('plain') })];
+  const levels = Array.from({ length: 9 }, () => ({ character: { font: { latin: theme.minor.latin } } }));
+  const deck: Presentation = {
+    ...blank, defaultText: { levels }, themes: { ...blank.themes, other: { ...theme, name: 'Other', minor: { ...theme.minor, latin: 'Georgia' } } }, masterOrder: [id, 'second'],
+    masters: { ...blank.masters, second: { ...master, theme: 'other', layouts: ['there'] } }, layouts: { ...blank.layouts, there: { ...blank.layouts[layout]!, master: 'second' } },
+    slides: [{ ...blank.slides[0]!, shapes: plain }, { ...blank.slides[0]!, id: '300', layout: 'there', shapes: plain }],
+  };
+  const read = await back(deck), fonts = read.slides.map((slide) => {
+    const [shape] = slide.shapes, sheet = sheetOf(read, slide), own = shape?.type === 'shape' && shape.text?.blocks[0], props = own && 'content' in own ? own.content[0]!.props : {};
+    const { font } = cascadeCharacter([...stylesOf(shape!, sheet, {}), asListStyle(props)], 0);
+    return font?.latin === '+mn-lt' ? sheet.theme.minor.latin : font?.latin;
+  });
+  expect(fonts).toEqual([theme.minor.latin, theme.minor.latin]);
+});
+
 test('a master may have two bodies, which have places of their own', async () => {
-  const master = blank.masters[0]!, body = master.shapes.find((shape) => shape.type === 'shape' && shape.placeholder?.type === 'body')!;
-  const again = await back({ ...blank, masters: [{ ...master, shapes: [...master.shapes, { ...body, id: '99' }] }] });
-  expect(again.masters[0]!.shapes.filter((shape) => 'placeholder' in shape && shape.placeholder?.type === 'body')).toHaveLength(2);
+  const [id, master] = Object.entries(blank.masters)[0]!, body = master.shapes.find((shape) => shape.type === 'shape' && shape.placeholder?.type === 'body')!;
+  const again = await back({ ...blank, masters: { ...blank.masters, [id]: { ...master, shapes: [...master.shapes, { ...body, id: '99' }] } } });
+  expect(Object.values(again.masters)[0]!.shapes.filter((shape) => 'placeholder' in shape && shape.placeholder?.type === 'body')).toHaveLength(2);
 });
 
 test('WordArt keeps its text in a placeholder too', async () => {

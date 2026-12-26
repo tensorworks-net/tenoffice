@@ -29,6 +29,7 @@ export const ITERATES = words<NonNullable<TimeNode['iterate']>['by']>({ 'by-lett
 const SLIDE: TimeTarget = { slide: true };
 export const TURNS = { next: [{ event: 'onNext', delay: 0, target: SLIDE }], previous: [{ event: 'onPrev', delay: 0, target: SLIDE }] } as const satisfies Pick<TimeNode, 'next' | 'previous'>;
 const NODES = 'timing-root', MAIN = 'main-sequence', INTERACTIVE = 'interactive-sequence', NODE_TYPE = 'presentation:node-type';
+export const MASTER = 'presentation:master-element'; // the effect that something belongs to which happens after it
 
 export interface PageAnimations {
   readonly timing?: Timing;
@@ -67,7 +68,7 @@ const SAID: ReadonlySet<string> = new Set([
   'xml:id', 'anim:id', 'smil:begin', 'smil:end', 'smil:dur', 'smil:fill', 'smil:restart', 'smil:accelerate', 'smil:decelerate', 'smil:autoReverse', 'smil:repeatCount', 'smil:repeatDur', 'smil:endsync', 'smil:targetElement',
   'smil:attributeName', 'smil:to', 'smil:from', 'smil:by', 'smil:values', 'smil:keyTimes', 'smil:calcMode', 'smil:additive', 'smil:mode', 'svg:path', 'svg:type', 'svg:origin', 'anim:formula', 'anim:sub-item', 'anim:color-interpolation',
   'anim:color-interpolation-direction', 'anim:command', 'anim:iterate-type', 'anim:iterate-interval', 'anim:iterate-direction', 'anim:audio-level', 'xlink:href', 'xlink:type', 'presentation:additive', NODE_TYPE, 'presentation:preset-class', 'presentation:preset-id',
-  'presentation:preset-sub-type', 'presentation:group-id',
+  'presentation:preset-sub-type', 'presentation:group-id', MASTER,
 ]);
 
 class TimingReader {
@@ -75,6 +76,8 @@ class TimingReader {
   readonly #names = new Map<string, string>(); // of nodes in the file → ours
   readonly #texts: ReadonlyMap<string, number>; // how many paragraphs shapes have
   readonly #page: PageReader;
+  readonly #followers = new Map<string, readonly TimeNode[]>(); // by the node that they follow
+  #moved = 0;                              // how many these are
 
   constructor(drawings: readonly Drawing[], page: PageReader) {
     this.#page = page;
@@ -84,7 +87,20 @@ class TimingReader {
   root(element: XmlElement): TimeNode | undefined {
     this.#count(element);
     const node = this.#read(element, undefined);
-    return node && { ...node, duration: 'indefinite', restart: 'never', nodeType: 'tmRoot' };
+    return node && { ...this.#withFollowers(node), duration: 'indefinite', restart: 'never', nodeType: 'tmRoot' };
+  }
+
+  #withFollowers(node: TimeNode): TimeNode {
+    const followers = this.#followers.get(node.id ?? ''), { children } = node;
+    return { ...node, ...(children && { children: children.map((one) => this.#withFollowers(one)) }), ...(followers && { followers }) };
+  }
+  // In the file these stand where they happen: beside the effect, or in what the next click starts.
+  #isFollower({ attributes }: XmlElement, { start = [], ...node }: TimeNode): boolean {
+    const master = this.#names.get(attributes[MASTER] ?? '');
+    if (master === undefined) return false;
+    this.#moved++;
+    this.#followers.set(master, [...this.#followers.get(master) ?? [], { ...node, follows: start.some(({ event }) => event === 'onEnd') ? 'sameClick' : 'nextClick', afterEffect: true }]);
+    return true;
   }
 
   #count(element: XmlElement): void {
@@ -103,7 +119,11 @@ class TimingReader {
     const start = this.#conditions(get('smil:begin')), end = this.#conditions(get('smil:end')), count = get('smil:repeatCount'), fraction = (attribute: string): number | undefined => number(get(attribute)) || undefined;
     const interval = readTime(get('anim:iterate-interval')), what = this.#what(element, type);
     if (!what) return undefined;
-    const children = [...elements(element)].map((inner) => this.#read(inner, isIterate ? own : target)).filter((node) => node !== undefined);
+    const moved = this.#moved, children = [...elements(element)].flatMap((inner): TimeNode[] => {
+      const node = this.#read(inner, isIterate ? own : target);
+      return node && !this.#isFollower(inner, node) ? [node] : [];
+    });
+    if (this.#moved > moved && !children.length) return undefined;
     const node: TimeNode = defined<TimeNode>({
       type, id: this.#numbers.get(element), duration: readTime(get('smil:dur')), repeat: count === 'indefinite' ? count : number(count), repeatDuration: readTime(get('smil:repeatDur')),
       accelerate: fraction('smil:accelerate'), decelerate: fraction('smil:decelerate'), autoReverse: get('smil:autoReverse') === 'true' || undefined, restart: RESTARTS.read(get('smil:restart')), fill: FILLS.read(get('smil:fill')),

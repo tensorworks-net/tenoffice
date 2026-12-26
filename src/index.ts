@@ -6,19 +6,18 @@ import { DocumentError } from './core/error.ts';
 import { appOf, extensionOf, sniffFile } from './core/package/kinds.ts';
 import { unlockOoxml } from './core/package/unlock.ts';
 import type { Fonts } from './core/fonts/fonts.ts';
-import type { DecodeImage } from './core/paint/images.ts';
-import type { PdfOptions } from './core/paint/pdf.ts';
 import type { Page } from './core/paint/scene.ts';
 import type { Workbook, WorkbookFormat, WorkbookWriteOptions } from './sheets/index.ts';
 import type { Presentation, PresentationFormat } from './slides/index.ts';
 import type { WordDocument, WordFormat } from './word/index.ts';
+import type { WritePdfOptions } from './write-pdf.ts';
 
 // For files from strangers: see docs/architecture.md
 export { LIMITS, setLimits, type Limits } from './core/limits.ts';
 export { safeLink } from './core/links.ts';
 export { sniff } from './core/package/sniff.ts';
 export { DocumentError };
-export type { OpenOptions, Presentation, PresentationFormat, SavedAs, WordDocument, WordFormat, Workbook, WorkbookFormat, WorkbookWriteOptions, WriteOptions };
+export type { OpenOptions, Presentation, PresentationFormat, SavedAs, WordDocument, WordFormat, Workbook, WorkbookFormat, WorkbookWriteOptions, WriteOptions, WritePdfOptions };
 
 export type AnyDocument = WordDocument | Workbook | Presentation; // `kind` tells which
 
@@ -26,10 +25,6 @@ export interface PagesOptions {
   readonly fonts: Fonts;
   readonly now?: Date;                     // for fields and functions that say what day it is
   readonly fileName?: string;              // for fields that say it
-}
-
-export interface WritePdfOptions extends PagesOptions, Omit<PdfOptions, 'fonts' | 'images'> {
-  readonly decode?: DecodeImage;           // where there is no browser to do it
 }
 
 // Not all of an application, which has more in it than it takes to open a file.
@@ -56,7 +51,7 @@ export async function write(document: Workbook, format?: WorkbookFormat, options
 export async function write(document: Presentation, format?: PresentationFormat, options?: WriteOptions): Promise<Uint8Array<ArrayBuffer>>;
 export async function write(document: AnyDocument, format: 'pdf', options: WritePdfOptions): Promise<Uint8Array<ArrayBuffer>>;
 export async function write(document: AnyDocument, format?: string, options?: WriteOptions & Partial<WritePdfOptions>): Promise<Uint8Array<ArrayBuffer>> {
-  if (format === 'pdf') return writePdf(document, options as WritePdfOptions);
+  if (format === 'pdf') return (await import('./write-pdf.ts')).writePdf(document, options as WritePdfOptions);
   switch (document.kind) {
     case 'word': return (await APPS.word()).write(document, format as WordFormat, options);
     case 'sheets': return (await APPS.sheets()).write(document, format as WorkbookFormat, options);
@@ -80,14 +75,4 @@ export async function pagesOf(document: AnyDocument, options: PagesOptions): Pro
     }
     case 'slides': return (await import('./slides/layout/index.ts')).pages(document, environment);
   }
-}
-
-async function writePdf(document: AnyDocument, options: WritePdfOptions & WriteOptions): Promise<Uint8Array<ArrayBuffer>> {
-  if (options.password) throw new DocumentError('unsupported', 'A PDF cannot have a password');
-  const { fonts, decode, properties = document.properties } = options;
-  const [pages, { toPdf }, { imagesIn, loadImages }] = await Promise.all([
-    pagesOf(document, options).then((pages) => [...pages]), import('./core/paint/pdf.ts'), import('./core/paint/images.ts'),
-  ]);
-  const images = await loadImages(document.media, new Set(pages.flatMap(({ scene }) => [...imagesIn(scene)])), { fonts, ...(decode && { decode }) });
-  return toPdf(pages, { ...options, properties, images });
 }

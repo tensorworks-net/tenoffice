@@ -134,3 +134,7 @@ it('writes how wide a table is, and where one stands that is a little above its 
   const floating = { x: { relativeTo: 'margin', offset: 10 }, y: { relativeTo: 'paragraph', offset: -0.8 } } as const; // -16 twips is a word: inside
   expect(tableOf(trip([table([[cell('a')]], { props: { width: { percent: 0.5 }, floating } }), ''])).props).toMatchObject({ width: { percent: 0.5 }, floating: { ...floating, y: { relativeTo: 'paragraph', offset: -0.85 } } });
 });
+it('writes bands of as many rows as the format allows', () => {
+  const sizeOf = (rowBandSize: number): unknown => read(write(createDocument(text('a'), { styles: { ...createDocument().styles, Bands: { type: 'table', name: 'Bands', custom: true, table: { rowBandSize } } } }))).styles['Bands']?.table?.rowBandSize;
+  expect([0, 2, 70].map(sizeOf)).toEqual([undefined, 2, 3]);
+});

@@ -58,7 +58,7 @@ export function newLayer(createCanvas: NewCanvas, area: Rect, prepare?: (context
 
 // The smallest rectangle of whole pixels, if there is one. The last digits of a number do not make it a pixel larger: a layer of
 // the whole canvas would be kept twice, for when it is painted there and for when it is on a layer itself.
-const NOISE = 1e-6;
+const NOISE = 1e-3;                        // canvases have their transforms in single precision
 function pixelsAround(area: Rect): Rect | undefined {
   const x = Math.floor(area.x + NOISE), y = Math.floor(area.y + NOISE);
   const width = Math.ceil(area.x + area.width - NOISE) - x, height = Math.ceil(area.y + area.height - NOISE) - y;
@@ -86,13 +86,13 @@ export function layerOf(painter: Painter, { of, as = '', shown, area, isCostly }
   if (!pixels) return undefined;
   const { x, y } = pixels, [a, b, c, d, e, f] = matrix;
   const key = [as, a, b, c, d, (e - x).toFixed(3), (f - y).toFixed(3), pixels.width, pixels.height, looksOf(painter, shown)].join(' ');
-  const make = (weigh?: (pixels: number) => void): Canvas => {
+  const isPassing = painter.isKept || (painter.moving && !isCostly && !met.has(of));
+  const canvas = remembered(of, key, (weigh) => {
     const { canvas, context } = newLayer(createCanvas, pixels, (layer) => layer.transform(...matrix))!;
-    weigh?.(canvas.width * canvas.height);
+    weigh(canvas.width * canvas.height);
     draw({ ...painter, context, visible });
     return canvas;
-  };
-  const isPassing = painter.moving && !isCostly && !met.has(of), canvas = isPassing ? make() : remembered(of, key, make);
+  }, isPassing);
   met.add(of);
   return { canvas, context: contextOf(canvas), x, y, scale: scaleWithin(pixels) };
 }

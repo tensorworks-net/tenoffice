@@ -11,7 +11,7 @@ import { xml, type XmlElement } from '../../core/package/xml.ts';
 import type { TimeCondition, TimeNode, TimeTarget, TimeValue, Timing, Transition } from '../model.ts';
 import { fromFormula, nameOfAttribute, nameOfEffect } from './effects.ts';
 import { writePreset } from './presets.ts';
-import { ADDITIVES, EVENTS, FILLS, ITERATES, NODE_TYPES, RESTARTS, STEPS } from './timing.ts';
+import { ADDITIVES, EVENTS, FILLS, ITERATES, MASTER, NODE_TYPES, RESTARTS, STEPS } from './timing.ts';
 import { writeTime } from './times.ts';
 import { namesOf } from './transitions.ts';
 import { allOf } from './write-pages.ts';
@@ -71,7 +71,9 @@ const ELEMENTS: Readonly<Partial<Record<TimeNode['type'], string>>> = {
   parallel: 'anim:par', exclusive: 'anim:par', sequence: 'anim:seq', animate: 'anim:animate', set: 'anim:set', motion: 'anim:animateMotion', color: 'anim:animateColor', scale: 'anim:animateTransform', rotate: 'anim:animateTransform',
   effect: 'anim:transitionFilter', audio: 'anim:audio', command: 'anim:command',
 };
-const MASTER = 'presentation:master-element';
+
+// Of what follows an effect: that it does so when the effect is over. LibreOffice has that beside the effect.
+const isAtEnd = ({ afterEffect, follows }: TimeNode): boolean => afterEffect === true && follows !== 'nextClick';
 
 class TimingWriter {
   readonly #target: TimingTarget;
@@ -123,9 +125,10 @@ class TimingWriter {
     if (!name) return [];
     const isGroup = type === 'parallel' || type === 'sequence' || type === 'exclusive', about = iterate ? targetIn(node) : node.target;
     const own = { ...this.#timing(node), ...parseKept(node.extra ?? '').find((kept) => kept.name.startsWith('anim:'))?.attributes };
+    const follow = (those: readonly TimeNode[]): XmlElement[] => those.flatMap((follower) => this.#follower(follower, node, later)), beside = follow(followers.filter(isAtEnd)), inside = followers.filter((follower) => !isAtEnd(follower));
     if (isGroup && !iterate) {
-      const inner = [...children.flatMap((child) => this.#node(child, later, within)), ...followers.flatMap((follower) => this.#follower(follower, node, later))];
-      return inner.length ? [xml(name, own, inner)] : [];
+      const inner = [...children.flatMap((child) => this.#node(child, later, within)), ...follow(inside)];
+      return inner.length ? [xml(name, own, inner), ...beside] : beside;
     }
     if (!isGroup) {
       const what = this.#what(node);
@@ -135,7 +138,7 @@ class TimingWriter {
     }
     const interval = typeof iterate!.delay === 'number' ? iterate!.delay : iterate!.delay.share * longest(children), { 'presentation:node-type': _, ...rest } = preset ? own : { ...own, 'presentation:node-type': undefined };
     const all: Attributes = { ...rest, ...(preset && { 'presentation:node-type': own['presentation:node-type'] }), 'anim:iterate-type': ITERATES.write(iterate!.by), 'anim:iterate-interval': writeTime(interval), 'anim:iterate-direction': iterate!.backwards ? 'backwards' : undefined };
-    return this.#places(about).map(([id, part]) => xml(name, { ...all, ...targeted([id, part]) }, children.flatMap((child) => this.#node(child, later, true)), followers.flatMap((follower) => this.#follower(follower, node, later))));
+    return [...this.#places(about).map(([id, part]) => xml(name, { ...all, ...targeted([id, part]) }, children.flatMap((child) => this.#node(child, later, true)), follow(inside))), ...beside];
   }
 
   // Dimming and hiding when it is over, or at the next click, and sounds at once.
@@ -145,7 +148,7 @@ class TimingWriter {
       later.push(...elements.map((element) => ({ ...element, attributes: { ...element.attributes, 'smil:begin': '0s', [MASTER]: master } })));
       return [];
     }
-    return elements.map((element) => (follower.afterEffect && master ? { ...element, attributes: { ...element.attributes, 'smil:begin': `${master}.onend+0s` } } : element));
+    return elements.map((element) => (isAtEnd(follower) && master ? { ...element, attributes: { ...element.attributes, 'smil:begin': `${master}.end`, [MASTER]: master } } : element));
   }
 
   #timing({ id, duration, repeat, repeatDuration, accelerate, decelerate, autoReverse, restart, fill, start, end, nodeType, preset, group }: TimeNode): Record<string, string | undefined> {

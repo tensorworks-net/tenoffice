@@ -3,7 +3,7 @@ import { expect, test } from 'vitest';
 import type { Drawing, TextField } from '../../core/drawing/model.ts';
 import { paragraph, plainText, richText } from '../../core/text/text.ts';
 import { createPresentation } from '../create.ts';
-import type { Presentation, Slide } from '../model.ts';
+import type { Presentation, Slide, TimeNode } from '../model.ts';
 import { fodp, odp } from './index.ts';
 
 const again = async (presentation: Presentation): Promise<Presentation> => odp.read!(await odp.write!(presentation));
@@ -62,15 +62,33 @@ test('footers, dates and numbers that a slide shows', async () => {
   expect(back[1]).toEqual([]);
 });
 
-test('an effect that a click plays', async () => {
-  const show = { type: 'set', duration: 0.001, fill: 'hold', start: [{ delay: 0 }], target: { shape: '2' }, attribute: ['style.visibility'], to: 'visible' }, fade = { type: 'effect', effect: 'fade', transition: 'in', duration: 0.5, target: { shape: '2' } };
-  const effect = { type: 'parallel', nodeType: 'clickEffect', preset: { class: 'entr', id: 10, subtype: 0 }, fill: 'hold', start: [{ delay: 0 }], children: [show, fade] };
+// A slide with a shape for each effect, all of which clicks play one after another.
+function played(...followers: readonly (readonly object[])[]): Slide {
   const within = (node: object, delay: number | 'indefinite'): object => ({ type: 'parallel', fill: 'hold', start: [{ delay }], children: [node] });
-  const timing = { root: { type: 'parallel', nodeType: 'tmRoot', duration: 'indefinite', restart: 'never', children: [{ type: 'sequence', nodeType: 'mainSeq', duration: 'indefinite', concurrent: true, children: [within(within(effect, 0), 'indefinite')] }] } };
-  const [slide] = (await again(withSlides([{ shapes: [box('2', 'a')], timing } as unknown as Slide]))).slides, id = slide!.shapes[0]!.id;
-  const found: object[] = [], visit = (node: NonNullable<NonNullable<Slide['timing']>['root']>): void => { if (node.preset) found.push(node); node.children?.forEach(visit); };
-  visit(slide!.timing!.root!);
-  expect(found).toMatchObject([{ nodeType: 'clickEffect', preset: { class: 'entr', id: 10 }, children: [{ type: 'set', target: { shape: id }, to: 'visible' }, { type: 'effect', effect: 'fade', transition: 'in', duration: 0.5 }] }]);
+  const clicks = followers.map((own, i) => {
+    const target = { shape: String(i + 2) }, show = { type: 'set', duration: 0.001, fill: 'hold', start: [{ delay: 0 }], target, attribute: ['style.visibility'], to: 'visible' }, fade = { type: 'effect', effect: 'fade', transition: 'in', duration: 0.5, target };
+    const effect = { type: 'parallel', id: String(i + 10), nodeType: 'clickEffect', preset: { class: 'entr', id: 10, subtype: 0 }, fill: 'hold', start: [{ delay: 0 }], children: [show, fade], ...(own.length && { followers: own.map((one) => ({ duration: 0.001, fill: 'hold', target, ...one })) }) };
+    return within(within(effect, 0), 'indefinite');
+  });
+  const timing = { root: { type: 'parallel', nodeType: 'tmRoot', duration: 'indefinite', restart: 'never', children: [{ type: 'sequence', nodeType: 'mainSeq', duration: 'indefinite', concurrent: true, children: clicks }] } };
+  return { shapes: followers.map((_, i) => box(String(i + 2), 'a')), timing } as unknown as Slide;
+}
+function effectsOf({ timing }: Slide): readonly TimeNode[] {
+  const found: TimeNode[] = [], visit = (node: TimeNode): void => { if (node.preset) found.push(node); node.children?.forEach(visit); };
+  visit(timing!.root!);
+  return found;
+}
+
+test('an effect that a click plays', async () => {
+  const [slide] = (await again(withSlides([played([])]))).slides, id = slide!.shapes[0]!.id;
+  expect(effectsOf(slide!)).toMatchObject([{ nodeType: 'clickEffect', preset: { class: 'entr', id: 10 }, children: [{ type: 'set', target: { shape: id }, to: 'visible' }, { type: 'effect', effect: 'fade', transition: 'in', duration: 0.5 }] }]);
+});
+
+test('what becomes of shapes after their effects', async () => {
+  const hide = { type: 'set', attribute: ['style.visibility'], to: 'hidden', afterEffect: true }, dim = { type: 'color', colorSpace: 'rgb', attribute: ['ppt_c'], to: { color: { rgb: 'FF0000' } }, afterEffect: true };
+  const wanted = [[{ ...hide, follows: 'sameClick' }], [{ ...hide, follows: 'nextClick' }], [{ ...dim, follows: 'nextClick' }]], [slide] = (await again(withSlides([played(...wanted)]))).slides, clicks = slide!.timing!.root!.children![0]!.children!;
+  expect(effectsOf(slide!).map(({ followers }) => followers)).toMatchObject(wanted);
+  expect(clicks).toHaveLength(3);
 });
 
 test('a file without slides opens with an empty one', async () => {

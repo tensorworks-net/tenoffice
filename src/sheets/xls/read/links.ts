@@ -7,6 +7,7 @@ import type { DefinedName, ExternalBook, Scalar, Sheet } from '../../model.ts';
 import { cellName, parseCell, prefixName, sameName } from '../../refs.ts';
 import { Reader } from '../../../core/ole/biff/bytes.ts';
 import { IS_MACRO, nameAttributes, XLS_NAMES } from '../../biff/macro-names.ts';
+import { LIKE_CELL } from '../../biff/links.ts';
 import { nameAt } from '../../biff/pivot-names.ts';
 import { OWN_BOOK, plainName, readFormula, type Cell, type Links } from '../../biff/formula/read.ts';
 import { cellError } from '../../../core/ole/biff/values.ts';

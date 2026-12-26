@@ -64,11 +64,13 @@ test('East Asian text goes by what the styles say of it, also those of the shape
 });
 
 test('black text stays black when what is behind it becomes dark', async () => {
-  const plain = await again(withSlide({ shapes: [{ type: 'shape', id: 's', frame: BOX, text: richText('a') }] })), slide = plain.slides[0]!, dark: Fill = { type: 'solid', color: { rgb: '101010' } };
+  const file = new TextDecoder().decode(await fodp.write!(withSlide({ shapes: [{ type: 'shape', id: 's', frame: BOX, text: richText('a') }] }))).replace(/<loext:theme .*?<\/loext:theme>/g, '').replace(/fo:color="#000000"/g, 'style:use-window-font-color="true"').replace(/<loext:char-complex-color [^>]*\/>/g, '');
+  const plain = await fodp.read!(new TextEncoder().encode(file)), slide = plain.slides[0]!, dark: Fill = { type: 'solid', color: { rgb: '101010' } };
   expect((slide.shapes[0] as Shape).text).toEqual(richText('a'));
+  expect(new TextDecoder().decode(await fodp.write!(plain))).toMatch(/<text:p>a</);
   const shapeOf = async (more: Partial<Slide>): Promise<Shape> => (await again({ ...plain, slides: [{ ...slide, ...more }] })).slides[0]!.shapes[0] as Shape;
   const colorOf = ({ listStyle, text }: Shape): unknown => (text!.blocks[0] as Paragraph).content[0]!.props.color ?? listStyle?.base?.character?.color ?? { theme: 'tx1' };
-  expect([await shapeOf({ background: { fill: dark } }), await shapeOf({ shapes: [{ ...slide.shapes[0] as Shape, fill: dark }] })].map(colorOf)).toEqual([{ theme: 'tx1' }, { theme: 'tx1' }]);
+  expect([await shapeOf({ background: { fill: dark } }), await shapeOf({ shapes: [{ ...slide.shapes[0] as Shape, fill: dark }] })].map(colorOf)).toEqual([{ theme: 'dk1' }, { theme: 'dk1' }]);
 });
 
 test('what is on a layer that is not shown is hidden', async () => {

@@ -103,6 +103,7 @@ export class Link<D, S = unknown> {
   #mayWrite = true;
   #mustReload = false;
   #isFresh = false;                        // what is here does not fit what the room says, so everything is asked for again
+  #intakes = 0;                            // how many messages with changes are being taken in
   #asking: { readonly id: number; readonly done: (answer: Answer) => void; readonly failed: (error: Error) => void } | undefined;
   #answers = 0;
   #isKept = true;
@@ -443,8 +444,8 @@ export class Link<D, S = unknown> {
 
   // ---- what the room says ----
 
-  // All of it is looked at before anything is done with it. If it makes no sense, the connection is closed, and nothing here
-  // is any different. What makes sense and does not go with what is here is a reason to ask for everything once more.
+  // If it makes no sense, the connection is closed, and nothing here is any different, but for changes that make sense by
+  // themselves. What makes sense and does not go with what is here is a reason to ask for everything once more.
   async #receive(message: Uint8Array): Promise<void> {
     const { head, parts } = unpack(message), said = fromRoom(head), { differs, welcome, signs = [], refused, wait, answer } = said;
     if (differs || (welcome && difference(speaks(this.#options), welcome.speaks))) {
@@ -467,7 +468,15 @@ export class Link<D, S = unknown> {
       this.#mustReload = false;
     }
     if (welcome && (this.#isFresh || welcome.epoch !== this.#epoch?.number)) await this.#move(welcome, said, parts);
-    else if (!(await this.#takeIn(this.#epoch!, said, parts('changes')))) return this.#askAnew();
+    else {
+      // Somebody may have pasted a hundred pages. What others write meanwhile does not wait until those are in.
+      const connection = this.#connection, work = this.#takeIn(this.#epoch!, said, parts('changes')).then((fits) => {
+        if (!fits && this.#connection === connection) this.#askAnew();
+        return fits;
+      });
+      if (!welcome) work.catch(() => { if (this.#connection === connection) this.#disconnect(); });
+      else if (!(await work)) return;
+    }
     if (welcome) {
       this.#isFresh = false;
       this.#isOnline = true;
@@ -487,20 +496,28 @@ export class Link<D, S = unknown> {
     this.#disconnect();
   }
 
-  // Changes, and how much of one's own is stored. False if that does not go with what is here. What somebody else has pasted may
-  // be much, and one goes on writing meanwhile.
+  // Changes, and how much of one's own is stored. False if that does not go with what is here.
   async #takeIn(epoch: Epoch<D, S>, { stored = [], people = [], welcome }: FromRoom, parts: readonly Uint8Array[]): Promise<boolean> {
-    const { editor, own } = epoch, changes: Change[] = [];
+    const { editor, own } = epoch, isOver = (): boolean => this.#epoch !== epoch || this.#isClosed;
     if (stored.some(([client, count]) => !own.includes(client) && count < (this.#asked[client] ?? 0))) return false; // it has lost them
-    function* read() { for (const part of parts) yield* readChanges(part); }
-    await inPortions(read(), (portion) => void changes.push(...portion));
-    mustBeStored(epoch, stored, changes);
     epoch.people.addAll(people);
+    if (!welcome && this.#confirm(epoch, stored)) this.#sent = undefined;
+    function* changes() { for (const part of parts) yield* readChanges(part); }
     let isRefused = false;
-    await inPortions(changes, (portion) => !(isRefused = editor.merge(portion).length > 0));
-    if (isRefused || editor.incomplete) return false;
-    if (this.#confirm(epoch, stored) && !welcome) this.#sent = undefined;
-    return true;
+    this.#intakes++;
+    try {
+      await inPortions(changes(), (portion) => {
+        if (isOver()) return false;
+        mustBeStored(epoch, stored, portion);
+        return !(isRefused = editor.merge(portion).length > 0);
+      });
+    } finally {
+      this.#intakes--;
+    }
+    if (isOver()) return true;
+    if (welcome) this.#confirm(epoch, stored); // some of it may only have come now
+    this.#keepLater();
+    return !isRefused && (this.#intakes > 0 || !editor.incomplete);
   }
 
   // Only what is known here can be stored there. Whatever else somebody says, it is not true of what is written next.

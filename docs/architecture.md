@@ -320,7 +320,7 @@ Svelte can hold them in `$state.raw`, and `Editor.subscribe` follows the store c
   documents: an anchor in a text, cells on a sheet. While one is dragged the document stays as it is, and `input.shown` is what to paint: so undo has
   one step, and others see one change. Fingers and pens come the same way: `core/text/edit/input/touch.ts` tells a tap, a drag and two fingers apart, the
   commands say with `grabs` what a finger takes along, and all else scrolls. `input.marks` is what they are taken by, as a scene to paint on top. `input.drawings()` is the pointer itself:
-  `draw(tool)` makes the next drag draw something, or with `pointByPoint` the next clicks, between which `over` is told where the pointer is; `edit(mode)` shows the points of a shape or the crop of a picture. The rarer tools and modes are in
+  `draw(tool)` makes the next drag draw something, or with `pointByPoint` the next clicks; `edit(mode)` shows the points of a shape or the crop of a picture. The rarer tools and modes are in
   `core/drawing/edit/pointer/modes`, to be loaded when they are wanted.
 - **For those who do not see it** the canvas says nothing. `…/layout/access` makes of a page a tree of plain data (headings, lists, tables,
   descriptions, equations in words, and where each is on the page and in the document), and the `AccessLayer` of `core/access` keeps

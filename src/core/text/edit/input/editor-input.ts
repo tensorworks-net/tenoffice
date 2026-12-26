@@ -44,6 +44,8 @@ export interface Commands<D, S> {
   readonly key?: (document: D, selection: S, event: KeyPress) => Edit<S> | undefined; // asked before `press`, for what a key means only here
   readonly press?: (document: D, selection: S, press: Press) => Edit<S> | undefined;
   readonly point?: (document: D, selection: S | undefined, pointer: Pointer<S>) => Edit<S> | undefined;
+  // Where the mouse is while no button is held, for tools that go from click to click. True: what is shown is another now.
+  readonly over?: (document: D, selection: S | undefined, at: MouseEvent) => boolean;
   // Whether a finger that goes down there takes something along as soon as it moves. Absent, or false: it scrolls.
   readonly grabs?: (document: D, selection: S | undefined, at: MouseEvent) => boolean;
   readonly pinch?: (document: D, selection: S | undefined, pinching: Pinching) => Edit<S> | undefined; // undefined for 'down': two fingers there are not for what is selected
@@ -146,6 +148,9 @@ export class EditorInput<D, S> {
       if (this.#ask((document, selection) => commands.key?.(document, selection, event)) || (press && this.#press(press))) event.preventDefault();
     }, { signal });
     element.addEventListener('mousedown', (event) => { this.#point(event, element, signal); }, { signal });
+    if (commands.over) {
+      element.addEventListener('mousemove', (event) => { if (!event.buttons && commands.over!(editor.document, editor.selection, event)) this.#tell(); }, { signal });
+    }
     if (commands.point) listenToTouch(element, this.#touched(element, signal), signal);
     listenToClipboard(field.element, {
       copy: () => (editor.selection === undefined ? undefined : commands.copy?.(editor.document, editor.selection)),

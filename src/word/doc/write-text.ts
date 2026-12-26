@@ -166,10 +166,13 @@ export class TextWriter {
     const waiting: Inline[] = [], end = blocks.findLastIndex((block) => isParagraph(block)), sectionAt = (block: Block | undefined): SectionProps | undefined => (!depth && name === 'main' && isParagraph(block) ? sectionOf(block.props) : undefined);
     // A text, and a cell, ends with a paragraph, and after the end of a section there is another one.
     const isUnfinished = end < 0 || blocks.slice(end + 1).some(({ type }) => type === 'table') || sectionAt(blocks[end]) !== undefined;
+    // Fields that a damaged document leaves open end with the text.
+    const closeFields = (): void => { while (!depth && story.openFields) story.endField(this.#special(NONE)); };
     blocks.forEach((block, i) => {
       if (isParagraph(block)) {
         const { props, mark = NONE, content } = around ? sayInTable(this.document, this.#written, block, around) : block, isLast = last !== undefined && i === end && !isUnfinished;
         this.#content(name, [...waiting.splice(0), ...content]);
+        if (i === end && !isUnfinished) closeFields();
         const own = isLast ? last!() : undefined, section = sectionAt(block);
         // LibreOffice forgets what a paragraph before a table looks like if its mark is not apart from its text.
         story.put(own?.mark ?? (section ? '\f' : '\r'), this.look(mark), blocks[i + 1]?.type === 'table');
@@ -182,6 +185,7 @@ export class TextWriter {
     });
     this.#content(name, waiting.splice(0));
     if (isUnfinished) {
+      closeFields();
       const own = last?.();
       story.put(own?.mark ?? '\r');
       this.endParagraph(story, NONE, { ...inTable, ...own?.more });

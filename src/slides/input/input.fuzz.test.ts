@@ -94,7 +94,7 @@ test(`${RUNS} random hands`, async () => {
     const start = randomPresentation(roll);
     if (!start.slides.length) { restore(); continue; }
     const me = new Person(start, environment, roll(2) ? { snap: undefined as never } : {}), kept = {}, done: string[] = [];
-    await Promise.all([me.desk.loadDiagrams(), me.desk.loadCharts()]);
+    await Promise.all([me.desk.loadDiagrams(), me.desk.pointer.charts.load()]);
     for (let step = 0; step < 30 && me.document.slides.length; step++) {
       const label = (): string => `seed ${seed}, step ${step}: ${done.join('; ')}`;
       try {

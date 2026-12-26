@@ -93,7 +93,8 @@ async function look({ sha256, path, password, format }: CorpusDocument): Promise
     ours += layout ? cells.length : 1;
     layouts.set(i, { ...(layout && { layout }), cells });
   }
-  if (Math.max(1, ours) === theirs && !showsPages) return { ours, theirs, lines: [] };
+  ours = Math.max(1, ours);                // there is always a page
+  if (ours === theirs && !showsPages) return { ours, theirs, lines: [] };
   const lines: string[] = [], known = theirPages(pages, placesOf(workbook, sheets, environment)), marks = new Map((await bookmarksOf(join(referenceOf(sha256), 'doc.pdf'), theirs)).map((mark) => [mark.name, mark]));
   for (const i of sheets) {
     const { layout, cells } = layouts.get(i)!, sheet = workbook.sheets[i]!, { page = {} } = sheet, { from = 1, pages: expected = 0 } = marks.get(sheet.name) ?? {}, other = known.slice(from - 1, from - 1 + expected), count = layout ? cells.length : 1;
@@ -110,7 +111,7 @@ async function look({ sha256, path, password, format }: CorpusDocument): Promise
     lines.push(showsPages ? `      ours   ${all(cells)}\n      theirs ${all(other.map(({ range }) => range))}`
       : `      from page ${at + 1}: ours ${all(cells.slice(Math.max(0, at), at + 3))}, theirs ${all(other.slice(Math.max(0, at), at + 3).map(({ range }) => range))}; theirs without words ${other.filter(({ words }) => !words).length}`);
   }
-  return { ours: Math.max(1, ours), theirs, lines };
+  return { ours, theirs, lines };
 }
 
 const documents = positionals.length ? (await corpus()).filter(({ path, app }) => app === 'sheets' && positionals.some((part) => path.includes(part))).slice(0, 10)

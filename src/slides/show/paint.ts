@@ -2,8 +2,9 @@
 import { rectPath, solid, type PathItem, type Scene } from '../../core/paint/scene.ts';
 import type { Drawing } from '../../core/drawing/model.ts';
 import { chance } from '../animate/chance.ts';
-import { paintPassage } from '../animate/passage.ts';
-import { paintState, stateOf } from '../animate/scene.ts';
+import { paintPassage, paintStill } from '../animate/passage.ts';
+import { paintState, stateOf, stepsOf } from '../animate/scene.ts';
+import type { Moment } from '../animate/timeline.ts';
 import { transitionSeconds } from '../animate/transition.ts';
 import type { SlideEnvironment } from '../layout/environment.ts';
 import { paintSlide } from '../layout/paint.ts';
@@ -33,8 +34,19 @@ const light = ({ x, y }: ShowPointer, radius: number): PathItem => ({
   fill: { type: 'radial', center: [x, y], radius, stops: [{ at: 0, color: [255, 190, 190, 1] }, { at: 0.35, color: [...RED, 1] }, { at: 0.5, color: [...RED, 0.45] }, { at: 1, color: [...RED, 0] }] },
 });
 
-const paintNow = (presentation: Presentation, slide: Slide, state: ShowState, now: number, environment: SlideEnvironment): Scene =>
-  (presentation.show?.animation === false ? paintSlide(presentation, slide, environment) : paintState(presentation, slide, stateOf(presentation, slide, momentOf(presentation, state, now), environment), environment));
+function paintNow(presentation: Presentation, slide: Slide, state: ShowState, now: number, environment: SlideEnvironment): Scene {
+  if (presentation.show?.animation === false) return paintSlide(presentation, slide, environment);
+  const moment = momentOf(presentation, state, now);
+  return isAtRest(presentation, slide, moment) ? paintStill(presentation, slide, moment.step, environment)
+    : paintState(presentation, slide, stateOf(presentation, slide, moment, environment), environment);
+}
+
+// Whether nothing moves, and nothing but the slide's own steps has made it what it is: neither clicks on shapes nor chance.
+function isAtRest(presentation: Presentation, slide: Slide, { step, seconds, triggered = {} }: Moment): boolean {
+  const { steps } = stepsOf(presentation, slide)[0]!;
+  return !Object.keys(triggered).length && seconds >= (steps[Math.min(step, steps.length - 1)]?.seconds ?? 0) && !steps.some(({ endless }, i) => endless && i <= step) && !goesByChance(slide);
+}
+const goesByChance = remember((slide: Slide): boolean => slide.timing !== undefined && /\brand\(/.test(JSON.stringify(slide.timing)));
 
 // ---- what comes next ----
 
@@ -64,7 +76,9 @@ export function* rehearse(presentation: Presentation, state: ShowState, environm
   };
   const isNew = after.slide !== state.slide, begins = isNew ? arrivalOf(presentation, after, slide) : now;
   if (isNew) {
-    for (const item of paintNow(presentation, slide, after, begins, environment)) yield [item];
+    const scene = paintNow(presentation, slide, after, begins, environment);
+    for (const item of scene) yield [item];
+    if (scene.length === 1) yield scene;   // a slide at rest: what is seen again is kept
     yield* frames(after.began, begins - after.began);
   }
   yield* frames(begins, stepsOfSlide(presentation, slide)[momentOf(presentation, after, begins).step]?.seconds ?? 0);

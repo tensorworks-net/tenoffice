@@ -240,6 +240,13 @@ const fromText = (side: keyof CellMargins): Codec<TableProps> => ({
   },
 });
 
+// How many rows or columns follow each other in the same look: none, or up to three.
+const MOST_IN_BAND = 3;
+const bands = (size: number, context: WriteContext): readonly number[] | undefined => {
+  if (size > MOST_IN_BAND) context.lost('Bands of more than three rows or columns');
+  return size > 0 ? [Math.min(MOST_IN_BAND, size)] : undefined;
+};
+
 // In a style, for the cells that a condition is about.
 const styleBorder = (side: keyof TableBorders): Codec<CellProps> => ({
   read(value, cell) { setBorder(cell, side, readBorder(value)); },
@@ -352,8 +359,8 @@ export const ROW: Codecs<RawRow> = codecs<RawRow>(
   [0xd687, part('cell', property('shading', readShading, writeShading))],
   [0x347c, part('cell', oneOf('verticalAlign', ALIGNS))],
   [0x347d, part('cell', flag('noWrap'))],
-  [0x3488, part('table', property('rowBandSize', (value) => value.u8(), (size) => [size]))],
-  [0x3489, part('table', property('columnBandSize', (value) => value.u8(), (size) => [size]))],
+  [0x3488, part('table', property('rowBandSize', (value) => value.u8(), bands))],
+  [0x3489, part('table', property('columnBandSize', (value) => value.u8(), bands))],
   [0xd47f, part('cell', styleBorder('top'))],
   [0xd680, part('cell', styleBorder('bottom'))],
   [0xd681, part('cell', styleBorder('start'))],

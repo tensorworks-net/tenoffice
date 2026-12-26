@@ -7,8 +7,9 @@ interface Place {
   pixels: number;
 }
 
-// Gives what was made for the same object and key, or makes it. `weigh` says how many pixels it takes, also later on.
-export type Remember<T> = (of: object, key: string, make: (weigh: (pixels: number) => void) => T) => T;
+// Gives what was made for the same object and key, or makes it. `weigh` says how many pixels it takes, also later on. What is
+// made in `passing` will not be wanted again, and takes nobody's place.
+export type Remember<T> = (of: object, key: string, make: (weigh: (pixels: number) => void) => T, passing?: boolean) => T;
 
 const LEAST = 1024;                        // so that there are not endlessly many without any pixels
 
@@ -26,7 +27,7 @@ export function memory<T>(mostPixels: number): Remember<T> {
     }
   }
 
-  return (of, key, make) => {
+  return (of, key, make, passing = false) => {
     let some = all.get(of);
     if (!some) all.set(of, some = new Map());
     const found = some.get(key);
@@ -35,6 +36,7 @@ export function memory<T>(mostPixels: number): Remember<T> {
       places.add(found.place);
       return found.value;
     }
+    if (passing) return make(() => {});
     const place: Place = { among: new WeakRef(some), key, pixels: 0 };
     const weigh = (pixels: number): void => {
       if (!places.has(place)) return;      // had to go before it was done

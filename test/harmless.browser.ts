@@ -1,10 +1,10 @@
 // Whether what we write for pages is harmless in one, whatever the document says. Documents of the corpus get markup, scripts
-// and addresses into their texts, names and properties, are written as HTML, SVG and Markdown, and opened in Chromium, which
+// and addresses into their texts, names and properties, are written as HTML, SVG and Markdown, and opened in a browser, which
 // tells what ran, what was asked for on the network, and what is there that might:
 //
-//   ./dev long node test/harmless.browser.ts [--number 10] [--seed 1] [--files <part of a path>] [--errors]
+//   ./dev long node test/harmless.browser.ts [--number 10] [--seed 1] [--files <part of a path>] [--errors] [--browser firefox]
 //
-// Of PDF, which Chromium only shows in a window, the actions are looked at.
+// Of PDF, which browsers only show in a window, the actions are looked at.
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -19,14 +19,14 @@ import { write as writeSheets } from '../src/sheets/index.ts';
 import { Grid, gridOf } from '../src/sheets/grid.ts';
 import type { Workbook } from '../src/sheets/model.ts';
 import type { Presentation } from '../src/slides/model.ts';
-import { openBrowser } from '../tools/browser.ts';
+import { isBrowser, openBrowser } from '../tools/browser.ts';
 import { fontsOfPage, layOut, pdfOf, picturesOf } from '../tools/compare/ours.ts';
 import { LAB } from '../tools/corpus/source.ts';
 import { corpus, openDocument, type OpenedDocument } from '../tools/documents.ts';
 import { decodeImage, fonts } from '../tools/environment.ts';
 import { dice, pick, type Dice } from './dice.ts';
 
-const { values } = parseArgs({ options: { errors: { type: 'boolean' }, seed: { type: 'string', default: '1' }, number: { type: 'string', default: '10' }, files: { type: 'string', default: '' } } });
+const { values } = parseArgs({ options: { errors: { type: 'boolean' }, seed: { type: 'string', default: '1' }, number: { type: 'string', default: '10' }, files: { type: 'string', default: '' }, browser: { type: 'string', default: 'chromium' } } });
 const roll = dice(Number(values.seed));
 
 // ---- documents that mean harm ----
@@ -100,7 +100,8 @@ async function* paintings(opened: OpenedDocument): AsyncGenerator<Written> {
 
 // ---- the browser ----
 
-const browser = await openBrowser('chromium'), context = await browser.newContext(), tab = await context.newPage();
+if (!isBrowser(values.browser)) throw new Error(`There is no browser ${values.browser}`);
+const browser = await openBrowser(values.browser), context = await browser.newContext(), tab = await context.newPage();
 let shown: Written = { what: '', type: 'text/html', text: '' }, wrong: string[] = [];
 await context.exposeFunction('ran', () => { wrong.push('something ran'); });
 await context.addInitScript(() => { for (const name of ['alert', 'open'] as const) Object.assign(window, { [name]: () => (window as unknown as { ran: () => void }).ran() }); });
@@ -147,6 +148,16 @@ const PAGES = MARKUP.map((markup, i) => `<html><body><p title='${markup.replaceA
 
 const FORMATS = ['docx', 'odt', 'rtf', 'doc', 'xlsx', 'ods', 'xls', 'pptx', 'odp', 'ppt'];
 const seen = new Map<string, { count: number; first: string }>();
+
+// That nothing was seen says something only if this browser shows what it should not.
+const HARMFUL: readonly (readonly [html: string, seen: string])[] = [
+  [`<script>${RUN}</script>`, 'something ran'], [`<img src="data:," onerror=${RUN}>`, 'something ran'], [`<svg onload=${RUN}></svg>`, 'something ran'],
+  [`<p style="background:url(${ELSEWHERE})">x</p>`, 'asked for http://elsewhere.test'], [`<style>@import "${ELSEWHERE}";</style>`, 'asked for http://elsewhere.test'], [`<a href="javascript:${RUN}">x</a>`, 'a link of a to javascript:'],
+];
+for (const [html, expected] of HARMFUL) {
+  const told = await show({ what: 'control', type: 'text/html', text: `<!DOCTYPE html>${html}` });
+  if (!told.some((what) => what.includes(expected))) throw new Error(`${values.browser} does not tell of ${html}, only of: ${told.join(', ') || 'nothing'}`);
+}
 let documents = 0, shownInAll = 0, withHarm = 0, failed = 0;
 
 async function attempt(opened: OpenedDocument, from: string): Promise<void> {
@@ -185,5 +196,5 @@ for (const format of FORMATS) {
   }
 }
 await browser.close();
-console.log(`${documents} documents, shown in ${shownInAll} ways, of which ${withHarm} had something in them, and ${failed} could not be: ${seen.size ? `${seen.size} kinds of harm` : 'nothing ran, nothing was fetched'}`);
+console.log(`${values.browser}: ${documents} documents, shown in ${shownInAll} ways, of which ${withHarm} had something in them, and ${failed} could not be: ${seen.size ? `${seen.size} kinds of harm` : 'nothing ran, nothing was fetched'}`);
 process.exitCode = seen.size ? 1 : 0;

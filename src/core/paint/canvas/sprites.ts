@@ -36,7 +36,7 @@ export function drawSprite(painter: Painter, group: GroupItem, draw: (painter: P
     const layer = newLayer(createCanvas, place, (inner) => inner.transform(...base))!;
     weigh(layer.canvas.width * layer.canvas.height);
     last.delete(group);                    // or it would be drawn from itself
-    draw({ ...painter, moving: false, context: layer.context, visible: area });
+    draw({ ...painter, moving: false, isKept: true, context: layer.context, visible: area });
     last.set(group, key);
     return layer.canvas;
   });

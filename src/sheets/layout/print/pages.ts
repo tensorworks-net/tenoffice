@@ -15,6 +15,7 @@ import { paintNotes } from '../notes.ts';
 import { ASIDE, tableTag, tagsOf } from './tags.ts';
 import type { PageCells, PageStretch } from './breaks.ts';
 import { commentPages } from './comments.ts';
+import type { Live, PagePart } from './live.ts';
 import { type HeaderFacts, type HeaderParts, layoutHeader, parseHeader } from './header-footer.ts';
 import { isEmpty, kept, lengthOf } from './later.ts';
 import { forPaper, layoutOf, type PrintEnvironment } from './plan.ts';
@@ -24,7 +25,7 @@ import { type PageSize, pageSize, printTitles } from './setup.ts';
 interface Plan {
   readonly sheet: Sheet;
   readonly size: PageSize;
-  readonly paint: () => Scene;             // inside of the margins and the header
+  readonly paint: (parts?: PagePart[]) => Scene; // inside of the margins and the header. Says which cells are where
   readonly scale: number;
   readonly first: boolean;                 // of the sheet
 }
@@ -38,8 +39,8 @@ function printedByItself({ sheets }: Workbook): readonly number[] {
 }
 
 // All sheets, or those with these numbers. What is asked for by number is printed even if its page says not to.
-export function* pages(workbook: Workbook, given: SheetEnvironment, sheets: readonly number[] = printedByItself(workbook)): Generator<Page> {
-  const environment = forPaper(workbook, given);
+export function* pages(workbook: Workbook, given: SheetEnvironment & { readonly live?: Live }, sheets: readonly number[] = printedByItself(workbook)): Generator<Page> {
+  const environment = forPaper(workbook, given), { live } = given;
   const printed = sheets.filter((i) => workbook.sheets[i] && isPrinted(workbook.sheets[i])), plans = new Map<number, Iterable<Plan>>();
   const plansOf = (index: number): Iterable<Plan> => {
     let known = plans.get(index);
@@ -53,7 +54,10 @@ export function* pages(workbook: Workbook, given: SheetEnvironment, sheets: read
   for (const index of printed) {
     const { page: { firstPage } = {} } = workbook.sheets[index]!;
     if (firstPage !== undefined) number = firstPage - 1;
-    for (const plan of plansOf(index)) yield finish(plan, ++number, count, workbook, environment);
+    for (const plan of plansOf(index)) {
+      const parts: PagePart[] = [], page = finish(plan, ++number, count, workbook, environment, parts);
+      yield live?.(workbook, index, parts, page, environment) ?? page;
+    }
   }
 }
 
@@ -62,7 +66,7 @@ function emptyPage(sheet: Sheet | undefined, workbook: Workbook, environment: Sh
   return sheet ? finish({ sheet, size, scale: 1, first: true, paint: () => [] }, 1, () => 1, workbook, environment) : { width, height, scene: [] };
 }
 
-function finish(plan: Plan, number: number, count: () => number, workbook: Workbook, environment: SheetEnvironment): Page {
+function finish(plan: Plan, number: number, count: () => number, workbook: Workbook, environment: SheetEnvironment, parts?: PagePart[]): Page {
   const { sheet, size: { width, height, margins }, scale } = plan, { headerFooter = {} } = sheet.page ?? {}, scene: Item[] = [];
   const { differentFirst, differentOddEven, alignWithMargins = true, scaleWithDocument = true, pictures } = headerFooter;
   const kind = differentFirst && plan.first ? 'first' : differentOddEven && number % 2 === 0 ? 'even' : 'odd';
@@ -80,7 +84,7 @@ function finish(plan: Plan, number: number, count: () => number, workbook: Workb
     const y = where === 'Header' ? margins.header : height - margins.footer - block.height * size;
     if (block.scene.length) scene.push({ type: 'group', items: block.scene, transform: [size, 0, 0, size, left, y], tag: ASIDE });
   }
-  scene.push(...plan.paint());
+  scene.push(...plan.paint(parts));
   return { width, height, scene };
 }
 
@@ -103,7 +107,7 @@ function planSheet(workbook: Workbook, index: number, environment: PrintEnvironm
   return kept(function* () {
     let first = true;
     for (const page of cells) {
-      yield { sheet, size, scale, first, paint: () => paintPage(workbook, index, page, size, scale, geometry, environment, heads) };
+      yield { sheet, size, scale, first, paint: (parts) => paintPage(workbook, index, page, size, scale, geometry, environment, heads, parts) };
       first = false;
     }
     if (sheet.page?.comments !== 'atEnd' || !sheet.comments?.length) return;
@@ -123,7 +127,7 @@ const paintedPrint = (page: PageSetup) => ({
 // The cells of a page with the titles above and beside them. Each of the up to four parts is cut to its own rows and columns.
 function paintPage(
   workbook: Workbook, index: number, cells: PageCells, size: PageSize, scale: number, geometry: SheetGeometry, environment: SheetEnvironment,
-  heads: HeadingSizes,
+  heads: HeadingSizes, places?: PagePart[],
 ): Scene {
   const sheet = workbook.sheets[index]!, { page = {} } = sheet, { margins } = size, { rtl } = geometry, titles = printTitles(workbook, sheet);
   const parts = ({ from, to, titles }: PageStretch): (readonly [number, number])[] => [...(titles ? [titles] : []), [from, to] as const];
@@ -142,6 +146,7 @@ function paintPage(
       const range = { top, left, bottom, right }, rect = rects[r]![c]!, at = rtl ? across - rect.width : across;
       const drawings = drawingsIn(sheet, geometry, rect).filter(({ item }) => item.printed !== false);
       const isRepeated = (cells.rows.titles && r === 0) || (cells.columns.titles && c === 0);
+      if (!isRepeated) places?.push({ range, geometry, transform: [scale, 0, 0, scale, x + (at - rect.x) * scale, y + (down - rect.y) * scale] });
       const tags = isRepeated ? undefined : tagsOf(sheet, range, titles); // titles were read on the page where they belong
       const painted = paintCells(workbook, index, range, environment, { ...options, within: rect, ...(tags && { tags }) }, geometry);
       const scene: Item[] = [

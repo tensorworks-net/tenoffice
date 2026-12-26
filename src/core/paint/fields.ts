@@ -5,7 +5,7 @@ import { type Field, type GroupItem, IDENTITY, invertMatrix, type Item, type Mat
 export interface FieldPlace {
   readonly field: Omit<Field, 'other'>;    // its bounds are those on the page
   readonly reach?: number;                 // how far to the right it may go if there is nothing else
-  readonly other?: (items: Scene) => Scene; // of a box: what is drawn in it, as it would be otherwise
+  readonly other?: (items: Scene, matrix: Matrix) => Scene; // of a box: what is drawn in it, as it would be otherwise. The matrix leads from there to the page
 }
 
 export function withFields(scene: Scene, places: readonly FieldPlace[]): Scene {
@@ -17,7 +17,7 @@ export function withFields(scene: Scene, places: readonly FieldPlace[]): Scene {
     const found = new Map<FieldPlace, Item[]>(), out: (Item | FieldPlace)[] = [];
     let isSame = true;
     for (const item of items) {
-      const bounds = transformRect(matrix, itemBounds(item)), place = open.size ? [...open].find((place) => holds(place.field.bounds, bounds)) : undefined;
+      const bounds = transformRect(matrix, boxOf(item)), place = open.size ? [...open].find((place) => holds(place.field.bounds, bounds)) : undefined;
       // What has a name in the structure of the document keeps it, and the place is within.
       if (place && !(item.type === 'group' && item.tag && item.tag.role !== 'Figure')) {
         const known = found.get(place);
@@ -43,7 +43,10 @@ export function withFields(scene: Scene, places: readonly FieldPlace[]): Scene {
 }
 
 const groupFor = ({ field, other }: FieldPlace, items: Scene, bounds: Rect, matrix: Matrix): GroupItem =>
-  ({ type: 'group', items, field: { ...field, bounds: transformRect(invertMatrix(matrix), bounds), ...(other && { other: other(items) }) } });
+  ({ type: 'group', items, field: { ...field, bounds: transformRect(invertMatrix(matrix), bounds), ...(other && { other: other(items, matrix) }) } });
+
+// Of a text only what its letters take up, not where they could reach.
+const boxOf = (item: Item): Rect => (item.type === 'text' ? { x: item.x, y: item.y - 0.8 * item.font.size, width: item.width, height: item.font.size } : itemBounds(item));
 
 const SLACK = 2;                           // points: letters reach beyond their places
 
@@ -64,7 +67,7 @@ function reaching({ field: { bounds }, reach }: FieldPlace, boxes: readonly Rect
 function* leavesOf(scene: Scene, matrix: Matrix): Generator<Rect> {
   for (const item of scene) {
     if (item.type === 'group') yield* leavesOf(item.items, item.transform ? multiply(matrix, item.transform) : matrix);
-    else if (item.type !== 'text' || item.text.trim()) yield transformRect(matrix, itemBounds(item));
+    else if (item.type !== 'text' || item.text.trim()) yield transformRect(matrix, boxOf(item));
   }
 }
 

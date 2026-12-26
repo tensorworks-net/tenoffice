@@ -1,6 +1,5 @@
 // What keys, typing, the pointer and the clipboard do to a presentation, as commands without a browser in them.
 import { chain, get, type Path } from '../../core/document/op.ts';
-import type { PartEditing } from '../../core/chart/edit/pointer/index.ts';
 import { drawingsIn, nextDrawing } from '../../core/drawing/edit/keys.ts';
 import { group, ungroup } from '../../core/drawing/edit/lists.ts';
 import { drawingAt, type DrawingSelection } from '../../core/drawing/edit/places.ts';
@@ -17,7 +16,7 @@ import { onSlides, sheetAt, TEXT, textsOfDrawings } from '../edit/context.ts';
 import { duplicateDrawings, removeDrawings } from '../edit/drawings.ts';
 import { inputRule, type InputRule } from '../edit/input-rules.ts';
 import { onTexts, openText } from '../edit/text.ts';
-import { chartEnvironmentFor, environmentFor } from '../layout/environment.ts';
+import { environmentFor } from '../layout/environment.ts';
 import { inCharts, lineEdges, lineStarts, type SlideEnvironment } from '../layout/index.ts';
 import type { Presentation } from '../model.ts';
 import { laid, moveTo, type SlideView } from './moving.ts';
@@ -43,14 +42,13 @@ export class Desk {
   readonly pointer: SlidePointer;
   diagrams: Diagrams | undefined;
   clipboard: typeof import('./clipboard.ts') | undefined;
-  #charts: typeof import('./chart.ts') | undefined;
   #diagrams: Promise<void> | undefined;
   #clipboard: Promise<typeof import('./clipboard.ts')> | undefined;
 
   constructor(options: SlideInputOptions) {
     this.#options = options;
     const { editor, zoom = () => PIXELS_PER_POINT, snap } = options;
-    this.pointer = new SlidePointer({ editor, zoom, view: (document) => this.view(document), parts: () => this.#newParts(), ...(snap && { snap }) });
+    this.pointer = new SlidePointer({ editor, zoom, view: (document) => this.view(document), ...(snap && { snap }) });
   }
 
   view(document: Presentation): SlideView | undefined {
@@ -68,15 +66,6 @@ export class Desk {
       this.#clipboard = undefined;
       throw problem;
     }));
-  }
-  loadCharts(): Promise<void> {
-    return this.#charts ? Promise.resolve() : import('./chart.ts').then((all) => { this.#charts = all; }).catch(() => {});
-  }
-  #newParts(): PartEditing | undefined {
-    return this.#charts && new this.#charts.PartEditing(() => {
-      const { sheet, environment } = this.view(this.#options.editor.document)!;
-      return chartEnvironmentFor(sheet, environment);
-    });
   }
   loadDiagrams(): Promise<void> {
     return (this.#diagrams ??= import('./diagram.ts').then((all) => { this.diagrams = all; }).catch(() => { this.#diagrams = undefined; }));
@@ -111,7 +100,7 @@ export function slideCommands({ editor, pointAt, rules }: Pick<SlideInputOptions
       const view = desk.view(document), drawn = drawnIn(document, selection);
       if (view && hasDiagram(document, desk.list()!)) void desk.loadDiagrams();
       if (!isText(selection) ? !isDrawn(selection) || drawn.drawings.length : !isCaret(selection)) desk.loadClipboard().catch(() => {});
-      if (isDrawn(selection) && pointer.chart(document, selection)) void desk.loadCharts();
+      if (isDrawn(selection)) pointer.charts.parts(document, selection); // which loads what they take
       if (!isText(selection)) return NOT_WRITING;
       if (areCells(selection)) return NO_TEXT;
       const linesOf = (path: Path, from: number, to: number): readonly number[] => (view ? lineStarts(view.sheet, path, from, to, view.environment) : []);
@@ -145,6 +134,7 @@ export function slideCommands({ editor, pointAt, rules }: Pick<SlideInputOptions
       return isText(selection) ? pressText(document, selection, press) : isDrawn(selection) ? pressDrawn(document, selection, press) : undefined;
     },
     point: (document, selection, pressed) => pointer.point(document, selection, pressed, pointAt(pressed.event)),
+    over: (_, __, at) => pointer.drawings.over(pointAt(at)),
     grabs: (document, selection, at) => pointer.grabs(document, selection, pointAt(at)),
     pinch: (document, selection, { phase, from, to }) => pointer.pinch(document, selection, phase, from.map(pointAt), to.map(pointAt)),
     cancel: (_, selection) => (pointer.leave() ? to(selection && { ...selection }) : undefined),
@@ -189,7 +179,7 @@ export function slideCommands({ editor, pointAt, rules }: Pick<SlideInputOptions
   // ---- drawings ----
 
   function pressDrawn(document: Presentation, selection: DrawingSelection, press: Press): PresentationEdit {
-    const all = drawingsIn(document, desk.list() ?? []), isNone = !selection.drawings.length, inChart = pointer.pressChart(document, selection, press);
+    const all = drawingsIn(document, desk.list() ?? []), isNone = !selection.drawings.length, inChart = pointer.charts.press(document, selection, press);
     if (inChart) return inChart;
     switch (press.does) {
       case 'delete': return isNone ? undefined : removeDrawings(document, selection);

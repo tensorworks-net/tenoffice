@@ -57,4 +57,8 @@ const OPEN_DOCUMENT: CellRules = {
   turned: (height, room) => withPadding(height + 1.43, room),
 };
 
-export const cellRulesOf = ({ dialect }: Pick<Workbook, 'dialect'>): CellRules => (dialect === 'opendocument' ? OPEN_DOCUMENT : EXCEL);
+// Where widths are lengths they have been measured without the pixels that Excel adds.
+const EXCEL_IN_LENGTHS: CellRules = { ...EXCEL, forNumber: OPEN_DOCUMENT.forNumber };
+
+export const cellRulesOf = ({ dialect, columnUnit }: Pick<Workbook, 'dialect' | 'columnUnit'>): CellRules =>
+  (dialect === 'opendocument' ? OPEN_DOCUMENT : columnUnit ? EXCEL_IN_LENGTHS : EXCEL);

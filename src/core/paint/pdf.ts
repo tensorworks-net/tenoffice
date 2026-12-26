@@ -1,6 +1,7 @@
 // Pages as a PDF file: with text that can be selected and searched, links, an outline and tags for reading aloud.
 // What it needs of a document is its pages and their pictures, so any part of one can be exported.
 import type { DocumentProperties, Warning } from '../document/document.ts';
+import { DocumentError } from '../error.ts';
 import type { Fonts } from '../fonts/fonts.ts';
 import { type NewCanvas, offscreen } from './canvas/layer.ts';
 import type { Images } from './images.ts';
@@ -54,7 +55,7 @@ export function toPdf(pages: Iterable<Page>, options: PdfOptions = {}): Uint8Arr
     password, permissions, view = {},
   } = options;
   const isLocked = password !== undefined || permissions !== undefined;
-  if (isLocked && archive) throw new Error('PDF/A can have no password');
+  if (isLocked && archive) throw new DocumentError('unsupported', 'PDF/A can have no password');
   const file = new PdfFile(isLocked ? newCipher(password ?? '', permissions) : undefined), structure = new Structure(), forms = new Forms();
   const shared: Shared = {
     file, images, createCanvas, structure, fonts: new PdfFonts(file, fonts, archive !== undefined || accessible), pictures: new Pictures(file, pictures), hasForms,

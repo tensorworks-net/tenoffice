@@ -135,9 +135,7 @@ const app = {
         return clientX < LEFT - 20 && at < editor.document.slides.length ? { index: at, isBehind: (clientY + list.scrollTop) % HIGH > HIGH / 2 } : undefined;
       },
     });
-    const over = (event: MouseEvent): void => { if (input.drawings().over(pointAt(event))) soon(); };
-    all.addEventListener('mousemove', over);
-    const stops = [() => { all.removeEventListener('mousemove', over); }, input.listen(all), overview.listen(list), editor.on(soon)];
+    const stops = [input.listen(all), overview.listen(list), editor.on(soon)];
     stop = () => { for (const one of stops) one(); };
     draw();
     return performance.now() - begin;

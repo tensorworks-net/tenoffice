@@ -52,10 +52,12 @@ const onPage = ({ matrix, rects }: PlacedRects): Rect[] => rects.map((rect) => t
 
 function placesOf(layout: WordLayout): [number, FieldPlace][] {
   const { document } = layout, found: [number, FieldPlace][] = [];
-  const add = (path: Path, from: number, to: number, field: Omit<Field, 'bounds'> | undefined, symbols?: Symbols): void => {
-    const placed = field && selectionRects(layout, path, from, Math.max(to, from + 1));
-    if (!placed?.[0] || placed.length > 1) return; // one that goes on on the next page stays as it is printed
-    const [place] = placed, rects = onPage(place), bounds = around(rects), isOne = rects.every(({ y }) => Math.abs(y - rects[0]!.y) < 1);
+  let unnamed = 0;
+  const add = (path: Path, from: number, to: number, said: Unplaced | undefined, symbols?: Symbols): void => {
+    const placed = said ? selectionRects(layout, path, from, Math.max(to, from + 1)) : [];
+    if (!said || !placed[0] || placed.length > 1) return; // one that goes on on the next page stays as it is printed
+    const field = said.name ? said : { ...said, name: `${ASKED[said.kind]} ${++unnamed}` };
+    const place = placed[0], rects = onPage(place), bounds = around(rects), isOne = rects.every(({ y }) => Math.abs(y - rects[0]!.y) < 1);
     const right = field.kind === 'text' || field.kind === 'choice' ? { reach: Math.min(bounds.x + ROOM, layout.pages[place.page]!.width - MARGIN) } : {};
     found.push([place.page, { field: { ...field, bounds, ...(!isOne && { lines: true }) }, ...(isOne && right), ...(field.kind === 'checkbox' && { other: (items) => turned(items, field.checked === true, bounds, symbols) }) }]);
   };
@@ -75,24 +77,24 @@ type Symbols = { readonly checked: ControlSymbol; readonly unchecked: ControlSym
 const ROOM = 200, MARGIN = 36;             // how wide a place for a line may be, and what stays free at the edge of the page
 
 const KINDS: Readonly<Partial<Record<ControlStart['kind'], Field['kind']>>> = { text: 'text', richText: 'text', date: 'text', checkbox: 'checkbox', dropdown: 'choice', comboBox: 'choice' };
-const asked = (kind: Field['kind']): string => ({ text: 'Text', choice: 'Choice', checkbox: 'Box', radio: 'Choice' })[kind];
-let unnamed = 0;
+const ASKED: Readonly<Record<Field['kind'], string>> = { text: 'Text', choice: 'Choice', checkbox: 'Box', radio: 'Button' };
+type Unplaced = Omit<Field, 'bounds'>;
 
-function controlField(document: WordDocument, control: ControlStart, text: RichText, from: number, to: number): Omit<Field, 'bounds'> | undefined {
+function controlField(document: WordDocument, control: ControlStart, text: RichText, from: number, to: number): Unplaced | undefined {
   const { kind: type, alias, tag, lock, placeholder, items = [], checked = false, multiline } = control, kind = KINDS[type];
   // One with other controls or pictures in it is only a frame around them.
   if (!kind || lock === 'content' || lock === 'both' || (type === 'richText' && hasMore(text, from, to))) return undefined;
   const value = placeholder ? '' : textBetween(text, from, to).replaceAll(LINE_BREAK, '\n').trim();
   return {
-    kind, name: tag || alias || `${asked(kind)} ${++unnamed}`, ...((alias || tag) && { label: alias || tag }),
+    kind, name: tag || alias || '', ...((alias || tag) && { label: alias || tag }),
     ...(kind === 'checkbox' ? { checked } : { value }), ...(kind === 'choice' && { choices: items.filter(({ text }) => text), open: type === 'comboBox' }), ...(multiline && { lines: true }),
   };
 }
 const hasMore = (text: RichText, from: number, to: number): boolean => textBetween(text, from, to).includes('\ufffc') || markersIn(text).pairs.some(({ start, end, embed }) => start >= from && end < to && (embed.type === 'controlStart' || embed.type === 'fieldStart'));
 
-function formField({ type, name, enabled, checked, default: usual, entries = [], maxLength, input }: FormField, text: RichText, from: number, to: number): Omit<Field, 'bounds'> | undefined {
+function formField({ type, name, enabled, checked, default: usual, entries = [], maxLength, input }: FormField, text: RichText, from: number, to: number): Unplaced | undefined {
   if (enabled === false || input === 'calculated') return undefined;
-  const kind = type === 'dropdown' ? 'choice' : type, title = { kind, name: name || `${asked(kind)} ${++unnamed}`, ...(name && { label: name }) };
+  const title = { kind: type === 'dropdown' ? 'choice' : type, name: name ?? '', ...(name && { label: name }) } as const;
   if (type === 'checkbox') return { ...title, checked: checked ?? usual === true };
   const value = textBetween(text, from, to).trim();
   return { ...title, value, ...(type === 'dropdown' ? { choices: entries.map((text) => ({ text })) } : { longest: maxLength || undefined }) };

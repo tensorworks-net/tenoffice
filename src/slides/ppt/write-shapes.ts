@@ -37,6 +37,7 @@ export interface WriteDeck {
   readonly fonts: Fonts;
   bullet(media: string): number | undefined;
   readonly plainFont: string;                                  // of text in no placeholder, on the first master
+  readonly mistakenFont?: string | undefined; // that plain text names and that is the first theme's too: read again it is taken for that of each slide's theme
   readonly warn: (warning: Warning) => void;
 }
 
@@ -63,8 +64,9 @@ type Sizes = Readonly<Partial<Record<Placeholder['type'], NonNullable<Placeholde
 const ON_NOTES: Sizes = { body: 'quarter', header: 'quarter', footer: 'quarter', slideNumber: 'quarter' }, ON_SLIDES: Sizes = { ...ON_NOTES, date: 'half', body: 'full' };
 
 export function writePageShapes(given: readonly Drawing[], page: WritePage, deck: WriteDeck, background: Background | undefined): WrittenPage {
-  const drawings = given.map(forOffice);
-  if (drawings.some((drawing, i) => drawing !== given[i])) deck.warn({ message: 'A chart of Microsoft Graph or Excel that was edited becomes one of PowerPoint itself' });
+  const usable = given.map(forOffice), { mistakenFont } = deck;
+  const drawings = mistakenFont === undefined || page.sheet.theme.minor.latin === mistakenFont ? usable : usable.map((drawing) => withFont(drawing, mistakenFont, page.sheet));
+  if (usable.some((drawing, i) => drawing !== given[i])) deck.warn({ message: 'A chart of Microsoft Graph or Excel that was edited becomes one of PowerPoint itself' });
   const { sheet, kind } = page, { theme } = sheet, colors = colorsOn(sheet), cells = new Map<Shape, CharacterProps>(), texts = new Map<string, readonly number[]>();
   const environment = environmentFor(sheet, deck.environment), diagram = deck.layOut?.(environment);
   const onMaster = kind !== 'slide' && kind !== 'notes';
@@ -166,6 +168,19 @@ function kindOf(placeholder: Placeholder | undefined, { kind, sheet }: WritePage
       return size === 'half' ? TEXT.halfBody : size === 'quarter' ? TEXT.quarterBody : TEXT.body;
     }
   }
+}
+
+// Text that has a font only from what the document says of all text states it itself.
+function withFont(drawing: Drawing, latin: string, sheet: Sheet): Drawing {
+  if (drawing.type === 'group') return { ...drawing, children: drawing.children.map((child) => withFont(child, latin, sheet)) };
+  if (drawing.type !== 'shape' || !drawing.text || drawing.placeholder || drawing.style?.font) return drawing;
+  const styles = stylesOf(drawing, sheet, {}), named = (props: CharacterProps, level: number): CharacterProps =>
+    (props.font?.latin === undefined && cascadeCharacter(styles, level).font?.latin === latin ? { ...props, font: { ...props.font, latin } } : props);
+  return { ...drawing, text: { blocks: drawing.text.blocks.map((block) => {
+    if (!isParagraph(block)) return block;
+    const { level = 0 } = block.props;
+    return { ...block, content: block.content.map((inline) => ({ ...inline, props: named(inline.props, level) })), ...(block.mark && { mark: named(block.mark, level) }) };
+  }) } };
 }
 
 // Whether the theme decides what the text is written in.

@@ -18,6 +18,7 @@
 // work on either by `onText`, `onDrawn` and `onCells`: `input.run(onDrawn((document, selection) => setLook(document, selection, …)))`.
 // What has to follow a change, such as text that is fitted anew, is added to each of them. For the list of the slides beside it there is overview/.
 import type { ChartSelection } from '../../core/chart/edit/context.ts';
+import type { ChartCommand } from '../../core/chart/edit/pointer/selected.ts';
 import type { DrawingPointer, GripLook } from '../../core/drawing/edit/pointer/index.ts';
 import type { Editing } from '../../core/edit/editing.ts';
 import type { Scene } from '../../core/paint/scene.ts';
@@ -29,13 +30,14 @@ import type { Presentation } from '../model.ts';
 import { Desk, slideCommands, type SlideInputOptions } from './commands.ts';
 import { caretOf } from './moving.ts';
 import { PastingInput } from './pasting.ts';
-import type { ChartCommand, SlideShown } from './pointer.ts';
+import type { SlideShown } from './pointer.ts';
 import { isText, type PresentationSelection } from './selection.ts';
 
 export type { PasteLook } from './clipboard.ts';
 export type { SlideInputOptions } from './commands.ts';
 export { caretOf, moveTo, selectedRects, type Moved, type SlideView } from './moving.ts';
-export type { ChartCommand, SlideShown } from './pointer.ts';
+export type { SlideShown } from './pointer.ts';
+export type { ChartCommand } from '../../core/chart/edit/pointer/selected.ts';
 export { areCells, cellsOf, drawnIn, isDrawn, isText, onCells, onDrawn, onText, type PresentationSelection } from './selection.ts';
 
 const NOTHING: PresentationSelection = { drawings: [] };
@@ -89,7 +91,7 @@ export class SlideInput extends PastingInput {
     return selection && this.#desk.pointer.chart(document, selection);
   }
   // Commands for buttons on that: `input.run(input.onChart((document, chart) => setLegend(document, chart, { position: 'right' })))`.
-  onChart(command: ChartCommand): Command<Presentation, PresentationSelection> {
+  onChart(command: ChartCommand<Presentation>): Command<Presentation, PresentationSelection> {
     return (document, selection) => this.#desk.pointer.onChart(document, selection, command);
   }
 

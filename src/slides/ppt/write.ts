@@ -85,6 +85,7 @@ export async function write(given: Presentation, options: WriteOptions = {}): Pr
   const deck: WriteDeck = {
     environment, layOut: await loadDiagrams(presentation), objects, pictures: new ArtPictureStore(media, lost), numbers: new ArtNumbers(), fonts: new Fonts(presentation.fonts, media, warn),
     bullet: (id) => bullets.number(id), plainFont: first.theme.minor.latin, warn,
+    mistakenFont: latinOf(first.master?.otherStyle) === '+mn-lt' && latinOf(presentation.defaultText) === first.theme.minor.latin ? first.theme.minor.latin : undefined,
   };
 
   const general = baseOf([first.master?.otherStyle, presentation.defaultText], lookOn(first, deck));
@@ -176,6 +177,8 @@ function writeDocumentAtom({ width, height, notesWidth = 540, notesHeight = 720,
     firstSlideNumber, isScreen ? ON_SCREEN : CUSTOM, 0, hideTitleFooters ? 1 : 0, rtl ? 1 : 0, 1,
   ), { version: 1 });
 }
+
+const latinOf = (style: ListStyle | undefined): string | undefined => style?.levels[0]?.character?.font?.latin;
 
 // By number, 0 for none.
 const languagesOf = ({ defaultText }: Presentation): readonly [language: number, eastAsian: number] => {

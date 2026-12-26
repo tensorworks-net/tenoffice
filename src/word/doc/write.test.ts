@@ -13,7 +13,7 @@ import { LONGEST_PARAGRAPH } from './pages.ts';
 import { read } from './read.ts';
 import { readSettings, writeSettings } from './settings.ts';
 import { readStyleHeads } from './styles.ts';
-import { PIXEL, RED, embed, inlines, media, paragraph, picture, run, table, text, trip, words } from './testing.ts';
+import { PIXEL, RED, cell, embed, inlines, media, paragraph, picture, run, table, text, trip, words } from './testing.ts';
 import { write } from './write.ts';
 
 it('writes text of any language, with tabs and breaks', () => {
@@ -131,6 +131,12 @@ it('writes fields, in each other too, and links', () => {
     { embed: { type: 'fieldStart', instruction: 'PAGE', locked: true } }, { text: '7' }, { embed: { type: 'fieldEnd' } },
     { embed: { type: 'fieldStart', instruction: 'HYPERLINK "https://example.com/"' } }, { text: 'link' }, { embed: { type: 'fieldEnd' } },
   ]);
+});
+it('ends fields that nothing ends with their text', () => {
+  const open = [embed({ type: 'fieldStart', instruction: 'PAGE' }), run('7')], types = (document: WordDocument, index: number): readonly unknown[] => inlines(document, index).map(({ text: own, embed: made }) => own ?? made!.type);
+  const made = trip([paragraph(open), paragraph('last')]);
+  expect([types(made, 0), types(made, 1)]).toEqual([['fieldStart', '7'], ['last', 'fieldEnd']]);
+  expect(types(trip([paragraph(open), table([[cell('a')]])]), 2)).toEqual(['fieldEnd']);
 });
 it('writes bookmarks and comments around what they are about', () => {
   const { body, comments } = trip([
