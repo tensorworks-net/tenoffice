@@ -46,7 +46,7 @@ class CellWriter {
   }
 
   write(): void {
-    const grid = wholeArrays(this.#source.grid, { bottom: MAX_ROWS - 1, right: MAX_COLUMNS - 1 }, () => void this.#failed++), stretches = grid.rows();
+    const grid = wholeArrays(this.#source.grid, { bottom: MAX_ROWS - 1, right: MAX_COLUMNS - 1, onDropped: () => void this.#failed++ }), stretches = grid.rows();
     let stretch = stretches.next(), next = 0;                  // rows before it have been written
     // Rows up to one that has cells, which may say something of themselves too.
     const writeRow = (row: number, cells: readonly Entry[]): void => {

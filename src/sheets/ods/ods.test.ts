@@ -52,6 +52,7 @@ test('values, formulas and formats are the same after writing', async () => {
     grid.cell(1, 1, { value: 45293.25, format: { number: 'yyyy-mm-dd hh:mm' } });
     grid.cell(1, 2, { value: 0.5, format: { number: '0.0%', font: { bold: true, color: { rgb: 'FF0000' } }, fill: { type: 'pattern', pattern: 'solid', color: { rgb: 'FFFF00' } }, align: { horizontal: 'center', wrap: true } } });
     grid.cell(4, 0, { value: 6, formula: 'A1:A2*2', array: 'A5:A6' });
+    grid.cell(5, 0, { value: 6 });
   });
   const { sheets: [sheet] } = await again(workbook);
   expect(cells(sheet)).toEqual(cells(workbook.sheets[0]));

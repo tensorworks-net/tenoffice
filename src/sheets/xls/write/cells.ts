@@ -52,7 +52,7 @@ export class CellWriter {
 
   constructor(target: CellTarget, { grid }: Pick<Sheet, 'grid'>, index: number) {
     this.#target = target;
-    this.#grid = wholeArrays(grid, { bottom: LAST_ROW, right: LAST_COLUMN }, () => target.losses.add('formulas'));
+    this.#grid = wholeArrays(grid, { bottom: LAST_ROW, right: LAST_COLUMN, onDropped: () => target.losses.add('formulas') });
     this.#sheet = index;
     for (const [at, count, info] of grid.rows()) {
       for (let row = at; row < Math.min(at + count, LAST_ROW + 1); row++) this.#rows.set(row, info);

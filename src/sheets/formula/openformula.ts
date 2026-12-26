@@ -59,7 +59,29 @@ export function parseOpenFormula(source: string): Node {
 // The formula in Excel's grammar. What cannot be read is given back as it is.
 export function fromOpenFormula(source: string): string {
   if (/^msoxl:/i.test(source)) return source.replace(/^msoxl:=?/i, '');
-  return withOperators(tokenizeOpenFormula(source)).map((token) => token.text).join('');
+  return withoutKind(withOperators(tokenizeOpenFormula(source))).map((token) => token.text).join('');
+}
+
+// Two of the old functions have one argument more in the standard: whether the density is asked for or all up to there. Excel takes
+// them for its newer ones, and drops a formula that lacks it.
+const KINDS: Readonly<Record<string, { readonly args: number; readonly usual: string; readonly newer: string }>> = {
+  LOGNORMDIST: { args: 3, usual: 'TRUE', newer: 'LOGNORM.DIST' }, HYPGEOMDIST: { args: 4, usual: 'FALSE', newer: 'HYPGEOM.DIST' },
+};
+function withoutKind(tokens: readonly Token[]): readonly Token[] {
+  const from = tokens.findIndex(({ type, text }) => type === 'function' && entryOf(KINDS, text.toUpperCase()));
+  if (from < 0) return tokens;
+  const { args, usual, newer } = entryOf(KINDS, tokens[from]!.text.toUpperCase())!, end = closing(tokens, from + 1), commas: number[] = [];
+  let depth = 0;
+  for (let i = from + 1; i < end; i++) {
+    if (tokens[i]!.type === '(') depth++;
+    else if (tokens[i]!.type === ')') depth--;
+    else if (tokens[i]!.type === ',' && depth === 1) commas.push(i);
+  }
+  const rest = withoutKind(tokens.slice(from + 1));
+  if (commas.length !== args) return [...tokens.slice(0, from + 1), ...rest];
+  const last = commas.at(-1)!, kind = tokens.slice(last + 1, end).map(({ text }) => text.trim()).join('').toUpperCase().replace('()', '');
+  return kind === usual ? [...tokens.slice(0, from + 1), ...withoutKind([...tokens.slice(from + 1, last), ...tokens.slice(end)])]
+    : [...tokens.slice(0, from), { ...tokens[from]!, text: newer }, ...rest];
 }
 
 // SINGLE(A1:A9) is @A1:A9, and ANCHORARRAY(A1) is A1#.
@@ -201,7 +223,10 @@ function open(node: Node, place: FormulaPlace | undefined): string {
       case 'postfix': return node.operator === '#' ? `COM.MICROSOFT.ANCHORARRAY(${inner(node.operand)})` : `${inner(node.operand)}%`;
       case 'binary': return printChain(node, inner, (operator) => (operator === ',' ? '~' : operator === ' ' ? '!' : operator));
       case 'parentheses': return `(${inner(node.inner)})`;
-      case 'call': return `${node.callee ? inner(node.callee) : openName(node.name!)}(${node.inside ?? node.args.map(inner).join(';')})`;
+      case 'call': {
+        const kind = node.name === undefined ? undefined : entryOf(KINDS, node.name.toUpperCase());
+        return `${node.callee ? inner(node.callee) : openName(node.name!)}(${node.inside ?? node.args.map(inner).join(';')}${kind?.args === node.args.length ? `;${kind.usual}` : ''})`;
+      }
       default: return print({ ...node, before: '', after: '' });
     }
   })();

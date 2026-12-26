@@ -15,6 +15,8 @@ const BOTH: Record<string, string> = {
   'of:=IF([.A1]="";;-2^2%)': 'IF(A1="",,-2^2%)',
   'of:=COM.MICROSOFT.XLOOKUP([.A1];[.B1:.B9];[.C1:.C9])': 'XLOOKUP(A1,B1:B9,C1:C9)',
   'of:=LEGACY.NORMSDIST(1)': 'NORMSDIST(1)',
+  'of:=1+LOGNORMDIST(ABS([.A1]);1;2;TRUE)*2': '1+LOGNORMDIST(ABS(A1),1,2)*2',
+  'of:=HYPGEOMDIST(1;2;3;4;FALSE)+HYPGEOMDIST(LOGNORMDIST(1;2;3;TRUE);2;3;4;FALSE)': 'HYPGEOMDIST(1,2,3,4)+HYPGEOMDIST(LOGNORMDIST(1,2,3),2,3,4)',
   'of:=COM.MICROSOFT.CEILING(-1.5;-1)': 'CEILING(-1.5,-1)',
   'of:=CEILING(1.5)': 'CEILING.MATH(1.5)',
   'of:=[.#REF!]+#N/A': '#REF!+#N/A',
@@ -32,6 +34,13 @@ test('OpenFormula and Excel say the same in different words', () => {
     expect(fromOpenFormula(open)).toBe(plain);
     expect(toOpenFormula(plain)).toBe(open);
   }
+});
+
+test('the two functions with one argument more are the newer ones if it is not the usual one', () => {
+  expect(fromOpenFormula('of:=LOGNORMDIST(1;2;3;FALSE())')).toBe('LOGNORM.DIST(1,2,3,FALSE())');
+  expect(fromOpenFormula('of:=LOGNORMDIST(1;2;3;TRUE())')).toBe('LOGNORMDIST(1,2,3)');
+  expect(fromOpenFormula('of:=HYPGEOMDIST(1;2;3;4;[.A1])')).toBe('HYPGEOM.DIST(1,2,3,4,A1)');
+  expect(fromOpenFormula('of:=LOGNORMDIST(1;2;3)')).toBe('LOGNORMDIST(1,2,3)');
 });
 
 test('writes tables as the places they are', () => {

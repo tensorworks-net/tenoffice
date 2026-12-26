@@ -40,7 +40,9 @@ The last complete run of the suite, on 2026-12-26: all 7,895 tests passed; no ty
   left out for a reason that `excelsWay` in `test/formulas-random.corpus.ts` names). Most are which of two errors comes first. Numbers that differ:
   `ACCRINT` over several periods, `ODDLPRICE`, bonds with dates near 1900, `BINOM.INV` where the sum is exactly the share asked for.
   `RATE` and `XIRR` find a rate in some cases where Excel gives up with `#NUM!`: that is meant.
-- Whether Excel opens .xls, .xlsb and .ods with formulas that it cannot read is not known; in .xlsx they are written so that it does.
+- Whether Excel opens .xls, .xlsb and .ods with formulas that it cannot read is not known; in .xlsx they are written so that it does. With formulas
+  that it can read it opens all of them, and of 5,000 random ones it calculates 90 (.xls), 77 (.xlsb) and 140 (.ods) otherwise than we do, more than
+  half of those in .ods because it does not accept them. An array that nobody has calculated has zeros in .ods: Excel drops it, or ends, without values.
 - ods loses the font of a page's header without a warning (40 of 175 files).
 - `LOOKUP` in a range that is not sorted gives something else after rows are deleted: `FUZZ=1 SEED=249`, `src/sheets/formula/rearrange.fuzz.test.ts`.
 - A shared document, 50 people writing: the slowest letters take 200 to 600 ms to the others, not 100.

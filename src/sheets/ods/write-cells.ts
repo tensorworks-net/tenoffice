@@ -1,5 +1,6 @@
 // What a cell holds, as attributes and paragraphs. The paragraphs of numbers have them as they are shown, for programs that
 // do not know the formats.
+import type { CellRange } from '../grid.ts';
 import { entryOf } from '../../core/entries.ts';
 import { serialize, xml, type XmlElement, type XmlNode } from '../../core/package/xml.ts';
 import { escapeAttribute, escapeText } from '../../core/package/xml.ts';
@@ -48,6 +49,7 @@ export interface CellTarget {
   readonly book: StyleBook;
   readonly formats: FormatWriter;
   readonly links: ReadonlyMap<string, Hyperlink>; // by the cell
+  readonly arrays: readonly CellRange[];
 }
 
 export class CellWriter {
@@ -87,8 +89,10 @@ export class CellWriter {
       if (value !== '') content = this.#paragraphs(value, undefined, link);
     } else if (typeof value === 'object') {
       if ('error' in value) {
-        if (formula === undefined) attributes += ` table:formula="of:=${escapeAttribute(value.error)}"`;
-        attributes += ' office:value-type="string" office:string-value="" calcext:value-type="error"';
+        // An error that was typed in is a formula, but not in an array: Excel would drop all of it, or end.
+        const isOfArray = formula === undefined && this.#target.arrays.some((area) => row >= area.top && row <= area.bottom && column >= area.left && column <= area.right);
+        if (formula === undefined && !isOfArray) attributes += ` table:formula="of:=${escapeAttribute(value.error)}"`;
+        attributes += ` office:value-type="string"${isOfArray ? '' : ' office:string-value=""'} calcext:value-type="error"`;
         content = `<text:p>${escapeText(value.error)}</text:p>`;
       } else {
         attributes += ' office:value-type="string"';

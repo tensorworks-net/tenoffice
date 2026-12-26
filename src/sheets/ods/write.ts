@@ -97,7 +97,7 @@ function writeExternal({ target, sheets, kind = 'book' }: ExternalBook, workbook
   const formats = new FormatWriter(workbook, out), book = out.content, style = book.style('table', [xml('style:table-properties', { 'table:display': 'false' })])!, row = book.style('table-row', [xml('style:table-row-properties', { 'style:use-optimal-row-height': 'true' })])!;
   return sheets.map(({ name, cells }) => {
     const grid = gridOf({ cells: Object.entries(cells).flatMap(([cell, value]) => { const at = parseCell(cell); return at ? [[at.row, at.column, { value }] as const] : []; }).sort((a, b) => a[0] - b[0] || a[1] - b[1]) });
-    const sheet = { id: '', name, grid }, writer = new CellWriter({ workbook, sheet: 0, book, formats, links: new Map() });
+    const sheet = { id: '', name, grid }, writer = new CellWriter({ workbook, sheet: 0, book, formats, links: new Map(), arrays: [] });
     const rows = [...writeRows({ sheet, cells: writer, merges: [], validations: [], held: new Map(), rowStyle: () => row })].map(({ node }) => node);
     return xml('table:table', { 'table:name': `'${target.replaceAll("'", "''")}'#${name}`, 'table:print': 'false', 'table:style-name': style },
       xml('table:table-source', { 'xlink:type': 'simple', 'xlink:href': target, 'table:table-name': name, 'table:mode': 'copy-results-only' }),

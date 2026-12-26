@@ -5,7 +5,8 @@ import { parseKept, restoreElements } from '../../core/odf/kept.ts';
 import { toLength, writeComplexColor } from '../../core/odf/values.ts';
 import { xml, type XmlElement, type XmlNode } from '../../core/package/xml.ts';
 import type { Hyperlink } from '../../core/text/properties.ts';
-import { MAX_COLUMNS, type CellRange, type Grid } from '../grid.ts';
+import { MAX_COLUMNS, type CellRange, type Grid, WHOLE_SHEET } from '../grid.ts';
+import { arraysOf, wholeArrays } from '../whole-arrays.ts';
 import type { Cell, ColumnInfo, DefinedName, RowInfo, Sheet, Workbook } from '../model.ts';
 import { cellName, parseRange, parseRanges, sameName } from '../refs.ts';
 import { pointsOfWidth, USUAL_COLUMN } from '../widths.ts';
@@ -34,7 +35,7 @@ export interface SheetTarget {
 export function writeSheet(sheet: Sheet, target: SheetTarget): XmlElement {
   const { workbook, drawing, formats } = target, { book, out } = drawing, { name, defaults } = sheet, index = workbook.sheets.indexOf(sheet), rgb = out.rgb.bind(out), hex = (color: NonNullable<Sheet['tabColor']>): string => `#${rgb(color).toLowerCase()}`;
   const merges = (sheet.merges ?? []).flatMap((range) => parseRange(range) ?? []).filter(({ top, left, bottom, right }) => bottom > top || right > left), { links, grid } = linksOf(sheet, merges, out);
-  const cells = new CellWriter({ workbook, sheet: index, book, formats, links }), places = new Places(sheet), { held, shapes } = writeDrawings(sheet, workbook, drawing, places, cells);
+  const cells = new CellWriter({ workbook, sheet: index, book, formats, links, arrays: arraysOf(grid) }), places = new Places(sheet), { held, shapes } = writeDrawings(sheet, workbook, drawing, places, cells);
   const titles = titlesOf(workbook.names, sheet);
   const rowHeight = defaults?.rowHeight ?? 15, columnWidth = defaults?.columnWidth, columnBreaks = new Set(sheet.page?.columnBreaks);
 
@@ -51,7 +52,7 @@ export function writeSheet(sheet: Sheet, target: SheetTarget): XmlElement {
     }),
   }));
   const filter = sheet.filter?.columns && Object.keys(sheet.filter.columns).length ? parseRange(sheet.filter.range) : undefined;
-  const rows = [...writeRows({ sheet: { ...sheet, grid: gatherBorders(grid, merges, workbook) }, cells, merges, validations: target.validations, held, rowStyle: styleOfRow, ...(filter && { filtered: filter }) }, titles.rows)].map(({ at, count, info, node }) => ({ at, count, level: info.level ?? 0, hidden: info.hidden === true, element: node }));
+  const rows = [...writeRows({ sheet: { ...sheet, grid: gatherBorders(wholeArrays(grid, { ...WHOLE_SHEET, value: 0 }), merges, workbook) }, cells, merges, validations: target.validations, held, rowStyle: styleOfRow, ...(filter && { filtered: filter }) }, titles.rows)].map(({ at, count, info, node }) => ({ at, count, level: info.level ?? 0, hidden: info.hidden === true, element: node }));
 
   const { tabColor, state, view, protection } = sheet, style = xml('style:table-properties', {
     'table:display': state === 'hidden' || state === 'veryHidden' ? 'false' : 'true', 'style:writing-mode': view?.rtl ? 'rl-tb' : 'lr-tb', 'table:tab-color': tabColor && hex(tabColor),
