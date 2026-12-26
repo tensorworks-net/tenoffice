@@ -13,13 +13,15 @@ const DASHES: Readonly<Record<string, readonly number[]>> = {
   sysDash: [3, 1], sysDot: [1, 1], sysDashDot: [3, 1, 1, 1], sysDashDotDot: [3, 1, 1, 1, 1, 1],
 };
 
+const THINNEST = 0.1;                      // points: what is less would not be seen, and Office draws it as thin as the device can
+
 // Undefined if there is no line: one without a fill is not drawn. Fills other than plain colors need the shape's box.
 export function lineStroke(line: Line | undefined, environment: PaintEnvironment, box?: Rect, rotation = 0): Stroke | undefined {
   if (!line?.fill) return undefined;
   const fill = !box && line.fill.type === 'gradient' && line.fill.stops[0] ? ({ type: 'solid', color: line.fill.stops[0].color } as const) : line.fill;
   const paint = fillPaint(fill, box ?? { x: 0, y: 0, width: 1, height: 1 }, environment, rotation);
   if (!paint) return undefined;
-  const width = line.width ?? DEFAULT_LINE_WIDTH;
+  const { width: asked = DEFAULT_LINE_WIDTH } = line, width = asked < THINNEST ? 0 : asked;
   const dash = lineDash(line, width);
   return {
     paint, width,

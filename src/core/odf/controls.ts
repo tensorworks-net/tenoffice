@@ -72,10 +72,11 @@ export function shownAs(control: XmlElement, { attributes }: XmlElement, input: 
   const { styles } = input, { name } = control, isField = FIELDS.has(name), isButton = name === 'form:button';
   const look = styles.attributes(styles.find('graphic', attributes['draw:style-name']), 'style:graphic-properties'), border = readBorders(look).top;
   const { extra: _, ...own } = readCharacter(styles.merged(styles.find('paragraph', attributes['draw:text-style-name']), 'style:text-properties'), characterReader(input, undefined, false));
+  const picture = input.media.add(input.file, control.attributes['form:image-data']);
   const fill = color(look['fo:background-color']) ?? (isButton ? FACE : isField ? WHITE : undefined), edge = isButton || name === 'form:frame' ? EDGE : BLACK, hasEdge = isButton || name === 'form:frame' || (isField && border?.style !== 'none');
   const isList = name === 'form:listbox' && control.attributes['form:dropdown'] !== 'true', align = isButton ? 'center' : 'left';
   return {
-    type: 'shape', geometry: { preset: 'rect' }, fill: fill ? { type: 'solid', color: fill } : { type: 'none' },
+    type: 'shape', geometry: { preset: 'rect' }, fill: picture !== undefined ? { type: 'image', media: picture } : fill ? { type: 'solid', color: fill } : { type: 'none' },
     line: hasEdge ? { fill: { type: 'solid', color: (isField && border?.color) || edge }, width: (isField && border?.width) || THIN } : { fill: { type: 'none' } },
     text: { blocks: wordsOf(control).map(({ content, mark }) => ({
       type: 'paragraph', props: { align, spaceBefore: 0, spaceAfter: 0 }, mark: { ...PLAIN, ...own, ...mark }, content: content.map((inline) => ({ ...inline, props: { ...PLAIN, ...own, ...inline.props } })),

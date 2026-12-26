@@ -2,8 +2,8 @@
 // Out of the rules are left what goes on with another record (Continue and the like), the cells, which xls.ts looks at, and
 // charts inside of sheets, which are looked at by themselves. Unlike there, any number of CrtMlFrt may stand together, also
 // at the end of a group of a chart (CRT): so does Excel. A table may have more than one AutoFilter12,
-// for each is of one column. And there may be less than 16 XFExt: more is said only of looks that
-// have more, which in Excel's own files are always enough.
+// for each is of one column. There may be less than 16 XFExt: more is said only of looks that have more, which in Excel's
+// own files are always enough. And dialogs have widths of columns, sounds and all of the protection, as Excel writes them.
 import { grammarOf } from './grammar.ts';
 
 const NUMBERS = `

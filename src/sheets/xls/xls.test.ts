@@ -227,6 +227,20 @@ test('the formula of a column of a table is that of its cells', async () => {
   expect(warnings).toEqual(['Formulas of table columns whose cells have other ones or none, which this format goes by: 1']);
 });
 
+test('a sheet of macros and a dialog are written without what they cannot have', async () => {
+  const warnings: string[] = [], defaults = { columnWidth: 1 }, more = { merges: ['A1:B2'], links: [{ range: 'A1', link: { url: 'https://example.com/' } }] };
+  const { sheets: [first] } = book((grid) => grid.cell(0, 0, { value: 1 }), more);
+  const sheets = (['macro', 'dialog'] as const).map((type) => ({ ...first!, id: type, name: type, type, defaults }));
+  const file = await xls.write!(createWorkbook({ sheets: [first!, ...sheets] }), {
+    onWarning: ({ message, where }) => warnings.push(`${where} ${message.slice(-3)}`),
+  });
+  expect(warnings).toEqual(['macro : 2', 'dialog : 3']);
+  expect(strictXls(file)).toEqual([]);
+  const [, macro, dialog] = (await xls.read!(file)).sheets;
+  expect([macro!.type, macro!.grid.cell(0, 0)?.value, macro!.merges]).toEqual(['macro', 1, undefined]);
+  expect([dialog!.type, dialog!.grid.used, dialog!.defaults?.columnWidth]).toEqual(['dialog', undefined, 1]); // its shapes go by the width
+});
+
 test('drawings, with a macro', async () => {
   const drawings: Sheet['drawings'] = [
     {

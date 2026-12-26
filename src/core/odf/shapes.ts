@@ -5,7 +5,7 @@ import type { Connector, Drawing, Frame, Geometry, Group, ImageChange, ImageFill
 import { entryOf, setEntry } from '../entries.ts';
 import { isNowhere, pointBounds } from '../paint/bounds.ts';
 import type { PathData } from '../paint/scene.ts';
-import { child, elements, serialize, textContent, type XmlElement } from '../package/xml.ts';
+import { child, elements, isElement, serialize, textContent, type XmlElement } from '../package/xml.ts';
 import type { Hyperlink } from '../text/properties.ts';
 import { readBorders, readPadding, toLine } from './borders.ts';
 import { readChart } from './charts.ts';
@@ -68,22 +68,28 @@ export function styleOf({ attributes }: XmlElement, { styles, usualStyle }: Pick
 }
 
 const ACTIONS: Readonly<Record<string, string>> = {
-  'next-page': 'nextslide', 'previous-page': 'previousslide', 'first-page': 'firstslide', 'last-page': 'lastslide', stop: 'endshow',
+  'next-page': 'nextslide', 'previous-page': 'previousslide', 'first-page': 'firstslide', 'last-page': 'lastslide', stop: 'endshow', 'last-visited-page': 'lastslideviewed',
 };
+// What the model has no place for, and only means something here: areas of a picture that are links, what text goes around, what a picture was made from.
+export const KEPT_INSIDE: ReadonlySet<string> = new Set(['draw:image-map', 'draw:contour-polygon', 'draw:contour-path', 'loext:signatureline', 'loext:qrcode']);
+export const LISTENERS = 'office:event-listeners';
 
-function baseOf(element: XmlElement, input: OdfInput): Pick<Shape, 'id' | 'name' | 'title' | 'description' | 'hidden' | 'decorative' | 'link' | 'locks'> {
+function baseOf(element: XmlElement, input: OdfInput): Pick<Shape, 'id' | 'name' | 'title' | 'description' | 'hidden' | 'decorative' | 'link' | 'locks' | 'extra'> {
   const { attributes } = element, style = styleOf(element, input), graphic = input.styles.attributes(style, 'style:graphic-properties');
   const about = (name: string): string | undefined => textContent(child(element, name)) || undefined;
   let link: Hyperlink | undefined;
-  for (const { attributes: event } of elements(child(element, 'office:event-listeners'), 'presentation:event-listener')) {
+  for (const { attributes: event } of elements(child(element, LISTENERS), 'presentation:event-listener')) {
     const action = event['presentation:action'] ?? '', href = event['xlink:href'];
     if (entryOf(ACTIONS, action)) link = { action: entryOf(ACTIONS, action) };
     else if (href && (action === 'show' || action === 'execute')) link = linkTo(href, input);
   }
+  // Macros and sounds that a click starts are kept as they are.
+  const kept = [...elements(element)].filter(({ name, children }) => KEPT_INSIDE.has(name) || (name === LISTENERS && !link && children.some(isElement)));
   const locks = (graphic['style:protect'] ?? '').split(/\s+/).flatMap((word) => (word === 'position' ? ['move'] : word === 'size' ? ['resize'] : word === 'content' ? ['text'] : []));
   return defined({
     id: input.id(element), name: attributes['draw:name'] || undefined, title: about('svg:title'), description: about('svg:desc'),
     hidden: attributes['draw:display'] === 'none' ? true : undefined, decorative: graphic['loext:decorative'] === 'true' ? true : undefined, link, locks: locks.length ? locks : undefined,
+    extra: kept.length ? kept.map((one) => serialize(one)).join('') : undefined,
   });
 }
 
@@ -357,7 +363,7 @@ function readObject(element: XmlElement, base: Base, look: Pick<Shape, 'fill' | 
   const image = imageOf(), picture = { ...(image && { image }), ...((look.fill?.type !== 'none' || look.line?.fill?.type !== 'none') && { look }) };
   if (file) {
     const data = file.isFlat ? undefined : repack(file), kind = file.kind || 'document';
-    return defined<ObjectFrame>({ type: 'object', ...base, program: `opendocument.${kind}`, data: data && keep(input, `${kind}.${entryOf(EXTENSIONS, kind) ?? 'odf'}`, MIME + kind, data), ...picture, extra: file.isFlat ? serialize(element) : undefined });
+    return defined<ObjectFrame>({ type: 'object', ...base, program: `opendocument.${kind}`, data: data && keep(input, `${kind}.${entryOf(EXTENSIONS, kind) ?? 'odf'}`, MIME + kind, data), ...picture, ...(file.isFlat && { extra: serialize(element) }) });
   }
   const data = input.media.add(input.file, href, element);
   return defined<ObjectFrame>({ type: 'object', ...base, data, url: data === undefined && href && !href.startsWith('./') ? href : undefined, ...picture });

@@ -24,7 +24,7 @@ import { writeExtrusion } from './extrusion.ts';
 import { pictureSize } from './fills.ts';
 import { formulaOf, writeFormula } from './formulas.ts';
 import { unionOf, writeFrame } from './frames.ts';
-import { restoreElement } from './kept.ts';
+import { parseKept, restoreElement } from './kept.ts';
 import { tellLosses } from './losses.ts';
 import { CORNER_ROOM, pastCorners, writeGraphicStyle } from './look.ts';
 import { MIME, OdfFile } from './package.ts';
@@ -32,6 +32,7 @@ import { writeParagraph } from './paragraph.ts';
 import { formatPath } from './paths.ts';
 import { plainLook, type PlainLook } from './resolve.ts';
 import { renameTables, writeDrawingTable } from './tables.ts';
+import { KEPT_INSIDE, LISTENERS } from './shapes.ts';
 import { round, toLength, toPercent } from './values.ts';
 
 type Attributes = Readonly<Record<string, string | undefined>>;
@@ -99,8 +100,14 @@ function withOwnFont(drawing: Drawing): Drawing {
 
 const EVENTS: Readonly<Record<string, string>> = { nextslide: 'next-page', previousslide: 'previous-page', firstslide: 'first-page', lastslide: 'last-page', endshow: 'stop', lastslideviewed: 'last-visited-page' };
 
-function eventsOf(link: Hyperlink | undefined, { inText, inSheets, anchorOf }: OdfTarget): XmlElement | undefined {
-  if (!link || inText || inSheets) return undefined;
+// Of what was kept of a drawing from a file of this kind
+const keptInside = ({ extra }: Drawing, isWanted: (name: string) => boolean): readonly XmlElement[] =>
+  (extra && /^<(office:event-listeners|draw:(image-map|contour)|loext:(signatureline|qrcode))/.test(extra) ? parseKept(extra).filter(({ name }) => isWanted(name)) : []);
+
+function eventsOf(drawing: Drawing, { inText, inSheets, anchorOf }: OdfTarget): XmlElement | undefined {
+  const { link } = drawing;
+  if (!link) return keptInside(drawing, (name) => name === LISTENERS)[0];
+  if (inText || inSheets) return undefined;
   const { url, anchor, action } = link, known = action && entryOf(EVENTS, action), href = url ?? (anchor === undefined ? undefined : `#${anchorOf?.(anchor) ?? anchor}`);
   if (!known && href === undefined) return undefined;
   return xml('office:event-listeners', null, xml('presentation:event-listener', {
@@ -138,7 +145,7 @@ function frameOf(drawing: Drawing, target: OdfTarget, place: Place, styled: Styl
   const based = place.inFlow ? { ...place, parent: frameStyle(FRAME_STYLES[drawing.type] ?? 'OLE', target.out) } : place;
   // Of pictures it is seen, and of texts and tables only kept.
   const mirror = [frame.flipV && 'vertical', frame.flipH && 'horizontal'].filter(Boolean).join(' '), mirrored = mirror ? { ...styled, more: { ...styled.more, 'style:mirror': mirror } } : styled;
-  return xml('draw:frame', { ...styleOf(drawing, target, based, mirrored), ...place.placeholder, ...commonAttributes(drawing, target, place, true), ...box }, content, eventsOf(drawing.link, target), about(drawing));
+  return xml('draw:frame', { ...styleOf(drawing, target, based, mirrored), ...place.placeholder, ...commonAttributes(drawing, target, place, true), ...box }, content, eventsOf(drawing, target), keptInside(drawing, (kept) => kept === 'draw:image-map'), about(drawing), keptInside(drawing, (kept) => kept !== 'draw:image-map' && KEPT_INSIDE.has(kept)));
 }
 
 // ---- shapes ----
@@ -156,7 +163,7 @@ export function writeShape(shape: Shape, target: OdfTarget, place: Place): XmlEl
   };
   const paragraphs = (inFrame = false): readonly XmlElement[] => (text ? target.text(text, target, { drawing: shape, defaults, ...(inFrame && { inFrame }) }) : []);
   const around = (name: string, more: Attributes, last?: XmlElement, holds = false): XmlElement =>
-    xml(name, { ...styleOf(shape, target, holds ? { ...place, parent: frameStyle('Frame', target.out) } : place, styled), ...commonAttributes(shape, target, place), ...more }, about(shape), eventsOf(shape.link, target),
+    xml(name, { ...styleOf(shape, target, holds ? { ...place, parent: frameStyle('Frame', target.out) } : place, styled), ...commonAttributes(shape, target, place), ...more }, about(shape), eventsOf(shape, target),
       holds ? paragraphs(true).map((element) => renameTables(element, 'loext')) : paragraphs(), last);
 
   if (connector || preset === 'line' || preset === 'straightConnector1' || /^(bent|curved)Connector\d$/.test(preset ?? '')) {
@@ -207,7 +214,7 @@ function wordArt(shape: Shape, geometry: XmlElement, target: OdfTarget, place: P
   const mirrored = withAttributes(geometry, { ...(flipH && { 'draw:mirror-horizontal': 'true' }), ...(flipV && { 'draw:mirror-vertical': 'true' }), ...depth?.geometry });
   return xml('draw:custom-shape', {
     ...styleOf(shape, target, place, { look: { fill, line, ...(shape.effects && { effects: shape.effects }) }, body, lineHeight: lineHeightOf(shape, target), ...(depth && { more: depth.graphic }) }), ...commonAttributes(shape, target, place), ...writeFrame(frame),
-  }, about(shape), eventsOf(shape.link, target), target.text(shape.text!, target, { drawing: shape, defaults }), mirrored);
+  }, about(shape), eventsOf(shape, target), target.text(shape.text!, target, { drawing: shape, defaults }), mirrored);
 }
 
 const withAttributes = (element: XmlElement, more: XmlElement['attributes']): XmlElement => ({ ...element, attributes: { ...element.attributes, ...more } });
@@ -261,7 +268,7 @@ function writeGroup(group: Group, target: OdfTarget, place: Place): XmlElement {
     return writeDrawing(filled(frame ? { ...child, frame: { ...frame, x: round(frame.x), y: round(frame.y), width: round(frame.width), height: round(frame.height), ...(frame.rotation && { rotation: round(frame.rotation, 3) }) } } : child), target, inside);
   });
   const style = Object.keys(place.style ?? {}).length || group.decorative || group.locks?.length ? styleOf(group, target, place, {}) : {};
-  return xml('draw:g', { ...style, ...commonAttributes(group, target, { ...place, attributes }) }, about(group), eventsOf(group.link, target), children);
+  return xml('draw:g', { ...style, ...commonAttributes(group, target, { ...place, attributes }) }, about(group), eventsOf(group, target), children);
 }
 
 // Groups have no shadow or glow here. Their shapes can have it instead, but for those that lie on others: there it would be seen.
@@ -323,7 +330,8 @@ function writePicture(picture: Picture, target: OdfTarget, place: Place): XmlEle
 function writeObject(object: ObjectFrame, target: OdfTarget, place: Place): XmlElement | undefined {
   const { data, url, image, look = {}, extra, frame = EMPTY } = object, { out } = target;
   if (extra && /^<(draw:(control|frame|object)|dr3d:scene)\b/.test(extra)) {
-    const element = restoreElement(extra, target.book);
+    const element = restoreElement(extra, target.book), { fill } = object.instead ?? {};
+    if (fill?.type === 'image') out.media.link(fill.media); // the form names it
     if (element?.name === 'draw:object') return frameOf(object, target, place, {}, [element, ...(image ? writeImages(image, target) : [])]);
     if (element) return { ...element, attributes: { ...element.attributes, ...strip(commonAttributes(object, target, place)), ...strip(writeFrame(frame)) } };
   }
